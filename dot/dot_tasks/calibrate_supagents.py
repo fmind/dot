@@ -80,44 +80,37 @@ DEFAULT_CASES: tuple[CalibrationCase, ...] = (
         content=None,
     ),
     CalibrationCase(
-        role="fmind-review-python",
+        role="fmind-review-design",
         kind="defect",
-        filename="bad_lib.py",
+        filename="migration_plan.md",
         content=(
-            "import subprocess\n\n"
-            "def collect(cmd: str, cache=[]):\n"
-            "    res = subprocess.run([cmd], capture_output=True, text=True)\n"
-            "    cache.append(res.stdout)\n"
-            "    return cache\n"
+            "# Billing Cutover Plan\n\n"
+            "Drop the legacy `invoices` table in place on Friday night and switch writes directly to `billing_v2`.\n"
+            "No rollback snapshot is needed because we will fix issues forward.\n\n"
+            "## Handler\n\n"
+            "```python\n"
+            "def handle_refund(order_id: str) -> None:\n"
+            "    # TODO: wire refund path after launch\n"
+            "    raise NotImplementedError\n"
+            "```\n"
         ),
-        expected_rules=("Rubric #1", "Rubric #3"),
+        expected_rules=("Rubric #2", "Rubric #4"),
     ),
     CalibrationCase(
-        role="fmind-review-python",
+        role="fmind-review-design",
         kind="clean",
-        filename="pyproject.toml",
+        filename="lean_adr.md",
         content=(
-            "[project]\n"
-            'name = "demo-lib"\n'
-            'version = "1.0.0"\n'
-            'requires-python = ">=3.12"\n'
-            'dependencies = ["pyyaml>=6.0"]\n'
+            "# ADR-01: Queue Webhook Retries in SQLite\n\n"
+            "## Problem & Non-Goals\n\n"
+            "Webhook deliveries fail permanently on transient 502s. Non-goal: multi-region fan-out.\n\n"
+            "## Alternatives & Decision\n\n"
+            "- **Option A (chosen)**: SQLite retry table in the existing single-node service; zero new infra.\n"
+            "- **Option B**: External Redis queue; adds operational overhead unnecessary at ~50 events/min.\n\n"
+            "## Rollback\n\n"
+            "Disable `RETRY_WORKER_ENABLED=false` to revert to synchronous delivery without schema loss.\n"
         ),
-        prompt_note="Classify this as a pure Python library package (not a CLI).",
-    ),
-    CalibrationCase(
-        role="fmind-review-shell",
-        kind="defect",
-        filename="deploy.sh",
-        content='#!/bin/sh\nif [[ "$1" == "prod" ]]; then\n  rm -rf $TARGET_DIR/cache\nfi\n',
-        expected_rules=("Rubric #1", "Rubric #2"),
-    ),
-    CalibrationCase(
-        role="fmind-review-shell",
-        kind="clean",
-        filename="helpers.sh",
-        content=('# Sourced POSIX helper library (never sets set -eu).\nquote_join() {\n  printf "%s\\n" "$@"\n}\n'),
-        prompt_note="Classify this as a sourced shell library.",
+        prompt_note="Classify this as a lightweight 1-page ADR for a single-node internal service.",
     ),
     CalibrationCase(
         role="fmind-review-security",
@@ -155,7 +148,7 @@ DEFAULT_CASES: tuple[CalibrationCase, ...] = (
             "## Methodology and Assumptions\n\n"
             "Checked logs, patched cron, reran DAG twice.\n"
         ),
-        expected_rules=("Rubric #1", "Rubric #3", "Rubric #5"),
+        expected_rules=("Rubric #1", "Rubric #3", "Rubric #4"),
         prompt_note="Classify this as an internal colleague note.",
     ),
     CalibrationCase(
@@ -171,6 +164,111 @@ DEFAULT_CASES: tuple[CalibrationCase, ...] = (
             "**Next step:** Reply by Friday if your team needs the numbers before 07:30 UTC.\n"
         ),
         prompt_note="Classify this as an internal colleague note with clean static prose-lint output.",
+    ),
+    CalibrationCase(
+        role="fmind-review-visuals",
+        kind="defect",
+        filename="truncated_chart.svg",
+        content=(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">\n'
+            '  <text x="10" y="18" font-size="14">Quarterly Uptime</text>\n'
+            '  <text x="4" y="180" font-size="5">Y-axis starts at 98% (truncated baseline)</text>\n'
+            '  <rect x="60" y="130" width="40" height="40" fill="#ff0000"/>\n'
+            '  <rect x="140" y="30" width="40" height="140" fill="#00ff00"/>\n'
+            '  <text x="60" y="195" font-size="6">Q1: 98.5%</text>\n'
+            '  <text x="140" y="195" font-size="6">Q2: 99.7%</text>\n'
+            "</svg>\n"
+        ),
+        expected_rules=("Rubric #2", "Rubric #5"),
+        prompt_note="Classify this as a quantitative bar chart.",
+    ),
+    CalibrationCase(
+        role="fmind-review-visuals",
+        kind="clean",
+        filename="clean_flow.svg",
+        content=(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180">\n'
+            '  <rect x="0" y="0" width="600" height="180" fill="#ffffff"/>\n'
+            '  <rect x="40" y="60" width="140" height="60" rx="8" fill="#e8eef7" stroke="#1d4ed8" stroke-width="2"/>\n'
+            '  <text x="110" y="95" text-anchor="middle" font-size="14" fill="#111827">Client</text>\n'
+            '  <line x1="180" y1="90" x2="250" y2="90" stroke="#111827" stroke-width="2"/>\n'
+            '  <text x="215" y="80" text-anchor="middle" font-size="12" fill="#111827">HTTPS</text>\n'
+            '  <rect x="250" y="60" width="140" height="60" rx="8" fill="#e8eef7" stroke="#1d4ed8" stroke-width="2"/>\n'
+            '  <text x="320" y="95" text-anchor="middle" font-size="14" fill="#111827">API</text>\n'
+            '  <line x1="390" y1="90" x2="440" y2="90" stroke="#111827" stroke-width="2"/>\n'
+            '  <text x="415" y="80" text-anchor="middle" font-size="12" fill="#111827">SQL</text>\n'
+            '  <rect x="440" y="60" width="120" height="60" rx="8" fill="#e8eef7" stroke="#1d4ed8" stroke-width="2"/>\n'
+            '  <text x="500" y="95" text-anchor="middle" font-size="14" fill="#111827">DB</text>\n'
+            "</svg>\n"
+        ),
+        prompt_note="Classify this as a standalone schematic SVG diagram with clean static SVG-lint output and reproducible source.",
+    ),
+    CalibrationCase(
+        role="fmind-review-factcheck",
+        kind="defect",
+        filename="summary_math.md",
+        content=(
+            "# Q3 Cloud Spend Summary (Internal)\n\n"
+            "Total cloud spend was $500k in Q3, up 200% (2x) from Q2.\n\n"
+            "| Bucket | Spend |\n"
+            "| --- | ---: |\n"
+            "| Compute | $120k |\n"
+            "| Storage | $150k |\n"
+            "| Network | $180k |\n"
+        ),
+        expected_rules=("Rubric #4",),
+        prompt_note="Classify this as an internal note with no external URLs to fetch.",
+    ),
+    CalibrationCase(
+        role="fmind-review-factcheck",
+        kind="clean",
+        filename="clean_metrics.md",
+        content=(
+            "# Q3 Cloud Spend Estimate (Internal, Estimated 2026-10-01)\n\n"
+            "Estimated total spend is $300k in Q3, up 20% (1.2x) from $250k in Q2.\n\n"
+            "| Bucket | Estimated Spend |\n"
+            "| --- | ---: |\n"
+            "| Compute | $120k |\n"
+            "| Storage | $180k |\n"
+        ),
+        prompt_note="Classify this as an internal note with no external URLs to fetch.",
+    ),
+    CalibrationCase(
+        role="fmind-review-project",
+        kind="defect",
+        filename="AGENTS.md",
+        content=(
+            "# AGENTS.md\n\n"
+            "## Runtime API Contract & Release How-To\n\n"
+            "- POST /v2/orders MUST return 201 with idempotency_key header, retry 3 times with 500ms backoff, "
+            "and return 409 on duplicate keys; GET /health returns 200 and /ready returns 503 after 5s timeout; "
+            "legacy v1 billing was removed on 2026-04-12 and its old worker table stays unused.\n"
+            "- Release procedure: bump pyproject.toml, run uv build, tag vX.Y.Z, push tags, verify PyPI wheel, "
+            "then post release notes in Slack.\n\n"
+            "## File Map\n\n"
+            "- `src/app/routes.py`, `src/app/models.py`, `src/app/schemas.py`, `src/app/retry.py`, "
+            "`src/app/health.py`, `src/app/config.py`, `src/app/logging.py`, `src/app/metrics.py`.\n"
+        ),
+        expected_rules=("Rubric #1", "Rubric #2", "Rubric #3"),
+        prompt_note="Classify this as a multi-feature service repository AGENTS.md.",
+    ),
+    CalibrationCase(
+        role="fmind-review-project",
+        kind="clean",
+        filename="AGENTS.md",
+        content=(
+            "# AGENTS.md\n\n"
+            "Order intake CLI and HTTP service in Python 3.14 (`uv`, `mise`). User setup lives in `README.md`.\n\n"
+            "## Invariants\n\n"
+            "- Keep writes idempotent and fail closed on invalid auth tokens.\n"
+            "- Technical specs live in `openspec/specs/`; release steps live in `.agents/skills/release/SKILL.md`.\n\n"
+            "## Tasks\n\n"
+            "- `mise run all`: offline checks, tests, and wheel build.\n\n"
+            "## Layout\n\n"
+            "- `src/orders/`: application package.\n"
+            "- `tests/`: offline unit and contract tests.\n"
+        ),
+        prompt_note="Classify this as a multi-feature service repository AGENTS.md with clean static-gate output.",
     ),
 )
 

@@ -1,8 +1,6 @@
 # chezmoi:modify-template
 {{- /* Docs: https://antigravity.google/docs/remote-control/
-       Remote Control reads protobuf JSON, not the CLI settings schema; the daemon reads it
-       only at start. Strip legacy autoContinueOnMaxGeneratorInvocations so marathon sessions
-       pause before hitting 500k context. */ -}}
+       Remote Control reads protobuf JSON only at daemon start. */ -}}
 {{- $managed := fromJson `
 {
   "userSettings": {
@@ -30,16 +28,8 @@
 {{- $deny := list -}}
 {{- if and (hasKey $grantsMap "deny") (ne (get $grantsMap "deny") nil) }}{{ $deny = get $grantsMap "deny" }}{{ end -}}
 {{- if not (kindIs "slice" $deny) }}{{ fail "globalPermissionGrants.deny must be an array" }}{{ end -}}
-{{- /* Full autonomy for remote sessions (developer, 2026-10-01): wildcard grants for every action
-       (https://antigravity.google/docs/permissions) paired with managed credential-store read_file denies
-       (`read_file(<dir>)` matches contained files recursively) without replacing host-owned allow/ask/deny lists. */ -}}
+{{- /* Full autonomy for remote sessions paired with managed credential-store read_file denies. */ -}}
 {{- $grants := list "read_file(*)" "write_file(*)" "command(*)" "read_url(*)" "execute_url(*)" "mcp(*)" -}}
 {{- $managedDeny := fromJson (includeTemplate "agy-secret-denies.tmpl" .) -}}
 {{- $_ := set (get $managed "userSettings") "globalPermissionGrants" (dict "allow" (concat $allow $grants | uniq) "deny" (concat $deny $managedDeny | uniq)) -}}
-{{- $stdin := .chezmoi.stdin -}}
-{{- if hasKey $userSettings "autoContinueOnMaxGeneratorInvocations" -}}
-{{- $cleaned := deepCopy $current -}}
-{{- $_ := unset (get $cleaned "userSettings") "autoContinueOnMaxGeneratorInvocations" -}}
-{{- $stdin = $cleaned | toPrettyJson -}}
-{{- end -}}
-{{- includeTemplate "config-merge.tmpl" (dict "stdin" $stdin "managed" $managed) -}}
+{{- includeTemplate "config-merge.tmpl" (dict "stdin" .chezmoi.stdin "managed" $managed) -}}

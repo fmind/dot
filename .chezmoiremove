@@ -1,0 +1,6 @@
+# Retired targets: delete each entry once every machine has applied the release that retired it.
+{{- range list "agents" "analytics" "api" "architecture" "cicd" "cli" "completeness" "compliance" "containers" "data" "docs" "finops" "frontend" "mlops" "proposal" "python" "shell" "simplicity" "skill" "spec" "sre" "supagent" "terraform" "test" }}
+{{ printf ".agents/supagents/fmind-review-%s.md" . }}
+{{ printf ".gemini/config/agents/fmind-review-%s.md" . }}
+{{ printf ".copilot/agents/fmind-review-%s.agent.md" . }}
+{{- end }}

@@ -40,8 +40,11 @@ def test_list_and_usage_errors(capsys: pytest.CaptureFixture[str]) -> None:
     listed = json.loads(capsys.readouterr().out)
     assert [c["kind"] for c in listed["cases"]] == ["defect", "clean", "unreadable"]
 
-    assert cal.main(["--list", "--role", "fmind-review-shell"]) == 0
-    assert "fmind-review-shell" in capsys.readouterr().out
+    assert cal.main(["--list", "--role", "fmind-review-design"]) == 0
+    assert "fmind-review-design" in capsys.readouterr().out
+
+    all_global = {p.stem for p in (cal.ROOT / "dot_agents/supagents").glob("fmind-review-*.md")}
+    assert {c.role for c in cal.DEFAULT_CASES} == all_global
 
     with pytest.raises(SystemExit) as bad_role:
         cal.main(["--role", "nonexistent"])
