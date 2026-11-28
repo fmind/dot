@@ -40,6 +40,6 @@ FINDINGS: none | list below
   issue: <defect or contract break>
   evidence: <redacted symbol, metric, or quote>
   fix: <minimal root-cause edit or deletion>
-DELETIONS: <path:line dead code/prose to cut, or none>
-UNVERIFIED: <checks needing live runtime/browser/external state, or none>
+DELETIONS: <path:line dead code/prose to cut, or none ([] in JSON)>
+UNVERIFIED: <checks needing live runtime/browser/external state, or none ([] in JSON)>
 ```

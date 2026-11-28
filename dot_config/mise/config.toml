@@ -47,13 +47,14 @@ OPENSPEC_TELEMETRY = "0"
 RIPGREP_CONFIG_PATH = "{{env.HOME}}/.config/ripgrep/config"
 # File store avoids macOS Keychain prompts; chezmoi seeds a 0600 file.
 SONARQUBE_CLI_KEYCHAIN_FILE = "{{env.HOME}}/.sonar/sonarqube-cli/tokens.json"
-TRIVY_CONFIG = "{{env.HOME}}/.config/trivy/trivy.yaml"
+# Disable Trivy telemetry globally without exporting TRIVY_CONFIG, which would silently apply repo skip-dirs to `trivy image`.
+TRIVY_DISABLE_TELEMETRY = "true"
+TRIVY_SKIP_VERSION_CHECK = "true"
 
 # Selection rule: "Global tools" in fmind/dot's AGENTS.md; a project tool kept global says why in its comment.
 [tools]
 "conda:file" = "latest"
-# macOS ships both natively (mandoc renders man pages there).
-"conda:groff" = { version = "latest", os = ["linux"] }
+# macOS ships unzip natively.
 "conda:unzip" = { version = "latest", os = ["linux"] }
 # github, not aqua: aqua names the binary docker-cli-plugin-docker-buildx, which Docker does not
 # discover; Docker plugins must be named docker-<name>. See colima below.
@@ -151,7 +152,7 @@ linux-x64 = { asset_pattern = "agentsview_*[0-9]_linux_amd64.tar.gz" }
 macos-arm64 = { asset_pattern = "agentsview_*[0-9]_darwin_arm64.tar.gz" }
 
 [tools."github:opengrep/opengrep"]
-# aqua's registry misses v2.0.0's renamed Linux binaries (`opengrep_linux_*`); exclude `.cert`/`.sig` sidecars.
+# aqua's registry misses v2.x's renamed Linux binaries (`opengrep_linux_*`); exclude `.cert`/`.sig` sidecars.
 bin = "opengrep"
 version = "latest" # Local taint/dataflow SAST across projects without a Sonar server
 

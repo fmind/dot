@@ -27,8 +27,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install toolchain
-        # jactionlint ignore=self-repository
-        uses: ./.github/actions/setup-mise
+        uses: $/.github/actions/setup-mise
       - name: Scan complete Git history
         run: mise run check:leaks:full
       - name: Scan full checkout and commits for privacy findings

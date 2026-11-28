@@ -29,9 +29,6 @@ scan:
     - "**/.venv"
     - "**/__pycache__"
     - "**/node_modules"
-    - .agents/prompts
-    - .agents/tmp
-    - .gemini
     - .git
     - "**/dist"
     - site

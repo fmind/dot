@@ -167,6 +167,7 @@ class HarnessConfigTests(unittest.TestCase):
             f"read_file({self.home / '.config/gws'})",
             f"read_file({self.home / '.config/acli'})",
             f"read_file({self.home / '.config/cf'})",
+            f"read_file({self.home / '.gemini/antigravity/mcp_oauth_tokens.json'})",
             f"read_file({self.home / '.gemini/config/mcp_config.json'})",
             f"read_file({self.home / '.copilot/mcp-config.json'})",
             f"read_file({self.home / '.pgpass'})",

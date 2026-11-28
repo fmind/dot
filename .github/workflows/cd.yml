@@ -17,8 +17,7 @@ jobs:
   ci:
     name: Gate release
     # A tag-triggered workflow already pins the caller's exact tag commit.
-    # jactionlint ignore=self-repository
-    uses: ./.github/workflows/ci.yml
+    uses: $/.github/workflows/ci.yml
     with:
       cache: "false"
     permissions:
@@ -40,8 +39,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install git-cliff
-        # jactionlint ignore=self-repository
-        uses: ./.github/actions/setup-mise
+        uses: $/.github/actions/setup-mise
         with:
           tools: git-cliff
           cache: false

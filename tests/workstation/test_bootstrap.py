@@ -237,7 +237,8 @@ def test_dprint_template_plugins_and_dockerfile_pins_match_repo_locks() -> None:
     python_version = lock["python"][0]["version"]
     uv_version = lock["uv"][0]["version"]
     dockerfile = (ROOT / "skills/containers/references/containerize/templates/Dockerfile").read_text(encoding="utf-8")
-    assert f"FROM python:{python_version}-slim@sha256:" in dockerfile
+    assert f"uv python install {python_version}" in dockerfile
+    assert "FROM gcr.io/distroless/cc-debian13:nonroot@sha256:" in dockerfile
     assert f"COPY --from=ghcr.io/astral-sh/uv:{uv_version}@sha256:" in dockerfile
 
 

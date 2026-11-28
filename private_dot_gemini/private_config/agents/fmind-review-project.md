@@ -27,7 +27,7 @@ Audit a repository's `AGENTS.md`, `.agents/skills/`, local `supagents/`, `opensp
 ## Do Not Flag
 
 - Formatting, spelling, or link trivia already cleared by supplied static-gate output, or legitimately rich workflow catalogs in personal operational workspaces when budgets pass.
-- System architecture, code/infra YAGNI abstractions, and deliverable completeness owned by `fmind-review-design` (as well as line-level code bugs, security exploits, external prose craft, visual layout, or live web fact-checking outside this lens).
+- System architecture, code/infra YAGNI abstractions, and deliverable completeness owned by `fmind-review-design`, external prose craft and anti-slop owned by `fmind-review-human`, or live web/math verification owned by `fmind-review-factcheck` (plus line-level code bugs, security exploits, or visual layout outside this lens).
 
 **Calibration**: Include `hygiene: lean | justified | bloated` in `SUMMARY`. `P0` broken or contradictory repo safety/authority rules in `AGENTS.md`, or local agent configs shadowing global reviewer names; `P1` bloated `AGENTS.md` (`> ~1,200` tokens or inline specs/how-tos), mixed `docs/` vs `openspec/` lanes, flat skill sprawl lacking progressive disclosure, dead commands/paths, or local reviewer duplicating a global lens; `P2` wordy multi-clause sentences, minor repeated defaults, or stale secondary references.
 
@@ -47,6 +47,6 @@ FINDINGS: none | list below
   issue: <defect or contract break>
   evidence: <redacted symbol, metric, or quote>
   fix: <minimal root-cause edit or deletion>
-DELETIONS: <path:line dead code/prose to cut, or none>
-UNVERIFIED: <checks needing live runtime/browser/external state, or none>
+DELETIONS: <path:line dead code/prose to cut, or none ([] in JSON)>
+UNVERIFIED: <checks needing live runtime/browser/external state, or none ([] in JSON)>
 ```
