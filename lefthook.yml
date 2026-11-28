@@ -17,11 +17,11 @@ pre-commit:
       stage_fixed: true
     # ruff.toml's extend-exclude and force-exclude own the template exclusions.
     - name: format Python
-      glob: "**/*.py"
+      glob: "{**/*.py,dot_local/bin/executable_decision}"
       run: mise run format:python -- {staged_files}
       stage_fixed: true
     - name: format shell scripts
-      glob: "{install.sh,run_*.sh,dot_local/bin/executable_*}"
+      glob: "{install.sh,run_*.sh,dot_local/bin/executable_nvim-tty}"
       run: mise run format:shell -- {staged_files}
       stage_fixed: true
     - name: format supagents
@@ -31,19 +31,19 @@ pre-commit:
       group:
         parallel: true
         jobs:
-          - name: check leaks
-            run: mise run check:leaks
           - name: check leaks (staged)
             run: mise run check:leaks:staged
           - name: check privacy
             run: mise run check:privacy:staged
           - name: check Python lint
-            glob: "{**/*.py,ruff.toml,dot/pyproject.toml}"
+            glob: "{**/*.py,dot_local/bin/executable_decision,ruff.toml,dot/pyproject.toml}"
             run: mise run check:python:lint
 
 pre-push:
   parallel: true
   jobs:
+    - name: local static checks
+      run: mise run check:local
     - name: scan vulnerabilities
       run: mise run check:network
     - name: test

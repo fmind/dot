@@ -100,6 +100,7 @@ def test_completion_packages_env_mise_shims_and_cli_main(
     assert ["lazygit", "completion", "fish"] in runner.calls
     assert "lazygit" in completions_module._PLAIN_COMPLETIONS  # noqa: SLF001
     assert "lazygit" not in completions_module._COMPLETION_COMMANDS  # noqa: SLF001
+    assert completions_module._COMPLETION_COMMANDS["decision"] == ("decision", "--completion", "fish")  # noqa: SLF001
     assert "lsd:" not in message
     assert ["env", "_HF_COMPLETE=fish_source", "hf"] in runner.calls
     assert "hf:" not in message

@@ -43,6 +43,7 @@ _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (
     | {
         "atuin": ("atuin", "gen-completions", "--shell", "fish"),
         "bat": ("bat", "--completion", "fish"),
+        "decision": ("decision", "--completion", "fish"),
         "delta": ("delta", "--generate-completion", "fish"),
         "fd": ("fd", "--gen-completions", "fish"),
         "gh": ("gh", "completion", "-s", "fish"),
