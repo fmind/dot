@@ -1,8 +1,6 @@
 # Copy to tests/bdd/report_bdd.py alongside allurerc.yaml and tests/bdd/conftest.py.
 """Run BDD specs, sanitize Allure 3 metadata, scan with betterleaks, and enforce Quality Gates."""
 
-from __future__ import annotations
-
 import json
 import os
 import re

@@ -117,7 +117,7 @@ def _materialize_shared_layer(
 
 
 @pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")
-@pytest.mark.parametrize("profile", ["library", "cli", "api", "web", "mcp", "ml"])
+@pytest.mark.parametrize("profile", ["library", "cli", "api", "web", "litestar-api", "litestar-web", "mcp", "ml"])
 def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, profile: str) -> None:
     # HOME is tmp_path, so uv and Ruff caches must stay outside the generated project.
     project = tmp_path / "starter"
@@ -143,7 +143,7 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         manifest = manifest.replace('license = "LicenseRef-Proprietary"', 'license = "MIT"')
     if profile in {"cli", "mcp"}:
         manifest = manifest.replace('source = ["starter_py"]', 'patch = ["subprocess"]\nsource = ["starter_py"]')
-    if profile in {"cli", "api", "web", "mcp"}:
+    if profile in {"cli", "api", "web", "litestar-api", "litestar-web", "mcp"}:
         manifest += '\n[project.scripts]\nstarter-py = "starter_py:main"\n'
 
     _write(project, "pyproject.toml", manifest)
@@ -182,16 +182,77 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
             project,
             "uv",
             "add",
+            "fastapi>=0.165.0",
+            "granian[uvloop]>=2.8.9",
+            "pydantic>=2.14.4",
+            "pydantic-settings>=2.16.3",
+            "starlette>=1.10.0",
+            "structlog>=26.1.0",
+            "opentelemetry-api>=1.45.2",
+        )
+        _run(project, "uv", "add", "--dev", "granian[reload]>=2.8.9", "httpx2>=2.16.2", "anyio>=4.16.0")
+        _write(
+            project,
+            "src/starter_py/__init__.py",
+            _render("init-api.py", replacements, owner="python", guide="fastapi"),
+        )
+        _write(project, "src/starter_py/telemetry.py", _render("telemetry.py", replacements))
+        _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
+        _write(project, "tests/test_api.py", _render("test_api.py", replacements, owner="python", guide="fastapi"))
+    elif profile == "web":
+        _run(
+            project,
+            "uv",
+            "add",
+            "fastapi>=0.165.0",
+            "granian[uvloop]>=2.8.9",
+            "sqlalchemy[postgresql-asyncpg]>=2.1.9",
+            "pydantic>=2.14.4",
+            "pydantic-settings>=2.16.3",
+            "starlette>=1.10.0",
+            "structlog>=26.1.0",
+            "opentelemetry-api>=1.45.2",
+        )
+        _run(
+            project,
+            "uv",
+            "add",
+            "--dev",
+            "granian[reload]>=2.8.9",
+            "httpx2>=2.16.2",
+            "anyio>=4.16.0",
+            "testcontainers>=4.15.0",
+        )
+        _write(
+            project,
+            "src/starter_py/__init__.py",
+            _render("init.py", replacements, owner="python", guide="fastapi"),
+        )
+        _write(project, "src/starter_py/telemetry.py", _render("telemetry.py", replacements))
+        _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
+        for name in ("test_web.py", "test_integration.py"):
+            _write(project, f"tests/{name}", _render(name, replacements, owner="python", guide="fastapi"))
+        _write(project, "tests/conftest.py", _render("conftest.py", replacements, owner="python", guide="fastapi"))
+        _write(project, ".env.example", _render("env.example", replacements, owner="python", guide="fastapi"))
+        # Developer `.env` files must never leak into unit tests that instantiate Settings().
+        _write(
+            project,
+            ".env",
+            'DATABASE_URL=postgresql+asyncpg://env.invalid/db\nCORS_ORIGINS=["https://allowed.example"]\n',
+        )
+    elif profile == "litestar-api":
+        _run(
+            project,
+            "uv",
+            "add",
             "litestar>=2.25.0",
-            "granian[reload,uvloop]>=2.8.8",
-            "pydantic>=2.14.3",
+            "granian[uvloop]>=2.8.9",
+            "pydantic>=2.14.4",
             "pydantic-settings>=2.16.3",
             "structlog>=26.1.0",
             "opentelemetry-api>=1.45.2",
-            "opentelemetry-sdk>=1.45.2",
-            "opentelemetry-exporter-otlp-proto-http>=1.45.2",
         )
-        _run(project, "uv", "add", "--dev", "anyio>=4.16.0")
+        _run(project, "uv", "add", "--dev", "granian[reload]>=2.8.9", "anyio>=4.16.0")
         _write(
             project,
             "src/starter_py/__init__.py",
@@ -200,22 +261,20 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         _write(project, "src/starter_py/telemetry.py", _render("telemetry.py", replacements))
         _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
         _write(project, "tests/test_api.py", _render("test_api.py", replacements, owner="python", guide="litestar"))
-    elif profile == "web":
+    elif profile == "litestar-web":
         _run(
             project,
             "uv",
             "add",
             "litestar>=2.25.0",
-            "granian[reload,uvloop]>=2.8.8",
-            "sqlalchemy[postgresql-asyncpg]>=2.1.8",
-            "pydantic>=2.14.3",
+            "granian[uvloop]>=2.8.9",
+            "sqlalchemy[postgresql-asyncpg]>=2.1.9",
+            "pydantic>=2.14.4",
             "pydantic-settings>=2.16.3",
             "structlog>=26.1.0",
             "opentelemetry-api>=1.45.2",
-            "opentelemetry-sdk>=1.45.2",
-            "opentelemetry-exporter-otlp-proto-http>=1.45.2",
         )
-        _run(project, "uv", "add", "--dev", "anyio>=4.16.0", "testcontainers>=4.15.0")
+        _run(project, "uv", "add", "--dev", "granian[reload]>=2.8.9", "anyio>=4.16.0", "testcontainers>=4.15.0")
         _write(
             project,
             "src/starter_py/__init__.py",
@@ -227,7 +286,6 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
             _write(project, f"tests/{name}", _render(name, replacements, owner="python", guide="litestar"))
         _write(project, "tests/conftest.py", _render("conftest.py", replacements, owner="python", guide="litestar"))
         _write(project, ".env.example", _render("env.example", replacements, owner="python", guide="litestar"))
-        # Developer `.env` files must never leak into unit tests that instantiate Settings().
         _write(
             project,
             ".env",
@@ -256,7 +314,7 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
             project,
             "uv",
             "add",
-            "polars>=2.1.0",
+            "polars>=2.2.0",
             "pandera[polars]>=0.36.0",
             "scikit-learn>=1.9.1",
             "pydantic-settings[yaml]>=2.16.3",
@@ -330,7 +388,7 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         _run(outside, str(runtime / "bin/python"), "-c", "import starter_py; print(starter_py.__version__)")
         == "0.1.0\n"
     )
-    if profile in {"api", "web", "mcp"}:
+    if profile in {"api", "web", "litestar-api", "litestar-web", "mcp"}:
         for command in ([str(runtime / "bin/starter-py")], [str(runtime / "bin/python"), "-m", "starter_py"]):
             assert _run(outside, *command, "--version") == "0.1.0\n"
             for flag in ("-h", "--help"):
@@ -490,6 +548,7 @@ def test_pep723_script_starter_lock_audit_and_typecheck(tmp_path: Path) -> None:
             ["uv", "run", "--locked", "--script", str(eval_script), *cli_args],
             cwd=str(tmp_path),
             env=clean_env,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=60,
@@ -596,6 +655,8 @@ def test_opentofu_starter_validates(tmp_path: Path) -> None:
         ".github/jactionlint.yaml",
         (ROOT / "skills/github/templates/jactionlint.yaml").read_text(encoding="utf-8"),
     )
+    dependabot_text = (ROOT / "skills/github/templates/dependabot.yml").read_text(encoding="utf-8")
+    _write(iac, ".github/dependabot.yml", dependabot_text.split("\n  - package-ecosystem: uv\n", 1)[0] + "\n")
 
     _run(iac, "tofu", "fmt", "-check", "-recursive")
     _run(iac, "jactionlint", "--profile", "pedantic")
@@ -621,8 +682,9 @@ def test_opentofu_starter_validates(tmp_path: Path) -> None:
     _run(iac, "tofu", "init", "-backend=false", "-input=false")
     _run(iac, "tofu", "validate")
     # Pass runner GITHUB_TOKEN narrowly to tflint --init (isolated_terminal strips it globally) to avoid GitHub API 403s.
-    _run(iac, "tflint", "--init", extra_env=_STARTER_TFLINT_ENV or None)
-    _run(iac, "tflint", "--recursive")
+    tflint_config = f"--config={iac / '.tflint.hcl'}"
+    _run(iac, "tflint", tflint_config, "--init", extra_env=_STARTER_TFLINT_ENV or None)
+    _run(iac, "tflint", tflint_config, "--recursive")
     _run(iac, "tofu", "test")
 
 

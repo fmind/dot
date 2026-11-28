@@ -1,42 +1,91 @@
 # SSRF-Safe Outbound HTTP Egress
 
-URL string parsing (`urllib.parse.urlsplit`) never prevents Server-Side Request Forgery (SSRF): attackers bypass string allowlists/denylists via DNS rebinding (TTL `0` flipping from a public IP to `169.254.169.254` or `127.0.0.1`), HTTP `30x` redirects, IPv4-mapped IPv6 (`::ffff:169.254.169.254`), decimal/octal IP literals, or ambient `HTTP_PROXY` variables.
+URL parsing (`urllib.parse.urlsplit`) never prevents Server-Side Request Forgery (SSRF): attackers bypass string checks via DNS rebinding (TTL `0` to `169.254.169.254`/`127.0.0.1`), HTTP `30x` redirects, IPv4-mapped/compatible/translated IPv6 (`::ffff:169.254.169.254`, `::169.254.169.254`, `::ffff:0:127.0.0.1`), scoped `%zone` literals, decimal/octal IPs, or ambient `HTTP_PROXY`.
 
 ## Controls for Untrusted or User-Influenced URLs
 
-1. **Validate scheme, port, and hostname upfront**: allow only `https` on port `443` (unless an explicit contract requires another port), reject userinfo (`user:pass@host`), and prefer an exact hostname allowlist when destinations are known.
-1. **Disable ambient proxies and automatic redirects**: set `trust_env=False` and `follow_redirects=False` on `httpx2` / `httpx` clients ([api-client](../../../../python/references/api-client/GUIDE.md)). If redirects are required, re-validate every `Location` hop against the full policy with a low hop cap (`≤3`).
-1. **Reject non-global IPs across all DNS answers**: resolve `socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)` and verify **every** returned address is globally routable (unpacking `ip.ipv4_mapped` on `IPv6Address` first):
+1. **Validate scheme, port, and host**: allow only `https` on port `443` (unless contracted otherwise), reject userinfo (`user:pass@host`), and prefer an exact hostname allowlist when destinations are known.
+1. **Disable proxies and auto-redirects**: set `trust_env=False` and `follow_redirects=False` on `httpx2` / `httpx` ([api-client](../../../../python/references/api-client/GUIDE.md)); if redirects are needed, re-validate every `Location` hop (`<=3` hops).
+1. **Reject non-global IPs and pin DNS in the TCP dialer**: never trust `ip.is_global` alone (CPython 3.14 still marks `::/96`, `::ffff:0:0:0/96`, `fec0::/10`, and `%zone` global; pre-3.12.4 misses CGNAT/NAT64/6to4/Teredo), and never resolve DNS separately from the socket dial. Validate every answer inside a custom `httpcore2.AnyIOBackend` (async) or `httpcore2.SyncBackend` (sync) dialer (or `httpcore` on legacy `httpx`) while keeping `httpx2`'s OS `truststore` TLS context, `Host`, SNI, and cert verification intact:
 
    ```python
-   import ipaddress
-   import socket
+   import ipaddress, socket, ssl, time
+   from collections.abc import Iterable
+   import anyio, httpcore2, httpx2
 
-   _SHARED_SPACE = ipaddress.ip_network("100.64.0.0/10")  # RFC 6598 CGNAT / cloud internal ranges
-   _NAT64_PREFIX = ipaddress.ip_network("64:ff9b::/96")  # RFC 6052 NAT64 well-known prefix
+   _BLOCKED_V4 = tuple(
+       ipaddress.ip_network(c)
+       for c in ("0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15", "240.0.0.0/4")
+   )
+   _BLOCKED_V6 = tuple(
+       ipaddress.ip_network(c)
+       for c in (
+           "::/96", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48",
+           "2001::/23", "2002::/16", "3fff::/20", "5f00::/16", "fec0::/10",
+       )
+   )
 
 
    def assert_public_ip(raw_ip: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
        ip = ipaddress.ip_address(raw_ip)
-       if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-           ip = ip.ipv4_mapped
-       if not ip.is_global or ip in _SHARED_SPACE or ip in _NAT64_PREFIX or ip.is_multicast:
-           msg = f"Refused non-public egress address: {ip}"
-           raise ValueError(msg)
+       if isinstance(ip, ipaddress.IPv6Address):
+           if ip.scope_id is not None:
+               raise ValueError(f"Scoped IPv6 refused: {ip}")
+           if ip.ipv4_mapped is not None:
+               return assert_public_ip(str(ip.ipv4_mapped))
+           if ip.sixtofour is not None:
+               assert_public_ip(str(ip.sixtofour))
+           if ip.teredo is not None:
+               assert_public_ip(str(ip.teredo[0]))
+               assert_public_ip(str(ip.teredo[1]))
+           if ip.is_site_local or any(ip in n for n in _BLOCKED_V6):
+               raise ValueError(f"Non-public IPv6 refused: {ip}")
+       elif any(ip in n for n in _BLOCKED_V4):
+           raise ValueError(f"Non-public IPv4 refused: {ip}")
+       if not ip.is_global or any((ip.is_private, ip.is_loopback, ip.is_link_local, ip.is_multicast, ip.is_reserved, ip.is_unspecified)):
+           raise ValueError(f"Non-public egress refused: {ip}")
        return ip
 
 
-   def resolve_public_ips(host: str, port: int = 443) -> list[str]:
+   def _resolve_public_ips(host: str, port: int) -> list[str]:
        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
        if not infos:
-           msg = f"No DNS records for {host}"
-           raise ValueError(msg)
-       return list(dict.fromkeys(str(assert_public_ip(info[4][0])) for info in infos))
+           raise ValueError(f"No DNS records for {host}")
+       return list(dict.fromkeys(str(assert_public_ip(str(i[4][0]))) for i in infos))
+
+
+   class PublicOnlyAsyncBackend(httpcore2.AnyIOBackend):
+       async def connect_tcp(
+           self, host: str, port: int, timeout: float | None = None,
+           local_address: str | None = None, socket_options: Iterable[tuple[int, int, int]] | None = None,
+       ) -> httpcore2.AsyncNetworkStream:
+           ips = await anyio.to_thread.run_sync(_resolve_public_ips, host, port)
+           deadline = None if timeout is None else time.monotonic() + timeout
+           last_err: Exception | None = None
+           for ip in ips:
+               rem = None if deadline is None else max(0.05, deadline - time.monotonic())
+               try:
+                   return await super().connect_tcp(ip, port, timeout=rem, local_address=local_address, socket_options=socket_options)
+               except (OSError, httpcore2.ConnectError, httpcore2.ConnectTimeout) as err:
+                   last_err = err
+                   if deadline is not None and time.monotonic() >= deadline:
+                       break
+           raise last_err or httpcore2.ConnectError(f"Connect failed for {host}")
+
+
+   def build_ssrf_safe_async_client() -> httpx2.AsyncClient:
+       transport = httpx2.AsyncHTTPTransport(verify=True, trust_env=False)
+       assert transport._pool._ssl_context is not None
+       transport._pool._ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
+       transport._pool._network_backend = PublicOnlyAsyncBackend()
+       return httpx2.AsyncClient(
+           transport=transport, trust_env=False, follow_redirects=False, timeout=httpx2.Timeout(5.0, read=10.0)
+       )
    ```
 
-1. **Pin DNS resolution to the socket dial (anti-rebinding)**: never call `resolve_public_ips()` and then let the HTTP client re-resolve DNS independently. Connect through a custom transport/socket hook (`httpx2.AsyncBaseTransport` on `httpx2`, or `httpcore.AsyncNetworkBackend` on legacy `httpx`) that resolves once and dials the validated IP while preserving TLS `sni_hostname=host`, `Host: <host>`, and `context.minimum_version = ssl.TLSVersion.TLSv1_2`.
-1. **Or isolate via a dedicated egress proxy**: route untrusted fetches through an L3/L4 egress proxy that blocks RFC 1918, loopback, link-local (`169.254.0.0/16`, `fe80::/10`), CGNAT (`100.64.0.0/10`), NAT64 (`64:ff9b::/96`), and cloud metadata (`169.254.169.254`, `fd00:ec2::254`).
-1. **Bound time and bytes**: enforce short connect/read timeouts, stream responses with a hard byte ceiling before decoding, and strip credentials/headers on any cross-origin call.
+   For sync `httpx2.Client`, subclass `httpcore2.SyncBackend`, create `httpx2.HTTPTransport(verify=True, trust_env=False)`, set `minimum_version = TLSv1_2`, and replace `transport._pool._network_backend`. Pin `httpx2`/`httpcore2` in `uv.lock` and test that private/loopback/IPv6-compat targets fail closed.
+1. **Or use a dedicated egress proxy**: route untrusted fetches through an L3/L4 proxy blocking RFC 1918, loopback, link-local (`169.254.0.0/16`, `fe80::/10`), CGNAT (`100.64.0.0/10`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), and metadata (`169.254.169.254`, `fd00:ec2::254`).
+1. **Bound time and bytes**: enforce short timeouts, cap streamed bytes before decoding, and strip credentials on cross-origin calls.
 
 ## Documentation
 

@@ -1,7 +1,8 @@
 # Docs: https://jactionlint.jdx.dev/config
+profile: pedantic
 rules:
-  # No release-age cooldown, as for mise tools: pins move on release day, and online audits fail on warnings.
-  action-release-cooldown: off
   # dependabot.yml sets open-pull-requests-limit: 0 for security-updates-only mode;
-  # upgrade-tools owns routine version bumps.
+  # upgrade-tools owns routine version bumps. Because disabling this rule also silences
+  # missing composite-action paths, verify directories: ["/", "/.github/actions/**/*"]
+  # explicitly whenever .github/actions/ exists.
   dependabot-missing-actions-update: off

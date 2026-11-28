@@ -1,6 +1,4 @@
 # Copy to tests/bdd/conftest.py alongside tests/bdd/test_features.py (`scenarios(".")`).
-from __future__ import annotations
-
 from typing import Protocol
 
 import allure

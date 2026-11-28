@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/sql
   created: "2026-09-02"
-  updated: "2026-11-27"
+  updated: "2026-11-28"
 ---
 
 # SQL, DuckDB, SQLite & PostgreSQL
@@ -23,7 +23,7 @@ sqlite3 -noinit -batch -bail -readonly -ifexists app.sqlite '.schema'
 sqlite3 -noinit -batch -bail -noheader -list -readonly -ifexists app.sqlite 'PRAGMA integrity_check'
 ```
 
-Keep these flags on every call: `-light-mode` skips DuckDB 2.0's 5s interactive/PTY OSC 11 probe; `-ifexists` prevents SQLite typos from creating empty DBs (`PRAGMA integrity_check` prints `ok`); `-safe` guards untrusted `.sql` files in both CLIs. DuckDB 2.0 agent mode auto-enables on non-TTY agent runs and silently truncates at 1,000 rows / 10 KB / 500 chars—pass `-no-agent` (overrides `DUCKDB_AGENT_MODE=1`) or `-json`/`-csv`/`-markdown`.
+Keep these flags on every call: `-light-mode` skips DuckDB 2.0's 5s interactive/PTY OSC 11 probe; `-ifexists` prevents SQLite typos from creating empty DBs (`PRAGMA integrity_check` prints `ok`); `-safe` guards untrusted `.sql` files (in DuckDB it disables all filesystem access, so use it only on already-opened `.duckdb` files, not CSV/Parquet scans). DuckDB 2.0 agent mode auto-enables on non-TTY agent runs and truncates with a footer at 1,000 rows / 10 KB / 500 chars; default duckbox output also truncates rows and wide `SUMMARIZE` columns even with `-no-agent`, so pass `-json` or `-csv` for full results (plus `-no-agent` when `DUCKDB_AGENT_MODE=1` is set to suppress the stderr notice).
 
 ## Workflow
 
@@ -32,7 +32,7 @@ Keep these flags on every call: `-light-mode` skips DuckDB 2.0's 5s interactive/
 
 ## Gotchas
 
-- **Live-written SQLite**: query a `.backup` snapshot (plain `cp` misses WAL commits) or `sqlite3 -readonly`; first `ATTACH ... (TYPE sqlite)` needs network for `sqlite`.
+- **Live-written SQLite & CSV import**: query a `.backup` snapshot (plain `cp` misses WAL commits) or `sqlite3 -readonly`; first `ATTACH ... (TYPE sqlite)` needs network for `sqlite`. SQLite `.import --csv` turns empty fields (`,,`) into `''` (TEXT) rather than `NULL` (where `'' > 10` is true), so normalize with `NULLIF(col, '')` or query CSVs in DuckDB.
 - **DuckDB 2.0 changes**: defaults to `v2.0.0+` (`-storage-version v1.5.6` / `STORAGE_VERSION 'v1.5.6'` for 1.x readers); use `lambda x: x + 1`, `//`/`%` by zero errors, `~` is partial regex ([migration](https://duckdb.org/docs/stable/operations_manual/migration)).
 - **Quote globs & cap spill**: quote `'events/*.parquet'`; cap shared hosts via `SET memory_limit='256MB'`, `SET threads=1`, `SET temp_directory='...'`, and `SET max_temp_directory_size='...'`.
 
@@ -41,7 +41,7 @@ Keep these flags on every call: `-light-mode` skips DuckDB 2.0's 5s interactive/
 <!-- guides:start -->
 
 - [postgres](references/postgres.md): Inspect PostgreSQL and pgvector safely via psql and Cloud SQL Auth Proxy: read-only timeouts, EXPLAIN plans, locks.
-- [quality-and-dbt](references/quality-and-dbt.md): Lint and format SQL with sqruff or sqlfluff and enforce dbt Core contracts and slim CI tests.
+- [quality-and-dbt](references/quality-and-dbt.md): Lint and format SQL with sqruff or sqlfluff and enforce dbt v2/Core contracts and slim CI tests.
 - [remote-storage](references/remote-storage.md): Remote object storage (S3, GCS, HTTP, Hugging Face) and extensions: install, load, and credential providers.
 
 <!-- guides:end -->

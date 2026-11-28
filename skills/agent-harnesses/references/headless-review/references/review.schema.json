@@ -22,8 +22,16 @@
         "required": ["severity", "id", "rule", "loc", "conf", "issue", "evidence", "fix"]
       }
     },
-    "deletions": { "type": "array", "items": { "type": "string" } },
-    "unverified": { "type": "array", "items": { "type": "string" } }
+    "deletions": {
+      "type": "array",
+      "description": "Empty array [] when none; never emit literal 'none'.",
+      "items": { "type": "string" }
+    },
+    "unverified": {
+      "type": "array",
+      "description": "Empty array [] when none; never emit literal 'none'.",
+      "items": { "type": "string" }
+    }
   },
   "required": ["verdict", "summary", "findings", "deletions", "unverified"]
 }

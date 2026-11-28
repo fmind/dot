@@ -1,14 +1,11 @@
-from __future__ import annotations
-
 import io
 import json
-import re
 import sys
 
 import pytest
 
 import <package> as pkg
-from <package> import CLIError, __version__, greet, main, style, use_color, write_json, write_table
+from <package> import CLIError, __version__, greet, main, style, use_color, write_json
 
 
 class FakeTTY(io.StringIO):
@@ -46,9 +43,7 @@ def test_greet_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert err == ""
 
 
-def test_color_tables_json_and_no_color_flag(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_color_json_and_no_color_flag(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
 
@@ -68,21 +63,6 @@ def test_color_tables_json_and_no_color_flag(
     assert "\x1b[1mAda\x1b[0m" in colored
     for argv in (("--no-color", "greet", "--name", "Ada"), ("greet", "--no-color", "--name", "Ada")):
         assert run(capsys, *argv) == (0, "Hello, Ada!\n", "")
-
-    plain_tbl, tty_tbl = io.StringIO(), FakeTTY()
-    monkeypatch.delenv("FORCE_COLOR", raising=False)
-    monkeypatch.setenv("TERM", "xterm-256color")
-    write_table(plain_tbl, ("NAME", "COUNT", "NOTE"), [("alpha", "10", ""), ("b", "2", "ok")], right=(1,))
-    write_table(
-        tty_tbl,
-        ("NAME", "COUNT", "NOTE"),
-        [("alpha", "10", ""), ("b", "2", "ok")],
-        right=(1,),
-        cell_style=lambda _r, c, v: "bold" if c == 0 else ("pass" if v == "ok" else ""),
-    )
-    assert plain_tbl.getvalue() == "NAME   COUNT  NOTE\nalpha     10\nb          2  ok\n"
-    assert "\x1b[1;34mNAME\x1b[0m" in tty_tbl.getvalue()
-    assert re.sub(r"\x1b\[[0-9;]*m", "", tty_tbl.getvalue()) == plain_tbl.getvalue()
 
     pipe_json, tty_json = io.StringIO(), FakeTTY()
     write_json(pipe_json, {"a": 1, "b": 2})

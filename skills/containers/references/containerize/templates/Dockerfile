@@ -3,13 +3,19 @@
 # Docs: https://docs.docker.com/reference/dockerfile/
 # The directive above fails every build on a build-check violation (https://docs.docker.com/build/checks/);
 # `docker buildx build --check .` lints without building but needs Buildx 0.15+; distro Buildx 0.13 lacks it.
-FROM python:3.14.10-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS build
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS build
 ENV UV_COMPILE_BYTECODE=1
 ENV UV_LINK_MODE=copy
-# Use the base image Python in both stages; a managed download breaks the copied .venv.
-ENV UV_PYTHON_DOWNLOADS=0
+ENV UV_PYTHON_INSTALL_DIR=/python
+ENV UV_PYTHON_PREFERENCE=only-managed
 WORKDIR /app
-COPY --from=ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d /uv /bin/
+# Install pinned standalone Python and strip vendored pip/setuptools, headers, and docs (~18 MiB + CVE removal).
+RUN --mount=type=cache,target=/root/.cache/uv \
+  uv python install 3.14.10 \
+  && rm -rf /python/*/lib/python*/site-packages /python/*/lib/python*/ensurepip /python/*/include /python/*/share
+# Fail closed if .python-version drifts instead of downloading an unstripped interpreter.
+ENV UV_PYTHON_DOWNLOADS=never
 RUN --mount=type=cache,target=/root/.cache/uv \
   --mount=type=bind,source=uv.lock,target=uv.lock \
   --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
@@ -18,21 +24,15 @@ COPY . /app
 RUN --mount=type=cache,target=/root/.cache/uv \
   uv sync --locked --no-dev --no-editable
 
-FROM python:3.14.10-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+# Distroless cc-debian13 (not base-debian13) provides libgcc_s.so.1 required by uv standalone Python plus CA certs and UID 65532.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV HOST=0.0.0.0
 WORKDIR /app
-# Install OS CA certificates (needed by httpx2/OpenSSL; tracks latest CA bundle from the digest-pinned base) and drop pip's unused surface.
-# hadolint ignore=DL3008
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
-  && rm -rf /var/lib/apt/lists/* \
-  && python -m pip uninstall --yes --root-user-action=ignore pip \
-  && groupadd --gid 10001 app \
-  && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app
-# Root-owned: the runtime user can read and run the environment but never rewrite it.
+# Root-owned: the runtime user can read and execute the interpreter and venv but never rewrite them.
+COPY --from=build /python /python
 COPY --from=build /app/.venv /app/.venv
-USER 10001:10001
+USER 65532:65532
 ENV PATH="/app/.venv/bin:$PATH"
 ENTRYPOINT ["<slug>"]

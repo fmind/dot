@@ -5,7 +5,7 @@ description: "Call Gemini on GCP Agent Platform (ADC) or Gemini Developer API wi
 
 # Google Gen AI (`google-genai`)
 
-Default to **GCP Agent Platform with ADC**, explicit project, and `global` (hosts, IAM, and SDK IDs still use `aiplatform`/`vertex`). Use Gemini Developer API (AI Studio key) only on explicit request; no personal Google key is stored here. See [request contracts](request-contracts.md) for tiers, pricing, 1M window, `continuation_token`, implicit caching (`>= 4,096` tokens), and Office/ODF inputs.
+Default to **GCP Agent Platform with ADC**, explicit project, and `global` (hosts, IAM, and SDK IDs still use `aiplatform`/`vertex`). Use Gemini Developer API (AI Studio key) only on explicit request; no personal Google key is stored here. See [request contracts](request-contracts.md) for tiers, pricing, 1M window, `continuation_token`, implicit caching (`>= 4,096` tokens), and Office/ODF inputs, or [decision](../../decision/SKILL.md) for CLI evaluations with `gemini-decision-1`.
 
 ## GCP Agent Platform (Default)
 
@@ -25,12 +25,16 @@ Default to **GCP Agent Platform with ADC**, explicit project, and `global` (host
       config=types.GenerateContentConfig(
           response_mime_type="application/json",
           response_schema=MyModel,
-          thinking_config=types.ThinkingConfig(thinking_level="HIGH"),
+          thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.HIGH),
       ),
   )
+  if not response.text:
+      raise ValueError("Empty model response")
   result = MyModel.model_validate_json(response.text)
   ```
-- **Retries, batch, & OTel**: wrap 429/503/network errors with deadline-aware `stamina` (`26.2+`) per [api-client](../../python/references/api-client/GUIDE.md); keep static prefixes first for implicit caching (`>= 4,096` tokens); use `client.aio.batches.create(...)` for bulk jobs; emit `gen_ai.*` spans without prompt/completion bodies ([observability](../../python/references/observability.md)).
+- **Bounded thin tool loop**: before adding a framework for a single-agent tool service, run a plain `async` loop with `AutomaticFunctionCallingConfig(disable=True)`, hard `max_turns` / token / spend caps, wall-clock timeout, code-enforced tool authorization, and typed Pydantic validation (declare `pydantic` directly for `deptry`). Append `response.candidates[0].content` verbatim on model tool-call turns so thought signatures stay intact; keeps runtime on `google-genai` 3.x + pure `httpx2` at ~35 MiB.
+- **Interactions API (`3.5+`)**: use `client.aio.interactions.create(..., previous_interaction_id=...)` (or `background=True`) for long multi-step decodes; pass `store=False` when server-side state must be disabled (default is stored server-side).
+- **Retries, batch, & OTel**: wrap 429/503/network errors with bounded jittered retries per [api-client](../../python/references/api-client/GUIDE.md); keep static prefixes first for implicit caching (`>= 4,096` tokens); use `client.aio.batches.create(...)` for bulk jobs; emit `gen_ai.*` spans without prompt/completion bodies ([observability](../../python/references/observability.md)).
 
 ## Gemini Developer API (Opt-In)
 

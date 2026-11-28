@@ -9,7 +9,7 @@ Reuse the project's tracker and registry authority; local notebooks never author
 
 ## Tracking
 
-- **Default to local SQL (`mlflow>=3.18.0`)**: use `sqlite:///mlflow.db` plus a Git-ignored artifact directory for new local stores. MLflow 3.13+ rejects file stores (`./mlruns`) unless `MLFLOW_ALLOW_FILE_STORE=true` (legacy projects only); run `mlflow migrate-filestore` only as a separate rehearsed migration.
+- **Pick `mlflow-skinny` for clients, full `mlflow` for servers (`>=3.18.0`)**: install `mlflow-skinny>=3.18.0` (`~70 MB`, ~9x smaller and ~1.9x faster to import than full `mlflow`) in training workers, agents, and remote-tracking clients; reserve full `mlflow>=3.18.0` (`~646 MB`) for local SQLite tracking, UI, or model-serving hosts. For local tracking stores, default to `sqlite:///mlflow.db` plus a Git-ignored artifact directory. MLflow 3.13+ rejects file stores (`./mlruns`) unless `MLFLOW_ALLOW_FILE_STORE=true` (legacy projects only); run `mlflow migrate-filestore` only as a separate rehearsed migration.
 - **Log explicitly, never bulk-dump**: disable unneeded autolog capture (input examples, datasets, models, registration). Never log raw rows, resolved configs, env dumps, whole directories, or PII-bearing lineage URIs/parameters.
 - **Record replay state & verify runs**: log commit SHA + dirty flag, lockfile, data digest, split policy, and seeds; query back stored run status, metrics, and artifacts (integration tests use a disposable SQLite file, never a live DB copy).
 - **Silence MLflow agent hints**: set `MLFLOW_DISABLE_AGENT_HINT=1`; vendor skill installs follow [vendor-skills](../../agent-harnesses/references/vendor-skills.md).

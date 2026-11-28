@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 from litestar.testing import AsyncTestClient
 from pydantic import SecretStr

@@ -7,30 +7,31 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/web-frontend
   created: "2026-09-03"
-  updated: "2026-11-27"
+  updated: "2026-11-28"
 ---
 
 # Web Frontend
 
-Build calm, detail-perfect browser UIs with native HTML, CSS, and JavaScript. Default to `~/.agents/DESIGN.md` and [humanize](../humanize/SKILL.md) visual clarity unless the project or customer defines its own brand; preserve existing stacks and use Tailwind when selected. [python](../python/SKILL.md) ([litestar](../python/references/litestar/GUIDE.md), [django](../python/references/django/GUIDE.md)) owns backend apps and tests; [playwright](references/playwright.md) owns E2E automation.
+Build calm browser UIs with native HTML, CSS, and JS. Default to `~/.agents/DESIGN.md` and [humanize](../humanize/SKILL.md) unless a brand exists; use native CSS for simple pages, [standalone Tailwind](references/tailwind.md) beyond one stylesheet, and preserve existing stacks. [python](../python/SKILL.md) ([fastapi](../python/references/fastapi/GUIDE.md), [django](../python/references/django/GUIDE.md), [litestar](../python/references/litestar/GUIDE.md)) owns backends; [playwright](references/playwright.md) owns E2E.
 
 ## Workflow
 
-1. **Apply the design system**: follow `~/.agents/DESIGN.md` (single primary action, flat hierarchy, inline states, minimal chrome) and copy `~/.agents/themes/{css,tailwind,daisyui}/fmind.css` from [fmind/theme](https://github.com/fmind/theme/tree/main/themes) without editing local copies (export W3C Design Tokens via `npx --yes @google/design.md@0.4.0 export --format dtcg ~/.agents/DESIGN.md`).
-1. **Use native web primitives**: prefer `<details>`, `<dialog>`, Popover API, subgrid, container queries, and CSS nesting over JS wrappers or component libraries.
-1. **Lookup curated platform guidance**:
+1. **Design system**: follow `~/.agents/DESIGN.md` (one primary action, flat hierarchy, inline states, minimal chrome); copy `~/.agents/themes/css/fmind.css` from [fmind/theme](https://github.com/fmind/theme/tree/main/themes) unchanged ([tailwind](references/tailwind.md) for Tailwind/DaisyUI). Lint/export tokens via `npx --yes @google/design.md@0.4.0 {lint|export --format dtcg|css-tailwind|css-vars} ~/.agents/DESIGN.md`.
+1. **Native primitives**: prefer `<details>` (keep a chevron if hiding the marker), `<dialog>`, Popover, Invoker Commands (`command`/`commandfor`, never with `popovertarget`), subgrid, container queries, and CSS nesting. Keep `popover` anchored and non-modal; reserve `dialog.showModal()` for modal confirmations.
+1. **Platform guidance**:
    ```bash
-   DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.0 search "<topic or platform feature>"
-   DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.0 retrieve "<guide-id>[,<guide-id>]"
+   DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.2 search "<topic>"
+   DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.2 retrieve "<id>[,<id>]"
+   DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.2 legacy-scan "<path>"
    ```
-1. **Compile Tailwind**: follow [standalone Tailwind](references/tailwind.md) when Tailwind is used (`tailwindcss` compiles CSS; reserve `npx` for guidance/token CLIs).
-1. **Verify live in Chrome & audit a11y/CWV**: capture and inspect **empty, loading, error, and populated states** at `1440x900` and `390x844` via [chrome-devtools](references/chrome-devtools.md); run `lighthouse_audit` and a performance trace (CWV/CLS); confirm zero console/network errors, `>= 4.5:1` contrast, and keyboard/focus flow before delivery.
+1. **Tailwind**: compile via [standalone Tailwind](references/tailwind.md) (zero Node, ~1 KB gzip overhead; reserve `npx` for guidance/token CLIs).
+1. **Verify live**: inspect **empty, loading, error, and populated states** at `1440x900` and `390x844` via [chrome-devtools](references/chrome-devtools.md) (`scrollWidth <= innerWidth`); run `lighthouse_audit` + CWV/CLS trace; ship `<link rel="icon">` (prevents Lighthouse `errors-in-console`); verify `@font-face` (`document.fonts`) or system fallbacks; confirm zero errors, `>= 4.5:1` text / `>= 3:1` control contrast, and keyboard focus.
 
 ## Surface, A11y & Security Floors
 
-- **Browser security**: block DOM XSS sinks (`innerHTML`, `dangerouslySetInnerHTML`, `document.write`, `javascript:` URLs); ship nonce/hash `CSP`, `nosniff`, `frame-ancestors`, `Referrer-Policy`, `HttpOnly`/`Secure`/`SameSite` cookies, and `SRI` on external scripts.
-- **SEO & HTTP honesty**: public pages declare `<title>`, `description`, `canonical`, `robots.txt`, `sitemap.xml`; private/admin/preview routes enforce `noindex` (`X-Robots-Tag`/meta) + `Cache-Control: private, no-store`; zero soft-`200` error pages.
-- **A11y & forms**: declare `<meta name="color-scheme">`, honor `prefers-reduced-motion`, enforce `>= 24x24px` targets + `:focus-visible`, and preserve form input on error without leaking raw stacks.
+- **Security**: block DOM XSS sinks (`innerHTML`, `dangerouslySetInnerHTML`, `document.write`, `javascript:` URLs); ship nonce/hash `CSP`, `nosniff`, `frame-ancestors`, `Referrer-Policy`, `HttpOnly`/`Secure`/`SameSite` cookies, and `SRI` ([tailwind](references/tailwind.md) for strict-CSP HTMX).
+- **SEO & HTTP**: public pages set `<title>`, `description`, `canonical`, `robots.txt`, `sitemap.xml`; private/admin/preview routes send `noindex` + `Cache-Control: private, no-store` (`is-crawlable` drops Lighthouse SEO to ~`60`; gate SEO on public routes); zero soft-`200` errors.
+- **A11y & forms**: set `<meta name="color-scheme">`, honor `prefers-reduced-motion`, enforce `>= 24x24px` visible targets + `:focus-visible` (`>= 44x44px` focused skip links), and keep input on error without leaking stacks.
 
 ## Task guides
 
@@ -44,9 +45,9 @@ Build calm, detail-perfect browser UIs with native HTML, CSS, and JavaScript. De
 
 ## Gotchas
 
-- **Microcopy & figures**: action verbs on buttons ("Save changes", not "Submit"), consistent labels, right-aligned `tabular-nums`, semantic delta colors, and dashes for missing values vs `0`.
-- **Browser baseline**: verify APIs on MDN against the project matrix (else Baseline Widely available + `@supports`); Tailwind v4 requires Chrome ≥111, Safari ≥16.4, Firefox ≥128.
-- **Pin `modern-web-guidance`**: replace `@latest` in retrieved references with the pinned version and upgrade both commands together.
+- **Copy & numbers**: action verbs on buttons ("Save changes", not "Submit"), right-aligned `tabular-nums`, semantic delta colors, dashes for missing values vs `0`.
+- **Baselines**: verify on MDN (else Baseline Widely available + `@supports`). CSS nesting & core Popover are Widely available, Invoker Commands Newly available (Dec 2025), `<dialog closedby>` lacks Safari (keep Esc/button or JS fallback); Tailwind v4 needs Chrome ≥111, Safari ≥16.4, Firefox ≥128.
+- **Pin `modern-web-guidance`**: replace `@latest` in retrieved docs and upgrade all three commands together.
 
 ## Official Skills
 

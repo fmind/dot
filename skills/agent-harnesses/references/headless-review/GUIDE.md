@@ -8,7 +8,7 @@ description: "Structured headless agy review with JSON schema and fail-closed ex
 Run from the target repository; [review.schema.json](references/review.schema.json) mirrors `_reviewer.md`'s Output Contract (`verdict`, `summary`, `P0`–`P2` `findings`, `deletions`, `unverified`). Host tool allowlists and permission boundaries live in [cross-harness-agents](../cross-harness-agents.md#permission-limits).
 
 - **Preflight shadowing check**: run `dot context --check` against the repository root and walk every directory from `$PWD` up to the git root refusing `.agents/agents`, `.agents/agents.json`, or `.github/agents` (including symlinks; project profiles silently shadow global roles).
-- **Capture frozen evidence**: run deterministic gates first and write diffs, file manifests, `--help`, gate logs, and PNG/DOM renders to a temp dir exposed read-only via `--add-dir`, passing **absolute file paths** in `-p` (clean-context `agy` reviewers strip CWD and bind `read_file` only; unreadable primary targets fail closed with `BLOCK`):
+- **Capture frozen evidence**: run deterministic gates first and write diffs, a bounded file-tree manifest (`git ls-files` or `find`), `--help`, gate logs, and PNG/DOM renders to a temp dir exposed read-only via `--add-dir`. Pre-supplying repo paths prevents `read_file`-only `agy` reviewers from burning extra turns guessing files on multi-file reviews. Pass **absolute file paths** in `-p` because clean-context `agy` reviewers strip CWD and fail closed (`BLOCK`) on unreadable primary targets:
 
 ```bash
 set -eu

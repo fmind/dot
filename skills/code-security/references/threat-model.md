@@ -9,9 +9,10 @@ Surface plausible design-level abuse paths that change architecture, plans, or t
 
 ## Rules
 
-1. **Require concrete paths**: trace assets, actors, flows, and trust boundaries in code, keeping only full chains (attacker capability → entry point → missing control → impact). Turn critical unknowns into verification tasks, flag unverified owner claims, and route one-line bugs to [code-review](code-review/GUIDE.md).
+1. **Require concrete paths**: trace assets, actors, flows, and trust boundaries in code, keeping only full chains (attacker capability -> entry point -> missing control -> impact). Turn critical unknowns into verification tasks, flag unverified owner claims, and route one-line bugs to [code-review](code-review/GUIDE.md).
+1. **Cover delivery and identity boundaries**: include authz/tenant isolation, CI/CD secret and OIDC boundaries, dependency/action substitution, and SLSA v1.x build provenance and digest attestation alongside runtime paths.
 1. **Stay read-only**: never probe live systems, run exploits, touch customer data, rotate keys, or alter controls without approval.
-1. **Preserve intentional autonomy**: separate granted privileges from untrusted escalation—do not add approval prompts to bypass-by-choice harnesses; hand AI/retrieval/tool abuse paths (with paired legitimate controls) to [ai-red-team](ai-red-team/GUIDE.md).
+1. **Preserve intentional autonomy**: separate granted privileges from untrusted escalation; do not add approval prompts to bypass-by-choice harnesses; hand AI/retrieval/tool abuse paths (with paired legitimate controls) to [ai-red-team](ai-red-team/GUIDE.md).
 1. **Drive design**: report ranked paths, fail-closed controls and their verification tests, residual risks, and owner decisions.
 
 ## Documentation

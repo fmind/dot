@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/infra-as-code
   created: "2026-09-16"
-  updated: "2026-11-27"
+  updated: "2026-11-28"
 ---
 
 # Infrastructure as Code
@@ -29,15 +29,15 @@ Manage infrastructure with OpenTofu (`tofu`); pin `terraform` in `mise.toml` onl
 
 ## HCL Rules
 
-- **Prefer `for_each` over `count`**: keyed maps avoid cascading destroy/recreate on list shifts.
+- **Prefer `for_each` over `count`**: keyed maps avoid cascading destroy/recreate on list shifts; use `lifecycle { enabled = ... }` (OpenTofu 1.11+) for conditional singletons.
 - **Refactor declaratively**: use `moved`, `import`, and `removed` blocks instead of manual `tofu state` edits.
-- **Keep child `modules/` pure**: zero `local-exec`/`remote-exec` provisioners, no `backend`/`provider` blocks inside child `modules/`, and `lifecycle { prevent_destroy = true }` on stateful prod resources (DBs, KMS keys, state buckets).
+- **Keep child `modules/` pure**: zero `local-exec`/`remote-exec` provisioners, no `backend`/`provider` blocks inside child `modules/`, and `lifecycle { prevent_destroy = true }` (or dynamic `var.protect_stateful` on OpenTofu 1.12+ for dev teardown) on stateful prod resources (DBs, KMS keys, state buckets).
 
 ## State, Secrets & Gotchas
 
 - **Remote state & encryption**: never commit `.tfstate`; use versioned GCS (add KMS encryption per [state-encryption](references/state-encryption.md) when required).
 - **Secret hygiene**: gitignore `*.tfvars` (commit `*.example.tfvars`), inject `TF_VAR_<name>` via scoped launchers, and mark secret vars `ephemeral = true` bound to write-only attributes (`secret_data_wo` + `secret_data_wo_version`).
-- **CI `tflint` & providers**: pass `GITHUB_TOKEN` to `tflint --init` ([tflint.hcl](templates/tflint.hcl)) and run `tofu init -backend=false` + `tflint --init` before `mise run all` in [ci.yml](../github/references/ci-cd/templates/ci.yml). Review major bumps (`~> 8.0` in [versions.tf](templates/versions.tf)) via [upgrade-tools](../mise/references/upgrade-tools/GUIDE.md).
+- **CI `tflint` & providers**: pass `GITHUB_TOKEN` to `tflint --init` ([tflint.hcl](templates/tflint.hcl)) and run `tofu init -backend=false` + `tflint --init` before `mise run all` in [tofu.yml](templates/tofu.yml) (or [ci.yml](../github/references/ci-cd/templates/ci.yml) for `infra/` in app repos). Review major bumps (`~> 8.0` in [versions.tf](templates/versions.tf)) via [upgrade-tools](../mise/references/upgrade-tools/GUIDE.md).
 
 ## Task guides
 

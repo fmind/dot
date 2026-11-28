@@ -15,7 +15,7 @@ Keep the main post around `50` words using shared team framing (`Let's not...`, 
 
 Thread reply (put permissions, protocols, and links here):
 
-> Direct HTTP requires network isolation, auth tokens, and lifecycle upkeep to stay safe. A read-only host CLI gives callers structured JSON output while keeping SQLite behind 0600 host permissions ([security boundary notes](https://fmind.dev/docs/host-isolation)).
+> Direct HTTP requires network isolation, auth tokens, and lifecycle upkeep to stay safe. A read-only host CLI gives callers structured JSON output while keeping SQLite behind 0600 host permissions ([security boundary notes](https://example.test/docs/host-isolation)).
 
 ## 2. GitHub PR Review Comment
 
@@ -23,14 +23,14 @@ Challenge humbly through concrete questions instead of lecturing ("I know better
 
 > Clean scope on the export route. Two quick questions before we ship:
 >
-> - **Tenant check (blocking):** in the [export handler](https://fmind.dev/docs/export-route#L42), what stops a signed-in user from calling another workspace ID? Could we wire in the [workspace member guard](https://fmind.dev/docs/auth-guards) and add a 403 test?
+> - **Tenant check (blocking):** in the [export handler](https://example.test/docs/export-route#L42), what stops a signed-in user from calling another workspace ID? Could we wire in the [workspace member guard](https://example.test/docs/auth-guards) and add a 403 test?
 >
 >   ```python
 >   @router.get("/workspaces/{workspace_id}/export")
 >   async def export_report(workspace_id: str, user: User = Depends(require_workspace_member)):
 >   ```
 >
-> - **Factory layer (optional):** do we have a second export format queued soon? If not, could we start with a single CSV helper and add the [factory abstraction](https://fmind.dev/docs/export-factory) only when a second backend lands?
+> - **Factory layer (optional):** do we have a second export format queued soon? If not, could we start with a single CSV helper and add the [factory abstraction](https://example.test/docs/export-factory) only when a second backend lands?
 >
 > Rest of the PR looks clean.
 

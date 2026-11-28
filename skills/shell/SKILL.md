@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/shell
   created: "2026-11-22"
-  updated: "2026-11-27"
+  updated: "2026-11-28"
 ---
 
 # Shell Scripting, Portability & Safety

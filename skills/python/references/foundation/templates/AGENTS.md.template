@@ -6,8 +6,8 @@ Rules for coding agents in `<slug>` (<description>). Humans start at `README.md`
 
 Git hooks and CI call the same `mise` tasks (Python <python_major_minor>+ via `uv`):
 
-- `mise run install`: `uv sync --locked` (malware-checked) + git hooks.
-- `mise run format`: `ruff` (imports + format) and `dprint`.
+- `mise run install`: `uv sync --locked` (malware-checked; plus git hooks in Full OSS/Team setups).
+- `mise run format`: `ruff` (imports + format; plus `dprint` in Full OSS/Team setups).
 - `mise run check`: full static and vulnerability checks (`check:local` + `check:network`).
 - `mise run test`: offline randomized `pytest` (`pytest-randomly`, `pytest-socket` loopback-only, 60s timeout, 85% branch coverage).
 - `mise run build`: `uv build --clear --no-sources` (add `build:docs`, `test:bdd`, or `test:integration` only when opted in).
@@ -22,4 +22,4 @@ Git hooks and CI call the same `mise` tasks (Python <python_major_minor>+ via `u
 
 - `src/<package>/`: package exports (`__init__.py`, `__version__`) and cohesive domain modules.
 - `tests/`: deterministic offline unit and contract tests (`@pytest.mark.integration` opt-in only when needed).
-- `pyproject.toml`, `mise.toml`, `lefthook.yml`, `dprint.json`: single sources of truth for config and pins.
+- `pyproject.toml`, `mise.toml` (plus `lefthook.yml`, `dprint.json` in Full OSS/Team setups): single sources of truth for config and pins.

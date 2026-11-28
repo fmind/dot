@@ -3,7 +3,7 @@
 # Shared repo-core baseline: skills/mise/templates/repo-core.toml.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.11.12"
+min_version = "2026.11.14"
 
 [settings]
 lockfile = true
@@ -165,7 +165,7 @@ run = ["UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check", "
 
 [tasks.test]
 alias = "t"
-description = "Run offline unit tests with the coverage gate"
+description = "Run offline unit tests with the coverage gate and visible randomly seed"
 env.TZ = "UTC"
-# The positive fail_under in pyproject.toml preserves the total and coverage gate.
-run = 'uv run --locked pytest -q -m "not integration and not e2e" --cov --cov-report='
+# Keep the pytest header (prints --randomly-seed for flake replay) and show uncovered lines only.
+run = 'uv run --locked pytest -m "not integration and not e2e" --cov --cov-report=term-missing:skip-covered'

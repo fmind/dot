@@ -1,24 +1,18 @@
 """<description>."""
 
-from __future__ import annotations
-
 import argparse
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Sequence
 from contextlib import asynccontextmanager
 from http import HTTPStatus
-from importlib.metadata import version
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 import structlog
-from granian import Granian
-from granian.constants import Interfaces
-from granian.server import MPServer, MTServer
 from litestar import Litestar, Request, Response, get
 from litestar.config.cors import CORSConfig
 from litestar.datastructures import MutableScopeHeaders
 from litestar.di import NamedDependency, Provide
-from litestar.exceptions import HTTPException
+from litestar.exceptions import HTTPException, ValidationException
 from litestar.middleware import ASGIMiddleware
 from litestar.status_codes import HTTP_500_INTERNAL_SERVER_ERROR
 from litestar.types import ASGIApp, Message, Receive, Scope, Send
@@ -28,12 +22,28 @@ from sqlalchemy import TextClause, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from <package>.telemetry import configure_logging, configure_otel
+from <package>.telemetry import configure_logging, current_trace_id
 
-__version__ = version("<slug>")
+if TYPE_CHECKING:
+    from granian.server import MPServer, MTServer
+
+    __version__: str
+
+logger = structlog.get_logger()
+
+
+def __getattr__(name: str) -> str:
+    """Resolve package version lazily."""
+    if name == "__version__":
+        from importlib.metadata import version
+
+        return version("<slug>")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class Settings(BaseSettings):
+    """Runtime settings loaded from environment variables and optional .env."""
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     database_url: SecretStr
@@ -41,9 +51,6 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "production"
     host: str = "127.0.0.1"
     port: int = 8000
-
-
-logger = structlog.get_logger()
 
 
 @get("/health")
@@ -56,7 +63,9 @@ class _ExecutableSession(Protocol):
     def execute(self, statement: TextClause, /) -> Awaitable[object]: ...
 
 
-async def check_readiness(db_session: _ExecutableSession, *, timeout_seconds: float = 5.0) -> Response[dict[str, str]]:
+async def check_readiness(
+    db_session: _ExecutableSession, *, timeout_seconds: float = 5.0
+) -> Response[dict[str, str]]:
     """Report whether the database dependency can serve traffic."""
     try:
         # Bound pool acquisition, connection establishment, and query execution together.
@@ -65,7 +74,7 @@ async def check_readiness(db_session: _ExecutableSession, *, timeout_seconds: fl
         return Response({"status": "ready", "database": "connected"}, status_code=200)
     except (SQLAlchemyError, OSError) as error:
         # OSError includes TimeoutError; external cancellation must still propagate.
-        logger.warning("Readiness check database error", error=type(error).__name__)
+        logger.warning("Readiness check database error", error_type=type(error).__name__)
         return Response({"status": "not_ready", "database": "disconnected"}, status_code=503)
 
 
@@ -73,21 +82,6 @@ async def check_readiness(db_session: _ExecutableSession, *, timeout_seconds: fl
 async def readiness_check(db_session: NamedDependency[AsyncSession]) -> Response[dict[str, str]]:
     """Expose the dependency readiness check through HTTP."""
     return await check_readiness(db_session)
-
-
-class _Shutdownable(Protocol):
-    def shutdown(self) -> object: ...
-
-
-async def _shutdown_provider(provider: _Shutdownable | None, name: str, *, timeout_seconds: float = 5.0) -> None:
-    """Flush and close an OTel provider off the event loop without masking subsequent cleanup."""
-    if provider is None:
-        return
-    try:
-        async with asyncio.timeout(timeout_seconds):
-            await asyncio.to_thread(provider.shutdown)
-    except (OSError, RuntimeError) as error:
-        logger.warning("Telemetry shutdown failed", provider=name, error=type(error).__name__)
 
 
 class SecurityHeadersMiddleware(ASGIMiddleware):
@@ -116,6 +110,20 @@ class SecurityHeadersMiddleware(ASGIMiddleware):
         await next_app(scope, receive, send_with_headers)
 
 
+def handle_validation_error(request: Request[Any, Any, Any], exc: ValidationException) -> Response[dict[str, object]]:
+    """Return RFC 9457 Problem Details preserving safe field validation details."""
+    body: dict[str, object] = {
+        "type": "about:blank",
+        "title": "Bad Request",
+        "status": exc.status_code,
+        "detail": exc.detail or "Validation failed",
+        "instance": request.url.path,
+    }
+    if exc.extra:
+        body["errors"] = exc.extra
+    return Response(body, status_code=exc.status_code, headers=exc.headers, media_type="application/problem+json")
+
+
 def handle_http_error(request: Request[Any, Any, Any], exc: HTTPException) -> Response[dict[str, object]]:
     """Return RFC 9457 Problem Details for HTTP errors while redacting 5xx details."""
     try:
@@ -140,23 +148,22 @@ def handle_http_error(request: Request[Any, Any, Any], exc: HTTPException) -> Re
 
 
 def handle_internal_error(request: Request[Any, Any, Any], exc: Exception) -> Response[dict[str, object]]:
-    """Return RFC 9457 Problem Details and log only exception type and path on 500s."""
-    logger.error("Unhandled internal error", error=type(exc).__name__, path=request.url.path)
-    return Response(
-        {
-            "type": "about:blank",
-            "title": "Internal Server Error",
-            "status": HTTP_500_INTERNAL_SERVER_ERROR,
-            "detail": "Internal Server Error",
-            "instance": request.url.path,
-        },
-        status_code=HTTP_500_INTERNAL_SERVER_ERROR,
-        media_type="application/problem+json",
-    )
+    """Return redacted RFC 9457 500s and log error_type plus locals-free stack frames."""
+    logger.error("Unhandled internal error", path=request.url.path, exc_info=exc)
+    body: dict[str, object] = {
+        "type": "about:blank",
+        "title": "Internal Server Error",
+        "status": HTTP_500_INTERNAL_SERVER_ERROR,
+        "detail": "Internal Server Error",
+        "instance": request.url.path,
+    }
+    if trace_id := current_trace_id():
+        body["trace_id"] = trace_id
+    return Response(body, status_code=HTTP_500_INTERNAL_SERVER_ERROR, media_type="application/problem+json")
 
 
 def create_app(config: Settings) -> Litestar:
-    """Build an application whose database and telemetry resources follow its lifespan."""
+    """Build an application whose database engine follows its ASGI lifespan."""
     configure_logging()
     engine = create_async_engine(
         config.database_url.get_secret_value(),
@@ -175,17 +182,10 @@ def create_app(config: Settings) -> Litestar:
 
     @asynccontextmanager
     async def app_lifespan(_: Litestar) -> AsyncGenerator[None]:
-        tracer_provider, meter_provider = configure_otel("<slug>")
         try:
             yield
         finally:
-            try:
-                try:
-                    await _shutdown_provider(meter_provider, "meter")
-                finally:
-                    await _shutdown_provider(tracer_provider, "tracer")
-            finally:
-                await engine.dispose()
+            await engine.dispose()
 
     return Litestar(
         route_handlers=[health_check, readiness_check],
@@ -193,6 +193,7 @@ def create_app(config: Settings) -> Litestar:
         dependencies={"db_session": Provide(provide_db_session)},
         cors_config=CORSConfig(allow_origins=config.cors_origins),
         exception_handlers={
+            ValidationException: handle_validation_error,
             HTTPException: handle_http_error,
             HTTP_500_INTERNAL_SERVER_ERROR: handle_internal_error,
         },
@@ -210,9 +211,10 @@ def create_default_app() -> Litestar:
 # Granian aliases MPServer or MTServer by interpreter build, which type checkers reject as a type.
 def create_server(config: Settings) -> MPServer | MTServer:
     """Configure Granian without starting a worker process."""
-    # The import package is the ASGI factory target; the distribution/command may contain hyphens.
-    target = f"{__name__}:create_default_app"
+    from granian import Granian
+    from granian.constants import Interfaces
 
+    target = f"{__name__}:create_default_app"
     return Granian(
         target,
         interface=Interfaces.ASGI,
@@ -226,11 +228,11 @@ def create_server(config: Settings) -> MPServer | MTServer:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Define CLI flags so `--help` and `--version` stay free of runtime side effects."""
+    """Define CLI flags so --help and --version stay free of runtime side effects."""
     parser = argparse.ArgumentParser(
         prog="<slug>", description="<description>.", allow_abbrev=False, suggest_on_error=True
     )
-    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--version", action="version", version=__getattr__("__version__"))
     return parser
 
 

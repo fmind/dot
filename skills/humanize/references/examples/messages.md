@@ -16,7 +16,7 @@ English (1-line opener, 2 to 3 crisp bold-led bullets, 1-line ask, details in th
 
 Thread reply:
 
-> 10k-query replay: 140 ms median (was 420 ms), ~2 h/mo upkeep, instant fallback ([Search test](https://fmind.dev/docs/search-test)).
+> 10k-query replay: 140 ms median (was 420 ms), ~2 h/mo upkeep, instant fallback ([Search test](https://example.test/docs/search-test)).
 
 French (`tu`, short, structured, 2 crisp bold-led bullets, zero emojis, details in thread):
 
@@ -31,7 +31,7 @@ French (`tu`, short, structured, 2 crisp bold-led bullets, zero emojis, details 
 
 Réponse en fil :
 
-> Signature vérifiée, mais ID client non recoupé avec le token. Repro ok en staging, patch ~20 lignes ([Revue](https://fmind.dev/docs/revue-paiements)).
+> Signature vérifiée, mais ID client non recoupé avec le token. Repro ok en staging, patch ~20 lignes ([Revue](https://example.test/docs/revue-paiements)).
 
 <!-- typos:on -->
 

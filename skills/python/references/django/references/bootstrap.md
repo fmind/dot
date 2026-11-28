@@ -15,22 +15,27 @@
 ```bash
 uv init --app --no-package --vcs none --python <supported-python-major.minor> --description "<description>" <slug>
 cd <slug>
-UV_MALWARE_CHECK=1 uv add --preview-features malware-check "Django~=<stable-major.minor>.0" "granian[reload,uvloop]>=2.8.8"
-UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev deptry pytest pytest-cov pytest-django pytest-socket pytest-timeout django-stubs ruff "ty>=<latest>,<0.1" validate-pyproject
+UV_MALWARE_CHECK=1 uv add --preview-features malware-check "Django~=<stable-major.minor>.0" "granian>=2.8.9"
+UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev deptry django-stubs pytest pytest-cov pytest-django pytest-randomly pytest-socket pytest-timeout ruff "ty>=0.0.112,<0.1" validate-pyproject
 uv run django-admin startproject config .
 uv run python manage.py startapp <domain>
 ```
 
 Delete `main.py`, replace `<domain>/tests.py` with `<domain>/tests/test_*.py` (pytest skips `tests.py`), strip generated boilerplate/unused imports, and run `uv run ruff check --fix . && uv run ruff format .`. Keep `config/` to settings, root URLs, and WSGI/ASGI; put logic in domain apps (not `core`/`utils`).
 
-Adapt [pyproject.toml.template](../../foundation/templates/pyproject.toml.template) and [mise.toml](../../foundation/templates/mise.toml): set `[tool.uv] package = false` (drop build metadata), add Ruff `DJ` rules, update `[tool.deptry] known_first_party = ["config", "<domain>"]`, set `DJANGO_SETTINGS_MODULE = "config.settings"`, mark only DB tests with `pytest-django`, point `testpaths` and `[tool.coverage.run] source` at app packages, and set `[tool.deptry] extend_exclude = [".*/tests/"]` (avoids empty-`testpaths` error under `filterwarnings = ["error"]`, zero-coverage failure, and `S101` on nested tests).
+Adapt [pyproject.toml.template](../../foundation/templates/pyproject.toml.template) and [mise.toml](../../foundation/templates/mise.toml):
+
+- Set `[tool.uv] package = false` (drop `[build-system]`), add Ruff `DJ` rules, and add `"**/migrations/**" = ["RUF012"]` under `[tool.ruff.lint.per-file-ignores]` (generated migrations use mutable class-attribute lists).
+- Configure `[tool.deptry] known_first_party = ["config", "<domain>"]` and `extend_exclude = [".*/tests/"]` (prevents `DEP004` when nested app tests import `pytest`).
+- In `[tool.pytest]`, set `DJANGO_SETTINGS_MODULE = "config.settings"` and point `testpaths` at app packages (avoids empty-`testpaths` error under `filterwarnings = ["error"]`).
+- In `[tool.coverage.run]`, point `source` at app packages and add `omit = ["*/migrations/*", "*/tests/*"]` so migrations and tests do not skew coverage.
 
 ## Harden the Generated Project
 
 - **Deployment checklist**: default `DEBUG` off and configure `SECRET_KEY`, `ALLOWED_HOSTS`, static, and media per the [deployment checklist](https://docs.djangoproject.com/en/stable/howto/deployment/checklist/), using an ignored `.env` + `.env.example`.
 - **Topology-matched security & mail**: set HTTPS, secure cookies, trusted origins, forwarding headers, proxy trust, and `MAILERS` (`EMAIL_*` is deprecated and the console backend fails `check --deploy` with `mail.E001`).
-- **Fail-closed defaults**: enable `LoginRequiredMiddleware` (marking public views `@login_not_required`) and `ContentSecurityPolicyMiddleware` with `SECURE_CSP` (`django.utils.csp.CSP`; include `django.template.context_processors.csp` when using `CSP.NONCE` to avoid `security.W027`).
-- **Explicit relation fetching**: pass explicit fields to `select_related()` / `prefetch_related()` or `QuerySet.fetch_mode(models.FETCH_PEERS)` (bare `select_related()` is deprecated); use `models.FETCH_RAISE` in regression tests to fail unintended queries with `FieldFetchBlocked`.
+- **Fail-closed defaults**: enable `LoginRequiredMiddleware` (marking public views `@login_not_required`) and `ContentSecurityPolicyMiddleware` with `SECURE_CSP` (`django.utils.csp.CSP`; include `django.template.context_processors.csp` when using `CSP.NONCE` to avoid `security.W027`; note nonces render lazily only when a template accesses `csp_nonce`).
+- **Explicit relation fetching**: pass explicit fields to `select_related()` / `prefetch_related()` or `Model.objects.all().fetch_mode(models.FETCH_PEERS)` (bare `select_related()` is deprecated); use `Model.objects.all().fetch_mode(models.FETCH_RAISE)` in regression tests to fail unintended queries with `FieldFetchBlocked`.
 
 ## Canonical Tasks
 
@@ -42,4 +47,4 @@ uv run --locked python manage.py makemigrations --check --dry-run
 uv run --locked python manage.py check --deploy --fail-level WARNING
 ```
 
-Add `[tasks.dev]` (`uv run --locked python manage.py runserver`) when needed (omit `watch`); make `build` emit collected static assets + OCI image rather than a wheel.
+Add `[tasks.dev]` (`uv run --locked python manage.py runserver`) when needed; make `build` emit collected static assets + OCI image rather than a wheel.

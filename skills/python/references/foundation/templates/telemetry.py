@@ -1,22 +1,42 @@
-"""Structured JSON logging and OTLP telemetry helpers for Python services."""
-
-from __future__ import annotations
+"""Structured JSON logging with locals-free stack frames and trace correlation."""
 
 import logging
 import os
 import sys
+import traceback
 from collections.abc import MutableMapping
+from pathlib import Path
+from types import TracebackType
 from typing import Any
 
 import structlog
-from opentelemetry import metrics, trace
-from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry import trace
+
+_MAX_ERROR_FRAMES = 12
+
+
+def _format_safe_frames(tb: TracebackType | None) -> list[str]:
+    """Return bounded file:line:function frames without local variables or source lines."""
+    if tb is None:
+        return []
+    frames = traceback.extract_tb(tb)[-_MAX_ERROR_FRAMES:]
+    return [
+        f"{Path(frame.filename).parent.name}/{Path(frame.filename).name}:{frame.lineno}:{frame.name}"
+        for frame in frames
+    ]
+
+
+def _extract_exception_meta(exc_info: object) -> tuple[str | None, list[str]]:
+    if isinstance(exc_info, BaseException):
+        return type(exc_info).__name__, _format_safe_frames(exc_info.__traceback__)
+    if isinstance(exc_info, tuple) and exc_info and isinstance(exc_info[0], type):
+        tb = exc_info[2] if len(exc_info) > 2 and isinstance(exc_info[2], TracebackType) else None
+        return exc_info[0].__name__, _format_safe_frames(tb)
+    if exc_info is True:
+        _, exc, tb = sys.exc_info()
+        if exc is not None:
+            return type(exc).__name__, _format_safe_frames(tb)
+    return None, []
 
 
 def _format_cloud_event(_: Any, __: str, event_dict: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
@@ -25,14 +45,11 @@ def _format_cloud_event(_: Any, __: str, event_dict: MutableMapping[str, Any]) -
     if (event := event_dict.pop("event", None)) is not None:
         event_dict["message"] = event
     if exc_info := event_dict.pop("exc_info", None):
-        if isinstance(exc_info, BaseException):
-            event_dict["error_type"] = type(exc_info).__name__
-        elif isinstance(exc_info, tuple) and exc_info and exc_info[0] is not None:
-            event_dict["error_type"] = exc_info[0].__name__
-        elif exc_info is True:
-            _, exc, _ = sys.exc_info()
-            if exc is not None:
-                event_dict["error_type"] = type(exc).__name__
+        error_type, frames = _extract_exception_meta(exc_info)
+        if error_type is not None:
+            event_dict["error_type"] = error_type
+        if frames:
+            event_dict["error_frames"] = frames
     event_dict.pop("exception", None)
     event_dict.pop("stack_info", None)
     span_ctx = trace.get_current_span().get_span_context()
@@ -45,6 +62,12 @@ def _format_cloud_event(_: Any, __: str, event_dict: MutableMapping[str, Any]) -
             event_dict["logging.googleapis.com/trace"] = f"projects/{project}/traces/{trace_hex}"
             event_dict["logging.googleapis.com/spanId"] = span_hex
     return event_dict
+
+
+def current_trace_id() -> str | None:
+    """Return the active 32-hex OpenTelemetry trace ID when a valid span is open."""
+    span_ctx = trace.get_current_span().get_span_context()
+    return f"{span_ctx.trace_id:032x}" if span_ctx.is_valid else None
 
 
 def configure_logging(*, level: int = logging.INFO) -> None:
@@ -71,24 +94,3 @@ def configure_logging(*, level: int = logging.INFO) -> None:
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(level)
-
-
-def configure_otel(service_name: str) -> tuple[TracerProvider | None, MeterProvider | None]:
-    """Configure HTTP OTLP traces and metrics only when OTEL_EXPORTER_OTLP_ENDPOINT is set."""
-    if not os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip():
-        return None, None
-    resolved_service = os.environ.get("OTEL_SERVICE_NAME", "").strip() or service_name
-    resource = Resource.create({"service.name": resolved_service})
-    tracer_provider = TracerProvider(resource=resource)
-    tracer_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(timeout=5)))
-    try:
-        meter_provider = MeterProvider(
-            resource=resource,
-            metric_readers=[PeriodicExportingMetricReader(OTLPMetricExporter(timeout=5))],
-        )
-    except BaseException:
-        tracer_provider.shutdown()
-        raise
-    trace.set_tracer_provider(tracer_provider)
-    metrics.set_meter_provider(meter_provider)
-    return tracer_provider, meter_provider

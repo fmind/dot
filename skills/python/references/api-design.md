@@ -5,7 +5,7 @@ description: "Design HTTP/RPC/SDK wire contracts: RFC 9457 errors, cursor pagina
 
 # API & Wire Contract Design
 
-Design predictable HTTP/REST, RPC, webhook, and SDK wire contracts across trust boundaries before writing handlers. Pair implementation with [litestar](litestar/GUIDE.md), [pydantic](pydantic.md), and [security-and-auth](security-and-auth.md).
+Design predictable HTTP/REST, RPC, webhook, and SDK wire contracts across trust boundaries before writing handlers. Pair implementation with [fastapi](fastapi/GUIDE.md) (default), [litestar](litestar/GUIDE.md), [pydantic](pydantic.md), and [security-and-auth](security-and-auth.md).
 
 ## Contract Defaults
 
@@ -19,4 +19,4 @@ Design predictable HTTP/REST, RPC, webhook, and SDK wire contracts across trust 
 ## Documentation
 
 - [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) · [Google API Improvement Proposals (AIP)](https://google.aip.dev/) · [OpenAPI Specification](https://spec.openapis.org/oas/latest.html)
-- Companions: [litestar](litestar/GUIDE.md), [fastapi](fastapi.md), [api-client](api-client/GUIDE.md), [pydantic](pydantic.md), [security-and-auth](security-and-auth.md).
+- Companions: [fastapi](fastapi/GUIDE.md), [litestar](litestar/GUIDE.md), [api-client](api-client/GUIDE.md), [pydantic](pydantic.md), [security-and-auth](security-and-auth.md).

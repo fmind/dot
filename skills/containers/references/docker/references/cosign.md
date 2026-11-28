@@ -13,7 +13,7 @@ Run in order on one immutable `@sha256:` digest, stopping on any failure:
 
 ## Commands
 
-Public Sigstore logs signing identity, certificate, signature, and digest permanently in public transparency logs — even for private registries. Confirm that disclosure is covered by publication authority (or configure private signing first); `--yes` skips interactive prompts without granting authority:
+Public Sigstore logs signing identity, certificate, signature, and digest permanently in public transparency logs, even for private registries. Confirm that disclosure is covered by publication authority (or configure private signing first); `--yes` skips interactive prompts without granting authority:
 
 ```bash
 cosign sign --yes <registry>/<slug>@<digest>
@@ -38,6 +38,7 @@ Pin Cosign per project (`mise use --pin cosign` + `mise lock`, upgraded via [upg
 - **Pin `--certificate-identity` and `--certificate-oidc-issuer`** on every verification.
 - **Signing mutates the registry**: `sign` and `attest` push artifacts, requiring registry-write authority.
 - **Scan and attest every platform child** before promoting a multi-arch index (an index signature covers child descriptors, while Trivy scans/SBOMs target single platforms).
+- **Cosign v3 bundle defaults**: Cosign v3 enables the Sigstore bundle format, OCI 1.1 referrers, and signing config by default; `cosign sign --yes` and `cosign attest --yes --type cyclonedx` remain unchanged.
 
 ## Documentation
 

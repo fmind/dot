@@ -5,7 +5,7 @@ description: "Compile standalone Tailwind CSS in Python web apps via mise withou
 
 # Standalone Tailwind for Python Web Applications
 
-Compile Tailwind via the standalone `tailwindcss` binary in `mise.toml` without adding a Node dependency graph ([web-frontend](../SKILL.md) owns CSS authoring; Django/Litestar owns static serving).
+Compile Tailwind via the standalone `tailwindcss` binary in `mise.toml` without adding a Node dependency graph ([web-frontend](../SKILL.md) owns CSS authoring; FastAPI, Django, or Litestar owns static serving).
 
 ## Workflow
 
@@ -38,13 +38,14 @@ Compile Tailwind via the standalone `tailwindcss` binary in `mise.toml` without 
    [tasks."watch:css"]
    run = "tailwindcss -i assets/styles.css -o src/<package>/static/css/app.css --watch"
    ```
-   In Litestar: mount compiled files via `create_static_files_router(path="/static", directories=[...], cache_control=CacheControlHeader(max_age=31_536_000, immutable=True, public=True))` and link via `url_for("static", file_path=...)`. In Django: place output under `STATICFILES_DIRS` (or app `static/`) and link via `{% static 'css/app.css' %}`.
+   Mount compiled files via your backend framework: [fastapi](../../python/references/fastapi/GUIDE.md) (`StaticFiles` + `Jinja2Templates`), [litestar](../../python/references/litestar/GUIDE.md) (`create_static_files_router`), or [django](../../python/references/django/GUIDE.md) (`STATICFILES_DIRS` + `{% static %}`). Set `Cache-Control: public, max-age=31536000, immutable` only on content-hashed filenames; use short revalidated caching on unhashed `app.css`.
 1. **Verify source scanning and live CSS**: confirm clean `--minify` output includes classes from nested templates, conditionals, and Python strings (and drops a removed fixture class), then inspect styles and responsive/keyboard states with [chrome-devtools](chrome-devtools.md).
 
 ## Gotchas
 
 - **Explicit roots prevent cwd drift**: `source(none)` + `@source` keeps root and CI invocations identical; register gitignored or external template paths explicitly since Tailwind scans raw text, not Python/Jinja ASTs.
 - **Apply brand tokens**: for Fmind apps, copy `~/.agents/themes/tailwind/fmind.css` into project `assets/fmind.css` and `@import "./fmind.css";` after `tailwindcss` (never import a `~/` path in CSS; likewise copy `daisyui/fmind.css` after the plugin with `themes: false`), and follow [diagrams-as-code](../../diagrams-as-code/SKILL.md) for published visual assets.
+- **HTMX strict-CSP & swap sync**: when pairing vendored `htmx.min.js` (`2.0.x`) with nonce-only `script-src` and `style-src 'self'` (no `unsafe-inline` or `unsafe-eval`), set `<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"inlineScriptNonce":"<nonce>"}'>` (add `"inlineStyleNonce"` only if `style-src` also carries a nonce), define `.htmx-indicator` in CSS, avoid `hx-on:`/`js:` attributes, and sync out-of-target filter forms on reset via `hx-swap-oob` so later `hx-include` swaps never send stale inputs.
 
 ## Documentation
 

@@ -14,7 +14,7 @@ Build typed MCP tools, resources, prompts, and clients with the official `mcp` P
    UV_MALWARE_CHECK=1 uv add --preview-features malware-check "mcp>=2.3.0"
    ```
    Copy [server.py](templates/server.py) to `src/<package>/server.py` and [main.py](../../../python/references/argparse/templates/main.py) to `src/<package>/__main__.py`, re-export `__version__, main, server` in `src/<package>/__init__.py`, add `patch = ["subprocess"]` under `[tool.coverage.run]`, and declare `[project.scripts]` `<slug> = "<package>:main"`.
-1. **Define `MCPServer`** (`mcp.server`): type-hint and document every handler to generate accurate JSON Schemas. Prefix tool names by service (`<package>_<tool>`), set `ToolAnnotations` (`read_only_hint`, `destructive_hint`, `idempotent_hint`, `open_world_hint`—hints never replace authz), paginate lists with cursor + total, and return actionable errors.
+1. **Define `MCPServer`** (`mcp.server`): type-hint and document every handler to generate accurate JSON Schemas (declare `pydantic` directly if returning or accepting `BaseModel` types so `deptry` passes). Prefix tool names by service (`<service>_<tool>`, avoiding `*_mcp_*` prefixes), set `ToolAnnotations` (`read_only_hint`, `destructive_hint`, `idempotent_hint`, `open_world_hint`; hints never replace authz), paginate lists with cursor + total, and return actionable errors.
 1. **Select transport**: stdio for local child processes (stdout protocol-only, logs to stderr) or stateless Streamable HTTP at `/mcp` for hosted services (`HOST`/`PORT` or `--host`/`--port`):
    ```bash
    uv run --locked python -m <package>
@@ -30,8 +30,9 @@ Build typed MCP tools, resources, prompts, and clients with the official `mcp` P
 
 ## Gotchas
 
-- **Target SDK v2**: use `MCPServer` and `Client`; migrate v1 `mcp.server.fastmcp.FastMCP` via the [v2 migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/) (pin `<2` only for legacy maintenance; third-party `fastmcp` is separate).
-- **Stateless Streamable HTTP**: never build new HTTP+SSE servers or rely on in-memory sessions across restarts/replicas. Spec 2026-07-28 (SDK 2.3.0) drops sessions/`initialize` (`Client` falls back on legacy peers) and deprecates Roots, Sampling, Logging, and DCR—use server-minted state args, stderr/OTel logs, and Client ID Metadata Documents for OAuth.
+- **Target SDK v2**: use `MCPServer` and `Client`; migrate v1 `mcp.server.fastmcp.FastMCP` via the [v2 migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/) (pin `<2` only for legacy maintenance; third-party `fastmcp` is separate and is pulled by `langchain[mcp]`).
+- **Stateless Streamable HTTP**: never build new HTTP+SSE servers or rely on in-memory sessions across restarts/replicas. Spec 2026-07-28 (SDK 2.3.0) drops sessions/`initialize` (`Client` falls back on legacy peers) and deprecates Roots, Sampling, Logging, and DCR. Use server-minted state args, stderr/OTel logs, and Client ID Metadata Documents for OAuth.
+- **SDK 2.2/2.3 strictness**: binding `0.0.0.0` leaves DNS-rebinding protection disabled unless explicit `TransportSecuritySettings` is passed; `x-mcp-header` parameters raise `InvalidSignature` at registration unless plain `str`/`int`/`bool` (use `WithJsonSchema` for optional headers); HTTP clients enforce same-origin redirects (`MCPError`) and OAuth `issuer` matching (`OAuthFlowError`).
 - **Propagate cancellation and bound outputs**: cancel downstream I/O on client disconnect/cancel, strip secrets from errors, cap payload size, and attach provenance to factual results.
 
 ## Official Skills

@@ -5,7 +5,7 @@ description: "Build Gradio model demos and NiceGUI dashboards or browser utiliti
 
 # Python UIs (Gradio & NiceGUI)
 
-Use Gradio for ML/LLM model demos, NiceGUI for multi-screen dashboards or general browser utilities, [marimo](../../mlops/references/marimo.md) for reactive notebooks, and Litestar + HTMX + [tailwind](../../web-frontend/references/tailwind.md) for custom public web apps.
+Use Gradio for ML/LLM model demos, NiceGUI for multi-screen dashboards or general browser utilities, [marimo](../../mlops/references/marimo.md) for reactive notebooks, and [FastAPI](fastapi/GUIDE.md) or [Litestar](litestar/GUIDE.md) + HTMX + [tailwind](../../web-frontend/references/tailwind.md) for custom public web apps (~half the dependency footprint: 19-24 packages vs 49-53 for NiceGUI/Gradio).
 
 ## Gradio (`6.32.0+`)
 
@@ -15,9 +15,9 @@ Use Gradio for ML/LLM model demos, NiceGUI for multi-screen dashboards or genera
 1. **Bind locally**: run `demo.launch(server_name="127.0.0.1", share=False)`. Public `share` tunnels, Spaces uploads, and remote endpoints require explicit authorization.
 1. **Guard boundaries**: escape untrusted values in templates/JS, restrict served/downloadable paths to intended artifacts, and enforce server-side auth/validation (Gradio exposes callable HTTP endpoints and `gr.HTML(server_functions=...)` exposes functions to browser JS).
 
-## NiceGUI (`4.0.0+`)
+## NiceGUI (`4.1.0+`)
 
-1. **Read the installed reference**: add `'nicegui>=4.0.0'` (`httpx2` client included for `nicegui.testing` `User` fixture) or preserve PEP 723 setup, and inspect the version-matched `llms.md` before consulting online examples:
+1. **Read the installed reference**: add `'nicegui>=4.1.0'` (`httpx2` client included for `nicegui.testing` `User` fixture) or preserve PEP 723 setup, and inspect the version-matched `llms.md` before consulting online examples:
    ```bash
    uv run python -c 'from importlib.metadata import version; from importlib.util import find_spec; from pathlib import Path; print(version("nicegui")); print(Path(find_spec("nicegui").origin).with_name("llms.md"))'
    ```

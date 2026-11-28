@@ -19,7 +19,7 @@ Use Dependabot strictly for vulnerability alerts and grouped security fix PRs (`
 
 1. **Write `.github/dependabot.yml`**: copy [dependabot.yml](../templates/dependabot.yml) and add one entry per advisory-backed manifest root (`github-actions`, `uv`, `npm`, `gomod`; use `directory: /` for `.github/workflows` alone, or `directories: ["/", "/.github/actions/**/*"]` whenever local composite actions such as `setup-mise/action.yml` exist). Keeping `open-pull-requests-limit: 0` disables noisy version PRs while preserving `fix(deps)` prefixes and single-PR `security-updates` grouping (`schedule` is schema-required only).
 
-1. **Validate**: run [jactionlint](jactionlint.md) (`--profile pedantic` flags `open-pull-requests-limit: 0` as `dependabot-missing-actions-update`, so set `dependabot-missing-actions-update: off` in `.github/jactionlint.yaml`); GitHub re-validates on push under Insights → Dependency graph → Dependabot.
+1. **Validate**: run [jactionlint](jactionlint.md) (`--profile pedantic` flags `open-pull-requests-limit: 0` as `dependabot-missing-actions-update`, so set `dependabot-missing-actions-update: off` in `.github/jactionlint.yaml` and verify `directories: ["/", "/.github/actions/**/*"]` manually because disabling that rule also silences missing composite-action paths); GitHub re-validates on push under Insights → Dependency graph → Dependabot.
 1. **Verify security PRs locally before merge** (never enable auto-merge):
 
    ```bash

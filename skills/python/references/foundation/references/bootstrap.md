@@ -1,21 +1,28 @@
 # Python Package Foundation
 
-For new packages only ([bootstrap](../../../../github/references/bootstrap.md) owns repo creation/CI; existing projects keep their layout).
+For new packages only ([bootstrap](../../../../github/references/bootstrap.md) owns repo creation/CI; existing projects keep their layout). Skip throwaway `uv init` steps: create the minimal tree directly so nothing is generated and overwritten.
 
-1. **Select identifiers**: distribution `<slug>`, GitHub `<owner>` (`<owner>/<slug>`), `<description>`, `<holder>`, supported Python range (`3.14` default; `3.15` for pure-Python packages), underscored `<package>`, and exact Python pin from the [mise baseline](../../../../mise/references/tool-versions.md).
-1. **Initialize**:
+## Choose Your Setup Tier
+
+- **Lean Core** (small internal tools, local CLIs, prototypes): copy [mise.toml](../templates/mise.toml), trim `[tools]` to `python`, `uv`, and `betterleaks`, drop `dprint`/`lefthook`/`jactionlint`/`lychee`/`typos` tasks, and trim aggregate tasks (`install` without `lefthook`, `format` depending only on `format:python`, `check:format` without `dprint`, `check:local` depending only on `check:deps`, `check:format`, `check:leaks`, `check:lint`, `check:types`, plus `check:network` -> `check:vuln`, `check`, `test`, `build`, `all`).
+- **Full OSS / Team** (shared services, published packages, CI repos): keep the full [mise.toml](../templates/mise.toml) inheriting [repo-core.toml](../../../../mise/templates/repo-core.toml) (+ `dprint`, `lefthook`, `jactionlint`, `lychee`, `shellcheck`, `typos`).
+
+## Steps
+
+1. **Select identifiers & create layout**: choose distribution `<slug>`, GitHub `<owner>`, `<description>`, `<holder>`, Python floor (`3.14` default; `3.15` for greenfield apps), underscored `<package>`, and exact Python pin from [tool-versions](../../../../mise/references/tool-versions.md):
    ```bash
-   uv init --lib --build-backend uv --vcs none --python <exact-python-version> --description "<description>" <slug>
+   mkdir -p <slug>/src/<package> <slug>/tests
+   touch <slug>/src/<package>/py.typed
+   printf '%s\n' '<exact-python-version>' > <slug>/.python-version
    cd <slug>
    ```
-1. **Write `pyproject.toml`** from [pyproject.toml.template](../templates/pyproject.toml.template), substituting placeholders (including `<owner>` in `[project.urls]`, or dropping `[project.urls]` for non-GitHub internal packages; keep `github.com/<owner>/<slug>`, and email-less `authors` for PyPI verification; add `Documentation = "https://<owner>.github.io/<slug>/"` only when opting into a docs site). Keep `dependencies = []`, omit `[project.scripts]`, and keep `license = "LicenseRef-Proprietary"` for private/internal repos (switch to `MIT` only for public OSS per [project-license](../../../../github/references/project-license/GUIDE.md); [uv](../GUIDE.md#uv)).
-1. **Copy foundation files**: [mise.toml](../templates/mise.toml) (inheriting [repo-core.toml](../../../../mise/templates/repo-core.toml)), [lefthook.yml](../templates/lefthook.yml), [gitignore](../templates/gitignore) (`.gitignore`), [ignore](../templates/ignore) (`.ignore`, non-Python noise only — Ruff and `ty` also skip `.ignore` paths), [AGENTS.md.template](../templates/AGENTS.md.template) (`AGENTS.md`), plus [dprint.json](../../../../mise/templates/dprint.json) ([dprint](../../../../mise/references/dprint.md)) and [betterleaks.toml](../../../../code-security/templates/betterleaks.toml) (`.betterleaks.toml`). Pin exact Python + tool versions in `mise.toml` (strip selector comments), align `.python-version`, write `README.md` ([docs/repository](../../../../docs/references/repository/GUIDE.md)) and `LICENSE` ([project-license](../../../../github/references/project-license/GUIDE.md)), then run `mise lock && uv lock`, uncomment `[tool_config] locked = true` in `mise.toml` (`mise run install` requires `uv.lock`).
-1. **Add library starter**: copy [init-library.py](../templates/init-library.py) to `src/<package>/__init__.py` (keep `py.typed`) and [test_library.py](../templates/test_library.py) to `tests/test_library.py`.
-1. **Layer profile & opt-in extensions** from [foundation](../GUIDE.md#workflow) and [bootstrap tiers](../../../../github/references/bootstrap.md#repository-tiers):
-   - Add CLI/web/ML/agent dependencies and templates per specialist guide.
-   - **Releases (published packages/OSS)**: pin `git-cliff`, copy [cliff.toml](../../../../git-delivery/templates/cliff.toml), add a `CHANGELOG.md` stub, and add `Changelog = "https://github.com/<owner>/<slug>/blob/main/CHANGELOG.md"` to `[project.urls]` ([release](../../../../git-delivery/references/release/GUIDE.md)).
-   - **OpenSpec (multi-feature repos)**: opt in via [openspec](../../../../openspec/SKILL.md).
-   - **Docs site (libraries/OSS)**: follow the **Project Docs** path in [docs/site](../../../../docs/references/site/GUIDE.md) using the unified [zensical.toml](../../../../docs/references/site/templates/zensical.toml) (uncommenting `mkdocstrings` + `api-autonav`) and [index.md](../../../../docs/references/site/templates/index.md).
-   - **Stakeholder BDD / Allure**: opt in via [testing/bdd](../../testing/references/bdd.md) (isolated from unit `mise run test`).
-   - **Docker integration tests**: add `[tasks."test:integration"]` (`uv run --locked pytest -q -m integration --force-enable-socket --timeout=600`) only once `integration`-marked tests exist (`pytest` exits `5` on empty selection).
-1. **Qualify offline**: run `mise run install && mise run all`, then install the built wheel in a fresh `uv` venv and verify public imports (plus CLI and `python -m <package>` for apps).
+1. **Write `pyproject.toml`**: copy [pyproject.toml.template](../templates/pyproject.toml.template), substituting placeholders (drop `[project.urls]` for non-GitHub internal packages; keep email-less `authors` for PyPI verification; add `Documentation` only when opting into a docs site). Keep `dependencies = []`, omit `[project.scripts]`, and keep `license = "LicenseRef-Proprietary"` for private repos (`MIT` only for public OSS per [project-license](../../../../github/references/project-license/GUIDE.md)).
+1. **Copy starter files & lock**:
+   - **Always**: [init-library.py](../templates/init-library.py) -> `src/<package>/__init__.py`, [test_library.py](../templates/test_library.py) -> `tests/test_library.py`, [mise.toml](../templates/mise.toml) (full or trimmed Lean Core), [gitignore](../templates/gitignore) -> `.gitignore`, [ignore](../templates/ignore) -> `.ignore` (non-Python noise only; Ruff and `ty` skip `.ignore` paths), [AGENTS.md.template](../templates/AGENTS.md.template) -> `AGENTS.md`, [betterleaks.toml](../../../../code-security/templates/betterleaks.toml) -> `.betterleaks.toml`, `README.md`, and `LICENSE`.
+   - **Full OSS / Team**: also add [lefthook.yml](../templates/lefthook.yml) and [dprint.json](../../../../mise/templates/dprint.json).
+   - Pin exact versions in `mise.toml` (strip selector comments), then run `mise trust && mise lock && uv lock`, and uncomment `[tool_config] locked = true` (`mise run install` requires `uv.lock`).
+1. **Layer profile & opt-in extensions**:
+   - **CLI / Web / ML / Agents**: follow [argparse](../../argparse/references/bootstrap.md), [fastapi](../../fastapi/references/bootstrap.md), [litestar](../../litestar/references/bootstrap.md), [django](../../django/references/bootstrap.md), [mlops](../../../../mlops/SKILL.md), or [agent-frameworks](../../../../agent-frameworks/SKILL.md).
+   - **Releases (published OSS)**: pin `git-cliff`, copy [cliff.toml](../../../../git-delivery/templates/cliff.toml), add `CHANGELOG.md`, and add `Changelog` to `[project.urls]` ([library-maintenance](../../craft/references/library-maintenance.md)).
+   - **Opt-in layers**: [openspec](../../../../openspec/SKILL.md) (multi-feature specs), [docs/site](../../../../docs/references/site/GUIDE.md) (Zensical + `mkdocstrings`), [testing/bdd](../../testing/references/bdd.md) (isolated stakeholder reports), and `[tasks."test:integration"]` only once `integration`-marked tests exist (`pytest` exits `5` on empty selection).
+1. **Qualify offline**: run `mise run install && mise run all`, then install the built wheel in a fresh `uv` venv outside the repo and verify imports (plus CLI and `python -m <package>` for apps).

@@ -14,7 +14,7 @@ __version__ = "0.1.0"
 
 
 def existing_file(value: str) -> Path:
-    """argparse type: reject a missing input before any work starts."""
+    """Reject a missing input at parse time so argparse exits 2."""
     path = Path(value)
     if not path.is_file():
         raise argparse.ArgumentTypeError(f"not a file: {value}")
@@ -51,7 +51,7 @@ def main() -> int:
         sys.stderr.write("Error: Cannot process the file. Check file access and the output directory.\n")
         raise SystemExit(1) from error
     except Exception as error:
-        # Exception messages and traceback source lines can contain secrets too: report none of them.
+        # Exception messages and traceback source lines can contain secrets; raise SystemExit(1) also satisfies BLE001.
         sys.stderr.write("Error: Processing failed. Check the inputs; if it persists, report the failure.\n")
         raise SystemExit(1) from error
     return 0

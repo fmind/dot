@@ -5,7 +5,7 @@ description: "Call OpenAI Responses API or route multi-vendor models via OpenRou
 
 # OpenAI SDK & OpenRouter
 
-Use `openai` (`AsyncOpenAI`, `3.51.0+`) for OpenAI API integrations, or point `AsyncOpenAI` at OpenRouter (`https://openrouter.ai/api/v1`) when routing across open and proprietary vendors. Keep credentials strictly distinct: use `OPENAI_API_KEY` (or Workload Identity) for OpenAI and `OPENROUTER_API_KEY` for OpenRouter—never overload `OPENAI_API_KEY` for OpenRouter or export either globally.
+Use `openai` (`AsyncOpenAI`, `3.59.0+` for error credential-header redaction and session spend limits; `3.60.0+` adds response compaction) for OpenAI API integrations, or point `AsyncOpenAI` at OpenRouter (`https://openrouter.ai/api/v1`) when routing across open and proprietary vendors; follow [request contracts](request-contracts.md) for cross-provider rules. Keep credentials strictly distinct: use `OPENAI_API_KEY` (or Workload Identity) for OpenAI and `OPENROUTER_API_KEY` for OpenRouter. Never overload `OPENAI_API_KEY` for OpenRouter or export either globally.
 
 ## OpenAI Responses API
 

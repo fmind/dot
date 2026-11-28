@@ -4,7 +4,7 @@
 # Stack starters (Python, Docs, OpenTofu) inherit these verbatim and add stack-specific tasks.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.11.12"
+min_version = "2026.11.14"
 
 [settings]
 lockfile = true

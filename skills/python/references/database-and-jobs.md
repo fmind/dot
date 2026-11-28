@@ -1,18 +1,17 @@
 ---
 name: database-and-jobs
-description: "Configure async Postgres/SQLite pools, Alembic, obstore, pgqueuer, and Cloud Tasks."
+description: "Configure Postgres/SQLite persistence, Alembic migrations, obstore, queues, and Cloud Tasks."
 ---
 
 # Databases, Migrations, & Background Jobs
 
-Durable persistence, object storage, and async jobs on PostgreSQL (`sqlalchemy[postgresql-asyncpg]` or `sqlalchemy[postgresql-psycopg]`), SQLite, and Cloud Run ([litestar](litestar/GUIDE.md) and [containerize](../../containers/references/containerize/GUIDE.md) own framework and container wiring).
+Durable persistence, object storage, and async jobs on PostgreSQL, SQLite, and Cloud Run ([fastapi](fastapi/GUIDE.md) and [containerize](../../containers/references/containerize/GUIDE.md) own framework and container wiring).
 
 ## PostgreSQL Pools & Local Dev
 
-- **Driver choice**: default to `sqlalchemy[postgresql-asyncpg]` for pure async ASGI, or `psycopg[binary,pool]>=3.3.9` (`postgresql+psycopg`, `prepare_threshold=None`) when sharing sync/async models or behind PgBouncer transaction pooling.
-- **Pool bounds**: set `pool_pre_ping=True, pool_size=5, max_overflow=10` (plus `pool_recycle=1800` behind Cloud SQL / PgBouncer) on `create_async_engine`; keep `replicas * (pool_size + max_overflow)` under DB `max_connections`.
-- **Statement timeouts (driver-specific)**: pass `connect_args={"server_settings": {"statement_timeout": "10000"}}` on `asyncpg`, or `connect_args={"options": "-c statement_timeout=10000"}` on `psycopg`, so stalled queries cannot exhaust the pool.
-- **SQLAlchemy 2 async traps & test isolation**: set `lazy="raise"` on ORM relationships and eager-load explicitly (`selectinload`/`joinedload`) to prevent `MissingGreenlet` crashes; keep `expire_on_commit=False` and explicit `async with session.begin():` write transactions. Against session-scoped `PostgresContainer` fixtures, run `alembic upgrade head` once per session and wrap each test in a rolled-back outer transaction / savepoint.
+- **Direct SQL vs ORM**: prefer `psycopg[binary,pool]>=3.3.9` directly when clean SQL without an ORM keeps the codebase simpler (`14 MiB` vs `36 MiB` for SQLAlchemy). Add `sqlalchemy[postgresql-asyncpg]>=2.1.9` for pure async ORM services, or `sqlalchemy[postgresql-psycopg]` (`prepare_threshold=None`) behind PgBouncer transaction pooling.
+- **Pool bounds & statement timeouts**: set `pool_pre_ping=True, pool_size=5, max_overflow=10, pool_recycle=1800` on `create_async_engine`, keeping `replicas * (pool_size + max_overflow)` under DB `max_connections`. Bound stalled queries via `connect_args={"server_settings": {"statement_timeout": "10000"}}` (`asyncpg`) or `connect_args={"options": "-c statement_timeout=10000"}` (`psycopg`).
+- **SQLAlchemy 2 async traps & test isolation**: set `lazy="raise"` on ORM relationships and eager-load explicitly (`selectinload`/`joinedload`) to prevent `MissingGreenlet`; keep `expire_on_commit=False` and explicit `async with session.begin():` transactions. Against session-scoped `PostgresContainer` fixtures, run `alembic upgrade head` once per session and wrap each test in a rolled-back savepoint.
 - **Local container**: copy [compose.yaml](../../containers/references/containerize/templates/compose.yaml) (`127.0.0.1:5432:5432` Postgres/pgvector + `pg_isready` + named volume); guard live tests behind `-m integration`.
 
 ## Async Alembic Migrations
@@ -23,7 +22,7 @@ Durable persistence, object storage, and async jobs on PostgreSQL (`sqlalchemy[p
 
 ## SQLite Concurrency
 
-Use `aiosqlite>=0.22.1` (`sqlite+aiosqlite:///...`) and apply pragmas on every connection (`@event.listens_for(engine.sync_engine, "connect")` or a `sqlite3.connect` helper):
+Prefer stdlib `sqlite3` (0 deps) with WAL pragmas on every connection (`contextlib.closing(sqlite3.connect(...))` for short-lived ops; persistent connection + `asyncio.Lock` + `asyncio.to_thread` in async services, avoiding `aiosqlite`'s thread-per-connection quirks):
 
 ```sql
 PRAGMA foreign_keys = ON;
@@ -32,18 +31,20 @@ PRAGMA busy_timeout = 5000;
 PRAGMA synchronous = NORMAL;
 ```
 
-Serialize concurrent writers through one worker/queue or `BEGIN IMMEDIATE`.
+- **Serialize concurrent writers**: two concurrent `BEGIN DEFERRED` read-then-write transactions hit `database is locked` even under WAL + `busy_timeout`; use `BEGIN IMMEDIATE` or a single writer queue.
+- **SQLAlchemy async SQLite**: requires **`sqlalchemy[asyncio]`** (`greenlet`) plus `aiosqlite>=0.22.1`. Never open fresh `aiosqlite.connect()` per query (~45x thread-churn penalty). Disable Python `sqlite3`'s implicit transactions on connect (`dbapi_conn.isolation_level = None`) and emit `BEGIN IMMEDIATE` in an `@event.listens_for(engine.sync_engine, "begin")` listener so SQLAlchemy actually uses `BEGIN IMMEDIATE`.
 
 ## Background Jobs & Outbox
 
-- **Transactional Postgres jobs (`pgqueuer`)**: add `'pgqueuer'` when Postgres already runs and jobs need transactional enqueueing with business state; enqueue in the same DB transaction and drain under a bounded semaphore on SIGTERM.
-- **GCP serverless push (`Cloud Tasks`)**: enqueue via `google-cloud-tasks` with bounded retries and verify `POST /tasks/<job>` via [Cloud Tasks OIDC](security-and-auth.md); make handlers idempotent on `X-CloudTasks-TaskName`, cap retry deadlines, and route terminal failures to alerts or a DLQ.
+- **Simple Postgres queues**: use a small `SELECT ... FOR UPDATE SKIP LOCKED` loop over `psycopg` in the same DB transaction as business state, draining under a bounded semaphore on `SIGTERM`.
+- **Managed Postgres task worker**: when retries, schedules, and concurrency controls outgrow a `SKIP LOCKED` loop, prefer org-maintained `procrastinate` (avoid solo-maintainer `pgqueuer`, which bundles 22 packages including `typer`/`rich`/`uvloop`).
+- **GCP serverless push (`Cloud Tasks`)**: enqueue via `google-cloud-tasks` with bounded retries and verify `POST /tasks/<job>` via [Cloud Tasks OIDC](security-and-auth.md); keep handlers idempotent on `X-CloudTasks-TaskName`, cap retry deadlines, and alert on terminal failures.
 
 ## Object Storage I/O
 
-- **Async blob & Arrow streaming**: read/write GCS, S3, or R2 via `obstore>=0.12.1` under Workload Identity/ADC instead of buffering on container disks.
+- **Async blob & Arrow streaming**: read/write GCS, S3, or R2 via `obstore>=0.12.1` (0 runtime deps on `3.13+`, Rust wheel) under Workload Identity/ADC instead of buffering on container disks.
 - **Bucket admin & signed URLs**: add `google-cloud-storage>=3.17.1` for V4 signed URLs or GCS lifecycle/IAM.
 
 ## Documentation
 
-- [Alembic async cookbook](https://alembic.sqlalchemy.org/en/latest/cookbook.html) · [SQLAlchemy naming conventions](https://docs.sqlalchemy.org/en/20/core/constraints.html#configuring-constraint-naming-conventions) · [Psycopg 3](https://www.psycopg.org/psycopg3/docs/) · [aiosqlite](https://aiosqlite.omnilib.dev/en/stable/) · [obstore](https://developmentseed.org/obstore/latest/) · [Cloud Storage Python](https://cloud.google.com/python/docs/reference/storage/latest) · [pgqueuer](https://janbjorge.github.io/pgqueuer/) · [Cloud Tasks HTTP targets](https://cloud.google.com/tasks/docs/creating-http-target-tasks)
+- [Alembic async cookbook](https://alembic.sqlalchemy.org/en/latest/cookbook.html) · [SQLAlchemy naming conventions](https://docs.sqlalchemy.org/en/20/core/constraints.html#configuring-constraint-naming-conventions) · [Psycopg 3](https://www.psycopg.org/psycopg3/docs/) · [Procrastinate](https://procrastinate.readthedocs.io/) · [obstore](https://developmentseed.org/obstore/latest/) · [Cloud Storage Python](https://cloud.google.com/python/docs/reference/storage/latest) · [Cloud Tasks HTTP targets](https://cloud.google.com/tasks/docs/creating-http-target-tasks)

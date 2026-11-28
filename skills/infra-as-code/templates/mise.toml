@@ -3,7 +3,7 @@
 # Shared repo-core baseline: skills/mise/templates/repo-core.toml.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.11.12"
+min_version = "2026.11.14"
 
 [settings]
 lockfile = true
@@ -115,7 +115,7 @@ run = "lychee --offline --include-fragments --no-progress --extensions md ."
 [tasks."check:lint"]
 alias = "cl"
 description = "Lint HCL with provider-aware rules (tflint)"
-run = "tflint --recursive"
+run = 'tflint --config="{{config_root}}/.tflint.hcl" --recursive'
 
 [tasks."check:scan"]
 alias = "cn"
@@ -163,7 +163,7 @@ run = "tofu init"
 
 [tasks."install:lint"]
 description = "Install tflint plugin rulesets pinned in .tflint.hcl"
-run = "tflint --init"
+run = 'tflint --config="{{config_root}}/.tflint.hcl" --init'
 
 [tasks.test]
 alias = "t"

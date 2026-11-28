@@ -1,12 +1,10 @@
 """<description>."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
 import sys
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
@@ -40,6 +38,7 @@ class CLIError(Exception):
 class _VersionAction(argparse.Action):
     """Print package version lazily without paying metadata cost on every command."""
 
+    # Forward standard argparse Action kwargs (such as `help`) without shadowing builtins.
     def __init__(self, option_strings: Sequence[str], dest: str = argparse.SUPPRESS, **kwargs: Any) -> None:
         super().__init__(option_strings=option_strings, dest=dest, default=argparse.SUPPRESS, nargs=0, **kwargs)
 
@@ -47,7 +46,7 @@ class _VersionAction(argparse.Action):
         self,
         parser: argparse.ArgumentParser,
         namespace: argparse.Namespace,
-        values: str | Sequence[Any] | None,
+        values: str | Sequence[object] | None,
         option_string: str | None = None,
     ) -> None:
         del namespace, values, option_string
@@ -78,35 +77,6 @@ def write_json(output: IO[str], document: object) -> None:
     compact = not (hasattr(output, "isatty") and output.isatty())
     separators = (",", ":") if compact else None
     output.write(json.dumps(document, indent=None if compact else 2, separators=separators, ensure_ascii=False) + "\n")
-
-
-def write_table(
-    output: IO[str],
-    headers: Sequence[str],
-    rows: Sequence[Sequence[str]],
-    *,
-    right: Collection[int] = (),
-    cell_style: Callable[[int, int, str], str] | None = None,
-    no_color: bool = False,
-) -> None:
-    """Render a compact df-style aligned table with two-space column gaps and optional TTY styling."""
-    right_cols = set(right)
-    color = use_color(output, no_color=no_color)
-    grid = [tuple(headers), *(tuple(row) for row in rows)]
-    widths = [max(len(row[i]) for row in grid) for i in range(len(headers))]
-    last = len(headers) - 1
-
-    def _cell(text: str, col: int, tone: str) -> str:
-        styled = style(text, tone, enabled=color)
-        if col == last and col not in right_cols:
-            return styled
-        pad = " " * (widths[col] - len(text))
-        return f"{pad}{styled}" if col in right_cols else f"{styled}{pad}"
-
-    output.write("  ".join(_cell(h, i, "header") for i, h in enumerate(grid[0])).rstrip() + "\n")
-    for row_idx, row in enumerate(grid[1:]):
-        parts = [_cell(cell, i, cell_style(row_idx, i, cell) if cell_style else "") for i, cell in enumerate(row)]
-        output.write("  ".join(parts).rstrip() + "\n")
 
 
 def _non_empty_name(value: str) -> str:
@@ -156,6 +126,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     """Entry point invoked by the `<slug>` console script or `uv run`."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser().parse_args(raw_argv)
+    no_color = bool(args.no_color)
     try:
         args.handler(args)
         sys.stdout.flush()
@@ -167,10 +138,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     except KeyboardInterrupt as error:
         raise SystemExit(130) from error
     except CLIError as error:
-        prefix = style("Error:", "fail", enabled=use_color(sys.stderr, no_color="--no-color" in raw_argv))
+        prefix = style("Error:", "fail", enabled=use_color(sys.stderr, no_color=no_color))
         sys.stderr.write(f"{prefix} {error}\n")
         raise SystemExit(1) from error
     except OSError as error:
-        prefix = style("Error:", "fail", enabled=use_color(sys.stderr, no_color="--no-color" in raw_argv))
+        prefix = style("Error:", "fail", enabled=use_color(sys.stderr, no_color=no_color))
         sys.stderr.write(f"{prefix} {type(error).__name__}. Check permissions or paths and retry.\n")
         raise SystemExit(1) from error

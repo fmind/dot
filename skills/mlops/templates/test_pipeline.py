@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import polars as pl
@@ -55,9 +53,22 @@ def test_load_config_rejects_unknown_keys(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         load_config([tmp_path / "missing.yaml"])
 
+    with pytest.raises(ValidationError):
+        load_config(overrides=["alpha=inf"])
 
-def test_prepare_features_rejects_out_of_bounds_values() -> None:
-    invalid = pl.LazyFrame({"x1": [-1.0, 2.0], "x2": [0.5, 1.5]})
+
+@pytest.mark.parametrize(
+    ("x1_bad", "x2_bad"),
+    [
+        (-1.0, 0.5),
+        (float("inf"), 0.5),
+        (1.0, float("inf")),
+        (1.0, float("-inf")),
+        (float("nan"), 0.5),
+    ],
+)
+def test_prepare_features_rejects_out_of_bounds_or_non_finite_values(x1_bad: float, x2_bad: float) -> None:
+    invalid = pl.LazyFrame({"x1": [x1_bad, 2.0], "x2": [x2_bad, 1.5]})
 
     with pytest.raises(SchemaError):
         prepare_features(invalid)
@@ -97,3 +108,23 @@ def test_train_and_evaluate_uses_holdout_split_and_serves_consistently() -> None
     preds_b = predict(second_model, dataset.select("x1", "x2").limit(3))
     assert preds_a == pytest.approx(preds_b)
     assert len(preds_a) == 3
+
+
+def test_train_and_evaluate_fits_scaler_on_train_split_only() -> None:
+    # Outlier sits in the holdout split for seed=0 (row index 6) so train mean differs from full mean.
+    dataset = pl.LazyFrame(
+        {
+            "x1": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 1000.0, 8.0],
+            "x2": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 500.0, 8.0],
+            "target": [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 2000.0, 16.0],
+        }
+    )
+    config = JobConfig(alpha=0.5, seed=0, test_fraction=0.25, target_column="target")
+
+    model, _ = train_and_evaluate(dataset, config)
+
+    full_x1_mean = prepare_features(dataset).get_column("x1").mean()
+    assert isinstance(full_x1_mean, float)
+    scaler_x1_mean = float(model.named_steps["scaler"].mean_[0])
+    assert scaler_x1_mean != pytest.approx(full_x1_mean)
+    assert scaler_x1_mean < 20.0

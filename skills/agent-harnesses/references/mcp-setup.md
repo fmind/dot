@@ -24,15 +24,15 @@ copilot mcp add --env KEY=value <name> -- uvx --from '<package>==<version>' <com
 
 - **Pin executables & local projects**: use `uvx --from '<package>==<version>'`, never bare `uvx <package>`. For local Python checkouts, point directly at the locked `.venv` binary (e.g., `agy mcp add brain -- <brain-checkout>/.venv/bin/bf mcp --brain <brain>`) because `uvx --from` pins only the top-level package and agy spawns `bash -c` without shell init files.
 - **Keep secrets out of args and tracked files**: `KEY=value` is non-sensitive only; supply credentials via host env refs (`${NAME}`), OAuth, or `with-secret` ([scoped credentials](../../dot-cli/references/authentication.md#scoped-credentials)).
-- **Antigravity transport & auth**: remote servers require Streamable HTTP (`serverUrl` or `url`; no legacy SSE/`httpUrl`), with OAuth 2.0 PKCE supporting CIMD (`https://antigravity.google/oauth/client-metadata.json`), DCR, or manual `oauth` (`https://antigravity.google/oauth-callback`), `authProviderType: "google_credentials"` for GCP ADC, and `1.5.9+` stripping custom `headers` on cross-origin redirects. Avoid duplicate server names across global/workspace files (the running server wins).
-- **Antigravity tool loading & timeouts**: tools lazy-load by default (schemas cached in `~/.gemini/antigravity-cli/mcp/<server>/`); set `tools.<name>.eager: true` for hot tools (`1.5.8+` enforces `mcp(...)` deny/ask rules on eager tools too), `background: "always"|"off"`, `enabledTools`/`disabledTools`, or `timeoutSeconds` (default 180s call / 300s connect; `-1` disables both).
+- **Antigravity transport & auth**: remote servers require Streamable HTTP (`serverUrl` or `url`; no legacy SSE/`httpUrl`), and `1.5.9+` strips custom `headers` on cross-origin redirects. OAuth 2.0 PKCE supports Protected Resource Metadata (RFC 9728), RFC 8707 `resource` binding, CIMD (`https://antigravity.google/oauth/client-metadata.json`), DCR, manual `oauth` (`https://antigravity.google/oauth-callback`), and `authProviderType: "google_credentials"` for GCP ADC. In `1.5.17+`, Antigravity requests `offline_access` refresh tokens stored in `~/.gemini/antigravity/mcp_oauth_tokens.json` (blocked by `agy-secret-denies.tmpl`); avoid duplicate server names across global and workspace files (the running server wins).
+- **Antigravity tool loading, extensions & timeouts**: tools lazy-load by default (schemas cached in `~/.gemini/antigravity-cli/mcp/<server>/`); set `tools.<name>.eager: true` for hot tools (`1.5.8+` enforces `mcp(...)` deny/ask rules on eager tools too), `background: "always"|"off"`, `enabledTools`/`disabledTools`, or `timeoutSeconds` (default 180s call / 300s connect; `-1` disables both). Modern MCP extensions include MCP Apps (`ui://` HTML in App, plain-text fallback in CLI), Elicitation (Form/URL), and async Tasks.
 
 ## Configuration files
 
-| Host        | User scope                                         | Project scope                                              |
-| ----------- | -------------------------------------------------- | ---------------------------------------------------------- |
-| Antigravity | `~/.gemini/config/mcp_config.json` (`agy mcp add`) | `.agents/mcp_config.json` (hand-edited; CLI add user-only) |
-| Copilot     | `~/.copilot/mcp-config.json`                       | `.mcp.json` or `.github/mcp.json` (hand-edited)            |
+| Host        | User scope                                         | Project scope                                                          |
+| ----------- | -------------------------------------------------- | ---------------------------------------------------------------------- |
+| Antigravity | `~/.gemini/config/mcp_config.json` (`agy mcp add`) | `.agents/mcp_config.json` (hand-edited; CLI add user-only)             |
+| Copilot     | `~/.copilot/mcp-config.json`                       | `.mcp.json` (wins over `.github/mcp.json`; ignores `.vscode/mcp.json`) |
 
 ## Gotchas
 

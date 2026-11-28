@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import asyncio
 import subprocess
 import sys
@@ -96,6 +94,11 @@ def test_http_env_defaults_and_invalid_port(
         assert raised.value.code == 2
         assert "--port" in capsys.readouterr().err
 
+    with pytest.raises(SystemExit) as raised:
+        main(["--transport", "streamable-http", "--host", "192.0.2.1"])
+    assert raised.value.code == 1
+    assert "refusing non-loopback bind" in capsys.readouterr().err
+
 
 def test_cli_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as raised:
@@ -109,8 +112,10 @@ def test_module_entrypoint() -> None:
     assert module_entrypoint.__name__.endswith(".__main__")
     result = subprocess.run(
         [sys.executable, "-m", "<package>", "--version"],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=10,
         check=False,
     )

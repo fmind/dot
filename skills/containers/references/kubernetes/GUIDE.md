@@ -16,7 +16,7 @@ None of these tools (or `k3d`) are installed globally: pin required ones in the 
 
    ```bash
    kubeconform -strict -summary -kubernetes-version <cluster-version> <file-or-directory>
-   trivy --config trivy.yaml config <file-or-directory>
+   trivy --config trivy.yaml config --severity MEDIUM,HIGH,CRITICAL <file-or-directory>
    kustomize build <kustomization-dir> | kubeconform -strict -summary -kubernetes-version <cluster-version> -
    ```
 
@@ -27,7 +27,7 @@ None of these tools (or `k3d`) are installed globally: pin required ones in the 
    kubectl --context <context> --namespace <namespace> diff -k <kustomization-dir>
    ```
 
-   `kubectl diff` exits `1` on diffs and `>1` on errors; it masks `Secret` data (without `--show-secrets`) but not `ConfigMap`s or rendered values. On authorized Helm 4 applies, pass `--rollback-on-failure --timeout <duration>` (replaces deprecated `--atomic`; `--force-replace` replaces `--force`).
+   `kubectl diff` exits `1` on diffs and `>1` on errors; it masks `Secret` data (without `--show-secrets`) but not `ConfigMap`s or rendered values. On authorized Helm 4 applies, pass `--rollback-on-failure --timeout <duration>` (replaces deprecated `--atomic`; `--force-replace` replaces `--force`, but errors under Helm 4's default Server-Side Apply unless SSA is disabled).
 
 1. **Read bounded logs and events** (`--tail` applies per container; reserve streaming `stern` for interactive sessions; `kubectl --context <context> get events -n <namespace>` for cluster events):
 

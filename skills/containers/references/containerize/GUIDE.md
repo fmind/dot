@@ -21,7 +21,7 @@ Build reproducible, non-root `uv` Python images locally, verify `@sha256:` diges
    [tasks."check:image"]
    description = "Scan the local OCI image"
    depends = ["build:image"]
-   run = "trivy --config trivy.yaml image --skip-dirs '' --input tmp/image.tar"
+   run = "trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --input tmp/image.tar"
    ```
 
 1. **Smoke-test**: `docker load --input tmp/image.tar`, then test `/health` and `/ready` under least privilege (`docker run --rm --cap-drop=ALL --security-opt=no-new-privileges -p 127.0.0.1:8080:8080 --env-file <env-file> -e HOST=0.0.0.0 -e PORT=8080 -e ENVIRONMENT=production <slug>:local`, or exercise CLI exit codes; add `--read-only` when no FS writes occur).
@@ -31,9 +31,10 @@ Build reproducible, non-root `uv` Python images locally, verify `@sha256:` diges
 ## Gotchas
 
 - **Use `uv sync --locked`, not `--frozen`**: `--locked` catches stale `uv.lock`; `--frozen` ignores `pyproject.toml` drift.
-- **Trim runtime surface**: pass `pip --no-deps` on `uv export` installs, uninstall `pip` in slim runtime stages once `uv` copies `.venv`, and keep `/app/.venv` root-owned under UID `10001:10001`.
+- **Distroless default & base alternatives**: [Dockerfile](templates/Dockerfile) pairs `debian:trixie-slim` + `uv python install` with `gcr.io/distroless/cc-debian13:nonroot` (UID `65532:65532`, zero shell/apt; `cc-debian13` is required over `base-debian13` for `libgcc_s.so.1`) and strips `/python/*/lib/python*/{site-packages,ensurepip}` plus `include`/`share` to drop vendored `setuptools` CVEs and ~18 MiB. Opt into digest-pinned `cgr.dev/chainguard/glibc-dynamic:latest` for zero-CVE Wolfi (~140 MiB, floating free-tier tag), `python:3.14-alpine` for smallest pure-ASGI images (musl caveats on ML/gRPC wheels), or `python:3.14-slim-trixie` when a shell is required (`ca-certificates` is already preinstalled).
+- **Scope image scans to `--scanners vuln,secret`**: `trivy.yaml` enables `license` scanning at `HIGH`/`CRITICAL`, which flags base OS GPL/LGPL libraries (`glibc`, `libgcc`) on every Linux image. Keep `--skip-dirs ''` so `/app/.venv` is scanned for vulnerabilities and leaked secrets, and audit installed Python package licenses separately against the generated CycloneDX SBOM or a reviewed `.trivyignore.yaml` OS-license allowlist (`uv.lock` carries no license metadata and `trivy.yaml` skips `**/.venv`).
 - **Copy unbundled trees**: `[tool.uv] package = false` ([Django bootstrap](../../../python/references/django/references/bootstrap.md)) or root `templates/`/`static/` must copy root-owned app sources into the runtime stage.
-- **Compose `healthcheck:` vs platform probes**: use Compose `healthcheck:` only for local dependency readiness; define runtime `readinessProbe`/`livenessProbe` in Cloud Run or Kubernetes instead of image `HEALTHCHECK`.
+- **Compose `healthcheck:` vs platform probes**: use Compose `healthcheck:` for local deps and Cloud Run/Kubernetes `readinessProbe`/`livenessProbe` in production; for standalone Docker deployments on distroless, use exec-form Python (`HEALTHCHECK CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]`).
 - **Exclude secrets & WIF creds**: [.dockerignore](templates/.dockerignore) drops `.venv`, caches, DBs, `.git`, `.env*`, and `gha-creds-*.json`. Bump tags + digests together via [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md) and reuse shared Buildx cache.
 
 ## Documentation

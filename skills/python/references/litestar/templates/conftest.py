@@ -1,8 +1,6 @@
 """Opt-in integration-test fixtures."""
 
-from __future__ import annotations
-
-from collections.abc import Iterator
+from collections.abc import Generator
 
 import pytest
 from testcontainers.community.postgres import PostgresContainer
@@ -12,7 +10,7 @@ POSTGRES_IMAGE = "postgres:18.6-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd
 
 
 @pytest.fixture(scope="session")
-def postgres_database_url() -> Iterator[str]:
+def postgres_database_url() -> Generator[str]:
     """Start PostgreSQL only for tests that request this fixture."""
     with PostgresContainer(POSTGRES_IMAGE, driver="asyncpg") as postgres:
         yield postgres.get_connection_url()

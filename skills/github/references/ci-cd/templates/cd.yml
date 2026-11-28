@@ -30,7 +30,7 @@ jobs:
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.11.12
+          version: 2026.11.14
           install_args: --locked
           cache: false
       - name: Validate the tagged revision
@@ -132,7 +132,7 @@ jobs:
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.11.12
+          version: 2026.11.14
           install_args: --locked
           cache: false
       - name: Set lower-case registry path
@@ -177,7 +177,7 @@ jobs:
       - name: Scan every platform
         run: |
           while IFS=$'\t' read -r platform digest; do
-            trivy --config trivy.yaml image --skip-dirs '' --platform "$platform" "$IMAGE_REPOSITORY@$digest"
+            trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --platform "$platform" "$IMAGE_REPOSITORY@$digest"
           done < "$RUNNER_TEMP/platforms.tsv"
       - name: Generate platform SBOMs
         run: |

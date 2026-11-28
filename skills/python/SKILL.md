@@ -1,40 +1,41 @@
 ---
 name: python
-description: "Build Python packages, CLIs, APIs, web apps, PEP 723 scripts: uv, Ruff, ty, pytest, Pydantic, Litestar, Django, FastAPI, OTel."
+description: "Build Python packages, CLIs, APIs, web apps, PEP 723 scripts: uv, Ruff, ty, pytest, Pydantic, FastAPI, Django, Litestar, OTel."
 license: MIT
 metadata:
   kind: collection
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/python
   created: "2026-11-21"
-  updated: "2026-11-27"
+  updated: "2026-11-28"
 ---
 
 # Python Engineering
 
-Maintain lean, strictly typed Python packages, CLIs, web services, and PEP 723 scripts using proven libraries and existing repo conventions.
+Maintain lean, strictly typed Python packages, CLIs, web services, and PEP 723 scripts using stdlib first, mainstream well-maintained libraries when earned, and existing repo conventions.
 
 ## Workflow
 
-Load the matching domain guide(s) below plus `language` and `testing`. Defaults: [mlops](../mlops/SKILL.md) for dataframes/ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and `litestar` for web services (`django` for ORM/admin, `ui` for Gradio/NiceGUI).
+Load the matching domain guide(s) below plus [craft](references/craft/GUIDE.md), [language](references/language.md), and [testing](references/testing/GUIDE.md). Defaults: [mlops](../mlops/SKILL.md) for dataframes/ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and [fastapi](references/fastapi/GUIDE.md) + Granian for web APIs ([django](references/django/GUIDE.md) for ORM/admin monoliths, [litestar](references/litestar/GUIDE.md) for opt-in `msgspec`/HTMX apps, [ui](references/ui.md) for Gradio/NiceGUI).
 
 ## Task guides
 
 <!-- guides:start -->
 
-- [api-client](references/api-client/GUIDE.md): Build typed Python HTTPX/httpx2 clients with bounded pagination/retries.
+- [api-client](references/api-client/GUIDE.md): Build typed Python HTTPX2 clients with bounded pagination and stdlib retries.
 - [api-design](references/api-design.md): Design HTTP/RPC/SDK wire contracts: RFC 9457 errors, cursor pagination, idempotency, OpenAPI, and SemVer.
-- [argparse](references/argparse/GUIDE.md): Design CLI contracts (streams, exits, JSON) and build argparse or Cyclopts CLIs.
+- [argparse](references/argparse/GUIDE.md): Design CLI contracts (streams, exits, JSON) and build stdlib argparse CLIs.
 - [async](references/async.md): Build asyncio/AnyIO concurrency with TaskGroup cancellation, loop_factory, bounded pools, and SIGTERM drain.
-- [database-and-jobs](references/database-and-jobs.md): Configure async Postgres/SQLite pools, Alembic, obstore, pgqueuer, and Cloud Tasks.
+- [craft](references/craft/GUIDE.md): Apply Google-style Python craft, stdlib-first library choices, two-boundary error logging, and library maintenance.
+- [database-and-jobs](references/database-and-jobs.md): Configure Postgres/SQLite persistence, Alembic migrations, obstore, queues, and Cloud Tasks.
 - [django](references/django/GUIDE.md): Build Django applications with ORM, admin, authentication, Granian serving, and native testing.
-- [fastapi](references/fastapi.md): Maintain existing FastAPI services and generated agent scaffolds.
+- [fastapi](references/fastapi/GUIDE.md): Build FastAPI ASGI services with Granian, RFC 9457 errors, native SSE, opt-in OTel, and httpx2 testing.
 - [foundation](references/foundation/GUIDE.md): Configure Python package layout, PyPI metadata, uv/Ruff/ty tooling, workspaces, and project scaffolding.
 - [language](references/language.md): Apply Python 3.14+ idioms, strict ty typing, exception chaining, subprocess bounds, and atomic file I/O.
-- [litestar](references/litestar/GUIDE.md): Build Litestar ASGI applications, request/header boundaries, HTMX/SSE streaming, and scaffolding.
-- [observability](references/observability.md): Instrument Python services/agents with structlog and OpenTelemetry OTLP.
-- [performance](references/performance.md): Profile Python CPU/memory and benchmark CLIs/HTTP with hyperfine, oha, Locust.
-- [pydantic](references/pydantic.md): Typed validation, serialization, and settings boundaries.
+- [litestar](references/litestar/GUIDE.md): Build opt-in Litestar ASGI apps when msgspec throughput or built-in HTMX/CSRF plugins earn their keep.
+- [observability](references/observability.md): Instrument Python services with structlog JSON, locals-free stack frames, and opt-in OpenTelemetry OTLP.
+- [performance](references/performance.md): Profile Python CPU/memory and benchmark CLIs/HTTP with hyperfine, oha, Locust, and 3.15 sampling.
+- [pydantic](references/pydantic.md): Typed validation, serialization, and settings boundaries with Pydantic and msgspec.
 - [script](references/script/GUIDE.md): Build standalone PEP 723 single-file Python scripts run via uv run.
 - [security-and-auth](references/security-and-auth.md): Implement OIDC/OAuth2, JWT, Argon2id, webhook HMAC, CSRF, and HTTP security headers.
 - [testing](references/testing/GUIDE.md): Write Python tests with pytest, fixtures, property, mutation, and opt-in BDD tests.

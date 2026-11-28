@@ -9,7 +9,7 @@ Connect an editor or client frontend to an agent process via Agent Client Protoc
 
 ## Python implementation
 
-1. **Pin the SDK**: inspect peer protocol versions and install `'agent-client-protocol>=1.0.0'` (`agentclientprotocol/python-sdk`) per [agent-frameworks](../SKILL.md#workflow) when needed.
+1. **Pin the SDK**: inspect peer protocol versions and install `'agent-client-protocol>=1.1.0'` (`agentclientprotocol/python-sdk`, fixing `1.0.0` silent wire drops of `system_prompt`/`config_options`, concurrent `send()` hangs, and stateless MCP-over-ACP) per [agent-frameworks](../SKILL.md#workflow) when needed.
 1. **Use SDK bases and schemas**: adapt official client/echo-agent examples using async base classes and generated `acp.schema` models rather than raw JSON-RPC dicts.
 1. **Negotiate capabilities first**: open a session before prompting; handle streamed updates, tool calls, cancellations, and permission prompts bounded strictly by the user's granted authority.
 1. **Isolate stdio and subprocesses**: reserve stdout for protocol frames (logs to stderr); spawn only approved executables with explicit argv, cwd, and env, tearing them down on completion, cancel, or error.

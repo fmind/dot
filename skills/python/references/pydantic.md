@@ -1,21 +1,21 @@
 ---
 name: pydantic
-description: "Typed validation, serialization, and settings boundaries."
+description: "Typed validation, serialization, and settings boundaries with Pydantic and msgspec."
 ---
 
-# Pydantic
+# Pydantic & Typed Boundaries
 
-Typed validation, serialization, and settings boundaries; [foundation](foundation/GUIDE.md) owns project defaults.
+Validate untrusted external data at boundaries; keep internal domain objects on stdlib `@dataclass(slots=True, frozen=True)` and static TOML config on `tomllib` (11 ms cold import). Use `msgspec` (0 deps, 18 ms first-use) on measured hot JSON/MsgPack paths, and `pydantic` for rich validation, JSON Schema, FastAPI, and AI tool schemas.
 
 ## Workflow
 
-1. **Check locked version & config**: add `pydantic` via `uv add pydantic` only when needed; consult installed `pydantic` skill or `.venv/` source.
-1. **Encode constraints in types**: use `BaseModel` for objects and `TypeAdapter` for arbitrary annotated types, preferring type constraints (`Annotated`, `Field`) over custom validators.
-1. **Fail-closed settings**: use `pydantic-settings` `BaseSettings` (`SecretStr` for secrets, no defaults on required secrets, and redacted validation output). Add `env_prefix` only when platform/starter contracts permit (Cloud Run sets `PORT`; [Litestar bootstrap](litestar/references/bootstrap.md) reads unprefixed `DATABASE_URL`, `HOST`, `ENVIRONMENT`). Prefer platform env injection ([cloud-run](../../gcloud/references/cloud-run/GUIDE.md) pins Secret Manager versions) over `GoogleSecretManagerSettingsSource` (which lists all project secrets and defaults to `latest`).
+1. **Choose the lightest boundary tool**: add `pydantic` via `uv add pydantic` only when untrusted wire validation or JSON Schema earns its ~156 ms first-use cost; inspect the installed `pydantic` skill or `.venv/` source for version-specific details.
+1. **Encode constraints in types**: use `BaseModel` (`model_config = ConfigDict(extra="forbid")` on inbound write DTOs) and `TypeAdapter` for arbitrary annotated types, preferring `Annotated` / `Field` constraints over custom validators.
+1. **Fail-closed service settings**: use `pydantic-settings` `BaseSettings` (`SecretStr` for secrets, no defaults on required secrets, redacted validation output) in long-lived web/worker services; avoid `pydantic-settings` in short-lived CLIs (~215 ms cold import; use `os.environ` + `tomllib` instead). Add `env_prefix` only when platform contracts permit (Cloud Run sets `PORT`; [FastAPI bootstrap](fastapi/references/bootstrap.md) reads unprefixed `DATABASE_URL`, `HOST`, `ENVIRONMENT`). Prefer platform env injection ([cloud-run](../../gcloud/references/cloud-run/GUIDE.md) pins Secret Manager versions) over `GoogleSecretManagerSettingsSource` (lists all secrets and defaults to `latest`).
 
 ## Gotchas & Upstream Skill
 
-- **Env var typos are silent**: `extra="forbid"` catches unknown init/dotenv keys, not misspelled OS env vars (`APP_TIMEOUTT` silently keeps the default) — test exact env names.
+- **Env var typos are silent**: `extra="forbid"` catches unknown init/dotenv keys, not misspelled OS env vars (`APP_TIMEOUTT` silently keeps the default); test exact env names.
 - **Omit `pydantic.dev` tracking query params**: never append `intent`/`stack`/`harness` from `llms.txt` (leaks task context).
-- **Select only `pydantic`** from [pydantic/skills](https://github.com/pydantic/skills) per [vendor-skills](../../agent-harnesses/references/vendor-skills.md) (skip Pydantic AI and Logfire — [observability](observability.md)).
-- Docs: [Pydantic](https://pydantic.dev/docs/validation/latest/) · [Releases](https://github.com/pydantic/pydantic/releases) ([history](https://github.com/pydantic/pydantic/blob/main/HISTORY.md)).
+- **Select only `pydantic`** from [pydantic/skills](https://github.com/pydantic/skills) per [vendor-skills](../../agent-harnesses/references/vendor-skills.md) (skip Pydantic AI and Logfire; see [observability](observability.md)).
+- Docs: [Pydantic](https://pydantic.dev/docs/validation/latest/) · [msgspec](https://msgspec.dev/) · [Releases](https://github.com/pydantic/pydantic/releases).

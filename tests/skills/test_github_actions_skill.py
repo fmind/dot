@@ -35,16 +35,48 @@ def test_workflow_actions_are_immutable_and_version_commented() -> None:
     for path in (*WORKFLOWS, *ACTIONS):
         content = path.read_text(encoding="utf-8")
         workflow = yaml.safe_load(content)
-        uses = [value for value in _walk(workflow) if isinstance(value, str) and not value.startswith("./")]
+        uses = [value for value in _walk(workflow) if isinstance(value, str) and not value.startswith(("./", "$/"))]
 
         assert uses, path
         assert all(ACTION.fullmatch(value) for value in uses), path
         action_lines = [
             line
             for line in content.splitlines()
-            if re.match(r"^\s*(?:-\s*)?uses:", line) and not re.match(r"^\s*(?:-\s*)?uses:\s+\./", line)
+            if re.match(r"^\s*(?:-\s*)?uses:", line) and not re.match(r"^\s*(?:-\s*)?uses:\s+(?:\./|\$/)", line)
         ]
         assert all(COMMENTED_ACTION.fullmatch(line) for line in action_lines), path
+
+
+def _dependabot_dir_matches(pattern: str, target_dir: str) -> bool:
+    norm_pat = pattern.rstrip("/") or "/"
+    norm_dir = target_dir.rstrip("/") or "/"
+    if norm_pat == norm_dir:
+        return True
+    if norm_pat.endswith("/**/*"):
+        prefix = norm_pat.removesuffix("/**/*")
+        return norm_dir == prefix or norm_dir.startswith(f"{prefix}/")
+    if norm_pat.endswith("/*"):
+        prefix = norm_pat.removesuffix("/*")
+        return norm_dir.startswith(f"{prefix}/") and "/" not in norm_dir.removeprefix(f"{prefix}/")
+    return False
+
+
+def test_dependabot_covers_local_composite_actions() -> None:
+    local_actions = list((ROOT / ".github/actions").rglob("action.y*ml"))
+    if not local_actions:
+        return
+    config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
+    gh_updates = [entry for entry in config["updates"] if entry.get("package-ecosystem") == "github-actions"]
+    assert gh_updates
+    covered_dirs = {
+        directory
+        for entry in gh_updates
+        for directory in (entry.get("directories") or ([entry["directory"]] if "directory" in entry else []))
+    }
+    assert "/" in covered_dirs
+    for action_file in local_actions:
+        action_dir = "/" + action_file.parent.relative_to(ROOT).as_posix()
+        assert any(_dependabot_dir_matches(pattern, action_dir) for pattern in covered_dirs), (action_dir, covered_dirs)
 
 
 def test_workflow_runners_are_fixed() -> None:

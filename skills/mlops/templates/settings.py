@@ -1,7 +1,5 @@
 """Typed configuration loader combining Pydantic Settings YAML layering with strict validation."""
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from copy import deepcopy
 from pathlib import Path
@@ -16,7 +14,7 @@ class JobConfig(BaseSettings):
 
     model_config = SettingsConfigDict(extra="forbid")
 
-    alpha: float = Field(default=1.0, gt=0.0)
+    alpha: float = Field(default=1.0, gt=0.0, allow_inf_nan=False)
     seed: int = Field(default=42, ge=0)
     test_fraction: float = Field(default=0.25, gt=0.0, lt=1.0)
     target_column: str = Field(default="target", min_length=1)

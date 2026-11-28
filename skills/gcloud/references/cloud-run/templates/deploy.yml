@@ -33,7 +33,7 @@ jobs:
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.11.12
+          version: 2026.11.14
           install_args: --locked
           cache: false
       - name: Validate the tagged revision
@@ -62,7 +62,7 @@ jobs:
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.11.12
+          version: 2026.11.14
           install_args: --locked
           cache: false
           # The project's mise.toml and mise.lock own the exact cosign and Trivy versions.
@@ -117,7 +117,7 @@ jobs:
           printf 'IMAGE=%s@%s\n' "$IMAGE_REPOSITORY" "$DIGEST" >> "$GITHUB_ENV"
           printf 'SBOM=%s/sbom.cdx.json\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Scan image
-        run: trivy --config trivy.yaml image --skip-dirs '' --platform linux/amd64 "$IMAGE"
+        run: trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --platform linux/amd64 "$IMAGE"
       - name: Generate image SBOM
         run: trivy --config trivy.yaml image --skip-dirs '' --platform linux/amd64 --format cyclonedx --output "$SBOM" "$IMAGE"
       - name: Sign image

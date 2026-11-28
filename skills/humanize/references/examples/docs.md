@@ -27,7 +27,7 @@ Use on leadership briefs where readers scan for impact, plan, decisions, and tru
 > | **Self-host in Belgium (Recommended)** | ~€6,200     | Ready      | ~2 h/mo   |
 > | Keep US vendor                         | €21,600     | Blocks Q4  | None      |
 >
-> **Main risk:** relevance drop, mitigated by a 3-day shadow run and instant rollback ([benchmark](https://fmind.dev/docs/search-test)).
+> **Main risk:** relevance drop, mitigated by a 3-day shadow run and instant rollback ([benchmark](https://example.test/docs/search-test)).
 >
 > ## Technical details
 >

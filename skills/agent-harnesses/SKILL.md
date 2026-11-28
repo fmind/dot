@@ -1,13 +1,13 @@
 ---
 name: agent-harnesses
-description: "Configure Antigravity (agy CLI, Remote Control, SDK), Copilot, AgentsView: host/MCP setup, AGENTS.md, vendor skills, handoff prompts, headless review, session search/usage."
+description: "Configure Antigravity (agy CLI, Remote Control, SDK), Copilot, AgentsView, MCP: host settings, AGENTS.md, vendor skills, handoffs, headless review, sessions."
 license: MIT
 metadata:
   kind: collection
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/agent-harnesses
   created: "2026-09-16"
-  updated: "2026-11-27"
+  updated: "2026-11-28"
 ---
 
 # Agent Harnesses & Project Setup

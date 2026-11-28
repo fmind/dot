@@ -1,6 +1,6 @@
-# {{Project Title}}
+# <slug>
 
-{{Short summary of the GCP infrastructure managed by this OpenTofu root module.}}
+GCP infrastructure managed by this OpenTofu root module.
 
 ## Prerequisites
 
@@ -19,4 +19,4 @@ mise run all
 
 ## License
 
-[{{License name}}](LICENSE)
+[License](LICENSE)

@@ -1,30 +1,30 @@
 ---
 name: code-security
-description: "Review security, GDPR/EU AI Act/licenses, threat-model, vet skills, PyRIT red-team, Betterleaks, Opengrep, Trivy, CodeQL, SonarQube."
+description: "Review security, GDPR/EU AI Act/licenses, threat-model, vet skills, AI red-team, Betterleaks, Opengrep, Trivy, CodeQL, SonarQube."
 license: MIT
 metadata:
   kind: collection
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/code-security
   created: "2026-07-04"
-  updated: "2026-11-27"
+  updated: "2026-11-28"
 ---
 
 # Code Security
 
-Investigate and fix security defects with verified evidence—scanners inform reasoning, never replace it. Named `code-security` to avoid colliding with Claude/Copilot `security-review`.
+Investigate and fix security defects with verified evidence; scanners inform reasoning, never replace it. Named `code-security` to avoid colliding with Claude/Copilot `security-review`.
 
 ## Workflow
 
 Load the matching guide(s) below for every active surface; apply risk-gated fresh-session security review per [subagent](../subagent/SKILL.md) when crossing trust, IAM, or compliance boundaries.
 
-- **File encryption (`age`)**: generate identities with `age-keygen -o <key>` (`0600`), encrypt files to public recipients via `age -r <recipient>` / `age -R <recipients-file>`, and decrypt with `age -d -i <key>` into a scoped target or pipe—never print, log, or commit plaintext or private keys.
+- **File encryption (`age`)**: generate identities with `age-keygen -o <key>` (`0600`), encrypt files to public recipients via `age -r <recipient>` / `age -R <recipients-file>`, and decrypt with `age -d -i <key>` into a scoped target or pipe; never print, log, or commit plaintext or private keys.
 
 ## Task guides
 
 <!-- guides:start -->
 
-- [ai-red-team](references/ai-red-team/GUIDE.md): Red-team AI apps/agents via PyRIT: injection, tool misuse, authority.
+- [ai-red-team](references/ai-red-team/GUIDE.md): Red-team AI apps/agents (pytest probes, garak/promptfoo, PyRIT): injection, tool misuse, authority.
 - [betterleaks](references/betterleaks.md): Scan the working tree and history for secrets; handle confirmed exposure.
 - [code-review](references/code-review/GUIDE.md): Assess code and repository security; verify findings and repairs.
 - [opengrep](references/opengrep.md): Run local intrafile and cross-file taint SAST scans with opengrep.

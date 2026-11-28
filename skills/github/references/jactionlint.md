@@ -13,6 +13,7 @@ Static linter and security auditor scanning `.github/workflows/*.{yml,yaml}`, co
 jactionlint --profile pedantic              # offline gate (check:actions)
 jactionlint --format sarif > jactionlint.sarif
 jactionlint --online=strict --strict-exit   # scheduled audit: archived/impostor/vulnerable actions; fails on skips
+jactionlint update --min-age=0 --freeze --diff  # inspect available pinned SHA updates (--apply writes changes)
 jactionlint --fix                           # mechanical fixes; review diff cleanly
 ```
 
@@ -28,19 +29,20 @@ run = "jactionlint --online=strict --strict-exit"
 
 ## Common Findings and Fixes
 
-| Finding                 | Fix                                                                                 |
-| ----------------------- | ----------------------------------------------------------------------------------- |
-| `template-injection`    | Pass `${{ ... }}` values through `env:`.                                            |
-| `artipacked`            | `persist-credentials: false` unless a step pushes.                                  |
-| `excessive-permissions` | Top-level `permissions: {}`; grant minimal scopes per job (e.g., `contents: read`). |
-| `unpinned-uses`         | Full commit SHA plus a release comment.                                             |
-| `cache-poisoning`       | `cache: false` in release and deploy jobs.                                          |
-| `dangerous-triggers`    | No PR code under `pull_request_target`/`workflow_run`.                              |
+| Finding                 | Fix                                                                                    |
+| ----------------------- | -------------------------------------------------------------------------------------- |
+| `template-injection`    | Pass `${{ ... }}` values through `env:`.                                               |
+| `artipacked`            | `persist-credentials: false` unless a step pushes.                                     |
+| `excessive-permissions` | Top-level `permissions: {}`; grant minimal scopes per job (e.g., `contents: read`).    |
+| `unpinned-uses`         | Full commit SHA plus a release comment.                                                |
+| `cache-poisoning`       | `cache: false` in release and deploy jobs.                                             |
+| `self-repository`       | Use `$/.github/...` on runners `>=2.336.0`, or `# jactionlint ignore=self-repository`. |
+| `dangerous-triggers`    | No PR code under `pull_request_target`/`workflow_run`.                                 |
 
 ## Gotchas
 
-- **Scope rule overrides narrowly**: copy [jactionlint.yaml](../templates/jactionlint.yaml) to `.github/jactionlint.yaml` (`rules:` for deliberate repository-policy conflicts such as `dependabot-missing-actions-update: off` under security-only Dependabot or `action-release-cooldown: off` when [upgrade-tools](../../mise/references/upgrade-tools/GUIDE.md) owns upgrades; `ignores:` with `rule`, `file`, `reason` for one-offs) or `# jactionlint ignore=RULE`; never disable `unpinned-uses` globally.
-- **`pull_request_target` default block**: starting 2026-12-02, GitHub blocks it by default on public repos; scope any exception to the single workflow file via [event policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution).
+- **Scope rule overrides narrowly**: copy [jactionlint.yaml](../templates/jactionlint.yaml) to `.github/jactionlint.yaml` (sets `profile: pedantic` so `check:actions:online` also enforces `unpinnable-action`, and `dependabot-missing-actions-update: off` for security-only Dependabot; `action-release-cooldown` is opt-in and needs no override). Because disabling `dependabot-missing-actions-update` also silences missing `.github/actions/**` entries, verify `directories:` explicitly whenever composite actions exist. Use `ignores:` (`rule`, `file`, `reason`) or `# jactionlint ignore=RULE` for one-offs; never disable `unpinned-uses` globally.
+- **`pull_request_target` default block**: GitHub blocks it by default on public repos (2026-12-02 rollout); scope any exception to the single workflow file via [event policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution).
 - **Keep `--online` out of local/PR gates**: it calls the GitHub API and hits rate limits; reserve for manual audits or scheduled jobs, and set `GH_TOKEN` for `--online=strict` to avoid the 60 req/hr unauthenticated limit.
 
 ## Documentation

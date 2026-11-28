@@ -1,7 +1,5 @@
 """Leakage-free Polars preprocessing, Pandera row validation, and scikit-learn holdout evaluation."""
 
-from __future__ import annotations
-
 import pandera.polars as pa
 import polars as pl
 from pandera.typing.polars import Series
@@ -20,6 +18,11 @@ class FeatureSchema(pa.DataFrameModel):
 
     x1: Series[float] = pa.Field(ge=0.0)
     x2: Series[float]
+
+    @pa.check("x1", "x2")
+    @classmethod
+    def _features_are_finite(cls, data: pa.PolarsData) -> pl.LazyFrame:
+        return data.lazyframe.select(pl.col(data.key).is_finite())
 
 
 class TargetSchema(pa.DataFrameModel):
@@ -53,8 +56,9 @@ def build_pipeline(*, alpha: float = 1.0) -> Pipeline:
 def train_and_evaluate(frame: pl.LazyFrame, config: JobConfig) -> tuple[Pipeline, dict[str, float]]:
     """Split train/holdout reproducibly, fit the pipeline on train only, and score the holdout split."""
     collected = frame.collect()
-    # Random split fits i.i.d. rows only; use temporal splits (TimeSeriesSplit(gap=...)) on
-    # time-indexed data and group-disjoint splitters (GroupShuffleSplit/GroupKFold) on entity data.
+    # Random split fits i.i.d. rows only; use timestamp-cutoff splits with a time-duration embargo
+    # on panel time series (TimeSeriesSplit(gap=...) counts rows, not time) and group-disjoint
+    # splitters (GroupShuffleSplit/GroupKFold) on entity data.
     raw_train, raw_test = train_test_split(
         collected,
         test_size=config.test_fraction,

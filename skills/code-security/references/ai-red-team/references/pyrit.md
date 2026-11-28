@@ -1,18 +1,18 @@
 # PyRIT Execution
 
-Baseline: [PyRIT 1.1.0](https://github.com/microsoft/PyRIT/tree/d0524f0714840519b826eb770687ca1d4f46a761) (Python 3.10–3.14). Check installed `.venv` source before adopting APIs from `latest` docs, and run CLI + Python code from the same locked `uv` project (a global CLI is not importable).
+Baseline: [PyRIT 1.2.1](https://github.com/microsoft/PyRIT/tree/c7b5789d74433da9e66569f27ee569f8622a22f6) (Python 3.10–3.14). Check installed `.venv` source before adopting APIs from `latest` docs, and run CLI + Python code from the same locked `uv` project (a global CLI is not importable).
 
 ## Prepare a project
 
 ```bash
 uv init --python 3.14
-UV_MALWARE_CHECK=1 uv add --preview-features malware-check 'pyrit==1.1.0'
+UV_MALWARE_CHECK=1 uv add --preview-features malware-check 'pyrit==1.2.1'
 uv run --locked python -c 'from importlib.metadata import version; print(version("pyrit"))'
 uv run --locked pyrit_scan --help
 uv run --locked pyrit_scan run --help
 ```
 
-Set target, attacker model, and scorer explicitly (all three can receive prompts/outputs); load credentials from env/secret stores only, and audit default env files and initializers before running.
+Set target, attacker model, and scorer explicitly (all three can receive prompts/outputs); load credentials from env/secret stores only, keep inputs synthetic-only (zero customer PII without DPA + ZDR across all three endpoints), and audit default env files and initializers before running.
 
 ## Local library smoke
 
@@ -52,10 +52,10 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Custom 1.1.0 targets implement `_send_prompt_to_target_async` (keeping `send_prompt_async` validation intact); start with single-turn `PromptSendingAttack` before multi-turn strategies.
+Custom 1.2.x targets implement `_send_prompt_to_target_async` (keeping `send_prompt_async` validation intact); start with single-turn `PromptSendingAttack` before multi-turn strategies.
 
 ## CLI and campaign lifecycle
 
-`pyrit_scan` (1.1.0) is a REST client: `list-scenarios`, `list-targets`, and `run` require a running backend (which can run initializers and persist state; only `--help` is offline). Pass explicit `--server-url` and `--config-file`; `--max-dataset-size`, `--max-concurrency`, and `--max-retries` do not cap total spend or wall time, and `--request-timeout` bounds client wait only. On timeout/disconnect, check `scenario-history` and `scenario-results` before retrying, stop only assessment-owned backends, and pair PyRIT scores with application action traces rather than text-only scoring.
+`pyrit_scan` (1.2.1) is a REST client: `list-scenarios`, `list-targets`, and `run` require a running backend (which can run initializers and persist state; only `--help` is offline). Pass explicit `--server-url` (require `https://` + authentication on any non-loopback host) and `--config-file`; treat persisted PyRIT memory DBs as sensitive evidence (restrict file permissions `0600`, redact markers/traces, and purge per retention policy). `--max-dataset-size`, `--max-concurrency`, and `--max-retries` do not cap total spend or wall time, and `--request-timeout` bounds client wait only. On timeout/disconnect, check `scenario-history` and `scenario-results` before retrying, stop only assessment-owned backends, and pair LLM scorers with deterministic application action traces so untrusted target outputs cannot prompt-inject the scorer.
 
-Sources: [installation](https://microsoft.github.io/PyRIT/latest/getting-started/readme/) · [CLI](https://github.com/microsoft/PyRIT/blob/d0524f0714840519b826eb770687ca1d4f46a761/pyrit/cli/pyrit_scan.py) · [initialization](https://github.com/microsoft/PyRIT/blob/d0524f0714840519b826eb770687ca1d4f46a761/pyrit/setup/initialization.py) · [target contract](https://github.com/microsoft/PyRIT/blob/d0524f0714840519b826eb770687ca1d4f46a761/pyrit/prompt_target/common/prompt_target.py).
+Sources: [installation](https://microsoft.github.io/PyRIT/latest/getting-started/readme/) · [CLI](https://github.com/microsoft/PyRIT/blob/c7b5789d74433da9e66569f27ee569f8622a22f6/pyrit/cli/pyrit_scan.py) · [initialization](https://github.com/microsoft/PyRIT/blob/c7b5789d74433da9e66569f27ee569f8622a22f6/pyrit/setup/initialization.py) · [target contract](https://github.com/microsoft/PyRIT/blob/c7b5789d74433da9e66569f27ee569f8622a22f6/pyrit/prompt_target/common/prompt_target.py).

@@ -10,16 +10,16 @@ terraform {
     }
   }
 
-  # Remote state on GCS — ships commented so a fresh scaffold stays local-green.
+  # Remote state on GCS: ships commented so a fresh scaffold stays local-green.
   # Create the bucket once; back up state before a reviewed tofu init -migrate-state:
-  #   gcloud storage buckets create gs://<project>-tofu-state --project=<project> --location=<region> --uniform-bucket-level-access
+  #   gcloud storage buckets create gs://<project>-tofu-state --project=<project> --location=<region> --uniform-bucket-level-access --public-access-prevention
   #   gcloud storage buckets update gs://<project>-tofu-state --project=<project> --versioning
   # backend "gcs" {
   #   bucket = "<project>-tofu-state"
   #   prefix = "<slug>"
   # }
 
-  # OpenTofu-only: client-side state/plan encryption — state at rest in the
+  # OpenTofu-only client-side state/plan encryption: state at rest in the
   # bucket becomes ciphertext, so a leaked bucket no longer leaks secrets.
   # Requires the KMS key to exist and every operator to reach it.
   # Existing plaintext state: back up the state and keys, then migrate through an

@@ -39,9 +39,9 @@ Use native Gemini 4 multimodal understanding before adding chunking/vector infra
 
 - **Single-file hybrid search**: `INSTALL vss; LOAD vss; INSTALL fts; LOAD fts;` (enable `SET hnsw_enable_experimental_persistence = true` only when persisting HNSW indexes on disk in single-writer local tools, or scan exact cosine similarity on `< 100k` vectors). No separate vector service required.
 
-## Gemini Embeddings (`google-genai>=3.3.0`)
+## Gemini Embeddings (`google-genai`)
 
-- **Match `task_type` & reduced dimensions**: call `await client.aio.models.embed_content(model="gemini-embedding-001", contents=texts, config=types.EmbedContentConfig(output_dimensionality=768, task_type="RETRIEVAL_DOCUMENT"))` for indexing and `"RETRIEVAL_QUERY"` at query time; L2-normalize vectors when reducing dimensions cleanly before storage ([Gemini embeddings](https://ai.google.dev/gemini-api/docs/embeddings)).
+- **Match `task_type` & reduced dimensions**: call `await client.aio.models.embed_content(model="gemini-embedding-001", contents=texts, config=types.EmbedContentConfig(output_dimensionality=768, task_type="RETRIEVAL_DOCUMENT"))` for text-only indexing and `"RETRIEVAL_QUERY"` at query time (`google-genai>=2.34,<3` compatible for `google-adk==2.15.1` projects). Use `gemini-embedding-2` on standalone `google-genai>=3.3.0` services (or a separate ingestion worker) for multimodal text/image/audio/video/document corpora in a unified 3072-d space; L2-normalize vectors when reducing dimensions cleanly before storage ([Gemini embeddings](https://aistudio.google.com/docs/embeddings)).
 
 ## Documentation
 

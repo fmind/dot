@@ -2,7 +2,7 @@
 name: Security
 # Push CI scans only the working tree, so a secret committed earlier and later
 # removed would never be seen again. This is the full-history counterpart: same
-# pinned scanners, whole history, no reports to parse — a finding fails the job.
+# pinned scanners, whole history, no reports to parse; a finding fails the job.
 on:
   schedule:
     - cron: "17 3 * * 1"
@@ -32,10 +32,10 @@ jobs:
       - name: Install mise system
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
-          cache: true
-          install_args: --locked
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.11.12
+          version: 2026.11.14
+          install_args: --locked
+          cache: true
       - name: Scan complete Git history
         run: mise run check:leaks:full
       - name: Audit locked dependencies and configured checkout scans
