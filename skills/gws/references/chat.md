@@ -1,6 +1,8 @@
 # Google Chat content and threads
 
-Delegate voice, brevity, and pre-send gates to [humanize](../../humanize/SKILL.md) ([chat golden example](../../humanize/references/examples/messages.md#1-chat-message-plus-thread-reply): 1 to 2 sentence opener, 3 short bullets, 1-line ask, zero status circles, casual emojis only when matching a teammate thread, and extra numbers or sources in a **thread reply**), and scan outbound payloads via `betterleaks stdin --redact`. For Chat rendering plumbing, replace Markdown headings with bold labels, tables with bullets or links, and language-tagged fences with bare ` ``` ` fences. Pick one syntax per message:
+Delegate voice, brevity, and pre-send gates to [humanize](../../humanize/SKILL.md) and its [chat golden examples](../../humanize/references/examples/messages.md#1-chat-message-plus-thread-reply). Keep main posts to a 1-line opener, 2 to 3 crisp bold-led bullets (never flat unformatted prose), and a 1-line ask, with zero emojis and extra details in a **thread reply**.
+
+Scan outbound payloads via `betterleaks stdin --redact`. For Chat formatting, replace Markdown headings with bold labels, tables with bullets or links, and language-tagged fences with bare ` ``` ` fences. Pick one syntax per message:
 
 | Element     | Native Chat (default)          | Markdown mode                  |
 | ----------- | ------------------------------ | ------------------------------ |
@@ -22,6 +24,8 @@ Audit nested/escaped delimiters, images, and mentions (`<users/ID>` in native Ch
 
 ## Reply to an existing thread
 
-Observe `thread.name` (`spaces/SPACE/threads/THREAD`, distinct from `message.name` and app thread keys), pass `--thread spaces/SPACE/threads/THREAD` to `chat_body.py`, and set `parent` + `messageReplyOption: "REPLY_MESSAGE_OR_FAIL"` in `--params` so bad references fail closed instead of opening a new thread. Preview via `--dry-run`, keep a stable `requestId` for retries, and verify authorized sends with `gws chat spaces messages get --params '{"name":"spaces/SPACE/messages/MESSAGE"}'` (`text`, `formattedText`, `thread`, `markupSyntax`)—never send test messages without explicit approval.
+Observe `thread.name` (`spaces/SPACE/threads/THREAD`, distinct from `message.name` and app thread keys) and pass `--thread spaces/SPACE/threads/THREAD` to `chat_body.py`. Set `parent` and `messageReplyOption: "REPLY_MESSAGE_OR_FAIL"` in `--params` so bad references fail closed instead of opening a new thread.
+
+Preview via `--dry-run`, keep a stable `requestId` for retries, and verify authorized sends with `gws chat spaces messages get --params '{"name":"spaces/SPACE/messages/MESSAGE"}'` (`text`, `formattedText`, `thread`, `markupSyntax`). Never send test messages without explicit approval.
 
 Sources: [Message formatting](https://developers.google.com/workspace/chat/format-messages), [Message resource](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.messages), [Create and reply](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.messages/create).

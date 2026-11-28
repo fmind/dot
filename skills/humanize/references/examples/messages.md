@@ -1,32 +1,47 @@
 # Message, Email, Status, and PR Examples
 
-Calibrated targets for everyday colleague, customer, and executive messages: short 1 to 2 sentence paragraphs, warm human voice, zero em dashes, zero middot strips, zero prose backticks, and zero emojis on emails or PRs (light emojis in casual teammate Chat only when matching the thread).
+Calibrated targets: 1 to 2 sentence paragraphs, warm human voice, zero em dashes, zero emojis (even in team Chat), zero middot strips, and zero prose backticks.
 
 ## 1. Chat Message (plus thread reply)
 
-> Hi Claire, our European search test passed and we are ready for a 3-day parallel run next week.
+English (1-line opener, 2 to 3 crisp bold-led bullets, 1-line ask, details in thread):
+
+> Hi Claire, our EU search test passed and we are ready for a 3-day parallel run next week.
 >
 > - **Speed:** 3x faster than current search
 > - **Cost:** drops from €1,800 to €520/month
-> - **Compliance:** all contracts stay inside Europe
+> - **Compliance:** all contracts stay in Europe
 >
-> Does Monday work? Full numbers and links are in the thread.
+> Does Monday work? Full numbers in the thread.
 
-Thread reply:
+Thread: `10k-query replay: 140 ms median (was 420 ms), ~2 h/mo upkeep, instant fallback.` [Search test](https://fmind.dev/docs/search-test)
 
-> 10k-query replay: 140 ms median (was 420 ms), ~2 h/month upkeep, instant fallback. Full note: [Search test](https://fmind.dev/docs/search-test).
+French (`tu`, short, structured, 2 crisp bold-led bullets, zero emojis, details in thread):
+
+<!-- typos:off -->
+
+> Hello Thomas, heads-up rapide : je décale la revue sécurité de l'API paiements à demain 16 h.
+>
+> - **Point bloquant :** contrôle d'accès incomplet sur les webhooks, je valide le correctif avant de signer.
+> - **Garde-fou :** la route reste coupée hors staging, zéro exposition en prod.
+>
+> C'est toujours bon de ton côté pour jeudi ? Infos techniques en thread.
+
+Fil : `Signature vérifiée, mais ID client non recoupé avec le token. Repro ok en staging, patch ~20 lignes.` [Revue](https://fmind.dev/docs/revue-paiements)
+
+<!-- typos:on -->
 
 ## 2. Email (EN and FR, and executive alert)
 
-Executive alert (gentle context + human name, 1 to 2 purposeful colored leads, zero mechanics, bottom `<hr>` table for multi-field technical details):
+Executive alert (context + human name, 1 to 2 colored leads, zero mechanics, bottom `<hr>` table):
 
 > **Subject:** Approval needed: tonight 20:00 CET patch window
 >
 > Hi Alice and Marc,
 >
-> A publicized flaw (Log4Shell) puts three customer systems (portal, billing, partner gateway) at risk. **We see no signs of breach**, and a temporary shield has blocked attacks since 10:15 CET.
+> A publicized flaw (Log4Shell) puts three systems (portal, billing, gateway) at risk. **We see no signs of breach**, and edge rules have blocked attacks since 10:15 CET.
 >
-> **Customer impact today:** None. Edge firewall rules are live; 72-hour logs are clean.
+> **Customer impact today:** None. Edge WAF is live; 72-hour logs are clean.
 >
 > **Decision needed by 18:00 CET:** Approve a **15-minute window tonight at 20:00 CET** for the permanent patch (staging passed, 5-minute rollback).
 >
@@ -42,37 +57,35 @@ Executive alert (gentle context + human name, 1 to 2 purposeful colored leads, z
 >
 > Best, Médéric
 
-Customer follow-up (warm opener, amber `#934900` + blue `#174EA6` leads, separate helper line, **skip** `<hr>` table when 3 inline facts suffice):
+Customer follow-up EN (warm opener, colored leads, separate offer, no `<hr>` table):
 
 > **Subject:** Pending final invoice INV-2026-042 (€8,400)
 >
-> Hi Claire,
+> Hi Claire, thanks again for last month's AI review. Invoice INV-2026-042 is still open, and I wanted to check in case it stalled.
 >
-> Thank you again for collaborating on last month's AI architecture review. Our final invoice (INV-2026-042) is still open, and I wanted to check in case it stalled in processing.
+> **Payment status:** **€8,400** was due Nov 14 (14 days past due).
 >
-> **Payment status:** The final balance of **€8,400** was due on Nov 14 (14 days past due).
+> **Action needed by Dec 4:** Please settle the invoice or share the transfer date.
 >
-> **Action needed by Dec 4:** Please settle the invoice or share the scheduled transfer date.
->
-> Let me know if your finance team needs the PDF resent or an updated PO reference.
->
-> Best, Médéric
+> Let me know if finance needs the PDF resent. Best, Médéric
 
-French (`vous`, space before `?` and `:`):
+Customer follow-up FR (`vous`, polite neutral warmth, concrete subjects, colored leads, no table):
 
 <!-- typos:off -->
 
-> **Objet :** Validation du test de recherche en Europe lundi
+> **Objet :** Suivi facture de solde FAC-2026-042 (8 400 € HT)
 >
-> Bonjour Marc,
+> Bonjour Claire,
 >
-> Les tests sur 10 000 requêtes sont concluants. Je propose un test lundi en Belgique, avant bascule vendredi 4 décembre :
+> Merci encore pour nos échanges lors de la revue d'architecture IA le mois dernier. Je vois que notre facture de solde (FAC-2026-042) reste en attente, et je souhaitais m'assurer qu'elle n'est pas bloquée en validation.
 >
-> - **Conformité :** contrats hébergés en Europe.
-> - **Gains :** 3x plus rapide et ~15 000 € économisés/an.
-> - **Sécurité :** secours immédiat (~2 h/mois de suivi).
+> **Statut du règlement :** le solde de **8 400 € HT** (**10 080 € TTC**) est arrivé à échéance le 14 novembre 2026 (14 jours de retard).
 >
-> Pouvez-vous confirmer d'ici vendredi 17 h ? Bien cordialement, Médéric
+> **Action attendue d'ici le 4 décembre :** pourriez-vous déclencher le virement ou m'indiquer la date de règlement prévue ?
+>
+> Dites-moi si votre comptabilité a besoin du PDF à nouveau ou d'une mise à jour du bon de commande.
+>
+> Bien cordialement, Médéric
 
 <!-- typos:on -->
 
@@ -80,7 +93,7 @@ French (`vous`, space before `?` and `:`):
 
 > **European search: on track for Friday switchover.**
 >
-> - Shadow replay hit 140 ms median (was 420 ms) with zero regressions.
+> - Shadow replay hit 140 ms median (was 420 ms), zero regressions.
 > - Backups and fallback alerts are live in staging.
 >
 > **Next step:** Marc to confirm Friday 14:00 CET cutover by Thursday noon.
@@ -94,7 +107,7 @@ French (`vous`, space before `?` and `:`):
 > ## Verification
 >
 > - [x] 10k staging queries: 140 ms median (was 420 ms), zero errors.
-> - [x] Verified timeout fallback; unit and lint checks pass.
+> - [x] Timeout fallback, unit, and lint checks pass.
 >
 > ## Technical details
 >
@@ -104,10 +117,15 @@ French (`vous`, space before `?` and `:`):
 
 ## 5. Message Anti-Patterns
 
-| Reject                                              | Use instead                                                         | Why                          |
-| :-------------------------------------------------- | :------------------------------------------------------------------ | :--------------------------- |
-| `Approval needed: patch tonight.` (no opener)       | Gentle 2-sentence context opener, then colored **Decision needed:** | Cold abrupt asks feel harsh  |
-| `Dear Claire, ... Kind regards,` (stiff AP prose)   | `Hi Claire,` + warm reference to shared work + `Best, Médéric`      | Sounds human, not automated  |
-| Red + green + blue + amber leads                    | 1 to 2 purposeful accent colors max                                 | Rainbows add noise           |
-| Forced bottom table on a 3-fact reminder            | Inline bold facts; save `<hr>` tables for multi-field details       | Matches visual weight to ask |
-| Combining payment ask + resend offer in 1 long line | Short action line, then brief helper paragraph below                | Keeps the ask scannable      |
+<!-- typos:off -->
+
+| Reject                                      | Use instead                                                | Why                       |
+| :------------------------------------------ | :--------------------------------------------------------- | :------------------------ |
+| Cold opener (`Approval needed:`)            | Context opener + colored ask                               | Abrupt asks feel harsh    |
+| `J'ai beaucoup apprécié...` / `Bien à vous` | `Merci encore pour nos échanges...` / `Bien cordialement,` | Fake emotion rings hollow |
+| `Elle s'élève à 8 400 €`                    | Name subject (`le solde`, `la facture`)                    | Direct nouns scan faster  |
+| `pour faciliter son suivi comptable`        | `m'assurer qu'elle n'est pas bloquée`                      | Avoids over-involvement   |
+| Flat Chat prose or any emoji                | Opener + 2 bold bullets, zero emojis                       | Scannable and human       |
+| `<hr>` table on 3-fact reminder             | Inline bold facts                                          | Matches weight to ask     |
+
+<!-- typos:on -->

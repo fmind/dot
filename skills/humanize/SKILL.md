@@ -25,7 +25,7 @@ Before drafting a big deliverable or sensitive message, ask 2 to 4 brief questio
 1. **Keep pages airy**: write 1 to 2 sentence paragraphs with blank lines, sentence breaks inside multi-sentence cards (tables for `5+` items), and 3 to 4 crisp bullets. Avoid prose walls, `<= 9pt` multi-column cards, half-empty pages, and consulting chrome.
 1. **Separate technical detail selectively**: keep prose free of inline backticks. Move flags, paths, or IDs into a bottom **Technical details** table only when multi-field scanning helps (skip forced README tables, 3-fact emails, and exec dashboard tables).
 1. **Use restrained, native anchors**: rely on whitespace, native channel features (threads, PR checklists), and 1 to 2 `~/.agents/DESIGN.md` accent colors (zero rainbows, fake HTML banners, or doc KPI tile strips).
-1. **Keep voice authentic and leak-free**: never leak instructions, style words, variant tags, or tool names (`"A calm database"`, `"Layout (Mermaid)"`, `"Draft B2"`; see [examples](references/examples.md)). Avoid em dashes, emojis on slides/docs/emails (casual team Chat only when matching the thread), status circles, middot strips, AI clichés, and assistant framing.
+1. **Keep voice authentic and leak-free**: never leak instructions, style words, variant tags, or tool names (`"A calm database"`, `"Layout (Mermaid)"`, `"Draft B2"`; see [examples](references/examples.md)). Avoid em dashes, emojis (anywhere, including Chat), middot strips, AI clichés, fake emotional warmth, and assistant framing.
 1. **Link authoritative sources**: close executive briefs with live-verified external sources (vendor advisories, standards, CERTs) even when internal scope is illustrative. Use clickable titles inline, above slide footers, or in thread replies; never invent URLs.
 
 ## Progressive Channel Examples & References
@@ -42,7 +42,8 @@ Load only the channel pack you need:
 
 - **Fabricated metrics kill trust**: even `[DRAFT]` guesses (hours saved, vendor quotes) backfire when leaders ask how they were measured.
 - **Rigid pattern reuse feels robotic**: a bottom `<hr>` table fits an incident alert but weighs down a 3-fact reminder; an Executive Summary opens a 2-page brief but spoils a story deck.
-- **Emojis signal AI slop in formal channels**: zero emojis on slides, docs, and emails (including `🟢`/`🟡`/`🔴` anywhere); light emojis only in casual teammate Chat matching the thread.
+- **Zero emojis anywhere**: never use emojis or status circles (`🟢`/`🟡`/`🔴`) in slides, docs, emails, PRs, or Chat.
+- **French tone and Chat format**: stay politely neutral without fake intimacy (`J'ai beaucoup apprécié...`) or over-involved filler, name concrete subjects (`la facture`, not `Elle s'élève`), and use 2 to 3 bold-led bullets in Chat (never flat prose).
 - **Page 1 disclaimers break flow**: place illustrative-scope notes quietly in **Technical details** or speaker notes instead of a standalone top box.
 
 ## Pre-Send Gate

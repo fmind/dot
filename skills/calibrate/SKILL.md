@@ -50,7 +50,8 @@ When the user pairs an AI draft with what they edited and sent (`draft.md` vs `s
 
 - **Git ignore vs `dprint`**: `.agents/calibrations/` is ignored globally in `~/.config/git/ignore` (verify via `git check-ignore`, else use a `umask 077` temp dir), **but `dprint` ignores global gitignore**; exclude `.agents/calibrations/**` in repo `dprint.json`.
 - **Vale inside `.agents/`**: lint calibration drafts via stdin (`vale --no-global --config ~/.config/vale/.vale.ini --ext=.html < 1A.html`).
-- **Zero BS metrics or formal emojis**: never invent unprovable hours/costs even in drafts, and keep zero emojis on slides, docs, and emails (casual team Chat only when matching the thread).
+- **UTF-8 local HTML previews**: `http.server` omits `charset=utf-8`, mangling French accents (`cÃ´tÃ©`); wrap preview `.html` files in `<!doctype html><meta charset="utf-8">` and keep bare Gmail fragments in `sources/`.
+- **Zero BS metrics or emojis**: never invent unprovable numbers even in drafts, and keep zero emojis everywhere (including Chat).
 - **Parallel isolation (`//`)**: touch only your dated folder, delete only your tagged draft IDs, never send mail or post to Chat, and keep client data out of public repos.
 
 ## Documentation
