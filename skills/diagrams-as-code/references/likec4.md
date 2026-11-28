@@ -30,7 +30,7 @@ Use LikeC4 for multi-container or multi-service systems that benefit from one va
 - **Avoid `likec4 export png`/`jpg` in CI**: image export requires a headless Chromium/Playwright runtime; prefer `--output-single-file` static HTML builds or `likec4 gen d2`/`mermaid` in CI, and inspect locally when raster images are needed.
 - **Bind dev server to loopback**: pass `--listen 127.0.0.1` to `likec4 start` so local previews never bind all interfaces.
 - **Keep `--use-hash-history` on static hosts**: GitHub Pages has no SPA fallback route; hash history (`/#/view/...`) prevents 404s on deep links and refreshes.
-- **Prevent model drift**: update `architecture/*.c4` in the same change/PR as any new container, datastore, or external dependency (pair with [openspec](../../openspec/SKILL.md) `archive` guidance and `fmind-review-architecture`).
+- **Prevent model drift**: update `architecture/*.c4` in the same change/PR as any new container, datastore, or external dependency (pair with [openspec](../../openspec/SKILL.md) `archive` guidance).
 - **Keep component diagrams grounded**: use LikeC4 for Context/Container boundaries and opt-in `tach` ([python/hardening](../../python/references/foundation/references/hardening.md)) for enforced Python module graphs instead of hand-drawing fine-grained code boxes.
 
 ## Documentation

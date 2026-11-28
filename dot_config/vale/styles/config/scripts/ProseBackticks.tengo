@@ -215,7 +215,7 @@ for idx, line in lines {
     scanned := scan_line(unquoted, in_comment)
     in_comment = scanned.in_comment
     if !text.has_prefix(trimmed, "#") && !text.has_prefix(trimmed, "|") && !scanned.has_pipe {
-      if scanned.spans >= 3 {
+      if scanned.spans >= 1 {
         matches = append(matches, {begin: offset, end: offset + len(line)})
       }
     }

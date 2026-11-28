@@ -7,18 +7,18 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/proposal
   created: "2026-11-21"
-  updated: "2026-11-25"
+  updated: "2026-11-27"
 ---
 
 # Proposals, SOWs & Effort Sizing
 
-Deliver executive-ready proposals, SOWs, RFP pricing tables, steering memos, roadmaps, and effort estimates without optimism bias, missing overhead, or arithmetic drift. Own commercial framing, WBS sizing, and pricing reconciliation here; delegate prose/visual craft to [humanize](../humanize/SKILL.md), technical system design to [adr-rfc](../docs/references/adr-rfc.md), channel plumbing to [draft](../draft/SKILL.md), and cloud/AI infra TCO to [finops](../finops/SKILL.md).
+Deliver executive-ready proposals, SOWs, RFP pricing tables, steering memos, roadmaps, and effort estimates without optimism bias, missing overhead, or arithmetic drift. Own commercial framing, WBS sizing, and pricing reconciliation here; delegate idea wireframes to [draft](../draft/SKILL.md), prose/visual craft to [humanize](../humanize/SKILL.md), technical system design to [adr-rfc](../docs/references/adr-rfc.md), channel plumbing to [write](../write/SKILL.md), and cloud/AI infra TCO to [finops](../finops/SKILL.md).
 
 ## Workflow
 
 1. **Pick the lightest tier that fits**:
-   - **Default — 1-page executive brief or early pitch (`~250–400`w)**: open with the recommendation, rough cost/value headline, and target pain in plain language; compare `2`–`3` options (including **Do nothing** or a bounded pilot), name the top `1`–`2` risks, put shared date/pricing assumptions in one bottom note, and close with **one** dated next step (park detailed breakdowns in an optional `Annex`).
-   - **Opt-in — Formal SOW, RFP, or binding fixed-price quote** (only when explicitly requested or committing contractual scope/pricing): run steps 2–5 below. Never invent client metrics, logos, case studies, or baselines; mark missing inputs as explicit placeholders.
+   - **Default (1-page executive brief or early pitch, `~120` to `250` words)**: open with the decision needed and date, 1 short plain paragraph stating the outcome and headline savings/impact, a clean 2 to 3 option table (highlighting the recommended option), and 1 plain sentence on the main risk and safeguard (no status emojis, no middot strips, no top KPI tiles).
+   - **Opt-in (Formal SOW, RFP, or binding fixed-price quote)**: run steps 2 to 5 below only when explicitly requested or committing contractual scope or pricing. Never invent client metrics, logos, case studies, or baselines; mark missing inputs as explicit placeholders.
 1. **Frame options & deal-breakers (formal tier)**: separate one-time build/migration from run-rate TCO, mark one option `(Recommended)`, and address top `2`–`3` objections upfront (data residency, IAM/compliance, vendor lock-in, Day-2 ownership).
 1. **Build WBS & right-skewed `P10`/`P50`/`P90` model (formal tier)**:
    - Keep leaf packages `<= 10` ideal person-days and budget `>= 20%` of SOW delivery for non-coding overhead (access/discovery, CI/IaC, security/privacy, tests, handover, UAT, rollback); on AI/legacy migrations, explicitly size eval curation, retrieval/guardrail loops, and data cleaning.
@@ -30,7 +30,7 @@ Deliver executive-ready proposals, SOWs, RFP pricing tables, steering memos, roa
    python3 -I ~/.agents/skills/proposal/scripts/check_estimate.py estimate.json --json
    ```
 
-1. **Review adversarially**: run `vale` per [humanize](../humanize/SKILL.md#pre-send-gate) and fan out `1`–`2` targeted reviewers (`fmind-review-human` + `fmind-review-proposal`; add `fmind-review-factcheck`, `fmind-review-finops`, or `fmind-review-compliance` only when external claims, cloud/AI TCO, or legal/GDPR clauses are in scope) via [subagent](../subagent/SKILL.md).
+1. **Verify before sending**: run `vale` and apply the [humanize pre-send gate](../humanize/SKILL.md#pre-send-gate) plus risk-gated review per [subagent](../subagent/SKILL.md) (passing this skill when checking WBS/ROI/TCO math or compliance clauses).
 
 ## Gotchas & Boundaries
 
@@ -41,4 +41,4 @@ Deliver executive-ready proposals, SOWs, RFP pricing tables, steering memos, roa
 ## Documentation
 
 - [NASA Systems Engineering Handbook](https://www.nasa.gov/reference/systems-engineering-handbook/)
-- Companion skills: [humanize](../humanize/SKILL.md), [draft](../draft/SKILL.md), [finops](../finops/SKILL.md), [extract](../extract/SKILL.md), [adr-rfc](../docs/references/adr-rfc.md), [subagent](../subagent/SKILL.md).
+- Companion skills: [draft](../draft/SKILL.md), [write](../write/SKILL.md), [humanize](../humanize/SKILL.md), [finops](../finops/SKILL.md), [extract](../extract/SKILL.md), [adr-rfc](../docs/references/adr-rfc.md), [subagent](../subagent/SKILL.md).

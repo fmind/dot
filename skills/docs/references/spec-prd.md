@@ -5,7 +5,7 @@ description: "Write evidence-backed PRDs and feature specs with falsifiable metr
 
 # Product Specs & PRDs
 
-Author concise feature briefs and PRDs that prove user pain, lock scope boundaries, and define testable acceptance criteria before writing code. Pair prose with [humanize](../../humanize/SKILL.md) (select the 2–3 points that drive alignment in plain language; park extra detail in an optional `Annex`) and technical design with [adr-rfc](adr-rfc.md).
+Author concise standalone feature briefs and PRDs that prove user pain, lock scope boundaries, and define testable acceptance criteria before writing code (for large PRDs, align on structure and ideas first with [draft](../../draft/SKILL.md); on repos using [openspec](../../openspec/SKILL.md), write active feature proposals in `openspec/changes/`). Pair prose with [humanize](../../humanize/SKILL.md) (plain English on top, compact technical details table below when helpful) and technical design with [adr-rfc](adr-rfc.md).
 
 ## Default Feature Brief (`~1` Page)
 
@@ -26,7 +26,7 @@ Add these sections only for new products, cross-team initiatives, or when formal
 ## Handoff & Review
 
 - **Handoff**: route architecture boundaries, scale envelopes, and rollback plans to [adr-rfc](adr-rfc.md); track scoped slices and prerequisites in [github/issues](../../github/references/issues/GUIDE.md); route commercial pricing/WBS to [proposal](../../proposal/SKILL.md).
-- **Review adversarially**: run `1`–`2` targeted reviewers (`fmind-review-spec` + `fmind-review-human`; add `fmind-review-completeness` on multi-surface PRDs; [subagent](../../subagent/SKILL.md)).
+- **Verify before build**: check non-goals, testable acceptance criteria, and risk-gated review per [subagent](../../subagent/SKILL.md) on substantive PRDs.
 
 ## Documentation
 

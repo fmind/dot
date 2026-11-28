@@ -20,17 +20,10 @@ Adjust `[project.theme].features` only when needed ([navigation flags](https://z
 Built into `0.1.1` unless noted (`gen-files`/`hooks` Python plugins never execute; `exclude_docs`/`draft_docs`/`not_in_nav` need `>=0.0.70`; enable under `[project.plugins.<name>]`, unknown keys error):
 
 - `llmstxt` / `social`: `llms.txt` + page copies (`sections` globs) and `.cache/` Open Graph cards.
-- `privacy` / `optimize` (`0.0.74+`): vendor Google Fonts/Mermaid locally—always scope `assets_include` (unscoped pulls ~2 MB of unused players/Pyodide into `.cache/plugin/privacy`); `optimize` compresses PNG (`pngquant` on `PATH`) + JPEG.
+- `privacy` / `optimize` (`0.0.74+`): vendor Google Fonts and Mermaid locally (always scope `assets_include`, since unscoped pulls ~2 MB of unused players and Pyodide into `.cache/plugin/privacy`); `optimize` compresses PNG (`pngquant` on `PATH`) and JPEG.
 - `redirects`: `redirect_maps` for pages/anchors (`"old.md#a" = "new.md#b"`), with page-level fallbacks on splits.
 - `blog` / `rss` / `tags`: `docs/blog/posts/` + `.authors.yml`, `match_path` RSS, and `<!-- material/tags -->`.
-- `mkdocstrings` / `api-autonav`: `::: package.module` + module pages (`uv add --dev mkdocstrings-python`); unresolved `[text][id]` fails strict autorefs:
-  ```toml
-  [project.plugins.mkdocstrings.handlers.python]
-  paths = ["src"]
-
-  [project.plugins.api-autonav]
-  modules = ["src/<package>"] # appends "API Reference" to nav without importing
-  ```
+- `mkdocstrings` / `api-autonav`: uncomment the Python API block in [zensical.toml](../templates/zensical.toml) and add `mkdocstrings-python` to `dev` (`::: package.module` + auto `API Reference` nav without importing; unresolved `[text][id]` fails strict autorefs).
 - `markdown-exec` / `offline` / `mike`: `markdown-exec` runs fences at build time (never on untrusted content); `offline` builds `file://` search (disable instant nav/analytics/repo/comments); `mike` uses `squidfunk/mike` + `mkdocs.yml`.
 
 ## Look and feel
@@ -50,7 +43,7 @@ Built into `0.1.1` unless noted (`gen-files`/`hooks` Python plugins never execut
 
 ## Mounted portals
 
-Mount self-contained interactive sub-apps under `site/` **after** `zensical build --clean --strict` (which wipes `site/`) inside `build:docs`, keeping generated HTML out of `docs/` so `docs.yml` deploys one unified GitHub Pages site (in Python/polyglot repos where `all` does not run `build:docs`, either invoke `mise run build:docs` in `docs.yml` or wire `build:docs` into `all`):
+Mount self-contained interactive sub-apps under `site/` **after** `zensical build --clean --strict` (which wipes `site/`) inside `build:docs`, keeping generated HTML out of `docs/` so `docs.yml` (`mise run check:local` + `mise run build:docs`) deploys one unified GitHub Pages site on both Python and standalone doc repos:
 
 - **LikeC4 C4 explorer** ([likec4](../../../../diagrams-as-code/references/likec4.md)): `likec4 build --base /<slug>/architecture/ --use-hash-history --output-single-file -o site/architecture architecture`.
 - **Allure 3 BDD acceptance report** ([testing/bdd](../../../../python/references/testing/references/bdd.md)): run `mise run report:bdd` (sanitized `singleFile: true` HTML) then `mkdir -p site/bdd && cp .cache/allure-report/index.html site/bdd/index.html` (never publish private or internal test data to public GitHub Pages).

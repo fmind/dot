@@ -1,6 +1,7 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
-# Merge into the repository's existing task graph; do not replace application gates.
+# For standalone Zensical sites only (shared repo-core: skills/mise/templates/repo-core.toml).
+# Existing Python repos keep python/foundation/templates/mise.toml and copy only build:docs and serve:docs.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
 min_version = "2026.11.12"
@@ -22,36 +23,22 @@ quiet = true
 [task_config]
 dir = "{{config_root}}"
 
-[env]
-# Opt out of OpenSpec's PostHog usage telemetry (remove if opting out of OpenSpec).
-OPENSPEC_TELEMETRY = "0"
-
 [tools]
 # Scaffold selectors: replace with exact pins; CI installs only what this table declares.
 betterleaks = "latest"
 dprint = "latest"
-git-cliff = "latest"
 jactionlint = "latest"
 lefthook = "latest"
 lychee = "latest"
+python = "3.14"
 shellcheck = "latest"
 typos = "latest"
 uv = "latest"
 
-[tools."github:Fission-AI/OpenSpec"]
-# Standalone OpenSpec CLI (glibc on Linux; remove with check:specs if opting out).
-version = "latest"
-
-[tools."github:Fission-AI/OpenSpec".platforms]
-linux-arm64 = { asset_pattern = "openspec-linux-arm64.tar.gz" }
-linux-x64 = { asset_pattern = "openspec-linux-x64.tar.gz" }
-macos-arm64 = { asset_pattern = "openspec-darwin-arm64.tar.gz" }
-
 [tasks.all]
 alias = "a"
 description = "Check formatting, secrets, vulnerabilities, and strict docs build without rewriting files"
-# check already builds the docs through check:network; a second build would repeat its downloads.
-run = "mise run check"
+run = ["mise run check", "mise run build:docs"]
 
 [tasks.install]
 alias = "i"
@@ -89,7 +76,7 @@ run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-ba
 
 [tasks."check:links"]
 description = "Check offline Markdown links and fragments (lychee)"
-run = "lychee --offline --include-fragments --no-progress --exclude-path openspec/changes/archive --extensions md ."
+run = "lychee --offline --include-fragments --no-progress --extensions md ."
 
 [tasks."check:actions"]
 alias = "ca"
@@ -99,13 +86,6 @@ run = "jactionlint --profile pedantic"
 [tasks."check:actions:online"]
 description = "Audit GitHub Actions workflows with online checks"
 run = "jactionlint --online=strict --strict-exit"
-
-[tasks."check:specs"]
-description = "Validate OpenSpec specs, active changes, and archived tasks strictly"
-run = [
-  "openspec validate --all --strict --no-interactive",
-  "openspec validate --archived --strict --no-interactive",
-]
 
 [tasks."check:tasks"]
 description = "Validate repository task and Git hook definitions"
@@ -142,9 +122,9 @@ description = "Run all static and documentation checks"
 depends = ["check:local", "check:network"]
 
 [tasks."check:local"]
-description = "Run offline checks (pre-commit)"
-depends = ["check:actions", "check:format", "check:leaks", "check:links", "check:specs", "check:tasks", "check:typos"]
+description = "Run offline checks"
+depends = ["check:actions", "check:format", "check:leaks", "check:links", "check:tasks", "check:typos"]
 
 [tasks."check:network"]
-description = "Audit locked dependencies and build the site with vendored font/Mermaid assets (pre-push)"
-depends = ["build:docs", "check:vuln"]
+description = "Audit locked dependencies (pre-push and security.yml)"
+depends = ["check:vuln"]

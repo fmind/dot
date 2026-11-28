@@ -12,7 +12,7 @@ metadata:
 
 # Documentation
 
-Keep human and agent repository docs aligned with live code, author standalone pre-build PRDs and ADRs/RFCs, and build Zensical documentation, course, and API sites (living repo `openspec/` specs and changes live in [openspec](../openspec/SKILL.md); operational runbooks and postmortems live in [sre](../sre/SKILL.md)). Apply [humanize](../humanize/SKILL.md) for prose and visuals (1-page brief default; escalate to formal depth only when asked), and audit substantive rewrites with `1`–`2` targeted reviewers (`fmind-review-docs`, `fmind-review-human`, `fmind-review-spec`, `fmind-review-architecture`, `fmind-review-factcheck`, or `fmind-review-frontend` per [subagent](../subagent/SKILL.md)).
+Keep `docs/` and `README.md` focused on user experience (guides, tutorials, API usage, and Zensical sites), keep `AGENTS.md` a lean repo constitution, and author standalone pre-build PRDs or ADRs/RFCs when `openspec/` is not enabled. Technical specs and change mini-ADRs live in opt-in [openspec](../openspec/SKILL.md); operational runbooks and postmortems live in [sre](../sre/SKILL.md). Apply [humanize](../humanize/SKILL.md) for prose and visuals (1-page brief default; escalate to formal depth only when asked).
 
 ## Task guides
 

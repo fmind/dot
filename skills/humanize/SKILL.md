@@ -1,47 +1,58 @@
 ---
 name: humanize
-description: "Write/edit short, clear prose and anti-slop briefs for leaders, email, chat, memos, PRs, docs, slides (Vale)."
+description: "Write or simplify non-code prose for colleagues, leaders, email, chat, briefs, docs, PRs, and slides with calm formatting (Vale)."
 license: MIT
 metadata:
   kind: task
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/humanize
   created: "2026-08-20"
-  updated: "2026-11-25"
+  updated: "2026-11-28"
 ---
 
 # Humanize
 
-Central guide for human-facing writing. **Default reader:** a busy colleague or leader scanning between meetings who wants the **take-home, practical impact, risk, and decision** (_so what_)—not the engineering _how_. Optimize for **low cognitive load** (mental energy, not just raw word count): a calm 90-word visual diagram beats a cramped 40-word prose wall. **Short, plain, and visually structured is default; depth is opt-in.**
+Simplicity guide for human-facing writing. **Default reader:** a busy colleague or leader wanting business impact, trade-off, and next step in plain prose. **Simple and pleasant by default; depth is opt-in.** Apply principles, concrete gotchas, and granular [examples](references/examples.md), never rigid templates.
+
+## Align First & Offer Variants
+
+Before drafting a big deliverable or sensitive message, ask 2 to 4 brief questions when unclear: what readers already know, exact decision sought, provable facts vs estimates to measure, and language/register (`tu`/`vous` in French). If tone or framing is uncertain, offer 2 to 3 short slice variants or [calibrate](../calibrate/SKILL.md) first.
 
 ## Core Rules
 
-1. **Read the room & avoid bad surprises**: check prior threads, comments, or notes for priorities, vocabulary, and sensitivities. Surface bad news, delays, cost shifts, or risks early with a mitigation or option—never blindside owners in a broad forum.
-1. **Take-home & "so what" first**: open in 1–2 plain sentences with the decision, mental model, or ask and why it matters (time, cost, risk, customer impact). Drop investigation logs and engineering-trench detail unless asked.
-1. **Select, don't compress (two-layer disclosure)**: pick only the **2–3 points** and **1–3 baseline-anchored numbers** (`+18% throughput vs Q3`, `~€120k/year`) that change the reader's decision. Keep **one idea per sentence**, group dates/caveats into **one bottom note**, and park nuance, pricing tiers, or raw detail in speaker notes, a link, a thread reply, or a closing `Annex · Sources`—never cram 10 details into terse shorthand.
-1. **Plain mental models, low cognitive load**: open unfamiliar topics with a familiar contrast or 1-word anchors before naming tools. Drop dev jargon, architect buzzwords (*"flip conditions"*, _"bounded contexts"_, _"blast radius"_), nested parentheticals, slash-chains (`A/B/C`), unrequested report chrome (`Do nothing` tables or `Methodology` annexes on simple notes), and prose backticks (reserve monospace for literal commands/paths).
-1. **Visual calm**: keep prose paragraphs `1–3` sentences (`<= 45–50`w), sentences `<= 20–25`w, lists `<= 4–5` single-line bullets (`<= 12`w each), prose tables `<= 4` cols / `<= 5` rows (scannable `1–3`w/cell verdict matrices up to `6x6` are fine when grouped by a bottom verdict), and bold sparse; see [outlines](references/outlines.md) and [primitives](references/primitives.md).
-1. **Balanced clickable sources**: link verified docs, dashboards, tickets, and primary sources inline (never invent URLs or dump link walls). Fit attribution to the medium: inline links (+ compact `Sources:` line on email/Chat), one closing `Annex · Sources` slide + speaker notes on decks, or a closing `Sources` section on memos/reports.
-1. **Authentic voice, zero slop**: drop em dashes (`—`), EN/FR AI clichés, `"not only X, but also Y"` cadences, and assistant framing (`Done`, `Confidence`, `Verification`). Match audience language (`tu`/`vous`) and close with **one** dated next step when action is needed.
+1. **Match language and reader first**: use the conversation language (default English; keep `tu`/`vous` in French). Lead with business impact ("so what") and a plain human name (`(Log4Shell)`) over raw CVEs or cold asks. Explain unfamiliar concepts before mechanics ("how"), pair risks with safeguards, and skip mechanics (_How it works_) leaders do not need.
+1. **Select, never dump, and prove every metric**: pick 2 to 3 key points and 1 to 3 provable, baseline-anchored numbers with bold scan leads. When numbers are missing, use Today/After contrast cards, qualitative tables, or a pilot measurement plan instead of fabricating estimates.
+1. **Keep pages airy**: write 1 to 2 sentence paragraphs with blank lines, sentence breaks inside multi-sentence cards (tables for `5+` items), and 3 to 4 crisp bullets. Avoid prose walls, `<= 9pt` multi-column cards, half-empty pages, and consulting chrome.
+1. **Separate technical detail selectively**: keep prose free of inline backticks. Move flags, paths, or IDs into a bottom **Technical details** table only when multi-field scanning helps (skip forced README tables, 3-fact emails, and exec dashboard tables).
+1. **Use restrained, native anchors**: rely on whitespace, native channel features (threads, PR checklists), and 1 to 2 `~/.agents/DESIGN.md` accent colors (zero rainbows, fake HTML banners, or doc KPI tile strips).
+1. **Keep voice authentic and leak-free**: never leak instructions, style words, variant tags, or tool names (`"A calm database"`, `"Layout (Mermaid)"`, `"Draft B2"`; see [examples](references/examples.md)). Avoid em dashes, emojis on slides/docs/emails (casual team Chat only when matching the thread), status circles, middot strips, AI clichés, and assistant framing.
+1. **Link authoritative sources**: close executive briefs with live-verified external sources (vendor advisories, standards, CERTs) even when internal scope is illustrative. Use clickable titles inline, above slide footers, or in thread replies; never invent URLs.
 
-## Length Budgets & Channel Guides
+## Progressive Channel Examples & References
 
-- **Chat / Slack**: `<= 60–80`w (`3–5` lines); park detail in a thread reply or linked doc.
-- **Email**: `<= 120–150`w (`~100`w replies); park detail in a linked doc or attachment.
-- **Colleague note / explainer**: `~150–250`w; add one closing caveat/date line or link.
-- **Brief / memo / pitch / ADR / feature brief**: `~250–400`w (`<= 1` page; formal SOW/PRD/RFC opt-in only); park breakdowns in an optional `Annex`.
-- **PRs / issues**: `~150–250`w; fold benchmarks or logs into `<details>`.
-- **Slides**: zero prose paragraphs (`<= 15`w takeaway, `<= 10–15`w/card); `~40–90`w live / `~60–110`w async (up to `~170`w only on `1–3`w/cell verdict matrices or a closing `Annex · Sources` slide; nuance in speaker notes).
-- **Tight rewrites**: when shortening a draft, add a 1-line note outside the copy stating what was cut vs kept (for example, `Cut background (~40% shorter); kept trade-offs and numbers`) so over-cuts surface immediately.
-- **Guides**: [outlines](references/outlines.md), [primitives](references/primitives.md), [report.html](templates/report.html), [report.md](templates/report.md) · Channels: [draft](../draft/SKILL.md), [docs](../docs/SKILL.md), [github](../github/SKILL.md), [acli](../cloud-ops/references/acli.md), [gws/chat](../gws/references/chat.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [playwright](../web-frontend/references/playwright.md).
+Load only the channel pack you need:
+
+- **Messages, emails, status, PRs**: [examples/messages](references/examples/messages.md) (Chat `<= 60`–`80`w + thread; Email `<= 120`–`160`w, warm opener, 1–2 colored leads, selective `<hr>` table).
+- **Docs, 2-page briefs, ADRs, READMEs**: [examples/docs](references/examples/docs.md) (titled 2-paragraph summary card, impact before mechanics, Quickstart-first READMEs).
+- **Slides and big drafts**: [examples/slides](references/examples/slides.md) (`~35`–`75`w live, `~50`–`95`w async; validate [draft](../draft/SKILL.md) before [write](../write/SKILL.md) without expanding copy).
+- **Spreadsheets**: [examples/sheets](references/examples/sheets.md) (1-page `Overview`, color scales, currency symbols, native Tables, `Sources` tab).
+- **Index, outlines, starters**: [examples](references/examples.md), [outlines](references/outlines.md), [primitives](references/primitives.md), [report.md](templates/report.md), [report.html](templates/report.html). On tight rewrites, state outside the text what was cut and kept.
+
+## Global Gotchas
+
+- **Fabricated metrics kill trust**: even `[DRAFT]` guesses (hours saved, vendor quotes) backfire when leaders ask how they were measured.
+- **Rigid pattern reuse feels robotic**: a bottom `<hr>` table fits an incident alert but weighs down a 3-fact reminder; an Executive Summary opens a 2-page brief but spoils a story deck.
+- **Emojis signal AI slop in formal channels**: zero emojis on slides, docs, and emails (including `🟢`/`🟡`/`🔴` anywhere); light emojis only in casual teammate Chat matching the thread.
+- **Page 1 disclaimers break flow**: place illustrative-scope notes quietly in **Technical details** or speaker notes instead of a standalone top box.
 
 ## Pre-Send Gate
 
-Apply to **long-form, public, or high-stakes drafts** (memos, briefs, proposals, decks, public docs, sensitive leadership emails); skip Vale and subagents on short 1:1 replies or quick Chat posts unless requested.
+Apply to long-form, public, or high-stakes deliverables; skip Vale and subagents on short 1:1 replies or chat unless asked.
 
-1. **Lint**: `vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>` (omit `--config` if repo `.vale.ini` exists; add repo `Terminology.yml` for domain terms). Vale checks em dashes/slop everywhere and `ProseBackticks` only on `.md`; tighter sentence/paragraph/HTML-code bounds rely on `fmind-review-human`.
-1. **Review & inspect**: run `fmind-review-human` (+ matching roles per [subagent](../subagent/SKILL.md)) and inspect `1440x900`/`390x844` or PDF/PNG renders for zero clipping.
+1. **Lint**: `vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>` (omit `--config` if repo `.vale.ini` exists; use stdin `--ext=.html`/`.md` inside `.agents/`).
+1. **Review and inspect**: run `fmind-review-human` (plus `fmind-review-visuals` on rendered assets per [subagent](../subagent/SKILL.md)) and inspect exported PNGs/PDFs directly.
 
 ## Documentation
 
-- [Vale](https://docs.vale.sh/) · [DESIGN.md](https://github.com/fmind/theme/blob/main/DESIGN.md) · [WCAG 2.2](https://www.w3.org/WAI/WCAG22/quickref/) · Companions: [trim](../skillify/references/trim.md), [draft](../draft/SKILL.md), [subagent](../subagent/SKILL.md).
+- [Vale](https://docs.vale.sh/), [DESIGN.md](https://github.com/fmind/theme/blob/main/DESIGN.md), [WCAG 2.2](https://www.w3.org/WAI/WCAG22/quickref/)
+- Companions: [calibrate](../calibrate/SKILL.md), [draft](../draft/SKILL.md), [write](../write/SKILL.md), [docs](../docs/SKILL.md), [proposal](../proposal/SKILL.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [trim](../skillify/references/trim.md), [subagent](../subagent/SKILL.md).

@@ -1,36 +1,36 @@
 # Visual Primitives and Rewrites
 
-Pick only primitives supported by the target renderer. Never paste raw HTML into Slack, GitHub alerts into Zensical, or raw Markdown tables into Gmail.
+Pick only primitives supported by the target renderer, using `~/.agents/DESIGN.md` colors (unless customer branding applies). Never paste raw HTML into Chat, GitHub alerts into Zensical, or fake banners into Gmail.
 
-## Before and after
+## Before and After
 
-Before (executive incident memo wall):
+Before (jargon and backtick wall):
 
 > At 09:12 UTC `checkout-api` returned `502` for `eu-west1` (`pg_pool_max=20`, `read_replica_enabled=false`). Scaled instances `2`->`6`, set `pg_pool_max=60`, enabled replica at 09:27 UTC; 15 min impact (`~1.8%` failed checkouts).
 
-After:
+After (plain English on top, compact technical table below):
 
-> **Resolved: European checkout errors lasted 15 minutes; database capacity is tripled before tonight's peak.**
+> **European checkout errors are resolved after a 15-minute disruption.**
 >
-> **Status:** Recovered · **Impact:** under 2% of European checkouts failed between 09:12 and 09:27 UTC.
+> Under 2% of European checkouts failed between 09:12 and 09:27 UTC. We tripled database connection capacity and enabled a read replica ahead of tonight's peak.
 >
-> | Area                 | Previous limit      | Current headroom    | Follow-up            |
+> | Area                 | Previous limit      | Current setup       | Follow-up            |
 > | :------------------- | :------------------ | :------------------ | :------------------- |
 > | Database connections | Saturated at 20     | **60 active slots** | Alert at 75% load    |
-> | Read traffic         | Single primary node | **Replica enabled** | Add load test Friday |
+> | Read traffic         | Single primary node | **Replica enabled** | Run load test Friday |
 
-## Channel primitives
+## Channel Primitives
 
-Use `~/.agents/DESIGN.md` tokens (unless customer branding applies): ink `#202124`, accent `#174EA6`, neutral `#F1F3F4`, selection `#D2E3FC`, ok `#0D652D`/`#CEEAD6`, risk `#934900`/`#FEEFC3`, blocker `#A50E0E`/`#FAD2CF`.
+Palette defaults (`~/.agents/DESIGN.md`): canvas `#FFFFFF`, panel `#F1F3F4`, ink `#202124`, muted `#595D62`, primary `#174EA6`, selection `#D2E3FC`, success `#0D652D` on `#CEEAD6`, warning `#934900` on `#FEEFC3`, error `#A50E0E` on `#FAD2CF`.
 
-| Channel                     | Guide                                                                                                                  | Supported primitives                                                                                                                     | Avoid                                                  |
-| :-------------------------- | :--------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------- |
-| **Gmail HTML**              | [draft/mail](../../draft/references/mail/GUIDE.md)                                                                     | Routine: `<p>`, `<strong>`, `<ul>`/`<ol>`, `<a href>`; executive briefs: 1 inline-styled accent callout or `<mark>` (never stacked)      | Newsletter chrome, `<style>`, `<script>`, raw Markdown |
-| **Google Docs (`.gdoc`)**   | [draft/doc](../../draft/references/doc/GUIDE.md), [gdoc](../../draft/references/doc/references/gdoc.md)                | Inline-styled HTML (`<mark>`, 1x1 callout table, shaded rows, Base64 PNG) or `documents.batchUpdate`                                     | CSS Grid/Flexbox, `var(...)`, nested tables, `<style>` |
-| **Google Docs (`.md`)**     | [dialect](../../draft/references/doc/references/dialect.md)                                                            | `---` rules, 3–4 col tables, bold lead-ins, blockquotes, `<=440pt` compiled PNGs                                                         | Raw HTML, `<details>`, `[!IMPORTANT]` alerts           |
-| **GitHub**                  | [github](../../github/SKILL.md), [docs/repository](../../docs/references/repository/GUIDE.md)                          | `> [!IMPORTANT]` GFM alerts, status pills, compact tables, `<details>` for annexes                                                       | Zensical `!!!` blocks, raw `<style>`, link walls       |
-| **Zensical**                | [docs/site](../../docs/references/site/GUIDE.md)                                                                       | `==mark==`, 4-space indented `!!! note` / `??? info` admonitions, `=== "Tab"`                                                            | GitHub `[!IMPORTANT]` syntax                           |
-| **Jira / Confluence**       | [cloud-ops/acli](../../cloud-ops/references/acli.md)                                                                   | Native ADF panels (`info`/`warning`/`success`/`error`), lozenges, tables, expand macros                                                  | Raw Markdown syntax                                    |
-| **Slides (Typst / Native)** | [draft/typst-deck](../../draft/references/typst-deck/GUIDE.md), [draft/slides](../../draft/references/slides/GUIDE.md) | 1 focal visual + micro-phrases (`~40–90`w live / `~60–110`w async; `1–3`w/cell matrices & `Annex · Sources` ok); nuance in speaker notes | Prose paragraphs, multi-chart slides, bullet walls     |
-| **Sheets**                  | [draft/sheets](../../draft/references/sheets/GUIDE.md)                                                                 | Frozen bold header row, explicit currency/percent/date formats, right-aligned numbers, `RAW` inputs                                      | Mixed untrusted `USER_ENTERED` text                    |
-| **Chat / Slack**            | [gws/chat](../../gws/references/chat.md)                                                                               | `<= 60–80`w (`3–5` lines): bold ask/outcome, 2–3 plain bullets, sources in thread reply                                                  | Headings, raw HTML, Markdown tables                    |
+| Channel                   | Guide                                                                                                      | Supported primitives                                                                                    | Avoid                                                              |
+| :------------------------ | :--------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------- |
+| **Chat**                  | [gws/chat](../../gws/references/chat.md)                                                                   | 1 to 2 sentence opener, 3 short bullets, 1-line ask; thread reply for details                           | Status emojis, headings, Markdown tables, prose walls              |
+| **Gmail HTML**            | [write/mail](../../write/references/mail/GUIDE.md)                                                         | Clean `<p>`, `<strong>` with 1 to 2 accent colors on leads, `<hr>`, bottom tech table                   | Fake HTML banners, doc headings, Q&A, rainbows, dashboard tables   |
+| **Google Docs (`.gdoc`)** | [write/doc](../../write/references/doc/GUIDE.md)                                                           | Top blue band, `DRAFT` pill when drafting, 2-para summary box, green row, PNGs                          | Cramped pages, KPI tile strips, Grid/Flexbox, middot bars          |
+| **Google Docs (`.md`)**   | [dialect](../../write/references/doc/references/dialect.md)                                                | Clear headings, short paragraphs, bullets, bottom tech table, `<= 440pt` PNGs                           | Raw HTML, `<details>`, status emojis, prose backticks              |
+| **GitHub PRs & Docs**     | [github](../../github/SKILL.md), [docs/repository](../../docs/references/repository/GUIDE.md)              | Native `- [x]` checklists, concrete Quickstart, framed mini C1/C2 diagram, `When not to use`            | Forced README tables, uncompared benchmarks, emoji headers         |
+| **Zensical**              | [docs/site](../../docs/references/site/GUIDE.md)                                                           | `==mark==`, 4-space admonitions, tabs, clean Typst PNGs                                                 | GitHub `[!IMPORTANT]` alerts, dense walls                          |
+| **Jira / Confluence**     | [cloud-ops/acli](../../cloud-ops/references/acli.md)                                                       | Native ADF panels, clean lists, compact tables, expand macros                                           | Raw Markdown syntax, emoji clutter                                 |
+| **Slides**                | [typst-deck](../../write/references/typst-deck/GUIDE.md), [slides](../../write/references/slides/GUIDE.md) | Top blue bar, short title + lead, `DRAFT` pill, varied pastel layouts, sources above footer, risk box   | Pill kickers, variant footers, heavy borders, middots, prose walls |
+| **Sheets**                | [write/sheets](../../write/references/sheets/GUIDE.md)                                                     | `DRAFT` marker until verified, executive-to-raw tabs, frozen bold headers, right-aligned formats, `RAW` | Untrusted `USER_ENTERED` text                                      |

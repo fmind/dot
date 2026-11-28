@@ -58,12 +58,12 @@ bash ~/.local/share/chezmoi/install.sh
 
 Enter **your own** Git name, email, and personal-repo email at the prompts (defaults are mine), then open a new shell and run `dot doctor`.
 
-On a fresh fork without personal `age` encryption or commit-signing keys, `dot doctor` exits `0` and prints `! ... MISSING` warnings under `Secrets & Encryption` until you configure them:
+On a fresh fork without personal `age` encryption or commit-signing keys, `dot doctor` exits `0` and prints `WARN` rows under `secrets` until you configure them:
 
 ```text
-Secrets & Encryption
-  ! ~/.config/chezmoi/key.txt MISSING
-  ! ~/.ssh/id_ed25519_signing MISSING
+GROUP    CHECK                      STATUS  DETAILS
+secrets  ~/.config/chezmoi/key.txt  WARN    MISSING
+secrets  ~/.ssh/id_ed25519_signing  WARN    MISSING
 ```
 
 Rerun `install.sh` to resume setup (`SKIP_GIT_PULL=true` skips upstream fetch). On an initialized checkout, `mise run full` reapplies files and syncs locked tools, `dot`, and completions.
@@ -131,7 +131,7 @@ Contributor guides: [AGENTS.md](AGENTS.md) and [releases & qualification](.agent
 
 Antigravity and Copilot share [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md) and [`skills/`](skills/). Launching `agy` from Fish or Zellij (`Alt a`) prepends mise shims on `PATH` so commands resolve each project's tool pins.
 
-Single-discipline `fmind-review-*` subagents ([`dot_agents/supagents/`](dot_agents/supagents/)) compile via [supagents](https://github.com/fmind/agent-supagents) across Antigravity and Copilot for independent read-only code, cloud/security, data/ML, docs, and visual reviews. Implementation tasks spawn each host's built-in subagents with the relevant skills instead of static roles; see [subagent](skills/subagent/SKILL.md) and [cross-harness agents](skills/agent-harnesses/references/cross-harness-agents.md).
+Seven orthogonal `fmind-review-*` subagents ([`dot_agents/supagents/`](dot_agents/supagents/)) compile via [supagents](https://github.com/fmind/agent-supagents) across Antigravity and Copilot for read-only code, design, security, prose, visual, project-hygiene, and fact-check reviews, loading domain skills dynamically as rubrics. Implementation tasks spawn each host's built-in subagents with the relevant skills instead of static roles; see [subagent](skills/subagent/SKILL.md) and [cross-harness agents](skills/agent-harnesses/references/cross-harness-agents.md).
 
 ## Agent skills
 
@@ -139,7 +139,7 @@ Setup links [`skills/`](skills/) into `~/.agents/skills/` beside standalone inst
 
 Common slash commands (`agy -c` resumes a session; `/compact` shrinks active context):
 
-- **Deliverables:** [`/humanize`](skills/humanize/SKILL.md) (clear prose), [`/draft`](skills/draft/SKILL.md) (Google Docs, Sheets, Slides, Gmail drafts, and Typst PDF/PPTX decks), and [`/clipboard`](skills/clipboard/SKILL.md) (copy last output)
+- **Deliverables:** [`/calibrate`](skills/calibrate/SKILL.md) (voice, layout, and tone calibration), [`/draft`](skills/draft/SKILL.md) (near-final DRAFT-stamped drafts for big docs and decks), [`/write`](skills/write/SKILL.md) (Google Docs, Sheets, Slides, Gmail drafts, and Typst PDF/PPTX decks), [`/humanize`](skills/humanize/SKILL.md) (simplicity rules, golden examples, and rewrites), and [`/clipboard`](skills/clipboard/SKILL.md) (copy last output)
 - **Review & trimming:** [`/full-review`](skills/full-review/SKILL.md) (repo/PR audit, smoke tests, HTTP probing) and [`/subagent`](skills/subagent/SKILL.md) (adversarial reviewers)
 - **Workflows & status:** [`/skillify`](skills/skillify/SKILL.md) (lesson capture, skill authoring, and token trimming) and [`/fmind`](skills/fmind/SKILL.md) (portfolio and daily news)
 
@@ -195,7 +195,7 @@ Fork and replace personal defaults:
 1. **Identity:** prompts in [`.chezmoi.toml.tmpl`](.chezmoi.toml.tmpl), clone URL in [`install.sh`](install.sh), and [`allowed_signers`](dot_config/git/allowed_signers) before [commit signing](#commit-signing). Put local Git overrides in unmanaged `~/.config/git/config.local`.
 1. **Secrets:** replace the age recipient in [`.chezmoi.toml.tmpl`](.chezmoi.toml.tmpl) and remove or re-encrypt `*.age` files before applying ([Secret Management](#secret-management)).
 1. **Persona:** edit [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md).
-1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BRAIN_LOCATION` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) and [`env.fish`](dot_config/fish/conf.d/env.fish) if you use `bf`. Matching Git repositories are trusted in Antigravity (see [the trust warning](#installation)); manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
+1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BRAIN_LOCATION` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) if you use `bf` (`env.fish.tmpl` mirrors `[env]` automatically). Matching Git repositories are trusted in Antigravity (see [the trust warning](#installation)); manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
 1. **Theme & design:** point [`.chezmoiexternal.toml.tmpl`](.chezmoiexternal.toml.tmpl) at your own theme repo instead of [fmind/theme](https://github.com/fmind/theme), which provides app themes, `~/.agents/DESIGN.md`, and `~/.agents/themes/`. `mise run upgrade` advances this pin.
 
 ## Uninstall / rollback

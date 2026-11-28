@@ -1,12 +1,14 @@
-<!-- Authoring starter: replace every {{...}} value and instruction, remove irrelevant sections, and verify commands/results before delivery. Badge syntax is in a fenced block so unpublished resources are not requested by this template. -->
+<!-- Authoring starter: replace every {{...}} value, keep plain English with zero prose backticks or middot strips, and enrich visually for showcase repos without stuffing internal flags into prose. Badge syntax stays in a fenced block so unpublished placeholder URLs are not requested by link checks; unfence after filling in real URLs. -->
 
 <p align="center">
   <img src="docs/assets/logo.svg" alt="{{Project}} logo" width="128" height="128">
 </p>
 
-# {{Project}}
+<h1 align="center">{{Project}}</h1>
 
-**{{Concrete outcome for the intended reader.}}**
+<p align="center">
+  <strong>{{Concrete outcome in one plain sentence.}}</strong>
+</p>
 
 <!-- Add only badges backed by existing resources. Adapt package and license choices. -->
 
@@ -14,62 +16,51 @@
 [![CI](https://github.com/{{owner}}/{{repo}}/actions/workflows/{{workflow}}/badge.svg?branch={{branch}})](https://github.com/{{owner}}/{{repo}}/actions/workflows/{{workflow}}) [![PyPI](https://img.shields.io/pypi/v/{{package}})](https://pypi.org/project/{{package}}/) [![Python](https://img.shields.io/pypi/pyversions/{{package}})](https://pypi.org/project/{{package}}/) [![License](https://img.shields.io/github/license/{{owner}}/{{repo}})](LICENSE)
 ```
 
-{{One short paragraph: what the project does, who needs it, and the problem it removes. Keep a playful tagline optional.}}
+{{First short plain paragraph: the concrete problem this removes.}}
 
-[Try it](#try-it) · [Documentation]({{docs_url}}) · [Examples]({{examples_url}}) · [Get help]({{support_url}})
+{{Second short plain paragraph: what the project does and who it serves, in plain English.}}
 
-<!-- Hero illustration: one composed Typst 2x PNG (with .typ source beside it) or SVG of how the project works (diagrams-as-code). Remove it rather than ship a placeholder. -->
-<a href="docs/assets/{{concept}}.png">
-  <img src="docs/assets/{{concept}}.png" alt="{{Conclusion the illustration shows}}" width="960">
-</a>
+- **{{Benefit 1}}:** {{Plain observable outcome without jargon or inline backticks.}}
+- **{{Benefit 2}}:** {{Plain observable outcome without jargon or inline backticks.}}
+- **{{Benefit 3}}:** {{Plain observable outcome without jargon or inline backticks.}}
 
-## See it work
+## Quickstart
 
-{{Show one real input and its useful result, or a real screenshot with descriptive alt text. Explain the outcome in one sentence. For a small CLI/library, merge this with Try it.}}
-
-## Try it
-
-{{State supported platforms and required tools/accounts. Identify paid services or permissions if this path needs them. Link prerequisite installation instructions.}}
+{{State supported platforms and prerequisites in one short sentence.}}
 
 ```bash
 {{verified installation command}}
-{{minimum configuration, if needed}}
-{{first useful command}}
+{{first concrete, realistic command}}
 ```
 
-Expected result:
-
-```text
-{{observed output from the documented example}}
-```
-
-{{Explain what the reader has accomplished and link the next useful task. Link alternate install paths and the most likely setup recovery.}}
-
-## Why {{Project}}?
-
-- **{{Benefit}}.** {{Observable behavior that delivers it.}}
-- **{{Benefit}}.** {{Concrete example or supported mechanism.}}
-- **{{Benefit}}.** {{Useful difference backed by evidence.}}
+<!-- Optional: compact recorded terminal demo GIF showing the exact workflow above. Remove rather than ship a placeholder.
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="{{Summary of recorded workflow}}" width="760">
+</p>
+-->
 
 ## How it works
 
-{{One short explanation beside a Typst or SVG illustration of the mechanism, only if it helps use the project. Link deeper architecture/reference material.}}
+<!-- One dark-mode-safe framed mini C1/C2 Typst 2x PNG (with .typ source beside it). Remove rather than ship a placeholder. -->
+<p align="center">
+  <a href="docs/assets/{{architecture}}.png">
+    <img
+      src="docs/assets/{{architecture}}.png"
+      alt="{{Inputs, core components, and outputs shown in the diagram}}"
+      width="860"
+    >
+  </a>
+</p>
 
-## Fit and limits
+- **{{Component or stage 1}}:** {{Concrete behavior in one crisp sentence.}}
+- **{{Component or stage 2}}:** {{Concrete behavior in one crisp sentence.}}
+- **{{Component or stage 3}}:** {{Concrete behavior in one crisp sentence.}}
 
-{{Who benefits, important trade-offs, maturity, and relevant data/execution/cost boundaries. Distinguish built-in capabilities from examples or extensions.}}
+## When not to use
 
-## Learn more
+- {{Clear boundary 1 where another tool fits better.}}
+- {{Clear boundary 2 calibrating scale, deployment, or trust expectations.}}
 
-| Goal                  | Guide                            |
-| --------------------- | -------------------------------- |
-| {{Next user task}}    | [{{Guide title}}]({{guide_url}}) |
-| {{Another user task}} | [{{Guide title}}]({{guide_url}}) |
+---
 
-## Help and contributions
-
-{{Link actual support and bug-report routes. Link contribution setup; include a private vulnerability-reporting route when one exists. Keep maintainer procedures out of this page.}}
-
-## License
-
-[{{License name}}](LICENSE){{ (see third-party notices if needed).}}
+[Documentation]({{docs_url}}) | [Examples]({{examples_url}}) | [Contributing](CONTRIBUTING.md) | [Security](SECURITY.md) | [License](LICENSE)

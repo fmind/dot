@@ -1,75 +1,56 @@
 # Docs: https://zensical.org/docs/setup/basics/
-# Starter for new Zensical sites; replace every <placeholder> and delete unused sections.
-# Every key below was validated with `zensical build --clean --strict` on Zensical 0.1.1.
+# Unified lean starter for Python project docs and standalone Zensical sites.
+# Replace every <placeholder> and uncomment only the sections your repo needs.
 
 [project]
 site_name = "<slug>"
-# Canonical URL with the hosting prefix and a trailing slash. It is required for
-# instant navigation and previews, the sitemap, social cards, and llms.txt links.
+# Canonical URL with hosting prefix and trailing slash (required by llmstxt, sitemap, and instant nav).
 site_url = "https://<owner>.github.io/<slug>/"
 site_description = "<description>"
 site_author = "<holder>"
 copyright = "Copyright &copy; <year> <holder>"
 repo_url = "https://github.com/<owner>/<slug>"
 repo_name = "<owner>/<slug>"
-# Edit/view buttons; adjust the branch and docs_dir when they differ.
 edit_uri = "edit/main/docs/"
-# Explicit navigation keeps reading order reviewable; a section's index.md is its overview page.
+# Progressive OpenSpec-style IA: omit empty sections (small tools need only Home, Getting Started, Reference).
 nav = [
   { "Home" = "index.md" },
-  # { "Guides" = ["guides/index.md", "guides/install.md"] },
-  # { "Reference" = ["reference/index.md"] },
+  # { "Getting Started" = ["getting-started/install.md", "getting-started/quickstart.md"] },
+  # { "Guides" = ["guides/configuration.md"] },
+  # { "Reference" = ["reference/cli.md"] },
+  # { "Upgrades" = ["upgrades.md"] },
 ]
-extra_css = ["stylesheets/fmind.css"]
-# Rebuild the preview when shared content outside docs/ changes.
-watch = ["includes"]
+# Opt-in custom branding (copy ~/.agents/themes/zensical/fmind.css to docs/stylesheets/fmind.css):
+# extra_css = ["stylesheets/fmind.css"]
 
 [project.theme]
-# "modern" for new sites; "classic" preserves Material for MkDocs styling and custom CSS.
 variant = "modern"
 language = "en"
 features = [
-  "announce.dismiss",
-  "content.action.copy", # Copy as Markdown; requires the llmstxt plugin below
+  "content.action.copy", # Copy as Markdown; requires llmstxt below
   "content.action.edit",
   "content.action.view",
-  "content.code.annotate",
   "content.code.copy",
-  "content.code.select",
-  "content.footnote.tooltips",
   "content.tabs.link",
-  "content.tooltips",
   "navigation.footer",
-  "navigation.indexes", # incompatible with toc.integrate
+  "navigation.indexes",
   "navigation.instant",
   "navigation.instant.prefetch",
-  "navigation.instant.progress",
-  "navigation.path",
-  "navigation.sections",
-  # "navigation.tabs", # enable for sites with three or more top-level sections
   "navigation.top",
   "navigation.tracking",
   "search.highlight",
   "toc.follow",
 ]
-# logo = "assets/logo.svg"
-# favicon = "assets/favicon.png"
 
 [project.theme.font]
 text = "Google Sans"
 code = "Google Sans Code"
 
-[project.theme.icon]
-logo = "lucide/book-open"
-repo = "fontawesome/brands/github"
-
-# Follow the operating system first, then let readers toggle light and dark.
 [[project.theme.palette]]
 media = "(prefers-color-scheme)"
 toggle.icon = "lucide/sun-moon"
 toggle.name = "Switch to light mode"
 
-# fmind/theme is light-only: fmind.css styles the light scheme; dark mode keeps stock slate colors.
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
@@ -86,73 +67,48 @@ accent = "blue"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
 
-[[project.extra.social]]
-icon = "fontawesome/brands/github"
-link = "https://github.com/<owner>/<slug>"
-name = "Source repository"
-
 [project.markdown_extensions]
-abbr = {}
 admonition = {}
 attr_list = {}
-def_list = {}
 footnotes = {}
-md_in_html = {}
 tables = {}
 toc.permalink = true
-pymdownx.arithmatex.generic = true
-pymdownx.betterem = {}
-pymdownx.blocks.caption = {}
-pymdownx.caret = {}
 pymdownx.details = {}
-pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
-pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
 pymdownx.highlight.anchor_linenums = true
-pymdownx.highlight.line_spans = "__span"
 pymdownx.highlight.pygments_lang_class = true
 pymdownx.inlinehilite = {}
-pymdownx.keys = {}
-pymdownx.magiclink = {}
-pymdownx.mark = {}
-pymdownx.smartsymbols = {}
-# Include tested files with --8<--; fail on missing paths; append the glossary to every page.
-pymdownx.snippets.base_path = [".", "includes"]
+pymdownx.snippets.base_path = ["."]
 pymdownx.snippets.check_paths = true
-pymdownx.snippets.auto_append = ["includes/abbreviations.md"]
-pymdownx.superfences.custom_fences = [
-  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
-]
+# Opt-in glossary tooltips (copy templates/abbreviations.md to includes/abbreviations.md):
+# abbr = {}
+# pymdownx.snippets.auto_append = ["includes/abbreviations.md"]
 pymdownx.tabbed.alternate_style = true
-pymdownx.tabbed.combine_header_slug = true
-pymdownx.tasklist.custom_checkbox = true
-pymdownx.tilde = {}
 
-# Native plugins: no extra packages. Search is built in and needs no entry.
+[project.markdown_extensions.pymdownx.superfences]
+# Opt-in Mermaid fences (also add "unpkg.com/mermaid@*" to privacy.assets_include below):
+# custom_fences = [
+#   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+# ]
 
-# llms.txt index plus Markdown copies for agents; only listed pages get the Copy as Markdown button.
-# "**/*.md" skips root pages, so keep both patterns or curate explicit sections.
+# llms.txt index plus Markdown copies for agents; only listed pages get Copy as Markdown.
 [project.plugins.llmstxt]
 markdown_description = "<description>"
-full_output = "llms-full.txt"
 sections = { "Documentation" = ["*.md", "**/*.md"] }
 
-# Open Graph and Twitter cards generated from page titles and descriptions.
-[project.plugins.social]
-
-[project.plugins.minify]
-minify_html = true
-
-# Self-host Google Fonts and Mermaid so readers never contact Google or unpkg; each clean build downloads them.
-# Unscoped, the plugin also vendors about 2 MB of unrelated scripts that the theme bundle references.
+# Self-host Google Fonts so built docs never leak requests to external CDNs.
 [project.plugins.privacy]
-assets_include = ["fonts.googleapis.com/*", "fonts.gstatic.com/*", "unpkg.com/mermaid@*"]
+assets_include = ["fonts.googleapis.com/*", "fonts.gstatic.com/*"]
 
-# Keep published URLs working after a page or heading moves.
+# Opt-in Python API reference (add `mkdocstrings-python` to dev deps; renders without importing):
+# [project.plugins.mkdocstrings.handlers.python]
+# paths = ["src"]
+#
+# [project.plugins.api-autonav]
+# modules = ["src/<package>"]
+
+# Opt-in social cards, HTML minification, and URL redirects:
+# [project.plugins.social]
+# [project.plugins.minify]
+# minify_html = true
 # [project.plugins.redirects.redirect_maps]
 # "old.md" = "new.md"
-# "guide.md#old-heading" = "guide.md#new-heading"
-
-# [project.plugins.tags]
-# [project.plugins.blog]
-# [project.plugins.rss]
-# match_path = "blog/posts/.*"

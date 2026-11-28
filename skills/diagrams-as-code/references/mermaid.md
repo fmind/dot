@@ -9,7 +9,7 @@ Default technical-doc diagram format: one portable source renders in GitHub Mark
 
 ## Workflow
 
-1. **Write portable source**: inline `mermaid` fence for a single page, or `.mmd` when reused or exported standalone.
+1. **Write portable, minimal source**: keep standard diagrams to 3 to 5 plain nodes (`1` to `3` plain words per box, no multi-line bullet boxes or flag dumps inside nodes; put technical details in a table below). Use an inline `mermaid` fence for a single page, or `.mmd` when reused or exported standalone.
 1. **Configure via frontmatter**: never use `%%{init: ...}%%` or renderer-specific fence flags. For Fmind or `www.fmind.dev` inline Markdown, embed `base` (Mermaid's only customizable theme) with pinned `dagre`/`classic` and used `themeVariables`; for CLI exports, pass `--configFile ~/.agents/themes/mermaid/fmind.json`:
 
    ```mermaid
@@ -45,7 +45,8 @@ Default technical-doc diagram format: one portable source renders in GitHub Mark
 - **Set a stable font stack**: declare root `config.fontFamily` so late web fonts do not clip labels; pass `--no-font-embed` when the host page provides fonts (`mmdc` 12 embeds ~170 KB of default fonts).
 - **Pin layout and look across Mermaid 11/12**: Mermaid 12 (`mmdc`, Zensical 0.0.73+) defaults to ELK (ignoring `flowchart.diagramPadding`) and `neo`; set root `config.layout: dagre` and `config.look: classic` to match Mermaid 11 renderers.
 - **Disable HTML labels for non-browser SVG consumers**: set root `config.htmlLabels: false` (omit deprecated `flowchart.htmlLabels`) before importing into docs, ImageMagick, or librsvg, which drop `<foreignObject>` text.
-- **Keep source portable and grounded**: no HTML tags (`<br/>`, which strict previews strip into `Line1Line2`—use single-line `"Title (Detail)"` labels instead of multi-bullet boxes), remote images, JS callbacks, renderer plugins, cryptic IDs, or unverified components/metrics; split crowded diagrams (`LR` for processes, `TD` for hierarchies).
+- **Keep source portable and grounded**: no HTML tags (`<br/>`, which strict previews strip into `Line1Line2`; use single-line `"Title (Detail)"` labels instead of multi-bullet boxes), remote images, JS callbacks, renderer plugins, cryptic IDs, or unverified components/metrics; split crowded diagrams (`LR` for processes, `TD` for hierarchies).
+- **Avoid bare `#` in `sequenceDiagram` labels**: Mermaid treats `#` inside sequence message text as a character-entity/comment marker and silently truncates the label (`Ticket #412` renders as `Ticket`); write `Ticket 412` instead and verify the rendered SVG/PNG.
 
 ## Documentation
 

@@ -8,7 +8,7 @@ By the end of this lesson, you can build the course and identify a broken intern
 
 ## Before you begin
 
-Start in the course repository with uv installed and a committed `uv.lock`. No cloud credentials are required.
+Start in the course repository with uv installed and a committed uv.lock file. No cloud credentials are required.
 
 ## Build the site
 
@@ -19,7 +19,7 @@ uv sync --locked
 uv run --locked zensical build --clean --strict
 ```
 
-The build should print `No issues found`, exit with status 0, and create `site/index.html`.
+The build should print "No issues found", exit with status 0, and write site/index.html.
 
 ## Practice
 
@@ -31,13 +31,13 @@ The build should print `No issues found`, exit with status 0, and create `site/i
 
 Which path style lets a strict Zensical build catch a moved target page before publishing?
 
-- [ ] A built HTML URL such as `/guides/install/`
-- [ ] A relative Markdown source path such as `../guides/install.md`
+- [ ] A built HTML URL such as /guides/install/
+- [ ] A relative Markdown source path such as ../guides/install.md
 - [ ] An external homepage URL
 
 ??? question "Reveal answer"
 
-    Use the relative Markdown source path (`../guides/install.md`). Strict builds resolve source paths and heading anchors, while built HTML URLs bypass target validation.
+    Use the relative Markdown source path (../guides/install.md). Strict builds resolve source paths and heading anchors, while built HTML URLs bypass target validation.
 
 ## Completion check
 

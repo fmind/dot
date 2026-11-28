@@ -1,10 +1,7 @@
 # Docs: https://git-scm.com/docs/gitignore
 
-# Machine-local OS and agent state; project code and tooling rules belong in .gitignore.
-# List known local files only, so shareable agent config (settings, hooks, agents) stays visible.
+# Machine-local OS and agent state; project rules belong in .gitignore.
 .DS_Store
+.agents/calibrations/
 .agents/prompts/
 .agents/tmp/
-.claude/scheduled_tasks.lock
-.claude/settings.local.json
-.claude/worktrees/

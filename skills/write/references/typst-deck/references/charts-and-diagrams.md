@@ -1,0 +1,44 @@
+# Charts, Diagrams, Branded Images, and Typst Escaping
+
+Pure-Typst graphics compile to 2x Retina PNG (`--ppi 192`) or vector SVG without `@preview/...` packages or a headless browser. Keep each slide to **one focal visual**, zero prose paragraphs, and concise micro-phrases (`~35` to `75` visible words live, `~50` to `95` words async; place verification caveats quietly at the bottom via `footer-note`, and mark closing appendix slides `appendix: true`).
+
+## Reusable Slide & Brand Card Helpers ([fmind-slides.typ](../templates/fmind-slides.typ))
+
+- **`tonal-card(label, value, detail, role: "selection")`** and **`step-tile(num, title, detail, role: "panel")`**: default borderless soft-pastel cards (`#CEEAD6`, `#D2E3FC`, `#F1F3F4`) for calm visual slides.
+- **`brand-card(width: 640pt, margin: 16pt, fill: colors.canvas)`**: page show-rule wrapper for standalone visual cards and figures so `width: 100%` and `1fr` never collapse to `0pt` on `width: auto` pages (start from [figure-card.typ](../templates/figure-card.typ); pass `width: 440pt` for Google Docs).
+- **`hl(body, role: "warning-surface")`**: soft rounded highlight pill (`#FEEFC3`, `"selection"`, or `"success-surface"`) replacing prose backticks on metrics and asks.
+- **`speaker-note(note)`**: attaches per-slide speaker notes (`str`) compiled invisibly and extracted via `typst eval` for `.pptx` and Google Slides.
+- **`split-cards(...)`**, **`card(...)`**, **`callout(...)`**, **`kpi-card(...)`**: calm semantic surfaces obeying `DESIGN.md` light contrast.
+- **`bar-panel(title, subtitle, rows)`**, **`stacked-bar-row`**, **`broken-bar-row`**: comparative horizontal charts respecting `DESIGN.md` palette order. Size `right-width` wide enough (around 110 to 220 pt) so values stay single-line; use `broken: true` for outliers.
+- **`step-card(num, title, desc)` + `flow-arrow(...)`**: accepts either positional `#flow-arrow("Signal")` or named `#flow-arrow(step: 1, caption: "clone", length: 34pt, dir: ltr)` (`dir: ltr | rtl | ttb | btt`).
+
+## Standalone Branded Images (`render` & `figures/*.typ`)
+
+Start from [figure-card.typ](../templates/figure-card.typ) or place reusable visuals in `figures/*.typ` using root-relative `#import "/fmind-slides.typ": *` (works in both `check --render-figures` and standalone `render figures/fig.typ`, which auto-walks up one level for `--root` when the parent contains `fmind-slides.typ`):
+
+```bash
+# Single standalone card or figures/*.typ (PNG at 192 PPI by default, or --format svg)
+python3 -I ~/.agents/skills/write/references/typst-deck/scripts/build_typst_deck.py render figures/fig.typ --json
+
+# Render all figures/*.typ alongside a deck check
+python3 -I ~/.agents/skills/write/references/typst-deck/scripts/build_typst_deck.py check deck.typ \
+  --render-figures --figure-format png --ppi 192 --json
+```
+
+Choose `--format png` (192 PPI) for Google Docs, Gmail, social cards, and [write/slides](../../slides/GUIDE.md) embeds; choose `--format svg` for HTML reports ([diagrams-as-code](../../../../diagrams-as-code/references/typst.md)).
+
+## Typst Escaping Rules
+
+Typst treats **content blocks (`[...]`)**, **string literals (`"..."`)**, and **inline code (`` `...` ``)** differently:
+
+| Context         | Syntax           | Rule                                                  | Example                |
+| :-------------- | :--------------- | :---------------------------------------------------- | :--------------------- |
+| Inline raw code | `` `$100 ~5%` `` | Never escape `$`, `~`, `*`; use only for literal code | `` `mise run check` `` |
+| String literal  | `"~5.81 $"`      | Never escape `$`, `~`, `*`; escape only `\"` or `\\`  | `val-text: "~5.81 $"`  |
+| Content block   | `[Cost: \~5 \$]` | Escape markup specials `\$`, `\*`, `\~`; single `*b*` | `[Cap: *\$200*]`       |
+
+`build_typst_deck.py check` and `render` fail automatically on empty `*bold*` star warnings and missing fonts; visually verify rendered PNGs for stray literal backslashes.
+
+## Documentation
+
+- [Typst visualize](https://typst.app/docs/reference/visualize/) · [Typst layout](https://typst.app/docs/reference/layout/) · [fmind/theme DESIGN.md](https://github.com/fmind/theme/blob/main/DESIGN.md)
