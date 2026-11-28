@@ -112,7 +112,12 @@ def test_pull_fast_forward_divergence_dirty_and_no_upstream(tmp_path: Path, monk
     st_txt = make_state(runner, Config(pull=PullConfig(directories=[str(co)])))
     g(co, "commit", "--allow-empty", "-m", "local")
     assert run_pull(st_txt)[0].ahead == 1
-    assert "1 unpushed" in buf(st_txt.stdout)
+    out_lines = buf(st_txt.stdout).splitlines()
+    assert out_lines[0].startswith("REPO")
+    assert "PULLED" in out_lines[0]
+    assert "AHEAD" in out_lines[0]
+    assert "ok" in out_lines[1]
+    assert out_lines[1].endswith("  1")
 
     g(seed, "commit", "--allow-empty", "-m", "diverge")
     g(seed, "push", "origin", "main")
@@ -139,14 +144,14 @@ def test_run_pull_skips_post_fetch_dirty_and_no_upstream(tmp_path: Path) -> None
 
     sr2 = ScriptedRunner(
         {"git"},
-        responses={
-            V2: [_v2(upstream=False), _v2(upstream=False)],
-            ("git", "fetch", "--prune"): [CommandResult("", "", 0)],
-        },
+        responses={V2: [_v2(upstream=False)]},
     )
     st2 = make_state(sr2, cfg)
     assert run_pull(st2)[0].no_upstream is True
-    assert "skipped (no upstream)" in buf(st2.stdout)
+    assert not any("fetch" in call for call in sr2.calls)
+    out2 = buf(st2.stdout)
+    assert "skipped" in out2
+    assert "no upstream" in out2
     assert run_pull(make_state(ScriptedRunner({"git"}), Config(pull=PullConfig(directories=[])))) == []
 
 
@@ -202,7 +207,12 @@ def test_status_operations_worktree_attention_and_errors(tmp_path: Path, monkeyp
 
     st_attn = make_state(sr, cfg)
     run_status(st_attn, needs_attention=True)
-    assert "ahead=1" in buf(st_attn.stdout)
+    attn_lines = buf(st_attn.stdout).splitlines()
+    assert attn_lines[0].startswith("REPO")
+    assert "AHEAD" in attn_lines[0]
+    assert "BEHIND" in attn_lines[0]
+    assert "ws/wt" in attn_lines[1]
+    assert "rebase" in attn_lines[1]
 
     (meta / "rebase-merge").rmdir()
     st_clean = make_state(sr, cfg)

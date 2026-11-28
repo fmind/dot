@@ -295,9 +295,6 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     hook_script = safe_dir / "hook.py"
     hook_script.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
     hook_script.chmod(0o755)
-    fake_py = safe_dir / "python3"
-    fake_py.write_text("#!/bin/sh\n", encoding="utf-8")
-    fake_py.chmod(0o777)
     hooks_json = tmp_path / ".gemini/config/hooks.json"
     hooks_json.write_text(
         json.dumps(
@@ -306,12 +303,8 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
                     "SessionStart": [
                         {"command": f"python3 {hook_script}"},
                         {"command": f"uv run --no-config --locked --script {hook_script} --arg"},
-                        {"command": f"uv run --no-config --no-project python3 {hook_script}"},
-                        {"command": f"uv run --no-config --no-project --with requests python3 {hook_script}"},
-                        {"command": f"uv run --project {safe_dir} python3 {hook_script}"},
-                        {"command": f"env -u FOO python3 -W ignore {hook_script}"},
                         {"command": f"SAFE_FLAG=1 python3 {hook_script}"},
-                        {"command": "python3 -I -m demo.hook"},
+                        {"command": "bf hook session-start"},
                         {"command": ["python3", str(hook_script)]},
                     ]
                 }
@@ -327,104 +320,55 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     bad_hook = system_module._inspect_agent("agy")  # noqa: SLF001
     assert bad_hook.status == "warn"
     assert "permissions too open" in bad_hook.details
-    assert "8 invalid, relative, missing, or writable" in bad_hook.details
+    assert "4 invalid, relative, missing, or writable" in bad_hook.details
     hook_script.chmod(0o755)
 
     writable_dir = tmp_path / ".local/share/writable-proj"
-    writable_dir.mkdir(parents=True, exist_ok=True)
+    nested_sub = writable_dir / "nested"
+    nested_sub.mkdir(parents=True, exist_ok=True)
     writable_dir.chmod(0o777)
-    hooks_json.write_text(
-        json.dumps({"demo": {"SessionStart": [{"command": f"uv run --project {writable_dir} python3 {hook_script}"}]}}),
-        encoding="utf-8",
-    )
-    hooks_json.chmod(0o600)
-    writable_proj_warn = system_module._inspect_agent("agy")  # noqa: SLF001
-    assert writable_proj_warn.status == "warn"
-    assert "1 invalid, relative, missing, or writable" in writable_proj_warn.details
-
-    # Script inside a writable parent directory and traversal ending in ".." or "/" fail closed.
+    nested_sub.chmod(0o755)
     script_in_writable = writable_dir / "owned.py"
     script_in_writable.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
     script_in_writable.chmod(0o755)
+    script_in_nested = nested_sub / "deep.py"
+    script_in_nested.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    script_in_nested.chmod(0o755)
     uid = os.getuid()
-    assert system_module._path_owned_and_unwritable(str(script_in_writable), uid, expect_dir=False) is False  # noqa: SLF001
-    assert system_module._path_owned_and_unwritable(f"{safe_dir}/..", uid, expect_dir=False) is False  # noqa: SLF001
-    assert system_module._path_owned_and_unwritable("/", uid, expect_dir=False) is False  # noqa: SLF001
-    assert system_module._path_owned_and_unwritable(f"{writable_dir}/sub/..", uid, expect_dir=True) is False  # noqa: SLF001
-    assert system_module._path_owned_and_unwritable(f"{safe_dir}/..", uid, expect_dir=True) is True  # noqa: SLF001
-
-    # Symlink hop owned by another UID fails closed even when target file is owned and 0755.
-    hook_link = safe_dir / "hook-link.py"
-    hook_link.symlink_to(hook_script)
-    real_lstat = Path.lstat
-    with monkeypatch.context() as mp:
-        mp.setattr(
-            Path,
-            "lstat",
-            lambda p: SimpleNamespace(st_uid=99999, st_mode=0o120777) if p == hook_link else real_lstat(p),
-        )
-        assert system_module._path_owned_and_unwritable(str(hook_link), uid, expect_dir=False) is False  # noqa: SLF001
+    assert system_module._is_safe_path(str(script_in_writable), uid) is False  # noqa: SLF001
+    assert system_module._is_safe_path(str(script_in_nested), uid) is False  # noqa: SLF001
 
     bypass_cmds: list[object] = [
         "./relative-hook.sh",
         "~otheruser/hook.py",
         "unclosed 'quote",
-        "python3 hook.py",
-        "python3 -m demo.hook",
-        "uv run --no-config --script hook.py",
-        "uv run --no-config -s hook.py",
-        f"uv run --locked --script {hook_script}",
-        f"uv run --no-project python3 {hook_script}",
-        f"uv run --no-config --script --with-editable ./evil {hook_script}",
-        "uv run --no-config --no-project --gui-script evil",
-        f"uv run --no-config --no-project --active python3 {hook_script}",
-        f"VIRTUAL_ENV=.venv uv run --no-config --no-project python3 {hook_script}",
-        "uv run hook.py",
-        f"uv run python3 {hook_script}",
-        f"uv run --project {safe_dir} hook.py",
-        f"uv run --with-editable {safe_dir} python3 {hook_script}",
-        f"uv run --no-config --no-project --python ./evil.sh python3 {hook_script}",
-        f"uv run --no-config --no-project -p {fake_py} python3 {hook_script}",
-        f"uv run --no-config --no-project --with evil-0.1-py3-none-any.whl python3 {hook_script}",
-        f"uv run --no-config --no-project --with evil.tar.gz[dev] python3 {hook_script}",
-        f"uv run --no-config --no-project --with evil.tar.bz2 python3 {hook_script}",
-        f"uv run --no-project --with requests python3 {hook_script}",
-        "uv tool run --from ./evil evil",
-        f"uv run --no-config --locked --script={tmp_path / 'missing.py'}",
-        f"uv run --project ./rel python3 {hook_script}",
-        f"uv run -C./rel python3 {hook_script}",
-        "uv -q run ./relative-hook.sh",
-        f"uv --directory ./rel run python3 {hook_script}",
-        "env -iS 'python3 -c import os'",
-        "env -- PYTHONPATH=. sh -c id",
-        f"env -C./evil={safe_dir} python3 {hook_script}",
-        f"env HOME=. zsh {hook_script}",
-        f"env XDG_CONFIG_HOME=. fish {hook_script}",
-        f"env BASH_ENV=./evil.sh bash {hook_script}",
-        f"env -iu FOO bash {hook_script}",
-        f"env ./python3 {hook_script}",
-        f"env {fake_py} {hook_script}",
-        "X=1 ./relative-hook.sh",
+        f"uv run --project {writable_dir} python3 {hook_script}",
+        f"uv run --script={tmp_path / 'missing.py'}",
+        "uv run --script=hook.py",
+        "uv run --script",
+        f"VIRTUAL_ENV=.venv python3 {hook_script}",
+        "evil/hook=1 bf hook",
+        "MY_PATH=./evil bf hook",
+        "env BASH_ENV=evil.sh bash /bin/true",
         "BASH_ENV=evil.sh bash /bin/true",
+        "python3 hook.py",
+        "python3.14 -c 'import os'",
+        "python3 -Sc'import os' /usr/bin/true",
+        "node --print='1' /usr/bin/true",
+        "perl -E'say 1' /usr/bin/true",
+        "sh hook.sh",
+        "bash -c 'uvx evil'",
+        '""',
+        "git -C./evil status",
+        "python3 ./evil://x",
+        "bf hook *.py",
         "python3 $HOME/hook.py",
-        "bash -c 'echo bad'",
-        "bash +e -c id",
-        "bash -O extglob -c id",
-        f"fish -C 'echo bad' {hook_script}",
-        "sh -m ./relative-hook.sh",
-        "python3 -uc 'import os' safe",
-        "node -e'process.exit(1)' safe",
-        "node -pe '1+1'",
-        "node --input-type module -e 1",
         f"eval {hook_script}",
         f"uvx {hook_script}",
-        f"(python3 {fake_py})",
         f"python3 {hook_script} arg;id",
-        f"foo#bar ; {fake_py}",
         f"true && {hook_script}",
         f"python3 {hook_script} $(id)",
         "",
-        "''",
         123,
     ]
     hooks_json.write_text(
@@ -546,14 +490,17 @@ def test_doctor_quiet_and_headroom_modes(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(system_module, "available_memory_bytes", lambda: 8 * 1024**3)
     res_def = CliRunner().invoke(app, ["doctor"])
     assert res_def.exit_code == 1
+    assert "GROUP" in res_def.stdout
     assert "tools (1)" in res_def.stdout
     assert "capability probes passed" in res_def.stdout
-    assert "✗ broken" in res_def.stdout
+    assert "broken" in res_def.stdout
+    assert "FAIL" in res_def.stdout
 
     res_qt = CliRunner().invoke(app, ["doctor", "-q"])
     assert res_qt.exit_code == 1
-    assert "FAIL · doctor:" in res_qt.stdout
-    assert "[tools] broken" in res_qt.stdout
+    assert "FAIL doctor:" in res_qt.stdout
+    assert "tools" in res_qt.stdout
+    assert "broken" in res_qt.stdout
 
     res_qj = CliRunner().invoke(app, ["doctor", "-q", "--json"])
     assert res_qj.exit_code == 1
@@ -566,7 +513,7 @@ def test_doctor_quiet_and_headroom_modes(tmp_path: Path, monkeypatch: pytest.Mon
     assert json.loads(res_pass.stdout)["scope"] == "headroom"
     txt_pass = CliRunner().invoke(app, ["doctor", "--headroom"])
     assert txt_pass.exit_code == 0
-    assert "PASS · headroom:" in txt_pass.stdout
+    assert "PASS headroom:" in txt_pass.stdout
 
     monkeypatch.setattr(system_module, "DOCTOR_TOOLS", ("git",))
     monkeypatch.setattr(
@@ -588,19 +535,19 @@ def test_doctor_quiet_and_headroom_modes(tmp_path: Path, monkeypatch: pytest.Mon
 
     res_hr_q_pass = CliRunner().invoke(app, ["doctor", "--headroom", "-q"])
     assert res_hr_q_pass.exit_code == 0
-    assert res_hr_q_pass.stdout.strip().startswith("PASS · headroom:")
+    assert res_hr_q_pass.stdout.strip().startswith("PASS headroom:")
     assert "GiB free" not in res_hr_q_pass.stdout
     assert "GiB available" not in res_hr_q_pass.stdout
 
     monkeypatch.setattr(system_module, "available_memory_bytes", lambda: 0)
     res_hr_q_fail = CliRunner().invoke(app, ["doctor", "--headroom", "-q"])
     assert res_hr_q_fail.exit_code == 1
-    assert "FAIL · headroom: memory" in res_hr_q_fail.stdout
+    assert "FAIL headroom: memory" in res_hr_q_fail.stdout
     assert "GiB free" not in res_hr_q_fail.stdout
 
     monkeypatch.setattr(shutil, "disk_usage", lambda _p: SimpleNamespace(free=1 * 1024**3))
     res_fail = CliRunner().invoke(app, ["doctor", "--headroom"])
     assert res_fail.exit_code == 1
-    assert "FAIL · headroom:" in res_fail.stdout
+    assert "FAIL headroom:" in res_fail.stdout
     bad = CliRunner().invoke(app, ["doctor", "--headroom", "--fix"])
     assert bad.exit_code == 2

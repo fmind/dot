@@ -1,27 +1,19 @@
 // Docs: https://zellij.dev/documentation/configuration
 
 default_shell "fish"
-// Agent shells launch background sessions under TERM=dumb; every Zellij pane is a 256-color PTY.
+// Ensure 256-color PTYs even when launched from TERM=dumb agent shells.
 env {
     TERM "xterm-256color"
 }
 theme "fmind"
-// Preselect Detach on Ctrl q so a reflex Enter never kills running agent sessions.
 on_quit "ask_detach"
-// Keep deeper scrollback for narrow multi-column panes on ultrawide displays.
 scroll_buffer_size 50000
-// Put stacked pane titles in a single row to preserve vertical space on wide displays.
 stacked_pane_list_orientation "horizontal"
-// mise upgrades Zellij often; skip the release-notes screen after each upgrade.
 show_release_notes false
-// Skip the floating startup-tips pane in new sessions.
 show_startup_tips false
-// Prevent mouse scrolling from implicitly entering and exiting Scroll mode.
 scroll_mode_sync false
-// Control nested SSH Zellij sessions automatically on focus without prompting.
 nested_session_handling "descend"
 
-// Rank sessions by matching directory, worktree, repository, and branch before recency.
 session_suggestions {
     match "directory" "git_branch"
     match "git_worktree" "git_branch"
@@ -31,11 +23,8 @@ session_suggestions {
     then "recent"
 }
 
-// Forward pane OSC 9/777/99 notifications to the host terminal (Ghostty) for OS popups.
 host_notification_protocol "auto"
 
-// Keep frame/tab attention markers, on-startup attention card, long-command
-// tracking, Inbox, and desktop notifications, while skipping global quiet-output noise.
 attention {
     startup_card "attention"
     idle_rule "watched"

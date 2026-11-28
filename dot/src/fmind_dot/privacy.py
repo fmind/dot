@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import signal
 import socket
 import stat
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import IO, TYPE_CHECKING, Any
 from fmind_dot.config import yaml_error_location
 from fmind_dot.errors import DotError
 from fmind_dot.process import CommandResult, Runner, diagnostic_line, run_parallel
-from fmind_dot.reporting import display_path, write_json
+from fmind_dot.reporting import display_path, style, use_color, write_json, write_table
 
 if TYPE_CHECKING:
     from fmind_dot.state import State
@@ -21,6 +22,8 @@ if TYPE_CHECKING:
 PRIVACY_SCHEMA = "dot.privacy/v1"
 _GIT_TIMEOUT_SECONDS = 30.0
 _PRIVACY_CONCURRENCY = 8
+_MAX_TEXT_BLOB_BYTES = 32 * 1024 * 1024
+_DRAIN_CHUNK_BYTES = 65536
 
 ALLOWED_EMAIL_DOMAINS = {
     "fmind.dev",
@@ -398,24 +401,22 @@ def _scan_blob_bytes(rel: str, raw: bytes, token_pat: re.Pattern[str] | None) ->
     return _scan_text(rel, text, token_pat)
 
 
-def _read_exact(stream: IO[bytes], count: int) -> bytes:
-    if count <= 0:
-        return b""
+def _read_exact(stream: IO[bytes], size: int) -> bytes | None:
     chunks: list[bytes] = []
-    remaining = count
+    remaining = size
     while remaining > 0:
         chunk = stream.read(remaining)
         if not chunk:
-            break
+            return None
         chunks.append(chunk)
         remaining -= len(chunk)
     return b"".join(chunks)
 
 
-def _drain_exact(stream: IO[bytes], count: int) -> bool:
-    remaining = count
+def _drain_exact(stream: IO[bytes], size: int) -> bool:
+    remaining = size
     while remaining > 0:
-        chunk = stream.read(min(65536, remaining))
+        chunk = stream.read(min(_DRAIN_CHUNK_BYTES, remaining))
         if not chunk:
             return False
         remaining -= len(chunk)
@@ -435,30 +436,44 @@ def _scan_batch_stream(
             findings.extend(f"{rel}: unreadable staged blob (missing)" for rel in rels)
             continue
         parts = header.split()
-        if len(parts) != 3 or not parts[2].isdigit():
+        if len(parts) != 3 or parts[1] != "blob" or not (parts[2].isascii() and parts[2].isdigit()):
             return [*findings, f"{rels[0]}: unreadable staged blob (unexpected git cat-file header)"]
         size = int(parts[2])
-        all_age = all(rel.endswith(".age") for rel in rels)
-        peek_len = min(size, 64 if all_age else 8192)
-        head = _read_exact(stream, peek_len)
-        if len(head) != peek_len:
-            return [*findings, f"{rels[0]}: unreadable staged blob (truncated git cat-file payload)"]
-        remaining = size - peek_len
-        if all_age or b"\x00" in head:
-            if not _drain_exact(stream, remaining) or _read_exact(stream, 1) != b"\n":
+        if all(rel.endswith(".age") for rel in rels):
+            head = _read_exact(stream, min(size, 64))
+            if head is None or not _drain_exact(stream, size - len(head)) or _read_exact(stream, 1) != b"\n":
                 return [*findings, f"{rels[0]}: unreadable staged blob (truncated git cat-file payload)"]
-            findings.extend(
-                f"{rel}: .age source is not age-encrypted ciphertext"
-                for rel in rels
-                if rel.endswith(".age") and not head[:64].startswith(_AGE_HEADERS_BYTES)
-            )
+            if not head.startswith(_AGE_HEADERS_BYTES):
+                findings.extend(f"{rel}: .age source is not age-encrypted ciphertext" for rel in rels)
             continue
-        tail = _read_exact(stream, remaining)
-        if len(tail) != remaining or _read_exact(stream, 1) != b"\n":
+        head = _read_exact(stream, min(size, 8192))
+        if head is None:
             return [*findings, f"{rels[0]}: unreadable staged blob (truncated git cat-file payload)"]
-        raw = head + tail
+        if b"\x00" in head and not any(rel.endswith(".age") for rel in rels):
+            if not _drain_exact(stream, size - len(head)) or _read_exact(stream, 1) != b"\n":
+                return [*findings, f"{rels[0]}: unreadable staged blob (truncated git cat-file payload)"]
+            continue
+        if size > _MAX_TEXT_BLOB_BYTES:
+            if not _drain_exact(stream, size - len(head)) or _read_exact(stream, 1) != b"\n":
+                return [*findings, f"{rels[0]}: unreadable staged blob (truncated git cat-file payload)"]
+            for rel in rels:
+                if rel.endswith(".age"):
+                    if not head[:64].startswith(_AGE_HEADERS_BYTES):
+                        findings.append(f"{rel}: .age source is not age-encrypted ciphertext")
+                elif b"\x00" not in head:
+                    findings.append(f"{rel}: staged text blob exceeds size limit")
+            continue
+        rest = _read_exact(stream, size - len(head))
+        if rest is None or _read_exact(stream, 1) != b"\n":
+            return [*findings, f"{rels[0]}: unreadable staged blob (truncated git cat-file payload)"]
+        raw = head + rest
         for rel in rels:
             findings.extend(_scan_blob_bytes(rel, raw, token_pat))
+    if stream.read(1):
+        return [
+            *findings,
+            f"{ordered_shas[-1][1][0]}: unreadable staged blob (unexpected trailing git cat-file output)",
+        ]
     return findings
 
 
@@ -473,17 +488,18 @@ def _scan_staged_blobs(
     ordered_shas = list(grouped.items())
     stdin = "".join(f"{sha}\n" for sha, _ in ordered_shas).encode("ascii")
     try:
-        findings, returncode, stderr_bytes = runner.stream_stdout(
+        findings, stderr_bytes, returncode = runner.stream_bytes(
             ["git", "-C", str(root), "cat-file", "--batch"],
-            lambda stdout: _scan_batch_stream(stdout, ordered_shas, token_pat),
+            lambda stream: _scan_batch_stream(stream, ordered_shas, token_pat),
             input_bytes=stdin,
+            env={"LC_ALL": "C"},
             timeout=_GIT_TIMEOUT_SECONDS,
         )
     except (DotError, OSError) as error:
         return [_git_error("cat-file --batch", error.__class__.__name__)]
-    if returncode != 0:
+    if returncode != 0 and not (returncode in (-signal.SIGPIPE, 141) and findings):
         detail = diagnostic_line(stderr_bytes.decode("utf-8", errors="replace")) or f"exit {returncode}"
-        return [_git_error("cat-file --batch", detail)]
+        return [*findings, _git_error("cat-file --batch", detail)]
     return findings
 
 
@@ -600,7 +616,11 @@ def _scan_root(
                 head = stream.read(8192)
                 if b"\x00" in head:
                     continue
-                raw = head + stream.read()
+                rest = stream.read(_MAX_TEXT_BLOB_BYTES - len(head) + 1)
+                if len(head) + len(rest) > _MAX_TEXT_BLOB_BYTES:
+                    findings.append(f"{rel}: file exceeds size limit")
+                    continue
+                raw = head + rest
         except OSError as error:
             findings.append(f"{rel}: unreadable file ({error.__class__.__name__})")
             continue
@@ -673,16 +693,35 @@ def _privacy(state: State, args: argparse.Namespace) -> None:
         shown = [entry for entry in results if not entry["passed"]] if args.quiet else results
         write_json(state.stdout, {"schema": PRIVACY_SCHEMA, "passed": passed, "targets": shown})
     else:
-        for entry in results:
-            shown_path = display_path(entry["path"])
-            if entry["passed"]:
-                if not args.quiet:
-                    state.stdout.write(f"✓ {shown_path}: no privacy findings\n")
-            else:
-                count = len(entry["findings"])
-                noun = "finding" if count == 1 else "findings"
-                state.stdout.write(f"✗ {shown_path}: {count} privacy {noun}\n")
+        shown = [entry for entry in results if not entry["passed"]] if args.quiet else results
+        if shown:
+            rows = [
+                (display_path(entry["path"]), "PASS" if entry["passed"] else "FAIL", str(len(entry["findings"])))
+                for entry in shown
+            ]
+
+            def _tone(_row_idx: int, col_idx: int, cell: str) -> str:
+                if col_idx == 0:
+                    return "bold"
+                if col_idx == 1:
+                    return "pass" if cell == "PASS" else "fail"
+                return "dim" if cell == "0" else "fail"
+
+            write_table(
+                state.stdout,
+                ("TARGET", "STATUS", "FINDINGS"),
+                rows,
+                right=(2,),
+                cell_style=_tone,
+                no_color=state.no_color,
+            )
+            color = use_color(state.stdout, no_color=state.no_color)
+            for entry in shown:
+                if entry["passed"]:
+                    continue
+                shown_path = display_path(entry["path"])
+                state.stdout.write(f"\n{style(shown_path, 'fail', enabled=color)}\n")
                 for finding in entry["findings"]:
-                    state.stdout.write(f"  - {finding}\n")
+                    state.stdout.write(f"  {finding}\n")
     if not passed:
         raise SystemExit(1)

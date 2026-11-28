@@ -275,7 +275,6 @@ class HarnessConfigTests(unittest.TestCase):
                     "ask": ["execute_url(example.com)"],
                     "deny": ["command(rm *)"],
                 },
-                "autoContinueOnMaxGeneratorInvocations": "AUTO_CONTINUE_ON_MAX_GENERATOR_INVOCATIONS_ENABLED",
                 "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_OFF",
             },
             "customState": {"keep": True},
@@ -283,7 +282,6 @@ class HarnessConfigTests(unittest.TestCase):
         rendered = self.render(template, json.dumps(original))
         data = json.loads(rendered)
         settings = data["userSettings"]
-        assert "autoContinueOnMaxGeneratorInvocations" not in settings
         assert settings["cliRemoteControlHostname"] == "fixture-host"
         assert settings["themeMode"] == "THEME_MODE_DARK"
         grants = settings["globalPermissionGrants"]
@@ -304,7 +302,6 @@ class HarnessConfigTests(unittest.TestCase):
         assert settings["artifactReviewMode"] == "ARTIFACT_REVIEW_MODE_TURBO"
         assert self.render(template, rendered) == rendered
         fresh = json.loads(self.render(template, ""))["userSettings"]
-        assert "autoContinueOnMaxGeneratorInvocations" not in fresh
         assert "cliRemoteControlHostname" not in fresh
         assert "themeMode" not in fresh
         assert fresh["globalPermissionGrants"] == {"allow": managed, "deny": expected_agy_denies}

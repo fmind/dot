@@ -44,13 +44,6 @@ class CommandResult:
     returncode: int
 
 
-@dataclass(frozen=True)
-class BytesResult:
-    stdout: bytes
-    stderr: bytes
-    returncode: int
-
-
 def _redact(text: str) -> str:
     redacted, position = [], 0
     for path in _PATH.finditer(text):
@@ -124,9 +117,6 @@ def terminate_process(process: subprocess.Popen[Any], *, group: bool = True, clo
                     process.kill()
 
 
-_terminate = terminate_process
-
-
 def _interrupt_on_sigterm(_signum: int, _frame: object) -> None:
     raise KeyboardInterrupt
 
@@ -161,9 +151,6 @@ def deferred_launch_interrupts() -> Generator[None]:
     finally:
         for sig in pending:
             signal.raise_signal(sig)
-
-
-_deferred_launch_interrupts = deferred_launch_interrupts
 
 
 @contextmanager
@@ -264,54 +251,6 @@ class Runner:
     def which(self, command: str) -> Path | None:
         return Path(resolved) if (resolved := shutil.which(command)) else None
 
-    def _run_raw(
-        self,
-        args: Sequence[str],
-        *,
-        cwd: Path | None = None,
-        input_data: str | bytes | None = None,
-        env: Mapping[str, str] | None = None,
-        timeout: float | None = None,
-        binary: bool = False,
-    ) -> tuple[Any, Any, int]:
-        if not args:
-            raise DotError("cannot run an empty command")
-        if self._cancelled.is_set():
-            raise DotError("operation cancelled")
-        process: subprocess.Popen[Any] | None = None
-        try:
-            with _deferred_launch_interrupts():
-                kwargs: dict[str, Any] = {} if binary else {"encoding": "utf-8", "errors": "replace"}
-                process = subprocess.Popen(  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
-                    list(args),
-                    cwd=cwd,
-                    env={**os.environ, **env} if env else None,
-                    stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    start_new_session=True,
-                    **kwargs,
-                )
-                with self._process_lock:
-                    self._processes.add(process)
-            if self._cancelled.is_set():
-                raise DotError("operation cancelled")
-            stdout, stderr = process.communicate(input_data, timeout=timeout)
-        except subprocess.TimeoutExpired as error:
-            if process is not None:
-                _terminate(process)
-            raise CommandTimeoutError(f"command timed out: {args[0]}") from error
-        except BaseException:
-            if process is not None:
-                _terminate(process)
-            raise
-        finally:
-            if process is not None:
-                with self._process_done:
-                    self._processes.discard(process)
-                    self._process_done.notify_all()
-        return stdout, stderr, process.returncode
-
     def run(
         self,
         args: Sequence[str],
@@ -322,166 +261,130 @@ class Runner:
         timeout: float | None = None,
         check: bool = True,
     ) -> CommandResult:
-        stdout, stderr, returncode = self._run_raw(
-            args, cwd=cwd, input_data=input_text, env=env, timeout=timeout, binary=False
-        )
-        if check and returncode != 0:
-            raise DotError(f"command failed ({returncode}): {args[0]}")
-        return CommandResult(stdout=stdout, stderr=stderr, returncode=returncode)
-
-    def run_bytes(
-        self,
-        args: Sequence[str],
-        *,
-        cwd: Path | None = None,
-        input_bytes: bytes | None = None,
-        timeout: float | None = None,
-        check: bool = True,
-    ) -> BytesResult:
-        stdout, stderr, returncode = self._run_raw(args, cwd=cwd, input_data=input_bytes, timeout=timeout, binary=True)
-        if check and returncode != 0:
-            raise DotError(f"command failed ({returncode}): {args[0]}")
-        return BytesResult(stdout=stdout, stderr=stderr, returncode=returncode)
-
-    def stream_stdout[T](
-        self,
-        args: Sequence[str],
-        handler: Callable[[IO[bytes]], T],
-        *,
-        cwd: Path | None = None,
-        input_bytes: bytes | None = None,
-        timeout: float | None = None,
-    ) -> tuple[T, int, bytes]:
-        """Run a command with an unlinked temp stdin file and stream raw stdout through ``handler``."""
         if not args:
             raise DotError("cannot run an empty command")
         if self._cancelled.is_set():
-            raise DotError("command cancelled")
-        done_lock = threading.Lock()
-        done = threading.Event()
-        timed_out = False
-        failed = False
+            raise DotError("operation cancelled")
+        process: subprocess.Popen[str] | None = None
+        try:
+            with deferred_launch_interrupts():
+                process = subprocess.Popen(  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
+                    list(args),
+                    cwd=cwd,
+                    env={**os.environ, **env} if env else None,
+                    stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    start_new_session=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+                with self._process_lock:
+                    self._processes.add(process)
+            if self._cancelled.is_set():
+                raise DotError("operation cancelled")
+            stdout, stderr = process.communicate(input_text, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            if process is not None:
+                terminate_process(process)
+            raise CommandTimeoutError(f"command timed out: {args[0]}") from error
+        except BaseException:
+            if process is not None:
+                terminate_process(process)
+            raise
+        finally:
+            if process is not None:
+                with self._process_done:
+                    self._processes.discard(process)
+                    self._process_done.notify_all()
+        if check and process.returncode != 0:
+            raise DotError(f"command failed ({process.returncode}): {args[0]}")
+        return CommandResult(stdout=stdout, stderr=stderr, returncode=process.returncode)
+
+    def stream_bytes[T](
+        self,
+        args: Sequence[str],
+        consumer: Callable[[IO[bytes]], T],
+        *,
+        cwd: Path | None = None,
+        input_bytes: bytes | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> tuple[T, bytes, int]:
+        """Run a command with binary stdout streamed to consumer, using temp files to avoid stdin/stderr pipe deadlocks."""
+        if not args:
+            raise DotError("cannot run an empty command")
+        if self._cancelled.is_set():
+            raise DotError("operation cancelled")
         process: subprocess.Popen[bytes] | None = None
         timer: threading.Timer | None = None
-        stderr_chunks: list[bytes] = []
-        stderr_thread: threading.Thread | None = None
-        deadline = time.monotonic() + timeout if timeout is not None else None
+        timed_out = False
         with ExitStack() as stack:
-            stdin_handle: IO[bytes] | int = subprocess.DEVNULL
+            stdin_arg: Any = subprocess.DEVNULL
             if input_bytes is not None:
-                tmp = stack.enter_context(tempfile.TemporaryFile())
-                tmp.write(input_bytes)
-                tmp.seek(0)
-                stdin_handle = tmp
+                stdin_file = stack.enter_context(tempfile.TemporaryFile())
+                stdin_file.write(input_bytes)
+                stdin_file.seek(0)
+                stdin_arg = stdin_file
+            stderr_file = stack.enter_context(tempfile.TemporaryFile())
             try:
-                with _deferred_launch_interrupts():
-                    process = subprocess.Popen(  # noqa: S603
+                with deferred_launch_interrupts():
+                    process = subprocess.Popen(  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
                         list(args),
                         cwd=cwd,
-                        stdin=stdin_handle,
+                        env={**os.environ, **env} if env else None,
+                        stdin=stdin_arg,
                         stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
+                        stderr=stderr_file,
                         start_new_session=True,
                     )
-                    with self._process_done:
-                        cancelled = self._cancelled.is_set()
-                        if not cancelled:
-                            self._processes.add(process)
-                if cancelled:
-                    raise DotError("command cancelled")
-                if process.stdout is None or process.stderr is None:
-                    raise DotError(f"pipe unavailable: {args[0]}")
-
-                def _drain_stderr(stream: IO[bytes]) -> None:
-                    kept = 0
-                    with suppress(OSError, ValueError):
-                        while chunk := stream.read(8192):
-                            if kept < 4096:
-                                piece = chunk[: 4096 - kept]
-                                stderr_chunks.append(piece)
-                                kept += len(piece)
-
-                stderr_thread = threading.Thread(target=_drain_stderr, args=(process.stderr,), daemon=True)
-                stderr_thread.start()
-
+                    with self._process_lock:
+                        self._processes.add(process)
+                if self._cancelled.is_set():
+                    raise DotError("operation cancelled")
                 if timeout is not None:
 
-                    def _on_timeout() -> None:
+                    def _expire(proc: subprocess.Popen[bytes] = process) -> None:
                         nonlocal timed_out
-                        with done_lock:
-                            if done.is_set() or (process is not None and process.returncode is not None):
-                                return
+                        if proc.poll() is None:
                             timed_out = True
-                            if process is not None:
-                                _signal(process, signal.SIGTERM)
-                        if process is not None and not done.wait(_TERMINATION_GRACE_SECONDS):
-                            with done_lock:
-                                if not done.is_set():
-                                    _signal(process, signal.SIGKILL)
+                            terminate_process(proc, close_streams=False)
 
-                    timer = threading.Timer(timeout, _on_timeout)
+                    timer = threading.Timer(timeout, _expire)
                     timer.daemon = True
                     timer.start()
-
-                value = handler(process.stdout)
-                # Close stdout immediately so early-returning handlers signal EPIPE instead of deadlocking.
-                with suppress(OSError):
-                    process.stdout.close()
-                remaining = max(0.0, deadline - time.monotonic()) if deadline is not None else None
-                process.wait(timeout=remaining)
-                with done_lock:
-                    done.set()
+                stdout = process.stdout
+                if stdout is None:
+                    raise DotError(f"missing stdout pipe: {args[0]}")
+                try:
+                    value = consumer(stdout)
+                finally:
+                    with suppress(OSError):
+                        stdout.close()
+                process.wait(timeout=timeout)
                 if timer is not None:
                     timer.cancel()
-                stderr_thread.join(timeout=2.0)
+                if timed_out:
+                    raise CommandTimeoutError(f"command timed out: {args[0]}")
             except subprocess.TimeoutExpired as error:
-                failed = True
-                raise CommandTimeoutError(f"command timed out after {timeout:g}s: {args[0]}") from error
-            except KeyboardInterrupt:
-                failed = True
-                raise
-            except Exception as error:
-                failed = True
-                with done_lock:
-                    done.set()
-                    did_timeout = timed_out
-                if did_timeout:
-                    raise CommandTimeoutError(f"command timed out after {timeout:g}s: {args[0]}") from error
+                if process is not None:
+                    terminate_process(process)
+                raise CommandTimeoutError(f"command timed out: {args[0]}") from error
+            except BaseException as error:
+                if process is not None:
+                    terminate_process(process)
+                if timed_out and not isinstance(error, (KeyboardInterrupt, SystemExit)):
+                    raise CommandTimeoutError(f"command timed out: {args[0]}") from error
                 raise
             finally:
-                with done_lock:
-                    done.set()
-                    did_timeout = timed_out
                 if timer is not None:
                     timer.cancel()
-                if process is not None:
-                    needs_cleanup = (
-                        process.returncode is None
-                        or failed
-                        or did_timeout
-                        or (stderr_thread is not None and stderr_thread.is_alive())
-                    )
-                    if needs_cleanup:
-                        _terminate(process, close_streams=False)
-                    if process.stdout is not None:
-                        with suppress(OSError):
-                            process.stdout.close()
-                if stderr_thread is not None:
-                    stderr_thread.join(timeout=2.0)
-                if (
-                    process is not None
-                    and process.stderr is not None
-                    and (stderr_thread is None or not stderr_thread.is_alive())
-                ):
-                    with suppress(OSError):
-                        process.stderr.close()
                 if process is not None:
                     with self._process_done:
                         self._processes.discard(process)
                         self._process_done.notify_all()
-            if did_timeout:
-                raise CommandTimeoutError(f"command timed out after {timeout:g}s: {args[0]}")
-            return value, process.returncode, b"".join(stderr_chunks)
+            stderr_file.seek(0)
+            return value, stderr_file.read(), process.returncode
 
     def interactive(
         self,
@@ -509,7 +412,7 @@ class Runner:
         with nullcontext() if detached else _deferred_interrupts():
             process: subprocess.Popen[str] | None = None
             try:
-                with _deferred_launch_interrupts():
+                with deferred_launch_interrupts():
                     process = subprocess.Popen(  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
                         list(args),
                         cwd=cwd,
@@ -527,7 +430,7 @@ class Runner:
                 code = process.wait()
             except BaseException:
                 if process is not None:
-                    _terminate(process, group=detached)
+                    terminate_process(process, group=detached)
                 raise
             if code == -signal.SIGINT:
                 raise KeyboardInterrupt

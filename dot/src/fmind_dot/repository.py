@@ -3,6 +3,7 @@
 import argparse
 import stat
 from collections.abc import Sequence
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from time import monotonic
@@ -10,13 +11,13 @@ from time import monotonic
 from fmind_dot.config import expand_path
 from fmind_dot.errors import DotError, NotGitWorkTreeError
 from fmind_dot.process import CommandResult, diagnostic_line, run_parallel
-from fmind_dot.reporting import write_json
+from fmind_dot.reporting import status_line, write_json, write_table
 from fmind_dot.state import State, require_tools
 
 _STATUS_BRANCH = ("--no-optional-locks", "status", "--porcelain=v2", "--branch")
 _PULL_TIMEOUT_SECONDS = 120.0
 _STATUS_TIMEOUT_SECONDS = 30.0
-_PULL_CONCURRENCY = 8
+_PULL_CONCURRENCY = 16
 _GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
 _OPS = (
     ("rebase-merge", "rebase"),
@@ -97,6 +98,10 @@ def git_root(state: State, cwd: Path | None = None) -> Path:
     return Path(output)
 
 
+def _repo_sort_key(path: Path) -> tuple[str, str, str]:
+    return (path.parent.name.casefold(), path.name.casefold(), str(path))
+
+
 def find_git_repositories(state: State, paths: Sequence[Path] = ()) -> list[Path]:
     """Resolve explicit repositories or direct children of configured workspaces."""
     if paths:
@@ -106,7 +111,7 @@ def find_git_repositories(state: State, paths: Sequence[Path] = ()) -> list[Path
             list(paths),
             _PULL_CONCURRENCY,
         )
-        return sorted(set(resolved))
+        return sorted(set(resolved), key=_repo_sort_key)
     repositories: set[Path] = set()
     for configured in state.config.pull.directories:
         root = expand_path(configured).resolve()
@@ -128,7 +133,7 @@ def find_git_repositories(state: State, paths: Sequence[Path] = ()) -> list[Path
                 continue
             except OSError as error:
                 raise DotError(f"failed to inspect repository {path}: {error}") from error
-    return sorted(repositories)
+    return sorted(repositories, key=_repo_sort_key)
 
 
 def _branch_status(state: State, path: Path, deadline: float) -> tuple[str, bool, str, int, int]:
@@ -169,9 +174,11 @@ def _branch_status(state: State, path: Path, deadline: float) -> tuple[str, bool
 def _pull_repository(state: State, path: Path) -> RepoResult:
     branch, dirty = "", False
     try:
-        branch, dirty, *_ = _branch_status(state, path, monotonic() + _STATUS_TIMEOUT_SECONDS)
+        branch, dirty, upstream, *_ = _branch_status(state, path, monotonic() + _STATUS_TIMEOUT_SECONDS)
         if dirty:
             return RepoResult(path=path, branch=branch, dirty=True, skipped="dirty worktree")
+        if not upstream:
+            return RepoResult(path=path, branch=branch, no_upstream=True)
         _fetch(state, path, monotonic() + _PULL_TIMEOUT_SECONDS)
         local_deadline = monotonic() + _STATUS_TIMEOUT_SECONDS
         branch, dirty, upstream, ahead, behind = _branch_status(state, path, local_deadline)
@@ -196,9 +203,14 @@ def _pull_repository(state: State, path: Path) -> RepoResult:
 def run_pull(state: State, *, paths: Sequence[Path] = (), as_json: bool = False) -> list[RepoResult]:
     """Fetch and fast-forward configured repositories concurrently."""
     require_tools(state, [["git"]])
-    results = run_parallel(
-        state.runner, lambda p: _pull_repository(state, p), find_git_repositories(state, paths), _PULL_CONCURRENCY
+    repos = find_git_repositories(state, paths)
+    progress = (
+        status_line(state.stderr, f"Pulling {len(repos)} repositories...", no_color=state.no_color)
+        if not as_json and repos
+        else nullcontext()
     )
+    with progress:
+        results = run_parallel(state.runner, lambda p: _pull_repository(state, p), repos, _PULL_CONCURRENCY)
     if as_json:
         repos = [asdict(r) | {"path": str(r.path)} for r in results]
         write_json(
@@ -211,20 +223,52 @@ def run_pull(state: State, *, paths: Sequence[Path] = (), as_json: bool = False)
     if not results:
         state.stdout.write("No git repositories found in configured pull directories.\n")
         return []
+    rows: list[tuple[str, str, str, str, str, str]] = []
     failures = 0
     for item in results:
-        flags = (" [dirty]" if item.dirty else "") + (" [no upstream]" if item.no_upstream else "")
-        state.stdout.write(f"▶ {item.path.parent.name}/{item.path.name} [{item.branch or 'error'}]{flags}\n")
+        repo = f"{item.path.parent.name}/{item.path.name}"
         if item.error:
             failures += 1
-            state.stdout.write(f"  ✗ Pull failed: {item.error}\n")
+            status, detail = "error", item.error
         elif item.skipped or item.no_upstream:
-            state.stdout.write(f"  ∅ skipped ({item.skipped or 'no upstream'})\n")
+            status, detail = "skipped", item.skipped or "no upstream"
         else:
-            detail = f"pulled {item.commits} commit(s)" if item.commits else "up to date"
-            state.stdout.write(f"  ✓ Pull successful ({detail})\n")
-            if item.ahead:
-                state.stdout.write(f"  ↑ {item.ahead} unpushed\n")
+            status, detail = "ok", ""
+        rows.append((repo, item.branch or "-", status, str(item.commits), str(item.ahead), detail))
+
+    def _pull_tone(row_idx: int, col_idx: int, cell: str) -> str:
+        if col_idx == 0:
+            return "bold"
+        if col_idx == 1:
+            return "dim" if cell == "-" else "accent"
+        if col_idx == 2:
+            return {"ok": "pass", "skipped": "warn", "error": "fail"}.get(cell, "")
+        if col_idx == 3:
+            return "dim" if cell == "0" else "pass"
+        if col_idx == 4:
+            return "dim" if cell == "0" else "accent"
+        return "fail" if rows[row_idx][2] == "error" else "dim"
+
+    if any(row[5] for row in rows):
+        write_table(
+            state.stdout,
+            ("REPO", "BRANCH", "RESULT", "PULLED", "AHEAD", "DETAIL"),
+            rows,
+            right=(3, 4),
+            cell_style=_pull_tone,
+            no_color=state.no_color,
+            clip=True,
+        )
+    else:
+        write_table(
+            state.stdout,
+            ("REPO", "BRANCH", "RESULT", "PULLED", "AHEAD"),
+            [row[:5] for row in rows],
+            right=(3, 4),
+            cell_style=_pull_tone,
+            no_color=state.no_color,
+            clip=True,
+        )
     if failures:
         raise DotError(f"failed to pull {failures} repositories")
     return results
@@ -288,7 +332,13 @@ def run_status(
     needs_attention: bool = False,
     fetch: bool = False,
 ) -> list[RepositoryStatus]:
-    status = gather_status(state, paths, fetch=fetch)
+    progress = (
+        status_line(state.stderr, "Fetching repositories...", no_color=state.no_color)
+        if fetch and not as_json
+        else nullcontext()
+    )
+    with progress:
+        status = gather_status(state, paths, fetch=fetch)
     failed = any(item.error for item in status)
     visible = [item for item in status if not needs_attention or item.needs_attention]
     if as_json:
@@ -308,23 +358,57 @@ def run_status(
             },
         )
     else:
-        lines = ["Git Repositories\n"]
         if not status:
-            lines.append("  No repositories found in configured pull directories.\n")
+            state.stdout.write("No repositories found in configured pull directories.\n")
         elif needs_attention and not visible:
-            lines.append(f"  ✓ All {len(status)} repositories are clean and in sync.\n")
-        if not fetch:
-            lines.append("  Upstream counts use cached refs; pass --fetch to refresh.\n")
-        for item in visible:
-            dirty = " [dirty]" if item.dirty else ""
-            tracking = (
-                "" if item.error else f" ahead={item.ahead} behind={item.behind}" if item.upstream else " [no upstream]"
-            )
-            op = f" {item.operation}" if item.operation else ""
-            lines.append(f"  ▶ {item.parent}/{item.name} [{item.branch or 'error'}]{dirty}{tracking}{op}\n")
-            if item.error:
-                lines.append(f"    ✗ {item.error}\n")
-        state.stdout.writelines(lines)
+            state.stdout.write(f"All {len(status)} repositories are clean and in sync.\n")
+        else:
+            rows: list[tuple[str, str, str, str, str, str]] = []
+            for item in visible:
+                repo = f"{item.parent}/{item.name}"
+                state_lbl = "error" if item.error else "dirty" if item.dirty else "clean"
+                ahead = "-" if item.error or not item.upstream else str(item.ahead)
+                behind = "-" if item.error or not item.upstream else str(item.behind)
+                notes = (
+                    [item.error]
+                    if item.error
+                    else [n for n in ("" if item.upstream else "no upstream", item.operation) if n]
+                )
+                rows.append((repo, item.branch or "-", state_lbl, ahead, behind, "; ".join(notes)))
+
+            def _status_tone(row_idx: int, col_idx: int, cell: str) -> str:
+                if col_idx == 0:
+                    return "bold"
+                if col_idx == 1:
+                    return "dim" if cell == "-" else "accent"
+                if col_idx == 2:
+                    return {"clean": "pass", "dirty": "warn", "error": "fail"}.get(cell, "")
+                if col_idx == 3:
+                    return "dim" if cell in {"0", "-"} else "accent"
+                if col_idx == 4:
+                    return "dim" if cell in {"0", "-"} else "warn"
+                return "fail" if rows[row_idx][2] == "error" else "warn"
+
+            if any(row[5] for row in rows):
+                write_table(
+                    state.stdout,
+                    ("REPO", "BRANCH", "STATE", "AHEAD", "BEHIND", "NOTES"),
+                    rows,
+                    right=(3, 4),
+                    cell_style=_status_tone,
+                    no_color=state.no_color,
+                    clip=True,
+                )
+            else:
+                write_table(
+                    state.stdout,
+                    ("REPO", "BRANCH", "STATE", "AHEAD", "BEHIND"),
+                    [row[:5] for row in rows],
+                    right=(3, 4),
+                    cell_style=_status_tone,
+                    no_color=state.no_color,
+                    clip=True,
+                )
     if failed:
         raise DotError("repository inspection is incomplete")
     return status

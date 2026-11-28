@@ -204,17 +204,18 @@ def test_every_copy_of_the_mise_version_agrees() -> None:
             if step.get("uses", "").startswith("jdx/mise-action@"):
                 relative = path.relative_to(ROOT)
                 copies[f"{relative}:runs:{index}"] = str(step.get("with", {}).get("version"))
-    for template in (
-        "skills/python/references/foundation/templates",
-        "skills/infra-as-code/templates",
-        "skills/docs/references/site/templates",
+    for template_file in (
+        "skills/mise/templates/repo-core.toml",
+        "skills/python/references/foundation/templates/mise.toml",
+        "skills/infra-as-code/templates/mise.toml",
+        "skills/docs/references/site/templates/mise.toml",
     ):
-        config = tomllib.loads((ROOT / template / "mise.toml").read_text(encoding="utf-8"))
-        copies[f"{template}/mise.toml"] = str(config.get("min_version"))
+        config = tomllib.loads((ROOT / template_file).read_text(encoding="utf-8"))
+        copies[template_file] = str(config.get("min_version"))
         settings = config.get("settings", {})
-        assert settings.get("lockfile") is True, template
-        assert settings.get("lockfile_platforms") == ["linux-arm64", "linux-x64", "macos-arm64"], template
-        assert settings.get("minimum_release_age") == "0d", template
+        assert settings.get("lockfile") is True, template_file
+        assert settings.get("lockfile_platforms") == ["linux-arm64", "linux-x64", "macos-arm64"], template_file
+        assert settings.get("minimum_release_age") == "0d", template_file
     readme = re.search(r"requires mise ([0-9.]+[0-9])", (ROOT / "README.md").read_text(encoding="utf-8"))
     assert readme is not None
     copies["README.md"] = readme.group(1)

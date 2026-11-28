@@ -34,8 +34,7 @@
 
 [core]
     autocrlf = input
-    # Open nvim only on a terminal: agent shells have none, so a commit without -m or a
-    # merge/rebase --continue keeps git's prepared message instead of hanging on nvim.
+    # Open nvim only on a terminal so non-interactive agent commits never hang.
     editor = "f() { if [ -t 0 ] && [ -t 1 ]; then exec nvim \"$@\"; fi; }; f"
     pager = delta --paging=never
 
@@ -62,10 +61,7 @@
 [difftool]
     prompt = false
 
-# Neovim 0.12's built-in difftool: `git dt [<rev>]` opens every changed file side by side with
-# a quickfix list. It opens the directories explicitly because with `-d` Snacks Explorer claims
-# the directory buffers first. Git sets LOCAL and REMOTE as shell variables only, so the prefix
-# exports them and the paths never word-split. nvim-tty fails fast in agent shells without a terminal.
+# Open side-by-side directory diffs in Neovim's built-in difftool (TTY only).
 [difftool "nvim"]
     cmd = {{ printf "LOCAL=\"$LOCAL\" REMOTE=\"$REMOTE\" %s -c \"packadd nvim.difftool\" -c \"lua require('difftool').open(vim.env.LOCAL, vim.env.REMOTE)\"" (joinPath .chezmoi.homeDir ".local/bin/nvim-tty" | shellQuote) | quote }}
 
@@ -124,10 +120,7 @@
 {{- $signingKey := joinPath .chezmoi.homeDir ".ssh/id_ed25519_signing" }}
 {{- if stat $signingKey }}
 
-# Sign commits and annotated tags with this machine's own SSH key (README: Commit signing);
-# a machine without the key commits unsigned. The key has no passphrase so agent shells sign
-# unattended. forceSignAnnotated signs `git tag NAME -m MSG` but leaves plain tags plain;
-# an explicit -a opts out of signing.
+# Sign commits and annotated tags with this host's passphraseless SSH key when present.
 [commit]
     gpgSign = true
 
@@ -141,16 +134,12 @@
     signingKey = {{ $signingKey | quote }}
 {{- end }}
 
-# Colours only, fetched from one pinned github.com/fmind/theme commit by .chezmoiexternal.toml.tmpl.
-# Included after [delta] so the theme owns syntax-theme and the diff styles while [delta] above
-# keeps the behaviour settings.
+# Theme colors from fmind/theme (loaded after [delta] behavior settings).
 [include]
     path = {{ joinPath .chezmoi.homeDir ".config/git/theme.gitconfig" | quote }}
     path = {{ joinPath .chezmoi.homeDir ".config/git/colors.gitconfig" | quote }}
 
-# Personal checkouts and this public source always commit with the personal address, even
-# where user.email is a work address; machine-local configuration below still wins.
-# Git resolves symlinks in a "~/" pattern (macOS /var, linked homes) but not in an absolute one.
+# Always use personal email in personal checkouts and this source tree (`~/` resolves symlinks).
 {{- $source := printf "%s/" .chezmoi.sourceDir }}
 {{- if hasPrefix (printf "%s/" .chezmoi.homeDir) $source }}{{ $source = printf "~/%s" (trimPrefix (printf "%s/" .chezmoi.homeDir) $source) }}{{ end }}
 {{- range list $source "~/fmind/" }}

@@ -4,16 +4,13 @@ from __future__ import annotations
 
 import argparse
 import ast
-import contextlib
 import os
 import re
-import shutil
 import stat
-import subprocess
 import sys
 import unicodedata
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -40,17 +37,6 @@ _SUPAGENT_REF = re.compile(r"\bfmind-review-[a-z0-9-]+\b")
 _TASK_GUIDES_HEADING = re.compile(r"^## Task guides\b", re.MULTILINE)
 _DOT_SOURCE_PREFIX = "github.com/fmind/dot/tree/main/"
 _SCRIPT_MIN_PY = (3, 10)
-_GIT_ENV_STRIP = frozenset(
-    {
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_COMMON_DIR",
-        "GIT_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_PREFIX",
-        "GIT_WORK_TREE",
-    }
-)
 FRONTMATTER_FIELDS = {
     "allowed-tools",
     "compatibility",
@@ -435,126 +421,6 @@ def _metadata_findings(relative: str, metadata: Any, *, expected_dir: str | None
     return findings
 
 
-def _git_output(root: Path, *args: str) -> str | None:
-    if (git := shutil.which("git")) is None:
-        return None
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_STRIP}
-    try:
-        res = subprocess.run(  # noqa: S603
-            [git, "-C", str(root), *args], capture_output=True, text=True, check=False, env=env, timeout=15
-        )
-    except OSError, subprocess.SubprocessError:
-        return None
-    return res.stdout.strip() if res.returncode == 0 else None
-
-
-def _skill_dir_for_rel(rel_path: str) -> str | None:
-    parts = Path(rel_path).parts
-    if len(parts) >= 3 and parts[0] == "skills":
-        return f"skills/{parts[1]}"
-    if len(parts) >= 4 and parts[0] == ".agents" and parts[1] == "skills":
-        return f".agents/skills/{parts[2]}"
-    return None
-
-
-def _git_batch_show(root: Path, specs: Sequence[str]) -> dict[str, str]:
-    if not specs or (git := shutil.which("git")) is None:
-        return {}
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_STRIP}
-    stdin = "".join(f"{spec}\n" for spec in specs).encode("utf-8")
-    try:
-        res = subprocess.run(  # noqa: S603
-            [git, "-C", str(root), "cat-file", "--batch"],
-            input=stdin,
-            capture_output=True,
-            check=False,
-            env=env,
-            timeout=15,
-        )
-    except OSError, subprocess.SubprocessError:
-        return {}
-    if res.returncode != 0:
-        return {}
-    data, pos, out = res.stdout, 0, {}
-    for spec in specs:
-        nl = data.find(b"\n", pos)
-        if nl == -1:
-            break
-        header = data[pos:nl].decode("utf-8", errors="replace")
-        pos = nl + 1
-        if header.endswith(" missing"):
-            continue
-        parts = header.split()
-        if len(parts) != 3 or not parts[2].isdigit():
-            break
-        size = int(parts[2])
-        end = pos + size
-        if end >= len(data) or data[end : end + 1] != b"\n":
-            break
-        with contextlib.suppress(UnicodeDecodeError):
-            out[spec] = data[pos:end].decode("utf-8")
-        pos = end + 1
-    return out
-
-
-def _stale_updated_findings(root: Path, discovered: Sequence[tuple[str, Path]]) -> list[str]:
-    """Flag skills modified since the latest v* tag whose metadata.updated was not bumped."""
-    if not (root / ".git").exists():
-        return []
-    base_tag = _git_output(root, "describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD")
-    if not base_tag:
-        if os.environ.get("CI") and _git_output(root, "rev-parse", "--is-shallow-repository") == "true":
-            return ["skills: cannot verify metadata.updated freshness on a shallow CI clone (set fetch-depth: 0)"]
-        return []
-    diff_since_tag = (
-        _git_output(root, "-c", "core.quotePath=false", "diff", "--name-only", base_tag) or ""
-    ).splitlines()
-    untracked = (
-        _git_output(root, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard") or ""
-    ).splitlines()
-    touched = {d for p in (*diff_since_tag, *untracked) if (d := _skill_dir_for_rel(p))}
-    if not touched:
-        return []
-    dirty_since_head = (
-        _git_output(root, "-c", "core.quotePath=false", "diff", "--name-only", "HEAD") or ""
-    ).splitlines()
-    dirty_dirs = {d for p in (*dirty_since_head, *untracked) if (d := _skill_dir_for_rel(p))}
-    today = datetime.now().astimezone().date().isoformat()
-    touched_skills = [
-        (rel_dir, _relative(root, skill_path), skill_path)
-        for _, skill_path in discovered
-        if (rel_dir := _relative(root, skill_path.parent)) in touched
-    ]
-    base_texts = _git_batch_show(root, [f"{base_tag}:{rel_skill}" for _, rel_skill, _ in touched_skills])
-    findings: list[str] = []
-    for rel_dir, rel_skill, skill_path in touched_skills:
-        base_text = base_texts.get(f"{base_tag}:{rel_skill}")
-        if base_text is None:
-            continue
-        try:
-            base_meta, _ = cb.parse_frontmatter(base_text, rel_skill)
-            cur_meta, _ = cb.parse_frontmatter(skill_path.read_text(encoding="utf-8"), rel_skill)
-        except DotError, OSError, UnicodeDecodeError:
-            continue
-        base_upd = (
-            (base_meta.get("metadata") or {}).get("updated") if isinstance(base_meta.get("metadata"), dict) else None
-        )
-        cur_upd = (
-            (cur_meta.get("metadata") or {}).get("updated") if isinstance(cur_meta.get("metadata"), dict) else None
-        )
-        base_dt, cur_dt = _parse_iso_date(base_upd), _parse_iso_date(cur_upd)
-        if base_dt is None or cur_dt is None or cur_dt > base_dt:
-            continue
-        change_date = (
-            today
-            if rel_dir in dirty_dirs
-            else (_git_output(root, "log", "-1", "--format=%cs", f"{base_tag}..HEAD", "--", rel_dir) or "")
-        )
-        if change_date > base_dt.isoformat():
-            findings.append(f"{rel_skill}: metadata.updated ({cur_upd!r}) must be bumped after edits since {base_tag}")
-    return findings
-
-
 def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[str] | None = None) -> list[str]:
     rel = _relative(root, path)
     meta, body, findings = _frontmatter(path, root)
@@ -597,7 +463,6 @@ def _repository_check(root: Path) -> tuple[list[str], int]:
     valid_supagents = _supagent_names(root)
     for name, path in sorted(discovered):
         findings.extend(_skill_findings(root, name, path, valid_supagents=valid_supagents))
-    findings.extend(_stale_updated_findings(root, sorted(discovered)))
     try:
         context = cb.context_report(root, source=root)
         for scope, b in context["budgets"].items():

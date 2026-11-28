@@ -6,11 +6,7 @@ return {
       -- Keep mise/project tools ahead of Mason, including previously installed copies.
       opts.PATH = "append"
       if type(opts.ensure_installed) == "table" then
-        -- dprint replaces the Markdown formatters (formatting.lua) and linters (linting.lua).
-        -- Mason's sqlfluff venv symlinks an exact Python patch that breaks on mise upgrades;
-        -- projects pin dialect-configured sqlfluff themselves.
-        -- The global mise config provides stylua outside projects (tflint and opentofu are
-        -- project-pinned): an inactive mise shim counts as executable, so Mason skips it anyway.
+        -- dprint owns Markdown; projects pin their own SQL/IaC linters.
         local unused = { ["markdownlint-cli2"] = true, ["markdown-toc"] = true, ["sqlfluff"] = true }
         opts.ensure_installed = vim.tbl_filter(function(tool)
           return not unused[tool] and vim.fn.executable(tool) == 0

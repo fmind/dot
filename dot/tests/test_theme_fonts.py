@@ -101,7 +101,7 @@ def test_theme_pin_rewrites_revision_and_checksums() -> None:
 
 def test_theme_prefetch_downloads_distinct_urls_concurrently(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(theme_pin, "COPIED", {"dot_config/starship.toml": ("themes/starship/fmind.toml", ())})
-    monkeypatch.setattr(theme_pin, "RAW_COPIES", {"skills/draft/fmind.typ": "themes/typst/fmind.typ"})
+    monkeypatch.setattr(theme_pin, "RAW_COPIES", {"skills/write/fmind.typ": "themes/typst/fmind.typ"})
     template = '{{ $base := "https://raw.githubusercontent.com/fmind/theme/' + "a" * 40 + '" }}\n'
     for path in ("themes/fish/fmind.fish", "themes/starship/fmind.toml"):
         template += (
@@ -157,10 +157,10 @@ def test_stale_copies_detects_changed_and_missing_theme_keys(monkeypatch: pytest
 
 
 def test_stale_raw_copies_detects_changed_typst_file() -> None:
-    expected = (ROOT / "skills/draft/references/typst-deck/templates/fmind.typ").read_bytes()
+    expected = (ROOT / "skills/write/references/typst-deck/templates/fmind.typ").read_bytes()
     assert theme_pin.stale_raw_copies("b" * 40, lambda _url: expected) == []
     assert theme_pin.stale_raw_copies("b" * 40, lambda _url: b"stale") == [
-        "skills/draft/references/typst-deck/templates/fmind.typ: differs from themes/typst/fmind.typ"
+        "skills/write/references/typst-deck/templates/fmind.typ: differs from themes/typst/fmind.typ"
     ]
 
 
@@ -192,7 +192,9 @@ def test_theme_pin_handles_fetch_limits_resolution_and_main_failures(
         theme_pin.resolve_head()
 
     monkeypatch.setattr(
-        theme_pin.urllib.request, "urlopen", lambda *_a, **_kw: io.BytesIO(b"x" * (theme_pin.MAX_BYTES + 1))
+        theme_pin._OPENER,  # noqa: SLF001
+        "open",
+        lambda *_a, **_kw: io.BytesIO(b"x" * (theme_pin.MAX_BYTES + 1)),
     )
     with pytest.raises(ValueError, match="exceeds"):
         theme_pin.fetch("https://example.test/theme")
@@ -212,7 +214,7 @@ def test_theme_pin_handles_fetch_limits_resolution_and_main_failures(
     assert "Cannot pin fmind/theme: upstream timeout" in capsys.readouterr().err
 
     # fetch happy path, pin missing ENTRY, parse YAML, invalid --revision exit 2, stale copies, and clean update/no-op
-    monkeypatch.setattr(theme_pin.urllib.request, "urlopen", lambda *_a, **_kw: io.BytesIO(b"hello-theme"))
+    monkeypatch.setattr(theme_pin._OPENER, "open", lambda *_a, **_kw: io.BytesIO(b"hello-theme"))  # noqa: SLF001
     assert theme_pin.fetch("https://example.test/theme") == b"hello-theme"
 
     base_only = '{{ $base := "https://raw.githubusercontent.com/fmind/theme/' + "a" * 40 + '" }}\n'
@@ -250,106 +252,79 @@ def test_theme_pin_handles_fetch_limits_resolution_and_main_failures(
     assert ext_file.read_text(encoding="utf-8") == pinned_text
 
 
-def test_keepalive_fetcher_handles_404_redirects_oversize_and_proxies(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_fetch_retries_transient_errors_and_rejects_404_and_truncated_reads(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import urllib.error
+    import urllib.request
+
     class FakeResp:
-        def __init__(self, status: int, body: bytes = b"", *, length: int | None = 0) -> None:
-            self.status = status
+        def __init__(self, body: bytes, *, length: int | None = 0) -> None:
             self._body = body
             self.length = length
+            self.closed = False
 
         def read(self, amt: int | None = None) -> bytes:
             return self._body if amt is None else self._body[:amt]
 
-    class FakeConn:
-        def __init__(self, responses: list[FakeResp]) -> None:
-            self._responses = responses
-            self.requests = 0
-            self.closed = False
+        def __enter__(self) -> FakeResp:
+            return self
 
-        def request(self, *_a: object, **_kw: object) -> None:
-            self.requests += 1
-
-        def getresponse(self) -> FakeResp:
-            return self._responses.pop(0)
-
-        def close(self) -> None:
+        def __exit__(self, *_a: object) -> None:
             self.closed = True
 
-    # Non-retryable 404 fails on the first attempt without retrying and is caught cleanly by main() (_PIN_ERRORS).
-    conn_404 = FakeConn([FakeResp(404)])
-    pool = theme_pin._KeepAliveFetcher()  # noqa: SLF001
-    monkeypatch.setattr(pool, "_connection", lambda _h, _p: conn_404)
-    with pytest.raises(theme_pin._NonRetryableHTTPError, match="HTTP 404"):  # noqa: SLF001
-        pool("https://example.test/missing")
-    assert conn_404.requests == 1
+    monkeypatch.setattr(theme_pin.time, "sleep", lambda _s: None)
 
-    sha = "d" * 40
-    (tmp_path / ".chezmoiexternal.toml.tmpl").write_text("", encoding="utf-8")
-    with monkeypatch.context() as mp:
-        mp.setattr(theme_pin, "ROOT", tmp_path)
-        mp.setattr("sys.argv", ["theme_pin", "--revision", sha])
-        mp.setattr(
-            theme_pin,
-            "prefetch",
-            lambda *_a: (_ for _ in ()).throw(theme_pin._NonRetryableHTTPError("HTTP 404 for https://example.test/x")),  # noqa: SLF001
-        )
-        assert theme_pin.main() == 1
-        assert "Cannot pin fmind/theme: HTTP 404" in capsys.readouterr().err
+    # Non-retryable 404 fails on the first attempt without retrying and closes its stream.
+    calls = 0
+    err_404_fp = io.BytesIO(b"not found")
 
-    # Truncated Content-Length (resp.length > 0 after read) raises IncompleteRead and retries instead of corrupting SHA-256.
-    conn_trunc = FakeConn([FakeResp(200, b"partial", length=10), FakeResp(200, b"complete", length=0)])
-    pool_trunc = theme_pin._KeepAliveFetcher()  # noqa: SLF001
-    monkeypatch.setattr(pool_trunc, "_connection", lambda _h, _p: conn_trunc)
-    monkeypatch.setattr(pool_trunc, "_sleep", lambda _attempt: None)
-    assert pool_trunc("https://example.test/trunc") == b"complete"
-    assert conn_trunc.requests == 2
+    def fail_404(url: str, timeout: int = 30) -> FakeResp:
+        nonlocal calls
+        del timeout
+        calls += 1
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, err_404_fp)  # ty: ignore[invalid-argument-type]
 
-    # Oversize 200 resets the keep-alive socket before raising.
-    resets: list[tuple[str, int | None]] = []
-    conn_big = FakeConn([FakeResp(200, b"x" * (theme_pin.MAX_BYTES + 1))])
-    pool_big = theme_pin._KeepAliveFetcher()  # noqa: SLF001
-    monkeypatch.setattr(pool_big, "_connection", lambda _h, _p: conn_big)
-    monkeypatch.setattr(pool_big, "_reset", lambda h, p: resets.append((h, p)))
-    with pytest.raises(ValueError, match="exceeds"):
-        pool_big("https://example.test/big")
-    assert resets == [("example.test", None)]
+    monkeypatch.setattr(theme_pin._OPENER, "open", fail_404)  # noqa: SLF001
+    with pytest.raises(urllib.error.HTTPError):
+        theme_pin.fetch("https://example.test/missing")
+    assert calls == 1
+    assert err_404_fp.closed
 
-    # 302 redirect delegates to fetch() outside the retry loop (no 3x amplification on fetch failure).
-    conn_redir = FakeConn([FakeResp(302)])
-    pool_redir = theme_pin._KeepAliveFetcher()  # noqa: SLF001
-    monkeypatch.setattr(pool_redir, "_connection", lambda _h, _p: conn_redir)
-    fetch_calls = 0
+    # Truncated Content-Length and transient 503 retry cleanly and close every response stream.
+    err_503_fp = io.BytesIO(b"busy")
+    resp_partial = FakeResp(b"partial", length=10)
+    resp_complete = FakeResp(b"complete", length=0)
+    responses: list[FakeResp | Exception] = [
+        urllib.error.HTTPError("https://example.test/trunc", 503, "Busy", {}, err_503_fp),  # ty: ignore[invalid-argument-type]
+        resp_partial,
+        resp_complete,
+    ]
 
-    def failing_fetch(_url: str) -> bytes:
-        nonlocal fetch_calls
-        fetch_calls += 1
-        raise OSError("redirect target failed")
+    def next_resp(*_a: object, **_kw: object) -> FakeResp:
+        item = responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
 
-    monkeypatch.setattr(theme_pin, "fetch", failing_fetch)
-    with pytest.raises(OSError, match="redirect target failed"):
-        pool_redir("https://example.test/redir")
-    assert conn_redir.requests == 1
-    assert fetch_calls == 1
+    monkeypatch.setattr(theme_pin._OPENER, "open", next_resp)  # noqa: SLF001
+    assert theme_pin.fetch("https://example.test/trunc") == b"complete"
+    assert responses == []
+    assert err_503_fp.closed
+    assert resp_partial.closed
+    assert resp_complete.closed
 
-    # Proxy configuration bypasses raw HTTPSConnection pool and uses urllib fetch().
-    monkeypatch.setattr(theme_pin.urllib.request, "getproxies", lambda: {"https": "http://proxy.example.test:8080"})
-    monkeypatch.setattr(theme_pin, "COPIED", {})
-    monkeypatch.setattr(theme_pin, "RAW_COPIES", {})
-    tmpl = (
-        '{{ $base := "https://raw.githubusercontent.com/fmind/theme/'
-        + "a" * 40
-        + '" }}\n["t"]\n    type = "file"\n    url = "{{ $base }}/DESIGN.md"\n'
-        + f'    checksum.sha256 = "{"0" * 64}"\n'
-    )
-    proxy_urls: list[str] = []
-
-    def proxy_fetch(url: str) -> bytes:
-        proxy_urls.append(url)
-        return b"proxied"
-
-    monkeypatch.setattr(theme_pin, "fetch", proxy_fetch)
-    cached = theme_pin.prefetch("b" * 40, tmpl, theme_pin.fetch)
-    assert len(proxy_urls) == 1
-    assert cached(proxy_urls[0]) == b"proxied"
+    # Non-https URLs, credentials in URLs, and https->http redirects are rejected.
+    with pytest.raises(ValueError, match="must use https"):
+        theme_pin.fetch("http://example.test/plain")
+    with pytest.raises(ValueError, match="must use https"):
+        theme_pin.fetch("https://user@example.test/plain")
+    with pytest.raises(ValueError, match="must use https"):
+        theme_pin.fetch("https://" + "user" + ":" + "tok" + "@example.test/plain")
+    handler = theme_pin._HttpsRedirectHandler()  # noqa: SLF001
+    req = urllib.request.Request("https://example.test/start")
+    with pytest.raises(ValueError, match="must use https"):
+        handler.redirect_request(req, io.BytesIO(), 302, "Found", {}, "http://example.test/downgrade")
+    redir = handler.redirect_request(req, io.BytesIO(), 302, "Found", {}, "https://example.test/next")
+    assert redir is not None
+    assert redir.full_url == "https://example.test/next"

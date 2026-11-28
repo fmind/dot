@@ -19,6 +19,7 @@ class State:
     """Lazily load configuration so diagnostic/config commands work cleanly."""
 
     config_argument: Path | None = None
+    no_color: bool = False
     runner: Runner = field(default_factory=Runner)
     stdin: IO[str] = field(default_factory=lambda: sys.stdin)
     stdout: IO[str] = field(default_factory=lambda: sys.stdout)

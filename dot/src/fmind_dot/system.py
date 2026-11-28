@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -29,7 +30,7 @@ from fmind_dot.auth_probes import (
 from fmind_dot.config import expand_path, policy
 from fmind_dot.errors import CommandTimeoutError, DotError, UsageError
 from fmind_dot.process import CommandResult, run_parallel
-from fmind_dot.reporting import diagnostic_report, write_json
+from fmind_dot.reporting import diagnostic_report, status_line, style, use_color, write_json, write_table
 from fmind_dot.state import State
 
 _GIB = 1024**3
@@ -52,15 +53,6 @@ _AGY_AGENTS_JSON = "~/.gemini/config/agents.json"
 _AGY_RULES_JSON = "~/.gemini/config/rules.json"
 _AGY_HOOKS_JSON = "~/.gemini/config/hooks.json"
 
-_DOCTOR_GROUPS = (
-    ("auth", "CLI Authentication"),
-    ("secrets", "Secrets & Encryption"),
-    ("docker", "System Services"),
-    ("resources", "System Resources"),
-    ("tools", "CLI Tools"),
-    ("install", "Install Freshness"),
-    ("agents", "Agent Harnesses"),
-)
 PACKAGE_DIRECTORY = Path(__file__).resolve().parent
 DOCTOR_TOOLS: tuple[str, ...] = tuple(policy()["doctor_tools"])
 
@@ -227,122 +219,38 @@ def _same_file(path: Path, target: Path) -> bool:
 
 _SKILL_PATH_KEYS = frozenset({"path", "paths", "inherits", "directories", "dirs", "entries"})
 _MANIFEST_IGNORED_KEYS = frozenset({"$schema", "include_only", "exclude"})
-_SHELL_WRAPPERS = frozenset({"sh", "bash", "zsh"})
-_INTERPRETER_WRAPPERS = frozenset({"sh", "bash", "zsh", "fish", "node", "python", "python3"})
 _DISALLOWED_HOOK_BINARIES = frozenset(
     {
         ".",
-        "builtin",
+        "bash",
         "command",
+        "dash",
+        "env",
         "eval",
         "exec",
+        "fish",
+        "ksh",
         "nice",
         "nohup",
         "npx",
         "pipx",
+        "sh",
         "source",
         "stdbuf",
         "timeout",
         "uvx",
-        "xargs",
+        "zsh",
     }
 )
-_DANGEROUS_HOOK_ENV = frozenset(
-    {
-        "BASH_ENV",
-        "CDPATH",
-        "CONDA_PREFIX",
-        "ENV",
-        "FPATH",
-        "GIT_CONFIG_GLOBAL",
-        "GIT_CONFIG_PARAMETERS",
-        "GIT_EXEC_PATH",
-        "GIT_SSH_COMMAND",
-        "GLOBIGNORE",
-        "HOME",
-        "IFS",
-        "NODE_OPTIONS",
-        "NODE_PATH",
-        "PATH",
-        "PERL5OPT",
-        "RUBYOPT",
-        "SHELLOPTS",
-        "VIRTUAL_ENV",
-        "XDG_CONFIG_HOME",
-        "ZDOTDIR",
-    }
+_DANGEROUS_HOOK_ENV = frozenset({"BASH_ENV", "ENV", "HOME", "NODE_OPTIONS", "PATH", "VIRTUAL_ENV", "XDG_CONFIG_HOME"})
+_DANGEROUS_HOOK_ENV_PREFIXES = ("DYLD_", "LD_", "PYTHON", "UV_")
+_SHELL_OP_CHARS = frozenset({";", "&", "|", "<", ">", "(", ")", "{", "}", "*", "?", "["})
+_HOOK_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_HOOK_PATH_FLAGS = frozenset({"--script", "--project", "--file", "--config", "--directory", "-C", "-f"})
+_HOOK_INTERPRETER_RE = re.compile(
+    r"^(?:python(?:\d+(?:\.\d+)*)?|node(?:\d+)?|ruby(?:\d+(?:\.\d+)*)?|perl(?:\d+)?|bun|deno)$"
 )
-_DANGEROUS_HOOK_ENV_PREFIXES = ("BASH_FUNC_", "DYLD_", "LD_", "PYTHON", "UV_")
-_ENV_BOOL_FLAGS = frozenset({"-i", "--ignore-environment", "-0", "--null"})
-_UV_SCRIPT_FLAGS = frozenset({"-s", "--script", "--gui-script"})
-_UV_SAFE_BOOL_FLAGS = frozenset(
-    {
-        "-q",
-        "--quiet",
-        "-v",
-        "--verbose",
-        "--isolated",
-        "--locked",
-        "--frozen",
-        "--offline",
-        "--no-sync",
-        "--no-project",
-        "--no-config",
-        "--no-dev",
-        "--no-editable",
-        "--no-cache",
-        "--managed-python",
-        "--no-managed-python",
-        "--no-python-downloads",
-        "--no-env-file",
-        "--exact",
-        "--all-extras",
-        "--all-groups",
-        "--all-packages",
-        "--refresh",
-    }
-)
-_UV_ISOLATING_DIR_FLAGS = frozenset({"--project", "--directory", "-C"})
-_UV_DIR_FLAGS = _UV_ISOLATING_DIR_FLAGS | {"--with-editable"}
-_UV_FILE_FLAGS = frozenset({"--with-requirements", "--env-file", "--config-file"})
-_UV_OTHER_VALUE_FLAGS = frozenset(
-    {"-p", "--python", "-w", "--with", "--group", "--only-group", "--extra", "--package", "--color"}
-)
-_UV_VALUE_FLAGS = _UV_DIR_FLAGS | _UV_FILE_FLAGS | _UV_OTHER_VALUE_FLAGS
-_UV_PEP508_RE = re.compile(
-    r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[[A-Za-z0-9,._-]+\])?"
-    r"(?:[<>=!~]=?[A-Za-z0-9.*+_!-]+(?:,[<>=!~]=?[A-Za-z0-9.*+_!-]+)*)?$"
-)
-_UV_ARCHIVE_SUFFIXES = (
-    ".whl",
-    ".zip",
-    ".egg",
-    ".tar",
-    ".tgz",
-    ".tbz",
-    ".tbz2",
-    ".txz",
-    ".tzst",
-    ".tlz",
-    ".tar.gz",
-    ".tar.bz2",
-    ".tar.xz",
-    ".tar.zst",
-    ".tar.lz",
-    ".tar.lzma",
-)
-_MAX_SYMLINK_HOPS = 40
-_PY_BOOL_FLAGS = frozenset("BEIOPqSsuv")
-_PY_VALUE_FLAGS = frozenset({"-W", "-X"})
-_PY_MODULE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
-_ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_SH_BOOL_FLAGS = frozenset("abefhknpuvx")
-_SH_SAFE_OPTS = frozenset({"errexit", "noglob", "nounset", "pipefail", "verbose", "xtrace"})
-_FISH_SAFE_FLAGS = frozenset({"-N", "--no-config", "-P", "--private"})
-_NODE_SAFE_FLAGS = frozenset(
-    {"--no-warnings", "--no-deprecation", "--trace-warnings", "--enable-source-maps", "--experimental-strip-types"}
-)
-_SHELL_OP_CHARS = frozenset({";", "&", "|", "<", ">", "(", ")"})
+_HOOK_INLINE_SHORT = frozenset({"c", "e", "E", "p"})
 _MAX_AGY_JSON_BYTES = 1024 * 1024
 
 
@@ -421,366 +329,128 @@ def _load_agy_json(path: Path, label: str, expected_types: type | tuple[type, ..
     return parsed, issues
 
 
-def _parse_hook_command(cmd: object) -> list[str] | None:
-    """Parse a hook command string or argv list; fail closed on shell operators, expansions, or invalid shapes."""
-    if isinstance(cmd, list):
-        return list(cmd) if cmd and all(isinstance(t, str) for t in cmd) else None
-    if not isinstance(cmd, str) or not cmd.strip():
-        return None
-    if any(seq in cmd for seq in ("\n", "\r", "`", "$")):
-        return None
-    try:
-        lexer = shlex.shlex(cmd, posix=True, punctuation_chars=True)
-        lexer.commenters = ""
-        lexed = list(lexer)
-        if any(
-            (tok and tok[0] in _SHELL_OP_CHARS and set(tok) <= _SHELL_OP_CHARS) or tok in {"{", "}"} for tok in lexed
-        ):
-            return None
-        return shlex.split(cmd)
-    except ValueError:
-        return None
-
-
-def _is_abs_or_home(value: str) -> bool:
-    return value.startswith(("/", "~/")) or value == "~"
-
-
-def _is_safe_env_assignment(token: str) -> bool:
-    var = token.partition("=")[0]
-    upper = var.upper()
-    return (
-        bool(_ENV_VAR_RE.fullmatch(var))
-        and upper not in _DANGEROUS_HOOK_ENV
-        and not upper.startswith(_DANGEROUS_HOOK_ENV_PREFIXES)
-    )
-
-
-def _consume_uv_flag(
-    tokens: list[str], idx: int, *, allow_script: bool
-) -> tuple[int, bool, str | None, str | None, bool, bool] | None:
-    """Parse one allowlisted `uv` flag.
-
-    Returns ``(next_idx, script_mode, file_path, dir_path, isolates_project, isolates_config)`` or ``None``.
-    """
-    arg = tokens[idx]
-    if allow_script and arg in _UV_SCRIPT_FLAGS:
-        return idx + 1, True, None, None, True, False
-    if arg in _UV_SAFE_BOOL_FLAGS:
-        return idx + 1, False, None, None, arg == "--no-project", arg == "--no-config"
-    if arg.startswith("-C") and len(arg) > 2:
-        flag, val, next_idx = "-C", arg[2:], idx + 1
-    elif "=" in arg:
-        flag, _, val = arg.partition("=")
-        next_idx = idx + 1
-    elif arg in _UV_VALUE_FLAGS:
-        if idx + 1 >= len(tokens):
-            return None
-        flag, val, next_idx = arg, tokens[idx + 1], idx + 2
-    else:
-        return None
-    if not val:
-        return None
-    if flag in _UV_DIR_FLAGS:
-        isolates = flag in _UV_ISOLATING_DIR_FLAGS
-        return (next_idx, False, None, val, isolates, isolates) if _is_abs_or_home(val) else None
-    if flag in _UV_FILE_FLAGS:
-        return (next_idx, False, val, None, False, flag == "--config-file") if _is_abs_or_home(val) else None
-    if flag in {"-p", "--python"}:
-        if _is_abs_or_home(val):
-            return next_idx, False, val, None, False, False
-        if "/" in val or "\\" in val or val.startswith("."):
-            return None
-        return next_idx, False, None, None, False, False
-    if flag in {"-w", "--with"}:
-        if not _UV_PEP508_RE.fullmatch(val):
-            return None
-        base_pkg = re.split(r"[\[<>=!~]", val, maxsplit=1)[0].lower()
-        if base_pkg.endswith(_UV_ARCHIVE_SUFFIXES):
-            return None
-        return next_idx, False, None, None, False, False
-    if flag in _UV_OTHER_VALUE_FLAGS:
-        return next_idx, False, None, None, False, False
-    return None
-
-
-def _consume_env_wrapper(tokens: list[str], idx: int, file_targets: list[str], dir_targets: list[str]) -> int | None:
-    tok = tokens[idx]
-    if _is_abs_or_home(tok):
-        file_targets.append(tok)
-    elif "/" in tok or tok.startswith("."):
-        return None
-    idx += 1
-    options_done = False
-    while idx < len(tokens):
-        arg = tokens[idx]
-        if not options_done:
-            if arg == "--":
-                options_done = True
-                idx += 1
-                continue
-            if arg in _ENV_BOOL_FLAGS:
-                idx += 1
-                continue
-            if arg in {"-u", "--unset"}:
-                if idx + 1 >= len(tokens) or not tokens[idx + 1]:
-                    return None
-                idx += 2
-                continue
-            if arg.startswith("--unset="):
-                if not arg.partition("=")[2]:
-                    return None
-                idx += 1
-                continue
-            if arg in {"-C", "--chdir"}:
-                if idx + 1 >= len(tokens) or not _is_abs_or_home(tokens[idx + 1]):
-                    return None
-                dir_targets.append(tokens[idx + 1])
-                idx += 2
-                continue
-            if arg.startswith(("--chdir=", "-C")):
-                val = arg.partition("=")[2] if arg.startswith("--chdir=") else arg[2:]
-                if not _is_abs_or_home(val):
-                    return None
-                dir_targets.append(val)
-                idx += 1
-                continue
-            if arg.startswith(("-", "+")):
-                return None
-        if "=" in arg:
-            options_done = True
-            if not _is_safe_env_assignment(arg):
-                return None
-            idx += 1
-            continue
-        break
-    return idx
-
-
-def _consume_uv_wrapper(
-    tokens: list[str], idx: int, file_targets: list[str], dir_targets: list[str]
-) -> tuple[int, bool] | None:
-    tok = tokens[idx]
-    if _is_abs_or_home(tok):
-        file_targets.append(tok)
-    elif "/" in tok or tok.startswith("."):
-        return None
-    idx += 1
-    isolated = False
-    script_mode = False
-    config_isolated = False
-    while idx < len(tokens) and tokens[idx].startswith(("-", "+")):
-        parsed = _consume_uv_flag(tokens, idx, allow_script=False)
-        if parsed is None:
-            return None
-        idx, _, file_path, dir_path, flag_isolates, flag_cfg = parsed
-        if file_path is not None:
-            file_targets.append(file_path)
-        if dir_path is not None:
-            dir_targets.append(dir_path)
-        isolated = isolated or flag_isolates
-        config_isolated = config_isolated or flag_cfg
-    if idx >= len(tokens) or tokens[idx] != "run":
-        return None
-    idx += 1
-    while idx < len(tokens) and tokens[idx].startswith(("-", "+")):
-        if tokens[idx] == "--":
-            idx += 1
-            break
-        parsed = _consume_uv_flag(tokens, idx, allow_script=True)
-        if parsed is None:
-            return None
-        idx, flag_script, file_path, dir_path, flag_isolates, flag_cfg = parsed
-        if file_path is not None:
-            file_targets.append(file_path)
-        if dir_path is not None:
-            dir_targets.append(dir_path)
-        script_mode = script_mode or flag_script
-        isolated = isolated or flag_isolates
-        config_isolated = config_isolated or flag_cfg
-    if not config_isolated:
-        return None
-    if script_mode:
-        if idx >= len(tokens) or not _is_abs_or_home(tokens[idx]):
-            return None
-        file_targets.append(tokens[idx])
-        return idx + 1, True
-    if not isolated:
-        return None
-    return idx, False
-
-
-def _consume_interpreter(tokens: list[str], idx: int, base: str, file_targets: list[str]) -> bool:
-    tok = tokens[idx]
-    if _is_abs_or_home(tok):
-        file_targets.append(tok)
-    elif "/" in tok or tok.startswith("."):
-        return False
-    is_python = base in {"python", "python3"} or base.startswith("python3.")
-    isolated_sys_path = False
-    idx += 1
-    while idx < len(tokens) and tokens[idx].startswith(("-", "+")):
-        arg = tokens[idx]
-        if arg == "--":
-            idx += 1
-            break
-        if is_python:
-            if arg == "-m" or (arg.startswith("-m") and len(arg) > 2):
-                if not isolated_sys_path:
-                    return False
-                if arg == "-m":
-                    if idx + 1 >= len(tokens):
-                        return False
-                    mod = tokens[idx + 1]
-                else:
-                    mod = arg[2:]
-                return _PY_MODULE_RE.fullmatch(mod) is not None
-            if arg in _PY_VALUE_FLAGS:
-                if idx + 1 >= len(tokens):
-                    return False
-                idx += 2
-            elif len(arg) > 2 and arg[:2] in _PY_VALUE_FLAGS:
-                idx += 1
-            elif len(arg) >= 2 and arg[0] == "-" and not arg.startswith("--") and set(arg[1:]) <= _PY_BOOL_FLAGS:
-                if "I" in arg[1:] or "P" in arg[1:]:
-                    isolated_sys_path = True
-                idx += 1
-            else:
-                return False
-        elif base in _SHELL_WRAPPERS:
-            if arg == "-o":
-                if idx + 1 >= len(tokens) or tokens[idx + 1] not in _SH_SAFE_OPTS:
-                    return False
-                idx += 2
-            elif len(arg) >= 2 and arg[0] == "-" and not arg.startswith("--") and set(arg[1:]) <= _SH_BOOL_FLAGS:
-                idx += 1
-            else:
-                return False
-        elif base == "fish":
-            if arg not in _FISH_SAFE_FLAGS:
-                return False
-            idx += 1
-        elif arg in _NODE_SAFE_FLAGS:
-            idx += 1
-        else:
-            return False
-    if idx >= len(tokens) or not _is_abs_or_home(tokens[idx]):
-        return False
-    file_targets.append(tokens[idx])
-    return True
-
-
-def _hook_target_paths(tokens: list[str]) -> tuple[list[str], list[str], bool]:
-    """Return local executable/script files and directory targets to verify plus whether the command is invalid."""
-    if not tokens or not tokens[0]:
-        return [], [], True
-    file_targets: list[str] = []
-    dir_targets: list[str] = []
-    idx = 0
-    done = False
-    after_uv_run = False
-    while idx < len(tokens):
-        tok = tokens[idx]
-        if not tok:
-            return [], [], True
-        if not after_uv_run and "=" in tok and not tok.startswith(("-", "+", "/", "~", ".")):
-            if not _is_safe_env_assignment(tok):
-                return [], [], True
-            idx += 1
-            continue
-        base = Path(tok).name
-        if base == "env":
-            next_idx = _consume_env_wrapper(tokens, idx, file_targets, dir_targets)
-            if next_idx is None:
-                return [], [], True
-            idx = next_idx
-            continue
-        if base == "uv":
-            uv_res = _consume_uv_wrapper(tokens, idx, file_targets, dir_targets)
-            if uv_res is None:
-                return [], [], True
-            idx, done = uv_res
-            if done:
-                break
-            after_uv_run = True
-            continue
-        if base in _INTERPRETER_WRAPPERS or base.startswith("python3."):
-            if not _consume_interpreter(tokens, idx, base, file_targets):
-                return [], [], True
-            done = True
-            break
-        if tok.startswith(("-", "+")) or "=" in tok or base in _DISALLOWED_HOOK_BINARIES:
-            return [], [], True
-        if _is_abs_or_home(tok):
-            file_targets.append(tok)
-        elif "/" in tok or tok.startswith(".") or (after_uv_run and "." in tok):
-            return [], [], True
-        done = True
-        break
-    if not done:
-        return [], [], True
-    return file_targets, dir_targets, False
-
-
-def _dir_trusted(info: os.stat_result, uid: int, *, allow_root_sticky: bool) -> bool:
+def _is_safe_dir(info: os.stat_result, uid: int) -> bool:
     if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid):
         return False
-    if stat.S_IMODE(info.st_mode) & 0o022 == 0:
-        return True
-    return allow_root_sticky and info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX)
+    return stat.S_IMODE(info.st_mode) & 0o022 == 0 or (info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX))
 
 
-def _path_owned_and_unwritable(raw: str, uid: int, *, expect_dir: bool) -> bool:
+def _is_safe_path(raw: str, uid: int) -> bool:
+    if not (raw.startswith(("/", "~/")) or raw == "~"):
+        return False
     path = expand_path(raw)
-    if not path.is_absolute():
+    if ".." in path.parts:
         return False
     try:
-        root_info = Path("/").lstat()
-        if not _dir_trusted(root_info, uid, allow_root_sticky=True):
-            return False
-        cur = Path("/")
-        remaining = list(path.parts[1:])
-        hops = 0
-        while remaining:
-            part = remaining.pop(0)
-            if not part or part == ".":
-                continue
-            if part == "..":
-                cur = cur.parent
-                continue
-            candidate = cur / part
-            linfo = candidate.lstat()
-            if linfo.st_uid not in (0, uid):
-                return False
+        cur = Path(path.anchor)
+        for part in path.parts[1:]:
+            cur /= part
+            linfo = cur.lstat()
             if stat.S_ISLNK(linfo.st_mode):
-                hops += 1
-                if hops > _MAX_SYMLINK_HOPS:
+                if linfo.st_uid not in (0, uid):
                     return False
-                target = candidate.readlink()
-                if target.is_absolute():
-                    cur = Path("/")
-                    remaining = [*target.parts[1:], *remaining]
-                else:
-                    remaining = [*target.parts, *remaining]
-                continue
-            if remaining and not _dir_trusted(linfo, uid, allow_root_sticky=True):
+            elif cur != path and not _is_safe_dir(linfo, uid):
                 return False
-            cur = candidate
-        # Validate the resolved final target unconditionally (handles "/", trailing "..", and symlink targets ending in "."/"..").
-        final_info = cur.lstat()
-        mode_ok = stat.S_ISDIR(final_info.st_mode) if expect_dir else stat.S_ISREG(final_info.st_mode)
-        if not (mode_ok and final_info.st_uid in (0, uid) and stat.S_IMODE(final_info.st_mode) & 0o022 == 0):
+        resolved = path.resolve(strict=True)
+        info = resolved.stat()
+        if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
             return False
-        # Immediate parent of the final target must never be group/world-writable, even with sticky bit.
-        parent = cur.parent
-        if parent != cur and not _dir_trusted(parent.lstat(), uid, allow_root_sticky=False):
+        if info.st_uid not in (0, uid) or stat.S_IMODE(info.st_mode) & 0o022 != 0:
             return False
-        for ancestor in parent.parents:
-            if not _dir_trusted(ancestor.lstat(), uid, allow_root_sticky=True):
+        for parent in resolved.parents:
+            if not _is_safe_dir(parent.stat(), uid):
                 return False
     except OSError:
         return False
     return True
+
+
+def _looks_like_path(value: str) -> bool:
+    return value.startswith(("~", "/")) or "/" in value or value in {".", ".."}
+
+
+def _is_safe_hook_command(cmd: object, uid: int) -> bool:
+    """Validate a global hook command: no shell operators, dangerous env overrides, relative paths, or writable targets."""
+    if isinstance(cmd, list):
+        tokens = list(cmd) if cmd and all(isinstance(t, str) and t for t in cmd) else None
+    elif isinstance(cmd, str) and cmd.strip() and not any(ch in cmd for ch in ("\n", "\r", "`", "$")):
+        if any(ch in cmd for ch in _SHELL_OP_CHARS):
+            return False
+        try:
+            tokens = shlex.split(cmd)
+        except ValueError:
+            return False
+    else:
+        return False
+    if not tokens or not all(tokens):
+        return False
+    idx = 0
+    while idx < len(tokens) and "=" in tokens[idx]:
+        name, _, val = tokens[idx].partition("=")
+        if not _HOOK_ENV_NAME.fullmatch(name):
+            break
+        upper = name.upper()
+        if upper in _DANGEROUS_HOOK_ENV or upper.startswith(_DANGEROUS_HOOK_ENV_PREFIXES):
+            return False
+        if _looks_like_path(val) and not _is_safe_path(val, uid):
+            return False
+        idx += 1
+    if idx >= len(tokens):
+        return False
+    head = tokens[idx]
+    if head.startswith(("-", "+")) or Path(head).name in _DISALLOWED_HOOK_BINARIES:
+        return False
+    if _looks_like_path(head) and not _is_safe_path(head, uid):
+        return False
+    is_interp = bool(_HOOK_INTERPRETER_RE.fullmatch(Path(head).name))
+    expect_path, interp_arg_seen, skip_module = False, False, False
+    for tok in tokens[idx + 1 :]:
+        if expect_path:
+            if not _is_safe_path(tok, uid):
+                return False
+            expect_path = False
+            continue
+        if skip_module:
+            skip_module, interp_arg_seen = False, True
+            continue
+        if tok.startswith("-"):
+            if is_interp and not interp_arg_seen:
+                if tok in {"--eval", "--print"} or tok.startswith(("--eval=", "--print=")):
+                    return False
+                if not tok.startswith("--") and any(ch in _HOOK_INLINE_SHORT for ch in tok[1:]):
+                    return False
+                if tok == "-m":
+                    skip_module = True
+                    continue
+                if tok.startswith("-m"):
+                    interp_arg_seen = True
+                    continue
+            if tok in _HOOK_PATH_FLAGS:
+                expect_path = True
+                continue
+            if tok.startswith(("-C", "-f")) and len(tok) > 2:
+                if not _is_safe_path(tok[2:], uid):
+                    return False
+                continue
+            if "=" in tok:
+                flag, _, val = tok.partition("=")
+                if flag in _HOOK_PATH_FLAGS:
+                    if not _is_safe_path(val, uid):
+                        return False
+                elif (
+                    not val.startswith(("http://", "https://"))
+                    and _looks_like_path(val)
+                    and not _is_safe_path(val, uid)
+                ):
+                    return False
+            continue
+        if is_interp and not interp_arg_seen:
+            interp_arg_seen = True
+            if not _is_safe_path(tok, uid):
+                return False
+        elif not tok.startswith(("http://", "https://")) and _looks_like_path(tok) and not _is_safe_path(tok, uid):
+            return False
+    return not (expect_path or skip_module)
 
 
 def _inspect_agy_manifest(path: Path, label: str, kind: str, *, allowed_target: Path | None) -> list[str]:
@@ -805,20 +475,8 @@ def _inspect_agy_isolation(shared_skills: Path) -> list[str]:
     parsed_hooks, hook_issues = _load_agy_json(expand_path(_AGY_HOOKS_JSON), "hooks.json", dict)
     issues.extend(hook_issues)
     if parsed_hooks is not None:
-        bad_hooks = 0
         uid = os.getuid()
-        for cmd in _collect_hook_commands(parsed_hooks):
-            tokens = _parse_hook_command(cmd)
-            if tokens is None:
-                bad_hooks += 1
-                continue
-            file_targets, dir_targets, is_invalid = _hook_target_paths(tokens)
-            if (
-                is_invalid
-                or not all(_path_owned_and_unwritable(p, uid, expect_dir=False) for p in file_targets)
-                or not all(_path_owned_and_unwritable(p, uid, expect_dir=True) for p in dir_targets)
-            ):
-                bad_hooks += 1
+        bad_hooks = sum(1 for cmd in _collect_hook_commands(parsed_hooks) if not _is_safe_hook_command(cmd, uid))
         if bad_hooks:
             issues.append(f"hooks.json references {bad_hooks} invalid, relative, missing, or writable command(s)")
     return issues
@@ -944,9 +602,6 @@ def run_doctor(state: State, *, fix: bool, deep: bool = False) -> list[CheckResu
     return [replace(item, group=group) for group, items in sections.items() for item in items]
 
 
-_DOCTOR_ICONS = {"pass": "✓", "fail": "✗", "warn": "!", "skip": "○"}
-
-
 def _attention_results(results: Sequence[CheckResult], *, quiet: bool) -> list[CheckResult]:
     return [i for i in results if i.status in {"fail", "warn"}] if quiet else list(results)
 
@@ -963,37 +618,54 @@ def _write_headroom(state: State, results: Sequence[CheckResult], *, as_json: bo
         for r in shown
     ]
     summary = "; ".join(parts) if parts else f"{len(results)} passed"
-    lim = f" · limits: disk {_DISK_FAIL_GIB} GiB (warn below {_DISK_WARN_GIB}), memory {_MEMORY_FAIL_GIB} GiB"
-    print(f"{verdict} · headroom: {summary}{'' if verdict == 'PASS' else lim}", file=state.stdout)
+    lim = f" (limits: disk {_DISK_FAIL_GIB} GiB, warn {_DISK_WARN_GIB} GiB; memory {_MEMORY_FAIL_GIB} GiB)"
+    badge = style(verdict, verdict.lower(), enabled=use_color(state.stdout, no_color=state.no_color))
+    print(f"{badge} headroom: {summary}{'' if verdict == 'PASS' else lim}", file=state.stdout)
 
 
-def _write_workstation_group(state: State, group: str, label: str, items: Sequence[CheckResult]) -> None:
-    print(f"\n{label}", file=state.stdout)
-    if group == "tools":
-        passed_tools = sum(1 for item in items if item.status == "pass")
-        for item in items:
-            if item.status != "pass":
-                print(f"  {_DOCTOR_ICONS[item.status]} {item.name:<20} {item.details}", file=state.stdout)
-        if passed_tools:
-            print(f"  ✓ {f'tools ({passed_tools})':<20} capability probes passed", file=state.stdout)
-        return
-    for item in items:
+def _doctor_rows(results: Sequence[CheckResult], *, collapse_tools: bool) -> list[tuple[str, str, str, str]]:
+    rows: list[tuple[str, str, str, str]] = []
+    passed_tools = 0
+    for item in results:
+        if collapse_tools and item.group == "tools" and item.status == "pass":
+            passed_tools += 1
+            continue
         detail = f"{item.details} ({item.path})" if item.name == "disk" else item.details
-        print(f"  {_DOCTOR_ICONS[item.status]} {item.name:<20} {detail}", file=state.stdout)
+        rows.append((item.group, item.name, item.status.upper(), detail))
+    if passed_tools:
+        insert_at = next((i for i, r in enumerate(rows) if r[0] in {"install", "agents"}), len(rows))
+        rows.insert(insert_at, ("tools", f"tools ({passed_tools})", "PASS", "capability probes passed"))
+    return rows
 
 
 def _write_workstation_text(state: State, results: Sequence[CheckResult], *, quiet: bool) -> None:
+    shown = _attention_results(results, quiet=quiet)
+    if shown:
+        rows = _doctor_rows(shown, collapse_tools=not quiet)
+
+        def _tone(row_idx: int, col_idx: int, cell: str) -> str:
+            if col_idx == 0:
+                return "dim"
+            if col_idx == 1:
+                return "bold"
+            if col_idx == 2:
+                return cell.lower()
+            return "dim" if rows[row_idx][2] == "SKIP" else ""
+
+        write_table(
+            state.stdout,
+            ("GROUP", "CHECK", "STATUS", "DETAILS"),
+            rows,
+            cell_style=_tone,
+            no_color=state.no_color,
+            clip=True,
+        )
     if quiet:
-        for item in _attention_results(results, quiet=True):
-            detail = f"{item.details} ({item.path})" if item.name == "disk" else item.details
-            print(f"  {_DOCTOR_ICONS[item.status]} [{item.group}] {item.name:<18} {detail}", file=state.stdout)
         verdict = "FAIL" if any(i.status == "fail" for i in results) else "PASS"
         labels = (("fail", "failed"), ("warn", "warned"), ("pass", "passed"), ("skip", "skipped"))
         counts = ((sum(1 for i in results if i.status == s), lbl) for s, lbl in labels)
-        print(f"{verdict} · doctor: {', '.join(f'{n} {lbl}' for n, lbl in counts if n)}", file=state.stdout)
-        return
-    for group, label in _DOCTOR_GROUPS:
-        _write_workstation_group(state, group, label, [i for i in results if i.group == group])
+        badge = style(verdict, verdict.lower(), enabled=use_color(state.stdout, no_color=state.no_color))
+        print(f"{badge} doctor: {', '.join(f'{n} {lbl}' for n, lbl in counts if n)}", file=state.stdout)
 
 
 def _doctor(state: State, args: argparse.Namespace) -> None:
@@ -1004,7 +676,13 @@ def _doctor(state: State, args: argparse.Namespace) -> None:
         _write_headroom(state, results, as_json=args.as_json, quiet=args.quiet)
     else:
         _ = state.config
-        results = run_doctor(state, fix=args.fix, deep=args.deep)
+        progress = (
+            status_line(state.stderr, "Running workstation & auth diagnostics...", no_color=state.no_color)
+            if args.deep and not args.as_json
+            else nullcontext()
+        )
+        with progress:
+            results = run_doctor(state, fix=args.fix, deep=args.deep)
         if args.as_json:
             shown = _attention_results(results, quiet=args.quiet)
             write_json(state.stdout, diagnostic_report("workstation", [item.payload() for item in shown]))

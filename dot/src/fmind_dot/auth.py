@@ -40,6 +40,7 @@ from fmind_dot.config import (
 )
 from fmind_dot.errors import DotError, UsageError
 from fmind_dot.process import run_parallel
+from fmind_dot.reporting import style, use_color
 from fmind_dot.state import State, require_tools
 
 LOGIN_ORDER: tuple[LoginProvider, ...] = ("github", "gcp", "workspace")
@@ -78,10 +79,15 @@ def execute(state: State, args: Sequence[str], *, open_url: re.Pattern[str] | No
         state.clear_probes()
 
 
+def _notice(state: State, message: str, tone: str) -> None:
+    print(style(message, tone, enabled=use_color(state.stderr, no_color=state.no_color)), file=state.stderr)
+
+
 def _dry_run(state: State, *commands: Sequence[str]) -> None:
     """Print shell-quoted dry-run commands to stdout."""
+    prompt = style("$", "dim", enabled=use_color(state.stdout, no_color=state.no_color))
     for args in commands:
-        state.stdout.write(f"$ {shlex.join(args)}\n")
+        state.stdout.write(f"{prompt} {shlex.join(args)}\n")
 
 
 def _reject_env(names: Sequence[str], message: str) -> None:
@@ -119,10 +125,7 @@ def _warn_plaintext(state: State, entry: dict[str, Any] | None) -> None:
     """Warn on stderr if GitHub CLI stores its token in plaintext hosts.yml."""
     if github_token_plaintext(entry) and not github_plaintext_headless_ok(entry):
         msg = "Warning: the GitHub token is stored in plaintext hosts.yml; unlock the system keyring, then run gh auth logout and dot login github to move it to the keyring."
-        print(msg, file=state.stderr)
-
-
-_execute = execute
+        _notice(state, msg, "warn")
 
 
 def _has_env_workspace_client() -> bool:
@@ -199,9 +202,10 @@ def _enable_workspace_apis(state: State, apis: Sequence[str], project: str, *, a
         if result.returncode == 0:
             continue
         if allow_permission_denied and any(m in result.stderr for m in _SERVICE_PERMISSION_MARKERS):
-            print(
+            _notice(
+                state,
                 f"Warning: cannot enable remaining Workspace APIs on {project} (missing serviceusage.services.enable); using pre-enabled APIs.",
-                file=state.stderr,
+                "warn",
             )
             return False
         if result.stderr:
@@ -225,11 +229,11 @@ def setup_workspace(state: State, project: str, *, dry_run: bool = False) -> Non
         state, missing, project, allow_permission_denied=configured or bool(enabled)
     )
     if not configured:
-        _execute(state, setup)
+        execute(state, setup)
         if not _workspace_client(state, project, allow_project_mismatch=True)[0]:
             raise DotError("Workspace OAuth client setup is incomplete; inspect gws auth status and retry")
     if enabled_missing or not configured:
-        print("Workspace setup is complete.", file=state.stderr)
+        _notice(state, "Workspace setup is complete.", "pass")
 
 
 def _resolve_workspace_project(state: State, project: str | None) -> str | None:
@@ -281,35 +285,37 @@ def login_workspace(
     )
     client_ready = bool(selected) and _workspace_client(state, selected, allow_project_mismatch=setup)[0]
     if not force and not setup and (not selected or client_ready) and workspace_ready(state, extra):
-        print("Workspace is already authenticated with the requested scopes.", file=state.stderr)
+        _notice(state, "Workspace is already authenticated with the requested scopes.", "pass")
         return
     if selected and (setup or not client_ready):
         if client_ready and (force or not workspace_ready(state, extra)):
             _require_tty(state, args[0])
         setup_workspace(state, selected)
     elif not selected and not _has_env_workspace_client():
-        print("Skipping Workspace setup: set --project, GWS_PROJECT, or auth.workspace.project.", file=state.stderr)
+        _notice(state, "Skipping Workspace setup: set --project, GWS_PROJECT, or auth.workspace.project.", "warn")
     if not force and workspace_ready(state, extra):
-        print("Workspace is already authenticated with the requested scopes.", file=state.stderr)
+        _notice(state, "Workspace is already authenticated with the requested scopes.", "pass")
         return
     require_tools(state, [args])
     _require_tty(state, args[0])
     headless = is_headless_ssh()
     if headless:
-        print(
+        _notice(
+            state,
             "Headless SSH detected: if OAuth redirects to localhost:<PORT>, run `curl -fsS '<URL>'` on this host.",
-            file=state.stderr,
+            "warn",
         )
-    _execute(state, args, open_url=None if headless else _GOOGLE_OAUTH_URL_RE)
+    execute(state, args, open_url=None if headless else _GOOGLE_OAUTH_URL_RE)
     config_dir = env_path("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", Path.home() / ".config" / "gws")
     for name in ("token_cache.json", "sa_token_cache.json"):
         (config_dir / name).unlink(missing_ok=True)
     if not workspace_ready(state, extra):
         raise DotError("Workspace login did not satisfy the requested scopes; inspect gws auth status and retry")
     if extra:
-        print(
+        _notice(
+            state,
             f"One-off Workspace scopes granted: {', '.join(extra)}. Run dot login workspace --force to reset.",
-            file=state.stderr,
+            "warn",
         )
 
 
@@ -332,17 +338,17 @@ def login_github(
         return
     entry = None if force else github_status(state)
     if not force and github_ready(entry, reconcile=reconcile_scopes, grants=extra):
-        print("GitHub is already authenticated with the requested scope policy.", file=state.stderr)
+        _notice(state, "GitHub is already authenticated with the requested scope policy.", "pass")
         _warn_plaintext(state, entry)
         return
     _reject_env(
         ("GH_TOKEN", "GITHUB_TOKEN"), "an environment token controls GitHub authentication; update or unset it first"
     )
     if entry is None:
-        _execute(state, web)
+        execute(state, web)
         entry = github_status(state)
     if not github_ready(entry, reconcile=reconcile_scopes, grants=extra):
-        _execute(state, refresh)
+        execute(state, refresh)
         entry = github_status(state)
     if not github_ready(entry, reconcile=reconcile_scopes, grants=extra):
         msg = "GitHub authentication did not satisfy the requested scope policy; inspect gh auth status and retry"
@@ -350,7 +356,7 @@ def login_github(
     _warn_plaintext(state, entry)
     if extra:
         msg = f"One-off GitHub scopes granted: {', '.join(extra)}; run dot login github to restore defaults."
-        print(msg, file=state.stderr)
+        _notice(state, msg, "warn")
 
 
 def login_gcp(state: State, *, force: bool = False, dry_run: bool = False) -> None:
@@ -361,16 +367,16 @@ def login_gcp(state: State, *, force: bool = False, dry_run: bool = False) -> No
         return
     cli_ok, adc_ok = not force and gcloud_ready(state, GCLOUD_CLI_TOKEN), not force and adc_ready(state)
     if cli_ok and adc_ok:
-        print("Google Cloud CLI and ADC already provide usable credentials.", file=state.stderr)
+        _notice(state, "Google Cloud CLI and ADC already provide usable credentials.", "pass")
         return
     _reject_env(
         ("GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "CLOUDSDK_AUTH_ACCESS_TOKEN"),
         "external credentials override Google Cloud or ADC; repair or unset the override before OAuth login",
     )
     if not cli_ok:
-        _execute(state, cli)
+        execute(state, cli)
     if not adc_ok:
-        _execute(state, adc)
+        execute(state, adc)
     if not (gcloud_ready(state, GCLOUD_CLI_TOKEN) and adc_ready(state)):
         msg = "Google Cloud login did not provide usable CLI and ADC credentials; inspect gcloud auth and retry"
         raise DotError(msg)
@@ -407,10 +413,12 @@ def check_logins(
             return f"unknown ({error})"
 
     verdicts = run_parallel(state.runner, inspect, list(providers), max(1, len(providers)))
+    color = use_color(state.stdout, no_color=state.no_color)
     for provider, verdict in zip(providers, verdicts, strict=True):
-        print(f"{provider}: {verdict}", file=state.stdout)
+        tone = "pass" if verdict == "ready" else ("warn" if verdict == "login needed" else "fail")
+        print(f"{style(provider, 'bold', enabled=color)}: {style(verdict, tone, enabled=color)}", file=state.stdout)
     if not all(v == "ready" for v in verdicts):
-        print(f"Run {remedy} in a terminal to authenticate.", file=state.stderr)
+        _notice(state, f"Run {remedy} in a terminal to authenticate.", "warn")
         raise SystemExit(1)
 
 

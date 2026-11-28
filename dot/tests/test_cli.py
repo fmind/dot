@@ -15,7 +15,7 @@ from fmind_dot.cli import app, build_parser
 from fmind_dot.command import COMPLETE_VARIABLE, FISH_COMPLETION, candidates
 from fmind_dot.errors import DotError, UsageError
 from fmind_dot.process import CommandResult
-from fmind_dot.reporting import diagnostic_report, display_path, write_json, write_report_line
+from fmind_dot.reporting import diagnostic_report, display_path, status_line, style, use_color, write_json, write_table
 from fmind_dot.state import State, require_tools, validated_config
 from tests.fakes import CliRunner, ScriptedRunner, TerminalIO
 
@@ -265,13 +265,91 @@ def test_malformed_config_allows_config_free_commands_and_fails_config_commands(
 
 
 def test_reporting_helpers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import re
+
+    for var in ("NO_COLOR", "FORCE_COLOR", "CLICOLOR_FORCE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+
     out = io.StringIO()
-    monkeypatch.setattr(
-        "fmind_dot.reporting.shutil.get_terminal_size", lambda fallback=(88, 24): os.terminal_size((40, fallback[1]))
+    write_table(out, ("NAME", "COUNT", "NOTE"), [("alpha", "10", ""), ("b", "2", "ok")], right=(1,))
+    plain = "NAME   COUNT  NOTE\nalpha     10\nb          2  ok\n"
+    assert out.getvalue() == plain
+
+    tty_table = TerminalIO()
+    write_table(
+        tty_table,
+        ("NAME", "COUNT", "NOTE"),
+        [("alpha", "10", ""), ("b", "2", "ok")],
+        right=(1,),
+        cell_style=lambda _r, c, v: "bold" if c == 0 else ("pass" if v == "ok" else ""),
     )
-    long_id = "sub/" + "segment-" * 6 + "end"
-    write_report_line(out, f"Path {long_id}")
-    assert long_id in out.getvalue()
+    colored = tty_table.getvalue()
+    assert "\x1b[1;34mNAME\x1b[0m" in colored
+    assert "\x1b[1;32mok\x1b[0m" in colored
+    assert re.sub(r"\x1b\[[0-9;]*m", "", colored) == plain
+
+    assert use_color(io.StringIO()) is False
+    assert use_color(TerminalIO()) is True
+    monkeypatch.setenv("TERM", "dumb")
+    assert use_color(TerminalIO()) is False
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert use_color(io.StringIO()) is True
+    assert use_color(io.StringIO(), no_color=True) is False
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert use_color(TerminalIO()) is False
+    monkeypatch.delenv("NO_COLOR", raising=False)
+
+    # --no-color works both before and after subcommands and overrides FORCE_COLOR.
+    clean_dir = tmp_path / "clean"
+    clean_dir.mkdir()
+    runner = CliRunner()
+    colored_ctx = runner.invoke(app, ["context", "--project", str(clean_dir)])
+    assert colored_ctx.exit_code == 0
+    assert "\x1b[" in colored_ctx.stdout
+    for argv in (
+        ["--no-color", "context", "--project", str(clean_dir)],
+        ["context", "--no-color", "--project", str(clean_dir)],
+        ["privacy", "--no-color", str(clean_dir)],
+    ):
+        plain_res = runner.invoke(app, argv)
+        assert plain_res.exit_code == 0, argv
+        assert "\x1b[" not in plain_res.stdout, argv
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+
+    assert style("ok", "pass", enabled=True) == "\x1b[1;32mok\x1b[0m"
+    assert style("ok", "pass", enabled=False) == "ok"
+    assert style("ok", "unknown", enabled=True) == "ok"
+
+    # ANSI-safe width clipping applies on narrow TTYs only, never on pipes.
+    import shutil
+
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setattr(shutil, "get_terminal_size", lambda _fb=(120, 24): os.terminal_size((40, 24)))
+    long_detail = "very long diagnostic detail message that exceeds forty columns"
+    pipe_wide, tty_wide = io.StringIO(), TerminalIO()
+    write_table(pipe_wide, ("CHECK", "DETAILS"), [("disk", long_detail)], clip=True)
+    write_table(
+        tty_wide,
+        ("CHECK", "DETAILS"),
+        [("disk", long_detail)],
+        cell_style=lambda _r, c, _v: "bold" if c == 0 else "dim",
+        clip=True,
+    )
+    assert long_detail in pipe_wide.getvalue()
+    clipped_row = tty_wide.getvalue().splitlines()[1]
+    assert clipped_row.endswith("…\x1b[0m")
+    assert len(re.sub(r"\x1b\[[0-9;]*m", "", clipped_row)) == 40
+
+    # Transient stderr progress prints on TTY only and always clears on exit or error.
+    pipe_err, tty_err = io.StringIO(), TerminalIO()
+    with status_line(pipe_err, "Working..."):
+        pass
+    assert pipe_err.getvalue() == ""
+    with pytest.raises(RuntimeError), status_line(tty_err, "Working..."):
+        raise RuntimeError("boom")
+    assert "\r\x1b[2mWorking...\x1b[0m" in tty_err.getvalue()
+    assert tty_err.getvalue().endswith("\r\x1b[K")
 
     monkeypatch.setenv("HOME", str(tmp_path))
     assert display_path(str(tmp_path / "sub/file")) == "~/sub/file"

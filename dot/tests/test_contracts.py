@@ -10,7 +10,6 @@ import pytest
 
 from dot_tasks import skill_contracts as checker
 from dot_tasks.mise_refresh import validate
-from fmind_dot import privacy
 from repo_helpers import ROOT, chezmoi
 
 
@@ -108,87 +107,6 @@ def test_skills_contract_rejects_invalid_frontmatter_and_metadata(
     skill = root / "skills/fixture/SKILL.md"
     skill.write_text(skill.read_text(encoding="utf-8").replace(orig, repl), encoding="utf-8")
     assert any(expected in f for f in checker.repository_findings(root))
-
-
-def test_skills_contract_flags_stale_updated_date_since_release_tag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    root = _repo(tmp_path)
-    local_skill = root / ".agents/skills/local-helper"
-    (local_skill / "references").mkdir(parents=True)
-    (local_skill / "SKILL.md").write_text(
-        "---\nname: local-helper\ndescription: Local repo helper.\nlicense: MIT\nmetadata:\n  kind: task\n"
-        "  author: Fixture Author\n  source: github.com/fmind/dot/tree/main/.agents/skills/local-helper\n"
-        '  created: "2026-10-01"\n  updated: "2026-10-12"\n---\n\n# Local\n\n- [Ref](references/ref.md)\n',
-        encoding="utf-8",
-    )
-    (local_skill / "references/ref.md").write_text("# Ref\n", encoding="utf-8")
-    env = {
-        **{k: v for k, v in os.environ.items() if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}},
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_AUTHOR_NAME": "Fixture",
-        "GIT_AUTHOR_EMAIL": "fixture@example.com",
-        "GIT_COMMITTER_NAME": "Fixture",
-        "GIT_COMMITTER_EMAIL": "fixture@example.com",
-    }
-
-    def git(*args: str, extra_env: dict[str, str] | None = None) -> None:
-        res = subprocess.run(
-            ["git", "-C", str(root), *args], capture_output=True, text=True, check=False, env=env | (extra_env or {})
-        )
-        assert res.returncode == 0, res.stderr
-
-    git("init", "-q", "-b", "main")
-    git("add", ".")
-    git("commit", "-q", "-m", "chore: init")
-    git("tag", "v1.0.0")
-    assert checker.repository_findings(root) == []
-
-    # Editing a reference without bumping metadata.updated must fail (both skills/ and .agents/skills/).
-    (root / "skills/fixture/references/guide.md").write_text("# Guide\n\nUpdated guidance.\n", encoding="utf-8")
-    (local_skill / "references/ref.md").write_text("# Ref\n\nUpdated local.\n", encoding="utf-8")
-    stale = checker.repository_findings(root)
-    assert any("skills/fixture/SKILL.md: metadata.updated ('2026-10-12') must be bumped" in f for f in stale)
-    assert any(
-        ".agents/skills/local-helper/SKILL.md: metadata.updated ('2026-10-12') must be bumped" in f for f in stale
-    )
-
-    # Committed stale edit on a later commit date still fails; same-day edit does not.
-    git("add", "skills/fixture/references/guide.md")
-    git(
-        "commit",
-        "-q",
-        "-m",
-        "docs(skills): stale commit",
-        extra_env={"GIT_AUTHOR_DATE": "2026-10-15T12:00:00Z", "GIT_COMMITTER_DATE": "2026-10-15T12:00:00Z"},
-    )
-    committed_stale = checker.repository_findings(root)
-    assert any("skills/fixture/SKILL.md: metadata.updated ('2026-10-12') must be bumped" in f for f in committed_stale)
-
-    # New skill added since v1.0.0 is exempt (no base tag entry).
-    _write_skill(root, name="brand-new")
-
-    # Bumping metadata.updated clears the findings, both uncommitted and committed.
-    for path in (root / "skills/fixture/SKILL.md", local_skill / "SKILL.md"):
-        path.write_text(path.read_text(encoding="utf-8").replace("2026-10-12", "2026-11-24"), encoding="utf-8")
-    assert checker.repository_findings(root) == []
-    git("add", ".")
-    git("commit", "-q", "-m", "docs(skills): update fixture")
-    assert checker.repository_findings(root) == []
-
-    # Shallow CI clone missing v* tags fails closed instead of silently skipping freshness checks.
-    shallow = tmp_path / "shallow"
-    res = subprocess.run(
-        ["git", "clone", "--depth", "1", "--no-tags", f"file://{root}", str(shallow)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    assert res.returncode == 0, res.stderr
-    monkeypatch.setenv("CI", "true")
-    assert any("shallow CI clone" in f for f in checker.repository_findings(shallow))
 
 
 @pytest.mark.parametrize(
@@ -463,36 +381,24 @@ def test_skills_contract_rejects_stray_frontmatter_headings_supagents_and_script
     assert checker.repository_findings(root) == []
 
 
-def test_python_only_owned_sources_and_fzf_and_mise_locks(tmp_path: Path) -> None:
+def test_python_only_owned_sources_and_mise_locks() -> None:
     owned = subprocess.check_output(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard"], cwd=ROOT, text=True, timeout=30
+        [
+            "git",
+            "-c",
+            f"core.excludesFile={ROOT / 'dot_config/git/ignore'}",
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
+        cwd=ROOT,
+        text=True,
+        timeout=30,
     ).splitlines()
     retired = {".go", ".js", ".jsx", ".ts", ".tsx"}
     active = {p for p in owned if Path(p).suffix in retired and (ROOT / p).exists()}
     assert active == set()
-
-    for fetched in (False, True):
-        home = tmp_path / str(fetched)
-        theme = home / ".config/fzf/theme.conf"
-        if fetched:
-            theme.parent.mkdir(parents=True)
-            theme.touch()
-        env = {k: v for k, v in os.environ.items() if k != "FZF_DEFAULT_OPTS_FILE"} | {"HOME": str(home)}
-        res = subprocess.run(
-            [
-                "fish",
-                "--no-config",
-                "-c",
-                "source $argv[1]; set -q FZF_DEFAULT_OPTS_FILE; and echo $FZF_DEFAULT_OPTS_FILE",
-                ROOT / "dot_config/fish/conf.d/fzf.fish",
-            ],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=30,
-        )
-        assert res.stdout.strip() == (str(theme) if fetched else "")
 
     validate(ROOT, "mise.toml")
     validate(ROOT / "dot_config/mise", "config.toml")
@@ -533,126 +439,3 @@ def test_age_sources_encrypted_and_ignored_without_key(tmp_path: Path) -> None:
         assert any(rel_t == pat or rel_t.startswith(f"{pat}/") or fnmatch.fnmatchcase(rel_t, pat) for pat in pats), (
             rel_t
         )
-
-
-@pytest.mark.parametrize(
-    ("template", "expected"),
-    [
-        ("Name <{}>", "alice"),
-        ("mailto:{}", "alice"),
-        ("https://host/{}", "alice"),
-        ("\\n{}", "alice"),
-        ("x\\{}", None),
-        ("bob.{}", "bob.alice"),
-    ],
-)
-def test_email_pattern_delimiters(template: str, expected: str | None) -> None:
-    dom = ".".join(("corp", "io"))
-    m = privacy.EMAIL_PATTERN.search(template.format(f"alice@{dom}"))
-    assert (m.group(1) if m else None) == (f"{expected}@{dom}" if expected else None)
-
-
-@pytest.mark.real_home
-def test_repository_privacy_contracts() -> None:
-    assert privacy.privacy_findings(ROOT) == []
-
-
-def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    repo, home = tmp_path / "repo", tmp_path / "home"
-    repo.mkdir()
-    (home / ".config/git").mkdir(parents=True)
-    (home / ".config/dot.yaml").write_text(
-        "auth:\n  workspace:\n    project: fmind-internal-9999\npull:\n  directories:\n    - ~/code/acme-internal/\ntrust:\n  github_owners:\n    - acme-corp\n"
-    )
-    bad_work, bad_peer = "@".join(("alice", "acmecorp.net")), "@".join(("bob", "corp-domain.io"))
-    (home / ".config/git/config.acmecorp").write_text(f"[user]\n\temail = {bad_work}\n\tuser = alice-partner\n")
-    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, timeout=30)
-    (repo / "sample.py").write_text('SEND_AS = "github@fmind.dev"\nSA = "bot@example.iam.gserviceaccount.com"\n')
-    subprocess.run(["git", "-C", str(repo), "add", "sample.py"], check=True, timeout=30)
-    env = (
-        os.environ
-        | dict.fromkeys(("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"), "github@fmind.dev")
-        | {"GIT_AUTHOR_NAME": "F", "GIT_COMMITTER_NAME": "F"}
-    )
-    subprocess.run(
-        ["git", "-C", str(repo), "-c", "commit.gpgsign=false", "commit", "-q", "-m", "ok"],
-        env=env,
-        check=True,
-        timeout=30,
-    )
-    assert privacy.privacy_findings(repo, home=home) == []
-
-    (repo / "sample.py").write_text(f'BAD = "{bad_peer}"\nPROJ = "fmind-internal-9999"\n')
-    findings = privacy.privacy_findings(repo, home=home)
-    assert any("unapproved email domain 'corp-domain.io'" in f for f in findings)
-    assert any("local workstation identifier 'fmind-internal-9999'" in f for f in findings)
-    (repo / "sample.py").write_text('OK = "alice@example.com"\n')
-    (repo / "valid.age").write_bytes(b"-----BEGIN AGE ENCRYPTED FILE-----\nabc\n")
-    assert privacy.privacy_findings(repo, home=home) == []
-    (repo / "plain.age").write_text("SECRET=plaintext\n", encoding="utf-8")
-    (repo / "link.age").symlink_to(repo / "valid.age")
-    age_findings = privacy.privacy_findings(repo, home=home)
-    assert any("plain.age: .age source is not age-encrypted ciphertext" in f for f in age_findings)
-    assert any("link.age: encrypted .age source must not be a symlink" in f for f in age_findings)
-    (repo / "plain.age").unlink()
-    (repo / "link.age").unlink()
-    (repo / "valid.age").unlink()
-    subprocess.run(["git", "-C", str(repo), "add", "sample.py"], check=True, timeout=30)
-    subprocess.run(
-        ["git", "-C", str(repo), "-c", "commit.gpgsign=false", "commit", "-q", "-m", "bad"],
-        env=env | {"GIT_AUTHOR_EMAIL": bad_work},
-        check=True,
-        timeout=30,
-    )
-    assert any(f"unapproved author email {bad_work!r}" in f for f in privacy.privacy_findings(repo, home=home))
-
-    (home / ".config/git/config.acmecorp").unlink()
-    monkeypatch.setattr(privacy.socket, "gethostname", lambda: "workbench.example.test")
-    (home / ".config/dot.yaml").write_text(
-        "trust:\n  github_owners: [acme-corp]\nprivacy:\n  allowed_tokens: [WorkBench]\n"
-    )
-    (home / ".config/dot.work.yaml").write_text("pull:\n  directories: [~/work/secondary-org]\n")
-    assert privacy._workstation_tokens(home, include_hostname=True) == {"acme-corp", "secondary-org"}
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [b"trust:\n  github_owners: [secret-corp-token\n", b"\xff\xfe", b"[" * 1200 + b"]" * 1200, b"- not-map\n"],
-)
-def test_privacy_invalid_configs_and_ssh_comments(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: bytes
-) -> None:
-    repo, home = tmp_path / "repo", tmp_path / "home"
-    repo.mkdir()
-    (home / ".config/git").mkdir(parents=True)
-    (repo / "sample.py").write_text('OK = "alice@example.com"\n')
-    (home / ".config/dot.yaml").write_bytes(payload)
-    findings = privacy.privacy_findings(repo, home=home)
-    assert len(findings) == 1
-    assert "cannot load local privacy tokens" in findings[0]
-    assert "secret-corp-token" not in findings[0]
-
-    (home / ".config/dot.yaml").unlink()
-    (home / ".config/git/config.work").write_bytes(b"\xff\xfe")
-    assert any("config.work: cannot load local privacy tokens" in f for f in privacy.privacy_findings(repo, home=home))
-    (home / ".config/git/config.work").unlink()
-
-    ed, rsa = "ssh-ed25519", "ssh-rsa"
-    (repo / "allowed_signers").write_text(f"{ed} AAAA git-signing@fmind.dev\n{ed} AAAA fmind@studio\n{rsa} AAAA= box\n")
-    assert [f.split(" may ")[0] for f in privacy.privacy_findings(repo, home=home)] == [
-        "allowed_signers: SSH key comment 'box'",
-        "allowed_signers: SSH key comment 'fmind@studio'",
-    ]
-
-    override = tmp_path / "dot.custom.yaml"
-    override.write_text("trust:\n  github_owners: [custom-org-99]\n")
-    linked = tmp_path / "linked-home"
-    linked.symlink_to(home, target_is_directory=True)
-    (repo / "allowed_signers").unlink()
-    (repo / "sample.py").write_text('LEAK = "custom-org-99"\n')
-    monkeypatch.setenv("HOME", str(linked))
-    monkeypatch.setenv("DOT_CONFIG_PATH", str(override))
-    assert any(
-        "local workstation identifier 'custom-org-99'" in f
-        for f in privacy.privacy_findings(repo, include_hostname=False)
-    )

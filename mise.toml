@@ -152,13 +152,17 @@ description = "Check config and markup formatting (dprint)"
 run = "dprint check"
 
 [tasks."check:fish"]
-description = "Validate Fish syntax without loading user configuration (behavior tests run in test)"
+description = "Validate Fish syntax for plain scripts and rendered templates (behavior tests run in test)"
 run = """
 set -eu
 rc=0
 for file in dot_config/fish/*.fish dot_config/fish/conf.d/*.fish dot_config/fish/completions/*.fish dot_config/fish/functions/*.fish; do
   [ -f "$file" ] || continue
   fish --no-config --no-execute -- "$file" || rc=1
+done
+for tmpl in dot_config/fish/conf.d/*.fish.tmpl; do
+  [ -f "$tmpl" ] || continue
+  chezmoi execute-template --source "$PWD" --file "$tmpl" | fish --no-config --no-execute || rc=1
 done
 exit "$rc"
 """
@@ -191,44 +195,19 @@ run = "uv run --locked --project dot dot privacy --staged -q ."
 
 [tasks."check:python"]
 description = "Lint, format-check, type-check, and validate Python packaging and dependencies"
-depends = [
-  "check:python:deptry",
-  "check:python:format",
-  "check:python:lint",
-  "check:python:lock",
-  "check:python:pyproject",
-  "check:python:types",
-  "check:python:types-display",
+depends = ["check:python:lint"]
+run = [
+  "uv run --locked --project dot ruff format --check .",
+  "uv run --locked --project dot ty check --project dot --extra-search-path tests --extra-search-path skills/gws/scripts --extra-search-path skills/write/references/typst-deck/scripts --extra-search-path skills/write/references/mail/scripts dot tests skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
+  "uv run --locked --project dot ty check --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py",
+  "uv run --locked --directory dot deptry .",
+  "uv run --locked --project dot validate-pyproject dot/pyproject.toml",
+  "uv lock --check --project dot",
 ]
 
 [tasks."check:python:lint"]
 hide = true
-# ruff.toml scopes Ruff.
 run = "uv run --locked --project dot ruff check ."
-
-[tasks."check:python:format"]
-hide = true
-run = "uv run --locked --project dot ruff format --check ."
-
-[tasks."check:python:types"]
-hide = true
-run = "uv run --locked --project dot ty check --project dot --extra-search-path tests --extra-search-path skills/gws/scripts --extra-search-path skills/draft/references/typst-deck/scripts --extra-search-path skills/draft/references/mail/scripts dot tests skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'"
-
-[tasks."check:python:types-display"]
-hide = true
-run = "uv run --locked --project dot ty check --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py"
-
-[tasks."check:python:deptry"]
-hide = true
-run = "uv run --locked --directory dot deptry ."
-
-[tasks."check:python:pyproject"]
-hide = true
-run = "uv run --locked --project dot validate-pyproject dot/pyproject.toml"
-
-[tasks."check:python:lock"]
-hide = true
-run = "uv lock --check --project dot"
 
 [tasks."check:scan"]
 description = "Scan dependencies, including mise tool locks, and IaC (Trivy)"
@@ -314,7 +293,7 @@ run = "typos --config .typos.toml"
 [tasks."check:vale"]
 description = "Check external documentation and templates for AI slop errors (vale; warnings stay advisory)"
 # Fail on Vale errors (exit 1) only; SlopStyle/Wordiness/length warnings print as advisory output.
-run = "vale --no-global --config .vale.ini --output=line AGENTS.md dot_agents/AGENTS.md README.md skills/humanize/templates/ skills/docs/references/repository/templates/README.md skills/github/templates/SECURITY.md skills/infra-as-code/templates/README.md skills/docs/references/site/templates/ skills/python/references/foundation/templates/docs-index.md"
+run = "vale --no-global --config .vale.ini --output=line --glob='!*.py' AGENTS.md dot_agents/AGENTS.md README.md dot_agents/supagents/fmind-review-human.md dot_agents/supagents/fmind-review-visuals.md skills/calibrate/ skills/humanize/ skills/draft/ skills/write/ skills/proposal/ skills/docs/ skills/diagrams-as-code/ skills/github/templates/SECURITY.md skills/infra-as-code/templates/README.md"
 
 [tasks."check:completions"]
 description = "Validate active Fish completion generators without changing installed scripts"
@@ -407,7 +386,7 @@ run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --m
 [tasks."test:starters"]
 description = "Materialize and execute Python, MCP, ML, script, docs, OpenTofu, and deck starter contracts"
 env = { DOT_STARTER_SMOKE = "1" }
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --maxprocesses 4 --dist worksteal --force-enable-socket --timeout=600 tests/test_python_starter.py"
+run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --maxprocesses 4 --dist worksteal --force-enable-socket --timeout=600 tests/skills/test_python_starter.py"
 
 [tasks."test:supagents:live"]
 description = "Run on-demand live seeded-defect, clean-control, and fail-closed calibration probes via agy"

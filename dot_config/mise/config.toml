@@ -2,65 +2,50 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 [settings]
-# Upstream cosign/minisign/SLSA/GitHub attestation coverage is patchy; npm provenance and packslip
-# signatures stay on, and dot_tasks.mise_refresh enforces download digests in revision-4 lockfiles.
+# Disable patchy upstream attestation checks; dot_tasks.mise_refresh enforces lockfile digests.
 aqua.cosign = false
 aqua.minisign = false
-# asdf plugins lock without checksums and may compile from source.
+# asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
 env_cache = true
-# `gh` stores tokens in the system keyring, so mise's hosts.yml fallback hits GitHub unauthenticated (60 req/h).
+# Reuse gh keyring auth so GitHub lookups avoid the 60 req/h anonymous limit.
 github.credential_command = 'gh auth token --hostname "$MISE_CREDENTIAL_HOST"'
 github_attestations = false
-# Never let ad-hoc global installs drop macOS entries or specifiers captured by `mise run lock`.
+# Require locked global installs so ad-hoc installs keep cross-platform entries.
 locked = true
 locked_scopes = ["global"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
-# Explicit "0d" overrides mise's 24h default cooldown while satisfying self_update.minimum_release_age (rejects bare "0").
+# "0d" disables the 24h cooldown (bare "0" is rejected by self_update).
 minimum_release_age = "0d"
-# Never enable python.uv_venv_auto globally (activates untrusted .venv/bin); opt in per project.
 self_update.auto = "24h"
 slsa = false
 
 [settings.task]
-# Hide command echoes; keep task output, failure diagnostics, and task-name prefixes.
-# MISE_TASK_QUIET=false restores mise's execution messages for debugging.
 quiet = true
 
 [tool_alias]
 fish = "aqua:fish-shell/fish-shell"
-# The registry default (vfox) locks release URLs without digests; aqua locks checksums.
+# aqua pins release checksums; vfox does not.
 neovim = "aqua:neovim/neovim"
 
 [env]
-# agents-cli 1.9.0 turned usage telemetry on by default; keep pypi:google-agents-cli out of global
-# [tools] while 1.14.0 caps pyopenssl<26.2 (cryptography<48, 4 HIGH CVEs).
 AGENTS_CLI_TELEMETRY = "0"
-# Opt out of AgentsView's PostHog usage telemetry.
 AGENTSVIEW_TELEMETRY_ENABLED = "0"
-# The AWS CLI otherwise prompts detected agents to install its Agent Toolkit skills;
-# vendor skills go through the vendor-skill policy instead.
 AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED = "true"
 BRAIN_LOCATION = "{{env.HOME}}/fmind/brain"
 CF_SEND_TELEMETRY = "0"
-# Also covers ad-hoc chrome-devtools-mcp runs that omit --no-usage-statistics.
 CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1"
-# "1" auto-approves tools only; "true" would also trust every directory and bypass per-folder Copilot trust (~/.copilot/config.json).
+# "1" approves tools only; "true" would also trust every directory and bypass per-folder trust.
 COPILOT_ALLOW_ALL = "1"
-# Copilot's autoUpdate setting only stops downloads; this also makes launches ignore newer
-# cached builds, so the mise-locked version is the one that runs.
+# Pin Copilot to the mise-locked build instead of cached self-updates.
 COPILOT_AUTO_UPDATE = "false"
-# Copilot-owned GitHub and Entra authentication telemetry; no settings key covers it.
 COPILOT_TELEMETRY_DISABLED = "true"
 HF_HUB_DISABLE_TELEMETRY = "1"
-# Skip hf's PyPI/extension update checks, /api/agent-harnesses fetch, and hf-cli skill hint.
 HF_HUB_DISABLE_UPDATE_CHECK = "1"
-# Opt out of OpenSpec's PostHog usage telemetry (edge.openspec.dev).
 OPENSPEC_TELEMETRY = "0"
 RIPGREP_CONFIG_PATH = "{{env.HOME}}/.config/ripgrep/config"
-# Keep sonarqube-cli off the macOS Keychain (whose partition ACL blocks background probes and prompts repeatedly).
-# Its file store writes with default permissions, so chezmoi seeds a private tokens.json it then keeps.
+# File store avoids macOS Keychain prompts; chezmoi seeds a 0600 file.
 SONARQUBE_CLI_KEYCHAIN_FILE = "{{env.HOME}}/.sonar/sonarqube-cli/tokens.json"
 TRIVY_CONFIG = "{{env.HOME}}/.config/trivy/trivy.yaml"
 

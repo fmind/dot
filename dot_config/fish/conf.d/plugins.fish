@@ -58,7 +58,6 @@ if status is-interactive
             and not set -q SSH_CLIENT
             and not set -q SSH_TTY
             and not set -q CI
-            and not set -q CLAUDECODE
             and not set -q ANTIGRAVITY_AGENT
             and test "$TERM_PROGRAM" != vscode
             and test "$TERM_PROGRAM" != agy

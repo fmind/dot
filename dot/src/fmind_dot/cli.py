@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fmind_dot.command import COMPLETE_VARIABLE, Handler, Parser, add_json, add_quiet, candidates
+from fmind_dot.command import COMPLETE_VARIABLE, Handler, Parser, add_json, add_no_color, add_quiet, candidates
 from fmind_dot.errors import DotError, UsageError, flush_stdout_on_error, suppress_broken_pipe_stdout
 from fmind_dot.process import sigterm_as_keyboard_interrupt
 
@@ -24,6 +24,7 @@ _EPILOG = (
     "login accepts --dry-run and --check. Run dot COMMAND --help for examples."
 )
 _LOGIN_EPILOG = (
+    "Read-only with --check or --dry-run; otherwise runs interactive provider authentication. "
     "Exit 0 when ready; 1 with --check when a login is needed or the state is unknown, or on failure; 2 on conflicting flags.\n\n"
     "Examples: dot login --check · dot login gcp --dry-run · dot login workspace --grant analytics.readonly"
 )
@@ -76,7 +77,7 @@ def _register_context(commands: Parser) -> None:
         "Measure global, project, and combined AGENTS.md, skill, and subagent discovery costs; report duplicate names"
     )
     epilog = (
-        "Exit codes: 0 report or passing --check; 1 failed --check or invalid/unreadable input; "
+        "Read-only. --json emits dot.context/v6. Exit codes: 0 report or passing --check; 1 failed --check or invalid/unreadable input; "
         "2 usage error (including --quiet with --details).\n\n"
         "Examples: dot context --check · dot context --source . --project . --details · dot context --check --json"
     )
@@ -87,7 +88,7 @@ def _register_context(commands: Parser) -> None:
     c.add_argument("--source", type=Path, metavar="PATH", help=src_help)
     chk_help = "Exit 1 at 5,000 instruction + skill or 2,000 subagent tokens per scope, or on duplicate names"
     c.add_argument("--check", action="store_true", help=chk_help)
-    det_help = "Include source paths, on-demand file costs, and coverage in text output"
+    det_help = "Include source paths and on-demand file costs in text output"
     c.add_argument("--details", action="store_true", help=det_help)
     add_json(c)
     add_quiet(c)
@@ -95,7 +96,7 @@ def _register_context(commands: Parser) -> None:
 
 def _register_doctor(commands: Parser) -> None:
     epilog = (
-        "Exit 1 on any failed check, including disk below 10 GiB free (warns below 20). "
+        "Read-only unless --fix is set. --json emits dot.diagnostics/v1. Exit 1 on any failed check, including disk below 10 GiB free (warns below 20). "
         "--headroom also fails below 1 GiB available memory; exit 2 when --headroom is combined with --fix or --deep.\n\n"
         "Examples: dot doctor --deep · dot doctor --headroom · dot doctor -q --json"
     )
@@ -151,7 +152,7 @@ def _register_login(commands: Parser) -> None:
 def _register_privacy(commands: Parser) -> None:
     desc = "Scan directories and Git history for unapproved emails, SSH comments, and local workstation identifiers"
     epilog = (
-        "Reads untracked ~/.config/dot*.yaml and ~/.config/git/config.* to catch private tokens before publishing. "
+        "Read-only. --json emits dot.privacy/v1. Reads untracked ~/.config/dot*.yaml and ~/.config/git/config.* to catch private tokens before publishing. "
         "Exit 0 when clean; 1 when any finding or missing directory is reported.\n\n"
         "Examples: dot privacy · dot privacy --staged -q · dot privacy ~/fmind/www --json"
     )
@@ -164,7 +165,7 @@ def _register_privacy(commands: Parser) -> None:
 
 def _register_pull(commands: Parser) -> None:
     msg = (
-        "Skips dirty worktrees and branches without an upstream, and reports diverged branches without changing them. "
+        "Mutating (fast-forward only). --json emits dot.pull/v1. Skips dirty worktrees and branches without an upstream, and reports diverged branches without changing them. "
         "Exit 1 when any repository fails or diverged.\n\n"
         "Examples: dot pull · dot pull ~/fmind/dot --json"
     )
@@ -184,7 +185,7 @@ def _register_status(commands: Parser) -> None:
         "Show repository status using cached upstream refs (--fetch refreshes them)",
         _lazy("repository", "_status"),
         epilog=(
-            "Exit 1 when any repository cannot be inspected; --json still prints every result.\n\n"
+            "Read-only (uses cached refs unless --fetch refreshes remotes). --json emits dot.status/v1. Exit 1 when any repository cannot be inspected; --json still prints every result.\n\n"
             "Examples: dot status --needs-attention · dot status --fetch --json"
         ),
     )
@@ -200,7 +201,7 @@ def _register_trust(commands: Parser) -> None:
         "Pre-accept folder trust in agy and add trusted repositories to agy Remote Control projects",
         _lazy("trust", "_trust"),
         epilog=(
-            "The target 'all' covers trust.github_owners repositories under pull.directories.\n\n"
+            "Mutating (updates local Antigravity settings). The target 'all' covers trust.github_owners repositories under pull.directories.\n\n"
             "Examples: dot trust . · dot trust all"
         ),
     )
@@ -223,6 +224,7 @@ def build_parser() -> Parser:
         help="Path to the configuration file [env: DOT_CONFIG_PATH]",
     )
     root.add_argument("-V", "--version", action=_VersionAction, help="Print the version and exit")
+    add_no_color(root)
     root.set_defaults(handler=root.show_help, needs_config=False, parser=root)
     _register_context(root)
     _register_doctor(root)
@@ -239,7 +241,7 @@ def app(arguments: Sequence[str] | None = None) -> None:
     from fmind_dot.state import State
 
     args = build_parser().parse_args(arguments)
-    state = State(config_argument=args.config)
+    state = State(config_argument=args.config, no_color=args.no_color)
     if args.needs_config:
         _ = state.config
     try:
@@ -269,5 +271,8 @@ def main() -> None:
             raise SystemExit(130) from None
         except (DotError, OSError, ValueError) as error:
             flush_stdout_on_error()
-            sys.stderr.write(f"dot: {error}\n")
+            from fmind_dot.reporting import style, use_color
+
+            prefix = style("dot:", "fail", enabled=use_color(sys.stderr, no_color="--no-color" in sys.argv[1:]))
+            sys.stderr.write(f"{prefix} {error}\n")
             raise SystemExit(1) from error

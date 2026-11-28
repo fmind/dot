@@ -12,13 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from repo_helpers import ROOT, native_binary
+from repo_helpers import ROOT, chezmoi, native_binary
 
 _GUARDED_ENV_VARS = frozenset(
     {
         "ANTIGRAVITY_AGENT",
         "CI",
-        "CLAUDECODE",
         "NVIM",
         "SSH_CLIENT",
         "SSH_CONNECTION",
@@ -237,7 +236,6 @@ def test_zellij_exit_returns_to_shell_without_reattaching(tmp_path: Path, exit_s
     [
         {"ANTIGRAVITY_AGENT": "1"},
         {"CI": "true"},
-        {"CLAUDECODE": "1"},
         {"TERM_PROGRAM": "agy"},
         {"TERM_PROGRAM": "vscode"},
         {"TERM": "dumb"},
@@ -465,6 +463,8 @@ def test_theme_fish_loads_fmind_colors_without_errors(tmp_path: Path) -> None:
     env = _clean_fish_env(tmp_path, XDG_CONFIG_HOME=str(tmp_path / ".config"))
     theme_cmd = (
         "source dot_config/fish/conf.d/theme.fish; "
+        "set_color $fish_color_command >/dev/null; or exit 1; "
+        "set_color $fish_color_keyword >/dev/null; or exit 1; "
         'printf "cmd=%s\\nkw=%s\\n" '
         "(string join , -- $fish_color_command) "
         "(string join , -- $fish_color_keyword)"
@@ -472,28 +472,7 @@ def test_theme_fish_loads_fmind_colors_without_errors(tmp_path: Path) -> None:
     result = _run_fish(theme_cmd, env=env, interactive=True)
     assert result.returncode == 0, result.stderr
     assert result.stderr == "", result.stderr
-    assert result.stdout.splitlines() == ["cmd=174ea6,--theme=fmind", "kw=174ea6,--bold,--theme=fmind"]
-
-    # A second interactive shell reuses the cached theme script and preserves the exact colors.
-    cached_theme = _run_fish(theme_cmd, env=env, interactive=True)
-    assert cached_theme.returncode == 0, cached_theme.stderr
-    assert cached_theme.stderr == "", cached_theme.stderr
-    assert cached_theme.stdout.splitlines() == ["cmd=174ea6,--theme=fmind", "kw=174ea6,--bold,--theme=fmind"]
-    theme_cache = tmp_path / ".cache/fish/theme-fmind.fish"
-    assert len(theme_cache.read_text(encoding="utf-8").splitlines()[0].split("|")) == 3
-
-    if os.geteuid() != 0:
-        theme_cache.chmod(0o000)
-        try:
-            unreadable_cache_run = _run_fish(theme_cmd, env=env, interactive=True)
-            assert unreadable_cache_run.returncode == 0, unreadable_cache_run.stderr
-            assert unreadable_cache_run.stderr == "", unreadable_cache_run.stderr
-            assert unreadable_cache_run.stdout.splitlines() == [
-                "cmd=174ea6,--theme=fmind",
-                "kw=174ea6,--bold,--theme=fmind",
-            ]
-        finally:
-            theme_cache.chmod(0o600)
+    assert result.stdout.splitlines() == ["cmd=174ea6", "kw=174ea6,--bold"]
 
     # Missing or unreadable fmind.theme is skipped cleanly without stderr errors.
     theme_file.unlink()
@@ -510,6 +489,36 @@ def test_theme_fish_loads_fmind_colors_without_errors(tmp_path: Path) -> None:
             assert perm_run.stderr == "", perm_run.stderr
         finally:
             theme_file.chmod(0o600)
+
+
+def test_fzf_fish_sets_theme_file_only_when_present(tmp_path: Path) -> None:
+    for fetched in (False, True):
+        home = tmp_path / str(fetched)
+        theme = home / ".config/fzf/theme.conf"
+        if fetched:
+            theme.parent.mkdir(parents=True)
+            theme.touch()
+        env = {k: v for k, v in os.environ.items() if k != "FZF_DEFAULT_OPTS_FILE"} | {"HOME": str(home)}
+        res = _run_fish(
+            "source dot_config/fish/conf.d/fzf.fish; set -q FZF_DEFAULT_OPTS_FILE; and echo $FZF_DEFAULT_OPTS_FILE",
+            env=env,
+            timeout=15,
+        )
+        assert res.stdout.strip() == (str(theme) if fetched else "")
+
+
+def _render_env_fish(tmp_path: Path, os_name: str) -> Path:
+    template = (
+        '{{ with dict "chezmoi" (dict "os" "'
+        + os_name
+        + '") }}\n'
+        + (ROOT / "dot_config/fish/conf.d/env.fish.tmpl").read_text(encoding="utf-8")
+        + "\n{{ end }}"
+    )
+    rendered = chezmoi(ROOT, "execute-template", stdin=template)
+    out = tmp_path / f"env-{os_name}.fish"
+    out.write_text(rendered, encoding="utf-8")
+    return out
 
 
 def test_fish_env_exports_stay_mirrored_in_mise_config(tmp_path: Path) -> None:
@@ -529,30 +538,22 @@ def test_fish_env_exports_stay_mirrored_in_mise_config(tmp_path: Path) -> None:
     assert macos_mise_env == {"GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND": "file"}
     assert ".config/mise/conf.d/macos.toml" in (ROOT / ".chezmoiignore").read_text(encoding="utf-8")
 
-    def _exported(path_env: str) -> dict[str, str]:
-        base_env = {"HOME": str(tmp_path), "PATH": path_env}
+    def _exported(env_file: Path) -> dict[str, str]:
+        base_env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
         baseline = _run_fish("env -0", env=base_env, timeout=10, check=True)
-        sourced = _run_fish("source dot_config/fish/conf.d/env.fish; env -0", env=base_env, timeout=10, check=True)
+        sourced = _run_fish(f"source {env_file}; env -0", env=base_env, timeout=10, check=True)
         before = dict(entry.split("=", 1) for entry in baseline.stdout.split("\0") if "=" in entry)
         after = dict(entry.split("=", 1) for entry in sourced.stdout.split("\0") if "=" in entry)
         return {key: value for key, value in after.items() if before.get(key) != value and key not in SHELL_ONLY_ENV}
 
-    expected_native = base_mise_env | (macos_mise_env if sys.platform == "darwin" else {})
-    assert _exported("/usr/bin:/bin") == expected_native
-
-    # Exercise both OS branches via a synthetic uname shim so Linux CI covers macOS-only exports too.
-    for os_name, expected in (("Linux", base_mise_env), ("Darwin", base_mise_env | macos_mise_env)):
-        shim_dir = tmp_path / f"bin-{os_name}"
-        shim_dir.mkdir()
-        uname_shim = shim_dir / "uname"
-        uname_shim.write_text(f"#!/bin/sh\necho {os_name}\n", encoding="utf-8")
-        uname_shim.chmod(0o755)
-        assert _exported(f"{shim_dir}:/usr/bin:/bin") == expected
+    for os_name, expected in (("linux", base_mise_env), ("darwin", base_mise_env | macos_mise_env)):
+        assert _exported(_render_env_fish(tmp_path, os_name)) == expected
 
 
 def test_fish_env_repairs_broken_shell_and_preserves_valid_login_shell(tmp_path: Path) -> None:
+    env_file = _render_env_fish(tmp_path, "linux")
     repaired = _run_fish(
-        "source dot_config/fish/conf.d/env.fish; printf '%s' $SHELL",
+        f"source {env_file}; printf '%s' $SHELL",
         env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "SHELL": str(tmp_path / "missing-fish")},
         timeout=10,
         check=True,
@@ -561,7 +562,7 @@ def test_fish_env_repairs_broken_shell_and_preserves_valid_login_shell(tmp_path:
     assert os.access(repaired.stdout, os.X_OK)
 
     preserved = _run_fish(
-        "source dot_config/fish/conf.d/env.fish; printf '%s' $SHELL",
+        f"source {env_file}; printf '%s' $SHELL",
         env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "SHELL": "/bin/sh"},
         timeout=10,
         check=True,

@@ -8,10 +8,8 @@ import hashlib
 import http.client
 import random
 import re
-import ssl
 import subprocess
 import sys
-import threading
 import time
 import tomllib
 import urllib.error
@@ -41,7 +39,7 @@ COPIED: dict[str, tuple[str, tuple[tuple[str, ...], ...]]] = {
 
 # Byte-for-byte raw copies synchronized with upstream files in COPIED's revision.
 RAW_COPIES: dict[str, str] = {
-    "skills/draft/references/typst-deck/templates/fmind.typ": "themes/typst/fmind.typ",
+    "skills/write/references/typst-deck/templates/fmind.typ": "themes/typst/fmind.typ",
 }
 
 Fetch = Callable[[str], bytes]
@@ -73,9 +71,28 @@ def _retry_delay(attempt: int) -> float:
 
 def _validate_https(url: str) -> urllib.parse.SplitResult:
     parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname:
-        raise ValueError(f"theme URL must use https: {url}")
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+        raise ValueError(f"theme URL must use https without credentials: {url}")
     return parsed
+
+
+class _HttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
+    max_redirections = 5
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        _validate_https(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _HttpsRedirectHandler())
 
 
 def _read_bounded_response(response: Any, url: str) -> bytes:
@@ -92,105 +109,18 @@ def fetch(url: str) -> bytes:
     _validate_https(url)
     for attempt in range(_FETCH_ATTEMPTS):
         try:
-            with urllib.request.urlopen(url, timeout=30) as response:  # noqa: S310 - validated https URL
+            with _OPENER.open(url, timeout=30) as response:
                 return _read_bounded_response(response, url)
         except urllib.error.HTTPError as error:
-            if error.code not in _RETRY_STATUSES or attempt + 1 >= _FETCH_ATTEMPTS:
-                raise
             with suppress(OSError):
                 error.close()
+            if error.code not in _RETRY_STATUSES or attempt + 1 >= _FETCH_ATTEMPTS:
+                raise
         except http.client.HTTPException, OSError:
             if attempt + 1 >= _FETCH_ATTEMPTS:
                 raise
         time.sleep(_retry_delay(attempt))
     raise AssertionError("unreachable")
-
-
-class _NonRetryableHTTPError(http.client.HTTPException):
-    """Non-retryable HTTP status error from a keep-alive connection."""
-
-
-class _KeepAliveFetcher:
-    """Thread-local HTTPS keep-alive pool for fetching pinned theme files from one host."""
-
-    def __init__(self, cancel: threading.Event | None = None) -> None:
-        self._local = threading.local()
-        self._lock = threading.Lock()
-        self._connections: list[http.client.HTTPSConnection] = []
-        self._ssl_context = ssl.create_default_context()
-        self._cancel = cancel or threading.Event()
-
-    def _connection(self, host: str, port: int | None) -> http.client.HTTPSConnection:
-        conns: dict[tuple[str, int | None], http.client.HTTPSConnection] = getattr(self._local, "conns", None) or {}
-        self._local.conns = conns
-        key = (host, port)
-        if key not in conns:
-            conn = http.client.HTTPSConnection(host, port=port, timeout=30, context=self._ssl_context)
-            conns[key] = conn
-            with self._lock:
-                self._connections.append(conn)
-        return conns[key]
-
-    def _reset(self, host: str, port: int | None) -> None:
-        conns: dict[tuple[str, int | None], http.client.HTTPSConnection] = getattr(self._local, "conns", None) or {}
-        if (conn := conns.pop((host, port), None)) is not None:
-            with suppress(OSError):
-                conn.close()
-
-    def _sleep(self, attempt: int) -> None:
-        if self._cancel.wait(_retry_delay(attempt)):
-            raise KeyboardInterrupt
-
-    def __call__(self, url: str) -> bytes:
-        parsed = _validate_https(url)
-        host = parsed.hostname or ""
-        port = parsed.port
-        target = parsed.path + (f"?{parsed.query}" if parsed.query else "")
-        redirect = False
-        for attempt in range(_FETCH_ATTEMPTS):
-            if self._cancel.is_set():
-                raise KeyboardInterrupt
-            try:
-                conn = self._connection(host, port)
-                conn.request("GET", target, headers={"Connection": "keep-alive"})
-                resp = conn.getresponse()
-                if resp.status in {301, 302, 307, 308}:
-                    self._reset(host, port)
-                    redirect = True
-                    break
-                if resp.status in _RETRY_STATUSES:
-                    status = resp.status
-                    self._reset(host, port)
-                    if attempt + 1 < _FETCH_ATTEMPTS:
-                        self._sleep(attempt)
-                        continue
-                    raise _NonRetryableHTTPError(f"HTTP {status} for {url}")
-                if resp.status != 200:
-                    status = resp.status
-                    self._reset(host, port)
-                    raise _NonRetryableHTTPError(f"HTTP {status} for {url}")
-                try:
-                    return _read_bounded_response(resp, url)
-                except ValueError:
-                    self._reset(host, port)
-                    raise
-            except _NonRetryableHTTPError:
-                raise
-            except http.client.HTTPException, OSError:
-                self._reset(host, port)
-                if attempt + 1 >= _FETCH_ATTEMPTS:
-                    raise
-                self._sleep(attempt)
-        if redirect:
-            return fetch(url)
-        raise AssertionError("unreachable")
-
-    def close(self) -> None:
-        with self._lock:
-            for conn in self._connections:
-                with suppress(OSError):
-                    conn.close()
-            self._connections.clear()
 
 
 def prefetch(revision: str, template: str, download: Fetch = fetch) -> Fetch:
@@ -201,23 +131,8 @@ def prefetch(revision: str, template: str, download: Fetch = fetch) -> Fetch:
         RAW.format(revision=revision, path=p) for p in [*paths, *(u for u, _ in COPIED.values()), *RAW_COPIES.values()]
     ]
     urls = list(dict.fromkeys(raw))
-    cancel = threading.Event()
-    pool = _KeepAliveFetcher(cancel) if download is fetch and not urllib.request.getproxies() else None
-    worker = pool if pool is not None else download
-    executor = ThreadPoolExecutor(max_workers=min(8, len(urls)))
-    drained = False
-    try:
-        cache = dict(zip(urls, executor.map(worker, urls), strict=True))
-    except BaseException:
-        cancel.set()
-        raise
-    finally:
-        try:
-            executor.shutdown(wait=True, cancel_futures=True)
-            drained = True
-        finally:
-            if pool is not None and drained:
-                pool.close()
+    with ThreadPoolExecutor(max_workers=min(8, len(urls))) as executor:
+        cache = dict(zip(urls, executor.map(download, urls), strict=True))
     return lambda url: cache[url] if url in cache else download(url)
 
 

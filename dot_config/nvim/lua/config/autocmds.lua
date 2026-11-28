@@ -1,9 +1,5 @@
 -- Docs: https://www.lazyvim.org/configuration/general
--- Continue list items on <CR> in prose buffers: the markdown ftplugin keeps only the indent,
--- and other buffers align text under the `fb:-` comment leader. Mid-item <CR> splits the item;
--- an empty item outdents, then ends the list. A callback, not <expr>: insert mode evaluates
--- <expr> mappings before earlier queued keys reach the line. Items are written directly, so
--- comment options cannot interfere.
+-- Continue bullet, numbered, and task lists on <CR> in prose buffers (outdent/end on empty items).
 local function continue_list()
   local line = vim.api.nvim_get_current_line()
   local row, col = unpack(vim.api.nvim_win_get_cursor(0))

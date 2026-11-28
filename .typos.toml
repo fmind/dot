@@ -5,7 +5,10 @@ ignore-hidden = false
 extend-exclude = [".git/**", "*.age"]
 
 [default]
-extend-ignore-re = ["(?Rm)^.*#\\s*typos:\\s*ignore-line$"]
+extend-ignore-re = [
+  "(?Rm)^.*#\\s*typos:\\s*ignore-line$",
+  "(?s)<!--\\s*typos:off\\s*-->.*?<!--\\s*typos:on\\s*-->",
+]
 
 [default.extend-identifiers]
 PNGs = "PNGs"

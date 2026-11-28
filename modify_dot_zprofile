@@ -1,6 +1,6 @@
 # chezmoi:modify-template
 {{- /* Docs: https://mise.jdx.dev/getting-started.html#activate-mise */ -}}
-{{- $activation := `# Bootstrap mise for macOS login shells; activation owns tool-version precedence.
+{{- $activation := `# Bootstrap mise for macOS login shells.
 if [ -d /opt/homebrew/bin ]; then
   case ":${PATH}:" in
     *":/opt/homebrew/bin:"*) ;;
@@ -8,9 +8,7 @@ if [ -d /opt/homebrew/bin ]; then
   esac
 fi
 export PATH="${HOME}/.local/share/mise/shims:${HOME}/.local/share/mise/bin:${HOME}/.local/bin:${PATH}"
-# Claude Code snapshots this shell but not the hook state that mise() needs, which
-# makes every mise call exit 127 there; its shells rely on the shims instead.
-if [ -z "${CLAUDECODE:-}" ] && command -v mise >/dev/null 2>&1; then
+if command -v mise >/dev/null 2>&1; then
   mise_activation="$(mise activate zsh)"
   eval "${mise_activation}"
 fi` -}}

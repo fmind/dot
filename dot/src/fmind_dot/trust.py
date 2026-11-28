@@ -15,6 +15,7 @@ from fmind_dot.config import expand_path
 from fmind_dot.errors import DotError, NotGitWorkTreeError
 from fmind_dot.private_files import write_atomic_file
 from fmind_dot.process import run_parallel
+from fmind_dot.reporting import style, use_color
 from fmind_dot.repository import find_git_repositories
 from fmind_dot.state import State
 
@@ -247,17 +248,30 @@ def run_trust(state: State, targets: Sequence[str] = (".",)) -> None:
     for root in folders:
         if root in forbidden:
             raise DotError(f"refusing to trust {root}: it contains the home directory")
+    color = use_color(state.stdout, no_color=state.no_color)
     if not agy_installed(home):
-        state.stdout.write("○ No agent harness state found; nothing to trust yet.\n")
+        state.stdout.write(style("○ No agent harness state found; nothing to trust yet.", "dim", enabled=color) + "\n")
         return
     added = set(trust_folders(folders, home=home))
     projects = register_agy_projects(folders, state.config.trust.agy_projects, home=home)
     lines = [
-        f"{'+' if folder in added else '✓'} {folder}: {'trusted in agy' if folder in added else 'already trusted'}\n"
+        (
+            f"{style('+', 'pass', enabled=color)} {style(str(folder), 'bold', enabled=color)}: trusted in agy\n"
+            if folder in added
+            else f"{style('✓', 'dim', enabled=color)} {style(str(folder), 'bold', enabled=color)}: "
+            f"{style('already trusted', 'dim', enabled=color)}\n"
+        )
         for folder in folders
     ]
-    lines.extend(f"+ {f}: added to agy Remote Control projects\n" for f in projects)
-    lines.extend(f"- {f}: skipped (origin is not a github.com repository of trust.github_owners)\n" for f in skipped)
+    lines.extend(
+        f"{style('+', 'pass', enabled=color)} {style(str(f), 'bold', enabled=color)}: added to agy Remote Control projects\n"
+        for f in projects
+    )
+    lines.extend(
+        f"{style('-', 'warn', enabled=color)} {f}: "
+        f"{style('skipped (origin is not a github.com repository of trust.github_owners)', 'dim', enabled=color)}\n"
+        for f in skipped
+    )
     state.stdout.writelines(lines)
 
 

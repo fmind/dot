@@ -31,7 +31,6 @@ scan:
     - "**/node_modules"
     - .agents/prompts
     - .agents/tmp
-    - .claude
     - .gemini
     - .git
     - "**/dist"

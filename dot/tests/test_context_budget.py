@@ -99,7 +99,7 @@ def test_check_fails_on_cross_scope_duplicate_with_paths_and_guidance(tmp_path: 
     assert checked.exit_code == 1
     output = checked.stdout
     # A failing check keeps the full report: the name, both copies, and how to fix it.
-    assert "Duplicate skill names · FAIL" in output
+    assert "Duplicate skill names (FAIL)" in output
     # Text abbreviates the home directory; JSON keeps absolute paths.
     assert "    ~/.agents/skills/shared/SKILL.md\n    ~/project/.agents/skills/shared/SKILL.md\n" in output
     assert "Hosts resolve duplicate skill names differently" in output
@@ -126,8 +126,9 @@ def test_duplicate_paths_stay_absolute_in_json_under_home(tmp_path: Path, monkey
     # Text output abbreviates for humans only.
     text = runner.invoke(app, [*arguments, "--details"]).stdout
     assert "    ~/.agents/skills/shared/SKILL.md\n" in text
-    assert "\n\nSkill index:" in text
-    assert "\n\nSources\n" in text
+    assert "\nON-DEMAND" in text
+    assert "\nSCOPE" in text
+    assert "PATH" in text
 
 
 def test_nested_same_name_within_one_scope_is_a_duplicate(tmp_path: Path) -> None:
@@ -343,9 +344,8 @@ def test_subagent_discovery_partials_source_mode_and_on_demand_body(tmp_path: Pa
 
     res = runner.invoke(app, ["context", "--project", str(project), "--details"])
     assert res.exit_code == 0, res.output
-    assert "Subagent index: names and descriptions (1 global, 1 local subagents)." in res.stdout
-    assert "On-demand subagent files · estimated tokens, excluded from budget" in res.stdout
-    assert "Global subagents  ~/.agents/supagents" in res.stdout
+    assert "ON-DEMAND" in res.stdout
+    assert "global  subagents  ~/.agents/supagents" in res.stdout
     assert "Private rubric" not in res.stdout
 
     before = context_report(project, global_root=global_root)
@@ -429,7 +429,7 @@ def test_subagent_duplicates_symlinks_and_fail_closed_validation(tmp_path: Path)
     l_sub = subagent(project / ".agents", "shared-review")
     checked = runner.invoke(app, ["context", "--project", str(project), "--check"])
     assert checked.exit_code == 1
-    assert "Duplicate subagent names · FAIL" in checked.stdout
+    assert "Duplicate subagent names (FAIL)" in checked.stdout
     assert (
         "    ~/.agents/supagents/shared-review.md\n    ~/project/.agents/supagents/shared-review.md\n" in checked.stdout
     )
@@ -527,57 +527,6 @@ def test_compiled_host_agents_shadowing_global_subagents_fail_check(tmp_path: Pa
             context_report(project, global_root=global_root)
         bad_agent.unlink()
 
-    # .agents/agents.json registers in-repo dirs safely when clean, catches shadowing, and rejects escapes/inherits/dups.
-    manifest = project / ".agents/agents.json"
-    team_dir = project / "team-agents"
-    team_dir.mkdir()
-    (team_dir / "acme-local.md").write_text("---\nname: acme-local\n---\n")
-    manifest.write_text(json.dumps({"entries": [{"path": "../team-agents"}]}))
-    assert context_report(project, global_root=global_root)["passed"] is True
-
-    spoofed = team_dir / "hidden.md"
-    spoofed.write_text("---\nname: fmind-review-code\n---\n")
-    shadowed = context_report(project, global_root=global_root)
-    assert shadowed["passed"] is False
-    assert shadowed["duplicate_subagents"] == [{"name": "fmind-review-code", "paths": [str(g_sub), str(spoofed)]}]
-    spoofed.unlink()
-
-    for bad_manifest in (
-        json.dumps({"inherits": ["../other/agents.json"]}),
-        json.dumps({"entries": [{"path": "../../outside"}]}),
-        json.dumps({"entries": [{"path": "../team-agents", "dir": "../../outside"}]}),
-        '{"entries": [{"path": "../team-agents"}], "entries": []}',
-        "{invalid-json",
-    ):
-        manifest.write_text(bad_manifest)
-        with pytest.raises(DotError, match="agents"):
-            context_report(project, global_root=global_root)
-
-    # Project-root symlink escaping the repo must fail closed even when .agents/<rel> does not exist,
-    # including symlink+dotdot traversals like s/../../target that lexically collapse outside project.
-    outside_dir = tmp_path / "outside-agents"
-    (outside_dir / "x/y").mkdir(parents=True)
-    (project / "external-agents").symlink_to(outside_dir, target_is_directory=True)
-    manifest.write_text(json.dumps({"entries": [{"path": "external-agents"}]}))
-    with pytest.raises(DotError, match="points outside the repository"):
-        context_report(project, global_root=global_root)
-    (project / "external-agents").unlink()
-
-    (project / "s").symlink_to(outside_dir / "x/y", target_is_directory=True)
-    manifest.write_text(json.dumps({"entries": [{"path": "s/../../target"}]}))
-    with pytest.raises(DotError, match="points outside the repository"):
-        context_report(project, global_root=global_root)
-    (project / "s").unlink()
-
-    # Valid .agents/<sub> directory must not false-fail when project/<sub> is an unrelated regular file.
-    (project / ".agents/local-dir").mkdir()
-    (project / ".agents/local-dir/acme-ok.md").write_text("---\nname: acme-ok\n---\n")
-    (project / "local-dir").write_text("unrelated file\n")
-    manifest.write_text(json.dumps({"entries": [{"path": "local-dir"}]}))
-    assert context_report(project, global_root=global_root)["passed"] is True
-    (project / "local-dir").unlink()
-    manifest.unlink()
-
 
 def test_narrow_terminal_large_deficits_help_and_unresolvable_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -591,8 +540,7 @@ def test_narrow_terminal_large_deficits_help_and_unresolvable_home(
 
     checked = runner.invoke(app, ["context", "--project", str(project), "--check"])
     assert checked.exit_code == 1
-    table_block = checked.stdout.split("\n\nSkill index:", 1)[0].splitlines()
-    table_lines = [line for line in table_block if line.startswith(("Global ", "Local ", "Combined "))]
+    table_lines = [line for line in checked.stdout.splitlines() if line.startswith(("global ", "local ", "combined "))]
     assert len(table_lines) == 3
     assert table_lines[0].endswith(" OVER BUDGET")
     assert "-10,001" in table_lines[0]
@@ -649,10 +597,44 @@ def test_context_quiet_json_text_and_details_conflict(tmp_path: Path) -> None:
 
     q_txt = runner.invoke(app, ["context", "--source", str(source), "--project", str(source), "-q"])
     assert q_txt.exit_code == 0
-    assert q_txt.stdout.startswith("PASS · context below")
+    assert q_txt.stdout.startswith("PASS context <")
     assert len(q_txt.stdout.splitlines()) == 1
 
     (source / "AGENTS.md").write_text("x" * 25_000)
     q_fail = runner.invoke(app, ["context", "--source", str(source), "--project", str(source), "--check", "-q"])
     assert q_fail.exit_code == 1
     assert "Local context budget exceeded" in q_fail.stdout
+
+
+def test_local_agents_soft_warning_threshold_stays_non_blocking(tmp_path: Path) -> None:
+    global_root, project = tmp_path / ".agents", tmp_path / "project"
+    skill(global_root, "global-fixture")
+    project.mkdir()
+    (global_root / "AGENTS.md").write_text("g" * 8_000)
+    (project / "AGENTS.md").write_text("a" * 4_800)
+    at_target = runner.invoke(app, ["context", "--project", str(project), "--check"])
+    assert at_target.exit_code == 0
+    assert "WARN" not in at_target.stdout
+    assert context_report(project, global_root=global_root)["warnings"] == []
+
+    (project / "AGENTS.md").write_text("a" * 4_804)
+    plain = runner.invoke(app, ["context", "--project", str(project)])
+    assert plain.exit_code == 0
+    assert "Warnings (non-blocking)" in plain.stdout
+    assert "1,201 estimated tokens (> 1,200 target)" in plain.stdout
+
+    checked = runner.invoke(app, ["context", "--project", str(project), "--check"])
+    assert checked.exit_code == 0
+    assert len(checked.stdout.splitlines()) == 1
+    assert "WARN local AGENTS.md 1,201 > 1,200" in checked.stdout
+
+    quiet = runner.invoke(app, ["context", "--project", str(project), "--check", "-q"])
+    assert quiet.exit_code == 0
+    assert "WARN" not in quiet.stdout
+
+    as_json = runner.invoke(app, ["context", "--project", str(project), "--json", "--check"])
+    assert as_json.exit_code == 0
+    report = json.loads(as_json.stdout)
+    assert report["passed"] is True
+    assert len(report["warnings"]) == 1
+    assert "1,201 estimated tokens" in report["warnings"][0]

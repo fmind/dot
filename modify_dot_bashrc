@@ -2,10 +2,8 @@
 {{- /* Docs: https://mise.jdx.dev/getting-started.html#activate-mise */ -}}
 {{- $path := `# Make mise-installed tools available to non-interactive shells.
 export PATH="${HOME}/.local/share/mise/shims:${HOME}/.local/share/mise/bin:${HOME}/.local/bin:${PATH}"` -}}
-{{- $activation := `# Set up mise activation for interactive bash shells.
-# Claude Code snapshots this shell but not the hook state that mise() needs, which
-# makes every mise call exit 127 there; its shells rely on the shims instead.
-if [ -z "${CLAUDECODE:-}" ] && command -v mise >/dev/null 2>&1; then
+{{- $activation := `# Activate mise for interactive bash shells.
+if command -v mise >/dev/null 2>&1; then
   mise_activation="$(mise activate bash)"
   eval "${mise_activation}"
 fi` -}}

@@ -56,6 +56,7 @@ class Parser(argparse.ArgumentParser):
         if self._commands is None:
             self._commands = self.add_subparsers(title="commands", metavar="COMMAND")
         child: Parser = self._commands.add_parser(name, summary=summary, epilog=epilog or None, help=summary)
+        add_no_color(child, suppress_default=True)
         self.children[name] = child
         return child
 
@@ -87,6 +88,12 @@ def add_quiet(parser: Parser) -> None:
         action="store_true",
         help="Emit concise summary output (also filters or trims --json payloads)",
     )
+
+
+def add_no_color(parser: Parser, *, suppress_default: bool = False) -> None:
+    """One definition lets --no-color work before or after any subcommand."""
+    kwargs: dict[str, Any] = {"default": argparse.SUPPRESS} if suppress_default else {}
+    parser.add_argument("--no-color", dest="no_color", action="store_true", help="Disable ANSI color output", **kwargs)
 
 
 def _takes_value(action: argparse.Action) -> bool:

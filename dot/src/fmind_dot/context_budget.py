@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import re
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
@@ -15,10 +14,11 @@ from yaml.constructor import ConstructorError
 from yaml.resolver import BaseResolver
 
 from fmind_dot.errors import DotError, UsageError
-from fmind_dot.reporting import display_path, write_json, write_report_line
+from fmind_dot.reporting import display_path, style, use_color, write_json, write_table
 from fmind_dot.state import State
 
 CONTEXT_TOKEN_LIMIT = 5_000
+LOCAL_AGENTS_WARN_TOKENS = 1_200
 SUBAGENT_TOKEN_LIMIT = 2_000
 MAX_INPUT_BYTES = 1 << 20
 Scope = Literal["global", "local"]
@@ -244,87 +244,8 @@ def _host_agent_names(path: Path, root: Path) -> set[str]:
     return names
 
 
-def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    obj: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in obj:
-            raise DotError(f"duplicate JSON key {key!r} in agents manifest")
-        obj[key] = value
-    return obj
-
-
-def _project_agents_manifest_dirs(project: Path) -> list[Path]:
-    """Inspect .agents/agents.json fail-closed and return declared in-repo agent directories."""
-    manifest = project / ".agents/agents.json"
-    if not manifest.exists() and not manifest.is_symlink():
-        return []
-    if manifest.is_symlink() or not manifest.is_file():
-        raise DotError(f"{manifest}: invalid or symlinked agents manifest; inspect or remove it")
-    try:
-        parsed = json.loads(_read(manifest), object_pairs_hook=_reject_duplicate_json_keys)
-    except json.JSONDecodeError as error:
-        raise DotError(f"{manifest}: invalid JSON in agents manifest; inspect or remove it") from error
-
-    if isinstance(parsed, dict):
-        unknown = set(parsed) - {"entries", "directories"}
-        if unknown:
-            raise DotError(f"{manifest}: unsupported agents.json keys ({', '.join(sorted(unknown))}); inspect it")
-        raw_items: list[Any] = []
-        for key in ("entries", "directories"):
-            val = parsed.get(key)
-            if val is not None:
-                if not isinstance(val, list):
-                    raise DotError(f"{manifest}: {key} must be a list")
-                raw_items.extend(val)
-    elif isinstance(parsed, list):
-        raw_items = parsed
-    else:
-        raise DotError(f"{manifest}: agents.json must be a JSON object or array")
-
-    project_resolved = project.resolve()
-    dirs: list[Path] = []
-    for item in raw_items:
-        raw_path: object
-        if isinstance(item, str):
-            raw_path = item
-        elif isinstance(item, dict):
-            extra = set(item) - {"path", "dir", "include_only", "exclude"}
-            if extra:
-                raise DotError(f"{manifest}: unsupported entry keys ({', '.join(sorted(extra))})")
-            if "path" in item and "dir" in item:
-                raise DotError(f"{manifest}: entry must not specify both 'path' and 'dir'")
-            raw_path = item.get("path") if "path" in item else item.get("dir")
-        else:
-            raise DotError(f"{manifest}: invalid entry in agents.json")
-        if not isinstance(raw_path, str) or not raw_path.strip() or raw_path.startswith("~"):
-            raise DotError(f"{manifest}: agents.json path must stay relative inside the repository")
-        candidate = Path(raw_path)
-        parts = tuple(p for p in candidate.parts if p != ".")
-        pure_manifest_parent = bool(parts) and parts[0] == ".." and ".." not in parts[1:]
-        manifest_dir = manifest.parent
-        bases: tuple[Path | None, ...] = (manifest_dir, project) if not candidate.is_absolute() else (None,)
-        manifest_exists = False
-        for base in bases:
-            target = (base / candidate) if base is not None else candidate
-            try:
-                resolved = target.resolve(strict=False)
-            except OSError as error:
-                raise DotError(f"{manifest}: cannot resolve agents.json path") from error
-            if not resolved.is_relative_to(project_resolved):
-                if base != project or not pure_manifest_parent:
-                    raise DotError(f"{manifest}: agents.json points outside the repository; inspect or remove it")
-                continue
-            if base == manifest_dir:
-                manifest_exists = target.exists() or target.is_symlink()
-            elif manifest_exists and target.exists() and not target.is_dir():
-                continue
-            if resolved not in dirs:
-                dirs.append(resolved)
-    return dirs
-
-
 def _duplicate_subagents(project: Path, entries: list[ContextEntry]) -> list[dict[str, Any]]:
-    """Detect duplicate subagent names across supagents/ catalogs and repo-local host agent directories/manifests."""
+    """Detect duplicate subagent names across supagents/ catalogs and repo-local host agent directories."""
     display_by_lower: dict[str, str] = {}
     by_lower: dict[str, list[str]] = {}
     resolved_by_lower: dict[str, set[Path]] = {}
@@ -336,8 +257,7 @@ def _duplicate_subagents(project: Path, entries: list[ContextEntry]) -> list[dic
             resolved_by_lower.setdefault(low, set()).add(Path(entry.path).resolve())
     global_lowers = {entry.name.lower() for entry in entries if entry.kind == "subagent" and entry.scope == "global"}
     if global_lowers:
-        host_dirs = [project / ".agents/agents", project / ".github/agents", *_project_agents_manifest_dirs(project)]
-        for host_dir in host_dirs:
+        for host_dir in (project / ".agents/agents", project / ".github/agents"):
             for path in _walk_catalog(host_dir, "host agent", skip_underscore=False, include_hidden=True):
                 if path.suffix.lower() != ".md":
                     continue
@@ -361,6 +281,17 @@ def _budget(estimated: int, limit: int) -> dict[str, Any]:
         "remaining": limit - 1 - estimated,
         "passed": estimated < limit,
     }
+
+
+def _warnings(totals: dict[str, dict[str, int]]) -> list[str]:
+    local_agents = totals["local"]["agents_estimated_tokens"]
+    if local_agents > LOCAL_AGENTS_WARN_TOKENS:
+        msg = (
+            f"Local AGENTS.md is {local_agents:,} estimated tokens (> {LOCAL_AGENTS_WARN_TOKENS:,} target); "
+            "move procedures to .agents/skills/ and technical specs to openspec/specs/."
+        )
+        return [msg]
+    return []
 
 
 def _resolve_root(path: Path) -> Path:
@@ -419,12 +350,13 @@ def context_report(project: Path, *, global_root: Path | None = None, source: Pa
         ),
         "duplicates": duplicates,
         "duplicate_subagents": duplicate_subagents,
+        "warnings": _warnings(totals),
         "entries": [entry.to_dict() for entry in [*global_entries, *local_entries]],
     }
 
 
-def _print_table(out: IO[str], report: dict[str, Any]) -> None:
-    headers = ("Scope", "AGENTS.md", "Skills", "Context", "Left", "Subagents", "Sub left", "Startup", "Status")
+def _print_table(out: IO[str], report: dict[str, Any], *, no_color: bool = False) -> None:
+    headers = ("SCOPE", "AGENTS", "SKILLS", "CONTEXT", "LEFT", "SUBAGENTS", "SUBLEFT", "STARTUP", "STATUS")
     rows: list[tuple[str, ...]] = []
     for scope, totals in report["totals"].items():
         budget, sub_budget = report["budgets"].get(scope), report["subagent_budgets"].get(scope)
@@ -432,10 +364,10 @@ def _print_table(out: IO[str], report: dict[str, Any]) -> None:
             rem, srem = f"{budget['remaining']:,}", f"{sub_budget['remaining']:,}"
             st = "PASS" if budget["passed"] and sub_budget["passed"] else "OVER BUDGET"
         else:
-            rem, srem, st = "—", "—", "—"
+            rem, srem, st = "-", "-", "-"
         rows.append(
             (
-                scope.capitalize(),
+                scope,
                 f"{totals['agents_estimated_tokens']:,}",
                 f"{totals['skill_index_estimated_tokens']:,}",
                 f"{totals['context_estimated_tokens']:,}",
@@ -446,69 +378,83 @@ def _print_table(out: IO[str], report: dict[str, Any]) -> None:
                 st,
             )
         )
-    widths = [max(len(headers[i]), *(len(row[i]) for row in rows)) for i in range(8)]
-    for cells in (headers, *rows):
-        cols = [f"{cells[0]:<{widths[0]}}", *(f"{cells[i]:>{widths[i]}}" for i in range(1, 8)), cells[8]]
-        out.write(" ".join(cols) + "\n")
+
+    def _tone(row_idx: int, col_idx: int, cell: str) -> str:
+        if cell == "-":
+            return "dim"
+        if col_idx == 0:
+            return "bold"
+        if (
+            col_idx == 1
+            and rows[row_idx][0] == "local"
+            and report["totals"]["local"]["agents_estimated_tokens"] > LOCAL_AGENTS_WARN_TOKENS
+        ):
+            return "warn"
+        if col_idx == 8:
+            return "pass" if cell == "PASS" else "fail"
+        return "bold" if rows[row_idx][0] == "combined" else ""
+
+    write_table(out, headers, rows, right=(1, 2, 3, 4, 5, 6, 7), cell_style=_tone, no_color=no_color)
 
 
-def _print_details(out: IO[str], report: dict[str, Any]) -> None:
-    for label, field in (
-        ("SKILL.md", "on_demand_skill_file_estimated_tokens"),
-        ("subagent", "on_demand_subagent_file_estimated_tokens"),
-    ):
-        out.write(f"\nOn-demand {label} files · estimated tokens, excluded from budget\n")
-        for scope, totals in report["totals"].items():
-            out.write(f"  {scope.capitalize():<10} {totals[field]:>9,}\n")
-    out.write("\nSources\n")
-    for scope, roots in report["roots"].items():
-        cap = scope.capitalize()
-        out.write(f"  {cap + ' AGENTS.md':<17} {display_path(roots['agents'])}\n")
-        out.write(f"  {cap + ' skills':<17} {display_path(roots['skills'])}\n")
-        out.write(f"  {cap + ' subagents':<17} {display_path(roots['subagents'])}\n")
+def _print_details(out: IO[str], report: dict[str, Any], *, no_color: bool = False) -> None:
     out.write("\n")
-    write_report_line(out, report["coverage"])
+    ondemand_rows = [
+        (
+            scope,
+            f"{totals['skills']:,}",
+            f"{totals['on_demand_skill_file_estimated_tokens']:,}",
+            f"{totals['subagents']:,}",
+            f"{totals['on_demand_subagent_file_estimated_tokens']:,}",
+        )
+        for scope, totals in report["totals"].items()
+    ]
+    write_table(
+        out,
+        ("ON-DEMAND", "SKILLS", "SKILL_TOK", "SUBAGENTS", "SUB_TOK"),
+        ondemand_rows,
+        right=(1, 2, 3, 4),
+        cell_style=lambda r, c, _: "bold" if c == 0 or ondemand_rows[r][0] == "combined" else "",
+        no_color=no_color,
+    )
+    out.write("\n")
+    source_rows = [
+        (scope, kind, display_path(path))
+        for scope, roots in report["roots"].items()
+        for kind, path in (
+            ("AGENTS.md", roots["agents"]),
+            ("skills", roots["skills"]),
+            ("subagents", roots["subagents"]),
+        )
+    ]
+    write_table(
+        out,
+        ("SCOPE", "KIND", "PATH"),
+        source_rows,
+        cell_style=lambda _r, c, _: "bold" if c == 0 else ("dim" if c == 2 else ""),
+        no_color=no_color,
+    )
 
 
-def _print_report(out: IO[str], report: dict[str, Any], *, details: bool) -> None:
-    def put(text: str = "") -> None:
-        write_report_line(out, text)
-
-    t = report["totals"]
-    put("Agent context · estimated tokens")
-    put(
-        f"Budgets: AGENTS.md + skills below {CONTEXT_TOKEN_LIMIT:,}; subagents below {SUBAGENT_TOKEN_LIMIT:,} (per scope)."
-    )
-    put()
-    _print_table(out, report)
-    put()
-    put(
-        f"Skill index: names, descriptions, and paths ({t['global']['skills']:,} global, {t['local']['skills']:,} local skills)."
-    )
-    put(
-        f"Subagent index: names and descriptions ({t['global']['subagents']:,} global, {t['local']['subagents']:,} local subagents)."
-    )
-    put(
-        f"Combined discovery: {t['combined']['skill_index_estimated_tokens']:,} skill, "
-        f"{t['combined']['subagent_index_estimated_tokens']:,} subagent estimated tokens (informational)"
-    )
-    put("Combined startup is informational. On-demand bodies and host/plugin catalogs are excluded.")
-    put("Estimated at ~4 characters/token; exact counts vary by model. Totals round independently.")
+def _print_report(out: IO[str], report: dict[str, Any], *, details: bool, no_color: bool = False) -> None:
+    _print_table(out, report, no_color=no_color)
+    color = use_color(out, no_color=no_color)
     for title, items, guidance in (
-        ("Duplicate skill names · FAIL (both counted)", report["duplicates"], DUPLICATE_GUIDANCE),
-        ("Duplicate subagent names · FAIL (both counted)", report["duplicate_subagents"], DUPLICATE_SUBAGENT_GUIDANCE),
+        ("Duplicate skill names (FAIL)", report["duplicates"], DUPLICATE_GUIDANCE),
+        ("Duplicate subagent names (FAIL)", report["duplicate_subagents"], DUPLICATE_SUBAGENT_GUIDANCE),
     ):
         if not items:
             continue
-        out.write(f"\n{title}\n")
+        out.write(f"\n{style(title, 'fail', enabled=color)}\n")
         for item in items:
-            out.write(f"  {item['name']}\n")
+            out.write(f"  {style(item['name'], 'bold', enabled=color)}\n")
             out.writelines(f"    {display_path(path)}\n" for path in item["paths"])
-        put(guidance)
+        out.write(f"{guidance}\n")
+    if report["warnings"]:
+        out.write(f"\n{style('Warnings (non-blocking)', 'warn', enabled=color)}\n")
+        out.writelines(f"  {warning}\n" for warning in report["warnings"])
     if details:
-        _print_details(out, report)
-    else:
-        put("Use --details for source paths, on-demand costs, and coverage.")
+        _print_details(out, report, no_color=no_color)
 
 
 def _write_check_errors(err: IO[str], report: dict[str, Any]) -> None:
@@ -553,12 +499,18 @@ def _context(state: State, args: argparse.Namespace) -> None:
     elif (args.check or args.quiet) and report["passed"] and not args.details:
         ctx = ", ".join(f"{s} {b['estimated_tokens']:,}" for s, b in report["budgets"].items())
         sub = ", ".join(f"{s} {b['estimated_tokens']:,}" for s, b in report["subagent_budgets"].items())
+        badge = style("PASS", "pass", enabled=use_color(state.stdout, no_color=state.no_color))
+        warn_suffix = ""
+        if report["warnings"] and not args.quiet:
+            local_agents = report["totals"]["local"]["agents_estimated_tokens"]
+            warn_tag = style("WARN", "warn", enabled=use_color(state.stdout, no_color=state.no_color))
+            warn_suffix = f"; {warn_tag} local AGENTS.md {local_agents:,} > {LOCAL_AGENTS_WARN_TOKENS:,}"
         state.stdout.write(
-            f"PASS · context below {CONTEXT_TOKEN_LIMIT:,} ({ctx}); subagents below {SUBAGENT_TOKEN_LIMIT:,} ({sub})\n"
+            f"{badge} context < {CONTEXT_TOKEN_LIMIT:,} ({ctx}); subagents < {SUBAGENT_TOKEN_LIMIT:,} ({sub}){warn_suffix}\n"
         )
     elif args.quiet and not report["passed"]:
         _write_check_errors(state.stdout, report)
     else:
-        _print_report(state.stdout, report, details=args.details)
+        _print_report(state.stdout, report, details=args.details, no_color=state.no_color)
     if args.check and not report["passed"]:
         raise SystemExit(1)
