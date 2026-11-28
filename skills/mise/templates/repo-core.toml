@@ -1,0 +1,73 @@
+# :schema https://mise.jdx.dev/schema/mise.json
+# Docs: https://mise.jdx.dev/configuration.html
+# Canonical repo-core settings, deterministic guardrail tools, and shared tasks.
+# Stack starters (Python, Docs, OpenTofu) inherit these verbatim and add stack-specific tasks.
+
+# Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
+min_version = "2026.11.12"
+
+[settings]
+lockfile = true
+lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+minimum_release_age = "0d"
+
+# Uncomment after running `mise lock` to enforce locked installs locally and in CI.
+# [tool_config]
+# locked = true
+
+[settings.task]
+run_auto_install = false
+# Preserve child output; MISE_TASK_QUIET=false restores execution messages.
+quiet = true
+
+[task_config]
+dir = "{{config_root}}"
+
+[tools]
+# Scaffold selectors: replace with exact baseline pins before locking and installation.
+betterleaks = "latest"
+dprint = "latest"
+jactionlint = "latest"
+lefthook = "latest"
+lychee = "latest"
+shellcheck = "latest"
+typos = "latest"
+
+[tasks."check:actions"]
+alias = "ca"
+description = "Lint GitHub Actions workflows and shell snippets offline (jactionlint + shellcheck)"
+run = "jactionlint --profile pedantic"
+
+[tasks."check:actions:online"]
+description = "Audit GitHub Actions workflows with online checks"
+run = "jactionlint --online=strict --strict-exit"
+
+[tasks."check:leaks"]
+alias = "cs"
+description = "Scan working-tree files, including untracked files, for leaked secrets"
+# betterleaks 1.10+ loads .betterleaks.toml only when named explicitly.
+run = "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner"
+
+[tasks."check:leaks:staged"]
+description = "Scan staged Git changes for leaked secrets"
+run = "betterleaks git --staged --config .betterleaks.toml --redact=100 --verbose --no-banner"
+
+[tasks."check:leaks:full"]
+description = "Scan the complete Git history (weekly in security.yml; needs a full clone)"
+run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-banner"
+
+[tasks."check:links"]
+description = "Check offline Markdown links and fragments (lychee)"
+run = "lychee --offline --include-fragments --no-progress --extensions md ."
+
+[tasks."check:tasks"]
+description = "Validate repository task and Git hook definitions"
+run = ["mise tasks validate", "lefthook validate"]
+
+[tasks."check:typos"]
+description = "Check spelling across documentation and sources (typos)"
+run = "typos"
+
+[tasks."format:dprint"]
+description = "Format JSON, Markdown, TOML, YAML with dprint"
+run = "dprint fmt --allow-no-files"

@@ -5,7 +5,7 @@ description: "Design HTTP/RPC/SDK wire contracts: RFC 9457 errors, cursor pagina
 
 # API & Wire Contract Design
 
-Design predictable HTTP/REST, RPC, webhook, and SDK wire contracts across trust boundaries before writing handlers. Pair implementation with [litestar](litestar/GUIDE.md), [pydantic](pydantic.md), and [security-and-auth](security-and-auth.md); audit changes via `fmind-review-api` ([subagent](../../subagent/SKILL.md)).
+Design predictable HTTP/REST, RPC, webhook, and SDK wire contracts across trust boundaries before writing handlers. Pair implementation with [litestar](litestar/GUIDE.md), [pydantic](pydantic.md), and [security-and-auth](security-and-auth.md).
 
 ## Contract Defaults
 

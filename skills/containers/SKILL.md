@@ -7,12 +7,12 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/containers
   created: "2026-11-21"
-  updated: "2026-11-25"
+  updated: "2026-11-27"
 ---
 
 # Containers & Kubernetes
 
-Build, scan, sign, and run container images across Docker, Compose, and Colima, and operate Kubernetes clusters via `kubectl`, Helm, kustomize, kubeconform, stern, and local `k3d`. Audit manifests and Dockerfiles with `fmind-review-containers` and `fmind-review-security` ([subagent](../subagent/SKILL.md)).
+Build, scan, sign, and run container images across Docker, Compose, and Colima, and operate Kubernetes clusters via `kubectl`, Helm, kustomize, kubeconform, stern, and local `k3d`.
 
 ## Task guides
 

@@ -7,12 +7,12 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/mlops
   created: "2026-11-22"
-  updated: "2026-11-24"
+  updated: "2026-11-27"
 ---
 
 # Python MLOps
 
-Build ML workflows and statistical analyses from exploration to evaluated delivery, grounded in [reviewed MLOps repos](references/sources.md). Load the matching guide(s) (`marimo` for notebooks, `analytics` for KPI/A-B studies, keeping existing libraries/formats), confirm compute/registry targets before running jobs or promotions, and audit deliverables with `fmind-review-mlops`, `fmind-review-analytics`, and `fmind-review-data` (plus `fmind-review-visuals` on plots; [subagent](../subagent/SKILL.md)).
+Build ML workflows and statistical analyses from exploration to evaluated delivery, grounded in [reviewed MLOps repos](references/sources.md). Load the matching guide(s) (`marimo` for notebooks, `analytics` for KPI/A-B studies, keeping existing libraries/formats) and confirm compute/registry targets before running jobs or promotions.
 
 ## Task guides
 

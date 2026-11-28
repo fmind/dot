@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/sql
   created: "2026-09-02"
-  updated: "2026-11-24"
+  updated: "2026-11-27"
 ---
 
 # SQL, DuckDB, SQLite & PostgreSQL
@@ -28,7 +28,7 @@ Keep these flags on every call: `-light-mode` skips DuckDB 2.0's 5s interactive/
 ## Workflow
 
 1. **Inspect, bound, isolate**: `DESCRIBE`/`SUMMARIZE` (pin CSV types), `SET max_execution_time=<ms>`, mark `LIMIT` previews partial, export Parquet (commit `.sql`, not `.duckdb`; open `-readonly`).
-1. **Reconcile grain, nulls, bounds, & money**: check key uniqueness and pre/post-join counts (`1:N` fan-out), use `NOT EXISTS` over `NOT IN (nullable)`, `IS NOT DISTINCT FROM`, `NaN` vs `NULL`, UTC `[start, end)` (never `BETWEEN` on timestamps), `DECIMAL`/minor ints for money, and `NULLIF(denom, 0)`. Audit via [quality-and-dbt](references/quality-and-dbt.md) and `fmind-review-data` (`fmind-review-analytics` on KPI/stats; [subagent](../subagent/SKILL.md)).
+1. **Reconcile grain, nulls, bounds, & money**: check key uniqueness and pre/post-join counts (`1:N` fan-out), use `NOT EXISTS` over `NOT IN (nullable)`, `IS NOT DISTINCT FROM`, `NaN` vs `NULL`, UTC `[start, end)` (never `BETWEEN` on timestamps), `DECIMAL`/minor ints for money, and `NULLIF(denom, 0)`. Verify data contracts and dbt quality gates via [quality-and-dbt](references/quality-and-dbt.md).
 
 ## Gotchas
 

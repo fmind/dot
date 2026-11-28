@@ -5,7 +5,7 @@ description: "Design and audit KPI analyses and A/B experiments: power, SRM, bia
 
 # Statistical, KPI & A/B Experiment Analytics
 
-Classify every study first as **exploratory/descriptive**, **observational/causal**, or **randomized experiment** so methodology and claims match the evidence. Audit analytical notebooks, KPI deep-dives, and rollout decisions with `fmind-review-analytics` ([subagent](../../subagent/SKILL.md)).
+Classify every study first as **exploratory/descriptive**, **observational/causal**, or **randomized experiment** so methodology and claims match the evidence.
 
 ## Experiment Design, Power & Assignment
 
@@ -24,7 +24,7 @@ Classify every study first as **exploratory/descriptive**, **observational/causa
 ## Reproducible Analytical Stack
 
 - **Deterministic pipeline**: query snapshots with explicit UTC `[start, end)` bounds in [sql](../../sql/SKILL.md) (DuckDB) or [polars](polars.md), pin snapshot timestamps/digests, and execute analyses in reactive [marimo](marimo.md) notebooks without hidden cross-cell state or hardcoded magic constants.
-- **Verify rendered numbers & charts**: confirm summary tables match live outputs and export clean visuals via [diagrams-as-code/charts](../../diagrams-as-code/references/charts.md) (paired with `fmind-review-visuals` on plots).
+- **Verify rendered numbers & charts**: confirm summary tables match live outputs and export clean visuals via [diagrams-as-code/charts](../../diagrams-as-code/references/charts.md).
 
 ## Documentation
 

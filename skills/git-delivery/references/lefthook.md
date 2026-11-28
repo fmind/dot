@@ -10,13 +10,13 @@ Thin Git hooks delegating every check to `mise run <task>` so local hooks and CI
 ## Workflow
 
 1. **Pin**: declare `lefthook` in `mise.toml` `[tools]` ([Python stack](../../python/references/foundation/GUIDE.md) included), never in language dev dependencies.
-1. **Configure**: copy `lefthook.yml` from the [Python](../../python/references/foundation/templates/lefthook.yml), [OpenTofu](../../infra-as-code/templates/lefthook.yml), or [docs](../../docs/references/site/templates/lefthook.yml) template, calling `check:local` and `check:network` ([task conventions](../../mise/references/task-conventions.md#conventions)); if all checks are offline, run `mise run check` in `pre-commit` and omit `check:network`.
+1. **Configure**: copy `lefthook.yml` from the [Python](../../python/references/foundation/templates/lefthook.yml), [OpenTofu](../../infra-as-code/templates/lefthook.yml), or [docs](../../docs/references/site/templates/lefthook.yml) template, keeping `pre-commit` fast on staged files and running full `check` + `test` (or `build:docs`) on `pre-push` ([task conventions](../../mise/references/task-conventions.md#conventions)).
 1. **Activate**: wire `lefthook install` into `mise run install` and `lefthook validate` into `check:tasks`.
 
 ## Principles
 
-- **pre-commit** (fast, offline): format `{staged_files}` (`stage_fixed: true`), run `check:leaks:staged`, then `check:local` (including `check:leaks`).
-- **pre-push** (parallel): `test` plus `check:network` (online vulnerability/misconfiguration DBs).
+- **pre-commit** (fast, staged-focused): format `{staged_files}` (`stage_fixed: true`), run `check:leaks:staged`, plus fast language lint/type checks scoped by `glob` (e.g., `check:lint` and `check:types` on Python files).
+- **pre-push** (parallel): full `check` (`check:local` + `check:network`) plus `test` (or `build:docs` on standalone doc sites).
 - **post-commit** (optional): rebuild/reinstall local CLI packages when build inputs changed (non-blocking).
 - **Delegate only**: every job runs `mise run <task>` with descriptive `name` (`format Python`, `check`, `test`); formatters accept `{staged_files}` via [argument forwarding](../../mise/references/task-conventions.md#conventions) while `check` and `test` inspect the full tree.
 

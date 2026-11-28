@@ -16,7 +16,7 @@ Maintain lean, strictly typed Python packages, CLIs, web services, and PEP 723 s
 
 ## Workflow
 
-Load the matching domain guide(s) below plus `language` and `testing`. Defaults: [mlops](../mlops/SKILL.md) for dataframes/ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and `litestar` for web services (`django` for ORM/admin, `ui` for Gradio/NiceGUI). Audit non-trivial changes with `fmind-review-code` and `fmind-review-python` plus matching `fmind-review-sre`, `fmind-review-simplicity`, `fmind-review-test`, `fmind-review-cli`, `fmind-review-api`, `fmind-review-frontend`, `fmind-review-data`, or `fmind-review-security` reviewers ([subagent](../subagent/SKILL.md)).
+Load the matching domain guide(s) below plus `language` and `testing`. Defaults: [mlops](../mlops/SKILL.md) for dataframes/ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and `litestar` for web services (`django` for ORM/admin, `ui` for Gradio/NiceGUI).
 
 ## Task guides
 

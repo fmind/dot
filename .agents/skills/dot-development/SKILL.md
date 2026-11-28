@@ -26,6 +26,7 @@ Modify `fmind_dot` while preserving CLI and installation contracts. [dot-cli](..
 
 - **Directories**: `dot/src/fmind_dot/` holds the runtime CLI; `dot/dot_tasks/` holds repo maintenance tasks; `dot/tests/` holds CLI and task unit tests (`test_<module>.py` when 1:1); root `tests/` holds chezmoi, Fish, starter, and skill contract tests.
 - **CLI & completions**: `cli.build_parser()` registers subcommands alphabetically via `Parser.command()` / `Parser.group()` with `handler(state, args)` raising `UsageError` (exit `2`). `command.FISH_COMPLETION` invokes `dot` with `_DOT_COMPLETE` for live completion, and `mise run completions` refreshes generated Fish completions.
+- **Output & styling**: default human reports to aligned tables via `reporting.write_table` (keep compact status lines for interactive flows like `login` and `trust`) and expose `--json` with a versioned `schema` for agents; apply standard ANSI colors on TTY only and honor `NO_COLOR`, `TERM=dumb`, and `--no-color`.
 - **Auth & `with-secret`**: test provider auth with synthetic probes only (never live login as a test gate). `with-secret` (`~/.local/bin/with-secret`) injects secrets in child env only and rejects `UV_PUBLISH_TOKEN` (PyPI uses Trusted Publishing).
 
 ## Documentation

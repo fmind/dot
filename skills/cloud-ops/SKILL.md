@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/cloud-ops
   created: "2026-11-21"
-  updated: "2026-11-24"
+  updated: "2026-11-27"
 ---
 
 # Cloud & Service CLIs

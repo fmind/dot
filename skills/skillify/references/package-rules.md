@@ -17,7 +17,7 @@ Keep discovery compact and load procedures on demand. `check:skills` checks sche
   - _Supporting files_ (`references/<topic>.md` or `references/<name>/references/<topic>.md`): plain Markdown, no YAML frontmatter.
 - **Action-led descriptions (1–180 chars)**: open with work performed plus triggers/tools; scope guide descriptions to their branch.
 - **Boundary seams**:
-  - **Prose / channel / commercial**: [humanize](../../humanize/SKILL.md), [draft](../../draft/SKILL.md), [proposal](../../proposal/SKILL.md), [finops](../../finops/SKILL.md), [extract](../../extract/SKILL.md).
+  - **Prose / channel / commercial**: [calibrate](../../calibrate/SKILL.md), [humanize](../../humanize/SKILL.md), [draft](../../draft/SKILL.md), [write](../../write/SKILL.md), [proposal](../../proposal/SKILL.md), [finops](../../finops/SKILL.md), [extract](../../extract/SKILL.md).
   - **Code / ML / agents**: [python](../../python/SKILL.md), [mlops](../../mlops/SKILL.md), [agent-frameworks](../../agent-frameworks/SKILL.md), [agent-harnesses](../../agent-harnesses/SKILL.md).
   - **Docs / review**: [docs](../../docs/SKILL.md), [full-review](../../full-review/SKILL.md), [subagent](../../subagent/SKILL.md).
 
@@ -25,7 +25,7 @@ Keep discovery compact and load procedures on demand. `check:skills` checks sche
 
 - **Single root `SKILL.md`**: never nest `SKILL.md`; keep dormant skills outside discovery roots. `agy` reads only `name` and `description` at startup—never use `allowed-tools` or `disable-model-invocation` for permissions.
 - **Token budgets**: target `~200–500` tokens for collection routers excluding the generated guide index (`< 1,000` total) and `< 1,200` for procedures. `check:skills` enforces `< 1,500` tokens and `<= 500` lines per non-template Markdown file, `< 5,000` per scope for `AGENTS.md` + skill discovery, and `< 2,000` for `supagents` ([context budgets](../../dot-cli/references/context.md)).
-- **Authoring deltas**: keep only non-obvious flags, version quirks, security bounds, validation scripts, and Fmind defaults—drop stdlib trivia and vendor dumps ([vendor-skills](../../agent-harnesses/references/vendor-skills.md)). Scope YAGNI strictly to unrequested features without weakening verification.
+- **Authoring deltas & plain readability**: keep only non-obvious flags, version quirks, security bounds, validation scripts, and Fmind defaults—drop stdlib trivia and vendor dumps ([vendor-skills](../../agent-harnesses/references/vendor-skills.md)). Write short, clear sentences across `AGENTS.md`, skills, and subagents instead of dense multi-clause walls; push deep checklists into `references/`, and group `> 8` closely related repo skills under one `collection` skill. Scope YAGNI strictly to unrequested features without weakening verification.
 
 ## Promotion and portability
 

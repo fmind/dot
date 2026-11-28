@@ -12,7 +12,7 @@ metadata:
 
 # Infrastructure as Code
 
-Manage infrastructure with OpenTofu (`tofu`); pin `terraform` in `mise.toml` only when a BSL-only feature or client mandate requires it. Audit modules, IAM, and spend before apply with `fmind-review-terraform`, `fmind-review-security`, and `fmind-review-finops` ([subagent](../subagent/SKILL.md)).
+Manage infrastructure with OpenTofu (`tofu`); pin `terraform` in `mise.toml` only when a BSL-only feature or client mandate requires it.
 
 ## Defaults
 

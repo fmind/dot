@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/shell
   created: "2026-11-22"
-  updated: "2026-11-24"
+  updated: "2026-11-27"
 ---
 
 # Shell Scripting, Portability & Safety
@@ -38,7 +38,7 @@ Keep shell scripts small, strict, and auditable across `POSIX sh`, `bash`, `zsh`
    fish --no-config -c 'fish_indent --check < <fish-script>'
    ```
 
-   `-n` and `--no-execute` parse one script per invocation (loop over multiple files rather than passing a list). Enable optional `.shellcheckrc` checks like `enable=check-extra-masked-returns` where supported; project `shfmt`/`shellcheck` flags take precedence. Pin `shellcheck` and `shfmt` per project in `mise.toml` ([mise](../mise/SKILL.md)) and audit non-trivial scripts, hooks, or CI `run:` blocks with `fmind-review-shell` ([subagent](../subagent/SKILL.md)).
+   `-n` and `--no-execute` parse one script per invocation (loop over multiple files rather than passing a list). Enable optional `.shellcheckrc` checks like `enable=check-extra-masked-returns` where supported; project `shfmt`/`shellcheck` flags take precedence. Pin `shellcheck` and `shfmt` per project in `mise.toml` ([mise](../mise/SKILL.md)).
 
 ## Gotchas
 

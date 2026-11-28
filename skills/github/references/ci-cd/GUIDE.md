@@ -13,7 +13,7 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 1. **Add scheduled scans**: copy [security.yml](templates/security.yml) (`check:leaks:full` via [betterleaks](../../../code-security/references/betterleaks.md), `check:network`, online audit); add `trivy` + `check:scan` ([trivy](../../../code-security/references/trivy/GUIDE.md)) for containers, IaC, or non-`uv` locks.
 1. **Add CD (optional)**: follow [PyPI & OCI CD](references/cd.md) for [cd.yml](templates/cd.yml), [image-platforms.py](templates/image-platforms.py), and `ENABLE_DEPLOY_*`.
 1. **Wire linting & Dependabot**: copy [jactionlint.yaml](../../templates/jactionlint.yaml) and [dependabot.yml](../../templates/dependabot.yml), pin `jactionlint` + `shellcheck`, and wire `check:actions` ([jactionlint](../jactionlint.md)). When adding [setup-mise](templates/setup-mise/action.yml) or any composite action under `.github/actions/`, use `directories: ["/", "/.github/actions/**/*"]` ([dependabot](../dependabot.md)).
-1. **Verify & review**: run `mise run all` ([dirty-tree rule](../../../mise/SKILL.md#gotchas)), then audit workflow/auth changes with `fmind-review-cicd` and `fmind-review-security`.
+1. **Verify**: run `mise run all` ([dirty-tree rule](../../../mise/SKILL.md#gotchas)), applying risk-gated security review per [subagent](../../../subagent/SKILL.md) on workflow or OIDC auth changes.
 
 ## Principles
 
@@ -24,7 +24,7 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 ## Gotchas
 
 - **Injection & full-history scans**: bind `${{ ... }}` via `env:` ([jactionlint](../jactionlint.md)); keep `fetch-depth: 0` secret scans in scheduled `security.yml` with `timeout-minutes`.
-- **AI inputs & untrusted PRs**: `env:` never stops prompt injection; default to read-only jobs, withhold secrets/`id-token: write` on untrusted PRs, audit write sinks with `fmind-review-cicd`, and prove findings locally ([code-security](../../../code-security/references/code-review/GUIDE.md)).
+- **AI inputs & untrusted PRs**: `env:` never stops prompt injection; default to read-only jobs, withhold secrets/`id-token: write` on untrusted PRs, audit write sinks carefully, and prove findings locally ([code-security](../../../code-security/references/code-review/GUIDE.md)).
 - **Agentic workflows (`gh-aw`)**: pin `gh extension install github/gh-aw --pin <tag>`, review `.github/workflows/*.lock.yml` as supply-chain artifacts (narrow `jactionlint` ignores to locks), start with `staged: true`, `max-turns`, and credit caps, and require authority before `gh aw run`, unstaged safe outputs, `--push`, or `--auto-merge-prs` ([gh-aw](https://github.com/github/gh-aw)).
 - **Tag-calling composite actions**: under `sha_pinning_required`, nested `@v*` actions fail; call the CLI directly.
 

@@ -5,7 +5,7 @@ description: "Deploy private Python services to Cloud Run via Artifact Registry 
 
 # Cloud Run Deployment
 
-Deploy Python services to Cloud Run via immutable `@sha256:` digests, private IAM, keyless OIDC CD, and dedicated runtime service accounts. [containerize](../../../containers/references/containerize/GUIDE.md) owns images; [gcloud](../../SKILL.md) owns account, project, and region selection. Audit service manifests, rollouts, IAM, and scaling costs with `fmind-review-sre`, `fmind-review-security`, and `fmind-review-finops` ([subagent](../../../subagent/SKILL.md)).
+Deploy Python services to Cloud Run via immutable `@sha256:` digests, private IAM, keyless OIDC CD, and dedicated runtime service accounts. [containerize](../../../containers/references/containerize/GUIDE.md) owns images; [gcloud](../../SKILL.md) owns account, project, and region selection.
 
 ## Workflow
 

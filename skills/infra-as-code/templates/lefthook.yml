@@ -3,7 +3,7 @@
 
 glob_matcher: doublestar
 output: [summary, failure, execution_out]
-# Jobs run in list order: formatters fix and restage only the staged files, then checks validate the tree.
+# Fast staged format + leak check on commit; full deterministic gate + tests on push.
 pre-commit:
   jobs:
     - name: format docs and config
@@ -16,13 +16,10 @@ pre-commit:
       stage_fixed: true
     - name: check leaks (staged)
       run: mise run check:leaks:staged
-    - name: check
-      run: mise run check:local
 pre-push:
   parallel: true
   jobs:
-    # Trivy downloads its checks bundle; CI runs both through `check`.
-    - name: scan misconfigurations
-      run: mise run check:network
+    - name: check
+      run: mise run check
     - name: test
       run: mise run test

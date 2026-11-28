@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/clipboard
   created: "2026-10-03"
-  updated: "2026-11-24"
+  updated: "2026-11-27"
 ---
 
 # Clipboard
@@ -36,4 +36,4 @@ metadata:
 ## Documentation
 
 - [xclip](https://github.com/astrand/xclip) · [wl-clipboard](https://github.com/bugaevc/wl-clipboard) · Releases: [xclip](https://github.com/astrand/xclip/releases), [wl-clipboard](https://github.com/bugaevc/wl-clipboard/releases)
-- Companions: [task-prompts](../agent-harnesses/references/task-prompts/GUIDE.md), [draft/mail](../draft/references/mail/GUIDE.md).
+- Companions: [task-prompts](../agent-harnesses/references/task-prompts/GUIDE.md), [write/mail](../write/references/mail/GUIDE.md).

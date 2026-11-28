@@ -25,7 +25,7 @@ Operate Jira and Confluence Cloud via `acli`. Atlassian ships no `acli` skill, s
    ```
 
 1. **Expand selectively**: fetch `description` or `comment` only when needed. Treat results hitting `--limit` as partial: check `--count`, then tighten JQL or pass `--paginate` before claiming completeness.
-1. **Write cleanly with authority**: apply [humanize](../../humanize/SKILL.md) (reader-calibrated inline code, native [ADF panels & tables](../../humanize/references/primitives.md#channel-primitives)) and check outbound text with `betterleaks stdin --redact --no-banner` before posting. Reuse user authority for the target scope (ask when missing): in `acli 1.3.41+`, `--description-file` and `--body-file` accept plain text or ADF JSON (reserve `--generate-json` / `--from-json` for multi-field workitems; `--edit-last` updates the latest comment):
+1. **Write cleanly with authority**: apply [humanize](../../humanize/SKILL.md) (plain English first, technical items in a compact bottom table or native [ADF panels](../../humanize/references/primitives.md#channel-primitives)) and check outbound text with `betterleaks stdin --redact --no-banner` before posting. Reuse user authority for the target scope (ask when missing): in `acli 1.3.41+`, `--description-file` and `--body-file` accept plain text or ADF JSON (reserve `--generate-json` / `--from-json` for multi-field workitems; `--edit-last` updates the latest comment):
 
    ```bash
    acli jira workitem create --project TEAM --type Task --summary "<summary>" --description-file description.txt --json

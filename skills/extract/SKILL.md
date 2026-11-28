@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/extract
   created: "2026-11-21"
-  updated: "2026-11-24"
+  updated: "2026-11-27"
 ---
 
 # Inbound Document & Media Extraction
@@ -47,4 +47,4 @@ Inspect and convert external PDFs, Office files (`docx`, `xlsx`, `pptx`), OCR/sc
 ## Documentation
 
 - [pypdf](https://pypdf.readthedocs.io/) · [pdfplumber](https://github.com/jsvine/pdfplumber) · [openpyxl](https://openpyxl.readthedocs.io/) · [MarkItDown](https://github.com/microsoft/markitdown) · [FFmpeg](https://ffmpeg.org/documentation.html)
-- Companion skills: [script](../python/references/script/GUIDE.md), [sql](../sql/SKILL.md), [draft](../draft/SKILL.md), [langextract](../agent-frameworks/references/langextract.md) (LLM structured extraction), [agent-frameworks](../agent-frameworks/SKILL.md).
+- Companion skills: [script](../python/references/script/GUIDE.md), [sql](../sql/SKILL.md), [draft](../draft/SKILL.md), [write](../write/SKILL.md), [langextract](../agent-frameworks/references/langextract.md) (LLM structured extraction), [agent-frameworks](../agent-frameworks/SKILL.md).

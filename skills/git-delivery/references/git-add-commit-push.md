@@ -11,7 +11,7 @@ Stage, commit, and push authorized changes while preserving unrelated work and h
 
 1. **Inspect scope and branch**: check `git status --short --branch`, `git diff`, and `git diff --cached`; apply requested PR or branch rules via [git-worktree](git-worktree/GUIDE.md).
 1. **Preserve the index**: keep existing staged selections; when staging, add only intended files/hunks (never `git add -A`), and stop if nothing authorized remains.
-1. **Validate before committing**: ensure affected tests, static gates, secret scans (`betterleaks`), and required `fmind-review-*` reviews have passed on the exact candidate (skipping redundant reruns when unchanged).
+1. **Validate before committing**: ensure affected tests, static gates, secret scans (`betterleaks`), and any risk-gated fresh-session reviews per `AGENTS.md` have passed on the exact candidate (skipping trivial edits and unchanged candidates).
 1. **Commit**: run `git commit -m "<subject>"` (adding `-m "<body>"` when root-cause or trade-off context helps future readers) following [Conventional Commits](../SKILL.md#commit-messages).
 1. **Heal pre-commit**: fix the root cause, format only intended paths (use an isolated candidate for whole-tree formatters on dirty trees), restage authorized fixes, and retry.
 1. **Push**: confirm the remote target and run `git push` (dot's `push.autoSetupRemote` and `push.default=current` handle new branches without `-u`).

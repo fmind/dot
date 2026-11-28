@@ -12,7 +12,7 @@ Assess whether an intended use of a product, model, dataset, or library fits its
 1. **Define context**: record product, exact version/artifact, plan/tier, entities, jurisdictions, scale, data flows, and policy/regulatory requirements (ignore badges/marketing).
 1. **Collect primary texts**: inspect signed agreements and incorporated docs (ToS, SPDX license, DPA, subprocessors, model/dataset cards) with URL/ID and effective date; resolve consumer/API/enterprise precedence and mark missing texts `Unresolved`.
 1. **Audit clauses**: evaluate commercial/API/scraping/export rights plus the GDPR, EU AI Act, and SPDX checklists below alongside technical verification.
-1. **Review adversarially & deliver**: run `fmind-review-compliance` and `fmind-review-factcheck` ([subagent](../../subagent/SKILL.md)). Report dated verdict (`Supported`, `Conditional`, `Not supported`, `Unresolved`), clause evidence table (`Requirement | Document & Clause | Finding | Status | Action`), ranked blockers, counsel/vendor questions, re-review triggers, and closing `Sources` with effective dates.
+1. **Verify & deliver**: apply risk-gated review per [subagent](../../subagent/SKILL.md) on external or commercial findings, then report a dated verdict (`Supported`, `Conditional`, `Not supported`, `Unresolved`), clause evidence table (`Requirement | Document & Clause | Finding | Status | Action`), ranked blockers, counsel/vendor questions, re-review triggers, and closing `Sources` with effective dates.
 
 ## GDPR, DPIA & Data Residency Checklist
 

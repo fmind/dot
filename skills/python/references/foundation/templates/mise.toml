@@ -1,5 +1,6 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
+# Shared repo-core baseline: skills/mise/templates/repo-core.toml.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
 min_version = "2026.11.12"
@@ -21,15 +22,10 @@ quiet = true
 [task_config]
 dir = "{{config_root}}"
 
-[env]
-# Opt out of OpenSpec's PostHog usage telemetry (remove if opting out of OpenSpec).
-OPENSPEC_TELEMETRY = "0"
-
 [tools]
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
 betterleaks = "latest"
 dprint = "latest"
-git-cliff = "latest"
 jactionlint = "latest"
 lefthook = "latest"
 lychee = "latest"
@@ -38,15 +34,6 @@ python = "3.14"
 shellcheck = "latest"
 typos = "latest"
 uv = "latest"
-
-[tools."github:Fission-AI/OpenSpec"]
-# Standalone OpenSpec CLI (glibc on Linux; remove with check:specs if opting out).
-version = "latest"
-
-[tools."github:Fission-AI/OpenSpec".platforms]
-linux-arm64 = { asset_pattern = "openspec-linux-arm64.tar.gz" }
-linux-x64 = { asset_pattern = "openspec-linux-x64.tar.gz" }
-macos-arm64 = { asset_pattern = "openspec-darwin-arm64.tar.gz" }
 
 [tasks.all]
 alias = "a"
@@ -64,7 +51,7 @@ description = "Run all static checks in parallel"
 depends = ["check:local", "check:network"]
 
 [tasks."check:local"]
-description = "Run the static checks that need no network (pre-commit)"
+description = "Run the static checks that need no network"
 depends = [
   "check:actions",
   "check:deps",
@@ -72,7 +59,6 @@ depends = [
   "check:leaks",
   "check:links",
   "check:lint",
-  "check:specs",
   "check:tasks",
   "check:types",
   "check:typos",
@@ -88,7 +74,7 @@ description = "Audit GitHub Actions workflows with online checks"
 run = "jactionlint --online=strict --strict-exit"
 
 [tasks."check:network"]
-description = "Run the checks that download vulnerability data (pre-push)"
+description = "Run the checks that download vulnerability data (pre-push and security.yml)"
 depends = ["check:vuln"]
 
 [tasks."check:deps"]
@@ -122,19 +108,12 @@ run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-ba
 
 [tasks."check:links"]
 description = "Check offline Markdown links and fragments (lychee)"
-run = "lychee --offline --include-fragments --no-progress --exclude-path openspec/changes/archive --extensions md ."
+run = "lychee --offline --include-fragments --no-progress --extensions md ."
 
 [tasks."check:lint"]
 alias = "cl"
 description = "Lint Python sources (ruff)"
 run = "uv run --locked ruff check"
-
-[tasks."check:specs"]
-description = "Validate OpenSpec specs, active changes, and archived tasks strictly"
-run = [
-  "openspec validate --all --strict --no-interactive",
-  "openspec validate --archived --strict --no-interactive",
-]
 
 [tasks."check:tasks"]
 description = "Validate repository task and Git hook definitions"
@@ -156,18 +135,8 @@ run = "uv audit --preview-features audit-command --locked"
 
 [tasks.clean]
 alias = "n"
-description = "Remove build artifacts and coverage files"
-run = "rm -rf .cache .pytest_cache .ruff_cache .ty_cache .coverage .coverage.* htmlcov build dist site"
-
-[tasks.coverage]
-alias = "v"
-description = "Write an HTML coverage report"
-depends = ["test"]
-run = "uv run --locked coverage html"
-
-[tasks."report:coverage"]
-description = "Show per-file coverage from the last test run without rerunning tests"
-run = "uv run --locked coverage report"
+description = "Remove build artifacts and caches"
+run = "rm -rf .cache .pytest_cache .ruff_cache .ty_cache .coverage .coverage.* build dist"
 
 [tasks.format]
 alias = "f"
@@ -196,12 +165,7 @@ run = ["UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check", "
 
 [tasks.test]
 alias = "t"
-description = "Run offline tests with the coverage gate"
+description = "Run offline unit tests with the coverage gate"
 env.TZ = "UTC"
 # The positive fail_under in pyproject.toml preserves the total and coverage gate.
 run = 'uv run --locked pytest -q -m "not integration and not e2e" --cov --cov-report='
-
-[tasks.upgrade]
-alias = "u"
-description = "Upgrade dependencies to latest compatible versions, refusing known malware"
-run = "UV_MALWARE_CHECK=1 uv sync --upgrade --preview-features malware-check"

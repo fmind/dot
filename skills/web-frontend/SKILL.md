@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/web-frontend
   created: "2026-09-03"
-  updated: "2026-11-25"
+  updated: "2026-11-27"
 ---
 
 # Web Frontend
@@ -24,7 +24,7 @@ Build calm, detail-perfect browser UIs with native HTML, CSS, and JavaScript. De
    DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.0 retrieve "<guide-id>[,<guide-id>]"
    ```
 1. **Compile Tailwind**: follow [standalone Tailwind](references/tailwind.md) when Tailwind is used (`tailwindcss` compiles CSS; reserve `npx` for guidance/token CLIs).
-1. **Verify live in Chrome & audit a11y/CWV**: capture and inspect **empty, loading, error, and populated states** at `1440x900` and `390x844` via [chrome-devtools](references/chrome-devtools.md); run `lighthouse_audit` and a performance trace (CWV/CLS); confirm zero console/network errors, `>= 4.5:1` contrast, and keyboard/focus flow; run `fmind-review-frontend` ([subagent](../subagent/SKILL.md)) and fix verified defects before delivery.
+1. **Verify live in Chrome & audit a11y/CWV**: capture and inspect **empty, loading, error, and populated states** at `1440x900` and `390x844` via [chrome-devtools](references/chrome-devtools.md); run `lighthouse_audit` and a performance trace (CWV/CLS); confirm zero console/network errors, `>= 4.5:1` contrast, and keyboard/focus flow before delivery.
 
 ## Surface, A11y & Security Floors
 

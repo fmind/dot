@@ -24,7 +24,7 @@ Split `<task>:<x>` only when parts run independently (`format:<input>`: `format:
 
 ## Conventions
 
-- **Parallelize offline vs network checks**: `check` depends on `check:local` (`pre-commit`) and `check:network` (`check:vuln`, optional `check:scan`—`pre-push`) per [lefthook](../../git-delivery/references/lefthook.md). Use `wait_for` for ordering without forcing execution.
+- **Parallelize offline vs network checks**: `check` depends on `check:local` (offline static checks) and `check:network` (`check:vuln`, optional `check:scan`—also called by `security.yml`). Keep `pre-commit` fast on staged files (`format:*`, `check:leaks:staged`, scoped lint/type checks) and run full `check` + `test` on `pre-push` per [lefthook](../../git-delivery/references/lefthook.md). Use `wait_for` for ordering without forcing execution.
 - **Declare `sources` and `outputs`** on build tasks so unchanged inputs skip rebuilds.
 - **Forward file args cleanly**: without `usage`, mise appends args to the last command (`format:dprint` takes `{staged_files}` directly). Multi-command formatters (`format:python`) declare `usage = 'arg "[files]..."'` and run `eval "set -- ${usage_files:-}"` (set multi-file defaults via `[ $# -gt 0 ] || set -- ...`—`default="a b"` quotes all words as one arg) so one task serves hooks and `mise run format`.
 

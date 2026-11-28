@@ -13,8 +13,6 @@ dependencies = []
 
 [project.urls]
 Repository = "https://github.com/<owner>/<slug>"
-Documentation = "https://<owner>.github.io/<slug>/"
-Changelog = "https://github.com/<owner>/<slug>/blob/main/CHANGELOG.md"
 Issues = "https://github.com/<owner>/<slug>/issues"
 Security = "https://github.com/<owner>/<slug>/security/policy"
 
@@ -22,6 +20,7 @@ Security = "https://github.com/<owner>/<slug>/security/policy"
 dev = [
   "deptry>=0.25.1",
   "pytest-cov>=7.1.0",
+  "pytest-randomly>=5.1.0",
   "pytest-socket>=0.8.1",
   "pytest-timeout>=2.4.0",
   "pytest>=9.2.0",

@@ -7,12 +7,12 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/mise
   created: "2026-07-04"
-  updated: "2026-11-25"
+  updated: "2026-11-27"
 ---
 
 # Mise
 
-One project `mise.toml` owns tool pins and task commands; hooks and CI only choose when to invoke them. Start Python projects from [python/foundation](../python/references/foundation/templates/mise.toml) and OpenTofu projects from [infra-as-code](../infra-as-code/templates/mise.toml).
+One project `mise.toml` owns tool pins and task commands; hooks and CI only choose when to invoke them. All stack starters share [repo-core.toml](templates/repo-core.toml); start Python projects from [python/foundation](../python/references/foundation/templates/mise.toml), standalone doc sites from [docs/site](../docs/references/site/templates/mise.toml), and OpenTofu projects from [infra-as-code](../infra-as-code/templates/mise.toml).
 
 ## Workflow
 

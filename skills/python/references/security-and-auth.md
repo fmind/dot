@@ -5,7 +5,7 @@ description: "Implement OIDC/OAuth2, JWT, Argon2id, webhook HMAC, CSRF, and HTTP
 
 # Web Security, Auth, & Boundaries
 
-Fail-closed defaults for Python HTTP services and browser apps ([code-review](../../code-security/references/code-review/GUIDE.md) owns threat modeling and audit checks; audit non-trivial auth or header changes with `fmind-review-security` per [subagent](../../subagent/SKILL.md)).
+Fail-closed defaults for Python HTTP services and browser apps ([code-review](../../code-security/references/code-review/GUIDE.md) owns threat modeling and audit checks).
 
 ## OIDC, OAuth2 Login, & Password Hashing
 

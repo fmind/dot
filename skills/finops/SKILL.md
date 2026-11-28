@@ -7,12 +7,12 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/finops
   created: "2026-11-21"
-  updated: "2026-11-24"
+  updated: "2026-11-27"
 ---
 
 # Cloud & AI FinOps
 
-Model, bound, and verify non-human technical spend across compute, warehouses, storage, egress, observability, CI/CD, and AI inference. Delegate human effort/SOW pricing to [proposal](../proposal/SKILL.md) and audit designs via `fmind-review-finops` ([subagent](../subagent/SKILL.md)).
+Model, bound, and verify non-human technical spend across compute, warehouses, storage, egress, observability, CI/CD, and AI inference. Delegate human effort/SOW pricing to [proposal](../proposal/SKILL.md).
 
 ## Workflow
 
@@ -27,7 +27,7 @@ Model, bound, and verify non-human technical spend across compute, warehouses, s
    - Check cache-write vs TTL breakeven (`reads/write >= (write_mult - 1) / (1 - read_mult)`): low-reuse prefixes with paid cache writes cost more than uncached calls.
    - Cap multi-turn $O(T^2)$ transcript growth via rolling summaries or compaction caps.
    - Set explicit `max_output_tokens`/thinking effort, deduplicate embeddings by content hash, and shift offline jobs to `50%`-off Batch APIs.
-1. **Review adversarially**: freeze IaC/config/model sheets and run `fmind-review-finops` + `fmind-review-factcheck`.
+1. **Verify figures**: freeze IaC/config/model sheets and reconcile pricing, units, and totals end to end (apply risk-gated review per [subagent](../subagent/SKILL.md) on external models).
 
 ## Gotchas
 

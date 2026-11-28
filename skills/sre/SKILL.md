@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/sre
   created: "2026-11-24"
-  updated: "2026-11-24"
+  updated: "2026-11-27"
 ---
 
 # Site Reliability Engineering
@@ -21,7 +21,7 @@ Design operable production services, safe rollouts, zero-downtime migrations, re
 1. **Bounded resilience defaults**: set explicit connect + read/deadline timeouts on every outbound HTTP, DB, RPC, or subprocess call; bound exponential retries with jitter and retry budgets (idempotent operations only, never `4xx`); add circuit breakers, semaphore/worker backpressure, and DLQs with max-delivery caps on async consumers.
 1. **Capacity & pool sizing**: reuse pooled HTTP/DB clients sized to upstream connection limits, eliminate N+1 hot loops and eager full-dataset loads, bound in-memory cache sizes/TTLs, and benchmark optimizations against a reproducible warmed baseline (`p95`/`p99`) before adding complexity.
 1. **Live incident triage**: mitigate user impact first (rollback, traffic shift, feature flag, load shed) before root-cause deep dives. Run bounded read-only diagnostics (`--project`, `--context`, time window, `--limit`) and preserve logs/metrics/timelines before containment; **never** destructively mutate production state, rotate keys, or send external comms/ETAs without explicit owner approval.
-1. **Audit readiness**: verify live endpoints via [http-probing](../full-review/references/http-probing.md) and review operational changes with `fmind-review-sre`, `fmind-review-security`, `fmind-review-finops`, and `fmind-review-docs` ([subagent](../subagent/SKILL.md)).
+1. **Verify readiness**: probe live endpoints via [http-probing](../full-review/references/http-probing.md) and confirm rollback paths, alerts, and cost bounds before rollout.
 
 ## Task guides
 

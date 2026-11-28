@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/agent-frameworks
   created: "2026-09-16"
-  updated: "2026-11-25"
+  updated: "2026-11-27"
 ---
 
 # Agent Frameworks & Model Providers
@@ -18,7 +18,7 @@ Default to **GCP Agent Platform with ADC**, explicit project, `global`, latest G
 
 1. **Pick the simplest tier**: **Direct SDK** ([google-genai](references/google-genai.md)) for single calls/chains; **Google ADK** (`google-adk>=2.14.1` on [python/bootstrap](../python/references/foundation/references/bootstrap.md) + [cloud-run](../gcloud/references/cloud-run/GUIDE.md), or opt-in `agents-cli`); or **LangGraph** + `langchain` for durable state or non-Google stacks.
 1. **Install & configure safely**: add SDKs with `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>`; inject keys per process via secret manager or `with-secret`, and use thinking/effort levels + native structured output ([request-contracts](references/request-contracts.md)).
-1. **Verify**: load `system-prompts`, `evaluation`, and `rag-and-vectors` as needed; audit non-trivial agent/RAG designs with `fmind-review-agents` ([subagent](../subagent/SKILL.md)).
+1. **Verify**: load `system-prompts`, `evaluation`, and `rag-and-vectors` as needed before shipping non-trivial agent or RAG changes.
 
 ## Task guides
 

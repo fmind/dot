@@ -1,36 +1,34 @@
-# Docs: https://openspec.dev/
+# Docs: https://openspec.dev/docs/configuration/config-yaml
 schema: spec-driven
 
 # Repo constraints agents cannot infer from code alone.
 # Keep always-on invariants, mise tasks, and security rules in AGENTS.md.
 context: |
-  Follow AGENTS.md for stack, mise tasks, priorities, and security invariants.
-  Keep specs concise, falsifiable, and focused on observable contracts.
+  Follow AGENTS.md for stack, mise tasks, and security invariants.
+  Own the technical middleground: concise SHALL/MUST contracts, schemas, error codes, and invariants.
+  Do not duplicate stakeholder Gherkin stories (features/) or low-level unit test matrices (tests/).
 
 rules:
   proposal:
-    - State the concrete problem, first testable slice, and explicit Out of Scope items.
-    - Keep proposals under 1 page; skip formal OpenSpec changes for trivial bug fixes unless behavior contracts change.
+    - State the concrete problem, a short before/after UX example (CLI, output, or config snippet), touched openspec/specs/ capabilities, first testable slice, and explicit Out of Scope items in under 1 page.
+    - Skip formal OpenSpec changes for trivial bug fixes unless technical contracts change.
   specs:
-    - Write verifiable SHALL/MUST requirements with concrete GIVEN/WHEN/THEN scenarios covering normal, boundary, and failure cases.
-    # Opt-in pytest-bdd repos: uncomment to avoid duplicating Gherkin Examples tables.
-    # - When features/<capability>.feature exists, keep 1-2 canonical scenarios here and link to the feature file.
+    - Keep capabilities granular with single-noun slugs (one clear domain seam per spec such as notes, loops, network, or database, avoiding compound -and- bundles) so change deltas, diagrams, and agent context stay focused.
+    - Lead for humans first: ## Purpose (2 plain sentences: what it does and how it fits), ## Non-goals (crisp boundaries), ## Examples (happy-path snippets, or a 3-5 box inline mermaid diagram for spatial/infra/lifecycle specs, plus compact lookup tables), and ## Requirements (one behavior per requirement, never internal code symbols).
+    - Inside each ### Requirement:, write a 1-sentence SHALL/MUST guarantee followed by structured bullets (- **Problem**, - **Solution**, optional - **Limit** / - **Limits** for numeric bounds, and optional - **Failure** for non-obvious degrade/fail-closed rules, staying under 500 chars for --strict) plus one terse literal WHEN/THEN boundary scenario.
+    - When features/<capability>.feature exists, link to it instead of duplicating business narratives or Examples tables.
   design:
-    - Cover architecture boundaries, failure modes, security/privacy constraints, and rollback when non-trivial.
-    - Run read-only fmind-review-spec and fmind-review-architecture before implementation on non-trivial changes.
+    - Include a mini-ADR for feature-local choices: compare 2-3 options (including a simpler baseline), state the chosen option and why, plus failure modes and rollback.
+    - Promote cross-cutting or hard-to-reverse decisions to docs/decisions/NNNN-<slug>.md and link them from design.md so they stay visible after archival.
   tasks:
-    - Break work into verifiable slices ending with local mise gates and normal, boundary, and failure tests.
+    - Break work into verifiable slices ending with local mise gates and normal, boundary, and failure unit tests.
 
 operations:
   apply:
     guidance:
       - Implement against approved tasks, update checkboxes as slices finish, and keep code, tests, and docs in sync.
-      - Run full local mise gates before requesting review.
   archive:
     guidance:
-      - Run fmind-review-completeness (plus domain reviewers for risky changes) before archiving.
-      - Verify all tasks are checked off, replace any new spec TBD Purpose placeholder, run dprint fmt, and pass check:specs.
-      # Opt-in pytest-bdd repos: uncomment to gate stakeholder acceptance reports alongside specs.
-      # - Run check:bdd and mise run report:bdd before archiving so features/ and openspec/specs/ stay aligned.
-      # Opt-in C4 / module-boundary repos: uncomment to prevent architecture drift.
-      # - Update architecture/*.c4 (or docs/architecture.d2) and tach.toml whenever containers, external dependencies, or module boundaries change.
+      - Run risk-gated review (fmind-review-design, plus fmind-review-security on trust boundaries) before archiving.
+      - Sync ## Examples and lookup tables in touched main specs whenever a delta changes CLI flags, config keys, or limits (openspec archive merges only ## Requirements).
+      - Verify all tasks are checked off, replace any new spec TBD Purpose (>=50 chars), run dprint fmt, and pass check:specs.

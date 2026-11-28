@@ -2,11 +2,6 @@
 
 Rules for coding agents in `<slug>` (<1-2 sentences on what this project does>). Global rules come from `~/.agents/AGENTS.md`; humans start at `README.md`.
 
-## Priorities (Optional)
-
-- **Trade-off order**: `<e.g., UX >= Security > Stability > Simplicity > Cost>` (delete section if unused; guides coordinator design trade-offs and cross-reviewer `P1` arbitration; verified `P0` defects never trade away).
-- **Risk tier & non-goals**: `<e.g., public product app; skip multi-region HA or enterprise KMS>`.
-
 ## Tasks
 
 - `<install command>`: install dependencies and git hooks.
@@ -20,6 +15,4 @@ Rules for coding agents in `<slug>` (<1-2 sentences on what this project does>).
 ## Layout
 
 - `<path>`: <purpose>.
-- `openspec/specs/`, `openspec/changes/`: living capability specs and active change deltas (default unless opted out).
 - `.agents/skills/`: project skills (when used).
-- `.agents/supagents/`: static read-only project reviewers (when used; producers remain dynamic).

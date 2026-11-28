@@ -1,18 +1,26 @@
 from __future__ import annotations
 
+import io
 import json
+import re
 import sys
 
 import pytest
 
-from <package> import CLIError, __version__, greet, main
+import <package> as pkg
+from <package> import CLIError, __version__, greet, main, style, use_color, write_json, write_table
+
+
+class FakeTTY(io.StringIO):
+    def isatty(self) -> bool:
+        return True
 
 
 @pytest.fixture(autouse=True)
 def plain_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     # argparse colors help and errors whenever a terminal or CI forces color.
     monkeypatch.setenv("NO_COLOR", "1")
-    for key in ("FORCE_COLOR", "PYTHON_COLORS"):
+    for key in ("FORCE_COLOR", "CLICOLOR_FORCE", "PYTHON_COLORS"):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -36,6 +44,51 @@ def test_greet_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert code == 0
     assert json.loads(out) == {"greeting": "Hello, Ada!"}
     assert err == ""
+
+
+def test_color_tables_json_and_no_color_flag(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+
+    assert use_color(io.StringIO()) is False
+    assert use_color(FakeTTY()) is True
+    assert use_color(FakeTTY(), no_color=True) is False
+    monkeypatch.setenv("TERM", "dumb")
+    assert use_color(FakeTTY()) is False
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert use_color(io.StringIO()) is True
+    assert use_color(io.StringIO(), no_color=True) is False
+    assert style("ok", "pass", enabled=True) == "\x1b[1;32mok\x1b[0m"
+    assert style("ok", "unknown", enabled=True) == "ok"
+
+    code, colored, err = run(capsys, "greet", "--name", "Ada")
+    assert (code, err) == (0, "")
+    assert "\x1b[1mAda\x1b[0m" in colored
+    for argv in (("--no-color", "greet", "--name", "Ada"), ("greet", "--no-color", "--name", "Ada")):
+        assert run(capsys, *argv) == (0, "Hello, Ada!\n", "")
+
+    plain_tbl, tty_tbl = io.StringIO(), FakeTTY()
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    write_table(plain_tbl, ("NAME", "COUNT", "NOTE"), [("alpha", "10", ""), ("b", "2", "ok")], right=(1,))
+    write_table(
+        tty_tbl,
+        ("NAME", "COUNT", "NOTE"),
+        [("alpha", "10", ""), ("b", "2", "ok")],
+        right=(1,),
+        cell_style=lambda _r, c, v: "bold" if c == 0 else ("pass" if v == "ok" else ""),
+    )
+    assert plain_tbl.getvalue() == "NAME   COUNT  NOTE\nalpha     10\nb          2  ok\n"
+    assert "\x1b[1;34mNAME\x1b[0m" in tty_tbl.getvalue()
+    assert re.sub(r"\x1b\[[0-9;]*m", "", tty_tbl.getvalue()) == plain_tbl.getvalue()
+
+    pipe_json, tty_json = io.StringIO(), FakeTTY()
+    write_json(pipe_json, {"a": 1, "b": 2})
+    write_json(tty_json, {"a": 1, "b": 2})
+    assert pipe_json.getvalue() == '{"a":1,"b":2}\n'
+    assert "\n" in tty_json.getvalue().strip()
 
 
 def test_operational_failure_boundary(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -73,8 +126,10 @@ def test_help(capsys: pytest.CaptureFixture[str], command: list[str], flag: str)
     assert err == ""
 
 
-def test_version(capsys: pytest.CaptureFixture[str]) -> None:
+def test_version_and_unknown_attr(capsys: pytest.CaptureFixture[str]) -> None:
     assert run(capsys, "--version") == (0, f"{__version__}\n", "")
+    with pytest.raises(AttributeError):
+        _ = pkg.__getattr__("does_not_exist")
 
 
 @pytest.mark.parametrize(

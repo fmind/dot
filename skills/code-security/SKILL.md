@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/code-security
   created: "2026-07-04"
-  updated: "2026-11-25"
+  updated: "2026-11-27"
 ---
 
 # Code Security
@@ -16,7 +16,7 @@ Investigate and fix security defects with verified evidence—scanners inform re
 
 ## Workflow
 
-Load the matching guide(s) below for every active surface and pair non-trivial changes with clean-context `fmind-review-security` and `fmind-review-compliance` reviews ([subagent](../subagent/SKILL.md)).
+Load the matching guide(s) below for every active surface; apply risk-gated fresh-session security review per [subagent](../subagent/SKILL.md) when crossing trust, IAM, or compliance boundaries.
 
 - **File encryption (`age`)**: generate identities with `age-keygen -o <key>` (`0600`), encrypt files to public recipients via `age -r <recipient>` / `age -R <recipients-file>`, and decrypt with `age -d -i <key>` into a scoped target or pipe—never print, log, or commit plaintext or private keys.
 

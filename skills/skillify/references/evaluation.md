@@ -30,7 +30,7 @@ dot context --source . --project . --details --check
 Exercise non-trivial additions, splits, or routing changes in an isolated scratch workspace rather than trusting prose inspection alone:
 
 1. **Direct trigger**: prompt that matches `description` wording naturally — verify the intended skill loads and its procedure/script runs end to end.
-1. **Neighbor disambiguation**: prompt near an adjacent owner (for example `draft` vs `diagrams-as-code`, or `docs` vs `humanize`) — verify the right owner wins.
+1. **Neighbor disambiguation**: prompt near an adjacent owner (for example `draft` vs `write`, `write` vs `diagrams-as-code`, or `docs` vs `humanize`) — verify the right owner wins.
 1. **Negative control**: generic task requiring no specialized skill — verify false loads stay zero.
 
 Optionally on major catalog overhauls (or on request), expand to `12–20` probes spanning explicit, implicit, neighbor, and no-skill cases, verify on real binaries (`typst`, `pytest`, `uv`) where available, and report any unavailable host checks separately.

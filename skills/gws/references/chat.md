@@ -1,6 +1,6 @@
 # Google Chat content and threads
 
-Delegate audience framing, brevity, prose craft, and the `fmind-review-human` pre-send gate to [humanize](../../humanize/SKILL.md), and scan outbound payloads via `betterleaks stdin --redact`. For Chat rendering plumbing, replace Markdown headings with bold labels, tables with bullets or links, and language-tagged fences with bare ` ``` ` fences. Pick one syntax per message:
+Delegate voice, brevity, and pre-send gates to [humanize](../../humanize/SKILL.md) ([chat golden example](../../humanize/references/examples/messages.md#1-chat-message-plus-thread-reply): 1 to 2 sentence opener, 3 short bullets, 1-line ask, zero status circles, casual emojis only when matching a teammate thread, and extra numbers or sources in a **thread reply**), and scan outbound payloads via `betterleaks stdin --redact`. For Chat rendering plumbing, replace Markdown headings with bold labels, tables with bullets or links, and language-tagged fences with bare ` ``` ` fences. Pick one syntax per message:
 
 | Element     | Native Chat (default)          | Markdown mode                  |
 | ----------- | ------------------------------ | ------------------------------ |

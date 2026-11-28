@@ -35,7 +35,7 @@ PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10000 -c loc
 
 - **No ad-hoc production DDL or data edits**: schema changes (`CREATE INDEX CONCURRENTLY`, expand-contract column drops) and backfills require explicit authorization and belong in versioned Alembic migrations, not one-off `psql` commands.
 - **Beware `LOCK TABLE` & long idle transactions**: `idle in transaction` sessions block `VACUUM` and `CREATE INDEX CONCURRENTLY`; keep diagnostic transactions short.
-- **Audit**: validate SQL semantics and plans with `fmind-review-data` and lock/timeout risk with `fmind-review-sre` ([subagent](../../subagent/SKILL.md)).
+- **Verify plans & locks**: run `EXPLAIN (ANALYZE, BUFFERS)` on non-trivial queries and verify lock/statement timeouts before running migrations.
 
 ## Documentation
 

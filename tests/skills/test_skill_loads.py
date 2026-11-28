@@ -9,7 +9,9 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills/skillify/scripts/skill_loads.py"
+from repo_helpers import ROOT
+
+SCRIPT = ROOT / "skills/skillify/scripts/skill_loads.py"
 CATALOG = ("alpha", "beta", *(f"bulk-{index}" for index in range(8)))
 
 

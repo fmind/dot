@@ -154,8 +154,22 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
 
     if profile == "library":
         _write(project, "SECURITY.md", _render("SECURITY.md", replacements, owner="github", guide=""))
-        _write(project, "zensical.toml", _render("zensical.toml", replacements))
-        _write(project, "docs/index.md", _render("docs-index.md", replacements))
+        docs_replacements = {
+            **replacements,
+            "<audience>": "engineers",
+            "<achieve an outcome>": "ship verified packages",
+            "<expected output>": "0.1.0",
+        }
+        zensical_cfg = _render("zensical.toml", docs_replacements, owner="docs", guide="site")
+        for commented in (
+            "# [project.plugins.mkdocstrings.handlers.python]",
+            '# paths = ["src"]',
+            "# [project.plugins.api-autonav]",
+            '# modules = ["src/starter_py"]',
+        ):
+            zensical_cfg = zensical_cfg.replace(commented, commented.removeprefix("# "))
+        _write(project, "zensical.toml", zensical_cfg)
+        _write(project, "docs/index.md", _render("index.md", docs_replacements, owner="docs", guide="site"))
         _run(project, "uv", "add", "--dev", "zensical>=0.1.1,<0.2", "mkdocstrings-python>=2.0.11")
         _write(project, "tests/test_library.py", _render("test_library.py", replacements))
     elif profile == "cli":
@@ -515,6 +529,7 @@ def test_standalone_zensical_docs_starter_builds_strictly(tmp_path: Path) -> Non
     _write(site, "docs/guides/lesson.md", (tpl_dir / "lesson.md").read_text(encoding="utf-8"))
     _write(site, "includes/abbreviations.md", (tpl_dir / "abbreviations.md").read_text(encoding="utf-8"))
     _write(site, "docs/stylesheets/fmind.css", ":root { --md-primary-fg-color: #174ea6; }\n")
+    _write(site, ".gitignore", "site/\n.cache/\n.venv/\n")
     _write(site, "CHANGELOG.md", "# Changelog\n\nAll notable changes to this project are documented in this file.\n")
     _write(site, "cliff.toml", _render("cliff.toml", replacements, owner="git-delivery", guide=""))
     _write(site, "mise.toml", (tpl_dir / "mise.toml").read_text(encoding="utf-8"))
@@ -525,15 +540,16 @@ def test_standalone_zensical_docs_starter_builds_strictly(tmp_path: Path) -> Non
 
     _run(site, "uv", "lock")
     _run(site, "uv", "sync", "--locked")
+    _run(site, "uv", "run", "--locked", "zensical", "build", "--clean", "--strict")
+    assert (site / "site/index.html").is_file()
+    assert (site / "site/llms.txt").is_file()
+    # Ignored build artifacts under site/ must never pollute offline checks.
     _run(site, "dprint", "check")
     _run(site, "lefthook", "validate")
     _run(site, "lychee", "--offline", "--include-fragments", "--no-progress", "--extensions", "md", ".")
     _run(site, "typos")
     _run(site, "jactionlint", "--profile", "pedantic")
     _run(site, "betterleaks", "dir", ".", "--config", ".betterleaks.toml", "--redact=100", "--verbose", "--no-banner")
-    _run(site, "uv", "run", "--locked", "zensical", "build", "--clean", "--strict")
-    assert (site / "site/index.html").is_file()
-    assert (site / "site/llms.txt").is_file()
 
 
 @pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")
@@ -661,7 +677,7 @@ def test_python_bdd_starter_validates(tmp_path: Path) -> None:
         "Feature: Order greeting\n"
         "\n"
         "  Rule: Implemented greetings meet SLA\n"
-        "    @issue_42 @severity_critical @sla\n"
+        "    @sla\n"
         "    Scenario: Greet customer cleanly\n"
         "      Given a customer named Ada\n"
         "      When the greeter runs\n"
@@ -707,11 +723,30 @@ def test_python_bdd_starter_validates(tmp_path: Path) -> None:
         "    assert name in greeting\n",
     )
 
+    _write(
+        project,
+        "tests/test_unit.py",
+        'from starter_py import greet\n\n\ndef test_greet_unit() -> None:\n    assert greet("Ada") == "Hello, Ada!"\n',
+    )
     _run(project, "uv", "add", "--dev", "pytest-bdd>=9.0", "allure-pytest-bdd>=2.16.2")
     _run(project, "uv", "sync", "--locked")
     _run(project, "uv", "run", "--locked", "ruff", "check")
     _run(project, "uv", "run", "--locked", "ruff", "format", "--check")
     _run(project, "uv", "run", "--locked", "ty", "check")
+    unit_out = _run(
+        project,
+        "uv",
+        "run",
+        "--locked",
+        "pytest",
+        "-q",
+        "--ignore=tests/bdd",
+        "-p",
+        "no:allure_pytest_bdd",
+        "-m",
+        "not integration and not e2e",
+    )
+    assert "1 passed" in unit_out
     pr_out = _run(
         project, "uv", "run", "--locked", "pytest", "-m", "not integration and not e2e and not wip", "tests/bdd"
     )
@@ -727,7 +762,6 @@ def test_python_bdd_starter_validates(tmp_path: Path) -> None:
         "-q",
         "tests/bdd",
         "--alluredir=.cache/allure-results",
-        "--allure-link-pattern=issue:https://github.com/example/starter-py/issues/{}",
     )
 
     results_dir = project / ".cache/allure-results"
@@ -742,13 +776,8 @@ def test_python_bdd_starter_validates(tmp_path: Path) -> None:
     assert passed["status"] == "passed"
     labels = {(lbl["name"], lbl["value"]) for lbl in passed["labels"]}
     assert ("story", "Implemented greetings meet SLA") in labels
-    assert ("severity", "critical") in labels
     assert ("tag", "sla") in labels
     assert not any(lbl["name"] == "host" for lbl in passed["labels"])
-    assert any(
-        link.get("type") == "issue" and link.get("url") == "https://github.com/example/starter-py/issues/42"
-        for link in passed.get("links", [])
-    )
     json_attachments = sorted(results_dir.glob("*-attachment.json"))
     assert len(json_attachments) == 1
     assert json.loads(json_attachments[0].read_text(encoding="utf-8")) == {"p95_ms": 12}
@@ -759,6 +788,16 @@ def test_python_bdd_starter_validates(tmp_path: Path) -> None:
         body = txt_attachment.read_text(encoding="utf-8")
         assert str(project) not in body
         assert str(Path.home()) not in body
+    _run(
+        project,
+        "betterleaks",
+        "dir",
+        str(results_dir),
+        "--config",
+        ".betterleaks.toml",
+        "--redact=100",
+        "--no-banner",
+    )
 
     wip = parsed["Unimplemented batch step skips cleanly"]
     assert wip["status"] == "skipped"

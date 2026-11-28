@@ -1,5 +1,5 @@
 # Copy to tests/bdd/report_bdd.py alongside allurerc.yaml and tests/bdd/conftest.py.
-"""Run BDD specs, sanitize Allure 3 results, generate HTML, and enforce Quality Gates."""
+"""Run BDD specs, sanitize Allure 3 metadata, scan with betterleaks, and enforce Quality Gates."""
 
 from __future__ import annotations
 
@@ -13,26 +13,8 @@ from pathlib import Path
 
 _METADATA_SUFFIXES = ("-result.json", "-container.json")
 _TEXT_ATTACHMENT_SUFFIXES = ("-attachment.txt", "-attachment.log")
-_BINARY_SKIP_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".zip", ".gz", ".tar", ".mp4", ".webm")
-_LEAK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("workstation_path", re.compile(r"(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+")),
-    ("diff_hunk", re.compile(r"diff --git\s+[abciow12]/|@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")),
-    (
-        "secret_token",
-        re.compile(
-            r"\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|"
-            r"AIza[0-9A-Za-z_-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|"
-            r"ya29\.[A-Za-z0-9._-]{12,}|hvs\.[A-Za-z0-9._-]{12,}|"
-            r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b|"
-            r"(?i:\b(?:Bearer|Basic)\s+[A-Za-z0-9._+/=-]{16,})|"
-            r"BEGIN [A-Z ]*PRIVATE KEY"
-        ),
-    ),
-)
-
-
 _PYTEST_TIMEOUT_SECONDS = 600
-_ALLURE_TIMEOUT_SECONDS = 120
+_TOOL_TIMEOUT_SECONDS = 120
 
 
 def _exit_code(returncode: int) -> int:
@@ -110,53 +92,22 @@ def sanitize_results(results_dir: Path, *, cwd: Path | None = None, home: Path |
             path.write_text(_scrub_text(text, patterns), encoding="utf-8")
 
 
-def _iter_json_strings(value: object) -> list[str]:
-    strings: list[str] = []
-    if isinstance(value, str):
-        strings.append(value)
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            if isinstance(key, str):
-                strings.append(key)
-            strings.extend(_iter_json_strings(item))
-    elif isinstance(value, list):
-        for item in value:
-            strings.extend(_iter_json_strings(item))
-    return strings
-
-
-def assert_no_leaks(results_dir: Path) -> list[tuple[str, str]]:
-    """Fail-closed scan of all non-binary Allure artifacts for residual secrets, paths, or diff hunks."""
-    findings: list[tuple[str, str]] = []
-    for path in sorted(results_dir.rglob("*")):
-        if not path.is_file() or path.suffix.lower() in _BINARY_SKIP_SUFFIXES:
-            continue
-        raw_text = path.read_bytes().decode("utf-8", errors="replace")
-        texts: list[str] = [raw_text]
-        if path.suffix.lower() == ".json":
-            try:
-                texts = _iter_json_strings(json.loads(raw_text))
-            except json.JSONDecodeError:
-                texts = [raw_text]
-        rel = path.relative_to(results_dir).as_posix()
-        for rule, pattern in _LEAK_PATTERNS:
-            if any(pattern.search(chunk) for chunk in texts):
-                findings.append((rel, rule))
-    return findings
-
-
 def main(argv: list[str] | None = None) -> int:
     extra_args = sys.argv[1:] if argv is None else argv
     before_sep = extra_args[: extra_args.index("--")] if "--" in extra_args else extra_args
     if "-h" in before_sep or "--help" in before_sep:
         sys.stdout.write(
             "usage: report_bdd.py [PYTEST_ARGS...]\n\n"
-            "Run BDD specs, sanitize Allure 3 results, generate HTML, and enforce Quality Gates.\n"
+            "Run BDD specs, sanitize Allure 3 metadata, scan with betterleaks, and enforce Quality Gates.\n"
         )
         return 0
-    if shutil.which("allure") is None:
-        sys.stderr.write("ERROR: 'allure' CLI not found on PATH; install npm:allure via mise and retry.\n")
-        return 1
+    for tool, hint in (
+        ("allure", "install npm:allure via mise"),
+        ("betterleaks", "install betterleaks via mise"),
+    ):
+        if shutil.which(tool) is None:
+            sys.stderr.write(f"ERROR: '{tool}' CLI not found on PATH; {hint} and retry.\n")
+            return 1
 
     results_dir = Path(".cache/allure-results")
     report_dir = Path(".cache/allure-report")
@@ -165,21 +116,33 @@ def main(argv: list[str] | None = None) -> int:
             shutil.rmtree(directory)
     results_dir.parent.mkdir(parents=True, exist_ok=True)
 
-    pytest_cmd = ["uv", "run", "--locked", "pytest", "-q", "--tb=line", "tests/bdd", f"--alluredir={results_dir}"]
+    pytest_cmd = [
+        "uv",
+        "run",
+        "--locked",
+        "pytest",
+        "-q",
+        "--tb=line",
+        "--allure-no-capture",
+        "tests/bdd",
+        f"--alluredir={results_dir}",
+    ]
     pytest_rc = _run_step([*pytest_cmd, *extra_args], timeout=_PYTEST_TIMEOUT_SECONDS)
     if pytest_rc not in (0, 1):
         return _exit_code(pytest_rc)
 
     sanitize_results(results_dir)
-    if leaks := assert_no_leaks(results_dir):
-        for filename, rule in leaks:
-            sys.stderr.write(f"ERROR: redacted {rule} match in {filename}; aborting report generation\n")
-        return 1
-    qg_rc = _exit_code(_run_step(["allure", "generate", str(results_dir), "--clean"], timeout=_ALLURE_TIMEOUT_SECONDS))
+    leaks_cmd = ["betterleaks", "dir", str(results_dir), "--redact=100", "--no-banner"]
+    if Path(".betterleaks.toml").is_file():
+        leaks_cmd.extend(["--config", ".betterleaks.toml"])
+    if leaks_rc := _exit_code(_run_step(leaks_cmd, timeout=_TOOL_TIMEOUT_SECONDS)):
+        return leaks_rc
+
+    qg_rc = _exit_code(_run_step(["allure", "generate", str(results_dir), "--clean"], timeout=_TOOL_TIMEOUT_SECONDS))
     log_rc = _exit_code(
         _run_step(
             ["allure", "log", str(results_dir), "--group-by", "feature", "--all-quality-gate-results"],
-            timeout=_ALLURE_TIMEOUT_SECONDS,
+            timeout=_TOOL_TIMEOUT_SECONDS,
         )
     )
     return qg_rc or log_rc

@@ -1,18 +1,18 @@
 ---
 name: gws
-description: "Read, search, export, upload, and admin Google Workspace (Gmail, Drive, Docs, Slides, Sheets, Calendar, Chat) via gws; use draft for authoring."
+description: "Read, search, export, upload, and admin Google Workspace (Gmail, Drive, Docs, Slides, Sheets, Calendar, Chat) via gws; use write for authoring."
 license: MIT
 metadata:
   kind: connector
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/gws
   created: "2026-08-30"
-  updated: "2026-11-24"
+  updated: "2026-11-27"
 ---
 
 # Google Workspace CLI
 
-Read, search, export, upload, and administer Drive, Docs, Slides, Sheets, Gmail, Calendar, and Chat via `gws` (use [draft](../draft/SKILL.md) for drafting deliverables and connected apps only when native document context requires them).
+Read, search, export, upload, and administer Drive, Docs, Slides, Sheets, Gmail, Calendar, and Chat via `gws` (use [draft](../draft/SKILL.md) for big-doc wireframes and [write](../write/SKILL.md) for finished deliverables; use connected apps only when native document context requires them).
 
 ## Workflow
 
@@ -50,4 +50,4 @@ Upstream: [googleworkspace/cli skills](https://github.com/googleworkspace/cli/tr
 
 - [Google Workspace CLI](https://github.com/googleworkspace/cli) · [Workspace API reference](https://developers.google.com/workspace)
 - Releases: [Workspace CLI](https://github.com/googleworkspace/cli/releases) · [changelog](https://github.com/googleworkspace/cli/blob/main/CHANGELOG.md)
-- Companions: [draft](../draft/SKILL.md) (Docs, Typst/Google Slides, Sheets, Gmail drafts), [acli](../cloud-ops/references/acli.md), [gcloud](../gcloud/SKILL.md), [mcp-setup](../agent-harnesses/references/mcp-setup.md).
+- Companions: [write](../write/SKILL.md) (Docs, Typst/Google Slides, Sheets, Gmail drafts), [draft](../draft/SKILL.md), [acli](../cloud-ops/references/acli.md), [gcloud](../gcloud/SKILL.md), [mcp-setup](../agent-harnesses/references/mcp-setup.md).
