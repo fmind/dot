@@ -322,7 +322,7 @@ def test_sigterm_as_keyboard_interrupt_restores_handler() -> None:
     assert process_module.signal.getsignal(process_module.signal.SIGTERM) is prev
 
 
-def test_runner_stream_bytes_and_signal_eperm(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_runner_stream_bytes_and_signal_eperm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runner = Runner()
     out, err, rc = runner.stream_bytes(
         [
@@ -332,19 +332,72 @@ def test_runner_stream_bytes_and_signal_eperm(monkeypatch: pytest.MonkeyPatch) -
         ],
         lambda stream: stream.read(),
         input_bytes=b"ok",
+        timeout=10,
     )
     assert (out, err, rc) == (b"\xff\x00ok", b"", 0)
+
+    # Empty command and pre-cancelled runner fail closed.
+    with pytest.raises(DotError, match="empty command"):
+        runner.stream_bytes([], lambda stream: stream.read())
+    cancelled = Runner()
+    cancelled.cancel()
+    with pytest.raises(DotError, match="cancelled"):
+        cancelled.stream_bytes([sys.executable, "-c", "pass"], lambda stream: stream.read())
+
+    # Non-zero exit + large stderr (>64 KiB) drains cleanly without deadlock and stays bounded.
     _, err_fail, rc_fail = runner.stream_bytes(
-        [sys.executable, "-c", "import sys; sys.stderr.write('boom'); raise SystemExit(3)"],
+        [sys.executable, "-c", "import sys; sys.stderr.buffer.write(b'E' * 80000); raise SystemExit(3)"],
         lambda stream: stream.read(),
+        timeout=10,
     )
-    assert (err_fail, rc_fail) == (b"boom", 3)
-    with pytest.raises(CommandTimeoutError):
+    assert rc_fail == 3
+    assert len(err_fail) == process_module._MAX_STREAM_STDERR_BYTES  # noqa: SLF001
+
+    # Early-returning consumer against huge stdout breaks the pipe cleanly without deadlock.
+    head, _, _ = runner.stream_bytes(
+        [
+            sys.executable,
+            "-c",
+            "import sys\ntry:\n sys.stdout.buffer.write(b'X' * 500000)\nexcept BrokenPipeError:\n pass",
+        ],
+        lambda stream: stream.read(4),
+        timeout=10,
+    )
+    assert head == b"XXXX"
+
+    # Consumer exception terminates child cleanly and propagates.
+    with pytest.raises(RuntimeError, match="consumer boom"):
         runner.stream_bytes(
-            [sys.executable, "-c", "import time; time.sleep(5)"],
-            lambda stream: stream.read(),
-            timeout=0.1,
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            lambda _stream: (_ for _ in ()).throw(RuntimeError("consumer boom")),
+            timeout=10,
         )
+
+    # Timeout reaps grandchild ignoring SIGTERM via PGID SIGKILL without leaking it.
+    monkeypatch.setattr(process_module, "_TERMINATION_GRACE_SECONDS", 0.2)
+    pid_file = tmp_path / "grandchild.pid"
+    leader = (
+        "import pathlib, signal, subprocess, sys, time; "
+        "gc = subprocess.Popen([sys.executable, '-c', "
+        "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)']); "
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(gc.pid)); "
+        "time.sleep(60)"
+    )
+    with pytest.raises(CommandTimeoutError, match="timed out"):
+        Runner().stream_bytes([sys.executable, "-c", leader], lambda stream: stream.read(), timeout=0.25)
+
+    assert pid_file.exists()
+    gc_pid = int(pid_file.read_text().strip())
+    deadline = time.monotonic() + 5.0
+    alive = True
+    while time.monotonic() < deadline:
+        try:
+            os.kill(gc_pid, 0)
+        except ProcessLookupError:
+            alive = False
+            break
+        time.sleep(0.05)
+    assert not alive, f"grandchild pid {gc_pid} leaked after stream_bytes timeout"
 
     # PermissionError from os.killpg must not fall through to send_signal or escape _signal.
     fake_proc = Mock()

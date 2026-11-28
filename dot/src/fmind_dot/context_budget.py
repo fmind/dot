@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
@@ -244,8 +245,87 @@ def _host_agent_names(path: Path, root: Path) -> set[str]:
     return names
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise DotError(f"duplicate JSON key {key!r} in agents manifest")
+        obj[key] = value
+    return obj
+
+
+def _project_agents_manifest_dirs(project: Path) -> list[Path]:
+    """Inspect .agents/agents.json fail-closed and return declared in-repo agent directories."""
+    manifest = project / ".agents/agents.json"
+    if not manifest.exists() and not manifest.is_symlink():
+        return []
+    if manifest.is_symlink() or not manifest.is_file():
+        raise DotError(f"{manifest}: invalid or symlinked agents manifest; inspect or remove it")
+    try:
+        parsed = json.loads(_read(manifest), object_pairs_hook=_reject_duplicate_json_keys)
+    except json.JSONDecodeError as error:
+        raise DotError(f"{manifest}: invalid JSON in agents manifest; inspect or remove it") from error
+
+    if isinstance(parsed, dict):
+        unknown = set(parsed) - {"entries", "directories"}
+        if unknown:
+            raise DotError(f"{manifest}: unsupported agents.json keys ({', '.join(sorted(unknown))}); inspect it")
+        raw_items: list[Any] = []
+        for key in ("entries", "directories"):
+            val = parsed.get(key)
+            if val is not None:
+                if not isinstance(val, list):
+                    raise DotError(f"{manifest}: {key} must be a list")
+                raw_items.extend(val)
+    elif isinstance(parsed, list):
+        raw_items = parsed
+    else:
+        raise DotError(f"{manifest}: agents.json must be a JSON object or array")
+
+    project_resolved = project.resolve()
+    dirs: list[Path] = []
+    for item in raw_items:
+        raw_path: object
+        if isinstance(item, str):
+            raw_path = item
+        elif isinstance(item, dict):
+            extra = set(item) - {"path", "dir", "include_only", "exclude"}
+            if extra:
+                raise DotError(f"{manifest}: unsupported entry keys ({', '.join(sorted(extra))})")
+            if "path" in item and "dir" in item:
+                raise DotError(f"{manifest}: entry must not specify both 'path' and 'dir'")
+            raw_path = item.get("path") if "path" in item else item.get("dir")
+        else:
+            raise DotError(f"{manifest}: invalid entry in agents.json")
+        if not isinstance(raw_path, str) or not raw_path.strip() or raw_path.startswith("~"):
+            raise DotError(f"{manifest}: agents.json path must stay relative inside the repository")
+        candidate = Path(raw_path)
+        parts = tuple(p for p in candidate.parts if p != ".")
+        pure_manifest_parent = bool(parts) and parts[0] == ".." and ".." not in parts[1:]
+        manifest_dir = manifest.parent
+        bases: tuple[Path | None, ...] = (manifest_dir, project) if not candidate.is_absolute() else (None,)
+        manifest_exists = False
+        for base in bases:
+            target = (base / candidate) if base is not None else candidate
+            try:
+                resolved = target.resolve(strict=False)
+            except OSError as error:
+                raise DotError(f"{manifest}: cannot resolve agents.json path") from error
+            if not resolved.is_relative_to(project_resolved):
+                if base != project or not pure_manifest_parent:
+                    raise DotError(f"{manifest}: agents.json points outside the repository; inspect or remove it")
+                continue
+            if base == manifest_dir:
+                manifest_exists = target.exists() or target.is_symlink()
+            elif manifest_exists and target.exists() and not target.is_dir():
+                continue
+            if resolved not in dirs:
+                dirs.append(resolved)
+    return dirs
+
+
 def _duplicate_subagents(project: Path, entries: list[ContextEntry]) -> list[dict[str, Any]]:
-    """Detect duplicate subagent names across supagents/ catalogs and repo-local host agent directories."""
+    """Detect duplicate subagent names across supagents/ catalogs and repo-local host agent directories/manifests."""
     display_by_lower: dict[str, str] = {}
     by_lower: dict[str, list[str]] = {}
     resolved_by_lower: dict[str, set[Path]] = {}
@@ -255,9 +335,10 @@ def _duplicate_subagents(project: Path, entries: list[ContextEntry]) -> list[dic
             display_by_lower.setdefault(low, entry.name)
             by_lower.setdefault(low, []).append(entry.path)
             resolved_by_lower.setdefault(low, set()).add(Path(entry.path).resolve())
+    manifest_dirs = _project_agents_manifest_dirs(project)
     global_lowers = {entry.name.lower() for entry in entries if entry.kind == "subagent" and entry.scope == "global"}
     if global_lowers:
-        for host_dir in (project / ".agents/agents", project / ".github/agents"):
+        for host_dir in (project / ".agents/agents", project / ".github/agents", *manifest_dirs):
             for path in _walk_catalog(host_dir, "host agent", skip_underscore=False, include_hidden=True):
                 if path.suffix.lower() != ".md":
                     continue

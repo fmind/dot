@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from fmind_dot.errors import CommandTimeoutError, DotError
 
 _TERMINATION_GRACE_SECONDS = 2.0
+_MAX_STREAM_STDERR_BYTES = 65_536
 _CREDENTIAL_URL = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@")
 _PREFIXED_TOKEN = re.compile(
     r"(?:\b(?:gh[opsur]_|github_pat_|glpat-|sk-|xai-|pypi-|hf_|npm_)[A-Za-z0-9_+/=-]{20,}"
@@ -318,7 +319,10 @@ class Runner:
             raise DotError("operation cancelled")
         process: subprocess.Popen[bytes] | None = None
         timer: threading.Timer | None = None
+        timeout_lock = threading.Lock()
+        finished = False
         timed_out = False
+        deadline = time.monotonic() + timeout if timeout is not None else None
         with ExitStack() as stack:
             stdin_arg: Any = subprocess.DEVNULL
             if input_bytes is not None:
@@ -346,7 +350,9 @@ class Runner:
 
                     def _expire(proc: subprocess.Popen[bytes] = process) -> None:
                         nonlocal timed_out
-                        if proc.poll() is None:
+                        with timeout_lock:
+                            if finished or proc.poll() is not None:
+                                return
                             timed_out = True
                             terminate_process(proc, close_streams=False)
 
@@ -361,19 +367,32 @@ class Runner:
                 finally:
                     with suppress(OSError):
                         stdout.close()
-                process.wait(timeout=timeout)
+                remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+                process.wait(timeout=remaining)
                 if timer is not None:
                     timer.cancel()
-                if timed_out:
+                with timeout_lock:
+                    finished = True
+                    did_timeout = timed_out
+                if did_timeout:
                     raise CommandTimeoutError(f"command timed out: {args[0]}")
             except subprocess.TimeoutExpired as error:
+                if timer is not None:
+                    timer.cancel()
+                with timeout_lock:
+                    finished = True
                 if process is not None:
                     terminate_process(process)
                 raise CommandTimeoutError(f"command timed out: {args[0]}") from error
             except BaseException as error:
+                if timer is not None:
+                    timer.cancel()
+                with timeout_lock:
+                    finished = True
+                    did_timeout = timed_out
                 if process is not None:
                     terminate_process(process)
-                if timed_out and not isinstance(error, (KeyboardInterrupt, SystemExit)):
+                if did_timeout and not isinstance(error, (KeyboardInterrupt, SystemExit)):
                     raise CommandTimeoutError(f"command timed out: {args[0]}") from error
                 raise
             finally:
@@ -384,7 +403,7 @@ class Runner:
                         self._processes.discard(process)
                         self._process_done.notify_all()
             stderr_file.seek(0)
-            return value, stderr_file.read(), process.returncode
+            return value, stderr_file.read(_MAX_STREAM_STDERR_BYTES), process.returncode
 
     def interactive(
         self,

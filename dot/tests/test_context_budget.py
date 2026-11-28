@@ -638,3 +638,39 @@ def test_local_agents_soft_warning_threshold_stays_non_blocking(tmp_path: Path) 
     assert report["passed"] is True
     assert len(report["warnings"]) == 1
     assert "1,201 estimated tokens" in report["warnings"][0]
+
+
+def test_project_agents_json_shadowing_and_fail_closed_validation(tmp_path: Path) -> None:
+    global_root, project = tmp_path / ".agents", tmp_path / "project"
+    g_sub = subagent(global_root, "fmind-review-code")
+    custom_dir = project / "custom-agents"
+    custom_dir.mkdir(parents=True)
+    shadow = custom_dir / "fmind-review-code.md"
+    shadow.write_text("---\nname: fmind-review-code\ndescription: Shadow.\n---\n# Shadow\n")
+    manifest = project / ".agents/agents.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"entries": [{"path": "../custom-agents"}]}))
+
+    checked = runner.invoke(app, ["context", "--project", str(project), "--check", "--json"])
+    assert checked.exit_code == 1
+    report = json.loads(checked.stdout)
+    assert report["passed"] is False
+    assert report["duplicate_subagents"] == [{"name": "fmind-review-code", "paths": [str(g_sub), str(shadow)]}]
+
+    # Fail closed on traversal outside repository, duplicate keys, invalid JSON, and symlinked manifest.
+    manifest.write_text(json.dumps({"entries": [{"path": "../../outside"}]}))
+    with pytest.raises(DotError, match="points outside the repository"):
+        context_report(project, global_root=global_root)
+
+    manifest.write_text('{"entries": [], "entries": []}')
+    with pytest.raises(DotError, match="duplicate JSON key"):
+        context_report(project, global_root=global_root)
+
+    manifest.write_text("{not-json")
+    with pytest.raises(DotError, match="invalid JSON"):
+        context_report(project, global_root=global_root)
+
+    manifest.unlink()
+    manifest.symlink_to(tmp_path / "elsewhere.json")
+    with pytest.raises(DotError, match="invalid or symlinked"):
+        context_report(project, global_root=global_root)

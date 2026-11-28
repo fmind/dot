@@ -302,7 +302,10 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
                 "demo": {
                     "SessionStart": [
                         {"command": f"python3 {hook_script}"},
+                        {"command": f"python3 -W ignore {hook_script}"},
+                        {"command": "python3 -I -m json.tool"},
                         {"command": f"uv run --no-config --locked --script {hook_script} --arg"},
+                        {"command": f"uv run --no-config --no-project python3 {hook_script}"},
                         {"command": f"SAFE_FLAG=1 python3 {hook_script}"},
                         {"command": "bf hook session-start"},
                         {"command": ["python3", str(hook_script)]},
@@ -320,7 +323,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     bad_hook = system_module._inspect_agent("agy")  # noqa: SLF001
     assert bad_hook.status == "warn"
     assert "permissions too open" in bad_hook.details
-    assert "4 invalid, relative, missing, or writable" in bad_hook.details
+    assert "6 invalid, relative, missing, or writable" in bad_hook.details
     hook_script.chmod(0o755)
 
     writable_dir = tmp_path / ".local/share/writable-proj"
@@ -345,7 +348,23 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
         f"uv run --project {writable_dir} python3 {hook_script}",
         f"uv run --script={tmp_path / 'missing.py'}",
         "uv run --script=hook.py",
+        "uv run -s hook.py",
         "uv run --script",
+        "uv run --no-config --locked python3 -c 'import os'",
+        "uv run --no-config --locked bash -c id",
+        f"uv run --no-config --locked --env-file .env python3 {hook_script}",
+        f"uv run --no-config --script {hook_script} --env-file .env",
+        f"uv run --no-config --locked python3 {hook_script}",
+        f"uv run --config-file uv.toml --locked python3 {hook_script}",
+        f"uv run python3 {hook_script}",
+        "uv tool run evil",
+        "xargs sh -c id",
+        "python3 -m http.server",
+        "python3 -",
+        ["python3", str(hook_script), "a;id"],
+        "node --require=./evil.js /usr/bin/true",
+        "ruby -I./evil /usr/bin/true",
+        "ruby -I ./evil /usr/bin/true",
         f"VIRTUAL_ENV=.venv python3 {hook_script}",
         "evil/hook=1 bf hook",
         "MY_PATH=./evil bf hook",
