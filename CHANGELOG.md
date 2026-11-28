@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.6.0] - 2026-11-28
+
+### 🚀 Features
+
+- _(dot)_ Simplify CLI modules, workstation configs, and repo tooling
+- _(supagents)_ Consolidate to 7 orthogonal reviewer roles
+- _(skills)_ Refine engineering skills, OpenSpec authoring, and test layout
+- _(calibrate)_ Promote content calibrations, granular examples, and gotchas
+- _(workstation)_ Bump mise to 2026.11.14, adopt self-repo CI refs, and refine supagents
+- _(decision)_ Add Gemini Decision 1 CLI script, skill, lockfile, and tests
+- _(skills)_ Add FastAPI and Python craft guides and refresh engineering skills
+
+### 🐛 Bug Fixes
+
+- _(dot)_ Harden hook validation, manifest shadowing, and stream timeouts
+
+### 📚 Documentation
+
+- _(calibrate)_ Promote French voice rules and universal zero-emoji standard
+- _(calibrate)_ Promote teammate Chat pushback and GitHub PR review rules
+
 ## [18.5.1] - 2026-11-27
 
 ### 🐛 Bug Fixes
