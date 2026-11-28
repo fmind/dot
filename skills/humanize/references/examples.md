@@ -2,16 +2,17 @@
 
 Load only the channel pack you need for [humanize](../SKILL.md), [draft](../../draft/SKILL.md), [write](../../write/SKILL.md), and `fmind-review-human`. Imitate principles and rhythm ("show, don't tell"), never rigid templates.
 
-| Surface                               | Pack                             | What it shows                                                                                                                |
-| :------------------------------------ | :------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
-| **Chat, Email, Status, PR**           | [messages](examples/messages.md) | Chat + thread reply, exec alert email, warm customer follow-up (no forced table), French `vous`, status, PR                  |
-| **2-Page Exec Brief, ADR, README**    | [docs](examples/docs.md)         | Labeled 2-paragraph summary, impact before mechanics, sentence breaks in cards, external sources, Quickstart-first README    |
-| **Slide Decks (`/draft` & `/write`)** | [slides](examples/slides.md)     | Concept-first story arc, Today/After contrast cards instead of fake metrics, diagram + subsection lead, speaker-note sources |
-| **Google Sheets**                     | [sheets](examples/sheets.md)     | 4-tab executive-to-raw workbook, 3 KPI cards, single-hue color scales, currency symbols, native Table, `Sources` + Glossary  |
+| Surface                               | Pack                                       | What it shows                                                                                                                |
+| :------------------------------------ | :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| **Chat, Email, Status**               | [messages](examples/messages.md)           | EN/FR Chat + thread, exec alert email, warm EN/FR customer follow-up (no forced table), status                               |
+| **Team Pushback & GitHub PRs**        | [collaboration](examples/collaboration.md) | Shared `"Let's not..."` Chat pushback, humble question-led PR reviews (human links + code snippet, zero `Nit:`), PR bodies   |
+| **2-Page Exec Brief, ADR, README**    | [docs](examples/docs.md)                   | Labeled 2-paragraph summary, impact before mechanics, sentence breaks in cards, external sources, Quickstart-first README    |
+| **Slide Decks (`/draft` & `/write`)** | [slides](examples/slides.md)               | Concept-first story arc, Today/After contrast cards instead of fake metrics, diagram + subsection lead, speaker-note sources |
+| **Google Sheets**                     | [sheets](examples/sheets.md)               | 4-tab executive-to-raw workbook, 3 KPI cards, single-hue color scales, currency symbols, native Table, `Sources` + Glossary  |
 
 ## Out-of-Place and Prompt-Leak Examples (All Surfaces)
 
-Cut leaked instructions, style words, tool names, variant tags, emojis on formal surfaces, or unneeded mechanics:
+Cut leaked instructions, style words, tool names, variant tags, any emojis, or unneeded mechanics:
 
 | Out-of-place draft                  | Better replacement                      | Why                             |
 | :---------------------------------- | :-------------------------------------- | :------------------------------ |

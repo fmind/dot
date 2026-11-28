@@ -1,6 +1,6 @@
-# Message, Email, Status, and PR Examples
+# Message, Email, and Status Examples
 
-Calibrated targets: 1 to 2 sentence paragraphs, warm human voice, zero em dashes, zero emojis (even in team Chat), zero middot strips, and zero prose backticks.
+Calibrated targets: 1 to 2 sentence paragraphs, warm human voice, zero em dashes, zero emojis (even in team Chat), zero middot strips, and zero prose backticks. For teammate Chat pushback and GitHub PRs, see [collaboration](collaboration.md).
 
 ## 1. Chat Message (plus thread reply)
 
@@ -14,7 +14,9 @@ English (1-line opener, 2 to 3 crisp bold-led bullets, 1-line ask, details in th
 >
 > Does Monday work? Full numbers in the thread.
 
-Thread: `10k-query replay: 140 ms median (was 420 ms), ~2 h/mo upkeep, instant fallback.` [Search test](https://fmind.dev/docs/search-test)
+Thread reply:
+
+> 10k-query replay: 140 ms median (was 420 ms), ~2 h/mo upkeep, instant fallback ([Search test](https://fmind.dev/docs/search-test)).
 
 French (`tu`, short, structured, 2 crisp bold-led bullets, zero emojis, details in thread):
 
@@ -27,7 +29,9 @@ French (`tu`, short, structured, 2 crisp bold-led bullets, zero emojis, details 
 >
 > C'est toujours bon de ton côté pour jeudi ? Infos techniques en thread.
 
-Fil : `Signature vérifiée, mais ID client non recoupé avec le token. Repro ok en staging, patch ~20 lignes.` [Revue](https://fmind.dev/docs/revue-paiements)
+Réponse en fil :
+
+> Signature vérifiée, mais ID client non recoupé avec le token. Repro ok en staging, patch ~20 lignes ([Revue](https://fmind.dev/docs/revue-paiements)).
 
 <!-- typos:on -->
 
@@ -98,24 +102,7 @@ Customer follow-up FR (`vous`, polite neutral warmth, concrete subjects, colored
 >
 > **Next step:** Marc to confirm Friday 14:00 CET cutover by Thursday noon.
 
-## 4. Pull Request (summary, checklist, and bottom table)
-
-> ## Summary
->
-> Wires up European search in Belgium for next week's 3-day shadow test with zero user impact.
->
-> ## Verification
->
-> - [x] 10k staging queries: 140 ms median (was 420 ms), zero errors.
-> - [x] Timeout fallback, unit, and lint checks pass.
->
-> ## Technical details
->
-> | Area    | Change                                            |
-> | :------ | :------------------------------------------------ |
-> | Service | Qdrant adapter in search-gateway (`europe-west1`) |
-
-## 5. Message Anti-Patterns
+## 4. Message Anti-Patterns
 
 <!-- typos:off -->
 

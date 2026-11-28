@@ -20,31 +20,33 @@ Before drafting a big deliverable or sensitive message, ask 2 to 4 brief questio
 
 ## Core Rules
 
-1. **Match language and reader first**: use the conversation language (default English; keep `tu`/`vous` in French). Lead with business impact ("so what") and a plain human name (`(Log4Shell)`) over raw CVEs or cold asks. Explain unfamiliar concepts before mechanics ("how"), pair risks with safeguards, and skip mechanics (_How it works_) leaders do not need.
+1. **Match language and reader first**: use the conversation language (keep `tu`/`vous` in French). Lead with business impact ("so what") and a human name (`(Log4Shell)`) over raw CVEs or cold asks. Explain unfamiliar concepts first, pair risks with safeguards, and skip unneeded mechanics.
 1. **Select, never dump, and prove every metric**: pick 2 to 3 key points and 1 to 3 provable, baseline-anchored numbers with bold scan leads. When numbers are missing, use Today/After contrast cards, qualitative tables, or a pilot measurement plan instead of fabricating estimates.
 1. **Keep pages airy**: write 1 to 2 sentence paragraphs with blank lines, sentence breaks inside multi-sentence cards (tables for `5+` items), and 3 to 4 crisp bullets. Avoid prose walls, `<= 9pt` multi-column cards, half-empty pages, and consulting chrome.
 1. **Separate technical detail selectively**: keep prose free of inline backticks. Move flags, paths, or IDs into a bottom **Technical details** table only when multi-field scanning helps (skip forced README tables, 3-fact emails, and exec dashboard tables).
 1. **Use restrained, native anchors**: rely on whitespace, native channel features (threads, PR checklists), and 1 to 2 `~/.agents/DESIGN.md` accent colors (zero rainbows, fake HTML banners, or doc KPI tile strips).
 1. **Keep voice authentic and leak-free**: never leak instructions, style words, variant tags, or tool names (`"A calm database"`, `"Layout (Mermaid)"`, `"Draft B2"`; see [examples](references/examples.md)). Avoid em dashes, emojis (anywhere, including Chat), middot strips, AI clichés, fake emotional warmth, and assistant framing.
-1. **Link authoritative sources**: close executive briefs with live-verified external sources (vendor advisories, standards, CERTs) even when internal scope is illustrative. Use clickable titles inline, above slide footers, or in thread replies; never invent URLs.
+1. **Link people to sources, tools, and docs**: close executive briefs with live-verified external sources (advisories, standards, CERTs) even on illustrative scope. In peer message threads and PR reviews, link clickable human names to the right code, tool, or doc instead of bare `path:line` text; never invent URLs.
 
 ## Progressive Channel Examples & References
 
-Load only the channel pack you need:
+Load only the active pack ([index & prompt-leak table](references/examples.md), [outlines](references/outlines.md), [primitives](references/primitives.md), [report.md](templates/report.md), [report.html](templates/report.html)):
 
-- **Messages, emails, status, PRs**: [examples/messages](references/examples/messages.md) (Chat `<= 60`–`80`w + thread; Email `<= 120`–`160`w, warm opener, 1–2 colored leads, selective `<hr>` table).
-- **Docs, 2-page briefs, ADRs, READMEs**: [examples/docs](references/examples/docs.md) (titled 2-paragraph summary card, impact before mechanics, Quickstart-first READMEs).
-- **Slides and big drafts**: [examples/slides](references/examples/slides.md) (`~35`–`75`w live, `~50`–`95`w async; validate [draft](../draft/SKILL.md) before [write](../write/SKILL.md) without expanding copy).
-- **Spreadsheets**: [examples/sheets](references/examples/sheets.md) (1-page `Overview`, color scales, currency symbols, native Tables, `Sources` tab).
-- **Index, outlines, starters**: [examples](references/examples.md), [outlines](references/outlines.md), [primitives](references/primitives.md), [report.md](templates/report.md), [report.html](templates/report.html). On tight rewrites, state outside the text what was cut and kept.
+- **Chat, emails, status**: [messages](references/examples/messages.md) (Chat `~50`–`80`w + thread; Email `~120`–`160`w, polite neutral leads, selective `<hr>`).
+- **Pushback & PRs**: [collaboration](references/examples/collaboration.md) (`"Let's not..."` Chat pushback, question-led PR reviews with links + code snippets, zero `Nit:`).
+- **Docs, ADRs, READMEs**: [docs](references/examples/docs.md) (titled summary, impact first, Quickstart-first READMEs).
+- **Slides & drafts**: [slides](references/examples/slides.md) (`~35`–`75`w live, `~50`–`95`w async; [draft](../draft/SKILL.md) before [write](../write/SKILL.md)).
+- **Sheets**: [sheets](references/examples/sheets.md) (1-page `Overview`, color scales, `$`/`€`, native Tables, `Sources` tab).
+
+On tight rewrites, state cuts outside the text.
 
 ## Global Gotchas
 
-- **Fabricated metrics kill trust**: even `[DRAFT]` guesses (hours saved, vendor quotes) backfire when leaders ask how they were measured.
-- **Rigid pattern reuse feels robotic**: a bottom `<hr>` table fits an incident alert but weighs down a 3-fact reminder; an Executive Summary opens a 2-page brief but spoils a story deck.
+- **Fabricated metrics kill trust**: even `[DRAFT]` guesses (hours saved, quotes) backfire when leaders ask how they were measured.
+- **Rigid pattern reuse feels robotic**: a bottom `<hr>` table fits an alert but weighs down a 3-fact reminder; an Executive Summary opens a brief but spoils a story deck.
 - **Zero emojis anywhere**: never use emojis or status circles (`🟢`/`🟡`/`🔴`) in slides, docs, emails, PRs, or Chat.
-- **French tone and Chat format**: stay politely neutral without fake intimacy (`J'ai beaucoup apprécié...`) or over-involved filler, name concrete subjects (`la facture`, not `Elle s'élève`), and use 2 to 3 bold-led bullets in Chat (never flat prose).
-- **Page 1 disclaimers break flow**: place illustrative-scope notes quietly in **Technical details** or speaker notes instead of a standalone top box.
+- **French tone and Chat format**: keep polite neutral warmth without fake intimacy (`J'ai beaucoup apprécié...`), name subjects directly (`la facture`, not `Elle`), and use 2–3 bold bullets in Chat.
+- **Page 1 disclaimers break flow**: place illustrative-scope notes quietly in **Technical details** or speaker notes.
 
 ## Pre-Send Gate
 
