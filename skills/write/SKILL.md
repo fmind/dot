@@ -7,12 +7,12 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/write
   created: "2026-11-21"
-  updated: "2026-11-28"
+  updated: "2026-11-29"
 ---
 
 # Write Finished Deliverables
 
-Turn an approved [draft](../draft/SKILL.md) or direct brief into a finished, visually pleasant deliverable: Google Docs, Google Sheets, Google Slides, Gmail drafts (never send), and 16:9 Typst PDF/PPTX decks. If audience, register, or tone is unclear on a high-stakes message or doc, ask 2 to 4 brief alignment questions first (or offer 2 to 3 lightweight variants via [calibrate](../calibrate/SKILL.md)). Keep this skill focused on channel plumbing ([gws](../gws/SKILL.md), isolated `077` scratch dirs, verified uploads) while delegating voice, simplicity, global gotchas, granular examples, and pre-send gates to [humanize](../humanize/SKILL.md) and visuals to [diagrams-as-code](../diagrams-as-code/SKILL.md).
+Turn an approved [draft](../draft/SKILL.md) or direct brief into a finished, visually pleasant deliverable: Google Docs, Google Sheets, Google Slides, Gmail drafts (never send), and 16:9 Typst PDF/PPTX decks. Follow [humanize](../humanize/SKILL.md) for Step 0 alignment, voice, simplicity, and pre-send gates, [calibrate](../calibrate/SKILL.md) when framing is uncertain, and [diagrams-as-code](../diagrams-as-code/SKILL.md) for visuals; keep this skill focused on channel plumbing ([gws](../gws/SKILL.md), isolated `077` scratch dirs, verified uploads).
 
 ## Moving from `/draft` to `/write`
 

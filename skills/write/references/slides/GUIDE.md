@@ -15,10 +15,10 @@ Native editable Google Slides plumbing via [gws](../../../gws/SKILL.md) (`gws sl
 
 ## Slide Grammar (Soft-Pastel Editorial)
 
-Follow [humanize deck outlines](../../../humanize/references/outlines.md#decks-4-to-10-slides-scaled-to-evidence) instead of bare `TITLE_AND_BODY` bullet dumps:
+Follow [slide examples](../../../humanize/references/examples/slides.md) instead of bare `TITLE_AND_BODY` bullet dumps:
 
-- **Short title, 1-line lead, and layout variety**: clean `DESIGN.md` top blue accent band, short bold blue title (1 to 3 words or crisp headline, plus a 1-line emphasis lead; avoid floating pill kickers), generous whitespace, and varied layouts across slides (centered borderless pastel cards, 1-sentence bullet slides, soft tonal option table, simple flow diagram, full-width readable chart, tonal step tiles, and a prominent orange/red risk and safeguard box below the decision ask). Keep zero prose paragraphs (`~35` to `75` words live, `~50` to `95` words async).
-- **Clean footers, sources above footer, and speaker-note traceability**: stamp a clean top-right `DRAFT` pill on every draft slide (including Slide 1) and `[DRAFT]` on unverified draft charts; remove them once verified in `/write`. Keep footers minimal (`Title | Month Year` and `3 / 10`, never variant tags or middots), place italic clickable _Source:_ links cleanly above the footer, and store safe public context and source URLs in **Speaker Notes** (never private data) so humans and agents can trace every claim.
+- **Layout and pacing**: use `DESIGN.md` top blue accent band, short bold blue title + 1-line lead (zero floating pill kickers), varied soft-pastel layouts (`~35` to `75`w live, `~50` to `95`w async), and a prominent amber/red risk and safeguard box below the decision ask.
+- **Draft marks, footers, and speaker notes**: show a top-right `DRAFT` pill during `/draft` and remove it in `/write`; keep footers minimal (`Title | Month Year` and `3 / 10`), place italic clickable _Source:_ links above footers, and store public source context in **Speaker Notes** (never private data).
 
 ## Workflow
 

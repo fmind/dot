@@ -1,0 +1,8 @@
+# Docs: https://vale.sh/docs/topics/styles/
+# Non-blocking warning: middot metadata strips feel robotic in stakeholder copy.
+extends: existence
+message: "Avoid middot strips ('%s') in stakeholder copy; use plain prose, a table, or clean spacing."
+level: warning
+nonword: true
+tokens:
+  - '\s·\s'

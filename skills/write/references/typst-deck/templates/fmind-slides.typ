@@ -25,7 +25,10 @@
 
 #let _word-count(it) = _plain-text(it).trim().split(regex("\\s+")).filter(w => w.contains(regex("[\\p{L}\\p{N}]"))).len()
 
+#let _draft-state = state("fmind-draft", false)
+
 #let fmind-deck(title: "", context-label: "", date: "", draft: false, body) = {
+  _draft-state.update(draft)
   set document(title: title)
   set page(
     width: 960pt,
@@ -96,7 +99,7 @@
 #let cover-slide(
   kicker: none,
   status-pill: none,
-  draft: false,
+  draft: auto,
   title: "",
   subtitle: "",
   meta: "",
@@ -108,7 +111,6 @@
     background: place(top + left, rect(width: 100%, height: 7pt, fill: colors.primary)),
     footer: none,
   )
-  let right-pill = if status-pill != none { status-pill } else if draft { "DRAFT" } else { none }
   grid(
     rows: (auto, 1fr, auto),
     row-gutter: 18pt,
@@ -116,7 +118,11 @@
       columns: (1fr, auto),
       align: (left + horizon, right + horizon),
       if kicker != none { pill(role: "selection", kicker) } else { none },
-      if right-pill != none { pill(role: "warning-surface", right-pill) } else { none },
+      context {
+        let is-draft = if draft == auto { _draft-state.get() } else { draft }
+        let right-pill = if status-pill != none { status-pill } else if is-draft { "DRAFT" } else { none }
+        if right-pill != none { pill(role: "warning-surface", right-pill) }
+      },
     ),
     align(left + horizon)[
       #box(width: 100%, stroke: (left: 5pt + colors.primary), inset: (left: 26pt, y: 8pt))[
@@ -140,7 +146,7 @@
   takeaway: none,
   source: none,
   footer-note: none,
-  draft: false,
+  draft: auto,
   note: none,
   appendix: false,
   body,
@@ -171,7 +177,10 @@
           text(font: sans-font, size: 15pt, weight: "regular", fill: colors.muted, takeaway)
         }
       ],
-      if draft { pill(role: "warning-surface", "DRAFT") } else { none },
+      context {
+        let is-draft = if draft == auto { _draft-state.get() } else { draft }
+        if is-draft { pill(role: "warning-surface", "DRAFT") }
+      },
     ),
     align(left + horizon, body),
     bottom-note,
@@ -179,6 +188,19 @@
   context [#metadata((page: here().page(), title: title, words: _word-count([#kicker #title #takeaway #source #footer-note #body]), appendix: appendix)) <fmind-slide-words>]
   if note != none { speaker-note(note) }
 }
+
+// Bold subsection lead above bullets placed under a diagram or visual.
+#let subhead(body) = text(size: 16pt, weight: "bold", fill: colors.primary, body)
+
+// Dashed placeholder reserved strictly for external captures (screenshots, live demos) during /draft.
+#let capture-slot(height, label) = box(
+  width: 100%,
+  height: height,
+  fill: colors.panel,
+  stroke: (paint: colors.border, thickness: 1.4pt, dash: (6pt, 4pt)),
+  radius: 14pt,
+  align(center + horizon, text(size: 14.5pt, weight: "semibold", fill: colors.muted, label)),
+)
 
 // Soft pastel tonal metric card (colorful surface, zero heavy borders).
 #let tonal-card(label, value, detail, role: "selection", height: 176pt) = {
@@ -257,7 +279,7 @@
   stroke: stroke,
   radius: 16pt,
   inset: inset,
-  {
+  align(left + top, {
     if title != none {
       grid(
         columns: (1fr, auto),
@@ -270,7 +292,7 @@
     }
     set text(size: 15.5pt, fill: colors.foreground)
     body
-  },
+  }),
 )
 
 #let callout(role: "selection", title: none, body) = {

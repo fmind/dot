@@ -38,9 +38,8 @@ Run [build_typst_deck.py](scripts/build_typst_deck.py) ([pptx_builder.py](script
 
 ## Gotchas
 
-- **Concept-first pacing and zero BS metrics**: introduce unfamiliar concepts before architecture and avoid spoiling a story deck with a premature Executive Summary; when real numbers are unavailable, use Today/After contrast cards, qualitative tables, or a 30-day pilot plan instead of fabricated estimates.
-- **Card typography and diagram bullets**: keep card titles `>= 20pt` bold with balanced card heights (zero empty bottom voids), add a bold subsection lead (`In practice:`, `Steps:`) above bullets placed under diagrams, and keep zero emojis or floating pill kickers on slides.
-- **Clean footers and source placement**: join footer metadata with `"  |  "` (Typst collapses repeated spaces in `.join("   ")`), keep variant labels (`Draft B2`) out of footers, place italic clickable `source:` links cleanly above the footer, and trace public context in `#speaker-note(...)`.
+- **Narrative and card rules**: follow [slide examples](../../../humanize/references/examples/slides.md) for concept-first pacing, zero fabricated metrics, `>= 20pt` card titles, balanced card heights, and `subhead[...]` leads under diagrams.
+- **Typst footers and draft toggle**: join footer metadata with `"  |  "` (Typst collapses repeated spaces in `.join("   ")`), pass `draft: true` once on `fmind-deck(...)` during `/draft` and flip to `draft: false` in `/write`, place clickable `source:` links above footers, and trace public context in `#speaker-note(...)`.
 
 ## Documentation
 

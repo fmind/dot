@@ -1,6 +1,6 @@
 # Slide Deck Examples (`/draft` and `/write`)
 
-Calibrated targets for 16:9 Typst and Google Slides decks: short 1 to 3 word bold blue titles + 1-line emphasis lead, varied soft-pastel layouts, zero prose paragraphs, zero emojis, zero invented metrics, clean top-right `DRAFT` pill while drafting, clickable italic _Source:_ lines above minimal footers, and public traceability in speaker notes.
+Calibrated targets for 16:9 Typst and Google Slides decks: short 2 to 5 word bold blue titles + 1-line emphasis lead, varied soft-pastel layouts, zero prose paragraphs, zero emojis, zero invented metrics, clean top-right `DRAFT` pill while drafting, clickable italic _Source:_ lines above minimal footers, and public traceability in speaker notes.
 
 ## 1. Story Deck Arc (Concept Before Mechanics)
 

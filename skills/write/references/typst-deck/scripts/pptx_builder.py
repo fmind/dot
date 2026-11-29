@@ -100,22 +100,9 @@ def _theme_xml(theme_name: str) -> bytes:
     ).encode()
 
 
-def build_pptx(
-    slide_pngs: list[Path],
-    output_pptx: Path,
-    *,
-    title: str,
-    speaker_notes: dict[int, str] | None = None,
-    lang: str = "en-US",
-    theme_name: str = "Fmind",
-) -> Path:
-    """Pack rendered 16:9 PNG slides and optional per-slide speaker notes into a stdlib OOXML .pptx."""
-    if not slide_pngs:
-        raise ValueError("Cannot build .pptx with zero slide PNGs.")
-    notes = speaker_notes or {}
-    output_pptx.parent.mkdir(parents=True, exist_ok=True)
-    n = len(slide_pngs)
-
+def _package_xmls(
+    n: int, title: str, theme_name: str
+) -> tuple[bytes, bytes, list[tuple[str, str, str]], bytes, bytes, bytes, bytes, bytes]:
     content_overrides = [
         ("/ppt/presentation.xml", "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"),
         (
@@ -158,8 +145,7 @@ def build_pptx(
         rid = f"rId{idx + 1}"
         pres_rels.append((rid, f"{_NS_OD_REL}/slide", f"slides/slide{idx}.xml"))
         sld_ids.append(f'<p:sldId id="{255 + idx}" r:id="{rid}"/>')
-    notes_master_rid = f"rId{n + 2}"
-    theme_rid = f"rId{n + 3}"
+    notes_master_rid, theme_rid = f"rId{n + 2}", f"rId{n + 3}"
     pres_rels.append((notes_master_rid, f"{_NS_OD_REL}/notesMaster", "notesMasters/notesMaster1.xml"))
     pres_rels.append((theme_rid, f"{_NS_OD_REL}/theme", "theme/theme1.xml"))
 
@@ -172,9 +158,6 @@ def build_pptx(
         f'<p:sldSz cx="{SLIDE_CX}" cy="{SLIDE_CY}" type="screen16x9"/><p:notesSz cx="6858000" cy="9144000"/>'
         "</p:presentation>"
     ).encode()
-
-    theme_xml = _theme_xml(theme_name)
-
     slide_master_xml = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<p:sldMaster xmlns:a="{_NS_A}" xmlns:r="{_NS_OD_REL}" xmlns:p="{_NS_P}">'
@@ -187,7 +170,6 @@ def build_pptx(
         '<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>'
         "</p:sldMaster>"
     ).encode()
-
     slide_layout_xml = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<p:sldLayout xmlns:a="{_NS_A}" xmlns:r="{_NS_OD_REL}" xmlns:p="{_NS_P}" type="blank" preserve="1">'
@@ -196,7 +178,6 @@ def build_pptx(
         '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
         "</p:spTree></p:cSld></p:sldLayout>"
     ).encode()
-
     notes_master_xml = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<p:notesMaster xmlns:a="{_NS_A}" xmlns:r="{_NS_OD_REL}" xmlns:p="{_NS_P}">'
@@ -208,13 +189,48 @@ def build_pptx(
         'accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>'
         "</p:notesMaster>"
     ).encode()
-
     core_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
         'xmlns:dc="http://purl.org/dc/elements/1.1/">'
         f"<dc:title>{xml_escape(title)}</dc:title></cp:coreProperties>"
     ).encode()
+    return (
+        content_types,
+        presentation_xml,
+        pres_rels,
+        _theme_xml(theme_name),
+        slide_master_xml,
+        slide_layout_xml,
+        notes_master_xml,
+        core_xml,
+    )
+
+
+def build_pptx(
+    slide_pngs: list[Path],
+    output_pptx: Path,
+    *,
+    title: str,
+    speaker_notes: dict[int, str] | None = None,
+    lang: str = "en-US",
+    theme_name: str = "Fmind",
+) -> Path:
+    """Pack rendered 16:9 PNG slides and optional per-slide speaker notes into a stdlib OOXML .pptx."""
+    if not slide_pngs:
+        raise ValueError("Cannot build .pptx with zero slide PNGs.")
+    notes = speaker_notes or {}
+    output_pptx.parent.mkdir(parents=True, exist_ok=True)
+    (
+        content_types,
+        presentation_xml,
+        pres_rels,
+        theme_xml,
+        slide_master_xml,
+        slide_layout_xml,
+        notes_master_xml,
+        core_xml,
+    ) = _package_xmls(len(slide_pngs), title, theme_name)
 
     if output_pptx.is_symlink():
         raise ValueError(f"Refusing to overwrite symlinked PPTX path: {output_pptx}")

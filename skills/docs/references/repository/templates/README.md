@@ -63,4 +63,6 @@
 
 ---
 
-[Documentation]({{docs_url}}) | [Examples]({{examples_url}}) | [Contributing](CONTRIBUTING.md) | [Security](SECURITY.md) | [License](LICENSE)
+<!-- Keep only links backed by existing files, URLs, or owner-level .github policies (omit Contributing/Security when unused). -->
+
+[Documentation]({{docs_url}}) | [Examples]({{examples_url}}) | [License](LICENSE)

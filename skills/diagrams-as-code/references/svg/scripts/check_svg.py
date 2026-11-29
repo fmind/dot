@@ -68,24 +68,8 @@ def view_box(root: ET.Element) -> tuple[float, float] | None:
     return values[2], values[3]
 
 
-def check(path: Path, width: float) -> list[str]:
-    """Return guide violations; an empty list means the static checks pass."""
-    try:
-        text = path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError:
-        return ["not valid UTF-8"]
-    except OSError as error:
-        return [f"unreadable file: {error.strerror or error}"]
-    try:
-        root = ET.fromstring(text)  # noqa: S314 - local first-party file; no entity expansion in ElementTree
-    except ET.ParseError as error:
-        return [f"not well-formed XML: {error}"]
-    root_ns, root_name = _split_tag(root.tag)
-    if root_name != "svg":
-        return [f"root element is <{root_name}>, not <svg>"]
+def _check_root_a11y(root: ET.Element, text: str, width: float) -> list[str]:
     problems: list[str] = []
-    if root_ns != SVG_NS:
-        problems.append(f'root <svg> needs xmlns="{SVG_NS}"')
     if _UNSAFE_PI_RE.search(text):
         problems.append("XML processing instruction (such as <?xml-stylesheet?>) is forbidden in SVG files")
     if _UNSAFE_DTD_RE.search(text):
@@ -109,63 +93,94 @@ def check(path: Path, width: float) -> list[str]:
     if not labelled:
         problems.append("root <svg> needs aria-labelledby pointing at its <title> and <desc>")
     problems += [f"aria-labelledby references missing id {ref!r}" for ref in labelled if ref not in ids]
+    return problems
+
+
+def _check_element_attrs(tag: str, element: ET.Element) -> list[str]:
+    problems: list[str] = []
+    for attribute, value in element.attrib.items():
+        name = attribute.rsplit("}", 1)[-1]
+        lower_name = name.lower()
+        if lower_name.startswith("on"):
+            problems.append(f"<{tag}> has event-handler attribute {name!r}; remove executable content")
+        # XML entities are already decoded; also catch whitespace-obfuscated schemes.
+        compact = re.sub(r"[\x00-\x20]", "", value).lower()
+        bad_scheme = (
+            "javascript"
+            if compact.startswith("javascript:")
+            else "vbscript"
+            if compact.startswith("vbscript:")
+            else "data"
+            if lower_name == "href" and compact.startswith("data:")
+            else "file"
+            if lower_name == "href" and compact.startswith("file:")
+            else ""
+        )
+        if bad_scheme:
+            problems.append(f"<{tag}> has a {bad_scheme}: URL in {name!r}; remove executable or data URI content")
+        elif lower_name == "href" and tag.lower() != "a" and value.strip() and not value.strip().startswith("#"):
+            # Internal <a href> links are inert/stripped under <img>; executable/data/file schemes stay rejected above.
+            problems.append(
+                f"<{tag}> loads {value.strip()[:60]!r}; inline the shape instead of external or raster content"
+            )
+        elif lower_name != "style" and _UNSAFE_ATTR_URL_RE.search(value):
+            problems.append(f"<{tag}> attribute {name!r} loads a non-fragment URL; use local #id references only")
+    return problems
+
+
+def _check_element_styles(tag: str, element: ET.Element) -> list[str]:
+    problems: list[str] = []
+    style_text = "".join(element.itertext()) if tag.lower() == "style" else ""
+    inline_style = element.get("style") or ""
+    if style_text and _UNSAFE_CSS_RE.search(style_text):
+        problems.append("<style> imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them")
+    if inline_style and _UNSAFE_CSS_RE.search(inline_style):
+        problems.append(
+            f"<{tag}> style attribute imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them"
+        )
+    css = f"{style_text}\n{inline_style}" if style_text and inline_style else (style_text or inline_style)
+    sizes: list[tuple[str, str]] = list(FONT_SIZE.findall(css))
+    if (attribute := element.get("font-size")) and (
+        match := re.fullmatch(r"\s*([0-9.]+)(px|pt)?\s*", attribute, re.IGNORECASE)
+    ):
+        sizes.append((match.group(1), match.group(2) or ""))
+    for value, unit in sizes:
+        try:
+            raw_num = float(value)
+        except ValueError:
+            problems.append(f"<{tag}> uses invalid font-size {value!r}")
+            continue
+        px = raw_num * (4.0 / 3.0) if unit.lower() == "pt" else raw_num
+        if px < MIN_FONT_PX:
+            problems.append(f"<{tag}> uses font-size {px:g}px, below {MIN_FONT_PX:g}px")
+    return problems
+
+
+def check(path: Path, width: float) -> list[str]:
+    """Return guide violations; an empty list means the static checks pass."""
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return ["not valid UTF-8"]
+    except OSError as error:
+        return [f"unreadable file: {error.strerror or error}"]
+    try:
+        root = ET.fromstring(text)  # noqa: S314 - local first-party file; no entity expansion in ElementTree
+    except ET.ParseError as error:
+        return [f"not well-formed XML: {error}"]
+    root_ns, root_name = _split_tag(root.tag)
+    if root_name != "svg":
+        return [f"root element is <{root_name}>, not <svg>"]
+    problems = [f'root <svg> needs xmlns="{SVG_NS}"'] if root_ns != SVG_NS else []
+    problems.extend(_check_root_a11y(root, text, width))
     for element in root.iter():
         ns, tag = _split_tag(element.tag)
         if ns and ns != SVG_NS:
             problems.append(f"<{tag}> uses non-SVG namespace {ns!r}; remove foreign XML content")
         if tag.lower() in FORBIDDEN:
             problems.append(f"<{tag}> is ignored or unsafe when the SVG is embedded through <img>")
-        for attribute, value in element.attrib.items():
-            name = attribute.rsplit("}", 1)[-1]
-            lower_name = name.lower()
-            if lower_name.startswith("on"):
-                problems.append(f"<{tag}> has event-handler attribute {name!r}; remove executable content")
-            # XML entities are already decoded; also catch whitespace-obfuscated schemes.
-            compact = re.sub(r"[\x00-\x20]", "", value).lower()
-            bad_scheme = (
-                "javascript"
-                if compact.startswith("javascript:")
-                else "vbscript"
-                if compact.startswith("vbscript:")
-                else "data"
-                if lower_name == "href" and compact.startswith("data:")
-                else "file"
-                if lower_name == "href" and compact.startswith("file:")
-                else ""
-            )
-            if bad_scheme:
-                problems.append(f"<{tag}> has a {bad_scheme}: URL in {name!r}; remove executable or data URI content")
-            elif lower_name == "href" and tag.lower() != "a" and value.strip() and not value.strip().startswith("#"):
-                # Note: internal <a href> links are inert/stripped under <img> (see svg/GUIDE.md);
-                # executable/data/file schemes on <a> are still rejected above, and outer HTML <a href> handles zoom.
-                problems.append(
-                    f"<{tag}> loads {value.strip()[:60]!r}; inline the shape instead of external or raster content"
-                )
-            elif lower_name != "style" and _UNSAFE_ATTR_URL_RE.search(value):
-                problems.append(f"<{tag}> attribute {name!r} loads a non-fragment URL; use local #id references only")
-        style_text = "".join(element.itertext()) if tag.lower() == "style" else ""
-        inline_style = element.get("style") or ""
-        if style_text and _UNSAFE_CSS_RE.search(style_text):
-            problems.append("<style> imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them")
-        if inline_style and _UNSAFE_CSS_RE.search(inline_style):
-            problems.append(
-                f"<{tag}> style attribute imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them"
-            )
-        css = f"{style_text}\n{inline_style}" if style_text and inline_style else (style_text or inline_style)
-        sizes: list[tuple[str, str]] = list(FONT_SIZE.findall(css))
-        attribute = element.get("font-size")
-        if attribute:
-            match = re.fullmatch(r"\s*([0-9.]+)(px|pt)?\s*", attribute, re.IGNORECASE)
-            sizes += [(match.group(1), match.group(2) or "")] if match else []
-        for value, unit in sizes:
-            try:
-                raw_num = float(value)
-            except ValueError:
-                problems.append(f"<{tag}> uses invalid font-size {value!r}")
-                continue
-            px = raw_num * (4.0 / 3.0) if unit.lower() == "pt" else raw_num
-            if px < MIN_FONT_PX:
-                problems.append(f"<{tag}> uses font-size {px:g}px, below {MIN_FONT_PX:g}px")
+        problems.extend(_check_element_attrs(tag, element))
+        problems.extend(_check_element_styles(tag, element))
     return problems
 
 

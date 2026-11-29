@@ -1,22 +1,26 @@
 <!--
-  Humanized Markdown brief starter for colleague notes and 1-page decision briefs.
+  Humanized Markdown brief starter for colleague notes and executive decision briefs.
   Replace {placeholders}, keep plain English with zero prose backticks, and drop unused sections (keep technical items in the bottom table only when they clarify the change).
   Dialect notes:
-  - Google Docs (.md): strip HTML comments and <details> blocks; embed compiled <= 440pt PNGs via write/doc.
+  - Google Docs (.md): strip HTML comments; embed compiled <= 440pt PNGs via write/doc.
   - Zensical docs: use === tabs or 4-space indented ??? info blocks for optional raw logs.
 -->
 
 # {Short clear title}
 
-**Decision needed by {Date}:** {plain one-sentence recommendation and timing.}
+{One-line lead naming the scope and audience.}
 
-{One to two plain sentences explaining the outcome against a named baseline, with [inline links to primary sources]({https://primary.source/page}).}
+## Executive summary
+
+{Paragraph 1: plain business threat or opportunity with a human name over raw IDs, stating the outcome against a named baseline.}
+
+{Paragraph 2: calm current status or active safeguard, followed by the exact **Decision needed by {Date}:** and timing.}
 
 ## Rollout plan
 
-- {First clear step and timing in plain English.}
-- {Second clear step and safeguard.}
-- {Third clear step and ongoing ownership.}
+- **{First step}:** {clear action and timing in plain English.}
+- **{Second step}:** {concrete safeguard or verification gate.}
+- **{Third step}:** {ongoing ownership and steady state.}
 
 ## Options compared
 
@@ -26,7 +30,7 @@
 | {Alternative option}                   | {Range vs baseline} | {Ready / compliant} | {Higher cost or effort} |
 | Keep current setup                     | {Baseline cost}     | {Gap or risk}       | {Zero change}           |
 
-**Main risk:** {top risk in plain words}, mitigated by {concrete safeguard}.
+**Main risk and safeguard:** {top risk in plain words}, mitigated by {concrete safeguard}.
 
 ## Technical details
 
@@ -36,9 +40,6 @@
 | {Key metric}           | {Measured value}   | {Comparison vs baseline}      |
 | {Rollout switch}       | {Flag or toggle}   | {Instant rollback setting}    |
 
-<details>
-<summary>Sources and assumptions</summary>
+## External sources
 
-- [{Primary source title}]({https://primary.source/page}) ({date}): grounds {the baseline metric or constraint}.
-
-</details>
+- [{Primary advisory or vendor source}]({https://primary.source/page}) ({date}): grounds {the baseline metric or constraint}.

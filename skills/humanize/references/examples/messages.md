@@ -4,7 +4,11 @@ Calibrated targets: 1 to 2 sentence paragraphs, warm human voice, zero em dashes
 
 ## 1. Chat Message (plus thread reply)
 
-English (1-line opener, 2 to 3 crisp bold-led bullets, 1-line ask, details in thread):
+Casual 1:1 colleague ping (skip bullets and thread splits when one short thought is clearer):
+
+> Hi Marc, I checked the staging logs and the timeout comes from the old retry cap, not the proxy. I'll bump it to 30s and re-run the suite before lunch.
+
+Structured update in English (1-line opener, 2 to 3 crisp bold-led bullets, 1-line ask, details in thread):
 
 > Hi Claire, our EU search test passed and we are ready for a 3-day parallel run next week.
 >
@@ -37,7 +41,7 @@ Réponse en fil :
 
 ## 2. Email (EN and FR, and executive alert)
 
-Executive alert (context + human name, 1 to 2 colored leads, zero mechanics, bottom `<hr>` table):
+Executive alert (context + human name, color only on the first 2 topic leads in HTML, plain bold `Next update`, zero mechanics, bottom `<hr>` table):
 
 > **Subject:** Approval needed: tonight 20:00 CET patch window
 >
@@ -106,13 +110,12 @@ Customer follow-up FR (`vous`, polite neutral warmth, concrete subjects, colored
 
 <!-- typos:off -->
 
-| Reject                                      | Use instead                                                | Why                       |
-| :------------------------------------------ | :--------------------------------------------------------- | :------------------------ |
-| Cold opener (`Approval needed:`)            | Context opener + colored ask                               | Abrupt asks feel harsh    |
-| `J'ai beaucoup apprécié...` / `Bien à vous` | `Merci encore pour nos échanges...` / `Bien cordialement,` | Fake emotion rings hollow |
-| `Elle s'élève à 8 400 €`                    | Name subject (`le solde`, `la facture`)                    | Direct nouns scan faster  |
-| `pour faciliter son suivi comptable`        | `m'assurer qu'elle n'est pas bloquée`                      | Avoids over-involvement   |
-| Flat Chat prose or any emoji                | Opener + 2 bold bullets, zero emojis                       | Scannable and human       |
-| `<hr>` table on 3-fact reminder             | Inline bold facts                                          | Matches weight to ask     |
+| Reject                                    | Use instead                                                     | Why                       |
+| :---------------------------------------- | :-------------------------------------------------------------- | :------------------------ |
+| Cold opener (`Approval needed:`)          | Context opener + colored ask                                    | Abrupt asks feel harsh    |
+| Fake intimacy or obsequious French filler | Polite neutral warmth (`Merci encore...`, `Bien cordialement,`) | Keeps client tone natural |
+| Vague pronouns (`Elle s'élève à 8 400 €`) | Name subject (`le solde`, `la facture`)                         | Direct nouns scan faster  |
+| Long flat Chat walls or any emoji         | Short plain ping or 2 bold bullets, zero emojis                 | Scannable and human       |
+| `<hr>` table on 3-fact reminder           | Inline bold facts                                               | Matches weight to ask     |
 
 <!-- typos:on -->

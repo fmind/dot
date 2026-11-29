@@ -5,11 +5,9 @@ Answer three questions fast: **Is this for me? What will I get? How do I try it?
 ## Workflow
 
 1. **Inspect**: check manifests, entry points, supported platforms, install paths, and public anchors; separate shipped behavior from roadmap.
-1. **Structure the journey** (adapt [README starter](../templates/README.md)):
-   - **Start concrete and plain**: centered SVG logo, name, 1-sentence tagline, 3 to 4 verified badges, 2 short concrete plain-English paragraphs (no abstract throat-clearing, zero prose backticks, zero em dashes, zero middot strips), and 3 crisp (~10-word) bullets.
-   - **Quickstart early**: place `## Quickstart` right after the intro (ahead of architecture details) using concrete, realistic workflow data rather than toy placeholders, plus an optional compact VHS terminal demo GIF. Skip abstract headings like `"Try it in 30 seconds"`.
-   - **How it works below Quickstart**: embed one dark-mode-safe framed mini C1/C2 diagram (`1px #9AA0A6` rounded `#FFFFFF` card showing inputs, grouped core components, and outputs) paired with 3 to 4 crisp bullets explaining how pieces connect.
-   - **Expectation calibration and clean footer links**: add a concise `## When not to use` section to calibrate fit honestly, then end with single-line links to Documentation, Examples, Contributing, `LICENSE`, and security policy. Do not force Technical Details tables, Project Map tables, or standalone Benchmarks sections without a comparative baseline onto a README.
+1. **Match README ceremony to the repo tier** ([github/bootstrap](../../../../github/references/bootstrap.md#repository-tiers-canonical-model)):
+   - **Plain README (default for `Lean / Solo`, private/infra, and Zensical-backed repos)**: title, 1-sentence concrete outcome, 1 to 2 plain paragraphs, concrete `## Quickstart` (plus `## Development` or tasks), and license link. Skip logos, badges, diagrams, and `## When not to use`.
+   - **Showcase OSS README (public flagship repos; adapt [README starter](../templates/README.md))**: centered SVG logo, name, 1-sentence tagline, 3 to 4 verified badges, 2 short concrete plain-English paragraphs (no throat-clearing, em dashes, or middot strips; literal CLI commands/flags in backticks are fine), 3 crisp (~10-word) bullets, early concrete `## Quickstart` (+ optional VHS GIF), `## How it works` with one dark-mode-safe framed mini C1/C2 diagram + 3 to 4 bullets, `## When not to use`, and clean single-line footer links (`LICENSE` plus real docs/policy files only). Never force Technical Details tables, Project Map tables, or uncompared Benchmarks onto a README.
 1. **Verify**: execute the install and quickstart in a clean environment with synthetic data, then check light/dark rendering at desktop and mobile widths and confirm every badge and link resolves.
 
 ## Visual Identity & Badges

@@ -7,12 +7,12 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/humanize
   created: "2026-08-20"
-  updated: "2026-11-28"
+  updated: "2026-11-29"
 ---
 
 # Humanize
 
-Simplicity guide for human-facing writing. **Default reader:** a busy colleague or leader wanting business impact, trade-off, and next step in plain prose. **Simple and pleasant by default; depth is opt-in.** Apply principles, concrete gotchas, and granular [examples](references/examples.md), never rigid templates.
+Single source of truth for human-facing voice, simplicity, and visual restraint. **Default reader:** a busy colleague or leader wanting business impact, trade-off, and next step in plain prose. **Simple and pleasant by default; depth is opt-in.** Apply principles and granular [examples](references/examples.md), never rigid templates.
 
 ## Align First & Offer Variants
 
@@ -20,39 +20,29 @@ Before drafting a big deliverable or sensitive message, ask 2 to 4 brief questio
 
 ## Core Rules
 
-1. **Match language and reader first**: use the conversation language (keep `tu`/`vous` in French). Lead with business impact ("so what") and a human name (`(Log4Shell)`) over raw CVEs or cold asks. Explain unfamiliar concepts first, pair risks with safeguards, and skip unneeded mechanics.
-1. **Select, never dump, and prove every metric**: pick 2 to 3 key points and 1 to 3 provable, baseline-anchored numbers with bold scan leads. When numbers are missing, use Today/After contrast cards, qualitative tables, or a pilot measurement plan instead of fabricating estimates.
-1. **Keep pages airy**: write 1 to 2 sentence paragraphs with blank lines, sentence breaks inside multi-sentence cards (tables for `5+` items), and 3 to 4 crisp bullets. Avoid prose walls, `<= 9pt` multi-column cards, half-empty pages, and consulting chrome.
-1. **Separate technical detail selectively**: keep prose free of inline backticks. Move flags, paths, or IDs into a bottom **Technical details** table only when multi-field scanning helps (skip forced README tables, 3-fact emails, and exec dashboard tables).
-1. **Use restrained, native anchors**: rely on whitespace, native channel features (threads, PR checklists), and 1 to 2 `~/.agents/DESIGN.md` accent colors (zero rainbows, fake HTML banners, or doc KPI tile strips).
-1. **Keep voice authentic and leak-free**: never leak instructions, style words, variant tags, or tool names (`"A calm database"`, `"Layout (Mermaid)"`, `"Draft B2"`; see [examples](references/examples.md)). Avoid em dashes, emojis (anywhere, including Chat), middot strips, AI clichés, fake emotional warmth, and assistant framing.
-1. **Link people to sources, tools, and docs**: close executive briefs with live-verified external sources (advisories, standards, CERTs) even on illustrative scope. In peer message threads and PR reviews, link clickable human names to the right code, tool, or doc instead of bare `path:line` text; never invent URLs.
+1. **Match language and lead with impact**: use the conversation language (keep `tu`/`vous` in French). Open with business impact ("so what") and a human name (`(Log4Shell)`) before raw IDs or mechanics; explain unfamiliar concepts first and pair risks with safeguards.
+1. **Select, never dump, and prove every metric**: pick 2 to 3 key points and 1 to 3 baseline-anchored numbers with bold scan leads. Never invent unprovable metrics, even `[DRAFT]`; use Today/After contrast cards, qualitative tables, or a bounded pilot measurement plan instead.
+1. **Keep pages airy and authentic**: use 1 to 2 sentence paragraphs (`<= 45` words, sentences `<= 30` words) with blank lines, sentence breaks inside multi-sentence cards (switch to tables at `5+` items), and 1 to 2 `~/.agents/DESIGN.md` accents. Avoid prose walls, `<= 9pt` cards, emojis (anywhere, including Chat), em dashes, middot strips, AI clichés, fake emotional warmth, and prompt/tool/variant leaks ([leak table](references/examples.md#out-of-place-and-prompt-leak-examples-all-surfaces)).
+1. **Separate technical detail selectively**: keep non-dev stakeholder prose free of inline backticks (reserve monospace in technical docs for literal commands, flags, or paths); move flags, paths, or raw IDs into a bottom **Technical details** table only when multi-field scanning helps (skip forced README tables, 3-fact emails, and exec dashboard tables).
+1. **Link people to real sources**: close executive briefs with live-verified external sources (advisories, standards, CERTs) and put public context in slide speaker notes. In peer threads and PR reviews, link clickable human names to code, tools, or docs rather than bare `path:line`, bare URLs, or `"here"` anchors; never invent URLs.
 
-## Progressive Channel Examples & References
+## Channel Examples & Primitives
 
-Load only the active pack ([index & prompt-leak table](references/examples.md), [outlines](references/outlines.md), [primitives](references/primitives.md), [report.md](templates/report.md), [report.html](templates/report.html)):
+Load only the active pack ([reader lenses & leak index](references/examples.md), [channel primitives](references/primitives.md), [report.md](templates/report.md), [report.html](templates/report.html)):
 
-- **Chat, emails, status**: [messages](references/examples/messages.md) (Chat `~50`–`80`w + thread; Email `~120`–`160`w, polite neutral leads, selective `<hr>`).
-- **Pushback & PRs**: [collaboration](references/examples/collaboration.md) (`"Let's not..."` Chat pushback, question-led PR reviews with links + code snippets, zero `Nit:`).
-- **Docs, ADRs, READMEs**: [docs](references/examples/docs.md) (titled summary, impact first, Quickstart-first READMEs).
-- **Slides & drafts**: [slides](references/examples/slides.md) (`~35`–`75`w live, `~50`–`95`w async; [draft](../draft/SKILL.md) before [write](../write/SKILL.md)).
-- **Sheets**: [sheets](references/examples/sheets.md) (1-page `Overview`, color scales, `$`/`€`, native Tables, `Sources` tab).
+- **Chat, emails, status**: [messages](references/examples/messages.md) (EN/FR Chat `~50` to `80`w + thread; Email `~120` to `160`w, polite neutral French, selective `<hr>`).
+- **Pushback & PRs**: [collaboration](references/examples/collaboration.md) (`"Let's not..."` Chat pushback, humble question-led PR reviews with links + snippets, zero `Nit:`).
+- **Docs, ADRs, READMEs**: [docs](references/examples/docs.md) (titled 2-paragraph summary, impact first, card sentence breaks, Quickstart-first READMEs).
+- **Slides & drafts**: [slides](references/examples/slides.md) (`~35` to `75`w live, `~50` to `95`w async; concept-first arc; [draft](../draft/SKILL.md) before [write](../write/SKILL.md)).
+- **Sheets**: [sheets](references/examples/sheets.md) (1-page `Overview`, 3 KPI cards, single-hue color scales, `$`/`€`, native Tables, `Sources` tab).
 
-On tight rewrites, state cuts outside the text.
-
-## Global Gotchas
-
-- **Fabricated metrics kill trust**: even `[DRAFT]` guesses (hours saved, quotes) backfire when leaders ask how they were measured.
-- **Rigid pattern reuse feels robotic**: a bottom `<hr>` table fits an alert but weighs down a 3-fact reminder; an Executive Summary opens a brief but spoils a story deck.
-- **Zero emojis anywhere**: never use emojis or status circles (`🟢`/`🟡`/`🔴`) in slides, docs, emails, PRs, or Chat.
-- **French tone and Chat format**: keep polite neutral warmth without fake intimacy (`J'ai beaucoup apprécié...`), name subjects directly (`la facture`, not `Elle`), and use 2–3 bold bullets in Chat.
-- **Page 1 disclaimers break flow**: place illustrative-scope notes quietly in **Technical details** or speaker notes.
+On tight rewrites, state cuts outside the text. Never force one channel's pattern onto another (for example, `<hr>` tables on 3-fact reminders, Executive Summaries on story decks, or Page 1 synthetic disclaimer boxes).
 
 ## Pre-Send Gate
 
 Apply to long-form, public, or high-stakes deliverables; skip Vale and subagents on short 1:1 replies or chat unless asked.
 
-1. **Lint**: `vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>` (omit `--config` if repo `.vale.ini` exists; use stdin `--ext=.html`/`.md` inside `.agents/`).
+1. **Lint**: `vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>` (omit `--config` only when a repo `.vale.ini` loads `Fmind`; use stdin `--ext=.html`/`.md` inside `.agents/`).
 1. **Review and inspect**: run `fmind-review-human` (plus `fmind-review-visuals` on rendered assets per [subagent](../subagent/SKILL.md)) and inspect exported PNGs/PDFs directly.
 
 ## Documentation

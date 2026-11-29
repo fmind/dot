@@ -42,10 +42,10 @@ text { font-family: "Google Sans", Roboto, "Segoe UI", Helvetica, Arial, sans-se
 <!-- Inputs -->
 <text class="label" x="144" y="44" text-anchor="middle">Inputs</text>
 <g text-anchor="middle">
-<rect class="chip" x="32" y="64" width="224" height="34" rx="8"/><text class="chip-text" x="144" y="86">First input · source</text>
-<rect class="chip" x="32" y="106" width="224" height="34" rx="8"/><text class="chip-text" x="144" y="128">Second input · source</text>
-<rect class="chip" x="32" y="148" width="224" height="34" rx="8"/><text class="chip-text" x="144" y="170">Third input · source</text>
-<rect class="chip" x="32" y="190" width="224" height="34" rx="8"/><text class="chip-text" x="144" y="212">Fourth input · source</text>
+<rect class="chip" x="32" y="64" width="224" height="34" rx="8"/><text class="chip-text" x="144" y="86">First input (source)</text>
+<rect class="chip" x="32" y="106" width="224" height="34" rx="8"/><text class="chip-text" x="144" y="128">Second input (source)</text>
+<rect class="chip" x="32" y="148" width="224" height="34" rx="8"/><text class="chip-text" x="144" y="170">Third input (source)</text>
+<rect class="chip" x="32" y="190" width="224" height="34" rx="8"/><text class="chip-text" x="144" y="212">Fourth input (source)</text>
 </g>
 
 <!-- 1 Enter -->
@@ -64,7 +64,7 @@ text { font-family: "Google Sans", Roboto, "Segoe UI", Helvetica, Arial, sans-se
 <rect class="tile" x="486" y="148" width="134" height="54" rx="10"/><text class="code tile-title" x="553" y="170">part_b/</text><text class="muted" x="553" y="190">what it holds</text>
 <rect class="err" x="340" y="216" width="280" height="54" rx="10"/><text class="err-text" x="480" y="238" style="font-size:14px">A boundary or failure</text><text class="muted" x="480" y="258">what goes wrong without it</text>
 </g>
-<text class="muted" x="480" y="314" text-anchor="middle">one short property · another property</text>
+<text class="muted" x="480" y="314" text-anchor="middle">one short property, another property</text>
 
 <!-- 2 Deliver -->
 <line class="flow" x1="644" y1="144" x2="700" y2="144" marker-end="url(#arrow)"/>

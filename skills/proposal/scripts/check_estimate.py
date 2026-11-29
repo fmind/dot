@@ -37,17 +37,7 @@ def _str_d(value: Decimal) -> str:
     return f"{_quant2(value):.2f}"
 
 
-def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
-    """Validate WBS tasks and pricing, returning exact Decimal totals and any rule violations."""
-    if not isinstance(spec, dict):
-        raise ValueError("Estimate spec must be a JSON object.")
-    raw_tasks = spec.get("tasks")
-    raw_pricing = spec.get("pricing")
-    if not isinstance(raw_tasks, list) or not raw_tasks:
-        raise ValueError("'tasks' must be a non-empty list of WBS task objects.")
-    if not isinstance(raw_pricing, dict):
-        raise ValueError("'pricing' must be a JSON object.")
-
+def _parse_pricing(raw_pricing: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     rate = _to_decimal(raw_pricing.get("rate"), "pricing.rate")
     if rate <= 0:
         raise ValueError("pricing.rate must be > 0.")
@@ -70,33 +60,34 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("pricing.utilization must be between 0 (exclusive) and 1 (inclusive).")
     if working_days_per_year <= 0:
         raise ValueError("pricing.working_days_per_year must be > 0.")
+    violations = (
+        [f"pricing.utilization ({utilization}) exceeds maximum allowed {MAX_UTILIZATION} (80%)."]
+        if utilization > MAX_UTILIZATION
+        else []
+    )
+    return {
+        "rate": rate,
+        "currency": currency,
+        "tax_rate": tax_rate,
+        "contingency_pct": contingency_pct,
+        "discount_pct": discount_pct,
+        "utilization": utilization,
+        "working_days_per_year": working_days_per_year,
+    }, violations
 
-    violations: list[str] = []
-    if utilization > MAX_UTILIZATION:
-        violations.append(f"pricing.utilization ({utilization}) exceeds maximum allowed {MAX_UTILIZATION} (80%).")
 
+def _aggregate_tasks(raw_tasks: list[Any], violations: list[str]) -> dict[str, Any]:
     seen_ids: set[str] = set()
     phase_totals: dict[str, dict[str, Decimal]] = {}
-    sum_p10 = Decimal(0)
-    sum_p50 = Decimal(0)
-    sum_p90 = Decimal(0)
-    delivery_p50 = Decimal(0)
-    overhead_p50 = Decimal(0)
-    rss_low_sq = Decimal(0)
-    rss_high_sq = Decimal(0)
-
+    sum_p10 = sum_p50 = sum_p90 = delivery_p50 = overhead_p50 = rss_low_sq = rss_high_sq = Decimal(0)
     for idx, entry in enumerate(raw_tasks, start=1):
         if not isinstance(entry, dict):
             raise ValueError(f"tasks[{idx}] must be a JSON object.")
-        raw_id = entry.get("id")
-        raw_phase = entry.get("phase")
-        raw_category = entry.get("category")
-        task_id = raw_id.strip() if isinstance(raw_id, str) else ""
-        phase = raw_phase.strip() if isinstance(raw_phase, str) else ""
+        task_id = entry["id"].strip() if isinstance(entry.get("id"), str) else ""
+        phase = entry["phase"].strip() if isinstance(entry.get("phase"), str) else ""
+        raw_cat = entry.get("category")
         category = (
-            "delivery"
-            if raw_category is None
-            else (raw_category.strip().lower() if isinstance(raw_category, str) else str(raw_category))
+            "delivery" if raw_cat is None else (raw_cat.strip().lower() if isinstance(raw_cat, str) else str(raw_cat))
         )
         if not task_id:
             raise ValueError(f"tasks[{idx}] is missing a non-empty 'id'.")
@@ -107,11 +98,11 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"Task {task_id!r} is missing a non-empty 'phase'.")
         if category not in VALID_CATEGORIES:
             raise ValueError(f"Task {task_id!r} has invalid category {category!r}; expected 'delivery' or 'overhead'.")
-
-        p10 = _to_decimal(entry.get("p10"), f"task {task_id}.p10")
-        p50 = _to_decimal(entry.get("p50"), f"task {task_id}.p50")
-        p90 = _to_decimal(entry.get("p90"), f"task {task_id}.p90")
-
+        p10, p50, p90 = (
+            _to_decimal(entry.get("p10"), f"task {task_id}.p10"),
+            _to_decimal(entry.get("p50"), f"task {task_id}.p50"),
+            _to_decimal(entry.get("p90"), f"task {task_id}.p90"),
+        )
         if not (Decimal(0) < p10 < p50 < p90):
             violations.append(
                 f"Task {task_id!r} must satisfy 0 < p10 < p50 < p90 (got p10={p10}, p50={p50}, p90={p90})."
@@ -124,49 +115,61 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
             violations.append(
                 f"Task {task_id!r} leaf p50 ({p50} days) exceeds the {MAX_LEAF_P50}-day cap; split into smaller packages."
             )
-
-        sum_p10 += p10
-        sum_p50 += p50
-        sum_p90 += p90
+        sum_p10, sum_p50, sum_p90 = sum_p10 + p10, sum_p50 + p50, sum_p90 + p90
         if category == "overhead":
             overhead_p50 += p50
         else:
             delivery_p50 += p50
-
-        d_low = p50 - p10
-        d_high = p90 - p50
-        rss_low_sq += d_low * d_low
-        rss_high_sq += d_high * d_high
-
-        bucket = phase_totals.setdefault(
+        rss_low_sq += (p50 - p10) ** 2
+        rss_high_sq += (p90 - p50) ** 2
+        b = phase_totals.setdefault(
             phase, {"p10": Decimal(0), "p50": Decimal(0), "p90": Decimal(0), "tasks": Decimal(0)}
         )
-        bucket["p10"] += p10
-        bucket["p50"] += p50
-        bucket["p90"] += p90
-        bucket["tasks"] += 1
+        b["p10"], b["p50"], b["p90"], b["tasks"] = b["p10"] + p10, b["p50"] + p50, b["p90"] + p90, b["tasks"] + 1
+    return {
+        "sum_p10": sum_p10,
+        "sum_p50": sum_p50,
+        "sum_p90": sum_p90,
+        "delivery_p50": delivery_p50,
+        "overhead_p50": overhead_p50,
+        "rss_low_sq": rss_low_sq,
+        "rss_high_sq": rss_high_sq,
+        "phase_totals": phase_totals,
+    }
 
+
+def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Validate WBS tasks and pricing, returning exact Decimal totals and any rule violations."""
+    if not isinstance(spec, dict):
+        raise ValueError("Estimate spec must be a JSON object.")
+    raw_tasks, raw_pricing = spec.get("tasks"), spec.get("pricing")
+    if not isinstance(raw_tasks, list) or not raw_tasks:
+        raise ValueError("'tasks' must be a non-empty list of WBS task objects.")
+    if not isinstance(raw_pricing, dict):
+        raise ValueError("'pricing' must be a JSON object.")
+    pricing, violations = _parse_pricing(raw_pricing)
+    rate, currency = pricing["rate"], pricing["currency"]
+    tax_rate, contingency_pct, discount_pct = pricing["tax_rate"], pricing["contingency_pct"], pricing["discount_pct"]
+    utilization, working_days_per_year = pricing["utilization"], pricing["working_days_per_year"]
+
+    agg = _aggregate_tasks(raw_tasks, violations)
+    sum_p10, sum_p50, sum_p90 = agg["sum_p10"], agg["sum_p50"], agg["sum_p90"]
+    delivery_p50, overhead_p50 = agg["delivery_p50"], agg["overhead_p50"]
     overhead_share = (overhead_p50 / sum_p50) if sum_p50 > 0 else Decimal(0)
     if overhead_share < MIN_OVERHEAD_SHARE:
         violations.append(
             f"Overhead share is {_str_d(overhead_share * 100)}% ({_str_d(overhead_p50)} / {_str_d(sum_p50)} p50 days); "
             "must be >= 20.00%."
         )
-
-    rss_p10 = sum_p50 - rss_low_sq.sqrt()
-    rss_p90 = sum_p50 + rss_high_sq.sqrt()
-
+    rss_p10, rss_p90 = sum_p50 - agg["rss_low_sq"].sqrt(), sum_p50 + agg["rss_high_sq"].sqrt()
     subtotal_excl_tax = _quant2(sum_p50 * rate)
     discount_amount = _quant2(subtotal_excl_tax * discount_pct / Decimal(100))
-    net_after_discount = subtotal_excl_tax - discount_amount
-    contingency_amount = _quant2(net_after_discount * contingency_pct / Decimal(100))
+    contingency_amount = _quant2((subtotal_excl_tax - discount_amount) * contingency_pct / Decimal(100))
     total_excl_tax = subtotal_excl_tax - discount_amount + contingency_amount
     tax_amount = _quant2(total_excl_tax * tax_rate)
     total_incl_tax = total_excl_tax + tax_amount
-
     effective_days_p50 = _quant2(sum_p50 / utilization)
     fte_years_p50 = (effective_days_p50 / working_days_per_year).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
-
     phases_out = [
         {
             "phase": name,
@@ -176,9 +179,8 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
             "p90_days": _str_d(vals["p90"]),
             "p50_subtotal_excl_tax": _str_d(vals["p50"] * rate),
         }
-        for name, vals in phase_totals.items()
+        for name, vals in agg["phase_totals"].items()
     ]
-
     return {
         "ok": not violations,
         "task_count": len(raw_tasks),

@@ -57,6 +57,8 @@ Challenge humbly through concrete questions instead of lecturing ("I know better
 | :------------------------------------------------ | :---------------------------------------------------- | :---------------------------------- |
 | `I would hold off on...` (verbose Chat pushback)  | Shared `Let's not...` + caller check (`~50` words)    | Avoids throwing the problem back    |
 | `(or a 0600 Unix socket)` in main Chat post       | Move sockets, perms, and flags to thread reply        | Keeps main Chat scannable           |
+| `Great PR! Love how clean...` (AI praise opener)  | Brief factual anchor (`Clean scope on...`)            | Avoids hollow flattery              |
+| File-by-file `git diff` recap or unrun `[x]` box  | Outcome summary + only live-verified checks           | Respects reviewer time and trust    |
 | `routes/export.py:42` as bare text in PR comment  | Human name + clickable link (`[export handler](...)`) | Sends readers straight to code/docs |
 | `Nit:` or prescriptive `Let's drop this` PR lines | Humble question + `(optional)` / `(non-blocking)`     | Challenges without lecturing        |
 | Mechanical PR bullets with zero fix hint          | Short 2-line code example when concrete               | Speeds up agreement                 |

@@ -43,7 +43,7 @@ Built into `0.1.1` unless noted (`gen-files`/`hooks` Python plugins never execut
 
 ## Mounted portals
 
-Mount self-contained interactive sub-apps under `site/` **after** `zensical build --clean --strict` (which wipes `site/`) inside `build:docs`, keeping generated HTML out of `docs/` so `docs.yml` (`mise run check:local` + `mise run build:docs`) deploys one unified GitHub Pages site on both Python and standalone doc repos:
+Mount self-contained interactive sub-apps under `site/` **after** `zensical build --clean --strict` (which wipes `site/`) inside `build:docs`, keeping generated HTML out of `docs/` so `docs.yml` (standalone sites) or `cd.yml` (versioned releases) deploys one unified GitHub Pages site:
 
 - **LikeC4 C4 explorer** ([likec4](../../../../diagrams-as-code/references/likec4.md)): `likec4 build --base /<slug>/architecture/ --use-hash-history --output-single-file -o site/architecture architecture`.
 - **Allure 3 BDD acceptance report** ([testing/bdd](../../../../python/references/testing/references/bdd.md)): run `mise run report:bdd` (sanitized `singleFile: true` HTML) then `mkdir -p site/bdd && cp .cache/allure-report/index.html site/bdd/index.html` (never publish private or internal test data to public GitHub Pages).

@@ -1,5 +1,4 @@
-// Starter deck (soft-pastel editorial style): top accent bar, short bold blue titles + 1-line lead,
-// borderless tonal cards, clickable italic source above clean footers, prominent risk box, and speaker notes.
+// Starter deck built on fmind-slides.typ; customize metadata and slide blocks below.
 #import "fmind-slides.typ": *
 
 #show: fmind-deck.with(

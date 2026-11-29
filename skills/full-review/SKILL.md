@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/full-review
   created: "2026-10-04"
-  updated: "2026-11-28"
+  updated: "2026-11-29"
 ---
 
 # Full Review
@@ -24,7 +24,7 @@ Deliver a fixed, proven tree on whole-repo runs or a read-only report on diff/PR
 1. **Baseline & gates**: inspect `git status --short`, diffs, tag, `git fetch` (keep dirty work); read `AGENTS.md`/`README.md`/skills; run repo gates (e.g., `mise run check` / `all`), tests, [smoke](references/smoke.md), scanners.
 1. **Audit & review**: run [repo-audit](references/repo-audit.md) on whole-repo runs, then run the [subagent](../subagent/SKILL.md) critic loop aligned with optional project `Priorities` (name skips).
 1. **Fix & prove**: fix verified `P0`–`P1`s + tests balanced per [balancing](../subagent/references/balancing.md) (quick `P2`/`DELETIONS` once; hold architectural forks), then rerun repo gates and reviewers only for fixed `P0`–`P1` blockers ([subagent](../subagent/SKILL.md)).
-1. **Report & ratchet**: emit verdict (`ready` | `ready with caveats` | `blocked`), [proof ladder](#proof-ladder) rung, `path:line` evidence, a compact `Trade-Offs` table whenever `>= 2` reviewers collide or a `P0`/`P1` is downgraded/deferred, decisions, gaps; ratchet recurring `P1`s (`>= 2`) via [lesson-learned](../skillify/references/lesson-learned.md).
+1. **Report & ratchet**: emit verdict (`ready` | `ready with caveats` | `blocked`), [proof ladder](#proof-ladder) rung, `path:line` evidence, a 1-line override in `## Context` for any downgraded or deferred `P1` (and a compact `Trade-Offs` table only when `>= 2` reviewers collide), decisions, gaps; ratchet recurring `P1`s (`>= 2`) via [lesson-learned](../skillify/references/lesson-learned.md).
 
 ## Supagent Routing
 

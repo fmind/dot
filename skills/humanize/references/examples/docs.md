@@ -48,7 +48,9 @@ Use on leadership briefs where readers scan for impact, plan, decisions, and tru
 
 ## 4. Repository README
 
-Structure: centered SVG logo + project name + 1-line concrete outcome + 3 to 4 verified badges -> 2 concrete plain paragraphs + 3 crisp (~10-word) bold-led bullets -> early concrete **Quickstart** (+ optional compact VHS terminal demo GIF) -> **How it works** (dark-mode-safe framed mini C1/C2 diagram + 3 to 4 bullets) -> **When not to use** -> single-line footer links.
+For `Lean / Solo`, private, and Zensical-backed repos, default to a plain README (title, 1-sentence concrete outcome, 1 to 2 plain paragraphs, concrete Quickstart, license link; skip logos, badges, diagrams, and `When not to use`).
+
+For public flagship OSS repos, structure as: centered SVG logo + project name + 1-line concrete outcome + 3 to 4 verified badges -> 2 concrete plain paragraphs + 3 crisp (~10-word) bold-led bullets -> early concrete **Quickstart** (+ optional compact VHS terminal demo GIF) -> **How it works** (dark-mode-safe framed mini C1/C2 diagram + 3 to 4 bullets) -> **When not to use** -> single-line footer links.
 
 Before (abstract filler opener + architecture ahead of Quickstart):
 

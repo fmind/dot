@@ -1,6 +1,6 @@
 # Docs: https://vale.sh/docs/topics/styles/#script
 extends: script
-message: "Drop prose backticks in external copy; reserve monospace strictly for literal commands or code to run."
+message: "Drop inline backticks in stakeholder prose; move technical identifiers to a bottom Technical details table or code block."
 level: error
 scope: raw
 script: ProseBackticks.tengo

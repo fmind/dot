@@ -1,6 +1,4 @@
-// Spacious near-final /draft document and ADR starter: top blue accent bar, clean DRAFT badge,
-// two-paragraph plain big-picture summary card, mixed visual hints (green recommended row, colored status),
-// and Technical details cleanly at the bottom. Drop any section that does not help the reader.
+// Near-final /draft document and ADR starter; drop any section that does not help the reader.
 #import "fmind.typ": *
 
 #set page(

@@ -25,7 +25,7 @@ def _run_gws(args: list[str], *, cwd: Path) -> dict[str, Any]:
     gws = shutil.which("gws")
     if not gws:
         raise RuntimeError("gws binary not found on PATH; run `dot login workspace`.")
-    proc = subprocess.run(  # noqa: S603
+    proc = subprocess.run(  # noqa: S603 - fixed gws binary and JSON-serialized arguments, shell=False
         [gws, *args, "--format", "json"],
         cwd=cwd,
         stdin=subprocess.DEVNULL,
@@ -378,6 +378,203 @@ def _match_existing_table_id(tables: list[dict[str, Any]], table_name: str) -> s
     return None
 
 
+def _parse_sheet_spec(spec_path: Path) -> dict[str, Any]:
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    if not isinstance(spec, dict):
+        raise ValueError("Spec must be a JSON object.")
+    title = _require_str(spec.get("title"), "title")
+    sheet_name = _require_str(spec.get("sheet", "Summary"), "sheet")
+    locale = _require_str(spec.get("locale", "en_US"), "locale")
+    rows = _validate_rows(spec.get("rows"), "rows")
+    as_table = spec.get("table", False)
+    if not isinstance(as_table, bool):
+        raise ValueError("'table' must be a boolean.")
+    if as_table:
+        _validate_table_headers(rows[0])
+    raw_sources = spec.get("sources")
+    sources_rows = _validate_rows(raw_sources, "sources") if raw_sources is not None else None
+    if sources_rows is not None and sheet_name.casefold() == "sources":
+        raise ValueError("Primary 'sheet' cannot be named 'Sources' when 'sources' rows are also supplied.")
+    formulas = _validate_formulas(spec.get("formulas"))
+    col_count = len(rows[0])
+    color_scales = _validate_color_scales(spec.get("color_scale_ranges"), len(rows), col_count)
+    return {
+        "title": title,
+        "sheet_name": sheet_name,
+        "locale": locale,
+        "rows": rows,
+        "as_table": as_table,
+        "sources_rows": sources_rows,
+        "formulas": formulas,
+        "col_count": col_count,
+        "color_scales": color_scales,
+        "write_range": _quote_range(sheet_name, len(rows), col_count),
+        "sources_range": _quote_range("Sources", len(sources_rows), len(sources_rows[0]))
+        if sources_rows is not None
+        else None,
+    }
+
+
+def _ensure_spreadsheet(
+    parsed: dict[str, Any],
+    *,
+    spreadsheet_id: str | None,
+    drive_folder: str | None,
+    cwd: Path,
+) -> tuple[str, int, int | None, str | None]:
+    sheet_name, sources_rows, as_table = parsed["sheet_name"], parsed["sources_rows"], parsed["as_table"]
+    if spreadsheet_id:
+        existing_sheets = _fetch_sheets_meta(spreadsheet_id, cwd=cwd)
+        primary_entry = _find_sheet_entry(existing_sheets, sheet_name)
+        if primary_entry is None:
+            raise ValueError(f"Sheet tab {sheet_name!r} not found in spreadsheet {spreadsheet_id}.")
+        sheet_id, primary_tables = primary_entry
+        existing_table_id = _match_existing_table_id(primary_tables, sheet_name) if as_table else None
+        sources_sheet_id: int | None = None
+        if sources_rows is not None:
+            sources_entry = _find_sheet_entry(existing_sheets, "Sources")
+            sources_sheet_id = (
+                sources_entry[0] if sources_entry is not None else _add_sheet(spreadsheet_id, "Sources", cwd=cwd)
+            )
+        return spreadsheet_id, sheet_id, sources_sheet_id, existing_table_id
+    create_sheets: list[dict[str, Any]] = [{"properties": {"sheetId": 0, "title": sheet_name}}]
+    if sources_rows is not None:
+        create_sheets.append({"properties": {"sheetId": 1, "title": "Sources"}})
+    created = _run_gws(
+        [
+            "sheets",
+            "spreadsheets",
+            "create",
+            "--json",
+            json.dumps({"properties": {"title": parsed["title"], "locale": parsed["locale"]}, "sheets": create_sheets}),
+        ],
+        cwd=cwd,
+    )
+    new_id = _validate_drive_id(created.get("spreadsheetId"), "API spreadsheetId")
+    created_sheets = created.get("sheets")
+    if (
+        not isinstance(created_sheets, list)
+        or len(created_sheets) < len(create_sheets)
+        or not all(
+            isinstance(e, dict) and isinstance(e.get("properties"), dict) for e in created_sheets[: len(create_sheets)]
+        )
+    ):
+        raise RuntimeError("Create response missing sheet metadata.")
+    sheet_id = int(created_sheets[0]["properties"]["sheetId"])
+    sources_sheet_id = int(created_sheets[1]["properties"]["sheetId"]) if sources_rows is not None else None
+    if drive_folder:
+        _move_to_folder(new_id, drive_folder, cwd=cwd)
+    return new_id, sheet_id, sources_sheet_id, None
+
+
+def _write_and_verify_sheet(
+    parsed: dict[str, Any],
+    *,
+    spreadsheet_id: str,
+    sheet_id: int,
+    sources_sheet_id: int | None,
+    existing_table_id: str | None,
+    cwd: Path,
+) -> int:
+    rows, sources_rows, formulas = parsed["rows"], parsed["sources_rows"], parsed["formulas"]
+    write_range, sources_range = parsed["write_range"], parsed["sources_range"]
+    # Write data cells with RAW to prevent formula injection from untrusted text.
+    raw_data: list[dict[str, Any]] = [{"range": write_range, "values": rows}]
+    if sources_rows is not None and sources_range is not None:
+        raw_data.append({"range": sources_range, "values": sources_rows})
+    _run_gws(
+        [
+            "sheets",
+            "spreadsheets",
+            "values",
+            "batchUpdate",
+            "--params",
+            json.dumps({"spreadsheetId": spreadsheet_id}),
+            "--json",
+            json.dumps({"valueInputOption": "RAW", "data": raw_data}),
+        ],
+        cwd=cwd,
+    )
+    if formulas:
+        _run_gws(
+            [
+                "sheets",
+                "spreadsheets",
+                "values",
+                "batchUpdate",
+                "--params",
+                json.dumps({"spreadsheetId": spreadsheet_id}),
+                "--json",
+                json.dumps({"valueInputOption": "USER_ENTERED", "data": formulas}),
+            ],
+            cwd=cwd,
+        )
+    format_reqs = build_format_requests(
+        sheet_id,
+        rows,
+        as_table=parsed["as_table"],
+        table_name=parsed["sheet_name"],
+        existing_table_id=existing_table_id,
+        color_scale_ranges=parsed["color_scales"],
+    )
+    if sources_rows is not None and sources_sheet_id is not None:
+        format_reqs.extend(build_format_requests(sources_sheet_id, sources_rows))
+    _run_gws(
+        [
+            "sheets",
+            "spreadsheets",
+            "batchUpdate",
+            "--params",
+            json.dumps({"spreadsheetId": spreadsheet_id}),
+            "--json",
+            json.dumps({"requests": format_reqs}),
+        ],
+        cwd=cwd,
+    )
+    verify_ranges = list(
+        dict.fromkeys([write_range, *(f["range"] for f in formulas), *([sources_range] if sources_range else [])])
+    )
+    read_back = _run_gws(
+        [
+            "sheets",
+            "spreadsheets",
+            "values",
+            "batchGet",
+            "--params",
+            json.dumps(
+                {"spreadsheetId": spreadsheet_id, "ranges": verify_ranges, "valueRenderOption": "FORMATTED_VALUE"}
+            ),
+        ],
+        cwd=cwd,
+    )
+    value_ranges = read_back.get("valueRanges")
+    if not isinstance(value_ranges, list) or len(value_ranges) != len(verify_ranges):
+        got = len(value_ranges) if isinstance(value_ranges, list) else "invalid"
+        raise RuntimeError(f"Read-back returned {got} valueRanges, expected {len(verify_ranges)}.")
+    all_rows = [
+        r for vr in value_ranges if isinstance(vr, dict) for r in (vr.get("values") or []) if isinstance(r, list)
+    ]
+    if errors := find_formula_errors(all_rows):
+        raise RuntimeError(f"Read-back detected spreadsheet formula errors: {', '.join(errors)}")
+    primary_rows = (
+        [r for r in (value_ranges[0].get("values") or []) if isinstance(r, list)]
+        if isinstance(value_ranges[0], dict)
+        else []
+    )
+    if len(primary_rows) != len(rows):
+        raise RuntimeError(f"Read-back row count mismatch: expected {len(rows)}, got {len(primary_rows)}.")
+    if sources_rows is not None and sources_range is not None:
+        src_vr = value_ranges[verify_ranges.index(sources_range)]
+        returned_src = (
+            [r for r in (src_vr.get("values") or []) if isinstance(r, list)] if isinstance(src_vr, dict) else []
+        )
+        if len(returned_src) != len(sources_rows):
+            raise RuntimeError(
+                f"Read-back Sources row count mismatch: expected {len(sources_rows)}, got {len(returned_src)}."
+            )
+    return len(primary_rows)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
@@ -389,215 +586,46 @@ def main(argv: list[str] | None = None) -> int:
             if spreadsheet_id is not None:
                 raise ValueError("--drive-folder cannot be combined with --spreadsheet-id.")
             drive_folder = _validate_drive_id(args.drive_folder, "--drive-folder")
-        spec = json.loads(args.spec.read_text(encoding="utf-8"))
-        if not isinstance(spec, dict):
-            raise ValueError("Spec must be a JSON object.")
-        title = _require_str(spec.get("title"), "title")
-        sheet_name = _require_str(spec.get("sheet", "Summary"), "sheet")
-        locale = _require_str(spec.get("locale", "en_US"), "locale")
-        rows = _validate_rows(spec.get("rows"), "rows")
-        as_table = spec.get("table", False)
-        if not isinstance(as_table, bool):
-            raise ValueError("'table' must be a boolean.")
-        if as_table:
-            _validate_table_headers(rows[0])
-        raw_sources = spec.get("sources")
-        sources_rows = _validate_rows(raw_sources, "sources") if raw_sources is not None else None
-        if sources_rows is not None and sheet_name.casefold() == "sources":
-            raise ValueError("Primary 'sheet' cannot be named 'Sources' when 'sources' rows are also supplied.")
-        formulas = _validate_formulas(spec.get("formulas"))
-        col_count = len(rows[0])
-        color_scales = _validate_color_scales(spec.get("color_scale_ranges"), len(rows), col_count)
-        write_range = _quote_range(sheet_name, len(rows), col_count)
-        sources_range = (
-            _quote_range("Sources", len(sources_rows), len(sources_rows[0])) if sources_rows is not None else None
-        )
-
+        parsed = _parse_sheet_spec(args.spec)
         if args.dry_run:
             plan: dict[str, Any] = {
                 "ok": True,
                 "dry_run": True,
-                "title": title,
-                "sheet": sheet_name,
-                "range": write_range,
-                "row_count": len(rows),
-                "col_count": col_count,
+                "title": parsed["title"],
+                "sheet": parsed["sheet_name"],
+                "range": parsed["write_range"],
+                "row_count": len(parsed["rows"]),
+                "col_count": parsed["col_count"],
                 "data_value_input": "RAW",
-                "formula_ranges": len(formulas),
-                "native_table": as_table,
-                "color_scales": len(color_scales),
-                "sources_tab": sources_rows is not None,
+                "formula_ranges": len(parsed["formulas"]),
+                "native_table": parsed["as_table"],
+                "color_scales": len(parsed["color_scales"]),
+                "sources_tab": parsed["sources_rows"] is not None,
             }
             if drive_folder:
                 plan["drive_folder"] = drive_folder
             sys.stdout.write(json.dumps(plan, indent=2) + "\n")
             return 0
-
         with tempfile.TemporaryDirectory(prefix="draft-sheets-") as tmp:
             tmp_dir = Path(tmp)
             # Sentinel stops gws from walking upward into /tmp/.env or $TMPDIR/.env.
             os.close(os.open(tmp_dir / ".env", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-            sources_sheet_id: int | None = None
-            existing_table_id: str | None = None
-            if spreadsheet_id:
-                existing_sheets = _fetch_sheets_meta(spreadsheet_id, cwd=tmp_dir)
-                primary_entry = _find_sheet_entry(existing_sheets, sheet_name)
-                if primary_entry is None:
-                    raise ValueError(f"Sheet tab {sheet_name!r} not found in spreadsheet {spreadsheet_id}.")
-                sheet_id, primary_tables = primary_entry
-                if as_table:
-                    existing_table_id = _match_existing_table_id(primary_tables, sheet_name)
-                if sources_rows is not None:
-                    sources_entry = _find_sheet_entry(existing_sheets, "Sources")
-                    sources_sheet_id = (
-                        sources_entry[0]
-                        if sources_entry is not None
-                        else _add_sheet(spreadsheet_id, "Sources", cwd=tmp_dir)
-                    )
-            else:
-                create_sheets: list[dict[str, Any]] = [{"properties": {"sheetId": 0, "title": sheet_name}}]
-                if sources_rows is not None:
-                    create_sheets.append({"properties": {"sheetId": 1, "title": "Sources"}})
-                created = _run_gws(
-                    [
-                        "sheets",
-                        "spreadsheets",
-                        "create",
-                        "--json",
-                        json.dumps({"properties": {"title": title, "locale": locale}, "sheets": create_sheets}),
-                    ],
-                    cwd=tmp_dir,
-                )
-                spreadsheet_id = _validate_drive_id(created.get("spreadsheetId"), "API spreadsheetId")
-                created_sheets = created.get("sheets")
-                if (
-                    not isinstance(created_sheets, list)
-                    or len(created_sheets) < len(create_sheets)
-                    or not all(
-                        isinstance(entry, dict) and isinstance(entry.get("properties"), dict)
-                        for entry in created_sheets[: len(create_sheets)]
-                    )
-                ):
-                    raise RuntimeError("Create response missing sheet metadata.")
-                sheet_id = int(created_sheets[0]["properties"]["sheetId"])
-                if sources_rows is not None:
-                    sources_sheet_id = int(created_sheets[1]["properties"]["sheetId"])
-                if drive_folder:
-                    _move_to_folder(spreadsheet_id, drive_folder, cwd=tmp_dir)
-
-            # Write data cells with RAW to prevent formula injection from untrusted text.
-            raw_data: list[dict[str, Any]] = [{"range": write_range, "values": rows}]
-            if sources_rows is not None and sources_range is not None:
-                raw_data.append({"range": sources_range, "values": sources_rows})
-            _run_gws(
-                [
-                    "sheets",
-                    "spreadsheets",
-                    "values",
-                    "batchUpdate",
-                    "--params",
-                    json.dumps({"spreadsheetId": spreadsheet_id}),
-                    "--json",
-                    json.dumps({"valueInputOption": "RAW", "data": raw_data}),
-                ],
-                cwd=tmp_dir,
+            spreadsheet_id, sheet_id, sources_sheet_id, existing_table_id = _ensure_spreadsheet(
+                parsed, spreadsheet_id=spreadsheet_id, drive_folder=drive_folder, cwd=tmp_dir
             )
-            if formulas:
-                _run_gws(
-                    [
-                        "sheets",
-                        "spreadsheets",
-                        "values",
-                        "batchUpdate",
-                        "--params",
-                        json.dumps({"spreadsheetId": spreadsheet_id}),
-                        "--json",
-                        json.dumps({"valueInputOption": "USER_ENTERED", "data": formulas}),
-                    ],
-                    cwd=tmp_dir,
-                )
-            format_reqs = build_format_requests(
-                sheet_id,
-                rows,
-                as_table=as_table,
-                table_name=sheet_name,
+            rows_verified = _write_and_verify_sheet(
+                parsed,
+                spreadsheet_id=spreadsheet_id,
+                sheet_id=sheet_id,
+                sources_sheet_id=sources_sheet_id,
                 existing_table_id=existing_table_id,
-                color_scale_ranges=color_scales,
-            )
-            if sources_rows is not None and sources_sheet_id is not None:
-                format_reqs.extend(build_format_requests(sources_sheet_id, sources_rows))
-            _run_gws(
-                [
-                    "sheets",
-                    "spreadsheets",
-                    "batchUpdate",
-                    "--params",
-                    json.dumps({"spreadsheetId": spreadsheet_id}),
-                    "--json",
-                    json.dumps({"requests": format_reqs}),
-                ],
                 cwd=tmp_dir,
             )
-            verify_list = [write_range, *(f["range"] for f in formulas)]
-            if sources_range is not None:
-                verify_list.append(sources_range)
-            verify_ranges = list(dict.fromkeys(verify_list))
-            read_back = _run_gws(
-                [
-                    "sheets",
-                    "spreadsheets",
-                    "values",
-                    "batchGet",
-                    "--params",
-                    json.dumps(
-                        {
-                            "spreadsheetId": spreadsheet_id,
-                            "ranges": verify_ranges,
-                            "valueRenderOption": "FORMATTED_VALUE",
-                        }
-                    ),
-                ],
-                cwd=tmp_dir,
-            )
-            value_ranges = read_back.get("valueRanges")
-            if not isinstance(value_ranges, list) or len(value_ranges) != len(verify_ranges):
-                raise RuntimeError(
-                    f"Read-back returned {len(value_ranges) if isinstance(value_ranges, list) else 'invalid'} "
-                    f"valueRanges, expected {len(verify_ranges)}."
-                )
-            all_returned_rows = [
-                row
-                for vr in value_ranges
-                if isinstance(vr, dict)
-                for row in (vr.get("values") or [])
-                if isinstance(row, list)
-            ]
-            if errors := find_formula_errors(all_returned_rows):
-                raise RuntimeError(f"Read-back detected spreadsheet formula errors: {', '.join(errors)}")
-            primary_rows = (
-                [row for row in (value_ranges[0].get("values") or []) if isinstance(row, list)]
-                if isinstance(value_ranges[0], dict)
-                else []
-            )
-            if len(primary_rows) != len(rows):
-                raise RuntimeError(f"Read-back row count mismatch: expected {len(rows)}, got {len(primary_rows)}.")
-            if sources_rows is not None and sources_range is not None:
-                src_idx = verify_ranges.index(sources_range)
-                src_vr = value_ranges[src_idx]
-                returned_src = (
-                    [row for row in (src_vr.get("values") or []) if isinstance(row, list)]
-                    if isinstance(src_vr, dict)
-                    else []
-                )
-                if len(returned_src) != len(sources_rows):
-                    raise RuntimeError(
-                        f"Read-back Sources row count mismatch: expected {len(sources_rows)}, got {len(returned_src)}."
-                    )
             payload = {
                 "ok": True,
                 "spreadsheetId": spreadsheet_id,
-                "title": title,
-                "rows_verified": len(primary_rows),
+                "title": parsed["title"],
+                "rows_verified": rows_verified,
                 "url": f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit",
             }
             sys.stdout.write(json.dumps(payload, indent=2) + "\n")

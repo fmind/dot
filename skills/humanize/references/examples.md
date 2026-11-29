@@ -10,17 +10,24 @@ Load only the channel pack you need for [humanize](../SKILL.md), [draft](../../d
 | **Slide Decks (`/draft` & `/write`)** | [slides](examples/slides.md)               | Concept-first story arc, Today/After contrast cards instead of fake metrics, diagram + subsection lead, speaker-note sources |
 | **Google Sheets**                     | [sheets](examples/sheets.md)               | 4-tab executive-to-raw workbook, 3 KPI cards, single-hue color scales, currency symbols, native Table, `Sources` + Glossary  |
 
+## Reader Lenses
+
+| Reader                | First question              | Highlight first                                            |
+| :-------------------- | :-------------------------- | :--------------------------------------------------------- |
+| Colleague, PM, or Ops | What changes and why?       | Plain mental model, 2 to 3 crisp bullets, practical ask    |
+| Busy leader (default) | Take-home, impact, ask?     | Recommendation, 1 to 3 figures vs baseline, risk, date     |
+| Security lead         | Data movement and controls? | Data location, access model, fallback and audit controls   |
+| Finance or buyer      | Total cost and commitment?  | Annual range, savings vs baseline, lock-in and upkeep      |
+| Tech lead (opt-in)    | Reliability and Day-2 ops?  | Plain flow plus bottom technical table, rollback, ops load |
+
 ## Out-of-Place and Prompt-Leak Examples (All Surfaces)
 
 Cut leaked instructions, style words, tool names, variant tags, any emojis, or unneeded mechanics:
 
-| Out-of-place draft                  | Better replacement                      | Why                             |
-| :---------------------------------- | :-------------------------------------- | :------------------------------ |
-| `## System layout (Mermaid)`        | `## System layout`                      | Focus on design, not tool       |
-| `## Maturity (honest snapshot)`     | `## Project maturity`                   | Meta-commentary feels fake      |
-| `A calm embedded database`          | `An embedded graph database`            | Style words hurt copy           |
-| `Draft B2 \| Confirm dates`         | Top-right `DRAFT` + `3 / 10`            | Variant tags clutter footer     |
-| `CVE-2021-44228 lets JNDI...`       | `Flaw (Log4Shell) risks 3 apps`         | Impact + human name first       |
-| Red HTML banner + `How it works`    | Plain opener + bottom table             | Banners look like AI slop       |
-| `[DRAFT] Saves 14 h/week`           | `30-day pilot to measure handover time` | Unprovable estimates kill trust |
-| Page 1 `Synthetic scope notice` box | Quiet row in **Technical details**      | Disclaimer boxes break flow     |
+| Out-of-place draft               | Better replacement              | Why                        |
+| :------------------------------- | :------------------------------ | :------------------------- |
+| `## System layout (Mermaid)`     | `## System layout`              | Focus on design, not tool  |
+| `## Maturity (honest snapshot)`  | `## Project maturity`           | Meta-commentary feels fake |
+| `A calm embedded database`       | `An embedded graph database`    | Style words hurt copy      |
+| `CVE-2021-44228 lets JNDI...`    | `Flaw (Log4Shell) risks 3 apps` | Impact + human name first  |
+| Red HTML banner + `How it works` | Plain opener + bottom table     | Banners look like AI slop  |

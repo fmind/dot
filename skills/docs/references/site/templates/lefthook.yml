@@ -3,7 +3,6 @@
 
 glob_matcher: doublestar
 output: [summary, failure, execution_out]
-# Fast staged format + leak check on commit; full check + strict docs build on push.
 pre-commit:
   jobs:
     - name: format docs and config

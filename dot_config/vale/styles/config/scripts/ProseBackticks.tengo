@@ -150,8 +150,38 @@ scan_line := func(s, in_comment) {
   return {spans: spans, has_pipe: has_pipe, in_comment: in_comment}
 }
 
+is_table_sep := func(s) {
+  trimmed := text.trim_space(s)
+  if trimmed == "" || !text.contains(trimmed, "|") || !text.contains(trimmed, "-") {
+    return false
+  }
+  for i := 0; i < len(trimmed); i += 1 {
+    ch := trimmed[i:i+1]
+    if ch != "|" && ch != "-" && ch != ":" && ch != " " && ch != "\t" {
+      return false
+    }
+  }
+  return true
+}
+
 matches := []
 lines := text.split(scope, "\n")
+table_rows := {}
+for idx := 1; idx < len(lines); idx += 1 {
+  prev_line := strip_blockquote(lines[idx-1])
+  cur_line := strip_blockquote(lines[idx])
+  if is_table_sep(cur_line) && text.contains(prev_line, "|") {
+    table_rows[idx-1] = true
+    table_rows[idx] = true
+    for k := idx + 1; k < len(lines); k += 1 {
+      row_line := text.trim_space(strip_blockquote(lines[k]))
+      if row_line == "" || !text.contains(row_line, "|") {
+        break
+      }
+      table_rows[k] = true
+    }
+  }
+}
 in_frontmatter := false
 fm_delim := ""
 in_fence := false
@@ -214,7 +244,7 @@ for idx, line in lines {
   } else {
     scanned := scan_line(unquoted, in_comment)
     in_comment = scanned.in_comment
-    if !text.has_prefix(trimmed, "#") && !text.has_prefix(trimmed, "|") && !scanned.has_pipe {
+    if !text.has_prefix(trimmed, "#") && !text.has_prefix(trimmed, "|") && !table_rows[idx] {
       if scanned.spans >= 1 {
         matches = append(matches, {begin: offset, end: offset + len(line)})
       }

@@ -11,14 +11,10 @@ Split instructions cleanly: global persona for personal defaults, project `AGENT
 
 ## Project instructions
 
-Treat project `AGENTS.md` as a short constitution (`< 1,000` tokens target; smell above `1,200`), giving agents only what differs from global defaults in one file (never duplicating into host-specific files):
+Treat project `AGENTS.md` as a short, future-proof constitution (`< 1,000` tokens target; smell above `1,200`) in one shared file (never duplicating into host-specific files), structured in four parts:
 
-1. **State scope & stack**: 1-sentence purpose, stack, link to `README.md` setup, and subtree scope for nested `AGENTS.md`.
-1. **Declare project priorities (optional)**: when a repo has explicit trade-off tensions, add a concise `## Priorities` order (axes: `Security`, `UX`, `Stability`, `Simplicity`, `Performance`, `Cost`, `Speed`) plus risk tier/non-goals so the coordinator balances design choices and competing `fmind-review-*` `P1` findings consistently (`P0` defects never trade away; reviewers ignore `Priorities`). Starter profiles:
-   - _Product app_: `UX >= Security > Stability > Simplicity > Cost`
-   - _CLI / library_: `Simplicity >= UX > Stability > Security > Cost`
-   - _Regulated / infra platform_: `Security > Stability > Simplicity > Cost > UX`
-   - _Prototype / spike_: `Speed >= UX > Simplicity > Stability`
-1. **List verified commands**: install, focused check/test, full gate, build, and watch (`mise` task names), separating local gates from deploy/release commands.
-1. **Keep lanes clean & readable**: write short, single-idea bullets (no paragraph dumps). Capture only always-on invariants, generated files/locks, privacy boundaries, and top-level directories, never file-by-file module inventories, runtime endpoint/limit specs, or retired-feature tombstones (git and `CHANGELOG.md` own history unless an active footgun remains). Route reusable workflows to `.agents/skills/` (grouping `> 8` related repo skills under a `collection` skill with `references/`), user experience guides to `docs/`, and technical specs plus feature decisions to opt-in `openspec/`.
-1. **Verify & prune**: test safe commands, run `dot context --check`, run link/format checks, and delete copied global rules or nonexistent tasks.
+1. **Intro paragraph**: 1-2 sentences stating what the project does, who it serves, and its north star (plus subtree scope for nested `AGENTS.md`).
+1. **`## Principles`**: durable architectural, UX, and safety principles that guide evolution without hard-coding library lists, language versions, exact file counts, or internal code symbols. Add an optional `## Priorities` tie-breaker ordered by the 5 North Stars (`Simple`, `Secure`, `Solid`, `Supportive`, `Skeptical`) only when explicit trade-off tensions arise (`P0` defects never trade away; reviewers ignore `Priorities`; see [balancing](../../../../subagent/references/balancing.md)).
+1. **`## Commands`**: verified safe local commands (focused test, format, full gate, codegen via `mise` task names); separate local gates from deploys or releases (put multi-step releases in a repo skill under `.agents/skills/`).
+1. **`## Layout`**: concise top-level router naming core directories, test/privacy boundaries, and active policy owners (`README.md`, optional local `SECURITY.md`, or `<owner>/.github` defaults), never file-by-file inventories, runtime endpoint/limit specs, or retired-feature tombstones. Route reusable workflows to `.agents/skills/` (grouping `> 8` related repo skills under a `collection` skill with `references/`), user guides to `docs/`, and technical specs/decisions to opt-in `openspec/`.
+1. **Verify & prune**: write short, single-idea bullets, test safe commands, run `dot context --check` and link/format checks, and delete copied global rules or nonexistent tasks. Add `## Gotchas` only for sharp, non-obvious repo footguns.

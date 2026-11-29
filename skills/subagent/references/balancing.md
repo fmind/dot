@@ -1,6 +1,6 @@
 # Severity and Priority Balancing
 
-`P0`–`P2` measures **defect severity within one reviewer lens**; the coordinator sets **action priority across lenses** using optional project `Priorities` from `AGENTS.md` (or the user prompt). Reviewers ignore `Priorities` and stay strictly single-lens—only the coordinator balances trade-offs.
+`P0` to `P2` measures **defect severity within one reviewer lens**; the coordinator sets **action priority across lenses** using the 5 North Stars in `~/.agents/AGENTS.md` plus any project `Priorities` in `AGENTS.md` (or the user prompt). Reviewers ignore `Priorities` and stay strictly single-lens; only the coordinator balances trade-offs.
 
 ## Canonical Severity Scale
 
@@ -12,25 +12,23 @@
 
 Unreadable or missing primary review targets also emit `BLOCK` (fail closed). Reviewers omit nits (no `P3` tier); coordinators ignore them.
 
-## Optional Project Priorities & Axis Map
+## 5 North Stars & Reviewer Map
 
-Read ranked `Priorities` from project `AGENTS.md` (e.g., `UX >= Security > Stability > Simplicity > Cost`) or the user prompt when present. When omitted, infer from project type, fix clear `P1`s normally, and escalate genuine cross-lens `P1` collisions under `## Decisions`.
+Read ranked `Priorities` from project `AGENTS.md` (for example, `Supportive >= Secure > Solid > Simple`) or the user prompt when present. When omitted, balance the 5 North Stars according to project risk (never letting simplicity weaken security, solidity, or factual truth), fix clear `P1`s normally, and escalate genuine cross-lens `P1` collisions under `## Decisions`.
 
-- **UX**: `human`, `visuals`, `design` (spec fit).
-- **Security**: `security`.
-- **Stability**: `code`, `design` (architecture/completeness), `factcheck`.
-- **Simplicity**: `design` (YAGNI/`DELETIONS`).
-- **Performance**: `code`, `design`, `visuals` (CWV/layout).
-- **Cost**: `design`, `factcheck` (FinOps/TCO math).
-- **Speed**: iteration/scope velocity (governs deferrals under rule 4 rather than a dedicated reviewer lens).
+- **Simple**: `project` (minimal repos, lanes, zero ceremony), `design` (YAGNI/`DELETIONS`, no bespoke bloat), `code` (focused diffs, no over-engineered reinvention), `human` (select, never dump).
+- **Secure**: `security` (exploits, IAM/CI/AI boundaries, pins, privacy, licenses).
+- **Solid**: `code` (correctness, failure atomicity, contracts, mutation-strong tests), `design` (architecture, rollback, zero stubs), `project` (single sources of truth).
+- **Supportive**: `human` (busy-reader clarity, voice, empathy), `visuals` (layout, scales, WCAG AA, CVD), `design` (user/spec fit).
+- **Skeptical**: `factcheck` (live primary sources, arithmetic, FinOps/TCO), `code` (anti-cheating, real assertions), `security` (untrusted inputs, fail closed).
 
 ## Coordinator Arbitration Rules
 
-1. **Treat returns as hypotheses, verify `P0` severity**: re-read `loc:` in live files before editing. Drop fabricated, linter-cleared, or out-of-scope findings. If a lens-local `P0` is over-calibrated for the repo's risk tier (e.g., cold-path timeout on a spike) and carries no severe harm in the table above, downgrade it to `P1` with rationale in `Trade-Offs`; never downgrade genuine security, leak, data-loss, or fabrication `P0`s.
+1. **Treat returns as hypotheses, verify `P0` severity**: re-read `loc:` in live files before editing. Drop fabricated, linter-cleared, or out-of-scope findings. If a lens-local `P0` is over-calibrated for the repo's risk tier (for example, a cold-path timeout on a spike) and carries no severe harm in the table above, downgrade it to `P1` with a 1-line rationale in `## Context`; never downgrade genuine security, leak, data-loss, or fabrication `P0`s.
 1. **Resolve conflicting `P1`s**: when `A > B`, higher priority wins (keep a cheap mitigation for `B` if possible, else defer `B` with its cited `rule:`); when tied (`A >= B`), seek a minimal both-and fix first or escalate under `## Decisions`.
-1. **Resolve rigor-vs-brevity collisions via two-layer disclosure**: on human-facing deliverables (docs, decks, emails, memos, proposals), when `fmind-review-human` collides with depth/provenance reviewers (`fmind-review-design`, `fmind-review-factcheck`), **never satisfy both by compressing details into dense jargon**. Keep the main surface crisp, plain, and short (2–3 decision points, mental model, and one global date/assumption line) and place caveats, pricing tiers, edge cases, formulas, and source ledgers in **Speaker Notes**, a closing **`Annex · Sources`**, a **thread reply**, or a **linked doc**.
+1. **Resolve rigor-vs-brevity collisions via two-layer disclosure**: on human-facing deliverables (docs, decks, emails, memos, proposals), when `fmind-review-human` collides with depth/provenance reviewers (`fmind-review-design`, `fmind-review-factcheck`), **never satisfy both by compressing details into dense jargon**. Keep the main surface crisp, plain, and short (2 to 3 decision points, mental model, and one global date/assumption line) and place caveats, pricing tiers, edge cases, formulas, and source ledgers in **Speaker Notes**, a closing **Technical details / Sources** section, a **thread reply**, or a **linked doc**.
 1. **Handle lower-priority or arguable `P1`s**: fix when cheap and reversible; if a fix degrades a higher priority, clashes with user intent, or expands scope materially, reject or defer explicitly under `## Decisions` or `## Suggestions` with a 1-line rationale.
-1. **Prevent round-2 oscillation & log trade-offs**: on round 2, re-run only the blocking reviewer on **only the fix diff** (never re-block on adjudicated overrides, and never re-review for `P2`/`DELETIONS`). Whenever `>= 2` reviewers collide or a verified `P0`/`P1` is downgraded, overruled, or deferred, include a compact `Trade-Offs` table in `## Context`:
+1. **Prevent round-2 oscillation & log overrides lightly**: on round 2, re-run only the blocking reviewer on **only the fix diff** (never re-block on adjudicated overrides, and never re-review for `P2`/`DELETIONS`). Log a 1-line override in `## Context` when downgrading or deferring a verified `P1`, and use a compact `Trade-Offs` table only when `>= 2` reviewers collide:
 
 ```markdown
 | Finding            | Lenses                   | Priority Rule          | Resolution                                 |
