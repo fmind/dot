@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.7.0] - 2026-11-29
+
+### Features
+
+- _(dot)_ Add zero-config dot audit, harden CLI modules, and adopt setup-mise v1.1.0
+- _(calibrate)_ Align global AGENTS.md, Vale rules, prose skills, and reviewers on 5 North Stars
+
+### Refactor
+
+- _(skills)_ Slim openspec, engineering guides, and standalone scripts
+
 ## [18.6.0] - 2026-11-28
 
 ### 🚀 Features
