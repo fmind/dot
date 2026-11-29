@@ -3,7 +3,7 @@
 
 glob_matcher: doublestar
 output: [summary, failure, execution_out]
-# Fast staged format + safety checks on commit; full deterministic gate + tests on push.
+# Keep commits fast on staged files; run full checks (including network audit) and tests on push.
 pre-commit:
   jobs:
     - name: format docs and config

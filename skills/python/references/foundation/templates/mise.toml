@@ -1,9 +1,10 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
-# Shared repo-core baseline: skills/mise/templates/repo-core.toml.
+# Shared repo-core baseline: skills/mise/templates/repo-core.toml (synced by `mise run format:skills`).
 
+# repo-core:settings:start
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.11.14"
+min_version = "2026.11.15"
 
 [settings]
 lockfile = true
@@ -21,18 +22,19 @@ quiet = true
 
 [task_config]
 dir = "{{config_root}}"
+# repo-core:settings:end
 
 [tools]
+# repo-core:tools:start
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
 betterleaks = "latest"
 dprint = "latest"
 jactionlint = "latest"
 lefthook = "latest"
-lychee = "latest"
+shellcheck = "latest"
+# repo-core:tools:end
 # Default to 3.14; bump to 3.15 for pure-Python packages whose deps all support it.
 python = "3.14"
-shellcheck = "latest"
-typos = "latest"
 uv = "latest"
 
 [tasks.all]
@@ -57,21 +59,10 @@ depends = [
   "check:deps",
   "check:format",
   "check:leaks",
-  "check:links",
   "check:lint",
   "check:tasks",
   "check:types",
-  "check:typos",
 ]
-
-[tasks."check:actions"]
-alias = "ca"
-description = "Lint GitHub Actions workflows and shell snippets offline (jactionlint + shellcheck)"
-run = "jactionlint --profile pedantic"
-
-[tasks."check:actions:online"]
-description = "Audit GitHub Actions workflows with online checks"
-run = "jactionlint --online=strict --strict-exit"
 
 [tasks."check:network"]
 description = "Run the checks that download vulnerability data (pre-push and security.yml)"
@@ -92,41 +83,15 @@ run = [
   "dprint check",
 ]
 
-[tasks."check:leaks"]
-alias = "cs"
-description = "Scan working-tree files, including untracked files, for leaked secrets"
-# betterleaks 1.10+ loads .betterleaks.toml only when named explicitly.
-run = "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:leaks:staged"]
-description = "Scan staged Git changes for leaked secrets"
-run = "betterleaks git --staged --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:leaks:full"]
-description = "Scan the complete Git history (weekly in security.yml; needs a full clone)"
-run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:links"]
-description = "Check offline Markdown links and fragments (lychee)"
-run = "lychee --offline --include-fragments --no-progress --extensions md ."
-
 [tasks."check:lint"]
 alias = "cl"
 description = "Lint Python sources (ruff)"
 run = "uv run --locked ruff check"
 
-[tasks."check:tasks"]
-description = "Validate repository task and Git hook definitions"
-run = ["mise tasks validate", "lefthook validate"]
-
 [tasks."check:types"]
 alias = "ct"
 description = "Type-check Python sources (ty)"
 run = "uv run --locked ty check"
-
-[tasks."check:typos"]
-description = "Check spelling across documentation and sources (typos)"
-run = "typos"
 
 [tasks."check:vuln"]
 alias = "cv"
@@ -142,10 +107,6 @@ run = "rm -rf .cache .pytest_cache .ruff_cache .ty_cache .coverage .coverage.* b
 alias = "f"
 description = "Format all sources and documents"
 depends = ["format:dprint", "format:python"]
-
-[tasks."format:dprint"]
-description = "Format JSON, Markdown, TOML, YAML with dprint"
-run = "dprint fmt --allow-no-files"
 
 [tasks."format:python"]
 description = "Sort imports and format Python sources, or only the given files"
@@ -165,7 +126,42 @@ run = ["UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check", "
 
 [tasks.test]
 alias = "t"
-description = "Run offline unit tests with the coverage gate and visible randomly seed"
+description = "Run offline unit tests with a visible randomly seed"
 env.TZ = "UTC"
-# Keep the pytest header (prints --randomly-seed for flake replay) and show uncovered lines only.
-run = 'uv run --locked pytest -m "not integration and not e2e" --cov --cov-report=term-missing:skip-covered'
+# Keep the pytest header (prints --randomly-seed for flake replay); pass --cov on demand or use diff-cover.
+run = 'uv run --locked pytest -m "not integration and not e2e"'
+
+# repo-core:tasks:start
+[tasks."check:actions"]
+alias = "ca"
+description = "Lint GitHub Actions workflows and shell snippets offline (jactionlint + shellcheck)"
+run = "jactionlint --profile pedantic"
+
+[tasks."check:actions:online"]
+description = "Audit GitHub Actions workflows with online checks"
+run = "jactionlint --online=strict --strict-exit"
+
+[tasks."check:leaks"]
+alias = "cs"
+description = "Scan working-tree files, including untracked files, for leaked secrets"
+# betterleaks 1.10+ loads .betterleaks.toml only when named explicitly.
+run = "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner"
+
+[tasks."check:leaks:staged"]
+description = "Scan staged Git changes for leaked secrets"
+run = "betterleaks git --staged --config .betterleaks.toml --redact=100 --verbose --no-banner"
+
+[tasks."check:leaks:full"]
+description = "Scan the complete Git history (weekly in security.yml; needs a full clone)"
+run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-banner"
+
+[tasks."check:tasks"]
+description = "Validate repository task, lockfile, and Git hook definitions"
+env = { MISE_LOCKED_SCOPES = "project" }
+run = ["mise tasks validate", "mise lock --check", "lefthook validate"]
+
+[tasks."format:dprint"]
+description = "Format JSON, Markdown, TOML, YAML with dprint"
+# Lefthook appends {staged_files}; the flag keeps an empty list from exiting 14.
+run = "dprint fmt --allow-no-files"
+# repo-core:tasks:end

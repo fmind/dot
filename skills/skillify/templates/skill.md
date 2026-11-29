@@ -12,7 +12,7 @@ metadata:
 
 # <Title>
 
-<One paragraph: the concrete model delta—decisions, failure modes, security gates, or upstream route. Omit product introductions, standard library trivia, and prose backticks on non-code words.>
+<One paragraph: the concrete model delta (decisions, failure modes, security gates, or upstream route). Omit product introductions, standard library trivia, and prose backticks on non-code words.>
 
 ## Workflow
 

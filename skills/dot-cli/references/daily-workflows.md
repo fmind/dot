@@ -26,6 +26,7 @@ In `fmind/dot`, `mise run doctor` chains `dot doctor`, `chezmoi doctor`, and `mi
 ## Repositories
 
 ```bash
+dot audit ~/fmind                      # check AGENTS.md size, duplicate hosts/skills/subagents, boilerplate, cliff emojis, and setup-mise
 dot status . --needs-attention
 dot status --fetch --json              # fetch-only ref refresh before counting
 dot privacy .                          # scan files and commits for private emails, SSH comments, or host tokens
@@ -33,7 +34,8 @@ dot privacy --staged -q                # scan staged Git index blobs and commits
 dot pull .                             # authorized: fast-forward clean repo
 ```
 
-- **Path targeting**: explicit paths bypass workspace discovery.
+- **Path targeting**: explicit paths bypass workspace discovery (`dot audit` also expands a workspace parent folder into its child Git repos).
+- **`dot audit [PATH...]`**: zero-config repo hygiene checking `AGENTS.md` size (`> 1,000` warn, `> 1,200` fail) and em dashes, duplicate host instruction files (`CLAUDE.md`), duplicate local/global skills and subagents, per-repo community boilerplate covered by `<owner>/.github`, `cliff.toml` emojis, `mise.toml` validity and missing `mise.lock`, and local `setup-mise` copies (`--json` emits `dot.audit/v1`; `--check` exits `1` on failures).
 - **`dot status`**: inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS); inspection failures set `complete: false` and exit `1`.
 - **`dot privacy [PATH...]`**: scans working files (or staged index blobs with `--staged`) and Git commit emails against allowed public domains (`fmind.dev`, `fmind.ai`, `github.com`, RFC 2606) plus dynamic workstation/client tokens from untracked `~/.config/dot*.yaml` and `~/.config/git/config.*` (`--json` emits `dot.privacy/v1`; `-q` suppresses clean targets). Keep `dot privacy` workstation-local; other repositories must not depend on `dot`.
 - **`dot pull`**: skips dirty repos and branches without an upstream, fast-forwards only (never merging or rebasing), disables credential prompts, and exits `1` on any fetch failure or diverged branch.

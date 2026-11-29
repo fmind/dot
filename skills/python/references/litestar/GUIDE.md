@@ -9,7 +9,7 @@ Opt-in ASGI framework when `msgspec`-native JSON throughput (~2x FastAPI on JSON
 
 ## Workflow
 
-1. **Bootstrap**: follow [bootstrap](references/bootstrap.md) (templates, settings, tests), adding DB or OTel extras only when needed.
+1. **Bootstrap**: follow [bootstrap](references/bootstrap.md) (deps, telemetry, conventions), adding DB or OTel extras only when needed.
 1. **Inspect via CLI & lock OpenAPI contract**: run `uv run --locked litestar --app <package>:create_default_app info|routes|schema openapi` (pass `--app` explicitly since `src/<package>/__init__.py` is not autodiscovered). Check in `openapi.json` (from `app.openapi_schema.to_schema()`) and assert equality in an offline pytest test so route and schema drift surface in PR diffs.
 1. **Use installed references**: consult `litestar`, `litestar-htmx`, and `litestar-testing` skills when installed, else read `.venv/` source.
 1. **Styles**: preserve existing pipelines or compile standalone Tailwind per [tailwind](../../../web-frontend/references/tailwind.md).

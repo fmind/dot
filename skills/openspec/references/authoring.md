@@ -1,43 +1,43 @@
 # OpenSpec Authoring Guide
 
-Reusable spec, proposal, and mini-ADR patterns for applying OpenSpec across CLIs, services, agent tools, and infra repositories. Keep specs readable for a 30-second human pre-implementation review while passing `openspec validate --all --strict --no-interactive`.
+Keep every OpenSpec file scannable in 30 seconds by a busy reviewer while passing `openspec validate --all --strict --no-interactive`.
 
-## 1. Choose granular single-noun capabilities
+## Readability Rules
 
-Split `openspec/specs/<capability>/spec.md` along clear domain seams: never bundle unrelated areas with `-and-`, and never split down to per-subcommand micro-files.
+- **One job per file**: `proposal.md` owns why/UX, `specs/` owns contracts, `design.md` owns trade-offs, and `tasks.md` owns the checklist.
+- **Zero prose pseudocode**: never translate code, helper signatures, or test matrices into prose; review code in `git diff`.
+- **Short lines and tables**: keep bullets `<= 20` words, `WHEN`/`THEN` and tasks `<= 15` words, and put `4+` items in tables.
 
-| Project archetype       | Example capability slugs                                          | Best `## Examples` visual                                           |
-| ----------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
-| **CLI / local engine**  | `cli`, `config`, `storage`, `schemas`, `index`, `events`, `watch` | CLI commands + JSON/text output, YAML/JSONL snippets, lookup tables |
-| **Infra / DNS / IaC**   | `network`, `dns`, `database`, `iam`, `state`, `ci`                | 3–5 box inline `mermaid` topology/flow + ports/roles/quotas table   |
-| **Service / Web / API** | `api`, `auth`, `billing`, `jobs`, `webhooks`, `ui`                | Request/response payloads or `sequenceDiagram` + status-code table  |
-| **Agents / Evals**      | `tools`, `memory`, `routing`, `guardrails`, `evals`               | Prompt/tool contract snippet or 3–5 box flow + budget/latency table |
+## 1. Granular Single-Noun Capabilities
 
-Guardrails:
+Split `openspec/specs/<capability>/spec.md` along domain seams: no `-and-` bundles, no per-subcommand micro-files, and no internal code symbols. Link to JSON Schemas, OpenAPI specs, or CLI references instead of copying fields.
 
-- **Stay behavioral**: describe observable contracts (exit codes, permissions, schemas, latency/size bounds), never internal filenames, classes, or constants.
-- **No duplication**: link to published JSON Schemas, OpenAPI specs, or CLI reference pages instead of copying field lists.
-- **Skip OpenSpec on trivial repos**: standalone doc sites, single-file scripts, and tiny libraries do not need `openspec/`.
+| Archetype     | Example capability slugs                            | Best `## Examples` visual                         |
+| ------------- | --------------------------------------------------- | ------------------------------------------------- |
+| **CLI**       | `cli`, `config`, `storage`, `schemas`, `events`     | CLI + output snippets, YAML/JSONL, lookup tables  |
+| **Infra/IaC** | `network`, `dns`, `database`, `iam`, `state`, `ci`  | 3–5 box `mermaid` flow + ports/roles/quotas table |
+| **Service**   | `api`, `auth`, `billing`, `jobs`, `webhooks`, `ui`  | Payloads or `sequenceDiagram` + status-code table |
+| **Agents**    | `tools`, `memory`, `routing`, `guardrails`, `evals` | Tool contract snippet or flow + budget table      |
 
-## 2. Main spec anatomy (`openspec/specs/<cap>/spec.md`)
+## 2. Main Specs (`openspec/specs/<cap>/spec.md`)
 
-Lead for human review first, keeping every `### Requirement:` body strictly under `500` characters (`openspec validate --strict` warns above `500` chars):
+Target `<= 400` chars per `### Requirement:` body (`openspec validate --strict` fails above `500`). Put lookup tables in `## Examples` and never echo the `MUST` line or table inside `- **Solution**:`:
 
 ```markdown
 # Capability
 
 ## Purpose
 
-Two plain sentences stating what this capability provides, for whom, and how it fits the system.
+Two plain sentences stating what this capability provides and how it fits the system.
 
 ## Non-goals
 
-- Explicit boundary 1 that prevents scope creep.
+- Explicit boundary 1.
 - Explicit boundary 2.
 
 ## Examples
 
-Concrete happy-path CLI/config snippet, or a 3–5 box inline `mermaid` diagram for spatial/infra flows (per `diagrams-as-code`). Put lookup tables (exit codes, limits, precedence, ports, IAM roles) here, not inside `### Requirement:`.
+Short happy-path snippet (or 3–5 box `mermaid` diagram) plus compact lookup tables.
 
 ## Requirements
 
@@ -46,38 +46,95 @@ Concrete happy-path CLI/config snippet, or a 3–5 box inline `mermaid` diagram 
 One-sentence `MUST`/`SHALL` guarantee.
 
 - **Problem**: concrete risk or pain this rule prevents.
-- **Solution**: plain-language behavior or mechanism.
-- **Limit** / **Limits**: optional numeric bounds or thresholds (omit when none).
-- **Failure**: optional fail-closed or fallback contract (omit when obvious).
+- **Solution**: plain-language behavior referencing tables above when helpful.
+- **Limit** / **Limits**: optional numeric bounds.
+- **Failure**: optional fail-closed or fallback rule.
 
 #### Scenario: Terse boundary or failure case
 
-- **WHEN** <literal command, config, or trigger>
-- **THEN** <literal exit code, output, or state effect>
+- **WHEN** <literal trigger in 8–15 words>
+- **THEN** <literal exit code, output, or effect in 8–15 words>
 ```
 
-## 3. Proposals (`openspec/changes/<id>/proposal.md`)
+## 3. Change Artifacts (`openspec/changes/<id>/`)
 
-Make `proposal.md` a sub-1-page, 30-second UX approval gate before writing deltas or code:
+| File                  | Budget                       | Job & what to omit                                                                                |
+| --------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `proposal.md`         | `<= 30` lines (`~180` words) | Why, short Before/After snippet, 2–4 bullets, Capabilities, Out of Scope. No code/tests.          |
+| `specs/<cap>/spec.md` | Same as main spec            | Delta only (`ADDED`/`MODIFIED`/`REMOVED`), `WHEN`/`THEN` 8–15 words; no huge JSON dumps.          |
+| `design.md`           | **Optional**, `<= 30` lines  | Omit when obvious. Otherwise Decisions table + brief Risks & Rollback. Zero prose pseudocode.     |
+| `tasks.md`            | `<= 20` lines, `<= 15`w/item | Grouped `- [ ] X.Y <action> (<verify>)`, tests/docs in owning group. No repeated edge-case lists. |
 
-- **Problem**: concrete user or system pain.
-- **Before / After**: exact new CLI flag, output, config block, or tiny flow showing the UX change.
-- **Touched capabilities**: list each `openspec/specs/<cap>` modified or added.
-- **First slice & Out of Scope**: smallest testable vertical slice plus explicit deferrals.
+### `proposal.md`
 
-## 4. Mini-ADR (`design.md`) vs durable ADR (`docs/decisions/`)
+````markdown
+# Proposal
 
-Use a two-tier rule so routine decisions stay lightweight while foundational ones stay browsable after archival:
+## Why
 
-| Decision scope                                                                                                                | Where to document options & rationale                                                                                                                                                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Feature-local or reversible** (CLI flag shape, local data layout, retry policy)                                             | **Mini-ADR inside `openspec/changes/<id>/design.md`**: list `2`–`3` options (including a simpler baseline / do nothing), state the chosen option and why, plus failure modes and rollback. Archives automatically with the change. |
-| **Cross-cutting or hard to reverse** (storage engine, cloud/network topology, security/tenancy model, breaking format change) | **1-page ADR in `docs/decisions/NNNN-<slug>.md`** (per [adr-rfc](../../docs/references/adr-rfc.md)), linked from `design.md` so it stays visible after `openspec archive`.                                                         |
+Two plain sentences on the pain and why this change fixes it (`>= 50` chars).
 
-## 5. Archive sync checklist
+## What Changes
 
-`openspec archive -y <change-id>` merges only `## Requirements` deltas and leaves `## Examples` untouched. Before finishing an archive:
+```bash
+# Short concrete Before / After CLI, config, or output snippet (3–6 lines)
+```
+
+- Single-idea change bullet 1.
+- Single-idea change bullet 2.
+
+## Capabilities
+
+### Modified Capabilities
+
+- `<cap>`: one-line summary of the contract change.
+
+## Out of Scope
+
+- Explicit deferral 1.
+````
+
+### `design.md` (only when trade-offs are non-obvious)
+
+Omitting `design.md` intentionally leaves `design` in `missingPrerequisites` under `spec-driven` (`validate` and `archive` still pass). Keep local reversible choices in this table; promote cross-cutting or irreversible bets to `docs/decisions/NNNN-<slug>.md` (per [adr-rfc](../../docs/references/adr-rfc.md)) and link them here.
+
+```markdown
+# Design
+
+See `proposal.md` for motivation and `specs/` for contracts.
+
+## Decisions
+
+| Decision       | Choice            | Alternatives rejected                   |
+| -------------- | ----------------- | --------------------------------------- |
+| Core interface | Chosen CLI or API | Simpler baseline and why it falls short |
+
+## Risks & Rollback
+
+- **Key risk**: short mitigation or doc note.
+- **Rollback**: how to revert cleanly.
+```
+
+### `tasks.md`
+
+```markdown
+# Tasks
+
+## 1. <Vertical Slice>
+
+- [ ] 1.1 Implement <behavior> (unit and boundary tests).
+- [ ] 1.2 Wire <CLI or endpoint> (integration test).
+
+## 2. Docs & Verification
+
+- [ ] 2.1 Update user docs and changelog.
+- [ ] 2.2 Run `mise run format` and `mise run all`.
+```
+
+## 4. Archive Sync Checklist
+
+`openspec archive -y <change-id>` merges only `## Requirements` deltas:
 
 1. Replace any new capability's `TBD` `## Purpose` (`>= 50` chars).
-1. Sync `## Examples` and lookup tables in touched main specs whenever a delta changed flags, config keys, diagrams, or limits.
-1. Run `dprint fmt` and pass both `openspec validate --all --strict --no-interactive` and `openspec validate --archived --strict --no-interactive`.
+1. Sync `## Examples` and tables in touched main specs when flags, config keys, diagrams, or limits changed.
+1. Run `mise run format` and `mise run check:specs` (both `--all` and `--archived` with `--strict --no-interactive`).

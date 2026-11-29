@@ -31,7 +31,7 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes; pre
 
 - **Free-plan & secret-scanning limits**: private/internal secret scanning needs Secret Protection/GHAS; private rulesets (403 on Free) and public-only vulnerability reporting are noted, not forced. Paid secret-scanning subfeatures stay `disabled` silently.
 - **Organization rulesets**: `rules/branches/<branch>` merges org and repo rules; mutate only the repo's owned ruleset.
-- **Owner-level `SECURITY.md`**: public `<owner>/.github` (`gh api repos/<owner>/.github/contents/SECURITY.md`) covers public repos unless repo-specific scope needs a root `SECURITY.md` ([SECURITY.md template](../../../templates/SECURITY.md)).
+- **Owner-level `.github` defaults**: public `<owner>/.github` (`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `PULL_REQUEST_TEMPLATE.md`, `FUNDING.yml`) covers all public repos automatically unless repo-specific scope needs a local override ([SECURITY.md template](../../../templates/SECURITY.md)).
 - **Personal repos & orgs**: user repos reject collaborator downgrade to `pull` (422; remove inactive collaborators instead). Harden orgs once (2FA, SHA pins, GitHub-recommended security) with temporary `dot login github --grant admin:org`, then `dot login github`.
 
 ## Documentation

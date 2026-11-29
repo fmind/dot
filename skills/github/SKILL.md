@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/github
   created: "2026-11-21"
-  updated: "2026-11-28"
+  updated: "2026-11-29"
 ---
 
 # GitHub & Actions
@@ -26,7 +26,7 @@ Use `gh` for authenticated GitHub reads and writes, bootstrap repositories, sele
 <!-- guides:start -->
 
 - [bootstrap](references/bootstrap.md): Create a new repository: location, visibility, stack composition, shared layer, checks, and first push.
-- [ci-cd](references/ci-cd/GUIDE.md): Wire Python CI, scheduled security scans, and OIDC PyPI/OCI CD.
+- [ci-cd](references/ci-cd/GUIDE.md): Wire Python CI, scheduled security scans, and OIDC PyPI/OCI/Pages CD.
 - [dependabot](references/dependabot.md): Configure security-only Dependabot alerts and grouped fix PRs.
 - [issues](references/issues/GUIDE.md): Plan, draft, deduplicate, update, link, and close GitHub issues.
 - [jactionlint](references/jactionlint.md): Lint and audit GitHub Actions workflows and Dependabot with jactionlint.

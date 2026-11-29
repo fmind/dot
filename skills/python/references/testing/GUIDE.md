@@ -29,7 +29,7 @@ Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
 
    (`xargs -0 -r` requires GNU xargs or macOS 14+; on older BSD hosts inspect untracked files with `python3 -I`.)
 
-1. **Changed-line coverage (`diff-cover`, opt-in PR gate)**: repo-wide `fail_under = 85` can mask untested AI diffs in mature repos. Add `diff-cover` to `dev` (`UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev diff-cover`) and gate PRs with branch-level diff coverage:
+1. **Changed-line coverage (`diff-cover`, preferred over global coverage padding)**: global `fail_under` gates push LLMs to write bloated, low-value defensive branch tests. Focus unit tests on real contracts, boundaries, and failure paths, and use `diff-cover` (opt-in `dev` dep via `UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev diff-cover`) to verify non-trivial PR diffs:
 
    ```bash
    uv run --locked coverage xml -q --fail-under=0 -o .cache/coverage.xml
@@ -38,14 +38,15 @@ Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
      --format markdown:.cache/diff-cover.md --fail-under=90
    ```
 
-   Omit `--fail-under=90` for a non-blocking PR summary (`if [ -f .cache/diff-cover.md ]; then cat .cache/diff-cover.md >> "$GITHUB_STEP_SUMMARY"; fi`; see [github/ci-cd](../../../github/references/ci-cd/GUIDE.md#principles)). Escalate along the [verification ladder](references/property-tests.md#verification-ladder) (`hypothesis`, `schemathesis`, scoped [mutation probes](#mutation-tests)) on high-risk logic.
+   Omit `--fail-under=90` for a non-blocking PR summary (`if [ -f .cache/diff-cover.md ]; then cat .cache/diff-cover.md >> "$GITHUB_STEP_SUMMARY"; fi`; see [github/ci-cd](../../../github/references/ci-cd/GUIDE.md#principles)). Escalate along the [verification ladder](references/property-tests.md#verification-ladder) (`hypothesis`, `schemathesis`, scoped [mutation probes](#mutation-tests)) on high-risk logic. Keep test suites proportional (watch for > 1.5x test/source ratios caused by mirrored internal-helper assertions).
 
 ## Gotchas
 
 - **Hand-checked expectations**: use literal expected values (never recomputed by the system under test), assert observable behavior rather than source text or wording constants, and type-check mocks via `create_autospec(..., spec_set=True)` or `AsyncMock` for `async def` collaborators (never un-specced `MagicMock()`).
 - **Real collaborators first**: use real parsers, temp dirs, SQLite/in-memory stores, and `MockTransport`; fake only paid, destructive, slow, or flaky external systems behind narrow owned `Protocol` interfaces.
-- **Order-independent & hermetic**: `pytest-randomly` catches shared-state coupling on every run (`--randomly-seed=<N>` replays failures); explicitly `chmod` temp dirs/files in permission-sensitive tests (never assume `umask 0022` over `0002`), keep non-flocked caches (`DPRINT_CACHE_DIR`) per-worker under `tmp_path_factory.getbasetemp()` while sharing flock-safe caches (`UV_CACHE_DIR`) under `getbasetemp().parent` under `xdist`, and synchronize concurrency/async tests on explicit `Barrier`/`Event` primitives rather than `sleep()`.
+- **Order-independent & hermetic**: `pytest-randomly` catches shared-state coupling on every run (`--randomly-seed=<N>` replays failures); explicitly `chmod` temp dirs/files in permission-sensitive tests (never assume `umask 0022` over `0002`), keep ephemeral tool caches (`UV_CACHE_DIR`, `DPRINT_CACHE_DIR`) per-worker under `tmp_path_factory.getbasetemp()` under `xdist` to avoid concurrent cold-cache races, and synchronize concurrency/async tests on explicit `Barrier`/`Event` primitives rather than `sleep()`.
 - **Sub-minute unit suites**: avoid sleeps, live network calls, and repeated cold subprocesses in unit tests; keep BDD and Docker integration tests in separate tasks.
+- **Why-only test comments**: record non-obvious invariants or stub constraints, never bulleted inventories of assertions below (they drift on edits).
 
 ## References & Docs
 

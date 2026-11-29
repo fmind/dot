@@ -1,23 +1,23 @@
 ---
 name: ci-cd
-description: "Wire Python CI, scheduled security scans, and OIDC PyPI/OCI CD."
+description: "Wire Python CI, scheduled security scans, and OIDC PyPI/OCI/Pages CD."
 ---
 
 # GitHub Actions for Python
 
-CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-delivery/references/lefthook.md); CD publishes packages or OCI images from `v*` tags via OIDC ([PyPI & OCI CD](references/cd.md)).
+CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-delivery/references/lefthook.md); CD publishes packages, OCI images, or release-synced docs from `v*` tags via OIDC ([PyPI, OCI & Pages CD](references/cd.md)).
 
 ## Workflow
 
-1. **Add CI**: copy [ci.yml](templates/ci.yml) (`mise run all` + clean `git status --porcelain`).
-1. **Add scheduled scans**: copy [security.yml](templates/security.yml) (`check:leaks:full` via [betterleaks](../../../code-security/references/betterleaks.md), `check:network`, online audit); add `trivy` + `check:scan` ([trivy](../../../code-security/references/trivy/GUIDE.md)) for containers, IaC, or non-`uv` locks.
-1. **Add CD (optional)**: follow [PyPI & OCI CD](references/cd.md) for [cd.yml](templates/cd.yml), [image-platforms.py](templates/image-platforms.py), and `ENABLE_DEPLOY_*`.
-1. **Wire linting & Dependabot**: copy [jactionlint.yaml](../../templates/jactionlint.yaml) and [dependabot.yml](../../templates/dependabot.yml), pin `jactionlint` + `shellcheck`, and wire `check:actions` ([jactionlint](../jactionlint.md)). When adding [setup-mise](templates/setup-mise/action.yml) or any composite action under `.github/actions/`, call it via `uses: $/.github/actions/setup-mise` (runners `>=2.336.0`; otherwise keep `./` with `# jactionlint ignore=self-repository`) and set `directories: ["/", "/.github/actions/**/*"]` ([dependabot](../dependabot.md)).
+1. **Add CI**: on personal `fmind/*` repos, call SHA-pinned `fmind/.github/.github/workflows/mise-ci.yml@<sha>` (and `fmind/.github/actions/setup-mise@<sha>` for custom jobs); on client or employer repos (where external `uses:` may be restricted), copy standalone [ci.yml](templates/ci.yml) (`mise run all` + clean `git status --porcelain`).
+1. **Add scheduled scans**: on personal `fmind/*` repos, call SHA-pinned `fmind/.github/.github/workflows/mise-security.yml@<sha>`; on client or standalone repos, copy [security.yml](templates/security.yml) (`check:leaks:full` via [betterleaks](../../../code-security/references/betterleaks.md), `check:network`, online audit). Add `trivy` + `check:scan` ([trivy](../../../code-security/references/trivy/GUIDE.md)) only for containers, IaC, or non-`uv` locks.
+1. **Add CD (optional)**: follow [PyPI, OCI & Pages CD](references/cd.md) for [cd.yml](templates/cd.yml), [image-platforms.py](templates/image-platforms.py), and `ENABLE_DEPLOY_*`.
+1. **Wire linting & Dependabot**: copy [jactionlint.yaml](../../templates/jactionlint.yaml) and [dependabot.yml](../../templates/dependabot.yml), pin `jactionlint` + `shellcheck`, and wire `check:actions` ([jactionlint](../jactionlint.md)). When adding a local composite action under `.github/actions/`, call it via `uses: $/.github/actions/<name>` (runners `>=2.336.0`; otherwise keep `./` with `# jactionlint ignore=self-repository`) and set `directories: ["/", "/.github/actions/**/*"]` ([dependabot](../dependabot.md)).
 1. **Verify**: run `mise run all` ([dirty-tree rule](../../../mise/SKILL.md#gotchas)), applying risk-gated security review per [subagent](../../../subagent/SKILL.md) on workflow or OIDC auth changes.
 
 ## Principles
 
-- **Lock installs & least privilege**: one task per step; pass `install_args: --locked` on `jdx/mise-action` (`cache: true` in CI, `cache: false` in deploy) or use [setup-mise](templates/setup-mise/action.yml). Set top-level `permissions: {}` (grant minimal job scopes) and `UV_LOCKED: "1"`; avoid bare `uvx`.
+- **Lock installs & least privilege**: one task per step; pass `install_args: --locked` on `jdx/mise-action` (`cache: true` in CI, `cache: false` in deploy) or reuse `fmind/.github/actions/setup-mise@<sha>` on personal repos. Set top-level `permissions: {}` (grant minimal job scopes) and `UV_LOCKED: "1"`; avoid bare `uvx`.
 - **Pin actions to 40-hex SHAs**: `<owner>/<repo>@<sha> # vX.Y.Z`; Dependabot patches CVEs and [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md) bumps the rest.
 - **Libraries & PR coverage**: test lower bounds with `UV_LOCKED=0 uv run --isolated --resolution lowest-direct --no-dev --with pytest ... pytest -q`; optional PR [diff-cover](../../../python/references/testing/GUIDE.md#workflow) uses `fetch-depth: 0` on `pull_request` only and guards `$GITHUB_STEP_SUMMARY` with `!cancelled()`.
 
@@ -30,5 +30,5 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 
 ## References
 
-- [PyPI & OCI CD](references/cd.md) · [Actions](https://docs.github.com/actions) · [Trusted Publishers](https://docs.pypi.org/trusted-publishers/) · [publish action](https://github.com/pypa/gh-action-pypi-publish) · [build-push](https://github.com/docker/build-push-action)
+- [PyPI, OCI & Pages CD](references/cd.md) · [Actions](https://docs.github.com/actions) · [Trusted Publishers](https://docs.pypi.org/trusted-publishers/) · [publish action](https://github.com/pypa/gh-action-pypi-publish) · [build-push](https://github.com/docker/build-push-action)
 - Companions: [python/foundation](../../../python/references/foundation/GUIDE.md), [jactionlint](../jactionlint.md), [trivy](../../../code-security/references/trivy/GUIDE.md), [containerize](../../../containers/references/containerize/GUIDE.md).

@@ -3,32 +3,40 @@ schema: spec-driven
 
 # Repo constraints agents cannot infer from code alone.
 # Keep always-on invariants, mise tasks, and security rules in AGENTS.md.
+# Always double-quote rule strings containing ':' or '#' so YAML never turns them into maps or comments.
 context: |
   Follow AGENTS.md for stack, mise tasks, and security invariants.
-  Own the technical middleground: concise SHALL/MUST contracts, schemas, error codes, and invariants.
+  Own the technical middle ground: concise SHALL/MUST contracts, schemas, error codes, and invariants.
   Do not duplicate stakeholder Gherkin stories (features/) or low-level unit test matrices (tests/).
+  Keep every OpenSpec file scannable in 30 seconds: one job per file, zero repetition, and zero prose pseudocode.
 
 rules:
   proposal:
-    - State the concrete problem, a short before/after UX example (CLI, output, or config snippet), touched openspec/specs/ capabilities, first testable slice, and explicit Out of Scope items in under 1 page.
-    - Skip formal OpenSpec changes for trivial bug fixes unless technical contracts change.
+    - "Keep under 30 lines (~180 words): 2-sentence Why, one short Before/After CLI, output, or config snippet, 2-4 crisp What Changes bullets, Capabilities, and Out of Scope."
+    - "Never list internal function names, field inventories, or unit test matrices here."
+    - "Skip formal OpenSpec changes for trivial bug fixes unless technical contracts change."
   specs:
-    - Keep capabilities granular with single-noun slugs (one clear domain seam per spec such as notes, loops, network, or database, avoiding compound -and- bundles) so change deltas, diagrams, and agent context stay focused.
-    - Lead for humans first: ## Purpose (2 plain sentences: what it does and how it fits), ## Non-goals (crisp boundaries), ## Examples (happy-path snippets, or a 3-5 box inline mermaid diagram for spatial/infra/lifecycle specs, plus compact lookup tables), and ## Requirements (one behavior per requirement, never internal code symbols).
-    - Inside each ### Requirement:, write a 1-sentence SHALL/MUST guarantee followed by structured bullets (- **Problem**, - **Solution**, optional - **Limit** / - **Limits** for numeric bounds, and optional - **Failure** for non-obvious degrade/fail-closed rules, staying under 500 chars for --strict) plus one terse literal WHEN/THEN boundary scenario.
-    - When features/<capability>.feature exists, link to it instead of duplicating business narratives or Examples tables.
+    - "Use granular single-noun slugs (one domain seam per spec such as notes, loops, network, or database; no -and- bundles)."
+    - "Use only ## ADDED/MODIFIED/REMOVED Requirements in change delta specs; keep ## Purpose (2 sentences), ## Non-goals (2-3 bullets), and ## Examples (snippets or 3-5 box mermaid plus lookup tables) in openspec/specs/."
+    - "Inside each ### Requirement:, write one SHALL/MUST sentence plus crisp Problem, Solution, optional Limit(s), and optional Failure bullets targeting <= 400 chars (strict max 500)."
+    - "Keep each #### Scenario: to one literal WHEN/THEN pair (8-15 words per line) without repeating ## Examples."
+    - "When features/<capability>.feature exists, link to it instead of duplicating business narratives or Examples tables."
   design:
-    - Include a mini-ADR for feature-local choices: compare 2-3 options (including a simpler baseline), state the chosen option and why, plus failure modes and rollback.
-    - Promote cross-cutting or hard-to-reverse decisions to docs/decisions/NNNN-<slug>.md and link them from design.md so they stay visible after archival.
+    - "Omit design.md on straightforward changes with no non-obvious trade-offs (leaving design in missingPrerequisites is expected; validate and archive still pass)."
+    - "When included, keep under 30 lines: link proposal.md/specs/ instead of restating them, use a compact Decision | Choice | Alternatives rejected table, and list brief risks and rollback."
+    - "Never write line-by-line implementation logic in prose or repeat invariants already in openspec/specs/."
+    - "Promote cross-cutting or hard-to-reverse decisions to docs/decisions/NNNN-<slug>.md and link them from design.md so they stay visible after archival."
   tasks:
-    - Break work into verifiable slices ending with local mise gates and normal, boundary, and failure unit tests.
+    - "Keep each - [ ] X.Y item to one short line (<= 15 words) naming the slice and how to verify it."
+    - "Keep tests and docs inside the task group that owns the work; never re-list test matrices or field inventories."
 
 operations:
   apply:
     guidance:
-      - Implement against approved tasks, update checkboxes as slices finish, and keep code, tests, and docs in sync.
+      - "Implement approved tasks, check off completed items, and keep code, tests, and docs in sync."
+      - "Ignore missingPrerequisites: [design] when design.md was intentionally omitted for a straightforward change."
   archive:
     guidance:
-      - Run risk-gated review (fmind-review-design, plus fmind-review-security on trust boundaries) before archiving.
-      - Sync ## Examples and lookup tables in touched main specs whenever a delta changes CLI flags, config keys, or limits (openspec archive merges only ## Requirements).
-      - Verify all tasks are checked off, replace any new spec TBD Purpose (>=50 chars), run dprint fmt, and pass check:specs.
+      - "Run design review (plus security review on trust boundaries) before archiving."
+      - "Sync ## Examples and lookup tables in touched main specs when flags, config keys, or limits changed (archive merges only ## Requirements)."
+      - "Verify all tasks are checked off, replace any TBD Purpose (>= 50 chars), and run mise run format and mise run check:specs."

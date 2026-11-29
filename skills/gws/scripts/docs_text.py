@@ -17,34 +17,37 @@ def chip(kind: str, label: str | None) -> str:
     return f"[{kind}: {label}]" if label else f"[{kind}]"
 
 
+def _paragraph_run_text(run: dict[str, Any]) -> str:
+    if "textRun" in run:
+        content = (run["textRun"] or {}).get("content")
+        return content if isinstance(content, str) else ""
+    if "inlineObjectElement" in run:
+        return "[inline object]"
+    if "person" in run:
+        person = (run["person"] or {}).get("personProperties") or {}
+        return chip("person", person.get("name") or person.get("email"))
+    if "richLink" in run:
+        link = (run["richLink"] or {}).get("richLinkProperties") or {}
+        return chip("link", link.get("title") or link.get("uri"))
+    if "dateElement" in run:
+        date = (run["dateElement"] or {}).get("dateElementProperties") or {}
+        return chip("date", date.get("displayText"))
+    if "dropdown" in run:
+        dropdown = (run["dropdown"] or {}).get("dropdownProperties") or {}
+        return chip("dropdown", dropdown.get("displayValue"))
+    if "footnoteReference" in run:
+        footnote = run["footnoteReference"] or {}
+        return chip("footnote", footnote.get("footnoteNumber"))
+    return ""
+
+
 def structural_text(elements: list[dict[str, Any]]) -> str:
     """Walk document structure without collecting suggested/repeated metadata text."""
     result: list[str] = []
     for element in elements:
         if "paragraph" in element:
-            for run in (element["paragraph"] or {}).get("elements") or []:
-                if "textRun" in run:
-                    content = (run["textRun"] or {}).get("content")
-                    if isinstance(content, str):
-                        result.append(content)
-                elif "inlineObjectElement" in run:
-                    result.append("[inline object]")
-                elif "person" in run:
-                    # The chip shows the name when present, otherwise the email.
-                    person = (run["person"] or {}).get("personProperties") or {}
-                    result.append(chip("person", person.get("name") or person.get("email")))
-                elif "richLink" in run:
-                    link = (run["richLink"] or {}).get("richLinkProperties") or {}
-                    result.append(chip("link", link.get("title") or link.get("uri")))
-                elif "dateElement" in run:
-                    date = (run["dateElement"] or {}).get("dateElementProperties") or {}
-                    result.append(chip("date", date.get("displayText")))
-                elif "dropdown" in run:
-                    dropdown = (run["dropdown"] or {}).get("dropdownProperties") or {}
-                    result.append(chip("dropdown", dropdown.get("displayValue")))
-                elif "footnoteReference" in run:
-                    footnote = run["footnoteReference"] or {}
-                    result.append(chip("footnote", footnote.get("footnoteNumber")))
+            runs = (element["paragraph"] or {}).get("elements") or []
+            result.extend(piece for run in runs if (piece := _paragraph_run_text(run)))
         elif "table" in element:
             for row in (element["table"] or {}).get("tableRows") or []:
                 cells = [

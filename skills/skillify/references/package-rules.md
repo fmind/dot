@@ -6,7 +6,7 @@ Keep discovery compact and load procedures on demand. `check:skills` checks sche
 
 - **Connector** (`metadata.kind: connector`): single CLI/API boundary (e.g., `gcloud`, `gws`, `sql`) owning auth, bounded queries, output formats, and guardrails so task skills link instead of duplicating.
 - **Task** (`metadata.kind: task`): cross-project workflow (e.g., `full-review`, `humanize`, `subagent`); self-contained unless distinct modes or long schemas warrant `references/`.
-- **Collection** (`metadata.kind: collection`): multi-guide domain router (e.g., `python`, `agent-frameworks`, `agent-harnesses`) owning shared prerequisites across distinct sub-tools—use `connector` for one CLI/API, `collection` when distinct guides share a domain.
+- **Collection** (`metadata.kind: collection`): multi-guide domain router (e.g., `python`, `agent-frameworks`, `agent-harnesses`) owning shared prerequisites across distinct sub-tools; use `connector` for one CLI/API, `collection` when distinct guides share a domain.
 - **Scope (`skills/` vs `.agents/skills/`)**: promote globally only for recurring triggers, non-trivial deltas beyond public docs, and room under [budgets](#structure-budgets-and-authoring); default to repo-local first.
 
 ## Naming and ownership
@@ -23,9 +23,9 @@ Keep discovery compact and load procedures on demand. `check:skills` checks sche
 
 ## Structure, budgets, and authoring
 
-- **Single root `SKILL.md`**: never nest `SKILL.md`; keep dormant skills outside discovery roots. `agy` reads only `name` and `description` at startup—never use `allowed-tools` or `disable-model-invocation` for permissions.
+- **Single root `SKILL.md`**: never nest `SKILL.md`; keep dormant skills outside discovery roots. `agy` reads only `name` and `description` at startup; never use `allowed-tools` or `disable-model-invocation` for permissions.
 - **Token budgets**: target `~200–500` tokens for collection routers excluding the generated guide index (`< 1,000` total) and `< 1,200` for procedures. `check:skills` enforces `< 1,500` tokens and `<= 500` lines per non-template Markdown file, `< 5,000` per scope for `AGENTS.md` + skill discovery, and `< 2,000` for `supagents` ([context budgets](../../dot-cli/references/context.md)).
-- **Authoring deltas & plain readability**: keep only non-obvious flags, version quirks, security bounds, validation scripts, and Fmind defaults—drop stdlib trivia and vendor dumps ([vendor-skills](../../agent-harnesses/references/vendor-skills.md)). Write short, clear sentences across `AGENTS.md`, skills, and subagents instead of dense multi-clause walls; push deep checklists into `references/`, and group `> 8` closely related repo skills under one `collection` skill. Scope YAGNI strictly to unrequested features without weakening verification.
+- **Authoring deltas & plain readability**: keep only non-obvious flags, version quirks, security bounds, validation scripts, and Fmind defaults; drop stdlib trivia and vendor dumps ([vendor-skills](../../agent-harnesses/references/vendor-skills.md)). Write short, clear sentences across `AGENTS.md`, skills, and subagents instead of dense multi-clause walls; push deep checklists into `references/`, and group `> 8` closely related repo skills under one `collection` skill. Scope YAGNI strictly to unrequested features without weakening verification.
 
 ## Promotion and portability
 

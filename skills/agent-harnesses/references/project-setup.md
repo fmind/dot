@@ -11,11 +11,8 @@ Author shared project instructions and skills once, adding host overrides only w
 
 1. **Inspect first**: preserve existing `AGENTS.md`, host configs, skills, and user settings.
 1. **Create the shared layer**:
-   ```bash
-   mkdir -p .agents/skills .agents/prompts
-   ```
    - Seed `AGENTS.md` from [AGENTS.md.template](../templates/AGENTS.md.template) when no stack template supplied one (`.template` avoids auto-loading).
-   - Store repo skills in `.agents/skills/<name>/SKILL.md` and handoffs in gitignored `.agents/prompts/` ([task-prompts](task-prompts/GUIDE.md)); Antigravity, Copilot, Cursor, and other [AGENTS.md](https://agents.md) hosts read both natively.
+   - Add `.agents/skills/<name>/SKILL.md` **only when a 2nd recurring repo workflow earns a skill** (`mkdir -p .agents/skills`), and create gitignored `.agents/prompts/` on demand for handoffs ([task-prompts](task-prompts/GUIDE.md)); Antigravity, Copilot, Cursor, and other [AGENTS.md](https://agents.md) hosts read `.agents/` natively.
 1. **Keep unused host state ignored & add overrides only on demand**:
    - Keep `.claude/` and `.gemini/` in `.gitignore` without `.claude/skills` symlinks or `CLAUDE.md` files.
    - Add host-only files only when required: `.github/copilot-instructions.md` for Copilot additions, existing third-party host files on external repos, or native custom-agent roles when [cross-harness-agents](cross-harness-agents.md) justifies them (Antigravity honors `.gitignore`).
@@ -24,7 +21,7 @@ Author shared project instructions and skills once, adding host overrides only w
 
 ## Gotchas
 
-- **One rule body**: never create project `CLAUDE.md` or `CLAUDE.local.md`—Claude Code loads either instead of `AGENTS.md`.
+- **One rule body**: never create project `CLAUDE.md` or `CLAUDE.local.md`; Claude Code loads either instead of `AGENTS.md`.
 - **Vet repo configs before enabling**: review repository hooks, MCP servers, skills, plugins, and custom agents first.
 - **Keep client skills & plugins project-local on multi-tenant machines**: keep org/client skills, plugins, agents, and rules in repo `.agents/` rather than global `~/.gemini/config/{skills,plugins,agents,rules}.json` so they never bleed into unrelated sessions (`dot doctor` warns on external global paths).
 - **Support mixed-audience teams**: for shared starter templates serving both non-technical teammates and engineers, include an explicit `Interaction Mode: Discovery | Expert` setting in `AGENTS.md` (guided explanations and confirmation prompts vs terse execution).

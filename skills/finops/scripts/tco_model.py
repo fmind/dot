@@ -221,6 +221,23 @@ def evaluate_llm_workload(item: dict[str, Any], months: int) -> tuple[dict[str, 
     return summary, totals
 
 
+def _eval_llm_workloads(
+    llm_raw: list[Any], valid_months: int
+) -> tuple[list[dict[str, Any]], Decimal, Decimal, Decimal, Decimal]:
+    results: list[dict[str, Any]] = []
+    monthly = horizon = compaction_savings = cache_savings = ZERO
+    for raw in llm_raw:
+        if not isinstance(raw, dict):
+            raise ValueError("Each llm_workloads entry must be a JSON object")
+        summary, totals = evaluate_llm_workload(raw, valid_months)
+        results.append(summary)
+        monthly += totals["monthly"]
+        horizon += totals["horizon"]
+        compaction_savings += totals["compaction_horizon_savings"]
+        cache_savings += totals["cache_horizon_net_savings"]
+    return results, monthly, horizon, compaction_savings, cache_savings
+
+
 def evaluate_scenario(payload: dict[str, Any], months: int) -> dict[str, Any]:
     """Evaluate one-time items, cloud line items, and LLM workloads in a scenario mapping."""
     valid_months = _to_int(months, "months", minimum=1)
@@ -249,8 +266,7 @@ def evaluate_scenario(payload: dict[str, Any], months: int) -> dict[str, Any]:
         one_time_total += amount
 
     cloud_results: list[dict[str, Any]] = []
-    cloud_monthly = ZERO
-    cloud_horizon = ZERO
+    cloud_monthly = cloud_horizon = ZERO
     for raw in cloud_raw:
         if not isinstance(raw, dict):
             raise ValueError("Each cloud_items entry must be a JSON object")
@@ -259,25 +275,11 @@ def evaluate_scenario(payload: dict[str, Any], months: int) -> dict[str, Any]:
         cloud_monthly += monthly
         cloud_horizon += horizon
 
-    llm_results: list[dict[str, Any]] = []
-    llm_monthly = ZERO
-    llm_horizon = ZERO
-    compaction_horizon_savings = ZERO
-    cache_horizon_net_savings = ZERO
-    for raw in llm_raw:
-        if not isinstance(raw, dict):
-            raise ValueError("Each llm_workloads entry must be a JSON object")
-        summary, totals = evaluate_llm_workload(raw, valid_months)
-        llm_results.append(summary)
-        llm_monthly += totals["monthly"]
-        llm_horizon += totals["horizon"]
-        compaction_horizon_savings += totals["compaction_horizon_savings"]
-        cache_horizon_net_savings += totals["cache_horizon_net_savings"]
-
+    llm_results, llm_monthly, llm_horizon, compaction_horizon_savings, cache_horizon_net_savings = _eval_llm_workloads(
+        llm_raw, valid_months
+    )
     monthly_run_rate = cloud_monthly + llm_monthly
     horizon_run_rate = cloud_horizon + llm_horizon
-    horizon_total = horizon_run_rate + one_time_total
-
     totals_out: dict[str, Any] = {
         "one_time_total_usd": _money(one_time_total),
         "cloud_monthly_usd": _money(cloud_monthly),
@@ -286,18 +288,20 @@ def evaluate_scenario(payload: dict[str, Any], months: int) -> dict[str, Any]:
         "llm_horizon_usd": _money(llm_horizon),
         "monthly_total_usd": _money(monthly_run_rate),
         "horizon_run_rate_usd": _money(horizon_run_rate),
-        "horizon_total_usd": _money(horizon_total),
+        "horizon_total_usd": _money(horizon_run_rate + one_time_total),
         "compaction_horizon_savings_usd": _money(compaction_horizon_savings),
         "cache_horizon_net_savings_usd": _money(cache_horizon_net_savings),
     }
     if p90_spike_mult is not None:
-        p90_monthly = monthly_run_rate * p90_spike_mult
         p90_horizon_run_rate = horizon_run_rate * p90_spike_mult
-        totals_out["p90_spike_mult"] = _ratio(p90_spike_mult)
-        totals_out["p90_monthly_total_usd"] = _money(p90_monthly)
-        totals_out["p90_horizon_run_rate_usd"] = _money(p90_horizon_run_rate)
-        totals_out["p90_horizon_total_usd"] = _money(p90_horizon_run_rate + one_time_total)
-
+        totals_out.update(
+            {
+                "p90_spike_mult": _ratio(p90_spike_mult),
+                "p90_monthly_total_usd": _money(monthly_run_rate * p90_spike_mult),
+                "p90_horizon_run_rate_usd": _money(p90_horizon_run_rate),
+                "p90_horizon_total_usd": _money(p90_horizon_run_rate + one_time_total),
+            }
+        )
     return {
         "months": valid_months,
         "one_time_items": one_time_results,

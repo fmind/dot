@@ -10,12 +10,12 @@ Shared Python packaging and `uv`/`ruff`/`ty` defaults; keep existing conventions
 ## Defaults
 
 - **Interpreter & layout**: `mise` owns Python/`.python-version` (`3.14` default for widest compatibility; `3.15` is fully wheel-ready for greenfield apps and pure-Python packages; [tool-versions](../../../mise/references/tool-versions.md#workstation-and-projects)). `uv` owns `.venv` and `uv.lock`. Use `src/<package>/` (`dependencies = []` initially); qualify min Python via `uv run --isolated --locked --python <min> pytest` and library lower bounds via `UV_LOCKED=0 uv run --isolated --resolution lowest-direct --no-dev --with pytest pytest -q`.
-- **Stdlib-first stack & gates**: apply the [craft decision matrix](../craft/GUIDE.md#stdlib-first-decision-matrix) (`argparse`, `sqlite3`, `dataclasses`/`tomllib`, `httpx2`, `pydantic`/`msgspec`, `structlog`, `fastapi` + `granian`, `psycopg`, `polars`). Baseline gates: Ruff, `ty`, `deptry`, `validate-pyproject`, `pytest` (`pytest-cov`, `pytest-randomly`, `pytest-socket`, `pytest-timeout`, `filterwarnings = ["error"]`, 85% branch cov; [pyproject.toml.template](templates/pyproject.toml.template)).
+- **Stdlib-first stack & gates**: apply the [craft decision matrix](../craft/GUIDE.md#stdlib-first-decision-matrix) (`argparse`, `sqlite3`, `dataclasses`/`tomllib`, `httpx2`, `pydantic`/`msgspec`, `structlog`, `fastapi` + `granian`, `psycopg`, `polars`). Baseline gates: Ruff, `ty`, `deptry`, `validate-pyproject`, `pytest` (`pytest-cov`, `pytest-randomly`, `pytest-socket`, `pytest-timeout`, `filterwarnings = ["error"]`, branch cov + `diff-cover`; [pyproject.toml.template](templates/pyproject.toml.template)).
 - **Docs, templates, & migrations**: opt-in Zensical API docs (`mkdocstrings-python` + `api-autonav`, not `pdoc`); Jinja `autoescape=True` + `StrictUndefined`; rehearse Alembic/Django migrations on a backup copy.
 
 ## Workflow
 
-1. **Bootstrap**: follow [bootstrap](references/bootstrap.md) (Lean Core for small internal tools; Full OSS/Team for shared or published repos). Django and `agents-cli` keep native layouts.
+1. **Bootstrap**: follow [bootstrap](references/bootstrap.md) (`Lean / Solo` for small internal tools; `Standard / Published` or `Complex / Team` for shared or published repos). Django and `agents-cli` keep native layouts.
 1. **Verify before delivery**: run focused tests, full gates, and a fresh-venv wheel install + import/CLI smoke check outside the repo; finish with [library-maintenance](../craft/references/library-maintenance.md) and [PyPI publishing](references/pypi.md) when releasing.
 
 ## Tooling & Gotchas

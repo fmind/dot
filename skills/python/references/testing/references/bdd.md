@@ -32,9 +32,9 @@ run = ["mise run check", "mise run test", "mise run test:bdd", "mise run build"]
 
 [tasks.test]
 alias = "t"
-description = "Run offline unit tests isolated from BDD with the coverage gate"
+description = "Run offline unit tests isolated from BDD"
 env.TZ = "UTC"
-run = 'uv run --locked pytest --ignore=tests/bdd -p no:allure_pytest_bdd -m "not integration and not e2e" --cov --cov-report=term-missing:skip-covered'
+run = 'uv run --locked pytest --ignore=tests/bdd -p no:allure_pytest_bdd -m "not integration and not e2e"'
 
 [tasks."test:bdd"]
 description = "Run implemented offline BDD acceptance specs"

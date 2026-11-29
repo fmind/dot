@@ -34,6 +34,7 @@ def _loads_line(line: bytes) -> dict[str, object] | None:
     except UnicodeDecodeError:
         try:
             record = json.loads(line.decode("utf-8", errors="replace"))
+        # Keep Python 3.10+ tuple parens (Ruff py314 target otherwise strips them per PEP 758).
         except (ValueError, RecursionError):  # fmt: skip
             return None
     except (ValueError, RecursionError):  # fmt: skip
@@ -83,6 +84,7 @@ def _agy_parents(db_path: Path) -> dict[str, str]:
                 "SELECT conversation_id, parent_conversation_id FROM conversation_summaries "
                 "WHERE parent_conversation_id IS NOT NULL AND parent_conversation_id != ''"
             ).fetchall()
+    # Keep Python 3.10+ tuple parens (PEP 758 under py314 target).
     except (sqlite3.Error, OSError):  # fmt: skip
         return {}
     return {

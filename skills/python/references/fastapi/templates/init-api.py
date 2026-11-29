@@ -105,7 +105,7 @@ def _problem_response(
 
 async def handle_http_error(request: Request, exc: Exception) -> JSONResponse:
     """Return RFC 9457 Problem Details for HTTP errors while redacting 5xx details."""
-    assert isinstance(exc, StarletteHTTPException)  # noqa: S101
+    assert isinstance(exc, StarletteHTTPException)  # noqa: S101 - narrows FastAPI handler signature
     try:
         title = HTTPStatus(exc.status_code).phrase
     except ValueError:
@@ -119,7 +119,7 @@ async def handle_http_error(request: Request, exc: Exception) -> JSONResponse:
 
 async def handle_validation_error(request: Request, exc: Exception) -> JSONResponse:
     """Return RFC 9457 Problem Details with safe field locations for 422 validation errors."""
-    assert isinstance(exc, RequestValidationError)  # noqa: S101
+    assert isinstance(exc, RequestValidationError)  # noqa: S101 - narrows FastAPI handler signature
     fields: list[dict[str, object]] = [
         {"loc": [str(part) for part in err.get("loc", ())], "msg": str(err.get("msg", "Invalid value"))}
         for err in exc.errors()
@@ -193,6 +193,7 @@ def create_server(config: Settings) -> MPServer | MTServer:
         address=config.host,
         reload=config.environment == "development",
         factory=True,
+        # Granian's own logger skips the root JSON handler configure_logging() installs unless it propagates.
         log_dictconfig={"loggers": {"_granian": {"handlers": [], "propagate": True}}},
     )
 

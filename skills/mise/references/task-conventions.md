@@ -19,7 +19,7 @@ Split `<task>:<x>` only when parts run independently (`format:<input>`: `format:
 
 - `check:deps` (`deptry`), `check:format` (`dprint check` + stack `--check`), `check:lint` (`ruff check`), `check:types` (`ty check`).
 - `check:vuln` (`uv audit --preview-features audit-command --locked`), `check:leaks` ([betterleaks](../../code-security/references/betterleaks.md)), `check:scan` ([trivy](../../code-security/references/trivy/GUIDE.md)).
-- `check:typos` (`typos`), `check:links` (`lychee --offline --no-progress`), `check:shell` (`shellcheck` + `shfmt`), `check:actions` ([jactionlint](../../github/references/jactionlint.md)).
+- `check:typos` (`typos`, opt-in for doc-heavy repos), `check:links` (`lychee --offline --no-progress`, opt-in for doc-heavy repos), `check:shell` (`shellcheck` + `shfmt`), `check:actions` ([jactionlint](../../github/references/jactionlint.md)).
 - `check:tasks`: `mise tasks validate`, `mise lock --check` (when `mise.lock` exists), and `lefthook validate` (when `lefthook.yml` exists).
 
 ## Conventions
@@ -30,7 +30,7 @@ Split `<task>:<x>` only when parts run independently (`format:<input>`: `format:
 
 ## Concise Output
 
-Set `[settings.task]` `quiet = true` to hide echoes while keeping child stdout/stderr and prefixes (`MISE_TASK_QUIET=false` restores echoes; `mise run -n` dry-runs). Never use `silent`, drop stderr, or pipe through truncators. Keep counts, coverage, warnings, and findings visible (`--cov-report=` with `fail_under`; `--no-banner --verbose --redact=100` on Betterleaks) and verify both pass and fail runs.
+Set `[settings.task]` `quiet = true` to hide echoes while keeping child stdout/stderr and prefixes (`MISE_TASK_QUIET=false` restores echoes; `mise run -n` dry-runs). Never use `silent`, drop stderr, or pipe through truncators. Keep counts, warnings, and findings visible (`--no-banner --verbose --redact=100` on Betterleaks) and verify both pass and fail runs.
 
 ## Tool Management
 

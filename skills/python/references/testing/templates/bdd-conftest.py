@@ -13,6 +13,7 @@ class _Scenario(Protocol):
     rule: _Named | None
 
 
+# Run after allure-pytest-bdd registers the scenario so dynamic.story attaches to it.
 @pytest.hookimpl(trylast=True)
 def pytest_bdd_before_scenario(scenario: _Scenario) -> None:
     if scenario.rule:

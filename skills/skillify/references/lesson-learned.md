@@ -15,7 +15,7 @@ Route durable session lessons to one canonical owner without rule bloat. Surface
 1. **Filter strictly**: keep only recurring pitfalls not already covered (`rg -i '<keyword>' AGENTS.md ~/.agents/AGENTS.md ~/.agents/skills/*/ .agents/skills/`); treat ignored existing rules as wording/placement bugs, not missing rules.
 1. **Select one owner, strongest first (defect-to-linter ratchet)**:
    1. **mechanical invariant gate** (zero-token, runs on every host, never drifts under load): `ast-grep` rule (`sgconfig.yml` + `.ast-grep/rules/*.yml` with a remediation `message:` + `ast-grep test`), `import-linter` boundary contract (`[tool.importlinter]`), Ruff/`ty` config, regression test, or code default;
-   1. owning skill (via [skillify](../SKILL.md) for multi-line or new-skill changes) — only when the lesson cannot be expressed statically;
+   1. owning skill (via [skillify](../SKILL.md) for multi-line or new-skill changes), only when the lesson cannot be expressed statically;
    1. project `AGENTS.md` (repo invariant not expressible as a linter);
    1. global persona (`dot_agents/AGENTS.md` in `fmind/dot`);
    1. decision log (via [bf](../../bf/SKILL.md) when present) for dated choices and "do not re-raise" calls.

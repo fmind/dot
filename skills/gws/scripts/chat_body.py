@@ -9,15 +9,7 @@ from pathlib import Path
 from typing import Any
 
 
-def build_body(text: str, syntax: str, thread: str | None = None) -> dict[str, Any]:
-    """Preserve authored content and reject common unsupported message layouts."""
-    if syntax not in {"chat", "markdown"}:
-        raise ValueError("Syntax must be 'chat' or 'markdown'.")
-    if not text.strip():
-        raise ValueError("Message is empty; supply a non-empty UTF-8 text file.")
-    # Leave room for JSON and thread metadata below Chat's 32 KB message limit.
-    if len(text.encode("utf-8")) > 30000:
-        raise ValueError("Text exceeds the helper's 30000-byte budget; shorten it or link a document.")
+def _validate_lines(text: str, syntax: str) -> None:
     fence = False
     for line in text.splitlines():
         stripped = line.lstrip()
@@ -25,9 +17,12 @@ def build_body(text: str, syntax: str, thread: str | None = None) -> dict[str, A
             raise ValueError("Use bare triple-backtick fences instead of tilde fences in Chat.")
         if stripped.startswith("```"):
             if line.strip() != "```":
-                if not fence:
-                    raise ValueError("Use bare triple-backtick fences without a language label in Chat.")
-                raise ValueError("Close the triple-backtick code block with a bare closing fence.")
+                msg = (
+                    "Use bare triple-backtick fences without a language label in Chat."
+                    if not fence
+                    else "Close the triple-backtick code block with a bare closing fence."
+                )
+                raise ValueError(msg)
             fence = not fence
             continue
         if fence:
@@ -42,6 +37,18 @@ def build_body(text: str, syntax: str, thread: str | None = None) -> dict[str, A
             raise ValueError("Markdown bold/link found: use --syntax markdown or author native Chat markup.")
     if fence:
         raise ValueError("Close the triple-backtick code block before preparing the message.")
+
+
+def build_body(text: str, syntax: str, thread: str | None = None) -> dict[str, Any]:
+    """Preserve authored content and reject common unsupported message layouts."""
+    if syntax not in {"chat", "markdown"}:
+        raise ValueError("Syntax must be 'chat' or 'markdown'.")
+    if not text.strip():
+        raise ValueError("Message is empty; supply a non-empty UTF-8 text file.")
+    # Leave room for JSON and thread metadata below Chat's 32 KB message limit.
+    if len(text.encode("utf-8")) > 30000:
+        raise ValueError("Text exceeds the helper's 30000-byte budget; shorten it or link a document.")
+    _validate_lines(text, syntax)
     # Always name the syntax: without it a project with no Chat app setting renders Markdown.
     body: dict[str, Any] = {
         "text": text,

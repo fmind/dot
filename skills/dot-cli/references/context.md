@@ -20,7 +20,7 @@ Measure global and local startup discovery costs for `AGENTS.md`, skills, and su
 
 ## Budget limits & rules
 
-- **Per-scope limits (strictly exclusive)**: `AGENTS.md` + skill discovery must stay `< 5,000` tokens (`5000` fails); subagent discovery (`- <name>: <description>`) must stay `< 2,000` tokens (`2000` fails). Local `AGENTS.md` emits a non-blocking warning above `1,200` tokens (in text reports, `--check`, and JSON `warnings`) without failing `--check`. Combined totals are informational.
+- **Per-scope limits (strictly exclusive)**: `AGENTS.md` + skill discovery must stay `< 5,000` tokens (`5000` fails); subagent discovery (`- <name>: <description>`) must stay `< 2,000` tokens (`2000` fails). Global `AGENTS.md` above `2,200` tokens and local `AGENTS.md` above `1,200` tokens emit non-blocking warnings (in text reports, `--check`, and JSON `warnings`) without failing `--check`. Combined totals are informational.
 - **Recursive scanning & shadowing**: discovers `SKILL.md` and non-`_` `supagents/*.md` files (excluding host-synced dirs like `synced/` and `_*.md` partials; first-party packages forbid nested `SKILL.md`, using `references/` instead). Also inspects repo-local `.agents/agents/` and `.github/agents/` for names shadowing global subagents.
 - **Symlinks & collisions**: symlinked roots resolving to the same file count once; distinct files sharing a skill or subagent `name` both count and fail `--check`. Broken symlinks, cycles, and invalid metadata fail fast.
 - **Offline scope**: estimates exclude host/plugin catalogs, ancestor/nested `AGENTS.md` files, guide loads, and runtime output.

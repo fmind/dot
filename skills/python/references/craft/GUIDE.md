@@ -9,8 +9,9 @@ Keep Python code simple, fast, strictly typed (`ruff` + `ty`), and easy to maint
 
 ## Core Principles
 
+1. **Match ceremony to blast radius**: keep internal scripts (`< 150` LOC) flat and concrete with zero custom frameworks; keep solo CLIs cohesive (`~500` LOC/module guideline without artificial splits, Ruff `C901 <= 12`, `PLR0912 <= 12`, `PLR0915 <= 50`); reserve `Protocol` seams, middleware, RFC 9457 envelopes, and custom security parsers for public APIs, multi-caller libraries, or untrusted input boundaries.
 1. **Flat modules over ceremonial layers**: group cohesive code by domain (`models.py`, `store.py`, `client.py`, `cli.py`). Skip speculative `services/`, `repositories/`, `interfaces/`, or single-implementation ABC/factory folders until multiple real implementations exist.
-1. **Functional core, imperative shell**: isolate pure logic on `@dataclass(slots=True, frozen=True)` values and narrow consumer-side `Protocol` interfaces. Push HTTP, SQL, env, filesystem, and clocks (`Callable[[], datetime]`, `time.monotonic`) to thin boundary modules.
+1. **Functional core, imperative shell**: isolate pure logic on `@dataclass(slots=True, frozen=True)` values and narrow consumer-side `Protocol` interfaces only when multiple implementations or test doubles earn them. Push HTTP, SQL, env, filesystem, and clocks (`Callable[[], datetime]`, `time.monotonic`) to thin boundary modules.
 1. **Google-style clarity**: write concise one-line docstrings on small helpers and structured Google docstrings (`Args:`, `Returns:`, `Raises:`) on public APIs (renders cleanly in `mkdocstrings-python`). Use explicit imports (never `import *`), short functions (`<= 3` nesting levels), and explicit `__all__` on public modules.
 1. **Two-boundary error & logging standard**:
    - **External boundary** (HTTP `500` responses, untrusted CLI stderr): always redact. Return RFC 9457 `"Internal Server Error"` with `instance` (plus `trace_id` when a span is active), or a safe CLI recovery hint with zero tracebacks or secrets.

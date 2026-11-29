@@ -56,8 +56,6 @@ def _parse_json(raw: str) -> dict[str, Any]:
     if not text:
         raise RuntimeError("gws returned empty output.")
     decoder = json.JSONDecoder()
-    parsed: Any = None
-    found = False
     for pos, ch in enumerate(text):
         if (pos == 0 or text[pos - 1] == "\n") and ch == "{":
             try:
@@ -65,14 +63,12 @@ def _parse_json(raw: str) -> dict[str, Any]:
             except json.JSONDecodeError:
                 break
             if end == len(text) and isinstance(parsed, dict):
-                found = True
+                if "error" in parsed:
+                    detail = json.dumps(parsed["error"], ensure_ascii=False)[:300]
+                    raise RuntimeError(f"Google API error: {detail}")
+                return parsed
             break
-    if not found:
-        raise RuntimeError("gws did not return a JSON object.")
-    if "error" in parsed:
-        detail = json.dumps(parsed["error"], ensure_ascii=False)[:300]
-        raise RuntimeError(f"Google API error: {detail}")
-    return parsed
+    raise RuntimeError("gws did not return a JSON object.")
 
 
 def run_gws(args: list[str], *, cwd: Path) -> dict[str, Any]:
@@ -80,7 +76,7 @@ def run_gws(args: list[str], *, cwd: Path) -> dict[str, Any]:
     gws_bin = shutil.which("gws")
     if not gws_bin:
         raise RuntimeError("gws binary not found on PATH; install and run `dot login workspace`.")
-    proc = subprocess.run(  # noqa: S603
+    proc = subprocess.run(  # noqa: S603 - fixed gws binary and validated arguments, shell=False
         [gws_bin, *args, "--format", "json"],
         cwd=cwd,
         stdin=subprocess.DEVNULL,
@@ -133,7 +129,6 @@ def find_existing(folder_id: str, name: str, *, target_mime: str | None, cwd: Pa
 def _upload_content_type(path: Path, explicit: str | None) -> str:
     if explicit:
         return explicit
-    suffix = path.suffix.lower()
     overrides = {
         ".md": "text/markdown",
         ".html": "text/html",
@@ -143,10 +138,7 @@ def _upload_content_type(path: Path, explicit: str | None) -> str:
         ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ".csv": "text/csv",
     }
-    if suffix in overrides:
-        return overrides[suffix]
-    guessed, _ = mimetypes.guess_type(path.name)
-    return guessed or "application/octet-stream"
+    return overrides.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
 
 
 def _file_md5_and_size(path: Path) -> tuple[str, int]:
@@ -157,6 +149,123 @@ def _file_md5_and_size(path: Path) -> tuple[str, int]:
             digest.update(chunk)
             total += len(chunk)
     return digest.hexdigest(), total
+
+
+def _resolve_upload_target(
+    *,
+    existing_id: str | None,
+    folder_id: str | None,
+    derived_name: str,
+    final_mime: str,
+    validated_target_mime: str | None,
+    cwd: Path,
+) -> str | None:
+    if existing_id is not None:
+        get_params = json.dumps({"fileId": existing_id, "supportsAllDrives": True, "fields": "id,mimeType,trashed"})
+        current = run_gws(["drive", "files", "get", "--params", get_params], cwd=cwd)
+        if current.get("trashed") is True:
+            raise ValueError(f"Refusing drive.files.update on trashed file {existing_id}.")
+        current_mime = current.get("mimeType")
+        if not isinstance(current_mime, str) or not current_mime:
+            raise RuntimeError(f"Existing file {existing_id} metadata missing mimeType; refusing update.")
+        if current_mime == GOOGLE_DOC_MIME:
+            raise ValueError(
+                f"Refusing drive.files.update on existing Google Doc {existing_id} (drops comments/suggestions); "
+                "patch via documents.batchUpdate or create a new sibling file."
+            )
+        if validated_target_mime and current_mime != validated_target_mime:
+            raise ValueError(
+                f"Existing file {existing_id} has mimeType {current_mime!r}, expected {validated_target_mime!r}; "
+                "create a new sibling file to change MIME types."
+            )
+        if not validated_target_mime and current_mime.startswith("application/vnd.google-apps."):
+            raise ValueError(
+                f"Existing file {existing_id} is Google-native ({current_mime!r}); "
+                "pass matching --target-mime or create a new sibling file."
+            )
+        return existing_id
+    if folder_id is not None:
+        found = find_existing(folder_id, derived_name, target_mime=final_mime, cwd=cwd)
+        if found and isinstance(found.get("id"), str):
+            if final_mime == GOOGLE_DOC_MIME:
+                raise ValueError(
+                    f"Google Doc {derived_name!r} already exists in folder {folder_id} (id={found['id']}); "
+                    "refusing drive.files.update (drops comments/suggestions). "
+                    "Patch via documents.batchUpdate or choose a distinct --name."
+                )
+            return found["id"]
+    return None
+
+
+def _execute_drive_upsert(
+    *,
+    target_id: str | None,
+    folder_id: str | None,
+    derived_name: str,
+    explicit_name: str | None,
+    validated_target_mime: str | None,
+    protect_copy: bool,
+    staged_name: str,
+    upload_mime: str,
+    fields: str,
+    cwd: Path,
+) -> tuple[str, dict[str, Any]]:
+    metadata: dict[str, Any] = {}
+    if target_id is None:
+        metadata["name"] = derived_name
+        metadata["parents"] = [folder_id]
+        if validated_target_mime:
+            metadata["mimeType"] = validated_target_mime
+    elif explicit_name is not None:
+        metadata["name"] = explicit_name
+    if protect_copy:
+        metadata["copyRequiresWriterPermission"] = True
+
+    op = "update" if target_id else "create"
+    params: dict[str, Any] = {"supportsAllDrives": True, "fields": fields}
+    if target_id:
+        params["fileId"] = target_id
+    cmd = ["drive", "files", op, "--params", json.dumps(params)]
+    if metadata:
+        cmd.extend(["--json", json.dumps(metadata)])
+    cmd.extend(["--upload", staged_name, "--upload-content-type", upload_mime])
+    return ("updated" if target_id else "created"), run_gws(cmd, cwd=cwd)
+
+
+def _verify_upload_readback(
+    *,
+    uploaded_id: str,
+    fields: str,
+    validated_target_mime: str | None,
+    protect_copy: bool,
+    is_google_native: bool,
+    local_md5: str,
+    local_size: int,
+    cwd: Path,
+) -> dict[str, Any]:
+    readback_params = json.dumps({"fileId": uploaded_id, "supportsAllDrives": True, "fields": fields})
+    verified = run_gws(["drive", "files", "get", "--params", readback_params], cwd=cwd)
+    if verified.get("trashed") is True:
+        raise RuntimeError(f"Read-back failed: file {uploaded_id} is trashed.")
+    if validated_target_mime and verified.get("mimeType") != validated_target_mime:
+        raise RuntimeError(
+            f"Read-back mimeType mismatch: expected {validated_target_mime}, got {verified.get('mimeType')}."
+        )
+    if protect_copy and verified.get("copyRequiresWriterPermission") is not True:
+        raise RuntimeError(f"Read-back failed: copyRequiresWriterPermission not enabled for {uploaded_id}.")
+    if not is_google_native:
+        remote_md5, remote_size = verified.get("md5Checksum"), verified.get("size")
+        if not isinstance(remote_md5, str) or remote_md5 != local_md5:
+            raise RuntimeError(f"Read-back MD5 missing or mismatch for {uploaded_id}.")
+        if isinstance(remote_size, bool) or not isinstance(remote_size, (int, str)):
+            raise RuntimeError(f"Read-back size missing or invalid for {uploaded_id}.")
+        try:
+            parsed_remote_size = int(remote_size)
+        except ValueError as err:
+            raise RuntimeError(f"Read-back size invalid for {uploaded_id}.") from err
+        if parsed_remote_size != local_size:
+            raise RuntimeError(f"Read-back size mismatch for {uploaded_id}.")
+    return verified
 
 
 def upload_file(
@@ -193,20 +302,19 @@ def upload_file(
             "patch via documents.batchUpdate or create a new sibling file."
         )
 
-    plan: dict[str, Any] = {
-        "ok": True,
-        "dry_run": dry_run,
-        "source": str(src),
-        "remote_name": explicit_name if existing_id else derived_name,
-        "upload_content_type": upload_mime,
-        "target_mime": final_mime,
-        "drive_folder": folder_id,
-        "file_id": existing_id,
-        "size": src.stat().st_size,
-        "protect_copy": protect_copy,
-    }
     if dry_run:
-        return plan
+        return {
+            "ok": True,
+            "dry_run": dry_run,
+            "source": str(src),
+            "remote_name": explicit_name if existing_id else derived_name,
+            "upload_content_type": upload_mime,
+            "target_mime": final_mime,
+            "drive_folder": folder_id,
+            "file_id": existing_id,
+            "size": src.stat().st_size,
+            "protect_copy": protect_copy,
+        }
 
     with tempfile.TemporaryDirectory(prefix="gws-upload-") as tmp:
         tmp_dir = Path(tmp)
@@ -217,127 +325,42 @@ def upload_file(
         shutil.copy2(src, staged)
         local_md5, local_size = _file_md5_and_size(staged)
 
-        target_id = existing_id
-        if target_id is not None:
-            current = run_gws(
-                [
-                    "drive",
-                    "files",
-                    "get",
-                    "--params",
-                    json.dumps({"fileId": target_id, "supportsAllDrives": True, "fields": "id,mimeType,trashed"}),
-                ],
-                cwd=tmp_dir,
-            )
-            if current.get("trashed") is True:
-                raise ValueError(f"Refusing drive.files.update on trashed file {target_id}.")
-            current_mime = current.get("mimeType")
-            if not isinstance(current_mime, str) or not current_mime:
-                raise RuntimeError(f"Existing file {target_id} metadata missing mimeType; refusing update.")
-            if current_mime == GOOGLE_DOC_MIME:
-                raise ValueError(
-                    f"Refusing drive.files.update on existing Google Doc {target_id} (drops comments/suggestions); "
-                    "patch via documents.batchUpdate or create a new sibling file."
-                )
-            if validated_target_mime and current_mime != validated_target_mime:
-                raise ValueError(
-                    f"Existing file {target_id} has mimeType {current_mime!r}, expected {validated_target_mime!r}; "
-                    "create a new sibling file to change MIME types."
-                )
-            if not validated_target_mime and current_mime.startswith("application/vnd.google-apps."):
-                raise ValueError(
-                    f"Existing file {target_id} is Google-native ({current_mime!r}); "
-                    "pass matching --target-mime or create a new sibling file."
-                )
-        elif folder_id is not None:
-            found = find_existing(folder_id, derived_name, target_mime=final_mime, cwd=tmp_dir)
-            if found and isinstance(found.get("id"), str):
-                if final_mime == GOOGLE_DOC_MIME:
-                    raise ValueError(
-                        f"Google Doc {derived_name!r} already exists in folder {folder_id} (id={found['id']}); "
-                        "refusing drive.files.update (drops comments/suggestions). "
-                        "Patch via documents.batchUpdate or choose a distinct --name."
-                    )
-                target_id = found["id"]
-
-        metadata: dict[str, Any] = {}
-        if target_id is None:
-            metadata["name"] = derived_name
-            metadata["parents"] = [folder_id]
-            if validated_target_mime:
-                metadata["mimeType"] = validated_target_mime
-        elif explicit_name is not None:
-            metadata["name"] = explicit_name
-        if protect_copy:
-            metadata["copyRequiresWriterPermission"] = True
-
-        fields = "id,name,mimeType,webViewLink,trashed,md5Checksum,size"
-        if protect_copy:
-            fields += ",copyRequiresWriterPermission"
-        if target_id:
-            params: dict[str, Any] = {"fileId": target_id, "supportsAllDrives": True, "fields": fields}
-            cmd = ["drive", "files", "update", "--params", json.dumps(params)]
-            if metadata:
-                cmd.extend(["--json", json.dumps(metadata)])
-            cmd.extend(["--upload", staged.name, "--upload-content-type", upload_mime])
-            result = run_gws(cmd, cwd=tmp_dir)
-            action = "updated"
-        else:
-            params = {"supportsAllDrives": True, "fields": fields}
-            result = run_gws(
-                [
-                    "drive",
-                    "files",
-                    "create",
-                    "--params",
-                    json.dumps(params),
-                    "--json",
-                    json.dumps(metadata),
-                    "--upload",
-                    staged.name,
-                    "--upload-content-type",
-                    upload_mime,
-                ],
-                cwd=tmp_dir,
-            )
-            action = "created"
-
+        target_id = _resolve_upload_target(
+            existing_id=existing_id,
+            folder_id=folder_id,
+            derived_name=derived_name,
+            final_mime=final_mime,
+            validated_target_mime=validated_target_mime,
+            cwd=tmp_dir,
+        )
+        fields = "id,name,mimeType,webViewLink,trashed,md5Checksum,size" + (
+            ",copyRequiresWriterPermission" if protect_copy else ""
+        )
+        action, result = _execute_drive_upsert(
+            target_id=target_id,
+            folder_id=folder_id,
+            derived_name=derived_name,
+            explicit_name=explicit_name,
+            validated_target_mime=validated_target_mime,
+            protect_copy=protect_copy,
+            staged_name=staged.name,
+            upload_mime=upload_mime,
+            fields=fields,
+            cwd=tmp_dir,
+        )
         uploaded_id = result.get("id")
         if not isinstance(uploaded_id, str) or not uploaded_id:
             raise RuntimeError("Drive upload response missing file id.")
-
-        verified = run_gws(
-            [
-                "drive",
-                "files",
-                "get",
-                "--params",
-                json.dumps({"fileId": uploaded_id, "supportsAllDrives": True, "fields": fields}),
-            ],
+        verified = _verify_upload_readback(
+            uploaded_id=uploaded_id,
+            fields=fields,
+            validated_target_mime=validated_target_mime,
+            protect_copy=protect_copy,
+            is_google_native=is_google_native,
+            local_md5=local_md5,
+            local_size=local_size,
             cwd=tmp_dir,
         )
-        if verified.get("trashed") is True:
-            raise RuntimeError(f"Read-back failed: file {uploaded_id} is trashed.")
-        if validated_target_mime and verified.get("mimeType") != validated_target_mime:
-            raise RuntimeError(
-                f"Read-back mimeType mismatch: expected {validated_target_mime}, got {verified.get('mimeType')}."
-            )
-        if protect_copy and verified.get("copyRequiresWriterPermission") is not True:
-            raise RuntimeError(f"Read-back failed: copyRequiresWriterPermission not enabled for {uploaded_id}.")
-        if not is_google_native:
-            remote_md5 = verified.get("md5Checksum")
-            remote_size = verified.get("size")
-            if not isinstance(remote_md5, str) or remote_md5 != local_md5:
-                raise RuntimeError(f"Read-back MD5 missing or mismatch for {uploaded_id}.")
-            if isinstance(remote_size, bool) or not isinstance(remote_size, (int, str)):
-                raise RuntimeError(f"Read-back size missing or invalid for {uploaded_id}.")
-            try:
-                parsed_remote_size = int(remote_size)
-            except ValueError as err:
-                raise RuntimeError(f"Read-back size invalid for {uploaded_id}.") from err
-            if parsed_remote_size != local_size:
-                raise RuntimeError(f"Read-back size mismatch for {uploaded_id}.")
-
         return {
             "ok": True,
             "action": action,

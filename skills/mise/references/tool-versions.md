@@ -22,7 +22,7 @@ Record pins via mise (review and run `mise trust -y mise.toml` first if untruste
 ```bash
 mise use --path mise.toml --pin <tool>@<exact-version>
 mise lock
-mise lock --check
+MISE_LOCKED_SCOPES=project mise lock --check
 mise tasks validate
 mise run all
 ```

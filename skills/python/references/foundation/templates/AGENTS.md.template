@@ -1,25 +1,21 @@
-# AGENTS.md (Project)
+# AGENTS.md
 
-Rules for coding agents in `<slug>` (<description>). Humans start at `README.md`.
+`<slug>`: <description>.
 
-## Tasks (`mise.toml`)
+## Principles
 
-Git hooks and CI call the same `mise` tasks (Python <python_major_minor>+ via `uv`):
+- **Small, typed core**: Keep modules cohesive, strictly typed, and light on dependencies; add domain boundaries here as the project grows.
+- **Deterministic offline tests**: Cover normal, boundary, and failure paths with isolated offline tests; keep docs and public behavior in sync.
+- **Single source of truth**: Keep pins, checks, and build settings in `pyproject.toml` and `mise.toml` rather than duplicating versions or rules in prose.
 
-- `mise run install`: `uv sync --locked` (malware-checked; plus git hooks in Full OSS/Team setups).
-- `mise run format`: `ruff` (imports + format; plus `dprint` in Full OSS/Team setups).
-- `mise run check`: full static and vulnerability checks (`check:local` + `check:network`).
-- `mise run test`: offline randomized `pytest` (`pytest-randomly`, `pytest-socket` loopback-only, 60s timeout, 85% branch coverage).
-- `mise run build`: `uv build --clear --no-sources` (add `build:docs`, `test:bdd`, or `test:integration` only when opted in).
-- **Fast inner loop**: `uv run --locked pytest -q <path>::<test>`, `uv run --locked pytest -q -x -l --lf`, `uv run --locked ruff check <path>`, `uv run --locked ty check <path>`; finish with full `mise` gates.
+## Commands
 
-## Conventions
-
-- Done requires clean `mise run format`, `check`, `test`, and `build` locally (plus opted-in tasks), normal/boundary/failure tests for changed behavior, and synced docs.
-- Declare only used dependencies (`deptry` enforces), use modern Python annotations (`list[str]`, `X | Y`, `Annotated`), and add repo-specific boundaries here without repeating `~/.agents/AGENTS.md`.
+- **Install**: `mise run install`
+- **Focused test**: `uv run --locked pytest -q tests/<file>.py`
+- **Format**: `mise run format`
+- **Full gate**: `mise run all` (checks, tests, build; list all via `mise tasks`).
 
 ## Layout
 
-- `src/<package>/`: package exports (`__init__.py`, `__version__`) and cohesive domain modules.
-- `tests/`: deterministic offline unit and contract tests (`@pytest.mark.integration` opt-in only when needed).
-- `pyproject.toml`, `mise.toml` (plus `lefthook.yml`, `dprint.json` in Full OSS/Team setups): single sources of truth for config and pins.
+- **`src/<package>/` & `tests/`**: Package exports, domain modules, and isolated offline tests.
+- **Config**: `pyproject.toml` and `mise.toml` own dependencies, pins, and tasks; [README.md](README.md) owns user setup.

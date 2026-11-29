@@ -1,18 +1,19 @@
-# AGENTS.md (Project)
+# AGENTS.md
 
-Rules for coding agents in `<slug>` (<1-2 sentences on what this project does>). Global rules come from `~/.agents/AGENTS.md`; humans start at `README.md`.
+`<Project>` (<1-2 sentences on what it does, who it serves, and its north star>).
 
-## Tasks
+## Principles
 
-- `<install command>`: install dependencies and git hooks.
-- `<check command>`: lint, type-check, format check, and security scans.
-- `<test command>`: offline test suite.
+- **<Guiding rule>**: <Durable product, architecture, or safety principle without locking in transient tools, versions, or layouts.>
 
-## Conventions
+## Commands
 
-- <Repo-specific invariants, architecture boundaries, or domain rules not covered by `~/.agents/AGENTS.md`.>
+- **Focused test**: `<single-file test command>`
+- **Format**: `<format command>`
+- **Full gate**: `<full check/test/build command>` (list all via `mise tasks`).
 
 ## Layout
 
-- `<path>`: <purpose>.
-- `.agents/skills/`: project skills (when used).
+- **`<src>/` & `<tests>/`**: <Core code and test boundaries (e.g. synthetic fixtures only).>
+- **`<docs>/`**: <User guides, specs (`openspec/`), or repo skills (`.agents/skills/`).>
+- **Docs**: [README.md](README.md) owns setup and usage; `mise.toml` owns tasks and pins.

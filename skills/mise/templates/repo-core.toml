@@ -1,10 +1,11 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 # Canonical repo-core settings, deterministic guardrail tools, and shared tasks.
-# Stack starters (Python, Docs, OpenTofu) inherit these verbatim and add stack-specific tasks.
+# Stack starters (Python, Docs, OpenTofu) sync marked blocks from this file via `mise run format:skills`.
 
+# repo-core:settings:start
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.11.14"
+min_version = "2026.11.15"
 
 [settings]
 lockfile = true
@@ -22,17 +23,19 @@ quiet = true
 
 [task_config]
 dir = "{{config_root}}"
+# repo-core:settings:end
 
 [tools]
+# repo-core:tools:start
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
 betterleaks = "latest"
 dprint = "latest"
 jactionlint = "latest"
 lefthook = "latest"
-lychee = "latest"
 shellcheck = "latest"
-typos = "latest"
+# repo-core:tools:end
 
+# repo-core:tasks:start
 [tasks."check:actions"]
 alias = "ca"
 description = "Lint GitHub Actions workflows and shell snippets offline (jactionlint + shellcheck)"
@@ -56,18 +59,13 @@ run = "betterleaks git --staged --config .betterleaks.toml --redact=100 --verbos
 description = "Scan the complete Git history (weekly in security.yml; needs a full clone)"
 run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-banner"
 
-[tasks."check:links"]
-description = "Check offline Markdown links and fragments (lychee)"
-run = "lychee --offline --include-fragments --no-progress --extensions md ."
-
 [tasks."check:tasks"]
-description = "Validate repository task and Git hook definitions"
-run = ["mise tasks validate", "lefthook validate"]
-
-[tasks."check:typos"]
-description = "Check spelling across documentation and sources (typos)"
-run = "typos"
+description = "Validate repository task, lockfile, and Git hook definitions"
+env = { MISE_LOCKED_SCOPES = "project" }
+run = ["mise tasks validate", "mise lock --check", "lefthook validate"]
 
 [tasks."format:dprint"]
 description = "Format JSON, Markdown, TOML, YAML with dprint"
+# Lefthook appends {staged_files}; the flag keeps an empty list from exiting 14.
 run = "dprint fmt --allow-no-files"
+# repo-core:tasks:end
