@@ -7,6 +7,7 @@ import re
 import subprocess
 import threading
 import tomllib
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -192,7 +193,7 @@ def test_theme_pin_handles_fetch_limits_resolution_and_main_failures(
         theme_pin.resolve_head()
 
     monkeypatch.setattr(
-        theme_pin._OPENER,  # noqa: SLF001
+        theme_pin._OPENER,
         "open",
         lambda *_a, **_kw: io.BytesIO(b"x" * (theme_pin.MAX_BYTES + 1)),
     )
@@ -213,8 +214,7 @@ def test_theme_pin_handles_fetch_limits_resolution_and_main_failures(
     assert theme_pin.main() == 1
     assert "Cannot pin fmind/theme: upstream timeout" in capsys.readouterr().err
 
-    # fetch happy path, pin missing ENTRY, parse YAML, invalid --revision exit 2, stale copies, and clean update/no-op
-    monkeypatch.setattr(theme_pin._OPENER, "open", lambda *_a, **_kw: io.BytesIO(b"hello-theme"))  # noqa: SLF001
+    monkeypatch.setattr(theme_pin._OPENER, "open", lambda *_a, **_kw: io.BytesIO(b"hello-theme"))
     assert theme_pin.fetch("https://example.test/theme") == b"hello-theme"
 
     base_only = '{{ $base := "https://raw.githubusercontent.com/fmind/theme/' + "a" * 40 + '" }}\n'
@@ -283,9 +283,9 @@ def test_fetch_retries_transient_errors_and_rejects_404_and_truncated_reads(
         nonlocal calls
         del timeout
         calls += 1
-        raise urllib.error.HTTPError(url, 404, "Not Found", {}, err_404_fp)  # ty: ignore[invalid-argument-type]
+        raise urllib.error.HTTPError(url, 404, "Not Found", Message(), err_404_fp)
 
-    monkeypatch.setattr(theme_pin._OPENER, "open", fail_404)  # noqa: SLF001
+    monkeypatch.setattr(theme_pin._OPENER, "open", fail_404)
     with pytest.raises(urllib.error.HTTPError):
         theme_pin.fetch("https://example.test/missing")
     assert calls == 1
@@ -296,7 +296,7 @@ def test_fetch_retries_transient_errors_and_rejects_404_and_truncated_reads(
     resp_partial = FakeResp(b"partial", length=10)
     resp_complete = FakeResp(b"complete", length=0)
     responses: list[FakeResp | Exception] = [
-        urllib.error.HTTPError("https://example.test/trunc", 503, "Busy", {}, err_503_fp),  # ty: ignore[invalid-argument-type]
+        urllib.error.HTTPError("https://example.test/trunc", 503, "Busy", Message(), err_503_fp),
         resp_partial,
         resp_complete,
     ]
@@ -307,7 +307,7 @@ def test_fetch_retries_transient_errors_and_rejects_404_and_truncated_reads(
             raise item
         return item
 
-    monkeypatch.setattr(theme_pin._OPENER, "open", next_resp)  # noqa: SLF001
+    monkeypatch.setattr(theme_pin._OPENER, "open", next_resp)
     assert theme_pin.fetch("https://example.test/trunc") == b"complete"
     assert responses == []
     assert err_503_fp.closed
@@ -321,7 +321,7 @@ def test_fetch_retries_transient_errors_and_rejects_404_and_truncated_reads(
         theme_pin.fetch("https://user@example.test/plain")
     with pytest.raises(ValueError, match="must use https"):
         theme_pin.fetch("https://" + "user" + ":" + "tok" + "@example.test/plain")
-    handler = theme_pin._HttpsRedirectHandler()  # noqa: SLF001
+    handler = theme_pin._HttpsRedirectHandler()
     req = urllib.request.Request("https://example.test/start")
     with pytest.raises(ValueError, match="must use https"):
         handler.redirect_request(req, io.BytesIO(), 302, "Found", {}, "http://example.test/downgrade")

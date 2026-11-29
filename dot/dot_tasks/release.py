@@ -87,6 +87,34 @@ def _prepare(state: State, root: Path, tag: str) -> None:
     validate_release_status(state.runner.run(status, cwd=root, timeout=_GIT_TIMEOUT_SECONDS).stdout)
 
 
+def _confirm_release(state: State, bumped: str, *, yes: bool) -> bool:
+    if yes:
+        return True
+    if not state.stdin.isatty():
+        raise DotError("release requires confirmation; rerun in a terminal or pass --yes")
+    state.stderr.write(f"Prepare and tag {bumped} for publication? [y/N]: ")
+    state.stderr.flush()
+    if state.stdin.readline().strip().lower() not in {"y", "yes"}:
+        state.stdout.write("Release canceled.\n")
+        return False
+    return True
+
+
+def _tag_and_push(state: State, root: Path, remote: str, branch: str, bumped: str) -> None:
+    push = ["git", "push", "--atomic", remote, f"HEAD:refs/heads/{branch}", f"refs/tags/{bumped}"]
+    push_s = " ".join(push)
+    try:
+        _git(state, "tag", bumped, "-m", bumped, cwd=root)
+    except DotError as error:
+        tail = f"fix the cause, then run: git tag {bumped} -m {bumped} && {push_s} && mise run deploy"
+        raise DotError(f"tagging failed after the local release commit ({error}); {tail}") from error
+    if _interactive(state, push, root) != 0:
+        hint = f"the release commit and tag {bumped} are local. Retry with: {push_s}, then: mise run deploy"
+        raise DotError(f"push failed; {hint}")
+    if _interactive(state, ["mise", "run", "deploy"], root) != 0:
+        raise DotError(f"pushed {bumped}, but refreshing the installed CLI failed; retry: mise run deploy")
+
+
 def run_release(state: State, *, yes: bool = False) -> str | None:
     """Prepare, validate, commit, tag, and atomically push one release."""
     remote, branch = "origin", "main"
@@ -109,14 +137,8 @@ def run_release(state: State, *, yes: bool = False) -> str | None:
     if _git(state, "tag", "--list", bumped, cwd=root):
         raise DotError(f"tag {bumped} already exists locally; delete it with: git tag -d {bumped}")
     state.stdout.write(f"Current version: {current}\nNext version:    {bumped}\n")
-    if not yes:
-        if not state.stdin.isatty():
-            raise DotError("release requires confirmation; rerun in a terminal or pass --yes")
-        state.stderr.write(f"Prepare and tag {bumped} for publication? [y/N]: ")
-        state.stderr.flush()
-        if state.stdin.readline().strip().lower() not in {"y", "yes"}:
-            state.stdout.write("Release canceled.\n")
-            return None
+    if not _confirm_release(state, bumped, yes=yes):
+        return None
     try:
         _prepare(state, root, bumped)
         state.runner.run(["git", "add", *map(str, _RELEASE_GENERATED_FILES)], cwd=root, timeout=_GIT_TIMEOUT_SECONDS)
@@ -125,18 +147,7 @@ def run_release(state: State, *, yes: bool = False) -> str | None:
     except BaseException:
         state.stderr.write(_KEEP_HINT)
         raise
-    push = ["git", "push", "--atomic", remote, f"HEAD:refs/heads/{branch}", f"refs/tags/{bumped}"]
-    push_s = " ".join(push)
-    try:
-        _git(state, "tag", bumped, "-m", bumped, cwd=root)
-    except DotError as error:
-        tail = f"fix the cause, then run: git tag {bumped} -m {bumped} && {push_s} && mise run deploy"
-        raise DotError(f"tagging failed after the local release commit ({error}); {tail}") from error
-    if _interactive(state, push, root) != 0:
-        hint = f"the release commit and tag {bumped} are local. Retry with: {push_s}, then: mise run deploy"
-        raise DotError(f"push failed; {hint}")
-    if _interactive(state, ["mise", "run", "deploy"], root) != 0:
-        raise DotError(f"pushed {bumped}, but refreshing the installed CLI failed; retry: mise run deploy")
+    _tag_and_push(state, root, remote, branch, bumped)
     state.stdout.write(f"✓ Pushed {bumped}; CD gates and publishes it.\n{_CD_URL}\n")
     return bumped
 

@@ -3,40 +3,59 @@
 from __future__ import annotations
 
 import argparse
-import ast
-import os
 import re
 import stat
 import sys
-import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
-
-from markdown_it import MarkdownIt
 
 import fmind_dot.context_budget as cb
 from dot_tasks import ROOT
+from dot_tasks.skill_resources import (
+    MAX_BULLET_WORDS,
+    MAX_MARKDOWN_TOKENS,
+    RESOURCE_DIRECTORIES,
+    bullet_density_findings,
+    document_targets,
+    read_utf8,
+    relative_posix,
+    resource_findings,
+    supagent_names,
+    supagent_ref_findings,
+    token_errors,
+)
+from dot_tasks.template_sync import plan_starter_sync, starter_template_findings
 from fmind_dot.errors import DotError
 from fmind_dot.private_files import write_atomic_file
 
+__all__ = [
+    "FRONTMATTER_FIELDS",
+    "GUIDE_END",
+    "GUIDE_START",
+    "MAX_BULLET_WORDS",
+    "MAX_DESCRIPTION",
+    "MAX_MARKDOWN_TOKENS",
+    "MAX_NAME",
+    "MAX_SKILL_LINES",
+    "NAME_PATTERN",
+    "RESOURCE_DIRECTORIES",
+    "SKILL_KINDS",
+    "main",
+    "repository_findings",
+]
+
 MAX_DESCRIPTION = 180
-MAX_MARKDOWN_TOKENS = 1_500
 MAX_NAME = 64
 MAX_SKILL_LINES = 500
 SKILL_KINDS = ("connector", "task", "collection")
 GUIDE_START = "<!-- guides:start -->"
 GUIDE_END = "<!-- guides:end -->"
 _REQ_META = ("author", "source", "created", "updated")
-
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_SUPAGENT_REF = re.compile(r"\bfmind-review-[a-z0-9-]+\b")
-_TASK_GUIDES_HEADING = re.compile(r"^## Task guides\b", re.MULTILINE)
 _DOT_SOURCE_PREFIX = "github.com/fmind/dot/tree/main/"
-_SCRIPT_MIN_PY = (3, 10)
 FRONTMATTER_FIELDS = {
     "allowed-tools",
     "compatibility",
@@ -46,42 +65,9 @@ FRONTMATTER_FIELDS = {
     "metadata",
     "name",
 }
-RESOURCE_DIRECTORIES = {"assets", "references", "scripts", "templates"}
-MARKDOWN = MarkdownIt("commonmark")
-
 _BUDGET_HINT = "reduce instructions or discovery without losing task triggers"
 _MISSING_GUIDE = f"add {GUIDE_START} and {GUIDE_END} markers for the guide index"
-
-
-def _relative(root: Path, path: Path) -> str:
-    try:
-        return path.relative_to(root).as_posix()
-    except ValueError:
-        return str(path)
-
-
-def _is_unsafe_char(ch: str) -> bool:
-    n = ord(ch)
-    lo = (n < 32 and ch not in "\n\r\t") or n == 127
-    return lo or unicodedata.category(ch) == "Cf" or 0xFE00 <= n <= 0xFE0F or 0xE0100 <= n <= 0xE01EF
-
-
-def _read_utf8(path: Path, rel: str, verb: str = "cannot read") -> tuple[str | None, list[str]]:
-    try:
-        text = path.read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as error:
-        return None, [f"{rel}: {'is not UTF-8' if isinstance(error, UnicodeDecodeError) else verb}: {error}"]
-    if not (unsafe := [c for c in set(text) if _is_unsafe_char(c)]):
-        return text, []
-    ch = min(unsafe, key=text.index)
-    kind = "unsafe control character" if ch.isascii() else "bidirectional or invisible Unicode"
-    return text, [f"{rel}: {kind} U+{ord(ch):04X}"]
-
-
-def _token_errors(rel: str, text: str) -> list[str]:
-    if (tokens := cb.estimated_tokens(len(text))) >= MAX_MARKDOWN_TOKENS:
-        return [f"{rel}: has {tokens} estimated tokens; must be below {MAX_MARKDOWN_TOKENS}"]
-    return []
+_read_utf8 = read_utf8
 
 
 def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
@@ -89,13 +75,13 @@ def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     for catalog in (p for rel in ("skills", ".agents/skills") if (p := root / rel).is_dir()):
         for d in sorted(catalog.iterdir()):
             if d.is_symlink() or (d.is_dir() and (skill := d / "SKILL.md").is_symlink()):
-                findings.append(f"{_relative(root, d if d.is_symlink() else skill)}: symbolic link is not allowed")
+                findings.append(f"{relative_posix(root, d if d.is_symlink() else skill)}: symbolic link is not allowed")
             elif d.is_dir() and not skill.exists():
                 if any(p.is_symlink() or (p.is_file() and p.suffix not in {".pyc", ".pyo"}) for p in d.rglob("*")):
-                    findings.append(f"{_relative(root, d)}: skill root has files but no SKILL.md")
+                    findings.append(f"{relative_posix(root, d)}: skill root has files but no SKILL.md")
             elif d.is_dir():
                 if prior := by_name.get(d.name):
-                    a, b = _relative(root, prior), _relative(root, skill)
+                    a, b = relative_posix(root, prior), relative_posix(root, skill)
                     findings.append(f"duplicate skill directory {d.name!r} in {a} and {b}; {cb.DUPLICATE_GUIDANCE}")
                 else:
                     by_name[d.name] = skill
@@ -104,52 +90,19 @@ def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
 
 
 def _frontmatter(path: Path, root: Path) -> tuple[dict[str, Any] | None, str, list[str]]:
-    rel = _relative(root, path)
-    text, errors = _read_utf8(path, rel)
+    rel = relative_posix(root, path)
+    text, errors = read_utf8(path, rel)
     if text is None or errors:
         return None, text or "", errors
     if len(text.splitlines()) > MAX_SKILL_LINES:
         return None, text, [f"{rel}: exceeds the {MAX_SKILL_LINES}-line limit"]
-    if tok_err := _token_errors(rel, text):
+    if tok_err := token_errors(rel, text):
         return None, text, tok_err
     try:
         meta, body = cb.parse_frontmatter(text, rel)
         return meta, body, []
     except DotError as error:
         return None, text, [str(error)]
-
-
-def _reachable_resources(
-    skill: Path,
-    texts: dict[Path, str],
-    resources: set[Path],
-    *,
-    cached_targets: Mapping[Path, tuple[str, ...]] | None = None,
-) -> set[Path]:
-    """Follow document-relative disclosures; disconnected reference cycles stay orphaned."""
-    resolved_resources = {res: res.resolve() for res in resources}
-    reached, pending = {skill}, [skill]
-    while pending:
-        doc = pending.pop()
-        doc_text = texts[doc]
-        targets = cached_targets[doc] if cached_targets and doc in cached_targets else _document_targets(doc_text)
-        urls = (urlsplit(t) for t in targets)
-        linked = {(doc.parent / unquote(u.path)).resolve() for u in urls if not u.scheme and not u.netloc and u.path}
-        for res in resources - reached:
-            if resolved_resources[res] in linked:
-                hit = True
-            else:
-                rel_str = Path(os.path.relpath(res, doc.parent)).as_posix()
-                if rel_str not in doc_text:
-                    hit = False
-                else:
-                    pat = rf"(?<![A-Za-z0-9_.+\-/])(?:\./)?{re.escape(rel_str)}(?![A-Za-z0-9_.+\-/])"
-                    hit = bool(re.search(pat, doc_text))
-            if hit:
-                reached.add(res)
-                if res in texts and res.suffix == ".md" and "templates" not in res.relative_to(skill.parent).parts[:-1]:
-                    pending.append(res)
-    return reached
 
 
 def _guides(directory: Path) -> list[Path]:
@@ -210,11 +163,11 @@ def _guide_findings(
     entry_errors: list[str],
 ) -> list[str]:
     findings: list[str] = list(entry_errors)
-    rel_skill, names = _relative(root, skill), set()
+    rel_skill, names = relative_posix(root, skill), set()
     for path, meta in entries:
         if meta is None:
             continue
-        rel, name = _relative(root, path), path.parent.name if path.name == "GUIDE.md" else path.stem
+        rel, name = relative_posix(root, path), path.parent.name if path.name == "GUIDE.md" else path.stem
         if NAME_PATTERN.fullmatch(name) is None or len(name) > MAX_NAME:
             findings.append(f"{rel}: invalid guide name")
         if set(meta) != {"name", "description"}:
@@ -240,143 +193,6 @@ def _guide_findings(
         hint = "stale guide index; run mise run format:skills" if has_start and has_end else _MISSING_GUIDE
         findings.append(f"{rel_skill}: {hint}")
     return findings
-
-
-def _script_findings(rel: str, path: Path, text: str) -> list[str]:
-    """Enforce Python 3.10+ portability and bytecode hygiene on bundled stdlib scripts."""
-    findings: list[str] = []
-    try:
-        tree = ast.parse(text, filename=rel, feature_version=_SCRIPT_MIN_PY)
-    except SyntaxError as error:
-        return [f"{rel}: requires Python >3.10 syntax (line {error.lineno}): {error.msg}"]
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            fn = node.func
-            name = fn.attr if isinstance(fn, ast.Attribute) else fn.id if isinstance(fn, ast.Name) else ""
-            if name == "ArgumentParser" and any(kw.arg == "suggest_on_error" for kw in node.keywords):
-                findings.append(
-                    f"{rel}: avoid ArgumentParser(suggest_on_error=True) directly; guard via hasattr(parser, 'suggest_on_error') for Python 3.10+ portability"
-                )
-    siblings = {p.stem for p in path.parent.glob("*.py") if p != path and p.stem != "__init__"}
-    if not siblings:
-        return findings
-    bytecode_disabled_line: int | None = None
-    sibling_import_lines = [
-        node.lineno
-        for node in ast.walk(tree)
-        if (isinstance(node, ast.Import) and any(alias.name.split(".", 1)[0] in siblings for alias in node.names))
-        or (isinstance(node, ast.ImportFrom) and node.module and node.module.split(".", 1)[0] in siblings)
-    ]
-    sibling_import_line = min(sibling_import_lines, default=None)
-    for stmt in tree.body:
-        if isinstance(stmt, ast.Assign):
-            for tgt in stmt.targets:
-                if (
-                    isinstance(tgt, ast.Attribute)
-                    and isinstance(tgt.value, ast.Name)
-                    and tgt.value.id == "sys"
-                    and tgt.attr == "dont_write_bytecode"
-                    and isinstance(stmt.value, ast.Constant)
-                    and stmt.value.value is True
-                ):
-                    bytecode_disabled_line = bytecode_disabled_line or stmt.lineno
-    if sibling_import_line is not None and (
-        bytecode_disabled_line is None or bytecode_disabled_line > sibling_import_line
-    ):
-        findings.append(f"{rel}: set sys.dont_write_bytecode = True before importing sibling scripts")
-    return findings
-
-
-def _supagent_names(root: Path) -> set[str] | None:
-    found: set[str] = set()
-    has_dir = False
-    for rel in ("dot_agents/supagents", ".agents/supagents"):
-        d = root / rel
-        if d.is_dir():
-            has_dir = True
-            found.update(p.stem for p in d.glob("fmind-review-*.md") if p.is_file())
-    return found if has_dir else None
-
-
-def _supagent_ref_findings(rel: str, text: str, valid_supagents: set[str] | None) -> list[str]:
-    if valid_supagents is None:
-        return []
-    unknown = sorted({m.group(0) for m in _SUPAGENT_REF.finditer(text) if m.group(0) not in valid_supagents})
-    return [f"{rel}: unknown reviewer supagent reference {name!r}" for name in unknown]
-
-
-def _resource_findings(
-    root: Path,
-    skill: Path,
-    *,
-    skill_body: str,
-    skill_targets: tuple[str, ...],
-    guide_paths: set[Path],
-    valid_supagents: set[str] | None = None,
-) -> list[str]:
-    directory, rel_skill = skill.parent, _relative(root, skill)
-    texts = {skill: skill_body}
-    resources, findings = set(), []
-    for path in sorted(directory.rglob("*")):
-        if path == skill or path.name == "__pycache__" or path.suffix in {".pyc", ".pyo"}:
-            continue
-        rel_pkg = path.relative_to(directory)
-        rendered, rel, parent_parts = rel_pkg.as_posix(), _relative(root, path), rel_pkg.parts[:-1]
-        try:
-            mode = path.stat(follow_symlinks=False).st_mode
-        except OSError as error:
-            findings.append(f"{rel}: cannot inspect resource: {error}")
-            continue
-        if stat.S_ISLNK(mode):
-            findings.append(f"{rel_skill}: symbolic link {rendered!r} is not allowed")
-        elif not stat.S_ISDIR(mode):
-            if (first := rel_pkg.parts[0]) not in RESOURCE_DIRECTORIES:
-                findings.append(f"{rel}: unsupported package path; use a standard resource directory")
-                continue
-            if not stat.S_ISREG(mode):
-                findings.append(f"{rel_skill}: non-regular resource {rendered!r} is not allowed")
-                continue
-            if path.name == "SKILL.md":
-                findings.append(f"{rel}: nested SKILL.md enters host discovery; use a guide instead")
-            if mode & 0o111 and "scripts" not in parent_parts:
-                findings.append(f"{rel_skill}: executable outside scripts/ at {rendered!r}")
-            resources.add(path)
-            if first != "assets":
-                text, read_errors = _read_utf8(path, rel, "cannot read resource")
-                findings.extend(read_errors)
-                if text is not None:
-                    is_ref = first == "references" and path.suffix == ".md" and "templates" not in parent_parts
-                    if is_ref:
-                        findings.extend(_supagent_ref_findings(rel, text, valid_supagents))
-                        if _TASK_GUIDES_HEADING.search(text):
-                            findings.append(
-                                f"{rel}: reserve '## Task guides' for synced SKILL.md indexes; use '## References'"
-                            )
-                        if path not in guide_paths:
-                            if text.startswith(("---\n", "---\r\n")):
-                                findings.append(
-                                    f"{rel}: supporting reference must not include YAML frontmatter; "
-                                    "index it as a guide or remove frontmatter"
-                                )
-                            findings.extend(_token_errors(rel, text))
-                    elif "scripts" in parent_parts and "templates" not in parent_parts and path.suffix == ".py":
-                        findings.extend(_script_findings(rel, path, text))
-                    texts[path] = text
-    unreachable = sorted(
-        resources - _reachable_resources(skill, texts, resources, cached_targets={skill: skill_targets})
-    )
-    findings.extend(f"{_relative(root, p)}: resource is not reachable from SKILL.md" for p in unreachable)
-    return findings
-
-
-def _document_targets(content: str) -> tuple[str, ...]:
-    return tuple(
-        val
-        for token in MARKDOWN.parse(content)
-        for cand in (token, *(token.children or ()))
-        if (attr := "href" if cand.type == "link_open" else "src" if cand.type == "image" else "")
-        and isinstance(val := cand.attrGet(attr), str)
-    )
 
 
 def _parse_iso_date(value: Any) -> date | None:
@@ -409,8 +225,7 @@ def _metadata_findings(relative: str, metadata: Any, *, expected_dir: str | None
     dates: dict[str, date] = {}
     for field in ("created", "updated"):
         if field not in bad:
-            parsed = _parse_iso_date(metadata.get(field))
-            if parsed is None:
+            if (parsed := _parse_iso_date(metadata.get(field))) is None:
                 findings.append(f"{relative}: metadata.{field} must be a valid YYYY-MM-DD date")
             else:
                 dates[field] = parsed
@@ -422,7 +237,7 @@ def _metadata_findings(relative: str, metadata: Any, *, expected_dir: str | None
 
 
 def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[str] | None = None) -> list[str]:
-    rel = _relative(root, path)
+    rel = relative_posix(root, path)
     meta, body, findings = _frontmatter(path, root)
     if meta is None:
         return findings
@@ -439,13 +254,14 @@ def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[s
         findings.append(f"{rel}: description must contain 1-{MAX_DESCRIPTION} characters")
     if meta.get("license") != "MIT":
         findings.append(f"{rel}: license must be MIT")
-    findings.extend(_metadata_findings(rel, meta.get("metadata"), expected_dir=_relative(root, path.parent)))
-    findings.extend(_supagent_ref_findings(rel, body, valid_supagents))
-    targets = _document_targets(body)
+    findings.extend(_metadata_findings(rel, meta.get("metadata"), expected_dir=relative_posix(root, path.parent)))
+    findings.extend(bullet_density_findings(rel, body))
+    findings.extend(supagent_ref_findings(rel, body, valid_supagents))
+    targets = document_targets(body)
     entries, entry_errors = _guide_entries(path.parent, root)
     findings.extend(_guide_findings(root, path, body, targets=targets, entries=entries, entry_errors=entry_errors))
     findings.extend(
-        _resource_findings(
+        resource_findings(
             root,
             path,
             skill_body=body,
@@ -460,9 +276,15 @@ def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[s
 def _repository_check(root: Path) -> tuple[list[str], int]:
     root = root.resolve()
     discovered, findings = _discover_skills(root)
-    valid_supagents = _supagent_names(root)
+    valid_supagents = supagent_names(root)
     for name, path in sorted(discovered):
         findings.extend(_skill_findings(root, name, path, valid_supagents=valid_supagents))
+    for agents_rel in ("AGENTS.md", "dot_agents/AGENTS.md"):
+        if (agents_path := root / agents_rel).is_file():
+            agents_text, read_errors = read_utf8(agents_path, agents_rel)
+            findings.extend(read_errors)
+            if agents_text is not None:
+                findings.extend(bullet_density_findings(agents_rel, agents_text))
     try:
         context = cb.context_report(root, source=root)
         for scope, b in context["budgets"].items():
@@ -474,15 +296,16 @@ def _repository_check(root: Path) -> tuple[list[str], int]:
                 head = f"{scope} subagent discovery contains {b['estimated_tokens']} estimated tokens"
                 findings.append(f"{head}; must be below {cb.SUBAGENT_TOKEN_LIMIT}; {_BUDGET_HINT}")
         for item in context["duplicates"]:
-            paths = ", ".join(_relative(root, Path(p)) for p in item["paths"])
+            paths = ", ".join(relative_posix(root, Path(p)) for p in item["paths"])
             findings.append(f"agent context: duplicate skill name {item['name']!r} in {paths}; {cb.DUPLICATE_GUIDANCE}")
         for item in context["duplicate_subagents"]:
-            paths = ", ".join(_relative(root, Path(p)) for p in item["paths"])
+            paths = ", ".join(relative_posix(root, Path(p)) for p in item["paths"])
             findings.append(
                 f"agent context: duplicate subagent name {item['name']!r} in {paths}; {cb.DUPLICATE_SUBAGENT_GUIDANCE}"
             )
     except DotError as error:
         findings.append(f"agent context: {error}")
+    findings.extend(starter_template_findings(root))
     return sorted(set(findings)), len(discovered)
 
 
@@ -493,25 +316,27 @@ def repository_findings(root: Path) -> list[str]:
 
 def _sync_guides(root: Path) -> int:
     discovered, errors = _discover_skills(root)
-    updates: list[tuple[Path, str, int]] = []
+    updates: list[tuple[Path, str, int, str]] = []
     for _, path in discovered:
         try:
             text, mode = path.read_text(encoding="utf-8"), stat.S_IMODE(path.lstat().st_mode)
         except (OSError, UnicodeDecodeError) as error:
-            errors.append(f"{_relative(root, path)}: cannot read UTF-8 text ({error.__class__.__name__})")
+            errors.append(f"{relative_posix(root, path)}: cannot read UTF-8 text ({error.__class__.__name__})")
             continue
         if _bad_markers(text):
-            errors.append(f"{_relative(root, path)}: malformed or inverted {GUIDE_START} / {GUIDE_END} markers")
+            errors.append(f"{relative_posix(root, path)}: malformed or inverted {GUIDE_START} / {GUIDE_END} markers")
         elif GUIDE_START in text:
             before, index = len(errors), _guide_index(path.parent, root, errors)
             new = text.split(GUIDE_START, 1)[0] + index + text.split(GUIDE_END, 1)[1]
             if len(errors) == before and new != text:
-                updates.append((path, new, mode))
-    for path, updated, mode in () if errors else updates:
+                updates.append((path, new, mode, relative_posix(root, path)))
+    starter_updates, starter_errors = plan_starter_sync(root)
+    errors.extend(starter_errors)
+    for path, updated, mode, rel in () if errors else (*updates, *starter_updates):
         try:
             write_atomic_file(path, updated.encode("utf-8"), mode=mode)
         except OSError as error:
-            errors.append(f"{_relative(root, path)}: cannot write index ({error})")
+            errors.append(f"{rel}: cannot write synced file ({error})")
             break
     if errors:
         sys.stderr.write("\n".join(errors) + "\n")
@@ -521,7 +346,9 @@ def _sync_guides(root: Path) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, suggest_on_error=True)
-    parser.add_argument("--sync", action="store_true", help="refresh marked guide indexes from guide metadata")
+    parser.add_argument(
+        "--sync", action="store_true", help="refresh marked guide indexes and shared repo-core starter blocks"
+    )
     if parser.parse_args().sync:
         return _sync_guides(ROOT)
     findings, count = _repository_check(ROOT)

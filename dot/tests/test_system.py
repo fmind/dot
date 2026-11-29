@@ -26,7 +26,7 @@ def _setup_healthy_agents(tmp_path: Path) -> Path:
     (shared / "s").mkdir(parents=True, exist_ok=True)
     (shared / "s/SKILL.md").write_text("---\nname: s\ndescription: s\nlicense: MIT\n---\n", encoding="utf-8")
     (tmp_path / ".agents/AGENTS.md").write_text("# P\n", encoding="utf-8")
-    for persona_path, skills_path in system_module._AGENT_HOSTS.values():  # noqa: SLF001
+    for persona_path, skills_path in system_module._AGENT_HOSTS.values():
         pp = system_module.expand_path(persona_path)
         pp.parent.mkdir(parents=True, exist_ok=True)
         if not pp.exists() and not pp.is_symlink():
@@ -36,7 +36,7 @@ def _setup_healthy_agents(tmp_path: Path) -> Path:
             sp.parent.mkdir(parents=True, exist_ok=True)
             if not sp.exists() and not sp.is_symlink():
                 sp.symlink_to(shared)
-    for rev_dir, rev_glob in system_module._AGENT_REVIEWERS.values():  # noqa: SLF001
+    for rev_dir, rev_glob in system_module._AGENT_REVIEWERS.values():
         rd = system_module.expand_path(rev_dir)
         rd.mkdir(parents=True, exist_ok=True)
         (rd / rev_glob.replace("*", "code")).write_text("---\nname: fmind-review-code\n---\n", encoding="utf-8")
@@ -85,39 +85,39 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
     assert sec["install"][0]["condition"] == "stale"
 
     (src / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
-    assert system_module._install_results(st)[0].status == "pass"  # noqa: SLF001
+    assert system_module._install_results(st)[0].status == "pass"
 
     # _inspect_secret edge cases
     secret_file = tmp_path / "sec"
     secret_file.write_text("k", encoding="utf-8")
     secret_file.chmod(0o644)
-    assert system_module._inspect_secret(str(secret_file), fix=False).status == "fail"  # noqa: SLF001
+    assert system_module._inspect_secret(str(secret_file), fix=False).status == "fail"
     secret_file.chmod(0o600)
-    assert system_module._inspect_secret(str(secret_file), fix=False).status == "pass"  # noqa: SLF001
+    assert system_module._inspect_secret(str(secret_file), fix=False).status == "pass"
     with monkeypatch.context() as mp:
         mp.setattr(os, "getuid", lambda: 99999)
-        assert "not owned" in system_module._inspect_secret(str(secret_file), fix=False).details  # noqa: SLF001
+        assert "not owned" in system_module._inspect_secret(str(secret_file), fix=False).details
     with monkeypatch.context() as mp:
         mp.setattr(Path, "lstat", lambda _self: (_ for _ in ()).throw(PermissionError("denied")))
-        assert "unable to inspect" in system_module._inspect_secret(str(secret_file), fix=False).details  # noqa: SLF001
+        assert "unable to inspect" in system_module._inspect_secret(str(secret_file), fix=False).details
     secret_file.chmod(0o644)
     with monkeypatch.context() as mp:
         mp.setattr(os, "fchmod", lambda *_a: (_ for _ in ()).throw(PermissionError("ro")))
-        assert "repair failed" in system_module._inspect_secret(str(secret_file), fix=True).details  # noqa: SLF001
+        assert "repair failed" in system_module._inspect_secret(str(secret_file), fix=True).details
     fchmod_calls: list[int] = []
     with monkeypatch.context() as mp:
         mp.setattr(os, "fstat", lambda _fd: SimpleNamespace(st_mode=0o040755, st_uid=os.getuid()))
         mp.setattr(os, "fchmod", lambda fd, _m: fchmod_calls.append(fd))
-        assert "not a regular file" in system_module._inspect_secret(str(secret_file), fix=True).details  # noqa: SLF001
+        assert "not a regular file" in system_module._inspect_secret(str(secret_file), fix=True).details
         assert fchmod_calls == []
     with monkeypatch.context() as mp:
         mp.setattr(os, "fstat", lambda _fd: SimpleNamespace(st_mode=0o100644, st_uid=99999))
         mp.setattr(os, "fchmod", lambda fd, _m: fchmod_calls.append(fd))
-        assert "not owned" in system_module._inspect_secret(str(secret_file), fix=True).details  # noqa: SLF001
+        assert "not owned" in system_module._inspect_secret(str(secret_file), fix=True).details
         assert fchmod_calls == []
     if os.geteuid() != 0:
         secret_file.chmod(0o244)
-        repaired = system_module._inspect_secret(str(secret_file), fix=True)  # noqa: SLF001
+        repaired = system_module._inspect_secret(str(secret_file), fix=True)
         assert repaired.status == "pass"
         assert secret_file.stat().st_mode & 0o777 == 0o600
 
@@ -127,26 +127,26 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
         run=lambda cmd, *_a: (_ for _ in ()).throw(CommandTimeoutError("t") if cmd[0] == "docker" else OSError("io")),
     )
     st_err = make_state(err_runner)
-    assert system_module._probe(st_err, ["gh"]) == "failed"  # noqa: SLF001
-    assert system_module._docker_results(st_err)[0].status == "fail"  # noqa: SLF001
+    assert system_module._probe(st_err, ["gh"]) == "failed"
+    assert system_module._docker_results(st_err)[0].status == "fail"
 
     # _install_results branches
     st_chez_bad = make_state(ScriptedRunner({"chezmoi"}, run=lambda *_a: CommandResult("", "err", 1)))
-    assert system_module._install_results(st_chez_bad)[0].status == "warn"  # noqa: SLF001
+    assert system_module._install_results(st_chez_bad)[0].status == "warn"
     non_dot = tmp_path / "non_dot"
     non_dot.mkdir()
     st_nondot = make_state(ScriptedRunner({"chezmoi"}, run=lambda *_a: CommandResult(str(non_dot), "", 0)))
-    assert system_module._install_results(st_nondot)[0].status == "skip"  # noqa: SLF001
+    assert system_module._install_results(st_nondot)[0].status == "skip"
     src_dot = tmp_path / "src_dot"
     (src_dot / "dot/src/fmind_dot").mkdir(parents=True)
     (src_dot / "dot/pyproject.toml").write_text("[bad toml", encoding="utf-8")
     st_srcdot = make_state(ScriptedRunner({"chezmoi"}, run=lambda *_a: CommandResult(str(src_dot), "", 0)))
     with monkeypatch.context() as mp:
         mp.setattr(system_module, "PACKAGE_DIRECTORY", src_dot / "dot/src/fmind_dot")
-        assert "source checkout" in system_module._install_results(st_srcdot)[0].details  # noqa: SLF001
+        assert "source checkout" in system_module._install_results(st_srcdot)[0].details
     with monkeypatch.context() as mp:
         mp.setattr(system_module, "PACKAGE_DIRECTORY", tmp_path / "site/fmind_dot")
-        assert system_module._install_results(st_srcdot)[0].status == "fail"  # noqa: SLF001
+        assert system_module._install_results(st_srcdot)[0].status == "fail"
 
 
 def test_available_memory_bytes_and_headroom_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -206,7 +206,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     assert {a["name"] for a in sec["agents"]} == {"agy", "copilot"}
     assert all(a["status"] == "pass" for a in sec["agents"])
 
-    copilot_persona = system_module.expand_path(system_module._AGENT_HOSTS["copilot"][0])  # noqa: SLF001
+    copilot_persona = system_module.expand_path(system_module._AGENT_HOSTS["copilot"][0])
     copilot_persona.unlink()
     broken_agents = {a["name"]: a for a in doctor_sections(run_doctor(st, fix=False))["agents"]}
     assert broken_agents["copilot"]["status"] == "fail"
@@ -214,7 +214,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     assert broken_agents["agy"]["status"] == "pass"
     copilot_persona.symlink_to(tmp_path / ".agents/AGENTS.md")
 
-    copilot_rev = system_module.expand_path(system_module._AGENT_REVIEWERS["copilot"][0])  # noqa: SLF001
+    copilot_rev = system_module.expand_path(system_module._AGENT_REVIEWERS["copilot"][0])
     sample_rev = copilot_rev / "fmind-review-code.agent.md"
     sample_rev.unlink()
     missing_rev = {a["name"]: a for a in doctor_sections(run_doctor(st, fix=False))["agents"]}
@@ -223,7 +223,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     assert "reviewers" in missing_rev["copilot"]["details"]
     sample_rev.write_text("---\nname: fmind-review-code\n---\n", encoding="utf-8")
 
-    # Multi-tenant agy isolation: global skills.json/plugins.json external paths, fail-closed parsing, and hooks.json hardening.
+    # Multi-tenant agy isolation: global manifest external paths, fail-closed parsing, and hooks.json hardening.
     skills_json = tmp_path / ".gemini/config/skills.json"
     for payload in (
         {"directories": [{"path": "~/client-secret/skills"}]},
@@ -250,11 +250,11 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
         json.dumps({"entries": [{"path": "~/.agents/skills", "exclude": ["unused"]}]}), encoding="utf-8"
     )
     skills_json.chmod(0o600)
-    assert system_module._inspect_agent("agy").status == "pass"  # noqa: SLF001
+    assert system_module._inspect_agent("agy").status == "pass"
 
     skills_json.write_bytes(b"\xff\xfeinvalid-utf8")
     skills_json.chmod(0o600)
-    bad_utf8 = system_module._inspect_agent("agy")  # noqa: SLF001
+    bad_utf8 = system_module._inspect_agent("agy")
     assert bad_utf8.status == "warn"
     assert "unreadable or invalid JSON" in bad_utf8.details
 
@@ -263,7 +263,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     symlink_target.chmod(0o644)
     skills_json.unlink()
     skills_json.symlink_to(symlink_target)
-    sym_warn = system_module._inspect_agent("agy")  # noqa: SLF001
+    sym_warn = system_module._inspect_agent("agy")
     assert sym_warn.status == "warn"
     assert "unreadable or symlink" in sym_warn.details
     skills_json.unlink()
@@ -271,7 +271,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     plugins_json = tmp_path / ".gemini/config/plugins.json"
     plugins_json.write_text(json.dumps({"entries": [{"path": "~/client-secret/plugins"}]}), encoding="utf-8")
     plugins_json.chmod(0o600)
-    plugin_leak = system_module._inspect_agent("agy")  # noqa: SLF001
+    plugin_leak = system_module._inspect_agent("agy")
     assert plugin_leak.status == "warn"
     assert "plugins.json registers 1 external path(s)" in plugin_leak.details
     assert "client-secret" not in plugin_leak.details
@@ -281,7 +281,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
         manifest = tmp_path / ".gemini/config" / manifest_name
         manifest.write_text(json.dumps({"entries": [{"path": f"~/client-secret/{kind}"}]}), encoding="utf-8")
         manifest.chmod(0o600)
-        leak = system_module._inspect_agent("agy")  # noqa: SLF001
+        leak = system_module._inspect_agent("agy")
         assert leak.status == "warn"
         assert leak.condition == "insecure"
         assert f"{manifest_name} registers 1 external path(s)" in leak.details
@@ -316,11 +316,11 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
         encoding="utf-8",
     )
     hooks_json.chmod(0o600)
-    assert system_module._inspect_agent("agy").status == "pass"  # noqa: SLF001
+    assert system_module._inspect_agent("agy").status == "pass"
 
     hook_script.chmod(0o777)
     hooks_json.chmod(0o644)
-    bad_hook = system_module._inspect_agent("agy")  # noqa: SLF001
+    bad_hook = system_module._inspect_agent("agy")
     assert bad_hook.status == "warn"
     assert "permissions too open" in bad_hook.details
     assert "6 invalid, relative, missing, or writable" in bad_hook.details
@@ -338,8 +338,10 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     script_in_nested.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
     script_in_nested.chmod(0o755)
     uid = os.getuid()
-    assert system_module._is_safe_path(str(script_in_writable), uid) is False  # noqa: SLF001
-    assert system_module._is_safe_path(str(script_in_nested), uid) is False  # noqa: SLF001
+    from fmind_dot import agy_isolation
+
+    assert agy_isolation._is_safe_path(str(script_in_writable), uid) is False
+    assert agy_isolation._is_safe_path(str(script_in_nested), uid) is False
 
     bypass_cmds: list[object] = [
         "./relative-hook.sh",
@@ -395,7 +397,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
         encoding="utf-8",
     )
     hooks_json.chmod(0o600)
-    rel_hook = system_module._inspect_agent("agy")  # noqa: SLF001
+    rel_hook = system_module._inspect_agent("agy")
     assert rel_hook.status == "warn"
     assert f"{len(bypass_cmds)} invalid, relative, missing, or writable" in rel_hook.details
     hooks_json.unlink()
@@ -459,13 +461,13 @@ def test_doctor_deep_auth_and_workspace_project_mismatch(tmp_path: Path, monkeyp
         ScriptedRunner({"gws"}, run=lambda *_a: CommandResult(mismatch_status, "", 0)),
         cfg_ws,
     )
-    gws_res = next(r for r in system_module._auth_results(st_ws_mismatch) if r.name == "gws")  # noqa: SLF001
+    gws_res = next(r for r in system_module._auth_results(st_ws_mismatch) if r.name == "gws")
     assert gws_res.status == "fail"
     assert "other-proj" in gws_res.details
 
     with monkeypatch.context() as mp:
         mp.setenv("GWS_PROJECT", "BAD")
-        gws_bad_proj = next(r for r in system_module._auth_results(st_ws_mismatch) if r.name == "gws")  # noqa: SLF001
+        gws_bad_proj = next(r for r in system_module._auth_results(st_ws_mismatch) if r.name == "gws")
         assert gws_bad_proj.status == "fail"
         assert "PROJECT" in gws_bad_proj.details
 
@@ -476,16 +478,16 @@ def test_doctor_deep_auth_and_workspace_project_mismatch(tmp_path: Path, monkeyp
     monkeypatch.setattr(system_module, "github_ready", lambda *_a, **_kw: False)
     monkeypatch.setattr(system_module, "gcloud_ready", lambda *_a, **_kw: (_ for _ in ()).throw(DotError("boom")))
     monkeypatch.setattr(system_module, "adc_ready", lambda *_a, **_kw: True)
-    auth_map = {r.name: r.status for r in system_module._auth_results(st_auth_fail)}  # noqa: SLF001
+    auth_map = {r.name: r.status for r in system_module._auth_results(st_auth_fail)}
     assert auth_map == {"gh": "fail", "gcloud": "fail", "gcloud-adc": "pass", "gws": "skip"}
 
     monkeypatch.setattr(system_module, "github_ready", lambda *_a, **_kw: True)
     monkeypatch.setattr(system_module, "github_token_plaintext", lambda _e: False)
-    assert next(r for r in system_module._auth_results(st_auth_fail) if r.name == "gh").status == "pass"  # noqa: SLF001
+    assert next(r for r in system_module._auth_results(st_auth_fail) if r.name == "gh").status == "pass"
 
     monkeypatch.setattr(system_module, "github_token_plaintext", lambda _e: True)
     monkeypatch.setattr(system_module, "github_plaintext_headless_ok", lambda _e: True)
-    gh_headless = next(r for r in system_module._auth_results(st_auth_fail) if r.name == "gh")  # noqa: SLF001
+    gh_headless = next(r for r in system_module._auth_results(st_auth_fail) if r.name == "gh")
     assert gh_headless.status == "pass"
     assert "headless" in gh_headless.details
 
@@ -496,8 +498,8 @@ def test_doctor_quiet_and_headroom_modes(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(system_module, "DOCTOR_SECRETS", ())
     _setup_healthy_agents(tmp_path)
 
-    assert system_module._inspect_agent("agy").status == "pass"  # noqa: SLF001
-    assert system_module._inspect_agent("copilot").status == "pass"  # noqa: SLF001
+    assert system_module._inspect_agent("agy").status == "pass"
+    assert system_module._inspect_agent("copilot").status == "pass"
 
     def doc_run(cmd: list[str], *_a: object) -> CommandResult:
         return CommandResult("", "err", 1) if Path(cmd[0]).name == "broken" else CommandResult("ok\n", "", 0)

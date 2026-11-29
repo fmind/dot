@@ -60,21 +60,19 @@ def test_completion_packages_env_mise_shims_and_cli_main(
                 return mise_bin
             return super().which(command)
 
+    exact = {
+        ("mise", "which", "rg"): CommandResult("", "rg is not currently active", 1),
+        ("mise", "which", "fd"): CommandResult("", "unexpected", 1),
+        ("mise", "which", "bat"): CommandResult("/opt/bat\n", "", 0),
+        ("mise", "where", "--", "lsd"): CommandResult(f"{lsd_dir}\n", "", 0),
+        ("mise", "where", "--", "zoxide"): CommandResult("relative/path\n", "", 0),
+        ("mise", "where", "--", "yazi"): CommandResult(f"{yazi_dir}\n", "", 0),
+        ("mise", "where", "--", "ya"): CommandResult(f"{ya_dir}\n", "", 0),
+    }
+
     def handle_run(cmd: list[str], *_a: object) -> CommandResult:
-        if cmd == ["mise", "which", "rg"]:
-            return CommandResult("", "rg is not currently active", 1)
-        if cmd == ["mise", "which", "fd"]:
-            return CommandResult("", "unexpected", 1)
-        if cmd == ["mise", "which", "bat"]:
-            return CommandResult("/opt/bat\n", "", 0)
-        if cmd == ["mise", "where", "--", "lsd"]:
-            return CommandResult(f"{lsd_dir}\n", "", 0)
-        if cmd == ["mise", "where", "--", "zoxide"]:
-            return CommandResult("relative/path\n", "", 0)
-        if cmd == ["mise", "where", "--", "yazi"]:
-            return CommandResult(f"{yazi_dir}\n", "", 0)
-        if cmd == ["mise", "where", "--", "ya"]:
-            return CommandResult(f"{ya_dir}\n", "", 0)
+        if (hit := exact.get(tuple(cmd))) is not None:
+            return hit
         if cmd[0] == "uv":
             return CommandResult("   \n", "", 0)
         if cmd[0] == "gh":
@@ -86,7 +84,7 @@ def test_completion_packages_env_mise_shims_and_cli_main(
         "COMPLETION_TOOLS",
         ("rg", "fd", "bat", "lsd", "zoxide", "yazi", "ya", "hf", "git-lfs", "uv", "gh", "lazygit"),
     )
-    monkeypatch.setitem(completions_module._COMPLETION_PACKAGES, "ya", "ya")  # noqa: SLF001
+    monkeypatch.setitem(completions_module._COMPLETION_PACKAGES, "ya", "ya")
     runner = ShimRunner(
         {"fish", "env", "lsd", "zoxide", "yazi", "ya", "hf", "git-lfs", "uv", "gh", "lazygit"}, run=handle_run
     )
@@ -98,9 +96,9 @@ def test_completion_packages_env_mise_shims_and_cli_main(
     assert "bat:" not in message
     assert ["bat", "--completion", "fish"] in runner.calls
     assert ["lazygit", "completion", "fish"] in runner.calls
-    assert "lazygit" in completions_module._PLAIN_COMPLETIONS  # noqa: SLF001
-    assert "lazygit" not in completions_module._COMPLETION_COMMANDS  # noqa: SLF001
-    assert completions_module._COMPLETION_COMMANDS["decision"] == ("decision", "--completion", "fish")  # noqa: SLF001
+    assert "lazygit" in completions_module._PLAIN_COMPLETIONS
+    assert "lazygit" not in completions_module._COMPLETION_COMMANDS
+    assert completions_module._COMPLETION_COMMANDS["decision"] == ("decision", "--completion", "fish")
     assert "lsd:" not in message
     assert ["env", "_HF_COMPLETE=fish_source", "hf"] in runner.calls
     assert "hf:" not in message
@@ -189,7 +187,7 @@ def test_completions_batched_mise_context(tmp_path: Path, monkeypatch: pytest.Mo
     assert fish_env["PATH"].startswith(str(active_bin))
 
     # _parse_install_paths handles malformed JSON, non-dict payloads, and inactive entries cleanly
-    parse_paths = completions_module._parse_install_paths  # noqa: SLF001
+    parse_paths = completions_module._parse_install_paths
     assert parse_paths("{not-json") == {}
     assert parse_paths("[]") == {}
     assert parse_paths(

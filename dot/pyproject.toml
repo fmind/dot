@@ -45,11 +45,6 @@ build-backend = "uv_build"
 [tool.ruff]
 extend = "../ruff.toml"
 
-[tool.ruff.lint.extend-per-file-ignores]
-"tests/test_contracts.py" = [
-  "SLF001", # access internal contract helpers under test
-]
-
 [tool.deptry]
 # deptry does not infer uv_build's src/ layout on `.`; dot_tasks/ is repo-only like tests/.
 extend_exclude = ["dot_tasks"]
@@ -80,7 +75,7 @@ patch = ["subprocess"]
 source = ["fmind_dot", "dot_tasks"]
 
 [tool.coverage.report]
-fail_under = 85
+# Prefer behavior tests and diff-cover over global coverage padding.
 show_missing = true
 skip_covered = true
 skip_empty = true

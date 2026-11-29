@@ -8,7 +8,7 @@ update_check = false
 keymap_cursor = { emacs = "steady-bar", vim_insert = "steady-bar", vim_normal = "steady-block" }
 
 [search]
-# Default to current-directory search; omit session-preload (Fish assigns a UUIDv4 session ID in plugins.fish).
+# Start in directory scope and omit session-preload to keep the filter cycle short.
 filters = ["directory", "workspace", "session", "host", "global"]
 
 [theme]

@@ -348,6 +348,35 @@ def test_multimodal_files_bracketed_paths_and_mime_override(tmp_path: Path) -> N
     ]
 
 
+def test_mime_detection_covers_overrides_stdlib_and_magic_bytes() -> None:
+    detect = mod["_detect_mime_type"]
+    expected = {
+        "clip.3gp": ("video", "video/3gpp"),
+        "sound.aiff": ("audio", "audio/aiff"),
+        "clip.avi": ("video", "video/avi"),
+        "tmpl.dotx": ("document", "application/vnd.openxmlformats-officedocument.wordprocessingml.template"),
+        "track.flac": ("audio", "audio/flac"),
+        "clip.flv": ("video", "video/x-flv"),
+        "photo.heic": ("image", "image/heic"),
+        "voice.m4a": ("audio", "audio/m4a"),
+        "note.md": ("text", "text/markdown"),
+        "clip.mov": ("video", "video/mov"),
+        "song.mp3": ("audio", "audio/mp3"),
+        "clip.mpg": ("video", "video/mpg"),
+        "voice.opus": ("audio", "audio/opus"),
+        "cfg.toml": ("text", "application/toml"),
+        "clip.wav": ("audio", "audio/wav"),
+        "photo.webp": ("image", "image/webp"),
+        "cfg.yaml": ("text", "application/yaml"),
+    }
+    for filename, want in expected.items():
+        assert detect(Path(filename), b"placeholder", None) == want, filename
+    assert detect(Path("blob.bin"), b"RIFF\x00\x00\x00\x00WEBP", None) == ("image", "image/webp")
+    assert detect(Path("blob.bin"), b"\x00\x00\x00\x18ftypheic", None) == ("image", "image/heic")
+    assert detect(Path("blob.bin"), b"\x00\x00\x00\x18ftypisom", None) == ("video", "video/mp4")
+    assert detect(Path("blob.bin"), b"ID3\x04\x00", None) == ("audio", "audio/mp3")
+
+
 def test_request_yaml_spec_and_questions_file(tmp_path: Path) -> None:
     doc = tmp_path / "policy.txt"
     doc.write_text("Customer requested deletion under GDPR.\n", encoding="utf-8")
@@ -421,6 +450,8 @@ def test_usage_errors_exit_2(tmp_path: Path) -> None:
         "input: hello\nquestions:\n  1:\n    type: noul\n    instructions: Ok?\n",
         encoding="utf-8",
     )
+    req_deep = tmp_path / "deep.yaml"
+    req_deep.write_text("a: " + "[" * 1500 + "]" * 1500, encoding="utf-8")
 
     cases: list[tuple[list[str], FakeStdin, str]] = [
         ([str(sample)], FakeStdin("", tty=True), "at least one question"),
@@ -437,6 +468,7 @@ def test_usage_errors_exit_2(tmp_path: Path) -> None:
         (["--yes-no", "A?", "--model", "", str(sample)], FakeStdin("", tty=True), "--model cannot be empty"),
         (["--yes-no", "A?", "--location", "  ", str(sample)], FakeStdin("", tty=True), "--location cannot be empty"),
         (["--request", str(req_bad_key)], FakeStdin("", tty=True), "non-empty string"),
+        (["--request", str(req_deep)], FakeStdin("", tty=True), "invalid JSON/YAML"),
         (["--mime-type", "text/plain", str(sample), str(sample), "--yes-no", "A?"], FakeStdin("", tty=True), "single"),
         (["--questions", "-", "--yes-no", "A?"], FakeStdin("{}", tty=False), "both --questions and input"),
         (["--yes-no", "A?", str(unknown_bin)], FakeStdin("", tty=True), "unrecognized binary"),

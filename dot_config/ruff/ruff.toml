@@ -18,6 +18,7 @@ select = [
   "B",
   "BLE",
   "C4",
+  "C90",
   "DTZ",
   "E",
   "F",
@@ -30,6 +31,8 @@ select = [
   "PGH",
   "PIE",
   "PLE",
+  "PLR0912",
+  "PLR0915",
   "PTH",
   "RET",
   "RSE",
@@ -39,4 +42,10 @@ select = [
   "UP",
   "W",
 ]
-ignore = ["E501", "S101"]
+ignore = [
+  "E501", # allow long URLs, strings, and inline templates
+  "S101", # allow asserts in scratch scripts and ad-hoc tests
+]
+
+[lint.mccabe]
+max-complexity = 12

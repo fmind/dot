@@ -22,7 +22,7 @@ import shutil
 import stat
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -41,8 +41,10 @@ MAX_INLINE_BYTES = 20 * 1024 * 1024
 _PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 _QUESTION_ID_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
+_STDLIB_MIMETYPES = mimetypes.MimeTypes(filenames=())
+
 _TEXT_MIME_TYPES: frozenset[str] = frozenset(
-    {
+    [
         "application/javascript",
         "application/json",
         "application/toml",
@@ -51,24 +53,13 @@ _TEXT_MIME_TYPES: frozenset[str] = frozenset(
         "application/x-yaml",
         "application/xml",
         "application/yaml",
-    }
+    ]
 )
-
 _IMAGE_MIME_TYPES: frozenset[str] = frozenset(
-    {
-        "image/bmp",
-        "image/gif",
-        "image/heic",
-        "image/heif",
-        "image/jpeg",
-        "image/png",
-        "image/tiff",
-        "image/webp",
-    }
+    ["image/bmp", "image/gif", "image/heic", "image/heif", "image/jpeg", "image/png", "image/tiff", "image/webp"]
 )
-
 _DOCUMENT_MIME_TYPES: frozenset[str] = frozenset(
-    {
+    [
         "application/msword",
         "application/pdf",
         "application/vnd.ms-excel",
@@ -81,11 +72,10 @@ _DOCUMENT_MIME_TYPES: frozenset[str] = frozenset(
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
         "text/csv",
-    }
+    ]
 )
-
 _AUDIO_MIME_TYPES: frozenset[str] = frozenset(
-    {
+    [
         "audio/aac",
         "audio/aiff",
         "audio/alaw",
@@ -99,11 +89,10 @@ _AUDIO_MIME_TYPES: frozenset[str] = frozenset(
         "audio/opus",
         "audio/wav",
         "audio/webm",
-    }
+    ]
 )
-
 _VIDEO_MIME_TYPES: frozenset[str] = frozenset(
-    {
+    [
         "video/3gpp",
         "video/avi",
         "video/mov",
@@ -113,64 +102,30 @@ _VIDEO_MIME_TYPES: frozenset[str] = frozenset(
         "video/webm",
         "video/wmv",
         "video/x-flv",
-    }
+    ]
 )
 
+# Extensions where stdlib mimetypes.MimeTypes(filenames=()) omits or disagrees with Gemini API MIME types.
 _EXTENSION_MIME_MAP: dict[str, str] = {
     ".3gp": "video/3gpp",
-    ".aac": "audio/aac",
-    ".aif": "audio/aiff",
-    ".aiff": "audio/aiff",
-    ".avi": "video/avi",
-    ".bmp": "image/bmp",
-    ".csv": "text/csv",
-    ".doc": "application/msword",
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
-    ".flac": "audio/flac",
     ".flv": "video/x-flv",
-    ".gif": "image/gif",
-    ".heic": "image/heic",
-    ".heif": "image/heif",
-    ".jpeg": "image/jpeg",
-    ".jpg": "image/jpeg",
-    ".json": "application/json",
     ".m4a": "audio/m4a",
-    ".md": "text/markdown",
-    ".mov": "video/mov",
     ".mp3": "audio/mp3",
-    ".mp4": "video/mp4",
-    ".mpeg": "video/mpeg",
     ".mpg": "video/mpg",
-    ".odp": "application/vnd.oasis.opendocument.presentation",
-    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
-    ".odt": "application/vnd.oasis.opendocument.text",
-    ".ogg": "audio/ogg",
     ".opus": "audio/opus",
-    ".pdf": "application/pdf",
-    ".png": "image/png",
-    ".ppt": "application/vnd.ms-powerpoint",
-    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ".tif": "image/tiff",
-    ".tiff": "image/tiff",
     ".toml": "application/toml",
-    ".txt": "text/plain",
-    ".wav": "audio/wav",
-    ".webm": "video/webm",
-    ".webp": "image/webp",
-    ".wmv": "video/wmv",
-    ".xls": "application/vnd.ms-excel",
-    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ".yaml": "application/yaml",
-    ".yml": "application/yaml",
 }
 
 _MIME_ALIASES: dict[str, str] = {
+    "audio/vnd.wave": "audio/wav",
+    "audio/x-aiff": "audio/aiff",
     "audio/x-flac": "audio/flac",
     "audio/x-m4a": "audio/m4a",
     "audio/x-wav": "audio/wav",
     "image/jpg": "image/jpeg",
     "video/quicktime": "video/mov",
+    "video/vnd.avi": "video/avi",
     "video/x-ms-wmv": "video/wmv",
     "video/x-msvideo": "video/avi",
 }
@@ -321,11 +276,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print a compact human-readable summary instead of JSON.",
     )
     parser.add_argument(
-        "--no-color",
-        action="store_true",
-        help="Disable ANSI color output.",
-    )
-    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -361,7 +311,6 @@ complete -c decision -s l -l location -x -a 'global' -d 'GCP Agent Platform loca
 complete -c decision -l timeout -x -d 'Request timeout in seconds'
 complete -c decision -l retries -x -d 'Max retries on transient 429/503/504 errors'
 complete -c decision -l text -d 'Print compact human-readable summary instead of JSON'
-complete -c decision -l no-color -d 'Disable ANSI color output'
 complete -c decision -s v -l verbose -d 'Print redacted progress details to stderr'
 complete -c decision -l completion -x -a 'fish' -d 'Print shell completion script and exit'
 complete -c decision -s V -l version -d 'Show version and exit'
@@ -373,46 +322,40 @@ def _normalize_mime_type(mime_type: str) -> str:
     return _MIME_ALIASES.get(cleaned, cleaned)
 
 
+_MAGIC_PREFIXES: tuple[tuple[bytes | tuple[bytes, ...], str], ...] = (
+    (b"%PDF-", "application/pdf"),
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    ((b"GIF87a", b"GIF89a"), "image/gif"),
+    (b"BM", "image/bmp"),
+    ((b"II*\x00", b"MM\x00*"), "image/tiff"),
+    (b"fLaC", "audio/flac"),
+    (b"OggS", "audio/ogg"),
+    (b"\x1a\x45\xdf\xa3", "video/webm"),
+)
+_RIFF_MIMES: dict[bytes, str] = {b"WEBP": "image/webp", b"WAVE": "audio/wav", b"AVI ": "video/avi"}
+_FTYP_MIMES: dict[bytes, str] = {
+    b"heic": "image/heic",
+    b"heix": "image/heic",
+    b"hevc": "image/heic",
+    b"hevx": "image/heic",
+    b"mif1": "image/heif",
+    b"msf1": "image/heif",
+    b"M4A ": "audio/m4a",
+    b"qt  ": "video/mov",
+}
+
+
 def _sniff_magic_mime(data: bytes) -> str | None:
-    if data.startswith(b"%PDF-"):
-        return "application/pdf"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "image/gif"
-    if data.startswith(b"BM"):
-        return "image/bmp"
-    if data.startswith((b"II*\x00", b"MM\x00*")):
-        return "image/tiff"
+    for prefix, mime in _MAGIC_PREFIXES:
+        if data.startswith(prefix):
+            return mime
     if len(data) >= 12 and data[:4] == b"RIFF":
-        tag = data[8:12]
-        if tag == b"WEBP":
-            return "image/webp"
-        if tag == b"WAVE":
-            return "audio/wav"
-        if tag == b"AVI ":
-            return "video/avi"
-    if data.startswith(b"fLaC"):
-        return "audio/flac"
-    if data.startswith(b"OggS"):
-        return "audio/ogg"
+        return _RIFF_MIMES.get(data[8:12])
     if data.startswith(b"ID3") or (len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0):
         return "audio/mp3"
-    if data.startswith(b"\x1a\x45\xdf\xa3"):
-        return "video/webm"
     if len(data) >= 12 and data[4:8] == b"ftyp":
-        brand = data[8:12]
-        if brand in {b"heic", b"heix", b"hevc", b"hevx"}:
-            return "image/heic"
-        if brand in {b"mif1", b"msf1"}:
-            return "image/heif"
-        if brand == b"M4A ":
-            return "audio/m4a"
-        if brand == b"qt  ":
-            return "video/mov"
-        return "video/mp4"
+        return _FTYP_MIMES.get(data[8:12], "video/mp4")
     return None
 
 
@@ -439,24 +382,16 @@ def _detect_mime_type(path: Path, data: bytes, override: str | None) -> tuple[Mo
             raise UsageError(f"unsupported --mime-type {override!r}")
         return modality, normalized
 
-    ext_mime = _EXTENSION_MIME_MAP.get(path.suffix.lower())
-    if ext_mime is not None:
-        modality = _classify_mime(ext_mime)
-        if modality is not None:
-            return modality, ext_mime
-
-    magic = _sniff_magic_mime(data)
-    if magic is not None:
-        modality = _classify_mime(magic)
-        if modality is not None:
-            return modality, magic
-
-    guessed, _ = mimetypes.guess_type(path.name)
-    if guessed is not None:
-        normalized = _normalize_mime_type(guessed)
-        modality = _classify_mime(normalized)
-        if modality is not None:
-            return modality, normalized
+    for resolver in (
+        lambda: _EXTENSION_MIME_MAP.get(path.suffix.lower()),
+        lambda: _STDLIB_MIMETYPES.guess_type(path.name)[0],
+        lambda: _sniff_magic_mime(data),
+        lambda: mimetypes.guess_type(path.name)[0],
+    ):
+        if (raw_mime := resolver()) is not None:
+            normalized = _normalize_mime_type(raw_mime)
+            if (modality := _classify_mime(normalized)) is not None:
+                return modality, normalized
 
     if b"\x00" not in data:
         try:
@@ -541,21 +476,52 @@ def _bytes_to_block(
     return {"type": modality, "mime_type": mime_type, "data": encoded}
 
 
-def _load_file_block(path: Path, *, mime_override: str | None, max_bytes: int | None = None) -> dict[str, Any]:
+def _check_inline_budget(total_bytes: int, added: int, *, label: str = "combined inputs") -> int:
+    total_bytes += added
+    if total_bytes > MAX_INLINE_BYTES:
+        limit_mib = MAX_INLINE_BYTES // (1024 * 1024)
+        raise UsageError(f"{label} exceed {limit_mib} MiB inline limit")
+    return total_bytes
+
+
+def _single_block_to_input(block: dict[str, Any]) -> str | list[dict[str, Any]]:
+    return str(block["text"]) if block["type"] == "text" else [block]
+
+
+def _collect_blocks(
+    items: Sequence[Any],
+    loader: Callable[[Any], tuple[dict[str, Any], int]],
+    *,
+    label: str = "combined inputs",
+) -> list[dict[str, Any]]:
+    blocks: list[dict[str, Any]] = []
+    total_bytes = 0
+    for item in items:
+        block, size = loader(item)
+        total_bytes = _check_inline_budget(total_bytes, size, label=label)
+        blocks.append(block)
+    return blocks
+
+
+def _load_file_block(
+    path: Path, *, mime_override: str | None, max_bytes: int | None = None
+) -> tuple[dict[str, Any], int]:
     data = _read_regular_file(path, max_bytes=max_bytes)
     modality, mime_type = _detect_mime_type(path, data, mime_override)
-    return _bytes_to_block(data, source_label=str(path), modality=modality, mime_type=mime_type)
+    return _bytes_to_block(data, source_label=str(path), modality=modality, mime_type=mime_type), len(data)
 
 
-def _load_stdin_block(stdin: Any, *, mime_override: str | None, max_bytes: int | None = None) -> dict[str, Any]:
+def _load_stdin_block(
+    stdin: Any, *, mime_override: str | None, max_bytes: int | None = None
+) -> tuple[dict[str, Any], int]:
     data = _read_stdin_bytes(stdin, max_bytes=max_bytes)
     if mime_override is not None:
         normalized = _normalize_mime_type(mime_override)
         modality = _classify_mime(normalized)
         if modality is None:
             raise UsageError(f"unsupported --mime-type {mime_override!r}")
-        return _bytes_to_block(data, source_label="stdin", modality=modality, mime_type=normalized)
-    return _bytes_to_block(data, source_label="stdin", modality="text", mime_type="text/plain")
+        return _bytes_to_block(data, source_label="stdin", modality=modality, mime_type=normalized), len(data)
+    return _bytes_to_block(data, source_label="stdin", modality="text", mime_type="text/plain"), len(data)
 
 
 def _parse_structured_document(raw_text: str, *, source_label: str) -> Any:
@@ -563,29 +529,24 @@ def _parse_structured_document(raw_text: str, *, source_label: str) -> Any:
         return json.loads(raw_text)
     except json.JSONDecodeError:
         pass
+    except RecursionError as error:
+        raise UsageError(f"{source_label}: invalid JSON/YAML document") from error
     import yaml
 
     try:
         return yaml.safe_load(raw_text)
-    except yaml.YAMLError as error:
+    except (yaml.YAMLError, RecursionError) as error:
         raise UsageError(f"{source_label}: invalid JSON/YAML document") from error
 
 
 def _load_structured_source(path_spec: str, *, stdin: Any) -> Any:
-    if path_spec == "-":
-        raw = _read_stdin_bytes(stdin)
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise UsageError("stdin: spec is not valid UTF-8") from error
-        return _parse_structured_document(text, source_label="stdin")
-    path = Path(path_spec)
-    raw = _read_regular_file(path)
+    raw = _read_stdin_bytes(stdin) if path_spec == "-" else _read_regular_file(Path(path_spec))
+    label = "stdin" if path_spec == "-" else path_spec
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise UsageError(f"{path}: spec is not valid UTF-8") from error
-    return _parse_structured_document(text, source_label=str(path))
+        raise UsageError(f"{label}: spec is not valid UTF-8") from error
+    return _parse_structured_document(text, source_label=label)
 
 
 def _split_optional_id(spec: str, *, fallback_id_fn: Callable[[], str]) -> tuple[str, str]:
@@ -647,77 +608,75 @@ def _parse_score_flag(spec: str, *, fallback_id_fn: Callable[[], str]) -> tuple[
     return qid, {"type": "score", "instructions": instructions, "criteria": levels}
 
 
+def _validate_noul_criteria(qid: str, criteria: Any) -> dict[str, str] | None:
+    if criteria is None:
+        return None
+    if not isinstance(criteria, Mapping):
+        raise UsageError(f"question {qid!r}: noul criteria must be a mapping")
+    if unknown := set(criteria) - {"true_description", "false_description"}:
+        raise UsageError(f"question {qid!r}: unknown noul criteria keys {sorted(unknown)}")
+    cleaned: dict[str, str] = {}
+    for key, val in criteria.items():
+        if not isinstance(val, str):
+            raise UsageError(f"question {qid!r}: noul criteria {key!r} must be a string")
+        cleaned[key] = val
+    return cleaned
+
+
+def _validate_choice_criteria(qid: str, criteria: Any) -> dict[str, str]:
+    if not isinstance(criteria, Mapping) or len(criteria) < 2:
+        raise UsageError(f"question {qid!r}: choice criteria must map at least 2 option labels to descriptions")
+    if len(criteria) > MAX_OPTIONS:
+        raise UsageError(f"question {qid!r}: choice criteria cannot exceed {MAX_OPTIONS} options")
+    cleaned: dict[str, str] = {}
+    for label, desc in criteria.items():
+        if not isinstance(label, str) or not label.strip():
+            raise UsageError(f"question {qid!r}: choice option labels must be non-empty strings")
+        if desc is not None and not isinstance(desc, str):
+            raise UsageError(f"question {qid!r}: choice option {label!r} description must be a string")
+        cleaned[label] = "" if desc is None else desc
+    return cleaned
+
+
+def _validate_score_criteria(qid: str, criteria: Any) -> list[str]:
+    if not isinstance(criteria, list) or len(criteria) < 2:
+        raise UsageError(f"question {qid!r}: score criteria must be a list of at least 2 ordered levels")
+    if len(criteria) > MAX_OPTIONS:
+        raise UsageError(f"question {qid!r}: score criteria cannot exceed {MAX_OPTIONS} levels")
+    cleaned: list[str] = []
+    for item in criteria:
+        if not isinstance(item, str) or not item.strip():
+            raise UsageError(f"question {qid!r}: score levels must be non-empty strings")
+        cleaned.append(item)
+    return cleaned
+
+
 def _validate_question(qid: str, raw: Any) -> dict[str, Any]:
     if not isinstance(qid, str) or not qid.strip():
         raise UsageError("question identifier must be a non-empty string")
     if not isinstance(raw, Mapping):
         raise UsageError(f"question {qid!r}: expected a mapping")
-
-    qtype = raw.get("type")
-    if qtype == "yes_no":
-        qtype = "noul"
+    qtype = "noul" if raw.get("type") == "yes_no" else raw.get("type")
     if qtype not in {"noul", "choice", "score"}:
         raise UsageError(f"question {qid!r}: unsupported type {qtype!r} (expected 'noul', 'choice', or 'score')")
-
     instructions = raw.get("instructions")
     if isinstance(instructions, str):
         if not instructions.strip():
             raise UsageError(f"question {qid!r}: instructions cannot be empty")
-    elif isinstance(instructions, (Mapping, list)):
-        if not instructions:
-            raise UsageError(f"question {qid!r}: instructions cannot be empty")
-    else:
-        raise UsageError(f"question {qid!r}: instructions must be a non-empty string or content block(s)")
-
+    elif not isinstance(instructions, (Mapping, list)) or not instructions:
+        raise UsageError(
+            f"question {qid!r}: instructions cannot be empty"
+            if isinstance(instructions, (Mapping, list))
+            else f"question {qid!r}: instructions must be a non-empty string or content block(s)"
+        )
     validated: dict[str, Any] = {"type": qtype, "instructions": instructions}
-
     if qtype == "noul":
-        criteria = raw.get("criteria")
-        if criteria is not None:
-            if not isinstance(criteria, Mapping):
-                raise UsageError(f"question {qid!r}: noul criteria must be a mapping")
-            allowed_keys = {"true_description", "false_description"}
-            unknown = set(criteria) - allowed_keys
-            if unknown:
-                raise UsageError(f"question {qid!r}: unknown noul criteria keys {sorted(unknown)}")
-            cleaned_noul: dict[str, str] = {}
-            for key, val in criteria.items():
-                if not isinstance(val, str):
-                    raise UsageError(f"question {qid!r}: noul criteria {key!r} must be a string")
-                cleaned_noul[key] = val
-            validated["criteria"] = cleaned_noul
-        return validated
-
-    if qtype == "choice":
-        criteria = raw.get("criteria")
-        if not isinstance(criteria, Mapping) or len(criteria) < 2:
-            raise UsageError(f"question {qid!r}: choice criteria must map at least 2 option labels to descriptions")
-        if len(criteria) > MAX_OPTIONS:
-            raise UsageError(f"question {qid!r}: choice criteria cannot exceed {MAX_OPTIONS} options")
-        cleaned_choice: dict[str, str] = {}
-        for label, desc in criteria.items():
-            if not isinstance(label, str) or not label.strip():
-                raise UsageError(f"question {qid!r}: choice option labels must be non-empty strings")
-            if desc is None:
-                cleaned_choice[label] = ""
-            elif isinstance(desc, str):
-                cleaned_choice[label] = desc
-            else:
-                raise UsageError(f"question {qid!r}: choice option {label!r} description must be a string")
-        validated["criteria"] = cleaned_choice
-        return validated
-
-    criteria = raw.get("criteria")
-    if not isinstance(criteria, list) or len(criteria) < 2:
-        raise UsageError(f"question {qid!r}: score criteria must be a list of at least 2 ordered levels")
-    if len(criteria) > MAX_OPTIONS:
-        raise UsageError(f"question {qid!r}: score criteria cannot exceed {MAX_OPTIONS} levels")
-    cleaned_score: list[str] = []
-    for item in criteria:
-        if not isinstance(item, str) or not item.strip():
-            raise UsageError(f"question {qid!r}: score levels must be non-empty strings")
-        cleaned_score.append(item)
-    validated["criteria"] = cleaned_score
+        if (cleaned := _validate_noul_criteria(qid, raw.get("criteria"))) is not None:
+            validated["criteria"] = cleaned
+    elif qtype == "choice":
+        validated["criteria"] = _validate_choice_criteria(qid, raw.get("criteria"))
+    else:
+        validated["criteria"] = _validate_score_criteria(qid, raw.get("criteria"))
     return validated
 
 
@@ -732,6 +691,29 @@ def _validate_questions_mapping(raw_questions: Any) -> dict[str, dict[str, Any]]
             raise UsageError("question identifier must be a non-empty string")
         validated[qid] = _validate_question(qid, spec)
     return validated
+
+
+def _resolve_inline_spec_input(raw_input: Any, *, base_dir: Path | None) -> str | list[dict[str, Any]]:
+    if isinstance(raw_input, str):
+        if not raw_input.strip():
+            raise UsageError("request 'input' string cannot be empty")
+        return raw_input
+    if isinstance(raw_input, Mapping):
+        block, _ = _normalize_input_block(raw_input, base_dir=base_dir)
+        return [block]
+    if isinstance(raw_input, list) and raw_input:
+
+        def load_entry(entry: Any) -> tuple[dict[str, Any], int]:
+            if isinstance(entry, str):
+                if not entry.strip():
+                    raise UsageError("request 'input' list cannot contain empty strings")
+                return {"type": "text", "text": entry}, len(entry.encode("utf-8"))
+            if isinstance(entry, Mapping):
+                return _normalize_input_block(entry, base_dir=base_dir)
+            raise UsageError("request 'input' list items must be strings or content block mappings")
+
+        return _collect_blocks(raw_input, load_entry)
+    raise UsageError("request 'input' must be a non-empty string, content block, or list of content blocks")
 
 
 def _resolve_request_input(
@@ -750,67 +732,25 @@ def _resolve_request_input(
         if not isinstance(raw_path, str) or not raw_path.strip():
             raise UsageError("input_file entries must be non-empty file path strings")
         path = Path(raw_path)
-        if not path.is_absolute() and base_dir is not None:
-            path = base_dir / path
-        return path
+        return (base_dir / path) if not path.is_absolute() and base_dir is not None else path
 
     if has_file:
-        block = _load_file_block(resolve_path(spec["input_file"]), mime_override=mime_override)
-        return str(block["text"]) if block["type"] == "text" else [block]
-
+        block, _ = _load_file_block(resolve_path(spec["input_file"]), mime_override=mime_override)
+        return _single_block_to_input(block)
     if has_files:
         raw_files = spec["input_files"]
         if not isinstance(raw_files, list) or not raw_files:
             raise UsageError("input_files must be a non-empty list of file paths")
         if mime_override is not None and len(raw_files) > 1:
             raise UsageError("--mime-type cannot be used with multiple input files")
-        blocks: list[dict[str, Any]] = []
-        total_bytes = 0
-        for item in raw_files:
-            path = resolve_path(item)
-            raw_bytes = _read_regular_file(path)
-            total_bytes += len(raw_bytes)
-            if total_bytes > MAX_INLINE_BYTES:
-                limit_mib = MAX_INLINE_BYTES // (1024 * 1024)
-                raise UsageError(f"combined input files exceed {limit_mib} MiB inline limit")
-            modality, mime_type = _detect_mime_type(path, raw_bytes, mime_override)
-            blocks.append(_bytes_to_block(raw_bytes, source_label=str(path), modality=modality, mime_type=mime_type))
-        return blocks
-
+        return _collect_blocks(
+            raw_files,
+            lambda item: _load_file_block(resolve_path(item), mime_override=mime_override),
+            label="combined input files",
+        )
     if mime_override is not None:
         raise UsageError("--mime-type cannot be used with a request spec that defines 'input'")
-
-    raw_input = spec["input"]
-    if isinstance(raw_input, str):
-        if not raw_input.strip():
-            raise UsageError("request 'input' string cannot be empty")
-        return raw_input
-    if isinstance(raw_input, Mapping):
-        block, _ = _normalize_input_block(raw_input, base_dir=base_dir)
-        return [block]
-    if isinstance(raw_input, list) and raw_input:
-        blocks = []
-        total_bytes = 0
-        for entry in raw_input:
-            if isinstance(entry, str):
-                if not entry.strip():
-                    raise UsageError("request 'input' list cannot contain empty strings")
-                total_bytes += len(entry.encode("utf-8"))
-                if total_bytes > MAX_INLINE_BYTES:
-                    limit_mib = MAX_INLINE_BYTES // (1024 * 1024)
-                    raise UsageError(f"combined inputs exceed {limit_mib} MiB inline limit")
-                blocks.append({"type": "text", "text": entry})
-            elif isinstance(entry, Mapping):
-                block, size = _normalize_input_block(entry, base_dir=base_dir)
-                total_bytes += size
-                if total_bytes > MAX_INLINE_BYTES:
-                    limit_mib = MAX_INLINE_BYTES // (1024 * 1024)
-                    raise UsageError(f"combined inputs exceed {limit_mib} MiB inline limit")
-                blocks.append(block)
-            else:
-                raise UsageError("request 'input' list items must be strings or content block mappings")
-        return blocks
-    raise UsageError("request 'input' must be a non-empty string, content block, or list of content blocks")
+    return _resolve_inline_spec_input(spec["input"], base_dir=base_dir)
 
 
 def _normalize_input_block(entry: Mapping[str, Any], *, base_dir: Path | None) -> tuple[dict[str, Any], int]:
@@ -824,11 +764,7 @@ def _normalize_input_block(entry: Mapping[str, Any], *, base_dir: Path | None) -
         mime_override = entry.get("mime_type")
         if mime_override is not None and not isinstance(mime_override, str):
             raise UsageError("input block 'mime_type' must be a string")
-        raw_bytes = _read_regular_file(path)
-        modality, mime_type = _detect_mime_type(path, raw_bytes, mime_override)
-        return _bytes_to_block(raw_bytes, source_label=str(path), modality=modality, mime_type=mime_type), len(
-            raw_bytes
-        )
+        return _load_file_block(path, mime_override=mime_override)
     block_type = entry.get("type")
     if block_type not in {"text", "image", "document", "audio", "video"}:
         raise UsageError(f"unsupported input block type {block_type!r}")
@@ -886,7 +822,7 @@ def _read_active_gcloud_project() -> str | None:
     if gcloud_bin is None:
         return None
     try:
-        completed = subprocess.run(  # noqa: S603
+        completed = subprocess.run(  # noqa: S603 - PATH-resolved gcloud binary, fixed argv, shell=False
             [gcloud_bin, "config", "get-value", "core/project", "--quiet"],
             check=False,
             stdin=subprocess.DEVNULL,
@@ -926,63 +862,48 @@ def _resolve_non_empty_option(
     return default
 
 
-def _build_resolved_request(
+def _build_request_from_spec(
     args: argparse.Namespace,
     *,
     stdin: Any,
-    env: Mapping[str, str] | None = None,
-    gcloud_project_fn: Callable[[], str | None] | None = None,
+    env: Mapping[str, str] | None,
+    gcloud_project_fn: Callable[[], str | None] | None,
 ) -> ResolvedRequest:
-    has_flag_questions = bool(args.yes_no or args.choice or args.score or args.questions)
-
-    if args.request is not None:
-        if args.inputs or has_flag_questions:
-            raise UsageError("--request cannot be combined with FILE arguments, --questions, or inline question flags")
-        raw_spec = _load_structured_source(args.request, stdin=stdin)
-        if not isinstance(raw_spec, Mapping):
-            raise UsageError("--request: top-level JSON/YAML value must be a mapping")
-        base_dir = None if args.request == "-" else Path(args.request).resolve().parent
-        decision_input = _resolve_request_input(raw_spec, base_dir=base_dir, mime_override=args.mime_type)
-        questions = _validate_questions_mapping(raw_spec.get("questions"))
-        spec_project = raw_spec.get("project")
-        if spec_project is not None and not isinstance(spec_project, str):
-            raise UsageError("request 'project' must be a string")
-        model = _resolve_non_empty_option(
+    raw_spec = _load_structured_source(args.request, stdin=stdin)
+    if not isinstance(raw_spec, Mapping):
+        raise UsageError("--request: top-level JSON/YAML value must be a mapping")
+    base_dir = None if args.request == "-" else Path(args.request).resolve().parent
+    decision_input = _resolve_request_input(raw_spec, base_dir=base_dir, mime_override=args.mime_type)
+    questions = _validate_questions_mapping(raw_spec.get("questions"))
+    spec_project = raw_spec.get("project")
+    if spec_project is not None and not isinstance(spec_project, str):
+        raise UsageError("request 'project' must be a string")
+    return ResolvedRequest(
+        model=_resolve_non_empty_option(
             args.model, spec_value=raw_spec.get("model"), default=DEFAULT_MODEL, flag="--model", spec_key="model"
-        )
-        location = _resolve_non_empty_option(
+        ),
+        project=resolve_project(args.project, spec_project=spec_project, env=env, gcloud_project_fn=gcloud_project_fn),
+        location=_resolve_non_empty_option(
             args.location,
             spec_value=raw_spec.get("location"),
             default=DEFAULT_LOCATION,
             flag="--location",
             spec_key="location",
-        )
-        project = resolve_project(args.project, spec_project=spec_project, env=env, gcloud_project_fn=gcloud_project_fn)
-        return ResolvedRequest(
-            model=model,
-            project=project,
-            location=location,
-            decision_input=decision_input,
-            questions=questions,
-            timeout=args.timeout,
-            retries=args.retries,
-        )
+        ),
+        decision_input=decision_input,
+        questions=questions,
+        timeout=args.timeout,
+        retries=args.retries,
+    )
 
-    if not has_flag_questions:
-        raise UsageError(
-            "at least one question is required (use --yes-no, --choice, --score, --questions, or --request)"
-        )
 
-    if args.questions == "-" and (not args.inputs or "-" in args.inputs):
-        raise UsageError("cannot read both --questions and input content from stdin ('-')")
-
+def _collect_cli_questions(args: argparse.Namespace, *, stdin: Any) -> dict[str, dict[str, Any]]:
     questions: dict[str, dict[str, Any]] = {}
     if args.questions is not None:
         raw_q = _load_structured_source(args.questions, stdin=stdin)
         if isinstance(raw_q, Mapping) and set(raw_q) == {"questions"} and isinstance(raw_q["questions"], Mapping):
             raw_q = raw_q["questions"]
         questions.update(_validate_questions_mapping(raw_q))
-
     counter = 1
 
     def next_id() -> str:
@@ -993,70 +914,66 @@ def _build_resolved_request(
         counter += 1
         return qid
 
-    def add_question(qid: str, payload: dict[str, Any]) -> None:
-        if qid in questions:
-            raise UsageError(f"duplicate question identifier: {qid!r}")
-        questions[qid] = payload
-
-    for spec in args.yes_no:
-        qid, payload = _parse_yes_no_flag(spec, fallback_id_fn=next_id)
-        add_question(qid, payload)
-    for spec in args.choice:
-        qid, payload = _parse_choice_flag(spec, fallback_id_fn=next_id)
-        add_question(qid, payload)
-    for spec in args.score:
-        qid, payload = _parse_score_flag(spec, fallback_id_fn=next_id)
-        add_question(qid, payload)
-
+    for specs, parser_fn in (
+        (args.yes_no, _parse_yes_no_flag),
+        (args.choice, _parse_choice_flag),
+        (args.score, _parse_score_flag),
+    ):
+        for spec in specs:
+            qid, payload = parser_fn(spec, fallback_id_fn=next_id)
+            if qid in questions:
+                raise UsageError(f"duplicate question identifier: {qid!r}")
+            questions[qid] = payload
     if len(questions) > MAX_QUESTIONS:
         raise UsageError(f"too many questions ({len(questions)}); maximum is {MAX_QUESTIONS}")
+    return questions
 
+
+def _build_resolved_request(
+    args: argparse.Namespace,
+    *,
+    stdin: Any,
+    env: Mapping[str, str] | None = None,
+    gcloud_project_fn: Callable[[], str | None] | None = None,
+) -> ResolvedRequest:
+    has_flag_questions = bool(args.yes_no or args.choice or args.score or args.questions)
+    if args.request is not None:
+        if args.inputs or has_flag_questions:
+            raise UsageError("--request cannot be combined with FILE arguments, --questions, or inline question flags")
+        return _build_request_from_spec(args, stdin=stdin, env=env, gcloud_project_fn=gcloud_project_fn)
+    if not has_flag_questions:
+        raise UsageError(
+            "at least one question is required (use --yes-no, --choice, --score, --questions, or --request)"
+        )
+    if args.questions == "-" and (not args.inputs or "-" in args.inputs):
+        raise UsageError("cannot read both --questions and input content from stdin ('-')")
+    questions = _collect_cli_questions(args, stdin=stdin)
     inputs: list[str] = list(args.inputs)
     if args.mime_type is not None and len(inputs) > 1:
         raise UsageError("--mime-type can only be used with a single FILE or stdin")
     if inputs.count("-") > 1:
         raise UsageError("stdin ('-') can only be specified once")
-
-    if not inputs:
-        block = _load_stdin_block(stdin, mime_override=args.mime_type)
-        decision_input: str | list[dict[str, Any]] = str(block["text"]) if block["type"] == "text" else [block]
+    if not inputs or (len(inputs) == 1 and inputs[0] == "-"):
+        decision_input: str | list[dict[str, Any]] = _single_block_to_input(
+            _load_stdin_block(stdin, mime_override=args.mime_type)[0]
+        )
     elif len(inputs) == 1:
-        if inputs[0] == "-":
-            block = _load_stdin_block(stdin, mime_override=args.mime_type)
-        else:
-            block = _load_file_block(Path(inputs[0]), mime_override=args.mime_type)
-        decision_input = str(block["text"]) if block["type"] == "text" else [block]
+        decision_input = _single_block_to_input(_load_file_block(Path(inputs[0]), mime_override=args.mime_type)[0])
     else:
-        blocks: list[dict[str, Any]] = []
-        total_bytes = 0
-        for item in inputs:
-            if item == "-":
-                raw = _read_stdin_bytes(stdin)
-                total_bytes += len(raw)
-                if total_bytes > MAX_INLINE_BYTES:
-                    limit_mib = MAX_INLINE_BYTES // (1024 * 1024)
-                    raise UsageError(f"combined inputs exceed {limit_mib} MiB inline limit")
-                blocks.append(_bytes_to_block(raw, source_label="stdin", modality="text", mime_type="text/plain"))
-            else:
-                path = Path(item)
-                raw = _read_regular_file(path)
-                total_bytes += len(raw)
-                if total_bytes > MAX_INLINE_BYTES:
-                    limit_mib = MAX_INLINE_BYTES // (1024 * 1024)
-                    raise UsageError(f"combined inputs exceed {limit_mib} MiB inline limit")
-                modality, mime_type = _detect_mime_type(path, raw, None)
-                blocks.append(_bytes_to_block(raw, source_label=str(path), modality=modality, mime_type=mime_type))
-        decision_input = blocks
-
-    model = _resolve_non_empty_option(args.model, default=DEFAULT_MODEL, flag="--model", spec_key="model")
-    location = _resolve_non_empty_option(
-        args.location, default=DEFAULT_LOCATION, flag="--location", spec_key="location"
-    )
-    project = resolve_project(args.project, env=env, gcloud_project_fn=gcloud_project_fn)
+        decision_input = _collect_blocks(
+            inputs,
+            lambda item: (
+                _load_stdin_block(stdin, mime_override=None)
+                if item == "-"
+                else _load_file_block(Path(item), mime_override=None)
+            ),
+        )
     return ResolvedRequest(
-        model=model,
-        project=project,
-        location=location,
+        model=_resolve_non_empty_option(args.model, default=DEFAULT_MODEL, flag="--model", spec_key="model"),
+        project=resolve_project(args.project, env=env, gcloud_project_fn=gcloud_project_fn),
+        location=_resolve_non_empty_option(
+            args.location, default=DEFAULT_LOCATION, flag="--location", spec_key="location"
+        ),
         decision_input=decision_input,
         questions=questions,
         timeout=args.timeout,
@@ -1131,7 +1048,7 @@ _AMBIENT_KEY_VARS = ("GOOGLE_API_KEY", "GEMINI_API_KEY")
 
 
 @contextlib.contextmanager
-def _without_ambient_api_keys() -> Any:
+def _without_ambient_api_keys() -> Generator[None]:
     saved = {name: os.environ.pop(name) for name in _AMBIENT_KEY_VARS if name in os.environ}
     try:
         yield
@@ -1144,7 +1061,7 @@ def _call_decisions_api(request: ResolvedRequest) -> dict[str, Any]:
     from google.genai import types
 
     http_options = types.HttpOptions(
-        timeout=int(request.timeout * 1000),
+        timeout=max(1, int(request.timeout * 1000)),
         retry_options=types.HttpRetryOptions(
             attempts=request.retries + 1,
             initial_delay=0.5,
@@ -1163,6 +1080,7 @@ def _call_decisions_api(request: ResolvedRequest) -> dict[str, Any]:
                 location=request.location,
                 http_options=http_options,
             )
+        # google-genai Decision 1 stubs reject plain dict/list payloads accepted by the SDK at runtime.
         response = client.decisions.create(
             model=request.model,
             input=request.decision_input,  # ty: ignore[invalid-argument-type]
@@ -1192,54 +1110,43 @@ def _call_decisions_api(request: ResolvedRequest) -> dict[str, Any]:
     }
 
 
+def _format_answer_line(qid: str, ans: Any) -> str:
+    if not isinstance(ans, Mapping):
+        return f"{qid}: {ans}"
+    atype, conf = ans.get("type"), ans.get("confidence")
+    conf_str = f" (confidence {conf:.2f})" if isinstance(conf, (int, float)) else ""
+    if atype == "noul":
+        prob = ans.get("noul")
+        return (
+            f"{qid}: {'yes' if prob >= 0.5 else 'no'} ({prob:.2f}){conf_str}"
+            if isinstance(prob, (int, float))
+            else f"{qid}: {ans}{conf_str}"
+        )
+    if atype == "choice":
+        choice, probs = ans.get("choice", ""), ans.get("probabilities")
+        win_prob = probs.get(choice) if isinstance(probs, Mapping) else None
+        prob_str = f" ({win_prob:.2f})" if isinstance(win_prob, (int, float)) else ""
+        return f"{qid}: {choice}{prob_str}{conf_str}"
+    if atype == "score":
+        score = ans.get("score")
+        score_str = f"{score:.2f}" if isinstance(score, (int, float)) else str(score)
+        return f"{qid}: score {score_str}{conf_str}"
+    return f"{qid}: {ans}"
+
+
 def format_text_output(payload: Mapping[str, Any]) -> str:
     """Format a compact human-readable summary of decision answers."""
-    lines: list[str] = []
     answers = payload.get("answers")
-    if isinstance(answers, Mapping):
-        for qid, ans in answers.items():
-            if not isinstance(ans, Mapping):
-                lines.append(f"{qid}: {ans}")
-                continue
-            atype = ans.get("type")
-            conf = ans.get("confidence")
-            conf_str = f" (confidence {conf:.2f})" if isinstance(conf, (int, float)) else ""
-            if atype == "noul":
-                prob = ans.get("noul")
-                if isinstance(prob, (int, float)):
-                    verdict = "yes" if prob >= 0.5 else "no"
-                    lines.append(f"{qid}: {verdict} ({prob:.2f}){conf_str}")
-                else:
-                    lines.append(f"{qid}: {ans}{conf_str}")
-            elif atype == "choice":
-                choice = ans.get("choice", "")
-                probs = ans.get("probabilities")
-                win_prob = probs.get(choice) if isinstance(probs, Mapping) else None
-                prob_str = f" ({win_prob:.2f})" if isinstance(win_prob, (int, float)) else ""
-                lines.append(f"{qid}: {choice}{prob_str}{conf_str}")
-            elif atype == "score":
-                score = ans.get("score")
-                score_str = f"{score:.2f}" if isinstance(score, (int, float)) else str(score)
-                lines.append(f"{qid}: score {score_str}{conf_str}")
-            else:
-                lines.append(f"{qid}: {ans}")
-
-    feedback = payload.get("prompt_feedback")
-    if isinstance(feedback, Mapping) and feedback:
-        reason = feedback.get("block_reason") or feedback
-        lines.append(f"prompt_feedback: {reason}")
-
-    usage = payload.get("usage")
-    if isinstance(usage, Mapping):
-        in_tokens = usage.get("total_input_tokens")
+    lines = [_format_answer_line(qid, ans) for qid, ans in answers.items()] if isinstance(answers, Mapping) else []
+    if isinstance(feedback := payload.get("prompt_feedback"), Mapping) and feedback:
+        lines.append(f"prompt_feedback: {feedback.get('block_reason') or feedback}")
+    if isinstance(usage := payload.get("usage"), Mapping) and isinstance(
+        in_tokens := usage.get("total_input_tokens"), int
+    ):
         cached = usage.get("total_cached_tokens")
-        if isinstance(in_tokens, int):
-            cache_note = f", cached {cached}" if isinstance(cached, int) and cached > 0 else ""
-            lines.append(f"tokens: {in_tokens} input{cache_note}")
-
-    if not lines:
-        lines.append("No decision answers returned.")
-    return "\n".join(lines) + "\n"
+        cache_note = f", cached {cached}" if isinstance(cached, int) and cached > 0 else ""
+        lines.append(f"tokens: {in_tokens} input{cache_note}")
+    return "\n".join(lines or ["No decision answers returned."]) + "\n"
 
 
 def _is_tty(stream: Any) -> bool:
@@ -1250,6 +1157,16 @@ def _is_tty(stream: Any) -> bool:
         return bool(isatty())
     except OSError, ValueError:
         return False
+
+
+def _write_or_silence_pipe(out_stream: Any, text: str) -> None:
+    try:
+        out_stream.write(text)
+        out_stream.flush()
+    except BrokenPipeError:
+        if out_stream is sys.__stdout__:
+            with Path(os.devnull).open("wb") as devnull:
+                os.dup2(devnull.fileno(), sys.stdout.fileno())
 
 
 def main(
@@ -1263,54 +1180,34 @@ def main(
     call_fn: Callable[[ResolvedRequest], dict[str, Any]] | None = None,
 ) -> int:
     """Run the decision CLI and return a POSIX exit code."""
-    in_stream = sys.stdin if stdin is None else stdin
-    out_stream = sys.stdout if stdout is None else stdout
-    err_stream = sys.stderr if stderr is None else stderr
-
-    parser = build_parser()
+    in_stream, out_stream, err_stream = stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr
     try:
-        args = parser.parse_args(argv)
+        args = build_parser().parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 1
-
     if args.completion == "fish":
-        try:
-            out_stream.write(FISH_COMPLETION)
-            out_stream.flush()
-        except BrokenPipeError:
-            if out_stream is sys.__stdout__:
-                with Path(os.devnull).open("wb") as devnull:
-                    os.dup2(devnull.fileno(), sys.stdout.fileno())
+        _write_or_silence_pipe(out_stream, FISH_COMPLETION)
         return 0
-
     try:
-        request = _build_resolved_request(
-            args,
-            stdin=in_stream,
-            env=env,
-            gcloud_project_fn=gcloud_project_fn,
-        )
+        request = _build_resolved_request(args, stdin=in_stream, env=env, gcloud_project_fn=gcloud_project_fn)
         if args.verbose:
             err_stream.write(
                 f"decision: model={request.model} project={request.project} "
                 f"location={request.location} questions={len(request.questions)}\n"
             )
             err_stream.flush()
-        runner = _call_decisions_api if call_fn is None else call_fn
-        payload = runner(request)
-        if args.text:
-            rendered = format_text_output(payload)
-        elif _is_tty(out_stream):
-            rendered = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-        else:
-            rendered = json.dumps(payload, separators=(",", ":"), ensure_ascii=False) + "\n"
-        out_stream.write(rendered)
-        out_stream.flush()
-    except BrokenPipeError:
-        if out_stream is sys.__stdout__:
-            with Path(os.devnull).open("wb") as devnull:
-                os.dup2(devnull.fileno(), sys.stdout.fileno())
-        return 0
+        payload = (_call_decisions_api if call_fn is None else call_fn)(request)
+        rendered = (
+            format_text_output(payload)
+            if args.text
+            else (
+                json.dumps(payload, indent=2, ensure_ascii=False)
+                if _is_tty(out_stream)
+                else json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+            )
+            + "\n"
+        )
+        _write_or_silence_pipe(out_stream, rendered)
     except KeyboardInterrupt:
         return 130
     except UsageError as error:

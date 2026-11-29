@@ -11,11 +11,11 @@ extend-ignore-re = [
 ]
 
 [default.extend-identifiers]
-PNGs = "PNGs"
-daa01d8 = "daa01d8"
+PNGs = "PNGs" # plural acronym
+daa01d8 = "daa01d8" # upstream commit SHA in git-delivery/resolve-conflicts.md
 
 [default.extend-words]
-certifi = "certifi"
-convient = "convient"
-cros = "cros"
-deprecat = "deprecat"
+certifi = "certifi" # Python CA bundle package
+convient = "convient" # French word in Vale slop rules
+cros = "cros" # ChromeOS/Crostini abbreviation
+deprecat = "deprecat" # grep stem matching deprecated/deprecation in smoke.md

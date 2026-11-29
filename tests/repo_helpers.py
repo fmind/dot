@@ -26,11 +26,8 @@ WORKFLOWS = [
     ROOT / "skills/infra-as-code/templates/tofu.yml",
 ]
 
-# Repository composite actions and shipped composite-action templates.
-ACTIONS = [
-    *sorted((ROOT / ".github/actions").glob("*/action.yml")),
-    *sorted((ROOT / "skills/github/references/ci-cd/templates").glob("*/action.yml")),
-]
+# Repository composite actions (when present).
+ACTIONS = sorted((ROOT / ".github/actions").glob("*/action.yml"))
 
 
 def load_script(name: str, path: Path) -> ModuleType:

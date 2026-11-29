@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 [settings]
-# Disable patchy upstream attestation checks; dot_tasks.mise_refresh enforces lockfile digests.
+# Disable patchy upstream attestation checks (including github_attestations and slsa below); dot_tasks.mise_refresh enforces lockfile digests.
 aqua.cosign = false
 aqua.minisign = false
 # asdf plugins lack lockfile checksums.
@@ -51,7 +51,7 @@ SONARQUBE_CLI_KEYCHAIN_FILE = "{{env.HOME}}/.sonar/sonarqube-cli/tokens.json"
 TRIVY_DISABLE_TELEMETRY = "true"
 TRIVY_SKIP_VERSION_CHECK = "true"
 
-# Selection rule: "Global tools" in fmind/dot's AGENTS.md; a project tool kept global says why in its comment.
+# Selection rule: see AGENTS.md; comment project tools kept global and non-obvious picks.
 [tools]
 "conda:file" = "latest"
 # macOS ships unzip natively.
@@ -69,7 +69,7 @@ age = "latest"
 ast-grep = "latest" # Structural code search and custom AST invariant linting across projects
 atuin = "latest"
 bat = "latest"
-betterleaks = "latest"
+betterleaks = "latest" # Secret scanning across repos and pre-commit hooks
 bitwarden = "latest"
 chezmoi = "latest"
 # macOS container runtime (Linux uses native Docker Engine); ~/.docker/config.json resolves Compose/Buildx via shims.
@@ -80,7 +80,7 @@ delta = "latest"
 docker-cli = { version = "latest", os = ["macos"] }
 docker-compose = { version = "latest", os = ["macos"] }
 doggo = "latest"
-dprint = "latest"
+dprint = "latest" # Cross-repo config/Markdown formatter and pre-commit hook
 duckdb = "latest"
 fd = "latest"
 ffmpeg = "latest" # Media conversion and ffprobe outside projects
@@ -98,13 +98,13 @@ neovim = "latest"
 node = "lts" # Runtime for third-party npm CLIs only; active project authoring is Python
 python = "3.14" # Required tool wheels are not ready for 3.15
 ripgrep = "latest"
-ruff = "latest"
+ruff = "latest" # Scratch Python linting/formatting outside projects; projects pin their own
 sqlite = "latest"
 starship = "latest"
 stylua = "latest" # Lua formatter LazyVim uses outside this repository
 tree-sitter = "latest" # Parser CLI backing nvim-treesitter (Linux binary requires glibc 2.39+)
-trivy = "latest"
-ty = "latest"
+trivy = "latest" # Ad-hoc container and repo security scans across projects
+ty = "latest" # Editor LSP and ad-hoc Python type checking; projects pin their own
 typst = "latest" # Composed diagrams and standalone PDFs outside projects; projects pin their own
 usage = "latest" # Powers mise CLI completions
 uv = "latest"

@@ -1,5 +1,4 @@
 # Docs: https://fishshell.com/docs/current/index.html
-# PLUGINS
 if status is-interactive
     # Cache static tool init scripts keyed by binary path, resolved mtime, script mtime, and arguments.
     function __dot_source_cached --argument-names name tool

@@ -5,9 +5,8 @@ export PATH="${HOME}/.local/bin:${HOME}/.local/share/mise/bin:${HOME}/.local/sha
 SOURCE_DIR="${HOME}/.local/share/chezmoi"
 # The mise release that CI tests, installed when mise is absent. mise.toml's
 # min_version rejects an older existing installation. Keep equal to the workflow pins.
-MINIMUM_MISE_VERSION="2026.11.14"
+MINIMUM_MISE_VERSION="2026.11.15"
 
-# Install mise
 command -v mise >/dev/null || {
   echo "=> Installing mise..."
   # Execute only a complete transfer. The installer honors MISE_VERSION and
@@ -24,7 +23,6 @@ command -v mise >/dev/null || {
   MISE_VERSION="v${MINIMUM_MISE_VERSION}" bash "${mise_installer}"
 }
 
-# Clone or update dot repository
 if [ ! -d "${SOURCE_DIR}" ]; then
   echo "=> Cloning dot repository..."
   git clone https://github.com/fmind/dot.git "${SOURCE_DIR}"
@@ -47,6 +45,7 @@ if command -v chezmoi >/dev/null; then
   chezmoi init --force --source "${SOURCE_DIR}" "$@"
 else
   echo "=> Installing locked chezmoi..."
+  # Ignore any pre-existing global mise config so bootstrap uses only this repo's locked version.
   MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/mise}" \
     mise -C "${SOURCE_DIR}" --locked install -y chezmoi
   chezmoi_bin="$(

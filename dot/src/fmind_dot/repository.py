@@ -200,29 +200,7 @@ def _pull_repository(state: State, path: Path) -> RepoResult:
         return RepoResult(path=path, branch=branch, dirty=dirty, error=str(error))
 
 
-def run_pull(state: State, *, paths: Sequence[Path] = (), as_json: bool = False) -> list[RepoResult]:
-    """Fetch and fast-forward configured repositories concurrently."""
-    require_tools(state, [["git"]])
-    repos = find_git_repositories(state, paths)
-    progress = (
-        status_line(state.stderr, f"Pulling {len(repos)} repositories...", no_color=state.no_color)
-        if not as_json and repos
-        else nullcontext()
-    )
-    with progress:
-        results = run_parallel(state.runner, lambda p: _pull_repository(state, p), repos, _PULL_CONCURRENCY)
-    if as_json:
-        repos = [asdict(r) | {"path": str(r.path)} for r in results]
-        write_json(
-            state.stdout,
-            {"schema": "dot.pull/v1", "complete": not any(r.error for r in results), "repositories": repos},
-        )
-        if any(item.error for item in results):
-            raise DotError("pull completed with repository errors")
-        return results
-    if not results:
-        state.stdout.write("No git repositories found in configured pull directories.\n")
-        return []
+def _render_pull_table(state: State, results: Sequence[RepoResult]) -> int:
     rows: list[tuple[str, str, str, str, str, str]] = []
     failures = 0
     for item in results:
@@ -237,39 +215,52 @@ def run_pull(state: State, *, paths: Sequence[Path] = (), as_json: bool = False)
         rows.append((repo, item.branch or "-", status, str(item.commits), str(item.ahead), detail))
 
     def _pull_tone(row_idx: int, col_idx: int, cell: str) -> str:
-        if col_idx == 0:
-            return "bold"
-        if col_idx == 1:
-            return "dim" if cell == "-" else "accent"
-        if col_idx == 2:
-            return {"ok": "pass", "skipped": "warn", "error": "fail"}.get(cell, "")
-        if col_idx == 3:
-            return "dim" if cell == "0" else "pass"
-        if col_idx == 4:
-            return "dim" if cell == "0" else "accent"
-        return "fail" if rows[row_idx][2] == "error" else "dim"
+        tones = {
+            0: "bold",
+            1: "dim" if cell == "-" else "accent",
+            2: {"ok": "pass", "skipped": "warn", "error": "fail"}.get(cell, ""),
+            3: "dim" if cell == "0" else "pass",
+            4: "dim" if cell == "0" else "accent",
+        }
+        return tones.get(col_idx, "fail" if rows[row_idx][2] == "error" else "dim")
 
-    if any(row[5] for row in rows):
-        write_table(
+    has_detail = any(row[5] for row in rows)
+    headers = (
+        ("REPO", "BRANCH", "RESULT", "PULLED", "AHEAD", "DETAIL")
+        if has_detail
+        else ("REPO", "BRANCH", "RESULT", "PULLED", "AHEAD")
+    )
+    table_rows = rows if has_detail else [row[:5] for row in rows]
+    write_table(
+        state.stdout, headers, table_rows, right=(3, 4), cell_style=_pull_tone, no_color=state.no_color, clip=True
+    )
+    return failures
+
+
+def run_pull(state: State, *, paths: Sequence[Path] = (), as_json: bool = False) -> list[RepoResult]:
+    """Fetch and fast-forward configured repositories concurrently."""
+    require_tools(state, [["git"]])
+    repos = find_git_repositories(state, paths)
+    progress = (
+        status_line(state.stderr, f"Pulling {len(repos)} repositories...", no_color=state.no_color)
+        if not as_json and repos
+        else nullcontext()
+    )
+    with progress:
+        results = run_parallel(state.runner, lambda p: _pull_repository(state, p), repos, _PULL_CONCURRENCY)
+    if as_json:
+        payload = [asdict(r) | {"path": str(r.path)} for r in results]
+        write_json(
             state.stdout,
-            ("REPO", "BRANCH", "RESULT", "PULLED", "AHEAD", "DETAIL"),
-            rows,
-            right=(3, 4),
-            cell_style=_pull_tone,
-            no_color=state.no_color,
-            clip=True,
+            {"schema": "dot.pull/v1", "complete": not any(r.error for r in results), "repositories": payload},
         )
-    else:
-        write_table(
-            state.stdout,
-            ("REPO", "BRANCH", "RESULT", "PULLED", "AHEAD"),
-            [row[:5] for row in rows],
-            right=(3, 4),
-            cell_style=_pull_tone,
-            no_color=state.no_color,
-            clip=True,
-        )
-    if failures:
+        if any(item.error for item in results):
+            raise DotError("pull completed with repository errors")
+        return results
+    if not results:
+        state.stdout.write("No git repositories found in configured pull directories.\n")
+        return []
+    if failures := _render_pull_table(state, results):
         raise DotError(f"failed to pull {failures} repositories")
     return results
 
@@ -324,6 +315,40 @@ def gather_status(state: State, paths: Sequence[Path] = (), *, fetch: bool = Fal
     )
 
 
+def _render_status_table(state: State, visible: Sequence[RepositoryStatus]) -> None:
+    rows: list[tuple[str, str, str, str, str, str]] = []
+    for item in visible:
+        repo = f"{item.parent}/{item.name}"
+        state_lbl = "error" if item.error else "dirty" if item.dirty else "clean"
+        ahead = "-" if item.error or not item.upstream else str(item.ahead)
+        behind = "-" if item.error or not item.upstream else str(item.behind)
+        notes = (
+            [item.error] if item.error else [n for n in ("" if item.upstream else "no upstream", item.operation) if n]
+        )
+        rows.append((repo, item.branch or "-", state_lbl, ahead, behind, "; ".join(notes)))
+
+    def _status_tone(row_idx: int, col_idx: int, cell: str) -> str:
+        tones = {
+            0: "bold",
+            1: "dim" if cell == "-" else "accent",
+            2: {"clean": "pass", "dirty": "warn", "error": "fail"}.get(cell, ""),
+            3: "dim" if cell in {"0", "-"} else "accent",
+            4: "dim" if cell in {"0", "-"} else "warn",
+        }
+        return tones.get(col_idx, "fail" if rows[row_idx][2] == "error" else "warn")
+
+    has_notes = any(row[5] for row in rows)
+    headers = (
+        ("REPO", "BRANCH", "STATE", "AHEAD", "BEHIND", "NOTES")
+        if has_notes
+        else ("REPO", "BRANCH", "STATE", "AHEAD", "BEHIND")
+    )
+    table_rows = rows if has_notes else [row[:5] for row in rows]
+    write_table(
+        state.stdout, headers, table_rows, right=(3, 4), cell_style=_status_tone, no_color=state.no_color, clip=True
+    )
+
+
 def run_status(
     state: State,
     *,
@@ -357,58 +382,12 @@ def run_status(
                 "remote_state": state_name,
             },
         )
+    elif not status:
+        state.stdout.write("No repositories found in configured pull directories.\n")
+    elif needs_attention and not visible:
+        state.stdout.write(f"All {len(status)} repositories are clean and in sync.\n")
     else:
-        if not status:
-            state.stdout.write("No repositories found in configured pull directories.\n")
-        elif needs_attention and not visible:
-            state.stdout.write(f"All {len(status)} repositories are clean and in sync.\n")
-        else:
-            rows: list[tuple[str, str, str, str, str, str]] = []
-            for item in visible:
-                repo = f"{item.parent}/{item.name}"
-                state_lbl = "error" if item.error else "dirty" if item.dirty else "clean"
-                ahead = "-" if item.error or not item.upstream else str(item.ahead)
-                behind = "-" if item.error or not item.upstream else str(item.behind)
-                notes = (
-                    [item.error]
-                    if item.error
-                    else [n for n in ("" if item.upstream else "no upstream", item.operation) if n]
-                )
-                rows.append((repo, item.branch or "-", state_lbl, ahead, behind, "; ".join(notes)))
-
-            def _status_tone(row_idx: int, col_idx: int, cell: str) -> str:
-                if col_idx == 0:
-                    return "bold"
-                if col_idx == 1:
-                    return "dim" if cell == "-" else "accent"
-                if col_idx == 2:
-                    return {"clean": "pass", "dirty": "warn", "error": "fail"}.get(cell, "")
-                if col_idx == 3:
-                    return "dim" if cell in {"0", "-"} else "accent"
-                if col_idx == 4:
-                    return "dim" if cell in {"0", "-"} else "warn"
-                return "fail" if rows[row_idx][2] == "error" else "warn"
-
-            if any(row[5] for row in rows):
-                write_table(
-                    state.stdout,
-                    ("REPO", "BRANCH", "STATE", "AHEAD", "BEHIND", "NOTES"),
-                    rows,
-                    right=(3, 4),
-                    cell_style=_status_tone,
-                    no_color=state.no_color,
-                    clip=True,
-                )
-            else:
-                write_table(
-                    state.stdout,
-                    ("REPO", "BRANCH", "STATE", "AHEAD", "BEHIND"),
-                    [row[:5] for row in rows],
-                    right=(3, 4),
-                    cell_style=_status_tone,
-                    no_color=state.no_color,
-                    clip=True,
-                )
+        _render_status_table(state, visible)
     if failed:
         raise DotError("repository inspection is incomplete")
     return status

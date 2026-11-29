@@ -177,7 +177,7 @@ def test_with_secret_failures_and_security_checks(
         assert stopped.value.code == 1
         assert msg in capsys.readouterr().err
 
-    # Sticky/setuid bits on the secrets directory are also rejected.
+    # Special mode bits (e.g., sticky 0o1700) on the secrets directory are also rejected.
     _setup_secret(tmp_path, "TEST_API_KEY", b"ok\n", 0o600)
     secrets_dir.chmod(0o1700)
     try:

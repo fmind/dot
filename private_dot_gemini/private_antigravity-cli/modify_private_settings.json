@@ -28,9 +28,8 @@
 {{- if $gcp_project -}}
 {{- $_ := set $managedConfig "gcp" (dict "project" $gcp_project "location" (env "ANTIGRAVITY_CLOUD_LOCATION" | default "global")) -}}
 {{- end -}}
-{{- /* Preserve host-owned permissions while unioning managed workstation credential-store read_file denies
-       (Deny > Ask > Allow in Antigravity's permission engine; absolute paths avoid tilde-expansion ambiguity,
-       and `read_file(<dir>)` matches contained files and folders recursively per Antigravity permissions docs). */ -}}
+{{- /* Preserve host permissions.deny while unioning managed secret and metadata-SSRF denies
+       (Deny > Ask > Allow in Antigravity; see agy-secret-denies.tmpl). */ -}}
 {{- $current := dict -}}
 {{- if ne (trim .chezmoi.stdin) "" }}{{ $current = fromJson .chezmoi.stdin }}{{ end -}}
 {{- if not (kindIs "map" $current) }}{{ fail "existing configuration must be an object" }}{{ end -}}

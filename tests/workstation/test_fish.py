@@ -127,6 +127,31 @@ def _clean_fish_env(tmp_path: Path, **overrides: str) -> dict[str, str]:
     return env
 
 
+def _drain_pty_streams(
+    proc: subprocess.Popen[bytes], master: int, stderr_fd: int, timeout: float
+) -> tuple[bytes, bytes]:
+    chunks: list[bytes] = []
+    stderr_chunks: list[bytes] = []
+    deadline = time.monotonic() + timeout
+    open_fds = [master, stderr_fd]
+    while open_fds:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            proc.kill()
+            raise TimeoutError(f"Fish PTY timed out after {timeout}s")
+        readable, _, _ = select.select(open_fds, [], [], min(0.2, remaining))
+        for fd in readable:
+            try:
+                data = os.read(fd, 4096)
+            except OSError:
+                data = b""
+            if not data:
+                open_fds.remove(fd)
+            else:
+                (chunks if fd == master else stderr_chunks).append(data)
+    return b"".join(chunks), b"".join(stderr_chunks)
+
+
 def _run_fish_pty(
     command: str,
     *,
@@ -136,8 +161,6 @@ def _run_fish_pty(
 ) -> tuple[int, str, str]:
     master, slave = pty.openpty()
     proc: subprocess.Popen[bytes] | None = None
-    chunks: list[bytes] = []
-    stderr_chunks: list[bytes] = []
     try:
         proc = subprocess.Popen(
             [_fish(), "--no-config", "--interactive", "--command", command],
@@ -152,32 +175,9 @@ def _run_fish_pty(
         os.close(slave)
     try:
         assert proc.stderr is not None
-        stderr_fd = proc.stderr.fileno()
-        deadline = time.monotonic() + timeout
-        open_fds = [master, stderr_fd]
-        while open_fds:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                proc.kill()
-                raise TimeoutError(f"Fish PTY timed out after {timeout}s")
-            readable, _, _ = select.select(open_fds, [], [], min(0.2, remaining))
-            if not readable:
-                continue
-            for fd in readable:
-                try:
-                    data = os.read(fd, 4096)
-                except OSError:
-                    data = b""
-                if not data:
-                    open_fds.remove(fd)
-                elif fd == master:
-                    chunks.append(data)
-                else:
-                    stderr_chunks.append(data)
+        raw_out, raw_err = _drain_pty_streams(proc, master, proc.stderr.fileno(), timeout)
         returncode = proc.wait(timeout=5)
-        stdout = b"".join(chunks).decode("utf-8").replace("\r\n", "\n")
-        stderr = b"".join(stderr_chunks).decode("utf-8")
-        return returncode, stdout, stderr
+        return returncode, raw_out.decode("utf-8").replace("\r\n", "\n"), raw_err.decode("utf-8")
     finally:
         os.close(master)
         if proc is not None:

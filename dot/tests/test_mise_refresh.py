@@ -332,12 +332,12 @@ def test_run_lock_kills_process_group_on_timeout_and_raises_on_nonzero(
     from fmind_dot import process as process_module
 
     with pytest.raises(subprocess.CalledProcessError) as exc_info:
-        mise_refresh._run_lock([sys.executable, "-c", "raise SystemExit(4)"], cwd=tmp_path, env=dict(os.environ))  # noqa: SLF001
+        mise_refresh._run_lock([sys.executable, "-c", "raise SystemExit(4)"], cwd=tmp_path, env=dict(os.environ))
     assert exc_info.value.returncode == 4
 
     monkeypatch.setattr(process_module, "_TERMINATION_GRACE_SECONDS", 0.2)
     with pytest.raises(subprocess.TimeoutExpired):
-        mise_refresh._run_lock(  # noqa: SLF001
+        mise_refresh._run_lock(
             [sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path, env=dict(os.environ), timeout=0.15
         )
 
@@ -374,7 +374,7 @@ def test_run_lock_kills_process_group_on_timeout_and_raises_on_nonzero(
     child_pid: int | None = None
     try:
         with pytest.raises(KeyboardInterrupt), process_module.sigterm_as_keyboard_interrupt():
-            mise_refresh._run_lock(  # noqa: SLF001
+            mise_refresh._run_lock(
                 [sys.executable, "-c", parent_code], cwd=tmp_path, env=dict(os.environ), timeout=30.0
             )
         watcher.join(timeout=2.0)

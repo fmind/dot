@@ -35,4 +35,5 @@ scan:
   skip-files:
     - "**/.coverage*"
 vulnerability:
+  # Gate only actionable vulnerabilities; unfixed CVEs add noise with no patch to apply.
   ignore-unfixed: true

@@ -40,14 +40,13 @@ _STARTER_TFLINT_ENV: dict[str, str] = {}
 
 @pytest.fixture(scope="session", autouse=True)
 def _starter_caches(tmp_path_factory: pytest.TempPathFactory) -> None:
-    # Share uv's flock-protected cache across xdist workers, keep dprint strictly per-worker under pytest's temp dir
-    # to avoid concurrent manifest races, and stay isolated from real HOME.
+    # Keep uv and dprint caches strictly per-worker under pytest's temp dir (uv's interpreter-v5
+    # metadata writer can race on a cold shared cache under xdist) and isolated from real HOME.
     if token := os.environ.get("GITHUB_TOKEN"):
         _STARTER_TFLINT_ENV["GITHUB_TOKEN"] = token
     base = tmp_path_factory.getbasetemp()
-    shared_root = (base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base) / "dot-starter-cache"
     uv_env = os.environ.get("UV_CACHE_DIR")
-    uv_cache = Path(uv_env).expanduser().resolve() if uv_env else (shared_root / "uv")
+    uv_cache = Path(uv_env).expanduser().resolve() if uv_env else (base / "uv-cache")
     dprint_cache = base / "dprint-cache"
     uv_cache.mkdir(parents=True, exist_ok=True)
     dprint_cache.mkdir(parents=True, exist_ok=True)
@@ -116,42 +115,7 @@ def _materialize_shared_layer(
         _write(project, f".github/{gh_cfg}", _render(gh_cfg, replacements, owner="github", guide=""))
 
 
-@pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")
-@pytest.mark.parametrize("profile", ["library", "cli", "api", "web", "litestar-api", "litestar-web", "mcp", "ml"])
-def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, profile: str) -> None:
-    # HOME is tmp_path, so uv and Ruff caches must stay outside the generated project.
-    project = tmp_path / "starter"
-    project.mkdir()
-    version = f"{sys.version_info.major}.{sys.version_info.minor}"
-    replacements = {
-        "<owner>": "example",
-        "<slug>": "starter-py",
-        "<package>": "starter_py",
-        "<description>": "Starter command line application",
-        "<holder>": "Fixture Author",
-        "<year>": "2026",
-        "<python_major_minor>": version,
-    }
-    manifest = _render("pyproject.toml.template", replacements)
-    parsed = tomllib.loads(manifest)
-    assert parsed["project"]["dependencies"] == []
-    assert parsed["project"]["license"] == "LicenseRef-Proprietary"
-    assert parsed["project"]["authors"] == [{"name": "Fixture Author"}]
-    assert parsed["project"]["urls"]["Security"] == "https://github.com/example/starter-py/security/policy"
-    assert "scripts" not in parsed["project"]
-    if profile == "library":
-        manifest = manifest.replace('license = "LicenseRef-Proprietary"', 'license = "MIT"')
-    if profile in {"cli", "mcp"}:
-        manifest = manifest.replace('source = ["starter_py"]', 'patch = ["subprocess"]\nsource = ["starter_py"]')
-    if profile in {"cli", "api", "web", "litestar-api", "litestar-web", "mcp"}:
-        manifest += '\n[project.scripts]\nstarter-py = "starter_py:main"\n'
-
-    _write(project, "pyproject.toml", manifest)
-    _write(project, ".python-version", f"{version}\n")
-    _materialize_shared_layer(project, replacements, license_template="MIT" if profile == "library" else "PROPRIETARY")
-    # Match bootstrap order: uv add builds the existing foundation before the profile replaces it.
-    _write(project, "src/starter_py/__init__.py", _render("init-library.py", replacements))
-
+def _populate_starter_profile(project: Path, profile: str, replacements: dict[str, str]) -> None:
     if profile == "library":
         _write(project, "SECURITY.md", _render("SECURITY.md", replacements, owner="github", guide=""))
         docs_replacements = {
@@ -172,126 +136,52 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         _write(project, "docs/index.md", _render("index.md", docs_replacements, owner="docs", guide="site"))
         _run(project, "uv", "add", "--dev", "zensical>=0.1.1,<0.2", "mkdocstrings-python>=2.0.11")
         _write(project, "tests/test_library.py", _render("test_library.py", replacements))
-    elif profile == "cli":
+        return
+    if profile == "cli":
         _write(project, "src/starter_py/__init__.py", _render("init-cli.py", replacements, guide="argparse"))
         _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
         for name in ("test_smoke.py", "test_cli.py"):
             _write(project, f"tests/{name}", _render(name, replacements, guide="argparse"))
-    elif profile == "api":
-        _run(
-            project,
-            "uv",
-            "add",
+        return
+    if profile in {"api", "web"}:
+        deps = [
             "fastapi>=0.165.0",
             "granian[uvloop]>=2.8.9",
+            *(["sqlalchemy[postgresql-asyncpg]>=2.1.9"] if profile == "web" else []),
             "pydantic>=2.14.4",
             "pydantic-settings>=2.16.3",
             "starlette>=1.10.0",
             "structlog>=26.1.0",
             "opentelemetry-api>=1.45.2",
-        )
-        _run(project, "uv", "add", "--dev", "granian[reload]>=2.8.9", "httpx2>=2.16.2", "anyio>=4.16.0")
-        _write(
-            project,
-            "src/starter_py/__init__.py",
-            _render("init-api.py", replacements, owner="python", guide="fastapi"),
-        )
-        _write(project, "src/starter_py/telemetry.py", _render("telemetry.py", replacements))
-        _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
-        _write(project, "tests/test_api.py", _render("test_api.py", replacements, owner="python", guide="fastapi"))
-    elif profile == "web":
-        _run(
-            project,
-            "uv",
-            "add",
-            "fastapi>=0.165.0",
-            "granian[uvloop]>=2.8.9",
-            "sqlalchemy[postgresql-asyncpg]>=2.1.9",
-            "pydantic>=2.14.4",
-            "pydantic-settings>=2.16.3",
-            "starlette>=1.10.0",
-            "structlog>=26.1.0",
-            "opentelemetry-api>=1.45.2",
-        )
-        _run(
-            project,
-            "uv",
-            "add",
-            "--dev",
+        ]
+        dev_deps = [
             "granian[reload]>=2.8.9",
             "httpx2>=2.16.2",
             "anyio>=4.16.0",
-            "testcontainers>=4.15.0",
-        )
+            *(["testcontainers>=4.15.0"] if profile == "web" else []),
+        ]
+        _run(project, "uv", "add", *deps)
+        _run(project, "uv", "add", "--dev", *dev_deps)
         _write(
             project,
             "src/starter_py/__init__.py",
-            _render("init.py", replacements, owner="python", guide="fastapi"),
+            _render("init.py" if profile == "web" else "init-api.py", replacements, owner="python", guide="fastapi"),
         )
         _write(project, "src/starter_py/telemetry.py", _render("telemetry.py", replacements))
         _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
-        for name in ("test_web.py", "test_integration.py"):
+        if profile == "api":
+            _write(project, "tests/test_api.py", _render("test_api.py", replacements, owner="python", guide="fastapi"))
+            return
+        for name in ("test_web.py", "test_integration.py", "conftest.py"):
             _write(project, f"tests/{name}", _render(name, replacements, owner="python", guide="fastapi"))
-        _write(project, "tests/conftest.py", _render("conftest.py", replacements, owner="python", guide="fastapi"))
         _write(project, ".env.example", _render("env.example", replacements, owner="python", guide="fastapi"))
-        # Developer `.env` files must never leak into unit tests that instantiate Settings().
         _write(
             project,
             ".env",
             'DATABASE_URL=postgresql+asyncpg://env.invalid/db\nCORS_ORIGINS=["https://allowed.example"]\n',
         )
-    elif profile == "litestar-api":
-        _run(
-            project,
-            "uv",
-            "add",
-            "litestar>=2.25.0",
-            "granian[uvloop]>=2.8.9",
-            "pydantic>=2.14.4",
-            "pydantic-settings>=2.16.3",
-            "structlog>=26.1.0",
-            "opentelemetry-api>=1.45.2",
-        )
-        _run(project, "uv", "add", "--dev", "granian[reload]>=2.8.9", "anyio>=4.16.0")
-        _write(
-            project,
-            "src/starter_py/__init__.py",
-            _render("init-api.py", replacements, owner="python", guide="litestar"),
-        )
-        _write(project, "src/starter_py/telemetry.py", _render("telemetry.py", replacements))
-        _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
-        _write(project, "tests/test_api.py", _render("test_api.py", replacements, owner="python", guide="litestar"))
-    elif profile == "litestar-web":
-        _run(
-            project,
-            "uv",
-            "add",
-            "litestar>=2.25.0",
-            "granian[uvloop]>=2.8.9",
-            "sqlalchemy[postgresql-asyncpg]>=2.1.9",
-            "pydantic>=2.14.4",
-            "pydantic-settings>=2.16.3",
-            "structlog>=26.1.0",
-            "opentelemetry-api>=1.45.2",
-        )
-        _run(project, "uv", "add", "--dev", "granian[reload]>=2.8.9", "anyio>=4.16.0", "testcontainers>=4.15.0")
-        _write(
-            project,
-            "src/starter_py/__init__.py",
-            _render("init.py", replacements, owner="python", guide="litestar"),
-        )
-        _write(project, "src/starter_py/telemetry.py", _render("telemetry.py", replacements))
-        _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
-        for name in ("test_web.py", "test_integration.py"):
-            _write(project, f"tests/{name}", _render(name, replacements, owner="python", guide="litestar"))
-        _write(project, "tests/conftest.py", _render("conftest.py", replacements, owner="python", guide="litestar"))
-        _write(project, ".env.example", _render("env.example", replacements, owner="python", guide="litestar"))
-        _write(
-            project,
-            ".env",
-            'DATABASE_URL=postgresql+asyncpg://env.invalid/db\nCORS_ORIGINS=["https://allowed.example"]\n',
-        )
-    elif profile == "mcp":
+        return
+    if profile == "mcp":
         _run(project, "uv", "add", "mcp>=2.3.0")
         _write(
             project,
@@ -309,24 +199,62 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
             "tests/test_protocol.py",
             _render("test_protocol.py", replacements, owner="agent-frameworks", guide="mcp"),
         )
-    else:
-        _run(
-            project,
-            "uv",
-            "add",
-            "polars>=2.2.0",
-            "pandera[polars]>=0.36.0",
-            "scikit-learn>=1.9.1",
-            "pydantic-settings[yaml]>=2.16.3",
-            "pydantic>=2.14.3",
+        return
+    _run(
+        project,
+        "uv",
+        "add",
+        "polars>=2.2.0",
+        "pandera[polars]>=0.36.0",
+        "scikit-learn>=1.9.1",
+        "pydantic-settings[yaml]>=2.16.3",
+        "pydantic>=2.14.3",
+    )
+    for mod in ("settings.py", "pipeline.py"):
+        _write(project, f"src/starter_py/{mod}", _render(mod, replacements, owner="mlops", guide=""))
+    _write(project, "tests/test_pipeline.py", _render("test_pipeline.py", replacements, owner="mlops", guide=""))
+
+
+@pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")
+@pytest.mark.parametrize("profile", ["library", "cli", "api", "web", "mcp", "ml"])
+def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, profile: str) -> None:
+    # HOME is tmp_path, so uv and Ruff caches must stay outside the generated project.
+    project = tmp_path / "starter"
+    project.mkdir()
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    replacements = {
+        "<owner>": "example",
+        "<slug>": "starter-py",
+        "<package>": "starter_py",
+        "<description>": "Starter command line application",
+        "<holder>": "Fixture Author",
+        "<year>": "2026",
+        "<python_major_minor>": version,
+    }
+    manifest = _render("pyproject.toml.template", replacements)
+    parsed = tomllib.loads(manifest)
+    assert parsed["project"]["dependencies"] == []
+    assert parsed["project"]["license"] == "LicenseRef-Proprietary"
+    assert parsed["project"]["authors"] == [{"name": "Fixture Author"}]
+    assert "Security" not in parsed["project"]["urls"]
+    assert "scripts" not in parsed["project"]
+    if profile == "library":
+        manifest = manifest.replace('license = "LicenseRef-Proprietary"', 'license = "MIT"')
+        manifest = manifest.replace('# Security = "https://', 'Security = "https://')
+        assert tomllib.loads(manifest)["project"]["urls"]["Security"] == (
+            "https://github.com/example/starter-py/security/policy"
         )
-        for mod in ("settings.py", "pipeline.py"):
-            _write(project, f"src/starter_py/{mod}", _render(mod, replacements, owner="mlops", guide=""))
-        _write(
-            project,
-            "tests/test_pipeline.py",
-            _render("test_pipeline.py", replacements, owner="mlops", guide=""),
-        )
+    if profile in {"cli", "mcp"}:
+        manifest = manifest.replace('source = ["starter_py"]', 'patch = ["subprocess"]\nsource = ["starter_py"]')
+    if profile in {"cli", "api", "web", "mcp"}:
+        manifest += '\n[project.scripts]\nstarter-py = "starter_py:main"\n'
+
+    _write(project, "pyproject.toml", manifest)
+    _write(project, ".python-version", f"{version}\n")
+    _materialize_shared_layer(project, replacements, license_template="MIT" if profile == "library" else "PROPRIETARY")
+    # Match bootstrap order: uv add builds the existing foundation before the profile replaces it.
+    _write(project, "src/starter_py/__init__.py", _render("init-library.py", replacements))
+    _populate_starter_profile(project, profile, replacements)
 
     _run(project, "uv", "lock")
     _run(project, "uv", "sync", "--locked")
@@ -346,24 +274,14 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
     _run(project, "uv", "run", "--locked", "ruff", "format", "--check")
     _run(project, "uv", "run", "--locked", "ty", "check")
     _run(project, "uv", "run", "--locked", "deptry", ".")
-    _run(
-        project, "uv", "run", "--locked", "pytest", "-m", "not integration and not e2e", "--cov", "--cov-fail-under=85"
-    )
+    _run(project, "uv", "run", "--locked", "pytest", "-m", "not integration and not e2e")
     _run(project, "uv", "build", "--clear", "--no-sources", "--out-dir", "dist")
     if profile == "library":
-        # Opt-in strict docs build renders every module's API page and fails on broken cross-references.
-        _run(project, "uv", "run", "--locked", "zensical", "build", "--clean", "--strict")
-        assert (project / "site/reference/starter_py/index.html").is_file()
-        openspec_tpl = (ROOT / "skills/openspec/templates/config.yaml").read_text(encoding="utf-8")
-        openspec_cfg = yaml.safe_load(openspec_tpl)
-        assert openspec_cfg["schema"] == "spec-driven"
-        assert {"context", "rules", "operations"} <= set(openspec_cfg)
-        if shutil.which("openspec"):
-            _run(project, "openspec", "init", "--tools", "none", "--no-animation")
-            _write(project, "openspec/config.yaml", openspec_tpl)
-            _run(project, "openspec", "validate", "--all", "--strict", "--no-interactive")
-            _run(project, "openspec", "validate", "--archived", "--strict", "--no-interactive")
+        _check_library_extras(project)
+    _verify_installed_wheel(project, profile)
 
+
+def _verify_installed_wheel(project: Path, profile: str) -> None:
     runtime = project / "runtime"
     _run(project, "uv", "venv", str(runtime))
     wheel = next((project / "dist").glob("*.whl"))
@@ -388,7 +306,7 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         _run(outside, str(runtime / "bin/python"), "-c", "import starter_py; print(starter_py.__version__)")
         == "0.1.0\n"
     )
-    if profile in {"api", "web", "litestar-api", "litestar-web", "mcp"}:
+    if profile in {"api", "web", "mcp"}:
         for command in ([str(runtime / "bin/starter-py")], [str(runtime / "bin/python"), "-m", "starter_py"]):
             assert _run(outside, *command, "--version") == "0.1.0\n"
             for flag in ("-h", "--help"):
@@ -405,6 +323,21 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
             _run(outside, *command, expected_code=2)
         # The CLI profile ships on the standard library alone.
         assert req_lines == []
+
+
+def _check_library_extras(project: Path) -> None:
+    # Opt-in strict docs build renders every module's API page and fails on broken cross-references.
+    _run(project, "uv", "run", "--locked", "zensical", "build", "--clean", "--strict")
+    assert (project / "site/reference/starter_py/index.html").is_file()
+    openspec_tpl = (ROOT / "skills/openspec/templates/config.yaml").read_text(encoding="utf-8")
+    openspec_cfg = yaml.safe_load(openspec_tpl)
+    assert openspec_cfg["schema"] == "spec-driven"
+    assert {"context", "rules", "operations"} <= set(openspec_cfg)
+    if shutil.which("openspec"):
+        _run(project, "openspec", "init", "--tools", "none", "--no-animation")
+        _write(project, "openspec/config.yaml", openspec_tpl)
+        _run(project, "openspec", "validate", "--all", "--strict", "--no-interactive")
+        _run(project, "openspec", "validate", "--archived", "--strict", "--no-interactive")
 
 
 @pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")

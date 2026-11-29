@@ -645,7 +645,7 @@ def test_cli_vale_blocks_errors_and_surfaces_advisory_warnings(
         pytest.skip("Vale binary is required for draft_email prose gate verification")
     monkeypatch.setenv("PATH", f"{vale_bin.parent}{os.pathsep}{os.environ.get('PATH', '')}")
 
-    # Point global config fallback to the repository's Vale config.
+    # Write a local .vale.ini in cwd pointing StylesPath at the repository's Vale styles.
     monkeypatch.chdir(tmp_path)
     tmp_path.chmod(0o700)
     vale_ini = tmp_path / ".vale.ini"
@@ -680,7 +680,6 @@ def test_recipient_specials_crlf_quotes_and_vale_hardening(
     mod: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     import subprocess
-    import sys
 
     # RFC 5322 specials `.[]` in display names must be quoted so SMTP headers stay defect-free.
     built = mod.compose_draft_payload(
@@ -729,7 +728,7 @@ def test_recipient_specials_crlf_quotes_and_vale_hardening(
         assert "valid email address" in capsys.readouterr().err
 
     # Vale config discovery refuses world/group-writable parent dirs; exit-1 without findings and timeout fail closed.
-    mail_mime = sys.modules["mail_mime"]
+    mail_mime = mod
     world_dir = tmp_path / "world"
     world_dir.mkdir()
     world_cfg = world_dir / ".vale.ini"
@@ -738,7 +737,7 @@ def test_recipient_specials_crlf_quotes_and_vale_hardening(
     for bad_mode in (0o777, 0o775):
         world_dir.chmod(bad_mode)
         try:
-            assert mail_mime._is_trusted_vale_config(world_cfg) is False  # noqa: SLF001
+            assert mail_mime._is_trusted_vale_config(world_cfg) is False
         finally:
             world_dir.chmod(0o700)
 

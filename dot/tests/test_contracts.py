@@ -439,3 +439,130 @@ def test_age_sources_encrypted_and_ignored_without_key(tmp_path: Path) -> None:
         assert any(rel_t == pat or rel_t.startswith(f"{pat}/") or fnmatch.fnmatchcase(rel_t, pat) for pat in pats), (
             rel_t
         )
+
+
+def test_bullet_density_guardrail_rejects_wall_of_text_bullets(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    long_bullet = "- " + " ".join(["word"] * (checker.MAX_BULLET_WORDS + 5)) + "\n"
+    (root / "dot_agents/AGENTS.md").write_text("# Global\n\n" + long_bullet, encoding="utf-8")
+    findings = checker.repository_findings(root)
+    assert any("dot_agents/AGENTS.md:3: bullet has" in f for f in findings)
+    # Numbered items beyond `1.` are checked, and mismatched fence markers inside a block never close it early.
+    numbered = "2. " + " ".join(["word"] * (checker.MAX_BULLET_WORDS + 5)) + "\n"
+    (root / "dot_agents/AGENTS.md").write_text("# Global\n\n```text\n~~~\n" + long_bullet + "```\n" + numbered)
+    numbered_findings = checker.repository_findings(root)
+    assert any("dot_agents/AGENTS.md:7: bullet has" in f for f in numbered_findings)
+    assert not any("dot_agents/AGENTS.md:5: bullet has" in f for f in numbered_findings)
+    # Unreadable/non-UTF-8 AGENTS.md fails closed instead of being suppressed.
+    (root / "dot_agents/AGENTS.md").write_bytes(b"\xff\xfeinvalid")
+    assert any("dot_agents/AGENTS.md" in f and "UTF-8" in f for f in checker.repository_findings(root))
+
+
+def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from dot_tasks.template_sync import REPO_CORE_TEMPLATE, STARTER_MISE_TEMPLATES
+
+    root = _repo(tmp_path)
+    for rel in (REPO_CORE_TEMPLATE, *STARTER_MISE_TEMPLATES):
+        skill_name = Path(rel).parts[1]
+        skill_file = _write_skill(root, name=skill_name)
+        rel_inside = Path(rel).relative_to(f"skills/{skill_name}").as_posix()
+        skill_file.write_text(
+            skill_file.read_text(encoding="utf-8") + f"\n- [Template]({rel_inside})\n", encoding="utf-8"
+        )
+        dst = root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / rel, dst)
+    assert checker.repository_findings(root) == []
+
+    # Mutate repo-core.toml -> all 3 starters are flagged as stale.
+    import re
+
+    core = root / REPO_CORE_TEMPLATE
+    core.write_text(
+        re.sub(r'min_version = "[^"]+"', 'min_version = "2099.1.1"', core.read_text(encoding="utf-8"), count=1),
+        encoding="utf-8",
+    )
+    stale = checker.repository_findings(root)
+    for rel in STARTER_MISE_TEMPLATES:
+        assert any(f"{rel}: stale repo-core settings block" in f for f in stale), stale
+
+    # Malformed marker in one starter fails closed without mutating any starter.
+    broken = root / STARTER_MISE_TEMPLATES[0]
+    original_second = (root / STARTER_MISE_TEMPLATES[1]).read_text(encoding="utf-8")
+    broken_orig = broken.read_text(encoding="utf-8")
+    broken.write_text(broken_orig.replace("# repo-core:tasks:end", ""), encoding="utf-8")
+    monkeypatch.setattr(checker, "ROOT", root)
+    monkeypatch.setattr("sys.argv", ["skill_contracts", "--sync"])
+    assert checker.main() == 1
+    assert "malformed or missing # repo-core:tasks:start" in capsys.readouterr().err
+    assert (root / STARTER_MISE_TEMPLATES[1]).read_text(encoding="utf-8") == original_second
+
+    # Restore marker -> --sync repairs all 3 starters and check passes cleanly.
+    broken.write_text(broken_orig, encoding="utf-8")
+    assert checker.main() == 0
+    assert checker.repository_findings(root) == []
+    for rel in STARTER_MISE_TEMPLATES:
+        assert 'min_version = "2099.1.1"' in (root / rel).read_text(encoding="utf-8")
+
+    # Symlink starter and invalid TOML fail closed.
+    target = root / STARTER_MISE_TEMPLATES[2]
+    outside = root / "outside.toml"
+    outside.write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
+    target.unlink()
+    target.symlink_to(outside)
+    assert any("symbolic link is not allowed" in f for f in checker.repository_findings(root))
+    target.unlink()
+    target.write_text("[broken\n", encoding="utf-8")
+    assert any("invalid TOML" in f for f in checker.repository_findings(root))
+
+
+def test_openspec_config_template_rules_parse_as_untruncated_strings(tmp_path: Path) -> None:
+    import yaml
+
+    template = ROOT / "skills/openspec/templates/config.yaml"
+    cfg = yaml.safe_load(template.read_text(encoding="utf-8"))
+    assert cfg["schema"] == "spec-driven"
+    assert isinstance(cfg["context"], str)
+    assert len(cfg["context"]) >= 50
+
+    for artifact in ("proposal", "specs", "design", "tasks"):
+        rules = cfg["rules"][artifact]
+        assert rules, artifact
+        assert all(isinstance(rule, str) and len(rule) >= 20 for rule in rules), (artifact, rules)
+    for op in ("apply", "archive"):
+        guidance = cfg["operations"][op]["guidance"]
+        assert guidance, op
+        assert all(isinstance(line, str) and len(line) >= 20 for line in guidance), (op, guidance)
+
+    if shutil.which("openspec"):
+        env = {**os.environ, "OPENSPEC_TELEMETRY": "0", "CI": "1"}
+        subprocess.run(
+            ["openspec", "init", "--tools", "none", "--no-animation"],
+            cwd=tmp_path,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        shutil.copy2(template, tmp_path / "openspec/config.yaml")
+        subprocess.run(
+            ["openspec", "new", "change", "smoke"],
+            cwd=tmp_path,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        for artifact in ("proposal", "specs", "design", "tasks"):
+            proc = subprocess.run(
+                ["openspec", "instructions", artifact, "--change", "smoke", "--json"],
+                cwd=tmp_path,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            assert "ignoring this artifact's rules" not in proc.stderr, (artifact, proc.stderr)

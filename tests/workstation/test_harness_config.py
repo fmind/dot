@@ -1,4 +1,4 @@
-"""Exercise chezmoi merges against synthetic host-owned MCP and hook settings."""
+"""Exercise chezmoi config templates, JSON/JSONC merges, Zellij config, trust hook, and age seeds."""
 
 import json
 import os

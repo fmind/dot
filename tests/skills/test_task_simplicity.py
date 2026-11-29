@@ -93,10 +93,12 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
     assert "OPENSPEC_TELEMETRY" not in config.get("env", {})
     assert "check:specs" not in config["tasks"]
     assert "check:specs" not in config["tasks"]["check:local"]["depends"]
-    assert {"check:links", "check:typos"} <= set(config["tasks"]["check:local"]["depends"])
     if starter == "docs":
+        assert {"check:links", "check:typos"} <= set(config["tasks"]["check:local"]["depends"])
         assert config["tasks"]["check:network"]["depends"] == ["check:vuln"]
         assert "python" in config["tools"]
+    else:
+        assert not ({"check:links", "check:typos"} & set(config["tasks"]["check:local"]["depends"]))
     shutil.copy2(starter_path, tmp_path / "mise.toml")
     mise = shutil.which("mise")
     assert mise is not None
@@ -130,13 +132,11 @@ def test_cliff_template_parity_and_cli(tmp_path: Path) -> None:
     assert cliff_cfg["git"]["protect_breaking_commits"] is True
     assert cliff_cfg["git"]["tag_pattern"] == dot_cliff_cfg["git"]["tag_pattern"]
 
-    # Skill templates avoid U+FE0F variation selectors (skill_contracts), so compare messages, skip flags, and labels.
-    def _group_label(parser: dict[str, object]) -> str:
-        return re.sub(r"^<!-- \d+ -->\S+\s+", "", str(parser.get("group", "")))
-
-    assert [
-        (p["message"], bool(p.get("skip", False)), _group_label(p)) for p in cliff_cfg["git"]["commit_parsers"]
-    ] == [(p["message"], bool(p.get("skip", False)), _group_label(p)) for p in dot_cliff_cfg["git"]["commit_parsers"]]
+    # Both cliff.toml files stay plain-text (zero emojis) and byte-aligned.
+    assert cliff_cfg["git"]["commit_parsers"] == dot_cliff_cfg["git"]["commit_parsers"]
+    for parser in cliff_cfg["git"]["commit_parsers"]:
+        group = str(parser.get("group", ""))
+        assert group.isascii(), f"non-ASCII/emoji group heading in cliff.toml: {group!r}"
 
     git_cliff = subprocess.check_output(["mise", "which", "git-cliff"], cwd=ROOT, text=True, timeout=60).strip()
     env = {

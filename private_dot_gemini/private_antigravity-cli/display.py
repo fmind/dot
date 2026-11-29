@@ -137,11 +137,72 @@ def location(workspace: Mapping[str, object], cwd: object) -> tuple[str, str]:
     return name, ""
 
 
+def _context_segment(payload: Mapping[str, object]) -> tuple[str, str, int] | None:
+    window = record(payload.get("context_window"))
+    context = number(window.get("used_percentage"), 100)
+    if context is None:
+        return None
+    # Warn early (~180k/256k on 512k windows) so long sessions compact before context bloat.
+    shade = "31" if context >= 50 else "33" if context >= 35 else "36"
+    text = f"{ICONS['context']} context {context:.0f}%"
+    size = number(window.get("context_window_size"), 10**9)
+    if size:
+        text += f" · {tokens(size * context / 100)}/{tokens(size)}"
+    return (text, shade, 2)
+
+
+def _quota_segment(payload: Mapping[str, object]) -> tuple[str, str, int] | None:
+    # Report only the global Gemini weekly bucket; ignore 5-hour and 3P buckets.
+    quota = next(
+        (record(raw) for key, raw in record(payload.get("quota")).items() if str(key).lower() == "gemini-weekly"),
+        {},
+    )
+    fraction = None if quota.get("disabled") is True else number(quota.get("remaining_fraction"), 1)
+    if fraction is None:
+        return None
+    remaining = fraction * 100
+    # Battery glyphs run full (U+F240) to empty (U+F244).
+    text = f"{chr(0xF244 - round(fraction * 4))} quota {remaining:.0f}% left"
+    reset = number(quota.get("reset_in_seconds"), 10**8)
+    if reset:
+        text += f" ↻ {duration(reset)}"
+    return (text, "31" if remaining <= 5 else "33" if remaining <= 20 else "90", 4)
+
+
+def _activity_segments(payload: Mapping[str, object], tasks: float | None) -> list[tuple[str, str, int]]:
+    segments: list[tuple[str, str, int]] = []
+    raw_subagents = payload.get("subagents")
+    running = (
+        sum(1 for item in raw_subagents if isinstance(item, dict) and item.get("status") == "running")
+        if isinstance(raw_subagents, list)
+        else 0
+    )
+    if running:
+        segments.append((f"{ICONS['subagents']} {running} {'subagent' if running == 1 else 'subagents'}", "36", 1))
+    if tasks:
+        segments.append((f"{ICONS['tasks']} {tasks:.0f} tasks", "36", 1))
+    if queued := number(payload.get("pending_input_count"), 10000):
+        segments.append((f"{ICONS['queued']} {queued:.0f} queued", "33", 1))
+    if artifacts := number(payload.get("artifact_count"), 10000):
+        segments.append((f"{ICONS['artifacts']} {artifacts:.0f} artifacts", "90", 7))
+    return segments
+
+
+def _meta_segments(payload: Mapping[str, object]) -> list[tuple[str, str, int]]:
+    segments: list[tuple[str, str, int]] = []
+    model = record(payload.get("model"))
+    if model_name := clean(model.get("display_name")) or clean(model.get("id")):
+        segments.append((f"{ICONS['model']} {clip(model_name, 48)}", "35", 3))
+    if agent_name := clean(record(payload.get("agent")).get("name")):
+        segments.append((f"{ICONS['agent']} {clip(agent_name, 32)}", "36", 3))
+    if cycle_mode := clean(payload.get("cycle_mode")) or clean(payload.get("execution_mode")):
+        segments.append((f"{ICONS['mode']} {clip(cycle_mode, 16)}", "90", 6))
+    return segments
+
+
 def render(payload: Mapping[str, object], mode: str, *, color: bool = False) -> str:
-    workspace = record(payload.get("workspace"))
-    vcs = record(payload.get("vcs"))
-    branch = clean(vcs.get("branch"))
-    dirty = vcs.get("dirty") is True
+    workspace, vcs = record(payload.get("workspace")), record(payload.get("vcs"))
+    branch, dirty = clean(vcs.get("branch")), vcs.get("dirty") is True
     state = "needs input" if payload.get("tool_confirmation_pending") is True else clean(payload.get("agent_state"))
     tasks = number(payload.get("task_count"), 10000)
     if state == "idle" and tasks:
@@ -150,72 +211,22 @@ def render(payload: Mapping[str, object], mode: str, *, color: bool = False) -> 
     name, subdirectory = location(workspace, payload.get("cwd"))
     if mode == "title":
         topic = clean(payload.get("conversation_title")) or name + ("*" if dirty else "")
-        title = TITLE_GLYPHS.get(state, "◐") + " " + topic
-        if tasks:
-            title += f" · {tasks:.0f} tasks"
+        title = TITLE_GLYPHS.get(state, "◐") + " " + topic + (f" · {tasks:.0f} tasks" if tasks else "")
         return clip(title, 80)
     # ANSI slots inherit fmind/theme through Ghostty; avoid hard-coded RGB colors.
     icon, activity_color = STATES.get(state, ("\uf110", "34"))
     project = ICONS["project"] + " " + clip(name + subdirectory, 40)
-    segments = [(project, "1;34", 0)]
+    segments = [(project + ("*" if dirty and not branch else ""), "1;34", 0)]
     if branch:
         segments.append((f"{ICONS['branch']} {clip(branch, 20)}{'*' if dirty else ''}", "33" if dirty else "90", 5))
-    elif dirty:
-        segments[0] = (project + "*", "1;34", 0)
     segments.append((f"{icon} {state}", activity_color, 0))
-    model = record(payload.get("model"))
-    model_name = clean(model.get("display_name")) or clean(model.get("id"))
-    if model_name:
-        segments.append((f"{ICONS['model']} {clip(model_name, 48)}", "35", 3))
-    agent_name = clean(record(payload.get("agent")).get("name"))
-    if agent_name:
-        segments.append((f"{ICONS['agent']} {clip(agent_name, 32)}", "36", 3))
-    cycle_mode = clean(payload.get("cycle_mode")) or clean(payload.get("execution_mode"))
-    if cycle_mode:
-        segments.append((f"{ICONS['mode']} {clip(cycle_mode, 16)}", "90", 6))
-    window = record(payload.get("context_window"))
-    context = number(window.get("used_percentage"), 100)
-    if context is not None:
-        # Warn early (~180k/256k on 512k windows) so long sessions compact before context bloat.
-        shade = "31" if context >= 50 else "33" if context >= 35 else "36"
-        text = f"{ICONS['context']} context {context:.0f}%"
-        size = number(window.get("context_window_size"), 10**9)
-        if size:
-            text += f" · {tokens(size * context / 100)}/{tokens(size)}"
-        segments.append((text, shade, 2))
-    raw_subagents = payload.get("subagents")
-    running_subagents = (
-        sum(1 for item in raw_subagents if isinstance(item, dict) and item.get("status") == "running")
-        if isinstance(raw_subagents, list)
-        else 0
-    )
-    if running_subagents:
-        label = "subagent" if running_subagents == 1 else "subagents"
-        segments.append((f"{ICONS['subagents']} {running_subagents} {label}", "36", 1))
-    if tasks:
-        segments.append((f"{ICONS['tasks']} {tasks:.0f} tasks", "36", 1))
-    queued = number(payload.get("pending_input_count"), 10000)
-    if queued:
-        segments.append((f"{ICONS['queued']} {queued:.0f} queued", "33", 1))
-    artifacts = number(payload.get("artifact_count"), 10000)
-    if artifacts:
-        segments.append((f"{ICONS['artifacts']} {artifacts:.0f} artifacts", "90", 7))
-    # Report only the global Gemini weekly bucket; ignore 5-hour and 3P buckets.
-    quota = next(
-        (record(raw) for key, raw in record(payload.get("quota")).items() if str(key).lower() == "gemini-weekly"),
-        {},
-    )
-    fraction = None if quota.get("disabled") is True else number(quota.get("remaining_fraction"), 1)
-    if fraction is not None:
-        remaining = fraction * 100
-        # Battery glyphs run full (U+F240) to empty (U+F244).
-        text = f"{chr(0xF244 - round(fraction * 4))} quota {remaining:.0f}% left"
-        reset = number(quota.get("reset_in_seconds"), 10**8)
-        if reset:
-            text += f" ↻ {duration(reset)}"
-        segments.append((text, "31" if remaining <= 5 else "33" if remaining <= 20 else "90", 4))
-    vim_mode = clean(record(payload.get("vim")).get("mode"))
-    if vim_mode:
+    segments.extend(_meta_segments(payload))
+    if ctx_seg := _context_segment(payload):
+        segments.append(ctx_seg)
+    segments.extend(_activity_segments(payload, tasks))
+    if quota_seg := _quota_segment(payload):
+        segments.append(quota_seg)
+    if vim_mode := clean(record(payload.get("vim")).get("mode")):
         segments.append((f"{ICONS['vim']} {vim_mode}", VIM_COLORS.get(vim_mode.strip("- ")[:1], "90"), 6))
     sandbox = record(payload.get("sandbox"))
     if sandbox.get("enabled") is True:

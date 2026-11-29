@@ -48,11 +48,15 @@ def test_vale_catches_ai_slop_and_handles_commonmark_edge_cases(tmp_path: Path) 
         "Merge PR #42 and avoid ClickOps during rollout.\n\n"
         "<code>\u0130</code>`one` still trips prose backticks.\n\n"
         "- top item\n    - nested item with `one` backtick.\n\n"
-        "🟢 Status emoji in stakeholder prose.\n",
+        "🟢 Status emoji in stakeholder prose.\n\n"
+        "🚀 Launch emoji also fails.\n\n"
+        "Stray pipe A | B with `flag` still trips prose backticks.\n",
         encoding="utf-8",
     )
     slop_readme = tmp_path / "README.md"
     slop_readme.write_text("Unleash the power of this tool after PR #42.\n", encoding="utf-8")
+    slop_identity = tmp_path / "IDENTITY.md"
+    slop_identity.write_text("Keep `sameAs` clean, never delve into buzzwords — ok.\n", encoding="utf-8")
     bad_html = tmp_path / "bad.html"
     bad_html.write_text(
         "<p>Update &mdash; ready now.</p>\n<table><tr><td>Bad — text</td></tr></table>\n", encoding="utf-8"
@@ -66,7 +70,7 @@ def test_vale_catches_ai_slop_and_handles_commonmark_edge_cases(tmp_path: Path) 
     bad_agents.parent.mkdir(parents=True, exist_ok=True)
     bad_agents.write_text("Use separate sentences — never em dashes.\n", encoding="utf-8")
 
-    blocking_run = _run_vale(vale, config, slop, slop_readme, bad_html, bad_htm, bad_typ, bad_agents)
+    blocking_run = _run_vale(vale, config, slop, slop_readme, slop_identity, bad_html, bad_htm, bad_typ, bad_agents)
     assert blocking_run.returncode == 1, blocking_run.stdout + blocking_run.stderr
     blocking = json.loads(blocking_run.stdout)
     slop_by_check = {(item["Line"], item["Check"]): item["Severity"] for item in blocking[str(slop)]}
@@ -83,8 +87,14 @@ def test_vale_catches_ai_slop_and_handles_commonmark_edge_cases(tmp_path: Path) 
         (11, "Fmind.ProseBackticks"): "error",
         (14, "Fmind.ProseBackticks"): "error",
         (16, "Fmind.StatusEmoji"): "error",
+        (18, "Fmind.StatusEmoji"): "error",
+        (20, "Fmind.ProseBackticks"): "error",
     }
     assert [(i["Check"], i["Severity"]) for i in blocking[str(slop_readme)]] == [("Fmind.SlopWords", "error")]
+    assert {(i["Check"], i["Severity"]) for i in blocking[str(slop_identity)]} == {
+        ("Fmind.SlopWords", "error"),
+        ("Fmind.EmDash", "error"),
+    }
     assert [(i["Line"], i["Check"], i["Severity"]) for i in blocking[str(bad_html)]] == [
         (1, "Fmind.EmDash", "error"),
         (2, "Fmind.EmDash", "error"),
@@ -101,10 +111,7 @@ def test_vale_catches_ai_slop_and_handles_commonmark_edge_cases(tmp_path: Path) 
     advisory.write_text(
         "We leverage seamless cutting-edge synergy in order to utilize failover; a testament to tests.\n\n"
         "Dans le cadre de ce suivi, on a daily basis, il convient de souligner un point clair.\n\n"
-        + (" ".join(["mot"] * 28))
-        + ". "
-        + (" ".join(["mot"] * 20))
-        + ".\n",
+        "Owner · Date · Status.\n\n" + (" ".join(["mot"] * 32)) + ". " + (" ".join(["mot"] * 20)) + ".\n",
         encoding="utf-8",
     )
     advisory_run = _run_vale(vale, config, advisory)
@@ -112,6 +119,7 @@ def test_vale_catches_ai_slop_and_handles_commonmark_edge_cases(tmp_path: Path) 
     assert {(i["Check"], i["Severity"]) for i in json.loads(advisory_run.stdout)[str(advisory)]} == {
         ("Fmind.SlopStyle", "warning"),
         ("Fmind.Wordiness", "warning"),
+        ("Fmind.MiddotStrip", "warning"),
         ("Fmind.SentenceLength", "warning"),
         ("Fmind.ParagraphLength", "warning"),
     }

@@ -162,7 +162,7 @@ def test_catches_posix_normpath_symlink_bypass_and_git_symlink_and_include_bypas
     report = json.loads(res.stdout)
     assert any(item["path"] == "a/b/c/leak" for item in report["findings"]["symlinks_escaping_root"])
 
-    # 2. Internal .git/hooks symlink, inline [core] fsmonitor, [include], alias !, nested .git/config, and .git file.
+    # 2. Internal .git/hooks symlink, inline [core] fsmonitor, [include], alias !, and nested .git/config.
     git_skill = tmp_path / "git-bypasses"
     (git_skill / ".git").mkdir(parents=True)
     (git_skill / "scripts").mkdir()
@@ -309,7 +309,7 @@ def test_catches_git_unfold_differentials_multi_quote_aliases_named_modules_and_
     hit_lines = {item["line"] for item in cfg_hits}
     assert {2, 4, 6, 8, 10} <= hit_lines
 
-    # 2. Submodules named hooks/info/modules/logs under .git/modules/ must never be skipped.
+    # 2. Submodules named hooks/info/modules under .git/modules/ must never be skipped.
     mod_names = tmp_path / "mod-names"
     (mod_names / ".git/modules/hooks/hooks").mkdir(parents=True)
     (mod_names / ".git/modules/info/hooks").mkdir(parents=True)

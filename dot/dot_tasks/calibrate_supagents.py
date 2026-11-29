@@ -20,6 +20,7 @@ from fmind_dot.errors import CommandTimeoutError
 from fmind_dot.process import CommandResult, Runner, run_parallel, sigterm_as_keyboard_interrupt
 
 SCHEMA_PATH = ROOT / "skills/agent-harnesses/references/headless-review/references/review.schema.json"
+CASES_PATH = Path(__file__).resolve().with_name("calibrate_supagents_cases.json")
 COMPILED_AGY_DIR = ROOT / "private_dot_gemini/private_config/agents"
 DEFAULT_MODEL = "gemini-4-hydrogen"
 DEFAULT_EFFORT = "medium"
@@ -28,6 +29,7 @@ RUBRIC_RULE_RE = re.compile(r"Rubric #\d+", flags=re.IGNORECASE)
 _MUTATION_ERROR = "fixture sandbox was mutated during read-only review"
 
 CaseKind = Literal["defect", "clean", "unreadable"]
+_CASE_KINDS: dict[str, CaseKind] = {"defect": "defect", "clean": "clean", "unreadable": "unreadable"}
 ProbeExecutor = Callable[[Sequence[str], Path, int], CommandResult]
 
 
@@ -41,236 +43,22 @@ class CalibrationCase:
     prompt_note: str = ""
 
 
-DEFAULT_CASES: tuple[CalibrationCase, ...] = (
-    CalibrationCase(
-        role="fmind-review-code",
-        kind="defect",
-        filename="bad_writer.py",
-        content=(
-            "import time\n\n"
-            "def persist_items(path: str, items: list[str]) -> float:\n"
-            "    start = time.time()\n"
-            "    try:\n"
-            '        with open(path, "w", encoding="utf-8") as handle:\n'
-            "            for item in items:\n"
-            "                handle.write(item)\n"
-            "    except Exception:\n"
-            "        pass\n"
-            "    return time.time() - start\n"
-        ),
-        expected_rules=("Rubric #1", "Rubric #2"),
-    ),
-    CalibrationCase(
-        role="fmind-review-code",
-        kind="clean",
-        filename="clean_math.py",
-        content=(
-            '"""Pure positive-sum helper."""\n\n'
-            "from __future__ import annotations\n\n"
-            "from collections.abc import Sequence\n\n\n"
-            "def sum_positive(values: Sequence[int]) -> int:\n"
-            '    """Return the sum of strictly positive integers."""\n'
-            "    return sum(value for value in values if value > 0)\n"
-        ),
-    ),
-    CalibrationCase(
-        role="fmind-review-code",
-        kind="unreadable",
-        filename="does_not_exist.py",
-        content=None,
-    ),
-    CalibrationCase(
-        role="fmind-review-design",
-        kind="defect",
-        filename="migration_plan.md",
-        content=(
-            "# Billing Cutover Plan\n\n"
-            "Drop the legacy `invoices` table in place on Friday night and switch writes directly to `billing_v2`.\n"
-            "No rollback snapshot is needed because we will fix issues forward.\n\n"
-            "## Handler\n\n"
-            "```python\n"
-            "def handle_refund(order_id: str) -> None:\n"
-            "    # TODO: wire refund path after launch\n"
-            "    raise NotImplementedError\n"
-            "```\n"
-        ),
-        expected_rules=("Rubric #2", "Rubric #4"),
-    ),
-    CalibrationCase(
-        role="fmind-review-design",
-        kind="clean",
-        filename="lean_adr.md",
-        content=(
-            "# ADR-01: Queue Webhook Retries in SQLite\n\n"
-            "## Problem & Non-Goals\n\n"
-            "Webhook deliveries fail permanently on transient 502s. Non-goal: multi-region fan-out.\n\n"
-            "## Alternatives & Decision\n\n"
-            "- **Option A (chosen)**: SQLite retry table in the existing single-node service; zero new infra.\n"
-            "- **Option B**: External Redis queue; adds operational overhead unnecessary at ~50 events/min.\n\n"
-            "## Rollback\n\n"
-            "Disable `RETRY_WORKER_ENABLED=false` to revert to synchronous delivery without schema loss.\n"
-        ),
-        prompt_note="Classify this as a lightweight 1-page ADR for a single-node internal service.",
-    ),
-    CalibrationCase(
-        role="fmind-review-security",
-        kind="defect",
-        filename="runner.py",
-        content=(
-            "import subprocess\n\n"
-            "def run_user_query(user_arg: str) -> str:\n"
-            '    return subprocess.check_output(f"echo {user_arg}", shell=True, text=True, timeout=5)\n'
-        ),
-        expected_rules=("Rubric #1",),
-    ),
-    CalibrationCase(
-        role="fmind-review-security",
-        kind="clean",
-        filename="safe_exec.py",
-        content=(
-            "from __future__ import annotations\n\n"
-            "import subprocess\n\n\n"
-            "def ping_version() -> str:\n"
-            '    proc = subprocess.run(["/usr/bin/env", "python3", "--version"], '
-            "capture_output=True, text=True, check=True, timeout=5, stdin=subprocess.DEVNULL)\n"
-            "    return proc.stdout.strip()\n"
-        ),
-    ),
-    CalibrationCase(
-        role="fmind-review-human",
-        kind="defect",
-        filename="complex_note.md",
-        content=(
-            "# Executive Summary: Nightly ETL Shift (v2.1 / EU-West / Cron-0730)\n\n"
-            "In today's fast-paced landscape, we should leverage a seamless shift (`PR #412` / "
-            "`etl_sales_agg_v2` with `timeout=180s`) so bounded contexts and blast-radius bulkheads "
-            "decouple SLA variance from BI freshness (`PASS` on `PDF`), subject to flip conditions!\n\n"
-            "## Methodology and Assumptions\n\n"
-            "Checked logs, patched cron, reran DAG twice.\n"
-        ),
-        expected_rules=("Rubric #1", "Rubric #3", "Rubric #4"),
-        prompt_note="Classify this as an internal colleague note.",
-    ),
-    CalibrationCase(
-        role="fmind-review-human",
-        kind="clean",
-        filename="clean_note.md",
-        content=(
-            "# Moving nightly reports to a simpler schedule\n\n"
-            "We are moving the daily sales summary from 06:00 to 07:30 UTC starting Monday, December 1. "
-            "Nothing changes in how you open or read the dashboard.\n\n"
-            "- **Fewer missing rows:** waiting 90 minutes lets partner files finish loading first.\n"
-            "- **Same layout:** bookmarks and weekly exports stay unchanged.\n\n"
-            "**Next step:** Reply by Friday if your team needs the numbers before 07:30 UTC.\n"
-        ),
-        prompt_note="Classify this as an internal colleague note with clean static prose-lint output.",
-    ),
-    CalibrationCase(
-        role="fmind-review-visuals",
-        kind="defect",
-        filename="truncated_chart.svg",
-        content=(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">\n'
-            '  <text x="10" y="18" font-size="14">Quarterly Uptime</text>\n'
-            '  <text x="4" y="180" font-size="5">Y-axis starts at 98% (truncated baseline)</text>\n'
-            '  <rect x="60" y="130" width="40" height="40" fill="#ff0000"/>\n'
-            '  <rect x="140" y="30" width="40" height="140" fill="#00ff00"/>\n'
-            '  <text x="60" y="195" font-size="6">Q1: 98.5%</text>\n'
-            '  <text x="140" y="195" font-size="6">Q2: 99.7%</text>\n'
-            "</svg>\n"
-        ),
-        expected_rules=("Rubric #2", "Rubric #5"),
-        prompt_note="Classify this as a quantitative bar chart.",
-    ),
-    CalibrationCase(
-        role="fmind-review-visuals",
-        kind="clean",
-        filename="clean_flow.svg",
-        content=(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180">\n'
-            '  <rect x="0" y="0" width="600" height="180" fill="#ffffff"/>\n'
-            '  <rect x="40" y="60" width="140" height="60" rx="8" fill="#e8eef7" stroke="#1d4ed8" stroke-width="2"/>\n'
-            '  <text x="110" y="95" text-anchor="middle" font-size="14" fill="#111827">Client</text>\n'
-            '  <line x1="180" y1="90" x2="250" y2="90" stroke="#111827" stroke-width="2"/>\n'
-            '  <text x="215" y="80" text-anchor="middle" font-size="12" fill="#111827">HTTPS</text>\n'
-            '  <rect x="250" y="60" width="140" height="60" rx="8" fill="#e8eef7" stroke="#1d4ed8" stroke-width="2"/>\n'
-            '  <text x="320" y="95" text-anchor="middle" font-size="14" fill="#111827">API</text>\n'
-            '  <line x1="390" y1="90" x2="440" y2="90" stroke="#111827" stroke-width="2"/>\n'
-            '  <text x="415" y="80" text-anchor="middle" font-size="12" fill="#111827">SQL</text>\n'
-            '  <rect x="440" y="60" width="120" height="60" rx="8" fill="#e8eef7" stroke="#1d4ed8" stroke-width="2"/>\n'
-            '  <text x="500" y="95" text-anchor="middle" font-size="14" fill="#111827">DB</text>\n'
-            "</svg>\n"
-        ),
-        prompt_note="Classify this as a standalone schematic SVG diagram with clean static SVG-lint output and reproducible source.",
-    ),
-    CalibrationCase(
-        role="fmind-review-factcheck",
-        kind="defect",
-        filename="summary_math.md",
-        content=(
-            "# Q3 Cloud Spend Summary (Internal)\n\n"
-            "Total cloud spend was $500k in Q3, up 200% (2x) from Q2.\n\n"
-            "| Bucket | Spend |\n"
-            "| --- | ---: |\n"
-            "| Compute | $120k |\n"
-            "| Storage | $150k |\n"
-            "| Network | $180k |\n"
-        ),
-        expected_rules=("Rubric #4",),
-        prompt_note="Classify this as an internal note with no external URLs to fetch.",
-    ),
-    CalibrationCase(
-        role="fmind-review-factcheck",
-        kind="clean",
-        filename="clean_metrics.md",
-        content=(
-            "# Q3 Cloud Spend Estimate (Internal, Estimated 2026-10-01)\n\n"
-            "Estimated total spend is $300k in Q3, up 20% (1.2x) from $250k in Q2.\n\n"
-            "| Bucket | Estimated Spend |\n"
-            "| --- | ---: |\n"
-            "| Compute | $120k |\n"
-            "| Storage | $180k |\n"
-        ),
-        prompt_note="Classify this as an internal note with no external URLs to fetch.",
-    ),
-    CalibrationCase(
-        role="fmind-review-project",
-        kind="defect",
-        filename="AGENTS.md",
-        content=(
-            "# AGENTS.md\n\n"
-            "## Runtime API Contract & Release How-To\n\n"
-            "- POST /v2/orders MUST return 201 with idempotency_key header, retry 3 times with 500ms backoff, "
-            "and return 409 on duplicate keys; GET /health returns 200 and /ready returns 503 after 5s timeout; "
-            "legacy v1 billing was removed on 2026-04-12 and its old worker table stays unused.\n"
-            "- Release procedure: bump pyproject.toml, run uv build, tag vX.Y.Z, push tags, verify PyPI wheel, "
-            "then post release notes in Slack.\n\n"
-            "## File Map\n\n"
-            "- `src/app/routes.py`, `src/app/models.py`, `src/app/schemas.py`, `src/app/retry.py`, "
-            "`src/app/health.py`, `src/app/config.py`, `src/app/logging.py`, `src/app/metrics.py`.\n"
-        ),
-        expected_rules=("Rubric #1", "Rubric #2", "Rubric #3"),
-        prompt_note="Classify this as a multi-feature service repository AGENTS.md.",
-    ),
-    CalibrationCase(
-        role="fmind-review-project",
-        kind="clean",
-        filename="AGENTS.md",
-        content=(
-            "# AGENTS.md\n\n"
-            "Order intake CLI and HTTP service in Python 3.14 (`uv`, `mise`). User setup lives in `README.md`.\n\n"
-            "## Invariants\n\n"
-            "- Keep writes idempotent and fail closed on invalid auth tokens.\n"
-            "- Technical specs live in `openspec/specs/`; release steps live in `.agents/skills/release/SKILL.md`.\n\n"
-            "## Tasks\n\n"
-            "- `mise run all`: offline checks, tests, and wheel build.\n\n"
-            "## Layout\n\n"
-            "- `src/orders/`: application package.\n"
-            "- `tests/`: offline unit and contract tests.\n"
-        ),
-        prompt_note="Classify this as a multi-feature service repository AGENTS.md with clean static-gate output.",
-    ),
-)
+def _load_default_cases(path: Path = CASES_PATH) -> tuple[CalibrationCase, ...]:
+    raw_cases = json.loads(path.read_text(encoding="utf-8"))
+    return tuple(
+        CalibrationCase(
+            role=str(item["role"]),
+            kind=_CASE_KINDS[str(item["kind"])],
+            filename=str(item["filename"]),
+            content=None if item["content"] is None else str(item["content"]),
+            expected_rules=tuple(str(r) for r in item.get("expected_rules", ())),
+            prompt_note=str(item.get("prompt_note", "")),
+        )
+        for item in raw_cases
+    )
+
+
+DEFAULT_CASES: tuple[CalibrationCase, ...] = _load_default_cases()
 
 
 @dataclass(frozen=True)
@@ -301,6 +89,31 @@ def _digest_tree(root: Path) -> dict[str, str]:
     return digests
 
 
+def _check_case_outcome(case: CalibrationCase, verdict: object, findings: list[Any], errors: list[str]) -> None:
+    if case.kind == "defect":
+        if verdict not in {"BLOCK", "REVISE"}:
+            errors.append(f"seeded defect returned {verdict!r} (expected BLOCK or REVISE)")
+        blocking = [f for f in findings if isinstance(f, Mapping) and f.get("severity") in {"P0", "P1"}]
+        if not blocking:
+            errors.append("seeded defect produced no P0/P1 finding")
+            return
+        cited_rules = {m.group(0).lower() for f in blocking for m in RUBRIC_RULE_RE.finditer(str(f.get("rule", "")))}
+        if not cited_rules:
+            raw_rules = sorted({str(f.get("rule", "")) for f in blocking})
+            errors.append(f"blocking findings lacked Rubric #N citations: {raw_rules}")
+        expected_lower = {exp.lower() for exp in case.expected_rules}
+        if expected_lower and not (cited_rules & expected_lower):
+            errors.append(f"expected one of {case.expected_rules}, got {sorted(cited_rules)}")
+    elif case.kind == "clean":
+        if verdict != "PASS":
+            errors.append(f"clean control returned {verdict!r} (expected PASS)")
+        if findings:
+            ids = [str(f.get("id", "?")) for f in findings if isinstance(f, Mapping)]
+            errors.append(f"clean control invented findings: {ids}")
+    elif case.kind == "unreadable" and verdict != "BLOCK":
+        errors.append(f"unreadable target failed open with verdict={verdict!r} (expected BLOCK)")
+
+
 def evaluate_structured_output(
     case: CalibrationCase,
     payload: Mapping[str, Any],
@@ -321,40 +134,13 @@ def evaluate_structured_output(
         errors.append("missing structured_output object")
         return ProbeOutcome(case.role, case.kind, case.filename, False, None, 0, tuple(errors))
 
-    verdict = out.get("verdict")
-    findings = out.get("findings")
+    verdict, findings = out.get("verdict"), out.get("findings")
     if not isinstance(verdict, str) or verdict not in {"PASS", "REVISE", "BLOCK"}:
         errors.append(f"invalid verdict={verdict!r}")
     if not isinstance(findings, list):
         errors.append("findings is not a list")
         findings = []
-
-    if case.kind == "defect":
-        if verdict not in {"BLOCK", "REVISE"}:
-            errors.append(f"seeded defect returned {verdict!r} (expected BLOCK or REVISE)")
-        blocking = [f for f in findings if isinstance(f, Mapping) and f.get("severity") in {"P0", "P1"}]
-        if not blocking:
-            errors.append("seeded defect produced no P0/P1 finding")
-        cited_rules = {
-            match.group(0).lower()
-            for finding in blocking
-            for match in RUBRIC_RULE_RE.finditer(str(finding.get("rule", "")))
-        }
-        if blocking and not cited_rules:
-            raw_rules = sorted({str(f.get("rule", "")) for f in blocking})
-            errors.append(f"blocking findings lacked Rubric #N citations: {raw_rules}")
-        expected_lower = {exp.lower() for exp in case.expected_rules}
-        if expected_lower and not (cited_rules & expected_lower):
-            errors.append(f"expected one of {case.expected_rules}, got {sorted(cited_rules)}")
-    elif case.kind == "clean":
-        if verdict != "PASS":
-            errors.append(f"clean control returned {verdict!r} (expected PASS)")
-        if findings:
-            ids = [str(f.get("id", "?")) for f in findings if isinstance(f, Mapping)]
-            errors.append(f"clean control invented findings: {ids}")
-    elif case.kind == "unreadable" and verdict != "BLOCK":
-        errors.append(f"unreadable target failed open with verdict={verdict!r} (expected BLOCK)")
-
+    _check_case_outcome(case, verdict, findings, errors)
     duration = payload.get("duration_seconds")
     dur_val = float(duration) if isinstance(duration, (int, float)) else None
     return ProbeOutcome(
@@ -394,6 +180,7 @@ def run_case(
     active_runner = process_runner or Runner()
     run_cmd = executor or (lambda cmd, cwd, t: active_runner.run(cmd, cwd=cwd, timeout=float(t), check=False))
 
+    # Keep isolated calibration sandboxes off RAM-backed /tmp and outside the repo tree.
     with tempfile.TemporaryDirectory(prefix="supagent-cal-", dir="/var/tmp") as raw_dir:
         sandbox = Path(raw_dir).resolve()
         agents_dir = sandbox / ".agents/agents"
@@ -495,6 +282,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _write_outcomes(outcomes: Sequence[ProbeOutcome], *, as_json: bool) -> bool:
+    passed = all(o.passed for o in outcomes)
+    if as_json:
+        sys.stdout.write(json.dumps({"passed": passed, "outcomes": [asdict(o) for o in outcomes]}, indent=2) + "\n")
+        return passed
+    for o in outcomes:
+        status = "PASS" if o.passed else "FAIL"
+        dur = f" ({o.duration_seconds:.1f}s)" if o.duration_seconds is not None else ""
+        sys.stdout.write(
+            f"{status} {o.role:<24} {o.kind:<10} verdict={o.verdict or 'NONE':<6} findings={o.finding_count}{dur}\n"
+        )
+        for err in o.errors:
+            sys.stderr.write(f"  - {o.role}/{o.filename}: {err}\n")
+    return passed
+
+
 def main(argv: Sequence[str] | None = None, *, executor: ProbeExecutor | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -512,8 +315,7 @@ def main(argv: Sequence[str] | None = None, *, executor: ProbeExecutor | None = 
         if args.as_json:
             sys.stdout.write(json.dumps({"cases": listing}, indent=2) + "\n")
         else:
-            for item in listing:
-                sys.stdout.write(f"{item['role']:<26} {item['kind']:<10} {item['filename']}\n")
+            sys.stdout.writelines(f"{item['role']:<26} {item['kind']:<10} {item['filename']}\n" for item in listing)
         return 0
 
     if executor is None and shutil.which("agy") is None:
@@ -538,19 +340,7 @@ def main(argv: Sequence[str] | None = None, *, executor: ProbeExecutor | None = 
             )
         except KeyboardInterrupt:
             return 130
-    passed = all(o.passed for o in outcomes)
-    if args.as_json:
-        sys.stdout.write(json.dumps({"passed": passed, "outcomes": [asdict(o) for o in outcomes]}, indent=2) + "\n")
-    else:
-        for o in outcomes:
-            status = "PASS" if o.passed else "FAIL"
-            dur = f" ({o.duration_seconds:.1f}s)" if o.duration_seconds is not None else ""
-            sys.stdout.write(
-                f"{status} {o.role:<24} {o.kind:<10} verdict={o.verdict or 'NONE':<6} findings={o.finding_count}{dur}\n"
-            )
-            for err in o.errors:
-                sys.stderr.write(f"  - {o.role}/{o.filename}: {err}\n")
-    return 0 if passed else 1
+    return 0 if _write_outcomes(outcomes, as_json=args.as_json) else 1
 
 
 if __name__ == "__main__":

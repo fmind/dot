@@ -145,7 +145,7 @@ def test_github_and_gcp_login_flows(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     auth_module.login_gcp(st_gcp_ok)
     assert "already provide usable" in buf(st_gcp_ok.stderr)
 
-    adc_probe_key = tuple(auth_module._adc_cmd("print-access-token"))  # noqa: SLF001
+    adc_probe_key = tuple(auth_module._adc_cmd("print-access-token"))
     gcp_adc_runner = ScriptedRunner(
         {"gcloud"},
         responses={
@@ -491,17 +491,17 @@ def test_workspace_setup_and_login_flows(tmp_path: Path, monkeypatch: pytest.Mon
     # Additional workspace helper edge cases
     monkeypatch.setenv("GOOGLE_WORKSPACE_CLI_CLIENT_ID", "cid")
     monkeypatch.setenv("GOOGLE_WORKSPACE_CLI_CLIENT_SECRET", "csec")
-    assert auth_module._has_env_workspace_client() is True  # noqa: SLF001
+    assert auth_module._has_env_workspace_client() is True
     st_ws_bad = make_state(ScriptedRunner({"gws"}, run=lambda *_a: CommandResult("[]", "", 0)))
     with pytest.raises(DotError, match="client configuration state is unknown"):
-        auth_module._workspace_client(st_ws_bad, "p1")  # noqa: SLF001
+        auth_module._workspace_client(st_ws_bad, "p1")
     st_ws_dry = make_state()
     auth_module.login_workspace(st_ws_dry, dry_run=True, project="my-proj-1")
     assert "gws auth setup" in buf(st_ws_dry.stdout)
 
     st_en = make_state(ScriptedRunner({"gcloud"}, run=lambda *_a: CommandResult("", "boom\n", 1)))
     with pytest.raises(DotError, match="command failed"):
-        auth_module._enable_workspace_apis(st_en, ["drive.googleapis.com"], "my-proj-1", allow_permission_denied=False)  # noqa: SLF001
+        auth_module._enable_workspace_apis(st_en, ["drive.googleapis.com"], "my-proj-1", allow_permission_denied=False)
     assert "boom" in buf(st_en.stderr)
 
     monkeypatch.setattr(auth_module, "WORKSPACE_SCOPE_LIMIT", 1)

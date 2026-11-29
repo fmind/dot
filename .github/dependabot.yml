@@ -1,17 +1,10 @@
 # Docs: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
-# Security updates only: `open-pull-requests-limit: 0` disables version updates, while
-# Dependabot still opens one grouped fix PR per ecosystem when an alert has a patched
-# release. `schedule` is required by the schema; it only paces the disabled version updates.
-# Security updates need an alert, and alerts follow the dependency graph, which lists
-# .github/workflows and configured .github/actions directories: upgrade-tools refreshes
-# the pins in the shipped skill templates and the digest-pinned Docker base image, which
-# the Advisory Database does not cover.
+# Security updates only (`open-pull-requests-limit: 0` disables version PRs; `schedule` is schema-required).
+# `upgrade-tools` refreshes skill-template pins and Docker base digests outside the Advisory Database.
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directories:
-      - /
-      - /.github/actions/**/*
+    directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 0

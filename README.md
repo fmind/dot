@@ -20,7 +20,7 @@ Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [
 - **Editor:** Neovim (LazyVim), unified across tools with [fmind/theme](https://github.com/fmind/theme).
 - **Agents:** Antigravity (`agy`, primary) and Copilot share one persona, [skill catalog](skills/), and read-only reviewer suite.
 - **Development:** Python 3.14 with uv, Ruff, and ty plus cloud/service CLIs; projects pin their own stack tools.
-- **Automation:** `dot` checks workstation health, manages multi-repo workspaces, handles provider logins and workspace trust, and enforces agent context budgets; `with-secret` scopes per-command keys.
+- **Automation:** `dot` audits repo alignment, checks workstation health, manages multi-repo workspaces, handles provider logins and workspace trust, and enforces agent context budgets; `with-secret` scopes per-command keys.
 
 ## Prerequisites
 
@@ -42,7 +42,7 @@ sudo apt install -y git curl libatomic1 build-essential gnome-keyring xclip wl-c
 xcode-select --install
 ```
 
-The installer requires mise 2026.11.14 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional: on macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`); on Linux, install Docker Engine from your distribution.
+The installer requires mise 2026.11.15 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional: on macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`); on Linux, install Docker Engine from your distribution.
 
 ## Installation
 
@@ -76,6 +76,7 @@ Ghostty and Zellij launch Fish without changing your login shell. Fish attaches 
 
 ```bash
 dot --help                # List commands
+dot audit .               # Audit repo AGENTS.md, duplicate skills, boilerplate, cliff emojis, and workflow drift
 dot doctor                # Check workstation health
 dot doctor --headroom     # Check disk and memory before large jobs
 dot context --check       # Check global and project context budgets

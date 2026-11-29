@@ -42,6 +42,7 @@ tests
 systemd-user-reload.sh
 {{- end }}
 
+# Skip age-encrypted secrets on hosts without the decryption key.
 {{- if not (stat (joinPath .chezmoi.homeDir ".config/chezmoi/key.txt")) }}
 .cache/huggingface/token
 .config/bf/credentials

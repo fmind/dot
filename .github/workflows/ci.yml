@@ -34,7 +34,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install toolchain
-        uses: $/.github/actions/setup-mise
+        uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
           cache: ${{ inputs.cache || 'true' }}
       - name: Sync dot environment
@@ -56,7 +56,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        uses: $/.github/actions/setup-mise
+        uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
           cache: ${{ inputs.cache || 'true' }}
       - name: Run starter contracts
@@ -77,7 +77,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        uses: $/.github/actions/setup-mise
+        uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
           cache: ${{ inputs.cache || 'true' }}
       - name: Render chezmoi and shell templates
@@ -101,7 +101,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        uses: $/.github/actions/setup-mise
+        uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
           cache: ${{ inputs.cache || 'true' }}
       - name: Run starter contracts

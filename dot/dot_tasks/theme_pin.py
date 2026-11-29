@@ -37,7 +37,7 @@ COPIED: dict[str, tuple[str, tuple[tuple[str, ...], ...]]] = {
     "dot_config/starship.toml": ("themes/starship/fmind.toml", (("palette",), ("palettes",))),
 }
 
-# Byte-for-byte raw copies synchronized with upstream files in COPIED's revision.
+# Byte-for-byte raw copies kept identical to upstream at the pinned theme revision.
 RAW_COPIES: dict[str, str] = {
     "skills/write/references/typst-deck/templates/fmind.typ": "themes/typst/fmind.typ",
 }
@@ -55,6 +55,7 @@ _PIN_ERRORS = (
 def resolve_head(branch: str = "main") -> str:
     """Return the upstream branch commit without needing GitHub API credentials."""
     cmd = ["git", "ls-remote", REPOSITORY, f"refs/heads/{branch}"]
+    # Fixed `git ls-remote` argv against constant REPOSITORY, shell=False.
     revision = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=60).stdout.split("\t", 1)[0]  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError(f"cannot resolve {REPOSITORY} {branch}")
@@ -66,7 +67,7 @@ _FETCH_ATTEMPTS = 3
 
 
 def _retry_delay(attempt: int) -> float:
-    return 0.25 * (2**attempt) + random.uniform(0.0, 0.15)  # noqa: S311
+    return 0.25 * (2**attempt) + random.uniform(0.0, 0.15)  # noqa: S311 - non-crypto retry jitter
 
 
 def _validate_https(url: str) -> urllib.parse.SplitResult:
@@ -165,6 +166,7 @@ def render(path: Path) -> str:
     if path.suffix != ".tmpl":
         return text
     cmd = ["chezmoi", "--source", ".", "execute-template"]
+    # Static `chezmoi execute-template` argv, shell=False.
     return subprocess.run(cmd, cwd=ROOT, input=text, check=True, capture_output=True, text=True, timeout=30).stdout  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
 
 

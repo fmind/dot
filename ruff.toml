@@ -2,8 +2,8 @@
 line-length = 120
 # Scripts outside dot/ carry no requires-python to infer the target from.
 target-version = "py314"
-# Guide templates under skills/*/references hold scaffolds with <placeholder> tokens that are
-# not valid Python; every other skill script is linted like first-party code.
+# Skill templates hold scaffolds with <placeholder> tokens that are not valid Python;
+# every other skill script is linted like first-party code.
 # dprint owns Markdown, including the Python blocks inside it.
 # dot_config/ruff/ruff.toml is a deployed user config with no Python sources; excluding it prevents Ruff from initializing dot_config/ruff/.ruff_cache/.
 extend-exclude = [
@@ -30,6 +30,7 @@ select = [
   "B",
   "BLE",
   "C4",
+  "C90",
   "DTZ",
   "E",
   "ERA",
@@ -43,7 +44,9 @@ select = [
   "PGH",
   "PIE",
   "PLE",
-  "PLW", # subprocess (such as subprocess.run without check)
+  "PLR0912",
+  "PLR0915",
+  "PLW", # Pylint warnings (notably PLW1510: subprocess.run without check)
   "PT",
   "PTH",
   "Q",
@@ -65,11 +68,16 @@ ignore = [
   "PLW2901", # redefined-loop-name: deliberate rebinding, outside Ruff's default set
 ]
 
+[lint.mccabe]
+max-complexity = 12
+
 [lint.per-file-ignores]
 "**/tests/**" = [
+  "PLR0915", # multi-step arrange/act/assert integration tests
   "S101", # assert statements allowed in test assertions
   "S603", # trusted subprocess calls in test fixtures
   "S607", # executable names without absolute paths in test subprocess calls
+  "SLF001", # unit tests exercise internal helpers
 ]
 # Test-only templates materialized under tests/bdd/ inherit tests/** subprocess ignores.
 "skills/python/references/testing/templates/**" = ["S101", "S603", "S607"]

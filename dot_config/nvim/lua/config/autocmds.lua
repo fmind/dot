@@ -37,8 +37,8 @@ vim.api.nvim_create_autocmd("InsertEnter", {
   end,
 })
 
--- Markdown: no auto-wrap while typing. Soft wrap/linebreak are set globally in
--- options.lua; textwidth stays untouched so EditorConfig max_line_length still drives gq.
+-- Markdown: no auto-wrap while typing. Soft wrap is set in options.lua (with
+-- LazyVim's linebreak default); textwidth stays untouched so EditorConfig drives gq.
 vim.api.nvim_create_autocmd("FileType", {
   pattern = "markdown",
   callback = function()

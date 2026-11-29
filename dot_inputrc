@@ -1,22 +1,19 @@
 # Docs: https://tiswww.case.edu/php/chet/readline/rluserman.html#Readline-Init-File
-# Vi mode
 set editing-mode vi
 set show-mode-in-prompt on
+# DECSCUSR steady bar (insert) / steady block (command), wrapped in \1...\2 for prompt width.
 set vi-ins-mode-string \1\e[6 q\2
 set vi-cmd-mode-string \1\e[2 q\2
 
-# UI
 set bell-style none
 set colored-stats on
 set completion-ignore-case on
 set completion-map-case on
 set show-all-if-ambiguous on
 
-# History
 set history-size 10000
 set history-preserve-point on
 
-# Shortcuts
 $if mode=vi
 set keymap vi-insert
 "\C-a": beginning-of-line

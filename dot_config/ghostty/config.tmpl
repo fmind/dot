@@ -7,7 +7,6 @@ font-family = "GoogleSansCode Nerd Font Mono"
 font-feature = -calt
 font-feature = -liga
 font-size = 14
-# Never synthesize slanted glyphs; use real italic faces only.
 font-synthetic-style = no-italic,no-bold-italic
 
 {{- if eq .chezmoi.os "darwin" }}
@@ -28,6 +27,7 @@ mouse-hide-while-typing = true
 resize-overlay = never
 {{- if eq .chezmoi.os "linux" }}
 gtk-single-instance = true
+# Skip per-surface systemd cgroups (default with gtk-single-instance) for Linux VM portability.
 linux-cgroup = never
 {{- end }}
 

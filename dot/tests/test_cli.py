@@ -23,6 +23,7 @@ from tests.fakes import CliRunner, ScriptedRunner, TerminalIO
 def test_parser_tree_help_and_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     parser = build_parser()
     assert set(parser.children) == {
+        "audit",
         "context",
         "doctor",
         "login",
@@ -108,7 +109,7 @@ def test_state_run_probe_singleflight_and_clear_generation_isolation(monkeypatch
     t1 = threading.Thread(target=lambda: results.append(state.run_probe(("k",), slow_probe).stdout))
     t1.start()
     assert started.wait(timeout=5)
-    inflight_event = state._inflight[("k",)]  # noqa: SLF001
+    inflight_event = state._inflight[("k",)]
     real_wait = inflight_event.wait
 
     def instrumented_wait(timeout: float | None = None) -> bool:
@@ -150,7 +151,7 @@ def test_state_run_probe_singleflight_and_clear_generation_isolation(monkeypatch
     t_err1 = threading.Thread(target=run_err)
     t_err1.start()
     assert started.wait(timeout=5)
-    err_event = state._inflight[("err",)]  # noqa: SLF001
+    err_event = state._inflight[("err",)]
     real_err_wait = err_event.wait
 
     def instrumented_err_wait(timeout: float | None = None) -> bool:
@@ -193,7 +194,7 @@ def test_state_run_probe_singleflight_and_clear_generation_isolation(monkeypatch
     t_cr1 = threading.Thread(target=run_crash)
     t_cr1.start()
     assert started.wait(timeout=5)
-    cr_event = state._inflight[("crash",)]  # noqa: SLF001
+    cr_event = state._inflight[("crash",)]
     real_cr_wait = cr_event.wait
 
     def instrumented_cr_wait(timeout: float | None = None) -> bool:
@@ -244,6 +245,7 @@ def test_malformed_config_allows_config_free_commands_and_fails_config_commands(
 
     runner = CliRunner()
     assert runner.invoke(app, ["--help"]).exit_code == 0
+    assert runner.invoke(app, ["audit", "--json", str(clean_dir)]).exit_code == 0
     assert runner.invoke(app, ["doctor", "--headroom", "--json"]).exit_code == 0
     assert runner.invoke(app, ["context", "--project", str(clean_dir), "--json"]).exit_code == 0
     assert runner.invoke(app, ["-c", str(tmp_path / "missing-for-other"), "--help"]).exit_code == 0
@@ -260,7 +262,6 @@ def test_malformed_config_allows_config_free_commands_and_fails_config_commands(
         assert runner.invoke(app, argv).exit_code == 1, argv
 
     # privacy runs without dot.yaml schema validation (only parses mappings for private tokens).
-    bad_cfg.unlink()
     assert runner.invoke(app, ["privacy", "--json", str(clean_dir)]).exit_code == 0
 
 
@@ -368,7 +369,7 @@ def test_reporting_helpers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 def test_command_candidates_cover_commands_flags_values_and_double_dash() -> None:
     parser = build_parser()
     top = {v for v, _ in candidates(parser, [""])}
-    assert top == {"context", "doctor", "login", "privacy", "pull", "status", "trust"}
+    assert top == {"audit", "context", "doctor", "login", "privacy", "pull", "status", "trust"}
     flags = {v for v, _ in candidates(parser, ["status", "--"])}
     assert {"--json", "--fetch", "--needs-attention"} <= flags
     privacy_flags = {v for v, _ in candidates(parser, ["privacy", "--"])}

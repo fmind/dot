@@ -242,8 +242,8 @@ def test_dprint_template_plugins_and_dockerfile_pins_match_repo_locks() -> None:
     assert f"COPY --from=ghcr.io/astral-sh/uv:{uv_version}@sha256:" in dockerfile
 
 
-# Run the real mise task graph and chezmoi hooks in an empty home. Only installation
-# and bat are substitutes: no vendor downloads or writes to the real workstation.
+# Run the real mise task graph and chezmoi hooks in an empty home; stub installs,
+# bat, uv tasks, lefthook, deploy, and vim to avoid network or host writes.
 TASK_TOOL = r"""#!{python}
 import os
 from pathlib import Path

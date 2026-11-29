@@ -18,33 +18,46 @@ from fmind_dot.process import deferred_launch_interrupts, sigterm_as_keyboard_in
 _CHECKSUM_PREFIXES = ("sha256:", "sha512:", "blake3:")
 
 
+def _validate_tool_entry(
+    name: str, settings: object, entries: list[dict[str, object]], *, py: object, platforms: Sequence[str]
+) -> list[str]:
+    if not entries or any(not e.get("version") for e in entries):
+        return [f"{name}: missing locked version"]
+    findings: list[str] = []
+    if name.startswith(("npm:", "pypi:")):
+        if name.startswith("pypi:") and isinstance(py, str):
+            if not isinstance(settings, dict) or settings.get("python") != py:
+                findings.append(f"{name}: missing python = {py!r}")
+            elif any(
+                (opts := e.get("options")) is None or not isinstance(opts, dict) or opts.get("python") != py
+                for e in entries
+            ):
+                findings.append(f"{name}: lock options missing python = {py!r}")
+        if any(not {"aube", "uv"}.intersection(e) for e in entries):
+            findings.append(f"{name}: missing dependency graph")
+        return findings
+    allowed_os = settings.get("os") if isinstance(settings, dict) else None
+    for plat in platforms:
+        if allowed_os and plat.split("-")[0] not in allowed_os:
+            continue
+        artifacts = [a for e in entries if isinstance(a := e.get(f"platforms.{plat}"), dict)]
+        if not any(a.get("url") for a in artifacts):
+            findings.append(f"{name} {plat}: missing locked download")
+        if not any(str(a.get("checksum", "")).startswith(_CHECKSUM_PREFIXES) for a in artifacts):
+            findings.append(f"{name} {plat}: checksum missing")
+    return findings
+
+
 def validate(configuration: Path, config_name: str = "config.toml") -> None:
     """Reject an incomplete or unverifiable lock before it replaces the portable baseline."""
     config = tomllib.loads((configuration / config_name).read_text(encoding="utf-8"))
     lock = tomllib.loads((configuration / "mise.lock").read_text(encoding="utf-8"))
-    findings, py = [], config["tools"].get("python")
-    for name, settings in config["tools"].items():
-        if not (entries := lock["tools"].get(name, [])) or any(not e.get("version") for e in entries):
-            findings.append(f"{name}: missing locked version")
-            continue
-        if name.startswith(("npm:", "pypi:")):
-            if name.startswith("pypi:") and isinstance(py, str):
-                if not isinstance(settings, dict) or settings.get("python") != py:
-                    findings.append(f"{name}: missing python = {py!r}")
-                elif any(e.get("options", {}).get("python") != py for e in entries):
-                    findings.append(f"{name}: lock options missing python = {py!r}")
-            if any(not {"aube", "uv"}.intersection(e) for e in entries):
-                findings.append(f"{name}: missing dependency graph")
-            continue
-        allowed_os = settings.get("os") if isinstance(settings, dict) else None
-        for plat in config["settings"]["lockfile_platforms"]:
-            if allowed_os and plat.split("-")[0] not in allowed_os:
-                continue
-            artifacts = [e.get(f"platforms.{plat}", {}) for e in entries]
-            if not any(a.get("url") for a in artifacts):
-                findings.append(f"{name} {plat}: missing locked download")
-            if not any(str(a.get("checksum", "")).startswith(_CHECKSUM_PREFIXES) for a in artifacts):
-                findings.append(f"{name} {plat}: checksum missing")
+    py, platforms = config["tools"].get("python"), config["settings"]["lockfile_platforms"]
+    findings = [
+        f
+        for name, settings in config["tools"].items()
+        for f in _validate_tool_entry(name, settings, lock["tools"].get(name, []), py=py, platforms=platforms)
+    ]
     if findings:
         raise ValueError("Incomplete mise lock: " + "; ".join(findings))
     bundle(configuration / "mise.lock")
@@ -64,6 +77,7 @@ def _run_lock(cmd: Sequence[str], *, cwd: Path, env: Mapping[str, str], timeout:
     proc: subprocess.Popen[bytes] | None = None
     try:
         with deferred_launch_interrupts():
+            # Fixed `mise lock` argv with tool keys validated against config.toml, shell=False.
             proc = subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True)  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
         returncode = proc.wait(timeout=timeout)
     except BaseException:
@@ -81,6 +95,7 @@ def refresh(root: Path, *, bump: bool = False, tools: Sequence[str] = ()) -> Non
     if problem := undeclared(root, tools):
         raise ValueError(problem)
     source = root / "dot_config/mise"
+    # Keep native graph resolution off RAM-backed /tmp on constrained Linux hosts.
     with tempfile.TemporaryDirectory(prefix="dot-mise-refresh-", dir="/var/tmp") as temporary:
         ws = Path(temporary).resolve()
         (cfg := ws / ".config/mise").mkdir(parents=True)

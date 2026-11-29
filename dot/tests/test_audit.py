@@ -1,0 +1,244 @@
+"""Unit tests for `dot audit` repository hygiene checks."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from fmind_dot.audit import audit_paths, audit_repository
+from fmind_dot.cli import app
+from fmind_dot.errors import DotError
+from tests.fakes import CliRunner
+
+runner = CliRunner()
+
+
+def _init_repo(path: Path) -> Path:
+    (path / ".git").mkdir(parents=True)
+    return path
+
+
+def _skill(root: Path, name: str) -> None:
+    d = root / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Demo skill.\n---\n\n# {name}\n", encoding="utf-8")
+
+
+def test_clean_repo_scoped_security_and_code_emdashes_pass(tmp_path: Path) -> None:
+    groot = tmp_path / "global_agents"
+    repo = _init_repo(tmp_path / "clean")
+    (repo / "AGENTS.md").write_text(
+        "# AGENTS.md\n\n"
+        "Inline `em — dash` and ``double — ticks`` stay ignored.\n\n"
+        "```markdown\n~~~\nInside fenced block — still ignored.\n```\n",
+        encoding="utf-8",
+    )
+    (repo / "SECURITY.md").write_text("# Security\n\n## Scope\n\nCustom trust boundary.\n", encoding="utf-8")
+    (repo / "cliff.toml").write_text(
+        '[git]\ncommit_parsers = [{ message = "^feat", group = "<!-- 0 -->Features" }]\n', encoding="utf-8"
+    )
+    (repo / "mise.toml").write_text("[settings]\nlockfile = true\n", encoding="utf-8")
+    (repo / "mise.lock").write_text("# lock\n", encoding="utf-8")
+
+    result = audit_repository(repo, global_root=groot)
+    assert result.status == "pass"
+    assert result.findings == []
+    assert result.agents_tokens is not None
+    assert result.agents_tokens < 100
+
+
+def test_dot_github_repo_and_symlink_exempt_from_community_warnings(tmp_path: Path) -> None:
+    groot = tmp_path / "global_agents"
+    target = _init_repo(tmp_path / "dot-github-src")
+    (target / "CONTRIBUTING.md").write_text("# Contributing\n", encoding="utf-8")
+    (target / "CODE_OF_CONDUCT.md").write_text("# CoC\n", encoding="utf-8")
+    (target / "SECURITY.md").write_text("# Security\n", encoding="utf-8")
+    (target / ".github" / "actions" / "setup-mise").mkdir(parents=True)
+    (target / ".github" / "actions" / "setup-mise" / "action.yml").write_text("name: setup\n", encoding="utf-8")
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / ".github").symlink_to(target)
+
+    doc = audit_paths([ws], global_root=groot)
+    assert doc["ok"] is True
+    assert doc["repos"][0]["name"] == ".github"
+    assert doc["repos"][0]["findings"] == []
+
+    # A checkout cloned into a non-dot directory (for example ~/fmind/github) is recognized via its remote URL.
+    renamed = _init_repo(tmp_path / "github")
+    (renamed / ".git" / "config").write_text(
+        '[remote "origin"]\n\turl = git@github.com:example/.github.git\n', encoding="utf-8"
+    )
+    (renamed / "CONTRIBUTING.md").write_text("# Contributing\n", encoding="utf-8")
+    (renamed / "SECURITY.md").write_text("# Security\n", encoding="utf-8")
+    assert audit_repository(renamed, global_root=groot).findings == []
+
+    # Worktree pointing at a .github common dir is recognized too; unrelated remotes stay audited.
+    wt = tmp_path / "github-wt"
+    wt.mkdir()
+    wt_git = renamed / ".git" / "worktrees" / "wt"
+    wt_git.mkdir(parents=True)
+    (wt_git / "commondir").write_text("../..\n", encoding="utf-8")
+    (wt / ".git").write_text(f"gitdir: {wt_git}\n", encoding="utf-8")
+    (wt / "CONTRIBUTING.md").write_text("# Contributing\n", encoding="utf-8")
+    assert audit_repository(wt, global_root=groot).findings == []
+
+    other = _init_repo(tmp_path / "github-other")
+    (other / ".git" / "config").write_text('[remote "origin"]\n\turl = git@github.com:example/github.git\n')
+    (other / "CONTRIBUTING.md").write_text("# Contributing\n", encoding="utf-8")
+    assert [f.code for f in audit_repository(other, global_root=groot).findings] == ["boilerplate"]
+
+
+def test_fails_on_bloated_agents_emdash_host_dup_dup_skill_and_cliff_emoji(tmp_path: Path) -> None:
+    groot = tmp_path / "global_agents"
+    _skill(groot / "skills", "write")
+    repo = _init_repo(tmp_path / "bad")
+    (repo / "AGENTS.md").write_text("# AGENTS.md\n\nBad em dash — here.\n" + ("a" * 5_000), encoding="utf-8")
+    (repo / "CLAUDE.md").symlink_to(repo / "missing-target")
+    _skill(repo / ".agents" / "skills", "write")
+    (repo / "cliff.toml").write_text(
+        '[git]\ncommit_parsers = [{ message = "^feat", group = "<!-- 0 -->🚀 Features" }]\n', encoding="utf-8"
+    )
+
+    result = audit_repository(repo, global_root=groot)
+    assert result.status == "fail"
+    codes = {(f.severity, f.code) for f in result.findings}
+    assert codes == {
+        ("fail", "agents-size"),
+        ("fail", "agents-emdash"),
+        ("fail", "host-dup"),
+        ("fail", "dup-skill"),
+        ("fail", "cliff-emoji"),
+    }
+
+
+def test_fails_on_duplicate_subagent_and_unreadable_skill(tmp_path: Path) -> None:
+    groot = tmp_path / "global_agents"
+    (groot / "supagents").mkdir(parents=True)
+    (groot / "supagents" / "fmind-review-code.md").write_text(
+        "---\nname: fmind-review-code\ndescription: Global reviewer.\n---\n\n# Global\n", encoding="utf-8"
+    )
+    repo = _init_repo(tmp_path / "shadow")
+    (repo / ".agents" / "supagents").mkdir(parents=True)
+    (repo / ".agents" / "supagents" / "fmind-review-code.md").write_text(
+        "---\nname: fmind-review-code\ndescription: Local shadow.\n---\n\n# Local\n", encoding="utf-8"
+    )
+    result = audit_repository(repo, global_root=groot)
+    assert result.status == "fail"
+    assert ("fail", "dup-subagent") in {(f.severity, f.code) for f in result.findings}
+
+    broken = _init_repo(tmp_path / "broken_skill")
+    bad_skill = broken / ".agents" / "skills" / "bad"
+    bad_skill.mkdir(parents=True)
+    (bad_skill / "SKILL.md").write_bytes(b"\xff\xfe")
+    broken_res = audit_repository(broken, global_root=groot)
+    assert broken_res.status == "fail"
+    assert ("fail", "context-unreadable") in {(f.severity, f.code) for f in broken_res.findings}
+
+
+def test_fails_closed_on_unreadable_utf8_and_malformed_toml(tmp_path: Path) -> None:
+    groot = tmp_path / "global_agents"
+    repo = _init_repo(tmp_path / "broken")
+    (repo / "AGENTS.md").write_bytes(b"\xff\xfeinvalid")
+    (repo / "SECURITY.md").write_bytes(b"\xff\xfeinvalid")
+    (repo / "cliff.toml").write_text('git = "not-a-table"\n', encoding="utf-8")
+    (repo / "mise.toml").write_text("settings = []\n", encoding="utf-8")
+
+    result = audit_repository(repo, global_root=groot)
+    assert result.status == "fail"
+    codes = {(f.severity, f.code) for f in result.findings}
+    assert codes == {
+        ("fail", "agents-unreadable"),
+        ("fail", "security-unreadable"),
+        ("fail", "cliff-invalid"),
+        ("fail", "mise-invalid"),
+    }
+
+
+def test_warns_non_blocking_on_boilerplate_lock_and_setup_mise(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path / "warnrepo")
+    (repo / "AGENTS.md").write_text("a" * 4_200, encoding="utf-8")  # 1,050 tokens
+    (repo / "CONTRIBUTING.md").write_text("# Contributing\n", encoding="utf-8")
+    (repo / "SECURITY.md").write_text("# Security\n\nEmail us.\n", encoding="utf-8")
+    (repo / "mise.toml").write_text("[settings]\nlockfile = true\n", encoding="utf-8")
+    act = repo / ".github" / "actions" / "setup-mise"
+    act.mkdir(parents=True)
+    (act / "action.yml").write_text("name: setup\n", encoding="utf-8")
+
+    checked = runner.invoke(app, ["audit", str(repo), "--check", "--json"])
+    assert checked.exit_code == 0
+    doc = json.loads(checked.stdout)
+    assert doc["schema"] == "dot.audit/v1"
+    assert doc["ok"] is True
+    codes = {f["code"] for f in doc["repos"][0]["findings"]}
+    assert codes == {
+        "agents-size",
+        "boilerplate",
+        "generic-security",
+        "mise-lock",
+        "local-setup-mise",
+    }
+
+
+def test_workspace_discovery_quiet_json_parent_path_and_invalid_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = tmp_path / "workspace"
+    alpha = _init_repo(ws / "alpha")
+    beta = _init_repo(ws / "beta")
+    (beta / "CLAUDE.md").write_text("dup\n", encoding="utf-8")
+
+    table = runner.invoke(app, ["audit", str(ws), str(alpha)])
+    assert table.exit_code == 0
+    assert "alpha" in table.stdout
+    assert "beta" in table.stdout
+    assert "host-dup" in table.stdout
+
+    # --quiet --json filters clean repos out of the payload.
+    q_json = runner.invoke(app, ["audit", str(ws), "--json", "-q"])
+    assert q_json.exit_code == 0
+    filtered = json.loads(q_json.stdout)
+    assert [r["name"] for r in filtered["repos"]] == ["beta"]
+
+    failed = runner.invoke(app, ["audit", str(ws), "--check", "-q"])
+    assert failed.exit_code == 1
+    assert "FAIL audited 2 repo(s): 1 fail, 0 warn" in failed.stdout
+
+    # Relative `..` resolves to the real directory name instead of "..".
+    child = alpha / "sub"
+    child.mkdir()
+    monkeypatch.chdir(child)
+    parent_res = runner.invoke(app, ["audit", "..", "--json"])
+    assert parent_res.exit_code == 0
+    assert json.loads(parent_res.stdout)["repos"][0]["name"] == "alpha"
+
+    # Missing path and invalid tilde user raise DotError (never raw RuntimeError).
+    with pytest.raises(DotError, match="does not exist"):
+        audit_paths([tmp_path / "missing"])
+    with pytest.raises(DotError, match="invalid path"):
+        audit_paths([Path("~nonexistent_user_for_dot_audit/repo")])
+
+
+def test_inline_triple_backticks_and_unreadable_workflows_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    groot = tmp_path / "global_agents"
+    repo = _init_repo(tmp_path / "edge")
+    (repo / "AGENTS.md").write_text("# AGENTS.md\n\n```inline``` prose — bad em dash.\n", encoding="utf-8")
+    wf = repo / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    orig_iterdir = Path.iterdir
+
+    def fail_workflows(self: Path):
+        if self == wf:
+            raise PermissionError("denied")
+        return orig_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", fail_workflows)
+    result = audit_repository(repo, global_root=groot)
+    assert result.status == "fail"
+    codes = {(f.severity, f.code) for f in result.findings}
+    assert codes == {("fail", "agents-emdash"), ("fail", "workflows-unreadable")}

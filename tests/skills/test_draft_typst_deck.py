@@ -501,7 +501,9 @@ def test_draft_wireframe_templates_compile_cleanly(tmp_path: Path) -> None:
     typst = native_binary("typst")
     if typst is None:
         pytest.skip("typst not installed")
-    shutil.copy2(ROOT / "skills/write/references/typst-deck/templates/fmind.typ", tmp_path / "fmind.typ")
+    tpl_dir = ROOT / "skills/write/references/typst-deck/templates"
+    for shared in ("fmind.typ", "fmind-slides.typ"):
+        shutil.copy2(tpl_dir / shared, tmp_path / shared)
     for name in ("wireframe-slides.typ", "wireframe-doc.typ"):
         src = tmp_path / name
         shutil.copy2(ROOT / "skills/draft/templates" / name, src)
@@ -516,3 +518,20 @@ def test_draft_wireframe_templates_compile_cleanly(tmp_path: Path) -> None:
         assert res.returncode == 0, f"{name}: {res.stderr}"
         assert out_pdf.is_file()
         assert out_pdf.stat().st_size > 0
+    draft_meta = subprocess.run(
+        [
+            str(typst),
+            "eval",
+            "--root",
+            str(tmp_path),
+            "--in",
+            str(tmp_path / "wireframe-slides.typ"),
+            "query(<fmind-draft-mode>)",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert draft_meta.returncode == 0, draft_meta.stderr
+    assert json.loads(draft_meta.stdout)[0]["value"] is True

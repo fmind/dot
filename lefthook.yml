@@ -3,8 +3,8 @@
 
 glob_matcher: doublestar
 output: [summary, failure, execution_out]
-# Jobs run in list order: formatters fix and restage only the staged files, then fast
-# safety checks guard secrets, privacy, and Python lint. CI (`mise run all`) owns the full gate.
+# Formatters restage fixed files (plus compiled supagent outputs), then fast safety checks
+# guard secrets, privacy, and Python lint. CI (`mise run all`) owns the full gate.
 pre-commit:
   jobs:
     - name: format docs and config

@@ -110,7 +110,8 @@ def test_signal_during_child_launch_stops_child(
     mode: str, signum: process_module.signal.Signals, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     popen_cls: Any = subprocess.Popen
-    runner, execute_child, children = Runner(), popen_cls._execute_child, []  # noqa: SLF001
+    # Hook _execute_child to raise a signal right after spawn, before Runner registers the child.
+    runner, execute_child, children = Runner(), popen_cls._execute_child, []
 
     def launch(proc, *args, **kwargs) -> None:
         execute_child(proc, *args, **kwargs)
@@ -128,7 +129,7 @@ def test_signal_during_child_launch_stops_child(
             invoke([sys.executable, "-c", "import time; time.sleep(10)"])
         assert children[0].poll() is not None
         assert process_module.signal.getsignal(signum) is interrupt
-        assert not runner._processes  # noqa: SLF001
+        assert not runner._processes
     finally:
         process_module.signal.signal(signum, prev)
         with suppress(ProcessLookupError):
@@ -230,11 +231,11 @@ def test_interactive_env_stdin_eof_and_sigint_behavior(tmp_path: Path, monkeypat
         mp.delenv("WAYLAND_DISPLAY", raising=False)
         mp.setattr(process_module.shutil, "which", lambda _name: "/usr/bin/xdg-open")
         mp.setattr(process_module.subprocess, "Popen", lambda cmd, **_kw: opened_calls.append(cmd))
-        process_module._open_browser("https://accounts.google.com/o/oauth2/auth")  # noqa: SLF001
+        process_module._open_browser("https://accounts.google.com/o/oauth2/auth")
         assert opened_calls == []
         mp.setenv("DISPLAY", ":0")
         mp.setenv("SSH_TTY", "/dev/pts/0")
-        process_module._open_browser("https://accounts.google.com/o/oauth2/auth")  # noqa: SLF001
+        process_module._open_browser("https://accounts.google.com/o/oauth2/auth")
         assert opened_calls == []
         mp.delenv("SSH_TTY", raising=False)
         mp.delenv("SSH_CONNECTION", raising=False)
@@ -247,8 +248,8 @@ def test_interactive_env_stdin_eof_and_sigint_behavior(tmp_path: Path, monkeypat
             "https://accounts.google.com/o/oauth2/auth\n",
             "https://accounts.google.com/o/oauth2/auth\x7f",
         ):
-            process_module._open_browser(bad_url)  # noqa: SLF001
-        process_module._open_browser("https://accounts.google.com/o/oauth2/auth")  # noqa: SLF001
+            process_module._open_browser(bad_url)
+        process_module._open_browser("https://accounts.google.com/o/oauth2/auth")
     assert opened_calls == [["/usr/bin/xdg-open", "https://accounts.google.com/o/oauth2/auth"]]
 
     opened_urls: list[str] = []
@@ -351,7 +352,7 @@ def test_runner_stream_bytes_and_signal_eperm(tmp_path: Path, monkeypatch: pytes
         timeout=10,
     )
     assert rc_fail == 3
-    assert len(err_fail) == process_module._MAX_STREAM_STDERR_BYTES  # noqa: SLF001
+    assert len(err_fail) == process_module._MAX_STREAM_STDERR_BYTES
 
     # Early-returning consumer against huge stdout breaks the pipe cleanly without deadlock.
     head, _, _ = runner.stream_bytes(
@@ -404,6 +405,6 @@ def test_runner_stream_bytes_and_signal_eperm(tmp_path: Path, monkeypatch: pytes
     fake_proc.pid = 999999
     fake_proc.send_signal.side_effect = PermissionError("eperm")
     monkeypatch.setattr(process_module.os, "killpg", Mock(side_effect=PermissionError("eperm")))
-    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=True)  # noqa: SLF001
+    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=True)
     fake_proc.send_signal.assert_not_called()
-    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=False)  # noqa: SLF001
+    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=False)

@@ -274,7 +274,6 @@ def test_calibrated_table_color_scale_padding_and_sources_tab(
     assert any(r.get("updateTable", {}).get("table", {}).get("tableId") == "tbl_existing" for r in fmt_reqs)
     assert not any("addTable" in r for r in fmt_reqs)
 
-    # Reject row 0 header color scale, ragged formulas, and duplicate/empty table headers.
     for payload, expected_err in [
         (
             {

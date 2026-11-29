@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 # Keep equal to install.sh and the workflow pins (test_bootstrap enforces it).
-min_version = "2026.11.14"
+min_version = "2026.11.15"
 
 [settings]
 # Signature and provenance verification keep mise defaults here, so CI (which has no
@@ -22,7 +22,7 @@ dir = "{{config_root}}"
 
 [vars]
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
-workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/github/references/ci-cd/templates/setup-mise/action.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra-as-code/templates/tofu.yml skills/code-security/templates/codeql.yml"
+workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra-as-code/templates/tofu.yml skills/code-security/templates/codeql.yml"
 # Plain shell scripts that shfmt formats; chezmoi shell templates are rendered and linted only.
 shell_scripts = "install.sh run_*.sh dot_local/bin/executable_nvim-tty"
 # Extensionless standalone Python scripts that Ruff, ty, and uv lock/audit check explicitly.
@@ -200,24 +200,9 @@ description = "Lint, format-check, type-check, and validate Python packaging and
 depends = ["check:python:lint"]
 run = [
   "uv run --locked --project dot ruff format --check . {{vars.python_scripts}}",
-  "uv run --locked --project dot ty check --project dot --extra-search-path tests --extra-search-path skills/gws/scripts --extra-search-path skills/write/references/typst-deck/scripts --extra-search-path skills/write/references/mail/scripts dot tests skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
+  "uv run --locked --project dot ty check --project dot --extra-search-path tests --extra-search-path skills/gws/scripts --extra-search-path skills/write/references/typst-deck/scripts dot tests skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
   "uv run --locked --project dot ty check --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py",
-  """
-set -eu
-script_dir=""
-cleanup() {
-  if [ -n "$script_dir" ]; then rm -rf -- "$script_dir"; fi
-}
-trap cleanup EXIT
-trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT
-trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM
-script_dir="$(mktemp -d)"
-cp dot_local/bin/executable_decision "$script_dir/decision"
-cp dot_local/bin/decision.lock "$script_dir/decision.lock"
-uv lock --check --no-config --script "$script_dir/decision"
-uv sync --locked --quiet --no-config --script "$script_dir/decision"
-uv run --locked --project dot ty check --python "$(uv python find --no-config --script "$script_dir/decision")" "$script_dir/decision"
-""",
+  "uv run --locked --directory dot python -m dot_tasks.decision_script check",
   "uv run --locked --directory dot deptry .",
   "uv run --locked --project dot validate-pyproject dot/pyproject.toml",
   "uv lock --check --project dot",
@@ -297,8 +282,8 @@ fi
 """
 
 [tasks."check:tasks"]
-description = "Validate repository task and Git hook definitions"
-run = ["mise tasks validate", "lefthook validate"]
+description = "Validate repository task, lockfile, and Git hook definitions"
+run = ["mise tasks validate", "{{vars.repo_mise}} lock --check", "lefthook validate"]
 
 [tasks."check:tofu"]
 description = "Check OpenTofu starter HCL formatting"
@@ -311,7 +296,7 @@ run = "typos --config .typos.toml"
 [tasks."check:vale"]
 description = "Check external documentation and templates for AI slop errors (vale; warnings stay advisory)"
 # Fail on Vale errors (exit 1) only; SlopStyle/Wordiness/length warnings print as advisory output.
-run = "vale --no-global --config .vale.ini --output=line --glob='!*.py' AGENTS.md dot_agents/AGENTS.md README.md dot_agents/supagents/fmind-review-human.md dot_agents/supagents/fmind-review-visuals.md skills/calibrate/ skills/humanize/ skills/draft/ skills/write/ skills/proposal/ skills/docs/ skills/diagrams-as-code/ skills/github/templates/SECURITY.md skills/infra-as-code/templates/README.md"
+run = "vale --no-global --config .vale.ini --output=line --glob='!*.py' AGENTS.md dot_agents/AGENTS.md README.md dot_agents/supagents/ skills/calibrate/ skills/humanize/ skills/draft/ skills/write/ skills/proposal/ skills/docs/ skills/diagrams-as-code/ skills/skillify/ skills/github/templates/SECURITY.md skills/infra-as-code/templates/README.md"
 
 [tasks."check:completions"]
 description = "Validate active Fish completion generators without changing installed scripts"
@@ -321,21 +306,13 @@ run = "uv run --locked --directory dot python -m dot_tasks.completions --check"
 description = "Audit the locked Python dependency graphs"
 run = [
   "uv audit --project dot --preview-features audit-command --locked",
-  """
-set -eu
-script_dir=""
-cleanup() {
-  if [ -n "$script_dir" ]; then rm -rf -- "$script_dir"; fi
-}
-trap cleanup EXIT
-trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT
-trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM
-script_dir="$(mktemp -d)"
-cp dot_local/bin/executable_decision "$script_dir/decision"
-cp dot_local/bin/decision.lock "$script_dir/decision.lock"
-uv audit --preview-features audit-command --locked --no-config --script "$script_dir/decision"
-""",
+  "uv run --locked --directory dot python -m dot_tasks.decision_script audit",
 ]
+
+[tasks.clean]
+alias = "n"
+description = "Remove build artifacts, coverage shards, and caches"
+run = "rm -rf .pytest_cache .ruff_cache .ty_cache dot/.coverage dot/.coverage.* dot/dist"
 
 [tasks."report:coverage"]
 description = "Show per-file coverage from the last test run without rerunning tests"
@@ -356,7 +333,7 @@ wait_for = ["format:skills"]
 run = "dprint fmt --allow-no-files"
 
 [tasks."format:skills"]
-description = "Generate parent routing indexes from guide metadata"
+description = "Sync parent guide indexes and shared repo-core starter blocks"
 run = "uv run --locked --directory dot python -m dot_tasks.skill_contracts --sync"
 
 [tasks."format:supagents"]
@@ -413,7 +390,7 @@ run = [
 alias = "t"
 description = "Run the Python CLI and repository contract tests"
 # Cap xdist workers at 8 to bound memory and subprocess fan-out.
-# Keep the total and threshold; report:coverage reads per-file detail from dot/.coverage.
+# Collect coverage for report:coverage without a global padding floor.
 wait_for = ["check:leaks"]
 env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage", TZ = "UTC" }
 run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --maxprocesses 8 --dist worksteal dot/tests tests --cov --cov-config=dot/pyproject.toml --cov-report="
@@ -467,21 +444,7 @@ description = "Refresh Python, repo, and home lockfiles"
 # re-adding here would copy an older deployed lock over a newer pulled source.
 run = [
   "uv lock --project dot",
-  """
-set -eu
-script_dir=""
-cleanup() {
-  if [ -n "$script_dir" ]; then rm -rf -- "$script_dir"; fi
-}
-trap cleanup EXIT
-trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT
-trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM
-script_dir="$(mktemp -d)"
-cp dot_local/bin/executable_decision "$script_dir/decision"
-cp dot_local/bin/decision.lock "$script_dir/decision.lock"
-uv lock --no-config --script "$script_dir/decision"
-cp "$script_dir/decision.lock" dot_local/bin/decision.lock
-""",
+  "uv run --locked --directory dot python -m dot_tasks.decision_script lock",
   "{{vars.repo_mise}} lock --yes",
   # Resolve the portable source baseline, without machine-local tool overrides.
   "uv run --locked --directory dot python -m dot_tasks.mise_refresh",
@@ -524,12 +487,13 @@ alias = "mu"
 description = "Upgrade Python dependencies, mise tools, the theme pin, dprint plugins, and Neovim plugins"
 run = [
   "UV_MALWARE_CHECK=1 uv sync --upgrade --preview-features malware-check --project dot",
+  "uv run --locked --directory dot python -m dot_tasks.decision_script upgrade",
   # Refresh version pins before installing the selected releases.
   "{{vars.repo_mise}} lock --bump --yes",
   "uv run --locked --directory dot python -m dot_tasks.mise_refresh --bump",
   # Advance the checksummed fmind/theme pin; several theme files execute.
   "uv run --locked --directory dot python -m dot_tasks.theme_pin",
-  # Publish the complete bundle before installation; rerun full after a failed install.
+  # Apply updated lockfiles and install the bundle; rerun full after a failed install.
   "mise run full",
   "dprint config update --yes",
   "nvim --headless '+Lazy! update' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa",

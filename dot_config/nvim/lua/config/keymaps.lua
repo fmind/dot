@@ -57,7 +57,6 @@ map("n", "<leader>gm", function()
   Snacks.notify.info(("Comparing with %s (%s)"):format(default, base:sub(1, 7)), { title = "Git Base" })
 end, { desc = "Toggle Branch Review Base" })
 
--- Display full path in a floating notification and copy to clipboards.
 map("n", "<leader>fh", function()
   local path = vim.fn.expand("%:p")
   if path == "" then

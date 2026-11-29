@@ -482,7 +482,7 @@ def test_compiled_host_agents_shadowing_global_subagents_fail_check(tmp_path: Pa
     assert clean["passed"] is True
     assert clean["duplicate_subagents"] == []
 
-    # Shadowing via .agents/agents/<name>.md, <name>/agent.md, frontmatter rename, underscore/dot/uppercase, or .github/agents fails.
+    # Any project agent shadowing a global name fails closed (nested, renamed, hidden, case, BOM, merge keys).
     shadow_cases = [
         (project / ".agents/agents/fmind-review-code.md", "---\nname: fmind-review-code\n---\n"),
         (project / ".agents/agents/fmind-review-code/agent.md", "# Unparsed shadowing body\n"),
@@ -610,7 +610,7 @@ def test_local_agents_soft_warning_threshold_stays_non_blocking(tmp_path: Path) 
     global_root, project = tmp_path / ".agents", tmp_path / "project"
     skill(global_root, "global-fixture")
     project.mkdir()
-    (global_root / "AGENTS.md").write_text("g" * 8_000)
+    (global_root / "AGENTS.md").write_text("g" * 8_800)
     (project / "AGENTS.md").write_text("a" * 4_800)
     at_target = runner.invoke(app, ["context", "--project", str(project), "--check"])
     assert at_target.exit_code == 0
@@ -638,6 +638,12 @@ def test_local_agents_soft_warning_threshold_stays_non_blocking(tmp_path: Path) 
     assert report["passed"] is True
     assert len(report["warnings"]) == 1
     assert "1,201 estimated tokens" in report["warnings"][0]
+
+    (global_root / "AGENTS.md").write_text("g" * 8_804)  # 2,201 tokens > 2,200 target
+    both_checked = runner.invoke(app, ["context", "--project", str(project), "--check"])
+    assert both_checked.exit_code == 0
+    assert "global AGENTS.md 2,201 > 2,200" in both_checked.stdout
+    assert "local AGENTS.md 1,201 > 1,200" in both_checked.stdout
 
 
 def test_project_agents_json_shadowing_and_fail_closed_validation(tmp_path: Path) -> None:

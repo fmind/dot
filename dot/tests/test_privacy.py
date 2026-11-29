@@ -436,7 +436,7 @@ def test_scan_staged_blobs_fail_closed_and_batch_edges(
             del args, cwd, input_bytes, env, timeout
             return consumer(io.BytesIO(raw_stream)), b"", 0
 
-    findings = privacy._scan_staged_blobs(StubRunner(), tmp_path, blobs, None)  # noqa: SLF001
+    findings = privacy._scan_staged_blobs(StubRunner(), tmp_path, blobs, None)
     assert any(expected in item for item in findings)
 
     # Non-zero exit and DotError fail closed cleanly.
@@ -454,7 +454,7 @@ def test_scan_staged_blobs_fail_closed_and_batch_edges(
             del args, cwd, input_bytes, env, timeout
             return consumer(io.BytesIO(b"")), b"fatal: bad object\n", 128
 
-    assert any("fatal: bad object" in f for f in privacy._scan_staged_blobs(ErrRunner(), tmp_path, blobs, None))  # noqa: SLF001
+    assert any("fatal: bad object" in f for f in privacy._scan_staged_blobs(ErrRunner(), tmp_path, blobs, None))
 
     class RaiseRunner(Runner):
         def stream_bytes[T](
@@ -470,9 +470,9 @@ def test_scan_staged_blobs_fail_closed_and_batch_edges(
             del args, consumer, cwd, input_bytes, env, timeout
             raise DotError("boom")
 
-    assert any("DotError" in f for f in privacy._scan_staged_blobs(RaiseRunner(), tmp_path, blobs, None))  # noqa: SLF001
+    assert any("DotError" in f for f in privacy._scan_staged_blobs(RaiseRunner(), tmp_path, blobs, None))
 
-    # Valid 0-byte blob, deduplicated SHA across two paths, large binary drain, .age drain, and oversized text ceiling.
+    # Valid 0-byte blob, deduplicated SHA across two paths, large binary drain, and .age drain.
     big_bin = b"\x00" + b"A" * 100_000
     age_blob = b"age-encryption.org/v1\n" + b"X" * 100
     leak_payload = ("leak@" + "staged-leak.io\n").encode("utf-8")
@@ -513,7 +513,7 @@ def test_scan_staged_blobs_fail_closed_and_batch_edges(
         ("d_dup2.txt", "2" * 40),
         ("e_secret.age", "3" * 40),
     ]
-    good_findings = privacy._scan_staged_blobs(GoodRunner(), tmp_path, good_blobs, None)  # noqa: SLF001
+    good_findings = privacy._scan_staged_blobs(GoodRunner(), tmp_path, good_blobs, None)
     assert seen_stdin == [f"{'0' * 40}\n{'1' * 40}\n{'2' * 40}\n{'3' * 40}\n".encode()]
     assert len(good_findings) == 2
     assert any(f.startswith("c_dup1.txt:") for f in good_findings)
@@ -522,7 +522,7 @@ def test_scan_staged_blobs_fail_closed_and_batch_edges(
     # Oversized text blob fails closed instead of buffering unbounded RAM.
     monkeypatch.setattr(privacy, "_MAX_TEXT_BLOB_BYTES", 32)
     oversized = b"4444 blob 40\n" + b"a" * 40 + b"\n"
-    over_findings = privacy._scan_batch_stream(io.BytesIO(oversized), [("4" * 40, ["huge.txt"])], None)  # noqa: SLF001
+    over_findings = privacy._scan_batch_stream(io.BytesIO(oversized), [("4" * 40, ["huge.txt"])], None)
     assert over_findings == ["huge.txt: staged text blob exceeds size limit"]
 
 
@@ -612,7 +612,7 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
         "trust:\n  github_owners: [acme-corp]\nprivacy:\n  allowed_tokens: [WorkBench]\n"
     )
     (home / ".config/dot.work.yaml").write_text("pull:\n  directories: [~/work/secondary-org]\n")
-    assert privacy._workstation_tokens(home, include_hostname=True) == {"acme-corp", "secondary-org"}  # noqa: SLF001
+    assert privacy._workstation_tokens(home, include_hostname=True) == {"acme-corp", "secondary-org"}
 
 
 @pytest.mark.parametrize(

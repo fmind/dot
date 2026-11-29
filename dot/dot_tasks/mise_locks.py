@@ -33,6 +33,23 @@ def _bundle_path(root: Path, relative: Path) -> Path:
     return root / relative
 
 
+def _collect_entry_graphs(lock_dir: Path, entry: dict[str, object], files: dict[Path, bytes], *, verify: bool) -> None:
+    for bk, names in _GRAPH_FILES.items():
+        if bk not in entry:
+            continue
+        if not isinstance(g := entry[bk], dict) or any(not isinstance(g.get(k), str) for k in ("path", "digest")):
+            raise ValueError("Dependency references must contain string path and digest fields")
+        rel = Path(g["path"])
+        if rel.is_absolute() or len(rel.parts) < 2 or rel.parts[0] != "locks" or ".." in rel.parts:
+            raise ValueError(f"Dependency path must remain under locks/: {rel}")
+        for name in names:
+            target = _bundle_path(lock_dir, path := rel / name)
+            if verify or target.exists():
+                files[path] = target.read_bytes()
+        if verify and g["digest"] != _sha256(files[rel / names[1]]):
+            raise ValueError(f"Dependency digest mismatch: {rel}; run mise lock --global")
+
+
 def bundle(lock: Path, *, verify: bool = True) -> dict[Path, bytes]:
     """Read a lock bundle; allow damaged graphs only when repairing a destination."""
     content = _bundle_path(lock.parent, Path(lock.name)).read_bytes()
@@ -46,22 +63,7 @@ def bundle(lock: Path, *, verify: bool = True) -> dict[Path, bytes]:
         if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
             raise ValueError("mise lock tools must contain arrays of version tables")
         for entry in entries:
-            for bk, names in _GRAPH_FILES.items():
-                if bk not in entry:
-                    continue
-                if not isinstance(g := entry[bk], dict) or any(
-                    not isinstance(g.get(k), str) for k in ("path", "digest")
-                ):
-                    raise ValueError("Dependency references must contain string path and digest fields")
-                rel = Path(g["path"])
-                if rel.is_absolute() or len(rel.parts) < 2 or rel.parts[0] != "locks" or ".." in rel.parts:
-                    raise ValueError(f"Dependency path must remain under locks/: {rel}")
-                for name in names:
-                    target = _bundle_path(lock.parent, path := rel / name)
-                    if verify or target.exists():
-                        files[path] = target.read_bytes()
-                if verify and g["digest"] != _sha256(files[rel / names[1]]):
-                    raise ValueError(f"Dependency digest mismatch: {rel}; run mise lock --global")
+            _collect_entry_graphs(lock.parent, entry, files, verify=verify)
     return files
 
 
@@ -121,6 +123,27 @@ def _valid_install(candidate: Path, version: str, backend: str, allowed: set[tup
     return ok and (version, backend, _sha256(lockfile.read_bytes())) in allowed
 
 
+def _retire_tool_dir(tool_dir: Path, allowed: set[tuple[str, str, str]]) -> list[Path]:
+    retired: list[Path] = []
+    dead: set[str] = set()
+    for c in (x for x in sorted(tool_dir.iterdir()) if not x.is_symlink() and x.is_dir()):
+        p = c.name.split("~")
+        hashed = len(p) == 3 and p[1] in _GRAPH_FILES and p[2]
+        stale = hashed and not _valid_install(c, p[0], p[1], allowed)
+        if any(v == p[0] for v, _, _ in allowed) and (len(p) == 1 or stale):
+            shutil.rmtree(c)
+            retired.append(c)
+            dead.add(c.name)
+    if dead:
+        target = gl.readlink() if (gl := tool_dir / "global").is_symlink() and gl.exists() else None
+        for entry in sorted(tool_dir.iterdir()):
+            if entry.is_symlink() and not entry.exists() and entry.readlink().name in dead:
+                entry.unlink()
+                if target is not None:
+                    entry.symlink_to(target)
+    return retired
+
+
 def retire_installs(lock: Path, installs: Path) -> list[Path]:
     """Remove hash-suffixed uv/aube tool installs whose graph or interpreter was retired."""
     raw_lock = bundle(lock, verify=False)[Path(lock.name)]
@@ -134,24 +157,8 @@ def retire_installs(lock: Path, installs: Path) -> list[Path]:
                     active.setdefault(Path(e[bk]["path"]).parts[1], set()).add((ver, bk, e[bk]["digest"]))
     retired: list[Path] = []
     for slug, allowed in sorted(active.items()):
-        if (tool_dir := installs / slug).is_symlink() or not tool_dir.is_dir():
-            continue
-        dead: set[str] = set()
-        for c in (x for x in sorted(tool_dir.iterdir()) if not x.is_symlink() and x.is_dir()):
-            p = c.name.split("~")
-            hashed = len(p) == 3 and p[1] in _GRAPH_FILES and p[2]
-            stale = hashed and not _valid_install(c, p[0], p[1], allowed)
-            if any(v == p[0] for v, _, _ in allowed) and (len(p) == 1 or stale):
-                shutil.rmtree(c)
-                retired.append(c)
-                dead.add(c.name)
-        if dead:
-            target = gl.readlink() if (gl := tool_dir / "global").is_symlink() and gl.exists() else None
-            for entry in sorted(tool_dir.iterdir()):
-                if entry.is_symlink() and not entry.exists() and entry.readlink().name in dead:
-                    entry.unlink()
-                    if target is not None:
-                        entry.symlink_to(target)
+        if not (tool_dir := installs / slug).is_symlink() and tool_dir.is_dir():
+            retired.extend(_retire_tool_dir(tool_dir, allowed))
     return retired
 
 

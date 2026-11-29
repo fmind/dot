@@ -1,2 +1,2 @@
 # Placeholder so chezmoi creates ~/.terraform.d/plugin-cache/.
-# OpenTofu (dot_tofurc) silently disables the shared plugin cache if this directory is absent.
+# OpenTofu (dot_tofurc) does not auto-create plugin_cache_dir and errors if absent.

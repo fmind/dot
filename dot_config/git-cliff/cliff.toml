@@ -24,17 +24,17 @@ body = """
 
 [git]
 commit_parsers = [
-  { message = "^feat", group = "<!-- 0 -->🚀 Features" },
-  { message = "^fix", group = "<!-- 1 -->🐛 Bug Fixes" },
-  { message = "^perf", group = "<!-- 2 -->⚡ Performance" },
-  { message = "^refactor", group = "<!-- 3 -->♻️ Refactor" },
-  { message = "^docs", group = "<!-- 4 -->📚 Documentation" },
-  { message = "^test", group = "<!-- 5 -->🧪 Testing" },
-  { message = "^(build|ci)", group = "<!-- 6 -->⚙️ Build & CI" },
+  { message = "^feat", group = "<!-- 0 -->Features" },
+  { message = "^fix", group = "<!-- 1 -->Bug Fixes" },
+  { message = "^perf", group = "<!-- 2 -->Performance" },
+  { message = "^refactor", group = "<!-- 3 -->Refactor" },
+  { message = "^docs", group = "<!-- 4 -->Documentation" },
+  { message = "^test", group = "<!-- 5 -->Testing" },
+  { message = "^(build|ci)", group = "<!-- 6 -->Build & CI" },
   { message = "^chore\\(release\\)", skip = true },
-  { message = "^(chore|style)", group = "<!-- 7 -->🧹 Miscellaneous" },
-  { message = "^revert", group = "<!-- 8 -->⏪ Reverts" },
-  { message = ".*", group = "<!-- 9 -->📦 Other" },
+  { message = "^(chore|style)", group = "<!-- 7 -->Miscellaneous" },
+  { message = "^revert", group = "<!-- 8 -->Reverts" },
+  { message = ".*", group = "<!-- 9 -->Other" },
 ]
 protect_breaking_commits = true
 tag_pattern = "v[0-9].*"

@@ -32,6 +32,21 @@ def _write_stdout(text: str) -> Never:
     raise SystemExit(0)
 
 
+def _decode_secret(name: str, raw: bytes) -> str:
+    if len(raw) > _MAX_SECRET_BYTES:
+        _fail(f"{name}: personal secret exceeds 64 KiB")
+    if b"\x00" in raw:
+        _fail(f"{name}: personal secret contains a NUL byte")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        _fail(f"{name}: personal secret is not valid UTF-8")
+    val = text.rstrip("\r\n")
+    if not val or "\r" in val or "\n" in val:
+        _fail(f"{name}: personal secret is empty or contains a line break")
+    return val
+
+
 def _read_secret_file(name: str) -> str:
     secrets_dir = Path.home() / _SECRETS_REL
     try:
@@ -64,18 +79,7 @@ def _read_secret_file(name: str) -> str:
             os.close(fd)
     finally:
         os.close(dir_fd)
-    if len(raw) > _MAX_SECRET_BYTES:
-        _fail(f"{name}: personal secret exceeds 64 KiB")
-    if b"\x00" in raw:
-        _fail(f"{name}: personal secret contains a NUL byte")
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        _fail(f"{name}: personal secret is not valid UTF-8")
-    val = text.rstrip("\r\n")
-    if not val or "\r" in val or "\n" in val:
-        _fail(f"{name}: personal secret is empty or contains a line break")
-    return val
+    return _decode_secret(name, raw)
 
 
 def main(

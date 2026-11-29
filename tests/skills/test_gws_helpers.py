@@ -312,24 +312,27 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
 
     calls: list[list[str]] = []
 
+    create_responses: dict[tuple[str, ...], dict[str, object]] = {
+        ("drive", "files", "list"): {"files": []},
+        ("drive", "files", "create"): {"id": "file_12345678"},
+        ("drive", "files", "get"): {
+            "id": "file_12345678",
+            "name": "deck.pdf",
+            "mimeType": "application/pdf",
+            "webViewLink": "https://drive.google.com/file/d/file_12345678/view",
+            "trashed": False,
+            "md5Checksum": expected_md5,
+            "size": str(pdf.stat().st_size),
+        },
+    }
+
     def fake_run_gws(args: list[str], *, cwd: Path) -> dict[str, object]:
         calls.append(args)
         assert (cwd / "upload.pdf").is_file()
-        if args[:3] == ["drive", "files", "list"]:
-            return {"files": []}
-        if args[:3] == ["drive", "files", "create"]:
-            return {"id": "file_12345678"}
-        if args[:3] == ["drive", "files", "get"]:
-            return {
-                "id": "file_12345678",
-                "name": "deck.pdf",
-                "mimeType": "application/pdf",
-                "webViewLink": "https://drive.google.com/file/d/file_12345678/view",
-                "trashed": False,
-                "md5Checksum": expected_md5,
-                "size": str(pdf.stat().st_size),
-            }
-        raise AssertionError(f"Unexpected gws call: {args}")
+        key = tuple(args[:3])
+        if key not in create_responses:
+            raise AssertionError(f"Unexpected gws call: {args}")
+        return create_responses[key]
 
     monkeypatch.setattr(mod, "run_gws", fake_run_gws)
     result = mod.upload_file(pdf, drive_folder="folder_12345678")
@@ -430,7 +433,7 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
     with pytest.raises(ValueError, match="non-empty"):
         mod.upload_file(empty, drive_folder="folder_12345678")
 
-    # Fail closed on missing or mismatched MD5/size during read-back and invalid MIME types.
+    # Fail closed on missing or mismatched MD5 during read-back and invalid MIME types.
     def missing_md5_gws(args: list[str], *, cwd: Path) -> dict[str, object]:
         res = fake_run_gws(args, cwd=cwd)
         if args[:3] == ["drive", "files", "get"]:
@@ -455,9 +458,9 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
         mod.upload_file(pdf, drive_folder="folder_12345678")
 
     # _parse_json rejects exit-0 API error envelopes, truncated JSON, and non-object payloads; incompleteSearch fails closed.
-    assert mod._parse_json('[INFO] using {keyring}\n{"id": "ok_12345678"}\n') == {"id": "ok_12345678"}  # noqa: SLF001
+    assert mod._parse_json('[INFO] using {keyring}\n{"id": "ok_12345678"}\n') == {"id": "ok_12345678"}
     with pytest.raises(RuntimeError, match="Google API error"):
-        mod._parse_json('{"error": {"code": 403, "message": "Forbidden"}}')  # noqa: SLF001
+        mod._parse_json('{"error": {"code": 403, "message": "Forbidden"}}')
     for bad_payload in (
         '{"id": "ok"} trailing',
         '{"error": {\n{"code": 403}',
@@ -466,7 +469,7 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
         "[]",
     ):
         with pytest.raises(RuntimeError, match=r"did not return a JSON object|empty output"):
-            mod._parse_json(bad_payload)  # noqa: SLF001
+            mod._parse_json(bad_payload)
 
     monkeypatch.setattr(
         mod,
@@ -514,7 +517,7 @@ def test_drive_upload_verifies_protect_copy_on_readback(tmp_path: Path, monkeypa
     pdf = tmp_path / "brief.pdf"
     content = b"%PDF-1.7\nbody\n"
     pdf.write_bytes(content)
-    digest = hashlib.md5(content).hexdigest()  # noqa: S324
+    digest = hashlib.md5(content, usedforsecurity=False).hexdigest()
 
     def fake_gws(args: list[str], *, cwd: Path) -> dict[str, object]:
         assert cwd.is_dir()

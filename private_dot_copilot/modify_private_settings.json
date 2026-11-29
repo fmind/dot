@@ -2,8 +2,7 @@
 {{- /* Docs: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference
        Host model/UI choices survive apply; mise owns updates. askUser lets autopilot pause on
        unclear requirements; connectors, memory, remote org custom agents, IDE auto-connect,
-       remoteExport, remoteSessions, and storeTokenPlaintext stay off for session/credential
-       isolation; planEffortLevel seeds high reasoning in plan mode; worktreeBaseRef pins HEAD. */ -}}
+       remoteExport, remoteSessions, and storeTokenPlaintext stay off for session/credential isolation. */ -}}
 {{- $defaults := fromJson `
 {
   "banner": "never",

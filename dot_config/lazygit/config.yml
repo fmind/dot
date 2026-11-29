@@ -16,7 +16,6 @@ gui:
   expandFocusedSidePanel: true
   commitAuthorLongLength: 22
   commitHashLength: 7
-  # Filter lists fuzzily and show ahead/behind counts against the base branch.
   filterMode: fuzzy
   showDivergenceFromBaseBranch: arrowAndNumber
   scrollHeight: 5
