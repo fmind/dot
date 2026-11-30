@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-import fmind_dot.context_budget as cb
+from fmind_dot.context_discovery import parse_frontmatter
 from repo_helpers import ROOT
 
 SCHEMA: dict[str, object] = {
@@ -341,7 +341,7 @@ def _catalog_index() -> tuple[str, set[str]]:
     lines: list[str] = []
     names: set[str] = set()
     for skill_md in sorted((ROOT / "skills").glob("*/SKILL.md")):
-        meta, _ = cb.parse_frontmatter(skill_md.read_text(encoding="utf-8"), str(skill_md))
+        meta, _ = parse_frontmatter(skill_md.read_text(encoding="utf-8"), str(skill_md))
         name = str(meta["name"])
         desc = str(meta["description"])
         names.add(name)

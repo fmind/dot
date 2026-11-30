@@ -18,7 +18,7 @@ Default framework for new Python web APIs, microservices, and lightweight HTMX S
 
 ## Gotchas
 
-- **Drop `from __future__ import annotations` on Python `3.14+`**: stringized annotations break closure-scoped `Annotated[Dep, Depends(...)]` inside `create_app()` factories with `PydanticUserError`; native PEP 649 resolves cleanly.
+- **Drop `from __future__ import annotations` only on `3.14+`-only repos**: stringized annotations break closure-scoped `Annotated[Dep, Depends(...)]` inside `create_app()` factories with `PydanticUserError`; use `typing.Self` for self-references (keep the future import on `< 3.14` targets).
 - **Static, SSR & HTMX**: declare `jinja2` (and `python-multipart` for POST forms) directly in `pyproject.toml`, configure `Jinja2Templates(env=Environment(loader=..., autoescape=True, undefined=StrictUndefined))`, mount `StaticFiles` (`request.url_for("static", path=...)`), and replace API `default-src 'none'` CSP with per-request nonce HTML CSP + standalone [tailwind](../../../web-frontend/references/tailwind.md) (see its HTMX strict-CSP and `hx-swap-oob` notes).
 - **Bundled wheel skill (`0.133.1+`)**: read the version-matched skill via `uv run python -c 'from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec("fastapi").origin).with_name(".agents") / "skills/fastapi/SKILL.md")'`.
 - **Keep `agents-cli` scaffolds intact**: preserve their generated server layout unless asked to migrate.

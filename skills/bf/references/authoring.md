@@ -1,0 +1,19 @@
+# Brain Framework Authoring Contracts
+
+Supporting note and loop contracts for [Use Brain Framework](../SKILL.md) (`bf` `35.x`, `bf.yaml` `version: 20`).
+
+## Notes, Frontmatter, and Links
+
+- **Frontmatter**: use YAML 1.2 keys (`type`, `status`, `created`, `updated`, `description`, optional `stale_after`). Keep action dates in `created:`, not filenames.
+- **Reserved computed keys**: never set `id`, `ref`, `source`, `kind`, `text`, `headings`, `tasks`, `sha256`, or `ingested_at`.
+- **Actions**: track ad-hoc work as `actions/<slug>.md` or `actions/<slug>/index.md` bundles (`status: open`, mark `done` when finished).
+- **Anchors & links**: separate `#id` heading attributes with spaces (never `?`). Link via relative paths, `<source>:<id>`, or declared `bf://` URIs using `{rel=...}` in Markdown prose and `?rel=...` or `{to, meta}` in frontmatter `links:`.
+- **Query flags**: `bf query "terms"` supports `--kind note|memory`, `-s/--scope`, `--type`, `--status`, `--tag`, `--since`, `--links-to`, `--exclude`, `--all-sources` (for `search.exclude` feeds), and `--format json|jsonl|text`.
+
+## Loops (`bf.yaml` `version: 20`)
+
+- **Command execution**: `run:` takes literal `argv` arrays (`shell=False`, no pipes). Omit `run:` only for zero-arg scripts at `<dir>/<name>{,.sh,.py}`.
+- **Cycle vs daemon modes**: declare `ingest:` explicitly on cycle loops (forbidden with `emit:` or `mode: daemon`). `mode: daemon` runs only under `bf watch` (`bf run` exits `2`) and forbids `when:`, `window:`, `ingest:`, `timeout:`, and `pool:`.
+- **Secret isolation**: allowlist secrets per loop via `env_from:` (loader, proxy, git, `PATH`, `HOME`, and `BF_*` keys are blocked).
+- **Two-stream I/O**: `stdin` receives matched event JSONL, `stdout` emits JSONL records (`ingest:`) or events (`emit:`), and `stderr` writes redacted logs to `logs/<loop>.jsonl`.
+- **Template tokens**: `run:` expands `{{brain}}`, `{{loop}}`, `{{state}}`, `{{start}}`, `{{end}}`, `{{trigger}}`, and `{{run}}`.

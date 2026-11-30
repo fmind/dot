@@ -16,8 +16,10 @@ High-impact Python `3.14+` idioms and runtime safety boundaries. [craft](craft/G
 
 ## Python 3.14 / 3.15 Deltas
 
-- **Deferred annotations (PEP 649, `3.14+`)**: annotations evaluate lazily via `__annotate__` / `annotationlib`. Drop `from __future__ import annotations` on `3.14+` projects (keeping it breaks closure-scoped FastAPI/Pydantic dependency annotations with `PydanticUserError`).
-- **Stdlib replacements (`3.14+`)**: use `compression.zstd` instead of `zstandard`, `concurrent.interpreters` / `InterpreterPoolExecutor` for pure-Python CPU isolation, PEP 758 bracketless `except ValueError, KeyError:` (keep parentheses when binding `as err`), and PEP 750 template strings (`t"..."`, `string.templatelib.Template`) for safe SQL/HTML/shell formatters.
+Apply these only when the repo's `requires-python` targets `3.14+` or `3.15+`; preserve existing `3.12`/`3.13` syntax and compatibility on older targets.
+
+- **Deferred annotations (PEP 649, `3.14+`)**: keep `from __future__ import annotations` on `< 3.14` targets (and use `typing.Self` for self-returning methods to avoid `F821` or runtime `NameError`). Drop `from __future__ import annotations` only on `3.14+`-only repos where closure-scoped FastAPI/Pydantic dependency annotations need PEP 649.
+- **Stdlib replacements (`3.14+`-only)**: use `compression.zstd` instead of `zstandard`, `concurrent.interpreters` / `InterpreterPoolExecutor` for pure-Python CPU isolation, PEP 758 bracketless `except ValueError, KeyError:` (keep parentheses when binding `as err`), and PEP 750 template strings (`t"..."`, `string.templatelib.Template`) for safe SQL/HTML/shell formatters.
 - **Lazy CLI imports (`3.15+`)**: prefer `__lazy_modules__ = ["heavy_mod"]` for 3.14/3.15 compatibility (lazy on `3.15+`, ~7x faster script startup, passes Ruff with zero extra flags). PEP 810 `lazy import heavy_mod` is `3.15+`-only and requires `ruff check --target-version py315` on PEP 723 scripts.
 - **Free-threaded builds (`3.14t` / `3.15t`)**: inspect `sys._is_gil_enabled()`, avoid unsynchronized shared mutable globals, and verify C-extension wheels before enabling free-threaded runtimes.
 

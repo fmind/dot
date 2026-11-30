@@ -9,7 +9,7 @@ Define a stable human + machine CLI contract in any language, and default to std
 
 ## Defaults for New CLIs
 
-Preserve existing public contracts; side-effect-free help/version, consent, markup escaping, and error redaction apply universally:
+Apply the full contract below (epilogs, XDG, `NO_COLOR`, `--dry-run`, help snapshots) to published multi-command CLIs; keep small standalone scripts minimal (clean subcommands, exit codes, stdout/stderr separation, and `--json` when requested). Preserve existing public contracts; side-effect-free help/version, consent, markup escaping, and error redaction apply universally:
 
 - **Shape, help, & version**: explicit subcommands for toolboxes, single command for one focused job. `-h`/`--help` and eager `--version` work without credentials, network, config, or side effects (`0` on explicit help; `2` + stderr usage on invalid args or bare command groups). Keep root `--help` concise with exit codes; put read-only vs mutating notes, env defaults (`[env: FOO]`), `--json` schema names, and 2-3 examples in subcommand `epilog`.
 - **Streams, exits, & JSON**: data on stdout; progress, diagnostics, and redacted recovery errors (cause + next command) on stderr (`-v`/`--verbose` emits stderr progress only, never tracebacks or secrets). Stick to universal exit codes (`0` ok, `1` failure, `2` usage, `130` `SIGINT`, `143` `SIGTERM`), exit cleanly on `BrokenPipeError`, and classify richer errors via `error_code` inside `--json`. Emit one schema-stable JSON object on stdout (pretty on TTY, compact on pipes; empty stdout + stderr error + non-zero exit on failure), and support `-` for stdin/stdout where natural.

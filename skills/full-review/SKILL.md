@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/full-review
   created: "2026-10-04"
-  updated: "2026-11-29"
+  updated: "2026-11-30"
 ---
 
 # Full Review
@@ -28,7 +28,7 @@ Deliver a fixed, proven tree on whole-repo runs or a read-only report on diff/PR
 
 ## Supagent Routing
 
-Follow [subagent](../subagent/SKILL.md) risk-gated triggering: start with `1` primary role on diffs (`fmind-review-code` for engineering, `fmind-review-human` for prose/docs, `fmind-review-visuals` for decks/charts/UI, `fmind-review-project` for `AGENTS.md`, skills, and `openspec/`/`docs/` hygiene), passing relevant `SKILL.md` paths for stack rules. Escalate to `2` (up to `3` on whole-repo runs) only for trust boundaries (`fmind-review-security`), multi-module/spec/YAGNI scope (`fmind-review-design`), or external claims/math (`fmind-review-factcheck`, isolated on secret-bearing repos per [cross-harness-agents](../agent-harnesses/references/cross-harness-agents.md#permission-limits)).
+Follow [subagent](../subagent/SKILL.md) opt-in triggering during review or readiness runs: start with `1` primary role on diffs (`fmind-review-code` for engineering, `fmind-review-human` for prose/docs, `fmind-review-visuals` for decks/charts/UI, `fmind-review-project` for `AGENTS.md`, skills, and `openspec/`/`docs/` hygiene), passing relevant `SKILL.md` paths for stack rules. Escalate to `2` (up to `3` on whole-repo runs) only for trust boundaries (`fmind-review-security`), multi-module/spec/YAGNI scope (`fmind-review-design`), or external claims/math (`fmind-review-factcheck`, isolated on secret-bearing repos per [cross-harness-agents](../agent-harnesses/references/cross-harness-agents.md#permission-limits)).
 
 ## Proof ladder
 
