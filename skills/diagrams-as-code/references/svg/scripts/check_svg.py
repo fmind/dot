@@ -16,7 +16,6 @@ from pathlib import Path
 
 NS = "{http://www.w3.org/2000/svg}"
 SVG_NS = "http://www.w3.org/2000/svg"
-XLINK = "{http://www.w3.org/1999/xlink}href"
 MIN_FONT_PX = 12.0
 FORBIDDEN = {
     "script",
@@ -49,10 +48,6 @@ def _split_tag(tag: str) -> tuple[str, str]:
         ns, name = tag[1:].split("}", 1)
         return ns, name
     return "", tag
-
-
-def local(tag: str) -> str:
-    return _split_tag(tag)[1]
 
 
 def view_box(root: ET.Element) -> tuple[float, float] | None:

@@ -158,10 +158,10 @@ def test_stale_copies_detects_changed_and_missing_theme_keys(monkeypatch: pytest
 
 
 def test_stale_raw_copies_detects_changed_typst_file() -> None:
-    expected = (ROOT / "skills/write/references/typst-deck/templates/fmind.typ").read_bytes()
+    expected = (ROOT / "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ").read_bytes()
     assert theme_pin.stale_raw_copies("b" * 40, lambda _url: expected) == []
     assert theme_pin.stale_raw_copies("b" * 40, lambda _url: b"stale") == [
-        "skills/write/references/typst-deck/templates/fmind.typ: differs from themes/typst/fmind.typ"
+        "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ: differs from themes/typst/fmind.typ"
     ]
 
 

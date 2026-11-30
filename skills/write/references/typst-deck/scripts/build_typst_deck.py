@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -50,10 +51,45 @@ def typst_font_args(font_paths: list[Path]) -> list[str]:
     return [arg for path in font_paths for arg in ("--font-path", str(path))]
 
 
+def discover_package_path(extra_path: Path | None = None) -> Path | None:
+    """Resolve an explicit --package-path or auto-discover the installed @local/fmind package root."""
+    if extra_path is not None:
+        resolved = extra_path.resolve()
+        if not resolved.is_dir():
+            raise ValueError(f"--package-path must be an existing directory: {extra_path}")
+        return resolved
+    if os.environ.get("TYPST_PACKAGE_PATH"):
+        return None
+    candidates = [Path.home() / ".agents" / "typst" / "packages"]
+    script_parents = Path(__file__).resolve().parents
+    if len(script_parents) > 5:
+        candidates.append(script_parents[5] / "dot_agents" / "typst" / "packages")
+    for candidate in candidates:
+        if (candidate / "local" / "fmind").is_dir():
+            return candidate.resolve()
+    return None
+
+
+def typst_package_args(package_path: Path | None) -> list[str]:
+    return ["--package-path", str(package_path)] if package_path is not None else []
+
+
+def typst_input_args(inputs: list[str] | None) -> list[str]:
+    if not inputs:
+        return []
+    args: list[str] = []
+    for item in inputs:
+        key, sep, _value = item.partition("=")
+        if not sep or not key:
+            raise ValueError(f"--input expects KEY=VALUE, got: {item!r}")
+        args.extend(["--input", item])
+    return args
+
+
 def query_deck_info(
     deck_path: Path,
     deck_dir: Path,
-    font_args: list[str],
+    typst_args: list[str],
 ) -> tuple[dict[int, str], str | None, dict[int, int], set[int]]:
     """Extract speaker notes, deck title, per-slide visible word counts, and appendix flags via `typst eval`."""
     expr = (
@@ -61,7 +97,7 @@ def query_deck_info(
         "meta: query(<fmind-deck-meta>).map(it => it.value), "
         "words: query(<fmind-slide-words>).map(it => it.value))"
     )
-    proc = run_typst(["eval", expr, "--root", str(deck_dir), *font_args, "--in", str(deck_path), "--format", "json"])
+    proc = run_typst(["eval", expr, "--root", str(deck_dir), *typst_args, "--in", str(deck_path), "--format", "json"])
     if proc.returncode != 0:
         detail = " ".join((proc.stderr or proc.stdout).split())[-300:]
         raise RuntimeError(f"Typst metadata query failed: {detail}")
@@ -216,7 +252,7 @@ def run_render(args: argparse.Namespace, *, state: dict[str, bool] | None = None
 
     if args.root is not None:
         root_dir = args.root.resolve()
-    elif source_path.parent.name == "figures" and (source_path.parent.parent / "fmind-slides.typ").is_file():
+    elif source_path.parent.name == "figures" and any(p.is_file() for p in source_path.parent.parent.glob("*.typ")):
         root_dir = source_path.parent.parent
     else:
         root_dir = source_path.parent
@@ -230,9 +266,14 @@ def run_render(args: argparse.Namespace, *, state: dict[str, bool] | None = None
     if root_dir != source_path.parent and (root_dir / "fonts").is_dir():
         extra_fonts.append(root_dir / "fonts")
     fonts = discover_font_paths(source_path, extra_fonts or None)
-    font_args = typst_font_args(fonts)
+    package_path = discover_package_path(getattr(args, "package_path", None))
+    typst_args = [
+        *typst_font_args(fonts),
+        *typst_package_args(package_path),
+        *typst_input_args(getattr(args, "inputs", None)),
+    ]
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = ["compile", "--root", str(root_dir), *font_args, "--format", args.format]
+    cmd = ["compile", "--root", str(root_dir), *typst_args, "--format", args.format]
     if args.format == "png":
         cmd.extend(["--ppi", str(args.ppi)])
     cmd.extend([str(source_path), str(out_path)])
@@ -334,15 +375,21 @@ def run_check(args: argparse.Namespace, *, state: dict[str, bool] | None = None)
     deck_path = _validate_check_args(args)
     deck_dir = deck_path.parent
     fonts = discover_font_paths(deck_path, args.font_path)
-    font_args, strict_fonts = typst_font_args(fonts), not args.allow_font_warnings
+    package_path = discover_package_path(getattr(args, "package_path", None))
+    typst_args = [
+        *typst_font_args(fonts),
+        *typst_package_args(package_path),
+        *typst_input_args(getattr(args, "inputs", None)),
+    ]
+    strict_fonts = not args.allow_font_warnings
     rendered_figures, all_warnings, syntax_warnings, font_warnings, other_warnings = (
-        compile_deck_figures(deck_dir, font_args, figure_format=args.figure_format, ppi=args.ppi)
+        compile_deck_figures(deck_dir, typst_args, figure_format=args.figure_format, ppi=args.ppi)
         if args.render_figures
         else ([], [], [], [], [])
     )
     pdf_path, pptx_target, preview_dir = _resolve_outputs(args, deck_path, deck_dir)
     png_files, pdf_err, png_err = _compile_pdf_and_pngs(
-        deck_path, deck_dir, font_args, pdf_path, preview_dir, ppi=args.ppi
+        deck_path, deck_dir, typst_args, pdf_path, preview_dir, ppi=args.ppi
     )
     slide_count = len(png_files)
     notes: dict[int, str] = {}
@@ -351,11 +398,11 @@ def run_check(args: argparse.Namespace, *, state: dict[str, bool] | None = None)
     appendix_slides: set[int] = set()
     word_violations: dict[int, int] = {}
     if pptx_target is not None or args.max_words is not None:
-        notes, meta_title, slide_words, appendix_slides = query_deck_info(deck_path, deck_dir, font_args)
+        notes, meta_title, slide_words, appendix_slides = query_deck_info(deck_path, deck_dir, typst_args)
         if args.max_words is not None:
             if not slide_words:
                 raise ValueError(
-                    "No <fmind-slide-words> metadata found; import fmind-slides.typ to enforce --max-words."
+                    "No <fmind-slide-words> metadata found; import @local/fmind:0.1.0 to enforce --max-words."
                 )
             word_violations = {p: c for p, c in slide_words.items() if c > args.max_words and p not in appendix_slides}
     dw, d_syn, d_font, d_other = collect_typst_warnings(pdf_err)
@@ -413,6 +460,32 @@ def run_check(args: argparse.Namespace, *, state: dict[str, bool] | None = None)
     return payload
 
 
+def _add_typst_render_options(subparser: argparse.ArgumentParser, *, ppi_help: str) -> None:
+    subparser.add_argument("--ppi", type=int, default=192, help=ppi_help)
+    subparser.add_argument(
+        "--font-path", type=Path, action="append", default=None, help="Additional Typst font directory."
+    )
+    subparser.add_argument(
+        "--package-path",
+        type=Path,
+        default=None,
+        help="Typst local package directory (defaults to TYPST_PACKAGE_PATH or ~/.agents/typst/packages).",
+    )
+    subparser.add_argument(
+        "--input",
+        dest="inputs",
+        action="append",
+        default=None,
+        help="Pass a KEY=VALUE pair to Typst sys.inputs (for example, draft=true).",
+    )
+    subparser.add_argument(
+        "--allow-font-warnings",
+        action="store_true",
+        help="Allow Typst `unknown font family` warnings instead of failing closed.",
+    )
+    subparser.add_argument("--json", dest="json_output", action="store_true", help="Emit JSON on stdout.")
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     if hasattr(parser, "suggest_on_error"):
@@ -454,7 +527,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Fail if any slide exceeds N visible words reported in <fmind-slide-words>.",
     )
     check_p.add_argument("--png-dir", type=Path, default=None, help="Directory for PNG slide previews.")
-    check_p.add_argument("--ppi", type=int, default=192, help="PNG preview resolution (72-600, default: 192).")
     check_p.add_argument("--render-figures", action="store_true", help="Compile figures/*.typ before main deck.")
     check_p.add_argument(
         "--figure-format",
@@ -462,15 +534,7 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=sorted(ALLOWED_FIGURE_FORMATS),
         help="Figure output format when --render-figures is set (default: svg).",
     )
-    check_p.add_argument(
-        "--font-path", type=Path, action="append", default=None, help="Additional Typst font directory."
-    )
-    check_p.add_argument(
-        "--allow-font-warnings",
-        action="store_true",
-        help="Allow Typst `unknown font family` warnings instead of failing closed.",
-    )
-    check_p.add_argument("--json", dest="json_output", action="store_true", help="Emit JSON on stdout.")
+    _add_typst_render_options(check_p, ppi_help="PNG preview resolution (72-600, default: 192).")
 
     render_p = subparsers.add_parser(
         "render",
@@ -485,17 +549,8 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=sorted(ALLOWED_FIGURE_FORMATS),
         help="Output image format (default: png).",
     )
-    render_p.add_argument("--ppi", type=int, default=192, help="PNG resolution (72-600, default: 192).")
     render_p.add_argument("--root", type=Path, default=None, help="Typst --root directory (default: source parent).")
-    render_p.add_argument(
-        "--font-path", type=Path, action="append", default=None, help="Additional Typst font directory."
-    )
-    render_p.add_argument(
-        "--allow-font-warnings",
-        action="store_true",
-        help="Allow Typst `unknown font family` warnings instead of failing closed.",
-    )
-    render_p.add_argument("--json", dest="json_output", action="store_true", help="Emit JSON on stdout.")
+    _add_typst_render_options(render_p, ppi_help="PNG resolution (72-600, default: 192).")
     return parser
 
 

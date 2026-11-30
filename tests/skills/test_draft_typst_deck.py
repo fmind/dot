@@ -16,6 +16,7 @@ from repo_helpers import ROOT, load_script, native_binary
 
 SCRIPT = ROOT / "skills/write/references/typst-deck/scripts/build_typst_deck.py"
 TEMPLATE_DECK = ROOT / "skills/write/references/typst-deck/templates/deck.typ"
+LOCAL_PACKAGES = ROOT / "dot_agents/typst/packages"
 
 
 @pytest.fixture
@@ -226,23 +227,29 @@ def test_build_pptx_packages_16x9_slides_and_speaker_notes(mod: ModuleType, tmp_
         assert "Line 2" in notes2
 
 
+def _require_typst() -> Path:
+    typst_bin = native_binary("typst")
+    if typst_bin is None:
+        if os.environ.get("CI"):
+            pytest.fail("typst CLI must be installed in CI via mise.toml")
+        pytest.skip("typst CLI unavailable")
+    return typst_bin
+
+
 def test_check_cli_compiles_template_deck_to_pptx_and_extracts_notes(
     mod: ModuleType,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    typst_bin = native_binary("typst")
-    if typst_bin is None:
-        if os.environ.get("CI"):
-            pytest.fail("typst CLI must be installed in CI via mise.toml")
-        pytest.skip("typst CLI unavailable")
+    typst_bin = _require_typst()
     monkeypatch.setenv("PATH", f"{typst_bin.parent}{os.pathsep}{os.environ.get('PATH', '')}")
 
     deck_dir = tmp_path / "deck"
     deck_dir.mkdir()
-    for name in ("fmind.typ", "fmind-slides.typ", "deck.typ"):
-        (deck_dir / name).write_text((TEMPLATE_DECK.parent / name).read_text(encoding="utf-8"), encoding="utf-8")
+    (deck_dir / "deck.typ").write_text(TEMPLATE_DECK.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.delenv("TYPST_PACKAGE_PATH", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "no-home")
     rc = mod.main(
         [
             "check",
@@ -277,17 +284,15 @@ def test_render_cli_compiles_figure_card_and_fails_on_warnings(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    typst_bin = native_binary("typst")
-    if typst_bin is None:
-        if os.environ.get("CI"):
-            pytest.fail("typst CLI must be installed in CI via mise.toml")
-        pytest.skip("typst CLI unavailable")
+    typst_bin = _require_typst()
     monkeypatch.setenv("PATH", f"{typst_bin.parent}{os.pathsep}{os.environ.get('PATH', '')}")
 
     card_dir = tmp_path / "card"
     card_dir.mkdir()
-    for name in ("fmind.typ", "fmind-slides.typ", "figure-card.typ"):
-        (card_dir / name).write_text((TEMPLATE_DECK.parent / name).read_text(encoding="utf-8"), encoding="utf-8")
+    (card_dir / "figure-card.typ").write_text(
+        (TEMPLATE_DECK.parent / "figure-card.typ").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    monkeypatch.delenv("TYPST_PACKAGE_PATH", raising=False)
 
     rc = mod.main(["render", str(card_dir / "figure-card.typ"), "--allow-font-warnings", "--json"])
     assert rc == 0
@@ -295,6 +300,22 @@ def test_render_cli_compiles_figure_card_and_fails_on_warnings(
     out_png = Path(payload["output"])
     assert out_png.is_file()
     assert out_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    # Standalone `render figures/fig.typ` elevates `--root` to the deck directory for `@local/fmind` decks too.
+    figures_dir = card_dir / "figures"
+    figures_dir.mkdir()
+    (card_dir / "deck.typ").write_text(
+        '#import "@local/fmind:0.1.0": *\n#show: fmind-deck\n#slide[Hi]\n', encoding="utf-8"
+    )
+    (card_dir / "shared.typ").write_text('#let label-text = "Shared"\n', encoding="utf-8")
+    (figures_dir / "chart.typ").write_text(
+        '#import "@local/fmind:0.1.0": *\n#import "/shared.typ": label-text\n'
+        "#show: brand-card.with(width: 320pt)\n#text(label-text)\n",
+        encoding="utf-8",
+    )
+    assert mod.main(["render", str(figures_dir / "chart.typ"), "--allow-font-warnings", "--json"]) == 0
+    fig_payload = json.loads(capsys.readouterr().out)
+    assert Path(fig_payload["output"]).is_file()
 
     def fake_warn_typst(args: list[str]) -> object:
         if args and args[0] == "compile":
@@ -308,12 +329,6 @@ def test_render_cli_compiles_figure_card_and_fails_on_warnings(
     assert mod.main(["render", str(card_dir / "figure-card.typ"), "--json"]) == 1
     assert "unknown font family" in capsys.readouterr().err
 
-    figures_dir = card_dir / "figures"
-    figures_dir.mkdir()
-    (figures_dir / "chart.typ").write_text("#text[Chart]\n", encoding="utf-8")
-    (card_dir / "deck.typ").write_text(
-        '#import "fmind-slides.typ": *\n#show: fmind-deck\n#slide[Hi]\n', encoding="utf-8"
-    )
     assert mod.main(["check", str(card_dir / "deck.typ"), "--render-figures", "--figure-format", "png"]) == 1
     assert "unknown font family" in capsys.readouterr().err
 
@@ -324,20 +339,15 @@ def test_check_max_words_rejects_crowded_slide(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    typst_bin = native_binary("typst")
-    if typst_bin is None:
-        if os.environ.get("CI"):
-            pytest.fail("typst CLI must be installed in CI via mise.toml")
-        pytest.skip("typst CLI unavailable")
+    typst_bin = _require_typst()
     monkeypatch.setenv("PATH", f"{typst_bin.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.delenv("TYPST_PACKAGE_PATH", raising=False)
 
     deck_dir = tmp_path / "crowded"
     deck_dir.mkdir()
-    for name in ("fmind.typ", "fmind-slides.typ"):
-        (deck_dir / name).write_text((TEMPLATE_DECK.parent / name).read_text(encoding="utf-8"), encoding="utf-8")
     words = " ".join(f"word{i}" for i in range(40))
     (deck_dir / "deck.typ").write_text(
-        f'#import "fmind-slides.typ": *\n#show: fmind-deck.with(title: "Test")\n#slide(title: "Too dense")[{words}]\n',
+        f'#import "@local/fmind:0.1.0": *\n#show: fmind-deck.with(title: "Test")\n#slide(title: "Too dense")[{words}]\n',
         encoding="utf-8",
     )
     assert mod.main(["check", str(deck_dir / "deck.typ"), "--max-words", "30", "--allow-font-warnings"]) == 1
@@ -345,7 +355,7 @@ def test_check_max_words_rejects_crowded_slide(
 
     # Closing appendix slides (`appendix: true`) are counted and reported without tripping `--max-words`.
     (deck_dir / "with_appendix.typ").write_text(
-        '#import "fmind-slides.typ": *\n'
+        '#import "@local/fmind:0.1.0": *\n'
         '#show: fmind-deck.with(title: "Test")\n'
         '#slide(title: "Main")[Short visual anchor.]\n'
         f'#slide(title: "Annex", appendix: true)[{words}]\n',
@@ -449,9 +459,9 @@ def test_fmind_typ_template_matches_pinned_theme_checksum(tmp_path: Path) -> Non
     template = (ROOT / ".chezmoiexternal.toml.tmpl").read_text(encoding="utf-8")
     rendered = tomllib.loads(chezmoi(tmp_path, "execute-template", stdin=template))
     expected_sha = rendered[".agents/themes/typst/fmind.typ"]["checksum"]["sha256"]
-    bundled = ROOT / "skills/write/references/typst-deck/templates/fmind.typ"
+    bundled = LOCAL_PACKAGES / "local/fmind/0.1.0/fmind.typ"
     actual_sha = hashlib.sha256(bundled.read_bytes()).hexdigest()
-    assert actual_sha == expected_sha, "skills/write/.../templates/fmind.typ drifted from .chezmoiexternal.toml.tmpl"
+    assert actual_sha == expected_sha, "@local/fmind fmind.typ drifted from .chezmoiexternal.toml.tmpl"
 
 
 def test_render_figures_fails_closed_when_figures_empty(
@@ -467,17 +477,12 @@ def test_render_figures_fails_closed_when_figures_empty(
 
 
 def test_fmind_slides_word_count_handles_callout_terms_and_unicode(tmp_path: Path) -> None:
-    typst = native_binary("typst")
-    if typst is None:
-        pytest.skip("typst not installed")
-    tpl_dir = ROOT / "skills/write/references/typst-deck/templates"
-    for name in ("fmind.typ", "fmind-slides.typ"):
-        shutil.copy2(tpl_dir / name, tmp_path / name)
+    typst = _require_typst()
     probe = tmp_path / "probe.typ"
     probe.write_text(
-        '#import "fmind-slides.typ": *\n'
+        '#import "@local/fmind:0.1.0": *\n'
         '#show: fmind-deck.with(title: "Test", context-label: "Eng", date: "2026")\n'
-        '#slide(title: "Probe")[\n'
+        '#slide(title: "Probe", source: "Source line", footer-note: "Caveat note")[\n'
         '  #callout(title: "Note")[three more words]\n'
         "  / Key: value word\n"
         "  à à à\n"
@@ -485,7 +490,18 @@ def test_fmind_slides_word_count_handles_callout_terms_and_unicode(tmp_path: Pat
         encoding="utf-8",
     )
     res = subprocess.run(
-        [str(typst), "eval", "--root", str(tmp_path), "--in", str(probe), "query(<fmind-slide-words>)"],
+        [
+            str(typst),
+            "eval",
+            "--package-path",
+            str(LOCAL_PACKAGES),
+            "--root",
+            str(tmp_path),
+            "--in",
+            str(probe),
+            "query(<fmind-slide-words>)",
+        ],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         timeout=30,
@@ -493,45 +509,165 @@ def test_fmind_slides_word_count_handles_callout_terms_and_unicode(tmp_path: Pat
     )
     assert res.returncode == 0, res.stderr
     entries = json.loads(res.stdout)
-    # "Probe" (1) + "Note" (1) + "three more words" (3) + "Key" (1) + "value word" (2) + "à à à" (3) = 11 words
-    assert entries[0]["value"]["words"] == 11
+    # "Probe" (1) + "Source line" (2) + "Caveat note" (2) + "Note" (1) + "three more words" (3) + "Key" (1) + "value word" (2) + "à à à" (3) = 15 words
+    assert entries[0]["value"]["words"] == 15
+    both_svg = tmp_path / "probe.svg"
+    compile_res = subprocess.run(
+        [
+            str(typst),
+            "compile",
+            "--package-path",
+            str(LOCAL_PACKAGES),
+            "--root",
+            str(tmp_path),
+            "--format",
+            "svg",
+            str(probe),
+            str(both_svg),
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert compile_res.returncode == 0, compile_res.stderr
+    assert both_svg.is_file()
+    assert both_svg.stat().st_size > 0
+    # Verify footer-note is rendered alongside source rather than silently dropped.
+    source_only = tmp_path / "source-only.typ"
+    source_only.write_text(
+        probe.read_text(encoding="utf-8").replace(', footer-note: "Caveat note"', ""), encoding="utf-8"
+    )
+    source_only_svg = tmp_path / "source-only.svg"
+    so_res = subprocess.run(
+        [
+            str(typst),
+            "compile",
+            "--package-path",
+            str(LOCAL_PACKAGES),
+            "--root",
+            str(tmp_path),
+            "--format",
+            "svg",
+            str(source_only),
+            str(source_only_svg),
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert so_res.returncode == 0, so_res.stderr
+    assert both_svg.read_bytes() != source_only_svg.read_bytes()
 
 
 def test_draft_wireframe_templates_compile_cleanly(tmp_path: Path) -> None:
-    typst = native_binary("typst")
-    if typst is None:
-        pytest.skip("typst not installed")
-    tpl_dir = ROOT / "skills/write/references/typst-deck/templates"
-    for shared in ("fmind.typ", "fmind-slides.typ"):
-        shutil.copy2(tpl_dir / shared, tmp_path / shared)
+    typst = _require_typst()
+    pkg_args = ["--package-path", str(LOCAL_PACKAGES)]
     for name in ("wireframe-slides.typ", "wireframe-doc.typ"):
         src = tmp_path / name
         shutil.copy2(ROOT / "skills/draft/templates" / name, src)
         out_pdf = tmp_path / f"{src.stem}.pdf"
         res = subprocess.run(
-            [str(typst), "compile", "--root", str(tmp_path), str(src), str(out_pdf)],
+            [str(typst), "compile", *pkg_args, "--root", str(tmp_path), str(src), str(out_pdf)],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=30,
             check=False,
         )
         assert res.returncode == 0, f"{name}: {res.stderr}"
+        assert "no text within stars" not in res.stderr.lower(), f"{name}: {res.stderr}"
         assert out_pdf.is_file()
         assert out_pdf.stat().st_size > 0
-    draft_meta = subprocess.run(
-        [
-            str(typst),
-            "eval",
-            "--root",
-            str(tmp_path),
-            "--in",
-            str(tmp_path / "wireframe-slides.typ"),
-            "query(<fmind-draft-mode>)",
-        ],
+        draft_meta = subprocess.run(
+            [str(typst), "eval", *pkg_args, "--root", str(tmp_path), "--in", str(src), "query(<fmind-draft-mode>)"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert draft_meta.returncode == 0, f"{name}: {draft_meta.stderr}"
+        assert json.loads(draft_meta.stdout)[0]["value"] is True
+
+    # Default-argument `fmind-brief` (empty context-label and date) compiles without footer type errors.
+    minimal_brief = tmp_path / "minimal-brief.typ"
+    minimal_brief.write_text('#import "@local/fmind:0.1.0": *\n#show: fmind-brief\nHello.\n', encoding="utf-8")
+    min_pdf = tmp_path / "minimal-brief.pdf"
+    min_res = subprocess.run(
+        [str(typst), "compile", *pkg_args, "--root", str(tmp_path), str(minimal_brief), str(min_pdf)],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         timeout=30,
         check=False,
     )
-    assert draft_meta.returncode == 0, draft_meta.stderr
-    assert json.loads(draft_meta.stdout)[0]["value"] is True
+    assert min_res.returncode == 0, min_res.stderr
+    assert min_pdf.is_file()
+    assert min_pdf.stat().st_size > 0
+
+    # Both fmind-deck and fmind-brief honor `--input draft=true` when `draft` stays at default `auto`.
+    brief = tmp_path / "brief.typ"
+    brief.write_text(
+        '#import "@local/fmind:0.1.0": *\n'
+        '#show: fmind-brief.with(title: "ADR", context-label: "Eng", date: "Nov 2026")\n'
+        "#summary-box[Short summary.]\n",
+        encoding="utf-8",
+    )
+    default_meta = subprocess.run(
+        [str(typst), "eval", *pkg_args, "--root", str(tmp_path), "--in", str(brief), "query(<fmind-draft-mode>)"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert default_meta.returncode == 0, default_meta.stderr
+    assert json.loads(default_meta.stdout) == []
+
+    input_meta = subprocess.run(
+        [
+            str(typst),
+            "eval",
+            *pkg_args,
+            "--input",
+            "draft=true",
+            "--root",
+            str(tmp_path),
+            "--in",
+            str(brief),
+            "query(<fmind-draft-mode>)",
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert input_meta.returncode == 0, input_meta.stderr
+    assert json.loads(input_meta.stdout)[0]["value"] is True
+
+
+def test_discover_package_path_and_input_validation(
+    mod: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TYPST_PACKAGE_PATH", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "no-home")
+    assert mod.discover_package_path() == LOCAL_PACKAGES.resolve()
+
+    home_pkg = tmp_path / "home" / ".agents" / "typst" / "packages"
+    (home_pkg / "local" / "fmind").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    assert mod.discover_package_path() == home_pkg.resolve()
+
+    monkeypatch.setenv("TYPST_PACKAGE_PATH", str(home_pkg))
+    assert mod.discover_package_path() is None
+
+    with pytest.raises(ValueError, match="existing directory"):
+        mod.discover_package_path(tmp_path / "missing-pkg")
+    assert mod.typst_input_args(["draft=true"]) == ["--input", "draft=true"]
+    with pytest.raises(ValueError, match="KEY=VALUE"):
+        mod.typst_input_args(["badinput"])

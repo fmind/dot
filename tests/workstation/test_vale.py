@@ -69,8 +69,13 @@ def test_vale_catches_ai_slop_and_handles_commonmark_edge_cases(tmp_path: Path) 
     bad_agents = tmp_path / ".agents" / "AGENTS.md"
     bad_agents.parent.mkdir(parents=True, exist_ok=True)
     bad_agents.write_text("Use separate sentences — never em dashes.\n", encoding="utf-8")
+    bad_supagent = tmp_path / ".agents" / "supagents" / "demo-reviewer.md"
+    bad_supagent.parent.mkdir(parents=True, exist_ok=True)
+    bad_supagent.write_text("Flag defects — never em dashes.\n", encoding="utf-8")
 
-    blocking_run = _run_vale(vale, config, slop, slop_readme, slop_identity, bad_html, bad_htm, bad_typ, bad_agents)
+    blocking_run = _run_vale(
+        vale, config, slop, slop_readme, slop_identity, bad_html, bad_htm, bad_typ, bad_agents, bad_supagent
+    )
     assert blocking_run.returncode == 1, blocking_run.stdout + blocking_run.stderr
     blocking = json.loads(blocking_run.stdout)
     slop_by_check = {(item["Line"], item["Check"]): item["Severity"] for item in blocking[str(slop)]}
@@ -106,6 +111,7 @@ def test_vale_catches_ai_slop_and_handles_commonmark_edge_cases(tmp_path: Path) 
         ("Fmind.SlopStyle", "warning"),
     }
     assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_agents)]] == [("Fmind.EmDash", "error")]
+    assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_supagent)]] == [("Fmind.EmDash", "error")]
 
     advisory = tmp_path / "advisory.md"
     advisory.write_text(
@@ -244,6 +250,8 @@ def test_repo_vale_config_still_enforces_em_dash_on_relocated_starter_templates(
     for rel, expect_extra in (
         ("skills/docs/references/repository/templates/README.md", False),
         ("skills/docs/references/site/templates/index.md", True),
+        ("skills/draft/templates/wireframe-doc.typ", False),
+        ("skills/write/references/typst-deck/templates/deck.typ", False),
         ("skills/humanize/SKILL.md", False),
         ("skills/draft/SKILL.md", False),
         ("skills/write/SKILL.md", False),
@@ -261,3 +269,5 @@ def test_repo_vale_config_still_enforces_em_dash_on_relocated_starter_templates(
         assert "Fmind.EmDash" in checks
         if expect_extra:
             assert {"Fmind.ProseBackticks", "Fmind.InternalPlumbing"} <= checks
+        elif rel.endswith(".typ"):
+            assert "Fmind.InternalPlumbing" in checks

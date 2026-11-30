@@ -1,5 +1,5 @@
-// Starter deck built on fmind-slides.typ; customize metadata and slide blocks below.
-#import "fmind-slides.typ": *
+// Starter deck built on @local/fmind:0.1.0; customize metadata and slide blocks below.
+#import "@local/fmind:0.1.0": *
 
 #show: fmind-deck.with(
   title: "Q4 Compute Vendor Proposal",

@@ -5,16 +5,16 @@ description: "Compose branded illustrations, concept diagrams, and cards in Typs
 
 # Typst Composed Illustrations
 
-Build calm, ultra-simple concept diagrams and step flows with the Typst stdlib (`fmind-diagram` in `fmind.typ`): zero `@preview/...` packages, ~5x fewer tokens than raw `<svg>`, and crisp 2x PNG or SVG exports. [Diagrams as code](../SKILL.md) owns format selection; use `fmind-diagram` here for default 3 to 5 box plain flows (`~10` to `15` words total, soft pastel `DESIGN.md` fills, no subtitles or flags inside boxes), and [write/typst-deck](../../write/references/typst-deck/GUIDE.md) (`brand-card` / `fmind-slides.typ`) for fixed-width cards and 16:9 decks (`typst` is global in `fmind/dot`; pin via `mise use --pin typst && mise lock`).
+Build calm, ultra-simple concept diagrams and step flows with the Typst stdlib (`fmind-diagram` in `@local/fmind:0.1.0`): zero `@preview/...` network packages, ~5x fewer tokens than raw `<svg>`, and crisp 2x PNG or SVG exports. [Diagrams as code](../SKILL.md) owns format selection; use `fmind-diagram` here for default 3 to 5 box plain flows (`~10` to `15` words total, soft pastel `DESIGN.md` fills, no subtitles or flags inside boxes), and [write/typst-deck](../../write/references/typst-deck/GUIDE.md) (`brand-card` / `fmind-deck`) for fixed-width cards and 16:9 decks (`typst` and `typstyle` are global in `fmind/dot`; pin via `mise use --pin typst && mise lock`).
 
 ## Workflow
 
 1. **Pick one simple mental model**: aim for 3 to 5 soft-colored boxes and `~10` to `15` plain words total for linear flows, or a **framed mini C1/C2 architecture card** (inputs -> grouped core container with 3 crisp inner boxes -> outputs/controls, wrapped in an opaque `#FFFFFF` rounded card with a `1pt + colors.border` stroke so it stays crisp on both light and dark GitHub themes). Keep raw flags and config dumps out of boxes (put them in a table below) and split complex topics into two simple diagrams instead of crowding one canvas.
-1. **Stage theme**: for Fmind work, copy `~/.agents/themes/typst/fmind.typ` beside `.typ` sources (`docs/assets/fmind.typ`) so `#import "fmind.typ": *` resolves inside `--root`. For customer work, define their brand tokens instead (never mix brands).
+1. **Import `@local/fmind:0.1.0` directly**: `TYPST_PACKAGE_PATH` points to `~/.agents/typst/packages`, so `#import "@local/fmind:0.1.0": *` resolves offline with zero file copying. When committing `.typ` sources to a public repo without `@local/fmind`, vendor `~/.agents/themes/typst/fmind.typ` beside the `.typ` file instead (pass named `flow-arrow(caption: ...)` arguments only when targeting vendored `fmind.typ`); for customer work, define their brand tokens (never mix brands).
 1. **Compose cleanly with `fmind-diagram`**: prefer borderless soft tonal boxes (`colors.success-surface` for actors/inputs, `colors.selection` for primary steps, dashed border for external fallbacks) and `flow-arrow`. Target `~680` to `720pt` for READMEs/docs, or `<= 440pt` for Google Docs ([write/doc](../../write/references/doc/GUIDE.md)):
 
    ```typst
-   #import "fmind.typ": *
+   #import "@local/fmind:0.1.0": *
    #show: fmind-diagram.with(margin: 20pt, size: 13pt)
 
    #let soft-box(bg, fg, w, title) = box(
@@ -33,10 +33,10 @@ Build calm, ultra-simple concept diagrams and step flows with the Typst stdlib (
    )
    ```
 
-1. **Compile 2x PNG (primary) and keep `.typ` beside exports** (add `--format svg` only when vector zoom is needed):
+1. **Format and compile 2x PNG (primary)**, keeping `.typ` beside exports (add `--format svg` only when vector zoom is needed):
 
    ```bash
-   cp ~/.agents/themes/typst/fmind.typ docs/assets/fmind.typ
+   typstyle -l 120 --line-ending lf -i docs/assets/concept.typ
    typst compile --format png --ppi 192 docs/assets/concept.typ docs/assets/concept.png
    ```
 

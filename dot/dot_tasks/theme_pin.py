@@ -6,6 +6,7 @@ import argparse
 import functools
 import hashlib
 import http.client
+import os
 import random
 import re
 import subprocess
@@ -39,7 +40,7 @@ COPIED: dict[str, tuple[str, tuple[tuple[str, ...], ...]]] = {
 
 # Byte-for-byte raw copies kept identical to upstream at the pinned theme revision.
 RAW_COPIES: dict[str, str] = {
-    "skills/write/references/typst-deck/templates/fmind.typ": "themes/typst/fmind.typ",
+    "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ": "themes/typst/fmind.typ",
 }
 
 Fetch = Callable[[str], bytes]
@@ -56,7 +57,15 @@ def resolve_head(branch: str = "main") -> str:
     """Return the upstream branch commit without needing GitHub API credentials."""
     cmd = ["git", "ls-remote", REPOSITORY, f"refs/heads/{branch}"]
     # Fixed `git ls-remote` argv against constant REPOSITORY, shell=False.
-    revision = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=60).stdout.split("\t", 1)[0]  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
+    revision = subprocess.run(  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
+        cmd,
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        timeout=60,
+    ).stdout.split("\t", 1)[0]
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError(f"cannot resolve {REPOSITORY} {branch}")
     return revision

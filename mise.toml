@@ -27,6 +27,8 @@ workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gclo
 shell_scripts = "install.sh run_*.sh dot_local/bin/executable_nvim-tty"
 # Extensionless standalone Python scripts that Ruff, ty, and uv lock/audit check explicitly.
 python_scripts = "dot_local/bin/executable_decision"
+# First-party Typst package sources and templates formatted by typstyle (excludes upstream-pinned fmind.typ).
+typst_files = "dot_agents/typst/packages/local/fmind/0.1.0/doc.typ dot_agents/typst/packages/local/fmind/0.1.0/lib.typ dot_agents/typst/packages/local/fmind/0.1.0/slides.typ skills/draft/templates/*.typ skills/write/references/typst-deck/templates/*.typ"
 # uv installs the dot entry point here; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
 # Run mise on repository tools without the workstation's home config, like CI: a stale home
@@ -66,6 +68,7 @@ tflint = "latest"
 trivy = "latest"
 typos = "latest"
 typst = "latest"
+typstyle = "latest"
 uv = "latest"
 vale = "latest"
 zellij = "latest"
@@ -107,6 +110,7 @@ depends = [
   "check:tasks",
   "check:tofu",
   "check:typos",
+  "check:typst",
   "check:vale",
 ]
 
@@ -293,6 +297,10 @@ run = "tofu fmt -check -recursive skills/infra-as-code/templates"
 description = "Check spelling across documentation, skills, and sources (typos)"
 run = "typos --config .typos.toml"
 
+[tasks."check:typst"]
+description = "Check first-party Typst formatting (typstyle)"
+run = "typstyle -l 120 --line-ending lf --check {{vars.typst_files}}"
+
 [tasks."check:vale"]
 description = "Check external documentation and templates for AI slop errors (vale; warnings stay advisory)"
 # Fail on Vale errors (exit 1) only; SlopStyle/Wordiness/length warnings print as advisory output.
@@ -322,7 +330,15 @@ run = "uv run --locked --project dot coverage report --rcfile=dot/pyproject.toml
 [tasks.format]
 alias = "f"
 description = "Format all active sources and documents"
-depends = ["format:dprint", "format:lua", "format:python", "format:shell", "format:skills", "format:supagents"]
+depends = [
+  "format:dprint",
+  "format:lua",
+  "format:python",
+  "format:shell",
+  "format:skills",
+  "format:supagents",
+  "format:typst",
+]
 
 [tasks."format:dprint"]
 description = "Format JSON, Markdown, TOML, and YAML"
@@ -374,6 +390,16 @@ set -eu
 eval "set -- ${usage_files:-}"
 [ "$#" -gt 0 ] || set -- {{vars.shell_scripts}}
 shfmt -w -i 2 -s -- "$@"
+'''
+
+[tasks."format:typst"]
+description = "Format first-party Typst sources, or only the given files (excludes upstream-pinned fmind.typ)"
+usage = 'arg "[files]..."'
+run = '''
+set -eu
+eval "set -- ${usage_files:-}"
+[ "$#" -gt 0 ] || set -- {{vars.typst_files}}
+typstyle -l 120 --line-ending lf -i -- "$@"
 '''
 
 [tasks.install]

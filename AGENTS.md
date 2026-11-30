@@ -22,7 +22,7 @@
 ## Layout
 
 - **`dot/` & `tests/`**: `fmind_dot` CLI, `with-secret`, `dot_tasks/`, plus repository, Fish, starter, and contract tests.
-- **`dot_agents/`**: Global `AGENTS.md` and `supagents/` (compiled to host targets via `supagents.yaml`).
+- **`dot_agents/`**: Global `AGENTS.md`, `supagents/` (compiled to host targets via `supagents.yaml`), `skills/` links, and `typst/` (`@local/fmind:0.1.0`; `fmind.typ` is upstream-pinned).
 - **`skills/` & `.agents/skills/`**: Global reusable skills and repo-local workflow skills (`chezmoi`, `dot-development`, `dot-skills`, `dot-release`).
 - **`dot_config/`**: Tool configs and `vale` prose rules.
 - **Docs**: [README.md](README.md) owns user setup, auth, and common tasks.

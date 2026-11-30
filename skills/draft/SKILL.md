@@ -18,31 +18,29 @@ Create a fast, shareable, near-final draft for big documents and slide decks (Go
 
 1. **Align before drafting (Step 0)**: follow [humanize](../humanize/SKILL.md#align-first--offer-variants) when audience, goal, facts, or register are unclear, or test a 2 to 3 variant slice via [calibrate](../calibrate/SKILL.md) first.
 1. **Near-final look right in `/draft`**: follow [humanize](../humanize/SKILL.md), [slide examples](../humanize/references/examples/slides.md), and [doc examples](../humanize/references/examples/docs.md) using `~/.agents/DESIGN.md` colors, spacious typography, soft pastel cards (`>= 20pt` bold titles, heights matched to content), and bold subsection leads (`In practice:`, `Steps:`) under diagrams.
-1. **Clean `DRAFT` stamps and zero BS metrics**: set `draft: true` in `fmind-slides.typ` (top-right `DRAFT` pill on every slide/page including covers) plus `[DRAFT]` in filenames and Workspace titles. Never repeat inline `[DRAFT]` tags on metrics and never invent unprovable numbers: use Today/After contrast cards, qualitative trade-offs, honest limits, or a bounded pilot plan.
+1. **Clean `DRAFT` stamps and zero BS metrics**: set `draft: true` (or pass `--input draft=true` with `draft: auto`) in `@local/fmind:0.1.0` (`fmind-deck` and `fmind-brief`) so every slide/page gets a top-right `DRAFT` pill, plus `[DRAFT]` in filenames and Workspace titles. Never repeat inline `[DRAFT]` tags on metrics and never invent unprovable numbers: use Today/After contrast cards, qualitative trade-offs, honest limits, or a bounded pilot plan.
 1. **Real simple visuals and traceable notes**: build real simple diagrams and `[DRAFT]`-stamped charts from real preliminary data right in `/draft`; reserve dashed `capture-slot(...)` boxes strictly for external captures (live screenshots, terminal demos). Put italic clickable _Source:_ lines above footers and public context in speaker notes.
 
 ## Workflow
 
-1. **Align and pick a starter** in a private scratch dir (`umask 077`):
-   - **Slide deck**: copy `fmind.typ` and `fmind-slides.typ` beside [wireframe-slides.typ](templates/wireframe-slides.typ) (`fmind-deck(..., draft: true)` shares the exact `/write` macros), mix layouts per [slide examples](../humanize/references/examples/slides.md), and compile:
+1. **Align and pick a starter** in a private scratch dir (`umask 077`, importing `@local/fmind:0.1.0` offline via `TYPST_PACKAGE_PATH` with zero theme copying):
+   - **Slide deck**: start from [wireframe-slides.typ](templates/wireframe-slides.typ) (`fmind-deck(..., draft: true)` shares the exact `/write` macros), mix layouts per [slide examples](../humanize/references/examples/slides.md), and compile:
 
      ```bash
      umask 077
      SCRATCH="$(mktemp -d)"
-     cp ~/.agents/themes/typst/fmind.typ "$SCRATCH/fmind.typ"
-     cp ~/.agents/skills/write/references/typst-deck/templates/fmind-slides.typ "$SCRATCH/fmind-slides.typ"
      cp ~/.agents/skills/draft/templates/wireframe-slides.typ "$SCRATCH/draft-deck.typ"
      typst compile "$SCRATCH/draft-deck.typ" "$SCRATCH/draft-deck.pdf"
      ```
 
-   - **Long document or ADR**: copy `~/.agents/themes/typst/fmind.typ` beside [wireframe-doc.typ](templates/wireframe-doc.typ) to export a spacious PDF, or mirror the structure in Google Docs/Markdown when requested.
+   - **Long document or ADR**: start from [wireframe-doc.typ](templates/wireframe-doc.typ) (`fmind-brief(..., draft: true)`) to export a spacious PDF, or mirror the structure in Google Docs/Markdown when requested.
 1. **Inspect renders directly**: export PNGs (`typst compile --format png --ppi 144 "$SCRATCH/draft-deck.typ" "$SCRATCH/draft-deck-{p}.png"`) and check every page for balance, readable fonts, _Source:_ spacing above footers, and zero leaks or clutter.
-1. **Wait for approval, then `/write`**: once approved, flip `draft: false` in [write](../write/SKILL.md), verify claims/sources, capture real visuals (browser/headless/VHS first; user only as last resort), and keep approved copy intact unless asked to expand.
+1. **Wait for approval, then `/write`**: once approved, flip `draft: false` (or drop `--input draft=true`) in [write](../write/SKILL.md), verify claims/sources, capture real visuals (browser/headless/VHS first; user only as last resort), and keep approved copy intact unless asked to expand.
 
 ## Gotchas
 
 - **Multi-page Typst PNG export requires `{p}`**: export as `draft-deck-{p}.png`.
-- **Single deck theme**: `wireframe-slides.typ` imports `fmind-slides.typ` directly so moving to `/write` never requires rewriting macros.
+- **Single local package**: `wireframe-slides.typ` and `wireframe-doc.typ` import `@local/fmind:0.1.0` directly so moving to `/write` never requires copying theme files or rewriting macros.
 - **No floating pill kickers or Page 1 disclaimers**: keep slide headers to title + 1-line lead, and place illustrative-scope notes inside bottom **Technical details** or speaker notes.
 
 ## Documentation

@@ -1,12 +1,16 @@
 // Standalone branded visual card (renders safely at width: 640pt for docs, slides, or web).
-// Root-relative import works both beside fmind-slides.typ and inside figures/*.typ.
-#import "/fmind-slides.typ": *
+#import "@local/fmind:0.1.0": *
 
 #show: brand-card.with(width: 640pt)
 
 #stack(
   spacing: 12pt,
-  text(size: 18pt, weight: "bold", fill: colors.primary, [Batch ingestion cost drops #hl(role: "success-surface")[38%] after consolidation]),
+  text(
+    size: 18pt,
+    weight: "bold",
+    fill: colors.primary,
+    [Batch ingestion cost drops #hl(role: "success-surface")[38%] after consolidation],
+  ),
   grid(
     columns: (1fr, 1fr),
     column-gutter: 12pt,

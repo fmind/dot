@@ -1,0 +1,7 @@
+[package]
+name = "fmind"
+version = "0.1.0"
+entrypoint = "lib.typ"
+authors = ["Médéric Hurier <https://fmind.dev>"]
+license = "MIT"
+description = "Fmind light theme, diagrams, briefs, and 16:9 slide decks for Typst."

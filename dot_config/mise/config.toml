@@ -33,7 +33,7 @@ neovim = "aqua:neovim/neovim"
 AGENTS_CLI_TELEMETRY = "0"
 AGENTSVIEW_TELEMETRY_ENABLED = "0"
 AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED = "true"
-BRAIN_LOCATION = "{{env.HOME}}/fmind/brain"
+BF_BRAIN = "{{env.HOME}}/fmind/brain"
 CF_SEND_TELEMETRY = "0"
 CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1"
 # "1" approves tools only; "true" would also trust every directory and bypass per-folder trust.
@@ -50,6 +50,7 @@ SONARQUBE_CLI_KEYCHAIN_FILE = "{{env.HOME}}/.sonar/sonarqube-cli/tokens.json"
 # Disable Trivy telemetry globally without exporting TRIVY_CONFIG, which would silently apply repo skip-dirs to `trivy image`.
 TRIVY_DISABLE_TELEMETRY = "true"
 TRIVY_SKIP_VERSION_CHECK = "true"
+TYPST_PACKAGE_PATH = "{{env.HOME}}/.agents/typst/packages"
 
 # Selection rule: see AGENTS.md; comment project tools kept global and non-obvious picks.
 [tools]
@@ -106,6 +107,7 @@ tree-sitter = "latest" # Parser CLI backing nvim-treesitter (Linux binary requir
 trivy = "latest" # Ad-hoc container and repo security scans across projects
 ty = "latest" # Editor LSP and ad-hoc Python type checking; projects pin their own
 typst = "latest" # Composed diagrams and standalone PDFs outside projects; projects pin their own
+typstyle = "latest" # Typst formatter for local packages and standalone drafts
 usage = "latest" # Powers mise CLI completions
 uv = "latest"
 vale = "latest" # Deterministic anti-slop prose linter across projects and drafts

@@ -260,6 +260,27 @@ def test_repository_lua_hook_preserves_unselected_files(tmp_path: Path) -> None:
     assert unrelated.read_text() != source
 
 
+def test_repository_typst_hook_preserves_unselected_files(tmp_path: Path) -> None:
+    env = materialize(tmp_path, "mise.toml", prefix="format:typst")
+    typstyle = subprocess.check_output(["mise", "which", "typstyle"], cwd=ROOT, text=True, timeout=60).strip()
+    env["PATH"] = f"{Path(typstyle).parent}:{env['PATH']}"
+    selected = tmp_path / "selected space ' ; $(touch injected).typ"
+    unrelated = tmp_path / "unrelated.typ"
+    source = "#let  x=1+2\n"
+    selected.write_text(source)
+    unrelated.write_text(source)
+    hooks = yaml.safe_load((ROOT / "lefthook.yml").read_text())["pre-commit"]["jobs"]
+    [hook] = [hook for hook in hooks if hook.get("glob") == "**/*.typ"]
+    assert hook["run"].endswith(" {staged_files}")
+    assert hook["stage_fixed"] is True
+    assert "fmind.typ" in hook.get("exclude", "")
+    result = run(tmp_path, env, "mise", "run", hook["run"].split()[2], selected.name)
+    assert result.returncode == 0, result.stderr
+    assert selected.read_text() != source
+    assert unrelated.read_text() == source
+    assert not (tmp_path / "injected").exists()
+
+
 def test_repository_shell_hook_preserves_unselected_files(tmp_path: Path) -> None:
     env = materialize(tmp_path, "mise.toml", prefix="format:shell")
     shfmt = subprocess.check_output(["mise", "which", "shfmt"], cwd=ROOT, text=True, timeout=60).strip()

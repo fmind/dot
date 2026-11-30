@@ -2,7 +2,7 @@
 
 Pure-Typst graphics compile to 2x Retina PNG (`--ppi 192`) or vector SVG without `@preview/...` packages or a headless browser. Keep each slide to **one focal visual**, zero prose paragraphs, and concise micro-phrases (`~35` to `75` visible words live, `~50` to `95` words async; place verification caveats quietly at the bottom via `footer-note`, and mark closing appendix slides `appendix: true`).
 
-## Reusable Slide & Brand Card Helpers ([fmind-slides.typ](../templates/fmind-slides.typ))
+## Reusable Slide & Brand Card Helpers (`@local/fmind:0.1.0`)
 
 - **`tonal-card(label, value, detail, role: "selection")`** and **`step-tile(num, title, detail, role: "panel")`**: default borderless soft-pastel cards (`#CEEAD6`, `#D2E3FC`, `#F1F3F4`) for calm visual slides.
 - **`brand-card(width: 640pt, margin: 16pt, fill: colors.canvas)`**: page show-rule wrapper for standalone visual cards and figures so `width: 100%` and `1fr` never collapse to `0pt` on `width: auto` pages (start from [figure-card.typ](../templates/figure-card.typ); pass `width: 440pt` for Google Docs).
@@ -14,7 +14,7 @@ Pure-Typst graphics compile to 2x Retina PNG (`--ppi 192`) or vector SVG without
 
 ## Standalone Branded Images (`render` & `figures/*.typ`)
 
-Start from [figure-card.typ](../templates/figure-card.typ) or place reusable visuals in `figures/*.typ` using root-relative `#import "/fmind-slides.typ": *` (works in both `check --render-figures` and standalone `render figures/fig.typ`, which auto-walks up one level for `--root` when the parent contains `fmind-slides.typ`):
+Start from [figure-card.typ](../templates/figure-card.typ) or place reusable visuals in `figures/*.typ` importing `#import "@local/fmind:0.1.0": *` (works offline in both `check --render-figures` and standalone `render figures/fig.typ` via `TYPST_PACKAGE_PATH` or auto-discovered `~/.agents/typst/packages`):
 
 ```bash
 # Single standalone card or figures/*.typ (PNG at 192 PPI by default, or --format svg)

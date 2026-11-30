@@ -1,6 +1,6 @@
-// Near-final /draft slide starter built on fmind-slides.typ.
-// Flip `draft: true` to `draft: false` and replace `capture-slot(...)` with live captures when moving to /write.
-#import "fmind-slides.typ": *
+// Near-final /draft slide starter built on @local/fmind:0.1.0.
+// Flip `draft: true` to `draft: false` (or pass `--input draft=true` with `draft: auto`) when moving to /write.
+#import "@local/fmind:0.1.0": *
 
 #show: fmind-deck.with(
   title: "European Search",
@@ -43,9 +43,9 @@
       align: horizon,
       [
         #subhead[Next steps:]
-        - **Shadow run:** run both engines Monday to Wednesday with zero user impact.
-        - **Cutover gate:** verify relevance parity and latency before Friday traffic.
-        - **Upkeep:** assign two hours per month for routine upgrades and backups.
+        - *Shadow run:* run both engines Monday to Wednesday with zero user impact.
+        - *Cutover gate:* verify relevance parity and latency before Friday traffic.
+        - *Upkeep:* assign two hours per month for routine upgrades and backups.
       ],
       capture-slot(142pt, "[Screenshot: live staging dashboard]"),
     ),

@@ -23,12 +23,22 @@
   ""
 }
 
-#let _word-count(it) = _plain-text(it).trim().split(regex("\\s+")).filter(w => w.contains(regex("[\\p{L}\\p{N}]"))).len()
+#let _word-count(it) = (
+  _plain-text(it).trim().split(regex("\\s+")).filter(w => w.contains(regex("[\\p{L}\\p{N}]"))).len()
+)
 
 #let _draft-state = state("fmind-draft", false)
 
-#let fmind-deck(title: "", context-label: "", date: "", draft: false, body) = {
-  _draft-state.update(draft)
+#let _slides-resolve-draft(draft) = {
+  if draft != auto { return draft }
+  let raw = sys.inputs.at("draft", default: none)
+  if raw == none { return false }
+  lower(str(raw)) in ("1", "true", "yes")
+}
+
+#let fmind-deck(title: "", context-label: "", date: "", draft: auto, body) = {
+  let is-draft = _slides-resolve-draft(draft)
+  _draft-state.update(is-draft)
   set document(title: title)
   set page(
     width: 960pt,
@@ -47,8 +57,7 @@
           columns: (1fr, auto),
           align: (left + horizon, right + horizon),
           column-gutter: 14pt,
-          left-meta,
-          [#p / #total],
+          left-meta, [#p / #total],
         )
       }
     },
@@ -59,7 +68,7 @@
   show raw: set text(font: mono-fonts)
   show raw.where(block: false): it => text(font: mono-fonts, size: 0.88em, fill: colors.primary, weight: "semibold", it)
   show link: set text(fill: colors.primary, weight: "semibold")
-  if draft [
+  if is-draft [
     #metadata(true) <fmind-draft-mode>
   ]
   body
@@ -130,13 +139,23 @@
           #set par(leading: 0.45em)
           #text(font: sans-font, size: 42pt, weight: "bold", fill: colors.primary, title)
           #v(18pt)
-          #par(leading: 0.62em)[#text(font: sans-font, size: 19pt, weight: "regular", fill: colors.foreground, subtitle)]
+          #par(leading: 0.62em)[#text(
+            font: sans-font,
+            size: 19pt,
+            weight: "regular",
+            fill: colors.foreground,
+            subtitle,
+          )]
         ]
       ]
     ],
     text(font: sans-font, size: 13pt, fill: colors.muted, meta),
   )
-  context [#metadata((page: here().page(), title: title, words: _word-count([#kicker #status-pill #title #subtitle #meta]))) <fmind-slide-words>]
+  context [#metadata((
+    page: here().page(),
+    title: title,
+    words: _word-count([#kicker #status-pill #title #subtitle #meta]),
+  )) <fmind-slide-words>]
   if note != none { speaker-note(note) }
 }
 
@@ -152,10 +171,15 @@
   body,
 ) = {
   pagebreak(weak: true)
-  let bottom-note = if source != none {
-    pad(bottom: 12pt, text(font: sans-font, size: 12pt, style: "italic", fill: colors.muted, source))
-  } else if footer-note != none {
-    pad(bottom: 8pt, text(font: sans-font, size: 12.5pt, fill: colors.muted, footer-note))
+  let bottom-items = ()
+  if source != none {
+    bottom-items.push(text(font: sans-font, size: 12pt, style: "italic", fill: colors.muted, source))
+  }
+  if footer-note != none {
+    bottom-items.push(text(font: sans-font, size: 12.5pt, fill: colors.muted, footer-note))
+  }
+  let bottom-note = if bottom-items.len() > 0 {
+    pad(bottom: if source != none { 12pt } else { 8pt }, stack(spacing: 4pt, ..bottom-items))
   } else {
     none
   }
@@ -185,7 +209,12 @@
     align(left + horizon, body),
     bottom-note,
   )
-  context [#metadata((page: here().page(), title: title, words: _word-count([#kicker #title #takeaway #source #footer-note #body]), appendix: appendix)) <fmind-slide-words>]
+  context [#metadata((
+    page: here().page(),
+    title: title,
+    words: _word-count([#kicker #title #takeaway #source #footer-note #body]),
+    appendix: appendix,
+  )) <fmind-slide-words>]
   if note != none { speaker-note(note) }
 }
 
@@ -245,7 +274,11 @@
     inset: (x: 22pt, y: 20pt),
     align(left + top, stack(
       spacing: 0pt,
-      box(fill: cfg.badge, radius: 999pt, inset: (x: 10pt, y: 3pt), text(size: 11.5pt, weight: "bold", fill: colors.canvas)[Step #num]),
+      box(fill: cfg.badge, radius: 999pt, inset: (x: 10pt, y: 3pt), text(
+        size: 11.5pt,
+        weight: "bold",
+        fill: colors.canvas,
+      )[Step #num]),
       v(14pt),
       text(size: 19pt, weight: "bold", fill: colors.foreground, title),
       v(10pt),
@@ -427,7 +460,12 @@
       columns: (auto, 1fr),
       column-gutter: 10pt,
       align: (left + horizon, left + horizon),
-      circle(radius: 14pt, fill: badge-bg, align(center + horizon, text(size: 13.5pt, weight: "bold", fill: badge-fg, str(num)))),
+      circle(radius: 14pt, fill: badge-bg, align(center + horizon, text(
+        size: 13.5pt,
+        weight: "bold",
+        fill: badge-fg,
+        str(num),
+      ))),
       text(size: 16.5pt, weight: "bold", fill: colors.foreground, title),
     ),
     text(size: 14pt, fill: colors.muted, desc),
@@ -435,6 +473,7 @@
 )
 
 #let flow-arrow(step: none, caption: none, length: 34pt, dir: ltr, ..args) = {
+  assert(dir in (ltr, rtl, ttb, btt), message: "Unknown flow-arrow dir: " + repr(dir))
   let label = if caption != none { caption } else if args.pos().len() > 0 { args.pos().at(0) } else { none }
   let shaft = if dir in (ltr, rtl) {
     align(horizon, line(length: length, stroke: 2pt + colors.primary))
@@ -500,7 +539,14 @@
   columns: (1fr, 1fr),
   column-gutter: 18pt,
   card(title: left-title, badge: left-badge, badge-role: "muted", fill: colors.panel, height: height, left-body),
-  card(title: right-title, badge: right-badge, badge-role: "primary", fill: colors.selection, height: height, right-body),
+  card(
+    title: right-title,
+    badge: right-badge,
+    badge-role: "primary",
+    fill: colors.selection,
+    height: height,
+    right-body,
+  ),
 )
 
 // Fixed-width page wrapper for standalone PNG/SVG visual cards.
