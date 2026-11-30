@@ -6,7 +6,11 @@
 #   "pyyaml>=6.0.3",
 # ]
 # ///
-"""Evaluate structured decisions (yes/no, choice, rubric score) with Gemini Decision 1."""
+"""Evaluate structured decisions (yes/no, choice, rubric score) with Gemini Decision 1.
+
+Kept as a standalone locked PEP 723 script (deployed via chezmoi alongside decision.lock) so
+fmind-dot stays PyYAML-only and `decision` works after `chezmoi apply` without `mise run deploy`.
+"""
 
 from __future__ import annotations
 
@@ -346,13 +350,25 @@ _FTYP_MIMES: dict[bytes, str] = {
 }
 
 
+def _is_mp3_frame_sync(data: bytes) -> bool:
+    return (
+        len(data) >= 3
+        and data[0] == 0xFF
+        and (data[1] & 0xE0) == 0xE0
+        and (data[1] & 0x18) != 0x08  # reserved MPEG version
+        and (data[1] & 0x06) == 0x02  # Layer III only (rejects AAC ADTS 0x00 and reserved)
+        and (data[2] & 0xF0) != 0xF0  # invalid bitrate index
+        and (data[2] & 0x0C) != 0x0C  # reserved sample-rate index
+    )
+
+
 def _sniff_magic_mime(data: bytes) -> str | None:
     for prefix, mime in _MAGIC_PREFIXES:
         if data.startswith(prefix):
             return mime
     if len(data) >= 12 and data[:4] == b"RIFF":
         return _RIFF_MIMES.get(data[8:12])
-    if data.startswith(b"ID3") or (len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0):
+    if data.startswith(b"ID3") or _is_mp3_frame_sync(data):
         return "audio/mp3"
     if len(data) >= 12 and data[4:8] == b"ftyp":
         return _FTYP_MIMES.get(data[8:12], "video/mp4")
@@ -560,9 +576,7 @@ def _split_optional_id(spec: str, *, fallback_id_fn: Callable[[], str]) -> tuple
 
 def _parse_yes_no_flag(spec: str, *, fallback_id_fn: Callable[[], str]) -> tuple[str, dict[str, Any]]:
     qid, instructions = _split_optional_id(spec, fallback_id_fn=fallback_id_fn)
-    if not instructions:
-        raise UsageError("--yes-no: question text cannot be empty")
-    return qid, {"type": "noul", "instructions": instructions}
+    return qid, _validate_question(qid, {"type": "noul", "instructions": instructions})
 
 
 def _parse_choice_flag(spec: str, *, fallback_id_fn: Callable[[], str]) -> tuple[str, dict[str, Any]]:
@@ -570,27 +584,16 @@ def _parse_choice_flag(spec: str, *, fallback_id_fn: Callable[[], str]) -> tuple
         raise UsageError("--choice: expected '[ID=]QUESTION::OPT[=DESC]|OPT[=DESC]...'")
     head, tail = spec.split("::", 1)
     qid, instructions = _split_optional_id(head, fallback_id_fn=fallback_id_fn)
-    if not instructions:
-        raise UsageError("--choice: question text cannot be empty")
-    raw_options = [part.strip() for part in tail.split("|") if part.strip()]
-    if len(raw_options) < 2:
-        raise UsageError(f"--choice {qid!r}: at least 2 options separated by '|' are required")
-    if len(raw_options) > MAX_OPTIONS:
-        raise UsageError(f"--choice {qid!r}: at most {MAX_OPTIONS} options are allowed")
     criteria: dict[str, str] = {}
-    for entry in raw_options:
-        if "=" in entry:
-            label, description = entry.split("=", 1)
-            label = label.strip()
-            description = description.strip()
-        else:
-            label, description = entry, ""
+    for entry in (part.strip() for part in tail.split("|") if part.strip()):
+        label, sep, description = entry.partition("=")
+        label, description = label.strip(), description.strip() if sep else ""
         if not label:
             raise UsageError(f"--choice {qid!r}: option label cannot be empty")
         if label in criteria:
             raise UsageError(f"--choice {qid!r}: duplicate option label {label!r}")
         criteria[label] = description
-    return qid, {"type": "choice", "instructions": instructions, "criteria": criteria}
+    return qid, _validate_question(qid, {"type": "choice", "instructions": instructions, "criteria": criteria})
 
 
 def _parse_score_flag(spec: str, *, fallback_id_fn: Callable[[], str]) -> tuple[str, dict[str, Any]]:
@@ -598,14 +601,8 @@ def _parse_score_flag(spec: str, *, fallback_id_fn: Callable[[], str]) -> tuple[
         raise UsageError("--score: expected '[ID=]QUESTION::LEVEL|LEVEL...'")
     head, tail = spec.split("::", 1)
     qid, instructions = _split_optional_id(head, fallback_id_fn=fallback_id_fn)
-    if not instructions:
-        raise UsageError("--score: question text cannot be empty")
     levels = [part.strip() for part in tail.split("|") if part.strip()]
-    if len(levels) < 2:
-        raise UsageError(f"--score {qid!r}: at least 2 ordered levels separated by '|' are required")
-    if len(levels) > MAX_OPTIONS:
-        raise UsageError(f"--score {qid!r}: at most {MAX_OPTIONS} levels are allowed")
-    return qid, {"type": "score", "instructions": instructions, "criteria": levels}
+    return qid, _validate_question(qid, {"type": "score", "instructions": instructions, "criteria": levels})
 
 
 def _validate_noul_criteria(qid: str, criteria: Any) -> dict[str, str] | None:
@@ -651,11 +648,19 @@ def _validate_score_criteria(qid: str, criteria: Any) -> list[str]:
     return cleaned
 
 
+_QUESTION_KEYS: frozenset[str] = frozenset({"type", "instructions", "criteria"})
+_REQUEST_KEYS: frozenset[str] = frozenset(
+    {"input", "input_file", "input_files", "questions", "project", "model", "location"}
+)
+
+
 def _validate_question(qid: str, raw: Any) -> dict[str, Any]:
     if not isinstance(qid, str) or not qid.strip():
         raise UsageError("question identifier must be a non-empty string")
     if not isinstance(raw, Mapping):
         raise UsageError(f"question {qid!r}: expected a mapping")
+    if unknown := sorted(str(k) for k in raw if k not in _QUESTION_KEYS):
+        raise UsageError(f"question {qid!r}: unknown keys {', '.join(unknown)}")
     qtype = "noul" if raw.get("type") == "yes_no" else raw.get("type")
     if qtype not in {"noul", "choice", "score"}:
         raise UsageError(f"question {qid!r}: unsupported type {qtype!r} (expected 'noul', 'choice', or 'score')")
@@ -872,6 +877,8 @@ def _build_request_from_spec(
     raw_spec = _load_structured_source(args.request, stdin=stdin)
     if not isinstance(raw_spec, Mapping):
         raise UsageError("--request: top-level JSON/YAML value must be a mapping")
+    if unknown := sorted(str(k) for k in raw_spec if k not in _REQUEST_KEYS):
+        raise UsageError(f"--request: unknown keys {', '.join(unknown)}")
     base_dir = None if args.request == "-" else Path(args.request).resolve().parent
     decision_input = _resolve_request_input(raw_spec, base_dir=base_dir, mime_override=args.mime_type)
     questions = _validate_questions_mapping(raw_spec.get("questions"))
@@ -1110,26 +1117,30 @@ def _call_decisions_api(request: ResolvedRequest) -> dict[str, Any]:
     }
 
 
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _format_answer_line(qid: str, ans: Any) -> str:
     if not isinstance(ans, Mapping):
         return f"{qid}: {ans}"
     atype, conf = ans.get("type"), ans.get("confidence")
-    conf_str = f" (confidence {conf:.2f})" if isinstance(conf, (int, float)) else ""
+    conf_str = f" (confidence {conf:.2f})" if _is_number(conf) else ""
     if atype == "noul":
         prob = ans.get("noul")
         return (
             f"{qid}: {'yes' if prob >= 0.5 else 'no'} ({prob:.2f}){conf_str}"
-            if isinstance(prob, (int, float))
+            if _is_number(prob)
             else f"{qid}: {ans}{conf_str}"
         )
     if atype == "choice":
         choice, probs = ans.get("choice", ""), ans.get("probabilities")
         win_prob = probs.get(choice) if isinstance(probs, Mapping) else None
-        prob_str = f" ({win_prob:.2f})" if isinstance(win_prob, (int, float)) else ""
+        prob_str = f" ({win_prob:.2f})" if _is_number(win_prob) else ""
         return f"{qid}: {choice}{prob_str}{conf_str}"
     if atype == "score":
         score = ans.get("score")
-        score_str = f"{score:.2f}" if isinstance(score, (int, float)) else str(score)
+        score_str = f"{score:.2f}" if _is_number(score) else str(score)
         return f"{qid}: score {score_str}{conf_str}"
     return f"{qid}: {ans}"
 
@@ -1159,14 +1170,18 @@ def _is_tty(stream: Any) -> bool:
         return False
 
 
+def _silence_broken_stdout(out_stream: Any) -> None:
+    if out_stream is sys.__stdout__:
+        with contextlib.suppress(AttributeError, OSError, ValueError), Path(os.devnull).open("wb") as devnull:
+            os.dup2(devnull.fileno(), sys.stdout.fileno())
+
+
 def _write_or_silence_pipe(out_stream: Any, text: str) -> None:
     try:
         out_stream.write(text)
         out_stream.flush()
     except BrokenPipeError:
-        if out_stream is sys.__stdout__:
-            with Path(os.devnull).open("wb") as devnull:
-                os.dup2(devnull.fileno(), sys.stdout.fileno())
+        _silence_broken_stdout(out_stream)
 
 
 def main(
@@ -1183,6 +1198,9 @@ def main(
     in_stream, out_stream, err_stream = stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr
     try:
         args = build_parser().parse_args(argv)
+    except BrokenPipeError:
+        _silence_broken_stdout(sys.stdout)
+        return 0
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 1
     if args.completion == "fish":
@@ -1216,9 +1234,9 @@ def main(
     except OperationalError as error:
         err_stream.write(f"decision: error: {error}\n")
         return 1
-    except Exception as error:
+    except Exception:  # noqa: BLE001 - top-level CLI boundary must redact unexpected errors and return POSIX exit 1
         err_stream.write("decision: error: unexpected failure while evaluating decision.\n")
-        raise SystemExit(1) from error
+        return 1
     return 0
 
 

@@ -76,7 +76,7 @@ Ghostty and Zellij launch Fish without changing your login shell. Fish attaches 
 
 ```bash
 dot --help                # List commands
-dot audit .               # Audit repo AGENTS.md, duplicate skills, boilerplate, cliff emojis, and workflow drift
+dot audit .               # Audit repo agent-layer smells, complexity metrics, duplicates, and governance drift
 dot doctor                # Check workstation health
 dot doctor --headroom     # Check disk and memory before large jobs
 dot context --check       # Check global and project context budgets
@@ -196,7 +196,7 @@ Fork and replace personal defaults:
 1. **Identity:** prompts in [`.chezmoi.toml.tmpl`](.chezmoi.toml.tmpl), clone URL in [`install.sh`](install.sh), and [`allowed_signers`](dot_config/git/allowed_signers) before [commit signing](#commit-signing). Put local Git overrides in unmanaged `~/.config/git/config.local`.
 1. **Secrets:** replace the age recipient in [`.chezmoi.toml.tmpl`](.chezmoi.toml.tmpl) and remove or re-encrypt `*.age` files before applying ([Secret Management](#secret-management)).
 1. **Persona:** edit [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md).
-1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BRAIN_LOCATION` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) if you use `bf` (`env.fish.tmpl` mirrors `[env]` automatically). Matching Git repositories are trusted in Antigravity (see [the trust warning](#installation)); manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
+1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BF_BRAIN` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) if you use `bf` (`env.fish.tmpl` mirrors `[env]` automatically). Matching Git repositories are trusted in Antigravity (see [the trust warning](#installation)); manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
 1. **Theme & design:** point [`.chezmoiexternal.toml.tmpl`](.chezmoiexternal.toml.tmpl) at your own theme repo instead of [fmind/theme](https://github.com/fmind/theme), which provides app themes, `~/.agents/DESIGN.md`, and `~/.agents/themes/`. `mise run upgrade` advances this pin.
 
 ## Uninstall / rollback

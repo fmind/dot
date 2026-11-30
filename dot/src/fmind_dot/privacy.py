@@ -6,7 +6,6 @@ import argparse
 import os
 import re
 import signal
-import socket  # noqa: F401 - re-exported for test monkeypatching of privacy.socket.gethostname
 import stat
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
@@ -14,18 +13,12 @@ from typing import IO, TYPE_CHECKING, Any
 from fmind_dot.errors import DotError
 from fmind_dot.privacy_tokens import (
     AGE_HEADERS_BYTES,
-    ALLOWED_EMAIL_DOMAINS,
-    ALLOWED_EMAIL_SUFFIXES,
-    EMAIL_PATTERN,
     PRIVACY_SKIP_PATHS,
     PRIVACY_SKIP_PREFIXES,
-    SAFE_HOST_TOKENS,
-    SSH_KEY_COMMENT_PATTERN,
     compile_token_pattern,
     is_allowed_email_domain,
     scan_batch_payload,
     scan_blob_bytes,
-    workstation_tokens,
 )
 from fmind_dot.process import CommandResult, Runner, diagnostic_line, run_parallel
 from fmind_dot.reporting import display_path, style, use_color, write_json, write_table
@@ -34,14 +27,7 @@ if TYPE_CHECKING:
     from fmind_dot.state import State
 
 __all__ = [
-    "ALLOWED_EMAIL_DOMAINS",
-    "ALLOWED_EMAIL_SUFFIXES",
-    "EMAIL_PATTERN",
     "PRIVACY_SCHEMA",
-    "PRIVACY_SKIP_PATHS",
-    "PRIVACY_SKIP_PREFIXES",
-    "SAFE_HOST_TOKENS",
-    "SSH_KEY_COMMENT_PATTERN",
     "privacy_findings",
 ]
 
@@ -50,7 +36,6 @@ _GIT_TIMEOUT_SECONDS = 30.0
 _PRIVACY_CONCURRENCY = 8
 _MAX_TEXT_BLOB_BYTES = 32 * 1024 * 1024
 _NOT_A_GIT_REPO = "not a git repository (or any"
-_workstation_tokens = workstation_tokens
 
 
 def _run_git(runner: Runner, root: Path, *args: str) -> CommandResult:

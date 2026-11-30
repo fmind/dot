@@ -304,7 +304,12 @@ def test_privacy_staged_scans_index_blobs_and_rejects_non_git(tmp_path: Path, mo
 
     staged_leak = CliRunner().invoke(app, ["privacy", "--staged", "--json", str(repo)])
     assert staged_leak.exit_code == 1
-    assert any("staged-leak.io" in f for f in json.loads(staged_leak.stdout)["targets"][0]["findings"])
+    assert json.loads(staged_leak.stdout)["targets"][0]["findings"] == [
+        (
+            f"notes.md: unapproved email domain 'staged-leak.io' in {bad_email!r}; "
+            "use fmind.dev, fmind.ai, or RFC 2606 domains (@example.com, @example.test)"
+        )
+    ]
 
     # Stage the clean version, then add an unstaged leak: --staged must pass.
     subprocess.run(["git", "-C", str(repo), "add", "notes.md"], check=True, timeout=30)
@@ -538,10 +543,10 @@ def test_scan_staged_blobs_fail_closed_and_batch_edges(
     ],
 )
 def test_email_pattern_delimiters(template: str, expected: str | None) -> None:
-    from fmind_dot import privacy
+    from fmind_dot import privacy_tokens
 
     dom = ".".join(("corp", "io"))
-    m = privacy.EMAIL_PATTERN.search(template.format(f"alice@{dom}"))
+    m = privacy_tokens.EMAIL_PATTERN.search(template.format(f"alice@{dom}"))
     assert (m.group(1) if m else None) == (f"{expected}@{dom}" if expected else None)
 
 
@@ -556,7 +561,7 @@ def test_repository_privacy_contracts() -> None:
 def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import os
 
-    from fmind_dot import privacy
+    from fmind_dot import privacy, privacy_tokens
 
     repo, home = tmp_path / "repo", tmp_path / "home"
     repo.mkdir()
@@ -607,12 +612,12 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     assert any(f"unapproved author email {bad_work!r}" in f for f in privacy.privacy_findings(repo, home=home))
 
     (home / ".config/git/config.acmecorp").unlink()
-    monkeypatch.setattr(privacy.socket, "gethostname", lambda: "workbench.example.test")
+    monkeypatch.setattr(privacy_tokens.socket, "gethostname", lambda: "workbench.example.test")
     (home / ".config/dot.yaml").write_text(
         "trust:\n  github_owners: [acme-corp]\nprivacy:\n  allowed_tokens: [WorkBench]\n"
     )
     (home / ".config/dot.work.yaml").write_text("pull:\n  directories: [~/work/secondary-org]\n")
-    assert privacy._workstation_tokens(home, include_hostname=True) == {"acme-corp", "secondary-org"}
+    assert privacy_tokens.workstation_tokens(home, include_hostname=True) == {"acme-corp", "secondary-org"}
 
 
 @pytest.mark.parametrize(

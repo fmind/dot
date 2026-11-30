@@ -13,7 +13,8 @@ from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
 
-import fmind_dot.context_budget as cb
+import fmind_dot.context_discovery as cd
+from fmind_dot.audit_metrics import long_bullets
 
 MAX_BULLET_WORDS = 95
 MAX_MARKDOWN_TOKENS = 1_500
@@ -21,8 +22,6 @@ RESOURCE_DIRECTORIES = {"assets", "references", "scripts", "templates"}
 MARKDOWN = MarkdownIt("commonmark")
 
 _SUPAGENT_REF = re.compile(r"\bfmind-review-[a-z0-9-]+\b")
-_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
-_LIST_ITEM_RE = re.compile(r"^(?:[-*]|\d+\.)\s+")
 _TASK_GUIDES_HEADING = re.compile(r"^## Task guides\b", re.MULTILINE)
 _SCRIPT_MIN_PY = (3, 10)
 
@@ -53,9 +52,9 @@ def read_utf8(path: Path, rel: str, verb: str = "cannot read") -> tuple[str | No
     return text, [f"{rel}: {kind} U+{ord(ch):04X}"]
 
 
-def token_errors(rel: str, text: str) -> list[str]:
-    if (tokens := cb.estimated_tokens(len(text))) >= MAX_MARKDOWN_TOKENS:
-        return [f"{rel}: has {tokens} estimated tokens; must be below {MAX_MARKDOWN_TOKENS}"]
+def token_warnings(rel: str, text: str) -> list[str]:
+    if (tokens := cd.estimated_tokens(len(text))) >= MAX_MARKDOWN_TOKENS:
+        return [f"{rel}: has {tokens} estimated tokens (target < {MAX_MARKDOWN_TOKENS})"]
     return []
 
 
@@ -162,30 +161,11 @@ def supagent_ref_findings(rel: str, text: str, valid_supagents: set[str] | None)
     return [f"{rel}: unknown reviewer supagent reference {name!r}" for name in unknown]
 
 
-def bullet_density_findings(relative: str, text: str) -> list[str]:
-    findings: list[str] = []
-    fence_char, fence_len = "", 0
-    for lineno, line in enumerate(text.splitlines(), 1):
-        match = _FENCE_RE.match(line)
-        if not fence_char:
-            if match is not None:
-                marker = match.group(1)
-                if not (marker[0] == "`" and "`" in line[match.end() :]):
-                    fence_char, fence_len = marker[0], len(marker)
-                    continue
-        elif match is not None:
-            marker = match.group(1)
-            if marker[0] == fence_char and len(marker) >= fence_len and line[match.end() :].strip() == "":
-                fence_char, fence_len = "", 0
-            continue
-        else:
-            continue
-        stripped = line.lstrip()
-        if _LIST_ITEM_RE.match(stripped) and (words := len(stripped.split())) > MAX_BULLET_WORDS:
-            findings.append(
-                f"{relative}:{lineno}: bullet has {words} words; keep single bullets <= {MAX_BULLET_WORDS} words for scannability"
-            )
-    return findings
+def bullet_density_warnings(relative: str, text: str) -> list[str]:
+    return [
+        f"{relative}:{lineno}: bullet has {words} words (target <= {MAX_BULLET_WORDS} words for scannability)"
+        for lineno, words in long_bullets(text, MAX_BULLET_WORDS)
+    ]
 
 
 def _inspect_resource_text(
@@ -196,10 +176,11 @@ def _inspect_resource_text(
     parent_parts: tuple[str, ...],
     guide_paths: set[Path],
     valid_supagents: set[str] | None,
-) -> tuple[str | None, list[str]]:
+) -> tuple[str | None, list[str], list[str]]:
     text, findings = read_utf8(path, rel, "cannot read resource")
+    warnings: list[str] = []
     if text is None:
-        return None, findings
+        return None, findings, warnings
     if first == "references" and path.suffix == ".md" and "templates" not in parent_parts:
         findings.extend(supagent_ref_findings(rel, text, valid_supagents))
         if _TASK_GUIDES_HEADING.search(text):
@@ -209,10 +190,10 @@ def _inspect_resource_text(
                 findings.append(
                     f"{rel}: supporting reference must not include YAML frontmatter; index it as a guide or remove frontmatter"
                 )
-            findings.extend(token_errors(rel, text))
+            warnings.extend(token_warnings(rel, text))
     elif "scripts" in parent_parts and "templates" not in parent_parts and path.suffix == ".py":
         findings.extend(_script_findings(rel, path, text))
-    return text, findings
+    return text, findings, warnings
 
 
 def resource_findings(
@@ -223,9 +204,9 @@ def resource_findings(
     skill_targets: tuple[str, ...],
     guide_paths: set[Path],
     valid_supagents: set[str] | None = None,
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
     directory, rel_skill = skill.parent, relative_posix(root, skill)
-    texts, resources, findings = {skill: skill_body}, set(), []
+    texts, resources, findings, warnings = {skill: skill_body}, set(), [], []
     for path in sorted(directory.rglob("*")):
         if path == skill or path.name == "__pycache__" or path.suffix in {".pyc", ".pyo"}:
             continue
@@ -253,7 +234,7 @@ def resource_findings(
             findings.append(f"{rel_skill}: executable outside scripts/ at {rendered!r}")
         resources.add(path)
         if first != "assets":
-            text, text_findings = _inspect_resource_text(
+            text, text_findings, text_warnings = _inspect_resource_text(
                 path,
                 rel=rel,
                 first=first,
@@ -262,10 +243,11 @@ def resource_findings(
                 valid_supagents=valid_supagents,
             )
             findings.extend(text_findings)
+            warnings.extend(text_warnings)
             if text is not None:
                 texts[path] = text
     unreachable = sorted(
         resources - _reachable_resources(skill, texts, resources, cached_targets={skill: skill_targets})
     )
     findings.extend(f"{relative_posix(root, p)}: resource is not reachable from SKILL.md" for p in unreachable)
-    return findings
+    return findings, warnings

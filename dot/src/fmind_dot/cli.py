@@ -73,15 +73,23 @@ def _add_login_options(parser: Parser, prefix: str = "") -> None:
 
 
 def _register_audit(commands: Parser) -> None:
-    desc = "Audit repositories (or workspace folders) for AGENTS.md, duplicate skills/subagents, boilerplate, emoji, and workflow drift"
+    desc = "Audit repositories (or workspace folders) for agent-layer smells, complexity metrics, duplicates, and governance drift"
     epilog = (
-        "Read-only. --json emits dot.audit/v1. When a path is a workspace folder (such as ~/fmind), audits its child Git repositories. "
-        "Exit 0 on pass/warn; 1 on invalid path or with --check on any fail finding.\n\n"
-        "Examples: dot audit · dot audit ~/fmind · dot audit --check --json"
+        "Read-only. --json emits dot.audit/v2. Reads audit settings from dot.yaml; --profile overrides the active profile. "
+        "Smells (size, density, boilerplate, workflow count) warn without failing --check; broken files and duplicate names fail. "
+        "Exit 0 on pass/warn; 1 on invalid path/config or with --check on any fail finding; 2 on conflicting flags.\n\n"
+        "Examples: dot audit · dot audit ~/fmind --metrics · dot audit --profile generic --check --json"
     )
-    a = commands.command("audit", desc, _lazy("audit", "_audit"), config=False, epilog=epilog)
+    a = commands.command("audit", desc, _lazy("audit", "_audit"), config=True, epilog=epilog)
     a.add_argument("paths", nargs="*", type=Path, help="Repositories or workspace folders to audit [default: .]")
     a.add_argument("--check", action="store_true", help="Exit 1 if any repository has a fail finding")
+    a.add_argument("--metrics", action="store_true", help="Include per-repo complexity metrics and large-file hotspots")
+    a.add_argument(
+        "--profile",
+        choices=("fmind", "generic"),
+        default=None,
+        help="Override audit.profile from dot.yaml (fmind or generic)",
+    )
     add_json(a)
     add_quiet(a)
 

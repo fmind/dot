@@ -1,4 +1,8 @@
-"""Run uv lock, sync, ty check, audit, and upgrade against the standalone decision PEP 723 script."""
+"""Run uv lock, sync, ty check, audit, and upgrade against the standalone decision PEP 723 script.
+
+Stages temp copies under `decision` + `decision.lock` because chezmoi's `executable_` source
+prefix differs from the deployed filename that `uv --script` expects for sibling lock resolution.
+"""
 
 from __future__ import annotations
 

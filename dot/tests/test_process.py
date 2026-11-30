@@ -400,6 +400,28 @@ def test_runner_stream_bytes_and_signal_eperm(tmp_path: Path, monkeypatch: pytes
         time.sleep(0.05)
     assert not alive, f"grandchild pid {gc_pid} leaked after stream_bytes timeout"
 
+    # Timeout also kills a grandchild holding stdout open after the leader already exited.
+    orphan_pid_file = tmp_path / "orphan.pid"
+    exiting_leader = (
+        "import pathlib, subprocess, sys; "
+        "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"pathlib.Path({str(orphan_pid_file)!r}).write_text(str(gc.pid))"
+    )
+    with pytest.raises(CommandTimeoutError, match="timed out"):
+        Runner().stream_bytes([sys.executable, "-c", exiting_leader], lambda stream: stream.read(), timeout=0.25)
+    assert orphan_pid_file.exists()
+    orphan_pid = int(orphan_pid_file.read_text().strip())
+    deadline = time.monotonic() + 5.0
+    orphan_alive = True
+    while time.monotonic() < deadline:
+        try:
+            os.kill(orphan_pid, 0)
+        except ProcessLookupError:
+            orphan_alive = False
+            break
+        time.sleep(0.05)
+    assert not orphan_alive, f"grandchild pid {orphan_pid} leaked after leader exit"
+
     # PermissionError from os.killpg must not fall through to send_signal or escape _signal.
     fake_proc = Mock()
     fake_proc.pid = 999999

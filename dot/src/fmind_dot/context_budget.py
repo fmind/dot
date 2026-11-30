@@ -7,14 +7,11 @@ from pathlib import Path
 from typing import IO, Any
 
 from fmind_dot.context_discovery import (
-    MAX_INPUT_BYTES,
     ContextEntry,
-    EntryKind,
-    Scope,
-    UniqueKeySafeLoader,
+    dedupe_entries,
+    duplicate_entries,
     duplicate_subagents,
     estimated_tokens,
-    parse_frontmatter,
     scope_entries,
 )
 from fmind_dot.errors import DotError, UsageError
@@ -25,15 +22,10 @@ __all__ = [
     "CONTEXT_TOKEN_LIMIT",
     "GLOBAL_AGENTS_WARN_TOKENS",
     "LOCAL_AGENTS_WARN_TOKENS",
-    "MAX_INPUT_BYTES",
     "SUBAGENT_TOKEN_LIMIT",
     "ContextEntry",
-    "EntryKind",
-    "Scope",
-    "UniqueKeySafeLoader",
     "context_report",
     "estimated_tokens",
-    "parse_frontmatter",
 ]
 
 CONTEXT_TOKEN_LIMIT = 5_000
@@ -72,14 +64,6 @@ def _totals(entries: list[ContextEntry]) -> dict[str, int]:
         "on_demand_skill_file_estimated_tokens": estimated_tokens(skill_body),
         "on_demand_subagent_file_estimated_tokens": estimated_tokens(subagent_body),
     }
-
-
-def _duplicates(entries: list[ContextEntry], kind: EntryKind) -> list[dict[str, Any]]:
-    by_name: dict[str, list[str]] = {}
-    for entry in entries:
-        if entry.kind == kind:
-            by_name.setdefault(entry.name, []).append(entry.path)
-    return [{"name": name, "paths": paths} for name, paths in sorted(by_name.items()) if len(paths) > 1]
 
 
 def _budget(estimated: int, limit: int) -> dict[str, Any]:
@@ -135,9 +119,8 @@ def context_report(project: Path, *, global_root: Path | None = None, source: Pa
     )
     global_entries = scope_entries(global_agents, global_skills, global_subagents, "global")
     local_entries = scope_entries(local_agents, local_skills, local_subagents, "local")
-    seen = {Path(e.path).resolve(): e for e in reversed([*global_entries, *local_entries])}
-    combined = list(reversed(list(seen.values())))
-    duplicates = _duplicates(combined, "skill")
+    combined = dedupe_entries([*global_entries, *local_entries])
+    duplicates = duplicate_entries(combined, "skill")
     dup_subagents = duplicate_subagents(project, combined)
     totals = {"global": _totals(global_entries), "local": _totals(local_entries), "combined": _totals(combined)}
     budgets = {s: _budget(totals[s]["context_estimated_tokens"], CONTEXT_TOKEN_LIMIT) for s in ("global", "local")}

@@ -281,7 +281,22 @@ def test_skills_markdown_budgets_and_sync_fail_closed(
     assert checker.repository_findings(root) == []
 
     (refs / "guide.md").write_text("# Ref\n\n" + big + "\n[T](templates/big.md)\n", encoding="utf-8")
-    assert any("references/guide.md: has 15" in f for f in checker.repository_findings(root))
+    assert checker.repository_findings(root) == []
+    assert any("references/guide.md: has 15" in w for w in checker.repository_warnings(root))
+
+    # Over-line SKILL.md emits an advisory warning without skipping frontmatter/contract checks.
+    skill_orig = skill.read_text(encoding="utf-8")
+    skill.write_text(skill_orig + ("\nline" * 510) + "\n", encoding="utf-8")
+    errors, warnings = checker.repository_report(root)
+    assert errors == []
+    assert any("SKILL.md: exceeds the 500-line guideline" in w for w in warnings)
+    monkeypatch.setattr(checker, "ROOT", root)
+    monkeypatch.setattr("sys.argv", ["skill_contracts"])
+    assert checker.main() == 0
+    captured = capsys.readouterr()
+    assert "warning:" in captured.err
+    assert "advisory warning(s)" in captured.out
+    skill.write_text(skill_orig, encoding="utf-8")
 
     (refs / "guide.md").write_text("---\nname: guide\ndescription: Broken\n---\n# G\n", encoding="utf-8")
     skill.write_text(skill.read_text() + f"\n{checker.GUIDE_END}\n{checker.GUIDE_START}\n")
@@ -441,18 +456,30 @@ def test_age_sources_encrypted_and_ignored_without_key(tmp_path: Path) -> None:
         )
 
 
-def test_bullet_density_guardrail_rejects_wall_of_text_bullets(tmp_path: Path) -> None:
+def test_bullet_density_guardrail_warns_non_blocking_on_wall_of_text_bullets(tmp_path: Path) -> None:
+    from dot_tasks.skill_resources import MAX_BULLET_WORDS
+
     root = _repo(tmp_path)
-    long_bullet = "- " + " ".join(["word"] * (checker.MAX_BULLET_WORDS + 5)) + "\n"
+    long_bullet = "- " + " ".join(["word"] * (MAX_BULLET_WORDS + 5)) + "\n"
     (root / "dot_agents/AGENTS.md").write_text("# Global\n\n" + long_bullet, encoding="utf-8")
-    findings = checker.repository_findings(root)
-    assert any("dot_agents/AGENTS.md:3: bullet has" in f for f in findings)
+    errors, warnings = checker.repository_report(root)
+    assert errors == []
+    assert any("dot_agents/AGENTS.md:3: bullet has" in w for w in warnings)
     # Numbered items beyond `1.` are checked, and mismatched fence markers inside a block never close it early.
-    numbered = "2. " + " ".join(["word"] * (checker.MAX_BULLET_WORDS + 5)) + "\n"
+    numbered = "2. " + " ".join(["word"] * (MAX_BULLET_WORDS + 5)) + "\n"
     (root / "dot_agents/AGENTS.md").write_text("# Global\n\n```text\n~~~\n" + long_bullet + "```\n" + numbered)
-    numbered_findings = checker.repository_findings(root)
-    assert any("dot_agents/AGENTS.md:7: bullet has" in f for f in numbered_findings)
-    assert not any("dot_agents/AGENTS.md:5: bullet has" in f for f in numbered_findings)
+    num_errors, num_warnings = checker.repository_report(root)
+    assert num_errors == []
+    assert any("dot_agents/AGENTS.md:7: bullet has" in w for w in num_warnings)
+    assert not any("dot_agents/AGENTS.md:5: bullet has" in w for w in num_warnings)
+    # SKILL.md bullet warnings report actual 1-based file line numbers (accounting for frontmatter).
+    skill = root / "skills/fixture/SKILL.md"
+    orig_skill = skill.read_text(encoding="utf-8")
+    expected_line = len(orig_skill.splitlines()) + 1
+    skill.write_text(orig_skill + long_bullet, encoding="utf-8")
+    sk_errors, sk_warnings = checker.repository_report(root)
+    assert sk_errors == []
+    assert any(f"skills/fixture/SKILL.md:{expected_line}: bullet has" in w for w in sk_warnings)
     # Unreadable/non-UTF-8 AGENTS.md fails closed instead of being suppressed.
     (root / "dot_agents/AGENTS.md").write_bytes(b"\xff\xfeinvalid")
     assert any("dot_agents/AGENTS.md" in f and "UTF-8" in f for f in checker.repository_findings(root))
@@ -546,23 +573,28 @@ def test_openspec_config_template_rules_parse_as_untruncated_strings(tmp_path: P
             check=True,
             capture_output=True,
             text=True,
+            timeout=30,
         )
         shutil.copy2(template, tmp_path / "openspec/config.yaml")
         subprocess.run(
             ["openspec", "new", "change", "smoke"],
             cwd=tmp_path,
             env=env,
+            stdin=subprocess.DEVNULL,
             check=True,
             capture_output=True,
             text=True,
+            timeout=30,
         )
         for artifact in ("proposal", "specs", "design", "tasks"):
             proc = subprocess.run(
                 ["openspec", "instructions", artifact, "--change", "smoke", "--json"],
                 cwd=tmp_path,
                 env=env,
+                stdin=subprocess.DEVNULL,
                 check=True,
                 capture_output=True,
                 text=True,
+                timeout=30,
             )
             assert "ignoring this artifact's rules" not in proc.stderr, (artifact, proc.stderr)

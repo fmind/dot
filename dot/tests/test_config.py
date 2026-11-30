@@ -22,7 +22,18 @@ from fmind_dot.config import (
 def test_defaults_and_schema_version_are_python_first() -> None:
     config = Config()
     assert config.schema_version == 3
-    assert {f.name for f in dataclasses.fields(Config)} == {"schema_version", "auth", "pull", "trust", "privacy"}
+    assert {f.name for f in dataclasses.fields(Config)} == {
+        "schema_version",
+        "audit",
+        "auth",
+        "pull",
+        "trust",
+        "privacy",
+    }
+    assert config.audit.profile == "fmind"
+    assert config.audit.agents_warn_tokens == 1_000
+    assert config.audit.file_warn_lines == 600
+    assert config.audit.rules == {}
     assert config.trust.github_owners == ["fmind"]
     assert config.trust.agy_projects == ["~/.local/share/chezmoi"]
     assert len(config.auth.workspace.scopes) > 5
@@ -53,12 +64,17 @@ def test_env_path_and_config_file_path(tmp_path: Path, monkeypatch: pytest.Monke
 def test_load_config_overlay_and_strict_validation(tmp_path: Path) -> None:
     path = tmp_path / "dot.yaml"
     path.write_text(
+        "audit:\n  profile: generic\n  file_warn_lines: 750\n  rules:\n    boilerplate: ignore\n    agents-size: fail\n"
         "pull:\n  directories: [~/code]\ntrust:\n  github_owners: [acme]\n"
         "privacy:\n  allowed_tokens: [CustomToken]\n"
         "auth:\n  workspace:\n    project: my-proj-1\n    extra_scopes: [youtube.readonly]\n",
         encoding="utf-8",
     )
     config = load_config(path)
+    assert config.audit.profile == "generic"
+    assert config.audit.file_warn_lines == 750
+    assert config.audit.skill_warn_tokens == 1_500
+    assert config.audit.rules == {"boilerplate": "ignore", "agents-size": "fail"}
     assert config.pull.directories == ["~/code"]
     assert config.trust.agy_projects == ["~/.local/share/chezmoi"]
     assert config.privacy.allowed_tokens == ["CustomToken"]
@@ -110,6 +126,11 @@ def test_load_config_overlay_and_strict_validation(tmp_path: Path) -> None:
 
     for bad_yaml, match in (
         ("schema_version: true\n", r"schema_version: must be 3"),
+        ("audit:\n  profile: bogus\n", r"audit\.profile: must be one of"),
+        ("audit:\n  file_warn_lines: true\n", r"audit\.file_warn_lines: must be a positive integer"),
+        ("audit:\n  agents_warn_tokens: 0\n", r"audit\.agents_warn_tokens: must be a positive integer"),
+        ("audit:\n  rules:\n    unknown-code: warn\n", r"audit\.rules\.unknown-code: unknown setting"),
+        ("audit:\n  rules:\n    boilerplate: bogus\n", r"audit\.rules\.boilerplate: must be one of"),
         ("auth:\n  login: []\n", r"auth\.login: must contain at least one"),
         ("auth:\n  login: [bogus]\n", r"auth\.login\.0: must be one of"),
         ("auth:\n  extra: 1\n", r"auth\.extra: unknown setting"),

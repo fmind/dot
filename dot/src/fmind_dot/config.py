@@ -29,6 +29,28 @@ SCOPE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_:/.-]*$")
 PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 LoginProvider = Literal["gcp", "github", "workspace"]
 LOGIN_PROVIDERS: tuple[LoginProvider, ...] = ("gcp", "github", "workspace")
+AuditProfile = Literal["fmind", "generic"]
+AuditRuleLevel = Literal["ignore", "warn", "fail"]
+AUDIT_PROFILES: tuple[AuditProfile, ...] = ("fmind", "generic")
+AUDIT_RULE_LEVELS: tuple[AuditRuleLevel, ...] = ("ignore", "warn", "fail")
+AUDIT_RULE_CODES: frozenset[str] = frozenset(
+    {
+        "agents-size",
+        "boilerplate",
+        "bullet-density",
+        "cliff-emoji",
+        "dup-skill",
+        "dup-subagent",
+        "file-size",
+        "generic-security",
+        "host-dup",
+        "local-setup-mise",
+        "mise-lock",
+        "skill-size",
+        "subagent-size",
+        "workflow-sprawl",
+    }
+)
 
 # Google's consent page hangs after Allow when one request holds more than 50 scopes (bisected 2026-10-26).
 WORKSPACE_SCOPE_LIMIT = 50
@@ -284,6 +306,66 @@ class AuthConfig:
         return cls(**kwargs)
 
 
+def _expect_positive_int(raw: object, path: tuple[object, ...]) -> int:
+    if type(raw) is not int or raw < 1:
+        raise ConfigValidationError(path, "must be a positive integer")
+    return raw
+
+
+def _parse_audit_profile(raw: object, path: tuple[object, ...]) -> AuditProfile:
+    if raw == "fmind":
+        return "fmind"
+    if raw == "generic":
+        return "generic"
+    raise ConfigValidationError(path, f"must be one of {', '.join(AUDIT_PROFILES)}")
+
+
+def _parse_audit_rule_level(raw: object, path: tuple[object, ...]) -> AuditRuleLevel:
+    if raw == "ignore":
+        return "ignore"
+    if raw == "warn":
+        return "warn"
+    if raw == "fail":
+        return "fail"
+    raise ConfigValidationError(path, f"must be one of {', '.join(AUDIT_RULE_LEVELS)}")
+
+
+@dataclass
+class AuditConfig:
+    profile: AuditProfile = "fmind"
+    agents_warn_tokens: int = 1_000
+    skill_warn_tokens: int = 1_500
+    subagent_warn_tokens: int = 1_500
+    bullet_warn_words: int = 95
+    file_warn_lines: int = 600
+    workflows_warn_count: int = 3
+    rules: dict[str, AuditRuleLevel] = field(default_factory=dict)
+
+    @classmethod
+    def from_raw(cls, raw: object, path: tuple[object, ...]) -> AuditConfig:
+        int_fields = (
+            "agents_warn_tokens",
+            "skill_warn_tokens",
+            "subagent_warn_tokens",
+            "bullet_warn_words",
+            "file_warn_lines",
+            "workflows_warn_count",
+        )
+        data = _expect_mapping(raw, frozenset({"profile", "rules", *int_fields}), path)
+        kwargs: dict[str, Any] = {}
+        if "profile" in data:
+            kwargs["profile"] = _parse_audit_profile(data["profile"], (*path, "profile"))
+        for key in int_fields:
+            if key in data:
+                kwargs[key] = _expect_positive_int(data[key], (*path, key))
+        if "rules" in data:
+            raw_rules = _expect_mapping(data["rules"], AUDIT_RULE_CODES, (*path, "rules"))
+            kwargs["rules"] = {
+                code: _parse_audit_rule_level(level, (*path, "rules", code)) for code, level in raw_rules.items()
+            }
+        return cls(**kwargs)
+
+
 @dataclass
 class PrivacyConfig:
     allowed_tokens: list[str] = field(default_factory=list)
@@ -300,6 +382,7 @@ class PrivacyConfig:
 @dataclass
 class Config:
     schema_version: int = 3
+    audit: AuditConfig = field(default_factory=AuditConfig)
     auth: AuthConfig = field(default_factory=AuthConfig)
     pull: PullConfig = field(default_factory=PullConfig)
     trust: TrustConfig = field(default_factory=TrustConfig)
@@ -307,13 +390,15 @@ class Config:
 
     @classmethod
     def from_raw(cls, raw: object) -> Config:
-        data = _expect_mapping(raw, frozenset({"schema_version", "auth", "pull", "trust", "privacy"}), ())
+        data = _expect_mapping(raw, frozenset({"schema_version", "audit", "auth", "pull", "trust", "privacy"}), ())
         kwargs: dict[str, Any] = {}
         if "schema_version" in data:
             ver = data["schema_version"]
             if type(ver) is not int or ver != 3:
                 raise ConfigValidationError(("schema_version",), "must be 3")
             kwargs["schema_version"] = 3
+        if "audit" in data:
+            kwargs["audit"] = AuditConfig.from_raw(data["audit"], ("audit",))
         if "auth" in data:
             kwargs["auth"] = AuthConfig.from_raw(data["auth"], ("auth",))
         if "pull" in data:

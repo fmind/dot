@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from fmind_dot.cli import app
-from fmind_dot.context_budget import MAX_INPUT_BYTES, context_report
+from fmind_dot.context_budget import context_report
+from fmind_dot.context_discovery import MAX_INPUT_BYTES, ContextEntry, dedupe_entries
 from fmind_dot.errors import DotError
 from tests.fakes import CliRunner
 
@@ -77,6 +78,18 @@ def test_combined_deduplicates_physical_files_and_reports_duplicates(tmp_path: P
     assert report["totals"]["global"]["skills"] == report["totals"]["local"]["skills"] == 1
     assert report["totals"]["combined"]["skills"] == 1
     assert report["duplicates"] == []
+    # Deduplication keeps first-seen entries in their original order even when later entries alias an earlier path.
+    other = skill(global_root, "beta")
+    deduped = dedupe_entries(
+        [
+            ContextEntry("global", "skill", "shared", str(path), 10),
+            ContextEntry("global", "skill", "beta", str(other), 10),
+            ContextEntry("local", "skill", "shared", str(local / "shared/SKILL.md"), 10),
+        ]
+    )
+    assert [(e.scope, e.name) for e in deduped] == [("global", "shared"), ("global", "beta")]
+    other.parent.joinpath("SKILL.md").unlink()
+    other.parent.rmdir()
     (local / "shared").unlink()
     skill(project / ".agents", "shared")
     report = context_report(project, global_root=global_root)

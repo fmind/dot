@@ -14,19 +14,17 @@ from typing import Any
 import fmind_dot.context_budget as cb
 from dot_tasks import ROOT
 from dot_tasks.skill_resources import (
-    MAX_BULLET_WORDS,
-    MAX_MARKDOWN_TOKENS,
-    RESOURCE_DIRECTORIES,
-    bullet_density_findings,
+    bullet_density_warnings,
     document_targets,
     read_utf8,
     relative_posix,
     resource_findings,
     supagent_names,
     supagent_ref_findings,
-    token_errors,
+    token_warnings,
 )
 from dot_tasks.template_sync import plan_starter_sync, starter_template_findings
+from fmind_dot.context_discovery import parse_frontmatter
 from fmind_dot.errors import DotError
 from fmind_dot.private_files import write_atomic_file
 
@@ -34,16 +32,15 @@ __all__ = [
     "FRONTMATTER_FIELDS",
     "GUIDE_END",
     "GUIDE_START",
-    "MAX_BULLET_WORDS",
     "MAX_DESCRIPTION",
-    "MAX_MARKDOWN_TOKENS",
     "MAX_NAME",
     "MAX_SKILL_LINES",
     "NAME_PATTERN",
-    "RESOURCE_DIRECTORIES",
     "SKILL_KINDS",
     "main",
     "repository_findings",
+    "repository_report",
+    "repository_warnings",
 ]
 
 MAX_DESCRIPTION = 180
@@ -67,7 +64,6 @@ FRONTMATTER_FIELDS = {
 }
 _BUDGET_HINT = "reduce instructions or discovery without losing task triggers"
 _MISSING_GUIDE = f"add {GUIDE_START} and {GUIDE_END} markers for the guide index"
-_read_utf8 = read_utf8
 
 
 def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
@@ -89,20 +85,22 @@ def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     return skills, findings
 
 
-def _frontmatter(path: Path, root: Path) -> tuple[dict[str, Any] | None, str, list[str]]:
+def _frontmatter(path: Path, root: Path) -> tuple[dict[str, Any] | None, str, list[str], list[str]]:
     rel = relative_posix(root, path)
     text, errors = read_utf8(path, rel)
     if text is None or errors:
-        return None, text or "", errors
+        return None, text or "", errors, []
+    warnings: list[str] = []
     if len(text.splitlines()) > MAX_SKILL_LINES:
-        return None, text, [f"{rel}: exceeds the {MAX_SKILL_LINES}-line limit"]
-    if tok_err := token_errors(rel, text):
-        return None, text, tok_err
+        warnings.append(f"{rel}: exceeds the {MAX_SKILL_LINES}-line guideline")
+    warnings.extend(token_warnings(rel, text))
+    if path.name == "SKILL.md":
+        warnings.extend(bullet_density_warnings(rel, text))
     try:
-        meta, body = cb.parse_frontmatter(text, rel)
-        return meta, body, []
+        meta, body = parse_frontmatter(text, rel)
+        return meta, body, [], warnings
     except DotError as error:
-        return None, text, [str(error)]
+        return None, text, [str(error)], warnings
 
 
 def _guides(directory: Path) -> list[Path]:
@@ -125,14 +123,18 @@ def _bad_markers(text: str) -> bool:
     return has_start != has_end or (has_start and text.index(GUIDE_START) > text.index(GUIDE_END))
 
 
-def _guide_entries(directory: Path, root: Path) -> tuple[list[tuple[Path, dict[str, Any] | None]], list[str]]:
+def _guide_entries(
+    directory: Path, root: Path
+) -> tuple[list[tuple[Path, dict[str, Any] | None]], list[str], list[str]]:
     entries: list[tuple[Path, dict[str, Any] | None]] = []
     errors: list[str] = []
+    warnings: list[str] = []
     for path in _guides(directory):
-        meta, _, guide_errors = _frontmatter(path, root)
+        meta, _, guide_errors, guide_warnings = _frontmatter(path, root)
         errors.extend(guide_errors)
+        warnings.extend(guide_warnings)
         entries.append((path, meta))
-    return entries, errors
+    return entries, errors, warnings
 
 
 def _guide_index(
@@ -143,7 +145,7 @@ def _guide_index(
     entries: Sequence[tuple[Path, dict[str, Any] | None]] | None = None,
 ) -> str:
     if entries is None:
-        entries, guide_errors = _guide_entries(directory, root)
+        entries, guide_errors, _ = _guide_entries(directory, root)
         if errors is not None:
             errors.extend(guide_errors)
     lines = [GUIDE_START, ""]
@@ -236,11 +238,13 @@ def _metadata_findings(relative: str, metadata: Any, *, expected_dir: str | None
     return findings
 
 
-def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[str] | None = None) -> list[str]:
+def _skill_findings(
+    root: Path, name: str, path: Path, *, valid_supagents: set[str] | None = None
+) -> tuple[list[str], list[str]]:
     rel = relative_posix(root, path)
-    meta, body, findings = _frontmatter(path, root)
+    meta, body, findings, warnings = _frontmatter(path, root)
     if meta is None:
-        return findings
+        return findings, warnings
     if unknown := sorted(set(meta) - FRONTMATTER_FIELDS):
         findings.append(f"{rel}: unknown frontmatter fields: {', '.join(unknown)}")
     if "disable-model-invocation" in meta and not isinstance(meta["disable-model-invocation"], bool):
@@ -255,36 +259,39 @@ def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[s
     if meta.get("license") != "MIT":
         findings.append(f"{rel}: license must be MIT")
     findings.extend(_metadata_findings(rel, meta.get("metadata"), expected_dir=relative_posix(root, path.parent)))
-    findings.extend(bullet_density_findings(rel, body))
     findings.extend(supagent_ref_findings(rel, body, valid_supagents))
     targets = document_targets(body)
-    entries, entry_errors = _guide_entries(path.parent, root)
+    entries, entry_errors, entry_warnings = _guide_entries(path.parent, root)
+    warnings.extend(entry_warnings)
     findings.extend(_guide_findings(root, path, body, targets=targets, entries=entries, entry_errors=entry_errors))
-    findings.extend(
-        resource_findings(
-            root,
-            path,
-            skill_body=body,
-            skill_targets=targets,
-            guide_paths={p for p, _ in entries},
-            valid_supagents=valid_supagents,
-        )
+    res_errors, res_warnings = resource_findings(
+        root,
+        path,
+        skill_body=body,
+        skill_targets=targets,
+        guide_paths={p for p, _ in entries},
+        valid_supagents=valid_supagents,
     )
-    return findings
+    findings.extend(res_errors)
+    warnings.extend(res_warnings)
+    return findings, warnings
 
 
-def _repository_check(root: Path) -> tuple[list[str], int]:
+def _repository_check(root: Path) -> tuple[list[str], list[str], int]:
     root = root.resolve()
     discovered, findings = _discover_skills(root)
+    warnings: list[str] = []
     valid_supagents = supagent_names(root)
     for name, path in sorted(discovered):
-        findings.extend(_skill_findings(root, name, path, valid_supagents=valid_supagents))
+        skill_errors, skill_warnings = _skill_findings(root, name, path, valid_supagents=valid_supagents)
+        findings.extend(skill_errors)
+        warnings.extend(skill_warnings)
     for agents_rel in ("AGENTS.md", "dot_agents/AGENTS.md"):
         if (agents_path := root / agents_rel).is_file():
             agents_text, read_errors = read_utf8(agents_path, agents_rel)
             findings.extend(read_errors)
             if agents_text is not None:
-                findings.extend(bullet_density_findings(agents_rel, agents_text))
+                warnings.extend(bullet_density_warnings(agents_rel, agents_text))
     try:
         context = cb.context_report(root, source=root)
         for scope, b in context["budgets"].items():
@@ -306,12 +313,23 @@ def _repository_check(root: Path) -> tuple[list[str], int]:
     except DotError as error:
         findings.append(f"agent context: {error}")
     findings.extend(starter_template_findings(root))
-    return sorted(set(findings)), len(discovered)
+    return sorted(set(findings)), sorted(set(warnings)), len(discovered)
+
+
+def repository_report(root: Path) -> tuple[list[str], list[str]]:
+    """Return `(errors, warnings)` for deterministic invariants and advisory length smells."""
+    errors, warnings, _ = _repository_check(root)
+    return errors, warnings
 
 
 def repository_findings(root: Path) -> list[str]:
-    """Return every deterministic catalog, package, and budget finding."""
+    """Return blocking catalog, package, and discovery-budget findings."""
     return _repository_check(root)[0]
+
+
+def repository_warnings(root: Path) -> list[str]:
+    """Return non-blocking advisory length and density warnings."""
+    return _repository_check(root)[1]
 
 
 def _sync_guides(root: Path) -> int:
@@ -351,11 +369,14 @@ def main() -> int:
     )
     if parser.parse_args().sync:
         return _sync_guides(ROOT)
-    findings, count = _repository_check(ROOT)
+    findings, warnings, count = _repository_check(ROOT)
+    if warnings:
+        sys.stderr.write("".join(f"warning: {w}\n" for w in warnings))
     if findings:
         sys.stderr.write("".join(f"error: {f}\n" for f in findings))
         return 1
-    sys.stdout.write(f"Validated {count} first-party skills.\n")
+    suffix = f" ({len(warnings)} advisory warning(s))" if warnings else ""
+    sys.stdout.write(f"Validated {count} first-party skills{suffix}.\n")
     return 0
 
 

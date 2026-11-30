@@ -159,10 +159,10 @@ def walk_catalog(
                 yield path
 
 
-def scope_entries(agents: Path, skills: Path, subagents: Path, scope: Scope) -> list[ContextEntry]:
+def scope_entries(agents: Path | None, skills: Path, subagents: Path, scope: Scope) -> list[ContextEntry]:
     entries = (
         [ContextEntry(scope, "agents", "AGENTS.md", str(agents), len(read_context_input(agents)))]
-        if agents.exists() or agents.is_symlink()
+        if agents is not None and (agents.exists() or agents.is_symlink())
         else []
     )
     entries.extend(
@@ -176,6 +176,27 @@ def scope_entries(agents: Path, skills: Path, subagents: Path, scope: Scope) -> 
         if path.suffix == ".md"
     )
     return entries
+
+
+def dedupe_entries(entries: list[ContextEntry]) -> list[ContextEntry]:
+    """Keep the first entry for each resolved path while preserving original order."""
+    seen: set[Path] = set()
+    unique: list[ContextEntry] = []
+    for entry in entries:
+        resolved = Path(entry.path).resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            unique.append(entry)
+    return unique
+
+
+def duplicate_entries(entries: list[ContextEntry], kind: EntryKind) -> list[dict[str, Any]]:
+    """Return sorted duplicate names and paths for one catalog entry kind."""
+    by_name: dict[str, list[str]] = {}
+    for entry in entries:
+        if entry.kind == kind:
+            by_name.setdefault(entry.name, []).append(entry.path)
+    return [{"name": name, "paths": paths} for name, paths in sorted(by_name.items()) if len(paths) > 1]
 
 
 def _host_agent_names(path: Path, root: Path) -> set[str]:

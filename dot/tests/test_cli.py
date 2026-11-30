@@ -245,7 +245,6 @@ def test_malformed_config_allows_config_free_commands_and_fails_config_commands(
 
     runner = CliRunner()
     assert runner.invoke(app, ["--help"]).exit_code == 0
-    assert runner.invoke(app, ["audit", "--json", str(clean_dir)]).exit_code == 0
     assert runner.invoke(app, ["doctor", "--headroom", "--json"]).exit_code == 0
     assert runner.invoke(app, ["context", "--project", str(clean_dir), "--json"]).exit_code == 0
     assert runner.invoke(app, ["-c", str(tmp_path / "missing-for-other"), "--help"]).exit_code == 0
@@ -253,6 +252,7 @@ def test_malformed_config_allows_config_free_commands_and_fails_config_commands(
     bad_yaml_syntax = tmp_path / "broken.yaml"
     bad_yaml_syntax.write_text("pull: [\n", encoding="utf-8")
     for argv in (
+        ["-c", str(bad_yaml_syntax), "audit", str(clean_dir)],
         ["-c", str(bad_yaml_syntax), "doctor"],
         ["-c", str(bad_yaml_syntax), "status"],
         ["-c", str(bad_yaml_syntax), "pull"],
@@ -374,6 +374,8 @@ def test_command_candidates_cover_commands_flags_values_and_double_dash() -> Non
     assert {"--json", "--fetch", "--needs-attention"} <= flags
     privacy_flags = {v for v, _ in candidates(parser, ["privacy", "--"])}
     assert {"--json", "--quiet", "--staged"} <= privacy_flags
+    audit_flags = {v for v, _ in candidates(parser, ["audit", "--"])}
+    assert {"--check", "--json", "--metrics", "--profile", "--quiet"} <= audit_flags
     eq_vals = [v for v, _ in candidates(parser, ["login", "gcp", "--config="])]
     assert eq_vals == []
     assert {"gcp", "github", "workspace"} == {v for v, _ in candidates(parser, ["login", ""])}

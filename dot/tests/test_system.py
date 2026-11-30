@@ -304,6 +304,8 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
                         {"command": f"python3 {hook_script}"},
                         {"command": f"python3 -W ignore {hook_script}"},
                         {"command": "python3 -I -m json.tool"},
+                        {"command": "python3 -Imjson.tool"},
+                        {"command": "python3 -I -mfoo_c"},
                         {"command": f"uv run --no-config --locked --script {hook_script} --arg"},
                         {"command": f"uv run --no-config --no-project python3 {hook_script}"},
                         {"command": f"SAFE_FLAG=1 python3 {hook_script}"},
@@ -342,8 +344,11 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
 
     assert agy_isolation._is_safe_path(str(script_in_writable), uid) is False
     assert agy_isolation._is_safe_path(str(script_in_nested), uid) is False
+    assert agy_isolation._is_safe_path(f"{hook_script}\x00", uid) is False
 
     bypass_cmds: list[object] = [
+        f"python3 {hook_script}\x00",
+        ["python3", f"{hook_script}\x00"],
         "./relative-hook.sh",
         "~otheruser/hook.py",
         "unclosed 'quote",
@@ -362,9 +367,16 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
         "uv tool run evil",
         "xargs sh -c id",
         "python3 -m http.server",
+        "python3 -qmhttp.server",
+        "python3 -Bm http.server",
+        "python3 -mBadIP",
+        "python3 -I -m./evil",
         "python3 -",
         ["python3", str(hook_script), "a;id"],
         "node --require=./evil.js /usr/bin/true",
+        "NODE_PATH=. node /usr/bin/true",
+        "PERL5OPT=-Mfoo perl /usr/bin/true",
+        "RUBYLIB=. ruby /usr/bin/true",
         "ruby -I./evil /usr/bin/true",
         "ruby -I ./evil /usr/bin/true",
         f"VIRTUAL_ENV=.venv python3 {hook_script}",

@@ -1,6 +1,7 @@
 """Provider-owned authentication with bounded readiness probes and integrated setup."""
 
 import argparse
+import itertools
 import os
 import re
 import shlex
@@ -11,6 +12,8 @@ from typing import Any
 from fmind_dot.auth_probes import (
     GCLOUD_CLI_TOKEN,
     GITHUB_HOST,
+    WORKSPACE_STATUS,
+    adc_cmd,
     adc_ready,
     gcloud_ready,
     github_plaintext_headless_ok,
@@ -18,28 +21,14 @@ from fmind_dot.auth_probes import (
     github_status,
     github_token_plaintext,
     is_headless_ssh,
+    probe_json,
     workspace_ready,
-)
-from fmind_dot.auth_probes import adc_cmd as _adc_cmd
-from fmind_dot.auth_workspace import (
-    enable_commands as _enable_commands,
-)
-from fmind_dot.auth_workspace import (
-    enable_workspace_apis,
-)
-from fmind_dot.auth_workspace import (
-    has_env_workspace_client as _has_env_workspace_client,
-)
-from fmind_dot.auth_workspace import (
-    resolve_workspace_project as _resolve_workspace_project,
-)
-from fmind_dot.auth_workspace import (
-    workspace_client as _workspace_client,
 )
 from fmind_dot.config import (
     GITHUB_FORBIDDEN_SCOPES,
     GITHUB_REMOVE_SCOPES,
     GITHUB_SCOPES,
+    PROJECT_RE,
     SCOPE_RE,
     WORKSPACE_APIS,
     WORKSPACE_FORBIDDEN_SCOPES,
@@ -56,6 +45,14 @@ from fmind_dot.state import State, require_tools
 
 LOGIN_ORDER: tuple[LoginProvider, ...] = ("github", "gcp", "workspace")
 _GOOGLE_OAUTH_URL_RE = re.compile(r"https://accounts\.google\.com/o/oauth2/[^\s<>\"'`()\[\]{}\x00-\x1f\x7f]+")
+# Service Usage (serviceusage.googleapis.com) caps gcloud services enable at 20 services per call.
+_SERVICE_ENABLE_BATCH_SIZE = 20
+_SERVICE_ENABLE_TIMEOUT_SECONDS = 120.0
+_SERVICE_PERMISSION_MARKERS = (
+    "AUTH_PERMISSION_DENIED",
+    "serviceusage.services.enable",
+    "Permission denied to enable service",
+)
 
 
 def _stream_isatty(stream: object) -> bool:
@@ -139,10 +136,93 @@ def _warn_plaintext(state: State, entry: dict[str, Any] | None) -> None:
         _notice(state, msg, "warn")
 
 
-def _enable_workspace_apis(state: State, apis: Sequence[str], project: str, *, allow_permission_denied: bool) -> bool:
-    return enable_workspace_apis(
-        state, apis, project, allow_permission_denied=allow_permission_denied, notice_fn=_notice
+def _has_env_workspace_client() -> bool:
+    return bool(
+        os.environ.get("GOOGLE_WORKSPACE_CLI_CLIENT_ID") and os.environ.get("GOOGLE_WORKSPACE_CLI_CLIENT_SECRET")
     )
+
+
+def _workspace_mismatch_error(existing: object, project: str) -> DotError:
+    has_dir = bool(os.environ.get("GOOGLE_WORKSPACE_CLI_CONFIG_DIR"))
+    has_existing = isinstance(existing, str) and bool(existing)
+    valid_existing = has_existing and PROJECT_RE.fullmatch(existing) is not None
+    subject = (
+        f"Workspace OAuth client is configured for project {existing!r}, not {project!r}"
+        if has_existing
+        else f"Workspace OAuth client has an unknown project, not {project!r}"
+    )
+    env_note = " (GOOGLE_WORKSPACE_CLI_CONFIG_DIR is set)" if has_dir else ""
+    if has_dir:
+        actions = ["unset GOOGLE_WORKSPACE_CLI_CONFIG_DIR"]
+        if valid_existing:
+            actions.append(f"run dot login workspace --project {existing}")
+        actions.append("run dot login workspace --setup to reconfigure")
+    else:
+        actions = [
+            f"run dot login workspace --project {existing}" if valid_existing else "update the project setting",
+            "run dot login workspace --setup to reconfigure",
+        ]
+    remedy = f"{actions[0]}, {actions[1]}, or {actions[2]}" if len(actions) == 3 else f"{actions[0]} or {actions[1]}"
+    return DotError(f"{subject}{env_note}; {remedy}")
+
+
+def _workspace_client(
+    state: State, project: str, *, allow_project_mismatch: bool = False
+) -> tuple[bool, set[str] | None]:
+    status = probe_json(state, WORKSPACE_STATUS)
+    if not isinstance(status, dict) or type(status.get("client_config_exists")) is not bool:
+        raise DotError("Workspace client configuration state is unknown; inspect gws auth status before setup")
+    existing = status.get("project_id")
+    same_project = existing == project
+    has_valid_client = status["client_config_exists"] and not status.get("client_config_error")
+    if has_valid_client and not same_project and not allow_project_mismatch:
+        raise _workspace_mismatch_error(existing, project)
+    configured = has_valid_client and same_project
+    apis = status.get("enabled_apis")
+    return configured, set(apis) if same_project and isinstance(apis, list) and all(
+        isinstance(a, str) for a in apis
+    ) else None
+
+
+def _enable_commands(apis: Sequence[str], project: str) -> list[list[str]]:
+    return [
+        ["gcloud", "services", "enable", *batch, "--project", project, "--quiet"]
+        for batch in itertools.batched(apis, _SERVICE_ENABLE_BATCH_SIZE, strict=False)
+    ]
+
+
+def _enable_workspace_apis(state: State, apis: Sequence[str], project: str, *, allow_permission_denied: bool) -> bool:
+    for cmd in _enable_commands(apis, project):
+        try:
+            result = state.runner.run(cmd, timeout=_SERVICE_ENABLE_TIMEOUT_SECONDS, check=False)
+        finally:
+            state.clear_probes()
+        if result.returncode == 0:
+            continue
+        if allow_permission_denied and any(m in result.stderr for m in _SERVICE_PERMISSION_MARKERS):
+            _notice(
+                state,
+                f"Warning: cannot enable remaining Workspace APIs on {project} (missing serviceusage.services.enable); using pre-enabled APIs.",
+                "warn",
+            )
+            return False
+        if result.stderr:
+            state.stderr.write(result.stderr)
+        raise DotError(f"command failed ({result.returncode}): {cmd[0]}")
+    return True
+
+
+def _resolve_workspace_project(state: State, project: str | None) -> str | None:
+    raw = (
+        project
+        if project is not None
+        else (os.environ.get("GWS_PROJECT") or state.config.auth.workspace.project or None)
+    )
+    if raw is None:
+        return None
+    if PROJECT_RE.fullmatch(raw) is None:
+        raise UsageError("PROJECT: set a valid project ID through --project, GWS_PROJECT, or auth.workspace.project")
+    return raw
 
 
 def setup_workspace(state: State, project: str, *, dry_run: bool = False) -> None:
@@ -288,7 +368,7 @@ def login_github(
 
 def login_gcp(state: State, *, force: bool = False, dry_run: bool = False) -> None:
     browser_flag = ["--no-launch-browser"] if is_headless_ssh() else []
-    cli, adc = ["gcloud", "auth", "login", *browser_flag], [*_adc_cmd("login"), *browser_flag]
+    cli, adc = ["gcloud", "auth", "login", *browser_flag], [*adc_cmd("login"), *browser_flag]
     if dry_run:
         _dry_run(state, cli, adc)
         return

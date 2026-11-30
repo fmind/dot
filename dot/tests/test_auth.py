@@ -145,7 +145,7 @@ def test_github_and_gcp_login_flows(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     auth_module.login_gcp(st_gcp_ok)
     assert "already provide usable" in buf(st_gcp_ok.stderr)
 
-    adc_probe_key = tuple(auth_module._adc_cmd("print-access-token"))
+    adc_probe_key = tuple(auth_module.adc_cmd("print-access-token"))
     gcp_adc_runner = ScriptedRunner(
         {"gcloud"},
         responses={

@@ -375,6 +375,10 @@ def test_mime_detection_covers_overrides_stdlib_and_magic_bytes() -> None:
     assert detect(Path("blob.bin"), b"\x00\x00\x00\x18ftypheic", None) == ("image", "image/heic")
     assert detect(Path("blob.bin"), b"\x00\x00\x00\x18ftypisom", None) == ("video", "video/mp4")
     assert detect(Path("blob.bin"), b"ID3\x04\x00", None) == ("audio", "audio/mp3")
+    assert detect(Path("blob.bin"), b"\xff\xfb\x90\x00", None) == ("audio", "audio/mp3")
+    for bad_magic in (b"\xff\xfeA\x00", b"\xff\xf1\x50\x80", b"\xff\xff\x00\x00"):
+        with pytest.raises(UsageError, match="unrecognized binary"):
+            detect(Path("blob.bin"), bad_magic, None)
 
 
 def test_request_yaml_spec_and_questions_file(tmp_path: Path) -> None:
@@ -452,13 +456,23 @@ def test_usage_errors_exit_2(tmp_path: Path) -> None:
     )
     req_deep = tmp_path / "deep.yaml"
     req_deep.write_text("a: " + "[" * 1500 + "]" * 1500, encoding="utf-8")
+    req_unknown = tmp_path / "unknown.yaml"
+    req_unknown.write_text(
+        "input: hello\nprojects: typo-proj\nquestions:\n  q1:\n    type: noul\n    instructions: Ok?\n",
+        encoding="utf-8",
+    )
+    req_unknown_q = tmp_path / "unknown_q.yaml"
+    req_unknown_q.write_text(
+        "input: hello\nquestions:\n  q1:\n    type: noul\n    instructions: Ok?\n    extra: 1\n",
+        encoding="utf-8",
+    )
 
     cases: list[tuple[list[str], FakeStdin, str]] = [
         ([str(sample)], FakeStdin("", tty=True), "at least one question"),
         (["--yes-no", "Ok?"], FakeStdin("", tty=True), "no input provided"),
-        (["--yes-no", "damaged=", str(sample)], FakeStdin("", tty=True), "question text cannot be empty"),
+        (["--yes-no", "damaged=", str(sample)], FakeStdin("", tty=True), "instructions cannot be empty"),
         (["--choice", "missing separator", str(sample)], FakeStdin("", tty=True), "expected"),
-        (["--choice", "q=Pick::onlyone", str(sample)], FakeStdin("", tty=True), "at least 2 options"),
+        (["--choice", "q=Pick::onlyone", str(sample)], FakeStdin("", tty=True), "at least 2 option"),
         (["--score", "q=Rate::onlyone", str(sample)], FakeStdin("", tty=True), "at least 2 ordered levels"),
         (["--yes-no", "dup=A?", "--yes-no", "dup=B?", str(sample)], FakeStdin("", tty=True), "duplicate question"),
         (["--request", str(req_inline), "--yes-no", "A?"], FakeStdin("", tty=True), "cannot be combined"),
@@ -469,6 +483,8 @@ def test_usage_errors_exit_2(tmp_path: Path) -> None:
         (["--yes-no", "A?", "--location", "  ", str(sample)], FakeStdin("", tty=True), "--location cannot be empty"),
         (["--request", str(req_bad_key)], FakeStdin("", tty=True), "non-empty string"),
         (["--request", str(req_deep)], FakeStdin("", tty=True), "invalid JSON/YAML"),
+        (["--request", str(req_unknown)], FakeStdin("", tty=True), "unknown keys projects"),
+        (["--request", str(req_unknown_q)], FakeStdin("", tty=True), "unknown keys extra"),
         (["--mime-type", "text/plain", str(sample), str(sample), "--yes-no", "A?"], FakeStdin("", tty=True), "single"),
         (["--questions", "-", "--yes-no", "A?"], FakeStdin("{}", tty=False), "both --questions and input"),
         (["--yes-no", "A?", str(unknown_bin)], FakeStdin("", tty=True), "unrecognized binary"),
@@ -522,7 +538,7 @@ def test_inline_size_limits_single_multi_and_request_input_list(
         assert "inline limit" in err.getvalue()
 
 
-def test_operational_exit_codes_interrupt_and_broken_pipe() -> None:
+def test_operational_exit_codes_interrupt_and_broken_pipe(monkeypatch: pytest.MonkeyPatch) -> None:
     def raise_op(_req: Any) -> dict[str, Any]:
         raise OperationalError("API disabled")
 
@@ -548,7 +564,7 @@ def test_operational_exit_codes_interrupt_and_broken_pipe() -> None:
     assert "API disabled" in err1.getvalue()
 
     out2, err2 = FakeStdout(), io.StringIO()
-    with pytest.raises(SystemExit) as exc_info:
+    assert (
         main(
             ["--yes-no", "Ok?"],
             stdin=FakeStdin("hi"),
@@ -557,7 +573,8 @@ def test_operational_exit_codes_interrupt_and_broken_pipe() -> None:
             env={"DECISION_MODEL_PROJECT": "demo-project-123"},
             call_fn=raise_unexpected,
         )
-    assert exc_info.value.code == 1
+        == 1
+    )
     assert out2.getvalue() == ""
     assert "DO_NOT_LEAK" not in err2.getvalue()
 
@@ -584,6 +601,9 @@ def test_operational_exit_codes_interrupt_and_broken_pipe() -> None:
         )
         == 0
     )
+
+    monkeypatch.setattr(sys, "stdout", BrokenPipeStdout())
+    assert main(["--help"], env={}) == 0
 
 
 def test_call_decisions_api_neutralizes_ambient_keys_and_maps_response(
@@ -689,11 +709,10 @@ def test_error_classification_code_and_status_code_redact_secrets() -> None:
     class RequestTimeoutError(Exception):
         pass
 
-    assert "aiplatform.googleapis.com" in str(
-        _classify_api_error(StatusAPIError(403, "API has not been used; token=SECRET"), request=req)
-    )
-    assert "SECRET" not in str(
-        _classify_api_error(StatusAPIError(403, "API has not been used; token=SECRET"), request=req)
+    disabled_err = str(_classify_api_error(StatusAPIError(403, "API has not been used; token=SECRET"), request=req))
+    assert disabled_err == (
+        "Agent Platform API (aiplatform.googleapis.com) is disabled in project 'demo-project-123'. "
+        "Enable it or select another project via --project / DECISION_MODEL_PROJECT."
     )
     assert "IAM roles" in str(_classify_api_error(CodeAPIError(403, "denied; token=SECRET"), request=req))
     assert "dot login gcp" in str(_classify_api_error(DefaultCredentialsError("ADC missing"), request=req))
@@ -760,3 +779,21 @@ def test_locked_uv_script_offline_smoke(tmp_path: Path) -> None:
     )
     assert bad.returncode == 2
     assert "at least one question" in bad.stderr
+
+
+def test_fish_completion_covers_every_parser_option() -> None:
+    parser = mod["build_parser"]()
+    completion = str(mod["FISH_COMPLETION"])
+    long_flags = {
+        opt.lstrip("-") for action in parser._actions for opt in action.option_strings if opt.startswith("--")
+    }
+    short_flags = {
+        opt.lstrip("-")
+        for action in parser._actions
+        for opt in action.option_strings
+        if opt.startswith("-") and not opt.startswith("--")
+    }
+    for flag in sorted(long_flags):
+        assert f"-l {flag} " in completion, f"missing --{flag} in FISH_COMPLETION"
+    for flag in sorted(short_flags):
+        assert f"-s {flag} " in completion, f"missing -{flag} in FISH_COMPLETION"
