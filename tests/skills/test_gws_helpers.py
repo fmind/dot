@@ -46,7 +46,7 @@ def test_chat_preserves_unicode_newlines_shell_text_and_code(tmp_path: Path) -> 
 
 
 def test_chat_markdown_is_explicit_and_preserves_body(tmp_path: Path) -> None:
-    text = "**Ready**\n[Read](https://example.com)\n"
+    text = "# Title\n\n## Section\n\n### Details\n\n**Ready** [Read](https://example.com)\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n"
     result = run_helper(tmp_path, "chat_body", text, "--syntax", "markdown")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {"text": text, "markupSyntax": "MARKUP_SYNTAX_MARKDOWN"}
@@ -57,6 +57,7 @@ def test_chat_markdown_is_explicit_and_preserves_body(tmp_path: Path) -> None:
     [
         (" \n", (), "empty"),
         ("# Heading\n", (), "bold label"),
+        ("#### Deep heading\n", ("--syntax", "markdown"), "3 heading levels"),
         ("| A | B |\n| --- | --- |\n", (), "table"),
         ("**bold**", (), "--syntax markdown"),
         ("[link](https://example.com)", (), "--syntax markdown"),

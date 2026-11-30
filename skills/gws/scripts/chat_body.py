@@ -29,12 +29,15 @@ def _validate_lines(text: str, syntax: str) -> None:
             continue
         # Inline code is literal too; examples such as `**kwargs` are not bold.
         prose = re.sub(r"(`+).*?\1", "", line)
-        if re.match(r"^\s{0,3}#{1,6}\s", prose):
-            raise ValueError("Replace Markdown headings with a short bold label in the selected syntax.")
-        if re.match(r"^\s*\|?\s*:?-{3,}:?\s*\|", prose):
-            raise ValueError("Replace the Markdown table with labeled bullets or link a Sheet.")
-        if syntax == "chat" and re.search(r"\*\*\S|\[[^\]]+\]\(", prose):
-            raise ValueError("Markdown bold/link found: use --syntax markdown or author native Chat markup.")
+        if syntax == "chat":
+            if re.match(r"^\s{0,3}#{1,6}\s", prose):
+                raise ValueError("Replace Markdown headings with a short bold label in native Chat syntax.")
+            if re.match(r"^\s*\|?\s*:?-{3,}:?\s*\|", prose):
+                raise ValueError("Replace the Markdown table with labeled bullets or link a Sheet.")
+            if re.search(r"\*\*\S|\[[^\]]+\]\(", prose):
+                raise ValueError("Markdown bold/link found: use --syntax markdown or author native Chat markup.")
+        elif re.match(r"^\s{0,3}#{4,6}\s", prose):
+            raise ValueError("Google Chat Markdown supports up to 3 heading levels (#, ##, ###).")
     if fence:
         raise ValueError("Close the triple-backtick code block before preparing the message.")
 
