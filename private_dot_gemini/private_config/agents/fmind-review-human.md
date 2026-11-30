@@ -4,7 +4,7 @@ name: fmind-review-human
 description: Audit prose, docs, READMEs, and briefs for cognitive load, clarity, parity, and anti-slop.
 subagent: true
 mainAgent: true
-model: flash
+model: inherit
 excludeDefaultComponents: true
 inheritCustomizations: false
 inheritMcp: false

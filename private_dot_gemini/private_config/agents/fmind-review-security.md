@@ -4,7 +4,7 @@ name: fmind-review-security
 description: Audit AppSec, cloud/CI/AI security, privacy, licenses, and supply-chain pins.
 subagent: true
 mainAgent: true
-model: pro
+model: inherit
 excludeDefaultComponents: true
 inheritCustomizations: false
 inheritMcp: false

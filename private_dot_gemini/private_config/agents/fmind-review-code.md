@@ -4,7 +4,7 @@ name: fmind-review-code
 description: Audit code diffs and tests for logic bugs, failure atomicity, contracts, and flake safety.
 subagent: true
 mainAgent: true
-model: flash
+model: inherit
 excludeDefaultComponents: true
 inheritCustomizations: false
 inheritMcp: false

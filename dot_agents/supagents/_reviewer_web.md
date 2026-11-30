@@ -2,7 +2,7 @@
 AGY:
   subagent: true
   mainAgent: true
-  model: flash
+  model: inherit
   excludeDefaultComponents: true
   inheritCustomizations: false
   inheritMcp: false

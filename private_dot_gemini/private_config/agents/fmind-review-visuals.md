@@ -4,7 +4,7 @@ name: fmind-review-visuals
 description: Audit rendered decks, charts, diagrams, and web UI captures for layout, scales, CVD, a11y.
 subagent: true
 mainAgent: true
-model: flash
+model: inherit
 excludeDefaultComponents: true
 inheritCustomizations: false
 inheritMcp: false

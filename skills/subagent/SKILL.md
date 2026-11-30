@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/subagent
   created: "2026-09-09"
-  updated: "2026-11-29"
+  updated: "2026-11-30"
 ---
 
 # Adversarial Reviewer Subagents
@@ -16,15 +16,15 @@ Keep producers dynamic (built-in subagents + skills) and domain rules single-sou
 
 ## Core Reviewer Roles
 
-Active global roles compile from three partials (`_reviewer.md` air-gapped `flash`, `_reviewer_pro.md` extending `_reviewer` on `pro`, and `_reviewer_web.md` `flash` + public web lookup; host model IDs and permission limits live in [cross-harness-agents](../agent-harnesses/references/cross-harness-agents.md#permission-limits)):
+Active global roles compile from two partials (`_reviewer.md` air-gapped `inherit` and `_reviewer_web.md` `inherit` + public web lookup; host model IDs and permission limits live in [cross-harness-agents](../agent-harnesses/references/cross-harness-agents.md#permission-limits)):
 
-- **`fmind-review-code`** (`flash`): correctness, no stubs/silenced checks, failure atomicity, contracts, test strength, diff simplicity, plus supplied domain skills.
-- **`fmind-review-design`** (`pro`): architecture boundaries, alternatives/rollback, spec fit, YAGNI/`DELETIONS`, minimal owned code, and end-to-end completeness.
-- **`fmind-review-security`** (`pro`): exploits, authn/authz, IAM/CI/AI/MCP/hook boundaries, secrets, supply-chain pins, privacy, and license/ToS compliance.
-- **`fmind-review-human`** (`flash`): busy-reader cognitive load, concept-first clarity, anti-slop, cuts/`DELETIONS`, README/doc parity, and runbook safety.
-- **`fmind-review-visuals`** (`flash`): rendered decks, charts, diagrams, and web UI captures (geometry, scales, CVD, tokens, WCAG AA, UI states).
-- **`fmind-review-project`** (`flash`): lean `AGENTS.md` (<1,000t), minimal repo governance/CI, `.agents/skills/` disclosure, local supagents, and `docs/` vs `openspec/` lanes.
-- **`fmind-review-factcheck`** (`flash`, `_reviewer_web`): live primary-source URL/version/quote checks and arithmetic, unit, FinOps, or pricing reconciliation.
+- **`fmind-review-code`**: correctness, no stubs/silenced checks, failure atomicity, contracts, test strength, diff simplicity, plus supplied domain skills.
+- **`fmind-review-design`**: architecture boundaries, alternatives/rollback, spec fit, YAGNI/`DELETIONS`, minimal owned code, and end-to-end completeness.
+- **`fmind-review-security`**: exploits, authn/authz, IAM/CI/AI/MCP/hook boundaries, secrets, supply-chain pins, privacy, and license/ToS compliance.
+- **`fmind-review-human`**: busy-reader cognitive load, concept-first clarity, anti-slop, cuts/`DELETIONS`, README/doc parity, and runbook safety.
+- **`fmind-review-visuals`**: rendered decks, charts, diagrams, and web UI captures (geometry, scales, CVD, tokens, WCAG AA, UI states).
+- **`fmind-review-project`**: lean `AGENTS.md` (<1,000t), minimal repo governance/CI, `.agents/skills/` disclosure, local supagents, and `docs/` vs `openspec/` lanes.
+- **`fmind-review-factcheck`** (`_reviewer_web`): live primary-source URL/version/quote checks and arithmetic, unit, FinOps, or pricing reconciliation.
 
 ## Risk-Gated Triggering & Coordinator Loop
 

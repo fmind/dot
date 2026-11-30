@@ -1,5 +1,5 @@
 ---
-extends: _reviewer_pro
+extends: _reviewer
 name: fmind-review-design
 description: Audit architecture, specs, YAGNI simplicity, and end-to-end deliverable completeness.
 ---

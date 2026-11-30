@@ -4,7 +4,7 @@ description: Audit <domain> for <specific defects, contracts, and edge cases>.
 AGY:
   subagent: true
   mainAgent: true
-  model: flash
+  model: inherit
   excludeDefaultComponents: true
   inheritCustomizations: false
   inheritMcp: false

@@ -1,5 +1,5 @@
 ---
-extends: _reviewer_pro
+extends: _reviewer
 name: fmind-review-security
 description: Audit AppSec, cloud/CI/AI security, privacy, licenses, and supply-chain pins.
 ---

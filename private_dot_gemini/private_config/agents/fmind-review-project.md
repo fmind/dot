@@ -4,7 +4,7 @@ name: fmind-review-project
 description: Audit repo AGENTS.md, skills, local supagents, OpenSpec, and docs lane hygiene.
 subagent: true
 mainAgent: true
-model: flash
+model: inherit
 excludeDefaultComponents: true
 inheritCustomizations: false
 inheritMcp: false

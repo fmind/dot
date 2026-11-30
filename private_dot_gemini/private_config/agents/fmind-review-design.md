@@ -4,7 +4,7 @@ name: fmind-review-design
 description: Audit architecture, specs, YAGNI simplicity, and end-to-end deliverable completeness.
 subagent: true
 mainAgent: true
-model: pro
+model: inherit
 excludeDefaultComponents: true
 inheritCustomizations: false
 inheritMcp: false

@@ -4,7 +4,7 @@ name: fmind-review-factcheck
 description: Audit claims, pricing/TCO math, units, citations, and live primary URLs.
 subagent: true
 mainAgent: true
-model: flash
+model: inherit
 excludeDefaultComponents: true
 inheritCustomizations: false
 inheritMcp: false
