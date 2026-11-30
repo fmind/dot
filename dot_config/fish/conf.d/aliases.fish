@@ -9,6 +9,8 @@ if status is-interactive
     abbr -a avu "agentsview report usage daily"
 
     abbr -a b bat
+    abbr -a bfs "bf status"
+    abbr -a bfw "bf status --watch"
     abbr -a c gcloud
     abbr -a d docker
     abbr -a e exit

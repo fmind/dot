@@ -89,7 +89,7 @@ def test_fish_aliases_load_without_errors() -> None:
         (
             "source dot_config/fish/conf.d/aliases.fish; or exit 1; "
             "for name in a b c d e f g h i j k l m n o p q r s t u v w x y "
-            "ac ai ap av avs avu gl hd hh hp hs la ll lt mr uf ur ux vd vi; "
+            "ac ai ap av avs avu bfs bfw gl hd hh hp hs la ll lt mr uf ur ux vd vi; "
             "abbr --query $name; or echo missing $name >&2; end; "
             "for name in ss z; "
             "abbr --query $name; and echo unexpected $name >&2; end; "
