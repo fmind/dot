@@ -255,6 +255,7 @@ def test_repo_vale_config_still_enforces_em_dash_on_relocated_starter_templates(
         ("skills/humanize/SKILL.md", False),
         ("skills/draft/SKILL.md", False),
         ("skills/write/SKILL.md", False),
+        ("skills/subagent/SKILL.md", False),
         ("dot_agents/supagents/fmind-review-human.md", False),
     ):
         probe = tmp_path / rel

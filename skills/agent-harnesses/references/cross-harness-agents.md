@@ -14,7 +14,7 @@ Hosts share no native custom-agent format. Keep content producers dynamic—spaw
 | Antigravity | `~/.gemini/config/agents/<role>.md` | `.agents/agents/<role>.md`       | `agy agent` (global only); `agy --agent <role>`; `/agents` |
 | Copilot     | `~/.copilot/agents/<role>.agent.md` | `.github/agents/<role>.agent.md` | `/agent`; `copilot --agent <role>`                         |
 
-Both use YAML frontmatter + Markdown body (Antigravity also discovers `.agents/agents/<role>/agent.md`; `agy agent` lists global/personal agents only, so verify project `.agents/agents/` via `/agents` or `agy --agent <role>`). Route `agy` reviewers via `model: inherit` so interactive subagents stay on the active Gemini 4 session model (default `Gemini 4 Hydrogen`), pass `--model gemini-4-hydrogen-medium` on headless `agy --agent` runs, and supply task context plus matching `SKILL.md` paths explicitly.
+Both use YAML frontmatter + Markdown body (Antigravity also discovers `.agents/agents/<role>/agent.md`; `agy agent` lists global agents only, so verify project `.agents/agents/` via `/agents` or `agy --agent <role>`). Route `agy` reviewers via `model: inherit` so interactive subagents stay on the active Gemini 4 session model (default `Gemini 4 Hydrogen`), pass `--model gemini-4-hydrogen-medium` on headless `agy --agent` runs, and supply task context plus matching `SKILL.md` paths explicitly.
 
 ## Permission limits
 

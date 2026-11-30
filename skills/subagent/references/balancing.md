@@ -16,7 +16,7 @@ Unreadable or missing primary review targets also emit `BLOCK` (fail closed). Re
 
 Read ranked `Priorities` from project `AGENTS.md` (for example, `Supportive >= Secure > Solid > Simple`) or the user prompt when present. When omitted, balance the 5 North Stars according to project risk (never letting simplicity weaken security, solidity, or factual truth), fix clear `P1`s normally, and escalate genuine cross-lens `P1` collisions under `## Decisions`.
 
-- **Simple**: `project` (minimal repos, lanes, zero ceremony), `design` (YAGNI/`DELETIONS`, no bespoke bloat), `code` (focused diffs, no over-engineered reinvention), `human` (select, never dump).
+- **Simple**: `project` (minimal repos, lanes, zero ceremony), `design` (YAGNI/`DELETIONS`, no custom bloat), `code` (focused diffs, no over-engineered reinvention), `human` (select, never dump).
 - **Secure**: `security` (exploits, IAM/CI/AI boundaries, pins, privacy, licenses).
 - **Solid**: `code` (correctness, failure atomicity, contracts, mutation-strong tests), `design` (architecture, rollback, zero stubs), `project` (single sources of truth).
 - **Supportive**: `human` (busy-reader clarity, voice, empathy), `visuals` (layout, scales, WCAG AA, CVD), `design` (user/spec fit).
