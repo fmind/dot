@@ -5,6 +5,12 @@ encryption = "age"
     git_name = {{ promptStringOnce . "git_name" "What is your Git name" "Médéric Hurier (Fmind)" | quote }}
     git_email = {{ promptStringOnce . "git_email" "What is your Git email address" "github@fmind.dev" | quote }}
     git_personal_email = {{ promptStringOnce . "git_personal_email" "What Git email should personal repositories use" "github@fmind.dev" | quote }}
+{{- with get . "git_personal_name" }}
+    git_personal_name = {{ . | quote }}
+{{- end }}
+{{- with get . "extra_secret_denies" }}
+    extra_secret_denies = {{ . | toJson }}
+{{- end }}
 
 # Refuse to add an unencrypted file that contains a detected secret; use --encrypt.
 [add]

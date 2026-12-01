@@ -33,7 +33,7 @@
   "notifications": true,
   "remoteExport": false,
   "remoteSessions": false,
-  "respectGitignore": false,
+  "respectGitignore": true,
   "storeTokenPlaintext": false,
   "theme": "default",
   "worktreeBaseRef": "head"

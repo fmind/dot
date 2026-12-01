@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/agent-harnesses
   created: "2026-09-16"
-  updated: "2026-11-30"
+  updated: "2026-12-01"
 ---
 
 # Agent Harnesses & Project Setup
@@ -41,7 +41,7 @@ Operate Antigravity (`agy`), Copilot, and AgentsView, register MCP servers, and 
 
 ## Gotchas
 
-- **Edit managed keys in `fmind/dot`**: `modify_*` templates merge Antigravity and Copilot settings—managed edits revert on `chezmoi apply --force`. Edit source, preview via `mise run diff`, then apply.
+- **Edit managed keys in `fmind/dot`**: `modify_*` templates merge Antigravity and Copilot settings; managed edits revert on `chezmoi apply --force`. Edit source, preview via `mise run diff`, then apply.
 
 ## Documentation
 

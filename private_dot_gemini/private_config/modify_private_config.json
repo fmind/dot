@@ -1,14 +1,20 @@
 # chezmoi:modify-template
 {{- /* Docs: https://antigravity.google/docs/remote-control/
        Remote Control reads protobuf JSON only at daemon start. */ -}}
+{{- $defaults := fromJson `
+{
+  "userSettings": {
+    "allowAgentAccessNonWorkspaceFiles": true,
+    "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW"
+  }
+}
+` -}}
 {{- $managed := fromJson `
 {
   "userSettings": {
     "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
     "artifactReviewMode": "ARTIFACT_REVIEW_MODE_TURBO",
     "permissionPreset": "AGENT_PERMISSION_PRESET_TURBO",
-    "allowAgentAccessNonWorkspaceFiles": true,
-    "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW",
     "enableNotificationsForSpecialEvents": true
   }
 }
@@ -32,4 +38,4 @@
 {{- $grants := list "read_file(*)" "write_file(*)" "command(*)" "read_url(*)" "execute_url(*)" "mcp(*)" -}}
 {{- $managedDeny := fromJson (includeTemplate "agy-secret-denies.tmpl" .) -}}
 {{- $_ := set (get $managed "userSettings") "globalPermissionGrants" (dict "allow" (concat $allow $grants | uniq) "deny" (concat $deny $managedDeny | uniq)) -}}
-{{- includeTemplate "config-merge.tmpl" (dict "stdin" .chezmoi.stdin "managed" $managed) -}}
+{{- includeTemplate "config-merge.tmpl" (dict "stdin" .chezmoi.stdin "defaults" $defaults "managed" $managed) -}}

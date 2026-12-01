@@ -6,6 +6,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -62,8 +63,19 @@ class HarnessConfigTests(unittest.TestCase):
             '[data]\ngit_name = "Ada"\ngit_email = "ada@work.example"\ngit_personal_email = "ada@personal.example"\n'
         )
         (self.home / ".config/git").mkdir(parents=True)
+        (self.home / ".ssh").mkdir(parents=True)
+        signing_key = self.home / ".ssh/id_ed25519_signing"
+        signing_key.write_text("fixture\n")
         (self.home / ".config/git/personal.gitconfig").write_text(
             self.render("dot_config/git/personal.gitconfig.tmpl", "")
+        )
+        corp_key = str(self.home / "corp_key")
+        corp_signers = str(self.home / "corp_signers")
+        # Machine-local work overrides must apply to work checkouts without bleeding into personal checkouts.
+        (self.home / ".config/git/config.local").write_text(
+            f'[user]\n\temail = "ada@local-work.example"\n\tname = "Ada (Corp)"\n\tsigningKey = "{corp_key}"\n'
+            "[gpg]\n\tformat = openpgp\n"
+            f'[gpg "ssh"]\n\tallowedSignersFile = "{corp_signers}"\n'
         )
         gitconfig = self.home / "gitconfig"
         gitconfig.write_text(self.render("dot_gitconfig.tmpl", ""))
@@ -73,33 +85,68 @@ class HarnessConfigTests(unittest.TestCase):
             "GIT_CONFIG_GLOBAL": str(gitconfig),
             "GIT_CONFIG_NOSYSTEM": "1",
         }
-        for directory, expected in (
-            ("fmind/project", "ada@personal.example"),
-            ("source", "ada@personal.example"),
-            ("work/project", "ada@work.example"),
+        personal_signers = str(self.home / ".config/git/allowed_signers")
+        for directory, expected_email, expected_name, expected_key, expected_signers in (
+            ("fmind/project", "ada@personal.example", "Ada", str(signing_key), personal_signers),
+            ("source", "ada@personal.example", "Ada", str(signing_key), personal_signers),
+            ("work/project", "ada@local-work.example", "Ada (Corp)", corp_key, corp_signers),
         ):
             with self.subTest(directory=directory):
                 repository = self.home / directory
                 repository.mkdir(parents=True, exist_ok=True)
                 subprocess.run(["git", "init", "-q", str(repository)], env=environment, timeout=10, check=True)
-                result = subprocess.run(
-                    ["git", "-C", str(repository), "config", "user.email"],
-                    capture_output=True,
-                    text=True,
-                    env=environment,
-                    timeout=10,
-                    check=True,
-                )
-                assert result.stdout.strip() == expected
+                for key, expected in (
+                    ("user.email", expected_email),
+                    ("user.name", expected_name),
+                    ("user.signingkey", expected_key),
+                    ("gpg.ssh.allowedSignersFile", expected_signers),
+                ):
+                    result = subprocess.run(
+                        ["git", "-C", str(repository), "config", key],
+                        capture_output=True,
+                        text=True,
+                        env=environment,
+                        timeout=10,
+                        check=True,
+                    )
+                    assert result.stdout.strip() == expected
 
     def test_personal_email_defaults_before_chezmoi_init_adds_the_prompt(self):
         self.config.write_text('[data]\ngit_email = "ada@work.example"\n')
         rendered = self.render("dot_config/git/personal.gitconfig.tmpl", "")
         assert 'email = "github@fmind.dev"' in rendered
         assert "name =" not in rendered
+        assert "gpgSign = false" in rendered
+        assert "allowedSignersFile =" in rendered
         self.config.write_text('[data]\ngit_email = "ada@work.example"\ngit_personal_name = "Ada (Personal)"\n')
         named = self.render("dot_config/git/personal.gitconfig.tmpl", "")
         assert 'name = "Ada (Personal)"' in named
+
+    def test_chezmoi_toml_preserves_host_local_data_overrides(self):
+        shutil.copyfile(ROOT / ".chezmoi.toml.tmpl", self.source / ".chezmoi.toml.tmpl")
+        self.config.write_text(
+            "[data]\n"
+            'git_name = "Ada"\n'
+            'git_email = "ada@work.example"\n'
+            'git_personal_email = "ada@personal.example"\n'
+            'git_personal_name = "Ada (Personal)"\n'
+            'extra_secret_denies = [".config/gws-client", "/opt/private-creds"]\n'
+        )
+        environment = {"HOME": str(self.home), "PATH": os.environ.get("PATH", os.defpath)}
+        chezmoi(
+            self.source,
+            "init",
+            "--promptDefaults",
+            "--config-path",
+            str(self.config),
+            "--persistent-state",
+            str(self.home / "state.boltdb"),
+            config=self.config,
+            env=environment,
+        )
+        parsed = tomllib.loads(self.config.read_text(encoding="utf-8"))
+        assert parsed["data"]["git_personal_name"] == "Ada (Personal)"
+        assert parsed["data"]["extra_secret_denies"] == [".config/gws-client", "/opt/private-creds"]
 
     def test_copilot_merge_preserves_preferences_and_enforces_policy(self):
         template = "private_dot_copilot/modify_private_settings.json"
@@ -133,6 +180,7 @@ class HarnessConfigTests(unittest.TestCase):
         assert data["askUser"] is True
         assert data["autoUpdate"] is False
         assert data["includeCoAuthoredBy"] is False
+        assert data["respectGitignore"] is True
         assert data["editorMode"] == "vim"
         assert self.render(template, rendered) == rendered
         fresh = json.loads(self.render(template, ""))
@@ -142,6 +190,7 @@ class HarnessConfigTests(unittest.TestCase):
         assert fresh["customAgents"] == {"defaultLocalOnly": True}
         assert fresh["ide"] == {"autoConnect": False}
         assert fresh["memory"] is False
+        assert fresh["respectGitignore"] is True
         assert fresh["theme"] == "default"
 
     def _expected_agy_denies(self) -> list[str]:
@@ -171,14 +220,23 @@ class HarnessConfigTests(unittest.TestCase):
             f"read_file({self.home / '.gemini/config/mcp_config.json'})",
             f"read_file({self.home / '.copilot/mcp-config.json'})",
             f"read_file({self.home / '.pgpass'})",
+            f"read_file({self.home / '.azure'})",
+            f"read_file({self.home / '.copilot/session-state'})",
+            f"read_file({self.home / '.config/github-copilot'})",
+            f"read_file({self.home / '.gemini/oauth_creds.json'})",
+            f"read_file({self.home / '.config/uv/uv.toml'})",
+            f"read_file({self.home / '.config/git/allowed_signers.local'})",
             f"read_file({self.home / '.vault-token'})",
             "read_file(.env)",
+            "read_file(.envrc)",
             "read_file(.env.local)",
             "read_file(.env.production)",
             "read_file(id_ed25519)",
             "read_file(application_default_credentials.json)",
             "read_url(169.254.169.254)",
             "execute_url(169.254.169.254)",
+            "read_url(169.254.170.2)",
+            "read_url(metadata)",
             "read_url(metadata.google.internal)",
             "execute_url(metadata.google.internal)",
         } <= set(expected)
@@ -191,9 +249,20 @@ class HarnessConfigTests(unittest.TestCase):
         return expected
 
     def test_antigravity_secret_denies_merges_host_local_extra_denies(self):
+        # Dynamically discovered host-local profile configs are denied without duplication.
+        (self.home / ".config/gws-client").mkdir(parents=True)
+        (self.home / ".config/git").mkdir(parents=True)
+        (self.home / ".config/git/config.local").write_text("")
+        (self.home / ".config/git/config.work").write_text("")
+        (self.home / ".config/dot.work.yaml").write_text("")
+        (self.home / ".config/dot.bad)name.yaml").write_text("")
         self.config.write_text('[data]\nextra_secret_denies = [".config/gws-client", "/opt/private-creds"]\n')
         rendered = json.loads(self.render(".chezmoitemplates/agy-secret-denies.tmpl", ""))
-        assert f"read_file({self.home / '.config/gws-client'})" in rendered
+        assert rendered.count(f"read_file({self.home / '.config/gws-client'})") == 1
+        assert rendered.count(f"read_file({self.home / '.config/git/config.local'})") == 1
+        assert f"read_file({self.home / '.config/git/config.work'})" in rendered
+        assert f"read_file({self.home / '.config/dot.work.yaml'})" in rendered
+        assert not any("bad)name" in rule for rule in rendered)
         assert "read_file(/opt/private-creds)" in rendered
 
         for bad_toml in (
@@ -205,7 +274,9 @@ class HarnessConfigTests(unittest.TestCase):
             '[data]\nextra_secret_denies = ["../secret"]\n',
             '[data]\nextra_secret_denies = [""]\n',
             '[data]\nextra_secret_denies = ["."]\n',
+            '[data]\nextra_secret_denies = ["./"]\n',
             '[data]\nextra_secret_denies = ["/"]\n',
+            '[data]\nextra_secret_denies = ["//"]\n',
             '[data]\nextra_secret_denies = [".config/bad)rule"]\n',
         ):
             self.config.write_text(bad_toml)
@@ -216,6 +287,7 @@ class HarnessConfigTests(unittest.TestCase):
         template = "private_dot_gemini/private_antigravity-cli/modify_private_settings.json"
         original = {
             "model": "account-model",
+            "allowNonWorkspaceAccess": False,
             "gcp": {"project": "host-project", "location": "host-location", "extra": "preserved"},
             "permissions": {"allow": ["command(git)"], "ask": ["read_url(example.com)"], "deny": ["command(rm -rf)"]},
             "trustedWorkspaces": [],
@@ -254,6 +326,7 @@ class HarnessConfigTests(unittest.TestCase):
         assert existing_without_verbosity["verbosity"] == "medium"
         fresh = json.loads(self.render(template, ""))
         assert fresh["pickerGrouping"] == "grouped"
+        assert fresh["allowNonWorkspaceAccess"] is True
         assert fresh["queuedMessages"] == "send-immediately"
         assert fresh["showFeedbackSurvey"] is False
         assert fresh["showTips"] is False
@@ -271,6 +344,8 @@ class HarnessConfigTests(unittest.TestCase):
             "userSettings": {
                 "cliRemoteControlHostname": "fixture-host",
                 "themeMode": "THEME_MODE_DARK",
+                "allowAgentAccessNonWorkspaceFiles": False,
+                "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ASK",
                 "globalPermissionGrants": {
                     "allow": ["read_file(/fixture)", "read_file(/fixture)"],
                     "ask": ["execute_url(example.com)"],
@@ -285,6 +360,8 @@ class HarnessConfigTests(unittest.TestCase):
         settings = data["userSettings"]
         assert settings["cliRemoteControlHostname"] == "fixture-host"
         assert settings["themeMode"] == "THEME_MODE_DARK"
+        assert settings["allowAgentAccessNonWorkspaceFiles"] is False
+        assert settings["nonWorkspaceFileAccessPolicy"] == "AGENT_SETTING_POLICY_ASK"
         grants = settings["globalPermissionGrants"]
         managed = [
             "read_file(*)",
@@ -305,6 +382,8 @@ class HarnessConfigTests(unittest.TestCase):
         fresh = json.loads(self.render(template, ""))["userSettings"]
         assert "cliRemoteControlHostname" not in fresh
         assert "themeMode" not in fresh
+        assert fresh["allowAgentAccessNonWorkspaceFiles"] is True
+        assert fresh["nonWorkspaceFileAccessPolicy"] == "AGENT_SETTING_POLICY_ALLOW"
         assert fresh["globalPermissionGrants"] == {"allow": managed, "deny": expected_agy_denies}
 
     def test_antigravity_cloud_override_is_explicit_and_json_safe(self):

@@ -1,6 +1,6 @@
 # Docs: https://git-scm.com/docs/git-config
 # Sections and keys sort alphabetically. Git keeps the last value it reads, so the
-# order-dependent blocks (signing, theme, personal profile, local overrides) close the file.
+# order-dependent blocks (signing, theme, local overrides, personal profile) close the file.
 [advice]
     detachedHead = false
     statusHints = false
@@ -139,6 +139,10 @@
     path = {{ joinPath .chezmoi.homeDir ".config/git/theme.gitconfig" | quote }}
     path = {{ joinPath .chezmoi.homeDir ".config/git/colors.gitconfig" | quote }}
 
+# Include machine-local configuration and conditional profiles if present.
+[include]
+    path = {{ joinPath .chezmoi.homeDir ".config/git/config.local" | quote }}
+
 # Always use personal email in personal checkouts and this source tree (`~/` resolves symlinks).
 {{- $source := printf "%s/" .chezmoi.sourceDir }}
 {{- if hasPrefix (printf "%s/" .chezmoi.homeDir) $source }}{{ $source = printf "~/%s" (trimPrefix (printf "%s/" .chezmoi.homeDir) $source) }}{{ end }}
@@ -146,7 +150,3 @@
 [includeIf {{ printf "gitdir:%s" . | quote }}]
     path = {{ joinPath $.chezmoi.homeDir ".config/git/personal.gitconfig" | quote }}
 {{- end }}
-
-# Include machine-local configuration and conditional profiles if present.
-[include]
-    path = {{ joinPath .chezmoi.homeDir ".config/git/config.local" | quote }}
