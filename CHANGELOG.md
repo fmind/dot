@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.8.1] - 2026-12-01
+
+### Bug Fixes
+
+- _(ci)_ Pin mise 2026.12.0 in GitHub Actions workflows
+
 ## [18.8.0] - 2026-12-01
 
 ### Features
