@@ -2,6 +2,35 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.8.0] - 2026-12-01
+
+### Features
+
+- _(gws)_ Allow headings and tables in Chat Markdown mode
+- _(fish)_ Add bfs and bfw abbreviations for bf status
+- _(dot)_ Upgrade dot audit to v2, fold helper modules, and harden CLI
+- _(typst)_ Package @local/fmind:0.1.0 with typstyle and draft/deck tooling
+- _(workstation)_ Harden corporate isolation, Git signing, and secret denies
+- _(dot)_ Harden privacy scanning, audit reads, and Antigravity deny drift checks
+- _(typst)_ Support neutral and client palettes, draft gating, and symlink-safe deck builds
+
+### Bug Fixes
+
+- _(supagents)_ Switch reviewers to model inherit for agy 1.5.20
+
+### Refactor
+
+- _(skills)_ Trim global AGENTS.md, split bf authoring, and refresh guides
+- _(supagents)_ Streamline reviewer prompts and enforce Vale rules
+
+### Documentation
+
+- _(bf)_ Align global bf skill with brain-framework v35 details
+
+### Miscellaneous
+
+- _(mise)_ Bump minimum mise version to 2026.12.0 and align repo docs
+
 ## [18.7.0] - 2026-11-29
 
 ### Features
