@@ -36,6 +36,7 @@ jobs:
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
+          version: 2026.12.0
           cache: ${{ inputs.cache || 'true' }}
       - name: Sync dot environment
         run: uv sync --locked --project dot
@@ -58,6 +59,7 @@ jobs:
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
+          version: 2026.12.0
           cache: ${{ inputs.cache || 'true' }}
       - name: Run starter contracts
         env:
@@ -79,6 +81,7 @@ jobs:
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
+          version: 2026.12.0
           cache: ${{ inputs.cache || 'true' }}
       - name: Render chezmoi and shell templates
         run: |
@@ -103,6 +106,7 @@ jobs:
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
+          version: 2026.12.0
           cache: ${{ inputs.cache || 'true' }}
       - name: Run starter contracts
         env:
