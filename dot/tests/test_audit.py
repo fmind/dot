@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from fmind_dot import audit_metrics
 from fmind_dot.audit import audit_paths, audit_repository
 from fmind_dot.cli import app
 from fmind_dot.config import AuditConfig
-from fmind_dot.errors import DotError
+from fmind_dot.errors import CommandTimeoutError, DotError
 from tests.fakes import CliRunner
 
 runner = CliRunner()
@@ -368,3 +371,155 @@ def test_unreadable_workflows_fail_closed_even_when_smells_off(tmp_path: Path, m
     result = audit_repository(repo, global_root=groot, audit_config=AuditConfig(profile="generic"))
     assert result.status == "fail"
     assert [(f.severity, f.code) for f in result.findings] == [("fail", "workflows-unreadable")]
+
+
+def _init_git_repo(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return path
+
+
+def test_skips_gitignored_files_dirs_and_local_agent_docs_while_scanning_tracked_and_untracked(
+    tmp_path: Path,
+) -> None:
+    groot = tmp_path / "global_agents"
+    repo = _init_git_repo(tmp_path / "gitrepo")
+    (repo / ".gitignore").write_text(
+        "\n".join(
+            [
+                "/actions/",
+                "findings/",
+                "campaigns/*/inputs/",
+                "generated_dump.py",
+                "/skills/local-*",
+                "skills/*/references/local-*.md",
+                ".agents/supagents/local-*.md",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    # Tracked and non-ignored untracked large files must still be scanned and flagged.
+    (repo / "src").mkdir()
+    (repo / "src" / "tracked_big.py").write_text("x = 1\n" * 620, encoding="utf-8")
+    (repo / "src" / "untracked_big.py").write_text("y = 2\n" * 610, encoding="utf-8")
+    (repo / "src" / "small.py").write_text("z = 3\n", encoding="utf-8")
+
+    # Tracked tests/ and vendor/ must remain excluded by source-dir/test-file filters.
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_tracked.py").write_text("assert True\n" * 650, encoding="utf-8")
+    (repo / "vendor").mkdir()
+    (repo / "vendor" / "lib.py").write_text("v = 1\n" * 650, encoding="utf-8")
+
+    # Gitignored directories and files must be excluded from metrics and file-size warnings.
+    for rel in (
+        "actions/2026-11-30/outputs/build_doc.py",
+        "findings/reports/build_dossiers.py",
+        "campaigns/2026-11-18/inputs/publish_guide.py",
+        "generated_dump.py",
+    ):
+        target = repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("ignored = 1\n" * 700, encoding="utf-8")
+
+    # Tracked skill and supagent stay counted; gitignored local skill, reference, and supagent are skipped.
+    long_bullet = "- " + " ".join(["word"] * 100) + "\n"
+    shared_skill = _skill(repo / "skills", "shared", body="Short body.\n")
+    (shared_skill.parent / "references").mkdir()
+    (shared_skill.parent / "references" / "local-notes.md").write_text("word " * 1_600, encoding="utf-8")
+    _skill(repo / "skills", "local-news", body=("word " * 1_600) + "\n" + long_bullet)
+
+    sup = repo / ".agents" / "supagents"
+    sup.mkdir(parents=True)
+    (sup / "team-review.md").write_text("---\nname: team-review\ndescription: Review.\n---\nShort.\n", encoding="utf-8")
+    (sup / "local-draft.md").write_text(
+        "---\nname: local-draft\ndescription: Local.\n---\n" + ("word " * 1_600), encoding="utf-8"
+    )
+
+    # Tracked symlink and symlinked parent directory must never be dereferenced.
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    (outside_dir / "secret.py").write_text("s = 1\n" * 700, encoding="utf-8")
+    (repo / "src" / "linked.py").symlink_to(outside_dir / "secret.py")
+    (repo / "src" / "swapped").mkdir()
+    (repo / "src" / "swapped" / "secret.py").write_text("s = 1\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "add",
+            ".gitignore",
+            "src/tracked_big.py",
+            "src/small.py",
+            "src/linked.py",
+            "src/swapped/secret.py",
+            "tests/test_tracked.py",
+            "vendor/lib.py",
+            "skills/shared/SKILL.md",
+            ".agents/supagents/team-review.md",
+        ],
+        check=True,
+    )
+    shutil.rmtree(repo / "src" / "swapped")
+    (repo / "src" / "swapped").symlink_to(outside_dir)
+
+    result = audit_repository(repo, global_root=groot)
+    assert result.metrics.skills == 1
+    assert result.metrics.supagents == 1
+    assert result.metrics.source_files == 3
+    assert result.metrics.source_loc == 1_231
+    assert [(item.path, item.loc) for item in result.metrics.large_files] == [
+        ("src/tracked_big.py", 620),
+        ("src/untracked_big.py", 610),
+    ]
+    assert [(f.code, f.path) for f in result.findings] == [
+        ("file-size", "src/tracked_big.py"),
+        ("file-size", "src/untracked_big.py"),
+    ]
+
+
+def test_non_git_dir_and_git_failure_fallback_still_scan_via_walk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    groot = tmp_path / "global_agents"
+
+    # Plain directory without .git scans normally via os.walk.
+    plain = tmp_path / "plain"
+    (plain / "src").mkdir(parents=True)
+    (plain / "src" / "monolith.py").write_text("x = 1\n" * 615, encoding="utf-8")
+    plain_res = audit_repository(plain, global_root=groot)
+    assert plain_res.metrics.source_files == 1
+    assert plain_res.metrics.source_loc == 615
+    assert [(f.code, f.path) for f in plain_res.findings] == [("file-size", "src/monolith.py")]
+
+    # Real git repo falls back cleanly when git times out.
+    git_repo = _init_git_repo(tmp_path / "timeout_repo")
+    (git_repo / "app.py").write_text("x = 1\n" * 605, encoding="utf-8")
+
+    def _boom(_self: object, *_args: object, **_kwargs: object) -> object:
+        raise CommandTimeoutError("timed out")
+
+    monkeypatch.setattr(audit_metrics.Runner, "run", _boom)
+    fallback_res = audit_repository(git_repo, global_root=groot)
+    assert fallback_res.metrics.source_files == 1
+    assert fallback_res.metrics.source_loc == 605
+    assert [(f.code, f.path) for f in fallback_res.findings] == [("file-size", "app.py")]
+
+
+def test_git_config_symlink_is_not_dereferenced(tmp_path: Path) -> None:
+    from fmind_dot.audit import _is_dot_github_repo
+
+    outside = tmp_path / "outside.conf"
+    outside.write_text('[remote "origin"]\n\turl = https://github.com/org/.github.git\n', encoding="utf-8")
+    repo = tmp_path / "symlinked-config"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".git" / "config").symlink_to(outside)
+    assert _is_dot_github_repo(repo, "symlinked-config") is False
+
+    linked_git = tmp_path / "symlinked-dot-git"
+    linked_git.mkdir()
+    (linked_git / ".git").symlink_to(outside)
+    assert _is_dot_github_repo(linked_git, "symlinked-dot-git") is False

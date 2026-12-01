@@ -15,9 +15,10 @@ from markdown_it import MarkdownIt
 
 import fmind_dot.context_discovery as cd
 from fmind_dot.audit_metrics import long_bullets
+from fmind_dot.config import AUDIT_BULLET_WARN_WORDS, AUDIT_SKILL_WARN_TOKENS
 
-MAX_BULLET_WORDS = 95
-MAX_MARKDOWN_TOKENS = 1_500
+MAX_BULLET_WORDS = AUDIT_BULLET_WARN_WORDS
+MAX_MARKDOWN_TOKENS = AUDIT_SKILL_WARN_TOKENS
 RESOURCE_DIRECTORIES = {"assets", "references", "scripts", "templates"}
 MARKDOWN = MarkdownIt("commonmark")
 
@@ -53,8 +54,8 @@ def read_utf8(path: Path, rel: str, verb: str = "cannot read") -> tuple[str | No
 
 
 def token_warnings(rel: str, text: str) -> list[str]:
-    if (tokens := cd.estimated_tokens(len(text))) >= MAX_MARKDOWN_TOKENS:
-        return [f"{rel}: has {tokens} estimated tokens (target < {MAX_MARKDOWN_TOKENS})"]
+    if (tokens := cd.estimated_tokens(len(text))) > MAX_MARKDOWN_TOKENS:
+        return [f"{rel}: has {tokens} estimated tokens (target <= {MAX_MARKDOWN_TOKENS})"]
     return []
 
 

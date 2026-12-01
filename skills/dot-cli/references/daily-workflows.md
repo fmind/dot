@@ -1,6 +1,6 @@
 ---
 name: daily-workflows
-description: "Run workstation doctor, repo privacy/status/pull, folder trust, and completions."
+description: "Run workstation doctor, repo audit/privacy/status/pull, folder trust, and completions."
 ---
 
 # Daily Workflows
@@ -40,7 +40,7 @@ dot pull .                             # authorized: fast-forward clean repo
   - _Hard fails (`--check`)_: broken UTF-8/TOML, duplicate skills/subagents, and `host-dup` (`warn` in `generic`).
   - _Advisory smells (`warn`, tunable via `ignore`/`warn`/`fail`)_: oversized `AGENTS.md` (`> 1,000`t), skill docs (`> 1,500`t), supagents (`> 1,500`t), dense bullets (`> 95`w), owned source files (`> 600` LOC, excluding standalone skill scripts), workflow sprawl (`> 3`), `cliff.toml` emojis, `mise.lock` drift, and `fmind/*` community boilerplate.
 - **`dot status`**: inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS); inspection failures set `complete: false` and exit `1`.
-- **`dot privacy [PATH...]`**: scans working files (or staged index blobs with `--staged`) and Git commit emails against allowed public domains (`fmind.dev`, `fmind.ai`, `github.com`, RFC 2606) plus dynamic workstation/client tokens from untracked `~/.config/dot*.yaml` and `~/.config/git/config.*` (`--json` emits `dot.privacy/v1`; `-q` suppresses clean targets). Keep `dot privacy` workstation-local; other repositories must not depend on `dot`.
+- **`dot privacy [PATH...]`**: scans working files (or staged index blobs and pending Git identity with `--staged`), paths/symlink targets, and Git commit identities/messages against allowed public domains (`fmind.dev`, `fmind.ai`, `github.com`, RFC 2606) plus dynamic workstation/client tokens from untracked `~/.config/dot.yaml`, `~/.config/dot.*.yaml`, and `~/.config/git/config.*` (`--json` emits `dot.privacy/v1`; `-q` suppresses clean targets). Keep `dot privacy` workstation-local; other repositories must not depend on `dot`.
 - **`dot pull`**: skips dirty repos and branches without an upstream, fast-forwards only (never merging or rebasing), disables credential prompts, and exits `1` on any fetch failure or diverged branch.
 
 ## Folder trust

@@ -1,6 +1,7 @@
 """Workstation diagnostics and installation freshness."""
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -9,7 +10,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -204,6 +205,70 @@ def _install_results(state: State) -> list[CheckResult]:
     return [CheckResult("dot", "pass", "installed Python package matches source", installed, "healthy")]
 
 
+_AGY_DENY_TARGETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("~/.gemini/antigravity-cli/settings.json", "settings.json", ("permissions", "deny")),
+    ("~/.gemini/config/config.json", "config.json", ("userSettings", "globalPermissionGrants", "deny")),
+)
+_DYNAMIC_PROFILE_GLOBS = (".config/gws-*", ".config/git/config.*", ".config/dot.*.yaml")
+_UNSAFE_DENY_CHARS_RE = re.compile(r"[()\r\n]")
+_MAX_SETTINGS_BYTES = 1024 * 1024
+
+
+def _read_owned_json_dict(path: Path) -> dict[object, object] | None:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                return None
+            raw = stream.read(_MAX_SETTINGS_BYTES + 1)
+    except OSError:
+        return None
+    if len(raw) > _MAX_SETTINGS_BYTES:
+        return None
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except UnicodeDecodeError, json.JSONDecodeError, RecursionError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _inspect_agy_secret_denies() -> list[str]:
+    home = expand_path("~")
+    profiles: dict[str, Path] = {}
+    for pattern in _DYNAMIC_PROFILE_GLOBS:
+        parent, glob_name = home / Path(pattern).parent, Path(pattern).name
+        with suppress(OSError):
+            for entry in sorted(parent.glob(glob_name)):
+                key = str(entry)
+                if not _UNSAFE_DENY_CHARS_RE.search(key):
+                    profiles.setdefault(key, entry)
+    if not profiles:
+        return []
+    issues: list[str] = []
+    for raw_cfg, label, keys in _AGY_DENY_TARGETS:
+        if not (cfg_path := expand_path(raw_cfg)).exists(follow_symlinks=False):
+            continue
+        if (node := _read_owned_json_dict(cfg_path)) is None:
+            continue
+        cur: object = node
+        for k in keys:
+            cur = cur.get(k) if isinstance(cur, dict) else None
+        denies = {item for item in cur if isinstance(item, str)} if isinstance(cur, list) else set()
+        missing = 0
+        for profile in profiles.values():
+            candidates = {f"read_file({profile})"}
+            with suppress(OSError):
+                candidates.add(f"read_file({profile.resolve()})")
+            if not (candidates & denies):
+                missing += 1
+        if missing:
+            issues.append(
+                f"{label} missing read_file deny for {missing} host-local profile(s); run chezmoi apply --force"
+            )
+    return issues
+
+
 def _inspect_agent(name: str) -> CheckResult:
     persona_path, skills_path = _AGENT_HOSTS[name]
     shared = expand_path(_SHARED_SKILLS)
@@ -217,7 +282,7 @@ def _inspect_agent(name: str) -> CheckResult:
     if problems := [lbl for lbl, ok in checks if not ok]:
         msg = f"discovery broken ({','.join(problems)}); run chezmoi apply --force"
         return CheckResult(name, "fail", msg, condition="broken")
-    if name == "agy" and (isolation_issues := inspect_agy_isolation(shared)):
+    if name == "agy" and (isolation_issues := [*inspect_agy_isolation(shared), *_inspect_agy_secret_denies()]):
         return CheckResult(name, "warn", "; ".join(isolation_issues), condition="insecure")
     return CheckResult(name, "pass", "persona, skills, and reviewers configured", condition="healthy")
 

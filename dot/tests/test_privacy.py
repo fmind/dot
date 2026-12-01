@@ -89,6 +89,8 @@ def test_privacy_cli_honors_config_flag_and_fails_closed_when_missing(
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("DOT_CONFIG_PATH", raising=False)
+    for var in ("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.delenv(var, raising=False)
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -155,6 +157,8 @@ def test_privacy_git_subdir_nested_git_errors_and_unreadable_files(
     (home / ".gitconfig").write_text(f'[user]\n\temail = {bad_gitconfig_email}\n\tuser = "quoted-handle"\n')
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("DOT_CONFIG_PATH", raising=False)
+    for var in ("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.delenv(var, raising=False)
 
     repo = tmp_path / "repo"
     sub = repo / "pkg"
@@ -283,6 +287,8 @@ def test_privacy_staged_scans_index_blobs_and_rejects_non_git(tmp_path: Path, mo
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("DOT_CONFIG_PATH", raising=False)
+    for var in ("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.delenv(var, raising=False)
 
     non_git = tmp_path / "plain"
     non_git.mkdir()
@@ -663,3 +669,92 @@ def test_privacy_invalid_configs_and_ssh_comments(
         "local workstation identifier 'custom-org-99'" in f
         for f in privacy.privacy_findings(repo, include_hostname=False)
     )
+
+
+def test_privacy_catches_home_user_fqdn_nested_dirs_commit_messages_and_pending_ident(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    from fmind_dot import privacy, privacy_tokens
+
+    home = tmp_path / "alice-partner"
+    (home / ".config").mkdir(parents=True)
+    (home / ".config/dot.yaml").write_text(
+        "pull:\n  directories:\n    - ~/work/client-alpha/services\ntrust:\n  agy_projects:\n    - ~/customers/acme-*\n"
+    )
+    (home / ".config/dot.partner-ops.yaml").write_text("pull: {}\n")
+    monkeypatch.setattr(privacy_tokens.socket, "gethostname", lambda: "macbook.corp-beta.internal")
+    tokens = privacy_tokens.workstation_tokens(home, include_hostname=True)
+    assert {"alice-partner", "client-alpha", "acme", "partner-ops", "corp-beta"} <= tokens
+    assert "services" not in tokens
+    assert "macbook" not in tokens
+    assert not privacy_tokens.is_allowed_email_domain("corp.io@.fmind.dev")
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, timeout=30)
+    (repo / "clean.txt").write_text("clean\n", encoding="utf-8")
+    (repo / "client-alpha-notes.txt").write_text("ok\n", encoding="utf-8")
+    (repo / "link.txt").symlink_to("/Users/alice-partner/secret")
+    subprocess.run(
+        ["git", "-C", str(repo), "add", "clean.txt", "client-alpha-notes.txt", "link.txt"], check=True, timeout=30
+    )
+    base_env = {
+        **os.environ,
+        "HOME": str(home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_EMAIL": "github@fmind.dev",
+        "GIT_COMMITTER_EMAIL": "github@fmind.dev",
+        "GIT_AUTHOR_NAME": "Alice",
+        "GIT_COMMITTER_NAME": "Alice",
+    }
+    # Pending staged work identity, filename, and symlink target are caught before commit creation.
+    for var in ("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.delenv(var, raising=False)
+    bad_work = "@".join(("alice", "corp-beta.net"))
+    monkeypatch.setenv("GIT_AUTHOR_EMAIL", bad_work)
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "Alice (alice-partner)")
+    staged = privacy.privacy_findings(repo, home=home, include_hostname=True, staged=True)
+    assert any(f"git staged identity: unapproved author email {bad_work!r}" in f for f in staged)
+    assert any(
+        "git staged identity: author name contains local workstation identifier 'alice-partner'" in f for f in staged
+    )
+    assert any("client-alpha-notes.txt: path contains local workstation identifier 'client-alpha'" in f for f in staged)
+    assert any("link.txt: contains local workstation identifier 'alice-partner'" in f for f in staged)
+    monkeypatch.delenv("GIT_AUTHOR_EMAIL", raising=False)
+    monkeypatch.delenv("GIT_AUTHOR_NAME", raising=False)
+
+    # author.email git config key and EMAIL env fallback are caught on --staged.
+    subprocess.run(["git", "-C", str(repo), "config", "author.email", bad_work], check=True, timeout=30)
+    cfg_staged = privacy.privacy_findings(repo, home=home, include_hostname=True, staged=True)
+    assert any(f"git staged identity: unapproved author email {bad_work!r}" in f for f in cfg_staged)
+    subprocess.run(["git", "-C", str(repo), "config", "--unset", "author.email"], check=True, timeout=30)
+    monkeypatch.setenv("EMAIL", bad_work)
+    env_staged = privacy.privacy_findings(repo, home=home, include_hostname=True, staged=True)
+    assert any(f"git staged identity: unapproved committer email {bad_work!r}" in f for f in env_staged)
+    monkeypatch.delenv("EMAIL", raising=False)
+
+    # Commit messages (including trailers with unapproved emails and \x1e) and author names are caught in history.
+    coauthor = "@".join(("bob", "corp-beta.net"))
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            f"chore: sync \x1e client-alpha config\n\nCo-authored-by: Bob <{coauthor}>",
+        ],
+        env=base_env | {"GIT_AUTHOR_NAME": "alice-partner"},
+        check=True,
+        timeout=30,
+    )
+    findings = privacy.privacy_findings(repo, home=home, include_hostname=True)
+    assert any("author name contains local workstation identifier 'alice-partner'" in f for f in findings)
+    assert any("commit message contains local workstation identifier 'client-alpha'" in f for f in findings)
+    assert any(f"commit message contains unapproved email {coauthor!r}" in f for f in findings)
+    assert any("link.txt: symlink target contains local workstation identifier 'alice-partner'" in f for f in findings)

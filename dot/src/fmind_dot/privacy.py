@@ -13,12 +13,14 @@ from typing import IO, TYPE_CHECKING, Any
 from fmind_dot.errors import DotError
 from fmind_dot.privacy_tokens import (
     AGE_HEADERS_BYTES,
+    EMAIL_PATTERN,
     PRIVACY_SKIP_PATHS,
     PRIVACY_SKIP_PREFIXES,
     compile_token_pattern,
     is_allowed_email_domain,
     scan_batch_payload,
     scan_blob_bytes,
+    scan_path_label,
 )
 from fmind_dot.process import CommandResult, Runner, diagnostic_line, run_parallel
 from fmind_dot.reporting import display_path, style, use_color, write_json, write_table
@@ -38,8 +40,9 @@ _MAX_TEXT_BLOB_BYTES = 32 * 1024 * 1024
 _NOT_A_GIT_REPO = "not a git repository (or any"
 
 
-def _run_git(runner: Runner, root: Path, *args: str) -> CommandResult:
-    return runner.run(["git", "-C", str(root), *args], env={"LC_ALL": "C"}, timeout=_GIT_TIMEOUT_SECONDS, check=False)
+def _run_git(runner: Runner, root: Path, *args: str, env_extra: dict[str, str] | None = None) -> CommandResult:
+    env = {"LC_ALL": "C"} | (env_extra or {})
+    return runner.run(["git", "-C", str(root), *args], env=env, timeout=_GIT_TIMEOUT_SECONDS, check=False)
 
 
 def _git_error(action: str, detail: str) -> str:
@@ -109,10 +112,62 @@ def _walk_non_git_files(root: Path) -> tuple[list[str], list[str]]:
         current_path = Path(current)
         for name in sorted(files):
             path = current_path / name
-            if path.is_symlink() and not name.endswith(".age"):
-                continue
             relatives.append(path.relative_to(root).as_posix())
     return relatives, errors
+
+
+def _check_identity_fields(
+    prefix: str,
+    identities: tuple[tuple[str, str, str], ...],
+    token_pat: re.Pattern[str] | None,
+) -> list[str]:
+    findings: list[str] = []
+    for role, email, name in identities:
+        if email:
+            local, sep, dom = email.partition("@")
+            if not local or not sep or not dom or not is_allowed_email_domain(dom):
+                findings.append(f"{prefix}: unapproved {role} email {email!r}; use fmind.dev, fmind.ai, or github.com")
+            elif token_pat is not None and (hit := token_pat.search(email)) is not None:
+                findings.append(f"{prefix}: {role} email contains local workstation identifier {hit.group(0)!r}")
+        if name and token_pat is not None and (hit := token_pat.search(name)) is not None:
+            findings.append(f"{prefix}: {role} name contains local workstation identifier {hit.group(0)!r}")
+    return findings
+
+
+def _git_config_value(runner: Runner, root: Path, key: str, *, home: Path | None = None) -> tuple[str, str | None]:
+    env_extra = {"HOME": str(home)} if home is not None else None
+    try:
+        res = _run_git(runner, root, "config", "--get", key, env_extra=env_extra)
+    except (DotError, OSError) as error:
+        return "", _git_error(f"config --get {key}", error.__class__.__name__)
+    if res.returncode == 0:
+        return res.stdout.strip(), None
+    if res.returncode == 1 and not res.stderr.strip():
+        return "", None
+    return "", _git_error(f"config --get {key}", _git_detail(res))
+
+
+def _scan_pending_git_identity(
+    runner: Runner, root: Path, token_pat: re.Pattern[str] | None, *, home: Path | None = None
+) -> list[str]:
+    values: dict[str, str] = {}
+    for key in ("user.email", "user.name", "author.email", "author.name", "committer.email", "committer.name"):
+        val, err = _git_config_value(runner, root, key, home=home)
+        if err is not None:
+            return [err]
+        values[key] = val
+    env_email = os.environ.get("EMAIL", "")
+    author_email = os.environ.get("GIT_AUTHOR_EMAIL") or values["author.email"] or values["user.email"] or env_email
+    author_name = os.environ.get("GIT_AUTHOR_NAME") or values["author.name"] or values["user.name"]
+    committer_email = (
+        os.environ.get("GIT_COMMITTER_EMAIL") or values["committer.email"] or values["user.email"] or env_email
+    )
+    committer_name = os.environ.get("GIT_COMMITTER_NAME") or values["committer.name"] or values["user.name"]
+    identities = (
+        ("author", author_email, author_name),
+        ("committer", committer_email, committer_name),
+    )
+    return _check_identity_fields("git staged identity", identities, token_pat)
 
 
 def _scan_git_commits(runner: Runner, root: Path, token_pat: re.Pattern[str] | None) -> list[str]:
@@ -122,22 +177,30 @@ def _scan_git_commits(runner: Runner, root: Path, token_pat: re.Pattern[str] | N
     if not has_head:
         return []
     try:
-        log_res = _run_git(runner, root, "log", "HEAD", "--format=%h%x09%ae%x09%ce")
+        log_res = _run_git(runner, root, "log", "-z", "HEAD", "--format=tformat:%h%x00%ae%x00%ce%x00%an%x00%cn%x00%B")
     except (DotError, OSError) as error:
         return [_git_error("log", error.__class__.__name__)]
     if log_res.returncode != 0:
         return [_git_error("log", _git_detail(log_res))]
+    if not log_res.stdout:
+        return []
+    if not log_res.stdout.endswith("\0"):
+        return [_git_error("log", "unexpected git log output")]
+    fields = log_res.stdout[:-1].split("\0")
+    if len(fields) % 6 != 0:
+        return [_git_error("log", "unexpected git log output")]
     findings: list[str] = []
-    for line in log_res.stdout.splitlines():
-        if len(parts := line.split("\t")) != 3:
-            continue
-        pre = f"git commit {parts[0]}"
-        for role, email in (("author", parts[1]), ("committer", parts[2])):
-            dom = email.partition("@")[2]
-            if not dom or not is_allowed_email_domain(dom):
-                findings.append(f"{pre}: unapproved {role} email {email!r}; use fmind.dev, fmind.ai, or github.com")
-            elif token_pat is not None and (hit := token_pat.search(email)) is not None:
-                findings.append(f"{pre}: {role} email contains local workstation identifier {hit.group(0)!r}")
+    for idx in range(0, len(fields), 6):
+        sha, ae, ce, an, cn, body = fields[idx : idx + 6]
+        pre = f"git commit {sha}"
+        findings.extend(_check_identity_fields(pre, (("author", ae, an), ("committer", ce, cn)), token_pat))
+        findings.extend(
+            f"{pre}: commit message contains unapproved email {match.group(1)!r}; use fmind.dev, fmind.ai, or github.com"
+            for match in EMAIL_PATTERN.finditer(body)
+            if not is_allowed_email_domain(match.group(2))
+        )
+        if token_pat is not None and (hit := token_pat.search(body)) is not None:
+            findings.append(f"{pre}: commit message contains local workstation identifier {hit.group(0)!r}")
     return findings
 
 
@@ -211,6 +274,28 @@ def _scan_staged_blobs(
     return findings
 
 
+def _collect_staged_entry(
+    rel: str,
+    new_mode: str,
+    new_sha: str,
+    token_pat: re.Pattern[str] | None,
+    findings: list[str],
+    blobs: list[tuple[str, str]],
+) -> None:
+    if rel in PRIVACY_SKIP_PATHS or rel.startswith(PRIVACY_SKIP_PREFIXES):
+        return
+    findings.extend(scan_path_label(rel, rel, token_pat, kind="path"))
+    if new_mode == "120000":
+        if rel.endswith(".age"):
+            findings.append(f"{rel}: encrypted .age source must not be a symlink")
+        else:
+            blobs.append((rel, new_sha))
+    elif new_mode in {"100644", "100755"}:
+        blobs.append((rel, new_sha))
+    elif rel.endswith(".age"):
+        findings.append(f"{rel}: encrypted .age source must be a regular file")
+
+
 def _scan_staged_files(runner: Runner, root: Path, token_pat: re.Pattern[str] | None) -> list[str]:
     try:
         diff = _run_git(
@@ -243,17 +328,7 @@ def _scan_staged_files(runner: Runner, root: Path, token_pat: re.Pattern[str] | 
         fields = meta[1:].split() if meta.startswith(":") else []
         if not rel or len(fields) != 5 or fields[4] not in {"A", "M", "T"}:
             return [_git_error("diff --cached", "unexpected raw diff output")]
-        new_mode, new_sha = fields[1], fields[3]
-        if rel in PRIVACY_SKIP_PATHS or rel.startswith(PRIVACY_SKIP_PREFIXES):
-            continue
-        if new_mode == "120000":
-            if rel.endswith(".age"):
-                findings.append(f"{rel}: encrypted .age source must not be a symlink")
-        elif new_mode not in {"100644", "100755"}:
-            if rel.endswith(".age"):
-                findings.append(f"{rel}: encrypted .age source must be a regular file")
-        else:
-            blobs.append((rel, new_sha))
+        _collect_staged_entry(rel, fields[1], fields[3], token_pat, findings, blobs)
     findings.extend(_scan_staged_blobs(runner, root, blobs, token_pat))
     return findings
 
@@ -284,6 +359,12 @@ def _scan_regular_file(path: Path, rel: str, token_pat: re.Pattern[str] | None) 
         return []
     except OSError as error:
         return [f"{rel}: unreadable file ({error.__class__.__name__})"]
+    if stat.S_ISLNK(info.st_mode):
+        try:
+            target = str(path.readlink())
+        except OSError as error:
+            return [f"{rel}: unreadable symlink ({error.__class__.__name__})"]
+        return scan_path_label(rel, target, token_pat, kind="symlink target")
     if not stat.S_ISREG(info.st_mode):
         return []
     try:
@@ -307,6 +388,7 @@ def _scan_root(
     token_errors: list[str],
     runner: Runner,
     staged: bool = False,
+    home: Path | None = None,
 ) -> list[str]:
     findings = list(token_errors)
     if staged:
@@ -316,6 +398,7 @@ def _scan_root(
         if not has_git:
             return sorted({*findings, f"{display_path(str(root))}: --staged requires a Git repository"})
         findings.extend(_scan_staged_files(runner, root, token_pat))
+        findings.extend(_scan_pending_git_identity(runner, root, token_pat, home=home))
         findings.extend(_scan_git_commits(runner, root, token_pat))
         return sorted(set(findings))
     has_git, relatives, list_errors = _list_target_files(runner, root)
@@ -323,6 +406,7 @@ def _scan_root(
     for rel in sorted(relatives):
         if rel in PRIVACY_SKIP_PATHS or rel.startswith(PRIVACY_SKIP_PREFIXES):
             continue
+        findings.extend(scan_path_label(rel, rel, token_pat, kind="path"))
         path = root / rel
         findings.extend(_scan_age_file(path, rel) if rel.endswith(".age") else _scan_regular_file(path, rel, token_pat))
     if has_git:
@@ -345,7 +429,14 @@ def privacy_findings(
     token_pat, token_errors = compile_token_pattern(
         resolved_home, include_hostname=use_hostname, config_path=config_path
     )
-    return _scan_root(root, token_pat=token_pat, token_errors=token_errors, runner=runner or Runner(), staged=staged)
+    return _scan_root(
+        root,
+        token_pat=token_pat,
+        token_errors=token_errors,
+        runner=runner or Runner(),
+        staged=staged,
+        home=resolved_home if home is not None else None,
+    )
 
 
 def _scan_target(

@@ -171,6 +171,8 @@ gcp:
     - could not automatically determine credentials
     - credentials not found
 
+# Core workstation, agent, quality, data, and first-party CLIs probed by `dot doctor`.
+# Optional/domain cloud CLIs (acli, databricks, genie, hf) stay out of base workstation health probes.
 doctor_tools:
   - age
   - agentsview
@@ -181,7 +183,9 @@ doctor_tools:
   - chezmoi
   - copilot
   - dprint
+  - duckdb
   - file
+  - fmind
   - gcloud
   - gh
   - git
@@ -198,5 +202,6 @@ doctor_tools:
   - trivy
   - ty
   - typst
+  - typstyle
   - uv
   - vale

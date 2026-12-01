@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import IO, Any, Literal
 
 from fmind_dot.audit_metrics import BulletSmell, RepoMetrics, scan_repo_smells
-from fmind_dot.config import AUDIT_PROFILES, AuditConfig, AuditProfile, AuditRuleLevel
+from fmind_dot.config import AUDIT_BASE_SEVERITIES, AUDIT_PROFILES, AuditConfig, AuditProfile, AuditRuleLevel
 from fmind_dot.context_budget import estimated_tokens
 from fmind_dot.context_discovery import (
     MAX_INPUT_BYTES,
@@ -47,22 +47,6 @@ _REMOTE_SECTION_RE = re.compile(r'^\[\s*remote\s+"[^"]+"\s*\]$', re.IGNORECASE)
 _REMOTE_URL_RE = re.compile(r"^\s*url\s*=\s*(.+?)\s*$", re.IGNORECASE)
 _DOT_GITHUB_REMOTE_RE = re.compile(r"[/:]\.github(?:\.git)?$", re.IGNORECASE)
 
-_BASE_SEVERITIES: dict[str, AuditRuleLevel] = {
-    "agents-size": "warn",
-    "boilerplate": "warn",
-    "bullet-density": "warn",
-    "cliff-emoji": "warn",
-    "dup-skill": "fail",
-    "dup-subagent": "fail",
-    "file-size": "warn",
-    "generic-security": "warn",
-    "host-dup": "fail",
-    "local-setup-mise": "warn",
-    "mise-lock": "warn",
-    "skill-size": "warn",
-    "subagent-size": "warn",
-    "workflow-sprawl": "warn",
-}
 _PROFILE_OVERRIDES: dict[AuditProfile, dict[str, AuditRuleLevel]] = {
     "fmind": {},
     "generic": {
@@ -112,7 +96,7 @@ class RepoAudit:
 
 
 def _rule_level(cfg: AuditConfig, code: str) -> AuditRuleLevel:
-    return cfg.rules.get(code) or _PROFILE_OVERRIDES[cfg.profile].get(code) or _BASE_SEVERITIES[code]
+    return cfg.rules.get(code) or _PROFILE_OVERRIDES[cfg.profile].get(code) or AUDIT_BASE_SEVERITIES[code]
 
 
 def _emit(findings: list[AuditFinding], cfg: AuditConfig, code: str, path: str, message: str) -> None:
@@ -318,25 +302,22 @@ def _check_smells(
 
 def _git_config_path(repo: Path) -> Path | None:
     dot_git = repo / ".git"
+    if not dot_git.exists(follow_symlinks=False) or dot_git.is_symlink():
+        return None
     if dot_git.is_dir():
         return dot_git / "config"
-    if not dot_git.is_file():
-        return None
-    try:
-        header = dot_git.read_text(encoding="utf-8").strip()
-    except OSError, UnicodeDecodeError:
-        return None
-    if not header.startswith("gitdir:"):
+    _, header_text, _ = _read_repo_text(dot_git)
+    if header_text is None or not (header := header_text.strip()).startswith("gitdir:"):
         return None
     raw_dir = Path(header.removeprefix("gitdir:").strip())
     git_dir = raw_dir if raw_dir.is_absolute() else (repo / raw_dir)
     common = git_dir / "commondir"
-    if common.is_file():
-        try:
-            common_raw = Path(common.read_text(encoding="utf-8").strip())
-            git_dir = common_raw if common_raw.is_absolute() else (git_dir / common_raw)
-        except OSError, UnicodeDecodeError:
+    if common.exists(follow_symlinks=False):
+        _, common_text, _ = _read_repo_text(common)
+        if common_text is None:
             return None
+        common_raw = Path(common_text.strip())
+        git_dir = common_raw if common_raw.is_absolute() else (git_dir / common_raw)
     return git_dir / "config"
 
 
@@ -344,11 +325,10 @@ def _is_dot_github_repo(repo: Path, name: str) -> bool:
     if name == ".github":
         return True
     cfg = _git_config_path(repo)
-    if cfg is None or not cfg.is_file():
+    if cfg is None:
         return False
-    try:
-        text = cfg.read_text(encoding="utf-8")
-    except OSError, UnicodeDecodeError:
+    _, text, _ = _read_repo_text(cfg)
+    if text is None:
         return False
     in_remote = False
     for line in text.splitlines():

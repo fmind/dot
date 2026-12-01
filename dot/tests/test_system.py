@@ -584,3 +584,37 @@ def test_doctor_quiet_and_headroom_modes(tmp_path: Path, monkeypatch: pytest.Mon
     assert "FAIL headroom:" in res_fail.stdout
     bad = CliRunner().invoke(app, ["doctor", "--headroom", "--fix"])
     assert bad.exit_code == 2
+
+
+def test_doctor_warns_when_host_profile_is_missing_from_agy_denies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _setup_healthy_agents(tmp_path)
+    (tmp_path / ".config/gws-client").mkdir(parents=True)
+    (tmp_path / ".config/dot.work.yaml").write_text("pull: {}\n", encoding="utf-8")
+    cli_settings = tmp_path / ".gemini/antigravity-cli/settings.json"
+    cli_settings.parent.mkdir(parents=True, exist_ok=True)
+    cli_settings.write_text(json.dumps({"permissions": {"deny": []}}), encoding="utf-8")
+
+    warn = system_module._inspect_agent("agy")
+    assert warn.status == "warn"
+    assert "missing read_file deny for 2 host-local profile(s)" in warn.details
+    assert "gws-client" not in warn.details
+    assert "dot.work.yaml" not in warn.details
+
+    cli_settings.write_text(
+        json.dumps(
+            {
+                "permissions": {
+                    "deny": [
+                        f"read_file({tmp_path / '.config/gws-client'})",
+                        f"read_file({tmp_path / '.config/dot.work.yaml'})",
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    ok = system_module._inspect_agent("agy")
+    assert ok.status == "pass"

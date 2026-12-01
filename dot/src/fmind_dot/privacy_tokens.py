@@ -55,22 +55,64 @@ PRIVACY_SKIP_PATHS = {
 }
 PRIVACY_SKIP_PREFIXES = (".mise/locks/", "dot_config/mise/locks/")
 SAFE_HOST_TOKENS = {
+    "admin",
+    "apps",
     "chezmoi",
+    "client",
+    "clients",
+    "code",
+    "codespace",
     "courses",
     "customers",
+    "darwin",
+    "data",
     "debian",
     "default",
+    "desktop",
+    "developer",
+    "docs",
+    "documents",
+    "downloads",
     "example",
     "fmind",
     "github",
     "google",
+    "home",
     "hurier",
+    "internal",
+    "invalid",
+    "linux",
     "local",
+    "localdomain",
     "localhost",
+    "macbook",
+    "macos",
     "mederic",
     "personal",
+    "private",
+    "prod",
+    "production",
+    "projects",
+    "public",
+    "repos",
+    "root",
+    "runner",
+    "services",
+    "share",
+    "staging",
+    "test",
+    "tests",
+    "tools",
     "ubuntu",
+    "user",
+    "users",
+    "vscode",
+    "work",
+    "workspace",
+    "workspaces",
+    "workstation",
 }
+_DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)*$")
 AGE_HEADERS_BYTES = (b"-----BEGIN AGE ENCRYPTED FILE-----\n", b"age-encryption.org/v1\n")
 _EMAIL_HINT = "use fmind.dev, fmind.ai, or RFC 2606 domains (@example.com, @example.test)"
 _SSH_HINT = "may name a machine or account; use an approved email such as git-signing@fmind.dev"
@@ -82,6 +124,8 @@ _HOST_HINT = (
 
 def is_allowed_email_domain(domain: str) -> bool:
     lowered = domain.lower().strip(".")
+    if not _DOMAIN_LABEL_RE.fullmatch(lowered):
+        return False
     # The leading dot also accepts bare reserved names such as `test` or `localhost`.
     return lowered in ALLOWED_EMAIL_DOMAINS or f".{lowered}".endswith(ALLOWED_EMAIL_SUFFIXES)
 
@@ -150,6 +194,17 @@ def _collect_dot_configs(home: Path, config_path: Path | None) -> list[dict[str,
     ]
 
 
+def _add_path_tokens(val: str, add: Callable[[str], None]) -> None:
+    for part in Path(val.rstrip("/")).parts:
+        if part in {"/", "~"} or part.startswith("."):
+            continue
+        if any(c in part for c in "*?["):
+            if prefix := re.split(r"[*?\[]", part, maxsplit=1)[0].strip("-_."):
+                add(prefix)
+        else:
+            add(part)
+
+
 def _extract_dot_config_tokens(configs: list[dict[str, Any]], add: Callable[[str], None]) -> None:
     for cfg in configs:
         for sec in (cfg.get("auth") or {}).values() if isinstance(cfg.get("auth"), dict) else ():
@@ -159,14 +214,8 @@ def _extract_dot_config_tokens(configs: list[dict[str, Any]], add: Callable[[str
             if not (isinstance(sec := cfg.get(section), dict) and isinstance(vals := sec.get(key), list)):
                 continue
             for val in (v for v in vals if isinstance(v, str)):
-                if key == "directories":
-                    add(Path(val.rstrip("/")).name)
-                elif key == "agy_projects":
-                    parts = [
-                        p for p in Path(val.rstrip("/")).parts if p not in {"/", "~"} and not any(c in p for c in "*?[")
-                    ]
-                    if parts:
-                        add(parts[-1])
+                if key in {"directories", "agy_projects"}:
+                    _add_path_tokens(val, add)
                 else:
                     add(val)
 
@@ -212,13 +261,18 @@ def workstation_tokens(
         if len(cleaned := candidate.strip().lower()) >= 4 and cleaned not in safe:
             tokens.add(cleaned)
 
+    _add(home.name)
     _extract_dot_config_tokens(configs, _add)
     for entry in _listdir(home / ".config") or ():
         if entry.name.startswith("gws-"):
             _add(entry.name.removeprefix("gws-"))
+        elif entry.name.startswith("dot.") and entry.name.endswith(".yaml") and entry.name != "dot.yaml":
+            _add(entry.name.removeprefix("dot.").removesuffix(".yaml"))
     _extract_git_tokens(home, _add)
     if include_hostname:
-        _add(socket.gethostname().split(".")[0])
+        labels = [label for label in socket.gethostname().split(".") if label]
+        for label in labels[:-1] if len(labels) > 1 else labels:
+            _add(label)
     return tokens
 
 
@@ -236,6 +290,15 @@ def compile_token_pattern(
         return None, []
     escaped = "|".join(re.escape(t) for t in sorted(tokens, key=len, reverse=True))
     return re.compile(rf"(?<![A-Za-z0-9])(?:{escaped})(?![A-Za-z0-9])", re.IGNORECASE), []
+
+
+def scan_path_label(rel: str, label: str, token_pat: re.Pattern[str] | None, *, kind: str = "path") -> list[str]:
+    findings: list[str] = []
+    bad = [m for m in EMAIL_PATTERN.finditer(label) if not is_allowed_email_domain(m.group(2))]
+    findings.extend(f"{rel}: unapproved email domain {m.group(2)!r} in {kind} {label!r}; {_EMAIL_HINT}" for m in bad)
+    if token_pat is not None and (hit := token_pat.search(label)) is not None:
+        findings.append(f"{rel}: {kind} contains local workstation identifier {hit.group(0)!r} {_HOST_HINT}")
+    return findings
 
 
 def scan_text(rel: str, text: str, token_pat: re.Pattern[str] | None) -> list[str]:

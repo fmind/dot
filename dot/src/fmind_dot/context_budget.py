@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 from typing import IO, Any
 
+from fmind_dot.config import AUDIT_AGENTS_WARN_TOKENS
 from fmind_dot.context_discovery import (
     ContextEntry,
     dedupe_entries,
@@ -30,7 +31,8 @@ __all__ = [
 
 CONTEXT_TOKEN_LIMIT = 5_000
 GLOBAL_AGENTS_WARN_TOKENS = 2_200
-LOCAL_AGENTS_WARN_TOKENS = 1_200
+# Hard P1 ceiling sits 200t above `dot audit`'s advisory target (AUDIT_AGENTS_WARN_TOKENS = 1,000t).
+LOCAL_AGENTS_WARN_TOKENS = AUDIT_AGENTS_WARN_TOKENS + 200
 SUBAGENT_TOKEN_LIMIT = 2_000
 DUPLICATE_GUIDANCE = (
     "Hosts resolve duplicate skill names differently (scope precedence, both listed, or an arbitrary winner). "

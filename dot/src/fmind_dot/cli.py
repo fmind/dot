@@ -174,7 +174,7 @@ def _register_login(commands: Parser) -> None:
 def _register_privacy(commands: Parser) -> None:
     desc = "Scan directories and Git history for unapproved emails, SSH comments, and local workstation identifiers"
     epilog = (
-        "Read-only. --json emits dot.privacy/v1. Reads untracked ~/.config/dot*.yaml and ~/.config/git/config.* to catch private tokens before publishing. "
+        "Read-only. --json emits dot.privacy/v1. Reads untracked ~/.config/dot.yaml, ~/.config/dot.*.yaml, and ~/.config/git/config.* to catch private tokens before publishing. "
         "Exit 0 when clean; 1 when any finding or missing directory is reported.\n\n"
         "Examples: dot privacy · dot privacy --staged -q · dot privacy ~/fmind/www --json"
     )

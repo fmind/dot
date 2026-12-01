@@ -33,24 +33,29 @@ AuditProfile = Literal["fmind", "generic"]
 AuditRuleLevel = Literal["ignore", "warn", "fail"]
 AUDIT_PROFILES: tuple[AuditProfile, ...] = ("fmind", "generic")
 AUDIT_RULE_LEVELS: tuple[AuditRuleLevel, ...] = ("ignore", "warn", "fail")
-AUDIT_RULE_CODES: frozenset[str] = frozenset(
-    {
-        "agents-size",
-        "boilerplate",
-        "bullet-density",
-        "cliff-emoji",
-        "dup-skill",
-        "dup-subagent",
-        "file-size",
-        "generic-security",
-        "host-dup",
-        "local-setup-mise",
-        "mise-lock",
-        "skill-size",
-        "subagent-size",
-        "workflow-sprawl",
-    }
-)
+AUDIT_BASE_SEVERITIES: dict[str, AuditRuleLevel] = {
+    "agents-size": "warn",
+    "boilerplate": "warn",
+    "bullet-density": "warn",
+    "cliff-emoji": "warn",
+    "dup-skill": "fail",
+    "dup-subagent": "fail",
+    "file-size": "warn",
+    "generic-security": "warn",
+    "host-dup": "fail",
+    "local-setup-mise": "warn",
+    "mise-lock": "warn",
+    "skill-size": "warn",
+    "subagent-size": "warn",
+    "workflow-sprawl": "warn",
+}
+AUDIT_RULE_CODES: frozenset[str] = frozenset(AUDIT_BASE_SEVERITIES)
+AUDIT_AGENTS_WARN_TOKENS = 1_000
+AUDIT_SKILL_WARN_TOKENS = 1_500
+AUDIT_SUBAGENT_WARN_TOKENS = 1_500
+AUDIT_BULLET_WARN_WORDS = 95
+AUDIT_FILE_WARN_LINES = 600
+AUDIT_WORKFLOWS_WARN_COUNT = 3
 
 # Google's consent page hangs after Allow when one request holds more than 50 scopes (bisected 2026-10-26).
 WORKSPACE_SCOPE_LIMIT = 50
@@ -333,12 +338,12 @@ def _parse_audit_rule_level(raw: object, path: tuple[object, ...]) -> AuditRuleL
 @dataclass
 class AuditConfig:
     profile: AuditProfile = "fmind"
-    agents_warn_tokens: int = 1_000
-    skill_warn_tokens: int = 1_500
-    subagent_warn_tokens: int = 1_500
-    bullet_warn_words: int = 95
-    file_warn_lines: int = 600
-    workflows_warn_count: int = 3
+    agents_warn_tokens: int = AUDIT_AGENTS_WARN_TOKENS
+    skill_warn_tokens: int = AUDIT_SKILL_WARN_TOKENS
+    subagent_warn_tokens: int = AUDIT_SUBAGENT_WARN_TOKENS
+    bullet_warn_words: int = AUDIT_BULLET_WARN_WORDS
+    file_warn_lines: int = AUDIT_FILE_WARN_LINES
+    workflows_warn_count: int = AUDIT_WORKFLOWS_WARN_COUNT
     rules: dict[str, AuditRuleLevel] = field(default_factory=dict)
 
     @classmethod
