@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 # Keep equal to install.sh and the workflow pins (test_bootstrap enforces it).
-min_version = "2026.11.15"
+min_version = "2026.12.0"
 
 [settings]
 # Signature and provenance verification keep mise defaults here, so CI (which has no
@@ -28,7 +28,7 @@ shell_scripts = "install.sh run_*.sh dot_local/bin/executable_nvim-tty"
 # Extensionless standalone Python scripts that Ruff, ty, and uv lock/audit check explicitly.
 python_scripts = "dot_local/bin/executable_decision"
 # First-party Typst package sources and templates formatted by typstyle (excludes upstream-pinned fmind.typ).
-typst_files = "dot_agents/typst/packages/local/fmind/0.1.0/doc.typ dot_agents/typst/packages/local/fmind/0.1.0/lib.typ dot_agents/typst/packages/local/fmind/0.1.0/slides.typ skills/draft/templates/*.typ skills/write/references/typst-deck/templates/*.typ"
+typst_files = "dot_agents/typst/packages/local/fmind/0.1.0/_common.typ dot_agents/typst/packages/local/fmind/0.1.0/diagram.typ dot_agents/typst/packages/local/fmind/0.1.0/doc.typ dot_agents/typst/packages/local/fmind/0.1.0/lib.typ dot_agents/typst/packages/local/fmind/0.1.0/slides.typ skills/draft/templates/*.typ skills/write/references/typst-deck/templates/*.typ"
 # uv installs the dot entry point here; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
 # Run mise on repository tools without the workstation's home config, like CI: a stale home
@@ -422,7 +422,7 @@ env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage", TZ = "UTC" }
 run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --maxprocesses 8 --dist worksteal dot/tests tests --cov --cov-config=dot/pyproject.toml --cov-report="
 
 [tasks."test:starters"]
-description = "Materialize and execute Python, MCP, ML, script, docs, OpenTofu, and deck starter contracts"
+description = "Materialize and execute Python, MCP, ML, script, docs, and OpenTofu starter contracts"
 env = { DOT_STARTER_SMOKE = "1" }
 run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --maxprocesses 4 --dist worksteal --force-enable-socket --timeout=600 tests/skills/test_python_starter.py"
 

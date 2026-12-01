@@ -71,7 +71,7 @@ ast-grep = "latest" # Structural code search and custom AST invariant linting ac
 atuin = "latest"
 bat = "latest"
 betterleaks = "latest" # Secret scanning across repos and pre-commit hooks
-bitwarden = "latest"
+bitwarden = "latest" # Password vault CLI (bw) for personal and client secrets
 chezmoi = "latest"
 # macOS container runtime (Linux uses native Docker Engine); ~/.docker/config.json resolves Compose/Buildx via shims.
 colima = { version = "latest", os = ["macos"] }

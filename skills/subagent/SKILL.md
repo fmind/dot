@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/subagent
   created: "2026-09-09"
-  updated: "2026-11-30"
+  updated: "2026-12-01"
 ---
 
 # Adversarial Reviewer Subagents

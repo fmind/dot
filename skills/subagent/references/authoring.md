@@ -4,7 +4,10 @@ Static reviewer `supagents` load with clean context (`excludeDefaultComponents: 
 
 ## Core Design Laws
 
-1. **Orthogonal Postures Globally + Skill-as-Rubric**: Keep global `fmind-review-*` roles minimal (`6`–`7` distinct adversarial postures or permission tiers: correctness, design/completeness, security/compliance, busy-reader prose/docs, visual renders, repo agent-layer hygiene, live web fact-checking). Never mirror every language or tool skill into a duplicate global supagent; pass the canonical `SKILL.md`/reference path at invocation time instead. Keep project-local roles strictly additive (`<org>-review-*` domain specialists or `<org>-persona-*` stakeholders) and never duplicate a global `fmind-review-*` lens. Where one posture spans sibling surfaces (`visuals`), surface-gate every rule.
+1. **Orthogonal Postures Globally + Skill-as-Rubric**:
+   - Keep global `fmind-review-*` roles minimal (`6` to `7` distinct adversarial postures or permission tiers: correctness, design/completeness, security/compliance, busy-reader prose/docs, visual renders, repo agent-layer hygiene, live web fact-checking).
+   - Never mirror every language or tool skill into a duplicate global supagent; pass the canonical `SKILL.md`/reference path at invocation time instead.
+   - Keep project-local roles strictly additive (`<org>-review-*` domain specialists or `<org>-persona-*` stakeholders) without duplicating global lenses, and surface-gate multi-surface postures (`visuals`).
 1. **Self-Contained, Pragmatic Rules (Zero Name-Dropping)**: Never write `"Distills <Book / Standard>"`; translate primary docs into explicit checks (`Invariant + Why -> Flag <Observable Defect Conditions> -> Evidence`), forbidding unwritten rules. Scale to surface and risk so enterprise ceremony (KMS/HSM, multi-region HA, compliance) never misfires on scripts or prototypes.
 1. **Three-Tier Independence**:
    - _Workstation (`dot/`, `AGENTS.md`, `skills/`)_: owns personal defaults, builder tools (`uv`, `ruff`, `dprint`, `Zensical`, `Cloud Run`), and domain-specific skill checklists.

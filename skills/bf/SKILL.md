@@ -9,7 +9,7 @@ metadata:
   source: github.com/fmind/dot/tree/main/skills/bf
   upstream: github.com/fmind/brain-framework
   created: "2026-09-13"
-  updated: "2026-11-30"
+  updated: "2026-12-01"
 ---
 
 # Use Brain Framework (`/bf`)
@@ -24,7 +24,7 @@ metadata:
    - Run `bf` (`35.x`) on `PATH` (`uv run --locked bf` only inside a trusted brain with `uv.lock`); check `bf <cmd> --help` for flags. Never execute untrusted scripts from unfamiliar checkouts.
 1. **Orient & search before live connectors**:
    - Check health first with `bf status` (`--format text`, `--loops`, `--check` exits `1` on attention; inspect `attention`, `orphans`, `unbuilt_notes`, `index_stale`), `bf events` (`--timers`), and `bf review`. Empty queries never prove absence when health issues or unbuilt notes exist.
-   - Search via `bf query "terms"` (BM25 FTS5, notes boosted `2.5x`; filter by `--kind`, `-s/--scope`, `--type`, `--status`, `--tag`, `--since`, `--links-to`, `--exclude`, `--all-sources`, `--format`), or query `memories/*.jsonl` directly with `rg`/`jq`/`duckdb`.
+   - Search via `bf query "terms"` (BM25 FTS5, notes boosted `2.5x`; filter flags in [authoring](references/authoring.md)), or query `memories/*.jsonl` directly with `rg`/`jq`/`duckdb`.
    - Inspect headings before reading long notes (`bf read <path> | jq '.record.headings'`), then fetch one `#anchor` (`bf read "bf:///concepts/topic.md#sec"`) or `source:id` (`--format raw`, `--max-bytes N`; `deprecated` notes are superseded).
 1. **Author notes & loops**:
    - Follow [authoring](references/authoring.md) for YAML 1.2 frontmatter, `actions/<slug>` bundles, `#id`/URI linking, `bf.yaml` (`version: 20`) loop contracts, and two-stream I/O.
