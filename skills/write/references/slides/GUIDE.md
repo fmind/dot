@@ -5,20 +5,13 @@ description: "Create or update native editable Google Slides via gws slides and 
 
 # Write Google Slides
 
-Native editable Google Slides plumbing via [gws](../../../gws/SKILL.md) (`gws slides`) and [`drive_upload.py`](../../../gws/scripts/drive_upload.py). For substantial decks whose narrative is not yet locked, create a near-final `DRAFT`-stamped deck first with [draft](../../../draft/SKILL.md), then verify claims/sources, capture real screenshots/demos, and drop `DRAFT` markers here without expanding approved copy. For pixel-perfect Typst PDF/Retina decks, use [write/typst-deck](../typst-deck/GUIDE.md). Delegate narrative, visual restraint, and brand tokens to [humanize](../../../humanize/SKILL.md), customer brand or `~/.agents/DESIGN.md`, and [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
+Native editable Google Slides plumbing via [gws](../../../gws/SKILL.md) (`gws slides`) and [`drive_upload.py`](../../../gws/scripts/drive_upload.py). Follow [write](../../SKILL.md#moving-from-draft-to-write) when moving from an approved [draft](../../../draft/SKILL.md), and [humanize](../../../humanize/SKILL.md) ([slide examples](../../../humanize/references/examples/slides.md)) for narrative and soft-pastel slide grammar. For pixel-perfect Typst PDF/Retina decks, use [write/typst-deck](../typst-deck/GUIDE.md).
 
 ## Authoring Paths
 
 1. **Client template copy + `replaceAllText` (preferred when a brand master exists)**: copy the template via `gws drive files copy` with explicit `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then patch placeholders via `gws slides presentations batchUpdate`.
 1. **Native Slides API (`presentations.create` + `batchUpdate`)**: adapt the starter [draft_slides.py](templates/draft_slides.py) to create a presentation, move to `--drive-folder`, remove the empty default slide, apply `batchUpdate` requests (`createSlide`, `createShape`, `insertText`, `updateTextStyle`), and read back slide count.
 1. **Private local images and custom visual decks (`python-pptx` -> Slides)**: `gws slides` `createImage` requires a public HTTPS URL; never publish private figures. Build an editable `.pptx` with `uv run --with python-pptx` embedding local PNGs and native shapes, then convert privately via [`drive_upload.py`](../../../gws/scripts/drive_upload.py) (`--target-mime application/vnd.google-apps.presentation`).
-
-## Slide Grammar (Soft-Pastel Editorial)
-
-Follow [slide examples](../../../humanize/references/examples/slides.md) instead of bare `TITLE_AND_BODY` bullet dumps:
-
-- **Layout and pacing**: use `DESIGN.md` top blue accent band, short bold blue title + 1-line lead (zero floating pill kickers), varied soft-pastel layouts (`~35` to `75`w live, `~50` to `95`w async), and a prominent amber/red risk and safeguard box below the decision ask.
-- **Draft marks, footers, and speaker notes**: show a top-right `DRAFT` pill during `/draft` and remove it in `/write`; keep footers minimal (`Title | Month Year` and `3 / 10`), place italic clickable _Source:_ links above footers, and store public source context in **Speaker Notes** (never private data).
 
 ## Workflow
 

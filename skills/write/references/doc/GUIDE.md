@@ -13,6 +13,7 @@ Google Docs plumbing via [gws](../../../gws/SKILL.md) and [`drive_upload.py`](..
 
 1. **Standard `.gdoc` (`application/vnd.google-apps.document`)**: spacious styled briefs, reports, and ADRs following [doc examples](../../../humanize/references/examples/docs.md) (top blue band, `DRAFT` badge when drafting, titled 2-paragraph summary card, mixed cards/diagrams/tables with `DESIGN.md` hints, bottom **Technical details** and external sources). Author via inline HTML import or `documents.batchUpdate` ([gdoc.md](references/gdoc.md)).
 1. **Native Markdown `.md` (`text/markdown`)**: version-controlled pageless docs with native `$...$` math, Markdown tables, and Base64 PNG figures updated via `drive.files.update` ([dialect.md](references/dialect.md)).
+1. **Standalone Typst PDF brief (`fmind-brief`)**: when finalizing an approved [draft](../../../draft/SKILL.md) `wireframe-doc.typ` as a PDF, set `draft: false` (plus `palette: "neutral"` or client tokens for customer docs), compile with `typst compile` + `--format png --ppi 144` to inspect every page visually, and upload the PDF via `drive_upload.py` (omitting `--target-mime`) if Drive delivery is requested.
 
 ## Workflow
 

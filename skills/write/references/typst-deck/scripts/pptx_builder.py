@@ -75,11 +75,11 @@ def _slide_xml(index: int) -> bytes:
 
 def _theme_xml(theme_name: str) -> bytes:
     cleaned = theme_name.strip() or "Fmind"
-    neutral = cleaned.lower() == "neutral"
-    name = _xml_attr("Neutral" if neutral else cleaned)
-    font = "Arial" if neutral else "Google Sans"
-    accent1 = "2F3542" if neutral else "174EA6"
-    accent2 = "57606F" if neutral else "00636D"
+    is_fmind = cleaned.lower() == "fmind"
+    name = _xml_attr("Fmind" if is_fmind else cleaned)
+    font = "Google Sans" if is_fmind else "Arial"
+    accent1 = "174EA6" if is_fmind else "2F3542"
+    accent2 = "00636D" if is_fmind else "57606F"
     return (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:theme xmlns:a="{_NS_A}" name="{name}">'
         f'<a:themeElements><a:clrScheme name="{name}">'

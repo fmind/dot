@@ -64,6 +64,8 @@ def _install_fake_typst(
 
     def fake_run(command: list[str], **_kwargs: object) -> object:
         calls.append(command)
+        if len(command) > 1 and command[1] == "eval":
+            return subprocess.CompletedProcess(command, 0, "{}", "")
         target = command[-1]
         if fail_on and fail_on in target:
             return subprocess.CompletedProcess(command, 1, "", "fatal typst syntax error")
@@ -124,7 +126,7 @@ def test_check_cli_compiles_figures_pdf_and_pngs(
     assert payload["ok"] is True
     assert payload["slide_count"] == 4
     assert payload["rendered_figures"] == [str(figures_dir / "chart.svg")]
-    assert len(calls) == 3  # 1 figure + 1 PDF + 1 PNG set
+    assert len(calls) == 4  # 1 figure + 1 PDF + 1 PNG set + 1 metadata eval
 
 
 def test_check_cli_rejects_overflow_font_warning_and_star_warning(
@@ -671,3 +673,126 @@ def test_discover_package_path_and_input_validation(
     assert mod.typst_input_args(["draft=true"]) == ["--input", "draft=true"]
     with pytest.raises(ValueError, match="KEY=VALUE"):
         mod.typst_input_args(["badinput"])
+
+
+def test_check_fails_closed_on_draft_mode_and_supports_client_palettes(
+    mod: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    typst = _require_typst()
+    monkeypatch.setenv("PATH", f"{typst.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.delenv("TYPST_PACKAGE_PATH", raising=False)
+
+    deck_dir = tmp_path / "draft-gate"
+    deck_dir.mkdir()
+    deck = deck_dir / "deck.typ"
+    deck.write_text(
+        '#import "@local/fmind:0.1.0": *\n'
+        '#show: fmind-deck.with(title: "Review", draft: true)\n'
+        '#slide(title: "Overview")[#tonal-card("Metric", "10", "Baseline")]\n',
+        encoding="utf-8",
+    )
+    assert mod.main(["check", str(deck), "--allow-font-warnings", "--json"]) == 1
+    out, err = capsys.readouterr()
+    assert json.loads(out)["draft"] is True
+    assert "draft mode" in err.lower()
+
+    assert mod.main(["check", str(deck), "--allow-draft", "--allow-font-warnings", "--json"]) == 0
+    ok_payload = json.loads(capsys.readouterr().out)
+    assert ok_payload["ok"] is True
+    assert ok_payload["draft"] is True
+
+    # Per-slide draft: true also triggers fail-closed draft gate.
+    per_slide = deck_dir / "per-slide.typ"
+    per_slide.write_text(
+        '#import "@local/fmind:0.1.0": *\n'
+        '#show: fmind-deck.with(title: "Review", draft: false)\n'
+        '#slide(title: "Overview", draft: true)[#tonal-card("Metric", "10", "Baseline")]\n',
+        encoding="utf-8",
+    )
+    assert mod.main(["check", str(per_slide), "--allow-font-warnings", "--json"]) == 1
+    out_ps, err_ps = capsys.readouterr()
+    assert json.loads(out_ps)["draft"] is True
+    assert "draft mode" in err_ps.lower()
+
+    # Symlinked output paths and _preview directories are refused before overwriting targets.
+    outside = tmp_path / "outside.txt"
+    outside.write_text("do-not-overwrite\n", encoding="utf-8")
+    sym_deck_dir = tmp_path / "sym-deck"
+    sym_deck_dir.mkdir()
+    sym_deck = sym_deck_dir / "deck.typ"
+    sym_deck.write_text(
+        '#import "@local/fmind:0.1.0": *\n#show: fmind-deck.with(title: "Clean")\n#slide(title: "S")[Body]\n',
+        encoding="utf-8",
+    )
+    (sym_deck_dir / "deck.pdf").symlink_to(outside)
+    assert mod.main(["check", str(sym_deck), "--allow-font-warnings"]) == 1
+    assert "symlink" in capsys.readouterr().err.lower()
+    assert outside.read_text(encoding="utf-8") == "do-not-overwrite\n"
+    (sym_deck_dir / "deck.pdf").unlink()
+    sym_pptx = sym_deck_dir / "out.pptx"
+    sym_pptx.symlink_to(outside)
+    assert mod.main(["check", str(sym_deck), "--pptx", str(sym_pptx), "--allow-font-warnings"]) == 1
+    assert "symlink" in capsys.readouterr().err.lower()
+    assert outside.read_text(encoding="utf-8") == "do-not-overwrite\n"
+
+    # Neutral and custom palette overrides change rendered colors on decks, briefs, and diagrams without leaking #174ea6.
+    pkg_args = ["--package-path", str(LOCAL_PACKAGES)]
+    for kind, body in (
+        (
+            "deck",
+            (
+                '#show: fmind-deck.with(title: "T"{pal})\n'
+                '#slide(title: "S")[#flow-arrow(step: 1, caption: "Go")'
+                ' #bar-panel("B", "S", (broken-bar-row("A", 50, "primary", "50"),))]\n'
+            ),
+        ),
+        ("brief", '#show: fmind-brief.with(title: "T"{pal})\n#summary-box[Short summary.]\n'),
+        ("diagram", '#show: fmind-diagram.with({pal_bare})\n#diagram-container[#flow-arrow(step: 1, caption: "Go")]\n'),
+    ):
+        default_src = tmp_path / f"{kind}-default.typ"
+        neutral_src = tmp_path / f"{kind}-neutral.typ"
+        custom_src = tmp_path / f"{kind}-custom.typ"
+        default_src.write_text('#import "@local/fmind:0.1.0": *\n' + body.format(pal="", pal_bare=""), encoding="utf-8")
+        neutral_src.write_text(
+            '#import "@local/fmind:0.1.0": *\n'
+            + body.format(pal=', palette: "neutral"', pal_bare='palette: "neutral"'),
+            encoding="utf-8",
+        )
+        custom_src.write_text(
+            '#import "@local/fmind:0.1.0": *\n'
+            + body.format(
+                pal=', palette: (primary: rgb("#007dbc"), selection: rgb("#e0f2fe"))',
+                pal_bare='palette: (primary: rgb("#007dbc"), selection: rgb("#e0f2fe"))',
+            ),
+            encoding="utf-8",
+        )
+        svgs: list[str] = []
+        for src in (default_src, neutral_src, custom_src):
+            svg_out = src.with_suffix(".svg")
+            res = subprocess.run(
+                [str(typst), "compile", *pkg_args, "--root", str(tmp_path), "--format", "svg", str(src), str(svg_out)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            assert res.returncode == 0, f"{src.name}: {res.stderr}"
+            svgs.append(svg_out.read_text(encoding="utf-8").lower())
+        assert svgs[0] != svgs[1]
+        assert svgs[1] != svgs[2]
+        assert "#174ea6" in svgs[0]
+        assert "#1f2937" in svgs[1]
+        assert "#174ea6" not in svgs[1]
+        assert "#007dbc" in svgs[2]
+        assert "#174ea6" not in svgs[2]
+
+    # pptx_builder keeps Fmind blue/Google Sans only for Fmind theme; client names stay neutral.
+    assert b"174EA6" in mod.pptx_builder._theme_xml("Fmind")
+    client_theme = mod.pptx_builder._theme_xml("ClientCorp")
+    assert b"174EA6" not in client_theme
+    assert b"Google Sans" not in client_theme
+    assert b"ClientCorp" in client_theme

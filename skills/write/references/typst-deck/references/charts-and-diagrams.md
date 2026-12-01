@@ -5,12 +5,12 @@ Pure-Typst graphics compile to 2x Retina PNG (`--ppi 192`) or vector SVG without
 ## Reusable Slide & Brand Card Helpers (`@local/fmind:0.1.0`)
 
 - **`tonal-card(label, value, detail, role: "selection")`** and **`step-tile(num, title, detail, role: "panel")`**: default borderless soft-pastel cards (`#CEEAD6`, `#D2E3FC`, `#F1F3F4`) for calm visual slides.
-- **`brand-card(width: 640pt, margin: 16pt, fill: colors.canvas)`**: page show-rule wrapper for standalone visual cards and figures so `width: 100%` and `1fr` never collapse to `0pt` on `width: auto` pages (start from [figure-card.typ](../templates/figure-card.typ); pass `width: 440pt` for Google Docs).
+- **`brand-card(width: 640pt, margin: 16pt, fill: auto, palette: none)`**: page show-rule wrapper for standalone visual cards and figures so `width: 100%` and `1fr` never collapse to `0pt` on `width: auto` pages (start from [figure-card.typ](../templates/figure-card.typ); pass `width: 440pt` for Google Docs; read active tokens inside `context` via `active-palette()`).
 - **`hl(body, role: "warning-surface")`**: soft rounded highlight pill (`#FEEFC3`, `"selection"`, or `"success-surface"`) replacing prose backticks on metrics and asks.
 - **`speaker-note(note)`**: attaches per-slide speaker notes (`str`) compiled invisibly and extracted via `typst eval` for `.pptx` and Google Slides.
-- **`split-cards(...)`**, **`card(...)`**, **`callout(...)`**, **`kpi-card(...)`**: calm semantic surfaces obeying `DESIGN.md` light contrast.
-- **`bar-panel(title, subtitle, rows)`**, **`stacked-bar-row`**, **`broken-bar-row`**: comparative horizontal charts respecting `DESIGN.md` palette order. Size `right-width` wide enough (around 110 to 220 pt) so values stay single-line; use `broken: true` for outliers.
-- **`step-card(num, title, desc)` + `flow-arrow(...)`**: accepts either positional `#flow-arrow("Signal")` or named `#flow-arrow(step: 1, caption: "clone", length: 34pt, dir: ltr)` (`dir: ltr | rtl | ttb | btt`).
+- **`split-cards(...)`**, **`card(...)`**, **`callout(...)`**: calm semantic surfaces obeying active palette contrast (override `palette: "neutral"` or a custom dict on `fmind-deck`, `fmind-brief`, `fmind-diagram`, or `brand-card` for customer work).
+- **`bar-panel(title, subtitle, rows)`**, **`stacked-bar-row`**, **`broken-bar-row`**: comparative horizontal charts respecting active palette order (pass semantic role strings like `"primary"`, `"muted"`, `"warning"` or explicit `rgb(...)`). Size `right-width` wide enough (around 110 to 220 pt) so values stay single-line; use `broken: true` for outliers.
+- **`step-tile(num, title, detail)` + `flow-arrow(...)`**: palette-aware `#flow-arrow(step: 1, caption: "clone", length: 34pt, dir: ltr)` (`dir: ltr | rtl | ttb | btt`).
 
 ## Standalone Branded Images (`render` & `figures/*.typ`)
 

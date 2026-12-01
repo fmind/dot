@@ -5,17 +5,17 @@
 
 #stack(
   spacing: 12pt,
-  text(
+  context text(
     size: 18pt,
     weight: "bold",
-    fill: colors.primary,
+    fill: active-palette().primary,
     [Batch ingestion cost drops #hl(role: "success-surface")[38%] after consolidation],
   ),
   grid(
     columns: (1fr, 1fr),
     column-gutter: 12pt,
-    kpi-card("$68k", "Annual spend", "Down from $110k baseline", role: "success"),
-    kpi-card("42 ms", "P95 latency", "Verified across 10k requests", role: "primary"),
+    tonal-card("Annual spend", "$68k", "Down from $110k baseline", role: "success", height: auto),
+    tonal-card("P95 latency", "42 ms", "Verified across 10k requests", role: "primary", height: auto),
   ),
   callout(role: "selection", title: "Next step:")[Approve vendor cutover before Thursday 17:00 CET.],
 )

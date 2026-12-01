@@ -39,9 +39,9 @@
     "Response time",
     "Lower is better",
     (
-      broken-bar-row("Provider B", 32, colors.primary, "42 ms", right-width: 110pt),
-      broken-bar-row("Provider A", 74, colors.muted, "96 ms", right-width: 110pt),
-      broken-bar-row("Provider C", 96, colors.warning, "410 ms", broken: true, right-width: 110pt),
+      broken-bar-row("Provider B", 32, "primary", "42 ms", right-width: 110pt),
+      broken-bar-row("Provider A", 74, "muted", "96 ms", right-width: 110pt),
+      broken-bar-row("Provider C", 96, "warning", "410 ms", broken: true, right-width: 110pt),
     ),
   )
 ]
