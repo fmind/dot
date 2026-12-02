@@ -1,7 +1,0 @@
-# Docs: https://vale.sh/docs/topics/styles/
-extends: occurrence
-message: "Keep prose paragraphs airy (<= 45 words, 1 to 2 sentences); split or use bullets."
-level: warning
-scope: paragraph
-max: 45
-token: "[\\p{L}\\p{N}]+(?:['’.-][\\p{L}\\p{N}]+)*"

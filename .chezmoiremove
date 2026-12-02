@@ -1,5 +1,13 @@
 # Retired targets: delete each entry once every machine has applied the release that retired it.
 .agents/supagents/_reviewer_pro.md
+.config/vale/styles/Fmind/InternalPlumbing.yml
+.config/vale/styles/Fmind/ParagraphLength.yml
+.config/vale/styles/Fmind/ProseBackticks.yml
+.config/vale/styles/Fmind/SentenceLength.yml
+.config/vale/styles/Fmind/SlopStyle.yml
+.config/vale/styles/Fmind/SlopWords.yml
+.config/vale/styles/Fmind/Wordiness.yml
+.config/vale/styles/config/scripts/ProseBackticks.tengo
 {{- range list "agents" "analytics" "api" "architecture" "cicd" "cli" "completeness" "compliance" "containers" "data" "docs" "finops" "frontend" "mlops" "proposal" "python" "shell" "simplicity" "skill" "spec" "sre" "supagent" "terraform" "test" }}
 {{ printf ".agents/supagents/fmind-review-%s.md" . }}
 {{ printf ".gemini/config/agents/fmind-review-%s.md" . }}

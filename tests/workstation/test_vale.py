@@ -1,4 +1,4 @@
-"""Validate Vale anti-slop prose rules and repository starter templates."""
+"""Validate mechanical Vale prose rules and repository starter templates."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _run_vale(vale: Path, config: Path, *targets: Path, cwd: Path | None = None)
     )
 
 
-def test_vale_catches_ai_slop_and_handles_commonmark_edge_cases(tmp_path: Path) -> None:
+def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path) -> None:
     vale = native_binary("vale")
     if vale is None:
         if os.environ.get("CI"):
@@ -38,33 +38,23 @@ def test_vale_catches_ai_slop_and_handles_commonmark_edge_cases(tmp_path: Path) 
         pytest.skip("Vale binary is required for live prose-rule verification")
 
     config = ROOT / "dot_config/vale/dot_vale.ini"
-    slop = tmp_path / "slop.md"
-    slop.write_text(
-        "In today\u2019s fast-paced landscape, we delve into a seamless rollout — a game-changer.\n\n"
-        "Il convient de noter qu'on doit utiliser cette méthode afin de pouvoir avancer.\n\n"
-        + (" ".join(["word"] * 50))
-        + ".\n\n"
-        "Avoid `one` backtick in executive prose.\n\n"
-        "Merge PR #42 and avoid ClickOps during rollout.\n\n"
-        "<code>\u0130</code>`one` still trips prose backticks.\n\n"
-        "- top item\n    - nested item with `one` backtick.\n\n"
-        "🟢 Status emoji in stakeholder prose.\n\n"
-        "🚀 Launch emoji also fails.\n\n"
-        "Stray pipe A | B with `flag` still trips prose backticks.\n",
+    bad = tmp_path / "bad.md"
+    bad.write_text(
+        "Shipped today — ready for review.\n\n🟢 Status emoji in stakeholder prose.\n\n🚀 Launch emoji also fails.\n",
         encoding="utf-8",
     )
-    slop_readme = tmp_path / "README.md"
-    slop_readme.write_text("Unleash the power of this tool after PR #42.\n", encoding="utf-8")
-    slop_identity = tmp_path / "IDENTITY.md"
-    slop_identity.write_text("Keep `sameAs` clean, never delve into buzzwords — ok.\n", encoding="utf-8")
+    bad_readme = tmp_path / "README.md"
+    bad_readme.write_text("Fast CLI 🚀 for daily work.\n", encoding="utf-8")
+    bad_identity = tmp_path / "IDENTITY.md"
+    bad_identity.write_text("Keep copy clean — ok.\n", encoding="utf-8")
     bad_html = tmp_path / "bad.html"
     bad_html.write_text(
         "<p>Update &mdash; ready now.</p>\n<table><tr><td>Bad — text</td></tr></table>\n", encoding="utf-8"
     )
     bad_htm = tmp_path / "bad.htm"
-    bad_htm.write_text("<p>Delve into the release notes.</p>\n", encoding="utf-8")
+    bad_htm.write_text("<p>Status ✅ ready.</p>\n", encoding="utf-8")
     bad_typ = tmp_path / "bad.typ"
-    bad_typ.write_text("= Delve into this rollout\nFast — seamless launch.\n", encoding="utf-8")
+    bad_typ.write_text("= Launch\nFast — clean launch 🚀.\n", encoding="utf-8")
 
     bad_agents = tmp_path / ".agents" / "AGENTS.md"
     bad_agents.parent.mkdir(parents=True, exist_ok=True)
@@ -74,101 +64,56 @@ def test_vale_catches_ai_slop_and_handles_commonmark_edge_cases(tmp_path: Path) 
     bad_supagent.write_text("Flag defects — never em dashes.\n", encoding="utf-8")
 
     blocking_run = _run_vale(
-        vale, config, slop, slop_readme, slop_identity, bad_html, bad_htm, bad_typ, bad_agents, bad_supagent
+        vale, config, bad, bad_readme, bad_identity, bad_html, bad_htm, bad_typ, bad_agents, bad_supagent
     )
     assert blocking_run.returncode == 1, blocking_run.stdout + blocking_run.stderr
     blocking = json.loads(blocking_run.stdout)
-    slop_by_check = {(item["Line"], item["Check"]): item["Severity"] for item in blocking[str(slop)]}
-    assert slop_by_check == {
-        (1, "Fmind.SlopWords"): "error",
-        (1, "Fmind.SlopStyle"): "warning",
+    bad_by_check = {(item["Line"], item["Check"]): item["Severity"] for item in blocking[str(bad)]}
+    assert bad_by_check == {
         (1, "Fmind.EmDash"): "error",
-        (3, "Fmind.SlopWords"): "error",
-        (3, "Fmind.Wordiness"): "warning",
-        (5, "Fmind.ParagraphLength"): "warning",
-        (5, "Fmind.SentenceLength"): "warning",
-        (7, "Fmind.ProseBackticks"): "error",
-        (9, "Fmind.InternalPlumbing"): "error",
-        (11, "Fmind.ProseBackticks"): "error",
-        (14, "Fmind.ProseBackticks"): "error",
-        (16, "Fmind.StatusEmoji"): "error",
-        (18, "Fmind.StatusEmoji"): "error",
-        (20, "Fmind.ProseBackticks"): "error",
+        (3, "Fmind.StatusEmoji"): "error",
+        (5, "Fmind.StatusEmoji"): "error",
     }
-    assert [(i["Check"], i["Severity"]) for i in blocking[str(slop_readme)]] == [("Fmind.SlopWords", "error")]
-    assert {(i["Check"], i["Severity"]) for i in blocking[str(slop_identity)]} == {
-        ("Fmind.SlopWords", "error"),
-        ("Fmind.EmDash", "error"),
-    }
+    assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_readme)]] == [("Fmind.StatusEmoji", "error")]
+    assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_identity)]] == [("Fmind.EmDash", "error")]
     assert [(i["Line"], i["Check"], i["Severity"]) for i in blocking[str(bad_html)]] == [
         (1, "Fmind.EmDash", "error"),
         (2, "Fmind.EmDash", "error"),
     ]
-    assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_htm)]] == [("Fmind.SlopWords", "error")]
+    assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_htm)]] == [("Fmind.StatusEmoji", "error")]
     assert {(i["Check"], i["Severity"]) for i in blocking[str(bad_typ)]} == {
-        ("Fmind.SlopWords", "error"),
         ("Fmind.EmDash", "error"),
-        ("Fmind.SlopStyle", "warning"),
+        ("Fmind.StatusEmoji", "error"),
     }
     assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_agents)]] == [("Fmind.EmDash", "error")]
     assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_supagent)]] == [("Fmind.EmDash", "error")]
 
     advisory = tmp_path / "advisory.md"
-    advisory.write_text(
-        "We leverage seamless cutting-edge synergy in order to utilize failover; a testament to tests.\n\n"
-        "Dans le cadre de ce suivi, on a daily basis, il convient de souligner un point clair.\n\n"
-        "Owner · Date · Status.\n\n" + (" ".join(["mot"] * 32)) + ". " + (" ".join(["mot"] * 20)) + ".\n",
-        encoding="utf-8",
-    )
+    advisory.write_text("Owner · Date · Status.\n", encoding="utf-8")
     advisory_run = _run_vale(vale, config, advisory)
     assert advisory_run.returncode == 0, advisory_run.stdout + advisory_run.stderr
     assert {(i["Check"], i["Severity"]) for i in json.loads(advisory_run.stdout)[str(advisory)]} == {
-        ("Fmind.SlopStyle", "warning"),
-        ("Fmind.Wordiness", "warning"),
         ("Fmind.MiddotStrip", "warning"),
-        ("Fmind.SentenceLength", "warning"),
-        ("Fmind.ParagraphLength", "warning"),
     }
 
     clean_files = {
         tmp_path / "clean.md": (
-            '---\ndescription: "Flags `--one`, `--two`, and `--three` in YAML frontmatter."\n---\n\n'
-            "<!-- Single-line note with `one`, `two`, and `three` ignored. -->\n\n"
-            "<!--\n  Multi-line note with `one`, `two`, and `three` ignored.\n-->\n\n"
             "**Batch imports are healthy again: approve PR 418 before 17:00 UTC.**\n\n"
-            "We deploy Unleash for feature flags, debug Go binaries with Delve, differentiate with respect to weights, "
-            "and track CPU utilization.\n\n"
-            "Peak memory stays below our 8 GB limit.\n\n"
-            "Escaped \\`one\\` and <code>`a`</code> pass cleanly.\n\n"
-            "    indented `code` block `with` three `backticks` here\n\n"
-            "Col A | Col B\n--- | ---\n`a` | `b` and `c`\n\n"
             "| Metric | Value |\n| --- | --- |\n| Latency | — |\n\n"
-            "L'équipe d'ingénierie valide l'architecture aujourd'hui. "  # typos: ignore-line
-            "Elle contrôle l'état du service et met à jour l'outil demain.\n\n" + (" ".join(["don't"] * 21)) + ".\n\n"
-            "> ```bash\n> echo `one` and `two` and `three`\n> ```\n\n"
-            "````markdown\n```bash\nChecked `one` and `two` and `three` inside nested fence.\n```\n````\n\n"
-            "```markdown\n    ```\nStill inside fence with `one`, `two`, and `three`.\n```\n"
+            "L'équipe d'ingénierie valide l'architecture aujourd'hui.\n"  # typos: ignore-line
         ),
-        tmp_path / "toml_frontmatter.md": '+++\ntitle = "Use `a`, `b`, and `c`"\n+++\n\nClean body.\n',
-        tmp_path / "sub" / "README.md": "Run `one`, `two`, and `three` in terminal.\n",
-        tmp_path / "docs" / "guide.md": "Pass `--one`, `--two`, and `--three` to the CLI.\n",
-        tmp_path / "notes.txt": "Run `a`, `b`, and `c`.\n",
-        tmp_path / "component.mdx": "export const msg = `${a}` + `${b}` + `${c}`;\n\nClean copy.\n",
-        tmp_path / "AGENTS.md": "Use `one`, `two`, and `three`. Keep diffs small.\n",
-        tmp_path / "GEMINI.md": "Use `one`, `two`, and `three` — keep diffs small.\n",
-        tmp_path / ".gemini" / "rules.md": "Use `one`, `two`, and `three` — keep diffs small.\n",
-        tmp_path / "copilot-instructions.md": "Use `one`, `two`, and `three` — keep diffs small.\n",
-        tmp_path / "skills" / "demo" / "SKILL.md": "Use `one`, `two`, and `three` — keep diffs small.\n",
-        tmp_path
-        / ".venv"
-        / "lib"
-        / "pkg"
-        / "LICENSE.txt": "Granted for the purpose of testing — delve into nothing.\n",
-        tmp_path / "node_modules" / "pkg" / "README.md": "Unleash the power of this dependency.\n",
+        tmp_path / "sub" / "README.md": "Owner · Date · Status.\n",
+        tmp_path / "docs" / "guide.md": "Owner · Date · Status.\n",
+        tmp_path / "AGENTS.md": "Keep diffs small.\n",
+        tmp_path / "GEMINI.md": "Use separate sentences — keep diffs small.\n",
+        tmp_path / ".gemini" / "rules.md": "Use separate sentences — keep diffs small.\n",
+        tmp_path / "copilot-instructions.md": "Use separate sentences — keep diffs small.\n",
+        tmp_path / "skills" / "demo" / "SKILL.md": "Use separate sentences — keep diffs small.\n",
+        tmp_path / ".venv" / "lib" / "pkg" / "LICENSE.txt": "Granted — test 🚀.\n",
+        tmp_path / "node_modules" / "pkg" / "README.md": "Shipped — test 🚀.\n",
         tmp_path / "page.html": (
             "<!doctype html><p>Clean outcome.</p><code>&mdash;</code>"
-            "<table><tr><td>Latency</td><td>—</td><td>&mdash;</td></tr></table>"
-            "<script>const s = `${a}` + `${b}` + `${c}`;</script>\n"
+            "<table><tr><td>Latency</td><td>—</td><td>&mdash;</td></tr></table>\n"
         ),
     }
     for path, content in clean_files.items():
@@ -224,10 +169,9 @@ def test_vale_accepts_external_starter_markdown_templates() -> None:
     assert abs_findings.get(str(abs_compiled), []) == [], (
         f"expected Fmind=NO for compiled agent: {abs_findings.get(str(abs_compiled))}"
     )
-    suppressed = {"Fmind.EmDash", "Fmind.ParagraphLength", "Fmind.SentenceLength"}
     for skill_path in abs_skills:
         skill_items = abs_findings.get(str(skill_path), [])
-        leaked = [i for i in skill_items if i["Severity"] == "error" or i["Check"] in suppressed]
+        leaked = [i for i in skill_items if i["Severity"] == "error" or i["Check"] == "Fmind.EmDash"]
         assert leaked == [], f"unexpected Vale alerts on {skill_path.relative_to(ROOT)}: {leaked}"
 
 
@@ -247,11 +191,11 @@ def test_repo_vale_config_still_enforces_em_dash_on_relocated_starter_templates(
         )
     )
     (tmp_path / ".vale.ini").write_text(cfg, encoding="utf-8")
-    for rel, expect_extra in (
-        ("skills/docs/references/repository/templates/README.md", False),
+    for rel, expect_emoji in (
+        ("skills/docs/references/repository/templates/README.md", True),
         ("skills/docs/references/site/templates/index.md", True),
-        ("skills/draft/templates/wireframe-doc.typ", False),
-        ("skills/write/references/typst-deck/templates/deck.typ", False),
+        ("skills/draft/templates/wireframe-doc.typ", True),
+        ("skills/write/references/typst-deck/templates/deck.typ", True),
         ("skills/humanize/SKILL.md", False),
         ("skills/draft/SKILL.md", False),
         ("skills/write/SKILL.md", False),
@@ -261,14 +205,12 @@ def test_repo_vale_config_still_enforces_em_dash_on_relocated_starter_templates(
         probe = tmp_path / rel
         probe.parent.mkdir(parents=True, exist_ok=True)
         probe.write_text(
-            "This starter has an em dash — which must fail.\n\nAvoid `one` backtick after PR #42.\n",
+            "This starter has an em dash — which must fail. Ready 🚀.\n",
             encoding="utf-8",
         )
         res = _run_vale(vale, tmp_path / ".vale.ini", probe, cwd=tmp_path)
         assert res.returncode == 1, f"{rel}: expected Vale failure, got rc=0"
         checks = {item["Check"] for items in json.loads(res.stdout).values() for item in items}
         assert "Fmind.EmDash" in checks
-        if expect_extra:
-            assert {"Fmind.ProseBackticks", "Fmind.InternalPlumbing"} <= checks
-        elif rel.endswith(".typ"):
-            assert "Fmind.InternalPlumbing" in checks
+        if expect_emoji:
+            assert "Fmind.StatusEmoji" in checks

@@ -658,21 +658,20 @@ def test_cli_vale_blocks_errors_and_surfaces_advisory_warnings(
     vale_ini.chmod(0o600)
 
     slop_html = tmp_path / "slop.html"
-    slop_html.write_text("<p>We delve into updates &mdash; ready now.</p>", encoding="utf-8")
+    slop_html.write_text("<p>Ready now &mdash; ship it 🚀.</p>", encoding="utf-8")
     monkeypatch.setattr(mod, "_run_gws", lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("gws called")))
     assert mod.main([str(slop_html), "--to", "alice@example.com", "--subject", "Update", "--dry-run"]) == 1
     err = capsys.readouterr().err
-    assert "Fmind.SlopWords" in err
     assert "Fmind.EmDash" in err
+    assert "Fmind.StatusEmoji" in err
 
     warn_html = tmp_path / "warn.html"
-    warn_html.write_text("<p>We leverage seamless failover in order to stay online.</p>", encoding="utf-8")
+    warn_html.write_text("<p>Owner · Date · Status.</p>", encoding="utf-8")
     monkeypatch.setattr(mod, "resolve_send_as", lambda *_a, **_kw: SAMPLE_SEND_AS)
     assert mod.main([str(warn_html), "--to", "alice@example.com", "--subject", "Update", "--dry-run"]) == 0
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
-    assert any("Fmind.SlopStyle" in item for item in payload["proseWarnings"])
-    assert any("Fmind.Wordiness" in item for item in payload["proseWarnings"])
+    assert any("Fmind.MiddotStrip" in item for item in payload["proseWarnings"])
     assert "draft_email warning:" in captured.err
 
 

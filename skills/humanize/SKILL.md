@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/humanize
   created: "2026-08-20"
-  updated: "2026-11-29"
+  updated: "2026-12-02"
 ---
 
 # Humanize
@@ -16,7 +16,7 @@ Single source of truth for human-facing voice, simplicity, and visual restraint.
 
 ## Align First & Offer Variants
 
-Before drafting a big deliverable or sensitive message, ask 2 to 4 brief questions when unclear: what readers already know, exact decision sought, provable facts vs estimates to measure, and language/register (`tu`/`vous` in French). If tone or framing is uncertain, offer 2 to 3 short slice variants or [calibrate](../calibrate/SKILL.md) first.
+Default new docs to a light **Working Draft** unless formal or external delivery is requested. Before generating any Google Doc, Sheet, or Deck, share a 10-line outline (mode, sections/tabs/columns, length cap, and out-of-scope items) and confirm what readers know, exact decision sought, provable facts vs estimates, and language/register (`tu`/`vous` in French). If tone or framing is uncertain, offer 2 to 3 short slice variants or [calibrate](../calibrate/SKILL.md) first.
 
 ## Core Rules
 
@@ -24,7 +24,7 @@ Before drafting a big deliverable or sensitive message, ask 2 to 4 brief questio
 1. **Select, never dump, and prove every metric**: pick 2 to 3 key points and 1 to 3 baseline-anchored numbers with bold scan leads. Never invent unprovable metrics, even `[DRAFT]`; use Today/After contrast cards, qualitative tables, or a bounded pilot measurement plan instead.
 1. **Keep pages airy and authentic**: use 1 to 2 sentence paragraphs (`<= 45` words, sentences `<= 30` words) with blank lines, sentence breaks inside multi-sentence cards (switch to tables at `5+` items), and 1 to 2 `~/.agents/DESIGN.md` accents. Avoid prose walls, `<= 9pt` cards, emojis (anywhere, including Chat), em dashes, middot strips, AI clichés, fake emotional warmth, and prompt/tool/variant leaks ([leak table](references/examples.md#out-of-place-and-prompt-leak-examples-all-surfaces)).
 1. **Separate technical detail selectively**: keep non-dev stakeholder prose free of inline backticks (reserve monospace in technical docs for literal commands, flags, or paths); move flags, paths, or raw IDs into a bottom **Technical details** table only when multi-field scanning helps (skip forced README tables, 3-fact emails, and exec dashboard tables).
-1. **Link people to real sources**: close executive briefs with live-verified external sources (advisories, standards, CERTs) and put public context in slide speaker notes. In peer threads and PR reviews, link clickable human names to code, tools, or docs rather than bare `path:line`, bare URLs, or `"here"` anchors; never invent URLs.
+1. **Link people to real sources**: include sources by medium (`Sources` tab on multi-tab `.gdoc` or closing `Sources` panel on 1 to 2 page briefs, speaker notes on slides, `Sources` tab on Sheets, or `Annex` fallback). Link products, repos, consoles, docs, and advisories on first mention using human names (never bare `path:line`, bare URLs, `"here"`, or guessed URLs), and add a muted italic `(source: [Label](url))` on factual claims not already linked in that sentence.
 
 ## Channel Examples & Primitives
 

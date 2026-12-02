@@ -302,8 +302,8 @@ description = "Check first-party Typst formatting (typstyle)"
 run = "typstyle -l 120 --line-ending lf --check {{vars.typst_files}}"
 
 [tasks."check:vale"]
-description = "Check external documentation and templates for AI slop errors (vale; warnings stay advisory)"
-# Fail on Vale errors (exit 1) only; SlopStyle/Wordiness/length warnings print as advisory output.
+description = "Check external documentation and templates for mechanical prose errors (vale; warnings stay advisory)"
+# Fail on Vale errors (exit 1) only; MiddotStrip warnings print as advisory output.
 run = "vale --no-global --config .vale.ini --output=line --glob='!*.py' AGENTS.md dot_agents/AGENTS.md README.md dot_agents/supagents/ skills/calibrate/ skills/humanize/ skills/draft/ skills/write/ skills/proposal/ skills/docs/ skills/diagrams-as-code/ skills/skillify/ skills/subagent/ skills/github/templates/SECURITY.md skills/infra-as-code/templates/README.md"
 
 [tasks."check:completions"]
