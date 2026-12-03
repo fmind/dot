@@ -55,6 +55,7 @@ def test_theme_externals_are_pinned_to_one_commit_with_checksums(tmp_path: Path)
         ".config/nvim/colors/fmind.lua",
         ".config/git/theme.gitconfig",
         ".config/git/colors.gitconfig",
+        ".pi/agent/themes/fmind.json",
     } <= set(themes)
     revisions = {re.findall(r"fmind/theme/([0-9a-f]{40})/", entry["url"])[0] for entry in themes.values()}
     assert len(revisions) == 1

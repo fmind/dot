@@ -1,0 +1,22 @@
+# chezmoi:modify-template
+{{- /* Docs: https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/keybindings.md
+       Add Zellij-safe aliases matching agy (Alt+E, Alt+O, Alt+T) and avoiding Zellij's Ctrl+G/O/P/T
+       and Alt+Up defaults, plus bind Pi's session tree/fork/resume/new and half-page scroll actions. */ -}}
+{{- $managed := fromJson `
+{
+  "$schema": "https://pi.dev/schemas/keybindings.schema.json",
+  "app.editor.external": ["alt+e", "ctrl+g"],
+  "app.message.dequeue": ["alt+u", "alt+up"],
+  "app.model.cycleBackward": ["alt+shift+c", "shift+ctrl+p"],
+  "app.model.cycleForward": ["alt+c", "ctrl+p"],
+  "app.session.fork": ["alt+shift+f"],
+  "app.session.new": ["alt+shift+n"],
+  "app.session.resume": ["alt+shift+r"],
+  "app.session.tree": ["alt+shift+t"],
+  "app.thinking.toggle": ["alt+t", "ctrl+t"],
+  "app.tools.expand": ["alt+o", "ctrl+o"],
+  "tui.altScreen.halfPageDown": ["shift+down"],
+  "tui.altScreen.halfPageUp": ["shift+up"]
+}
+` -}}
+{{- includeTemplate "config-merge.tmpl" (dict "stdin" .chezmoi.stdin "managed" $managed) -}}

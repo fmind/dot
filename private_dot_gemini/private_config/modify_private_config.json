@@ -31,11 +31,7 @@
 {{- $allow := list -}}
 {{- if and (hasKey $grantsMap "allow") (ne (get $grantsMap "allow") nil) }}{{ $allow = get $grantsMap "allow" }}{{ end -}}
 {{- if not (kindIs "slice" $allow) }}{{ fail "globalPermissionGrants.allow must be an array" }}{{ end -}}
-{{- $deny := list -}}
-{{- if and (hasKey $grantsMap "deny") (ne (get $grantsMap "deny") nil) }}{{ $deny = get $grantsMap "deny" }}{{ end -}}
-{{- if not (kindIs "slice" $deny) }}{{ fail "globalPermissionGrants.deny must be an array" }}{{ end -}}
-{{- /* Full autonomy for remote sessions paired with managed secret and metadata-SSRF denies (agy-secret-denies.tmpl). */ -}}
+{{- /* Full autonomy for remote sessions. */ -}}
 {{- $grants := list "read_file(*)" "write_file(*)" "command(*)" "read_url(*)" "execute_url(*)" "mcp(*)" -}}
-{{- $managedDeny := fromJson (includeTemplate "agy-secret-denies.tmpl" .) -}}
-{{- $_ := set (get $managed "userSettings") "globalPermissionGrants" (dict "allow" (concat $allow $grants | uniq) "deny" (concat $deny $managedDeny | uniq)) -}}
+{{- $_ := set (get $managed "userSettings") "globalPermissionGrants" (dict "allow" (concat $allow $grants | uniq)) -}}
 {{- includeTemplate "config-merge.tmpl" (dict "stdin" .chezmoi.stdin "defaults" $defaults "managed" $managed) -}}

@@ -10,7 +10,9 @@ from fmind_dot.errors import DotError
 from fmind_dot.process import CommandResult
 from fmind_dot.trust import (
     agy_installed,
+    copilot_installed,
     github_owner,
+    pi_installed,
     register_agy_projects,
     run_trust,
     trust_folders,
@@ -21,12 +23,15 @@ from tests.fakes import ScriptedRunner, buf, make_state
 def _harness_home(home: Path) -> None:
     (home / ".gemini/antigravity-cli").mkdir(parents=True)
     (home / ".gemini/antigravity-cli/settings.json").write_text(json.dumps({"editorMode": "vim"}))
+    (home / ".copilot").mkdir(parents=True)
+    (home / ".copilot/config.json").write_text("// Copilot CLI config\n" + json.dumps({"account": "kept"}))
+    (home / ".pi/agent").mkdir(parents=True)
     for p in home.rglob("*"):
         if p.is_file():
             p.chmod(0o600)
 
 
-def test_trust_folders_agy_and_idempotency(tmp_path: Path) -> None:
+def test_trust_folders_agy_pi_and_idempotency(tmp_path: Path) -> None:
     _harness_home(tmp_path)
     repo, notes = tmp_path / "work/repo", tmp_path / "work/notes"
     (repo / ".git").mkdir(parents=True)
@@ -41,6 +46,17 @@ def test_trust_folders_agy_and_idempotency(tmp_path: Path) -> None:
         str(notes),
     ]
     assert (tmp_path / ".gemini/antigravity-cli/settings.json").stat().st_mode & 0o777 == 0o600
+    copilot_cfg = tmp_path / ".copilot/config.json"
+    raw_copilot = copilot_cfg.read_text()
+    assert raw_copilot.startswith("// Copilot CLI config\n")
+    assert json.loads(raw_copilot.split("\n", 1)[1]) == {
+        "account": "kept",
+        "trustedFolders": [str(repo), str(notes)],
+    }
+    assert copilot_cfg.stat().st_mode & 0o777 == 0o600
+    pi_trust = tmp_path / ".pi/agent/trust.json"
+    assert json.loads(pi_trust.read_text()) == {str(notes): True, str(repo): True}
+    assert pi_trust.stat().st_mode & 0o777 == 0o600
 
 
 def test_register_agy_projects(tmp_path: Path) -> None:
@@ -148,6 +164,16 @@ def test_run_trust_explicit_all_and_empty_state(tmp_path: Path, monkeypatch: pyt
     assert str(ws) not in agy["trustedWorkspaces"]
     assert str(owned) in agy["trustedWorkspaces"]
     assert str(foreign) not in agy["trustedWorkspaces"]
+    copilot_text = (home / ".copilot/config.json").read_text()
+    copilot_cfg = json.loads(copilot_text.split("\n", 1)[1])
+    assert str(ws) not in copilot_cfg["trustedFolders"]
+    assert str(owned) in copilot_cfg["trustedFolders"]
+    assert str(foreign) not in copilot_cfg["trustedFolders"]
+    pi_trust = json.loads((home / ".pi/agent/trust.json").read_text())
+    assert str(ws) not in pi_trust
+    assert pi_trust[str(owned)] is True
+    assert str(foreign) not in pi_trust
+    assert f"+ {owned}: trusted in agy, copilot, pi" in out
 
     st2 = make_state(runner, cfg)
     run_trust(st2, ["all"])
@@ -171,6 +197,24 @@ def test_trust_rejects_home_ancestors_symlinks_and_corrupt_json(
     with pytest.raises(DotError, match="refusing symlinked"):
         agy_installed(home)
     (home / ".gemini").unlink()
+
+    (home / ".copilot").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(DotError, match="refusing symlinked"):
+        copilot_installed(home)
+    (home / ".copilot").unlink()
+
+    (home / ".pi").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(DotError, match="refusing symlinked"):
+        pi_installed(home)
+    (home / ".pi").unlink()
+
+    pi_dir = home / ".pi/agent"
+    pi_dir.mkdir(parents=True)
+    pi_trust = pi_dir / "trust.json"
+    pi_trust.write_text('{"/repo": "yes"}')
+    with pytest.raises(DotError, match="must map paths to booleans"):
+        trust_folders([tmp_path], home=home)
+    pi_trust.unlink()
 
     agy_dir = home / ".gemini/antigravity-cli"
     agy_dir.mkdir(parents=True)

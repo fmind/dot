@@ -2,10 +2,11 @@
 
 Where managed hosts load the persona, global skills (`~/.agents/skills`), and workspace skills, plus their read-only check:
 
-| Host        | Persona                                                 | Global skills                                                                          | Workspace skills                                        | Read-only listing                                      |
-| ----------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------ |
-| Antigravity | `~/.gemini/{AGENTS,GEMINI}.md` (or `~/.gemini/config/`) | `~/.agents/skills` (native `1.5.16+`) & `~/.gemini/config/skills` → `~/.agents/skills` | `.agents/skills` (walks up to repo root)                | `/skills` in-session (`/skills reload` refreshes)      |
-| Copilot     | `~/.copilot/copilot-instructions.md`                    | `~/.copilot/skills` or `~/.agents/skills`                                              | `.github/skills`, `.agents/skills`, or `.claude/skills` | `copilot skill list --json`; `instruction list --json` |
+| Host        | Persona                                                      | Global skills                                                                          | Workspace skills                                         | Read-only listing                                      |
+| ----------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------ |
+| Antigravity | `~/.gemini/{AGENTS,GEMINI}.md` (or `~/.gemini/config/`)      | `~/.agents/skills` (native `1.5.16+`) & `~/.gemini/config/skills` → `~/.agents/skills` | `.agents/skills` (walks up to repo root)                 | `/skills` in-session (`/skills reload` refreshes)      |
+| Copilot     | `~/.copilot/copilot-instructions.md`                         | `~/.copilot/skills` or `~/.agents/skills`                                              | `.github/skills`, `.agents/skills`, or `.claude/skills`  | `copilot skill list --json`; `instruction list --json` |
+| Pi          | `~/.pi/agent/AGENTS.md` (symlinked to `~/.agents/AGENTS.md`) | `~/.agents/skills` (native) or `~/.pi/agent/skills`                                    | `.agents/skills` (walks up to repo root) or `.pi/skills` | `/skill:` autocomplete; `pi config`                    |
 
 ## Reading the output
 

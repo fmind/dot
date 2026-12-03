@@ -14,7 +14,7 @@ dot doctor --json
 dot doctor --headroom
 ```
 
-`dot doctor` emits `dot.diagnostics/v1` across secret file modes (`~/.config/chezmoi/key.txt`, `~/.ssh/id_ed25519_signing`), Docker, disk headroom, core CLI tools, installation freshness, and agent harnesses (persona, skills, reviewers, and multi-tenant `agy` `skills.json`/`plugins.json`/`agents.json`/`rules.json`/`hooks.json` isolation).
+`dot doctor` emits `dot.diagnostics/v1` across secret file modes (`~/.config/chezmoi/key.txt`, `~/.ssh/id_ed25519_signing`, plus optional `~/.private.fish` and `~/.pi/agent/{auth,mcp-auth}.json`), Docker, disk headroom, core CLI tools, installation freshness, and agent harnesses (persona, skills, reviewers, and multi-tenant `agy` `skills.json`/`plugins.json`/`agents.json`/`rules.json`/`hooks.json` isolation).
 
 - `--fix`: repair local secret-file permissions (`0600`).
 - `-q`/`--quiet`: show only `fail`/`warn` items and a verdict (`--json -q` filters `.checks[]`).
@@ -50,7 +50,7 @@ dot trust                               # authorized: trust current repo
 dot trust all ~/.local/share/chezmoi    # authorized: allowlisted workspace repos + dot checkout (run by chezmoi apply)
 ```
 
-- **Antigravity trust & Remote Control**: `dot trust [PATH...]` additively trusts repo roots (refusing `$HOME` and ancestors) in Antigravity and registers trusted Git repositories matching `trust.agy_projects` in Remote Control as `local-<slug>`.
+- **Antigravity, Copilot & Pi trust + Remote Control**: `dot trust [PATH...]` additively trusts repo roots (refusing `$HOME` and ancestors) in installed Antigravity (`~/.gemini/antigravity-cli/settings.json`), Copilot (`~/.copilot/config.json`), and Pi (`~/.pi/agent/trust.json`, `0600`) states, and registers trusted Git repositories matching `trust.agy_projects` in Remote Control as `local-<slug>`.
 - **Allowlisted `all` mode**: trusts direct Git repos under `pull.directories` whose `github.com` origin matches `trust.github_owners` (default `fmind`; explicit `dot trust PATH` trusts any folder or repo). Mise trust stays separate (`mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`).
 
 ## Fish completions

@@ -19,11 +19,14 @@ from fmind_dot.reporting import style, use_color
 from fmind_dot.repository import find_git_repositories
 from fmind_dot.state import State
 
+_COPILOT_COMMENT = re.compile(r"^\s*//")
 _GITHUB_REPO_PATH = re.compile(r"^(?P<owner>[A-Za-z0-9-]+)/[^/]+/?$")
 _GITHUB_SCP_ORIGIN = re.compile(r"^[^@/:]+@github\.com:(?P<path>.+)$", re.IGNORECASE)
 _ORIGIN_TIMEOUT_SECONDS = 10
 _ORIGIN_CONCURRENCY = 8
 _AGY_SETTINGS_REL = Path(".gemini/antigravity-cli/settings.json")
+_COPILOT_CONFIG_REL = Path(".copilot/config.json")
+_PI_TRUST_REL = Path(".pi/agent/trust.json")
 
 
 def _lstat_regular(path: Path) -> os.stat_result | None:
@@ -86,14 +89,44 @@ def _dump_json(data: dict[str, Any]) -> str:
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
-def _update_trusted_workspaces(path: Path, folders: list[str], *, home: Path | None = None) -> list[str]:
-    data = _load_json(path, _read_text(path))
-    if not isinstance(trusted := data.setdefault("trustedWorkspaces", []), list):
-        raise DotError(f"{path}: trustedWorkspaces must be a JSON array")
+def _update_trusted_list(
+    path: Path,
+    key: str,
+    folders: list[str],
+    *,
+    home: Path | None = None,
+    allow_comments: bool = False,
+) -> list[str]:
+    raw = _read_text(path)
+    header = ""
+    if allow_comments:
+        lines = raw.splitlines(keepends=True)
+        header = "".join(line for line in lines if _COPILOT_COMMENT.match(line))
+        raw = "".join(line for line in lines if not _COPILOT_COMMENT.match(line))
+    data = _load_json(path, raw)
+    if not isinstance(trusted := data.setdefault(key, []), list):
+        raise DotError(f"{path}: {key} must be a JSON array")
     changed = [f for f in folders if f not in trusted]
     if changed:
         trusted.extend(changed)
-        _write_text(path, _dump_json(data), home=home)
+        _write_text(path, header + _dump_json(data), home=home)
+    return changed
+
+
+def _update_pi_trust(path: Path, folders: list[str], *, home: Path | None = None) -> list[str]:
+    data = _load_json(path, _read_text(path))
+    if not all(isinstance(v, bool) for v in data.values()):
+        raise DotError(f"{path}: trust entries must map paths to booleans")
+    changed = [f for f in folders if data.get(f) is not True]
+    if changed:
+        for folder in changed:
+            data[folder] = True
+        _reject_symlink_path(path.parent, home, "trust directory")
+        _lstat_regular(path)
+        try:
+            write_atomic_file(path, _dump_json(dict(sorted(data.items()))).encode("utf-8"), mode=0o600)
+        except OSError as error:
+            raise DotError(f"failed to write trust file {path}: {error}") from error
     return changed
 
 
@@ -104,13 +137,43 @@ def agy_installed(home: Path | None = None) -> bool:
     return state_dir.is_dir()
 
 
+def copilot_installed(home: Path | None = None) -> bool:
+    resolved_home = (home or Path.home()).resolve()
+    state_dir = (resolved_home / _COPILOT_CONFIG_REL).parent
+    _reject_symlink_path(state_dir, resolved_home, "harness directory")
+    return state_dir.is_dir()
+
+
+def pi_installed(home: Path | None = None) -> bool:
+    resolved_home = (home or Path.home()).resolve()
+    state_dir = (resolved_home / _PI_TRUST_REL).parent
+    _reject_symlink_path(state_dir, resolved_home, "harness directory")
+    return state_dir.is_dir()
+
+
+def _trust_by_harness(folders: list[Path], *, home: Path) -> dict[str, set[Path]]:
+    selected = {str(f): f for f in folders}
+    ordered = list(selected)
+    by_harness: dict[str, set[Path]] = {}
+    if agy_installed(home):
+        changed = _update_trusted_list(home / _AGY_SETTINGS_REL, "trustedWorkspaces", ordered, home=home)
+        by_harness["agy"] = {selected[folder] for folder in changed}
+    if copilot_installed(home):
+        changed = _update_trusted_list(
+            home / _COPILOT_CONFIG_REL, "trustedFolders", ordered, home=home, allow_comments=True
+        )
+        by_harness["copilot"] = {selected[folder] for folder in changed}
+    if pi_installed(home):
+        changed = _update_pi_trust(home / _PI_TRUST_REL, ordered, home=home)
+        by_harness["pi"] = {selected[folder] for folder in changed}
+    return by_harness
+
+
 def trust_folders(folders: list[Path], *, home: Path | None = None) -> list[Path]:
     resolved_home = (home or Path.home()).resolve()
-    if not agy_installed(resolved_home):
-        return []
-    selected = {str(f): f for f in folders}
-    changed = _update_trusted_workspaces(resolved_home / _AGY_SETTINGS_REL, list(selected), home=resolved_home)
-    return [selected[folder] for folder in changed]
+    by_harness = _trust_by_harness(folders, home=resolved_home)
+    added = set().union(*by_harness.values()) if by_harness else set()
+    return [folder for folder in folders if folder in added]
 
 
 def _agy_project_folders(path: Path, text: str) -> set[str]:
@@ -249,20 +312,27 @@ def run_trust(state: State, targets: Sequence[str] = (".",)) -> None:
         if root in forbidden:
             raise DotError(f"refusing to trust {root}: it contains the home directory")
     color = use_color(state.stdout, no_color=state.no_color)
-    if not agy_installed(home):
+    has_agy = agy_installed(home)
+    has_copilot = copilot_installed(home)
+    has_pi = pi_installed(home)
+    if not has_agy and not has_copilot and not has_pi:
         state.stdout.write(style("○ No agent harness state found; nothing to trust yet.", "dim", enabled=color) + "\n")
         return
-    added = set(trust_folders(folders, home=home))
-    projects = register_agy_projects(folders, state.config.trust.agy_projects, home=home)
-    lines = [
-        (
-            f"{style('+', 'pass', enabled=color)} {style(str(folder), 'bold', enabled=color)}: trusted in agy\n"
-            if folder in added
-            else f"{style('✓', 'dim', enabled=color)} {style(str(folder), 'bold', enabled=color)}: "
-            f"{style('already trusted', 'dim', enabled=color)}\n"
-        )
-        for folder in folders
-    ]
+    by_harness = _trust_by_harness(folders, home=home)
+    projects = register_agy_projects(folders, state.config.trust.agy_projects, home=home) if has_agy else []
+    lines = []
+    for folder in folders:
+        harnesses = [name for name, added in by_harness.items() if folder in added]
+        if harnesses:
+            lines.append(
+                f"{style('+', 'pass', enabled=color)} {style(str(folder), 'bold', enabled=color)}: "
+                f"trusted in {', '.join(harnesses)}\n"
+            )
+        else:
+            lines.append(
+                f"{style('✓', 'dim', enabled=color)} {style(str(folder), 'bold', enabled=color)}: "
+                f"{style('already trusted', 'dim', enabled=color)}\n"
+            )
     lines.extend(
         f"{style('+', 'pass', enabled=color)} {style(str(f), 'bold', enabled=color)}: added to agy Remote Control projects\n"
         for f in projects

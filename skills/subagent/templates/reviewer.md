@@ -12,6 +12,8 @@ AGY:
   tools: [view_file, list_dir, find_by_name, grep_search, finish]
 COPILOT:
   tools: [read, search]
+PI:
+  tools: [read, grep, find, ls]
 ---
 
 # <Single-Discipline Role> Reviewer

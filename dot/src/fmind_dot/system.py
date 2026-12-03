@@ -1,7 +1,6 @@
 """Workstation diagnostics and installation freshness."""
 
 import argparse
-import json
 import os
 import re
 import shutil
@@ -10,7 +9,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Sequence
-from contextlib import nullcontext, suppress
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -38,14 +37,17 @@ _DISK_FAIL_GIB, _DISK_WARN_GIB, _MEMORY_FAIL_GIB = 10, 20, 1
 _PROBE_CONCURRENCY = 8
 _SIGNING_PRIVATE_KEY, _SIGNING_PUBLIC_KEY = "~/.ssh/id_ed25519_signing", "~/.ssh/id_ed25519_signing.pub"
 DOCTOR_SECRETS = ("~/.config/chezmoi/key.txt", _SIGNING_PRIVATE_KEY)
+_OPTIONAL_SECRETS = ("~/.private.fish", "~/.pi/agent/auth.json", "~/.pi/agent/mcp-auth.json")
 _SHARED_PERSONA, _SHARED_SKILLS = "~/.agents/AGENTS.md", "~/.agents/skills"
 _AGENT_HOSTS: dict[str, tuple[str, str]] = {
     "agy": ("~/.gemini/GEMINI.md", "~/.gemini/config/skills"),
     "copilot": ("~/.copilot/copilot-instructions.md", ""),
+    "pi": ("~/.pi/agent/AGENTS.md", ""),
 }
 _AGENT_REVIEWERS: dict[str, tuple[str, str]] = {
     "agy": ("~/.gemini/config/agents", "fmind-review-*.md"),
     "copilot": ("~/.copilot/agents", "fmind-review-*.agent.md"),
+    "pi": ("~/.pi/agent/agents", "fmind-review-*.md"),
 }
 
 PACKAGE_DIRECTORY = Path(__file__).resolve().parent
@@ -102,8 +104,9 @@ def _secret_results(*, fix: bool) -> list[CheckResult]:
     results = [_inspect_secret(secret, fix=fix) for secret in DOCTOR_SECRETS]
     if expand_path(_SIGNING_PRIVATE_KEY).is_file() and not expand_path(_SIGNING_PUBLIC_KEY).is_file():
         results.append(CheckResult(_SIGNING_PUBLIC_KEY, "warn", "MISSING"))
-    if os.path.lexists(expand_path("~/.private.fish")):
-        results.append(_inspect_secret("~/.private.fish", fix=fix))
+    results.extend(
+        _inspect_secret(secret, fix=fix) for secret in _OPTIONAL_SECRETS if os.path.lexists(expand_path(secret))
+    )
     return results
 
 
@@ -205,70 +208,6 @@ def _install_results(state: State) -> list[CheckResult]:
     return [CheckResult("dot", "pass", "installed Python package matches source", installed, "healthy")]
 
 
-_AGY_DENY_TARGETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("~/.gemini/antigravity-cli/settings.json", "settings.json", ("permissions", "deny")),
-    ("~/.gemini/config/config.json", "config.json", ("userSettings", "globalPermissionGrants", "deny")),
-)
-_DYNAMIC_PROFILE_GLOBS = (".config/gws-*", ".config/git/config.*", ".config/dot.*.yaml")
-_UNSAFE_DENY_CHARS_RE = re.compile(r"[()\r\n]")
-_MAX_SETTINGS_BYTES = 1024 * 1024
-
-
-def _read_owned_json_dict(path: Path) -> dict[object, object] | None:
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-                return None
-            raw = stream.read(_MAX_SETTINGS_BYTES + 1)
-    except OSError:
-        return None
-    if len(raw) > _MAX_SETTINGS_BYTES:
-        return None
-    try:
-        parsed = json.loads(raw.decode("utf-8"))
-    except UnicodeDecodeError, json.JSONDecodeError, RecursionError:
-        return None
-    return parsed if isinstance(parsed, dict) else None
-
-
-def _inspect_agy_secret_denies() -> list[str]:
-    home = expand_path("~")
-    profiles: dict[str, Path] = {}
-    for pattern in _DYNAMIC_PROFILE_GLOBS:
-        parent, glob_name = home / Path(pattern).parent, Path(pattern).name
-        with suppress(OSError):
-            for entry in sorted(parent.glob(glob_name)):
-                key = str(entry)
-                if not _UNSAFE_DENY_CHARS_RE.search(key):
-                    profiles.setdefault(key, entry)
-    if not profiles:
-        return []
-    issues: list[str] = []
-    for raw_cfg, label, keys in _AGY_DENY_TARGETS:
-        if not (cfg_path := expand_path(raw_cfg)).exists(follow_symlinks=False):
-            continue
-        if (node := _read_owned_json_dict(cfg_path)) is None:
-            continue
-        cur: object = node
-        for k in keys:
-            cur = cur.get(k) if isinstance(cur, dict) else None
-        denies = {item for item in cur if isinstance(item, str)} if isinstance(cur, list) else set()
-        missing = 0
-        for profile in profiles.values():
-            candidates = {f"read_file({profile})"}
-            with suppress(OSError):
-                candidates.add(f"read_file({profile.resolve()})")
-            if not (candidates & denies):
-                missing += 1
-        if missing:
-            issues.append(
-                f"{label} missing read_file deny for {missing} host-local profile(s); run chezmoi apply --force"
-            )
-    return issues
-
-
 def _inspect_agent(name: str) -> CheckResult:
     persona_path, skills_path = _AGENT_HOSTS[name]
     shared = expand_path(_SHARED_SKILLS)
@@ -282,9 +221,12 @@ def _inspect_agent(name: str) -> CheckResult:
     if problems := [lbl for lbl, ok in checks if not ok]:
         msg = f"discovery broken ({','.join(problems)}); run chezmoi apply --force"
         return CheckResult(name, "fail", msg, condition="broken")
-    if name == "agy" and (isolation_issues := [*inspect_agy_isolation(shared), *_inspect_agy_secret_denies()]):
+    if name == "agy" and (isolation_issues := inspect_agy_isolation(shared)):
         return CheckResult(name, "warn", "; ".join(isolation_issues), condition="insecure")
-    return CheckResult(name, "pass", "persona, skills, and reviewers configured", condition="healthy")
+    summary = (
+        "persona, skills, and reviewers configured" if name in _AGENT_REVIEWERS else "persona and skills configured"
+    )
+    return CheckResult(name, "pass", summary, condition="healthy")
 
 
 _VM_STAT_PAGE_SIZE_RE = re.compile(r"page size of (\d+) bytes")

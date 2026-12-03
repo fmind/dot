@@ -1,0 +1,67 @@
+# chezmoi:modify-template
+{{- /* Docs: https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/settings.md
+       Host model, provider, and thinking choices survive apply; mise owns updates.
+       Analytics stay off, project trust prompts before loading repo extensions,
+       /share fails closed unless Radius is authenticated, and cost/reasoning notices stay on. */ -}}
+{{- $defaults := fromJson `
+{
+  "autocompleteMaxVisible": 12,
+  "defaultThinkingLevel": "medium",
+  "defaultTools": [
+    "+codemode",
+    "+grep",
+    "+find",
+    "+ls"
+  ],
+  "piVim": {
+    "clipboardMirror": "yank",
+    "cursorShape": {
+      "insert": "bar",
+      "normal": "block"
+    },
+    "labelPosition": "bottom-right",
+    "modeColors": {
+      "ex": "warning",
+      "insert": "success",
+      "normal": "borderAccent",
+      "visual": "customMessageLabel"
+    }
+  },
+  "quietStartup": "header"
+}
+` -}}
+{{- $managedConfig := fromJson `
+{
+  "$schema": "https://pi.dev/schemas/settings.schema.json",
+  "cacheWarming": "idle",
+  "collapseChangelog": true,
+  "defaultProjectTrust": "ask",
+  "enableAnalytics": false,
+  "markdown": {
+    "mermaid": "streaming"
+  },
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
+  },
+  "packages": [
+    "git:github.com/ProbabilityEngineer/pi-diet-lsp@e35a9863eac1c8b8d0213610db80569cd6a41a71",
+    "git:github.com/earendil-works/pi-review@f1de050504936046c0f85b21fec0e0a93ef394eb",
+    "git:github.com/lajarre/pi-vim@3011576e49ef21a60a47ea341619f4e53bbc5672"
+  ],
+  "retry": {
+    "enabled": true,
+    "provider": {
+      "maxRetries": 0
+    }
+  },
+  "sessionShareDestination": "radius",
+  "terminal": {
+    "showTerminalProgress": true
+  },
+  "theme": "fmind"
+}
+` -}}
+{{- includeTemplate "config-merge.tmpl" (dict "stdin" .chezmoi.stdin "defaults" $defaults "managed" $managedConfig) -}}

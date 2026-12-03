@@ -185,103 +185,83 @@ class HarnessConfigTests(unittest.TestCase):
         assert self.render(template, rendered) == rendered
         fresh = json.loads(self.render(template, ""))
         assert fresh["model"] == "auto"
-        assert fresh["effortLevel"] == "medium"
+        assert fresh["autoTier"] == "intelligence"
+        assert fresh["fusionTier"] == "high"
+        assert fresh["contextTier"] == "default"
+        assert fresh["effortLevel"] == "high"
         assert fresh["planEffortLevel"] == "high"
+        assert fresh["defaultMode"] == "autopilot"
+        assert fresh["stayInAutopilot"] is True
+        assert fresh["experimental"] is True
+        assert fresh["toolSearch"] is True
+        assert fresh["contextManagementTools"] is True
+        assert fresh["subagents"] == {"contextManagementTools": True}
+        assert fresh["tabs"] == {"enabled": False}
+        assert fresh["sidebar"] == {"enabled": False}
+        assert fresh["scrollbar"] is False
+        assert fresh["pinnedPrompts"] is True
+        assert fresh["commandHistoryMaxSize"] == 500
+        assert fresh["mergeStrategy"] == "rebase"
+        assert fresh["dynamicRetrieval"] == {"skills": True}
+        assert fresh["enabledPlugins"] == {"computer-use": False}
+        assert fresh["footer"] == {"showContextWindow": True, "showModelEffort": True, "showQuota": True}
         assert fresh["customAgents"] == {"defaultLocalOnly": True}
         assert fresh["ide"] == {"autoConnect": False}
         assert fresh["memory"] is False
         assert fresh["respectGitignore"] is True
         assert fresh["theme"] == "default"
 
-    def _expected_agy_denies(self) -> list[str]:
-        expected = json.loads(self.render(".chezmoitemplates/agy-secret-denies.tmpl", ""))
-        assert {
-            f"read_file({self.home / '.private.fish'})",
-            f"read_file({self.home / '.local/share/atuin'})",
-            f"read_file({self.home / '.local/share/fish/fish_history'})",
-            f"read_file({self.home / '.bash_history'})",
-            f"read_file({self.home / '.zsh_history'})",
-            f"read_file({self.home / '.local/share/keyrings'})",
-            f"read_file({self.home / '.config/dot.yaml'})",
-            f"read_file({self.home / '.config/git/config.local'})",
-            f"read_file({self.home / '.config/chezmoi/chezmoi.toml'})",
-            f"read_file({self.home / '.config/chezmoi/chezmoistate.boltdb'})",
-            f"read_file({self.home / '.config/opencode'})",
-            f"read_file({self.home / '.agentsview'})",
-            f"read_file({self.home / '.cache/huggingface/stored_tokens'})",
-            f"read_file({self.home / '.claude/projects'})",
-            f"read_file({self.home / '.databrickscfg'})",
-            f"read_file({self.home / '.databricks'})",
-            f"read_file({self.home / '.genie'})",
-            f"read_file({self.home / '.config/gws'})",
-            f"read_file({self.home / '.config/acli'})",
-            f"read_file({self.home / '.config/cf'})",
-            f"read_file({self.home / '.gemini/antigravity/mcp_oauth_tokens.json'})",
-            f"read_file({self.home / '.gemini/config/mcp_config.json'})",
-            f"read_file({self.home / '.copilot/mcp-config.json'})",
-            f"read_file({self.home / '.pgpass'})",
-            f"read_file({self.home / '.azure'})",
-            f"read_file({self.home / '.copilot/session-state'})",
-            f"read_file({self.home / '.config/github-copilot'})",
-            f"read_file({self.home / '.gemini/oauth_creds.json'})",
-            f"read_file({self.home / '.config/uv/uv.toml'})",
-            f"read_file({self.home / '.config/git/allowed_signers.local'})",
-            f"read_file({self.home / '.vault-token'})",
-            "read_file(.env)",
-            "read_file(.envrc)",
-            "read_file(.env.local)",
-            "read_file(.env.production)",
-            "read_file(id_ed25519)",
-            "read_file(application_default_credentials.json)",
-            "read_url(169.254.169.254)",
-            "execute_url(169.254.169.254)",
-            "read_url(169.254.170.2)",
-            "read_url(metadata)",
-            "read_url(metadata.google.internal)",
-            "execute_url(metadata.google.internal)",
-        } <= set(expected)
-        # Antigravity read_file() silently ignores filename globs; keep rules exact paths/dirs only.
-        assert not any("*" in rule for rule in expected), f"wildcard globs are no-ops in agy: {expected}"
-        assert not any(".config/gws-" in rule for rule in expected), (
-            f"keep profile-specific gws-* denies in host-local chezmoi data: {expected}"
-        )
-        assert "read_file(*.age)" not in expected
-        return expected
-
-    def test_antigravity_secret_denies_merges_host_local_extra_denies(self):
-        # Dynamically discovered host-local profile configs are denied without duplication.
-        (self.home / ".config/gws-client").mkdir(parents=True)
-        (self.home / ".config/git").mkdir(parents=True)
-        (self.home / ".config/git/config.local").write_text("")
-        (self.home / ".config/git/config.work").write_text("")
-        (self.home / ".config/dot.work.yaml").write_text("")
-        (self.home / ".config/dot.bad)name.yaml").write_text("")
-        self.config.write_text('[data]\nextra_secret_denies = [".config/gws-client", "/opt/private-creds"]\n')
-        rendered = json.loads(self.render(".chezmoitemplates/agy-secret-denies.tmpl", ""))
-        assert rendered.count(f"read_file({self.home / '.config/gws-client'})") == 1
-        assert rendered.count(f"read_file({self.home / '.config/git/config.local'})") == 1
-        assert f"read_file({self.home / '.config/git/config.work'})" in rendered
-        assert f"read_file({self.home / '.config/dot.work.yaml'})" in rendered
-        assert not any("bad)name" in rule for rule in rendered)
-        assert "read_file(/opt/private-creds)" in rendered
-
-        for bad_toml in (
-            "[data]\nextra_secret_denies = false\n",
-            '[data]\nextra_secret_denies = { a = ".config/gws-client" }\n',
-            "[data]\nextra_secret_denies = [123]\n",
-            '[data]\nextra_secret_denies = ["~/.config/gws-client"]\n',
-            '[data]\nextra_secret_denies = [".config/gws-*"]\n',
-            '[data]\nextra_secret_denies = ["../secret"]\n',
-            '[data]\nextra_secret_denies = [""]\n',
-            '[data]\nextra_secret_denies = ["."]\n',
-            '[data]\nextra_secret_denies = ["./"]\n',
-            '[data]\nextra_secret_denies = ["/"]\n',
-            '[data]\nextra_secret_denies = ["//"]\n',
-            '[data]\nextra_secret_denies = [".config/bad)rule"]\n',
-        ):
-            self.config.write_text(bad_toml)
-            with pytest.raises(RuntimeError, match="extra_secret_denies"):
-                self.render(".chezmoitemplates/agy-secret-denies.tmpl", "")
+    def test_pi_merge_preserves_preferences_and_enforces_policy(self):
+        template = "private_dot_pi/private_agent/modify_private_settings.json"
+        original = {
+            "defaultProvider": "google-vertex",
+            "defaultModel": "gemini-4-neon",
+            "defaultThinkingLevel": "high",
+            "quietStartup": True,
+            "enableAnalytics": True,
+            "defaultProjectTrust": "always",
+            "sessionShareDestination": "gist",
+            "collapseChangelog": False,
+            "notices": {"cacheMisses": False, "reasoningDrops": False, "customNotice": True},
+            "terminal": {"showTerminalProgress": False, "clearOnShrink": True},
+            "customOption": "kept",
+        }
+        rendered = self.render(template, json.dumps(original))
+        data = json.loads(rendered)
+        assert data["defaultProvider"] == "google-vertex"
+        assert data["defaultModel"] == "gemini-4-neon"
+        assert data["defaultThinkingLevel"] == "high"
+        assert data["quietStartup"] is True
+        assert data["customOption"] == "kept"
+        assert data["enableAnalytics"] is False
+        assert data["defaultProjectTrust"] == "ask"
+        assert data["collapseChangelog"] is True
+        assert data["sessionShareDestination"] == "radius"
+        assert data["cacheWarming"] == "idle"
+        assert data["notices"] == {
+            "cacheMisses": True,
+            "cacheWarming": True,
+            "compactionCosts": True,
+            "reasoningDrops": True,
+            "customNotice": True,
+        }
+        assert data["terminal"] == {"showTerminalProgress": True, "clearOnShrink": True}
+        assert data["retry"] == {"enabled": True, "provider": {"maxRetries": 0}}
+        assert data["theme"] == "fmind"
+        assert len(data["packages"]) == 3
+        assert all(pkg.startswith("git:github.com/") and len(pkg.rsplit("@", 1)[1]) == 40 for pkg in data["packages"])
+        assert self.render(template, rendered) == rendered
+        fresh = json.loads(self.render(template, ""))
+        assert fresh["autocompleteMaxVisible"] == 12
+        assert fresh["defaultThinkingLevel"] == "medium"
+        assert fresh["defaultTools"] == ["+codemode", "+grep", "+find", "+ls"]
+        assert fresh["piVim"]["clipboardMirror"] == "yank"
+        assert fresh["piVim"]["modeColors"]["insert"] == "success"
+        assert fresh["quietStartup"] == "header"
+        assert fresh["enableAnalytics"] is False
+        assert fresh["defaultProjectTrust"] == "ask"
+        assert fresh["collapseChangelog"] is True
+        assert fresh["sessionShareDestination"] == "radius"
 
     def test_antigravity_merge_preserves_account_and_explicit_empty_trust(self):
         template = "private_dot_gemini/private_antigravity-cli/modify_private_settings.json"
@@ -299,17 +279,11 @@ class HarnessConfigTests(unittest.TestCase):
             "showTips": True,
             "accountOption": False,
         }
-        expected_agy_denies = self._expected_agy_denies()
         rendered = self.render(template, json.dumps(original))
         data = json.loads(rendered)
         for key, value in original.items():
-            if key not in {"showFeedbackSurvey", "showTips", "permissions"}:
+            if key not in {"showFeedbackSurvey", "showTips"}:
                 assert data[key] == value
-        assert data["permissions"] == {
-            "allow": original["permissions"]["allow"],
-            "ask": original["permissions"]["ask"],
-            "deny": ["command(rm -rf)", *expected_agy_denies],
-        }
         assert data["showFeedbackSurvey"] is False
         assert data["showTips"] is False
         assert data["editorMode"] == "vim"
@@ -332,14 +306,13 @@ class HarnessConfigTests(unittest.TestCase):
         assert fresh["showTips"] is False
         assert fresh["verbosity"] == "medium"
         assert fresh["voice"] == {"voiceMode": "dictation"}
-        assert fresh["permissions"] == {"deny": expected_agy_denies}
+        assert "permissions" not in fresh
         for key in ("model", "runningLightSpeed", "colorScheme"):
             assert key not in fresh
         assert "trustedWorkspaces" not in fresh  # dot trust owns folder trust.
 
     def test_remote_settings_preserve_host_identity_grants_and_projects(self):
         template = "private_dot_gemini/private_config/modify_private_config.json"
-        expected_agy_denies = self._expected_agy_denies()
         original = {
             "userSettings": {
                 "cliRemoteControlHostname": "fixture-host",
@@ -373,7 +346,7 @@ class HarnessConfigTests(unittest.TestCase):
         ]
         assert grants["allow"] == ["read_file(/fixture)", *managed]
         assert grants["ask"] == original["userSettings"]["globalPermissionGrants"]["ask"]
-        assert grants["deny"] == ["command(rm *)", *expected_agy_denies]
+        assert grants["deny"] == original["userSettings"]["globalPermissionGrants"]["deny"]
         assert data["customState"] == original["customState"]
         assert settings["autoExecutionPolicy"] == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
         assert settings["permissionPreset"] == "AGENT_PERMISSION_PRESET_TURBO"
@@ -384,7 +357,7 @@ class HarnessConfigTests(unittest.TestCase):
         assert "themeMode" not in fresh
         assert fresh["allowAgentAccessNonWorkspaceFiles"] is True
         assert fresh["nonWorkspaceFileAccessPolicy"] == "AGENT_SETTING_POLICY_ALLOW"
-        assert fresh["globalPermissionGrants"] == {"allow": managed, "deny": expected_agy_denies}
+        assert fresh["globalPermissionGrants"] == {"allow": managed}
 
     def test_antigravity_cloud_override_is_explicit_and_json_safe(self):
         template = "private_dot_gemini/private_antigravity-cli/modify_private_settings.json"
@@ -422,6 +395,8 @@ class HarnessConfigTests(unittest.TestCase):
             "edit.open_editor": ["alt+e", "ctrl+g"],
             "prompt.submit_alternate": ["alt+q", "alt+m"],
             "subagent.jump_to_waiting": ["alt+w", "alt+j"],
+            "view.toggle_steps": ["alt+t", "ctrl+t"],
+            "view.toggle_trajectory": ["alt+o", "ctrl+o"],
         }
         assert self.render(template, rendered) == rendered
         fresh = json.loads(self.render(template, ""))
@@ -429,7 +404,22 @@ class HarnessConfigTests(unittest.TestCase):
             "edit.open_editor": ["alt+e", "ctrl+g"],
             "prompt.submit_alternate": ["alt+q", "alt+m"],
             "subagent.jump_to_waiting": ["alt+w", "alt+j"],
+            "view.toggle_steps": ["alt+t", "ctrl+t"],
+            "view.toggle_trajectory": ["alt+o", "ctrl+o"],
         }
+
+    def test_pi_keybindings_merge_adds_zellij_safe_aliases_and_preserves_host_keys(self):
+        template = "private_dot_pi/private_agent/modify_private_keybindings.json"
+        original = {"app.interrupt": ["ctrl+x"], "app.editor.external": ["ctrl+g"]}
+        rendered = self.render(template, json.dumps(original))
+        data = json.loads(rendered)
+        assert data["app.interrupt"] == ["ctrl+x"]
+        assert data["app.editor.external"] == ["alt+e", "ctrl+g"]
+        assert data["app.tools.expand"] == ["alt+o", "ctrl+o"]
+        assert data["app.thinking.toggle"] == ["alt+t", "ctrl+t"]
+        assert data["app.model.cycleForward"] == ["alt+c", "ctrl+p"]
+        assert data["app.session.tree"] == ["alt+shift+t"]
+        assert self.render(template, rendered) == rendered
 
     def test_json_merge_rejects_malformed_or_non_object_host_state(self):
         templates = (
@@ -437,6 +427,8 @@ class HarnessConfigTests(unittest.TestCase):
             "private_dot_gemini/private_antigravity-cli/modify_private_settings.json",
             "private_dot_gemini/private_antigravity-cli/modify_private_keybindings.json",
             "private_dot_gemini/private_config/modify_private_config.json",
+            "private_dot_pi/private_agent/modify_private_settings.json",
+            "private_dot_pi/private_agent/modify_private_keybindings.json",
         )
         for template in templates:
             for content in ['{"unfinished":', "[]", "null", '"string"']:
@@ -447,18 +439,7 @@ class HarnessConfigTests(unittest.TestCase):
                     self.render(template, content)
 
     def test_json_merge_rejects_falsy_invalid_types_and_defaults_null(self):
-        agy_secret_count = len(self._expected_agy_denies())
         invalid_cases = [
-            (
-                "private_dot_gemini/private_antigravity-cli/modify_private_settings.json",
-                [{"permissions": value} for value in ([], False, 0, "")],
-                r"(?s)chezmoi failed \(exit 1\).*permissions must be an object",
-            ),
-            (
-                "private_dot_gemini/private_antigravity-cli/modify_private_settings.json",
-                [{"permissions": {"deny": value}} for value in ({}, False, 0, "")],
-                r"(?s)chezmoi failed \(exit 1\).*permissions\.deny must be an array",
-            ),
             (
                 "private_dot_gemini/private_config/modify_private_config.json",
                 [{"userSettings": value} for value in ([], False, 0, "")],
@@ -474,11 +455,6 @@ class HarnessConfigTests(unittest.TestCase):
                 [{"userSettings": {"globalPermissionGrants": {"allow": value}}} for value in ({}, False, 0, "")],
                 r"(?s)chezmoi failed \(exit 1\).*globalPermissionGrants\.allow must be an array",
             ),
-            (
-                "private_dot_gemini/private_config/modify_private_config.json",
-                [{"userSettings": {"globalPermissionGrants": {"deny": value}}} for value in ({}, False, 0, "")],
-                r"(?s)chezmoi failed \(exit 1\).*globalPermissionGrants\.deny must be an array",
-            ),
         ]
         for template, payloads, pattern in invalid_cases:
             for payload in payloads:
@@ -489,26 +465,17 @@ class HarnessConfigTests(unittest.TestCase):
                 ):
                     self.render(template, content)
 
-        for payload in ({"permissions": None}, {"permissions": {"deny": None}}, {"permissions": {"deny": []}}):
-            data = json.loads(
-                self.render(
-                    "private_dot_gemini/private_antigravity-cli/modify_private_settings.json", json.dumps(payload)
-                )
-            )
-            assert len(data["permissions"]["deny"]) == agy_secret_count
-
         for payload in (
             {"userSettings": None},
             {"userSettings": {"globalPermissionGrants": None}},
-            {"userSettings": {"globalPermissionGrants": {"allow": None, "deny": None}}},
-            {"userSettings": {"globalPermissionGrants": {"allow": [], "deny": []}}},
+            {"userSettings": {"globalPermissionGrants": {"allow": None}}},
+            {"userSettings": {"globalPermissionGrants": {"allow": []}}},
         ):
             data = json.loads(
                 self.render("private_dot_gemini/private_config/modify_private_config.json", json.dumps(payload))
             )
             grants = data["userSettings"]["globalPermissionGrants"]
             assert len(grants["allow"]) == 6
-            assert len(grants["deny"]) == agy_secret_count
 
     def test_json_merge_returns_converged_host_bytes_and_keeps_large_integers(self):
         template = "private_dot_gemini/private_antigravity-cli/modify_private_settings.json"

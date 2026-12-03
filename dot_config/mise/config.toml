@@ -44,6 +44,8 @@ COPILOT_TELEMETRY_DISABLED = "true"
 HF_HUB_DISABLE_TELEMETRY = "1"
 HF_HUB_DISABLE_UPDATE_CHECK = "1"
 OPENSPEC_TELEMETRY = "0"
+# Pin Pi to the mise-locked build instead of startup version checks.
+PI_SKIP_VERSION_CHECK = "1"
 RIPGREP_CONFIG_PATH = "{{env.HOME}}/.config/ripgrep/config"
 # File store avoids macOS Keychain prompts; chezmoi seeds a 0600 file.
 SONARQUBE_CLI_KEYCHAIN_FILE = "{{env.HOME}}/.sonar/sonarqube-cli/tokens.json"
@@ -135,6 +137,15 @@ linux-arm64 = { asset_pattern = "*aarch64-unknown-linux-musl.tar.gz" }
 linux-x64 = { asset_pattern = "*x86_64-unknown-linux-musl.tar.gz" }
 macos-arm64 = { asset_pattern = "*aarch64-apple-darwin.tar.gz" }
 
+[tools."github:earendil-works/pi"]
+# Standalone binaries need no Node.js runtime; select target tarballs explicitly.
+version = "latest" # Minimal terminal coding agent (pi)
+
+[tools."github:earendil-works/pi".platforms]
+linux-arm64 = { asset_pattern = "pi-linux-arm64.tar.gz" }
+linux-x64 = { asset_pattern = "pi-linux-x64.tar.gz" }
+macos-arm64 = { asset_pattern = "pi-darwin-arm64.tar.gz" }
+
 [tools."github:googleworkspace/cli"]
 # Upstream ships glibc and musl assets side by side; select musl explicitly for portability.
 version = "latest" # Google Workspace CLI (gws)
@@ -146,7 +157,7 @@ macos-arm64 = { asset_pattern = "*aarch64-apple-darwin*" }
 
 [tools."github:kenn-io/agentsview"]
 # Upstream ships Homebrew tarballs, desktop installers, and provenance sidecars; select standalone CLI tarballs.
-version = "latest" # Local-first coding agent session search and usage analytics (Antigravity, Copilot)
+version = "latest" # Local-first coding agent session search and usage analytics (Antigravity, Copilot, Pi)
 
 [tools."github:kenn-io/agentsview".platforms]
 linux-arm64 = { asset_pattern = "agentsview_*[0-9]_linux_arm64.tar.gz" }

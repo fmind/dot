@@ -38,7 +38,6 @@ Unset `GOOGLE_APPLICATION_CREDENTIALS` before updating ADC, and rerun `dot login
   - **No age key**: never copy `~/.config/chezmoi/key.txt` to client hosts (`apply` skips `*.age` secrets).
   - **Git identity & signing**: put corporate defaults and a host-local `gpg.ssh.allowedSignersFile` in unmanaged `~/.config/git/config.local` (`personal.gitconfig` restores personal `email`, `name`, `allowed_signers`, and signing state in `~/.local/share/chezmoi` and `~/fmind/`; set optional `git_personal_name` in `chezmoi.toml` if needed).
   - **Audit & workspace isolation**: set `audit.profile: generic` and host `pull.directories`/`trust.github_owners` in `~/.config/dot.yaml`. Tightened non-workspace keys in `~/.gemini/antigravity-cli/settings.json` (`allowNonWorkspaceAccess: false`) and `~/.gemini/config/config.json` (`userSettings.allowAgentAccessNonWorkspaceFiles: false`, `userSettings.nonWorkspaceFileAccessPolicy`) survive `apply` (`modify_private_config.json` keeps managed grants/presets).
-  - **Extra secret denies**: `agy-secret-denies.tmpl` auto-denies existing `.config/gws-*`, `.config/git/config.*`, and `.config/dot.*.yaml` profiles on `apply` (`dot doctor` warns on drift); add other host paths under `[data] extra_secret_denies` in `~/.config/chezmoi/chezmoi.toml`.
   - **Corporate CA & proxy**: export `SSL_CERT_FILE`, `UV_NATIVE_TLS=true`, `NODE_EXTRA_CA_CERTS`, and proxy vars in `0600` `~/.private.fish`.
 
 ## Scoped credentials

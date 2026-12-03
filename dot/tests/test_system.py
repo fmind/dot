@@ -52,6 +52,11 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
     key.write_text("k", encoding="utf-8")
     key.chmod(0o644)
     (tmp_path / ".private.fish").symlink_to(tmp_path / "outside")
+    pi_agent = tmp_path / ".pi/agent"
+    pi_agent.mkdir(parents=True)
+    pi_auth = pi_agent / "auth.json"
+    pi_auth.write_text("{}\n", encoding="utf-8")
+    pi_auth.chmod(0o644)
 
     def fake_run(cmd: list[str], *_a: object) -> CommandResult:
         name = Path(cmd[0]).name
@@ -73,8 +78,10 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
     st = make_state(ScriptedRunner({"git", "broken", "timed", "docker", "chezmoi"}, run=fake_run))
     sec = doctor_sections(run_doctor(st, fix=True))
     assert key.stat().st_mode & 0o777 == 0o600
+    assert pi_auth.stat().st_mode & 0o777 == 0o600
     assert {r["name"]: r["status"] for r in sec["secrets"]}["~/.ssh/id_ed25519_signing.pub"] == "warn"
     assert {r["name"]: r["status"] for r in sec["secrets"]}["~/.private.fish"] == "fail"
+    assert {r["name"]: r["status"] for r in sec["secrets"]}["~/.pi/agent/auth.json"] == "pass"
     assert {r["name"]: r["status"] for r in sec["tools"]} == {
         "git": "pass",
         "broken": "fail",
@@ -203,7 +210,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
 
     st = make_state(ScriptedRunner({"git"}, run=lambda *_a: CommandResult("ok\n", "", 0)))
     sec = doctor_sections(run_doctor(st, fix=False))
-    assert {a["name"] for a in sec["agents"]} == {"agy", "copilot"}
+    assert {a["name"] for a in sec["agents"]} == {"agy", "copilot", "pi"}
     assert all(a["status"] == "pass" for a in sec["agents"])
 
     copilot_persona = system_module.expand_path(system_module._AGENT_HOSTS["copilot"][0])
@@ -510,8 +517,15 @@ def test_doctor_quiet_and_headroom_modes(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(system_module, "DOCTOR_SECRETS", ())
     _setup_healthy_agents(tmp_path)
 
-    assert system_module._inspect_agent("agy").status == "pass"
-    assert system_module._inspect_agent("copilot").status == "pass"
+    agy_check = system_module._inspect_agent("agy")
+    copilot_check = system_module._inspect_agent("copilot")
+    pi_check = system_module._inspect_agent("pi")
+    assert agy_check.status == "pass"
+    assert agy_check.details == "persona, skills, and reviewers configured"
+    assert copilot_check.status == "pass"
+    assert copilot_check.details == "persona, skills, and reviewers configured"
+    assert pi_check.status == "pass"
+    assert pi_check.details == "persona, skills, and reviewers configured"
 
     def doc_run(cmd: list[str], *_a: object) -> CommandResult:
         return CommandResult("", "err", 1) if Path(cmd[0]).name == "broken" else CommandResult("ok\n", "", 0)
@@ -584,37 +598,3 @@ def test_doctor_quiet_and_headroom_modes(tmp_path: Path, monkeypatch: pytest.Mon
     assert "FAIL headroom:" in res_fail.stdout
     bad = CliRunner().invoke(app, ["doctor", "--headroom", "--fix"])
     assert bad.exit_code == 2
-
-
-def test_doctor_warns_when_host_profile_is_missing_from_agy_denies(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    _setup_healthy_agents(tmp_path)
-    (tmp_path / ".config/gws-client").mkdir(parents=True)
-    (tmp_path / ".config/dot.work.yaml").write_text("pull: {}\n", encoding="utf-8")
-    cli_settings = tmp_path / ".gemini/antigravity-cli/settings.json"
-    cli_settings.parent.mkdir(parents=True, exist_ok=True)
-    cli_settings.write_text(json.dumps({"permissions": {"deny": []}}), encoding="utf-8")
-
-    warn = system_module._inspect_agent("agy")
-    assert warn.status == "warn"
-    assert "missing read_file deny for 2 host-local profile(s)" in warn.details
-    assert "gws-client" not in warn.details
-    assert "dot.work.yaml" not in warn.details
-
-    cli_settings.write_text(
-        json.dumps(
-            {
-                "permissions": {
-                    "deny": [
-                        f"read_file({tmp_path / '.config/gws-client'})",
-                        f"read_file({tmp_path / '.config/dot.work.yaml'})",
-                    ]
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    ok = system_module._inspect_agent("agy")
-    assert ok.status == "pass"

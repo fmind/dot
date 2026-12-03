@@ -1,0 +1,124 @@
+/**
+ * Orchestrator virtual model (`router/orchestrator`).
+ *
+ * Plans and investigates on a frontier model, then switches once after the first successful
+ * file edit/write to a faster execution model (accepting at most one prompt-cache miss while
+ * keeping subsequent tool continuations sticky). Direct calls (compaction/branch summaries)
+ * always route to the fast execution model.
+ */
+
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { Message, Model } from "@earendil-works/pi-ai";
+import type { ExtensionAPI, ExtensionContext, ModelRoute, ModelRouteRequest } from "@earendil-works/pi-coding-agent";
+
+const PLANNER_CANDIDATES: ReadonlyArray<readonly [string, string]> = [
+	["google-vertex", "gemini-4-neon"],
+	["google-vertex", "gemini-4-carbon"],
+	["anthropic", "claude-opus-5-5"],
+	["openai-codex", "gpt-6.2-sol"],
+	["google-vertex", "gemini-4-hydrogen"],
+];
+
+const EXECUTOR_CANDIDATES: ReadonlyArray<readonly [string, string]> = [
+	["google-vertex", "gemini-4-hydrogen"],
+	["google-vertex", "gemini-3.8-flash"],
+	["anthropic", "claude-sonnet-5-5"],
+	["vllm-mlx", "gemma-4-26b-a4b"],
+];
+
+const EDIT_TOOLS = new Set(["edit", "write"]);
+
+interface OrchestratorState {
+	phase: "planning" | "execution";
+	provider: string;
+	modelId: string;
+}
+
+type OrchestratorRequest = ModelRouteRequest<OrchestratorState>;
+
+function pickFirstAvailable(
+	ctx: ExtensionContext,
+	candidates: ReadonlyArray<readonly [string, string]>,
+): Model<any> | undefined {
+	const available = ctx.modelRegistry.getAvailable();
+	for (const [provider, id] of candidates) {
+		const hit = available.find((m) => m.provider === provider && m.id === id);
+		if (hit) return hit;
+	}
+	return available[0];
+}
+
+function editedSinceLastUser(messages: readonly Message[]): boolean {
+	let lastUser = -1;
+	for (let i = messages.length - 1; i >= 0; i--) {
+		if (messages[i].role === "user") {
+			lastUser = i;
+			break;
+		}
+	}
+	return messages
+		.slice(lastUser + 1)
+		.some((msg) => msg.role === "toolResult" && EDIT_TOOLS.has(msg.toolName) && !msg.isError);
+}
+
+function executorThinking(level: ThinkingLevel): ThinkingLevel {
+	if (level === "xhigh" || level === "max") return "high";
+	if (level === "high") return "medium";
+	return level;
+}
+
+function routeWith(
+	model: Model<any> | undefined,
+	thinkingLevel: ThinkingLevel,
+	state?: OrchestratorState,
+): ModelRoute<OrchestratorState> {
+	if (!model) {
+		throw new Error("router/orchestrator found no authenticated models in the registry");
+	}
+	return { model, thinkingLevel, state };
+}
+
+export default function (pi: ExtensionAPI) {
+	pi.registerVirtualModel<OrchestratorState>({
+		provider: "router",
+		id: "orchestrator",
+		name: "Orchestrator (Planner -> Executor)",
+		thinkingLevels: ["low", "medium", "high", "xhigh"],
+		contextWindow: 512_000,
+		maxTokens: 65_536,
+		route(request: OrchestratorRequest, ctx: ExtensionContext) {
+			const executor = pickFirstAvailable(ctx, EXECUTOR_CANDIDATES);
+			if (request.reason === "direct") {
+				return routeWith(executor, "low");
+			}
+			if (request.reason === "retry" && request.failed) {
+				return routeWith(request.failed.model, request.failed.thinkingLevel ?? request.thinkingLevel, request.state);
+			}
+
+			const state = request.state;
+			if (!state) {
+				const planner = pickFirstAvailable(ctx, PLANNER_CANDIDATES) ?? executor;
+				if (!planner) return routeWith(undefined, request.thinkingLevel);
+				return routeWith(planner, request.thinkingLevel, {
+					phase: "planning",
+					provider: planner.provider,
+					modelId: planner.id,
+				});
+			}
+
+			if (state.phase === "planning" && executor && editedSinceLastUser(request.messages)) {
+				return routeWith(executor, executorThinking(request.thinkingLevel), {
+					phase: "execution",
+					provider: executor.provider,
+					modelId: executor.id,
+				});
+			}
+
+			const sticky =
+				ctx.modelRegistry.find(state.provider, state.modelId) ??
+				(state.phase === "execution" ? executor : pickFirstAvailable(ctx, PLANNER_CANDIDATES));
+			const level = state.phase === "execution" ? executorThinking(request.thinkingLevel) : request.thinkingLevel;
+			return routeWith(sticky, level);
+		},
+	});
+}

@@ -5,9 +5,11 @@
        remoteExport, remoteSessions, and storeTokenPlaintext stay off for session/credential isolation. */ -}}
 {{- $defaults := fromJson `
 {
+  "autoTier": "intelligence",
   "banner": "never",
-  "contextTier": "long_context",
-  "effortLevel": "medium",
+  "contextTier": "default",
+  "effortLevel": "high",
+  "fusionTier": "high",
   "keepAlive": "busy",
   "model": "auto",
   "planEffortLevel": "high"
@@ -17,25 +19,53 @@
 {
   "askUser": true,
   "autoUpdate": false,
+  "commandHistoryMaxSize": 500,
   "connectors": false,
+  "contextManagementTools": true,
   "continueOnAutoMode": true,
   "customAgents": {
     "defaultLocalOnly": true
   },
   "defaultMode": "autopilot",
   "defaultPermissionMode": "allow-all",
+  "dynamicRetrieval": {
+    "skills": true
+  },
   "editorMode": "vim",
+  "enabledPlugins": {
+    "computer-use": false
+  },
+  "experimental": true,
+  "footer": {
+    "showContextWindow": true,
+    "showModelEffort": true,
+    "showQuota": true
+  },
   "ide": {
     "autoConnect": false
   },
   "includeCoAuthoredBy": false,
   "memory": false,
+  "mergeStrategy": "rebase",
   "notifications": true,
+  "pinnedPrompts": true,
   "remoteExport": false,
   "remoteSessions": false,
   "respectGitignore": true,
+  "scrollbar": false,
+  "sidebar": {
+    "enabled": false
+  },
+  "stayInAutopilot": true,
   "storeTokenPlaintext": false,
+  "subagents": {
+    "contextManagementTools": true
+  },
+  "tabs": {
+    "enabled": false
+  },
   "theme": "default",
+  "toolSearch": true,
   "worktreeBaseRef": "head"
 }
 ` -}}

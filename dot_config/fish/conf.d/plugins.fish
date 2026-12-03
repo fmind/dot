@@ -58,6 +58,7 @@ if status is-interactive
             and not set -q SSH_TTY
             and not set -q CI
             and not set -q ANTIGRAVITY_AGENT
+            and not set -q PI_CODING_AGENT
             and test "$TERM_PROGRAM" != vscode
             and test "$TERM_PROGRAM" != agy
             and test "$TERM" != dumb

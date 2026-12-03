@@ -24,6 +24,7 @@ EXPECTED_SUPAGENTS_CONFIG: dict[str, dict[str, dict[str, str]]] = {
     "targets": {
         "AGY": {"project_path": "private_dot_gemini/private_config/agents"},
         "COPILOT": {"project_path": "private_dot_copilot/agents"},
+        "PI": {"global_path": "~/.pi/agent/agents", "project_path": "private_dot_pi/private_agent/agents"},
     }
 }
 
@@ -45,6 +46,7 @@ EXPECTED_TIER_HOST_BLOCKS: dict[str, dict[str, dict[str, Any]]] = {
             "tools": EXPECTED_AGY_BASE_TOOLS,
         },
         "COPILOT": {"tools": ["read", "search"]},
+        "PI": {"tools": ["read", "grep", "find", "ls"]},
     },
     "_reviewer_web": {
         "AGY": {
@@ -59,6 +61,7 @@ EXPECTED_TIER_HOST_BLOCKS: dict[str, dict[str, dict[str, Any]]] = {
         },
         # Copilot runs under COPILOT_ALLOW_ALL=1 with no path denies, so omit `web` to block read+egress exfiltration.
         "COPILOT": {"tools": ["read", "search"]},
+        "PI": {"tools": ["read", "grep", "find", "ls"]},
     },
 }
 EXPECTED_PARTIAL_KEYS = set(EXPECTED_TIER_HOST_BLOCKS["_reviewer"])
@@ -293,6 +296,7 @@ def test_split_frontmatter_rejects_symlinks_duplicate_yaml_keys_and_bidi(tmp_pat
             lambda m: m["AGY"].update({"tools": [*EXPECTED_AGY_BASE_TOOLS, "run_command"]}), "!=", id="agy-shell"
         ),
         pytest.param(lambda m: m["COPILOT"].update({"tools": ["read", "search", "web"]}), "!=", id="cp-web"),
+        pytest.param(lambda m: m["PI"].update({"tools": ["read", "bash"]}), "!=", id="pi-shell"),
     ],
 )
 def test_validate_metadata_fails_closed_on_privilege_escalation(
@@ -394,7 +398,7 @@ def test_supagents_strict_check_and_compiled_outputs() -> None:
         cmd, cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False
     )
     assert check.returncode == 0, check.stdout + check.stderr
-    assert f"{len(EXPECTED_REVIEWERS) * 2} unchanged, 0 obsolete, 0 warnings, 0 errors" in check.stdout
+    assert f"{len(EXPECTED_REVIEWERS) * 3} unchanged, 0 obsolete, 0 warnings, 0 errors" in check.stdout
 
     supagents_cfg = _load_unique_yaml((ROOT / "supagents.yaml").read_text(encoding="utf-8"), "supagents.yaml")
     assert supagents_cfg == EXPECTED_SUPAGENTS_CONFIG

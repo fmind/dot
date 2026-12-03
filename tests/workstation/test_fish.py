@@ -19,6 +19,7 @@ _GUARDED_ENV_VARS = frozenset(
         "ANTIGRAVITY_AGENT",
         "CI",
         "NVIM",
+        "PI_CODING_AGENT",
         "SSH_CLIENT",
         "SSH_CONNECTION",
         "SSH_TTY",
@@ -89,7 +90,7 @@ def test_fish_aliases_load_without_errors() -> None:
         (
             "source dot_config/fish/conf.d/aliases.fish; or exit 1; "
             "for name in a b c d e f g h i j k l m n o p q r s t u v w x y "
-            "ac ai ap av avs avu bfs bfw gl hd hh hp hs la ll lt mr uf ur ux vd vi; "
+            "ac ai ap av avs avu bfs bfw gl hd hh hp hs la ll lt mr pic pipr pir uf ur ux vd vi; "
             "abbr --query $name; or echo missing $name >&2; end; "
             "for name in ss z; "
             "abbr --query $name; and echo unexpected $name >&2; end; "
@@ -235,6 +236,7 @@ def test_zellij_exit_returns_to_shell_without_reattaching(tmp_path: Path, exit_s
     "blocked_env",
     [
         {"ANTIGRAVITY_AGENT": "1"},
+        {"PI_CODING_AGENT": "true"},
         {"CI": "true"},
         {"TERM_PROGRAM": "agy"},
         {"TERM_PROGRAM": "vscode"},
@@ -570,14 +572,15 @@ def test_fish_env_repairs_broken_shell_and_preserves_valid_login_shell(tmp_path:
     assert preserved.stdout == "/bin/sh"
 
 
-def test_agy_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_path: Path) -> None:
+@pytest.mark.parametrize("wrapper", ["agy", "copilot", "pi"])
+def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_path: Path, wrapper: str) -> None:
     shims = tmp_path / ".local/share/mise/shims"
     installs = tmp_path / ".local/share/mise/installs/python/3.14/bin"
     other = tmp_path / "other"
     for directory in (shims, installs, other):
         directory.mkdir(parents=True)
-    agy_bin = other / "agy"
-    agy_bin.write_text(
+    wrapper_bin = other / wrapper
+    wrapper_bin.write_text(
         "#!/bin/sh\n"
         'printf "PATH=%s\\n" "$PATH"\n'
         'printf "MISE_SHELL=%s\\n" "${MISE_SHELL:-unset}"\n'
@@ -588,13 +591,13 @@ def test_agy_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_path:
         'printf "ARGS=%s\\n" "$*"\n',
         encoding="utf-8",
     )
-    agy_bin.chmod(0o755)
+    wrapper_bin.chmod(0o755)
     script = (
         f'set -gx PATH "{installs}" "{other}" "{shims}" /usr/bin /bin; '
         "set -gx MISE_SHELL fish; "
         "set -gx __MISE_DIFF eJyr; "
-        "source dot_config/fish/functions/agy.fish; "
-        "agy --version; "
+        f"source dot_config/fish/functions/{wrapper}.fish; "
+        f"{wrapper} --version; "
         'printf "AFTER_PATH=%s\\n" (string join : -- $PATH); '
         'printf "AFTER_MISE_SHELL=%s\\n" "$MISE_SHELL"\n'
     )

@@ -4,3 +4,6 @@ targets:
     project_path: private_dot_gemini/private_config/agents
   COPILOT:
     project_path: private_dot_copilot/agents
+  PI:
+    global_path: ~/.pi/agent/agents
+    project_path: private_dot_pi/private_agent/agents

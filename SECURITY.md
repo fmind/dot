@@ -17,7 +17,7 @@ In scope: [`install.sh`](install.sh), the chezmoi source tree, the `dot` CLI, th
 Accepted workstation trade-offs (known behavior, not vulnerabilities):
 
 - **Workstation vs repository verification:** repository tools ([`mise.toml`](mise.toml)) keep mise's default signature and provenance verification enabled for CI. Global workstation tools ([`dot_config/mise/config.toml`](dot_config/mise/config.toml)) disable optional cosign/minisign/SLSA/GitHub attestation checks while keeping npm provenance, packslip signatures, and SHA-256 download digests active, and enable background `mise` self-updates every 24h (`self_update.auto = "24h"`).
-- **Autonomous single-user agents:** shipped Antigravity and Copilot settings intentionally grant autonomous permissions on trusted local workspaces (Antigravity adds credential-store path denies; Copilot runs unrestricted without path denies). Keep untrusted repositories outside trusted paths or inside isolated containers/VMs.
+- **Autonomous single-user agents:** shipped Antigravity, Copilot, and Pi settings intentionally grant autonomous permissions on trusted local workspaces without shipped path-deny lists. Keep untrusted repositories outside trusted paths or inside isolated containers/VMs.
 
 Out of scope:
 

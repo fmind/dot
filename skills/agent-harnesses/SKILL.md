@@ -1,18 +1,18 @@
 ---
 name: agent-harnesses
-description: "Configure Antigravity (agy CLI, Remote Control, SDK), Copilot, AgentsView, MCP: host settings, AGENTS.md, vendor skills, handoffs, headless review, sessions."
+description: "Configure Antigravity (agy CLI, Remote Control, SDK), Copilot, Pi, AgentsView, MCP: host settings, AGENTS.md, vendor skills, handoffs, headless review, sessions."
 license: MIT
 metadata:
   kind: collection
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/agent-harnesses
   created: "2026-09-16"
-  updated: "2026-12-01"
+  updated: "2026-12-03"
 ---
 
 # Agent Harnesses & Project Setup
 
-Operate Antigravity (`agy`), Copilot, and AgentsView, register MCP servers, and set up shared repository `AGENTS.md`, `.agents/skills/`, host overrides, and vendor skills without mixing settings or lifecycles.
+Operate Antigravity (`agy`), Copilot, Pi (`pi`), and AgentsView, register MCP servers, and set up shared repository `AGENTS.md`, `.agents/skills/`, host overrides, and vendor skills without mixing settings or lifecycles.
 
 ## Workflow
 
@@ -41,7 +41,7 @@ Operate Antigravity (`agy`), Copilot, and AgentsView, register MCP servers, and 
 
 ## Gotchas
 
-- **Edit managed keys in `fmind/dot`**: `modify_*` templates merge Antigravity and Copilot settings; managed edits revert on `chezmoi apply --force`. Edit source, preview via `mise run diff`, then apply.
+- **Edit managed keys in `fmind/dot`**: `modify_*` templates merge Antigravity, Copilot, and Pi settings; managed edits revert on `chezmoi apply --force`. Edit source, preview via `mise run diff`, then apply.
 
 ## Documentation
 

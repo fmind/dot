@@ -5,7 +5,7 @@ description: "Search past coding sessions, trace file provenance, and audit usag
 
 # AgentsView
 
-Query local Antigravity (`agy`) and Copilot CLI session archives via `agentsview` (SQLite archive under `~/.agentsview/`, loopback web UI at `http://127.0.0.1:8080`). Prefer the CLI with `--json` over registering `agentsview mcp` globally so session recall adds zero idle schema overhead.
+Query local Antigravity (`agy`), Copilot CLI, and Pi (`pi`) session archives via `agentsview` (SQLite archive under `~/.agentsview/`, loopback web UI at `http://127.0.0.1:8080`). Prefer the CLI with `--json` over registering `agentsview mcp` globally so session recall adds zero idle schema overhead.
 
 ## Commands
 

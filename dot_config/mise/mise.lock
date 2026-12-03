@@ -2500,27 +2500,27 @@ conda_deps = [
 ]
 
 [[tools.copilot]]
-version = "1.0.115"
+version = "1.0.119"
 backend = "aqua:github/copilot-cli"
 specifiers = ["latest"]
 
 [tools.copilot."platforms.linux-arm64"]
-checksum = "sha256:889b423ce7e0dd41a298b95716d3d8fe80dc30f1fd9cf5419a95b6fb8d4e1bc8"
+checksum = "sha256:e4559593be2846f894187ad960c31198816273307c3a8a7cd7800452efced5df"
 checksum_source = "mise-versions"
-url = "https://github.com/github/copilot-cli/releases/download/v1.0.115/copilot-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/787227439"
+url = "https://github.com/github/copilot-cli/releases/download/v1.0.119/copilot-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/822232536"
 
 [tools.copilot."platforms.linux-x64"]
-checksum = "sha256:e01975bf3a73791b0c0adfdf0d7093b8616186db61b78b33604b124806808816"
+checksum = "sha256:196e9265e0cc37308c99b9286244833bdc82db572284595b2ff08969fa745fce"
 checksum_source = "mise-versions"
-url = "https://github.com/github/copilot-cli/releases/download/v1.0.115/copilot-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/787227791"
+url = "https://github.com/github/copilot-cli/releases/download/v1.0.119/copilot-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/822232840"
 
 [tools.copilot."platforms.macos-arm64"]
-checksum = "sha256:f0858bbff5e35c4fe92d97a0061cb4a2a12b06defacf5512b77ca294175a12cf"
+checksum = "sha256:82190f6ef0b302002a32d3edbe9346e37920da3792b54f739a1eb0b49f726bb0"
 checksum_source = "mise-versions"
-url = "https://github.com/github/copilot-cli/releases/download/v1.0.115/copilot-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/787227442"
+url = "https://github.com/github/copilot-cli/releases/download/v1.0.119/copilot-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/822232532"
 
 [[tools.databricks-cli]]
 version = "1.28.0"
@@ -3261,6 +3261,48 @@ checksum_source = "mise-versions"
 url = "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-arm64"
 url_api = "https://api.github.com/repos/docker/buildx/releases/assets/769871902"
 
+[[tools."github:earendil-works/pi"]]
+version = "1.8.0"
+backend = "github:earendil-works/pi"
+specifiers = ["latest"]
+
+[tools."github:earendil-works/pi".options]
+asset_pattern = "pi-linux-arm64.tar.gz"
+
+[tools."github:earendil-works/pi"."platforms.linux-arm64"]
+checksum = "sha256:028f26cc2d025091b994193660d5dc08ad50a71b4ec14928661ae3c9ab6e2f9e"
+checksum_source = "mise-versions"
+url = "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/827051931"
+
+[[tools."github:earendil-works/pi"]]
+version = "1.8.0"
+backend = "github:earendil-works/pi"
+specifiers = ["latest"]
+
+[tools."github:earendil-works/pi".options]
+asset_pattern = "pi-linux-x64.tar.gz"
+
+[tools."github:earendil-works/pi"."platforms.linux-x64"]
+checksum = "sha256:acb943e33e71fe6f4db786f869724d3f43fa20dccac5d6b6b7e0d7461831a2f0"
+checksum_source = "mise-versions"
+url = "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/827051935"
+
+[[tools."github:earendil-works/pi"]]
+version = "1.8.0"
+backend = "github:earendil-works/pi"
+specifiers = ["latest"]
+
+[tools."github:earendil-works/pi".options]
+asset_pattern = "pi-darwin-arm64.tar.gz"
+
+[tools."github:earendil-works/pi"."platforms.macos-arm64"]
+checksum = "sha256:d5e34f47eea56ec0aad6ef1a3bebb7256dc33392cae5b642f51a35a8443604c4"
+checksum_source = "mise-versions"
+url = "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/827051933"
+
 [[tools."github:googleworkspace/cli"]]
 version = "0.22.5"
 backend = "github:googleworkspace/cli"
@@ -3872,10 +3914,10 @@ checksum = "sha256:aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9
 url = "https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-arm64.tar.gz"
 
 [[tools."pypi:brain-framework"]]
-version = "35.0.0"
+version = "35.1.0"
 backend = "pypi:brain-framework"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-brain-framework/35.0.0~60d65a25", digest = "sha256:109c0e15c8e15e264b873b50eca5aa95a0c057a522cbd928f14449eaeaf44789" }
+uv = { path = "locks/pypi-brain-framework/35.1.0~60d65a25", digest = "sha256:20fec9f9ed24cac419ccf3c2f5d2a7430eec10e13ea80b56095383261e79b60f" }
 
 [tools."pypi:brain-framework".options]
 python = "3.14"

@@ -194,6 +194,7 @@ doctor_tools:
   - nvim
   - opengrep
   - openspec
+  - pi
   - python
   - ruff
   - sqlite3

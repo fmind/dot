@@ -47,6 +47,9 @@ if status is-interactive
     end
 
     abbr -a p python3
+    abbr -a pic "pi --continue"
+    abbr -a pipr "pi --print"
+    abbr -a pir "pi --resume"
     abbr -a q fzf
 
     # Truncate long lines on a terminal only; pipes and agents receive full matches.

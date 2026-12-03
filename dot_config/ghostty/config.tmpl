@@ -13,6 +13,8 @@ font-synthetic-style = no-italic,no-bold-italic
 macos-option-as-alt = left
 window-save-state = always
 {{- end }}
+# Forward Alt+Backspace as ESC+DEL so Pi word deletion works under Kitty keyboard protocol.
+keybind = alt+backspace=text:\x1b\x7f
 
 copy-on-select = clipboard
 # Compensate for fast Zellij scrolling on Linux.

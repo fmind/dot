@@ -27,17 +27,4 @@
 {{- if $gcp_project -}}
 {{- $_ := set $managedConfig "gcp" (dict "project" $gcp_project "location" (env "ANTIGRAVITY_CLOUD_LOCATION" | default "global")) -}}
 {{- end -}}
-{{- /* Preserve host permissions.deny while unioning managed secret and metadata-SSRF denies
-       (Deny > Ask > Allow in Antigravity; see agy-secret-denies.tmpl). */ -}}
-{{- $current := dict -}}
-{{- if ne (trim .chezmoi.stdin) "" }}{{ $current = fromJson .chezmoi.stdin }}{{ end -}}
-{{- if not (kindIs "map" $current) }}{{ fail "existing configuration must be an object" }}{{ end -}}
-{{- $currentPerms := dict -}}
-{{- if and (hasKey $current "permissions") (ne (get $current "permissions") nil) }}{{ $currentPerms = get $current "permissions" }}{{ end -}}
-{{- if not (kindIs "map" $currentPerms) }}{{ fail "permissions must be an object" }}{{ end -}}
-{{- $currentDeny := list -}}
-{{- if and (hasKey $currentPerms "deny") (ne (get $currentPerms "deny") nil) }}{{ $currentDeny = get $currentPerms "deny" }}{{ end -}}
-{{- if not (kindIs "slice" $currentDeny) }}{{ fail "permissions.deny must be an array" }}{{ end -}}
-{{- $managedDeny := fromJson (includeTemplate "agy-secret-denies.tmpl" .) -}}
-{{- $_ := set $managedConfig "permissions" (dict "deny" (concat $currentDeny $managedDeny | uniq)) -}}
 {{- includeTemplate "config-merge.tmpl" (dict "stdin" .chezmoi.stdin "defaults" $defaults "managed" $managedConfig) -}}

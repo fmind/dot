@@ -10,6 +10,7 @@
     "dot_config/mise/locks/**",
     "private_dot_copilot/agents/**",
     "private_dot_gemini/private_config/agents/**",
+    "private_dot_pi/private_agent/agents/**",
     "**/modify_*.json"
   ],
   "markdown": {
