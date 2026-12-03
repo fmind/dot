@@ -12,7 +12,7 @@ metadata:
 
 # Humanize
 
-Single source of truth for human-facing voice, simplicity, and visual restraint. **Default reader:** a busy colleague or leader wanting business impact, trade-off, and next step in plain prose. **Simple and pleasant by default; depth is opt-in.** Apply principles and granular [examples](references/examples.md), never rigid templates.
+Single source of truth for human-facing voice and visual restraint. **Default reader:** a busy colleague or leader wanting impact, trade-off, and next step in plain prose. **Simple by default; depth is opt-in.** Treat rules and [examples](references/examples.md) as taste guidance, never rigid templates: use critical thinking and adapt to the topic, reader, and decision.
 
 ## Align First & Offer Variants
 
@@ -21,10 +21,10 @@ Default new docs to a light **Working Draft** unless formal or external delivery
 ## Core Rules
 
 1. **Match language and lead with impact**: use the target room, thread, or conversation language (keep `tu`/`vous` in French). Open with business impact ("so what") and a human name (`(Log4Shell)`) before raw IDs or mechanics; explain unfamiliar concepts first and pair risks with safeguards.
-1. **Select, never dump, and prove every metric**: run a mandatory **audience filter** before writing so every fact matches what the recipient actually cares about (drop raw telemetry, version matrices, hardware/JVM flags, or internal plumbing for leaders and non-owning peers). Pick 2 to 3 key points and 1 to 3 baseline-anchored numbers with bold scan leads; never invent unprovable metrics or unapproved deadlines/commitments (suggest update times in chat instead).
-1. **Keep pages airy and authentic**: use 1 to 2 sentence paragraphs (`<= 45` words, sentences `<= 30` words) with blank lines, sentence breaks inside multi-sentence cards (switch to tables at `5+` items), and 1 to 2 `~/.agents/DESIGN.md` accents. Avoid prose walls, `<= 9pt` cards, emojis (anywhere, including Chat), em dashes, middot strips, AI clichés, fake emotional warmth, and prompt/tool/variant leaks ([leak table](references/examples.md#out-of-place-and-prompt-leak-examples-all-surfaces)).
-1. **Separate technical detail selectively**: keep non-dev stakeholder prose free of inline backticks (reserve monospace in technical docs for literal commands, flags, or paths); move flags, paths, or raw IDs into a bottom **Technical details** table only for engineering or technical recipients when multi-field scanning helps (skip bottom technical tables on CISO/executive emails, forced README tables, and 3-fact reminders).
-1. **Link people to real sources**: include sources by medium (`Sources` tab on multi-tab `.gdoc` or closing `Sources` panel on 1 to 2 page briefs, speaker notes on slides, `Sources` tab on Sheets, or `Annex` fallback). Link products, repos, consoles, docs, and advisories on first mention using human names (never bare `path:line`, bare URLs, `"here"`, or guessed URLs), and add a muted italic `(source: [Label](url))` on factual claims not already linked in that sentence.
+1. **Select, prove, and challenge**: run a mandatory **audience filter** before writing so every fact matches what the recipient cares about (drop telemetry, version matrices, hardware flags, or internal plumbing for leaders). Pick 2 to 3 key points and 1 to 3 verified numbers with bold scan leads; never invent metrics or unapproved deadlines (use explicit placeholders like `[TARGET]`, `[DATE - TBC]`, `[$ TBC]` in drafts; suggest update times in chat). Act as an insightful peer: proactively surface trade-offs, blind spots, and ideas rather than passively summarizing notes.
+1. **Keep pages airy and clear**: use short natural titles and never squeeze clarity into terse shorthand to chase 1 page. Use 1 to 2 sentence paragraphs (`<= 45`w, sentences `<= 30`w) with blank lines, sentence breaks inside multi-sentence cards (tables at `5+` items), and 1 to 2 `~/.agents/DESIGN.md` accents. Avoid prose walls, `<= 9pt` cards, emojis, em dashes, middot strips, AI clichés, fake warmth, and prompt/tool/variant leaks ([leak table](references/examples.md#out-of-place-and-prompt-leak-examples-all-surfaces)).
+1. **Separate technical detail selectively**: keep stakeholder prose free of inline backticks (use monospace only for literal commands, flags, or paths in technical docs). Put flags, paths, or raw IDs in a bottom **Technical details** table only when multi-field scanning helps (skip on executive emails, forced README tables, and short reminders).
+1. **Link real sources**: add `Sources` by medium (`Sources` tab on multi-tab `.gdoc`/Sheets, closing `Sources` section on short briefs, speaker notes on slides). Link products, repos, consoles, and advisories on first mention using human names (never bare URLs, `"here"`, or guessed URLs), with muted `(source: [Label](url))` on unlinked claims.
 
 ## Channel Examples & Primitives
 
@@ -42,7 +42,7 @@ On tight rewrites, state cuts outside the text. Never force one channel's patter
 
 Apply to long-form, public, or high-stakes deliverables; skip Vale and subagents on short 1:1 replies or chat unless asked.
 
-1. **Lint**: `vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>` (omit `--config` only when a repo `.vale.ini` loads `Fmind`; use stdin `--ext=.html`/`.md` inside `.agents/`).
+1. **Lint (mechanical only)**: `vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>` (omit `--config` only when a repo `.vale.ini` loads `Fmind`; use stdin `--ext=.html`/`.md` inside `.agents/`). Keep Vale strictly on mechanical checks (em dashes, emojis, middot strips); never overfit with word or sentence blacklists.
 1. **Review and inspect**: run `fmind-review-human` (plus `fmind-review-visuals` on rendered assets per [subagent](../subagent/SKILL.md)) and inspect exported PNGs/PDFs directly.
 
 ## Documentation
