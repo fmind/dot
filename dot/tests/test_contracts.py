@@ -412,7 +412,15 @@ def test_python_only_owned_sources_and_mise_locks() -> None:
         timeout=30,
     ).splitlines()
     retired = {".go", ".js", ".jsx", ".ts", ".tsx"}
-    active = {p for p in owned if Path(p).suffix in retired and (ROOT / p).exists()}
+    # Pi extensions are loaded directly by Pi's embedded TypeScript runtime (jiti).
+    pi_ext_prefix = "private_dot_pi/private_agent/extensions/"
+    active = {
+        p
+        for p in owned
+        if Path(p).suffix in retired
+        and (ROOT / p).exists()
+        and not (p.startswith(pi_ext_prefix) and Path(p).suffix == ".ts")
+    }
     assert active == set()
 
     validate(ROOT, "mise.toml")
