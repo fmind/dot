@@ -5,6 +5,7 @@
  * (`generativelanguage.googleapis.com`) endpoints only, with zero third-party deps.
  */
 
+import { isIP } from "node:net";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -12,6 +13,53 @@ import { Type } from "typebox";
 const DEFAULT_MODEL = "gemini-2.5-flash";
 const TOKEN_TTL_MS = 45 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 30_000;
+const MAX_FETCH_BYTES = 512 * 1024;
+const MAX_FETCH_CHARS = 24_000;
+
+function isPrivateHost(hostname: string): boolean {
+	const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+	if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
+		return true;
+	}
+	const family = isIP(host);
+	if (family === 4) {
+		const parts = host.split(".").map(Number);
+		const [a = 0, b = 0] = parts;
+		return (
+			a === 0 ||
+			a === 10 ||
+			a === 127 ||
+			(a === 100 && b >= 64 && b <= 127) ||
+			(a === 169 && b === 254) ||
+			(a === 172 && b >= 16 && b <= 31) ||
+			(a === 192 && b === 168)
+		);
+	}
+	if (family === 6) {
+		return host === "::1" || host === "::" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:");
+	}
+	return false;
+}
+
+function htmlToReadableText(html: string): string {
+	return html
+		.replace(/<script[\s\S]*?<\/script>/gi, " ")
+		.replace(/<style[\s\S]*?<\/style>/gi, " ")
+		.replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+		.replace(/<\/(p|div|li|tr|h[1-6]|section|article|blockquote|pre)>/gi, "\n")
+		.replace(/<br\s*\/?>/gi, "\n")
+		.replace(/<[^>]+>/g, " ")
+		.replace(/&nbsp;/g, " ")
+		.replace(/&amp;/g, "&")
+		.replace(/&lt;/g, "<")
+		.replace(/&gt;/g, ">")
+		.replace(/&quot;/g, '"')
+		.replace(/&#39;/g, "'")
+		.replace(/[ \t]+\n/g, "\n")
+		.replace(/\n{3,}/g, "\n\n")
+		.replace(/[ \t]{2,}/g, " ")
+		.trim();
+}
 
 interface GroundingChunk {
 	web?: { uri?: string; title?: string };
@@ -170,6 +218,89 @@ export default function (pi: ExtensionAPI) {
 				details?.sourceCount !== undefined
 					? theme.fg("muted", `${details.sourceCount} sources · ${details.backend ?? "google"}`)
 					: theme.fg("error", "search failed");
+			if (!expanded) return new Text(summary, 0, 0);
+			const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+			return new Text(`${summary}\n${text}`, 0, 0);
+		},
+	});
+
+	pi.registerTool({
+		name: "web_fetch",
+		label: "Web Fetch",
+		description:
+			"Fetch a public HTTPS web page, documentation article, or raw text/JSON URL and return clean readable text (bounded to 24k chars).",
+		promptSnippet: "Fetch and read a public HTTPS web page or documentation URL",
+		parameters: Type.Object({
+			url: Type.String({ description: "Public https:// URL to fetch" }),
+			maxChars: Type.Optional(Type.Number({ description: "Maximum characters to return (default 16000, max 24000)" })),
+		}),
+		async execute(_toolCallId, params, signal) {
+			let parsed: URL;
+			try {
+				parsed = new URL(params.url);
+			} catch {
+				return {
+					content: [{ type: "text", text: `Invalid URL: ${params.url}` }],
+					details: { error: "invalid_url" },
+					isError: true,
+				};
+			}
+			if (parsed.protocol !== "https:" || isPrivateHost(parsed.hostname)) {
+				return {
+					content: [{ type: "text", text: "web_fetch only allows public https:// URLs." }],
+					details: { error: "blocked_url" },
+					isError: true,
+				};
+			}
+
+			const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+			const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+			const response = await fetch(parsed.toString(), {
+				headers: {
+					Accept: "text/markdown, text/plain, text/html;q=0.9, application/json;q=0.8",
+					"User-Agent": "pi-web-fetch/1.0",
+				},
+				redirect: "follow",
+				signal: combinedSignal,
+			});
+
+			const finalUrl = new URL(response.url || parsed.toString());
+			if (finalUrl.protocol !== "https:" || isPrivateHost(finalUrl.hostname)) {
+				return {
+					content: [{ type: "text", text: "Blocked redirect to non-public URL." }],
+					details: { error: "blocked_redirect" },
+					isError: true,
+				};
+			}
+			if (!response.ok) {
+				return {
+					content: [{ type: "text", text: `web_fetch failed: HTTP ${response.status} for ${finalUrl.toString()}` }],
+					details: { status: response.status },
+					isError: true,
+				};
+			}
+
+			const raw = (await response.text()).slice(0, MAX_FETCH_BYTES);
+			const contentType = response.headers.get("content-type") || "";
+			const cleaned = contentType.includes("html") ? htmlToReadableText(raw) : raw.trim();
+			const cap = Math.max(1000, Math.min(MAX_FETCH_CHARS, Math.round(params.maxChars ?? 16_000)));
+			const truncated = cleaned.length > cap;
+			const body = truncated ? `${cleaned.slice(0, cap)}\n\n[truncated at ${cap} chars]` : cleaned;
+
+			return {
+				content: [{ type: "text", text: `URL: ${finalUrl.toString()}\n\n${body}` }],
+				details: { url: finalUrl.toString(), chars: body.length, truncated, contentType },
+			};
+		},
+		renderCall(args, theme) {
+			return new Text(theme.fg("toolTitle", theme.bold("web_fetch ")) + theme.fg("muted", args.url), 0, 0);
+		},
+		renderResult(result, { expanded }, theme) {
+			const details = result.details as { chars?: number; truncated?: boolean } | undefined;
+			const summary =
+				details?.chars !== undefined
+					? theme.fg("muted", `${details.chars} chars${details.truncated ? " (truncated)" : ""}`)
+					: theme.fg("error", "fetch failed");
 			if (!expanded) return new Text(summary, 0, 0);
 			const text = result.content[0]?.type === "text" ? result.content[0].text : "";
 			return new Text(`${summary}\n${text}`, 0, 0);

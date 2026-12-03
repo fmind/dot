@@ -248,7 +248,7 @@ class HarnessConfigTests(unittest.TestCase):
         assert data["terminal"] == {"showTerminalProgress": True, "clearOnShrink": True}
         assert data["retry"] == {"enabled": True, "provider": {"maxRetries": 0}}
         assert data["theme"] == "fmind"
-        assert len(data["packages"]) == 3
+        assert len(data["packages"]) == 4
         assert all(pkg.startswith("git:github.com/") and len(pkg.rsplit("@", 1)[1]) == 40 for pkg in data["packages"])
         assert self.render(template, rendered) == rendered
         fresh = json.loads(self.render(template, ""))
