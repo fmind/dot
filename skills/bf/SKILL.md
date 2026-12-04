@@ -9,7 +9,7 @@ metadata:
   source: github.com/fmind/dot/tree/main/skills/bf
   upstream: github.com/fmind/brain-framework
   created: "2026-09-13"
-  updated: "2026-12-01"
+  updated: "2026-12-04"
 ---
 
 # Use Brain Framework (`/bf`)
@@ -28,6 +28,7 @@ metadata:
    - Inspect headings before reading long notes (`bf read <path> | jq '.record.headings'`), then fetch one `#anchor` (`bf read "bf:///concepts/topic.md#sec"`) or `source:id` (`--format raw`, `--max-bytes N`; `deprecated` notes are superseded).
 1. **Author notes & loops**:
    - Follow [authoring](references/authoring.md) for YAML 1.2 frontmatter, `actions/<slug>` bundles, `#id`/URI linking, `bf.yaml` (`version: 20`) loop contracts, and two-stream I/O.
+   - Preserve source lineage by default: carry origin URLs (`url:` or `links:`), local file paths, or `<source>:<id>` refs whenever authoring or updating notes from web pages, documents, or collected memories.
    - Verify edits with `bf build && bf check --only notes` (or `bf check --strict --format text`) and offline retrieval `evals/`.
    - Operate loops safely via `bf status --loops`, `bf state show <loop>` (O(1), safe mid-run), `bf run <loop> --dry-run`, `bf pause <loop> --for 2h` / `bf resume <loop>`, and `bf emit <kind> --in 15m --data '{"id":"..."}' --dedupe`.
 

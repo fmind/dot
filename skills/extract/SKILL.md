@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/extract
   created: "2026-11-21"
-  updated: "2026-11-28"
+  updated: "2026-12-04"
 ---
 
 # Inbound Document & Media Extraction
@@ -36,7 +36,7 @@ Inspect and convert external PDFs, Office files (`docx`, `xlsx`, `pptx`), OCR/sc
    - **Excel (`xlsx`, `xls`, `xlsb`)**: open `.xlsx` with `openpyxl.load_workbook(path, read_only=True, data_only=True)` and always call `wb.close()` (cap rows; never `eval` formulas; report cached `None` gaps and hidden sheets). Fall back to `xlrd` (`.xls`), `pyxlsb` (`.xlsb`), or `python-calamine` when needed.
    - **Word (`docx`) / PowerPoint (`pptx`) / general Markdown**: use `'markitdown[docx,pptx,xlsx,pdf]'` for quick drafts, or `python-docx` / `python-pptx` to preserve exact table rows, speaker notes, or slide numbers.
    - **Audio / Video**: extract mono 16 kHz audio or bounded clips with `ffmpeg -nostdin -ss <start> -t <sec> -vn -ac 1 -ar 16000` into a `0700` temp file before local transcription or an approved multimodal API call ([google-genai](../agent-frameworks/references/google-genai.md), respecting client data residency).
-1. **Verify completeness**: report total pages/sheets/slides/duration processed, any scanned/unreadable/truncated sections, and keep original source files unmodified.
+1. **Verify completeness & preserve lineage**: report total pages/sheets/slides/duration processed plus any scanned/unreadable/truncated sections, carry origin URLs, file paths, and slice citations (`file:page`, `sheet!cell`, `mm:ss`) into downstream notes or metadata by default, and keep original source files unmodified.
 
 ## Gotchas
 

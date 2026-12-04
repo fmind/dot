@@ -1,13 +1,13 @@
 ---
 name: openspec
-description: "Manage repo openspec/ specs and changes via openspec CLI: initialize repos, author proposals/delta specs/designs/tasks, validate strictly, review, and archive."
+description: "Manage repo openspec/ specs and changes via openspec CLI: initialize repos, author proposals/delta specs/designs/tasks, resume tasks, validate strictly, review, and archive."
 license: MIT
 metadata:
   kind: task
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/openspec
   created: "2026-11-27"
-  updated: "2026-11-29"
+  updated: "2026-12-04"
 ---
 
 # OpenSpec
@@ -31,7 +31,7 @@ Opt-in technical spec layer for multi-feature or contract-heavy repos: `AGENTS.m
      ```
    - Write concise `proposal.md`, delta `specs/<cap>/spec.md`, optional `design.md`, and `tasks.md` (`skip_specs: true` in `.openspec.yaml` for refactors/docs) per [authoring](references/authoring.md) budgets.
    - Run `openspec validate <change-id> --type change --strict --no-interactive` and risk-gated design review ([subagent](../subagent/SKILL.md)).
-1. **Implement & verify**: load `openspec instructions apply --change <change-id> --json`, execute slices, check `- [x]` items, run `mise run all`, and verify completeness against specs.
+1. **Implement, resume & verify**: load `openspec instructions apply --change <change-id> --json`, execute slices, check `- [x]` items, run `mise run all`, and verify completeness against specs. When resuming across sessions ("continue the tasks"), inspect `git status --short`, `openspec status --change <change-id> --json`, and unchecked `tasks.md` items first instead of redoing completed slices.
 1. **Archive & finalize**: load `openspec instructions archive --change <change-id> --json`, run `openspec archive -y <change-id>` (`--skip-specs` if no spec changed), replace new `TBD` `## Purpose` (`>= 50` chars), sync `## Examples` and tables if flags/config/limits changed, and run `mise run format` and `mise run check:specs`.
 
 ## Gotchas

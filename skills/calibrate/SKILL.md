@@ -12,46 +12,46 @@ metadata:
 
 # Calibrate Style, Voice, and Visuals
 
-Run calibration rounds on real deliverables (slides, docs, sheets, emails, chat, READMEs, PRs, proposals) so outputs match the author's voice and reader. Distill critiques into principles, gotchas, and "show, don't tell" examples (never rigid templates), archive every round locally, and verify transfer with a blind smoke test. Delegate baseline copy rules to [humanize](../humanize/SKILL.md).
+Calibrate deliverables (slides, docs, sheets, emails, chat, READMEs, PRs, proposals) to the author's voice and reader. Distill critiques into principles, gotchas, and examples (never rigid templates), archive rounds locally, and run a blind smoke test. Baseline rules: [humanize](../humanize/SKILL.md).
 
 ## Core Principles
 
-1. **Align before generating (Step 0)**: clarify audience, goal, provable facts, and register when unclear per [humanize](../humanize/SKILL.md#align-first--offer-variants) so no round is wasted on unconfirmed assumptions.
-1. **Minimize review fatigue**: on big decks, docs, or sheets, calibrate a **vertical slice first** (3 hardest slides, Page 1 of a doc, or the `Overview` tab), then expand only the winner into one full draft (`2A`). Propose **at least 3 variants** (`1A`/`1B`/`1C`, `2A`/`2B`/`2C`, ...) per round so trade-offs stay concrete, or use **Mode B (human-edit diff)** on real sent work.
-1. **Generalize without overfitting**: capture the _why_ behind preferences as single-owner principles, gotchas, or examples in [humanize](../humanize/SKILL.md) rather than duplicating rules or writing brittle word lists.
-1. **Keep rounds clean and parallel-safe (`//`)**: save rounds in `.agents/calibrations/YYYY-MM-DD_<slug>/` (append `-2` or `-HHMM` on collision). Put only `PROMPT.md`, `FEEDBACK.md`, `LOG.md`, and previews (`1A` to `1C`, `2A`, optional `links.html`) at root; store sources in `sources/` and renders in `assets/`. Scan recent `FEEDBACK.md` and `LOG.md` first so the user never repeats critiques.
-1. **Serve plain directory listings**: never build `index.html` or `gallery.html`. Launch `python3 -m http.server 0` (`IsDaemon: true`) and print a **3-row comparison table** (framing, warmth, density) above the clickable `http://127.0.0.1:<PORT>/` URL.
+1. **Align first (Step 0)**: confirm audience, goal, provable facts, and register per [humanize](../humanize/SKILL.md#align-first--offer-variants) before generating variants.
+1. **Minimize review fatigue**: on large deliverables, calibrate a **vertical slice first** (3 hardest slides, doc Page 1, or `Overview` tab), then expand the winner to `2A`. Offer **3+ variants** (`1A`/`1B`/`1C`, ...) or **Mode B (human-edit diff)** on sent work.
+1. **Generalize without overfitting**: capture the _why_ as single-owner principles, gotchas, or examples in [humanize](../humanize/SKILL.md), never duplicate rules or word lists.
+1. **Keep rounds clean (`//`)**: save to `.agents/calibrations/YYYY-MM-DD_<slug>/` (append `-2`/`-HHMM` on collision). Keep `PROMPT.md`, `FEEDBACK.md`, `LOG.md`, and previews (`1A`-`1C`, `2A`, optional `links.html`) at root; put `sources/` and `assets/` below. Scan recent `FEEDBACK.md` and `LOG.md` first.
+1. **Plain directory listings**: never build `index.html` or `gallery.html`. Run `python3 -m http.server 0` (`IsDaemon: true`) with a **3-row comparison table** (framing, warmth, density) above `http://127.0.0.1:<PORT>/`.
 
 ## Workflow
 
 ### Mode A: Variant Round (Slice-First on Big Deliverables)
 
-1. **Scope and record**: resolve Step 0 questions, save the brief to `PROMPT.md`, and validate `/draft` (`DRAFT`-stamped) before `/write` on big decks, docs, and sheets.
-1. **Generate variants (`1A`/`1B`/`1C` or `1A`/`1B`)**: vary framing, warmth, density, and layout mix inside `.agents/calibrations/YYYY-MM-DD_<slug>/` (tag Gmail drafts `[cal:<slug> 1A]`; keep Drive sheets private `DRAFT`).
-1. **Verify and serve**: lint via Vale stdin (`--ext=.html` or `.md`), inspect PNGs/PDFs visually, launch the daemon server, and share the summary table + URL:
+1. **Scope and record**: resolve Step 0, save `PROMPT.md`, and validate `/draft` (`DRAFT`-stamped) before `/write` on big decks, docs, and sheets.
+1. **Generate variants (`1A`/`1B`/`1C` or `1A`/`1B`)**: vary framing, warmth, density, and layout in `.agents/calibrations/YYYY-MM-DD_<slug>/` (tag Gmail drafts `[cal:<slug> 1A]`; Drive sheets stay private `DRAFT`).
+1. **Verify and serve**: lint via Vale stdin (`--ext=.html`/`.md`), inspect PNGs/PDFs, start the daemon server, and share the table + URL:
 
    ```bash
    python3 -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YYYY-MM-DD_<slug>
    ```
 
-1. **Log and converge (`2A`)**: record exact feedback in `FEEDBACK.md` immediately, expand the winner into `2A.<ext>` (keeping `1A` to `1C` intact), log the file map and lessons in `LOG.md`, then stop your server and delete only temporary Workspace drafts after approval.
+1. **Log and converge (`2A`)**: log feedback in `FEEDBACK.md`, expand winner to `2A.<ext>` (keeping `1A`-`1C`), record file map and lessons in `LOG.md`, stop server, and delete only temporary Workspace drafts after approval.
 
 ### Mode B: Human-Edit Diff Calibration (Lowest Fatigue)
 
-When the user pairs an AI draft with what they edited and sent (`draft.md` vs `sent.md`), save the anonymized pair in `sources/`, diff across **cut noise**, **voice rephrasing**, **reordered focus**, and **out-of-place leaks**, and log sanitized lessons in `FEEDBACK.md` and `LOG.md`.
+Pair an AI draft with sent copy (`draft.md` vs `sent.md`) in `sources/`, diff across **cut noise**, **voice rephrasing**, **reordered focus**, and **out-of-place leaks**, and log sanitized lessons in `FEEDBACK.md` and `LOG.md`.
 
 ## Promote, Verify, and Commit
 
-1. **Promote to one owner**: re-read target files fresh, then promote lessons to a single canonical owner (`humanize/references/examples/<channel>.md`, owning skill, template, or reviewer) via [lesson-learned](../skillify/references/lesson-learned.md) within budgets (`dot context --source . --project .` and `mise run check:skills`).
-1. **Blind smoke test**: run a fresh subagent (`self`) reading only the updated files on a _different_ synthetic topic, verify renders and Vale, and run `fmind-review-human` (plus `fmind-review-visuals` on rendered assets).
-1. **Apply and commit locally**: run `chezmoi apply` on updated targets, then create one scoped Conventional Commit ([git-delivery](../git-delivery/SKILL.md)) staging only paths edited by this round. Never push without approval.
+1. **Promote to one owner**: re-read targets, then promote lessons to one canonical owner (`humanize/references/examples/<channel>.md`, skill, template, or reviewer) via [lesson-learned](../skillify/references/lesson-learned.md) within budgets (`dot context --source . --project .`, `mise run check:skills`).
+1. **Blind smoke test**: run a fresh subagent (`self`) reading only updated files on a _different_ synthetic topic, check renders and Vale, and run `fmind-review-human` (+ `fmind-review-visuals` on renders).
+1. **Apply and commit**: run `chezmoi apply`, then make one scoped Conventional Commit ([git-delivery](../git-delivery/SKILL.md)) staging only this round's paths. Never push without approval.
 
 ## Gotchas
 
-- **Git ignore vs `dprint`**: `.agents/calibrations/` is ignored globally in `~/.config/git/ignore`, **but `dprint` ignores global gitignore**; exclude `.agents/calibrations/**` in repo `dprint.json`.
-- **Vale inside `.agents/`**: lint calibration drafts via stdin (`vale --no-global --config ~/.config/vale/.vale.ini --ext=.html < 1A.html`).
-- **UTF-8 local HTML previews**: `http.server` omits `charset=utf-8`, mangling French accents; wrap preview `.html` files in `<!doctype html><meta charset="utf-8">` and keep bare Gmail fragments in `sources/`.
-- **Parallel isolation (`//`)**: touch only your dated folder, delete only your tagged draft IDs, never send mail or post to Chat, and keep client data out of public repos.
+- **Git ignore vs `dprint`**: `.agents/calibrations/` is in `~/.config/git/ignore`, **but `dprint` ignores global gitignore**; exclude `.agents/calibrations/**` in `dprint.json`.
+- **Vale inside `.agents/`**: lint via stdin (`vale --no-global --config ~/.config/vale/.vale.ini --ext=.html < 1A.html`).
+- **UTF-8 HTML previews**: `http.server` omits `charset=utf-8`, mangling accents; wrap preview `.html` in `<!doctype html><meta charset="utf-8">` and keep bare Gmail fragments in `sources/`.
+- **Parallel isolation (`//`)**: touch only your dated folder, delete only your tagged drafts, never send mail or post to Chat, and keep client data out of public repos.
 
 ## Documentation
 

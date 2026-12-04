@@ -240,7 +240,7 @@ def test_cli_live_gws_workflow_fetches_sendas_and_creates_or_updates_draft(
                         "mimeType": "multipart/mixed",
                         "parts": [
                             {"mimeType": "multipart/alternative"},
-                            {"mimeType": "text/plain"},
+                            {"mimeType": "text/plain", "filename": "report.txt"},
                         ],
                     },
                 },
@@ -266,6 +266,8 @@ def test_cli_live_gws_workflow_fetches_sendas_and_creates_or_updates_draft(
     out = json.loads(capsys.readouterr().out)
     assert out["draftId"] == "r-draft-101"
     assert out["hasSignature"] is True
+    assert out["attachments"] == ["report.txt"]
+    assert out["readbackAttachments"] == ["report.txt"]
     assert [c[:5] for c in gws_calls] == [
         ["gmail", "users", "settings", "sendAs", "list"],
         ["gmail", "users", "settings", "sendAs", "get"],

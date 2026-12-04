@@ -4,12 +4,12 @@ Shared model tiers and cross-provider request invariants for [agent-frameworks](
 
 ## Model tiers
 
-| Tier     | Model IDs                                   |                              Pricing (1M in/out) | Thinking levels                               | Notes                                                                        |
-| -------- | ------------------------------------------- | -----------------------------------------------: | --------------------------------------------- | ---------------------------------------------------------------------------- |
-| Default  | `gemini-4-hydrogen`                         |                                  `$1.50 / $7.50` | `LOW`, `MEDIUM`, `HIGH` (def), `XHIGH`        | Everyday coding, agents, tool calls                                          |
-| Step-up  | `gemini-4-neon`                             |                                 `$3.00 / $15.00` | `LOW`, `MEDIUM`, `HIGH` (def), `XHIGH`        | GA 2026-11-18; verified enterprise on Agent Platform (no Deferred/free tier) |
-| Frontier | `gemini-4-carbon`, `gemini-4-argon`         | Carbon `$2/$10` (thru 2026-11-30; then `$4/$20`) | `LOW`, `MEDIUM` (def), `HIGH`                 | Hard reasoning, architecture, security (`argon` supports Deferred)           |
-| Bulk     | `gemini-3.8-flash`, `gemini-3.5-flash-lite` |                 `$0.75 / $3.75`, `$0.30 / $2.50` | Flash: `LOW`/`MEDIUM`/`HIGH`; Lite: `MINIMAL` | High-volume extraction (Lite: 1M in / 64K out)                               |
+| Tier     | Model IDs                                   |              Pricing (1M in/out) | Thinking levels                               | Notes                                                                        |
+| -------- | ------------------------------------------- | -------------------------------: | --------------------------------------------- | ---------------------------------------------------------------------------- |
+| Default  | `gemini-4-hydrogen`                         |                  `$1.50 / $7.50` | `LOW`, `MEDIUM`, `HIGH` (def), `XHIGH`        | Everyday coding, agents, tool calls                                          |
+| Step-up  | `gemini-4-neon`                             |                 `$3.00 / $15.00` | `LOW`, `MEDIUM`, `HIGH` (def), `XHIGH`        | GA 2026-11-18; verified enterprise on Agent Platform (no Deferred/free tier) |
+| Frontier | `gemini-4-carbon`, `gemini-4-argon`         |                  Carbon `$4/$20` | `LOW`, `MEDIUM` (def), `HIGH`                 | Hard reasoning, architecture, security (`argon` supports Deferred)           |
+| Bulk     | `gemini-3.8-flash`, `gemini-3.5-flash-lite` | `$0.75 / $3.75`, `$0.30 / $2.50` | Flash: `LOW`/`MEDIUM`/`HIGH`; Lite: `MINIMAL` | High-volume extraction (Lite: 1M in / 64K out)                               |
 
 ## Cross-provider contracts
 

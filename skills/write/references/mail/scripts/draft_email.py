@@ -366,6 +366,18 @@ def _find_mime_part(part: dict[str, Any], target_mime: str) -> str | None:
     return None
 
 
+def _extract_attachment_names(part: dict[str, Any]) -> list[str]:
+    """Recursively collect attachment filenames from a Gmail MIME payload."""
+    names: list[str] = []
+    filename = str(part.get("filename") or "").strip()
+    if filename:
+        names.append(filename)
+    for child in part.get("parts") or []:
+        if isinstance(child, dict):
+            names.extend(_extract_attachment_names(child))
+    return names
+
+
 def _split_emails(raw_values: list[str]) -> list[tuple[str, str]]:
     """Return (display_name, email) pairs from comma-separated header/flag strings."""
     return [(name.strip(), addr.strip()) for name, addr in getaddresses(raw_values) if addr.strip()]
@@ -812,6 +824,7 @@ def compose_draft_payload(
             "mimeType": mime_type,
             "hasSignature": bool(signature_html),
             "hasQuote": bool(quote_block_html),
+            "attachments": [path.name for path in attachments or []],
         },
     }
 
@@ -1003,6 +1016,7 @@ def main(argv: list[str] | None = None) -> int:
                     "partMimeTypes": [
                         p.get("mimeType") for p in (payload_obj.get("parts") or []) if isinstance(p, dict)
                     ],
+                    "readbackAttachments": _extract_attachment_names(payload_obj),
                 }
         if prose_warnings:
             out["proseWarnings"] = prose_warnings

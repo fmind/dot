@@ -32,7 +32,7 @@ Shared Python packaging and `uv`/`ruff`/`ty` defaults; keep existing conventions
 
 ### ty
 
-- **Bounds, precedence, & suppressions**: pin `ty>=<latest>,<0.1`; `ty.toml` overrides `[tool.ty]` and `[tool.ty.environment].python-version` overrides `requires-python`. Require `# ty: ignore[rule]` (`blanket-ignore-comment = "error"`, `unused-ignore-comment = "error"`; never `--exit-zero-on-warning` or `--add-ignore`).
+- **Bounds, precedence, & suppressions**: pin `ty>=1.1.0`; `ty.toml` overrides `[tool.ty]` and `[tool.ty.environment].python-version` overrides `requires-python`. Require `# ty: ignore[rule]` (`blanket-ignore-comment = "error"`, `unused-ignore-comment = "error"`; never `--exit-zero-on-warning` or `--add-ignore`).
 - **Legacy baseline (`0.0.93+`)**: `[tool.ty] baseline = "ty-baseline.json"`, update once (`ty check --update-baseline`), and accept only entry-deleting diffs.
 
 ## Documentation
