@@ -18,6 +18,7 @@ _GUARDED_ENV_VARS = frozenset(
     {
         "ANTIGRAVITY_AGENT",
         "CI",
+        "COPILOT_CLI",
         "NVIM",
         "PI_CODING_AGENT",
         "SSH_CLIENT",
@@ -90,7 +91,7 @@ def test_fish_aliases_load_without_errors() -> None:
         (
             "source dot_config/fish/conf.d/aliases.fish; or exit 1; "
             "for name in a b c d e f g h i j k l m n o p q r s t u v w x y "
-            "ac ai ap av avs avu bfs bfw gl hd hh hp hs la ll lt mr pic pipr pir uf ur ux vd vi; "
+            "ac ahh ahl ahm ahx ai anh anl anm anx ap av avs avu bfs bfw gl hd hh hp hs la ll lt mr pic pipr pir uf ur ux vd vi; "
             "abbr --query $name; or echo missing $name >&2; end; "
             "for name in ss z; "
             "abbr --query $name; and echo unexpected $name >&2; end; "
@@ -237,6 +238,7 @@ def test_zellij_exit_returns_to_shell_without_reattaching(tmp_path: Path, exit_s
     [
         {"ANTIGRAVITY_AGENT": "1"},
         {"PI_CODING_AGENT": "true"},
+        {"COPILOT_CLI": "1"},
         {"CI": "true"},
         {"TERM_PROGRAM": "agy"},
         {"TERM_PROGRAM": "vscode"},

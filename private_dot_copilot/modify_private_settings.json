@@ -53,6 +53,7 @@
   "remoteSessions": false,
   "respectGitignore": true,
   "scrollbar": false,
+  "showToolDurations": true,
   "sidebar": {
     "enabled": false
   },
@@ -64,6 +65,7 @@
   "tabs": {
     "enabled": false
   },
+  "terminalNotifications": true,
   "theme": "default",
   "toolSearch": true,
   "worktreeBaseRef": "head"

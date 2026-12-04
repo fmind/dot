@@ -14,6 +14,7 @@ import type { ExtensionAPI, ExtensionContext, ModelRoute, ModelRouteRequest } fr
 const PLANNER_CANDIDATES: ReadonlyArray<readonly [string, string]> = [
 	["google-vertex", "gemini-4-neon"],
 	["google-vertex", "gemini-4-carbon"],
+	["google-vertex", "gemini-4-argon"],
 	["anthropic", "claude-opus-5-5"],
 	["openai-codex", "gpt-6.2-sol"],
 	["google-vertex", "gemini-4-hydrogen"],

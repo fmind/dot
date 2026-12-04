@@ -162,6 +162,8 @@ class HarnessConfigTests(unittest.TestCase):
             "askUser": False,
             "autoUpdate": True,
             "includeCoAuthoredBy": True,
+            "showToolDurations": False,
+            "terminalNotifications": False,
             "trusted_folders": [],
             "customOption": False,
         }
@@ -182,6 +184,8 @@ class HarnessConfigTests(unittest.TestCase):
         assert data["includeCoAuthoredBy"] is False
         assert data["respectGitignore"] is True
         assert data["editorMode"] == "vim"
+        assert data["showToolDurations"] is True
+        assert data["terminalNotifications"] is True
         assert self.render(template, rendered) == rendered
         fresh = json.loads(self.render(template, ""))
         assert fresh["model"] == "auto"
@@ -209,6 +213,8 @@ class HarnessConfigTests(unittest.TestCase):
         assert fresh["ide"] == {"autoConnect": False}
         assert fresh["memory"] is False
         assert fresh["respectGitignore"] is True
+        assert fresh["showToolDurations"] is True
+        assert fresh["terminalNotifications"] is True
         assert fresh["theme"] == "default"
 
     def test_pi_merge_preserves_preferences_and_enforces_policy(self):
@@ -273,6 +279,8 @@ class HarnessConfigTests(unittest.TestCase):
             "trustedWorkspaces": [],
             "pickerGrouping": "none",
             "verbosity": "low",
+            "agentMode": "plan",
+            "historySize": 2000,
             "runningLightSpeed": "slow",
             "colorScheme": "dark",
             "showFeedbackSurvey": True,
@@ -301,13 +309,15 @@ class HarnessConfigTests(unittest.TestCase):
         fresh = json.loads(self.render(template, ""))
         assert fresh["pickerGrouping"] == "grouped"
         assert fresh["allowNonWorkspaceAccess"] is True
+        assert fresh["historySize"] == 10000
+        assert fresh["runningLightSpeed"] == "fast"
         assert fresh["queuedMessages"] == "send-immediately"
         assert fresh["showFeedbackSurvey"] is False
         assert fresh["showTips"] is False
         assert fresh["verbosity"] == "medium"
         assert fresh["voice"] == {"voiceMode": "dictation"}
         assert "permissions" not in fresh
-        for key in ("model", "runningLightSpeed", "colorScheme"):
+        for key in ("agentMode", "model", "colorScheme"):
             assert key not in fresh
         assert "trustedWorkspaces" not in fresh  # dot trust owns folder trust.
 

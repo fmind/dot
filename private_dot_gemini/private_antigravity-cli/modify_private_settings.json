@@ -2,7 +2,15 @@
 {{- /* Docs: https://antigravity.google/docs/settings?tab=cli
        Host owns account/model choices after setup; `dot trust` owns trustedWorkspaces.
        Native notifications emit OSC 9 alerts forwarded by Zellij to Ghostty for OS popups. */ -}}
-{{- $defaults := dict "allowNonWorkspaceAccess" true "pickerGrouping" "grouped" "verbosity" "medium" -}}
+{{- $defaults := fromJson `
+{
+  "allowNonWorkspaceAccess": true,
+  "historySize": 10000,
+  "pickerGrouping": "grouped",
+  "runningLightSpeed": "fast",
+  "verbosity": "medium"
+}
+` -}}
 {{- $managedConfig := fromJson `
 {
   "$schema": "https://antigravity.google/schemas/v1/settings.json",

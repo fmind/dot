@@ -2,7 +2,15 @@
 if status is-interactive
     abbr -a a agy
     abbr -a ac "agy --continue"
+    abbr -a ahh "agy --model gemini-4-hydrogen --effort high"
+    abbr -a ahl "agy --model gemini-4-hydrogen --effort low"
+    abbr -a ahm "agy --model gemini-4-hydrogen --effort medium"
+    abbr -a ahx "agy --model gemini-4-hydrogen --effort xhigh"
     abbr -a ai "agy --prompt-interactive"
+    abbr -a anh "agy --model gemini-4-neon --effort high"
+    abbr -a anl "agy --model gemini-4-neon --effort low"
+    abbr -a anm "agy --model gemini-4-neon --effort medium"
+    abbr -a anx "agy --model gemini-4-neon --effort xhigh"
     abbr -a ap "agy --print"
     abbr -a av agentsview
     abbr -a avs "agentsview serve"

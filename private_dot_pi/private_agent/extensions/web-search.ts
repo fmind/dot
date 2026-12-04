@@ -16,27 +16,67 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_FETCH_BYTES = 512 * 1024;
 const MAX_FETCH_CHARS = 24_000;
 
+function isPrivateIPv4(ipv4: string): boolean {
+	const parts = ipv4.split(".").map(Number);
+	if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+		return false;
+	}
+	const [a, b] = parts;
+	return (
+		a === 0 ||
+		a === 10 ||
+		a === 127 ||
+		(a === 100 && b >= 64 && b <= 127) ||
+		(a === 169 && b === 254) ||
+		(a === 172 && b >= 16 && b <= 31) ||
+		(a === 192 && b === 168)
+	);
+}
+
+function unwrapMappedIPv4(host: string): string | null {
+	const mappedDotted = host.match(/^(?:::|(?:0{1,4}:){5})ffff:(?:0{1,4}:)?(\d+\.\d+\.\d+\.\d+)$/);
+	if (mappedDotted?.[1]) {
+		return mappedDotted[1];
+	}
+	const mappedHex = host.match(/^(?:::|(?:0{1,4}:){5})ffff:(?:0{1,4}:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+	if (mappedHex) {
+		const hi = Number.parseInt(mappedHex[1], 16);
+		const lo = Number.parseInt(mappedHex[2], 16);
+		return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+	}
+	const compatDotted = host.match(/^(?:::|(?:0{1,4}:){6})(\d+\.\d+\.\d+\.\d+)$/);
+	if (compatDotted?.[1]) {
+		return compatDotted[1];
+	}
+	const compatHex = host.match(/^(?:::|(?:0{1,4}:){6})([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+	if (compatHex) {
+		const hi = Number.parseInt(compatHex[1], 16);
+		const lo = Number.parseInt(compatHex[2], 16);
+		return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+	}
+	return null;
+}
+
 function isPrivateHost(hostname: string): boolean {
-	const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+	const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
 	if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
 		return true;
 	}
 	const family = isIP(host);
 	if (family === 4) {
-		const parts = host.split(".").map(Number);
-		const [a = 0, b = 0] = parts;
-		return (
-			a === 0 ||
-			a === 10 ||
-			a === 127 ||
-			(a === 100 && b >= 64 && b <= 127) ||
-			(a === 169 && b === 254) ||
-			(a === 172 && b >= 16 && b <= 31) ||
-			(a === 192 && b === 168)
-		);
+		return isPrivateIPv4(host);
 	}
 	if (family === 6) {
-		return host === "::1" || host === "::" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:");
+		const mapped = unwrapMappedIPv4(host);
+		if (mapped !== null) {
+			return isPrivateIPv4(mapped);
+		}
+		return (
+			host === "::1" ||
+			host === "::" ||
+			/^f[cd][0-9a-f]{2}:/.test(host) ||
+			/^fe[89ab][0-9a-f]:/.test(host)
+		);
 	}
 	return false;
 }

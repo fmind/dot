@@ -64,6 +64,7 @@ const HOME_DENY_RELATIVE = [
 	".pi/agent/mcp-auth.json",
 	".pi/agent/models.json",
 	".pi/agent/models-store.json",
+	".pi/agent/sessions",
 	".gemini/oauth_creds.json",
 	".gemini/antigravity/mcp_oauth_tokens.json",
 	".gemini/antigravity-cli/antigravity-oauth-token",
@@ -72,10 +73,15 @@ const HOME_DENY_RELATIVE = [
 	".copilot/mcp-config.json",
 	".claude/.credentials.json",
 	".claude.json",
+	".claude/projects",
+	".agents/sessions",
+	".agentsview",
 	".cache/huggingface/token",
 	".cache/huggingface/stored_tokens",
+	".config/Bitwarden CLI",
 	".databrickscfg",
 	".databricks",
+	".genie",
 	".kaggle",
 ];
 
@@ -95,8 +101,11 @@ const ALLOWED_ENV_TEMPLATES = new Set([".env.example", ".env.sample", ".env.temp
 
 const SENSITIVE_EXTENSIONS = new Set([".pem", ".key", ".p12", ".pfx"]);
 
-function resolveWithSymlinks(target: string): string {
+const MAX_SYMLINK_HOPS = 16;
+
+function resolveWithSymlinks(target: string, depth = 0): string {
 	const absolute = path.resolve(target);
+	if (depth >= MAX_SYMLINK_HOPS) return absolute;
 	const tail: string[] = [];
 	let cursor = absolute;
 	while (true) {
@@ -104,6 +113,23 @@ function resolveWithSymlinks(target: string): string {
 			const real = fs.realpathSync(cursor);
 			return tail.length > 0 ? path.join(real, ...tail.reverse()) : real;
 		} catch {
+			try {
+				if (fs.lstatSync(cursor).isSymbolicLink()) {
+					const rawTarget = fs.readlinkSync(cursor);
+					let baseDir = path.dirname(cursor);
+					if (!path.isAbsolute(rawTarget)) {
+						try {
+							baseDir = fs.realpathSync(baseDir);
+						} catch {
+							/* keep lexical parent if parent is also dangling */
+						}
+					}
+					const resolvedTarget = resolveWithSymlinks(path.resolve(baseDir, rawTarget), depth + 1);
+					return tail.length > 0 ? path.join(resolvedTarget, ...tail.reverse()) : resolvedTarget;
+				}
+			} catch {
+				/* cursor does not exist; walk up to parent */
+			}
 			const parent = path.dirname(cursor);
 			if (parent === cursor) return absolute;
 			tail.push(path.basename(cursor));
