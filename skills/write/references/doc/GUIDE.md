@@ -17,7 +17,7 @@ Google Docs plumbing via [gws](../../../gws/SKILL.md) and [`drive_upload.py`](..
 
 ## Workflow
 
-1. **Isolate scratch and verify auth**: run `umask 077; SCRATCH="$(mktemp -d)"` and execute direct `gws` calls from `"$SCRATCH"` (avoids ancestor `.env`). Check `gws auth status` without printing secrets and resolve folder/file IDs (`supportsAllDrives: true`).
+1. **Isolate scratch and verify auth**: run `umask 077; SCRATCH="$(mktemp -d)"` and execute direct `gws` calls from `"$SCRATCH"` (avoids ancestor `.env`). Check `gws auth status` without printing secrets, resolve folder/file IDs (`supportsAllDrives: true`), and check live `modifiedTime` (`gws drive files get --params '{"fileId":"<ID>","fields":"id,name,modifiedTime,lastModifyingUser(emailAddress)","supportsAllDrives":true}'`) before updating an existing file so unseen collaborator edits are never overwritten.
 1. **Author and lint in `"$SCRATCH"`**:
    - Write calm plain prose following [humanize](../../../humanize/SKILL.md) (lift technical identifiers into a bottom table rather than prose backticks; zero emojis, zero em dashes, zero middot strips) and render ultra-simple figures via [diagrams-as-code](../../../diagrams-as-code/SKILL.md) (`#FFFFFF` canvas, `<= 600 px` / `440 pt`, Base64 PNG embeds).
    - Lint before upload (`vale --no-global --config ~/.config/vale/.vale.ini --output=JSON "$SCRATCH/report.html"` or `.md`).

@@ -18,7 +18,7 @@ Turn an approved [draft](../draft/SKILL.md) or direct brief into a finished, vis
 
 For substantial decks or multi-section docs whose narrative is not yet locked, run [draft](../draft/SKILL.md) first and wait for approval. Once approved, move to `/write` without expanding approved copy unless explicitly asked:
 
-1. **Verify claims and primary sources**: confirm every figure, version, date, and URL live, and keep public traceability links in slide speaker notes or bottom source notes.
+1. **Verify claims, live Drive state, and primary sources**: confirm every figure, version, date, and URL live, check `modifiedTime` via `gws drive files get` before editing any existing Workspace file (never overwrite unseen collaborator edits from a cached snapshot), and keep public traceability links in slide speaker notes or bottom source notes.
 1. **Capture real visuals**: replace external capture placeholders with real screenshots or terminal demos (use browser/headless capture or VHS first; ask the user to supply a screenshot only as a last resort).
 1. **Remove draft markers**: strip `DRAFT` badges and `[DRAFT]` chart stamps once verified, then inspect rendered frames or exports directly.
 

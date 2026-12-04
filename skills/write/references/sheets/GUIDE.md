@@ -22,7 +22,7 @@ Google Sheets plumbing via [gws](../../../gws/SKILL.md) (`gws sheets`) and [`dri
 
 ## Workflow
 
-1. **Isolate scratch & verify auth**: run `umask 077; SCRATCH="$(mktemp -d)"` and execute `gws` from `"$SCRATCH"`. Check `gws auth status` without printing secrets and confirm target folder or `spreadsheetId`.
+1. **Isolate scratch & verify auth**: run `umask 077; SCRATCH="$(mktemp -d)"` and execute `gws` from `"$SCRATCH"`. Check `gws auth status` without printing secrets, confirm target folder or `spreadsheetId`, and check live `modifiedTime` (`gws drive files get --params '{"fileId":"<ID>","fields":"id,name,modifiedTime,lastModifyingUser(emailAddress)","supportsAllDrives":true}'`) before writing to an existing spreadsheet.
 1. **Write values safely (`RAW` vs `USER_ENTERED`)**: default to `valueInputOption: RAW` so untrusted text starting with `=`, `+`, `-`, or `@` never executes as a formula. Use `USER_ENTERED` only on explicit authored formulas, keep `values` rectangular, and quote spaced tab names (`'Cost Model'!A1:F20`).
 1. **Structure and format (`spreadsheets.batchUpdate`)**: follow [sheets examples](../../../humanize/references/examples/sheets.md):
    - **Executive-to-raw tabs & `Sources`**: order tabs `Overview` -> breakdown -> `Raw line` -> `Sources` (human/agent lineage + reconciliation formulas; add a compact Glossary at the bottom of `Sources`, or a standalone tab on large models). For simple operational or outreach trackers, keep one lean tab with only owner-agreed columns (skip extra KPI/Overview tabs) and ask before sharing via `gws drive permissions create`.
