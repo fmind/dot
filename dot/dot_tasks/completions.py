@@ -33,6 +33,7 @@ _PLAIN_COMPLETIONS = (
     "lazygit",
     "mise",
     "trivy",
+    "vhs",
 )
 _COMPLETION_PACKAGES: dict[str, str] = {"lsd": "lsd", "ya": "yazi", "yazi": "yazi", "zoxide": "zoxide"}
 _COMPLETION_ENV: dict[str, str] = {"hf": "_HF_COMPLETE=fish_source"}

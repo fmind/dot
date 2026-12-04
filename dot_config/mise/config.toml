@@ -107,12 +107,14 @@ starship = "latest"
 stylua = "latest" # Lua formatter LazyVim uses outside this repository
 tree-sitter = "latest" # Parser CLI backing nvim-treesitter (Linux binary requires glibc 2.39+)
 trivy = "latest" # Ad-hoc container and repo security scans across projects
+ttyd = { version = "latest", os = ["linux"] } # VHS terminal backend; upstream binaries are Linux-only
 ty = "latest" # Editor LSP and ad-hoc Python type checking; projects pin their own
 typst = "latest" # Composed diagrams and standalone PDFs outside projects; projects pin their own
 typstyle = "latest" # Typst formatter for local packages and standalone drafts
 usage = "latest" # Powers mise CLI completions
 uv = "latest"
 vale = "latest" # Deterministic anti-slop prose linter across projects and drafts
+vhs = "latest" # Reproducible terminal demo recordings (.tape to GIF/MP4)
 xh = "latest"
 yazi = "latest"
 yq = "latest"
