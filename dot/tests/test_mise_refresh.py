@@ -172,6 +172,23 @@ def test_validate_reports_every_unverifiable_platform_artifact(tmp_path: Path) -
         mise_refresh.validate(tmp_path)
 
 
+def test_validate_rejects_orphan_locked_tools_and_unreferenced_graph_dirs(tmp_path: Path) -> None:
+    write_bundle(tmp_path)
+    lock = tmp_path / "mise.lock"
+    original = lock.read_text()
+    lock.write_text(original + '[[tools.retired]]\nversion = "0.1"\n')
+    with pytest.raises(ValueError, match=r"retired: orphan tool in mise\.lock"):
+        mise_refresh.validate(tmp_path)
+
+    lock.write_text(original)
+    orphan_graph = tmp_path / "locks/retired/0.1"
+    orphan_graph.mkdir(parents=True)
+    (orphan_graph / "uv.lock").write_bytes(b"stale\n")
+    with pytest.raises(ValueError, match=r"Orphan mise lock graph directories: locks/retired/0\.1"):
+        mise_refresh.validate(tmp_path)
+    mise_refresh.validate(tmp_path, check_orphan_graphs=False)
+
+
 def test_validate_requires_pypi_tools_to_bind_to_global_python(tmp_path: Path) -> None:
     write_bundle(tmp_path)
     config = tmp_path / "config.toml"

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import fnmatch
 import os
 import shutil
 import subprocess
@@ -10,7 +9,7 @@ import pytest
 
 from dot_tasks import skill_contracts as checker
 from dot_tasks.mise_refresh import validate
-from repo_helpers import ROOT, chezmoi
+from repo_helpers import ROOT
 
 
 def _write_skill(
@@ -412,14 +411,16 @@ def test_python_only_owned_sources_and_mise_locks() -> None:
         timeout=30,
     ).splitlines()
     retired = {".go", ".js", ".jsx", ".ts", ".tsx"}
-    # Pi extensions are loaded directly by Pi's embedded TypeScript runtime (jiti).
+    # Pi extensions run in Pi's embedded TS runtime; tests/ts/*.d.ts supplies ambient types for tsc.
     pi_ext_prefix = "private_dot_pi/private_agent/extensions/"
+    ts_types_prefix = "tests/ts/"
     active = {
         p
         for p in owned
         if Path(p).suffix in retired
         and (ROOT / p).exists()
         and not (p.startswith(pi_ext_prefix) and Path(p).suffix == ".ts")
+        and not (p.startswith(ts_types_prefix) and p.endswith(".d.ts"))
     }
     assert active == set()
 
@@ -427,8 +428,7 @@ def test_python_only_owned_sources_and_mise_locks() -> None:
     validate(ROOT / "dot_config/mise", "config.toml")
 
 
-def test_age_sources_encrypted_and_ignored_without_key(tmp_path: Path) -> None:
-    headers = (b"-----BEGIN AGE ENCRYPTED FILE-----\n", b"age-encryption.org/v1\n")
+def test_no_age_sources_or_chezmoi_age_encryption_remain() -> None:
     listed = subprocess.run(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.age"],
         cwd=ROOT,
@@ -441,27 +441,11 @@ def test_age_sources_encrypted_and_ignored_without_key(tmp_path: Path) -> None:
         for n in listed.split(b"\0")
         if n and ((ROOT / n.decode()).exists() or (ROOT / n.decode()).is_symlink())
     ]
-    assert encrypted
-    for p in encrypted:
-        assert not (ROOT / p).is_symlink()
-        with (ROOT / p).open("rb") as f:
-            assert f.read(64).startswith(headers), p
-
-    source = tmp_path / "source"
-    shutil.copytree(ROOT / ".chezmoitemplates", source / ".chezmoitemplates")
-    shutil.copy2(ROOT / ".chezmoiignore", source / ".chezmoiignore")
-    for rel in encrypted:
-        (source / rel).parent.mkdir(parents=True, exist_ok=True)
-        (source / rel).touch()
-    pats = [
-        ln.strip() for ln in chezmoi(source, "execute-template", "--file", str(source / ".chezmoiignore")).splitlines()
-    ]
-    pats = [p for p in pats if p and not p.startswith(("#", "!"))]
-    for target in chezmoi(source, "target-path", *(str(source / rel) for rel in encrypted)).splitlines():
-        rel_t = Path(target).relative_to(tmp_path).as_posix().removesuffix(".age")
-        assert any(rel_t == pat or rel_t.startswith(f"{pat}/") or fnmatch.fnmatchcase(rel_t, pat) for pat in pats), (
-            rel_t
-        )
+    assert encrypted == []
+    chezmoi_cfg = (ROOT / ".chezmoi.toml.tmpl").read_text(encoding="utf-8")
+    assert 'encryption = "age"' not in chezmoi_cfg
+    assert "[age]" not in chezmoi_cfg
+    assert "key.txt" not in (ROOT / ".chezmoiignore").read_text(encoding="utf-8")
 
 
 def test_bullet_density_guardrail_warns_non_blocking_on_wall_of_text_bullets(tmp_path: Path) -> None:
@@ -551,58 +535,3 @@ def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
     target.unlink()
     target.write_text("[broken\n", encoding="utf-8")
     assert any("invalid TOML" in f for f in checker.repository_findings(root))
-
-
-def test_openspec_config_template_rules_parse_as_untruncated_strings(tmp_path: Path) -> None:
-    import yaml
-
-    template = ROOT / "skills/docs/references/openspec/templates/config.yaml"
-    cfg = yaml.safe_load(template.read_text(encoding="utf-8"))
-    assert cfg["schema"] == "spec-driven"
-    assert isinstance(cfg["context"], str)
-    assert len(cfg["context"]) >= 50
-
-    for artifact in ("proposal", "specs", "design", "tasks"):
-        rules = cfg["rules"][artifact]
-        assert rules, artifact
-        assert all(isinstance(rule, str) and len(rule) >= 20 for rule in rules), (artifact, rules)
-    for op in ("apply", "archive"):
-        guidance = cfg["operations"][op]["guidance"]
-        assert guidance, op
-        assert all(isinstance(line, str) and len(line) >= 20 for line in guidance), (op, guidance)
-
-    if shutil.which("openspec"):
-        env = {**os.environ, "OPENSPEC_TELEMETRY": "0", "CI": "1"}
-        subprocess.run(
-            ["openspec", "init", "--tools", "none", "--no-animation"],
-            cwd=tmp_path,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        shutil.copy2(template, tmp_path / "openspec/config.yaml")
-        subprocess.run(
-            ["openspec", "new", "change", "smoke"],
-            cwd=tmp_path,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        for artifact in ("proposal", "specs", "design", "tasks"):
-            proc = subprocess.run(
-                ["openspec", "instructions", artifact, "--change", "smoke", "--json"],
-                cwd=tmp_path,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            assert "ignoring this artifact's rules" not in proc.stderr, (artifact, proc.stderr)

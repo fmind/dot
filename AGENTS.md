@@ -5,7 +5,7 @@
 ## Principles
 
 - **Edit sources, never `$HOME`**: `chezmoi apply --force` overwrites deployed targets ([chezmoi](.agents/skills/chezmoi/SKILL.md)).
-- **Public repo, zero secrets or PII**: Exclude local config (`~/.config/dot.yaml`, `~/.config/git/config.*`) and private IDs; keep `*.age` encrypted and scope runtime keys via `with-secret`.
+- **Public repo, zero secrets or PII**: Exclude local config (`~/.config/dot.yaml`, `~/.config/git/config.*`) and private IDs; never commit secrets or `*.age` files and scope runtime keys via `with-secret`.
 - **User-space and parallel probes**: Never use `sudo` (use `mise`); run independent checks in parallel (`run_parallel`).
 - **Minimal global tools**: Keep cross-project CLIs, harnesses, and core tools in `dot_config/mise/config.toml`; comment project tools kept global and non-obvious picks, and never replace project pins.
 - **Regenerate locks, never hand-edit**: Never hand-edit or format `mise.lock`, `dot_config/mise/mise.lock`, `dot_config/mise/locks/`, `dot/uv.lock`, or `dot_local/bin/decision.lock`; regenerate via `mise run lock` ([mise](skills/mise/SKILL.md)).

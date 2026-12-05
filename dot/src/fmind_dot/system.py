@@ -1,6 +1,7 @@
 """Workstation diagnostics and installation freshness."""
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -36,7 +37,7 @@ _GIB = 1024**3
 _DISK_FAIL_GIB, _DISK_WARN_GIB, _MEMORY_FAIL_GIB = 10, 20, 1
 _PROBE_CONCURRENCY = 4
 _SIGNING_PRIVATE_KEY, _SIGNING_PUBLIC_KEY = "~/.ssh/id_ed25519_signing", "~/.ssh/id_ed25519_signing.pub"
-DOCTOR_SECRETS = ("~/.config/chezmoi/key.txt", _SIGNING_PRIVATE_KEY)
+DOCTOR_SECRETS = (_SIGNING_PRIVATE_KEY,)
 _OPTIONAL_SECRETS = ("~/.private.fish", "~/.pi/agent/auth.json", "~/.pi/agent/mcp-auth.json")
 _SHARED_PERSONA, _SHARED_SKILLS = "~/.agents/AGENTS.md", "~/.agents/skills"
 _AGENT_HOSTS: dict[str, tuple[str, str]] = {
@@ -219,6 +220,22 @@ def _docker_results(state: State) -> list[CheckResult]:
     return [CheckResult("docker", st, msg, str(path), cond)]
 
 
+_PACKAGE_SOURCE_SUFFIXES = frozenset({".py", ".yaml"})
+
+
+def _package_tree_digest(pkg_dir: Path) -> str:
+    digest = hashlib.sha256()
+    files = sorted(
+        (p.relative_to(pkg_dir).as_posix(), p)
+        for p in pkg_dir.rglob("*")
+        if "__pycache__" not in p.parts and not p.is_symlink() and p.is_file() and p.suffix in _PACKAGE_SOURCE_SUFFIXES
+    )
+    for rel, path in files:
+        digest.update(rel.encode("utf-8") + b"\0")
+        digest.update(path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
 def _install_results(state: State) -> list[CheckResult]:
     if state.runner.which("chezmoi") is None:
         return [CheckResult("dot", "skip", "chezmoi not installed", condition="skipped")]
@@ -227,7 +244,8 @@ def _install_results(state: State) -> list[CheckResult]:
     if not source_text or len(source_text.splitlines()) != 1:
         return [CheckResult("dot", "warn", "could not resolve chezmoi source", condition="unknown")]
     source, installed = Path(source_text), str(PACKAGE_DIRECTORY)
-    if not (source / "dot/src/fmind_dot").is_dir() or not (source / "dot/pyproject.toml").is_file():
+    source_pkg = source / "dot/src/fmind_dot"
+    if not source_pkg.is_dir() or not (source / "dot/pyproject.toml").is_file():
         return [CheckResult("dot", "skip", "chezmoi source is not a Python dot checkout", condition="skipped")]
     if PACKAGE_DIRECTORY.parent.name == "src" and (PACKAGE_DIRECTORY.parents[1] / "pyproject.toml").is_file():
         msg = "running from a source checkout; check the deployed dot instead"
@@ -239,6 +257,14 @@ def _install_results(state: State) -> list[CheckResult]:
         return [CheckResult("dot", "fail", "could not verify installed Python package", condition="broken")]
     if version != __version__:
         return [CheckResult("dot", "fail", "STALE: installed version differs from source", installed, "stale")]
+    try:
+        if not PACKAGE_DIRECTORY.is_dir():
+            return [CheckResult("dot", "fail", "could not verify installed Python package", condition="broken")]
+        if _package_tree_digest(source_pkg) != _package_tree_digest(PACKAGE_DIRECTORY):
+            msg = "STALE: installed package files differ from source; run mise run deploy"
+            return [CheckResult("dot", "fail", msg, installed, "stale")]
+    except OSError:
+        return [CheckResult("dot", "fail", "could not verify installed Python package", condition="broken")]
     return [CheckResult("dot", "pass", "installed Python package matches source", installed, "healthy")]
 
 

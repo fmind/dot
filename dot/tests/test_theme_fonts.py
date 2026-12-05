@@ -9,6 +9,7 @@ import threading
 import tomllib
 from email.message import Message
 from pathlib import Path
+from typing import Self
 
 import pytest
 
@@ -268,7 +269,7 @@ def test_fetch_retries_transient_errors_and_rejects_404_and_truncated_reads(
         def read(self, amt: int | None = None) -> bytes:
             return self._body if amt is None else self._body[:amt]
 
-        def __enter__(self) -> FakeResp:
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(self, *_a: object) -> None:

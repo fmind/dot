@@ -72,8 +72,12 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
 
     src = tmp_path / "src/dot"
     (src / "src/fmind_dot").mkdir(parents=True)
+    (src / "src/fmind_dot/__init__.py").write_text('__version__ = "1.0.0"\n', encoding="utf-8")
     (src / "pyproject.toml").write_text('[project]\nversion = "0.0.0"\n', encoding="utf-8")
-    monkeypatch.setattr(system_module, "PACKAGE_DIRECTORY", tmp_path / "site-packages/fmind_dot")
+    installed_pkg = tmp_path / "site-packages/fmind_dot"
+    installed_pkg.mkdir(parents=True)
+    (installed_pkg / "__init__.py").write_text('__version__ = "1.0.0"\n', encoding="utf-8")
+    monkeypatch.setattr(system_module, "PACKAGE_DIRECTORY", installed_pkg)
     monkeypatch.setattr(system_module, "__version__", "1.0.0")
     st = make_state(ScriptedRunner({"git", "broken", "timed", "docker", "chezmoi"}, run=fake_run))
     sec = doctor_sections(run_doctor(st, fix=True))
@@ -93,6 +97,13 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
 
     (src / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
     assert system_module._install_results(st)[0].status == "pass"
+
+    # Unversioned source edit is caught even when project.version still matches.
+    (src / "src/fmind_dot/__init__.py").write_text('__version__ = "1.0.0"\n# local edit\n', encoding="utf-8")
+    unversioned = system_module._install_results(st)[0]
+    assert unversioned.status == "fail"
+    assert unversioned.condition == "stale"
+    assert "mise run deploy" in unversioned.details
 
     # _inspect_secret edge cases
     secret_file = tmp_path / "sec"
@@ -309,10 +320,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
                 "demo": {
                     "SessionStart": [
                         {"command": f"python3 {hook_script}"},
-                        {"command": f"python3 -W ignore {hook_script}"},
-                        {"command": "python3 -I -m json.tool"},
-                        {"command": "python3 -Imjson.tool"},
-                        {"command": "python3 -I -mfoo_c"},
+                        {"command": f"python3 -I -S {hook_script} pre-tool-use"},
                         {"command": f"uv run --no-config --locked --script {hook_script} --arg"},
                         {"command": f"uv run --no-config --no-project python3 {hook_script}"},
                         {"command": f"SAFE_FLAG=1 python3 {hook_script}"},

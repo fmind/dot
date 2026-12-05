@@ -48,19 +48,44 @@ def _validate_tool_entry(
     return findings
 
 
-def validate(configuration: Path, config_name: str = "config.toml") -> None:
-    """Reject an incomplete or unverifiable lock before it replaces the portable baseline."""
+def _orphan_graph_dirs(configuration: Path, referenced: set[Path]) -> list[str]:
+    locks = configuration / "locks"
+    if locks.is_symlink() or not locks.is_dir():
+        return []
+    orphans: list[str] = []
+    for path in sorted(locks.rglob("*")):
+        if path.is_symlink() or not path.is_dir():
+            continue
+        if any(entry.is_file() or entry.is_symlink() for entry in path.iterdir()):
+            rel = path.relative_to(configuration)
+            if rel not in referenced:
+                orphans.append(rel.as_posix())
+    return orphans
+
+
+def validate(configuration: Path, config_name: str = "config.toml", *, check_orphan_graphs: bool = True) -> None:
+    """Reject an incomplete, orphaned, or unverifiable lock before it replaces the portable baseline."""
     config = tomllib.loads((configuration / config_name).read_text(encoding="utf-8"))
     lock = tomllib.loads((configuration / "mise.lock").read_text(encoding="utf-8"))
     py, platforms = config["tools"].get("python"), config["settings"]["lockfile_platforms"]
+    declared = config["tools"]
+    locked_tools = lock.get("tools", {})
     findings = [
         f
-        for name, settings in config["tools"].items()
-        for f in _validate_tool_entry(name, settings, lock["tools"].get(name, []), py=py, platforms=platforms)
+        for name, settings in declared.items()
+        for f in _validate_tool_entry(name, settings, locked_tools.get(name, []), py=py, platforms=platforms)
     ]
+    findings.extend(
+        f"{name}: orphan tool in mise.lock (not declared in {config_name})"
+        for name in sorted(set(locked_tools) - set(declared))
+    )
     if findings:
         raise ValueError("Incomplete mise lock: " + "; ".join(findings))
-    bundle(configuration / "mise.lock")
+    files = bundle(configuration / "mise.lock")
+    if check_orphan_graphs:
+        referenced = {p.parent for p in files if p.parts[:1] == ("locks",)}
+        if orphan_dirs := _orphan_graph_dirs(configuration, referenced):
+            raise ValueError("Orphan mise lock graph directories: " + ", ".join(orphan_dirs))
 
 
 def undeclared(root: Path, tools: Sequence[str]) -> str:
@@ -114,7 +139,7 @@ def refresh(root: Path, *, bump: bool = False, tools: Sequence[str] = ()) -> Non
         }
         cmd = ["mise", "lock", "--global", "--yes", *(["--bump"] if bump or tools else []), *tools]
         _run_lock(cmd, cwd=ws, env=env, timeout=1800)
-        validate(cfg)
+        validate(cfg, check_orphan_graphs=False)
         capture(cfg / "mise.lock", source / "mise.lock")
 
 

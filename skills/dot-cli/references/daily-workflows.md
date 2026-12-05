@@ -14,7 +14,7 @@ dot doctor --json
 dot doctor --headroom
 ```
 
-`dot doctor` emits `dot.diagnostics/v1` across secret file modes (`~/.config/chezmoi/key.txt`, `~/.ssh/id_ed25519_signing`, plus optional `~/.private.fish` and `~/.pi/agent/{auth,mcp-auth}.json`), Docker, disk headroom, core CLI tools, installation freshness, and agent harnesses (persona, skills, reviewers, and multi-tenant `agy` `skills.json`/`plugins.json`/`agents.json`/`rules.json`/`hooks.json` isolation).
+`dot doctor` emits `dot.diagnostics/v1` across secret file modes (`~/.ssh/id_ed25519_signing`, plus optional `~/.private.fish` and `~/.pi/agent/{auth,mcp-auth}.json`), Docker, disk headroom, core CLI tools, installation freshness, and agent harnesses (persona, skills, reviewers, and multi-tenant `agy` `skills.json`/`plugins.json`/`agents.json`/`rules.json`/`hooks.json` isolation).
 
 - `--fix`: repair local secret-file permissions (`0600`).
 - `-q`/`--quiet`: show only `fail`/`warn` items and a verdict (`--json -q` filters `.checks[]`).

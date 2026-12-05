@@ -9,7 +9,7 @@ Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [
 <a href=".github/assets/dot-overview.svg">
   <img
     src=".github/assets/dot-overview.svg"
-    alt="How dot works: clone dotfiles, persona, skills, tool locks, and encrypted credentials; install.sh bootstraps mise and chezmoi; chezmoi applies files, mise installs locked tools, and dot checks health across terminal, editor, Python, cloud CLIs, and Antigravity, Copilot, and Pi harnesses."
+    alt="How dot works: clone dotfiles, persona, skills, and tool locks; install.sh bootstraps mise and chezmoi; chezmoi applies files, mise installs locked tools, and dot checks health across terminal, editor, Python, cloud CLIs, and Antigravity, Copilot, and Pi harnesses."
     width="960"
   >
 </a>
@@ -58,11 +58,10 @@ bash ~/.local/share/chezmoi/install.sh
 
 Enter **your own** Git name, email, and personal-repo email at the prompts (defaults are mine), then open a new shell and run `dot doctor`.
 
-On a fresh fork without personal `age` encryption or commit-signing keys, `dot doctor` exits `0` and prints `WARN` rows under `secrets` until you configure them:
+On a fresh fork without a commit-signing key, `dot doctor` exits `0` and prints a `WARN` row under `secrets` until you configure it:
 
 ```text
 GROUP    CHECK                      STATUS  DETAILS
-secrets  ~/.config/chezmoi/key.txt  WARN    MISSING
 secrets  ~/.ssh/id_ed25519_signing  WARN    MISSING
 ```
 
@@ -97,8 +96,8 @@ See the [Dot CLI guide](skills/dot-cli/SKILL.md) for all commands and recovery w
 
 Keyboard ergonomics:
 
-- **Fish abbreviations:** `a` Antigravity (`agy`), `g` git (`gl` lazygit), `m` mise (`mr` `mise run`), `v` Neovim, `y` yazi, and `h` `dot` (full list in [aliases.fish](dot_config/fish/conf.d/aliases.fish)).
-- **Zellij:** `Alt a` `agy`, `Alt g` lazygit, `Alt y` yazi, `Alt /` sessions, `Alt n` new pane, and `Ctrl o` then `d` detach (full keymap in [config.kdl](dot_config/zellij/config.kdl)).
+- **Fish abbreviations & helpers:** `a` Antigravity (`agy`), `g` git (`gl` lazygit), `m` mise (`mr` `mise run`), `v` Neovim, `y` yazi, `h` `dot`, plus `ws` (fuzzy repo/session switcher), `gwt` (worktree + trust + Zellij session), and `avpick` (AgentsView session picker); full list in [aliases.fish](dot_config/fish/conf.d/aliases.fish).
+- **Zellij:** `Alt a` `agy`, `Alt Shift a` `pi`, `Alt x` command palette, `Alt g` lazygit (`N` Neovim dir-diff, `Y` copy ref, `I` code review), `Alt y` yazi, `Alt /` sessions, `Alt n` new pane, and `Ctrl o` then `d` detach (full keymap in [config.kdl](dot_config/zellij/config.kdl)).
 - **Neovim:** `<leader>gm` merge-base diff, `Tab` accept completion, and `Enter` newline (see [nvim](dot_config/nvim/lua/config/)).
 
 ### Dot configuration
@@ -177,24 +176,23 @@ Commit [`allowed_signers`](dot_config/git/allowed_signers) for local verificatio
 
 ### Secret Management
 
-Secrets are never exported at shell startup:
+Secrets are never exported at shell startup and never stored in this public repository:
 
-- **Native credential seeds:** Hugging Face credentials deploy only when absent so interactive logins persist across `apply`. Isolate client accounts via [customer overrides](skills/dot-cli/references/authentication.md#customer-overrides-and-isolation).
-- **Scoped secrets:** inject a personal key from env or `0600`/`0400` `~/.config/dot/secrets/<NAME>` into one command via `with-secret` ([scoped credentials](skills/dot-cli/references/authentication.md#scoped-credentials)):
+- **Native OAuth & ADC:** sign in interactively per workstation (`gh`, `gcloud`, `gws`, `hf auth login`, `qonto`, `stripe`). Isolate client accounts via [customer overrides](skills/dot-cli/references/authentication.md#customer-overrides-and-isolation).
+- **Scoped local secrets:** store a key via hidden TTY input (`with-secret --set NAME`, opening a floating Zellij pane when called non-interactively) and inject it from env or `0600`/`0400` `~/.config/dot/secrets/<NAME>` into one command via `with-secret` ([scoped credentials](skills/dot-cli/references/authentication.md#scoped-credentials)):
 
   ```sh
-  with-secret OPENROUTER_MANAGEMENT_KEY -- <command>
+  with-secret INOREADER_APP_KEY -- <command>
   ```
 
-- **Collector configs:** optional personal knowledge-collector ([Brain Framework](skills/bf/SKILL.md), `bf`) credentials under `~/.config/bf/credentials/` overwrite on apply; edit their encrypted `.age` sources only.
-- **Encrypted sources:** `~/.config/chezmoi/key.txt` decrypts `*.age` files (apply skips them when absent). Back up the key, never copy it to customer machines, and manage `*.age` files via [chezmoi](.agents/skills/chezmoi/SKILL.md).
+- **Collector configs:** local-only knowledge-collector ([Brain Framework](skills/bf/SKILL.md), `bf`) credentials live in `0600` files under `0700` `~/.config/bf/credentials/`.
 
 ## Adapting this
 
 Fork and replace personal defaults:
 
 1. **Identity:** prompts in [`.chezmoi.toml.tmpl`](.chezmoi.toml.tmpl), clone URL in [`install.sh`](install.sh), and [`allowed_signers`](dot_config/git/allowed_signers) before [commit signing](#commit-signing). Put local Git overrides in unmanaged `~/.config/git/config.local`.
-1. **Secrets:** replace the age recipient in [`.chezmoi.toml.tmpl`](.chezmoi.toml.tmpl) and remove or re-encrypt `*.age` files before applying ([Secret Management](#secret-management)).
+1. **Secrets:** keep secrets outside the repository; sign in via native OAuth/ADC and keep local keys in `0600` `~/.config/dot/secrets/` ([Secret Management](#secret-management)).
 1. **Persona:** edit [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md).
 1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BF_BRAIN` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) if you use `bf` (`env.fish.tmpl` mirrors `[env]` automatically). Matching Git repositories are trusted in Antigravity, Copilot, and Pi (see [the trust warning](#installation)); manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
 1. **Theme & design:** point [`.chezmoiexternal.toml.tmpl`](.chezmoiexternal.toml.tmpl) at your own theme repo instead of [fmind/theme](https://github.com/fmind/theme), which provides app themes, `~/.agents/DESIGN.md`, and `~/.agents/themes/`. `mise run upgrade` advances this pin.
@@ -202,9 +200,9 @@ Fork and replace personal defaults:
 ## Uninstall / rollback
 
 > [!WARNING]
-> `chezmoi purge` deletes `~/.local/share/chezmoi` (including uncommitted edits) and `~/.config/chezmoi/key.txt` (your `age` decryption key). `mise implode --config` removes `~/.local/share/mise` (including active Fish and Zellij binaries).
+> `chezmoi purge` deletes `~/.local/share/chezmoi` (including uncommitted edits). `mise implode --config` removes `~/.local/share/mise` (including active Fish and Zellij binaries).
 
-- **Uninstall:** no single uninstaller exists. Back up `~/.config/chezmoi/key.txt` and uncommitted edits, save `chezmoi managed`, and preview with `chezmoi purge --dry-run`. Then run `chezmoi purge`, switch to a system shell (`bash`/`zsh`) to run `mise implode --config`, and remove leftover deployed files, shell blocks, fonts, and agent state.
+- **Uninstall:** no single uninstaller exists. Back up uncommitted edits, save `chezmoi managed`, and preview with `chezmoi purge --dry-run`. Then run `chezmoi purge`, switch to a system shell (`bash`/`zsh`) to run `mise implode --config`, and remove leftover deployed files, shell blocks, fonts, and agent state.
 - **Roll back:** save local edits, check out the prior release tag, run `mise run full` followed by `mise run vim` to sync Neovim plugins, and verify with `mise run doctor` (newer files and app data remain).
 
 ## Security

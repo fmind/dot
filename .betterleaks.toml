@@ -5,10 +5,6 @@ title = "fmind/dot"
 useDefault = true
 
 [[allowlists]]
-description = "Encrypted secrets stay in-tree."
-paths = ['''\.age$''']
-
-[[allowlists]]
 description = "Peer-dependency version key for @inquirer/password in retired firebase-tools lock history; check:leaks:full still needs it."
 condition = "AND"
 regexTarget = "line"

@@ -67,53 +67,37 @@ _DANGEROUS_HOOK_ENV_PREFIXES = ("DYLD_", "LD_", "PYTHON", "UV_")
 _FORBIDDEN_CMD_CHARS = ("\x00", "\n", "\r", "`", "$")
 _SHELL_OP_CHARS = frozenset({";", "&", "|", "<", ">", "(", ")", "{", "}", "*", "?", "["})
 _HOOK_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_HOOK_INTERPRETER_RE = re.compile(
+    r"^(?:python(?:\d+(?:\.\d+)*)?|node(?:\d+)?|ruby(?:\d+(?:\.\d+)*)?|perl(?:\d+)?|bun|deno)$"
+)
 _HOOK_PATH_FLAGS = frozenset(
     {
-        "--script",
-        "--gui-script",
-        "--project",
-        "--file",
         "--config",
         "--config-file",
         "--directory",
         "--env-file",
         "--env-file-if-exists",
-        "--with-editable",
-        "--with-requirements",
-        "--require",
+        "--experimental-loader",
+        "--file",
+        "--gui-script",
         "--import",
         "--loader",
-        "--experimental-loader",
-        "-C",
-        "-f",
-        "-s",
-        "-r",
-    }
-)
-_HOOK_INTERPRETER_RE = re.compile(
-    r"^(?:python(?:\d+(?:\.\d+)*)?|node(?:\d+)?|ruby(?:\d+(?:\.\d+)*)?|perl(?:\d+)?|bun|deno)$"
-)
-_HOOK_INLINE_SHORT = frozenset({"c", "e", "E", "p"})
-_PYTHON_VALUE_FLAGS = frozenset({"-W", "-X", "--check-hash-based-pycs"})
-_UV_PATH_FLAGS = frozenset(
-    {
-        "--config-file",
-        "--directory",
-        "--env-file",
-        "--gui-script",
         "--project",
+        "--require",
         "--script",
         "--with-editable",
         "--with-requirements",
         "-C",
+        "-f",
+        "-r",
         "-s",
     }
 )
-_UV_ISOLATION_FLAGS = frozenset({"--no-project", "--project", "--directory", "-C", "--script", "--gui-script", "-s"})
-_UV_SCRIPT_FLAGS = frozenset({"--script", "--gui-script", "-s"})
-_UV_VALUE_FLAGS = frozenset({"-p", "--python", "-w", "--with", "--python-preference", "--index", "--default-index"})
-_UV_PREFIX_PATH_FLAGS = frozenset({"--config-file", "--directory", "--project", "-C"})
-_UV_SIMPLE_FLAGS = frozenset({"--isolated", "--locked", "--quiet", "-q", "--offline", "--no-sync", "--frozen"})
+_INTERP_BLOCKED_SHORT = frozenset({"c", "e", "E", "m", "p"})
+_INTERP_BLOCKED_LONG = frozenset({"--eval", "--print"})
+_UV_ALLOWED_SIMPLE = frozenset(
+    {"--frozen", "--isolated", "--locked", "--no-config", "--no-project", "--no-sync", "--offline", "--quiet", "-q"}
+)
 
 
 def same_file(path: Path, target: Path) -> bool:
@@ -259,9 +243,10 @@ def _looks_like_path(value: str) -> bool:
     return value.startswith(("~", "/")) or "/" in value or value in {".", ".."}
 
 
-def _is_safe_arg_token(tok: str, uid: int) -> bool:
-    if tok.startswith(("-C", "-f", "-s", "-r")) and len(tok) > 2:
-        return _is_safe_path(tok[2:], uid)
+def _is_safe_arg(tok: str, uid: int) -> bool:
+    if tok.startswith(("-C", "-f", "-s", "-r", "-I")) and len(tok) > 2:
+        val = tok[2:]
+        return (not _looks_like_path(val) and tok[:2] == "-I") or _is_safe_path(val, uid)
     if "=" in tok and tok.startswith("-"):
         flag, _, val = tok.partition("=")
         if flag in _HOOK_PATH_FLAGS:
@@ -270,94 +255,18 @@ def _is_safe_arg_token(tok: str, uid: int) -> bool:
     return tok.startswith(("http://", "https://")) or not _looks_like_path(tok) or _is_safe_path(tok, uid)
 
 
-def _are_safe_trailing_args(tokens: Sequence[str], uid: int) -> bool:
+def _are_safe_args(tokens: Sequence[str], uid: int) -> bool:
     expect_path = False
     for tok in tokens:
         if expect_path:
             if not _is_safe_path(tok, uid):
                 return False
             expect_path = False
-            continue
-        if tok in _HOOK_PATH_FLAGS or tok in _UV_PATH_FLAGS:
+        elif tok in _HOOK_PATH_FLAGS:
             expect_path = True
-            continue
-        if not _is_safe_arg_token(tok, uid):
+        elif not _is_safe_arg(tok, uid):
             return False
     return not expect_path
-
-
-def _step_uv_prefix(tokens: list[str], idx: int, uid: int) -> tuple[int, bool, bool] | None:
-    tok = tokens[idx]
-    if tok == "--no-config":
-        return idx + 1, True, False
-    if tok in _UV_PREFIX_PATH_FLAGS:
-        if idx + 1 >= len(tokens) or not _is_safe_path(tokens[idx + 1], uid):
-            return None
-        return idx + 2, tok == "--config-file", tok in _UV_ISOLATION_FLAGS
-    if "=" in tok:
-        flag, _, val = tok.partition("=")
-        if flag in {"--config-file", "--directory", "--project"} and _is_safe_path(val, uid):
-            return idx + 1, flag == "--config-file", flag in _UV_ISOLATION_FLAGS
-    return None
-
-
-def _step_uv_eq_flag(tok: str, idx: int, uid: int) -> tuple[int, bool, bool, bool] | None:
-    flag, _, val = tok.partition("=")
-    if flag in _UV_PATH_FLAGS:
-        if not _is_safe_path(val, uid):
-            return None
-        return idx + 1, flag == "--config-file", flag in _UV_ISOLATION_FLAGS, flag in _UV_SCRIPT_FLAGS
-    if flag in _UV_VALUE_FLAGS and (not _looks_like_path(val) or _is_safe_path(val, uid)):
-        return idx + 1, False, False, False
-    return None
-
-
-def _step_uv_run_flag(tokens: list[str], idx: int, uid: int) -> tuple[int, bool, bool, bool] | None:
-    tok = tokens[idx]
-    if tok == "--no-config":
-        return idx + 1, True, False, False
-    if tok in _UV_SIMPLE_FLAGS:
-        return idx + 1, False, False, False
-    if tok in _UV_ISOLATION_FLAGS and tok not in _UV_PATH_FLAGS:
-        return idx + 1, False, True, False
-    if tok in _UV_PATH_FLAGS:
-        if idx + 1 >= len(tokens) or not _is_safe_path(tokens[idx + 1], uid):
-            return None
-        return idx + 2, tok == "--config-file", tok in _UV_ISOLATION_FLAGS, tok in _UV_SCRIPT_FLAGS
-    if tok.startswith(("-C", "-s")) and len(tok) > 2:
-        return (idx + 1, False, True, tok.startswith("-s")) if _is_safe_path(tok[2:], uid) else None
-    if "=" in tok:
-        return _step_uv_eq_flag(tok, idx, uid)
-    if tok in _UV_VALUE_FLAGS:
-        if idx + 1 >= len(tokens) or (_looks_like_path(tokens[idx + 1]) and not _is_safe_path(tokens[idx + 1], uid)):
-            return None
-        return idx + 2, False, False, False
-    return None
-
-
-def _validate_uv_hook(tokens: list[str], uid: int) -> bool:
-    idx, config_isolated, isolated = 1, False, False
-    while idx < len(tokens) and tokens[idx].startswith(("-", "+")):
-        step = _step_uv_prefix(tokens, idx, uid)
-        if step is None:
-            return False
-        idx, cfg_hit, iso_hit = step
-        config_isolated, isolated = config_isolated or cfg_hit, isolated or iso_hit
-    if idx >= len(tokens) or tokens[idx] != "run":
-        return False
-    idx += 1
-    while idx < len(tokens) and tokens[idx].startswith(("-", "+")):
-        if tokens[idx] == "--":
-            idx += 1
-            break
-        step = _step_uv_run_flag(tokens, idx, uid)
-        if step is None:
-            return False
-        idx, cfg_hit, iso_hit, is_script = step
-        config_isolated, isolated = config_isolated or cfg_hit, isolated or iso_hit
-        if is_script:
-            return config_isolated and _are_safe_trailing_args(tokens[idx:], uid)
-    return config_isolated and isolated and idx < len(tokens) and _validate_hook_tokens(tokens[idx:], uid)
 
 
 def _skip_safe_env_prefix(tokens: list[str], uid: int) -> int | None:
@@ -375,114 +284,53 @@ def _skip_safe_env_prefix(tokens: list[str], uid: int) -> int | None:
     return idx
 
 
-def _check_python_short_flags(flags: str, *, isolated_sys_path: bool, uid: int) -> tuple[str, bool] | None:
-    for idx, ch in enumerate(flags):
-        if ch in {"I", "P"}:
-            isolated_sys_path = True
-        elif ch == "m":
-            if not isolated_sys_path:
-                return None
-            rest = flags[idx + 1 :]
-            if not rest:
-                return "module", isolated_sys_path
-            return ("done", isolated_sys_path) if not _looks_like_path(rest) else None
-        elif ch in {"W", "X"}:
-            rest = flags[idx + 1 :]
-            if not rest:
-                return "value", isolated_sys_path
-            return ("ok", isolated_sys_path) if (not _looks_like_path(rest) or _is_safe_path(rest, uid)) else None
-        elif ch in _HOOK_INLINE_SHORT:
-            return None
-    return "fallthrough", isolated_sys_path
-
-
-def _check_interp_flag(tok: str, *, is_python: bool, isolated_sys_path: bool, uid: int) -> tuple[str, bool] | None:
-    if tok in {"--eval", "--print"} or tok.startswith(("--eval=", "--print=")):
-        return None
-    if is_python:
-        if tok in _PYTHON_VALUE_FLAGS:
-            return "value", isolated_sys_path
-        if not tok.startswith("--") and len(tok) > 1:
-            return _check_python_short_flags(tok[1:], isolated_sys_path=isolated_sys_path, uid=uid)
-        return "fallthrough", isolated_sys_path
-    if tok in {"-I", "-r"}:
-        return "path", isolated_sys_path
-    if tok.startswith(("-I", "-r")) and len(tok) > 2:
-        return ("ok", isolated_sys_path) if _is_safe_path(tok[2:], uid) else None
-    if not tok.startswith("--") and any(ch in _HOOK_INLINE_SHORT for ch in tok[1:]):
-        return None
-    if tok == "-m":
-        return "module", isolated_sys_path
-    if tok.startswith("-m"):
-        return ("done", isolated_sys_path) if not _looks_like_path(tok[2:]) else None
-    return "fallthrough", isolated_sys_path
-
-
-def _consume_pending_arg(pending: str, tok: str, uid: int) -> tuple[bool, bool] | None:
-    if pending == "path":
-        return _is_safe_path(tok, uid), False
-    if pending == "value":
-        return (not _looks_like_path(tok) or _is_safe_path(tok, uid)), False
-    if pending == "module":
-        return (not _looks_like_path(tok)), True
-    return None
-
-
-def _handle_flag_arg(
-    tok: str,
-    *,
-    is_interp: bool,
-    interp_done: bool,
-    is_python: bool,
-    isolated_sys_path: bool,
-    uid: int,
-) -> tuple[str, bool, bool] | None:
-    if is_interp and not interp_done:
-        res = _check_interp_flag(tok, is_python=is_python, isolated_sys_path=isolated_sys_path, uid=uid)
-        if res is None:
-            return None
-        action, isolated_sys_path = res
-        if action in {"path", "value", "module"}:
-            return action, False, isolated_sys_path
-        if action == "done":
-            return "", True, isolated_sys_path
-        if action == "ok":
-            return "", False, isolated_sys_path
-    if tok in _HOOK_PATH_FLAGS:
-        return "path", interp_done, isolated_sys_path
-    return ("", interp_done, isolated_sys_path) if _is_safe_arg_token(tok, uid) else None
-
-
-def _validate_hook_args(args: Sequence[str], *, is_interp: bool, is_python: bool, uid: int) -> bool:
-    isolated_sys_path = interp_done = False
-    pending = ""
-    for tok in args:
-        if (consumed := _consume_pending_arg(pending, tok, uid)) is not None:
-            ok, done_now = consumed
-            if not ok:
-                return False
-            pending, interp_done = "", interp_done or done_now
-        elif tok == "-" and is_interp and not interp_done:
-            return False
-        elif tok.startswith("-"):
-            step = _handle_flag_arg(
-                tok,
-                is_interp=is_interp,
-                interp_done=interp_done,
-                is_python=is_python,
-                isolated_sys_path=isolated_sys_path,
-                uid=uid,
+def _validate_uv_hook(tokens: list[str], uid: int) -> bool:
+    """Require isolated `uv run --no-config` with either `--script <safe-path>` or `--no-project <cmd>`."""
+    if len(tokens) < 3 or tokens[1] != "run":
+        return False
+    no_config = no_project = False
+    idx = 2
+    while idx < len(tokens) and tokens[idx].startswith("-"):
+        tok = tokens[idx]
+        if tok == "--":
+            idx += 1
+            break
+        if tok in _UV_ALLOWED_SIMPLE:
+            no_config = no_config or tok == "--no-config"
+            no_project = no_project or tok == "--no-project"
+            idx += 1
+        elif tok in {"--script", "--gui-script", "-s"}:
+            return (
+                no_config
+                and idx + 1 < len(tokens)
+                and _is_safe_path(tokens[idx + 1], uid)
+                and _are_safe_args(tokens[idx + 2 :], uid)
             )
-            if step is None:
-                return False
-            pending, interp_done, isolated_sys_path = step
-        elif is_interp and not interp_done:
-            interp_done = True
-            if not _is_safe_path(tok, uid):
-                return False
-        elif not _is_safe_arg_token(tok, uid):
+        elif tok.startswith(("--script=", "--gui-script=")):
+            _, _, val = tok.partition("=")
+            return no_config and _is_safe_path(val, uid) and _are_safe_args(tokens[idx + 1 :], uid)
+        else:
             return False
-    return not pending
+    return no_config and no_project and idx < len(tokens) and _validate_hook_tokens(tokens[idx:], uid)
+
+
+def _validate_interpreter_args(args: Sequence[str], *, is_python: bool, uid: int) -> bool:
+    """Require interpreters to invoke an explicit safe script path; reject inline code and unknown flags."""
+    for idx, tok in enumerate(args):
+        if tok == "-":
+            return False
+        if tok.startswith("-"):
+            if tok in _INTERP_BLOCKED_LONG or tok.startswith(("--eval=", "--print=")):
+                return False
+            if tok in _HOOK_PATH_FLAGS or (not is_python and tok == "-I"):
+                return False
+            if not tok.startswith("--") and any(ch in _INTERP_BLOCKED_SHORT for ch in tok[1:]):
+                return False
+            if not is_python or not re.fullmatch(r"-[A-Za-z]+", tok):
+                return False
+            continue
+        return _is_safe_path(tok, uid) and _are_safe_args(args[idx + 1 :], uid)
+    return False
 
 
 def _validate_hook_tokens(tokens: list[str], uid: int) -> bool:
@@ -497,9 +345,9 @@ def _validate_hook_tokens(tokens: list[str], uid: int) -> bool:
         return False
     if head_name == "uv":
         return _validate_uv_hook(tokens[idx:], uid)
-    is_interp = bool(_HOOK_INTERPRETER_RE.fullmatch(head_name))
-    is_python = head_name.startswith("python")
-    return _validate_hook_args(tokens[idx + 1 :], is_interp=is_interp, is_python=is_python, uid=uid)
+    if _HOOK_INTERPRETER_RE.fullmatch(head_name):
+        return _validate_interpreter_args(tokens[idx + 1 :], is_python=head_name.startswith("python"), uid=uid)
+    return _are_safe_args(tokens[idx + 1 :], uid)
 
 
 def _is_safe_hook_command(cmd: object, uid: int) -> bool:

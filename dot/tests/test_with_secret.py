@@ -96,6 +96,10 @@ def test_with_secret_check_validates_without_leaking_values(
         (["--check"], "usage:"),
         (["--check", "bad-name"], "uppercase environment variable name"),
         (["--check", "UV_PUBLISH_TOKEN"], "Trusted Publishing"),
+        (["--set"], "usage:"),
+        (["--set", "A", "B"], "usage:"),
+        (["--set", "bad-name"], "uppercase environment variable name"),
+        (["--set", "UV_PUBLISH_TOKEN"], "Trusted Publishing"),
     ],
 )
 def test_with_secret_usage_errors(argv: list[str], expected: str, capsys: pytest.CaptureFixture[str]) -> None:
@@ -270,3 +274,97 @@ def test_with_secret_closed_stdout_pipe_exits_141_without_stderr_noise(
     with pytest.raises(SystemExit) as stopped_attr:
         main([flag])
     assert stopped_attr.value.code == 141
+
+
+def test_with_secret_set_interactive_and_zellij_pane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Interactive TTY prompt saves 0600 inside 0700 dir without echoing value.
+    with pytest.raises(SystemExit) as saved:
+        main(["--set", "DEMO_TOKEN"], prompt_fn=lambda _p: "super-secret-value")
+    assert saved.value.code == 0
+    captured = capsys.readouterr()
+    assert "DEMO_TOKEN: saved (0600)" in captured.out
+    assert "super-secret-value" not in captured.out
+    assert "super-secret-value" not in captured.err
+    secret = tmp_path / ".config/dot/secrets/DEMO_TOKEN"
+    assert secret.read_bytes() == b"super-secret-value\n"
+    assert (secret.stat().st_mode & 0o777) == 0o600
+    assert (secret.parent.stat().st_mode & 0o777) == 0o700
+
+    # Empty input or Ctrl-C cancels without modifying the existing secret.
+    with pytest.raises(SystemExit) as empty_cancel:
+        main(["--set", "DEMO_TOKEN"], prompt_fn=lambda _p: "")
+    assert empty_cancel.value.code == 1
+    assert "cancelled" in capsys.readouterr().err
+    assert secret.read_bytes() == b"super-secret-value\n"
+
+    def _raise_eof(_prompt: str) -> str:
+        raise EOFError
+
+    with pytest.raises(SystemExit) as eof_cancel:
+        main(["--set", "DEMO_TOKEN"], prompt_fn=_raise_eof)
+    assert eof_cancel.value.code == 1
+    assert "cancelled" in capsys.readouterr().err
+
+    # Symlink target is refused before prompting.
+    target = tmp_path / "external"
+    target.write_text("other\n", encoding="utf-8")
+    link = tmp_path / ".config/dot/secrets/LINKED_TOKEN"
+    link.symlink_to(target)
+    with pytest.raises(SystemExit) as sym_err:
+        main(["--set", "LINKED_TOKEN"], prompt_fn=lambda _p: "nope")
+    assert sym_err.value.code == 1
+    assert "symlink" in capsys.readouterr().err
+    link.unlink()
+
+    # Non-TTY outside Zellij fails closed with actionable hint.
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: False)
+    monkeypatch.delenv("ZELLIJ", raising=False)
+    monkeypatch.delenv("WITH_SECRET_IN_PANE", raising=False)
+    with pytest.raises(SystemExit) as headless:
+        main(["--set", "HEADLESS_TOKEN"])
+    assert headless.value.code == 1
+    assert "with-secret --set HEADLESS_TOKEN" in capsys.readouterr().err
+
+    # Non-TTY inside Zellij spawns a floating pane and verifies both status marker and secret file.
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_zellij = fake_bin / "zellij"
+    fake_zellij.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_zellij.chmod(0o755)
+    monkeypatch.setenv("ZELLIJ", "0")
+    monkeypatch.setenv("PATH", f"{fake_bin}:{os.environ.get('PATH', '')}")
+
+    seen_cmds: list[list[str]] = []
+
+    def fake_pane_success(cmd: list[str]) -> int:
+        seen_cmds.append(cmd)
+        status_arg = next(a for a in cmd if a.startswith("WITH_SECRET_STATUS_FILE="))
+        Path(status_arg.split("=", 1)[1]).write_text("ok\n", encoding="utf-8")
+        _setup_secret(tmp_path, "PANE_TOKEN", b"pane-secret\n", 0o600)
+        return 0
+
+    with pytest.raises(SystemExit) as pane_ok:
+        main(["--set", "PANE_TOKEN"], pane_fn=fake_pane_success)
+    assert pane_ok.value.code == 0
+    out = capsys.readouterr().out
+    assert "PANE_TOKEN: saved (0600)" in out
+    assert "pane-secret" not in out
+    assert "--floating" in seen_cmds[0]
+    assert "--block-until-exit" in seen_cmds[0]
+    assert "Secret: PANE_TOKEN" in seen_cmds[0]
+
+    # Closing the pane early without writing status fails closed even if an old secret existed.
+    with pytest.raises(SystemExit) as pane_closed:
+        main(["--set", "PANE_TOKEN"], pane_fn=lambda _cmd: 0)
+    assert pane_closed.value.code == 1
+    assert "cancelled or failed" in capsys.readouterr().err
+
+    # Recursion guard inside Zellij pane fails closed.
+    monkeypatch.setenv("WITH_SECRET_IN_PANE", "1")
+    with pytest.raises(SystemExit) as recursion:
+        main(["--set", "PANE_TOKEN"])
+    assert recursion.value.code == 1
+    assert "interactive terminal required" in capsys.readouterr().err

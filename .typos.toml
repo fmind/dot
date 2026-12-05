@@ -2,13 +2,12 @@
 
 [files]
 ignore-hidden = false
-extend-exclude = [".git/**", "*.age"]
+extend-exclude = [".git/**"]
 
 [default]
 extend-ignore-re = [
   "(?Rm)^.*#\\s*typos:\\s*ignore-line$",
   "(?s)<!--\\s*typos:off\\s*-->.*?<!--\\s*typos:on\\s*-->",
-  "age1(?:pq1)?[0-9a-z]{50,}",
 ]
 
 [default.extend-identifiers]
