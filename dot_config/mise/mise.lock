@@ -2340,27 +2340,27 @@ conda_deps = [
 ]
 
 [[tools.copilot]]
-version = "1.0.120"
+version = "1.0.121"
 backend = "aqua:github/copilot-cli"
 specifiers = ["latest"]
 
 [tools.copilot."platforms.linux-arm64"]
-checksum = "sha256:27e4f000935178f7e1fe5ac0fd226ff6000c307a427d3d66a933dd49e1ceb886"
+checksum = "sha256:26644de7527063a2d422bd9aa32c6c48f9f5d2df27f1eac9921eab8929c7d383"
 checksum_source = "mise-versions"
-url = "https://github.com/github/copilot-cli/releases/download/v1.0.120/copilot-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/828354693"
+url = "https://github.com/github/copilot-cli/releases/download/v1.0.121/copilot-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/833166667"
 
 [tools.copilot."platforms.linux-x64"]
-checksum = "sha256:f23515e7dca3b8c7f7a19836e24f73621b359eff0cb18218d998a07b6fceb96f"
+checksum = "sha256:27a269d41bd5436a1cca1f8763cedc957c52e5cf185999374a9f679114a0f267"
 checksum_source = "mise-versions"
-url = "https://github.com/github/copilot-cli/releases/download/v1.0.120/copilot-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/828355435"
+url = "https://github.com/github/copilot-cli/releases/download/v1.0.121/copilot-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/833167221"
 
 [tools.copilot."platforms.macos-arm64"]
-checksum = "sha256:8e50fb20a0007b4a07267c1971a04e8823ee34d6074f4935c2489eb99a2e712e"
+checksum = "sha256:3f11e22c5a5e6d47e094d2ae472f3883885a2932736d85932bba26728af2d381"
 checksum_source = "mise-versions"
-url = "https://github.com/github/copilot-cli/releases/download/v1.0.120/copilot-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/828354702"
+url = "https://github.com/github/copilot-cli/releases/download/v1.0.121/copilot-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/833166670"
 
 [[tools.databricks-cli]]
 version = "1.30.0"
@@ -3142,7 +3142,7 @@ url = "https://github.com/googleworkspace/cli/releases/download/v0.22.5/google-w
 url_api = "https://api.github.com/repos/googleworkspace/cli/releases/assets/385726972"
 
 [[tools."github:kenn-io/agentsview"]]
-version = "0.49.1"
+version = "0.50.0"
 backend = "github:kenn-io/agentsview"
 specifiers = ["latest"]
 
@@ -3150,13 +3150,13 @@ specifiers = ["latest"]
 asset_pattern = "agentsview_*[0-9]_linux_arm64.tar.gz"
 
 [tools."github:kenn-io/agentsview"."platforms.linux-arm64"]
-checksum = "sha256:7ab6b377057bee5566c441e6cc0962825cd8bca59b17aef1a5b1830fb2fc2ebd"
+checksum = "sha256:8b90ac683e46ce6189dffccb53736d473e3d3f3b21365307de056fb95cd40d64"
 checksum_source = "mise-versions"
-url = "https://github.com/kenn-io/agentsview/releases/download/v0.49.1/agentsview_0.49.1_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/kenn-io/agentsview/releases/assets/815331493"
+url = "https://github.com/kenn-io/agentsview/releases/download/v0.50.0/agentsview_0.50.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/kenn-io/agentsview/releases/assets/835222281"
 
 [[tools."github:kenn-io/agentsview"]]
-version = "0.49.1"
+version = "0.50.0"
 backend = "github:kenn-io/agentsview"
 specifiers = ["latest"]
 
@@ -3164,13 +3164,13 @@ specifiers = ["latest"]
 asset_pattern = "agentsview_*[0-9]_linux_amd64.tar.gz"
 
 [tools."github:kenn-io/agentsview"."platforms.linux-x64"]
-checksum = "sha256:600e55c450292969b0e6e6cf8b45adcbda6621eae19b46229ceb8f96184b1b29"
+checksum = "sha256:4e2268b2b28bb4932f1e84b5e8bebe002da69e1d830d8835ef343c40070b32b6"
 checksum_source = "mise-versions"
-url = "https://github.com/kenn-io/agentsview/releases/download/v0.49.1/agentsview_0.49.1_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/kenn-io/agentsview/releases/assets/815331461"
+url = "https://github.com/kenn-io/agentsview/releases/download/v0.50.0/agentsview_0.50.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/kenn-io/agentsview/releases/assets/835222239"
 
 [[tools."github:kenn-io/agentsview"]]
-version = "0.49.1"
+version = "0.50.0"
 backend = "github:kenn-io/agentsview"
 specifiers = ["latest"]
 
@@ -3178,10 +3178,10 @@ specifiers = ["latest"]
 asset_pattern = "agentsview_*[0-9]_darwin_arm64.tar.gz"
 
 [tools."github:kenn-io/agentsview"."platforms.macos-arm64"]
-checksum = "sha256:513c69e3b72d7826853f9132b932f993907a11d01399d46a27d63c5b8d6fcff0"
+checksum = "sha256:c890eb246c91b57f44116ba1b46880f75c572ad6384ca56070f7de807d6ce268"
 checksum_source = "mise-versions"
-url = "https://github.com/kenn-io/agentsview/releases/download/v0.49.1/agentsview_0.49.1_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/kenn-io/agentsview/releases/assets/815331322"
+url = "https://github.com/kenn-io/agentsview/releases/download/v0.50.0/agentsview_0.50.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/kenn-io/agentsview/releases/assets/835222009"
 
 [[tools."github:opengrep/opengrep"]]
 version = "2.1.0"
@@ -3730,10 +3730,10 @@ uv = { path = "locks/pypi-fmind/3.0.4~a26182ec", digest = "sha256:6c4bb4c5082161
 python = "3.15"
 
 [[tools."pypi:huggingface_hub"]]
-version = "2.5.0"
+version = "2.6.0"
 backend = "pypi:huggingface_hub"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-huggingface-hub/2.5.0~d5993b65", digest = "sha256:0c1c5efdfd5c2d3dfe45f7ee784b41158e91d9b1ea0463c1c3a3a6bfb1d28b4a" }
+uv = { path = "locks/pypi-huggingface-hub/2.6.0~d5993b65", digest = "sha256:f62a948efd5df1b3b1efcdfad6dd8ac06d74d39e839bc8920e42ceae168d42b4" }
 
 [tools."pypi:huggingface_hub".options]
 python = "3.15"
@@ -3945,27 +3945,27 @@ url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.7
 url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999200"
 
 [[tools.ty]]
-version = "1.1.0"
+version = "1.2.0"
 backend = "aqua:astral-sh/ty"
 specifiers = ["latest"]
 
 [tools.ty."platforms.linux-arm64"]
-checksum = "sha256:ebd8c491a0eb784df65fe1d43fb0c1d111ea4d112e780c15b96bbe1edcc7a655"
+checksum = "sha256:78410fd2079ecf64131714b997800c86916232697dd835f9d01f236d92781da8"
 checksum_source = "mise-versions"
-url = "https://github.com/astral-sh/ty/releases/download/1.1.0/ty-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/826833355"
+url = "https://github.com/astral-sh/ty/releases/download/1.2.0/ty-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/835013598"
 
 [tools.ty."platforms.linux-x64"]
-checksum = "sha256:097a284d737e32e26cd7eed8b2677516edaa960a91a9dc961356af5cbc7bc4c1"
+checksum = "sha256:0a87791fed72d42e92779072b89538cfe512cd0157c7078ca5dad9594fbcbe13"
 checksum_source = "mise-versions"
-url = "https://github.com/astral-sh/ty/releases/download/1.1.0/ty-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/826833700"
+url = "https://github.com/astral-sh/ty/releases/download/1.2.0/ty-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/835014343"
 
 [tools.ty."platforms.macos-arm64"]
-checksum = "sha256:851da936d2215a7337607d92bff755d54f31064c1aabd14493b09f520b00306b"
+checksum = "sha256:69872f78b5d4ec7c3dfe081108f03c1aeb3e53ca4f2a8c5225c2bc75d1eabf87"
 checksum_source = "mise-versions"
-url = "https://github.com/astral-sh/ty/releases/download/1.1.0/ty-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/826833295"
+url = "https://github.com/astral-sh/ty/releases/download/1.2.0/ty-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/835013554"
 
 [[tools.typst]]
 version = "0.15.1"
@@ -4037,50 +4037,50 @@ signer = "sigstore-oidc:https://github.com/jdx/usage/.github/workflows/publish-c
 repository_ids = { repository = "677629099" }
 
 [[tools.uv]]
-version = "0.13.12"
+version = "0.13.13"
 backend = "aqua:astral-sh/uv"
 specifiers = ["latest"]
 
 [tools.uv."platforms.linux-arm64"]
-checksum = "sha256:33566e9a9736a658745e843cae59e9d749c46b370ec1a96394a1bbae4cfc64bc"
+checksum = "sha256:0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e"
 checksum_source = "mise-versions"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.12/uv-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/819508499"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832743801"
 
 [tools.uv."platforms.linux-x64"]
-checksum = "sha256:0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee"
+checksum = "sha256:f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9"
 checksum_source = "mise-versions"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.12/uv-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/819508815"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832744071"
 
 [tools.uv."platforms.macos-arm64"]
-checksum = "sha256:d905e1a64548255c3ed1235fc933e5f7d0d5b7351d2b458c715d47577fe1412c"
+checksum = "sha256:9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5"
 checksum_source = "mise-versions"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.12/uv-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/819508470"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832743768"
 
 [[tools.vale]]
-version = "3.29.0"
+version = "3.30.0"
 backend = "aqua:vale-cli/vale"
 specifiers = ["latest"]
 
 [tools.vale."platforms.linux-arm64"]
-checksum = "sha256:ffff63b3aaf97ca3c7e0a0c5226a8ddf7c21f21f1695e40461b0037d2189ba74"
+checksum = "sha256:0ca729cfa7bf51f92033c7524a1c8ec9dfe8f6636935de0dc87d8a77ff5b0584"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.29.0/vale_3.29.0_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/796243519"
+url = "https://github.com/vale-cli/vale/releases/download/v3.30.0/vale_3.30.0_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/837117324"
 
 [tools.vale."platforms.linux-x64"]
-checksum = "sha256:00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64"
+checksum = "sha256:7405d6da97dc2484650a96fefad003f844ff968def2d7a816e6953f001ab4819"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.29.0/vale_3.29.0_Linux_64-bit.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/796243509"
+url = "https://github.com/vale-cli/vale/releases/download/v3.30.0/vale_3.30.0_Linux_64-bit.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/837117322"
 
 [tools.vale."platforms.macos-arm64"]
-checksum = "sha256:62b0eb911aa9255ad4520afa5284d0b8a27f11eea5ffe40390a1eaaca9baab73"
+checksum = "sha256:c8680746aef073cbb35d84b4e56de5c0d62d03e6d8b7eb6335410c145731cfdc"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.29.0/vale_3.29.0_macOS_arm64.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/796243521"
+url = "https://github.com/vale-cli/vale/releases/download/v3.30.0/vale_3.30.0_macOS_arm64.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/837117328"
 
 [[tools.vhs]]
 version = "2.0.0"

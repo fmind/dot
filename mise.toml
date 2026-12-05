@@ -9,7 +9,7 @@ min_version = "2026.12.3"
 # home config) verifies every repository tool; the workstation config opts out globally.
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
-minimum_release_age = "0d"
+minimum_release_age = "2d"
 
 [settings.task]
 run_auto_install = false

@@ -9,7 +9,7 @@ ENV UV_LINK_MODE=copy
 ENV UV_PYTHON_INSTALL_DIR=/python
 ENV UV_PYTHON_PREFERENCE=only-managed
 WORKDIR /app
-COPY --from=ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb /uv /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /bin/
 # Install pinned standalone Python and strip vendored pip/setuptools, headers, and docs (~18 MiB + CVE removal).
 RUN --mount=type=cache,target=/root/.cache/uv \
   uv python install 3.15.2 \

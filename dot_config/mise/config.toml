@@ -16,8 +16,9 @@ locked = true
 locked_scopes = ["global"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
-# "0d" disables the 24h cooldown (bare "0" is rejected by self_update).
-minimum_release_age = "0d"
+# 48h supply-chain cooldown for third-party upgrades; exempt first-party fmind PyPI tools.
+minimum_release_age = "2d"
+minimum_release_age_excludes = ["pypi:brain-framework", "pypi:fmind", "pypi:supagents"]
 self_update.auto = "24h"
 # Skip untrusted repo configs when invoking global shims instead of aborting commands.
 shims.untrusted_config = "skip"

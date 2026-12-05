@@ -2,4 +2,4 @@
 name = "mise-pypi-tool-environment"
 version = "0.0.0"
 requires-python = "==3.15.*"
-dependencies = ["huggingface_hub==2.5.0"]
+dependencies = ["huggingface_hub==2.6.0"]
