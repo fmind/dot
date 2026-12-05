@@ -18,13 +18,20 @@ const PLANNER_CANDIDATES: ReadonlyArray<readonly [string, string]> = [
 	["anthropic", "claude-opus-5-5"],
 	["openai-codex", "gpt-6.2-sol"],
 	["google-vertex", "gemini-4-hydrogen"],
+	["vllm-mlx", "*qwen4*35b*"],
+	["llama.cpp", "*qwen4*35b*"],
+	["vllm-mlx", "*qwen*35b*"],
+	["llama.cpp", "*qwen*35b*"],
 ];
 
 const EXECUTOR_CANDIDATES: ReadonlyArray<readonly [string, string]> = [
 	["google-vertex", "gemini-4-hydrogen"],
 	["google-vertex", "gemini-3.8-flash"],
 	["anthropic", "claude-sonnet-5-5"],
-	["vllm-mlx", "gemma-4-26b-a4b"],
+	["vllm-mlx", "*gemma-4*"],
+	["llama.cpp", "*gemma-4*"],
+	["vllm-mlx", "*qwen4*35b*"],
+	["llama.cpp", "*qwen4*35b*"],
 ];
 
 const EDIT_TOOLS = new Set(["edit", "write"]);
@@ -38,7 +45,20 @@ interface OrchestratorState {
 type OrchestratorRequest = ModelRouteRequest<OrchestratorState>;
 
 function isPhysicalModel(model: Model<any>): boolean {
-	return model.provider !== "router" && !(model as { virtual?: boolean; isVirtual?: boolean }).virtual && !(model as { isVirtual?: boolean }).isVirtual;
+	return (
+		model.provider !== "router" &&
+		!(model as { virtual?: boolean; isVirtual?: boolean }).virtual &&
+		!(model as { isVirtual?: boolean }).isVirtual
+	);
+}
+
+export function matchesModelPattern(modelId: string, pattern: string): boolean {
+	if (!pattern.includes("*")) return modelId === pattern;
+	const escaped = pattern
+		.toLowerCase()
+		.replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+		.replaceAll("*", ".*");
+	return new RegExp(`^${escaped}$`).test(modelId.toLowerCase());
 }
 
 function pickFirstAvailable(
@@ -46,14 +66,41 @@ function pickFirstAvailable(
 	candidates: ReadonlyArray<readonly [string, string]>,
 ): Model<any> | undefined {
 	const available = ctx.modelRegistry.getAvailable().filter(isPhysicalModel);
-	for (const [provider, id] of candidates) {
-		const hit = available.find((m) => m.provider === provider && m.id === id);
+	for (const [provider, pattern] of candidates) {
+		const hit = available.find((m) => m.provider === provider && matchesModelPattern(m.id, pattern));
 		if (hit) return hit;
 	}
 	return available[0];
 }
 
-function editedSinceLastUser(messages: readonly Message[]): boolean {
+type NestedToolCall = {
+	toolName?: string;
+	name?: string;
+	isError?: boolean;
+};
+
+function hasSuccessfulEdit(msg: Message): boolean {
+	if (msg.role !== "toolResult") return false;
+	const tr = msg as Message & {
+		toolName?: string;
+		isError?: boolean;
+		nestedCalls?: readonly NestedToolCall[];
+		details?: { nestedCalls?: readonly NestedToolCall[] };
+	};
+	if (tr.toolName && EDIT_TOOLS.has(tr.toolName) && !tr.isError) {
+		return true;
+	}
+	const nested = tr.nestedCalls ?? tr.details?.nestedCalls;
+	if (Array.isArray(nested)) {
+		return nested.some((call) => {
+			const name = call.toolName ?? call.name;
+			return Boolean(name && EDIT_TOOLS.has(name) && !call.isError);
+		});
+	}
+	return false;
+}
+
+export function editedSinceLastUser(messages: readonly Message[]): boolean {
 	let lastUser = -1;
 	for (let i = messages.length - 1; i >= 0; i--) {
 		if (messages[i].role === "user") {
@@ -61,9 +108,7 @@ function editedSinceLastUser(messages: readonly Message[]): boolean {
 			break;
 		}
 	}
-	return messages
-		.slice(lastUser + 1)
-		.some((msg) => msg.role === "toolResult" && EDIT_TOOLS.has(msg.toolName) && !msg.isError);
+	return messages.slice(lastUser + 1).some(hasSuccessfulEdit);
 }
 
 function executorThinking(level: ThinkingLevel): ThinkingLevel {
@@ -78,12 +123,31 @@ function routeWith(
 	state?: OrchestratorState,
 ): ModelRoute<OrchestratorState> {
 	if (!model) {
-		throw new Error("router/orchestrator found no authenticated models in the registry");
+		throw new Error(
+			"router/orchestrator found no authenticated models in the registry (run /login or configure ~/.pi/agent/models.json)",
+		);
 	}
 	return { model, thinkingLevel, state };
 }
 
 export default function (pi: ExtensionAPI) {
+	let editedInRun = false;
+
+	pi.on("agent_start", () => {
+		editedInRun = false;
+	});
+	pi.on("session_start", () => {
+		editedInRun = false;
+	});
+	pi.on("session_shutdown", () => {
+		editedInRun = false;
+	});
+	pi.on("tool_execution_end", (event) => {
+		if (EDIT_TOOLS.has(event.toolName) && !event.isError) {
+			editedInRun = true;
+		}
+	});
+
 	pi.registerVirtualModel<OrchestratorState>({
 		provider: "router",
 		id: "orchestrator",
@@ -111,7 +175,7 @@ export default function (pi: ExtensionAPI) {
 				});
 			}
 
-			if (state.phase === "planning" && executor && editedSinceLastUser(request.messages)) {
+			if (state.phase === "planning" && executor && (editedInRun || editedSinceLastUser(request.messages))) {
 				return routeWith(executor, executorThinking(request.thinkingLevel), {
 					phase: "execution",
 					provider: executor.provider,

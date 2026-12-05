@@ -5,6 +5,9 @@
  * (`generativelanguage.googleapis.com`) endpoints only, with zero third-party deps.
  */
 
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -38,8 +41,45 @@ interface GenerateContentResponse {
 	error?: { message?: string };
 }
 
+export function readAdcQuotaProject(adcPath?: string): string | undefined {
+	const resolved =
+		adcPath ||
+		process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+		path.join(os.homedir(), ".config", "gcloud", "application_default_credentials.json");
+	try {
+		const parsed = JSON.parse(fs.readFileSync(resolved, "utf8")) as { quota_project_id?: unknown };
+		if (typeof parsed.quota_project_id === "string" && parsed.quota_project_id.trim()) {
+			return parsed.quota_project_id.trim();
+		}
+	} catch {
+		/* ADC file absent or unreadable */
+	}
+	return undefined;
+}
+
 export default function (pi: ExtensionAPI) {
 	let cachedToken: { value: string; expiresAt: number } | undefined;
+	let cachedProject: { value: string | undefined; expiresAt: number } | undefined;
+
+	async function resolveAdcProject(signal?: AbortSignal): Promise<string | undefined> {
+		const envProject =
+			process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || process.env.ANTIGRAVITY_CLOUD_PROJECT;
+		if (envProject?.trim()) return envProject.trim();
+		const adcProject = readAdcQuotaProject();
+		if (adcProject) return adcProject;
+		if (cachedProject && performance.now() < cachedProject.expiresAt) {
+			return cachedProject.value;
+		}
+		try {
+			const res = await pi.exec("gcloud", ["config", "get-value", "project"], { signal, timeout: 5_000 });
+			const val = res.code === 0 ? res.stdout.trim() : "";
+			const project = val && val !== "(unset)" ? val : undefined;
+			cachedProject = { value: project, expiresAt: performance.now() + TOKEN_TTL_MS };
+			return project;
+		} catch {
+			return undefined;
+		}
+	}
 
 	async function getAdcToken(signal?: AbortSignal): Promise<string> {
 		if (cachedToken && performance.now() < cachedToken.expiresAt) {
@@ -79,7 +119,7 @@ export default function (pi: ExtensionAPI) {
 			const prompt = params.domain
 				? `Answer concisely with citations, prioritizing site:${params.domain}: ${params.query}`
 				: `Answer concisely with citations: ${params.query}`;
-			const project = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
+			const project = await resolveAdcProject(signal);
 			const location = process.env.GOOGLE_CLOUD_LOCATION || "global";
 			const model = process.env.PI_WEB_SEARCH_MODEL || DEFAULT_MODEL;
 			const apiKey = process.env.GEMINI_API_KEY;
@@ -91,8 +131,9 @@ export default function (pi: ExtensionAPI) {
 				const token = await getAdcToken(signal);
 				url = resolveVertexEndpoint(project, location, model);
 				headers.Authorization = `Bearer ${token}`;
-				if (process.env.GOOGLE_CLOUD_QUOTA_PROJECT) {
-					headers["x-goog-user-project"] = process.env.GOOGLE_CLOUD_QUOTA_PROJECT;
+				const quotaProject = process.env.GOOGLE_CLOUD_QUOTA_PROJECT || readAdcQuotaProject();
+				if (quotaProject) {
+					headers["x-goog-user-project"] = quotaProject;
 				}
 			} else if (apiKey) {
 				url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -102,7 +143,7 @@ export default function (pi: ExtensionAPI) {
 					content: [
 						{
 							type: "text",
-							text: "web_search requires GOOGLE_CLOUD_PROJECT (with gcloud ADC) or GEMINI_API_KEY.",
+							text: "web_search requires Google ADC with a configured GCP project (`gcloud auth application-default login` + `gcloud config set project` or `GOOGLE_CLOUD_PROJECT`).",
 						},
 					],
 					details: { error: "missing_credentials" },

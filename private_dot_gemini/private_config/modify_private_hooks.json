@@ -1,0 +1,12 @@
+# chezmoi:modify-template
+{{- /* Docs: https://antigravity.google/docs/hooks
+       Merges only the `fmind-dot-guard` entry into ~/.gemini/config/hooks.json (0600),
+       preserving host-local hooks such as Brain Framework's SessionStart hook. */ -}}
+{{- $guard := joinPath .chezmoi.homeDir ".gemini/antigravity-cli/guard.py" | shellQuote -}}
+{{- $pre := printf "python3 -I -S %s pre-tool-use" $guard -}}
+{{- $post := printf "python3 -I -S %s post-tool-use" $guard -}}
+{{- $managed := dict "fmind-dot-guard" (dict
+  "PreToolUse" (list (dict "matcher" "run_command|read_file|write_file|edit_file" "hooks" (list (dict "type" "command" "command" $pre "timeout" 75))))
+  "PostToolUse" (list (dict "matcher" "run_command|read_file" "hooks" (list (dict "type" "command" "command" $post "timeout" 10))))
+) -}}
+{{- includeTemplate "config-merge.tmpl" (dict "stdin" .chezmoi.stdin "managed" $managed) -}}

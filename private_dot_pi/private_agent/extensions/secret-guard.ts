@@ -1,5 +1,6 @@
 /**
- * Secret & path guard for Pi built-in file tools (`read`, `edit`, `write`, `grep`, `find`, `ls`).
+ * Secret & path guard for Pi file, LSP, and media tools (`read`, `edit`, `write`, `grep`, `find`,
+ * `ls`, `lsp`, `transcribe_file`).
  *
  * Resolves `~`, relative paths, and symlinks (walking up to the nearest existing ancestor, failing
  * closed past the hop limit) so credential stores, private keys, shell histories, harness self-mods,
@@ -94,10 +95,21 @@ const HOME_DENY_RELATIVE = [
 const WRITE_ONLY_HOME_DENY_RELATIVE = [
 	".pi/agent/agents",
 	".pi/agent/extensions",
-	".pi/agent/trust.json",
+	".pi/agent/git",
+	".pi/agent/keybindings.json",
+	".pi/agent/lsp.json",
+	".pi/agent/pi-voice.json",
+	".pi/agent/prompts",
 	".pi/agent/settings.json",
+	".pi/agent/skills",
+	".pi/agent/themes",
+	".pi/agent/trust.json",
 	".gemini/antigravity-cli/settings.json",
+	".gemini/antigravity-cli/keybindings.json",
+	".gemini/antigravity-cli/display.py",
+	".gemini/antigravity-cli/guard.py",
 	".gemini/config/config.json",
+	".gemini/config/hooks.json",
 	".copilot/settings.json",
 	".claude/settings.json",
 	".claude/settings.local.json",
@@ -226,7 +238,11 @@ function isProtectedProfilePath(candidate: string): boolean {
 	const normCandidate = normalizeForCompare(candidate);
 	const configPrefix = normConfig.endsWith(path.sep) ? normConfig : normConfig + path.sep;
 	if (normCandidate.startsWith(configPrefix)) {
-		const firstSegment = normCandidate.slice(configPrefix.length).split(/[\\/]+/)[0]?.toLowerCase() ?? "";
+		const firstSegment =
+			normCandidate
+				.slice(configPrefix.length)
+				.split(/[\\/]+/)[0]
+				?.toLowerCase() ?? "";
 		if (firstSegment.startsWith("gws-")) {
 			return true;
 		}
@@ -236,9 +252,9 @@ function isProtectedProfilePath(candidate: string): boolean {
 
 const SEARCH_TOOLS = new Set(["grep", "find", "ls"]);
 const WRITE_TOOLS = new Set(["write", "edit"]);
-const GUARDED_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls"]);
+const GUARDED_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls", "lsp", "transcribe_file"]);
 
-function checkBlockedPath(rawPath: string, cwd: string, toolName: string): string | null {
+export function checkBlockedPath(rawPath: string, cwd: string, toolName: string): string | null {
 	if (rawPath.includes("\0")) return "Path contains NUL byte";
 	const expanded = expandInputPath(rawPath, cwd);
 	const { resolved, limitExceeded } = resolveWithSymlinks(expanded);
@@ -301,16 +317,34 @@ export default function (pi: ExtensionAPI) {
 		if (!GUARDED_TOOLS.has(event.toolName)) {
 			return undefined;
 		}
-		const input = event.input as { path?: unknown };
+		const input = event.input as { path?: unknown; filePath?: unknown };
 		let rawPath: string;
-		if (SEARCH_TOOLS.has(event.toolName) && (input.path === undefined || input.path === null)) {
+		let effectiveTool = event.toolName;
+		if (event.toolName === "lsp") {
+			if (input.filePath === undefined || input.filePath === null || input.filePath === "") {
+				rawPath = ctx.cwd;
+				effectiveTool = "ls";
+			} else if (typeof input.filePath !== "string" || !input.filePath.trim()) {
+				return { block: true, reason: "Invalid empty filePath" };
+			} else {
+				rawPath = input.filePath;
+				effectiveTool = "read";
+			}
+		} else if (event.toolName === "transcribe_file") {
+			if (typeof input.path !== "string" || !input.path.trim()) {
+				return { block: true, reason: "Invalid empty media path" };
+			}
+			const trimmed = input.path.trim();
+			rawPath = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed;
+			effectiveTool = "read";
+		} else if (SEARCH_TOOLS.has(event.toolName) && (input.path === undefined || input.path === null)) {
 			rawPath = ctx.cwd;
 		} else if (typeof input.path !== "string" || !input.path.trim()) {
 			return { block: true, reason: "Invalid empty file path" };
 		} else {
 			rawPath = input.path;
 		}
-		const reason = checkBlockedPath(rawPath, ctx.cwd, event.toolName);
+		const reason = checkBlockedPath(rawPath, ctx.cwd, effectiveTool);
 		if (reason) {
 			if (ctx.hasUI) ctx.ui.notify(`Blocked ${event.toolName}: ${reason}`, "warning");
 			return { block: true, reason };

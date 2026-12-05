@@ -199,7 +199,10 @@ export interface ValidatedTarget {
 	family: 4 | 6;
 }
 
-export async function resolvePublicHttpsTarget(url: URL): Promise<{ target?: ValidatedTarget; error?: string }> {
+export async function resolvePublicHttpsTarget(
+	url: URL,
+	lookupFn: typeof lookup = lookup,
+): Promise<{ target?: ValidatedTarget; error?: string }> {
 	if (url.protocol !== "https:") return { error: "web_fetch only allows public https:// URLs." };
 	if (url.port && url.port !== "443") return { error: "web_fetch only allows HTTPS port 443." };
 	if (url.username || url.password) return { error: "web_fetch rejects URLs containing credentials." };
@@ -210,7 +213,10 @@ export async function resolvePublicHttpsTarget(url: URL): Promise<{ target?: Val
 		return { target: { address: host, family: directFamily } };
 	}
 	try {
-		const resolved = await lookup(host, { all: true, verbatim: true });
+		const resolved = (await lookupFn(host, { all: true, verbatim: true })) as Array<{
+			address: string;
+			family: number;
+		}>;
 		if (resolved.length === 0) {
 			return { error: `web_fetch failed to resolve host: ${host}` };
 		}
@@ -240,10 +246,17 @@ export function fetchPinnedHttps(
 	target: ValidatedTarget,
 	signal: AbortSignal,
 	maxBytes: number,
+	requestFn: typeof https.request = https.request,
 ): Promise<PinnedResponse> {
 	return new Promise((resolve, reject) => {
 		const hostname = url.hostname.replace(/^\[|\]$/g, "");
-		const req = https.request(
+		let settled = false;
+		const fail = (err: Error) => {
+			if (settled) return;
+			settled = true;
+			reject(err);
+		};
+		const req = requestFn(
 			{
 				protocol: "https:",
 				hostname,
@@ -271,12 +284,14 @@ export function fetchPinnedHttps(
 				const contentType = typeof res.headers["content-type"] === "string" ? res.headers["content-type"] : "";
 				if (status >= 300 && status < 400 && location) {
 					res.resume();
-					resolve({ status, location, contentType, body: "" });
+					if (!settled) {
+						settled = true;
+						resolve({ status, location, contentType, body: "" });
+					}
 					return;
 				}
 				const chunks: Buffer[] = [];
 				let total = 0;
-				let settled = false;
 				const finish = () => {
 					if (settled) return;
 					settled = true;
@@ -290,8 +305,8 @@ export function fetchPinnedHttps(
 							chunks.push(chunk.subarray(0, remaining));
 							total += remaining;
 						}
-						res.destroy();
 						finish();
+						res.destroy();
 						return;
 					}
 					chunks.push(chunk);
@@ -303,19 +318,13 @@ export function fetchPinnedHttps(
 					if (res.complete) {
 						finish();
 					} else {
-						settled = true;
-						reject(new Error("web_fetch connection closed before response completed"));
+						fail(new Error("web_fetch connection closed before response completed"));
 					}
 				});
-				res.on("error", (err) => {
-					if (!settled) {
-						settled = true;
-						reject(err);
-					}
-				});
+				res.on("error", fail);
 			},
 		);
-		req.on("error", reject);
+		req.on("error", fail);
 		req.end();
 	});
 }

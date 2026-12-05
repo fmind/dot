@@ -281,6 +281,51 @@ end
     )
 
 
+def test_secret_buffer_autocmd_disables_persistence_for_secrets_only(tmp_path: Path) -> None:
+    run_lua(
+        tmp_path,
+        """
+vim.o.swapfile = true
+vim.o.backup = true
+vim.o.writebackup = true
+vim.o.undofile = true
+vim.o.modeline = true
+vim.o.shada = "!,'100,<50,s10,h"
+dofile(vim.env.AUTOCMD_CONFIG)
+
+-- Safe files must preserve persistence options and shada.
+for _, safe in ipairs({ ".env.example", "id_ed25519.pub", "app.py" }) do
+  vim.cmd.edit(vim.env.WORK_DIR .. "/" .. safe)
+  assert(vim.bo.swapfile == true, safe .. " disabled swapfile")
+  assert(vim.bo.undofile == true, safe .. " disabled undofile")
+  assert(vim.o.shada ~= "", safe .. " cleared shada")
+end
+
+-- Secret paths must disable all local persistence and clear shada.
+for _, secret in ipairs({
+  ".env",
+  ".env.production",
+  ".config/dot/secrets/API_KEY",
+  ".private.fish",
+  "tls.key",
+}) do
+  vim.o.backup = true
+  vim.o.writebackup = true
+  vim.o.shada = "!,'100,<50,s10,h"
+  vim.cmd.edit(vim.env.WORK_DIR .. "/" .. secret)
+  assert(vim.bo.swapfile == false, secret .. " kept swapfile")
+  assert(vim.o.backup == false, secret .. " kept backup")
+  assert(vim.o.writebackup == false, secret .. " kept writebackup")
+  assert(vim.bo.undofile == false, secret .. " kept undofile")
+  assert(vim.bo.modeline == false, secret .. " kept modeline")
+  assert(vim.o.shada == "", secret .. " kept shada")
+end
+""",
+        AUTOCMD_CONFIG=str(ROOT / "dot_config/nvim/lua/config/autocmds.lua"),
+        WORK_DIR=str(tmp_path),
+    )
+
+
 def test_lazy_bootstrap_pins_exact_commit_from_lazy_lock_and_fails_closed(tmp_path: Path) -> None:
     nvim_cfg = tmp_path / "config" / "nvim"
     nvim_cfg.mkdir(parents=True)

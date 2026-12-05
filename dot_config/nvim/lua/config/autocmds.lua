@@ -62,3 +62,39 @@ vim.api.nvim_create_autocmd({ "BufEnter", "CursorHold" }, {
     end
   end,
 })
+
+-- Never persist swap, backup, undo, modeline, or shada state when editing secret files.
+local secret_templates = {
+  [".env.example"] = true,
+  [".env.sample"] = true,
+  [".env.template"] = true,
+  [".env.dist"] = true,
+}
+vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
+  group = vim.api.nvim_create_augroup("dot_secret_buffer", { clear = true }),
+  pattern = {
+    "*/.config/dot/secrets/*",
+    "*/.config/bf/credentials/*",
+    "*/.config/chezmoi/key.txt",
+    "*/.private.fish",
+    "*/.ssh/id_*",
+    "*/.env",
+    "*/.env.*",
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+  },
+  callback = function(event)
+    local name = vim.fn.fnamemodify(event.match, ":t"):lower()
+    if secret_templates[name] or name:sub(-4) == ".pub" then
+      return
+    end
+    vim.opt_local.swapfile = false
+    vim.opt_local.undofile = false
+    vim.opt_local.modeline = false
+    vim.o.backup = false
+    vim.o.writebackup = false
+    vim.o.shada = ""
+  end,
+})

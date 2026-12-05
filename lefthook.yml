@@ -32,6 +32,10 @@ pre-commit:
       exclude: "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ"
       run: mise run format:typst -- {staged_files}
       stage_fixed: true
+    - name: format TypeScript
+      glob: "private_dot_pi/private_agent/extensions/**/*.ts"
+      run: mise run format:ts -- {staged_files}
+      stage_fixed: true
     - name: safety checks
       group:
         parallel: true

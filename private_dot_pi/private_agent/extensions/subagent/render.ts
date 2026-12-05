@@ -171,7 +171,9 @@ export function formatToolCall(
 			return text;
 		}
 		case "edit":
-			return themeFg("muted", "edit ") + themeFg("accent", shortenPath((args.file_path || args.path || "...") as string));
+			return (
+				themeFg("muted", "edit ") + themeFg("accent", shortenPath((args.file_path || args.path || "...") as string))
+			);
 		case "ls":
 			return themeFg("muted", "ls ") + themeFg("accent", shortenPath((args.path || ".") as string));
 		case "find":
@@ -335,7 +337,7 @@ export function renderSubagentResult(
 	const details = result.details as SubagentDetails | undefined;
 	if (!details || details.results.length === 0) {
 		const first = result.content[0];
-		return new Text(first?.type === "text" ? first.text : "(no output)", 0, 0);
+		return new Text(first?.type === "text" && first.text ? first.text : "(no output)", 0, 0);
 	}
 
 	if (details.mode === "single" && details.results.length === 1) {
@@ -380,7 +382,7 @@ export function renderSubagentResult(
 		else if (displayItems.length === 0) text += `\n${theme.fg("muted", "(no output)")}`;
 		else {
 			text += `\n${renderDisplayItems(displayItems, false, theme, COLLAPSED_ITEM_COUNT)}`;
-			if (displayItems.length > COLLAPSED_ITEM_COUNT) text += `\n${theme.fg("muted", "(Ctrl+O to expand)")}`;
+			if (displayItems.length > COLLAPSED_ITEM_COUNT) text += `\n${theme.fg("muted", "(Alt+O to expand)")}`;
 		}
 		const usageStr = formatUsageStats(r.usage, r.model);
 		if (usageStr) text += `\n${theme.fg("dim", usageStr)}`;
@@ -417,7 +419,7 @@ export function renderSubagentResult(
 		}
 		const usageStr = formatUsageStats(aggregateUsage(details.results));
 		if (usageStr) text += `\n\n${theme.fg("dim", `Total: ${usageStr}`)}`;
-		text += `\n${theme.fg("muted", "(Ctrl+O to expand)")}`;
+		text += `\n${theme.fg("muted", "(Alt+O to expand)")}`;
 		return new Text(text, 0, 0);
 	}
 
@@ -463,10 +465,10 @@ export function renderSubagentResult(
 			const usageStr = formatUsageStats(aggregateUsage(details.results));
 			if (usageStr) text += `\n\n${theme.fg("dim", `Total: ${usageStr}`)}`;
 		}
-		if (!expanded) text += `\n${theme.fg("muted", "(Ctrl+O to expand)")}`;
+		if (!expanded) text += `\n${theme.fg("muted", "(Alt+O to expand)")}`;
 		return new Text(text, 0, 0);
 	}
 
 	const first = result.content[0];
-	return new Text(first?.type === "text" ? first.text : "(no output)", 0, 0);
+	return new Text(first?.type === "text" && first.text ? first.text : "(no output)", 0, 0);
 }

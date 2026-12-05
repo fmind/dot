@@ -39,8 +39,10 @@ attention {
 keybinds {
     // Alt bindings also work in Locked mode (Ctrl g) when an app needs the Ctrl keys.
     shared {
-        // Through fish so the agy function (functions/agy.fish) sets the agent environment.
+        // Through fish so the agy/pi functions (functions/{agy,pi}.fish) set the agent environment.
         bind "Alt a" { Run "fish" "-c" "agy" { close_on_exit true; }; }
+        bind "Alt Shift a" { Run "fish" "-c" "pi" { close_on_exit true; }; }
+        bind "Alt x" { Run "fish" "-c" "__dot_palette" { floating true; close_on_exit true; x "15%"; y "12%"; width "70%"; height "76%"; }; }
         bind "Alt y" { Run "yazi" { floating true; close_on_exit true; x "10%"; y "10%"; width "80%"; height "80%"; }; }
         bind "Alt g" { Run "lazygit" { floating true; close_on_exit true; x "1%"; y "1%"; width "98%"; height "98%"; }; }
         bind "Alt /" { LaunchOrFocusPlugin "session-manager" { floating true; move_to_focused_tab true; }; }

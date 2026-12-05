@@ -163,7 +163,7 @@ export default function (pi: ExtensionAPI) {
 
 	const updateTitle = (ctx?: ExtensionContext) => {
 		const target = ctx ?? currentCtx;
-		if (!target || target.mode !== "tui") return;
+		if (target?.mode !== "tui") return;
 		const session = clean(pi.getSessionName(), 60);
 		const topic = session || `${projectName(target.cwd)}${gitDirty ? "*" : ""}`;
 		const glyph = TITLE_GLYPHS[activeState] ?? "◐";
@@ -268,7 +268,9 @@ export default function (pi: ExtensionAPI) {
 					const usage = ctx.getContextUsage();
 					if (usage && usage.percent !== null && usage.contextWindow > 0) {
 						const pct = Math.max(0, Math.min(100, usage.percent));
-						const shade = pct >= 50 ? "31" : pct >= 35 ? "33" : "36";
+						// Warn earlier on large cloud windows (512k+); use standard 60%/80% bands on <=128k local windows.
+						const [warnPct, critPct] = usage.contextWindow <= 128_000 ? [60, 80] : [35, 50];
+						const shade = pct >= critPct ? "31" : pct >= warnPct ? "33" : "36";
 						const used = usage.tokens ?? Math.round((usage.contextWindow * pct) / 100);
 						segments.push({
 							text: `${ICONS.context} context ${Math.round(pct)}% · ${formatTokens(used)}/${formatTokens(usage.contextWindow)}`,

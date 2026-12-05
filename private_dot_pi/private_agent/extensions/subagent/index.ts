@@ -35,10 +35,15 @@ import {
 	type SingleResult,
 	type SubagentDetails,
 } from "./render.ts";
+import {
+	MAX_PARALLEL_TASKS,
+	mapWithConcurrencyLimit,
+	resolveParallelConcurrency,
+	truncateParallelOutput,
+} from "./utils.ts";
 
-const MAX_PARALLEL_TASKS = 8;
-const MAX_CONCURRENCY = 4;
-const PER_TASK_OUTPUT_CAP = 50 * 1024;
+export { resolveParallelConcurrency } from "./utils.ts";
+
 const TRUNCATION_NOTICE_RESERVE = 256;
 
 type OnUpdateCallback = (partial: AgentToolResult<SubagentDetails>) => void;
@@ -60,15 +65,6 @@ interface ResolvedAgent {
 	cwd: string;
 }
 
-function truncateParallelOutput(output: string): string {
-	const byteLength = Buffer.byteLength(output, "utf8");
-	if (byteLength <= PER_TASK_OUTPUT_CAP) return output;
-	let truncated = output.slice(0, PER_TASK_OUTPUT_CAP);
-	while (Buffer.byteLength(truncated, "utf8") > PER_TASK_OUTPUT_CAP) truncated = truncated.slice(0, -1);
-	const omitted = byteLength - Buffer.byteLength(truncated, "utf8");
-	return `${truncated}\n\n[Output truncated: ${omitted} bytes omitted. Full output preserved in tool details.]`;
-}
-
 function truncateModelOutput(output: string): string {
 	const initial = truncateHead(output);
 	if (!initial.truncated) return output;
@@ -78,26 +74,6 @@ function truncateModelOutput(output: string): string {
 	});
 	const notice = `[Output truncated: ${initial.totalBytes - body.outputBytes} bytes omitted. Full output preserved in tool details.]`;
 	return body.content ? `${body.content}\n\n${notice}` : notice;
-}
-
-async function mapWithConcurrencyLimit<TIn, TOut>(
-	items: TIn[],
-	concurrency: number,
-	fn: (item: TIn, index: number) => Promise<TOut>,
-): Promise<TOut[]> {
-	if (items.length === 0) return [];
-	const limit = Math.max(1, Math.min(concurrency, items.length));
-	const results: TOut[] = new Array(items.length);
-	let nextIndex = 0;
-	const workers = new Array(limit).fill(null).map(async () => {
-		while (true) {
-			const current = nextIndex++;
-			if (current >= items.length) return;
-			results[current] = await fn(items[current], current);
-		}
-	});
-	await Promise.all(workers);
-	return results;
 }
 
 async function writePromptToTempFile(agentName: string, prompt: string): Promise<{ dir: string; filePath: string }> {
@@ -155,12 +131,7 @@ function createResult(
 	};
 }
 
-function applyJsonSessionLine(
-	line: string,
-	currentResult: SingleResult,
-	pi: ExtensionAPI,
-	agentName: string,
-): boolean {
+function applyJsonSessionLine(line: string, currentResult: SingleResult, pi: ExtensionAPI, agentName: string): boolean {
 	if (!line.trim()) return false;
 	let event: JsonAgentSessionEvent;
 	try {
@@ -419,10 +390,13 @@ export default function (pi: ExtensionAPI) {
 		label: "Subagent",
 		description: [
 			"Delegate tasks to specialized subagents with isolated context.",
+			"Built-in agents: research (read-only codebase/docs) and worker (scoped edits/tests), plus user reviewers in",
+			`${path.join(getAgentDir(), "agents")} (fmind-review-*).`,
 			"Modes: single (agent + task), parallel (tasks array), chain (sequential with {previous} placeholder).",
-			`Default agent scope is "user" (from ${path.join(getAgentDir(), "agents")}).`,
-			`To enable project-local agents in ${CONFIG_DIR_NAME}/agents, set agentScope: "both" (or "project").`,
+			`Default agent scope is "user". To include project-local agents in ${CONFIG_DIR_NAME}/agents, set agentScope: "both" (or "project").`,
 		].join(" "),
+		promptSnippet:
+			"Delegate isolated tasks to subagents (built-in research/worker or fmind-review-* reviewers) in single, parallel, or chain mode",
 		parameters: SubagentParams,
 
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
@@ -446,13 +420,17 @@ export default function (pi: ExtensionAPI) {
 			if (Number(hasChain) + Number(hasTasks) + Number(hasSingle) !== 1) {
 				const available = discovery.agents.map((a) => `${a.name} (${a.source})`).join(", ") || "none";
 				return {
-					content: [{ type: "text", text: `Invalid parameters. Provide exactly one mode.\nAvailable agents: ${available}` }],
+					content: [
+						{ type: "text", text: `Invalid parameters. Provide exactly one mode.\nAvailable agents: ${available}` },
+					],
 					details: makeDetails("single", true)([]),
 				};
 			}
 
-			const resolvedChain = (params.chain ?? []).map((step) => resolveAgent(ctx.cwd, agentScope, step.agent, step.cwd));
-			const resolvedTasks = (params.tasks ?? []).map((t) => resolveAgent(ctx.cwd, agentScope, t.agent, t.cwd));
+			const chainSteps: Array<{ agent: string; task: string; cwd?: string }> = params.chain ?? [];
+			const parallelTasks: Array<{ agent: string; task: string; cwd?: string }> = params.tasks ?? [];
+			const resolvedChain = chainSteps.map((step) => resolveAgent(ctx.cwd, agentScope, step.agent, step.cwd));
+			const resolvedTasks = parallelTasks.map((t) => resolveAgent(ctx.cwd, agentScope, t.agent, t.cwd));
 			const resolvedSingle = params.agent ? resolveAgent(ctx.cwd, agentScope, params.agent, params.cwd) : undefined;
 
 			if (agentScope === "project" || agentScope === "both") {
@@ -477,41 +455,71 @@ export default function (pi: ExtensionAPI) {
 							}
 						: undefined;
 					const result = await runSingleAgent(
-						pi, dispatchDefaults, resolvedChain[i], step.agent,
-						step.task.replace(/\{previous\}/g, () => previousOutput), i + 1, signal, chainUpdate, makeDetails("chain"),
+						pi,
+						dispatchDefaults,
+						resolvedChain[i],
+						step.agent,
+						step.task.replace(/\{previous\}/g, () => previousOutput),
+						i + 1,
+						signal,
+						chainUpdate,
+						makeDetails("chain"),
 					);
 					results.push(result);
 					if (isFailedResult(result)) {
 						const msg = `Chain stopped at step ${i + 1} (${step.agent}): ${getResultOutput(result)}`;
-						return { content: [{ type: "text", text: truncateModelOutput(msg) }], details: makeDetails("chain")(results) };
+						return {
+							content: [{ type: "text", text: truncateModelOutput(msg) }],
+							details: makeDetails("chain")(results),
+						};
 					}
 					previousOutput = getFinalOutput(result.messages);
 				}
 				const lastOut = getFinalOutput(results[results.length - 1].messages) || "(no output)";
-				return { content: [{ type: "text", text: truncateModelOutput(lastOut) }], details: makeDetails("chain")(results) };
+				return {
+					content: [{ type: "text", text: truncateModelOutput(lastOut) }],
+					details: makeDetails("chain")(results),
+				};
 			}
 
-			if (params.tasks && params.tasks.length > 0) {
-				if (params.tasks.length > MAX_PARALLEL_TASKS) {
+			if (parallelTasks.length > 0) {
+				if (parallelTasks.length > MAX_PARALLEL_TASKS) {
 					return {
-						content: [{ type: "text", text: `Too many parallel tasks (${params.tasks.length}). Max is ${MAX_PARALLEL_TASKS}.` }],
+						content: [
+							{
+								type: "text",
+								text: `Too many parallel tasks (${parallelTasks.length}). Max is ${MAX_PARALLEL_TASKS}.`,
+							},
+						],
 						details: makeDetails("parallel", true)([]),
 					};
 				}
-				const allResults: SingleResult[] = params.tasks.map((t) => createResult(t.agent, t.task, "pending"));
+				const allResults: SingleResult[] = parallelTasks.map((t) => createResult(t.agent, t.task, "pending"));
 				const emitParallelUpdate = () => {
 					if (!onUpdate) return;
 					const running = allResults.filter((r) => r.status === "running").length;
 					const pending = allResults.filter((r) => r.status === "pending").length;
 					const done = allResults.length - running - pending;
 					onUpdate({
-						content: [{ type: "text", text: `Parallel: ${done}/${allResults.length} done, ${running} running, ${pending} pending...` }],
+						content: [
+							{
+								type: "text",
+								text: `Parallel: ${done}/${allResults.length} done, ${running} running, ${pending} pending...`,
+							},
+						],
 						details: makeDetails("parallel")([...allResults]),
 					});
 				};
-				const results = await mapWithConcurrencyLimit(params.tasks, MAX_CONCURRENCY, async (t, index) => {
+				const concurrency = resolveParallelConcurrency(ctx.model?.provider);
+				const results = await mapWithConcurrencyLimit(parallelTasks, concurrency, async (t, index) => {
 					const result = await runSingleAgent(
-						pi, dispatchDefaults, resolvedTasks[index], t.agent, t.task, undefined, signal,
+						pi,
+						dispatchDefaults,
+						resolvedTasks[index],
+						t.agent,
+						t.task,
+						undefined,
+						signal,
 						(partial) => {
 							if (partial.details?.results[0]) {
 								allResults[index] = partial.details.results[0];
@@ -526,23 +534,40 @@ export default function (pi: ExtensionAPI) {
 				});
 				const successCount = results.filter((r) => !isFailedResult(r)).length;
 				const summaries = results.map((r) => {
-					const status = isFailedResult(r) && r.stopReason && r.stopReason !== "end" ? `${r.status} (${r.stopReason})` : r.status;
+					const status =
+						isFailedResult(r) && r.stopReason && r.stopReason !== "end" ? `${r.status} (${r.stopReason})` : r.status;
 					return `### [${r.agent}] ${status}\n\n${truncateParallelOutput(getResultOutput(r))}`;
 				});
 				return {
-					content: [{ type: "text", text: `Parallel: ${successCount}/${results.length} succeeded\n\n${summaries.join("\n\n---\n\n")}` }],
+					content: [
+						{
+							type: "text",
+							text: `Parallel: ${successCount}/${results.length} succeeded\n\n${summaries.join("\n\n---\n\n")}`,
+						},
+					],
 					details: makeDetails("parallel")(results),
 				};
 			}
 
 			if (params.agent && params.task && resolvedSingle) {
 				const result = await runSingleAgent(
-					pi, dispatchDefaults, resolvedSingle, params.agent, params.task, undefined, signal, onUpdate, makeDetails("single"),
+					pi,
+					dispatchDefaults,
+					resolvedSingle,
+					params.agent,
+					params.task,
+					undefined,
+					signal,
+					onUpdate,
+					makeDetails("single"),
 				);
 				const text = isFailedResult(result)
 					? `Agent ${result.stopReason || result.status}: ${getResultOutput(result)}`
 					: getFinalOutput(result.messages) || "(no output)";
-				return { content: [{ type: "text", text: truncateModelOutput(text) }], details: makeDetails("single")([result]) };
+				return {
+					content: [{ type: "text", text: truncateModelOutput(text) }],
+					details: makeDetails("single")([result]),
+				};
 			}
 
 			const available = discovery.agents.map((a) => `${a.name} (${a.source})`).join(", ") || "none";

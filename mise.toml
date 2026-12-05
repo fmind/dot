@@ -48,6 +48,7 @@ neovim = "aqua:neovim/neovim"
 
 [tools]
 betterleaks = "latest"
+biome = "latest" # Formats and lints Pi TypeScript extensions without npm dependencies
 chezmoi = "latest"
 dprint = "latest"
 fish = "latest"
@@ -81,6 +82,15 @@ version = "latest" # Pins direct and transitive GitHub Actions deps into .github
 linux-arm64 = { asset_pattern = "linux-arm64" }
 linux-x64 = { asset_pattern = "linux-amd64" }
 macos-arm64 = { asset_pattern = "darwin-arm64" }
+
+[tools."github:microsoft/typescript-go"]
+bin_path = "package/lib"
+version = "latest" # Native tsc type-checker for Pi TypeScript extensions without node_modules
+
+[tools."github:microsoft/typescript-go".platforms]
+linux-arm64 = { asset_pattern = "typescript-linux-arm64.tgz" }
+linux-x64 = { asset_pattern = "typescript-linux-x64.tgz" }
+macos-arm64 = { asset_pattern = "typescript-darwin-arm64.tgz" }
 
 # Canonical project tasks.
 
@@ -118,6 +128,7 @@ depends = [
   "check:supagents",
   "check:tasks",
   "check:tofu",
+  "check:ts",
   "check:typos",
   "check:typst",
   "check:vale",
@@ -161,7 +172,7 @@ render_config="$(mktemp -d)"
 render_destination="$(mktemp -d)"
 # Separate state also prevents parallel validation from locking the live workstation.
 chezmoi init --source "$PWD" --config-path "$render_config/chezmoi.toml" --persistent-state "$render_config/state.boltdb" --promptDefaults
-chezmoi apply --dry-run --force --source "$PWD" --destination "$render_destination" --config "$render_config/chezmoi.toml" --persistent-state "$render_config/state.boltdb" --exclude=encrypted
+chezmoi apply --dry-run --force --source "$PWD" --destination "$render_destination" --config "$render_config/chezmoi.toml" --persistent-state "$render_config/state.boltdb"
 """
 
 [tasks."check:format"]
@@ -216,7 +227,7 @@ depends = ["check:python:lint"]
 run = [
   "uv run --locked --project dot ruff format --check . {{vars.python_scripts}}",
   "uv run --locked --project dot ty check --project dot --extra-search-path tests --extra-search-path skills/gws/scripts --extra-search-path skills/write/references/typst-deck/scripts dot tests skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
-  "uv run --locked --project dot ty check --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py",
+  "uv run --locked --project dot ty check --project dot --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py private_dot_gemini/private_antigravity-cli/guard.py",
   "uv run --locked --directory dot python -m dot_tasks.decision_script check",
   "uv run --locked --directory dot deptry .",
   "uv run --locked --project dot validate-pyproject dot/pyproject.toml",
@@ -280,7 +291,7 @@ run = "lychee --offline --include-fragments --no-progress --exclude-path 'skills
 
 [tasks."check:skills:links:online"]
 description = "Audit external documentation and skill URLs (including fragments) online (weekly in security.yml)"
-run = "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 3 --timeout 20 --max-retries 3 --exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md SECURITY.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
+run = "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md SECURITY.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
 
 [tasks."check:supagents"]
 description = "Validate cross-harness subagent sources and generated configurations"
@@ -303,6 +314,13 @@ run = ["mise tasks validate", "{{vars.repo_mise}} lock --check", "lefthook valid
 [tasks."check:tofu"]
 description = "Check OpenTofu starter HCL formatting"
 run = "tofu fmt -check -recursive skills/infra/references/opentofu/templates"
+
+[tasks."check:ts"]
+description = "Check Pi TypeScript extensions formatting, lint, and types (biome, tsc)"
+run = [
+  "biome check --config-path tests/ts private_dot_pi/private_agent/extensions",
+  "tsc --noEmit -p tests/ts/tsconfig.json",
+]
 
 [tasks."check:typos"]
 description = "Check spelling across documentation, skills, and sources (typos)"
@@ -348,6 +366,7 @@ depends = [
   "format:shell",
   "format:skills",
   "format:supagents",
+  "format:ts",
   "format:typst",
 ]
 
@@ -401,6 +420,15 @@ set -eu
 eval "set -- ${usage_files:-}"
 [ "$#" -gt 0 ] || set -- {{vars.shell_scripts}}
 shfmt -w -i 2 -s -- "$@"
+'''
+
+[tasks."format:ts"]
+description = "Format Pi TypeScript extensions, or only the given files (biome)"
+usage = 'arg "[files]..." default="private_dot_pi/private_agent/extensions"'
+run = '''
+set -eu
+eval "set -- ${usage_files:-}"
+biome format --config-path tests/ts --write -- "$@"
 '''
 
 [tasks."format:typst"]
@@ -466,7 +494,7 @@ run = [
 [tasks.diff]
 alias = "md"
 description = "Show the pending chezmoi diff"
-run = "chezmoi diff --force --no-pager --exclude encrypted"
+run = "chezmoi diff --force --no-pager"
 
 [tasks.doctor]
 alias = "mo"

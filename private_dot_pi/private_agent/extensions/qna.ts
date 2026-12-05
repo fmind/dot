@@ -40,8 +40,8 @@ export default function (pi: ExtensionAPI) {
 					return;
 				}
 				const textParts = msg.content
-					.filter((c): c is { type: "text"; text: string } => c.type === "text")
-					.map((c) => c.text);
+					.filter((c: { type?: string; text?: string }): c is { type: "text"; text: string } => c.type === "text")
+					.map((c: { type: "text"; text: string }) => c.text);
 				if (textParts.length > 0) {
 					lastAssistantText = textParts.join("\n");
 					break;

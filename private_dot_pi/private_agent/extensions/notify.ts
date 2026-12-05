@@ -12,7 +12,7 @@ const ANSI_OSC_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g
 const CTRL_RE = /[\x00-\x1f\x7f-\x9f]/g;
 const MAX_NOTIFY_LEN = 120;
 
-function sanitizeNotifyText(value: string): string {
+export function sanitizeNotifyText(value: string): string {
 	return value
 		.replace(ANSI_OSC_RE, "")
 		.replace(CTRL_RE, " ")

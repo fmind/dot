@@ -732,3 +732,79 @@ def test_with_secret_injects_only_child_process_and_fails_closed(tmp_path: Path)
     )
     assert posix_shell.returncode == 0, posix_shell.stderr
     assert posix_shell.stdout.strip() == "synthetic-personal"
+
+
+def test_ws_gwt_and_avpick_fish_functions_dispatch_zellij_cleanly(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls.log"
+
+    # Stub zellij, dot, fzf, and agentsview.
+    (bin_dir / "zellij").write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "list-sessions" ]; then printf "main\\ndot\\n"; exit 0; fi\n'
+        'printf "zellij:%s\\n" "$*" >> "$TEST_CALLS"\n',
+        encoding="utf-8",
+    )
+    (bin_dir / "zellij").chmod(0o755)
+    (bin_dir / "dot").write_text('#!/bin/sh\nprintf "dot:%s\\n" "$*" >> "$TEST_CALLS"\n', encoding="utf-8")
+    (bin_dir / "dot").chmod(0o755)
+    (bin_dir / "fzf").write_text(
+        '#!/bin/sh\nfor a in "$@"; do\n  case "$a" in --expect=*) printf "\\n" ;; esac\ndone\nhead -n 1\n',
+        encoding="utf-8",
+    )
+    (bin_dir / "fzf").chmod(0o755)
+    (bin_dir / "agentsview").write_text(
+        "#!/bin/sh\n"
+        'printf \'{"sessions":[{"id":"antigravity-cli:11111111-2222-3333-4444-555555555555","agent":"antigravity-cli","project":"demo","display_name":"Fix bug","ended_at":"2026-12-05T10:00:00Z","cwd":"%s","file_path":""}]}\\n\' "$TEST_REPO"\n',
+        encoding="utf-8",
+    )
+    (bin_dir / "agentsview").chmod(0o755)
+
+    repo = tmp_path / "fmind/demo"
+    repo.mkdir(parents=True)
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    subprocess.run(["git", "init", "-q", str(repo)], env=git_env, check=True, timeout=10)
+    (repo / "README.md").write_text("# demo\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "README.md"], env=git_env, check=True, timeout=10)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], env=git_env, check=True, timeout=10)
+
+    env = _clean_fish_env(
+        tmp_path,
+        PATH=f"{bin_dir}:{os.environ['PATH']}",
+        ZELLIJ="0",
+        TEST_CALLS=str(calls),
+        TEST_REPO=str(repo),
+    )
+
+    # ws picks the top active Zellij session and switches to it.
+    ws_res = _run_fish("source dot_config/fish/functions/ws.fish; ws", env=env)
+    assert ws_res.returncode == 0, ws_res.stderr
+    assert "zellij:action switch-session -- main" in calls.read_text(encoding="utf-8")
+
+    # gwt creates a sibling worktree, trusts it via dot, and switches to its Zellij session.
+    calls.write_text("", encoding="utf-8")
+    gwt_res = _run_fish(
+        f"source {ROOT / 'dot_config/fish/functions/gwt.fish'}; gwt feat/demo-branch",
+        cwd=repo,
+        env=env,
+    )
+    assert gwt_res.returncode == 0, gwt_res.stderr
+    expected_wt = tmp_path / "fmind/demo-feat-demo-branch"
+    assert expected_wt.is_dir()
+    gwt_log = calls.read_text(encoding="utf-8")
+    assert f"dot:trust {expected_wt}" in gwt_log
+    assert f"zellij:action switch-session --cwd {expected_wt} -- demo-feat-demo-branch" in gwt_log
+
+    # avpick strips the agent prefix and spawns agy --resume in a Zellij pane.
+    calls.write_text("", encoding="utf-8")
+    av_res = _run_fish("source dot_config/fish/functions/avpick.fish; avpick", env=env)
+    assert av_res.returncode == 0, av_res.stderr
+    av_log = calls.read_text(encoding="utf-8")
+    assert "agy --resume 11111111-2222-3333-4444-555555555555" in av_log

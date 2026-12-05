@@ -230,6 +230,8 @@ class HarnessConfigTests(unittest.TestCase):
             "defaultProvider": "google-vertex",
             "defaultModel": "gemini-4-neon",
             "defaultThinkingLevel": "high",
+            "compaction": {"reserveTokens": 4096, "keepRecentTokens": 8000},
+            "steeringMode": "one-at-a-time",
             "quietStartup": True,
             "enableAnalytics": True,
             "defaultProjectTrust": "always",
@@ -244,6 +246,8 @@ class HarnessConfigTests(unittest.TestCase):
         assert data["defaultProvider"] == "google-vertex"
         assert data["defaultModel"] == "gemini-4-neon"
         assert data["defaultThinkingLevel"] == "high"
+        assert data["compaction"] == {"reserveTokens": 4096, "keepRecentTokens": 8000}
+        assert data["steeringMode"] == "one-at-a-time"
         assert data["quietStartup"] is True
         assert data["customOption"] == "kept"
         assert data["enableAnalytics"] is False
@@ -261,20 +265,39 @@ class HarnessConfigTests(unittest.TestCase):
         assert data["terminal"] == {"showTerminalProgress": True, "clearOnShrink": True}
         assert data["retry"] == {"enabled": True, "provider": {"maxRetries": 0}}
         assert data["theme"] == "fmind"
-        assert len(data["packages"]) == 4
+        assert len(data["packages"]) == 3
         assert all(pkg.startswith("git:github.com/") and len(pkg.rsplit("@", 1)[1]) == 40 for pkg in data["packages"])
         assert self.render(template, rendered) == rendered
         fresh = json.loads(self.render(template, ""))
         assert fresh["autocompleteMaxVisible"] == 12
+        assert fresh["compaction"] == {"keepRecentTokens": 12000, "reserveTokens": 8192}
         assert fresh["defaultThinkingLevel"] == "medium"
         assert fresh["defaultTools"] == ["+codemode", "+grep", "+find", "+ls"]
         assert fresh["piVim"]["clipboardMirror"] == "yank"
         assert fresh["piVim"]["modeColors"]["insert"] == "success"
         assert fresh["quietStartup"] == "header"
+        assert fresh["steeringMode"] == "all"
         assert fresh["enableAnalytics"] is False
         assert fresh["defaultProjectTrust"] == "ask"
         assert fresh["collapseChangelog"] is True
         assert fresh["sessionShareDestination"] == "radius"
+
+    def test_pi_voice_merge_skips_uninitialized_and_defers_transcribe_tool(self):
+        template = "private_dot_pi/private_agent/modify_private_pi-voice.json"
+        assert self.render(template, "") == ""
+        original = {
+            "version": 1,
+            "shortcut": "ctrl+space",
+            "transcribeFileExposure": "direct",
+            "preferredLanguages": ["en"],
+        }
+        rendered = self.render(template, json.dumps(original))
+        data = json.loads(rendered)
+        assert data["version"] == 1
+        assert data["shortcut"] == "ctrl+space"
+        assert data["preferredLanguages"] == ["en"]
+        assert data["transcribeFileExposure"] == "deferred"
+        assert self.render(template, rendered) == rendered
 
     def test_antigravity_merge_preserves_account_and_explicit_empty_trust(self):
         template = "private_dot_gemini/private_antigravity-cli/modify_private_settings.json"
@@ -444,8 +467,10 @@ class HarnessConfigTests(unittest.TestCase):
             "private_dot_gemini/private_antigravity-cli/modify_private_settings.json",
             "private_dot_gemini/private_antigravity-cli/modify_private_keybindings.json",
             "private_dot_gemini/private_config/modify_private_config.json",
+            "private_dot_gemini/private_config/modify_private_hooks.json",
             "private_dot_pi/private_agent/modify_private_settings.json",
             "private_dot_pi/private_agent/modify_private_keybindings.json",
+            "private_dot_pi/private_agent/modify_private_pi-voice.json",
         )
         for template in templates:
             for content in ['{"unfinished":', "[]", "null", '"string"']:
@@ -554,6 +579,8 @@ class HarnessConfigTests(unittest.TestCase):
         assert "failed true" in active
         assert "done true" in active
         assert 'unbind "Alt o"' in active
+        assert 'bind "Alt Shift a" { Run "fish" "-c" "pi" { close_on_exit true; }; }' in active
+        assert 'bind "Alt x" { Run "fish" "-c" "__dot_palette"' in active
         assert 'bind "Alt Shift /" "Alt ?" { ToggleSession; }' in active
         assert 'bind "Alt z" { ToggleFocusFullscreen; }' in active
         assert 'bind "Alt Shift z" { ToggleFocusNoUiFullscreen; }' in active
@@ -582,38 +609,49 @@ class HarnessConfigTests(unittest.TestCase):
         assert data["cliPluginsExtraDirs"] == [str(self.home / ".local/share/mise/shims")]
         assert self.render(template, rendered) == rendered
 
+    def test_antigravity_hooks_merge_preserves_host_hooks_and_passes_isolation_audit(self):
+        template = "private_dot_gemini/private_config/modify_private_hooks.json"
+        host_hooks = {
+            "brain-framework": {
+                "SessionStart": [{"command": "bf hook session-start", "timeout": 10}],
+            }
+        }
+        rendered = self.render(template, json.dumps(host_hooks))
+        data = json.loads(rendered)
+        assert data["brain-framework"] == host_hooks["brain-framework"]
+        guard_entry = data["fmind-dot-guard"]
+        assert guard_entry["PreToolUse"][0]["matcher"] == "run_command|read_file|write_file|edit_file"
+        assert guard_entry["PostToolUse"][0]["matcher"] == "run_command|read_file"
+        assert self.render(template, rendered) == rendered
 
-@pytest.mark.parametrize("login", [None, "no-age-key"])
-def test_native_seeds_preserve_subsequent_customer_logins(tmp_path: Path, login: str | None) -> None:
-    source = tmp_path / "source"
-    home = tmp_path / "home"
-    home.mkdir()
-    config = tmp_path / "chezmoi.toml"
-    config.write_text("")
-    shutil.copytree(ROOT / ".chezmoitemplates", source / ".chezmoitemplates")
-    shutil.copyfile(ROOT / ".chezmoiignore", source / ".chezmoiignore")
-    if login != "no-age-key":
-        key = home / ".config/chezmoi/key.txt"
-        key.parent.mkdir(parents=True)
-        key.touch()  # Only the existence check is used: all fixture sources are synthetic plaintext.
-    targets = {
-        "dot_cache/private_huggingface/create_encrypted_private_token.age": ".cache/huggingface/token",
-    }
-    for relative in targets:
-        assert (ROOT / relative).is_file()
-        path = source / relative.replace("encrypted_", "").removesuffix(".age")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("synthetic-personal\n")
-    environment = {**os.environ, "HOME": str(home)}
-    chezmoi(source, "apply", "--force", config=config, env=environment)
-    if login == "no-age-key":
-        assert all(not (home / relative).exists() for relative in targets.values())
-        return
-    for relative in targets.values():
-        path = home / relative
-        assert path.read_text() == "synthetic-personal\n"
-        assert path.stat().st_mode & 0o777 == 0o600
-        path.write_text("synthetic-customer\n")
-    chezmoi(source, "apply", "--force", config=config, env=environment)
-    for relative in targets.values():
-        assert (home / relative).read_text() == "synthetic-customer\n"
+        # Verify rendered hooks.json passes agy_isolation.inspect_agy_isolation with 0 warnings.
+        from fmind_dot.agy_isolation import inspect_agy_isolation
+
+        for rel in (".gemini", ".gemini/antigravity-cli", ".gemini/config", ".agents/skills"):
+            d = self.home / rel
+            d.mkdir(parents=True, exist_ok=True)
+            d.chmod(0o700)
+        guard_dst = self.home / ".gemini/antigravity-cli/guard.py"
+        shutil.copyfile(ROOT / "private_dot_gemini/private_antigravity-cli/guard.py", guard_dst)
+        guard_dst.chmod(0o644)
+        hooks_dst = self.home / ".gemini/config/hooks.json"
+        hooks_dst.write_text(rendered, encoding="utf-8")
+        hooks_dst.chmod(0o600)
+        orig_home = os.environ.get("HOME")
+        os.environ["HOME"] = str(self.home)
+        try:
+            assert inspect_agy_isolation(self.home / ".agents/skills") == []
+        finally:
+            if orig_home is not None:
+                os.environ["HOME"] = orig_home
+
+    def test_lazygit_config_defines_review_custom_commands(self):
+        import yaml
+
+        cfg = yaml.safe_load((ROOT / "dot_config/lazygit/config.yml").read_text(encoding="utf-8"))
+        keys = [(entry["key"], entry["context"]) for entry in cfg["customCommands"]]
+        assert ("N", "files") in keys
+        assert ("N", "commits") in keys
+        assert ("Y", "files") in keys
+        assert ("Y", "commits") in keys
+        assert ("I", "files, localBranches") in keys

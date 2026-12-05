@@ -1,6 +1,9 @@
 # Retired targets: delete each entry once every machine has applied the release that retired it.
 .agents/supagents/_reviewer_pro.md
 .pi/agent/extensions/web-search.ts
+.pi/agent/pi-diet-lsp/config.json
+.pi/agent/pi-diet-lsp
+.pi/agent/git/github.com/ProbabilityEngineer/pi-diet-lsp
 .config/vale/styles/Fmind/InternalPlumbing.yml
 .config/vale/styles/Fmind/ParagraphLength.yml
 .config/vale/styles/Fmind/ProseBackticks.yml

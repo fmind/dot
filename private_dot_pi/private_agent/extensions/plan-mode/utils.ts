@@ -84,7 +84,9 @@ export function isSafeCommand(command: string): boolean {
 
 	if (SIMPLE_READONLY_COMMANDS.has(cmd)) return true;
 	if (cmd === "rg") {
-		return !args.some((arg) => arg === "--pre" || arg.startsWith("--pre=") || arg === "--pre-glob" || arg.startsWith("--pre-glob="));
+		return !args.some(
+			(arg) => arg === "--pre" || arg.startsWith("--pre=") || arg === "--pre-glob" || arg.startsWith("--pre-glob="),
+		);
 	}
 	if (cmd === "git") {
 		const sub = args[0]?.toLowerCase();
@@ -95,7 +97,8 @@ export function isSafeCommand(command: string): boolean {
 		});
 		if (hasUnsafeGitFlag) return false;
 		if (GIT_READONLY_SUBCOMMANDS.has(sub)) return true;
-		if (sub === "remote") return args.length === 1 || (args.length === 2 && (args[1] === "-v" || args[1] === "--verbose"));
+		if (sub === "remote")
+			return args.length === 1 || (args.length === 2 && (args[1] === "-v" || args[1] === "--verbose"));
 		if (sub === "config") return args[1] === "--get" && args.length >= 3;
 		if (sub === "branch") return args.slice(1).every((arg) => GIT_BRANCH_READONLY_FLAGS.has(arg));
 		return false;

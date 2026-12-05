@@ -12,10 +12,22 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Key } from "@earendil-works/pi-tui";
 import { allStepsComplete, extractTodoItems, isSafeCommand, markCompletedSteps, type TodoItem } from "./utils.ts";
 
-const PLAN_MODE_TOOLS = ["read", "bash", "grep", "find", "ls"];
+const PLAN_MODE_TOOLS = ["read", "bash", "grep", "find", "ls", "lsp", "web_search", "web_fetch"];
 const PLAN_MODE_ALLOWED_TOOLS = new Set<string>(PLAN_MODE_TOOLS);
-const NORMAL_MODE_TOOLS = ["read", "bash", "edit", "write"];
-const PLAN_MANAGED_TOOLS = new Set<string>([...PLAN_MODE_TOOLS, ...NORMAL_MODE_TOOLS]);
+const NORMAL_MODE_TOOLS = [
+	"read",
+	"bash",
+	"edit",
+	"write",
+	"grep",
+	"find",
+	"ls",
+	"codemode",
+	"lsp",
+	"web_search",
+	"web_fetch",
+	"subagent",
+];
 
 interface PlanModeState {
 	enabled: boolean;
@@ -83,10 +95,7 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 	}
 
 	function getNormalModeTools(activeToolNames: string[]): string[] {
-		return uniqueToolNames([
-			...NORMAL_MODE_TOOLS,
-			...activeToolNames.filter((name) => !PLAN_MANAGED_TOOLS.has(name)),
-		]);
+		return uniqueToolNames([...NORMAL_MODE_TOOLS, ...activeToolNames]);
 	}
 
 	function enablePlanModeTools(): void {
@@ -169,16 +178,14 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 	pi.on("context", async (event) => {
 		if (planModeEnabled) return;
 		return {
-			messages: event.messages.filter((m) => {
+			messages: event.messages.filter((m: AgentMessage) => {
 				const msg = m as AgentMessage & { customType?: string };
 				if (msg.customType === "plan-mode-context") return false;
 				if (msg.role !== "user") return true;
 				const content = msg.content;
 				if (typeof content === "string") return !content.includes("[PLAN MODE ACTIVE]");
 				if (Array.isArray(content)) {
-					return !content.some(
-						(c) => c.type === "text" && (c as TextContent).text?.includes("[PLAN MODE ACTIVE]"),
-					);
+					return !content.some((c) => c.type === "text" && (c as TextContent).text?.includes("[PLAN MODE ACTIVE]"));
 				}
 				return true;
 			}),

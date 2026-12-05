@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "noEmit": true,
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "lib": ["ES2023", "DOM"],
+    "types": []
+  },
+  "include": [
+    "./pi-env.d.ts",
+    "../../private_dot_pi/private_agent/extensions/**/*.ts"
+  ]
+}

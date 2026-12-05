@@ -125,6 +125,37 @@ function findNearestProjectAgentsDir(cwd: string): string | null {
 	}
 }
 
+export const BUILTIN_USER_AGENTS: readonly AgentConfig[] = [
+	{
+		name: "research",
+		description: "Read-only codebase and documentation researcher returning concise findings with path:line citations.",
+		tools: ["read", "grep", "find", "ls", "lsp", "web_fetch"],
+		systemPrompt: [
+			"# Codebase & Docs Researcher",
+			"",
+			"Investigate the delegated question thoroughly without editing files or running shell commands.",
+			"Return a concise, structured summary backed by exact `path:line` references, symbol names, and verified facts.",
+			"Flag any missing files or unverified assumptions explicitly.",
+		].join("\n"),
+		source: "user",
+		filePath: "<builtin:research>",
+	},
+	{
+		name: "worker",
+		description: "Isolated implementation and verification worker for a scoped coding or test task.",
+		tools: ["read", "bash", "edit", "write", "grep", "find", "ls", "lsp"],
+		systemPrompt: [
+			"# Scoped Implementation Worker",
+			"",
+			"Execute the delegated task cleanly within the requested scope.",
+			"Inspect live files before editing, keep diffs minimal, run targeted verification checks, and report exact files changed plus command results.",
+			"Stop and report clearly if you hit a blocker or scope conflict instead of guessing.",
+		].join("\n"),
+		source: "user",
+		filePath: "<builtin:worker>",
+	},
+];
+
 export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryResult {
 	const userDir = path.join(getAgentDir(), "agents");
 	const projectAgentsDir = findNearestProjectAgentsDir(cwd);
@@ -135,9 +166,11 @@ export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryRe
 	const agentMap = new Map<string, AgentConfig>();
 
 	if (scope === "both") {
+		for (const agent of BUILTIN_USER_AGENTS) agentMap.set(agent.name, agent);
 		for (const agent of userAgents) agentMap.set(agent.name, agent);
 		for (const agent of projectAgents) agentMap.set(agent.name, agent);
 	} else if (scope === "user") {
+		for (const agent of BUILTIN_USER_AGENTS) agentMap.set(agent.name, agent);
 		for (const agent of userAgents) agentMap.set(agent.name, agent);
 	} else {
 		for (const agent of projectAgents) agentMap.set(agent.name, agent);
