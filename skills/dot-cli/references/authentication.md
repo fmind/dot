@@ -42,6 +42,6 @@ Unset `GOOGLE_APPLICATION_CREDENTIALS` before updating ADC, and rerun `dot login
 
 ## Scoped credentials
 
-- **`with-secret NAME [--] COMMAND ...`**: reads `NAME` from env first, else a non-symlink `0600`/`0400` file (`<= 64 KiB`, `O_NOFOLLOW` in `0700` `~/.config/dot/secrets/`) and runs `execve` with `NAME` only in child env (zero `argv` exposure; no personal fallback).
+- **`with-secret NAME [--] COMMAND ...`** (and **`with-secret --check NAME [NAME...]`**): reads `NAME` from env first, else a non-symlink `0600`/`0400` file (`<= 64 KiB`, `O_NOFOLLOW` in `0700` `~/.config/dot/secrets/`) and runs `execve` with `NAME` only in child env (zero `argv` exposure; no personal fallback); `--check` verifies presence and permissions without printing values.
 - **Vault, Bitwarden & SonarQube**: pass `vault login -` and `bw` secrets via stdin or `with-secret`, never `argv` or global env; SonarQube stores tokens in `~/.sonar/sonarqube-cli/tokens.json` (`0600` via `SONARQUBE_CLI_KEYCHAIN_FILE`).
 - **Managed vs retired keys**: store only keys that still lack OAuth/ADC or Trusted Publishing (e.g., read-only `OPENROUTER_MANAGEMENT_KEY`); `with-secret` rejects `UV_PUBLISH_TOKEN` (PyPI uses Trusted Publishing).

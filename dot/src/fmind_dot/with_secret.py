@@ -82,6 +82,23 @@ def _read_secret_file(name: str) -> str:
     return _decode_secret(name, raw)
 
 
+def _validate_name(name: str) -> None:
+    if not _NAME_RE.fullmatch(name):
+        _fail("NAME: expected an uppercase environment variable name", 2)
+    # PyPI packages publish through Trusted Publishing in CI, not a personal token.
+    if name == "UV_PUBLISH_TOKEN":
+        _fail("NAME: PyPI publishing uses Trusted Publishing, not a personal token", 2)
+
+
+def _resolve_secret(name: str) -> tuple[str, str]:
+    if name in os.environ:
+        val = os.environ[name]
+        if not val or "\r" in val or "\n" in val:
+            _fail(f"{name}: credential is empty or contains a line break; no personal fallback was used")
+        return val, "env"
+    return _read_secret_file(name), "file"
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -91,39 +108,41 @@ def main(
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in {"-h", "--help"}:
         _write_stdout(
-            "usage: with-secret [-h] [-V] NAME [--] COMMAND [ARGS...]\n\n"
-            "Run COMMAND with NAME injected into its child environment only.\n\n"
+            "usage: with-secret [-h] [-V] NAME [--] COMMAND [ARGS...]\n"
+            "       with-secret --check NAME [NAME...]\n\n"
+            "Run COMMAND with NAME injected into its child environment only, or verify\n"
+            "that one or more secrets exist and satisfy safety checks without printing values.\n\n"
             "options:\n"
             "  -h, --help     show this help message and exit\n"
-            "  -V, --version  show program's version number and exit\n\n"
-            "Exit codes: 0 help/version or child exit 0; 1 missing or unsafe secret, or command not found/exec error; "
+            "  -V, --version  show program's version number and exit\n"
+            "  --check        verify secret presence and permissions without executing a command\n\n"
+            "Exit codes: 0 help/version, check ok, or child exit 0; 1 missing or unsafe secret, or command not found/exec error; "
             "2 usage error (missing args, invalid NAME, or retired UV_PUBLISH_TOKEN); else child exit code.\n\n"
-            "Examples: with-secret OPENROUTER_MANAGEMENT_KEY -- <command> · with-secret MY_KEY env\n"
+            "Examples: with-secret --check OPENROUTER_MANAGEMENT_KEY · with-secret OPENROUTER_MANAGEMENT_KEY -- <command>\n"
         )
     if args and args[0] in {"-V", "--version"}:
         from fmind_dot import __version__
 
         _write_stdout(f"with-secret version {__version__}\n")
+    if args and args[0] == "--check":
+        names = args[1:]
+        if not names:
+            _fail("usage: with-secret --check NAME [NAME...]", 2)
+        for name in names:
+            _validate_name(name)
+        lines = [f"{name}: ok ({_resolve_secret(name)[1]})\n" for name in names]
+        _write_stdout("".join(lines))
     if len(args) < 2:
         _fail("usage: with-secret [-h] [-V] NAME [--] COMMAND [ARGS...]", 2)
     name = args[0]
-    if not _NAME_RE.fullmatch(name):
-        _fail("NAME: expected an uppercase environment variable name", 2)
-    # PyPI packages publish through Trusted Publishing in CI, not a personal token.
-    if name == "UV_PUBLISH_TOKEN":
-        _fail("NAME: PyPI publishing uses Trusted Publishing, not a personal token", 2)
+    _validate_name(name)
     cmd = args[2:] if args[1] == "--" else args[1:]
     if not cmd:
         _fail("missing COMMAND after --", 2)
     executable = shutil.which(cmd[0])
     if executable is None:
         _fail(f"required tools are missing: {cmd[0]}")
-    if name in os.environ:
-        val = os.environ[name]
-        if not val or "\r" in val or "\n" in val:
-            _fail(f"{name}: credential is empty or contains a line break; no personal fallback was used")
-    else:
-        val = _read_secret_file(name)
+    val, _ = _resolve_secret(name)
     try:
         exec_fn(executable, cmd, {**os.environ, name: val})
     except OSError as error:

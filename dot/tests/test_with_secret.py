@@ -54,6 +54,37 @@ def test_with_secret_injects_file_and_env_without_argv_leak(tmp_path: Path, monk
     assert calls[3][2]["TEST_API_KEY"] == "synthetic-override"
 
 
+def test_with_secret_check_validates_without_leaking_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("TEST_API_KEY", raising=False)
+    monkeypatch.setenv("ENV_API_KEY", "super-secret-env-value")
+    _setup_secret(tmp_path, "TEST_API_KEY", b"super-secret-file-value\n", 0o600)
+
+    with pytest.raises(SystemExit) as stopped:
+        main(["--check", "TEST_API_KEY", "ENV_API_KEY"])
+    assert stopped.value.code == 0
+    captured = capsys.readouterr()
+    assert captured.out == "TEST_API_KEY: ok (file)\nENV_API_KEY: ok (env)\n"
+    assert captured.err == ""
+    assert "super-secret" not in captured.out
+    assert "super-secret" not in captured.err
+
+    _setup_secret(tmp_path, "BAD_MODE_KEY", b"super-secret-bad-mode\n", 0o644)
+    with pytest.raises(SystemExit) as bad_mode:
+        main(["--check", "BAD_MODE_KEY"])
+    assert bad_mode.value.code == 1
+    bad_captured = capsys.readouterr()
+    assert "chmod 600" in bad_captured.err
+    assert "super-secret-bad-mode" not in bad_captured.out
+    assert "super-secret-bad-mode" not in bad_captured.err
+
+    with pytest.raises(SystemExit) as missing:
+        main(["--check", "MISSING_KEY"])
+    assert missing.value.code == 1
+    assert "cannot read personal secret" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("argv", "expected"),
     [
@@ -62,6 +93,9 @@ def test_with_secret_injects_file_and_env_without_argv_leak(tmp_path: Path, monk
         (["bad-name", sys.executable], "uppercase environment variable name"),
         (["UV_PUBLISH_TOKEN", sys.executable], "Trusted Publishing"),
         (["TEST_API_KEY", "--"], "missing COMMAND"),
+        (["--check"], "usage:"),
+        (["--check", "bad-name"], "uppercase environment variable name"),
+        (["--check", "UV_PUBLISH_TOKEN"], "Trusted Publishing"),
     ],
 )
 def test_with_secret_usage_errors(argv: list[str], expected: str, capsys: pytest.CaptureFixture[str]) -> None:
