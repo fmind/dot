@@ -38,7 +38,7 @@ Unset `GOOGLE_APPLICATION_CREDENTIALS` before updating ADC, and rerun `dot login
   - **No age key**: never copy `~/.config/chezmoi/key.txt` to client hosts (`apply` skips `*.age` secrets).
   - **Git identity & signing**: put corporate defaults and a host-local `gpg.ssh.allowedSignersFile` in unmanaged `~/.config/git/config.local` (`personal.gitconfig` restores personal `email`, `name`, `allowed_signers`, and signing state in `~/.local/share/chezmoi` and `~/fmind/`; set optional `git_personal_name` in `chezmoi.toml` if needed).
   - **Audit & workspace isolation**: set `audit.profile: generic` and host `pull.directories`/`trust.github_owners` in `~/.config/dot.yaml`. Tightened non-workspace keys in `~/.gemini/antigravity-cli/settings.json` (`allowNonWorkspaceAccess: false`) and `~/.gemini/config/config.json` (`userSettings.allowAgentAccessNonWorkspaceFiles: false`, `userSettings.nonWorkspaceFileAccessPolicy`) survive `apply` (`modify_private_config.json` keeps managed grants/presets).
-  - **Corporate CA & proxy**: export `SSL_CERT_FILE`, `UV_NATIVE_TLS=true`, `NODE_EXTRA_CA_CERTS`, and proxy vars in `0600` `~/.private.fish`.
+  - **Local Fish config**: put non-secret machine-local aliases, functions, corporate CA (`SSL_CERT_FILE`, `UV_NATIVE_TLS=true`, `NODE_EXTRA_CA_CERTS`), and proxy vars in `~/.public.fish`, and keep personal secrets/PATs in `0600` `~/.private.fish` (sourced after `~/.public.fish`).
 
 ## Scoped credentials
 

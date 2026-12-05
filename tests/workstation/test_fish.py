@@ -402,51 +402,61 @@ def test_plugins_runs_live_interactive_init(tmp_path: Path) -> None:
             unreadable_cache.chmod(0o600)
 
 
-def test_config_fish_skips_unsafe_private_fish_without_errors(tmp_path: Path) -> None:
+def test_config_fish_skips_unsafe_local_fish_files_without_errors(tmp_path: Path) -> None:
     base_cmd = "source dot_config/fish/config.fish"
     env = _clean_fish_env(tmp_path, ZELLIJ="0", TERM_PROGRAM="ghostty")
 
-    # Non-regular or unreadable or symlinked ~/.private.fish is skipped cleanly without stderr errors.
+    # Non-regular or unreadable or symlinked ~/.public.fish and ~/.private.fish are skipped cleanly without stderr errors.
+    for filename, var_name in ((".public.fish", "LOCAL_PUBLIC_OK"), (".private.fish", "LOCAL_PRIVATE_OK")):
+        local_fish = tmp_path / filename
+        target = tmp_path / f"{filename}.target"
+        target.write_text(f"set -gx {var_name} sym\n", encoding="utf-8")
+        local_fish.symlink_to(target)
+        rc_sym, stdout_sym, stderr_sym = _run_fish_pty(
+            f'{base_cmd}; if set -q {var_name}; echo "SYM=1"; else; echo "SYM=0"; end',
+            cwd=ROOT,
+            env=env,
+        )
+        assert rc_sym == 0
+        assert stderr_sym == "", stderr_sym
+        assert stdout_sym.splitlines() == ["SYM=0"]
+        local_fish.unlink()
+        target.unlink()
+
+        local_fish.mkdir()
+        rc_dir, _stdout_dir, stderr_dir = _run_fish_pty(base_cmd, cwd=ROOT, env=env)
+        assert rc_dir == 0
+        assert stderr_dir == "", stderr_dir
+        local_fish.rmdir()
+
+        if os.geteuid() != 0:
+            local_fish.write_text(f"set -gx {var_name} unreadable\n", encoding="utf-8")
+            local_fish.chmod(0o000)
+            try:
+                rc_perm, _stdout_perm, stderr_perm = _run_fish_pty(base_cmd, cwd=ROOT, env=env)
+                assert rc_perm == 0
+                assert stderr_perm == "", stderr_perm
+            finally:
+                local_fish.chmod(0o600)
+                local_fish.unlink()
+
+    # Regular ~/.public.fish and 0600 ~/.private.fish are sourced in order (private overrides public).
+    public_fish = tmp_path / ".public.fish"
     private_fish = tmp_path / ".private.fish"
-    private_target = tmp_path / "private-target.fish"
-    private_target.write_text("set -gx SYM_PRIVATE_SOURCED 1\n", encoding="utf-8")
-    private_fish.symlink_to(private_target)
-    rc_sym, stdout_sym, stderr_sym = _run_fish_pty(
-        f'{base_cmd}; if set -q SYM_PRIVATE_SOURCED; echo "SYM=1"; else; echo "SYM=0"; end',
+    public_fish.write_text("set -gx PUBLIC_OK loaded\nset -gx LOAD_ORDER public\n", encoding="utf-8")
+    public_fish.chmod(0o644)
+    private_fish.write_text("set -gx PRIVATE_OK loaded\nset -gx LOAD_ORDER private\n", encoding="utf-8")
+    private_fish.chmod(0o600)
+    rc_ok, stdout_ok, stderr_ok = _run_fish_pty(
+        f'{base_cmd}; printf "PUB=%s PRIV=%s ORDER=%s\\n" "$PUBLIC_OK" "$PRIVATE_OK" "$LOAD_ORDER"',
         cwd=ROOT,
         env=env,
     )
-    assert rc_sym == 0
-    assert stderr_sym == "", stderr_sym
-    assert stdout_sym.splitlines() == ["SYM=0"]
-    private_fish.unlink()
-    private_target.unlink()
-
-    private_fish.mkdir()
-    rc_dir, _stdout_dir, stderr_dir = _run_fish_pty(base_cmd, cwd=ROOT, env=env)
-    assert rc_dir == 0
-    assert stderr_dir == "", stderr_dir
-    private_fish.rmdir()
-
-    # A regular 0600 ~/.private.fish IS sourced cleanly.
-    private_fish.write_text("set -gx PRIVATE_OK loaded\n", encoding="utf-8")
-    private_fish.chmod(0o600)
-    rc_ok, stdout_ok, stderr_ok = _run_fish_pty(f'{base_cmd}; printf "OK=%s\\n" "$PRIVATE_OK"', cwd=ROOT, env=env)
     assert rc_ok == 0
     assert stderr_ok == "", stderr_ok
-    assert stdout_ok.splitlines() == ["OK=loaded"]
+    assert stdout_ok.splitlines() == ["PUB=loaded PRIV=loaded ORDER=private"]
+    public_fish.unlink()
     private_fish.unlink()
-
-    if os.geteuid() != 0:
-        private_fish.write_text("set -gx SECRET_STUFF 1\n", encoding="utf-8")
-        private_fish.chmod(0o000)
-        try:
-            rc_perm, _stdout_perm, stderr_perm = _run_fish_pty(base_cmd, cwd=ROOT, env=env)
-            assert rc_perm == 0
-            assert stderr_perm == "", stderr_perm
-        finally:
-            private_fish.chmod(0o600)
-            private_fish.unlink()
 
 
 def test_theme_fish_loads_fmind_colors_without_errors(tmp_path: Path) -> None:

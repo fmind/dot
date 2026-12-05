@@ -2,6 +2,8 @@
 
 set -g fish_greeting ''
 
-if test -f ~/.private.fish -a ! -L ~/.private.fish -a -O ~/.private.fish -a -r ~/.private.fish
-    source ~/.private.fish
+for file in ~/.public.fish ~/.private.fish
+    if test -f $file -a ! -L $file -a -O $file -a -r $file
+        source $file
+    end
 end
