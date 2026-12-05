@@ -3754,10 +3754,10 @@ checksum = "sha256:1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a
 url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz"
 
 [[tools."pypi:brain-framework"]]
-version = "35.1.1"
+version = "36.0.0"
 backend = "pypi:brain-framework"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-brain-framework/35.1.1~1400da60", digest = "sha256:6813513b4ca94f99066695f1214900c719ce69503fc3378973e9498171751fde" }
+uv = { path = "locks/pypi-brain-framework/36.0.0~1400da60", digest = "sha256:fe2ff3fdaf731eed57c1e15e49bbc567401dd3abb43c2980163dd09d1bf34950" }
 
 [tools."pypi:brain-framework".options]
 python = "3.15"
