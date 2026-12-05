@@ -15,8 +15,9 @@ extend-exclude = [
 force-exclude = true
 
 [per-file-target-version]
-# agy runs this renderer with the first python3 on PATH, possibly an older system one.
+# agy runs these scripts with the first python3 on PATH, possibly an older system one.
 "private_dot_gemini/private_antigravity-cli/display.py" = "py39"
+"private_dot_gemini/private_antigravity-cli/guard.py" = "py39"
 
 [format]
 docstring-code-format = true
@@ -25,45 +26,62 @@ line-ending = "lf"
 [lint]
 select = [
   "A",
+  "ANN",
   "ARG",
   "ASYNC",
   "B",
   "BLE",
   "C4",
   "C90",
+  "COM818", # accidental trailing comma creating a 1-tuple (formatter-safe subset of COM)
   "DTZ",
   "E",
   "ERA",
   "F",
   "FURB",
+  "G",
   "I",
+  "ICN",
   "ISC",
   "LOG",
   "N",
   "PERF",
   "PGH",
   "PIE",
+  "PLC",
   "PLE",
-  "PLR0912",
-  "PLR0915",
+  "PLR",
   "PLW", # Pylint warnings (notably PLW1510: subprocess.run without check)
   "PT",
   "PTH",
-  "Q",
+  "PYI",
   "RET",
   "RSE",
   "RUF",
   "S",
   "SIM",
   "SLF",
+  "SLOT",
   "T10",
   "T20",
   "TID",
+  "TRY002", # avoid raising vanilla Exception
+  "TRY201", # bare raise inside except
+  "TRY203", # remove useless try/except that only re-raises
+  "TRY400", # prefer logger.exception inside except
+  "TRY401", # avoid repeating the exception object in logger.exception
   "UP",
   "W",
+  "YTT",
 ]
 ignore = [
+  "ANN401", # allow explicit Any at dynamic and wire boundaries
   "E501", # line length allowed for long URLs, strings, and templates
+  "PLC0415", # allow lazy local imports inside CLI commands and helpers
+  "PLR0911", # allow flat guard-clause early returns
+  "PLR0913", # allow explicit keyword parameters without wrapper objects
+  "PLR0917", # allow positional arguments when natural
+  "PLR2004", # allow literal thresholds, exit codes, and HTTP status codes
   "PLW0108", # unnecessary-lambda: style, outside Ruff's default set
   "PLW2901", # redefined-loop-name: deliberate rebinding, outside Ruff's default set
 ]
@@ -73,6 +91,7 @@ max-complexity = 12
 
 [lint.per-file-ignores]
 "**/tests/**" = [
+  "ANN", # test helpers and fixtures need not carry full type annotations
   "PLR0915", # multi-step arrange/act/assert integration tests
   "S101", # assert statements allowed in test assertions
   "S603", # trusted subprocess calls in test fixtures

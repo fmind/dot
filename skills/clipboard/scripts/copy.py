@@ -2,6 +2,7 @@
 """Copy UTF-8 stdin to the local system clipboard and verify its bytes."""
 
 import argparse
+import base64
 import os
 import shutil
 import subprocess
@@ -11,7 +12,15 @@ from pathlib import Path
 from typing import IO, Any
 
 LIMIT = 1024 * 1024  # Clipboard deliverables are short; larger content belongs in a file.
+OSC52_LIMIT = 74_994  # ~100 KiB base64 payload limit widely supported by terminals.
 TIMEOUT = 5
+
+
+def is_android_vm() -> bool:
+    """Detect Android AVF Linux VMs where local Xwayland clipboards never sync to the host."""
+    if not sys.platform.startswith("linux") or not hasattr(os, "uname"):
+        return False
+    return "android" in os.uname().release.lower()
 
 
 def commands() -> tuple[list[str], list[str]]:
@@ -28,10 +37,71 @@ def commands() -> tuple[list[str], list[str]]:
         wayland = ([copy, "--type", "text/plain;charset=utf-8"], [paste, "--no-newline"]) if copy and paste else None
         if os.environ.get("WAYLAND_DISPLAY") and wayland:
             return wayland
-        if os.environ.get("DISPLAY") and x11:
+        if os.environ.get("DISPLAY") and x11 and not is_android_vm():
             return x11
-        raise RuntimeError("Linux requires WAYLAND_DISPLAY with wl-copy and wl-paste, or DISPLAY with xclip")
+        raise RuntimeError(
+            "Linux requires WAYLAND_DISPLAY with wl-copy and wl-paste, or DISPLAY with xclip "
+            "(or a TTY/Zellij session for OSC 52)"
+        )
     raise RuntimeError("supported platforms: macOS and Linux")
+
+
+def _osc52_sequence(payload: bytes) -> bytes:
+    if len(payload) > OSC52_LIMIT:
+        raise ValueError(
+            f"{len(payload)} bytes exceeds the {OSC52_LIMIT}-byte OSC 52 limit; write the content to a file instead"
+        )
+    return b"\x1b]52;c;" + base64.b64encode(payload) + b"\x07"
+
+
+def _emit_osc52(payload: bytes) -> str:
+    seq = _osc52_sequence(payload)
+    if sys.stdout.isatty():
+        sys.stdout.buffer.write(seq)
+        sys.stdout.buffer.flush()
+        return f"Sent {len(payload)} UTF-8 bytes via OSC 52 (unverified; terminal owns clipboard)."
+    zellij = shutil.which("zellij") if os.environ.get("ZELLIJ") and not os.environ.get("CLIPBOARD_IN_PANE") else None
+    if zellij is None:
+        raise RuntimeError(
+            "Linux requires WAYLAND_DISPLAY with wl-copy and wl-paste, or DISPLAY with xclip "
+            "(or a TTY/Zellij session for OSC 52)"
+        )
+    with tempfile.TemporaryDirectory(prefix="clipboard-osc52-") as tmp:
+        payload_path = Path(tmp) / "payload"
+        fd = os.open(payload_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            os.write(fd, payload)
+        finally:
+            os.close(fd)
+        cmd = [
+            zellij,
+            "run",
+            "--floating",
+            "--no-focus",
+            "--close-on-exit",
+            "--block-until-exit",
+            "--",
+            "env",
+            "CLIPBOARD_IN_PANE=1",
+            sys.executable,
+            "-I",
+            str(Path(__file__).resolve()),
+            "--emit-osc52-file",
+            str(payload_path),
+        ]
+        res = subprocess.run(  # noqa: S603 - fixed local executables and temp file
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=TIMEOUT,
+            check=False,
+        )
+    if res.returncode != 0:
+        detail = " ".join(res.stderr[-300:].decode("utf-8", "replace").split())
+        suffix = f": {detail}" if detail else ""
+        raise RuntimeError(f"zellij OSC 52 fallback failed (exit {res.returncode}){suffix}")
+    return f"Sent {len(payload)} UTF-8 bytes via OSC 52 through Zellij (unverified; terminal owns clipboard)."
 
 
 def environment() -> dict[str, str]:
@@ -49,7 +119,7 @@ def diagnostics(errors: IO[bytes]) -> str:
     return f": {text}" if text else ""
 
 
-def copy_text(payload: bytes, *, keep_final_newline: bool = False) -> str:
+def copy_text(payload: bytes, *, keep_final_newline: bool = False, osc52: bool = False) -> str:
     if not keep_final_newline and payload.endswith(b"\n"):
         payload = payload[:-1]  # A heredoc always appends one newline.
     if not payload:
@@ -59,7 +129,16 @@ def copy_text(payload: bytes, *, keep_final_newline: bool = False) -> str:
     payload.decode("utf-8")
     if b"\0" in payload:
         raise ValueError("clipboard text must not contain NUL bytes")
-    copy, paste = commands()
+    if osc52:
+        return _emit_osc52(payload)
+    try:
+        copy, paste = commands()
+    except RuntimeError:
+        if sys.platform.startswith("linux") and (
+            sys.stdout.isatty() or (os.environ.get("ZELLIJ") and shutil.which("zellij"))
+        ):
+            return _emit_osc52(payload)
+        raise
     env = environment()
     # Clipboard owners fork and keep serving the selection. Pipes inherited by
     # those children would keep subprocess.run(capture_output=True) waiting.
@@ -89,16 +168,40 @@ def copy_text(payload: bytes, *, keep_final_newline: bool = False) -> str:
     return f"Copied {len(payload)} UTF-8 bytes via {Path(copy[0]).name}; clipboard verified."
 
 
+def _emit_osc52_from_file(path_str: str) -> int:
+    path = Path(path_str)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        raw = os.read(fd, OSC52_LIMIT + 1)
+    finally:
+        os.close(fd)
+    if not raw or len(raw) > OSC52_LIMIT or b"\0" in raw:
+        return 1
+    raw.decode("utf-8")
+    seq = _osc52_sequence(raw)
+    if not sys.stdout.isatty():
+        return 1
+    sys.stdout.buffer.write(seq)
+    sys.stdout.buffer.flush()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser_kwargs: dict[str, Any] = {"suggest_on_error": True} if sys.version_info >= (3, 14) else {}
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, **parser_kwargs)
     parser.add_argument(
         "--keep-final-newline", action="store_true", help="keep one trailing newline instead of stripping it"
     )
+    parser.add_argument(
+        "--osc52", action="store_true", help="send clipboard bytes via OSC 52 (direct TTY or Zellij PTY)"
+    )
+    parser.add_argument("--emit-osc52-file", dest="emit_osc52_file", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
+        if args.emit_osc52_file:
+            return _emit_osc52_from_file(args.emit_osc52_file)
         payload = sys.stdin.buffer.read(LIMIT + 2)  # One optional newline plus one byte to detect excess.
-        sys.stdout.write(copy_text(payload, keep_final_newline=args.keep_final_newline) + "\n")
+        sys.stdout.write(copy_text(payload, keep_final_newline=args.keep_final_newline, osc52=args.osc52) + "\n")
     except UnicodeDecodeError:
         sys.stderr.write("Clipboard error: input is not valid UTF-8.\n")
         return 1

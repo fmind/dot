@@ -193,7 +193,6 @@ doctor_tools:
   - mise
   - nvim
   - opengrep
-  - openspec
   - pi
   - python
   - ruff

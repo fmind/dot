@@ -3006,48 +3006,6 @@ checksum = "sha256:0ba10e897e0496412cd86eacaed4ed554c97ddc29bc5c709d28faa5eaaa22
 url = "https://github.com/git-lfs/git-lfs/releases/download/v3.8.1/git-lfs-darwin-arm64-v3.8.1.zip"
 url_api = "https://api.github.com/repos/git-lfs/git-lfs/releases/assets/666388058"
 
-[[tools."github:Fission-AI/OpenSpec"]]
-version = "2.3.0"
-backend = "github:Fission-AI/OpenSpec"
-specifiers = ["latest"]
-
-[tools."github:Fission-AI/OpenSpec".options]
-asset_pattern = "openspec-linux-arm64.tar.gz"
-
-[tools."github:Fission-AI/OpenSpec"."platforms.linux-arm64"]
-checksum = "sha256:350545f9cdda2a5cccc57f53751ebdc25f7d9b639e22bfea7d549f2286f08551"
-checksum_source = "mise-versions"
-url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.3.0/openspec-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/824675575"
-
-[[tools."github:Fission-AI/OpenSpec"]]
-version = "2.3.0"
-backend = "github:Fission-AI/OpenSpec"
-specifiers = ["latest"]
-
-[tools."github:Fission-AI/OpenSpec".options]
-asset_pattern = "openspec-linux-x64.tar.gz"
-
-[tools."github:Fission-AI/OpenSpec"."platforms.linux-x64"]
-checksum = "sha256:2f6a191511e8dab2924a763cf83d4008a427a01b4ae7adc0b512e5e1bfcdfc59"
-checksum_source = "mise-versions"
-url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.3.0/openspec-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/824675678"
-
-[[tools."github:Fission-AI/OpenSpec"]]
-version = "2.3.0"
-backend = "github:Fission-AI/OpenSpec"
-specifiers = ["latest"]
-
-[tools."github:Fission-AI/OpenSpec".options]
-asset_pattern = "openspec-darwin-arm64.tar.gz"
-
-[tools."github:Fission-AI/OpenSpec"."platforms.macos-arm64"]
-checksum = "sha256:21084a5aa4b82ebc2a828bbebdb9d31272505cdebd96781bdce7c1d3b753ebc9"
-checksum_source = "mise-versions"
-url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.3.0/openspec-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/824675579"
-
 [[tools."github:databricks/genie-code-cli"]]
 version = "0.5.1"
 backend = "github:databricks/genie-code-cli"

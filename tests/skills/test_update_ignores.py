@@ -4,6 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -44,7 +45,7 @@ def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-def statuses(report: dict, name: str) -> dict[int, tuple[str, list[str], int, int]]:
+def statuses(report: dict[str, Any], name: str) -> dict[int, tuple[str, list[str], int, int]]:
     (item,) = [entry for entry in report["files"] if entry["file"] == name]
     return {p["line"]: (p["status"], p["notes"], p["matches"], p["tracked"]) for p in item["patterns"]}
 

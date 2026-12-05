@@ -12,7 +12,7 @@ copyright = "Copyright &copy; <year> <holder>"
 repo_url = "https://github.com/<owner>/<slug>"
 repo_name = "<owner>/<slug>"
 edit_uri = "edit/main/docs/"
-# Progressive OpenSpec-style IA: omit empty sections (small tools need only Home, Getting Started, Reference).
+# Progressive IA: omit empty sections (small tools need only Home, Getting Started, Reference).
 nav = [
   { "Home" = "index.md" },
   # { "Getting Started" = ["getting-started/install.md", "getting-started/quickstart.md"] },

@@ -46,7 +46,6 @@ COPILOT_TELEMETRY_DISABLED = "true"
 DO_NOT_TRACK = "1"
 HF_HUB_DISABLE_TELEMETRY = "1"
 HF_HUB_DISABLE_UPDATE_CHECK = "1"
-OPENSPEC_TELEMETRY = "0"
 # Pin Pi to the mise-locked build instead of startup version checks.
 PI_SKIP_VERSION_CHECK = "1"
 RIPGREP_CONFIG_PATH = "{{env.HOME}}/.config/ripgrep/config"
@@ -122,15 +121,6 @@ yazi = "latest"
 yq = "latest"
 zellij = "latest"
 zoxide = "latest"
-
-[tools."github:Fission-AI/OpenSpec"]
-# Standalone binaries need no Node.js runtime; upstream `-musl` tarballs require ld-musl (Alpine), so select glibc builds.
-version = "latest" # Spec-driven specs/ and changes/ workflows across projects; adopting repos pin it too
-
-[tools."github:Fission-AI/OpenSpec".platforms]
-linux-arm64 = { asset_pattern = "openspec-linux-arm64.tar.gz" }
-linux-x64 = { asset_pattern = "openspec-linux-x64.tar.gz" }
-macos-arm64 = { asset_pattern = "openspec-darwin-arm64.tar.gz" }
 
 [tools."github:databricks/genie-code-cli"]
 # Upstream ships .sha256 sidecars and Windows archives; select target tarballs explicitly.

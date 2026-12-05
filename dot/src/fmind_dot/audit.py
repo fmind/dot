@@ -146,7 +146,7 @@ def _check_agents(repo: Path, findings: list[AuditFinding], cfg: AuditConfig) ->
         return None, None
     tokens = estimated_tokens(len(text))
     if tokens > cfg.agents_warn_tokens:
-        msg = f"{tokens:,} estimated tokens (> {cfg.agents_warn_tokens:,} target); move how-tos to .agents/skills/ or specs to openspec/"
+        msg = f"{tokens:,} estimated tokens (> {cfg.agents_warn_tokens:,} target); move how-tos to .agents/skills/ or guides to docs/"
         _emit(findings, cfg, "agents-size", "AGENTS.md", msg)
     return tokens, text
 

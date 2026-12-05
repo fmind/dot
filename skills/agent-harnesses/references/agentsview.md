@@ -37,7 +37,7 @@ agentsview export conversations session <id>
 ## Service & Configuration
 
 - **Linux (`systemd --user`)**: `agentsview.service` runs `agentsview serve --no-browser --no-update-check --replace --host 127.0.0.1 --port 8080` at login (`systemctl --user status|restart agentsview.service`), and `agentsview-audit.timer` runs weekly `secrets scan --backfill` plus `friction run` (when `[friction] enabled = true`).
-- **macOS / manual**: use `agentsview daemon start|status|restart|stop` or `agentsview serve` (`av` / `avs` / `avu` Fish abbreviations).
+- **macOS / manual & quick recall**: use `agentsview daemon start|status|restart|stop` or `agentsview serve` (`av` / `avs` / `avu` Fish abbreviations), or run `avpick [query]` (also in the `Alt x` Zellij palette) to fuzzy-search sessions across `agy`, `pi`, and `copilot` and resume or view transcripts.
 - **Privacy & config boundaries**: `AGENTSVIEW_TELEMETRY_ENABLED=0` is set in Fish and mise `[env]`. Keep `~/.agentsview/config.toml` unmanaged (`0600`, stores auto-generated `auth_token` and `cursor_secret`); set `sync_include_cwd_prefixes = ["/home/<user>"]` there locally to keep `/tmp` calibration scratch dirs out of ingestion, `[friction] enabled = true` for deterministic daily friction digests, and optionally `resolve_push_links = true` in `0.49+` to map git pushes to PRs via `gh`.
 
 ## Gotchas

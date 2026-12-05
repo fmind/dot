@@ -14,6 +14,6 @@
 
 ## Layout
 
-- **`<src>/` & `<tests>/`**: <Core code and test boundaries (e.g. synthetic fixtures only).>
-- **`<docs>/`**: <User guides, specs (`openspec/`), or repo skills (`.agents/skills/`).>
+- **`<src>/` & `<tests>/`**: <Core code, unit tests, and black-box acceptance specs (such as `tests/acceptance/` in Python; synthetic fixtures only).>
+- **`<docs>/`**: <User guides, ADRs (`docs/decisions/`), or repo skills (`.agents/skills/`).>
 - **Docs**: [README.md](README.md) owns setup and usage; `mise.toml` owns tasks and pins.

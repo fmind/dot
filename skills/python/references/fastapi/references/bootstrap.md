@@ -13,7 +13,7 @@ Layer onto [foundation](../../foundation/GUIDE.md), adding DB or OTel extras onl
    ```bash
    UV_MALWARE_CHECK=1 uv add --preview-features malware-check --optional telemetry 'fastapi[opentelemetry]>=0.165.0'
    ```
-1. **Shared files & script**: place [telemetry.py](../../foundation/templates/telemetry.py) at `src/<package>/telemetry.py` and [main.py](../../argparse/templates/main.py) at `src/<package>/__main__.py`, add `[project.scripts]` `<slug> = "<package>:main"`, replace `<slug>`/`<package>`/`<description>`, and add `[tasks.dev]` (`uv run --locked granian --interface asgi --factory --reload <package>:create_default_app`).
+1. **Shared files & script**: place [telemetry.py](../../foundation/templates/telemetry.py) at `src/<package>/telemetry.py` and [main.py](../../argparse/templates/main.py) at `src/<package>/__main__.py`, add `[project.scripts]` `<slug> = "<package>:main"`, add Ruff `FAST` rules (`FAST001`-`FAST003`) to `[tool.ruff.lint] select`, replace `<slug>`/`<package>`/`<description>`, and add `[tasks.dev]` (`uv run --locked granian --interface asgi --factory --reload <package>:create_default_app`).
 
 ## Profiles
 

@@ -55,7 +55,22 @@ def run_action(action: str) -> None:
         _run(["uv", "lock", "--check", "--no-config", "--script", str(script)])
         _run(["uv", "sync", "--locked", "--quiet", "--no-config", "--script", str(script)])
         py = _run(["uv", "python", "find", "--no-config", "--script", str(script)], capture=True).stdout.strip()
-        _run(["uv", "run", "--locked", "--project", "dot", "ty", "check", "--python", py, str(script)])
+        _run(
+            [
+                "uv",
+                "run",
+                "--locked",
+                "--project",
+                "dot",
+                "ty",
+                "check",
+                "--project",
+                "dot",
+                "--python",
+                py,
+                str(script),
+            ]
+        )
         return
     with tempfile.TemporaryDirectory(prefix="dot-decision-") as raw_dir:
         tmp = Path(raw_dir)

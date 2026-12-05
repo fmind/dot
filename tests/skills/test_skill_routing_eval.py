@@ -106,10 +106,10 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         {"proposal"},
     ),
     (
-        "openspec-change",
-        "Initialize openspec/ in this repo, propose a new change with delta specs, validate strictly, and archive it.",
+        "docs-site-zensical",
+        "Set up a Zensical documentation site with mkdocstrings API docs and deploy it to GitHub Pages.",
         {"docs"},
-        {"proposal", "agent-harnesses"},
+        {"web-frontend", "github"},
     ),
     (
         "mlops-ab-analytics",
@@ -203,10 +203,10 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         {"agent-harnesses", "humanize"},
     ),
     (
-        "openspec-delta-auth",
-        "Draft a delta spec in openspec/changes/ for auth v2.",
-        {"docs"},
-        {"code-security", "proposal"},
+        "python-acceptance-allure",
+        "Write black-box pytest acceptance specs with allure-pytest and generate a single-file Allure 3 stakeholder report.",
+        {"python"},
+        {"docs", "proposal"},
     ),
     (
         "sql-duckdb-parquet",

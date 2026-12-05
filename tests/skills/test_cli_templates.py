@@ -115,8 +115,7 @@ def test_concrete_python_templates_pass_repo_ruff_checks() -> None:
         "skills/write/references/sheets/templates/draft_sheets.py",
         "skills/gcloud/references/cloud-run/templates/verify-private.py",
         "skills/gcloud/references/cloud-run/templates/probe-candidate.py",
-        "skills/python/references/testing/templates/bdd-conftest.py",
-        "skills/python/references/testing/templates/report_bdd.py",
+        "skills/python/references/testing/templates/report_acceptance.py",
     ]
     for subcommand in (["check"], ["format", "--check"]):
         result = subprocess.run(

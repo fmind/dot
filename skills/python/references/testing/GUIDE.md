@@ -1,15 +1,14 @@
 ---
 name: testing
-description: "Write Python tests with pytest, fixtures, property, mutation, and opt-in BDD tests."
+description: "Write Python tests with pytest, fixtures, property, mutation, and Allure acceptance specs."
 ---
 
 # Python Testing
 
-Prove every behavior change with fast, hermetic tests that fail before the fix and pass with it. Keep three layers strictly non-overlapping:
+Prove every behavior change with fast, hermetic tests that fail before the fix and pass with it. Keep two layers strictly non-overlapping:
 
-- **Low-level code (`tests/`, always-on)**: `pytest` unit, boundary, failure-path, contract, and property tests ([pytest craft](references/pytest.md), [property tests](references/property-tests.md)).
-- **Technical middleground (`openspec/`, opt-in)**: `SHALL/MUST` technical contracts and change history ([openspec](../../../docs/references/openspec/GUIDE.md)).
-- **High-level stakeholders (`features/` + `tests/bdd/`, opt-in)**: business-language `pytest-bdd` + Allure 3 reports (or lightweight `allure-pytest`), isolated from unit tests ([BDD & stakeholder reports](references/bdd.md)).
+- **Unit and contract tests (`tests/test_<module>.py`, mirroring `src/<pkg>/`)**: fast plain `pytest` unit, boundary, failure-path, contract, and property tests without Allure ([pytest craft](references/pytest.md), [property tests](references/property-tests.md)).
+- **Living acceptance specs (`tests/acceptance/`, default for apps/CLIs/APIs/agents)**: black-box `pytest` specs, adding `allure-pytest` when extracting zero-Node Markdown specs or opt-in Allure 3 HTML reports ([acceptance specs & Allure](references/acceptance.md)).
 
 Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
 
@@ -22,9 +21,8 @@ Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
    git diff -U0 <base> -- '*.py' '*.toml' | rg -s \
      -e '^-\s*assert\b' -e '^-.*match=' \
      -e '^\+.*(\bskip(if)?\b|xfail|mark\.wip\b|pragma: no cover|noqa|ignore\[|type: ignore|fail_under|filterwarnings|deselect|omit|exclude_also|ty-baseline\.json|--update-baseline)'
-   git diff -U0 <base> -- '*.feature' | rg -s -e '^-[^-]' -e '^\+.*@(skip|xfail|wip)\b'
-   git ls-files -z -o --exclude-standard -- '*.py' '*.feature' \
-     | xargs -0 -r rg -s -nH '\bskip(if)?\b|xfail|@wip\b|mark\.wip\b|pragma: no cover|noqa|ignore\['
+   git ls-files -z -o --exclude-standard -- '*.py' \
+     | xargs -0 -r rg -s -nH '\bskip(if)?\b|xfail|mark\.wip\b|pragma: no cover|noqa|ignore\['
    ```
 
    (`xargs -0 -r` requires GNU xargs or macOS 14+; on older BSD hosts inspect untracked files with `python3 -I`.)
@@ -45,12 +43,12 @@ Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
 - **Hand-checked expectations**: use literal expected values (never recomputed by the system under test), assert observable behavior rather than source text or wording constants, and type-check mocks via `create_autospec(..., spec_set=True)` or `AsyncMock` for `async def` collaborators (never un-specced `MagicMock()`).
 - **Real collaborators first**: use real parsers, temp dirs, SQLite/in-memory stores, and `MockTransport`; fake only paid, destructive, slow, or flaky external systems behind narrow owned `Protocol` interfaces.
 - **Order-independent & hermetic**: `pytest-randomly` catches shared-state coupling on every run (`--randomly-seed=<N>` replays failures); explicitly `chmod` temp dirs/files in permission-sensitive tests (never assume `umask 0022` over `0002`), keep ephemeral tool caches (`UV_CACHE_DIR`, `DPRINT_CACHE_DIR`) per-worker under `tmp_path_factory.getbasetemp()` under `xdist` to avoid concurrent cold-cache races, and synchronize concurrency/async tests on explicit `Barrier`/`Event` primitives rather than `sleep()`.
-- **Sub-minute unit suites**: avoid sleeps, live network calls, and repeated cold subprocesses in unit tests; keep BDD and Docker integration tests in separate tasks.
+- **Sub-minute unit suites**: avoid sleeps, live network calls, and repeated cold subprocesses in unit tests; keep acceptance specs and Docker integration tests in separate tasks.
 - **Why-only test comments**: record non-obvious invariants or stub constraints, never bulleted inventories of assertions below (they drift on edits).
 
 ## References & Docs
 
-- [pytest craft & domain recipes](references/pytest.md) · [Property tests](references/property-tests.md) · [BDD & stakeholder reports](references/bdd.md) (opt-in) · [pytest changelog](https://docs.pytest.org/en/stable/changelog.html) · [mise](../../../mise/SKILL.md).
+- [pytest craft & domain recipes](references/pytest.md) · [Property tests](references/property-tests.md) · [Acceptance specs & Allure 3](references/acceptance.md) · [pytest changelog](https://docs.pytest.org/en/stable/changelog.html) · [mise](../../../mise/SKILL.md).
 
 ## Mutation Tests
 

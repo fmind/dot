@@ -1,13 +1,13 @@
 ---
 name: python
-description: "Build Python packages, CLIs, APIs, web apps, PEP 723 scripts: uv, Ruff, ty, pytest, Pydantic, FastAPI, Django, Litestar, OTel."
+description: "Build Python packages, CLIs, APIs, web apps, PEP 723 scripts: uv, Ruff, ty, pytest, Allure acceptance specs, Pydantic, FastAPI, Django, Litestar, OTel."
 license: MIT
 metadata:
   kind: collection
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/python
   created: "2026-11-21"
-  updated: "2026-12-01"
+  updated: "2026-12-05"
 ---
 
 # Python Engineering
@@ -38,7 +38,7 @@ Skip loading Python guides for routine bugfixes or straightforward stdlib script
 - [pydantic](references/pydantic.md): Typed validation, serialization, and settings boundaries with Pydantic and msgspec.
 - [script](references/script/GUIDE.md): Build standalone PEP 723 single-file Python scripts run via uv run.
 - [security-and-auth](references/security-and-auth.md): Implement OIDC/OAuth2, JWT, Argon2id, webhook HMAC, CSRF, and HTTP security headers.
-- [testing](references/testing/GUIDE.md): Write Python tests with pytest, fixtures, property, mutation, and opt-in BDD tests.
+- [testing](references/testing/GUIDE.md): Write Python tests with pytest, fixtures, property, mutation, and Allure acceptance specs.
 - [ui](references/ui.md): Build Gradio model demos and NiceGUI dashboards or browser utilities.
 
 <!-- guides:end -->

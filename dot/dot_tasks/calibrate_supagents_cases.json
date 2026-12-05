@@ -123,7 +123,7 @@
     "role": "fmind-review-project",
     "kind": "clean",
     "filename": "AGENTS.md",
-    "content": "# AGENTS.md\n\nOrder intake CLI and HTTP service in Python 3.14 (`uv`, `mise`). User setup lives in `README.md`.\n\n## Principles\n\n- Keep writes idempotent and fail closed on invalid auth tokens.\n- Technical specs live in `openspec/specs/`; release steps live in `.agents/skills/release/SKILL.md`.\n\n## Commands\n\n- `mise run all`: offline checks, tests, and wheel build.\n\n## Layout\n\n- `src/orders/`: application package.\n- `tests/`: offline unit and contract tests.\n",
+    "content": "# AGENTS.md\n\nOrder intake CLI and HTTP service in Python 3.14 (`uv`, `mise`). User setup lives in `README.md`.\n\n## Principles\n\n- Keep writes idempotent and fail closed on invalid auth tokens.\n- Acceptance specs live in `tests/acceptance/`; release steps live in `.agents/skills/release/SKILL.md`.\n\n## Commands\n\n- `mise run all`: offline checks, tests, and wheel build.\n\n## Layout\n\n- `src/orders/`: application package.\n- `tests/`: offline unit tests and black-box `tests/acceptance/` specs.\n",
     "prompt_note": "Classify this as a multi-feature service repository AGENTS.md with clean static-gate output."
   }
 ]

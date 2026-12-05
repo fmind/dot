@@ -52,8 +52,14 @@ known_first_party = ["fmind_dot"]
 
 # No blanket [tool.ty.rules] ignores. Fix diagnostics at their source and use
 # only an evidenced, narrow line-level suppression for an upstream typing defect.
+[tool.ty.analysis]
+return-type-inference = "always" # infer returns on unannotated helpers (e.g. tests where ANN is off)
+
 [tool.ty.rules]
 blanket-ignore-comment = "error" # require `ty: ignore[<rule>]`; Ruff PGH003 checks only `type: ignore`
+disjoint-cast = "error" # reject impossible casts between non-overlapping types
+dynamic-function-decorator-return = "error" # prevent untyped decorators from erasing function signatures
+missing-type-argument = "error" # reject bare generics (e.g. `dict` -> `dict[Unknown, Unknown]`)
 unused-ignore-comment = "error"
 unused-type-ignore-comment = "error"
 

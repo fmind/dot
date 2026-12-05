@@ -3,16 +3,14 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
 import pytest
-import yaml
 
-from repo_helpers import ROOT, load_script
+from repo_helpers import ROOT
 
 
 def _render(name: str, replacements: dict[str, str], *, owner: str = "python", guide: str = "foundation") -> str:
@@ -59,7 +57,6 @@ def _starter_env() -> dict[str, str]:
         **_SHARED_CACHE_ENV,
         "CI": "1",
         "NO_COLOR": "1",
-        "OPENSPEC_TELEMETRY": "0",
         "UV_NO_PROGRESS": "1",
         "UV_PYTHON": sys.executable or "python",
         "UV_PYTHON_DOWNLOADS": "never",
@@ -334,15 +331,6 @@ def _check_library_extras(project: Path) -> None:
     # Opt-in strict docs build renders every module's API page and fails on broken cross-references.
     _run(project, "uv", "run", "--locked", "zensical", "build", "--clean", "--strict")
     assert (project / "site/reference/starter_py/index.html").is_file()
-    openspec_tpl = (ROOT / "skills/docs/references/openspec/templates/config.yaml").read_text(encoding="utf-8")
-    openspec_cfg = yaml.safe_load(openspec_tpl)
-    assert openspec_cfg["schema"] == "spec-driven"
-    assert {"context", "rules", "operations"} <= set(openspec_cfg)
-    if shutil.which("openspec"):
-        _run(project, "openspec", "init", "--tools", "none", "--no-animation")
-        _write(project, "openspec/config.yaml", openspec_tpl)
-        _run(project, "openspec", "validate", "--all", "--strict", "--no-interactive")
-        _run(project, "openspec", "validate", "--archived", "--strict", "--no-interactive")
 
 
 @pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")
@@ -627,15 +615,15 @@ def test_opentofu_starter_validates(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")
-def test_python_bdd_starter_validates(tmp_path: Path) -> None:
-    project = tmp_path / "bdd-starter"
+def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
+    project = tmp_path / "acceptance-starter"
     project.mkdir()
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     replacements = {
         "<owner>": "example",
         "<slug>": "starter-py",
         "<package>": "starter_py",
-        "<description>": "Starter BDD application",
+        "<description>": "Starter acceptance application",
         "<holder>": "Fixture Author",
         "<year>": "2026",
         "<python_major_minor>": version,
@@ -650,13 +638,17 @@ def test_python_bdd_starter_validates(tmp_path: Path) -> None:
     assert markers_block in manifest
     manifest = manifest.replace(
         markers_block,
-        'bdd_features_base_dir = "features"\n'
         "markers = [\n"
         '  "e2e: requires browser and live local server",\n'
         '  "integration: requires local Docker and disposable external services",\n'
         '  "wip: unimplemented acceptance specs",\n'
         '  "sla: service-level acceptance budgets",\n'
         "]",
+    )
+    manifest += (
+        "\n[[tool.ty.overrides]]\n"
+        'include = ["tests/acceptance/**"]\n'
+        'rules.dynamic-function-decorator-return = "ignore"\n'
     )
     _write(project, "pyproject.toml", manifest)
     _write(project, ".python-version", f"{version}\n")
@@ -667,60 +659,54 @@ def test_python_bdd_starter_validates(tmp_path: Path) -> None:
         _render("init-library.py", replacements) + '\n\ndef greet(name: str) -> str:\n    return f"Hello, {name}!"\n',
     )
 
-    bdd_tpl = ROOT / "skills/python/references/testing/templates"
-    _write(project, "allurerc.yaml", (bdd_tpl / "allurerc.yaml").read_text(encoding="utf-8"))
-    _write(project, "tests/bdd/conftest.py", (bdd_tpl / "bdd-conftest.py").read_text(encoding="utf-8"))
-    _write(project, "tests/bdd/report_bdd.py", (bdd_tpl / "report_bdd.py").read_text(encoding="utf-8"))
+    acc_tpl = ROOT / "skills/python/references/testing/templates"
+    _write(project, "allurerc.yaml", (acc_tpl / "allurerc.yaml").read_text(encoding="utf-8"))
     _write(
         project,
-        "features/orders.feature",
-        "Feature: Order greeting\n"
-        "\n"
-        "  Rule: Implemented greetings meet SLA\n"
-        "    @sla\n"
-        "    Scenario: Greet customer cleanly\n"
-        "      Given a customer named Ada\n"
-        "      When the greeter runs\n"
-        "      Then the greeting includes Ada\n"
-        "\n"
-        "  @wip\n"
-        "  Rule: Future batch greetings\n"
-        "    Scenario: Unimplemented batch step skips cleanly\n"
-        "      Given an unimplemented batch queue\n",
+        "tests/acceptance/report_acceptance.py",
+        (acc_tpl / "report_acceptance.py").read_text(encoding="utf-8"),
     )
     _write(
         project,
-        "tests/bdd/test_features.py",
+        "tests/acceptance/test_orders.py",
         "import json\n"
         "from pathlib import Path\n"
         "\n"
         "import allure\n"
-        "from pytest_bdd import given, parsers, scenarios, then, when\n"
+        "import pytest\n"
         "\n"
         "from starter_py import greet\n"
         "\n"
-        'scenarios(".")\n'
+        'pytestmark = allure.feature("Order greeting")\n'
         "\n"
         "\n"
-        '@given(parsers.parse("a customer named {name}"), target_fixture="customer")\n'
-        "def customer_name(name: str) -> str:\n"
-        "    return name\n"
+        '@allure.story("Implemented greetings meet SLA")\n'
+        "class TestGreetings:\n"
+        "    @pytest.mark.sla\n"
+        '    @allure.title("Greet {customer} cleanly")\n'
+        '    @pytest.mark.parametrize(("customer", "expected"), [("Ada", "Hello, Ada!"), ("Grace", "Hello, Grace!")])\n'
+        "    def test_greet_customer(self, customer: str, expected: str) -> None:\n"
+        '        """Greets a named customer within latency budget.\n'
+        "\n"
+        "        - Returns the canonical greeting for each named customer.\n"
+        '        """\n'
+        '        print(f"cwd={Path.cwd()} home={Path.home()}")\n'
+        '        with allure.step("Call greeter"):\n'
+        "            greeting = greet(customer)\n"
+        "        allure.attach(\n"
+        '            json.dumps({"p95_ms": 12, "workdir": str(Path.cwd())}, indent=2),\n'
+        '            name="sla.json",\n'
+        "            attachment_type=allure.attachment_type.JSON,\n"
+        "        )\n"
+        "        assert greeting == expected\n"
         "\n"
         "\n"
-        '@when("the greeter runs", target_fixture="greeting")\n'
-        "def run_greeter(customer: str) -> str:\n"
-        '    print(f"cwd={Path.cwd()} home={Path.home()}")\n'
-        "    allure.attach(\n"
-        '        json.dumps({"p95_ms": 12}, indent=2),\n'
-        '        name="sla.json",\n'
-        "        attachment_type=allure.attachment_type.JSON,\n"
-        "    )\n"
-        "    return greet(customer)\n"
-        "\n"
-        "\n"
-        '@then(parsers.parse("the greeting includes {name}"))\n'
-        "def check_greeting(greeting: str, name: str) -> None:\n"
-        "    assert name in greeting\n",
+        '@allure.story("Future batch greetings")\n'
+        "@pytest.mark.wip\n"
+        '@allure.title("Unimplemented batch spec skips cleanly")\n'
+        "def test_batch_greeting_wip() -> None:\n"
+        '    """Planned: batch greeting support."""\n'
+        '    pytest.skip("Planned: batch greetings not yet implemented")\n',
     )
 
     _write(
@@ -728,11 +714,12 @@ def test_python_bdd_starter_validates(tmp_path: Path) -> None:
         "tests/test_unit.py",
         'from starter_py import greet\n\n\ndef test_greet_unit() -> None:\n    assert greet("Ada") == "Hello, Ada!"\n',
     )
-    _run(project, "uv", "add", "--dev", "pytest-bdd>=9.0", "allure-pytest-bdd>=2.16.2")
+    _run(project, "uv", "add", "--dev", "allure-pytest>=2.16.2")
     _run(project, "uv", "sync", "--locked")
     _run(project, "uv", "run", "--locked", "ruff", "check")
     _run(project, "uv", "run", "--locked", "ruff", "format", "--check")
     _run(project, "uv", "run", "--locked", "ty", "check")
+    _run(project, "uv", "run", "--locked", "deptry", ".")
     unit_out = _run(
         project,
         "uv",
@@ -740,64 +727,102 @@ def test_python_bdd_starter_validates(tmp_path: Path) -> None:
         "--locked",
         "pytest",
         "-q",
-        "--ignore=tests/bdd",
-        "-p",
-        "no:allure_pytest_bdd",
+        "--ignore=tests/acceptance",
         "-m",
         "not integration and not e2e",
     )
     assert "1 passed" in unit_out
     pr_out = _run(
-        project, "uv", "run", "--locked", "pytest", "-m", "not integration and not e2e and not wip", "tests/bdd"
-    )
-    assert "1 passed" in pr_out
-    assert "1 deselected" in pr_out
-    assert "skipped" not in pr_out
-    _run(
         project,
         "uv",
         "run",
         "--locked",
         "pytest",
-        "-q",
-        "tests/bdd",
-        "--alluredir=.cache/allure-results",
+        "-m",
+        "not integration and not e2e and not wip",
+        "tests/acceptance",
     )
+    assert "2 passed" in pr_out
+    assert "1 deselected" in pr_out
+    assert "skipped" not in pr_out
+
+    # End-to-end zero-Node Markdown extraction (runs pytest, sanitizes metadata + JSON attachments, runs betterleaks).
+    _run(project, "uv", "run", "--locked", "python", "tests/acceptance/report_acceptance.py")
+    spec_md = (project / ".cache/acceptance-spec.md").read_text(encoding="utf-8")
+    assert "## Order greeting" in spec_md
+    assert "### Implemented greetings meet SLA" in spec_md
+    assert "#### [PASSED] Greet Ada cleanly (@sla)" in spec_md
+    assert "#### [PASSED] Greet Grace cleanly (@sla)" in spec_md
+    assert "- Returns the canonical greeting for each named customer." in spec_md
+    assert "#### [SKIPPED] Unimplemented batch spec skips cleanly (@wip)" in spec_md
 
     results_dir = project / ".cache/allure-results"
-    report_bdd = load_script("starter_report_bdd", project / "tests/bdd/report_bdd.py")
-    report_bdd.sanitize_results(results_dir, cwd=project, home=Path.home())
-
     result_files = sorted(results_dir.glob("*-result.json"))
-    assert len(result_files) == 2
+    assert len(result_files) == 3
     parsed = {data["name"]: data for data in (json.loads(p.read_text(encoding="utf-8")) for p in result_files)}
 
-    passed = parsed["Greet customer cleanly"]
+    passed = parsed["Greet Ada cleanly"]
     assert passed["status"] == "passed"
+    assert passed["description"].startswith(
+        "Greets a named customer within latency budget.\n\n- Returns the canonical greeting"
+    )
     labels = {(lbl["name"], lbl["value"]) for lbl in passed["labels"]}
+    assert ("feature", "Order greeting") in labels
     assert ("story", "Implemented greetings meet SLA") in labels
     assert ("tag", "sla") in labels
     assert not any(lbl["name"] == "host" for lbl in passed["labels"])
     json_attachments = sorted(results_dir.glob("*-attachment.json"))
-    assert len(json_attachments) == 1
-    assert json.loads(json_attachments[0].read_text(encoding="utf-8")) == {"p95_ms": 12}
-    txt_attachments = sorted(results_dir.glob("*-attachment.txt"))
-    assert txt_attachments
-    assert any("cwd=. home=~" in p.read_text(encoding="utf-8") for p in txt_attachments)
-    for txt_attachment in txt_attachments:
-        body = txt_attachment.read_text(encoding="utf-8")
-        assert str(project) not in body
-        assert str(Path.home()) not in body
+    assert len(json_attachments) == 2
+    for json_attachment in json_attachments:
+        payload = json.loads(json_attachment.read_text(encoding="utf-8"))
+        assert payload == {"p95_ms": 12, "workdir": "."}
+
+    # Draft preview mode works when only @wip specs are selected.
     _run(
         project,
-        "betterleaks",
-        "dir",
-        str(results_dir),
-        "--config",
-        ".betterleaks.toml",
-        "--redact=100",
-        "--no-banner",
+        "uv",
+        "run",
+        "--locked",
+        "python",
+        "tests/acceptance/report_acceptance.py",
+        "--draft",
+        "--",
+        "-m",
+        "wip",
     )
+    draft_md = (project / ".cache/acceptance-spec.md").read_text(encoding="utf-8")
+    assert "Total: 1 | Passed: 0 | Failed: 0 | Broken: 0 | Skipped: 1" in draft_md
+    assert "Unimplemented batch spec skips cleanly" in draft_md
 
-    wip = parsed["Unimplemented batch step skips cleanly"]
-    assert wip["status"] == "skipped"
+    # Exercise Allure 3 HTML compilation when an active allure CLI is available on PATH.
+    try:
+        allure_ok = (
+            subprocess.run(
+                ["allure", "--version"],
+                check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+            ).returncode
+            == 0
+        )
+    except OSError:
+        allure_ok = False
+    if allure_ok:
+        _run(project, "uv", "run", "--locked", "python", "tests/acceptance/report_acceptance.py", "--html")
+        assert (project / ".cache/allure-report/index.html").is_file()
+        _run(
+            project,
+            "uv",
+            "run",
+            "--locked",
+            "python",
+            "tests/acceptance/report_acceptance.py",
+            "--html",
+            "--draft",
+            "--",
+            "-m",
+            "wip",
+        )
+        assert (project / ".cache/allure-report/index.html").is_file()

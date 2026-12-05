@@ -64,6 +64,7 @@ def test_native_round_trip_preserves_literal_utf8(
     expected: str,
 ) -> None:
     store = backend(tmp_path, monkeypatch, names)
+    monkeypatch.setattr(clipboard, "is_android_vm", lambda: False)
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setenv("DISPLAY", display)
     monkeypatch.setenv("WAYLAND_DISPLAY", wayland)
@@ -185,3 +186,34 @@ def test_main_reports_timeout_without_claiming_success(
     captured = capsys.readouterr()
     assert "timed out" in captured.err
     assert "verified" not in captured.out
+
+
+def test_osc52_fallback_on_tty_and_android_vm_and_size_cap(
+    clipboard: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buf = io.BytesIO()
+    fake_stdout = type("FakeTTY", (), {"isatty": lambda _self: True, "buffer": buf})()
+    monkeypatch.setattr(sys, "stdout", fake_stdout)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("ZELLIJ", raising=False)
+
+    msg = clipboard.copy_text(b"hello osc52\n")
+    assert "OSC 52" in msg
+    assert "unverified" in msg
+    assert buf.getvalue() == b"\x1b]52;c;aGVsbG8gb3NjNTI=\x07"
+
+    # Android AVF skips unsynced xclip and falls back to OSC 52 on a TTY.
+    buf.seek(0)
+    buf.truncate()
+    backend(tmp_path, monkeypatch, ("xclip",))
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(clipboard, "is_android_vm", lambda: True)
+    avf_msg = clipboard.copy_text(b"avf")
+    assert "OSC 52" in avf_msg
+    assert buf.getvalue() == b"\x1b]52;c;YXZm\x07"
+
+    # Oversized OSC 52 payloads fail closed.
+    with pytest.raises(ValueError, match="OSC 52 limit"):
+        clipboard.copy_text(b"x" * (clipboard.OSC52_LIMIT + 1), osc52=True)

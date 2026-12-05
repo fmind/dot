@@ -49,7 +49,6 @@ _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (
         "fd": ("fd", "--gen-completions", "fish"),
         "gh": ("gh", "completion", "-s", "fish"),
         "git-lfs": ("git", "lfs", "completion", "fish"),
-        "openspec": ("openspec", "completion", "generate", "fish"),
         "tree-sitter": ("tree-sitter", "complete", "--shell", "fish"),
         "usage": ("usage", "--completions", "fish"),
         "uvx": ("uvx", "--generate-shell-completion", "fish"),

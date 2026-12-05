@@ -87,7 +87,7 @@ def _warnings(totals: dict[str, dict[str, int]]) -> list[str]:
     if (local_agents := totals["local"]["agents_estimated_tokens"]) > LOCAL_AGENTS_WARN_TOKENS:
         warnings.append(
             f"Local AGENTS.md is {local_agents:,} estimated tokens (> {LOCAL_AGENTS_WARN_TOKENS:,} target); "
-            "move procedures to .agents/skills/ and technical specs to openspec/specs/."
+            "move procedures to .agents/skills/ and user guides to docs/."
         )
     return warnings
 

@@ -4,7 +4,7 @@ Page structure and syntax beyond standard Markdown ([Zensical authoring](https:/
 
 ## Progressive Information Architecture
 
-Organize documentation around the reader's natural progression (like `openspec.dev/docs/`), not rigid 4-quadrant Diataxis folders:
+Organize documentation around the reader's natural progression, not rigid 4-quadrant Diataxis folders:
 
 - **Home (`index.md`)**: 2-sentence purpose, minimal install + first verified command, and short next-step links (`~25` lines; avoid 4-card filler walls).
 - **Getting Started**: `install.md` (optional if covered on Home), `setup.md`, and `quickstart.md` (one end-to-end verified path).

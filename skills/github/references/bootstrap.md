@@ -11,13 +11,13 @@ Canonical owner of repository tiers and shared scaffolding; stack skills add onl
 
 Public repos inherit `CODE_OF_CONDUCT`, `CONTRIBUTING`, `SECURITY`, `PULL_REQUEST_TEMPLATE`, and `FUNDING` from `<owner>/.github` ([baseline][sb]). Start solo repos at the leanest tier that fits:
 
-| Tier                     | Typical repos                      | Local files & checks                                                                 | Opt-in layers                                                               |
-| :----------------------- | :--------------------------------- | :----------------------------------------------------------------------------------- | :-------------------------------------------------------------------------- |
-| **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`) | Omit `dprint`, `lefthook`, `CHANGELOG`, `SECURITY.md`, `openspec`, `docs/`  |
-| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), security `dependabot`         | `CHANGELOG.md` + `cliff.toml` (versioned releases), showcase `README.md`    |
-| **Complex / Team**       | Multi-capability OSS, client apps  | Standard + scoped local `SECURITY.md` (15 to 25L only for custom trust scope)        | `openspec/`, Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql`, BDD |
+| Tier                     | Typical repos                      | Local files & checks                                                                 | Opt-in layers                                                                |
+| :----------------------- | :--------------------------------- | :----------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
+| **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`) | Omit `dprint`, `lefthook`, `CHANGELOG`, `SECURITY.md`, `docs/`, Allure HTML  |
+| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), security `dependabot`         | [Acceptance specs][acc], `CHANGELOG.md` + `cliff.toml`, showcase `README.md` |
+| **Complex / Team**       | Multi-capability OSS, client apps  | Standard + scoped local `SECURITY.md` (15 to 25L only for custom trust scope)        | Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql`, Allure 3 HTML     |
 
-Opt-in gates: `.agents/skills/` on 2nd workflow (group `> 8` under a collection); `openspec/` when contracts outgrow `< 1,000`-token `AGENTS.md` (rare `docs/decisions/` via [adr-rfc][adr]); `trivy` for containers/IaC/non-`uv` only; [BDD][bdd] for stakeholder reports only; local community templates only for active external contributors or client rules.
+Opt-in gates: `.agents/skills/` on 2nd workflow (group `> 8` under a collection); rare `docs/decisions/` via [adr-rfc][adr] for irreversible choices; `trivy` for containers/IaC/non-`uv` only; stack-native black-box acceptance specs on apps, CLIs, APIs, and agents ([Python acceptance specs][acc] with `allure-pytest` for extracted Markdown and opt-in Allure 3 HTML, or `tofu test`/Playwright/dbt elsewhere); local community templates only for active external contributors or client rules.
 
 ## Workflow
 
@@ -52,9 +52,9 @@ Opt-in gates: `.agents/skills/` on 2nd workflow (group `> 8` under a collection)
 
 - [gh repo create manual](https://cli.github.com/manual/gh_repo_create) · [Agent Skills](https://agentskills.io)
 
+[acc]: ../../python/references/testing/references/acceptance.md
 [adr]: ../../docs/references/adr-rfc.md
 [af]: ../../agent-frameworks/SKILL.md
-[bdd]: ../../python/references/testing/references/bdd.md
 [ci]: ci-cd/GUIDE.md
 [cm]: ../../git-delivery/SKILL.md#commit-messages
 [cs]: ../../code-security/SKILL.md

@@ -25,12 +25,12 @@ metadata:
    CLIPBOARD_PAYLOAD
    ```
 
-1. **Confirm without repeating the payload**: `copy.py` verifies the clipboard byte-for-byte across macOS (`pbcopy`) and Linux (`wl-copy`/`xclip`, 5s timeout). On failure, report the native diagnostic without retrying or claiming success.
+1. **Confirm without repeating the payload**: `copy.py` verifies the clipboard byte-for-byte across macOS (`pbcopy`) and Linux (`wl-copy`/`xclip`, 5s timeout), falling back to OSC 52 (unverified, max 74,994 bytes) on SSH/headless Linux or Android AVF only when a real TTY or Zellij PTY is present. On failure, report the native diagnostic without retrying or claiming success.
 
 ## Boundaries
 
 - **Install backends only with consent**: `xclip` or `wl-clipboard` matching the session; never `sudo`.
-- **No OSC 52 in tool output**: captured stdout may never reach the user's terminal.
+- **No OSC 52 in captured tool output**: never emit OSC 52 to captured stdout; `copy.py` only emits it on an interactive TTY or a non-focus-stealing Zellij PTY.
 - **Copy ≠ paste**: replacing the clipboard never authorizes pasting or sending elsewhere.
 
 ## Documentation

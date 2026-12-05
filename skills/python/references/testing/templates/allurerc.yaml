@@ -1,7 +1,8 @@
 # Docs: https://allurereport.org/docs/v3/
-# Pure YAML + CEL Allure 3 config for opt-in BDD projects (zero JS/TS deps).
+# Pure YAML + CEL Allure 3 config for opt-in HTML acceptance reports (zero JS/TS deps).
 name: Acceptance Report
 output: .cache/allure-report
+hideLabels: ["host", "thread", "framework", "language", "package"]
 plugins:
   awesome:
     options:

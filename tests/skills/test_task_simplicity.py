@@ -88,11 +88,6 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
         assert config["tools"].get(tool_name) == tool_ver, f"{starter} drifted on core tool {tool_name}"
     for task_name, task_def in core["tasks"].items():
         assert config["tasks"].get(task_name) == task_def, f"{starter} drifted on core task {task_name}"
-    # OpenSpec is opt-in, never wired into default starters.
-    assert "github:Fission-AI/OpenSpec" not in config["tools"]
-    assert "OPENSPEC_TELEMETRY" not in config.get("env", {})
-    assert "check:specs" not in config["tasks"]
-    assert "check:specs" not in config["tasks"]["check:local"]["depends"]
     if starter == "docs":
         assert {"check:links", "check:typos"} <= set(config["tasks"]["check:local"]["depends"])
         assert config["tasks"]["check:network"]["depends"] == ["check:vuln"]

@@ -46,8 +46,8 @@ Built into `0.1.1` unless noted (`gen-files`/`hooks` Python plugins never execut
 Mount self-contained interactive sub-apps under `site/` **after** `zensical build --clean --strict` (which wipes `site/`) inside `build:docs`, keeping generated HTML out of `docs/` so `docs.yml` (standalone sites) or `cd.yml` (versioned releases) deploys one unified GitHub Pages site:
 
 - **LikeC4 C4 explorer** ([likec4](../../../../diagrams-as-code/references/likec4.md)): `likec4 build --base /<slug>/architecture/ --use-hash-history --output-single-file -o site/architecture architecture`.
-- **Allure 3 BDD acceptance report** ([testing/bdd](../../../../python/references/testing/references/bdd.md)): run `mise run report:bdd` (sanitized `singleFile: true` HTML) then `mkdir -p site/bdd && cp .cache/allure-report/index.html site/bdd/index.html` (never publish private or internal test data to public GitHub Pages).
-- **Navigation under `--strict`**: link mounted portals via full `site_url`-rooted `nav` entries (`{ "Architecture (C4)" = "https://<owner>.github.io/<slug>/architecture/" }`, `{ "Acceptance (BDD)" = "https://<owner>.github.io/<slug>/bdd/" }`) so `zensical build --strict` never fails on missing `docs/` files and `navigation.instant` never hijacks SPA routing.
+- **Allure 3 acceptance report** ([testing/acceptance](../../../../python/references/testing/references/acceptance.md)): run `mise run report:acceptance -- --html` (sanitized `singleFile: true` HTML; opt-in only, never writing generated files into `docs/`) then `mkdir -p site/acceptance && cp .cache/allure-report/index.html site/acceptance/index.html` (never publish private or internal test data to public GitHub Pages).
+- **Navigation under `--strict`**: link mounted portals via full `site_url`-rooted `nav` entries (`{ "Architecture (C4)" = "https://<owner>.github.io/<slug>/architecture/" }`, `{ "Acceptance" = "https://<owner>.github.io/<slug>/acceptance/" }`) so `zensical build --strict` never fails on missing `docs/` files and `navigation.instant` never hijacks SPA routing.
 
 ## Documentation
 
