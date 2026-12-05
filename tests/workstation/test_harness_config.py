@@ -130,7 +130,6 @@ class HarnessConfigTests(unittest.TestCase):
             'git_email = "ada@work.example"\n'
             'git_personal_email = "ada@personal.example"\n'
             'git_personal_name = "Ada (Personal)"\n'
-            'extra_secret_denies = [".config/gws-client", "/opt/private-creds"]\n'
         )
         environment = {"HOME": str(self.home), "PATH": os.environ.get("PATH", os.defpath)}
         chezmoi(
@@ -146,7 +145,6 @@ class HarnessConfigTests(unittest.TestCase):
         )
         parsed = tomllib.loads(self.config.read_text(encoding="utf-8"))
         assert parsed["data"]["git_personal_name"] == "Ada (Personal)"
-        assert parsed["data"]["extra_secret_denies"] == [".config/gws-client", "/opt/private-creds"]
 
     def test_copilot_merge_preserves_preferences_and_enforces_policy(self):
         template = "private_dot_copilot/modify_private_settings.json"
@@ -208,7 +206,16 @@ class HarnessConfigTests(unittest.TestCase):
         assert fresh["mergeStrategy"] == "rebase"
         assert fresh["dynamicRetrieval"] == {"skills": True}
         assert fresh["enabledPlugins"] == {"computer-use": False}
-        assert fresh["footer"] == {"showContextWindow": True, "showModelEffort": True, "showQuota": True}
+        assert fresh["footer"] == {
+            "showCiStatus": True,
+            "showContextWindow": True,
+            "showModelEffort": True,
+            "showQuota": True,
+            "showSandbox": True,
+            "showSchedules": True,
+        }
+        assert fresh["copyOnCodeBlockClick"] is True
+        assert fresh["sessionDirectoryTool"] is True
         assert fresh["customAgents"] == {"defaultLocalOnly": True}
         assert fresh["ide"] == {"autoConnect": False}
         assert fresh["memory"] is False

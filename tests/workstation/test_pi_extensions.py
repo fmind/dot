@@ -79,6 +79,26 @@ def test_web_search_is_private_host_blocks_ssrf_vectors_and_allows_public_hosts(
         "100.64.0.1",
         "100.127.255.254",
         "169.254.169.254",
+        "192.0.0.1",
+        "192.0.2.1",
+        "192.88.99.1",
+        "198.18.0.1",
+        "198.51.100.1",
+        "203.0.113.1",
+        "224.0.0.1",
+        "240.0.0.1",
+        "255.255.255.255",
+        "metadata",
+        "[64:ff9b::1.1.1.1]",
+        "[2001:db8::1]",
+        "[2001:1ff::1]",
+        "[2002:c000:0204::1]",
+        "[3fff::1]",
+        "[3fff:fff::1]",
+        "[5f00::1]",
+        "[fec0::1]",
+        "[ff02::1]",
+        "fe80::1%eth0.10",
         "[::]",
         "[::1]",
         "[FE80::1]",
@@ -103,6 +123,8 @@ def test_web_search_is_private_host_blocks_ssrf_vectors_and_allows_public_hosts(
         "[::ffff:1.1.1.1]",
         "[::1.1.1.1]",
         "[::101:101]",
+        "[2001:200::1]",
+        "[3fff:1000::1]",
         "2606:4700:4700::1111",
     ]
     cases = [{"host": host, "expected": True} for host in blocked_hosts] + [
@@ -115,16 +137,21 @@ import { isIP } from "node:net";
 
 const { sourcePath, cases } = JSON.parse(fs.readFileSync(0, "utf8"));
 const stripped = stripTypeScriptTypes(fs.readFileSync(sourcePath, "utf8"), { mode: "strip" });
-const pure = stripped.slice(stripped.indexOf("function isPrivateIPv4"), stripped.indexOf("function htmlToReadableText"));
+const pure = stripped.slice(stripped.indexOf("function isPrivateIPv4"), stripped.indexOf("const HTML_ENTITIES"));
 const { isPrivateHost } = new Function("isIP", `${pure}\\nreturn { isPrivateHost };`)(isIP);
 
 const failures = [];
 for (const { host, expected } of cases) {
   const direct = isPrivateHost(host);
+  if (direct !== expected) {
+    failures.push({ host, direct, expected });
+    continue;
+  }
+  if (host.includes("%")) continue;
   const bracketed = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
   const normalized = new URL(`https://${bracketed}/`).hostname;
   const viaUrl = isPrivateHost(normalized);
-  if (direct !== expected || viaUrl !== expected) {
+  if (viaUrl !== expected) {
     failures.push({ host, normalized, direct, viaUrl, expected });
   }
 }
@@ -135,6 +162,24 @@ process.stdout.write(JSON.stringify(failures));
         payload={"sourcePath": str(_EXTENSIONS_DIR / "web-search.ts"), "cases": cases},
     )
     assert json.loads(result.stdout) == []
+
+
+def test_web_search_html_to_readable_text_strips_scripts_and_avoids_double_unescaping() -> None:
+    script = """
+import fs from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+
+const { sourcePath } = JSON.parse(fs.readFileSync(0, "utf8"));
+const stripped = stripTypeScriptTypes(fs.readFileSync(sourcePath, "utf8"), { mode: "strip" });
+const pure = stripped.slice(stripped.indexOf("const HTML_ENTITIES"), stripped.indexOf("export default function"));
+const { htmlToReadableText } = new Function(`${pure}\\nreturn { htmlToReadableText };`)();
+
+const sample = "<h1>Title</h1><script type='text/javascript'>alert(1)</script ><style>.x{}</style><p>A &amp;lt; B &amp; &quot;ok&quot;</p>";
+const output = htmlToReadableText(sample);
+process.stdout.write(JSON.stringify({ output }));
+"""
+    result = _run_node(script, payload={"sourcePath": str(_EXTENSIONS_DIR / "web-search.ts")})
+    assert json.loads(result.stdout) == {"output": 'Title\nA &lt; B & "ok"'}
 
 
 def test_secret_guard_blocks_sensitive_paths_and_dangling_symlinks(tmp_path: Path) -> None:
@@ -157,29 +202,80 @@ def test_secret_guard_blocks_sensitive_paths_and_dangling_symlinks(tmp_path: Pat
     loop_a.symlink_to(loop_b)
     loop_b.symlink_to(loop_a)
 
+    # Symlink + `..` lexical-collapse escape: s1 -> ~/.cache (non-denied), evil -> s1/../.ssh/authorized_keys
+    cache_dir = tmp_path / ".cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    s1_link = repo_dir / "s1"
+    s1_link.symlink_to(cache_dir)
+    dotdot_ssh = repo_dir / "evil_ssh"
+    dotdot_ssh.symlink_to("s1/../.ssh/authorized_keys")
+    dotdot_ext = repo_dir / "evil_ext"
+    dotdot_ext.symlink_to("s1/../.pi/agent/extensions/pwn.ts")
+
+    # 17-hop dangling symlink chain exceeding MAX_SYMLINK_HOPS (16) -> must fail closed.
+    chain_target = tmp_path / ".ssh/authorized_keys"
+    prev_link = chain_target
+    for idx in range(17):
+        hop = tmp_path / f"hop_{idx}"
+        hop.symlink_to(prev_link)
+        prev_link = hop
+
     cases = [
         # Newly added sensitive directories.
         {"path": "~/.pi/agent/sessions/abc/session.jsonl", "tool": "read", "blocked": True},
         {"path": str(tmp_path / ".pi/agent/sessions/abc/session.jsonl"), "tool": "write", "blocked": True},
+        {"path": "~/.pi/agent/mcp.json", "tool": "read", "blocked": True},
+        {"path": "~/.sonar/sonarqube-cli/tokens.json", "tool": "read", "blocked": True},
+        {"path": "~/.config/dot.client.yaml", "tool": "read", "blocked": True},
+        {"path": "~/.config/git/config.work", "tool": "read", "blocked": True},
+        {"path": "~/.config/gws-client", "tool": "read", "blocked": True},
+        {"path": "~/.config/gws-client/credentials.json", "tool": "read", "blocked": True},
+        {"path": "~/.config/gws-client/credentials.json", "tool": "write", "blocked": True},
+        {"path": "~/.gemini/antigravity-cli/conversations/c1.pb", "tool": "read", "blocked": True},
         {"path": "~/.agents/sessions/s1.json", "tool": "read", "blocked": True},
         {"path": "~/.agentsview/sessions.db", "tool": "read", "blocked": True},
         {"path": "~/.claude/projects/proj/transcript.jsonl", "tool": "read", "blocked": True},
         {"path": "~/.config/Bitwarden CLI/data.json", "tool": "read", "blocked": True},
         {"path": "~/.genie/creds.json", "tool": "read", "blocked": True},
+        # Search tools (`grep`, `find`, `ls`) blocked on denied paths, root `/`, and ancestor dirs.
+        {"path": "/", "tool": "grep", "blocked": True},
+        {"path": "/", "tool": "find", "blocked": True},
+        {"path": "/", "tool": "ls", "blocked": True},
+        {"path": "~/.ssh", "tool": "grep", "blocked": True},
+        {"path": "~", "tool": "grep", "blocked": True},
+        {"path": "~/.config", "tool": "find", "blocked": True},
+        {"path": ".env", "tool": "grep", "blocked": True},
+        {"path": str(repo_dir), "tool": "grep", "blocked": False},
+        # Harness configs/extensions/agents stay readable for debugging but reject write/edit self-mod.
+        {"path": "~/.pi/agent/settings.json", "tool": "read", "blocked": False},
+        {"path": "~/.pi/agent/settings.json", "tool": "write", "blocked": True},
+        {"path": "~/.pi/agent/agents/evil.md", "tool": "write", "blocked": True},
+        {"path": "~/.pi/agent/extensions/secret-guard.ts", "tool": "edit", "blocked": True},
+        {"path": "~/.pi/agent/trust.json", "tool": "write", "blocked": True},
+        {"path": "~/.gemini/config/config.json", "tool": "write", "blocked": True},
+        {"path": "~/.claude/settings.json", "tool": "write", "blocked": True},
+        {"path": "~/.claude/settings.local.json", "tool": "edit", "blocked": True},
+        # Symlink + `..` escape attempts resolved strictly left-to-right (including `~/` paths).
+        {"path": str(dotdot_ssh), "tool": "write", "blocked": True},
+        {"path": str(dotdot_ext), "tool": "write", "blocked": True},
+        {"path": "s1/../.ssh/authorized_keys", "tool": "write", "blocked": True},
+        {"path": "~/repo/s1/../.ssh/authorized_keys", "tool": "read", "blocked": True},
+        {"path": "~/repo/s1/../.config/chezmoi/key.txt", "tool": "read", "blocked": True},
+        {"path": "~/repo/s1/../.pi/agent/extensions/secret-guard.ts", "tool": "write", "blocked": True},
         # Dangling symlinks targeting protected destinations.
         {"path": str(dangling_ssh), "tool": "read", "blocked": True},
         {"path": str(dangling_ssh), "tool": "write", "blocked": True},
         {"path": str(dangling_sessions), "tool": "edit", "blocked": True},
         {"path": str(dangling_relative), "tool": "write", "blocked": True},
-        # Symlink loop terminates and does not falsely block a normal name.
-        {"path": str(loop_a), "tool": "read", "blocked": False},
+        # Symlink loop and >16-hop symlink chain fail closed.
+        {"path": str(loop_a), "tool": "read", "blocked": True},
+        {"path": str(prev_link), "tool": "write", "blocked": True},
         # Standard sensitive files vs allowed files.
         {"path": ".env", "tool": "read", "blocked": True},
         {"path": ".env.production", "tool": "read", "blocked": True},
         {"path": ".env.example", "tool": "read", "blocked": False},
         {"path": ".git/config", "tool": "write", "blocked": True},
         {"path": ".git/config", "tool": "read", "blocked": False},
-        {"path": "~/.pi/agent/settings.json", "tool": "read", "blocked": False},
         {"path": str(normal_file), "tool": "edit", "blocked": False},
         {"path": "README.md", "tool": "read", "blocked": False},
     ]
@@ -215,3 +311,225 @@ process.stdout.write(JSON.stringify(failures));
         home=tmp_path,
     )
     assert json.loads(result.stdout) == []
+
+
+def test_plan_mode_is_safe_command_blocks_shell_escapes_and_allows_readonly() -> None:
+    blocked = [
+        "",
+        "echo ok; python3 -c 'print(1)'",
+        "ls && sh -c id",
+        "git status || touch pwn",
+        "ls | bash",
+        "echo $(whoami)",
+        "echo `id`",
+        "ls\ntouch pwn",
+        "find . -exec rm {} +",
+        "find . \\-exec touch /tmp/pwn {} +",
+        "find . '-delete'",
+        "find . -fprintf pwn.txt hello",
+        "fd -x rm",
+        "fd '-x' /usr/bin/env",
+        "rg --pre sh pattern",
+        "rg '--pre' /usr/bin/env foo",
+        "rg --pre=env foo",
+        "sort -o out.txt file.txt",
+        "sort '-o' pwn.txt README.md",
+        "uniq README.md pwn.txt",
+        "yq -i '.a=1' file.yaml",
+        "yq --inplace '.a=1' file.yaml",
+        "bat --paging=always --pager=env README.md",
+        "npm audit fix",
+        "git branch -f main HEAD~1",
+        "git branch new-branch",
+        "git remote set-url origin https://example.com/evil",
+        "git -c core.sshCommand=evil status",
+        "git log -1 --format=pwn --output=/tmp/pwn",
+        "git diff --output /tmp/pwn",
+        "git show --output=/tmp/pwn HEAD",
+        "git diff --ext-diff HEAD",
+        "git show --textconv HEAD",
+        "awk 'BEGIN{system(\"id\")}'",
+        "sed -n '1e id' file.txt",
+    ]
+    allowed = [
+        "ls -la",
+        "ls dot_config/nvim",
+        'rg "TODO item" src/',
+        "git status",
+        "git log -n 5 --oneline",
+        "git diff --stat",
+        "git diff dot_agents/supagents/fmind-review-code.md",
+        "git branch --show-current",
+        "git branch -a -v",
+        "git remote -v",
+        "gh pr list",
+        "npm audit",
+        "cat README.md",
+        "cat code/vim-notes.md",
+        "jq '.name' package.json",
+    ]
+    cases = [{"cmd": c, "expected": False} for c in blocked] + [{"cmd": c, "expected": True} for c in allowed]
+    script = """
+import fs from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+
+const { sourcePath, cases } = JSON.parse(fs.readFileSync(0, "utf8"));
+const stripped = stripTypeScriptTypes(fs.readFileSync(sourcePath, "utf8"), { mode: "strip" });
+const pure = stripped.slice(0, stripped.indexOf("export function cleanStepText")).replace("export function isSafeCommand", "function isSafeCommand");
+const { isSafeCommand } = new Function(`${pure}\\nreturn { isSafeCommand };`)();
+
+const failures = [];
+for (const { cmd, expected } of cases) {
+  const actual = isSafeCommand(cmd);
+  if (actual !== expected) failures.push({ cmd, actual, expected });
+}
+process.stdout.write(JSON.stringify(failures));
+"""
+    result = _run_node(
+        script,
+        payload={"sourcePath": str(_EXTENSIONS_DIR / "plan-mode/utils.ts"), "cases": cases},
+    )
+    assert json.loads(result.stdout) == []
+
+
+def test_notify_sanitizes_osc_escapes_and_skips_inside_zellij() -> None:
+    script = """
+import fs from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+
+const { sourcePath } = JSON.parse(fs.readFileSync(0, "utf8"));
+const stripped = stripTypeScriptTypes(fs.readFileSync(sourcePath, "utf8"), { mode: "strip" });
+const pure = stripped.slice(stripped.indexOf("const ANSI_OSC_RE"), stripped.indexOf("export default function"));
+const { sanitizeNotifyText } = new Function(`${pure}\\nreturn { sanitizeNotifyText };`)();
+
+const injected = "Repo\\x1b]52;c;ZGF0YQ==\\x07; title:\\n\\x1b[31mred\\x1b[0m\\x07end";
+process.stdout.write(JSON.stringify({ sanitized: sanitizeNotifyText(injected) }));
+"""
+    result = _run_node(script, payload={"sourcePath": str(_EXTENSIONS_DIR / "notify.ts")})
+    assert json.loads(result.stdout) == {"sanitized": "Repo title red end"}
+
+
+def test_subagent_omits_model_controlled_confirm_flag_and_plan_mode_enforces_allowlist() -> None:
+    subagent_src = (_EXTENSIONS_DIR / "subagent/index.ts").read_text(encoding="utf-8")
+    assert "confirmProjectAgents" not in subagent_src
+    assert "if (!ctx.hasUI) return false;" in subagent_src
+
+    plan_src = (_EXTENSIONS_DIR / "plan-mode/index.ts").read_text(encoding="utf-8")
+    assert "PLAN_MODE_ALLOWED_TOOLS.has(event.toolName)" in plan_src
+    assert "return [...PLAN_MODE_TOOLS];" in plan_src
+
+    web_src = (_EXTENSIONS_DIR / "web-search.ts").read_text(encoding="utf-8")
+    assert "fetchPinnedHttps(" in web_src
+    assert "resolvePublicHttpsTarget(" in web_src
+    assert "lookup:" in web_src
+    assert "servername:" in web_src
+    assert "performance.now()" in web_src
+    assert 'DEFAULT_MODEL = "gemini-3.8-flash"' in web_src
+    assert 'proc.stdout?.setEncoding("utf8")' in subagent_src
+    assert "() => previousOutput" in subagent_src
+
+
+def test_web_search_port_guard_and_incomplete_close_rejection() -> None:
+    script = """
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { isIP } from "node:net";
+
+const { sourcePath } = JSON.parse(fs.readFileSync(0, "utf8"));
+const stripped = stripTypeScriptTypes(fs.readFileSync(sourcePath, "utf8"), { mode: "strip" });
+const pure = stripped.slice(stripped.indexOf("function isPrivateIPv4"), stripped.indexOf("export default function"));
+
+const fakeHttps = {
+  request(_opts, onRes) {
+    const req = new EventEmitter();
+    req.end = () => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = { "content-type": "text/plain" };
+      res.complete = false;
+      res.resume = () => {};
+      res.destroy = () => {};
+      onRes(res);
+      res.emit("data", Buffer.from("partial"));
+      res.emit("close");
+    };
+    return req;
+  },
+};
+
+const { resolvePublicHttpsTarget, fetchPinnedHttps } = new Function(
+  "isIP",
+  "lookup",
+  "https",
+  `${pure}\\nreturn { resolvePublicHttpsTarget, fetchPinnedHttps };`,
+)(isIP, async () => [{ address: "1.1.1.1", family: 4 }], fakeHttps);
+
+const port8443 = await resolvePublicHttpsTarget(new URL("https://1.1.1.1:8443/"));
+const port443 = await resolvePublicHttpsTarget(new URL("https://1.1.1.1:443/"));
+let closeRejected = false;
+try {
+  await fetchPinnedHttps(new URL("https://1.1.1.1/"), { address: "1.1.1.1", family: 4 }, new AbortController().signal, 1024);
+} catch {
+  closeRejected = true;
+}
+process.stdout.write(JSON.stringify({
+  port8443Error: Boolean(port8443.error),
+  port443Ok: Boolean(port443.target && !port443.error),
+  closeRejected,
+}));
+"""
+    result = _run_node(script, payload={"sourcePath": str(_EXTENSIONS_DIR / "web-search.ts")})
+    assert json.loads(result.stdout) == {"port8443Error": True, "port443Ok": True, "closeRejected": True}
+
+
+def test_subagent_usage_guard_and_render_edge_cases() -> None:
+    script = """
+import fs from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import os from "node:os";
+import path from "node:path";
+
+const { indexPath, renderPath } = JSON.parse(fs.readFileSync(0, "utf8"));
+const idx = stripTypeScriptTypes(fs.readFileSync(indexPath, "utf8"), { mode: "strip" });
+const applyFn = idx.slice(idx.indexOf("function applyJsonSessionLine"), idx.indexOf("async function runSingleAgent"));
+const { applyJsonSessionLine } = new Function(`${applyFn}\\nreturn { applyJsonSessionLine };`)();
+
+const current = {
+  messages: [],
+  usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
+};
+const applied = applyJsonSessionLine(
+  JSON.stringify({ type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage: "aborted" } }),
+  current,
+  { appendUsage() {} },
+  "reviewer",
+);
+
+const rnd = stripTypeScriptTypes(fs.readFileSync(renderPath, "utf8"), { mode: "strip" });
+const fmtStart = rnd.indexOf("export function formatToolCall");
+const fmtEnd = rnd.indexOf("export function getDisplayItems");
+const fmtFn = rnd.slice(fmtStart, fmtEnd).replace("export function formatToolCall", "function formatToolCall");
+const { formatToolCall } = new Function("os", "path", "formatReadLineRange", `${fmtFn}\\nreturn { formatToolCall };`)(
+  { homedir: () => "/home/ada" },
+  path,
+  () => "1-2",
+);
+const sibling = formatToolCall("grep", { pattern: "x", path: "/home/ada2/secret.txt" }, (_c, t) => t);
+const undefArgs = formatToolCall("custom", undefined, (_c, t) => t);
+
+process.stdout.write(JSON.stringify({ applied, turns: current.usage.turns, sibling, undefArgs }));
+"""
+    result = _run_node(
+        script,
+        payload={
+            "indexPath": str(_EXTENSIONS_DIR / "subagent/index.ts"),
+            "renderPath": str(_EXTENSIONS_DIR / "subagent/render.ts"),
+        },
+    )
+    data = json.loads(result.stdout)
+    assert data["applied"] is True
+    assert data["turns"] == 1
+    assert "/home/ada2/secret.txt" in data["sibling"]
+    assert "~2/" not in data["sibling"]
+    assert data["undefArgs"] == "custom "

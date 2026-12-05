@@ -76,13 +76,14 @@ ICONS = {
 }
 # Activity icon and ANSI color; unknown states fall back to the working spinner.
 STATES = {
+    "error": ("\uf06a", "1;31"),
     "needs input": ("\uf071", "1;33"),
     "thinking": ("\uf0eb", "33"),
     "background": ("\uf017", "33"),
     "idle": ("\uf00c", "32"),
 }
 # Title glyphs mirror Claude Code's (✳ when idle) for consistent pane and tab titles.
-TITLE_GLYPHS = {"idle": "✳", "needs input": "⚠", "background": "◷"}
+TITLE_GLYPHS = {"idle": "✳", "needs input": "⚠", "background": "◷", "error": "✖"}
 # Keyed by the first letter so labels such as "-- V-LINE --" share the visual color.
 VIM_COLORS = {"N": "34", "I": "32", "V": "35"}
 

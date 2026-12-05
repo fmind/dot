@@ -177,12 +177,14 @@ function applyJsonSessionLine(
 	currentResult.messages.push(message);
 	if (message.role === "assistant") {
 		currentResult.usage.turns++;
-		currentResult.usage.input += message.usage.input;
-		currentResult.usage.output += message.usage.output;
-		currentResult.usage.cacheRead += message.usage.cacheRead;
-		currentResult.usage.cacheWrite += message.usage.cacheWrite;
-		currentResult.usage.cost += message.usage.cost.total;
-		currentResult.usage.contextTokens = message.usage.totalTokens;
+		if (message.usage) {
+			currentResult.usage.input += message.usage.input ?? 0;
+			currentResult.usage.output += message.usage.output ?? 0;
+			currentResult.usage.cacheRead += message.usage.cacheRead ?? 0;
+			currentResult.usage.cacheWrite += message.usage.cacheWrite ?? 0;
+			currentResult.usage.cost += message.usage.cost?.total ?? 0;
+			currentResult.usage.contextTokens = message.usage.totalTokens ?? 0;
+		}
 		if (!currentResult.model) currentResult.model = message.model;
 		currentResult.stopReason = message.stopReason;
 		currentResult.errorMessage = message.errorMessage;
@@ -292,17 +294,19 @@ async function runSingleAgent(
 				return;
 			}
 
-			proc.stdout?.on("data", (data) => {
+			proc.stdout?.setEncoding("utf8");
+			proc.stderr?.setEncoding("utf8");
+			proc.stdout?.on("data", (data: string) => {
 				// Split only the new text so long lines arriving across many chunks are not rescanned per chunk.
-				const lines = data.toString().split("\n");
+				const lines = data.split("\n");
 				lines[0] = buffer + lines[0];
 				buffer = lines.pop() || "";
 				for (const line of lines) {
 					if (applyJsonSessionLine(line, currentResult, pi, agentName)) emitUpdate();
 				}
 			});
-			proc.stderr?.on("data", (data) => {
-				currentResult.stderr += data.toString();
+			proc.stderr?.on("data", (data: string) => {
+				currentResult.stderr += data;
 			});
 			proc.on("exit", () => {
 				exited = true;
@@ -368,6 +372,7 @@ async function confirmProjectScopedAgents(
 		(agent) => !trustedDir || fs.realpathSync(path.dirname(agent.filePath)) !== trustedDir,
 	);
 	if (unapproved.length === 0) return true;
+	if (!ctx.hasUI) return false;
 	const sources = unapproved.map((agent) => `- ${agent.name}: ${agent.filePath}`).join("\n");
 	return ctx.ui.confirm(
 		"Run project-local agents?",
@@ -398,9 +403,6 @@ const SubagentParams = Type.Object({
 	tasks: Type.Optional(Type.Array(TaskItem, { description: "Array of {agent, task} for parallel execution" })),
 	chain: Type.Optional(Type.Array(ChainItem, { description: "Array of {agent, task} for sequential execution" })),
 	agentScope: Type.Optional(AgentScopeSchema),
-	confirmProjectAgents: Type.Optional(
-		Type.Boolean({ description: "Prompt before running project-local agents. Default: true.", default: true }),
-	),
 	cwd: Type.Optional(Type.String({ description: "Working directory for the agent process (single mode)" })),
 });
 
@@ -453,12 +455,12 @@ export default function (pi: ExtensionAPI) {
 			const resolvedTasks = (params.tasks ?? []).map((t) => resolveAgent(ctx.cwd, agentScope, t.agent, t.cwd));
 			const resolvedSingle = params.agent ? resolveAgent(ctx.cwd, agentScope, params.agent, params.cwd) : undefined;
 
-			if ((agentScope === "project" || agentScope === "both") && (params.confirmProjectAgents ?? true) && ctx.hasUI) {
+			if (agentScope === "project" || agentScope === "both") {
 				const selected = hasChain ? resolvedChain : hasTasks ? resolvedTasks : resolvedSingle ? [resolvedSingle] : [];
 				if (!(await confirmProjectScopedAgents(ctx, discovery.projectAgentsDir, selected))) {
 					return {
 						content: [{ type: "text", text: "Canceled: project-local agents not approved." }],
-						details: makeDetails(hasChain ? "chain" : hasTasks ? "parallel" : "single")([]),
+						details: makeDetails(hasChain ? "chain" : hasTasks ? "parallel" : "single", true)([]),
 					};
 				}
 			}
@@ -476,7 +478,7 @@ export default function (pi: ExtensionAPI) {
 						: undefined;
 					const result = await runSingleAgent(
 						pi, dispatchDefaults, resolvedChain[i], step.agent,
-						step.task.replace(/\{previous\}/g, previousOutput), i + 1, signal, chainUpdate, makeDetails("chain"),
+						step.task.replace(/\{previous\}/g, () => previousOutput), i + 1, signal, chainUpdate, makeDetails("chain"),
 					);
 					results.push(result);
 					if (isFailedResult(result)) {

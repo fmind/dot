@@ -1,9 +1,9 @@
 /**
- * Secret & path guard for Pi built-in file tools (`read`, `edit`, `write`).
+ * Secret & path guard for Pi built-in file tools (`read`, `edit`, `write`, `grep`, `find`, `ls`).
  *
- * Resolves `~`, relative paths, and symlinks (walking up to the nearest existing ancestor)
- * so credential stores, private keys, shell histories, and `.env` files stay blocked while
- * normal repository files require zero confirmation prompts.
+ * Resolves `~`, relative paths, and symlinks (walking up to the nearest existing ancestor, failing
+ * closed past the hop limit) so credential stores, private keys, shell histories, harness self-mods,
+ * and `.env` files stay blocked while normal repository files require zero confirmation prompts.
  */
 
 import * as fs from "node:fs";
@@ -61,6 +61,7 @@ const HOME_DENY_RELATIVE = [
 	".vault-token",
 	".private.fish",
 	".pi/agent/auth.json",
+	".pi/agent/mcp.json",
 	".pi/agent/mcp-auth.json",
 	".pi/agent/models.json",
 	".pi/agent/models-store.json",
@@ -68,6 +69,8 @@ const HOME_DENY_RELATIVE = [
 	".gemini/oauth_creds.json",
 	".gemini/antigravity/mcp_oauth_tokens.json",
 	".gemini/antigravity-cli/antigravity-oauth-token",
+	".gemini/antigravity-cli/conversations",
+	".gemini/antigravity-cli/brain",
 	".gemini/config/mcp_config.json",
 	".copilot/config.json",
 	".copilot/mcp-config.json",
@@ -79,10 +82,25 @@ const HOME_DENY_RELATIVE = [
 	".cache/huggingface/token",
 	".cache/huggingface/stored_tokens",
 	".config/Bitwarden CLI",
+	".config/configstore/firebase-tools.json",
+	".sonar",
 	".databrickscfg",
 	".databricks",
 	".genie",
 	".kaggle",
+];
+
+// Harness configs/extensions remain readable for debugging, but agents cannot self-modify them.
+const WRITE_ONLY_HOME_DENY_RELATIVE = [
+	".pi/agent/agents",
+	".pi/agent/extensions",
+	".pi/agent/trust.json",
+	".pi/agent/settings.json",
+	".gemini/antigravity-cli/settings.json",
+	".gemini/config/config.json",
+	".copilot/settings.json",
+	".claude/settings.json",
+	".claude/settings.local.json",
 ];
 
 const EXACT_SENSITIVE_BASENAMES = new Set([
@@ -102,64 +120,157 @@ const ALLOWED_ENV_TEMPLATES = new Set([".env.example", ".env.sample", ".env.temp
 const SENSITIVE_EXTENSIONS = new Set([".pem", ".key", ".p12", ".pfx"]);
 
 const MAX_SYMLINK_HOPS = 16;
+const CASE_INSENSITIVE = process.platform === "darwin";
 
-function resolveWithSymlinks(target: string, depth = 0): string {
-	const absolute = path.resolve(target);
-	if (depth >= MAX_SYMLINK_HOPS) return absolute;
-	const tail: string[] = [];
-	let cursor = absolute;
-	while (true) {
-		try {
-			const real = fs.realpathSync(cursor);
-			return tail.length > 0 ? path.join(real, ...tail.reverse()) : real;
-		} catch {
-			try {
-				if (fs.lstatSync(cursor).isSymbolicLink()) {
-					const rawTarget = fs.readlinkSync(cursor);
-					let baseDir = path.dirname(cursor);
-					if (!path.isAbsolute(rawTarget)) {
-						try {
-							baseDir = fs.realpathSync(baseDir);
-						} catch {
-							/* keep lexical parent if parent is also dangling */
-						}
-					}
-					const resolvedTarget = resolveWithSymlinks(path.resolve(baseDir, rawTarget), depth + 1);
-					return tail.length > 0 ? path.join(resolvedTarget, ...tail.reverse()) : resolvedTarget;
-				}
-			} catch {
-				/* cursor does not exist; walk up to parent */
-			}
-			const parent = path.dirname(cursor);
-			if (parent === cursor) return absolute;
-			tail.push(path.basename(cursor));
-			cursor = parent;
-		}
-	}
+interface SymlinkResolution {
+	resolved: string;
+	limitExceeded: boolean;
 }
 
-const HOME_DENY_PREFIXES = HOME_DENY_RELATIVE.map((rel) => resolveWithSymlinks(path.join(HOME, rel)));
+/**
+ * Resolve symlinks strictly left-to-right (POSIX order) before applying `..`,
+ * so `<symlink>/..` never collapses lexically past a symlink into another directory.
+ */
+function resolveWithSymlinks(target: string): SymlinkResolution {
+	const parsedRoot = path.parse(target).root || path.sep;
+	let current = parsedRoot;
+	const queue = target
+		.slice(parsedRoot.length)
+		.split(/[\\/]+/)
+		.filter((seg) => seg.length > 0);
+	let hops = 0;
+
+	while (queue.length > 0) {
+		const segment = queue.shift()!;
+		if (segment === ".") continue;
+		if (segment === "..") {
+			current = path.dirname(current);
+			continue;
+		}
+		const candidate = path.join(current, segment);
+		let stats: fs.Stats | undefined;
+		try {
+			stats = fs.lstatSync(candidate);
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException | undefined)?.code;
+			if (code === "ELOOP") {
+				return { resolved: candidate, limitExceeded: true };
+			}
+			// Nonexistent component: advance lexically without following non-existent targets.
+			current = candidate;
+			continue;
+		}
+		if (!stats.isSymbolicLink()) {
+			current = candidate;
+			continue;
+		}
+		hops += 1;
+		if (hops > MAX_SYMLINK_HOPS) {
+			return { resolved: candidate, limitExceeded: true };
+		}
+		let rawTarget: string;
+		try {
+			rawTarget = fs.readlinkSync(candidate);
+		} catch {
+			return { resolved: candidate, limitExceeded: true };
+		}
+		const linkRoot = path.parse(rawTarget).root;
+		const linkSegments = rawTarget
+			.slice(linkRoot.length)
+			.split(/[\\/]+/)
+			.filter((seg) => seg.length > 0);
+		if (linkRoot) {
+			current = linkRoot;
+		}
+		queue.unshift(...linkSegments);
+	}
+	return { resolved: current, limitExceeded: false };
+}
+
+function normalizeForCompare(p: string): string {
+	return CASE_INSENSITIVE ? p.toLowerCase() : p;
+}
+
+const HOME_DENY_PREFIXES = HOME_DENY_RELATIVE.map((rel) => resolveWithSymlinks(path.join(HOME, rel)).resolved);
+const WRITE_ONLY_HOME_DENY_PREFIXES = WRITE_ONLY_HOME_DENY_RELATIVE.map(
+	(rel) => resolveWithSymlinks(path.join(HOME, rel)).resolved,
+);
+const CONFIG_DIR = resolveWithSymlinks(path.join(HOME, ".config")).resolved;
+const GIT_CONFIG_DIR = resolveWithSymlinks(path.join(HOME, ".config/git")).resolved;
 
 function expandInputPath(rawPath: string, cwd: string): string {
 	if (rawPath === "~") return HOME;
-	if (rawPath.startsWith("~/")) return path.join(HOME, rawPath.slice(2));
-	return path.isAbsolute(rawPath) ? rawPath : path.resolve(cwd, rawPath);
+	// Preserve `..` segments after symlinks for left-to-right resolution instead of path.join()/resolve().
+	if (rawPath.startsWith("~/")) return `${HOME.replace(/[\\/]+$/, "")}${path.sep}${rawPath.slice(2)}`;
+	if (path.isAbsolute(rawPath)) return rawPath;
+	return `${cwd.replace(/[\\/]+$/, "")}${path.sep}${rawPath}`;
 }
 
 function isUnderPath(candidate: string, prefix: string): boolean {
-	return candidate === prefix || candidate.startsWith(prefix + path.sep);
+	const left = normalizeForCompare(candidate);
+	const right = normalizeForCompare(prefix);
+	const prefixWithSep = right.endsWith(path.sep) ? right : right + path.sep;
+	return left === right || left.startsWith(prefixWithSep);
 }
+
+function isProtectedProfilePath(candidate: string): boolean {
+	const dir = path.dirname(candidate);
+	const base = path.basename(candidate).toLowerCase();
+	const normConfig = normalizeForCompare(CONFIG_DIR);
+	if (normalizeForCompare(dir) === normConfig && base.startsWith("dot.") && base.endsWith(".yaml")) {
+		return true;
+	}
+	if (normalizeForCompare(dir) === normalizeForCompare(GIT_CONFIG_DIR) && base.startsWith("config.")) {
+		return true;
+	}
+	const normCandidate = normalizeForCompare(candidate);
+	const configPrefix = normConfig.endsWith(path.sep) ? normConfig : normConfig + path.sep;
+	if (normCandidate.startsWith(configPrefix)) {
+		const firstSegment = normCandidate.slice(configPrefix.length).split(/[\\/]+/)[0]?.toLowerCase() ?? "";
+		if (firstSegment.startsWith("gws-")) {
+			return true;
+		}
+	}
+	return false;
+}
+
+const SEARCH_TOOLS = new Set(["grep", "find", "ls"]);
+const WRITE_TOOLS = new Set(["write", "edit"]);
+const GUARDED_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls"]);
 
 function checkBlockedPath(rawPath: string, cwd: string, toolName: string): string | null {
 	if (rawPath.includes("\0")) return "Path contains NUL byte";
 	const expanded = expandInputPath(rawPath, cwd);
-	const resolved = resolveWithSymlinks(expanded);
+	const { resolved, limitExceeded } = resolveWithSymlinks(expanded);
+	if (limitExceeded) {
+		return `Symlink resolution exceeded hop limit (${MAX_SYMLINK_HOPS}): ${rawPath}`;
+	}
 	const candidates = resolved === path.resolve(expanded) ? [resolved] : [path.resolve(expanded), resolved];
+	const isSearch = SEARCH_TOOLS.has(toolName);
+	const isWrite = WRITE_TOOLS.has(toolName);
 
 	for (const candidate of candidates) {
 		for (const denied of HOME_DENY_PREFIXES) {
 			if (isUnderPath(candidate, denied)) {
 				return `Protected credential or private path: ${rawPath}`;
+			}
+			if (isSearch && isUnderPath(denied, candidate)) {
+				return `Search path would traverse protected credential directory: ${rawPath}`;
+			}
+		}
+
+		if (isProtectedProfilePath(candidate)) {
+			return `Protected local profile path: ${rawPath}`;
+		}
+		if (isSearch && (isUnderPath(CONFIG_DIR, candidate) || isUnderPath(GIT_CONFIG_DIR, candidate))) {
+			return `Search path would traverse protected config directory: ${rawPath}`;
+		}
+
+		if (isWrite) {
+			for (const denied of WRITE_ONLY_HOME_DENY_PREFIXES) {
+				if (isUnderPath(candidate, denied)) {
+					return `Protected harness config/extension path (read-only): ${rawPath}`;
+				}
 			}
 		}
 
@@ -175,8 +286,8 @@ function checkBlockedPath(rawPath: string, cwd: string, toolName: string): strin
 			return `Protected key/certificate file (${ext})`;
 		}
 
-		if (toolName === "write" || toolName === "edit") {
-			const segments = candidate.split(path.sep);
+		if (isWrite) {
+			const segments = candidate.split(path.sep).map((segment) => (CASE_INSENSITIVE ? segment.toLowerCase() : segment));
 			if (segments.includes(".git")) {
 				return "Direct writes inside .git/ are blocked; use git commands instead";
 			}
@@ -187,12 +298,17 @@ function checkBlockedPath(rawPath: string, cwd: string, toolName: string): strin
 
 export default function (pi: ExtensionAPI) {
 	pi.on("tool_call", async (event, ctx) => {
-		if (event.toolName !== "read" && event.toolName !== "write" && event.toolName !== "edit") {
+		if (!GUARDED_TOOLS.has(event.toolName)) {
 			return undefined;
 		}
-		const rawPath = (event.input as { path?: unknown }).path;
-		if (typeof rawPath !== "string" || !rawPath.trim()) {
+		const input = event.input as { path?: unknown };
+		let rawPath: string;
+		if (SEARCH_TOOLS.has(event.toolName) && (input.path === undefined || input.path === null)) {
+			rawPath = ctx.cwd;
+		} else if (typeof input.path !== "string" || !input.path.trim()) {
 			return { block: true, reason: "Invalid empty file path" };
+		} else {
+			rawPath = input.path;
 		}
 		const reason = checkBlockedPath(rawPath, ctx.cwd, event.toolName);
 		if (reason) {

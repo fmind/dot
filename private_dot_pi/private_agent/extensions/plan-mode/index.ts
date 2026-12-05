@@ -13,8 +13,8 @@ import { Key } from "@earendil-works/pi-tui";
 import { allStepsComplete, extractTodoItems, isSafeCommand, markCompletedSteps, type TodoItem } from "./utils.ts";
 
 const PLAN_MODE_TOOLS = ["read", "bash", "grep", "find", "ls"];
+const PLAN_MODE_ALLOWED_TOOLS = new Set<string>(PLAN_MODE_TOOLS);
 const NORMAL_MODE_TOOLS = ["read", "bash", "edit", "write"];
-const PLAN_MODE_DISABLED_TOOLS = new Set<string>(["edit", "write"]);
 const PLAN_MANAGED_TOOLS = new Set<string>([...PLAN_MODE_TOOLS, ...NORMAL_MODE_TOOLS]);
 
 interface PlanModeState {
@@ -78,11 +78,8 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 		return [...new Set(toolNames)];
 	}
 
-	function getPlanModeTools(activeToolNames: string[]): string[] {
-		return uniqueToolNames([
-			...activeToolNames.filter((name) => !PLAN_MODE_DISABLED_TOOLS.has(name)),
-			...PLAN_MODE_TOOLS,
-		]);
+	function getPlanModeTools(_activeToolNames: string[]): string[] {
+		return [...PLAN_MODE_TOOLS];
 	}
 
 	function getNormalModeTools(activeToolNames: string[]): string[] {
@@ -152,8 +149,15 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.on("tool_call", async (event) => {
-		if (!planModeEnabled || event.toolName !== "bash") return;
-		const command = event.input.command as string;
+		if (!planModeEnabled) return;
+		if (!PLAN_MODE_ALLOWED_TOOLS.has(event.toolName)) {
+			return {
+				block: true,
+				reason: `Plan mode: tool "${event.toolName}" is blocked during read-only planning. Use /plan to disable plan mode first.`,
+			};
+		}
+		if (event.toolName !== "bash") return;
+		const command = typeof event.input.command === "string" ? event.input.command : "";
 		if (!isSafeCommand(command)) {
 			return {
 				block: true,
@@ -311,7 +315,11 @@ After completing a step, include a [DONE:n] tag in your response.`;
 	});
 
 	pi.on("session_start", async (_event, ctx) => {
-		if (pi.getFlag("plan") === true) planModeEnabled = true;
+		const wasPlanMode = planModeEnabled;
+		planModeEnabled = false;
+		executionMode = false;
+		todoItems = [];
+		toolsBeforePlanMode = undefined;
 
 		const entries = ctx.sessionManager.getEntries();
 		const planModeEntry = entries
@@ -319,10 +327,15 @@ After completing a step, include a [DONE:n] tag in your response.`;
 			.pop() as { data?: PlanModeState } | undefined;
 
 		if (planModeEntry?.data) {
-			planModeEnabled = planModeEntry.data.enabled ?? planModeEnabled;
-			todoItems = planModeEntry.data.todos ?? todoItems;
-			executionMode = planModeEntry.data.executing ?? executionMode;
-			toolsBeforePlanMode = planModeEntry.data.toolsBeforePlanMode ?? toolsBeforePlanMode;
+			planModeEnabled = planModeEntry.data.enabled ?? false;
+			todoItems = planModeEntry.data.todos ? planModeEntry.data.todos.map((t) => ({ ...t })) : [];
+			executionMode = planModeEntry.data.executing ?? false;
+			toolsBeforePlanMode = planModeEntry.data.toolsBeforePlanMode;
+		}
+		// Explicit --plan CLI flag must win over persisted non-plan session state.
+		if (pi.getFlag("plan") === true) {
+			planModeEnabled = true;
+			executionMode = false;
 		}
 
 		const isResume = planModeEntry !== undefined;
@@ -345,7 +358,11 @@ After completing a step, include a [DONE:n] tag in your response.`;
 			markCompletedSteps(messages.map(getTextContent).join("\n"), todoItems);
 		}
 
-		if (planModeEnabled) enablePlanModeTools();
+		if (planModeEnabled) {
+			enablePlanModeTools();
+		} else if (wasPlanMode) {
+			restoreNormalModeTools();
+		}
 		updateStatus(ctx);
 	});
 }

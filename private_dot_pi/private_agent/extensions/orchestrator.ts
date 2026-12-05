@@ -37,11 +37,15 @@ interface OrchestratorState {
 
 type OrchestratorRequest = ModelRouteRequest<OrchestratorState>;
 
+function isPhysicalModel(model: Model<any>): boolean {
+	return model.provider !== "router" && !(model as { virtual?: boolean; isVirtual?: boolean }).virtual && !(model as { isVirtual?: boolean }).isVirtual;
+}
+
 function pickFirstAvailable(
 	ctx: ExtensionContext,
 	candidates: ReadonlyArray<readonly [string, string]>,
 ): Model<any> | undefined {
-	const available = ctx.modelRegistry.getAvailable();
+	const available = ctx.modelRegistry.getAvailable().filter(isPhysicalModel);
 	for (const [provider, id] of candidates) {
 		const hit = available.find((m) => m.provider === provider && m.id === id);
 		if (hit) return hit;
@@ -98,7 +102,7 @@ export default function (pi: ExtensionAPI) {
 
 			const state = request.state;
 			if (!state) {
-				const planner = pickFirstAvailable(ctx, PLANNER_CANDIDATES) ?? executor;
+				const planner = pickFirstAvailable(ctx, PLANNER_CANDIDATES);
 				if (!planner) return routeWith(undefined, request.thinkingLevel);
 				return routeWith(planner, request.thinkingLevel, {
 					phase: "planning",
@@ -115,11 +119,17 @@ export default function (pi: ExtensionAPI) {
 				});
 			}
 
-			const sticky =
-				ctx.modelRegistry.find(state.provider, state.modelId) ??
-				(state.phase === "execution" ? executor : pickFirstAvailable(ctx, PLANNER_CANDIDATES));
+			const available = ctx.modelRegistry.getAvailable().filter(isPhysicalModel);
+			const sticky = available.find((m) => m.provider === state.provider && m.id === state.modelId);
 			const level = state.phase === "execution" ? executorThinking(request.thinkingLevel) : request.thinkingLevel;
-			return routeWith(sticky, level);
+			if (sticky) return routeWith(sticky, level);
+			const fallback = state.phase === "execution" ? executor : pickFirstAvailable(ctx, PLANNER_CANDIDATES);
+			if (!fallback) return routeWith(undefined, level);
+			return routeWith(fallback, level, {
+				phase: state.phase,
+				provider: fallback.provider,
+				modelId: fallback.id,
+			});
 		},
 	});
 }

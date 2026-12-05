@@ -2,91 +2,116 @@
  * Pure utility functions for Pi plan mode.
  */
 
-const DESTRUCTIVE_PATTERNS = [
-	/\brm\b/i,
-	/\brmdir\b/i,
-	/\bmv\b/i,
-	/\bcp\b/i,
-	/\bmkdir\b/i,
-	/\btouch\b/i,
-	/\bchmod\b/i,
-	/\bchown\b/i,
-	/\bchgrp\b/i,
-	/\bln\b/i,
-	/\btee\b/i,
-	/\btruncate\b/i,
-	/\bdd\b/i,
-	/\bshred\b/i,
-	/(^|[^<])>(?!>)/,
-	/>>/,
-	/\bnpm\s+(install|uninstall|update|ci|link|publish)/i,
-	/\byarn\s+(add|remove|install|publish)/i,
-	/\bpnpm\s+(add|remove|install|publish)/i,
-	/\bpip\s+(install|uninstall)/i,
-	/\buv\s+(add|remove|sync|pip\s+install)/i,
-	/\bapt(-get)?\s+(install|remove|purge|update|upgrade)/i,
-	/\bbrew\s+(install|uninstall|upgrade)/i,
-	/\bgit\s+(add|commit|push|pull|merge|rebase|reset|checkout|branch\s+-[dD]|stash|cherry-pick|revert|tag|init|clone)/i,
-	/\bsudo\b/i,
-	/\bsu\b/i,
-	/\bkill\b/i,
-	/\bpkill\b/i,
-	/\bkillall\b/i,
-	/\breboot\b/i,
-	/\bshutdown\b/i,
-	/\bsystemctl\s+(start|stop|restart|enable|disable)/i,
-	/\bservice\s+\S+\s+(start|stop|restart)/i,
-	/\b(vim?|nvim|nano|emacs|code|subl)\b/i,
-];
+// Fail-closed shell metacharacter filter & argv tokenizer for read-only plan mode.
+// Native read/grep/find/ls tools cover file inspection, so bash only allows non-writing commands.
+const SHELL_META_RE = /[;&|`$<>()\\{}~!\n\r]/;
 
-const SAFE_PATTERNS = [
-	/^\s*cat\b/,
-	/^\s*head\b/,
-	/^\s*tail\b/,
-	/^\s*less\b/,
-	/^\s*more\b/,
-	/^\s*grep\b/,
-	/^\s*find\b/,
-	/^\s*ls\b/,
-	/^\s*lsd\b/,
-	/^\s*pwd\b/,
-	/^\s*echo\b/,
-	/^\s*printf\b/,
-	/^\s*wc\b/,
-	/^\s*sort\b/,
-	/^\s*uniq\b/,
-	/^\s*diff\b/,
-	/^\s*file\b/,
-	/^\s*stat\b/,
-	/^\s*du\b/,
-	/^\s*df\b/,
-	/^\s*tree\b/,
-	/^\s*which\b/,
-	/^\s*whereis\b/,
-	/^\s*type\b/,
-	/^\s*uname\b/,
-	/^\s*whoami\b/,
-	/^\s*id\b/,
-	/^\s*date\b/,
-	/^\s*uptime\b/,
-	/^\s*ps\b/,
-	/^\s*git\s+(status|log|diff|show|branch|remote|config\s+--get)/i,
-	/^\s*git\s+ls-/i,
-	/^\s*gh\s+(pr|issue|repo|run)\s+(list|view|status|checks|diff)/i,
-	/^\s*npm\s+(list|ls|view|info|search|outdated|audit)/i,
-	/^\s*jq\b/,
-	/^\s*yq\b/,
-	/^\s*sed\s+-n/i,
-	/^\s*awk\b/,
-	/^\s*rg\b/,
-	/^\s*fd\b/,
-	/^\s*bat\b/,
-];
+function tokenizeSimpleCommand(command: string): string[] | null {
+	const tokens: string[] = [];
+	let current = "";
+	let quote: "'" | '"' | null = null;
+	let inToken = false;
+	for (let i = 0; i < command.length; i++) {
+		const ch = command[i]!;
+		if (quote) {
+			if (ch === quote) {
+				quote = null;
+			} else {
+				current += ch;
+			}
+			continue;
+		}
+		if (ch === "'" || ch === '"') {
+			quote = ch;
+			inToken = true;
+		} else if (/\s/.test(ch)) {
+			if (inToken) {
+				tokens.push(current);
+				current = "";
+				inToken = false;
+			}
+		} else {
+			current += ch;
+			inToken = true;
+		}
+	}
+	if (quote !== null) return null;
+	if (inToken) tokens.push(current);
+	return tokens;
+}
+
+const SIMPLE_READONLY_COMMANDS = new Set([
+	"cat",
+	"head",
+	"tail",
+	"grep",
+	"ls",
+	"lsd",
+	"pwd",
+	"echo",
+	"printf",
+	"wc",
+	"diff",
+	"file",
+	"stat",
+	"du",
+	"df",
+	"which",
+	"whereis",
+	"type",
+	"uname",
+	"whoami",
+	"id",
+	"date",
+	"uptime",
+	"ps",
+	"jq",
+]);
+
+const GIT_READONLY_SUBCOMMANDS = new Set(["status", "log", "diff", "show", "ls-files", "ls-tree"]);
+const GIT_BRANCH_READONLY_FLAGS = new Set(["-a", "--all", "-r", "--remotes", "-v", "-vv", "--list", "--show-current"]);
+const GH_READONLY_NOUNS = new Set(["pr", "issue", "repo", "run"]);
+const GH_READONLY_VERBS = new Set(["list", "view", "status", "checks", "diff"]);
+const NPM_READONLY_VERBS = new Set(["list", "ls", "view", "info", "search", "outdated"]);
 
 export function isSafeCommand(command: string): boolean {
-	const isDestructive = DESTRUCTIVE_PATTERNS.some((p) => p.test(command));
-	const isSafe = SAFE_PATTERNS.some((p) => p.test(command));
-	return !isDestructive && isSafe;
+	const trimmed = command.trim();
+	if (!trimmed || SHELL_META_RE.test(trimmed)) return false;
+	const tokens = tokenizeSimpleCommand(trimmed);
+	if (!tokens || tokens.length === 0) return false;
+	const [cmd, ...args] = tokens;
+	if (!cmd) return false;
+
+	if (SIMPLE_READONLY_COMMANDS.has(cmd)) return true;
+	if (cmd === "rg") {
+		return !args.some((arg) => arg === "--pre" || arg.startsWith("--pre=") || arg === "--pre-glob" || arg.startsWith("--pre-glob="));
+	}
+	if (cmd === "git") {
+		const sub = args[0]?.toLowerCase();
+		if (!sub || sub.startsWith("-")) return false;
+		const hasUnsafeGitFlag = args.slice(1).some((arg) => {
+			const lower = arg.toLowerCase();
+			return lower === "--output" || lower.startsWith("--output=") || lower === "--ext-diff" || lower === "--textconv";
+		});
+		if (hasUnsafeGitFlag) return false;
+		if (GIT_READONLY_SUBCOMMANDS.has(sub)) return true;
+		if (sub === "remote") return args.length === 1 || (args.length === 2 && (args[1] === "-v" || args[1] === "--verbose"));
+		if (sub === "config") return args[1] === "--get" && args.length >= 3;
+		if (sub === "branch") return args.slice(1).every((arg) => GIT_BRANCH_READONLY_FLAGS.has(arg));
+		return false;
+	}
+	if (cmd === "gh") {
+		const noun = args[0]?.toLowerCase();
+		const verb = args[1]?.toLowerCase();
+		return Boolean(noun && verb && GH_READONLY_NOUNS.has(noun) && GH_READONLY_VERBS.has(verb));
+	}
+	if (cmd === "npm") {
+		const verb = args[0]?.toLowerCase();
+		if (!verb) return false;
+		if (NPM_READONLY_VERBS.has(verb)) return true;
+		return verb === "audit" && !args.slice(1).some((arg) => arg.toLowerCase() === "fix");
+	}
+	return false;
 }
 
 export interface TodoItem {

@@ -3,6 +3,7 @@
  */
 
 import * as os from "node:os";
+import * as path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
 import { formatReadLineRange, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
@@ -146,7 +147,7 @@ export function formatToolCall(
 ): string {
 	const shortenPath = (p: string) => {
 		const home = os.homedir();
-		return p.startsWith(home) ? `~${p.slice(home.length)}` : p;
+		return p === home || p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p;
 	};
 
 	switch (toolName) {
@@ -186,7 +187,7 @@ export function formatToolCall(
 				themeFg("dim", ` in ${shortenPath((args.path || ".") as string)}`)
 			);
 		default: {
-			const argsStr = JSON.stringify(args);
+			const argsStr = JSON.stringify(args) ?? "";
 			const preview = argsStr.length > 50 ? `${argsStr.slice(0, 50)}...` : argsStr;
 			return themeFg("accent", toolName) + themeFg("dim", ` ${preview}`);
 		}

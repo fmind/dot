@@ -143,6 +143,14 @@ def test_narrow_display_keeps_activity_and_drops_optional_details() -> None:
     assert "Flash" not in text
 
 
+def test_error_state_renders_red_alert_icon_and_title_glyph() -> None:
+    payload = state()
+    payload["agent_state"] = "error"
+    colored = render(payload, "statusline", color=True)
+    assert "\x1b[1;31m\uf06a error\x1b[0m" in colored
+    assert render(payload, "title").startswith("✖ ")
+
+
 def test_wide_display_preserves_full_labels_and_additional_state() -> None:
     payload = state()
     payload.update(

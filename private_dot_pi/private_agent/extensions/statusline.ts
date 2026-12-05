@@ -105,6 +105,18 @@ function fitSegments(segments: Segment[], width: number): Segment[] {
 	return list;
 }
 
+function latestRoutedModel(ctx: ExtensionContext): string | undefined {
+	const branch = ctx.sessionManager.getBranch();
+	for (let i = branch.length - 1; i >= 0; i--) {
+		const entry = branch[i];
+		if (entry?.type === "message" && entry.message.role === "assistant") {
+			const msg = entry.message as AssistantMessage;
+			if (msg.model) return clean(msg.model, 40);
+		}
+	}
+	return undefined;
+}
+
 function formatSessionUsage(ctx: ExtensionContext): string | undefined {
 	let input = 0;
 	let output = 0;
@@ -112,9 +124,11 @@ function formatSessionUsage(ctx: ExtensionContext): string | undefined {
 	for (const entry of ctx.sessionManager.getBranch()) {
 		if (entry.type === "message" && entry.message.role === "assistant") {
 			const msg = entry.message as AssistantMessage;
-			input += msg.usage.input;
-			output += msg.usage.output;
-			cost += msg.usage.cost.total;
+			if (msg.usage) {
+				input += msg.usage.input ?? 0;
+				output += msg.usage.output ?? 0;
+				cost += msg.usage.cost?.total ?? 0;
+			}
 		} else if (entry.type === "usage") {
 			const usageEntry = entry as { usage?: { input?: number; output?: number; cost?: { total?: number } } };
 			input += usageEntry.usage?.input ?? 0;
@@ -233,8 +247,10 @@ export default function (pi: ExtensionAPI) {
 
 					const modelName = clean(ctx.model?.id, 40);
 					if (modelName) {
+						const routed = ctx.model?.provider === "router" ? latestRoutedModel(ctx) : undefined;
+						const label = routed && routed !== modelName ? `${modelName} → ${routed}` : modelName;
 						segments.push({
-							text: `${ICONS.model} ${modelName}`,
+							text: `${ICONS.model} ${label}`,
 							shade: "35",
 							priority: 3,
 						});

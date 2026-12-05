@@ -23,6 +23,7 @@
   "connectors": false,
   "contextManagementTools": true,
   "continueOnAutoMode": true,
+  "copyOnCodeBlockClick": true,
   "customAgents": {
     "defaultLocalOnly": true
   },
@@ -37,9 +38,12 @@
   },
   "experimental": true,
   "footer": {
+    "showCiStatus": true,
     "showContextWindow": true,
     "showModelEffort": true,
-    "showQuota": true
+    "showQuota": true,
+    "showSandbox": true,
+    "showSchedules": true
   },
   "ide": {
     "autoConnect": false
@@ -53,6 +57,7 @@
   "remoteSessions": false,
   "respectGitignore": true,
   "scrollbar": false,
+  "sessionDirectoryTool": true,
   "showToolDurations": true,
   "sidebar": {
     "enabled": false
