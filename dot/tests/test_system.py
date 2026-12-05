@@ -598,3 +598,40 @@ def test_doctor_quiet_and_headroom_modes(tmp_path: Path, monkeypatch: pytest.Mon
     assert "FAIL headroom:" in res_fail.stdout
     bad = CliRunner().invoke(app, ["doctor", "--headroom", "--fix"])
     assert bad.exit_code == 2
+
+
+def test_doctor_quiet_reports_warn_and_retries_transient_tool_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _setup_healthy_agents(tmp_path)
+    monkeypatch.setattr(system_module, "DOCTOR_SECRETS", ())
+    monkeypatch.setattr(system_module, "DOCTOR_TOOLS", ("agy", "broken"))
+    attempts = {"agy": 0}
+
+    def flaky_run(cmd: list[str], *_a: object) -> CommandResult:
+        name = Path(cmd[0]).name
+        if name == "agy":
+            attempts["agy"] += 1
+            if attempts["agy"] == 1:
+                raise CommandTimeoutError("slow start")
+            return CommandResult("1.5.24\n", "", 0)
+        return CommandResult("", "boom detail\n", 2)
+
+    st = make_state(ScriptedRunner({"agy", "broken"}, run=flaky_run))
+    results = {item.name: item for item in system_module._tool_results(st)}
+    assert attempts["agy"] == 2
+    assert results["agy"].status == "pass"
+    assert results["broken"].status == "fail"
+    assert "exit 2: boom detail" in results["broken"].details
+
+    # Warn-only doctor -q reports WARN instead of PASS.
+    monkeypatch.setattr(system_module, "DOCTOR_TOOLS", ("agy",))
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: SimpleNamespace(free=15 * 1024**3))
+    monkeypatch.setattr(
+        "fmind_dot.state.State",
+        lambda **_kw: State(runner=ScriptedRunner({"agy"}, run=lambda *_a: CommandResult("1.5.24\n", "", 0))),
+    )
+    res_warn = CliRunner().invoke(app, ["doctor", "-q"])
+    assert res_warn.exit_code == 0
+    assert "WARN doctor:" in res_warn.stdout

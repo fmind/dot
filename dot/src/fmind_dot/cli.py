@@ -220,10 +220,10 @@ def _register_status(commands: Parser) -> None:
 def _register_trust(commands: Parser) -> None:
     t = commands.command(
         "trust",
-        "Pre-accept folder trust in agy and add trusted repositories to agy Remote Control projects",
+        "Pre-accept folder trust in agy, copilot, and pi and add trusted repositories to agy Remote Control projects",
         _lazy("trust", "_trust"),
         epilog=(
-            "Mutating (updates local Antigravity settings). The target 'all' covers trust.github_owners repositories under pull.directories.\n\n"
+            "Mutating (updates local Antigravity, Copilot, and Pi trust settings). The target 'all' covers trust.github_owners repositories under pull.directories.\n\n"
             "Examples: dot trust . · dot trust all"
         ),
     )

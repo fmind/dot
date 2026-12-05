@@ -498,7 +498,7 @@ def _validate_hook_tokens(tokens: list[str], uid: int) -> bool:
     if head_name == "uv":
         return _validate_uv_hook(tokens[idx:], uid)
     is_interp = bool(_HOOK_INTERPRETER_RE.fullmatch(head_name))
-    is_python = head_name == "python" or head_name.startswith("python3")
+    is_python = head_name.startswith("python")
     return _validate_hook_args(tokens[idx + 1 :], is_interp=is_interp, is_python=is_python, uid=uid)
 
 

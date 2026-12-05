@@ -154,7 +154,7 @@ def retire_installs(lock: Path, installs: Path) -> list[Path]:
         for e in entries:
             if isinstance(ver := e.get("version"), str):
                 for bk in (k for k in _GRAPH_FILES if k in e):
-                    active.setdefault(Path(e[bk]["path"]).parts[1], set()).add((ver, bk, e[bk]["digest"]))
+                    active.setdefault(Path(e[bk]["path"]).parts[-2], set()).add((ver, bk, e[bk]["digest"]))
     retired: list[Path] = []
     for slug, allowed in sorted(active.items()):
         if not (tool_dir := installs / slug).is_symlink() and tool_dir.is_dir():

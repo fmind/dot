@@ -321,7 +321,12 @@ def duplicate_subagents(project: Path, entries: list[ContextEntry]) -> list[dict
     manifest_dirs = project_agents_manifest_dirs(project)
     global_lowers = {entry.name.lower() for entry in entries if entry.kind == "subagent" and entry.scope == "global"}
     if global_lowers:
-        for host_dir in (project / ".agents/agents", project / ".github/agents", *manifest_dirs):
+        for host_dir in (
+            project / ".agents/agents",
+            project / ".github/agents",
+            project / ".pi/agents",
+            *manifest_dirs,
+        ):
             for path in walk_catalog(host_dir, "host agent", skip_underscore=False, include_hidden=True):
                 if path.suffix.lower() != ".md":
                     continue

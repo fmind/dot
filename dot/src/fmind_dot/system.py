@@ -28,13 +28,13 @@ from fmind_dot.auth_probes import (
 )
 from fmind_dot.config import expand_path, policy
 from fmind_dot.errors import CommandTimeoutError, DotError, UsageError
-from fmind_dot.process import CommandResult, run_parallel
+from fmind_dot.process import CommandResult, diagnostic_line, run_parallel
 from fmind_dot.reporting import diagnostic_report, status_line, style, use_color, write_json, write_table
 from fmind_dot.state import State
 
 _GIB = 1024**3
 _DISK_FAIL_GIB, _DISK_WARN_GIB, _MEMORY_FAIL_GIB = 10, 20, 1
-_PROBE_CONCURRENCY = 8
+_PROBE_CONCURRENCY = 4
 _SIGNING_PRIVATE_KEY, _SIGNING_PUBLIC_KEY = "~/.ssh/id_ed25519_signing", "~/.ssh/id_ed25519_signing.pub"
 DOCTOR_SECRETS = ("~/.config/chezmoi/key.txt", _SIGNING_PRIVATE_KEY)
 _OPTIONAL_SECRETS = ("~/.private.fish", "~/.pi/agent/auth.json", "~/.pi/agent/mcp-auth.json")
@@ -110,26 +110,60 @@ def _secret_results(*, fix: bool) -> list[CheckResult]:
     return results
 
 
-def _probe(state: State, args: Sequence[str]) -> CommandResult | str:
+def _probe(state: State, args: Sequence[str], *, timeout: float = PROBE_TIMEOUT_SECONDS) -> CommandResult | str:
     try:
-        return state.runner.run(list(args), timeout=PROBE_TIMEOUT_SECONDS, check=False)
+        return state.runner.run(list(args), timeout=timeout, check=False)
     except CommandTimeoutError:
-        return "timed out"
+        return f"timed out ({timeout:g}s)"
     except DotError, OSError:
         return "failed"
 
 
-def _tool_results(state: State) -> list[CheckResult]:
-    def check(tool: str) -> CheckResult:
-        if (path := state.runner.which(tool)) is None:
-            return CheckResult(tool, "fail", "command not found", condition="missing")
-        if isinstance(res := _probe(state, [str(path), "--version"]), str):
-            return CheckResult(tool, "fail", f"capability probe {res}", str(path), "broken")
-        ok = res.returncode == 0
-        status, cond, word = ("pass", "healthy", "passed") if ok else ("fail", "broken", "failed")
-        return CheckResult(tool, status, f"capability probe {word}", str(path), cond)
+def _mise_bin_path(state: State) -> tuple[Path | None, str | None]:
+    if (mise := state.runner.which("mise")) is None:
+        return None, None
+    res = _probe(state, [str(mise), "bin-paths"], timeout=15.0)
+    if isinstance(res, str) or res.returncode != 0:
+        return mise, None
+    dirs = [d for line in res.stdout.splitlines() if (d := line.strip())]
+    if dirs and all(Path(d).is_absolute() for d in dirs):
+        return mise, os.pathsep.join(dirs)
+    return mise, None
 
-    return run_parallel(state.runner, check, DOCTOR_TOOLS, _PROBE_CONCURRENCY)
+
+def _resolve_tool_path(state: State, tool: str, mise: Path | None, mise_bin_path: str | None) -> Path | None:
+    if (path := state.runner.which(tool)) is None:
+        return None
+    if tool != "mise" and mise is not None and mise_bin_path is not None:
+        try:
+            if path.resolve() == mise.resolve() and (direct := shutil.which(tool, path=mise_bin_path)):
+                return Path(direct)
+        except OSError:
+            pass
+    return path
+
+
+def _tool_results(state: State) -> list[CheckResult]:
+    mise, mise_bin_path = _mise_bin_path(state)
+
+    def check(tool: str) -> CheckResult:
+        if (path := _resolve_tool_path(state, tool, mise, mise_bin_path)) is None:
+            return CheckResult(tool, "fail", "command not found", condition="missing")
+        res = _probe(state, [str(path), "--version"])
+        if isinstance(res, str):
+            return CheckResult(tool, "fail", f"capability probe {res}", str(path), "broken")
+        if res.returncode == 0:
+            return CheckResult(tool, "pass", "capability probe passed", str(path), "healthy")
+        detail = diagnostic_line(res.stderr or res.stdout)
+        suffix = f" (exit {res.returncode}: {detail})" if detail else f" (exit {res.returncode})"
+        return CheckResult(tool, "fail", f"capability probe failed{suffix}", str(path), "broken")
+
+    results = run_parallel(state.runner, check, DOCTOR_TOOLS, _PROBE_CONCURRENCY)
+    # Retry timed-out capability probes once serially to absorb transient CPU contention.
+    for idx, item in enumerate(results):
+        if item.status == "fail" and item.details.startswith("capability probe timed out"):
+            results[idx] = check(item.name)
+    return results
 
 
 def _auth_results(state: State) -> list[CheckResult]:
@@ -223,10 +257,7 @@ def _inspect_agent(name: str) -> CheckResult:
         return CheckResult(name, "fail", msg, condition="broken")
     if name == "agy" and (isolation_issues := inspect_agy_isolation(shared)):
         return CheckResult(name, "warn", "; ".join(isolation_issues), condition="insecure")
-    summary = (
-        "persona, skills, and reviewers configured" if name in _AGENT_REVIEWERS else "persona and skills configured"
-    )
-    return CheckResult(name, "pass", summary, condition="healthy")
+    return CheckResult(name, "pass", "persona, skills, and reviewers configured", condition="healthy")
 
 
 _VM_STAT_PAGE_SIZE_RE = re.compile(r"page size of (\d+) bytes")
@@ -254,7 +285,14 @@ def available_memory_bytes(meminfo: Path | None = None) -> int | None:
     if meminfo is None:
         if sys.platform == "darwin":
             try:
-                res = subprocess.run(["/usr/bin/vm_stat"], capture_output=True, text=True, check=False, timeout=5)
+                res = subprocess.run(
+                    ["/usr/bin/vm_stat"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=5,
+                )
             except OSError, subprocess.SubprocessError:
                 return None
             return _parse_vm_stat_bytes(res.stdout) if res.returncode == 0 else None
@@ -274,7 +312,7 @@ def available_memory_bytes(meminfo: Path | None = None) -> int | None:
         return None
 
 
-def headroom_results(paths: list[Path] | None = None, *, memory: int | None = None) -> list[CheckResult]:
+def _disk_results(paths: list[Path] | None = None) -> list[CheckResult]:
     tmpdir = os.environ.get("TMPDIR")
     # Inspect /var/tmp disk headroom (read-only statvfs; never creates files there).
     candidates = paths or [Path.cwd(), Path.home(), Path("/var/tmp"), *([Path(tmpdir)] if tmpdir else [])]  # noqa: S108
@@ -295,6 +333,11 @@ def headroom_results(paths: list[Path] | None = None, *, memory: int | None = No
             results.append(CheckResult("disk", status, f"{free:.1f} GiB free", ", ".join(members)))
         except OSError as error:
             results.append(CheckResult("disk", "warn", f"disk usage unavailable: {error}", ", ".join(members)))
+    return results
+
+
+def headroom_results(paths: list[Path] | None = None, *, memory: int | None = None) -> list[CheckResult]:
+    results = _disk_results(paths)
     avail = available_memory_bytes() if memory is None else memory
     if avail is None:
         return [*results, CheckResult("memory", "warn", "available memory unknown on this platform")]
@@ -306,11 +349,7 @@ def headroom_results(paths: list[Path] | None = None, *, memory: int | None = No
 def run_doctor(state: State, *, fix: bool, deep: bool = False) -> list[CheckResult]:
     names = list(_AGENT_HOSTS)
     remedy = "free disk space or verify with `dot doctor --headroom`"
-    disk = [
-        r if r.status == "pass" else replace(r, details=f"{r.details}; {remedy}")
-        for r in headroom_results(memory=0)
-        if r.name == "disk"
-    ]
+    disk = [r if r.status == "pass" else replace(r, details=f"{r.details}; {remedy}") for r in _disk_results()]
     tasks: list[tuple[str, Callable[[], list[CheckResult]]]] = [
         ("docker", lambda: _docker_results(state)),
         ("tools", lambda: _tool_results(state)),
@@ -391,7 +430,7 @@ def _write_workstation_text(state: State, results: Sequence[CheckResult], *, qui
             clip=True,
         )
     if quiet:
-        verdict = "FAIL" if any(i.status == "fail" for i in results) else "PASS"
+        verdict = next((s.upper() for s in ("fail", "warn") if any(i.status == s for i in results)), "PASS")
         labels = (("fail", "failed"), ("warn", "warned"), ("pass", "passed"), ("skip", "skipped"))
         counts = ((sum(1 for i in results if i.status == s), lbl) for s, lbl in labels)
         badge = style(verdict, verdict.lower(), enabled=use_color(state.stdout, no_color=state.no_color))

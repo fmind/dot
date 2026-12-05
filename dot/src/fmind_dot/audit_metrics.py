@@ -152,7 +152,7 @@ def _read_bounded_utf8(path: Path) -> str | None:
         return None
 
 
-def _git_visible_files(repo: Path) -> frozenset[str] | None:
+def _git_visible_files(repo: Path, *, runner: Runner | None = None) -> frozenset[str] | None:
     """Return POSIX relative paths of tracked and non-ignored untracked files, or None on fallback."""
     if not (repo / ".git").exists(follow_symlinks=False):
         return None
@@ -161,7 +161,7 @@ def _git_visible_files(repo: Path) -> frozenset[str] | None:
         env = {"LC_ALL": "C"}
         if resolved.parent != resolved:
             env["GIT_CEILING_DIRECTORIES"] = str(resolved.parent)
-        res = Runner().run(
+        res = (runner or Runner()).run(
             ["git", "-C", str(resolved), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
             env=env,
             timeout=_GIT_TIMEOUT_SECONDS,
@@ -436,9 +436,10 @@ def scan_repo_smells(
     subagent_warn_tokens: int,
     bullet_warn_words: int,
     file_warn_lines: int,
+    runner: Runner | None = None,
 ) -> SmellScan:
     """Collect non-blocking complexity metrics and agent/source smell candidates."""
-    visible_files = _git_visible_files(repo)
+    visible_files = _git_visible_files(repo, runner=runner)
     skills, max_sk_tok, max_sk_path, over_skills, bullets = _scan_skills(
         repo,
         skill_warn_tokens=skill_warn_tokens,

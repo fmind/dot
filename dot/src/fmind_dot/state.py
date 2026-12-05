@@ -16,7 +16,7 @@ from fmind_dot.process import CommandResult, Runner
 
 @dataclass
 class State:
-    """Lazily load configuration so diagnostic/config commands work cleanly."""
+    """Lazily load configuration so --help and --headroom commands work without dot.yaml."""
 
     config_argument: Path | None = None
     no_color: bool = False

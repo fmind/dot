@@ -91,7 +91,7 @@ def test_fish_aliases_load_without_errors() -> None:
         (
             "source dot_config/fish/conf.d/aliases.fish; or exit 1; "
             "for name in a b c d e f g h i j k l m n o p q r s t u v w x y "
-            "ac ahh ahl ahm ahx ai anh anl anm anx ap av avs avu bfs bfw gl hd hh hp hs la ll lt mr pic pipr pir uf ur ux vd vi; "
+            "ac ahh ahl ahm ahx ai anh anl anm anx ao ap ar au av avs avu bfs bfw gl ha hc hd hh hl hp hs ic ipr ir la ll lt mr pic pipr pir uf ur ux vd vi wa wd wk; "
             "abbr --query $name; or echo missing $name >&2; end; "
             "for name in ss z; "
             "abbr --query $name; and echo unexpected $name >&2; end; "
@@ -600,6 +600,8 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
         'printf "GIT_TERMINAL_PROMPT=%s\\n" "${GIT_TERMINAL_PROMPT:-unset}"\n'
         'printf "GH_PROMPT_DISABLED=%s\\n" "${GH_PROMPT_DISABLED:-unset}"\n'
         'printf "CLOUDSDK_CORE_DISABLE_PROMPTS=%s\\n" "${CLOUDSDK_CORE_DISABLE_PROMPTS:-unset}"\n'
+        'printf "COPILOT_DISABLE_LOGIN_SHELL_ENV=%s\\n" "${COPILOT_DISABLE_LOGIN_SHELL_ENV:-unset}"\n'
+        'printf "COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=%s\\n" "${COPILOT_DISABLE_DESKTOP_NOTIFICATIONS:-unset}"\n'
         'printf "ARGS=%s\\n" "$*"\n',
         encoding="utf-8",
     )
@@ -608,6 +610,7 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
         f'set -gx PATH "{installs}" "{other}" "{shims}" /usr/bin /bin; '
         "set -gx MISE_SHELL fish; "
         "set -gx __MISE_DIFF eJyr; "
+        "set -p fish_function_path dot_config/fish/functions; "
         f"source dot_config/fish/functions/{wrapper}.fish; "
         f"{wrapper} --version; "
         'printf "AFTER_PATH=%s\\n" (string join : -- $PATH); '
@@ -631,9 +634,42 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
     assert lines["GIT_TERMINAL_PROMPT"] == "0"
     assert lines["GH_PROMPT_DISABLED"] == "1"
     assert lines["CLOUDSDK_CORE_DISABLE_PROMPTS"] == "1"
+    if wrapper == "copilot":
+        assert lines["COPILOT_DISABLE_LOGIN_SHELL_ENV"] == "1"
+        assert lines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] == "unset"
     assert lines["ARGS"] == "--version"
     assert str(installs) in lines["AFTER_PATH"].split(":")
     assert lines["AFTER_MISE_SHELL"] == "fish"
+
+
+def test_harness_wrapper_noninteractive_continues_by_default_and_execs_when_opted_in(tmp_path: Path) -> None:
+    shims = tmp_path / ".local/share/mise/shims"
+    other = tmp_path / "other"
+    for directory in (shims, other):
+        directory.mkdir(parents=True)
+    wrapper_bin = other / "agy"
+    wrapper_bin.write_text(
+        '#!/bin/sh\nprintf "EXEC_ENV=%s\\n" "${DOT_HARNESS_EXEC:-unset}"\n',
+        encoding="utf-8",
+    )
+    wrapper_bin.chmod(0o755)
+    script = (
+        f'set -gx PATH "{other}" "{shims}" /usr/bin /bin; '
+        "set -p fish_function_path dot_config/fish/functions; "
+        "source dot_config/fish/functions/agy.fish; "
+        "agy --version; "
+        'printf "AFTER=ok\\n"\n'
+    )
+    normal = _run_fish(script, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}, timeout=10, check=True)
+    assert normal.stdout.splitlines() == ["EXEC_ENV=unset", "AFTER=ok"]
+
+    opted_in = _run_fish(
+        script,
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "DOT_HARNESS_EXEC": "1"},
+        timeout=10,
+        check=True,
+    )
+    assert opted_in.stdout.splitlines() == ["EXEC_ENV=unset"]
 
 
 def test_shell_secret_exports_are_retired() -> None:

@@ -416,7 +416,7 @@ def check_logins(
     def inspect(provider: LoginProvider) -> str:
         try:
             return "ready" if provider_ready(state, provider, reconcile=reconcile) else "login needed"
-        except DotError as error:
+        except (DotError, OSError) as error:
             return f"unknown ({error})"
 
     verdicts = run_parallel(state.runner, inspect, list(providers), max(1, len(providers)))

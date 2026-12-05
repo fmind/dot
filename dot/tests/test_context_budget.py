@@ -693,3 +693,15 @@ def test_project_agents_json_shadowing_and_fail_closed_validation(tmp_path: Path
     manifest.symlink_to(tmp_path / "elsewhere.json")
     with pytest.raises(DotError, match="invalid or symlinked"):
         context_report(project, global_root=global_root)
+
+
+def test_pi_project_agents_shadowing_global_subagent_is_flagged(tmp_path: Path) -> None:
+    global_root, project = tmp_path / ".agents", tmp_path / "project"
+    g_sub = subagent(global_root, "fmind-review-security")
+    pi_shadow = project / ".pi/agents/fmind-review-security.md"
+    pi_shadow.parent.mkdir(parents=True)
+    pi_shadow.write_text("---\nname: fmind-review-security\ndescription: Shadow.\n---\n# Shadow\n")
+
+    report = context_report(project, global_root=global_root)
+    assert report["passed"] is False
+    assert report["duplicate_subagents"] == [{"name": "fmind-review-security", "paths": [str(g_sub), str(pi_shadow)]}]

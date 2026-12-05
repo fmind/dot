@@ -112,13 +112,14 @@ def deferred_launch_interrupts() -> Generator[None]:
 
 
 @contextmanager
-def _deferred_interrupts() -> Generator[None]:
+def _deferred_interrupts() -> Generator[list[bool]]:
+    interrupted = [False]
     if threading.current_thread() is not threading.main_thread():
-        yield
+        yield interrupted
         return
-    prev = signal.signal(signal.SIGINT, lambda _s, _f: None)
+    prev = signal.signal(signal.SIGINT, lambda _s, _f: interrupted.__setitem__(0, True))
     try:
-        yield
+        yield interrupted
     finally:
         signal.signal(signal.SIGINT, prev)
 
@@ -459,7 +460,7 @@ class Runner:
         for stream in (stdout if stdout is not None else sys.stdout, err_target):
             with suppress(AttributeError, OSError, ValueError):
                 stream.flush()
-        with nullcontext() if detached else _deferred_interrupts():
+        with nullcontext([False]) if detached else _deferred_interrupts() as interrupted:
             process: subprocess.Popen[str] | None = None
             try:
                 with deferred_launch_interrupts():
@@ -483,7 +484,7 @@ class Runner:
                 if process is not None:
                     terminate_process(process, group=detached)
                 raise
-            if code == -signal.SIGINT:
+            if code == -signal.SIGINT or (interrupted[0] and code == 130):
                 raise KeyboardInterrupt
             return code
 

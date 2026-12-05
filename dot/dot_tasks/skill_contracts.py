@@ -112,15 +112,18 @@ def _guides(directory: Path) -> list[Path]:
     for path in sorted(refs.rglob("*.md")):
         if path.is_symlink() or not path.is_file() or "templates" in path.relative_to(directory).parts[:-1]:
             continue
-        hdr = (data := path.read_bytes()).split(b"\n---", 1)[0]
+        data = path.read_bytes().removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
+        hdr = data.split(b"\n---", 1)[0]
         if path.name == "GUIDE.md" or (data.startswith(b"---\n") and b"\nname:" in hdr and b"\nlicense:" not in hdr):
             guides.append(path)
     return guides
 
 
 def _bad_markers(text: str) -> bool:
-    has_start, has_end = GUIDE_START in text, GUIDE_END in text
-    return has_start != has_end or (has_start and text.index(GUIDE_START) > text.index(GUIDE_END))
+    starts, ends = text.count(GUIDE_START), text.count(GUIDE_END)
+    if starts == 0 and ends == 0:
+        return False
+    return starts != 1 or ends != 1 or text.index(GUIDE_START) > text.index(GUIDE_END)
 
 
 def _guide_entries(

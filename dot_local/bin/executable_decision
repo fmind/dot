@@ -6,11 +6,9 @@
 #   "pyyaml>=6.0.3",
 # ]
 # ///
-"""Evaluate structured decisions (yes/no, choice, rubric score) with Gemini Decision 1.
-
-Kept as a standalone locked PEP 723 script (deployed via chezmoi alongside decision.lock) so
-fmind-dot stays PyYAML-only and `decision` works after `chezmoi apply` without `mise run deploy`.
-"""
+# Kept as a standalone locked PEP 723 script (deployed via chezmoi alongside decision.lock) so
+# fmind-dot stays PyYAML-only and `decision` works after `chezmoi apply` without `mise run deploy`.
+"""Evaluate structured decisions (yes/no, choice, rubric score) with Gemini Decision 1."""
 
 from __future__ import annotations
 
@@ -19,6 +17,7 @@ import base64
 import contextlib
 import io
 import json
+import math
 import mimetypes
 import os
 import re
@@ -1118,7 +1117,7 @@ def _call_decisions_api(request: ResolvedRequest) -> dict[str, Any]:
 
 
 def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _format_answer_line(qid: str, ans: Any) -> str:

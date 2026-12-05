@@ -134,28 +134,38 @@ def _check_identity_fields(
     return findings
 
 
-def _git_config_value(runner: Runner, root: Path, key: str, *, home: Path | None = None) -> tuple[str, str | None]:
+_IDENTITY_CONFIG_KEYS = ("user.email", "user.name", "author.email", "author.name", "committer.email", "committer.name")
+_IDENTITY_CONFIG_REGEX = r"^(user|author|committer)\.(name|email)$"
+
+
+def _git_identity_config_values(
+    runner: Runner, root: Path, *, home: Path | None = None
+) -> tuple[dict[str, str], str | None]:
     env_extra = {"HOME": str(home)} if home is not None else None
     try:
-        res = _run_git(runner, root, "config", "--get", key, env_extra=env_extra)
+        res = _run_git(runner, root, "config", "--null", "--get-regexp", _IDENTITY_CONFIG_REGEX, env_extra=env_extra)
     except (DotError, OSError) as error:
-        return "", _git_error(f"config --get {key}", error.__class__.__name__)
-    if res.returncode == 0:
-        return res.stdout.strip(), None
+        return {}, _git_error("config --get-regexp", error.__class__.__name__)
     if res.returncode == 1 and not res.stderr.strip():
-        return "", None
-    return "", _git_error(f"config --get {key}", _git_detail(res))
+        return dict.fromkeys(_IDENTITY_CONFIG_KEYS, ""), None
+    if res.returncode != 0:
+        return {}, _git_error("config --get-regexp", _git_detail(res))
+    values = dict.fromkeys(_IDENTITY_CONFIG_KEYS, "")
+    for entry in res.stdout.split("\0"):
+        if not entry:
+            continue
+        key, sep, val = entry.partition("\n")
+        if sep and (low := key.lower()) in values:
+            values[low] = val.strip()
+    return values, None
 
 
 def _scan_pending_git_identity(
     runner: Runner, root: Path, token_pat: re.Pattern[str] | None, *, home: Path | None = None
 ) -> list[str]:
-    values: dict[str, str] = {}
-    for key in ("user.email", "user.name", "author.email", "author.name", "committer.email", "committer.name"):
-        val, err = _git_config_value(runner, root, key, home=home)
-        if err is not None:
-            return [err]
-        values[key] = val
+    values, err = _git_identity_config_values(runner, root, home=home)
+    if err is not None:
+        return [err]
     env_email = os.environ.get("EMAIL", "")
     author_email = os.environ.get("GIT_AUTHOR_EMAIL") or values["author.email"] or values["user.email"] or env_email
     author_name = os.environ.get("GIT_AUTHOR_NAME") or values["author.name"] or values["user.name"]

@@ -24,6 +24,7 @@ from fmind_dot.context_discovery import (
     scope_entries,
 )
 from fmind_dot.errors import DotError, UsageError
+from fmind_dot.process import Runner, run_parallel
 from fmind_dot.reporting import display_path, style, use_color, write_json, write_table
 from fmind_dot.state import State
 
@@ -273,6 +274,7 @@ def _check_smells(
     agents_tokens: int | None,
     agents_text: str | None,
     workflows: int,
+    runner: Runner | None = None,
 ) -> RepoMetrics:
     scan = scan_repo_smells(
         repo,
@@ -283,6 +285,7 @@ def _check_smells(
         subagent_warn_tokens=cfg.subagent_warn_tokens,
         bullet_warn_words=cfg.bullet_warn_words,
         file_warn_lines=cfg.file_warn_lines,
+        runner=runner,
     )
     for doc in scan.oversized_skills:
         msg = (
@@ -348,6 +351,7 @@ def audit_repository(
     display_name: str | None = None,
     global_root: Path | None = None,
     audit_config: AuditConfig | None = None,
+    runner: Runner | None = None,
 ) -> RepoAudit:
     """Inspect one repository root for agent-layer, governance, and complexity smells."""
     cfg = audit_config or AuditConfig()
@@ -366,7 +370,13 @@ def audit_repository(
     _check_mise(resolved, findings, cfg)
     workflows = _check_actions(resolved, findings, cfg, is_dot_github=is_dot_github)
     metrics = _check_smells(
-        resolved, findings, cfg, agents_tokens=agents_tokens, agents_text=agents_text, workflows=workflows
+        resolved,
+        findings,
+        cfg,
+        agents_tokens=agents_tokens,
+        agents_text=agents_text,
+        workflows=workflows,
+        runner=runner,
     )
     status: Literal["pass", "warn", "fail"] = (
         "fail" if any(f.severity == "fail" for f in findings) else ("warn" if findings else "pass")
@@ -407,13 +417,19 @@ def audit_paths(
     *,
     global_root: Path | None = None,
     audit_config: AuditConfig | None = None,
+    runner: Runner | None = None,
 ) -> dict[str, Any]:
     """Audit one or more repositories (or workspace folders of repositories)."""
-    cfg = audit_config or AuditConfig()
-    repos = [
-        audit_repository(target, display_name=label, global_root=global_root, audit_config=cfg)
-        for target, label in _expand_targets(paths)
-    ]
+    cfg, active_runner = audit_config or AuditConfig(), runner or Runner()
+    targets = _expand_targets(paths)
+    repos = run_parallel(
+        active_runner,
+        lambda pair: audit_repository(
+            pair[0], display_name=pair[1], global_root=global_root, audit_config=cfg, runner=active_runner
+        ),
+        targets,
+        4,
+    )
     return {
         "schema": "dot.audit/v2",
         "profile": cfg.profile,
@@ -488,7 +504,7 @@ def _audit(state: State, args: argparse.Namespace) -> None:
     cfg = state.config.audit
     if args.profile is not None:
         cfg = dataclasses.replace(cfg, profile=args.profile)
-    report = audit_paths(args.paths, audit_config=cfg)
+    report = audit_paths(args.paths, audit_config=cfg, runner=state.runner)
     if args.as_json:
         payload = {**report, "repos": [r for r in report["repos"] if r["findings"]]} if args.quiet else report
         write_json(state.stdout, payload)

@@ -11,7 +11,10 @@ if status is-interactive
     abbr -a anl "agy --model gemini-4-neon --effort low"
     abbr -a anm "agy --model gemini-4-neon --effort medium"
     abbr -a anx "agy --model gemini-4-neon --effort xhigh"
+    abbr -a ao "agy --model gemini-pro-orchestrator-neon"
     abbr -a ap "agy --print"
+    abbr -a ar "agy --resume"
+    abbr -a au "agy usage"
     abbr -a av agentsview
     abbr -a avs "agentsview serve"
     abbr -a avu "agentsview report usage daily"
@@ -28,12 +31,18 @@ if status is-interactive
     abbr -a gl lazygit
 
     abbr -a h dot
+    abbr -a ha "dot audit"
+    abbr -a hc "dot context"
     abbr -a hd "dot doctor"
     abbr -a hh "dot doctor --headroom"
+    abbr -a hl "dot login"
     abbr -a hp "dot pull"
     abbr -a hs "dot status --fetch --needs-attention"
 
     abbr -a i copilot
+    abbr -a ic "copilot --continue"
+    abbr -a ipr "copilot -p"
+    abbr -a ir "copilot --resume"
     abbr -a j fd
     abbr -a k duckdb
 
@@ -83,6 +92,9 @@ if status is-interactive
     abbr -a vi nvim
 
     abbr -a w zellij
+    abbr -a wa "zellij a -bc"
+    abbr -a wd "zellij d"
+    abbr -a wk "zellij k"
     abbr -a x xh
     abbr -a y yazi
     # z:zoxide is defined by zoxide init in plugins.fish.

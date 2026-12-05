@@ -556,7 +556,7 @@ def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
 def test_openspec_config_template_rules_parse_as_untruncated_strings(tmp_path: Path) -> None:
     import yaml
 
-    template = ROOT / "skills/openspec/templates/config.yaml"
+    template = ROOT / "skills/docs/references/openspec/templates/config.yaml"
     cfg = yaml.safe_load(template.read_text(encoding="utf-8"))
     assert cfg["schema"] == "spec-driven"
     assert isinstance(cfg["context"], str)

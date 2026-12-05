@@ -10,7 +10,7 @@ from pathlib import Path
 REPO_CORE_TEMPLATE = "skills/mise/templates/repo-core.toml"
 STARTER_MISE_TEMPLATES: tuple[str, ...] = (
     "skills/python/references/foundation/templates/mise.toml",
-    "skills/infra-as-code/templates/mise.toml",
+    "skills/infra/references/opentofu/templates/mise.toml",
     "skills/docs/references/site/templates/mise.toml",
 )
 SECTIONS: tuple[str, ...] = ("settings", "tools", "tasks")

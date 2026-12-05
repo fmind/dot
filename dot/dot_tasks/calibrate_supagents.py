@@ -269,7 +269,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--effort",
-        choices=("low", "medium", "high", "xhigh"),
+        choices=("low", "medium", "high", "xhigh", "max"),
         default=None,
         help=f"Reasoning effort for agy probes (default: {DEFAULT_EFFORT} unless --model includes an effort suffix).",
     )

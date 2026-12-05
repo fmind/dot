@@ -20,6 +20,16 @@ from fmind_dot.process import sigterm_as_keyboard_interrupt
 
 _SCRIPT_SRC = ROOT / "dot_local/bin/executable_decision"
 _LOCK_SRC = ROOT / "dot_local/bin/decision.lock"
+_CHECK_STAGE_DIR = ROOT / ".ty_cache/decision"
+
+
+def _stage_files(stage_dir: Path, *, include_lock: bool) -> tuple[Path, Path]:
+    stage_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    script, lock = stage_dir / "decision", stage_dir / "decision.lock"
+    write_atomic_file(script, _SCRIPT_SRC.read_bytes(), mode=0o700)
+    if include_lock:
+        write_atomic_file(lock, _LOCK_SRC.read_bytes(), mode=0o600)
+    return script, lock
 
 
 def _run(
@@ -38,19 +48,22 @@ def _run(
 
 
 def run_action(action: str) -> None:
-    """Stage executable_decision + decision.lock in a temp dir and run the requested uv/ty gate."""
+    """Stage executable_decision + decision.lock and run the requested uv/ty gate."""
+    if action == "check":
+        # Reuse one deterministic staging dir so `uv sync --script` reuses a single cached venv.
+        script, _ = _stage_files(_CHECK_STAGE_DIR, include_lock=True)
+        _run(["uv", "lock", "--check", "--no-config", "--script", str(script)])
+        _run(["uv", "sync", "--locked", "--quiet", "--no-config", "--script", str(script)])
+        py = _run(["uv", "python", "find", "--no-config", "--script", str(script)], capture=True).stdout.strip()
+        _run(["uv", "run", "--locked", "--project", "dot", "ty", "check", "--python", py, str(script)])
+        return
     with tempfile.TemporaryDirectory(prefix="dot-decision-") as raw_dir:
         tmp = Path(raw_dir)
         script, lock = tmp / "decision", tmp / "decision.lock"
         shutil.copy2(_SCRIPT_SRC, script)
-        if _LOCK_SRC.exists() or action in {"check", "audit"}:
+        if _LOCK_SRC.exists() or action == "audit":
             shutil.copy2(_LOCK_SRC, lock)
-        if action == "check":
-            _run(["uv", "lock", "--check", "--no-config", "--script", str(script)])
-            _run(["uv", "sync", "--locked", "--quiet", "--no-config", "--script", str(script)])
-            py = _run(["uv", "python", "find", "--no-config", "--script", str(script)], capture=True).stdout.strip()
-            _run(["uv", "run", "--locked", "--project", "dot", "ty", "check", "--python", py, str(script)])
-        elif action == "audit":
+        if action == "audit":
             _run(
                 [
                     "uv",
