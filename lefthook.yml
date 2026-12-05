@@ -49,11 +49,14 @@ pre-commit:
             run: mise run check:python:lint
 
 pre-push:
-  parallel: true
   jobs:
-    - name: local static checks
-      run: mise run check:local
-    - name: scan vulnerabilities
-      run: mise run check:network
+    - name: static and security checks
+      group:
+        parallel: true
+        jobs:
+          - name: local static checks
+            run: mise run check:local
+          - name: scan vulnerabilities
+            run: mise run check:network
     - name: test
       run: mise run test
