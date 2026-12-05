@@ -1,4 +1,4 @@
-"""Regression tests for Pi TypeScript extensions (`web-search.ts` and `secret-guard.ts`)."""
+"""Regression tests for Pi TypeScript extensions (`web-search/` and `secret-guard.ts`)."""
 
 from __future__ import annotations
 
@@ -137,7 +137,9 @@ import { isIP } from "node:net";
 
 const { sourcePath, cases } = JSON.parse(fs.readFileSync(0, "utf8"));
 const stripped = stripTypeScriptTypes(fs.readFileSync(sourcePath, "utf8"), { mode: "strip" });
-const pure = stripped.slice(stripped.indexOf("function isPrivateIPv4"), stripped.indexOf("const HTML_ENTITIES"));
+const pure = stripped
+  .slice(stripped.indexOf("function isPrivateIPv4"), stripped.indexOf("const HTML_ENTITIES"))
+  .replace("export function isPrivateHost", "function isPrivateHost");
 const { isPrivateHost } = new Function("isIP", `${pure}\\nreturn { isPrivateHost };`)(isIP);
 
 const failures = [];
@@ -159,7 +161,7 @@ process.stdout.write(JSON.stringify(failures));
 """
     result = _run_node(
         script,
-        payload={"sourcePath": str(_EXTENSIONS_DIR / "web-search.ts"), "cases": cases},
+        payload={"sourcePath": str(_EXTENSIONS_DIR / "web-search/fetch.ts"), "cases": cases},
     )
     assert json.loads(result.stdout) == []
 
@@ -171,14 +173,16 @@ import { stripTypeScriptTypes } from "node:module";
 
 const { sourcePath } = JSON.parse(fs.readFileSync(0, "utf8"));
 const stripped = stripTypeScriptTypes(fs.readFileSync(sourcePath, "utf8"), { mode: "strip" });
-const pure = stripped.slice(stripped.indexOf("const HTML_ENTITIES"), stripped.indexOf("export default function"));
+const pure = stripped
+  .slice(stripped.indexOf("const HTML_ENTITIES"), stripped.indexOf("export async function resolvePublicHttpsTarget"))
+  .replace("export function htmlToReadableText", "function htmlToReadableText");
 const { htmlToReadableText } = new Function(`${pure}\\nreturn { htmlToReadableText };`)();
 
 const sample = "<h1>Title</h1><script type='text/javascript'>alert(1)</script ><style>.x{}</style><p>A &amp;lt; B &amp; &quot;ok&quot;</p>";
 const output = htmlToReadableText(sample);
 process.stdout.write(JSON.stringify({ output }));
 """
-    result = _run_node(script, payload={"sourcePath": str(_EXTENSIONS_DIR / "web-search.ts")})
+    result = _run_node(script, payload={"sourcePath": str(_EXTENSIONS_DIR / "web-search/fetch.ts")})
     assert json.loads(result.stdout) == {"output": 'Title\nA &lt; B & "ok"'}
 
 
@@ -418,11 +422,12 @@ def test_subagent_omits_model_controlled_confirm_flag_and_plan_mode_enforces_all
     assert "PLAN_MODE_ALLOWED_TOOLS.has(event.toolName)" in plan_src
     assert "return [...PLAN_MODE_TOOLS];" in plan_src
 
-    web_src = (_EXTENSIONS_DIR / "web-search.ts").read_text(encoding="utf-8")
+    web_src = (_EXTENSIONS_DIR / "web-search/index.ts").read_text(encoding="utf-8")
+    fetch_src = (_EXTENSIONS_DIR / "web-search/fetch.ts").read_text(encoding="utf-8")
     assert "fetchPinnedHttps(" in web_src
     assert "resolvePublicHttpsTarget(" in web_src
-    assert "lookup:" in web_src
-    assert "servername:" in web_src
+    assert "lookup:" in fetch_src
+    assert "servername:" in fetch_src
     assert "performance.now()" in web_src
     assert 'DEFAULT_MODEL = "gemini-3.8-flash"' in web_src
     assert 'proc.stdout?.setEncoding("utf8")' in subagent_src
@@ -438,7 +443,10 @@ import { isIP } from "node:net";
 
 const { sourcePath } = JSON.parse(fs.readFileSync(0, "utf8"));
 const stripped = stripTypeScriptTypes(fs.readFileSync(sourcePath, "utf8"), { mode: "strip" });
-const pure = stripped.slice(stripped.indexOf("function isPrivateIPv4"), stripped.indexOf("export default function"));
+const pure = stripped
+  .slice(stripped.indexOf("function isPrivateIPv4"))
+  .replaceAll("export function ", "function ")
+  .replaceAll("export async function ", "async function ");
 
 const fakeHttps = {
   request(_opts, onRes) {
@@ -479,7 +487,7 @@ process.stdout.write(JSON.stringify({
   closeRejected,
 }));
 """
-    result = _run_node(script, payload={"sourcePath": str(_EXTENSIONS_DIR / "web-search.ts")})
+    result = _run_node(script, payload={"sourcePath": str(_EXTENSIONS_DIR / "web-search/fetch.ts")})
     assert json.loads(result.stdout) == {"port8443Error": True, "port443Ok": True, "closeRejected": True}
 
 
