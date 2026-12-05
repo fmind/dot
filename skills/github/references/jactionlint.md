@@ -15,6 +15,8 @@ jactionlint --format sarif > jactionlint.sarif
 jactionlint --online=strict --strict-exit   # scheduled audit: archived/impostor/vulnerable actions; fails on skips
 jactionlint update --min-age=0 --freeze --diff  # inspect available pinned SHA updates (--apply writes changes)
 jactionlint --fix                           # mechanical fixes; review diff cleanly
+gh-actions-lock --verify-local              # offline check that .github/workflows/actions.lock covers every uses:
+gh-actions-lock --verify                    # online provenance check for direct and transitive composite actions
 ```
 
 ```toml

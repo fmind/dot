@@ -39,4 +39,4 @@ Load the matching guide(s) below for every active surface; apply risk-gated fres
 ## Documentation
 
 - [OWASP Cheat Sheets](https://cheatsheetseries.owasp.org/) · [OWASP Agentic Top 10](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/) · [MITRE ATLAS](https://atlas.mitre.org/)
-- Companions: [full-review](../full-review/SKILL.md), [github](../github/SKILL.md), [containers](../containers/SKILL.md), [cloud-run](../gcloud/references/cloud-run/GUIDE.md).
+- Companions: [full-review](../full-review/SKILL.md), [github](../github/SKILL.md), [infra](../infra/SKILL.md), [cloud-run](../gcloud/references/cloud-run/GUIDE.md).

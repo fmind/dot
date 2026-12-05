@@ -11,7 +11,7 @@ Start from [foundation](../../foundation/GUIDE.md), adding DB or OTel extras onl
    ```
    Base `litestar` ships `TestClient`, `msgspec`, and `polyfactory`; add `[jinja]` only for templates. Add OTLP export only under `--optional telemetry` (`litestar[opentelemetry]`, `opentelemetry-exporter-otlp-proto-http`) and wire `OpenTelemetryConfig` in `middleware=[...]`.
 1. **Shared files & CLI entry**: reuse [telemetry.py](../../foundation/templates/telemetry.py) and [main.py](../../argparse/templates/main.py), add `[project.scripts]` `<slug> = "<package>:main"`, and add `[tasks.dev]` (`uv run --locked granian --interface asgi --factory --reload <package>:create_default_app`).
-1. **Database-backed apps**: add `sqlalchemy[postgresql-asyncpg]` (or `psycopg[binary,pool]` behind PgBouncer) and `--dev testcontainers`; reuse [compose.yaml](../../../../containers/references/containerize/templates/compose.yaml) and keep `--help`/`--version` free of env loading.
+1. **Database-backed apps**: add `sqlalchemy[postgresql-asyncpg]` (or `psycopg[binary,pool]` behind PgBouncer) and `--dev testcontainers`; reuse [compose.yaml](../../../../infra/references/containerize/templates/compose.yaml) and keep `--help`/`--version` free of env loading.
 
 ## Application Conventions
 

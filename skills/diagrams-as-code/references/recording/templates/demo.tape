@@ -1,7 +1,6 @@
 # Docs: https://github.com/charmbracelet/vhs
 # Copy ~/.agents/themes/vhs/fmind.tape as theme.tape before validation.
 Require python3
-Require ttyd
 Require ffmpeg
 Output demo.gif
 Set Shell bash

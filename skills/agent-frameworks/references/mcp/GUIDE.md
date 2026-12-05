@@ -26,7 +26,7 @@ Build typed MCP tools, resources, prompts, and clients with the official `mcp` P
    ```
 1. **Harden HTTP**: check `Origin`, bind dev servers to `127.0.0.1`, enforce OAuth or workload identity remotely, and authorize each call against caller and resource.
 1. **Build clients**: `async with Client(<approved-url-or-stdio-params>) as client`; bound timeouts and output size, and test unknown tools, bad args, cancellation, and transport errors.
-1. **Ship**: package with [containerize](../../../containers/references/containerize/GUIDE.md), deploy via [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md), register via [mcp-setup](../../../agent-harnesses/references/mcp-setup.md), and verify a live call.
+1. **Ship**: package with [containerize](../../../infra/references/containerize/GUIDE.md), deploy via [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md), register via [mcp-setup](../../../agent-harnesses/references/mcp-setup.md), and verify a live call.
 
 ## Gotchas
 
@@ -44,4 +44,4 @@ Vet `anthropics/skills` (`mcp-builder`) or `anthropics/claude-plugins-official` 
 - [MCP specification](https://modelcontextprotocol.io/specification/latest) · [Python SDK](https://github.com/modelcontextprotocol/python-sdk) · [Python SDK docs](https://py.sdk.modelcontextprotocol.io/)
 - Releases: [Python SDK](https://github.com/modelcontextprotocol/python-sdk/releases) · [specification changelog](https://modelcontextprotocol.io/specification/latest/changelog)
 - Adapted from [mcp-builder](https://github.com/anthropics/skills/blob/ca45fc496a3436251f191354091d557da31c15b5/skills/mcp-builder/SKILL.md) (Apache-2.0; sample uses v1 `FastMCP`).
-- Companion skills: [mcp-setup](../../../agent-harnesses/references/mcp-setup.md), [python/foundation](../../../python/references/foundation/GUIDE.md), [containerize](../../../containers/references/containerize/GUIDE.md), [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md).
+- Companion skills: [mcp-setup](../../../agent-harnesses/references/mcp-setup.md), [python/foundation](../../../python/references/foundation/GUIDE.md), [containerize](../../../infra/references/containerize/GUIDE.md), [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md).

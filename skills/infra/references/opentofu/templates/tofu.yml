@@ -33,9 +33,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Install tools using mise
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.0
+          version: 2026.12.3
           install_args: --locked
           cache: false
       - name: Initialize offline tooling
@@ -65,9 +65,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Install tools using mise
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.0
+          version: 2026.12.3
           install_args: --locked
           cache: false
       - name: Authenticate to Google Cloud
@@ -109,9 +109,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Install tools using mise
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.0
+          version: 2026.12.3
           install_args: --locked
           cache: false
       - name: Authenticate to Google Cloud

@@ -12,7 +12,7 @@ WORKDIR /app
 COPY --from=ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb /uv /bin/
 # Install pinned standalone Python and strip vendored pip/setuptools, headers, and docs (~18 MiB + CVE removal).
 RUN --mount=type=cache,target=/root/.cache/uv \
-  uv python install 3.14.10 \
+  uv python install 3.15.2 \
   && rm -rf /python/*/lib/python*/site-packages /python/*/lib/python*/ensurepip /python/*/include /python/*/share
 # Fail closed if .python-version drifts instead of downloading an unstripped interpreter.
 ENV UV_PYTHON_DOWNLOADS=never

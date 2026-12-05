@@ -5,7 +5,7 @@ Opt in only when stakeholders review high-level acceptance criteria or need Allu
 ## Layer Boundaries (Zero Duplication)
 
 - **Stakeholder layer (`features/<cap>.feature`, plain business language)**: write coarse plain-English outcomes (3-5 declarative steps per scenario, one `When`, third-person actors, `Rule:` -> Allure `story`, `@wip` for upcoming scope, `@sla` for business budgets). Never put HTTP status codes, JSON schemas, DB details, or unit error matrices in `.feature` files.
-- **Technical middleground (`openspec/specs/<cap>/spec.md`, opt-in)**: when paired with [openspec](../../../../openspec/SKILL.md), match capability slugs (`openspec/specs/<cap>/spec.md` <-> `features/<cap>.feature`), keep technical `SHALL/MUST` contracts plus one concise scenario in OpenSpec, and link to `features/<cap>.feature` without copying business narratives.
+- **Technical middleground (`openspec/specs/<cap>/spec.md`, opt-in)**: when paired with [openspec](../../../../docs/references/openspec/GUIDE.md), match capability slugs (`openspec/specs/<cap>/spec.md` <-> `features/<cap>.feature`), keep technical `SHALL/MUST` contracts plus one concise scenario in OpenSpec, and link to `features/<cap>.feature` without copying business narratives.
 - **Low-level code (`tests/`, always-on)**: keep unit, boundary, error-path, and property tests outside `tests/bdd/`, and isolate unit `mise run test` from BDD (`--ignore=tests/bdd -p no:allure_pytest_bdd`).
 - **Lighter alternative (no Gherkin)**: when you want Allure feature/story reports without stakeholder-edited `.feature` files, skip `pytest-bdd` and install only `allure-pytest` (`@allure.feature(...)` / `@allure.story(...)` on pytest acceptance tests).
 

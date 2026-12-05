@@ -17,7 +17,7 @@ Model, bound, and verify non-human technical spend across compute, warehouses, s
 ## Workflow
 
 1. **Audit live spend first**: measure baselines across billing exports and ingest meters via [gcloud/bigquery](../gcloud/references/bigquery.md) (billing exports & dry-run scan bytes), [cloud-ops/databricks](../cloud-ops/references/databricks/GUIDE.md) (warehouse/job DBU spend), and [cloud-ops/pup](../cloud-ops/references/pup.md) (log/trace/metric ingest).
-1. **Separate alert-only budgets from hard ceilings**: billing budgets (`50%`, `80%`, `100%` actual/forecast + anomaly alerts) notify only and never stop spend. Pair them with hard service quotas, Cloud Billing spend caps, per-tenant circuit breakers, and mandatory labels (`env`, `service`, `owner`, `cost-center`) in [infra-as-code](../infra-as-code/SKILL.md).
+1. **Separate alert-only budgets from hard ceilings**: billing budgets (`50%`, `80%`, `100%` actual/forecast + anomaly alerts) notify only and never stop spend. Pair them with hard service quotas, Cloud Billing spend caps, per-tenant circuit breakers, mandatory labels (`env`, `service`, `owner`, `cost-center`), and `infracost` plan cost diffs in [infra/opentofu](../infra/references/opentofu/GUIDE.md).
 1. **Cap compute & scale-to-zero**: keep `min-instances = 0` on [Cloud Run](../gcloud/references/cloud-run/GUIDE.md) and preview stacks unless a latency SLO justifies idle spend; set `max-instances`, concurrency, preview TTLs, and spot/preemptible batch pools.
 1. **Bound warehouse, storage & egress**: enforce `maximum_bytes_billed` and partition/cluster pruning per [bigquery](../gcloud/references/bigquery.md); add lifecycle/archive/abort-multipart/TTL rules and image retention; prefer private endpoints over NAT gateways and CDN for public assets.
 1. **Control observability & CI burn**: block prod `DEBUG` payload logs, ban high-cardinality metric labels (`user_id`, `request_id`, raw URLs), cap trace sampling/retention, cache CI layers, and skip heavy runners on doc-only diffs.
@@ -38,4 +38,4 @@ Model, bound, and verify non-human technical spend across compute, warehouses, s
 ## Documentation
 
 - [FinOps Framework](https://www.finops.org/framework/) · [GCP Billing Budgets](https://cloud.google.com/billing/docs/how-to/budgets) · [Vertex AI Pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing)
-- Companions: [gcloud](../gcloud/SKILL.md), [bigquery](../gcloud/references/bigquery.md), [cloud-ops](../cloud-ops/SKILL.md), [agent-frameworks](../agent-frameworks/SKILL.md), [infra-as-code](../infra-as-code/SKILL.md), [proposal](../proposal/SKILL.md).
+- Companions: [gcloud](../gcloud/SKILL.md), [bigquery](../gcloud/references/bigquery.md), [cloud-ops](../cloud-ops/SKILL.md), [agent-frameworks](../agent-frameworks/SKILL.md), [infra](../infra/SKILL.md), [proposal](../proposal/SKILL.md).

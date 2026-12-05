@@ -12,8 +12,14 @@ Scan a candidate snapshot for secrets, vulnerabilities, misconfigurations, and l
    trivy --config <trusted-audit-policy.yaml> fs --skip-dirs '' --ignorefile '' --scanners vuln,misconfig,license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL <root>
    ```
 
+1. **Optional MCP & skill prompt-injection sweep (`snyk-agent-scan`)**: for client MCP or third-party skill audits, run a pinned ephemeral scanner inside an isolated sandbox (never allow live untrusted `stdio` MCP execution without containment):
+
+   ```bash
+   uvx --isolated snyk-agent-scan@0.7.2 --skills <root>
+   ```
+
 1. **Record versions, configs, and skipped paths**; instruction authority, Unicode smuggling, and code behavior remain manual-review items.
 
 ## Documentation
 
-- [betterleaks](../../betterleaks.md) · [trivy](../../trivy/GUIDE.md)
+- [betterleaks](../../betterleaks.md) · [trivy](../../trivy/GUIDE.md) · [snyk-agent-scan](https://pypi.org/project/snyk-agent-scan/)

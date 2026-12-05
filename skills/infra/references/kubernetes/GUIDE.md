@@ -5,7 +5,7 @@ description: "Operate Kubernetes: kubectl, Helm, kustomize, kubeconform, stern."
 
 # Kubernetes Cluster and Workload Operations
 
-Inspect clusters, validate manifests, deploy Helm/Kustomize releases, and read bounded logs with `kubectl`, `helm`, `kustomize`, `kubeconform`, and `stern` ([docker](../docker/GUIDE.md) owns container runtimes; [infra-as-code](../../../infra-as-code/SKILL.md) owns cloud cluster provisioning).
+Inspect clusters, validate manifests, deploy Helm/Kustomize releases, and read bounded logs with `kubectl`, `helm`, `kustomize`, `kubeconform`, and `stern` ([docker](../docker/GUIDE.md) owns container runtimes; [opentofu](../opentofu/GUIDE.md) owns cloud cluster provisioning).
 
 None of these tools (or `k3d`) are installed globally: pin required ones in the project's `mise.toml` via `mise use --pin <tool>` ([mise](../../../mise/SKILL.md)). Confirm authority before mutating clusters or incurring spend, and pass `--context` and `--namespace` (`--kube-context` in Helm) explicitly on every call.
 
@@ -40,7 +40,7 @@ None of these tools (or `k3d`) are installed globally: pin required ones in the 
 - **Pod Security `restricted`**: set `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `seccompProfile.type: RuntimeDefault`, `readOnlyRootFilesystem: true`, and `automountServiceAccountToken: false` (mount emptyDir for writable scratch).
 - **Probes & graceful drain**: separate `readinessProbe`, `livenessProbe`, and `startupProbe`, and add a `lifecycle.preStop` drain delay with `terminationGracePeriodSeconds` exceeding drain + in-flight request timeouts.
 - **Resources**: declare CPU and memory `requests` plus memory and `ephemeral-storage` `limits` (omit CPU limits unless strict throttling is required).
-- **Secrets & RBAC**: keep plaintext `Secret` YAML out of Git (use External Secrets, SOPS, or KMS) and scope permissions with namespace `RoleBinding` instead of `ClusterRoleBinding`.
+- **Secrets & RBAC**: keep plaintext `Secret` YAML out of Git (use External Secrets, [SOPS](../state-encryption.md#sops-for-yamljson-secrets-iac--kubernetes), or KMS) and scope permissions with namespace `RoleBinding` instead of `ClusterRoleBinding`.
 
 ## Gotchas
 
@@ -54,4 +54,4 @@ None of these tools (or `k3d`) are installed globally: pin required ones in the 
 ## Documentation
 
 - [Kubernetes](https://kubernetes.io/docs/) · [Helm](https://helm.sh/docs/) · [Stern](https://github.com/stern/stern) · [kubeconform](https://github.com/yannh/kubeconform) · [Kubernetes releases](https://github.com/kubernetes/kubernetes/releases) · [Helm releases](https://github.com/helm/helm/releases)
-- Companion skills: [docker](../docker/GUIDE.md), [infra-as-code](../../../infra-as-code/SKILL.md).
+- Companion skills: [docker](../docker/GUIDE.md), [opentofu](../opentofu/GUIDE.md), [state-encryption](../state-encryption.md).

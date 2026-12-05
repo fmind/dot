@@ -34,4 +34,4 @@ Upstream: [AWS Agent Toolkit](https://docs.aws.amazon.com/agent-toolkit/latest/u
 ## Documentation
 
 - [AWS CLI User Guide](https://docs.aws.amazon.com/cli/latest/userguide/) · [Command Reference](https://docs.aws.amazon.com/cli/latest/) · [Releases](https://github.com/aws/aws-cli/releases)
-- Companions: [infra-as-code](../../infra-as-code/SKILL.md) (provisioned infrastructure), [code-security](../../code-security/SKILL.md) (IAM audits).
+- Companions: [infra/opentofu](../../infra/references/opentofu/GUIDE.md) (provisioned infrastructure), [code-security](../../code-security/SKILL.md) (IAM audits).

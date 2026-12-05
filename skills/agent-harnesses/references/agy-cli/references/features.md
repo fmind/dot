@@ -21,5 +21,13 @@ Workstation policy for `agy`; use `agy --help`, `agy changelog`, or [docs index]
 
 ## Multi-Agent, Automation & Budgets
 
-- **Subagents & workflows**: prefer `invoke_subagent` (`Workspace="branch"|"share"`, 100k entries / 4 GiB, depth 10) or SDK `asyncio.gather`. Reserve `run_workflow` (`ANTIGRAVITY_PYTHON` >=3.8; `Ctrl+T`/`/tasks`) for scripted fan-out; `/swarm` is user-only (`Alt+S`).
+| Mode                                    | Best for                                                                                 | Quota / isolation                                            |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `invoke_subagent` (`research` / `self`) | 1 to 6 bounded parallel tasks (`Workspace="branch"\|"share"`, depth 10)                  | Pass `Model="flash"` for read-only sweeps to avoid Neon burn |
+| `run_workflow`                          | Scripted fan-out over many files/slices or staged pipelines (`ANTIGRAVITY_PYTHON` >=3.8) | High throughput; observable via `Ctrl+T` / `/tasks`          |
+| `/swarm`                                | User-only collaborative multi-agent board (`Alt+S`, `@<name>`)                           | Higher quota; best for iterative cross-role authoring        |
+| `/teamwork`                             | Multi-agent autonomous delivery on large cross-cutting changes                           | High quota; keep bounded scope                               |
+| `/boost`                                | Deep single-problem reasoning + multi-perspective verification                           | Higher quota; reserve for hard architecture/research         |
+| `/goal`                                 | Long-running unattended loop until exit criteria pass                                    | Bound strictly with tests and time/scope limits              |
+
 - **Browser, schedules & budgets**: `/browser` drives Chrome in CLI ([web-frontend](../../../../web-frontend/SKILL.md)). `/schedule` owns session timers, `~/.gemini/config/sidecars/` owns App sidecars, [scheduled-jobs](../../../../dot-cli/references/scheduled-jobs/GUIDE.md) owns OS jobs; bound `/goal`, `/schedule`, `/learn`. [continuation](../../task-prompts/references/continuation.md) owns `/resume`/`/compact`/`/fork`; rule budgets: 20k tokens (`defaultRulesBudget`) and 24 KB/file after `@[label](path)` inlines.

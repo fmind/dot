@@ -26,24 +26,26 @@ agentsview session messages <id> --around 40 --before 5 --after 5 --json
 agentsview why <path>[:<start>-<end>] --json
 agentsview why --commit <sha> --json
 
-# Audit spend, session health, recurring friction, and leaked secrets
+# Audit spend, session health, recurring friction, leaked secrets, and sanitized exports
 agentsview report usage daily --since 28d --json
 agentsview session health --limit 20 --json
-agentsview friction patterns --json
-agentsview secrets list --json
+agentsview friction run && agentsview friction patterns --json
+agentsview secrets scan && agentsview secrets list --json
+agentsview export conversations session <id>
 ```
 
 ## Service & Configuration
 
-- **Linux (`systemd --user`)**: `agentsview.service` runs `agentsview serve --no-browser --no-update-check --replace --host 127.0.0.1 --port 8080` at login (`systemctl --user status|restart agentsview.service`).
+- **Linux (`systemd --user`)**: `agentsview.service` runs `agentsview serve --no-browser --no-update-check --replace --host 127.0.0.1 --port 8080` at login (`systemctl --user status|restart agentsview.service`), and `agentsview-audit.timer` runs weekly `secrets scan --backfill` plus `friction run` (when `[friction] enabled = true`).
 - **macOS / manual**: use `agentsview daemon start|status|restart|stop` or `agentsview serve` (`av` / `avs` / `avu` Fish abbreviations).
-- **Privacy & config boundaries**: `AGENTSVIEW_TELEMETRY_ENABLED=0` is set in Fish and mise `[env]`. Keep `~/.agentsview/config.toml` unmanaged (`0600`, stores auto-generated `auth_token` and `cursor_secret`); configure `exclude_projects` there locally if client workspaces should stay out of analytics.
+- **Privacy & config boundaries**: `AGENTSVIEW_TELEMETRY_ENABLED=0` is set in Fish and mise `[env]`. Keep `~/.agentsview/config.toml` unmanaged (`0600`, stores auto-generated `auth_token` and `cursor_secret`); set `sync_include_cwd_prefixes = ["/home/<user>"]` there locally to keep `/tmp` calibration scratch dirs out of ingestion, `[friction] enabled = true` for deterministic daily friction digests, and optionally `resolve_push_links = true` in `0.49+` to map git pushes to PRs via `gh`.
 
 ## Gotchas
 
 - **Never run `agentsview git-hook install` on public or client repos without approval**: it adds `Agent-Session` trailers with local session IDs to commit messages.
 - **Avoid `agentsview agent setup` and `agentsview skills install`**: `agent setup` targets only Claude Code and Codex, and `skills install` writes unmanaged files into `~/.agents/skills/` outside `fmind/dot`.
 - **Check exit code `3` on usage reports**: `session usage` exits `3` when a session carries no token/cost figures even after printing a valid JSON document.
+- **Filter `antigravity-cli` `/exit` & `/clear` false abandons**: `agentsview 0.49.x` flags sessions ending on `/exit` or `/clear` as `outcome="abandoned"`; filter those out alongside `/tmp` bench dirs and subagents during prompt retrospectives.
 
 ## Documentation
 

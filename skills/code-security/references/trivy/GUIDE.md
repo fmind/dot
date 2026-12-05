@@ -45,4 +45,4 @@ run = "trivy --config trivy.yaml fs ."
 ## Documentation
 
 - [Trivy](https://trivy.dev) · [releases](https://github.com/aquasecurity/trivy/releases) · [changelog](https://github.com/aquasecurity/trivy/blob/main/CHANGELOG.md)
-- Companion skills: [code-review](../code-review/GUIDE.md), [containerize](../../../containers/references/containerize/GUIDE.md), [github/ci-cd](../../../github/references/ci-cd/GUIDE.md).
+- Companion skills: [code-review](../code-review/GUIDE.md), [containerize](../../../infra/references/containerize/GUIDE.md), [github/ci-cd](../../../github/references/ci-cd/GUIDE.md).

@@ -35,6 +35,7 @@ Bounded read-only HTTP probing with `xh` and repeatable smoke checks with `hurl`
 ## When the request fails before HTTP
 
 - **Check DNS via `doggo`**: query `doggo example.com. A --timeout=3s --json` and `AAAA` separately (`--ipv4` sets resolver transport, `A` sets record type), recording NXDOMAIN/SERVFAIL/timeout/TTL without sending private hostnames to public resolvers.
+- **Inspect TLS chains & JWTs via `step`**: for certificate chains, mTLS, JWTs, or JWKS debugging without `openssl` pipelines, pin `smallstep/cli` per project (`mise use --pin step`) and run `step certificate inspect https://example.com` or `step crypto jwt inspect --insecure` (never send private tokens to external hosts).
 - **Never disable TLS (`--verify=no` or `--insecure`)**: keep original SNI hostnames and leave trust stores/system resolvers unchanged during diagnosis.
 
 ## Gotchas

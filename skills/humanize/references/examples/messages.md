@@ -41,27 +41,19 @@ Réponse en fil :
 
 ## 2. Email (EN and FR, and executive alert)
 
-Executive alert (context + human name, color only on the first 2 topic leads in HTML, plain bold `Next update`, zero mechanics, bottom `<hr>` table):
+Executive alert (context + human name, color only on the first 2 topic leads in HTML, plain bold `Next update`, zero mechanics or bottom technical table; link the advisory cleanly instead):
 
 > **Subject:** Approval needed: tonight 20:00 CET patch window
 >
 > Hi Alice and Marc,
 >
-> A publicized flaw (Log4Shell) puts three systems (portal, billing, gateway) at risk. **We see no signs of breach**, and edge rules have blocked attacks since 10:15 CET.
+> A publicized flaw ([Log4Shell](https://nvd.nist.gov/vuln/detail/CVE-2021-44228)) puts three systems (portal, billing, gateway) at risk. **We see no signs of breach**, and edge rules have blocked attacks since 10:15 CET.
 >
 > **Customer impact today:** None. Edge WAF is live; 72-hour logs are clean.
 >
 > **Decision needed by 18:00 CET:** Approve a **15-minute window tonight at 20:00 CET** for the permanent patch (staging passed, 5-minute rollback).
 >
 > **Next update:** Confirmation at 21:00 CET.
->
-> ---
->
-> | Technical details | Status                                                                      |
-> | :---------------- | :-------------------------------------------------------------------------- |
-> | **Advisory**      | [CVE-2021-44228](https://nvd.nist.gov/vuln/detail/CVE-2021-44228) (CVSS 10) |
-> | **Scope**         | customer-portal, billing-api, partner-gateway (Log4j 2.14.1)                |
-> | **Fix**           | Edge WAF live; upgrade to Log4j 2.17.1 at 20:00 CET                         |
 >
 > Best, Médéric
 

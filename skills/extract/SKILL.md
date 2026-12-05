@@ -26,7 +26,8 @@ Inspect and convert external PDFs, Office files (`docx`, `xlsx`, `pptx`), OCR/sc
 1. **Choose the narrowest extractor** via ephemeral `uv run --no-project --with <pkg>` (write full output into a `0700` scratch directory and read bounded slices with provenance `file:page`, `sheet!cell`, or `mm:ss`):
 
    ```bash
-   uv run --no-project --with 'markitdown[docx,pptx,xlsx,pdf]' markitdown <doc> > "$scratch/out.md"
+   # markitdown 0.1.10 caps Python <3.15; keep --python 3.14 until upstream lifts it.
+   uv run --no-project --python 3.14 --with 'markitdown[docx,pptx,xlsx,pdf]' markitdown <doc> > "$scratch/out.md"
    uv run --no-project --with pypdfium2 --with pillow python -c "import pypdfium2 as p; p.PdfDocument('<scan.pdf>')[0].render(scale=2).to_pil().save('$scratch/p1.png')"
    uv run --no-project --with openpyxl python -c "import openpyxl; wb=openpyxl.load_workbook('<book.xlsx>',read_only=True,data_only=True); print(wb.sheetnames); wb.close()"
    ffmpeg -nostdin -ss 00:00:00 -t 300 -i <media> -vn -ac 1 -ar 16000 "$scratch/clip.wav"

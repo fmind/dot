@@ -10,7 +10,7 @@ Thin Git hooks delegating every check to `mise run <task>` so local hooks and CI
 ## Workflow
 
 1. **Pin**: declare `lefthook` in `mise.toml` `[tools]` ([Python stack](../../python/references/foundation/GUIDE.md) included), never in language dev dependencies.
-1. **Configure**: copy `lefthook.yml` from the [Python](../../python/references/foundation/templates/lefthook.yml), [OpenTofu](../../infra-as-code/templates/lefthook.yml), or [docs](../../docs/references/site/templates/lefthook.yml) template, keeping `pre-commit` fast on staged files and running full `check` + `test` (or `build:docs`) on `pre-push` ([task conventions](../../mise/references/task-conventions.md#conventions)).
+1. **Configure**: copy `lefthook.yml` from the [Python](../../python/references/foundation/templates/lefthook.yml), [OpenTofu](../../infra/references/opentofu/templates/lefthook.yml), or [docs](../../docs/references/site/templates/lefthook.yml) template, keeping `pre-commit` fast on staged files and running full `check` + `test` (or `build:docs`) on `pre-push` ([task conventions](../../mise/references/task-conventions.md#conventions)).
 1. **Activate**: wire `lefthook install` into `mise run install` and `lefthook validate` into `check:tasks`.
 
 ## Principles

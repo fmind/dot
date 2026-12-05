@@ -19,7 +19,7 @@ Run an on-demand live headroom audit without deleting shared state or historical
 ## Prevention
 
 - **Check before heavy jobs**: audit before large builds, images, models, or datasets; use [scheduled-jobs](scheduled-jobs/GUIDE.md) only on request, preferring a 20 GiB alert over auto-deletion.
-- **Share caches, isolate envs**: reuse mise installs and uv/browser caches, keep project `.venv`s isolated, and follow [docker](../../containers/references/docker/GUIDE.md) for container teardown.
+- **Share caches, isolate envs**: reuse mise installs and uv/browser caches, keep project `.venv`s isolated, and follow [docker](../../infra/references/docker/GUIDE.md) for container teardown.
 
 ## References
 

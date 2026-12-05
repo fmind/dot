@@ -2,7 +2,7 @@
 
 Pass `--project=<project>` with the approved account per [gcloud](../../../SKILL.md). Pin numeric GitHub `repository_owner_id` and `repository_id` in federation conditions so renamed/reclaimed accounts cannot impersonate.
 
-1. **Choose the management tier**: `gcloud run deploy` for single services, [service.yaml](../templates/service.yaml) (`gcloud run services replace`) once settings grow, or [infra-as-code](../../../../infra-as-code/SKILL.md) for fleets.
+1. **Choose the management tier**: `gcloud run deploy` for single services, [service.yaml](../templates/service.yaml) (`gcloud run services replace`) once settings grow, or [opentofu](../../../../infra/references/opentofu/GUIDE.md) for fleets.
 1. **Bootstrap APIs, registry, and runtime SA** (never use the default compute SA; grant Secret Manager access only to secrets the app reads):
 
    ```bash

@@ -56,7 +56,7 @@ Bound cross-file CI runs with `--interfile-depth=3`, `--interfile-timeout=30`, `
 - **Never run `--config auto` on private or client repos**: it sends the project URL to the Semgrep Registry to select rules.
 - **Pass `--error` and `--strict` on gates**: `opengrep scan` exits `0` on findings by default, and `--strict` catches invalid YAML and parse errors instead of failing open.
 - **Audit inline suppressions**: `nosem`, `nosemgrep`, and `noopengrep` silence findings by default; keep `--disable-nosem` in security reviews and verify every inline suppression during PR review.
-- **Git-tracked files only by default**: `opengrep scan` skips untracked files inside Git repos (such as local `.env` or generated scripts); pass `--no-git-ignore` when auditing an untracked bundle.
+- **Git-tracked files & `.semgrepignore` (`2.1+`)**: `opengrep scan` skips untracked files inside Git repos (pass `--no-git-ignore` when auditing an untracked bundle), and `2.1+` reads `.semgrepignore` with gitignore semantics without reading `.gitignore` directly.
 - **`--baseline-commit` requires a clean tree**: it aborts if unstaged changes exist or the commit/ref is missing.
 - **Verify rule licenses before redistributing**: the `opengrep` engine is LGPL-2.1, while `opengrep-rules` (LGPL-2.1 + Commons Clause v1.0) and `semgrep-rules` (Semgrep Rules License v1.0) restrict redistribution and commercial/SaaS wrapping.
 

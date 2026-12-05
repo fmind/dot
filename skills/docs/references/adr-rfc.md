@@ -5,7 +5,7 @@ description: "Write lightweight ADRs and architecture RFCs with scale bounds, al
 
 # Architecture Decision Records & RFCs
 
-Write concise, spacious ADRs (`docs/decisions/NNNN-<slug>.md`, MADR style, or styled review PDFs via [draft](../../draft/SKILL.md) / [write/doc](../../write/references/doc/GUIDE.md)) for single irreversible or cross-cutting choices, and full RFCs only for multi-service, stateful, or high-risk designs (on repos using opt-in [openspec](../../openspec/SKILL.md), keep durable decisions here and link them from `design.md` so they survive archival).
+Write concise, spacious ADRs (`docs/decisions/NNNN-<slug>.md`, MADR style, or styled review PDFs via [draft](../../draft/SKILL.md) / [write/doc](../../write/references/doc/GUIDE.md)) for single irreversible or cross-cutting choices, and full RFCs only for multi-service, stateful, or high-risk designs (on repos using opt-in [openspec](openspec/GUIDE.md), keep durable decisions here and link them from `design.md` so they survive archival).
 
 Open with a plain 2-paragraph big-picture summary before low-level mechanics, vary visual elements (cards, simple diagrams, comparison tables with green highlighted recommended rows and colored status cells), place **Technical details** at the end, and drop boilerplate sections that do not genuinely help the reader. Never leak tool or prompt labels into headings (such as `(Mermaid)` or `(honest snapshot)`). Pair prose with [humanize](../../humanize/SKILL.md) and diagrams with [diagrams-as-code](../../diagrams-as-code/SKILL.md).
 

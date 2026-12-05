@@ -12,14 +12,14 @@ Live Chrome diagnostics via DevTools MCP or its CLI ([playwright](playwright.md)
 Requires Node.js LTS, `npm`/`npx`, and Chrome. Reuse an active MCP server if connected, default to the CLI below when none is configured (`dot` deploys none), or register MCP via [mcp-setup](../../agent-harnesses/references/mcp-setup.md):
 
 ```bash
-npx --yes chrome-devtools-mcp@1.14.0 --isolated --headless --no-usage-statistics --no-performance-crux --redact-network-headers
+npx --yes chrome-devtools-mcp@1.15.0 --isolated --headless --no-usage-statistics --no-performance-crux --redact-network-headers
 ```
 
 Keep debugging on loopback in a dedicated profile (pages, bodies, cookies, screenshots, and traces may hold sensitive data). Workstation sets `CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS=1`; keep `--no-usage-statistics`, `--no-performance-crux`, and `--redact-network-headers` (`Cookie`, `Set-Cookie`, `Authorization`, `ETag`, `Content-Length` masked) on external hosts.
 
 ## CLI without MCP
 
-1. **Run via pinned package**: `npm exec --yes --package=chrome-devtools-mcp@1.14.0 -- chrome-devtools <command>` (check `--help` and `start --help`).
+1. **Run via pinned package**: `npm exec --yes --package=chrome-devtools-mcp@1.15.0 -- chrome-devtools <command>` (check `--help` and `start --help`).
 1. **Respect running daemons**: check `status` first; never stop or hijack another task's daemon.
 1. **Start scoped**: `start --workspace="$PWD" --isolated --no-usage-statistics --no-performance-crux --redact-network-headers` (auto-start on first tool call grants unrestricted file access; pass `--chromeArg="--no-sandbox"` only in restricted Linux containers without user namespaces).
 1. **Tear down**: close task-owned pages and `stop` only daemons started by this task.

@@ -1,6 +1,6 @@
 ---
 name: recording
-description: "Record reproducible, isolated terminal demos with VHS, ttyd, and FFmpeg."
+description: "Record reproducible, isolated terminal demos with VHS (2.0+) and FFmpeg."
 ---
 
 # Reproducible Terminal Recordings
@@ -10,7 +10,7 @@ Record executable terminal demos with VHS ([diagrams-as-code](../../SKILL.md) ow
 ## Workflow
 
 1. **Pretest on synthetic fixtures**: run the demonstrated command in a disposable directory and verify its exit code, since VHS typing a command does not check success.
-1. **Preflight dependencies and fonts**: verify `vhs --version`, `ttyd --version`, `ffmpeg -version` (pass `-nostdin` when calling `ffmpeg`/`ffprobe` in non-interactive scripts), the target binary, and font (`vhs validate` checks syntax only). Pin `mise use --pin vhs` plus `ttyd = { version = "<exact>", os = ["linux"] }`; on macOS, qualify a local `ttyd` build or reviewed container first since upstream publishes no macOS release asset.
+1. **Preflight dependencies and fonts**: verify `vhs --version` (`2.0.0+` renders terminals natively via CVT with zero `ttyd` or headless Chromium dependency on Linux and macOS), `ffmpeg -version` (pass `-nostdin` in non-interactive scripts), the target binary, and font (`vhs validate` checks syntax only). Pin `mise use --pin vhs` (plus `ffmpeg` if needed).
 1. **Adapt [demo.tape](templates/demo.tape)**: set dimensions, font, typing speed, and bounded waits (`Wait` on observable output under an outer process timeout).
 1. **Copy `theme.tape`**: `cp ~/.agents/themes/vhs/fmind.tape theme.tape` ([fmind/theme](https://github.com/fmind/theme)), or write a single `Set Theme {...}` line with customer ANSI colors.
 1. **Supervise in a clean HOME**: locate the reviewed font (`fc-match -f '%{file}' 'GoogleSansCode Nerd Font Mono'` on Linux; verify family before accepting fallbacks), save `record.py`, and run `mise exec -- python3 record.py <font-file>` so resolved tool paths run without personal shell config or credentials:
@@ -52,12 +52,12 @@ Record executable terminal demos with VHS ([diagrams-as-code](../../SKILL.md) ow
 ## Gotchas
 
 - **Tapes execute code**: audit `Type`, `Source`, `Env`, and `Output` in external tapes (`Hide` suppresses frames, not side effects).
-- **Scrub inherited env and pre-resolve `mise` binaries**: pass an explicit `env` dict so `BASH_ENV`, prompt hooks, and secrets stay out, adding only variables the demo requires. Because overriding `HOME` hides `~/.config/mise/config.toml`, `mise` shims (such as `ffmpeg`) fail inside the clean temp `HOME`: pre-resolve real tool directories into `PATH` (for example via `mise exec -- ...` or `dirname "$(which vhs ttyd ffmpeg)"`) before invoking `record.py`, and set `VHS_NO_SANDBOX=true` when headless Chromium requires it in restricted Linux sandboxes.
+- **Scrub inherited env and pre-resolve `mise` binaries**: pass an explicit `env` dict so `BASH_ENV`, prompt hooks, and secrets stay out, adding only variables the demo requires. Because overriding `HOME` hides `~/.config/mise/config.toml`, `mise` shims (such as `ffmpeg`) fail inside the clean temp `HOME`: pre-resolve real tool directories into `PATH` (for example via `mise exec -- ...` or `dirname "$(which vhs ffmpeg)"`) before invoking `record.py`.
 - **Keep final frame readable without scroll-off**: prefer compact output flags (such as `--json`), `Set Margin 14`, and `Set MarginFill "#F1F3F4"` (matching light themes cleanly on both light and dark GitHub backgrounds) so every demonstrated command stays visible on screen at the end of the GIF.
-- **First-run browser provisioning**: diagnose missing browsers or fonts explicitly; never treat a partial render as success.
+- **Font verification**: diagnose missing fonts explicitly (`fc-match`); never accept an unintended fallback or partial render as success.
 - **Never publish implicitly**: `vhs publish`, `--publish`, and `vhs serve` expose assets/ports and require separate authorization.
 
 ## Documentation
 
-- [VHS commands and prerequisites](https://github.com/charmbracelet/vhs) · [ttyd](https://github.com/tsl0922/ttyd) · [FFmpeg](https://ffmpeg.org/documentation.html)
-- Releases: [VHS](https://github.com/charmbracelet/vhs/releases) · [ttyd](https://github.com/tsl0922/ttyd/releases)
+- [VHS commands and prerequisites](https://github.com/charmbracelet/vhs) · [FFmpeg](https://ffmpeg.org/documentation.html)
+- Releases: [VHS](https://github.com/charmbracelet/vhs/releases)

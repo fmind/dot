@@ -246,6 +246,11 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         )
     if profile in {"cli", "mcp"}:
         manifest = manifest.replace('source = ["starter_py"]', 'patch = ["subprocess"]\nsource = ["starter_py"]')
+    if profile in {"api", "web"}:
+        manifest = manifest.replace(
+            'filterwarnings = ["error"]',
+            'filterwarnings = [\n  "error",\n  "ignore:The opentelemetry\\\\._logs module is deprecated:DeprecationWarning:fastapi\\\\.telemetry\\\\._api",\n]',
+        )
     if profile in {"cli", "api", "web", "mcp"}:
         manifest += '\n[project.scripts]\nstarter-py = "starter_py:main"\n'
 
@@ -329,7 +334,7 @@ def _check_library_extras(project: Path) -> None:
     # Opt-in strict docs build renders every module's API page and fails on broken cross-references.
     _run(project, "uv", "run", "--locked", "zensical", "build", "--clean", "--strict")
     assert (project / "site/reference/starter_py/index.html").is_file()
-    openspec_tpl = (ROOT / "skills/openspec/templates/config.yaml").read_text(encoding="utf-8")
+    openspec_tpl = (ROOT / "skills/docs/references/openspec/templates/config.yaml").read_text(encoding="utf-8")
     openspec_cfg = yaml.safe_load(openspec_tpl)
     assert openspec_cfg["schema"] == "spec-driven"
     assert {"context", "rules", "operations"} <= set(openspec_cfg)
@@ -515,7 +520,7 @@ def test_standalone_zensical_docs_starter_builds_strictly(tmp_path: Path) -> Non
         '[project]\nname = "starter-docs"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
         '[dependency-groups]\ndev = ["zensical>=0.1.1,<0.2"]\n',
     )
-    _write(site, ".python-version", "3.14\n")
+    _write(site, ".python-version", "3.15\n")
     _write(site, "zensical.toml", _render("zensical.toml", replacements, owner="docs", guide="site"))
     _write(site, "docs/index.md", _render("index.md", replacements, owner="docs", guide="site"))
     _write(site, "docs/guides/lesson.md", (tpl_dir / "lesson.md").read_text(encoding="utf-8"))
@@ -556,7 +561,7 @@ def test_opentofu_starter_validates(tmp_path: Path) -> None:
         "<holder>": "Fixture Author",
         "<year>": "2026",
     }
-    iac_tpl = ROOT / "skills/infra-as-code/templates"
+    iac_tpl = ROOT / "skills/infra/references/opentofu/templates"
     file_map = {
         "README.md": "README.md",
         "tofu.yml": ".github/workflows/tofu.yml",

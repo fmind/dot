@@ -13,3 +13,10 @@
 {{ printf ".gemini/config/agents/fmind-review-%s.md" . }}
 {{ printf ".copilot/agents/fmind-review-%s.agent.md" . }}
 {{- end }}
+{{- range list "containers" "decision" "infra-as-code" "openspec" }}
+{{- $target := joinPath $.chezmoi.destDir ".agents/skills" . }}
+{{- $info := lstat $target }}
+{{- if and $info (eq $info.type "symlink") (eq (output "readlink" $target | trimSuffix "\n") (joinPath $.chezmoi.sourceDir "skills" .)) }}
+{{ printf ".agents/skills/%s" . }}
+{{- end }}
+{{- end }}

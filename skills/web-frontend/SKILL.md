@@ -7,31 +7,31 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/web-frontend
   created: "2026-09-03"
-  updated: "2026-11-28"
+  updated: "2026-12-04"
 ---
 
 # Web Frontend
 
-Build calm browser UIs with native HTML, CSS, and JS. Default to `~/.agents/DESIGN.md` and [humanize](../humanize/SKILL.md) unless a brand exists; use native CSS for simple pages, [standalone Tailwind](references/tailwind.md) beyond one stylesheet, and preserve existing stacks. [python](../python/SKILL.md) ([fastapi](../python/references/fastapi/GUIDE.md), [django](../python/references/django/GUIDE.md), [litestar](../python/references/litestar/GUIDE.md)) owns backends; [playwright](references/playwright.md) owns E2E.
+Build calm browser UIs with native HTML, CSS, and JS. Default to `~/.agents/DESIGN.md` and [humanize](../humanize/SKILL.md) unless a brand exists; use native CSS for simple pages, [standalone Tailwind](references/tailwind.md) beyond one stylesheet, and preserve existing stacks. [python](../python/SKILL.md) owns backends; [playwright](references/playwright.md) owns E2E.
 
 ## Workflow
 
-1. **Design system**: follow `~/.agents/DESIGN.md` (one primary action, flat hierarchy, inline states, minimal chrome); copy `~/.agents/themes/css/fmind.css` from [fmind/theme](https://github.com/fmind/theme/tree/main/themes) unchanged ([tailwind](references/tailwind.md) for Tailwind/DaisyUI). Lint/export tokens via `npx --yes @google/design.md@0.4.0 {lint|export --format dtcg|css-tailwind|css-vars} ~/.agents/DESIGN.md`.
-1. **Native primitives**: prefer `<details>` (keep a chevron if hiding the marker), `<dialog>`, Popover, Invoker Commands (`command`/`commandfor`, never with `popovertarget`), subgrid, container queries, and CSS nesting. Keep `popover` anchored and non-modal; reserve `dialog.showModal()` for modal confirmations.
+1. **Design system**: follow `~/.agents/DESIGN.md` (one primary CTA, flat hierarchy, minimal chrome); copy `~/.agents/themes/css/fmind.css` unchanged ([tailwind](references/tailwind.md) for Tailwind/DaisyUI). Lint/export tokens via `npx --yes @google/design.md@0.4.0 {lint|export --format dtcg|css-tailwind|css-vars} ~/.agents/DESIGN.md`.
+1. **Native primitives**: prefer `<details>` (keep chevron if hiding marker), `<dialog>`, Popover, Invoker Commands (`command`/`commandfor`, never with `popovertarget`), subgrid, container queries, and CSS nesting. Keep `popover` non-modal; reserve `dialog.showModal()` for modal confirmations.
 1. **Platform guidance**:
    ```bash
    DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.2 search "<topic>"
    DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.2 retrieve "<id>[,<id>]"
    DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.2 legacy-scan "<path>"
    ```
-1. **Tailwind**: compile via [standalone Tailwind](references/tailwind.md) (zero Node, ~1 KB gzip overhead; reserve `npx` for guidance/token CLIs).
-1. **Verify live**: inspect **empty, loading, error, and populated states** at `1440x900` and `390x844` via [chrome-devtools](references/chrome-devtools.md) (`scrollWidth <= innerWidth`); run `lighthouse_audit` + CWV/CLS trace; ship `<link rel="icon">` (prevents Lighthouse `errors-in-console`); verify `@font-face` (`document.fonts`) or system fallbacks; confirm zero errors, `>= 4.5:1` text / `>= 3:1` control contrast, and keyboard focus.
+1. **Tailwind**: compile via [standalone Tailwind](references/tailwind.md) (zero Node, ~1 KB gzip).
+1. **Verify live**: inspect **empty, loading, error, and populated states** at `1440x900` and `390x844` via [chrome-devtools](references/chrome-devtools.md) (`scrollWidth <= innerWidth`), run `lighthouse_audit` + CWV/CLS trace, ship `<link rel="icon">`, verify `@font-face` (`document.fonts`), and confirm zero console errors, `>= 4.5:1` text / `>= 3:1` control contrast, and keyboard focus.
 
 ## Surface, A11y & Security Floors
 
-- **Security**: block DOM XSS sinks (`innerHTML`, `dangerouslySetInnerHTML`, `document.write`, `javascript:` URLs); ship nonce/hash `CSP`, `nosniff`, `frame-ancestors`, `Referrer-Policy`, `HttpOnly`/`Secure`/`SameSite` cookies, and `SRI` ([tailwind](references/tailwind.md) for strict-CSP HTMX).
-- **SEO & HTTP**: public pages set `<title>`, `description`, `canonical`, `robots.txt`, `sitemap.xml`; private/admin/preview routes send `noindex` + `Cache-Control: private, no-store` (`is-crawlable` drops Lighthouse SEO to ~`60`; gate SEO on public routes); zero soft-`200` errors.
-- **A11y & forms**: set `<meta name="color-scheme">`, honor `prefers-reduced-motion`, enforce `>= 24x24px` visible targets + `:focus-visible` (`>= 44x44px` focused skip links), and keep input on error without leaking stacks.
+- **Security**: block DOM XSS (`innerHTML`, `dangerouslySetInnerHTML`, `document.write`, `javascript:`); ship nonce/hash `CSP`, `nosniff`, `frame-ancestors`, `Referrer-Policy`, `HttpOnly`/`Secure`/`SameSite` cookies, and `SRI`.
+- **SEO & HTTP**: public pages set `<title>`, `description`, `canonical`, `robots.txt`, `sitemap.xml`; private/admin/preview routes send `noindex` + `Cache-Control: private, no-store`; zero soft-`200` errors.
+- **A11y & forms**: set `<meta name="color-scheme">`, honor `prefers-reduced-motion`, enforce `>= 24x24px` targets + `:focus-visible` (`>= 44x44px` skip links), and keep input on error without leaking stacks.
 
 ## Task guides
 

@@ -30,4 +30,4 @@ mise run check && mise run test
 
 ## Documentation
 
-- [Django docs](https://docs.djangoproject.com/en/stable/) · [releases](https://docs.djangoproject.com/en/stable/releases/) · Companions: [bootstrap](../../../github/references/bootstrap.md), [foundation](../foundation/GUIDE.md), [containerize](../../../containers/references/containerize/GUIDE.md), [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md), [code-security](../../../code-security/references/code-review/GUIDE.md).
+- [Django docs](https://docs.djangoproject.com/en/stable/) · [releases](https://docs.djangoproject.com/en/stable/releases/) · Companions: [bootstrap](../../../github/references/bootstrap.md), [foundation](../foundation/GUIDE.md), [containerize](../../../infra/references/containerize/GUIDE.md), [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md), [code-security](../../../code-security/references/code-review/GUIDE.md).

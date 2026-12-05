@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/calibrate
   created: "2026-11-28"
-  updated: "2026-11-29"
+  updated: "2026-12-04"
 ---
 
 # Calibrate Style, Voice, and Visuals
@@ -27,7 +27,7 @@ Calibrate deliverables (slides, docs, sheets, emails, chat, READMEs, PRs, propos
 ### Mode A: Variant Round (Slice-First on Big Deliverables)
 
 1. **Scope and record**: resolve Step 0, save `PROMPT.md`, and validate `/draft` (`DRAFT`-stamped) before `/write` on big decks, docs, and sheets.
-1. **Generate variants (`1A`/`1B`/`1C` or `1A`/`1B`)**: vary framing, warmth, density, and layout in `.agents/calibrations/YYYY-MM-DD_<slug>/` (tag Gmail drafts `[cal:<slug> 1A]`; Drive sheets stay private `DRAFT`).
+1. **Generate variants (`1A`/`1B`/`1C`, 3+ distinct directions)**: vary framing, warmth, density, and layout in `.agents/calibrations/YYYY-MM-DD_<slug>/` (tag Gmail drafts `[cal:<slug> 1A]`; Drive sheets stay private `DRAFT`).
 1. **Verify and serve**: lint via Vale stdin (`--ext=.html`/`.md`), inspect PNGs/PDFs, start the daemon server, and share the table + URL:
 
    ```bash

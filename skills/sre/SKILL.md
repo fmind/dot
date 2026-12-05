@@ -34,4 +34,4 @@ Design operable production services, safe rollouts, zero-downtime migrations, re
 ## Documentation
 
 - [Google SRE Workbook](https://sre.google/workbook/table-of-contents/) · [Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/) · [Postmortem Culture](https://sre.google/workbook/postmortem-culture/)
-- Companions: [http-probing](../full-review/references/http-probing.md), [cloud-run](../gcloud/references/cloud-run/GUIDE.md), [containers](../containers/SKILL.md), [postgres](../sql/references/postgres.md), [adr-rfc](../docs/references/adr-rfc.md), [humanize](../humanize/SKILL.md).
+- Companions: [http-probing](../full-review/references/http-probing.md), [cloud-run](../gcloud/references/cloud-run/GUIDE.md), [infra](../infra/SKILL.md), [postgres](../sql/references/postgres.md), [adr-rfc](../docs/references/adr-rfc.md), [humanize](../humanize/SKILL.md).

@@ -30,10 +30,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Install project toolchain
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.0
+          version: 2026.12.3
           install_args: --locked
           cache: false
       - name: Validate the tagged revision
@@ -59,10 +59,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the project toolchain and image tools
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.0
+          version: 2026.12.3
           install_args: --locked
           cache: false
           # The project's mise.toml and mise.lock own the exact cosign and Trivy versions.
@@ -76,7 +76,7 @@ jobs:
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
           # The action installs latest otherwise; keep it equal to gcloud_version below.
-          version: 593.0.0
+          version: 594.0.1
       - name: Configure Artifact Registry
         env:
           GCP_REGION: ${{ vars.GCP_REGION }}
@@ -132,7 +132,7 @@ jobs:
         id: deploy
         uses: google-github-actions/deploy-cloudrun@2028e2d7d30a78c6910e0632e48dd561b064884d # v3.0.1
         with:
-          gcloud_version: 593.0.0
+          gcloud_version: 594.0.1
           project_id: ${{ steps.auth.outputs.project_id }}
           service: ${{ vars.CLOUDRUN_SERVICE }}
           region: ${{ vars.GCP_REGION }}

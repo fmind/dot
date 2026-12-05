@@ -30,4 +30,4 @@ cf -q schema workers secrets update
 ## Documentation
 
 - [Cloudflare CLI (`cf`)](https://github.com/cloudflare/cf) · [Cloudflare API](https://developers.cloudflare.com/api/) · [Workers docs](https://developers.cloudflare.com/workers/) · [cf releases](https://github.com/cloudflare/cf/releases)
-- Companions: [auth-status](../../dot-cli/references/auth-status/GUIDE.md), [http-probing](../../full-review/references/http-probing.md), [infra-as-code](../../infra-as-code/SKILL.md).
+- Companions: [auth-status](../../dot-cli/references/auth-status/GUIDE.md), [http-probing](../../full-review/references/http-probing.md), [infra/opentofu](../../infra/references/opentofu/GUIDE.md).

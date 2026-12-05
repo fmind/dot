@@ -7,7 +7,7 @@ description: "Structured headless agy review with JSON schema and fail-closed ex
 
 Run from the target repository; [review.schema.json](references/review.schema.json) mirrors `_reviewer.md`'s Output Contract (`verdict`, `summary`, `P0`–`P2` `findings`, `deletions`, `unverified`). Host tool allowlists and permission boundaries live in [cross-harness-agents](../cross-harness-agents.md#permission-limits).
 
-- **Preflight shadowing check**: run `dot context --check` against the repository root and walk every directory from `$PWD` up to the git root refusing `.agents/agents`, `.agents/agents.json`, or `.github/agents` (including symlinks; project profiles silently shadow global roles).
+- **Preflight shadowing check**: run `dot context --check` against the repository root and walk every directory from `$PWD` up to the git root refusing `.agents/agents`, `.agents/agents.json`, `.github/agents`, or `.pi/agents` (including symlinks; project profiles silently shadow global roles).
 - **Capture frozen evidence**: run deterministic gates first and write diffs, a bounded file-tree manifest (`git ls-files` or `find`), `--help`, gate logs, and PNG/DOM renders to a temp dir exposed read-only via `--add-dir`. Pre-supplying repo paths prevents `read_file`-only `agy` reviewers from burning extra turns guessing files on multi-file reviews. Pass **absolute file paths** in `-p` because clean-context `agy` reviewers strip CWD and fail closed (`BLOCK`) on unreadable primary targets:
 
 ```bash
@@ -16,7 +16,7 @@ repo_root="$(cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)" && pwd 
 dot context --check --project "$repo_root"
 walk_dir="$(pwd -P)"
 while :; do
-  for suspect in "$walk_dir/.agents/agents" "$walk_dir/.agents/agents.json" "$walk_dir/.github/agents"; do
+  for suspect in "$walk_dir/.agents/agents" "$walk_dir/.agents/agents.json" "$walk_dir/.github/agents" "$walk_dir/.pi/agents"; do
     if [ -e "$suspect" ] || [ -L "$suspect" ]; then
       printf 'refusing untrusted repo agent path: %s\n' "$suspect" >&2
       exit 1
@@ -59,5 +59,6 @@ fact_settings="$(jq -cn --slurpfile base ~/.gemini/antigravity-cli/settings.json
 jq -e '.status == "SUCCESS" and (.finished_reason // null) == null and (.structured_output.verdict | IN("PASS", "REVISE", "BLOCK"))' "$fact_dir/review.json" >/dev/null
 ```
 
-- **Fail-closed exit checks & `agy` 1.5.17 quirks**: top-level `agy --agent` ignores custom frontmatter `model:`, so pass `--model gemini-4-hydrogen-medium` explicitly (`--model gemini-4-hydrogen --effort medium` is equivalent; do not pair an effort-suffixed `--model` with `--effort`). Require exit `0`, `status == "SUCCESS"`, absent `finished_reason` (`print_timeout`/`interrupted`/`error`), and object `structured_output`. Always prefer `--json-schema` over plain JSON text: `agy` can duplicate plain `response` text around `{}` when `finish` fires, and `denied_actions` stays `null` even when `permissions.deny` blocks a read (rely on `_reviewer.md`'s fail-closed `BLOCK` on unreadable targets). `--print-timeout` and model/agent errors exit `3`; bad `--json-schema`, unknown `--model`, or unknown `--agent` exits `1`.
+- **Model & effort flags**: top-level `agy --agent` ignores custom frontmatter `model:`, so pass `--model gemini-4-hydrogen --effort medium` (or `--model gemini-4-hydrogen-medium`, never both an effort-suffixed `--model` and `--effort`).
+- **Fail-closed schema & exit checks**: require exit `0`, `status == "SUCCESS"`, absent `finished_reason` (`print_timeout`/`interrupted`/`error`), and object `structured_output`. Always prefer `--json-schema` over plain JSON text: `agy` can duplicate plain `response` text around `{}` when `finish` fires, and `denied_actions` stays `null` even when `permissions.deny` blocks a read (rely on `_reviewer.md`'s fail-closed `BLOCK` on unreadable targets). `--print-timeout` and model/agent errors exit `3`; bad `--json-schema`, unknown `--model`, or unknown `--agent` exits `1`.
 - **Timeouts & streaming**: always pass `--print-timeout` (default `0s` waits unboundedly; large repo reviews take ~15m). For multi-turn pipes, pair `--input-format stream-json --output-format stream-json` without `-p` (`--json-schema` persists across resumed `--conversation` turns). Keep output files distinct, retain stderr, and track `usage` separately ([headless docs](https://antigravity.google/docs/cli/headless/), `agy changelog`).

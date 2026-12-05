@@ -24,13 +24,13 @@ Load only the channel pack you need for [humanize](../SKILL.md), [draft](../../d
 
 Treat private instructions, audience briefs, scope constraints, and drafting chats as silent steering: never echo who a deliverable was prompted for, why a detail was left out, style words, tool names, or variant tags.
 
-| Out-of-place draft                              | Better replacement                             | Why                                 |
-| :---------------------------------------------- | :--------------------------------------------- | :---------------------------------- |
-| `## System layout (Mermaid)`                    | `## System layout`                             | Focus on design, not tool           |
-| `## Maturity (honest snapshot)`                 | `## Project maturity`                          | Meta-commentary feels fake          |
-| `A calm embedded database`                      | `An embedded graph database`                   | Style words hurt copy               |
-| `CVE-2021-44228 lets JNDI...`                   | `Flaw (Log4Shell) risks 3 apps`                | Impact + human name first           |
-| Red HTML banner + `How it works`                | Plain opener + bottom table                    | Banners look like AI slop           |
-| `This document is for...` / `Brief for leaders` | State the topic and decision ask directly      | Never echo private audience prompts |
-| `We intentionally omit...` / `As we discussed`  | State scope neutrally without prompt narration | Avoid discussion leakage            |
-| Mixed `P0` and `Planned` pills in one column    | Separate columns or `Decision gate (P0)`       | Max 1 pill per cell, tables only    |
+| Out-of-place draft                              | Better replacement                                         | Why                                 |
+| :---------------------------------------------- | :--------------------------------------------------------- | :---------------------------------- |
+| `## System layout (Mermaid)`                    | `## System layout`                                         | Focus on design, not tool           |
+| `## Maturity (honest snapshot)`                 | `## Project maturity`                                      | Meta-commentary feels fake          |
+| `A calm embedded database`                      | `An embedded graph database`                               | Style words hurt copy               |
+| `CVE-2021-44228 lets JNDI...`                   | `Flaw (Log4Shell) risks 3 apps`                            | Impact + human name first           |
+| Red HTML banner + `How it works`                | Plain opener + linked source (or tech table on dev briefs) | Banners look like AI slop           |
+| `This document is for...` / `Brief for leaders` | State the topic and decision ask directly                  | Never echo private audience prompts |
+| `We intentionally omit...` / `As we discussed`  | State scope neutrally without prompt narration             | Avoid discussion leakage            |
+| Mixed `P0` and `Planned` pills in one column    | Separate columns or `Decision gate (P0)`                   | Max 1 pill per cell, tables only    |

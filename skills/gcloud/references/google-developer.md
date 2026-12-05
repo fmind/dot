@@ -5,7 +5,7 @@ description: "Find Google developer docs and vendor skills (google/skills) acros
 
 # Google Developer Catalog
 
-Discover vendor skills in [google/skills](https://github.com/google/skills); local owners stay authoritative: [gcloud](../SKILL.md), [cloud-run](cloud-run/GUIDE.md), [infra-as-code](../../infra-as-code/SKILL.md), [gws](../../gws/SKILL.md), [agent-harnesses](../../agent-harnesses/SKILL.md), [agent-frameworks](../../agent-frameworks/SKILL.md), and [orchestration-and-competitions](../../mlops/references/orchestration-and-competitions.md).
+Discover vendor skills in [google/skills](https://github.com/google/skills); local owners stay authoritative: [gcloud](../SKILL.md), [cloud-run](cloud-run/GUIDE.md), [infra](../../infra/SKILL.md), [gws](../../gws/SKILL.md), [agent-harnesses](../../agent-harnesses/SKILL.md), [agent-frameworks](../../agent-frameworks/SKILL.md), and [orchestration-and-competitions](../../mlops/references/orchestration-and-competitions.md).
 
 ## Workflow
 

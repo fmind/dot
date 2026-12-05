@@ -18,7 +18,7 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 ## Principles
 
 - **Lock installs & least privilege**: one task per step; pass `install_args: --locked` on `jdx/mise-action` (`cache: true` in CI, `cache: false` in deploy) or reuse `fmind/.github/actions/setup-mise@<sha>` on personal repos. Set top-level `permissions: {}` (grant minimal job scopes) and `UV_LOCKED: "1"`; avoid bare `uvx`.
-- **Pin actions to 40-hex SHAs**: `<owner>/<repo>@<sha> # vX.Y.Z`; Dependabot patches CVEs and [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md) bumps the rest.
+- **Pin actions immutably & lock transitives**: use either `<owner>/<repo>@<sha> # vX.Y.Z` (standalone/client repos) or exact semver tags locked in `.github/workflows/actions.lock` via `gh-actions-lock` (`--verify-local` offline in `check:actions`, `--verify` online in `check:actions:online`; [gh-actions-lock](https://github.com/github/gh-actions-lock) locks transitive composite-action deps and flags bare SHAs with `sha-as-ref`). Dependabot patches CVEs and [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md) bumps the rest.
 - **Libraries & PR coverage**: test lower bounds with `UV_LOCKED=0 uv run --isolated --resolution lowest-direct --no-dev --with pytest ... pytest -q`; optional PR [diff-cover](../../../python/references/testing/GUIDE.md#workflow) uses `fetch-depth: 0` on `pull_request` only and guards `$GITHUB_STEP_SUMMARY` with `!cancelled()`.
 
 ## Gotchas
@@ -31,4 +31,4 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 ## References
 
 - [PyPI, OCI & Pages CD](references/cd.md) · [Actions](https://docs.github.com/actions) · [Trusted Publishers](https://docs.pypi.org/trusted-publishers/) · [publish action](https://github.com/pypa/gh-action-pypi-publish) · [build-push](https://github.com/docker/build-push-action)
-- Companions: [python/foundation](../../../python/references/foundation/GUIDE.md), [jactionlint](../jactionlint.md), [trivy](../../../code-security/references/trivy/GUIDE.md), [containerize](../../../containers/references/containerize/GUIDE.md).
+- Companions: [python/foundation](../../../python/references/foundation/GUIDE.md), [jactionlint](../jactionlint.md), [trivy](../../../code-security/references/trivy/GUIDE.md), [containerize](../../../infra/references/containerize/GUIDE.md).

@@ -34,11 +34,11 @@ tofu init -upgrade
 tofu providers lock -platform=linux_amd64 -platform=darwin_arm64   # only for mirrors or non-OpenTofu registries
 ```
 
-Validate with `tofu validate`, `tflint`, and `trivy config` ([infra-as-code](../../../infra-as-code/SKILL.md)).
+Validate with `tofu validate`, `tflint`, and `trivy config` ([infra/opentofu](../../../infra/references/opentofu/GUIDE.md)).
 
 ## Container images (`Dockerfile`)
 
-Refresh tag + multi-platform index `@sha256:` digest on every `FROM`, `COPY --from=<image>`, and test fixture image (e.g. `POSTGRES_IMAGE` in `conftest.py`), rebuild via `build:image`, and scan with `trivy --config trivy.yaml image --skip-dirs '' --input <image.tar>` (or `<registry>/<slug>@<digest>`) per [containerize](../../../containers/references/containerize/GUIDE.md).
+Refresh tag + multi-platform index `@sha256:` digest on every `FROM`, `COPY --from=<image>`, and test fixture image (e.g. `POSTGRES_IMAGE` in `conftest.py`), rebuild via `build:image`, and scan with `trivy --config trivy.yaml image --skip-dirs '' --input <image.tar>` (or `<registry>/<slug>@<digest>`) per [containerize](../../../infra/references/containerize/GUIDE.md).
 
 ## GitHub Actions (`.github/workflows/*.yml`)
 

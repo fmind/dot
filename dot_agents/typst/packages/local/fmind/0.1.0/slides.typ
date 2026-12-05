@@ -180,7 +180,7 @@
           }
           #text(font: sans-font, size: 29pt, weight: "bold", fill: c.primary, title)
           #if takeaway != none {
-            v(5pt)
+            v(10pt)
             text(font: sans-font, size: 15pt, weight: "regular", fill: c.muted, takeaway)
           }
         ],

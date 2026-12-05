@@ -21,6 +21,6 @@ Audit reports, docs, slides, spreadsheets, FinOps/TCO models, proposals, and ben
 
 - Static-lint trivia, formal `Sources` ledgers on informal internal notes (still flag wrong math or contradicted facts), or subjective opinions.
 - Progressive disclosure putting dates, caveats, formulas, and URLs in a global header, speaker notes, closing `Sources`, or thread reply.
-- Prose voice (`fmind-review-human`), `AGENTS.md` file maps (`fmind-review-project`), or code/visual/security lenses.
+- Prose voice (`fmind-review-human`), code/visual/security lenses, or probing repo source paths listed only in `AGENTS.md` file maps (`fmind-review-project`).
 
-**Calibration**: `P0` fabricated URL/citation/quote, contradicted headline claim, or decision-changing math/budget error; `P1` unverified claim stated as fact, secondary source contradicting primary, `x`-vs-`%` or period mismatch, or broken provenance on a headline claim; `P2` stale minor date or missing `N`/window qualifier on secondary stat.
+**Calibration**: `P0` fabricated URL/citation/quote, contradicted headline claim, or headline-vs-table financial/budget or decision-changing math error; `P1` unverified claim stated as fact, secondary source contradicting primary, `x`-vs-`%` or period mismatch, or broken provenance on a headline claim; `P2` stale minor date or missing `N`/window qualifier on secondary stat.

@@ -5,7 +5,7 @@ description: "Call Gemini on GCP Agent Platform (ADC) or Gemini Developer API wi
 
 # Google Gen AI (`google-genai`)
 
-Default to **GCP Agent Platform with ADC**, explicit project, and `global` (hosts, IAM, and SDK IDs still use `aiplatform`/`vertex`). Use Gemini Developer API (AI Studio key) only on explicit request; no personal Google key is stored here. See [request contracts](request-contracts.md) for tiers, pricing, 1M window, `continuation_token`, implicit caching (`>= 4,096` tokens), and Office/ODF inputs, or [decision](../../decision/SKILL.md) for CLI evaluations with `gemini-decision-1`.
+Default to **GCP Agent Platform with ADC**, explicit project, and `global` (hosts, IAM, and SDK IDs still use `aiplatform`/`vertex`). Use Gemini Developer API (AI Studio key) only on explicit request; no personal Google key is stored here. See [request contracts](request-contracts.md) for tiers, pricing, 1M window, `continuation_token`, implicit caching (`>= 4,096` tokens), and Office/ODF inputs, or [decision](decision.md) for CLI evaluations with `gemini-decision-1`.
 
 ## GCP Agent Platform (Default)
 

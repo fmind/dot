@@ -24,7 +24,7 @@
    IMAGE="$IMAGE_REPOSITORY@$DIGEST"
    ```
 
-1. **Scan, sign, and attest `$IMAGE`**: run the [cosign release sequence](../../../../containers/references/docker/references/cosign.md#release-sequence) after Trivy scan and SBOM generation:
+1. **Scan, sign, and attest `$IMAGE`**: run the [cosign release sequence](../../../../infra/references/docker/references/cosign.md#release-sequence) after Trivy scan and SBOM generation:
 
    ```bash
    trivy --config trivy.yaml image --skip-dirs '' --platform linux/amd64 "$IMAGE"

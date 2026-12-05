@@ -29,4 +29,4 @@ Operate non-GCP cloud, data, observability, and SaaS CLIs safely with explicit a
 
 ## Documentation
 
-- Companions: [gcloud](../gcloud/SKILL.md), [gws](../gws/SKILL.md), [dot-cli](../dot-cli/SKILL.md), [infra-as-code](../infra-as-code/SKILL.md).
+- Companions: [gcloud](../gcloud/SKILL.md), [gws](../gws/SKILL.md), [dot-cli](../dot-cli/SKILL.md), [infra](../infra/SKILL.md).

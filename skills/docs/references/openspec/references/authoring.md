@@ -96,7 +96,7 @@ Two plain sentences on the pain and why this change fixes it (`>= 50` chars).
 
 ### `design.md` (only when trade-offs are non-obvious)
 
-Omitting `design.md` intentionally leaves `design` in `missingPrerequisites` under `spec-driven` (`validate` and `archive` still pass). Keep local reversible choices in this table; promote cross-cutting or irreversible bets to `docs/decisions/NNNN-<slug>.md` (per [adr-rfc](../../docs/references/adr-rfc.md)) and link them here.
+Omitting `design.md` intentionally leaves `design` in `missingPrerequisites` under `spec-driven` (`validate` and `archive` still pass). Keep local reversible choices in this table; promote cross-cutting or irreversible bets to `docs/decisions/NNNN-<slug>.md` (per [adr-rfc](../../adr-rfc.md)) and link them here.
 
 ```markdown
 # Design

@@ -20,10 +20,11 @@ Where managed hosts load the persona, global skills (`~/.agents/skills`), and wo
 
 Observed precedence when skills or commands collide:
 
-| Host        | Global vs project skill                       | Built-in command vs skill                          |
-| ----------- | --------------------------------------------- | -------------------------------------------------- |
-| Antigravity | Project overrides global                      | Print built-ins win; interactive untested          |
-| Copilot     | Project > `--plugin-dir` > personal, silently | Built-in keeps `/name`; skill loses slash shortcut |
+| Host        | Global vs project skill                              | Built-in command vs skill                          |
+| ----------- | ---------------------------------------------------- | -------------------------------------------------- |
+| Antigravity | Project overrides global                             | Print built-ins win; interactive untested          |
+| Copilot     | Project > `--plugin-dir` > personal, silently        | Built-in keeps `/name`; skill loses slash shortcut |
+| Pi          | Project (`.agents/skills` / `.pi/skills`) > personal | Skills use `/skill:<name>`; built-ins keep `/name` |
 
 Keep skill names unique across global/project scopes and host built-ins; `dot context --check` flags duplicates between `~/.agents/skills` and `.agents/skills`.
 

@@ -5,14 +5,14 @@ description: "Configure Postgres/SQLite persistence, Alembic migrations, obstore
 
 # Databases, Migrations, & Background Jobs
 
-Durable persistence, object storage, and async jobs on PostgreSQL, SQLite, and Cloud Run ([fastapi](fastapi/GUIDE.md) and [containerize](../../containers/references/containerize/GUIDE.md) own framework and container wiring).
+Durable persistence, object storage, and async jobs on PostgreSQL, SQLite, and Cloud Run ([fastapi](fastapi/GUIDE.md) and [containerize](../../infra/references/containerize/GUIDE.md) own framework and container wiring).
 
 ## PostgreSQL Pools & Local Dev
 
 - **Direct SQL vs ORM**: prefer `psycopg[binary,pool]>=3.3.9` directly when clean SQL without an ORM keeps the codebase simpler (`14 MiB` vs `36 MiB` for SQLAlchemy). Add `sqlalchemy[postgresql-asyncpg]>=2.1.9` for pure async ORM services, or `sqlalchemy[postgresql-psycopg]` (`prepare_threshold=None`) behind PgBouncer transaction pooling.
 - **Pool bounds & statement timeouts**: set `pool_pre_ping=True, pool_size=5, max_overflow=10, pool_recycle=1800` on `create_async_engine`, keeping `replicas * (pool_size + max_overflow)` under DB `max_connections`. Bound stalled queries via `connect_args={"server_settings": {"statement_timeout": "10000"}}` (`asyncpg`) or `connect_args={"options": "-c statement_timeout=10000"}` (`psycopg`).
 - **SQLAlchemy 2 async traps & test isolation**: set `lazy="raise"` on ORM relationships and eager-load explicitly (`selectinload`/`joinedload`) to prevent `MissingGreenlet`; keep `expire_on_commit=False` and explicit `async with session.begin():` transactions. Against session-scoped `PostgresContainer` fixtures, run `alembic upgrade head` once per session and wrap each test in a rolled-back savepoint.
-- **Local container**: copy [compose.yaml](../../containers/references/containerize/templates/compose.yaml) (`127.0.0.1:5432:5432` Postgres/pgvector + `pg_isready` + named volume); guard live tests behind `-m integration`.
+- **Local container**: copy [compose.yaml](../../infra/references/containerize/templates/compose.yaml) (`127.0.0.1:5432:5432` Postgres/pgvector + `pg_isready` + named volume); guard live tests behind `-m integration`.
 
 ## Async Alembic Migrations
 

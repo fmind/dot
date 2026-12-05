@@ -56,4 +56,4 @@ Upstream: `google/skills` (`skills/cloud`) via [google-developer](references/goo
 ## Documentation
 
 - [gcloud reference](https://docs.cloud.google.com/sdk/gcloud/reference) · [gcloud auth](https://docs.cloud.google.com/sdk/docs/authenticate) · [Firebase CLI](https://firebase.google.com/docs/cli) · [release notes](https://docs.cloud.google.com/sdk/docs/release-notes)
-- Companion skills: [infra-as-code](../infra-as-code/SKILL.md) (provisioned infrastructure), [finops](../finops/SKILL.md) (budgets and unit economics).
+- Companion skills: [infra](../infra/SKILL.md) (provisioned infrastructure), [finops](../finops/SKILL.md) (budgets and unit economics).

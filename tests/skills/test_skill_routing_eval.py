@@ -103,13 +103,13 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         "docs-prd",
         "Write a feature PRD with falsifiable target metrics, guardrails, and kill criteria.",
         {"docs"},
-        {"proposal", "openspec"},
+        {"proposal"},
     ),
     (
         "openspec-change",
         "Initialize openspec/ in this repo, propose a new change with delta specs, validate strictly, and archive it.",
-        {"openspec"},
         {"docs"},
+        {"proposal", "agent-harnesses"},
     ),
     (
         "mlops-ab-analytics",
@@ -138,7 +138,7 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
     (
         "iac-tofu",
         "Configure an OpenTofu module with GCS encrypted state, tflint, and terraform-docs.",
-        {"infra-as-code"},
+        {"infra"},
         {"gcloud"},
     ),
     (
@@ -194,19 +194,19 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         "docs-adr-kafka",
         "Write an ADR comparing Kafka vs Pub/Sub.",
         {"docs"},
-        {"openspec", "humanize", "proposal"},
+        {"humanize", "proposal"},
     ),
     (
         "docs-sync-readme",
         "Sync README and AGENTS.md after renaming CLI flags.",
         {"docs"},
-        {"agent-harnesses", "openspec", "humanize"},
+        {"agent-harnesses", "humanize"},
     ),
     (
         "openspec-delta-auth",
         "Draft a delta spec in openspec/changes/ for auth v2.",
-        {"openspec"},
-        {"docs", "code-security"},
+        {"docs"},
+        {"code-security", "proposal"},
     ),
     (
         "sql-duckdb-parquet",
@@ -278,13 +278,13 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         "gcloud-cloudrun-bq",
         "Deploy a Cloud Run service and query BigQuery audit logs.",
         {"gcloud"},
-        {"cloud-ops", "infra-as-code", "containers", "sql"},
+        {"cloud-ops", "infra", "sql"},
     ),
     (
         "containers-docker-helm",
         "Build a minimal distroless Docker image and deploy via Helm on k3d.",
-        {"containers"},
-        {"infra-as-code", "gcloud", "cloud-ops"},
+        {"infra"},
+        {"gcloud", "cloud-ops"},
     ),
     (
         "diagrams-likec4-altair",
@@ -309,6 +309,30 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         "Upgrade pinned mise.toml tools and regenerate mise.lock.",
         {"mise"},
         {"dot-cli", "python"},
+    ),
+    (
+        "decision-yes-no-rubric",
+        "Run calibrated yes/no and rubric decisions using Gemini Decision 1 (~/.local/bin/decision).",
+        {"agent-frameworks"},
+        {"python", "mlops"},
+    ),
+    (
+        "fmind-bio-news",
+        "Query fmind.dev via fmind for recent consulting news, bio, and articles.",
+        {"fmind"},
+        {"bf", "docs"},
+    ),
+    (
+        "shell-posix-trap",
+        "Write a portable POSIX sh wrapper script with EXIT traps and lint it with shellcheck and shfmt.",
+        {"shell"},
+        {"mise", "dot-cli"},
+    ),
+    (
+        "harnesses-pi-extensions",
+        "Configure Pi CLI settings, keybindings, orchestrator virtual model, and extensions.",
+        {"agent-harnesses"},
+        {"agent-frameworks", "subagent"},
     ),
     (
         "neg-tcp-handshake",

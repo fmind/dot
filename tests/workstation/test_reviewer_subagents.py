@@ -97,6 +97,7 @@ FORBIDDEN_GLOBAL_PATHS = (
     ".agents/supagents",
     ".agents/agents",
     ".github/agents",
+    ".pi/agents",
     "dot_agents/agents",
     "private_dot_gemini/private_config/agents.json",
     "private_dot_gemini/private_config/rules.json",

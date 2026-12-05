@@ -1,24 +1,17 @@
 ---
 name: openspec
-description: "Manage repo openspec/ specs and changes via openspec CLI: initialize repos, author proposals/delta specs/designs/tasks, resume tasks, validate strictly, review, and archive."
-license: MIT
-metadata:
-  kind: task
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/openspec
-  created: "2026-11-27"
-  updated: "2026-12-04"
+description: "Manage repo openspec/ specs and changes via openspec CLI: init, proposals, delta specs, tasks, validate, archive."
 ---
 
 # OpenSpec
 
-Opt-in technical spec layer for multi-feature or contract-heavy repos: `AGENTS.md` stays a lean constitution, `docs/` owns user guides, `openspec/specs/` owns `SHALL/MUST` contracts (paired by slug with opt-in `features/*.feature` BDD files), `openspec/changes/` owns active proposals and optional mini-ADRs (replacing [spec-prd](../docs/references/spec-prd.md)), `docs/decisions/` owns irreversible ADRs ([adr-rfc](../docs/references/adr-rfc.md)), and [bf](../bf/SKILL.md) owns cross-repo notes. Skip OpenSpec on small CLIs, libs, scripts, or doc sites, and apply small bug fixes directly.
+Opt-in technical spec layer for multi-feature or contract-heavy repos: `AGENTS.md` stays a lean constitution, `docs/` owns user guides, `openspec/specs/` owns `SHALL/MUST` contracts (paired by slug with opt-in `features/*.feature` BDD files), `openspec/changes/` owns active proposals and optional mini-ADRs (replacing [spec-prd](../spec-prd.md)), `docs/decisions/` owns irreversible ADRs ([adr-rfc](../adr-rfc.md)), and [bf](../../../bf/SKILL.md) owns cross-repo notes. Skip OpenSpec on small CLIs, libs, scripts, or doc sites, and apply small bug fixes directly.
 
 ## Workflow
 
 1. **Opt in and initialize**:
-   - Pin `"github:Fission-AI/OpenSpec"` with glibc Linux/macOS asset patterns ([tool versions](../mise/references/tool-versions.md)), set `OPENSPEC_TELEMETRY = "0"`, add `check:specs` running `openspec validate --all --strict --no-interactive` and `openspec validate --archived --strict --no-interactive` (wired into `check:local.depends`), exclude `openspec/changes/archive` in `lychee` and `vale`, and run `mise lock`.
-   - Scaffold `openspec/` without upstream skills and copy [config.yaml](templates/config.yaml) to `openspec/config.yaml` (external collaborators can vet `openspec init --scope project --profile core --no-animation </dev/null` per [vendor-skills](../agent-harnesses/references/vendor-skills.md)):
+   - Pin `"github:Fission-AI/OpenSpec"` with glibc Linux/macOS asset patterns ([tool versions](../../../mise/references/tool-versions.md)), set `OPENSPEC_TELEMETRY = "0"`, add `check:specs` running `openspec validate --all --strict --no-interactive` and `openspec validate --archived --strict --no-interactive` (wired into `check:local.depends`), exclude `openspec/changes/archive` in `lychee` and `vale`, and run `mise lock`.
+   - Scaffold `openspec/` without upstream skills and copy [config.yaml](templates/config.yaml) to `openspec/config.yaml` (external collaborators can vet `openspec init --scope project --profile core --no-animation </dev/null` per [vendor-skills](../../../agent-harnesses/references/vendor-skills.md)):
      ```bash
      OPENSPEC_TELEMETRY=0 CI=1 openspec init --tools none --no-animation </dev/null
      ```
@@ -30,7 +23,7 @@ Opt-in technical spec layer for multi-feature or contract-heavy repos: `AGENTS.m
      openspec instructions proposal --change <change-id> --json
      ```
    - Write concise `proposal.md`, delta `specs/<cap>/spec.md`, optional `design.md`, and `tasks.md` (`skip_specs: true` in `.openspec.yaml` for refactors/docs) per [authoring](references/authoring.md) budgets.
-   - Run `openspec validate <change-id> --type change --strict --no-interactive` and risk-gated design review ([subagent](../subagent/SKILL.md)).
+   - Run `openspec validate <change-id> --type change --strict --no-interactive` and risk-gated design review ([subagent](../../../subagent/SKILL.md)).
 1. **Implement, resume & verify**: load `openspec instructions apply --change <change-id> --json`, execute slices, check `- [x]` items, run `mise run all`, and verify completeness against specs. When resuming across sessions ("continue the tasks"), inspect `git status --short`, `openspec status --change <change-id> --json`, and unchecked `tasks.md` items first instead of redoing completed slices.
 1. **Archive & finalize**: load `openspec instructions archive --change <change-id> --json`, run `openspec archive -y <change-id>` (`--skip-specs` if no spec changed), replace new `TBD` `## Purpose` (`>= 50` chars), sync `## Examples` and tables if flags/config/limits changed, and run `mise run format` and `mise run check:specs`.
 
@@ -48,4 +41,4 @@ Opt-in technical spec layer for multi-feature or contract-heavy repos: `AGENTS.m
 ## Documentation
 
 - [OpenSpec documentation](https://openspec.dev/) · [Fission-AI/OpenSpec](https://github.com/Fission-AI/OpenSpec)
-- Companions: [docs](../docs/SKILL.md), [github/bootstrap](../github/references/bootstrap.md), [mise](../mise/SKILL.md), [agent-harnesses](../agent-harnesses/references/project-setup.md), [subagent](../subagent/SKILL.md), [bf](../bf/SKILL.md).
+- Companions: [docs](../../SKILL.md), [github/bootstrap](../../../github/references/bootstrap.md), [mise](../../../mise/SKILL.md), [agent-harnesses](../../../agent-harnesses/references/project-setup.md), [subagent](../../../subagent/SKILL.md), [bf](../../../bf/SKILL.md).

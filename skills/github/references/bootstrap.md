@@ -28,7 +28,7 @@ Opt-in gates: `.agents/skills/` on 2nd workflow (group `> 8` under a collection)
 | :--------------- | :--------------------------------------------------------------------------------------------- | :----------------------------------------------------- |
 | **Python / ML**  | [python][py] (`foundation`, `script`, `argparse`, web/UI), [mlops][ml]                         | `python`, `uv` (Ruff/ty/pytest/deptry in `uv.lock`)    |
 | **Agents / Web** | [agent-frameworks][af], [web-frontend][wf], [docs][docs] (`repository`, `site`, `adr-rfc`)     | Stack tools; `zensical` in `uv` dev deps (`docs/site`) |
-| **Cloud / IaC**  | [containers][ct], [gcloud][gc], [infra-as-code][iac]                                           | `opentofu`, `tflint`, `terraform-docs`, `trivy`        |
+| **Cloud / IaC**  | [infra][infra] (`opentofu`, `docker`, `containerize`, `kubernetes`), [gcloud][gc]              | `opentofu`, `tflint`, `terraform-docs`, `trivy`        |
 | **CI & sec**     | [ci-cd][ci], [dependabot][dep], [jactionlint][ja], [code-security][cs], opt-in [SECURITY][sec] | Core tools (`shfmt`, `vale`, `git-cliff` as needed)    |
 
 - **Composition & Actions**: `Python + infra/ + docs/ + Dockerfile` keeps Python `mise.toml` as root; keep workflows to `ci` + `security` (+ `cd` when publishing). On personal `fmind/*` repos, call SHA-pinned `fmind/.github` workflows (`mise-ci.yml`, `mise-security.yml`, `setup-mise`); on employer or client repos, copy standalone templates from [ci-cd][ci].
@@ -58,13 +58,12 @@ Opt-in gates: `.agents/skills/` on 2nd workflow (group `> 8` under a collection)
 [ci]: ci-cd/GUIDE.md
 [cm]: ../../git-delivery/SKILL.md#commit-messages
 [cs]: ../../code-security/SKILL.md
-[ct]: ../../containers/SKILL.md
 [dep]: ../templates/dependabot.yml
 [docs]: ../../docs/SKILL.md
 [ds]: ../../docs/references/site/GUIDE.md
 [fr]: ../../full-review/SKILL.md
 [gc]: ../../gcloud/SKILL.md
-[iac]: ../../infra-as-code/SKILL.md
+[infra]: ../../infra/SKILL.md
 [ja]: ../templates/jactionlint.yaml
 [mise]: ../../mise/SKILL.md
 [ml]: ../../mlops/SKILL.md

@@ -13,7 +13,7 @@ Keep each runbook scannable in under 2 minutes with verified, copy-pasteable com
 
 1. **Service card & blast radius**: owner/escalation path, runtime/region/project, critical upstream/downstream dependencies, and links to live dashboards/logs (never embed secrets or internal tokens in public repos).
 1. **User-symptom triggers**: organize playbooks around user-facing SLO symptoms (availability, latency, freshness, queue backlog), not noisy cause alerts like transient CPU spikes.
-1. **Bounded read-only diagnostics first**: provide pinned commands (`--project`, `--context`, time window, `--limit`) across [gcloud](../../gcloud/SKILL.md), [pup](../../cloud-ops/references/pup.md), [kubernetes](../../containers/references/kubernetes/GUIDE.md), or [postgres](../../sql/references/postgres.md) to isolate scope and capture evidence before changing state.
+1. **Bounded read-only diagnostics first**: provide pinned commands (`--project`, `--context`, time window, `--limit`) across [gcloud](../../gcloud/SKILL.md), [pup](../../cloud-ops/references/pup.md), [kubernetes](../../infra/references/kubernetes/GUIDE.md), or [postgres](../../sql/references/postgres.md) to isolate scope and capture evidence before changing state.
 1. **Safe mitigations & minute-scale rollback**: document exact reversible steps (traffic shift, feature flag, image pin, worker scale-down), `N-1` compatibility constraints, and post-mitigation verification checks.
 
 ## Cutover & Migration Plans

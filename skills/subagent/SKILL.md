@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/subagent
   created: "2026-09-09"
-  updated: "2026-12-01"
+  updated: "2026-12-04"
 ---
 
 # Adversarial Reviewer Subagents
@@ -29,11 +29,11 @@ Global roles compile from two partials: `_reviewer.md` (air-gapped, `model: inhe
 ## Triggering & Coordinator Loop
 
 1. **Skip (`Tier 0`)**: routine local coding edits, tested refactors, and short 1:1 replies. Keep reviewers opt-in unless triggered by an explicit review ask, PR/release readiness gate, or untrusted security, architecture, or external-publish boundary.
-1. **Preflight**: check `dot context --check` for local shadowing (`.agents/agents/`, `.github/agents/`) and run linters, tests, scanners, and renders first. Pass absolute paths on interactive trusted repos; bundle frozen diffs, manifests, logs, and renders into a temp dir on headless or untrusted runs ([headless-review](../agent-harnesses/references/headless-review/GUIDE.md)).
+1. **Preflight**: check `dot context --check` for local shadowing (`.agents/agents/`, `.github/agents/`, `.pi/agents/`) and run linters, tests, scanners, and renders first. Pass absolute paths on interactive trusted repos; bundle frozen diffs, manifests, logs, and renders into a temp dir on headless or untrusted runs ([headless-review](../agent-harnesses/references/headless-review/GUIDE.md)).
 1. **Invoke (`Tier 1` to `Tier 2`)**:
    - **Tier 1 (`1` role)**: run `code`, `human`, `visuals`, or `project` with absolute paths to active skills and project docs (copy external skills into `$render_dir` on headless runs).
    - **Tier 2 (`2` roles, rarely `3` on repo audits)**: add `visuals`, `security`, `design`, or `factcheck` (isolated in `/var/tmp` with sanitized extracts on secret-bearing repos).
-   - Headless `agy --agent` strips CWD and binds `read_file` only; unreadable targets fail closed (`BLOCK`; pass `--model`).
+   - Headless `agy --agent` strips CWD and binds `read_file` only (mapped from `view_file`); unreadable targets fail closed (`BLOCK`; pass `--model`).
 1. **Triage & ratchet**: verify `loc:` live, fix `P0`s (`BLOCK`), arbitrate `P1`s (`REVISE`) per [balancing](references/balancing.md), apply quick `P2`/`DELETIONS` once, and cap at `2` rounds (round 2 checks only the fix diff). Promote objective defects flagged `>= 2` times into hard gates; route length/style heuristics to advisory warnings or skills ([lesson-learned](../skillify/references/lesson-learned.md)).
 
 ## Author, Compile & Calibrate

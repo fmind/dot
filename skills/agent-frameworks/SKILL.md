@@ -1,13 +1,13 @@
 ---
 name: agent-frameworks
-description: "Build/eval Python AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, LangGraph, RAG, prompts, LangExtract, A2A, ACP."
+description: "Build/eval Python AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, LangGraph, RAG, prompts, LangExtract, Decision CLI, A2A, ACP."
 license: MIT
 metadata:
   kind: collection
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/agent-frameworks
   created: "2026-09-16"
-  updated: "2026-11-28"
+  updated: "2026-12-04"
 ---
 
 # Agent Frameworks & Model Providers
@@ -32,6 +32,7 @@ Default to **GCP Agent Platform with ADC**, explicit project, `global`, latest G
 - [acp](references/acp.md): ACP editor-agent sessions, capability negotiation, streaming, and permission handling.
 - [agents-cli](references/agents-cli/GUIDE.md): Scaffold, test, eval, and deploy enterprise ADK agents with agents-cli.
 - [anthropic-sdk](references/anthropic-sdk.md): Async Claude calls via Vertex ADC or API key, caching, and parsed outputs.
+- [decision](references/decision.md): Run fast calibrated yes/no, choice, and rubric decisions via Gemini Decision 1 (~/.local/bin/decision).
 - [evaluation](references/evaluation/GUIDE.md): Evaluate prompts, retrieval, and agents with graded multi-trial runs.
 - [google-adk](references/google-adk.md): Build Google ADK agents, workflows, tools, and sessions.
 - [google-genai](references/google-genai.md): Call Gemini on GCP Agent Platform (ADC) or Gemini Developer API with google-genai.

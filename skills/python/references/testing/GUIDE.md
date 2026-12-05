@@ -8,7 +8,7 @@ description: "Write Python tests with pytest, fixtures, property, mutation, and 
 Prove every behavior change with fast, hermetic tests that fail before the fix and pass with it. Keep three layers strictly non-overlapping:
 
 - **Low-level code (`tests/`, always-on)**: `pytest` unit, boundary, failure-path, contract, and property tests ([pytest craft](references/pytest.md), [property tests](references/property-tests.md)).
-- **Technical middleground (`openspec/`, opt-in)**: `SHALL/MUST` technical contracts and change history ([openspec](../../../openspec/SKILL.md)).
+- **Technical middleground (`openspec/`, opt-in)**: `SHALL/MUST` technical contracts and change history ([openspec](../../../docs/references/openspec/GUIDE.md)).
 - **High-level stakeholders (`features/` + `tests/bdd/`, opt-in)**: business-language `pytest-bdd` + Allure 3 reports (or lightweight `allure-pytest`), isolated from unit tests ([BDD & stakeholder reports](references/bdd.md)).
 
 Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.

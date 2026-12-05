@@ -21,7 +21,7 @@ Reuse the project's tracker and registry authority; local notebooks never author
 - **Promote with rollback**: record the prior alias version, point the alias to the evaluated version, and read it back; never delete older versions or artifacts during promotion.
 - **Serving parity, drift monitoring, & safe fallback**: bundle preprocessing with model inference so online serving reuses training transforms, enforce input-schema/null-rate and prediction-distribution drift alerts, cap batch sizes and inference timeouts, and define a deterministic safe fallback when model confidence or service health degrades. Drift alerts and scheduled retraining still pass through explicit evaluation and promotion.
 
-Service targets: [python](../../python/SKILL.md), [containerize](../../containers/references/containerize/GUIDE.md), [cloud-run](../../gcloud/references/cloud-run/GUIDE.md).
+Service targets: [python](../../python/SKILL.md), [containerize](../../infra/references/containerize/GUIDE.md), [cloud-run](../../gcloud/references/cloud-run/GUIDE.md).
 
 ## Documentation
 
