@@ -103,12 +103,13 @@ def _resolve_secret(name: str) -> str:
     return _read_secret_file(name)
 
 
-def _check_secret_source(name: str) -> str:
+def _verify_presence(name: str) -> bool:
+    """Validate credential readability without returning its value; True if from env, False if from file."""
     if name in os.environ:
         _resolve_secret(name)
-        return "env"
+        return True
     _read_secret_file(name)
-    return "file"
+    return False
 
 
 def _ensure_secrets_dir(name: str) -> Path:
@@ -288,7 +289,7 @@ def main(
             _fail("usage: with-secret --check NAME [NAME...]", 2)
         for name in names:
             _validate_name(name)
-        lines = [f"{name}: ok ({_check_secret_source(name)})\n" for name in names]
+        lines = [f"{name}: ok ({'env' if _verify_presence(name) else 'file'})\n" for name in names]
         _write_stdout("".join(lines))
     if args and args[0] == "--set":
         if len(args) != 2:
