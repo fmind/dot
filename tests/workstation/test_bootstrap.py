@@ -207,7 +207,7 @@ def test_every_copy_of_the_mise_version_agrees() -> None:
     for template_file in (
         "skills/mise/templates/repo-core.toml",
         "skills/python/references/foundation/templates/mise.toml",
-        "skills/infra-as-code/templates/mise.toml",
+        "skills/infra/references/opentofu/templates/mise.toml",
         "skills/docs/references/site/templates/mise.toml",
     ):
         config = tomllib.loads((ROOT / template_file).read_text(encoding="utf-8"))
@@ -236,7 +236,7 @@ def test_dprint_template_plugins_and_dockerfile_pins_match_repo_locks() -> None:
     lock = tomllib.loads((ROOT / "mise.lock").read_text(encoding="utf-8"))["tools"]
     python_version = lock["python"][0]["version"]
     uv_version = lock["uv"][0]["version"]
-    dockerfile = (ROOT / "skills/containers/references/containerize/templates/Dockerfile").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "skills/infra/references/containerize/templates/Dockerfile").read_text(encoding="utf-8")
     assert f"uv python install {python_version}" in dockerfile
     assert "FROM gcr.io/distroless/cc-debian13:nonroot@sha256:" in dockerfile
     assert f"COPY --from=ghcr.io/astral-sh/uv:{uv_version}@sha256:" in dockerfile

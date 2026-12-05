@@ -5,7 +5,6 @@
 # Repository-only sources and tooling.
 **/__pycache__
 **/*.py[co]
-.vale.ini
 AGENTS.md
 CHANGELOG.md
 LICENSE

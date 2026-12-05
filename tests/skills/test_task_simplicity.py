@@ -20,7 +20,7 @@ pytestmark = pytest.mark.real_home
 REPO_CORE = ROOT / "skills/mise/templates/repo-core.toml"
 STARTERS = {
     "python": "skills/python/references/foundation/templates/mise.toml",
-    "terraform": "skills/infra-as-code/templates/mise.toml",
+    "terraform": "skills/infra/references/opentofu/templates/mise.toml",
     "docs": "skills/docs/references/site/templates/mise.toml",
 }
 DOCS_STARTERS = ("skills/docs/references/site/templates/mise.toml",)

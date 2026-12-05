@@ -52,7 +52,7 @@ keybinds {
     }
     shared_except "locked" {
         unbind "Ctrl h" // Conflicts with nvim
-        unbind "Alt o" // Symmetric with Alt i (GoToNextAttention); frees Alt o from MoveTab Right
+        unbind "Alt o" // Symmetric with Alt i (GoToNextAttention); frees Alt o from MoveTab Right and leaves Alt+O for agy/pi
     }
     shared_except "move" {
         bind "Alt m" { SwitchToMode "Move"; }

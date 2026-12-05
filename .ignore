@@ -9,3 +9,4 @@ lazy-lock.json
 dot_agents/skills/
 private_dot_copilot/agents/
 private_dot_gemini/private_config/agents/
+private_dot_pi/private_agent/agents/

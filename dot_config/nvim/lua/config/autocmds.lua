@@ -27,12 +27,17 @@ local function continue_list()
 end
 
 -- Attach on InsertEnter: LazyVim loads this file after the startup buffer was entered, and
--- unnamed scratch buffers never fire FileType.
+-- unnamed scratch buffers never fire FileType. Clear <CR> if the buffer later becomes code.
 local prose = { [""] = true, gitcommit = true, markdown = true, text = true }
 vim.api.nvim_create_autocmd("InsertEnter", {
+  group = vim.api.nvim_create_augroup("dot_continue_list", { clear = true }),
   callback = function(event)
     if vim.bo[event.buf].buftype == "" and prose[vim.bo[event.buf].filetype] then
+      vim.b[event.buf].dot_continue_list = true
       vim.keymap.set("i", "<CR>", continue_list, { buffer = event.buf, desc = "Continue List" })
+    elseif vim.b[event.buf].dot_continue_list then
+      vim.b[event.buf].dot_continue_list = false
+      pcall(vim.keymap.del, "i", "<CR>", { buffer = event.buf })
     end
   end,
 })
@@ -40,6 +45,7 @@ vim.api.nvim_create_autocmd("InsertEnter", {
 -- Markdown: no auto-wrap while typing. Soft wrap is set in options.lua (with
 -- LazyVim's linebreak default); textwidth stays untouched so EditorConfig drives gq.
 vim.api.nvim_create_autocmd("FileType", {
+  group = vim.api.nvim_create_augroup("dot_markdown_wrap", { clear = true }),
   pattern = "markdown",
   callback = function()
     vim.opt_local.formatoptions:remove("t")

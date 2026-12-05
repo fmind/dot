@@ -34,7 +34,7 @@
 
 [core]
     autocrlf = input
-    # Open nvim only on a terminal so non-interactive agent commits never hang.
+    # Open nvim only on a terminal so non-interactive agent commits never hang (exits 0 unlike nvim-tty so merge/revert keep prepared messages).
     editor = "f() { if [ -t 0 ] && [ -t 1 ]; then exec nvim \"$@\"; fi; }; f"
     pager = delta --paging=never
 

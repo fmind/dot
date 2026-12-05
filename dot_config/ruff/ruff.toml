@@ -33,6 +33,7 @@ select = [
   "PLE",
   "PLR0912",
   "PLR0915",
+  "PLW1510", # subprocess.run without explicit check
   "PTH",
   "RET",
   "RSE",

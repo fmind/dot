@@ -8,6 +8,7 @@ extend-exclude = [".git/**", "*.age"]
 extend-ignore-re = [
   "(?Rm)^.*#\\s*typos:\\s*ignore-line$",
   "(?s)<!--\\s*typos:off\\s*-->.*?<!--\\s*typos:on\\s*-->",
+  "age1(?:pq1)?[0-9a-z]{50,}",
 ]
 
 [default.extend-identifiers]
@@ -16,6 +17,4 @@ daa01d8 = "daa01d8" # upstream commit SHA in git-delivery/resolve-conflicts.md
 
 [default.extend-words]
 certifi = "certifi" # Python CA bundle package
-convient = "convient" # French word in Vale slop rules
-cros = "cros" # ChromeOS/Crostini abbreviation
 deprecat = "deprecat" # grep stem matching deprecated/deprecation in smoke.md

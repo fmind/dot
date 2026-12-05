@@ -79,7 +79,7 @@ max-complexity = 12
   "S607", # executable names without absolute paths in test subprocess calls
   "SLF001", # unit tests exercise internal helpers
 ]
-# Test-only templates materialized under tests/bdd/ inherit tests/** subprocess ignores.
+# Test-only templates checked with --no-force-exclude in test_cli_templates.py inherit tests/** ignores.
 "skills/python/references/testing/templates/**" = ["S101", "S603", "S607"]
 
 [lint.isort]

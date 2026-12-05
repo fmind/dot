@@ -149,6 +149,11 @@ def test_sqruff_linter_parses_json_nulls_and_surfaces_cli_errors(tmp_path: Path)
     (sql_repo / ".sqruff").write_text("[sqruff]\ndialect = postgres\n", encoding="utf-8")
     sql_file = nested / "query.sql"
     sql_file.write_text("select  1\n", encoding="utf-8")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_sqruff = fake_bin / "sqruff"
+    fake_sqruff.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_sqruff.chmod(0o755)
 
     run_lua(
         tmp_path,
@@ -159,6 +164,8 @@ assert(vim.deep_equal(opts.linters_by_ft.sql, { "sqlfluff", "sqruff" }))
 local sqruff = opts.linters.sqruff
 assert(sqruff.stream == "both", "stderr errors must reach the sqruff parser")
 assert(not sqruff.condition({ filename = vim.env.OUTSIDE_SQL }))
+assert(not sqruff.condition({ filename = vim.env.SQL_FILE }), "missing sqruff binary must stay disabled")
+vim.env.PATH = vim.env.FAKE_BIN .. ":" .. vim.env.PATH
 assert(sqruff.condition({ filename = vim.env.SQL_FILE }))
 
 local parser = sqruff.parser
@@ -184,6 +191,7 @@ assert(err_diags[1].message == "sqruff failed: Error: bad config")
         LINTING_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/linting.lua"),
         SQL_FILE=str(sql_file),
         OUTSIDE_SQL=str(tmp_path / "plain.sql"),
+        FAKE_BIN=str(fake_bin),
     )
 
 

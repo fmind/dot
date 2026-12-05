@@ -23,7 +23,7 @@ WORKFLOWS = [
     ROOT / "skills/gcloud/references/cloud-run/templates/deploy.yml",
     ROOT / "skills/code-security/templates/codeql.yml",
     ROOT / "skills/docs/references/site/templates/docs.yml",
-    ROOT / "skills/infra-as-code/templates/tofu.yml",
+    ROOT / "skills/infra/references/opentofu/templates/tofu.yml",
 ]
 
 # Repository composite actions (when present).

@@ -9,7 +9,7 @@ Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [
 <a href=".github/assets/dot-overview.svg">
   <img
     src=".github/assets/dot-overview.svg"
-    alt="How dot works: clone dotfiles, persona, skills, tool locks, and encrypted credentials; install.sh bootstraps mise and chezmoi; chezmoi applies files, mise installs locked tools, and dot checks health across terminal, editor, Python, cloud CLIs, and Antigravity and Copilot harnesses."
+    alt="How dot works: clone dotfiles, persona, skills, tool locks, and encrypted credentials; install.sh bootstraps mise and chezmoi; chezmoi applies files, mise installs locked tools, and dot checks health across terminal, editor, Python, cloud CLIs, and Antigravity, Copilot, and Pi harnesses."
     width="960"
   >
 </a>
@@ -18,8 +18,8 @@ Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [
 
 - **Terminal:** Ghostty, Zellij, and Fish with Starship, Atuin, zoxide, fzf, yazi, and lazygit, tuned for keyboard speed and ultrawide layouts.
 - **Editor:** Neovim (LazyVim), unified across tools with [fmind/theme](https://github.com/fmind/theme).
-- **Agents:** Antigravity (`agy`, primary) and Copilot share one persona, [skill catalog](skills/), and read-only reviewer suite.
-- **Development:** Python 3.14 with uv, Ruff, and ty plus cloud/service CLIs; projects pin their own stack tools.
+- **Agents:** Antigravity (`agy`, primary), Copilot (`copilot`), and Pi (`pi`) share one persona, [skill catalog](skills/), and read-only reviewer suite.
+- **Development:** Python 3.15 with uv, Ruff, and ty plus cloud/service CLIs; projects pin their own stack tools.
 - **Automation:** `dot` audits repo alignment, checks workstation health, manages multi-repo workspaces, handles provider logins and workspace trust, and enforces agent context budgets; `with-secret` scopes per-command keys.
 
 ## Prerequisites
@@ -42,7 +42,7 @@ sudo apt install -y git curl libatomic1 build-essential gnome-keyring xclip wl-c
 xcode-select --install
 ```
 
-The installer requires mise 2026.12.0 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional: on macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`); on Linux, install Docker Engine from your distribution.
+The installer requires mise 2026.12.3 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional: on macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`); on Linux, install Docker Engine from your distribution.
 
 ## Installation
 
@@ -125,14 +125,14 @@ Contributor guides: [AGENTS.md](AGENTS.md) and [releases & qualification](.agent
 <a href=".github/assets/agent-layer.svg">
   <img
     src=".github/assets/agent-layer.svg"
-    alt="One agent layer across Antigravity and Copilot: shared persona, skill catalog, read-only reviewer roles, and per-host settings deploy via chezmoi; dot context enforces context budgets."
+    alt="One agent layer across Antigravity, Copilot, and Pi: shared persona, skill catalog, read-only reviewer roles, and per-host settings deploy via chezmoi; dot context enforces context budgets."
     width="960"
   >
 </a>
 
-Antigravity and Copilot share [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md) and [`skills/`](skills/). Launching `agy` from Fish or Zellij (`Alt a`) prepends mise shims on `PATH` so commands resolve each project's tool pins.
+Antigravity, Copilot, and Pi share [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md) and [`skills/`](skills/). Launching `agy`, `copilot`, or `pi` from Fish or Zellij (`Alt a` for `agy`) prepends mise shims on `PATH` so commands resolve each project's tool pins.
 
-Seven orthogonal `fmind-review-*` subagents ([`dot_agents/supagents/`](dot_agents/supagents/)) compile via [supagents](https://github.com/fmind/agent-supagents) across Antigravity and Copilot for read-only code, design, security, prose, visual, project-hygiene, and fact-check reviews, loading domain skills dynamically as rubrics. Implementation tasks spawn each host's built-in subagents with the relevant skills instead of static roles; see [subagent](skills/subagent/SKILL.md) and [cross-harness agents](skills/agent-harnesses/references/cross-harness-agents.md).
+Seven orthogonal `fmind-review-*` subagents ([`dot_agents/supagents/`](dot_agents/supagents/)) compile via [supagents](https://github.com/fmind/agent-supagents) across Antigravity, Copilot, and Pi for read-only code, design, security, prose, visual, project-hygiene, and fact-check reviews, loading domain skills dynamically as rubrics. Implementation tasks spawn each host's built-in subagents with the relevant skills instead of static roles; see [subagent](skills/subagent/SKILL.md) and [cross-harness agents](skills/agent-harnesses/references/cross-harness-agents.md).
 
 ## Agent skills
 
@@ -158,7 +158,7 @@ dot login gcp             # Google Cloud and Application Default Credentials (AD
 
 GitHub pushes over SSH even for HTTPS clones (add keys in [GitHub settings](https://github.com/settings/keys)), while HTTPS fetches reuse `gh` credentials. `dot login` reconciles default providers (`github`, `gcp`, `workspace`); see [authentication](skills/dot-cli/references/authentication.md) for OAuth setup and scopes.
 
-Harnesses manage their own logins: run `agy` for Antigravity (self-updates) or `copilot login` for Copilot (locked by mise); see [agent harnesses](skills/agent-harnesses/SKILL.md). Add optional MCP servers via [mcp-setup](skills/agent-harnesses/references/mcp-setup.md).
+Harnesses manage their own logins: run `agy` for Antigravity (self-updates), `copilot login` for Copilot, or `pi` for Pi (both locked by mise); see [agent harnesses](skills/agent-harnesses/SKILL.md). Add optional MCP servers via [mcp-setup](skills/agent-harnesses/references/mcp-setup.md).
 
 ### Commit signing
 
@@ -196,7 +196,7 @@ Fork and replace personal defaults:
 1. **Identity:** prompts in [`.chezmoi.toml.tmpl`](.chezmoi.toml.tmpl), clone URL in [`install.sh`](install.sh), and [`allowed_signers`](dot_config/git/allowed_signers) before [commit signing](#commit-signing). Put local Git overrides in unmanaged `~/.config/git/config.local`.
 1. **Secrets:** replace the age recipient in [`.chezmoi.toml.tmpl`](.chezmoi.toml.tmpl) and remove or re-encrypt `*.age` files before applying ([Secret Management](#secret-management)).
 1. **Persona:** edit [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md).
-1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BF_BRAIN` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) if you use `bf` (`env.fish.tmpl` mirrors `[env]` automatically). Matching Git repositories are trusted in Antigravity (see [the trust warning](#installation)); manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
+1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BF_BRAIN` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) if you use `bf` (`env.fish.tmpl` mirrors `[env]` automatically). Matching Git repositories are trusted in Antigravity, Copilot, and Pi (see [the trust warning](#installation)); manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
 1. **Theme & design:** point [`.chezmoiexternal.toml.tmpl`](.chezmoiexternal.toml.tmpl) at your own theme repo instead of [fmind/theme](https://github.com/fmind/theme), which provides app themes, `~/.agents/DESIGN.md`, and `~/.agents/themes/`. `mise run upgrade` advances this pin.
 
 ## Uninstall / rollback

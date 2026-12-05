@@ -2,7 +2,9 @@
 # agy updates itself; download completely before running, and isolate HOME so
 # `agy install` never appends duplicate PATH lines to managed shell profiles.
 set -euo pipefail
-command -v agy >/dev/null && exit 0
+if [ -x "${HOME}/.local/bin/agy" ] || command -v agy >/dev/null; then
+  exit 0
+fi
 real_home="${HOME}"
 installer=""
 scratch=""

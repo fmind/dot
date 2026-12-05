@@ -10,7 +10,7 @@ return {
       opts.linters = opts.linters or {}
       opts.linters.sqlfluff = {
         condition = function(ctx)
-          return vim.fs.root(ctx.filename, { ".sqlfluff" }) ~= nil
+          return vim.fn.executable("sqlfluff") == 1 and vim.fs.root(ctx.filename, { ".sqlfluff" }) ~= nil
         end,
       }
       local sqruff_severities = {
@@ -35,7 +35,7 @@ return {
         stream = "both",
         ignore_exitcode = true,
         condition = function(ctx)
-          return vim.fs.root(ctx.filename, { ".sqruff" }) ~= nil
+          return vim.fn.executable("sqruff") == 1 and vim.fs.root(ctx.filename, { ".sqruff" }) ~= nil
         end,
         parser = function(output)
           local trimmed = vim.trim(output or "")
@@ -92,10 +92,19 @@ return {
       for _, filetype in ipairs({ "mysql", "plsql", "sql" }) do
         opts.linters_by_ft[filetype] = { "sqlfluff", "sqruff" }
       end
-      -- OpenTofu replaces the terraform extra's terraform_validate; the extra installs tflint
-      -- but never runs it, so wire tflint explicitly when available in the project or Mason.
+      -- OpenTofu replaces the terraform extra's terraform_validate; guard both tools on PATH
+      -- so projects without local/Mason binaries never trigger ENOENT popups.
+      opts.linters.tflint = {
+        condition = function()
+          return vim.fn.executable("tflint") == 1
+        end,
+      }
+      local tf_linters = { "tflint" }
+      if vim.fn.executable("tofu") == 1 then
+        table.insert(tf_linters, 1, "tofu")
+      end
       for _, filetype in ipairs({ "opentofu", "terraform", "tf" }) do
-        opts.linters_by_ft[filetype] = { "tofu", "tflint" }
+        opts.linters_by_ft[filetype] = vim.list_extend({}, tf_linters)
       end
       return opts
     end,

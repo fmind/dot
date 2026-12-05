@@ -5,7 +5,7 @@ export PATH="${HOME}/.local/bin:${HOME}/.local/share/mise/bin:${HOME}/.local/sha
 SOURCE_DIR="${HOME}/.local/share/chezmoi"
 # The mise release that CI tests, installed when mise is absent. mise.toml's
 # min_version rejects an older existing installation. Keep equal to the workflow pins.
-MINIMUM_MISE_VERSION="2026.12.0"
+MINIMUM_MISE_VERSION="2026.12.3"
 
 command -v mise >/dev/null || {
   echo "=> Installing mise..."
@@ -16,8 +16,8 @@ command -v mise >/dev/null || {
     if [ -n "${mise_installer}" ]; then rm -f -- "${mise_installer}"; fi
   }
   trap cleanup_mise EXIT
-  trap 'cleanup_mise; trap - INT; kill -INT $$' INT
-  trap 'cleanup_mise; trap - TERM; kill -TERM $$' TERM
+  trap 'trap - EXIT; cleanup_mise; trap - INT; kill -INT $$' INT
+  trap 'trap - EXIT; cleanup_mise; trap - TERM; kill -TERM $$' TERM
   mise_installer="$(mktemp)"
   curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 -o "${mise_installer}" https://mise.run
   MISE_VERSION="v${MINIMUM_MISE_VERSION}" bash "${mise_installer}"

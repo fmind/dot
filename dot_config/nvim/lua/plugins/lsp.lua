@@ -6,11 +6,11 @@ return {
       servers = {
         -- Disabled for RAM (~900 MiB); stylua checks Lua formatting.
         lua_ls = { enabled = false },
-        -- Start outside the repo so dot_config/ doesn't shadow global mise config; dprint owns formatting.
+        -- Start outside the repo so dot_config/ doesn't shadow global mise config; inherit
+        -- nvim-lspconfig's mise-specific root_markers so non-mise TOML files stay unattached.
         mise = {
           mason = false,
           cmd_cwd = vim.env.HOME,
-          root_markers = { "mise.toml", ".mise.toml", ".git" },
           init_options = { formatting = false },
         },
         ruff = { mason = false },
