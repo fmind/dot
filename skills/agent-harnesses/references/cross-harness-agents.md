@@ -9,11 +9,11 @@ Hosts share no native custom-agent format. Keep content producers dynamic—spaw
 
 ## Native definitions
 
-| Host        | Personal profile                    | Project profile                  | Invoke or inspect                                                    |
-| ----------- | ----------------------------------- | -------------------------------- | -------------------------------------------------------------------- |
-| Antigravity | `~/.gemini/config/agents/<role>.md` | `.agents/agents/<role>.md`       | `agy agent` (global only); `agy --agent <role>`; `/agents`           |
-| Copilot     | `~/.copilot/agents/<role>.agent.md` | `.github/agents/<role>.agent.md` | `/agent`; `copilot --agent <role>`                                   |
-| Pi          | `~/.pi/agent/agents/<role>.md`      | `.pi/agents/<role>.md`           | `subagent` tool (`private_dot_pi/private_agent/extensions/subagent`) |
+| Host        | Personal profile                    | Project profile                  | Invoke or inspect                                          |
+| ----------- | ----------------------------------- | -------------------------------- | ---------------------------------------------------------- |
+| Antigravity | `~/.gemini/config/agents/<role>.md` | `.agents/agents/<role>.md`       | `agy agent` (global only); `agy --agent <role>`; `/agents` |
+| Copilot     | `~/.copilot/agents/<role>.agent.md` | `.github/agents/<role>.agent.md` | `/agent`; `copilot --agent <role>`                         |
+| Pi          | `~/.pi/agent/agents/<role>.md`      | `.pi/agents/<role>.md`           | `subagent` tool (`~/.pi/agent/extensions/subagent`)        |
 
 All three use YAML frontmatter + Markdown body (Antigravity also discovers `.agents/agents/<role>/agent.md`; `agy agent` lists globals only, so check project `.agents/agents/` via `/agents` or `agy --agent <role>`). Route `agy` reviewers via `model: inherit` (keeps Gemini 4 active), pass `--model gemini-4-hydrogen --effort medium` headlessly, and supply task context plus `SKILL.md` paths explicitly.
 
@@ -28,6 +28,6 @@ All three use YAML frontmatter + Markdown body (Antigravity also discovers `.age
   - Supports `read(path?)`, `write(path?)`, and `shell(...)` `--deny-tool` globs overriding `--allow-all`/`--yolo`, plus `--deny-url`, `--disallow-temp-dir`, and `--sandbox` (MXC).
   - Restrict `tools` to `[read, search]` on **both** `_reviewer` and `_reviewer_web` (omitting `web`, `execute`, `edit`, `agent`, MCP: `web` + `COPILOT_ALLOW_ALL=1` enables local-read + egress, so Copilot logs live URLs under `UNVERIFIED`).
 - **Pi (`1.8.0+`)**:
-  - Restricts reviewers to `tools: [read, grep, find, ls]` on **both** `_reviewer` and `_reviewer_web` (matching Copilot's air-gapped boundary); `secret-guard.ts` enforces path denies across `read`, `write`, `edit`, `grep`, `find`, and `ls`.
+  - Restricts reviewers to `tools: [read, grep, find, ls]` on **both** `_reviewer` and `_reviewer_web` (matching Copilot's air-gapped boundary); `guard.ts` enforces `~/.agents/guard-policy.json` across `read`, `write`, `edit`, `grep`, `find`, `ls`, `transcribe_file`, and `bash`.
   - The managed `subagent` extension runs `pi --mode json -p --no-session --exclude-tools subagent --tools <list> --no-mcp --append-system-prompt <file>` (default `agentScope: "user"`; project `.pi/agents/` prompts and fails closed headlessly when untrusted; note `--append-system-prompt` retains global `AGENTS.md` and extensions).
 - **Shadowing & OS isolation**: project-local `.agents/agents/`, `.github/agents/`, or `.pi/agents/` shadows globals. Run `dot context --check` (and [headless-review](headless-review/GUIDE.md) preflight) before reviewing untrusted repos, pair `--sandbox --settings '{"allowNonWorkspaceAccess":false}'` with `--disable-slash-commands`, and run `fmind-review-factcheck` in `/var/tmp/<sandbox>` with sanitized extracts and loopback `read_url` denies.

@@ -352,6 +352,13 @@ def test_run_lock_kills_process_group_on_timeout_and_raises_on_nonzero(
         mise_refresh._run_lock([sys.executable, "-c", "raise SystemExit(4)"], cwd=tmp_path, env=dict(os.environ))
     assert exc_info.value.returncode == 4
 
+    # _run_lock must close stdin (DEVNULL) so non-interactive lock runs cannot stall on prompts.
+    mise_refresh._run_lock(
+        [sys.executable, "-c", "import sys; assert sys.stdin.read() == ''"],
+        cwd=tmp_path,
+        env=dict(os.environ),
+    )
+
     monkeypatch.setattr(process_module, "_TERMINATION_GRACE_SECONDS", 0.2)
     with pytest.raises(subprocess.TimeoutExpired):
         mise_refresh._run_lock(

@@ -17,15 +17,11 @@ Keep shell scripts small, strict, and auditable across `POSIX sh`, `bash`, `zsh`
 ## Workflow
 
 1. **Pick a dialect-true shebang and strict header**:
-   - **Strict POSIX `sh`** (`dash`/Alpine/BSD): `#!/bin/sh` + `set -eu` (no bashisms: no `[[ ]]`, arrays, `pipefail`, `local` where strict portability applies, or `$'...'`).
-   - **Bash**: `#!/usr/bin/env bash` + `set -euo pipefail`.
-   - **Zsh**: `#!/usr/bin/env zsh` + `emulate -L zsh` + `set -euo pipefail` (syntax-check via `zsh -n`).
-   - **Fish**: `#!/usr/bin/env fish` (never mix POSIX syntax; use `set -gx`—never `set -U`—inside tracked config files so persistent universal state is never mutated).
-1. **Quote every expansion and protect paths**: wrap every variable and command substitution (`"${var}"`, `"$(cmd)"`), store argument lists in arrays `"${arr[@]}"` (or `set --` in `sh`) rather than space-delimited strings, pass `--` before variable paths (`rm -rf -- "${dir:?}/sub"`), and split `local out; out="$(cmd)"` so `local`/`export`/`readonly` never mask non-zero exits under `set -e`.
-1. **Bound temp files, traps & non-TTY runs**: create temp dirs via `mktemp -d` with `trap cleanup EXIT; trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT; trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM` (avoids double cleanup and preserves signal exits; guard unset vars under `set -u`), disable prompts (`--yes`, `</dev/null`), and keep operations idempotent (`ln -sfn`, pre-checks over blind `>>`).
-1. **Eliminate injection & brittle parsing**: never interpolate variables into `eval`, `sh -c "..."`, or `sed`/`awk`—pass positional args (`sh -c 'cmd "$1"' _ "$arg"`), and verify checksums/signatures before running downloaded installers.
-   - **Structured data**: parse JSON with `jq` and YAML with Go `yq` (`mikefarah/yq`, e.g. `yq -i '.key = strenv(VAL)' file.yml`—distinct from Python `kislyuk/yq`).
-   - **Safe file iteration**: in POSIX `sh`, use `find ... -exec ... {} +` or safe globs; in Bash, use `while IFS= read -r -d '' f; do ...; done < <(find ... -print0)` (never `for f in $(ls ...)`).
+   - **POSIX `sh`**: `#!/bin/sh` + `set -eu` (no `[[ ]]`, arrays, `pipefail`, `$'...'`, or non-POSIX `local`).
+   - **Bash / Zsh**: `#!/usr/bin/env bash` + `set -euo pipefail` (Zsh: `emulate -L zsh` + `set -euo pipefail`).
+   - **Fish**: `#!/usr/bin/env fish` (use `set -gx`, never `set -U`, in tracked configs).
+1. **Quote expansions & avoid injection**: quote `"${var}"`/`"$(cmd)"`, use arrays `"${arr[@]}"` (or `set --` in `sh`), pass `--` before paths (`rm -rf -- "${dir:?}/sub"`), split `local out; out="$(cmd)"` so `set -e` sees failures, and pass positional args to `sh -c 'cmd "$1"' _ "$arg"` (never interpolate into `eval`/`sed`/`awk`).
+1. **Traps, structured data & safe iteration**: use `mktemp -d` with `trap cleanup EXIT; trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT; trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM`, disable prompts (`--yes`, `</dev/null`), parse JSON/YAML via `jq` / Go `yq` (`mikefarah/yq`, `strenv(VAL)`), and iterate files via `find -exec ... +` or `while IFS= read -r -d '' f; do ...; done < <(find ... -print0)`.
 1. **Verify with deterministic linters and syntax checks**:
 
    ```bash

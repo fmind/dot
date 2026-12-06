@@ -40,12 +40,24 @@ function __dot_palette --description "Floating Zellij command palette for harnes
                     set -a existing (path basename -- "$path")
                 end
             end
-            set -l raw (printf '%s\n' $existing | fzf \
-                --print-query \
-                --prompt="secret NAME> " \
-                --header="Pick an existing key or type a new UPPER_CASE name" \
-                --height=100% \
-                --no-preview)
+            set -l raw
+            if test (count $existing) -gt 0
+                set raw (printf '%s\n' $existing | fzf \
+                    --print-query \
+                    --prompt="secret NAME> " \
+                    --header="Pick an existing key or type a new UPPER_CASE name" \
+                    --height=100% \
+                    --no-preview)
+            else
+                set raw (fzf \
+                    --print-query \
+                    --prompt="secret NAME> " \
+                    --header="Pick an existing key or type a new UPPER_CASE name" \
+                    --height=100% \
+                    --no-preview </dev/null)
+            end
+            set -l rc $status
+            test $rc -eq 0 -o $rc -eq 1; or return 0
             set -l secret_name ""
             if test (count $raw) -ge 2; and test -n "$raw[2]"
                 set secret_name $raw[2]

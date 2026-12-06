@@ -683,6 +683,8 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         '@allure.story("Implemented greetings meet SLA")\n'
         "class TestGreetings:\n"
         "    @pytest.mark.sla\n"
+        "    @allure.severity(allure.severity_level.CRITICAL)\n"
+        '    @allure.link("https://example.test/issues/42", name="Issue #42")\n'
         '    @allure.title("Greet {customer} cleanly")\n'
         '    @pytest.mark.parametrize(("customer", "expected"), [("Ada", "Hello, Ada!"), ("Grace", "Hello, Grace!")])\n'
         "    def test_greet_customer(self, customer: str, expected: str) -> None:\n"
@@ -690,6 +692,8 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         "\n"
         "        - Returns the canonical greeting for each named customer.\n"
         '        """\n'
+        '        allure.dynamic.parameter("token", "masked-value", mode=allure.parameter_mode.MASKED)\n'
+        '        allure.dynamic.parameter("internal_id", "hidden-value", mode=allure.parameter_mode.HIDDEN)\n'
         '        print(f"cwd={Path.cwd()} home={Path.home()}")\n'
         '        with allure.step("Call greeter"):\n'
         "            greeting = greet(customer)\n"
@@ -751,8 +755,12 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
     spec_md = (project / ".cache/acceptance-spec.md").read_text(encoding="utf-8")
     assert "## Order greeting" in spec_md
     assert "### Implemented greetings meet SLA" in spec_md
-    assert "#### [PASSED] Greet Ada cleanly (@sla)" in spec_md
-    assert "#### [PASSED] Greet Grace cleanly (@sla)" in spec_md
+    assert "#### [PASSED] Greet Ada cleanly (@sla, severity: critical)" in spec_md
+    assert "#### [PASSED] Greet Grace cleanly (@sla, severity: critical)" in spec_md
+    assert "Links: [Issue #42](https://example.test/issues/42)" in spec_md
+    assert "`token=***`" in spec_md
+    assert "masked-value" not in spec_md
+    assert "hidden-value" not in spec_md
     assert "- Returns the canonical greeting for each named customer." in spec_md
     assert "#### [SKIPPED] Unimplemented batch spec skips cleanly (@wip)" in spec_md
 
@@ -763,6 +771,10 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
 
     passed = parsed["Greet Ada cleanly"]
     assert passed["status"] == "passed"
+    for result_file in result_files:
+        raw_result = result_file.read_text(encoding="utf-8")
+        assert "masked-value" not in raw_result
+        assert "hidden-value" not in raw_result
     assert passed["description"].startswith(
         "Greets a named customer within latency budget.\n\n- Returns the canonical greeting"
     )

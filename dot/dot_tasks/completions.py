@@ -17,6 +17,7 @@ from fmind_dot.errors import DotError
 from fmind_dot.private_files import write_atomic_file
 from fmind_dot.process import CommandResult, run_parallel, sigterm_as_keyboard_interrupt
 from fmind_dot.state import State, require_tools
+from fmind_dot.system import parse_mise_bin_paths
 
 _COMPLETION_TIMEOUT_SECONDS = 60.0
 _PROBE_CONCURRENCY = 8
@@ -121,11 +122,7 @@ def _mise_context(state: State) -> tuple[dict[str, Path], str | None]:
         state.runner, probe, [["mise", "ls", "--current", "--json"], ["mise", "bin-paths"]], 2
     )
     install_paths = _parse_install_paths(ls_res.stdout) if ls_res is not None and ls_res.returncode == 0 else {}
-    mise_bin_path: str | None = None
-    if bp_res is not None and bp_res.returncode == 0:
-        dirs = [d for line in bp_res.stdout.splitlines() if (d := line.strip())]
-        if dirs and all(Path(d).is_absolute() for d in dirs):
-            mise_bin_path = os.pathsep.join(dirs)
+    mise_bin_path = parse_mise_bin_paths(bp_res.stdout) if bp_res is not None and bp_res.returncode == 0 else None
     return install_paths, mise_bin_path
 
 

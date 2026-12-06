@@ -1,6 +1,6 @@
 ---
 name: calibrate
-description: "Calibrate voice, layout, and tone across real deliverables (slice-first variants, human-edit diffs, blind smoke test) and promote general principles (/calibrate)."
+description: "Calibrate voice, layout, and tone with slice variants, edit diffs, and promote lessons (/calibrate)."
 license: MIT
 metadata:
   kind: task

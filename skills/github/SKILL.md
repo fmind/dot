@@ -1,6 +1,6 @@
 ---
 name: github
-description: "Operate GitHub via gh (issues, PRs, repos, Actions logs), bootstrap repos, pick LICENSE, and configure CI/CD & Dependabot."
+description: "GitHub via gh (issues, PRs, repos, Actions), repo bootstrap, LICENSE, CI/CD, Dependabot."
 license: MIT
 metadata:
   kind: collection

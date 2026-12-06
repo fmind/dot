@@ -1,6 +1,6 @@
 ---
 name: cloud-ops
-description: "Operate non-GCP cloud/SaaS CLIs: acli (Jira/Confluence), aws, cf (Cloudflare), databricks/genie, hf, pup (Datadog)."
+description: "Non-GCP cloud/SaaS CLIs: acli (Jira/Confluence), aws, cf (Cloudflare), databricks/genie, hf, pup (Datadog)."
 license: MIT
 metadata:
   kind: collection

@@ -25,10 +25,6 @@ dir = "{{config_root}}"
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml skills/code-security/templates/codeql.yml"
 # Plain shell scripts that shfmt formats; chezmoi shell templates are rendered and linted only.
 shell_scripts = "install.sh run_*.sh dot_local/bin/executable_nvim-tty"
-# Extensionless standalone Python scripts that Ruff, ty, and uv lock/audit check explicitly.
-python_scripts = "dot_local/bin/executable_decision"
-# First-party Typst package sources and templates formatted by typstyle (excludes upstream-pinned fmind.typ).
-typst_files = "dot_agents/typst/packages/local/fmind/0.1.0/_common.typ dot_agents/typst/packages/local/fmind/0.1.0/diagram.typ dot_agents/typst/packages/local/fmind/0.1.0/doc.typ dot_agents/typst/packages/local/fmind/0.1.0/lib.typ dot_agents/typst/packages/local/fmind/0.1.0/slides.typ skills/draft/templates/*.typ skills/write/references/typst-deck/templates/*.typ"
 # uv installs the dot entry point here; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
 # Run mise on repository tools without the workstation's home config, like CI: a stale home
@@ -225,10 +221,9 @@ run = "uv run --locked --project dot dot privacy --staged -q ."
 description = "Lint, format-check, type-check, and validate Python packaging and dependencies"
 depends = ["check:python:lint"]
 run = [
-  "uv run --locked --project dot ruff format --check . {{vars.python_scripts}}",
+  "uv run --locked --project dot ruff format --check .",
   "uv run --locked --project dot ty check --project dot --extra-search-path tests --extra-search-path skills/gws/scripts --extra-search-path skills/write/references/typst-deck/scripts dot tests skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
   "uv run --locked --project dot ty check --project dot --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py private_dot_gemini/private_antigravity-cli/guard.py",
-  "uv run --locked --directory dot python -m dot_tasks.decision_script check",
   "uv run --locked --directory dot deptry .",
   "uv run --locked --project dot validate-pyproject dot/pyproject.toml",
   "uv lock --check --project dot",
@@ -236,7 +231,7 @@ run = [
 
 [tasks."check:python:lint"]
 hide = true
-run = "uv run --locked --project dot ruff check . {{vars.python_scripts}}"
+run = "uv run --locked --project dot ruff check ."
 
 [tasks."check:scan"]
 description = "Scan dependencies, including mise tool locks, and IaC (Trivy)"
@@ -328,7 +323,7 @@ run = "typos --config .typos.toml"
 
 [tasks."check:typst"]
 description = "Check first-party Typst formatting (typstyle)"
-run = "typstyle -l 120 --line-ending lf --check {{vars.typst_files}}"
+run = "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf --check {} +"
 
 [tasks."check:vale"]
 description = "Check external documentation and templates for mechanical prose errors (vale; warnings stay advisory)"
@@ -341,10 +336,7 @@ run = "uv run --locked --directory dot python -m dot_tasks.completions --check"
 
 [tasks."check:vuln"]
 description = "Audit the locked Python dependency graphs"
-run = [
-  "uv audit --project dot --preview-features audit-command --locked",
-  "uv run --locked --directory dot python -m dot_tasks.decision_script audit",
-]
+run = "uv audit --project dot --preview-features audit-command --locked"
 
 [tasks.clean]
 alias = "n"
@@ -407,7 +399,7 @@ usage = 'arg "[files]..."'
 run = '''
 set -eu
 eval "set -- ${usage_files:-}"
-[ "$#" -gt 0 ] || set -- . {{vars.python_scripts}}
+[ "$#" -gt 0 ] || set -- .
 uv run --locked --project dot ruff check --fix-only -- "$@"
 uv run --locked --project dot ruff format -- "$@"
 '''
@@ -437,8 +429,11 @@ usage = 'arg "[files]..."'
 run = '''
 set -eu
 eval "set -- ${usage_files:-}"
-[ "$#" -gt 0 ] || set -- {{vars.typst_files}}
-typstyle -l 120 --line-ending lf -i -- "$@"
+if [ "$#" -gt 0 ]; then
+  typstyle -l 120 --line-ending lf -i -- "$@"
+else
+  find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf -i {} +
+fi
 '''
 
 [tasks.install]
@@ -509,7 +504,6 @@ description = "Refresh Python, repo, and home lockfiles"
 # re-adding here would copy an older deployed lock over a newer pulled source.
 run = [
   "uv lock --project dot",
-  "uv run --locked --directory dot python -m dot_tasks.decision_script lock",
   "{{vars.repo_mise}} lock --yes",
   # Resolve the portable source baseline, without machine-local tool overrides.
   "uv run --locked --directory dot python -m dot_tasks.mise_refresh",
@@ -541,6 +535,8 @@ run = [
   # mise reuses an install directory whose graph changed, so the install below rebuilds it.
   'uv run --locked --directory dot python -m dot_tasks.mise_locks "$HOME/.config/mise/mise.lock"',
   "mise -C \"$HOME\" --locked install -y",
+  # Re-sync shims with repo mise.toml active so repo-only bin_path tools (e.g. tsc) stay shimmed.
+  "mise reshim",
   "mise run deploy",
   # Hooks now see the current dot and global tools on the very first bootstrap.
   "mise run apply",
@@ -552,7 +548,6 @@ alias = "mu"
 description = "Upgrade Python dependencies, mise tools, the theme pin, dprint plugins, and Neovim plugins"
 run = [
   "UV_MALWARE_CHECK=1 uv sync --upgrade --preview-features malware-check --project dot",
-  "uv run --locked --directory dot python -m dot_tasks.decision_script upgrade",
   # Refresh version pins before installing the selected releases.
   "{{vars.repo_mise}} lock --bump --yes",
   "uv run --locked --directory dot python -m dot_tasks.mise_refresh --bump",

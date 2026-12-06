@@ -19,4 +19,4 @@ Use `ast-grep` for syntax-aware searches and persistent invariant rules instead 
 ## Concurrency & Incident Rules
 
 - **Concurrency & scale**: state expected/assumed load; check TOCTOU races, unshared in-process state, N+1 queries, and unbounded growth; never add layers, flags, or docs heavier than the fix.
-- **Live incidents**: delegate triage, containment, and postmortems to [sre](../../sre/SKILL.md).
+- **Live incidents & runbooks**: delegate operational runbooks, cutover plans, and blameless postmortems to [runbook-postmortem](../../docs/references/runbook-postmortem.md).

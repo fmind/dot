@@ -808,3 +808,38 @@ def test_ws_gwt_and_avpick_fish_functions_dispatch_zellij_cleanly(tmp_path: Path
     assert av_res.returncode == 0, av_res.stderr
     av_log = calls.read_text(encoding="utf-8")
     assert "agy --resume 11111111-2222-3333-4444-555555555555" in av_log
+
+
+def test_dot_palette_secret_ignores_fzf_cancel_and_empty_existing_list(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls.log"
+    step_file = tmp_path / "fzf_step"
+
+    # First fzf selects `secret`; second fzf simulates Esc/Ctrl-C (exit 130) after printing a typed query.
+    (bin_dir / "fzf").write_text(
+        "#!/bin/sh\n"
+        'if [ ! -f "$TEST_STEP" ]; then\n'
+        '  : > "$TEST_STEP"\n'
+        '  printf "secret\\tSet or update a scoped secret\\n"\n'
+        "  exit 0\n"
+        "fi\n"
+        'printf "PARTIAL_KEY\\n"\n'
+        "exit 130\n",
+        encoding="utf-8",
+    )
+    (bin_dir / "fzf").chmod(0o755)
+    (bin_dir / "with-secret").write_text(
+        '#!/bin/sh\nprintf "with-secret:%s\\n" "$*" >> "$TEST_CALLS"\n', encoding="utf-8"
+    )
+    (bin_dir / "with-secret").chmod(0o755)
+
+    env = _clean_fish_env(
+        tmp_path,
+        PATH=f"{bin_dir}:{os.environ['PATH']}",
+        TEST_CALLS=str(calls),
+        TEST_STEP=str(step_file),
+    )
+    res = _run_fish("source dot_config/fish/functions/__dot_palette.fish; __dot_palette", env=env)
+    assert res.returncode == 0, res.stderr
+    assert not calls.exists(), f"with-secret should not run after fzf cancel: {calls.read_text()}"

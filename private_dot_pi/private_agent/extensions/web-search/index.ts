@@ -61,6 +61,13 @@ export default function (pi: ExtensionAPI) {
 	let cachedToken: { value: string; expiresAt: number } | undefined;
 	let cachedProject: { value: string | undefined; expiresAt: number } | undefined;
 
+	// Tool execute results cannot set runtime error state directly, so patch it through the result hook.
+	pi.on("tool_result", (event) => {
+		if (event.toolName !== "web_search" && event.toolName !== "web_fetch") return;
+		const details = event.details as { isError?: boolean } | undefined;
+		if (details?.isError) return { isError: true };
+	});
+
 	async function resolveAdcProject(signal?: AbortSignal): Promise<string | undefined> {
 		const envProject =
 			process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || process.env.ANTIGRAVITY_CLOUD_PROJECT;
@@ -72,7 +79,8 @@ export default function (pi: ExtensionAPI) {
 		}
 		try {
 			const res = await pi.exec("gcloud", ["config", "get-value", "project"], { signal, timeout: 5_000 });
-			const val = res.code === 0 ? res.stdout.trim() : "";
+			if (res.code !== 0) return undefined;
+			const val = res.stdout.trim();
 			const project = val && val !== "(unset)" ? val : undefined;
 			cachedProject = { value: project, expiresAt: performance.now() + TOKEN_TTL_MS };
 			return project;
@@ -146,8 +154,7 @@ export default function (pi: ExtensionAPI) {
 							text: "web_search requires Google ADC with a configured GCP project (`gcloud auth application-default login` + `gcloud config set project` or `GOOGLE_CLOUD_PROJECT`).",
 						},
 					],
-					details: { error: "missing_credentials" },
-					isError: true,
+					details: { error: "missing_credentials", isError: true },
 				};
 			}
 
@@ -177,15 +184,13 @@ export default function (pi: ExtensionAPI) {
 				const msg = payload?.error?.message || fallback || `HTTP ${response.status}`;
 				return {
 					content: [{ type: "text", text: `web_search failed (${response.status}): ${msg}` }],
-					details: { status: response.status },
-					isError: true,
+					details: { status: response.status, isError: true },
 				};
 			}
 			if (!payload) {
 				return {
 					content: [{ type: "text", text: `web_search failed: invalid JSON response (HTTP ${response.status})` }],
-					details: { status: response.status },
-					isError: true,
+					details: { status: response.status, isError: true },
 				};
 			}
 
@@ -282,8 +287,7 @@ export default function (pi: ExtensionAPI) {
 			} catch {
 				return {
 					content: [{ type: "text", text: `Invalid URL: ${params.url}` }],
-					details: { error: "invalid_url" },
-					isError: true,
+					details: { error: "invalid_url", isError: true },
 				};
 			}
 
@@ -296,8 +300,7 @@ export default function (pi: ExtensionAPI) {
 					const reason = validated.error ?? "web_fetch only allows public https:// URLs.";
 					return {
 						content: [{ type: "text", text: hop > 0 ? `Blocked redirect: ${reason}` : reason }],
-						details: { error: hop > 0 ? "blocked_redirect" : "blocked_url" },
-						isError: true,
+						details: { error: hop > 0 ? "blocked_redirect" : "blocked_url", isError: true },
 					};
 				}
 				response = await fetchPinnedHttps(currentUrl, validated.target, combinedSignal, MAX_FETCH_BYTES);
@@ -305,8 +308,7 @@ export default function (pi: ExtensionAPI) {
 					if (hop === MAX_REDIRECTS) {
 						return {
 							content: [{ type: "text", text: `web_fetch exceeded ${MAX_REDIRECTS} redirects.` }],
-							details: { error: "too_many_redirects" },
-							isError: true,
+							details: { error: "too_many_redirects", isError: true },
 						};
 					}
 					try {
@@ -314,8 +316,7 @@ export default function (pi: ExtensionAPI) {
 					} catch {
 						return {
 							content: [{ type: "text", text: "web_fetch received an invalid redirect URL." }],
-							details: { error: "blocked_redirect" },
-							isError: true,
+							details: { error: "blocked_redirect", isError: true },
 						};
 					}
 					continue;
@@ -325,23 +326,22 @@ export default function (pi: ExtensionAPI) {
 			if (!response) {
 				return {
 					content: [{ type: "text", text: "web_fetch failed: no response received." }],
-					details: { error: "no_response" },
-					isError: true,
+					details: { error: "no_response", isError: true },
 				};
 			}
 			const finalUrl = currentUrl;
 			if (response.status < 200 || response.status >= 300) {
 				return {
 					content: [{ type: "text", text: `web_fetch failed: HTTP ${response.status} for ${finalUrl.toString()}` }],
-					details: { status: response.status },
-					isError: true,
+					details: { status: response.status, isError: true },
 				};
 			}
 
 			const raw = response.body;
 			const contentType = response.contentType;
 			const cleaned = contentType.includes("html") ? htmlToReadableText(raw) : raw.trim();
-			const cap = Math.max(1000, Math.min(MAX_FETCH_CHARS, Math.round(params.maxChars ?? 16_000)));
+			const requestedMax = Number.isFinite(params.maxChars) ? (params.maxChars as number) : 16_000;
+			const cap = Math.max(1000, Math.min(MAX_FETCH_CHARS, Math.round(requestedMax)));
 			const truncated = cleaned.length > cap;
 			const body = truncated ? `${cleaned.slice(0, cap)}\n\n[truncated at ${cap} chars]` : cleaned;
 

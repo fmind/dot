@@ -24,8 +24,23 @@ export function resolveParallelConcurrency(
 export function truncateParallelOutput(output: string): string {
 	const byteLength = Buffer.byteLength(output, "utf8");
 	if (byteLength <= PER_TASK_OUTPUT_CAP) return output;
-	let truncated = output.slice(0, PER_TASK_OUTPUT_CAP);
-	while (Buffer.byteLength(truncated, "utf8") > PER_TASK_OUTPUT_CAP) truncated = truncated.slice(0, -1);
+	let lo = 0;
+	let hi = Math.min(output.length, PER_TASK_OUTPUT_CAP);
+	while (lo < hi) {
+		const mid = (lo + hi + 1) >> 1;
+		if (Buffer.byteLength(output.slice(0, mid), "utf8") <= PER_TASK_OUTPUT_CAP) {
+			lo = mid;
+		} else {
+			hi = mid - 1;
+		}
+	}
+	if (lo > 0) {
+		const lastCode = output.charCodeAt(lo - 1);
+		if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+			lo -= 1;
+		}
+	}
+	const truncated = output.slice(0, lo);
 	const omitted = byteLength - Buffer.byteLength(truncated, "utf8");
 	return `${truncated}\n\n[Output truncated: ${omitted} bytes omitted. Full output preserved in tool details.]`;
 }

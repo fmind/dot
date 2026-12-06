@@ -1,6 +1,6 @@
 ---
 name: python
-description: "Build Python packages, CLIs, APIs, web apps, PEP 723 scripts: uv, Ruff, ty, pytest, Allure acceptance specs, Pydantic, FastAPI, Django, Litestar, OTel."
+description: "Python packages, CLIs, APIs, PEP 723 scripts: uv, Ruff, ty, pytest, Allure specs, Pydantic, FastAPI, Django, Litestar, OTel."
 license: MIT
 metadata:
   kind: collection
@@ -16,7 +16,7 @@ Maintain lean, strictly typed Python packages, CLIs, web services, and PEP 723 s
 
 ## Workflow
 
-Skip loading Python guides for routine bugfixes or straightforward stdlib scripts. For new services, strict CLI contracts, or non-obvious `3.14+` and library patterns, load only the guide(s) needed (avoid bulk-loading every core guide): [craft](references/craft/GUIDE.md) for design, blast-radius sizing, and library choices; [language](references/language.md) for `3.14+` idioms, typing, subprocess, and I/O boundaries; [testing](references/testing/GUIDE.md) when authoring or auditing tests; plus the matching domain guide below. Defaults: [mlops](../mlops/SKILL.md) for dataframes/ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and [fastapi](references/fastapi/GUIDE.md) + Granian for web APIs ([django](references/django/GUIDE.md) for ORM/admin monoliths, [litestar](references/litestar/GUIDE.md) for opt-in `msgspec`/HTMX apps, [ui](references/ui.md) for Gradio/NiceGUI).
+Skip loading guides for routine bugfixes or small stdlib scripts. For new services, strict CLI contracts, or non-obvious `3.14+` and library work, load only the needed guide(s) below (`craft`, `language`, `testing`, plus the matching domain guide). Defaults: [mlops](../mlops/SKILL.md) for dataframes/ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and [fastapi](references/fastapi/GUIDE.md) + Granian for web APIs (`django` for ORM/admin monoliths, `litestar` for opt-in `msgspec`/HTMX, `ui` for Gradio/NiceGUI).
 
 ## Task guides
 

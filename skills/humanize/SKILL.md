@@ -1,6 +1,6 @@
 ---
 name: humanize
-description: "Write or simplify non-code prose for colleagues, leaders, email, chat, briefs, docs, PRs, and slides with calm formatting (Vale)."
+description: "Write/simplify non-code prose for colleagues, leaders, email, chat, briefs, docs, PRs, slides (Vale)."
 license: MIT
 metadata:
   kind: task

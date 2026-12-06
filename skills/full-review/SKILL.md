@@ -1,6 +1,6 @@
 ---
 name: full-review
-description: "Code review and readiness audits for diffs, PRs, or repos: smoke tests, HTTP/DNS probing (xh/hurl/doggo), dead code, and ignores."
+description: "Review diffs, PRs, or repos for readiness: smoke tests, HTTP/DNS probes (xh/hurl/doggo), dead code, ignores."
 license: MIT
 metadata:
   kind: task
@@ -28,7 +28,7 @@ Deliver a fixed, proven tree on whole-repo runs or a read-only report on diff/PR
 
 ## Supagent Routing
 
-Follow [subagent](../subagent/SKILL.md) opt-in triggering during review or readiness runs: start with `1` primary role on diffs (`fmind-review-code` for engineering, `fmind-review-human` for prose/docs, `fmind-review-visuals` for decks/charts/UI, `fmind-review-project` for `AGENTS.md`, skills, and `docs/`/acceptance-spec lane hygiene), passing relevant `SKILL.md` paths for stack rules. Escalate to `2` (up to `3` on whole-repo runs) only for trust boundaries (`fmind-review-security`), multi-module/spec/YAGNI scope (`fmind-review-design`), or external claims/math (`fmind-review-factcheck`, isolated on secret-bearing repos per [cross-harness-agents](../agent-harnesses/references/cross-harness-agents.md#permission-limits)).
+Follow [subagent](../subagent/SKILL.md#triggering--coordinator-loop) (pass active `SKILL.md` paths): start with `1` primary role on diffs, escalating to `2` (up to `3` on whole-repo runs) only for trust boundaries (`fmind-review-security`), multi-module/YAGNI scope (`fmind-review-design`), or external claims (`fmind-review-factcheck`, isolated on secret-bearing repos per [cross-harness-agents](../agent-harnesses/references/cross-harness-agents.md#permission-limits)).
 
 ## Proof ladder
 

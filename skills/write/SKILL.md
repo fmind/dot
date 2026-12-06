@@ -1,6 +1,6 @@
 ---
 name: write
-description: "Produce finished Google Docs, Sheets, Slides, Gmail drafts, and 16:9 Typst PDF/PPTX decks from notes or a /draft."
+description: "Build final Google Docs, Sheets, Slides, Gmail drafts, and 16:9 Typst PDF/PPTX decks from notes or /draft."
 license: MIT
 metadata:
   kind: collection

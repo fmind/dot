@@ -95,6 +95,8 @@ _HOOK_PATH_FLAGS = frozenset(
 )
 _INTERP_BLOCKED_SHORT = frozenset({"c", "e", "E", "m", "p"})
 _INTERP_BLOCKED_LONG = frozenset({"--eval", "--print"})
+# Explicit zero-argument Python CLI flags; excludes option-taking flags (-W, -X) that consume the next token.
+_PYTHON_ZERO_ARG_FLAGS = frozenset("BbIOqSsPuv")
 _UV_ALLOWED_SIMPLE = frozenset(
     {"--frozen", "--isolated", "--locked", "--no-config", "--no-project", "--no-sync", "--offline", "--quiet", "-q"}
 )
@@ -326,7 +328,7 @@ def _validate_interpreter_args(args: Sequence[str], *, is_python: bool, uid: int
                 return False
             if not tok.startswith("--") and any(ch in _INTERP_BLOCKED_SHORT for ch in tok[1:]):
                 return False
-            if not is_python or not re.fullmatch(r"-[A-Za-z]+", tok):
+            if not is_python or len(tok) < 2 or tok.startswith("--") or not set(tok[1:]) <= _PYTHON_ZERO_ARG_FLAGS:
                 return False
             continue
         return _is_safe_path(tok, uid) and _are_safe_args(args[idx + 1 :], uid)

@@ -17,6 +17,7 @@ from fmind_dot.process import Runner
 _GIT_TIMEOUT_SECONDS = 15.0
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 _LIST_ITEM_RE = re.compile(r"^(?:[-*]|\d+\.)\s+")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 
 _SOURCE_EXTENSIONS: frozenset[str] = frozenset(
     {
@@ -94,6 +95,7 @@ class BulletSmell:
     path: str
     count: int
     max_words: int
+    max_chars: int
     first_line: int
 
 
@@ -135,21 +137,50 @@ class SmellScan:
     dense_bullets: tuple[BulletSmell, ...]
 
 
-def _read_bounded_utf8(path: Path) -> str | None:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+def read_bounded_utf8(path: Path) -> tuple[bool, str | None, str | None]:
+    """Read a repo file fail-closed on symlinks, non-regular entries, or files over MAX_INPUT_BYTES."""
+    if not path.exists(follow_symlinks=False):
+        return False, None, None
+    if path.is_symlink() or not path.is_file():
+        return True, None, "symlink or non-regular file"
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        if path.is_symlink() or not path.is_file():
-            return None
         fd = os.open(path, flags)
         with os.fdopen(fd, "rb") as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                return None
+                return True, None, "symlink or non-regular file"
             raw = stream.read(MAX_INPUT_BYTES + 1)
         if len(raw) > MAX_INPUT_BYTES:
-            return None
-        return raw.decode("utf-8")
-    except OSError, UnicodeDecodeError:
-        return None
+            return True, None, f"exceeds {MAX_INPUT_BYTES:,} bytes"
+        return True, raw.decode("utf-8"), None
+    except (OSError, UnicodeDecodeError) as error:
+        return True, None, str(error)
+
+
+_SHEBANG_SCRIPT_RE = re.compile(
+    rb"^#!\s*(?:/usr/bin/env(?:\s+-S)?\s+|\S*/)(?:python(?:\d+(?:\.\d+)*)?|uv\s+run|sh|bash|zsh|fish)\b"
+)
+
+
+def _has_script_shebang(path: Path) -> bool:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+        with os.fdopen(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return False
+            first_line = stream.readline(160)
+    except OSError:
+        return False
+    return _SHEBANG_SCRIPT_RE.match(first_line) is not None
+
+
+def _is_source_candidate(path: Path, rel: Path) -> bool:
+    if _is_test_file(rel.name):
+        return False
+    if rel.suffix.lower() in _SOURCE_EXTENSIONS:
+        return True
+    return rel.suffix == "" and _has_script_shebang(path)
 
 
 def _git_visible_files(repo: Path, *, runner: Runner | None = None) -> frozenset[str] | None:
@@ -189,9 +220,9 @@ def _next_fence_state(line: str, fence_char: str, fence_len: int) -> tuple[str, 
     return fence_char, fence_len, True
 
 
-def long_bullets(text: str, max_words: int) -> list[tuple[int, int]]:
-    """Return `(lineno, word_count)` for list items exceeding `max_words` outside frontmatter and fenced blocks."""
-    hits: list[tuple[int, int]] = []
+def long_bullets(text: str, max_words: int, *, max_chars: int | None = None) -> list[tuple[int, int, int]]:
+    """Return `(lineno, words, visible_chars)` for dense list items outside frontmatter and fences."""
+    hits: list[tuple[int, int, int]] = []
     lines = text.splitlines()
     start_idx = 0
     if lines and lines[0].strip() == "---":
@@ -204,16 +235,21 @@ def long_bullets(text: str, max_words: int) -> list[tuple[int, int]]:
         if inside_fence:
             continue
         stripped = line.lstrip()
-        if _LIST_ITEM_RE.match(stripped) and (words := len(stripped.split())) > max_words:
-            hits.append((lineno, words))
+        if _LIST_ITEM_RE.match(stripped):
+            visible = _MD_LINK_RE.sub(r"\1", stripped)
+            words, chars = len(visible.split()), len(visible)
+            if words > max_words or (max_chars is not None and chars > max_chars):
+                hits.append((lineno, words, chars))
     return hits
 
 
-def _bullet_smell(rel: str, text: str, max_words: int) -> BulletSmell | None:
-    if not (hits := long_bullets(text, max_words)):
+def _bullet_smell(rel: str, text: str, max_words: int, max_chars: int | None = None) -> BulletSmell | None:
+    if not (hits := long_bullets(text, max_words, max_chars=max_chars)):
         return None
-    worst_line, worst_words = max(hits, key=lambda pair: pair[1])
-    return BulletSmell(rel, len(hits), worst_words, worst_line)
+    worst_line, worst_words, worst_chars = max(
+        hits, key=lambda item: max(item[1] / max_words, (item[2] / max_chars) if max_chars else 0.0)
+    )
+    return BulletSmell(rel, len(hits), worst_words, worst_chars, worst_line)
 
 
 def _skill_roots(repo: Path) -> list[Path]:
@@ -238,26 +274,26 @@ def _scan_skill_dir(
     *,
     skill_warn_tokens: int,
     bullet_warn_words: int,
+    bullet_warn_chars: int | None = None,
     visible_files: frozenset[str] | None = None,
-) -> tuple[int, str | None, list[DocTokens], BulletSmell | None]:
-    skill_md = skill_dir / "SKILL.md"
+) -> tuple[int, str | None, list[DocTokens], list[BulletSmell]]:
     max_tokens, max_path = 0, None
     oversized: list[DocTokens] = []
-    bullet: BulletSmell | None = None
+    bullets: list[BulletSmell] = []
     for doc in _skill_markdown_docs(skill_dir):
         rel = doc.relative_to(repo).as_posix()
         if visible_files is not None and rel not in visible_files:
             continue
-        if (text := _read_bounded_utf8(doc)) is None:
+        if (text := read_bounded_utf8(doc)[1]) is None:
             continue
         tokens = estimated_tokens(len(text))
         if tokens > max_tokens:
             max_tokens, max_path = tokens, rel
         if tokens > skill_warn_tokens:
             oversized.append(DocTokens(rel, tokens))
-        if doc == skill_md:
-            bullet = _bullet_smell(rel, text, bullet_warn_words)
-    return max_tokens, max_path, oversized, bullet
+        if (smell := _bullet_smell(rel, text, bullet_warn_words, bullet_warn_chars)) is not None:
+            bullets.append(smell)
+    return max_tokens, max_path, oversized, bullets
 
 
 def _scan_skills(
@@ -265,6 +301,7 @@ def _scan_skills(
     *,
     skill_warn_tokens: int,
     bullet_warn_words: int,
+    bullet_warn_chars: int | None = None,
     visible_files: frozenset[str] | None = None,
 ) -> tuple[int, int, str | None, list[DocTokens], list[BulletSmell]]:
     count = 0
@@ -288,18 +325,18 @@ def _scan_skills(
                 continue
             seen_dirs.add(resolved)
             count += 1
-            dir_max, dir_path, dir_over, dir_bullet = _scan_skill_dir(
+            dir_max, dir_path, dir_over, dir_bullets = _scan_skill_dir(
                 repo,
                 skill_dir,
                 skill_warn_tokens=skill_warn_tokens,
                 bullet_warn_words=bullet_warn_words,
+                bullet_warn_chars=bullet_warn_chars,
                 visible_files=visible_files,
             )
             if dir_max > max_tokens:
                 max_tokens, max_path = dir_max, dir_path
             oversized.extend(dir_over)
-            if dir_bullet is not None:
-                bullets.append(dir_bullet)
+            bullets.extend(dir_bullets)
     return count, max_tokens, max_path, oversized, bullets
 
 
@@ -341,7 +378,7 @@ def _scan_supagents(
             if resolved in seen:
                 continue
             seen.add(resolved)
-            if (text := _read_bounded_utf8(path)) is None:
+            if (text := read_bounded_utf8(path)[1]) is None:
                 continue
             count += 1
             tokens = estimated_tokens(len(text))
@@ -383,11 +420,12 @@ def _iter_git_source_files(repo: Path, visible_files: frozenset[str]) -> Iterato
             continue
         if _is_skipped_source_dir(rel.parts[:-1]):
             continue
-        if rel.suffix.lower() not in _SOURCE_EXTENSIONS or _is_test_file(rel.name):
-            continue
         if _has_symlink_parent(repo, rel, symlink_cache):
             continue
-        yield repo / rel, rel
+        path = repo / rel
+        if not _is_source_candidate(path, rel):
+            continue
+        yield path, rel
 
 
 def _iter_walk_source_files(repo: Path) -> Iterator[tuple[Path, Path]]:
@@ -400,9 +438,10 @@ def _iter_walk_source_files(repo: Path) -> Iterator[tuple[Path, Path]]:
         base = Path(dirpath)
         for name in sorted(filenames):
             path = base / name
-            if path.suffix.lower() not in _SOURCE_EXTENSIONS or _is_test_file(name):
+            rel = path.relative_to(repo)
+            if not _is_source_candidate(path, rel):
                 continue
-            yield path, path.relative_to(repo)
+            yield path, rel
 
 
 def _scan_source_files(
@@ -415,7 +454,7 @@ def _scan_source_files(
         _iter_git_source_files(repo, visible_files) if visible_files is not None else _iter_walk_source_files(repo)
     )
     for path, rel in candidates:
-        if (text := _read_bounded_utf8(path)) is None:
+        if (text := read_bounded_utf8(path)[1]) is None:
             continue
         loc = len(text.splitlines())
         files += 1
@@ -435,6 +474,7 @@ def scan_repo_smells(
     skill_warn_tokens: int,
     subagent_warn_tokens: int,
     bullet_warn_words: int,
+    bullet_warn_chars: int | None = None,
     file_warn_lines: int,
     runner: Runner | None = None,
 ) -> SmellScan:
@@ -444,9 +484,13 @@ def scan_repo_smells(
         repo,
         skill_warn_tokens=skill_warn_tokens,
         bullet_warn_words=bullet_warn_words,
+        bullet_warn_chars=bullet_warn_chars,
         visible_files=visible_files,
     )
-    if agents_text is not None and (smell := _bullet_smell("AGENTS.md", agents_text, bullet_warn_words)) is not None:
+    if (
+        agents_text is not None
+        and (smell := _bullet_smell("AGENTS.md", agents_text, bullet_warn_words, bullet_warn_chars)) is not None
+    ):
         bullets.insert(0, smell)
     supagents, max_sub_tok, max_sub_path, over_supagents = _scan_supagents(
         repo, subagent_warn_tokens=subagent_warn_tokens, visible_files=visible_files

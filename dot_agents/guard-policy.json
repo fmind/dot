@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "home_deny_relative": [
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".kube",
+    ".config/gcloud",
+    ".config/gh/hosts.yml",
+    ".config/gws",
+    ".config/bf",
+    ".config/dot/secrets",
+    ".config/dot.yaml",
+    ".config/chezmoi/key.txt",
+    ".config/chezmoi/chezmoi.toml",
+    ".config/chezmoi/chezmoistate.boltdb",
+    ".config/acli",
+    ".config/cf",
+    ".config/pup",
+    ".config/atuin",
+    ".config/git/config.local",
+    ".config/git/allowed_signers.local",
+    ".config/pip/pip.conf",
+    ".config/uv/uv.toml",
+    ".config/opencode",
+    ".config/github-copilot",
+    ".local/share/atuin",
+    ".local/share/keyrings",
+    ".local/share/opencode",
+    ".local/share/fish/fish_history",
+    ".bash_history",
+    ".zsh_history",
+    ".netrc",
+    ".pgpass",
+    ".my.cnf",
+    ".git-credentials",
+    ".npmrc",
+    ".pypirc",
+    ".docker/config.json",
+    ".terraform.d/credentials.tfrc.json",
+    ".cargo/credentials.toml",
+    ".m2/settings.xml",
+    ".gradle/gradle.properties",
+    ".dbt/profiles.yml",
+    ".snowflake",
+    ".snowsql",
+    ".vault-token",
+    ".private.fish",
+    ".pi/agent/auth.json",
+    ".pi/agent/mcp.json",
+    ".pi/agent/mcp-auth.json",
+    ".pi/agent/models.json",
+    ".pi/agent/models-store.json",
+    ".pi/agent/sessions",
+    ".gemini/oauth_creds.json",
+    ".gemini/antigravity/mcp_oauth_tokens.json",
+    ".gemini/antigravity-cli/antigravity-oauth-token",
+    ".gemini/antigravity-cli/conversations",
+    ".gemini/antigravity-cli/brain",
+    ".gemini/config/mcp_config.json",
+    ".copilot/config.json",
+    ".copilot/mcp-config.json",
+    ".claude/.credentials.json",
+    ".claude.json",
+    ".claude/projects",
+    ".agents/sessions",
+    ".agentsview",
+    ".cache/huggingface/token",
+    ".cache/huggingface/stored_tokens",
+    ".config/Bitwarden CLI",
+    ".config/configstore/firebase-tools.json",
+    ".sonar",
+    ".databrickscfg",
+    ".databricks",
+    ".genie",
+    ".kaggle"
+  ],
+  "agy_allow_home_relative": [
+    ".gemini/antigravity-cli/brain",
+    ".gemini/antigravity-cli/conversations"
+  ],
+  "write_only_home_deny_relative": [
+    ".agents/AGENTS.md",
+    ".agents/guard-policy.json",
+    ".agents/skills",
+    ".bashrc",
+    ".cache/fish/init",
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".config/fish",
+    ".config/git/allowed_signers",
+    ".config/git/personal.gitconfig",
+    ".config/mise",
+    ".config/systemd/user",
+    ".copilot/agents",
+    ".copilot/copilot-instructions.md",
+    ".copilot/settings.json",
+    ".gemini/GEMINI.md",
+    ".gemini/antigravity-cli/display.py",
+    ".gemini/antigravity-cli/guard.py",
+    ".gemini/antigravity-cli/keybindings.json",
+    ".gemini/antigravity-cli/settings.json",
+    ".gemini/config/agents",
+    ".gemini/config/agents.json",
+    ".gemini/config/config.json",
+    ".gemini/config/hooks.json",
+    ".gemini/config/plugins.json",
+    ".gemini/config/rules.json",
+    ".gemini/config/skills.json",
+    ".gitconfig",
+    ".local/bin",
+    ".local/share/mise/shims",
+    ".pi/agent/AGENTS.md",
+    ".pi/agent/agents",
+    ".pi/agent/extensions",
+    ".pi/agent/git",
+    ".pi/agent/keybindings.json",
+    ".pi/agent/pi-voice.json",
+    ".pi/agent/prompts",
+    ".pi/agent/settings.json",
+    ".pi/agent/skills",
+    ".pi/agent/themes",
+    ".pi/agent/trust.json",
+    ".profile",
+    ".zprofile"
+  ],
+  "protected_profiles": [
+    {
+      "dir": ".config",
+      "prefix": "dot.",
+      "suffix": ".yaml"
+    },
+    {
+      "dir": ".config/git",
+      "prefix": "config."
+    },
+    {
+      "dir": ".config",
+      "dir_prefix": "gws-"
+    }
+  ],
+  "protected_shell_profile_prefixes": [
+    ".config/dot.",
+    ".config/git/config.",
+    ".config/gws-"
+  ],
+  "exact_sensitive_basenames": [
+    ".env",
+    ".envrc",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "application_default_credentials.json"
+  ],
+  "allowed_env_templates": [
+    ".env.example",
+    ".env.sample",
+    ".env.template",
+    ".env.dist"
+  ],
+  "sensitive_extensions": [
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx"
+  ],
+  "dangerous_command_rules": [
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?with-secret\\s+[A-Z_][A-Z0-9_]*\\s+(?:--\\s+)?(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?(?:env|printenv|export|set|sh|bash|zsh|fish|dash|ksh|python(?:\\d+(?:\\.\\d+)*)?|perl|ruby|node|awk|jq)\\b",
+      "label": "secret dump or shell wrapper via with-secret",
+      "action": "deny"
+    },
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*|\\s)(?:sudo|doas)\\b",
+      "label": "privilege escalation (sudo/doas)"
+    },
+    {
+      "pattern": "\\brm\\s+-(?:[a-eg-qs-zA-QS-Z]*[rR][a-eg-zA-Z]*f|[a-eg-qs-zA-QS-Z]*f[a-qs-zA-QS-Z]*[rR])[a-zA-Z]*(?:\\s|$|[;&|`)}])|(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?rm\\s+(?:[^\\n;|&`)}]*\\s)?-(?:[a-eg-qs-zA-QS-Z]*[rR][a-eg-zA-Z]*f|[a-eg-qs-zA-QS-Z]*f[a-qs-zA-QS-Z]*[rR])[a-zA-Z]*(?:\\s|$|[;&|`)}])",
+      "label": "recursive forced delete (rm -rf)"
+    },
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?rm(?=\\s+(?:[^\\n;|&`)}]*\\s)?(?:-[a-qs-zA-QS-Z]*[rR][a-zA-Z]*|--recursive)(?:\\s|$|[;&|`)}]))(?=\\s+(?:[^\\n;|&`)}]*\\s)?(?:-[a-eg-zA-Z]*f[a-zA-Z]*|--force)(?:\\s|$|[;&|`)}]))",
+      "label": "recursive forced delete (rm -r -f / --recursive --force)"
+    },
+    {
+      "pattern": "\\brm\\s+(?:-[a-qs-zA-QS-Z]*[rR][a-zA-Z]*|--recursive)\\s+(?:/|~|\\$HOME|\\$\\{HOME\\}|\\.\\.(?:/|\\s|$|[;&|`)}]))",
+      "label": "recursive delete outside workspace"
+    },
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?git\\s+(?:-[Cc]\\s+[^\\s;&|`\\n]+\\s+)*push(?=\\s+(?:[^\\n;|&`)}]*\\s)?(?:-f|--force|--mirror|--delete)\\b)",
+      "label": "destructive git push (force/mirror/delete)"
+    },
+    {
+      "pattern": "\\bgit\\s+(?:-[Cc]\\s+[^\\s;&|`\\n]+\\s+)*reset\\s+--hard\\b",
+      "label": "git reset --hard"
+    },
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?git\\s+(?:-[Cc]\\s+[^\\s;&|`\\n]+\\s+)*clean(?=\\s+(?:[^\\n;|&`)}]*\\s)?-[a-eg-zA-Z]*f)",
+      "label": "git clean -f"
+    },
+    {
+      "pattern": "\\bgit\\s+(?:-[Cc]\\s+[^\\s;&|`\\n]+\\s+)*(?:checkout\\s+--\\s+\\.|restore\\s+(?:--staged\\s+)?\\.)(?:\\s|$|[;&|`)}])",
+      "label": "discard working-tree changes"
+    },
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?(?:curl|wget)\\b[^\\n|]*\\|\\s*(?:(?:env|exec)\\s+)?(?:[^\\s;|&`$\\n]*/)?(?:sh|bash|zsh|fish)\\b",
+      "label": "remote script piped to shell"
+    },
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?dd\\b[^\\n;|&`)}]*\\bof=/dev/",
+      "label": "raw block-device write (dd)"
+    },
+    {
+      "pattern": "\\bmkfs(?:\\.[a-z0-9]+)?\\b",
+      "label": "filesystem format (mkfs)"
+    },
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?chmod(?=\\s+[^\\n;|&`)}]*(?:-R|--recursive)(?:\\s|$|[;&|`)}]))(?=\\s+[^\\n;|&`)}]*\\b0?777\\b)",
+      "label": "recursive world-writable chmod 777"
+    },
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?zellij\\b[^\\n;|&`)}]*\\b(?:action|ac)\\s+(?:write|write-chars|paste|send-keys|dump-screen|new-pane|new-tab|edit|pipe|launch-or-focus-plugin|start-or-reload-plugin|close-pane|close-tab|kill-session|kill-all-sessions|delete-session|delete-all-sessions)\\b",
+      "label": "zellij pane/session IPC action"
+    },
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?zellij(?:\\s+(?:-[a-zA-Z]+|--[a-z-]+)(?:=[^\\s;&|()`\\n]+|\\s+[^\\s;&|`\\n-][^\\s;&|`\\n]*)?)*\\s+(?:run|r|edit|e|pipe|kill-session|k|kill-all-sessions|ka|delete-session|d|delete-all-sessions|da)\\b",
+      "label": "zellij pane/session control command"
+    },
+    {
+      "pattern": "(?:^|[;\\n&|`({]\\s*)(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?with-secret\\s+(?!--(?:check|set|help|version)(?:\\s|$|[;&|`)}])|-[hV](?:\\s|$|[;&|`)}]))[^\\s;&|`\\n]+\\s+",
+      "label": "secret injection (with-secret)"
+    }
+  ]
+}

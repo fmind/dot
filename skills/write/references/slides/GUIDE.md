@@ -15,7 +15,7 @@ Native editable Google Slides plumbing via [gws](../../../gws/SKILL.md) (`gws sl
 
 ## Workflow
 
-1. **Isolate scratch and verify auth**: run `umask 077; SCRATCH="$(mktemp -d)"` and execute `gws` from `"$SCRATCH"`. Check `gws auth status` without printing secrets, confirm folder/template IDs (`supportsAllDrives: true`), and check live `modifiedTime` via `gws drive files get` before editing an existing presentation (pair with `writeControl.requiredRevisionId` on `batchUpdate`).
+1. **Isolate scratch and verify auth**: follow [gws](../../../gws/SKILL.md#workflow) and [write](../../SKILL.md#moving-from-draft-to-write) (`umask 077; SCRATCH="$(mktemp -d)"`, `gws auth status`, folder/template IDs with `supportsAllDrives: true`, and live `modifiedTime` paired with `writeControl.requiredRevisionId` on `batchUpdate`).
 1. **Build or patch (dry-run first)**: adapt [draft_slides.py](templates/draft_slides.py) or inspect `gws slides presentations batchUpdate --dry-run` before mutating. Keep `presentationId` in `--params` and `requests` in `--json` (set `writeControl.requiredRevisionId` when editing an existing deck).
 1. **Verify visually and read back**: confirm slide count via `gws slides presentations get --params '{"presentationId":"<ID>","fields":"presentationId,title,slides(objectId)"}'`, export a PDF preview via `gws drive files export` (`mimeType: application/pdf`) or fetch slide thumbnails (`presentations.pages.getThumbnail`), inspect rendered frames visually, and run `fmind-review-visuals` plus the [humanize pre-send gate](../../../humanize/SKILL.md#pre-send-gate).
 1. **Hand off**: return `[<Title>](https://docs.google.com/presentation/d/<ID>/edit)` and never widen Drive sharing without explicit approval.

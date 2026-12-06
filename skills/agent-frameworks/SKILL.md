@@ -1,6 +1,6 @@
 ---
 name: agent-frameworks
-description: "Build/eval Python AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, LangGraph, RAG, prompts, LangExtract, Decision CLI, A2A, ACP."
+description: "AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, LangGraph, RAG, prompts, LangExtract, Decision, A2A, ACP."
 license: MIT
 metadata:
   kind: collection
@@ -17,12 +17,10 @@ Default to **GCP Agent Platform with ADC**, explicit project, `global`, latest G
 ## Workflow
 
 1. **Pick the simplest tier**:
-   - **Direct SDK** ([google-genai](references/google-genai.md)): single calls, deterministic chains, or a bounded single-agent tool loop (~50 to 80 LOC; unlocks `google-genai` 3.x and pure `httpx2`).
-   - **Google ADK** ([google-adk](references/google-adk.md), `>=2.15.1`): primary GCP agent framework for managed sessions, `Workflow` graphs, native `adk eval`, A2A, or Agent Runtime ([agents-cli](references/agents-cli/GUIDE.md) strictly opt-in for enterprise scaffolds).
-   - **LangGraph** ([langgraph](references/langgraph.md), `>=1.2.24`, plus opt-in [langchain](references/langchain.md)): secondary tier for durable checkpointed state, HITL interrupts, or cyclical non-Google graphs.
-   - _Lightweight multi-vendor note_: for typed non-Google agents without durable checkpoints, `pydantic-ai-slim[<provider>]` is a lean alternative to LangGraph (skip the fat `pydantic-ai` metapackage).
-1. **Install & configure safely**: add SDKs with `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>`; inject keys per process via secret manager or `with-secret`, and use thinking/effort levels + native structured output ([request-contracts](references/request-contracts.md)).
-1. **Verify**: load `system-prompts`, `evaluation`, and `rag-and-vectors` as needed before shipping non-trivial agent or RAG changes.
+   - **Direct SDK** (`google-genai`): single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC; `google-genai` 3.x + pure `httpx2`).
+   - **Google ADK** (`google-adk>=2.15.1`): primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` strictly opt-in for enterprise scaffolds).
+   - **LangGraph** (`langgraph>=1.2.24`, opt-in `langchain`): secondary tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs (`pydantic-ai-slim[<provider>]` is a lean typed non-Google option without checkpoints; skip fat `pydantic-ai`).
+1. **Install & verify**: add SDKs with `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>`; scope keys via secret manager or `with-secret`, follow [request-contracts](references/request-contracts.md), and load `system-prompts`, `evaluation`, or `rag-and-vectors` as needed.
 
 ## Task guides
 

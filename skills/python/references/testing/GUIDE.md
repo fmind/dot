@@ -46,10 +46,6 @@ Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
 - **Sub-minute unit suites**: avoid sleeps, live network calls, and repeated cold subprocesses in unit tests; keep acceptance specs and Docker integration tests in separate tasks.
 - **Why-only test comments**: record non-obvious invariants or stub constraints, never bulleted inventories of assertions below (they drift on edits).
 
-## References & Docs
-
-- [pytest craft & domain recipes](references/pytest.md) · [Property tests](references/property-tests.md) · [Acceptance specs & Allure 3](references/acceptance.md) · [pytest changelog](https://docs.pytest.org/en/stable/changelog.html) · [mise](../../../mise/SKILL.md).
-
 ## Mutation Tests
 
 Run scoped `mutmut` probes on security, money, or data-loss boundaries — never as a routine gate or score target:
@@ -57,3 +53,7 @@ Run scoped `mutmut` probes on security, money, or data-loss boundaries — never
 1. Isolate in a disposable [git worktree](../../../git-delivery/references/git-worktree/GUIDE.md) or scratch copy (`mutmut` writes `mutants/`).
 1. Configure `[tool.mutmut]` with `source_paths = ["src/"]`, `only_mutate = ["src/<package>/<module>.py"]`, and `pytest_add_cli_args_test_selection = ["tests/test_<module>.py"]`, then run `uv run --with 'mutmut==<version>' mutmut run --max-children 2`, `mutmut results`, and `mutmut show <mutant>`.
 1. Add red-capable tests in the real repo for surviving boundary, boolean, or call mutations (ignore message-string or equivalent mutants unless wording is contractual) ([mutmut](https://mutmut.readthedocs.io/en/latest/) · [changelog](https://github.com/boxed/mutmut/blob/main/HISTORY.rst)).
+
+## References & Docs
+
+- [pytest craft & domain recipes](references/pytest.md) · [Property tests](references/property-tests.md) · [Acceptance specs & Allure 3](references/acceptance.md) · [pytest changelog](https://docs.pytest.org/en/stable/changelog.html) · [mise](../../../mise/SKILL.md).

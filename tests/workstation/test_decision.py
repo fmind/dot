@@ -1,4 +1,4 @@
-"""Unit and contract tests for ~/.local/bin/decision (dot_local/bin/executable_decision)."""
+"""Unit and contract tests for `decision` (`fmind_dot.decision`)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import base64
 import io
 import json
 import os
-import runpy
 import shutil
 import subprocess
 import sys
@@ -16,25 +15,20 @@ from typing import Any
 
 import pytest
 
+from fmind_dot.decision import (
+    FISH_COMPLETION,
+    OperationalError,
+    ResolvedRequest,
+    UsageError,
+    _call_decisions_api,
+    _classify_api_error,
+    _read_active_gcloud_project,
+    build_parser,
+    format_text_output,
+    main,
+    resolve_project,
+)
 from repo_helpers import ROOT
-
-SCRIPT = ROOT / "dot_local/bin/executable_decision"
-LOCKFILE = ROOT / "dot_local/bin/decision.lock"
-_HOST_UV_CACHE = Path(
-    os.environ.get("UV_CACHE_DIR") or (Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "uv")
-).expanduser()
-
-mod = runpy.run_path(str(SCRIPT))
-
-main = mod["main"]
-resolve_project = mod["resolve_project"]
-format_text_output = mod["format_text_output"]
-OperationalError = mod["OperationalError"]
-UsageError = mod["UsageError"]
-ResolvedRequest = mod["ResolvedRequest"]
-_classify_api_error = mod["_classify_api_error"]
-_call_decisions_api = mod["_call_decisions_api"]
-_read_active_gcloud_project = mod["_read_active_gcloud_project"]
 
 
 class FakeStdin(io.StringIO):
@@ -135,15 +129,25 @@ def test_project_resolution_precedence() -> None:
             env={"DECISION_MODEL_PROJECT": "env-project-123"},
             gcloud_project_fn=lambda: "gcloud-project-123",
         )
-        == "spec-project-123"
+        == "env-project-123"
     )
     assert (
         resolve_project(
             None,
-            env={"DECISION_MODEL_PROJECT": "env-project-123"},
+            spec_project="spec-project-123",
+            env={},
             gcloud_project_fn=lambda: "gcloud-project-123",
         )
-        == "env-project-123"
+        == "gcloud-project-123"
+    )
+    assert (
+        resolve_project(
+            None,
+            spec_project="spec-project-123",
+            env={},
+            gcloud_project_fn=lambda: None,
+        )
+        == "spec-project-123"
     )
     assert resolve_project(None, env={}, gcloud_project_fn=lambda: "gcloud-project-123") == "gcloud-project-123"
 
@@ -349,7 +353,8 @@ def test_multimodal_files_bracketed_paths_and_mime_override(tmp_path: Path) -> N
 
 
 def test_mime_detection_covers_overrides_stdlib_and_magic_bytes() -> None:
-    detect = mod["_detect_mime_type"]
+    from fmind_dot.decision.inputs import _detect_mime_type as detect
+
     expected = {
         "clip.3gp": ("video", "video/3gpp"),
         "sound.aiff": ("audio", "audio/aiff"),
@@ -416,10 +421,23 @@ def test_request_yaml_spec_and_questions_file(tmp_path: Path) -> None:
         call_fn=fake_call,
     )
     assert rc == 0, err.getvalue()
-    assert seen[0].project == "spec-project-123"
+    # DECISION_MODEL_PROJECT takes precedence over untrusted request.project; request.project works when unset.
+    assert seen[0].project == "env-project-123"
     assert seen[0].decision_input == "Customer requested deletion under GDPR.\n"
     assert seen[0].questions["gdpr"]["type"] == "noul"
     assert "q1: yes" in out.getvalue()
+
+    rc_spec_proj = main(
+        ["--request", str(spec), "--text"],
+        stdin=FakeStdin("", tty=True),
+        stdout=FakeStdout(),
+        stderr=io.StringIO(),
+        env={},
+        gcloud_project_fn=lambda: None,
+        call_fn=fake_call,
+    )
+    assert rc_spec_proj == 0
+    assert seen[1].project == "spec-project-123"
 
     qfile = tmp_path / "rubric.json"
     qfile.write_text(
@@ -436,7 +454,7 @@ def test_request_yaml_spec_and_questions_file(tmp_path: Path) -> None:
         call_fn=fake_call,
     )
     assert rc2 == 0
-    assert list(seen[1].questions) == ["ok"]
+    assert list(seen[2].questions) == ["ok"]
 
 
 def test_usage_errors_exit_2(tmp_path: Path) -> None:
@@ -466,6 +484,11 @@ def test_usage_errors_exit_2(tmp_path: Path) -> None:
         "input: hello\nquestions:\n  q1:\n    type: noul\n    instructions: Ok?\n    extra: 1\n",
         encoding="utf-8",
     )
+    req_bad_loc = tmp_path / "bad_loc.yaml"
+    req_bad_loc.write_text(
+        "input: hello\nlocation: attacker.example/collect\nquestions:\n  q1:\n    type: noul\n    instructions: Ok?\n",
+        encoding="utf-8",
+    )
 
     cases: list[tuple[list[str], FakeStdin, str]] = [
         ([str(sample)], FakeStdin("", tty=True), "at least one question"),
@@ -481,10 +504,21 @@ def test_usage_errors_exit_2(tmp_path: Path) -> None:
         (["--request", str(req_inline), "--location", "   "], FakeStdin("", tty=True), "--location cannot be empty"),
         (["--yes-no", "A?", "--model", "", str(sample)], FakeStdin("", tty=True), "--model cannot be empty"),
         (["--yes-no", "A?", "--location", "  ", str(sample)], FakeStdin("", tty=True), "--location cannot be empty"),
+        (
+            ["--yes-no", "A?", "--location", "attacker.example/collect", str(sample)],
+            FakeStdin("", tty=True),
+            "invalid value",
+        ),
+        (
+            ["--yes-no", "A?", "--model", "../evil/model", str(sample)],
+            FakeStdin("", tty=True),
+            "invalid value",
+        ),
         (["--request", str(req_bad_key)], FakeStdin("", tty=True), "non-empty string"),
         (["--request", str(req_deep)], FakeStdin("", tty=True), "invalid JSON/YAML"),
         (["--request", str(req_unknown)], FakeStdin("", tty=True), "unknown keys projects"),
         (["--request", str(req_unknown_q)], FakeStdin("", tty=True), "unknown keys extra"),
+        (["--request", str(req_bad_loc)], FakeStdin("", tty=True), "invalid value"),
         (["--mime-type", "text/plain", str(sample), str(sample), "--yes-no", "A?"], FakeStdin("", tty=True), "single"),
         (["--questions", "-", "--yes-no", "A?"], FakeStdin("{}", tty=False), "both --questions and input"),
         (["--yes-no", "A?", str(unknown_bin)], FakeStdin("", tty=True), "unrecognized binary"),
@@ -507,7 +541,9 @@ def test_usage_errors_exit_2(tmp_path: Path) -> None:
 def test_inline_size_limits_single_multi_and_request_input_list(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(main.__globals__, "MAX_INLINE_BYTES", 200)
+    from fmind_dot.decision import inputs as decision_inputs
+
+    monkeypatch.setattr(decision_inputs, "MAX_INLINE_BYTES", 200)
     big = tmp_path / "big.txt"
     big.write_text("x" * 210, encoding="utf-8")
     p1 = tmp_path / "p1.txt"
@@ -727,37 +763,34 @@ def test_error_classification_code_and_status_code_redact_secrets() -> None:
     assert "XYZ" not in str(_classify_api_error(ValueError("secret=XYZ"), request=req))
 
 
-def test_locked_uv_script_offline_smoke(tmp_path: Path) -> None:
-    assert LOCKFILE.is_file(), "dot_local/bin/decision.lock must exist beside executable_decision"
-    deployed = tmp_path / "decision"
-    shutil.copyfile(SCRIPT, deployed)
-    shutil.copyfile(LOCKFILE, tmp_path / "decision.lock")
-    deployed.chmod(0o755)
+def test_request_spec_rejects_absolute_traversal_and_symlink_input_files(tmp_path: Path) -> None:
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP_SECRET\n", encoding="utf-8")
+    spec_dir = tmp_path / "specdir"
+    spec_dir.mkdir()
+    (spec_dir / "link.txt").symlink_to(secret)
+    questions = {"q1": {"type": "noul", "instructions": "Ok?"}}
 
-    env = {
-        **os.environ,
-        "NO_COLOR": "1",
-        "UV_CACHE_DIR": str(_HOST_UV_CACHE),
-        "UV_OFFLINE": "1",
-        "UV_PYTHON": sys.executable,
-        "UV_PYTHON_DOWNLOADS": "never",
-    }
-    for key in ("DECISION_MODEL_PROJECT", "UV_PROJECT", "UV_LOCKED", "UV_FROZEN", "VIRTUAL_ENV"):
-        env.pop(key, None)
+    for bad_input in (str(secret), "../secret.txt", "link.txt", "~/secret.txt"):
+        spec_file = spec_dir / "req.json"
+        spec_file.write_text(json.dumps({"input_file": bad_input, "questions": questions}), encoding="utf-8")
+        err = io.StringIO()
+        rc = main(["--request", str(spec_file)], stderr=err, env={"DECISION_MODEL_PROJECT": "demo-project-123"})
+        assert rc == 2, (bad_input, err.getvalue())
 
-    lock_check = subprocess.run(
-        ["uv", "lock", "--check", "--offline", "--no-config", "--script", str(deployed)],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=30,
-        check=False,
-    )
-    assert lock_check.returncode == 0, lock_check.stderr
+        block_spec = spec_dir / "block.json"
+        block_spec.write_text(json.dumps({"input": [{"file": bad_input}], "questions": questions}), encoding="utf-8")
+        err_b = io.StringIO()
+        rc_b = main(["--request", str(block_spec)], stderr=err_b, env={"DECISION_MODEL_PROJECT": "demo-project-123"})
+        assert rc_b == 2, (bad_input, err_b.getvalue())
+
+
+def test_decision_cli_entrypoint_smoke() -> None:
+    env = {**os.environ, "NO_COLOR": "1"}
+    env.pop("DECISION_MODEL_PROJECT", None)
 
     ver = subprocess.run(
-        [sys.executable, str(deployed), "--version"],
+        ["uv", "run", "--locked", "--project", str(ROOT / "dot"), "decision", "--version"],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -769,7 +802,7 @@ def test_locked_uv_script_offline_smoke(tmp_path: Path) -> None:
     assert ver.stdout.startswith("decision ")
 
     bad = subprocess.run(
-        [sys.executable, str(deployed)],
+        ["uv", "run", "--locked", "--project", str(ROOT / "dot"), "decision"],
         input="hello",
         capture_output=True,
         text=True,
@@ -782,8 +815,8 @@ def test_locked_uv_script_offline_smoke(tmp_path: Path) -> None:
 
 
 def test_fish_completion_covers_every_parser_option() -> None:
-    parser = mod["build_parser"]()
-    completion = str(mod["FISH_COMPLETION"])
+    parser = build_parser()
+    completion = str(FISH_COMPLETION)
     long_flags = {
         opt.lstrip("-") for action in parser._actions for opt in action.option_strings if opt.startswith("--")
     }

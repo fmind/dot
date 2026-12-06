@@ -1,4 +1,4 @@
-"""Exercise chezmoi config templates, JSON/JSONC merges, Zellij config, trust hook, and age seeds."""
+"""Exercise chezmoi config templates, JSON/JSONC merges, Zellij config, trust hook, and Antigravity guard."""
 
 import json
 import os
@@ -620,8 +620,14 @@ class HarnessConfigTests(unittest.TestCase):
         data = json.loads(rendered)
         assert data["brain-framework"] == host_hooks["brain-framework"]
         guard_entry = data["fmind-dot-guard"]
-        assert guard_entry["PreToolUse"][0]["matcher"] == "run_command|read_file|write_file|edit_file"
-        assert guard_entry["PostToolUse"][0]["matcher"] == "run_command|read_file"
+        assert (
+            guard_entry["PreToolUse"][0]["matcher"]
+            == "run_command|read_file|view_file|write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content|grep_search|find_by_name|list_dir"
+        )
+        assert (
+            guard_entry["PostToolUse"][0]["matcher"]
+            == "run_command|read_file|view_file|grep_search|find_by_name|list_dir"
+        )
         assert self.render(template, rendered) == rendered
 
         # Verify rendered hooks.json passes agy_isolation.inspect_agy_isolation with 0 warnings.
@@ -649,9 +655,18 @@ class HarnessConfigTests(unittest.TestCase):
         import yaml
 
         cfg = yaml.safe_load((ROOT / "dot_config/lazygit/config.yml").read_text(encoding="utf-8"))
-        keys = [(entry["key"], entry["context"]) for entry in cfg["customCommands"]]
-        assert ("N", "files") in keys
-        assert ("N", "commits") in keys
-        assert ("Y", "files") in keys
-        assert ("Y", "commits") in keys
-        assert ("I", "files, localBranches") in keys
+        by_key = {(entry["key"], entry["context"]): entry for entry in cfg["customCommands"]}
+        for expected in (
+            ("N", "files"),
+            ("N", "commits"),
+            ("Y", "files"),
+            ("Y", "commits"),
+            ("I", "files, localBranches"),
+        ):
+            assert expected in by_key
+        review_cmd = by_key[("I", "files, localBranches")]["command"]
+        assert "fmind-review-code" in review_cmd
+        assert "--plan" not in review_cmd
+        assert "--agent fmind-review-code" not in review_cmd
+        assert 'agy -i "' in review_cmd
+        assert 'pi "' in review_cmd

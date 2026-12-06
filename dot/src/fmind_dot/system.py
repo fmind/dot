@@ -120,16 +120,20 @@ def _probe(state: State, args: Sequence[str], *, timeout: float = PROBE_TIMEOUT_
         return "failed"
 
 
+def parse_mise_bin_paths(stdout: str) -> str | None:
+    dirs = [d for line in stdout.splitlines() if (d := line.strip())]
+    if dirs and all(Path(d).is_absolute() for d in dirs):
+        return os.pathsep.join(dirs)
+    return None
+
+
 def _mise_bin_path(state: State) -> tuple[Path | None, str | None]:
     if (mise := state.runner.which("mise")) is None:
         return None, None
     res = _probe(state, [str(mise), "bin-paths"], timeout=15.0)
     if isinstance(res, str) or res.returncode != 0:
         return mise, None
-    dirs = [d for line in res.stdout.splitlines() if (d := line.strip())]
-    if dirs and all(Path(d).is_absolute() for d in dirs):
-        return mise, os.pathsep.join(dirs)
-    return mise, None
+    return mise, parse_mise_bin_paths(res.stdout)
 
 
 def _resolve_tool_path(state: State, tool: str, mise: Path | None, mise_bin_path: str | None) -> Path | None:

@@ -39,7 +39,9 @@ class SpecRecord:
     story: str
     name: str
     status: str
+    severity: str
     tags: tuple[str, ...]
+    links: tuple[tuple[str, str], ...]
     description: str
     parameters: tuple[tuple[str, str], ...]
     steps: tuple[tuple[str, str], ...]
@@ -50,9 +52,9 @@ def _exit_code(returncode: int) -> int:
     return 128 - returncode if returncode < 0 else returncode
 
 
-def _run_step(cmd: list[str], *, timeout: int) -> int:
+def _run_step(cmd: list[str], *, timeout: int, cwd: Path | None = None) -> int:
     try:
-        completed = subprocess.run(cmd, check=False, stdin=subprocess.DEVNULL, timeout=timeout)
+        completed = subprocess.run(cmd, check=False, cwd=cwd, stdin=subprocess.DEVNULL, timeout=timeout)
     except subprocess.TimeoutExpired:
         sys.stderr.write(f"ERROR: command timed out after {timeout}s: {cmd[0]}\n")
         return 124
@@ -117,18 +119,44 @@ def _scrub_value(value: object, patterns: list[tuple[re.Pattern[str], str]]) -> 
     return value
 
 
+def _sanitize_parameters(node: dict[str, object]) -> None:
+    raw_params = node.get("parameters")
+    if isinstance(raw_params, list):
+        cleaned: list[object] = []
+        for param in raw_params:
+            if not isinstance(param, dict):
+                cleaned.append(param)
+                continue
+            mode = str(param.get("mode", "")).lower()
+            if mode == "hidden":
+                continue
+            if mode == "masked":
+                param = {**param, "value": "***"}
+            cleaned.append(param)
+        node["parameters"] = cleaned
+    raw_steps = node.get("steps")
+    if isinstance(raw_steps, list):
+        for step in raw_steps:
+            if isinstance(step, dict):
+                _sanitize_parameters(step)
+
+
 def sanitize_results(results_dir: Path, *, cwd: Path | None = None, home: Path | None = None) -> None:
-    """Strip host labels and local filesystem paths from Allure metadata, text, and valid JSON attachments."""
+    """Strip host labels, hidden/masked parameter secrets, and local paths from Allure results and attachments."""
     patterns = _path_patterns(cwd or Path.cwd(), home or Path.home())
     for path in sorted(results_dir.rglob("*")):
         if not path.is_file():
             continue
         if path.name.endswith(_METADATA_SUFFIXES):
             data = _scrub_value(json.loads(path.read_text(encoding="utf-8")), patterns)
-            if path.name.endswith("-result.json") and isinstance(data, dict) and isinstance(data.get("labels"), list):
-                data["labels"] = [
-                    label for label in data["labels"] if not (isinstance(label, dict) and label.get("name") == "host")
-                ]
+            if path.name.endswith("-result.json") and isinstance(data, dict):
+                if isinstance(data.get("labels"), list):
+                    data["labels"] = [
+                        label
+                        for label in data["labels"]
+                        if not (isinstance(label, dict) and label.get("name") == "host")
+                    ]
+                _sanitize_parameters(data)
             path.write_text(json.dumps(data), encoding="utf-8")
         elif path.name.endswith(_JSON_ATTACHMENT_SUFFIX):
             try:
@@ -159,6 +187,40 @@ def _extract_steps(raw_steps: object) -> tuple[tuple[str, str], ...]:
     return tuple(extracted)
 
 
+def _extract_parameters(raw_params: object) -> tuple[tuple[str, str], ...]:
+    if not isinstance(raw_params, list):
+        return ()
+    extracted: list[tuple[str, str]] = []
+    for param in raw_params:
+        if not isinstance(param, dict) or not param.get("name") or param.get("excluded"):
+            continue
+        mode = str(param.get("mode", "")).lower()
+        if mode == "hidden":
+            continue
+        value = "***" if mode == "masked" else str(param.get("value", ""))
+        extracted.append((str(param["name"]), value))
+    return tuple(extracted)
+
+
+def _extract_links(raw_links: object) -> tuple[tuple[str, str], ...]:
+    if not isinstance(raw_links, list):
+        return ()
+    seen: set[tuple[str, str]] = set()
+    extracted: list[tuple[str, str]] = []
+    for link in raw_links:
+        if not isinstance(link, dict):
+            continue
+        url = str(link.get("url") or "").strip()
+        if not url:
+            continue
+        name = str(link.get("name") or url).strip()
+        pair = (name, url)
+        if pair not in seen:
+            seen.add(pair)
+            extracted.append(pair)
+    return tuple(extracted)
+
+
 def load_specs(results_dir: Path) -> list[SpecRecord]:
     """Load and deterministically sort normalized acceptance specs from Allure result JSON files."""
     specs: list[SpecRecord] = []
@@ -171,12 +233,10 @@ def load_specs(results_dir: Path) -> list[SpecRecord]:
             (str(lbl["value"]) for lbl in labels if lbl.get("name") == "feature" and lbl.get("value")), "General"
         )
         story = next((str(lbl["value"]) for lbl in labels if lbl.get("name") == "story" and lbl.get("value")), "")
-        tags = tuple(sorted({str(lbl["value"]) for lbl in labels if lbl.get("name") == "tag" and lbl.get("value")}))
-        params = tuple(
-            (str(param["name"]), str(param.get("value", "")))
-            for param in data.get("parameters", [])
-            if isinstance(param, dict) and param.get("name") and not param.get("excluded")
+        severity = next(
+            (str(lbl["value"]).lower() for lbl in labels if lbl.get("name") == "severity" and lbl.get("value")), ""
         )
+        tags = tuple(sorted({str(lbl["value"]) for lbl in labels if lbl.get("name") == "tag" and lbl.get("value")}))
         details = data.get("statusDetails") if isinstance(data.get("statusDetails"), dict) else {}
         first_msg = str(details.get("message", "")).strip().splitlines()[0] if details.get("message") else ""
         specs.append(
@@ -185,14 +245,29 @@ def load_specs(results_dir: Path) -> list[SpecRecord]:
                 story=story,
                 name=str(data.get("name") or data.get("fullName") or path.stem),
                 status=str(data.get("status", "unknown")),
+                severity=severity,
                 tags=tags,
+                links=_extract_links(data.get("links")),
                 description=str(data.get("description") or "").strip(),
-                parameters=params,
+                parameters=_extract_parameters(data.get("parameters")),
                 steps=_extract_steps(data.get("steps")),
                 message=first_msg,
             )
         )
     return sorted(specs, key=lambda item: (item.feature, item.story, item.name, item.parameters))
+
+
+def _format_badges(spec: SpecRecord) -> str:
+    badges = [*(f"@{tag}" for tag in spec.tags)]
+    if spec.severity and spec.severity != "normal":
+        badges.append(f"severity: {spec.severity}")
+    return f" ({', '.join(badges)})" if badges else ""
+
+
+def _format_link(name: str, url: str) -> str:
+    if url.startswith(("http://", "https://")):
+        return f"[{name}]({url})"
+    return f"{name} ({url})" if name != url else url
 
 
 def render_markdown(specs: list[SpecRecord]) -> str:
@@ -220,10 +295,12 @@ def render_markdown(specs: list[SpecRecord]) -> str:
             lines.extend(["", f"### {spec.story}"])
             current_story = spec.story
         heading_level = "####" if spec.story else "###"
-        tag_suffix = f" ({', '.join(f'@{tag}' for tag in spec.tags)})" if spec.tags else ""
-        lines.extend(["", f"{heading_level} [{spec.status.upper()}] {spec.name}{tag_suffix}"])
+        lines.extend(["", f"{heading_level} [{spec.status.upper()}] {spec.name}{_format_badges(spec)}"])
         if spec.description:
             lines.extend(["", spec.description])
+        if spec.links:
+            link_text = ", ".join(_format_link(name, url) for name, url in spec.links)
+            lines.extend(["", f"Links: {link_text}"])
         if spec.parameters:
             param_text = ", ".join(f"`{key}={value}`" for key, value in spec.parameters)
             lines.extend(["", f"Parameters: {param_text}"])
@@ -369,10 +446,12 @@ def main(argv: list[str] | None = None) -> int:
         return _exit_code(pytest_rc)
 
     sanitize_results(results_dir)
-    leaks_cmd = ["betterleaks", "dir", str(results_dir), "--redact=100", "--no-banner"]
-    if Path(".betterleaks.toml").is_file():
-        leaks_cmd.extend(["--config", ".betterleaks.toml"])
-    if leaks_rc := _exit_code(_run_step(leaks_cmd, timeout=_TOOL_TIMEOUT_SECONDS)):
+    # Run inside results_dir so repo-level `.cache/` allowlists in .betterleaks.toml cannot skip scanning results.
+    leaks_cmd = ["betterleaks", "dir", ".", "--redact=100", "--no-banner"]
+    config_file = Path(".betterleaks.toml")
+    if config_file.is_file():
+        leaks_cmd.extend(["--config", str(config_file.resolve())])
+    if leaks_rc := _exit_code(_run_step(leaks_cmd, timeout=_TOOL_TIMEOUT_SECONDS, cwd=results_dir)):
         return leaks_rc
 
     specs = load_specs(results_dir)

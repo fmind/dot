@@ -18,7 +18,10 @@ Layer onto [foundation](../../foundation/GUIDE.md), adding DB or OTel extras onl
 ## Profiles
 
 - **Stateless API** (webhooks, AI, Cloud Run microservices without a DB): place [init-api.py](../templates/init-api.py) at `src/<package>/__init__.py` and [test_api.py](../templates/test_api.py) at `tests/test_api.py`; add `[tasks."test:integration"]` only once integration tests exist.
-- **Database-backed**: add `'sqlalchemy[postgresql-asyncpg]>=2.1.9'` (or `sqlalchemy[postgresql-psycopg]` with `psycopg[binary,pool]>=3.3.9` behind PgBouncer) and `--dev 'testcontainers>=4.15.0'`. Place [init.py](../templates/init.py) at `src/<package>/__init__.py`, [env.example](../templates/env.example) at `.env.example` + ignored `.env` (`DATABASE_URL` required on `Settings()`, CORS closed by default; `--help`/`--version` stay side-effect-free and fast via deferred imports), and [compose.yaml](../../../../infra/references/containerize/templates/compose.yaml) for local Postgres. Keep `test` offline, add `test:integration` (`uv run --locked pytest -m integration --force-enable-socket --timeout=600`), and copy [test_web.py](../templates/test_web.py), [test_integration.py](../templates/test_integration.py), and [conftest.py](../templates/conftest.py) under `tests/`.
+- **Database-backed**:
+  - **Dependencies**: add `'sqlalchemy[postgresql-asyncpg]>=2.1.9'` (or `sqlalchemy[postgresql-psycopg]` with `psycopg[binary,pool]>=3.3.9` behind PgBouncer) and `--dev 'testcontainers>=4.15.0'`.
+  - **App & local Postgres**: place [init.py](../templates/init.py) at `src/<package>/__init__.py`, [env.example](../templates/env.example) at `.env.example` + ignored `.env` (`DATABASE_URL` required on `Settings()`, CORS closed by default; `--help`/`--version` stay side-effect-free and fast via deferred imports), and [compose.yaml](../../../../infra/references/containerize/templates/compose.yaml).
+  - **Tests**: keep `test` offline, add `test:integration` (`uv run --locked pytest -m integration --force-enable-socket --timeout=600`), and copy [test_web.py](../templates/test_web.py), [test_integration.py](../templates/test_integration.py), and [conftest.py](../templates/conftest.py) under `tests/`.
 
 ## Application Conventions
 

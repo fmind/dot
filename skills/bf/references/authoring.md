@@ -18,3 +18,10 @@ Supporting note and loop contracts for [Use Brain Framework](../SKILL.md) (`bf` 
 - **Secret isolation**: allowlist secrets per loop via `env_from:` (loader, proxy, git, `UV_*`, `PIP_*`, `PATH`, `HOME`, and `BF_*` keys are blocked).
 - **Two-stream I/O**: `stdin` receives matched event JSONL, `stdout` emits JSONL records (`ingest:`, optional trailing `{"incomplete": true | {"missed": N}}` on partial runs; `null` rejected) or events (`emit:`), and `stderr` writes redacted logs to `logs/<loop>.jsonl`. `loop.succeeded` appends to `events.jsonl` only when subscribed (every run still logs to `logs/<loop>.jsonl`), and `last_run` caps at `4 KiB`.
 - **Template tokens**: `run:` expands `{{brain}}`, `{{loop}}`, `{{state}}`, `{{start}}`, `{{end}}`, `{{trigger}}`, and `{{run}}`.
+
+## Safe Recovery
+
+- Observe a running supervisor with read-only `bf status --watch` (never start a second `bf watch`); send `SIGUSR1` to wake sleeping daemon backoffs and retry failed scheduled loops immediately.
+- Report `failed` loops from `bf status` and `problems` from `bf check`; never hand-edit or delete `memories/*.jsonl` to silence errors.
+- Preview `bf state reset <loop> --dry-run` or `bf state prune --dry-run` before clearing stuck cursors or orphaned artifacts.
+- Rebuild a corrupt cache by stopping `bf watch`, deleting only `.bf/cache/` (never `.bf/state/`), then running `bf build`. Soft-delete records via `memories/<source>.forgotten` rather than `--allow-removal`.

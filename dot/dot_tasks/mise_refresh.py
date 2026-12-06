@@ -103,7 +103,7 @@ def _run_lock(cmd: Sequence[str], *, cwd: Path, env: Mapping[str, str], timeout:
     try:
         with deferred_launch_interrupts():
             # Fixed `mise lock` argv with tool keys validated against config.toml, shell=False.
-            proc = subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True)  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
+            proc = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, start_new_session=True)  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
         returncode = proc.wait(timeout=timeout)
     except BaseException:
         if proc is not None:

@@ -1,6 +1,6 @@
 ---
 name: skillify
-description: "Route lessons to checks, skills, AGENTS.md, decision logs; author skills and trim docs/prompts/configs for tokens."
+description: "Promote lessons to checks, skills, AGENTS.md; author skills and trim docs/prompts/configs for tokens."
 license: MIT
 metadata:
   kind: task

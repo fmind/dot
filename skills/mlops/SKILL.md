@@ -1,6 +1,6 @@
 ---
 name: mlops
-description: "Build Python ML/MLOps pipelines, notebooks, and KPI/A-B analytics: Polars, Pandera, scikit-learn, LightGBM, PyTorch, vLLM, MLflow, marimo, Airflow, Kaggle."
+description: "ML/MLOps, KPI/A-B analytics: Polars, Pandera, scikit-learn, LightGBM, PyTorch, vLLM, MLflow, marimo, Airflow, Kaggle."
 license: MIT
 metadata:
   kind: collection

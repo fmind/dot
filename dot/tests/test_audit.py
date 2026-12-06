@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -129,12 +130,14 @@ def test_detects_skill_supagent_bullet_file_and_workflow_smells(
     long_bullet = "- " + " ".join(["word"] * 100) + "\n"
     (repo / "AGENTS.md").write_text("# AGENTS.md\n\n" + long_bullet, encoding="utf-8")
 
-    # Oversized skill reference and dense bullet inside SKILL.md; templates/ stay excluded.
+    # Oversized skill reference and dense bullets inside SKILL.md and references/; templates/ stay excluded.
     skill_md = _skill(repo / ".agents" / "skills", "ops", body=long_bullet)
     refs = skill_md.parent / "references"
     (refs / "templates").mkdir(parents=True)
     (refs / "big.md").write_text("word " * 1_300, encoding="utf-8")
-    (refs / "templates" / "scaffold.md").write_text("word " * 2_000, encoding="utf-8")
+    char_wall = "- " + " ".join([f"`path/to/very_long_segment_{i}.json`" for i in range(25)]) + "\n"
+    (refs / "dense.md").write_text("# Dense\n\n" + char_wall, encoding="utf-8")
+    (refs / "templates" / "scaffold.md").write_text("word " * 2_000 + "\n" + char_wall, encoding="utf-8")
 
     # Oversized subagent; _partial.md stays ignored.
     sup = repo / ".agents" / "supagents"
@@ -180,6 +183,7 @@ def test_detects_skill_supagent_bullet_file_and_workflow_smells(
     assert ("warn", "subagent-size", ".agents/supagents/team-review.md") in findings
     assert ("warn", "bullet-density", "AGENTS.md") in findings
     assert ("warn", "bullet-density", ".agents/skills/ops/SKILL.md") in findings
+    assert ("warn", "bullet-density", ".agents/skills/ops/references/dense.md") in findings
     assert ("warn", "file-size", "src/monolith.py") in findings
     assert ("warn", "workflow-sprawl", ".github/workflows") in findings
     assert not any("templates/scaffold.md" in f["path"] for f in item["findings"])
@@ -523,3 +527,19 @@ def test_git_config_symlink_is_not_dereferenced(tmp_path: Path) -> None:
     linked_git.mkdir()
     (linked_git / ".git").symlink_to(outside)
     assert _is_dot_github_repo(linked_git, "symlinked-dot-git") is False
+
+
+def test_audit_scans_extensionless_shebang_scripts_and_skips_plain_docs(tmp_path: Path) -> None:
+    groot = tmp_path / "global_agents"
+    repo = _init_repo(tmp_path / "shebang_repo")
+    bin_dir = repo / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "big_tool").write_text("#!/usr/bin/env python3\n" + "x = 1\n" * 605, encoding="utf-8")
+    (repo / "LICENSE").write_text("MIT License\n" * 700, encoding="utf-8")
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(bin_dir / "named_pipe")
+
+    result = audit_repository(repo, global_root=groot)
+    assert result.metrics.source_files == 1
+    assert [(item.path, item.loc) for item in result.metrics.large_files] == [("bin/big_tool", 606)]
+    assert [(f.code, f.path) for f in result.findings] == [("file-size", "bin/big_tool")]

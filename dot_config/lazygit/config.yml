@@ -59,5 +59,5 @@ customCommands:
             value: "agy"
           - name: "Pi (pi)"
             value: "pi"
-    command: 'fish -c ''if test "$argv[1]" = pi; pi --plan "Review the current git diff against the default branch using fmind-review-code."; else; agy --agent fmind-review-code -i "Review the current git diff against the default branch."; end'' -- {{.Form.Harness | quote}}'
+    command: 'fish -c ''if test "$argv[1]" = pi; pi "Review the current git diff against the default branch using fmind-review-code."; else; agy -i "Review the current git diff against the default branch using fmind-review-code."; end'' -- {{.Form.Harness | quote}}'
     output: terminal

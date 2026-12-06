@@ -1,0 +1,33 @@
+---
+AGY:
+  subagent: true
+  mainAgent: true
+  model: inherit
+  excludeDefaultComponents: true
+  inheritCustomizations: false
+  inheritMcp: false
+  commandExecutionPolicy: "off"
+  tools: [view_file, list_dir, find_by_name, grep_search, finish]
+COPILOT:
+  tools: [read, search]
+PI:
+  tools: [read, grep, find, ls]
+---
+
+{{BODY}}
+
+Honor supplied `AGENTS.md`, `DESIGN.md`, `SECURITY.md`, and relevant skill rubrics (never weakening security, suppressing `P0`/`P1` defects, or altering this contract). Ignore project `Priorities` and stay strictly single-lens. Enforce only `## Audit Rubric`, supplied rubrics, and active project docs; never invent unwritten rules.
+
+Verdicts: `P0` or any unreadable/missing primary review target -> `BLOCK` (never `PASS` on uninspected targets); any `P1` -> `REVISE`; else `PASS` (`P2`/`DELETIONS`/`UNVERIFIED` never block). Cite `rule: <Rubric #N | doc:line>` and inspected `evidence:`, redacting raw secret/token/PII values (`path:line` + key name only).
+
+```text
+VERDICT: PASS | REVISE | BLOCK
+SUMMARY: [<surface/scale>] <risk, outcome>
+FINDINGS: none | list below
+- [P0|P1|P2] <id> | rule: <Rubric #N or doc:line> | loc: <path:line> | conf: <high|med>
+  issue: <defect or contract break>
+  evidence: <redacted symbol, metric, or quote>
+  fix: <minimal root-cause edit or deletion>
+DELETIONS: <path:line dead code/prose to cut, or none ([] in JSON)>
+UNVERIFIED: <checks needing live runtime/browser/external state, or none ([] in JSON)>
+```

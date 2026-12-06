@@ -66,11 +66,12 @@ def _read_text(path: Path) -> str:
         raise DotError(f"failed to read trust file {path}: {error}") from error
 
 
-def _write_text(path: Path, text: str, *, home: Path | None = None) -> None:
+def _write_text(path: Path, text: str, *, home: Path | None = None, mode: int | None = None) -> None:
     _reject_symlink_path(path.parent, home, "trust directory")
     info = _lstat_regular(path)
+    file_mode = mode if mode is not None else (stat.S_IMODE(info.st_mode) if info else 0o600)
     try:
-        write_atomic_file(path, text.encode("utf-8"), mode=stat.S_IMODE(info.st_mode) if info else 0o600)
+        write_atomic_file(path, text.encode("utf-8"), mode=file_mode)
     except OSError as error:
         raise DotError(f"failed to write trust file {path}: {error}") from error
 
@@ -121,34 +122,27 @@ def _update_pi_trust(path: Path, folders: list[str], *, home: Path | None = None
     if changed:
         for folder in changed:
             data[folder] = True
-        _reject_symlink_path(path.parent, home, "trust directory")
-        _lstat_regular(path)
-        try:
-            write_atomic_file(path, _dump_json(dict(sorted(data.items()))).encode("utf-8"), mode=0o600)
-        except OSError as error:
-            raise DotError(f"failed to write trust file {path}: {error}") from error
+        _write_text(path, _dump_json(dict(sorted(data.items()))), home=home, mode=0o600)
     return changed
 
 
-def agy_installed(home: Path | None = None) -> bool:
+def _harness_installed(rel_path: Path, home: Path | None = None) -> bool:
     resolved_home = (home or Path.home()).resolve()
-    state_dir = (resolved_home / _AGY_SETTINGS_REL).parent
+    state_dir = (resolved_home / rel_path).parent
     _reject_symlink_path(state_dir, resolved_home, "harness directory")
     return state_dir.is_dir()
+
+
+def agy_installed(home: Path | None = None) -> bool:
+    return _harness_installed(_AGY_SETTINGS_REL, home)
 
 
 def copilot_installed(home: Path | None = None) -> bool:
-    resolved_home = (home or Path.home()).resolve()
-    state_dir = (resolved_home / _COPILOT_CONFIG_REL).parent
-    _reject_symlink_path(state_dir, resolved_home, "harness directory")
-    return state_dir.is_dir()
+    return _harness_installed(_COPILOT_CONFIG_REL, home)
 
 
 def pi_installed(home: Path | None = None) -> bool:
-    resolved_home = (home or Path.home()).resolve()
-    state_dir = (resolved_home / _PI_TRUST_REL).parent
-    _reject_symlink_path(state_dir, resolved_home, "harness directory")
-    return state_dir.is_dir()
+    return _harness_installed(_PI_TRUST_REL, home)
 
 
 def _trust_by_harness(folders: list[Path], *, home: Path) -> dict[str, set[Path]]:

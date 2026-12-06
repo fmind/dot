@@ -169,3 +169,11 @@ def test_create_deletes_default_blank_slide_moves_folder_and_exports_private_pdf
     assert res_empty.returncode == 1
     assert "slide count mismatch" in res_empty.stderr
     assert not bad_pdf.exists()
+
+
+def test_parse_gws_json_skips_keyring_banner_and_rejects_trailing_garbage(mod: ModuleType) -> None:
+    assert mod._parse_gws_json('[INFO] using {keyring}\n{"presentationId": "ok_1"}\n', "slides") == {
+        "presentationId": "ok_1"
+    }
+    with pytest.raises(RuntimeError, match="did not return a JSON object"):
+        mod._parse_gws_json('{"presentationId": "ok_1"} trailing', "slides")

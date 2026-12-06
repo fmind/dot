@@ -119,11 +119,17 @@ def _ensure_secrets_dir(name: str) -> Path:
         current = current / part
         if current.is_symlink():
             _fail(f"{name}: refusing symlinked config directory: {current}")
-        current.mkdir(exist_ok=True)
+        try:
+            current.mkdir(exist_ok=True)
+        except OSError:
+            _fail(f"{name}: cannot create config directory: {current}")
     secrets_dir = home / _SECRETS_REL
     if secrets_dir.is_symlink():
         _fail(f"{name}: personal secret directory must be an owner-only directory (chmod 700)")
-    secrets_dir.mkdir(mode=0o700, exist_ok=True)
+    try:
+        secrets_dir.mkdir(mode=0o700, exist_ok=True)
+    except OSError:
+        _fail(f"{name}: personal secret directory must be an owner-only directory (chmod 700)")
     try:
         dir_fd = os.open(secrets_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError:
@@ -155,15 +161,48 @@ def _inspect_set_target(secrets_dir: Path, name: str) -> bool:
 
 
 def _mark_pane_saved() -> None:
+    if os.environ.get("WITH_SECRET_IN_PANE") != "1":
+        return
     status_file = os.environ.get("WITH_SECRET_STATUS_FILE")
     if not status_file:
         return
+    path = Path(status_file)
     try:
-        fd = os.open(status_file, os.O_WRONLY | os.O_NOFOLLOW | os.O_TRUNC)
+        tmp_root = Path(tempfile.gettempdir()).resolve()
+        if (
+            not path.is_absolute()
+            or path.name != "status"
+            or not path.parent.name.startswith("with-secret-")
+            or path.parent.parent.resolve() != tmp_root
+        ):
+            return
     except OSError:
         return
+    uid, dir_fd = os.getuid(), -1
     try:
+        dir_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        dir_st = os.fstat(dir_fd)
+        if dir_st.st_uid != uid or stat.S_IMODE(dir_st.st_mode) != 0o700:
+            return
+        fd = os.open("status", os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except OSError:
+        return
+    finally:
+        if dir_fd >= 0:
+            os.close(dir_fd)
+    try:
+        st = os.fstat(fd)
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or st.st_uid != uid
+            or stat.S_IMODE(st.st_mode) != 0o600
+            or st.st_nlink != 1
+            or st.st_size != 0
+        ):
+            return
         os.write(fd, b"ok\n")
+    except OSError:
+        return
     finally:
         os.close(fd)
 
@@ -187,7 +226,7 @@ def _set_secret(
         exists = _inspect_set_target(secrets_dir, name)
         target = secrets_dir / name
         note = "replaces existing; empty cancels" if exists else "new file; empty cancels"
-        sys.stderr.write(f"Target: {target} (chmod 0600, hidden input; {note})\n")
+        sys.stderr.write(f"Target: ~/.config/dot/secrets/{name} (chmod 0600, hidden input; {note})\n")
         sys.stderr.flush()
         reader = prompt_fn or getpass.getpass
         try:
@@ -213,10 +252,10 @@ def _set_secret(
         )
     secrets_dir = _ensure_secrets_dir(name)
     _inspect_set_target(secrets_dir, name)
-    ws_bin = shutil.which("with-secret")
-    inner = [ws_bin, "--set", name] if ws_bin else [sys.executable, "-m", "fmind_dot.with_secret", "--set", name]
+    env_bin = "/usr/bin/env" if os.access("/usr/bin/env", os.X_OK) else "env"
+    inner = [sys.executable, "-I", "-m", "fmind_dot.with_secret", "--set", name]
     with tempfile.TemporaryDirectory(prefix="with-secret-") as tmp:
-        status_path = Path(tmp) / "status"
+        status_path = Path(tmp).resolve() / "status"
         fd = os.open(status_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.close(fd)
         cmd = [
@@ -225,6 +264,8 @@ def _set_secret(
             "--floating",
             "--close-on-exit",
             "--block-until-exit",
+            "--cwd",
+            str(secrets_dir),
             "--name",
             f"Secret: {name}",
             "--x",
@@ -236,7 +277,7 @@ def _set_secret(
             "--height",
             "40%",
             "--",
-            "env",
+            env_bin,
             "WITH_SECRET_IN_PANE=1",
             f"WITH_SECRET_STATUS_FILE={status_path}",
             *inner,
@@ -245,7 +286,10 @@ def _set_secret(
             rc = (pane_fn or _default_run_pane)(cmd)
         except OSError as error:
             _fail(f"{name}: failed to open Zellij pane: {error.strerror or error}")
-        saved_ok = rc == 0 and status_path.read_text(encoding="utf-8") == "ok\n"
+        try:
+            saved_ok = rc == 0 and status_path.read_text(encoding="utf-8") == "ok\n"
+        except OSError, UnicodeDecodeError:
+            saved_ok = False
     if not saved_ok:
         _fail(f"{name}: cancelled or failed in Zellij pane")
     _read_secret_file(name)

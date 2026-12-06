@@ -22,12 +22,9 @@ Google Sheets plumbing via [gws](../../../gws/SKILL.md) (`gws sheets`) and [`dri
 
 ## Workflow
 
-1. **Isolate scratch & verify auth**: run `umask 077; SCRATCH="$(mktemp -d)"` and execute `gws` from `"$SCRATCH"`. Check `gws auth status` without printing secrets, confirm target folder or `spreadsheetId`, and check live `modifiedTime` (`gws drive files get --params '{"fileId":"<ID>","fields":"id,name,modifiedTime,lastModifyingUser(emailAddress)","supportsAllDrives":true}'`) before writing to an existing spreadsheet.
+1. **Isolate scratch & verify auth**: follow [gws](../../../gws/SKILL.md#workflow) and [write](../../SKILL.md#moving-from-draft-to-write) (`umask 077; SCRATCH="$(mktemp -d)"`, `gws auth status`, folder/`spreadsheetId`, and live `modifiedTime` before editing).
 1. **Write values safely (`RAW` vs `USER_ENTERED`)**: default to `valueInputOption: RAW` so untrusted text starting with `=`, `+`, `-`, or `@` never executes as a formula. Use `USER_ENTERED` only on explicit authored formulas, keep `values` rectangular, and quote spaced tab names (`'Cost Model'!A1:F20`).
-1. **Structure and format (`spreadsheets.batchUpdate`)**: follow [sheets examples](../../../humanize/references/examples/sheets.md):
-   - **Executive-to-raw tabs & `Sources`**: order tabs `Overview` -> breakdown -> `Raw line` -> `Sources` (human/agent lineage + reconciliation formulas; add a compact Glossary at the bottom of `Sources`, or a standalone tab on large models). For simple operational or outreach trackers, keep one lean tab with only owner-agreed columns (skip extra KPI/Overview tabs) and ask before sharing via `gws drive permissions create`.
-   - **1-page `Overview` & breakdowns**: put 3 KPI cards (headline + subtext hint), 1 to 2 focused tables, and 1 native chart on `Overview`; pair breakdown summaries with a reconciled cross-tab matrix (`Match` check) and 1 native chart.
-   - **Color scales, symbols, Tables, and `DRAFT` marks**: apply soft single-hue `gradientRule` (white to `#D2E3FC`) on spend ranges, semantic status pills, currency symbols (`$`, `€`) instead of `USD`/`EUR` headers, native `addTable` on raw tabs, and clear `DRAFT` titles/banners until verified in `/write`.
+1. **Structure and format (`spreadsheets.batchUpdate`)**: apply [sheets examples](../../../humanize/references/examples/sheets.md) (`Overview` -> breakdown -> `Raw line` -> `Sources`, 3 KPI cards, native charts, single-hue `gradientRule`, `$`/`€` formats, native `addTable`, filter-safe `+36` to `+44px` column widths, and `DRAFT` marks until verified). For simple operational or outreach trackers, keep one lean tab with only owner-agreed columns and ask before sharing via `gws drive permissions create`.
 1. **Read back & verify**: fetch ranges with `spreadsheets.values.batchGet` (`valueRenderOption: FORMATTED_VALUE`), fail closed on error tokens (`#REF!`, `#NAME?`, `#VALUE!`, `#DIV/0!`, `#N/A`, `#NUM!`, `#ERROR!`), inspect exported PDF pages (`drive.files.export` as `application/pdf`) directly for clipped headers or page splits, optionally export `.xlsx`, and reconcile numeric models per [subagent](../../../subagent/SKILL.md).
 1. **Hand off**: return `[<Title>](https://docs.google.com/spreadsheets/d/<ID>/edit)` and never widen Drive sharing without explicit approval.
 
@@ -35,9 +32,7 @@ Google Sheets plumbing via [gws](../../../gws/SKILL.md) (`gws sheets`) and [`dri
 
 - **Formula injection**: never pass external or untrusted text with `valueInputOption: USER_ENTERED`.
 - **Locale-dependent formulas**: `USER_ENTERED` parses separators per `locale` (`en_US` uses `,` and `.`); set `properties.locale` on create.
-- **`autoResizeDimensions` clips filter headers**: auto-resize ignores filter/Table dropdowns and clips headers like `Environment`; set explicit column widths padded `+36` to `+44px` and inspect exported PDFs.
 - **Native Table vs basic filter**: `addTable` includes built-in filtering/sorting; do not combine `setBasicFilter` on the same range, and keep `fontSize` as an integer.
-- **Charts, symbols, and lineage**: prefer native charts over inline `SPARKLINE` widgets, use `$`/`€` cell formats instead of `USD`/`EUR` text, and put provenance in `Sources` instead of a raw `Data Source` column.
 - **No blind `append` retries**: `values.append` is non-idempotent; write explicit A1 ranges via `values.batchUpdate`.
 
 ## Documentation

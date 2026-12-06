@@ -305,3 +305,11 @@ def test_calibrated_table_color_scale_padding_and_sources_tab(
         bad = _write_spec(tmp_path, payload)
         assert mod.main([str(bad), "--dry-run"]) == 1
         assert expected_err in capsys.readouterr().err
+
+
+def test_parse_gws_json_skips_keyring_banner_and_rejects_trailing_garbage(mod: ModuleType) -> None:
+    assert mod._parse_gws_json('[INFO] using {keyring}\n{"spreadsheetId": "ok_1"}\n', "sheets") == {
+        "spreadsheetId": "ok_1"
+    }
+    with pytest.raises(RuntimeError, match="did not return a JSON object"):
+        mod._parse_gws_json('{"spreadsheetId": "ok_1"} trailing', "sheets")

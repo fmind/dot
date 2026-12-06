@@ -4,20 +4,17 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import os
 import re
-import stat
 import tomllib
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import IO, Any, Literal
 
-from fmind_dot.audit_metrics import BulletSmell, RepoMetrics, scan_repo_smells
+from fmind_dot.audit_metrics import BulletSmell, RepoMetrics, read_bounded_utf8, scan_repo_smells
 from fmind_dot.config import AUDIT_BASE_SEVERITIES, AUDIT_PROFILES, AuditConfig, AuditProfile, AuditRuleLevel
 from fmind_dot.context_budget import estimated_tokens
 from fmind_dot.context_discovery import (
-    MAX_INPUT_BYTES,
     dedupe_entries,
     duplicate_entries,
     duplicate_subagents,
@@ -117,28 +114,8 @@ def _resolve_dir(path: Path) -> tuple[Path, Path]:
     return expanded, resolved
 
 
-def _read_repo_text(path: Path) -> tuple[bool, str | None, str | None]:
-    """Read a repo file fail-closed on symlinks, non-regular entries, or files over MAX_INPUT_BYTES."""
-    if not path.exists(follow_symlinks=False):
-        return False, None, None
-    if path.is_symlink() or not path.is_file():
-        return True, None, "symlink or non-regular file"
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(path, flags)
-        with os.fdopen(fd, "rb") as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                return True, None, "symlink or non-regular file"
-            raw = stream.read(MAX_INPUT_BYTES + 1)
-        if len(raw) > MAX_INPUT_BYTES:
-            return True, None, f"exceeds {MAX_INPUT_BYTES:,} bytes"
-        return True, raw.decode("utf-8"), None
-    except (OSError, UnicodeDecodeError) as error:
-        return True, None, str(error)
-
-
 def _check_agents(repo: Path, findings: list[AuditFinding], cfg: AuditConfig) -> tuple[int | None, str | None]:
-    present, text, error = _read_repo_text(repo / "AGENTS.md")
+    present, text, error = read_bounded_utf8(repo / "AGENTS.md")
     if not present:
         return None, None
     if text is None:
@@ -179,7 +156,7 @@ def _check_agent_duplicates(
 
 
 def _check_cliff(repo: Path, findings: list[AuditFinding], cfg: AuditConfig) -> None:
-    present, text, error = _read_repo_text(repo / "cliff.toml")
+    present, text, error = read_bounded_utf8(repo / "cliff.toml")
     if not present:
         return
     if text is None:
@@ -204,7 +181,7 @@ def _check_cliff(repo: Path, findings: list[AuditFinding], cfg: AuditConfig) -> 
 
 
 def _check_mise(repo: Path, findings: list[AuditFinding], cfg: AuditConfig) -> None:
-    present, text, error = _read_repo_text(repo / "mise.toml")
+    present, text, error = read_bounded_utf8(repo / "mise.toml")
     if not present:
         return
     if text is None:
@@ -249,7 +226,7 @@ def _check_community(repo: Path, findings: list[AuditFinding], cfg: AuditConfig)
     for rel in _COMMUNITY_BOILERPLATE:
         if (repo / rel).exists(follow_symlinks=False):
             _emit(findings, cfg, "boilerplate", rel, "per-repo community file; inherit from <owner>/.github")
-    present, sec_text, error = _read_repo_text(repo / "SECURITY.md")
+    present, sec_text, error = read_bounded_utf8(repo / "SECURITY.md")
     if not present:
         return
     if sec_text is None:
@@ -260,10 +237,15 @@ def _check_community(repo: Path, findings: list[AuditFinding], cfg: AuditConfig)
         _emit(findings, cfg, "generic-security", "SECURITY.md", msg)
 
 
-def _format_bullet_smell(smell: BulletSmell, max_words: int) -> str:
+def _format_bullet_smell(smell: BulletSmell, max_words: int, max_chars: int) -> str:
     if smell.count == 1:
-        return f"line {smell.first_line}: bullet has {smell.max_words} words (> {max_words} target)"
-    return f"{smell.count} bullets > {max_words} words (max {smell.max_words} at line {smell.first_line})"
+        if smell.max_words > max_words:
+            return f"line {smell.first_line}: bullet has {smell.max_words} words (> {max_words} target)"
+        return f"line {smell.first_line}: bullet has {smell.max_chars} chars (> {max_chars} target)"
+    return (
+        f"{smell.count} dense bullets (> {max_words} words or > {max_chars} chars; "
+        f"worst {smell.max_words}w/{smell.max_chars}c at line {smell.first_line})"
+    )
 
 
 def _check_smells(
@@ -284,6 +266,7 @@ def _check_smells(
         skill_warn_tokens=cfg.skill_warn_tokens,
         subagent_warn_tokens=cfg.subagent_warn_tokens,
         bullet_warn_words=cfg.bullet_warn_words,
+        bullet_warn_chars=cfg.bullet_warn_chars,
         file_warn_lines=cfg.file_warn_lines,
         runner=runner,
     )
@@ -296,7 +279,13 @@ def _check_smells(
         msg = f"{doc.tokens:,} estimated tokens (> {cfg.subagent_warn_tokens:,} target); move domain rules to a skill"
         _emit(findings, cfg, "subagent-size", doc.path, msg)
     for smell in scan.dense_bullets:
-        _emit(findings, cfg, "bullet-density", smell.path, _format_bullet_smell(smell, cfg.bullet_warn_words))
+        _emit(
+            findings,
+            cfg,
+            "bullet-density",
+            smell.path,
+            _format_bullet_smell(smell, cfg.bullet_warn_words, cfg.bullet_warn_chars),
+        )
     for item in scan.metrics.large_files:
         msg = f"{item.loc:,} LOC (> {cfg.file_warn_lines:,} guideline); check module cohesion"
         _emit(findings, cfg, "file-size", item.path, msg)
@@ -309,14 +298,14 @@ def _git_config_path(repo: Path) -> Path | None:
         return None
     if dot_git.is_dir():
         return dot_git / "config"
-    _, header_text, _ = _read_repo_text(dot_git)
+    _, header_text, _ = read_bounded_utf8(dot_git)
     if header_text is None or not (header := header_text.strip()).startswith("gitdir:"):
         return None
     raw_dir = Path(header.removeprefix("gitdir:").strip())
     git_dir = raw_dir if raw_dir.is_absolute() else (repo / raw_dir)
     common = git_dir / "commondir"
     if common.exists(follow_symlinks=False):
-        _, common_text, _ = _read_repo_text(common)
+        _, common_text, _ = read_bounded_utf8(common)
         if common_text is None:
             return None
         common_raw = Path(common_text.strip())
@@ -330,7 +319,7 @@ def _is_dot_github_repo(repo: Path, name: str) -> bool:
     cfg = _git_config_path(repo)
     if cfg is None:
         return False
-    _, text, _ = _read_repo_text(cfg)
+    _, text, _ = read_bounded_utf8(cfg)
     if text is None:
         return False
     in_remote = False

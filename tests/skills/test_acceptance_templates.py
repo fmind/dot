@@ -36,10 +36,28 @@ def test_acceptance_sanitizer_and_markdown_renderer(tmp_path: Path) -> None:
                     {"name": "host", "value": "laptop.local"},
                     {"name": "feature", "value": "Order greeting"},
                     {"name": "story", "value": "Implemented greetings"},
+                    {"name": "severity", "value": "critical"},
                     {"name": "tag", "value": "sla"},
                 ],
-                "parameters": [{"name": "customer", "value": "'Ada'"}],
-                "steps": [{"name": "Call greeter", "status": "passed"}],
+                "links": [
+                    {"type": "issue", "name": "Issue #42", "url": "https://example.test/issues/42"},
+                    {"type": "issue", "name": "AUTH-7", "url": "AUTH-7"},
+                ],
+                "parameters": [
+                    {"name": "customer", "value": "'Ada'"},
+                    {"name": "api_token", "value": "top-secret-token", "mode": "masked"},
+                    {"name": "internal_secret", "value": "never-show", "mode": "hidden"},
+                ],
+                "steps": [
+                    {
+                        "name": "Call greeter",
+                        "status": "passed",
+                        "parameters": [
+                            {"name": "step_token", "value": "nested-secret", "mode": "masked"},
+                            {"name": "step_hidden", "value": "nested-hidden", "mode": "hidden"},
+                        ],
+                    }
+                ],
                 "statusDetails": {
                     "trace": f"File '{real_repo}/src/app.py', cwd='{link_repo}', home='{real_home}' and '{link_home}/.cfg'"
                 },
@@ -56,6 +74,7 @@ def test_acceptance_sanitizer_and_markdown_renderer(tmp_path: Path) -> None:
                 "labels": [
                     {"name": "feature", "value": "Order greeting"},
                     {"name": "story", "value": "Future batch"},
+                    {"name": "severity", "value": "normal"},
                     {"name": "tag", "value": "wip"},
                 ],
                 "statusDetails": {"message": "Skipped: Planned: batch greetings not yet implemented"},
@@ -82,6 +101,14 @@ def test_acceptance_sanitizer_and_markdown_renderer(tmp_path: Path) -> None:
 
     res = json.loads((results / "1-result.json").read_text(encoding="utf-8"))
     assert not any(lbl["name"] == "host" for lbl in res["labels"])
+    assert res["parameters"] == [
+        {"name": "customer", "value": "'Ada'"},
+        {"name": "api_token", "value": "***", "mode": "masked"},
+    ]
+    assert res["steps"][0]["parameters"] == [{"name": "step_token", "value": "***", "mode": "masked"}]
+    raw_res = (results / "1-result.json").read_text(encoding="utf-8")
+    for leaked in ("top-secret-token", "never-show", "nested-secret", "nested-hidden"):
+        assert leaked not in raw_res
     assert res["statusDetails"]["trace"] == "File 'src/app.py', cwd='.', home='~' and '~/.cfg'"
     container = json.loads((results / "1-container.json").read_text(encoding="utf-8"))
     assert container["name"] == "setup at . for ~/bin"
@@ -103,10 +130,14 @@ def test_acceptance_sanitizer_and_markdown_renderer(tmp_path: Path) -> None:
     assert "Total: 2 | Passed: 1 | Failed: 0 | Broken: 0 | Skipped: 1" in markdown
     assert "## Order greeting" in markdown
     assert "### Implemented greetings" in markdown
-    assert "#### [PASSED] Greet Ada cleanly (@sla)" in markdown
-    assert "Parameters: `customer='Ada'`" in markdown
+    assert "#### [PASSED] Greet Ada cleanly (@sla, severity: critical)" in markdown
+    assert "Links: [Issue #42](https://example.test/issues/42), AUTH-7" in markdown
+    assert "Parameters: `customer='Ada'`, `api_token=***`" in markdown
+    assert "top-secret-token" not in markdown
+    assert "never-show" not in markdown
     assert "- [passed] Call greeter" in markdown
     assert "#### [SKIPPED] Batch greeting planned (@wip)" in markdown
+    assert "severity: normal" not in markdown
     assert "Reason: Skipped: Planned: batch greetings not yet implemented" in markdown
 
 
@@ -289,6 +320,7 @@ def test_report_acceptance_main_orchestration(
         cmd: list[str],
         *,
         check: bool = False,
+        cwd: Path | None = None,
         stdin: object = None,
         stdout: object = None,
         stderr: object = None,
@@ -311,8 +343,10 @@ def test_report_acceptance_main_orchestration(
             (results_dir / "1-result.json").write_text(json.dumps(result_payload), encoding="utf-8")
             return SimpleNamespace(returncode=pytest_rc)
         if cmd[:2] == ["betterleaks", "dir"]:
+            assert cmd[2] == "."
+            assert cwd == Path(".cache/allure-results")
             assert "--config" in cmd
-            assert ".betterleaks.toml" in cmd
+            assert str((tmp_path / ".betterleaks.toml").resolve()) in cmd
             events.append("betterleaks")
             # Sanitization must already have stripped host before betterleaks runs.
             data = json.loads((tmp_path / ".cache/allure-results/1-result.json").read_text(encoding="utf-8"))

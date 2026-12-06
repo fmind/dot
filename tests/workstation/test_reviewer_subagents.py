@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 import yaml
+from supagents.sources import resolve_inheritance
 
 from dot_tasks.skill_resources import read_utf8 as _read_utf8
 from fmind_dot.context_discovery import UniqueKeySafeLoader
@@ -140,9 +141,21 @@ def _split_frontmatter(path: Path) -> tuple[dict[str, Any], list[str]]:
     return metadata, raw_body
 
 
+def _resolve_partial(tier: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    source_dir = ROOT / "dot_agents/supagents"
+    resolved = resolve_inheritance(
+        source_dir / f"{tier}.md",
+        source_dir,
+        set(EXPECTED_PARTIAL_KEYS),
+        partial=True,
+    )
+    hosts = {host: dict(block.frontmatter) for host, block in resolved.targets.items()}
+    return hosts, resolved.body.splitlines()
+
+
 def _expected_output_contract(tier: str = "_reviewer", partial_body: Sequence[str] | None = None) -> str:
     if partial_body is None:
-        _, partial_body = _split_frontmatter(ROOT / f"dot_agents/supagents/{tier}.md")
+        _, partial_body = _resolve_partial(tier)
     assert partial_body[:1] == ["{{BODY}}"], f"{tier}.md: missing leading {{{{BODY}}}} placeholder"
     contract_idx = list(partial_body).index("## Output Contract")
     assert not any(ln.strip() for ln in partial_body[1:contract_idx]), f"{tier}.md: unexpected text before contract"
@@ -154,6 +167,7 @@ def _expected_output_contract(tier: str = "_reviewer", partial_body: Sequence[st
     contract = "\n".join(contract_lines)
     for clause in TIER_REQUIRED_CONTRACT_CLAUSES[tier]:
         assert clause in contract, f"{tier}.md Output Contract missing clause: {clause}"
+    assert "manage_task" not in contract, f"{tier}.md Output Contract must stay host-neutral (omit manage_task)"
     return contract
 
 
@@ -227,16 +241,27 @@ def test_canonical_reviewer_sources_symmetry_template_and_isolation() -> None:
     source_dir = ROOT / "dot_agents/supagents"
     all_entries = sorted(source_dir.rglob("*"))
     assert all(not p.is_symlink() and p.is_file() and p.parent == source_dir for p in all_entries)
-    partial_names = {f"{tier}.md" for tier in EXPECTED_TIER_HOST_BLOCKS}
+    partial_names = {"_reviewer_base.md", *(f"{tier}.md" for tier in EXPECTED_TIER_HOST_BLOCKS)}
     assert {p.name for p in all_entries} == partial_names | {f"{r}.md" for r in EXPECTED_REVIEWERS}
 
+    base_meta, _ = _split_frontmatter(source_dir / "_reviewer_base.md")
+    assert set(base_meta) == EXPECTED_PARTIAL_KEYS
+    for host in EXPECTED_PARTIAL_KEYS:
+        _validate_host_block(host, base_meta[host], tier="_reviewer")
+
+    expected_tier_meta: dict[str, dict[str, Any]] = {
+        "_reviewer": {"extends": "_reviewer_base"},
+        "_reviewer_web": {"extends": "_reviewer_base", "AGY": {"tools": EXPECTED_AGY_WEB_TOOLS}},
+    }
     expected_contracts: dict[str, str] = {}
     for tier in ("_reviewer", "_reviewer_web"):
-        partial_meta, partial_body = _split_frontmatter(source_dir / f"{tier}.md")
-        assert set(partial_meta) == EXPECTED_PARTIAL_KEYS
+        partial_meta, _ = _split_frontmatter(source_dir / f"{tier}.md")
+        assert partial_meta == expected_tier_meta[tier], f"{tier}.md: unexpected partial delta {partial_meta!r}"
+        resolved_hosts, resolved_body = _resolve_partial(tier)
+        assert set(resolved_hosts) == EXPECTED_PARTIAL_KEYS
         for host in EXPECTED_PARTIAL_KEYS:
-            _validate_host_block(host, partial_meta[host], tier=tier)
-        expected_contracts[tier] = _expected_output_contract(tier, partial_body)
+            _validate_host_block(host, resolved_hosts[host], tier=tier)
+        expected_contracts[tier] = _expected_output_contract(tier, resolved_body)
 
     for path in all_entries:
         if path.name not in partial_names:
@@ -366,7 +391,7 @@ def test_expected_output_contract_and_body_bounds_fail_closed() -> None:
             ),
         ),
     ):
-        _, partial_body = _split_frontmatter(ROOT / f"dot_agents/supagents/{tier}.md")
+        _, partial_body = _resolve_partial(tier)
         _expected_output_contract(tier, partial_body)
         for clause in sample_clauses:
             missing_partial = [ln.replace(clause, "omitted") for ln in partial_body]

@@ -1,6 +1,6 @@
 ---
 name: infra
-description: "Manage OpenTofu/Terraform modules, state/KMS/SOPS, cost diffs; run Docker/Compose/Colima; build/scan/sign Python images; operate Kubernetes."
+description: "OpenTofu/Terraform modules, state/KMS/SOPS; Docker/Compose/Colima, distroless image builds/scans; Kubernetes/Helm."
 license: MIT
 metadata:
   kind: collection

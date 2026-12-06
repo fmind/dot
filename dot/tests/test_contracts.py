@@ -449,7 +449,7 @@ def test_no_age_sources_or_chezmoi_age_encryption_remain() -> None:
 
 
 def test_bullet_density_guardrail_warns_non_blocking_on_wall_of_text_bullets(tmp_path: Path) -> None:
-    from dot_tasks.skill_resources import MAX_BULLET_WORDS
+    from dot_tasks.skill_resources import MAX_BULLET_CHARS, MAX_BULLET_WORDS
 
     root = _repo(tmp_path)
     long_bullet = "- " + " ".join(["word"] * (MAX_BULLET_WORDS + 5)) + "\n"
@@ -464,14 +464,24 @@ def test_bullet_density_guardrail_warns_non_blocking_on_wall_of_text_bullets(tmp
     assert num_errors == []
     assert any("dot_agents/AGENTS.md:7: bullet has" in w for w in num_warnings)
     assert not any("dot_agents/AGENTS.md:5: bullet has" in w for w in num_warnings)
-    # SKILL.md bullet warnings report actual 1-based file line numbers (accounting for frontmatter).
+    # SKILL.md and references/*.md both warn on word-heavy and char-heavy bullets, while link URLs do not inflate chars.
     skill = root / "skills/fixture/SKILL.md"
     orig_skill = skill.read_text(encoding="utf-8")
-    expected_line = len(orig_skill.splitlines()) + 1
-    skill.write_text(orig_skill + long_bullet, encoding="utf-8")
+    refs = skill.parent / "references"
+    refs.mkdir(exist_ok=True)
+    char_wall = "- " + " ".join([f"`path/to/very_long_segment_{i}.json`" for i in range(25)]) + "\n"
+    assert len(char_wall.split()) < MAX_BULLET_WORDS
+    assert len(char_wall) > MAX_BULLET_CHARS
+    link_strip = "- " + " · ".join(f"[Doc {i}](https://example.test/{'x' * 90}/{i})" for i in range(10)) + "\n"
+    assert len(link_strip) > MAX_BULLET_CHARS
+    (refs / "notes.md").write_text("# Notes\n\n" + char_wall + link_strip, encoding="utf-8")
+    skill.write_text(orig_skill + "\nSee [notes](references/notes.md).\n" + long_bullet, encoding="utf-8")
+    expected_line = len(skill.read_text(encoding="utf-8").splitlines())
     sk_errors, sk_warnings = checker.repository_report(root)
     assert sk_errors == []
     assert any(f"skills/fixture/SKILL.md:{expected_line}: bullet has" in w for w in sk_warnings)
+    assert any("skills/fixture/references/notes.md:3: bullet has" in w and "visible chars" in w for w in sk_warnings)
+    assert not any("skills/fixture/references/notes.md:4:" in w for w in sk_warnings)
     # Unreadable/non-UTF-8 AGENTS.md fails closed instead of being suppressed.
     (root / "dot_agents/AGENTS.md").write_bytes(b"\xff\xfeinvalid")
     assert any("dot_agents/AGENTS.md" in f and "UTF-8" in f for f in checker.repository_findings(root))

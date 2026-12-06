@@ -94,8 +94,7 @@ def _frontmatter(path: Path, root: Path) -> tuple[dict[str, Any] | None, str, li
     if len(text.splitlines()) > MAX_SKILL_LINES:
         warnings.append(f"{rel}: exceeds the {MAX_SKILL_LINES}-line guideline")
     warnings.extend(token_warnings(rel, text))
-    if path.name == "SKILL.md":
-        warnings.extend(bullet_density_warnings(rel, text))
+    warnings.extend(bullet_density_warnings(rel, text))
     try:
         meta, body = parse_frontmatter(text, rel)
         return meta, body, [], warnings

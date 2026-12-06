@@ -16,7 +16,7 @@ Keep producers dynamic (built-in subagents + skills) and domain rules single-sou
 
 ## Core Reviewer Roles
 
-Global roles compile from two partials: `_reviewer.md` (air-gapped, `model: inherit`) and `_reviewer_web.md` (`model: inherit` + public web; limits in [cross-harness-agents](../agent-harnesses/references/cross-harness-agents.md#permission-limits)):
+Global roles compile from a shared base partial (`_reviewer_base.md`) extended by `_reviewer.md` (air-gapped, `model: inherit`) and `_reviewer_web.md` (`model: inherit` + public web; limits in [cross-harness-agents](../agent-harnesses/references/cross-harness-agents.md#permission-limits)):
 
 - `fmind-review-code`: correctness, atomicity, contracts, tests, diff simplicity, supplied skills.
 - `fmind-review-design`: architecture, rollback, spec fit, YAGNI/`DELETIONS`, completeness.

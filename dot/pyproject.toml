@@ -10,6 +10,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Médéric HURIER" }]
 dependencies = [
+  "google-genai>=3.6.1",
   "pyyaml>=6.0.3",
 ]
 
@@ -35,6 +36,7 @@ dev = [
 ]
 
 [project.scripts]
+decision = "fmind_dot.decision:main"
 dot = "fmind_dot.cli:main"
 with-secret = "fmind_dot.with_secret:main"
 

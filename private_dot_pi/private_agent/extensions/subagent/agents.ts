@@ -21,6 +21,7 @@ export interface AgentConfig {
 export interface AgentDiscoveryResult {
 	agents: AgentConfig[];
 	projectAgentsDir: string | null;
+	projectRoot: string | null;
 }
 
 /**
@@ -75,7 +76,8 @@ function loadAgentsFromDir(dir: string, source: "user" | "project"): AgentConfig
 
 	for (const entry of entries) {
 		if (!entry.name.endsWith(".md")) continue;
-		if (!entry.isFile() && !entry.isSymbolicLink()) continue;
+		// Reject symlinks in project-local agent dirs so untrusted targets cannot escape the repo boundary.
+		if (source === "project" ? !entry.isFile() : !entry.isFile() && !entry.isSymbolicLink()) continue;
 
 		const filePath = path.join(dir, entry.name);
 		let content: string;
@@ -113,14 +115,26 @@ function isDirectory(p: string): boolean {
 	}
 }
 
-function findNearestProjectAgentsDir(cwd: string): string | null {
-	let currentDir = cwd;
+function findGitRoot(cwd: string): string | null {
+	let currentDir = path.resolve(cwd);
 	while (true) {
-		const candidate = path.join(currentDir, CONFIG_DIR_NAME, "agents");
-		if (isDirectory(candidate)) return candidate;
-
+		if (fs.existsSync(path.join(currentDir, ".git"))) return currentDir;
 		const parentDir = path.dirname(currentDir);
 		if (parentDir === currentDir) return null;
+		currentDir = parentDir;
+	}
+}
+
+function findNearestProjectAgentsDir(cwd: string): { projectAgentsDir: string | null; projectRoot: string } {
+	const resolvedCwd = path.resolve(cwd);
+	const boundary = findGitRoot(resolvedCwd) ?? resolvedCwd;
+	let currentDir = resolvedCwd;
+	while (true) {
+		const candidate = path.join(currentDir, CONFIG_DIR_NAME, "agents");
+		if (isDirectory(candidate)) return { projectAgentsDir: candidate, projectRoot: boundary };
+		if (currentDir === boundary) return { projectAgentsDir: null, projectRoot: boundary };
+		const parentDir = path.dirname(currentDir);
+		if (parentDir === currentDir) return { projectAgentsDir: null, projectRoot: boundary };
 		currentDir = parentDir;
 	}
 }
@@ -158,7 +172,7 @@ export const BUILTIN_USER_AGENTS: readonly AgentConfig[] = [
 
 export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryResult {
 	const userDir = path.join(getAgentDir(), "agents");
-	const projectAgentsDir = findNearestProjectAgentsDir(cwd);
+	const { projectAgentsDir, projectRoot } = findNearestProjectAgentsDir(cwd);
 
 	const userAgents = scope === "project" ? [] : loadAgentsFromDir(userDir, "user");
 	const projectAgents = scope === "user" || !projectAgentsDir ? [] : loadAgentsFromDir(projectAgentsDir, "project");
@@ -176,5 +190,5 @@ export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryRe
 		for (const agent of projectAgents) agentMap.set(agent.name, agent);
 	}
 
-	return { agents: Array.from(agentMap.values()), projectAgentsDir };
+	return { agents: Array.from(agentMap.values()), projectAgentsDir, projectRoot };
 }

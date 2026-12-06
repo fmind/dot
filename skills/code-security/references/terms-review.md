@@ -16,29 +16,22 @@ Assess whether an intended use of a product, model, dataset, or library fits its
 
 ## GDPR, DPIA & Data Residency Checklist
 
-- **Role & notices**: identify Controller vs Processor (Art. 28), Art. 6 basis, Art. 9 special categories, and Arts. 13–14 notices.
-- **DPA & subprocessors**: verify signed DPA for the exact tier, subprocessor list, change-notice window, and objection right.
-- **Residency & transfers**: verify EU/EEA storage _and_ inference/logging residency, or valid transfer tool (adequacy, EU-US DPF, or EU SCCs + TIA).
-- **ZDR & retention**: confirm contractual Zero Data Retention (ZDR) and no-training on prompts/abuse logs, matching runtime endpoints, plus Art. 5 minimization and retention caps across internal vector DBs, caches, and logs.
-- **Rights & breach**: verify Arts. 12–22 rights (including erasure from embeddings, caches, and logs), Art. 22 automated-decision safeguards (human intervention/contestation), Art. 35 DPIA triggers, `<=72h` breach SLA (Art. 33), and deletion timeline.
+- **Role, DPA & subprocessors**: confirm Controller vs Processor (Art. 28), Art. 6/9 basis, Arts. 13–14 notices, signed tier-specific DPA, subprocessor list, and change-notice/objection window.
+- **Residency, ZDR & rights**: verify EU/EEA storage _and_ inference/logging residency (or adequacy / EU-US DPF / SCCs + TIA), contractual ZDR + no-training matching runtime endpoints, Art. 5 minimization/retention caps (including vector DBs/caches/logs), Arts. 12–22 erasure & human contestation, Art. 35 DPIA triggers, and `<=72h` breach SLA (Art. 33).
 
 ## EU AI Act (2024/1689, amended by 2026/1744)
 
-Check Art. 2 territorial scope (including non-EU providers whose outputs are used in the EU) and Art. 25 provider triggers (rebranding, substantial modification, or repurposing into high-risk). Regulation (EU) 2026/1744 (Digital Omnibus on AI, in force 27 Jul 2026) kept prohibitions (Feb 2025), GPAI (Aug 2025), and Art. 50 transparency (Aug 2026) active while deferring Annex III high-risk systems to **2 Dec 2027** and Annex I product-embedded systems to **2 Aug 2028**.
+Check Art. 2 territorial scope (non-EU providers whose outputs are used in the EU) and Art. 25 provider triggers (rebranding, substantial modification, high-risk repurposing). Regulation (EU) 2026/1744 (in force 27 Jul 2026) kept prohibitions (Feb 2025), GPAI (Aug 2025), and Art. 50 transparency (Aug 2026) active while deferring Annex III high-risk to **2 Dec 2027** and Annex I product-embedded systems to **2 Aug 2028**.
 
-- **Prohibited (Art. 5)** (`Not supported`: block): subliminal/deceptive manipulation, vulnerability exploitation, social scoring, predictive policing by profiling, facial scraping, workplace/school emotion inference, sensitive-attribute biometric categorization, live public remote biometric ID.
-- **High-Risk (Annex I & III)**: safety components (Annex I); biometrics, critical infra, education, HR, credit/essential services, law enforcement, migration, justice. Provider: conformity, QMS, data governance, logs, oversight. Deployer (Art. 26): oversight competence, >=6-mo logs, worker notice, FRIA (Art. 27), Art. 73 incident reporting.
-- **Limited (Art. 50)**: chatbots, synthetic media/deepfakes, emotion/biometric categorization. Provider: machine-readable AI marking/watermarking. Deployer: user and deepfake/public-interest text disclosure.
-- **Minimal**: spam filters, autocomplete, internal search (voluntary codes; GDPR/IP still apply).
-- **GPAI (Art. 53/55)**: foundation models (systemic risk >$10^{25}$ FLOPs): docs, copyright/TDM policy, training summary; check fine-tuning provider trigger.
+- **Prohibited (Art. 5)** (`Not supported`): manipulation, vulnerability exploitation, social scoring, profiling policing, facial scraping, workplace/school emotion inference, sensitive biometric categorization, live public remote biometric ID.
+- **High-Risk (Annex I & III)**: safety components, biometrics, critical infra, education, HR, credit/essential services, law enforcement, migration, justice. Provider: conformity, QMS, data governance, logs, oversight. Deployer (Art. 26): oversight, >=6-mo logs, worker notice, FRIA (Art. 27), Art. 73 incident reporting.
+- **Limited (Art. 50) & GPAI (Art. 53/55)**: AI watermarking/disclosure for chatbots & synthetic media; GPAI (> $10^{25}$ FLOPs systemic risk) requires docs, copyright/TDM policy, training summary, and fine-tuning provider check. Minimal-risk tools still require GDPR/IP checks.
 
 ## SPDX Code, Weight & Dataset Matrix
 
 - **Permissive** (`MIT`, `Apache-2.0`, `BSD-2/3-Clause`): keep notices (`Apache-2.0`: patent grant + `NOTICE`).
-- **Weak copyleft** (`MPL-2.0`, `LGPL-2.1/3.0`): disclose file/library edits; check relinking and transitive deps.
-- **Strong/network copyleft** (`GPL-2.0/3.0`, `AGPL-3.0`): derivative / SaaS (`AGPL`) source release; flag direct and transitive taint.
-- **Source-available** (`BSL-1.1`, `SSPL-1.0`, `Elastic-2.0`, Commons Clause): not OSI; check hosted, consulting, and redistribution bans.
-- **Weights & data** (Llama/Gemma/Rail; `CC-BY/SA/NC-4.0`, `CDLA-Permissive-2.0`): check provenance, MAU caps, AUP, distillation/synthetic bans, `SA`, `NC`.
+- **Copyleft**: weak (`MPL-2.0`, `LGPL-2.1/3.0`) requires file/library edit disclosure & relinking check; strong/network (`GPL-2.0/3.0`, `AGPL-3.0`) triggers derivative/SaaS source release (check transitive taint).
+- **Source-available & weights/data** (`BSL-1.1`, `SSPL-1.0`, `Elastic-2.0`, Commons Clause; Llama/Gemma/Rail; `CC-BY/SA/NC-4.0`, `CDLA-Permissive-2.0`): not OSI; check hosted/consulting/redistribution/distillation bans, MAU caps, AUP, `SA`, `NC`.
 
 ## Boundaries & Documentation
 

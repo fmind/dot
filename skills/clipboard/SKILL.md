@@ -1,6 +1,6 @@
 ---
 name: clipboard
-description: "Copy last output, draft, snippet, or handoff prompt to system clipboard (/clipboard) via pbcopy/wl-copy/xclip."
+description: "Copy output, draft, snippet, or handoff prompt to clipboard (/clipboard: pbcopy/wl-copy/xclip)."
 license: MIT
 metadata:
   kind: task

@@ -1,23 +1,16 @@
 # Retired targets: delete each entry once every machine has applied the release that retired it.
-.agents/supagents/_reviewer_pro.md
-.pi/agent/extensions/web-search.ts
-.pi/agent/pi-diet-lsp/config.json
-.pi/agent/pi-diet-lsp
-.pi/agent/git/github.com/ProbabilityEngineer/pi-diet-lsp
-.config/vale/styles/Fmind/InternalPlumbing.yml
-.config/vale/styles/Fmind/ParagraphLength.yml
-.config/vale/styles/Fmind/ProseBackticks.yml
-.config/vale/styles/Fmind/SentenceLength.yml
-.config/vale/styles/Fmind/SlopStyle.yml
-.config/vale/styles/Fmind/SlopWords.yml
-.config/vale/styles/Fmind/Wordiness.yml
-.config/vale/styles/config/scripts/ProseBackticks.tengo
-{{- range list "agents" "analytics" "api" "architecture" "cicd" "cli" "completeness" "compliance" "containers" "data" "docs" "finops" "frontend" "mlops" "proposal" "python" "shell" "simplicity" "skill" "spec" "sre" "supagent" "terraform" "test" }}
-{{ printf ".agents/supagents/fmind-review-%s.md" . }}
-{{ printf ".gemini/config/agents/fmind-review-%s.md" . }}
-{{ printf ".copilot/agents/fmind-review-%s.agent.md" . }}
-{{- end }}
-{{- range list "containers" "decision" "infra-as-code" "openspec" }}
+.local/bin/decision.lock
+.pi/agent/extensions/bash-guard.ts
+.pi/agent/extensions/copy.ts
+.pi/agent/extensions/git-checkpoint.ts
+.pi/agent/extensions/handoff.ts
+.pi/agent/extensions/lsp
+.pi/agent/extensions/orchestrator.ts
+.pi/agent/extensions/plan-mode
+.pi/agent/extensions/qna.ts
+.pi/agent/extensions/secret-guard.ts
+.pi/agent/extensions/statusline.ts
+{{- range list "sre" }}
 {{- $target := joinPath $.chezmoi.destDir ".agents/skills" . }}
 {{- $info := lstat $target }}
 {{- if and $info (eq $info.type "symlink") (eq (output "readlink" $target | trimSuffix "\n") (joinPath $.chezmoi.sourceDir "skills" .)) }}

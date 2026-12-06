@@ -227,12 +227,8 @@ def test_repository_python_hooks_format_only_staged_files(tmp_path: Path) -> Non
     assert selected.read_text() == "x = 1\n"
     assert unrelated.read_text() == text
     assert not (tmp_path / "injected").exists()
-    (tmp_path / "dot_local/bin").mkdir(parents=True)
-    script = tmp_path / "dot_local/bin/executable_decision"
-    script.write_text(text)
     assert run(tmp_path, env, "mise", "run", "format:python").returncode == 0
     assert unrelated.read_text() == "x = 1\n"
-    assert script.read_text() == "x = 1\n"
 
 
 def test_repository_lua_hook_preserves_unselected_files(tmp_path: Path) -> None:

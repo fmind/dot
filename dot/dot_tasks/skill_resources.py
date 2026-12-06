@@ -15,9 +15,10 @@ from markdown_it import MarkdownIt
 
 import fmind_dot.context_discovery as cd
 from fmind_dot.audit_metrics import long_bullets
-from fmind_dot.config import AUDIT_BULLET_WARN_WORDS, AUDIT_SKILL_WARN_TOKENS
+from fmind_dot.config import AUDIT_BULLET_WARN_CHARS, AUDIT_BULLET_WARN_WORDS, AUDIT_SKILL_WARN_TOKENS
 
 MAX_BULLET_WORDS = AUDIT_BULLET_WARN_WORDS
+MAX_BULLET_CHARS = AUDIT_BULLET_WARN_CHARS
 MAX_MARKDOWN_TOKENS = AUDIT_SKILL_WARN_TOKENS
 RESOURCE_DIRECTORIES = {"assets", "references", "scripts", "templates"}
 MARKDOWN = MarkdownIt("commonmark")
@@ -163,10 +164,18 @@ def supagent_ref_findings(rel: str, text: str, valid_supagents: set[str] | None)
 
 
 def bullet_density_warnings(relative: str, text: str) -> list[str]:
-    return [
-        f"{relative}:{lineno}: bullet has {words} words (target <= {MAX_BULLET_WORDS} words for scannability)"
-        for lineno, words in long_bullets(text, MAX_BULLET_WORDS)
-    ]
+    warnings: list[str] = []
+    for lineno, words, chars in long_bullets(text, MAX_BULLET_WORDS, max_chars=MAX_BULLET_CHARS):
+        if words > MAX_BULLET_WORDS:
+            warnings.append(
+                f"{relative}:{lineno}: bullet has {words} words (target <= {MAX_BULLET_WORDS} words for scannability)"
+            )
+        else:
+            warnings.append(
+                f"{relative}:{lineno}: bullet has {chars} visible chars "
+                f"(target <= {MAX_BULLET_CHARS} chars for scannability)"
+            )
+    return warnings
 
 
 def _inspect_resource_text(
@@ -192,6 +201,7 @@ def _inspect_resource_text(
                     f"{rel}: supporting reference must not include YAML frontmatter; index it as a guide or remove frontmatter"
                 )
             warnings.extend(token_warnings(rel, text))
+            warnings.extend(bullet_density_warnings(rel, text))
     elif "scripts" in parent_parts and "templates" not in parent_parts and path.suffix == ".py":
         findings.extend(_script_findings(rel, path, text))
     return text, findings, warnings

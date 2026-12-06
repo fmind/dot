@@ -9,17 +9,13 @@ Classify every study first as **exploratory/descriptive**, **observational/causa
 
 ## Experiment Design, Power & Assignment
 
-- **Size before launch (`scipy`/`statsmodels`)**: define the primary metric, randomization unit (user/account/cluster, never raw event rows — use cluster-robust SEs or cluster-level aggregation for clustered treatments), minimum detectable effect (MDE), `alpha`, power (`1-beta`), and fixed horizon via `statsmodels.stats.power.NormalIndPower` / `TTestIndPower`.
-- **Guard assignment integrity (SRM)**: run a chi-square goodness-of-fit Sample Ratio Mismatch check (`scipy.stats.chisquare`) on actual vs expected arm counts before reading lift; treat `p < 0.001` as a triggering, logging, or bucketing defect. Watch for novelty, carryover, and network interference.
-- **Control peeking & multiple testing**: forbid unadjusted early peeking on fixed-horizon p-values (use pre-registered fixed horizons or explicit group-sequential / always-valid bounds). Control error rates across multi-metric or multi-slice cuts with Benjamini-Hochberg FDR (`scipy.stats.false_discovery_control`) or Bonferroni FWER for strict decision gates.
-- **Reduce variance cleanly**: apply CUPED (`Y_adj = Y - theta * (X - mean(X))`, estimating `theta` strictly from pre-experiment covariates) or post-stratification to tighten confidence intervals without introducing post-treatment bias.
+- **Size before launch (`scipy`/`statsmodels`)**: fix primary metric, randomization unit (user/account/cluster, never raw event rows — use cluster-robust SEs or cluster aggregation), MDE, `alpha`, power (`1-beta`), and horizon via `NormalIndPower`/`TTestIndPower`.
+- **SRM, peeking & variance**: run `scipy.stats.chisquare` Sample Ratio Mismatch check (`p < 0.001` = bucketing/logging defect; watch novelty/carryover/interference). Forbid unadjusted early peeking (use fixed horizons or sequential bounds), control multi-metric error via `scipy.stats.false_discovery_control` (BH-FDR) or Bonferroni FWER, and reduce variance with pre-experiment CUPED (`Y_adj = Y - theta * (X - mean(X))`) or post-stratification.
 
 ## Causal Rigor, Bias & Uncertainty
 
-- **Hold causal boundaries**: never use causal verbs (_caused_, _drove_, _lifted_) on observational data without an identification design (difference-in-differences with parallel-trends checks, IV, RD, or matched controls). Stratify key segments to catch **Simpson's paradox** and cohort mix shifts, and account for seasonality, trends, and external shocks in before/after comparisons.
-- **Prevent survivorship & denominator bias**: never filter to retained, active, or completed entities when measuring conversion or churn; keep metric definitions and denominators identical across comparison periods, guard right-censored windows and base-rate neglect on rare events, and log explicit row attrition counts on every `filter`, `dropna()`, or inner join.
-- **Match estimators to distributions**: pair arithmetic means with median, IQR, and upper quantiles (`p90`/`p99`) on skewed or heavy-tailed metrics (revenue, counts, durations). Report effect sizes, confidence intervals, and sample `n` (never bare p-values); verify parametric t-tests on severe skew or small `n` with bootstrap or non-parametric checks (Mann-Whitney / permutation).
-- **Guardrails & slice stability**: pair every headline KPI with counter/guardrail metrics (latency, error rate, churn, spend) matching production formulas, inspect segment slices for opposing effects, and flag or suppress noisy small-`n` bins.
+- **Causality & bias**: reserve causal verbs for experiments or explicit identification designs (DiD + parallel trends, IV, RD, matched controls). Stratify for Simpson's paradox/seasonality, avoid survivorship and denominator drift (log row attrition on every filter/`dropna`/join; guard right-censoring and base-rate neglect).
+- **Distributions & guardrails**: pair means with median, IQR, and `p90`/`p99` on skewed metrics; report effect sizes, CIs, and `n` (verify skewed/small-`n` t-tests with bootstrap or Mann-Whitney/permutation); pair headline KPIs with production guardrail metrics and flag small-`n` slices.
 
 ## Reproducible Analytical Stack
 

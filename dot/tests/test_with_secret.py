@@ -368,3 +368,57 @@ def test_with_secret_set_interactive_and_zellij_pane(
         main(["--set", "PANE_TOKEN"])
     assert recursion.value.code == 1
     assert "interactive terminal required" in capsys.readouterr().err
+
+
+def test_with_secret_set_handles_non_dir_secrets_and_hardens_pane_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Existing regular file at ~/.config/dot/secrets exits cleanly with code 1 instead of FileExistsError.
+    dot_dir = tmp_path / ".config/dot"
+    dot_dir.mkdir(parents=True)
+    (dot_dir / "secrets").write_text("not-a-dir\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as non_dir:
+        main(["--set", "DEMO_TOKEN"], prompt_fn=lambda _p: "val")
+    assert non_dir.value.code == 1
+    assert "chmod 700" in capsys.readouterr().err
+    (dot_dir / "secrets").unlink()
+
+    # Ambient WITH_SECRET_STATUS_FILE outside with-secret tmpdir is never truncated even with WITH_SECRET_IN_PANE=1.
+    decoy = tmp_path / "decoy.txt"
+    decoy.write_text("keep-me\n", encoding="utf-8")
+    decoy.chmod(0o600)
+    monkeypatch.setenv("WITH_SECRET_STATUS_FILE", str(decoy))
+    monkeypatch.setenv("WITH_SECRET_IN_PANE", "1")
+    with pytest.raises(SystemExit) as saved:
+        main(["--set", "DEMO_TOKEN"], prompt_fn=lambda _p: "secret-val")
+    assert saved.value.code == 0
+    assert decoy.read_text(encoding="utf-8") == "keep-me\n"
+    monkeypatch.delenv("WITH_SECRET_IN_PANE", raising=False)
+
+    # Zellij pane invocation always uses isolated `python -I -m fmind_dot.with_secret` and pins `--cwd`.
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "zellij").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (fake_bin / "zellij").chmod(0o755)
+    (fake_bin / "with-secret").write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
+    (fake_bin / "with-secret").chmod(0o755)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: False)
+    monkeypatch.setenv("ZELLIJ", "0")
+    monkeypatch.setenv("PATH", str(fake_bin))
+    captured_cmds: list[list[str]] = []
+
+    def inspect_pane(cmd: list[str]) -> int:
+        captured_cmds.append(cmd)
+        return 1
+
+    with pytest.raises(SystemExit) as pane_fail:
+        main(["--set", "FALLBACK_TOKEN"], pane_fn=inspect_pane)
+    assert pane_fail.value.code == 1
+    assert captured_cmds
+    cmd = captured_cmds[0]
+    assert "-I" in cmd
+    assert "-m" in cmd
+    assert cmd.index("-I") < cmd.index("-m")
+    assert "--cwd" in cmd
+    assert str(fake_bin / "with-secret") not in cmd

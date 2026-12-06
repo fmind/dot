@@ -1,6 +1,6 @@
 ---
 name: proposal
-description: "Draft commercial proposals, ROI/steering memos, SOWs, RFP pricing, roadmaps, and WBS/P10-P90 effort estimates with verified math."
+description: "Draft commercial proposals, ROI memos, SOWs, RFP pricing, roadmaps, and WBS/P10-P90 effort estimates."
 license: MIT
 metadata:
   kind: task

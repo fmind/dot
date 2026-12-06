@@ -27,8 +27,7 @@ metadata:
    - Search via `bf query "terms" --format text` (BM25 FTS5, notes boosted `2.5x`, shows `[status, YYYY-MM-DD]` plus `~size` on unanchored notes, returns `##+` anchors only; filter flags in [authoring](references/authoring.md)), or query `memories/*.jsonl` directly with `rg`/`jq`/`duckdb`.
    - Read progressively: when `bf query` gives a `#anchor`, jump straight to `bf read "bf:///concepts/topic.md#sec" --format text`; for unanchored notes read directly when small (`< 4 KiB`) or inspect `bf read <path> --outline --format text` first on large notes; batch related refs in one call (`bf read <ref1> <ref2> --format text`; `--format text` preserves sanitized Markdown links, tables, status, and dates; use `--max-bytes N` for large payloads; `deprecated` notes are superseded).
 1. **Author notes & loops**:
-   - Follow [authoring](references/authoring.md) for YAML 1.2 frontmatter, `actions/<slug>` bundles, `#id`/URI linking, `bf.yaml` (`version: 20`) loop contracts, and two-stream I/O.
-   - Preserve source lineage by default: carry origin URLs (`url:` or `links:`), local file paths, or `<source>:<id>` refs whenever authoring or updating notes from web pages, documents, or collected memories.
+   - Follow [authoring](references/authoring.md) for YAML 1.2 frontmatter, source lineage, `actions/<slug>` bundles, `#id`/URI linking, `bf.yaml` (`version: 20`) loop contracts, and two-stream I/O.
    - Verify edits with `bf build && bf check --only notes` (or `bf check --strict --format text`) and offline retrieval `evals/`.
    - Operate loops safely via `bf status --loops --format text`, `bf state show <loop>` (O(1), safe mid-run), `bf run <loop> --dry-run`, `bf run --failed` (retry failed unpaused cycle loops), `bf pause <loop> --for 2h` / `bf resume <loop>`, and `bf emit <kind> --in 15m --data '{"id":"..."}' --dedupe`.
 
@@ -36,11 +35,7 @@ metadata:
 
 - **Privacy**: offline `bf` reads still enter model context; never leak private passages, refs, or paths into public outputs, other repos, or external calls.
 - **Read vs mutate**: `status`, `events`, `state show`, `review`, `read`, `query`, `check`, and `schema` are strictly read-only. `init`, `build`, `ingest`, `run`, `pause`, `resume`, `state reset|prune`, `emit`, and `watch` mutate files or execute `loops:` (preview with `--dry-run`; run loops/daemons only with authority).
-- **Safe recovery**:
-  - Observe a running supervisor with read-only `bf status --watch` (never start a second `bf watch`); send `SIGUSR1` to wake sleeping daemon backoffs and retry failed scheduled loops immediately.
-  - Report `failed` loops from `bf status` and `problems` from `bf check`; never hand-edit or delete `memories/*.jsonl` to silence errors.
-  - Preview `bf state reset <loop> --dry-run` or `bf state prune --dry-run` before clearing stuck cursors or orphaned artifacts.
-  - Rebuild a corrupt cache by stopping `bf watch`, deleting only `.bf/cache/` (never `.bf/state/`), then running `bf build`. Soft-delete records via `memories/<source>.forgotten` rather than `--allow-removal`.
+- **Safe recovery**: never hand-edit or delete `memories/*.jsonl` or `.bf/state/`; see [authoring](references/authoring.md#safe-recovery) for `bf status --watch`, `SIGUSR1`, `state reset|prune`, cache rebuilds, and `.forgotten` soft-deletes.
 
 ## Documentation
 

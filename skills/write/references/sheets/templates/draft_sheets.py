@@ -21,6 +21,26 @@ WHITE_FG = {"red": 1.0, "green": 1.0, "blue": 1.0}
 SELECTION_BG = {"red": 210 / 255, "green": 227 / 255, "blue": 252 / 255}
 
 
+def _parse_gws_json(raw: str, cmd_label: str) -> dict[str, Any]:
+    text = raw.strip()
+    if not text:
+        raise RuntimeError("gws did not return a JSON object.")
+    decoder = json.JSONDecoder()
+    for pos, ch in enumerate(text):
+        if (pos == 0 or text[pos - 1] == "\n") and ch == "{":
+            try:
+                parsed, end = decoder.raw_decode(text, pos)
+            except json.JSONDecodeError:
+                break
+            if end == len(text) and isinstance(parsed, dict):
+                if "error" in parsed:
+                    detail = json.dumps(parsed["error"], ensure_ascii=False)[:300]
+                    raise RuntimeError(f"gws {cmd_label} API error: {detail}")
+                return parsed
+            break
+    raise RuntimeError("gws did not return a JSON object.")
+
+
 def _run_gws(args: list[str], *, cwd: Path) -> dict[str, Any]:
     gws = shutil.which("gws")
     if not gws:
@@ -34,20 +54,11 @@ def _run_gws(args: list[str], *, cwd: Path) -> dict[str, Any]:
         check=False,
         timeout=120,
     )
+    cmd_label = " ".join(args[:3])
     if proc.returncode != 0:
         detail = " ".join((proc.stderr or proc.stdout).split())[-300:]
-        raise RuntimeError(f"gws {' '.join(args[:3])} failed: {detail}")
-    raw = proc.stdout.strip()
-    idx = raw.find("{")
-    if idx == -1:
-        raise RuntimeError("gws did not return a JSON object.")
-    parsed = json.loads(raw[idx:])
-    if not isinstance(parsed, dict):
-        raise RuntimeError("gws returned non-object JSON.")
-    if "error" in parsed:
-        detail = json.dumps(parsed["error"], ensure_ascii=False)[:300]
-        raise RuntimeError(f"gws {' '.join(args[:3])} API error: {detail}")
-    return parsed
+        raise RuntimeError(f"gws {cmd_label} failed: {detail}")
+    return _parse_gws_json(proc.stdout, cmd_label)
 
 
 def _move_to_folder(file_id: str, folder_id: str, *, cwd: Path) -> None:

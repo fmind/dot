@@ -94,10 +94,10 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         {"python"},
     ),
     (
-        "sre-slo-migration",
-        "Design multi-window burn-rate SLO alerts and an expand-contract zero-downtime DB migration.",
-        {"sre"},
+        "docs-runbook-postmortem",
+        "Write an operational runbook with SLO burn-rate alerts, cutover rollback steps, and a blameless postmortem.",
         {"docs"},
+        {"full-review", "humanize"},
     ),
     (
         "docs-prd",
@@ -266,7 +266,7 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         "dot-cli-doctor-timers",
         "Run dot doctor and audit systemd timers and auth health.",
         {"dot-cli"},
-        {"agent-harnesses", "sre", "shell"},
+        {"agent-harnesses", "shell"},
     ),
     (
         "harnesses-rc-statusline",
@@ -330,7 +330,7 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
     ),
     (
         "harnesses-pi-extensions",
-        "Configure Pi CLI settings, keybindings, orchestrator virtual model, and extensions.",
+        "Configure Pi CLI settings, keybindings, local models, and extensions.",
         {"agent-harnesses"},
         {"agent-frameworks", "subagent"},
     ),
@@ -338,7 +338,7 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         "neg-tcp-handshake",
         "How does TCP three-way handshake work?",
         {None},
-        {"sre", "code-security", "full-review", "docs"},
+        {"code-security", "full-review", "docs"},
     ),
     (
         "neg-celsius-fahrenheit",
@@ -350,7 +350,7 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         "neg-mutex-semaphore",
         "What is the difference between a mutex and a semaphore?",
         {None},
-        {"python", "sre", "docs"},
+        {"python", "docs"},
     ),
     (
         "neg-sql-left-join",

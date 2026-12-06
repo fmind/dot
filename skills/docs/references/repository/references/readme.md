@@ -5,9 +5,9 @@ Answer three questions fast: **Is this for me? What will I get? How do I try it?
 ## Workflow
 
 1. **Inspect**: check manifests, entry points, supported platforms, install paths, and public anchors; separate shipped behavior from roadmap.
-1. **Match README ceremony to the repo tier** ([github/bootstrap](../../../../github/references/bootstrap.md#repository-tiers-canonical-model)):
-   - **Plain README (default for `Lean / Solo`, private/infra, and Zensical-backed repos)**: title, 1-sentence concrete outcome, 1 to 2 plain paragraphs, concrete `## Quickstart` (plus `## Development` or tasks), and license link. Skip logos, badges, diagrams, and `## When not to use`.
-   - **Showcase OSS README (public flagship repos; adapt [README starter](../templates/README.md))**: centered SVG logo, name, 1-sentence tagline, 3 to 4 verified badges, 2 short concrete plain-English paragraphs (no throat-clearing, em dashes, or middot strips; literal CLI commands/flags in backticks are fine), 3 crisp (~10-word) bullets, early concrete `## Quickstart` (+ optional VHS GIF), `## How it works` with one dark-mode-safe framed mini C1/C2 diagram + 3 to 4 bullets, `## When not to use`, and clean single-line footer links (`LICENSE` plus real docs/policy files only). Never force Technical Details tables, Project Map tables, or uncompared Benchmarks onto a README.
+1. **Match README ceremony to the repo tier** ([github/bootstrap](../../../../github/references/bootstrap.md#repository-tiers-canonical-model) and [README example](../../../../humanize/references/examples/docs.md#4-repository-readme)):
+   - **Plain README** (`Lean / Solo`, private/infra, Zensical-backed): title, 1-sentence outcome, 1 to 2 plain paragraphs, concrete `## Quickstart` (plus `## Development`/tasks), and license link.
+   - **Showcase OSS README** (public flagship; adapt [README starter](../templates/README.md)): follow the calibrated layout in [README example](../../../../humanize/references/examples/docs.md#4-repository-readme) with concrete plain copy (literal CLI commands/flags in backticks are fine) and real footer links only.
 1. **Verify**: execute the install and quickstart in a clean environment with synthetic data, then check light/dark rendering at desktop and mobile widths and confirm every badge and link resolves.
 
 ## Visual Identity & Badges
@@ -20,8 +20,7 @@ Answer three questions fast: **Is this for me? What will I get? How do I try it?
 
 ## Gotchas
 
-- **Quickstart before architecture**: never open with abstract throat-clearing (`"Applications often lose track..."`) or put `How it works` ahead of a concrete, realistic `Quickstart` (avoid gimmicky `"Try it in 30 seconds"` headings and toy `foo/bar` data).
-- **Do not force doc patterns onto READMEs**: skip Technical Details tables, Project Map tables, and standalone Benchmarks sections lacking a comparative baseline; prefer a framed dark-mode-safe mini C1/C2 diagram, `When not to use`, and clean single-line footer links (see [README example](../../../../humanize/references/examples/docs.md#4-repository-readme)).
+- **Quickstart before architecture**: avoid abstract throat-clearing, gimmicky `"Try it in 30 seconds"` headings, toy `foo/bar` data, or placing `How it works` ahead of a concrete `Quickstart`.
 
 ## Documentation
 

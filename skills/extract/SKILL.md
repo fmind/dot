@@ -1,6 +1,6 @@
 ---
 name: extract
-description: "Extract PDFs, DOCX, XLSX, PPTX, OCR/scanned docs, and audio/video into bounded Markdown/JSON via uv and ffmpeg."
+description: "Extract PDFs, DOCX, XLSX, PPTX, OCR docs, audio/video into Markdown/JSON via uv and ffmpeg."
 license: MIT
 metadata:
   kind: task

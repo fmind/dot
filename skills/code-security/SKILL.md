@@ -1,6 +1,6 @@
 ---
 name: code-security
-description: "Review security, GDPR/EU AI Act/licenses, threat-model, vet skills, AI red-team, Betterleaks, Opengrep, Trivy, CodeQL, SonarQube."
+description: "Security, GDPR/EU AI Act/licenses, threat-model, vet skills, red-team: Betterleaks, Opengrep, Trivy, CodeQL, SonarQube."
 license: MIT
 metadata:
   kind: collection

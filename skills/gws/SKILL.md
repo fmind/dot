@@ -1,6 +1,6 @@
 ---
 name: gws
-description: "Read, search, export, upload, and admin Google Workspace (Gmail, Drive, Docs, Slides, Sheets, Calendar, Chat) via gws; use write for authoring."
+description: "Read/search/export/upload Google Workspace (Gmail, Drive, Docs, Slides, Sheets, Calendar, Chat) via gws; use write to author."
 license: MIT
 metadata:
   kind: connector

@@ -19,6 +19,26 @@ from typing import Any
 DRIVE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,128}$")
 
 
+def _parse_gws_json(raw: str, cmd_label: str) -> dict[str, Any]:
+    text = raw.strip()
+    if not text:
+        raise RuntimeError("gws did not return a JSON object.")
+    decoder = json.JSONDecoder()
+    for pos, ch in enumerate(text):
+        if (pos == 0 or text[pos - 1] == "\n") and ch == "{":
+            try:
+                parsed, end = decoder.raw_decode(text, pos)
+            except json.JSONDecodeError:
+                break
+            if end == len(text) and isinstance(parsed, dict):
+                if "error" in parsed:
+                    detail = json.dumps(parsed["error"], ensure_ascii=False)[:300]
+                    raise RuntimeError(f"gws {cmd_label} API error: {detail}")
+                return parsed
+            break
+    raise RuntimeError("gws did not return a JSON object.")
+
+
 def _run_gws(args: list[str], *, cwd: Path) -> dict[str, Any]:
     gws = shutil.which("gws")
     if not gws:
@@ -32,20 +52,11 @@ def _run_gws(args: list[str], *, cwd: Path) -> dict[str, Any]:
         check=False,
         timeout=120,
     )
+    cmd_label = " ".join(args[:3])
     if proc.returncode != 0:
         detail = " ".join((proc.stderr or proc.stdout).split())[-300:]
-        raise RuntimeError(f"gws {' '.join(args[:3])} failed: {detail}")
-    raw = proc.stdout.strip()
-    idx = raw.find("{")
-    if idx == -1:
-        raise RuntimeError("gws did not return a JSON object.")
-    parsed = json.loads(raw[idx:])
-    if not isinstance(parsed, dict):
-        raise RuntimeError("gws returned non-object JSON.")
-    if "error" in parsed:
-        detail = json.dumps(parsed["error"], ensure_ascii=False)[:300]
-        raise RuntimeError(f"gws {' '.join(args[:3])} API error: {detail}")
-    return parsed
+        raise RuntimeError(f"gws {cmd_label} failed: {detail}")
+    return _parse_gws_json(proc.stdout, cmd_label)
 
 
 def _move_to_folder(file_id: str, folder_id: str, *, cwd: Path) -> None:
@@ -73,16 +84,12 @@ def _validate_drive_id(value: Any, label: str) -> str:
 
 
 def _validate_export_pdf_path(path: Path) -> Path:
-    if path.is_symlink():
-        raise ValueError(f"Refusing to overwrite symlink --export-pdf path: {path}")
-    if path.exists() and path.is_dir():
-        raise ValueError(f"--export-pdf must be a file path, not a directory: {path}")
-    resolved_parent = path.parent.resolve()
-    target = resolved_parent / path.name
-    if target.is_symlink():
-        raise ValueError(f"Refusing to overwrite symlink --export-pdf path: {target}")
-    if target.exists() and target.is_dir():
-        raise ValueError(f"--export-pdf must be a file path, not a directory: {target}")
+    target = path.parent.resolve() / path.name
+    for candidate in (path, target):
+        if candidate.is_symlink():
+            raise ValueError(f"Refusing to overwrite symlink --export-pdf path: {candidate}")
+        if candidate.exists() and candidate.is_dir():
+            raise ValueError(f"--export-pdf must be a file path, not a directory: {candidate}")
     return target
 
 

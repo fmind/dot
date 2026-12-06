@@ -54,6 +54,7 @@ AUDIT_AGENTS_WARN_TOKENS = 1_000
 AUDIT_SKILL_WARN_TOKENS = 1_500
 AUDIT_SUBAGENT_WARN_TOKENS = 1_500
 AUDIT_BULLET_WARN_WORDS = 95
+AUDIT_BULLET_WARN_CHARS = 650
 AUDIT_FILE_WARN_LINES = 600
 AUDIT_WORKFLOWS_WARN_COUNT = 3
 
@@ -195,14 +196,11 @@ def _expect_list[T](
     return [parse_item(item, (*path, index)) for index, item in enumerate(raw)]
 
 
-def _parse_provider(raw: object, path: tuple[object, ...]) -> LoginProvider:
-    if raw == "gcp":
-        return "gcp"
-    if raw == "github":
-        return "github"
-    if raw == "workspace":
-        return "workspace"
-    raise ConfigValidationError(path, f"must be one of {', '.join(LOGIN_PROVIDERS)}")
+def _expect_choice[T: str](raw: object, path: tuple[object, ...], choices: tuple[T, ...]) -> T:
+    for choice in choices:
+        if raw == choice:
+            return choice
+    raise ConfigValidationError(path, f"must be one of {', '.join(choices)}")
 
 
 @dataclass
@@ -302,7 +300,9 @@ class AuthConfig:
         data = _expect_mapping(raw, frozenset({"login", "workspace"}), path)
         kwargs: dict[str, Any] = {}
         if "login" in data:
-            providers = _expect_list(data["login"], (*path, "login"), _parse_provider)
+            providers = _expect_list(
+                data["login"], (*path, "login"), lambda v, p: _expect_choice(v, p, LOGIN_PROVIDERS)
+            )
             if not providers:
                 raise ConfigValidationError((*path, "login"), "must contain at least one provider")
             kwargs["login"] = providers
@@ -317,24 +317,6 @@ def _expect_positive_int(raw: object, path: tuple[object, ...]) -> int:
     return raw
 
 
-def _parse_audit_profile(raw: object, path: tuple[object, ...]) -> AuditProfile:
-    if raw == "fmind":
-        return "fmind"
-    if raw == "generic":
-        return "generic"
-    raise ConfigValidationError(path, f"must be one of {', '.join(AUDIT_PROFILES)}")
-
-
-def _parse_audit_rule_level(raw: object, path: tuple[object, ...]) -> AuditRuleLevel:
-    if raw == "ignore":
-        return "ignore"
-    if raw == "warn":
-        return "warn"
-    if raw == "fail":
-        return "fail"
-    raise ConfigValidationError(path, f"must be one of {', '.join(AUDIT_RULE_LEVELS)}")
-
-
 @dataclass
 class AuditConfig:
     profile: AuditProfile = "fmind"
@@ -342,6 +324,7 @@ class AuditConfig:
     skill_warn_tokens: int = AUDIT_SKILL_WARN_TOKENS
     subagent_warn_tokens: int = AUDIT_SUBAGENT_WARN_TOKENS
     bullet_warn_words: int = AUDIT_BULLET_WARN_WORDS
+    bullet_warn_chars: int = AUDIT_BULLET_WARN_CHARS
     file_warn_lines: int = AUDIT_FILE_WARN_LINES
     workflows_warn_count: int = AUDIT_WORKFLOWS_WARN_COUNT
     rules: dict[str, AuditRuleLevel] = field(default_factory=dict)
@@ -353,20 +336,22 @@ class AuditConfig:
             "skill_warn_tokens",
             "subagent_warn_tokens",
             "bullet_warn_words",
+            "bullet_warn_chars",
             "file_warn_lines",
             "workflows_warn_count",
         )
         data = _expect_mapping(raw, frozenset({"profile", "rules", *int_fields}), path)
         kwargs: dict[str, Any] = {}
         if "profile" in data:
-            kwargs["profile"] = _parse_audit_profile(data["profile"], (*path, "profile"))
+            kwargs["profile"] = _expect_choice(data["profile"], (*path, "profile"), AUDIT_PROFILES)
         for key in int_fields:
             if key in data:
                 kwargs[key] = _expect_positive_int(data[key], (*path, key))
         if "rules" in data:
             raw_rules = _expect_mapping(data["rules"], AUDIT_RULE_CODES, (*path, "rules"))
             kwargs["rules"] = {
-                code: _parse_audit_rule_level(level, (*path, "rules", code)) for code, level in raw_rules.items()
+                code: _expect_choice(level, (*path, "rules", code), AUDIT_RULE_LEVELS)
+                for code, level in raw_rules.items()
             }
         return cls(**kwargs)
 

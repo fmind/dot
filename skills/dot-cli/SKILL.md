@@ -1,6 +1,6 @@
 ---
 name: dot-cli
-description: "Run dot/with-secret (audit, context, doctor, login, privacy, pull, status, trust), audit auth/disk space, manage systemd/launchd timers."
+description: "Run dot/with-secret (audit, context, doctor, login, privacy, pull, status, trust), auth/disk checks, systemd/launchd timers."
 license: MIT
 metadata:
   kind: collection
