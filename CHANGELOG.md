@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.9.1] - 2026-12-06
+
+### Bug Fixes
+
+- _(tests)_ Isolate CI tests from host gitconfig, PATH bf, and uutils sleep
+
 ## [18.9.0] - 2026-12-06
 
 ### Features
