@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
@@ -218,97 +217,11 @@ def _host_agent_names(path: Path, root: Path) -> set[str]:
     return names
 
 
-def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    obj: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in obj:
-            raise DotError(f"duplicate JSON key {key!r} in agents manifest")
-        obj[key] = value
-    return obj
-
-
-def _parse_manifest_raw_items(manifest: Path, parsed: object) -> list[Any]:
-    if isinstance(parsed, list):
-        return parsed
-    if not isinstance(parsed, dict):
-        raise DotError(f"{manifest}: agents.json must be a JSON object or array")
-    if unknown := set(parsed) - {"entries", "directories"}:
-        raise DotError(f"{manifest}: unsupported agents.json keys ({', '.join(sorted(unknown))}); inspect it")
-    raw_items: list[Any] = []
-    for key in ("entries", "directories"):
-        if (val := parsed.get(key)) is not None:
-            if not isinstance(val, list):
-                raise DotError(f"{manifest}: {key} must be a list")
-            raw_items.extend(val)
-    return raw_items
-
-
-def _extract_manifest_path(manifest: Path, item: object) -> str:
-    raw_path: object
-    if isinstance(item, str):
-        raw_path = item
-    elif isinstance(item, dict):
-        if extra := set(item) - {"path", "dir", "include_only", "exclude"}:
-            raise DotError(f"{manifest}: unsupported entry keys ({', '.join(sorted(extra))})")
-        if "path" in item and "dir" in item:
-            raise DotError(f"{manifest}: entry must not specify both 'path' and 'dir'")
-        raw_path = item.get("path") if "path" in item else item.get("dir")
-    else:
-        raise DotError(f"{manifest}: invalid entry in agents.json")
-    if not isinstance(raw_path, str) or not raw_path.strip() or raw_path.startswith("~"):
-        raise DotError(f"{manifest}: agents.json path must stay relative inside the repository")
-    return raw_path
-
-
-def _resolve_manifest_candidates(manifest: Path, project: Path, project_resolved: Path, raw_path: str) -> list[Path]:
-    candidate = Path(raw_path)
-    parts = tuple(p for p in candidate.parts if p != ".")
-    pure_parent = bool(parts) and parts[0] == ".." and ".." not in parts[1:]
-    manifest_dir = manifest.parent
-    bases: tuple[Path | None, ...] = (manifest_dir, project) if not candidate.is_absolute() else (None,)
-    manifest_exists = False
-    resolved_list: list[Path] = []
-    for base in bases:
-        target = (base / candidate) if base is not None else candidate
-        try:
-            resolved = target.resolve(strict=False)
-        except OSError as error:
-            raise DotError(f"{manifest}: cannot resolve agents.json path") from error
-        if not resolved.is_relative_to(project_resolved):
-            if base != project or not pure_parent:
-                raise DotError(f"{manifest}: agents.json points outside the repository; inspect or remove it")
-            continue
-        if base == manifest_dir:
-            manifest_exists = target.exists() or target.is_symlink()
-        elif manifest_exists and target.exists() and not target.is_dir():
-            continue
-        resolved_list.append(resolved)
-    return resolved_list
-
-
-def project_agents_manifest_dirs(project: Path) -> list[Path]:
-    """Inspect .agents/agents.json fail-closed and return declared in-repo agent directories."""
-    manifest = project / ".agents/agents.json"
-    if not manifest.exists() and not manifest.is_symlink():
-        return []
-    if manifest.is_symlink() or not manifest.is_file():
-        raise DotError(f"{manifest}: invalid or symlinked agents manifest; inspect or remove it")
-    try:
-        parsed = json.loads(read_context_input(manifest), object_pairs_hook=_reject_duplicate_json_keys)
-    except json.JSONDecodeError as error:
-        raise DotError(f"{manifest}: invalid JSON in agents manifest; inspect or remove it") from error
-    project_resolved = project.resolve()
-    dirs: list[Path] = []
-    for item in _parse_manifest_raw_items(manifest, parsed):
-        raw_path = _extract_manifest_path(manifest, item)
-        for resolved in _resolve_manifest_candidates(manifest, project, project_resolved, raw_path):
-            if resolved not in dirs:
-                dirs.append(resolved)
-    return dirs
-
-
 def duplicate_subagents(project: Path, entries: list[ContextEntry]) -> list[dict[str, Any]]:
-    """Detect duplicate subagent names across supagents/ catalogs and repo-local host agent directories/manifests."""
+    """Detect duplicate subagent names across supagents/ catalogs and repo-local host agent directories."""
+    manifest = project / ".agents/agents.json"
+    if manifest.exists() or manifest.is_symlink():
+        raise DotError(f"{manifest}: unsupported project agents.json manifest; inspect or remove it")
     display_by_lower: dict[str, str] = {}
     by_lower: dict[str, list[str]] = {}
     resolved_by_lower: dict[str, set[Path]] = {}
@@ -318,15 +231,9 @@ def duplicate_subagents(project: Path, entries: list[ContextEntry]) -> list[dict
             display_by_lower.setdefault(low, entry.name)
             by_lower.setdefault(low, []).append(entry.path)
             resolved_by_lower.setdefault(low, set()).add(Path(entry.path).resolve())
-    manifest_dirs = project_agents_manifest_dirs(project)
     global_lowers = {entry.name.lower() for entry in entries if entry.kind == "subagent" and entry.scope == "global"}
     if global_lowers:
-        for host_dir in (
-            project / ".agents/agents",
-            project / ".github/agents",
-            project / ".pi/agents",
-            *manifest_dirs,
-        ):
+        for host_dir in (project / ".agents/agents", project / ".github/agents", project / ".pi/agents"):
             for path in walk_catalog(host_dir, "host agent", skip_underscore=False, include_hidden=True):
                 if path.suffix.lower() != ".md":
                     continue

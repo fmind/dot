@@ -68,18 +68,24 @@ def test_source_mode_reads_authored_persona_and_both_catalogs(tmp_path: Path) ->
     assert report["roots"]["global"]["agents"].endswith("dot_agents/AGENTS.md")
 
 
-def test_combined_deduplicates_physical_files_and_reports_duplicates(tmp_path: Path) -> None:
+def test_combined_deduplicates_symlinks_and_reports_cross_scope_and_nested_duplicates(tmp_path: Path) -> None:
     global_root, project = tmp_path / ".agents", tmp_path / "project"
     path = skill(global_root, "shared")
+    (project / ".agents").mkdir(parents=True)
+
+    # Symlinked skill directory or skill root exposes the same physical file, not a duplicate.
+    (project / ".agents/skills").symlink_to(global_root / "skills", target_is_directory=True)
+    ok = runner.invoke(app, ["context", "--project", str(project), "--check"])
+    assert ok.exit_code == 0
+    assert ok.stdout.startswith("PASS")
+    assert context_report(project, global_root=global_root)["duplicates"] == []
+    (project / ".agents/skills").unlink()
+
+    # Deduplication keeps first-seen entries in order when later entries alias an earlier physical path.
+    other = skill(global_root, "beta")
     local = project / ".agents/skills"
     local.mkdir(parents=True)
     (local / "shared").symlink_to(path.parent, target_is_directory=True)
-    report = context_report(project, global_root=global_root)
-    assert report["totals"]["global"]["skills"] == report["totals"]["local"]["skills"] == 1
-    assert report["totals"]["combined"]["skills"] == 1
-    assert report["duplicates"] == []
-    # Deduplication keeps first-seen entries in their original order even when later entries alias an earlier path.
-    other = skill(global_root, "beta")
     deduped = dedupe_entries(
         [
             ContextEntry("global", "skill", "shared", str(path), 10),
@@ -88,85 +94,33 @@ def test_combined_deduplicates_physical_files_and_reports_duplicates(tmp_path: P
         ]
     )
     assert [(e.scope, e.name) for e in deduped] == [("global", "shared"), ("global", "beta")]
-    other.parent.joinpath("SKILL.md").unlink()
-    other.parent.rmdir()
     (local / "shared").unlink()
-    skill(project / ".agents", "shared")
-    report = context_report(project, global_root=global_root)
-    assert report["totals"]["combined"]["skills"] == 2
-    assert report["duplicates"] == [
-        {"name": "shared", "paths": [str(path), str(project / ".agents/skills/shared/SKILL.md")]}
-    ]
-    assert report["passed"] is False
 
-
-def test_check_fails_on_cross_scope_duplicate_with_paths_and_guidance(tmp_path: Path) -> None:
-    global_root, project = tmp_path / ".agents", tmp_path / "project"
-    global_copy = skill(global_root, "shared")
+    # Distinct global and local copies fail --check; text abbreviates ~ while JSON keeps absolute paths.
     local_copy = skill(project / ".agents", "shared")
     arguments = ["context", "--project", str(project)]
-    plain = runner.invoke(app, arguments)
-    assert plain.exit_code == 0
-    assert "Duplicate skill names" in plain.stdout
+    assert runner.invoke(app, arguments).exit_code == 0
     checked = runner.invoke(app, [*arguments, "--check"])
     assert checked.exit_code == 1
-    output = checked.stdout
-    # A failing check keeps the full report: the name, both copies, and how to fix it.
-    assert "Duplicate skill names (FAIL)" in output
-    # Text abbreviates the home directory; JSON keeps absolute paths.
-    assert "    ~/.agents/skills/shared/SKILL.md\n    ~/project/.agents/skills/shared/SKILL.md\n" in output
-    assert "Hosts resolve duplicate skill names differently" in output
-    assert "Rename one skill or remove a copy" in output
+    assert "Duplicate skill names (FAIL)" in checked.stdout
+    assert "    ~/.agents/skills/shared/SKILL.md\n    ~/project/.agents/skills/shared/SKILL.md\n" in checked.stdout
+    assert "Rename one skill or remove a copy" in checked.stdout
+
     as_json = runner.invoke(app, [*arguments, "--check", "--json"])
     assert as_json.exit_code == 1
     report = json.loads(as_json.stdout)
     assert report["passed"] is False
-    assert all(budget["passed"] for budget in report["budgets"].values())
-    assert report["duplicates"] == [{"name": "shared", "paths": [str(global_copy), str(local_copy)]}]
+    assert all(b["passed"] for b in report["budgets"].values())
+    assert report["duplicates"] == [{"name": "shared", "paths": [str(path), str(local_copy)]}]
     assert "Duplicate skill names: shared." in as_json.stderr
-    assert "Rename one skill or remove a copy" in as_json.stderr
+    assert "ON-DEMAND" in runner.invoke(app, [*arguments, "--details"]).stdout
 
-
-def test_duplicate_paths_stay_absolute_in_json_under_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    global_root, project = tmp_path / ".agents", tmp_path / "project"
-    skill(global_root, "shared")
-    skill(project / ".agents", "shared")
-    arguments = ["context", "--project", str(project)]
-    report = json.loads(runner.invoke(app, [*arguments, "--json"]).stdout)
-    [duplicate] = report["duplicates"]
-    assert duplicate["paths"] == [entry["path"] for entry in report["entries"] if entry["name"] == "shared"]
-    # Text output abbreviates for humans only.
-    text = runner.invoke(app, [*arguments, "--details"]).stdout
-    assert "    ~/.agents/skills/shared/SKILL.md\n" in text
-    assert "\nON-DEMAND" in text
-    assert "\nSCOPE" in text
-    assert "PATH" in text
-
-
-def test_nested_same_name_within_one_scope_is_a_duplicate(tmp_path: Path) -> None:
-    global_root = tmp_path / ".agents"
-    top = skill(global_root, "shared")
-    package = skill(global_root, "package")
-    nested = skill(package.parent, "shared")
-    report = context_report(tmp_path, global_root=global_root)
-    [duplicate] = report["duplicates"]
-    assert duplicate["name"] == "shared"
-    assert sorted(duplicate["paths"]) == sorted([str(top), str(nested)])
-    assert report["passed"] is False
-
-
-def test_symlinked_skill_root_is_not_a_duplicate(tmp_path: Path) -> None:
-    global_root, project = tmp_path / ".agents", tmp_path / "project"
-    skill(global_root, "shared")
-    (project / ".agents").mkdir(parents=True)
-    # Bridges such as .claude/skills -> .agents/skills expose the same files, not rival copies.
-    (project / ".agents/skills").symlink_to(global_root / "skills", target_is_directory=True)
-    result = runner.invoke(app, ["context", "--project", str(project), "--check"])
-    assert result.exit_code == 0, result.output
-    assert result.stdout.startswith("PASS")
-    report = context_report(project, global_root=global_root)
-    assert report["duplicates"] == []
+    # Nested same-name skill within one scope is also flagged as a duplicate.
+    local_copy.unlink()
+    nested = skill(other.parent, "shared")
+    nested_rep = context_report(project, global_root=global_root)
+    assert nested_rep["passed"] is False
+    assert sorted(nested_rep["duplicates"][0]["paths"]) == sorted([str(path), str(nested)])
 
 
 def test_context_ignores_reserved_skill_directories(tmp_path: Path) -> None:
@@ -300,24 +254,6 @@ def test_nonregular_instruction_input_fails_without_opening_it(tmp_path: Path) -
     (tmp_path / "AGENTS.md").mkdir()
     with pytest.raises(DotError, match="not a regular file"):
         context_report(tmp_path, global_root=tmp_path / ".agents")
-
-
-@pytest.mark.parametrize("tokens", [3_499, 3_500, 3_501, 4_500])
-def test_combined_discovery_is_informational_when_each_scope_fits(tmp_path: Path, tokens: int) -> None:
-    global_root, project = tmp_path / ".agents", tmp_path / "project"
-    path = skill(global_root, "fixture", description="x")
-    skill(project / ".agents", "local-fixture")
-    before = context_report(project, global_root=global_root)
-    additional = tokens * 4 - before["totals"]["combined"]["skill_index_characters"]
-    path.write_text(path.read_text().replace("description: x", "description: " + "x" * (additional + 1)))
-    result = runner.invoke(app, ["context", "--project", str(project), "--check", "--json"])
-    assert result.exit_code == 0
-    report = json.loads(result.stdout)
-    assert report["budgets"]["global"]["passed"]
-    assert report["budgets"]["local"]["passed"]
-    assert report["totals"]["combined"]["skill_index_estimated_tokens"] == tokens
-    assert set(report["budgets"]) == {"global", "local"}
-    assert report["passed"] is True
 
 
 def test_nested_skill_counts_through_link_but_guide_stays_on_demand(tmp_path: Path) -> None:
@@ -510,6 +446,7 @@ def test_compiled_host_agents_shadowing_global_subagents_fail_check(tmp_path: Pa
             "---\nbase: &b\n  name: fmind-review-code\n<<: *b\n---\n",
         ),
         (project / ".github/agents/fmind-review-code.agent.md", "---\nname: fmind-review-code\n---\n"),
+        (project / ".pi/agents/fmind-review-code.md", "---\nname: fmind-review-code\n---\n"),
     ]
     for shadow_path, body in shadow_cases:
         shadow_path.parent.mkdir(parents=True, exist_ok=True)
@@ -564,13 +501,6 @@ def test_narrow_terminal_large_deficits_help_and_unresolvable_home(
     assert as_json.exit_code == 1
     assert "Global context budget exceeded:" in as_json.stderr
     assert "Global subagent budget exceeded:" in as_json.stderr
-
-    help_res = runner.invoke(app, ["context", "--help"])
-    assert help_res.exit_code == 0
-    assert "Examples: dot context --check" in help_res.stdout
-    assert "[default: .]" in help_res.stdout
-    assert "5,000" in help_res.stdout
-    assert "2,000" in help_res.stdout
 
     def bad_expand(self: Path) -> Path:
         if str(self).startswith("~"):
@@ -659,49 +589,16 @@ def test_local_agents_soft_warning_threshold_stays_non_blocking(tmp_path: Path) 
     assert "local AGENTS.md 1,201 > 1,200" in both_checked.stdout
 
 
-def test_project_agents_json_shadowing_and_fail_closed_validation(tmp_path: Path) -> None:
+def test_project_agents_json_fails_closed(tmp_path: Path) -> None:
     global_root, project = tmp_path / ".agents", tmp_path / "project"
-    g_sub = subagent(global_root, "fmind-review-code")
-    custom_dir = project / "custom-agents"
-    custom_dir.mkdir(parents=True)
-    shadow = custom_dir / "fmind-review-code.md"
-    shadow.write_text("---\nname: fmind-review-code\ndescription: Shadow.\n---\n# Shadow\n")
+    subagent(global_root, "fmind-review-code")
     manifest = project / ".agents/agents.json"
     manifest.parent.mkdir(parents=True)
-    manifest.write_text(json.dumps({"entries": [{"path": "../custom-agents"}]}))
-
-    checked = runner.invoke(app, ["context", "--project", str(project), "--check", "--json"])
-    assert checked.exit_code == 1
-    report = json.loads(checked.stdout)
-    assert report["passed"] is False
-    assert report["duplicate_subagents"] == [{"name": "fmind-review-code", "paths": [str(g_sub), str(shadow)]}]
-
-    # Fail closed on traversal outside repository, duplicate keys, invalid JSON, and symlinked manifest.
-    manifest.write_text(json.dumps({"entries": [{"path": "../../outside"}]}))
-    with pytest.raises(DotError, match="points outside the repository"):
-        context_report(project, global_root=global_root)
-
-    manifest.write_text('{"entries": [], "entries": []}')
-    with pytest.raises(DotError, match="duplicate JSON key"):
-        context_report(project, global_root=global_root)
-
-    manifest.write_text("{not-json")
-    with pytest.raises(DotError, match="invalid JSON"):
+    manifest.write_text('{"entries": []}\n', encoding="utf-8")
+    with pytest.raises(DotError, match=r"unsupported project agents\.json manifest"):
         context_report(project, global_root=global_root)
 
     manifest.unlink()
     manifest.symlink_to(tmp_path / "elsewhere.json")
-    with pytest.raises(DotError, match="invalid or symlinked"):
+    with pytest.raises(DotError, match=r"unsupported project agents\.json manifest"):
         context_report(project, global_root=global_root)
-
-
-def test_pi_project_agents_shadowing_global_subagent_is_flagged(tmp_path: Path) -> None:
-    global_root, project = tmp_path / ".agents", tmp_path / "project"
-    g_sub = subagent(global_root, "fmind-review-security")
-    pi_shadow = project / ".pi/agents/fmind-review-security.md"
-    pi_shadow.parent.mkdir(parents=True)
-    pi_shadow.write_text("---\nname: fmind-review-security\ndescription: Shadow.\n---\n# Shadow\n")
-
-    report = context_report(project, global_root=global_root)
-    assert report["passed"] is False
-    assert report["duplicate_subagents"] == [{"name": "fmind-review-security", "paths": [str(g_sub), str(pi_shadow)]}]

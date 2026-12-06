@@ -1,9 +1,8 @@
-"""Configurable, advisory-first repository hygiene and complexity smell audit."""
+"""Lean, advisory-first repository audit for agent-layer duplicates and governance drift."""
 
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import re
 import tomllib
 from collections.abc import Sequence
@@ -11,22 +10,23 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import IO, Any, Literal
 
-from fmind_dot.audit_metrics import BulletSmell, RepoMetrics, read_bounded_utf8, scan_repo_smells
-from fmind_dot.config import AUDIT_BASE_SEVERITIES, AUDIT_PROFILES, AuditConfig, AuditProfile, AuditRuleLevel
-from fmind_dot.context_budget import estimated_tokens
+from fmind_dot.config import AUDIT_AGENTS_WARN_TOKENS, AUDIT_PROFILES, AuditProfile
 from fmind_dot.context_discovery import (
+    MAX_INPUT_BYTES,
     dedupe_entries,
     duplicate_entries,
     duplicate_subagents,
+    estimated_tokens,
     scope_entries,
 )
-from fmind_dot.errors import DotError, UsageError
+from fmind_dot.errors import DotError
 from fmind_dot.process import Runner, run_parallel
 from fmind_dot.reporting import display_path, style, use_color, write_json, write_table
 from fmind_dot.state import State
 
 Severity = Literal["fail", "warn"]
 
+_WORKFLOWS_WARN_COUNT = 3
 _HOST_DUPLICATES = ("CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", ".cursorrules", ".claude/skills")
 _COMMUNITY_BOILERPLATE = (
     "CONTRIBUTING.md",
@@ -41,28 +41,8 @@ _COMMUNITY_BOILERPLATE = (
 )
 _SCOPED_SECURITY_RE = re.compile(r"^##\s+(?:scope|release|data|accepted|boundaries)\b", re.IGNORECASE | re.MULTILINE)
 _EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u23E9-\u23FA\u2B50\u2B55]")
-_REMOTE_SECTION_RE = re.compile(r'^\[\s*remote\s+"[^"]+"\s*\]$', re.IGNORECASE)
-_REMOTE_URL_RE = re.compile(r"^\s*url\s*=\s*(.+?)\s*$", re.IGNORECASE)
-_DOT_GITHUB_REMOTE_RE = re.compile(r"[/:]\.github(?:\.git)?$", re.IGNORECASE)
 
-_PROFILE_OVERRIDES: dict[AuditProfile, dict[str, AuditRuleLevel]] = {
-    "fmind": {},
-    "generic": {
-        "boilerplate": "ignore",
-        "generic-security": "ignore",
-        "host-dup": "warn",
-        "local-setup-mise": "ignore",
-    },
-}
-
-__all__ = [
-    "AUDIT_PROFILES",
-    "AuditFinding",
-    "RepoAudit",
-    "RepoMetrics",
-    "audit_paths",
-    "audit_repository",
-]
+__all__ = ["AUDIT_PROFILES", "AuditFinding", "RepoAudit", "audit_paths", "audit_repository"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +59,7 @@ class RepoAudit:
     path: str
     status: Literal["pass", "warn", "fail"]
     agents_tokens: int | None
-    metrics: RepoMetrics
+    workflows: int
     findings: list[AuditFinding]
 
     def to_dict(self) -> dict[str, Any]:
@@ -88,19 +68,38 @@ class RepoAudit:
             "path": self.path,
             "status": self.status,
             "agents_tokens": self.agents_tokens,
-            "metrics": self.metrics.to_dict(),
+            "workflows": self.workflows,
             "findings": [asdict(f) for f in self.findings],
         }
 
 
-def _rule_level(cfg: AuditConfig, code: str) -> AuditRuleLevel:
-    return cfg.rules.get(code) or _PROFILE_OVERRIDES[cfg.profile].get(code) or AUDIT_BASE_SEVERITIES[code]
+def _read_bounded_utf8(path: Path) -> tuple[bool, str | None, str | None]:
+    if not path.exists(follow_symlinks=False):
+        return False, None, None
+    if path.is_symlink() or not path.is_file():
+        return True, None, "symlink or non-regular file"
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_INPUT_BYTES + 1)
+        if len(raw) > MAX_INPUT_BYTES:
+            return True, None, f"exceeds {MAX_INPUT_BYTES} bytes"
+        return True, raw.decode("utf-8"), None
+    except (OSError, UnicodeError) as error:
+        return True, None, str(error)
 
 
-def _emit(findings: list[AuditFinding], cfg: AuditConfig, code: str, path: str, message: str) -> None:
-    level = _rule_level(cfg, code)
-    if level != "ignore":
-        findings.append(AuditFinding(level, code, path, message))
+def _load_toml(repo: Path, rel: str, code: str, findings: list[AuditFinding]) -> dict[str, Any] | None:
+    present, text, error = _read_bounded_utf8(repo / rel)
+    if not present:
+        return None
+    if text is None:
+        findings.append(AuditFinding("fail", code, rel, f"cannot read UTF-8 ({error})"))
+        return None
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as parse_error:
+        findings.append(AuditFinding("fail", code, rel, f"invalid TOML ({parse_error})"))
+        return None
 
 
 def _resolve_dir(path: Path) -> tuple[Path, Path]:
@@ -114,224 +113,87 @@ def _resolve_dir(path: Path) -> tuple[Path, Path]:
     return expanded, resolved
 
 
-def _check_agents(repo: Path, findings: list[AuditFinding], cfg: AuditConfig) -> tuple[int | None, str | None]:
-    present, text, error = read_bounded_utf8(repo / "AGENTS.md")
-    if not present:
-        return None, None
-    if text is None:
-        findings.append(AuditFinding("fail", "agents-unreadable", "AGENTS.md", f"cannot read UTF-8 ({error})"))
-        return None, None
-    tokens = estimated_tokens(len(text))
-    if tokens > cfg.agents_warn_tokens:
-        msg = f"{tokens:,} estimated tokens (> {cfg.agents_warn_tokens:,} target); move how-tos to .agents/skills/ or guides to docs/"
-        _emit(findings, cfg, "agents-size", "AGENTS.md", msg)
-    return tokens, text
-
-
-def _check_agent_duplicates(
-    repo: Path, findings: list[AuditFinding], cfg: AuditConfig, *, global_root: Path | None = None
-) -> None:
+def _check_agent_duplicates(repo: Path, findings: list[AuditFinding], *, global_root: Path | None = None) -> None:
     try:
         root = (global_root or Path("~/.agents")).expanduser().resolve()
-        entries = [
-            *scope_entries(None, root / "skills", root / "supagents", "global"),
-            *scope_entries(None, repo / ".agents/skills", repo / ".agents/supagents", "local"),
-        ]
-        combined = dedupe_entries(entries)
+        combined = dedupe_entries(
+            [
+                *scope_entries(None, root / "skills", root / "supagents", "global"),
+                *scope_entries(None, repo / ".agents/skills", repo / ".agents/supagents", "local"),
+            ]
+        )
         dup_skills = duplicate_entries(combined, "skill")
         dup_subagents = duplicate_subagents(repo, combined)
     except (DotError, OSError, RuntimeError) as error:
         findings.append(AuditFinding("fail", "context-unreadable", ".agents", str(error)))
         return
-    for dup in dup_skills:
-        _emit(
-            findings,
-            cfg,
-            "dup-skill",
-            ".agents/skills",
-            f"duplicate skill {dup['name']!r} across global and local",
+    findings.extend(
+        AuditFinding("fail", "dup-skill", ".agents/skills", f"duplicate skill {dup['name']!r} across global and local")
+        for dup in dup_skills
+    )
+    findings.extend(
+        AuditFinding("fail", "dup-subagent", ".agents/supagents", f"duplicate subagent {dup['name']!r}")
+        for dup in dup_subagents
+    )
+
+
+def _check_toml_files(repo: Path, findings: list[AuditFinding]) -> None:
+    if (cliff := _load_toml(repo, "cliff.toml", "cliff-invalid", findings)) is not None:
+        git_cfg = cliff.get("git")
+        if git_cfg is not None and not isinstance(git_cfg, dict):
+            findings.append(AuditFinding("fail", "cliff-invalid", "cliff.toml", "[git] must be a TOML table"))
+        elif (
+            isinstance(git_cfg, dict)
+            and isinstance(parsers := git_cfg.get("commit_parsers", []), list)
+            and any(isinstance(p, dict) and _EMOJI_RE.search(str(p.get("group", ""))) for p in parsers)
+        ):
+            findings.append(AuditFinding("warn", "cliff-emoji", "cliff.toml", "commit_parsers group contains emoji"))
+    if (mise := _load_toml(repo, "mise.toml", "mise-invalid", findings)) is not None:
+        settings = mise.get("settings")
+        if settings is not None and not isinstance(settings, dict):
+            findings.append(AuditFinding("fail", "mise-invalid", "mise.toml", "[settings] must be a TOML table"))
+        elif isinstance(settings, dict) and settings.get("lockfile") is True and not (repo / "mise.lock").is_file():
+            findings.append(AuditFinding("warn", "mise-lock", "mise.toml", "lockfile = true without mise.lock"))
+
+
+def _check_community_and_workflows(resolved: Path, findings: list[AuditFinding], *, check_fmind_repo: bool) -> int:
+    if check_fmind_repo:
+        findings.extend(
+            AuditFinding("warn", "boilerplate", rel, "per-repo community file; inherit from <owner>/.github")
+            for rel in _COMMUNITY_BOILERPLATE
+            if (resolved / rel).exists(follow_symlinks=False)
         )
-    for dup in dup_subagents:
-        _emit(findings, cfg, "dup-subagent", ".agents/supagents", f"duplicate subagent {dup['name']!r}")
-
-
-def _check_cliff(repo: Path, findings: list[AuditFinding], cfg: AuditConfig) -> None:
-    present, text, error = read_bounded_utf8(repo / "cliff.toml")
-    if not present:
-        return
-    if text is None:
-        findings.append(AuditFinding("fail", "cliff-invalid", "cliff.toml", f"cannot read UTF-8 ({error})"))
-        return
-    try:
-        data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as parse_error:
-        findings.append(AuditFinding("fail", "cliff-invalid", "cliff.toml", f"invalid TOML ({parse_error})"))
-        return
-    git_cfg = data.get("git")
-    if git_cfg is None:
-        return
-    if not isinstance(git_cfg, dict):
-        findings.append(AuditFinding("fail", "cliff-invalid", "cliff.toml", "[git] must be a TOML table"))
-        return
-    parsers = git_cfg.get("commit_parsers", [])
-    if isinstance(parsers, list) and any(
-        isinstance(p, dict) and _EMOJI_RE.search(str(p.get("group", ""))) is not None for p in parsers
-    ):
-        _emit(findings, cfg, "cliff-emoji", "cliff.toml", "commit_parsers group contains emoji")
-
-
-def _check_mise(repo: Path, findings: list[AuditFinding], cfg: AuditConfig) -> None:
-    present, text, error = read_bounded_utf8(repo / "mise.toml")
-    if not present:
-        return
-    if text is None:
-        findings.append(AuditFinding("fail", "mise-invalid", "mise.toml", f"cannot read UTF-8 ({error})"))
-        return
-    try:
-        mise_cfg = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as parse_error:
-        findings.append(AuditFinding("fail", "mise-invalid", "mise.toml", f"invalid TOML ({parse_error})"))
-        return
-    settings = mise_cfg.get("settings")
-    if settings is not None and not isinstance(settings, dict):
-        findings.append(AuditFinding("fail", "mise-invalid", "mise.toml", "[settings] must be a TOML table"))
-    elif isinstance(settings, dict) and settings.get("lockfile") is True and not (repo / "mise.lock").is_file():
-        _emit(findings, cfg, "mise-lock", "mise.toml", "lockfile = true without mise.lock")
-
-
-def _check_actions(repo: Path, findings: list[AuditFinding], cfg: AuditConfig, *, is_dot_github: bool) -> int:
-    wf_dir = repo / ".github" / "workflows"
-    wf_count = 0
-    if wf_dir.is_dir():
-        try:
-            wf_entries = list(wf_dir.iterdir())
-        except OSError as error:
+        sec_present, sec_text, sec_err = _read_bounded_utf8(resolved / "SECURITY.md")
+        if sec_present and sec_text is None:
             findings.append(
-                AuditFinding("fail", "workflows-unreadable", ".github/workflows", f"cannot list workflows ({error})")
+                AuditFinding("fail", "security-unreadable", "SECURITY.md", f"cannot read UTF-8 ({sec_err})")
             )
-        else:
-            wf_count = sum(1 for entry in wf_entries if entry.is_file() and entry.suffix.lower() in {".yml", ".yaml"})
-            if wf_count > cfg.workflows_warn_count:
-                msg = (
-                    f"{wf_count} workflows (> {cfg.workflows_warn_count} target); prefer ci + security (+ optional cd)"
+        elif sec_present and sec_text is not None and _SCOPED_SECURITY_RE.search(sec_text) is None:
+            findings.append(
+                AuditFinding(
+                    "warn",
+                    "generic-security",
+                    "SECURITY.md",
+                    "generic SECURITY.md without repo-specific scope; rely on <owner>/.github",
                 )
-                _emit(findings, cfg, "workflow-sprawl", ".github/workflows", msg)
-    if (repo / ".github" / "actions" / "setup-mise" / "action.yml").is_file() and not is_dot_github:
-        msg = "local setup-mise copy; fmind/* repos can reuse fmind/.github/actions/setup-mise@<sha>"
-        _emit(findings, cfg, "local-setup-mise", ".github/actions/setup-mise/action.yml", msg)
-    return wf_count
-
-
-def _check_community(repo: Path, findings: list[AuditFinding], cfg: AuditConfig) -> None:
-    for rel in _COMMUNITY_BOILERPLATE:
-        if (repo / rel).exists(follow_symlinks=False):
-            _emit(findings, cfg, "boilerplate", rel, "per-repo community file; inherit from <owner>/.github")
-    present, sec_text, error = read_bounded_utf8(repo / "SECURITY.md")
-    if not present:
-        return
-    if sec_text is None:
-        findings.append(AuditFinding("fail", "security-unreadable", "SECURITY.md", f"cannot read UTF-8 ({error})"))
-        return
-    if _SCOPED_SECURITY_RE.search(sec_text) is None:
-        msg = "generic SECURITY.md without repo-specific scope; rely on <owner>/.github"
-        _emit(findings, cfg, "generic-security", "SECURITY.md", msg)
-
-
-def _format_bullet_smell(smell: BulletSmell, max_words: int, max_chars: int) -> str:
-    if smell.count == 1:
-        if smell.max_words > max_words:
-            return f"line {smell.first_line}: bullet has {smell.max_words} words (> {max_words} target)"
-        return f"line {smell.first_line}: bullet has {smell.max_chars} chars (> {max_chars} target)"
-    return (
-        f"{smell.count} dense bullets (> {max_words} words or > {max_chars} chars; "
-        f"worst {smell.max_words}w/{smell.max_chars}c at line {smell.first_line})"
-    )
-
-
-def _check_smells(
-    repo: Path,
-    findings: list[AuditFinding],
-    cfg: AuditConfig,
-    *,
-    agents_tokens: int | None,
-    agents_text: str | None,
-    workflows: int,
-    runner: Runner | None = None,
-) -> RepoMetrics:
-    scan = scan_repo_smells(
-        repo,
-        agents_tokens=agents_tokens,
-        agents_text=agents_text,
-        workflows=workflows,
-        skill_warn_tokens=cfg.skill_warn_tokens,
-        subagent_warn_tokens=cfg.subagent_warn_tokens,
-        bullet_warn_words=cfg.bullet_warn_words,
-        bullet_warn_chars=cfg.bullet_warn_chars,
-        file_warn_lines=cfg.file_warn_lines,
-        runner=runner,
-    )
-    for doc in scan.oversized_skills:
-        msg = (
-            f"{doc.tokens:,} estimated tokens (> {cfg.skill_warn_tokens:,} target); split deep detail into references/"
+            )
+        if (resolved / ".github/actions/setup-mise/action.yml").is_file():
+            msg = "local setup-mise copy; fmind/* repos can reuse fmind/.github/actions/setup-mise@<sha>"
+            findings.append(AuditFinding("warn", "local-setup-mise", ".github/actions/setup-mise/action.yml", msg))
+    wf_dir = resolved / ".github/workflows"
+    if not wf_dir.is_dir():
+        return 0
+    try:
+        workflows = sum(1 for e in wf_dir.iterdir() if e.is_file() and e.suffix.lower() in {".yml", ".yaml"})
+    except OSError as err:
+        findings.append(
+            AuditFinding("fail", "workflows-unreadable", ".github/workflows", f"cannot list workflows ({err})")
         )
-        _emit(findings, cfg, "skill-size", doc.path, msg)
-    for doc in scan.oversized_supagents:
-        msg = f"{doc.tokens:,} estimated tokens (> {cfg.subagent_warn_tokens:,} target); move domain rules to a skill"
-        _emit(findings, cfg, "subagent-size", doc.path, msg)
-    for smell in scan.dense_bullets:
-        _emit(
-            findings,
-            cfg,
-            "bullet-density",
-            smell.path,
-            _format_bullet_smell(smell, cfg.bullet_warn_words, cfg.bullet_warn_chars),
-        )
-    for item in scan.metrics.large_files:
-        msg = f"{item.loc:,} LOC (> {cfg.file_warn_lines:,} guideline); check module cohesion"
-        _emit(findings, cfg, "file-size", item.path, msg)
-    return scan.metrics
-
-
-def _git_config_path(repo: Path) -> Path | None:
-    dot_git = repo / ".git"
-    if not dot_git.exists(follow_symlinks=False) or dot_git.is_symlink():
-        return None
-    if dot_git.is_dir():
-        return dot_git / "config"
-    _, header_text, _ = read_bounded_utf8(dot_git)
-    if header_text is None or not (header := header_text.strip()).startswith("gitdir:"):
-        return None
-    raw_dir = Path(header.removeprefix("gitdir:").strip())
-    git_dir = raw_dir if raw_dir.is_absolute() else (repo / raw_dir)
-    common = git_dir / "commondir"
-    if common.exists(follow_symlinks=False):
-        _, common_text, _ = read_bounded_utf8(common)
-        if common_text is None:
-            return None
-        common_raw = Path(common_text.strip())
-        git_dir = common_raw if common_raw.is_absolute() else (git_dir / common_raw)
-    return git_dir / "config"
-
-
-def _is_dot_github_repo(repo: Path, name: str) -> bool:
-    if name == ".github":
-        return True
-    cfg = _git_config_path(repo)
-    if cfg is None:
-        return False
-    _, text, _ = read_bounded_utf8(cfg)
-    if text is None:
-        return False
-    in_remote = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("["):
-            in_remote = _REMOTE_SECTION_RE.fullmatch(stripped) is not None
-        elif in_remote and (match := _REMOTE_URL_RE.match(line)):
-            url = match.group(1).strip().strip('"').rstrip("/")
-            if _DOT_GITHUB_REMOTE_RE.search(url):
-                return True
-    return False
+        return 0
+    if workflows > _WORKFLOWS_WARN_COUNT:
+        msg = f"{workflows} workflows (> {_WORKFLOWS_WARN_COUNT} target); prefer ci + security (+ optional cd)"
+        findings.append(AuditFinding("warn", "workflow-sprawl", ".github/workflows", msg))
+    return workflows
 
 
 def audit_repository(
@@ -339,38 +201,38 @@ def audit_repository(
     *,
     display_name: str | None = None,
     global_root: Path | None = None,
-    audit_config: AuditConfig | None = None,
-    runner: Runner | None = None,
+    profile: AuditProfile = "fmind",
 ) -> RepoAudit:
-    """Inspect one repository root for agent-layer, governance, and complexity smells."""
-    cfg = audit_config or AuditConfig()
+    """Inspect one repository root for agent-layer duplicates, workflow sprawl, and governance drift."""
     _, resolved = _resolve_dir(repo)
     name = display_name or resolved.name
-    is_dot_github = _is_dot_github_repo(resolved, name)
+    fmind = profile == "fmind"
     findings: list[AuditFinding] = []
-    agents_tokens, agents_text = _check_agents(resolved, findings, cfg)
-    for rel in _HOST_DUPLICATES:
-        if (resolved / rel).exists(follow_symlinks=False):
-            _emit(findings, cfg, "host-dup", rel, "duplicate host instruction path; keep AGENTS.md single-sourced")
-    _check_agent_duplicates(resolved, findings, cfg, global_root=global_root)
-    if not is_dot_github:
-        _check_community(resolved, findings, cfg)
-    _check_cliff(resolved, findings, cfg)
-    _check_mise(resolved, findings, cfg)
-    workflows = _check_actions(resolved, findings, cfg, is_dot_github=is_dot_github)
-    metrics = _check_smells(
-        resolved,
-        findings,
-        cfg,
-        agents_tokens=agents_tokens,
-        agents_text=agents_text,
-        workflows=workflows,
-        runner=runner,
+
+    agents_tokens: int | None = None
+    present, text, error = _read_bounded_utf8(resolved / "AGENTS.md")
+    if present and text is None:
+        findings.append(AuditFinding("fail", "agents-unreadable", "AGENTS.md", f"cannot read UTF-8 ({error})"))
+    elif present and text is not None:
+        agents_tokens = estimated_tokens(len(text))
+        if agents_tokens > AUDIT_AGENTS_WARN_TOKENS:
+            msg = f"{agents_tokens:,} estimated tokens (> {AUDIT_AGENTS_WARN_TOKENS:,} target); move how-tos to .agents/skills/ or guides to docs/"
+            findings.append(AuditFinding("warn", "agents-size", "AGENTS.md", msg))
+
+    host_sev: Severity = "fail" if fmind else "warn"
+    findings.extend(
+        AuditFinding(host_sev, "host-dup", rel, "duplicate host instruction path; keep AGENTS.md single-sourced")
+        for rel in _HOST_DUPLICATES
+        if (resolved / rel).exists(follow_symlinks=False)
     )
+    _check_agent_duplicates(resolved, findings, global_root=global_root)
+    _check_toml_files(resolved, findings)
+    workflows = _check_community_and_workflows(resolved, findings, check_fmind_repo=fmind and name != ".github")
+
     status: Literal["pass", "warn", "fail"] = (
         "fail" if any(f.severity == "fail" for f in findings) else ("warn" if findings else "pass")
     )
-    return RepoAudit(name, str(resolved), status, agents_tokens, metrics, findings)
+    return RepoAudit(name, str(resolved), status, agents_tokens, workflows, findings)
 
 
 def _expand_targets(paths: Sequence[Path]) -> list[tuple[Path, str]]:
@@ -405,55 +267,26 @@ def audit_paths(
     paths: Sequence[Path],
     *,
     global_root: Path | None = None,
-    audit_config: AuditConfig | None = None,
+    profile: AuditProfile = "fmind",
     runner: Runner | None = None,
 ) -> dict[str, Any]:
     """Audit one or more repositories (or workspace folders of repositories)."""
-    cfg, active_runner = audit_config or AuditConfig(), runner or Runner()
     targets = _expand_targets(paths)
     repos = run_parallel(
-        active_runner,
-        lambda pair: audit_repository(
-            pair[0], display_name=pair[1], global_root=global_root, audit_config=cfg, runner=active_runner
-        ),
+        runner or Runner(),
+        lambda pair: audit_repository(pair[0], display_name=pair[1], global_root=global_root, profile=profile),
         targets,
         4,
     )
     return {
-        "schema": "dot.audit/v2",
-        "profile": cfg.profile,
+        "schema": "dot.audit/v3",
+        "profile": profile,
         "ok": all(r.status != "fail" for r in repos),
         "repos": [r.to_dict() for r in repos],
     }
 
 
-def _format_row(repo: dict[str, Any]) -> tuple[str, ...]:
-    f_cnt = sum(1 for f in repo["findings"] if f["severity"] == "fail")
-    w_cnt = sum(1 for f in repo["findings"] if f["severity"] == "warn")
-    codes = ", ".join(dict.fromkeys(f["code"] for f in repo["findings"])) or "clean"
-    tok = f"{repo['agents_tokens']:,}" if repo["agents_tokens"] is not None else "-"
-    metrics = repo["metrics"]
-    loc = f"{metrics['source_loc']:,}" if metrics["source_files"] else "-"
-    wf = str(metrics["workflows"]) if metrics["workflows"] else "-"
-    return (repo["name"], repo["status"].upper(), tok, loc, wf, str(f_cnt), str(w_cnt), codes)
-
-
-def _write_metrics_block(out: IO[str], metrics: dict[str, Any]) -> None:
-    parts = [f"{metrics['source_files']} source files ({metrics['source_loc']:,} LOC)"]
-    if metrics["skills"]:
-        parts.append(f"{metrics['skills']} skills (max {metrics['max_skill_tokens']:,}t)")
-    if metrics["supagents"]:
-        parts.append(f"{metrics['supagents']} supagents (max {metrics['max_supagent_tokens']:,}t)")
-    parts.append(f"{metrics['workflows']} workflows")
-    out.write(f"  metrics: {', '.join(parts)}\n")
-    if metrics["large_files"]:
-        top = ", ".join(f"{item['path']} ({item['loc']:,} LOC)" for item in metrics["large_files"][:5])
-        out.write(f"  large files: {top}\n")
-
-
-def _print_report(
-    out: IO[str], report: dict[str, Any], *, quiet: bool = False, show_metrics: bool = False, no_color: bool = False
-) -> None:
+def _print_report(out: IO[str], report: dict[str, Any], *, quiet: bool = False, no_color: bool = False) -> None:
     color = use_color(out, no_color=no_color)
     repos: list[dict[str, Any]] = report["repos"]
     if quiet:
@@ -462,42 +295,50 @@ def _print_report(
         badge = style("PASS" if report["ok"] else "FAIL", "pass" if report["ok"] else "fail", enabled=color)
         out.write(f"{badge} audited {len(repos)} repo(s): {fails} fail, {warns} warn\n")
         return
-
-    headers = ("REPO", "STATUS", "AGENTS", "LOC", "WF", "FAIL", "WARN", "SUMMARY")
-    rows = [_format_row(r) for r in repos]
+    rows = [
+        (
+            r["name"],
+            r["status"].upper(),
+            f"{r['agents_tokens']:,}" if r["agents_tokens"] is not None else "-",
+            str(r["workflows"]) if r["workflows"] else "-",
+            str(sum(1 for f in r["findings"] if f["severity"] == "fail")),
+            str(sum(1 for f in r["findings"] if f["severity"] == "warn")),
+            ", ".join(dict.fromkeys(f["code"] for f in r["findings"])) or "clean",
+        )
+        for r in repos
+    ]
 
     def _tone(row_idx: int, col_idx: int, cell: str) -> str:
         if col_idx == 0:
             return "bold"
         if col_idx == 1:
             return repos[row_idx]["status"]
-        if (col_idx in {2, 3, 4} and cell == "-") or (col_idx == 7 and cell == "clean"):
-            return "dim"
-        return ""
+        return "dim" if (col_idx in {2, 3} and cell == "-") or (col_idx == 6 and cell == "clean") else ""
 
-    write_table(out, headers, rows, right=(2, 3, 4, 5, 6), cell_style=_tone, no_color=no_color)
+    write_table(
+        out,
+        ("REPO", "STATUS", "AGENTS", "WF", "FAIL", "WARN", "SUMMARY"),
+        rows,
+        right=(2, 3, 4, 5),
+        cell_style=_tone,
+        no_color=no_color,
+    )
     for r in repos:
-        if not r["findings"] and not show_metrics:
+        if not r["findings"]:
             continue
         out.write(f"\n{style(r['name'], 'bold', enabled=color)} ({display_path(r['path'])})\n")
-        if show_metrics:
-            _write_metrics_block(out, r["metrics"])
         for f in r["findings"]:
             tag = style(f["severity"].upper(), f["severity"], enabled=color)
             out.write(f"  {tag} [{f['code']}] {f['path']}: {f['message']}\n")
 
 
 def _audit(state: State, args: argparse.Namespace) -> None:
-    if args.quiet and args.metrics:
-        raise UsageError("--quiet cannot be combined with --metrics")
-    cfg = state.config.audit
-    if args.profile is not None:
-        cfg = dataclasses.replace(cfg, profile=args.profile)
-    report = audit_paths(args.paths, audit_config=cfg, runner=state.runner)
+    profile: AuditProfile = args.profile or state.config.audit.profile
+    report = audit_paths(args.paths, profile=profile, runner=state.runner)
     if args.as_json:
         payload = {**report, "repos": [r for r in report["repos"] if r["findings"]]} if args.quiet else report
         write_json(state.stdout, payload)
     else:
-        _print_report(state.stdout, report, quiet=args.quiet, show_metrics=args.metrics, no_color=state.no_color)
+        _print_report(state.stdout, report, quiet=args.quiet, no_color=state.no_color)
     if args.check and not report["ok"]:
         raise SystemExit(1)

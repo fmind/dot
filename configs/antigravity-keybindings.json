@@ -1,0 +1,11 @@
+{
+  "target": "~/.gemini/antigravity-cli/keybindings.json",
+  "mode": "0600",
+  "managed": {
+    "edit.open_editor": ["alt+e", "ctrl+g"],
+    "prompt.submit_alternate": ["alt+q", "alt+m"],
+    "subagent.jump_to_waiting": ["alt+w", "alt+j"],
+    "view.toggle_steps": ["alt+t", "ctrl+t"],
+    "view.toggle_trajectory": ["alt+o", "ctrl+o"]
+  }
+}

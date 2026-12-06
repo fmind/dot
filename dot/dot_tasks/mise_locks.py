@@ -14,7 +14,7 @@ from pathlib import Path
 from fmind_dot.config import expand_path
 from fmind_dot.private_files import write_atomic_file
 
-_GRAPH_FILES = {"uv": ("pyproject.toml", "uv.lock"), "aube": ("package.json", "aube-lock.yaml")}
+_GRAPH_FILES = {"uv": ("pyproject.toml", "uv.lock")}
 # Revision 4 (mise 2026.11.1) adds npm provenance repositories; mise refuses newer revisions.
 LOCK_REVISION = 4
 
@@ -108,19 +108,21 @@ def retire(lock: Path) -> list[Path]:
 
 
 def _valid_install(candidate: Path, version: str, backend: str, allowed: set[tuple[str, str, str]]) -> bool:
-    lockfile = candidate / (".mise-uv/uv.lock" if backend == "uv" else "aube-lock.yaml")
-    if backend == "uv":
-        meta = candidate / ".mise-uv"
-        if meta.is_symlink() or not meta.is_dir() or (pj := meta / "python.json").is_symlink() or not pj.is_file():
-            return False
-        try:
-            interp = json.loads(pj.read_text(encoding="utf-8"))
-        except OSError, UnicodeDecodeError, ValueError:
-            return False
-        if not (isinstance(interp, list) and interp and isinstance(interp[0], str) and Path(interp[0]).exists()):
-            return False
-    ok = not lockfile.is_symlink() and lockfile.is_file()
-    return ok and (version, backend, _sha256(lockfile.read_bytes())) in allowed
+    meta = candidate / ".mise-uv"
+    lockfile = meta / "uv.lock"
+    if meta.is_symlink() or not meta.is_dir() or (pj := meta / "python.json").is_symlink() or not pj.is_file():
+        return False
+    try:
+        interp = json.loads(pj.read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError, ValueError:
+        return False
+    if not (isinstance(interp, list) and interp and isinstance(interp[0], str) and Path(interp[0]).exists()):
+        return False
+    return (
+        not lockfile.is_symlink()
+        and lockfile.is_file()
+        and (version, backend, _sha256(lockfile.read_bytes())) in allowed
+    )
 
 
 def _retire_tool_dir(tool_dir: Path, allowed: set[tuple[str, str, str]]) -> list[Path]:
@@ -145,7 +147,7 @@ def _retire_tool_dir(tool_dir: Path, allowed: set[tuple[str, str, str]]) -> list
 
 
 def retire_installs(lock: Path, installs: Path) -> list[Path]:
-    """Remove hash-suffixed uv/aube tool installs whose graph or interpreter was retired."""
+    """Remove hash-suffixed uv tool installs whose graph or interpreter was retired."""
     raw_lock = bundle(lock, verify=False)[Path(lock.name)]
     if installs.is_symlink() or not installs.is_dir():
         return []

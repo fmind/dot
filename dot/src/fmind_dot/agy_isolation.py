@@ -6,100 +6,30 @@ import json
 import os
 import re
 import shlex
+import shutil
 import stat
-from collections.abc import Sequence
 from pathlib import Path
 
 from fmind_dot.config import expand_path
 
-_AGY_SKILLS_JSON = "~/.gemini/config/skills.json"
-_AGY_PLUGINS_JSON = "~/.gemini/config/plugins.json"
-_AGY_AGENTS_JSON = "~/.gemini/config/agents.json"
-_AGY_RULES_JSON = "~/.gemini/config/rules.json"
+_AGY_MANIFESTS = (
+    ("~/.gemini/config/skills.json", "skills.json", "skills", True),
+    ("~/.gemini/config/plugins.json", "plugins.json", "plugins", False),
+    ("~/.gemini/config/agents.json", "agents.json", "agents", False),
+    ("~/.gemini/config/rules.json", "rules.json", "rules", False),
+)
 _AGY_HOOKS_JSON = "~/.gemini/config/hooks.json"
-
 _SKILL_PATH_KEYS = frozenset({"path", "paths", "inherits", "directories", "dirs", "entries"})
 _MANIFEST_IGNORED_KEYS = frozenset({"$schema", "include_only", "exclude"})
-_MAX_SYMLINK_HOPS = 40
 _MAX_AGY_JSON_BYTES = 1024 * 1024
-
-_DISALLOWED_HOOK_BINARIES = frozenset(
-    {
-        ".",
-        "bash",
-        "command",
-        "dash",
-        "env",
-        "eval",
-        "exec",
-        "fish",
-        "ksh",
-        "nice",
-        "nohup",
-        "npx",
-        "pipx",
-        "sh",
-        "source",
-        "stdbuf",
-        "timeout",
-        "uvx",
-        "xargs",
-        "zsh",
-    }
+_FORBIDDEN_CMD_CHARS = frozenset("\x00\n\r`$;|&<>(){}[]*?")
+_DISALLOWED_HEADS = frozenset(
+    {".", "bash", "command", "dash", "env", "eval", "exec", "fish", "ksh", "sh", "source", "xargs", "zsh"}
 )
-_DANGEROUS_HOOK_ENV = frozenset(
-    {
-        "BASH_ENV",
-        "ENV",
-        "HOME",
-        "NODE_OPTIONS",
-        "NODE_PATH",
-        "PATH",
-        "PERL5LIB",
-        "PERL5OPT",
-        "RUBYLIB",
-        "RUBYOPT",
-        "VIRTUAL_ENV",
-        "XDG_CONFIG_HOME",
-    }
-)
-_DANGEROUS_HOOK_ENV_PREFIXES = ("DYLD_", "LD_", "PYTHON", "UV_")
-_FORBIDDEN_CMD_CHARS = ("\x00", "\n", "\r", "`", "$")
-_SHELL_OP_CHARS = frozenset({";", "&", "|", "<", ">", "(", ")", "{", "}", "*", "?", "["})
-_HOOK_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_HOOK_INTERPRETER_RE = re.compile(
+_INTERPRETER_RE = re.compile(
     r"^(?:python(?:\d+(?:\.\d+)*)?|node(?:\d+)?|ruby(?:\d+(?:\.\d+)*)?|perl(?:\d+)?|bun|deno)$"
 )
-_HOOK_PATH_FLAGS = frozenset(
-    {
-        "--config",
-        "--config-file",
-        "--directory",
-        "--env-file",
-        "--env-file-if-exists",
-        "--experimental-loader",
-        "--file",
-        "--gui-script",
-        "--import",
-        "--loader",
-        "--project",
-        "--require",
-        "--script",
-        "--with-editable",
-        "--with-requirements",
-        "-C",
-        "-f",
-        "-r",
-        "-s",
-    }
-)
-_INTERP_BLOCKED_SHORT = frozenset({"c", "e", "E", "m", "p"})
-_INTERP_BLOCKED_LONG = frozenset({"--eval", "--print"})
-# Explicit zero-argument Python CLI flags; excludes option-taking flags (-W, -X) that consume the next token.
-_PYTHON_ZERO_ARG_FLAGS = frozenset("BbIOqSsPuv")
-_UV_ALLOWED_SIMPLE = frozenset(
-    {"--frozen", "--isolated", "--locked", "--no-config", "--no-project", "--no-sync", "--offline", "--quiet", "-q"}
-)
+_EVAL_FLAGS = frozenset({"-c", "-e", "-m", "-p", "--eval", "--print"})
 
 
 def same_file(path: Path, target: Path) -> bool:
@@ -108,21 +38,6 @@ def same_file(path: Path, target: Path) -> bool:
         return path.samefile(target)
     except OSError:
         return False
-
-
-def _collect_dict_paths(node: dict[object, object], *, under_path_key: bool) -> tuple[list[str], bool]:
-    values: list[str] = []
-    has_unknown = False
-    for k, v in node.items():
-        if k in _MANIFEST_IGNORED_KEYS:
-            continue
-        if k in _SKILL_PATH_KEYS or under_path_key:
-            sub_vals, sub_unknown = _collect_manifest_paths(v, under_path_key=True)
-            values.extend(sub_vals)
-            has_unknown = has_unknown or sub_unknown
-        elif v not in (None, "", [], {}):
-            has_unknown = True
-    return values, has_unknown
 
 
 def _collect_manifest_paths(node: object, *, under_path_key: bool = False) -> tuple[list[str], bool]:
@@ -139,239 +54,154 @@ def _collect_manifest_paths(node: object, *, under_path_key: bool = False) -> tu
             has_unknown = has_unknown or sub_unknown
         return values, has_unknown
     if isinstance(node, dict):
-        return _collect_dict_paths(node, under_path_key=under_path_key)
+        values, has_unknown = [], False
+        for k, v in node.items():
+            if k in _MANIFEST_IGNORED_KEYS:
+                continue
+            if k in _SKILL_PATH_KEYS or under_path_key:
+                sub_vals, sub_unknown = _collect_manifest_paths(v, under_path_key=True)
+                values.extend(sub_vals)
+                has_unknown = has_unknown or sub_unknown
+            elif v not in (None, "", [], {}):
+                has_unknown = True
+        return values, has_unknown
     return [], node not in (None, False)
 
 
 def _collect_hook_commands(node: object) -> list[object]:
-    values: list[object] = []
     if isinstance(node, dict):
+        out: list[object] = []
+        if "url" in node or (isinstance(node.get("type"), str) and node["type"] != "command"):
+            out.append(None)
         for k, v in node.items():
             if k == "command":
-                values.append(v)
-            else:
-                values.extend(_collect_hook_commands(v))
-    elif isinstance(node, list):
-        for item in node:
-            values.extend(_collect_hook_commands(item))
-    return values
+                out.append(v)
+            elif k not in {"type", "url"}:
+                out.extend(_collect_hook_commands(v))
+        return out
+    if isinstance(node, list):
+        return [cmd for item in node for cmd in _collect_hook_commands(item)]
+    return []
 
 
 def _load_agy_json(path: Path, label: str, expected_types: type | tuple[type, ...]) -> tuple[object | None, list[str]]:
     issues: list[str] = []
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        info = path.lstat()
     except FileNotFoundError:
         return None, []
     except OSError:
         return None, [f"{label} unreadable or symlink"]
-    try:
-        with os.fdopen(fd, "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode):
-                return None, [f"{label} is not a regular file"]
-            if info.st_uid != os.getuid():
-                return None, [f"{label} not owned by current user"]
-            if stat.S_IMODE(info.st_mode) & ~0o600 != 0:
-                issues.append(f"{label} permissions too open (expected 0600)")
-            raw = stream.read(_MAX_AGY_JSON_BYTES + 1)
-    except OSError:
-        return None, [f"{label} unreadable"]
-    if len(raw) > _MAX_AGY_JSON_BYTES:
+    if stat.S_ISLNK(info.st_mode):
+        return None, [f"{label} unreadable or symlink"]
+    if not stat.S_ISREG(info.st_mode):
+        return None, [f"{label} is not a regular file"]
+    if info.st_uid != os.getuid():
+        return None, [f"{label} not owned by current user"]
+    if stat.S_IMODE(info.st_mode) & ~0o600 != 0:
+        issues.append(f"{label} permissions too open (expected 0600)")
+    if info.st_size > _MAX_AGY_JSON_BYTES:
         return None, [*issues, f"{label} exceeds size limit"]
     try:
-        parsed = json.loads(raw.decode("utf-8"))
-    except UnicodeDecodeError, json.JSONDecodeError, RecursionError:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError:
         return None, [*issues, f"{label} unreadable or invalid JSON"]
     if not isinstance(parsed, expected_types):
         return None, [*issues, f"{label} unreadable or invalid JSON"]
     return parsed, issues
 
 
-def _is_safe_dir(info: os.stat_result, uid: int) -> bool:
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid):
+def _is_safe_dir_stat(pinfo: os.stat_result, uid: int, *, write_mask: int = 0o022) -> bool:
+    if pinfo.st_uid not in (0, uid):
         return False
-    return stat.S_IMODE(info.st_mode) & 0o022 == 0 or (info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX))
+    return not (
+        stat.S_IMODE(pinfo.st_mode) & write_mask != 0 and not (pinfo.st_uid == 0 and pinfo.st_mode & stat.S_ISVTX)
+    )
 
 
-def _walk_safe_hops(path: Path, uid: int) -> bool:
-    cur, pending, hops = Path(path.anchor), list(path.parts[1:]), 0
-    while pending:
-        part = pending.pop(0)
-        if part in ("", "."):
-            continue
-        if part == "..":
-            cur = cur.parent
-            continue
-        nxt = cur / part
-        linfo = nxt.lstat()
-        if stat.S_ISLNK(linfo.st_mode):
-            hops += 1
-            if linfo.st_uid not in (0, uid) or hops > _MAX_SYMLINK_HOPS:
-                return False
-            link_target = nxt.readlink()
-            if link_target.is_absolute():
-                cur, pending = Path(link_target.anchor), [*link_target.parts[1:], *pending]
-            else:
-                pending = [*link_target.parts, *pending]
-            continue
-        if pending and not _is_safe_dir(linfo, uid):
-            return False
-        cur = nxt
-    return True
-
-
-def _is_safe_path(raw: str, uid: int) -> bool:
+def _is_safe_path(raw: str, uid: int, *, require_file: bool = False, write_mask: int = 0o022) -> bool:
     if "\x00" in raw or not (raw.startswith(("/", "~/")) or raw == "~"):
         return False
     path = expand_path(raw)
     if ".." in path.parts:
         return False
     try:
-        if not _walk_safe_hops(path, uid):
-            return False
         resolved = path.resolve(strict=True)
         info = resolved.stat()
-        if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
-            return False
-        if info.st_uid not in (0, uid) or stat.S_IMODE(info.st_mode) & 0o022 != 0:
-            return False
-        return all(_is_safe_dir(parent.stat(), uid) for parent in resolved.parents)
+        parents = [parent.stat() for parent in dict.fromkeys((*path.parents, *resolved.parents))]
     except OSError, ValueError:
         return False
+    if require_file:
+        if not stat.S_ISREG(info.st_mode):
+            return False
+    elif not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+        return False
+    if info.st_uid not in (0, uid) or stat.S_IMODE(info.st_mode) & write_mask != 0:
+        return False
+    return all(_is_safe_dir_stat(pinfo, uid, write_mask=write_mask) for pinfo in parents)
 
 
-def _looks_like_path(value: str) -> bool:
-    return value.startswith(("~", "/")) or "/" in value or value in {".", ".."}
+def _parse_hook_tokens(cmd: object) -> list[str] | None:
+    if isinstance(cmd, list):
+        if cmd and all(isinstance(t, str) and t and not (_FORBIDDEN_CMD_CHARS & set(t)) for t in cmd):
+            return list(cmd)
+        return None
+    if isinstance(cmd, str) and cmd.strip() and not (_FORBIDDEN_CMD_CHARS & set(cmd)):
+        try:
+            return shlex.split(cmd) or None
+        except ValueError:
+            return None
+    return None
 
 
-def _is_safe_arg(tok: str, uid: int) -> bool:
-    if tok.startswith(("-C", "-f", "-s", "-r", "-I")) and len(tok) > 2:
-        val = tok[2:]
-        return (not _looks_like_path(val) and tok[:2] == "-I") or _is_safe_path(val, uid)
+def _is_blocked_interp_flag(tok: str) -> bool:
+    return (
+        tok == "-"
+        or tok in _EVAL_FLAGS
+        or tok.startswith(("--eval=", "--print="))
+        or (tok.startswith("-") and not tok.startswith("--") and bool(set(tok[1:]) & {"c", "e", "m"}))
+    )
+
+
+def _is_safe_hook_arg(tok: str, uid: int) -> bool:
+    if tok.startswith(("http://", "https://", "@")) or tok in {".", ".."}:
+        return False
     if "=" in tok and tok.startswith("-"):
-        flag, _, val = tok.partition("=")
-        if flag in _HOOK_PATH_FLAGS:
-            return _is_safe_path(val, uid)
-        return val.startswith(("http://", "https://")) or not _looks_like_path(val) or _is_safe_path(val, uid)
-    return tok.startswith(("http://", "https://")) or not _looks_like_path(tok) or _is_safe_path(tok, uid)
-
-
-def _are_safe_args(tokens: Sequence[str], uid: int) -> bool:
-    expect_path = False
-    for tok in tokens:
-        if expect_path:
-            if not _is_safe_path(tok, uid):
-                return False
-            expect_path = False
-        elif tok in _HOOK_PATH_FLAGS:
-            expect_path = True
-        elif not _is_safe_arg(tok, uid):
-            return False
-    return not expect_path
-
-
-def _skip_safe_env_prefix(tokens: list[str], uid: int) -> int | None:
-    idx = 0
-    while idx < len(tokens) and "=" in tokens[idx]:
-        name, _, val = tokens[idx].partition("=")
-        if not _HOOK_ENV_NAME.fullmatch(name):
-            break
-        upper = name.upper()
-        if upper in _DANGEROUS_HOOK_ENV or upper.startswith(_DANGEROUS_HOOK_ENV_PREFIXES):
-            return None
-        if _looks_like_path(val) and not _is_safe_path(val, uid):
-            return None
-        idx += 1
-    return idx
-
-
-def _validate_uv_hook(tokens: list[str], uid: int) -> bool:
-    """Require isolated `uv run --no-config` with either `--script <safe-path>` or `--no-project <cmd>`."""
-    if len(tokens) < 3 or tokens[1] != "run":
-        return False
-    no_config = no_project = False
-    idx = 2
-    while idx < len(tokens) and tokens[idx].startswith("-"):
-        tok = tokens[idx]
-        if tok == "--":
-            idx += 1
-            break
-        if tok in _UV_ALLOWED_SIMPLE:
-            no_config = no_config or tok == "--no-config"
-            no_project = no_project or tok == "--no-project"
-            idx += 1
-        elif tok in {"--script", "--gui-script", "-s"}:
-            return (
-                no_config
-                and idx + 1 < len(tokens)
-                and _is_safe_path(tokens[idx + 1], uid)
-                and _are_safe_args(tokens[idx + 2 :], uid)
-            )
-        elif tok.startswith(("--script=", "--gui-script=")):
-            _, _, val = tok.partition("=")
-            return no_config and _is_safe_path(val, uid) and _are_safe_args(tokens[idx + 1 :], uid)
-        else:
-            return False
-    return no_config and no_project and idx < len(tokens) and _validate_hook_tokens(tokens[idx:], uid)
-
-
-def _validate_interpreter_args(args: Sequence[str], *, is_python: bool, uid: int) -> bool:
-    """Require interpreters to invoke an explicit safe script path; reject inline code and unknown flags."""
-    for idx, tok in enumerate(args):
-        if tok == "-":
-            return False
-        if tok.startswith("-"):
-            if tok in _INTERP_BLOCKED_LONG or tok.startswith(("--eval=", "--print=")):
-                return False
-            if tok in _HOOK_PATH_FLAGS or (not is_python and tok == "-I"):
-                return False
-            if not tok.startswith("--") and any(ch in _INTERP_BLOCKED_SHORT for ch in tok[1:]):
-                return False
-            if not is_python or len(tok) < 2 or tok.startswith("--") or not set(tok[1:]) <= _PYTHON_ZERO_ARG_FLAGS:
-                return False
-            continue
-        return _is_safe_path(tok, uid) and _are_safe_args(args[idx + 1 :], uid)
-    return False
-
-
-def _validate_hook_tokens(tokens: list[str], uid: int) -> bool:
-    idx = _skip_safe_env_prefix(tokens, uid)
-    if idx is None or idx >= len(tokens):
-        return False
-    head = tokens[idx]
-    head_name = Path(head).name
-    if head.startswith(("-", "+")) or head_name in _DISALLOWED_HOOK_BINARIES:
-        return False
-    if _looks_like_path(head) and not _is_safe_path(head, uid):
-        return False
-    if head_name == "uv":
-        return _validate_uv_hook(tokens[idx:], uid)
-    if _HOOK_INTERPRETER_RE.fullmatch(head_name):
-        return _validate_interpreter_args(tokens[idx + 1 :], is_python=head_name.startswith("python"), uid=uid)
-    return _are_safe_args(tokens[idx + 1 :], uid)
+        _, _, val = tok.partition("=")
+        return not ("/" in val or val.startswith("~") or val in {".", ".."}) or _is_safe_path(val, uid)
+    return not ("/" in tok or tok.startswith("~")) or _is_safe_path(tok, uid)
 
 
 def _is_safe_hook_command(cmd: object, uid: int) -> bool:
-    """Validate a global hook command: no shell operators, dangerous env overrides, relative paths, or writable targets."""
-    if isinstance(cmd, list):
-        if not cmd or not all(isinstance(t, str) and t for t in cmd):
-            return False
-        if any(any(ch in t for ch in _FORBIDDEN_CMD_CHARS) or any(ch in _SHELL_OP_CHARS for ch in t) for t in cmd):
-            return False
-        tokens = list(cmd)
-    elif isinstance(cmd, str) and cmd.strip() and not any(ch in cmd for ch in _FORBIDDEN_CMD_CHARS):
-        if any(ch in cmd for ch in _SHELL_OP_CHARS):
-            return False
-        try:
-            tokens = shlex.split(cmd)
-        except ValueError:
-            return False
-    else:
+    """Validate a global hook command: no shell wrappers, eval flags, relative scripts, URLs, or writable targets."""
+    tokens = _parse_hook_tokens(cmd)
+    if not tokens:
         return False
-    if not tokens or not all(tokens):
+    head = tokens[0]
+    if head.startswith(("-", "+")) or "=" in head:
         return False
-    return _validate_hook_tokens(tokens, uid)
+    explicit_head = "/" in head or head.startswith("~")
+    head_path = head if explicit_head else shutil.which(head)
+    if head_path is None or not _is_safe_path(
+        head_path, uid, require_file=True, write_mask=0o022 if explicit_head else 0o002
+    ):
+        return False
+    head_name = Path(head).name
+    if head_name in _DISALLOWED_HEADS:
+        return False
+    is_interp = bool(_INTERPRETER_RE.match(head_name))
+    seen_script = False
+    for tok in tokens[1:]:
+        if is_interp and not seen_script:
+            if _is_blocked_interp_flag(tok):
+                return False
+            if not tok.startswith("-"):
+                if not _is_safe_path(tok, uid, require_file=True):
+                    return False
+                seen_script = True
+        elif not _is_safe_hook_arg(tok, uid):
+            return False
+    return not is_interp or seen_script
 
 
 def _inspect_agy_manifest(path: Path, label: str, kind: str, *, allowed_target: Path | None) -> list[str]:
@@ -389,11 +219,13 @@ def _inspect_agy_manifest(path: Path, label: str, kind: str, *, allowed_target: 
 
 def inspect_agy_isolation(shared_skills: Path) -> list[str]:
     """Audit global Antigravity manifest and hook isolation under ~/.gemini/config."""
-    issues = _inspect_agy_manifest(expand_path(_AGY_SKILLS_JSON), "skills.json", "skills", allowed_target=shared_skills)
-    issues.extend(_inspect_agy_manifest(expand_path(_AGY_PLUGINS_JSON), "plugins.json", "plugins", allowed_target=None))
-    issues.extend(_inspect_agy_manifest(expand_path(_AGY_AGENTS_JSON), "agents.json", "agents", allowed_target=None))
-    issues.extend(_inspect_agy_manifest(expand_path(_AGY_RULES_JSON), "rules.json", "rules", allowed_target=None))
-
+    issues: list[str] = []
+    for raw_path, label, kind, allow_shared in _AGY_MANIFESTS:
+        issues.extend(
+            _inspect_agy_manifest(
+                expand_path(raw_path), label, kind, allowed_target=shared_skills if allow_shared else None
+            )
+        )
     parsed_hooks, hook_issues = _load_agy_json(expand_path(_AGY_HOOKS_JSON), "hooks.json", dict)
     issues.extend(hook_issues)
     if parsed_hooks is not None:

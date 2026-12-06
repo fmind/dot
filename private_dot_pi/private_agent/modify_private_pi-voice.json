@@ -1,8 +1,0 @@
-# chezmoi:modify-template
-{{- /* Docs: https://github.com/earendil-works/pi-voice#keeping-transcribe_file-out-of-the-context
-       Leave pi-voice.json absent until /voice-settings creates it; once initialized, keep
-       transcribe_file deferred out of baseline tool context (still reachable via codemode). */ -}}
-{{- if ne (trim .chezmoi.stdin) "" -}}
-{{- $managed := fromJson `{"transcribeFileExposure": "deferred"}` -}}
-{{- includeTemplate "config-merge.tmpl" (dict "stdin" .chezmoi.stdin "managed" $managed) -}}
-{{- end -}}

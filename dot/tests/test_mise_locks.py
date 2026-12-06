@@ -31,24 +31,23 @@ def test_mise_data_dir_honors_mise_data_dir_then_xdg_data_home(tmp_path: Path, m
     assert _mise_data_dir() == tmp_path / "custom-mise"
 
 
-def _lock(root: Path, version: str = "1.0", backend: str = "uv") -> Path:
+def _lock(root: Path, version: str = "1.0") -> Path:
     directory = root / "locks" / "example" / version
     directory.mkdir(parents=True)
-    manifest, lockfile = ("pyproject.toml", "uv.lock") if backend == "uv" else ("package.json", "aube-lock.yaml")
-    (directory / manifest).write_text("# Generated manifest\n")
+    (directory / "pyproject.toml").write_text("# Generated manifest\n")
     content = b"# Generated lock\n"
-    (directory / lockfile).write_bytes(content)
+    (directory / "uv.lock").write_bytes(content)
     digest = hashlib.sha256(content).hexdigest()
     lock = root / "mise.lock"
     lock.write_text(
         f'lockfile_version = 4\n[[tools.example]]\nversion = "{version}"\n'
-        f'{backend} = {{ path = "locks/example/{version}", digest = "sha256:{digest}" }}\n'
+        f'uv = {{ path = "locks/example/{version}", digest = "sha256:{digest}" }}\n'
     )
     return lock
 
 
 def test_capture_updates_graphs_and_retires_only_previous_references(tmp_path: Path) -> None:
-    source = _lock(tmp_path / "live", "2.0", "aube")
+    source = _lock(tmp_path / "live", "2.0")
     destination = _lock(tmp_path / "managed")
     personal = destination.parent / "locks/personal.txt"
     personal.write_text("keep")
@@ -169,7 +168,7 @@ def test_retire_removes_only_unreferenced_generated_graphs(tmp_path: Path) -> No
     (stale / "uv.lock").write_text("old")
     retired_tool = tmp_path / "locks/removed/0.1"
     retired_tool.mkdir(parents=True)
-    (retired_tool / "package.json").write_text("{}")
+    (retired_tool / "uv.lock").write_text("old")
     nested = tmp_path / "locks/mise.local/pypi-example/1.0"
     nested.mkdir(parents=True)
     (nested / "pyproject.toml").write_text("# Generated manifest\n")
@@ -225,17 +224,6 @@ def _uv_install(tool_dir: Path, name: str, lock_bytes: bytes, python_path: Path)
 def test_retire_installs_removes_superseded_graphs_and_repoints_dangling_symlinks(tmp_path: Path) -> None:
     lock = _lock(tmp_path, "1.0")
     current_bytes = (tmp_path / "locks/example/1.0/uv.lock").read_bytes()
-    aube_dir = tmp_path / "locks/npm-cli/2.0"
-    aube_dir.mkdir(parents=True)
-    aube_bytes = b"lockfileVersion: 9\n"
-    (aube_dir / "package.json").write_text("{}\n")
-    (aube_dir / "aube-lock.yaml").write_bytes(aube_bytes)
-    aube_digest = hashlib.sha256(aube_bytes).hexdigest()
-    lock.write_text(
-        lock.read_text()
-        + '[[tools."npm:cli"]]\nversion = "2.0"\n'
-        + f'aube = {{ path = "locks/npm-cli/2.0", digest = "sha256:{aube_digest}" }}\n'
-    )
 
     py_current = tmp_path / "python-3.14.9"
     py_current.write_text("binary")
@@ -260,24 +248,14 @@ def test_retire_installs_removes_superseded_graphs_and_repoints_dangling_symlink
     (uv_tool / "0.9").symlink_to("./0.9.0")
     (uv_tool / "0.8").symlink_to("./0.8.1")
 
-    aube_tool = installs / "npm-cli"
-    keep_aube = aube_tool / "2.0~aube~currenthash"
-    keep_aube.mkdir(parents=True)
-    (keep_aube / "aube-lock.yaml").write_bytes(aube_bytes)
-    stale_aube = aube_tool / "2.0~aube~oldhash"
-    stale_aube.mkdir(parents=True)
-    (stale_aube / "aube-lock.yaml").write_bytes(b"old aube\n")
-
-    assert retire_installs(lock, installs) == [stale_plain, stale_graph, stale_python, stale_aube]
+    assert retire_installs(lock, installs) == [stale_plain, stale_graph, stale_python]
     assert keep_global.is_dir()
     assert keep_project.is_dir()
     assert plain_version.is_dir()
     assert project_version.is_dir()
-    assert keep_aube.is_dir()
     assert not stale_plain.exists()
     assert not stale_graph.exists()
     assert not stale_python.exists()
-    assert not stale_aube.exists()
     assert (uv_tool / "latest").readlink() == Path("./1.0~uv~globalhash")
     assert (uv_tool / "1").readlink() == Path("./1.0~uv~globalhash")
     assert (uv_tool / "0.9").readlink() == Path("./0.9.0")

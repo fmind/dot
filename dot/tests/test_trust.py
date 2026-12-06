@@ -9,13 +9,13 @@ from fmind_dot.config import Config, PullConfig, TrustConfig
 from fmind_dot.errors import DotError
 from fmind_dot.process import CommandResult
 from fmind_dot.trust import (
+    _trust_by_harness,
     agy_installed,
     copilot_installed,
     github_owner,
     pi_installed,
     register_agy_projects,
     run_trust,
-    trust_folders,
 )
 from tests.fakes import ScriptedRunner, buf, make_state
 
@@ -37,9 +37,9 @@ def test_trust_folders_agy_pi_and_idempotency(tmp_path: Path) -> None:
     (repo / ".git").mkdir(parents=True)
     notes.mkdir()
 
-    changed = trust_folders([repo, notes], home=tmp_path)
-    assert changed == [repo, notes]
-    assert trust_folders([repo, notes], home=tmp_path) == []
+    changed = _trust_by_harness([repo, notes], home=tmp_path)
+    assert set().union(*changed.values()) == {repo, notes}
+    assert all(not s for s in _trust_by_harness([repo, notes], home=tmp_path).values())
 
     assert json.loads((tmp_path / ".gemini/antigravity-cli/settings.json").read_text())["trustedWorkspaces"] == [
         str(repo),
@@ -213,7 +213,7 @@ def test_trust_rejects_home_ancestors_symlinks_and_corrupt_json(
     pi_trust = pi_dir / "trust.json"
     pi_trust.write_text('{"/repo": "yes"}')
     with pytest.raises(DotError, match="must map paths to booleans"):
-        trust_folders([tmp_path], home=home)
+        _trust_by_harness([tmp_path], home=home)
     pi_trust.unlink()
 
     agy_dir = home / ".gemini/antigravity-cli"
@@ -221,20 +221,20 @@ def test_trust_rejects_home_ancestors_symlinks_and_corrupt_json(
     agy_settings = agy_dir / "settings.json"
     agy_settings.symlink_to(outside / "s.json")
     with pytest.raises(DotError, match="refusing symlinked trust file"):
-        trust_folders([tmp_path], home=home)
+        _trust_by_harness([tmp_path], home=home)
     agy_settings.unlink()
 
     agy_settings.write_bytes(b"\xff")
     with pytest.raises(DotError, match="not valid UTF-8"):
-        trust_folders([tmp_path], home=home)
+        _trust_by_harness([tmp_path], home=home)
 
     agy_settings.write_text("[]")
     with pytest.raises(DotError, match="must contain a JSON object"):
-        trust_folders([tmp_path], home=home)
+        _trust_by_harness([tmp_path], home=home)
 
     agy_settings.write_text('{"trustedWorkspaces": {}}')
     with pytest.raises(DotError, match="trustedWorkspaces must be a JSON array"):
-        trust_folders([tmp_path], home=home)
+        _trust_by_harness([tmp_path], home=home)
 
     # Corrupt settings.json must fail before creating Remote Control project entries.
     reg = home / ".gemini/config/projects"

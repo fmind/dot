@@ -7,6 +7,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from types import ModuleType
@@ -38,6 +39,52 @@ def load_script(name: str, path: Path) -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def run_script(
+    script: Path,
+    *args: str,
+    input_text: str | None = None,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+    timeout: int = 30,
+) -> subprocess.CompletedProcess[str]:
+    """Run a standalone skill script under `python3 -I` with bounded timeout."""
+    return subprocess.run(
+        [sys.executable, "-I", str(script), *args],
+        input=input_text,
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout,
+    )
+
+
+def write_fake_chrome(path: Path, *, png_bytes: bytes = b"png", copy_source: bool = False) -> Path:
+    """Create a fake Chromium script that enforces isolation flags and writes a screenshot."""
+    write_stmt = (
+        "Path(shot).write_text(Path(args[-1].removeprefix('file://')).read_text())"
+        if copy_source
+        else f"Path(shot).write_bytes({png_bytes!r})"
+    )
+    path.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\nfrom pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "assert '--password-store=basic' in args\n"
+        "assert '--host-resolver-rules=MAP * ^NOTFOUND' in args\n"
+        "assert '--no-proxy-server' in args\n"
+        "profile = Path(next(a.split('=', 1)[1] for a in args if a.startswith('--user-data-dir=')))\n"
+        "prefs = json.loads((profile / 'Default' / 'Preferences').read_text())\n"
+        "assert prefs['profile']['default_content_setting_values']['javascript'] == 2\n"
+        "shot = next(a.split('=', 1)[1] for a in args if a.startswith('--screenshot='))\n"
+        f"{write_stmt}\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o700)
+    return path
 
 
 def native_binary(name: str) -> Path | None:

@@ -1,0 +1,74 @@
+{
+  "target": "~/.copilot/settings.json",
+  "mode": "0600",
+  "format": "jsonc",
+  "defaults": {
+    "autoTier": "intelligence",
+    "banner": "never",
+    "contextTier": "default",
+    "effortLevel": "high",
+    "fusionTier": "high",
+    "keepAlive": "busy",
+    "model": "auto",
+    "planEffortLevel": "high"
+  },
+  "managed": {
+    "askUser": true,
+    "autoUpdate": false,
+    "commandHistoryMaxSize": 500,
+    "connectors": false,
+    "contextManagementTools": true,
+    "continueOnAutoMode": true,
+    "copyOnCodeBlockClick": true,
+    "customAgents": {
+      "defaultLocalOnly": true
+    },
+    "defaultMode": "autopilot",
+    "defaultPermissionMode": "allow-all",
+    "dynamicRetrieval": {
+      "skills": true
+    },
+    "editorMode": "vim",
+    "enabledPlugins": {
+      "computer-use": false
+    },
+    "experimental": true,
+    "footer": {
+      "showCiStatus": true,
+      "showContextWindow": true,
+      "showModelEffort": true,
+      "showQuota": true,
+      "showSandbox": true,
+      "showSchedules": true
+    },
+    "ide": {
+      "autoConnect": false
+    },
+    "includeCoAuthoredBy": false,
+    "memory": false,
+    "mergeStrategy": "rebase",
+    "notifications": true,
+    "pinnedPrompts": true,
+    "remoteExport": false,
+    "remoteSessions": false,
+    "respectGitignore": true,
+    "scrollbar": false,
+    "sessionDirectoryTool": true,
+    "showToolDurations": true,
+    "sidebar": {
+      "enabled": false
+    },
+    "stayInAutopilot": true,
+    "storeTokenPlaintext": false,
+    "subagents": {
+      "contextManagementTools": true
+    },
+    "tabs": {
+      "enabled": false
+    },
+    "terminalNotifications": true,
+    "theme": "default",
+    "toolSearch": true,
+    "worktreeBaseRef": "head"
+  }
+}

@@ -15,66 +15,82 @@ from dot_tasks import ROOT
 from dot_tasks.mise_locks import bundle, capture
 from fmind_dot.process import deferred_launch_interrupts, sigterm_as_keyboard_interrupt, terminate_process
 
-_CHECKSUM_PREFIXES = ("sha256:", "sha512:", "blake3:")
-
-
-def _validate_tool_entry(
-    name: str, settings: object, entries: list[dict[str, object]], *, py: object, platforms: Sequence[str]
-) -> list[str]:
-    if not entries or any(not e.get("version") for e in entries):
-        return [f"{name}: missing locked version"]
-    findings: list[str] = []
-    if name.startswith(("npm:", "pypi:")):
-        if name.startswith("pypi:") and isinstance(py, str):
-            if not isinstance(settings, dict) or settings.get("python") != py:
-                findings.append(f"{name}: missing python = {py!r}")
-            elif any(
-                (opts := e.get("options")) is None or not isinstance(opts, dict) or opts.get("python") != py
-                for e in entries
-            ):
-                findings.append(f"{name}: lock options missing python = {py!r}")
-        if any(not {"aube", "uv"}.intersection(e) for e in entries):
-            findings.append(f"{name}: missing dependency graph")
-        return findings
-    allowed_os = settings.get("os") if isinstance(settings, dict) else None
-    for plat in platforms:
-        if allowed_os and plat.split("-")[0] not in allowed_os:
-            continue
-        artifacts = [a for e in entries if isinstance(a := e.get(f"platforms.{plat}"), dict)]
-        if not any(a.get("url") for a in artifacts):
-            findings.append(f"{name} {plat}: missing locked download")
-        if not any(str(a.get("checksum", "")).startswith(_CHECKSUM_PREFIXES) for a in artifacts):
-            findings.append(f"{name} {plat}: checksum missing")
-    return findings
-
 
 def _orphan_graph_dirs(configuration: Path, referenced: set[Path]) -> list[str]:
     locks = configuration / "locks"
     if locks.is_symlink() or not locks.is_dir():
         return []
-    orphans: list[str] = []
-    for path in sorted(locks.rglob("*")):
-        if path.is_symlink() or not path.is_dir():
-            continue
-        if any(entry.is_file() or entry.is_symlink() for entry in path.iterdir()):
-            rel = path.relative_to(configuration)
-            if rel not in referenced:
-                orphans.append(rel.as_posix())
-    return orphans
+    return [
+        path.relative_to(configuration).as_posix()
+        for path in sorted(locks.rglob("*"))
+        if not path.is_symlink()
+        and path.is_dir()
+        and any(entry.is_file() or entry.is_symlink() for entry in path.iterdir())
+        and path.relative_to(configuration) not in referenced
+    ]
+
+
+def _mise_env(cfg: Path, ws: Path) -> dict[str, str]:
+    return dict(os.environ) | {
+        "MISE_CONFIG_DIR": str(cfg),
+        "MISE_GLOBAL_CONFIG_FILE": str(cfg / "config.toml"),
+        "MISE_STATE_DIR": str(ws / "state-mise"),
+        "MISE_SYSTEM_CONFIG_DIR": str(ws / "system-mise"),
+        "MISE_SYSTEM_CONFIG_FILE": str(ws / "system-mise/config.toml"),
+        "MISE_TRUSTED_CONFIG_PATHS": str(ws),
+        "MISE_LOCKED": "0",
+    }
+
+
+def _platform_entries(entries: Sequence[Mapping[str, object]]) -> dict[str, Mapping[str, object]]:
+    platforms: dict[str, Mapping[str, object]] = {}
+    for entry in entries:
+        for key, value in entry.items():
+            if key.startswith("platforms.") and isinstance(value, Mapping):
+                platforms[key.removeprefix("platforms.")] = value
+        if isinstance(nested := entry.get("platforms"), Mapping):
+            platforms.update({k: v for k, v in nested.items() if isinstance(v, Mapping)})
+    return platforms
+
+
+def _missing_platform_checksums(
+    entries: Sequence[Mapping[str, object]], settings: object, lockfile_platforms: object
+) -> list[str]:
+    if not isinstance(lockfile_platforms, list) or not lockfile_platforms:
+        return []
+    os_filter = settings.get("os") if isinstance(settings, dict) else None
+    expected = [p for p in lockfile_platforms if not os_filter or any(p.startswith(f"{o}-") for o in os_filter)]
+    plats = _platform_entries(entries)
+    return [
+        p
+        for p in expected
+        if not isinstance(pdata := plats.get(p), Mapping) or not str(pdata.get("checksum", "")).startswith("sha256:")
+    ]
 
 
 def validate(configuration: Path, config_name: str = "config.toml", *, check_orphan_graphs: bool = True) -> None:
-    """Reject an incomplete, orphaned, or unverifiable lock before it replaces the portable baseline."""
+    """Enforce repo-specific lock invariants (pypi python pin, platform sha256 checksums, orphan keys/graphs)."""
     config = tomllib.loads((configuration / config_name).read_text(encoding="utf-8"))
     lock = tomllib.loads((configuration / "mise.lock").read_text(encoding="utf-8"))
-    py, platforms = config["tools"].get("python"), config["settings"]["lockfile_platforms"]
-    declared = config["tools"]
-    locked_tools = lock.get("tools", {})
-    findings = [
-        f
-        for name, settings in declared.items()
-        for f in _validate_tool_entry(name, settings, locked_tools.get(name, []), py=py, platforms=platforms)
-    ]
+    py = config["tools"].get("python")
+    lockfile_platforms = config.get("settings", {}).get("lockfile_platforms", [])
+    declared, locked_tools = config["tools"], lock.get("tools", {})
+    findings: list[str] = []
+    for name, settings in declared.items():
+        entries = locked_tools.get(name, [])
+        if not entries or any(not e.get("version") for e in entries):
+            findings.append(f"{name}: missing locked version")
+            continue
+        if name.startswith("pypi:"):
+            if isinstance(py, str):
+                if not isinstance(settings, dict) or settings.get("python") != py:
+                    findings.append(f"{name}: missing python = {py!r}")
+                elif any(not isinstance(opts := e.get("options"), dict) or opts.get("python") != py for e in entries):
+                    findings.append(f"{name}: lock options missing python = {py!r}")
+            if any("uv" not in e for e in entries):
+                findings.append(f"{name}: missing dependency graph")
+        elif missing_ck := _missing_platform_checksums(entries, settings, lockfile_platforms):
+            findings.append(f"{name}: missing sha256 checksum for {', '.join(missing_ck)}")
     findings.extend(
         f"{name}: orphan tool in mise.lock (not declared in {config_name})"
         for name in sorted(set(locked_tools) - set(declared))
@@ -128,17 +144,10 @@ def refresh(root: Path, *, bump: bool = False, tools: Sequence[str] = ()) -> Non
             (target := cfg / rel).parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
         (cfg / "config.toml").write_bytes((source / "config.toml").read_bytes())
-        env = dict(os.environ) | {
-            "MISE_CONFIG_DIR": str(cfg),
-            "MISE_GLOBAL_CONFIG_FILE": str(cfg / "config.toml"),
-            "MISE_STATE_DIR": str(ws / "state-mise"),
-            "MISE_SYSTEM_CONFIG_DIR": str(ws / "system-mise"),
-            "MISE_SYSTEM_CONFIG_FILE": str(ws / "system-mise/config.toml"),
-            "MISE_TRUSTED_CONFIG_PATHS": str(ws),
-            "MISE_LOCKED": "0",
-        }
+        env = _mise_env(cfg, ws)
         cmd = ["mise", "lock", "--global", "--yes", *(["--bump"] if bump or tools else []), *tools]
         _run_lock(cmd, cwd=ws, env=env, timeout=1800)
+        _run_lock(["mise", "lock", "--global", "--check"], cwd=ws, env=env, timeout=120)
         validate(cfg, check_orphan_graphs=False)
         capture(cfg / "mise.lock", source / "mise.lock")
 

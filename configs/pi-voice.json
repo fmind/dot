@@ -1,0 +1,8 @@
+{
+  "target": "~/.pi/agent/pi-voice.json",
+  "mode": "0600",
+  "only_if_exists": true,
+  "managed": {
+    "transcribeFileExposure": "deferred"
+  }
+}

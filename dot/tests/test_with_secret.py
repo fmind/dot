@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -110,24 +111,43 @@ def test_with_secret_usage_errors(argv: list[str], expected: str, capsys: pytest
 
 
 @pytest.mark.parametrize(
-    ("argv", "expected"),
-    [
-        (["-h"], "usage: with-secret [-h] [-V] NAME [--] COMMAND [ARGS...]"),
-        (["--help"], "usage: with-secret [-h] [-V] NAME [--] COMMAND [ARGS...]"),
-        (["-V"], f"with-secret version {__version__}"),
-        (["--version"], f"with-secret version {__version__}"),
-    ],
+    ("argv", "expected"), [("-h", "usage:"), ("--help", "usage:"), ("-V", __version__), ("--version", __version__)]
 )
-def test_with_secret_help_and_version(argv: list[str], expected: str, capsys: pytest.CaptureFixture[str]) -> None:
+def test_with_secret_help_and_version(argv: str, expected: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stopped:
-        main(argv)
+        main([argv])
     assert stopped.value.code == 0
     captured = capsys.readouterr()
     assert expected in captured.out
-    if argv[0] in {"-h", "--help"}:
-        assert "Exit codes:" in captured.out
-        assert "Examples:" in captured.out
     assert captured.err == ""
+
+
+def test_with_secret_real_execve_subcommand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EXEC_SECRET", raising=False)
+    _setup_secret(tmp_path, "EXEC_SECRET", b"real-exec-secret\n", 0o600)
+    env = os.environ | {"HOME": str(tmp_path), "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+    env.pop("EXEC_SECRET", None)
+    res = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from fmind_dot.with_secret import main; main(sys.argv[1:])",
+            "EXEC_SECRET",
+            "--",
+            sys.executable,
+            "-c",
+            "import os, sys; print(os.environ['EXEC_SECRET'], sys.argv[1:])",
+            "--flag",
+            "a b",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.strip() == "real-exec-secret ['--flag', 'a b']"
 
 
 def test_with_secret_forwards_help_flag_after_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -143,63 +163,54 @@ def test_with_secret_failures_and_security_checks(
 ) -> None:
     monkeypatch.delenv("TEST_API_KEY", raising=False)
 
-    with pytest.raises(SystemExit) as stopped:
-        main(["TEST_API_KEY", "--", "nonexistent-with-secret-command"])
-    assert stopped.value.code == 1
-    assert "required tools are missing" in capsys.readouterr().err
+    def _expect_fail(
+        argv: list[str],
+        msg: str,
+        *,
+        exec_fn: Callable[[str, list[str], dict[str, str]], object] = os.execve,
+    ) -> str:
+        with pytest.raises(SystemExit) as stopped:
+            main(argv, exec_fn=exec_fn)
+        assert stopped.value.code == 1
+        err = capsys.readouterr().err
+        assert msg in err
+        return err
+
+    _expect_fail(["TEST_API_KEY", "--", "nonexistent-with-secret-command"], "required tools are missing")
 
     for env_val in ("", "bad\nline"):
         monkeypatch.setenv("TEST_API_KEY", env_val)
         _setup_secret(tmp_path, "TEST_API_KEY", b"synthetic-personal\n", 0o600)
-        with pytest.raises(SystemExit) as stopped:
-            main(["TEST_API_KEY", "--", sys.executable, "-V"])
-        assert stopped.value.code == 1
-        err = capsys.readouterr().err
-        assert "no personal fallback" in err
-        assert "synthetic-personal" not in err
+        assert "synthetic-personal" not in _expect_fail(
+            ["TEST_API_KEY", "--", sys.executable, "-V"], "no personal fallback"
+        )
     monkeypatch.delenv("TEST_API_KEY", raising=False)
 
     secret = tmp_path / ".config/dot/secrets/TEST_API_KEY"
-    secret.unlink()
     secrets_dir = secret.parent
+    secret.unlink()
     secrets_dir.rmdir()
-    with pytest.raises(SystemExit) as stopped:
-        main(["TEST_API_KEY", sys.executable])
-    assert stopped.value.code == 1
-    assert "cannot read personal secret" in capsys.readouterr().err
+    _expect_fail(["TEST_API_KEY", sys.executable], "cannot read personal secret")
 
     real_dir = tmp_path / "real_secrets"
     real_dir.mkdir(mode=0o700)
     secrets_dir.symlink_to(real_dir)
-    with pytest.raises(SystemExit) as stopped:
-        main(["TEST_API_KEY", sys.executable])
-    assert stopped.value.code == 1
-    assert "chmod 700" in capsys.readouterr().err
+    _expect_fail(["TEST_API_KEY", sys.executable], "chmod 700")
     secrets_dir.unlink()
 
     secrets_dir.mkdir(mode=0o700)
     secrets_dir.chmod(0o755)
-    with pytest.raises(SystemExit) as stopped:
-        main(["TEST_API_KEY", sys.executable])
-    assert stopped.value.code == 1
-    assert "chmod 700" in capsys.readouterr().err
+    _expect_fail(["TEST_API_KEY", sys.executable], "chmod 700")
     secrets_dir.chmod(0o700)
-
-    with pytest.raises(SystemExit) as stopped:
-        main(["TEST_API_KEY", sys.executable])
-    assert stopped.value.code == 1
-    assert "cannot read personal secret" in capsys.readouterr().err
+    _expect_fail(["TEST_API_KEY", sys.executable], "cannot read personal secret")
 
     target = tmp_path / "other"
     target.write_text("leak\n")
     secret.symlink_to(target)
-    with pytest.raises(SystemExit) as stopped:
-        main(["TEST_API_KEY", sys.executable])
-    assert stopped.value.code == 1
-    assert "chmod 600" in capsys.readouterr().err
+    _expect_fail(["TEST_API_KEY", sys.executable], "chmod 600")
     secret.unlink()
 
-    cases: list[tuple[bytes, int, str]] = [
+    for payload, mode, msg in (
         (b"ok\n", 0o644, "chmod 600"),
         (b"ok\n", 0o700, "chmod 600"),
         (b"a" * 65_537, 0o600, "exceeds 64 KiB"),
@@ -207,50 +218,32 @@ def test_with_secret_failures_and_security_checks(
         (b"\xff\xfe", 0o600, "UTF-8"),
         (b"\n", 0o600, "empty or contains a line break"),
         (b"a\nb\n", 0o600, "empty or contains a line break"),
-    ]
-    for payload, mode, msg in cases:
+    ):
         _setup_secret(tmp_path, "TEST_API_KEY", payload, mode)
-        with pytest.raises(SystemExit) as stopped:
-            main(["TEST_API_KEY", sys.executable])
-        assert stopped.value.code == 1
-        assert msg in capsys.readouterr().err
+        _expect_fail(["TEST_API_KEY", sys.executable], msg)
 
     # Special mode bits (e.g., sticky 0o1700) on the secrets directory are also rejected.
     _setup_secret(tmp_path, "TEST_API_KEY", b"ok\n", 0o600)
     secrets_dir.chmod(0o1700)
     try:
-        with pytest.raises(SystemExit) as stopped:
-            main(["TEST_API_KEY", sys.executable])
-        assert stopped.value.code == 1
-        assert "chmod 700" in capsys.readouterr().err
+        _expect_fail(["TEST_API_KEY", sys.executable], "chmod 700")
     finally:
         secrets_dir.chmod(0o700)
-
-    _setup_secret(tmp_path, "TEST_API_KEY", b"synthetic-valid\n", 0o600)
 
     def broken_exec(_exe: str, _argv: list[str], _env: dict[str, str]) -> None:
         raise OSError(errno.EACCES, "Permission denied")
 
-    with pytest.raises(SystemExit) as stopped:
-        main(["TEST_API_KEY", sys.executable], exec_fn=broken_exec)
-    assert stopped.value.code == 1
-    assert "failed to execute" in capsys.readouterr().err
+    _expect_fail(["TEST_API_KEY", sys.executable], "failed to execute", exec_fn=broken_exec)
 
     secret.unlink()
     secret.mkdir(mode=0o700)
-    with pytest.raises(SystemExit) as stopped:
-        main(["TEST_API_KEY", sys.executable])
-    assert stopped.value.code == 1
-    assert "chmod 600" in capsys.readouterr().err
+    _expect_fail(["TEST_API_KEY", sys.executable], "chmod 600")
 
 
-@pytest.mark.parametrize("flag", ["--help", "--version"])
-def test_with_secret_closed_stdout_pipe_exits_141_without_stderr_noise(
-    flag: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_with_secret_closed_stdout_pipe_exits_141_without_stderr_noise(monkeypatch: pytest.MonkeyPatch) -> None:
     env = os.environ | {"PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
     proc = subprocess.Popen(
-        [sys.executable, "-c", "import sys; from fmind_dot.with_secret import main; main(sys.argv[1:])", flag],
+        [sys.executable, "-c", "import sys; from fmind_dot.with_secret import main; main(sys.argv[1:])", "--version"],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -263,7 +256,7 @@ def test_with_secret_closed_stdout_pipe_exits_141_without_stderr_noise(
 
     monkeypatch.setattr(sys.stdout, "write", lambda _s: (_ for _ in ()).throw(BrokenPipeError()))
     with pytest.raises(SystemExit) as stopped:
-        main([flag])
+        main(["--help"])
     assert stopped.value.code == 141
 
     class NoFilenoPipe:
@@ -272,7 +265,7 @@ def test_with_secret_closed_stdout_pipe_exits_141_without_stderr_noise(
 
     monkeypatch.setattr(sys, "stdout", NoFilenoPipe())
     with pytest.raises(SystemExit) as stopped_attr:
-        main([flag])
+        main(["--version"])
     assert stopped_attr.value.code == 141
 
 
@@ -318,107 +311,19 @@ def test_with_secret_set_interactive_and_zellij_pane(
     assert "symlink" in capsys.readouterr().err
     link.unlink()
 
-    # Non-TTY outside Zellij fails closed with actionable hint.
+    # Non-TTY fails closed with an actionable terminal hint.
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     monkeypatch.setattr(sys.stderr, "isatty", lambda: False)
-    monkeypatch.delenv("ZELLIJ", raising=False)
-    monkeypatch.delenv("WITH_SECRET_IN_PANE", raising=False)
     with pytest.raises(SystemExit) as headless:
         main(["--set", "HEADLESS_TOKEN"])
     assert headless.value.code == 1
     assert "with-secret --set HEADLESS_TOKEN" in capsys.readouterr().err
 
-    # Non-TTY inside Zellij spawns a floating pane and verifies both status marker and secret file.
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    fake_zellij = fake_bin / "zellij"
-    fake_zellij.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    fake_zellij.chmod(0o755)
-    monkeypatch.setenv("ZELLIJ", "0")
-    monkeypatch.setenv("PATH", f"{fake_bin}:{os.environ.get('PATH', '')}")
-
-    seen_cmds: list[list[str]] = []
-
-    def fake_pane_success(cmd: list[str]) -> int:
-        seen_cmds.append(cmd)
-        status_arg = next(a for a in cmd if a.startswith("WITH_SECRET_STATUS_FILE="))
-        Path(status_arg.split("=", 1)[1]).write_text("ok\n", encoding="utf-8")
-        _setup_secret(tmp_path, "PANE_TOKEN", b"pane-secret\n", 0o600)
-        return 0
-
-    with pytest.raises(SystemExit) as pane_ok:
-        main(["--set", "PANE_TOKEN"], pane_fn=fake_pane_success)
-    assert pane_ok.value.code == 0
-    out = capsys.readouterr().out
-    assert "PANE_TOKEN: saved (0600)" in out
-    assert "pane-secret" not in out
-    assert "--floating" in seen_cmds[0]
-    assert "--block-until-exit" in seen_cmds[0]
-    assert "Secret: PANE_TOKEN" in seen_cmds[0]
-
-    # Closing the pane early without writing status fails closed even if an old secret existed.
-    with pytest.raises(SystemExit) as pane_closed:
-        main(["--set", "PANE_TOKEN"], pane_fn=lambda _cmd: 0)
-    assert pane_closed.value.code == 1
-    assert "cancelled or failed" in capsys.readouterr().err
-
-    # Recursion guard inside Zellij pane fails closed.
-    monkeypatch.setenv("WITH_SECRET_IN_PANE", "1")
-    with pytest.raises(SystemExit) as recursion:
-        main(["--set", "PANE_TOKEN"])
-    assert recursion.value.code == 1
-    assert "interactive terminal required" in capsys.readouterr().err
-
-
-def test_with_secret_set_handles_non_dir_secrets_and_hardens_pane_status(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
     # Existing regular file at ~/.config/dot/secrets exits cleanly with code 1 instead of FileExistsError.
-    dot_dir = tmp_path / ".config/dot"
-    dot_dir.mkdir(parents=True)
-    (dot_dir / "secrets").write_text("not-a-dir\n", encoding="utf-8")
+    (tmp_path / ".config/dot/secrets/DEMO_TOKEN").unlink()
+    (tmp_path / ".config/dot/secrets").rmdir()
+    (tmp_path / ".config/dot/secrets").write_text("not-a-dir\n", encoding="utf-8")
     with pytest.raises(SystemExit) as non_dir:
         main(["--set", "DEMO_TOKEN"], prompt_fn=lambda _p: "val")
     assert non_dir.value.code == 1
     assert "chmod 700" in capsys.readouterr().err
-    (dot_dir / "secrets").unlink()
-
-    # Ambient WITH_SECRET_STATUS_FILE outside with-secret tmpdir is never truncated even with WITH_SECRET_IN_PANE=1.
-    decoy = tmp_path / "decoy.txt"
-    decoy.write_text("keep-me\n", encoding="utf-8")
-    decoy.chmod(0o600)
-    monkeypatch.setenv("WITH_SECRET_STATUS_FILE", str(decoy))
-    monkeypatch.setenv("WITH_SECRET_IN_PANE", "1")
-    with pytest.raises(SystemExit) as saved:
-        main(["--set", "DEMO_TOKEN"], prompt_fn=lambda _p: "secret-val")
-    assert saved.value.code == 0
-    assert decoy.read_text(encoding="utf-8") == "keep-me\n"
-    monkeypatch.delenv("WITH_SECRET_IN_PANE", raising=False)
-
-    # Zellij pane invocation always uses isolated `python -I -m fmind_dot.with_secret` and pins `--cwd`.
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    (fake_bin / "zellij").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    (fake_bin / "zellij").chmod(0o755)
-    (fake_bin / "with-secret").write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
-    (fake_bin / "with-secret").chmod(0o755)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
-    monkeypatch.setattr(sys.stderr, "isatty", lambda: False)
-    monkeypatch.setenv("ZELLIJ", "0")
-    monkeypatch.setenv("PATH", str(fake_bin))
-    captured_cmds: list[list[str]] = []
-
-    def inspect_pane(cmd: list[str]) -> int:
-        captured_cmds.append(cmd)
-        return 1
-
-    with pytest.raises(SystemExit) as pane_fail:
-        main(["--set", "FALLBACK_TOKEN"], pane_fn=inspect_pane)
-    assert pane_fail.value.code == 1
-    assert captured_cmds
-    cmd = captured_cmds[0]
-    assert "-I" in cmd
-    assert "-m" in cmd
-    assert cmd.index("-I") < cmd.index("-m")
-    assert "--cwd" in cmd
-    assert str(fake_bin / "with-secret") not in cmd

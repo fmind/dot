@@ -14,37 +14,32 @@ from tests.fakes import ScriptedRunner, make_state
 
 def test_run_completion_check_install_pruning_and_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(completions_module, "COMPLETION_TOOLS", ("dot", "uv", "missing"))
+    monkeypatch.setattr(completions_module, "COMPLETION_TOOLS", frozenset({"dot", "bat", "missing"}))
     comp_dir = tmp_path / ".config/fish/completions"
     comp_dir.mkdir(parents=True)
     (comp_dir / "stale.fish").write_text("# stale", encoding="utf-8")
 
-    runner = ScriptedRunner(
-        {"uv", "fish"},
-        run=lambda *_a: CommandResult("complete -c uv\n", "", 0),
-    )
+    runner = ScriptedRunner({"bat", "fish"}, run=lambda *_a: CommandResult("complete -c bat\n", "", 0))
     run_completion(make_state(runner), check_only=True)
     assert (comp_dir / "stale.fish").exists()
 
     run_completion(make_state(runner))
     assert (comp_dir / "dot.fish").is_file()
-    assert (comp_dir / "uv.fish").is_file()
+    assert (comp_dir / "bat.fish").is_file()
     assert not (comp_dir / "stale.fish").exists()
 
     bad = ScriptedRunner(
-        {"uv", "fish"},
+        {"bat", "fish"},
         run=lambda cmd, *_a: CommandResult("", "syntax", 1) if cmd[0] == "fish" else CommandResult("bad", "", 0),
     )
     with pytest.raises(DotError, match="completion generation failed"):
         run_completion(make_state(bad), check_only=True)
 
 
-def test_completion_packages_env_mise_shims_and_cli_main(
+def test_completion_packages_env_and_cli_main(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    mise_bin = tmp_path / "mise"
-    mise_bin.write_text("#!/bin/sh\n", encoding="utf-8")
     lsd_dir = tmp_path / "pkgs/lsd"
     (lsd_dir / "completions").mkdir(parents=True)
     (lsd_dir / "completions/lsd.fish").write_text("complete -c lsd\n", encoding="utf-8")
@@ -54,66 +49,55 @@ def test_completion_packages_env_mise_shims_and_cli_main(
     ya_dir.mkdir(parents=True)
     (ya_dir / "ya.fish").write_bytes(b"\xff\xfe")
 
-    class ShimRunner(ScriptedRunner):
-        def which(self, command: str) -> Path | None:
-            if command in {"mise", "rg", "fd", "bat"}:
-                return mise_bin
-            return super().which(command)
-
-    exact = {
-        ("mise", "which", "rg"): CommandResult("", "rg is not currently active", 1),
-        ("mise", "which", "fd"): CommandResult("", "unexpected", 1),
-        ("mise", "which", "bat"): CommandResult("/opt/bat\n", "", 0),
-        ("mise", "where", "--", "lsd"): CommandResult(f"{lsd_dir}\n", "", 0),
-        ("mise", "where", "--", "zoxide"): CommandResult("relative/path\n", "", 0),
-        ("mise", "where", "--", "yazi"): CommandResult(f"{yazi_dir}\n", "", 0),
-        ("mise", "where", "--", "ya"): CommandResult(f"{ya_dir}\n", "", 0),
-    }
-
     def handle_run(cmd: list[str], *_a: object) -> CommandResult:
-        if (hit := exact.get(tuple(cmd))) is not None:
-            return hit
-        if cmd[0] == "uv":
+        if cmd == ["mise", "ls", "--current", "--json"]:
+            return CommandResult(
+                json.dumps(
+                    {
+                        "lsd": [{"active": True, "installed": True, "install_path": str(lsd_dir)}],
+                        "yazi": [{"active": True, "installed": True, "install_path": str(yazi_dir)}],
+                        "ya": [{"active": True, "installed": True, "install_path": str(ya_dir)}],
+                    }
+                ),
+                "",
+                0,
+            )
+        if cmd == ["mise", "bin-paths"]:
+            return CommandResult("", "", 0)
+        if cmd[0] == "ty":
             return CommandResult("   \n", "", 0)
-        if cmd[0] == "gh":
+        if cmd[0] == "yq":
             return CommandResult("", "err", 1)
         return CommandResult("complete -c tool\n", "", 0)
 
     monkeypatch.setattr(
         completions_module,
         "COMPLETION_TOOLS",
-        ("rg", "fd", "bat", "lsd", "zoxide", "yazi", "ya", "hf", "git-lfs", "uv", "gh", "lazygit"),
+        frozenset({"bat", "lsd", "yazi", "ya", "hf", "ty", "yq", "lazygit"}),
     )
-    monkeypatch.setitem(completions_module._COMPLETION_PACKAGES, "ya", "ya")
-    runner = ShimRunner(
-        {"fish", "env", "lsd", "zoxide", "yazi", "ya", "hf", "git-lfs", "uv", "gh", "lazygit"}, run=handle_run
+    monkeypatch.setitem(completions_module._COMPLETION_PACKAGES, "ya", "ya")  # noqa: SLF001
+    runner = ScriptedRunner(
+        {"mise", "fish", "env", "bat", "lsd", "yazi", "ya", "hf", "ty", "yq", "lazygit"}, run=handle_run
     )
     with pytest.raises(DotError) as exc_info:
         run_completion(make_state(runner), check_only=True)
     message = str(exc_info.value)
-    assert "rg:" not in message
-    assert "failed to resolve mise completion executable for fd" in message
-    assert "bat:" not in message
     assert ["bat", "--completion", "fish"] in runner.calls
     assert ["lazygit", "completion", "fish"] in runner.calls
-    assert "lazygit" in completions_module._PLAIN_COMPLETIONS
-    assert "lazygit" not in completions_module._COMPLETION_COMMANDS
-    assert completions_module._COMPLETION_COMMANDS["decision"] == ("decision", "--completion", "fish")
-    assert "lsd:" not in message
     assert ["env", "_HF_COMPLETE=fish_source", "hf"] in runner.calls
+    assert "bat:" not in message
+    assert "lsd:" not in message
     assert "hf:" not in message
-    assert "invalid completion package directory for zoxide" in message
     assert "expected one bundled Fish completion for yazi, found 0" in message
     assert "bundled Fish completion for ya is not UTF-8" in message
-    assert "completion generator for git-lfs is not installed: git" in message
-    assert "failed to generate completions for uv: empty output" in message
-    assert "failed to generate completions for gh" in message
+    assert "failed to generate completions for ty: empty output" in message
+    assert "failed to generate completions for yq" in message
 
-    monkeypatch.setattr(completions_module, "COMPLETION_TOOLS", ("uv",))
+    monkeypatch.setattr(completions_module, "COMPLETION_TOOLS", frozenset({"bat"}))
     monkeypatch.setattr(
         completions_module,
         "State",
-        lambda: make_state(ScriptedRunner({"uv", "fish"}, run=lambda *_a: CommandResult("complete -c uv\n", "", 0))),
+        lambda: make_state(ScriptedRunner({"bat", "fish"}, run=lambda *_a: CommandResult("complete -c bat\n", "", 0))),
     )
     assert completions_module.main(["--check"]) == 0
 
@@ -122,8 +106,8 @@ def test_completion_packages_env_mise_shims_and_cli_main(
         "State",
         lambda: make_state(
             ScriptedRunner(
-                {"uv", "fish"},
-                run=lambda cmd, *_a: CommandResult("", "err", 1) if cmd[0] == "uv" else CommandResult("", "", 0),
+                {"bat", "fish"},
+                run=lambda cmd, *_a: CommandResult("", "err", 1) if cmd[0] == "bat" else CommandResult("", "", 0),
             )
         ),
     )
@@ -139,55 +123,45 @@ def test_completions_batched_mise_context(tmp_path: Path, monkeypatch: pytest.Mo
     mise_bin.chmod(0o755)
     active_bin = tmp_path / "mise-bins"
     active_bin.mkdir()
-    for tool in ("zoxide", "rg", "uv"):
+    for tool in ("lsd", "rg", "bat"):
         p = active_bin / tool
         p.write_text("#!/bin/sh\n", encoding="utf-8")
         p.chmod(0o755)
-    zoxide_dir = tmp_path / "pkgs/zoxide"
-    (zoxide_dir / "completions").mkdir(parents=True)
-    (zoxide_dir / "completions/zoxide.fish").write_text("complete -c zoxide\n", encoding="utf-8")
+    lsd_dir = tmp_path / "pkgs/lsd"
+    (lsd_dir / "completions").mkdir(parents=True)
+    (lsd_dir / "completions/lsd.fish").write_text("complete -c lsd\n", encoding="utf-8")
 
     class BatchRunner(ScriptedRunner):
         def which(self, command: str) -> Path | None:
-            if command in {"mise", "zoxide", "rg", "uv", "fd"}:
+            if command in {"mise", "lsd", "rg", "bat", "fd"}:
                 return mise_bin
             return super().which(command)
 
     def handle_run(cmd: list[str], *_a: object) -> CommandResult:
         if cmd == ["mise", "ls", "--current", "--json"]:
             return CommandResult(
-                json.dumps(
-                    {
-                        "zoxide": [{"active": True, "installed": True, "install_path": str(zoxide_dir)}],
-                        "lsd": [{"active": False, "installed": True, "install_path": "/bad"}],
-                    }
-                ),
+                json.dumps({"lsd": [{"active": True, "installed": True, "install_path": str(lsd_dir)}]}),
                 "",
                 0,
             )
         if cmd == ["mise", "bin-paths"]:
             return CommandResult(f"{active_bin}\n", "", 0)
-        if cmd[:2] == ["mise", "which"] or cmd[:2] == ["mise", "where"]:
+        if cmd[:2] in (["mise", "which"], ["mise", "where"]):
             raise AssertionError(f"unexpected unbatched mise call: {cmd}")
         return CommandResult("complete -c tool\n", "", 0)
 
-    monkeypatch.setattr(completions_module, "COMPLETION_TOOLS", ("zoxide", "rg", "uv", "fd"))
+    monkeypatch.setattr(completions_module, "COMPLETION_TOOLS", frozenset({"lsd", "rg", "bat", "fd"}))
     runner = BatchRunner({"fish"}, run=handle_run)
     run_completion(make_state(runner))
     comp_dir = tmp_path / ".config/fish/completions"
-    assert (comp_dir / "zoxide.fish").is_file()
+    assert (comp_dir / "lsd.fish").is_file()
     assert (comp_dir / "rg.fish").is_file()
-    assert (comp_dir / "uv.fish").is_file()
+    assert (comp_dir / "bat.fish").is_file()
     assert not (comp_dir / "fd.fish").exists()
-    uv_env = runner.envs[("uv", "generate-shell-completion", "fish")]
-    assert uv_env is not None
-    assert uv_env["PATH"].startswith(str(active_bin))
-    fish_env = runner.envs[("fish", "--no-config", "--no-execute")]
-    assert fish_env is not None
-    assert fish_env["PATH"].startswith(str(active_bin))
+    assert (runner.envs[("bat", "--completion", "fish")] or {})["PATH"].startswith(str(active_bin))
+    assert (runner.envs[("fish", "--no-config", "--no-execute")] or {})["PATH"].startswith(str(active_bin))
 
-    # _parse_install_paths handles malformed JSON, non-dict payloads, and inactive entries cleanly
-    parse_paths = completions_module._parse_install_paths
+    parse_paths = completions_module._parse_install_paths  # noqa: SLF001
     assert parse_paths("{not-json") == {}
     assert parse_paths("[]") == {}
     assert parse_paths(

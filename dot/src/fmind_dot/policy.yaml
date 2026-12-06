@@ -130,24 +130,6 @@ workspace:
     - https://mail.google.com/
     - https://www.googleapis.com/auth/cloud-platform
     - https://www.googleapis.com/auth/gmail.settings.sharing
-  api_names:
-    - calendar-json
-    - chat
-    - cloudsupport
-    - docs
-    - drive
-    - driveactivity
-    - forms
-    - gmail
-    - keep
-    - meet
-    - people
-    - pubsub
-    - script
-    - sheets
-    - slides
-    - tasks
-    - workspaceevents
 
 gcp:
   adc_scope_suffixes:

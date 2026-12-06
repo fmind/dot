@@ -8,7 +8,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
@@ -17,9 +16,9 @@ from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
-from urllib.parse import urlsplit
 
 from fmind_dot.errors import CommandTimeoutError, DotError
+from fmind_dot.reporting import is_tty
 
 __all__ = [
     "CommandResult",
@@ -32,7 +31,6 @@ __all__ = [
 ]
 
 _TERMINATION_GRACE_SECONDS = 2.0
-_MAX_STREAM_STDERR_BYTES = 65_536
 _CREDENTIAL_URL = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@")
 _PREFIXED_TOKEN = re.compile(
     r"(?:\b(?:gh[opsur]_|github_pat_|glpat-|sk-|xai-|pypi-|hf_|npm_)[A-Za-z0-9_+/=-]{20,}"
@@ -46,8 +44,6 @@ _TOKEN_SEGMENT = re.compile(
     r"(?<![^/])(?=[A-Za-z0-9_+=-]*[A-Z])(?=[A-Za-z0-9_+=-]*[a-z])(?=[A-Za-z0-9_+=-]*[0-9])"
     r"[A-Za-z0-9_+=-]{20,}(?=/|[:.,;)]*$)"
 )
-_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-_URL_TRAILING_PUNCT = ".,;:!?"
 
 
 @dataclass(frozen=True)
@@ -185,53 +181,6 @@ def terminate_process(process: subprocess.Popen[Any], *, group: bool = True, clo
                     process.kill()
 
 
-def _is_safe_https_url(url: str) -> bool:
-    if any(ch.isspace() or ord(ch) <= 0x1F or ord(ch) == 0x7F for ch in url):
-        return False
-    try:
-        parsed = urlsplit(url)
-    except ValueError:
-        return False
-    return parsed.scheme == "https" and bool(parsed.hostname) and parsed.username is None and parsed.password is None
-
-
-def _open_browser(url: str) -> None:
-    if not _is_safe_https_url(url) or os.environ.get("SSH_TTY") or os.environ.get("SSH_CONNECTION"):
-        return
-    if sys.platform == "darwin":
-        opener = "/usr/bin/open"
-        if not Path(opener).exists():
-            return
-    else:
-        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-            return
-        opener = shutil.which("xdg-open")
-        if not opener:
-            return
-    with suppress(OSError):
-        # Fixed system opener (/usr/bin/open or PATH-resolved xdg-open) + validated HTTPS URL, shell=False.
-        subprocess.Popen(  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
-            [opener, url],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-
-
-def _forward_stderr(stream: IO[str], target: IO[str], open_url: re.Pattern[str], *, open_browser: bool) -> None:
-    opened = False
-    with stream:
-        for line in stream:
-            target.write(line)
-            target.flush()
-            if not open_browser or opened:
-                continue
-            if match := open_url.search(_ANSI_ESCAPE_RE.sub("", line)):
-                opened = True
-                _open_browser(match.group(0).rstrip(_URL_TRAILING_PUNCT))
-
-
 class Runner:
     """Run external tools with timeout and process-group cleanup."""
 
@@ -319,124 +268,6 @@ class Runner:
             raise DotError(f"command failed ({process.returncode}): {args[0]}")
         return CommandResult(stdout=stdout, stderr=stderr, returncode=process.returncode)
 
-    def _spawn_stream(
-        self,
-        args: Sequence[str],
-        *,
-        cwd: Path | None,
-        env: Mapping[str, str] | None,
-        stdin_arg: Any,
-        stderr_file: IO[bytes],
-    ) -> subprocess.Popen[bytes]:
-        with deferred_launch_interrupts():
-            # Argv-only streaming wrapper (shell=False) for caller-built command lists.
-            process = subprocess.Popen(  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
-                list(args),
-                cwd=cwd,
-                env={**os.environ, **env} if env else None,
-                stdin=stdin_arg,
-                stdout=subprocess.PIPE,
-                stderr=stderr_file,
-                start_new_session=True,
-            )
-            with self._process_lock:
-                self._processes.add(process)
-        return process
-
-    def _consume_stream[T](
-        self,
-        process: subprocess.Popen[bytes],
-        args: Sequence[str],
-        consumer: Callable[[IO[bytes]], T],
-        timeout: float | None,
-    ) -> T:
-        timeout_lock = threading.Lock()
-        state = {"finished": False, "timed_out": False}
-        deadline = time.monotonic() + timeout if timeout is not None else None
-        timer: threading.Timer | None = None
-
-        def _expire() -> None:
-            with timeout_lock:
-                if state["finished"] or process.returncode is not None:
-                    return
-                state["timed_out"] = True
-                terminate_process(process, close_streams=False)
-
-        if timeout is not None:
-            timer = threading.Timer(timeout, _expire)
-            timer.daemon = True
-            timer.start()
-        try:
-            if process.stdout is None:
-                raise DotError(f"missing stdout pipe: {args[0]}")
-            try:
-                value = consumer(process.stdout)
-            finally:
-                with suppress(OSError):
-                    process.stdout.close()
-            remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
-            process.wait(timeout=remaining)
-            with timeout_lock:
-                state["finished"] = True
-                did_timeout = state["timed_out"]
-            if did_timeout:
-                raise CommandTimeoutError(f"command timed out: {args[0]}")
-            return value
-        except subprocess.TimeoutExpired as error:
-            with timeout_lock:
-                state["finished"] = True
-            terminate_process(process)
-            raise CommandTimeoutError(f"command timed out: {args[0]}") from error
-        except BaseException as error:
-            with timeout_lock:
-                state["finished"] = True
-                did_timeout = state["timed_out"]
-            terminate_process(process)
-            if did_timeout and not isinstance(error, (KeyboardInterrupt, SystemExit)):
-                raise CommandTimeoutError(f"command timed out: {args[0]}") from error
-            raise
-        finally:
-            if timer is not None:
-                timer.cancel()
-
-    def stream_bytes[T](
-        self,
-        args: Sequence[str],
-        consumer: Callable[[IO[bytes]], T],
-        *,
-        cwd: Path | None = None,
-        input_bytes: bytes | None = None,
-        env: Mapping[str, str] | None = None,
-        timeout: float | None = None,
-    ) -> tuple[T, bytes, int]:
-        """Run a command with binary stdout streamed to consumer, using temp files to avoid stdin/stderr pipe deadlocks."""
-        if not args:
-            raise DotError("cannot run an empty command")
-        if self._cancelled.is_set():
-            raise DotError("operation cancelled")
-        process: subprocess.Popen[bytes] | None = None
-        with ExitStack() as stack:
-            stdin_arg: Any = subprocess.DEVNULL
-            if input_bytes is not None:
-                stdin_file = stack.enter_context(tempfile.TemporaryFile())
-                stdin_file.write(input_bytes)
-                stdin_file.seek(0)
-                stdin_arg = stdin_file
-            stderr_file = stack.enter_context(tempfile.TemporaryFile())
-            try:
-                process = self._spawn_stream(args, cwd=cwd, env=env, stdin_arg=stdin_arg, stderr_file=stderr_file)
-                if self._cancelled.is_set():
-                    terminate_process(process)
-                    raise DotError("operation cancelled")
-                value = self._consume_stream(process, args, consumer, timeout)
-            finally:
-                if process is not None:
-                    with self._process_done:
-                        self._processes.discard(process)
-                        self._process_done.notify_all()
-            stderr_file.seek(0)
-            return value, stderr_file.read(_MAX_STREAM_STDERR_BYTES), process.returncode
-
     def interactive(
         self,
         args: Sequence[str],
@@ -446,18 +277,14 @@ class Runner:
         stdout: IO[str] | None = None,
         stderr: IO[str] | None = None,
         env: Mapping[str, str] | None = None,
-        open_url: re.Pattern[str] | None = None,
     ) -> int:
         if not args:
             raise DotError("cannot run an empty command")
-        detached = True
-        for stream, default in ((stdin, sys.stdin), (stdout, sys.stdout), (stderr, sys.stderr)):
-            with suppress(AttributeError, OSError, ValueError):
-                if (stream if stream is not None else default).isatty():
-                    detached = False
-                    break
-        err_target = stderr if stderr is not None else sys.stderr
-        for stream in (stdout if stdout is not None else sys.stdout, err_target):
+        detached = not any(
+            is_tty(stream if stream is not None else default)
+            for stream, default in ((stdin, sys.stdin), (stdout, sys.stdout), (stderr, sys.stderr))
+        )
+        for stream in (stdout if stdout is not None else sys.stdout, stderr if stderr is not None else sys.stderr):
             with suppress(AttributeError, OSError, ValueError):
                 stream.flush()
         with nullcontext([False]) if detached else _deferred_interrupts() as interrupted:
@@ -471,14 +298,12 @@ class Runner:
                         env={**os.environ, **env} if env else None,
                         stdin=stdin,
                         stdout=stdout,
-                        stderr=subprocess.PIPE if open_url is not None else stderr,
+                        stderr=stderr,
                         text=True,
                         encoding="utf-8",
                         errors="replace",
                         process_group=0 if detached else None,
                     )
-                if open_url is not None and process.stderr is not None:
-                    _forward_stderr(process.stderr, err_target, open_url, open_browser=not detached)
                 code = process.wait()
             except BaseException:
                 if process is not None:

@@ -1,0 +1,17 @@
+{
+  "target": "~/.copilot/hooks/fmind-dot-guard.json",
+  "mode": "0600",
+  "managed": {
+    "version": 1,
+    "hooks": {
+      "preToolUse": [
+        {
+          "type": "command",
+          "bash": "${python3} -I -S ${sh:~/.gemini/antigravity-cli/guard.py} copilot",
+          "matcher": "bash|powershell|shell|view|read|read_file|create|edit|write|write_file|str_replace_editor|apply_patch|grep|glob|rg|search",
+          "timeoutSec": 15
+        }
+      ]
+    }
+  }
+}

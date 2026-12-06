@@ -1,0 +1,10 @@
+{
+  "target": "~/.docker/config.json",
+  "mode": "0600",
+  "os": "darwin",
+  "managed": {
+    "cliPluginsExtraDirs": [
+      "${path:~/.local/share/mise/shims}"
+    ]
+  }
+}

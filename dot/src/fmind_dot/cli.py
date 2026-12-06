@@ -30,28 +30,6 @@ _LOGIN_EPILOG = (
 )
 
 
-class _VersionAction(argparse.Action):
-    """Resolve package metadata only when -V/--version is requested."""
-
-    def __init__(self, option_strings: Sequence[str], dest: str = argparse.SUPPRESS, **kwargs: Any) -> None:
-        super().__init__(option_strings=option_strings, dest=dest, default=argparse.SUPPRESS, nargs=0, **kwargs)
-
-    def __call__(
-        self,
-        parser: argparse.ArgumentParser,
-        namespace: argparse.Namespace,
-        values: str | Sequence[Any] | None,
-        option_string: str | None = None,
-    ) -> None:
-        del namespace, values, option_string
-        from fmind_dot import __version__
-
-        formatter = parser._get_formatter()  # noqa: SLF001 - mirrors argparse._VersionAction
-        formatter.add_text(f"dot version {__version__}")
-        parser._print_message(formatter.format_help(), sys.stdout)  # noqa: SLF001 - mirrors argparse._VersionAction
-        parser.exit()
-
-
 def _lazy(module: str, attr: str) -> Handler:
     """Defer command-module imports until that command executes."""
 
@@ -73,17 +51,16 @@ def _add_login_options(parser: Parser, prefix: str = "") -> None:
 
 
 def _register_audit(commands: Parser) -> None:
-    desc = "Audit repositories (or workspace folders) for agent-layer smells, complexity metrics, duplicates, and governance drift"
+    desc = "Audit repositories (or workspace folders) for agent-layer duplicates, workflow sprawl, and governance drift"
     epilog = (
-        "Read-only. --json emits dot.audit/v2. Reads audit settings from dot.yaml; --profile overrides the active profile. "
-        "Smells (size, density, boilerplate, workflow count) warn without failing --check; broken files and duplicate names fail. "
+        "Read-only. --json emits dot.audit/v3. Reads audit.profile from dot.yaml; --profile overrides per run. "
+        "Smells (AGENTS.md size, boilerplate, workflow count) warn without failing --check; broken files and duplicate names fail. "
         "Exit 0 on pass/warn; 1 on invalid path/config or with --check on any fail finding; 2 on conflicting flags.\n\n"
-        "Examples: dot audit · dot audit ~/fmind --metrics · dot audit --profile generic --check --json"
+        "Examples: dot audit · dot audit ~/fmind · dot audit --profile generic --check --json"
     )
     a = commands.command("audit", desc, _lazy("audit", "_audit"), config=True, epilog=epilog)
     a.add_argument("paths", nargs="*", type=Path, help="Repositories or workspace folders to audit [default: .]")
     a.add_argument("--check", action="store_true", help="Exit 1 if any repository has a fail finding")
-    a.add_argument("--metrics", action="store_true", help="Include per-repo complexity metrics and large-file hotspots")
     a.add_argument(
         "--profile",
         choices=("fmind", "generic"),
@@ -151,7 +128,7 @@ def _register_login(commands: Parser) -> None:
     summaries = {
         "gcp": "Ensure Google Cloud and ADC both have usable credentials",
         "github": "Ensure GitHub OAuth authentication and requested scopes",
-        "workspace": "Authenticate Workspace OAuth and configure project APIs/OAuth when needed",
+        "workspace": "Authenticate Google Workspace OAuth with configured scopes",
     }
     provider_handler = _lazy("auth", "_login_provider")
     for provider, summary in summaries.items():
@@ -164,11 +141,6 @@ def _register_login(commands: Parser) -> None:
         if ep:
             h = "Also request this one-off scope; repeat for several"
             cmd.add_argument("--grant", action="append", default=[], metavar="SCOPE", help=h)
-        if provider == "workspace":
-            h = "Google Cloud project ID for API/OAuth setup [env: GWS_PROJECT]"
-            cmd.add_argument("-p", "--project", default=None, metavar="ID", help=h)
-            s = "Enable Workspace APIs and reconcile OAuth client configuration on the target project"
-            cmd.add_argument("-s", "--setup", action="store_true", help=s)
 
 
 def _register_privacy(commands: Parser) -> None:
@@ -217,6 +189,23 @@ def _register_status(commands: Parser) -> None:
     s.add_argument("-f", "--fetch", action="store_true", help="Fetch remotes first so ahead/behind are current")
 
 
+def _register_sync(commands: Parser) -> None:
+    desc = "Merge declarative JSON/JSONC specs from configs/ into host-shared configuration files"
+    epilog = (
+        "Read-only with --diff or --check; otherwise atomically updates drifted targets while preserving host state. "
+        "--json emits dot.sync/v1. Exit 0 when clean or applied; 1 on invalid config or when --check detects drift; "
+        "2 on conflicting flags.\n\n"
+        "Examples: dot sync · dot sync --diff · dot sync --check --json"
+    )
+    s = commands.command("sync", desc, _lazy("sync", "_sync"), config=False, epilog=epilog)
+    src_help = "Chezmoi source directory containing configs/ [default: $CHEZMOI_SOURCE_DIR or ~/.local/share/chezmoi]"
+    s.add_argument("--source", type=Path, metavar="PATH", help=src_help)
+    s.add_argument("--diff", action="store_true", help="Show unified diffs for pending changes without writing")
+    s.add_argument("--check", action="store_true", help="Exit 1 if any managed configuration file would change")
+    add_json(s)
+    add_quiet(s)
+
+
 def _register_trust(commands: Parser) -> None:
     t = commands.command(
         "trust",
@@ -245,7 +234,11 @@ def build_parser() -> Parser:
         default=os.environ.get("DOT_CONFIG_PATH") or None,
         help="Path to the configuration file [env: DOT_CONFIG_PATH]",
     )
-    root.add_argument("-V", "--version", action=_VersionAction, help="Print the version and exit")
+    from fmind_dot import __version__
+
+    root.add_argument(
+        "-V", "--version", action="version", version=f"dot version {__version__}", help="Print the version and exit"
+    )
     add_no_color(root)
     root.set_defaults(handler=root.show_help, needs_config=False, parser=root)
     _register_audit(root)
@@ -255,6 +248,7 @@ def build_parser() -> Parser:
     _register_privacy(root)
     _register_pull(root)
     _register_status(root)
+    _register_sync(root)
     _register_trust(root)
     return root
 

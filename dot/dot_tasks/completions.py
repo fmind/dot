@@ -1,4 +1,4 @@
-"""Generate and validate Fish completion scripts for installed CLI tools."""
+"""Generate and validate Fish completion scripts for CLI tools not built into Fish."""
 
 from __future__ import annotations
 
@@ -23,61 +23,27 @@ _COMPLETION_TIMEOUT_SECONDS = 60.0
 _PROBE_CONCURRENCY = 8
 COMPLETIONS_PATH = "~/.config/fish/completions"
 
-_PLAIN_COMPLETIONS = (
-    "agentsview",
-    "betterleaks",
-    "chezmoi",
-    "copilot",
-    "databricks",
-    "dot",
-    "genie",
-    "lazygit",
-    "mise",
-    "trivy",
-    "vhs",
-)
-_COMPLETION_PACKAGES: dict[str, str] = {"lsd": "lsd", "ya": "yazi", "yazi": "yazi", "zoxide": "zoxide"}
+# Fish 4.9.3 ships built-in lazy completions for chezmoi, delta, gh, git-lfs, mise, ruff, starship, typst, uv, uvx, zellij;
+# zoxide init fish registers its own completions.
+_PLAIN_COMPLETIONS = ("agentsview", "betterleaks", "copilot", "databricks", "dot", "genie", "lazygit", "trivy", "vhs")
+_COMPLETION_PACKAGES: dict[str, str] = {"lsd": "lsd", "ya": "yazi", "yazi": "yazi"}
 _COMPLETION_ENV: dict[str, str] = {"hf": "_HF_COMPLETE=fish_source"}
 _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (
-    {t: (t, "completions", "fish") for t in ("ast-grep", "doggo", "dprint", "starship", "typst")}
-    | {t: (t, "generate-shell-completion", "fish") for t in ("ruff", "ty", "uv")}
+    {t: (t, "completions", "fish") for t in ("ast-grep", "doggo", "dprint")}
     | {t: (t, "--generate", "complete-fish") for t in ("rg", "xh")}
     | {
         "atuin": ("atuin", "gen-completions", "--shell", "fish"),
         "bat": ("bat", "--completion", "fish"),
-        "decision": ("decision", "--completion", "fish"),
-        "delta": ("delta", "--generate-completion", "fish"),
         "fd": ("fd", "--gen-completions", "fish"),
-        "gh": ("gh", "completion", "-s", "fish"),
-        "git-lfs": ("git", "lfs", "completion", "fish"),
         "tree-sitter": ("tree-sitter", "complete", "--shell", "fish"),
+        "ty": ("ty", "generate-shell-completion", "fish"),
         "usage": ("usage", "--completions", "fish"),
-        "uvx": ("uvx", "--generate-shell-completion", "fish"),
         "yq": ("yq", "shell-completion", "fish"),
-        "zellij": ("zellij", "setup", "--generate-completion", "fish"),
     }
 )
 COMPLETION_TOOLS: frozenset[str] = (
     frozenset(_PLAIN_COMPLETIONS) | _COMPLETION_PACKAGES.keys() | _COMPLETION_ENV.keys() | _COMPLETION_COMMANDS.keys()
 )
-
-
-def _write_validated_fish(
-    state: State, path: Path, content: str, mode: int, *, env: Mapping[str, str] | None = None
-) -> None:
-    if not content.strip():
-        raise DotError(f"generated Fish script is empty: {path.name}")
-    require_tools(state, [["fish"]])
-    try:
-        state.runner.run(
-            ["fish", "--no-config", "--no-execute"], input_text=content, env=env, timeout=_COMPLETION_TIMEOUT_SECONDS
-        )
-    except (DotError, OSError) as error:
-        raise DotError(f"generated Fish script failed syntax validation: {path.name}") from error
-    try:
-        write_atomic_file(path, content.encode("utf-8"), mode=mode)
-    except OSError as error:
-        raise DotError(f"failed to publish Fish script: {path.name}") from error
 
 
 def _parse_install_paths(raw: str) -> dict[str, Path]:
@@ -130,14 +96,8 @@ def _completion_available(state: State, tool: str, *, mise_bin_path: str | None 
     if (executable := state.runner.which(tool)) is None:
         return False
     mise = state.runner.which("mise")
-    if tool != "mise" and mise is not None and executable.resolve() == mise.resolve():
-        if mise_bin_path is not None:
-            return shutil.which(tool, path=mise_bin_path) is not None
-        result = state.runner.run(["mise", "which", tool], timeout=_COMPLETION_TIMEOUT_SECONDS, check=False)
-        if result.returncode:
-            if "not currently active" in result.stderr or "No version is set" in result.stderr:
-                return False
-            raise DotError(f"failed to resolve mise completion executable for {tool}")
+    if mise is not None and executable.resolve() == mise.resolve() and mise_bin_path is not None:
+        return shutil.which(tool, path=mise_bin_path) is not None
     return True
 
 
@@ -155,15 +115,8 @@ def _generate_completion(
     if not _completion_available(state, tool, mise_bin_path=mise_bin_path):
         raise FileNotFoundError(tool)
     if package := _COMPLETION_PACKAGES.get(tool):
-        if install_paths and (pkg_root := install_paths.get(package)) is not None:
-            root_path = pkg_root
-        else:
-            require_tools(state, [["mise"]])
-            root = state.runner.run(
-                ["mise", "where", "--", package], timeout=_COMPLETION_TIMEOUT_SECONDS
-            ).stdout.strip()
-            root_path = Path(root) if root else Path()
-        if not root_path.is_absolute() or not root_path.is_dir():
+        root_path = (install_paths or {}).get(package)
+        if root_path is None or not root_path.is_absolute() or not root_path.is_dir():
             raise DotError(f"mise returned an invalid completion package directory for {tool}")
         if len(matches := list(root_path.rglob(f"{tool}.fish"))) != 1:
             raise DotError(f"expected one bundled Fish completion for {tool}, found {len(matches)}")
@@ -189,13 +142,20 @@ def _generate_completion(
     return result.stdout
 
 
-def _prune_fish(directory: Path, pattern: str, keep: set[str] | frozenset[str], failures: list[str]) -> None:
-    for path in sorted(directory.glob(pattern)):
-        if path.name not in keep and not path.is_symlink() and path.is_file():
-            try:
-                path.unlink()
-            except OSError as error:
-                failures.append(f"{path.name}: {error}")
+def _write_validated_fish(state: State, path: Path, content: str, *, env: Mapping[str, str] | None = None) -> None:
+    if not content.strip():
+        raise DotError(f"generated Fish script is empty: {path.name}")
+    require_tools(state, [["fish"]])
+    try:
+        state.runner.run(
+            ["fish", "--no-config", "--no-execute"], input_text=content, env=env, timeout=_COMPLETION_TIMEOUT_SECONDS
+        )
+    except (DotError, OSError) as error:
+        raise DotError(f"generated Fish script failed syntax validation: {path.name}") from error
+    try:
+        write_atomic_file(path, content.encode("utf-8"), mode=0o644)
+    except OSError as error:
+        raise DotError(f"failed to publish Fish script: {path.name}") from error
 
 
 def _run_completion(state: State, directory: Path) -> list[str]:
@@ -204,7 +164,13 @@ def _run_completion(state: State, directory: Path) -> list[str]:
     except OSError as error:
         raise DotError("failed to create completions directory") from error
     failures: list[str] = []
-    _prune_fish(directory, "*.fish", {f"{t}.fish" for t in COMPLETION_TOOLS}, failures)
+    keep = {f"{t}.fish" for t in COMPLETION_TOOLS}
+    for path in sorted(directory.glob("*.fish")):
+        if path.name not in keep and not path.is_symlink() and path.is_file():
+            try:
+                path.unlink()
+            except OSError as error:
+                failures.append(f"{path.name}: {error}")
     install_paths, mise_bin_path = _mise_context(state)
     run_env = (
         {"PATH": f"{mise_bin_path}{os.pathsep}{os.environ.get('PATH', '')}".rstrip(os.pathsep)}
@@ -220,14 +186,9 @@ def _run_completion(state: State, directory: Path) -> list[str]:
         def complete(tool: str) -> tuple[str, str | None]:
             try:
                 script = _generate_completion(
-                    state,
-                    tool,
-                    workdir,
-                    install_paths=install_paths,
-                    mise_bin_path=mise_bin_path,
-                    run_env=run_env,
+                    state, tool, workdir, install_paths=install_paths, mise_bin_path=mise_bin_path, run_env=run_env
                 )
-                _write_validated_fish(state, directory / f"{tool}.fish", script, 0o644, env=run_env)
+                _write_validated_fish(state, directory / f"{tool}.fish", script, env=run_env)
                 return f"  ✓ Generated completions for {tool}", None
             except FileNotFoundError:
                 return f"  ○ {tool} is not installed or active, skipping", None

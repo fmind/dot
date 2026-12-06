@@ -34,14 +34,17 @@ GLOBAL_AGENTS_WARN_TOKENS = 2_200
 # Hard P1 ceiling sits 200t above `dot audit`'s advisory target (AUDIT_AGENTS_WARN_TOKENS = 1,000t).
 LOCAL_AGENTS_WARN_TOKENS = AUDIT_AGENTS_WARN_TOKENS + 200
 SUBAGENT_TOKEN_LIMIT = 2_000
-DUPLICATE_GUIDANCE = (
-    "Hosts resolve duplicate skill names differently (scope precedence, both listed, or an arbitrary winner). "
-    "Rename one skill or remove a copy so each name is unique across global and local scopes."
-)
-DUPLICATE_SUBAGENT_GUIDANCE = (
-    "Hosts resolve duplicate subagent names differently (scope precedence, both listed, or an arbitrary winner). "
-    "Rename one subagent or remove a copy so each name is unique across global and local scopes."
-)
+
+
+def _dup_guidance(kind: str) -> str:
+    return (
+        f"Hosts resolve duplicate {kind} names differently (scope precedence, both listed, or an arbitrary winner). "
+        f"Rename one {kind} or remove a copy so each name is unique across global and local scopes."
+    )
+
+
+DUPLICATE_GUIDANCE = _dup_guidance("skill")
+DUPLICATE_SUBAGENT_GUIDANCE = _dup_guidance("subagent")
 _QUIET_JSON_KEYS = ("schema", "passed", "budgets", "subagent_budgets", "duplicates", "duplicate_subagents")
 
 
@@ -252,24 +255,23 @@ def _print_report(out: IO[str], report: dict[str, Any], *, details: bool, no_col
 
 
 def _write_check_errors(err: IO[str], report: dict[str, Any]) -> None:
-    for scope, b in report["budgets"].items():
-        if not b["passed"]:
-            err.write(
-                f"{scope.capitalize()} context budget exceeded: {b['estimated_tokens']:,} >= "
-                f"{b['limit_exclusive']:,} estimated tokens; trim AGENTS.md or skill descriptions.\n"
-            )
-    for scope, b in report["subagent_budgets"].items():
-        if not b["passed"]:
-            err.write(
-                f"{scope.capitalize()} subagent budget exceeded: {b['estimated_tokens']:,} >= "
-                f"{b['limit_exclusive']:,} estimated tokens; trim subagent descriptions.\n"
-            )
-    if report["duplicates"]:
-        names = ", ".join(i["name"] for i in report["duplicates"])
-        err.write(f"Duplicate skill names: {names}. {DUPLICATE_GUIDANCE}\n")
-    if report["duplicate_subagents"]:
-        names = ", ".join(i["name"] for i in report["duplicate_subagents"])
-        err.write(f"Duplicate subagent names: {names}. {DUPLICATE_SUBAGENT_GUIDANCE}\n")
+    for key, label, hint in (
+        ("budgets", "context", "AGENTS.md or skill descriptions"),
+        ("subagent_budgets", "subagent", "subagent descriptions"),
+    ):
+        for scope, b in report[key].items():
+            if not b["passed"]:
+                err.write(
+                    f"{scope.capitalize()} {label} budget exceeded: {b['estimated_tokens']:,} >= "
+                    f"{b['limit_exclusive']:,} estimated tokens; trim {hint}.\n"
+                )
+    for key, label, guidance in (
+        ("duplicates", "skill", DUPLICATE_GUIDANCE),
+        ("duplicate_subagents", "subagent", DUPLICATE_SUBAGENT_GUIDANCE),
+    ):
+        if report[key]:
+            names = ", ".join(i["name"] for i in report[key])
+            err.write(f"Duplicate {label} names: {names}. {guidance}\n")
 
 
 def _write_pass_line(out: IO[str], report: dict[str, Any], *, quiet: bool, no_color: bool) -> None:

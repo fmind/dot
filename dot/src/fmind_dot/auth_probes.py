@@ -6,7 +6,7 @@ import json
 import os
 import stat
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from pathlib import Path, PurePath
 from typing import Any
 
@@ -63,38 +63,25 @@ def unknown_provider(provider: str) -> DotError:
     )
 
 
-def workspace_token_valid(status: object) -> bool | None:
-    """Return whether parsed `gws auth status` JSON reports a valid token."""
-    if not isinstance(status, dict):
-        return None
-    if status.get("auth_method") == "none" or status.get("token_valid") is False:
-        return False
-    return True if status.get("token_valid") is True else None
-
-
-def norm_google(scopes: Iterable[str]) -> set[str]:
-    """Normalize Google OAuth short alias names and URLs to canonical identifiers."""
-    return {expand_google_scope(s) for s in scopes}
-
-
 def workspace_granted(state: State) -> set[str] | None:
     """Return granted Google Workspace OAuth scopes or None when logged out."""
     status = probe_json(state, WORKSPACE_STATUS)
-    if workspace_token_valid(status) is False:
+    if not isinstance(status, dict):
+        raise unknown_provider("workspace")
+    if status.get("auth_method") == "none" or status.get("token_valid") is False:
         return None
-    scopes = status.get("scopes") if workspace_token_valid(status) and isinstance(status, dict) else None
+    scopes = status.get("scopes") if status.get("token_valid") is True else None
     if not isinstance(scopes, list) or not all(isinstance(s, str) for s in scopes):
         raise unknown_provider("workspace")
-    return norm_google(scopes)
+    return {expand_google_scope(s) for s in scopes}
 
 
 def workspace_ready(state: State, grants: Sequence[str] = ()) -> bool:
     """Return True when Workspace auth holds all configured plus requested scopes and no forbidden scopes."""
     granted = workspace_granted(state)
+    requested = {expand_google_scope(s) for s in (*state.config.auth.workspace.scopes, *grants)}
     return (
-        granted is not None
-        and not ({s.lower() for s in granted} & WORKSPACE_FORBIDDEN_SCOPES)
-        and norm_google([*state.config.auth.workspace.scopes, *grants]) <= granted
+        granted is not None and not ({s.lower() for s in granted} & WORKSPACE_FORBIDDEN_SCOPES) and requested <= granted
     )
 
 

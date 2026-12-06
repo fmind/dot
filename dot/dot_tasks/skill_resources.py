@@ -1,4 +1,4 @@
-"""Resource reachability, script portability, UTF-8 safety, and prose checks for skill packages."""
+"""Resource reachability, sibling bytecode hygiene, and UTF-8 safety for skill packages."""
 
 from __future__ import annotations
 
@@ -11,21 +11,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from markdown_it import MarkdownIt
-
-import fmind_dot.context_discovery as cd
-from fmind_dot.audit_metrics import long_bullets
-from fmind_dot.config import AUDIT_BULLET_WARN_CHARS, AUDIT_BULLET_WARN_WORDS, AUDIT_SKILL_WARN_TOKENS
-
-MAX_BULLET_WORDS = AUDIT_BULLET_WARN_WORDS
-MAX_BULLET_CHARS = AUDIT_BULLET_WARN_CHARS
-MAX_MARKDOWN_TOKENS = AUDIT_SKILL_WARN_TOKENS
 RESOURCE_DIRECTORIES = {"assets", "references", "scripts", "templates"}
-MARKDOWN = MarkdownIt("commonmark")
 
 _SUPAGENT_REF = re.compile(r"\bfmind-review-[a-z0-9-]+\b")
 _TASK_GUIDES_HEADING = re.compile(r"^## Task guides\b", re.MULTILINE)
-_SCRIPT_MIN_PY = (3, 10)
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_INLINE_CODE_RE = re.compile(r"(`+)(?!`).*?\1")
+_MD_LINK_RE = re.compile(r"!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))")
+_MD_REF_DEF_RE = re.compile(r"^\s{0,3}\[([^\]\n]+)\]:\s*(?:<([^>\n]+)>|([^\s]+))")
 
 
 def relative_posix(root: Path, path: Path) -> str:
@@ -54,20 +47,27 @@ def read_utf8(path: Path, rel: str, verb: str = "cannot read") -> tuple[str | No
     return text, [f"{rel}: {kind} U+{ord(ch):04X}"]
 
 
-def token_warnings(rel: str, text: str) -> list[str]:
-    if (tokens := cd.estimated_tokens(len(text))) > MAX_MARKDOWN_TOKENS:
-        return [f"{rel}: has {tokens} estimated tokens (target <= {MAX_MARKDOWN_TOKENS})"]
-    return []
-
-
 def document_targets(content: str) -> tuple[str, ...]:
-    return tuple(
-        val
-        for token in MARKDOWN.parse(content)
-        for cand in (token, *(token.children or ()))
-        if (attr := "href" if cand.type == "link_open" else "src" if cand.type == "image" else "")
-        and isinstance(val := cand.attrGet(attr), str)
-    )
+    """Extract inline and reference-style Markdown link/image targets outside fenced and inline code."""
+    targets: list[str] = []
+    fence: tuple[str, int] | None = None
+    for line in content.splitlines():
+        if m := _FENCE_RE.match(line):
+            marker = m.group(1)
+            if fence is None:
+                fence = (marker[0], len(marker))
+                continue
+            if marker[0] == fence[0] and len(marker) >= fence[1] and not line[m.end() :].strip():
+                fence = None
+                continue
+        if fence is not None:
+            continue
+        if ref := _MD_REF_DEF_RE.match(line):
+            targets.append(ref.group(2) or ref.group(3))
+            continue
+        cleaned = _INLINE_CODE_RE.sub("", line)
+        targets.extend(lm.group(1) or lm.group(2) for lm in _MD_LINK_RE.finditer(cleaned))
+    return tuple(targets)
 
 
 def _reachable_resources(
@@ -100,57 +100,50 @@ def _reachable_resources(
     return reached
 
 
-def _script_findings(rel: str, path: Path, text: str) -> list[str]:
-    """Enforce Python 3.10+ portability and bytecode hygiene on bundled stdlib scripts."""
-    findings: list[str] = []
-    try:
-        tree = ast.parse(text, filename=rel, feature_version=_SCRIPT_MIN_PY)
-    except SyntaxError as error:
-        return [f"{rel}: requires Python >3.10 syntax (line {error.lineno}): {error.msg}"]
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            fn = node.func
-            name = fn.attr if isinstance(fn, ast.Attribute) else fn.id if isinstance(fn, ast.Name) else ""
-            if name == "ArgumentParser" and any(kw.arg == "suggest_on_error" for kw in node.keywords):
-                findings.append(
-                    f"{rel}: avoid ArgumentParser(suggest_on_error=True) directly; guard via hasattr(parser, 'suggest_on_error') for Python 3.10+ portability"
-                )
+def _script_bytecode_findings(rel: str, path: Path, text: str) -> list[str]:
+    """Ensure scripts importing sibling modules set sys.dont_write_bytecode = True first."""
     siblings = {p.stem for p in path.parent.glob("*.py") if p != path and p.stem != "__init__"}
     if not siblings:
-        return findings
-    sibling_import_lines = [
+        return []
+    try:
+        tree = ast.parse(text, filename=rel)
+    except SyntaxError as error:
+        return [f"{rel}: syntax error (line {error.lineno}): {error.msg}"]
+    sibling_lines = [
         node.lineno
         for node in ast.walk(tree)
-        if (isinstance(node, ast.Import) and any(alias.name.split(".", 1)[0] in siblings for alias in node.names))
+        if (isinstance(node, ast.Import) and any(a.name.split(".", 1)[0] in siblings for a in node.names))
         or (isinstance(node, ast.ImportFrom) and node.module and node.module.split(".", 1)[0] in siblings)
     ]
-    sibling_import_line = min(sibling_import_lines, default=None)
-    bytecode_disabled_line: int | None = None
-    for stmt in tree.body:
-        if isinstance(stmt, ast.Assign):
-            for tgt in stmt.targets:
-                if (
-                    isinstance(tgt, ast.Attribute)
-                    and isinstance(tgt.value, ast.Name)
-                    and tgt.value.id == "sys"
-                    and tgt.attr == "dont_write_bytecode"
-                    and isinstance(stmt.value, ast.Constant)
-                    and stmt.value.value is True
-                ):
-                    bytecode_disabled_line = bytecode_disabled_line or stmt.lineno
-    if sibling_import_line is not None and (
-        bytecode_disabled_line is None or bytecode_disabled_line > sibling_import_line
-    ):
-        findings.append(f"{rel}: set sys.dont_write_bytecode = True before importing sibling scripts")
-    return findings
+    if not sibling_lines:
+        return []
+    disabled_line = next(
+        (
+            stmt.lineno
+            for stmt in tree.body
+            if isinstance(stmt, ast.Assign)
+            and isinstance(stmt.value, ast.Constant)
+            and stmt.value.value is True
+            and any(
+                isinstance(t, ast.Attribute)
+                and isinstance(t.value, ast.Name)
+                and t.value.id == "sys"
+                and t.attr == "dont_write_bytecode"
+                for t in stmt.targets
+            )
+        ),
+        None,
+    )
+    if disabled_line is None or disabled_line > min(sibling_lines):
+        return [f"{rel}: set sys.dont_write_bytecode = True before importing sibling scripts"]
+    return []
 
 
 def supagent_names(root: Path) -> set[str] | None:
     found: set[str] = set()
     has_dir = False
     for rel in ("dot_agents/supagents", ".agents/supagents"):
-        d = root / rel
-        if d.is_dir():
+        if (d := root / rel).is_dir():
             has_dir = True
             found.update(p.stem for p in d.glob("fmind-review-*.md") if p.is_file())
     return found if has_dir else None
@@ -163,21 +156,6 @@ def supagent_ref_findings(rel: str, text: str, valid_supagents: set[str] | None)
     return [f"{rel}: unknown reviewer supagent reference {name!r}" for name in unknown]
 
 
-def bullet_density_warnings(relative: str, text: str) -> list[str]:
-    warnings: list[str] = []
-    for lineno, words, chars in long_bullets(text, MAX_BULLET_WORDS, max_chars=MAX_BULLET_CHARS):
-        if words > MAX_BULLET_WORDS:
-            warnings.append(
-                f"{relative}:{lineno}: bullet has {words} words (target <= {MAX_BULLET_WORDS} words for scannability)"
-            )
-        else:
-            warnings.append(
-                f"{relative}:{lineno}: bullet has {chars} visible chars "
-                f"(target <= {MAX_BULLET_CHARS} chars for scannability)"
-            )
-    return warnings
-
-
 def _inspect_resource_text(
     path: Path,
     *,
@@ -186,25 +164,21 @@ def _inspect_resource_text(
     parent_parts: tuple[str, ...],
     guide_paths: set[Path],
     valid_supagents: set[str] | None,
-) -> tuple[str | None, list[str], list[str]]:
+) -> tuple[str | None, list[str]]:
     text, findings = read_utf8(path, rel, "cannot read resource")
-    warnings: list[str] = []
     if text is None:
-        return None, findings, warnings
+        return None, findings
     if first == "references" and path.suffix == ".md" and "templates" not in parent_parts:
         findings.extend(supagent_ref_findings(rel, text, valid_supagents))
         if _TASK_GUIDES_HEADING.search(text):
             findings.append(f"{rel}: reserve '## Task guides' for synced SKILL.md indexes; use '## References'")
-        if path not in guide_paths:
-            if text.startswith(("---\n", "---\r\n")):
-                findings.append(
-                    f"{rel}: supporting reference must not include YAML frontmatter; index it as a guide or remove frontmatter"
-                )
-            warnings.extend(token_warnings(rel, text))
-            warnings.extend(bullet_density_warnings(rel, text))
+        if path not in guide_paths and text.startswith(("---\n", "---\r\n")):
+            findings.append(
+                f"{rel}: supporting reference must not include YAML frontmatter; index it as a guide or remove frontmatter"
+            )
     elif "scripts" in parent_parts and "templates" not in parent_parts and path.suffix == ".py":
-        findings.extend(_script_findings(rel, path, text))
-    return text, findings, warnings
+        findings.extend(_script_bytecode_findings(rel, path, text))
+    return text, findings
 
 
 def resource_findings(
@@ -215,9 +189,9 @@ def resource_findings(
     skill_targets: tuple[str, ...],
     guide_paths: set[Path],
     valid_supagents: set[str] | None = None,
-) -> tuple[list[str], list[str]]:
+) -> list[str]:
     directory, rel_skill = skill.parent, relative_posix(root, skill)
-    texts, resources, findings, warnings = {skill: skill_body}, set(), [], []
+    texts, resources, findings = {skill: skill_body}, set(), []
     for path in sorted(directory.rglob("*")):
         if path == skill or path.name == "__pycache__" or path.suffix in {".pyc", ".pyo"}:
             continue
@@ -245,7 +219,7 @@ def resource_findings(
             findings.append(f"{rel_skill}: executable outside scripts/ at {rendered!r}")
         resources.add(path)
         if first != "assets":
-            text, text_findings, text_warnings = _inspect_resource_text(
+            text, text_findings = _inspect_resource_text(
                 path,
                 rel=rel,
                 first=first,
@@ -254,11 +228,13 @@ def resource_findings(
                 valid_supagents=valid_supagents,
             )
             findings.extend(text_findings)
-            warnings.extend(text_warnings)
             if text is not None:
                 texts[path] = text
+    # Shared helper modules (e.g. _gws.py) imported by scripts in the same directory stay reachable via sibling imports.
     unreachable = sorted(
-        resources - _reachable_resources(skill, texts, resources, cached_targets={skill: skill_targets})
+        p
+        for p in resources - _reachable_resources(skill, texts, resources, cached_targets={skill: skill_targets})
+        if not (p.parent.name == "scripts" and p.name.startswith("_") and p.suffix == ".py")
     )
     findings.extend(f"{relative_posix(root, p)}: resource is not reachable from SKILL.md" for p in unreachable)
-    return findings, warnings
+    return findings

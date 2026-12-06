@@ -48,10 +48,21 @@ def _clip_ansi(line: str, width: int) -> str:
     return "".join(out)
 
 
+def is_tty(stream: object) -> bool:
+    """Return True when stream is an interactive terminal without raising on closed/custom streams."""
+    isatty = getattr(stream, "isatty", None)
+    if not callable(isatty):
+        return False
+    try:
+        return bool(isatty())
+    except OSError, ValueError:
+        return False
+
+
 @contextmanager
 def status_line(stream: IO[str], message: str, *, no_color: bool = False) -> Generator[None]:
     """Show a transient dim progress line on interactive stderr, cleared cleanly before results print."""
-    active = bool(hasattr(stream, "isatty") and stream.isatty()) and os.environ.get("TERM") != "dumb"
+    active = is_tty(stream) and os.environ.get("TERM") != "dumb"
     if not active:
         yield
         return
@@ -73,7 +84,7 @@ def use_color(output: IO[str], *, no_color: bool = False) -> bool:
         return True
     if os.environ.get("TERM") == "dumb":
         return False
-    return bool(hasattr(output, "isatty") and output.isatty())
+    return is_tty(output)
 
 
 def style(text: str, tone: str, *, enabled: bool = True) -> str:
@@ -103,9 +114,9 @@ def write_table(
 ) -> None:
     """Render a compact df-style aligned table with two-space column gaps and optional TTY styling."""
     right_cols = set(right)
-    is_tty = bool(hasattr(output, "isatty") and output.isatty())
+    is_tty_out = is_tty(output)
     color = use_color(output, no_color=no_color)
-    max_width = shutil.get_terminal_size((120, 24)).columns if (clip and is_tty) else 0
+    max_width = shutil.get_terminal_size((120, 24)).columns if (clip and is_tty_out) else 0
     grid = [tuple(headers), *(tuple(row) for row in rows)]
     widths = [max(len(row[i]) for row in grid) for i in range(len(headers))]
     last = len(headers) - 1
@@ -148,7 +159,7 @@ def write_json(output: IO[str], document: object) -> None:
     Terminals get indentation for reading; pipes and agents get compact separators, which cut
     a third of the bytes (and tokens) without changing the document.
     """
-    compact = not (hasattr(output, "isatty") and output.isatty())
+    compact = not is_tty(output)
     separators = (",", ":") if compact else None
     output.write(json.dumps(document, indent=None if compact else 2, separators=separators, ensure_ascii=False) + "\n")
 

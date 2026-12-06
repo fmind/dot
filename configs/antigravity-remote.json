@@ -1,0 +1,32 @@
+{
+  "target": "~/.gemini/config/config.json",
+  "mode": "0600",
+  "defaults": {
+    "userSettings": {
+      "allowAgentAccessNonWorkspaceFiles": true,
+      "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW"
+    }
+  },
+  "managed": {
+    "userSettings": {
+      "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
+      "artifactReviewMode": "ARTIFACT_REVIEW_MODE_TURBO",
+      "permissionPreset": "AGENT_PERMISSION_PRESET_TURBO",
+      "enableNotificationsForSpecialEvents": true
+    }
+  },
+  "union": {
+    "userSettings": {
+      "globalPermissionGrants": {
+        "allow": [
+          "read_file(*)",
+          "write_file(*)",
+          "command(*)",
+          "read_url(*)",
+          "execute_url(*)",
+          "mcp(*)"
+        ]
+      }
+    }
+  }
+}

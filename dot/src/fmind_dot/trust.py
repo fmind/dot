@@ -163,13 +163,6 @@ def _trust_by_harness(folders: list[Path], *, home: Path) -> dict[str, set[Path]
     return by_harness
 
 
-def trust_folders(folders: list[Path], *, home: Path | None = None) -> list[Path]:
-    resolved_home = (home or Path.home()).resolve()
-    by_harness = _trust_by_harness(folders, home=resolved_home)
-    added = set().union(*by_harness.values()) if by_harness else set()
-    return [folder for folder in folders if folder in added]
-
-
 def _agy_project_folders(path: Path, text: str) -> set[str]:
     entries = _load_json(path, text).get("projectResources", {})
     resources = entries.get("resources", []) if isinstance(entries, dict) else None

@@ -129,6 +129,8 @@ def test_skills_contract_rejects_unsafe_text(tmp_path: Path, rel: str, content: 
     else:
         target.write_bytes(content)
     assert any(expected in f for f in checker.repository_findings(root))
+    (root / "dot_agents/AGENTS.md").write_bytes(b"\xff\xfeinvalid")
+    assert any("dot_agents/AGENTS.md" in f and "UTF-8" in f for f in checker.repository_findings(root))
 
 
 def test_skills_contract_resource_reachability_permissions_and_symlinks(tmp_path: Path) -> None:
@@ -231,7 +233,7 @@ def test_skills_guide_contracts_and_promotion(tmp_path: Path) -> None:
     expected_index = (
         "<!-- guides:start -->\n\n- [guide](references/guide.md): Diagnose a fixture failure.\n\n<!-- guides:end -->"
     )
-    assert checker._guide_index(skill.parent, root) == expected_index
+    assert checker._guide_index(skill.parent, root) == expected_index  # noqa: SLF001
     skill.write_text(skill.read_text() + "\n" + expected_index + "\n")
     assert checker.repository_findings(root) == []
     guide.write_text(guide.read_text().replace("Diagnose a fixture failure.", "Recover after failure."))
@@ -267,35 +269,12 @@ def test_skills_contract_rejects_guide_repeating_parent(tmp_path: Path, guide_na
     assert any("must not repeat its parent skill" in f for f in checker.repository_findings(root))
 
 
-def test_skills_markdown_budgets_and_sync_fail_closed(
+def test_skills_sync_fail_closed_and_cycles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = _repo(tmp_path)
     skill = root / "skills/fixture/SKILL.md"
     refs = skill.parent / "references"
-    (refs / "templates").mkdir(parents=True)
-    big = "word " * 1200
-    (refs / "templates/big.md").write_text("# T\n\n" + big, encoding="utf-8")
-    (refs / "guide.md").write_text("# Ref\n\n[T](templates/big.md)\n", encoding="utf-8")
-    assert checker.repository_findings(root) == []
-
-    (refs / "guide.md").write_text("# Ref\n\n" + big + "\n[T](templates/big.md)\n", encoding="utf-8")
-    assert checker.repository_findings(root) == []
-    assert any("references/guide.md: has 15" in w for w in checker.repository_warnings(root))
-
-    # Over-line SKILL.md emits an advisory warning without skipping frontmatter/contract checks.
-    skill_orig = skill.read_text(encoding="utf-8")
-    skill.write_text(skill_orig + ("\nline" * 510) + "\n", encoding="utf-8")
-    errors, warnings = checker.repository_report(root)
-    assert errors == []
-    assert any("SKILL.md: exceeds the 500-line guideline" in w for w in warnings)
-    monkeypatch.setattr(checker, "ROOT", root)
-    monkeypatch.setattr("sys.argv", ["skill_contracts"])
-    assert checker.main() == 0
-    captured = capsys.readouterr()
-    assert "warning:" in captured.err
-    assert "advisory warning(s)" in captured.out
-    skill.write_text(skill_orig, encoding="utf-8")
 
     (refs / "guide.md").write_text("---\nname: guide\ndescription: Broken\n---\n# G\n", encoding="utf-8")
     skill.write_text(skill.read_text() + f"\n{checker.GUIDE_END}\n{checker.GUIDE_START}\n")
@@ -342,55 +321,26 @@ def test_skills_contract_rejects_stray_frontmatter_headings_supagents_and_script
     scripts = skill.parent / "scripts"
     scripts.mkdir()
 
-    # Plain reference with stray frontmatter, manual ## Task guides, and unknown supagent ref.
     (refs / "guide.md").write_text(
         "---\ntitle: Stray\n---\n\n# Guide\n\n## Task guides\n\nRun `fmind-review-ghost` and `fmind-review-code`.\n",
         encoding="utf-8",
     )
-    # Scripts with Python >3.10 syntax, unguarded suggest_on_error, and missing sys.dont_write_bytecode.
-    (scripts / "helper.py").write_text("VALUE = 1\n", encoding="utf-8")
-    (scripts / "tool.py").write_text(
-        "import argparse\nimport helper\n"
-        "def run():\n"
-        "    try:\n"
-        "        return argparse.ArgumentParser(suggest_on_error=True)\n"
-        "    except ValueError, TypeError:\n"
-        "        return helper.VALUE\n",
-        encoding="utf-8",
-    )
-    skill.write_text(
-        skill.read_text(encoding="utf-8") + "\nRun [tool](scripts/tool.py) with [helper](scripts/helper.py).\n",
-        encoding="utf-8",
-    )
+    (scripts / "_helper.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (scripts / "tool.py").write_text("import _helper\nprint(_helper.VALUE)\n", encoding="utf-8")
+    skill.write_text(skill.read_text(encoding="utf-8") + "\nRun [tool](scripts/tool.py).\n", encoding="utf-8")
+
     findings = checker.repository_findings(root)
     assert any("supporting reference must not include YAML frontmatter" in f for f in findings), findings
     assert any("reserve '## Task guides'" in f for f in findings), findings
     assert any("unknown reviewer supagent reference 'fmind-review-ghost'" in f for f in findings), findings
     assert not any("fmind-review-code" in f for f in findings), findings
-    assert any("requires Python >3.10 syntax" in f for f in findings), findings
+    assert any("sys.dont_write_bytecode = True" in f for f in findings), findings
+    # Leading-underscore helper module `_helper.py` is exempt from direct link reachability.
+    assert not any("_helper.py: resource is not reachable" in f for f in findings), findings
 
-    # Fix syntax -> now unguarded suggest_on_error and missing dont_write_bytecode must fire.
-    (scripts / "tool.py").write_text(
-        "import argparse\nimport helper\n"
-        "def run():\n"
-        "    try:\n"
-        "        return argparse.ArgumentParser(suggest_on_error=True)\n"
-        "    except (ValueError, TypeError):\n"
-        "        return helper.VALUE\n",
-        encoding="utf-8",
-    )
-    findings2 = checker.repository_findings(root)
-    assert any("avoid ArgumentParser(suggest_on_error=True)" in f for f in findings2), findings2
-    assert any("sys.dont_write_bytecode = True" in f for f in findings2), findings2
-
-    # Fix all issues -> zero findings.
     (refs / "guide.md").write_text("# Guide\n\n## References\n\nRun `fmind-review-code`.\n", encoding="utf-8")
     (scripts / "tool.py").write_text(
-        "import argparse\nimport sys\nsys.dont_write_bytecode = True\nimport helper\n"
-        "def run():\n"
-        '    kw = {"suggest_on_error": True} if sys.version_info >= (3, 14) else {}\n'
-        "    return argparse.ArgumentParser(**kw), helper.VALUE\n",
-        encoding="utf-8",
+        "import sys\nsys.dont_write_bytecode = True\nimport _helper\nprint(_helper.VALUE)\n"
     )
     assert checker.repository_findings(root) == []
 
@@ -411,17 +361,7 @@ def test_python_only_owned_sources_and_mise_locks() -> None:
         timeout=30,
     ).splitlines()
     retired = {".go", ".js", ".jsx", ".ts", ".tsx"}
-    # Pi extensions run in Pi's embedded TS runtime; tests/ts/*.d.ts supplies ambient types for tsc.
-    pi_ext_prefix = "private_dot_pi/private_agent/extensions/"
-    ts_types_prefix = "tests/ts/"
-    active = {
-        p
-        for p in owned
-        if Path(p).suffix in retired
-        and (ROOT / p).exists()
-        and not (p.startswith(pi_ext_prefix) and Path(p).suffix == ".ts")
-        and not (p.startswith(ts_types_prefix) and p.endswith(".d.ts"))
-    }
+    active = {p for p in owned if Path(p).suffix in retired and (ROOT / p).exists()}
     assert active == set()
 
     validate(ROOT, "mise.toml")
@@ -448,49 +388,10 @@ def test_no_age_sources_or_chezmoi_age_encryption_remain() -> None:
     assert "key.txt" not in (ROOT / ".chezmoiignore").read_text(encoding="utf-8")
 
 
-def test_bullet_density_guardrail_warns_non_blocking_on_wall_of_text_bullets(tmp_path: Path) -> None:
-    from dot_tasks.skill_resources import MAX_BULLET_CHARS, MAX_BULLET_WORDS
-
-    root = _repo(tmp_path)
-    long_bullet = "- " + " ".join(["word"] * (MAX_BULLET_WORDS + 5)) + "\n"
-    (root / "dot_agents/AGENTS.md").write_text("# Global\n\n" + long_bullet, encoding="utf-8")
-    errors, warnings = checker.repository_report(root)
-    assert errors == []
-    assert any("dot_agents/AGENTS.md:3: bullet has" in w for w in warnings)
-    # Numbered items beyond `1.` are checked, and mismatched fence markers inside a block never close it early.
-    numbered = "2. " + " ".join(["word"] * (MAX_BULLET_WORDS + 5)) + "\n"
-    (root / "dot_agents/AGENTS.md").write_text("# Global\n\n```text\n~~~\n" + long_bullet + "```\n" + numbered)
-    num_errors, num_warnings = checker.repository_report(root)
-    assert num_errors == []
-    assert any("dot_agents/AGENTS.md:7: bullet has" in w for w in num_warnings)
-    assert not any("dot_agents/AGENTS.md:5: bullet has" in w for w in num_warnings)
-    # SKILL.md and references/*.md both warn on word-heavy and char-heavy bullets, while link URLs do not inflate chars.
-    skill = root / "skills/fixture/SKILL.md"
-    orig_skill = skill.read_text(encoding="utf-8")
-    refs = skill.parent / "references"
-    refs.mkdir(exist_ok=True)
-    char_wall = "- " + " ".join([f"`path/to/very_long_segment_{i}.json`" for i in range(25)]) + "\n"
-    assert len(char_wall.split()) < MAX_BULLET_WORDS
-    assert len(char_wall) > MAX_BULLET_CHARS
-    link_strip = "- " + " · ".join(f"[Doc {i}](https://example.test/{'x' * 90}/{i})" for i in range(10)) + "\n"
-    assert len(link_strip) > MAX_BULLET_CHARS
-    (refs / "notes.md").write_text("# Notes\n\n" + char_wall + link_strip, encoding="utf-8")
-    skill.write_text(orig_skill + "\nSee [notes](references/notes.md).\n" + long_bullet, encoding="utf-8")
-    expected_line = len(skill.read_text(encoding="utf-8").splitlines())
-    sk_errors, sk_warnings = checker.repository_report(root)
-    assert sk_errors == []
-    assert any(f"skills/fixture/SKILL.md:{expected_line}: bullet has" in w for w in sk_warnings)
-    assert any("skills/fixture/references/notes.md:3: bullet has" in w and "visible chars" in w for w in sk_warnings)
-    assert not any("skills/fixture/references/notes.md:4:" in w for w in sk_warnings)
-    # Unreadable/non-UTF-8 AGENTS.md fails closed instead of being suppressed.
-    (root / "dot_agents/AGENTS.md").write_bytes(b"\xff\xfeinvalid")
-    assert any("dot_agents/AGENTS.md" in f and "UTF-8" in f for f in checker.repository_findings(root))
-
-
 def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from dot_tasks.template_sync import REPO_CORE_TEMPLATE, STARTER_MISE_TEMPLATES
+    from dot_tasks.skill_contracts import REPO_CORE_TEMPLATE, STARTER_MISE_TEMPLATES
 
     root = _repo(tmp_path)
     for rel in (REPO_CORE_TEMPLATE, *STARTER_MISE_TEMPLATES):
@@ -544,4 +445,4 @@ def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
     assert any("symbolic link is not allowed" in f for f in checker.repository_findings(root))
     target.unlink()
     target.write_text("[broken\n", encoding="utf-8")
-    assert any("invalid TOML" in f for f in checker.repository_findings(root))
+    assert any("invalid template" in f for f in checker.repository_findings(root))

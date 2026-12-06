@@ -1,26 +1,24 @@
-"""Workstation privacy scanner for emails, SSH comments, local identifiers, and .age integrity."""
+"""Workstation privacy scanner for emails, SSH comments, and local identifiers."""
 
 from __future__ import annotations
 
 import argparse
 import os
 import re
-import signal
 import stat
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any
 
 from fmind_dot.errors import DotError
 from fmind_dot.privacy_tokens import (
-    AGE_HEADERS_BYTES,
     EMAIL_PATTERN,
     PRIVACY_SKIP_PATHS,
     PRIVACY_SKIP_PREFIXES,
     compile_token_pattern,
     is_allowed_email_domain,
-    scan_batch_payload,
     scan_blob_bytes,
     scan_path_label,
+    scan_text,
 )
 from fmind_dot.process import CommandResult, Runner, diagnostic_line, run_parallel
 from fmind_dot.reporting import display_path, style, use_color, write_json, write_table
@@ -134,50 +132,32 @@ def _check_identity_fields(
     return findings
 
 
-_IDENTITY_CONFIG_KEYS = ("user.email", "user.name", "author.email", "author.name", "committer.email", "committer.name")
-_IDENTITY_CONFIG_REGEX = r"^(user|author|committer)\.(name|email)$"
-
-
-def _git_identity_config_values(
-    runner: Runner, root: Path, *, home: Path | None = None
-) -> tuple[dict[str, str], str | None]:
-    env_extra = {"HOME": str(home)} if home is not None else None
-    try:
-        res = _run_git(runner, root, "config", "--null", "--get-regexp", _IDENTITY_CONFIG_REGEX, env_extra=env_extra)
-    except (DotError, OSError) as error:
-        return {}, _git_error("config --get-regexp", error.__class__.__name__)
-    if res.returncode == 1 and not res.stderr.strip():
-        return dict.fromkeys(_IDENTITY_CONFIG_KEYS, ""), None
-    if res.returncode != 0:
-        return {}, _git_error("config --get-regexp", _git_detail(res))
-    values = dict.fromkeys(_IDENTITY_CONFIG_KEYS, "")
-    for entry in res.stdout.split("\0"):
-        if not entry:
-            continue
-        key, sep, val = entry.partition("\n")
-        if sep and (low := key.lower()) in values:
-            values[low] = val.strip()
-    return values, None
-
-
 def _scan_pending_git_identity(
     runner: Runner, root: Path, token_pat: re.Pattern[str] | None, *, home: Path | None = None
 ) -> list[str]:
-    values, err = _git_identity_config_values(runner, root, home=home)
-    if err is not None:
-        return [err]
-    env_email = os.environ.get("EMAIL", "")
-    author_email = os.environ.get("GIT_AUTHOR_EMAIL") or values["author.email"] or values["user.email"] or env_email
-    author_name = os.environ.get("GIT_AUTHOR_NAME") or values["author.name"] or values["user.name"]
-    committer_email = (
-        os.environ.get("GIT_COMMITTER_EMAIL") or values["committer.email"] or values["user.email"] or env_email
-    )
-    committer_name = os.environ.get("GIT_COMMITTER_NAME") or values["committer.name"] or values["user.name"]
-    identities = (
-        ("author", author_email, author_name),
-        ("committer", committer_email, committer_name),
-    )
-    return _check_identity_fields("git staged identity", identities, token_pat)
+    env_extra = {"HOME": str(home)} if home is not None else None
+    findings: list[str] = []
+    identities: list[tuple[str, str, str]] = []
+    for role, var in (("author", "GIT_AUTHOR_IDENT"), ("committer", "GIT_COMMITTER_IDENT")):
+        try:
+            res = _run_git(runner, root, "var", var, env_extra=env_extra)
+        except (DotError, OSError) as error:
+            findings.append(_git_error(f"var {var}", error.__class__.__name__))
+            continue
+        if res.returncode != 0:
+            err_low = res.stderr.lower()
+            if res.returncode == 128 and ("identity unknown" in err_low or "unable to auto-detect" in err_low):
+                continue
+            findings.append(_git_error(f"var {var}", _git_detail(res)))
+            continue
+        head, sep, _ = res.stdout.strip().rpartition(">")
+        name, sep2, email = head.rpartition("<")
+        if not (sep and sep2):
+            findings.append(_git_error(f"var {var}", "unexpected git var output"))
+            continue
+        identities.append((role, email.strip(), name.strip()))
+    findings.extend(_check_identity_fields("git staged identity", tuple(identities), token_pat))
+    return findings
 
 
 def _scan_git_commits(runner: Runner, root: Path, token_pat: re.Pattern[str] | None) -> list[str]:
@@ -229,33 +209,28 @@ def _list_target_files(runner: Runner, root: Path) -> tuple[bool, list[str], lis
     return True, [item for item in listed.stdout.split("\0") if item], []
 
 
-def _scan_batch_stream(
-    stream: IO[bytes], ordered_shas: list[tuple[str, list[str]]], token_pat: re.Pattern[str] | None
+def _scan_one_staged_blob(
+    runner: Runner, root: Path, sha: str, rels: list[str], line: str, token_pat: re.Pattern[str] | None
 ) -> list[str]:
-    findings: list[str] = []
-    for _, rels in ordered_shas:
-        header_line = stream.readline()
-        if not header_line.endswith(b"\n"):
-            return [*findings, f"{rels[0]}: unreadable staged blob (truncated git cat-file stream)"]
-        header = header_line[:-1].decode("utf-8", errors="replace")
-        if header.endswith(" missing"):
-            findings.extend(f"{rel}: unreadable staged blob (missing)" for rel in rels)
-            continue
-        parts = header.split()
-        if len(parts) != 3 or parts[1] != "blob" or not (parts[2].isascii() and parts[2].isdigit()):
-            return [*findings, f"{rels[0]}: unreadable staged blob (unexpected git cat-file header)"]
-        blob_findings, ok = scan_batch_payload(
-            stream, int(parts[2]), rels, token_pat, max_blob_bytes=_MAX_TEXT_BLOB_BYTES
-        )
-        findings.extend(blob_findings)
-        if not ok:
-            return findings
-    if stream.read(1):
-        return [
-            *findings,
-            f"{ordered_shas[-1][1][0]}: unreadable staged blob (unexpected trailing git cat-file output)",
-        ]
-    return findings
+    if line.endswith(" missing"):
+        return [f"{rel}: unreadable staged blob (missing)" for rel in rels]
+    parts = line.split()
+    if len(parts) != 3 or parts[1] != "blob" or not (parts[2].isascii() and parts[2].isdigit()):
+        return [f"{rels[0]}: unreadable staged blob (unexpected git cat-file header)"]
+    size = int(parts[2])
+    if size == 0:
+        return []
+    if size > _MAX_TEXT_BLOB_BYTES:
+        return [f"{rel}: staged text blob exceeds size limit" for rel in rels]
+    try:
+        blob = _run_git(runner, root, "cat-file", "blob", sha)
+    except (DotError, OSError) as error:
+        return [_git_error("cat-file blob", error.__class__.__name__)]
+    if blob.returncode != 0:
+        return [_git_error("cat-file blob", _git_detail(blob))]
+    if "\x00" in blob.stdout[:8192]:
+        return []
+    return [hit for rel in rels for hit in scan_text(rel, blob.stdout, token_pat)]
 
 
 def _scan_staged_blobs(
@@ -267,21 +242,26 @@ def _scan_staged_blobs(
     for rel, sha in sorted(blobs):
         grouped.setdefault(sha, []).append(rel)
     ordered_shas = list(grouped.items())
-    stdin = "".join(f"{sha}\n" for sha, _ in ordered_shas).encode("ascii")
     try:
-        findings, stderr_bytes, returncode = runner.stream_bytes(
-            ["git", "-C", str(root), "cat-file", "--batch"],
-            lambda stream: _scan_batch_stream(stream, ordered_shas, token_pat),
-            input_bytes=stdin,
+        meta = runner.run(
+            ["git", "-C", str(root), "cat-file", "--batch-check"],
+            input_text="".join(f"{sha}\n" for sha, _ in ordered_shas),
             env={"LC_ALL": "C"},
             timeout=_GIT_TIMEOUT_SECONDS,
+            check=False,
         )
     except (DotError, OSError) as error:
-        return [_git_error("cat-file --batch", error.__class__.__name__)]
-    if returncode != 0 and not (returncode in (-signal.SIGPIPE, 141) and findings):
-        detail = diagnostic_line(stderr_bytes.decode("utf-8", errors="replace")) or f"exit {returncode}"
-        return [*findings, _git_error("cat-file --batch", detail)]
-    return findings
+        return [_git_error("cat-file --batch-check", error.__class__.__name__)]
+    if meta.returncode != 0:
+        return [_git_error("cat-file --batch-check", _git_detail(meta))]
+    lines = meta.stdout.splitlines()
+    if len(lines) != len(ordered_shas):
+        return [_git_error("cat-file --batch-check", "unexpected output line count")]
+    return [
+        hit
+        for (sha, rels), line in zip(ordered_shas, lines, strict=True)
+        for hit in _scan_one_staged_blob(runner, root, sha, rels, line, token_pat)
+    ]
 
 
 def _collect_staged_entry(
@@ -295,15 +275,8 @@ def _collect_staged_entry(
     if rel in PRIVACY_SKIP_PATHS or rel.startswith(PRIVACY_SKIP_PREFIXES):
         return
     findings.extend(scan_path_label(rel, rel, token_pat, kind="path"))
-    if new_mode == "120000":
-        if rel.endswith(".age"):
-            findings.append(f"{rel}: encrypted .age source must not be a symlink")
-        else:
-            blobs.append((rel, new_sha))
-    elif new_mode in {"100644", "100755"}:
+    if new_mode in {"100644", "100755", "120000"}:
         blobs.append((rel, new_sha))
-    elif rel.endswith(".age"):
-        findings.append(f"{rel}: encrypted .age source must be a regular file")
 
 
 def _scan_staged_files(runner: Runner, root: Path, token_pat: re.Pattern[str] | None) -> list[str]:
@@ -341,25 +314,6 @@ def _scan_staged_files(runner: Runner, root: Path, token_pat: re.Pattern[str] | 
         _collect_staged_entry(rel, fields[1], fields[3], token_pat, findings, blobs)
     findings.extend(_scan_staged_blobs(runner, root, blobs, token_pat))
     return findings
-
-
-def _scan_age_file(path: Path, rel: str) -> list[str]:
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return []
-    except OSError as error:
-        return [f"{rel}: unreadable .age source ({error.__class__.__name__})"]
-    if stat.S_ISLNK(info.st_mode):
-        return [f"{rel}: encrypted .age source must not be a symlink"]
-    if not stat.S_ISREG(info.st_mode):
-        return [f"{rel}: encrypted .age source must be a regular file"]
-    try:
-        with path.open("rb") as stream:
-            header = stream.read(64)
-    except OSError as error:
-        return [f"{rel}: unreadable .age source ({error.__class__.__name__})"]
-    return [] if header.startswith(AGE_HEADERS_BYTES) else [f"{rel}: .age source is not age-encrypted ciphertext"]
 
 
 def _scan_regular_file(path: Path, rel: str, token_pat: re.Pattern[str] | None) -> list[str]:
@@ -417,8 +371,7 @@ def _scan_root(
         if rel in PRIVACY_SKIP_PATHS or rel.startswith(PRIVACY_SKIP_PREFIXES):
             continue
         findings.extend(scan_path_label(rel, rel, token_pat, kind="path"))
-        path = root / rel
-        findings.extend(_scan_age_file(path, rel) if rel.endswith(".age") else _scan_regular_file(path, rel, token_pat))
+        findings.extend(_scan_regular_file(root / rel, rel, token_pat))
     if has_git:
         findings.extend(_scan_git_commits(runner, root, token_pat))
     return sorted(set(findings))

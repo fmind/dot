@@ -1,22 +1,19 @@
 from __future__ import annotations
 
-import io
 import os
-import re
 import subprocess
 import sys
 import time
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import create_autospec
 
 import pytest
 
 from fmind_dot import process as process_module
 from fmind_dot.errors import CommandTimeoutError, DotError
 from fmind_dot.process import Runner, diagnostic_line, run_parallel
-from tests.fakes import TerminalIO
 
 
 @pytest.mark.parametrize("mode", ["captured", "pull-worker", "status-worker", "doctor-worker", "interactive"])
@@ -111,7 +108,7 @@ def test_signal_during_child_launch_stops_child(
 ) -> None:
     popen_cls: Any = subprocess.Popen
     # Hook _execute_child to raise a signal right after spawn, before Runner registers the child.
-    runner, execute_child, children = Runner(), popen_cls._execute_child, []
+    runner, execute_child, children = Runner(), popen_cls._execute_child, []  # noqa: SLF001
 
     def launch(proc, *args, **kwargs) -> None:
         execute_child(proc, *args, **kwargs)
@@ -129,7 +126,7 @@ def test_signal_during_child_launch_stops_child(
             invoke([sys.executable, "-c", "import time; time.sleep(10)"])
         assert children[0].poll() is not None
         assert process_module.signal.getsignal(signum) is interrupt
-        assert not runner._processes
+        assert not runner._processes  # noqa: SLF001
     finally:
         process_module.signal.signal(signum, prev)
         with suppress(ProcessLookupError):
@@ -224,52 +221,6 @@ def test_interactive_env_stdin_eof_and_sigint_behavior(tmp_path: Path, monkeypat
         Runner().interactive([sys.executable, "-c", "import os,signal; signal.signal(2, 0); os.kill(os.getpid(), 2)"])
     assert signals == []
 
-    opened_calls: list[list[str]] = []
-    with monkeypatch.context() as mp:
-        mp.setattr(process_module.sys, "platform", "linux")
-        mp.delenv("DISPLAY", raising=False)
-        mp.delenv("WAYLAND_DISPLAY", raising=False)
-        mp.setattr(process_module.shutil, "which", lambda _name: "/usr/bin/xdg-open")
-        mp.setattr(process_module.subprocess, "Popen", lambda cmd, **_kw: opened_calls.append(cmd))
-        process_module._open_browser("https://accounts.google.com/o/oauth2/auth")
-        assert opened_calls == []
-        mp.setenv("DISPLAY", ":0")
-        mp.setenv("SSH_TTY", "/dev/pts/0")
-        process_module._open_browser("https://accounts.google.com/o/oauth2/auth")
-        assert opened_calls == []
-        mp.delenv("SSH_TTY", raising=False)
-        mp.delenv("SSH_CONNECTION", raising=False)
-        for bad_url in (
-            "http://example.com",
-            "file:///tmp/evil.html",
-            "https://",
-            "https://" + "u:" + "p@example.com/auth",
-            "https://accounts.google.com/o/oauth2/auth with space",
-            "https://accounts.google.com/o/oauth2/auth\n",
-            "https://accounts.google.com/o/oauth2/auth\x7f",
-        ):
-            process_module._open_browser(bad_url)
-        process_module._open_browser("https://accounts.google.com/o/oauth2/auth")
-    assert opened_calls == [["/usr/bin/xdg-open", "https://accounts.google.com/o/oauth2/auth"]]
-
-    opened_urls: list[str] = []
-    monkeypatch.setattr(process_module, "_open_browser", opened_urls.append)
-    url_re = re.compile(r"https://accounts\.google\.com/o/oauth2/[^\s<>\"'`()\[\]{}\x00-\x1f]+")
-    script = (
-        "import sys; "
-        r"sys.stderr.write('Open:\n  (\x1b[34mhttps://accounts.google.com/o/oauth2/auth?x=1.\x1b[0m)\n"
-        r"  https://accounts.google.com/o/oauth2/auth?x=2\n')"
-    )
-    tty_err = TerminalIO()
-    assert Runner().interactive([sys.executable, "-c", script], stderr=tty_err, open_url=url_re) == 0
-    assert opened_urls == ["https://accounts.google.com/o/oauth2/auth?x=1"]
-    assert "oauth2/auth?x=2" in tty_err.getvalue()
-
-    det_err = io.StringIO()
-    assert Runner().interactive([sys.executable, "-c", script], stderr=det_err, open_url=url_re) == 0
-    assert len(opened_urls) == 1
-    assert "oauth2/auth?x=1" in det_err.getvalue()
-
 
 def test_run_parallel_inline_workers_errors_and_cancel(monkeypatch: pytest.MonkeyPatch) -> None:
     runner = Runner()
@@ -277,7 +228,10 @@ def test_run_parallel_inline_workers_errors_and_cancel(monkeypatch: pytest.Monke
         run_parallel(runner, lambda x: x, [], 0)
     assert run_parallel(runner, lambda x: x, [], 2) == []
 
-    monkeypatch.setattr(process_module, "ThreadPoolExecutor", Mock(side_effect=AssertionError("pool spawned")))
+    def fail_pool(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("pool spawned")
+
+    monkeypatch.setattr(process_module, "ThreadPoolExecutor", fail_pool)
     assert run_parallel(runner, lambda x: x * 2, [21], 4) == [42]
 
     monkeypatch.undo()
@@ -323,110 +277,15 @@ def test_sigterm_as_keyboard_interrupt_restores_handler() -> None:
     assert process_module.signal.getsignal(process_module.signal.SIGTERM) is prev
 
 
-def test_runner_stream_bytes_and_signal_eperm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    runner = Runner()
-    out, err, rc = runner.stream_bytes(
-        [
-            sys.executable,
-            "-c",
-            "import sys; data = sys.stdin.buffer.read(); sys.stdout.buffer.write(b'\\xff\\x00' + data)",
-        ],
-        lambda stream: stream.read(),
-        input_bytes=b"ok",
-        timeout=10,
-    )
-    assert (out, err, rc) == (b"\xff\x00ok", b"", 0)
-
-    # Empty command and pre-cancelled runner fail closed.
-    with pytest.raises(DotError, match="empty command"):
-        runner.stream_bytes([], lambda stream: stream.read())
-    cancelled = Runner()
-    cancelled.cancel()
-    with pytest.raises(DotError, match="cancelled"):
-        cancelled.stream_bytes([sys.executable, "-c", "pass"], lambda stream: stream.read())
-
-    # Non-zero exit + large stderr (>64 KiB) drains cleanly without deadlock and stays bounded.
-    _, err_fail, rc_fail = runner.stream_bytes(
-        [sys.executable, "-c", "import sys; sys.stderr.buffer.write(b'E' * 80000); raise SystemExit(3)"],
-        lambda stream: stream.read(),
-        timeout=10,
-    )
-    assert rc_fail == 3
-    assert len(err_fail) == process_module._MAX_STREAM_STDERR_BYTES
-
-    # Early-returning consumer against huge stdout breaks the pipe cleanly without deadlock.
-    head, _, _ = runner.stream_bytes(
-        [
-            sys.executable,
-            "-c",
-            "import sys\ntry:\n sys.stdout.buffer.write(b'X' * 500000)\nexcept BrokenPipeError:\n pass",
-        ],
-        lambda stream: stream.read(4),
-        timeout=10,
-    )
-    assert head == b"XXXX"
-
-    # Consumer exception terminates child cleanly and propagates.
-    with pytest.raises(RuntimeError, match="consumer boom"):
-        runner.stream_bytes(
-            [sys.executable, "-c", "import time; time.sleep(30)"],
-            lambda _stream: (_ for _ in ()).throw(RuntimeError("consumer boom")),
-            timeout=10,
-        )
-
-    # Timeout reaps grandchild ignoring SIGTERM via PGID SIGKILL without leaking it.
-    monkeypatch.setattr(process_module, "_TERMINATION_GRACE_SECONDS", 0.2)
-    pid_file = tmp_path / "grandchild.pid"
-    leader = (
-        "import pathlib, signal, subprocess, sys, time; "
-        "gc = subprocess.Popen([sys.executable, '-c', "
-        "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)']); "
-        f"pathlib.Path({str(pid_file)!r}).write_text(str(gc.pid)); "
-        "time.sleep(60)"
-    )
-    with pytest.raises(CommandTimeoutError, match="timed out"):
-        Runner().stream_bytes([sys.executable, "-c", leader], lambda stream: stream.read(), timeout=0.25)
-
-    assert pid_file.exists()
-    gc_pid = int(pid_file.read_text().strip())
-    deadline = time.monotonic() + 5.0
-    alive = True
-    while time.monotonic() < deadline:
-        try:
-            os.kill(gc_pid, 0)
-        except ProcessLookupError:
-            alive = False
-            break
-        time.sleep(0.05)
-    assert not alive, f"grandchild pid {gc_pid} leaked after stream_bytes timeout"
-
-    # Timeout also kills a grandchild holding stdout open after the leader already exited.
-    orphan_pid_file = tmp_path / "orphan.pid"
-    exiting_leader = (
-        "import pathlib, subprocess, sys; "
-        "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
-        f"pathlib.Path({str(orphan_pid_file)!r}).write_text(str(gc.pid))"
-    )
-    with pytest.raises(CommandTimeoutError, match="timed out"):
-        Runner().stream_bytes([sys.executable, "-c", exiting_leader], lambda stream: stream.read(), timeout=0.25)
-    assert orphan_pid_file.exists()
-    orphan_pid = int(orphan_pid_file.read_text().strip())
-    deadline = time.monotonic() + 5.0
-    orphan_alive = True
-    while time.monotonic() < deadline:
-        try:
-            os.kill(orphan_pid, 0)
-        except ProcessLookupError:
-            orphan_alive = False
-            break
-        time.sleep(0.05)
-    assert not orphan_alive, f"grandchild pid {orphan_pid} leaked after leader exit"
-
+def test_signal_eperm_does_not_escape(monkeypatch: pytest.MonkeyPatch) -> None:
     # PermissionError from os.killpg must not fall through to send_signal or escape _signal.
-    fake_proc = Mock()
-    fake_proc.pid = 999999
+    def raise_eperm(_pgid: int, _signum: int) -> None:
+        raise PermissionError("eperm")
+
+    fake_proc = create_autospec(subprocess.Popen, instance=True, pid=999999)
     fake_proc.send_signal.side_effect = PermissionError("eperm")
-    monkeypatch.setattr(process_module.os, "killpg", Mock(side_effect=PermissionError("eperm")))
-    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=True)
+    monkeypatch.setattr(process_module.os, "killpg", raise_eperm)
+    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=True)  # noqa: SLF001
     fake_proc.send_signal.assert_not_called()
-    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=False)
+    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=False)  # noqa: SLF001
+    fake_proc.send_signal.assert_called_once_with(process_module.signal.SIGTERM)

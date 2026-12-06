@@ -10,6 +10,22 @@ from fmind_dot.cli import app
 from fmind_dot.privacy import PRIVACY_SCHEMA
 from tests.fakes import CliRunner
 
+_IDENT_ENV_VARS = ("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME")
+
+
+def _clean_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("DOT_CONFIG_PATH", raising=False)
+    for var in _IDENT_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    return home
+
+
+def _git(repo: Path, *args: str, env: dict[str, str] | None = None) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], env=env, check=True, timeout=30)
+
 
 def test_privacy_cli_clean_and_quiet_modes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = tmp_path / "repo"
@@ -85,12 +101,7 @@ def test_privacy_cli_skips_generated_lockfiles(tmp_path: Path) -> None:
 def test_privacy_cli_honors_config_flag_and_fails_closed_when_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("DOT_CONFIG_PATH", raising=False)
-    for var in ("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        monkeypatch.delenv(var, raising=False)
+    home = _clean_home(tmp_path, monkeypatch)
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -151,14 +162,10 @@ def test_privacy_git_subdir_nested_git_errors_and_unreadable_files(
 ) -> None:
     import os
 
-    home = tmp_path / "home"
+    home = _clean_home(tmp_path, monkeypatch)
     (home / ".config/git").mkdir(parents=True)
     bad_gitconfig_email = "@".join(("owner", "employer-priv.net"))
     (home / ".gitconfig").write_text(f'[user]\n\temail = {bad_gitconfig_email}\n\tuser = "quoted-handle"\n')
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("DOT_CONFIG_PATH", raising=False)
-    for var in ("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        monkeypatch.delenv(var, raising=False)
 
     repo = tmp_path / "repo"
     sub = repo / "pkg"
@@ -187,17 +194,12 @@ def test_privacy_git_subdir_nested_git_errors_and_unreadable_files(
     assert bin_ok.exit_code == 0, bin_ok.stdout + bin_ok.stderr
     (sub / "blob.bin").unlink()
 
-    # Non-git parent prunes nested .git/ and still flags symlinked .age files.
+    # Non-git parent prunes nested .git/.
     parent = tmp_path / "non-git-parent"
     (parent / "nested/.git").mkdir(parents=True)
     (parent / "nested/.git/config").write_text("email = " + "@".join(("x", "internal-git.io")) + "\n")
-    valid_age = parent / "valid.age"
-    valid_age.write_bytes(b"-----BEGIN AGE ENCRYPTED FILE-----\nabc\n")
-    (parent / "link.age").symlink_to(valid_age)
     non_git = CliRunner().invoke(app, ["privacy", "--json", str(parent)])
-    assert non_git.exit_code == 1
-    non_git_findings = json.loads(non_git.stdout)["targets"][0]["findings"]
-    assert non_git_findings == ["link.age: encrypted .age source must not be a symlink"]
+    assert non_git.exit_code == 0
 
     # Corrupt .git and dangling .git symlink fail closed (at root and in subdirectories) without a traceback.
     corrupt = tmp_path / "corrupt"
@@ -258,14 +260,6 @@ def test_privacy_git_subdir_nested_git_errors_and_unreadable_files(
     assert bad_cfg_res.exit_code == 1
     assert any("git rev-parse failed" in f for f in json.loads(bad_cfg_res.stdout)["targets"][0]["findings"])
 
-    # Non-regular .age path (FIFO) fails closed without blocking on open().
-    fifo_dir = tmp_path / "fifo-age"
-    fifo_dir.mkdir()
-    os.mkfifo(fifo_dir / "pipe.age")
-    fifo_res = CliRunner().invoke(app, ["privacy", "--json", str(fifo_dir)])
-    assert fifo_res.exit_code == 1
-    assert any("must be a regular file" in f for f in json.loads(fifo_res.stdout)["targets"][0]["findings"])
-
     # Unreadable regular file fails closed instead of being silently skipped.
     if os.geteuid() != 0:
         unreadable = sub / "secret.txt"
@@ -283,12 +277,7 @@ def test_privacy_git_subdir_nested_git_errors_and_unreadable_files(
 
 
 def test_privacy_staged_scans_index_blobs_and_rejects_non_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("DOT_CONFIG_PATH", raising=False)
-    for var in ("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        monkeypatch.delenv(var, raising=False)
+    home = _clean_home(tmp_path, monkeypatch)
 
     non_git = tmp_path / "plain"
     non_git.mkdir()
@@ -325,44 +314,11 @@ def test_privacy_staged_scans_index_blobs_and_rejects_non_git(tmp_path: Path, mo
     staged_clean = CliRunner().invoke(app, ["privacy", "--staged", "--json", str(repo)])
     assert staged_clean.exit_code == 0, staged_clean.stdout + staged_clean.stderr
 
-    # Staged plaintext .age and symlinked .age are both rejected.
-    valid_age = repo / "valid.age"
-    valid_age.write_bytes(b"-----BEGIN AGE ENCRYPTED FILE-----\nabc\n")
-    plain_age = repo / "plain.age"
-    plain_age.write_text("SECRET=plain\n", encoding="utf-8")
-    link_age = repo / "link.age"
-    link_age.symlink_to(valid_age)
-    subprocess.run(["git", "-C", str(repo), "add", "valid.age", "plain.age", "link.age"], check=True, timeout=30)
-    age_res = CliRunner().invoke(app, ["privacy", "--staged", "--json", str(repo)])
-    assert age_res.exit_code == 1
-    age_findings = json.loads(age_res.stdout)["targets"][0]["findings"]
-    assert any("plain.age: .age source is not age-encrypted ciphertext" in f for f in age_findings)
-    assert any("link.age: encrypted .age source must not be a symlink" in f for f in age_findings)
-    assert not any("valid.age" in f for f in age_findings)
-
-    # CRLF-corrupted .age blob is rejected (raw bytes, no universal-newline coercion),
-    # while non-UTF-8 binary blobs without NUL bytes are skipped cleanly.
-    subprocess.run(
-        ["git", "-C", str(repo), "rm", "-q", "-f", "--cached", "plain.age", "link.age"], check=True, timeout=30
-    )
-    (repo / "crlf.age").write_bytes(b"age-encryption.org/v1\r\nbody\n")
-    (repo / "raw.dat").write_bytes(b"\xff\xfe" + bad_email.encode("utf-8"))
-    subprocess.run(["git", "-C", str(repo), "add", "crlf.age", "raw.dat"], check=True, timeout=30)
-    crlf_res = CliRunner().invoke(app, ["privacy", "--staged", "--json", str(repo)])
-    assert crlf_res.exit_code == 1
-    assert json.loads(crlf_res.stdout)["targets"][0]["findings"] == [
-        "crlf.age: .age source is not age-encrypted ciphertext"
-    ]
-
-    # Post-commit typechanges (T): symlink->file leak and regular .age->symlink must both be caught.
-    subprocess.run(
-        ["git", "-C", str(repo), "rm", "-q", "-f", "--cached", "crlf.age", "raw.dat", "binary.bin"],
-        check=True,
-        timeout=30,
-    )
+    # Post-commit typechange (T): symlink->file leak must be caught.
+    subprocess.run(["git", "-C", str(repo), "rm", "-q", "-f", "--cached", "binary.bin"], check=True, timeout=30)
     (repo / "target.txt").write_text("clean\n", encoding="utf-8")
     (repo / "swap.txt").symlink_to("target.txt")
-    subprocess.run(["git", "-C", str(repo), "add", "target.txt", "swap.txt", "valid.age"], check=True, timeout=30)
+    subprocess.run(["git", "-C", str(repo), "add", "target.txt", "swap.txt"], check=True, timeout=30)
     git_env = {
         "GIT_AUTHOR_NAME": "Fmind",
         "GIT_AUTHOR_EMAIL": "dev@fmind.dev",
@@ -374,14 +330,11 @@ def test_privacy_staged_scans_index_blobs_and_rejects_non_git(tmp_path: Path, mo
     subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], env=git_env, check=True, timeout=30)
     (repo / "swap.txt").unlink()
     (repo / "swap.txt").write_text(f"Leaked {bad_email}\n", encoding="utf-8")
-    (repo / "valid.age").unlink()
-    (repo / "valid.age").symlink_to("target.txt")
-    subprocess.run(["git", "-C", str(repo), "add", "swap.txt", "valid.age"], check=True, timeout=30)
+    subprocess.run(["git", "-C", str(repo), "add", "swap.txt"], check=True, timeout=30)
     typechange_res = CliRunner().invoke(app, ["privacy", "--staged", "--json", str(repo)])
     assert typechange_res.exit_code == 1
     tc_findings = json.loads(typechange_res.stdout)["targets"][0]["findings"]
     assert any("swap.txt: unapproved email domain 'staged-leak.io'" in f for f in tc_findings)
-    assert any("valid.age: encrypted .age source must not be a symlink" in f for f in tc_findings)
 
     # Subdirectory staged scan respects root-relative lockfile skips via --relative.
     sub = repo / "sub"
@@ -406,135 +359,36 @@ def test_privacy_staged_scans_index_blobs_and_rejects_non_git(tmp_path: Path, mo
     assert any("author email contains local workstation identifier 'secretcorp'" in f for f in commit_findings)
 
 
-@pytest.mark.parametrize(
-    ("raw_stream", "blobs", "expected"),
-    [
-        (b"", [("a.txt", "1" * 40)], "truncated git cat-file stream"),
-        (
-            b"1111111111111111111111111111111111111111 missing\n",
-            [("a.txt", "1" * 40)],
-            "unreadable staged blob (missing)",
-        ),
-        (b"1111 bad-header\n", [("a.txt", "1" * 40)], "unexpected git cat-file header"),
-        (b"1111 tree 3\nabc\n", [("a.txt", "1" * 40)], "unexpected git cat-file header"),
-        (b"1111 blob 10\nabc", [("a.txt", "1" * 40)], "truncated git cat-file payload"),
-        (b"1111 blob 3\nabcX", [("a.txt", "1" * 40)], "truncated git cat-file payload"),
-        (b"1111 blob 3\nabc\nextra", [("a.txt", "1" * 40)], "unexpected trailing git cat-file output"),
-    ],
-)
-def test_scan_staged_blobs_fail_closed_and_batch_edges(
-    tmp_path: Path, raw_stream: bytes, blobs: list[tuple[str, str]], expected: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import io
-    from collections.abc import Callable, Mapping, Sequence
-    from typing import IO
-
+def test_scan_staged_blobs_fail_closed_and_size_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from fmind_dot import privacy
     from fmind_dot.errors import DotError
-    from fmind_dot.process import Runner
+    from fmind_dot.process import CommandResult
+    from tests.fakes import ScriptedRunner
 
-    class StubRunner(Runner):
-        def stream_bytes[T](
-            self,
-            args: Sequence[str],
-            consumer: Callable[[IO[bytes]], T],
-            *,
-            cwd: Path | None = None,
-            input_bytes: bytes | None = None,
-            env: Mapping[str, str] | None = None,
-            timeout: float | None = None,
-        ) -> tuple[T, bytes, int]:
-            del args, cwd, input_bytes, env, timeout
-            return consumer(io.BytesIO(raw_stream)), b"", 0
+    # Missing, malformed, non-zero exit, DotError, and oversized blobs all fail closed cleanly.
+    sha = "1" * 40
+    for meta_out, expected in (
+        (f"{sha} missing\n", "unreadable staged blob (missing)"),
+        (f"{sha} bad-header\n", "unexpected git cat-file header"),
+        ("", "unexpected output line count"),
+    ):
+        runner = ScriptedRunner({"git"}, run=lambda *_a, out=meta_out: CommandResult(out, "", 0))
+        assert any(expected in f for f in privacy._scan_staged_blobs(runner, tmp_path, [("a.txt", sha)], None))  # noqa: SLF001
 
-    findings = privacy._scan_staged_blobs(StubRunner(), tmp_path, blobs, None)
-    assert any(expected in item for item in findings)
-
-    # Non-zero exit and DotError fail closed cleanly.
-    class ErrRunner(Runner):
-        def stream_bytes[T](
-            self,
-            args: Sequence[str],
-            consumer: Callable[[IO[bytes]], T],
-            *,
-            cwd: Path | None = None,
-            input_bytes: bytes | None = None,
-            env: Mapping[str, str] | None = None,
-            timeout: float | None = None,
-        ) -> tuple[T, bytes, int]:
-            del args, cwd, input_bytes, env, timeout
-            return consumer(io.BytesIO(b"")), b"fatal: bad object\n", 128
-
-    assert any("fatal: bad object" in f for f in privacy._scan_staged_blobs(ErrRunner(), tmp_path, blobs, None))
-
-    class RaiseRunner(Runner):
-        def stream_bytes[T](
-            self,
-            args: Sequence[str],
-            consumer: Callable[[IO[bytes]], T],
-            *,
-            cwd: Path | None = None,
-            input_bytes: bytes | None = None,
-            env: Mapping[str, str] | None = None,
-            timeout: float | None = None,
-        ) -> tuple[T, bytes, int]:
-            del args, consumer, cwd, input_bytes, env, timeout
-            raise DotError("boom")
-
-    assert any("DotError" in f for f in privacy._scan_staged_blobs(RaiseRunner(), tmp_path, blobs, None))
-
-    # Valid 0-byte blob, deduplicated SHA across two paths, large binary drain, and .age drain.
-    big_bin = b"\x00" + b"A" * 100_000
-    age_blob = b"age-encryption.org/v1\n" + b"X" * 100
-    leak_payload = ("leak@" + "staged-leak.io\n").encode("utf-8")
-    good_stream = (
-        b"0000 blob 0\n\n"
-        + f"1111 blob {len(big_bin)}\n".encode()
-        + big_bin
-        + b"\n"
-        + f"2222 blob {len(leak_payload)}\n".encode()
-        + leak_payload
-        + b"\n"
-        + f"3333 blob {len(age_blob)}\n".encode()
-        + age_blob
-        + b"\n"
+    err_runner = ScriptedRunner({"git"}, run=lambda *_a: CommandResult("", "fatal: bad object\n", 128))
+    assert any(
+        "fatal: bad object" in f
+        for f in privacy._scan_staged_blobs(err_runner, tmp_path, [("a.txt", sha)], None)  # noqa: SLF001
     )
-    seen_stdin: list[bytes] = []
 
-    class GoodRunner(Runner):
-        def stream_bytes[T](
-            self,
-            args: Sequence[str],
-            consumer: Callable[[IO[bytes]], T],
-            *,
-            cwd: Path | None = None,
-            input_bytes: bytes | None = None,
-            env: Mapping[str, str] | None = None,
-            timeout: float | None = None,
-        ) -> tuple[T, bytes, int]:
-            del args, cwd, env, timeout
-            assert input_bytes is not None
-            seen_stdin.append(input_bytes)
-            return consumer(io.BytesIO(good_stream)), b"", 0
+    raise_runner = ScriptedRunner({"git"}, run=lambda *_a: (_ for _ in ()).throw(DotError("boom")))
+    assert any("DotError" in f for f in privacy._scan_staged_blobs(raise_runner, tmp_path, [("a.txt", sha)], None))  # noqa: SLF001
 
-    good_blobs = [
-        ("a_empty.txt", "0" * 40),
-        ("b_bin.dat", "1" * 40),
-        ("c_dup1.txt", "2" * 40),
-        ("d_dup2.txt", "2" * 40),
-        ("e_secret.age", "3" * 40),
-    ]
-    good_findings = privacy._scan_staged_blobs(GoodRunner(), tmp_path, good_blobs, None)
-    assert seen_stdin == [f"{'0' * 40}\n{'1' * 40}\n{'2' * 40}\n{'3' * 40}\n".encode()]
-    assert len(good_findings) == 2
-    assert any(f.startswith("c_dup1.txt:") for f in good_findings)
-    assert any(f.startswith("d_dup2.txt:") for f in good_findings)
-
-    # Oversized text blob fails closed instead of buffering unbounded RAM.
     monkeypatch.setattr(privacy, "_MAX_TEXT_BLOB_BYTES", 32)
-    oversized = b"4444 blob 40\n" + b"a" * 40 + b"\n"
-    over_findings = privacy._scan_batch_stream(io.BytesIO(oversized), [("4" * 40, ["huge.txt"])], None)
-    assert over_findings == ["huge.txt: staged text blob exceeds size limit"]
+    over_runner = ScriptedRunner({"git"}, run=lambda *_a: CommandResult(f"{sha} blob 40\n", "", 0))
+    assert privacy._scan_staged_blobs(over_runner, tmp_path, [("huge.txt", sha)], None) == [  # noqa: SLF001
+        "huge.txt: staged text blob exceeds size limit"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -554,14 +408,6 @@ def test_email_pattern_delimiters(template: str, expected: str | None) -> None:
     dom = ".".join(("corp", "io"))
     m = privacy_tokens.EMAIL_PATTERN.search(template.format(f"alice@{dom}"))
     assert (m.group(1) if m else None) == (f"{expected}@{dom}" if expected else None)
-
-
-@pytest.mark.real_home
-def test_repository_privacy_contracts() -> None:
-    from fmind_dot import privacy
-    from repo_helpers import ROOT
-
-    assert privacy.privacy_findings(ROOT) == []
 
 
 def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -598,16 +444,7 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     assert any("unapproved email domain 'corp-domain.io'" in f for f in findings)
     assert any("local workstation identifier 'fmind-internal-9999'" in f for f in findings)
     (repo / "sample.py").write_text('OK = "alice@example.com"\n')
-    (repo / "valid.age").write_bytes(b"-----BEGIN AGE ENCRYPTED FILE-----\nabc\n")
     assert privacy.privacy_findings(repo, home=home) == []
-    (repo / "plain.age").write_text("SECRET=plaintext\n", encoding="utf-8")
-    (repo / "link.age").symlink_to(repo / "valid.age")
-    age_findings = privacy.privacy_findings(repo, home=home)
-    assert any("plain.age: .age source is not age-encrypted ciphertext" in f for f in age_findings)
-    assert any("link.age: encrypted .age source must not be a symlink" in f for f in age_findings)
-    (repo / "plain.age").unlink()
-    (repo / "link.age").unlink()
-    (repo / "valid.age").unlink()
     subprocess.run(["git", "-C", str(repo), "add", "sample.py"], check=True, timeout=30)
     subprocess.run(
         ["git", "-C", str(repo), "-c", "commit.gpgsign=false", "commit", "-q", "-m", "bad"],

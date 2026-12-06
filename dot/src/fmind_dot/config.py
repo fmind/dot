@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     GITHUB_FORBIDDEN_SCOPES: frozenset[str]
     WORKSPACE_SCOPES: tuple[str, ...]
     WORKSPACE_FORBIDDEN_SCOPES: frozenset[str]
-    WORKSPACE_APIS: tuple[str, ...]
     GCP_ADC_SCOPES: tuple[str, ...]
 
 # `~`, `~/...`, or absolute: a relative workspace would resolve against the caller's directory.
@@ -26,37 +25,11 @@ WORKSPACE_PATH_RE = re.compile(r"^(?:~|~/.+|/.*)$")
 GITHUB_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:-?[A-Za-z0-9])*$")
 PATH_PATTERN_RE = re.compile(r"^(?:~/|/)\S[^\r\n]*$")
 SCOPE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_:/.-]*$")
-PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 LoginProvider = Literal["gcp", "github", "workspace"]
 LOGIN_PROVIDERS: tuple[LoginProvider, ...] = ("gcp", "github", "workspace")
 AuditProfile = Literal["fmind", "generic"]
-AuditRuleLevel = Literal["ignore", "warn", "fail"]
 AUDIT_PROFILES: tuple[AuditProfile, ...] = ("fmind", "generic")
-AUDIT_RULE_LEVELS: tuple[AuditRuleLevel, ...] = ("ignore", "warn", "fail")
-AUDIT_BASE_SEVERITIES: dict[str, AuditRuleLevel] = {
-    "agents-size": "warn",
-    "boilerplate": "warn",
-    "bullet-density": "warn",
-    "cliff-emoji": "warn",
-    "dup-skill": "fail",
-    "dup-subagent": "fail",
-    "file-size": "warn",
-    "generic-security": "warn",
-    "host-dup": "fail",
-    "local-setup-mise": "warn",
-    "mise-lock": "warn",
-    "skill-size": "warn",
-    "subagent-size": "warn",
-    "workflow-sprawl": "warn",
-}
-AUDIT_RULE_CODES: frozenset[str] = frozenset(AUDIT_BASE_SEVERITIES)
 AUDIT_AGENTS_WARN_TOKENS = 1_000
-AUDIT_SKILL_WARN_TOKENS = 1_500
-AUDIT_SUBAGENT_WARN_TOKENS = 1_500
-AUDIT_BULLET_WARN_WORDS = 95
-AUDIT_BULLET_WARN_CHARS = 650
-AUDIT_FILE_WARN_LINES = 600
-AUDIT_WORKFLOWS_WARN_COUNT = 3
 
 # Google's consent page hangs after Allow when one request holds more than 50 scopes (bisected 2026-10-26).
 WORKSPACE_SCOPE_LIMIT = 50
@@ -139,7 +112,6 @@ def _policy_constants() -> dict[str, Any]:
         "GITHUB_FORBIDDEN_SCOPES": frozenset(loaded["github"]["forbidden_scopes"]),
         "WORKSPACE_SCOPES": ("openid", *(f"{_GWS_AUTH}{s}" for s in loaded["workspace"]["scope_suffixes"])),
         "WORKSPACE_FORBIDDEN_SCOPES": frozenset(loaded["workspace"]["forbidden_scopes"]),
-        "WORKSPACE_APIS": tuple(f"{n}.googleapis.com" for n in loaded["workspace"]["api_names"]),
         "GCP_ADC_SCOPES": ("openid", *(f"{_GWS_AUTH}{s}" for s in loaded["gcp"]["adc_scope_suffixes"])),
     }
 
@@ -151,7 +123,6 @@ def __getattr__(name: str) -> Any:
         "GITHUB_FORBIDDEN_SCOPES",
         "WORKSPACE_SCOPES",
         "WORKSPACE_FORBIDDEN_SCOPES",
-        "WORKSPACE_APIS",
         "GCP_ADC_SCOPES",
     }:
         return _policy_constants()[name]
@@ -246,7 +217,6 @@ class TrustConfig:
 
 @dataclass
 class WorkspaceConfig:
-    project: str | None = None
     extra_scopes: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -268,10 +238,7 @@ class WorkspaceConfig:
 
     @classmethod
     def from_raw(cls, raw: object, path: tuple[object, ...]) -> WorkspaceConfig:
-        data = _expect_mapping(raw, frozenset({"project", "extra_scopes"}), path)
-        project: str | None = None
-        if "project" in data and data["project"] is not None:
-            project = _expect_str(data["project"], (*path, "project"), pattern=PROJECT_RE)
+        data = _expect_mapping(raw, frozenset({"extra_scopes"}), path)
         extra_scopes: list[str] = []
         if "extra_scopes" in data:
             extra_scopes = _expect_list(
@@ -279,7 +246,7 @@ class WorkspaceConfig:
                 (*path, "extra_scopes"),
                 lambda v, p: _expect_str(v, p, non_empty=True, pattern=SCOPE_RE),
             )
-        return cls(project=project, extra_scopes=extra_scopes)
+        return cls(extra_scopes=extra_scopes)
 
     @property
     def scopes(self) -> list[str]:
@@ -311,49 +278,16 @@ class AuthConfig:
         return cls(**kwargs)
 
 
-def _expect_positive_int(raw: object, path: tuple[object, ...]) -> int:
-    if type(raw) is not int or raw < 1:
-        raise ConfigValidationError(path, "must be a positive integer")
-    return raw
-
-
 @dataclass
 class AuditConfig:
     profile: AuditProfile = "fmind"
-    agents_warn_tokens: int = AUDIT_AGENTS_WARN_TOKENS
-    skill_warn_tokens: int = AUDIT_SKILL_WARN_TOKENS
-    subagent_warn_tokens: int = AUDIT_SUBAGENT_WARN_TOKENS
-    bullet_warn_words: int = AUDIT_BULLET_WARN_WORDS
-    bullet_warn_chars: int = AUDIT_BULLET_WARN_CHARS
-    file_warn_lines: int = AUDIT_FILE_WARN_LINES
-    workflows_warn_count: int = AUDIT_WORKFLOWS_WARN_COUNT
-    rules: dict[str, AuditRuleLevel] = field(default_factory=dict)
 
     @classmethod
     def from_raw(cls, raw: object, path: tuple[object, ...]) -> AuditConfig:
-        int_fields = (
-            "agents_warn_tokens",
-            "skill_warn_tokens",
-            "subagent_warn_tokens",
-            "bullet_warn_words",
-            "bullet_warn_chars",
-            "file_warn_lines",
-            "workflows_warn_count",
-        )
-        data = _expect_mapping(raw, frozenset({"profile", "rules", *int_fields}), path)
-        kwargs: dict[str, Any] = {}
-        if "profile" in data:
-            kwargs["profile"] = _expect_choice(data["profile"], (*path, "profile"), AUDIT_PROFILES)
-        for key in int_fields:
-            if key in data:
-                kwargs[key] = _expect_positive_int(data[key], (*path, key))
-        if "rules" in data:
-            raw_rules = _expect_mapping(data["rules"], AUDIT_RULE_CODES, (*path, "rules"))
-            kwargs["rules"] = {
-                code: _expect_choice(level, (*path, "rules", code), AUDIT_RULE_LEVELS)
-                for code, level in raw_rules.items()
-            }
-        return cls(**kwargs)
+        data = _expect_mapping(raw, frozenset({"profile"}), path)
+        if "profile" not in data:
+            return cls()
+        return cls(profile=_expect_choice(data["profile"], (*path, "profile"), AUDIT_PROFILES))
 
 
 @dataclass

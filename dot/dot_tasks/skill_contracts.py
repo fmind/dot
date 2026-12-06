@@ -6,6 +6,7 @@ import argparse
 import re
 import stat
 import sys
+import tomllib
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
@@ -14,16 +15,13 @@ from typing import Any
 import fmind_dot.context_budget as cb
 from dot_tasks import ROOT
 from dot_tasks.skill_resources import (
-    bullet_density_warnings,
     document_targets,
     read_utf8,
     relative_posix,
     resource_findings,
     supagent_names,
     supagent_ref_findings,
-    token_warnings,
 )
-from dot_tasks.template_sync import plan_starter_sync, starter_template_findings
 from fmind_dot.context_discovery import parse_frontmatter
 from fmind_dot.errors import DotError
 from fmind_dot.private_files import write_atomic_file
@@ -34,18 +32,16 @@ __all__ = [
     "GUIDE_START",
     "MAX_DESCRIPTION",
     "MAX_NAME",
-    "MAX_SKILL_LINES",
     "NAME_PATTERN",
+    "REPO_CORE_TEMPLATE",
     "SKILL_KINDS",
+    "STARTER_MISE_TEMPLATES",
     "main",
     "repository_findings",
-    "repository_report",
-    "repository_warnings",
 ]
 
 MAX_DESCRIPTION = 180
 MAX_NAME = 64
-MAX_SKILL_LINES = 500
 SKILL_KINDS = ("connector", "task", "collection")
 GUIDE_START = "<!-- guides:start -->"
 GUIDE_END = "<!-- guides:end -->"
@@ -64,6 +60,14 @@ FRONTMATTER_FIELDS = {
 }
 _BUDGET_HINT = "reduce instructions or discovery without losing task triggers"
 _MISSING_GUIDE = f"add {GUIDE_START} and {GUIDE_END} markers for the guide index"
+
+REPO_CORE_TEMPLATE = "skills/mise/templates/repo-core.toml"
+STARTER_MISE_TEMPLATES: tuple[str, ...] = (
+    "skills/python/references/foundation/templates/mise.toml",
+    "skills/infra/references/opentofu/templates/mise.toml",
+    "skills/docs/references/site/templates/mise.toml",
+)
+_CORE_SECTIONS: tuple[str, ...] = ("settings", "tools", "tasks")
 
 
 def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
@@ -85,21 +89,16 @@ def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     return skills, findings
 
 
-def _frontmatter(path: Path, root: Path) -> tuple[dict[str, Any] | None, str, list[str], list[str]]:
+def _frontmatter(path: Path, root: Path) -> tuple[dict[str, Any] | None, str, list[str]]:
     rel = relative_posix(root, path)
     text, errors = read_utf8(path, rel)
     if text is None or errors:
-        return None, text or "", errors, []
-    warnings: list[str] = []
-    if len(text.splitlines()) > MAX_SKILL_LINES:
-        warnings.append(f"{rel}: exceeds the {MAX_SKILL_LINES}-line guideline")
-    warnings.extend(token_warnings(rel, text))
-    warnings.extend(bullet_density_warnings(rel, text))
+        return None, text or "", errors
     try:
         meta, body = parse_frontmatter(text, rel)
-        return meta, body, [], warnings
+        return meta, body, []
     except DotError as error:
-        return None, text, [str(error)], warnings
+        return None, text, [str(error)]
 
 
 def _guides(directory: Path) -> list[Path]:
@@ -125,18 +124,14 @@ def _bad_markers(text: str) -> bool:
     return starts != 1 or ends != 1 or text.index(GUIDE_START) > text.index(GUIDE_END)
 
 
-def _guide_entries(
-    directory: Path, root: Path
-) -> tuple[list[tuple[Path, dict[str, Any] | None]], list[str], list[str]]:
+def _guide_entries(directory: Path, root: Path) -> tuple[list[tuple[Path, dict[str, Any] | None]], list[str]]:
     entries: list[tuple[Path, dict[str, Any] | None]] = []
     errors: list[str] = []
-    warnings: list[str] = []
     for path in _guides(directory):
-        meta, _, guide_errors, guide_warnings = _frontmatter(path, root)
+        meta, _, guide_errors = _frontmatter(path, root)
         errors.extend(guide_errors)
-        warnings.extend(guide_warnings)
         entries.append((path, meta))
-    return entries, errors, warnings
+    return entries, errors
 
 
 def _guide_index(
@@ -147,7 +142,7 @@ def _guide_index(
     entries: Sequence[tuple[Path, dict[str, Any] | None]] | None = None,
 ) -> str:
     if entries is None:
-        entries, guide_errors, _ = _guide_entries(directory, root)
+        entries, guide_errors = _guide_entries(directory, root)
         if errors is not None:
             errors.extend(guide_errors)
     lines = [GUIDE_START, ""]
@@ -240,13 +235,11 @@ def _metadata_findings(relative: str, metadata: Any, *, expected_dir: str | None
     return findings
 
 
-def _skill_findings(
-    root: Path, name: str, path: Path, *, valid_supagents: set[str] | None = None
-) -> tuple[list[str], list[str]]:
+def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[str] | None = None) -> list[str]:
     rel = relative_posix(root, path)
-    meta, body, findings, warnings = _frontmatter(path, root)
+    meta, body, findings = _frontmatter(path, root)
     if meta is None:
-        return findings, warnings
+        return findings
     if unknown := sorted(set(meta) - FRONTMATTER_FIELDS):
         findings.append(f"{rel}: unknown frontmatter fields: {', '.join(unknown)}")
     if "disable-model-invocation" in meta and not isinstance(meta["disable-model-invocation"], bool):
@@ -263,75 +256,135 @@ def _skill_findings(
     findings.extend(_metadata_findings(rel, meta.get("metadata"), expected_dir=relative_posix(root, path.parent)))
     findings.extend(supagent_ref_findings(rel, body, valid_supagents))
     targets = document_targets(body)
-    entries, entry_errors, entry_warnings = _guide_entries(path.parent, root)
-    warnings.extend(entry_warnings)
+    entries, entry_errors = _guide_entries(path.parent, root)
     findings.extend(_guide_findings(root, path, body, targets=targets, entries=entries, entry_errors=entry_errors))
-    res_errors, res_warnings = resource_findings(
-        root,
-        path,
-        skill_body=body,
-        skill_targets=targets,
-        guide_paths={p for p, _ in entries},
-        valid_supagents=valid_supagents,
+    findings.extend(
+        resource_findings(
+            root,
+            path,
+            skill_body=body,
+            skill_targets=targets,
+            guide_paths={p for p, _ in entries},
+            valid_supagents=valid_supagents,
+        )
     )
-    findings.extend(res_errors)
-    warnings.extend(res_warnings)
-    return findings, warnings
+    return findings
 
 
-def _repository_check(root: Path) -> tuple[list[str], list[str], int]:
+def _locate_core_block(lines: list[str], section: str, rel: str) -> tuple[tuple[int, int] | None, str | None]:
+    start, end = f"# repo-core:{section}:start", f"# repo-core:{section}:end"
+    starts = [i for i, line in enumerate(lines) if line == start]
+    ends = [i for i, line in enumerate(lines) if line == end]
+    if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
+        return None, f"{rel}: malformed or missing {start} / {end} markers"
+    return (starts[0], ends[0]), None
+
+
+def _read_starter_toml(root: Path, rel: str) -> tuple[str | None, int, list[str]]:
+    path = root / rel
+    try:
+        st = path.lstat()
+        if stat.S_ISLNK(st.st_mode):
+            return None, 0o644, [f"{rel}: symbolic link is not allowed"]
+        text = path.read_text(encoding="utf-8")
+        tomllib.loads(text)
+        return text, stat.S_IMODE(st.st_mode), []
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
+        return None, 0o644, [f"{rel}: invalid template ({err})"]
+
+
+def _sync_one_starter(
+    root: Path, rel: str, blocks: dict[str, list[str]]
+) -> tuple[tuple[Path, str, int, str] | None, list[str], list[str]]:
+    text, mode, read_errs = _read_starter_toml(root, rel)
+    if text is None:
+        return None, [], read_errs
+    lines, stale, errs = text.splitlines(), [], []
+    for sec in _CORE_SECTIONS:
+        span, err = _locate_core_block(lines, sec, rel)
+        if err is not None or span is None:
+            errs.append(err or f"{rel}: missing {sec} block")
+        elif lines[span[0] : span[1] + 1] != blocks[sec]:
+            stale.append(f"{rel}: stale repo-core {sec} block; run mise run format:skills")
+            lines[span[0] : span[1] + 1] = blocks[sec]
+    if errs:
+        return None, stale, errs
+    rendered = "\n".join(lines) + "\n"
+    if rendered == text:
+        return None, stale, []
+    try:
+        tomllib.loads(rendered)
+    except tomllib.TOMLDecodeError as err:
+        return None, stale, [f"{rel}: invalid TOML after sync ({err})"]
+    return (root / rel, rendered, mode, rel), stale, []
+
+
+def _starter_sync_state(
+    root: Path, starters: Sequence[str] = STARTER_MISE_TEMPLATES
+) -> tuple[list[tuple[Path, str, int, str]], list[str], list[str]]:
+    """Return `(updates, stale_findings, hard_errors)` for shared repo-core starter blocks."""
+    if not any((root / rel).exists() or (root / rel).is_symlink() for rel in (REPO_CORE_TEMPLATE, *starters)):
+        return [], [], []
+    core_text, _, errors = _read_starter_toml(root, REPO_CORE_TEMPLATE)
+    if core_text is None:
+        return [], errors, errors
+    core_lines, blocks = core_text.splitlines(), {}
+    for sec in _CORE_SECTIONS:
+        span, err = _locate_core_block(core_lines, sec, REPO_CORE_TEMPLATE)
+        if err is not None or span is None:
+            errors.append(err or f"{REPO_CORE_TEMPLATE}: missing {sec} block")
+        else:
+            blocks[sec] = core_lines[span[0] : span[1] + 1]
+    if errors:
+        return [], errors, errors
+
+    updates: list[tuple[Path, str, int, str]] = []
+    stale: list[str] = []
+    for rel in starters:
+        update, file_stale, file_errs = _sync_one_starter(root, rel, blocks)
+        stale.extend(file_stale)
+        errors.extend(file_errs)
+        if update is not None:
+            updates.append(update)
+    return ([] if errors else updates), [*errors, *stale], errors
+
+
+def _repository_check(root: Path) -> tuple[list[str], int]:
     root = root.resolve()
     discovered, findings = _discover_skills(root)
-    warnings: list[str] = []
     valid_supagents = supagent_names(root)
     for name, path in sorted(discovered):
-        skill_errors, skill_warnings = _skill_findings(root, name, path, valid_supagents=valid_supagents)
-        findings.extend(skill_errors)
-        warnings.extend(skill_warnings)
+        findings.extend(_skill_findings(root, name, path, valid_supagents=valid_supagents))
     for agents_rel in ("AGENTS.md", "dot_agents/AGENTS.md"):
         if (agents_path := root / agents_rel).is_file():
-            agents_text, read_errors = read_utf8(agents_path, agents_rel)
-            findings.extend(read_errors)
-            if agents_text is not None:
-                warnings.extend(bullet_density_warnings(agents_rel, agents_text))
+            findings.extend(read_utf8(agents_path, agents_rel)[1])
     try:
         context = cb.context_report(root, source=root)
-        for scope, b in context["budgets"].items():
-            if not b["passed"]:
-                head = f"{scope} AGENTS.md + skill discovery contains {b['estimated_tokens']} estimated tokens"
-                findings.append(f"{head}; must be below {cb.CONTEXT_TOKEN_LIMIT}; {_BUDGET_HINT}")
-        for scope, b in context["subagent_budgets"].items():
-            if not b["passed"]:
-                head = f"{scope} subagent discovery contains {b['estimated_tokens']} estimated tokens"
-                findings.append(f"{head}; must be below {cb.SUBAGENT_TOKEN_LIMIT}; {_BUDGET_HINT}")
-        for item in context["duplicates"]:
-            paths = ", ".join(relative_posix(root, Path(p)) for p in item["paths"])
-            findings.append(f"agent context: duplicate skill name {item['name']!r} in {paths}; {cb.DUPLICATE_GUIDANCE}")
-        for item in context["duplicate_subagents"]:
-            paths = ", ".join(relative_posix(root, Path(p)) for p in item["paths"])
-            findings.append(
-                f"agent context: duplicate subagent name {item['name']!r} in {paths}; {cb.DUPLICATE_SUBAGENT_GUIDANCE}"
-            )
+        for key, label, limit in (
+            ("budgets", "AGENTS.md + skill discovery", cb.CONTEXT_TOKEN_LIMIT),
+            ("subagent_budgets", "subagent discovery", cb.SUBAGENT_TOKEN_LIMIT),
+        ):
+            for scope, b in context[key].items():
+                if not b["passed"]:
+                    findings.append(
+                        f"{scope} {label} contains {b['estimated_tokens']} estimated tokens; must be below {limit}; {_BUDGET_HINT}"
+                    )
+        for key, label, guidance in (
+            ("duplicates", "skill", cb.DUPLICATE_GUIDANCE),
+            ("duplicate_subagents", "subagent", cb.DUPLICATE_SUBAGENT_GUIDANCE),
+        ):
+            for item in context[key]:
+                paths = ", ".join(relative_posix(root, Path(p)) for p in item["paths"])
+                findings.append(f"agent context: duplicate {label} name {item['name']!r} in {paths}; {guidance}")
     except DotError as error:
         findings.append(f"agent context: {error}")
-    findings.extend(starter_template_findings(root))
-    return sorted(set(findings)), sorted(set(warnings)), len(discovered)
-
-
-def repository_report(root: Path) -> tuple[list[str], list[str]]:
-    """Return `(errors, warnings)` for deterministic invariants and advisory length smells."""
-    errors, warnings, _ = _repository_check(root)
-    return errors, warnings
+    findings.extend(_starter_sync_state(root)[1])
+    return sorted(set(findings)), len(discovered)
 
 
 def repository_findings(root: Path) -> list[str]:
     """Return blocking catalog, package, and discovery-budget findings."""
     return _repository_check(root)[0]
-
-
-def repository_warnings(root: Path) -> list[str]:
-    """Return non-blocking advisory length and density warnings."""
-    return _repository_check(root)[1]
 
 
 def _sync_guides(root: Path) -> int:
@@ -350,7 +403,7 @@ def _sync_guides(root: Path) -> int:
             new = text.split(GUIDE_START, 1)[0] + index + text.split(GUIDE_END, 1)[1]
             if len(errors) == before and new != text:
                 updates.append((path, new, mode, relative_posix(root, path)))
-    starter_updates, starter_errors = plan_starter_sync(root)
+    starter_updates, _, starter_errors = _starter_sync_state(root)
     errors.extend(starter_errors)
     for path, updated, mode, rel in () if errors else (*updates, *starter_updates):
         try:
@@ -371,14 +424,11 @@ def main() -> int:
     )
     if parser.parse_args().sync:
         return _sync_guides(ROOT)
-    findings, warnings, count = _repository_check(ROOT)
-    if warnings:
-        sys.stderr.write("".join(f"warning: {w}\n" for w in warnings))
+    findings, count = _repository_check(ROOT)
     if findings:
         sys.stderr.write("".join(f"error: {f}\n" for f in findings))
         return 1
-    suffix = f" ({len(warnings)} advisory warning(s))" if warnings else ""
-    sys.stdout.write(f"Validated {count} first-party skills{suffix}.\n")
+    sys.stdout.write(f"Validated {count} first-party skills.\n")
     return 0
 
 

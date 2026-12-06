@@ -10,7 +10,6 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Médéric HURIER" }]
 dependencies = [
-  "google-genai>=3.6.1",
   "pyyaml>=6.0.3",
 ]
 
@@ -23,8 +22,8 @@ Security = "https://github.com/fmind/dot/security/policy"
 [dependency-groups]
 dev = [
   "deptry>=0.25.1",
-  "markdown-it-py>=4.0.0",
   "pytest-cov>=7.1.0",
+  "pytest-randomly>=5.1.0",
   "pytest-socket>=0.8.1",
   "pytest-timeout>=2.4.0",
   "pytest-xdist>=3.8.0",
@@ -36,7 +35,6 @@ dev = [
 ]
 
 [project.scripts]
-decision = "fmind_dot.decision:main"
 dot = "fmind_dot.cli:main"
 with-secret = "fmind_dot.with_secret:main"
 
@@ -67,9 +65,13 @@ unused-type-ignore-comment = "error"
 
 [tool.pytest]
 # Offline by default: tests reach only loopback and Unix sockets; starter smoke tests opt in.
-addopts = ["-rfEX", "--no-header", "--allow-hosts=127.0.0.1,::1", "--allow-unix-socket"]
+# Keep the pytest header visible so pytest-randomly prints --randomly-seed for flake replay.
+addopts = ["-rfEX", "--allow-hosts=127.0.0.1,::1", "--allow-unix-socket"]
 filterwarnings = ["error"]
-markers = ["real_home: keep the real HOME for tests that run repository tasks through mise shims"]
+markers = [
+  "live: on-demand live agy calibration probes",
+  "real_home: keep the real HOME for tests that run repository tasks through mise shims",
+]
 pythonpath = [".", "../tests"]
 # Umbrella for strict_config, strict_markers, strict_xfail, and strict_parametrization_ids.
 strict = true

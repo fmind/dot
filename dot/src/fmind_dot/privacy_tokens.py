@@ -8,7 +8,7 @@ import socket
 import stat
 from collections.abc import Callable
 from pathlib import Path
-from typing import IO, Any
+from typing import Any
 
 from fmind_dot.config import yaml_error_location
 
@@ -113,7 +113,6 @@ SAFE_HOST_TOKENS = {
     "workstation",
 }
 _DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)*$")
-AGE_HEADERS_BYTES = (b"-----BEGIN AGE ENCRYPTED FILE-----\n", b"age-encryption.org/v1\n")
 _EMAIL_HINT = "use fmind.dev, fmind.ai, or RFC 2606 domains (@example.com, @example.test)"
 _SSH_HINT = "may name a machine or account; use an approved email such as git-signing@fmind.dev"
 _HOST_HINT = (
@@ -315,8 +314,6 @@ def scan_text(rel: str, text: str, token_pat: re.Pattern[str] | None) -> list[st
 
 
 def scan_blob_bytes(rel: str, raw: bytes, token_pat: re.Pattern[str] | None) -> list[str]:
-    if rel.endswith(".age"):
-        return [] if raw[:64].startswith(AGE_HEADERS_BYTES) else [f"{rel}: .age source is not age-encrypted ciphertext"]
     if b"\x00" in raw[:8192]:
         return []
     try:
@@ -324,61 +321,3 @@ def scan_blob_bytes(rel: str, raw: bytes, token_pat: re.Pattern[str] | None) -> 
     except UnicodeDecodeError:
         return []
     return scan_text(rel, text, token_pat)
-
-
-_DRAIN_CHUNK_BYTES = 65536
-
-
-def _read_exact(stream: IO[bytes], size: int) -> bytes | None:
-    chunks: list[bytes] = []
-    remaining = size
-    while remaining > 0:
-        if not (chunk := stream.read(remaining)):
-            return None
-        chunks.append(chunk)
-        remaining -= len(chunk)
-    return b"".join(chunks)
-
-
-def _drain_and_nl(stream: IO[bytes], remaining: int) -> bool:
-    while remaining > 0:
-        if not (chunk := stream.read(min(_DRAIN_CHUNK_BYTES, remaining))):
-            return False
-        remaining -= len(chunk)
-    return _read_exact(stream, 1) == b"\n"
-
-
-def scan_batch_payload(
-    stream: IO[bytes], size: int, rels: list[str], token_pat: re.Pattern[str] | None, *, max_blob_bytes: int
-) -> tuple[list[str], bool]:
-    """Read one blob payload from cat-file --batch; return (findings, ok)."""
-    trunc = f"{rels[0]}: unreadable staged blob (truncated git cat-file payload)"
-    if all(rel.endswith(".age") for rel in rels):
-        head = _read_exact(stream, min(size, 64))
-        if head is None or not _drain_and_nl(stream, size - len(head)):
-            return [trunc], False
-        return (
-            []
-            if head.startswith(AGE_HEADERS_BYTES)
-            else [f"{r}: .age source is not age-encrypted ciphertext" for r in rels]
-        ), True
-    head = _read_exact(stream, min(size, 8192))
-    if head is None:
-        return [trunc], False
-    if b"\x00" in head and not any(rel.endswith(".age") for rel in rels):
-        return ([], True) if _drain_and_nl(stream, size - len(head)) else ([trunc], False)
-    if size > max_blob_bytes:
-        if not _drain_and_nl(stream, size - len(head)):
-            return [trunc], False
-        out: list[str] = []
-        for rel in rels:
-            if rel.endswith(".age") and not head[:64].startswith(AGE_HEADERS_BYTES):
-                out.append(f"{rel}: .age source is not age-encrypted ciphertext")
-            elif not rel.endswith(".age") and b"\x00" not in head:
-                out.append(f"{rel}: staged text blob exceeds size limit")
-        return out, True
-    rest = _read_exact(stream, size - len(head))
-    if rest is None or _read_exact(stream, 1) != b"\n":
-        return [trunc], False
-    raw = head + rest
-    return [item for rel in rels for item in scan_blob_bytes(rel, raw, token_pat)], True
