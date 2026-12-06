@@ -352,10 +352,13 @@ def test_keybindings_docker_and_hooks_configs(harness: HarnessEnv, monkeypatch: 
 
     from fmind_dot.agy_isolation import inspect_agy_isolation
 
-    for rel in (".gemini", ".gemini/antigravity-cli", ".gemini/config", ".agents/skills"):
+    for rel in (".gemini", ".gemini/antigravity-cli", ".gemini/config", ".agents/skills", "bin"):
         d = harness.home / rel
         d.mkdir(parents=True, exist_ok=True)
         d.chmod(0o700)
+    bf_stub = harness.home / "bin/bf"
+    bf_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    bf_stub.chmod(0o755)
     guard_dst = harness.home / ".gemini/antigravity-cli/guard.py"
     shutil.copyfile(ROOT / "private_dot_gemini/private_antigravity-cli/guard.py", guard_dst)
     guard_dst.chmod(0o644)
@@ -363,6 +366,7 @@ def test_keybindings_docker_and_hooks_configs(harness: HarnessEnv, monkeypatch: 
     hooks_dst.write_text(h_rendered, encoding="utf-8")
     hooks_dst.chmod(0o600)
     monkeypatch.setenv("HOME", str(harness.home))
+    monkeypatch.setenv("PATH", f"{harness.home / 'bin'}{os.pathsep}{os.environ.get('PATH', os.defpath)}")
     assert inspect_agy_isolation(harness.home / ".agents/skills") == []
 
 

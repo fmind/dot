@@ -290,6 +290,8 @@ def test_privacy_staged_scans_index_blobs_and_rejects_non_git(tmp_path: Path, mo
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, timeout=30)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Alice"], check=True, timeout=30)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "github@fmind.dev"], check=True, timeout=30)
     bad_email = "@".join(("alice", "staged-leak.io"))
     sample = repo / "notes.md"
     # Stage a leak, then fix only the working tree: --staged must still catch the staged blob.
@@ -531,6 +533,7 @@ def test_privacy_catches_home_user_fqdn_nested_dirs_commit_messages_and_pending_
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, timeout=30)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Alice"], check=True, timeout=30)
     (repo / "clean.txt").write_text("clean\n", encoding="utf-8")
     (repo / "client-alpha-notes.txt").write_text("ok\n", encoding="utf-8")
     (repo / "link.txt").symlink_to("/Users/alice-partner/secret")

@@ -71,9 +71,8 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
     home = tmp_path / "home with spaces"
     agy = home / ".local/bin/agy"
     agy.parent.mkdir(parents=True)
-    sleep_bin = shutil.which("sleep")
-    assert sleep_bin is not None
-    shutil.copy2(sleep_bin, agy)
+    shell_bin = Path(shutil.which("dash") or shutil.which("bash") or "/bin/sh").resolve()
+    shutil.copy2(shell_bin, agy)
 
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -108,7 +107,7 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
     assert run_helper(0).returncode == 0
     assert not restarts.exists()
 
-    proc = subprocess.Popen([str(agy), "30"])
+    proc = subprocess.Popen([str(agy), "-c", "sleep 30"])
     try:
         # Running current binary: skip restart.
         assert run_helper(proc.pid).returncode == 0
@@ -116,7 +115,7 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
 
         # Replace binary in place (unlinking running inode): trigger try-restart.
         agy.unlink()
-        shutil.copy2(sleep_bin, agy)
+        shutil.copy2(shell_bin, agy)
         assert run_helper(proc.pid).returncode == 0
         assert restarts.read_text(encoding="utf-8").splitlines() == [
             "--user try-restart antigravity-cli-daemon.service"
