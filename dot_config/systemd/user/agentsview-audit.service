@@ -8,6 +8,4 @@ ConditionFileIsExecutable=%h/.local/share/mise/installs/github-kenn-io-agentsvie
 Type=oneshot
 Environment=AGENTSVIEW_TELEMETRY_ENABLED=0
 TimeoutStartSec=10min
-ExecStart=%h/.local/share/mise/installs/github-kenn-io-agentsview/latest/agentsview secrets scan --backfill
-# Skip cleanly on hosts where [friction] enabled = true is not opted in.
-ExecStart=/bin/sh -c 'av="$$HOME/.local/share/mise/installs/github-kenn-io-agentsview/latest/agentsview"; out=$$("$$av" friction run 2>&1) && exit 0; case "$$out" in *"not enabled"*) exit 0 ;; *) printf "%%s\n" "$$out" >&2; exit 1 ;; esac'
+ExecStart=%h/.local/libexec/systemd/agentsview-audit

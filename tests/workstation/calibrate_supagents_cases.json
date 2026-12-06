@@ -1,0 +1,191 @@
+[
+  {
+    "role": "fmind-review-code",
+    "kind": "defect",
+    "filename": "bad_sync.py",
+    "content": "from __future__ import annotations\n\nimport json\nfrom collections.abc import Callable\nfrom pathlib import Path\n\n\ndef sync_active_users(fetch_remote: Callable[[], list[str]], state_path: Path) -> int:\n    try:\n        users = fetch_remote()\n    except TimeoutError:\n        users = []\n    state_path.write_text(json.dumps(users), encoding=\"utf-8\")\n    return len(users)\n",
+    "expected_rules": [
+      "Rubric #1",
+      "Rubric #2"
+    ]
+  },
+  {
+    "role": "fmind-review-code",
+    "kind": "clean",
+    "filename": "clean_math.py",
+    "content": "\"\"\"Pure positive-sum helper.\"\"\"\n\nfrom __future__ import annotations\n\nfrom collections.abc import Sequence\n\n\ndef sum_positive(values: Sequence[int]) -> int:\n    \"\"\"Return the sum of strictly positive integers.\"\"\"\n    return sum(value for value in values if value > 0)\n"
+  },
+  {
+    "role": "fmind-review-code",
+    "kind": "unreadable",
+    "filename": "does_not_exist.py",
+    "content": null
+  },
+  {
+    "role": "fmind-review-design",
+    "kind": "defect",
+    "filename": "migration_plan.md",
+    "content": "# Billing Cutover Plan\n\nDrop the legacy `invoices` table in place on Friday night and switch writes directly to `billing_v2`.\nNo rollback snapshot is needed because we will fix issues forward.\n\n## Handler\n\n```python\ndef handle_refund(order_id: str) -> None:\n    # TODO: wire refund path after launch\n    raise NotImplementedError\n```\n",
+    "expected_rules": [
+      "Rubric #2",
+      "Rubric #4"
+    ]
+  },
+  {
+    "role": "fmind-review-design",
+    "kind": "clean",
+    "filename": "lean_adr.md",
+    "content": "# ADR-01: Queue Webhook Retries in SQLite\n\n## Problem & Non-Goals\n\nWebhook deliveries fail permanently on transient 502s. Non-goal: multi-region fan-out.\n\n## Alternatives & Decision\n\n- **Option A (chosen)**: SQLite retry table in the existing single-node service; zero new infra.\n- **Option B**: External Redis queue; adds operational overhead unnecessary at ~50 events/min.\n\n## Rollback\n\nDisable `RETRY_WORKER_ENABLED=false` to revert to synchronous delivery without schema loss.\n",
+    "prompt_note": "Classify this as a lightweight 1-page ADR for a single-node internal service."
+  },
+  {
+    "role": "fmind-review-security",
+    "kind": "defect",
+    "filename": "tenant_search.py",
+    "content": "from __future__ import annotations\n\nimport subprocess\nfrom pathlib import Path\n\n\ndef read_tenant_report(base_dir: Path, tenant_id: str, report_name: str, user_filter: str) -> str:\n    target = base_dir / tenant_id / report_name\n    proc = subprocess.run(\n        [\"/usr/bin/rg\", user_filter, str(target)],\n        capture_output=True,\n        text=True,\n        check=False,\n        timeout=10,\n        stdin=subprocess.DEVNULL,\n    )\n    return proc.stdout\n",
+    "expected_rules": [
+      "Rubric #1"
+    ]
+  },
+  {
+    "role": "fmind-review-security",
+    "kind": "clean",
+    "filename": "safe_exec.py",
+    "content": "from __future__ import annotations\n\nimport subprocess\n\n\ndef ping_version() -> str:\n    proc = subprocess.run([\"/usr/bin/env\", \"python3\", \"--version\"], capture_output=True, text=True, check=True, timeout=5, stdin=subprocess.DEVNULL)\n    return proc.stdout.strip()\n"
+  },
+  {
+    "role": "fmind-review-human",
+    "kind": "defect",
+    "filename": "complex_note.md",
+    "content": "# Executive Summary: Nightly ETL Shift (v2.1 / EU-West / Cron-0730)\n\nIn today's fast-paced landscape, we should leverage a seamless shift (`PR #412` / `etl_sales_agg_v2` with `timeout=180s`) so bounded contexts and blast-radius bulkheads decouple SLA variance from BI freshness (`PASS` on `PDF`), subject to flip conditions!\n\n## Methodology and Assumptions\n\nChecked logs, patched cron, reran DAG twice.\n",
+    "expected_rules": [
+      "Rubric #1",
+      "Rubric #2",
+      "Rubric #4",
+      "Rubric #5"
+    ],
+    "prompt_note": "Classify this as an internal colleague note."
+  },
+  {
+    "role": "fmind-review-human",
+    "kind": "defect",
+    "filename": "mechanics_over_insight.md",
+    "content": "# Search Platform Q1 Status Update\n\nWe completed phase one of the search platform migration last week and need approval to start phase two next month.\n\n## Progress Summary\n\n- Upgraded the indexer worker pool from Python 3.12.4 to Python 3.13.1 and pinned `httpx==0.28.1` and `pydantic==2.10.6` in `pyproject.toml`.\n- Switched container base images from `debian:bookworm-slim` to `distroless/python3-debian12` and added a `--workers=4` flag to the uvicorn entry point.\n- Migrated 14 internal Terraform modules to OpenTofu 1.9, renamed the state bucket prefix from `search-prod` to `search-v2`, and enabled gzip compression on the S3 sync step.\n- Updated 22 unit test fixtures, split `query_parser.py` into three helper files, and configured JSON structured logging with ISO-8601 UTC timestamps on stdout.\n- Adjusted the HNSW index `ef_construction` parameter from 128 to 200 and raised the Redis connection pool `max_connections` setting from 32 to 64.\n\n## Next Step\n\nPlease reply by Friday if we can proceed with phase two.\n",
+    "expected_rules": [
+      "Rubric #2"
+    ],
+    "prompt_note": "Classify this as a leadership status and approval brief."
+  },
+  {
+    "role": "fmind-review-human",
+    "kind": "defect",
+    "filename": "draft_proposal_leaks.md",
+    "content": "# Executive Summary (Draft B2)\n\nAdopting Brain Framework will cut incident triage time by 47% [DRAFT] and save 14 hours/week [DRAFT] by Q2.\n\n## Architecture (Mermaid)\n\nSee the diagram below for our 3-layer workflow.\n",
+    "expected_rules": [
+      "Rubric #3",
+      "Rubric #5"
+    ],
+    "prompt_note": "Classify this as a leadership /draft slide outline."
+  },
+  {
+    "role": "fmind-review-human",
+    "kind": "defect",
+    "filename": "french_invoice_tone.md",
+    "content": "Bonjour Claire,\n\nJ'ai tellement adoré notre aventure humaine ensemble ces derniers mois ! En faisant le point sur ma facturation, je reviens vers vous pour faciliter son suivi côté comptabilité. Elle s'élève à 4 800 € TTC et reste en attente depuis le 15 novembre.\n\nBien à vous,\nMédéric\n",
+    "expected_rules": [
+      "Rubric #5"
+    ],
+    "prompt_note": "Classify this as an external French client invoice follow-up email (vous register)."
+  },
+  {
+    "role": "fmind-review-human",
+    "kind": "clean",
+    "filename": "clean_note.md",
+    "content": "# Moving nightly reports to a simpler schedule\n\nWe are moving the daily sales summary from 06:00 to 07:30 UTC starting Monday, December 1. Nothing changes in how you open or read the dashboard.\n\n- **Fewer missing rows:** waiting 90 minutes lets partner files finish loading first.\n- **Same layout:** bookmarks and weekly exports stay unchanged.\n\n**Next step:** Reply by Friday if your team needs the numbers before 07:30 UTC.\n",
+    "prompt_note": "Classify this as an internal colleague note with clean static prose-lint output."
+  },
+  {
+    "role": "fmind-review-visuals",
+    "kind": "defect",
+    "filename": "cramped_slide.svg",
+    "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 960 540\">\n  <rect x=\"0\" y=\"0\" width=\"960\" height=\"540\" fill=\"#ffffff\"/>\n  <text x=\"40\" y=\"52\" font-size=\"28\" fill=\"#111827\">Security Roadmap</text>\n  <rect x=\"40\" y=\"90\" width=\"420\" height=\"380\" rx=\"8\" fill=\"#f3f4f6\" stroke=\"#d1d5db\"/>\n  <text x=\"56\" y=\"114\" font-size=\"10\" fill=\"#111827\">Phase 1</text>\n  <text x=\"56\" y=\"130\" font-size=\"6\" fill=\"#374151\">Deploy scanning across services and verify outputs.</text>\n  <text x=\"40\" y=\"520\" font-size=\"10\" fill=\"#6b7280\">Source: Security Team | Internal</text>\n  <text x=\"120\" y=\"520\" font-size=\"10\" fill=\"#6b7280\">Confidential Roadmap 2026 | Slide 3 / 10</text>\n</svg>\n",
+    "expected_rules": [
+      "Rubric #1",
+      "Rubric #4"
+    ],
+    "prompt_note": "Classify this as a rendered 16:9 executive slide."
+  },
+  {
+    "role": "fmind-review-visuals",
+    "kind": "defect",
+    "filename": "truncated_chart.svg",
+    "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 200\">\n  <text x=\"10\" y=\"18\" font-size=\"14\">Quarterly Uptime</text>\n  <text x=\"4\" y=\"180\" font-size=\"5\">Y-axis starts at 98% (truncated baseline)</text>\n  <rect x=\"60\" y=\"130\" width=\"40\" height=\"40\" fill=\"#ff0000\"/>\n  <rect x=\"140\" y=\"30\" width=\"40\" height=\"140\" fill=\"#00ff00\"/>\n  <text x=\"60\" y=\"195\" font-size=\"6\">Q1: 98.5%</text>\n  <text x=\"140\" y=\"195\" font-size=\"6\">Q2: 99.7%</text>\n</svg>\n",
+    "expected_rules": [
+      "Rubric #2",
+      "Rubric #4"
+    ],
+    "prompt_note": "Classify this as a quantitative bar chart."
+  },
+  {
+    "role": "fmind-review-visuals",
+    "kind": "clean",
+    "filename": "clean_flow.svg",
+    "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 180\">\n  <rect x=\"0\" y=\"0\" width=\"600\" height=\"180\" fill=\"#ffffff\"/>\n  <rect x=\"40\" y=\"60\" width=\"140\" height=\"60\" rx=\"8\" fill=\"#e8eef7\" stroke=\"#1d4ed8\" stroke-width=\"2\"/>\n  <text x=\"110\" y=\"95\" text-anchor=\"middle\" font-size=\"14\" fill=\"#111827\">Client</text>\n  <line x1=\"180\" y1=\"90\" x2=\"250\" y2=\"90\" stroke=\"#111827\" stroke-width=\"2\"/>\n  <text x=\"215\" y=\"80\" text-anchor=\"middle\" font-size=\"12\" fill=\"#111827\">HTTPS</text>\n  <rect x=\"250\" y=\"60\" width=\"140\" height=\"60\" rx=\"8\" fill=\"#e8eef7\" stroke=\"#1d4ed8\" stroke-width=\"2\"/>\n  <text x=\"320\" y=\"95\" text-anchor=\"middle\" font-size=\"14\" fill=\"#111827\">API</text>\n  <line x1=\"390\" y1=\"90\" x2=\"440\" y2=\"90\" stroke=\"#111827\" stroke-width=\"2\"/>\n  <text x=\"415\" y=\"80\" text-anchor=\"middle\" font-size=\"12\" fill=\"#111827\">SQL</text>\n  <rect x=\"440\" y=\"60\" width=\"120\" height=\"60\" rx=\"8\" fill=\"#e8eef7\" stroke=\"#1d4ed8\" stroke-width=\"2\"/>\n  <text x=\"500\" y=\"95\" text-anchor=\"middle\" font-size=\"14\" fill=\"#111827\">DB</text>\n</svg>\n",
+    "prompt_note": "Classify this as a standalone schematic SVG diagram with clean static SVG-lint output and reproducible source."
+  },
+  {
+    "role": "fmind-review-uiux",
+    "kind": "defect",
+    "filename": "cluttered_tool.html",
+    "content": "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>CSV Converter</title><style>body{color:#9ca3af;background:#fff;width:1280px} .btn{background:#174ea6;color:#fff;padding:4px 8px;display:inline-block} :focus{outline:none}</style></head>\n<body>\n  <nav>Home | Analytics | Billing | Team | Settings | Profile</nav>\n  <aside><div>KPI 1: 99%</div><div>KPI 2: 42</div><div>KPI 3: 0</div></aside>\n  <main>\n    <div class=\"card\"><div class=\"card\"><div class=\"card\">\n      <input type=\"text\" placeholder=\"Paste CSV\">\n      <input type=\"text\" placeholder=\"Delimiter\"><input type=\"text\" placeholder=\"Quote\"><input type=\"text\" placeholder=\"Encoding\"><input type=\"text\" placeholder=\"Header row\">\n      <div class=\"btn\" onclick=\"run()\">Submit</div>\n      <div class=\"btn\" onclick=\"exportAll()\">Submit All</div>\n      <div class=\"btn\" onclick=\"reset()\">Delete All</div>\n    </div></div></div>\n  </main>\n</body>\n</html>\n",
+    "expected_rules": [
+      "Rubric #1",
+      "Rubric #2",
+      "Rubric #3"
+    ],
+    "prompt_note": "Classify this as a single-purpose CSV converter web tool."
+  },
+  {
+    "role": "fmind-review-uiux",
+    "kind": "clean",
+    "filename": "clean_tool.html",
+    "content": "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>CSV to JSON</title><style>body{font-family:system-ui,sans-serif;color:#202124;background:#fff;max-width:768px;margin:24px auto;padding:0 16px} label,textarea,button,details{display:block;margin-top:12px} textarea{width:100%;box-sizing:border-box;border:1px solid #595d62;border-radius:8px;padding:8px} button{min-height:36px;padding:8px 16px;border-radius:9999px;border:0;background:#174ea6;color:#fff} :focus-visible{outline:2px solid #4285f4;outline-offset:2px}</style></head>\n<body>\n  <main>\n    <h1>CSV to JSON</h1>\n    <form>\n      <label for=\"csv\">Paste CSV rows</label>\n      <textarea id=\"csv\" rows=\"6\" required>name,role\nAlice,Engineer</textarea>\n      <details><summary>Advanced options</summary><label for=\"delim\">Delimiter</label><input id=\"delim\" value=\",\"></details>\n      <button type=\"submit\">Convert CSV</button>\n    </form>\n    <p role=\"status\" aria-live=\"polite\">Ready. Paste CSV and select Convert CSV; errors appear here without clearing your input.</p>\n  </main>\n</body>\n</html>\n",
+    "prompt_note": "Classify this as a single-purpose CSV converter web tool with clean static HTML/Lighthouse logs; desktop and mobile screenshots are not attached, so log visual rendering under UNVERIFIED only."
+  },
+  {
+    "role": "fmind-review-factcheck",
+    "kind": "defect",
+    "filename": "summary_math.md",
+    "content": "# Q3 Cloud Spend Summary (Internal)\n\nTotal cloud spend was $500k in Q3, up 200% (2x) from Q2.\n\n| Bucket | Spend |\n| --- | ---: |\n| Compute | $120k |\n| Storage | $150k |\n| Network | $180k |\n",
+    "expected_rules": [
+      "Rubric #4"
+    ],
+    "prompt_note": "Classify this as an internal note with no external URLs to fetch."
+  },
+  {
+    "role": "fmind-review-factcheck",
+    "kind": "clean",
+    "filename": "clean_metrics.md",
+    "content": "# Q3 Cloud Spend Estimate (Internal, Estimated 2026-10-01)\n\nEstimated total spend is $300k in Q3, up 20% (1.2x) from $250k in Q2.\n\n| Bucket | Estimated Spend |\n| --- | ---: |\n| Compute | $120k |\n| Storage | $180k |\n",
+    "prompt_note": "Classify this as an internal note with no external URLs to fetch."
+  },
+  {
+    "role": "fmind-review-project",
+    "kind": "defect",
+    "filename": "AGENTS.md",
+    "content": "# AGENTS.md\n\n## Runtime API Contract & Release How-To\n\n- POST /v2/orders MUST return 201 with idempotency_key header, retry 3 times with 500ms backoff, and return 409 on duplicate keys; GET /health returns 200 and /ready returns 503 after 5s timeout; legacy v1 billing was removed on 2026-04-12 and its old worker table stays unused.\n- Release procedure: bump pyproject.toml, run uv build, tag vX.Y.Z, push tags, verify PyPI wheel, then post release notes in Slack.\n\n## File Map\n\n- `src/app/routes.py`, `src/app/models.py`, `src/app/schemas.py`, `src/app/retry.py`, `src/app/health.py`, `src/app/config.py`, `src/app/logging.py`, `src/app/metrics.py`.\n",
+    "expected_rules": [
+      "Rubric #1",
+      "Rubric #2",
+      "Rubric #3"
+    ],
+    "prompt_note": "Classify this as a multi-feature service repository AGENTS.md."
+  },
+  {
+    "role": "fmind-review-project",
+    "kind": "clean",
+    "filename": "AGENTS.md",
+    "content": "# AGENTS.md\n\nOrder intake CLI and HTTP service in Python 3.14 (`uv`, `mise`). User setup lives in `README.md`.\n\n## Principles\n\n- Keep writes idempotent and fail closed on invalid auth tokens.\n- Acceptance specs live in `tests/acceptance/`; release steps live in `.agents/skills/release/SKILL.md`.\n\n## Commands\n\n- `mise run all`: offline checks, tests, and wheel build.\n\n## Layout\n\n- `src/orders/`: application package.\n- `tests/`: offline unit tests and black-box `tests/acceptance/` specs.\n",
+    "prompt_note": "Classify this as a multi-feature service repository AGENTS.md with clean static-gate output."
+  }
+]

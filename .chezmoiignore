@@ -10,6 +10,7 @@ CHANGELOG.md
 LICENSE
 README.md
 SECURITY.md
+configs
 dot
 dprint.json
 install.sh
@@ -29,14 +30,14 @@ tests
 .config/git/config.*
 
 # zsh is the macOS default login shell; Linux logins use .profile and .bashrc.
-# Docker's Compose plugin path and macOS mise env overrides apply only on darwin; Linux keeps its own.
+# macOS mise env overrides apply only on darwin; Linux keeps its own.
 {{- if ne .chezmoi.os "darwin" }}
 .config/mise/conf.d/macos.toml
-.docker
 .zprofile
 {{- end }}
 
 {{- if ne .chezmoi.os "linux" }}
 .config/systemd
+.local/libexec/systemd
 systemd-user-reload.sh
 {{- end }}

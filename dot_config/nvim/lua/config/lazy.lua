@@ -31,7 +31,7 @@ require("lazy").setup({
   rocks = {
     enabled = false,
   },
-  install = { colorscheme = { require("config.theme") } },
+  install = { colorscheme = { "fmind" } },
   -- The update checker stays off (lazy.nvim's default): `mise run upgrade` owns plugin updates.
   performance = {
     rtp = {

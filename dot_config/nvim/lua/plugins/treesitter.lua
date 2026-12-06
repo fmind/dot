@@ -13,7 +13,7 @@ return {
     "nvim-treesitter/nvim-treesitter",
     opts = function(_, opts)
       if type(opts.ensure_installed) == "table" then
-        -- Drop unused JSX/TSX default (keep typescript for Pi extensions) and add kdl for Zellij.
+        -- Drop unused JSX/TSX default and add kdl for Zellij.
         local retired = { tsx = true }
         opts.ensure_installed = vim.tbl_filter(function(language)
           return not retired[language]

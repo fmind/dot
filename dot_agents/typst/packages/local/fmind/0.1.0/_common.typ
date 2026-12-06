@@ -1,7 +1,5 @@
 // Shared draft-mode, word-counting, and palette helpers for @local/fmind:0.1.0 (internal).
-#import "fmind.typ": colors
-
-#let palette-state = state("fmind-palette", colors)
+#import "fmind.typ": colors, palette-state, sans-font
 
 #let active-palette() = palette-state.get()
 
@@ -40,6 +38,43 @@
   col
 }
 
+// Single semantic role-to-surface lookup shared across pills, callouts, cards, tiles, and highlights.
+#let role-style(c, role, default: "selection") = {
+  let table = (
+    primary: (bg: c.primary, fg: c.canvas, border: c.primary, soft-bg: c.selection, soft-fg: c.primary),
+    selection: (bg: c.selection, fg: c.primary, border: c.primary, soft-bg: c.selection, soft-fg: c.primary),
+    success: (bg: c.success, fg: c.canvas, border: c.success, soft-bg: c.success-surface, soft-fg: c.success),
+    success-surface: (
+      bg: c.success-surface,
+      fg: c.success,
+      border: c.success,
+      soft-bg: c.success-surface,
+      soft-fg: c.success,
+    ),
+    warning: (bg: c.warning, fg: c.canvas, border: c.warning, soft-bg: c.warning-surface, soft-fg: c.warning),
+    warning-surface: (
+      bg: c.warning-surface,
+      fg: c.warning,
+      border: c.warning,
+      soft-bg: c.warning-surface,
+      soft-fg: c.warning,
+    ),
+    error: (bg: c.error, fg: c.canvas, border: c.error, soft-bg: c.error-surface, soft-fg: c.error),
+    error-surface: (
+      bg: c.error-surface,
+      fg: c.error,
+      border: c.error,
+      soft-bg: c.error-surface,
+      soft-fg: c.error,
+    ),
+    information: (bg: c.information, fg: c.canvas, border: c.information, soft-bg: c.panel, soft-fg: c.information),
+    type: (bg: c.type, fg: c.canvas, border: c.type, soft-bg: c.panel, soft-fg: c.type),
+    panel: (bg: c.panel, fg: c.muted, border: c.border, soft-bg: c.panel, soft-fg: c.foreground),
+    muted: (bg: c.panel, fg: c.muted, border: c.border, soft-bg: c.panel, soft-fg: c.muted),
+  )
+  table.at(role, default: table.at(default))
+}
+
 #let plain-text(it) = {
   if it == none { return "" }
   if type(it) == str { return it }
@@ -74,12 +109,35 @@
   plain-text(it).trim().split(regex("\\s+")).filter(w => w.contains(regex("[\\p{L}\\p{N}]"))).len()
 )
 
-#let draft-pill(size: 9pt, inset: (x: 8pt, y: 2.5pt), weight: "bold") = context {
-  let c = palette-state.get()
+#let pill-box(
+  body,
+  role: "selection",
+  soft: false,
+  bg: auto,
+  fg: auto,
+  size: 11pt,
+  weight: "semibold",
+  inset: (x: 12pt, y: 4pt),
+) = context {
+  let st = role-style(palette-state.get(), role)
   box(
-    fill: c.warning-surface,
+    fill: if bg == auto { if soft { st.soft-bg } else { st.bg } } else { bg },
     radius: 999pt,
     inset: inset,
-    text(size: size, weight: weight, fill: c.warning)[DRAFT],
+    text(
+      font: sans-font,
+      size: size,
+      weight: weight,
+      fill: if fg == auto { if soft { st.soft-fg } else { st.fg } } else { fg },
+      body,
+    ),
   )
 }
+
+#let draft-pill(size: 9pt, inset: (x: 8pt, y: 2.5pt), weight: "bold") = pill-box(
+  [DRAFT],
+  role: "warning-surface",
+  size: size,
+  weight: weight,
+  inset: inset,
+)

@@ -4,7 +4,7 @@
 // a color dict to override DESIGN.md brand tokens from fmind.typ for client documents.
 
 #import "fmind.typ": colors, mono-fonts, sans-font
-#import "_common.typ": draft-pill, palette-state, resolve-draft, resolve-palette
+#import "_common.typ": draft-pill, palette-state, pill-box, resolve-draft, resolve-palette
 
 #let fmind-brief(
   title: "",
@@ -23,8 +23,7 @@
   let pal = resolve-palette(palette)
   palette-state.update(pal)
   let running-header = if header-label != none { header-label } else { title }
-  let footer-parts = (context-label, date).filter(s => s != "")
-  let footer-left = if footer-parts.len() > 0 { footer-parts.join("  |  ") } else { "" }
+  let footer-left = (context-label, date).filter(s => s != "").join("  |  ")
 
   set document(title: title)
   set page(
@@ -76,10 +75,7 @@
     text(size: 11.5pt, weight: "bold", fill: pal.primary, it.body)
     v(3pt)
   }
-  set table(
-    inset: (x: 9pt, y: 7pt),
-    stroke: 0.6pt + pal.border,
-  )
+  set table(inset: (x: 9pt, y: 7pt), stroke: 0.6pt + pal.border)
 
   if is-draft [
     #metadata(true) <fmind-draft-mode>
@@ -106,11 +102,8 @@
   body
 }
 
-#let section-head(label) = context {
-  v(14pt)
-  text(size: 13.5pt, weight: "bold", fill: palette-state.get().primary, label)
-  v(4pt)
-}
+// Keep section-head as an alias to native level-1 headings so existing docs compile and keep PDF bookmarks.
+#let section-head(label) = heading(level: 1, label)
 
 #let summary-box(title: "Summary", body) = context {
   let c = palette-state.get()
@@ -130,22 +123,15 @@
   )
 }
 
-#let status-pill(label, role: "success", bg: auto, fg: auto) = context {
-  let c = palette-state.get()
-  let styles = (
-    success: (bg: c.success-surface, fg: c.success),
-    selection: (bg: c.selection, fg: c.primary),
-    warning: (bg: c.warning-surface, fg: c.warning),
-    error: (bg: c.error-surface, fg: c.error),
-    panel: (bg: c.panel, fg: c.muted),
-  ).at(role, default: (bg: c.success-surface, fg: c.success))
-  box(
-    fill: if bg == auto { styles.bg } else { bg },
-    radius: 999pt,
-    inset: (x: 8pt, y: 2.5pt),
-    text(size: 9pt, weight: "semibold", fill: if fg == auto { styles.fg } else { fg }, label),
-  )
-}
+#let status-pill(label, role: "success", bg: auto, fg: auto) = pill-box(
+  label,
+  role: role,
+  soft: true,
+  bg: bg,
+  fg: fg,
+  size: 9pt,
+  inset: (x: 8pt, y: 2.5pt),
+)
 
 #let doc-sources(label: "External sources:", body) = context {
   v(8pt)

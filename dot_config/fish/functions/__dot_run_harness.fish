@@ -4,21 +4,6 @@
 # Set DOT_HARNESS_EXEC=1 (used by systemd units) to replace fish via `exec` so MainPID stays on the harness.
 function __dot_run_harness --description "Run an AI harness with mise shims first and non-interactive git/gh/gcloud"
     set -l tool $argv[1]
-    set -l extra_env
-    set -l idx 2
-    while test $idx -le (count $argv)
-        if test "$argv[$idx]" = --
-            set idx (math $idx + 1)
-            break
-        end
-        set -a extra_env $argv[$idx]
-        set idx (math $idx + 1)
-    end
-    set -l tool_args
-    if test $idx -le (count $argv)
-        set tool_args $argv[$idx..-1]
-    end
-
     set -l shims "$HOME/.local/share/mise/shims"
     set -l clean_path
     if test -d "$shims"
@@ -43,8 +28,7 @@ function __dot_run_harness --description "Run an AI harness with mise shims firs
         GIT_TERMINAL_PROMPT=0 \
         GH_PROMPT_DISABLED=1 \
         CLOUDSDK_CORE_DISABLE_PROMPTS=1 \
-        $extra_env \
-        "$bin" $tool_args
+        "$bin" $argv[2..]
     if test "$DOT_HARNESS_EXEC" = 1
         exec env -u DOT_HARNESS_EXEC $env_args
     else

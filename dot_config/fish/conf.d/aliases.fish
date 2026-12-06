@@ -1,5 +1,6 @@
 # Docs: https://fishshell.com/docs/current/index.html
 if status is-interactive
+    # a:agy
     abbr -a a agy
     abbr -a ac "agy --continue"
     abbr -a ahh "agy --model gemini-4-hydrogen --effort high"
@@ -15,21 +16,25 @@ if status is-interactive
     abbr -a ap "agy --print"
     abbr -a ar "agy --resume"
     abbr -a au "agy usage"
-    abbr -a av agentsview
-    abbr -a avs "agentsview serve"
-    abbr -a avu "agentsview report usage daily"
-
+    # b:bat
     abbr -a b bat
-    abbr -a bfs "bf status"
-    abbr -a bfw "bf status --watch"
+    # c:gcloud
     abbr -a c gcloud
+    abbr -a clog "gcloud auth login --update-adc"
+    # d:docker
     abbr -a d docker
-    abbr -a e exit
-    abbr -a f fmind
-
+    # e:agentsview
+    abbr -a e agentsview
+    abbr -a es "agentsview serve"
+    abbr -a eu "agentsview report usage daily"
+    # f:bf
+    abbr -a f bf
+    abbr -a fs "bf status"
+    abbr -a fw "bf status --watch"
+    # g:git
     abbr -a g git
     abbr -a gl lazygit
-
+    # h:dot
     abbr -a h dot
     abbr -a ha "dot audit"
     abbr -a hc "dot context"
@@ -38,37 +43,44 @@ if status is-interactive
     abbr -a hl "dot login"
     abbr -a hp "dot pull"
     abbr -a hs "dot status --fetch --needs-attention"
-
-    abbr -a i copilot
-    abbr -a ic "copilot --continue"
-    abbr -a ipr "copilot -p"
-    abbr -a ir "copilot --resume"
+    abbr -a ht "dot trust"
+    # i:pi, copilot
+    abbr -a i pi
+    abbr -a ic copilot
+    abbr -a icc "copilot --continue"
+    abbr -a icp "copilot -p"
+    abbr -a icr "copilot --resume"
+    abbr -a ii "pi --continue"
+    abbr -a ipr "pi --print"
+    abbr -a ir "pi --resume"
+    # j:fd
     abbr -a j fd
+    # k:duckdb
     abbr -a k duckdb
-
+    # l:lsd
     alias ls="lsd"
     abbr -a l "lsd --long --all"
     abbr -a la "lsd --all"
+    abbr -a lg "lsd --long --git"
     abbr -a ll "lsd --long"
     abbr -a lt "lsd --tree"
-
+    # m:mise
     abbr -a m mise
     abbr -a mr "mise run"
+    # n:npm
     abbr -a n npm
-
+    # o:open
     if test (uname -s) = Darwin
         abbr -a o open
     else
         alias open=xdg-open
         abbr -a o xdg-open
     end
-
+    # p:python
     abbr -a p python3
-    abbr -a pic "pi --continue"
-    abbr -a pipr "pi --print"
-    abbr -a pir "pi --resume"
+    # q:fzf
     abbr -a q fzf
-
+    # r:ripgrep
     # Truncate long lines on a terminal only; pipes and agents receive full matches.
     function rg --wraps rg
         if isatty stdout
@@ -78,24 +90,28 @@ if status is-interactive
         end
     end
     abbr -a r rg
-
+    # s:ssh
     abbr -a s ssh
+    # t:typst
     abbr -a t typst
-
+    # u:uv
     abbr -a u uv
     abbr -a uf "uv run --frozen"
+    abbr -a ul "uv run --locked"
     abbr -a ur "uv run"
     abbr -a ux uvx
-
+    # v:nvim
     abbr -a v nvim
     abbr -a vd "nvim -d"
     abbr -a vi nvim
-
+    # w:zellij
     abbr -a w zellij
     abbr -a wa "zellij a -bc"
     abbr -a wd "zellij d"
     abbr -a wk "zellij k"
+    # x:xh
     abbr -a x xh
+    # y:yazi
     abbr -a y yazi
-    # z:zoxide is defined by zoxide init in plugins.fish.
+    # z:zoxide (defined by zoxide init in plugins.fish)
 end

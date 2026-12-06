@@ -3,38 +3,33 @@
 
 glob_matcher: doublestar
 output: [summary, failure, execution_out]
-# Formatters restage fixed files (plus compiled supagent outputs), then fast safety checks
-# guard secrets, privacy, and Python lint. CI (`mise run all`) owns the full gate.
+# Formatters restage fixed files, then fast safety checks guard secrets, privacy, and Python lint.
+# CI (`mise run all`) owns the full gate.
 pre-commit:
   jobs:
     - name: format docs and config
       glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
-      run: mise run format:dprint -- {staged_files}
+      run: dprint fmt --allow-no-files {staged_files}
       stage_fixed: true
     - name: format Lua
       glob: "**/*.lua"
-      run: mise run format:lua -- {staged_files}
+      run: stylua -- {staged_files}
       stage_fixed: true
-    # ruff.toml's extend-exclude and force-exclude own the template exclusions.
     - name: format Python
       glob: "**/*.py"
-      run: mise run format:python -- {staged_files}
+      run: uv run --locked --project dot ruff check --fix-only -- {staged_files} && uv run --locked --project dot ruff format -- {staged_files}
       stage_fixed: true
     - name: format shell scripts
-      glob: "{install.sh,run_*.sh,dot_local/bin/executable_nvim-tty}"
-      run: mise run format:shell -- {staged_files}
+      glob: "{install.sh,run_*.sh,dot_local/bin/executable_nvim-tty,dot_local/libexec/systemd/executable_*}"
+      run: shfmt -w -i 2 -s -- {staged_files}
       stage_fixed: true
-    - name: format supagents
+    - name: check supagents
       glob: "{dot_agents/supagents/*.md,supagents.yaml}"
-      run: mise run format:supagents && git add -A private_dot_gemini/private_config/agents private_dot_copilot/agents private_dot_pi/private_agent/agents
+      run: mise run check:supagents
     - name: format Typst
       glob: "**/*.typ"
       exclude: "{.agents/calibrations/**,dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ}"
-      run: mise run format:typst -- {staged_files}
-      stage_fixed: true
-    - name: format TypeScript
-      glob: "private_dot_pi/private_agent/extensions/**/*.ts"
-      run: mise run format:ts -- {staged_files}
+      run: typstyle -l 120 --line-ending lf -i -- {staged_files}
       stage_fixed: true
     - name: safety checks
       group:
@@ -47,7 +42,6 @@ pre-commit:
           - name: check Python lint
             glob: "{**/*.py,ruff.toml,dot/pyproject.toml}"
             run: mise run check:python:lint
-
 pre-push:
   jobs:
     - name: static and security checks

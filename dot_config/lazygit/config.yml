@@ -23,41 +23,17 @@ gui:
   showCommandLog: false
   nerdFontsVersion: "3"
   # The fmind theme lives in theme.yml, merged through LG_CONFIG_FILE (env.fish).
-
 os:
   editPreset: nvim
+  copyToClipboardCmd: 'printf -- "%s" {{text}} | python3 -I "$HOME/.agents/skills/clipboard/scripts/copy.py" --keep-final-newline'
 customCommands:
-  - key: "N"
+  - key: "E"
     context: "files"
     description: "Open working-tree side-by-side diff in Neovim (git dt)"
     command: "git dt"
     output: terminal
-  - key: "N"
+  - key: "E"
     context: "commits"
     description: "Open selected commit diff in Neovim (git dt)"
     command: "git dt {{.SelectedLocalCommit.Sha}}^!"
-    output: terminal
-  - key: "Y"
-    context: "files"
-    description: "Copy selected file path to clipboard"
-    command: 'printf "%s" {{.SelectedFile.Name | quote}} | python3 -I "$HOME/.agents/skills/clipboard/scripts/copy.py"'
-    output: popup
-  - key: "Y"
-    context: "commits"
-    description: "Copy selected commit short SHA and subject to clipboard"
-    command: 'printf "%s %s" {{.SelectedLocalCommit.ShortSha | quote}} {{.SelectedLocalCommit.Name | quote}} | python3 -I "$HOME/.agents/skills/clipboard/scripts/copy.py"'
-    output: popup
-  - key: "I"
-    context: "files, localBranches"
-    description: "Run read-only fmind-review-code on current diff"
-    prompts:
-      - type: menu
-        title: "Review diff with fmind-review-code"
-        key: "Harness"
-        options:
-          - name: "Antigravity (agy)"
-            value: "agy"
-          - name: "Pi (pi)"
-            value: "pi"
-    command: 'fish -c ''if test "$argv[1]" = pi; pi "Review the current git diff against the default branch using fmind-review-code."; else; agy -i "Review the current git diff against the default branch using fmind-review-code."; end'' -- {{.Form.Harness | quote}}'
     output: terminal

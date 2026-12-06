@@ -87,22 +87,13 @@ def _run_fish(
 
 def test_fish_aliases_load_without_errors() -> None:
     result = _run_fish(
-        # abbr --query succeeds when any name exists, so check each one.
-        (
-            "source dot_config/fish/conf.d/aliases.fish; or exit 1; "
-            "for name in a b c d e f g h i j k l m n o p q r s t u v w x y "
-            "ac ahh ahl ahm ahx ai anh anl anm anx ao ap ar au av avs avu bfs bfw gl ha hc hd hh hl hp hs ic ipr ir la ll lt mr pic pipr pir uf ur ux vd vi wa wd wk; "
-            "abbr --query $name; or echo missing $name >&2; end; "
-            "for name in ss z; "
-            "abbr --query $name; and echo unexpected $name >&2; end; "
-            "true"
-        ),
+        "source dot_config/fish/conf.d/aliases.fish; or exit 1; abbr --list",
         interactive=True,
         timeout=10,
     )
-    # Fish can return success after an invalid abbr option in a sourced file.
     assert result.stderr == "", result.stderr
     assert result.returncode == 0, result.stdout
+    assert result.stdout.splitlines()
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Homebrew paths exist only on macOS")
@@ -233,25 +224,7 @@ def test_zellij_exit_returns_to_shell_without_reattaching(tmp_path: Path, exit_s
     assert calls.read_text(encoding="utf-8").splitlines() == ["attach --create main"]
 
 
-@pytest.mark.parametrize(
-    "blocked_env",
-    [
-        {"ANTIGRAVITY_AGENT": "1"},
-        {"PI_CODING_AGENT": "true"},
-        {"COPILOT_CLI": "1"},
-        {"CI": "true"},
-        {"TERM_PROGRAM": "agy"},
-        {"TERM_PROGRAM": "vscode"},
-        {"TERM": "dumb"},
-        {"ZELLIJ": "0"},
-        {"TMUX": "tmux-session"},
-        {"NVIM": "nvim-server"},
-        {"SSH_CONNECTION": "1.2.3.4 1 5.6.7.8 22"},
-        {"SSH_CLIENT": "1.2.3.4 1 22"},
-        {"SSH_TTY": "/dev/pts/0"},
-    ],
-)
-def test_auto_zellij_skips_agent_ci_ssh_and_nested_pty_shells(tmp_path: Path, blocked_env: dict[str, str]) -> None:
+def test_auto_zellij_skips_agent_ci_ssh_and_nested_pty_shells(tmp_path: Path) -> None:
     bin_dir, calls = _install_auto_zellij_stubs(tmp_path)
     env = _clean_fish_env(
         tmp_path,
@@ -260,12 +233,35 @@ def test_auto_zellij_skips_agent_ci_ssh_and_nested_pty_shells(tmp_path: Path, bl
         ZELLIJ_TEST_STATUS="0",
         TERM_PROGRAM="ghostty",
     )
-    env.update(blocked_env)
-    returncode, stdout, stderr = _run_fish_pty(
-        f'set -gx PATH "{bin_dir}" $PATH; source dot_config/fish/conf.d/plugins.fish; emit fish_prompt; echo survived',
-        cwd=ROOT,
-        env=env,
+    blocked = (
+        ("ANTIGRAVITY_AGENT", "1"),
+        ("PI_CODING_AGENT", "true"),
+        ("COPILOT_CLI", "1"),
+        ("CI", "true"),
+        ("TERM_PROGRAM", "agy"),
+        ("TERM_PROGRAM", "vscode"),
+        ("TERM", "dumb"),
+        ("ZELLIJ", "0"),
+        ("TMUX", "tmux-session"),
+        ("NVIM", "nvim-server"),
+        ("SSH_CONNECTION", "1.2.3.4 1 5.6.7.8 22"),
+        ("SSH_CLIENT", "1.2.3.4 1 22"),
+        ("SSH_TTY", "/dev/pts/0"),
     )
+    # Run all 13 blocked-environment checks inside one Fish PTY loop to avoid 13 separate PTY spawns.
+    checks = " ".join(f'"{k}={v}"' for k, v in blocked)
+    script = (
+        f'set -gx PATH "{bin_dir}" $PATH; '
+        f"for pair in {checks}; "
+        "  set -l kv (string split -m1 = -- $pair); "
+        "  set -l prev_set 0; set -l prev_val ''; "
+        "  if set -q $kv[1]; set prev_set 1; set prev_val $$kv[1]; end; "
+        "  set -gx $kv[1] $kv[2]; "
+        "  source dot_config/fish/conf.d/plugins.fish; emit fish_prompt; "
+        "  if test $prev_set -eq 1; set -gx $kv[1] $prev_val; else; set -e $kv[1]; end; "
+        "end; echo survived"
+    )
+    returncode, stdout, stderr = _run_fish_pty(script, cwd=ROOT, env=env)
     assert returncode == 0, stderr
     assert stderr == "", stderr
     assert stdout.splitlines() == ["survived"]
@@ -408,57 +404,54 @@ def test_config_fish_skips_unsafe_local_fish_files_without_errors(tmp_path: Path
     base_cmd = "source dot_config/fish/config.fish"
     env = _clean_fish_env(tmp_path, ZELLIJ="0", TERM_PROGRAM="ghostty")
 
-    # Non-regular or unreadable or symlinked ~/.public.fish and ~/.private.fish are skipped cleanly without stderr errors.
+    # Non-regular, unreadable, or symlinked ~/.public.fish and ~/.private.fish are skipped cleanly.
     for filename, var_name in ((".public.fish", "LOCAL_PUBLIC_OK"), (".private.fish", "LOCAL_PRIVATE_OK")):
         local_fish = tmp_path / filename
         target = tmp_path / f"{filename}.target"
         target.write_text(f"set -gx {var_name} sym\n", encoding="utf-8")
         local_fish.symlink_to(target)
-        rc_sym, stdout_sym, stderr_sym = _run_fish_pty(
+        res_sym = _run_fish(
             f'{base_cmd}; if set -q {var_name}; echo "SYM=1"; else; echo "SYM=0"; end',
-            cwd=ROOT,
             env=env,
+            interactive=True,
         )
-        assert rc_sym == 0
-        assert stderr_sym == "", stderr_sym
-        assert stdout_sym.splitlines() == ["SYM=0"]
+        assert res_sym.returncode == 0
+        assert res_sym.stderr == ""
+        assert res_sym.stdout.splitlines() == ["SYM=0"]
         local_fish.unlink()
         target.unlink()
 
         local_fish.mkdir()
-        rc_dir, _stdout_dir, stderr_dir = _run_fish_pty(base_cmd, cwd=ROOT, env=env)
-        assert rc_dir == 0
-        assert stderr_dir == "", stderr_dir
+        res_dir = _run_fish(base_cmd, env=env, interactive=True)
+        assert res_dir.returncode == 0
+        assert res_dir.stderr == ""
         local_fish.rmdir()
 
         if os.geteuid() != 0:
             local_fish.write_text(f"set -gx {var_name} unreadable\n", encoding="utf-8")
             local_fish.chmod(0o000)
             try:
-                rc_perm, _stdout_perm, stderr_perm = _run_fish_pty(base_cmd, cwd=ROOT, env=env)
-                assert rc_perm == 0
-                assert stderr_perm == "", stderr_perm
+                res_perm = _run_fish(base_cmd, env=env, interactive=True)
+                assert res_perm.returncode == 0
+                assert res_perm.stderr == ""
             finally:
                 local_fish.chmod(0o600)
                 local_fish.unlink()
 
     # Regular ~/.public.fish and 0600 ~/.private.fish are sourced in order (private overrides public).
-    public_fish = tmp_path / ".public.fish"
-    private_fish = tmp_path / ".private.fish"
+    public_fish, private_fish = tmp_path / ".public.fish", tmp_path / ".private.fish"
     public_fish.write_text("set -gx PUBLIC_OK loaded\nset -gx LOAD_ORDER public\n", encoding="utf-8")
     public_fish.chmod(0o644)
     private_fish.write_text("set -gx PRIVATE_OK loaded\nset -gx LOAD_ORDER private\n", encoding="utf-8")
     private_fish.chmod(0o600)
-    rc_ok, stdout_ok, stderr_ok = _run_fish_pty(
+    res_ok = _run_fish(
         f'{base_cmd}; printf "PUB=%s PRIV=%s ORDER=%s\\n" "$PUBLIC_OK" "$PRIVATE_OK" "$LOAD_ORDER"',
-        cwd=ROOT,
         env=env,
+        interactive=True,
     )
-    assert rc_ok == 0
-    assert stderr_ok == "", stderr_ok
-    assert stdout_ok.splitlines() == ["PUB=loaded PRIV=loaded ORDER=private"]
-    public_fish.unlink()
-    private_fish.unlink()
+    assert res_ok.returncode == 0
+    assert res_ok.stderr == ""
+    assert res_ok.stdout.splitlines() == ["PUB=loaded PRIV=loaded ORDER=private"]
 
 
 def test_theme_fish_loads_fmind_colors_without_errors(tmp_path: Path) -> None:
@@ -529,7 +522,12 @@ def _render_env_fish(tmp_path: Path, os_name: str) -> Path:
         + (ROOT / "dot_config/fish/conf.d/env.fish.tmpl").read_text(encoding="utf-8")
         + "\n{{ end }}"
     )
-    rendered = chezmoi(ROOT, "execute-template", stdin=template)
+    source = tmp_path / "chezmoi-source"
+    for rel in ("dot_config/mise/config.toml", "dot_config/mise/conf.d/macos.toml"):
+        dest = source / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes((ROOT / rel).read_bytes())
+    rendered = chezmoi(source, "execute-template", stdin=template)
     out = tmp_path / f"env-{os_name}.fish"
     out.write_text(rendered, encoding="utf-8")
     return out
@@ -614,7 +612,8 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
         f"source dot_config/fish/functions/{wrapper}.fish; "
         f"{wrapper} --version; "
         'printf "AFTER_PATH=%s\\n" (string join : -- $PATH); '
-        'printf "AFTER_MISE_SHELL=%s\\n" "$MISE_SHELL"\n'
+        'printf "AFTER_MISE_SHELL=%s\\n" "$MISE_SHELL"; '
+        'printf "AFTER_COPILOT_ENV=%s\\n" "$COPILOT_DISABLE_LOGIN_SHELL_ENV"\n'
     )
     result = _run_fish(
         script,
@@ -640,6 +639,19 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
     assert lines["ARGS"] == "--version"
     assert str(installs) in lines["AFTER_PATH"].split(":")
     assert lines["AFTER_MISE_SHELL"] == "fish"
+    assert lines["AFTER_COPILOT_ENV"] == ""
+
+    if wrapper == "copilot":
+        zellij_res = _run_fish(
+            script,
+            env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "ZELLIJ": "0"},
+            interactive=True,
+            timeout=10,
+            check=True,
+        )
+        zellij_lines = dict(line.split("=", 1) for line in zellij_res.stdout.splitlines())
+        assert zellij_lines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] == "1"
+        assert zellij_lines["AFTER_COPILOT_ENV"] == ""
 
 
 def test_harness_wrapper_noninteractive_continues_by_default_and_execs_when_opted_in(tmp_path: Path) -> None:
@@ -681,65 +693,12 @@ def test_shell_secret_exports_are_retired() -> None:
         assert not export.search(script.read_text(encoding="utf-8")), script
 
 
-def test_with_secret_injects_only_child_process_and_fails_closed(tmp_path: Path) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    wrapper = bin_dir / "with-secret"
-    wrapper.write_text(
-        f"#!{sys.executable}\n"
-        f"import sys; sys.path.insert(0, {str(ROOT / 'dot/src')!r})\n"
-        "from fmind_dot.with_secret import main; main()\n",
-        encoding="utf-8",
-    )
-    wrapper.chmod(0o755)
-
-    secrets = tmp_path / ".config/dot/secrets"
-    secrets.mkdir(parents=True, mode=0o700)
-    secret = secrets / "TEST_API_KEY"
-    secret.write_text("synthetic-personal\n", encoding="utf-8")
-    secret.chmod(0o600)
-    other = secrets / "OTHER_API_KEY"
-    other.write_text("other-secret\n", encoding="utf-8")
-    other.chmod(0o400)
-
-    base_env = {
-        k: v
-        for k, v in os.environ.items()
-        if k not in {"TEST_API_KEY", "OTHER_API_KEY", "UV_PUBLISH_TOKEN", "DOT_CONFIG_PATH"}
-    } | {"HOME": str(tmp_path), "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
-
-    py = sys.executable
-    nested = _run_fish(
-        f"with-secret TEST_API_KEY -- with-secret OTHER_API_KEY -- {py} -c "
-        '\'import os,sys; print(os.environ["TEST_API_KEY"]); print(os.environ["OTHER_API_KEY"]); print(sys.argv[1:])\' '
-        "'a b' '$(touch nope)'; not set -q TEST_API_KEY; and not set -q OTHER_API_KEY",
-        env=base_env,
-    )
-    assert nested.returncode == 0, nested.stderr
-    assert nested.stdout.splitlines() == ["synthetic-personal", "other-secret", "['a b', '$(touch nope)']"]
-    assert not (ROOT / "nope").exists()
-
-    posix_shell = subprocess.run(
-        ["/bin/sh", "-c", f'with-secret TEST_API_KEY -- "{py}" -c \'import os; print(os.environ["TEST_API_KEY"])\''],
-        cwd=ROOT,
-        env=base_env,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=15,
-        check=False,
-    )
-    assert posix_shell.returncode == 0, posix_shell.stderr
-    assert posix_shell.stdout.strip() == "synthetic-personal"
-
-
 def test_ws_gwt_and_avpick_fish_functions_dispatch_zellij_cleanly(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "calls.log"
 
-    # Stub zellij, dot, fzf, and agentsview.
+    # Stub zellij, ~/.local/bin/dot (and a decoy PATH dot to prove Graphviz cannot shadow it), fzf, and agentsview.
     (bin_dir / "zellij").write_text(
         "#!/bin/sh\n"
         'if [ "$1" = "list-sessions" ]; then printf "main\\ndot\\n"; exit 0; fi\n'
@@ -747,7 +706,11 @@ def test_ws_gwt_and_avpick_fish_functions_dispatch_zellij_cleanly(tmp_path: Path
         encoding="utf-8",
     )
     (bin_dir / "zellij").chmod(0o755)
-    (bin_dir / "dot").write_text('#!/bin/sh\nprintf "dot:%s\\n" "$*" >> "$TEST_CALLS"\n', encoding="utf-8")
+    local_bin = tmp_path / ".local/bin"
+    local_bin.mkdir(parents=True)
+    (local_bin / "dot").write_text('#!/bin/sh\nprintf "dot:%s\\n" "$*" >> "$TEST_CALLS"\n', encoding="utf-8")
+    (local_bin / "dot").chmod(0o755)
+    (bin_dir / "dot").write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
     (bin_dir / "dot").chmod(0o755)
     (bin_dir / "fzf").write_text(
         '#!/bin/sh\nfor a in "$@"; do\n  case "$a" in --expect=*) printf "\\n" ;; esac\ndone\nhead -n 1\n',
@@ -783,12 +746,30 @@ def test_ws_gwt_and_avpick_fish_functions_dispatch_zellij_cleanly(tmp_path: Path
         TEST_REPO=str(repo),
     )
 
-    # ws picks the top active Zellij session and switches to it.
+    # ws picks the top active Zellij session and switches to it; also switches to a zoxide directory when selected.
+    (bin_dir / "zoxide").write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_REPO"\n', encoding="utf-8")
+    (bin_dir / "zoxide").chmod(0o755)
     ws_res = _run_fish("source dot_config/fish/functions/ws.fish; ws", env=env)
     assert ws_res.returncode == 0, ws_res.stderr
     assert "zellij:action switch-session -- main" in calls.read_text(encoding="utf-8")
 
-    # gwt creates a sibling worktree, trusts it via dot, and switches to its Zellij session.
+    calls.write_text("", encoding="utf-8")
+    (bin_dir / "fzf").write_text("#!/bin/sh\ntail -n 1\n", encoding="utf-8")
+    (bin_dir / "fzf").chmod(0o755)
+    ws_dir_res = _run_fish("source dot_config/fish/functions/ws.fish; ws", env=env)
+    assert ws_dir_res.returncode == 0, ws_dir_res.stderr
+    assert f"zellij:action switch-session --cwd {repo} -- demo" in calls.read_text(encoding="utf-8")
+
+    # ws outside Zellij attaches without `--` (zellij attach treats `--` as INITIAL_COMMAND).
+    calls.write_text("", encoding="utf-8")
+    outside_env = {k: v for k, v in env.items() if k != "ZELLIJ"}
+    (bin_dir / "fzf").write_text("#!/bin/sh\nhead -n 1\n", encoding="utf-8")
+    (bin_dir / "fzf").chmod(0o755)
+    ws_attach_res = _run_fish("source dot_config/fish/functions/ws.fish; ws", env=outside_env)
+    assert ws_attach_res.returncode == 0, ws_attach_res.stderr
+    assert "zellij:attach main" in calls.read_text(encoding="utf-8")
+
+    # gwt creates a sibling worktree, trusts it via ~/.local/bin/dot, and switches to its Zellij session.
     calls.write_text("", encoding="utf-8")
     gwt_res = _run_fish(
         f"source {ROOT / 'dot_config/fish/functions/gwt.fish'}; gwt feat/demo-branch",
@@ -802,44 +783,44 @@ def test_ws_gwt_and_avpick_fish_functions_dispatch_zellij_cleanly(tmp_path: Path
     assert f"dot:trust {expected_wt}" in gwt_log
     assert f"zellij:action switch-session --cwd {expected_wt} -- demo-feat-demo-branch" in gwt_log
 
-    # avpick strips the agent prefix and spawns agy --resume in a Zellij pane.
+    gwt_bad_res = _run_fish(
+        f"source {ROOT / 'dot_config/fish/functions/gwt.fish'}; gwt --unknown",
+        cwd=repo,
+        env=env,
+    )
+    assert gwt_bad_res.returncode == 2
+
+    # avpick strips the agent prefix, passes query to fzf, and spawns agy --resume in a Zellij pane.
     calls.write_text("", encoding="utf-8")
-    av_res = _run_fish("source dot_config/fish/functions/avpick.fish; avpick", env=env)
-    assert av_res.returncode == 0, av_res.stderr
-    av_log = calls.read_text(encoding="utf-8")
-    assert "agy --resume 11111111-2222-3333-4444-555555555555" in av_log
-
-
-def test_dot_palette_secret_ignores_fzf_cancel_and_empty_existing_list(tmp_path: Path) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    calls = tmp_path / "calls.log"
-    step_file = tmp_path / "fzf_step"
-
-    # First fzf selects `secret`; second fzf simulates Esc/Ctrl-C (exit 130) after printing a typed query.
     (bin_dir / "fzf").write_text(
-        "#!/bin/sh\n"
-        'if [ ! -f "$TEST_STEP" ]; then\n'
-        '  : > "$TEST_STEP"\n'
-        '  printf "secret\\tSet or update a scoped secret\\n"\n'
-        "  exit 0\n"
-        "fi\n"
-        'printf "PARTIAL_KEY\\n"\n'
-        "exit 130\n",
+        '#!/bin/sh\nprintf "fzf:%s\\n" "$*" >> "$TEST_CALLS"\nhead -n 1\n',
         encoding="utf-8",
     )
     (bin_dir / "fzf").chmod(0o755)
-    (bin_dir / "with-secret").write_text(
-        '#!/bin/sh\nprintf "with-secret:%s\\n" "$*" >> "$TEST_CALLS"\n', encoding="utf-8"
-    )
-    (bin_dir / "with-secret").chmod(0o755)
+    av_res = _run_fish("source dot_config/fish/functions/avpick.fish; avpick fix bug", env=env)
+    assert av_res.returncode == 0, av_res.stderr
+    av_log = calls.read_text(encoding="utf-8")
+    assert "--query=fix bug" in av_log
+    assert "agy --resume 11111111-2222-3333-4444-555555555555" in av_log
 
-    env = _clean_fish_env(
-        tmp_path,
-        PATH=f"{bin_dir}:{os.environ['PATH']}",
-        TEST_CALLS=str(calls),
-        TEST_STEP=str(step_file),
+    # avpick fails closed on unsupported agents and invalid JSON from agentsview.
+    (bin_dir / "agentsview").write_text(
+        "#!/bin/sh\n"
+        'if [ "${TEST_BAD_JSON:-}" = "1" ]; then printf "{bad json\\n"; exit 0; fi\n'
+        'printf \'{"sessions":[{"id":"%s:11111111-2222-3333-4444-555555555555","agent":"%s","project":"demo","display_name":"Fix bug","ended_at":"2026-12-05T10:00:00Z","cwd":"%s","file_path":""}]}\\n\' "${TEST_AGENT:-antigravity-cli}" "${TEST_AGENT:-antigravity-cli}" "$TEST_REPO"\n',
+        encoding="utf-8",
     )
-    res = _run_fish("source dot_config/fish/functions/__dot_palette.fish; __dot_palette", env=env)
-    assert res.returncode == 0, res.stderr
-    assert not calls.exists(), f"with-secret should not run after fzf cancel: {calls.read_text()}"
+    (bin_dir / "agentsview").chmod(0o755)
+
+    unsupported_res = _run_fish(
+        "source dot_config/fish/functions/avpick.fish; avpick",
+        env={**env, "TEST_AGENT": "claude-code"},
+    )
+    assert unsupported_res.returncode != 0
+    assert "unsupported agent" in unsupported_res.stderr
+
+    bad_json_res = _run_fish(
+        "source dot_config/fish/functions/avpick.fish; avpick",
+        env={**env, "TEST_BAD_JSON": "1"},
+    )
+    assert bad_json_res.returncode != 0

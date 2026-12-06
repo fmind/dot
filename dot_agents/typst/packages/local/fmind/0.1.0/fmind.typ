@@ -7,6 +7,8 @@
 //   #show: fmind-diagram
 //
 // Colors, typography, chart series and diagram-* components match DESIGN.md.
+// Pass `palette: (primary: rgb(...), ...)` to `fmind-doc` or `fmind-diagram`
+// (or call `palette-state.update(...)`) to override palette tokens dynamically.
 
 #let colors = (
   canvas: rgb("#ffffff"),
@@ -31,6 +33,23 @@
   information: rgb("#00636d"),
 )
 
+#let palette-state = state("fmind-palette", colors)
+
+#let _resolve-palette(palette) = {
+  if palette == none { return colors }
+  assert(type(palette) == dictionary, message: "palette must be none or a dictionary of color tokens")
+  for key in palette.keys() {
+    assert(key in colors, message: "unknown palette token: " + repr(key))
+  }
+  colors + palette
+}
+
+#let _resolve-color(c, col, fallback) = {
+  if col == auto { return fallback }
+  if type(col) == str { return c.at(col, default: fallback) }
+  col
+}
+
 // Categorical chart order from DESIGN.md: neutral hues precede green and red.
 #let chart-series = (
   colors.primary,
@@ -47,249 +66,305 @@
 // Paged document show rule for reports, notes and handouts.
 // Pass code-theme: "fmind.tmTheme" (from themes/bat/) for syntax-highlighted code blocks;
 // the default `none` keeps fenced blocks monochrome on palette colors instead of Typst's stock theme.
-#let fmind-doc(paper: "a4", margin: 24mm, size: 11pt, code-theme: none, body) = {
-  set page(paper: paper, margin: margin, fill: colors.canvas)
-  set text(font: sans-font, size: size, fill: colors.foreground)
+#let fmind-doc(paper: "a4", margin: 24mm, size: 11pt, code-theme: none, palette: none, body) = {
+  let c = _resolve-palette(palette)
+  palette-state.update(c)
+  set page(paper: paper, margin: margin, fill: c.canvas)
+  set text(font: sans-font, size: size, fill: c.foreground)
   set par(leading: 0.65em)
   set raw(theme: code-theme)
-  show heading: set text(font: sans-font, weight: "bold", fill: colors.foreground)
-  show heading.where(level: 1): set text(size: 20pt, fill: colors.primary)
-  show heading.where(level: 2): set text(size: 15pt, fill: colors.primary)
-  show heading.where(level: 3): set text(size: 12.5pt, fill: colors.primary)
-  show link: set text(fill: colors.primary)
-  show raw.where(block: false): set text(font: mono-fonts, size: 0.92em, fill: colors.primary)
+  show heading: set text(font: sans-font, weight: "bold", fill: c.foreground)
+  show heading.where(level: 1): set text(size: 20pt, fill: c.primary)
+  show heading.where(level: 2): set text(size: 15pt, fill: c.primary)
+  show heading.where(level: 3): set text(size: 12.5pt, fill: c.primary)
+  show link: set text(fill: c.primary)
+  show raw.where(block: false): set text(font: mono-fonts, size: 0.92em, fill: c.primary)
   show raw.where(block: true): it => block(
     width: 100%,
-    fill: colors.panel,
+    fill: c.panel,
     radius: 9pt,
     inset: 10pt,
-    text(font: mono-fonts, size: 9.5pt, fill: colors.foreground, it),
+    text(font: mono-fonts, size: 9.5pt, fill: c.foreground, it),
   )
   set table(
-    stroke: 0.75pt + colors.border,
+    stroke: 0.75pt + c.border,
     inset: (x: 8pt, y: 6pt),
-    fill: (_, y) => if y == 0 { colors.panel } else { colors.canvas },
+    fill: (_, y) => if y == 0 { c.panel } else { c.canvas },
   )
-  show table.cell.where(y: 0): set text(weight: "semibold", fill: colors.foreground)
+  show table.cell.where(y: 0): set text(weight: "semibold", fill: c.foreground)
   set quote(block: true)
   show quote.where(block: true): it => block(
     width: 100%,
-    stroke: (left: 2pt + colors.primary),
+    stroke: (left: 2pt + c.primary),
     inset: (left: 12pt, y: 3pt),
     if it.attribution != none {
-      stack(spacing: 4pt, it.body, text(size: 0.9em, fill: colors.muted)[— #it.attribution])
+      stack(spacing: 4pt, it.body, text(size: 0.9em, fill: c.muted)[— #it.attribution])
     } else {
       it.body
     },
   )
-  show figure.caption: set text(size: 9.5pt, fill: colors.muted)
+  show figure.caption: set text(size: 9.5pt, fill: c.muted)
   body
 }
 
 // Auto-sized canvas show rule for composed diagrams and illustrations.
-#let fmind-diagram(margin: 4pt, fill: colors.canvas, size: 11pt, body) = {
-  set page(width: auto, height: auto, margin: margin, fill: fill)
-  set text(font: sans-font, size: size, fill: colors.foreground)
+#let fmind-diagram(margin: 4pt, fill: auto, size: 11pt, palette: none, body) = {
+  let c = _resolve-palette(palette)
+  palette-state.update(c)
+  set page(width: auto, height: auto, margin: margin, fill: if fill == auto { c.canvas } else { fill })
+  set text(font: sans-font, size: size, fill: c.foreground)
   set raw(theme: none)
-  show link: set text(fill: colors.primary)
-  show raw.where(block: false): set text(font: mono-fonts, size: 0.92em, fill: colors.primary)
+  show link: set text(fill: c.primary)
+  show raw.where(block: false): set text(font: mono-fonts, size: 0.92em, fill: c.primary)
   body
 }
 
-#let muted(body) = text(size: 0.89em, fill: colors.muted, body)
-#let mono(body, fill: colors.primary, weight: "bold") = text(font: mono-fonts, weight: weight, fill: fill, body)
-#let section-label(body) = align(center, text(size: 0.86em, weight: "semibold", fill: colors.muted, body))
+#let muted(body) = context text(size: 0.89em, fill: palette-state.get().muted, body)
+
+#let mono(body, fill: auto, weight: "bold") = context {
+  let c = palette-state.get()
+  text(font: mono-fonts, weight: weight, fill: _resolve-color(c, fill, c.primary), body)
+}
+
+#let section-label(body) = context align(
+  center,
+  text(size: 0.86em, weight: "semibold", fill: palette-state.get().muted, body),
+)
 
 #let frame(
-  fill: colors.canvas,
-  stroke: 1pt + colors.border,
+  fill: auto,
+  stroke: auto,
   radius: 12pt,
   inset: (x: 24pt, y: 20pt),
   body,
-) = box(fill: fill, stroke: stroke, radius: radius, inset: inset, body)
-
-#let status-badge(role: "primary", body) = {
-  let palette = (
-    primary: colors.primary,
-    error: colors.error,
-    warning: colors.warning,
-    success: colors.success,
-    information: colors.information,
-    type: colors.type,
-  )
-  assert(type(role) == str and role in palette, message: "Unknown status-badge role: " + repr(role))
-  let bg = palette.at(role)
+) = context {
+  let c = palette-state.get()
   box(
-    fill: bg,
-    radius: 999pt,
-    inset: (x: 8pt, y: 3pt),
-    text(size: 0.82em, weight: "semibold", fill: colors.canvas, body),
+    fill: _resolve-color(c, fill, c.canvas),
+    stroke: if stroke == auto { 1pt + c.border } else { stroke },
+    radius: radius,
+    inset: inset,
+    body,
   )
 }
 
-#let step-badge(n, fill: colors.primary) = circle(
-  radius: 8.5pt,
-  fill: fill,
-  align(center + horizon, text(fill: colors.canvas, weight: "bold", size: 9.5pt, str(n))),
-)
+#let status-badge(role: "primary", body) = context {
+  let c = palette-state.get()
+  let roles = (
+    primary: c.primary,
+    error: c.error,
+    warning: c.warning,
+    success: c.success,
+    information: c.information,
+    type: c.type,
+  )
+  assert(type(role) == str and role in roles, message: "Unknown status-badge role: " + repr(role))
+  box(
+    fill: roles.at(role),
+    radius: 999pt,
+    inset: (x: 8pt, y: 3pt),
+    text(size: 0.82em, weight: "semibold", fill: c.canvas, body),
+  )
+}
+
+#let step-badge(n, fill: auto) = context {
+  let c = palette-state.get()
+  circle(
+    radius: 8.5pt,
+    fill: _resolve-color(c, fill, c.primary),
+    align(center + horizon, text(fill: c.canvas, weight: "bold", size: 9.5pt, str(n))),
+  )
+}
 
 // The seven semantic diagram-* components from DESIGN.md.
-#let diagram-group(title, width: auto, inset: 12pt, radius: 9pt, body) = box(
-  width: width,
-  fill: colors.panel,
-  stroke: 1pt + colors.border,
-  radius: radius,
-  inset: inset,
-  stack(
-    spacing: 8pt,
-    text(size: 0.86em, weight: "semibold", fill: colors.muted, title),
-    body,
-  ),
-)
+#let diagram-group(title, width: auto, inset: 12pt, radius: 9pt, body) = context {
+  let c = palette-state.get()
+  box(
+    width: width,
+    fill: c.panel,
+    stroke: 1pt + c.border,
+    radius: radius,
+    inset: inset,
+    stack(
+      spacing: 8pt,
+      text(size: 0.86em, weight: "semibold", fill: c.muted, title),
+      body,
+    ),
+  )
+}
 
 #let diagram-container(
   width: auto,
-  fill: colors.selection,
+  fill: auto,
   inset: 12pt,
   radius: 9pt,
   body,
-) = box(
-  width: width,
-  fill: fill,
-  stroke: 1.6pt + colors.primary,
-  radius: radius,
-  inset: inset,
-  text(fill: colors.foreground, body),
-)
+) = context {
+  let c = palette-state.get()
+  box(
+    width: width,
+    fill: _resolve-color(c, fill, c.selection),
+    stroke: 1.6pt + c.primary,
+    radius: radius,
+    inset: inset,
+    text(fill: c.foreground, body),
+  )
+}
 
 #let diagram-component(
   width: auto,
   inset: (x: 10pt, y: 7pt),
   radius: 6pt,
   body,
-) = box(
-  width: width,
-  fill: colors.canvas,
-  stroke: 1pt + colors.border,
-  radius: radius,
-  inset: inset,
-  text(fill: colors.foreground, body),
-)
+) = context {
+  let c = palette-state.get()
+  box(
+    width: width,
+    fill: c.canvas,
+    stroke: 1pt + c.border,
+    radius: radius,
+    inset: inset,
+    text(fill: c.foreground, body),
+  )
+}
 
 #let diagram-actor(
   width: auto,
   inset: (x: 12pt, y: 7pt),
   radius: 999pt,
   body,
-) = box(
-  width: width,
-  fill: colors.success-surface,
-  stroke: 1.6pt + colors.success,
-  radius: radius,
-  inset: inset,
-  text(fill: colors.foreground, body),
-)
+) = context {
+  let c = palette-state.get()
+  box(
+    width: width,
+    fill: c.success-surface,
+    stroke: 1.6pt + c.success,
+    radius: radius,
+    inset: inset,
+    text(fill: c.foreground, body),
+  )
+}
 
 #let diagram-external(
   width: auto,
   inset: (x: 10pt, y: 7pt),
   radius: 6pt,
   body,
-) = box(
-  width: width,
-  fill: colors.canvas,
-  stroke: (paint: colors.border, thickness: 1pt, dash: (4pt, 3pt)),
-  radius: radius,
-  inset: inset,
-  text(fill: colors.muted, body),
-)
+) = context {
+  let c = palette-state.get()
+  box(
+    width: width,
+    fill: c.canvas,
+    stroke: (paint: c.border, thickness: 1pt, dash: (4pt, 3pt)),
+    radius: radius,
+    inset: inset,
+    text(fill: c.muted, body),
+  )
+}
 
 #let diagram-step(
   width: auto,
   inset: (x: 10pt, y: 7pt),
   radius: 6pt,
   body,
-) = box(
-  width: width,
-  fill: colors.warning-surface,
-  stroke: 1pt + colors.warning,
-  radius: radius,
-  inset: inset,
-  text(fill: colors.foreground, body),
-)
+) = context {
+  let c = palette-state.get()
+  box(
+    width: width,
+    fill: c.warning-surface,
+    stroke: 1pt + c.warning,
+    radius: radius,
+    inset: inset,
+    text(fill: c.foreground, body),
+  )
+}
 
 #let diagram-terminal(
   width: auto,
   inset: (x: 12pt, y: 7pt),
   radius: 6pt,
   body,
-) = box(
-  width: width,
-  fill: colors.foreground,
-  stroke: 1pt + colors.foreground,
-  radius: radius,
-  inset: inset,
-  text(fill: colors.canvas, body),
-)
+) = context {
+  let c = palette-state.get()
+  box(
+    width: width,
+    fill: c.foreground,
+    stroke: 1pt + c.foreground,
+    radius: radius,
+    inset: inset,
+    text(fill: c.canvas, body),
+  )
+}
 
 // Composed card, chip, tile and flow helpers for concept illustrations.
-#let chip(width: 176pt, radius: 6pt, body) = box(
-  width: width,
-  fill: colors.panel,
-  radius: radius,
-  inset: (x: 10pt, y: 6.5pt),
-  align(center, text(fill: colors.foreground, body)),
-)
+#let chip(width: 176pt, radius: 6pt, body) = context {
+  let c = palette-state.get()
+  box(
+    width: width,
+    fill: c.panel,
+    radius: radius,
+    inset: (x: 10pt, y: 6.5pt),
+    align(center, text(fill: c.foreground, body)),
+  )
+}
 
 #let tile(
   title,
   subtitle,
   width: 220pt,
-  fill: colors.selection,
+  fill: auto,
   stroke: none,
-  title-fill: colors.primary,
-) = box(
-  width: width,
-  fill: fill,
-  stroke: stroke,
-  radius: 8pt,
-  inset: (x: 10pt, y: 7pt),
-  align(center, stack(spacing: 4pt, mono(title, fill: title-fill), muted(subtitle))),
-)
+  title-fill: auto,
+) = context {
+  let c = palette-state.get()
+  box(
+    width: width,
+    fill: _resolve-color(c, fill, c.selection),
+    stroke: stroke,
+    radius: 8pt,
+    inset: (x: 10pt, y: 7pt),
+    align(center, stack(spacing: 4pt, mono(title, fill: _resolve-color(c, title-fill, c.primary)), muted(subtitle))),
+  )
+}
 
 #let flow-arrow(step: none, caption: none, length: 34pt, dir: ltr) = {
   assert(dir in (ltr, rtl, ttb, btt), message: "Unknown flow-arrow dir: " + repr(dir))
-  let shaft = if dir in (ltr, rtl) {
-    line(length: length, stroke: 1.6pt + colors.primary)
-  } else {
-    line(angle: 90deg, length: length, stroke: 1.6pt + colors.primary)
+  context {
+    let c = palette-state.get()
+    let shaft = if dir in (ltr, rtl) {
+      line(length: length, stroke: 1.6pt + c.primary)
+    } else {
+      line(angle: 90deg, length: length, stroke: 1.6pt + c.primary)
+    }
+    let tip = if dir == ltr {
+      polygon(fill: c.primary, (0pt, 0pt), (7pt, 3.8pt), (0pt, 7.6pt))
+    } else if dir == rtl {
+      polygon(fill: c.primary, (7pt, 0pt), (0pt, 3.8pt), (7pt, 7.6pt))
+    } else if dir == ttb {
+      polygon(fill: c.primary, (0pt, 0pt), (7.6pt, 0pt), (3.8pt, 7pt))
+    } else {
+      polygon(fill: c.primary, (3.8pt, 0pt), (7.6pt, 7pt), (0pt, 7pt))
+    }
+    let arrow = if dir == ltr {
+      stack(dir: ltr, spacing: 0pt, align(horizon, shaft), align(horizon, tip))
+    } else if dir == rtl {
+      stack(dir: ltr, spacing: 0pt, align(horizon, tip), align(horizon, shaft))
+    } else if dir == ttb {
+      stack(dir: ttb, spacing: 0pt, align(center, shaft), align(center, tip))
+    } else {
+      stack(dir: ttb, spacing: 0pt, align(center, tip), align(center, shaft))
+    }
+    let items = ()
+    if step != none { items.push(step-badge(step)) }
+    items.push(arrow)
+    if caption != none { items.push(muted(caption)) }
+    align(center + horizon, stack(spacing: 5pt, ..items))
   }
-  let tip = if dir == ltr {
-    polygon(fill: colors.primary, (0pt, 0pt), (7pt, 3.8pt), (0pt, 7.6pt))
-  } else if dir == rtl {
-    polygon(fill: colors.primary, (7pt, 0pt), (0pt, 3.8pt), (7pt, 7.6pt))
-  } else if dir == ttb {
-    polygon(fill: colors.primary, (0pt, 0pt), (7.6pt, 0pt), (3.8pt, 7pt))
-  } else {
-    polygon(fill: colors.primary, (3.8pt, 0pt), (7.6pt, 7pt), (0pt, 7pt))
-  }
-  let arrow = if dir == ltr {
-    stack(dir: ltr, spacing: 0pt, align(horizon, shaft), align(horizon, tip))
-  } else if dir == rtl {
-    stack(dir: ltr, spacing: 0pt, align(horizon, tip), align(horizon, shaft))
-  } else if dir == ttb {
-    stack(dir: ttb, spacing: 0pt, align(center, shaft), align(center, tip))
-  } else {
-    stack(dir: ttb, spacing: 0pt, align(center, tip), align(center, shaft))
-  }
-  let items = ()
-  if step != none { items.push(step-badge(step)) }
-  items.push(arrow)
-  if caption != none { items.push(muted(caption)) }
-  align(center + horizon, stack(spacing: 5pt, ..items))
 }
 
-#let loop-back(caption, step: none, inset-x: 88pt, fill: colors.canvas, body) = layout(size => context {
+#let loop-back(caption, step: none, inset-x: 88pt, fill: auto, body) = layout(size => context {
+  let c = palette-state.get()
+  let bg = _resolve-color(c, fill, c.canvas)
   let body-w = measure(width: size.width, body).width
   let raw-inset = if type(inset-x) == ratio {
     body-w * inset-x
@@ -318,9 +393,9 @@
           width: w,
           height: 22pt,
           stroke: (
-            left: 1.6pt + colors.primary,
-            right: 1.6pt + colors.primary,
-            bottom: 1.6pt + colors.primary,
+            left: 1.6pt + c.primary,
+            right: 1.6pt + c.primary,
+            bottom: 1.6pt + c.primary,
           ),
           radius: (bottom: 7pt),
         )[
@@ -328,14 +403,14 @@
             top + left,
             dx: -3.8pt,
             dy: -2pt,
-            polygon(fill: colors.primary, (3.8pt, 0pt), (7.6pt, 7pt), (0pt, 7pt)),
+            polygon(fill: c.primary, (3.8pt, 0pt), (7.6pt, 7pt), (0pt, 7pt)),
           )
         ],
       )
       #place(
         bottom + center,
         dy: 8.5pt,
-        box(fill: fill, inset: (x: 8pt, y: 1pt), tag),
+        box(fill: bg, inset: (x: 8pt, y: 1pt), tag),
       )
     ],
   )

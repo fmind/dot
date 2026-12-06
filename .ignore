@@ -5,8 +5,5 @@
 CHANGELOG.md
 dot_config/mise/locks/
 lazy-lock.json
-# Skill symlink templates and compiled native agent targets; skills/ and dot_agents/supagents/ hold canonical sources.
+# Skill symlink templates; skills/ holds canonical sources.
 dot_agents/skills/
-private_dot_copilot/agents/
-private_dot_gemini/private_config/agents/
-private_dot_pi/private_agent/agents/

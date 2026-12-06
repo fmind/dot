@@ -11,6 +11,10 @@ lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 minimum_release_age = "2d"
 
+[tool_config]
+# Enforce locked installs locally and in CI (overrides global locked_scopes = ["global"]).
+locked = true
+
 [settings.task]
 run_auto_install = false
 # Hide command echoes; keep task output, failure diagnostics, and task-name prefixes.
@@ -24,9 +28,12 @@ dir = "{{config_root}}"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml skills/code-security/templates/codeql.yml"
 # Plain shell scripts that shfmt formats; chezmoi shell templates are rendered and linted only.
-shell_scripts = "install.sh run_*.sh dot_local/bin/executable_nvim-tty"
+shell_scripts = "install.sh run_*.sh dot_local/bin/executable_nvim-tty dot_local/libexec/systemd/executable_*"
 # uv installs the dot entry point here; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
+# Documentation and skill Markdown checked by both offline and weekly online link audits.
+# Generated-project templates link relative to their future repository.
+link_targets = "--exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md SECURITY.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
 # Run mise on repository tools without the workstation's home config, like CI: a stale home
 # config must not block the tools that repair it, and its disabled provenance checks make
 # mise refuse a lockfile that records GitHub attestations.
@@ -44,7 +51,6 @@ neovim = "aqua:neovim/neovim"
 
 [tools]
 betterleaks = "latest"
-biome = "latest" # Formats and lints Pi TypeScript extensions without npm dependencies
 chezmoi = "latest"
 dprint = "latest"
 fish = "latest"
@@ -54,7 +60,6 @@ jactionlint = "latest"
 lefthook = "latest"
 lychee = "latest"
 neovim = "latest"
-node = "lts" # Runs Pi TypeScript extension tests in CI without relying on unpinned host Node
 opentofu = "latest"
 python = "3.15"
 shellcheck = "latest"
@@ -78,15 +83,6 @@ version = "latest" # Pins direct and transitive GitHub Actions deps into .github
 linux-arm64 = { asset_pattern = "linux-arm64" }
 linux-x64 = { asset_pattern = "linux-amd64" }
 macos-arm64 = { asset_pattern = "darwin-arm64" }
-
-[tools."github:microsoft/typescript-go"]
-bin_path = "package/lib"
-version = "latest" # Native tsc type-checker for Pi TypeScript extensions without node_modules
-
-[tools."github:microsoft/typescript-go".platforms]
-linux-arm64 = { asset_pattern = "typescript-linux-arm64.tgz" }
-linux-x64 = { asset_pattern = "typescript-linux-x64.tgz" }
-macos-arm64 = { asset_pattern = "typescript-darwin-arm64.tgz" }
 
 # Canonical project tasks.
 
@@ -124,7 +120,6 @@ depends = [
   "check:supagents",
   "check:tasks",
   "check:tofu",
-  "check:ts",
   "check:typos",
   "check:typst",
   "check:vale",
@@ -154,22 +149,22 @@ run = [
 [tasks."check:chezmoi"]
 description = "Validate rendered chezmoi source in an isolated destination"
 run = """
-set -eu
-render_config=""
-render_destination=""
-cleanup() {
-  if [ -n "$render_destination" ]; then rm -rf -- "$render_destination"; fi
-  if [ -n "$render_config" ]; then rm -rf -- "$render_config"; fi
-}
-trap cleanup EXIT
-trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT
-trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM
-render_config="$(mktemp -d)"
-render_destination="$(mktemp -d)"
-# Separate state also prevents parallel validation from locking the live workstation.
-chezmoi init --source "$PWD" --config-path "$render_config/chezmoi.toml" --persistent-state "$render_config/state.boltdb" --promptDefaults
-chezmoi apply --dry-run --force --source "$PWD" --destination "$render_destination" --config "$render_config/chezmoi.toml" --persistent-state "$render_config/state.boltdb"
+#!/usr/bin/env python3
+from pathlib import Path
+import subprocess, tempfile
+
+with tempfile.TemporaryDirectory() as tmp:
+    src, cfg, state, dest = str(Path.cwd()), f"{tmp}/chezmoi.toml", f"{tmp}/state.boltdb", Path(tmp, "dest")
+    dest.mkdir()
+    # Separate state also prevents parallel validation from locking the live workstation.
+    subprocess.run(["chezmoi", "init", "--source", src, "--config-path", cfg, "--persistent-state", state, "--promptDefaults"], check=True)
+    subprocess.run(["chezmoi", "apply", "--dry-run", "--force", "--source", src, "--destination", str(dest), "--config", cfg, "--persistent-state", state], check=True)
 """
+
+[tasks."check:completions"]
+description = "Validate active Fish completion generators without changing installed scripts"
+# Kept outside check:local because it probes live tool installs; CI invokes it after `mise run all`.
+run = "uv run --locked --directory dot python -m dot_tasks.completions --check"
 
 [tasks."check:format"]
 description = "Check config and markup formatting (dprint)"
@@ -178,17 +173,17 @@ run = "dprint check"
 [tasks."check:fish"]
 description = "Validate Fish syntax for plain scripts and rendered templates (behavior tests run in test)"
 run = """
-set -eu
-rc=0
-for file in dot_config/fish/*.fish dot_config/fish/conf.d/*.fish dot_config/fish/completions/*.fish dot_config/fish/functions/*.fish; do
-  [ -f "$file" ] || continue
-  fish --no-config --no-execute -- "$file" || rc=1
-done
-for tmpl in dot_config/fish/conf.d/*.fish.tmpl; do
-  [ -f "$tmpl" ] || continue
-  chezmoi execute-template --source "$PWD" --file "$tmpl" | fish --no-config --no-execute || rc=1
-done
-exit "$rc"
+#!/usr/bin/env python3
+from pathlib import Path
+import subprocess, sys
+
+rc, root = 0, Path("dot_config/fish")
+for path in sorted(root.rglob("*.fish")):
+    rc |= subprocess.run(["fish", "--no-config", "--no-execute", "--", str(path)]).returncode
+for tmpl in sorted(root.rglob("*.fish.tmpl")):
+    rendered = subprocess.run(["chezmoi", "execute-template", "--source", str(Path.cwd()), "--file", str(tmpl)], stdout=subprocess.PIPE)
+    rc |= rendered.returncode or subprocess.run(["fish", "--no-config", "--no-execute"], input=rendered.stdout).returncode
+sys.exit(bool(rc))
 """
 
 [tasks."check:leaks"]
@@ -222,7 +217,8 @@ description = "Lint, format-check, type-check, and validate Python packaging and
 depends = ["check:python:lint"]
 run = [
   "uv run --locked --project dot ruff format --check .",
-  "uv run --locked --project dot ty check --project dot --extra-search-path tests --extra-search-path skills/gws/scripts --extra-search-path skills/write/references/typst-deck/scripts dot tests skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
+  "uv run --locked --project dot ty check --project dot --extra-search-path tests dot tests",
+  "uv run --locked --project dot ty check --project dot --python-version 3.10 --extra-search-path skills/write/references/typst-deck/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
   "uv run --locked --project dot ty check --project dot --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py private_dot_gemini/private_antigravity-cli/guard.py",
   "uv run --locked --directory dot deptry .",
   "uv run --locked --project dot validate-pyproject dot/pyproject.toml",
@@ -235,37 +231,37 @@ run = "uv run --locked --project dot ruff check ."
 
 [tasks."check:scan"]
 description = "Scan dependencies, including mise tool locks, and IaC (Trivy)"
+output = "summary"
 env.TRIVY_NO_PROGRESS = "true"
 # Pass the repository's workstation Trivy config explicitly so checkouts use it before deploy.
-run = """
-set -eu
-if ! output="$(trivy --quiet --config dot_config/trivy/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars . 2>&1)"; then
-  rc=$?
-  printf '%s\n' "$output" >&2
-  exit "$rc"
-fi
-"""
+run = "trivy --quiet --config dot_config/trivy/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars ."
 
 [tasks."check:shell"]
 description = "Lint shell scripts and rendered chezmoi shell templates; format-check install.sh and plain run scripts"
 # Render {{ }} templates against empty stdin for shellcheck; shfmt formats plain scripts only.
-run = """
-set -eu
-rendered=""
-cleanup() {
-  if [ -n "$rendered" ]; then rm -rf -- "$rendered"; fi
-}
-trap cleanup EXIT
-trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT
-trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM
-rendered="$(mktemp -d)"
-for template in run_*.sh.tmpl modify_dot_*; do
-  chezmoi execute-template --source "$PWD" --with-stdin --file "$template" </dev/null >"$rendered/${template%.tmpl}.bash"
-done
-shellcheck --rcfile dot_config/shellcheckrc {{vars.shell_scripts}} "$rendered"/*.bash
-shellcheck --rcfile dot_config/shellcheckrc --shell=sh "$rendered/modify_dot_profile.bash"
-shfmt -d -i 2 -s {{vars.shell_scripts}}
-"""
+run = [
+  "shellcheck --rcfile dot_config/shellcheckrc {{vars.shell_scripts}}",
+  "shfmt -d -i 2 -s {{vars.shell_scripts}}",
+  """
+#!/usr/bin/env python3
+from pathlib import Path
+import subprocess, tempfile
+
+with tempfile.TemporaryDirectory() as tmp:
+    src, rendered = str(Path.cwd()), []
+    for tmpl in sorted([*Path().glob("run_*.sh.tmpl"), *Path().glob("modify_dot_*")]):
+        is_sh = tmpl.name == "modify_dot_profile"
+        out = Path(tmp, tmpl.name.removesuffix(".tmpl") + (".sh" if is_sh else ".bash"))
+        res = subprocess.run(["chezmoi", "execute-template", "--source", src, "--with-stdin", "--file", str(tmpl)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True)
+        out.write_bytes(res.stdout)
+        if is_sh:
+            subprocess.run(["shellcheck", "--rcfile", "dot_config/shellcheckrc", "--shell=sh", str(out)], check=True)
+        else:
+            rendered.append(str(out))
+    if rendered:
+        subprocess.run(["shellcheck", "--rcfile", "dot_config/shellcheckrc", *rendered], check=True)
+""",
+]
 
 [tasks."check:skills"]
 description = "Validate first-party Agent Skill packages, context budgets, and documentation links"
@@ -273,6 +269,7 @@ depends = ["check:skills:contracts", "check:skills:links"]
 
 [tasks."check:skills:publish"]
 hide = true
+# Kept on `check` (not `check:local` or `check:skills`) because it validates only public skills/ and is skipped on pre-push.
 run = "gh skill publish --dry-run skills"
 
 [tasks."check:skills:contracts"]
@@ -281,41 +278,29 @@ run = "uv run --locked --directory dot python -m dot_tasks.skill_contracts"
 
 [tasks."check:skills:links"]
 hide = true
-# Generated-project templates link relative to their future repository.
-run = "lychee --offline --include-fragments --no-progress --exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md SECURITY.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
+run = "lychee --offline --include-fragments --no-progress {{vars.link_targets}}"
 
 [tasks."check:skills:links:online"]
 description = "Audit external documentation and skill URLs (including fragments) online (weekly in security.yml)"
-run = "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md SECURITY.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
+run = "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}"
 
 [tasks."check:supagents"]
-description = "Validate cross-harness subagent sources and generated configurations"
-wait_for = ["format:supagents"]
-run = """
-set -eu
-if output="$(uv run --locked --project dot supagents check --strict --project --source-dir dot_agents/supagents --config supagents.yaml 2>&1)"; then
-  printf '%s\n' "$output" | tail -n 1
-else
-  rc=$?
-  printf '%s\n' "$output" >&2
-  exit "$rc"
-fi
-"""
+description = "Validate cross-harness subagent sources and compile targets without writing"
+run = "uv run --locked --project dot supagents build --strict --dry-run --global --source-dir dot_agents/supagents --config supagents.yaml"
 
 [tasks."check:tasks"]
 description = "Validate repository task, lockfile, and Git hook definitions"
-run = ["mise tasks validate", "{{vars.repo_mise}} lock --check", "lefthook validate"]
+output = "summary"
+run = [
+  "mise tasks validate",
+  "{{vars.repo_mise}} lock --check",
+  'MISE_CONFIG_DIR="$PWD/dot_config/mise" MISE_GLOBAL_CONFIG_FILE="$PWD/dot_config/mise/config.toml" mise lock --global --check',
+  "lefthook validate",
+]
 
 [tasks."check:tofu"]
 description = "Check OpenTofu starter HCL formatting"
 run = "tofu fmt -check -recursive skills/infra/references/opentofu/templates"
-
-[tasks."check:ts"]
-description = "Check Pi TypeScript extensions formatting, lint, and types (biome, tsc)"
-run = [
-  "biome check --config-path tests/ts private_dot_pi/private_agent/extensions",
-  "tsc --noEmit -p tests/ts/tsconfig.json",
-]
 
 [tasks."check:typos"]
 description = "Check spelling across documentation, skills, and sources (typos)"
@@ -326,13 +311,9 @@ description = "Check first-party Typst formatting (typstyle)"
 run = "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf --check {} +"
 
 [tasks."check:vale"]
-description = "Check external documentation and templates for mechanical prose errors (vale; warnings stay advisory)"
-# Fail on Vale errors (exit 1) only; MiddotStrip warnings print as advisory output.
-run = "vale --no-global --config .vale.ini --output=line --glob='!*.py' AGENTS.md dot_agents/AGENTS.md README.md dot_agents/supagents/ skills/calibrate/ skills/humanize/ skills/draft/ skills/write/ skills/proposal/ skills/docs/ skills/diagrams-as-code/ skills/skillify/ skills/subagent/ skills/github/templates/SECURITY.md skills/infra/references/opentofu/templates/README.md"
-
-[tasks."check:completions"]
-description = "Validate active Fish completion generators without changing installed scripts"
-run = "uv run --locked --directory dot python -m dot_tasks.completions --check"
+description = "Check documentation, skills, supagents, and templates for mechanical prose errors (vale; warnings stay advisory)"
+# Fail on Vale errors (exit 1) only; .vale.ini owns all path scopes and exclusions.
+run = "vale --no-global --config .vale.ini --output=line ."
 
 [tasks."check:vuln"]
 description = "Audit the locked Python dependency graphs"
@@ -357,8 +338,7 @@ depends = [
   "format:python",
   "format:shell",
   "format:skills",
-  "format:supagents",
-  "format:ts",
+  "format:tofu",
   "format:typst",
 ]
 
@@ -374,67 +354,28 @@ run = "dprint fmt --allow-no-files"
 description = "Sync parent guide indexes and shared repo-core starter blocks"
 run = "uv run --locked --directory dot python -m dot_tasks.skill_contracts --sync"
 
-[tasks."format:supagents"]
-description = "Compile canonical subagent sources into native harness profiles and remove retired outputs"
-wait_for = ["format:dprint"]
-run = [
-  "uv run --locked --project dot supagents build --strict --project --source-dir dot_agents/supagents --config supagents.yaml",
-  "uv run --locked --project dot supagents clean --project --source-dir dot_agents/supagents --config supagents.yaml",
-]
-
-# Lefthook passes staged files to these formatters; mise hands variadic arguments
-# over as one shell-quoted string, which `eval "set -- ..."` splits back safely.
 [tasks."format:lua"]
-description = "Format Neovim Lua sources, or only the given files"
-usage = 'arg "[files]..." default="dot_config/nvim"'
-run = '''
-set -eu
-eval "set -- ${usage_files:-}"
-stylua -- "$@"
-'''
+description = "Format Neovim Lua sources"
+run = "stylua dot_config/nvim"
 
 [tasks."format:python"]
-description = "Apply safe lint fixes and format Python sources, or only the given files"
-usage = 'arg "[files]..."'
-run = '''
-set -eu
-eval "set -- ${usage_files:-}"
-[ "$#" -gt 0 ] || set -- .
-uv run --locked --project dot ruff check --fix-only -- "$@"
-uv run --locked --project dot ruff format -- "$@"
-'''
+description = "Apply safe lint fixes and format Python sources"
+run = [
+  "uv run --locked --project dot ruff check --fix-only .",
+  "uv run --locked --project dot ruff format .",
+]
 
 [tasks."format:shell"]
-description = "Format plain shell scripts, or only the given files (templates stay lint-only)"
-usage = 'arg "[files]..."'
-run = '''
-set -eu
-eval "set -- ${usage_files:-}"
-[ "$#" -gt 0 ] || set -- {{vars.shell_scripts}}
-shfmt -w -i 2 -s -- "$@"
-'''
+description = "Format plain shell scripts (templates stay lint-only)"
+run = "shfmt -w -i 2 -s {{vars.shell_scripts}}"
 
-[tasks."format:ts"]
-description = "Format Pi TypeScript extensions, or only the given files (biome)"
-usage = 'arg "[files]..." default="private_dot_pi/private_agent/extensions"'
-run = '''
-set -eu
-eval "set -- ${usage_files:-}"
-biome format --config-path tests/ts --write -- "$@"
-'''
+[tasks."format:tofu"]
+description = "Format OpenTofu starter HCL templates"
+run = "tofu fmt -recursive skills/infra/references/opentofu/templates"
 
 [tasks."format:typst"]
-description = "Format first-party Typst sources, or only the given files (excludes upstream-pinned fmind.typ)"
-usage = 'arg "[files]..."'
-run = '''
-set -eu
-eval "set -- ${usage_files:-}"
-if [ "$#" -gt 0 ]; then
-  typstyle -l 120 --line-ending lf -i -- "$@"
-else
-  find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf -i {} +
-fi
-'''
+description = "Format first-party Typst sources (excludes upstream-pinned fmind.typ)"
+run = "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf -i {} +"
 
 [tasks.install]
 alias = "i"
@@ -450,10 +391,10 @@ run = [
 alias = "t"
 description = "Run the Python CLI and repository contract tests"
 # Cap xdist workers at 8 to bound memory and subprocess fan-out.
-# Collect coverage for report:coverage without a global padding floor.
+# Collect coverage for report:coverage without a global padding floor; keep header for --randomly-seed.
 wait_for = ["check:leaks"]
 env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage", TZ = "UTC" }
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --maxprocesses 8 --dist worksteal dot/tests tests --cov --cov-config=dot/pyproject.toml --cov-report="
+run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 8 --dist worksteal dot/tests tests --cov --cov-config=dot/pyproject.toml --cov-report="
 
 [tasks."test:starters"]
 description = "Materialize and execute Python, MCP, ML, script, docs, and OpenTofu starter contracts"
@@ -462,7 +403,7 @@ run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --m
 
 [tasks."test:supagents:live"]
 description = "Run on-demand live seeded-defect, clean-control, and fail-closed calibration probes via agy"
-run = "uv run --locked --directory dot python -m dot_tasks.calibrate_supagents"
+run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -m live -n auto --maxprocesses 4 --force-enable-socket --timeout=180 tests/workstation/test_calibrate_supagents_live.py"
 
 # Project management tasks. Every alias begins with m.
 
@@ -488,14 +429,42 @@ run = [
 
 [tasks.diff]
 alias = "md"
-description = "Show the pending chezmoi diff"
-run = "chezmoi diff --force --no-pager"
+description = "Show pending chezmoi and managed config diffs"
+usage = 'arg "[targets]..." help="Optional target paths for chezmoi diff"'
+run = '''
+set -eu
+eval "set -- ${usage_targets:-}"
+chezmoi diff --force --no-pager "$@"
+if [ "$#" -eq 0 ] && [ -x "{{vars.dot_bin}}" ]; then
+  "{{vars.dot_bin}}" sync --source "$PWD" --diff
+fi
+'''
 
 [tasks.doctor]
 alias = "mo"
 description = "Run the dot, chezmoi, and mise workstation health checks"
 # chezmoi probes hardlinks from its source into TMPDIR; /tmp can be another filesystem.
 run = ['"{{vars.dot_bin}}" doctor', 'TMPDIR="$(chezmoi source-path)" chezmoi doctor', "mise doctor"]
+
+[tasks.full]
+alias = "mf"
+description = "Install locked repository and global tools, apply dotfiles, deploy dot, and regenerate completions"
+run = [
+  "{{vars.repo_mise}} --locked install -y",
+  # Seed tool configuration without invoking missing or outdated hook executables.
+  "chezmoi apply --force --exclude scripts",
+  # chezmoi keeps deployed targets whose source was removed: drop superseded version graphs
+  # on every machine that syncs, not only on the one that upgraded. Retire before installing:
+  # mise reuses an install directory whose graph changed, so the install below rebuilds it.
+  'uv run --locked --directory dot python -m dot_tasks.mise_locks "$HOME/.config/mise/mise.lock"',
+  "mise -C \"$HOME\" --locked install -y",
+  # Re-sync shims with repo mise.toml active so repo-only tools stay shimmed.
+  "mise reshim",
+  "mise run deploy",
+  # Hooks now see the current dot and global tools on the very first bootstrap.
+  "mise run apply",
+  "mise run completions",
+]
 
 [tasks.lock]
 alias = "mk"
@@ -511,37 +480,13 @@ run = [
 
 [tasks."lock:tool"]
 description = "Lock the latest release of only the named global tools; keep every other entry"
-usage = 'arg "<tools>..." help="[tools] keys from dot_config/mise/config.toml, such as pypi:brain-framework"'
 # Right after an upstream release, `mise cache clear` first if `mise latest TOOL` is stale.
-run = '''
-set -eu
-eval "set -- ${usage_tools:-}"
-uv run --locked --directory dot python -m dot_tasks.mise_refresh --tool "$@"
-'''
+run = "uv run --locked --directory dot python -m dot_tasks.mise_refresh --tool"
 
 [tasks.release]
 alias = "mr"
 description = "Prepare, tag, and push the next release; CD publishes it"
 run = "uv run --locked --directory dot python -m dot_tasks.release"
-
-[tasks.full]
-description = "Install locked repository and global tools, apply dotfiles, deploy dot, and regenerate completions"
-run = [
-  "{{vars.repo_mise}} --locked install -y",
-  # Seed tool configuration without invoking missing or outdated hook executables.
-  "chezmoi apply --force --exclude scripts",
-  # chezmoi keeps deployed targets whose source was removed: drop superseded version graphs
-  # on every machine that syncs, not only on the one that upgraded. Retire before installing:
-  # mise reuses an install directory whose graph changed, so the install below rebuilds it.
-  'uv run --locked --directory dot python -m dot_tasks.mise_locks "$HOME/.config/mise/mise.lock"',
-  "mise -C \"$HOME\" --locked install -y",
-  # Re-sync shims with repo mise.toml active so repo-only bin_path tools (e.g. tsc) stay shimmed.
-  "mise reshim",
-  "mise run deploy",
-  # Hooks now see the current dot and global tools on the very first bootstrap.
-  "mise run apply",
-  "mise run completions",
-]
 
 [tasks.upgrade]
 alias = "mu"

@@ -1,7 +1,6 @@
 # Docs: https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html
 [Unit]
 Description=AgentsView local coding-agent session viewer and sync daemon
-After=default.target
 ConditionFileIsExecutable=%h/.local/share/mise/installs/github-kenn-io-agentsview/latest/agentsview
 
 [Service]

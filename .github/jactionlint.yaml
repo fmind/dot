@@ -6,3 +6,5 @@ rules:
   # missing composite-action paths, tests/skills/test_github_actions_skill.py enforces
   # Dependabot coverage whenever local composite actions exist under .github/actions/.
   dependabot-missing-actions-update: off
+  missing-version-comment: error
+  mutable-runner-label: error

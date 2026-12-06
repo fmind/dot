@@ -40,11 +40,11 @@
 
 [credential "https://gist.github.com"]
     helper =
-    helper = {{ printf "!%s auth git-credential" (joinPath .chezmoi.homeDir ".local/share/mise/shims/gh" | shellQuote) | quote }}
+    helper = "!\"$HOME/.local/share/mise/shims/gh\" auth git-credential"
 
 [credential "https://github.com"]
     helper =
-    helper = {{ printf "!%s auth git-credential" (joinPath .chezmoi.homeDir ".local/share/mise/shims/gh" | shellQuote) | quote }}
+    helper = "!\"$HOME/.local/share/mise/shims/gh\" auth git-credential"
 
 [delta]
     features = side-by-side
@@ -63,7 +63,7 @@
 
 # Open side-by-side directory diffs in Neovim's built-in difftool (TTY only).
 [difftool "nvim"]
-    cmd = {{ printf "LOCAL=\"$LOCAL\" REMOTE=\"$REMOTE\" %s -c \"packadd nvim.difftool\" -c \"lua require('difftool').open(vim.env.LOCAL, vim.env.REMOTE)\"" (joinPath .chezmoi.homeDir ".local/bin/nvim-tty" | shellQuote) | quote }}
+    cmd = "LOCAL=\"$LOCAL\" REMOTE=\"$REMOTE\" \"$HOME/.local/bin/nvim-tty\" -c \"packadd nvim.difftool\" -c \"lua require('difftool').open(vim.env.LOCAL, vim.env.REMOTE)\""
 
 [fetch]
     all = true
@@ -72,7 +72,7 @@
 
 # allowed_signers lists every machine's public key, so any machine verifies signatures locally.
 [gpg "ssh"]
-    allowedSignersFile = {{ joinPath .chezmoi.homeDir ".config/git/allowed_signers" | quote }}
+    allowedSignersFile = ~/.config/git/allowed_signers
 
 [init]
     defaultBranch = main
@@ -117,8 +117,7 @@
 [user]
     email = {{ .git_email | quote }}
     name = {{ .git_name | quote }}
-{{- $signingKey := joinPath .chezmoi.homeDir ".ssh/id_ed25519_signing" }}
-{{- if stat $signingKey }}
+{{- if stat (joinPath .chezmoi.homeDir ".ssh/id_ed25519_signing") }}
 
 # Sign commits and annotated tags with this host's passphraseless SSH key when present.
 [commit]
@@ -131,22 +130,22 @@
     forceSignAnnotated = true
 
 [user]
-    signingKey = {{ $signingKey | quote }}
+    signingKey = ~/.ssh/id_ed25519_signing
 {{- end }}
 
 # Theme colors from fmind/theme (loaded after [delta] behavior settings).
 [include]
-    path = {{ joinPath .chezmoi.homeDir ".config/git/theme.gitconfig" | quote }}
-    path = {{ joinPath .chezmoi.homeDir ".config/git/colors.gitconfig" | quote }}
+    path = ~/.config/git/theme.gitconfig
+    path = ~/.config/git/colors.gitconfig
 
 # Include machine-local configuration and conditional profiles if present.
 [include]
-    path = {{ joinPath .chezmoi.homeDir ".config/git/config.local" | quote }}
+    path = ~/.config/git/config.local
 
 # Always use personal email in personal checkouts and this source tree (`~/` resolves symlinks).
 {{- $source := printf "%s/" .chezmoi.sourceDir }}
 {{- if hasPrefix (printf "%s/" .chezmoi.homeDir) $source }}{{ $source = printf "~/%s" (trimPrefix (printf "%s/" .chezmoi.homeDir) $source) }}{{ end }}
 {{- range list $source "~/fmind/" }}
 [includeIf {{ printf "gitdir:%s" . | quote }}]
-    path = {{ joinPath $.chezmoi.homeDir ".config/git/personal.gitconfig" | quote }}
+    path = ~/.config/git/personal.gitconfig
 {{- end }}

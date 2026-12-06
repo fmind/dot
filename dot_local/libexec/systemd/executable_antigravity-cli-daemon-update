@@ -1,0 +1,18 @@
+#!/bin/sh
+# Restart agy's remote-control daemon only when ~/.local/bin/agy was replaced since start.
+set -eu
+
+unit="antigravity-cli-daemon.service"
+bin="${HOME}/.local/bin/agy"
+
+pid=$(systemctl --user show -p MainPID --value "${unit}")
+if [ "${pid:-0}" -le 0 ] || [ ! -e "/proc/${pid}/exe" ] || [ ! -x "${bin}" ]; then
+  exit 0
+fi
+
+# -ef compares device:inode via stat(), following /proc/PID/exe even when unlinked.
+if [ "/proc/${pid}/exe" -ef "${bin}" ]; then
+  exit 0
+fi
+
+exec systemctl --user try-restart "${unit}"

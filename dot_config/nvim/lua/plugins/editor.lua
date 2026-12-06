@@ -3,7 +3,7 @@ return {
   {
     "LazyVim/LazyVim",
     opts = {
-      colorscheme = require("config.theme"),
+      colorscheme = "fmind",
     },
   },
   -- fmind/theme owns the palette; skip the colorschemes bundled with LazyVim.

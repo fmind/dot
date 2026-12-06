@@ -2,7 +2,11 @@
 
 [files]
 ignore-hidden = false
-extend-exclude = [".git/**"]
+extend-exclude = [
+  ".git/**",
+  # Contains French prose calibration fixtures ("sur", "reste").
+  "tests/workstation/calibrate_supagents_cases.json",
+]
 
 [default]
 extend-ignore-re = [

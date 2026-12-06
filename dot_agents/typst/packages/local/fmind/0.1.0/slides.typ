@@ -5,11 +5,21 @@
 
 #import "fmind.typ": colors, mono-fonts, sans-font
 #import "_common.typ": (
-  palette-state, plain-text as _plain-text, resolve-color, resolve-draft, resolve-palette, with-words as _with-words,
-  word-count as _word-count,
+  palette-state, pill-box, plain-text as _plain-text, resolve-color, resolve-draft, resolve-palette, role-style,
+  with-words as _with-words, word-count as _word-count,
 )
 
 #let _draft-state = state("fmind-draft", false)
+
+#let _deck-base-rules(pal, size: 16pt, leading: 0.62em, spacing: 0.75em, body) = {
+  set text(font: sans-font, size: size, fill: pal.foreground)
+  set par(leading: leading, spacing: spacing)
+  set raw(theme: none)
+  show raw: set text(font: mono-fonts)
+  show raw.where(block: false): it => text(font: mono-fonts, size: 0.88em, fill: pal.primary, weight: "semibold", it)
+  show link: set text(fill: pal.primary, weight: "semibold")
+  body
+}
 
 #let fmind-deck(title: "", context-label: "", date: "", draft: auto, palette: none, body) = {
   let is-draft = resolve-draft(draft)
@@ -39,43 +49,18 @@
       }
     },
   )
-  set text(font: sans-font, size: 16pt, fill: pal.foreground)
-  set par(leading: 0.62em, spacing: 0.75em)
-  set raw(theme: none)
-  show raw: set text(font: mono-fonts)
-  show raw.where(block: false): it => text(font: mono-fonts, size: 0.88em, fill: pal.primary, weight: "semibold", it)
-  show link: set text(fill: pal.primary, weight: "semibold")
-  if is-draft [
-    #metadata(true) <fmind-draft-mode>
-  ]
-  body
-  if title != "" or context-label != "" or date != "" [
-    #metadata((title: title, context_label: context-label, date: date)) <fmind-deck-meta>
+  _deck-base-rules(pal)[
+    #if is-draft [
+      #metadata(true) <fmind-draft-mode>
+    ]
+    #body
+    #if title != "" or context-label != "" or date != "" [
+      #metadata((title: title, context_label: context-label, date: date)) <fmind-deck-meta>
+    ]
   ]
 }
 
-#let pill(role: "selection", body) = _with-words(body, context {
-  let c = palette-state.get()
-  let styles = (
-    primary: (bg: c.primary, fg: c.canvas),
-    selection: (bg: c.selection, fg: c.primary),
-    success: (bg: c.success, fg: c.canvas),
-    success-surface: (bg: c.success-surface, fg: c.success),
-    warning: (bg: c.warning, fg: c.canvas),
-    warning-surface: (bg: c.warning-surface, fg: c.warning),
-    error: (bg: c.error, fg: c.canvas),
-    error-surface: (bg: c.error-surface, fg: c.error),
-    information: (bg: c.information, fg: c.canvas),
-    type: (bg: c.type, fg: c.canvas),
-    muted: (bg: c.panel, fg: c.muted),
-  ).at(role, default: (bg: c.selection, fg: c.primary))
-  box(
-    fill: styles.bg,
-    radius: 999pt,
-    inset: (x: 12pt, y: 4pt),
-    text(font: sans-font, size: 11pt, weight: "semibold", fill: styles.fg, body),
-  )
-})
+#let pill(role: "selection", body) = _with-words(body, pill-box(body, role: role))
 
 // Per-slide speaker note (string) extracted via `typst eval` when generating .pptx / Google Slides.
 #let speaker-note(note) = {
@@ -92,10 +77,7 @@
   meta: "",
   note: none,
 ) = {
-  set page(
-    margin: (x: 60pt, top: 44pt, bottom: 44pt),
-    footer: none,
-  )
+  set page(margin: (x: 60pt, top: 44pt, bottom: 44pt), footer: none)
   context {
     let c = palette-state.get()
     let is-draft = if draft == auto { _draft-state.get() } else { draft }
@@ -115,13 +97,7 @@
             #set par(leading: 0.45em)
             #text(font: sans-font, size: 42pt, weight: "bold", fill: c.primary, title)
             #v(18pt)
-            #par(leading: 0.62em)[#text(
-              font: sans-font,
-              size: 19pt,
-              weight: "regular",
-              fill: c.foreground,
-              subtitle,
-            )]
+            #par(leading: 0.62em)[#text(font: sans-font, size: 19pt, weight: "regular", fill: c.foreground, subtitle)]
           ]
         ]
       ],
@@ -226,26 +202,18 @@
 // Soft pastel tonal metric card (colorful surface, zero heavy borders).
 #let tonal-card(label, value, detail, role: "selection", height: 176pt) = _with-words([#label #value #detail], context {
   let c = palette-state.get()
-  let cfg = (
-    selection: (bg: c.selection, fg: c.primary),
-    primary: (bg: c.selection, fg: c.primary),
-    success: (bg: c.success-surface, fg: c.success),
-    warning: (bg: c.warning-surface, fg: c.warning),
-    error: (bg: c.error-surface, fg: c.error),
-    panel: (bg: c.panel, fg: c.foreground),
-    information: (bg: c.panel, fg: c.information),
-  ).at(role, default: (bg: c.selection, fg: c.primary))
+  let st = role-style(c, role)
   box(
     width: 100%,
     height: height,
-    fill: cfg.bg,
+    fill: st.soft-bg,
     radius: 18pt,
     inset: (x: 24pt, y: 22pt),
     align(left + top, stack(
       spacing: 0pt,
-      text(size: 15.5pt, weight: "bold", fill: cfg.fg, label),
+      text(size: 15.5pt, weight: "bold", fill: st.soft-fg, label),
       v(12pt),
-      text(font: sans-font, size: 40pt, weight: "bold", fill: cfg.fg, value),
+      text(font: sans-font, size: 40pt, weight: "bold", fill: st.soft-fg, value),
       v(12pt),
       text(size: 14.5pt, fill: c.foreground, detail),
     )),
@@ -255,20 +223,17 @@
 // Soft tonal rollout step tile (no heavy border strokes).
 #let step-tile(num, title, detail, role: "panel", height: 162pt) = _with-words([Step #num #title #detail], context {
   let c = palette-state.get()
-  let cfg = (
-    panel: (bg: c.panel, badge: c.primary),
-    selection: (bg: c.selection, badge: c.primary),
-    success: (bg: c.success-surface, badge: c.success),
-  ).at(role, default: (bg: c.panel, badge: c.primary))
+  let st = role-style(c, role, default: "panel")
+  let badge = if role == "success" { c.success } else { c.primary }
   box(
     width: 100%,
     height: height,
-    fill: cfg.bg,
+    fill: st.soft-bg,
     radius: 18pt,
     inset: (x: 22pt, y: 20pt),
     align(left + top, stack(
       spacing: 0pt,
-      box(fill: cfg.badge, radius: 999pt, inset: (x: 10pt, y: 3pt), text(
+      box(fill: badge, radius: 999pt, inset: (x: 10pt, y: 3pt), text(
         size: 11.5pt,
         weight: "bold",
         fill: c.canvas,
@@ -318,22 +283,16 @@
 
 #let callout(role: "selection", title: none, body) = _with-words([#title #body], context {
   let c = palette-state.get()
-  let cfg = (
-    selection: (bg: c.selection, border: c.primary, title-fg: c.primary),
-    success: (bg: c.success-surface, border: c.success, title-fg: c.success),
-    warning: (bg: c.warning-surface, border: c.warning, title-fg: c.warning),
-    error: (bg: c.error-surface, border: c.error, title-fg: c.error),
-    panel: (bg: c.panel, border: c.border, title-fg: c.foreground),
-  ).at(role, default: (bg: c.selection, border: c.primary, title-fg: c.primary))
+  let st = role-style(c, role)
   box(
     width: 100%,
-    fill: cfg.bg,
-    stroke: (left: 4.5pt + cfg.border),
+    fill: st.soft-bg,
+    stroke: (left: 4.5pt + st.border),
     radius: (right: 12pt),
     inset: (x: 18pt, y: 13pt),
     {
       if title != none {
-        text(size: 15pt, weight: "bold", fill: cfg.title-fg, title)
+        text(size: 15pt, weight: "bold", fill: st.soft-fg, title)
         h(6pt)
       }
       set text(size: 15pt, fill: c.foreground)
@@ -368,6 +327,30 @@
   },
 )
 
+#let _bar-row(
+  label,
+  track,
+  val-text,
+  label-weight: "semibold",
+  val-color: auto,
+  left-width: 112pt,
+  right-width: 112pt,
+  gutter: 10pt,
+) = _with-words(
+  [#label #val-text],
+  context {
+    let c = palette-state.get()
+    grid(
+      columns: (left-width, 1fr, right-width),
+      column-gutter: gutter,
+      align: (left + horizon, left + horizon, right + horizon),
+      text(size: 13.5pt, weight: label-weight, fill: c.foreground, label),
+      box(width: 100%, height: 18pt, radius: 8pt, fill: c.canvas, clip: true, track(c)),
+      text(size: 13pt, weight: "bold", fill: resolve-color(c, val-color, c.foreground), val-text),
+    )
+  },
+)
+
 #let stacked-bar-row(
   label,
   segments,
@@ -376,28 +359,19 @@
   val-color: auto,
   left-width: 112pt,
   right-width: 112pt,
-) = _with-words([#label #val-text], context {
-  let c = palette-state.get()
-  grid(
-    columns: (left-width, 1fr, right-width),
-    column-gutter: 10pt,
-    align: (left + horizon, left + horizon, right + horizon),
-    text(size: 13.5pt, weight: label-weight, fill: c.foreground, label),
-    box(
-      width: 100%,
-      height: 18pt,
-      radius: 8pt,
-      fill: c.canvas,
-      clip: true,
-      stack(
-        dir: ltr,
-        spacing: 0pt,
-        ..segments.map(((pct, col)) => rect(width: pct * 1%, height: 18pt, fill: resolve-color(c, col, c.primary))),
-      ),
-    ),
-    text(size: 13pt, weight: "bold", fill: resolve-color(c, val-color, c.foreground), val-text),
-  )
-})
+) = _bar-row(
+  label,
+  c => stack(
+    dir: ltr,
+    spacing: 0pt,
+    ..segments.map(((pct, col)) => rect(width: pct * 1%, height: 18pt, fill: resolve-color(c, col, c.primary))),
+  ),
+  val-text,
+  label-weight: label-weight,
+  val-color: val-color,
+  left-width: left-width,
+  right-width: right-width,
+)
 
 #let broken-bar-row(
   label,
@@ -409,54 +383,38 @@
   broken: false,
   left-width: 108pt,
   right-width: 136pt,
-) = _with-words([#label #val-text], context {
-  let c = palette-state.get()
-  grid(
-    columns: (left-width, 1fr, right-width),
-    column-gutter: 8pt,
-    align: (left + horizon, left + horizon, right + horizon),
-    text(size: 13.5pt, weight: label-weight, fill: c.foreground, label),
+) = _bar-row(
+  label,
+  c => if pct > 0 {
     box(
-      width: 100%,
+      width: pct * 1%,
       height: 18pt,
-      radius: 8pt,
-      fill: c.canvas,
-      clip: true,
-      {
-        if pct > 0 {
-          box(
-            width: pct * 1%,
-            height: 18pt,
-            fill: resolve-color(c, fill-col, c.primary),
-            {
-              if broken {
-                place(right + horizon, dx: -10pt, rect(width: 4pt, height: 22pt, fill: c.canvas))
-                place(right + horizon, dx: -16pt, rect(width: 4pt, height: 22pt, fill: c.canvas))
-              }
-            },
-          )
-        }
+      fill: resolve-color(c, fill-col, c.primary),
+      if broken {
+        place(right + horizon, dx: -10pt, rect(width: 4pt, height: 22pt, fill: c.canvas))
+        place(right + horizon, dx: -16pt, rect(width: 4pt, height: 22pt, fill: c.canvas))
       },
-    ),
-    text(size: 13pt, weight: "bold", fill: resolve-color(c, val-color, c.foreground), val-text),
-  )
-})
+    )
+  },
+  val-text,
+  label-weight: label-weight,
+  val-color: val-color,
+  left-width: left-width,
+  right-width: right-width,
+  gutter: 8pt,
+)
 
 // Inline highlight pill for decisive numbers or asks without prose backticks.
 #let hl(body, role: "warning-surface") = _with-words(body, context {
   let c = palette-state.get()
-  let styles = (
-    warning-surface: (bg: c.warning-surface, fg: c.foreground),
-    selection: (bg: c.selection, fg: c.primary),
-    success-surface: (bg: c.success-surface, fg: c.success),
-    error-surface: (bg: c.error-surface, fg: c.error),
-  ).at(role, default: (bg: c.warning-surface, fg: c.foreground))
+  let st = role-style(c, role, default: "warning-surface")
+  let fg = if role == "warning-surface" { c.foreground } else { st.soft-fg }
   box(
-    fill: styles.bg,
+    fill: st.soft-bg,
     radius: 6pt,
     inset: (x: 6pt, y: 2pt),
     outset: (y: 1.5pt),
-    text(font: sans-font, weight: "semibold", fill: styles.fg, body),
+    text(font: sans-font, weight: "semibold", fill: fg, body),
   )
 })
 
@@ -491,11 +449,5 @@
   let pal = resolve-palette(palette)
   palette-state.update(pal)
   set page(width: width, height: auto, margin: margin, fill: if fill == auto { pal.canvas } else { fill })
-  set text(font: sans-font, size: 15pt, fill: pal.foreground)
-  set par(leading: 0.55em, spacing: 0.7em)
-  set raw(theme: none)
-  show raw: set text(font: mono-fonts)
-  show raw.where(block: false): it => text(font: mono-fonts, size: 0.88em, fill: pal.primary, weight: "semibold", it)
-  show link: set text(fill: pal.primary, weight: "semibold")
-  body
+  _deck-base-rules(pal, size: 15pt, leading: 0.55em, spacing: 0.7em, body)
 }

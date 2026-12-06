@@ -262,10 +262,11 @@ if tool == "mise":
             record("global-install")
             if os.environ.get("FAIL_STEP") == "global-install":
                 raise SystemExit(42)
-            bat = home / ".local/share/mise/shims/bat"
-            bat.parent.mkdir(parents=True, exist_ok=True)
-            if not bat.exists():
-                bat.symlink_to(__file__)
+            for shim in ("bat", "supagents"):
+                target = home / ".local/share/mise/shims" / shim
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if not target.exists():
+                    target.symlink_to(__file__)
         else:
             record("repository-install")
         raise SystemExit(0)
@@ -285,6 +286,25 @@ elif tool == "bat":
     elif args == ["cache", "--build"]:
         cache.mkdir(parents=True, exist_ok=True)
         record("theme-cache")
+    else:
+        raise SystemExit(43)
+elif tool == "supagents":
+    if args == ["--version"]:
+        print(os.environ.get("SUPAGENTS_VERSION", "supagents 2.0.0"))
+    elif args[:1] == ["build"]:
+        for rel in (
+            ".gemini/config/agents/fmind-review-code.md",
+            ".copilot/agents/fmind-review-code.agent.md",
+            ".pi/agent/agents/fmind-review-code.md",
+        ):
+            out = home / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text("---\nname: fmind-review-code\n---\n")
+        record("supagents-build")
+    elif args[:1] == ["clean"]:
+        if "--no-input" not in args:
+            raise SystemExit(44)
+        record("supagents-clean")
     else:
         raise SystemExit(43)
 elif tool == "uv" and "dot_tasks.mise_locks" in args:
@@ -337,15 +357,24 @@ def run_task_bootstrap(
     for name in ("deploy", "vim"):
         lines.extend((f"[tasks.{name}]", f'run = "fixture-tool {name}"'))
     (source / "mise.toml").write_text("\n".join(lines))
-    (source / ".chezmoiignore").write_text("mise.toml\n")
+    (source / ".chezmoiignore").write_text("configs\nmise.toml\nsupagents.yaml\n")
+    (source / "configs").mkdir()
+    (source / "configs/antigravity-settings.json").write_text(
+        json.dumps({"target": "~/.gemini/antigravity-cli/settings.json", "managed": {"editorMode": "vim"}}) + "\n"
+    )
+    (source / "supagents.yaml").write_text("targets:\n  PI:\n    global_path: ~/.pi/agent/agents\n")
+    (source / "dot_agents/supagents").mkdir(parents=True)
+    (source / "dot_agents/supagents/fmind-review-code.md").write_text("---\nname: fmind-review-code\n---\n")
     (source / "dot_config/mise").mkdir(parents=True)
     (source / "dot_config/mise/config.toml").write_text("[tools]\n")
-    # Antigravity state gives the trust hook a harness file to extend.
-    (source / "private_dot_gemini/private_antigravity-cli").mkdir(parents=True)
-    (source / "private_dot_gemini/private_antigravity-cli/settings.json").write_text('{"editorMode": "vim"}\n')
     (source / "dot_config/bat/themes").mkdir(parents=True)
     (source / "dot_config/bat/themes/fmind.tmTheme").write_text("fixture theme\n")
-    for name in ("run_after_dot-trust.sh.tmpl", "run_after_bat-theme.sh.tmpl"):
+    for name in (
+        "run_after_dot-sync.sh",
+        "run_after_dot-trust.sh",
+        "run_after_bat-theme.sh",
+        "run_after_compile-supagents.sh",
+    ):
         shutil.copyfile(ROOT / name, source / name)
     if old_dot:
         installed = home / ".local/bin/dot"
@@ -407,11 +436,19 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(tmp_path: Path, task: str
         "deploy",
         "apply",
     ]
-    assert events[6:9] == ["theme-cache", f"dot trust all {home / 'source'}", "completions"]
-    assert events[9:] == (["hooks", "vim"] if task == "install" else [])
+    assert events[6:12] == [
+        "theme-cache",
+        "supagents-build",
+        "supagents-clean",
+        f"dot sync --source {home / 'source'} --quiet",
+        f"dot trust all {home / 'source'}",
+        "completions",
+    ]
+    assert events[12:] == (["hooks", "vim"] if task == "install" else [])
     agy = json.loads((home / ".gemini/antigravity-cli/settings.json").read_text())
     assert agy["trustedWorkspaces"] == [str(home / "source")]
     assert (home / ".cache/bat/fmind-theme.stamp").is_file()
+    assert (home / ".cache/fmind-dot/supagents.stamp").is_file()
 
 
 @pytest.mark.parametrize("fail_step", ["global-install", "deploy"])
@@ -423,6 +460,7 @@ def test_bootstrap_failure_does_not_run_hooks_or_completions(tmp_path: Path, fai
     assert "apply" not in events
     assert not any(event.startswith("dot ") for event in events)
     assert not (home / ".cache/bat/fmind-theme.stamp").exists()
+    assert not (home / ".cache/fmind-dot/supagents.stamp").exists()
 
 
 def test_full_can_be_rerun_without_rebuilding_unchanged_theme(tmp_path: Path) -> None:
@@ -430,9 +468,73 @@ def test_full_can_be_rerun_without_rebuilding_unchanged_theme(tmp_path: Path) ->
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert events.count("theme-cache") == 1
+    assert events.count("supagents-build") == 1
+    assert events.count("supagents-clean") == 1
     assert events.count("completions") == 2
     agy = json.loads((home / ".gemini/antigravity-cli/settings.json").read_text())
     assert agy == {"editorMode": "vim", "trustedWorkspaces": [str(home / "source")]}
+
+
+def test_supagents_hook_recovers_after_bare_apply_upgrade_and_deleted_output(tmp_path: Path) -> None:
+    real_chezmoi = shutil.which("chezmoi")
+    assert real_chezmoi is not None
+    home = tmp_path / "home with $dollar"
+    source = home / "source"
+    (source / "dot_agents/supagents").mkdir(parents=True)
+    (source / ".chezmoiignore").write_text("supagents.yaml\n")
+    (source / "supagents.yaml").write_text("targets:\n  PI:\n    global_path: ~/.pi/agent/agents\n")
+    (source / "dot_agents/supagents/fmind-review-code.md").write_text("---\nname: fmind-review-code\n---\n")
+    shutil.copyfile(ROOT / "run_after_compile-supagents.sh", source / "run_after_compile-supagents.sh")
+    chezmoi_cfg = tmp_path / "chezmoi.toml"
+    chezmoi_cfg.write_text("")
+    log = tmp_path / "events"
+    tool = tmp_path / "fixture-tool"
+    tool.write_text(TASK_TOOL.replace("{python}", sys.executable))
+    tool.chmod(0o755)
+
+    def _apply(version: str = "supagents 2.0.0") -> list[str]:
+        log.write_text("")
+        res = subprocess.run(
+            [
+                real_chezmoi,
+                "--source",
+                str(source),
+                "--destination",
+                str(home),
+                "--config",
+                str(chezmoi_cfg),
+                "--persistent-state",
+                str(home / "chezmoi-state.boltdb"),
+                "apply",
+                "--force",
+            ],
+            env={
+                "HOME": str(home),
+                "PATH": "/usr/bin:/bin",
+                "TASK_LOG": str(log),
+                "SUPAGENTS_VERSION": version,
+            },
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_SECONDS,
+            check=False,
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+        return log.read_text().splitlines()
+
+    # Bare apply before supagents exists succeeds without poisoning state.
+    assert _apply() == []
+    shim = home / ".local/share/mise/shims/supagents"
+    shim.parent.mkdir(parents=True, exist_ok=True)
+    shim.symlink_to(tool)
+    assert _apply() == ["supagents-build", "supagents-clean"]
+    # Unchanged apply short-circuits via stamp.
+    assert _apply() == []
+    # Deleted compiled output self-heals on next apply.
+    (home / ".copilot/agents/fmind-review-code.agent.md").unlink()
+    assert _apply() == ["supagents-build", "supagents-clean"]
+    # Version upgrade invalidates stamp and recompiles.
+    assert _apply("supagents 2.1.0") == ["supagents-build", "supagents-clean"]
 
 
 def test_repository_install_can_repair_a_broken_global_tool_config(tmp_path: Path) -> None:

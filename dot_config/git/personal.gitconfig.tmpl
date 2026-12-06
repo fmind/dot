@@ -2,16 +2,15 @@
 # Included by ~/.gitconfig for personal checkouts and the chezmoi source, so public
 # repositories never record a work address, name, or signing config from config.local.
 [gpg "ssh"]
-    allowedSignersFile = {{ joinPath .chezmoi.homeDir ".config/git/allowed_signers" | quote }}
+    allowedSignersFile = ~/.config/git/allowed_signers
 
 [user]
     email = {{ get . "git_personal_email" | default "github@fmind.dev" | quote }}
 {{- with (get . "git_personal_name" | default (get . "git_name")) }}
     name = {{ . | quote }}
 {{- end }}
-{{- $signingKey := joinPath .chezmoi.homeDir ".ssh/id_ed25519_signing" }}
-{{- if stat $signingKey }}
-    signingKey = {{ $signingKey | quote }}
+{{- if stat (joinPath .chezmoi.homeDir ".ssh/id_ed25519_signing") }}
+    signingKey = ~/.ssh/id_ed25519_signing
 
 [commit]
     gpgSign = true

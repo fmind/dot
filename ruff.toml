@@ -2,15 +2,22 @@
 line-length = 120
 # Scripts outside dot/ carry no requires-python to infer the target from.
 target-version = "py314"
-# Skill templates hold scaffolds with <placeholder> tokens that are not valid Python;
-# every other skill script is linted like first-party code.
+# Only placeholder templates with <token> syntax are excluded; concrete Python templates
+# are linted and formatted like first-party code.
 # dprint owns Markdown, including the Python blocks inside it.
 # dot_config/ruff/ruff.toml is a deployed user config with no Python sources; excluding it prevents Ruff from initializing dot_config/ruff/.ruff_cache/.
 extend-exclude = [
-  "dot_config/ruff",
-  "skills/*/templates",
-  "skills/*/references/*/templates",
   "*.md",
+  "dot_config/ruff",
+  "skills/agent-frameworks/references/mcp/templates/test_protocol.py",
+  "skills/mlops/templates/test_pipeline.py",
+  "skills/python/references/argparse/templates/main.py",
+  "skills/python/references/argparse/templates/test_cli.py",
+  "skills/python/references/argparse/templates/test_smoke.py",
+  "skills/python/references/fastapi/templates/init.py",
+  "skills/python/references/fastapi/templates/test_integration.py",
+  "skills/python/references/fastapi/templates/test_web.py",
+  "skills/python/references/foundation/templates/test_library.py",
 ]
 force-exclude = true
 
@@ -18,6 +25,8 @@ force-exclude = true
 # agy runs these scripts with the first python3 on PATH, possibly an older system one.
 "private_dot_gemini/private_antigravity-cli/display.py" = "py39"
 "private_dot_gemini/private_antigravity-cli/guard.py" = "py39"
+# Skill scripts run standalone under system python3 -I on Python 3.10+ hosts.
+"skills/**/scripts/*.py" = "py310"
 
 [format]
 docstring-code-format = true
@@ -96,10 +105,13 @@ max-complexity = 12
   "S101", # assert statements allowed in test assertions
   "S603", # trusted subprocess calls in test fixtures
   "S607", # executable names without absolute paths in test subprocess calls
-  "SLF001", # unit tests exercise internal helpers
 ]
-# Test-only templates checked with --no-force-exclude in test_cli_templates.py inherit tests/** ignores.
+# Test-only starter templates inherit tests/** ignores.
 "skills/python/references/testing/templates/**" = ["S101", "S603", "S607"]
+
+[lint.flake8-tidy-imports.banned-api]
+"unittest.mock.MagicMock".msg = "Use create_autospec(..., spec_set=True) or a typed fake instead of un-specced MagicMock."
+"unittest.mock.Mock".msg = "Use create_autospec(..., spec_set=True) or a typed fake instead of un-specced Mock."
 
 [lint.isort]
 known-first-party = ["dot_tasks", "fmind_dot", "repo_helpers"]

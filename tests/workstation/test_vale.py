@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import subprocess
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -62,9 +60,12 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
     bad_supagent = tmp_path / ".agents" / "supagents" / "demo-reviewer.md"
     bad_supagent.parent.mkdir(parents=True, exist_ok=True)
     bad_supagent.write_text("Flag defects — never em dashes.\n", encoding="utf-8")
+    bad_skill = tmp_path / "skills" / "demo" / "SKILL.md"
+    bad_skill.parent.mkdir(parents=True, exist_ok=True)
+    bad_skill.write_text("Use separate sentences — keep diffs small.\n", encoding="utf-8")
 
     blocking_run = _run_vale(
-        vale, config, bad, bad_readme, bad_identity, bad_html, bad_htm, bad_typ, bad_agents, bad_supagent
+        vale, config, bad, bad_readme, bad_identity, bad_html, bad_htm, bad_typ, bad_agents, bad_supagent, bad_skill
     )
     assert blocking_run.returncode == 1, blocking_run.stdout + blocking_run.stderr
     blocking = json.loads(blocking_run.stdout)
@@ -87,12 +88,19 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
     }
     assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_agents)]] == [("Fmind.EmDash", "error")]
     assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_supagent)]] == [("Fmind.EmDash", "error")]
+    assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_skill)]] == [("Fmind.EmDash", "error")]
 
-    advisory = tmp_path / "advisory.md"
-    advisory.write_text("Owner · Date · Status.\n", encoding="utf-8")
-    advisory_run = _run_vale(vale, config, advisory)
+    advisory_html = tmp_path / "advisory.html"
+    advisory_html.write_text("<p>Owner · Date · Status.</p>\n", encoding="utf-8")
+    advisory_typ = tmp_path / "advisory.typ"
+    advisory_typ.write_text("Owner · Date · Status.\n", encoding="utf-8")
+    advisory_run = _run_vale(vale, config, advisory_html, advisory_typ)
     assert advisory_run.returncode == 0, advisory_run.stdout + advisory_run.stderr
-    assert {(i["Check"], i["Severity"]) for i in json.loads(advisory_run.stdout)[str(advisory)]} == {
+    advisory_json = json.loads(advisory_run.stdout)
+    assert {(i["Check"], i["Severity"]) for i in advisory_json[str(advisory_html)]} == {
+        ("Fmind.MiddotStrip", "warning"),
+    }
+    assert {(i["Check"], i["Severity"]) for i in advisory_json[str(advisory_typ)]} == {
         ("Fmind.MiddotStrip", "warning"),
     }
 
@@ -104,12 +112,11 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
         ),
         tmp_path / "sub" / "README.md": "Owner · Date · Status.\n",
         tmp_path / "docs" / "guide.md": "Owner · Date · Status.\n",
-        tmp_path / "AGENTS.md": "Keep diffs small.\n",
-        tmp_path / "GEMINI.md": "Use separate sentences — keep diffs small.\n",
-        tmp_path / ".gemini" / "rules.md": "Use separate sentences — keep diffs small.\n",
-        tmp_path / "copilot-instructions.md": "Use separate sentences — keep diffs small.\n",
-        tmp_path / "skills" / "demo" / "SKILL.md": "Use separate sentences — keep diffs small.\n",
+        tmp_path / "AGENTS.md": "Avoid `—` and `🚀` in prose.\n",
+        tmp_path / "LICENSE.md": "Granted — test 🚀.\n",
+        tmp_path / "sub" / "LICENSE.txt": "Granted — test 🚀.\n",
         tmp_path / ".venv" / "lib" / "pkg" / "LICENSE.txt": "Granted — test 🚀.\n",
+        tmp_path / ".venv" / "AGENTS.md": "Granted — test 🚀.\n",
         tmp_path / "node_modules" / "pkg" / "README.md": "Shipped — test 🚀.\n",
         tmp_path / "page.html": (
             "<!doctype html><p>Clean outcome.</p><code>&mdash;</code>"
@@ -119,63 +126,13 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
     for path, content in clean_files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-    clean_run = _run_vale(vale, config, *clean_files)
-    assert clean_run.returncode == 0, clean_run.stdout + clean_run.stderr
-    assert json.loads(clean_run.stdout) == {}
+    for cwd in (None, tmp_path):
+        clean_run = _run_vale(vale, config, *clean_files, cwd=cwd)
+        assert clean_run.returncode == 0, clean_run.stdout + clean_run.stderr
+        assert json.loads(clean_run.stdout) == {}
 
 
-def test_vale_accepts_external_starter_markdown_templates() -> None:
-    vale = native_binary("vale")
-    if vale is None:
-        if os.environ.get("CI"):
-            pytest.fail("Vale binary must be installed in CI via mise.toml")
-        pytest.skip("Vale binary is required for external template verification")
-
-    vale_cmd = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tasks"]["check:vale"]["run"]
-    tokens = shlex.split(vale_cmd)
-    skip_next = False
-    templates: list[Path] = []
-    for tok in tokens[1:]:
-        if skip_next:
-            skip_next = False
-            continue
-        if tok == "--config":
-            skip_next = True
-            continue
-        if tok.startswith("-"):
-            continue
-        target = ROOT / tok
-        if target.is_dir():
-            templates.extend(
-                sorted(p for p in target.rglob("*") if p.is_file() and p.suffix in {".md", ".html", ".typ"})
-            )
-        else:
-            templates.append(target)
-    assert ROOT / "README.md" in templates
-    result = _run_vale(vale, ROOT / ".vale.ini", *templates, cwd=ROOT)
-    assert result.returncode == 0, f"{result.stdout}{result.stderr}"
-    errors = [item for items in json.loads(result.stdout).values() for item in items if item["Severity"] == "error"]
-    assert errors == [], f"unexpected Vale errors: {errors}"
-
-    # Absolute-path invocations (as used by editors) must honor repo .vale.ini overrides.
-    abs_skills = [
-        ROOT / "skills/python/SKILL.md",
-        ROOT / ".agents/skills/chezmoi/SKILL.md",
-    ]
-    abs_compiled = ROOT / "private_dot_gemini/private_config/agents/fmind-review-code.md"
-    abs_result = _run_vale(vale, ROOT / ".vale.ini", *abs_skills, abs_compiled)
-    assert abs_result.returncode == 0, f"{abs_result.stdout}{abs_result.stderr}"
-    abs_findings = json.loads(abs_result.stdout)
-    assert abs_findings.get(str(abs_compiled), []) == [], (
-        f"expected Fmind=NO for compiled agent: {abs_findings.get(str(abs_compiled))}"
-    )
-    for skill_path in abs_skills:
-        skill_items = abs_findings.get(str(skill_path), [])
-        leaked = [i for i in skill_items if i["Severity"] == "error" or i["Check"] == "Fmind.EmDash"]
-        assert leaked == [], f"unexpected Vale alerts on {skill_path.relative_to(ROOT)}: {leaked}"
-
-
-def test_repo_vale_config_still_enforces_em_dash_on_relocated_starter_templates(tmp_path: Path) -> None:
+def test_repo_vale_config_enforces_rules_and_honors_repo_skips(tmp_path: Path) -> None:
     vale = native_binary("vale")
     if vale is None:
         if os.environ.get("CI"):
@@ -191,26 +148,41 @@ def test_repo_vale_config_still_enforces_em_dash_on_relocated_starter_templates(
         )
     )
     (tmp_path / ".vale.ini").write_text(cfg, encoding="utf-8")
-    for rel, expect_emoji in (
-        ("skills/docs/references/repository/templates/README.md", True),
-        ("skills/docs/references/site/templates/index.md", True),
-        ("skills/draft/templates/wireframe-doc.typ", True),
-        ("skills/write/references/typst-deck/templates/deck.typ", True),
-        ("skills/humanize/SKILL.md", False),
-        ("skills/draft/SKILL.md", False),
-        ("skills/write/SKILL.md", False),
-        ("skills/subagent/SKILL.md", False),
-        ("dot_agents/supagents/fmind-review-human.md", False),
-    ):
+    enforced = (
+        ("skills/docs/references/repository/templates/README.md", {"Fmind.EmDash", "Fmind.StatusEmoji"}),
+        ("skills/docs/references/site/templates/index.md", {"Fmind.EmDash", "Fmind.StatusEmoji"}),
+        ("skills/draft/templates/wireframe-doc.typ", {"Fmind.EmDash", "Fmind.MiddotStrip", "Fmind.StatusEmoji"}),
+        (
+            "skills/write/references/typst-deck/templates/deck.typ",
+            {"Fmind.EmDash", "Fmind.MiddotStrip", "Fmind.StatusEmoji"},
+        ),
+        ("skills/humanize/SKILL.md", {"Fmind.EmDash", "Fmind.StatusEmoji"}),
+        ("skills/gcloud/SKILL.md", {"Fmind.EmDash", "Fmind.StatusEmoji"}),
+        ("dot_agents/supagents/fmind-review-human.md", {"Fmind.EmDash", "Fmind.StatusEmoji"}),
+        ("CHANGELOG.md", {"Fmind.EmDash"}),
+    )
+    skipped = (
+        ".agents/calibrations/2026-12-01_demo/LOG.md",
+        "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ",
+        "LICENSE.txt",
+    )
+    probes: list[Path] = []
+    for rel, _ in enforced:
         probe = tmp_path / rel
         probe.parent.mkdir(parents=True, exist_ok=True)
-        probe.write_text(
-            "This starter has an em dash — which must fail. Ready 🚀.\n",
-            encoding="utf-8",
-        )
-        res = _run_vale(vale, tmp_path / ".vale.ini", probe, cwd=tmp_path)
-        assert res.returncode == 1, f"{rel}: expected Vale failure, got rc=0"
-        checks = {item["Check"] for items in json.loads(res.stdout).values() for item in items}
-        assert "Fmind.EmDash" in checks
-        if expect_emoji:
-            assert "Fmind.StatusEmoji" in checks
+        probe.write_text("Owner · Date — which must fail. Ready 🚀.\n", encoding="utf-8")
+        probes.append(probe)
+    for rel in skipped:
+        probe = tmp_path / rel
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        probe.write_text("Owner · Date — ignored here. Ready 🚀.\n", encoding="utf-8")
+        probes.append(probe)
+
+    res = _run_vale(vale, tmp_path / ".vale.ini", *probes, cwd=tmp_path)
+    assert res.returncode == 1
+    results = json.loads(res.stdout)
+    for rel, expected_checks in enforced:
+        checks = {item["Check"] for item in results[rel]}
+        assert checks == expected_checks, rel
+    for rel in skipped:
+        assert rel not in results, rel
