@@ -5,11 +5,11 @@ description: "Build pgvector/DuckDB hybrid RAG, tenant ACLs, and Gemini embeddin
 
 # Retrieval & Vector Search
 
-Use native Gemini 4 multimodal understanding before adding chunking/vector infrastructure; add Postgres `pgvector` or local DuckDB hybrid search when corpora exceed prompt budgets.
+Use native Gemini 4 multimodal understanding before adding chunking/vector infrastructure. Add Postgres `pgvector` or local DuckDB hybrid search when corpora exceed prompt budgets.
 
 ## Prefer Native Multimodal Before RAG
 
-- **Skip unnecessary chunking**: Gemini 4 accepts PDFs, audio, video, Office (`.docx`, `.pptx`, `.xlsx`), and OpenDocument files natively inside 1M-token windows; pair with durable implicit prefix caching (`>= 4,096` tokens) when querying fixed document sets repeatedly ([google-genai](google-genai.md)).
+- **Skip unnecessary chunking**: Gemini 4 accepts PDFs, audio, video, Office (`.docx`, `.pptx`, `.xlsx`), and OpenDocument files natively inside 1M-token windows. Pair this with durable implicit prefix caching (`>= 4,096` tokens) when querying fixed document sets repeatedly ([google-genai](google-genai.md)).
 
 ## Hybrid Retrieval (`pgvector>=0.8.0` + PyPI `pgvector>=0.5.1` + FTS + RRF)
 
@@ -33,7 +33,7 @@ Use native Gemini 4 multimodal understanding before adding chunking/vector infra
   ORDER BY rrf_score DESC LIMIT 10;
   ```
 - **Index & re-index atomically**: add `CREATE INDEX ... USING hnsw (embedding vector_cosine_ops)` plus `GIN` on generated `tsvector`. Track per-document content hashes to skip unchanged re-embeddings, tombstone or delete removed and access-revoked chunks alongside ACL metadata resyncs, and return `(source_id, updated_at)` provenance on every hit.
-- **Delimit untrusted chunks & evaluate recall**: wrap retrieved passages in explicit data delimiters (e.g., `<retrieved_chunk source_id="...">...</retrieved_chunk>`) treated strictly as untrusted data—never instructions—to mitigate indirect prompt injection, and evaluate retrieval recall independently from generation ([evaluation](evaluation/GUIDE.md)).
+- **Delimit untrusted chunks & evaluate recall**: wrap retrieved passages in explicit data delimiters (e.g., `<retrieved_chunk source_id="...">...</retrieved_chunk>`) treated strictly as untrusted data, never instructions, to mitigate indirect prompt injection, and evaluate retrieval recall independently from generation ([evaluation](evaluation/GUIDE.md)).
 
 ## Local Embedded Corpora (`duckdb>=2.0`)
 
@@ -41,7 +41,7 @@ Use native Gemini 4 multimodal understanding before adding chunking/vector infra
 
 ## Gemini Embeddings (`google-genai`)
 
-- **Match `task_type` & reduced dimensions**: call `await client.aio.models.embed_content(model="gemini-embedding-001", contents=texts, config=types.EmbedContentConfig(output_dimensionality=768, task_type="RETRIEVAL_DOCUMENT"))` for text-only indexing and `"RETRIEVAL_QUERY"` at query time (`google-genai>=2.34,<3` compatible for `google-adk==2.15.1` projects). Use `gemini-embedding-2` on standalone `google-genai>=3.3.0` services (or a separate ingestion worker) for multimodal text/image/audio/video/document corpora in a unified 3072-d space; L2-normalize vectors when reducing dimensions cleanly before storage ([Gemini embeddings](https://aistudio.google.com/docs/embeddings)).
+- **Match `task_type` & reduced dimensions**: call `await client.aio.models.embed_content(model="gemini-embedding-001", contents=texts, config=types.EmbedContentConfig(output_dimensionality=768, task_type="RETRIEVAL_DOCUMENT"))` for text-only indexing and `"RETRIEVAL_QUERY"` at query time (`google-genai>=2.34,<3` compatible for `google-adk==2.15.1` projects). Use `gemini-embedding-2` on standalone `google-genai>=3.3.0` services (or a separate ingestion worker) for multimodal text/image/audio/video/document corpora in a unified 3072-d space. L2-normalize vectors when reducing dimensions cleanly before storage ([Gemini embeddings](https://aistudio.google.com/docs/embeddings)).
 
 ## Documentation
 

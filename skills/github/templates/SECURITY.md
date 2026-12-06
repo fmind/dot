@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the [latest release](https://github.com/<owner>/<slug>/releases/latest) is supported. Fixes land on `main` and ship in the next release; older tags receive no backports.
+Only the [latest release](https://github.com/<owner>/<slug>/releases/latest) is supported. Fixes land on `main` and ship in the next release. Older tags receive no backports.
 
 ## Reporting a vulnerability
 

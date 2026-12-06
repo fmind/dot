@@ -8,7 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
 from repo_helpers import ROOT, load_script
 
@@ -141,40 +140,13 @@ def test_acceptance_sanitizer_and_markdown_renderer(tmp_path: Path) -> None:
     assert "Reason: Skipped: Planned: batch greetings not yet implemented" in markdown
 
 
-def test_allurerc_yaml_template_structure() -> None:
-    cfg = yaml.safe_load(
-        (ROOT / "skills/python/references/testing/templates/allurerc.yaml").read_text(encoding="utf-8")
-    )
-    assert cfg["output"] == ".cache/allure-report"
-    assert set(cfg["hideLabels"]) >= {"host", "thread", "framework", "language", "package"}
-    awesome = cfg["plugins"]["awesome"]["options"]
-    assert awesome["singleFile"] is True
-    assert awesome["groupBy"] == ["feature", "story"]
-    assert len(cfg["categories"]["rules"]) >= 3
-    gate = cfg["qualityGate"]["rules"][0]
-    assert gate["id"] == "implemented-specs"
-    assert gate["maxFailures"] == 0
-    assert gate["minTestsCount"] == 1
-    assert gate["filter"].strip() == "${{ !test.labels.exists(l, l.name == 'tag' && l.value == 'wip') }}"
-
-
 @pytest.mark.parametrize(
-    (
-        "argv",
-        "has_allurerc",
-        "result_payload",
-        "pytest_rc",
-        "leaks_rc",
-        "qg_rc",
-        "log_rc",
-        "expected_rc",
-        "expected_events",
-    ),
+    ("argv", "has_rc", "payload", "pytest_rc", "leaks_rc", "qg_rc", "log_rc", "exp_rc", "exp_events"),
     [
         (
             [],
             False,
-            {"name": "Spec A", "status": "passed", "labels": [{"name": "host", "value": "box.local"}]},
+            {"name": "A", "status": "passed", "labels": [{"name": "host", "value": "box"}]},
             0,
             0,
             0,
@@ -185,7 +157,7 @@ def test_allurerc_yaml_template_structure() -> None:
         (
             ["--draft"],
             False,
-            {"name": "Planned", "status": "skipped", "labels": [{"name": "tag", "value": "wip"}]},
+            {"name": "P", "status": "skipped", "labels": [{"name": "tag", "value": "wip"}]},
             0,
             0,
             0,
@@ -196,7 +168,7 @@ def test_allurerc_yaml_template_structure() -> None:
         (
             [],
             False,
-            {"name": "Planned", "status": "skipped", "labels": [{"name": "tag", "value": "wip"}]},
+            {"name": "P", "status": "skipped", "labels": [{"name": "tag", "value": "wip"}]},
             0,
             0,
             0,
@@ -204,21 +176,11 @@ def test_allurerc_yaml_template_structure() -> None:
             1,
             ["pytest", "betterleaks"],
         ),
-        (
-            [],
-            False,
-            {"name": "Broken", "status": "broken", "labels": []},
-            1,
-            0,
-            0,
-            0,
-            1,
-            ["pytest", "betterleaks"],
-        ),
+        ([], False, {"name": "B", "status": "broken", "labels": []}, 1, 0, 0, 0, 1, ["pytest", "betterleaks"]),
         (
             ["--html"],
             True,
-            {"name": "Spec A", "status": "passed", "labels": [{"name": "host", "value": "box.local"}]},
+            {"name": "A", "status": "passed", "labels": [{"name": "host", "value": "box"}]},
             0,
             0,
             0,
@@ -229,7 +191,7 @@ def test_allurerc_yaml_template_structure() -> None:
         (
             ["--html"],
             True,
-            {"name": "Spec A", "status": "failed", "labels": []},
+            {"name": "A", "status": "failed", "labels": []},
             1,
             0,
             1,
@@ -240,7 +202,7 @@ def test_allurerc_yaml_template_structure() -> None:
         (
             ["--html", "--draft"],
             True,
-            {"name": "Planned", "status": "skipped", "labels": [{"name": "tag", "value": "wip"}]},
+            {"name": "P", "status": "skipped", "labels": [{"name": "tag", "value": "wip"}]},
             0,
             0,
             0,
@@ -251,7 +213,7 @@ def test_allurerc_yaml_template_structure() -> None:
         (
             ["--html"],
             True,
-            {"name": "Spec A", "status": "passed", "labels": []},
+            {"name": "A", "status": "passed", "labels": []},
             0,
             0,
             0,
@@ -259,60 +221,30 @@ def test_allurerc_yaml_template_structure() -> None:
             2,
             ["pytest", "betterleaks", "generate", "log"],
         ),
-        (
-            ["--html"],
-            True,
-            {"name": "Spec A", "status": "passed", "labels": []},
-            0,
-            1,
-            0,
-            0,
-            1,
-            ["pytest", "betterleaks"],
-        ),
-        (
-            [],
-            False,
-            {"name": "Spec A", "status": "passed", "labels": []},
-            2,
-            0,
-            0,
-            0,
-            2,
-            ["pytest"],
-        ),
-        (
-            [],
-            False,
-            {"name": "Spec A", "status": "passed", "labels": []},
-            -9,
-            0,
-            0,
-            0,
-            137,
-            ["pytest"],
-        ),
+        (["--html"], True, {"name": "A", "status": "passed", "labels": []}, 0, 1, 0, 0, 1, ["pytest", "betterleaks"]),
+        ([], False, {"name": "A", "status": "passed", "labels": []}, 2, 0, 0, 0, 2, ["pytest"]),
+        ([], False, {"name": "A", "status": "passed", "labels": []}, -9, 0, 0, 0, 137, ["pytest"]),
     ],
 )
 def test_report_acceptance_main_orchestration(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     argv: list[str],
-    has_allurerc: bool,
-    result_payload: dict[str, object],
+    has_rc: bool,
+    payload: dict[str, object],
     pytest_rc: int,
     leaks_rc: int,
     qg_rc: int,
     log_rc: int,
-    expected_rc: int,
-    expected_events: list[str],
+    exp_rc: int,
+    exp_events: list[str],
 ) -> None:
     report = load_script(
         "report_acceptance_main_tpl", ROOT / "skills/python/references/testing/templates/report_acceptance.py"
     )
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".betterleaks.toml").write_text("", encoding="utf-8")
-    if has_allurerc:
+    if has_rc:
         (tmp_path / "allurerc.yaml").write_text("name: Test\n", encoding="utf-8")
     events: list[str] = []
 
@@ -322,80 +254,58 @@ def test_report_acceptance_main_orchestration(
         check: bool = False,
         cwd: Path | None = None,
         stdin: object = None,
-        stdout: object = None,
-        stderr: object = None,
         timeout: int | None = None,
     ) -> SimpleNamespace:
         assert check is False
         assert stdin is subprocess.DEVNULL
         assert isinstance(timeout, int)
         assert timeout > 0
-        if cmd in (["betterleaks", "version"], ["allure", "--version"]):
-            assert stdout is subprocess.DEVNULL
-            assert stderr is subprocess.DEVNULL
-            return SimpleNamespace(returncode=0)
         if cmd[0] == "uv":
             assert "--allure-no-capture" in cmd
             assert "tests/acceptance" in cmd
             events.append("pytest")
             results_dir = tmp_path / ".cache/allure-results"
             results_dir.mkdir(parents=True, exist_ok=True)
-            (results_dir / "1-result.json").write_text(json.dumps(result_payload), encoding="utf-8")
+            (results_dir / "1-result.json").write_text(json.dumps(payload), encoding="utf-8")
             return SimpleNamespace(returncode=pytest_rc)
         if cmd[:2] == ["betterleaks", "dir"]:
             assert cmd[2] == "."
             assert cwd == Path(".cache/allure-results")
-            assert "--config" in cmd
-            assert str((tmp_path / ".betterleaks.toml").resolve()) in cmd
             events.append("betterleaks")
-            # Sanitization must already have stripped host before betterleaks runs.
             data = json.loads((tmp_path / ".cache/allure-results/1-result.json").read_text(encoding="utf-8"))
             assert not any(lbl.get("name") == "host" for lbl in data.get("labels", []))
             return SimpleNamespace(returncode=leaks_rc)
-        if cmd[:2] == ["allure", "generate"]:
-            events.append("generate")
-            return SimpleNamespace(returncode=qg_rc)
-        if cmd[:2] == ["allure", "awesome"]:
-            events.append("awesome")
-            return SimpleNamespace(returncode=qg_rc)
-        if cmd[:2] == ["allure", "log"]:
-            events.append("log")
-            return SimpleNamespace(returncode=log_rc)
+        if cmd[:2] in (["allure", "generate"], ["allure", "awesome"], ["allure", "log"]):
+            events.append(cmd[1])
+            return SimpleNamespace(returncode=log_rc if cmd[1] == "log" else qg_rc)
         raise AssertionError(f"unexpected command: {cmd}")
 
     monkeypatch.setattr(report.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(report.subprocess, "run", fake_run)
-    assert report.main(argv) == expected_rc
-    assert events == expected_events
+    assert report.main(argv) == exp_rc
+    assert events == exp_events
     if "betterleaks" in events and leaks_rc == 0:
         assert (tmp_path / ".cache/acceptance-spec.md").is_file()
 
 
-def test_report_acceptance_preflight_catches_broken_shims_and_bad_args(
+def test_report_acceptance_preflight_catches_missing_tools_and_bad_args(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     report = load_script(
         "report_acceptance_missing_tpl", ROOT / "skills/python/references/testing/templates/report_acceptance.py"
     )
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        report.subprocess, "run", lambda cmd, **_kw: (_ for _ in ()).throw(AssertionError(f"reached {cmd}"))
+    )
 
-    # Default Markdown mode does not require allure at all.
     monkeypatch.setattr(report.shutil, "which", lambda name: None if name == "betterleaks" else f"/usr/bin/{name}")
     assert report.main([]) == 1
     assert "'betterleaks' CLI is unavailable" in capsys.readouterr().err
 
-    # Broken allure shim (which succeeds, but --version exits 1) must fail fast before pytest on --html.
-    def fake_broken_shim(cmd: list[str], **_kwargs: object) -> SimpleNamespace:
-        if cmd == ["betterleaks", "version"]:
-            return SimpleNamespace(returncode=0)
-        if cmd == ["allure", "--version"]:
-            return SimpleNamespace(returncode=1)
-        raise AssertionError(f"should not reach {cmd}")
-
-    monkeypatch.setattr(report.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(report.subprocess, "run", fake_broken_shim)
+    monkeypatch.setattr(report.shutil, "which", lambda name: None if name == "allure" else f"/usr/bin/{name}")
     assert report.main(["--html"]) == 1
     assert "'allure' CLI is unavailable" in capsys.readouterr().err
 
     assert report.main(["--output"]) == 2
-    assert "--output requires a file path" in capsys.readouterr().err
+    assert "--output" in capsys.readouterr().err

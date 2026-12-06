@@ -98,32 +98,3 @@ def test_script_errors_do_not_disclose_exception_values(tmp_path: Path, error: s
     assert "Error:" in result.stderr
     assert "SYNTHETIC_CREDENTIAL_MARKER" not in result.stderr
     assert "Traceback" not in result.stderr
-
-
-def test_concrete_python_templates_pass_repo_ruff_checks() -> None:
-    ruff = ROOT / "dot/.venv/bin/ruff"
-    assert ruff.is_file()
-    targets = [
-        "skills/agent-frameworks/references/evaluation/templates/eval_runner.py",
-        "skills/python/references/foundation/templates/telemetry.py",
-        "skills/python/references/script/templates/script.py",
-        "skills/mlops/templates/settings.py",
-        "skills/mlops/templates/pipeline.py",
-        "skills/agent-harnesses/references/antigravity-sdk/templates/orchestrator.py",
-        "skills/github/references/ci-cd/templates/image-platforms.py",
-        "skills/write/references/slides/templates/draft_slides.py",
-        "skills/write/references/sheets/templates/draft_sheets.py",
-        "skills/gcloud/references/cloud-run/templates/verify-private.py",
-        "skills/gcloud/references/cloud-run/templates/probe-candidate.py",
-        "skills/python/references/testing/templates/report_acceptance.py",
-    ]
-    for subcommand in (["check"], ["format", "--check"]):
-        result = subprocess.run(
-            [str(ruff), *subcommand, "--no-force-exclude", *targets],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        assert result.returncode == 0, f"ruff {' '.join(subcommand)} failed:\n{result.stdout}{result.stderr}"

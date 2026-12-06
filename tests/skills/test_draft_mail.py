@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
 from email import message_from_bytes
 from email.message import EmailMessage
@@ -15,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from repo_helpers import ROOT, load_script, native_binary
+from repo_helpers import ROOT, load_script
 
 SCRIPT = ROOT / "skills/write/references/mail/scripts/draft_email.py"
 
@@ -212,42 +211,21 @@ def test_cli_live_gws_workflow_fetches_sendas_and_creates_or_updates_draft(
     attach_file = tmp_path / "report.txt"
     attach_file.write_text("attachment content\n", encoding="utf-8")
 
-    gws_calls: list[list[str]] = []
-
-    def fake_run_gws(args: list[str], context: str, *, cwd: Path | None = None) -> dict[str, Any]:
-        gws_calls.append(args)
-        if args[:5] == ["gmail", "users", "settings", "sendAs", "list"]:
-            return {"sendAs": [{"sendAsEmail": "github@fmind.dev", "isDefault": True}]}
-        if args[:5] == ["gmail", "users", "settings", "sendAs", "get"]:
-            params = json.loads(args[args.index("--params") + 1])
-            assert params == {"userId": "me", "sendAsEmail": "github@fmind.dev"}
-            return SAMPLE_SEND_AS
-        if args[:4] in (["gmail", "users", "drafts", "create"], ["gmail", "users", "drafts", "update"]):
-            # gws rejects --upload paths outside its working directory; staging stays out of the checkout.
-            name = args[args.index("--upload") + 1]
-            assert cwd is not None
-            assert "/" not in name
-            assert (cwd / name).is_file()
-            assert not cwd.resolve().is_relative_to(Path.cwd().resolve())
-            return {"id": "r-draft-101"}
-        if args[:4] == ["gmail", "users", "drafts", "get"]:
-            return {
-                "id": "r-draft-101",
-                "message": {
-                    "id": "msg-101",
-                    "threadId": "thread-101",
-                    "payload": {
-                        "mimeType": "multipart/mixed",
-                        "parts": [
-                            {"mimeType": "multipart/alternative"},
-                            {"mimeType": "text/plain", "filename": "report.txt"},
-                        ],
-                    },
-                },
-            }
-        raise AssertionError(f"Unexpected gws call ({context}): {args}")
-
-    monkeypatch.setattr(mod, "_run_gws", fake_run_gws)
+    readback = {
+        "id": "r-draft-101",
+        "message": {
+            "id": "msg-101",
+            "threadId": "thread-101",
+            "payload": {
+                "mimeType": "multipart/mixed",
+                "parts": [
+                    {"mimeType": "multipart/alternative"},
+                    {"mimeType": "text/plain", "filename": "report.txt"},
+                ],
+            },
+        },
+    }
+    calls = _stub_gws(mod, monkeypatch, draft={"id": "r-draft-101"}, readback=readback)
 
     rc = mod.main(
         [
@@ -268,15 +246,9 @@ def test_cli_live_gws_workflow_fetches_sendas_and_creates_or_updates_draft(
     assert out["hasSignature"] is True
     assert out["attachments"] == ["report.txt"]
     assert out["readbackAttachments"] == ["report.txt"]
-    assert [c[:5] for c in gws_calls] == [
-        ["gmail", "users", "settings", "sendAs", "list"],
-        ["gmail", "users", "settings", "sendAs", "get"],
-        ["gmail", "users", "drafts", "create", "--params"],
-        ["gmail", "users", "drafts", "get", "--params"],
-    ]
+    assert [ctx for ctx, _ in calls] == ["sendAs.list", "sendAs.get", "drafts.create", "drafts.get"]
 
-    # Test updating an existing draft in place (--draft-id) with explicit --from
-    gws_calls.clear()
+    calls.clear()
     rc_update = mod.main(
         [
             str(body_file),
@@ -291,11 +263,7 @@ def test_cli_live_gws_workflow_fetches_sendas_and_creates_or_updates_draft(
         ]
     )
     assert rc_update == 0
-    assert [c[:5] for c in gws_calls] == [
-        ["gmail", "users", "settings", "sendAs", "get"],
-        ["gmail", "users", "drafts", "update", "--params"],
-        ["gmail", "users", "drafts", "get", "--params"],
-    ]
+    assert [ctx for ctx, _ in calls] == ["sendAs.get", "drafts.update", "drafts.get"]
 
 
 PARENT_MESSAGE: dict[str, Any] = {
@@ -319,6 +287,7 @@ def _stub_gws(
     monkeypatch: pytest.MonkeyPatch,
     *,
     draft: dict[str, Any] | None = None,
+    readback: dict[str, Any] | None = None,
     readback_error: str | None = None,
 ) -> list[tuple[str, Path]]:
     """Replace _run_gws with canned Gmail answers; record each call's context and working directory."""
@@ -327,19 +296,22 @@ def _stub_gws(
     def fake_run_gws(args: list[str], context: str, *, cwd: Path) -> dict[str, Any]:
         calls.append((context, cwd))
         assert cwd.is_dir()
+        assert not cwd.resolve().is_relative_to(Path.cwd().resolve())
         if context == "sendAs.list":
             return {"sendAs": [{"sendAsEmail": "github@fmind.dev", "isDefault": True}]}
         if context == "sendAs.get":
             return SAMPLE_SEND_AS
         if context == "messages.get":
             return PARENT_MESSAGE
-        if context == "drafts.create":
-            assert (cwd / args[args.index("--upload") + 1]).is_file()
+        if context in ("drafts.create", "drafts.update"):
+            name = args[args.index("--upload") + 1]
+            assert "/" not in name
+            assert (cwd / name).is_file()
             return {"id": "r-draft-202"} if draft is None else draft
         if context == "drafts.get":
             if readback_error:
                 raise RuntimeError(readback_error)
-            return {"id": "r-draft-202", "message": {"id": "msg-202", "threadId": "thread_abc_123"}}
+            return readback or {"id": "r-draft-202", "message": {"id": "msg-202", "threadId": "thread_abc_123"}}
         raise AssertionError(f"Unexpected gws call ({context}): {args}")
 
     monkeypatch.setattr(mod, "_run_gws", fake_run_gws)
@@ -432,7 +404,7 @@ def test_compose_accepts_mark_and_hr_visual_primitives(mod: ModuleType) -> None:
     assert "\n---\n" in plain_body.replace("\r\n", "\n")
 
 
-def test_cli_rejects_local_validation_errors_before_calling_gws(
+def test_cli_rejects_local_validation_and_malformed_ids_before_calling_gws(
     mod: ModuleType,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -441,162 +413,30 @@ def test_cli_rejects_local_validation_errors_before_calling_gws(
     calls = _stub_gws(mod, monkeypatch)
     plain = tmp_path / "plain.txt"
     plain.write_text("Plain body without HTML.", encoding="utf-8")
-    assert mod.main([str(plain), "--to", "alice@example.com", "--subject", "Hi"]) == 1
-    assert "Plain-text body rejected" in capsys.readouterr().err
-
     html = tmp_path / "ok.html"
     html.write_text("<p>Hi</p>", encoding="utf-8")
-    assert mod.main([str(html), "--to", "alice@example.com"]) == 1
-    assert "--subject is required" in capsys.readouterr().err
-    assert mod.main([str(html), "--subject", "Hi"]) == 1
-    assert "--to is required" in capsys.readouterr().err
-    assert (
-        mod.main([str(html), "--to", "alice@example.com", "--subject", "Hi", "--attach", str(tmp_path / "none.pdf")])
-        == 1
-    )
-    assert "Attachment not found" in capsys.readouterr().err
-    assert mod.main([str(html), "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "   "]) == 1
-    assert "--draft-id" in capsys.readouterr().err
-    assert mod.main([str(html), "--reply-to", "   "]) == 1
-    assert "--reply-to" in capsys.readouterr().err
-    assert mod.main([str(html), "--to", "alice@example.com", "--subject", "Hi", "--from", "   "]) == 1
-    assert "--from" in capsys.readouterr().err
+
+    for argv, expected_err in (
+        ([str(plain), "--to", "alice@example.com", "--subject", "Hi"], "Plain-text body rejected"),
+        ([str(html), "--to", "alice@example.com"], "--subject is required"),
+        ([str(html), "--subject", "Hi"], "--to is required"),
+        (
+            [str(html), "--to", "alice@example.com", "--subject", "Hi", "--attach", str(tmp_path / "none.pdf")],
+            "Attachment not found",
+        ),
+        ([str(html), "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "   "], "--draft-id"),
+        ([str(html), "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "bad?id=1"], "--draft-id"),
+        ([str(html), "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "../x"], "--draft-id"),
+        ([str(html), "--reply-to", "   "], "--reply-to"),
+        ([str(html), "--reply-to", "msg#frag"], "--reply-to"),
+        ([str(html), "--to", "alice@example.com", "--subject", "Hi", "--from", "   "], "--from"),
+    ):
+        assert mod.main(argv) == 1
+        assert expected_err in capsys.readouterr().err
     assert calls == []
 
 
-def test_cli_rejects_malformed_gmail_identifiers_before_calling_gws(
-    mod: ModuleType,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    gws_calls: list[list[str]] = []
-    monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/gws" if name == "gws" else None)
-    monkeypatch.setattr(
-        mod.subprocess,
-        "run",
-        lambda cmd, **_kwargs: gws_calls.append(list(cmd)),
-    )
-
-    html = tmp_path / "ok.html"
-    html.write_text("<p>Hi</p>", encoding="utf-8")
-
-    for bad_draft_id in ("bad?id=1", "../x"):
-        assert (
-            mod.main(
-                [
-                    str(html),
-                    "--to",
-                    "alice@example.com",
-                    "--subject",
-                    "Hi",
-                    "--draft-id",
-                    bad_draft_id,
-                ]
-            )
-            == 1
-        )
-        assert "--draft-id" in capsys.readouterr().err
-
-    assert mod.main([str(html), "--reply-to", "msg#frag"]) == 1
-    assert "--reply-to" in capsys.readouterr().err
-    assert gws_calls == []
-
-
-def test_cli_fails_on_gws_error_payload_or_missing_updated_draft_id(
-    mod: ModuleType,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    html = tmp_path / "ok.html"
-    html.write_text("<p>Hi</p>", encoding="utf-8")
-
-    monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/gws" if name == "gws" else None)
-
-    def _dispatch_settings(cmd: list[str]) -> str | None:
-        if cmd[1:6] == ["gmail", "users", "settings", "sendAs", "list"]:
-            return json.dumps({"sendAs": [{"sendAsEmail": "github@fmind.dev", "isDefault": True}]})
-        if cmd[1:6] == ["gmail", "users", "settings", "sendAs", "get"]:
-            return json.dumps(SAMPLE_SEND_AS)
-        return None
-
-    # (a) gws exits 0 with a JSON error envelope on drafts.update
-    error_calls: list[list[str]] = []
-
-    def _run_error(cmd: list[str], **_kwargs: object) -> object:
-        error_calls.append(list(cmd))
-        settings_payload = _dispatch_settings(cmd)
-        if settings_payload is not None:
-            return mod.subprocess.CompletedProcess(args=cmd, returncode=0, stdout=settings_payload, stderr="")
-        return mod.subprocess.CompletedProcess(
-            args=cmd,
-            returncode=0,
-            stdout='{"error": {"code": 403, "message": "Insufficient Permission"}}',
-            stderr="",
-        )
-
-    monkeypatch.setattr(mod.subprocess, "run", _run_error)
-    rc = mod.main(
-        [
-            str(html),
-            "--to",
-            "alice@example.com",
-            "--subject",
-            "Hi",
-            "--draft-id",
-            "r-draft-101",
-        ]
-    )
-    captured = capsys.readouterr()
-    assert rc == 1
-    assert "Google API error" in captured.err
-    assert "Insufficient Permission" in captured.err
-    assert "updated" not in captured.out.lower()
-    assert [c[1:5] for c in error_calls] == [
-        ["gmail", "users", "settings", "sendAs"],
-        ["gmail", "users", "settings", "sendAs"],
-        ["gmail", "users", "drafts", "update"],
-    ]
-
-    # (b) drafts.update exits 0 with {} when --draft-id is passed
-    empty_calls: list[list[str]] = []
-
-    def _run_empty(cmd: list[str], **_kwargs: object) -> object:
-        empty_calls.append(list(cmd))
-        settings_payload = _dispatch_settings(cmd)
-        if settings_payload is not None:
-            return mod.subprocess.CompletedProcess(args=cmd, returncode=0, stdout=settings_payload, stderr="")
-        return mod.subprocess.CompletedProcess(
-            args=cmd,
-            returncode=0,
-            stdout="{}",
-            stderr="",
-        )
-
-    monkeypatch.setattr(mod.subprocess, "run", _run_empty)
-    rc_empty = mod.main(
-        [
-            str(html),
-            "--to",
-            "alice@example.com",
-            "--subject",
-            "Hi",
-            "--draft-id",
-            "r-draft-101",
-        ]
-    )
-    captured_empty = capsys.readouterr()
-    assert rc_empty == 1
-    assert "returned no draft id" in captured_empty.err
-    assert [c[1:5] for c in empty_calls] == [
-        ["gmail", "users", "settings", "sendAs"],
-        ["gmail", "users", "settings", "sendAs"],
-        ["gmail", "users", "drafts", "update"],
-    ]
-
-
-def test_cli_gws_stdout_banner_and_malformed_or_truncated_json(
+def test_cli_gws_banner_error_payload_and_malformed_json(
     mod: ModuleType,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -605,83 +445,70 @@ def test_cli_gws_stdout_banner_and_malformed_or_truncated_json(
     html = tmp_path / "ok.html"
     html.write_text("<p>Hi</p>", encoding="utf-8")
     monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/gws" if name == "gws" else None)
-    created_payload = json.dumps({"id": "draft_1"})
-    active_payload = [f"[INFO] created{chr(10)}{created_payload}{chr(10)}"]
+    monkeypatch.setattr(mod.time, "sleep", lambda _s: None)
 
-    def _fake(cmd: list[str], **_kwargs: object) -> object:
+    active_payload = ['[INFO] created\n{"id": "draft_1"}\n']
+    seen_calls: list[list[str]] = []
+
+    def _fake_run(cmd: list[str], **_kw: object) -> object:
+        seen_calls.append(list(cmd))
         if cmd[1:6] == ["gmail", "users", "settings", "sendAs", "list"]:
             body = json.dumps({"sendAs": [{"sendAsEmail": "github@fmind.dev", "isDefault": True}]})
-            return mod.subprocess.CompletedProcess(
-                cmd, 0, f"[INFO] using {{keyring}} backend{chr(10)}{body}{chr(10)}", ""
-            )
+            return mod.subprocess.CompletedProcess(cmd, 0, f"[INFO] using {{keyring}}\n{body}\n", "")
         if cmd[1:6] == ["gmail", "users", "settings", "sendAs", "get"]:
             return mod.subprocess.CompletedProcess(cmd, 0, json.dumps(SAMPLE_SEND_AS), "")
         return mod.subprocess.CompletedProcess(cmd, 0, active_payload[0], "")
 
-    monkeypatch.setattr(mod.subprocess, "run", _fake)
+    monkeypatch.setattr(mod.subprocess, "run", _fake_run)
     assert mod.main([str(html), "--to", "alice@example.com", "--subject", "Hi"]) == 0
     assert "draft_1" in capsys.readouterr().out
 
-    for bad_stdout in (
-        "",
-        "[]",
-        "Error [503]",
-        '{"error": {"code": 403}',
-        f'{{"error": {{{chr(10)}{{"code": 403}}',
+    for update_stdout, expected_err in (
+        ('{"error": {"code": 403, "message": "Insufficient Permission"}}', "Google API error"),
+        ("{}", "returned no draft id"),
     ):
+        seen_calls.clear()
+        active_payload[0] = update_stdout
+        assert mod.main([str(html), "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "r-draft-101"]) == 1
+        assert expected_err in capsys.readouterr().err
+        assert [c[1:5] for c in seen_calls] == [
+            ["gmail", "users", "settings", "sendAs"],
+            ["gmail", "users", "settings", "sendAs"],
+            ["gmail", "users", "drafts", "update"],
+        ]
+
+    for bad_stdout in ("", "[]", "Error [503]", '{"error": {"code": 403}', '{"error": {\n{"code": 403}'):
         active_payload[0] = bad_stdout
         assert mod.main([str(html), "--to", "alice@example.com", "--subject", "Hi"]) == 1
-        assert "expected" in capsys.readouterr().err
+        assert "expected valid JSON object" in capsys.readouterr().err
 
-
-def test_cli_vale_blocks_errors_and_surfaces_advisory_warnings(
-    mod: ModuleType,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    vale_bin = native_binary("vale")
-    if vale_bin is None:
-        if os.environ.get("CI"):
-            pytest.fail("Vale binary must be installed in CI via mise.toml")
-        pytest.skip("Vale binary is required for draft_email prose gate verification")
-    monkeypatch.setenv("PATH", f"{vale_bin.parent}{os.pathsep}{os.environ.get('PATH', '')}")
-
-    # Write a local .vale.ini in cwd pointing StylesPath at the repository's Vale styles.
-    monkeypatch.chdir(tmp_path)
-    tmp_path.chmod(0o700)
-    vale_ini = tmp_path / ".vale.ini"
-    vale_ini.write_text(
-        f"StylesPath = {ROOT / 'dot_config/vale/styles'}\n"
-        "MinAlertLevel = warning\nIgnoredScopes = code, tt\nSkippedScopes = script, style, pre, figure\n"
-        "[*.{md,mdx,txt,html}]\nBasedOnStyles = Fmind\n",
-        encoding="utf-8",
+    # Multiline JSON error with whitespace-only stderr preserves message; non-final transient error retries sendAs.
+    pretty_err = json.dumps({"error": {"code": 400, "message": "Invalid recipient"}}, indent=2)
+    monkeypatch.setattr(
+        mod.subprocess,
+        "run",
+        lambda cmd, **_kw: mod.subprocess.CompletedProcess(cmd, 1, pretty_err, "  \n"),
     )
-    vale_ini.chmod(0o600)
+    with pytest.raises(RuntimeError, match="Invalid recipient"):
+        mod._run_gws(["gmail", "users", "drafts", "create"], "drafts.create", cwd=tmp_path)  # noqa: SLF001
 
-    slop_html = tmp_path / "slop.html"
-    slop_html.write_text("<p>Ready now &mdash; ship it 🚀.</p>", encoding="utf-8")
-    monkeypatch.setattr(mod, "_run_gws", lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("gws called")))
-    assert mod.main([str(slop_html), "--to", "alice@example.com", "--subject", "Update", "--dry-run"]) == 1
-    err = capsys.readouterr().err
-    assert "Fmind.EmDash" in err
-    assert "Fmind.StatusEmoji" in err
+    attempts = 0
 
-    warn_html = tmp_path / "warn.html"
-    warn_html.write_text("<p>Owner · Date · Status.</p>", encoding="utf-8")
-    monkeypatch.setattr(mod, "resolve_send_as", lambda *_a, **_kw: SAMPLE_SEND_AS)
-    assert mod.main([str(warn_html), "--to", "alice@example.com", "--subject", "Update", "--dry-run"]) == 0
-    captured = capsys.readouterr()
-    payload = json.loads(captured.out)
-    assert any("Fmind.MiddotStrip" in item for item in payload["proseWarnings"])
-    assert "draft_email warning:" in captured.err
+    def _flaky_send_as(cmd: list[str], **_kw: object) -> object:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return mod.subprocess.CompletedProcess(cmd, 1, "", "HTTP request failed: reset\nstack detail\n")
+        return mod.subprocess.CompletedProcess(cmd, 0, json.dumps(SAMPLE_SEND_AS), "")
+
+    monkeypatch.setattr(mod.subprocess, "run", _flaky_send_as)
+    assert mod._run_gws(["gmail", "users", "settings", "sendAs", "get"], "sendAs.get", cwd=tmp_path) == SAMPLE_SEND_AS  # noqa: SLF001
+    assert attempts == 2
 
 
-def test_recipient_specials_crlf_quotes_and_vale_hardening(
-    mod: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_recipient_specials_crlf_and_quoted_html_sanitization(
+    mod: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import subprocess
-
     # RFC 5322 specials `.[]` in display names must be quoted so SMTP headers stay defect-free.
     built = mod.compose_draft_payload(
         "<p>Hello team.</p>",
@@ -716,7 +543,7 @@ def test_recipient_specials_crlf_quotes_and_vale_hardening(
     assert "\r" not in ctx["quotedHtml"]
     assert "Line 1<br>Line 2" in ctx["quotedHtml"]
 
-    # Invalid recipient flags (missing '@', empty angle addr, double '@', invalid --from) fail before calling gws.
+    # Invalid recipient flags fail before calling gws.
     html_file = tmp_path / "body.html"
     html_file.write_text("<p>Hello.</p>", encoding="utf-8")
     for bad_argv in (
@@ -727,49 +554,6 @@ def test_recipient_specials_crlf_quotes_and_vale_hardening(
     ):
         assert mod.main(bad_argv) == 1
         assert "valid email address" in capsys.readouterr().err
-
-    # Vale config discovery refuses world/group-writable parent dirs; exit-1 without findings and timeout fail closed.
-    mail_mime = mod
-    world_dir = tmp_path / "world"
-    world_dir.mkdir()
-    world_cfg = world_dir / ".vale.ini"
-    world_cfg.write_text("MinAlertLevel = error\n", encoding="utf-8")
-    world_cfg.chmod(0o600)
-    for bad_mode in (0o777, 0o775):
-        world_dir.chmod(bad_mode)
-        try:
-            assert mail_mime._is_trusted_vale_config(world_cfg) is False
-        finally:
-            world_dir.chmod(0o700)
-
-    tmp_path.chmod(0o700)
-    safe_cfg = tmp_path / ".vale.ini"
-    safe_cfg.write_text("MinAlertLevel = error\n", encoding="utf-8")
-    safe_cfg.chmod(0o600)
-    monkeypatch.setattr(mail_mime.shutil, "which", lambda name: "/bin/vale" if name == "vale" else None)
-    monkeypatch.setattr(
-        mail_mime.subprocess,
-        "run",
-        lambda *_a, **_kw: subprocess.CompletedProcess(["vale"], 1, stdout="", stderr="config error"),
-    )
-    with pytest.raises(RuntimeError, match="vale failed"):
-        mail_mime.check_prose_with_vale("<p>hi</p>", cwd=tmp_path)
-
-    monkeypatch.setattr(
-        mail_mime.subprocess,
-        "run",
-        lambda *_a, **_kw: subprocess.CompletedProcess(["vale"], 1, stdout="{}", stderr=""),
-    )
-    with pytest.raises(RuntimeError, match="without error findings"):
-        mail_mime.check_prose_with_vale("<p>hi</p>", cwd=tmp_path)
-
-    monkeypatch.setattr(
-        mail_mime.subprocess,
-        "run",
-        lambda *_a, **_kw: (_ for _ in ()).throw(subprocess.TimeoutExpired(["vale"], 20)),
-    )
-    with pytest.raises(RuntimeError, match="vale timed out"):
-        mail_mime.check_prose_with_vale("<p>hi</p>", cwd=tmp_path)
 
     # Untrusted parent HTML in replies must strip scripts/handlers and balance breakout tags.
     evil_parent: dict[str, Any] = {

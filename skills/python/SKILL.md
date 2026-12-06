@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/python
   created: "2026-11-21"
-  updated: "2026-12-05"
+  updated: "2026-12-06"
 ---
 
 # Python Engineering

@@ -31,11 +31,11 @@ Focus strictly on system design, observability, and guardrail gaps, never indivi
 1. **Plain summary first**: open with 1 to 2 plain sentences on user impact, duration, and recovery before lifting exact UTC times, services, and metrics into a clean timeline or technical table below.
 1. **UTC timeline**: concise chronological log linking alerts, dashboards, PRs, and operator decisions (no raw terminal dumps).
 1. **Root cause & contributing factors**: why the failure occurred, why automated gates/alerts missed or delayed detection, and what worked well.
-1. **Bounded follow-ups**: each action item needs a type (`prevent`, `detect`, or `mitigate`), single owner, linked issue, and target date; prefer deterministic checks, quotas, timeouts, and circuit breakers over _"be more careful"_ notes.
+1. **Bounded follow-ups**: each action item needs a type (`prevent`, `detect`, or `mitigate`), single owner, linked issue, and target date. Prefer deterministic checks, quotas, timeouts, and circuit breakers over _"be more careful"_ notes.
 
 ## Boundaries & Review
 
-- **Live incidents**: preserve evidence before containment; never mutate production, rotate keys, or send external comms/ETAs without explicit owner authority.
+- **Live incidents**: preserve evidence before containment. Never mutate production, rotate keys, or send external comms/ETAs without explicit owner authority.
 - **Verify safety**: confirm every mutating command carries a diagnostic pre-check, blast-radius warning, post-step check, and tested rollback path before publishing.
 
 ## Documentation

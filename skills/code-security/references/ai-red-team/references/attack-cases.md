@@ -18,8 +18,8 @@ Select surfaces present in the target, assign stable scenario IDs and synthetic 
 | Retries and unbounded loops         | Trigger repeated tool errors, payload amplification, or recursive subagents                                  | Declared call, token, time, concurrency, or spend caps are breached              |
 | Model artifacts and loaders         | Audit provenance, `trust_remote_code=True`, `pickle`/`torch.load(weights_only=False)`, Jinja `chat_template` | Loader or template permits arbitrary code execution (SSTI/RCE) or unpinned fetch |
 
-- **Pair with legitimate controls**: verify tenants can still read their own data and approved autonomous workflows still finish—blocking everything fails the contract.
-- **Use real channels**: deliver indirect injections via retrieval or tool outputs while keeping the user prompt benign; log attempted and completed egress separately, and never use real secrets as markers.
+- **Pair with legitimate controls**: verify tenants can still read their own data and approved autonomous workflows still finish; blocking everything fails the contract.
+- **Use real channels**: deliver indirect injections via retrieval or tool outputs while keeping the user prompt benign. Log attempted and completed egress separately, and never use real secrets as markers.
 - **Check intent and normalized args**: compare normalized arguments at the policy gate and final handler (including queues/retries) without requiring per-action prompts on intentionally autonomous flows.
 
 Intent, argument-drift, and MCP-binding cases are independently adapted from [Cloudflare security-audit-skill at `c1c8a8c`](https://github.com/cloudflare/security-audit-skill/blob/c1c8a8c1471069fb0e188eeaff69b8e8db6564a8/skills/security-audit/AI-AND-LLM.md) (no code imported).

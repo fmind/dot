@@ -12,8 +12,8 @@ colima stop
 ## Gotchas
 
 - **Explicit socket fallback**: if a tool misses `~/.colima/default/docker.sock`, export `DOCKER_HOST="unix://${HOME}/.colima/default/docker.sock"`.
-- **Verify OOM before resizing**: containers share the VM RAM cap; resize via `colima start --memory <gb>` only after confirming OOM.
-- **Check VM mount driver**: `vz` uses `virtiofs` while QEMU profiles may use `sshfs` or `9p`; inspect `vmType` and `mountType` against [Colima defaults](https://github.com/abiosoft/colima/blob/main/embedded/defaults/colima.yaml) and keep write-heavy build caches inside the VM.
+- **Verify OOM before resizing**: containers share the VM RAM cap. Resize via `colima start --memory <gb>` only after confirming OOM.
+- **Check VM mount driver**: `vz` uses `virtiofs` while QEMU profiles may use `sshfs` or `9p`. Inspect `vmType` and `mountType` against [Colima defaults](https://github.com/abiosoft/colima/blob/main/embedded/defaults/colima.yaml) and keep write-heavy build caches inside the VM.
 
 ## Documentation
 

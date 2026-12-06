@@ -5,7 +5,7 @@ description: "Configure local Lefthook Git hooks via mise tasks."
 
 # Lefthook
 
-Thin Git hooks delegating every check to `mise run <task>` so local hooks and CI never drift; Lefthook owns _when_, [mise](../../mise/SKILL.md) owns _what_.
+Thin Git hooks delegating every check to `mise run <task>` so local hooks and CI never drift. Lefthook owns _when_, and [mise](../../mise/SKILL.md) owns _what_.
 
 ## Workflow
 
@@ -18,7 +18,7 @@ Thin Git hooks delegating every check to `mise run <task>` so local hooks and CI
 - **pre-commit** (fast, staged-focused): format `{staged_files}` (`stage_fixed: true`), run `check:leaks:staged`, plus fast language lint/type checks scoped by `glob` (e.g., `check:lint` and `check:types` on Python files).
 - **pre-push** (parallel): full `check` (`check:local` + `check:network`) plus `test` (or `build:docs` on standalone doc sites).
 - **post-commit** (optional): rebuild/reinstall local CLI packages when build inputs changed (non-blocking).
-- **Delegate only**: every job runs `mise run <task>` with descriptive `name` (`format Python`, `check`, `test`); formatters accept `{staged_files}` via [argument forwarding](../../mise/references/task-conventions.md#conventions) while `check` and `test` inspect the full tree.
+- **Delegate only, zero inline scripts**: keep every job's `run:` to one simple command (`mise run <task>` or a direct formatter on `{staged_files}`) with a descriptive `name` (`format Python`, `check`, `test`). Never embed multi-line shell blocks, loops, or conditionals in `lefthook.yml`. Formatters accept `{staged_files}` via [argument forwarding](../../mise/references/task-conventions.md#conventions) while `check` and `test` inspect the full tree.
 
 ## Gotchas
 

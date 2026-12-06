@@ -1,26 +1,26 @@
 ---
 name: agent-frameworks
-description: "AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, LangGraph, RAG, prompts, LangExtract, Decision, A2A, ACP."
+description: "AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, LangGraph, RAG, prompts, LangExtract, A2A, ACP."
 license: MIT
 metadata:
   kind: collection
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/agent-frameworks
   created: "2026-09-16"
-  updated: "2026-12-04"
+  updated: "2026-12-06"
 ---
 
 # Agent Frameworks & Model Providers
 
-Default to **GCP Agent Platform with ADC**, explicit project, `global`, latest GA model + high thinking ([request-contracts](references/request-contracts.md)). Never auto-fallback to ambient keys; selecting a framework never authorizes provider calls, traces, or deploys.
+Default to **GCP Agent Platform with ADC**, explicit project, `global`, latest GA model + high thinking ([request-contracts](references/request-contracts.md)). Never auto-fallback to ambient keys. Selecting a framework never authorizes provider calls, traces, or deploys.
 
 ## Workflow
 
 1. **Pick the simplest tier**:
-   - **Direct SDK** (`google-genai`): single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC; `google-genai` 3.x + pure `httpx2`).
+   - **Direct SDK** (`google-genai`): single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC with `google-genai` 3.x + pure `httpx2`).
    - **Google ADK** (`google-adk>=2.15.1`): primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` strictly opt-in for enterprise scaffolds).
-   - **LangGraph** (`langgraph>=1.2.24`, opt-in `langchain`): secondary tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs (`pydantic-ai-slim[<provider>]` is a lean typed non-Google option without checkpoints; skip fat `pydantic-ai`).
-1. **Install & verify**: add SDKs with `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>`; scope keys via secret manager or `with-secret`, follow [request-contracts](references/request-contracts.md), and load `system-prompts`, `evaluation`, or `rag-and-vectors` as needed.
+   - **LangGraph** (`langgraph>=1.2.24`, opt-in `langchain`): secondary tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs. Use `pydantic-ai-slim[<provider>]` as a lean typed non-Google option without checkpoints, and skip fat `pydantic-ai`.
+1. **Install & verify**: add SDKs with `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>`. Scope keys via secret manager or `with-secret`, follow [request-contracts](references/request-contracts.md), and load `system-prompts`, `evaluation`, or `rag-and-vectors` as needed.
 
 ## Task guides
 
@@ -30,7 +30,6 @@ Default to **GCP Agent Platform with ADC**, explicit project, `global`, latest G
 - [acp](references/acp.md): ACP editor-agent sessions, capability negotiation, streaming, and permission handling.
 - [agents-cli](references/agents-cli/GUIDE.md): Scaffold, test, eval, and deploy enterprise ADK agents with agents-cli.
 - [anthropic-sdk](references/anthropic-sdk.md): Async Claude calls via Vertex ADC or API key, caching, and parsed outputs.
-- [decision](references/decision.md): Run fast calibrated yes/no, choice, and rubric decisions via Gemini Decision 1 (~/.local/bin/decision).
 - [evaluation](references/evaluation/GUIDE.md): Evaluate prompts, retrieval, and agents with graded multi-trial runs.
 - [google-adk](references/google-adk.md): Build Google ADK agents, workflows, tools, and sessions.
 - [google-genai](references/google-genai.md): Call Gemini on GCP Agent Platform (ADC) or Gemini Developer API with google-genai.

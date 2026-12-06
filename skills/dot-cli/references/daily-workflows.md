@@ -1,6 +1,6 @@
 ---
 name: daily-workflows
-description: "Run workstation doctor, repo audit/privacy/status/pull, folder trust, and completions."
+description: "Run workstation doctor, repo audit/privacy/status/pull, config sync, folder trust, and completions."
 ---
 
 # Daily Workflows
@@ -26,7 +26,7 @@ In `fmind/dot`, `mise run doctor` chains `dot doctor`, `chezmoi doctor`, and `mi
 ## Repositories
 
 ```bash
-dot audit ~/fmind --metrics            # audit agent-layer smells, complexity metrics, duplicates, and governance drift
+dot audit ~/fmind                      # audit agent-layer duplicates, workflow sprawl, and governance drift
 dot audit . --profile generic          # run repo-agnostic profile without fmind/* governance rules
 dot status . --needs-attention
 dot status --fetch --json              # fetch-only ref refresh before counting
@@ -36,12 +36,13 @@ dot pull .                             # authorized: fast-forward clean repo
 ```
 
 - **Path targeting**: explicit paths bypass workspace discovery (`dot audit` also expands a workspace parent folder into its child Git repos).
-- **`dot audit [PATH...]`**: advisory-first repo hygiene and complexity-smell compass configured via `audit:` in `~/.config/dot.yaml` (`--profile fmind|generic` overrides per run; `--metrics` shows hotspots; `--json` emits `dot.audit/v2`).
+- **`dot audit [PATH...]`**: advisory-first repo hygiene compass configured via `audit.profile` in `~/.config/dot.yaml`. `--profile fmind|generic` overrides per run, and `--json` emits `dot.audit/v3`.
   - _Hard fails (`--check`)_: broken UTF-8/TOML, duplicate skills/subagents, and `host-dup` (`warn` in `generic`).
-  - _Advisory smells (`warn`, tunable via `ignore`/`warn`/`fail`)_: oversized `AGENTS.md` (`> 1,000`t), skill docs (`> 1,500`t), supagents (`> 1,500`t), dense bullets (`> 95`w), owned source files (`> 600` LOC, excluding standalone skill scripts), workflow sprawl (`> 3`), `cliff.toml` emojis, `mise.lock` drift, and `fmind/*` community boilerplate.
-- **`dot status`**: inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS); inspection failures set `complete: false` and exit `1`.
-- **`dot privacy [PATH...]`**: scans working files (or staged index blobs and pending Git identity with `--staged`), paths/symlink targets, and Git commit identities/messages against allowed public domains (`fmind.dev`, `fmind.ai`, `github.com`, RFC 2606) plus dynamic workstation/client tokens from untracked `~/.config/dot.yaml`, `~/.config/dot.*.yaml`, and `~/.config/git/config.*` (`--json` emits `dot.privacy/v1`; `-q` suppresses clean targets). Keep `dot privacy` workstation-local; other repositories must not depend on `dot`.
+  - _Advisory smells (`warn`)_: oversized `AGENTS.md` (`> 1,000`t), workflow sprawl (`> 3`), `cliff.toml` emojis, `mise.lock` drift, and `fmind/*` community boilerplate.
+- **`dot status`**: inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS). Inspection failures set `complete: false` and exit `1`.
+- **`dot privacy [PATH...]`**: scans working files (or staged index blobs and pending Git identity with `--staged`), paths/symlink targets, and Git commit identities/messages against allowed public domains (`fmind.dev`, `fmind.ai`, `github.com`, RFC 2606) plus dynamic workstation/client tokens from untracked `~/.config/dot.yaml`, `~/.config/dot.*.yaml`, and `~/.config/git/config.*`. `--json` emits `dot.privacy/v1`, and `-q` suppresses clean targets. Keep `dot privacy` workstation-local. Other repositories must not depend on `dot`.
 - **`dot pull`**: skips dirty repos and branches without an upstream, fast-forwards only (never merging or rebasing), disables credential prompts, and exits `1` on any fetch failure or diverged branch.
+- **`dot sync`**: merges declarative JSON/JSONC specs from `configs/` into host-shared config files (run by `chezmoi apply`). `--diff` previews unified diffs, `--check` exits `1` on drift, and `--json` emits `dot.sync/v1`.
 
 ## Folder trust
 
@@ -51,8 +52,8 @@ dot trust all ~/.local/share/chezmoi    # authorized: allowlisted workspace repo
 ```
 
 - **Antigravity, Copilot & Pi trust + Remote Control**: `dot trust [PATH...]` additively trusts repo roots (refusing `$HOME` and ancestors) in installed Antigravity (`~/.gemini/antigravity-cli/settings.json`), Copilot (`~/.copilot/config.json`), and Pi (`~/.pi/agent/trust.json`, `0600`) states, and registers trusted Git repositories matching `trust.agy_projects` in Remote Control as `local-<slug>`.
-- **Allowlisted `all` mode**: trusts direct Git repos under `pull.directories` whose `github.com` origin matches `trust.github_owners` (default `fmind`; explicit `dot trust PATH` trusts any folder or repo). Mise trust stays separate (`mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`).
+- **Allowlisted `all` mode**: trusts direct Git repos under `pull.directories` whose `github.com` origin matches `trust.github_owners` (default `fmind`). Explicit `dot trust PATH` trusts any folder or repo. Mise trust stays separate (`mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`).
 
 ## Fish completions
 
-`mise run completions` (`uv run --locked --directory dot python -m dot_tasks.completions`; `--check` uses temp dirs) refreshes Fish completions, replacing regular `*.fish` files in `~/.config/fish/completions` while keeping symlinks ([dot-development](https://github.com/fmind/dot/blob/main/.agents/skills/dot-development/SKILL.md)).
+`mise run completions` (`uv run --locked --directory dot python -m dot_tasks.completions`) refreshes Fish completions, replacing regular `*.fish` files in `~/.config/fish/completions` while keeping symlinks ([dot-development](https://github.com/fmind/dot/blob/main/.agents/skills/dot-development/SKILL.md)). `--check` uses temp dirs.

@@ -5,13 +5,13 @@ description: "Prepare, publish when requested, or verify versioned releases."
 
 # Release
 
-Prepare, publish, or verify versioned releases using Conventional Commits, `git-cliff`, signed tags, and GitHub release attestations; prefer the repository's own release task when present.
+Prepare, publish, or verify versioned releases using Conventional Commits, `git-cliff`, signed tags, and GitHub release attestations. Prefer the repository's own release task when present.
 
 ## Workflow
 
-1. **Select mode**: preparation, authorized publication, or read-only verification; record repo, candidate SHA, target version, and release owner (CLI vs CI workflow).
+1. **Select mode**: preparation, authorized publication, or read-only verification. Record repo, candidate SHA, target version, and release owner (CLI vs CI workflow).
 1. **Prepare**: verify a clean candidate and absent tag, run the full gate, and follow [publish.md](references/publish.md).
-1. **Publish only on request**: use one owner; never run manual `gh release create` against a tag-triggered release workflow.
+1. **Publish only on request**: use one owner. Never run manual `gh release create` against a tag-triggered release workflow.
 1. **Verify**: reconcile the peeled tag SHA, exact-commit CI/CD, release state, and asset checksums/attestations per [verify.md](references/verify.md).
 1. **Report**: URL, version, SHA, verified artifacts, and any unproven boundary (local gate vs remote release vs deploy).
 

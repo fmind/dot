@@ -1,11 +1,11 @@
 # Settings Baseline
 
-Apply to new solo-maintained `github.com` repos or explicit settings passes; preserve team policies and active wiki/projects/discussions unless removal is requested. [settings_baseline.py](../scripts/settings_baseline.py) defaults to a GET-only check and writes idempotently only with `--apply`.
+Apply to new solo-maintained `github.com` repos or explicit settings passes. Preserve team policies and active wiki/projects/discussions unless removal is requested. [settings_baseline.py](../scripts/settings_baseline.py) defaults to a GET-only check and writes idempotently only with `--apply`.
 
 ## Workflow
 
-1. **Select flags**: `--disable wiki --disable projects --disable discussions` on new repos (on existing repos, pass only requested removals; `--disable issues` only if tracked externally); `--skip-sha-pinning` while workflows/actions have unpinned `uses:` ([jactionlint](../../jactionlint.md)).
-1. **Preview (`GET`-only) or apply (`--apply`)** (aborts on failed reads or duplicate rulesets; verify `state`, `changed`, `notes`, `drift` JSON):
+1. **Select flags**: pass `--disable wiki --disable projects --disable discussions` on new repos (on existing repos, pass only requested removals, and pass `--disable issues` only if tracked externally). Add `--skip-sha-pinning` while workflows/actions have unpinned `uses:` ([jactionlint](../../jactionlint.md)).
+1. **Preview (`GET`-only) or apply (`--apply`)**: aborts on failed reads or duplicate rulesets. Verify `state`, `changed`, `notes`, and `drift` JSON:
 
    ```bash
    python3 -I ~/.agents/skills/github/references/repository/scripts/settings_baseline.py OWNER/REPO
@@ -17,22 +17,22 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes; pre
 | Setting                                                               | Applied when                                       |
 | --------------------------------------------------------------------- | -------------------------------------------------- |
 | Squash-only (`PR_TITLE`+`PR_BODY`), auto-delete branches, branch sync | Always                                             |
-| Secret scanning & push protection                                     | Public, or `secret_scanning` available; else noted |
+| Secret scanning & push protection                                     | Public or `secret_scanning` available (else noted) |
 | Dependabot alerts & security updates                                  | Always ([dependabot](../../dependabot.md))         |
 | Full-SHA pins, read-only `GITHUB_TOKEN`, no Actions PR approvals      | Actions enabled                                    |
 | Outside-contributor fork PR approval                                  | Public + Actions enabled                           |
-| Immutable releases; `pypi`/`release` envs restricted to `v*`          | Public + release or env                            |
-| Private vulnerability reporting; `Protect default branch` ruleset     | Public                                             |
+| Immutable releases and `pypi`/`release` envs restricted to `v*`       | Public + release or env                            |
+| Private vulnerability reporting and `Protect default branch` ruleset  | Public                                             |
 
-- **Immutable releases & env policies**: upload assets before publishing and rerun baseline after a repo's first release. Environment `PUT` preserves reviewers/`prevent_self_review`/`wait_timer`; extra deploy policies appear in `drift` with `DELETE` paths for approval.
-- **Ruleset overwrite semantics**: `Protect default branch` blocks deletion/force-pushes without requiring PRs or signatures; `--apply` overwrites an existing owned ruleset of that name via `PUT` (resetting manual edits) and aborts with IDs if duplicates exist.
+- **Immutable releases & env policies**: upload assets before publishing and rerun baseline after a repo's first release. Environment `PUT` preserves reviewers/`prevent_self_review`/`wait_timer`. Extra deploy policies appear in `drift` with `DELETE` paths for approval.
+- **Ruleset overwrite semantics**: `Protect default branch` blocks deletion/force-pushes without requiring PRs or signatures. Running `--apply` overwrites an existing owned ruleset of that name via `PUT` (resetting manual edits) and aborts with IDs if duplicates exist.
 
 ## Gotchas
 
-- **Free-plan & secret-scanning limits**: private/internal secret scanning needs Secret Protection/GHAS; private rulesets (403 on Free) and public-only vulnerability reporting are noted, not forced. Paid secret-scanning subfeatures stay `disabled` silently.
-- **Organization rulesets**: `rules/branches/<branch>` merges org and repo rules; mutate only the repo's owned ruleset.
+- **Free-plan & secret-scanning limits**: private/internal secret scanning needs Secret Protection/GHAS. Private rulesets (403 on Free) and public-only vulnerability reporting are noted, not forced. Paid secret-scanning subfeatures stay `disabled` silently.
+- **Organization rulesets**: `rules/branches/<branch>` merges org and repo rules, so mutate only the repo's owned ruleset.
 - **Owner-level `.github` defaults**: public `<owner>/.github` (`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `PULL_REQUEST_TEMPLATE.md`, `FUNDING.yml`) covers all public repos automatically unless repo-specific scope needs a local override ([SECURITY.md template](../../../templates/SECURITY.md)).
-- **Personal repos & orgs**: user repos reject collaborator downgrade to `pull` (422; remove inactive collaborators instead). Harden orgs once (2FA, SHA pins, GitHub-recommended security) with temporary `dot login github --grant admin:org`, then `dot login github`.
+- **Personal repos & orgs**: user repos reject collaborator downgrade to `pull` (422), so remove inactive collaborators instead. Harden orgs once (2FA, SHA pins, GitHub-recommended security) with temporary `dot login github --grant admin:org`, then `dot login github`.
 
 ## Documentation
 

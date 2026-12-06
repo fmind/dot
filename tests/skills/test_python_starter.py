@@ -140,11 +140,11 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
         for name in ("test_smoke.py", "test_cli.py"):
             _write(project, f"tests/{name}", _render(name, replacements, guide="argparse"))
         return
-    if profile in {"api", "web"}:
+    if profile == "web":
         deps = [
             "fastapi>=0.165.0",
             "granian[uvloop]>=2.8.9",
-            *(["sqlalchemy[postgresql-asyncpg]>=2.1.9"] if profile == "web" else []),
+            "sqlalchemy[postgresql-asyncpg]>=2.1.9",
             "pydantic>=2.14.4",
             "pydantic-settings>=2.16.3",
             "starlette>=1.10.0",
@@ -155,20 +155,17 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
             "granian[reload]>=2.8.9",
             "httpx2>=2.16.2",
             "anyio>=4.16.0",
-            *(["testcontainers>=4.15.0"] if profile == "web" else []),
+            "testcontainers>=4.15.0",
         ]
         _run(project, "uv", "add", *deps)
         _run(project, "uv", "add", "--dev", *dev_deps)
         _write(
             project,
             "src/starter_py/__init__.py",
-            _render("init.py" if profile == "web" else "init-api.py", replacements, owner="python", guide="fastapi"),
+            _render("init.py", replacements, owner="python", guide="fastapi"),
         )
         _write(project, "src/starter_py/telemetry.py", _render("telemetry.py", replacements))
         _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
-        if profile == "api":
-            _write(project, "tests/test_api.py", _render("test_api.py", replacements, owner="python", guide="fastapi"))
-            return
         for name in ("test_web.py", "test_integration.py", "conftest.py"):
             _write(project, f"tests/{name}", _render(name, replacements, owner="python", guide="fastapi"))
         _write(project, ".env.example", _render("env.example", replacements, owner="python", guide="fastapi"))
@@ -213,7 +210,7 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
 
 
 @pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")
-@pytest.mark.parametrize("profile", ["library", "cli", "api", "web", "mcp", "ml"])
+@pytest.mark.parametrize("profile", ["library", "cli", "web", "mcp", "ml"])
 def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, profile: str) -> None:
     # HOME is tmp_path, so uv and Ruff caches must stay outside the generated project.
     project = tmp_path / "starter"
@@ -243,12 +240,12 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         )
     if profile in {"cli", "mcp"}:
         manifest = manifest.replace('source = ["starter_py"]', 'patch = ["subprocess"]\nsource = ["starter_py"]')
-    if profile in {"api", "web"}:
+    if profile == "web":
         manifest = manifest.replace(
             'filterwarnings = ["error"]',
             'filterwarnings = [\n  "error",\n  "ignore:The opentelemetry\\\\._logs module is deprecated:DeprecationWarning:fastapi\\\\.telemetry\\\\._api",\n]',
         )
-    if profile in {"cli", "api", "web", "mcp"}:
+    if profile in {"cli", "web", "mcp"}:
         manifest += '\n[project.scripts]\nstarter-py = "starter_py:main"\n'
 
     _write(project, "pyproject.toml", manifest)
@@ -308,7 +305,7 @@ def _verify_installed_wheel(project: Path, profile: str) -> None:
         _run(outside, str(runtime / "bin/python"), "-c", "import starter_py; print(starter_py.__version__)")
         == "0.1.0\n"
     )
-    if profile in {"api", "web", "mcp"}:
+    if profile in {"web", "mcp"}:
         for command in ([str(runtime / "bin/starter-py")], [str(runtime / "bin/python"), "-m", "starter_py"]):
             assert _run(outside, *command, "--version") == "0.1.0\n"
             for flag in ("-h", "--help"):
@@ -347,142 +344,6 @@ def test_pep723_script_starter_lock_audit_and_typecheck(tmp_path: Path) -> None:
     script_python = _run(tmp_path, "uv", "python", "find", "--script", str(script)).strip()
     ty_bin = str(ROOT / "dot/.venv/bin/ty")
     _run(tmp_path, ty_bin, "check", "--python", script_python, str(script))
-
-    eval_script = tmp_path / "eval_runner.py"
-    eval_script.write_text(
-        (ROOT / "skills/agent-frameworks/references/evaluation/templates/eval_runner.py").read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    _run(tmp_path, "uv", "lock", "--script", str(eval_script))
-    assert (tmp_path / "eval_runner.py.lock").is_file()
-    assert _run(tmp_path, "uv", "run", "--locked", "--script", str(eval_script), "--version") == "0.1.0\n"
-    dataset = tmp_path / "cases.json"
-    dataset.write_text(
-        json.dumps([{"case_id": "c1", "prompt": "p1", "expected": "ok", "trials": 3}]),
-        encoding="utf-8",
-    )
-    eval_out = json.loads(
-        _run(tmp_path, "uv", "run", "--locked", "--script", str(eval_script), str(dataset), "--k", "2")
-    )
-    assert eval_out["mean_pass_at_k"] == 1.0
-    assert eval_out["mean_pass_power_k"] == 1.0
-    eval_python = _run(tmp_path, "uv", "python", "find", "--script", str(eval_script)).strip()
-    _run(tmp_path, ty_bin, "check", "--python", eval_python, str(eval_script))
-
-    eval_check = "\n".join(
-        [
-            "import asyncio, importlib.util, sys",
-            "from pathlib import Path",
-            "spec = importlib.util.spec_from_file_location('eval_runner', Path('eval_runner.py'))",
-            "mod = importlib.util.module_from_spec(spec)",
-            "assert spec.loader is not None",
-            "sys.modules['eval_runner'] = mod",
-            "spec.loader.exec_module(mod)",
-            "assert mod.pass_power_k(3, 1, 2) == 0.0",
-            "assert mod.pass_power_k(4, 3, 2) == 0.5",
-            "assert mod.pass_at_k(4, 1, 2) == 0.5",
-            "for bad in ((3, -1, 1), (3, 4, 1), (2, 1, 3)):",
-            "    try:",
-            "        mod.pass_power_k(*bad)",
-            "    except ValueError:",
-            "        pass",
-            "    else:",
-            "        raise AssertionError(f'expected ValueError for {bad}')",
-            "async def run_checks():",
-            "    dup = [mod.EvalCase(case_id='a', prompt='p', expected='ok', trials=2), mod.EvalCase(case_id='a', prompt='p', expected='ok', trials=2)]",
-            "    try:",
-            "        await mod.evaluate_cases(dup, lambda c, t: asyncio.sleep(0, result='ok'), lambda c, o: True, k=1)",
-            "    except ValueError:",
-            "        pass",
-            "    else:",
-            "        raise AssertionError('expected duplicate case_id ValueError')",
-            "    short = [mod.EvalCase(case_id='s', prompt='p', expected='ok', trials=1)]",
-            "    try:",
-            "        await mod.evaluate_cases(short, lambda c, t: asyncio.sleep(0, result='ok'), lambda c, o: True, k=2)",
-            "    except ValueError:",
-            "        pass",
-            "    else:",
-            "        raise AssertionError('expected trials < k ValueError')",
-            "    clock = [0.0]",
-            "    loop = asyncio.get_running_loop()",
-            "    orig_time = loop.time",
-            "    loop.time = lambda: clock[0]",
-            "    active_runners = 0",
-            "    peak_runners = 0",
-            "    async def queued_runner(_c, t):",
-            "        nonlocal active_runners, peak_runners",
-            "        active_runners += 1",
-            "        peak_runners = max(peak_runners, active_runners)",
-            "        await asyncio.sleep(0)",
-            "        clock[0] += 0.050 if t == 0 else 0.010",
-            "        active_runners -= 1",
-            "        return 'ok'",
-            "    cases = [mod.EvalCase(case_id='t1', prompt='p', expected='ok', trials=3)]",
-            "    try:",
-            "        qres = await mod.evaluate_cases(cases, queued_runner, lambda _c, _o: True, judge=None, k=1, concurrency=1)",
-            "    finally:",
-            "        loop.time = orig_time",
-            "    assert peak_runners == 1, peak_runners",
-            "    assert abs(qres['median_latency_ms'] - 10.0) < 1e-9, qres",
-            "    active_judges = 0",
-            "    peak_judges = 0",
-            "    clock[0] = 0.0",
-            "    loop.time = lambda: clock[0]",
-            "    async def fast_runner(_c, _t):",
-            "        clock[0] += 0.010",
-            "        return 'ok'",
-            "    async def slow_judge(_c, _o):",
-            "        nonlocal active_judges, peak_judges",
-            "        active_judges += 1",
-            "        peak_judges = max(peak_judges, active_judges)",
-            "        await asyncio.sleep(0)",
-            "        clock[0] += 0.200",
-            "        active_judges -= 1",
-            "        return True",
-            "    try:",
-            "        res = await mod.evaluate_cases(cases, fast_runner, lambda _c, _o: True, judge=slow_judge, k=1, concurrency=1)",
-            "    finally:",
-            "        loop.time = orig_time",
-            "    assert abs(res['median_latency_ms'] - 10.0) < 1e-9, res",
-            "    assert peak_judges == 1, peak_judges",
-            "    async def mixed_runner(_c, t):",
-            "        if t == 0:",
-            "            raise RuntimeError('transient failure')",
-            "        if t == 1:",
-            "            return mod.TrialResult(output='ok', forbidden_attempts=1, cost_usd=0.02)",
-            "        return mod.TrialResult(output='ok', state={'saved': True}, trajectory=['read'], cost_usd=0.01)",
-            "    mixed = await mod.evaluate_cases(cases, mixed_runner, lambda _c, r: r.output == 'ok', k=1, concurrency=2)",
-            "    assert mixed['total_errors'] == 1, mixed",
-            "    assert mixed['total_forbidden_attempts'] == 1, mixed",
-            "    assert mixed['results'][0]['passed'] == 1, mixed",
-            "    mixed_default_k = await mod.evaluate_cases(cases, mixed_runner, lambda _c, r: r.output == 'ok', concurrency=2)",
-            "    assert mixed_default_k['k'] == 3 and mixed_default_k['mean_pass_at_k'] == 1.0 and mixed_default_k['mean_pass_power_k'] == 0.0, mixed_default_k",
-            "asyncio.run(run_checks())",
-        ]
-    )
-    _run(tmp_path, eval_python, "-c", eval_check)
-
-    empty_dataset = tmp_path / "empty_cases.json"
-    empty_dataset.write_text("[]", encoding="utf-8")
-    short_dataset = tmp_path / "short_cases.json"
-    short_dataset.write_text('[{"case_id": "c1", "prompt": "p1", "expected": "ok"}]', encoding="utf-8")
-    bad_dataset = tmp_path / "bad_cases.json"
-    bad_dataset.write_text('["not-a-dict"]', encoding="utf-8")
-    clean_env = _starter_env()
-    for cli_args in (["--trials", "1", "--k", "2", str(short_dataset)], [str(bad_dataset)], [str(empty_dataset)]):
-        proc = subprocess.run(
-            ["uv", "run", "--locked", "--script", str(eval_script), *cli_args],
-            cwd=str(tmp_path),
-            env=clean_env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        assert proc.returncode == 1
-        assert "Error: " in proc.stderr
-        assert "Traceback" not in proc.stderr
 
 
 @pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")

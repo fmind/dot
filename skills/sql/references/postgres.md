@@ -5,7 +5,7 @@ description: "Inspect PostgreSQL and pgvector safely via psql and Cloud SQL Auth
 
 # PostgreSQL CLI (`psql`) & Live Diagnostics
 
-Inspect PostgreSQL and `pgvector` instances safely via `psql` without blocking production traffic, hanging on pagers, or leaking credentials. Application pools, SQLAlchemy, and Alembic migrations live in [python/database-and-jobs](../../python/references/database-and-jobs.md); vector schema design lives in [rag-and-vectors](../../agent-frameworks/references/rag-and-vectors.md).
+Inspect PostgreSQL and `pgvector` instances safely via `psql` without blocking production traffic, hanging on pagers, or leaking credentials. Application pools, SQLAlchemy, and Alembic migrations live in [python/database-and-jobs](../../python/references/database-and-jobs.md), and vector schema design lives in [rag-and-vectors](../../agent-frameworks/references/rag-and-vectors.md).
 
 ## Safe Read-Only Invocation
 
@@ -20,11 +20,11 @@ PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10000 -c loc
 - **`-X`**: skips `~/.psqlrc` so personal aliases/settings never alter output.
 - **`-v ON_ERROR_STOP=1 --pset=pager=off`**: exits non-zero on the first SQL error and avoids interactive pager hangs.
 - **`PGOPTIONS`**: enforces read-only transactions plus bounded statement (`10s`) and lock (`2s`) timeouts so queries cannot stall pools or mutate data.
-- **Credentials**: never pass passwords via `PGPASSWORD` or `postgresql://user:pass@...` on `argv` or shell history; prefer IAM auth (`cloud-sql-proxy --auto-iam-authn` on `127.0.0.1`) or a `0600` `PGPASSFILE` (`~/.pgpass`) over `PGPASSWORD` env even under `with-secret` ([authentication](../../dot-cli/references/authentication.md)).
+- **Credentials**: never pass passwords via `PGPASSWORD` or `postgresql://user:pass@...` on `argv` or shell history. Prefer IAM auth (`cloud-sql-proxy --auto-iam-authn` on `127.0.0.1`) or a `0600` `PGPASSFILE` (`~/.pgpass`) over `PGPASSWORD` env even under `with-secret` ([authentication](../../dot-cli/references/authentication.md)).
 
 ## Diagnostics Workflow
 
-1. **Verify target & replica role**: confirm `current_database()`, `current_user`, and `pg_is_in_recovery()` before running scans; route heavy reads and `EXPLAIN` probes to a read replica when available.
+1. **Verify target & replica role**: confirm `current_database()`, `current_user`, and `pg_is_in_recovery()` before running scans. Route heavy reads and `EXPLAIN` probes to a read replica when available.
 1. **Inspect query plans safely**: wrap `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` in `BEGIN READ ONLY; ... ROLLBACK;` (never run `EXPLAIN ANALYZE` on mutating DML outside a rolled-back transaction). Look for sequential scans on large tables, row-estimate skew, high shared buffer reads, or disk temp spills.
 1. **Check active sessions, locks & bloat**:
    - Active/blocked queries: filter `pg_stat_activity` (`state <> 'idle'`) joined with `pg_blocking_pids(pid)` and `pg_locks`.
@@ -34,7 +34,7 @@ PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10000 -c loc
 ## Boundaries & Gotchas
 
 - **No ad-hoc production DDL or data edits**: schema changes (`CREATE INDEX CONCURRENTLY`, expand-contract column drops) and backfills require explicit authorization and belong in versioned Alembic migrations, not one-off `psql` commands.
-- **Beware `LOCK TABLE` & long idle transactions**: `idle in transaction` sessions block `VACUUM` and `CREATE INDEX CONCURRENTLY`; keep diagnostic transactions short.
+- **Beware `LOCK TABLE` & long idle transactions**: `idle in transaction` sessions block `VACUUM` and `CREATE INDEX CONCURRENTLY`. Keep diagnostic transactions short.
 - **Verify plans & locks**: run `EXPLAIN (ANALYZE, BUFFERS)` on non-trivial queries and verify lock/statement timeouts before running migrations.
 
 ## Documentation

@@ -1,17 +1,17 @@
 ---
 name: task-prompts
-description: "Write task, delegation, and handoff prompts; resume, compact, or fork agy sessions."
+description: "Write task, delegation, and handoff prompts, or resume, compact, and fork agy sessions."
 ---
 
 # Task and Continuation Prompts
 
-Write self-contained prompts for an agent without this conversation. [agent-frameworks](../../../agent-frameworks/SKILL.md) owns embedded application prompts; prefer native resume or compaction via [continuation](references/continuation.md) when session state carries over.
+Write self-contained prompts for an agent without this conversation. [agent-frameworks](../../../agent-frameworks/SKILL.md) owns embedded application prompts. Prefer native resume or compaction via [continuation](references/continuation.md) when session state carries over.
 
 ## Workflow
 
-1. **Choose the mode**: fresh task, spec contract, or continuation (including multi-session `/teamwork` or wave resumes); lock down outcome, latest corrections, scope, and acceptance criteria.
+1. **Choose the mode**: pick a fresh task, spec contract, or continuation (including multi-session `/teamwork` or wave resumes), then lock down outcome, latest corrections, scope, and acceptance criteria.
 1. **Capture state**: check `git status --short --branch`, completed proof, exact stopping point, remaining work, failed approaches, and key decision rationales. Before `/clear`, follow [continuation](references/continuation.md) to save and copy the handoff.
-1. **Draft non-empty sections**: objective, authority, constraints and rejected approaches, verified facts, current state, next step, verification, and return (plus ordered slices only when needed). For non-trivial features or autonomous runs, include a lightweight **Spec Contract** ([spec-prd](../../../docs/references/spec-prd.md)): explicit `Non-Goals`, testable invariants, target [verification tier](../../../python/references/testing/references/property-tests.md#verification-ladder) (`1`–`3`), target [proof rung](../../../full-review/SKILL.md#proof-ladder), and any [acceptance specs](../../../python/references/testing/references/acceptance.md) or external holdout checks kept outside the coding workspace.
+1. **Draft non-empty sections**: objective, authority, constraints and rejected approaches, verified facts, current state, next step, verification, and return (plus ordered slices only when needed). For non-trivial features or autonomous runs, include a lightweight **Spec Contract** ([spec-prd](../../../docs/references/spec-prd.md)): explicit `Non-Goals`, testable invariants, target [verification tier](../../../python/references/testing/references/property-tests.md#verification-ladder) (`1`–`2`), target [proof rung](../../../full-review/SKILL.md#proof-ladder), and any [acceptance specs](../../../python/references/testing/references/acceptance.md) or external holdout checks kept outside the coding workspace.
 1. **Save and verify**: write `.agents/prompts/<YYYY-MM-DD>-<slug>.md` under `git rev-parse --show-toplevel` (or `~/.agents/prompts/` outside Git), confirm zero hidden-context assumptions, and report the path. For multi-wave or parallel initiatives, maintain a lightweight `.agents/prompts/TODO.md` index (locked decisions, parallel file-ownership matrix, and ordered wave links) and move finished wave prompts to `.agents/prompts/archive/`.
 
 ## References
@@ -20,9 +20,9 @@ Write self-contained prompts for an agent without this conversation. [agent-fram
 
 ## Gotchas
 
-- **Authority travels with the task**: separate approved actions from proposals; writing a prompt grants no new permission.
-- **Cite, never paste**: keep failures and proof gaps; reference `path:line` instead of copying code or `AGENTS.md`.
-- **Keep `.agents/prompts/` untracked**: verify `git check-ignore -q .agents/prompts/x.md` (covered by global Git ignore; on external hosts where it exits `1`, append `.agents/prompts/` to `.git/info/exclude`, never tracked `.gitignore`), and commit prompts only on request.
+- **Authority travels with the task**: separate approved actions from proposals. Writing a prompt grants no new permission.
+- **Cite, never paste**: keep failures and proof gaps, and reference `path:line` instead of copying code or `AGENTS.md`.
+- **Keep `.agents/prompts/` untracked**: verify `git check-ignore -q .agents/prompts/x.md` (covered by global Git ignore, and on external hosts where it exits `1`, append `.agents/prompts/` to `.git/info/exclude`, never tracked `.gitignore`), and commit prompts only on request.
 
 ## Documentation
 

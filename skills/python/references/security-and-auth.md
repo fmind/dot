@@ -11,7 +11,7 @@ Fail-closed defaults for Python HTTP services and browser apps ([code-review](..
 
 - **Verify explicit claims with `PyJWT[crypto]`**: validate signature, `exp` (with bounded `leeway`), `iss`, and expected `aud` against a pinned explicit list `algorithms=["RS256", "ES256"]` (never trust token headers as `algorithms` and never accept `alg="none"`). Do not install both `PyJWT` and `joserfc` in one service (use `PyJWT[crypto]` for stateless Bearer JWT verification, or `joserfc` alone when `authlib` is already present).
 - **OAuth2 / OIDC Relying Party & JWE**: use `authlib>=1.9.10` for authorization-code + PKCE browser logins, provider discovery, and encrypted JWE tokens, keeping PKCE verifiers and state nonces in server-validated session state. Note `authlib` already depends on `joserfc` (declare `joserfc` directly only when importing it in app code for `deptry`), supports `httpx2` natively in `authlib.integrations.httpx_client`, and ships no `py.typed` (wrap calls behind narrow typed helpers so `ty` checks boundaries).
-- **Local password & secret hashing**: hash user passwords with Argon2id via `argon2-cffi>=25.1.0` directly (`ph = argon2.PasswordHasher()`, calling `ph.verify(hash, password)` and `ph.check_needs_rehash(hash)` to upgrade stale parameters transparently; never use unmaintained `passlib` or raw SHA digests). Add `pwdlib[argon2]` only when migrating legacy bcrypt hashes alongside Argon2id.
+- **Local password & secret hashing**: hash user passwords with Argon2id via `argon2-cffi>=25.1.0` directly (`ph = argon2.PasswordHasher()`, calling `ph.verify(hash, password)` and `ph.check_needs_rehash(hash)` to upgrade stale parameters transparently). Never use unmaintained `passlib` or raw SHA digests. Add `pwdlib[argon2]` only when migrating legacy bcrypt hashes alongside Argon2id.
 - **Cloud Run & Cloud Tasks OIDC**: prefer IAM service-to-service invoker auth (`roles/run.invoker`) or validate Google OIDC tokens via `google-auth` (`google.oauth2.id_token.verify_oauth2_token`) checking `issuer == "https://accounts.google.com"`, `email_verified`, expected service account email, and exact service audience URL.
 - **Bound JWKS fetches**: cache provider JWKS with TLS verification and short TTL (`PyJWKClient(..., cache_keys=True, lifespan=300)`), failing `401` on network/key errors.
 
@@ -22,13 +22,13 @@ Fail-closed defaults for Python HTTP services and browser apps ([code-review](..
 
 ## Sessions, CSRF, & Security Headers
 
-- **Cookies & CSRF**: store only opaque session IDs or HMAC-signed minimal claims, never PII or secrets in client cookies (`Secure` in production, `HttpOnly`, `SameSite=Lax`). In Django use built-in CSRF/CSP; in Litestar enable `CSRFConfig(secret=..., cookie_secure=config.environment == "production", cookie_httponly=True, cookie_samesite="lax")` and render `{{ csrf_input | safe }}` (`HX-XSRFToken` / `x-csrftoken` for HTMX).
+- **Cookies & CSRF**: store only opaque session IDs or HMAC-signed minimal claims, never PII or secrets in client cookies (`Secure` in production, `HttpOnly`, `SameSite=Lax`). In Django use built-in CSRF/CSP. In Litestar enable `CSRFConfig(secret=..., cookie_secure=config.environment == "production", cookie_httponly=True, cookie_samesite="lax")` and render `{{ csrf_input | safe }}` (`HX-XSRFToken` / `x-csrftoken` for HTMX).
 - **Default response headers**: attach via pure ASGI middleware (avoid Litestar `after_request` closures per [litestar](litestar/GUIDE.md)):
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: strict-origin-when-cross-origin`
   - `X-Frame-Options: DENY`
   - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
-  - `Content-Security-Policy`: `default-src 'none'; frame-ancestors 'none'; base-uri 'none'` for JSON APIs; `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'` for HTML/HTMX browser apps (add hashes/nonces instead of `'unsafe-inline'`)
+  - `Content-Security-Policy`: `default-src 'none'; frame-ancestors 'none'; base-uri 'none'` for JSON APIs, or `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'` for HTML/HTMX browser apps (add hashes/nonces instead of `'unsafe-inline'`)
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains` when `environment == "production"` over HTTPS.
 
 ## SSRF & Upload Boundaries

@@ -7,12 +7,12 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/cloud-ops
   created: "2026-11-21"
-  updated: "2026-11-28"
+  updated: "2026-12-06"
 ---
 
 # Cloud & Service CLIs
 
-Operate non-GCP cloud, data, observability, and SaaS CLIs safely with explicit account/profile/region pins, bounded JSON reads, secret-safe auth, and approval gates before mutations. `acli`, `databricks`/`genie`, and `hf` install globally in `fmind/dot`; pin `aws`, `cf`, and `pup` per project (`mise use --pin ...`) or host. Use [gcloud](../gcloud/SKILL.md) for GCP, [gws](../gws/SKILL.md) for Google Workspace, and [github](../github/SKILL.md) for GitHub.
+Operate non-GCP cloud, data, observability, and SaaS CLIs safely with explicit account/profile/region pins, bounded JSON reads, secret-safe auth, and approval gates before mutations. `acli`, `databricks`/`genie`, and `hf` install globally in `fmind/dot`. Pin `aws`, `cf`, and `pup` per project (`mise use --pin ...`) or host. Use [gcloud](../gcloud/SKILL.md) for GCP, [gws](../gws/SKILL.md) for Google Workspace, and [github](../github/SKILL.md) for GitHub.
 
 ## Task guides
 

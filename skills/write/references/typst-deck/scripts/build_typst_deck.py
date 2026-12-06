@@ -22,37 +22,22 @@ if _SCRIPTS_DIR not in sys.path:
 import pptx_builder  # noqa: E402 - sibling module added to sys.path above
 
 ALLOWED_FIGURE_FORMATS = frozenset({"svg", "png"})
+_AUTO_PPTX = object()
 
 
 def discover_font_paths(deck_path: Path, extra_paths: list[Path] | None = None) -> list[Path]:
-    """Discover existing font directories near the deck, repo root, or standard user font dirs."""
-    candidates: list[Path] = list(extra_paths) if extra_paths else []
     deck_dir = deck_path.resolve().parent
-    candidates.extend([deck_dir / "assets" / "fonts", deck_dir / "fonts"])
+    candidates: list[Path] = [*(extra_paths or []), deck_dir / "assets/fonts", deck_dir / "fonts"]
     for parent in deck_dir.parents:
-        candidates.append(parent / "assets" / "fonts")
+        candidates.append(parent / "assets/fonts")
         if (parent / ".git").exists():
             break
-
     home = Path.home()
-    candidates.extend([home / ".local" / "share" / "fonts", home / "Library" / "Fonts"])
-
-    seen: set[Path] = set()
-    resolved: list[Path] = []
-    for candidate in candidates:
-        path = candidate.resolve()
-        if path not in seen and path.is_dir():
-            seen.add(path)
-            resolved.append(path)
-    return resolved
-
-
-def typst_font_args(font_paths: list[Path]) -> list[str]:
-    return [arg for path in font_paths for arg in ("--font-path", str(path))]
+    candidates.extend([home / ".local/share/fonts", home / "Library/Fonts"])
+    return list(dict.fromkeys(p.resolve() for p in candidates if p.is_dir()))
 
 
 def discover_package_path(extra_path: Path | None = None) -> Path | None:
-    """Resolve an explicit --package-path or auto-discover the installed @local/fmind package root."""
     if extra_path is not None:
         resolved = extra_path.resolve()
         if not resolved.is_dir():
@@ -60,576 +45,413 @@ def discover_package_path(extra_path: Path | None = None) -> Path | None:
         return resolved
     if os.environ.get("TYPST_PACKAGE_PATH"):
         return None
-    candidates = [Path.home() / ".agents" / "typst" / "packages"]
-    script_parents = Path(__file__).resolve().parents
-    if len(script_parents) > 5:
-        candidates.append(script_parents[5] / "dot_agents" / "typst" / "packages")
-    for candidate in candidates:
-        if (candidate / "local" / "fmind").is_dir():
-            return candidate.resolve()
-    return None
-
-
-def typst_package_args(package_path: Path | None) -> list[str]:
-    return ["--package-path", str(package_path)] if package_path is not None else []
+    parents = Path(__file__).resolve().parents
+    candidates = [
+        Path.home() / ".agents/typst/packages",
+        *([parents[5] / "dot_agents/typst/packages"] if len(parents) > 5 else []),
+    ]
+    return next((c.resolve() for c in candidates if (c / "local/fmind").is_dir()), None)
 
 
 def typst_input_args(inputs: list[str] | None) -> list[str]:
-    if not inputs:
-        return []
     args: list[str] = []
-    for item in inputs:
-        key, sep, _value = item.partition("=")
+    for item in inputs or []:
+        key, sep, _ = item.partition("=")
         if not sep or not key:
             raise ValueError(f"--input expects KEY=VALUE, got: {item!r}")
         args.extend(["--input", item])
     return args
 
 
-def query_deck_info(
-    deck_path: Path,
-    deck_dir: Path,
-    typst_args: list[str],
-) -> tuple[dict[int, str], str | None, dict[int, int], set[int], bool]:
-    """Extract speaker notes, deck title, per-slide visible word counts, appendix flags, and draft mode."""
-    expr = (
-        "(notes: query(<fmind-speaker-note>).map(it => it.value), "
-        "meta: query(<fmind-deck-meta>).map(it => it.value), "
-        "words: query(<fmind-slide-words>).map(it => it.value), "
-        "draft: query(<fmind-draft-mode>).map(it => it.value))"
-    )
-    proc = run_typst(["eval", expr, "--root", str(deck_dir), *typst_args, "--in", str(deck_path), "--format", "json"])
-    if proc.returncode != 0:
-        detail = " ".join((proc.stderr or proc.stdout).split())[-300:]
-        raise RuntimeError(f"Typst metadata query failed: {detail}")
-    raw = proc.stdout.strip()
-    payload = json.loads(raw) if raw else {}
-    notes_by_page: dict[int, list[str]] = {}
-    deck_title: str | None = None
-    words_by_page: dict[int, int] = {}
-    appendix_pages: set[int] = set()
-    is_draft = False
-    if isinstance(payload, dict):
-        for entry in payload.get("notes") or []:
-            if isinstance(entry, dict) and isinstance(entry.get("page"), int) and isinstance(entry.get("note"), str):
-                text = entry["note"].strip()
-                if text:
-                    notes_by_page.setdefault(entry["page"], []).append(text)
-        for entry in payload.get("meta") or []:
-            if isinstance(entry, dict) and isinstance(entry.get("title"), str):
-                candidate = entry["title"].strip()
-                if candidate:
-                    deck_title = candidate
-        for entry in payload.get("words") or []:
-            if isinstance(entry, dict) and isinstance(entry.get("page"), int) and isinstance(entry.get("words"), int):
-                words_by_page[entry["page"]] = entry["words"]
-                if entry.get("appendix") is True:
-                    appendix_pages.add(entry["page"])
-        is_draft = any(entry is True for entry in payload.get("draft") or [])
-    notes = {page: "\n\n".join(parts) for page, parts in sorted(notes_by_page.items())}
-    return notes, deck_title, dict(sorted(words_by_page.items())), appendix_pages, is_draft
-
-
-def collect_typst_warnings(stderr: str) -> tuple[list[str], list[str], list[str], list[str]]:
-    """Split Typst warning lines into `(all_warnings, syntax_warnings, font_warnings, other_warnings)`."""
-    warnings = [line for line in stderr.splitlines() if "warning:" in line.lower()]
-    syntax_warnings: list[str] = []
-    font_warnings: list[str] = []
-    other_warnings: list[str] = []
-    for warning in warnings:
-        lowered = warning.lower()
-        if "no text within stars" in lowered:
-            syntax_warnings.append(warning)
-        elif "unknown font family" in lowered:
-            font_warnings.append(warning)
-        else:
-            other_warnings.append(warning)
-    return warnings, syntax_warnings, font_warnings, other_warnings
-
-
-def raise_on_typst_warnings(
-    syntax_warnings: list[str],
-    font_warnings: list[str],
-    other_warnings: list[str],
-    *,
-    strict_fonts: bool,
-) -> None:
-    if syntax_warnings:
-        raise ValueError("Typst markup warning: found empty bold stars (`**...**`). Typst uses single `*bold*`.")
-    if font_warnings and strict_fonts:
-        msg = (
-            "Typst font warning: missing required font family ("
-            + "; ".join(font_warnings)
-            + "). Pass --font-path or install the theme fonts (or use --allow-font-warnings explicitly)."
-        )
-        raise RuntimeError(msg)
-    if other_warnings:
-        raise RuntimeError("Typst emitted unexpected warnings: " + "; ".join(other_warnings))
-
-
-def _validate_output_path(raw: Path, *, boundary: Path | None, label: str) -> Path:
-    """Reject symlinked outputs or symlink traversal inside ``boundary`` before writing."""
-    candidate = raw if raw.is_absolute() else (Path.cwd() / raw)
-    if candidate.is_symlink():
-        raise ValueError(f"Refusing symlinked {label}: {raw}")
-    if boundary is not None:
-        resolved_boundary = boundary.resolve()
-        if candidate.is_relative_to(boundary):
-            cur = boundary
-            for part in candidate.relative_to(boundary).parts:
-                cur = cur / part
-                if cur.is_symlink():
-                    raise ValueError(f"Refusing symlinked {label}: {cur}")
-        resolved = candidate.parent.resolve() / candidate.name
-        if not resolved.is_relative_to(resolved_boundary):
-            raise ValueError(f"{label} escapes root directory ({resolved_boundary}): {raw}")
-        return resolved
-    if candidate.parent.is_symlink():
-        raise ValueError(f"Refusing symlinked {label} directory: {candidate.parent}")
-    return candidate.parent.resolve() / candidate.name
-
-
-def compile_deck_figures(
-    deck_dir: Path,
-    typst_args: list[str],
-    *,
-    figure_format: str,
-    ppi: int,
-) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
-    figures_dir = deck_dir / "figures"
-    if figures_dir.is_symlink():
-        raise ValueError(f"Refusing symlinked figures directory: {figures_dir}")
-    fig_sources = sorted(p for p in figures_dir.glob("*.typ") if p.is_file()) if figures_dir.is_dir() else []
-    if not fig_sources:
-        raise ValueError(f"--render-figures specified, but no figures/*.typ files found under {deck_dir}")
-    all_w: list[str] = []
-    syn_w: list[str] = []
-    font_w: list[str] = []
-    other_w: list[str] = []
-    rendered: list[str] = []
-    for fig_src in fig_sources:
-        if fig_src.is_symlink():
-            raise ValueError(f"Refusing symlinked figure source: {fig_src}")
-        fig_out = _validate_output_path(
-            fig_src.with_suffix(f".{figure_format}"), boundary=deck_dir, label="figure output"
-        )
-        cmd = ["compile", "--root", str(deck_dir), *typst_args, "--format", figure_format]
-        if figure_format == "png":
-            cmd.extend(["--ppi", str(ppi)])
-        proc = run_typst([*cmd, str(fig_src), str(fig_out)])
-        if proc.returncode != 0 or not fig_out.is_file() or fig_out.stat().st_size == 0:
-            detail = " ".join((proc.stderr or proc.stdout).split())[-400:]
-            raise RuntimeError(f"Error compiling figure {fig_src.name}: {detail or 'output missing or empty'}")
-        fw, f_syn, f_font, f_other = collect_typst_warnings(proc.stderr or "")
-        all_w.extend(f"{fig_src.name}: {w}" for w in fw)
-        syn_w.extend(f"{fig_src.name}: {w}" for w in f_syn)
-        font_w.extend(f"{fig_src.name}: {w}" for w in f_font)
-        other_w.extend(f"{fig_src.name}: {w}" for w in f_other)
-        rendered.append(str(fig_out))
-    return rendered, all_w, syn_w, font_w, other_w
-
-
-def emit_payload(payload: dict[str, Any], *, json_output: bool) -> None:
-    if json_output:
-        sys.stdout.write(json.dumps(payload, indent=2) + "\n")
-        return
-    for key, value in payload.items():
-        sys.stdout.write(f"{key}: {value}\n")
-
-
-_AUTO_PPTX = object()
-
-
-def _typst_command() -> tuple[list[str], int]:
-    """Return the Typst CLI command and timeout: `typst` on PATH, else `mise exec typst`."""
-    if typst := shutil.which("typst"):
-        return [typst], 120
-    if mise := shutil.which("mise"):
-        return [mise, "exec", "--quiet", "typst", "--", "typst"], 180
-    msg = "Neither `typst` nor `mise` is on PATH; install typst (e.g. `mise install typst`) before running check."
-    raise RuntimeError(msg)
+def _common_typst_args(
+    source: Path, args: argparse.Namespace, extra_fonts: list[Path] | None = None
+) -> tuple[list[Path], list[str]]:
+    fonts = discover_font_paths(source, [*(args.font_path or []), *(extra_fonts or [])] or None)
+    pkg = discover_package_path(getattr(args, "package_path", None))
+    flags = [
+        *[a for p in fonts for a in ("--font-path", str(p))],
+        *(["--package-path", str(pkg)] if pkg is not None else []),
+        *typst_input_args(getattr(args, "inputs", None)),
+    ]
+    return fonts, flags
 
 
 def run_typst(args: list[str]) -> subprocess.CompletedProcess[str]:
-    command, timeout = _typst_command()
-    return subprocess.run(  # noqa: S603 - fixed CLI command and validated local paths
-        [*command, *args],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
+    if typst := shutil.which("typst"):
+        cmd, timeout = [typst], 120
+    elif mise := shutil.which("mise"):
+        cmd, timeout = [mise, "exec", "--quiet", "typst", "--", "typst"], 180
+    else:
+        raise RuntimeError("Neither `typst` nor `mise` is on PATH; install typst before running.")
+    return subprocess.run(  # noqa: S603 - fixed CLI binary and validated local paths
+        [*cmd, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, check=False
     )
+
+
+def _collect_warnings(stderr: str, prefix: str = "") -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for line in stderr.splitlines():
+        low = line.lower()
+        if "warning:" not in low:
+            continue
+        kind = "syn" if "no text within stars" in low else "font" if "unknown font family" in low else "other"
+        out.append((kind, f"{prefix}{line}"))
+    return out
+
+
+def _typst_compile(
+    src: Path,
+    out: Path,
+    *,
+    root: Path,
+    typst_args: list[str],
+    fmt: str | None = None,
+    ppi: int | None = None,
+    label: str,
+    check_file: bool = True,
+) -> str:
+    cmd = [
+        "compile",
+        "--root",
+        str(root),
+        *typst_args,
+        *(["--format", fmt] if fmt else []),
+        *(["--ppi", str(ppi)] if fmt == "png" and ppi is not None else []),
+        str(src),
+        str(out),
+    ]
+    proc = run_typst(cmd)
+    if proc.returncode != 0 or (check_file and (not out.is_file() or out.stat().st_size == 0)):
+        raise RuntimeError(f"{label}: {' '.join((proc.stderr or proc.stdout).split())[-400:]}")
+    return proc.stderr or ""
+
+
+def _raise_on_warnings(warnings: list[tuple[str, str]], *, strict_fonts: bool) -> None:
+    if any(k == "syn" for k, _ in warnings):
+        raise ValueError("Typst markup warning: found empty bold stars (`**...**`). Typst uses single `*bold*`.")
+    if strict_fonts and (fonts := [line for k, line in warnings if k == "font"]):
+        raise RuntimeError(
+            f"Typst font warning: missing required font family ({'; '.join(fonts)}). Pass --font-path or --allow-font-warnings."
+        )
+    if others := [line for k, line in warnings if k == "other"]:
+        raise RuntimeError("Typst emitted unexpected warnings: " + "; ".join(others))
+
+
+def _validate_output_path(raw: Path, *, boundary: Path | None, label: str, forbid_source: Path | None = None) -> Path:
+    candidate = raw if raw.is_absolute() else (Path.cwd() / raw)
+    if candidate.is_symlink() or candidate.parent.is_symlink():
+        raise ValueError(f"Refusing symlinked {label}: {raw}")
+    resolved = candidate.parent.resolve() / candidate.name
+    if boundary is not None and not resolved.is_relative_to(boundary.resolve()):
+        raise ValueError(f"{label} escapes root directory ({boundary.resolve()}): {raw}")
+    if forbid_source is not None and (resolved == forbid_source or resolved.suffix.lower() == ".typ"):
+        raise ValueError(f"{label} must differ from Typst source files: {raw}")
+    return resolved
+
+
+def _emit(payload: dict[str, Any], *, json_output: bool, state: dict[str, bool] | None) -> None:
+    if json_output:
+        sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+    else:
+        for k, v in payload.items():
+            sys.stdout.write(f"{k}: {v}\n")
+    if state is not None:
+        state["emitted_json"] = bool(json_output)
+
+
+def _query_deck_info(
+    deck: Path, deck_dir: Path, typst_args: list[str]
+) -> tuple[dict[int, str], str | None, dict[int, int], set[int], bool]:
+    expr = "(notes: query(<fmind-speaker-note>).map(it => it.value), meta: query(<fmind-deck-meta>).map(it => it.value), words: query(<fmind-slide-words>).map(it => it.value), draft: query(<fmind-draft-mode>).map(it => it.value))"
+    proc = run_typst(["eval", expr, "--root", str(deck_dir), *typst_args, "--in", str(deck), "--format", "json"])
+    if proc.returncode != 0:
+        raise RuntimeError(f"Typst metadata query failed: {' '.join((proc.stderr or proc.stdout).split())[-300:]}")
+    payload = json.loads(proc.stdout.strip()) if proc.stdout.strip() else {}
+    notes_map: dict[int, list[str]] = {}
+    words_map: dict[int, int] = {}
+    appendix: set[int] = set()
+    title: str | None = None
+    is_draft = False
+    if isinstance(payload, dict):
+        for e in payload.get("notes") or []:
+            if (
+                isinstance(e, dict)
+                and isinstance(e.get("page"), int)
+                and isinstance(e.get("note"), str)
+                and e["note"].strip()
+            ):
+                notes_map.setdefault(e["page"], []).append(e["note"].strip())
+        for e in payload.get("meta") or []:
+            if isinstance(e, dict) and isinstance(e.get("title"), str) and e["title"].strip():
+                title = e["title"].strip()
+        for e in payload.get("words") or []:
+            if isinstance(e, dict) and isinstance(e.get("page"), int) and isinstance(e.get("words"), int):
+                words_map[e["page"]] = e["words"]
+                if e.get("appendix") is True:
+                    appendix.add(e["page"])
+        is_draft = any(e is True for e in payload.get("draft") or [])
+    return (
+        {p: "\n\n".join(v) for p, v in sorted(notes_map.items())},
+        title,
+        dict(sorted(words_map.items())),
+        appendix,
+        is_draft,
+    )
+
+
+def _compile_figures(
+    deck_dir: Path, typst_args: list[str], *, fmt: str, ppi: int
+) -> tuple[list[str], list[tuple[str, str]]]:
+    fig_dir = deck_dir / "figures"
+    if fig_dir.is_symlink():
+        raise ValueError(f"Refusing symlinked figures directory: {fig_dir}")
+    sources = sorted(p for p in fig_dir.glob("*.typ") if p.is_file()) if fig_dir.is_dir() else []
+    if not sources:
+        raise ValueError(f"--render-figures specified, but no figures/*.typ files found under {deck_dir}")
+    rendered: list[str] = []
+    warnings: list[tuple[str, str]] = []
+    for src in sources:
+        if src.is_symlink():
+            raise ValueError(f"Refusing symlinked figure source: {src}")
+        out = _validate_output_path(src.with_suffix(f".{fmt}"), boundary=deck_dir, label="figure output")
+        err = _typst_compile(
+            src, out, root=deck_dir, typst_args=typst_args, fmt=fmt, ppi=ppi, label=f"Error compiling figure {src.name}"
+        )
+        warnings.extend(_collect_warnings(err, prefix=f"{src.name}: "))
+        rendered.append(str(out))
+    return rendered, warnings
 
 
 def run_render(args: argparse.Namespace, *, state: dict[str, bool] | None = None) -> dict[str, Any]:
-    """Compile a standalone .typ visual card to PNG/SVG and fail closed on warnings."""
-    source_arg: Path = args.source
-    source_path = source_arg.resolve()
-    if not source_path.is_file() or source_path.suffix.lower() != ".typ":
-        raise ValueError(f"Typst source file must be an existing .typ file: {source_arg}")
-    if args.format not in ALLOWED_FIGURE_FORMATS:
-        raise ValueError(f"--format must be one of {sorted(ALLOWED_FIGURE_FORMATS)}")
-    if not 72 <= args.ppi <= 600:
-        raise ValueError("--ppi must be between 72 and 600")
-
-    if args.root is not None:
-        root_dir = args.root.resolve()
-    elif source_path.parent.name == "figures" and any(p.is_file() for p in source_path.parent.parent.glob("*.typ")):
-        root_dir = source_path.parent.parent
-    else:
-        root_dir = source_path.parent
-    if not source_path.is_relative_to(root_dir):
-        raise ValueError(f"Typst source must reside inside --root ({root_dir}): {source_path}")
-    out_path = _validate_output_path(
-        args.output or source_path.with_suffix(f".{args.format}"),
-        boundary=None if args.output is not None else root_dir,
-        label="render output",
+    src = args.source.resolve()
+    if not src.is_file() or src.suffix.lower() != ".typ":
+        raise ValueError(f"Typst source file must be an existing .typ file: {args.source}")
+    if args.format not in ALLOWED_FIGURE_FORMATS or not 72 <= args.ppi <= 600:
+        raise ValueError("Invalid --format or --ppi (72-600).")
+    root_dir = (
+        args.root.resolve()
+        if args.root is not None
+        else (
+            src.parent.parent
+            if src.parent.name == "figures" and any(p.is_file() for p in src.parent.parent.glob("*.typ"))
+            else src.parent
+        )
     )
-    if out_path == source_path or out_path.suffix.lower() == ".typ":
-        raise ValueError(f"Output path must differ from Typst source files: {args.output or out_path}")
-
-    extra_fonts = list(args.font_path) if args.font_path else []
-    if root_dir != source_path.parent and (root_dir / "fonts").is_dir():
-        extra_fonts.append(root_dir / "fonts")
-    fonts = discover_font_paths(source_path, extra_fonts or None)
-    package_path = discover_package_path(getattr(args, "package_path", None))
-    typst_args = [
-        *typst_font_args(fonts),
-        *typst_package_args(package_path),
-        *typst_input_args(getattr(args, "inputs", None)),
-    ]
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = ["compile", "--root", str(root_dir), *typst_args, "--format", args.format]
-    if args.format == "png":
-        cmd.extend(["--ppi", str(args.ppi)])
-    cmd.extend([str(source_path), str(out_path)])
-    proc = run_typst(cmd)
-    if proc.returncode != 0 or not out_path.is_file() or out_path.stat().st_size == 0:
-        detail = " ".join((proc.stderr or proc.stdout).split())[-400:]
-        raise RuntimeError(f"Error rendering {source_path.name}: {detail}")
-
-    warnings, syntax_warnings, font_warnings, other_warnings = collect_typst_warnings(proc.stderr or "")
-    strict_fonts = not args.allow_font_warnings
-    payload: dict[str, Any] = {
-        "ok": not syntax_warnings and not other_warnings and (not font_warnings or not strict_fonts),
-        "source": str(source_path),
-        "output": str(out_path),
+    if not src.is_relative_to(root_dir):
+        raise ValueError(f"Typst source must reside inside --root ({root_dir}): {src}")
+    out = _validate_output_path(
+        args.output or src.with_suffix(f".{args.format}"),
+        boundary=None if args.output else root_dir,
+        label="Output path",
+        forbid_source=src,
+    )
+    extra_fonts = [root_dir / "fonts"] if root_dir != src.parent and (root_dir / "fonts").is_dir() else []
+    fonts, typst_args = _common_typst_args(src, args, extra_fonts)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    err = _typst_compile(
+        src,
+        out,
+        root=root_dir,
+        typst_args=typst_args,
+        fmt=args.format,
+        ppi=args.ppi,
+        label=f"Error rendering {src.name}",
+    )
+    warnings = _collect_warnings(err)
+    strict = not args.allow_font_warnings
+    payload = {
+        "ok": not any(k != "font" or strict for k, _ in warnings),
+        "source": str(src),
+        "output": str(out),
         "format": args.format,
         "ppi": args.ppi if args.format == "png" else None,
         "root": str(root_dir),
         "font_paths": [str(p) for p in fonts],
-        "warnings": warnings,
+        "warnings": [line for _, line in warnings],
     }
-    emit_payload(payload, json_output=args.json_output)
-    if state is not None:
-        state["emitted_json"] = bool(args.json_output)
-    raise_on_typst_warnings(syntax_warnings, font_warnings, other_warnings, strict_fonts=strict_fonts)
+    _emit(payload, json_output=args.json_output, state=state)
+    _raise_on_warnings(warnings, strict_fonts=strict)
     return payload
 
 
-def _validate_check_args(args: argparse.Namespace) -> Path:
-    deck_arg: Path = args.deck
-    deck_path = deck_arg.resolve()
-    if not deck_path.is_file() or deck_path.suffix.lower() != ".typ":
-        raise ValueError(f"Deck source must be an existing .typ file: {deck_arg}")
-    if args.figure_format not in ALLOWED_FIGURE_FORMATS:
-        raise ValueError(f"--figure-format must be one of {sorted(ALLOWED_FIGURE_FORMATS)}")
-    if args.expected_slides is not None and args.expected_slides < 1:
-        raise ValueError("--expected-slides must be >= 1")
-    if args.max_words is not None and args.max_words < 1:
-        raise ValueError("--max-words must be >= 1")
-    if not 72 <= args.ppi <= 600:
-        raise ValueError("--ppi must be between 72 and 600")
-    return deck_path
-
-
-def _compile_pdf_and_pngs(
-    deck_path: Path, deck_dir: Path, typst_args: list[str], pdf_path: Path, preview_dir: Path, *, ppi: int
-) -> tuple[list[Path], str, str]:
-    pdf_path.parent.mkdir(parents=True, exist_ok=True)
-    preview_dir.mkdir(parents=True, exist_ok=True)
-    stem = deck_path.stem
-    slide_png_re = re.compile(rf"^{re.escape(stem)}-(\d+)\.png$")
-    for stale_png in preview_dir.iterdir():
-        if not stale_png.is_symlink() and stale_png.is_file() and slide_png_re.match(stale_png.name):
-            stale_png.unlink()
-    pdf_proc = run_typst(["compile", "--root", str(deck_dir), *typst_args, str(deck_path), str(pdf_path)])
-    if pdf_proc.returncode != 0:
-        raise RuntimeError(f"Typst PDF compile failed: {' '.join((pdf_proc.stderr or pdf_proc.stdout).split())[-400:]}")
-    png_pattern = preview_dir / f"{stem}-{{p}}.png"
-    png_proc = run_typst(
-        [
-            "compile",
-            "--root",
-            str(deck_dir),
-            *typst_args,
-            "--format",
-            "png",
-            "--ppi",
-            str(ppi),
-            str(deck_path),
-            str(png_pattern),
-        ]
-    )
-    if png_proc.returncode != 0:
-        raise RuntimeError(f"Typst PNG render failed: {' '.join((png_proc.stderr or png_proc.stdout).split())[-400:]}")
-    png_pairs = [
-        (int(m.group(1)), p) for p in preview_dir.iterdir() if p.is_file() and (m := slide_png_re.match(p.name))
-    ]
-    png_files = [path for _, path in sorted(png_pairs, key=lambda pair: pair[0])]
-    if not png_files:
-        raise RuntimeError(f"Typst produced zero PNG preview slides in {preview_dir}")
-    return png_files, pdf_proc.stderr or "", png_proc.stderr or ""
-
-
-def _resolve_outputs(args: argparse.Namespace, deck_path: Path, deck_dir: Path) -> tuple[Path, Path | None, Path]:
+def _resolve_check_outputs(args: argparse.Namespace, deck: Path, deck_dir: Path) -> tuple[Path, Path | None, Path]:
     pdf_path = _validate_output_path(
-        args.output or deck_path.with_suffix(".pdf"),
-        boundary=None if args.output is not None else deck_dir,
-        label="output PDF",
+        args.output or deck.with_suffix(".pdf"),
+        boundary=None if args.output else deck_dir,
+        label="Output PDF path",
+        forbid_source=deck,
     )
-    if pdf_path == deck_path or pdf_path.suffix.lower() == ".typ":
-        raise ValueError(f"Output PDF path must differ from Typst source files: {args.output or pdf_path}")
     pptx_target: Path | None = None
     if args.pptx is not None:
         raw_pptx = pdf_path.with_suffix(".pptx") if args.pptx is _AUTO_PPTX else args.pptx
         pptx_target = _validate_output_path(
             raw_pptx,
             boundary=deck_dir if (args.pptx is _AUTO_PPTX and args.output is None) else None,
-            label="output PPTX",
+            label="Output PPTX path",
+            forbid_source=deck,
         )
-        if pptx_target == deck_path or pptx_target.suffix.lower() == ".typ":
-            raise ValueError(f"Output PPTX path must differ from Typst source files: {pptx_target}")
     preview_dir = _validate_output_path(
-        args.png_dir or (deck_dir / "_preview"),
-        boundary=None if args.png_dir is not None else deck_dir,
-        label="preview directory",
+        args.png_dir or (deck_dir / "_preview"), boundary=None if args.png_dir else deck_dir, label="preview directory"
     )
     return pdf_path, pptx_target, preview_dir
 
 
-def _check_word_violations(
-    slide_words: dict[int, int], appendix_slides: set[int], max_words: int | None
-) -> dict[int, int]:
-    if max_words is None:
-        return {}
-    if not slide_words:
-        raise ValueError("No <fmind-slide-words> metadata found; import @local/fmind:0.1.0 to enforce --max-words.")
-    return {p: c for p, c in slide_words.items() if c > max_words and p not in appendix_slides}
-
-
-def _collect_merged_warnings(
-    rendered: tuple[list[str], list[str], list[str], list[str]], pdf_err: str, png_err: str
-) -> tuple[list[str], list[str], list[str], list[str]]:
-    dw, d_syn, d_font, d_other = collect_typst_warnings(pdf_err)
-    pw, p_syn, p_font, p_other = collect_typst_warnings(png_err)
-    return (
-        [*rendered[0], *dict.fromkeys([*dw, *pw])],
-        [*rendered[1], *dict.fromkeys([*d_syn, *p_syn])],
-        [*rendered[2], *dict.fromkeys([*d_font, *p_font])],
-        [*rendered[3], *dict.fromkeys([*d_other, *p_other])],
+def _compile_deck(
+    deck: Path, deck_dir: Path, typst_args: list[str], pdf_path: Path, preview_dir: Path, ppi: int
+) -> tuple[list[Path], str, str]:
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    pat = re.compile(rf"^{re.escape(deck.stem)}-(\d+)\.png$")
+    for stale in preview_dir.iterdir():
+        if not stale.is_symlink() and stale.is_file() and pat.match(stale.name):
+            stale.unlink()
+    pdf_err = _typst_compile(
+        deck, pdf_path, root=deck_dir, typst_args=typst_args, label="Typst PDF compile failed", check_file=False
     )
+    png_err = _typst_compile(
+        deck,
+        preview_dir / f"{deck.stem}-{{p}}.png",
+        root=deck_dir,
+        typst_args=typst_args,
+        fmt="png",
+        ppi=ppi,
+        label="Typst PNG render failed",
+        check_file=False,
+    )
+    pairs = [(int(m.group(1)), p) for p in preview_dir.iterdir() if p.is_file() and (m := pat.match(p.name))]
+    pngs = [p for _, p in sorted(pairs)]
+    if not pngs:
+        raise RuntimeError(f"Typst produced zero PNG preview slides in {preview_dir}")
+    return pngs, pdf_err, png_err
 
 
 def run_check(args: argparse.Namespace, *, state: dict[str, bool] | None = None) -> dict[str, Any]:
-    """Compile figures/PDF/PNGs (+ optional .pptx) and enforce slide-count, word-cap, and warning gates."""
-    deck_path = _validate_check_args(args)
-    deck_dir = deck_path.parent
-    fonts = discover_font_paths(deck_path, args.font_path)
-    package_path = discover_package_path(getattr(args, "package_path", None))
-    typst_args = [
-        *typst_font_args(fonts),
-        *typst_package_args(package_path),
-        *typst_input_args(getattr(args, "inputs", None)),
-    ]
-    strict_fonts = not args.allow_font_warnings
-    rendered_figures, fig_all, fig_syn, fig_font, fig_other = (
-        compile_deck_figures(deck_dir, typst_args, figure_format=args.figure_format, ppi=args.ppi)
+    deck = args.deck.resolve()
+    if not deck.is_file() or deck.suffix.lower() != ".typ":
+        raise ValueError(f"Deck source must be an existing .typ file: {args.deck}")
+    if (
+        (args.expected_slides is not None and args.expected_slides < 1)
+        or (args.max_words is not None and args.max_words < 1)
+        or not 72 <= args.ppi <= 600
+    ):
+        raise ValueError("Invalid --expected-slides, --max-words, or --ppi.")
+    deck_dir = deck.parent
+    fonts, typst_args = _common_typst_args(deck, args)
+    strict = not args.allow_font_warnings
+    rendered_figs, fig_warnings = (
+        _compile_figures(deck_dir, typst_args, fmt=args.figure_format, ppi=args.ppi)
         if args.render_figures
-        else ([], [], [], [], [])
+        else ([], [])
     )
-    pdf_path, pptx_target, preview_dir = _resolve_outputs(args, deck_path, deck_dir)
-    png_files, pdf_err, png_err = _compile_pdf_and_pngs(
-        deck_path, deck_dir, typst_args, pdf_path, preview_dir, ppi=args.ppi
-    )
-    slide_count = len(png_files)
-    notes, meta_title, slide_words, appendix_slides, is_draft = query_deck_info(deck_path, deck_dir, typst_args)
-    word_violations = _check_word_violations(slide_words, appendix_slides, args.max_words)
-    all_warnings, syntax_warnings, font_warnings, other_warnings = _collect_merged_warnings(
-        (fig_all, fig_syn, fig_font, fig_other), pdf_err, png_err
-    )
-    overflow = args.expected_slides is not None and slide_count != args.expected_slides
+    pdf_path, pptx_target, preview_dir = _resolve_check_outputs(args, deck, deck_dir)
+    pngs, pdf_err, png_err = _compile_deck(deck, deck_dir, typst_args, pdf_path, preview_dir, args.ppi)
+    notes, meta_title, slide_words, appendix, is_draft = _query_deck_info(deck, deck_dir, typst_args)
+    if args.max_words is not None and not slide_words:
+        raise ValueError("No <fmind-slide-words> metadata found; import @local/fmind:0.1.0 to enforce --max-words.")
+    word_violations = {
+        p: c for p, c in slide_words.items() if args.max_words is not None and c > args.max_words and p not in appendix
+    }
+    deck_warnings = list(dict.fromkeys([*_collect_warnings(pdf_err), *_collect_warnings(png_err)]))
+    warnings = [*fig_warnings, *deck_warnings]
+    overflow = args.expected_slides is not None and len(pngs) != args.expected_slides
     draft_blocked = is_draft and not bool(getattr(args, "allow_draft", False))
-    ok = not (
-        overflow
-        or draft_blocked
-        or word_violations
-        or syntax_warnings
-        or other_warnings
-        or (font_warnings and strict_fonts)
-    )
+    ok = not (overflow or draft_blocked or word_violations or any(k != "font" or strict for k, _ in warnings))
     pptx_path = (
         pptx_builder.build_pptx(
-            png_files,
+            pngs,
             pptx_target,
-            title=(meta_title or deck_path.stem),
+            title=(meta_title or deck.stem),
             speaker_notes=notes,
-            lang=getattr(args, "lang", "en-US"),
-            theme_name=getattr(args, "theme_name", "Fmind"),
+            lang=args.lang,
+            theme_name=args.theme_name,
         )
         if ok and pptx_target is not None
         else None
     )
     payload: dict[str, Any] = {
         "ok": ok,
-        "deck": str(deck_path),
+        "deck": str(deck),
         "pdf": str(pdf_path),
         "draft": is_draft,
-        "slide_count": slide_count,
+        "slide_count": len(pngs),
         "expected_slides": args.expected_slides,
         "png_dir": str(preview_dir),
-        "png_files": [str(p) for p in png_files],
+        "png_files": [str(p) for p in pngs],
         "font_paths": [str(p) for p in fonts],
-        "rendered_figures": rendered_figures,
-        "warnings": all_warnings,
+        "rendered_figures": rendered_figs,
+        "warnings": [line for _, line in warnings],
+        **({"pptx": str(pptx_path), "speaker_notes_slides": sorted(notes)} if pptx_path else {}),
+        **({"slide_words": slide_words} if slide_words else {}),
+        **({"appendix_slides": sorted(appendix)} if appendix else {}),
+        **({"max_words": args.max_words, "word_violations": word_violations} if args.max_words is not None else {}),
     }
-    if pptx_path is not None:
-        payload["pptx"], payload["speaker_notes_slides"] = str(pptx_path), sorted(notes)
-    if slide_words:
-        payload["slide_words"] = slide_words
-    if appendix_slides:
-        payload["appendix_slides"] = sorted(appendix_slides)
-    if args.max_words is not None:
-        payload["max_words"], payload["word_violations"] = args.max_words, word_violations
-    emit_payload(payload, json_output=args.json_output)
-    if state is not None:
-        state["emitted_json"] = bool(args.json_output)
-    raise_on_typst_warnings(syntax_warnings, font_warnings, other_warnings, strict_fonts=strict_fonts)
+    _emit(payload, json_output=args.json_output, state=state)
+    _raise_on_warnings(warnings, strict_fonts=strict)
     if draft_blocked:
-        raise ValueError(
-            "Deck is still in draft mode (`draft: true` / `--input draft=true`); "
-            "set `draft: false` for final builds or pass `--allow-draft`."
-        )
+        raise ValueError("Deck is still in draft mode (`draft: true`); set `draft: false` or pass `--allow-draft`.")
     if word_violations:
-        details = ", ".join(f"slide {p}: {c} words" for p, c in sorted(word_violations.items()))
-        raise ValueError(f"Slide word limit exceeded (max {args.max_words}): {details}")
+        raise ValueError(
+            "Slide word limit exceeded: "
+            + ", ".join(f"slide {p}: {c} words" for p, c in sorted(word_violations.items()))
+        )
     if overflow:
         raise ValueError(
-            f"Overflow/mismatch: expected {args.expected_slides} slides, compiled {slide_count}. "
-            f"Inspect {preview_dir} for clipped or spilled content."
+            f"Overflow/mismatch: expected {args.expected_slides} slides, compiled {len(pngs)}. Inspect {preview_dir}."
         )
     return payload
 
 
-def _add_typst_render_options(subparser: argparse.ArgumentParser, *, ppi_help: str) -> None:
-    subparser.add_argument("--ppi", type=int, default=192, help=ppi_help)
-    subparser.add_argument(
-        "--font-path", type=Path, action="append", default=None, help="Additional Typst font directory."
+def _add_common_options(sub: argparse.ArgumentParser) -> None:
+    sub.add_argument("--ppi", type=int, default=192, help="PNG resolution (72-600, default: 192).")
+    sub.add_argument("--font-path", type=Path, action="append", default=None, help="Additional Typst font directory.")
+    sub.add_argument("--package-path", type=Path, default=None, help="Typst local package directory.")
+    sub.add_argument(
+        "--input", dest="inputs", action="append", default=None, help="Pass KEY=VALUE to Typst sys.inputs."
     )
-    subparser.add_argument(
-        "--package-path",
-        type=Path,
-        default=None,
-        help="Typst local package directory (defaults to TYPST_PACKAGE_PATH or ~/.agents/typst/packages).",
-    )
-    subparser.add_argument(
-        "--input",
-        dest="inputs",
-        action="append",
-        default=None,
-        help="Pass a KEY=VALUE pair to Typst sys.inputs (for example, draft=true).",
-    )
-    subparser.add_argument(
-        "--allow-font-warnings",
-        action="store_true",
-        help="Allow Typst `unknown font family` warnings instead of failing closed.",
-    )
-    subparser.add_argument("--json", dest="json_output", action="store_true", help="Emit JSON on stdout.")
+    sub.add_argument("--allow-font-warnings", action="store_true", help="Allow `unknown font family` warnings.")
+    sub.add_argument("--json", dest="json_output", action="store_true", help="Emit JSON on stdout.")
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    if hasattr(parser, "suggest_on_error"):
+    if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
-    subparsers = parser.add_subparsers(dest="command", required=True)
-
-    check_p = subparsers.add_parser(
-        "check",
-        help="Compile figures/PDF/PNGs (+ optional .pptx) and enforce slide-count, word-cap, and warning gates.",
-        allow_abbrev=False,
+    subs = parser.add_subparsers(dest="command", required=True)
+    cp = subs.add_parser(
+        "check", help="Compile figures/PDF/PNGs (+ optional .pptx) and enforce gates.", allow_abbrev=False
     )
-    check_p.add_argument("deck", type=Path, help="Main Typst deck source (.typ).")
-    check_p.add_argument("-o", "--output", type=Path, default=None, help="Compiled PDF output path.")
-    check_p.add_argument(
-        "--pptx",
-        nargs="?",
-        const=_AUTO_PPTX,
-        default=None,
-        type=Path,
-        help="Also pack 16:9 PNGs + speaker notes into a .pptx file (default: <pdf_stem>.pptx).",
+    cp.add_argument("deck", type=Path, help="Main Typst deck source (.typ).")
+    cp.add_argument("-o", "--output", type=Path, default=None, help="Compiled PDF output path.")
+    cp.add_argument(
+        "--pptx", nargs="?", const=_AUTO_PPTX, default=None, type=Path, help="Also pack PNGs + notes into .pptx."
     )
-    check_p.add_argument(
-        "--lang",
-        default="en-US",
-        help="BCP-47 language tag for PPTX speaker notes XML (default: en-US; for example, fr-FR).",
+    cp.add_argument("--lang", default="en-US", help="BCP-47 language tag for PPTX notes (default: en-US).")
+    cp.add_argument(
+        "--theme-name", default="Fmind", help="PPTX theme name (default: Fmind; pass 'neutral' for client decks)."
     )
-    check_p.add_argument(
-        "--theme-name",
-        default="Fmind",
-        help="PPTX theme name (default: Fmind; pass 'neutral' for unbranded customer decks).",
+    cp.add_argument("--expected-slides", type=int, default=None, help="Fail if rendered page count differs from N.")
+    cp.add_argument("--max-words", type=int, default=None, help="Fail if any non-appendix slide exceeds N words.")
+    cp.add_argument("--allow-draft", action="store_true", help="Allow <fmind-draft-mode> decks.")
+    cp.add_argument("--png-dir", type=Path, default=None, help="Directory for PNG slide previews.")
+    cp.add_argument("--render-figures", action="store_true", help="Compile figures/*.typ before main deck.")
+    cp.add_argument(
+        "--figure-format", default="svg", choices=sorted(ALLOWED_FIGURE_FORMATS), help="Figure format (default: svg)."
     )
-    check_p.add_argument(
-        "--expected-slides", type=int, default=None, help="Fail if rendered page count differs from N."
-    )
-    check_p.add_argument(
-        "--max-words",
-        type=int,
-        default=None,
-        help="Fail if any slide exceeds N visible words reported in <fmind-slide-words>.",
-    )
-    check_p.add_argument(
-        "--allow-draft",
-        action="store_true",
-        help="Allow <fmind-draft-mode> decks instead of failing closed on final builds.",
-    )
-    check_p.add_argument("--png-dir", type=Path, default=None, help="Directory for PNG slide previews.")
-    check_p.add_argument("--render-figures", action="store_true", help="Compile figures/*.typ before main deck.")
-    check_p.add_argument(
-        "--figure-format",
-        default="svg",
-        choices=sorted(ALLOWED_FIGURE_FORMATS),
-        help="Figure output format when --render-figures is set (default: svg).",
-    )
-    _add_typst_render_options(check_p, ppi_help="PNG preview resolution (72-600, default: 192).")
-
-    render_p = subparsers.add_parser(
-        "render",
-        help="Compile a standalone .typ visual card or figure to PNG/SVG.",
-        allow_abbrev=False,
-    )
-    render_p.add_argument("source", type=Path, help="Standalone Typst visual card (.typ).")
-    render_p.add_argument("-o", "--output", type=Path, default=None, help="Compiled PNG or SVG output path.")
-    render_p.add_argument(
-        "--format",
-        default="png",
-        choices=sorted(ALLOWED_FIGURE_FORMATS),
-        help="Output image format (default: png).",
-    )
-    render_p.add_argument("--root", type=Path, default=None, help="Typst --root directory (default: source parent).")
-    _add_typst_render_options(render_p, ppi_help="PNG resolution (72-600, default: 192).")
+    _add_common_options(cp)
+    rp = subs.add_parser("render", help="Compile a standalone .typ visual card or figure.", allow_abbrev=False)
+    rp.add_argument("source", type=Path, help="Standalone Typst visual card (.typ).")
+    rp.add_argument("-o", "--output", type=Path, default=None, help="Compiled PNG or SVG output path.")
+    rp.add_argument("--format", default="png", choices=sorted(ALLOWED_FIGURE_FORMATS), help="Output image format.")
+    rp.add_argument("--root", type=Path, default=None, help="Typst --root directory (default: source parent).")
+    _add_common_options(rp)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = _build_parser()
-    args = parser.parse_args(argv)
+    args = _build_parser().parse_args(argv)
     state = {"emitted_json": False}
     try:
-        if args.command == "check":
-            run_check(args, state=state)
-        else:
-            run_render(args, state=state)
+        (run_check if args.command == "check" else run_render)(args, state=state)
     except (OSError, RuntimeError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         if getattr(args, "json_output", False):
             err_payload = json.dumps({"ok": False, "error": str(exc)}) + "\n"

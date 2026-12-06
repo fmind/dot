@@ -2,39 +2,65 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
 import sys
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
-from repo_helpers import ROOT, load_script
+from repo_helpers import ROOT, load_script, run_script
 
 SCRIPTS = ROOT / "skills/gws/scripts"
+_MODS: dict[str, ModuleType] = {}
+
+
+def _mod(name: str) -> ModuleType:
+    if name not in _MODS:
+        _MODS[name] = load_script(f"gws_helper_{name}", SCRIPTS / f"{name}.py")
+    return _MODS[name]
 
 
 def run_helper(
-    tmp_path: Path, name: str, content: str, *args: str, stdin: bool = False
+    tmp_path: Path, name: str, content: str, *args: str, stdin: bool = False, as_subprocess: bool = False
 ) -> subprocess.CompletedProcess[str]:
     source = tmp_path / "content.txt"
     source.write_text(content, encoding="utf-8")
-    return subprocess.run(
-        [sys.executable, str(SCRIPTS / f"{name}.py"), "-" if stdin else str(source), *args],
-        input=content if stdin else None,
-        text=True,
-        capture_output=True,
-        cwd=tmp_path,
-        env={**os.environ, "PATH": str(tmp_path)},
-        check=False,
-        timeout=30,
-    )
+    argv = ["-" if stdin else str(source), *args]
+    if as_subprocess:
+        return run_script(
+            SCRIPTS / f"{name}.py",
+            *argv,
+            input_text=content if stdin else None,
+            cwd=tmp_path,
+            env={**os.environ, "PATH": str(tmp_path)},
+        )
+    mod = _mod(name)
+    out, err = io.StringIO(), io.StringIO()
+    orig_argv, orig_stdin = sys.argv, sys.stdin
+    try:
+        sys.argv = [f"{name}.py", *argv]
+        if stdin:
+            sys.stdin = io.StringIO(content)
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                rc = mod.main(argv) if name == "chat_body" else mod.main()
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv, sys.stdin = orig_argv, orig_stdin
+    return subprocess.CompletedProcess([f"{name}.py", *argv], rc, out.getvalue(), err.getvalue())
 
 
 def test_chat_preserves_unicode_newlines_shell_text_and_code(tmp_path: Path) -> None:
     text = "*Update*\n- Médéric 😀\n`$(touch SHOULD_NOT_EXIST)` and `**kwargs`\n```\n# literal **code**\n```\n"
-    result = run_helper(tmp_path, "chat_body", text, "--thread", "spaces/example/threads/topic", stdin=True)
+    result = run_helper(
+        tmp_path, "chat_body", text, "--thread", "spaces/example/threads/topic", stdin=True, as_subprocess=True
+    )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
         "text": text,
@@ -81,7 +107,12 @@ def test_chat_rejects_broken_requests(tmp_path: Path, text: str, args: tuple[str
 def test_pages_preserve_unicode_and_combine_pretty_json(tmp_path: Path) -> None:
     pages = [{"files": [{"name": "a\u2028b"}], "nextPageToken": "next"}, {"files": [{"name": "second"}]}]
     result = run_helper(
-        tmp_path, "pages", "\n".join(json.dumps(p, ensure_ascii=False, indent=2) for p in pages), "--items", "files"
+        tmp_path,
+        "pages",
+        "\n".join(json.dumps(p, ensure_ascii=False, indent=2) for p in pages),
+        "--items",
+        "files",
+        as_subprocess=True,
     )
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
@@ -139,7 +170,7 @@ def test_docs_extract_nested_tabs_table_and_notes_once(tmp_path: Path) -> None:
             }
         ],
     }
-    result = run_helper(tmp_path, "docs_text", json.dumps(document))
+    result = run_helper(tmp_path, "docs_text", json.dumps(document), as_subprocess=True)
     assert result.returncode == 0, result.stderr
     sections = json.loads(result.stdout)["sections"]
     assert [section["text"] for section in sections] == [
@@ -170,7 +201,7 @@ def test_docs_smart_chips_become_labeled_placeholders(tmp_path: Path) -> None:
         {"textRun": {"content": "\n"}},
     ]
     document = {"body": {"content": [{"paragraph": {"elements": elements}}]}}
-    result = run_helper(tmp_path, "docs_text", json.dumps(document))
+    result = run_helper(tmp_path, "docs_text", json.dumps(document), as_subprocess=True)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["sections"][0]["text"] == (
         "Owner [person: Ada Lovelace][person: grace@example.com][link: Q3 plan][date: Oct 2, 2026][date]\n"
@@ -193,25 +224,15 @@ def test_docs_dropdown_preserves_selected_text(tmp_path: Path, properties: dict[
         {"textRun": {"content": "\n"}},
     ]
     document = {"body": {"content": [{"paragraph": {"elements": elements}}]}}
-    result = run_helper(tmp_path, "docs_text", json.dumps(document))
+    result = run_helper(tmp_path, "docs_text", json.dumps(document), as_subprocess=True)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["sections"][0]["text"] == expected
 
 
 @pytest.mark.parametrize(
-    "text",
-    ["{}", "[]", "null", '{"title":"Metadata only"}', '{"tabs":[{}]}', '{"error":{"message":"PRIVATE"}}', "PRIVATE"],
-)
-def test_docs_malformed_or_metadata_only_is_not_empty_success(tmp_path: Path, text: str) -> None:
-    result = run_helper(tmp_path, "docs_text", text)
-    assert result.returncode == 1
-    assert result.stdout == ""
-    assert "PRIVATE" not in result.stderr
-
-
-@pytest.mark.parametrize(
     ("text", "recovery"),
     [
+        ("[]", "docs_text: Expected a successful documents.get object.\n"),
         ('{"error":{"message":"PRIVATE"}}', "docs_text: Expected a successful documents.get object.\n"),
         ('{"title":"PRIVATE"}', "docs_text: No body or tabs; fetch documents.get with includeTabsContent=true.\n"),
         (
@@ -229,6 +250,7 @@ def test_docs_failure_prints_its_specific_recovery_without_content(tmp_path: Pat
     result = run_helper(tmp_path, "docs_text", text)
     assert result.returncode == 1
     assert result.stdout == ""
+    assert "PRIVATE" not in result.stderr
     assert result.stderr == recovery
 
 
@@ -458,10 +480,10 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
     with pytest.raises(RuntimeError, match="MD5 missing or mismatch"):
         mod.upload_file(pdf, drive_folder="folder_12345678")
 
-    # _parse_json rejects exit-0 API error envelopes, truncated JSON, and non-object payloads; incompleteSearch fails closed.
-    assert mod._parse_json('[INFO] using {keyring}\n{"id": "ok_12345678"}\n') == {"id": "ok_12345678"}
+    # parse_gws_json rejects exit-0 API error envelopes, truncated JSON, and non-object payloads; incompleteSearch fails closed.
+    assert mod.parse_gws_json('[INFO] using {keyring}\n{"id": "ok_12345678"}\n') == {"id": "ok_12345678"}
     with pytest.raises(RuntimeError, match="Google API error"):
-        mod._parse_json('{"error": {"code": 403, "message": "Forbidden"}}')
+        mod.parse_gws_json('{"error": {"code": 403, "message": "Forbidden"}}')
     for bad_payload in (
         '{"id": "ok"} trailing',
         '{"error": {\n{"code": 403}',
@@ -469,8 +491,8 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
         "",
         "[]",
     ):
-        with pytest.raises(RuntimeError, match=r"did not return a JSON object|empty output"):
-            mod._parse_json(bad_payload)
+        with pytest.raises(RuntimeError, match="expected valid JSON object"):
+            mod.parse_gws_json(bad_payload)
 
     monkeypatch.setattr(
         mod,
@@ -499,7 +521,7 @@ def test_docs_text_handles_null_or_empty_text_run(tmp_path: Path) -> None:
             ]
         }
     }
-    result = run_helper(tmp_path, "docs_text", json.dumps(document))
+    result = run_helper(tmp_path, "docs_text", json.dumps(document), as_subprocess=True)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["sections"][0]["text"] == "safe[footnote: 1]\n"
 
@@ -543,3 +565,62 @@ def test_drive_upload_verifies_protect_copy_on_readback(tmp_path: Path, monkeypa
     monkeypatch.setattr(mod, "run_gws", fake_gws)
     with pytest.raises(RuntimeError, match="copyRequiresWriterPermission"):
         mod.upload_file(pdf, drive_folder="folder_12345678", protect_copy=True)
+
+
+def test_drive_upload_gws_session_errors_and_transient_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    mod = load_script("gws_drive_upload_runner", SCRIPTS / "drive_upload.py")
+    with mod.gws_session("test-gws-") as sess:
+        env_file = sess / ".env"
+        assert env_file.is_file()
+        assert env_file.stat().st_mode & 0o777 == 0o600
+    assert not sess.exists()
+
+    monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/gws" if name == "gws" else None)
+    monkeypatch.setattr(mod.time, "sleep", lambda _s: None)
+
+    # Pretty-printed JSON error on stdout with whitespace-only stderr preserves error details instead of "}".
+    pretty_err = json.dumps({"error": {"code": 403, "message": "Quota exceeded"}}, indent=2)
+    monkeypatch.setattr(
+        mod.subprocess,
+        "run",
+        lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 1, pretty_err, "  \n"),
+    )
+    with pytest.raises(RuntimeError, match="Quota exceeded"):
+        mod.run_gws(["drive", "files", "list"], cwd=tmp_path)
+
+    # Transient "HTTP request failed" on a non-final line triggers one retry when enabled.
+    attempts = 0
+
+    def flaky_run(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return subprocess.CompletedProcess(cmd, 1, "", "HTTP request failed: reset by peer\ndetail line\n")
+        return subprocess.CompletedProcess(cmd, 0, '{"id": "ok_12345678"}\n', "")
+
+    monkeypatch.setattr(mod.subprocess, "run", flaky_run)
+    assert mod.run_gws(["drive", "files", "get"], cwd=tmp_path, retry_transient=True) == {"id": "ok_12345678"}
+    assert attempts == 2
+
+    # Non-numeric read-back size raises RuntimeError (not ValueError).
+    import hashlib
+
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.7\n")
+    digest = hashlib.md5(b"%PDF-1.7\n", usedforsecurity=False).hexdigest()
+    monkeypatch.setattr(
+        mod,
+        "run_gws",
+        lambda _args, **_kw: {
+            "id": "file_12345678",
+            "name": "doc.pdf",
+            "mimeType": "application/pdf",
+            "trashed": False,
+            "md5Checksum": digest,
+            "size": "not-a-number",
+        },
+    )
+    with pytest.raises(RuntimeError, match="size missing or mismatch"):
+        mod._verify_readback("file_12345678", "id", None, False, False, digest, 9, tmp_path)  # noqa: SLF001

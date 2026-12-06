@@ -33,7 +33,8 @@ jactionlint = "latest"
 lefthook = "latest"
 shellcheck = "latest"
 # repo-core:tools:end
-python = "3.15"
+# Default 3.14 floor for widest compatibility; bump to 3.15 for greenfield apps.
+python = "3.14"
 uv = "latest"
 
 [tasks.all]
@@ -127,8 +128,73 @@ run = ["UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check", "
 alias = "t"
 description = "Run offline unit tests with a visible randomly seed"
 env.TZ = "UTC"
-# Keep the pytest header (prints --randomly-seed for flake replay); pass --cov on demand or use diff-cover.
+# Keep the pytest header (prints --randomly-seed for flake replay); use check:test-diff for PR coverage.
 run = 'uv run --locked pytest -m "not integration and not e2e"'
+
+[tasks."check:test-diff"]
+description = "Audit diff for test weakening and verify branch coverage on changed lines"
+env.TZ = "UTC"
+usage = 'arg "[base]" default="" help="Git base ref (default: origin/$GITHUB_BASE_REF, origin/main, or HEAD)"'
+run = '''
+#!/usr/bin/env python3
+import os, re, subprocess, sys
+from pathlib import Path
+
+def pick_base() -> str:
+    if arg := os.environ.get("usage_base", "").strip():
+        return arg
+    if gh_base := os.environ.get("GITHUB_BASE_REF", "").strip():
+        return f"origin/{gh_base}"
+    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "origin/main"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        return "origin/main"
+    return "HEAD"
+
+base = pick_base()
+mb = subprocess.run(["git", "merge-base", base, "HEAD"], capture_output=True, text=True)
+diff_ref = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else base
+diff = subprocess.run(["git", "diff", "-U0", diff_ref, "--", "*.py", "*.toml"], capture_output=True, text=True, check=True).stdout
+added_bad = re.compile(r"(?:\.|@)skip(?:if|If|Unless)?\b|\bxfail\b|mark\.wip\b|pragma:\s*no cover|#\s*noqa\b|ignore\[|type:\s*ignore|fail_under|filterwarnings|deselect|omit|exclude_also|ty-baseline\.json|--update-baseline")
+untracked_bad = re.compile(r"(?:\.|@)skip(?:if|If|Unless)?\b|\bxfail\b|mark\.wip\b|pragma:\s*no cover|#\s*noqa\b|ignore\[")
+assert_re, match_re = re.compile(r"^\s*assert\b"), re.compile(r"\bmatch=")
+
+hits: list[str] = []
+counts: dict[str, list[int]] = {}
+cur_old, cur_file = "", ""
+for line in diff.splitlines():
+    if line.startswith("--- "):
+        cur_old = line[6:] if line.startswith("--- a/") else ""
+    elif line.startswith("+++ "):
+        cur_file = cur_old if line == "+++ /dev/null" else (line[6:] if line.startswith("+++ b/") else line[4:])
+    elif line.startswith("-") and not line.startswith("---"):
+        c = counts.setdefault(cur_file, [0, 0, 0, 0])
+        c[0] += bool(assert_re.search(line[1:]))
+        c[2] += bool(match_re.search(line[1:]))
+    elif line.startswith("+") and not line.startswith("+++"):
+        c = counts.setdefault(cur_file, [0, 0, 0, 0])
+        c[1] += bool(assert_re.search(line[1:]))
+        c[3] += bool(match_re.search(line[1:]))
+        if added_bad.search(line[1:]):
+            hits.append(f"{cur_file}: +{line[1:].strip()}")
+for path, (rem_a, add_a, rem_m, add_m) in counts.items():
+    if rem_a > add_a:
+        hits.append(f"{path}: net assert drop ({rem_a} removed, {add_a} added)")
+    if rem_m > add_m:
+        hits.append(f"{path}: net match= drop ({rem_m} removed, {add_m} added)")
+untracked = subprocess.run(["git", "ls-files", "-z", "-o", "--exclude-standard", "--", "*.py"], capture_output=True, check=True).stdout
+for raw in filter(None, untracked.split(b"\0")):
+    rel = raw.decode("utf-8", errors="replace")
+    for idx, text in enumerate(Path(rel).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        if untracked_bad.search(text):
+            hits.append(f"{rel}:{idx}: {text.strip()}")
+
+Path(".cache").mkdir(exist_ok=True)
+fail_under = os.environ.get("DIFF_COVER_FAIL_UNDER", "90")
+pytest_rc = subprocess.run(["uv", "run", "--locked", "pytest", "-m", "not integration and not e2e", "--cov", "--cov-report=xml:.cache/coverage.xml"]).returncode
+cov_rc = 0 if pytest_rc else subprocess.run(["uv", "run", "--locked", "diff-cover", ".cache/coverage.xml", "--branch-coverage", f"--compare-branch={base}", "--include-untracked", "--format", "markdown:.cache/diff-cover.md", f"--fail-under={fail_under}"]).returncode
+if hits:
+    sys.stderr.write("Test-weakening signals found:\n" + "\n".join(f"  - {h}" for h in hits) + "\n")
+sys.exit(1 if (hits or pytest_rc or cov_rc) else 0)
+'''
 
 # repo-core:tasks:start
 [tasks."check:actions"]

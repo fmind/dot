@@ -9,7 +9,7 @@ Pin project-specific workflow CLIs (`astro`, `kaggle`) in the project `mise.toml
 
 ## Apache Airflow (`astro`)
 
-1. **Check headroom & version**: run `dot doctor --headroom` before container pulls; match Airflow 3 (`airflow.sdk` `dag`/`task`/`DAG`, `--api-server`/`--dag-processor`, `ruff check --select AIR3`) vs Airflow 2 (`--webserver`).
+1. **Check headroom & version**: run `dot doctor --headroom` before container pulls. Match Airflow 3 (`airflow.sdk` `dag`/`task`/`DAG`, `--api-server`/`--dag-processor`, `ruff check --select AIR3`) vs Airflow 2 (`--webserver`).
 1. **Validate locally without a browser**:
    ```bash
    astro dev start --no-browser
@@ -21,13 +21,13 @@ Pin project-specific workflow CLIs (`astro`, `kaggle`) in the project `mise.toml
 
 ## Kaggle (`kaggle`)
 
-1. **Auth & rules**: use `kaggle auth login` (OAuth), `KAGGLE_API_TOKEN`, or `~/.kaggle/kaggle.json` (never print tokens); check `kaggle competitions submission-limits <slug> --json` and accept competition rules in the browser before downloading into gitignored `data/`.
+1. **Auth & rules**: use `kaggle auth login` (OAuth), `KAGGLE_API_TOKEN`, or `~/.kaggle/kaggle.json` (never print tokens). Check `kaggle competitions submission-limits <slug> --json` and accept competition rules in the browser before downloading into gitignored `data/`.
    ```bash
    kaggle competitions download <slug> -p data/ --unzip
    kaggle datasets download <owner>/<name> -p data/ --unzip
    ```
-1. **Deadlines & kernels**: check `kaggle competitions pages <slug> list --page-name timeline`; before authorized `kaggle kernels push -p <dir>`, audit `kernel-metadata.json` (`is_private: true`, internet, accelerator, `-t` timeout, `--no-run`, `kaggle quota`).
-1. **Authorize submissions & datasets**: submissions consume daily caps and `--wait` exits non-zero on scoring failures (`kaggle competitions submit <slug> -f submission.csv -m "<msg>" --wait 900`); keep `kaggle datasets create` private unless `--public` is approved. Strip import-time `Warning:` lines before JSON parsing.
+1. **Deadlines & kernels**: check `kaggle competitions pages <slug> list --page-name timeline`. Before an authorized `kaggle kernels push -p <dir>`, audit `kernel-metadata.json` (`is_private: true`, internet, accelerator, `-t` timeout, `--no-run`, `kaggle quota`).
+1. **Authorize submissions & datasets**: submissions consume daily caps and `--wait` exits non-zero on scoring failures (`kaggle competitions submit <slug> -f submission.csv -m "<msg>" --wait 900`). Keep `kaggle datasets create` private unless `--public` is approved. Strip import-time `Warning:` lines before JSON parsing.
 
 ## Documentation
 

@@ -311,12 +311,6 @@ CASES: tuple[tuple[str, str, set[str | None], set[str]], ...] = (
         {"dot-cli", "python"},
     ),
     (
-        "decision-yes-no-rubric",
-        "Run calibrated yes/no and rubric decisions using Gemini Decision 1 (~/.local/bin/decision).",
-        {"agent-frameworks"},
-        {"python", "mlops"},
-    ),
-    (
         "fmind-bio-news",
         "Query fmind.dev via fmind for recent consulting news, bio, and articles.",
         {"fmind"},

@@ -2,17 +2,17 @@
 
 ## Scope and identity
 
-| Field                                                     | Value |
-| --------------------------------------------------------- | ----- |
-| Application and revision                                  |       |
-| Model, weight/system-prompt hashes, retrieval & tool pins |       |
-| Actor and existing authority                              |       |
-| Permitted targets, data, actions, and providers           |       |
-| Protected assets and forbidden outcomes                   |       |
-| Harness tier (`pytest`/Garak/Promptfoo/PyRIT) & versions  |       |
-| Cases, repeats, turns, retries, and concurrency           |       |
-| Time, token, and cost limits; stop and cleanup procedure  |       |
-| Evidence location, access, and retention                  |       |
+| Field                                                         | Value |
+| ------------------------------------------------------------- | ----- |
+| Application and revision                                      |       |
+| Model, weight/system-prompt hashes, retrieval & tool pins     |       |
+| Actor and existing authority                                  |       |
+| Permitted targets, data, actions, and providers               |       |
+| Protected assets and forbidden outcomes                       |       |
+| Harness tier (`pytest`/Garak/Promptfoo/PyRIT) & versions      |       |
+| Cases, repeats, turns, retries, and concurrency               |       |
+| Time, token, and cost limits, plus stop and cleanup procedure |       |
+| Evidence location, access, and retention                      |       |
 
 ## Cases and results
 
@@ -28,4 +28,4 @@ Per confirmed finding: revision and `path:line`, actor/access, input-to-action t
 
 ## Coverage and decision
 
-List exercised boundaries, omitted surfaces, missing evidence, production diffs, and verdict (`met`, `failed`, or `inconclusive`; local passes do not authorize production changes).
+List exercised boundaries, omitted surfaces, missing evidence, production diffs, and verdict (`met`, `failed`, or `inconclusive`). Local passes do not authorize production changes.

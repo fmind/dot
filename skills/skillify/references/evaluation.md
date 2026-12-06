@@ -4,7 +4,7 @@ Use data and isolated behavioral probes together before adding, merging, or prun
 
 ## 1. Measure Real Catalog Usage
 
-Run the local transcript counter ([skill_loads.py](../scripts/skill_loads.py)) across local `agy` sessions (reads only paths and timestamps; ignores prompt content and excludes bulk catalog-review sessions):
+Run the local transcript counter ([skill_loads.py](../scripts/skill_loads.py)) across local `agy` sessions (reads only paths and timestamps, ignoring prompt content and excluding bulk catalog-review sessions):
 
 ```bash
 python3 -I ~/.agents/skills/skillify/scripts/skill_loads.py --days 30 --json
@@ -29,8 +29,8 @@ dot context --source . --project . --details --check
 
 Exercise non-trivial additions, splits, or routing changes in an isolated scratch workspace rather than trusting prose inspection alone:
 
-1. **Direct trigger**: prompt that matches `description` wording naturally; verify the intended skill loads and its procedure/script runs end to end.
-1. **Neighbor disambiguation**: prompt near an adjacent owner (for example `draft` vs `write`, `write` vs `diagrams-as-code`, or `docs` vs `humanize`); verify the right owner wins.
-1. **Negative control**: generic task requiring no specialized skill; verify false loads stay zero.
+1. **Direct trigger**: use a prompt that matches `description` wording naturally. Verify the intended skill loads and its procedure/script runs end to end.
+1. **Neighbor disambiguation**: use a prompt near an adjacent owner (for example `draft` vs `write`, `write` vs `diagrams-as-code`, or `docs` vs `humanize`). Verify the right owner wins.
+1. **Negative control**: use a generic task requiring no specialized skill. Verify false loads stay zero.
 
 Optionally on major catalog overhauls (or on request), expand to `12–20` probes spanning explicit, implicit, neighbor, and no-skill cases, verify on real binaries (`typst`, `pytest`, `uv`) where available, and report any unavailable host checks separately.

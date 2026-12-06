@@ -1,8 +1,8 @@
 # Local k3d Clusters
 
-Requires a running Docker engine ([docker](../../docker/GUIDE.md)) and `mise use --pin k3d`; check `dot doctor --headroom` first and prefer offline manifest checks whenever possible.
+Requires a running Docker engine ([docker](../../docker/GUIDE.md)) and `mise use --pin k3d`. Check `dot doctor --headroom` first and prefer offline manifest checks whenever possible.
 
-1. **Create with a unique name and pinned k3s tag** (`--kubeconfig-switch-context=false` preserves default kubeconfig; `--timeout` bounds startup and rolls back failures):
+1. **Create with a unique name and pinned k3s tag** (`--kubeconfig-switch-context=false` preserves default kubeconfig, and `--timeout` bounds startup and rolls back failures):
 
    ```bash
    k3d cluster list

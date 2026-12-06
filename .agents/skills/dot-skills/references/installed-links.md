@@ -1,6 +1,6 @@
 # Recover Installed Skill Links
 
-Recover stale skill links in `~/.agents/skills/`; routine catalog edits follow [dot-skills](../SKILL.md).
+Recover stale skill links in `~/.agents/skills/`. Routine catalog edits follow [dot-skills](../SKILL.md).
 
 ## Retired links
 

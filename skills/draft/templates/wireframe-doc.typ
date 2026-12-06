@@ -17,34 +17,40 @@
   This clears our Q4 European data residency requirement, cuts response times by three times, and lowers monthly spend from 1,800 EUR to 520 EUR while keeping instant fallback active.
 ]
 
-#section-head[1. Why we need this]
+= 1. Why we need this
 - Customer contracts currently cross into US servers during indexing, blocking Q4 compliance sign-off.
 - Query latency averages 420 ms on large contracts, slowing daily reviews for analysts.
 - Self-hosting eliminates per-query vendor overages and keeps monthly costs predictable.
 
-#section-head[2. Options compared]
-#table(
-  columns: (1.5fr, 0.9fr, 1.1fr, 1.3fr),
-  fill: (x, y) => if y == 0 { colors.panel } else if y == 1 { colors.success-surface } else { colors.canvas },
-  [*Option*], [*Monthly cost*], [*Compliance*], [*Main trade-off*],
-  [*Self-host in Belgium (Recommended)*], [*520 EUR*], status-pill("EU ready"), [~2 hours/month upkeep],
-  [Managed EU vendor tier], [2,400 EUR], status-pill("EU ready"), [Higher recurring spend],
-  [Keep current US vendor], [1,800 EUR], status-pill("Blocked", role: "error"), [Fails Q4 audit],
-)
+= 2. Options compared
+#context {
+  let c = active-palette()
+  table(
+    columns: (1.5fr, 0.9fr, 1.1fr, 1.3fr),
+    fill: (x, y) => if y == 0 { c.panel } else if y == 1 { c.success-surface } else { c.canvas },
+    [*Option*], [*Monthly cost*], [*Compliance*], [*Main trade-off*],
+    [*Self-host in Belgium (Recommended)*], [*520 EUR*], status-pill("EU ready"), [~2 hours/month upkeep],
+    [Managed EU vendor tier], [2,400 EUR], status-pill("EU ready"), [Higher recurring spend],
+    [Keep current US vendor], [1,800 EUR], status-pill("Blocked", role: "error"), [Fails Q4 audit],
+  )
+}
 
-#section-head[3. Main risk and rollout]
+= 3. Main risk and rollout
 - *Relevance drift*: mitigated by replaying 10,000 real queries and running side by side for three days.
 - *Operational ownership*: engineering covers monthly patches and automated daily snapshots (~2 hours/month).
 
-#section-head[4. Technical details]
-#table(
-  columns: (1.1fr, 1.5fr, 1.8fr),
-  fill: (x, y) => if y == 0 { colors.panel } else if calc.rem(y, 2) == 0 { colors.panel } else { colors.canvas },
-  [*Item*], [*Value*], [*Notes*],
-  [Service], [search-gateway], [Cloud Run in europe-west1 (Belgium)],
-  [Engine], [Qdrant 1.13], [Staging target (pending final benchmark check)],
-  [Switch], [SEARCH_BACKEND=eu_qdrant], [Instant fallback via SEARCH_FALLBACK=legacy],
-)
+= 4. Technical details
+#context {
+  let c = active-palette()
+  table(
+    columns: (1.1fr, 1.5fr, 1.8fr),
+    fill: (x, y) => if y == 0 { c.panel } else if calc.rem(y, 2) == 0 { c.panel } else { c.canvas },
+    [*Item*], [*Value*], [*Notes*],
+    [Service], [search-gateway], [Cloud Run in europe-west1 (Belgium)],
+    [Engine], [Qdrant 1.13], [Staging target (pending final benchmark check)],
+    [Switch], [SEARCH_BACKEND=eu_qdrant], [Instant fallback via SEARCH_FALLBACK=legacy],
+  )
+}
 
 #doc-sources[
   #link("https://qdrant.tech/documentation/")[Qdrant Documentation] | #link("https://cloud.google.com/run/docs/locations")[Cloud Run EU Regions]

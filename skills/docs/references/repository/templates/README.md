@@ -1,4 +1,4 @@
-<!-- Authoring starter: replace every {{...}} value, keep plain English with zero prose backticks or middot strips, and enrich visually for showcase repos without stuffing internal flags into prose. Badge syntax stays in a fenced block so unpublished placeholder URLs are not requested by link checks; unfence after filling in real URLs. -->
+<!-- Authoring starter: replace every {{...}} value, keep plain English with zero prose backticks or middot strips, and enrich visually for showcase repos without stuffing internal flags into prose. Badge syntax stays in a fenced block so unpublished placeholder URLs are not requested by link checks. Unfence after filling in real URLs. -->
 
 <p align="center">
   <img src="docs/assets/logo.svg" alt="{{Project}} logo" width="128" height="128">

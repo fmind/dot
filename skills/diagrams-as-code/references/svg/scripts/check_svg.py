@@ -11,7 +11,6 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 NS = "{http://www.w3.org/2000/svg}"
@@ -100,18 +99,8 @@ def _check_element_attrs(tag: str, element: ET.Element) -> list[str]:
             problems.append(f"<{tag}> has event-handler attribute {name!r}; remove executable content")
         # XML entities are already decoded; also catch whitespace-obfuscated schemes.
         compact = re.sub(r"[\x00-\x20]", "", value).lower()
-        bad_scheme = (
-            "javascript"
-            if compact.startswith("javascript:")
-            else "vbscript"
-            if compact.startswith("vbscript:")
-            else "data"
-            if lower_name == "href" and compact.startswith("data:")
-            else "file"
-            if lower_name == "href" and compact.startswith("file:")
-            else ""
-        )
-        if bad_scheme:
+        schemes = ("javascript", "vbscript", *(("data", "file") if lower_name == "href" else ()))
+        if bad_scheme := next((s for s in schemes if compact.startswith(f"{s}:")), ""):
             problems.append(f"<{tag}> has a {bad_scheme}: URL in {name!r}; remove executable or data URI content")
         elif lower_name == "href" and tag.lower() != "a" and value.strip() and not value.strip().startswith("#"):
             # Internal <a href> links are inert/stripped under <img>; executable/data/file schemes stay rejected above.
@@ -127,12 +116,9 @@ def _check_element_styles(tag: str, element: ET.Element) -> list[str]:
     problems: list[str] = []
     style_text = "".join(element.itertext()) if tag.lower() == "style" else ""
     inline_style = element.get("style") or ""
-    if style_text and _UNSAFE_CSS_RE.search(style_text):
-        problems.append("<style> imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them")
-    if inline_style and _UNSAFE_CSS_RE.search(inline_style):
-        problems.append(
-            f"<{tag}> style attribute imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them"
-        )
+    for label, block in (("<style>", style_text), (f"<{tag}> style attribute", inline_style)):
+        if block and _UNSAFE_CSS_RE.search(block):
+            problems.append(f"{label} imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them")
     css = f"{style_text}\n{inline_style}" if style_text and inline_style else (style_text or inline_style)
     sizes: list[tuple[str, str]] = list(FONT_SIZE.findall(css))
     if (attribute := element.get("font-size")) and (
@@ -257,21 +243,12 @@ def render(path: Path, out: Path) -> list[Path]:
         staging = Path(temporary)
         fallback = staging / f"{path.stem}.fallback.svg"
         fallback.write_text(BRAND_FONTS.sub("", path.read_text(encoding="utf-8")), encoding="utf-8")
-        tasks = ((path, path.stem), (fallback, f"{path.stem}.fallback"))
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [
-                pool.submit(
-                    screenshot,
-                    source,
-                    staging / f"{name}.png",
-                    width,
-                    height,
-                    binary=binary,
-                    profile=staging / f"profile-{name}",
-                )
-                for source, name in tasks
-            ]
-            shots = [future.result() for future in futures]
+        shots = [
+            screenshot(
+                source, staging / f"{name}.png", width, height, binary=binary, profile=staging / f"profile-{name}"
+            )
+            for source, name in ((path, path.stem), (fallback, f"{path.stem}.fallback"))
+        ]
         return [shot.replace(out / shot.name) for shot in shots]
 
 
@@ -280,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__,
         allow_abbrev=False,
     )
-    if hasattr(parser, "suggest_on_error"):
+    if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
     parser.add_argument("svg", nargs="+", type=Path, help="SVG files to check")
     parser.add_argument("--width", type=float, default=960, help="expected viewBox width; 0 skips the check")

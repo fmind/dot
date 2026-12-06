@@ -1,6 +1,6 @@
 ---
 name: infra
-description: "OpenTofu/Terraform modules, state/KMS/SOPS; Docker/Compose/Colima, distroless image builds/scans; Kubernetes/Helm."
+description: "OpenTofu/Terraform modules, state/KMS/SOPS, Docker/Compose/Colima, distroless image builds/scans, and Kubernetes/Helm."
 license: MIT
 metadata:
   kind: collection
@@ -19,7 +19,7 @@ Provision cloud infrastructure with OpenTofu (`tofu`), encrypt state and YAML se
 <!-- guides:start -->
 
 - [containerize](references/containerize/GUIDE.md): Build, scan, sign, and verify Python container images with Trivy and Cosign.
-- [docker](references/docker/GUIDE.md): Run Docker, Compose, and Colima runtimes; sign and clean up container artifacts.
+- [docker](references/docker/GUIDE.md): Run Docker, Compose, and Colima runtimes. Sign and clean up container artifacts.
 - [kubernetes](references/kubernetes/GUIDE.md): Operate Kubernetes: kubectl, Helm, kustomize, kubeconform, stern.
 - [opentofu](references/opentofu/GUIDE.md): Manage OpenTofu/Terraform modules, providers, plans, cost diffs, and tests (tofu, tflint, terraform-docs, tftest).
 - [state-encryption](references/state-encryption.md): Configure OpenTofu client-side state/plan encryption with GCP KMS and value-only SOPS YAML/JSON encryption.

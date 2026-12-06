@@ -83,57 +83,44 @@ def gh(*args: str, body: object = None) -> str:
     return result.stdout
 
 
-def get(path: str, *, paginate: bool = False) -> object:
-    pages = ("--paginate", "--slurp") if paginate else ()
-    output = gh("api", "--method", "GET", *pages, path)
-    try:
-        return json.loads(output)
-    except json.JSONDecodeError as error:
-        raise BaselineError(f"GET {path}: gh returned invalid JSON") from error
-
-
-def record(value: object, where: str) -> Record:
+def _as_record(value: object, where: str) -> Record:
     if not isinstance(value, dict):
         raise BaselineError(f"{where}: expected a JSON object")
     return value
 
 
-def records(value: object, where: str) -> list[Record]:
+def _as_records(value: object, where: str) -> list[Record]:
     if not isinstance(value, list):
         raise BaselineError(f"{where}: expected a JSON array")
-    return [record(item, where) for item in value]
+    return [_as_record(item, where) for item in value]
 
 
-def get_record(path: str) -> Record:
-    return record(get(path), path)
-
-
-def get_all(path: str, key: str | None = None) -> list[Record]:
-    """Read every page (`--slurp` wraps them in one array); `key` selects the items inside object pages."""
-    pages = get(path, paginate=True)
-    if not isinstance(pages, list):
+def api_get(path: str, *, paginate: bool = False, key: str | None = None) -> Any:
+    pages = ("--paginate", "--slurp") if paginate else ()
+    try:
+        parsed = json.loads(gh("api", "--method", "GET", *pages, path))
+    except json.JSONDecodeError as error:
+        raise BaselineError(f"GET {path}: gh returned invalid JSON") from error
+    if not paginate:
+        return parsed
+    if not isinstance(parsed, list):
         raise BaselineError(f"{path}: expected a JSON array of pages")
-    items: list[Record] = []
-    for page in pages:
-        items.extend(records(record(page, path).get(key) or [], path) if key else records(page, path))
-    return items
+    return [
+        item
+        for page in parsed
+        for item in (_as_records(_as_record(page, path).get(key) or [], path) if key else _as_records(page, path))
+    ]
 
 
-def enabled(path: str) -> bool:
+def enabled(path: str, *, no_content: bool = False) -> bool:
     """Read an endpoint that answers 404 while its feature is off."""
     try:
-        return get_record(path).get("enabled") is True
+        if no_content:
+            gh("api", "--method", "GET", path)
+            return True
+        return _as_record(api_get(path), path).get("enabled") is True
     except NotFoundError:
         return False
-
-
-def no_content_enabled(path: str) -> bool:
-    """Read a 204-when-on / 404-when-off endpoint such as vulnerability-alerts."""
-    try:
-        gh("api", "--method", "GET", path)
-    except NotFoundError:
-        return False
-    return True
 
 
 def write(method: str, path: str, body: Record | None = None) -> None:
@@ -158,8 +145,11 @@ class State:
 
 def deployment_policies(base: str, environment: str) -> tuple[bool, list[Record]]:
     """Return whether the `v*` tag policy exists, and every other policy, which still allows deployments."""
-    path = f"{base}/environments/{environment}/deployment-branch-policies?per_page=100"
-    policies = get_all(path, "branch_policies")
+    policies = api_get(
+        f"{base}/environments/{environment}/deployment-branch-policies?per_page=100",
+        paginate=True,
+        key="branch_policies",
+    )
     others = [item for item in policies if (item.get("type"), item.get("name")) != ("tag", RELEASE_TAGS)]
     return len(others) < len(policies), others
 
@@ -167,7 +157,7 @@ def deployment_policies(base: str, environment: str) -> tuple[bool, list[Record]
 def inspect(repository: str) -> State:
     """Read everything with GET requests only; any failed read stops the run before a decision depends on it."""
     base = f"repos/{repository}"
-    repo = get_record(base)
+    repo = _as_record(api_get(base), base)
     public = repo.get("visibility") == "public"
     raw_analysis = repo.get("security_and_analysis")
     analysis: Record = raw_analysis if isinstance(raw_analysis, dict) else {}
@@ -183,22 +173,25 @@ def inspect(repository: str) -> State:
         **{f"has_{feature}": repo.get(f"has_{feature}") for feature in FEATURES},
         "secret_scanning": status("secret_scanning"),
         "secret_scanning_push_protection": status("secret_scanning_push_protection"),
-        "vulnerability_alerts": no_content_enabled(f"{base}/vulnerability-alerts"),
+        "vulnerability_alerts": enabled(f"{base}/vulnerability-alerts", no_content=True),
         "automated_security_fixes": enabled(f"{base}/automated-security-fixes"),
     }
-    actions = get_record(f"{base}/actions/permissions")
+    actions = _as_record(api_get(f"{base}/actions/permissions"), f"{base}/actions/permissions")
     report |= {
         "actions_enabled": actions.get("enabled"),
         "allowed_actions": actions.get("allowed_actions"),
         "sha_pinning_required": actions.get("sha_pinning_required"),
     }
     if actions.get("enabled") is True:
-        workflow = get_record(f"{base}/actions/permissions/workflow")
+        workflow = _as_record(api_get(f"{base}/actions/permissions/workflow"), f"{base}/actions/permissions/workflow")
         report |= {
             key: workflow.get(key) for key in ("default_workflow_permissions", "can_approve_pull_request_reviews")
         }
         if public:
-            approval = get_record(f"{base}/actions/permissions/fork-pr-contributor-approval")
+            approval = _as_record(
+                api_get(f"{base}/actions/permissions/fork-pr-contributor-approval"),
+                f"{base}/actions/permissions/fork-pr-contributor-approval",
+            )
             report["fork_pr_approval_policy"] = approval.get("approval_policy")
     environments: dict[str, Record] = {}
     other_policies: dict[str, list[Record]] = {}
@@ -207,10 +200,10 @@ def inspect(repository: str) -> State:
     if public:
         environments = {
             str(item.get("name")): item
-            for item in get_all(f"{base}/environments?per_page=100", "environments")
+            for item in api_get(f"{base}/environments?per_page=100", paginate=True, key="environments")
             if item.get("name") in PUBLISHING_ENVIRONMENTS
         }
-        report["releases"] = bool(records(get(f"{base}/releases?per_page=1"), "releases"))
+        report["releases"] = bool(_as_records(api_get(f"{base}/releases?per_page=1"), "releases"))
         # A published release or a publishing environment shows the repository ships GitHub releases.
         publishes = report["releases"] is True or bool(environments)
         report["immutable_releases"] = enabled(f"{base}/immutable-releases")
@@ -219,8 +212,9 @@ def inspect(repository: str) -> State:
             custom = isinstance(policy, dict) and policy.get("custom_branch_policies") is True
             release_tags, other_policies[name] = deployment_policies(base, name) if custom else (False, [])
             report[f"environment.{name}.release_tags_only"] = release_tags and not other_policies[name]
-        report["private_vulnerability_reporting"] = get_record(f"{base}/private-vulnerability-reporting").get("enabled")
-        rulesets = get_all(f"{base}/rulesets?includes_parents=false&per_page=100")
+        pvr_path = f"{base}/private-vulnerability-reporting"
+        report["private_vulnerability_reporting"] = _as_record(api_get(pvr_path), pvr_path).get("enabled")
+        rulesets = api_get(f"{base}/rulesets?includes_parents=false&per_page=100", paginate=True)
         for item in rulesets:
             if item.get("name") == RULESET_NAME:
                 ruleset_id = item.get("id")
@@ -233,7 +227,7 @@ def inspect(repository: str) -> State:
             raise BaselineError(f"{base}: missing default_branch")
         # Effective rules merge organization and repository rulesets.
         encoded_branch = urllib.parse.quote(branch, safe="")
-        rules = get_all(f"{base}/rules/branches/{encoded_branch}?per_page=100")
+        rules = api_get(f"{base}/rules/branches/{encoded_branch}?per_page=100", paginate=True)
         report["default_branch_protected"] = {"deletion", "non_fast_forward"} <= {rule.get("type") for rule in rules}
     return State(
         repository=repository,
@@ -250,13 +244,13 @@ def inspect(repository: str) -> State:
 
 def environment_body(name: str, environment: Record) -> Record:
     """PUT replaces an environment's settings, so carry its reviewers and wait timer forward."""
-    rules = records(environment.get("protection_rules") or [], name)
+    rules = _as_records(environment.get("protection_rules") or [], name)
     timers = [rule.get("wait_timer") for rule in rules if rule.get("type") == "wait_timer"]
     reviewer_rules = [rule for rule in rules if rule.get("type") == "required_reviewers"]
     reviewers: list[Record] = []
     for rule in reviewer_rules:
-        for item in records(rule.get("reviewers") or [], name):
-            reviewer = record(item.get("reviewer"), name)
+        for item in _as_records(rule.get("reviewers") or [], name):
+            reviewer = _as_record(item.get("reviewer"), name)
             reviewer_id = reviewer.get("id")
             if (
                 item.get("type") not in {"User", "Team"}
@@ -296,76 +290,110 @@ def leftover_policies(state: State) -> list[str]:
     return problems
 
 
+def _plan_actions(
+    state: State,
+    base: str,
+    skip_sha_pinning: bool,
+    expected: Record,
+    notes: list[str],
+    writes: list[tuple[str, str, Record | None]],
+) -> None:
+    if state.actions.get("enabled") is not True:
+        notes.append("GitHub Actions is disabled; Actions hardening left untouched")
+        return
+    if not skip_sha_pinning:
+        expected["sha_pinning_required"] = True
+        body: Record = {"enabled": True, "allowed_actions": state.actions.get("allowed_actions")}
+        writes.append(
+            (
+                "PUT",
+                f"{base}/actions/permissions",
+                {k: v for k, v in body.items() if v is not None} | {"sha_pinning_required": True},
+            )
+        )
+    expected |= {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False}
+    writes.append(
+        (
+            "PUT",
+            f"{base}/actions/permissions/workflow",
+            {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False},
+        )
+    )
+    if state.public:
+        expected["fork_pr_approval_policy"] = "all_external_contributors"
+        writes.append(
+            (
+                "PUT",
+                f"{base}/actions/permissions/fork-pr-contributor-approval",
+                {"approval_policy": "all_external_contributors"},
+            )
+        )
+
+
+def _plan(state: State, args: argparse.Namespace) -> tuple[Record, list[str], list[tuple[str, str, Record | None]]]:
+    """Compute desired read-back expectations, skip notes, and idempotent API writes from one decision tree."""
+    base = f"repos/{state.repository}"
+    expected: Record = {
+        **MERGE_POLICY,
+        **{f"has_{f}": False for f in args.disable},
+        "vulnerability_alerts": True,
+        "automated_security_fixes": True,
+    }
+    notes: list[str] = []
+    writes: list[tuple[str, str, Record | None]] = [
+        ("PUT", f"{base}/vulnerability-alerts", None),
+        ("PUT", f"{base}/automated-security-fixes", None),
+    ]
+    if state.secret_scanning:
+        expected |= {"secret_scanning": "enabled", "secret_scanning_push_protection": "enabled"}
+    else:
+        notes.append("secret scanning is unavailable (no security_and_analysis.secret_scanning); left unchanged")
+    # Only touch Actions when it is on: this endpoint's `enabled` field would switch it on.
+    _plan_actions(state, base, args.skip_sha_pinning, expected, notes, writes)
+    if not state.public:
+        notes.append("private repository: fork PR approval, releases, vulnerability reporting, and rulesets skipped")
+        return expected, notes, writes
+    if state.publishes:
+        expected["immutable_releases"] = True
+        writes.append(("PUT", f"{base}/immutable-releases", None))
+        for name, environment in state.environments.items():
+            expected[f"environment.{name}.release_tags_only"] = True
+            writes.append(("PUT", f"{base}/environments/{name}", environment_body(name, environment)))
+    else:
+        notes.append("no GitHub release or pypi/release environment yet; immutable releases skipped")
+    expected |= {"private_vulnerability_reporting": True, "default_branch_protected": True}
+    writes.append(("PUT", f"{base}/private-vulnerability-reporting", None))
+    if state.owned_rulesets:
+        writes.append(("PUT", f"{base}/rulesets/{state.owned_rulesets[0]}", RULESET))
+    elif state.report.get("default_branch_protected") is True:
+        notes.append("another ruleset already blocks deletion and force pushes on the default branch")
+    else:
+        writes.append(("POST", f"{base}/rulesets", RULESET))
+    return expected, notes, writes
+
+
 def apply(state: State, args: argparse.Namespace) -> None:
     """Change only what the baseline owns; every call is idempotent."""
-    problem = duplicates(state)
-    if problem:
+    if problem := duplicates(state):
         raise BaselineError(f"{problem}; nothing was changed")
-    base = f"repos/{state.repository}"
+    _, _, writes = _plan(state, args)
     flags = [*MERGE_FLAGS, *(f"--enable-{feature}=false" for feature in args.disable)]
     if state.secret_scanning:
         flags += ["--enable-secret-scanning", "--enable-secret-scanning-push-protection"]
     sys.stderr.write(shlex.join(["gh", "repo", "edit", state.repository, *flags]) + "\n")
     gh("repo", "edit", state.repository, *flags)
-    write("PUT", f"{base}/vulnerability-alerts")
-    write("PUT", f"{base}/automated-security-fixes")
-    # Only touch Actions when it is on: this endpoint's `enabled` field would switch it on.
-    if state.actions.get("enabled") is True:
-        if not args.skip_sha_pinning:
-            body: Record = {"enabled": True, "allowed_actions": state.actions.get("allowed_actions")}
-            body = {key: value for key, value in body.items() if value is not None} | {"sha_pinning_required": True}
-            write("PUT", f"{base}/actions/permissions", body)
-        workflow: Record = {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False}
-        write("PUT", f"{base}/actions/permissions/workflow", workflow)
-        if state.public:
-            approval: Record = {"approval_policy": "all_external_contributors"}
-            write("PUT", f"{base}/actions/permissions/fork-pr-contributor-approval", approval)
-    if state.public and state.publishes:
-        write("PUT", f"{base}/immutable-releases")
-        for name, environment in state.environments.items():
-            path = f"{base}/environments/{name}"
-            write("PUT", path, environment_body(name, environment))
-            if not deployment_policies(base, name)[0]:
+    base = f"repos/{state.repository}"
+    for method, path, body in writes:
+        write(method, path, body)
+        if state.public and state.publishes and path.startswith(f"{base}/environments/"):
+            env_name = path.rsplit("/", 1)[-1]
+            if not deployment_policies(base, env_name)[0]:
                 write("POST", f"{path}/deployment-branch-policies", {"name": RELEASE_TAGS, "type": "tag"})
-    if state.public:
-        write(
-            "PUT", f"{base}/private-vulnerability-reporting"
-        )  # SECURITY.md (repository or owner's .github) points here
-        if state.owned_rulesets:
-            write("PUT", f"{base}/rulesets/{state.owned_rulesets[0]}", RULESET)
-        elif state.report.get("default_branch_protected") is not True:  # read succeeded, or inspect() stopped
-            write("POST", f"{base}/rulesets", RULESET)
 
 
 def expectations(state: State, args: argparse.Namespace) -> tuple[Record, list[str]]:
     """Return the expected read-back values and notes about settings left unchanged."""
-    expected: Record = {**MERGE_POLICY, **{f"has_{feature}": False for feature in args.disable}}
-    notes: list[str] = []
-    if state.secret_scanning:
-        expected |= {"secret_scanning": "enabled", "secret_scanning_push_protection": "enabled"}
-    else:
-        notes.append("secret scanning is unavailable (no security_and_analysis.secret_scanning); left unchanged")
-    expected["vulnerability_alerts"] = True
-    expected["automated_security_fixes"] = True
-    if state.actions.get("enabled") is True:
-        if not args.skip_sha_pinning:
-            expected["sha_pinning_required"] = True
-        expected |= {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False}
-        if state.public:
-            expected["fork_pr_approval_policy"] = "all_external_contributors"
-    else:
-        notes.append("GitHub Actions is disabled; Actions hardening left untouched")
-    if not state.public:
-        notes.append("private repository: fork PR approval, releases, vulnerability reporting, and rulesets skipped")
-        return expected, notes
-    if state.publishes:
-        expected["immutable_releases"] = True
-        expected |= {f"environment.{name}.release_tags_only": True for name in state.environments}
-    else:
-        notes.append("no GitHub release or pypi/release environment yet; immutable releases skipped")
-    expected |= {"private_vulnerability_reporting": True, "default_branch_protected": True}
-    if not state.owned_rulesets and state.report.get("default_branch_protected") is True:
-        notes.append("another ruleset already blocks deletion and force pushes on the default branch")
+    expected, notes, _ = _plan(state, args)
     return expected, notes
 
 

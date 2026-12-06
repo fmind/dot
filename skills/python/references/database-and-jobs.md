@@ -11,8 +11,8 @@ Durable persistence, object storage, and async jobs on PostgreSQL, SQLite, and C
 
 - **Direct SQL vs ORM**: prefer `psycopg[binary,pool]>=3.3.9` directly when clean SQL without an ORM keeps the codebase simpler (`14 MiB` vs `36 MiB` for SQLAlchemy). Add `sqlalchemy[postgresql-asyncpg]>=2.1.9` for pure async ORM services, or `sqlalchemy[postgresql-psycopg]` (`prepare_threshold=None`) behind PgBouncer transaction pooling.
 - **Pool bounds & statement timeouts**: set `pool_pre_ping=True, pool_size=5, max_overflow=10, pool_recycle=1800` on `create_async_engine`, keeping `replicas * (pool_size + max_overflow)` under DB `max_connections`. Bound stalled queries via `connect_args={"server_settings": {"statement_timeout": "10000"}}` (`asyncpg`) or `connect_args={"options": "-c statement_timeout=10000"}` (`psycopg`).
-- **SQLAlchemy 2 async traps & test isolation**: set `lazy="raise"` on ORM relationships and eager-load explicitly (`selectinload`/`joinedload`) to prevent `MissingGreenlet`; keep `expire_on_commit=False` and explicit `async with session.begin():` transactions. Against session-scoped `PostgresContainer` fixtures, run `alembic upgrade head` once per session and wrap each test in a rolled-back savepoint.
-- **Local container**: copy [compose.yaml](../../infra/references/containerize/templates/compose.yaml) (`127.0.0.1:5432:5432` Postgres/pgvector + `pg_isready` + named volume); guard live tests behind `-m integration`.
+- **SQLAlchemy 2 async traps & test isolation**: set `lazy="raise"` on ORM relationships and eager-load explicitly (`selectinload`/`joinedload`) to prevent `MissingGreenlet`. Keep `expire_on_commit=False` and explicit `async with session.begin():` transactions. Against session-scoped `PostgresContainer` fixtures, run `alembic upgrade head` once per session and wrap each test in a rolled-back savepoint.
+- **Local container**: copy [compose.yaml](../../infra/references/containerize/templates/compose.yaml) (`127.0.0.1:5432:5432` Postgres/pgvector + `pg_isready` + named volume), and guard live tests behind `-m integration`.
 
 ## Async Alembic Migrations
 
@@ -22,7 +22,7 @@ Durable persistence, object storage, and async jobs on PostgreSQL, SQLite, and C
 
 ## SQLite Concurrency
 
-Prefer stdlib `sqlite3` (0 deps) with WAL pragmas on every connection (`contextlib.closing(sqlite3.connect(...))` for short-lived ops; persistent connection + `asyncio.Lock` + `asyncio.to_thread` in async services, avoiding `aiosqlite`'s thread-per-connection quirks):
+Prefer stdlib `sqlite3` (0 deps) with WAL pragmas on every connection (use `contextlib.closing(sqlite3.connect(...))` for short-lived ops, or a persistent connection + `asyncio.Lock` + `asyncio.to_thread` in async services, avoiding `aiosqlite`'s thread-per-connection quirks):
 
 ```sql
 PRAGMA foreign_keys = ON;
@@ -31,14 +31,14 @@ PRAGMA busy_timeout = 5000;
 PRAGMA synchronous = NORMAL;
 ```
 
-- **Serialize concurrent writers**: two concurrent `BEGIN DEFERRED` read-then-write transactions hit `database is locked` even under WAL + `busy_timeout`; use `BEGIN IMMEDIATE` or a single writer queue.
+- **Serialize concurrent writers**: two concurrent `BEGIN DEFERRED` read-then-write transactions hit `database is locked` even under WAL + `busy_timeout`. Use `BEGIN IMMEDIATE` or a single writer queue.
 - **SQLAlchemy async SQLite**: requires **`sqlalchemy[asyncio]`** (`greenlet`) plus `aiosqlite>=0.22.1`. Never open fresh `aiosqlite.connect()` per query (~45x thread-churn penalty). Disable Python `sqlite3`'s implicit transactions on connect (`dbapi_conn.isolation_level = None`) and emit `BEGIN IMMEDIATE` in an `@event.listens_for(engine.sync_engine, "begin")` listener so SQLAlchemy actually uses `BEGIN IMMEDIATE`.
 
 ## Background Jobs & Outbox
 
 - **Simple Postgres queues**: use a small `SELECT ... FOR UPDATE SKIP LOCKED` loop over `psycopg` in the same DB transaction as business state, draining under a bounded semaphore on `SIGTERM`.
 - **Managed Postgres task worker**: when retries, schedules, and concurrency controls outgrow a `SKIP LOCKED` loop, prefer org-maintained `procrastinate` (avoid solo-maintainer `pgqueuer`, which bundles 22 packages including `typer`/`rich`/`uvloop`).
-- **GCP serverless push (`Cloud Tasks`)**: enqueue via `google-cloud-tasks` with bounded retries and verify `POST /tasks/<job>` via [Cloud Tasks OIDC](security-and-auth.md); keep handlers idempotent on `X-CloudTasks-TaskName`, cap retry deadlines, and alert on terminal failures.
+- **GCP serverless push (`Cloud Tasks`)**: enqueue via `google-cloud-tasks` with bounded retries and verify `POST /tasks/<job>` via [Cloud Tasks OIDC](security-and-auth.md). Keep handlers idempotent on `X-CloudTasks-TaskName`, cap retry deadlines, and alert on terminal failures.
 
 ## Object Storage I/O
 

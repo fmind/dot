@@ -1,6 +1,6 @@
 # Dot
 
-Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [Chezmoi](https://www.chezmoi.io/) manages files; [mise](https://mise.jdx.dev/) manages tools and tasks. Read, borrow, or fork to build your own workstation.
+Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [Chezmoi](https://www.chezmoi.io/) manages files, and [mise](https://mise.jdx.dev/) manages tools and tasks. Read, borrow, or fork to build your own workstation.
 
 [![CI](https://github.com/fmind/dot/actions/workflows/ci.yml/badge.svg)](https://github.com/fmind/dot/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/fmind/dot)](https://github.com/fmind/dot/releases/latest) [![License](https://img.shields.io/github/license/fmind/dot)](LICENSE)
 
@@ -9,7 +9,7 @@ Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [
 <a href=".github/assets/dot-overview.svg">
   <img
     src=".github/assets/dot-overview.svg"
-    alt="How dot works: clone dotfiles, persona, skills, and tool locks; install.sh bootstraps mise and chezmoi; chezmoi applies files, mise installs locked tools, and dot checks health across terminal, editor, Python, cloud CLIs, and Antigravity, Copilot, and Pi harnesses."
+    alt="How dot works: clone dotfiles, persona, skills, and tool locks. install.sh bootstraps mise and chezmoi. chezmoi applies files, mise installs locked tools, and dot checks health across terminal, editor, Python, cloud CLIs, and Antigravity, Copilot, and Pi harnesses."
     width="960"
   >
 </a>
@@ -19,20 +19,20 @@ Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [
 - **Terminal:** Ghostty, Zellij, and Fish with Starship, Atuin, zoxide, fzf, yazi, and lazygit, tuned for keyboard speed and ultrawide layouts.
 - **Editor:** Neovim (LazyVim), unified across tools with [fmind/theme](https://github.com/fmind/theme).
 - **Agents:** Antigravity (`agy`, primary), Copilot (`copilot`), and Pi (`pi`) share one persona, [skill catalog](skills/), and read-only reviewer suite.
-- **Development:** Python 3.15 with uv, Ruff, and ty plus cloud/service CLIs; projects pin their own stack tools.
-- **Automation:** `dot` audits repo alignment, checks workstation health, manages multi-repo workspaces, handles provider logins and workspace trust, and enforces agent context budgets; `with-secret` scopes per-command keys.
+- **Development:** Python 3.15 with uv, Ruff, and ty plus cloud/service CLIs. Projects pin their own stack tools.
+- **Automation:** `dot` audits repo alignment, checks workstation health, manages multi-repo workspaces, handles provider logins and workspace trust, and enforces agent context budgets. `with-secret` scopes per-command keys.
 
 ## Prerequisites
 
 | Platform            | Requirements                            | CI coverage                                  |
 | ------------------- | --------------------------------------- | -------------------------------------------- |
 | Linux x86-64        | glibc 2.39+ (Debian 13 / Ubuntu 24.04+) | All checks, tests, starter tests, and builds |
-| Linux arm64         | glibc 2.39+ (Debian 13 / Ubuntu 24.04+) | Tool locks verified in CI; exercised locally |
+| Linux arm64         | glibc 2.39+ (Debian 13 / Ubuntu 24.04+) | Tool locks verified in CI, exercised locally |
 | macOS Apple Silicon | macOS 15+, Xcode Command Line Tools     | Templates, Python, and starter tests         |
 
-macOS follows [Homebrew's supported versions](https://docs.brew.sh/Installation#macos-requirements); other platforms are untested. CI validates locks, templates, code, and builds without running the host installer end-to-end.
+macOS follows [Homebrew's supported versions](https://docs.brew.sh/Installation#macos-requirements). Other platforms are untested. CI validates locks, templates, code, and builds without running the host installer end-to-end.
 
-Install host packages first; everything else runs in user space:
+Install host packages first. Everything else runs in user space:
 
 ```bash
 # Debian / Ubuntu
@@ -42,7 +42,7 @@ sudo apt install -y git curl libatomic1 build-essential gnome-keyring xclip wl-c
 xcode-select --install
 ```
 
-The installer requires mise 2026.12.3 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional: on macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`); on Linux, install Docker Engine from your distribution.
+The installer requires mise 2026.12.3 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional. On macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`). On Linux, install Docker Engine from your distribution.
 
 ## Installation
 
@@ -75,7 +75,7 @@ Ghostty and Zellij launch Fish without changing your login shell. Fish attaches 
 
 ```bash
 dot --help                # List commands
-dot audit .               # Audit repo agent-layer smells, complexity metrics, duplicates, and governance drift
+dot audit .               # Audit repo agent-layer duplicates, workflow sprawl, and governance drift
 dot doctor                # Check workstation health
 dot doctor --headroom     # Check disk and memory before large jobs
 dot context --check       # Check global and project context budgets
@@ -96,13 +96,13 @@ See the [Dot CLI guide](skills/dot-cli/SKILL.md) for all commands and recovery w
 
 Keyboard ergonomics:
 
-- **Fish abbreviations & helpers:** `a` Antigravity (`agy`), `g` git (`gl` lazygit), `m` mise (`mr` `mise run`), `v` Neovim, `y` yazi, `h` `dot`, plus `ws` (fuzzy repo/session switcher), `gwt` (worktree + trust + Zellij session), and `avpick` (AgentsView session picker); full list in [aliases.fish](dot_config/fish/conf.d/aliases.fish).
-- **Zellij:** `Alt a` `agy`, `Alt Shift a` `pi`, `Alt x` command palette, `Alt g` lazygit (`N` Neovim dir-diff, `Y` copy ref, `I` code review), `Alt y` yazi, `Alt /` sessions, `Alt n` new pane, and `Ctrl o` then `d` detach (full keymap in [config.kdl](dot_config/zellij/config.kdl)).
+- **Fish abbreviations & helpers:** `a` Antigravity (`agy`), `g` git (`gl` lazygit), `m` mise (`mr` `mise run`), `v` Neovim, `y` yazi, `h` `dot`, plus `ws` (fuzzy session/directory switcher), `gwt` (worktree + trust + Zellij session), and `avpick` (AgentsView session picker). See the full list in [aliases.fish](dot_config/fish/conf.d/aliases.fish).
+- **Zellij:** `Alt a` `agy`, `Alt g` lazygit (`E` Neovim dir-diff), `Alt y` yazi, `Alt /` sessions, `Alt n` new pane, and `Ctrl o` then `d` detach (full keymap in [config.kdl](dot_config/zellij/config.kdl)).
 - **Neovim:** `<leader>gm` merge-base diff, `Tab` accept completion, and `Enter` newline (see [nvim](dot_config/nvim/lua/config/)).
 
 ### Dot configuration
 
-Machine-local overrides live in unmanaged `~/.config/dot.yaml` and merge over [built-in defaults](dot/src/fmind_dot/config.py); select a `~/.config/dot.*.yaml` profile via `dot --config <path>` or `DOT_CONFIG_PATH`.
+Machine-local overrides live in unmanaged `~/.config/dot.yaml` and merge over [built-in defaults](dot/src/fmind_dot/config.py). Select a `~/.config/dot.*.yaml` profile via `dot --config <path>` or `DOT_CONFIG_PATH`.
 
 ## Repository tasks
 
@@ -110,12 +110,12 @@ Run from the checkout (`mise tasks` lists all tasks and aliases):
 
 | Command            | Purpose                                                                         |
 | ------------------ | ------------------------------------------------------------------------------- |
-| `mise run diff`    | Preview dotfile changes                                                         |
+| `mise run diff`    | Preview pending chezmoi and managed config diffs                                |
 | `mise run apply`   | Apply files and eligible hooks                                                  |
 | `mise run doctor`  | Check workstation health (`dot`, chezmoi, and mise)                             |
 | `mise run full`    | Install locked repo and global tools, apply dotfiles, deploy `dot`, completions |
 | `mise run upgrade` | Upgrade dependencies, tools, theme pin, and plugins (includes `full`)           |
-| `mise run all`     | Check, test, and build the repository (read-only; no file rewrites or deploy)   |
+| `mise run all`     | Check, test, and build the repository (read-only, no file rewrites or deploy)   |
 
 Contributor guides: [AGENTS.md](AGENTS.md) and [releases & qualification](.agents/skills/dot-release/SKILL.md).
 
@@ -124,20 +124,20 @@ Contributor guides: [AGENTS.md](AGENTS.md) and [releases & qualification](.agent
 <a href=".github/assets/agent-layer.svg">
   <img
     src=".github/assets/agent-layer.svg"
-    alt="One agent layer across Antigravity, Copilot, and Pi: shared persona, skill catalog, read-only reviewer roles, and per-host settings deploy via chezmoi; dot context enforces context budgets."
+    alt="One agent layer across Antigravity, Copilot, and Pi: shared persona, skill catalog, read-only reviewer roles, and per-host settings deploy via chezmoi, while dot context enforces context budgets."
     width="960"
   >
 </a>
 
 Antigravity, Copilot, and Pi share [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md) and [`skills/`](skills/). Launching `agy`, `copilot`, or `pi` from Fish or Zellij (`Alt a` for `agy`) prepends mise shims on `PATH` so commands resolve each project's tool pins.
 
-Seven orthogonal `fmind-review-*` subagents ([`dot_agents/supagents/`](dot_agents/supagents/)) compile via [supagents](https://github.com/fmind/agent-supagents) across Antigravity, Copilot, and Pi for read-only code, design, security, prose, visual, project-hygiene, and fact-check reviews, loading domain skills dynamically as rubrics. Implementation tasks spawn each host's built-in subagents with the relevant skills instead of static roles; see [subagent](skills/subagent/SKILL.md) and [cross-harness agents](skills/agent-harnesses/references/cross-harness-agents.md).
+Eight orthogonal `fmind-review-*` subagents ([`dot_agents/supagents/`](dot_agents/supagents/)) compile via [supagents](https://github.com/fmind/agent-supagents) across Antigravity, Copilot, and Pi for read-only code, design, security, prose, visual, UI/UX, project-hygiene, and fact-check reviews, loading domain skills dynamically as rubrics. Implementation tasks spawn each host's built-in subagents with the relevant skills instead of static roles. See [subagent](skills/subagent/SKILL.md) and [cross-harness agents](skills/agent-harnesses/references/cross-harness-agents.md).
 
 ## Agent skills
 
 Setup links [`skills/`](skills/) into `~/.agents/skills/` beside standalone installs (restart open sessions after catalog updates). See [skill authoring (`skillify`)](skills/skillify/SKILL.md) and [catalog maintenance (`dot-skills`)](.agents/skills/dot-skills/SKILL.md).
 
-Common slash commands (`agy -c` resumes a session; `/compact` shrinks active context):
+Common slash commands (`agy -c` resumes a session, and `/compact` shrinks active context):
 
 - **Deliverables:** [`/calibrate`](skills/calibrate/SKILL.md) (voice, layout, and tone calibration), [`/draft`](skills/draft/SKILL.md) (near-final DRAFT-stamped drafts for big docs and decks), [`/write`](skills/write/SKILL.md) (Google Docs, Sheets, Slides, Gmail drafts, and Typst PDF/PPTX decks), [`/humanize`](skills/humanize/SKILL.md) (simplicity rules, golden examples, and rewrites), and [`/clipboard`](skills/clipboard/SKILL.md) (copy last output)
 - **Review & trimming:** [`/full-review`](skills/full-review/SKILL.md) (repo/PR audit, smoke tests, HTTP probing) and [`/subagent`](skills/subagent/SKILL.md) (adversarial reviewers)
@@ -155,13 +155,13 @@ dot login workspace       # Google Workspace
 dot login gcp             # Google Cloud and Application Default Credentials (ADC)
 ```
 
-GitHub pushes over SSH even for HTTPS clones (add keys in [GitHub settings](https://github.com/settings/keys)), while HTTPS fetches reuse `gh` credentials. `dot login` reconciles default providers (`github`, `gcp`, `workspace`); see [authentication](skills/dot-cli/references/authentication.md) for OAuth setup and scopes.
+GitHub pushes over SSH even for HTTPS clones (add keys in [GitHub settings](https://github.com/settings/keys)), while HTTPS fetches reuse `gh` credentials. `dot login` reconciles default providers (`github`, `gcp`, `workspace`). See [authentication](skills/dot-cli/references/authentication.md) for OAuth setup and scopes.
 
-Harnesses manage their own logins: run `agy` for Antigravity (self-updates), `copilot login` for Copilot, or `pi` for Pi (both locked by mise); see [agent harnesses](skills/agent-harnesses/SKILL.md). Add optional MCP servers via [mcp-setup](skills/agent-harnesses/references/mcp-setup.md).
+Harnesses manage their own logins: run `agy` for Antigravity (self-updates), `copilot login` for Copilot, or `pi` for Pi (both locked by mise). See [agent harnesses](skills/agent-harnesses/SKILL.md). Add optional MCP servers via [mcp-setup](skills/agent-harnesses/references/mcp-setup.md).
 
 ### Commit signing
 
-Each machine signs commits and annotated tags with a dedicated passphraseless Ed25519 key (`~/.ssh/id_ed25519_signing`) so agents commit unattended and keys revoke per host; machines without it commit unsigned. Provision once (replace `example.com` with your own domain; `dot login github` drops the temporary signing scope afterward):
+Each machine signs commits and annotated tags with a dedicated passphraseless Ed25519 key (`~/.ssh/id_ed25519_signing`) so agents commit unattended and keys revoke per host. Machines without it commit unsigned. Provision once (replace `example.com` with your own domain, and `dot login github` drops the temporary signing scope afterward):
 
 ```bash
 ssh-keygen -t ed25519 -N '' -C "git-signing@example.com" -f ~/.ssh/id_ed25519_signing
@@ -179,7 +179,7 @@ Commit [`allowed_signers`](dot_config/git/allowed_signers) for local verificatio
 Secrets are never exported at shell startup and never stored in this public repository:
 
 - **Native OAuth & ADC:** sign in interactively per workstation (`gh`, `gcloud`, `gws`, `hf auth login`, `qonto`, `stripe`). Isolate client accounts via [customer overrides](skills/dot-cli/references/authentication.md#customer-overrides-and-isolation).
-- **Scoped local secrets:** store a key via hidden TTY input (`with-secret --set NAME`, opening a floating Zellij pane when called non-interactively) and inject it from env or `0600`/`0400` `~/.config/dot/secrets/<NAME>` into one command via `with-secret` ([scoped credentials](skills/dot-cli/references/authentication.md#scoped-credentials)):
+- **Scoped local secrets:** store a key via hidden TTY input (`with-secret --set NAME`) and inject it from env or `0600`/`0400` `~/.config/dot/secrets/<NAME>` into one command via `with-secret` ([scoped credentials](skills/dot-cli/references/authentication.md#scoped-credentials)):
 
   ```sh
   with-secret INOREADER_APP_KEY -- <command>
@@ -192,9 +192,9 @@ Secrets are never exported at shell startup and never stored in this public repo
 Fork and replace personal defaults:
 
 1. **Identity:** prompts in [`.chezmoi.toml.tmpl`](.chezmoi.toml.tmpl), clone URL in [`install.sh`](install.sh), and [`allowed_signers`](dot_config/git/allowed_signers) before [commit signing](#commit-signing). Put local Git overrides in unmanaged `~/.config/git/config.local`.
-1. **Secrets:** keep secrets outside the repository; sign in via native OAuth/ADC and keep local keys in `0600` `~/.config/dot/secrets/` ([Secret Management](#secret-management)).
+1. **Secrets:** keep secrets outside the repository. Sign in via native OAuth/ADC and keep local keys in `0600` `~/.config/dot/secrets/` ([Secret Management](#secret-management)).
 1. **Persona:** edit [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md).
-1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BF_BRAIN` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) if you use `bf` (`env.fish.tmpl` mirrors `[env]` automatically). Matching Git repositories are trusted in Antigravity, Copilot, and Pi (see [the trust warning](#installation)); manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
+1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BF_BRAIN` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) if you use `bf` (`env.fish.tmpl` mirrors `[env]` automatically). Matching Git repositories are trusted in Antigravity, Copilot, and Pi (see [the trust warning](#installation)). Manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
 1. **Theme & design:** point [`.chezmoiexternal.toml.tmpl`](.chezmoiexternal.toml.tmpl) at your own theme repo instead of [fmind/theme](https://github.com/fmind/theme), which provides app themes, `~/.agents/DESIGN.md`, and `~/.agents/themes/`. `mise run upgrade` advances this pin.
 
 ## Uninstall / rollback

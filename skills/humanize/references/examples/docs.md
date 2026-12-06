@@ -2,17 +2,17 @@
 
 Calibrated targets for multi-page executive briefs, technical notes, ADRs, and repository READMEs: spacious layouts, business impact ("so what") before mechanics ("how"), explicitly labeled summary cards, sentence breaks inside cards (`5+` items switch to a table), zero Page 1 disclaimer boxes, zero emojis, and clickable external sources at the end.
 
-## 1. Two-Page Executive Response Brief (Anatomy)
+## 1. Executive Brief (Anatomy)
 
-Use on leadership briefs where readers scan for impact, plan, decisions, and trust anchors in under 2 minutes:
+Use on leadership briefs where readers scan for impact, plan, decisions, and trust anchors in under 2 minutes (illustrated with a security response brief):
 
-1. **Title + 1-line lead** (`Log4Shell Incident Response` / `Coordinated containment and patching plan for security leadership.`).
-1. **Explicitly titled `Executive summary` card** (soft blue tint, blue left border, **2 plain paragraphs**):
-   - Paragraph 1: plain business threat with a human name (`Log4Shell`), never a raw CVE code or protocol mechanics.
-   - Paragraph 2: calm status reassurance (`We see no signs of compromise today`), active shield, and exact dated approval ask.
-1. **Business impact ("so what") first**: 3 scannable domain cards (`Checkout`, `Stores`, `Logistics`) with status pills and **a blank line between sentence 1 and sentence 2** inside each card. Switch to a compact table at `5+` items.
-1. **Visual rhythm**: simple 4-stage horizontal flow (`1. Contain edge` -> `2. Map estate` -> `3. Patch live` -> `4. Harden`) on Page 1, followed on Page 2 by a phased schedule table (tinted status pills), short tier-by-tier decision bullets, and a warning-bordered **Main risk and safeguard** callout (amber by default; red on active security incidents).
-1. **Bottom trust anchors**: compact **Technical details** table (CVE, target version, interim controls, subtle illustrative-scope row instead of a Page 1 disclaimer box) plus a clickable **External sources** bar (vendor advisory, CVE record, CISA, CERT-FR / ANSSI).
+1. **Title + 1-line lead**: state the topic and practical outcome directly (for example, `Log4Shell Incident Response` / `Coordinated containment and patching plan across three customer-facing systems.`).
+1. **Explicitly titled `Executive summary` card** (soft accent tint, **2 plain paragraphs**):
+   - Paragraph 1: plain business threat or opportunity using a human name (`Log4Shell`) before raw IDs or mechanics.
+   - Paragraph 2: calm current status or active safeguard, followed by the exact dated decision ask.
+1. **Business impact ("so what") first**: group impact by stakeholder domain (such as `Checkout`, `Stores`, `Logistics`) with status pills and **a blank line between sentences** inside cards. Switch from cards to a compact table at `5+` items.
+1. **Visual rhythm and decision clarity**: vary formats across sections (for example, a simple 3 to 4 stage horizontal flow, a phased schedule table, short decision bullets, and one warning-bordered **Main risk and safeguard** callout).
+1. **Bottom trust anchors**: place a compact **Technical details** table at the end (identifiers, versions, controls, or a quiet scope note instead of a Page 1 disclaimer box) plus clickable **External sources**.
 
 ## 2. Lightweight ADR & Technical Note
 
@@ -38,17 +38,17 @@ Use on leadership briefs where readers scan for impact, plan, decisions, and tru
 
 ## 3. Document Anti-Patterns
 
-| Reject                                                | Use instead                                                 | Why                                  |
-| :---------------------------------------------------- | :---------------------------------------------------------- | :----------------------------------- |
-| Unlabeled gray opener box                             | Explicitly titled **Executive summary** or **Summary** card | Reader immediately knows its role    |
-| Opening with defense layers or host-collector flags   | Plain 2-paragraph big-picture impact first                  | Empathy for non-specialist readers   |
-| Dense 2-column `<= 9pt` prose cards                   | Generous single-column bullets or a clean table             | Tiny multi-column boxes feel hostile |
-| Standalone Page 1 `Synthetic scope notice` box        | Quiet row inside bottom **Technical details**               | Preserves executive reading flow     |
-| Forced `Rollback path (< 1 day) & reversal threshold` | Include rollback only when reversal is non-trivial          | Cut boilerplate that adds no value   |
+| Reject                                              | Use instead                                                 | Why                                  |
+| :-------------------------------------------------- | :---------------------------------------------------------- | :----------------------------------- |
+| Unlabeled gray opener box                           | Explicitly titled **Executive summary** or **Summary** card | Reader immediately knows its role    |
+| Opening with defense layers or host-collector flags | Plain 2-paragraph big-picture impact first                  | Empathy for non-specialist readers   |
+| Dense 2-column `<= 9pt` prose cards                 | Generous single-column bullets or a clean table             | Tiny multi-column boxes feel hostile |
+| Standalone Page 1 disclaimer or scope-notice box    | Quiet row inside bottom **Technical details** (or chat)     | Preserves executive reading flow     |
+| Boilerplate rollback section on trivial changes     | Include rollback only when reversal is non-trivial          | Cut boilerplate that adds no value   |
 
 ## 4. Repository README
 
-For `Lean / Solo`, private, and Zensical-backed repos, default to a plain README (title, 1-sentence concrete outcome, 1 to 2 plain paragraphs, concrete Quickstart, license link; skip logos, badges, diagrams, and `When not to use`).
+For `Lean / Solo`, private, and Zensical-backed repos, default to a plain README (title, 1-sentence concrete outcome, 1 to 2 plain paragraphs, concrete Quickstart, and license link). Skip logos, badges, diagrams, and `When not to use`.
 
 For public flagship OSS repos, structure as: centered SVG logo + project name + 1-line concrete outcome + 3 to 4 verified badges -> 2 concrete plain paragraphs + 3 crisp (~10-word) bold-led bullets -> early concrete **Quickstart** (+ optional compact VHS terminal demo GIF) -> **How it works** (dark-mode-safe framed mini C1/C2 diagram + 3 to 4 bullets) -> **When not to use** -> single-line footer links.
 

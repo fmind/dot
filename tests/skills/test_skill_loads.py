@@ -3,13 +3,11 @@
 import json
 import os
 import sqlite3
-import subprocess
-import sys
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from repo_helpers import ROOT
+from repo_helpers import ROOT, run_script
 
 SCRIPT = ROOT / "skills/skillify/scripts/skill_loads.py"
 CATALOG = ("alpha", "beta", *(f"bulk-{index}" for index in range(8)))
@@ -24,15 +22,8 @@ def _skill(home: Path, name: str) -> str:
     return str(home / ".agents/skills" / name / "SKILL.md")
 
 
-def _run(home: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), *arguments],
-        env={**os.environ, "HOME": str(home)},
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+def _run(home: Path, *arguments: str):
+    return run_script(SCRIPT, *arguments, env={**os.environ, "HOME": str(home)})
 
 
 def _home(tmp_path: Path) -> Path:

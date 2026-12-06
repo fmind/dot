@@ -1,6 +1,6 @@
 ---
 name: smoke
-description: "Smoke-test every repo task and CLI command; warnings count as failures."
+description: "Smoke-test every repo task and CLI command. Warnings count as failures."
 ---
 
 # Smoke
@@ -13,8 +13,8 @@ Exercise every exposed repo task and CLI entry point, reporting a matrix (runs i
    mise tasks ls --no-global --json --hidden | jq -r '.[] | [.name, ((.depends // []) | join(",")), ((.run // []) | join(" && "))] | @tsv'
    ```
 
-1. **Gate side effects**: run external tasks (deploy, release, publish, push, upgrade, login, prune) only with approval and `--dry-run` (else mark skipped + reason); run mutating tasks (format, fix, lock, generate) [in a snapshot](../../git-delivery/references/git-worktree/GUIDE.md); probe service tasks (serve, dev, watch) under a short timeout with `xh` or project-pinned `hurl --test` ([http-probing](http-probing.md)) and kill only processes you spawned.
-1. **Run tasks** (aggregate gate first, then each isolated with closed stdin and timeout; allocate `$report` and `$log` via `mktemp` and remove them on `EXIT` trap), scanning logs even on exit 0 for `warning`, `deprecat`, `Traceback`, pytest warning summaries, and skipped tests:
+1. **Gate side effects**: run external tasks (deploy, release, publish, push, upgrade, login, prune) only with approval and `--dry-run` (else mark skipped + reason). Run mutating tasks (format, fix, lock, generate) [in a snapshot](../../git-delivery/references/git-worktree/GUIDE.md). Probe service tasks (serve, dev, watch) under a short timeout with `xh` or project-pinned `hurl --test` ([http-probing](http-probing.md)) and kill only processes you spawned.
+1. **Run tasks** (aggregate gate first, then each isolated with closed stdin and timeout, allocating `$report` and `$log` via `mktemp` and removing them on `EXIT` trap), scanning logs even on exit 0 for `warning`, `deprecat`, `Traceback`, pytest warning summaries, and skipped tests:
 
    ```bash
    report="$(mktemp)" && log="$(mktemp)" && trap 'rm -f "$report" "$log"' EXIT
@@ -22,4 +22,4 @@ Exercise every exposed repo task and CLI entry point, reporting a matrix (runs i
    ```
 
 1. **Walk CLIs**: test `--help` across subcommands, run read-only commands, validate `--json` with `jq`, and verify bad args exit non-zero cleanly without tracebacks.
-1. **Report matrix**: entry point | exit code | warnings | status (`passed`, `failed`, or `skipped` with reason—skipped != passed).
+1. **Report matrix**: entry point | exit code | warnings | status (`passed`, `failed`, or `skipped` with reason; `skipped != passed`).

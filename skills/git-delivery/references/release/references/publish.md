@@ -1,22 +1,22 @@
 # Prepare and Publish a Release
 
-Prefer the repository's native release task when defined; use this fallback only after confirming a single publication owner (CLI vs CI workflow).
+Prefer the repository's native release task when defined. Use this fallback only after confirming a single publication owner (CLI vs CI workflow).
 
 ## Workflow
 
 1. **Verify preconditions**:
-   - `main` matches `origin/main`; keep unrelated edits unstaged and gate via the [dirty-tree rule](../../../../mise/SKILL.md#gotchas).
+   - `main` matches `origin/main`. Keep unrelated edits unstaged and gate via the [dirty-tree rule](../../../../mise/SKILL.md#gotchas).
    - List required CI workflows and matrix jobs (the final release commit itself must pass hosted CI).
    - Confirm the target tag exists neither locally nor on `origin`.
    - Confirm whether tag push, branch push, or `workflow_dispatch` owns GitHub Release creation.
-1. **Compute the next tag** (`feat` → minor, `fix`/others → patch, `!`/`BREAKING CHANGE` → major; keep the `v` prefix, start untagged repos at `v0.1.0`, and override `git-cliff` only for deliberate milestones):
+1. **Compute the next tag** (`feat` → minor, `fix`/others → patch, `!`/`BREAKING CHANGE` → major). Keep the `v` prefix, start untagged repos at `v0.1.0`, and override `git-cliff` only for deliberate milestones:
 
    ```bash
    tag=$(git-cliff --bumped-version)   # repo-root cliff.toml loads automatically; pass --config pyproject.toml when configured there (global ~/.config/git-cliff shadows [tool.git-cliff] otherwise)
    ```
 
-1. **Bump static manifests**: run `uv version "${tag#v}" --no-sync` for static Python versions (`pyproject.toml` + `uv.lock`) and check OpenTofu version constants; skip for VCS-versioned (`hatch-vcs`) packages.
-1. **Update `CHANGELOG.md`** (copy [cliff.toml](../../../templates/cliff.toml) if the repo has no local config; `--prepend` populates a header stub and preserves prior edits, while `-o CHANGELOG.md` initializes a missing file):
+1. **Bump static manifests**: run `uv version "${tag#v}" --no-sync` for static Python versions (`pyproject.toml` + `uv.lock`) and check OpenTofu version constants. Skip this step for VCS-versioned (`hatch-vcs`) packages.
+1. **Update `CHANGELOG.md`**: copy [cliff.toml](../../../templates/cliff.toml) if the repo has no local config. The `--prepend` flag populates a header stub and preserves prior edits, while `-o CHANGELOG.md` initializes a missing file:
 
    ```bash
    git-cliff --unreleased --tag "$tag" --prepend CHANGELOG.md

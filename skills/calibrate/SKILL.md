@@ -19,7 +19,7 @@ Calibrate deliverables (slides, docs, sheets, emails, chat, READMEs, PRs, propos
 1. **Align first (Step 0)**: confirm audience, goal, provable facts, and register per [humanize](../humanize/SKILL.md#align-first--offer-variants) before generating variants.
 1. **Minimize review fatigue**: on large deliverables, calibrate a **vertical slice first** (3 hardest slides, doc Page 1, or `Overview` tab), then expand the winner to `2A`. Offer **3+ variants** (`1A`/`1B`/`1C`, ...) or **Mode B (human-edit diff)** on sent work.
 1. **Generalize without overfitting**: capture the _why_ as single-owner principles, gotchas, or examples in [humanize](../humanize/SKILL.md), never duplicate rules or word lists.
-1. **Keep rounds clean (`//`)**: save to `.agents/calibrations/YYYY-MM-DD_<slug>/` (append `-2`/`-HHMM` on collision). Keep `PROMPT.md`, `FEEDBACK.md`, `LOG.md`, and previews (`1A`-`1C`, `2A`, optional `links.html`) at root; put `sources/` and `assets/` below. Scan recent `FEEDBACK.md` and `LOG.md` first.
+1. **Keep rounds clean (`//`)**: save to `.agents/calibrations/YYYY-MM-DD_<slug>/` (append `-2`/`-HHMM` on collision). Keep `PROMPT.md`, `FEEDBACK.md`, `LOG.md`, and previews (`1A`-`1C`, `2A`, optional `links.html`) at root, and put `sources/` and `assets/` below. Scan recent `FEEDBACK.md` and `LOG.md` first.
 1. **Plain directory listings**: never build `index.html` or `gallery.html`. Run `python3 -m http.server 0` (`IsDaemon: true`) with a **3-row comparison table** (framing, warmth, density) above `http://127.0.0.1:<PORT>/`.
 
 ## Workflow
@@ -27,8 +27,8 @@ Calibrate deliverables (slides, docs, sheets, emails, chat, READMEs, PRs, propos
 ### Mode A: Variant Round (Slice-First on Big Deliverables)
 
 1. **Scope and record**: resolve Step 0, save `PROMPT.md`, and validate `/draft` (`DRAFT`-stamped) before `/write` on big decks, docs, and sheets.
-1. **Generate variants (`1A`/`1B`/`1C`, 3+ distinct directions)**: vary framing, warmth, density, and layout in `.agents/calibrations/YYYY-MM-DD_<slug>/` (tag Gmail drafts `[cal:<slug> 1A]`; Drive sheets stay private `DRAFT`).
-1. **Verify and serve**: lint via Vale stdin (`--ext=.html`/`.md`), inspect PNGs/PDFs, start the daemon server, and share the table + URL:
+1. **Generate variants (`1A`/`1B`/`1C`, 3+ distinct directions)**: vary framing, warmth, density, and layout in `.agents/calibrations/YYYY-MM-DD_<slug>/`. Tag Gmail drafts `[cal:<slug> 1A]`, and keep Drive sheets private as `DRAFT`.
+1. **Verify and serve**: lint with `vale --no-global --config ~/.config/vale/.vale.ini <files>`, inspect PNGs/PDFs, start the daemon server, and share the table + URL:
 
    ```bash
    python3 -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YYYY-MM-DD_<slug>
@@ -48,9 +48,9 @@ Pair an AI draft with sent copy (`draft.md` vs `sent.md`) in `sources/`, diff ac
 
 ## Gotchas
 
-- **Git ignore vs `dprint`**: `.agents/calibrations/` is in `~/.config/git/ignore`, **but `dprint` ignores global gitignore**; exclude `.agents/calibrations/**` in `dprint.json`.
-- **Vale inside `.agents/`**: lint via stdin (`vale --no-global --config ~/.config/vale/.vale.ini --ext=.html < 1A.html`).
-- **UTF-8 HTML previews**: `http.server` omits `charset=utf-8`, mangling accents; wrap preview `.html` in `<!doctype html><meta charset="utf-8">` and keep bare Gmail fragments in `sources/`.
+- **Git ignore vs `dprint`**: `.agents/calibrations/` is in `~/.config/git/ignore`, **but `dprint` ignores global gitignore**. Exclude `.agents/calibrations/**` in `dprint.json`.
+- **Vale inside `.agents/calibrations/`**: pass `--no-global --config ~/.config/vale/.vale.ini <file>` when a repo `.vale.ini` skips local calibration archives.
+- **UTF-8 HTML previews**: `http.server` omits `charset=utf-8`, mangling accents. Wrap preview `.html` in `<!doctype html><meta charset="utf-8">` and keep bare Gmail fragments in `sources/`.
 - **Parallel isolation (`//`)**: touch only your dated folder, delete only your tagged drafts, never send mail or post to Chat, and keep client data out of public repos.
 
 ## Documentation

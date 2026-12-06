@@ -17,6 +17,6 @@ launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.example.repor
 launchctl print "gui/$(id -u)/dev.example.report"
 ```
 
-Inspect existing labels before `bootstrap` (macOS 13+: check System Settings › General › Login Items & Extensions if BTM blocks it). Test with `launchctl kickstart "gui/$(id -u)/dev.example.report"` (omit `-k` unless killing active runs). `StartCalendarInterval` coalesces wake-from-sleep misses only; prove a real scheduled firing beyond `plutil`/`kickstart`, unload via `launchctl bootout`, and remove definitions in the owning repo.
+Inspect existing labels before `bootstrap` (macOS 13+: check System Settings › General › Login Items & Extensions if BTM blocks it). Test with `launchctl kickstart "gui/$(id -u)/dev.example.report"` (omit `-k` unless killing active runs). `StartCalendarInterval` coalesces wake-from-sleep misses only. Prove a real scheduled firing beyond `plutil`/`kickstart`, unload via `launchctl bootout`, and remove definitions in the owning repo.
 
 Sources: [Apple LaunchAgents](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) · [Scheduling](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html).

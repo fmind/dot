@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/agent-harnesses
   created: "2026-09-16"
-  updated: "2026-12-04"
+  updated: "2026-12-06"
 ---
 
 # Agent Harnesses & Project Setup
@@ -17,7 +17,7 @@ Operate Antigravity (`agy`), Copilot, Pi (`pi`), and AgentsView, register MCP se
 ## Workflow
 
 1. **Check version docs before calling features missing**: `--help` can omit flags.
-1. **Verify precedence & permissions**: hooks, repo configs, and extensions run code; vet before enabling.
+1. **Verify precedence & permissions**: hooks, repo configs, and extensions run code. Vet them before enabling.
 1. **Verify discovery**: run `dot context --check` and host listings ([project-setup](references/project-setup.md), [host-discovery](references/host-discovery.md)).
 
 ## Task guides
@@ -36,13 +36,13 @@ Operate Antigravity (`agy`), Copilot, Pi (`pi`), and AgentsView, register MCP se
 - [project-setup](references/project-setup.md): Set up repo AGENTS.md, shared skills, discovery, host overrides, and vendor skills.
 - [remote-control](references/remote-control.md): Headless agy Remote Control: session tunnels, daemon, and project registry.
 - [statusline](references/statusline.md): Configure or diagnose the managed agy status line and terminal title.
-- [task-prompts](references/task-prompts/GUIDE.md): Write task, delegation, and handoff prompts; resume, compact, or fork agy sessions.
+- [task-prompts](references/task-prompts/GUIDE.md): Write task, delegation, and handoff prompts, or resume, compact, and fork agy sessions.
 
 <!-- guides:end -->
 
 ## Gotchas
 
-- **Edit managed keys in `fmind/dot`**: `modify_*` templates merge Antigravity, Copilot, and Pi settings; managed edits revert on `chezmoi apply --force`. Edit source, preview via `mise run diff`, then apply.
+- **Edit managed keys in `fmind/dot`**: `configs/*.json` specs merge Antigravity, Copilot, and Pi settings via `dot sync` (`run_after_dot-sync.sh`). Managed edits revert on `chezmoi apply --force`. Edit source, preview via `mise run diff`, then apply.
 
 ## Documentation
 

@@ -2,7 +2,7 @@
 
 ## 1. Compile, Font, Word-Cap, & Visual Gate
 
-1. Always pass `--expected-slides <N>` (plus `--max-words 60` on sparse card slides or up to `--max-words 75` live / `95` async, marking closing appendix slides `appendix: true`; and `--pptx` when exporting `.pptx`) to [build_typst_deck.py](../scripts/build_typst_deck.py) `check`.
+1. Always pass `--expected-slides <N>` to [build_typst_deck.py](../scripts/build_typst_deck.py) `check`, plus `--max-words 60` on sparse card slides (or up to `--max-words 75` live / `95` async, marking closing appendix slides `appendix: true`) and `--pptx` when exporting `.pptx`.
 1. Standalone cards via `render` and deck figures (`--render-figures`) fail closed on `unknown font family` and empty `*...*` warnings unless `--allow-font-warnings` is explicitly set. Theme fonts (`Google Sans`, `Google Sans Code`) are auto-discovered from `assets/fonts/`, `~/.local/share/fonts`, or `~/Library/Fonts`.
 1. Visually inspect every rendered `_preview/<stem>-*.png` frame before sharing: confirm open whitespace, unclipped labels, one focal visual, caveats at the bottom, and scannable hierarchy.
 1. Apply the [humanize pre-send gate](../../../../humanize/SKILL.md#pre-send-gate) and risk-gated visual/fact review ([subagent](../../../../subagent/SKILL.md)) before publishing.
@@ -11,9 +11,9 @@
 
 | Goal                                   | Recommended path                                                                                                                        | Trade-off                                                                      |
 | :------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
-| **Pixel-perfect Typst deck in Slides** | `check --pptx` -> [`drive_upload.py`](../../../../gws/scripts/drive_upload.py) `--target-mime application/vnd.google-apps.presentation` | Exact Typst visuals plus editable speaker notes; slide body is a Retina PNG.   |
+| **Pixel-perfect Typst deck in Slides** | `check --pptx` -> [`drive_upload.py`](../../../../gws/scripts/drive_upload.py) `--target-mime application/vnd.google-apps.presentation` | Exact Typst visuals plus editable speaker notes. Slide body is a Retina PNG.   |
 | **Native editable Google Slides**      | Use [write/slides](../../slides/GUIDE.md)                                                                                               | Editable text and shapes via `gws slides` or client template `replaceAllText`. |
-| **Standalone PDF or PPTX**             | `drive_upload.py deck.pdf --drive-folder <ID>`                                                                                          | Exact binary verified by remote `md5Checksum` and `size`.                      |
+| **Standalone PDF or PPTX**             | `python3 -I ~/.agents/skills/gws/scripts/drive_upload.py deck.pdf --drive-folder <ID>`                                                  | Exact binary verified by remote `md5Checksum` and `size`.                      |
 
 ## 3. Safe Upload via `drive_upload.py`
 

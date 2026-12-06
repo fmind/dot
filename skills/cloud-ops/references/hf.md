@@ -9,7 +9,7 @@ Operate Hugging Face Hub with `hf` (`pypi:huggingface_hub`): auth, bounded trans
 
 ## Workflow
 
-1. **Verify account**: `hf auth whoami` (`hf auth login` or env `HF_TOKEN`; never run `hf auth token`).
+1. **Verify account**: run `hf auth whoami` (authenticate via `hf auth login` or env `HF_TOKEN`, and never run `hf auth token`).
 1. **Inspect before downloading**: use `hf models|datasets|spaces info|card <repo-id>` or `ls --limit 10` (`--limit` applies to `ls` only), or query remote Parquet in place with `hf datasets sql`.
 1. **Download into gitignored paths** (gated repos require prior web license acceptance):
 

@@ -29,7 +29,7 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-On `Type=oneshot`, bound runtime with `TimeoutStartSec` (`RuntimeMaxSec` ignores oneshot activation) and keep default `OOMPolicy=stop` (`continue` is for long-lived daemons). `Persistent=true` coalesces missed triggers into one catch-up run; omit when unwanted. Override units via drop-ins (`~/.config/systemd/user/<unit>.d/<name>.conf`), clearing list keys (`ExecStart=`, `OnCalendar=`) with an empty line before reassigning, and verify via `systemctl --user show <unit> -p DropInPaths -p <Setting>`.
+On `Type=oneshot`, bound runtime with `TimeoutStartSec` (`RuntimeMaxSec` ignores oneshot activation) and keep default `OOMPolicy=stop` (`continue` is for long-lived daemons). `Persistent=true` coalesces missed triggers into one catch-up run, so omit it when unwanted. Override units via drop-ins (`~/.config/systemd/user/<unit>.d/<name>.conf`), clearing list keys (`ExecStart=`, `OnCalendar=`) with an empty line before reassigning, and verify via `systemctl --user show <unit> -p DropInPaths -p <Setting>`.
 
 ```bash
 # Test cleanly inside the user manager (returns exit status):
@@ -43,4 +43,4 @@ systemctl --user show report.service -p Result -p ExecMainStatus -p ExecMainStar
 journalctl --user -u report.service -n 50 --no-pager
 ```
 
-Test missing env, nonzero exit, timeout, and lock contention (timers skip active services, but manual runs still need a lock). `systemctl --user disable --now report.timer` stops future triggers without killing an active service; stop manually only within scope.
+Test missing env, nonzero exit, timeout, and lock contention (timers skip active services, but manual runs still need a lock). `systemctl --user disable --now report.timer` stops future triggers without killing an active service. Stop it manually only within scope.

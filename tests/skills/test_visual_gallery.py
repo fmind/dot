@@ -1,13 +1,12 @@
 """Exercise the variant contact sheet without a real browser."""
 
 import subprocess
-import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-from repo_helpers import ROOT, load_script
+from repo_helpers import ROOT, load_script, write_fake_chrome
 
 SCRIPT = ROOT / "skills/diagrams-as-code/references/variants/scripts/gallery.py"
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'
@@ -60,21 +59,7 @@ def test_limit_applies_to_the_written_page(
 
 
 def test_png_uses_the_configured_browser(gallery: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    browser = tmp_path / "chrome"
-    browser.write_text(
-        f"#!{sys.executable}\n"
-        "import json, sys\nfrom pathlib import Path\n"
-        "args=sys.argv[1:]\n"
-        "assert '--password-store=basic' in args\n"
-        "assert '--host-resolver-rules=MAP * ^NOTFOUND' in args\n"
-        "assert '--no-proxy-server' in args\n"
-        "profile=Path(next(a.split('=',1)[1] for a in args if a.startswith('--user-data-dir=')))\n"
-        "prefs=json.loads((profile/'Default'/'Preferences').read_text())\n"
-        "assert prefs['profile']['default_content_setting_values']['javascript'] == 2\n"
-        "shot=next(a.split('=',1)[1] for a in sys.argv if a.startswith('--screenshot='))\n"
-        "Path(shot).write_bytes(b'png')\n"
-    )
-    browser.chmod(0o700)
+    browser = write_fake_chrome(tmp_path / "chrome")
     folder = tmp_path / "round"
     folder.mkdir()
     (folder / "v01.svg").write_text(SVG)

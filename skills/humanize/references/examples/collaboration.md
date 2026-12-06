@@ -1,6 +1,6 @@
-# Team Pushback and GitHub PR Examples
+# Teammate Updates, Pushback, and GitHub PR Examples
 
-Calibrated targets for peer technical disagreement in Chat and GitHub PR reviews: humble, direct, collaborative, link-rich, zero emojis, zero em dashes, zero AI praise openers, and zero mechanical lecturing.
+Calibrated targets for everyday peer communication in Chat and GitHub PRs: lead with the takeaway, challenge humbly, link by human name, match structure to weight, and skip emojis, em dashes, AI praise openers, and chronological investigation logs.
 
 ## 1. Team Chat Pushback (plus thread reply)
 
@@ -51,14 +51,33 @@ Challenge humbly through concrete questions instead of lecturing ("I know better
 > | :------ | :------------------------------------------------ |
 > | Service | Qdrant adapter in search-gateway (`europe-west1`) |
 
-## 4. Collaboration Anti-Patterns
+## 4. Investigation Takeaway and Peer Trade-Off Ask
 
-| Reject                                            | Use instead                                           | Why                                 |
-| :------------------------------------------------ | :---------------------------------------------------- | :---------------------------------- |
-| `I would hold off on...` (verbose Chat pushback)  | Shared `Let's not...` + caller check (`~50` words)    | Avoids throwing the problem back    |
-| `(or a 0600 Unix socket)` in main Chat post       | Move sockets, perms, and flags to thread reply        | Keeps main Chat scannable           |
-| `Great PR! Love how clean...` (AI praise opener)  | Brief factual anchor (`Clean scope on...`)            | Avoids hollow flattery              |
-| File-by-file `git diff` recap or unrun `[x]` box  | Outcome summary + only live-verified checks           | Respects reviewer time and trust    |
-| `routes/export.py:42` as bare text in PR comment  | Human name + clickable link (`[export handler](...)`) | Sends readers straight to code/docs |
-| `Nit:` or prescriptive `Let's drop this` PR lines | Humble question + `(optional)` / `(non-blocking)`     | Challenges without lecturing        |
-| Mechanical PR bullets with zero fix hint          | Short 2-line code example when concrete               | Speeds up agreement                 |
+Investigation share-out (plain 2-paragraph prose, no forced bullets, raw trace parked in thread):
+
+> Hi Sam, good news on the cache spike: it's not a memory leak. The batch job started writing full payloads instead of IDs after Tuesday's deploy, so Redis grew 4x in two days.
+>
+> I'll switch it back to IDs this afternoon and watch tonight's run. Anything downstream relying on the full payload in Redis? Diff and memory graph are in the thread.
+
+Peer trade-off ask (concise options, clear lean, genuine question):
+
+> Hi Lea, quick architecture call on the PDF export timeout before I code it.
+>
+> - **Async queue (my lean):** eliminates timeouts and makes retries easy, at the cost of a small status poll in the UI.
+> - **Raise timeout to 60s:** ships today, but large exports will still hit gateway limits as reports grow.
+>
+> Does the async path fit your frontend timeline, or am I missing a simpler option?
+
+## 5. Collaboration Anti-Patterns
+
+| Reject                                                       | Use instead                                           | Why                                 |
+| :----------------------------------------------------------- | :---------------------------------------------------- | :---------------------------------- |
+| `"I checked X, ran Y, then saw Z..."` trace dump             | Lead with verdict + what changes; put trace in thread | Teammates need insight, not history |
+| Forcing 3 bold bullets onto a 1-point update                 | 1 to 2 short plain paragraphs when clearer            | Sounds like a colleague, not a bot  |
+| `I would hold off on...` (verbose Chat pushback)             | Shared `Let's not...` + caller check (`~50` words)    | Avoids throwing the problem back    |
+| Low-level flags, permissions, or protocols in main Chat post | Move sockets, perms, and flags to thread reply        | Keeps main Chat scannable           |
+| `Great PR! Love how clean...` (AI praise opener)             | Brief factual anchor (`Clean scope on...`)            | Avoids hollow flattery              |
+| File-by-file `git diff` recap or unrun `[x]` box             | Outcome summary + only live-verified checks           | Respects reviewer time and trust    |
+| `routes/export.py:42` as bare text in PR comment             | Human name + clickable link (`[export handler](...)`) | Sends readers straight to code/docs |
+| `Nit:` or prescriptive `Let's drop this` PR lines            | Humble question + `(optional)` / `(non-blocking)`     | Challenges without lecturing        |
+| Mechanical PR bullets with zero fix hint                     | Short 2-line code example when concrete               | Speeds up agreement                 |

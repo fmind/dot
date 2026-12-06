@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/finops
   created: "2026-11-21"
-  updated: "2026-11-28"
+  updated: "2026-12-06"
 ---
 
 # Cloud & AI FinOps
@@ -18,8 +18,8 @@ Model, bound, and verify non-human technical spend across compute, warehouses, s
 
 1. **Audit live spend first**: measure baselines across billing exports and ingest meters via [gcloud/bigquery](../gcloud/references/bigquery.md) (billing exports & dry-run scan bytes), [cloud-ops/databricks](../cloud-ops/references/databricks/GUIDE.md) (warehouse/job DBU spend), and [cloud-ops/pup](../cloud-ops/references/pup.md) (log/trace/metric ingest).
 1. **Separate alert-only budgets from hard ceilings**: billing budgets (`50%`, `80%`, `100%` actual/forecast + anomaly alerts) notify only and never stop spend. Pair them with hard service quotas, Cloud Billing spend caps, per-tenant circuit breakers, mandatory labels (`env`, `service`, `owner`, `cost-center`), and `infracost` plan cost diffs in [infra/opentofu](../infra/references/opentofu/GUIDE.md).
-1. **Cap compute & scale-to-zero**: keep `min-instances = 0` on [Cloud Run](../gcloud/references/cloud-run/GUIDE.md) and preview stacks unless a latency SLO justifies idle spend; set `max-instances`, concurrency, preview TTLs, and spot/preemptible batch pools.
-1. **Bound warehouse, storage & egress**: enforce `maximum_bytes_billed` and partition/cluster pruning per [bigquery](../gcloud/references/bigquery.md); add lifecycle/archive/abort-multipart/TTL rules and image retention; prefer private endpoints over NAT gateways and CDN for public assets.
+1. **Cap compute & scale-to-zero**: keep `min-instances = 0` on [Cloud Run](../gcloud/references/cloud-run/GUIDE.md) and preview stacks unless a latency SLO justifies idle spend. Set `max-instances`, concurrency, preview TTLs, and spot/preemptible batch pools.
+1. **Bound warehouse, storage & egress**: enforce `maximum_bytes_billed` and partition/cluster pruning per [bigquery](../gcloud/references/bigquery.md). Add lifecycle/archive/abort-multipart/TTL rules and image retention, and prefer private endpoints over NAT gateways and CDN for public assets.
 1. **Control observability & CI burn**: block prod `DEBUG` payload logs, ban high-cardinality metric labels (`user_id`, `request_id`, raw URLs), cap trace sampling/retention, cache CI layers, and skip heavy runners on doc-only diffs.
 1. **Model cloud & AI TCO deterministically**: fetch current pricing from primary docs (never memory) and run [tco_model.py](scripts/tco_model.py) (`python3 -I ~/.agents/skills/finops/scripts/tco_model.py scenario.json --json`) for exact `Decimal` monthly/annual totals, `$/1k requests`, `P50`/`P90` spikes, and one-time vs run-rate splits. Apply AI levers before scaling:
    - Route routine work to bulk/flash tiers ([request-contracts](../agent-frameworks/references/request-contracts.md)).

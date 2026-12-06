@@ -5,7 +5,7 @@ description: "Choose, write, and declare a repository LICENSE (MIT, CC-BY-4.0, o
 
 # Project License
 
-Select, write, and declare a repository's `LICENSE` from its namespace, visibility, and content; [repository](../repository/GUIDE.md) owns GitHub settings, and [bootstrap](../bootstrap.md) calls this guide during scaffolding.
+Select, write, and declare a repository's `LICENSE` from its namespace, visibility, and content. [repository](../repository/GUIDE.md) owns GitHub settings, and [bootstrap](../bootstrap.md) calls this guide during scaffolding.
 
 ## Workflow
 
@@ -19,9 +19,9 @@ Select, write, and declare a repository's `LICENSE` from its namespace, visibili
 
 ## Gotchas
 
-- **Namespace != content type**: `fmind` publishes both MIT code and CC-BY-4.0 courses; check content first.
+- **Namespace != content type**: `fmind` publishes both MIT code and CC-BY-4.0 courses, so check content first.
 - **Never create `LICENSE` beside `LICENSE.txt`**: two files create conflicting terms.
-- **Valid SPDX only**: `"Proprietary"` fails PEP 639 build backends; always use `LicenseRef-Proprietary`.
+- **Valid SPDX only**: `"Proprietary"` fails PEP 639 build backends, so always use `LicenseRef-Proprietary`.
 
 ## Documentation
 

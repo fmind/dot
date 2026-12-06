@@ -20,6 +20,7 @@ Issues = "https://github.com/<owner>/<slug>/issues"
 [dependency-groups]
 dev = [
   "deptry>=0.25.1",
+  "diff-cover>=12.0.0",
   "pytest-cov>=7.1.0",
   "pytest-randomly>=5.1.0",
   "pytest-socket>=0.8.1",
@@ -115,9 +116,12 @@ max-complexity = 12
   "PLR0915", # multi-step arrange/act/assert integration tests
   "S101", # assert statements in test assertions
   "S607", # executable names without absolute paths in test subprocess calls
-  "SLF001", # unit tests exercise internal helpers
   "T201", # print allowed in test helpers
 ]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"unittest.mock.MagicMock".msg = "Use create_autospec(..., spec_set=True) or a typed fake instead of un-specced MagicMock."
+"unittest.mock.Mock".msg = "Use create_autospec(..., spec_set=True) or a typed fake instead of un-specced Mock."
 
 [tool.deptry]
 # deptry does not infer uv_build's src/ layout when scanning `.`.

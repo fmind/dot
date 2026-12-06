@@ -115,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__,
         allow_abbrev=False,
     )
-    if hasattr(parser, "suggest_on_error"):
+    if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
     parser.add_argument("folder", type=Path, help="folder holding the variant files")
     parser.add_argument("--title", default="Variants", help="sheet heading")

@@ -2,13 +2,13 @@
   Humanized Markdown brief starter for colleague notes and executive decision briefs.
   Replace {placeholders}, keep plain English with zero prose backticks, and drop unused sections (keep technical items in the bottom table only when they clarify the change).
   Dialect notes:
-  - Google Docs (.md): strip HTML comments; embed compiled <= 440pt PNGs via write/doc.
+  - Google Docs (.md): strip HTML comments and embed compiled <= 440pt PNGs via write/doc.
   - Zensical docs: use === tabs or 4-space indented ??? info blocks for optional raw logs.
 -->
 
 # {Short clear title}
 
-{One-line lead naming the scope and audience.}
+{One-line lead stating the scope and practical outcome.}
 
 ## Executive summary
 

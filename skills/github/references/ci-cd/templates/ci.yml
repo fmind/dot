@@ -25,6 +25,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ github.event_name != 'pull_request' && 1 || 0 }}
           persist-credentials: false # no step pushes back to the repository
       - name: Install mise system
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -35,5 +36,14 @@ jobs:
           cache: true
       - name: Run canonical gate
         run: mise run all
+      - name: Audit PR test diff and branch coverage
+        if: ${{ github.event_name == 'pull_request' }}
+        run: mise run check:test-diff
+      - name: Publish diff-cover summary
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          if [ -f .cache/diff-cover.md ]; then
+            cat .cache/diff-cover.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Verify no changes
         run: git status --short && [ -z "$(git status --porcelain)" ]

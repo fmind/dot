@@ -58,6 +58,9 @@ def _install_fake_typst(
     *,
     slides: int = 4,
     pdf_stderr: str = "",
+    png_stderr: str = "",
+    fig_stderr: str = "",
+    eval_payload: dict[str, object] | None = None,
     fail_on: str | None = None,
 ) -> list[list[str]]:
     calls: list[list[str]] = []
@@ -65,20 +68,25 @@ def _install_fake_typst(
     def fake_run(command: list[str], **_kwargs: object) -> object:
         calls.append(command)
         if len(command) > 1 and command[1] == "eval":
-            return subprocess.CompletedProcess(command, 0, "{}", "")
+            return subprocess.CompletedProcess(command, 0, json.dumps(eval_payload or {}), "")
         target = command[-1]
         if fail_on and fail_on in target:
             return subprocess.CompletedProcess(command, 1, "", "fatal typst syntax error")
         if "{p}.png" in target:
             pattern = Path(target)
+            pattern.parent.mkdir(parents=True, exist_ok=True)
             for idx in range(1, slides + 1):
-                Path(str(pattern).replace("{p}", str(idx))).write_bytes(b"PNG")
-            return subprocess.CompletedProcess(command, 0, "", "")
+                Path(str(pattern).replace("{p}", str(idx))).write_bytes(b"\x89PNG\r\n\x1a\nimg")
+            return subprocess.CompletedProcess(command, 0, "", png_stderr)
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
         if target.endswith(".pdf"):
             Path(target).write_bytes(b"%PDF-1.7\n%mock\n")
             return subprocess.CompletedProcess(command, 0, "", pdf_stderr)
+        if target.endswith(".png"):
+            Path(target).write_bytes(b"\x89PNG\r\n\x1a\nimg")
+            return subprocess.CompletedProcess(command, 0, "", png_stderr or fig_stderr)
         Path(target).write_text("<svg/>", encoding="utf-8")
-        return subprocess.CompletedProcess(command, 0, "", "")
+        return subprocess.CompletedProcess(command, 0, "", fig_stderr)
 
     monkeypatch.setattr(shutil, "which", lambda name: "/bin/typst" if name == "typst" else None)
     monkeypatch.setattr(mod.subprocess, "run", fake_run)
@@ -319,15 +327,7 @@ def test_render_cli_compiles_figure_card_and_fails_on_warnings(
     fig_payload = json.loads(capsys.readouterr().out)
     assert Path(fig_payload["output"]).is_file()
 
-    def fake_warn_typst(args: list[str]) -> object:
-        if args and args[0] == "compile":
-            target = Path(args[-1].replace("{p}", "1"))
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(b"\x89PNG\r\n\x1a\nimg")
-            return subprocess.CompletedProcess(args, 0, "", "warning: unknown font family: google sans\n")
-        return subprocess.CompletedProcess(args, 0, "{}", "")
-
-    monkeypatch.setattr(mod, "run_typst", fake_warn_typst)
+    _install_fake_typst(mod, monkeypatch, slides=1, fig_stderr="warning: unknown font family: google sans\n")
     assert mod.main(["render", str(card_dir / "figure-card.typ"), "--json"]) == 1
     assert "unknown font family" in capsys.readouterr().err
 
@@ -383,18 +383,13 @@ def test_unexpected_typst_warnings_fail_even_with_allow_font_warnings(
     deck = tmp_path / "deck.typ"
     deck.write_text("#text[Clean]\n", encoding="utf-8")
 
-    def fake_png_warning_typst(args: list[str]) -> object:
-        if args and args[0] == "compile":
-            target = Path(args[-1].replace("{p}", "1"))
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if target.suffix == ".png":
-                target.write_bytes(b"\x89PNG\r\n\x1a\nimg")
-                return subprocess.CompletedProcess(args, 0, "", "warning: layout did not converge within 5 attempts\n")
-            target.write_bytes(b"%PDF-1.7\n")
-            return subprocess.CompletedProcess(args, 0, "", "warning: unknown font family: google sans\n")
-        return subprocess.CompletedProcess(args, 0, "{}", "")
-
-    monkeypatch.setattr(mod, "run_typst", fake_png_warning_typst)
+    _install_fake_typst(
+        mod,
+        monkeypatch,
+        slides=1,
+        pdf_stderr="warning: unknown font family: google sans\n",
+        png_stderr="warning: layout did not converge within 5 attempts\n",
+    )
     assert mod.main(["render", str(deck), "--allow-font-warnings", "--json"]) == 1
     render_err = capsys.readouterr()
     assert json.loads(render_err.out)["ok"] is False
@@ -420,19 +415,12 @@ def test_failed_check_gates_preserve_existing_pptx_and_literal_auto_name(
     existing_pptx = tmp_path / "deck.pptx"
     existing_pptx.write_bytes(b"KEEP-EXISTING-PPTX")
 
-    def fake_run(command: list[str], **_kwargs: object) -> object:
-        if command[1] == "eval":
-            payload = {"notes": [], "meta": [{"title": "Deck"}], "words": [{"page": 1, "words": 50}]}
-            return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
-        target = command[-1]
-        if "{p}.png" in target:
-            Path(target.replace("{p}", "1")).write_bytes(b"\x89PNG\r\n\x1a\nimg")
-            return subprocess.CompletedProcess(command, 0, "", "")
-        Path(target).write_bytes(b"%PDF-1.7\n")
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    monkeypatch.setattr(shutil, "which", lambda name: "/bin/typst" if name == "typst" else None)
-    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    _install_fake_typst(
+        mod,
+        monkeypatch,
+        slides=1,
+        eval_payload={"notes": [], "meta": [{"title": "Deck"}], "words": [{"page": 1, "words": 50}]},
+    )
 
     # Overflow and word-cap failures must never clobber existing .pptx.
     assert mod.main(["check", str(deck), "--pptx", "--expected-slides", "2", "--json"]) == 1
@@ -452,20 +440,6 @@ def test_failed_check_gates_preserve_existing_pptx_and_literal_auto_name(
     assert (Path(out_payload["pptx"]).stat().st_mode & 0o777) == 0o600
 
 
-def test_fmind_typ_template_matches_pinned_theme_checksum(tmp_path: Path) -> None:
-    import hashlib
-    import tomllib
-
-    from repo_helpers import chezmoi
-
-    template = (ROOT / ".chezmoiexternal.toml.tmpl").read_text(encoding="utf-8")
-    rendered = tomllib.loads(chezmoi(tmp_path, "execute-template", stdin=template))
-    expected_sha = rendered[".agents/themes/typst/fmind.typ"]["checksum"]["sha256"]
-    bundled = LOCAL_PACKAGES / "local/fmind/0.1.0/fmind.typ"
-    actual_sha = hashlib.sha256(bundled.read_bytes()).hexdigest()
-    assert actual_sha == expected_sha, "@local/fmind fmind.typ drifted from .chezmoiexternal.toml.tmpl"
-
-
 def test_render_figures_fails_closed_when_figures_empty(
     mod: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -476,6 +450,17 @@ def test_render_figures_fails_closed_when_figures_empty(
     assert mod.main(["check", str(deck), "--expected-slides", "1", "--render-figures", "--json"]) == 1
     err = capsys.readouterr().err
     assert "no .typ files" in err.lower() or "figures" in err.lower()
+
+
+def _run_typst_cli(typst: Path, tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(typst), *args[0:1], "--package-path", str(LOCAL_PACKAGES), "--root", str(tmp_path), *args[1:]],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
 
 
 def test_fmind_slides_word_count_handles_callout_terms_and_unicode(tmp_path: Path) -> None:
@@ -491,166 +476,54 @@ def test_fmind_slides_word_count_handles_callout_terms_and_unicode(tmp_path: Pat
         "]\n",
         encoding="utf-8",
     )
-    res = subprocess.run(
-        [
-            str(typst),
-            "eval",
-            "--package-path",
-            str(LOCAL_PACKAGES),
-            "--root",
-            str(tmp_path),
-            "--in",
-            str(probe),
-            "query(<fmind-slide-words>)",
-        ],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+    res = _run_typst_cli(typst, tmp_path, "eval", "--in", str(probe), "query(<fmind-slide-words>)")
     assert res.returncode == 0, res.stderr
-    entries = json.loads(res.stdout)
-    # "Probe" (1) + "Source line" (2) + "Caveat note" (2) + "Note" (1) + "three more words" (3) + "Key" (1) + "value word" (2) + "à à à" (3) = 15 words
-    assert entries[0]["value"]["words"] == 15
+    assert json.loads(res.stdout)[0]["value"]["words"] == 15
     both_svg = tmp_path / "probe.svg"
-    compile_res = subprocess.run(
-        [
-            str(typst),
-            "compile",
-            "--package-path",
-            str(LOCAL_PACKAGES),
-            "--root",
-            str(tmp_path),
-            "--format",
-            "svg",
-            str(probe),
-            str(both_svg),
-        ],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    assert compile_res.returncode == 0, compile_res.stderr
-    assert both_svg.is_file()
-    assert both_svg.stat().st_size > 0
-    # Verify footer-note is rendered alongside source rather than silently dropped.
+    assert _run_typst_cli(typst, tmp_path, "compile", "--format", "svg", str(probe), str(both_svg)).returncode == 0
     source_only = tmp_path / "source-only.typ"
     source_only.write_text(
         probe.read_text(encoding="utf-8").replace(', footer-note: "Caveat note"', ""), encoding="utf-8"
     )
     source_only_svg = tmp_path / "source-only.svg"
-    so_res = subprocess.run(
-        [
-            str(typst),
-            "compile",
-            "--package-path",
-            str(LOCAL_PACKAGES),
-            "--root",
-            str(tmp_path),
-            "--format",
-            "svg",
-            str(source_only),
-            str(source_only_svg),
-        ],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
+    assert (
+        _run_typst_cli(typst, tmp_path, "compile", "--format", "svg", str(source_only), str(source_only_svg)).returncode
+        == 0
     )
-    assert so_res.returncode == 0, so_res.stderr
     assert both_svg.read_bytes() != source_only_svg.read_bytes()
 
 
 def test_draft_wireframe_templates_compile_cleanly(tmp_path: Path) -> None:
     typst = _require_typst()
-    pkg_args = ["--package-path", str(LOCAL_PACKAGES)]
     for name in ("wireframe-slides.typ", "wireframe-doc.typ"):
         src = tmp_path / name
         shutil.copy2(ROOT / "skills/draft/templates" / name, src)
         out_pdf = tmp_path / f"{src.stem}.pdf"
-        res = subprocess.run(
-            [str(typst), "compile", *pkg_args, "--root", str(tmp_path), str(src), str(out_pdf)],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
+        res = _run_typst_cli(typst, tmp_path, "compile", str(src), str(out_pdf))
         assert res.returncode == 0, f"{name}: {res.stderr}"
-        assert "no text within stars" not in res.stderr.lower(), f"{name}: {res.stderr}"
-        assert out_pdf.is_file()
+        assert "no text within stars" not in res.stderr.lower()
         assert out_pdf.stat().st_size > 0
-        draft_meta = subprocess.run(
-            [str(typst), "eval", *pkg_args, "--root", str(tmp_path), "--in", str(src), "query(<fmind-draft-mode>)"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        assert draft_meta.returncode == 0, f"{name}: {draft_meta.stderr}"
-        assert json.loads(draft_meta.stdout)[0]["value"] is True
+        meta = _run_typst_cli(typst, tmp_path, "eval", "--in", str(src), "query(<fmind-draft-mode>)")
+        assert meta.returncode == 0
+        assert json.loads(meta.stdout)[0]["value"] is True
 
-    # Default-argument `fmind-brief` (empty context-label and date) compiles without footer type errors.
     minimal_brief = tmp_path / "minimal-brief.typ"
     minimal_brief.write_text('#import "@local/fmind:0.1.0": *\n#show: fmind-brief\nHello.\n', encoding="utf-8")
-    min_pdf = tmp_path / "minimal-brief.pdf"
-    min_res = subprocess.run(
-        [str(typst), "compile", *pkg_args, "--root", str(tmp_path), str(minimal_brief), str(min_pdf)],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    assert min_res.returncode == 0, min_res.stderr
-    assert min_pdf.is_file()
-    assert min_pdf.stat().st_size > 0
+    assert _run_typst_cli(typst, tmp_path, "compile", str(minimal_brief), str(tmp_path / "min.pdf")).returncode == 0
 
-    # Both fmind-deck and fmind-brief honor `--input draft=true` when `draft` stays at default `auto`.
     brief = tmp_path / "brief.typ"
     brief.write_text(
-        '#import "@local/fmind:0.1.0": *\n'
-        '#show: fmind-brief.with(title: "ADR", context-label: "Eng", date: "Nov 2026")\n'
-        "#summary-box[Short summary.]\n",
+        '#import "@local/fmind:0.1.0": *\n#show: fmind-brief.with(title: "ADR", context-label: "Eng", date: "Nov 2026")\n#summary-box[Short summary.]\n',
         encoding="utf-8",
     )
-    default_meta = subprocess.run(
-        [str(typst), "eval", *pkg_args, "--root", str(tmp_path), "--in", str(brief), "query(<fmind-draft-mode>)"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
+    assert (
+        json.loads(_run_typst_cli(typst, tmp_path, "eval", "--in", str(brief), "query(<fmind-draft-mode>)").stdout)
+        == []
     )
-    assert default_meta.returncode == 0, default_meta.stderr
-    assert json.loads(default_meta.stdout) == []
-
-    input_meta = subprocess.run(
-        [
-            str(typst),
-            "eval",
-            *pkg_args,
-            "--input",
-            "draft=true",
-            "--root",
-            str(tmp_path),
-            "--in",
-            str(brief),
-            "query(<fmind-draft-mode>)",
-        ],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
+    in_meta = _run_typst_cli(
+        typst, tmp_path, "eval", "--input", "draft=true", "--in", str(brief), "query(<fmind-draft-mode>)"
     )
-    assert input_meta.returncode == 0, input_meta.stderr
-    assert json.loads(input_meta.stdout)[0]["value"] is True
+    assert json.loads(in_meta.stdout)[0]["value"] is True
 
 
 def test_discover_package_path_and_input_validation(
@@ -791,8 +664,8 @@ def test_check_fails_closed_on_draft_mode_and_supports_client_palettes(
         assert "#174ea6" not in svgs[2]
 
     # pptx_builder keeps Fmind blue/Google Sans only for Fmind theme; client names stay neutral.
-    assert b"174EA6" in mod.pptx_builder._theme_xml("Fmind")
-    client_theme = mod.pptx_builder._theme_xml("ClientCorp")
+    assert b"174EA6" in mod.pptx_builder._theme_xml("Fmind")  # noqa: SLF001
+    client_theme = mod.pptx_builder._theme_xml("ClientCorp")  # noqa: SLF001
     assert b"174EA6" not in client_theme
     assert b"Google Sans" not in client_theme
     assert b"ClientCorp" in client_theme

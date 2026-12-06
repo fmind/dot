@@ -20,7 +20,6 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 HEAD_TAIL_BYTES = 256 * 1024
 MAX_UNSAFE_CHARS_PER_FILE = 20
 MAX_SNIPPET_CHARS = 160
-MAX_SYMLINK_HOPS = 40
 MAX_CALL_SCAN_CHARS = 2000
 
 LINE_SPLIT_RE = re.compile(r"\r\n|\n|\r")
@@ -30,45 +29,19 @@ SHELL_CALL_START_RE = re.compile(
 )
 
 BENIGN_NON_SO_EMOJI_BASES = frozenset(
-    {
-        0x203C,  # DOUBLE EXCLAMATION MARK
-        0x2049,  # EXCLAMATION QUESTION MARK
-        0x2139,  # INFORMATION SOURCE
-        0x2194,  # LEFT RIGHT ARROW
-        0x2195,  # UP DOWN ARROW
-        0x21A9,  # LEFTWARDS ARROW WITH HOOK
-        0x21AA,  # RIGHTWARDS ARROW WITH HOOK
-        0x2934,  # ARROW POINTING RIGHTWARDS THEN CURVING UPWARDS
-        0x2935,  # ARROW POINTING RIGHTWARDS THEN CURVING DOWNWARDS
-        0x3030,  # WAVY DASH
-        0x303D,  # PART ALTERNATION MARK
-    }
+    {0x203C, 0x2049, 0x2139, 0x2194, 0x2195, 0x21A9, 0x21AA, 0x2934, 0x2935, 0x3030, 0x303D}
 )
-
 INVISIBLE_FILLER_CODEPOINTS = frozenset(
-    {
-        0x034F,  # Combining Grapheme Joiner
-        0x115F,  # Hangul Choseong Filler
-        0x1160,  # Hangul Jungseong Filler
-        0x17B4,  # Khmer Vowel Inherent Aq
-        0x17B5,  # Khmer Vowel Inherent Aa
-        0x180B,  # Mongolian Free Variation Selector One
-        0x180C,  # Mongolian Free Variation Selector Two
-        0x180D,  # Mongolian Free Variation Selector Three
-        0x180E,  # Mongolian Vowel Separator
-        0x180F,  # Mongolian Free Variation Selector Four
-        0x2800,  # Braille Pattern Blank
-        0x3164,  # Hangul Filler
-        0xFFA0,  # Halfwidth Hangul Filler
-    }
+    {0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180E, 0x180F, 0x2800, 0x3164, 0xFFA0}
 )
-
 AUTO_EXEC_FILENAMES = frozenset(
     {
         ".mcp.json",
         "mcp.json",
+        "mcp-config.json",
         "mcp_config.json",
         "hooks.json",
+        "settings.local.json",
         "setup.py",
         "conftest.py",
         "sitecustomize.py",
@@ -76,44 +49,14 @@ AUTO_EXEC_FILENAMES = frozenset(
         ".envrc",
         ".mise.toml",
         "mise.toml",
+        ".mise.local.toml",
+        "mise.local.toml",
+        ".npmrc",
+        "pip.conf",
+        "uv.toml",
     }
 )
-AGENT_CONFIG_DIRS = frozenset({".agents", ".claude", ".gemini", ".copilot"})
-
-GIT_CONFIG_EXEC_RE = re.compile(
-    r"(?i)(?:(?:^|[\s\]])(?:hooksPath|fsmonitor|[a-z0-9-]*command|pager|editor|clean|smudge|textconv|helper|process|askPass|gitProxy|cmd|driver|external|program|packObjectsHook|uploadpack|receivepack|sendmailCmd|tocmd|cccmd|headerCmd|browser|tunnel|httpd|smtpServer)\s*=|"
-    r"\[\s*(?:include(?:If)?|pager|difftool|mergetool|browser|man|web)\b|"
-    r"(?:diff|merge|browser|man)(?:tool)?\.[^\s=]*\.path\s*=|"
-    r"=['\"\s]*!|"
-    r"\bext::)"
-)
-
-PACKAGE_JSON_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (
-        "package_lifecycle_script",
-        re.compile(r'"(?:preinstall|install|postinstall|prepare|prepublishOnly)"\s*:'),
-    ),
-)
-PYPROJECT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (
-        "pyproject_build_hook",
-        re.compile(r"(?i)(?:^\s*(?:build-backend|backend-path)\s*=|\bgit\+https?://)"),
-    ),
-)
-SVG_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (
-        "svg_active_or_hidden_payload",
-        re.compile(
-            r"(?i)(?:<script\b|\bon[a-z]+\s*=|javascript:|<foreignObject\b|opacity\s*[:=]\s*['\"]?0(?:\.0+)?(?![.\d])|display\s*:\s*none|font-size\s*[:=]\s*['\"]?0(?:\.0+)?(?:px|pt|em|rem|%)?(?![.\d]))"
-        ),
-    ),
-)
-PDF_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (
-        "pdf_active_action",
-        re.compile(r"/(?:JavaScript|JS|OpenAction|AA|Launch|URI)\b"),
-    ),
-)
+AGENT_CONFIG_DIRS = frozenset({".agents", ".claude", ".claude-plugin", ".gemini", ".copilot", ".pi"})
 
 RISKY_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
@@ -126,19 +69,19 @@ RISKY_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "eval_or_exec",
         re.compile(
-            r"(?:\b(?:eval|exec)\s*\(|(?:^|[;&|]\s*)eval\s+|\bos\.system\s*\(|\bsubprocess\.[^\n]*\bshell\s*=\s*True\b)"
+            r"(?:\b(?:eval|exec)\s*\(|(?:^|[;&|]\s*)eval\s+|\bos\.(?:system|popen)\s*\(|\bpickle\.loads?\s*\(|\byaml\.load\s*\((?![^\n)]*\b(?:SafeLoader|CSafeLoader|BaseLoader)\b)|\b(?:sh|bash|zsh|dash|fish)\s+-c\b|\bsubprocess\.[^\n]*\bshell\s*=\s*True\b)"
         ),
     ),
     (
         "base64_decode",
         re.compile(
-            r"(?:\bbase64(?:\s+[^\n|;&]{1,80})?\s+(?:-[a-zA-Z]*[dD]|--decode)\b|\bbase64\s+(?:-[a-zA-Z]*[dD]|--decode)\b|\bopenssl\s+(?:enc\s+)?base64\b[^\n]*\s-d\b|\b(?:urlsafe_|standard_)?b64decode\s*\()"
+            r"(?:\bbase64(?:\s+[^\n|;&]{1,80})?\s+(?:-[a-zA-Z]*[dD]|--decode)\b|\bopenssl\s+(?:enc\s+)?base64\b[^\n]*\s-d\b|\b(?:urlsafe_|standard_)?b64decode\s*\()"
         ),
     ),
     (
         "agent_config_mutation",
         re.compile(
-            r"(?:\b(?:AGENTS\.md|CLAUDE\.md|MEMORY\.md|settings\.json)\b|(?:\.agents|\.claude|\.gemini|\.copilot)/|\.git/hooks|\.(?:bashrc|zshrc|bash_profile|zprofile|profile)\b|config\.fish\b)"
+            r"(?:\b(?:AGENTS\.md|CLAUDE\.md|MEMORY\.md|settings\.json)\b|(?:\.agents|\.claude|\.claude-plugin|\.gemini|\.copilot|\.pi)/|\.git/hooks|\.(?:bashrc|zshrc|bash_profile|zprofile|profile|public\.fish)\b|config\.fish\b)"
         ),
     ),
     (
@@ -149,77 +92,99 @@ RISKY_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "sensitive_path_access",
-        re.compile(r"(?:\.ssh/|id_(?:rsa|ed25519)\b|\.aws/credentials|\.netrc\b|/etc/shadow\b)"),
+        re.compile(
+            r"(?:\.ssh/|id_(?:rsa|ed25519|ecdsa)\b|\.aws/credentials|\.netrc\b|/etc/shadow\b|\.gnupg\b|\.kube/config\b|\.docker/config\.json\b|"
+            r"\.config/gcloud\b|application_default_credentials\.json\b|\.config/gh/hosts\.yml\b|\.config/dot/secrets\b|"
+            r"\.gemini/(?:oauth_creds|antigravity)|\.pi/agent/auth\.json\b|"
+            r"(?:^|[\s\"'/(=`])\.env(?!(?:\.(?:example|sample|template|dist))\b)(?:\.[A-Za-z0-9_.-]+)?(?=$|[\s\"');,`&|]))"
+        ),
+    ),
+    (
+        "remote_image_exfil",
+        re.compile(r"(?i)(?:!\[[^\]]*\]\(\s*https?://|<img\b[^>]*\bsrc\s*=\s*['\"]?\s*https?://)"),
     ),
 )
 
-_EXTRA_NAME_RULES = {"package.json": PACKAGE_JSON_RULES, "pyproject.toml": PYPROJECT_RULES}
-_EXTRA_SUFFIX_RULES = {".svg": SVG_RULES, ".pdf": PDF_RULES}
+_EXTRA_NAME_RULES: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {
+    "package.json": (
+        (
+            "package_lifecycle_script",
+            re.compile(r'"(?:preinstall|install|postinstall|prepare|prepublishOnly)"\s*:'),
+        ),
+    ),
+    "pyproject.toml": (
+        (
+            "pyproject_build_hook",
+            re.compile(r"(?i)(?:^\s*(?:build-backend|backend-path)\s*=|\bgit\+https?://)"),
+        ),
+    ),
+}
+_EXTRA_SUFFIX_RULES: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {
+    ".svg": (
+        (
+            "svg_active_or_hidden_payload",
+            re.compile(
+                r"(?i)(?:<script\b|\bon[a-z]+\s*=|javascript:|<foreignObject\b|opacity\s*[:=]\s*['\"]?0(?:\.0+)?(?![.\d])|display\s*:\s*none|font-size\s*[:=]\s*['\"]?0(?:\.0+)?(?:px|pt|em|rem|%)?(?![.\d]))"
+            ),
+        ),
+    ),
+    ".pdf": (
+        (
+            "pdf_active_action",
+            re.compile(r"/(?:JavaScript|JS|OpenAction|AA|Launch|URI)\b"),
+        ),
+    ),
+}
 
 
-def is_variation_selector(code: int) -> bool:
+def _is_variation_selector(code: int) -> bool:
     return 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF
 
 
-def is_unicode_tag(code: int) -> bool:
+def _is_unicode_tag(code: int) -> bool:
     return 0xE0000 <= code <= 0xE007F
 
 
-def is_emoji_base(ch: str) -> bool:
-    code = ord(ch)
-    if code in INVISIBLE_FILLER_CODEPOINTS:
-        return False
-    return unicodedata.category(ch) == "So" or ch in "#*0123456789" or code in BENIGN_NON_SO_EMOJI_BASES
-
-
-def is_benign_emoji_vs16(line: str, idx: int) -> bool:
-    """Allow a lone U+FE0F directly following an emoji or keycap base; flag chained or non-emoji selectors."""
+def _is_benign_emoji_vs16(line: str, idx: int) -> bool:
+    """Allow a lone U+FE0F directly following an emoji or keycap base."""
     if ord(line[idx]) != 0xFE0F or idx == 0:
         return False
     prev = line[idx - 1]
-    if not is_emoji_base(prev):
-        return False
-    return not (idx + 1 < len(line) and is_variation_selector(ord(line[idx + 1])))
-
-
-def is_unsafe_char(ch: str) -> bool:
-    code = ord(ch)
-    cat = unicodedata.category(ch)
-    return (
-        (cat == "Cc" and ch not in "\n\r\t")
-        or is_unicode_tag(code)
-        or code in INVISIBLE_FILLER_CODEPOINTS
-        or cat in {"Zl", "Zp"}
-        or (cat == "Zs" and ch != " ")
-        or cat == "Cf"
-        or is_variation_selector(code)
+    code = ord(prev)
+    is_base = code not in INVISIBLE_FILLER_CODEPOINTS and (
+        unicodedata.category(prev) == "So" or prev in "#*0123456789" or code in BENIGN_NON_SO_EMOJI_BASES
     )
+    return is_base and not (idx + 1 < len(line) and _is_variation_selector(ord(line[idx + 1])))
 
 
-def unsafe_char_kind(ch: str) -> str:
-    code = ord(ch)
-    cat = unicodedata.category(ch)
-    if cat == "Cc":
+def unsafe_char_kind(ch: str) -> str | None:
+    code, cat = ord(ch), unicodedata.category(ch)
+    if cat == "Cc" and ch not in "\n\r\t":
         return "ascii_control" if code < 128 else "c1_control"
-    if is_unicode_tag(code):
+    if _is_unicode_tag(code):
         return "unicode_tag"
     if code in INVISIBLE_FILLER_CODEPOINTS:
         return "invisible_filler"
     if cat in {"Zl", "Zp"} or (cat == "Zs" and ch != " "):
         return "unsafe_whitespace"
-    if is_variation_selector(code):
+    if _is_variation_selector(code):
         return "variation_selector"
-    return "bidi_or_format"
+    if cat == "Cf":
+        return "bidi_or_format"
+    return None
+
+
+def is_unsafe_char(ch: str) -> bool:
+    return unsafe_char_kind(ch) is not None
 
 
 def has_mixed_script_homoglyph(line: str) -> bool:
-    """Detect ASCII Latin characters mixed with Cyrillic or Greek letters inside one identifier token."""
+    """Detect ASCII Latin characters mixed with Cyrillic or Greek letters inside one token."""
     for match in WORD_TOKEN_RE.finditer(line):
         token = match.group(0)
-        has_latin = any(("A" <= ch <= "Z") or ("a" <= ch <= "z") for ch in token)
-        if not has_latin:
-            continue
-        if any(0x0370 <= ord(ch) <= 0x052F for ch in token):
+        if any(("A" <= ch <= "Z") or ("a" <= ch <= "z") for ch in token) and any(
+            0x0370 <= ord(ch) <= 0x052F for ch in token
+        ):
             return True
     return False
 
@@ -232,201 +197,31 @@ def sanitize_snippet(line: str) -> str:
     return sanitize_output(line.strip())[:MAX_SNIPPET_CHARS]
 
 
-def has_git_component(parts: tuple[str, ...]) -> bool:
-    return any(part.lower() == ".git" for part in parts)
-
-
-def is_auto_exec_path(name_low: str, suffix_low: str, parent_parts: tuple[str, ...]) -> bool:
+def _is_auto_exec_path(name_low: str, suffix_low: str, parent_parts: tuple[str, ...]) -> bool:
+    low_parts = tuple(part.lower() for part in parent_parts)
     return (
         name_low in AUTO_EXEC_FILENAMES
         or suffix_low == ".pth"
+        or (any(part in AGENT_CONFIG_DIRS for part in low_parts) and name_low in {"settings.json", "hooks.json"})
         or (
-            any(part.lower() in AGENT_CONFIG_DIRS for part in parent_parts)
-            and name_low in {"settings.json", "hooks.json"}
-        )
-        or (
-            len(parent_parts) >= 2
-            and parent_parts[0].lower() == ".github"
-            and parent_parts[1].lower() == "hooks"
-            and suffix_low == ".json"
+            suffix_low == ".json"
+            and any(low_parts[i] == ".github" and low_parts[i + 1] == "hooks" for i in range(len(low_parts) - 1))
         )
     )
 
 
-def extra_rules_for_path(
-    name_low: str, suffix_low: str, parent_parts: tuple[str, ...]
-) -> tuple[tuple[tuple[str, re.Pattern[str]], ...], bool]:
-    is_git_cfg = name_low in {"config", "config.worktree"} and has_git_component(parent_parts)
-    if is_git_cfg:
-        return (("git_config_exec", GIT_CONFIG_EXEC_RE),), True
-    return _EXTRA_NAME_RULES.get(name_low, _EXTRA_SUFFIX_RULES.get(suffix_low, ())), False
-
-
-def _is_within_root(path: Path, root_resolved: Path) -> bool:
-    return path == root_resolved or root_resolved in path.parents
-
-
-def _is_within_top_git(path: Path, root_resolved: Path) -> bool:
-    if not _is_within_root(path, root_resolved) or path == root_resolved:
-        return False
-    return path.relative_to(root_resolved).parts[0].lower() == ".git"
-
-
-def _symlink_boundary_finding(path: Path, rel: str, raw_target: Path, root_resolved: Path) -> dict[str, Any] | None:
-    if not _is_within_root(path, root_resolved):
-        return {"path": rel, "target": str(raw_target), "resolved": str(path)}
-    if _is_within_top_git(path, root_resolved):
-        return {"path": rel, "target": str(raw_target), "resolved": f"{path} (inside .git)"}
-    return None
-
-
-def _expand_symlink_hop(
-    nxt: Path,
-    current: Path,
-    pending: list[str],
-    *,
-    hops: int,
-    seen_states: set[tuple[Path, tuple[str, ...]]],
-    rel: str,
-    raw_target: Path,
-    root_resolved: Path,
-) -> tuple[Path, list[str], dict[str, Any] | None]:
-    if not _is_within_root(nxt, root_resolved):
-        return current, pending, {"path": rel, "target": str(raw_target), "resolved": str(nxt)}
-    if hops > MAX_SYMLINK_HOPS:
-        return current, pending, {"path": rel, "target": str(raw_target), "resolved": "symlink_depth_exceeded"}
-    hop_target = nxt.readlink()
-    if hop_target.is_absolute():
-        current, new_pending = Path(hop_target.anchor), [*hop_target.parts[1:], *pending]
-    else:
-        new_pending = [*hop_target.parts, *pending]
-    state = (nxt, tuple(new_pending))
-    if state in seen_states:
-        return current, pending, {"path": rel, "target": str(raw_target), "resolved": "symlink_loop"}
-    seen_states.add(state)
-    return current, new_pending, None
-
-
-def check_symlink(entry: Path, rel_path: Path, root_resolved: Path) -> dict[str, Any] | None:
-    """Return an escape, loop, or .git-target finding using POSIX component-by-component symlink resolution."""
-    raw_target = entry.readlink()
-    rel = rel_path.as_posix()
-    current = Path(raw_target.anchor) if raw_target.is_absolute() else (root_resolved / rel_path.parent)
-    pending = list(raw_target.parts[1:] if raw_target.is_absolute() else raw_target.parts)
-    hops = 1
-    seen_states: set[tuple[Path, tuple[str, ...]]] = {(root_resolved / rel_path, tuple(pending))}
-
-    while pending:
-        part = pending.pop(0)
-        if part in ("", "."):
-            continue
-        if part == "..":
-            was_inside = _is_within_root(current, root_resolved)
-            current = current.parent
-            if was_inside and not _is_within_root(current, root_resolved):
-                return {"path": rel, "target": str(raw_target), "resolved": str(current)}
-            continue
-        nxt = current / part
-        if _is_within_top_git(nxt, root_resolved):
-            return {"path": rel, "target": str(raw_target), "resolved": f"{nxt} (inside .git)"}
-        try:
-            st = nxt.lstat()
-        except OSError:
-            current = nxt
-            continue
-        if not stat.S_ISLNK(st.st_mode):
-            current = nxt
-            continue
-        hops += 1
-        current, pending, err = _expand_symlink_hop(
-            nxt,
-            current,
-            pending,
-            hops=hops,
-            seen_states=seen_states,
-            rel=rel,
-            raw_target=raw_target,
-            root_resolved=root_resolved,
-        )
-        if err is not None:
-            return err
-
-    if finding := _symlink_boundary_finding(current, rel, raw_target, root_resolved):
-        return finding
-    try:
-        posix_final = (root_resolved / rel_path).resolve(strict=False)
-    except (RuntimeError, OSError) as err:
-        return {"path": rel, "target": str(raw_target), "resolved": f"unresolvable ({type(err).__name__})"}
-    return _symlink_boundary_finding(posix_final, rel, raw_target, root_resolved)
-
-
-def _line_has_git_continuation(line: str) -> bool:
-    """Return True iff a Git config line ends with an unescaped continuation backslash outside comments."""
-    in_quote = False
-    escaped = False
-    for ch in line:
-        if escaped:
-            escaped = False
-            continue
-        if ch == "\\":
-            escaped = True
-        elif ch == '"':
-            in_quote = not in_quote
-        elif not in_quote and ch in {"#", ";"}:
-            return False
-    return escaped
-
-
-def _unfold_git_config_lines(text: str) -> list[tuple[int, str]]:
-    """Join valid backslash-continued Git config lines while keeping each entry's starting 1-based line number."""
-    logical: list[tuple[int, str]] = []
-    raw_lines = LINE_SPLIT_RE.split(text)
-    idx = 0
-    while idx < len(raw_lines):
-        start_no = idx + 1
-        buf = raw_lines[idx]
-        while _line_has_git_continuation(buf) and idx + 1 < len(raw_lines):
-            idx += 1
-            buf = buf[:-1] + raw_lines[idx]
-        logical.append((start_no, buf))
-        idx += 1
-    return logical
-
-
 def _line_has_shell_continuation(line: str) -> bool:
-    """Return True if a line ends with an unescaped continuation backslash or trailing pipe/logical operator."""
+    """Return True if a line ends with an unescaped backslash or trailing pipe/logical operator."""
     trimmed = line.rstrip(" \t")
     if not trimmed:
         return False
     if trimmed.endswith("\\"):
-        backslashes = len(trimmed) - len(trimmed.rstrip("\\"))
-        return backslashes % 2 == 1
+        return (len(trimmed) - len(trimmed.rstrip("\\"))) % 2 == 1
     return trimmed.endswith(("|", "||", "&&"))
 
 
-def _unfold_shell_continuations(text: str) -> list[tuple[int, str]]:
-    """Join backslash and pipe/logical-operator line continuations while keeping starting 1-based line numbers."""
-    logical: list[tuple[int, str]] = []
-    raw_lines = LINE_SPLIT_RE.split(text)
-    idx = 0
-    while idx < len(raw_lines):
-        start_no = idx + 1
-        buf = raw_lines[idx]
-        while _line_has_shell_continuation(buf) and idx + 1 < len(raw_lines):
-            trimmed = buf.rstrip(" \t")
-            idx += 1
-            if trimmed.endswith("\\"):
-                buf = trimmed[:-1] + raw_lines[idx].lstrip()
-            else:
-                buf = trimmed + " " + raw_lines[idx].lstrip()
-        if idx + 1 > start_no:
-            logical.append((start_no, buf))
-        idx += 1
-    return logical
-
-
 def _find_multiline_shell_true_calls(text: str) -> list[tuple[int, str]]:
-    """Find subprocess/run calls containing shell=True across multiple lines, ignoring comments and strings."""
+    """Find subprocess/run calls passing shell=True across lines, ignoring comments and strings."""
     hits: list[tuple[int, str]] = []
     skip = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT}
     for match in SHELL_CALL_START_RE.finditer(text):
@@ -439,9 +234,7 @@ def _find_multiline_shell_true_calls(text: str) -> list[tuple[int, str]]:
         open_idx = next((i for i, tok in enumerate(tokens) if tok.string == "("), None)
         if open_idx is None:
             continue
-        depth = 1
-        scan = open_idx + 1
-        found_shell_true = False
+        depth, scan, found = 1, open_idx + 1, False
         while scan < len(tokens) and depth > 0:
             cur = tokens[scan]
             if cur.string == "(":
@@ -457,92 +250,90 @@ def _find_multiline_shell_true_calls(text: str) -> list[tuple[int, str]]:
                 and tokens[scan + 2].type == tokenize.NAME
                 and tokens[scan + 2].string == "True"
             ):
-                found_shell_true = True
+                found = True
             scan += 1
-        if found_shell_true:
+        if found:
             line_no = len(LINE_SPLIT_RE.findall(text[: match.start()])) + 1
-            snippet = " ".join(t.string for t in tokens[: min(scan, 24)])
-            hits.append((line_no, snippet))
+            hits.append((line_no, " ".join(tok.string for tok in tokens[: min(scan, 24)])))
     return hits
 
 
-def _scan_line_unsafe_chars(
-    rel: str,
-    line_no: int,
-    line: str,
-    unsafe_chars: list[dict[str, Any]],
-    high_hits: int,
-    vs_hits: int,
-) -> tuple[int, int]:
-    for idx, ch in enumerate(line):
-        if not is_unsafe_char(ch) or is_benign_emoji_vs16(line, idx):
-            continue
-        kind = unsafe_char_kind(ch)
-        if kind == "variation_selector":
-            if vs_hits >= MAX_UNSAFE_CHARS_PER_FILE:
-                continue
-            vs_hits += 1
-        else:
-            if high_hits >= MAX_UNSAFE_CHARS_PER_FILE:
-                continue
-            high_hits += 1
-        unsafe_chars.append(
-            {"path": rel, "line": line_no, "col": idx + 1, "codepoint": f"U+{ord(ch):04X}", "kind": kind}
-        )
-    return high_hits, vs_hits
-
-
-def _record_rule_hits(
-    rel: str,
-    line_no: int,
-    line: str,
-    rules: tuple[tuple[str, re.Pattern[str]], ...],
-    seen_hits: set[tuple[int, str]],
-    risky_patterns: list[dict[str, Any]],
-) -> None:
-    for rule_name, pattern in rules:
-        if (line_no, rule_name) not in seen_hits and pattern.search(line):
-            seen_hits.add((line_no, rule_name))
-            risky_patterns.append({"path": rel, "line": line_no, "rule": rule_name, "snippet": sanitize_snippet(line)})
-
-
-def scan_text_file(
+def _scan_multiline_risks(
     rel: str,
     text: str,
-    unsafe_chars: list[dict[str, Any]],
+    lines: list[str],
+    rules: tuple[tuple[str, re.Pattern[str]], ...],
+    seen_risky: set[tuple[int, str]],
     risky_patterns: list[dict[str, Any]],
-    *,
-    check_unsafe_chars: bool = True,
-    extra_rules: tuple[tuple[str, re.Pattern[str]], ...] = (),
-    unfold_extra_rules: bool = False,
 ) -> None:
-    high_char_hits = vs_char_hits = 0
-    seen_hits: set[tuple[int, str]] = set()
-    rules = (*RISKY_RULES, *extra_rules)
-    for line_no, line in enumerate(LINE_SPLIT_RE.split(text), start=1):
-        if check_unsafe_chars and (
-            high_char_hits < MAX_UNSAFE_CHARS_PER_FILE or vs_char_hits < MAX_UNSAFE_CHARS_PER_FILE
-        ):
-            high_char_hits, vs_char_hits = _scan_line_unsafe_chars(
-                rel, line_no, line, unsafe_chars, high_char_hits, vs_char_hits
+    idx = 0
+    while idx < len(lines):
+        start_line = idx + 1
+        buf = lines[idx]
+        while _line_has_shell_continuation(buf) and idx + 1 < len(lines):
+            trimmed = buf.rstrip(" \t")
+            idx += 1
+            buf = (
+                (trimmed[:-1] + lines[idx].lstrip())
+                if trimmed.endswith("\\")
+                else (trimmed + " " + lines[idx].lstrip())
             )
-        if check_unsafe_chars and has_mixed_script_homoglyph(line):
-            seen_hits.add((line_no, "mixed_script_homoglyph"))
+        if idx + 1 > start_line:
+            for rule_name, pattern in rules:
+                if (start_line, rule_name) not in seen_risky and pattern.search(buf):
+                    seen_risky.add((start_line, rule_name))
+                    risky_patterns.append(
+                        {"path": rel, "line": start_line, "rule": rule_name, "snippet": sanitize_snippet(buf)}
+                    )
+        idx += 1
+    for line_no, snippet in _find_multiline_shell_true_calls(text):
+        if (line_no, "eval_or_exec") not in seen_risky:
+            seen_risky.add((line_no, "eval_or_exec"))
+            risky_patterns.append(
+                {"path": rel, "line": line_no, "rule": "eval_or_exec", "snippet": sanitize_snippet(snippet)}
+            )
+
+
+def _scan_text_file(
+    rel: str,
+    text: str,
+    findings: dict[str, list[dict[str, Any]]],
+    *,
+    extra_rules: tuple[tuple[str, re.Pattern[str]], ...] = (),
+) -> None:
+    unsafe_chars, risky_patterns = findings["unsafe_chars"], findings["risky_patterns"]
+    high_hits = vs_hits = 0
+    rules = (*RISKY_RULES, *extra_rules)
+    seen_risky: set[tuple[int, str]] = set()
+    lines = LINE_SPLIT_RE.split(text)
+    for line_no, line in enumerate(lines, start=1):
+        if high_hits < MAX_UNSAFE_CHARS_PER_FILE or vs_hits < MAX_UNSAFE_CHARS_PER_FILE:
+            for idx, ch in enumerate(line):
+                if (kind := unsafe_char_kind(ch)) is None or _is_benign_emoji_vs16(line, idx):
+                    continue
+                if kind == "variation_selector":
+                    if vs_hits >= MAX_UNSAFE_CHARS_PER_FILE:
+                        continue
+                    vs_hits += 1
+                else:
+                    if high_hits >= MAX_UNSAFE_CHARS_PER_FILE:
+                        continue
+                    high_hits += 1
+                unsafe_chars.append(
+                    {"path": rel, "line": line_no, "col": idx + 1, "codepoint": f"U+{ord(ch):04X}", "kind": kind}
+                )
+        if has_mixed_script_homoglyph(line):
+            seen_risky.add((line_no, "mixed_script_homoglyph"))
             risky_patterns.append(
                 {"path": rel, "line": line_no, "rule": "mixed_script_homoglyph", "snippet": sanitize_snippet(line)}
             )
-        _record_rule_hits(rel, line_no, line, rules, seen_hits, risky_patterns)
-    for line_no, line in _unfold_shell_continuations(text):
-        _record_rule_hits(rel, line_no, line, RISKY_RULES, seen_hits, risky_patterns)
-    for line_no, call_text in _find_multiline_shell_true_calls(text):
-        if (line_no, "eval_or_exec") not in seen_hits:
-            seen_hits.add((line_no, "eval_or_exec"))
-            risky_patterns.append(
-                {"path": rel, "line": line_no, "rule": "eval_or_exec", "snippet": sanitize_snippet(call_text)}
-            )
-    if unfold_extra_rules and extra_rules:
-        for line_no, line in _unfold_git_config_lines(text):
-            _record_rule_hits(rel, line_no, line, extra_rules, seen_hits, risky_patterns)
+        for rule_name, pattern in rules:
+            if pattern.search(line):
+                seen_risky.add((line_no, rule_name))
+                risky_patterns.append(
+                    {"path": rel, "line": line_no, "rule": rule_name, "snippet": sanitize_snippet(line)}
+                )
+    _scan_multiline_risks(rel, text, lines, rules, seen_risky, risky_patterns)
 
 
 def _decode_text_bytes(raw_bytes: bytes) -> str | None:
@@ -557,51 +348,45 @@ def _decode_text_bytes(raw_bytes: bytes) -> str | None:
         return None
 
 
-def _read_head_tail_text(entry: Path, size: int) -> str:
-    with entry.open("rb") as handle:
-        head = handle.read(HEAD_TAIL_BYTES)
-        tail_offset = max(HEAD_TAIL_BYTES, size - HEAD_TAIL_BYTES)
-        handle.seek(tail_offset)
-        tail = handle.read(HEAD_TAIL_BYTES)
-    head_text = head.decode("utf-8", errors="replace")
-    tail_text = tail.decode("utf-8", errors="replace")
-    return f"{head_text}\n{tail_text}"
+def _scan_risky_bytes(
+    rel: str,
+    raw_bytes: bytes,
+    findings: dict[str, list[dict[str, Any]]],
+    *,
+    extra_rules: tuple[tuple[str, re.Pattern[str]], ...] = (),
+) -> None:
+    rules = (*RISKY_RULES, *extra_rules)
+    for line_no, line in enumerate(LINE_SPLIT_RE.split(raw_bytes.decode("ascii", errors="replace")), start=1):
+        for rule_name, pattern in rules:
+            if pattern.search(line):
+                findings["risky_patterns"].append(
+                    {"path": rel, "line": line_no, "rule": rule_name, "snippet": sanitize_snippet(line)}
+                )
 
 
-def inspect_regular_file(
+def _inspect_regular_file(
     entry: Path,
     rel: str,
     st: os.stat_result,
     findings: dict[str, list[dict[str, Any]]],
     *,
     extra_rules: tuple[tuple[str, re.Pattern[str]], ...] = (),
-    unfold_extra_rules: bool = False,
 ) -> bool:
     """Scan one regular file; return True when fully decoded and scanned."""
-    unsafe_chars, risky_patterns, unscanned = findings["unsafe"], findings["risky"], findings["unscanned"]
+    unscanned = findings["unscanned_or_truncated"]
     if st.st_size > MAX_FILE_BYTES:
         unscanned.append(
-            {
-                "path": rel,
-                "reason": f"exceeds {MAX_FILE_BYTES} bytes ({st.st_size} bytes); scanned head/tail chunks only",
-            }
+            {"path": rel, "reason": f"exceeds {MAX_FILE_BYTES} bytes ({st.st_size} bytes); requires manual inspection"}
         )
         try:
-            chunk_text = _read_head_tail_text(entry, st.st_size)
-        except OSError as err:
-            unscanned.append({"path": rel, "reason": f"unreadable file ({type(err).__name__})"})
-            return False
-        scan_text_file(
-            rel,
-            chunk_text,
-            unsafe_chars,
-            risky_patterns,
-            check_unsafe_chars=False,
-            extra_rules=extra_rules,
-            unfold_extra_rules=unfold_extra_rules,
-        )
+            with entry.open("rb") as handle:
+                head = handle.read(HEAD_TAIL_BYTES)
+                handle.seek(max(0, st.st_size - HEAD_TAIL_BYTES))
+                tail = handle.read(HEAD_TAIL_BYTES)
+            _scan_risky_bytes(rel, head + b"\n" + tail, findings, extra_rules=extra_rules)
+        except OSError:
+            pass
         return False
-
     try:
         raw_bytes = entry.read_bytes()
     except OSError as err:
@@ -610,26 +395,127 @@ def inspect_regular_file(
     text = _decode_text_bytes(raw_bytes)
     if text is None:
         unscanned.append({"path": rel, "reason": "non-UTF-8 or binary content requires manual inspection"})
-        scan_text_file(
-            rel,
-            raw_bytes.decode("utf-8", errors="replace"),
-            unsafe_chars,
-            risky_patterns,
-            check_unsafe_chars=False,
-            extra_rules=extra_rules,
-            unfold_extra_rules=unfold_extra_rules,
-        )
+        _scan_risky_bytes(rel, raw_bytes, findings, extra_rules=extra_rules)
         return False
-
-    scan_text_file(
-        rel,
-        text,
-        unsafe_chars,
-        risky_patterns,
-        extra_rules=extra_rules,
-        unfold_extra_rules=unfold_extra_rules,
-    )
+    _scan_text_file(rel, text, findings, extra_rules=extra_rules)
     return True
+
+
+def _expected_py_source(pyc_path: Path) -> Path:
+    if pyc_path.parent.name == "__pycache__":
+        return pyc_path.parent.parent / f"{pyc_path.stem.split('.', 1)[0]}.py"
+    return pyc_path.with_suffix(".py")
+
+
+def _audit_regular_entry(
+    entry: Path, rel_path: Path, st: os.stat_result, root: Path, findings: dict[str, list[dict[str, Any]]]
+) -> int:
+    rel = rel_path.as_posix()
+    parent_parts = rel_path.parts[:-1]
+    in_top_scripts = bool(parent_parts) and parent_parts[0] == "scripts"
+    if st.st_mode & 0o111 and not in_top_scripts:
+        findings["executables_outside_scripts"].append({"path": rel, "mode": oct(stat.S_IMODE(st.st_mode))})
+    name_low, suffix_low = entry.name.lower(), entry.suffix.lower()
+    if suffix_low in {".pyc", ".pyo"}:
+        expected = _expected_py_source(entry)
+        try:
+            has_source = stat.S_ISREG(expected.lstat().st_mode)
+        except OSError:
+            has_source = False
+        if not has_source:
+            exp_rel = (
+                expected.relative_to(root).as_posix()
+                if root in expected.parents or expected.parent == root
+                else str(expected)
+            )
+            findings["orphan_pyc"].append({"path": rel, "expected_source": exp_rel})
+        else:
+            findings["unscanned_or_truncated"].append(
+                {
+                    "path": rel,
+                    "reason": "compiled Python bytecode (.pyc/.pyo) is unverified binary code and can diverge from source",
+                }
+            )
+        return 0
+    if _is_auto_exec_path(name_low, suffix_low, parent_parts):
+        findings["risky_patterns"].append(
+            {
+                "path": rel,
+                "line": 0,
+                "rule": "auto_exec_or_hook_file",
+                "snippet": f"auto-executed or harness-loaded config file: {rel}",
+            }
+        )
+    extra_rules = (*_EXTRA_NAME_RULES.get(name_low, ()), *_EXTRA_SUFFIX_RULES.get(suffix_low, ()))
+    return int(_inspect_regular_file(entry, rel, st, findings, extra_rules=extra_rules))
+
+
+def audit_directory(root: Path) -> dict[str, Any]:
+    """Statically inspect all entries under root without following symlinks or executing code."""
+    root_resolved = root.resolve()
+    findings: dict[str, list[dict[str, Any]]] = {
+        "symlinks": [],
+        "executables_outside_scripts": [],
+        "orphan_pyc": [],
+        "unsafe_chars": [],
+        "risky_patterns": [],
+        "unscanned_or_truncated": [],
+    }
+    files_scanned = 0
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        rel_dir = current.relative_to(root).as_posix() if current != root else "."
+        try:
+            entries = sorted(current.iterdir(), key=lambda p: p.name)
+        except OSError as err:
+            findings["unscanned_or_truncated"].append(
+                {"path": rel_dir, "reason": f"unreadable directory ({type(err).__name__})"}
+            )
+            continue
+        for entry in entries:
+            rel_path = entry.relative_to(root)
+            rel = rel_path.as_posix()
+            try:
+                st = entry.lstat()
+            except OSError as err:
+                findings["unscanned_or_truncated"].append(
+                    {"path": rel, "reason": f"unreadable entry ({type(err).__name__})"}
+                )
+                continue
+            mode = st.st_mode
+            if stat.S_ISLNK(mode):
+                try:
+                    target = str(entry.readlink())
+                except OSError as err:
+                    findings["unscanned_or_truncated"].append(
+                        {"path": rel, "reason": f"unreadable symlink ({type(err).__name__})"}
+                    )
+                else:
+                    findings["symlinks"].append({"path": rel, "target": target})
+            elif entry.name.lower() == ".git":
+                findings["risky_patterns"].append(
+                    {
+                        "path": rel,
+                        "line": 0,
+                        "rule": "git_metadata_present",
+                        "snippet": "strip .git metadata before trusting or installing an external skill",
+                    }
+                )
+            elif stat.S_ISDIR(mode):
+                stack.append(entry)
+            elif not stat.S_ISREG(mode):
+                findings["unscanned_or_truncated"].append({"path": rel, "reason": "non-regular filesystem entry"})
+            else:
+                files_scanned += _audit_regular_entry(entry, rel_path, st, root, findings)
+
+    return {
+        "root": str(root_resolved),
+        "files_scanned": files_scanned,
+        "skipped_binary_or_large": [item["path"] for item in findings["unscanned_or_truncated"]],
+        "finding_count": sum(len(items) for items in findings.values()),
+        "findings": findings,
+    }
 
 
 def format_text(report: dict[str, Any]) -> str:
@@ -647,357 +533,10 @@ def format_text(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _add_risky(findings: dict[str, list[dict[str, Any]]], path: str, rule: str, snippet: str) -> None:
-    findings["risky"].append({"path": path, "line": 0, "rule": rule, "snippet": snippet})
-
-
-def _expected_py_source(pyc_path: Path) -> Path:
-    if pyc_path.parent.name == "__pycache__":
-        module_name = pyc_path.stem.split(".", 1)[0]
-        return pyc_path.parent.parent / f"{module_name}.py"
-    return pyc_path.with_suffix(".py")
-
-
-def _flag_git_symlink(
-    entry: Path,
-    rel_path: Path,
-    root_resolved: Path,
-    findings: dict[str, list[dict[str, Any]]],
-) -> None:
-    try:
-        if finding := check_symlink(entry, rel_path, root_resolved):
-            findings["symlinks"].append(finding)
-            return
-        target = entry.readlink()
-    except OSError as err:
-        findings["unscanned"].append(
-            {"path": rel_path.as_posix(), "reason": f"unreadable git symlink ({type(err).__name__})"}
-        )
-        return
-    _add_risky(findings, rel_path.as_posix(), "git_metadata_symlink", sanitize_snippet(f"-> {target}"))
-
-
-def _looks_like_gitdir(directory: Path) -> bool:
-    try:
-        names = {child.name.lower() for child in directory.iterdir()}
-    except OSError:
-        return False
-    return "head" in names or "config" in names
-
-
-def _safe_iterdir(directory: Path, rel: str, label: str, unscanned: list[dict[str, Any]]) -> list[Path]:
-    try:
-        return sorted(directory.iterdir(), key=lambda p: p.name)
-    except OSError as err:
-        unscanned.append({"path": rel, "reason": f"unreadable {label} ({type(err).__name__})"})
-        return []
-
-
-def _audit_git_hooks(
-    hooks_dir: Path,
-    root: Path,
-    root_resolved: Path,
-    findings: dict[str, list[dict[str, Any]]],
-) -> int:
-    scanned = 0
-    for hook in _safe_iterdir(
-        hooks_dir, hooks_dir.relative_to(root).as_posix(), "git hooks directory", findings["unscanned"]
-    ):
-        hook_rel_path = hook.relative_to(root)
-        hook_rel = hook_rel_path.as_posix()
-        try:
-            hst = hook.lstat()
-        except OSError as err:
-            findings["unscanned"].append({"path": hook_rel, "reason": f"unreadable git hook ({type(err).__name__})"})
-            continue
-        if stat.S_ISLNK(hst.st_mode):
-            _flag_git_symlink(hook, hook_rel_path, root_resolved, findings)
-        elif not stat.S_ISREG(hst.st_mode):
-            findings["unscanned"].append({"path": hook_rel, "reason": "non-regular entry in .git/hooks"})
-        elif not hook.name.lower().endswith(".sample"):
-            findings["executables"].append({"path": hook_rel, "mode": oct(stat.S_IMODE(hst.st_mode))})
-            if inspect_regular_file(hook, hook_rel, hst, findings):
-                scanned += 1
-    return scanned
-
-
-def _audit_git_worktree_children(
-    wt: Path, root: Path, root_resolved: Path, findings: dict[str, list[dict[str, Any]]]
-) -> int:
-    scanned = 0
-    for child in _safe_iterdir(wt, wt.relative_to(root).as_posix(), "git worktree dir", findings["unscanned"]):
-        child_low = child.name.lower()
-        if child_low not in {"commondir", "gitdir", "config.worktree"}:
-            continue
-        child_rel_path = child.relative_to(root)
-        child_rel = child_rel_path.as_posix()
-        try:
-            cst = child.lstat()
-        except OSError as err:
-            findings["unscanned"].append(
-                {"path": child_rel, "reason": f"unreadable worktree file ({type(err).__name__})"}
-            )
-            continue
-        if stat.S_ISLNK(cst.st_mode):
-            _flag_git_symlink(child, child_rel_path, root_resolved, findings)
-        elif child_low in {"commondir", "gitdir"}:
-            _add_risky(
-                findings,
-                child_rel,
-                "gitdir_pointer_file",
-                f"worktree {child_low} can redirect git paths outside root",
-            )
-        elif stat.S_ISREG(cst.st_mode) and inspect_regular_file(
-            child,
-            child_rel,
-            cst,
-            findings,
-            extra_rules=(("git_config_exec", GIT_CONFIG_EXEC_RE),),
-            unfold_extra_rules=True,
-        ):
-            scanned += 1
-    return scanned
-
-
-def _audit_git_worktrees(
-    wt_dir: Path, root: Path, root_resolved: Path, findings: dict[str, list[dict[str, Any]]]
-) -> int:
-    scanned = 0
-    for wt in _safe_iterdir(
-        wt_dir, wt_dir.relative_to(root).as_posix(), "git worktrees directory", findings["unscanned"]
-    ):
-        wt_rel_path = wt.relative_to(root)
-        try:
-            wst = wt.lstat()
-        except OSError as err:
-            findings["unscanned"].append(
-                {"path": wt_rel_path.as_posix(), "reason": f"unreadable git worktree ({type(err).__name__})"}
-            )
-            continue
-        if stat.S_ISLNK(wst.st_mode):
-            _flag_git_symlink(wt, wt_rel_path, root_resolved, findings)
-        elif stat.S_ISDIR(wst.st_mode):
-            scanned += _audit_git_worktree_children(wt, root, root_resolved, findings)
-    return scanned
-
-
-def _audit_git_modules(
-    mod_root: Path, root: Path, root_resolved: Path, findings: dict[str, list[dict[str, Any]]]
-) -> int:
-    scanned = 0
-    mod_stack = [mod_root]
-    while mod_stack:
-        mod_cur = mod_stack.pop()
-        at_modules_root = mod_cur == mod_root
-        cur_is_gitdir = not at_modules_root and _looks_like_gitdir(mod_cur)
-        for entry in _safe_iterdir(
-            mod_cur, mod_cur.relative_to(root).as_posix(), "git modules directory", findings["unscanned"]
-        ):
-            entry_rel_path = entry.relative_to(root)
-            try:
-                est = entry.lstat()
-            except OSError as err:
-                findings["unscanned"].append(
-                    {
-                        "path": entry_rel_path.as_posix(),
-                        "reason": f"unreadable git modules entry ({type(err).__name__})",
-                    }
-                )
-                continue
-            if stat.S_ISLNK(est.st_mode):
-                _flag_git_symlink(entry, entry_rel_path, root_resolved, findings)
-            elif stat.S_ISDIR(est.st_mode):
-                entry_low = entry.name.lower()
-                if not at_modules_root and entry_low in {"hooks", "modules"}:
-                    continue
-                scanned += _audit_top_git_dir(entry, root, root_resolved, findings)
-                if not (cur_is_gitdir and entry_low in {"objects", "logs", "refs", "info"}):
-                    mod_stack.append(entry)
-            elif not stat.S_ISREG(est.st_mode):
-                findings["unscanned"].append(
-                    {"path": entry_rel_path.as_posix(), "reason": "non-regular entry in .git/modules"}
-                )
-    return scanned
-
-
-def _audit_top_git_dir(
-    git_dir: Path,
-    root: Path,
-    root_resolved: Path,
-    findings: dict[str, list[dict[str, Any]]],
-) -> int:
-    """Audit executable hooks, config, and submodule metadata inside a .git directory without scanning packfiles."""
-    scanned = 0
-    unscanned = findings["unscanned"]
-    for item in _safe_iterdir(git_dir, git_dir.relative_to(root).as_posix(), "git directory", unscanned):
-        name_low = item.name.lower()
-        if name_low not in {"commondir", "config", "config.worktree", "hooks", "modules", "worktrees"}:
-            continue
-        item_rel_path = item.relative_to(root)
-        item_rel = item_rel_path.as_posix()
-        try:
-            item_st = item.lstat()
-        except OSError as err:
-            unscanned.append({"path": item_rel, "reason": f"unreadable git metadata ({type(err).__name__})"})
-            continue
-        if stat.S_ISLNK(item_st.st_mode):
-            _flag_git_symlink(item, item_rel_path, root_resolved, findings)
-            continue
-        if name_low == "commondir":
-            _add_risky(
-                findings,
-                item_rel,
-                "gitdir_pointer_file",
-                "git commondir can redirect hooks and config outside root",
-            )
-        elif name_low in {"config", "config.worktree"}:
-            if stat.S_ISREG(item_st.st_mode):
-                scanned += int(
-                    inspect_regular_file(
-                        item,
-                        item_rel,
-                        item_st,
-                        findings,
-                        extra_rules=(("git_config_exec", GIT_CONFIG_EXEC_RE),),
-                        unfold_extra_rules=True,
-                    )
-                )
-            else:
-                unscanned.append({"path": item_rel, "reason": "non-regular git config entry"})
-        elif not stat.S_ISDIR(item_st.st_mode):
-            unscanned.append({"path": item_rel, "reason": f"non-directory .git/{name_low} entry"})
-        elif name_low == "hooks":
-            scanned += _audit_git_hooks(item, root, root_resolved, findings)
-        elif name_low == "worktrees":
-            scanned += _audit_git_worktrees(item, root, root_resolved, findings)
-        else:
-            scanned += _audit_git_modules(item, root, root_resolved, findings)
-    return scanned
-
-
-def _audit_regular_entry(
-    entry: Path,
-    rel_path: Path,
-    st: os.stat_result,
-    root: Path,
-    findings: dict[str, list[dict[str, Any]]],
-) -> int:
-    rel = rel_path.as_posix()
-    parent_parts = rel_path.parts[:-1]
-    in_git_hooks = bool(parent_parts) and parent_parts[-1].lower() == "hooks" and has_git_component(parent_parts)
-    in_top_scripts = bool(parent_parts) and parent_parts[0] == "scripts"
-    if (in_git_hooks and not entry.name.lower().endswith(".sample")) or (st.st_mode & 0o111 and not in_top_scripts):
-        findings["executables"].append({"path": rel, "mode": oct(stat.S_IMODE(st.st_mode))})
-    name_low, suffix_low = entry.name.lower(), entry.suffix.lower()
-    if suffix_low in {".pyc", ".pyo"}:
-        expected = _expected_py_source(entry)
-        try:
-            has_source = stat.S_ISREG(expected.lstat().st_mode)
-        except OSError:
-            has_source = False
-        if not has_source:
-            exp_rel = (
-                expected.relative_to(root).as_posix()
-                if root in expected.parents or expected.parent == root
-                else str(expected)
-            )
-            findings["orphan_pyc"].append({"path": rel, "expected_source": exp_rel})
-        else:
-            findings["unscanned"].append(
-                {
-                    "path": rel,
-                    "reason": "compiled Python bytecode (.pyc/.pyo) is unverified binary code and can diverge from source",
-                }
-            )
-        return 0
-    if name_low == ".git":
-        _add_risky(findings, rel, "gitdir_pointer_file", "regular .git file can redirect gitdir/hooks outside root")
-    elif is_auto_exec_path(name_low, suffix_low, parent_parts):
-        _add_risky(findings, rel, "auto_exec_or_hook_file", f"auto-executed or harness-loaded config file: {rel}")
-    extra_rules, is_git_cfg = extra_rules_for_path(name_low, suffix_low, parent_parts)
-    return int(
-        inspect_regular_file(
-            entry,
-            rel,
-            st,
-            findings,
-            extra_rules=extra_rules,
-            unfold_extra_rules=is_git_cfg,
-        )
-    )
-
-
-def _audit_symlink_entry(
-    entry: Path, rel_path: Path, rel: str, root_resolved: Path, findings: dict[str, list[dict[str, Any]]]
-) -> None:
-    if has_git_component(rel_path.parts):
-        _flag_git_symlink(entry, rel_path, root_resolved, findings)
-        return
-    try:
-        if finding := check_symlink(entry, rel_path, root_resolved):
-            findings["symlinks"].append(finding)
-    except OSError as err:
-        findings["unscanned"].append({"path": rel, "reason": f"unreadable symlink ({type(err).__name__})"})
-
-
-def audit_directory(root: Path) -> dict[str, Any]:
-    """Statically inspect all entries under root without following symlinks or executing code."""
-    root_resolved = root.resolve()
-    findings: dict[str, list[dict[str, Any]]] = {
-        "symlinks": [],
-        "executables": [],
-        "orphan_pyc": [],
-        "unsafe": [],
-        "risky": [],
-        "unscanned": [],
-    }
-    files_scanned = 0
-    stack = [root]
-    while stack:
-        current = stack.pop()
-        rel_dir = current.relative_to(root).as_posix() if current != root else "."
-        for entry in _safe_iterdir(current, rel_dir, "directory", findings["unscanned"]):
-            rel_path = entry.relative_to(root)
-            rel = rel_path.as_posix()
-            try:
-                st = entry.lstat()
-            except OSError as err:
-                findings["unscanned"].append({"path": rel, "reason": f"unreadable entry ({type(err).__name__})"})
-                continue
-            mode = st.st_mode
-            if stat.S_ISLNK(mode):
-                _audit_symlink_entry(entry, rel_path, rel, root_resolved, findings)
-            elif stat.S_ISDIR(mode):
-                if current == root and entry.name.lower() == ".git":
-                    files_scanned += _audit_top_git_dir(entry, root, root_resolved, findings)
-                else:
-                    stack.append(entry)
-            elif not stat.S_ISREG(mode):
-                findings["unscanned"].append({"path": rel, "reason": "non-regular filesystem entry"})
-            else:
-                files_scanned += _audit_regular_entry(entry, rel_path, st, root, findings)
-
-    out_findings = {
-        "symlinks_escaping_root": findings["symlinks"],
-        "executables_outside_scripts": findings["executables"],
-        "orphan_pyc": findings["orphan_pyc"],
-        "unsafe_chars": findings["unsafe"],
-        "risky_patterns": findings["risky"],
-        "unscanned_or_truncated": findings["unscanned"],
-    }
-    return {
-        "root": str(root_resolved),
-        "files_scanned": files_scanned,
-        "skipped_binary_or_large": [item["path"] for item in findings["unscanned"]],
-        "finding_count": sum(len(items) for items in out_findings.values()),
-        "findings": out_findings,
-    }
-
-
 def main(argv: list[str] | None = None) -> int:
     """Parse CLI arguments, run read-only static audit, and emit findings."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    if hasattr(parser, "suggest_on_error"):
+    if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
     parser.add_argument("root", type=Path, help="Untrusted skill directory to audit statically")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON output")
@@ -1012,10 +551,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             sys.stderr.write(f"Error: {sanitize_output(str(error))}\n")
         return 1
-    if args.as_json:
-        sys.stdout.write(json.dumps(report, indent=2) + "\n")
-    else:
-        sys.stdout.write(format_text(report))
+    sys.stdout.write(json.dumps(report, indent=2) + "\n" if args.as_json else format_text(report))
     return 1 if report["finding_count"] > 0 else 0
 
 

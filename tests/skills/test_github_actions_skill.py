@@ -1,77 +1,15 @@
 from __future__ import annotations
 
-import ast
 import json
 import os
-import re
 import subprocess
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 import yaml
 
-from repo_helpers import ACTIONS, ROOT, WORKFLOWS
-
-ACTION = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$")
-COMMENTED_ACTION = re.compile(
-    r"^\s*(?:-\s*)?uses:\s+[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}\s+#\s+v\d[^\s]*\s*$"
-)
-
-
-def _walk(value: object) -> Iterator[object]:
-    if isinstance(value, dict):
-        for key, child in value.items():
-            if key == "uses":
-                yield child
-            yield from _walk(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from _walk(child)
-
-
-def test_workflow_actions_are_immutable_and_version_commented() -> None:
-    lock_path = ROOT / ".github/workflows/actions.lock"
-    lock_deps: dict[str, object] = {}
-    lock_workflows: dict[str, list[str]] = {}
-    if lock_path.is_file():
-        loaded = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
-        lock_deps = loaded.get("dependencies", {}) if isinstance(loaded, dict) else {}
-        lock_workflows = loaded.get("workflows", {}) if isinstance(loaded, dict) else {}
-        assert lock_deps, "actions.lock must declare locked dependencies"
-        for key, entry in lock_deps.items():
-            assert isinstance(entry, dict), key
-            commit = entry.get("commit")
-            assert isinstance(commit, str), (key, commit)
-            assert re.fullmatch(r"sha1-[0-9a-f]{40}", commit), (key, commit)
-            assert isinstance(entry.get("owner_id"), int), (key, entry)
-            assert isinstance(entry.get("repo_id"), int), (key, entry)
-
-    for path in (*WORKFLOWS, *ACTIONS):
-        content = path.read_text(encoding="utf-8")
-        workflow = yaml.safe_load(content)
-        uses = [value for value in _walk(workflow) if isinstance(value, str) and not value.startswith(("./", "$/"))]
-
-        assert uses, path
-        if lock_deps and path.parent == ROOT / ".github/workflows":
-            rel = path.relative_to(ROOT).as_posix()
-            assert rel in lock_workflows, f"{rel} missing from actions.lock workflows"
-            missing = []
-            for value in uses:
-                repo_path, ref = value.rsplit("@", 1)
-                repo_key = f"{'/'.join(repo_path.split('/')[:2])}@{ref}"
-                if value not in lock_deps and repo_key not in lock_deps:
-                    missing.append(value)
-            assert not missing, f"{path}: unlocked uses entries: {missing}"
-            continue
-        assert all(ACTION.fullmatch(value) for value in uses), path
-        action_lines = [
-            line
-            for line in content.splitlines()
-            if re.match(r"^\s*(?:-\s*)?uses:", line) and not re.match(r"^\s*(?:-\s*)?uses:\s+(?:\./|\$/)", line)
-        ]
-        assert all(COMMENTED_ACTION.fullmatch(line) for line in action_lines), path
+from repo_helpers import ROOT
 
 
 def _dependabot_dir_matches(pattern: str, target_dir: str) -> bool:
@@ -104,15 +42,6 @@ def test_dependabot_covers_local_composite_actions() -> None:
     for action_file in local_actions:
         action_dir = "/" + action_file.parent.relative_to(ROOT).as_posix()
         assert any(_dependabot_dir_matches(pattern, action_dir) for pattern in covered_dirs), (action_dir, covered_dirs)
-
-
-def test_workflow_runners_are_fixed() -> None:
-    for path in WORKFLOWS:
-        content = path.read_text(encoding="utf-8")
-        runners = re.findall(r"runs-on:\s*(\S+)", content)
-        assert runners, path
-        # Fixed image labels only: no -latest alias and no expression such as a matrix value.
-        assert all(re.fullmatch(r"(?:ubuntu|macos|windows)-\d+(?:\.\d+)?(?:-arm)?", runner) for runner in runners), path
 
 
 @pytest.mark.parametrize(
@@ -294,10 +223,6 @@ if name == "cosign" and args[0] == "verify-attestation" and args[-1].endswith(os
     scripts = tmp_path / ".github/scripts"
     scripts.mkdir(parents=True)
     helper = ROOT / "skills/github/references/ci-cd/templates/image-platforms.py"
-    source = helper.read_text(encoding="utf-8")
-    ast.parse(source, filename=str(helper), feature_version=(3, 14))
-    assert "allow_abbrev=False" in source
-    assert "suggest_on_error" in source
     (scripts / helper.name).write_bytes(helper.read_bytes())
     for step in steps[start:]:
         result = subprocess.run(

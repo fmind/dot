@@ -5,7 +5,7 @@ description: "Run local intrafile and cross-file taint SAST scans with opengrep.
 
 # Opengrep
 
-Run local semantic and taint SAST with `opengrep` (standalone LGPL-2.1 binary, zero Python or server dependency); [code-review](code-review/GUIDE.md) orders the full audit. Use Ruff `S*` ([Python foundation](../../python/references/foundation/GUIDE.md)), [trivy](trivy/GUIDE.md), and [jactionlint](../../github/references/jactionlint.md) as the fast baseline for static Python/IaC/workflow patterns, `ast-grep` for lightweight structural repo invariants, and `opengrep` for custom local `.opengrep/rules/` taint/dataflow rules (FastAPI/Litestar routes, `httpx2` SSRF, `pathlib` traversal, `psycopg` v3 / `sqlite3` SQLi, command injection) that Ruff cannot trace.
+Run local semantic and taint SAST with `opengrep` (standalone LGPL-2.1 binary, zero Python or server dependency). [code-review](code-review/GUIDE.md) orders the full audit. Use Ruff `S*` ([Python foundation](../../python/references/foundation/GUIDE.md)), [trivy](trivy/GUIDE.md), and [jactionlint](../../github/references/jactionlint.md) as the fast baseline for static Python/IaC/workflow patterns, `ast-grep` for lightweight structural repo invariants, and `opengrep` for custom local `.opengrep/rules/` taint/dataflow rules (FastAPI/Litestar routes, `httpx2` SSRF, `pathlib` traversal, `psycopg` v3 / `sqlite3` SQLi, command injection) that Ruff cannot trace.
 
 ## Commands
 
@@ -27,7 +27,7 @@ opengrep scan --lang python --pattern '<pattern>' --quiet .
 opengrep test .opengrep/rules && opengrep validate .opengrep/rules
 ```
 
-Keep rules offline in `.opengrep/rules/` and require `--strict` on every CI gate (never pass `--skip-invalid-configs` on gates, which silently drops broken rules, and never fetch mutable `git+<url>#<branch|tag>` refs). Note that `--enable-interfile` only runs cross-file taint for rules that explicitly set `interfile: true` in YAML; without it, cross-file analysis is a no-op with ~25–35% overhead.
+Keep rules offline in `.opengrep/rules/` and require `--strict` on every CI gate (never pass `--skip-invalid-configs` on gates, which silently drops broken rules, and never fetch mutable `git+<url>#<branch|tag>` refs). Note that `--enable-interfile` only runs cross-file taint for rules that explicitly set `interfile: true` in YAML. Without it, cross-file analysis is a no-op with ~25–35% overhead.
 
 ## Rulepack Freshness & Licensing
 
@@ -55,7 +55,7 @@ Bound cross-file CI runs with `--interfile-depth=3`, `--interfile-timeout=30`, `
 
 - **Never run `--config auto` on private or client repos**: it sends the project URL to the Semgrep Registry to select rules.
 - **Pass `--error` and `--strict` on gates**: `opengrep scan` exits `0` on findings by default, and `--strict` catches invalid YAML and parse errors instead of failing open.
-- **Audit inline suppressions**: `nosem`, `nosemgrep`, and `noopengrep` silence findings by default; keep `--disable-nosem` in security reviews and verify every inline suppression during PR review.
+- **Audit inline suppressions**: `nosem`, `nosemgrep`, and `noopengrep` silence findings by default. Keep `--disable-nosem` in security reviews and verify every inline suppression during PR review.
 - **Git-tracked files & `.semgrepignore` (`2.1+`)**: `opengrep scan` skips untracked files inside Git repos (pass `--no-git-ignore` when auditing an untracked bundle), and `2.1+` reads `.semgrepignore` with gitignore semantics without reading `.gitignore` directly.
 - **`--baseline-commit` requires a clean tree**: it aborts if unstaged changes exist or the commit/ref is missing.
 - **Verify rule licenses before redistributing**: the `opengrep` engine is LGPL-2.1, while `opengrep-rules` (LGPL-2.1 + Commons Clause v1.0) and `semgrep-rules` (Semgrep Rules License v1.0) restrict redistribution and commercial/SaaS wrapping.

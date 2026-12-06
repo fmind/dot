@@ -5,7 +5,7 @@ description: "Run FinOps-bounded BigQuery dry runs, parameterized SQL, partition
 
 # BigQuery (`bq` & Python Storage Read)
 
-Query and inspect BigQuery datasets safely with hard byte caps, partition pruning, and parameterized SQL ([gcloud](../SKILL.md) owns auth/project identity; [sql](../../sql/SKILL.md) owns local Parquet/SQLite/Postgres analysis).
+Query and inspect BigQuery datasets safely with hard byte caps, partition pruning, and parameterized SQL ([gcloud](../SKILL.md) owns auth/project identity, while [sql](../../sql/SKILL.md) owns local Parquet/SQLite/Postgres analysis).
 
 ## FinOps Dry-Run & Hard Caps (`bq`)
 
@@ -15,7 +15,7 @@ Query and inspect BigQuery datasets safely with hard byte caps, partition prunin
      --parameter='since:DATE:2026-11-01' \
      'SELECT event_date, count(*) AS n FROM `<project>.<dataset>.<table_id>` WHERE event_date >= @since GROUP BY 1'
    ```
-1. **Enforce hard billing caps & parameterized queries**: never interpolate untrusted strings into SQL — pass typed `--parameter`, pin `--maximum_bytes_billed`, and request `--format=prettyjson` or `--format=csv`:
+1. **Enforce hard billing caps & parameterized queries**: never interpolate untrusted strings into SQL; pass typed `--parameter`, pin `--maximum_bytes_billed`, and request `--format=prettyjson` or `--format=csv`:
    ```bash
    bq query --project_id=<project-id> --use_legacy_sql=false --nouse_cache \
      --maximum_bytes_billed=1073741824 --format=prettyjson \
@@ -27,7 +27,7 @@ Query and inspect BigQuery datasets safely with hard byte caps, partition prunin
 ## Python, Polars & Gotchas
 
 - **Parameterized client + Storage Read API**: install `'google-cloud-bigquery'` (+ `google-cloud-bigquery-storage` for bulk analytics), configure `QueryJobConfig(maximum_bytes_billed=..., query_parameters=[ScalarQueryParameter(...)])`, pass `job_config.dry_run = True` first for unverified scans, and export large Arrow batches directly into `pl.from_arrow(...)` ([polars](../../mlops/references/polars.md)).
-- **Linked datasets (`type = "LINKED"`) inherit `projectReaders`**: `google_logging_linked_dataset` carries `specialGroup: projectReaders` and rejects dataset-level IAM (`HTTP 400`); project `roles/bigquery.dataViewer` or `roles/viewer` grants reads regardless of `roles/logging.viewAccessor`.
+- **Linked datasets (`type = "LINKED"`) inherit `projectReaders`**: `google_logging_linked_dataset` carries `specialGroup: projectReaders` and rejects dataset-level IAM (`HTTP 400`). Project `roles/bigquery.dataViewer` or `roles/viewer` grants reads regardless of `roles/logging.viewAccessor`.
 - **Verify scan bounds**: confirm partition/cluster pruning and `--maximum_bytes_billed` / dry-run byte estimates before executing large queries.
 
 ## Documentation

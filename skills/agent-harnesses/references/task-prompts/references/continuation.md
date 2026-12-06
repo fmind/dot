@@ -1,15 +1,15 @@
 # Continuation
 
-Prefer native host resume or compaction; write a handoff only when conversation history will not carry over. [agy-cli](../../agy-cli/GUIDE.md) owns other agy session features.
+Prefer native host resume or compaction, and write a handoff only when conversation history will not carry over. [agy-cli](../../agy-cli/GUIDE.md) owns other agy session features.
 
 ## Choose the path
 
 - **Same agy session**:
-  - _Resume_: `agy -c` (latest, via `cache/last_conversations.json`), `agy -r <id>` / `agy --resume <id>` (`agy 1.5.16+`, aliases for `agy --conversation <id>`), or `/resume [id]` in-session (accepts any unique ID prefix from `agy conversations list`; `F2` renames, `F4` deletes, `Tab` → `Other` imports App threads).
-  - _Navigate & prune_: `/rename` works before the first message (`1.5.19+`); press `Esc` twice on an empty prompt for transcript mode (`/` search, `[`/`]` jump, `r` chat-only rewind without touching files; inline mode opens the rewind picker directly). Prune old threads via `agy conversations list` and `agy conversations clean --dry-run [--older-than <dur>] [--keep-recent <n>]`.
-- **Long agy session**: `/compact [message]` summarizes context and answers `message`; `/context` shows usage.
+  - _Resume_: `agy -c` (latest, via `cache/last_conversations.json`), `agy -r <id>` / `agy --resume <id>` (`agy 1.5.16+`, aliases for `agy --conversation <id>`), or `/resume [id]` in-session (accepts any unique ID prefix from `agy conversations list`, where `F2` renames, `F4` deletes, and `Tab` → `Other` imports App threads).
+  - _Navigate & prune_: `/rename` works before the first message (`1.5.19+`). Press `Esc` twice on an empty prompt for transcript mode (`/` search, `[`/`]` jump, and `r` for chat-only rewind without touching files, while inline mode opens the rewind picker directly). Prune old threads via `agy conversations list` and `agy conversations clean --dry-run [--older-than <dur>] [--keep-recent <n>]`.
+- **Long agy session**: `/compact [message]` summarizes context and answers `message`, and `/context` shows usage.
 - **Multi-session `/teamwork` or wave runs**: when asked to "continue" or "resume" tasks, re-anchor on live repo state first (`git status --short --branch`, `.agents/prompts/TODO.md`, and active `/teamwork` artifacts) before starting the next unfinished slice.
-- **Branching**: `/fork [project_id]` clones conversation history (optionally into another project) and links large original `scratch/` or artifact folders without copying (cancels active `/goal`; deleting the original deletes those linked files); pair with [git-worktree](../../../../git-delivery/references/git-worktree/GUIDE.md) for parallel edits.
+- **Branching**: `/fork [project_id]` clones conversation history (optionally into another project) and links large original `scratch/` or artifact folders without copying (this cancels active `/goal`, and deleting the original deletes those linked files). Pair it with [git-worktree](../../../../git-delivery/references/git-worktree/GUIDE.md) for parallel edits.
 - **Fresh start**: save and copy a handoff below, run `/clear`, and paste the prompt or pointer line.
 
 ## Handoff workflow
@@ -24,7 +24,7 @@ Prefer native host resume or compaction; write a handoff only when conversation 
    ```
 
 1. **Save** as `<YYYY-MM-DD>-handoff-<slug>.md` in the [parent inbox](../GUIDE.md), adding a suffix instead of overwriting.
-1. **Copy** via [clipboard](../../../../clipboard/SKILL.md) without shell-quoting content; if requested or over ~8,000 chars, copy `Continue from <absolute path>: read it fully, verify the recorded state, then do the next step.` instead:
+1. **Copy** via [clipboard](../../../../clipboard/SKILL.md) without shell-quoting content. If requested or over ~8,000 chars, copy `Continue from <absolute path>: read it fully, verify the recorded state, then do the next step.` instead:
 
    ```bash
    python3 -I ~/.agents/skills/clipboard/scripts/copy.py < "$handoff"

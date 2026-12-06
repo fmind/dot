@@ -3,7 +3,7 @@
 Pass `--project=<project>` with the approved account per [gcloud](../../../SKILL.md). Pin numeric GitHub `repository_owner_id` and `repository_id` in federation conditions so renamed/reclaimed accounts cannot impersonate.
 
 1. **Choose the management tier**: `gcloud run deploy` for single services, [service.yaml](../templates/service.yaml) (`gcloud run services replace`) once settings grow, or [opentofu](../../../../infra/references/opentofu/GUIDE.md) for fleets.
-1. **Bootstrap APIs, registry, and runtime SA** (never use the default compute SA; grant Secret Manager access only to secrets the app reads):
+1. **Bootstrap APIs, registry, and runtime SA** (never use the default compute SA, and grant Secret Manager access only to secrets the app reads):
 
    ```bash
    gcloud services enable --project=<project> run.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com \
@@ -29,7 +29,7 @@ Pass `--project=<project>` with the approved account per [gcloud](../../../SKILL
 
    Protect `refs/tags/v*` with a GitHub [tag ruleset](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) restricting tag create/update/delete to release maintainers ([repository](../../../../github/references/repository/GUIDE.md) protects only the default branch).
 
-   Grant the deployer `roles/run.developer`, `roles/artifactregistry.writer` on the image repo, `roles/iam.serviceAccountUser` on `<slug>-runtime`, `run.routes.invoke` for candidate checks, and `run.services.getIamPolicy` + `resourcemanager.projects.getIamPolicy` so CD's private-IAM check can reject any `allUsers` or `allAuthenticatedUsers` binding (including conditional or custom-role bindings). Keep `run.services.setIamPolicy` and org/folder public-access cleanup in authorized bootstrap rather than routine CD; see [Cloud Run public-access controls](https://docs.cloud.google.com/run/docs/authenticating/public).
+   Grant the deployer `roles/run.developer`, `roles/artifactregistry.writer` on the image repo, `roles/iam.serviceAccountUser` on `<slug>-runtime`, `run.routes.invoke` for candidate checks, and `run.services.getIamPolicy` + `resourcemanager.projects.getIamPolicy` so CD's private-IAM check can reject any `allUsers` or `allAuthenticatedUsers` binding (including conditional or custom-role bindings). Keep `run.services.setIamPolicy` and org/folder public-access cleanup in authorized bootstrap rather than routine CD. See [Cloud Run public-access controls](https://docs.cloud.google.com/run/docs/authenticating/public).
 
 ## Documentation
 

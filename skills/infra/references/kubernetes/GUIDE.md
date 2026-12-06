@@ -5,7 +5,7 @@ description: "Operate Kubernetes: kubectl, Helm, kustomize, kubeconform, stern."
 
 # Kubernetes Cluster and Workload Operations
 
-Inspect clusters, validate manifests, deploy Helm/Kustomize releases, and read bounded logs with `kubectl`, `helm`, `kustomize`, `kubeconform`, and `stern` ([docker](../docker/GUIDE.md) owns container runtimes; [opentofu](../opentofu/GUIDE.md) owns cloud cluster provisioning).
+Inspect clusters, validate manifests, deploy Helm/Kustomize releases, and read bounded logs with `kubectl`, `helm`, `kustomize`, `kubeconform`, and `stern` ([docker](../docker/GUIDE.md) owns container runtimes, and [opentofu](../opentofu/GUIDE.md) owns cloud cluster provisioning).
 
 None of these tools (or `k3d`) are installed globally: pin required ones in the project's `mise.toml` via `mise use --pin <tool>` ([mise](../../../mise/SKILL.md)). Confirm authority before mutating clusters or incurring spend, and pass `--context` and `--namespace` (`--kube-context` in Helm) explicitly on every call.
 
@@ -27,9 +27,9 @@ None of these tools (or `k3d`) are installed globally: pin required ones in the 
    kubectl --context <context> --namespace <namespace> diff -k <kustomization-dir>
    ```
 
-   `kubectl diff` exits `1` on diffs and `>1` on errors; it masks `Secret` data (without `--show-secrets`) but not `ConfigMap`s or rendered values. On authorized Helm 4 applies, pass `--rollback-on-failure --timeout <duration>` (replaces deprecated `--atomic`; `--force-replace` replaces `--force`, but errors under Helm 4's default Server-Side Apply unless SSA is disabled).
+   `kubectl diff` exits `1` on diffs and `>1` on errors. It masks `Secret` data (without `--show-secrets`), but not `ConfigMap`s or rendered values. On authorized Helm 4 applies, pass `--rollback-on-failure --timeout <duration>` (replaces deprecated `--atomic`). `--force-replace` replaces `--force`, but errors under Helm 4's default Server-Side Apply unless SSA is disabled.
 
-1. **Read bounded logs and events** (`--tail` applies per container; reserve streaming `stern` for interactive sessions; `kubectl --context <context> get events -n <namespace>` for cluster events):
+1. **Read bounded logs and events**: `--tail` applies per container. Reserve streaming `stern` for interactive sessions, and run `kubectl --context <context> get events -n <namespace>` for cluster events:
 
    ```bash
    stern <pod-query> --context <context> -n <namespace> --since 15m --tail 50 --no-follow
@@ -44,7 +44,7 @@ None of these tools (or `k3d`) are installed globally: pin required ones in the 
 
 ## Gotchas
 
-- **Never mutate persistent kubeconfig context** unless explicitly asked; pass `--context` per command.
+- **Never mutate persistent kubeconfig context** unless explicitly asked. Pass `--context` per command.
 - **Never dump raw Secret values**: inspect keys/sizes via `kubectl describe secret <name>` instead of `kubectl get secret -o yaml`.
 
 ## References

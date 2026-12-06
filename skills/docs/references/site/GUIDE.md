@@ -1,11 +1,11 @@
 ---
 name: site
-description: "Build Zensical docs, courses, and API sites; deploy Pages or migrate MkDocs/Hugo."
+description: "Build Zensical docs, courses, and API sites, deploy Pages, or migrate MkDocs/Hugo."
 ---
 
 # Documentation Sites
 
-Use Zensical by default for Python project docs, standalone sites, and courses; keep an existing generator only when required or requested. [docs/repository](../repository/GUIDE.md) owns README/AGENTS sync; [humanize](../../../humanize/SKILL.md) and [authoring](references/authoring.md) own prose and progressive site structure.
+Use Zensical by default for Python project docs, standalone sites, and courses, and keep an existing generator only when required or requested. [docs/repository](../repository/GUIDE.md) owns README/AGENTS sync, while [humanize](../../../humanize/SKILL.md) and [authoring](references/authoring.md) own prose and progressive site structure.
 
 ## Project Docs (Default for Python Repos)
 
@@ -16,7 +16,7 @@ Add lean progressive docs directly to an existing Python repo without duplicatin
    UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev 'zensical>=0.1.1,<0.2'
    ```
 1. **Apply the unified starter**: copy [zensical.toml](templates/zensical.toml) and [index.md](templates/index.md) (`docs/index.md`), fill placeholders, set `site_url`, and uncomment `mkdocstrings` + `api-autonav` for library API reference (see [configuration](references/configuration.md)).
-1. **Write progressive pages under `docs/`**: follow [authoring](references/authoring.md) (`Home -> Getting Started -> Guides -> Reference -> Upgrades`; omit empty sections so small tools stay at `3`–`5` concise pages). Keep `README.md` to 1-page value + smoke command + link to `Getting Started` so install guides do not duplicate.
+1. **Write progressive pages under `docs/`**: follow [authoring](references/authoring.md) (`Home -> Getting Started -> Guides -> Reference -> Upgrades`, omitting empty sections so small tools stay at `3`–`5` concise pages). Keep `README.md` to 1-page value + smoke command + link to `Getting Started` so install guides do not duplicate.
 1. **Wire tasks & verify locally**: add `build:docs` and `serve:docs` from [mise.toml](templates/mise.toml) to the repo's existing `mise.toml` (never replace Python's `mise.toml`), ignore `site/` and `.cache/`, and verify `uv run --locked zensical build --clean --strict` exits `0`.
 1. **Publish Pages & optional portals**:
    - Versioned repos with `cd.yml` publish Pages on `v*` tags via [github/ci-cd](../../../github/references/ci-cd/references/cd.md#github-pages-pipeline) so live docs match the latest release and CI stays read-only.
@@ -33,10 +33,10 @@ Add lean progressive docs directly to an existing Python repo without duplicatin
 ## Gotchas
 
 - **Read errors from the top**: strict builds print `file:line:col` before tracebacks and emit ANSI even when piped (`perl -pe 's/\e\[[0-9;]*m//g'`).
-- **Strict mode checks targets, not Markdown syntax**: unclosed fences and unknown icons build silently; inspect rendered pages.
+- **Strict mode checks targets, not Markdown syntax**: unclosed fences and unknown icons build silently. Inspect rendered pages.
 - **Set `site_url` accurately** ([configuration](references/configuration.md)): `llmstxt` aborts without it and wrong prefixes break sitemaps and instant nav.
-- **Pre-1.0 limits** ([native plugins](references/configuration.md#native-plugins)): `0.1.x` drops unsupported MkDocs Python plugins (`gen-files`, `hooks`) silently; `docs_dir` cannot be `.`, uv symlinks fail, and `serve` lacks `--strict`.
-- **Keep site branding**: optional `fmind.css` uses `~/.agents/DESIGN.md` tokens and Google Sans; preserve existing/customer branding and generate Fmind visuals via [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
+- **Pre-1.0 limits** ([native plugins](references/configuration.md#native-plugins)): `0.1.x` drops unsupported MkDocs Python plugins (`gen-files`, `hooks`) silently. `docs_dir` cannot be `.`, uv symlinks fail, and `serve` lacks `--strict`.
+- **Keep site branding**: optional `fmind.css` uses `~/.agents/DESIGN.md` tokens and Google Sans. Preserve existing/customer branding and generate Fmind visuals via [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
 
 ## Documentation
 

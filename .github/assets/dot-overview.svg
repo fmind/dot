@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="480" viewBox="0 0 960 480" role="img" aria-labelledby="title desc">
 <title id="title">How dot works</title>
-<desc id="desc">This repository holds dotfiles and templates, the agent persona and skills, the tool baseline and lockfile, agent reviewers and extensions, the pinned theme and fonts, the dot CLI and its tasks, and CI. Cloning it and running install.sh installs mise and chezmoi, then the locked tools. chezmoi applies files, templates and hooks; mise installs locked tools and runs tasks and checks; the dot CLI checks health, handles logins, workspace trust and context budgets; with-secret scopes per-command API keys. The result is a Linux or macOS workstation in user space with Ghostty, Zellij, Fish, Starship, Atuin, zoxide, Neovim with LazyVim, Python with uv, Ruff and ty, cloud and service CLIs, Antigravity, Copilot and Pi harnesses and health and context checks. Changes go back into the source, never the deployed copy: preview the diff, then apply.</desc>
+<desc id="desc">This repository holds dotfiles and templates, the agent persona and skills, the tool baseline and lockfile, agent reviewers and config specs, the pinned theme and fonts, the dot CLI and its tasks, and CI. Cloning it and running install.sh installs mise and chezmoi, then the locked tools. chezmoi applies files, templates and hooks; mise installs locked tools and runs tasks and checks; the dot CLI checks health, handles logins, workspace trust, config sync and context budgets; with-secret scopes per-command API keys. The result is a Linux or macOS workstation in user space with Ghostty, Zellij, Fish, Starship, Atuin, zoxide, Neovim with LazyVim, Python with uv, Ruff and ty, cloud and service CLIs, Antigravity, Copilot and Pi harnesses and health and context checks. Changes go back into the source, never the deployed copy: preview the diff, then apply.</desc>
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="arrowhead" d="M0 0 L10 5 L0 10 Z"/></marker>
 <style>
@@ -30,7 +30,7 @@ text { font-family: "Google Sans", "Google Sans Text", Roboto, "Segoe UI", Helve
 <rect class="chip" x="32" y="64" width="224" height="34" rx="17"/><text class="chip-text" x="144" y="86">Dotfiles · templates</text>
 <rect class="chip" x="32" y="106" width="224" height="34" rx="17"/><text class="chip-text" x="144" y="128">Persona · skills</text>
 <rect class="chip" x="32" y="148" width="224" height="34" rx="17"/><text class="chip-text" x="144" y="170">Tool baseline · lockfile</text>
-<rect class="chip" x="32" y="190" width="224" height="34" rx="17"/><text class="chip-text" x="144" y="212">Reviewers · extensions</text>
+<rect class="chip" x="32" y="190" width="224" height="34" rx="17"/><text class="chip-text" x="144" y="212">Reviewers · config specs</text>
 <rect class="chip" x="32" y="232" width="224" height="34" rx="17"/><text class="chip-text" x="144" y="254">Pinned theme · fonts</text>
 <rect class="chip" x="32" y="274" width="224" height="34" rx="17"/><text class="chip-text" x="144" y="296">dot CLI · repository tasks</text>
 <rect class="chip" x="32" y="316" width="224" height="34" rx="17"/><text class="chip-text" x="144" y="338">CI · releases · audits</text>

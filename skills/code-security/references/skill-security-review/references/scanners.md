@@ -1,6 +1,6 @@
 # Trusted Scanners
 
-Scan a candidate snapshot for secrets, vulnerabilities, misconfigurations, and licenses without executing it; the [parent guide](../GUIDE.md) owns manual pattern checks and the verdict.
+Scan a candidate snapshot for secrets, vulnerabilities, misconfigurations, and licenses without executing it. The [parent guide](../GUIDE.md) owns manual pattern checks and the verdict.
 
 ## Workflow
 
@@ -18,7 +18,7 @@ Scan a candidate snapshot for secrets, vulnerabilities, misconfigurations, and l
    uvx --isolated snyk-agent-scan@0.7.2 --skills <root>
    ```
 
-1. **Record versions, configs, and skipped paths**; instruction authority, Unicode smuggling, and code behavior remain manual-review items.
+1. **Record versions, configs, and skipped paths.** Instruction authority, Unicode smuggling, and code behavior remain manual-review items.
 
 ## Documentation
 

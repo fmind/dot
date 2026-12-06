@@ -5,7 +5,7 @@ description: "Lint and format SQL with sqruff or sqlfluff and enforce dbt v2/Cor
 
 # SQL Quality (`sqruff` / `sqlfluff`) & `dbt`
 
-Pin `sqruff` per project (`mise use --pin aqua:quarylabs/sqruff`, Rust-fast, zero deps) for raw ANSI, PostgreSQL, BigQuery, and DuckDB `.sql` files; use project-pinned `sqlfluff` (`>=4.5`) for mature dbt/Jinja projects or when multi-maintainer governance matters (`sqruff` currently has high single-maintainer concentration).
+Pin `sqruff` per project (`mise use --pin aqua:quarylabs/sqruff`, Rust-fast, zero deps) for raw ANSI, PostgreSQL, BigQuery, and DuckDB `.sql` files. Use project-pinned `sqlfluff` (`>=4.5`) for mature dbt/Jinja projects or when multi-maintainer governance matters (`sqruff` currently has high single-maintainer concentration).
 
 ## `sqruff` (`0.44+`, Default for Raw `.sql`)
 
@@ -28,7 +28,7 @@ Run `sqruff lint <paths>` (pass `--format json` for structured CI diagnostics) a
 
 ## `sqlfluff` & `dbt` (v2 Fusion & Legacy Core)
 
-- **Greenfield `dbt` v2 (Fusion Rust engine)**: prefer `dbt` v2 (or Apache-2.0 `dbt-oss`, GA 2026-09-16) for new projects; it ships fast static SQL analysis and a built-in DuckDB/ADBC adapter without a separate Python adapter install.
+- **Greenfield `dbt` v2 (Fusion Rust engine)**: prefer `dbt` v2 (or Apache-2.0 `dbt-oss`, GA 2026-09-16) for new projects. It ships fast static SQL analysis and a built-in DuckDB/ADBC adapter without a separate Python adapter install.
 - **Legacy Python `dbt-core` (`>=1.12.7`)**: keep `dbt-core` plus warehouse adapters (`dbt-bigquery`, `dbt-postgres`, `dbt-duckdb`) in a dedicated project env for existing Python-adapter repos.
 - **Jinja/dbt SQL linting (`sqlfluff`)**: add project-scoped `sqlfluff` (`sqlfluff-templater-dbt` for `dbt`) via `uv add --dev`, pin exact `.sqlfluff` dialect/templater config, and run `uv run --locked sqlfluff lint`.
 - **Strict gates & data contracts**: enforce `--warn-error` in CI (`dbt build --warn-error`), define model `contracts` (`enforced: true` + column `data_type`) alongside `not_null`, `unique`, and `relationships` schema tests on boundary models, and pass `--state <prod-manifest-dir> --defer` for slim PR builds so unchanged upstream models are not re-materialized.

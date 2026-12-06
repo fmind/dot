@@ -12,17 +12,17 @@ Reference for [cd.yml](../templates/cd.yml) and [image-platforms.py](../template
 ## PyPI Pipeline
 
 - **Separate build, attest, and publish**: build `dist/` without OIDC, verify tag == `v$(uv version --short)` and `python-package.sha256`, attest provenance in an isolated job (`actions/attest` after verifying hashes and file count), and grant `id-token: write` solely to `pypa/gh-action-pypi-publish`.
-- **Preserve PEP 740 attestations**: `pypa/gh-action-pypi-publish` signs PEP 740 `publish/v1`; never pre-create `*.publish.attestation` or split uploads.
+- **Preserve PEP 740 attestations**: `pypa/gh-action-pypi-publish` signs PEP 740 `publish/v1`. Never pre-create `*.publish.attestation` or split uploads.
 - **Multi-platform releases**: call `ci.yml` via `workflow_call` from `cd.yml` when wheels require multiple runners.
 
 ## OCI Container Pipeline
 
-- **Verify candidate images before promotion**: push `:candidate-<sha>`, resolve `PLATFORMS` digests via `python3 -I .github/scripts/image-platforms.py`, run the [cosign release sequence](../../../../infra/references/docker/references/cosign.md#release-sequence) per child (signing the index once; Trivy defaults to AMD64), then promote via [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/).
+- **Verify candidate images before promotion**: push `:candidate-<sha>`, resolve `PLATFORMS` digests via `python3 -I .github/scripts/image-platforms.py`, run the [cosign release sequence](../../../../infra/references/docker/references/cosign.md#release-sequence) per child (signing the index once), then promote via [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/). Trivy defaults to AMD64.
 - **Lowercase only the GHCR repo path**: cosign OIDC certificates preserve workflow filename casing.
 - **Disable CI caches on deploy**: pass `cache: false` to `jdx/mise-action` (or `setup-mise`) and `cache-binary: false` on Buildx in release/deploy jobs to prevent cache poisoning.
 
 ## GitHub Pages Pipeline
 
-- **Release-synced docs in CD, standalone sites on `main`**: versioned repos with `cd.yml` publish GitHub Pages from `cd.yml` on `v*` tags after package or image publication succeeds so live docs always match the latest release and CI stays read-only; standalone doc sites and courses without `v*` releases keep [docs.yml](../../../../docs/references/site/templates/docs.yml) on `main`.
+- **Release-synced docs in CD, standalone sites on `main`**: versioned repos with `cd.yml` publish GitHub Pages from `cd.yml` on `v*` tags after package or image publication succeeds so live docs always match the latest release and CI stays read-only. Standalone doc sites and courses without `v*` releases keep [docs.yml](../../../../docs/references/site/templates/docs.yml) on `main`.
 - **Restrict `github-pages` to `v*` tags**: set the `github-pages` environment deployment policy to `v*` (`type: tag`) and delete `main` (`type: branch`) to match `pypi`, so non-release `main` runs cannot mint Pages OIDC tokens.
 - **Serialize deploys and block downgrades**: upload the built site from `validate` (`cache: false`), set job-level `concurrency: { group: github-pages, cancel-in-progress: false }` on `publish-github-pages` (preventing cross-tag races under `cd-${{ github.ref }}`), and gate `actions/deploy-pages` on `$GITHUB_REF_NAME` matching the highest SemVer `vX.Y.Z` tag so older tag reruns cannot downgrade live docs.

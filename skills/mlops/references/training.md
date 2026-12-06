@@ -5,7 +5,7 @@ description: "Pandera schema validation, leakage checks, and scikit-learn pipeli
 
 # Data and Model Training
 
-Tabular defaults: [polars](polars.md) (`>=2.2.0`) frames, Pandera (`>=0.36.0`) schemas (or pure-Polars assertions on hot paths / strict-`ty` repos), and a scikit-learn (`>=1.9.1`) `Pipeline` baseline ([pipeline.py](../templates/pipeline.py)); keep any framework the project already chose.
+Tabular defaults: [polars](polars.md) (`>=2.2.0`) frames, Pandera (`>=0.36.0`) schemas (or pure-Polars assertions on hot paths / strict-`ty` repos), and a scikit-learn (`>=1.9.1`) `Pipeline` baseline ([pipeline.py](../templates/pipeline.py)). Keep any framework the project already chose.
 
 - **Use `pandera.pandas` on pandas & enforce finiteness**: install `UV_MALWARE_CHECK=1 uv add --preview-features malware-check 'pandera[pandas]'` and `import pandera.pandas as pa` (top-level `pandera` emits `FutureWarning` under strict warning filters). On Polars, add explicit `is_finite()` checks on both features and targets (`nullable=False` admits `+/-inf`) and materialize before `validate()` or set `PANDERA_VALIDATION_DEPTH=SCHEMA_AND_DATA` ([polars](polars.md)).
 - **Derive splits from the deployment question**: treat the bike reference's two-month temporal split, schemas, and thresholds as examples only. Use explicit timestamp cutoffs with a time-duration embargo (`timestamp < train_end` vs `timestamp >= train_end + timedelta(...)`) on multi-entity panel time series (`TimeSeriesSplit(gap=...)` counts rows, not time units, and leaks across entities sharing a timestamp), and keep entity groups (`user_id`, `account_id`) disjoint across train and evaluation.

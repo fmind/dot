@@ -5,18 +5,18 @@ description: "Configure Python package layout, PyPI metadata, uv/Ruff/ty tooling
 
 # Python Stack Standard
 
-Shared Python packaging and `uv`/`ruff`/`ty` defaults; keep existing conventions and route specialists to their guides.
+Shared Python packaging and `uv`/`ruff`/`ty` defaults. Keep existing conventions and route specialists to their guides.
 
 ## Defaults
 
-- **Interpreter & layout**: `mise` owns Python/`.python-version` (`3.14` default for widest compatibility; `3.15` is fully wheel-ready for greenfield apps and pure-Python packages; [tool-versions](../../../mise/references/tool-versions.md#workstation-and-projects)). `uv` owns `.venv` and `uv.lock`. Use `src/<package>/` (`dependencies = []` initially); qualify min Python via `uv run --isolated --locked --python <min> pytest` and library lower bounds via `UV_LOCKED=0 uv run --isolated --resolution lowest-direct --no-dev --with pytest pytest -q`.
-- **Stdlib-first stack & gates**: apply the [craft decision matrix](../craft/GUIDE.md#stdlib-first-decision-matrix) (`argparse`, `sqlite3`, `dataclasses`/`tomllib`, `httpx2`, `pydantic`/`msgspec`, `structlog`, `fastapi` + `granian`, `psycopg`, `polars`). Baseline gates: Ruff, `ty`, `deptry`, `validate-pyproject`, `pytest` (`pytest-cov`, `pytest-randomly`, `pytest-socket`, `pytest-timeout`, `filterwarnings = ["error"]`, branch cov + `diff-cover`; [pyproject.toml.template](templates/pyproject.toml.template)).
-- **Docs, templates, & migrations**: opt-in Zensical API docs (`mkdocstrings-python` + `api-autonav`, not `pdoc`); Jinja `autoescape=True` + `StrictUndefined`; rehearse Alembic/Django migrations on a backup copy.
+- **Interpreter & layout**: `mise` owns Python/`.python-version` (`3.14` is the default for widest compatibility, while `3.15` is fully wheel-ready for greenfield apps and pure-Python packages, per [tool-versions](../../../mise/references/tool-versions.md#workstation-and-projects)). `uv` owns `.venv` and `uv.lock`. Use `src/<package>/` (`dependencies = []` initially), qualify min Python via `uv run --isolated --locked --python <min> pytest`, and qualify library lower bounds via `UV_LOCKED=0 uv run --isolated --resolution lowest-direct --no-dev --with pytest pytest -q`.
+- **Stdlib-first stack & gates**: apply the [craft decision matrix](../craft/GUIDE.md#stdlib-first-decision-matrix) (`argparse`, `sqlite3`, `dataclasses`/`tomllib`, `httpx2`, `pydantic`/`msgspec`, `structlog`, `fastapi` + `granian`, `psycopg`, `polars`). Baseline gates include Ruff (`PT`, `SLF001`, `TID251` banning bare `Mock`/`MagicMock`), `ty`, `deptry`, `validate-pyproject`, and `pytest` (`pytest-cov`, `pytest-randomly`, `pytest-socket`, `pytest-timeout`, `filterwarnings = ["error"]`, and branch cov + `diff-cover` via `check:test-diff`, as wired in [pyproject.toml.template](templates/pyproject.toml.template)).
+- **Docs, templates, & migrations**: opt into Zensical API docs (`mkdocstrings-python` + `api-autonav`, not `pdoc`). Configure Jinja with `autoescape=True` and `StrictUndefined`, and rehearse Alembic/Django migrations on a backup copy.
 
 ## Workflow
 
-1. **Bootstrap**: follow [bootstrap](references/bootstrap.md) (`Lean / Solo` for small internal tools; `Standard / Published` or `Complex / Team` for shared or published repos). Django and `agents-cli` keep native layouts.
-1. **Verify before delivery**: run focused tests, full gates, and a fresh-venv wheel install + import/CLI smoke check outside the repo; finish with [library-maintenance](../craft/references/library-maintenance.md) and [PyPI publishing](references/pypi.md) when releasing.
+1. **Bootstrap**: follow [bootstrap](references/bootstrap.md) (`Lean / Solo` for small internal tools, or `Standard / Published` / `Complex / Team` for shared or published repos). Django and `agents-cli` keep native layouts.
+1. **Verify before delivery**: run focused tests, full gates, and a fresh-venv wheel install + import/CLI smoke check outside the repo. Finish with [library-maintenance](../craft/references/library-maintenance.md) and [PyPI publishing](references/pypi.md) when releasing.
 
 ## Tooling & Gotchas
 
@@ -27,12 +27,12 @@ Shared Python packaging and `uv`/`ruff`/`ty` defaults; keep existing conventions
 
 ### Ruff
 
-- **Import order & Markdown**: run `uv run ruff check --select I --fix <paths>` before `ruff format`; keep `extend-exclude = ["*.md"]` so `dprint` owns Markdown fences.
-- **Suppressions & dead code**: require `# noqa: CODE` (`PGH004`/`RUF100`); run ad-hoc dead-code probes via `UV_MALWARE_CHECK=1 uvx --preview-features malware-check 'vulture==2.16' src tests --min-confidence 60 --exclude '*/.venv/*' --ignore-decorators '@*_validator,@*.command,@*.callback'` and verify hits with `rg`.
+- **Import order & Markdown**: run `uv run ruff check --select I --fix <paths>` before `ruff format`. Keep `extend-exclude = ["*.md"]` so `dprint` owns Markdown fences.
+- **Suppressions & dead code**: require `# noqa: CODE` (`PGH004`/`RUF100`). Run ad-hoc dead-code probes via `UV_MALWARE_CHECK=1 uvx --preview-features malware-check 'vulture==2.16' src tests --min-confidence 60 --exclude '*/.venv/*' --ignore-decorators '@*_validator,@*.command,@*.callback'` and verify hits with `rg`.
 
 ### ty
 
-- **Bounds, precedence, & suppressions**: pin `ty>=1.1.0`; `ty.toml` overrides `[tool.ty]` and `[tool.ty.environment].python-version` overrides `requires-python`. Require `# ty: ignore[rule]` (`blanket-ignore-comment = "error"`, `unused-ignore-comment = "error"`; never `--exit-zero-on-warning` or `--add-ignore`).
+- **Bounds, precedence, & suppressions**: pin `ty>=1.1.0`. Note that `ty.toml` overrides `[tool.ty]` and `[tool.ty.environment].python-version` overrides `requires-python`. Require `# ty: ignore[rule]` with `blanket-ignore-comment = "error"` and `unused-ignore-comment = "error"`, and never pass `--exit-zero-on-warning` or `--add-ignore`.
 - **Legacy baseline (`0.0.93+`)**: `[tool.ty] baseline = "ty-baseline.json"`, update once (`ty check --update-baseline`), and accept only entry-deleting diffs.
 
 ## Documentation

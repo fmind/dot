@@ -18,7 +18,7 @@ Read-only status checks (check both exit code and parsed fields) and env-var ove
 | Vault        | `vault status -format=json; vault token lookup -format=json \| jq '{policies: .data.policies, expire_time: .data.expire_time, renewable: .data.renewable}'` | `vault login -no-print`                                  |
 | Bitwarden    | `bw --nointeraction status \| jq '{status, userEmail}'` (`unlock --check`)                                                                                  | `bw login` / `bw unlock`                                 |
 
-Notes: `vault status` exits `2` when sealed (distinct from error exit `1`); `bw --nointeraction unlock --check` exits `0` only when the session key is unlocked.
+Notes: `vault status` exits `2` when sealed (distinct from error exit `1`). `bw --nointeraction unlock --check` exits `0` only when the session key is unlocked.
 
 ## Env override detection (presence only)
 

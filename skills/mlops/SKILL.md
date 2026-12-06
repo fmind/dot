@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/mlops
   created: "2026-11-22"
-  updated: "2026-11-28"
+  updated: "2026-12-06"
 ---
 
 # Python MLOps
@@ -22,9 +22,9 @@ Build ML workflows and statistical analyses from exploration to evaluated delive
 - [gpu-and-serving](references/gpu-and-serving.md): PyTorch CUDA/CPU uv indexes, safetensors, and bounded vLLM GPU serving.
 - [marimo](references/marimo.md): Reactive marimo Python notebooks and apps, export, and agent pairing.
 - [ml-jobs](references/ml-jobs.md): Package notebooks into typed ML jobs and MLOps reference architectures.
-- [mlflow](references/mlflow.md): Track MLflow experiments, lineage, and GenAI evals; evaluate, alias-promote, and roll back models.
+- [mlflow](references/mlflow.md): Track MLflow experiments, lineage, and GenAI evals. Evaluate, alias-promote, and roll back models.
 - [orchestration-and-competitions](references/orchestration-and-competitions.md): Airflow DAGs with astro and Kaggle downloads, kernels, and submissions.
-- [polars](references/polars.md): Polars lazy tabular pipelines; hand off to Pandera, scikit-learn, DuckDB.
+- [polars](references/polars.md): Polars lazy tabular pipelines with handoffs to Pandera, scikit-learn, and DuckDB.
 - [training](references/training.md): Pandera schema validation, leakage checks, and scikit-learn pipelines.
 
 <!-- guides:end -->

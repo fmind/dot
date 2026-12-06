@@ -4,7 +4,7 @@ Calibrated targets: 1 to 2 sentence paragraphs, warm human voice, zero em dashes
 
 ## 1. Chat Message (plus thread reply)
 
-Casual 1:1 colleague ping (skip bullets and thread splits when one short thought is clearer):
+Casual 1:1 colleague ping (use plain 1 to 2 paragraph prose and skip bullets whenever a single thought is clearer):
 
 > Hi Marc, I checked the staging logs and the timeout comes from the old retry cap, not the proxy. I'll bump it to 30s and re-run the suite before lunch.
 
@@ -41,7 +41,7 @@ Réponse en fil :
 
 ## 2. Email (EN and FR, and executive alert)
 
-Executive alert (context + human name, color only on the first 2 topic leads in HTML, plain bold `Next update`, zero mechanics or bottom technical table; link the advisory cleanly instead):
+Executive alert (context + human name, color only on the first 2 topic leads in HTML, plain bold `Next update`, and zero mechanics or bottom technical table). Link the advisory cleanly instead:
 
 > **Subject:** Approval needed: tonight 20:00 CET patch window
 >
@@ -49,7 +49,7 @@ Executive alert (context + human name, color only on the first 2 topic leads in 
 >
 > A publicized flaw ([Log4Shell](https://nvd.nist.gov/vuln/detail/CVE-2021-44228)) puts three systems (portal, billing, gateway) at risk. **We see no signs of breach**, and edge rules have blocked attacks since 10:15 CET.
 >
-> **Customer impact today:** None. Edge WAF is live; 72-hour logs are clean.
+> **Customer impact today:** None. Edge WAF is live and 72-hour logs are clean.
 >
 > **Decision needed by 18:00 CET:** Approve a **15-minute window tonight at 20:00 CET** for the permanent patch (staging passed, 5-minute rollback).
 >
@@ -67,7 +67,9 @@ Customer follow-up EN (warm opener, colored leads, separate offer, no `<hr>` tab
 >
 > **Action needed by Dec 4:** Please settle the invoice or share the transfer date.
 >
-> Let me know if finance needs the PDF resent. Best, Médéric
+> Let me know if finance needs the PDF resent.
+>
+> Best, Médéric
 
 Customer follow-up FR (`vous`, polite neutral warmth, concrete subjects, colored leads, no table):
 
@@ -89,7 +91,9 @@ Customer follow-up FR (`vous`, polite neutral warmth, concrete subjects, colored
 
 <!-- typos:on -->
 
-## 3. Status Update
+## 3. Status Update & Public Post
+
+Status update:
 
 > **European search: on track for Friday switchover.**
 >
@@ -98,16 +102,25 @@ Customer follow-up FR (`vous`, polite neutral warmth, concrete subjects, colored
 >
 > **Next step:** Marc to confirm Friday 14:00 CET cutover by Thursday noon.
 
+Public post (social, newsletter, or release announcement: concrete claim first, zero hook-bait, zero internal names, verified link and credit):
+
+> We moved our staging search benchmark to a single EU node and cut median query latency from 420 ms to 140 ms at roughly one-third the monthly cost.
+>
+> The biggest win was not the engine swap itself. Replaying 10,000 anonymized production queries caught two ranking regressions before any user saw them.
+>
+> Full benchmark scripts and setup notes are in the [search migration repo](https://example.test/docs/search-test), built with [@claire-dev](https://example.test/claire-dev).
+
 ## 4. Message Anti-Patterns
 
 <!-- typos:off -->
 
-| Reject                                    | Use instead                                                     | Why                       |
-| :---------------------------------------- | :-------------------------------------------------------------- | :------------------------ |
-| Cold opener (`Approval needed:`)          | Context opener + colored ask                                    | Abrupt asks feel harsh    |
-| Fake intimacy or obsequious French filler | Polite neutral warmth (`Merci encore...`, `Bien cordialement,`) | Keeps client tone natural |
-| Vague pronouns (`Elle s'élève à 8 400 €`) | Name subject (`le solde`, `la facture`)                         | Direct nouns scan faster  |
-| Long flat Chat walls or any emoji         | Short plain ping or 2 bold bullets, zero emojis                 | Scannable and human       |
-| `<hr>` table on 3-fact reminder           | Inline bold facts                                               | Matches weight to ask     |
+| Reject                                                        | Use instead                                                     | Why                       |
+| :------------------------------------------------------------ | :-------------------------------------------------------------- | :------------------------ |
+| Cold opener (`Approval needed:`)                              | Context opener + colored ask                                    | Abrupt asks feel harsh    |
+| Fake intimacy or obsequious French filler                     | Polite neutral warmth (`Merci encore...`, `Bien cordialement,`) | Keeps client tone natural |
+| Vague pronouns (`Elle s'élève à 8 400 €`)                     | Name subject (`le solde`, `la facture`)                         | Direct nouns scan faster  |
+| Long flat Chat walls or any emoji                             | Short plain ping or 2 bold bullets, zero emojis                 | Scannable and human       |
+| `<hr>` table on 3-fact reminder                               | Inline bold facts                                               | Matches weight to ask     |
+| Hook-bait openers (`Unpopular opinion:`, `Here's the thing:`) | Lead with one concrete observation or verified result           | Reads like a practitioner |
 
 <!-- typos:on -->

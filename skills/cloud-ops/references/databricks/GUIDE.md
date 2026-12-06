@@ -7,7 +7,7 @@ description: "Operate Databricks bundles, jobs, pipelines, Unity Catalog, genie.
 
 Operate DABs, compute, jobs, pipelines, Unity Catalog, and Genie spaces with `databricks`, plus local Data & AI workflows with `genie` (Genie Code CLI).
 
-Pass `--profile <profile>` and `--target <target>` before mutations or billable runs; set `DATABRICKS_BUNDLE_STRICT_PROFILE_MATCH=1` on untrusted bundles (requires `~/.databrickscfg`; omit in CI) because `DATABRICKS_TOKEN` bypasses host matching.
+Pass `--profile <profile>` and `--target <target>` before mutations or billable runs. Set `DATABRICKS_BUNDLE_STRICT_PROFILE_MATCH=1` on untrusted bundles (it requires `~/.databrickscfg`, so omit it in CI) because `DATABRICKS_TOKEN` bypasses host matching.
 
 ## Workflow
 
@@ -18,7 +18,7 @@ Pass `--profile <profile>` and `--target <target>` before mutations or billable 
    databricks current-user me --profile <profile>
    ```
 
-1. **Validate, plan, and deploy bundles** (re-plan after edits—`deploy --plan` checks remote drift only—and gitignore `plan.json`):
+1. **Validate, plan, and deploy bundles** (re-plan after edits, since `deploy --plan` checks remote drift only, and gitignore `plan.json`):
 
    ```bash
    databricks bundle validate -t dev -p <profile>
@@ -44,8 +44,8 @@ See [genie](references/genie.md) for local `genie` CLI sandbox, profile, layout,
 
 ## Gotchas
 
-- **Direct bundle engine (CLI 1.20+)**: `bundle.engine: terraform` errors and first deploy migrates state (pin 1.19.x if needed; align local/CI versions).
-- **Keyless CI first**: use [workload identity federation](https://docs.databricks.com/aws/en/dev-tools/auth/provider-github) (`DATABRICKS_AUTH_TYPE: github-oidc`, `DATABRICKS_HOST`, `DATABRICKS_CLIENT_ID`, `id-token: write`), else OAuth M2M (`DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET`); never commit `DATABRICKS_TOKEN`.
+- **Direct bundle engine (CLI 1.20+)**: `bundle.engine: terraform` errors and first deploy migrates state. Pin 1.19.x if needed, and align local/CI versions.
+- **Keyless CI first**: use [workload identity federation](https://docs.databricks.com/aws/en/dev-tools/auth/provider-github) (`DATABRICKS_AUTH_TYPE: github-oidc`, `DATABRICKS_HOST`, `DATABRICKS_CLIENT_ID`, `id-token: write`), else OAuth M2M (`DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET`). Never commit `DATABRICKS_TOKEN`.
 - **Ignore `databricks aitools` auto-install hints** (CLI `1.28.0+`: `databricks aitools auto-install` and bare non-interactive `aitools install` default to `--scope global` across all detected agents): always preview into a non-discovery `<dir>` via `databricks aitools install --path <dir> --skills <name>` per [vendor-skill policy](../../../agent-harnesses/references/vendor-skills.md).
 - **Check cluster autotermination** before starting compute.
 

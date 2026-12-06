@@ -109,6 +109,13 @@ def _agy_groups(app_dir: Path, *, since: float) -> list[list[Path]]:
     return [[path for _, path in entries] for entries in groups.values() if max(mtime for mtime, _ in entries) >= since]
 
 
+def _safe_agy_loads(path: Path) -> set[str] | None:
+    try:
+        return agy_loads(path)
+    except OSError:
+        return None
+
+
 def count(home: Path, catalog: set[str], *, since: float, audit: int) -> tuple[int, int, list[tuple[str, int]]]:
     """Return sessions seen, audit sessions excluded, and per-skill session counts, most loaded first."""
     loads: Counter[str] = Counter()
@@ -117,11 +124,9 @@ def count(home: Path, catalog: set[str], *, since: float, audit: int) -> tuple[i
         found: set[str] = set()
         readable = False
         for path in group:
-            try:
-                found |= agy_loads(path)
+            if (loaded := _safe_agy_loads(path)) is not None:
+                found |= loaded
                 readable = True
-            except OSError:
-                continue
         if not readable:
             continue
         matched = found & catalog
@@ -137,7 +142,7 @@ def count(home: Path, catalog: set[str], *, since: float, audit: int) -> tuple[i
 
 def _created_dates(skills_dir: Path, days: int) -> tuple[dict[str, str], set[str]]:
     """Return all `{skill_name: YYYY-MM-DD}` created dates and the subset created within `days` days."""
-    today = datetime.now(tz=timezone.utc).date()  # noqa: UP017 - keep Python 3.10 runtime compatibility
+    today = datetime.now(tz=timezone.utc).date()
     all_dates: dict[str, str] = {}
     recent: set[str] = set()
     for skill_md in skills_dir.glob("*/SKILL.md"):
@@ -170,7 +175,7 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
     )
-    if hasattr(parser, "suggest_on_error"):
+    if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
     parser.add_argument("--days", type=int, default=30, metavar="N", help="Observation window in days (default: 30)")
     parser.add_argument(

@@ -3,26 +3,17 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from repo_helpers import ROOT, load_script
+from repo_helpers import ROOT, load_script, run_script
 
 SCRIPT = ROOT / "skills/finops/scripts/tco_model.py"
 
 
-def _run(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), *args],
-        input=stdin,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+def _run(*args: str, stdin: str | None = None):
+    return run_script(SCRIPT, *args, input_text=stdin)
 
 
 def test_evaluates_cloud_llm_compaction_and_cache_breakeven() -> None:
@@ -88,10 +79,7 @@ def test_negative_cache_savings_when_hit_ratio_below_breakeven(tmp_path: Path) -
 
 
 def test_help_and_invalid_inputs_fail_closed() -> None:
-    help_res = _run("--help")
-    assert help_res.returncode == 0
-    assert "one_time_items" in help_res.stdout
-    assert "p90_spike_mult" in help_res.stdout
+    assert _run("--help").returncode == 0
     assert _run("-", "--months", "0", stdin="{}").returncode == 2
     bad = _run("-", stdin='{"llm_workloads": [{"name": "x", "cache_hit_ratio": "1.5"}]}')
     assert bad.returncode == 1

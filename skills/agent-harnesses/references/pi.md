@@ -5,11 +5,11 @@ description: "Operate Pi CLI sessions, managed settings and keybindings, local m
 
 # Pi CLI
 
-Operate Pi (`pi`) sessions; see [host-discovery](host-discovery.md) for `AGENTS.md`/skill paths, [cross-harness-agents](cross-harness-agents.md) for `~/.pi/agent/agents/`, and [notifications](notifications.md) for Zellij OSC 7501 turn attention.
+Operate Pi (`pi`) sessions. See [host-discovery](host-discovery.md) for `AGENTS.md`/skill paths, [cross-harness-agents](cross-harness-agents.md) for `~/.pi/agent/agents/`, and [notifications](notifications.md) for Zellij OSC 7501 turn attention.
 
 ## CLI & Shell Setup
 
-- **Flags & Fish aliases**: `-p` (`pipr`), `-c` (`pic`), `-r` (`pir`), `--mode json`, `--no-session`, `--model <provider/id>`, `--thinking <level>`, `--tools`, `--exclude-tools`, `--no-mcp`, and `pi config`.
+- **Flags & Fish aliases**: `i` (`pi`), `-c` (`ii`), `-p` (`ipr`), `-r` (`ir`), `--mode json`, `--no-session`, `--model <provider/id>`, `--thinking <level>`, `--tools`, `--exclude-tools`, `--no-mcp`, and `pi config`.
 - **Shell environment**: prepend mise shims (strip `mise/installs/*` and `__MISE_*` so workspace pins resolve via shims), disable git/gh/gcloud prompts, and set `PI_SKIP_VERSION_CHECK=1`.
 - **Settings & keybindings**: configure `~/.pi/agent/settings.json` (compaction, thinking level, `defaultProjectTrust: "ask"`, `enableAnalytics: false`, `cacheWarming: "idle"`, `retry.provider.maxRetries: 0`, pinned packages), optional `~/.pi/agent/pi-voice.json` (`transcribeFileExposure: "deferred"`), and Zellij-safe `Alt` bindings in `~/.pi/agent/keybindings.json`.
 
@@ -49,7 +49,12 @@ Use `llama serve` (`/login llama.cpp`, `/llama`) only for 256k+ contexts or low-
 
 ## Extensions
 
-Pi loads user extensions from `~/.pi/agent/extensions/`: `guard.ts` enforces `~/.agents/guard-policy.json` across `read`, `write`, `edit`, `grep`, `find`, `ls`, `transcribe_file`, and `bash` tools (fail-closed on missing/invalid policy or headless confirm); `subagent/` spawns isolated `pi --mode json -p --no-session --exclude-tools subagent` workers (`agentScope: "user"` default; project `.pi/agents/` prompts and fails closed headlessly); `web-search/` provides Vertex ADC `web_search` and SSRF-pinned `web_fetch`; `notify.ts` emits OSC 777/99 alerts outside Zellij.
+Pi loads personal extensions via the pinned `fmind/pi-extensions` package in `~/.pi/agent/settings.json`:
+
+- `guard.ts` delegates to `~/.gemini/antigravity-cli/guard.py` (`~/.agents/guard-policy.json`) across `read`, `write`, `edit`, `grep`, `find`, `ls`, `transcribe_file`, and `bash` tools (fail-closed on missing/invalid engine or headless confirm).
+- `subagent/` spawns isolated `pi --mode json -p --no-session --exclude-tools subagent` workers (`agentScope: "user"` by default, while project `.pi/agents/` prompts and fails closed headlessly).
+- `web-search/` provides Vertex ADC `web_search` and SSRF-pinned `web_fetch`.
+- `notify.ts` emits OSC 777/99 alerts outside Zellij.
 
 ## Documentation
 

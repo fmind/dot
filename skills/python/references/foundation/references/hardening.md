@@ -4,14 +4,14 @@ Opt-in supply-chain hardening, workspace/registry layout, and mechanical archite
 
 ## Supply-Chain Hardening & `uv audit`
 
-- **Wheel-only builds (`no-build`)**: on wheel-only projects set `[tool.uv] no-build = true` to block sdist build-backend execution. Use `no-binary-package = ["<pkg>"]` sparingly as an exception only for sdist-only packages — `no-binary-package` forces sdist builds on _all_ platforms (even where wheels exist).
+- **Wheel-only builds (`no-build`)**: on wheel-only projects set `[tool.uv] no-build = true` to block sdist build-backend execution. Use `no-binary-package = ["<pkg>"]` sparingly as an exception only for sdist-only packages, since `no-binary-package` forces sdist builds on _all_ platforms (even where wheels exist).
 - **Release cooldown (`exclude-newer`)**: on team/production repos outside personal `0d` defaults, set `[tool.uv] exclude-newer = "3d"` (`exclude-newer-package = { "<pkg>" = false }` or an ISO date override) to buffer fresh releases ahead of malware reports. Combine with the malware-check rule for `uv add`/`uv sync` in [uv](../GUIDE.md#uv).
-- **Inspect, export, & audit**: inspect `.venv/` via `uv pip show`; unset `UV_*` (`UV_PROJECT`) on sibling repos instead of `--no-config`; see [PyPI publishing](pypi.md) for hashed `uv export` wheel checks. Triage `uv audit` by upgrading first (`uv lock --upgrade-package <pkg>`) or recording `[tool.uv.audit] ignore-until-fixed = ["GHSA-..."]` (a list of string advisory IDs with dated TOML comments — never CLI `--ignore`).
+- **Inspect, export, & audit**: inspect `.venv/` via `uv pip show`, and unset `UV_*` (`UV_PROJECT`) on sibling repos instead of `--no-config`. See [PyPI publishing](pypi.md) for hashed `uv export` wheel checks. Triage `uv audit` by upgrading first (`uv lock --upgrade-package <pkg>`) or recording `[tool.uv.audit] ignore-until-fixed = ["GHSA-..."]` (a list of string advisory IDs with dated TOML comments, never CLI `--ignore`).
 
 ## Workspaces & Internal Registries
 
 - **Shared root lockfile**: share one root `uv.lock` across `[tool.uv.workspace]` members (`workspace = true` in `[tool.uv.sources]`, target individual packages with `--package <member>`, and run `deptry` and `ty` per member).
-- **Private registries**: declare internal indexes via `[[tool.uv.index]]` with `keyring-provider = "subprocess"`; never place credentials or tokens in `pyproject.toml`.
+- **Private registries**: declare internal indexes via `[[tool.uv.index]]` with `keyring-provider = "subprocess"`. Never place credentials or tokens in `pyproject.toml`.
 
 ## Architecture & Structural Gates (Opt-In)
 

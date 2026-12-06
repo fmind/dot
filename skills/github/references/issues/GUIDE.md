@@ -9,7 +9,7 @@ Plan, read, and update GitHub issues from verified repo and remote state via [gh
 
 ## Workflow
 
-1. **Confirm target**: resolve `OWNER/REPO` from the URL or `gh repo view --json nameWithOwner,visibility`; never infer from a similarly named checkout.
+1. **Confirm target**: resolve `OWNER/REPO` from the URL or `gh repo view --json nameWithOwner,visibility`. Never infer it from a similarly named checkout.
 1. **Refresh remote state**:
 
    ```bash
@@ -20,7 +20,7 @@ Plan, read, and update GitHub issues from verified repo and remote state via [gh
 
 1. **Check comments and duplicates**: fetch comments when decisions, criteria, or replies depend on them. Narrow/paginate capped lexical searches and run one hybrid search page before declaring no duplicate exists.
 1. **Deduplicate**: update an existing issue sharing the same outcome, retaining reproduction, acceptance criteria, dependencies, decisions, and proof while dropping stale logs and duplicate checklists.
-1. **Draft multi-issue sets**: for multiple findings or dependencies, follow the [backlog workflow](references/backlog.md), present drafts, and stop unless creation is authorized; for complex feature issues or PRDs, shape scope and metrics with [spec-prd](../../../docs/references/spec-prd.md).
+1. **Draft multi-issue sets**: for multiple findings or dependencies, follow the [backlog workflow](references/backlog.md), present drafts, and stop unless creation is authorized. For complex feature issues or PRDs, shape scope and metrics with [spec-prd](../../../docs/references/spec-prd.md).
 1. **Draft simple bodies and apply via `--body-file`**: apply [humanize](../../../humanize/SKILL.md) (plain summary first, native `- [ ]` acceptance checklists, and a compact bottom technical table instead of prose backtick walls) and scan outbound text via `betterleaks stdin --redact`:
 
    ```bash
@@ -37,6 +37,6 @@ Plan, read, and update GitHub issues from verified repo and remote state via [gh
 
 ## Documentation
 
-- Upstream `github/awesome-copilot` ships `github-issues` (MCP-based); follow [vendor-skill policy](../../../agent-harnesses/references/vendor-skills.md) before installing.
+- Upstream `github/awesome-copilot` ships `github-issues` (MCP-based). Follow [vendor-skill policy](../../../agent-harnesses/references/vendor-skills.md) before installing.
 - [gh issue manual](https://cli.github.com/manual/gh_issue) · [releases](https://github.com/cli/cli/releases)
 - Companion skills: [full-review](../../../full-review/SKILL.md), [pull-request](../pull-request.md).

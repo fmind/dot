@@ -7,9 +7,9 @@ description: "Commit, push atomic tags, publish via mise run release, and verify
 
 Execute only on `/dot-release` or an explicit release request after [Qualification](../SKILL.md#qualification) passes cleanly.
 
-1. **Confirm authority**: `/dot-release` or explicit release authority covers commits, pushing `main`, `mise run release`, and forward CI/CD fixes; stop if any gate stays red or needs a user decision.
-1. **Commit and sync `main`**: group work into logical [Conventional Commits](../../../../skills/git-delivery/SKILL.md#commit-messages) (`git-cliff` groups sections from them), then `git fetch` and push `main` (run `mise run all` before pushing; Lefthook covers formatting, leaks, privacy, and Python lint). Integrate upstream moves without rewriting history only if commits are disjoint; otherwise stop.
-1. **Check preconditions**: `dprint`, `git`, `git-cliff`, `mise`, and `uv` present; clean `main` matching fetched `origin/main`; next tag absent locally; at least one new Conventional Commit. Preserve unrelated work if preflight stops.
+1. **Confirm authority**: `/dot-release` or explicit release authority covers commits, pushing `main`, `mise run release`, and forward CI/CD fixes. Stop if any gate stays red or needs a user decision.
+1. **Commit and sync `main`**: group work into logical [Conventional Commits](../../../../skills/git-delivery/SKILL.md#commit-messages) (`git-cliff` groups sections from them), then `git fetch` and push `main`. Run `mise run all` before pushing (Lefthook covers formatting, leaks, privacy, and Python lint). Integrate upstream moves without rewriting history only if commits are disjoint, or stop otherwise.
+1. **Check preconditions**: verify that `dprint`, `git`, `git-cliff`, `mise`, and `uv` are installed, `main` is clean and matches fetched `origin/main`, the next tag does not exist locally, and there is at least one new Conventional Commit. Preserve unrelated work if preflight stops.
 1. **Run from source** (`uv run --locked --directory dot python -m dot_tasks.release` via `mise`):
    ```bash
    mise run release        # interactive

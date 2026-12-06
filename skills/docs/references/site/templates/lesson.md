@@ -41,4 +41,4 @@ Which path style lets a strict Zensical build catch a moved target page before p
 
 ## Completion check
 
-Share one fixed broken-link output with your team, or note the verified build command in your project README. Remove the temporary exercise edit; keep any real source improvement.
+Share one fixed broken-link output with your team, or note the verified build command in your project README. Remove the temporary exercise edit, but keep any real source improvement.

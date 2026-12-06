@@ -4,7 +4,7 @@ Per-ecosystem commands for [upgrade-tools](GUIDE.md): bump, re-lock, pass `mise 
 
 ## mise (`mise.toml`, `mise.lock`)
 
-1. **Bump project tools**: run `mise run upgrade` in `fmind/dot`; elsewhere preview `mise outdated --bump --no-global`, then run `mise upgrade --bump --pin --no-global --no-prune` (`--no-prune` keeps prior installs past `upgrade.prune_after`'s 24h default while venvs migrate; pass `--exclude <tool>` for documented holds) and `mise lock`.
+1. **Bump project tools**: run `mise run upgrade` in `fmind/dot`. Elsewhere, preview `mise outdated --bump --no-global`, then run `mise upgrade --bump --pin --no-global --no-prune` and `mise lock`. Use `--no-prune` to keep prior installs past `upgrade.prune_after`'s 24h default while venvs migrate, and pass `--exclude <tool>` for documented holds.
 1. **Sync runtime files**: align `.python-version` and CI pins with `mise.toml` (preserving intentional test matrices), and recreate `.venv` cleanly rather than repointing Python minor symlinks.
 
 Preview unreferenced installs afterwards (external venv symlinks or running processes may still reference untracked installs):
@@ -23,7 +23,7 @@ uv lock --upgrade-package <pkg>   # bump one package
 UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check
 ```
 
-Raise `requires-python` or dependency floors manually only when new features are needed; keep `0.x` packages range-bounded.
+Raise `requires-python` or dependency floors manually only when new features are needed, and keep `0.x` packages range-bounded.
 
 - **Probe new CPython minors before moving pins**: drop any `requires-python` upper cap, run `uv lock`, and test `uv run --isolated --locked --no-build --python <next-minor> pytest -q -m "not integration"` on a final release (fixing missing wheels and `filterwarnings = error` deprecations) before updating `.python-version`, `mise.toml`, and CI ([python/foundation](../../../python/references/foundation/GUIDE.md)).
 
@@ -42,9 +42,9 @@ Refresh tag + multi-platform index `@sha256:` digest on every `FROM`, `COPY --fr
 
 ## GitHub Actions (`.github/workflows/*.yml`)
 
-Resolve latest release tags to verified 40-hex commit SHAs (`owner/action@<sha> # vN.N.N`) and run `jactionlint --profile pedantic` ([dependabot](../../../github/references/dependabot.md) bumps vulnerable pins only; see [ci-cd](../../../github/references/ci-cd/GUIDE.md)).
+Resolve latest release tags to verified 40-hex commit SHAs (`owner/action@<sha> # vN.N.N`) and run `jactionlint --profile pedantic`. Note that [dependabot](../../../github/references/dependabot.md) bumps vulnerable pins only (see [ci-cd](../../../github/references/ci-cd/GUIDE.md)).
 
-Raising the tested `mise` floor in `fmind/dot` (`self_update.auto = "24h"` updates the workstation binary, while `mise run upgrade` skips mise itself; use `mise self-update <version>` for an exact target) requires checking release notes and updating all `mise` version pins together (`install.sh`, `mise.toml`, `README.md`, workflows, and skill templates; `rg` for the prior version, and `tests/test_bootstrap.py` enforces parity).
+Raising the tested `mise` floor in `fmind/dot` requires checking release notes and updating all `mise` version pins together (`install.sh`, `mise.toml`, `README.md`, workflows, and skill templates). Run `rg` for the prior version, and rely on `tests/test_bootstrap.py` to enforce parity. Note that `self_update.auto = "24h"` updates the workstation binary while `mise run upgrade` skips mise itself, so use `mise self-update <version>` for an exact target.
 
 ## dprint (`dprint.json`)
 

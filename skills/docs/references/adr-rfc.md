@@ -22,7 +22,7 @@ Use by default unless asked for a full RFC or introducing new distributed/multi-
 Add these sections only for distributed, stateful, or high-risk platform designs:
 
 1. **Scale Envelope & Trust Boundaries**: tenancy/data-residency bounds and quantitative targets (users, QPS, dataset size, latency SLO, RPO/RTO).
-1. **Bounded Contexts**: acyclic module/service seams, narrow contracts, zero shared mutable databases; prefer boring primitives and modular monoliths unless scale proves a split pays off.
+1. **Bounded Contexts**: acyclic module/service seams, narrow contracts, and zero shared mutable databases. Prefer boring primitives and modular monoliths unless scale proves a split pays off.
 1. **Failure Modes & Graceful Degradation**: partial dependency hangs/rate limits, blast-radius bulkheads, dual-write consistency (outbox/idempotency), degrade-vs-fail-closed behavior.
 1. **Expand-Contract Migration & Minute-Scale Rollback**: N-1 compatibility, pre-migration snapshots, verification gates, and an exact rollback procedure before mutating state.
 1. **Sources & Review**: cite primary benchmarks/docs with dates and apply risk-gated review per [subagent](../../subagent/SKILL.md) on substantive ADRs/RFCs.
@@ -31,7 +31,7 @@ Add these sections only for distributed, stateful, or high-risk platform designs
 
 - **Avoid premature microservices or custom queues**: justify every new runtime component against its Day-2 operational tax.
 - **State what would reverse the decision**: name the exact threshold (load, cost, compliance, or vendor change) in plain words instead of calling it a "flip condition".
-- **Model-check distributed designs before coding**: for multi-step sagas, consensus, or concurrency/locking protocols, specify and check invariants in **Quint** (TLA+) during the RFC phase; keep implementation-level checks on Python's [3-tier verification ladder](../../python/references/testing/references/property-tests.md#verification-ladder) and skip Lean 4 unless building crypto primitives or prover-compiled policy kernels.
+- **Model-check distributed designs before coding**: for multi-step sagas, consensus, or concurrency/locking protocols, specify and check invariants in **Quint** (TLA+) during the RFC phase. Keep implementation-level checks on Python's [3-tier verification ladder](../../python/references/testing/references/property-tests.md#verification-ladder) and skip Lean 4 unless building crypto primitives or prover-compiled policy kernels.
 
 ## Documentation
 

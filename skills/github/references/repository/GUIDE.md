@@ -29,7 +29,7 @@ Set repository description, homepage, and topics via `gh repo edit` ([github](..
 
 ## Gotchas
 
-- **Keep descriptions single-line and under 140 chars** to avoid UI truncation; never pass `--visibility` unasked.
+- **Keep descriptions single-line and under 140 chars** to avoid UI truncation. Never pass `--visibility` unasked.
 
 ## Documentation
 

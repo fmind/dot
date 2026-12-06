@@ -9,10 +9,10 @@ Inspect `git status --short`, local commit/tag, and remote state before retrying
 
 | Failure boundary                              | Next action                                                                                                                   |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Preflight failed                              | Worktree and index remain intact; inspect `git status --short`, fix cause, rerun.                                             |
+| Preflight failed                              | Worktree and index remain intact. Inspect `git status --short`, fix the cause, and rerun.                                     |
 | Gate failed after prepare                     | Revert prepared bump with `git restore --staged --worktree -- CHANGELOG.md dot/pyproject.toml dot/uv.lock`, fix cause, rerun. |
 | Local tag already exists                      | Confirm tag never reached remote, run `git tag -d <tag>`, rerun.                                                              |
-| Commit created, tagging failed                | Nothing reached remote; fix cause and run the printed tag, push, and deploy commands.                                         |
-| Atomic push failed                            | Check remote state; reconcile upstream divergence without losing the release commit, then retry.                              |
+| Commit created, tagging failed                | Nothing reached remote. Fix the cause and run the printed tag, push, and deploy commands.                                     |
+| Atomic push failed                            | Check remote state, reconcile upstream divergence without losing the release commit, and retry.                               |
 | Push succeeded, `deploy` failed               | Confirm remote commit, tag, and CD first, then rerun `mise run deploy`.                                                       |
-| CD `ci` (`Gate release`) failed on pushed tag | No release published; fix forward on `main` and cut the next version (never move tags or force-push).                         |
+| CD `ci` (`Gate release`) failed on pushed tag | No release was published. Fix forward on `main` and cut the next version (never move tags or force-push).                     |

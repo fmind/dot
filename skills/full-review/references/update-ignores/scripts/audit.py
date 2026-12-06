@@ -157,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
     )
-    if hasattr(parser, "suggest_on_error"):
+    if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
     parser.add_argument("files", nargs="*", type=Path, help="ignore files to audit (default: every .gitignore)")
     parser.add_argument("--root", type=Path, default=Path(), help="any path inside the repository")

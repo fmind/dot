@@ -6,19 +6,19 @@ Dialect and figure rules for Drive Markdown (`mimeType: text/markdown`) opened i
 
 Verified via Drive upload (`text/markdown`), `gws docs documents get`, and PDF export of a `.gdoc` copy (native `.md` opens pageless).
 
-| Construct                       | Status      | Evidence and rule                                                          |
-| ------------------------------- | ----------- | -------------------------------------------------------------------------- |
-| `#`, `##`                       | Verified    | `HEADING_1`, `HEADING_2`.                                                  |
-| `\` break, `1.`, `- [ ]`/`[x]`  | Verified    | Line breaks, `DECIMAL` lists, checkboxes (visible in `.gdoc` copy only).   |
-| GFM table, footnote `[^1]`      | Verified    | Table alignment preserved; `footnoteReference` + body.                     |
-| Equations `$x^2$`, `$$...$$`    | Verified    | `equation` elements (unexposed in API; `.gdoc` flattens to `$...$`).       |
-| Base64 PNG `![alt][fig-N]`      | Verified    | `inlineObjects` with alt at pixels × 0.75 pt (`pHYs` ignored; 600 px cap). |
-| `---` after blank line/list     | Verified    | CommonMark `horizontalRule`.                                               |
-| HTML `<!-- ... -->`             | Unsupported | Literal text paragraph in native `.md`; omit.                              |
-| Setext `---`/`===`, frontmatter | Rejected    | Parses as Setext heading; YAML `---` breaks title.                         |
-| Raw HTML tags, GitHub alerts    | Rejected    | Unportable in native Docs `.md`.                                           |
-| `mermaid` blocks, `.typ`/`.svg` | Pre-render  | Compile to Base64 PNG references before upload.                            |
-| `drive.files.export` on `.md`   | Unsupported | Fails on native `.md`; download via `alt=media`.                           |
+| Construct                       | Status      | Evidence and rule                                                            |
+| ------------------------------- | ----------- | ---------------------------------------------------------------------------- |
+| `#`, `##`                       | Verified    | `HEADING_1`, `HEADING_2`.                                                    |
+| `\` break, `1.`, `- [ ]`/`[x]`  | Verified    | Line breaks, `DECIMAL` lists, checkboxes (visible in `.gdoc` copy only).     |
+| GFM table, footnote `[^1]`      | Verified    | Table alignment preserved, and footnotes produce `footnoteReference` + body. |
+| Equations `$x^2$`, `$$...$$`    | Verified    | `equation` elements (unexposed in API, and `.gdoc` flattens to `$...$`).     |
+| Base64 PNG `![alt][fig-N]`      | Verified    | `inlineObjects` with alt at pixels × 0.75 pt (`pHYs` ignored, 600 px cap).   |
+| `---` after blank line/list     | Verified    | CommonMark `horizontalRule`.                                                 |
+| HTML `<!-- ... -->`             | Unsupported | Renders as a literal text paragraph in native `.md`, so omit it.             |
+| Setext `---`/`===`, frontmatter | Rejected    | Parses as a Setext heading, and YAML `---` breaks the title.                 |
+| Raw HTML tags, GitHub alerts    | Rejected    | Unportable in native Docs `.md`.                                             |
+| `mermaid` blocks, `.typ`/`.svg` | Pre-render  | Compile to Base64 PNG references before upload.                              |
+| `drive.files.export` on `.md`   | Unsupported | Fails on native `.md`. Download via `alt=media`.                             |
 
 ## Figures
 

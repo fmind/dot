@@ -7,17 +7,17 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/clipboard
   created: "2026-10-03"
-  updated: "2026-11-28"
+  updated: "2026-12-06"
 ---
 
 # Clipboard
 
-`/clipboard` copies the latest requested deliverable; optional arguments select a specific output or format.
+`/clipboard` copies the latest requested deliverable. Optional arguments select a specific output or format.
 
 ## Workflow
 
-1. **Select the deliverable verbatim**: draft, prompt, command, snippet, table, or test output—without assistant preambles, tool logs, or surrounding code fences (unless Markdown was requested). Never regenerate or guess missing context; ask if multiple outputs fit.
-1. **Pipe UTF-8 stdin to [scripts/copy.py](scripts/copy.py)** via `python3 -I` and structured stdin or a single-quoted heredoc (never shell interpolation or argv). Pipe from a `0600` scratch file (`< "$file"`) if the payload contains `CLIPBOARD_PAYLOAD` or exceeds 1 MiB (which belongs in a file anyway); pass `--keep-final-newline` when a trailing newline is part of the deliverable:
+1. **Select the deliverable verbatim**: draft, prompt, command, snippet, table, or test output, without assistant preambles, tool logs, or surrounding code fences (unless Markdown was requested). Never regenerate or guess missing context. Ask if multiple outputs fit.
+1. **Pipe UTF-8 stdin to [scripts/copy.py](scripts/copy.py)** via `python3 -I` and structured stdin or a single-quoted heredoc (never shell interpolation or argv). Pipe from a `0600` scratch file (`< "$file"`) if the payload contains `CLIPBOARD_PAYLOAD` or exceeds 1 MiB (which belongs in a file anyway). Pass `--keep-final-newline` when a trailing newline is part of the deliverable:
 
    ```bash
    python3 -I ~/.agents/skills/clipboard/scripts/copy.py <<'CLIPBOARD_PAYLOAD'
@@ -29,8 +29,8 @@ metadata:
 
 ## Boundaries
 
-- **Install backends only with consent**: `xclip` or `wl-clipboard` matching the session; never `sudo`.
-- **No OSC 52 in captured tool output**: never emit OSC 52 to captured stdout; `copy.py` only emits it on an interactive TTY or a non-focus-stealing Zellij PTY.
+- **Install backends only with consent**: use `xclip` or `wl-clipboard` matching the session. Never use `sudo`.
+- **No OSC 52 in captured tool output**: never emit OSC 52 to captured stdout. `copy.py` only emits it on an interactive TTY or a non-focus-stealing Zellij PTY.
 - **Copy ≠ paste**: replacing the clipboard never authorizes pasting or sending elsewhere.
 
 ## Documentation

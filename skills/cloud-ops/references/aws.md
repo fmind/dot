@@ -5,7 +5,7 @@ description: "Operate AWS accounts, SSO, IAM, S3, and ECS via aws."
 
 # Amazon Web Services CLI
 
-Operate AWS accounts, IAM, S3, ECS, and CloudWatch with `aws` (not globally installed in `fmind/dot`; pin per project via `mise use --pin awscli` or verify `command -v aws`).
+Operate AWS accounts, IAM, S3, ECS, and CloudWatch with `aws`. It is not globally installed in `fmind/dot`, so pin it per project via `mise use --pin awscli` or verify `command -v aws`.
 
 ## Workflow
 

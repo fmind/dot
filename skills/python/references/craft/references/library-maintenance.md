@@ -12,7 +12,7 @@ Standards for reusable Python packages (`src/<package>/`) consumed by other proj
 
 ## Versioning & Safe Deprecations
 
-- **Follow SemVer**: additive parameters with defaults, new fields, and bug fixes stay minor/patch; removing symbols, tightening input validation, or changing defaults/return types requires a major version.
+- **Follow SemVer**: additive parameters with defaults, new fields, and bug fixes stay minor/patch. Removing symbols, tightening input validation, or changing defaults/return types requires a major version.
 - **Signal deprecations statically and at runtime**: decorate retiring APIs with stdlib `@warnings.deprecated("Use new_fn(); removed in 2.0")` (PEP 702, understood by `ty` and Ruff) and emit `warnings.warn(..., DeprecationWarning, stacklevel=2)` for deprecated keyword arguments. Never break callers silently across a minor release.
 - **Clean changelog**: keep `CHANGELOG.md` driven by Conventional Commits (`git-cliff` per [release](../../../../git-delivery/references/release/GUIDE.md)) with explicit `Breaking Changes` notes.
 
@@ -24,6 +24,6 @@ Standards for reusable Python packages (`src/<package>/`) consumed by other proj
    UV_LOCKED=0 uv run --isolated --resolution lowest-direct --no-dev --with pytest pytest -q
    ```
 1. **Verify wheel contents & outside-repo import**: build with `uv build --clear --no-sources`, inspect the wheel listing (`python3 -m zipfile -l dist/*.whl` to confirm `py.typed` is included and tests/caches are absent), and install into a fresh venv outside the checkout per [PyPI publishing](../../foundation/references/pypi.md).
-1. **Publish & retire cleanly**: release via OIDC Trusted Publishing with PEP 740 attestations; yank broken versions with a reason (PEP 792) instead of deleting files.
+1. **Publish & retire cleanly**: release via OIDC Trusted Publishing with PEP 740 attestations. Yank broken versions with a reason (PEP 792) instead of deleting files.
 
 Sources: [PEP 561](https://peps.python.org/pep-0561/) · [PEP 702](https://peps.python.org/pep-0702/) · [PEP 740](https://peps.python.org/pep-0740/) · [PEP 792](https://peps.python.org/pep-0792/) · [Python Logging for Libraries](https://docs.python.org/3/howto/logging.html#configuring-logging-for-a-library).

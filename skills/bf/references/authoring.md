@@ -14,14 +14,14 @@ Supporting note and loop contracts for [Use Brain Framework](../SKILL.md) (`bf` 
 ## Loops (`bf.yaml` `version: 20`)
 
 - **Command execution**: `run:` takes literal `argv` arrays (`shell=False`, no pipes). Omit `run:` only for zero-arg scripts at `<dir>/<name>{,.sh,.py}`.
-- **Cycle vs daemon modes**: declare `ingest:` explicitly on cycle loops (`upsert` | `snapshot` | `{mode, source, schema, search: exclude}`; forbidden with `emit:` or `mode: daemon`). `mode: daemon` runs only under `bf watch` (`bf run` exits `2`) and forbids `when:`, `window:`, `ingest:`, `timeout:`, and `pool:`.
+- **Cycle vs daemon modes**: declare `ingest:` explicitly on cycle loops (`upsert` | `snapshot` | `{mode, source, schema, search: exclude}`). It is forbidden with `emit:` or `mode: daemon`. `mode: daemon` runs only under `bf watch` (`bf run` exits `2`) and forbids `when:`, `window:`, `ingest:`, `timeout:`, and `pool:`.
 - **Secret isolation**: allowlist secrets per loop via `env_from:` (loader, proxy, git, `UV_*`, `PIP_*`, `PATH`, `HOME`, and `BF_*` keys are blocked).
-- **Two-stream I/O**: `stdin` receives matched event JSONL, `stdout` emits JSONL records (`ingest:`, optional trailing `{"incomplete": true | {"missed": N}}` on partial runs; `null` rejected) or events (`emit:`), and `stderr` writes redacted logs to `logs/<loop>.jsonl`. `loop.succeeded` appends to `events.jsonl` only when subscribed (every run still logs to `logs/<loop>.jsonl`), and `last_run` caps at `4 KiB`.
+- **Two-stream I/O**: `stdin` receives matched event JSONL, `stdout` emits JSONL records (`ingest:`, with an optional trailing `{"incomplete": true | {"missed": N}}` on partial runs, while `null` is rejected) or events (`emit:`), and `stderr` writes redacted logs to `logs/<loop>.jsonl`. `loop.succeeded` appends to `events.jsonl` only when subscribed (every run still logs to `logs/<loop>.jsonl`), and `last_run` caps at `4 KiB`.
 - **Template tokens**: `run:` expands `{{brain}}`, `{{loop}}`, `{{state}}`, `{{start}}`, `{{end}}`, `{{trigger}}`, and `{{run}}`.
 
 ## Safe Recovery
 
-- Observe a running supervisor with read-only `bf status --watch` (never start a second `bf watch`); send `SIGUSR1` to wake sleeping daemon backoffs and retry failed scheduled loops immediately.
-- Report `failed` loops from `bf status` and `problems` from `bf check`; never hand-edit or delete `memories/*.jsonl` to silence errors.
+- Observe a running supervisor with read-only `bf status --watch` (never start a second `bf watch`). Send `SIGUSR1` to wake sleeping daemon backoffs and retry failed scheduled loops immediately.
+- Report `failed` loops from `bf status` and `problems` from `bf check`. Never hand-edit or delete `memories/*.jsonl` to silence errors.
 - Preview `bf state reset <loop> --dry-run` or `bf state prune --dry-run` before clearing stuck cursors or orphaned artifacts.
 - Rebuild a corrupt cache by stopping `bf watch`, deleting only `.bf/cache/` (never `.bf/state/`), then running `bf build`. Soft-delete records via `memories/<source>.forgotten` rather than `--allow-removal`.

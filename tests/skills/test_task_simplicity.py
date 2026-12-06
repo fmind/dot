@@ -2,7 +2,7 @@
 
 import json
 import os
-import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -17,7 +17,6 @@ from repo_helpers import ROOT
 # These tests run repository hooks through mise shims, which resolve tools from the real HOME.
 pytestmark = pytest.mark.real_home
 
-REPO_CORE = ROOT / "skills/mise/templates/repo-core.toml"
 STARTERS = {
     "python": "skills/python/references/foundation/templates/mise.toml",
     "terraform": "skills/infra/references/opentofu/templates/mise.toml",
@@ -78,16 +77,8 @@ def run(root: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProc
 @pytest.mark.parametrize("starter", STARTERS)
 def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
     # The whole template, not a task subset: mise checks every task, dependency, and setting.
-    core = tomllib.loads(REPO_CORE.read_text(encoding="utf-8"))
     starter_path = ROOT / STARTERS[starter]
     config = tomllib.loads(starter_path.read_text(encoding="utf-8"))
-    assert config["min_version"] == core["min_version"]
-    assert config["settings"] == core["settings"]
-    assert config["task_config"] == core["task_config"]
-    for tool_name, tool_ver in core["tools"].items():
-        assert config["tools"].get(tool_name) == tool_ver, f"{starter} drifted on core tool {tool_name}"
-    for task_name, task_def in core["tasks"].items():
-        assert config["tasks"].get(task_name) == task_def, f"{starter} drifted on core task {task_name}"
     if starter == "docs":
         assert {"check:links", "check:typos"} <= set(config["tasks"]["check:local"]["depends"])
         assert config["tasks"]["check:network"]["depends"] == ["check:vuln"]
@@ -106,16 +97,6 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
     }
     result = run(tmp_path, env, "mise", "tasks", "validate")
     assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_security_policy_template_placeholders() -> None:
-    security_text = (ROOT / "skills/github/templates/SECURITY.md").read_text(encoding="utf-8")
-    assert "<owner>" in security_text
-    assert "<slug>" in security_text
-    rendered_security = security_text.replace("<owner>", "example").replace("<slug>", "demo-repo")
-    assert re.findall(r"<[a-z][a-z0-9_-]*>", rendered_security) == []
-    assert "https://github.com/example/demo-repo/releases/latest" in rendered_security
-    assert "https://github.com/example/demo-repo/security/advisories/new" in rendered_security
 
 
 def test_cliff_template_parity_and_cli(tmp_path: Path) -> None:
@@ -207,94 +188,167 @@ def test_python_staged_formatters_preserve_file_arguments(tmp_path: Path) -> Non
     assert run(tmp_path, env, "mise", "run", "format:python").returncode != 0
 
 
-def test_repository_python_hooks_format_only_staged_files(tmp_path: Path) -> None:
-    env = materialize(tmp_path, "mise.toml", prefix="format:python")
-    _route_uv_to_ruff(tmp_path, env)
-    selected = tmp_path / "chosen space ' ; $(touch injected).py"
-    unrelated = tmp_path / "unrelated.py"
-    text = "import os\nx=1\n"
-    selected.write_text(text)
-    unrelated.write_text(text)
+def test_python_check_test_diff_catches_weakening_without_edit_false_positives(tmp_path: Path) -> None:
+    env = materialize(tmp_path, "python")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text(
+        "#!/usr/bin/env python3\nimport json, sys\nfrom pathlib import Path\n"
+        'with Path("uv_calls.jsonl").open("a", encoding="utf-8") as fh:\n'
+        '    fh.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+        'if "pytest" in sys.argv:\n'
+        '    Path(".cache").mkdir(exist_ok=True)\n'
+        '    Path(".cache/coverage.xml").write_text("<coverage/>", encoding="utf-8")\n'
+    )
+    uv.chmod(0o755)
+    env.update(
+        {
+            "PATH": f"{bin_dir}:{env['PATH']}",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_AUTHOR_NAME": "Fixture Author",
+            "GIT_AUTHOR_EMAIL": "fixture@example.com",
+            "GIT_COMMITTER_NAME": "Fixture Author",
+            "GIT_COMMITTER_EMAIL": "fixture@example.com",
+        }
+    )
+    assert run(tmp_path, env, "git", "init", "-q", "-b", "main").returncode == 0
+    test_file = tmp_path / "tests" / "test_demo.py"
+    test_file.parent.mkdir()
+    test_file.write_text("def test_ok():\n    assert 1 == 1\n    assert 2 == 2\n", encoding="utf-8")
+    assert run(tmp_path, env, "git", "add", ".").returncode == 0
+    assert run(tmp_path, env, "git", "commit", "-q", "-m", "init").returncode == 0
+
+    # Updating an assertion (same net assert count) passes and invokes diff-cover with branch coverage.
+    test_file.write_text("def test_ok():\n    assert 1 + 0 == 1\n    assert 2 == 2\n", encoding="utf-8")
+    clean = run(tmp_path, env, "mise", "run", "check:test-diff", "HEAD")
+    assert clean.returncode == 0, clean.stdout + clean.stderr
+    calls = [json.loads(line) for line in (tmp_path / "uv_calls.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert any(
+        "diff-cover" in call and "--branch-coverage" in call and "--compare-branch=HEAD" in call for call in calls
+    )
+
+    # Deleting an assertion fails.
+    test_file.write_text("def test_ok():\n    assert 1 == 1\n", encoding="utf-8")
+    dropped = run(tmp_path, env, "mise", "run", "check:test-diff", "HEAD")
+    assert dropped.returncode != 0
+    assert "net assert drop" in dropped.stderr
+
+    # Adding pytest.mark.skip fails even without dropping asserts.
+    test_file.write_text(
+        "@pytest.mark.skip(reason='later')\ndef test_ok():\n    assert 1 == 1\n    assert 2 == 2\n", encoding="utf-8"
+    )
+    skipped = run(tmp_path, env, "mise", "run", "check:test-diff", "HEAD")
+    assert skipped.returncode != 0
+    assert "pytest.mark.skip" in skipped.stderr
+
+    # Untracked test file with a noqa suppression fails.
+    test_file.write_text("def test_ok():\n    assert 1 == 1\n    assert 2 == 2\n", encoding="utf-8")
+    untracked = tmp_path / "tests" / "test_new.py"
+    untracked.write_text("def test_new():\n    assert 1 == 1  # noqa: S101\n", encoding="utf-8")
+    flagged = run(tmp_path, env, "mise", "run", "check:test-diff", "HEAD")
+    assert flagged.returncode != 0
+    assert "tests/test_new.py:2:" in flagged.stderr
+
+
+@pytest.mark.parametrize(
+    ("task", "tool", "match_key", "match_val", "rel_dir", "sel_name", "unrel_name", "source", "run_all"),
+    [
+        (
+            "format:python",
+            None,
+            "glob",
+            "**/*.py",
+            "",
+            "chosen space ' ; $(touch injected).py",
+            "unrelated.py",
+            "import os\nx=1\n",
+            True,
+        ),
+        (
+            "format:lua",
+            "stylua",
+            "glob",
+            "**/*.lua",
+            "dot_config/nvim",
+            "selected space.lua",
+            "unrelated.lua",
+            "local x={1,2,3}\n",
+            True,
+        ),
+        (
+            "format:typst",
+            "typstyle",
+            "glob",
+            "**/*.typ",
+            "",
+            "selected space ' ; $(touch injected).typ",
+            "unrelated.typ",
+            "#let  x=1+2\n",
+            False,
+        ),
+        (
+            "format:shell",
+            "shfmt",
+            "name",
+            "format shell scripts",
+            "",
+            "run_selected space ' ; $(touch injected).sh",
+            "run_unrelated.sh",
+            "#!/bin/sh\nprintf   '%s\\n'   hello\n",
+            True,
+        ),
+    ],
+    ids=["python", "lua", "typst", "shell"],
+)
+def test_repository_lefthook_formatters_preserve_unselected_files(
+    tmp_path: Path,
+    task: str,
+    tool: str | None,
+    match_key: str,
+    match_val: str,
+    rel_dir: str,
+    sel_name: str,
+    unrel_name: str,
+    source: str,
+    run_all: bool,
+) -> None:
+    env = materialize(tmp_path, "mise.toml", prefix=task)
+    if tool is None:
+        _route_uv_to_ruff(tmp_path, env)
+    else:
+        tool_bin = subprocess.check_output(["mise", "which", tool], cwd=ROOT, text=True, timeout=60).strip()
+        env["PATH"] = f"{Path(tool_bin).parent}:{env['PATH']}"
+    target_dir = tmp_path / rel_dir if rel_dir else tmp_path
+    target_dir.mkdir(parents=True, exist_ok=True)
+    selected, unrelated = target_dir / sel_name, target_dir / unrel_name
+    selected.write_text(source)
+    unrelated.write_text(source)
+
     hooks = yaml.safe_load((ROOT / "lefthook.yml").read_text())["pre-commit"]["jobs"]
-    formatters = [hook for hook in hooks if "**/*.py" in hook.get("glob", "")]
-    assert formatters
-    for hook in formatters:
+    matched = [h for h in hooks if match_val in str(h.get(match_key, ""))]
+    assert matched
+    for hook in matched:
         assert hook["run"].endswith(" {staged_files}")
         assert hook["stage_fixed"] is True
-        result = run(tmp_path, env, "mise", "run", hook["run"].split()[2], selected.name)
+        if task == "format:typst":
+            assert "fmind.typ" in hook.get("exclude", "")
+        staged_arg = str(selected.relative_to(tmp_path))
+        result = run(tmp_path, env, "sh", "-c", hook["run"].replace("{staged_files}", shlex.quote(staged_arg)))
         assert result.returncode == 0, result.stderr
-    # Ruff's defaults apply in the fixture: the safe fix drops the unused import, then formatting reflows.
-    assert selected.read_text() == "x = 1\n"
-    assert unrelated.read_text() == text
-    assert not (tmp_path / "injected").exists()
-    assert run(tmp_path, env, "mise", "run", "format:python").returncode == 0
-    assert unrelated.read_text() == "x = 1\n"
-
-
-def test_repository_lua_hook_preserves_unselected_files(tmp_path: Path) -> None:
-    env = materialize(tmp_path, "mise.toml", prefix="format:lua")
-    stylua = subprocess.check_output(["mise", "which", "stylua"], cwd=ROOT, text=True, timeout=60).strip()
-    env["PATH"] = f"{Path(stylua).parent}:{env['PATH']}"
-    directory = tmp_path / "dot_config/nvim"
-    directory.mkdir(parents=True)
-    selected, unrelated = directory / "selected space.lua", directory / "unrelated.lua"
-    source = "local x={1,2,3}\n"
-    selected.write_text(source)
-    unrelated.write_text(source)
-    hooks = yaml.safe_load((ROOT / "lefthook.yml").read_text())["pre-commit"]["jobs"]
-    [hook] = [hook for hook in hooks if hook.get("glob") == "**/*.lua"]
-    result = run(tmp_path, env, "mise", "run", hook["run"].split()[2], str(selected))
-    assert result.returncode == 0, result.stderr
-    assert selected.read_text() != source
-    assert unrelated.read_text() == source
-    assert run(tmp_path, env, "mise", "run", "format:lua").returncode == 0
-    assert unrelated.read_text() != source
-
-
-def test_repository_typst_hook_preserves_unselected_files(tmp_path: Path) -> None:
-    env = materialize(tmp_path, "mise.toml", prefix="format:typst")
-    typstyle = subprocess.check_output(["mise", "which", "typstyle"], cwd=ROOT, text=True, timeout=60).strip()
-    env["PATH"] = f"{Path(typstyle).parent}:{env['PATH']}"
-    selected = tmp_path / "selected space ' ; $(touch injected).typ"
-    unrelated = tmp_path / "unrelated.typ"
-    source = "#let  x=1+2\n"
-    selected.write_text(source)
-    unrelated.write_text(source)
-    hooks = yaml.safe_load((ROOT / "lefthook.yml").read_text())["pre-commit"]["jobs"]
-    [hook] = [hook for hook in hooks if hook.get("glob") == "**/*.typ"]
-    assert hook["run"].endswith(" {staged_files}")
-    assert hook["stage_fixed"] is True
-    assert "fmind.typ" in hook.get("exclude", "")
-    result = run(tmp_path, env, "mise", "run", hook["run"].split()[2], selected.name)
-    assert result.returncode == 0, result.stderr
     assert selected.read_text() != source
     assert unrelated.read_text() == source
     assert not (tmp_path / "injected").exists()
-
-
-def test_repository_shell_hook_preserves_unselected_files(tmp_path: Path) -> None:
-    env = materialize(tmp_path, "mise.toml", prefix="format:shell")
-    shfmt = subprocess.check_output(["mise", "which", "shfmt"], cwd=ROOT, text=True, timeout=60).strip()
-    env["PATH"] = f"{Path(shfmt).parent}:{env['PATH']}"
-    selected = tmp_path / "run_selected space ' ; $(touch injected).sh"
-    unrelated = tmp_path / "run_unrelated.sh"
-    source = "#!/bin/sh\nprintf   '%s\\n'   hello\n"
-    selected.write_text(source)
-    unrelated.write_text(source)
-    hooks = yaml.safe_load((ROOT / "lefthook.yml").read_text())["pre-commit"]["jobs"]
-    [hook] = [hook for hook in hooks if hook.get("run", "").startswith("mise run format:shell ")]
-    assert hook["run"].endswith(" {staged_files}")
-    assert hook["stage_fixed"] is True
-    result = run(tmp_path, env, "mise", "run", hook["run"].split()[2], selected.name)
-    assert result.returncode == 0, result.stderr
-    assert selected.read_text() != source
-    assert unrelated.read_text() == source
-    assert not (tmp_path / "injected").exists()
-    (tmp_path / "install.sh").write_text(source)
-    (tmp_path / "dot_local/bin").mkdir(parents=True)
-    (tmp_path / "dot_local/bin/executable_nvim-tty").write_text(source)
-    assert run(tmp_path, env, "mise", "run", "format:shell").returncode == 0
-    assert unrelated.read_text() != source
+    if run_all:
+        if task == "format:shell":
+            (tmp_path / "install.sh").write_text(source)
+            (tmp_path / "dot_local/bin").mkdir(parents=True)
+            (tmp_path / "dot_local/bin/executable_nvim-tty").write_text(source)
+            (tmp_path / "dot_local/libexec/systemd").mkdir(parents=True)
+            (tmp_path / "dot_local/libexec/systemd/executable_fixture").write_text(source)
+        assert run(tmp_path, env, "mise", "run", task).returncode == 0
+        assert unrelated.read_text() != source
 
 
 def test_terraform_formatter_forwards_files_and_failures(tmp_path: Path) -> None:

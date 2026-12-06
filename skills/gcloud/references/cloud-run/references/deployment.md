@@ -31,7 +31,7 @@
    trivy --config trivy.yaml image --skip-dirs '' --platform linux/amd64 --format cyclonedx --output tmp/sbom.cdx.json "$IMAGE"
    ```
 
-1. **Deploy privately**: pin [secret versions](https://docs.cloud.google.com/run/docs/configuring/services/secrets) (never `latest`; Cloud Run injects `PORT`):
+1. **Deploy privately**: pin [secret versions](https://docs.cloud.google.com/run/docs/configuring/services/secrets) (never `latest`). Cloud Run injects `PORT`:
 
    ```bash
    gcloud run deploy <slug> --project=<project> --image="$IMAGE" --region=<region> \
@@ -42,7 +42,7 @@
 
    Verify both privacy postconditions: run `python3 -I .github/scripts/verify-private.py "$RUNNER_TEMP" "$CLOUDRUN_SERVICE"` ([verify-private.py](../templates/verify-private.py)) to confirm `invoker-iam-disabled` is not `"true"` and reject `allUsers`/`allAuthenticatedUsers` in service and project IAM policies (including conditional/custom roles), then run `python3 -I .github/scripts/probe-candidate.py --check-unauth "$CANDIDATE_URL"` ([probe-candidate.py](../templates/probe-candidate.py)) to confirm unauthenticated `GET /health` returns `401`/`403` and authenticated `/health` and `/ready` return `200`.
 
-1. **Seed a runtime secret when authorized**: validate `API_KEY` in memory before piping to `gcloud`; pin the new version on next deploy.
+1. **Seed a runtime secret when authorized**: validate `API_KEY` in memory before piping to `gcloud`. Pin the new version on next deploy.
 
    ```bash
    (

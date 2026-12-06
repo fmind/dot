@@ -1,11 +1,11 @@
 ---
 name: trivy
-description: "Scan dependencies, IaC, images, and licenses; generate SBOMs."
+description: "Scan dependencies, IaC, images, and licenses, and generate SBOMs."
 ---
 
 # Trivy
 
-Scan non-`uv` dependencies, IaC, images, licenses, and SBOMs with committed [trivy.yaml](templates/trivy.yaml) (`exit-code: 1` required to block; omit `secret` from `scan.scanners` so [betterleaks](../betterleaks.md) stays sole secret scanner; pure-Python repos without containers or IaC rely on `uv audit` + [jactionlint](../../../github/references/jactionlint.md)). Check active scanners, severities, exclusions, and `ignore-unfixed` before claiming coverage (`uv.lock` and `aube-lock.yaml` carry no license metadata, so `license` evaluates container/OS and installed package metadata).
+Scan non-`uv` dependencies, IaC, images, licenses, and SBOMs with committed [trivy.yaml](templates/trivy.yaml). Set `exit-code: 1` to block, and omit `secret` from `scan.scanners` so [betterleaks](../betterleaks.md) stays sole secret scanner (pure-Python repos without containers or IaC rely on `uv audit` + [jactionlint](../../../github/references/jactionlint.md)). Check active scanners, severities, exclusions, and `ignore-unfixed` before claiming coverage (`uv.lock` and `aube-lock.yaml` carry no license metadata, so `license` evaluates container/OS and installed package metadata).
 
 ## Commands
 
@@ -30,15 +30,15 @@ run = "trivy --config trivy.yaml fs ."
 
 ## Triage
 
-1. **Ignore IDs, never severities**: document accepted risks in `.trivyignore` (with `#` reason) or path/expiry/license rules in `.trivyignore.yaml` (`--ignorefile`; [filtering](https://trivy.dev/docs/latest/configuration/filtering/)).
+1. **Ignore IDs, never severities**: document accepted risks in `.trivyignore` (with `#` reason) or path/expiry/license rules in `.trivyignore.yaml` (`--ignorefile`, see [filtering](https://trivy.dev/docs/latest/configuration/filtering/)).
 1. **Route secrets to [betterleaks](../betterleaks.md)** for verification and authorized rotation.
 
 ## Gotchas
 
-- **Isolate repo Trivy config and logs**: pass `--config trivy.yaml` explicitly (`--config` > `TRIVY_CONFIG` > `./trivy.yaml`), and set `TRIVY_CONFIG = "trivy.yaml"` (or `false`) and `TRIVY_NO_PROGRESS = "true"` in project `mise.toml` `[env]` so local runs match CI; avoid setting global `TRIVY_CONFIG` in workstation env (prefer global `TRIVY_DISABLE_TELEMETRY=true` and `TRIVY_SKIP_VERSION_CHECK=true` so ad-hoc `trivy image` runs never silently inherit repo `skip-dirs`). Scan untrusted repos from outside with independent `--config`, `--ignorefile ''`, and `--skip-dirs ''`.
+- **Isolate repo Trivy config and logs**: pass `--config trivy.yaml` explicitly (`--config` > `TRIVY_CONFIG` > `./trivy.yaml`), and set `TRIVY_CONFIG = "trivy.yaml"` (or `false`) and `TRIVY_NO_PROGRESS = "true"` in project `mise.toml` `[env]` so local runs match CI. Avoid setting global `TRIVY_CONFIG` in workstation env (prefer global `TRIVY_DISABLE_TELEMETRY=true` and `TRIVY_SKIP_VERSION_CHECK=true` so ad-hoc `trivy image` runs never silently inherit repo `skip-dirs`). Scan untrusted repos from outside with independent `--config`, `--ignorefile ''`, and `--skip-dirs ''`.
 - **Disable telemetry in `trivy.yaml`**: set `scan.disable-telemetry: true` and `scan.skip-version-check: true` (`--debug` verifies).
 - **Pass `--skip-dirs ''` on images and untrusted skills** so repo `**/.venv` or `**/node_modules` exclusions do not hide `/app/.venv` packages or bundled files, and scan immutable `@<digest>` refs rather than mutable tags.
-- **Keep license gates honest**: `severity: [HIGH, CRITICAL]` skips `MEDIUM`/`UNKNOWN` license hits (such as `LGPL`, `MPL`, `CC-BY-NC`, or custom EULAs); pass `--scanners license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` during release or dependency audits and resolve hits against project distribution policy instead of blanket ignores.
+- **Keep license gates honest**: `severity: [HIGH, CRITICAL]` skips `MEDIUM`/`UNKNOWN` license hits (such as `LGPL`, `MPL`, `CC-BY-NC`, or custom EULAs). Pass `--scanners license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` during release or dependency audits and resolve hits against project distribution policy instead of blanket ignores.
 - **Map `aube-lock.yaml`**: Trivy reads `uv.lock` natively but needs `pnpm:aube-lock\.yaml` in `scan.file-patterns`.
 - **Air-gapped runs**: pre-cache DBs/checks and pass `--skip-db-update`, `--skip-java-db-update`, `--skip-check-update`, and `--offline-scan` ([air-gap docs](https://trivy.dev/docs/latest/advanced/air-gap/)), reporting DB age and gaps.
 

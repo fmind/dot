@@ -24,7 +24,7 @@ Bounded read-only HTTP probing with `xh` and repeatable smoke checks with `hurl`
    xh --ignore-stdin --ignore-netrc --check-status --timeout 10 --print=hb GET https://example.com/api Range:bytes=0-65535 | head -c 65536
    ```
 
-1. **Assert repeatable smoke checks with hurl**: run plain-text Hurl suites for deployment health, header, and JSONPath gates instead of brittle shell pipelines (`hurl` is project-specific—pin via `mise use --pin hurl` in repos with committed `.hurl` suites; use `xh` for ad-hoc probes outside a `hurl`-pinned repo since global `mise` runs locked), and gate persisted files with `hurlfmt --check <suite.hurl>` (`hurlfmt --in-place` when editing):
+1. **Assert repeatable smoke checks with hurl**: run plain-text Hurl suites for deployment health, header, and JSONPath gates instead of brittle shell pipelines (`hurl` is project-specific, so pin via `mise use --pin hurl` in repos with committed `.hurl` suites, and use `xh` for ad-hoc probes outside a `hurl`-pinned repo since global `mise` runs locked), and gate persisted files with `hurlfmt --check <suite.hurl>` (`hurlfmt --in-place` when editing):
 
    ```bash
    printf 'GET https://example.com/health\nHTTP 200\n[Asserts]\njsonpath "$.status" == "ok"\n' | hurl --test --max-time 10
@@ -40,7 +40,7 @@ Bounded read-only HTTP probing with `xh` and repeatable smoke checks with `hurl`
 
 ## Gotchas
 
-- **Wrap multi-hop deadlines externally**: `xh` 0.26.3's `--timeout` bounds one request including body reads, not full redirect/retry chains; pass `--max-time` (and `--location-trusted` never) on `hurl`.
+- **Wrap multi-hop deadlines externally**: `xh` 0.26.3's `--timeout` bounds one request including body reads, not full redirect/retry chains. Pass `--max-time` (and never `--location-trusted`) on `hurl`.
 - **Skip `--session`**: persists cookies and auth headers (`--session-read-only` only on approved synthetic fixtures).
 
 ## Documentation

@@ -5,13 +5,14 @@
 ## Principles
 
 - **Small, typed core**: Keep modules cohesive, strictly typed, and light on dependencies; add domain boundaries here as the project grows.
-- **Deterministic offline tests**: Cover normal, boundary, and failure paths with isolated offline tests; keep docs and public behavior in sync.
+- **Honest, deterministic offline tests**: Prove red -> green on behavior changes. Cover public contracts, boundaries, and failure paths with real collaborators and literal expectations; never weaken or skip existing assertions, and keep docs in sync.
 - **Single source of truth**: Keep pins, checks, and build settings in `pyproject.toml` and `mise.toml` rather than duplicating versions or rules in prose.
 
 ## Commands
 
 - **Install**: `mise run install`
 - **Focused test**: `uv run --locked pytest -q tests/<file>.py`
+- **PR test audit**: `mise run check:test-diff`
 - **Format**: `mise run format`
 - **Full gate**: `mise run all` (checks, tests, build; list all via `mise tasks`).
 

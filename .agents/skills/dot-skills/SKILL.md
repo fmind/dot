@@ -17,7 +17,7 @@ Maintain first-party skills and chezmoi links. [skillify](../../../skills/skilli
 ## Workflow
 
 1. **Choose the owner**: inspect `git diff` / `git diff --cached`, check neighboring descriptions, and apply the [admission rule](../../../skills/skillify/references/package-rules.md#categories-and-scope) (`skills/` for reusable skills, `.agents/skills/` for repo-only procedures).
-1. **Register within budget**: per scope, `AGENTS.md` + skill discovery must stay below 5,000 estimated tokens and `supagents` discovery below 2,000 ([context budgets](../../../skills/dot-cli/references/context.md)), enforced by `mise run check:skills`. Check `dot context --source . --project .` first; if global headroom is under ~60 tokens, merge or retire an entry in the same change. Every global skill requires `dot_agents/skills/symlink_<name>.tmpl` containing `{{ .chezmoi.sourceDir }}/skills/<name>`.
+1. **Register within budget**: per scope, `AGENTS.md` + skill discovery must stay below 5,000 estimated tokens and `supagents` discovery below 2,000 ([context budgets](../../../skills/dot-cli/references/context.md)), enforced by `mise run check:skills`. Check `dot context --source . --project .` first. If global headroom is under ~60 tokens, merge or retire an entry in the same change. Every global skill requires `dot_agents/skills/symlink_<name>.tmpl` containing `{{ .chezmoi.sourceDir }}/skills/<name>`.
 1. **Wire resources**: set `metadata.kind` (`connector`, `task`, or `collection`), keep one procedure in `SKILL.md` with optional modes at `references/<name>.md` or `references/<name>/GUIDE.md`, never nest `SKILL.md`, and run `mise run format:skills` to sync routing indexes. Sync `AGENTS.md` when ownership shifts (`README.md` stays user-facing).
 1. **Validate locally**: run `mise run check:skills` and edited-file formatters (isolate via [git-worktree](../../../skills/git-delivery/references/git-worktree/GUIDE.md) when unrelated edits exist), and add `uv run --locked --project dot pytest -c dot/pyproject.toml -q tests/workstation/test_skill_install_links.py` for link changes.
 1. **Check live links & installed context**: run `lychee --no-progress --include-fragments=full <edited-files>` online whenever adding or changing external `https://` URLs. Run `dot context --check` (without `--source`) to verify third-party installs, or add `--details` / `--json` to inspect scope totals, source paths, and coverage.
@@ -26,12 +26,12 @@ Maintain first-party skills and chezmoi links. [skillify](../../../skills/skilli
 ## Rename or remove
 
 1. **Update atomically**: `rg` the old name/path across `skills/`, `.agents/skills/`, docs, host configs, `dot/`, and `tests/`. Update directory, frontmatter `name`, `metadata.source`, `metadata.updated`, inbound links, and `dot_agents/skills/symlink_*.tmpl` together while keeping historical logs intact.
-1. **Retire deployed links**: add retired `.agents/skills/<name>` entries to `.chezmoiremove` per [chezmoi](../chezmoi/SKILL.md); use [installed-link recovery](references/installed-links.md) for manual cleanup or checkout relocation.
+1. **Retire deployed links**: add retired `.agents/skills/<name>` entries to `.chezmoiremove` per [chezmoi](../chezmoi/SKILL.md). Use [installed-link recovery](references/installed-links.md) for manual cleanup or checkout relocation.
 
 ## Boundaries
 
-- **Keep `~/.agents/skills/` a real shared directory**: never `exact_` or a whole-catalog symlink; third-party packages coexist there, and apply refuses collisions instead of overwriting.
-- **Know check scope**: `mise run check:skills` validates both catalogs offline; `check:skills:publish` (`gh skill publish --dry-run skills`, included in `mise run check`) checks only `skills/`; standalone export requires the portability check.
+- **Keep `~/.agents/skills/` a real shared directory**: never use `exact_` or a whole-catalog symlink. Third-party packages coexist there, and apply refuses collisions instead of overwriting.
+- **Know check scope**: `mise run check:skills` validates both catalogs offline, while `check:skills:publish` (`gh skill publish --dry-run skills`, included in `mise run check`) checks only `skills/`. Standalone export requires the portability check.
 
 ## Documentation
 

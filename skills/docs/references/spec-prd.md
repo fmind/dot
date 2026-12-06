@@ -25,7 +25,7 @@ Add these sections only for new products, cross-team initiatives, or when formal
 
 ## Handoff & Review
 
-- **Handoff**: route architecture boundaries, scale envelopes, and rollback plans to [adr-rfc](adr-rfc.md); track scoped slices and prerequisites in [github/issues](../../github/references/issues/GUIDE.md); route commercial pricing/WBS to [proposal](../../proposal/SKILL.md).
+- **Handoff**: route architecture boundaries, scale envelopes, and rollback plans to [adr-rfc](adr-rfc.md). Track scoped slices and prerequisites in [github/issues](../../github/references/issues/GUIDE.md), and route commercial pricing/WBS to [proposal](../../proposal/SKILL.md).
 - **Verify before build**: check non-goals, testable acceptance criteria, and risk-gated review per [subagent](../../subagent/SKILL.md) on substantive PRDs.
 
 ## Documentation

@@ -1,6 +1,6 @@
 ---
 name: <name>
-description: "<The work the skill performs, with its distinctive tools and triggers; at most 180 characters.>"
+description: "<The work the skill performs, with its distinctive tools and triggers (at most 180 characters).>"
 license: MIT
 metadata:
   kind: task

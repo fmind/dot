@@ -9,7 +9,7 @@ Format JSON, Markdown, TOML, and YAML with `dprint` (Python formatting and linti
 
 ## Configuration
 
-Commit a version-pinned `dprint.json` (or `.config/dprint.json`, 0.64+) at the repo root; never rely on global fallback config in gates, which can prompt before `fmt`.
+Commit a version-pinned `dprint.json` (or `.config/dprint.json`, 0.64+) at the repo root. Never rely on global fallback config in gates, which can prompt before `fmt`.
 
 1. **Copy (default)**: copy [dprint.json](../templates/dprint.json) (or `fmind/dot`'s root `dprint.json`), prune unused excludes, and bump plugins per repo.
 1. **Extends**: reference a local path or commit-pinned URL (`"https://raw.githubusercontent.com/fmind/dot/<commit>/dprint.json"`) in `"extends"` and override locally.
@@ -30,8 +30,8 @@ run = "dprint check"
 
 ## Gotchas
 
-- **Pin `npm:` plugin checksums**: prefer `npm:@dprint/markdown@<version>@<sha256>` over unhashed specifiers or `.wasm` URLs; preview updates with `dprint config update --dry-run` and apply via [upgrade-tools](upgrade-tools/GUIDE.md).
-- **Set `markdown.textWrap: "never"` with `@dprint/markdown`**: preserves scannable bullet/paragraph lines and HTML blocks without mid-sentence line splits; fenced JSON/TOML/YAML blocks only format when those plugins are also configured. On Zensical / Python-Markdown sites using nested lists inside admonitions or tabs, also set `"list.indentKind": "pythonMarkdown"` (and `"hardBreakKind": "doubleSpace"` when preserving trailing-space breaks) so 4-space indentation stays intact.
+- **Pin `npm:` plugin checksums**: prefer `npm:@dprint/markdown@<version>@<sha256>` over unhashed specifiers or `.wasm` URLs. Preview updates with `dprint config update --dry-run` and apply via [upgrade-tools](upgrade-tools/GUIDE.md).
+- **Set `markdown.textWrap: "never"` with `@dprint/markdown`**: preserves scannable bullet/paragraph lines and HTML blocks without mid-sentence line splits. Fenced JSON/TOML/YAML blocks only format when those plugins are also configured. On Zensical / Python-Markdown sites using nested lists inside admonitions or tabs, also set `"list.indentKind": "pythonMarkdown"` (and `"hardBreakKind": "doubleSpace"` when preserving trailing-space breaks) so 4-space indentation stays intact.
 - **Keep repo excludes explicit**: list generated locks (`**/*-lock.json`) and dynamic template files in `excludes`, and pass `--allow-no-files` for `{staged_files}` hook invocations (`dprint check` verifies the full tree).
 
 ## Documentation

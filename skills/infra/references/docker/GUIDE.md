@@ -1,18 +1,18 @@
 ---
 name: docker
-description: "Run Docker, Compose, and Colima runtimes; sign and clean up container artifacts."
+description: "Run Docker, Compose, and Colima runtimes. Sign and clean up container artifacts."
 ---
 
 # Docker and Container Runtime Management
 
-Manage local containers and Compose stacks with `docker` and `docker compose`. [containerize](../containerize/GUIDE.md) builds and signs Python images; [trivy](../../../code-security/references/trivy/GUIDE.md) scans them.
+Manage local containers and Compose stacks with `docker` and `docker compose`. [containerize](../containerize/GUIDE.md) builds and signs Python images, and [trivy](../../../code-security/references/trivy/GUIDE.md) scans them.
 
 Never auto-start a daemon or VM, mutate the default context, or touch existing containers/volumes without scope: inspect `docker context ls`, pass `docker --context <context>` explicitly, and confirm authority before running untrusted images or consequential workloads.
 
 ## Runtime Selection
 
 - **Linux**: host-installed Docker-compatible engine and Compose (outside user-space `mise`).
-- **macOS**: Colima instead of Docker Desktop (`colima`, `lima`, `docker-cli`, `docker-compose`, `docker-buildx` in global macOS `mise`); see [colima](references/colima.md).
+- **macOS**: Colima instead of Docker Desktop (`colima`, `lima`, `docker-cli`, `docker-compose`, `docker-buildx` in global macOS `mise`). See [colima](references/colima.md).
 
 ## Workflow
 
@@ -36,7 +36,7 @@ Never auto-start a daemon or VM, mutate the default context, or touch existing c
 
 ## Gotchas
 
-- **Distro Buildx lags upstream**: Debian ships Buildx 0.13; check `docker buildx version` before passing newer flags like `--check`.
+- **Distro Buildx lags upstream**: Debian ships Buildx 0.13. Check `docker buildx version` before passing newer flags like `--check`.
 - **Exit 137 != guaranteed OOM**: inspect `.State.OOMKilled` and container/Colima VM memory limits before assuming OOM.
 
 ## References

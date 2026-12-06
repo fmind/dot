@@ -5,9 +5,9 @@ description: "Structured headless agy review with JSON schema and fail-closed ex
 
 # Structured Headless Reviews
 
-Run from the target repository; [review.schema.json](references/review.schema.json) mirrors `_reviewer.md`'s Output Contract (`verdict`, `summary`, `P0`–`P2` `findings`, `deletions`, `unverified`). Host tool allowlists and permission boundaries live in [cross-harness-agents](../cross-harness-agents.md#permission-limits).
+Run from the target repository. [review.schema.json](references/review.schema.json) mirrors `_reviewer.md`'s Output Contract (`verdict`, `summary`, `P0`–`P2` `findings`, `deletions`, `unverified`). Host tool allowlists and permission boundaries live in [cross-harness-agents](../cross-harness-agents.md#permission-limits).
 
-- **Preflight shadowing check**: run `dot context --check` against the repository root and walk every directory from `$PWD` up to the git root refusing `.agents/agents`, `.agents/agents.json`, `.github/agents`, or `.pi/agents` (including symlinks; project profiles silently shadow global roles).
+- **Preflight shadowing check**: run `dot context --check` against the repository root and walk every directory from `$PWD` up to the git root refusing `.agents/agents`, `.agents/agents.json`, `.github/agents`, or `.pi/agents` (including symlinks), because project profiles silently shadow global roles.
 - **Capture frozen evidence**: run deterministic gates first and write diffs, a bounded file-tree manifest (`git ls-files` or `find`), `--help`, gate logs, and PNG/DOM renders to a temp dir exposed read-only via `--add-dir`. Pre-supplying repo paths prevents `read_file`-only `agy` reviewers from burning extra turns guessing files on multi-file reviews. Pass **absolute file paths** in `-p` because clean-context `agy` reviewers strip CWD and fail closed (`BLOCK`) on unreadable primary targets:
 
 ```bash
@@ -38,7 +38,7 @@ agy --agent fmind-review-code --model gemini-4-hydrogen-medium --print-timeout 2
 jq -e '.status == "SUCCESS" and (.finished_reason // null) == null and (.structured_output.verdict | IN("PASS", "REVISE", "BLOCK"))' "$agy_review" >/dev/null
 ```
 
-- **Isolated `fmind-review-factcheck` recipe**: on secret-bearing repos, copy only sanitized extracts into a canonical `/var/tmp` sandbox, merge existing `~/.gemini/antigravity-cli/settings.json` `.permissions.deny` rules via `jq` with loopback + cloud-metadata `read_url`/`execute_url` denies (preventing `--settings` array replacement from dropping `$HOME` secret denies), and assert the fail-closed JSON verdict on separate statements under `set -eu`:
+- **Isolated `fmind-review-factcheck` recipe**: on secret-bearing repos, copy only sanitized extracts into a canonical `/var/tmp` sandbox, merge existing `~/.gemini/antigravity-cli/settings.json` `.permissions.deny` rules via `jq` with loopback + cloud-metadata `read_url`/`execute_url` denies (preventing `--settings` array replacement from dropping user-local denies), and assert the fail-closed JSON verdict on separate statements under `set -eu`:
 
 ```bash
 set -eu
@@ -60,5 +60,5 @@ jq -e '.status == "SUCCESS" and (.finished_reason // null) == null and (.structu
 ```
 
 - **Model & effort flags**: top-level `agy --agent` ignores custom frontmatter `model:`, so pass `--model gemini-4-hydrogen --effort medium` (or `--model gemini-4-hydrogen-medium`, never both an effort-suffixed `--model` and `--effort`).
-- **Fail-closed schema & exit checks**: require exit `0`, `status == "SUCCESS"`, absent `finished_reason` (`print_timeout`/`interrupted`/`error`), and object `structured_output`. Always prefer `--json-schema` over plain JSON text: `agy` can duplicate plain `response` text around `{}` when `finish` fires, and `denied_actions` stays `null` even when `permissions.deny` blocks a read (rely on `_reviewer.md`'s fail-closed `BLOCK` on unreadable targets). `--print-timeout` and model/agent errors exit `3`; bad `--json-schema`, unknown `--model`, or unknown `--agent` exits `1`.
-- **Timeouts & streaming**: always pass `--print-timeout` (default `0s` waits unboundedly; large repo reviews take ~15m). For multi-turn pipes, pair `--input-format stream-json --output-format stream-json` without `-p` (`--json-schema` persists across resumed `--conversation` turns). Keep output files distinct, retain stderr, and track `usage` separately ([headless docs](https://antigravity.google/docs/cli/headless/), `agy changelog`).
+- **Fail-closed schema & exit checks**: require exit `0`, `status == "SUCCESS"`, absent `finished_reason` (`print_timeout`/`interrupted`/`error`), and object `structured_output`. Always prefer `--json-schema` over plain JSON text: `agy` can duplicate plain `response` text around `{}` when `finish` fires, and `denied_actions` stays `null` even when `permissions.deny` blocks a read (rely on `_reviewer.md`'s fail-closed `BLOCK` on unreadable targets). `--print-timeout` and model/agent errors exit `3`, while bad `--json-schema`, unknown `--model`, or unknown `--agent` exits `1`.
+- **Timeouts & streaming**: always pass `--print-timeout` (the default `0s` waits unboundedly, and large repo reviews take ~15m). For multi-turn pipes, pair `--input-format stream-json --output-format stream-json` without `-p` (`--json-schema` persists across resumed `--conversation` turns). Keep output files distinct, retain stderr, and track `usage` separately ([headless docs](https://antigravity.google/docs/cli/headless/), `agy changelog`).

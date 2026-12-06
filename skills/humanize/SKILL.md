@@ -7,43 +7,47 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/humanize
   created: "2026-08-20"
-  updated: "2026-12-04"
+  updated: "2026-12-06"
 ---
 
 # Humanize
 
-Human-facing voice and restraint. **Default reader:** a busy colleague or leader wanting impact, trade-offs, and next steps in plain prose. **Simple by default; depth is opt-in.** Treat rules and [examples](references/examples.md) as guidance, not rigid templates.
+Human-facing voice, clarity, and restraint across every format (chat, email, PRs, notes, briefs, docs, proposals, slides, sheets, and public posts).
 
-## Align First & Offer Variants
+**Simple by default. Depth is opt-in.** Treat these rules and [examples](references/examples.md) as principles, never rigid templates.
 
-Default new docs to **Working Draft** unless formal delivery is requested. Before any Doc, Sheet, or Deck, share a 10-line outline (mode, structure, cap, exclusions) and confirm reader, decision, verified facts vs estimates, and register (`tu`/`vous` in FR). If framing is open, offer 3+ slice variants via [calibrate](../calibrate/SKILL.md).
+## Core Principles
 
-## Core Rules
+1. **Start from the reader, not your trail**: Match the room language and register (`tu` or `vous` in French). Open with the impact and ask that matter to the reader, using a human name (`Log4Shell`) before raw IDs or mechanics. Use a concept-first story arc when teaching an unfamiliar idea or pitching adoption.
+1. **Synthesize insight and cut the noise**: Never narrate your investigation step by step. Turn raw findings, logs, and work into what they mean, what changes, and what to do next. Keep 2 to 3 key points and drop or demote everything else.
+1. **Write in a calm, human voice**: Use plain words, concrete actors, active verbs, and non-defensive framing. Vary sentence rhythm, match structure to message weight (skip bullets on a simple thought), own uncertainty cleanly, and answer every question asked. Avoid emojis, em dashes, middot strips, AI clichés, fake warmth, and prompt or tool leaks ([leaks and clichés](references/examples.md#out-of-place-and-prompt-leak-examples-all-surfaces)). When simplifying an existing draft, preserve the author's voice, intent, and verified facts.
+1. **Prove claims and protect audience boundaries**: Anchor numbers to real baselines and never invent metrics, dates, or unapproved commitments. Use explicit placeholders (`[TARGET]`, `[DATE - TBC]`, `[$ TBC]`) in drafts, or honest contrasts and pilot plans when hard numbers do not exist. Pair risks with safeguards, name blind spots openly, and strip internal names or private context before external surfaces.
+1. **Layer depth progressively**: Keep the main message free of internal plumbing, raw telemetry, and prose backticks (reserve monospace for literal commands, flags, or paths in technical docs). Put supporting detail in the right secondary layer for the channel: a thread reply, a linked doc, an annex, or a bottom **Technical details** table only when multi-field scanning helps.
+1. **Keep layout airy and scannable**: Use short, natural titles, 1 to 2 sentence paragraphs with blank lines, and bold scan leads. Prefer clean tables over cramped card walls, use restrained brand accents (`~/.agents/DESIGN.md`), and never compress clarity into shorthand just to fit one page.
+1. **Link real sources by human name**: Link products, repos, code, docs, and advisories on first mention using readable names instead of bare `path:line`, raw URLs, `"here"`, or guessed URLs. Place source lists where the medium expects them (closing section, `Sources` tab, or slide speaker notes).
 
-1. **Match language and lead with impact**: match the room language (`tu`/`vous` in FR). Open with business impact ("so what") and a human name (`(Log4Shell)`) before raw IDs or mechanics; explain new concepts first and pair risks with safeguards.
-1. **Select, prove, and challenge**: strip internal plumbing, telemetry, version matrices, and hardware flags for leaders. Pick 2 to 3 points and 1 to 3 verified numbers with bold leads; never invent metrics or dates (use `[TARGET]`, `[DATE - TBC]`, `[$ TBC]` in drafts). Surface trade-offs and blind spots.
-1. **Keep pages airy and clear**: short natural titles; never compress to shorthand to force 1 page. Keep paragraphs to 1 to 2 sentences (`<= 45`w, sentences `<= 30`w) with blank lines, card sentence breaks, tables at `5+` items, and 1 to 2 `~/.agents/DESIGN.md` accents. Avoid prose walls, `<= 9pt` cards, emojis, em dashes, middot strips, AI clichés, fake warmth, and prompt/tool/variant leaks ([leaks](references/examples.md#out-of-place-and-prompt-leak-examples-all-surfaces)).
-1. **Separate technical detail selectively**: omit inline backticks in stakeholder prose (monospace only for literal commands, flags, or paths in tech docs). Use a bottom **Technical details** table only when multi-field scanning helps (skip on exec emails, forced README tables, short reminders).
-1. **Link real sources**: place `Sources` by medium (`Sources` tab on Docs/Sheets, closing section on briefs, speaker notes on slides). Link products, repos, consoles, and advisories on first mention by name (no bare URLs, `"here"`, or guessed URLs).
-
-## Channel Examples & Primitives
+## Channel Packs & Templates
 
 Load only the active pack ([examples](references/examples.md), [primitives](references/primitives.md), [report.md](templates/report.md), [report.html](templates/report.html)):
 
-- **Chat & email**: [messages](references/examples/messages.md) (EN/FR Chat `~50-80`w + thread; Email `~120-160`w, polite FR, selective `<hr>`).
-- **Pushback & PRs**: [collaboration](references/examples/collaboration.md) (`"Let's not..."` pushback, question-led PR reviews, zero `Nit:`).
-- **Docs & READMEs**: [docs](references/examples/docs.md) (titled 2-para summary, impact first, card breaks, Quickstart-first READMEs).
-- **Slides & drafts**: [slides](references/examples/slides.md) (`~35-75`w live, `~50-95`w async; concept-first; [draft](../draft/SKILL.md) before [write](../write/SKILL.md)).
-- **Sheets**: [sheets](references/examples/sheets.md) (1-page `Overview`, 3 KPI cards, single-hue scales, `$`/`€`, Tables, `Sources` tab).
+- **Chat, email & public posts**: [messages](references/examples/messages.md) (natural EN/FR Chat pings and updates, executive alerts, polite client emails, status updates, public posts).
+- **Teammates & PRs**: [collaboration](references/examples/collaboration.md) (investigation takeaways, peer trade-off asks, shared pushback, humble PR reviews, PR descriptions).
+- **Docs & READMEs**: [docs](references/examples/docs.md) (executive briefs, lightweight ADRs, concrete Quickstart-first READMEs).
+- **Slides & drafts**: [slides](references/examples/slides.md) (concept-first story arcs, honest contrast cards, speaker-note sources, [draft](../draft/SKILL.md) before [write](../write/SKILL.md)).
+- **Sheets**: [sheets](references/examples/sheets.md) (executive-to-raw workbook hierarchy, visual cues, and `Sources` tab).
 
-State cuts outside tight rewrites. Never cross-apply channel patterns (`<hr>` tables on exec emails/reminders, Exec Summaries on story decks, or Page 1 synthetic disclaimer boxes).
+Never copy one channel's habits onto another (such as technical tables on executive emails, Executive Summaries on story decks, or Page 1 synthetic disclaimer boxes). When trimming a draft, tell the user what you cut in chat, never inside the deliverable.
+
+## Align First & Offer Variants
+
+- **Every message**: Resolve the reader, the single takeaway or decision, and what to leave out silently when clear; ask first only when ambiguous. When tightening an existing draft, keep the author's meaning intact and report substantive cuts in chat.
+- **Big deliverables (Docs, Sheets, Decks, Proposals)**: Default new docs to **Working Draft** unless formal delivery is requested. Share a short outline first (mode, structure, scope, exclusions) and confirm reader, decision, verified facts vs. estimates, and register. When framing is open, offer 3+ slice variants via [calibrate](../calibrate/SKILL.md).
 
 ## Pre-Send Gate
 
-Apply to long-form, public, or high-stakes work; skip on short 1:1 replies unless asked.
-
-1. **Lint (mechanical only)**: `vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>` (omit `--config` when repo `.vale.ini` loads `Fmind`; stdin `--ext=.html`/`.md` inside `.agents/`).
-1. **Review and public pre-flight**: run `fmind-review-human` (+ `fmind-review-visuals` on renders per [subagent](../subagent/SKILL.md)) and inspect exported PNGs/PDFs. Before any irreversible public post (social, newsletter, public issue), verify exact `@handles`/tags, co-author/partner credits, and rendered link/media preview, and confirm final payload sign-off.
+- **Everyday 10-second check (all messages)**: Can the reader grasp the verdict and ask in 10 seconds? Do they have enough context to understand this cold? Did I cut or layer out my investigation trail? Does it sound like a calm peer rather than a formatted report?
+- **Mechanical lint (long-form, public, or high-stakes work)**: Run `vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>` (omit `--config` when repo `.vale.ini` loads `Fmind`). Skip Vale and subagents on short 1:1 replies unless asked.
+- **Editorial review and public pre-flight**: Run `fmind-review-human` (plus `fmind-review-visuals` on rendered assets per [subagent](../subagent/SKILL.md)) and inspect exported PNGs or PDFs directly. Before any irreversible public post (social, newsletter, public issue), verify exact `@handles` and tags, co-author or partner credits, and rendered link or media previews, and confirm final sign-off.
 
 ## Documentation
 

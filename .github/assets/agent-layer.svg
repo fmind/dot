@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="350" viewBox="0 0 960 350" role="img" aria-labelledby="title desc">
 <title id="title">One agent layer for Antigravity, Copilot, and Pi</title>
-<desc id="desc">The repository is written once: dot_agents/AGENTS.md is the persona every harness loads, skills/ is one shared skill catalog and dot_agents/supagents/ holds read-only reviewer roles compiled via supagents, and private_dot_gemini/, private_dot_copilot/, and private_dot_pi/ hold per-host settings, extensions, and compiled agents. chezmoi deploys the persona to ~/.agents/AGENTS.md, deploys skills to ~/.agents/skills/ and supagent sources to ~/.agents/supagents/, merges host settings in place, and deploys compiled agents. Antigravity, GitHub Copilot, and Pi share them, and dot context enforces the 5,000-token context and 2,000-token subagent per-scope discovery budgets.</desc>
+<desc id="desc">The repository is written once: dot_agents/AGENTS.md is the persona every harness loads, skills/ is one shared skill catalog and dot_agents/supagents/ holds read-only reviewer roles compiled via supagents, and configs/ plus private_dot_gemini/, private_dot_copilot/, and private_dot_pi/ hold declarative host settings, hooks, and guards. chezmoi deploys the persona to ~/.agents/AGENTS.md, deploys skills to ~/.agents/skills/ and supagent sources to ~/.agents/supagents/, syncs host settings in place via dot sync, and compiles reviewer agents on apply. Antigravity, GitHub Copilot, and Pi share them, and dot context enforces the 5,000-token context and 2,000-token subagent per-scope discovery budgets.</desc>
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="arrowhead" d="M0 0 L10 5 L0 10 Z"/></marker>
 <style>
@@ -25,7 +25,7 @@ text { font-family: "Google Sans", "Google Sans Text", Roboto, "Segoe UI", Helve
 <g text-anchor="middle">
 <rect class="tile" x="32" y="64" width="364" height="60" rx="10"/><text class="code tile-title" x="214" y="89">dot_agents/AGENTS.md</text><text class="muted" x="214" y="109">one persona every harness loads</text>
 <rect class="tile" x="32" y="144" width="364" height="60" rx="10"/><text class="code tile-title" x="214" y="169">skills/ · dot_agents/supagents/</text><text class="muted" x="214" y="189">shared skill catalog and reviewer roles</text>
-<rect class="tile" x="32" y="224" width="364" height="60" rx="10"/><text class="code tile-title" x="214" y="249">private_dot_{gemini,copilot,pi}/</text><text class="muted" x="214" y="269">per-host settings, extensions, and agents</text>
+<rect class="tile" x="32" y="224" width="364" height="60" rx="10"/><text class="code tile-title" x="214" y="249">configs/ · private_dot_{gemini,copilot,pi}/</text><text class="muted" x="214" y="269">declarative host settings, hooks, and guards</text>
 </g>
 
 <!-- Deployment -->
@@ -33,7 +33,7 @@ text { font-family: "Google Sans", "Google Sans Text", Roboto, "Segoe UI", Helve
 <g text-anchor="middle">
 <line class="flow" x1="400" y1="94" x2="596" y2="94" marker-end="url(#arrow)"/><text class="code muted" x="498" y="84">~/.agents/AGENTS.md</text>
 <line class="flow" x1="400" y1="174" x2="596" y2="174" marker-end="url(#arrow)"/><text class="code muted" x="498" y="164">~/.agents/skills/</text><text class="code muted" x="498" y="193">~/.agents/supagents/</text>
-<line class="flow" x1="400" y1="254" x2="596" y2="254" marker-end="url(#arrow)"/><text class="muted" x="498" y="244">settings merged</text><text class="muted" x="498" y="273">agents deployed</text>
+<line class="flow" x1="400" y1="254" x2="596" y2="254" marker-end="url(#arrow)"/><text class="muted" x="498" y="244">settings synced</text><text class="muted" x="498" y="273">agents compiled</text>
 </g>
 
 <!-- Harnesses -->

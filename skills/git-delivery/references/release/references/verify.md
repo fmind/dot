@@ -10,7 +10,7 @@ Read-only post-publication audit via [github](../../../../github/SKILL.md) (neve
    release_sha=$(git rev-parse HEAD)
    ```
 
-1. **Check the peeled remote tag** (`refs/tags/$tag^{}` must match `release_sha`; the unpeeled line is the tag object):
+1. **Check the peeled remote tag** (`refs/tags/$tag^{}` must match `release_sha`, while the unpeeled line is the tag object):
 
    ```bash
    git ls-remote --exit-code --tags origin "refs/tags/$tag" "refs/tags/$tag^{}"

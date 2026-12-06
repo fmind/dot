@@ -3,25 +3,16 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
-from repo_helpers import ROOT
+from repo_helpers import ROOT, run_script
 
 SCRIPT = ROOT / "skills/proposal/scripts/check_estimate.py"
 
 
-def _run(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), *args],
-        input=stdin,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+def _run(*args: str, stdin: str | None = None):
+    return run_script(SCRIPT, *args, input_text=stdin)
 
 
 def _valid_spec() -> dict[str, Any]:
