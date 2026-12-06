@@ -145,7 +145,7 @@ wheels = [
 
 [[package]]
 name = "fmind-dot"
-version = "18.8.1"
+version = "18.9.0"
 source = { editable = "." }
 dependencies = [
     { name = "pyyaml" },

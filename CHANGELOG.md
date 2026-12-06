@@ -2,6 +2,55 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.9.0] - 2026-12-06
+
+### Features
+
+- _(harnesses)_ Configure Pi power stack, fmind theme, statusline, and Copilot autopilot
+- _(pi)_ Add web_fetch tool and pin earendil-works/pi-voice
+- _(fish)_ Source ~/.public.fish before ~/.private.fish
+- _(harnesses)_ Refine Pi extensions, Fish aliases, and CLI settings
+- _(dot)_ Parallelize audits, refine Fish/systemd launchers, and harden privacy checks
+- _(harnesses)_ Harden Pi extensions and update Copilot and Antigravity profiles
+- _(dot)_ Add with-secret --check mode to verify secrets without reading values
+- _(harnesses)_ Fix Pi extensions, add biome/tsc gates, Antigravity guard, and Fish helpers
+- _(dot)_ Add declarative dot sync, harden CLI/tasks, and retire decision
+- _(harnesses)_ Harden guard, compile supagents on apply, and simplify workstation configs
+
+### Bug Fixes
+
+- _(hooks)_ Run pre-push tests after static checks to avoid CPU starvation
+- _(with-secret)_ Return boolean source check to satisfy CodeQL clear-text alert #5
+- _(security)_ Harden guards, trim Pi extensions, fold decision
+
+### Refactor
+
+- _(vale,humanize)_ Keep mechanical Vale rules and add working-draft outline gate
+- _(skills)_ Consolidate infra, openspec, and decision skills and sync persona
+- _(harnesses)_ Extract Pi web-search fetch helpers into web-search/
+- _(skills)_ Retire openspec, migrate bdd to acceptance, and tighten Python/skill contracts
+- _(dot)_ Retire chezmoi age encryption, add drift checks, and simplify agy isolation
+
+### Documentation
+
+- _(humanize,calibrate)_ Match target room language and require 3+ calibration variants
+- _(humanize)_ Mandate audience filter and ban executive technical tables and invented deadlines
+- _(humanize,write)_ Refine voice guidance and gdoc import/tab rules
+- _(skills)_ Update bf, harnesses, humanize, python, and write skills
+- _(skills)_ Sync bf v35.3 flags and add live Drive modifiedTime guards to write/draft
+- _(skills)_ Update skills, docs, SVG diagrams, and contract tests
+
+### Testing
+
+- _(contracts)_ Allow Pi TypeScript extensions under private_dot_pi
+
+### Miscellaneous
+
+- _(tools)_ Add vhs/ttyd, upgrade ty 1.1.0, and refresh lockfiles
+- _(tools)_ Bump Python 3.15, pin mise 2026.12.3, and lock GitHub Actions
+- _(bf)_ Upgrade global brain-framework to v36.0.0 and sync bf skill
+- _(tools)_ Upgrade repo/global locks, dprint, Neovim, and set 2d release cooldown
+
 ## [18.8.1] - 2026-12-01
 
 ### Bug Fixes
