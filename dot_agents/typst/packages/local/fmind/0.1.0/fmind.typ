@@ -8,7 +8,8 @@
 //
 // Colors, typography, chart series and diagram-* components match DESIGN.md.
 // Pass `palette: (primary: rgb(...), ...)` to `fmind-doc` or `fmind-diagram`
-// (or call `palette-state.update(...)`) to override palette tokens dynamically.
+// to override document and component colors, or call `palette-state.update(...)`
+// to override diagram components dynamically.
 
 #let colors = (
   canvas: rgb("#ffffff"),
@@ -46,7 +47,10 @@
 
 #let _resolve-color(c, col, fallback) = {
   if col == auto { return fallback }
-  if type(col) == str { return c.at(col, default: fallback) }
+  if type(col) == str {
+    assert(col in c, message: "unknown palette token: " + repr(col))
+    return c.at(col)
+  }
   col
 }
 
@@ -68,7 +72,6 @@
 // the default `none` keeps fenced blocks monochrome on palette colors instead of Typst's stock theme.
 #let fmind-doc(paper: "a4", margin: 24mm, size: 11pt, code-theme: none, palette: none, body) = {
   let c = _resolve-palette(palette)
-  palette-state.update(c)
   set page(paper: paper, margin: margin, fill: c.canvas)
   set text(font: sans-font, size: size, fill: c.foreground)
   set par(leading: 0.65em)
@@ -104,18 +107,19 @@
     },
   )
   show figure.caption: set text(size: 9.5pt, fill: c.muted)
+  if palette != none { palette-state.update(c) }
   body
 }
 
 // Auto-sized canvas show rule for composed diagrams and illustrations.
 #let fmind-diagram(margin: 4pt, fill: auto, size: 11pt, palette: none, body) = {
   let c = _resolve-palette(palette)
-  palette-state.update(c)
-  set page(width: auto, height: auto, margin: margin, fill: if fill == auto { c.canvas } else { fill })
+  set page(width: auto, height: auto, margin: margin, fill: _resolve-color(c, fill, c.canvas))
   set text(font: sans-font, size: size, fill: c.foreground)
   set raw(theme: none)
   show link: set text(fill: c.primary)
   show raw.where(block: false): set text(font: mono-fonts, size: 0.92em, fill: c.primary)
+  if palette != none { palette-state.update(c) }
   body
 }
 
@@ -323,7 +327,7 @@
     stroke: stroke,
     radius: 8pt,
     inset: (x: 10pt, y: 7pt),
-    align(center, stack(spacing: 4pt, mono(title, fill: _resolve-color(c, title-fill, c.primary)), muted(subtitle))),
+    align(center, stack(spacing: 4pt, mono(title, fill: title-fill), muted(subtitle))),
   )
 }
 

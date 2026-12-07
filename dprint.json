@@ -14,8 +14,8 @@
   },
   "plugins": [
     "npm:dprint-plugin-yaml@0.6.0@aee3873f443c9f749521ea171cd38ed381491123aa4530684dd0d6e3deb6727b",
-    "npm:@dprint/json@0.28.2@7c9d82f80acbd92d5c493f1a897c7b40c8529e0a7d04a81b071d14898cef8acb",
-    "npm:@dprint/markdown@0.30.2@80fdd415f12b875056fa40a3fff0adf13a219df8c94df85d64911ee8541ac5d4",
-    "npm:@dprint/toml@0.11.2@87a6288cd22008eb75424ee544c9ee0f50f0528c4f4150bb3438d163ae6953d4"
+    "npm:@dprint/json@0.28.3@85421bfb013d2cc571e8c8025d614d5655783c5864c2f57d451cec3ed51fb402",
+    "npm:@dprint/markdown@0.30.3@678aa56e905891c1364bb81a16c21ff6f032e87c4d58451c447a0d46a0527d6d",
+    "npm:@dprint/toml@0.11.3@0b2a3a138bd23728e338c759e1c0e0b11f8920579eedd9883ea433e9376103ac"
   ]
 }

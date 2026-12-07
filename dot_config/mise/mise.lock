@@ -3715,7 +3715,7 @@ url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz"
 version = "36.0.0"
 backend = "pypi:brain-framework"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-brain-framework/36.0.0~1400da60", digest = "sha256:fe2ff3fdaf731eed57c1e15e49bbc567401dd3abb43c2980163dd09d1bf34950" }
+uv = { path = "locks/pypi-brain-framework/36.0.0~1400da60", digest = "sha256:dd5fc1f3a3694646705daacea2ec059a4caa5fdbec15bb905b07107f002cf17b" }
 
 [tools."pypi:brain-framework".options]
 python = "3.15"
@@ -3733,7 +3733,7 @@ python = "3.15"
 version = "2.6.0"
 backend = "pypi:huggingface_hub"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-huggingface-hub/2.6.0~d5993b65", digest = "sha256:f62a948efd5df1b3b1efcdfad6dd8ac06d74d39e839bc8920e42ceae168d42b4" }
+uv = { path = "locks/pypi-huggingface-hub/2.6.0~d5993b65", digest = "sha256:e06e4e670ce2ccdd7c7f5f1ba534dbe6baa155a366c1bd8532e76d7f1459d367" }
 
 [tools."pypi:huggingface_hub".options]
 python = "3.15"
