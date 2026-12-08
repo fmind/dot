@@ -550,3 +550,51 @@ def test_doctor_quiet_reports_warn_and_retries_transient_tool_timeout(
     res_warn = CliRunner().invoke(app, ["doctor", "-q"])
     assert res_warn.exit_code == 0
     assert "WARN doctor:" in res_warn.stdout
+
+
+def test_doctor_checks_pinned_pi_git_packages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _setup_healthy_agents(tmp_path)
+    sha_pinned = "4bb0e501fae0331a1fba1bb68ed991cb2a75f960"
+    sha_stale = "b0a5ae17fbf44d9b6a8f722aaff1c4be1ddebe67"
+    settings = tmp_path / ".pi/agent/settings.json"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(
+        json.dumps(
+            {
+                "packages": [
+                    f"git:github.com/fmind/pi-extensions@{sha_pinned}",
+                    {"source": f"git:github.com/earendil-works/pi-review@{sha_pinned}"},
+                    "npm:@example/unpinned",
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # Missing checkouts fail as stale.
+    missing = system_module._inspect_agent("pi")  # noqa: SLF001
+    assert (missing.status, missing.condition) == ("fail", "stale")
+    assert "fmind/pi-extensions (missing" in missing.details
+
+    # Matching detached HEAD and ref HEAD pass cleanly.
+    ext_git = tmp_path / ".pi/agent/git/github.com/fmind/pi-extensions/.git"
+    ext_git.mkdir(parents=True)
+    (ext_git / "HEAD").write_text(f"{sha_pinned}\n", encoding="utf-8")
+    rev_git = tmp_path / ".pi/agent/git/github.com/earendil-works/pi-review/.git"
+    (rev_git / "refs/heads").mkdir(parents=True)
+    (rev_git / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (rev_git / "refs/heads/main").write_text(f"{sha_pinned}\n", encoding="utf-8")
+    assert system_module._inspect_agent("pi").status == "pass"  # noqa: SLF001
+
+    # Stale checkout fails loudly with actual vs pinned short SHAs.
+    (ext_git / "HEAD").write_text(f"{sha_stale}\n", encoding="utf-8")
+    stale = system_module._inspect_agent("pi")  # noqa: SLF001
+    assert (stale.status, stale.condition) == ("fail", "stale")
+    assert "at b0a5ae1, pinned 4bb0e50" in stale.details
+
+    # Corrupted settings.json fails closed as broken.
+    settings.write_text("{bad json", encoding="utf-8")
+    broken = system_module._inspect_agent("pi")  # noqa: SLF001
+    assert (broken.status, broken.condition) == ("fail", "broken")
+    assert "invalid settings.json" in broken.details

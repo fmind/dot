@@ -63,6 +63,37 @@ def test_clean_repo_and_dot_github_exemption_pass(tmp_path: Path) -> None:
     assert doc["repos"][0]["name"] == ".github"
     assert doc["repos"][0]["findings"] == []
 
+    # A `.github` repo cloned under another folder name (e.g., `github`) is also exempt via origin remote URL,
+    # and exported `workflow_call`-only templates do not trigger `workflow-sprawl`.
+    for idx, url in enumerate(("git@github.com:fmind/.github.git", "https://github.com/fmind/.github")):
+        cloned = _init_repo(tmp_path / f"github-{idx}")
+        (cloned / ".git/config").write_text(f'[remote "origin"]\n\turl = {url}\n', encoding="utf-8")
+        (cloned / "CONTRIBUTING.md").write_text("# Contributing\n", encoding="utf-8")
+        (cloned / "SECURITY.md").write_text("# Security\n", encoding="utf-8")
+        wf = cloned / ".github/workflows"
+        wf.mkdir(parents=True)
+        (wf / "ci.yml").write_text("name: CI\non: [push, pull_request]\n", encoding="utf-8")
+        (wf / "security.yml").write_text("name: Security\non: [schedule]\n", encoding="utf-8")
+        (wf / "reusable-map.yml").write_text("name: R1\non:\n  workflow_call:\n", encoding="utf-8")
+        (wf / "reusable-str.yml").write_text("name: R2\non: workflow_call\n", encoding="utf-8")
+        (wf / "reusable-list.yml").write_text("name: R3\non: [workflow_call]\n", encoding="utf-8")
+        res = audit_repository(cloned, global_root=groot)
+        assert res.status == "pass", res.findings
+        assert res.workflows == 5
+        assert res.findings == []
+
+    # Mixed triggers (`push` + `workflow_call`) and invalid YAML still count toward `workflow-sprawl`.
+    mixed = _init_repo(tmp_path / "mixed-wf")
+    (mixed / ".git/config").write_text('[remote "origin"]\n\turl = git@github.com:fmind/app.git\n', encoding="utf-8")
+    mwf = mixed / ".github/workflows"
+    mwf.mkdir(parents=True)
+    for wf_name in ("ci.yml", "security.yml", "cd.yml"):
+        (mwf / wf_name).write_text("name: wf\non: { push: {}, workflow_call: {} }\n", encoding="utf-8")
+    (mwf / "broken.yml").write_text("on: [unterminated\n", encoding="utf-8")
+    mixed_res = audit_repository(mixed, global_root=groot)
+    assert mixed_res.workflows == 4
+    assert [f.code for f in mixed_res.findings] == ["workflow-sprawl"]
+
 
 def test_warns_non_blocking_and_fails_on_duplicates_and_host_dup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

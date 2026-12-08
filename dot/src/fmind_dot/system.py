@@ -29,6 +29,7 @@ from fmind_dot.auth_probes import (
 )
 from fmind_dot.config import expand_path, policy
 from fmind_dot.errors import CommandTimeoutError, DotError, UsageError
+from fmind_dot.pi_packages import format_pi_package_drift, inspect_pi_packages
 from fmind_dot.process import CommandResult, diagnostic_line, run_parallel
 from fmind_dot.reporting import diagnostic_report, status_line, style, use_color, write_json, write_table
 from fmind_dot.state import State
@@ -287,6 +288,10 @@ def _inspect_agent(name: str) -> CheckResult:
         return CheckResult(name, "fail", msg, condition="broken")
     if name == "agy" and (isolation_issues := inspect_agy_isolation(shared)):
         return CheckResult(name, "warn", "; ".join(isolation_issues), condition="insecure")
+    if name == "pi" and (pi_drift := inspect_pi_packages(expand_path("~"))):
+        cond = "stale" if all(item.status in {"stale", "missing"} for item in pi_drift) else "broken"
+        msg = f"pinned packages out of sync ({format_pi_package_drift(pi_drift)}); run pi update --extensions"
+        return CheckResult(name, "fail", msg, condition=cond)
     return CheckResult(name, "pass", "persona, skills, and reviewers configured", condition="healthy")
 
 

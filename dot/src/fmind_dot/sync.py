@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from fmind_dot.errors import DotError, UsageError
+from fmind_dot.pi_packages import format_pi_package_drift, inspect_pi_packages, reconcile_pi_packages
 from fmind_dot.private_files import write_atomic_file
 from fmind_dot.reporting import display_path, style, use_color, write_json
 from fmind_dot.state import State
@@ -424,11 +425,33 @@ def _write_sync_text(state: State, results: list[SyncResult], *, check: bool, qu
             state.stdout.write(f"{style('✓', 'dim', enabled=color)} {shown}: {style('ok', 'dim', enabled=color)}\n")
 
 
+def _sync_pi_packages(state: State, home: Path, results: list[SyncResult], *, write: bool) -> None:
+    pi_target = home / ".pi/agent/git"
+    if not write:
+        if pi_drift := inspect_pi_packages(home):
+            summary = format_pi_package_drift(pi_drift)
+            results.append(
+                SyncResult("pi-packages", pi_target, "changed", reason=summary, diff=f"# ~/.pi/agent/git: {summary}\n")
+            )
+        return
+    pi_status, pi_reason = reconcile_pi_packages(home, state.runner)
+    if pi_status == "changed":
+        results.append(SyncResult("pi-packages", pi_target, "changed", reason=pi_reason))
+    elif pi_status == "warn":
+        results.append(SyncResult("pi-packages", pi_target, "skipped", reason=pi_reason))
+        state.stderr.write(f"warning: {pi_reason}\n")
+    elif pi_status == "skipped" and pi_reason:
+        results.append(SyncResult("pi-packages", pi_target, "skipped", reason=pi_reason))
+
+
 def _sync(state: State, args: argparse.Namespace) -> None:
     if args.diff and (args.as_json or args.quiet):
         raise UsageError("--diff cannot be combined with --json or --quiet")
-    source = _resolve_sync_source(args.source, Path.home().resolve())
-    results = sync_configs(source, home=Path.home().resolve(), write=not (args.diff or args.check))
+    home = Path.home().resolve()
+    source = _resolve_sync_source(args.source, home)
+    write = not (args.diff or args.check)
+    results = sync_configs(source, home=home, write=write)
+    _sync_pi_packages(state, home, results, write=write)
     changed = any(r.status == "changed" for r in results)
 
     if args.as_json:

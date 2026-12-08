@@ -10,6 +10,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import IO, Any, Literal
 
+import yaml
+
 from fmind_dot.config import AUDIT_AGENTS_WARN_TOKENS, AUDIT_PROFILES, AuditProfile
 from fmind_dot.context_discovery import (
     MAX_INPUT_BYTES,
@@ -41,6 +43,7 @@ _COMMUNITY_BOILERPLATE = (
 )
 _SCOPED_SECURITY_RE = re.compile(r"^##\s+(?:scope|release|data|accepted|boundaries)\b", re.IGNORECASE | re.MULTILINE)
 _EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u23E9-\u23FA\u2B50\u2B55]")
+_DOT_GITHUB_URL_RE = re.compile(r"[:/]\.github(?:\.git)?/?$", re.IGNORECASE)
 
 __all__ = ["AUDIT_PROFILES", "AuditFinding", "RepoAudit", "audit_paths", "audit_repository"]
 
@@ -156,6 +159,46 @@ def _check_toml_files(repo: Path, findings: list[AuditFinding]) -> None:
             findings.append(AuditFinding("warn", "mise-lock", "mise.toml", "lockfile = true without mise.lock"))
 
 
+def _is_dot_github_repo(resolved: Path, name: str) -> bool:
+    if name == ".github":
+        return True
+    present, text, _ = _read_bounded_utf8(resolved / ".git/config")
+    if not present or text is None:
+        return False
+    in_origin = False
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            in_origin = line.lower() == '[remote "origin"]'
+            continue
+        if in_origin and "=" in line:
+            key, value = (part.strip() for part in line.split("=", 1))
+            if key.lower() == "url":
+                return _DOT_GITHUB_URL_RE.search(value) is not None
+    return False
+
+
+def _is_reusable_only_workflow(path: Path) -> bool:
+    present, text, _ = _read_bounded_utf8(path)
+    if not present or text is None:
+        return False
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return False
+    if not isinstance(doc, dict):
+        return False
+    # PyYAML parses unquoted YAML 1.1 `on:` keys as boolean True.
+    triggers = doc["on"] if "on" in doc else doc.get(True)
+    if triggers == "workflow_call":
+        return True
+    if isinstance(triggers, list):
+        return triggers == ["workflow_call"]
+    if isinstance(triggers, dict):
+        return set(triggers) == {"workflow_call"}
+    return False
+
+
 def _check_community_and_workflows(resolved: Path, findings: list[AuditFinding], *, check_fmind_repo: bool) -> int:
     if check_fmind_repo:
         findings.extend(
@@ -184,16 +227,17 @@ def _check_community_and_workflows(resolved: Path, findings: list[AuditFinding],
     if not wf_dir.is_dir():
         return 0
     try:
-        workflows = sum(1 for e in wf_dir.iterdir() if e.is_file() and e.suffix.lower() in {".yml", ".yaml"})
+        wf_files = [e for e in wf_dir.iterdir() if e.is_file() and e.suffix.lower() in {".yml", ".yaml"}]
     except OSError as err:
         findings.append(
             AuditFinding("fail", "workflows-unreadable", ".github/workflows", f"cannot list workflows ({err})")
         )
         return 0
-    if workflows > _WORKFLOWS_WARN_COUNT:
-        msg = f"{workflows} workflows (> {_WORKFLOWS_WARN_COUNT} target); prefer ci + security (+ optional cd)"
+    active_workflows = sum(1 for e in wf_files if not _is_reusable_only_workflow(e))
+    if active_workflows > _WORKFLOWS_WARN_COUNT:
+        msg = f"{active_workflows} workflows (> {_WORKFLOWS_WARN_COUNT} target); prefer ci + security (+ optional cd)"
         findings.append(AuditFinding("warn", "workflow-sprawl", ".github/workflows", msg))
-    return workflows
+    return len(wf_files)
 
 
 def audit_repository(
@@ -227,7 +271,9 @@ def audit_repository(
     )
     _check_agent_duplicates(resolved, findings, global_root=global_root)
     _check_toml_files(resolved, findings)
-    workflows = _check_community_and_workflows(resolved, findings, check_fmind_repo=fmind and name != ".github")
+    workflows = _check_community_and_workflows(
+        resolved, findings, check_fmind_repo=fmind and not _is_dot_github_repo(resolved, name)
+    )
 
     status: Literal["pass", "warn", "fail"] = (
         "fail" if any(f.severity == "fail" for f in findings) else ("warn" if findings else "pass")

@@ -49,7 +49,7 @@
     "packages": [
       "git:github.com/earendil-works/pi-review@f1de050504936046c0f85b21fec0e0a93ef394eb",
       "git:github.com/earendil-works/pi-voice@970ef029495615e31f3217d70bd8e69b69bb72e6",
-      "git:github.com/fmind/pi-extensions@b0a5ae17fbf44d9b6a8f722aaff1c4be1ddebe67",
+      "git:github.com/fmind/pi-extensions@4bb0e501fae0331a1fba1bb68ed991cb2a75f960",
       "git:github.com/lajarre/pi-vim@3011576e49ef21a60a47ea341619f4e53bbc5672"
     ],
     "retry": {

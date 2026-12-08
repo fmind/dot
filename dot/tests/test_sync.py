@@ -292,3 +292,88 @@ def test_sync_cli_diff_check_apply_json_and_usage_errors(tmp_path: Path, monkeyp
     monkeypatch.setenv("CHEZMOI_SOURCE_DIR", "~no_such_user_fmind_test/chezmoi")
     bad_env = runner.invoke(app, ["sync", "--check"])
     assert bad_env.exit_code == 1
+
+
+def test_sync_cli_detects_and_reconciles_stale_pi_packages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fmind_dot.process import CommandResult
+    from fmind_dot.state import State
+    from tests.fakes import ScriptedRunner
+
+    home = tmp_path / "home"
+    source = tmp_path / "source"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("PI_OFFLINE", raising=False)
+
+    sha_old = "b0a5ae17fbf44d9b6a8f722aaff1c4be1ddebe67"
+    sha_new = "4bb0e501fae0331a1fba1bb68ed991cb2a75f960"
+    _write_spec(
+        source / "configs",
+        "pi-settings.json",
+        {
+            "target": "~/.pi/agent/settings.json",
+            "managed": {"packages": [f"git:github.com/fmind/pi-extensions@{sha_new}"]},
+        },
+    )
+    settings_path = home / ".pi/agent/settings.json"
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(
+        json.dumps({"packages": [f"git:github.com/fmind/pi-extensions@{sha_new}"]}) + "\n", encoding="utf-8"
+    )
+    settings_path.chmod(0o600)
+    checkout_head = home / ".pi/agent/git/github.com/fmind/pi-extensions/.git/HEAD"
+    checkout_head.parent.mkdir(parents=True, exist_ok=True)
+    checkout_head.write_text(f"{sha_old}\n", encoding="utf-8")
+
+    runner = CliRunner()
+    # --check and --diff detect stale checkout even when settings.json already matches.
+    chk = runner.invoke(app, ["sync", "--source", str(source), "--check"])
+    assert chk.exit_code == 1
+    assert "b0a5ae1" in chk.stdout
+    assert "4bb0e50" in chk.stdout
+    diff = runner.invoke(app, ["sync", "--source", str(source), "--diff"])
+    assert diff.exit_code == 0
+    assert "~/.pi/agent/git" in diff.stdout
+
+    # PI_OFFLINE=1 skips reconciliation without invoking pi.
+    monkeypatch.setenv("PI_OFFLINE", "1")
+    offline_calls: list[list[str]] = []
+    monkeypatch.setattr(
+        "fmind_dot.state.State",
+        lambda **_kw: State(
+            runner=ScriptedRunner({"pi"}, run=lambda cmd, *_a: (offline_calls.append(cmd), CommandResult("", "", 0))[1])
+        ),
+    )
+    offline_res = runner.invoke(app, ["sync", "--source", str(source)])
+    assert offline_res.exit_code == 0
+    assert offline_calls == []
+    assert "PI_OFFLINE" in offline_res.stdout
+    monkeypatch.delenv("PI_OFFLINE")
+
+    # Failed pi update --extensions warns on stderr without crashing dot sync.
+    monkeypatch.setattr(
+        "fmind_dot.state.State",
+        lambda **_kw: State(runner=ScriptedRunner({"pi"}, run=lambda *_a: CommandResult("", "network unreachable", 1))),
+    )
+    warn_res = runner.invoke(app, ["sync", "--source", str(source)])
+    assert warn_res.exit_code == 0
+    assert "network unreachable" in warn_res.stderr
+
+    # Successful pi update --extensions reconciles HEAD and reports changed.
+    reconcile_calls: list[list[str]] = []
+
+    def fake_pi_update(cmd: list[str], *_a: object) -> CommandResult:
+        reconcile_calls.append(cmd)
+        checkout_head.write_text(f"{sha_new}\n", encoding="utf-8")
+        return CommandResult("updated\n", "", 0)
+
+    monkeypatch.setattr(
+        "fmind_dot.state.State",
+        lambda **_kw: State(runner=ScriptedRunner({"pi"}, run=fake_pi_update)),
+    )
+    ok_res = runner.invoke(app, ["sync", "--source", str(source)])
+    assert ok_res.exit_code == 0
+    assert len(reconcile_calls) == 1
+    assert reconcile_calls[0][1:] == ["update", "--extensions"]
+    assert "reconciled 1 pinned Pi package(s)" in ok_res.stdout
+    assert runner.invoke(app, ["sync", "--source", str(source), "--check"]).exit_code == 0
