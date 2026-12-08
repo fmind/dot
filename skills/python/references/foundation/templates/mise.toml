@@ -152,29 +152,40 @@ def pick_base() -> str:
 base = pick_base()
 mb = subprocess.run(["git", "merge-base", base, "HEAD"], capture_output=True, text=True)
 diff_ref = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else base
-diff = subprocess.run(["git", "diff", "-U0", diff_ref, "--", "*.py", "*.toml"], capture_output=True, text=True, check=True).stdout
-added_bad = re.compile(r"(?:\.|@)skip(?:if|If|Unless)?\b|\bxfail\b|mark\.wip\b|pragma:\s*no cover|#\s*noqa\b|ignore\[|type:\s*ignore|fail_under|filterwarnings|deselect|omit|exclude_also|ty-baseline\.json|--update-baseline")
-untracked_bad = re.compile(r"(?:\.|@)skip(?:if|If|Unless)?\b|\bxfail\b|mark\.wip\b|pragma:\s*no cover|#\s*noqa\b|ignore\[")
+diff = subprocess.run(["git", "-c", "diff.mnemonicprefix=false", "-c", "diff.noprefix=false", "diff", "-U0", diff_ref, "--", "*.py", "pyproject.toml"], capture_output=True, text=True, check=True).stdout
+py_bad = re.compile(r"pragma:\s*no cover|#\s*(?:type|ty):\s*ignore\b")
+test_bad = re.compile(r"(?:\.|@)skip(?:if|If|Unless)?\b|\bxfail\b|mark\.wip\b|#\s*noqa\b")
+toml_bad = re.compile(r"\b(?:fail_under|filterwarnings|deselect|omit|exclude_also)\b|ty-baseline\.json|--update-baseline")
 assert_re, match_re = re.compile(r"^\s*assert\b"), re.compile(r"\bmatch=")
 
 hits: list[str] = []
 counts: dict[str, list[int]] = {}
-cur_old, cur_file = "", ""
+cur_old, cur_file, in_hunk = "", "", False
 for line in diff.splitlines():
-    if line.startswith("--- "):
+    if line.startswith("diff --git "):
+        cur_old, cur_file, in_hunk = "", "", False
+    elif not in_hunk and line.startswith("--- "):
         cur_old = line[6:] if line.startswith("--- a/") else ""
-    elif line.startswith("+++ "):
+    elif not in_hunk and line.startswith("+++ "):
         cur_file = cur_old if line == "+++ /dev/null" else (line[6:] if line.startswith("+++ b/") else line[4:])
-    elif line.startswith("-") and not line.startswith("---"):
-        c = counts.setdefault(cur_file, [0, 0, 0, 0])
-        c[0] += bool(assert_re.search(line[1:]))
-        c[2] += bool(match_re.search(line[1:]))
-    elif line.startswith("+") and not line.startswith("+++"):
-        c = counts.setdefault(cur_file, [0, 0, 0, 0])
-        c[1] += bool(assert_re.search(line[1:]))
-        c[3] += bool(match_re.search(line[1:]))
-        if added_bad.search(line[1:]):
-            hits.append(f"{cur_file}: +{line[1:].strip()}")
+    elif line.startswith("@@ "):
+        in_hunk = True
+    elif in_hunk and line.startswith("-"):
+        if cur_file.startswith("tests/"):
+            c = counts.setdefault(cur_file, [0, 0, 0, 0])
+            c[0] += bool(assert_re.search(line[1:]))
+            c[2] += bool(match_re.search(line[1:]))
+    elif in_hunk and line.startswith("+"):
+        body = line[1:]
+        if cur_file.startswith("tests/"):
+            c = counts.setdefault(cur_file, [0, 0, 0, 0])
+            c[1] += bool(assert_re.search(body))
+            c[3] += bool(match_re.search(body))
+        if cur_file == "pyproject.toml":
+            if toml_bad.search(body):
+                hits.append(f"{cur_file}: +{body.strip()}")
+        elif py_bad.search(body) or (cur_file.startswith("tests/") and test_bad.search(body)):
+            hits.append(f"{cur_file}: +{body.strip()}")
 for path, (rem_a, add_a, rem_m, add_m) in counts.items():
     if rem_a > add_a:
         hits.append(f"{path}: net assert drop ({rem_a} removed, {add_a} added)")
@@ -184,7 +195,7 @@ untracked = subprocess.run(["git", "ls-files", "-z", "-o", "--exclude-standard",
 for raw in filter(None, untracked.split(b"\0")):
     rel = raw.decode("utf-8", errors="replace")
     for idx, text in enumerate(Path(rel).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-        if untracked_bad.search(text):
+        if py_bad.search(text) or (rel.startswith("tests/") and test_bad.search(text)):
             hits.append(f"{rel}:{idx}: {text.strip()}")
 
 Path(".cache").mkdir(exist_ok=True)

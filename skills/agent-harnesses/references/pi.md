@@ -11,7 +11,7 @@ Operate Pi (`pi`) sessions. See [host-discovery](host-discovery.md) for `AGENTS.
 
 - **Flags & Fish aliases**: `i` (`pi`), `-c` (`ii`), `-p` (`ipr`), `-r` (`ir`), `--mode json`, `--no-session`, `--model <provider/id>`, `--thinking <level>`, `--tools`, `--exclude-tools`, `--no-mcp`, and `pi config`.
 - **Shell environment**: prepend mise shims (strip `mise/installs/*` and `__MISE_*` so workspace pins resolve via shims), disable git/gh/gcloud prompts, and set `PI_SKIP_VERSION_CHECK=1`.
-- **Settings & keybindings**: configure `~/.pi/agent/settings.json` (compaction, thinking level, `defaultProjectTrust: "ask"`, `enableAnalytics: false`, `cacheWarming: "idle"`, `retry.provider.maxRetries: 0`, pinned packages), optional `~/.pi/agent/pi-voice.json` (`transcribeFileExposure: "deferred"`), and Zellij-safe `Alt` bindings in `~/.pi/agent/keybindings.json`.
+- **Settings & keybindings**: configure `~/.pi/agent/settings.json` (compaction, thinking level, `defaultTools` (`+codemode`, `+grep`, `+find`, `+ls`), `defaultProjectTrust: "ask"`, `enableAnalytics: false`, `cacheWarming: "idle"`, `retry.provider.maxRetries: 0`, SHA-pinned packages reconciled by `dot sync` and checked by `dot doctor`), optional `~/.pi/agent/pi-voice.json` (`transcribeFileExposure: "deferred"`), and Zellij-safe `Alt` bindings in `~/.pi/agent/keybindings.json`.
 
 ## Local Models (`vllm-mlx`)
 
@@ -51,8 +51,8 @@ Use `llama serve` (`/login llama.cpp`, `/llama`) only for 256k+ contexts or low-
 
 Pi loads personal extensions via the pinned `fmind/pi-extensions` package in `~/.pi/agent/settings.json`:
 
-- `guard.ts` delegates to `~/.gemini/antigravity-cli/guard.py` (`~/.agents/guard-policy.json`) across `read`, `write`, `edit`, `grep`, `find`, `ls`, `transcribe_file`, and `bash` tools (fail-closed on missing/invalid engine or headless confirm).
-- `subagent/` spawns isolated `pi --mode json -p --no-session --exclude-tools subagent` workers (`agentScope: "user"` by default, while project `.pi/agents/` prompts and fails closed headlessly).
+- `guard.ts` delegates to `~/.gemini/antigravity-cli/guard.py` (`~/.agents/guard-policy.json`) across `read`, `write`, `edit`, `grep`, `find`, `ls`, `transcribe_file`, `powershell`, `subagent`, and `bash` tools (fail-closed on missing/invalid engine, unsupported `powershell`, protected `subagent` cwds, `find`/`grep` globs, Pi CLI secret/config mutations, or headless confirm).
+- `subagent/` spawns isolated `pi --mode json -p --no-session --no-approve --exclude-tools subagent` workers (`agentScope: "user"` by default, air-gapped built-in `research`, `--no-mcp` unless `mcp__*` is explicitly allowed, read-only default for project `.pi/agents/` omitting `tools:`, and explicit interactive approval with SHA-256 caching even when `isProjectTrusted()` is true).
 - `web-search/` provides Vertex ADC `web_search` and SSRF-pinned `web_fetch`.
 - `notify.ts` emits OSC 777/99 alerts outside Zellij.
 

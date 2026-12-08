@@ -250,6 +250,39 @@ def test_python_check_test_diff_catches_weakening_without_edit_false_positives(t
     flagged = run(tmp_path, env, "mise", "run", "check:test-diff", "HEAD")
     assert flagged.returncode != 0
     assert "tests/test_new.py:2:" in flagged.stderr
+    untracked.unlink()
+
+    # Non-test source edits ("omitted", ignore[key], Ruff-mandated noqa, removing runtime assert)
+    # and diff.mnemonicprefix=true do not trigger false positives, while deleted test files still report their path.
+    assert run(tmp_path, env, "git", "config", "diff.mnemonicprefix", "true").returncode == 0
+    src_file = tmp_path / "src" / "demo.py"
+    src_file.parent.mkdir()
+    src_file.write_text("def check(x):\n    assert x\n    return x\n", encoding="utf-8")
+    assert run(tmp_path, env, "git", "add", "src/demo.py").returncode == 0
+    assert run(tmp_path, env, "git", "commit", "-q", "-m", "add src").returncode == 0
+
+    src_file.write_text(
+        'def check(ignore, key):\n    msg = "omitted"  # noqa: S603 - vetted\n    return ignore[key], msg\n',
+        encoding="utf-8",
+    )
+    clean_src = run(tmp_path, env, "mise", "run", "check:test-diff", "HEAD")
+    assert clean_src.returncode == 0, clean_src.stdout + clean_src.stderr
+
+    test_file.unlink()
+    deleted_test = run(tmp_path, env, "mise", "run", "check:test-diff", "HEAD")
+    assert deleted_test.returncode != 0
+    assert "tests/test_demo.py: net assert drop (2 removed, 0 added)" in deleted_test.stderr
+
+    # pyproject.toml coverage exclusions still fail, and hunk-local `+++ ` lines cannot hijack cur_file.
+    test_file.write_text("def test_ok():\n    assert 1 == 1\n    assert 2 == 2\n", encoding="utf-8")
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text("[tool.coverage.run]\nbranch = true\n", encoding="utf-8")
+    assert run(tmp_path, env, "git", "add", "pyproject.toml").returncode == 0
+    assert run(tmp_path, env, "git", "commit", "-q", "-m", "add pyproject").returncode == 0
+    pyproject.write_text('[tool.coverage.run]\nbranch = true\nomit = ["src/demo.py"]\n', encoding="utf-8")
+    bad_toml = run(tmp_path, env, "mise", "run", "check:test-diff", "HEAD")
+    assert bad_toml.returncode != 0
+    assert 'pyproject.toml: +omit = ["src/demo.py"]' in bad_toml.stderr
 
 
 @pytest.mark.parametrize(

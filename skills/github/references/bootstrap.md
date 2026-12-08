@@ -37,7 +37,7 @@ Opt-in gates:
 | **Cloud / IaC**  | [infra][infra] (`opentofu`, `docker`, `containerize`, `kubernetes`), [gcloud][gc]              | `opentofu`, `tflint`, `terraform-docs`, `trivy`           |
 | **CI & sec**     | [ci-cd][ci], [dependabot][dep], [jactionlint][ja], [code-security][cs], opt-in [SECURITY][sec] | Core tools (`shfmt`, `vale`, `git-cliff` as needed)       |
 
-- **Composition & Actions**: `Python + infra/ + docs/ + Dockerfile` keeps Python `mise.toml` as root. Keep workflows to `ci` + `security` (+ `cd` when publishing). On personal `fmind/*` repos, call SHA-pinned `fmind/.github` workflows (`mise-ci.yml`, `mise-security.yml`, `setup-mise`). On employer or client repos, copy standalone templates from [ci-cd][ci].
+- **Composition & Actions**: `Python + infra/ + docs/ + Dockerfile` keeps Python `mise.toml` as root. Keep workflows to `ci` + `security` (+ `cd` when publishing). On personal `fmind/*` repos, reuse pinned `fmind/.github` actions (`setup-mise`, `mise-security.yml`). On employer or client repos, copy standalone templates from [ci-cd][ci].
 
 1. **Validate locally**: run `mise run install && mise run all`. Qualify wheels and entry points for packages.
 1. **Publish when authorized**: commit (`chore: initial commit`, [commit messages][cm]), push via [repository][repo], and release `v0.1.0` ([release][rel]):
