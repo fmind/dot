@@ -3739,10 +3739,10 @@ uv = { path = "locks/pypi-huggingface-hub/2.6.0~d5993b65", digest = "sha256:e06e
 python = "3.15"
 
 [[tools."pypi:supagents"]]
-version = "2.0.0"
+version = "2.1.0"
 backend = "pypi:supagents"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-supagents/2.0.0~36c18de7", digest = "sha256:6e1dee09971aa28e5795e16f6cb038a0ef2450635c41874bb76a73dec1166bd1" }
+uv = { path = "locks/pypi-supagents/2.1.0~36c18de7", digest = "sha256:7687f3052428530a8a2904047bc91b26eeb80619344d1e66546431a93a8b86c1" }
 
 [tools."pypi:supagents".options]
 python = "3.15"

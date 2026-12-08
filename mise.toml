@@ -286,7 +286,7 @@ run = "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait
 
 [tasks."check:supagents"]
 description = "Validate cross-harness subagent sources and compile targets without writing"
-run = "uv run --locked --project dot supagents build --strict --dry-run --global --source-dir dot_agents/supagents --config supagents.yaml"
+run = "uv run --locked --project dot supagents build --strict --dry-run --global --source-dir dot_agents/supagents"
 
 [tasks."check:tasks"]
 description = "Validate repository task, lockfile, and Git hook definitions"

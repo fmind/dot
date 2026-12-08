@@ -24,7 +24,7 @@ pre-commit:
       run: shfmt -w -i 2 -s -- {staged_files}
       stage_fixed: true
     - name: check supagents
-      glob: "{dot_agents/supagents/*.md,supagents.yaml}"
+      glob: "dot_agents/supagents/*.md"
       run: mise run check:supagents
     - name: format Typst
       glob: "**/*.typ"

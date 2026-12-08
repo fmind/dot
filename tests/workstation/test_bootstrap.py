@@ -357,12 +357,11 @@ def run_task_bootstrap(
     for name in ("deploy", "vim"):
         lines.extend((f"[tasks.{name}]", f'run = "fixture-tool {name}"'))
     (source / "mise.toml").write_text("\n".join(lines))
-    (source / ".chezmoiignore").write_text("configs\nmise.toml\nsupagents.yaml\n")
+    (source / ".chezmoiignore").write_text("configs\nmise.toml\n")
     (source / "configs").mkdir()
     (source / "configs/antigravity-settings.json").write_text(
         json.dumps({"target": "~/.gemini/antigravity-cli/settings.json", "managed": {"editorMode": "vim"}}) + "\n"
     )
-    (source / "supagents.yaml").write_text("targets:\n  PI:\n    global_path: ~/.pi/agent/agents\n")
     (source / "dot_agents/supagents").mkdir(parents=True)
     (source / "dot_agents/supagents/fmind-review-code.md").write_text("---\nname: fmind-review-code\n---\n")
     (source / "dot_config/mise").mkdir(parents=True)
@@ -481,8 +480,6 @@ def test_supagents_hook_recovers_after_bare_apply_upgrade_and_deleted_output(tmp
     home = tmp_path / "home with $dollar"
     source = home / "source"
     (source / "dot_agents/supagents").mkdir(parents=True)
-    (source / ".chezmoiignore").write_text("supagents.yaml\n")
-    (source / "supagents.yaml").write_text("targets:\n  PI:\n    global_path: ~/.pi/agent/agents\n")
     (source / "dot_agents/supagents/fmind-review-code.md").write_text("---\nname: fmind-review-code\n---\n")
     shutil.copyfile(ROOT / "run_after_compile-supagents.sh", source / "run_after_compile-supagents.sh")
     chezmoi_cfg = tmp_path / "chezmoi.toml"

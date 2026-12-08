@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "supagents", specifier = "==2.0.0" }]
+requires-dist = [{ name = "supagents", specifier = "==2.1.0" }]
 
 [[package]]
 name = "ruamel-yaml"
@@ -24,15 +24,15 @@ wheels = [
 
 [[package]]
 name = "supagents"
-version = "2.0.0"
+version = "2.1.0"
 source = { registry = "https://pypi.org/simple/" }
 dependencies = [
     { name = "ruamel-yaml" },
     { name = "tomli-w" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/32/b8/05a1c470a5530c0929ebef1c818ea34ec16bff0881dbce9ea50d0b44d9ce/supagents-2.0.0.tar.gz", hash = "sha256:10056db34748900b03bbdcc74a86a63e1d2b3662e91949f2fde2bf6bf5827c5c", size = 24106, upload-time = "2026-11-22T13:17:19.448Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/be/89/4afcdd9b56e1aa51123eb69282016264f0e18d8a7151ed5d3a8e1ac97977/supagents-2.1.0.tar.gz", hash = "sha256:40cac956c0670c4d28b3b97fcef9f772014d5dcb5913a45858240c5e0a5d3f00", size = 28864, upload-time = "2026-12-07T21:18:24.522Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/db/3b/3036c7f07d9a3f871cf9cf23e0ea0c5c26e945dd08a364bd50bff35d24fb/supagents-2.0.0-py3-none-any.whl", hash = "sha256:5d73fad0bae75141caa398fa8867f8aeb4bd25e132ab48ae0805bddeb1f52beb", size = 25702, upload-time = "2026-11-22T13:17:18.395Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/72/502f5629992de789e4ac7e3d6ee492b05f2fb2fa04c47ac7128e584b67d9/supagents-2.1.0-py3-none-any.whl", hash = "sha256:8e3de5000aa30377391d5d4b012a53fea19ed9c5d2ffc37cf335f6db2ac18142", size = 32516, upload-time = "2026-12-07T21:18:23.309Z" },
 ]
 
 [[package]]

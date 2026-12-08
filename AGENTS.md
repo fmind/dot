@@ -23,6 +23,6 @@
 
 - **`configs/`**: Declarative JSON/JSONC specs merged into host-shared config files by `dot sync`.
 - **`dot/` & `tests/`**: `fmind_dot` CLI, `with-secret`, `dot_tasks/`, plus repository, Fish, starter, and contract tests.
-- **`dot_agents/`**: Global `AGENTS.md`, shared `guard-policy.json`, `supagents/` (compiled via root [supagents.yaml](supagents.yaml)), `skills/` links, and `typst/` (`@local/fmind:0.1.0`, with `fmind.typ` upstream-pinned).
+- **`dot_agents/`**: Global `AGENTS.md`, shared `guard-policy.json`, `supagents/` (compiled on apply), `skills/` links, and `typst/` (`@local/fmind:0.1.0`, with `fmind.typ` upstream-pinned).
 - **`skills/` & `.agents/skills/`**: Global reusable skills and repo-local workflow skills (`chezmoi`, `dot-development`, `dot-skills`, `dot-release`).
 - **`dot_config/`**: Tool configs and `vale` prose rules.

@@ -1,5 +1,0 @@
-# Docs: https://github.com/fmind/agent-supagents/blob/main/docs/usage.md
-targets:
-  PI:
-    global_path: ~/.pi/agent/agents
-    project_path: .pi/agents

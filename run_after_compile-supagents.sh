@@ -5,11 +5,10 @@
 set -eu
 supagents_bin="${HOME}/.local/share/mise/shims/supagents"
 source_dir="${CHEZMOI_SOURCE_DIR}/dot_agents/supagents"
-config_file="${CHEZMOI_SOURCE_DIR}/supagents.yaml"
 # Bare apply can precede installation; `mise run full` defers hooks until supagents is installed.
-[ -x "${supagents_bin}" ] && [ -d "${source_dir}" ] && [ -f "${config_file}" ] || exit 0
+[ -x "${supagents_bin}" ] && [ -d "${source_dir}" ] || exit 0
 export LC_ALL=C
-fingerprint="supagents.yaml:$(cksum <"${config_file}")"
+fingerprint=""
 for file in "${source_dir}"/*.md; do
   [ -f "${file}" ] || continue
   file_sum="$(cksum <"${file}")"
@@ -41,7 +40,7 @@ done
 if [ "${outputs_present}" -eq 1 ] && [ "${previous}" = "${current}" ]; then
   exit 0
 fi
-"${supagents_bin}" build --strict --global --source-dir "${source_dir}" --config "${config_file}" </dev/null
-"${supagents_bin}" clean --global --no-input --source-dir "${source_dir}" --config "${config_file}" </dev/null
+"${supagents_bin}" build --strict --global --source-dir "${source_dir}" </dev/null
+"${supagents_bin}" clean --global --no-input --source-dir "${source_dir}" </dev/null
 mkdir -p "${cache_dir}"
 printf '%s\n' "${current}" >"${stamp}"

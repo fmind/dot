@@ -149,7 +149,7 @@ def test_canonical_reviewer_sources_security_and_isolation() -> None:
 
     for forbidden in FORBIDDEN_GLOBAL_PATHS:
         assert not (ROOT / forbidden).exists(follow_symlinks=False), f"{forbidden} must not be committed"
-    assert "supagents.yaml" in (ROOT / ".chezmoiignore").read_text(encoding="utf-8").splitlines()
+    assert not (ROOT / "supagents.yaml").exists(follow_symlinks=False)
 
 
 def test_supagents_compiles_read_only_to_global_targets(tmp_path: Path) -> None:
@@ -163,8 +163,6 @@ def test_supagents_compiles_read_only_to_global_targets(tmp_path: Path) -> None:
             "--global",
             "--source-dir",
             "dot_agents/supagents",
-            "--config",
-            "supagents.yaml",
         ],
         cwd=ROOT,
         env={**os.environ, "HOME": str(tmp_path)},
