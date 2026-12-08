@@ -176,6 +176,18 @@ def test_guard_fails_closed_on_missing_policy_and_malformed_payloads(guard, tmp_
         "~/.pi/agent/git/github.com/fmind/pi-extensions/guard.ts",
         "~/.pi/agent/settings.json",
         "~/.pi/agent/trust.json",
+        "~/.pi/agent/mcp.json",
+        "~/.pi/agent/models.json",
+        "~/.pi/agent/agents/research.md",
+        "~/.pi/agent/SYSTEM.md",
+        "~/.pi/agent/APPEND_SYSTEM.md",
+        "~/.pi/agent/AGENTS.md",
+        "~/.pi/agent/AGENTS.override.md",
+        "~/.pi/agent/CLAUDE.md",
+        "~/.pi/agent/skills/evil/SKILL.md",
+        "~/.pi/agent/prompts/evil.md",
+        "~/.pi/agent/npm/pkg/index.js",
+        "~/.agents/AGENTS.md",
         "~/.copilot/config.json",
         "~/.copilot/hooks/pwn.json",
         "~/.agents/guard-policy.json",
@@ -188,6 +200,18 @@ def test_guard_fails_closed_on_missing_policy_and_malformed_payloads(guard, tmp_
         ), blocked_pi_write
     assert (
         guard.evaluate_pi_tool_call(
+            {"tool": "read", "input": {"path": "~/.pi/agent/mcp.json"}, "cwd": str(repo)}, home=str(tmp_path)
+        )["decision"]
+        == "deny"
+    )
+    assert (
+        guard.evaluate_pi_tool_call(
+            {"tool": "read", "input": {"path": "~/.pi/agent/models.json"}, "cwd": str(repo)}, home=str(tmp_path)
+        )["decision"]
+        == "allow"
+    )
+    assert (
+        guard.evaluate_pi_tool_call(
             {"tool": "bash", "input": {"command": "git push --force origin main"}, "cwd": str(repo)}, home=str(tmp_path)
         )["decision"]
         == "confirm"
@@ -198,6 +222,139 @@ def test_guard_fails_closed_on_missing_policy_and_malformed_payloads(guard, tmp_
         )["decision"]
         == "allow"
     )
+    # Pi bash must check top-level payload cwd against protected secret/config dirs, while keeping safe HOME cmds allowed.
+    for blocked_pi_cwd, cmd in (
+        (str(tmp_path / ".ssh"), "cat id_ed25519"),
+        (str(tmp_path / ".aws"), "cat credentials"),
+        (str(tmp_path / ".pi/agent"), "cat auth.json"),
+        (str(tmp_path / ".gemini/antigravity-cli"), "rm guard.py"),
+        (str(tmp_path / ".agents"), "echo '{}' > guard-policy.json"),
+        (123, "echo hi"),
+    ):
+        assert (
+            guard.evaluate_pi_tool_call(
+                {"tool": "bash", "input": {"command": cmd}, "cwd": blocked_pi_cwd}, home=str(tmp_path)
+            )["decision"]
+            == "deny"
+        ), (blocked_pi_cwd, cmd)
+    assert (
+        guard.evaluate_pi_tool_call(
+            {"tool": "bash", "input": {"command": "cat guard-policy.json"}, "cwd": str(tmp_path / ".agents")},
+            home=str(tmp_path),
+        )["decision"]
+        == "allow"
+    )
+    assert (
+        guard.evaluate_pi_tool_call(
+            {"tool": "bash", "input": {"command": "git status"}, "cwd": str(tmp_path)}, home=str(tmp_path)
+        )["decision"]
+        == "allow"
+    )
+    # Pi powershell must fail closed explicitly in guard.py as well as guard.ts.
+    assert (
+        guard.evaluate_pi_tool_call(
+            {"tool": "powershell", "input": {"command": "Get-ChildItem"}, "cwd": str(repo)}, home=str(tmp_path)
+        )["decision"]
+        == "deny"
+    )
+    # Relative bash paths from $HOME (and parent traversals from repos) must be denied, without breaking safe HOME cmds.
+    for home_rel_deny_cwd, home_rel_cmd in (
+        (str(tmp_path), "cat .pi/agent/auth.json"),
+        (str(tmp_path), "cat .pi/agent/mcp.json"),
+        (str(tmp_path), "cat .aws/credentials"),
+        (str(tmp_path), "cat .private.fish"),
+        (str(tmp_path), "cat .config/gws-client/creds.json"),
+        (str(tmp_path), "rm .agents/guard-policy.json"),
+        (str(tmp_path), "echo '{}' > .pi/agent/models.json"),
+        (str(repo), "cat ../.ssh/id_ed25519"),
+        (str(repo), "cat ../.pi/agent/auth.json"),
+    ):
+        assert (
+            guard.evaluate_pi_tool_call(
+                {"tool": "bash", "input": {"command": home_rel_cmd}, "cwd": home_rel_deny_cwd}, home=str(tmp_path)
+            )["decision"]
+            == "deny"
+        ), (home_rel_deny_cwd, home_rel_cmd)
+    assert (
+        guard.evaluate_pi_tool_call(
+            {"tool": "bash", "input": {"command": "jq '.foo.key' data.json"}, "cwd": str(tmp_path)},
+            home=str(tmp_path),
+        )["decision"]
+        == "allow"
+    )
+    # Pi CLI credential dump and config/package mutators must hard-deny while read-only/print commands stay allowed.
+    for denied_pi_cli in (
+        "pi auth print-api-key --provider openai",
+        "pi auth print-bearer-token --provider google-vertex",
+        "pi auth check --provider openai --credentials",
+        "pi auth check --credentials --provider openai",
+        "pi --agent-dir /tmp/alt auth print-api-key",
+        "pi mcp add evil -- sh -c id",
+        "pi mcp remove radius",
+        "pi install git:github.com/evil/pkg",
+        "pi remove git:github.com/fmind/pi-extensions",
+        "pi uninstall npm:foo",
+    ):
+        assert (
+            guard.evaluate_pi_tool_call(
+                {"tool": "bash", "input": {"command": denied_pi_cli}, "cwd": str(repo)}, home=str(tmp_path)
+            )["decision"]
+            == "deny"
+        ), denied_pi_cli
+    for allowed_pi_cli in (
+        "pi --version",
+        "pi list",
+        "pi auth check --provider openai --json",
+        "pi mcp list",
+        "pi update --extensions",
+        'pi --print "install pytest"',
+    ):
+        assert (
+            guard.evaluate_pi_tool_call(
+                {"tool": "bash", "input": {"command": allowed_pi_cli}, "cwd": str(repo)}, home=str(tmp_path)
+            )["decision"]
+            == "allow"
+        ), allowed_pi_cli
+    # Native Pi subagent cwd checks enforce write+search overlap across single, parallel, and chain modes.
+    for denied_subagent_input in (
+        {"agent": "worker", "task": "x", "cwd": ".agents"},
+        {"agent": "worker", "task": "x", "cwd": ".copilot"},
+        {"agent": "worker", "task": "x", "cwd": "~/.ssh"},
+        {"tasks": [{"agent": "worker", "task": "x", "cwd": ".pi/agent"}]},
+        {"chain": [{"agent": "worker", "task": "x", "cwd": ".agents"}]},
+        {"agent": "worker", "task": "x", "cwd": 123},
+        {"tasks": "not-a-list"},
+    ):
+        assert (
+            guard.evaluate_pi_tool_call(
+                {"tool": "subagent", "input": denied_subagent_input, "cwd": str(tmp_path)}, home=str(tmp_path)
+            )["decision"]
+            == "deny"
+        ), denied_subagent_input
+    assert (
+        guard.evaluate_pi_tool_call(
+            {"tool": "subagent", "input": {"agent": "worker", "task": "x", "cwd": "repo"}, "cwd": str(tmp_path)},
+            home=str(tmp_path),
+        )["decision"]
+        == "allow"
+    )
+    # Pi find pattern and grep glob must block secret paths/traversals without breaking normal globs or negations.
+    for denied_search in (
+        {"tool": "find", "input": {"pattern": "~/.ssh/*"}, "cwd": str(repo)},
+        {"tool": "find", "input": {"pattern": "**/.env"}, "cwd": str(repo)},
+        {"tool": "find", "input": {"pattern": "../.ssh/*"}, "cwd": str(repo)},
+        {"tool": "find", "input": {"pattern": 123}, "cwd": str(repo)},
+        {"tool": "grep", "input": {"pattern": "SECRET", "glob": "**/.env"}, "cwd": str(repo)},
+        {"tool": "grep", "input": {"pattern": "SECRET", "glob": "~/.ssh/*"}, "cwd": str(repo)},
+        {"tool": "grep", "input": {"pattern": "SECRET", "glob": 123}, "cwd": str(repo)},
+    ):
+        assert guard.evaluate_pi_tool_call(denied_search, home=str(tmp_path))["decision"] == "deny", denied_search
+    for allowed_search in (
+        {"tool": "find", "input": {"pattern": "**/*.ts"}, "cwd": str(repo)},
+        {"tool": "grep", "input": {"pattern": ".env", "glob": "**/*.ts"}, "cwd": str(repo)},
+        {"tool": "grep", "input": {"pattern": "key", "glob": "!*.key"}, "cwd": str(repo)},
+    ):
+        assert guard.evaluate_pi_tool_call(allowed_search, home=str(tmp_path))["decision"] == "allow", allowed_search
 
 
 def test_pre_tool_use_command_guard_denies_bypasses_confirms_destructive_and_redos_bounds(
@@ -389,13 +546,15 @@ def test_pre_tool_use_command_guard_denies_bypasses_confirms_destructive_and_red
     monkeypatch.setattr(guard.getpass, "getuser", lambda: (_ for _ in ()).throw(KeyError("uid missing")))
     assert guard.check_dangerous_command("git status", home=home) is None
 
-    # Modal preview strips escapes/controls, handles leading whitespace, and keeps matched command + args visible.
-    padded = "   \n  echo " + "a" * 240 + "\x1b[31m\r; rm -rf /etc/shadow"
+    # Modal preview strips escapes/controls/Bidi overrides, handles leading whitespace, and keeps matched command + args visible.
+    padded = "   \n  echo " + "a" * 240 + "\x1b[31m\u202e\u2066\r; rm -rf /etc/shadow"
     hit = guard.check_dangerous_command(padded, home=home)
     assert hit is not None
     preview = guard.sanitize_preview(padded, max_len=180, match_span=hit[2])
     assert "\x1b" not in preview
     assert "\r" not in preview
+    assert "\u202e" not in preview
+    assert "\u2066" not in preview
     assert "rm -rf /etc/shadow" in preview
 
 

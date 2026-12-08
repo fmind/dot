@@ -61,7 +61,7 @@ COMMAND_KEYS = ("CommandLine", "command")
 CWD_KEYS = ("Cwd", "cwd")
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _URI_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _SHELL_PATH_TOKEN_RE = re.compile(r"(^|[\s=:,;(&|<>{}\[`])((?:\x00home/|/)[^\s;&|)<>{}`:,\]]*)")
 _SHELL_TOKEN_SPLIT_RE = re.compile(r"[\s;|&()<>{}`=,:@]+")
@@ -263,6 +263,35 @@ def _normalize_shell(dequoted: str, home: str) -> str:
     return _SHELL_PATH_TOKEN_RE.sub(_collapse_dotdot, text)
 
 
+def _resolve_relative_shell_paths(normalized: str, home: str, cwd: str) -> str:
+    roots = [_norm(r) for r in dict.fromkeys((home.rstrip("/"), os.path.realpath(home).rstrip("/"))) if r and r != "/"]
+    if not roots:
+        return normalized
+    expanded_cwd, err = _expand_path(cwd, str(Path.cwd()), home)
+    if err is not None:
+        return normalized
+    bases = list(dict.fromkeys((_norm(posixpath.normpath(expanded_cwd)), _norm(os.path.realpath(expanded_cwd)))))
+
+    def _map_token(raw_tok: str) -> list[str]:
+        tok = raw_tok.strip("[]")
+        if not tok or tok.startswith(("\x00home/", "/", "-")) or "://" in tok:
+            return []
+        mapped: list[str] = []
+        for base in bases:
+            normed = _norm(posixpath.normpath(posixpath.join(base, tok)))
+            for root in roots:
+                if normed == root:
+                    mapped.append("\x00home/")
+                elif normed.startswith(root + "/"):
+                    mapped.append(f"\x00home/{normed[len(root) + 1 :]}")
+        return mapped
+
+    extra: list[str] = []
+    for raw_tok in _SHELL_TOKEN_SPLIT_RE.split(normalized):
+        extra.extend(_map_token(raw_tok))
+    return f"{normalized} {' '.join(extra)}" if extra else normalized
+
+
 def _shell_path_match(normalized: str, rel: str, *, prefix_only: bool = False) -> bool:
     needle, start = "\x00home/" + _norm(rel), 0
     while (idx := normalized.find(needle, start)) != -1:
@@ -307,7 +336,9 @@ def _match_command_rules(
     return first_confirm
 
 
-def check_dangerous_command(command: str, *, home: str | None = None) -> tuple[str, str, tuple[int, int] | None] | None:
+def check_dangerous_command(
+    command: str, *, home: str | None = None, cwd: str | None = None
+) -> tuple[str, str, tuple[int, int] | None] | None:
     leading, trimmed = len(command) - len(command.lstrip()), command.strip()
     if not trimmed:
         return None
@@ -318,14 +349,15 @@ def check_dangerous_command(command: str, *, home: str | None = None) -> tuple[s
         return ("deny", f"guard policy unavailable: {error}", None)
     dequoted = re.sub(r"\\(.)", r"\1", re.sub(r"\\\n", "", trimmed.replace('"', "").replace("'", "")))
     normalized = _normalize_shell(dequoted, resolved_home)
+    path_haystack = _resolve_relative_shell_paths(normalized, resolved_home, cwd) if cwd else normalized
     for rel in policy["home_deny"]:
-        if _shell_path_match(normalized, rel):
+        if _shell_path_match(path_haystack, rel):
             return ("deny", f"shell reference to sensitive path (~/{rel})", None)
     for prefix in policy["shell_profile_prefixes"]:
-        if _shell_path_match(normalized, prefix, prefix_only=True):
+        if _shell_path_match(path_haystack, prefix, prefix_only=True):
             return ("deny", f"shell reference to protected profile (~/{prefix}*)", None)
     if (_SHELL_WRITE_RE.search(trimmed) or _SHELL_WRITE_RE.search(dequoted)) and any(
-        _shell_path_match(normalized, rel) for rel in policy["write_deny"]
+        _shell_path_match(path_haystack, rel) for rel in policy["write_deny"]
     ):
         return ("deny", "shell write to protected config/hook path", None)
     if reason := _check_shell_sensitive_files(normalized, policy):
@@ -447,8 +479,18 @@ def _is_shell_write(command: str) -> bool:
     return bool(_SHELL_WRITE_RE.search(trimmed) or _SHELL_WRITE_RE.search(dequoted))
 
 
+def _is_home_or_ancestor(candidate: str, home: str | None) -> bool:
+    resolved_home = (home or str(Path.home())).rstrip("/") or "/"
+    expanded, err = _expand_path(candidate, str(Path.cwd()), resolved_home)
+    if err is not None:
+        return False
+    return _is_under(posixpath.normpath(resolved_home), posixpath.normpath(expanded)) and _is_under(
+        os.path.realpath(resolved_home), os.path.realpath(expanded)
+    )
+
+
 def _evaluate_shell_args(
-    args: Mapping[str, Any], cwd: str, *, tool_label: str, home: str | None
+    args: Mapping[str, Any], cwd: str, *, tool_label: str, home: str | None, check_base_cwd: bool = False
 ) -> tuple[str, str, str, tuple[int, int] | None] | None:
     commands, err = _extract_values(args, COMMAND_KEYS, strip=False)
     if err or not commands:
@@ -456,18 +498,30 @@ def _evaluate_shell_args(
     shell_cwds, cwd_err = _extract_values(args, CWD_KEYS, strip=True)
     if cwd_err is not None:
         return ("deny", cwd_err, "", None)
-    if shell_cwds:
-        any_write = any(_is_shell_write(cmd) for cmd in commands)
-        for shell_cwd in shell_cwds:
-            if reason := check_blocked_path(shell_cwd, cwd, is_write=any_write, is_search=True, home=home):
-                return ("deny", reason, "", None)
+    any_write = any(_is_shell_write(cmd) for cmd in commands) if (shell_cwds or check_base_cwd) else False
+    if check_base_cwd and (
+        reason := check_blocked_path(
+            cwd, cwd, is_write=any_write, is_search=not _is_home_or_ancestor(cwd, home), home=home
+        )
+    ):
+        return ("deny", reason, "", None)
+    for shell_cwd in shell_cwds:
+        if reason := check_blocked_path(shell_cwd, cwd, is_write=any_write, is_search=True, home=home):
+            return ("deny", reason, "", None)
+    resolved_home = (home or str(Path.home())).rstrip("/") or "/"
+    effective_cwds: list[str] = [cwd]
+    for shell_cwd in shell_cwds:
+        expanded, exp_err = _expand_path(shell_cwd, cwd or str(Path.cwd()), resolved_home)
+        if exp_err is None and expanded not in effective_cwds:
+            effective_cwds.append(expanded)
     pending: tuple[str, str, str, tuple[int, int] | None] | None = None
     for cmd in commands:
-        if (hit := check_dangerous_command(cmd, home=home)) is None:
-            continue
-        if hit[0] == "deny":
-            return ("deny", hit[1], cmd, hit[2])
-        pending = pending or ("confirm", hit[1], cmd, hit[2])
+        for cmd_cwd in effective_cwds:
+            if (hit := check_dangerous_command(cmd, home=home, cwd=cmd_cwd)) is None:
+                continue
+            if hit[0] == "deny":
+                return ("deny", hit[1], cmd, hit[2])
+            pending = pending or ("confirm", hit[1], cmd, hit[2])
     return pending
 
 
@@ -503,7 +557,7 @@ def _evaluate_workflow(
     if not script_paths and not non_empty_scripts:
         return ("deny", "missing Script or ScriptPath in run_workflow payload", "", None)
     for script in non_empty_scripts:
-        if (hit := check_dangerous_command(script, home=home)) is not None:
+        if (hit := check_dangerous_command(script, home=home, cwd=script_base_cwd)) is not None:
             return (hit[0], hit[1], script, hit[2])
     return None
 
@@ -557,6 +611,66 @@ def evaluate_post_tool_use(payload: Mapping[str, Any] | None, *, home: str | Non
     return {}
 
 
+def _collect_subagent_cwds(args: Mapping[str, Any]) -> tuple[list[str], str | None]:
+    entries: list[tuple[str, Any]] = [("cwd", args.get("cwd"))]
+    for list_key in ("tasks", "chain"):
+        raw_list = args.get(list_key)
+        if raw_list is None:
+            continue
+        if not isinstance(raw_list, list):
+            return [], f"invalid non-list {list_key}"
+        for idx, item in enumerate(raw_list):
+            if isinstance(item, Mapping) and "cwd" in item:
+                entries.append((f"{list_key}[{idx}].cwd", item.get("cwd")))
+    cwds: list[str] = []
+    for field, val in entries:
+        if val is None:
+            continue
+        if not isinstance(val, str):
+            return [], f"invalid non-string {field}"
+        if text := val.strip():
+            cwds.append(text)
+    return cwds, None
+
+
+def _check_pi_subagent_args(args: Mapping[str, Any], cwd: str, *, home: str | None) -> str | None:
+    cwds, err = _collect_subagent_cwds(args)
+    if err is not None:
+        return err
+    for target_cwd in cwds:
+        if reason := check_blocked_path(target_cwd, cwd, is_write=True, is_search=True, home=home):
+            return reason
+    return None
+
+
+def _check_pi_search_glob(name: str, args: Mapping[str, Any], cwd: str, *, home: str | None) -> str | None:
+    key = "pattern" if name == "find" else "glob"
+    if (raw := args.get(key)) is None:
+        return None
+    if not isinstance(raw, str):
+        return f"invalid non-string argument ({key})"
+    glob_pat = raw.strip()
+    if not glob_pat or (name == "grep" and glob_pat.startswith("!")):
+        return None
+    targets, err = _extract_values(args, PATH_KEYS, strip=True)
+    if err is not None:
+        return err
+    resolved_home = (home or str(Path.home())).rstrip("/") or "/"
+    base_dirs = [cwd]
+    if targets:
+        base_dirs = []
+        for raw_target in targets:
+            cleaned = raw_target[1:].strip() if raw_target.startswith("@") and len(raw_target) > 1 else raw_target
+            expanded, exp_err = _expand_path(cleaned, cwd or str(Path.cwd()), resolved_home)
+            if exp_err is not None:
+                return exp_err
+            base_dirs.append(expanded)
+    for base_dir in base_dirs:
+        if reason := _check_glob_pattern(glob_pat, base_dir, home=home):
+            return reason
+    return None
+
+
 def evaluate_pi_tool_call(payload: Mapping[str, Any] | None, *, home: str | None = None) -> dict[str, Any]:
     if (
         not isinstance(payload, Mapping)
@@ -565,9 +679,22 @@ def evaluate_pi_tool_call(payload: Mapping[str, Any] | None, *, home: str | None
     ):
         return {"decision": "deny", "reason": "malformed Pi tool payload"}
     name, args = payload["tool"], payload["input"]
-    cwd = payload["cwd"] if isinstance(payload.get("cwd"), str) and payload["cwd"] else str(Path.cwd())
+    raw_cwd = payload.get("cwd")
+    if raw_cwd is not None and not isinstance(raw_cwd, str):
+        return {"decision": "deny", "reason": "invalid non-string cwd in Pi tool payload"}
+    cwd = raw_cwd if isinstance(raw_cwd, str) and raw_cwd else str(Path.cwd())
+    if name == "powershell":
+        return {
+            "decision": "deny",
+            "label": "unsupported shell tool",
+            "reason": "Blocked unsupported Pi shell tool: powershell",
+        }
+    if name == "subagent":
+        if reason := _check_pi_subagent_args(args, cwd, home=home):
+            return {"decision": "deny", "label": reason, "reason": f"Blocked subagent cwd ({reason})"}
+        return {"decision": "allow"}
     if name == "bash":
-        hit = _evaluate_shell_args(args, cwd, tool_label="bash", home=home)
+        hit = _evaluate_shell_args(args, cwd, tool_label="bash", home=home, check_base_cwd=True)
         if hit is None:
             return {"decision": "allow"}
         if hit[0] == "deny":
@@ -578,6 +705,8 @@ def evaluate_pi_tool_call(payload: Mapping[str, Any] | None, *, home: str | None
             "preview": sanitize_preview(hit[2], max_len=240, match_span=hit[3]),
         }
     if name in PI_FILE_TOOLS:
+        if name in {"find", "grep"} and (glob_reason := _check_pi_search_glob(name, args, cwd, home=home)):
+            return {"decision": "deny", "reason": glob_reason}
         reason = _check_file_args(
             name,
             args,

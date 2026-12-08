@@ -18,11 +18,13 @@
     ".private.fish",
     ".pi/agent/auth.json",
     ".pi/agent/mcp-auth.json",
+    ".pi/agent/mcp.json",
     ".gemini/oauth_creds.json",
     ".gemini/antigravity/mcp_oauth_tokens.json",
     ".gemini/antigravity-cli/antigravity-oauth-token"
   ],
   "write_only_home_deny_relative": [
+    ".agents/AGENTS.md",
     ".agents/guard-policy.json",
     ".copilot/config.json",
     ".copilot/hooks",
@@ -32,9 +34,20 @@
     ".gemini/antigravity-cli/settings.json",
     ".gemini/config/config.json",
     ".gemini/config/hooks.json",
+    ".pi/agent/AGENTS.md",
+    ".pi/agent/AGENTS.override.md",
+    ".pi/agent/APPEND_SYSTEM.md",
+    ".pi/agent/CLAUDE.md",
+    ".pi/agent/SYSTEM.md",
+    ".pi/agent/agents",
     ".pi/agent/extensions",
     ".pi/agent/git",
+    ".pi/agent/mcp.json",
+    ".pi/agent/models.json",
+    ".pi/agent/npm",
+    ".pi/agent/prompts",
     ".pi/agent/settings.json",
+    ".pi/agent/skills",
     ".pi/agent/trust.json"
   ],
   "protected_profiles": [
@@ -69,6 +82,11 @@
     {
       "pattern": "{cmd}with-secret\\s+[A-Z_][A-Z0-9_]*\\s+(?:--\\s+)?(?:(?:(?:env|command)(?:\\s+-[^\\s;&|()$`\\n]+){0,3}|exec)\\s+|[A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()$`\\n]*\\s+)*(?:[^\\s;|&`$\\n]*/)?(?:env|printenv|export|set|sh|bash|zsh|fish|dash|ksh|python(?:\\d+(?:\\.\\d+)*)?|perl|ruby|node|awk|jq)\\b",
       "label": "secret dump or shell wrapper via with-secret",
+      "action": "deny"
+    },
+    {
+      "pattern": "{cmd}pi\\s+(?:--agent-dir(?:=|\\s+)[^\\s;|&`)}]+\\s+){0,2}(?:auth\\s+(?:print-api-key|print-bearer-token|check\\b[^\\n;|&`)}]*--credentials)|mcp\\s+(?:add|remove)|(?:install|remove|uninstall))\\b",
+      "label": "Pi CLI credential dump or config/package mutation",
       "action": "deny"
     },
     {
