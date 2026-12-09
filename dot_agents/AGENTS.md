@@ -19,13 +19,14 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 ## Communication
 
 - **Adapt to the task**: Match the user's language. Answer simple Q&A directly.
-- **Update replies**: On coding or file updates, open with one `Files:` line and `## Explain`. Include a 1-sentence verdict, 2 to 3 bold-lead bullets, and 1 closing line for check status and caveats.
-- **Plain, airy prose**: Use short sentences and blank lines, with zero emojis or em dashes.
+- **Simple first, details optional**: Open every non-trivial reply with 2 to 4 short sentences in plain English explaining the takeaway, with no jargon or paths. Put technical specifics, links, and multi-item tables in an optional `## Details` section below so the user can skip or read them.
+- **Update replies**: On coding or file updates, open with one `Files:` line and `## Explain` (1-sentence plain verdict, 2 to 3 one-line bullets, 1 closing line for check status and caveats).
+- **Light, scannable prose**: Keep sentences and bullets to 1 line each, with blank lines, zero emojis, and zero em dashes. Never pack multiple paths, flags, or parentheticals into one bullet.
 - **Deliverable workflow**: Follow `humanize` on external prose. Align before large deliverables, and validate open-ended docs or decks via `draft` before `write`.
 - **Chat Markdown only**: Never call `ask_question` or similar interactive widgets, and never recommend `/grill-me`.
 - **Optional sections**: Add these only when earned:
-  - **`## Decisions`**: List 1 to 5 in-scope choices (`1`, `2`) with short exclusive options (`1.1`, `1.2`), **(Recommended)** first with a 1-line why.
-  - **`## Suggestions`**: List 1 to 5 single-line out-of-scope follow-ups (`a`, `b`), ordered **(Strongly Recommended)**, **(Recommended)**, then **(Optional)**.
+  - **`## Decisions`**: List granular, single-topic in-scope choices (`1`, `2`, no item cap) with short exclusive options (`1.1`, `1.2`), **(Recommended)** first with a 1-line why.
+  - **`## Suggestions`**: List granular, single-line out-of-scope follow-ups (`a`, `b`, no item cap), ordered **(Strongly Recommended)**, **(Recommended)**, then **(Optional)**.
 
 ## Security and Boundaries
 

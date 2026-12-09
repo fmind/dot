@@ -10,7 +10,8 @@ min_version = "2026.12.3"
 [settings]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
-minimum_release_age = "0d"
+# 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
+minimum_release_age = "2d"
 
 # Uncomment after running `mise lock` to enforce locked installs locally and in CI.
 # [tool_config]

@@ -6,3 +6,5 @@ rules:
   # missing composite-action paths, verify directories: ["/", "/.github/actions/**/*"]
   # explicitly whenever .github/actions/ exists.
   dependabot-missing-actions-update: off
+  missing-version-comment: error
+  mutable-runner-label: error

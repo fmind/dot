@@ -14,6 +14,7 @@ Reference for [cd.yml](../templates/cd.yml) and [image-platforms.py](../template
 - **Separate build, attest, and publish**: build `dist/` without OIDC, verify tag == `v$(uv version --short)` and `python-package.sha256`, attest provenance in an isolated job (`actions/attest` after verifying hashes and file count), and grant `id-token: write` solely to `pypa/gh-action-pypi-publish`.
 - **Preserve PEP 740 attestations**: `pypa/gh-action-pypi-publish` signs PEP 740 `publish/v1`. Never pre-create `*.publish.attestation` or split uploads.
 - **Multi-platform releases**: call `ci.yml` via `workflow_call` from `cd.yml` when wheels require multiple runners.
+- **Verify GitHub release assets before publishing**: create the release as `--draft`, download the uploaded files (`gh release download "$RELEASE_TAG" --dir "$RUNNER_TEMP/release-assets"`), run `diff --recursive dist "$RUNNER_TEMP/release-assets"`, and publish with `gh release edit "$RELEASE_TAG" --draft=false --verify-tag` only after byte equality passes.
 
 ## OCI Container Pipeline
 

@@ -5,6 +5,7 @@
 .agents/tmp/
 .claude/
 .gemini/
+.pi/
 
 *.py[co]
 .cache/

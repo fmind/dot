@@ -26,7 +26,7 @@ Build reproducible, non-root `uv` Python images locally, verify `@sha256:` diges
 
 1. **Smoke-test**: `docker load --input tmp/image.tar`, then test `/health` and `/ready` under least privilege (`docker run --rm --cap-drop=ALL --security-opt=no-new-privileges -p 127.0.0.1:8080:8080 --env-file <env-file> -e HOST=0.0.0.0 -e PORT=8080 -e ENVIRONMENT=production <slug>:local`, or exercise CLI exit codes). Add `--read-only` when no FS writes occur.
 1. **Push when authorized**: always pass explicit `--platform` (`linux/amd64` or `linux/amd64,linux/arm64`) on `docker buildx build --platform linux/amd64 --push --tag "$IMAGE_REPOSITORY:$TAG" --metadata-file tmp/image-metadata.json .`, validate `containerimage.digest` (`^sha256:[0-9a-f]{64}$`), and record `$IMAGE_REPOSITORY@$DIGEST`.
-1. **Sign, attest & clean up**: run the [cosign release sequence](../docker/references/cosign.md#release-sequence) on `$IMAGE_REPOSITORY@$DIGEST` (automated in [CD template](../../../github/references/ci-cd/templates/cd.yml)), then clean task-owned artifacts per [resource cleanup](../docker/references/resource-cleanup.md).
+1. **Sign, attest & clean up**: run the [cosign release sequence](../docker/references/cosign.md#release-sequence) on `$IMAGE_REPOSITORY@$DIGEST` (automated in [CD template](../../../github/references/ci-cd/templates/cd.yml)), scan live deployed digests weekly with a read-only WIF job (`check:image:deployed`, retaining advisory artifacts), then clean task-owned artifacts per [resource cleanup](../docker/references/resource-cleanup.md).
 
 ## Gotchas
 

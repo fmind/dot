@@ -27,7 +27,6 @@ pre-commit:
             glob: "{**/*.py,pyproject.toml}"
             run: mise run check:types
 pre-push:
-  parallel: true
   jobs:
     - name: check
       run: mise run check

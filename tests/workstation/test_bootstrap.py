@@ -215,7 +215,7 @@ def test_every_copy_of_the_mise_version_agrees() -> None:
         settings = config.get("settings", {})
         assert settings.get("lockfile") is True, template_file
         assert settings.get("lockfile_platforms") == ["linux-arm64", "linux-x64", "macos-arm64"], template_file
-        assert settings.get("minimum_release_age") == "0d", template_file
+        assert settings.get("minimum_release_age") == "2d", template_file
     readme = re.search(r"requires mise ([0-9.]+[0-9])", (ROOT / "README.md").read_text(encoding="utf-8"))
     assert readme is not None
     copies["README.md"] = readme.group(1)
