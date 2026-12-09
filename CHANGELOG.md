@@ -2,6 +2,30 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.10.0] - 2026-12-09
+
+### Features
+
+- _(guard)_ Harden Pi tool guard and expand protected agent paths
+- _(dot)_ Reconcile pinned Pi packages and refine repo audit checks
+- _(macos)_ Add launchd agentsview units and harden dot checks
+- _(skills)_ Add /design skill for editable Google Slides UI mockups
+
+### Bug Fixes
+
+- _(security)_ Harden secret-dir repairs, guard policy, and privacy tokens
+- _(workstation)_ Prevent reload-hook state poisoning and harden macOS log rotation
+
+### Documentation
+
+- _(skills)_ Update harness, GitHub, and Python test-integrity templates
+
+### Miscellaneous
+
+- _(deps)_ Pin fmind/theme 416c1b8 and refresh locks
+- _(supagents)_ Upgrade to supagents 2.1.0 and drop supagents.yaml
+- _(deps)_ Upgrade locked tools, theme pin, dprint, and nvim plugins
+
 ## [18.9.1] - 2026-12-06
 
 ### Bug Fixes
