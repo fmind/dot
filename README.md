@@ -139,7 +139,7 @@ Setup links [`skills/`](skills/) into `~/.agents/skills/` beside standalone inst
 
 Common slash commands (`agy -c` resumes a session, and `/compact` shrinks active context):
 
-- **Deliverables:** [`/calibrate`](skills/calibrate/SKILL.md) (voice, layout, and tone calibration), [`/draft`](skills/draft/SKILL.md) (near-final DRAFT-stamped drafts for big docs and decks), [`/write`](skills/write/SKILL.md) (Google Docs, Sheets, Slides, Gmail drafts, and Typst PDF/PPTX decks), [`/humanize`](skills/humanize/SKILL.md) (simplicity rules, golden examples, and rewrites), and [`/clipboard`](skills/clipboard/SKILL.md) (copy last output)
+- **Deliverables:** [`/calibrate`](skills/calibrate/SKILL.md) (voice, layout, and tone calibration), [`/design`](skills/design/SKILL.md) (editable 16:9 UI mockups in Google Slides instead of Figma), [`/draft`](skills/draft/SKILL.md) (near-final DRAFT-stamped drafts for big docs and decks), [`/write`](skills/write/SKILL.md) (Google Docs, Sheets, Slides, Gmail drafts, and Typst PDF/PPTX decks), [`/humanize`](skills/humanize/SKILL.md) (simplicity rules, golden examples, and rewrites), and [`/clipboard`](skills/clipboard/SKILL.md) (copy last output)
 - **Review & trimming:** [`/full-review`](skills/full-review/SKILL.md) (repo/PR audit, smoke tests, HTTP probing) and [`/subagent`](skills/subagent/SKILL.md) (adversarial reviewers)
 - **Workflows & status:** [`/skillify`](skills/skillify/SKILL.md) (lesson capture, skill authoring, and token trimming) and [`/fmind`](skills/fmind/SKILL.md) (portfolio and daily news)
 

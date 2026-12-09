@@ -31,4 +31,4 @@ Native editable Google Slides plumbing via [gws](../../../gws/SKILL.md) (`gws sl
 ## Documentation
 
 - [Google Slides API](https://developers.google.com/workspace/slides/api/guides/presentations), [Slides `batchUpdate`](https://developers.google.com/workspace/slides/api/guides/batch), [Drive uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads)
-- Companions: [draft](../../../draft/SKILL.md), [write/typst-deck](../typst-deck/GUIDE.md), [humanize](../../../humanize/SKILL.md), [diagrams-as-code](../../../diagrams-as-code/SKILL.md), [gws](../../../gws/SKILL.md).
+- Companions: [design](../../../design/SKILL.md) (native editable product UI mockups in Google Slides), [draft](../../../draft/SKILL.md), [write/typst-deck](../typst-deck/GUIDE.md), [humanize](../../../humanize/SKILL.md), [diagrams-as-code](../../../diagrams-as-code/SKILL.md), [gws](../../../gws/SKILL.md).

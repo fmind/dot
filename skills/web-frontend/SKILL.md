@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/web-frontend
   created: "2026-09-03"
-  updated: "2026-12-04"
+  updated: "2026-12-09"
 ---
 
 # Web Frontend
@@ -57,4 +57,4 @@ Upstream: `GoogleChrome/modern-web-guidance`. Follow [vendor-skill policy](../ag
 
 - [Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance) · [repo](https://github.com/GoogleChrome/modern-web-guidance) · [npm](https://registry.npmjs.org/modern-web-guidance) · [Tailwind releases](https://github.com/tailwindlabs/tailwindcss/releases)
 - Copy/number rules adapted from [anthropics/skills frontend-design](https://github.com/anthropics/skills/blob/ca45fc496a3436251f191354091d557da31c15b5/skills/frontend-design/SKILL.md) (Apache-2.0) and [taste-skill app-screens](https://github.com/Leonxlnx/taste-skill/blob/12af471f627f866411b4bd785b19646d3672784c/skills/taste-skill/references/app-screens.md) (MIT).
-- Companion: [python/foundation](../python/references/foundation/GUIDE.md).
+- Companions: [design](../design/SKILL.md) (editable Google Slides UI mockups before coding), [python/foundation](../python/references/foundation/GUIDE.md).
