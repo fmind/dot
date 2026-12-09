@@ -3712,19 +3712,19 @@ checksum = "sha256:1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a
 url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz"
 
 [[tools."pypi:brain-framework"]]
-version = "36.0.0"
+version = "36.1.0"
 backend = "pypi:brain-framework"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-brain-framework/36.0.0~1400da60", digest = "sha256:dd5fc1f3a3694646705daacea2ec059a4caa5fdbec15bb905b07107f002cf17b" }
+uv = { path = "locks/pypi-brain-framework/36.1.0~1400da60", digest = "sha256:34d3a2b9d742dc796d7e6c4668a02998bef41aaf30513f5d62c552bc047da7ac" }
 
 [tools."pypi:brain-framework".options]
 python = "3.15"
 
 [[tools."pypi:fmind"]]
-version = "3.0.4"
+version = "3.0.5"
 backend = "pypi:fmind"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-fmind/3.0.4~a26182ec", digest = "sha256:6c4bb4c508216195b4f1d699d91a43051959fdb6950b567cf11562b561abea17" }
+uv = { path = "locks/pypi-fmind/3.0.5~a26182ec", digest = "sha256:6cb7c2839b1bbd6e8a4f9e6aec0282e5431be0bc0fc7c8e6987fba61387f6acf" }
 
 [tools."pypi:fmind".options]
 python = "3.15"
@@ -3733,7 +3733,7 @@ python = "3.15"
 version = "2.6.0"
 backend = "pypi:huggingface_hub"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-huggingface-hub/2.6.0~d5993b65", digest = "sha256:e06e4e670ce2ccdd7c7f5f1ba534dbe6baa155a366c1bd8532e76d7f1459d367" }
+uv = { path = "locks/pypi-huggingface-hub/2.6.0~d5993b65", digest = "sha256:661fb7620f68116e590d46a1c77f5629c9c3d02b20b57993f6dda422530e499f" }
 
 [tools."pypi:huggingface_hub".options]
 python = "3.15"
@@ -3855,25 +3855,27 @@ conda_deps = [
 ]
 
 [[tools.starship]]
-version = "1.27.0"
+version = "1.28.0"
 backend = "aqua:starship/starship"
 specifiers = ["latest"]
 
 [tools.starship."platforms.linux-arm64"]
-checksum = "sha256:341f5cbf24699fa0b27ec88965ad25f862ea09e15d35a543fd6ffdff1d2aa00d"
+checksum = "sha256:d29296faadd11db877086492dca0a3e8bb042ddaf9c3501323102a35ea20a499"
 checksum_source = "mise-versions"
-url = "https://github.com/starship/starship/releases/download/v1.27.0/starship-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/starship/starship/releases/assets/650074383"
+url = "https://github.com/starship/starship/releases/download/v1.28.0/starship-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/starship/starship/releases/assets/841245104"
 
 [tools.starship."platforms.linux-x64"]
-checksum = "sha256:3b94758850901717eb36aa1b53f8492c1322506ec6d41273bc6151e79ed8e4a1"
-url = "https://github.com/starship/starship/releases/download/v1.27.0/starship-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/starship/starship/releases/assets/650074501"
+checksum = "sha256:354eb37cf2e7ccbaead900d07e7b2f20e3e981ad0b2e6ea1390572fc5cb1d136"
+checksum_source = "mise-versions"
+url = "https://github.com/starship/starship/releases/download/v1.28.0/starship-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/starship/starship/releases/assets/841245351"
 
 [tools.starship."platforms.macos-arm64"]
-checksum = "sha256:5362da8cb2928f98f3ce0ffda697cf0f8de70081db000dae316d6d3a404f6cf0"
-url = "https://github.com/starship/starship/releases/download/v1.27.0/starship-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/starship/starship/releases/assets/650074353"
+checksum = "sha256:216b41285a4e07ba8029ecc3e084f7c695186c274f4ae157d8787de25d93498e"
+checksum_source = "mise-versions"
+url = "https://github.com/starship/starship/releases/download/v1.28.0/starship-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/starship/starship/releases/assets/841245030"
 
 [[tools.stylua]]
 version = "2.6.0"
@@ -3991,27 +3993,27 @@ url = "https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-ap
 url_api = "https://api.github.com/repos/typst/typst/releases/assets/480299147"
 
 [[tools.typstyle]]
-version = "0.15.3"
+version = "0.15.4"
 backend = "aqua:typstyle-rs/typstyle"
 specifiers = ["latest"]
 
 [tools.typstyle."platforms.linux-arm64"]
-checksum = "sha256:3a8bcd929995904b4cd830cd9d6b1e620e5ed5ee9727198b1b5e2cc5f8cd48b8"
+checksum = "sha256:c46356b416adacba3d5860f2bd17858204bf62e26ba52fbdb81e811079871f4e"
 checksum_source = "mise-versions"
-url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.3/typstyle-aarch64-unknown-linux-gnu"
-url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/751380546"
+url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.4/typstyle-aarch64-unknown-linux-gnu"
+url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/839681172"
 
 [tools.typstyle."platforms.linux-x64"]
-checksum = "sha256:e605da8ac55815bd343596210211994af02b54069bfd306f71d07c16542f74c2"
+checksum = "sha256:ac2069671cb114aa23fa922f7aca3344b5e982cdf97b78d8b577afc47ebe23c1"
 checksum_source = "mise-versions"
-url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.3/typstyle-x86_64-unknown-linux-gnu"
-url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/751380101"
+url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.4/typstyle-x86_64-unknown-linux-gnu"
+url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/839680687"
 
 [tools.typstyle."platforms.macos-arm64"]
-checksum = "sha256:a895316b606319bf05764402ea151c179d7de496526c4060594c2c1a5edf1224"
+checksum = "sha256:e9f38e51a2572e0c967038d5fe656278730e8233f6dce06b6c45792decbcb381"
 checksum_source = "mise-versions"
-url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.3/typstyle-aarch64-apple-darwin"
-url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/751380797"
+url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.4/typstyle-aarch64-apple-darwin"
+url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/839681445"
 
 [[tools.usage]]
 version = "7.5.0"

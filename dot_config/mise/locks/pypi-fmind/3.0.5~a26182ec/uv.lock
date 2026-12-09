@@ -31,15 +31,15 @@ wheels = [
 
 [[package]]
 name = "fmind"
-version = "3.0.4"
+version = "3.0.5"
 source = { registry = "https://pypi.org/simple/" }
 dependencies = [
     { name = "rich" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/31/29/a9cf42f609cc1409eb55e4d812beb219a3f9b54e8783c00c74720c05b1dd/fmind-3.0.4.tar.gz", hash = "sha256:02893318bba6ca34f54a4a6997341c3b6872dcd34e0404a1a88c881b25275441", size = 23443, upload-time = "2026-11-22T20:50:23.844Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d7/08/3607b1a6c3a2eb65f4c12607d01a6ba4a0e9196413104f8d77cbcb9c32d1/fmind-3.0.5.tar.gz", hash = "sha256:2cda73c8e7eb65b87c7bd457501449b9bea2520d81c8137ed888e8a4b1b792cf", size = 25864, upload-time = "2026-12-07T21:17:27.849Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b7/f7/c053d67853e02559264b0dd88927f0d18a2fc6f5c81796d21f2d03da3f73/fmind-3.0.4-py3-none-any.whl", hash = "sha256:b231478a86ec6c76e267d746c23c640661ddd9b143ca1db96a47875182919eaf", size = 25844, upload-time = "2026-11-22T20:50:22.722Z" },
+    { url = "https://files.pythonhosted.org/packages/aa/cf/e98a1323155a84bfe23161ff3fb967e2044e1bea103662ccfca7de40d2b2/fmind-3.0.5-py3-none-any.whl", hash = "sha256:6dc454aedffb31e621b494234a070bc2b380c49d9a57de1d5aaa0f69fde41e02", size = 27146, upload-time = "2026-12-07T21:17:26.776Z" },
 ]
 
 [[package]]
@@ -72,7 +72,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "fmind", specifier = "==3.0.4" }]
+requires-dist = [{ name = "fmind", specifier = "==3.0.5" }]
 
 [[package]]
 name = "pydantic"
