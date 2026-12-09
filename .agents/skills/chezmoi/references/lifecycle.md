@@ -9,11 +9,10 @@ Operational details for hooks, modifiers, externals, systemd units, workstation 
   - Host-shared JSON/JSONC configs (`configs/*.json` via `dot sync`): `dot/tests/test_sync.py` and `test_harness_config.py`.
 - **`run_*` scripts**: plain hooks execute on every apply, while `once_` and `onchange_` rerun only when template or content hashes change.
 
-### Linux user services and timers
+### Linux user services and macOS LaunchAgents
 
-- **Enablement**: link services in `dot_config/systemd/user/default.target.wants` and timers in `timers.target.wants`.
-- **Reload hook**: `run_onchange_after_systemd-user-reload.sh.tmpl` hashes the managed units and drop-ins, runs `systemctl --user daemon-reload`, restarts `agentsview.service` and starts `agentsview-audit.timer` when `agentsview` is installed, and starts `antigravity-cli-daemon-update.timer`.
-- **No daemon auto-restart**: never restart `antigravity-cli-daemon.service` during apply because active Remote Control sessions may run inside it. Print a manual restart hint instead.
+- **Linux (`systemd --user`)**: link services in `dot_config/systemd/user/default.target.wants` and timers in `timers.target.wants`. `run_after_systemd-user-reload.sh` fingerprints deployed unit files plus the `agentsview` binary into `${XDG_CACHE_HOME:-~/.cache}/fmind-dot/systemd-user.stamp`, runs `systemctl --user daemon-reload`, restarts `agentsview.service` and starts `agentsview-audit.timer` when `agentsview` is installed, and starts `antigravity-cli-daemon-update.timer` without poisoning state on bare applies or headless runs. Never restart `antigravity-cli-daemon.service` during apply because active Remote Control sessions may run inside it; print a manual restart hint instead.
+- **macOS (`launchd`)**: `private_Library/private_LaunchAgents/` deploys `dev.fmind.agentsview.plist` and `dev.fmind.agentsview-audit.plist` (`Umask 63`, ignored off macOS via `.chezmoiignore`). `run_after_launchd-agents-reload.sh` fingerprints both plists and the `agentsview` version into `${XDG_CACHE_HOME:-~/.cache}/fmind-dot/launchd-agents.stamp`, runs `bootout` -> `~/.local/libexec/agentsview-audit --cap-logs --create` (`dir_fd`/`O_NOFOLLOW` `0600` log capping) -> `bootstrap` (with one retry) only when a GUI domain is active.
 
 ## Managed workstation targets
 

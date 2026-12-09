@@ -7,7 +7,10 @@ if [ -d /opt/homebrew/bin ]; then
     *) export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:${PATH}" ;;
   esac
 fi
-export PATH="${HOME}/.local/share/mise/shims:${HOME}/.local/share/mise/bin:${HOME}/.local/bin:${PATH}"
+case ":${PATH}:" in
+  *":${HOME}/.local/share/mise/shims:"*) ;;
+  *) export PATH="${HOME}/.local/share/mise/shims:${HOME}/.local/share/mise/bin:${HOME}/.local/bin:${PATH}" ;;
+esac
 if command -v mise >/dev/null 2>&1; then
   mise_activation="$(mise activate zsh)"
   eval "${mise_activation}"

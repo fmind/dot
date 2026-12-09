@@ -7,7 +7,7 @@ metadata:
   author: Médéric HURIER (Fmind)
   source: github.com/fmind/dot/tree/main/skills/agent-harnesses
   created: "2026-09-16"
-  updated: "2026-12-06"
+  updated: "2026-12-09"
 ---
 
 # Agent Harnesses & Project Setup
