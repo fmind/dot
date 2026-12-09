@@ -21,7 +21,8 @@
     ".pi/agent/mcp.json",
     ".gemini/oauth_creds.json",
     ".gemini/antigravity/mcp_oauth_tokens.json",
-    ".gemini/antigravity-cli/antigravity-oauth-token"
+    ".gemini/antigravity-cli/antigravity-oauth-token",
+    ".sonar/sonarqube-cli/tokens.json"
   ],
   "write_only_home_deny_relative": [
     ".agents/AGENTS.md",

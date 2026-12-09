@@ -12,6 +12,7 @@
 .config/vale/styles/config/scripts/ProseBackticks.tengo
 .local/bin/decision
 .local/bin/decision.lock
+.local/libexec/systemd/agentsview-audit
 .pi/agent/extensions/bash-guard.ts
 .pi/agent/extensions/copy.ts
 .pi/agent/extensions/git-checkpoint.ts
@@ -26,6 +27,7 @@
 .pi/agent/extensions/statusline.ts
 .pi/agent/extensions/subagent
 .pi/agent/extensions/web-search
+.pi/agent/extensions/web-search.ts
 {{- range list "containers" "decision" "infra-as-code" "openspec" "sre" }}
 {{- $target := joinPath $.chezmoi.destDir ".agents/skills" . }}
 {{- $info := lstat $target }}

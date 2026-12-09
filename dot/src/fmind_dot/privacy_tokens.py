@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import socket
@@ -219,6 +220,50 @@ def _extract_dot_config_tokens(configs: list[dict[str, Any]], add: Callable[[str
                     add(val)
 
 
+def _extract_agy_project_token(home: Path, add: Callable[[str], None]) -> None:
+    settings_path = home / ".gemini/antigravity-cli/settings.json"
+    try:
+        if not stat.S_ISREG(settings_path.stat().st_mode):
+            return
+        data = json.loads(settings_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    except (OSError, UnicodeError, ValueError) as error:
+        raise _privacy_error(settings_path, f"fix or remove the file ({error.__class__.__name__})") from error
+    if (
+        isinstance(data, dict)
+        and isinstance(gcp := data.get("gcp"), dict)
+        and isinstance(proj := gcp.get("project"), str)
+    ):
+        add(proj)
+
+
+def _extract_gcloud_project_tokens(home: Path, add: Callable[[str], None]) -> None:
+    gcloud_dir = home / ".config/gcloud/configurations"
+    for path in _listdir(gcloud_dir) or ():
+        if not path.name.startswith("config_"):
+            continue
+        try:
+            if not stat.S_ISREG(path.stat().st_mode):
+                continue
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeError) as error:
+            raise _privacy_error(path, f"fix or remove the file ({error.__class__.__name__})") from error
+        for match in re.finditer(r"^\s*project\s*=\s*(.+?)\s*$", text, re.MULTILINE):
+            add(match.group(1).strip().strip("\"'"))
+
+
+def _extract_cloud_project_tokens(home: Path, add: Callable[[str], None]) -> None:
+    if home.resolve() == Path.home().resolve():
+        for env_key in ("ANTIGRAVITY_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT"):
+            if val := os.environ.get(env_key, "").strip():
+                add(val)
+    _extract_agy_project_token(home, add)
+    _extract_gcloud_project_tokens(home, add)
+
+
 def _extract_git_tokens(home: Path, add: Callable[[str], None]) -> None:
     skip = {"allowed_signers", "colors.gitconfig", "personal.gitconfig", "theme.gitconfig"}
     git_configs = [p for p in _listdir(home / ".config/git") or () if p.name not in skip]
@@ -262,6 +307,7 @@ def workstation_tokens(
 
     _add(home.name)
     _extract_dot_config_tokens(configs, _add)
+    _extract_cloud_project_tokens(home, _add)
     for entry in _listdir(home / ".config") or ():
         if entry.name.startswith("gws-"):
             _add(entry.name.removeprefix("gws-"))

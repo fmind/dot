@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>dev.fmind.agentsview-audit</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/bin/sh</string>
+      <string>{{ joinPath .chezmoi.homeDir ".local/libexec/agentsview-audit" | html }}</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>AGENTSVIEW_TELEMETRY_ENABLED</key>
+      <string>0</string>
+    </dict>
+    <key>WorkingDirectory</key>
+    <string>{{ .chezmoi.homeDir | html }}</string>
+    <key>StartCalendarInterval</key>
+    <dict>
+      <key>Weekday</key>
+      <integer>0</integer>
+      <key>Hour</key>
+      <integer>5</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+    <key>Umask</key>
+    <integer>63</integer>
+    <key>StandardOutPath</key>
+    <string>{{ joinPath .chezmoi.homeDir "Library/Logs/dev.fmind.agentsview-audit.log" | html }}</string>
+    <key>StandardErrorPath</key>
+    <string>{{ joinPath .chezmoi.homeDir "Library/Logs/dev.fmind.agentsview-audit.log" | html }}</string>
+  </dict>
+</plist>

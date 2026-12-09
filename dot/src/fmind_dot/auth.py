@@ -3,6 +3,7 @@
 import argparse
 import os
 import shlex
+import stat
 from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Any
@@ -110,6 +111,43 @@ def _warn_plaintext(state: State, entry: dict[str, Any] | None) -> None:
         _notice(state, msg, "warn")
 
 
+def _tighten_secret_dir(directory: Path) -> None:
+    """Enforce 0700 on a credential directory and 0600 on its regular files without following symlinks."""
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        dir_fd = os.open(directory, dir_flags)
+    except OSError:
+        return
+    try:
+        dir_info = os.fstat(dir_fd)
+        if not stat.S_ISDIR(dir_info.st_mode) or dir_info.st_uid != os.getuid():
+            return
+        if stat.S_IMODE(dir_info.st_mode) & ~0o700:
+            os.fchmod(dir_fd, 0o700)
+    except OSError:
+        return
+    finally:
+        os.close(dir_fd)
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    for entry in entries:
+        try:
+            fd = os.open(entry, file_flags)
+        except OSError:
+            continue
+        try:
+            info = os.fstat(fd)
+            if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) & ~0o600:
+                os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
+
+
 def login_workspace(
     state: State,
     *,
@@ -152,6 +190,7 @@ def login_workspace(
     config_dir = env_path("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", Path.home() / ".config" / "gws")
     for name in ("token_cache.json", "sa_token_cache.json"):
         (config_dir / name).unlink(missing_ok=True)
+    _tighten_secret_dir(config_dir)
     if not workspace_ready(state, extra):
         raise DotError("Workspace login did not satisfy the requested scopes; inspect gws auth status and retry")
     if extra:

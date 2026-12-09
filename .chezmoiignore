@@ -33,6 +33,8 @@ tests
 {{- if ne .chezmoi.os "darwin" }}
 .config/mise/conf.d/macos.toml
 .zprofile
+Library
+launchd-agents-reload.sh
 {{- end }}
 
 {{- if ne .chezmoi.os "linux" }}

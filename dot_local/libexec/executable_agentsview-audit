@@ -1,0 +1,38 @@
+#!/bin/sh
+# Weekly AgentsView audit: scan secrets, cap macOS launchd logs, and build friction digests when opted in.
+set -eu
+
+for label in dev.fmind.agentsview dev.fmind.agentsview-audit; do
+  log_file="${HOME}/Library/Logs/${label}.log"
+  if [ -f "${log_file}" ] && [ ! -L "${log_file}" ]; then
+    chmod 600 "${log_file}" 2>/dev/null || true
+    size="$(wc -c <"${log_file}")"
+    size="${size#"${size%%[![:space:]]*}"}"
+    size="${size%"${size##*[![:space:]]}"}"
+    if [ "${size}" -gt 5242880 ]; then
+      tmp="$(mktemp "${HOME}/Library/Logs/.${label}.XXXXXX")"
+      chmod 600 "${tmp}"
+      tail -c 1048576 "${log_file}" >"${tmp}"
+      cat "${tmp}" >"${log_file}"
+      rm -f -- "${tmp}"
+    fi
+  fi
+done
+
+av="${HOME}/.local/share/mise/installs/github-kenn-io-agentsview/latest/agentsview"
+"${av}" secrets scan --backfill
+
+if out=$("${av}" friction run 2>&1); then
+  if [ -n "${out}" ]; then
+    printf '%s\n' "${out}"
+  fi
+  exit 0
+fi
+
+case "${out}" in
+*"not enabled"*) exit 0 ;;
+*)
+  printf '%s\n' "${out}" >&2
+  exit 1
+  ;;
+esac

@@ -423,6 +423,12 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     (home / ".config/dot.yaml").write_text(
         "auth:\n  workspace:\n    project: fmind-internal-9999\npull:\n  directories:\n    - ~/code/acme-internal/\ntrust:\n  github_owners:\n    - acme-corp\n"
     )
+    (home / ".gemini/antigravity-cli").mkdir(parents=True)
+    (home / ".gemini/antigravity-cli/settings.json").write_text(
+        '{"gcp": {"project": "agy-private-proj-42", "location": "eu"}}\n'
+    )
+    (home / ".config/gcloud/configurations").mkdir(parents=True)
+    (home / ".config/gcloud/configurations/config_default").write_text("[core]\nproject = gcloud-priv-proj-77\n")
     bad_work, bad_peer = "@".join(("alice", "acmecorp.net")), "@".join(("bob", "corp-domain.io"))
     (home / ".config/git/config.acmecorp").write_text(f"[user]\n\temail = {bad_work}\n\tuser = alice-partner\n")
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, timeout=30)
@@ -441,10 +447,11 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     )
     assert privacy.privacy_findings(repo, home=home) == []
 
-    (repo / "sample.py").write_text(f'BAD = "{bad_peer}"\nPROJ = "fmind-internal-9999"\n')
-    findings = privacy.privacy_findings(repo, home=home)
-    assert any("unapproved email domain 'corp-domain.io'" in f for f in findings)
-    assert any("local workstation identifier 'fmind-internal-9999'" in f for f in findings)
+    for leaked in ("fmind-internal-9999", "agy-private-proj-42", "gcloud-priv-proj-77"):
+        (repo / "sample.py").write_text(f'BAD = "{bad_peer}"\nPROJ = "{leaked}"\n')
+        findings = privacy.privacy_findings(repo, home=home)
+        assert any("unapproved email domain 'corp-domain.io'" in f for f in findings)
+        assert any(f"local workstation identifier '{leaked}'" in f for f in findings)
     (repo / "sample.py").write_text('OK = "alice@example.com"\n')
     assert privacy.privacy_findings(repo, home=home) == []
     subprocess.run(["git", "-C", str(repo), "add", "sample.py"], check=True, timeout=30)
@@ -457,12 +464,26 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     assert any(f"unapproved author email {bad_work!r}" in f for f in privacy.privacy_findings(repo, home=home))
 
     (home / ".config/git/config.acmecorp").unlink()
+    (home / ".gemini/antigravity-cli/settings.json").unlink()
+    (home / ".config/gcloud/configurations/config_default").unlink()
     monkeypatch.setattr(privacy_tokens.socket, "gethostname", lambda: "workbench.example.test")
     (home / ".config/dot.yaml").write_text(
         "trust:\n  github_owners: [acme-corp]\nprivacy:\n  allowed_tokens: [WorkBench]\n"
     )
     (home / ".config/dot.work.yaml").write_text("pull:\n  directories: [~/work/secondary-org]\n")
-    assert privacy_tokens.workstation_tokens(home, include_hostname=True) == {"acme-corp", "secondary-org"}
+    monkeypatch.setenv("HOME", str(home))
+    for var in ("GOOGLE_CLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("ANTIGRAVITY_CLOUD_PROJECT", "env-private-proj-99")
+    assert privacy_tokens.workstation_tokens(home, include_hostname=True) == {
+        "acme-corp",
+        "env-private-proj-99",
+        "secondary-org",
+    }
+    # Env project tokens must not leak when inspecting an unrelated synthetic home.
+    other_home = tmp_path / "other-home"
+    other_home.mkdir()
+    assert "env-private-proj-99" not in privacy_tokens.workstation_tokens(other_home)
 
 
 @pytest.mark.parametrize(

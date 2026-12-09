@@ -598,3 +598,125 @@ def test_doctor_checks_pinned_pi_git_packages(tmp_path: Path, monkeypatch: pytes
     broken = system_module._inspect_agent("pi")  # noqa: SLF001
     assert (broken.status, broken.condition) == ("fail", "broken")
     assert "invalid settings.json" in broken.details
+
+
+def test_doctor_chezmoi_config_and_nvim_plugin_drift(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / ".chezmoi.toml.tmpl").write_text("[data]\n", encoding="utf-8")
+    cfg = tmp_path / ".config/chezmoi/chezmoi.toml"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("[data]\n", encoding="utf-8")
+    os.utime(cfg, (1_700_000_000, 1_700_000_000))
+
+    git_ts = {"value": "1700000100\n"}
+
+    def run_cmd(cmd: list[str], *_a: object) -> CommandResult:
+        if cmd[:2] == ["chezmoi", "source-path"]:
+            return CommandResult(str(source) + "\n", "", 0)
+        if cmd[0] == "git":
+            return CommandResult(git_ts["value"], "", 0)
+        return CommandResult("", "", 1)
+
+    st = make_state(ScriptedRunner({"chezmoi", "git"}, run=run_cmd))
+    by_name = {r.name: r for r in system_module._install_results(st)}  # noqa: SLF001
+    assert by_name["chezmoi-config"].status == "warn"
+    assert by_name["chezmoi-config"].condition == "stale"
+    assert "chezmoi init" in by_name["chezmoi-config"].details
+
+    git_ts["value"] = "1699999900\n"
+    by_name = {r.name: r for r in system_module._install_results(st)}  # noqa: SLF001
+    assert by_name["chezmoi-config"].status == "pass"
+
+    # Neovim plugins: detached HEAD, branch ref, packed-refs, and out-of-sync detection.
+    lock = tmp_path / ".config/nvim/lazy-lock.json"
+    lock.parent.mkdir(parents=True)
+    lazy = tmp_path / ".local/share/nvim/lazy"
+    lock.write_text(
+        json.dumps(
+            {
+                "detached.nvim": {"branch": "main", "commit": "1111111"},
+                "branch.nvim": {"branch": "main", "commit": "2222222"},
+                "packed.nvim": {"branch": "main", "commit": "3333333"},
+                "disabled.nvim": {"branch": "main", "commit": "4444444"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (lazy / "detached.nvim/.git").mkdir(parents=True)
+    (lazy / "detached.nvim/.git/HEAD").write_text("1111111\n", encoding="utf-8")
+    (lazy / "branch.nvim/.git/refs/heads").mkdir(parents=True)
+    (lazy / "branch.nvim/.git/HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (lazy / "branch.nvim/.git/refs/heads/main").write_text("2222222\n", encoding="utf-8")
+    (lazy / "packed.nvim/.git").mkdir(parents=True)
+    (lazy / "packed.nvim/.git/HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (lazy / "packed.nvim/.git/packed-refs").write_text("# comment\n3333333 refs/heads/main\n", encoding="utf-8")
+
+    synced = system_module._nvim_plugins_result()  # noqa: SLF001
+    assert synced is not None
+    assert synced.status == "pass"
+    assert "3 plugins match" in synced.details
+
+    (lazy / "branch.nvim/.git/refs/heads/main").write_text("9999999\n", encoding="utf-8")
+    drifted = system_module._nvim_plugins_result()  # noqa: SLF001
+    assert drifted is not None
+    assert drifted.status == "warn"
+    assert drifted.condition == "stale"
+    assert "1/3 plugins out of sync" in drifted.details
+
+    lock.write_text("{invalid json", encoding="utf-8")
+    broken = system_module._nvim_plugins_result()  # noqa: SLF001
+    assert broken is not None
+    assert broken.status == "warn"
+    assert broken.condition == "broken"
+
+    # Non-UTF-8 lazy-lock.json and plugin HEAD degrade gracefully without crashing doctor.
+    lock.write_bytes(b"\xff\xfe")
+    bad_utf8 = system_module._nvim_plugins_result()  # noqa: SLF001
+    assert bad_utf8 is not None
+    assert bad_utf8.status == "warn"
+    assert bad_utf8.condition == "broken"
+
+    lock.write_text(json.dumps({"detached.nvim": {"branch": "main", "commit": "1111111"}}), encoding="utf-8")
+    (lazy / "detached.nvim/.git/HEAD").write_bytes(b"\xff\xfe")
+    bad_head = system_module._nvim_plugins_result()  # noqa: SLF001
+    assert bad_head is not None
+    assert bad_head.status == "warn"
+    assert bad_head.condition == "stale"
+
+
+def test_doctor_audits_and_repairs_gws_and_sonar_file_stores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(system_module, "DOCTOR_SECRETS", ())
+    gws_dir = tmp_path / ".config/gws"
+    gws_dir.mkdir(parents=True)
+    gws_dir.chmod(0o755)
+    gws_key = gws_dir / ".encryption_key"
+    gws_key.write_text("k", encoding="utf-8")
+    gws_key.chmod(0o644)
+    gws_meta = gws_dir / "account_timezone"
+    gws_meta.write_text("UTC\n", encoding="utf-8")
+    gws_meta.chmod(0o644)
+    gws_profile = tmp_path / ".config/gws-client"
+    gws_profile.mkdir(parents=True)
+    gws_profile.chmod(0o700)
+    gws_creds = gws_profile / "credentials.enc"
+    gws_creds.write_text("c", encoding="utf-8")
+    gws_creds.chmod(0o600)
+    sonar = tmp_path / ".sonar/sonarqube-cli/tokens.json"
+    sonar.parent.mkdir(parents=True)
+    sonar.write_text("{}\n", encoding="utf-8")
+    sonar.chmod(0o644)
+
+    before = {r.name: r for r in system_module._secret_results(fix=False)}  # noqa: SLF001
+    assert before["~/.config/gws"].status == "fail"
+    assert before["~/.config/gws-client"].status == "pass"
+    assert before["~/.sonar/sonarqube-cli/tokens.json"].status == "fail"
+
+    repaired = {r.name: r for r in system_module._secret_results(fix=True)}  # noqa: SLF001
+    assert repaired["~/.config/gws"].status == "pass"
+    assert repaired["~/.sonar/sonarqube-cli/tokens.json"].status == "pass"
+    assert gws_dir.stat().st_mode & 0o777 == 0o700
+    assert gws_key.stat().st_mode & 0o777 == 0o600
+    assert sonar.stat().st_mode & 0o777 == 0o600

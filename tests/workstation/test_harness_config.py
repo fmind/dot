@@ -246,9 +246,10 @@ def test_antigravity_settings_cloud_override_and_remote_config_merges(harness: H
     assert data["showTips"] is False
     assert data["editorMode"] == "vim"
     display = str(harness.home / ".gemini/antigravity-cli/display.py")
+    expected_python = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else "python3"
     for field, mode in (("statusLine", "statusline"), ("title", "title")):
         assert data[field]["enabled"] is True
-        assert shlex.split(data[field]["command"]) == ["exec", "python3", "-I", "-S", display, mode]
+        assert shlex.split(data[field]["command"]) == ["exec", expected_python, "-I", "-S", display, mode]
     assert _merge_repo_spec("antigravity-settings.json", rendered, harness.home) == rendered
     fresh = json.loads(_merge_repo_spec("antigravity-settings.json", "", harness.home))
     assert fresh["verbosity"] == "medium"

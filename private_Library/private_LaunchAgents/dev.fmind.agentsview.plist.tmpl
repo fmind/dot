@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>dev.fmind.agentsview</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>{{ joinPath .chezmoi.homeDir ".local/share/mise/installs/github-kenn-io-agentsview/latest/agentsview" | html }}</string>
+      <string>serve</string>
+      <string>--no-browser</string>
+      <string>--no-update-check</string>
+      <string>--replace</string>
+      <string>--host</string>
+      <string>127.0.0.1</string>
+      <string>--port</string>
+      <string>8080</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>AGENTSVIEW_TELEMETRY_ENABLED</key>
+      <string>0</string>
+    </dict>
+    <key>WorkingDirectory</key>
+    <string>{{ .chezmoi.homeDir | html }}</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+      <key>SuccessfulExit</key>
+      <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>5</integer>
+    <key>Umask</key>
+    <integer>63</integer>
+    <key>StandardOutPath</key>
+    <string>{{ joinPath .chezmoi.homeDir "Library/Logs/dev.fmind.agentsview.log" | html }}</string>
+    <key>StandardErrorPath</key>
+    <string>{{ joinPath .chezmoi.homeDir "Library/Logs/dev.fmind.agentsview.log" | html }}</string>
+  </dict>
+</plist>

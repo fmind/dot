@@ -28,7 +28,7 @@ dir = "{{config_root}}"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml skills/code-security/templates/codeql.yml"
 # Plain shell scripts that shfmt formats; chezmoi shell templates are rendered and linted only.
-shell_scripts = "install.sh run_*.sh dot_local/bin/executable_nvim-tty dot_local/libexec/systemd/executable_*"
+shell_scripts = "install.sh run_*.sh dot_local/bin/executable_nvim-tty dot_local/libexec/executable_* dot_local/libexec/systemd/executable_*"
 # uv installs the dot entry point here; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
 # Documentation and skill Markdown checked by both offline and weekly online link audits.
@@ -458,8 +458,8 @@ run = [
   # mise reuses an install directory whose graph changed, so the install below rebuilds it.
   'uv run --locked --directory dot python -m dot_tasks.mise_locks "$HOME/.config/mise/mise.lock"',
   "mise -C \"$HOME\" --locked install -y",
-  # Re-sync shims with repo mise.toml active so repo-only tools stay shimmed.
-  "mise reshim",
+  # Re-sync shims with repo mise.toml active and prune stale shims from retired tools.
+  "mise reshim --force",
   "mise run deploy",
   # Hooks now see the current dot and global tools on the very first bootstrap.
   "mise run apply",

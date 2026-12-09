@@ -147,7 +147,15 @@ def test_workspace_login_flows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.delenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", raising=False)
     gws_dir = tmp_path / ".config/gws"
     gws_dir.mkdir(parents=True)
+    gws_dir.chmod(0o755)
     (gws_dir / "token_cache.json").write_text("{}", encoding="utf-8")
+    creds = gws_dir / "credentials.enc"
+    creds.write_text("enc", encoding="utf-8")
+    creds.chmod(0o644)
+    outside = tmp_path / "outside"
+    outside.write_text("x", encoding="utf-8")
+    outside.chmod(0o644)
+    (gws_dir / "link.enc").symlink_to(outside)
 
     cfg = Config(auth=AuthConfig(login=["gcp", "workspace"]))
     scopes = list(cfg.auth.workspace.scopes)
@@ -157,7 +165,7 @@ def test_workspace_login_flows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     auth_module.login_workspace(st_dry, dry_run=True)
     assert "gws auth login --scopes" in buf(st_dry.stdout)
 
-    # Login with one-off grant unlinks token cache and warns on stderr.
+    # Login with one-off grant unlinks token cache, tightens modes without following symlinks, and warns on stderr.
     runner = _gws_runner(
         {"token_valid": False},
         {"token_valid": True, "scopes": [*scopes, "https://www.googleapis.com/auth/youtube.readonly"]},
@@ -165,6 +173,9 @@ def test_workspace_login_flows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     st = make_state(runner, cfg)
     auth_module.login_workspace(st, grants=["youtube.readonly"])
     assert not (gws_dir / "token_cache.json").exists()
+    assert gws_dir.stat().st_mode & 0o777 == 0o700
+    assert creds.stat().st_mode & 0o777 == 0o600
+    assert outside.stat().st_mode & 0o777 == 0o644
     assert "One-off Workspace scopes" in buf(st.stderr)
 
     # Already authenticated short-circuits without interactive login.

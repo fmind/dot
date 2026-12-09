@@ -47,6 +47,7 @@ def test_pre_tool_use_blocks_secret_paths_symlinks_uris_and_persistence_writes(g
         ("read_file", {"Path": "~/.config/dot/secrets/API_KEY"}),
         ("read_file", {"Path": "~/.config/GWS-client/credentials.json"}),
         ("read_file", {"Path": "~/.gemini/antigravity/mcp_oauth_tokens.json"}),
+        ("read_file", {"Path": "~/.sonar/sonarqube-cli/tokens.json"}),
         ("read_file", {"Path": ".env"}),
         ("read_file", {"Path": ".env.production"}),
         ("read_file", {"Path": "tls.key"}),

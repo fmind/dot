@@ -20,7 +20,7 @@ pre-commit:
       run: uv run --locked --project dot ruff check --fix-only -- {staged_files} && uv run --locked --project dot ruff format -- {staged_files}
       stage_fixed: true
     - name: format shell scripts
-      glob: "{install.sh,run_*.sh,dot_local/bin/executable_nvim-tty,dot_local/libexec/systemd/executable_*}"
+      glob: "{install.sh,run_*.sh,dot_local/bin/executable_nvim-tty,dot_local/libexec/executable_*,dot_local/libexec/systemd/executable_*}"
       run: shfmt -w -i 2 -s -- {staged_files}
       stage_fixed: true
     - name: check supagents

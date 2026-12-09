@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -39,7 +40,12 @@ _DISK_FAIL_GIB, _DISK_WARN_GIB, _MEMORY_FAIL_GIB = 10, 20, 1
 _PROBE_CONCURRENCY = 4
 _SIGNING_PRIVATE_KEY, _SIGNING_PUBLIC_KEY = "~/.ssh/id_ed25519_signing", "~/.ssh/id_ed25519_signing.pub"
 DOCTOR_SECRETS = (_SIGNING_PRIVATE_KEY,)
-_OPTIONAL_SECRETS = ("~/.private.fish", "~/.pi/agent/auth.json", "~/.pi/agent/mcp-auth.json")
+_OPTIONAL_SECRETS = (
+    "~/.private.fish",
+    "~/.pi/agent/auth.json",
+    "~/.pi/agent/mcp-auth.json",
+    "~/.sonar/sonarqube-cli/tokens.json",
+)
 _SHARED_PERSONA, _SHARED_SKILLS = "~/.agents/AGENTS.md", "~/.agents/skills"
 _AGENT_HOSTS: dict[str, tuple[str, str]] = {
     "agy": ("~/.gemini/GEMINI.md", "~/.gemini/config/skills"),
@@ -102,6 +108,88 @@ def _inspect_secret(label: str, *, fix: bool) -> CheckResult:
         return CheckResult(label, "fail", f"INSECURE permissions: {current:04o} (repair failed; expected 0600)")
 
 
+def _repair_dir_mode(path: Path, expected: int) -> str | None:
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        fd = os.open(path, flags)
+        try:
+            fd_info = os.fstat(fd)
+            if not stat.S_ISDIR(fd_info.st_mode):
+                return "not a directory"
+            if fd_info.st_uid != os.getuid():
+                return "not owned by current user"
+            os.fchmod(fd, expected)
+        finally:
+            os.close(fd)
+    except OSError:
+        return "repair failed"
+    return None
+
+
+_GWS_SECRET_SUFFIXES = frozenset({".enc", ".json", ".key", ".pem"})
+_GWS_SECRET_KEYWORDS = ("cred", "key", "secret", "token")
+
+
+def _is_gws_secret_file(name: str) -> bool:
+    lower = name.lower()
+    return Path(lower).suffix in _GWS_SECRET_SUFFIXES or any(kw in lower for kw in _GWS_SECRET_KEYWORDS)
+
+
+def _inspect_secret_dir_entries(label: str, path: Path, *, fix: bool) -> tuple[CheckResult | None, bool]:
+    try:
+        entries = sorted(path.iterdir())
+    except OSError:
+        return CheckResult(label, "fail", "unable to list directory"), False
+    repaired = False
+    for entry in entries:
+        try:
+            entry_info = entry.lstat()
+        except OSError:
+            return CheckResult(label, "fail", f"unable to inspect {entry.name}"), repaired
+        if stat.S_ISDIR(entry_info.st_mode) or not _is_gws_secret_file(entry.name):
+            continue
+        file_res = _inspect_secret(f"{label}/{entry.name}", fix=fix)
+        if file_res.status != "pass":
+            return CheckResult(label, file_res.status, f"{entry.name}: {file_res.details}"), repaired
+        repaired |= file_res.details.startswith("repaired")
+    return None, repaired
+
+
+def _inspect_secret_dir(label: str, *, fix: bool) -> CheckResult:
+    try:
+        info = (path := expand_path(label)).lstat()
+    except OSError:
+        return CheckResult(label, "fail", "unable to inspect directory")
+    if not stat.S_ISDIR(info.st_mode):
+        return CheckResult(label, "fail", "not a directory")
+    if info.st_uid != os.getuid():
+        return CheckResult(label, "fail", "not owned by current user")
+    repaired = False
+    if (dir_mode := stat.S_IMODE(info.st_mode)) & ~0o700 != 0:
+        if not fix:
+            return CheckResult(label, "fail", f"INSECURE permissions: {dir_mode:04o} (expected 0700)")
+        if (err := _repair_dir_mode(path, 0o700)) is not None:
+            return CheckResult(label, "fail", f"INSECURE permissions: {dir_mode:04o} ({err}; expected 0700)")
+        repaired = True
+    failure, entries_repaired = _inspect_secret_dir_entries(label, path, fix=fix)
+    if failure is not None:
+        return failure
+    if repaired or entries_repaired:
+        return CheckResult(label, "pass", "repaired (permissions: 0700/0600)")
+    return CheckResult(label, "pass", f"secure (permissions: {dir_mode:04o})")
+
+
+def _gws_secret_dirs() -> list[str]:
+    cfg_dir = expand_path("~/.config")
+    if not cfg_dir.is_dir():
+        return []
+    try:
+        entries = sorted(cfg_dir.iterdir())
+    except OSError:
+        return []
+    return [f"~/.config/{entry.name}" for entry in entries if entry.name == "gws" or entry.name.startswith("gws-")]
+
+
 def _secret_results(*, fix: bool) -> list[CheckResult]:
     results = [_inspect_secret(secret, fix=fix) for secret in DOCTOR_SECRETS]
     if expand_path(_SIGNING_PRIVATE_KEY).is_file() and not expand_path(_SIGNING_PUBLIC_KEY).is_file():
@@ -109,6 +197,7 @@ def _secret_results(*, fix: bool) -> list[CheckResult]:
     results.extend(
         _inspect_secret(secret, fix=fix) for secret in _OPTIONAL_SECRETS if os.path.lexists(expand_path(secret))
     )
+    results.extend(_inspect_secret_dir(gws_dir, fix=fix) for gws_dir in _gws_secret_dirs())
     return results
 
 
@@ -241,36 +330,125 @@ def _package_tree_digest(pkg_dir: Path) -> str:
     return digest.hexdigest()
 
 
-def _install_results(state: State) -> list[CheckResult]:
+def _dot_install_result(state: State) -> tuple[CheckResult, Path | None]:
     if state.runner.which("chezmoi") is None:
-        return [CheckResult("dot", "skip", "chezmoi not installed", condition="skipped")]
+        return CheckResult("dot", "skip", "chezmoi not installed", condition="skipped"), None
     src_res = _probe(state, ["chezmoi", "source-path"])
     source_text = "" if isinstance(src_res, str) or src_res.returncode else src_res.stdout.strip()
     if not source_text or len(source_text.splitlines()) != 1:
-        return [CheckResult("dot", "warn", "could not resolve chezmoi source", condition="unknown")]
+        return CheckResult("dot", "warn", "could not resolve chezmoi source", condition="unknown"), None
     source, installed = Path(source_text), str(PACKAGE_DIRECTORY)
     source_pkg = source / "dot/src/fmind_dot"
     if not source_pkg.is_dir() or not (source / "dot/pyproject.toml").is_file():
-        return [CheckResult("dot", "skip", "chezmoi source is not a Python dot checkout", condition="skipped")]
+        return CheckResult("dot", "skip", "chezmoi source is not a Python dot checkout", condition="skipped"), source
     if PACKAGE_DIRECTORY.parent.name == "src" and (PACKAGE_DIRECTORY.parents[1] / "pyproject.toml").is_file():
         msg = "running from a source checkout; check the deployed dot instead"
-        return [CheckResult("dot", "skip", msg, installed, "skipped")]
+        return CheckResult("dot", "skip", msg, installed, "skipped"), source
     try:
         data = tomllib.loads((source / "dot/pyproject.toml").read_text(encoding="utf-8"))
         version = data.get("project", {}).get("version")
     except OSError, tomllib.TOMLDecodeError:
-        return [CheckResult("dot", "fail", "could not verify installed Python package", condition="broken")]
+        return CheckResult("dot", "fail", "could not verify installed Python package", condition="broken"), source
     if version != __version__:
-        return [CheckResult("dot", "fail", "STALE: installed version differs from source", installed, "stale")]
+        return CheckResult("dot", "fail", "STALE: installed version differs from source", installed, "stale"), source
     try:
         if not PACKAGE_DIRECTORY.is_dir():
-            return [CheckResult("dot", "fail", "could not verify installed Python package", condition="broken")]
+            return CheckResult("dot", "fail", "could not verify installed Python package", condition="broken"), source
         if _package_tree_digest(source_pkg) != _package_tree_digest(PACKAGE_DIRECTORY):
             msg = "STALE: installed package files differ from source; run mise run deploy"
-            return [CheckResult("dot", "fail", msg, installed, "stale")]
+            return CheckResult("dot", "fail", msg, installed, "stale"), source
     except OSError:
-        return [CheckResult("dot", "fail", "could not verify installed Python package", condition="broken")]
-    return [CheckResult("dot", "pass", "installed Python package matches source", installed, "healthy")]
+        return CheckResult("dot", "fail", "could not verify installed Python package", condition="broken"), source
+    return CheckResult("dot", "pass", "installed Python package matches source", installed, "healthy"), source
+
+
+def _chezmoi_config_result(state: State, source: Path) -> CheckResult | None:
+    if not (source / ".chezmoi.toml.tmpl").is_file():
+        return None
+    if not (cfg := expand_path("~/.config/chezmoi/chezmoi.toml")).is_file():
+        return None
+    if state.runner.which("git") is None:
+        return None
+    res = _probe(state, ["git", "-C", str(source), "log", "-1", "--format=%ct", "--", ".chezmoi.toml.tmpl"])
+    if isinstance(res, str) or res.returncode != 0:
+        return None
+    try:
+        tmpl_ts = int(res.stdout.strip())
+        cfg_mtime = int(cfg.stat().st_mtime)
+    except ValueError, OSError:
+        return None
+    if tmpl_ts > cfg_mtime:
+        return CheckResult(
+            "chezmoi-config", "warn", "template updated since last init; run chezmoi init", str(cfg), "stale"
+        )
+    return CheckResult("chezmoi-config", "pass", "up to date with .chezmoi.toml.tmpl", str(cfg), "healthy")
+
+
+def _git_head_commit(repo: Path) -> str | None:
+    git_dir = repo / ".git"
+    try:
+        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+    except OSError, UnicodeError:
+        return None
+    if not head:
+        return None
+    if not head.startswith("ref: "):
+        return head
+    ref = head.removeprefix("ref: ").strip()
+    ref_file = git_dir / ref
+    try:
+        if ref_file.is_file():
+            return ref_file.read_text(encoding="utf-8").strip() or None
+        packed = git_dir / "packed-refs"
+        if packed.is_file():
+            for line in packed.read_text(encoding="utf-8").splitlines():
+                if not line or line.startswith(("#", "^")):
+                    continue
+                sha, sep, name = line.partition(" ")
+                if sep and name.strip() == ref:
+                    return sha.strip() or None
+    except OSError, UnicodeError:
+        return None
+    return None
+
+
+def _nvim_plugins_result() -> CheckResult | None:
+    lock = expand_path("~/.config/nvim/lazy-lock.json")
+    lazy_dir = expand_path("~/.local/share/nvim/lazy")
+    if not lock.is_file() or not lazy_dir.is_dir():
+        return None
+    try:
+        data = json.loads(lock.read_text(encoding="utf-8"))
+    except OSError, UnicodeError, json.JSONDecodeError:
+        return CheckResult("nvim-plugins", "warn", "unreadable lazy-lock.json", str(lock), "broken")
+    if not isinstance(data, dict):
+        return CheckResult("nvim-plugins", "warn", "unreadable lazy-lock.json", str(lock), "broken")
+    entries = [
+        (name, meta["commit"])
+        for name, meta in data.items()
+        if isinstance(meta, dict) and isinstance(meta.get("commit"), str)
+    ]
+    if not entries:
+        return None
+    # LazyVim keeps disabled plugins in lazy-lock.json; compare installed checkouts only.
+    installed = [(name, commit) for name, commit in entries if (lazy_dir / name).is_dir()]
+    if not installed:
+        return CheckResult("nvim-plugins", "warn", "no locked plugins installed; run mise run vim", str(lock), "stale")
+    drifted = sum(1 for name, commit in installed if _git_head_commit(lazy_dir / name) != commit)
+    if drifted:
+        msg = f"{drifted}/{len(installed)} plugins out of sync with lazy-lock.json; run mise run vim"
+        return CheckResult("nvim-plugins", "warn", msg, str(lock), "stale")
+    return CheckResult("nvim-plugins", "pass", f"{len(installed)} plugins match lazy-lock.json", str(lock), "healthy")
+
+
+def _install_results(state: State) -> list[CheckResult]:
+    dot_result, source = _dot_install_result(state)
+    results = [dot_result]
+    if source is not None and (chezmoi_cfg := _chezmoi_config_result(state, source)) is not None:
+        results.append(chezmoi_cfg)
+    if (nvim := _nvim_plugins_result()) is not None:
+        results.append(nvim)
+    return results
 
 
 def _inspect_agent(name: str) -> CheckResult:

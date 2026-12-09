@@ -20,7 +20,7 @@ if status is-interactive
     abbr -a b bat
     # c:gcloud
     abbr -a c gcloud
-    abbr -a clog "gcloud auth login --update-adc"
+    abbr -a clog "dot login gcp"
     # d:docker
     abbr -a d docker
     # e:agentsview

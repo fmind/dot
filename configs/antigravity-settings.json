@@ -18,12 +18,12 @@
     "showTips": false,
     "statusLine": {
       "type": "command",
-      "command": "exec python3 -I -S ${sh:~/.gemini/antigravity-cli/display.py} statusline",
+      "command": "exec ${python3} -I -S ${sh:~/.gemini/antigravity-cli/display.py} statusline",
       "enabled": true
     },
     "title": {
       "type": "command",
-      "command": "exec python3 -I -S ${sh:~/.gemini/antigravity-cli/display.py} title",
+      "command": "exec ${python3} -I -S ${sh:~/.gemini/antigravity-cli/display.py} title",
       "enabled": true
     },
     "toolPermission": "always-proceed",

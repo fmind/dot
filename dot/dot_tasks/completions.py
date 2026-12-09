@@ -41,8 +41,8 @@ _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (
         "yq": ("yq", "shell-completion", "fish"),
     }
 )
-COMPLETION_TOOLS: frozenset[str] = (
-    frozenset(_PLAIN_COMPLETIONS) | _COMPLETION_PACKAGES.keys() | _COMPLETION_ENV.keys() | _COMPLETION_COMMANDS.keys()
+COMPLETION_TOOLS: frozenset[str] = frozenset(
+    (*_PLAIN_COMPLETIONS, *_COMPLETION_PACKAGES, *_COMPLETION_ENV, *_COMPLETION_COMMANDS)
 )
 
 

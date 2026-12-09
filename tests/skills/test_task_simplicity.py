@@ -367,6 +367,9 @@ def test_repository_lefthook_formatters_preserve_unselected_files(
         assert hook["stage_fixed"] is True
         if task == "format:typst":
             assert "fmind.typ" in hook.get("exclude", "")
+        if task == "format:shell":
+            shell_scripts = tomllib.loads((ROOT / "mise.toml").read_text())["vars"]["shell_scripts"].split()
+            assert hook["glob"] == "{" + ",".join(shell_scripts) + "}"
         staged_arg = str(selected.relative_to(tmp_path))
         result = run(tmp_path, env, "sh", "-c", hook["run"].replace("{staged_files}", shlex.quote(staged_arg)))
         assert result.returncode == 0, result.stderr
@@ -379,6 +382,7 @@ def test_repository_lefthook_formatters_preserve_unselected_files(
             (tmp_path / "dot_local/bin").mkdir(parents=True)
             (tmp_path / "dot_local/bin/executable_nvim-tty").write_text(source)
             (tmp_path / "dot_local/libexec/systemd").mkdir(parents=True)
+            (tmp_path / "dot_local/libexec/executable_fixture").write_text(source)
             (tmp_path / "dot_local/libexec/systemd/executable_fixture").write_text(source)
         assert run(tmp_path, env, "mise", "run", task).returncode == 0
         assert unrelated.read_text() != source

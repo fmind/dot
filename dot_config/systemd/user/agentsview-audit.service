@@ -8,4 +8,4 @@ ConditionFileIsExecutable=%h/.local/share/mise/installs/github-kenn-io-agentsvie
 Type=oneshot
 Environment=AGENTSVIEW_TELEMETRY_ENABLED=0
 TimeoutStartSec=10min
-ExecStart=%h/.local/libexec/systemd/agentsview-audit
+ExecStart=%h/.local/libexec/agentsview-audit
