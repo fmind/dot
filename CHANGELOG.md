@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.11.0] - 2026-12-09
+
+### Features
+
+- _(dot)_ Support mise lockfile v5, expand audit, and harden CI
+
+### Bug Fixes
+
+- _(fish)_ Resolve starship via PATH in cached prompt init
+
+### Documentation
+
+- _(skills)_ Align templates, CI guidance, and global communication rules
+
 ## [18.10.0] - 2026-12-09
 
 ### Features
