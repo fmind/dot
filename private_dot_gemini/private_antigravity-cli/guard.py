@@ -336,6 +336,22 @@ def _match_command_rules(
     return first_confirm
 
 
+def _check_oversized_command(dequoted: str, policy: Mapping[str, Any]) -> tuple[str, str, tuple[int, int] | None]:
+    if "with-secret" in dequoted:
+        return ("deny", "oversized shell command referencing with-secret", None)
+    deny_rules = tuple(r for r in policy["rules"] if r[2] == "deny")
+    if deny_rules:
+        for seg in re.split(r"[;\n&|]+", dequoted):
+            part = seg.strip()
+            if (
+                part
+                and len(part) <= MAX_COMMAND_SCAN_CHARS
+                and (hit := _match_command_rules(part, part, 0, deny_rules)) is not None
+            ):
+                return ("deny", hit[1], None)
+    return ("confirm", "oversized shell command (>16 KiB)", None)
+
+
 def check_dangerous_command(
     command: str, *, home: str | None = None, cwd: str | None = None
 ) -> tuple[str, str, tuple[int, int] | None] | None:
@@ -363,9 +379,7 @@ def check_dangerous_command(
     if reason := _check_shell_sensitive_files(normalized, policy):
         return ("deny", reason, None)
     if len(trimmed) > MAX_COMMAND_SCAN_CHARS:
-        if "with-secret" in dequoted:
-            return ("deny", "oversized shell command referencing with-secret", None)
-        return ("confirm", "oversized shell command (>16 KiB)", None)
+        return _check_oversized_command(dequoted, policy)
     return _match_command_rules(trimmed, dequoted, leading, policy["rules"])
 
 

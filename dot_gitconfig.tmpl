@@ -146,6 +146,6 @@
 {{- $source := printf "%s/" .chezmoi.sourceDir }}
 {{- if hasPrefix (printf "%s/" .chezmoi.homeDir) $source }}{{ $source = printf "~/%s" (trimPrefix (printf "%s/" .chezmoi.homeDir) $source) }}{{ end }}
 {{- range list $source "~/fmind/" }}
-[includeIf {{ printf "gitdir:%s" . | quote }}]
+[includeIf {{ printf "gitdir/i:%s" . | quote }}]
     path = ~/.config/git/personal.gitconfig
 {{- end }}

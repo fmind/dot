@@ -1,6 +1,7 @@
 """Workstation diagnostics and installation freshness."""
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -9,9 +10,10 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import tomllib
 from collections.abc import Callable, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -28,9 +30,10 @@ from fmind_dot.auth_probes import (
     github_status,
     github_token_plaintext,
 )
-from fmind_dot.config import expand_path, policy
+from fmind_dot.config import env_path, expand_path, policy
 from fmind_dot.errors import CommandTimeoutError, DotError, UsageError
 from fmind_dot.pi_packages import format_pi_package_drift, inspect_pi_packages
+from fmind_dot.private_files import OwnershipError, open_owned_dir, repair_file_in_dir
 from fmind_dot.process import CommandResult, diagnostic_line, run_parallel
 from fmind_dot.reporting import diagnostic_report, status_line, style, use_color, write_json, write_table
 from fmind_dot.state import State
@@ -44,8 +47,8 @@ _OPTIONAL_SECRETS = (
     "~/.private.fish",
     "~/.pi/agent/auth.json",
     "~/.pi/agent/mcp-auth.json",
-    "~/.sonar/sonarqube-cli/tokens.json",
 )
+_DEFAULT_SONAR_KEYCHAIN = "~/.sonar/sonarqube-cli/tokens.json"
 _SHARED_PERSONA, _SHARED_SKILLS = "~/.agents/AGENTS.md", "~/.agents/skills"
 _AGENT_HOSTS: dict[str, tuple[str, str]] = {
     "agy": ("~/.gemini/GEMINI.md", "~/.gemini/config/skills"),
@@ -108,24 +111,6 @@ def _inspect_secret(label: str, *, fix: bool) -> CheckResult:
         return CheckResult(label, "fail", f"INSECURE permissions: {current:04o} (repair failed; expected 0600)")
 
 
-def _repair_dir_mode(path: Path, expected: int) -> str | None:
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW | os.O_NONBLOCK
-    try:
-        fd = os.open(path, flags)
-        try:
-            fd_info = os.fstat(fd)
-            if not stat.S_ISDIR(fd_info.st_mode):
-                return "not a directory"
-            if fd_info.st_uid != os.getuid():
-                return "not owned by current user"
-            os.fchmod(fd, expected)
-        finally:
-            os.close(fd)
-    except OSError:
-        return "repair failed"
-    return None
-
-
 _GWS_SECRET_SUFFIXES = frozenset({".enc", ".json", ".key", ".pem"})
 _GWS_SECRET_KEYWORDS = ("cred", "key", "secret", "token")
 
@@ -135,59 +120,164 @@ def _is_gws_secret_file(name: str) -> bool:
     return Path(lower).suffix in _GWS_SECRET_SUFFIXES or any(kw in lower for kw in _GWS_SECRET_KEYWORDS)
 
 
-def _inspect_secret_dir_entries(label: str, path: Path, *, fix: bool) -> tuple[CheckResult | None, bool]:
-    try:
-        entries = sorted(path.iterdir())
-    except OSError:
-        return CheckResult(label, "fail", "unable to list directory"), False
-    repaired = False
-    for entry in entries:
-        try:
-            entry_info = entry.lstat()
-        except OSError:
-            return CheckResult(label, "fail", f"unable to inspect {entry.name}"), repaired
-        if stat.S_ISDIR(entry_info.st_mode) or not _is_gws_secret_file(entry.name):
-            continue
-        file_res = _inspect_secret(f"{label}/{entry.name}", fix=fix)
-        if file_res.status != "pass":
-            return CheckResult(label, file_res.status, f"{entry.name}: {file_res.details}"), repaired
-        repaired |= file_res.details.startswith("repaired")
-    return None, repaired
-
-
-def _inspect_secret_dir(label: str, *, fix: bool) -> CheckResult:
-    try:
-        info = (path := expand_path(label)).lstat()
-    except OSError:
-        return CheckResult(label, "fail", "unable to inspect directory")
-    if not stat.S_ISDIR(info.st_mode):
-        return CheckResult(label, "fail", "not a directory")
+def _inspect_secret_entry(dir_fd: int, name: str, info: os.stat_result, *, fix: bool) -> tuple[str | None, bool]:
+    if not stat.S_ISREG(info.st_mode):
+        return f"{name}: not a regular file", False
     if info.st_uid != os.getuid():
-        return CheckResult(label, "fail", "not owned by current user")
+        return f"{name}: not owned by current user", False
+    current = stat.S_IMODE(info.st_mode)
+    if current & ~0o600 == 0:
+        return None, False
+    if not fix:
+        return f"{name}: INSECURE permissions: {current:04o} (expected 0600)", False
+    if (err := repair_file_in_dir(dir_fd, name, current, expected_mode=0o600)) is not None:
+        return f"{name}: INSECURE permissions: {current:04o} ({err}; expected 0600)", False
+    return None, True
+
+
+def _inspect_secret_dir_entries(
+    dir_fd: int, *, fix: bool, match_name: Callable[[str], bool], skip_dirs: bool = True
+) -> tuple[list[str], bool]:
+    try:
+        # Pin listing to the open dir_fd (Path.iterdir cannot accept a file descriptor).
+        entries = sorted(os.listdir(dir_fd))
+    except OSError:
+        return ["unable to list directory"], False
+    failures: list[str] = []
     repaired = False
-    if (dir_mode := stat.S_IMODE(info.st_mode)) & ~0o700 != 0:
-        if not fix:
-            return CheckResult(label, "fail", f"INSECURE permissions: {dir_mode:04o} (expected 0700)")
-        if (err := _repair_dir_mode(path, 0o700)) is not None:
-            return CheckResult(label, "fail", f"INSECURE permissions: {dir_mode:04o} ({err}; expected 0700)")
-        repaired = True
-    failure, entries_repaired = _inspect_secret_dir_entries(label, path, fix=fix)
-    if failure is not None:
-        return failure
-    if repaired or entries_repaired:
+    for name in entries:
+        if not match_name(name):
+            continue
+        try:
+            entry_info = os.lstat(name, dir_fd=dir_fd)
+        except OSError:
+            failures.append(f"unable to inspect {name}")
+            continue
+        if skip_dirs and stat.S_ISDIR(entry_info.st_mode):
+            continue
+        err, file_repaired = _inspect_secret_entry(dir_fd, name, entry_info, fix=fix)
+        if err is not None:
+            failures.append(err)
+        repaired |= file_repaired
+    return failures, repaired
+
+
+def _inspect_secret_dir(
+    label: str,
+    *,
+    fix: bool,
+    path: Path | None = None,
+    match_name: Callable[[str], bool] = _is_gws_secret_file,
+    skip_dirs: bool = True,
+) -> CheckResult:
+    target = expand_path(label) if path is None else path
+    try:
+        dir_fd, info = open_owned_dir(target)
+    except NotADirectoryError:
+        return CheckResult(label, "fail", "not a directory")
+    except OwnershipError:
+        return CheckResult(label, "fail", "not owned by current user")
+    except OSError as error:
+        if error.errno in {errno.ELOOP, errno.ENOTDIR}:
+            return CheckResult(label, "fail", "not a directory")
+        return CheckResult(label, "fail", "unable to inspect directory")
+
+    repaired = False
+    failures: list[str] = []
+    try:
+        dir_mode = stat.S_IMODE(info.st_mode)
+        if dir_mode & ~0o700 != 0:
+            if not fix:
+                failures.append(f"INSECURE permissions: {dir_mode:04o} (expected 0700)")
+            else:
+                try:
+                    os.fchmod(dir_fd, 0o700)
+                    repaired = True
+                except OSError:
+                    failures.append(f"INSECURE permissions: {dir_mode:04o} (repair failed; expected 0700)")
+        entry_failures, entries_repaired = _inspect_secret_dir_entries(
+            dir_fd, fix=fix, match_name=match_name, skip_dirs=skip_dirs
+        )
+        failures.extend(entry_failures)
+        repaired |= entries_repaired
+    finally:
+        os.close(dir_fd)
+
+    if failures:
+        return CheckResult(label, "fail", "; ".join(failures))
+    if repaired:
         return CheckResult(label, "pass", "repaired (permissions: 0700/0600)")
     return CheckResult(label, "pass", f"secure (permissions: {dir_mode:04o})")
 
 
-def _gws_secret_dirs() -> list[str]:
+def _gws_secret_dirs() -> list[tuple[str, Path]]:
+    found: list[tuple[str, Path]] = []
+    seen: set[Path] = set()
     cfg_dir = expand_path("~/.config")
-    if not cfg_dir.is_dir():
-        return []
+    if cfg_dir.is_dir():
+        try:
+            entries = sorted(cfg_dir.iterdir())
+        except OSError:
+            entries = []
+        for entry in entries:
+            if entry.name == "gws" or entry.name.startswith("gws-"):
+                found.append((f"~/.config/{entry.name}", entry))
+                seen.add(entry)
+    if os.environ.get("GOOGLE_WORKSPACE_CLI_CONFIG_DIR"):
+        custom = env_path("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", cfg_dir / "gws")
+        if custom not in seen and os.path.lexists(custom):
+            home = Path.home()
+            label = f"~/{custom.relative_to(home)}" if custom.is_relative_to(home) else str(custom)
+            found.append((label, custom))
+    return found
+
+
+def _is_shared_parent(parent: Path, home: Path) -> bool:
+    temp_dir = Path(tempfile.gettempdir())
+    shared = {home, home / ".config", Path("/"), Path("/tmp"), Path("/private/tmp"), Path("/var/tmp"), temp_dir}  # noqa: S108
+    candidates = set(shared)
+    for base in shared:
+        with suppress(OSError):
+            candidates.add(base.resolve())
+    norm_parent = Path(os.path.normpath(parent))
+    if norm_parent in candidates:
+        return True
     try:
-        entries = sorted(cfg_dir.iterdir())
+        return norm_parent.resolve() in candidates
     except OSError:
-        return []
-    return [f"~/.config/{entry.name}" for entry in entries if entry.name == "gws" or entry.name.startswith("gws-")]
+        return True
+
+
+def _inspect_sonar_target(target: Path, label: str, *, fix: bool, home: Path) -> CheckResult:
+    if not target.is_absolute():
+        return _inspect_secret(label, fix=fix)
+    norm_target = Path(os.path.normpath(target))
+    if _is_shared_parent(norm_target.parent, home):
+        return _inspect_secret(label, fix=fix)
+    return _inspect_secret_dir(
+        label,
+        fix=fix,
+        path=norm_target.parent,
+        match_name=lambda name: name == norm_target.name,
+        skip_dirs=False,
+    )
+
+
+def _sonar_secret_results(*, fix: bool) -> list[CheckResult]:
+    home = Path.home()
+    default_path = expand_path(_DEFAULT_SONAR_KEYCHAIN)
+    targets: list[tuple[str, Path]] = []
+    seen: set[Path] = set()
+    if os.path.lexists(default_path):
+        targets.append((_DEFAULT_SONAR_KEYCHAIN, default_path))
+        seen.add(Path(os.path.normpath(default_path)))
+    if os.environ.get("SONARQUBE_CLI_KEYCHAIN_FILE"):
+        custom = env_path("SONARQUBE_CLI_KEYCHAIN_FILE", default_path)
+        norm_custom = Path(os.path.normpath(custom))
+        if norm_custom not in seen and os.path.lexists(custom):
+            label = f"~/{custom.relative_to(home)}" if custom.is_relative_to(home) else str(custom)
+            targets.append((label, custom))
+    return [_inspect_sonar_target(path, label, fix=fix, home=home) for label, path in targets]
 
 
 def _secret_results(*, fix: bool) -> list[CheckResult]:
@@ -197,7 +287,8 @@ def _secret_results(*, fix: bool) -> list[CheckResult]:
     results.extend(
         _inspect_secret(secret, fix=fix) for secret in _OPTIONAL_SECRETS if os.path.lexists(expand_path(secret))
     )
-    results.extend(_inspect_secret_dir(gws_dir, fix=fix) for gws_dir in _gws_secret_dirs())
+    results.extend(_sonar_secret_results(fix=fix))
+    results.extend(_inspect_secret_dir(label, fix=fix, path=path) for label, path in _gws_secret_dirs())
     return results
 
 

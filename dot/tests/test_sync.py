@@ -377,3 +377,40 @@ def test_sync_cli_detects_and_reconciles_stale_pi_packages(tmp_path: Path, monke
     assert reconcile_calls[0][1:] == ["update", "--extensions"]
     assert "reconciled 1 pinned Pi package(s)" in ok_res.stdout
     assert runner.invoke(app, ["sync", "--source", str(source), "--check"]).exit_code == 0
+
+
+def test_default_python3_avoids_macos_uninstalled_clt_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    from fmind_dot import sync as sync_module
+
+    sync_module._default_python3.cache_clear()  # noqa: SLF001
+    monkeypatch.setattr(sync_module.sys, "platform", "darwin")
+    real_is_file = Path.is_file
+
+    def _stub_only(self: Path) -> bool:
+        if str(self) == "/usr/bin/python3":
+            return True
+        if str(self) == "/Library/Developer/CommandLineTools/usr/bin/python3":
+            return False
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _stub_only)
+    monkeypatch.setattr(
+        sync_module.subprocess,
+        "run",
+        lambda *_a, **_kw: subprocess.CompletedProcess([], 2, "", "xcode-select: error\n"),
+    )
+    assert sync_module._default_python3() == "python3"  # noqa: SLF001
+
+    dev = tmp_path / "Xcode.app/Contents/Developer"
+    (dev / "usr/bin").mkdir(parents=True)
+    (dev / "usr/bin/python3").write_text("", encoding="utf-8")
+    sync_module._default_python3.cache_clear()  # noqa: SLF001
+    monkeypatch.setattr(
+        sync_module.subprocess,
+        "run",
+        lambda *_a, **_kw: subprocess.CompletedProcess([], 0, f"{dev}\n", ""),
+    )
+    assert sync_module._default_python3() == "/usr/bin/python3"  # noqa: SLF001
+    sync_module._default_python3.cache_clear()  # noqa: SLF001

@@ -246,7 +246,9 @@ def test_antigravity_settings_cloud_override_and_remote_config_merges(harness: H
     assert data["showTips"] is False
     assert data["editorMode"] == "vim"
     display = str(harness.home / ".gemini/antigravity-cli/display.py")
-    expected_python = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else "python3"
+    from fmind_dot.sync import _default_python3
+
+    expected_python = _default_python3()
     for field, mode in (("statusLine", "statusline"), ("title", "title")):
         assert data[field]["enabled"] is True
         assert shlex.split(data[field]["command"]) == ["exec", expected_python, "-I", "-S", display, mode]

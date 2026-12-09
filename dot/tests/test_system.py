@@ -706,17 +706,71 @@ def test_doctor_audits_and_repairs_gws_and_sonar_file_stores(tmp_path: Path, mon
     gws_creds.chmod(0o600)
     sonar = tmp_path / ".sonar/sonarqube-cli/tokens.json"
     sonar.parent.mkdir(parents=True)
+    sonar.parent.chmod(0o755)
     sonar.write_text("{}\n", encoding="utf-8")
     sonar.chmod(0o644)
+
+    # Custom env-configured GWS and Sonar paths plus non-short-circuiting repair past a symlink entry.
+    custom_gws = tmp_path / "custom-gws"
+    custom_gws.mkdir(mode=0o755)
+    custom_gws.chmod(0o755)
+    outside = tmp_path / "outside.json"
+    outside.write_text("x", encoding="utf-8")
+    outside.chmod(0o644)
+    (custom_gws / "a_client_secret.json").symlink_to(outside)
+    custom_creds = custom_gws / "z_credentials.enc"
+    custom_creds.write_text("enc", encoding="utf-8")
+    custom_creds.chmod(0o644)
+    monkeypatch.setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", str(custom_gws))
 
     before = {r.name: r for r in system_module._secret_results(fix=False)}  # noqa: SLF001
     assert before["~/.config/gws"].status == "fail"
     assert before["~/.config/gws-client"].status == "pass"
+    assert before["~/custom-gws"].status == "fail"
     assert before["~/.sonar/sonarqube-cli/tokens.json"].status == "fail"
 
     repaired = {r.name: r for r in system_module._secret_results(fix=True)}  # noqa: SLF001
     assert repaired["~/.config/gws"].status == "pass"
     assert repaired["~/.sonar/sonarqube-cli/tokens.json"].status == "pass"
+    # Even though a_client_secret.json is a symlink (so ~/custom-gws still fails), z_credentials.enc was repaired.
+    assert repaired["~/custom-gws"].status == "fail"
+    assert "a_client_secret.json: not a regular file" in repaired["~/custom-gws"].details
+    assert custom_gws.stat().st_mode & 0o777 == 0o700
+    assert custom_creds.stat().st_mode & 0o777 == 0o600
+    assert outside.stat().st_mode & 0o777 == 0o644
     assert gws_dir.stat().st_mode & 0o777 == 0o700
     assert gws_key.stat().st_mode & 0o777 == 0o600
+    assert sonar.parent.stat().st_mode & 0o777 == 0o700
     assert sonar.stat().st_mode & 0o777 == 0o600
+
+    # Custom SONARQUBE_CLI_KEYCHAIN_FILE honors env override while still auditing default tokens.json,
+    # rejects a directory named tokens.json, and does not misdiagnose EACCES as foreign ownership.
+    custom_sonar = tmp_path / "alt-sonar/tokens.json"
+    custom_sonar.parent.mkdir(mode=0o755)
+    custom_sonar.parent.chmod(0o755)
+    custom_sonar.write_text("{}\n", encoding="utf-8")
+    custom_sonar.chmod(0o244)
+    monkeypatch.setenv("SONARQUBE_CLI_KEYCHAIN_FILE", str(custom_sonar))
+    repaired_alt = {r.name: r for r in system_module._secret_results(fix=True)}  # noqa: SLF001
+    assert repaired_alt["~/.sonar/sonarqube-cli/tokens.json"].status == "pass"
+    assert repaired_alt["~/alt-sonar/tokens.json"].status == "pass"
+    assert custom_sonar.parent.stat().st_mode & 0o777 == 0o700
+    assert custom_sonar.stat().st_mode & 0o777 == 0o600
+
+    dir_as_token = tmp_path / "dir-sonar/tokens.json"
+    dir_as_token.mkdir(parents=True)
+    dir_as_token.parent.chmod(0o700)
+    monkeypatch.setenv("SONARQUBE_CLI_KEYCHAIN_FILE", str(dir_as_token))
+    dir_check = {r.name: r for r in system_module._secret_results(fix=False)}  # noqa: SLF001
+    assert dir_check["~/dir-sonar/tokens.json"].status == "fail"
+    assert "not a regular file" in dir_check["~/dir-sonar/tokens.json"].details
+
+    unreadable_dir = tmp_path / ".config/gws-locked"
+    unreadable_dir.mkdir(mode=0o000)
+    unreadable_dir.chmod(0o000)
+    try:
+        locked_check = {r.name: r for r in system_module._secret_results(fix=False)}  # noqa: SLF001
+        assert locked_check["~/.config/gws-locked"].status == "fail"
+        assert locked_check["~/.config/gws-locked"].details == "unable to inspect directory"
+    finally:
+        unreadable_dir.chmod(0o700)

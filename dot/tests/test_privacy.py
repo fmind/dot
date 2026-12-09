@@ -427,8 +427,14 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     (home / ".gemini/antigravity-cli/settings.json").write_text(
         '{"gcp": {"project": "agy-private-proj-42", "location": "eu"}}\n'
     )
+    bad_gcloud_acct = "@".join(("ops", "alpha-tenant.net"))
     (home / ".config/gcloud/configurations").mkdir(parents=True)
-    (home / ".config/gcloud/configurations/config_default").write_text("[core]\nproject = gcloud-priv-proj-77\n")
+    (home / ".config/gcloud/configurations/config_customer-alpha").write_text(
+        f"[core]\nproject = gcloud-priv-proj-77\naccount = {bad_gcloud_acct}\n[billing]\nquota_project = alpha-quota-11\n"
+    )
+    (home / ".databrickscfg").write_text(
+        "[DEFAULT]\nhost = https://dbc-tenant99.cloud.databricks.com\ntoken = dapi-do-not-extract-this\n[beta-profile]\n"
+    )
     bad_work, bad_peer = "@".join(("alice", "acmecorp.net")), "@".join(("bob", "corp-domain.io"))
     (home / ".config/git/config.acmecorp").write_text(f"[user]\n\temail = {bad_work}\n\tuser = alice-partner\n")
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, timeout=30)
@@ -447,11 +453,22 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     )
     assert privacy.privacy_findings(repo, home=home) == []
 
-    for leaked in ("fmind-internal-9999", "agy-private-proj-42", "gcloud-priv-proj-77"):
+    for leaked in (
+        "fmind-internal-9999",
+        "agy-private-proj-42",
+        "gcloud-priv-proj-77",
+        "customer-alpha",
+        "alpha-quota-11",
+        "alpha-tenant",
+        "dbc-tenant99",
+        "beta-profile",
+    ):
         (repo / "sample.py").write_text(f'BAD = "{bad_peer}"\nPROJ = "{leaked}"\n')
         findings = privacy.privacy_findings(repo, home=home)
         assert any("unapproved email domain 'corp-domain.io'" in f for f in findings)
         assert any(f"local workstation identifier '{leaked}'" in f for f in findings)
+    # Secrets inside .databrickscfg must never be extracted as tokens.
+    assert "dapi-do-not-extract-this" not in privacy_tokens.workstation_tokens(home)
     (repo / "sample.py").write_text('OK = "alice@example.com"\n')
     assert privacy.privacy_findings(repo, home=home) == []
     subprocess.run(["git", "-C", str(repo), "add", "sample.py"], check=True, timeout=30)
@@ -465,25 +482,49 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
 
     (home / ".config/git/config.acmecorp").unlink()
     (home / ".gemini/antigravity-cli/settings.json").unlink()
-    (home / ".config/gcloud/configurations/config_default").unlink()
+    (home / ".config/gcloud/configurations/config_customer-alpha").unlink()
+    (home / ".databrickscfg").unlink()
     monkeypatch.setattr(privacy_tokens.socket, "gethostname", lambda: "workbench.example.test")
     (home / ".config/dot.yaml").write_text(
         "trust:\n  github_owners: [acme-corp]\nprivacy:\n  allowed_tokens: [WorkBench]\n"
     )
     (home / ".config/dot.work.yaml").write_text("pull:\n  directories: [~/work/secondary-org]\n")
     monkeypatch.setenv("HOME", str(home))
-    for var in ("GOOGLE_CLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT"):
-        monkeypatch.delenv(var, raising=False)
+    custom_gcloud = tmp_path / "alt-gcloud"
+    (custom_gcloud / "configurations").mkdir(parents=True)
+    (custom_gcloud / "configurations/config_default").write_text("[core]\nproject = custom-gcloud-proj\n")
+    monkeypatch.setenv("CLOUDSDK_CONFIG", str(custom_gcloud))
     monkeypatch.setenv("ANTIGRAVITY_CLOUD_PROJECT", "env-private-proj-99")
+    monkeypatch.setenv("GWS_PROJECT", "gws-priv-proj-88")
+    monkeypatch.setenv("DATABRICKS_HOST", "https://acme-ws.cloud.databricks.com")
     assert privacy_tokens.workstation_tokens(home, include_hostname=True) == {
         "acme-corp",
+        "acme-ws",
+        "custom-gcloud-proj",
         "env-private-proj-99",
+        "gws-priv-proj-88",
         "secondary-org",
     }
-    # Env project tokens must not leak when inspecting an unrelated synthetic home.
+    # Official Databricks account-console hosts and personal Gmail accounts must not pollute SAFE_HOST_TOKENS.
+    personal_gmail = "@".join(("someone", "gmail.com"))
+    (custom_gcloud / "configurations/config_personal").write_text(f"[core]\naccount = {personal_gmail}\n")
+    monkeypatch.setenv("DATABRICKS_HOST", "https://accounts.cloud.databricks.com")
+    personal_tokens = privacy_tokens.workstation_tokens(home, include_hostname=True)
+    assert "accounts" not in personal_tokens
+    assert "gmail" not in personal_tokens
+    assert "gmail.com" in personal_tokens
+    # Malformed DATABRICKS_HOST env skips cleanly while malformed ~/.databrickscfg raises contextual ValueError.
+    monkeypatch.setenv("DATABRICKS_HOST", "https://[broken")
+    assert "acme-corp" in privacy_tokens.workstation_tokens(home)
+    (home / ".databrickscfg").write_text("[DEFAULT]\nhost = https://[broken\n")
+    with pytest.raises(ValueError, match=r"\.databrickscfg.*invalid host URL"):
+        privacy_tokens.workstation_tokens(home)
+    (home / ".databrickscfg").unlink()
+    # Env project tokens and CLOUDSDK_CONFIG must not leak when inspecting an unrelated synthetic home.
     other_home = tmp_path / "other-home"
     other_home.mkdir()
     assert "env-private-proj-99" not in privacy_tokens.workstation_tokens(other_home)
+    assert "custom-gcloud-proj" not in privacy_tokens.workstation_tokens(other_home)
 
 
 @pytest.mark.parametrize(

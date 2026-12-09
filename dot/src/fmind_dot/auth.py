@@ -3,7 +3,6 @@
 import argparse
 import os
 import shlex
-import stat
 from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Any
@@ -34,6 +33,7 @@ from fmind_dot.config import (
     is_valid_google_scope,
 )
 from fmind_dot.errors import DotError, UsageError
+from fmind_dot.private_files import tighten_secret_dir
 from fmind_dot.process import run_parallel
 from fmind_dot.reporting import is_tty, style, use_color
 from fmind_dot.state import State, require_tools
@@ -111,41 +111,10 @@ def _warn_plaintext(state: State, entry: dict[str, Any] | None) -> None:
         _notice(state, msg, "warn")
 
 
-def _tighten_secret_dir(directory: Path) -> None:
-    """Enforce 0700 on a credential directory and 0600 on its regular files without following symlinks."""
-    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW | os.O_NONBLOCK
-    try:
-        dir_fd = os.open(directory, dir_flags)
-    except OSError:
-        return
-    try:
-        dir_info = os.fstat(dir_fd)
-        if not stat.S_ISDIR(dir_info.st_mode) or dir_info.st_uid != os.getuid():
-            return
-        if stat.S_IMODE(dir_info.st_mode) & ~0o700:
-            os.fchmod(dir_fd, 0o700)
-    except OSError:
-        return
-    finally:
-        os.close(dir_fd)
-    try:
-        entries = list(directory.iterdir())
-    except OSError:
-        return
-    file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    for entry in entries:
-        try:
-            fd = os.open(entry, file_flags)
-        except OSError:
-            continue
-        try:
-            info = os.fstat(fd)
-            if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) & ~0o600:
-                os.fchmod(fd, 0o600)
-        except OSError:
-            pass
-        finally:
-            os.close(fd)
+def _tighten_workspace_dir(state: State, directory: Path, *, unlink_names: Sequence[str] = ()) -> None:
+    """Tighten Workspace credential directory permissions and surface warnings on stderr."""
+    for issue in tighten_secret_dir(directory, unlink_names=unlink_names):
+        _notice(state, f"Warning: could not tighten Workspace credential permissions ({issue}).", "warn")
 
 
 def login_workspace(
@@ -188,10 +157,13 @@ def login_workspace(
         )
     execute(state, args)
     config_dir = env_path("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", Path.home() / ".config" / "gws")
-    for name in ("token_cache.json", "sa_token_cache.json"):
-        (config_dir / name).unlink(missing_ok=True)
-    _tighten_secret_dir(config_dir)
-    if not workspace_ready(state, extra):
+    _tighten_workspace_dir(state, config_dir, unlink_names=("token_cache.json", "sa_token_cache.json"))
+    try:
+        ready = workspace_ready(state, extra)
+    finally:
+        # `gws auth status` refreshes OAuth tokens and can recreate token_cache.json under default umask.
+        _tighten_workspace_dir(state, config_dir)
+    if not ready:
         raise DotError("Workspace login did not satisfy the requested scopes; inspect gws auth status and retry")
     if extra:
         _notice(

@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import copy
 import difflib
+import functools
 import json
 import os
 import re
 import shlex
 import stat
+import subprocess
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -46,6 +48,32 @@ class SyncResult:
 
 def _current_os() -> str:
     return "darwin" if sys.platform == "darwin" else "linux"
+
+
+@functools.cache
+def _default_python3() -> str:
+    """Resolve /usr/bin/python3 only when backed by a working interpreter (never macOS's uninstalled CLT xcrun stub)."""
+    usr_python = Path("/usr/bin/python3")
+    if not usr_python.is_file():
+        return "python3"
+    if sys.platform != "darwin":
+        return "/usr/bin/python3"
+    if Path("/Library/Developer/CommandLineTools/usr/bin/python3").is_file():
+        return "/usr/bin/python3"
+    try:
+        res = subprocess.run(
+            ["/usr/bin/xcode-select", "-p"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except OSError, subprocess.SubprocessError:
+        return "python3"
+    if res.returncode == 0 and (dev_dir := res.stdout.strip()) and (Path(dev_dir) / "usr/bin/python3").is_file():
+        return "/usr/bin/python3"
+    return "python3"
 
 
 def _strip_jsonc(text: str, path: Path) -> str:
@@ -276,11 +304,7 @@ def merge_spec(
     if spec.get("only_if_exists", False) and not existing_text.strip():
         return None, "skipped-missing"
 
-    py_bin = (
-        python3_bin
-        if python3_bin is not None
-        else ("/usr/bin/python3" if Path("/usr/bin/python3").exists() else "python3")
-    )
+    py_bin = python3_bin if python3_bin is not None else _default_python3()
     fmt = str(spec.get("format", "json"))
     target = _resolve_home_rel(spec["target"], home, spec_path)
     current = parse_json_object(existing_text, target, fmt=fmt)

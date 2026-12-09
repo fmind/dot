@@ -165,18 +165,39 @@ def test_workspace_login_flows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     auth_module.login_workspace(st_dry, dry_run=True)
     assert "gws auth login --scopes" in buf(st_dry.stdout)
 
-    # Login with one-off grant unlinks token cache, tightens modes without following symlinks, and warns on stderr.
-    runner = _gws_runner(
-        {"token_valid": False},
-        {"token_valid": True, "scopes": [*scopes, "https://www.googleapis.com/auth/youtube.readonly"]},
+    # Login with one-off grant unlinks token cache, tightens recreated token_cache.json after status,
+    # leaves symlinks untouched, and warns on stderr.
+    write_only = gws_dir / "write_only.key"
+    write_only.write_text("k", encoding="utf-8")
+    write_only.chmod(0o244)
+    status_calls = iter(
+        [
+            {"token_valid": False},
+            {"token_valid": True, "scopes": [*scopes, "https://www.googleapis.com/auth/youtube.readonly"]},
+        ]
     )
+
+    def _gws_with_recreated_cache(cmd: list[str], *_a: object) -> CommandResult:
+        if cmd[:3] == ["gws", "auth", "status"]:
+            payload = next(status_calls)
+            if payload.get("token_valid"):
+                # Simulate gws recreating token_cache.json with loose umask during status probe.
+                refreshed = gws_dir / "token_cache.json"
+                refreshed.write_text('{"access_token":"t"}\n', encoding="utf-8")
+                refreshed.chmod(0o644)
+            return CommandResult(json.dumps(payload), "", 0)
+        return CommandResult("", "", 1)
+
+    runner = ScriptedRunner({"gws"}, run=_gws_with_recreated_cache)
     st = make_state(runner, cfg)
     auth_module.login_workspace(st, grants=["youtube.readonly"])
-    assert not (gws_dir / "token_cache.json").exists()
+    assert (gws_dir / "token_cache.json").stat().st_mode & 0o777 == 0o600
     assert gws_dir.stat().st_mode & 0o777 == 0o700
     assert creds.stat().st_mode & 0o777 == 0o600
+    assert write_only.stat().st_mode & 0o777 == 0o600
     assert outside.stat().st_mode & 0o777 == 0o644
     assert "One-off Workspace scopes" in buf(st.stderr)
+    assert "could not tighten Workspace credential permissions" in buf(st.stderr)
 
     # Already authenticated short-circuits without interactive login.
     ready_runner = _gws_runner({"token_valid": True, "scopes": scopes})

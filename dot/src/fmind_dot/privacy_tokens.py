@@ -7,11 +7,12 @@ import os
 import re
 import socket
 import stat
+import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from fmind_dot.config import yaml_error_location
+from fmind_dot.config import env_path, yaml_error_location
 
 ALLOWED_EMAIL_DOMAINS = {
     "fmind.dev",
@@ -56,17 +57,23 @@ PRIVACY_SKIP_PATHS = {
 }
 PRIVACY_SKIP_PREFIXES = (".mise/locks/", "dot_config/mise/locks/")
 SAFE_HOST_TOKENS = {
+    "accounts",
     "admin",
     "apps",
+    "aws",
+    "azure",
+    "azuredatabricks",
     "chezmoi",
     "client",
     "clients",
+    "cloud",
     "code",
     "codespace",
     "courses",
     "customers",
     "darwin",
     "data",
+    "databricks",
     "debian",
     "default",
     "desktop",
@@ -76,8 +83,12 @@ SAFE_HOST_TOKENS = {
     "downloads",
     "example",
     "fmind",
+    "gcp",
     "github",
+    "gmail",
     "google",
+    "googleapis",
+    "gserviceaccount",
     "home",
     "hurier",
     "internal",
@@ -220,6 +231,31 @@ def _extract_dot_config_tokens(configs: list[dict[str, Any]], add: Callable[[str
                     add(val)
 
 
+def _add_email_domain_tokens(text: str, add: Callable[[str], None]) -> None:
+    for match in EMAIL_PATTERN.finditer(text):
+        if not is_allowed_email_domain(dom := match.group(2)):
+            for item in (match.group(1), dom, *dom.split(".")[:-1]):
+                add(item)
+
+
+def _add_host_tokens(raw_url: str, add: Callable[[str], None], *, source: Path | None = None) -> None:
+    cleaned = raw_url.strip().strip("\"'")
+    if not cleaned:
+        return
+    try:
+        parsed = urllib.parse.urlsplit(cleaned if "://" in cleaned else f"https://{cleaned}")
+    except ValueError as error:
+        if source is not None:
+            raise _privacy_error(source, "invalid host URL") from error
+        return
+    host = (parsed.hostname or "").lower().strip(".")
+    if not host or is_allowed_email_domain(host):
+        return
+    labels = [label for label in host.split(".") if label]
+    for label in labels[:-1] if len(labels) > 1 else labels:
+        add(label)
+
+
 def _extract_agy_project_token(home: Path, add: Callable[[str], None]) -> None:
     settings_path = home / ".gemini/antigravity-cli/settings.json"
     try:
@@ -228,7 +264,7 @@ def _extract_agy_project_token(home: Path, add: Callable[[str], None]) -> None:
         data = json.loads(settings_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return
-    except (OSError, UnicodeError, ValueError) as error:
+    except (OSError, UnicodeError, ValueError, RecursionError) as error:
         raise _privacy_error(settings_path, f"fix or remove the file ({error.__class__.__name__})") from error
     if (
         isinstance(data, dict)
@@ -239,10 +275,16 @@ def _extract_agy_project_token(home: Path, add: Callable[[str], None]) -> None:
 
 
 def _extract_gcloud_project_tokens(home: Path, add: Callable[[str], None]) -> None:
-    gcloud_dir = home / ".config/gcloud/configurations"
+    base_dir = (
+        env_path("CLOUDSDK_CONFIG", home / ".config/gcloud")
+        if home.resolve() == Path.home().resolve()
+        else home / ".config/gcloud"
+    )
+    gcloud_dir = base_dir / "configurations"
     for path in _listdir(gcloud_dir) or ():
         if not path.name.startswith("config_"):
             continue
+        add(path.name.removeprefix("config_"))
         try:
             if not stat.S_ISREG(path.stat().st_mode):
                 continue
@@ -251,17 +293,45 @@ def _extract_gcloud_project_tokens(home: Path, add: Callable[[str], None]) -> No
             continue
         except (OSError, UnicodeError) as error:
             raise _privacy_error(path, f"fix or remove the file ({error.__class__.__name__})") from error
-        for match in re.finditer(r"^\s*project\s*=\s*(.+?)\s*$", text, re.MULTILINE):
+        for match in re.finditer(r"^\s*(?:project|quota_project)\s*=\s*(.+?)\s*$", text, re.MULTILINE):
             add(match.group(1).strip().strip("\"'"))
+        for match in re.finditer(r"^\s*(?:account|impersonate_service_account)\s*=\s*(.+?)\s*$", text, re.MULTILINE):
+            _add_email_domain_tokens(match.group(1), add)
+
+
+def _extract_databricks_tokens(home: Path, add: Callable[[str], None]) -> None:
+    cfg_path = home / ".databrickscfg"
+    try:
+        if not stat.S_ISREG(cfg_path.stat().st_mode):
+            return
+        text = cfg_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return
+    except (OSError, UnicodeError) as error:
+        raise _privacy_error(cfg_path, f"fix or remove the file ({error.__class__.__name__})") from error
+    for match in re.finditer(r"^\s*\[([^\]]+)\]\s*$", text, re.MULTILINE):
+        add(match.group(1).strip())
+    for match in re.finditer(r"^\s*host\s*=\s*(.+?)\s*$", text, re.MULTILINE | re.IGNORECASE):
+        _add_host_tokens(match.group(1), add, source=cfg_path)
 
 
 def _extract_cloud_project_tokens(home: Path, add: Callable[[str], None]) -> None:
     if home.resolve() == Path.home().resolve():
-        for env_key in ("ANTIGRAVITY_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT"):
+        for env_key in (
+            "ANTIGRAVITY_CLOUD_PROJECT",
+            "GOOGLE_CLOUD_PROJECT",
+            "CLOUDSDK_CORE_PROJECT",
+            "GWS_PROJECT",
+            "GOOGLE_CLOUD_QUOTA_PROJECT",
+            "CLOUDSDK_BILLING_QUOTA_PROJECT",
+        ):
             if val := os.environ.get(env_key, "").strip():
                 add(val)
+        if db_host := os.environ.get("DATABRICKS_HOST", "").strip():
+            _add_host_tokens(db_host, add)
     _extract_agy_project_token(home, add)
     _extract_gcloud_project_tokens(home, add)
+    _extract_databricks_tokens(home, add)
 
 
 def _extract_git_tokens(home: Path, add: Callable[[str], None]) -> None:
@@ -279,10 +349,7 @@ def _extract_git_tokens(home: Path, add: Callable[[str], None]) -> None:
             raise _privacy_error(path, f"fix or remove the file ({error.__class__.__name__})") from error
         if path.name.startswith("config."):
             add(path.name.removeprefix("config."))
-        for match in EMAIL_PATTERN.finditer(text):
-            if not is_allowed_email_domain(dom := match.group(2)):
-                for item in (match.group(1), dom, *dom.split(".")[:-1]):
-                    add(item)
+        _add_email_domain_tokens(text, add)
         for user_match in re.finditer(r"^\s*user\s*=\s*(.+?)\s*$", text, re.MULTILINE):
             add(user_match.group(1).strip().strip("\"'"))
 

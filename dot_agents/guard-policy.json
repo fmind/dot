@@ -6,6 +6,11 @@
     ".gnupg",
     ".local/share/keyrings",
     ".aws",
+    ".cache/huggingface/token",
+    ".cache/huggingface/stored_tokens",
+    ".config/acli",
+    ".config/Bitwarden CLI",
+    ".config/configstore/firebase-tools.json",
     ".config/gcloud",
     ".config/gh/hosts.yml",
     ".config/gws",
@@ -13,6 +18,11 @@
     ".config/dot/secrets",
     ".config/chezmoi/key.txt",
     ".config/github-copilot",
+    ".config/pup",
+    ".databrickscfg",
+    ".databricks",
+    ".docker/config.json",
+    ".kaggle/kaggle.json",
     ".netrc",
     ".git-credentials",
     ".private.fish",
@@ -22,19 +32,28 @@
     ".gemini/oauth_creds.json",
     ".gemini/antigravity/mcp_oauth_tokens.json",
     ".gemini/antigravity-cli/antigravity-oauth-token",
-    ".sonar/sonarqube-cli/tokens.json"
+    ".sonar/sonarqube-cli/tokens.json",
+    ".vault-token",
+    "Library/Application Support/Bitwarden CLI",
+    "Library/Keychains"
   ],
   "write_only_home_deny_relative": [
     ".agents/AGENTS.md",
     ".agents/guard-policy.json",
+    ".config/systemd/user",
     ".copilot/config.json",
     ".copilot/hooks",
     ".copilot/settings.json",
     ".gemini/antigravity-cli/display.py",
     ".gemini/antigravity-cli/guard.py",
     ".gemini/antigravity-cli/settings.json",
+    ".gemini/config/agents.json",
     ".gemini/config/config.json",
     ".gemini/config/hooks.json",
+    ".gemini/config/plugins.json",
+    ".gemini/config/rules.json",
+    ".gemini/config/skills.json",
+    ".local/libexec",
     ".pi/agent/AGENTS.md",
     ".pi/agent/AGENTS.override.md",
     ".pi/agent/APPEND_SYSTEM.md",
@@ -49,7 +68,8 @@
     ".pi/agent/prompts",
     ".pi/agent/settings.json",
     ".pi/agent/skills",
-    ".pi/agent/trust.json"
+    ".pi/agent/trust.json",
+    "Library/LaunchAgents"
   ],
   "protected_profiles": [
     {
@@ -88,6 +108,11 @@
     {
       "pattern": "{cmd}pi\\s+(?:--agent-dir(?:=|\\s+)[^\\s;|&`)}]+\\s+){0,2}(?:auth\\s+(?:print-api-key|print-bearer-token|check\\b[^\\n;|&`)}]*--credentials)|mcp\\s+(?:add|remove)|(?:install|remove|uninstall))\\b",
       "label": "Pi CLI credential dump or config/package mutation",
+      "action": "deny"
+    },
+    {
+      "pattern": "{cmd}(?:gws\\s+auth\\s+export|gh\\s+auth\\s+(?:token|status[^\\n;|&`)}]*(?:--show-token|\\s-[a-su-zA-Z]*t[a-zA-Z]*))|gcloud\\s+auth\\s+(?:application-default\\s+)?print-access-token|databricks\\s+auth\\s+(?:token|env)|(?:hf|pup)\\s+auth\\s+token|pup\\s+(?:api-keys|app-keys)|aws\\s+configure\\s+export-credentials|bw[^\\n;|&`)}]*--raw|bw(?:\\s+-[^\\s;&|()$`\\n]+){0,4}\\s+(?:get|export|list\\s+items|unlock(?!\\s+--check(?:\\s*$|\\s*[;&|)}])))|vault\\s+print\\s+token|kaggle\\s+(?:auth\\s+print-access-token|config\\s+view)|security\\s+(?:dump-keychain|find-(?:generic|internet)-password[^\\n;|&`)}]*\\s-[a-fh-vx-zA-Z]*[gw][a-zA-Z]*))\\b",
+      "label": "native CLI credential or keychain dump",
       "action": "deny"
     },
     {
