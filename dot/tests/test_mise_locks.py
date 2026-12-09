@@ -31,7 +31,7 @@ def test_mise_data_dir_honors_mise_data_dir_then_xdg_data_home(tmp_path: Path, m
     assert _mise_data_dir() == tmp_path / "custom-mise"
 
 
-def _lock(root: Path, version: str = "1.0") -> Path:
+def _lock(root: Path, version: str = "1.0", *, revision: int = 4) -> Path:
     directory = root / "locks" / "example" / version
     directory.mkdir(parents=True)
     (directory / "pyproject.toml").write_text("# Generated manifest\n")
@@ -40,7 +40,7 @@ def _lock(root: Path, version: str = "1.0") -> Path:
     digest = hashlib.sha256(content).hexdigest()
     lock = root / "mise.lock"
     lock.write_text(
-        f'lockfile_version = 4\n[[tools.example]]\nversion = "{version}"\n'
+        f'lockfile_version = {revision}\n[[tools.example]]\nversion = "{version}"\n'
         f'uv = {{ path = "locks/example/{version}", digest = "sha256:{digest}" }}\n'
     )
     return lock
@@ -138,12 +138,21 @@ def test_bundle_rejects_malformed_structure(tmp_path: Path, body: str) -> None:
         bundle(lock)
 
 
-def test_capture_rejects_another_lock_revision(tmp_path: Path) -> None:
+@pytest.mark.parametrize("revision", [4, 5])
+def test_capture_accepts_supported_lock_revisions(tmp_path: Path, revision: int) -> None:
+    source = _lock(tmp_path / "live", "2.0", revision=revision)
+    destination = _lock(tmp_path / "managed", "1.0")
+    capture(source, destination)
+    assert bundle(destination) == bundle(source)
+
+
+@pytest.mark.parametrize("bad_revision", [3, 6])
+def test_capture_rejects_another_lock_revision(tmp_path: Path, bad_revision: int) -> None:
     source = _lock(tmp_path / "live")
     destination = _lock(tmp_path / "managed")
     before = bundle(destination)
-    source.write_bytes(b"lockfile_version = 3\n[tools]\n")
-    with pytest.raises(ValueError, match="expected revision 4"):
+    source.write_bytes(f"lockfile_version = {bad_revision}\n[tools]\n".encode())
+    with pytest.raises(ValueError, match="expected revision 4 or 5"):
         capture(source, destination)
     assert bundle(destination) == before
 

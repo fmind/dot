@@ -15,8 +15,8 @@ from fmind_dot.config import expand_path
 from fmind_dot.private_files import write_atomic_file
 
 _GRAPH_FILES = {"uv": ("pyproject.toml", "uv.lock")}
-# Revision 4 (mise 2026.11.1) adds npm provenance repositories; mise refuses newer revisions.
-LOCK_REVISION = 4
+# Revisions 4 (mise 2026.11.1+) and 5 (mise 2026.12.5+) share the uv graph layout; older/unknown revisions fail closed.
+LOCK_REVISIONS = frozenset({4, 5})
 
 
 def _sha256(raw: bytes) -> str:
@@ -54,8 +54,9 @@ def bundle(lock: Path, *, verify: bool = True) -> dict[Path, bytes]:
     """Read a lock bundle; allow damaged graphs only when repairing a destination."""
     content = _bundle_path(lock.parent, Path(lock.name)).read_bytes()
     doc = tomllib.loads(content.decode())
-    if doc.get("lockfile_version") != LOCK_REVISION:
-        raise ValueError(f"Unsupported mise lock format; expected revision {LOCK_REVISION}")
+    if doc.get("lockfile_version") not in LOCK_REVISIONS:
+        expected = " or ".join(str(rev) for rev in sorted(LOCK_REVISIONS))
+        raise ValueError(f"Unsupported mise lock format; expected revision {expected}")
     files = {Path(lock.name): content}
     if not isinstance(tools := doc.get("tools"), dict):
         raise ValueError("mise lock must contain a tools table")

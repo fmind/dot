@@ -37,7 +37,7 @@ def test_clean_repo_and_dot_github_exemption_pass(tmp_path: Path) -> None:
         '[git]\ncommit_parsers = [{ message = "^feat", group = "<!-- 0 -->Sécurité & Améliorations" }]\n',
         encoding="utf-8",
     )
-    (repo / "mise.toml").write_text("[settings]\nlockfile = true\n", encoding="utf-8")
+    (repo / "mise.toml").write_text("[settings]\nlockfile = true\n[tool_config]\nlocked = true\n", encoding="utf-8")
     (repo / "mise.lock").write_text("# lock\n", encoding="utf-8")
 
     result = audit_repository(repo, global_root=groot)
@@ -120,6 +120,14 @@ def test_warns_non_blocking_and_fails_on_duplicates_and_host_dup(
     wf.mkdir(parents=True)
     for name in ("ci.yml", "security.yml", "cd.yml", "extra.yaml"):
         (wf / name).write_text("name: wf\n", encoding="utf-8")
+    (wf / "ci.yml").write_text(
+        "name: CI\njobs:\n  gate:\n    uses: fmind/.github/.github/workflows/mise-ci.yml@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0\n",
+        encoding="utf-8",
+    )
+    (wf / "security.yml").write_text(
+        "name: Security\njobs:\n  scan:\n    uses: fmind/.github/.github/workflows/mise-security.yml@v1.1.0\n",
+        encoding="utf-8",
+    )
 
     # Warnings alone pass --check.
     checked = runner.invoke(app, ["audit", str(repo), "--check", "--json"])
@@ -138,6 +146,8 @@ def test_warns_non_blocking_and_fails_on_duplicates_and_host_dup(
         "mise-lock",
         "workflow-sprawl",
         "local-setup-mise",
+        "retired-mise-ci",
+        "stale-dot-github",
     }
 
     # Generic profile disables fmind-only warnings and softens host-dup to warn.
@@ -148,8 +158,16 @@ def test_warns_non_blocking_and_fails_on_duplicates_and_host_dup(
     assert gen_doc["profile"] == "generic"
     assert ("warn", "host-dup") in {(f["severity"], f["code"]) for f in gen_doc["repos"][0]["findings"]}
     assert not (
-        {"boilerplate", "generic-security", "local-setup-mise"} & {f["code"] for f in gen_doc["repos"][0]["findings"]}
+        {"boilerplate", "generic-security", "local-setup-mise", "retired-mise-ci", "stale-dot-github"}
+        & {f["code"] for f in gen_doc["repos"][0]["findings"]}
     )
+
+    # mise.lock present without [tool_config] locked = true warns `mise-unlocked`.
+    unlocked = _init_repo(tmp_path / "unlocked")
+    (unlocked / "mise.toml").write_text("[settings]\nlockfile = true\n", encoding="utf-8")
+    (unlocked / "mise.lock").write_text("# lock\n", encoding="utf-8")
+    unlocked_res = audit_repository(unlocked, global_root=groot)
+    assert [(f.severity, f.code) for f in unlocked_res.findings] == [("warn", "mise-unlocked")]
 
     # Config file can set default audit profile.
     cfg_file = tmp_path / "custom-dot.yaml"
@@ -179,7 +197,7 @@ def test_fails_closed_on_unreadable_utf8_symlinks_toml_skills_and_workflows(
     (repo / "AGENTS.md").write_bytes(b"\xff\xfeinvalid")
     (repo / "SECURITY.md").write_bytes(b"\xff\xfeinvalid")
     (repo / "cliff.toml").write_text('git = "not-a-table"\n', encoding="utf-8")
-    (repo / "mise.toml").write_text("settings = []\n", encoding="utf-8")
+    (repo / "mise.toml").write_text("settings = []\ntool_config = []\n", encoding="utf-8")
     bad_skill = repo / ".agents/skills/bad"
     bad_skill.mkdir(parents=True)
     (bad_skill / "SKILL.md").write_bytes(b"\xff\xfe")
@@ -205,6 +223,17 @@ def test_fails_closed_on_unreadable_utf8_symlinks_toml_skills_and_workflows(
         assert link_res.status == "fail"
         assert {(f.severity, f.code) for f in link_res.findings} == expected
         assert all("SECRET_OUTSIDE_CONTENT" not in f.message for f in link_res.findings)
+
+    # Unreadable workflow files still count toward active workflows without crashing.
+    bad_wf = _init_repo(tmp_path / "bad-wf")
+    bwf = bad_wf / ".github/workflows"
+    bwf.mkdir(parents=True)
+    for wf_name in ("ci.yml", "security.yml", "cd.yml"):
+        (bwf / wf_name).write_text("name: wf\non: [push]\n", encoding="utf-8")
+    (bwf / "unreadable.yml").write_bytes(b"\xff\xfeinvalid")
+    bad_wf_res = audit_repository(bad_wf, global_root=groot)
+    assert bad_wf_res.workflows == 4
+    assert [f.code for f in bad_wf_res.findings] == ["workflow-sprawl"]
 
     # Unreadable .github/workflows fails closed even under generic profile.
     edge = _init_repo(tmp_path / "edge")

@@ -44,6 +44,10 @@ _COMMUNITY_BOILERPLATE = (
 _SCOPED_SECURITY_RE = re.compile(r"^##\s+(?:scope|release|data|accepted|boundaries)\b", re.IGNORECASE | re.MULTILINE)
 _EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u23E9-\u23FA\u2B50\u2B55]")
 _DOT_GITHUB_URL_RE = re.compile(r"[:/]\.github(?:\.git)?/?$", re.IGNORECASE)
+_RETIRED_MISE_CI_RE = re.compile(r"uses:\s*['\"]?fmind/\.github/\.github/workflows/mise-ci\.ya?ml(?:@|\b)")
+_STALE_DOT_GITHUB_RE = re.compile(
+    r"uses:\s*['\"]?fmind/\.github/[^\s'\"]+@(?:v1\.\d+(?:\.\d+)?\b|[0-9a-f]{40}\s*#\s*v1\.\d+(?:\.\d+)?\b)"
+)
 
 __all__ = ["AUDIT_PROFILES", "AuditFinding", "RepoAudit", "audit_paths", "audit_repository"]
 
@@ -153,10 +157,23 @@ def _check_toml_files(repo: Path, findings: list[AuditFinding]) -> None:
             findings.append(AuditFinding("warn", "cliff-emoji", "cliff.toml", "commit_parsers group contains emoji"))
     if (mise := _load_toml(repo, "mise.toml", "mise-invalid", findings)) is not None:
         settings = mise.get("settings")
+        tool_config = mise.get("tool_config")
         if settings is not None and not isinstance(settings, dict):
             findings.append(AuditFinding("fail", "mise-invalid", "mise.toml", "[settings] must be a TOML table"))
-        elif isinstance(settings, dict) and settings.get("lockfile") is True and not (repo / "mise.lock").is_file():
-            findings.append(AuditFinding("warn", "mise-lock", "mise.toml", "lockfile = true without mise.lock"))
+        if tool_config is not None and not isinstance(tool_config, dict):
+            findings.append(AuditFinding("fail", "mise-invalid", "mise.toml", "[tool_config] must be a TOML table"))
+        if isinstance(settings, dict) and settings.get("lockfile") is True:
+            if not (repo / "mise.lock").is_file():
+                findings.append(AuditFinding("warn", "mise-lock", "mise.toml", "lockfile = true without mise.lock"))
+            elif not (isinstance(tool_config, dict) and tool_config.get("locked") is True):
+                findings.append(
+                    AuditFinding(
+                        "warn",
+                        "mise-unlocked",
+                        "mise.toml",
+                        "mise.lock present without [tool_config] locked = true",
+                    )
+                )
 
 
 def _is_dot_github_repo(resolved: Path, name: str) -> bool:
@@ -178,10 +195,7 @@ def _is_dot_github_repo(resolved: Path, name: str) -> bool:
     return False
 
 
-def _is_reusable_only_workflow(path: Path) -> bool:
-    present, text, _ = _read_bounded_utf8(path)
-    if not present or text is None:
-        return False
+def _is_reusable_only_workflow_text(text: str) -> bool:
     try:
         doc = yaml.safe_load(text)
     except yaml.YAMLError:
@@ -197,6 +211,22 @@ def _is_reusable_only_workflow(path: Path) -> bool:
     if isinstance(triggers, dict):
         return set(triggers) == {"workflow_call"}
     return False
+
+
+def _check_fmind_workflow_refs(rel: str, text: str, findings: list[AuditFinding]) -> None:
+    if _RETIRED_MISE_CI_RE.search(text):
+        findings.append(
+            AuditFinding(
+                "warn",
+                "retired-mise-ci",
+                rel,
+                "retired fmind/.github mise-ci.yml; call actions/setup-mise@v2.0.0 directly",
+            )
+        )
+    if _STALE_DOT_GITHUB_RE.search(text):
+        findings.append(
+            AuditFinding("warn", "stale-dot-github", rel, "outdated fmind/.github v1 ref; upgrade to v2.0.0")
+        )
 
 
 def _check_community_and_workflows(resolved: Path, findings: list[AuditFinding], *, check_fmind_repo: bool) -> int:
@@ -221,19 +251,31 @@ def _check_community_and_workflows(resolved: Path, findings: list[AuditFinding],
                 )
             )
         if (resolved / ".github/actions/setup-mise/action.yml").is_file():
-            msg = "local setup-mise copy; fmind/* repos can reuse fmind/.github/actions/setup-mise@<sha>"
+            msg = "local setup-mise copy; fmind/* repos can reuse fmind/.github/actions/setup-mise@v2.0.0"
             findings.append(AuditFinding("warn", "local-setup-mise", ".github/actions/setup-mise/action.yml", msg))
     wf_dir = resolved / ".github/workflows"
     if not wf_dir.is_dir():
         return 0
     try:
-        wf_files = [e for e in wf_dir.iterdir() if e.is_file() and e.suffix.lower() in {".yml", ".yaml"}]
+        wf_files = sorted(
+            (e for e in wf_dir.iterdir() if e.is_file() and e.suffix.lower() in {".yml", ".yaml"}),
+            key=lambda p: p.name,
+        )
     except OSError as err:
         findings.append(
             AuditFinding("fail", "workflows-unreadable", ".github/workflows", f"cannot list workflows ({err})")
         )
         return 0
-    active_workflows = sum(1 for e in wf_files if not _is_reusable_only_workflow(e))
+    active_workflows = 0
+    for wf in wf_files:
+        present, text, _ = _read_bounded_utf8(wf)
+        if not present or text is None:
+            active_workflows += 1
+            continue
+        if not _is_reusable_only_workflow_text(text):
+            active_workflows += 1
+        if check_fmind_repo:
+            _check_fmind_workflow_refs(f".github/workflows/{wf.name}", text, findings)
     if active_workflows > _WORKFLOWS_WARN_COUNT:
         msg = f"{active_workflows} workflows (> {_WORKFLOWS_WARN_COUNT} target); prefer ci + security (+ optional cd)"
         findings.append(AuditFinding("warn", "workflow-sprawl", ".github/workflows", msg))

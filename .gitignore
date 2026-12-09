@@ -2,7 +2,9 @@
 
 # Local agent state; shared skills remain versioned.
 .agents/calibrations/
+.claude/
 .gemini/
+.pi/
 
 # Python environments, caches, and generated distributions at any depth.
 *.py[co]

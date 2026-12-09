@@ -89,7 +89,7 @@ macos-arm64 = { asset_pattern = "darwin-arm64" }
 [tasks.all]
 alias = "a"
 description = "Run the full CI gate locally (check, test, build)"
-depends = ["check", "test", "build"]
+run = ["mise run check", "mise run test", "mise run build"]
 
 [tasks.build]
 alias = "b"
@@ -395,6 +395,85 @@ description = "Run the Python CLI and repository contract tests"
 wait_for = ["check:leaks"]
 env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage", TZ = "UTC" }
 run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 8 --dist worksteal dot/tests tests --cov --cov-config=dot/pyproject.toml --cov-report="
+
+[tasks."check:test-diff"]
+description = "Audit diff for test weakening and verify branch coverage on changed lines"
+env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage", TZ = "UTC" }
+usage = 'arg "[base]" default="" help="Git base ref (default: origin/$GITHUB_BASE_REF, origin/main, or HEAD)"'
+run = '''
+#!/usr/bin/env python3
+import os, re, subprocess, sys
+from pathlib import Path
+
+def pick_base() -> str:
+    if arg := os.environ.get("usage_base", "").strip():
+        return arg
+    if gh_base := os.environ.get("GITHUB_BASE_REF", "").strip():
+        return f"origin/{gh_base}"
+    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "origin/main"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        return "origin/main"
+    return "HEAD"
+
+def is_test(path: str) -> bool:
+    return path.startswith(("tests/", "dot/tests/"))
+
+base = pick_base()
+mb = subprocess.run(["git", "merge-base", base, "HEAD"], capture_output=True, text=True)
+diff_ref = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else base
+diff = subprocess.run(["git", "-c", "diff.mnemonicprefix=false", "-c", "diff.noprefix=false", "diff", "-U0", diff_ref, "--", "*.py", "dot/pyproject.toml", "ruff.toml"], capture_output=True, text=True, check=True).stdout
+py_bad = re.compile(r"pragma:\s*no cover|#\s*(?:type|ty):\s*ignore\b")
+test_bad = re.compile(r"(?:\.|@)skip(?:if|If|Unless)?\b|\bxfail\b|mark\.wip\b|#\s*noqa\b")
+toml_bad = re.compile(r"\b(?:fail_under|filterwarnings|deselect|omit|exclude_also)\b|ty-baseline\.json|--update-baseline")
+assert_re, match_re = re.compile(r"^\s*assert\b"), re.compile(r"\bmatch=")
+
+hits: list[str] = []
+counts: dict[str, list[int]] = {}
+cur_old, cur_file, in_hunk = "", "", False
+for line in diff.splitlines():
+    if line.startswith("diff --git "):
+        cur_old, cur_file, in_hunk = "", "", False
+    elif not in_hunk and line.startswith("--- "):
+        cur_old = line[6:] if line.startswith("--- a/") else ""
+    elif not in_hunk and line.startswith("+++ "):
+        cur_file = cur_old if line == "+++ /dev/null" else (line[6:] if line.startswith("+++ b/") else line[4:])
+    elif line.startswith("@@ "):
+        in_hunk = True
+    elif in_hunk and line.startswith("-"):
+        if is_test(cur_file):
+            c = counts.setdefault(cur_file, [0, 0, 0, 0])
+            c[0] += bool(assert_re.search(line[1:]))
+            c[2] += bool(match_re.search(line[1:]))
+    elif in_hunk and line.startswith("+"):
+        body = line[1:]
+        if is_test(cur_file):
+            c = counts.setdefault(cur_file, [0, 0, 0, 0])
+            c[1] += bool(assert_re.search(body))
+            c[3] += bool(match_re.search(body))
+        if cur_file in {"dot/pyproject.toml", "ruff.toml"}:
+            if toml_bad.search(body):
+                hits.append(f"{cur_file}: +{body.strip()}")
+        elif py_bad.search(body) or (is_test(cur_file) and test_bad.search(body)):
+            hits.append(f"{cur_file}: +{body.strip()}")
+for path, (rem_a, add_a, rem_m, add_m) in counts.items():
+    if rem_a > add_a:
+        hits.append(f"{path}: net assert drop ({rem_a} removed, {add_a} added)")
+    if rem_m > add_m:
+        hits.append(f"{path}: net match= drop ({rem_m} removed, {add_m} added)")
+untracked = subprocess.run(["git", "ls-files", "-z", "-o", "--exclude-standard", "--", "*.py"], capture_output=True, check=True).stdout
+for raw in filter(None, untracked.split(b"\0")):
+    rel = raw.decode("utf-8", errors="replace")
+    for idx, text in enumerate(Path(rel).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        if py_bad.search(text) or (is_test(rel) and test_bad.search(text)):
+            hits.append(f"{rel}:{idx}: {text.strip()}")
+
+Path(".cache").mkdir(exist_ok=True)
+fail_under = os.environ.get("DIFF_COVER_FAIL_UNDER", "90")
+pytest_rc = subprocess.run(["uv", "run", "--locked", "--project", "dot", "pytest", "-c", "dot/pyproject.toml", "-m", "not live", "-n", "auto", "--maxprocesses", "8", "--dist", "worksteal", "dot/tests", "tests", "--cov", "--cov-config=dot/pyproject.toml", "--cov-report=xml:.cache/coverage.xml"]).returncode
+cov_rc = 0 if pytest_rc else subprocess.run(["uv", "run", "--locked", "--project", "dot", "diff-cover", ".cache/coverage.xml", "--branch-coverage", f"--compare-branch={base}", "--include-untracked", "--format", "markdown:.cache/diff-cover.md", f"--fail-under={fail_under}"]).returncode
+if hits:
+    sys.stderr.write("Test-weakening signals found:\n" + "\n".join(f"  - {h}" for h in hits) + "\n")
+sys.exit(1 if (hits or pytest_rc or cov_rc) else 0)
+'''
 
 [tasks."test:starters"]
 description = "Materialize and execute Python, MCP, ML, script, docs, and OpenTofu starter contracts"

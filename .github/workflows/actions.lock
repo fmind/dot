@@ -5,28 +5,28 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/cd.yml':
         - 'actions/checkout@v7.0.1'
-        - 'fmind/.github@v1.1.0'
+        - 'fmind/.github@v2.0.0'
     '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
-        - 'fmind/.github@v1.1.0'
+        - 'fmind/.github@v2.0.0'
     '.github/workflows/security.yml':
         - 'actions/checkout@v7.0.1'
-        - 'fmind/.github@v1.1.0'
+        - 'fmind/.github@v2.0.0'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'fmind/.github@v1.1.0':
-        ref: 'v1.1.0'
-        commit: 'sha1-14333076f41b81cbd784d076f68983ed24c1f884'
+    'fmind/.github@v2.0.0':
+        ref: 'v2.0.0'
+        commit: 'sha1-2bc17596be75d74d5db49b1453569337dc9dd7bb'
         owner_id: 3929438
         repo_id: 1425712420
         uses:
-            - 'jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78'
-    'jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78':
-        ref: 'v5.3.0'
-        commit: 'sha1-924e7c586e33d7d4bae9c14e26c5d22e2beb6e78'
+            - 'jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92'
+    'jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92':
+        ref: 'v5.5.0'
+        commit: 'sha1-7e2b3c3d1450331892809a84e22e30e3f52c1e92'
         owner_id: 216188
         repo_id: 738284564
