@@ -4,6 +4,7 @@ import os
 import pty
 import re
 import select
+import shlex
 import subprocess
 import sys
 import time
@@ -398,6 +399,100 @@ def test_plugins_runs_live_interactive_init(tmp_path: Path) -> None:
         finally:
             cache_dir.chmod(0o700)
             unreadable_cache.chmod(0o600)
+
+
+@pytest.mark.parametrize("case", ["versioned", "quoted", "shim"])
+def test_starship_init_survives_version_upgrade_and_prune(tmp_path: Path, case: str) -> None:
+    def write_starship(path: Path, label: str, emitted_bin: Path | None = None) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw_path = str(emitted_bin or path)
+        if case == "quoted":
+            # Match Starship's Rust shell quoting ('\'') alongside POSIX shlex.quote ('"'"').
+            left_invoked = "'" + raw_path.replace("'", r"'\''") + "'"
+            right_invoked = shlex.quote(raw_path)
+        else:
+            left_invoked = right_invoked = shlex.quote(raw_path)
+        path.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = "init" ]; then\n'
+            "  cat <<'EOF'\n"
+            "function fish_prompt\n"
+            "    if false\n"
+            "        printf '> '\n"
+            "    else\n"
+            f'        {left_invoked} prompt --terminal-width="$COLUMNS"\n'
+            "    end\n"
+            "end\n"
+            "function fish_right_prompt\n"
+            "    if false\n"
+            '        printf ""\n'
+            "    else\n"
+            f'        {right_invoked} prompt --right --terminal-width="$COLUMNS"\n'
+            "    end\n"
+            "end\n"
+            "# keep comment mentioning transient prompt untouched\n"
+            "function enable_transience --description 'enable transient prompt keybindings'\n"
+            "    true\n"
+            "end\n"
+            "EOF\n"
+            "  exit 0\n"
+            "fi\n"
+            'if [ "$1" = "prompt" ] && [ "$2" = "--right" ]; then\n'
+            f'  printf "right-{label}\\n"\n'
+            "  exit 0\n"
+            "fi\n"
+            'if [ "$1" = "prompt" ]; then\n'
+            f'  printf "left-{label}\\n"\n'
+            "  exit 0\n"
+            "fi\n"
+            "exit 1\n",
+            encoding="utf-8",
+        )
+        path.chmod(0o755)
+
+    # Stub the other plugin binaries so only starship's generated init script runs.
+    stub_dir = tmp_path / "stubs"
+    stub_dir.mkdir()
+    for name in ("mise", "fzf", "atuin", "zoxide"):
+        exe = stub_dir / name
+        exe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        exe.chmod(0o755)
+
+    v1_dir = tmp_path / ("dir with space'quote" if case == "quoted" else "installs/starship/1.27.0")
+    v2_dir = tmp_path / "installs/starship/1.28.0"
+    v1_bin = v1_dir / "starship"
+    v2_bin = v2_dir / "starship"
+    write_starship(v1_bin, "v1")
+    write_starship(v2_bin, "v2")
+
+    initial_dir = v1_dir
+    if case == "shim":
+        # A mise shim resolves to mise itself while the delegated starship emits the versioned install path.
+        initial_dir = tmp_path / "shims"
+        write_starship(initial_dir / "starship", "v1", emitted_bin=v1_bin)
+
+    home = tmp_path / "home"
+    home.mkdir()
+    env = _clean_fish_env(home, ZELLIJ="0")
+    cmd = (
+        f"set -gx PATH {shlex.quote(str(initial_dir))} {shlex.quote(str(stub_dir))} $PATH; "
+        "source dot_config/fish/conf.d/plugins.fish; "
+        'printf "before=%s|%s\\n" (fish_prompt) (fish_right_prompt); '
+        f"rm -rf -- {shlex.quote(str(v1_dir))}; "
+        f"set -gx PATH {shlex.quote(str(v2_dir))} {shlex.quote(str(stub_dir))} $PATH; "
+        'printf "after=%s|%s\\n" (fish_prompt) (fish_right_prompt)'
+    )
+    result = _run_fish(cmd, env=env, interactive=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == "", result.stderr
+    assert result.stdout.splitlines() == ["before=left-v1|right-v1", "after=left-v2|right-v2"]
+
+    cached = (home / ".cache/fish/init/starship.fish").read_text(encoding="utf-8")
+    body = "\n".join(cached.splitlines()[1:])
+    assert str(v1_dir) not in body
+    assert body.count("command starship prompt ") == 2
+    assert "# keep comment mentioning transient prompt untouched" in body
+    assert "--description 'enable transient prompt keybindings'" in body
 
 
 def test_config_fish_skips_unsafe_local_fish_files_without_errors(tmp_path: Path) -> None:

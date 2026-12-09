@@ -26,6 +26,10 @@ if status is-interactive
         set -l output ($cmd | string collect)
         test $pipestatus[1] -eq 0; or return
         test -n "$output"; or return
+        if test "$tool" = starship
+            # Resolve starship via PATH so upgrading and pruning older mise versions does not break open shells.
+            set output (string replace --all --regex -- '(?m)^([ \t]*)(?=[\x27"]?/)(?:\x27(?:[^\x27\\\\]|\\\\.)*\x27|"(?:[^"\\\\]|\\\\.)*"|[^ \t\n\x27"\\\\]|\\\\.)+ (prompt\b)' '$1command starship $2' "$output" | string collect)
+        end
         if mkdir -p -m 700 "$cache_dir" 2>/dev/null; and test -d "$cache_dir" -a ! -L "$cache_dir" -a -O "$cache_dir" -a -w "$cache_dir"
             set -l tmp "$cache.$fish_pid.tmp"
             if printf '%s\n%s\n' "$expected" "$output" >"$tmp" 2>/dev/null; and mv -f "$tmp" "$cache" 2>/dev/null
