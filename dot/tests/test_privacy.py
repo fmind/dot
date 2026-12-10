@@ -512,7 +512,7 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     personal_tokens = privacy_tokens.workstation_tokens(home, include_hostname=True)
     assert "accounts" not in personal_tokens
     assert "gmail" not in personal_tokens
-    assert "gmail.com" in personal_tokens
+    assert {"gmail.com"}.issubset(personal_tokens)
     # Malformed DATABRICKS_HOST env skips cleanly while malformed ~/.databrickscfg raises contextual ValueError.
     monkeypatch.setenv("DATABRICKS_HOST", "https://[broken")
     assert "acme-corp" in privacy_tokens.workstation_tokens(home)

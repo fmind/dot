@@ -33,7 +33,7 @@ from fmind_dot.config import (
     is_valid_google_scope,
 )
 from fmind_dot.errors import DotError, UsageError
-from fmind_dot.private_files import tighten_secret_dir
+from fmind_dot.private_files import tighten_private_dir
 from fmind_dot.process import run_parallel
 from fmind_dot.reporting import is_tty, style, use_color
 from fmind_dot.state import State, require_tools
@@ -113,7 +113,7 @@ def _warn_plaintext(state: State, entry: dict[str, Any] | None) -> None:
 
 def _tighten_workspace_dir(state: State, directory: Path, *, unlink_names: Sequence[str] = ()) -> None:
     """Tighten Workspace credential directory permissions and surface warnings on stderr."""
-    for issue in tighten_secret_dir(directory, unlink_names=unlink_names):
+    for issue in tighten_private_dir(directory, unlink_names=unlink_names):
         _notice(state, f"Warning: could not tighten Workspace credential permissions ({issue}).", "warn")
 
 

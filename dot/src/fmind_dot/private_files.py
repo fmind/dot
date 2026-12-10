@@ -89,7 +89,7 @@ def _tighten_entry_in_dir(dir_fd: int, directory: Path, name: str) -> str | None
     return None
 
 
-def tighten_secret_dir(directory: Path, *, unlink_names: Sequence[str] = ()) -> list[str]:
+def tighten_private_dir(directory: Path, *, unlink_names: Sequence[str] = ()) -> list[str]:
     """Enforce 0700 on a credential directory and 0600 on its regular files using one dir_fd."""
     try:
         dir_fd, dir_info = open_owned_dir(directory)
