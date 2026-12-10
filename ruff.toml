@@ -1,4 +1,6 @@
 # Docs: https://docs.astral.sh/ruff/configuration/
+# Keep Ruff's cache outside the chezmoi source tree so parallel checks do not race transient cache files.
+cache-dir = "~/.cache/ruff"
 line-length = 120
 # Scripts outside dot/ carry no requires-python to infer the target from.
 target-version = "py314"

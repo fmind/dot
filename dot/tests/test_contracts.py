@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -446,3 +448,31 @@ def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
     target.unlink()
     target.write_text("[broken\n", encoding="utf-8")
     assert any("invalid template" in f for f in checker.repository_findings(root))
+
+
+def test_ruff_cache_lives_outside_chezmoi_source_tree(tmp_path: Path) -> None:
+    ruff_cfg = tomllib.loads((ROOT / "ruff.toml").read_text(encoding="utf-8"))
+    cache_dir = ruff_cfg.get("cache-dir")
+    assert isinstance(cache_dir, str), ruff_cfg
+    assert cache_dir.startswith("~/"), cache_dir
+
+    repo = tmp_path / "chezmoi"
+    sub = repo / "dot"
+    sub.mkdir(parents=True)
+    shutil.copy2(ROOT / "ruff.toml", repo / "ruff.toml")
+    shutil.copy2(ROOT / "dot/pyproject.toml", sub / "pyproject.toml")
+    (repo / "sample.py").write_text('"""Sample module."""\n\nVALUE = 1\n', encoding="utf-8")
+    (sub / "nested.py").write_text('"""Nested module."""\n\nVALUE = 2\n', encoding="utf-8")
+
+    home = tmp_path / "home"
+    home.mkdir()
+    ruff_bin = Path(sys.executable).parent / "ruff"
+    assert ruff_bin.is_file(), ruff_bin
+    env = {k: v for k, v in os.environ.items() if k != "RUFF_CACHE_DIR"} | {"HOME": str(home)}
+    for cwd in (repo, sub):
+        subprocess.run([str(ruff_bin), "check", "."], cwd=cwd, env=env, check=True, timeout=30)
+        subprocess.run([str(ruff_bin), "format", "--check", "."], cwd=cwd, env=env, check=True, timeout=30)
+
+    assert not (repo / ".ruff_cache").exists()
+    assert not (sub / ".ruff_cache").exists()
+    assert (home / cache_dir.removeprefix("~/")).is_dir()

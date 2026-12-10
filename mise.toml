@@ -322,7 +322,7 @@ run = "uv audit --project dot --preview-features audit-command --locked"
 [tasks.clean]
 alias = "n"
 description = "Remove build artifacts, coverage shards, and caches"
-run = "rm -rf .pytest_cache .ruff_cache .ty_cache dot/.coverage dot/.coverage.* dot/dist"
+run = "rm -rf .pytest_cache .ruff_cache .ty_cache dot/.coverage dot/.coverage.* dot/.ruff_cache dot/dist"
 
 [tasks."report:coverage"]
 description = "Show per-file coverage from the last test run without rerunning tests"
