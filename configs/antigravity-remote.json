@@ -28,5 +28,8 @@
         ]
       }
     }
-  }
+  },
+  "unset": [
+    "userSettings.globalPermissionGrants.deny"
+  ]
 }

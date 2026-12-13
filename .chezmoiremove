@@ -1,7 +1,17 @@
 # Retired targets: delete each entry once every machine has applied the release that retired it.
+.agents/guard-policy.json
 .agents/typst/packages/local/fmind/0.1.0/diagram.typ
 .config/fish/functions/__dot_palette.fish
+.config/fish/functions/avpick.fish
+.config/lsd/colors.yaml
+.config/lsd/config.yaml
+.config/lsd
 .config/nvim/lua/config/theme.lua
+.config/systemd/user/agentsview-audit.service
+.config/systemd/user/agentsview-audit.timer
+.config/systemd/user/agentsview.service
+.config/systemd/user/default.target.wants/agentsview.service
+.config/systemd/user/timers.target.wants/agentsview-audit.timer
 .config/vale/styles/Fmind/InternalPlumbing.yml
 .config/vale/styles/Fmind/ParagraphLength.yml
 .config/vale/styles/Fmind/ProseBackticks.yml
@@ -10,8 +20,12 @@
 .config/vale/styles/Fmind/SlopWords.yml
 .config/vale/styles/Fmind/Wordiness.yml
 .config/vale/styles/config/scripts/ProseBackticks.tengo
+.copilot/hooks/fmind-dot-guard.json
+.copilot/lsp-config.json
+.gemini/antigravity-cli/guard.py
 .local/bin/decision
 .local/bin/decision.lock
+.local/libexec/agentsview-audit
 .local/libexec/systemd/agentsview-audit
 .pi/agent/extensions/bash-guard.ts
 .pi/agent/extensions/copy.ts
@@ -28,7 +42,10 @@
 .pi/agent/extensions/subagent
 .pi/agent/extensions/web-search
 .pi/agent/extensions/web-search.ts
-{{- range list "containers" "decision" "infra-as-code" "openspec" "sre" }}
+.pi/agent/keybindings.json
+Library/LaunchAgents/dev.fmind.agentsview-audit.plist
+Library/LaunchAgents/dev.fmind.agentsview.plist
+{{- range list "containers" "decision" "design" "fmind" "infra-as-code" "openspec" "sre" }}
 {{- $target := joinPath $.chezmoi.destDir ".agents/skills" . }}
 {{- $info := lstat $target }}
 {{- if and $info (eq $info.type "symlink") (eq (output "readlink" $target | trimSuffix "\n") (joinPath $.chezmoi.sourceDir "skills" .)) }}

@@ -1,0 +1,197 @@
+#!/bin/sh
+# Regenerate and open a single-file Allure 3 HTML acceptance spec from .cache/allure-results.
+set -eu
+
+run_tests=1
+open_report=1
+results_dir=".cache/allure-results"
+report_dir="spec"
+test_status=0
+gen_status=0
+tmp_dir=""
+
+# shellcheck disable=SC2329 # invoked via EXIT/INT/TERM traps
+cleanup() {
+  if [ -n "${tmp_dir}" ]; then
+    rm -rf -- "${tmp_dir}"
+  fi
+}
+
+trap cleanup EXIT
+trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT
+trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM
+
+for arg in "$@"; do
+  case "${arg}" in
+  --no-run) run_tests=0 ;;
+  --no-open) open_report=0 ;;
+  -h | --help)
+    printf 'Usage: allure-spec [--no-run] [--no-open]\n'
+    exit 0
+    ;;
+  *)
+    printf 'allure-spec: unknown option: %s\n' "${arg}" >&2
+    exit 2
+    ;;
+  esac
+done
+
+if [ "${run_tests}" -eq 1 ]; then
+  if command -v mise >/dev/null 2>&1 && mise tasks info test:acceptance >/dev/null 2>&1; then
+    mise run test:acceptance || test_status=$?
+  else
+    printf 'allure-spec: no mise test:acceptance task found; compiling existing %s\n' "${results_dir}" >&2
+  fi
+fi
+
+first_result=""
+if [ -d "${results_dir}" ]; then
+  first_result="$(find "${results_dir}" -maxdepth 1 -name '*-result.json' -print -quit)"
+fi
+if [ -z "${first_result}" ]; then
+  printf 'allure-spec: no Allure results in %s (run acceptance tests first)\n' "${results_dir}" >&2
+  if [ "${test_status}" -ne 0 ]; then
+    exit "${test_status}"
+  fi
+  exit 1
+fi
+
+allure_bin="$(command -v allure 2>/dev/null || true)"
+case "${allure_bin}" in
+*/mise/shims/*)
+  if command -v mise >/dev/null 2>&1 && ! mise which allure >/dev/null 2>&1; then
+    allure_bin=""
+  fi
+  ;;
+*) ;;
+esac
+if [ -z "${allure_bin}" ]; then
+  printf 'allure-spec: allure CLI not found on PATH (pin node and "npm:allure" in project mise.toml)\n' >&2
+  if [ "${test_status}" -ne 0 ]; then
+    exit "${test_status}"
+  fi
+  exit 1
+fi
+
+repo_config=""
+for cfg in allurerc.js allurerc.mjs allurerc.cjs allurerc.ts allurerc.mts allurerc.cts allurerc.json allurerc.yaml allurerc.yml; do
+  if [ -f "${cfg}" ]; then
+    repo_config="${cfg}"
+    break
+  fi
+done
+
+if [ -n "${repo_config}" ]; then
+  NO_UPDATE_NOTIFIER=1 allure generate \
+    --clean \
+    --output "${report_dir}" \
+    "${results_dir}" || gen_status=$?
+else
+  tmp_dir="$(mktemp -d)"
+  cfg_path="${tmp_dir}/allurerc.yaml"
+  cat >"${cfg_path}" <<'EOF'
+hideLabels:
+  - host
+  - thread
+  - framework
+  - language
+  - package
+categories:
+  rules:
+    - name: Behavior Regressions
+      matchers:
+        statuses:
+          - failed
+    - name: Harness / Setup Errors
+      matchers:
+        statuses:
+          - broken
+plugins:
+  awesome:
+    options:
+      singleFile: true
+      groupBy:
+        - epic
+        - feature
+        - story
+      layout: split
+      stepTreeExpansion: expanded
+      defaultSortBy: name,asc
+      charts:
+        - type: currentStatus
+          title: Current status
+        - type: testResultSeverities
+          title: Scenarios by severity
+        - type: durations
+          title: Scenario durations
+          groupBy: none
+EOF
+  base="${PWD##*/}"
+  [ -n "${base}" ] || base="Project"
+  name="${base} Acceptance Spec"
+  NO_UPDATE_NOTIFIER=1 allure generate \
+    --config "${cfg_path}" \
+    --name "${name}" \
+    --clean \
+    --output "${report_dir}" \
+    "${results_dir}" || gen_status=$?
+fi
+
+report="${report_dir}/index.html"
+if [ ! -f "${report}" ]; then
+  if [ "${gen_status}" -ne 0 ]; then
+    exit "${gen_status}"
+  fi
+  exit 1
+fi
+
+# Strip Allure 3 Awesome's hardcoded Google Analytics tag before local viewing or sharing.
+py="$(command -v python3 2>/dev/null || true)"
+if [ -z "${py}" ] && [ -x /usr/bin/python3 ]; then
+  py="/usr/bin/python3"
+fi
+if [ -n "${py}" ]; then
+  "${py}" -I -S - "${report_dir}" <<'PY'
+import os
+import pathlib
+import re
+import sys
+import tempfile
+
+pattern = re.compile(
+    r'\s*<script[^>]*src="https://www\.googletagmanager\.com/gtag/js[^"]*"[^>]*></script>'
+    r'\s*<script>\s*window\.dataLayer\s*=[\s\S]*?</script>'
+)
+root = pathlib.Path(sys.argv[1])
+for html in root.rglob("*.html"):
+    text = html.read_text(encoding="utf-8")
+    cleaned, count = pattern.subn("", text)
+    if count:
+        fd, tmp = tempfile.mkstemp(dir=html.parent, prefix=".allure-spec-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(cleaned)
+            os.replace(tmp, html)
+        except BaseException:
+            os.unlink(tmp)
+            raise
+PY
+else
+  printf 'allure-spec: warning: python3 not found; skipped Google Analytics tag removal\n' >&2
+fi
+
+printf '%s\n' "${report}"
+
+if [ "${open_report}" -eq 1 ]; then
+  os_name="$(uname -s)"
+  if [ "${os_name}" = "Darwin" ]; then
+    open "${report}"
+  else
+    xdg-open "${report}"
+  fi
+fi
+
+if [ "${test_status}" -ne 0 ]; then
+  exit "${test_status}"
+fi
+exit "${gen_status}"

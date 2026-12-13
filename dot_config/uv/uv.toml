@@ -1,5 +1,12 @@
 # Docs: https://docs.astral.sh/uv/reference/settings/
 
+# 48h supply-chain cooldown matching mise and npm; exempt first-party fmind PyPI tools.
+exclude-newer = "2 days"
 # mise owns the workstation interpreter; prefer it over uv-managed copies so pypi tool
 # environments match every project venv.
 python-preference = "system"
+
+[exclude-newer-package]
+brain-framework = false
+fmind = false
+supagents = false

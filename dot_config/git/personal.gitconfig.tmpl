@@ -9,8 +9,13 @@
 {{- with (get . "git_personal_name" | default (get . "git_name")) }}
     name = {{ . | quote }}
 {{- end }}
-{{- if stat (joinPath .chezmoi.homeDir ".ssh/id_ed25519_signing") }}
-    signingKey = ~/.ssh/id_ed25519_signing
+{{- $signingKey := get . "git_personal_signing_key" | default "~/.ssh/id_ed25519_signing" }}
+{{- $signingKeyPath := $signingKey }}
+{{- if hasPrefix "~/" $signingKey }}
+{{- $signingKeyPath = joinPath .chezmoi.homeDir (trimPrefix "~/" $signingKey) }}
+{{- end }}
+{{- if stat $signingKeyPath }}
+    signingKey = {{ $signingKey | quote }}
 
 [commit]
     gpgSign = true

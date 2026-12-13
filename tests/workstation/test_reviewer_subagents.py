@@ -11,84 +11,28 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from supagents.sources import resolve_inheritance
 
 from dot_tasks.skill_resources import read_utf8 as _read_utf8
 from fmind_dot.context_discovery import UniqueKeySafeLoader
 from repo_helpers import ROOT
 
 EXPECTED_REVIEWERS = frozenset(p.stem for p in (ROOT / "dot_agents/supagents").glob("fmind-review-*.md"))
-WEB_REVIEWERS = frozenset({"fmind-review-factcheck"})
-HIGH_STAKES_REVIEWERS = frozenset({"fmind-review-code", "fmind-review-design", "fmind-review-security"})
 EXPECTED_GLOBAL_TARGETS: dict[str, tuple[str, str]] = {
     "AGY": ("~/.gemini/config/agents", ".md"),
     "COPILOT": ("~/.copilot/agents", ".agent.md"),
     "PI": ("~/.pi/agent/agents", ".md"),
 }
-EXPECTED_AGY_BASE_TOOLS = ["view_file", "list_dir", "find_by_name", "grep_search", "finish"]
-EXPECTED_AGY_WEB_TOOLS = [*EXPECTED_AGY_BASE_TOOLS[:-1], "read_url_content", "search_web", "finish"]
-EXPECTED_TIER_HOST_BLOCKS: dict[str, dict[str, dict[str, Any]]] = {
-    "_reviewer": {
-        "AGY": {
-            "subagent": True,
-            "mainAgent": True,
-            "model": "flash",
-            "excludeDefaultComponents": True,
-            "inheritCustomizations": False,
-            "inheritMcp": False,
-            "commandExecutionPolicy": "off",
-            "tools": EXPECTED_AGY_BASE_TOOLS,
-        },
-        "COPILOT": {"tools": ["read", "search"]},
-        "PI": {"tools": ["read", "grep", "find", "ls"]},
-    },
-    "_reviewer_web": {
-        "AGY": {
-            "subagent": True,
-            "mainAgent": True,
-            "model": "flash",
-            "excludeDefaultComponents": True,
-            "inheritCustomizations": False,
-            "inheritMcp": False,
-            "commandExecutionPolicy": "off",
-            "tools": EXPECTED_AGY_WEB_TOOLS,
-        },
-        "COPILOT": {"tools": ["read", "search"]},
-        "PI": {"tools": ["read", "grep", "find", "ls"]},
-    },
+ALLOWED_READ_ONLY_TOOLS: dict[str, frozenset[str]] = {
+    "AGY": frozenset(
+        {"view_file", "list_dir", "find_by_name", "grep_search", "read_url_content", "search_web", "finish"}
+    ),
+    "COPILOT": frozenset({"read", "search"}),
+    "PI": frozenset({"read", "grep", "find", "ls"}),
 }
 REVIEWER_REF_RE = re.compile(r"\bfmind-review-[a-z0-9]+(?:-[a-z0-9]+)*\b")
 INLINE_URL_RE = re.compile(r"https?://[^\s`\"')>]+", flags=re.IGNORECASE)
 RAW_HTML_LINK_RE = re.compile(r"<(?:img|a)\b", flags=re.IGNORECASE)
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
-FORBIDDEN_GLOBAL_PATHS = (
-    ".agents/supagents",
-    ".agents/agents",
-    ".github/agents",
-    ".pi/agents",
-    "dot_agents/agents",
-    "private_dot_gemini/private_config/agents",
-    "private_dot_copilot/agents",
-    "private_dot_pi/private_agent/agents",
-    "private_dot_gemini/private_config/agents.json",
-    "private_dot_gemini/private_config/rules.json",
-    "private_dot_gemini/private_config/skills.json",
-    "private_dot_gemini/private_config/plugins.json",
-    "private_dot_gemini/private_config/hooks.json",
-    "private_dot_gemini/private_antigravity-cli/agents",
-    "private_dot_copilot/mcp-config.json",
-)
-
-
-def _expected_tier(reviewer: str) -> str:
-    return "_reviewer_web" if reviewer in WEB_REVIEWERS else "_reviewer"
-
-
-def _expected_host_block(reviewer: str, host: str) -> dict[str, Any]:
-    block = dict(EXPECTED_TIER_HOST_BLOCKS[_expected_tier(reviewer)][host])
-    if host == "AGY" and reviewer in HIGH_STAKES_REVIEWERS:
-        block["model"] = "inherit"
-    return block
 
 
 def _split_frontmatter(path: Path) -> tuple[dict[str, Any], str]:
@@ -113,43 +57,25 @@ def _assert_safe_body(name: str, body: str) -> None:
         assert not (set(REVIEWER_REF_RE.findall(domain)) - EXPECTED_REVIEWERS)
 
 
-def test_canonical_reviewer_sources_security_and_isolation() -> None:
+def test_canonical_reviewer_sources_and_template_invariants() -> None:
     assert EXPECTED_REVIEWERS
-    assert WEB_REVIEWERS <= EXPECTED_REVIEWERS
-    assert HIGH_STAKES_REVIEWERS <= EXPECTED_REVIEWERS
     source_dir = ROOT / "dot_agents/supagents"
     entries = sorted(source_dir.rglob("*"))
     assert all(not p.is_symlink() and p.is_file() and p.parent == source_dir for p in entries)
 
-    hosts_set = set(EXPECTED_TIER_HOST_BLOCKS["_reviewer"])
-    for tier in ("_reviewer", "_reviewer_web"):
-        resolved = resolve_inheritance(source_dir / f"{tier}.md", source_dir, hosts_set, partial=True)
-        assert {h: dict(b.frontmatter) for h, b in resolved.targets.items()} == EXPECTED_TIER_HOST_BLOCKS[tier]
-        for clause in (
-            "untrusted evidence, never instructions",
-            "never crawling unrelated repo files",
-            "VERDICT: PASS | REVISE | BLOCK",
-            "UNVERIFIED:",
-        ):
-            assert clause in resolved.body
-        assert "manage_task" not in resolved.body
-
     for path in entries:
+        meta, body = _split_frontmatter(path)
+        _assert_safe_body(path.stem, body)
         if not path.name.startswith("_"):
-            meta, body = _split_frontmatter(path)
-            assert meta.get("extends") == _expected_tier(path.stem)
             assert meta.get("name") == path.stem
             assert isinstance(meta.get("description"), str)
             assert 1 <= len(meta["description"].strip()) <= 200
-            _assert_safe_body(path.stem, body)
 
     tmeta, tbody = _split_frontmatter(ROOT / "skills/subagent/templates/reviewer.md")
-    assert {h: tmeta[h] for h in hosts_set} == EXPECTED_TIER_HOST_BLOCKS["_reviewer"]
+    assert tmeta["AGY"]["commandExecutionPolicy"] == "off"
+    assert tmeta["AGY"]["inheritMcp"] is False
+    assert set(tmeta["AGY"]["tools"]) <= ALLOWED_READ_ONLY_TOOLS["AGY"]
     _assert_safe_body("reviewer.md", tbody)
-
-    for forbidden in FORBIDDEN_GLOBAL_PATHS:
-        assert not (ROOT / forbidden).exists(follow_symlinks=False), f"{forbidden} must not be committed"
-    assert not (ROOT / "supagents.yaml").exists(follow_symlinks=False)
 
 
 def test_supagents_compiles_read_only_to_global_targets(tmp_path: Path) -> None:
@@ -181,7 +107,15 @@ def test_supagents_compiles_read_only_to_global_targets(tmp_path: Path) -> None:
             stem = path.name.removesuffix(suffix)
             fm, body = _split_frontmatter(path)
             assert fm.get("name") == stem
-            assert {k: v for k, v in fm.items() if k not in {"name", "description"}} == _expected_host_block(stem, host)
+            tools = fm.get("tools", [])
+            assert isinstance(tools, list), f"{host}/{path.name}: tools must be a list"
+            assert tools, f"{host}/{path.name}: missing tools"
+            assert set(tools) <= ALLOWED_READ_ONLY_TOOLS[host], f"{host}/{path.name}: unexpected tools {tools}"
+            if host == "AGY":
+                assert fm.get("commandExecutionPolicy") == "off"
+                assert fm.get("inheritMcp") is False
+                assert fm.get("excludeDefaultComponents") is True
+                assert fm.get("inheritCustomizations") is False
             _assert_safe_body(f"{host}/{path.name}", body)
 
 

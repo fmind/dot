@@ -1,53 +1,28 @@
 # Docs: https://www.chezmoi.io/reference/special-files/chezmoiexternal-format/
 # Pin fmind/theme to one commit with SHA-256 checksums (`mise run upgrade` advances via dot_tasks.theme_pin,
 # and verifies inline copies in configs that cannot include external files).
-{{ $base := "https://raw.githubusercontent.com/fmind/theme/416c1b88ab47367fb92ac8799b878cfd9dcc43af" }}
-
-[".agents/DESIGN.md"]
-    type = "file"
-    url = "{{ $base }}/DESIGN.md"
-    checksum.sha256 = "40dafff7ad4552bd1349261265da90330c4e17c83b1ea6f3db67dc38648fa732"
+{{ $rev := "416c1b88ab47367fb92ac8799b878cfd9dcc43af" }}
+{{ $base := printf "https://raw.githubusercontent.com/fmind/theme/%s" $rev }}
 
 # Ready-made renderer files sit beside DESIGN.md, so skills copy a pinned file instead of palette values.
-[".agents/themes/css/fmind.css"]
-    type = "file"
-    url = "{{ $base }}/themes/css/fmind.css"
-    checksum.sha256 = "75872dc3952484acf7092d00c6b29aad59c4f04fe7a6537eae88630a09ca6f53"
-
-[".agents/themes/d2/fmind.d2"]
-    type = "file"
-    url = "{{ $base }}/themes/d2/fmind.d2"
-    checksum.sha256 = "b182353ea32a4eeb227b1b9f8fc702abe4b1f7fa5a58fecfc8af49464380b666"
-
-[".agents/themes/daisyui/fmind.css"]
-    type = "file"
-    url = "{{ $base }}/themes/daisyui/fmind.css"
-    checksum.sha256 = "0b67ea3bf9cc212705e5deea87c047db0bd787f4937c69c31df0647b7788e2ce"
-
-[".agents/themes/mermaid/fmind.json"]
-    type = "file"
-    url = "{{ $base }}/themes/mermaid/fmind.json"
-    checksum.sha256 = "becbcdbfbcac5f2d46a0e7a3279cd6d1c2cc568480022fdf09f33558beafb8c5"
-
-[".agents/themes/tailwind/fmind.css"]
-    type = "file"
-    url = "{{ $base }}/themes/tailwind/fmind.css"
-    checksum.sha256 = "60bf9aab0b6d5ca89a8521565b38acfc5cbfe15c21a755b5a855b2f770df93c4"
-
-[".agents/themes/typst/fmind.typ"]
-    type = "file"
-    url = "{{ $base }}/themes/typst/fmind.typ"
-    checksum.sha256 = "d2302ef109649971ff2f8314f44e80317aa96100ada0dab079e210f830cbffd4"
-
-[".agents/themes/vhs/fmind.tape"]
-    type = "file"
-    url = "{{ $base }}/themes/vhs/fmind.tape"
-    checksum.sha256 = "18301c068373a9e224e0b82e3b5d43e17de4b10c6d522f0470c2c5642cc41770"
-
-[".agents/themes/zensical/fmind.css"]
-    type = "file"
-    url = "{{ $base }}/themes/zensical/fmind.css"
-    checksum.sha256 = "e2b28781deb2e3a5cf4865137fe6554065d0dd077dcf12d46cb816f2c331c37d"
+[".agents"]
+    type = "archive"
+    url = "https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz"
+    checksum.sha256 = "d28fcd64b4eb0f053ac9d112e592bda5c8ac89b2a299931285bd01e973955238"
+    stripComponents = 1
+    include = [
+        "*/DESIGN.md",
+        "*/themes",
+        "*/themes/{css,d2,daisyui,mermaid,tailwind,typst,vhs,zensical}",
+        "*/themes/css/fmind.css",
+        "*/themes/d2/fmind.d2",
+        "*/themes/daisyui/fmind.css",
+        "*/themes/mermaid/fmind.json",
+        "*/themes/tailwind/fmind.css",
+        "*/themes/typst/fmind.typ",
+        "*/themes/vhs/fmind.tape",
+        "*/themes/zensical/fmind.css",
+    ]
 
 {{ $fonts := ".local/share/fonts" -}}
 {{ if eq .chezmoi.os "darwin" }}{{ $fonts = "Library/Fonts" }}{{ end -}}
@@ -126,10 +101,10 @@
     url = "{{ $base }}/themes/lazygit/fmind.yml"
     checksum.sha256 = "7d123b42c7a71a33075d31aaae8ba0e4f282f18e0c5879910a404fffd53024c6"
 
-[".config/lsd/colors.yaml"]
+[".config/eza/theme.yml"]
     type = "file"
-    url = "{{ $base }}/themes/lsd/fmind.yaml"
-    checksum.sha256 = "ebf3d2e7db4a1b6465c592163282f057a41b6a415801b5ed0bf43090a9173b3c"
+    url = "{{ $base }}/themes/eza/theme.yml"
+    checksum.sha256 = "1109ebcfd0a18b181c7d7505f5879cdb36ce2c6b70f8ebceb6abf85565d2ab2e"
 
 # Sets .highlight_mode light before terminal background probing; agents pass -no-init -light-mode.
 [".duckdbrc"]

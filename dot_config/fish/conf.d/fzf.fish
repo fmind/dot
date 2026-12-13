@@ -14,5 +14,5 @@ set -gx FZF_DEFAULT_OPTS \
     "--layout=reverse" \
     "--bind=ctrl-/:toggle-preview"
 
-set -gx FZF_ALT_C_OPTS "--preview 'lsd --tree --icon=always --color=always {} | head -200'"
+set -gx FZF_ALT_C_OPTS "--preview 'eza --tree --icons=always --color=always --group-directories-first {} | head -200'"
 set -gx FZF_CTRL_T_OPTS "--preview 'bat --number --color=always --line-range=:500 {}'"

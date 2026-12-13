@@ -23,10 +23,6 @@ if status is-interactive
     abbr -a clog "dot login gcp"
     # d:docker
     abbr -a d docker
-    # e:agentsview
-    abbr -a e agentsview
-    abbr -a es "agentsview serve"
-    abbr -a eu "agentsview report usage daily"
     # f:bf
     abbr -a f bf
     abbr -a fs "bf status"
@@ -36,7 +32,6 @@ if status is-interactive
     abbr -a gl lazygit
     # h:dot
     abbr -a h dot
-    abbr -a ha "dot audit"
     abbr -a hc "dot context"
     abbr -a hd "dot doctor"
     abbr -a hh "dot doctor --headroom"
@@ -57,13 +52,17 @@ if status is-interactive
     abbr -a j fd
     # k:duckdb
     abbr -a k duckdb
-    # l:lsd
-    alias ls="lsd"
-    abbr -a l "lsd --long --all"
-    abbr -a la "lsd --all"
-    abbr -a lg "lsd --long --git"
-    abbr -a ll "lsd --long"
-    abbr -a lt "lsd --tree"
+    # l:eza
+    function eza --wraps eza
+        command eza --icons=auto --group-directories-first --time-style=relative \
+            --ignore-glob='.DS_Store|.git|.ipynb_checkpoints|.mypy_cache|.pytest_cache|.ruff_cache|.ty_cache|__pycache__' $argv
+    end
+    alias ls="eza"
+    abbr -a l "eza --long --all"
+    abbr -a la "eza --all"
+    abbr -a lg "eza --long --git"
+    abbr -a ll "eza --long"
+    abbr -a lt "eza --tree"
     # m:mise
     abbr -a m mise
     abbr -a mr "mise run"

@@ -7,6 +7,9 @@
 {{- with get . "git_personal_name" }}
     git_personal_name = {{ . | quote }}
 {{- end }}
+{{- with get . "git_personal_signing_key" }}
+    git_personal_signing_key = {{ . | quote }}
+{{- end }}
 
 # Refuse to add an unencrypted file that contains a detected secret.
 [add]

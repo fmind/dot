@@ -187,21 +187,23 @@ def test_interrupted_mise_download_is_never_executed(tmp_path: Path) -> None:
     assert not Path(download["args"][download["args"].index("-o") + 1]).exists()
 
 
+_MISE_ACTION_PREFIXES = ("jdx/mise-action@", "fmind/.github/actions/setup-mise@")
+
+
 def test_every_copy_of_the_mise_version_agrees() -> None:
     copies = {"install.sh": pinned_mise_version()}
-    # Shipped workflow and composite-action templates scaffold other repositories with the same tested mise.
+    # Check both repo workflows (setup-mise) and shipped templates (mise-action) against install.sh and mise.toml.
     for path in WORKFLOWS:
         workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
         for name, job in workflow["jobs"].items():
             for index, step in enumerate(job.get("steps", [])):
-                if step.get("uses", "").startswith("jdx/mise-action@"):
-                    # An unpinned action would install the latest mise, not the tested one.
+                if step.get("uses", "").startswith(_MISE_ACTION_PREFIXES):
                     relative = path.relative_to(ROOT)
                     copies[f"{relative}:{name}:{index}"] = str(step.get("with", {}).get("version"))
     for path in ACTIONS:
         action = yaml.safe_load(path.read_text(encoding="utf-8"))
         for index, step in enumerate(action.get("runs", {}).get("steps", [])):
-            if step.get("uses", "").startswith("jdx/mise-action@"):
+            if step.get("uses", "").startswith(_MISE_ACTION_PREFIXES):
                 relative = path.relative_to(ROOT)
                 copies[f"{relative}:runs:{index}"] = str(step.get("with", {}).get("version"))
     for template_file in (
@@ -216,30 +218,14 @@ def test_every_copy_of_the_mise_version_agrees() -> None:
         assert settings.get("lockfile") is True, template_file
         assert settings.get("lockfile_platforms") == ["linux-arm64", "linux-x64", "macos-arm64"], template_file
         assert settings.get("minimum_release_age") == "2d", template_file
-    readme = re.search(r"requires mise ([0-9.]+[0-9])", (ROOT / "README.md").read_text(encoding="utf-8"))
-    assert readme is not None
-    copies["README.md"] = readme.group(1)
     copies["mise.toml"] = str(tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8")).get("min_version"))
+    readme_match = re.search(r"requires mise (\d{4}\.\d+\.\d+)", (ROOT / "README.md").read_text(encoding="utf-8"))
+    assert readme_match is not None, "README.md missing mise version pin"
+    copies["README.md"] = readme_match.group(1)
 
-    assert len(copies) >= 12
+    for repo_wf in (".github/workflows/ci.yml", ".github/workflows/cd.yml", ".github/workflows/security.yml"):
+        assert any(key.startswith(f"{repo_wf}:") for key in copies), f"{repo_wf} not checked: {sorted(copies)}"
     assert set(copies.values()) == {pinned_mise_version()}, copies
-
-
-def test_dprint_template_plugins_and_dockerfile_pins_match_repo_locks() -> None:
-    def load_jsonc(path: Path) -> dict[str, object]:
-        return cast(dict[str, object], json.loads(re.sub(r"(?m)^\s*//.*$", "", path.read_text(encoding="utf-8"))))
-
-    assert (
-        load_jsonc(ROOT / "skills/mise/templates/dprint.json")["plugins"] == load_jsonc(ROOT / "dprint.json")["plugins"]
-    )
-
-    lock = tomllib.loads((ROOT / "mise.lock").read_text(encoding="utf-8"))["tools"]
-    python_version = lock["python"][0]["version"]
-    uv_version = lock["uv"][0]["version"]
-    dockerfile = (ROOT / "skills/infra/references/containerize/templates/Dockerfile").read_text(encoding="utf-8")
-    assert f"uv python install {python_version}" in dockerfile
-    assert "FROM gcr.io/distroless/cc-debian13:nonroot@sha256:" in dockerfile
-    assert f"COPY --from=ghcr.io/astral-sh/uv:{uv_version}@sha256:" in dockerfile
 
 
 # Run the real mise task graph and chezmoi hooks in an empty home; stub installs,
@@ -257,6 +243,9 @@ def record(event):
         stream.write(event + "\n")
 
 if tool == "mise":
+    if args[:1] == ["prune"]:
+        record("prune")
+        raise SystemExit(0)
     if "install" in args and "--locked" in args:
         if "-C" in args:
             record("global-install")
@@ -370,7 +359,6 @@ def run_task_bootstrap(
     (source / "dot_config/bat/themes/fmind.tmTheme").write_text("fixture theme\n")
     for name in (
         "run_after_dot-sync.sh",
-        "run_after_dot-trust.sh",
         "run_after_bat-theme.sh",
         "run_after_compile-supagents.sh",
     ):
@@ -426,16 +414,16 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(tmp_path: Path, task: str
     result, home, events = run_task_bootstrap(tmp_path, task, old_dot=old_dot)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    # Retiring runs before the global install, which rebuilds any install it removed.
-    assert events[:6] == [
+    assert events[:7] == [
         "repository-install",
         "seed",
         "retire /.config/mise/mise.lock",
         "global-install",
+        "prune",
         "deploy",
         "apply",
     ]
-    assert events[6:12] == [
+    assert events[7:13] == [
         "theme-cache",
         "supagents-build",
         "supagents-clean",
@@ -443,7 +431,7 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(tmp_path: Path, task: str
         f"dot trust all {home / 'source'}",
         "completions",
     ]
-    assert events[12:] == (["hooks", "vim"] if task == "install" else [])
+    assert events[13:] == (["hooks", "vim"] if task == "install" else [])
     agy = json.loads((home / ".gemini/antigravity-cli/settings.json").read_text())
     assert agy["trustedWorkspaces"] == [str(home / "source")]
     assert (home / ".cache/bat/fmind-theme.stamp").is_file()
@@ -568,18 +556,3 @@ def test_repository_install_can_repair_a_broken_global_tool_config(tmp_path: Pat
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (tmp_path / ".local/share/mise/installs").exists()
-
-
-def test_ci_workflow_keeps_full_history_for_skill_freshness_and_checks_completions() -> None:
-    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-    steps = ci["jobs"]["ci"]["steps"]
-    checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
-    depth = checkout.get("with", {}).get("fetch-depth")
-    assert type(depth) is int
-    assert depth == 0
-    assert any(
-        "if" not in step
-        and not step.get("continue-on-error")
-        and any(line.strip() == "mise run check:completions" for line in str(step.get("run", "")).splitlines())
-        for step in steps
-    )

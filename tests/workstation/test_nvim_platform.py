@@ -114,7 +114,7 @@ def test_linux_without_wayland_uses_xclip_on_x11_else_osc52_outside_ssh_and_tmux
 vim.fn.has = function(feature) return feature == "linux" and 1 or 0 end
 local sent
 package.preload["vim.ui.clipboard.osc52"] = function()
-  return { copy = function(reg) return function(lines) sent = { reg, lines } end end }
+  return { copy = function(reg) return function(lines, regtype) sent = { reg, lines, regtype } end end }
 end
 dofile(vim.env.OPTIONS_CONFIG)
 if vim.env.EXPECTED == "none" then
@@ -126,10 +126,10 @@ if vim.env.EXPECTED == "xclip" then
   return
 end
 assert(vim.g.clipboard.name == vim.env.EXPECTED, "OSC 52 provider not installed")
-vim.g.clipboard.copy["+"]({ "x" })
-assert(sent[1] == "+" and sent[2][1] == "x", "OSC 52 sequence not emitted")
-assert(vim.deep_equal(vim.g.clipboard.paste["+"](), { "x" }), "paste cache lost the yank")
-assert(vim.deep_equal(vim.g.clipboard.paste["*"](), {}), "primary selection must stay separate")
+vim.g.clipboard.copy["+"]({ "x" }, "V")
+assert(sent[1] == "+" and sent[2][1] == "x" and sent[3] == "V", "OSC 52 sequence not emitted")
+assert(vim.deep_equal(vim.g.clipboard.paste["+"](), { { "x" }, "V" }), "paste cache lost yank or regtype")
+assert(vim.deep_equal(vim.g.clipboard.paste["*"](), { {}, "v" }), "primary selection must stay separate")
 """,
         PATH=f"{binary}:{os.environ['PATH']}",
         DISPLAY=display,

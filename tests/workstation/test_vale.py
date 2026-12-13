@@ -117,6 +117,9 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
         tmp_path / "sub" / "LICENSE.txt": "Granted — test 🚀.\n",
         tmp_path / ".venv" / "lib" / "pkg" / "LICENSE.txt": "Granted — test 🚀.\n",
         tmp_path / ".venv" / "AGENTS.md": "Granted — test 🚀.\n",
+        tmp_path / ".agents" / "calibrations" / "demo" / "LOG.md": "Scratch — test 🚀.\n",
+        tmp_path / ".agents" / "prompts" / "scratch.md": "Scratch — test 🚀.\n",
+        tmp_path / ".agents" / "tmp" / "notes.md": "Scratch — test 🚀.\n",
         tmp_path / "node_modules" / "pkg" / "README.md": "Shipped — test 🚀.\n",
         tmp_path / "page.html": (
             "<!doctype html><p>Clean outcome.</p><code>&mdash;</code>"
@@ -163,6 +166,10 @@ def test_repo_vale_config_enforces_rules_and_honors_repo_skips(tmp_path: Path) -
     )
     skipped = (
         ".agents/calibrations/2026-12-01_demo/LOG.md",
+        ".agents/prompts/scratch.md",
+        ".agents/tmp/notes.md",
+        "build/out.md",
+        "dist/out.md",
         "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ",
         "LICENSE.txt",
     )
@@ -186,3 +193,28 @@ def test_repo_vale_config_enforces_rules_and_honors_repo_skips(tmp_path: Path) -
         assert checks == expected_checks, rel
     for rel in skipped:
         assert rel not in results, rel
+
+
+def test_repo_and_workstation_vale_configs_share_core_rules() -> None:
+    import configparser
+
+    def _parse(path: Path) -> configparser.ConfigParser:
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.optionxform = str  # ty: ignore[invalid-assignment]
+        parser.read_string("[DEFAULT]\n" + path.read_text(encoding="utf-8"))
+        return parser
+
+    repo_cfg = _parse(ROOT / ".vale.ini")
+    home_cfg = _parse(ROOT / "dot_config/vale/dot_vale.ini")
+    for key in ("MinAlertLevel", "IgnoredScopes", "SkippedScopes"):
+        assert repo_cfg["DEFAULT"][key] == home_cfg["DEFAULT"][key], key
+    for section in (
+        "*.{md,mdx,txt,html,htm,typ}",
+        "*.{html,htm,typ}",
+        "**/{.venv,venv,node_modules,vendor,dist,build}/**",
+        "**/.agents/{calibrations,prompts,tmp}/**",
+        "**/LICENSE.*",
+    ):
+        repo_items = {k: v for k, v in repo_cfg[section].items() if k != "StylesPath"}
+        home_items = {k: v for k, v in home_cfg[section].items() if k != "StylesPath"}
+        assert repo_items == home_items, section

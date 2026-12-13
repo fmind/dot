@@ -693,7 +693,6 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
         'printf "GIT_TERMINAL_PROMPT=%s\\n" "${GIT_TERMINAL_PROMPT:-unset}"\n'
         'printf "GH_PROMPT_DISABLED=%s\\n" "${GH_PROMPT_DISABLED:-unset}"\n'
         'printf "CLOUDSDK_CORE_DISABLE_PROMPTS=%s\\n" "${CLOUDSDK_CORE_DISABLE_PROMPTS:-unset}"\n'
-        'printf "COPILOT_DISABLE_LOGIN_SHELL_ENV=%s\\n" "${COPILOT_DISABLE_LOGIN_SHELL_ENV:-unset}"\n'
         'printf "COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=%s\\n" "${COPILOT_DISABLE_DESKTOP_NOTIFICATIONS:-unset}"\n'
         'printf "ARGS=%s\\n" "$*"\n',
         encoding="utf-8",
@@ -708,7 +707,7 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
         f"{wrapper} --version; "
         'printf "AFTER_PATH=%s\\n" (string join : -- $PATH); '
         'printf "AFTER_MISE_SHELL=%s\\n" "$MISE_SHELL"; '
-        'printf "AFTER_COPILOT_ENV=%s\\n" "$COPILOT_DISABLE_LOGIN_SHELL_ENV"\n'
+        'printf "AFTER_COPILOT_NOTIFY=%s\\n" "$COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"\n'
     )
     result = _run_fish(
         script,
@@ -729,12 +728,11 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
     assert lines["GH_PROMPT_DISABLED"] == "1"
     assert lines["CLOUDSDK_CORE_DISABLE_PROMPTS"] == "1"
     if wrapper == "copilot":
-        assert lines["COPILOT_DISABLE_LOGIN_SHELL_ENV"] == "1"
         assert lines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] == "unset"
     assert lines["ARGS"] == "--version"
     assert str(installs) in lines["AFTER_PATH"].split(":")
     assert lines["AFTER_MISE_SHELL"] == "fish"
-    assert lines["AFTER_COPILOT_ENV"] == ""
+    assert lines["AFTER_COPILOT_NOTIFY"] == ""
 
     if wrapper == "copilot":
         zellij_res = _run_fish(
@@ -746,7 +744,7 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
         )
         zellij_lines = dict(line.split("=", 1) for line in zellij_res.stdout.splitlines())
         assert zellij_lines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] == "1"
-        assert zellij_lines["AFTER_COPILOT_ENV"] == ""
+        assert zellij_lines["AFTER_COPILOT_NOTIFY"] == ""
 
 
 def test_harness_wrapper_noninteractive_continues_by_default_and_execs_when_opted_in(tmp_path: Path) -> None:
@@ -788,12 +786,12 @@ def test_shell_secret_exports_are_retired() -> None:
         assert not export.search(script.read_text(encoding="utf-8")), script
 
 
-def test_ws_gwt_and_avpick_fish_functions_dispatch_zellij_cleanly(tmp_path: Path) -> None:
+def test_ws_and_gwt_fish_functions_dispatch_zellij_cleanly(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "calls.log"
 
-    # Stub zellij, ~/.local/bin/dot (and a decoy PATH dot to prove Graphviz cannot shadow it), fzf, and agentsview.
+    # Stub zellij, ~/.local/bin/dot (and a decoy PATH dot to prove Graphviz cannot shadow it), and fzf.
     (bin_dir / "zellij").write_text(
         "#!/bin/sh\n"
         'if [ "$1" = "list-sessions" ]; then printf "main\\ndot\\n"; exit 0; fi\n'
@@ -812,12 +810,6 @@ def test_ws_gwt_and_avpick_fish_functions_dispatch_zellij_cleanly(tmp_path: Path
         encoding="utf-8",
     )
     (bin_dir / "fzf").chmod(0o755)
-    (bin_dir / "agentsview").write_text(
-        "#!/bin/sh\n"
-        'printf \'{"sessions":[{"id":"antigravity-cli:11111111-2222-3333-4444-555555555555","agent":"antigravity-cli","project":"demo","display_name":"Fix bug","ended_at":"2026-12-05T10:00:00Z","cwd":"%s","file_path":""}]}\\n\' "$TEST_REPO"\n',
-        encoding="utf-8",
-    )
-    (bin_dir / "agentsview").chmod(0o755)
 
     repo = tmp_path / "fmind/demo"
     repo.mkdir(parents=True)
@@ -884,38 +876,3 @@ def test_ws_gwt_and_avpick_fish_functions_dispatch_zellij_cleanly(tmp_path: Path
         env=env,
     )
     assert gwt_bad_res.returncode == 2
-
-    # avpick strips the agent prefix, passes query to fzf, and spawns agy --resume in a Zellij pane.
-    calls.write_text("", encoding="utf-8")
-    (bin_dir / "fzf").write_text(
-        '#!/bin/sh\nprintf "fzf:%s\\n" "$*" >> "$TEST_CALLS"\nhead -n 1\n',
-        encoding="utf-8",
-    )
-    (bin_dir / "fzf").chmod(0o755)
-    av_res = _run_fish("source dot_config/fish/functions/avpick.fish; avpick fix bug", env=env)
-    assert av_res.returncode == 0, av_res.stderr
-    av_log = calls.read_text(encoding="utf-8")
-    assert "--query=fix bug" in av_log
-    assert "agy --resume 11111111-2222-3333-4444-555555555555" in av_log
-
-    # avpick fails closed on unsupported agents and invalid JSON from agentsview.
-    (bin_dir / "agentsview").write_text(
-        "#!/bin/sh\n"
-        'if [ "${TEST_BAD_JSON:-}" = "1" ]; then printf "{bad json\\n"; exit 0; fi\n'
-        'printf \'{"sessions":[{"id":"%s:11111111-2222-3333-4444-555555555555","agent":"%s","project":"demo","display_name":"Fix bug","ended_at":"2026-12-05T10:00:00Z","cwd":"%s","file_path":""}]}\\n\' "${TEST_AGENT:-antigravity-cli}" "${TEST_AGENT:-antigravity-cli}" "$TEST_REPO"\n',
-        encoding="utf-8",
-    )
-    (bin_dir / "agentsview").chmod(0o755)
-
-    unsupported_res = _run_fish(
-        "source dot_config/fish/functions/avpick.fish; avpick",
-        env={**env, "TEST_AGENT": "claude-code"},
-    )
-    assert unsupported_res.returncode != 0
-    assert "unsupported agent" in unsupported_res.stderr
-
-    bad_json_res = _run_fish(
-        "source dot_config/fish/functions/avpick.fish; avpick",
-        env={**env, "TEST_BAD_JSON": "1"},
-    )
-    assert bad_json_res.returncode != 0

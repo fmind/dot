@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policymap [
+  <!ELEMENT policymap (policy)*>
+  <!ATTLIST policymap xmlns CDATA #FIXED "">
+  <!ELEMENT policy EMPTY>
+  <!ATTLIST policy
+    xmlns   CDATA   #FIXED ""
+    domain  NMTOKEN #REQUIRED
+    name    NMTOKEN #IMPLIED
+    pattern CDATA   #IMPLIED
+    rights  NMTOKEN #IMPLIED
+    stealth NMTOKEN #IMPLIED
+    value   CDATA   #IMPLIED
+  >
+]>
+<!--
+  Hardened workstation ImageMagick security policy (derived from upstream policy-websafe.xml).
+  Loaded via MAGICK_CONFIGURE_PATH=~/.config/imagemagick.
+  Preserves local raster image conversions (snacks.nvim) and built-in librsvg (`rsvg:file.svg`)
+  while blocking external delegates, Ghostscript/PS/PDF/XPS, SSRF, scripting coders, indirect reads,
+  sensitive system paths, and decompression bombs.
+-->
+<policymap>
+  <!-- Resource and allocation limits -->
+  <policy domain="resource" name="thread" value="4"/>
+  <policy domain="resource" name="time" value="30"/>
+  <policy domain="resource" name="file" value="768"/>
+  <policy domain="resource" name="memory" value="512MiB"/>
+  <policy domain="resource" name="map" value="1GiB"/>
+  <policy domain="resource" name="area" value="64MP"/>
+  <policy domain="resource" name="disk" value="1GiB"/>
+  <policy domain="resource" name="list-length" value="64"/>
+  <policy domain="resource" name="width" value="16KP"/>
+  <policy domain="resource" name="height" value="16KP"/>
+  <policy domain="system" name="max-memory-request" value="512MiB"/>
+  <policy domain="system" name="max-profile-size" value="16MiB"/>
+  <policy domain="system" name="max-profile-count" value="16"/>
+  <policy domain="system" name="filename:literal" value="true"/>
+
+  <!-- Path restrictions: block indirect reads, pipes, file descriptors, and OS virtual/config trees -->
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="path" rights="none" pattern="|*"/>
+  <policy domain="path" rights="none" pattern="[Ff][Dd]:*"/>
+  <policy domain="path" rights="none" pattern="/etc/*"/>
+  <policy domain="path" rights="none" pattern="/proc/*"/>
+  <policy domain="path" rights="none" pattern="/sys/*"/>
+
+  <!-- Disable all external shell delegates and loadable image filters -->
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="filter" rights="none" pattern="*"/>
+
+  <!-- Disable scripting, network, Ghostscript, and arbitrary-text coders -->
+  <policy domain="module" rights="none" pattern="{MSL,URL,VIDEO}"/>
+  <policy domain="coder" rights="none" pattern="{AI,CAPTION,DOT,EPDF,EPHEMERAL,EPI,EPS,EPSF,EPSI,FD,FTP,FTPS,GV,HTTP,HTTPS,LABEL,MSL,MSVG,MVG,PANGO,PDF,PDFA,POCKETMOD,PS,PS2,PS3,SHOW,SPARSE-COLOR,TEXT,TXT,URL,WIN,XPS}"/>
+</policymap>

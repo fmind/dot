@@ -5,3 +5,6 @@
 .agents/calibrations/
 .agents/prompts/
 .agents/tmp/
+.claude/
+.gemini/
+.pi/

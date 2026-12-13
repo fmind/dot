@@ -32,6 +32,9 @@
       "voiceMode": "dictation"
     }
   },
+  "unset": [
+    "permissions.deny"
+  ],
   "env_managed": [
     {
       "when": "ANTIGRAVITY_CLOUD_PROJECT",

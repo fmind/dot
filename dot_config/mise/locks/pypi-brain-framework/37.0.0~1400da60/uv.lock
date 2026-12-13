@@ -4,16 +4,16 @@ requires-python = "==3.15.*"
 
 [[package]]
 name = "brain-framework"
-version = "36.1.0"
+version = "37.0.0"
 source = { registry = "https://pypi.org/simple/" }
 dependencies = [
     { name = "jsonschema-rs" },
     { name = "markdown-it-py" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f4/16/c48f81bde572c1545cbe6de0613fdf978dc6d85cb417b0d8da5cd1b35c2c/brain_framework-36.1.0.tar.gz", hash = "sha256:bc189f9505a7d59cd64b232d2077e50ad7bc0bf5bcfb035b36681b56982e73be", size = 178758, upload-time = "2026-12-08T15:06:45.71Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7d/c1/1b67274b1051eabaa95f6296c1c013cb2d645bcf99dbd61025eaf6c88382/brain_framework-37.0.0.tar.gz", hash = "sha256:e0a2181aab172d7940fc92863698e58118b4f4e2ad724a6ae257bd4eb81eb85e", size = 188339, upload-time = "2026-12-12T10:17:02.237Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9d/ae/e6ef1385d9dff3459cfdb016c86877cc0f78da2cdd38488dbd15e3037aea/brain_framework-36.1.0-py3-none-any.whl", hash = "sha256:593b47d574d2bcf86c717afe3a5e160f45a77c1d03a8d86f787526449573c06d", size = 204222, upload-time = "2026-12-08T15:06:44.315Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/0d/b8f1e77410bb6dd702428822f8d49b7703b58546fd4a26a6978dd83e222c/brain_framework-37.0.0-py3-none-any.whl", hash = "sha256:e847e687fd282557e4fa6c9beb3e98c6119d1f8e2f1978f1622bfd2eb5bb1ccd", size = 208414, upload-time = "2026-12-12T10:17:00.903Z" },
 ]
 
 [[package]]
@@ -85,7 +85,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "brain-framework", specifier = "==36.1.0" }]
+requires-dist = [{ name = "brain-framework", specifier = "==37.0.0" }]
 
 [[package]]
 name = "pyyaml"

@@ -48,12 +48,12 @@ elseif
   and (vim.env.TMUX or "") == ""
 then
   local osc52 = require("vim.ui.clipboard.osc52")
-  local cache = { ["+"] = {}, ["*"] = {} }
+  local cache = { ["+"] = { {}, "v" }, ["*"] = { {}, "v" } }
   local function copy(reg)
     local send = osc52.copy(reg)
-    return function(lines)
-      cache[reg] = lines
-      send(lines)
+    return function(lines, regtype)
+      cache[reg] = { lines, regtype or "v" }
+      send(lines, regtype)
     end
   end
 

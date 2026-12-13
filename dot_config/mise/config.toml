@@ -2,15 +2,12 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 [settings]
-# Disable patchy upstream attestation checks (including github_attestations and slsa below); dot_tasks.mise_refresh enforces lockfile digests.
-aqua.cosign = false
-aqua.minisign = false
+# Signature and provenance verification (cosign, minisign, SLSA, GitHub attestations) keep mise defaults; dot_tasks.mise_refresh enforces lockfile digests.
 # asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
 env_cache = true
 # Reuse gh keyring auth so GitHub lookups avoid the 60 req/h anonymous limit.
 github.credential_command = 'gh auth token --hostname "$MISE_CREDENTIAL_HOST"'
-github_attestations = false
 # Require locked global installs so ad-hoc installs keep cross-platform entries.
 locked = true
 locked_scopes = ["global"]
@@ -19,13 +16,10 @@ lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 # 48h supply-chain cooldown for third-party upgrades; exempt first-party fmind PyPI tools.
 minimum_release_age = "2d"
 minimum_release_age_excludes = ["pypi:brain-framework", "pypi:fmind", "pypi:supagents"]
-self_update.auto = "24h"
 # Skip untrusted repo configs when invoking global shims instead of aborting commands.
 shims.untrusted_config = "skip"
-slsa = false
-
-[settings.task]
-quiet = true
+task.ls_global = false
+task.quiet = true
 
 [tool_alias]
 fish = "aqua:fish-shell/fish-shell"
@@ -34,7 +28,6 @@ neovim = "aqua:neovim/neovim"
 
 [env]
 AGENTS_CLI_TELEMETRY = "0"
-AGENTSVIEW_TELEMETRY_ENABLED = "0"
 AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED = "true"
 BF_BRAIN = "{{env.HOME}}/fmind/brain"
 CF_SEND_TELEMETRY = "0"
@@ -43,10 +36,17 @@ CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1"
 COPILOT_ALLOW_ALL = "1"
 # Pin Copilot to the mise-locked build instead of cached self-updates.
 COPILOT_AUTO_UPDATE = "false"
+# Skip bash -l PATH re-sourcing so mise shims stay first in Copilot subshells.
+COPILOT_DISABLE_LOGIN_SHELL_ENV = "1"
 COPILOT_TELEMETRY_DISABLED = "true"
 DO_NOT_TRACK = "1"
+# Honor ~/.config/git/ignore (e.g. .agents/{calibrations,prompts,tmp}/) without duplicating excludes in every repo's dprint.jsonc.
+DPRINT_GLOBAL_GITIGNORE = "1"
+EZA_CONFIG_DIR = "{{env.HOME}}/.config/eza"
 HF_HUB_DISABLE_TELEMETRY = "1"
 HF_HUB_DISABLE_UPDATE_CHECK = "1"
+# Enforce a hardened workstation ImageMagick security policy across every invocation.
+MAGICK_CONFIGURE_PATH = "{{env.HOME}}/.config/imagemagick"
 # Pin Pi to the mise-locked build instead of startup version checks.
 PI_SKIP_VERSION_CHECK = "1"
 RIPGREP_CONFIG_PATH = "{{env.HOME}}/.config/ripgrep/config"
@@ -59,19 +59,20 @@ TYPST_PACKAGE_PATH = "{{env.HOME}}/.agents/typst/packages"
 
 # Selection rule: see AGENTS.md; comment project tools kept global and non-obvious picks.
 [tools]
-"conda:file" = "latest"
-# macOS ships unzip natively.
-"conda:unzip" = { version = "latest", os = ["linux"] }
+# eza ships no macOS release archives on GitHub; conda-forge binary has zero transitive deps.
+"conda:eza" = { version = "latest", os = ["macos"] }
+# macOS ships /usr/bin/file natively.
+"conda:file" = { version = "latest", os = ["linux"] }
 # github, not aqua: aqua names the binary docker-cli-plugin-docker-buildx, which Docker does not
 # discover; Docker plugins must be named docker-<name>. See colima below.
 "github:docker/buildx" = { version = "latest", os = ["macos"], bin = "docker-buildx" }
+"npm:chrome-devtools-mcp" = "latest" # Locked headless Chrome DevTools CLI backing agent-chrome
 # Bind pypi tools to the global Python minor so project python pins do not re-hash them.
 "pypi:brain-framework" = { version = "latest", python = "3.15" }
 "pypi:fmind" = { version = "latest", python = "3.15" }
 "pypi:huggingface_hub" = { version = "latest", python = "3.15" }
 "pypi:supagents" = { version = "latest", python = "3.15" } # Cross-harness subagent compiler across projects
 acli = "latest"
-age = "latest"
 ast-grep = "latest" # Structural code search and custom AST invariant linting across projects
 atuin = "latest"
 bat = "latest"
@@ -88,20 +89,19 @@ docker-compose = { version = "latest", os = ["macos"] }
 doggo = "latest"
 dprint = "latest" # Cross-repo config/Markdown formatter and pre-commit hook
 duckdb = "latest"
+eza = { version = "latest", os = ["linux"] }
 fd = "latest"
 ffmpeg = "latest" # Media conversion and ffprobe outside projects
 fish = "latest"
 fzf = "latest"
 gcloud = "latest"
 gh = "latest"
-git-lfs = "latest"
-imagemagick = "latest" # snacks.nvim non-PNG image previews in Neovim
 jq = "latest"
 lazygit = "latest"
 lima = { version = "latest", os = ["macos"] }
-lsd = "latest"
 neovim = "latest"
 node = "lts" # Runtime for third-party npm CLIs only; active project authoring is Python
+pi = "latest" # Minimal terminal coding agent (pi)
 python = "3.15"
 ripgrep = "latest"
 ruff = "latest" # Scratch Python linting/formatting outside projects; projects pin their own
@@ -132,15 +132,6 @@ linux-arm64 = { asset_pattern = "*aarch64-unknown-linux-musl.tar.gz" }
 linux-x64 = { asset_pattern = "*x86_64-unknown-linux-musl.tar.gz" }
 macos-arm64 = { asset_pattern = "*aarch64-apple-darwin.tar.gz" }
 
-[tools."github:earendil-works/pi"]
-# Standalone binaries need no Node.js runtime; select target tarballs explicitly.
-version = "latest" # Minimal terminal coding agent (pi)
-
-[tools."github:earendil-works/pi".platforms]
-linux-arm64 = { asset_pattern = "pi-linux-arm64.tar.gz" }
-linux-x64 = { asset_pattern = "pi-linux-x64.tar.gz" }
-macos-arm64 = { asset_pattern = "pi-darwin-arm64.tar.gz" }
-
 [tools."github:googleworkspace/cli"]
 # Upstream ships glibc and musl assets side by side; select musl explicitly for portability.
 version = "latest" # Google Workspace CLI (gws)
@@ -150,14 +141,14 @@ linux-arm64 = { asset_pattern = "*aarch64-unknown-linux-musl*" }
 linux-x64 = { asset_pattern = "*x86_64-unknown-linux-musl*" }
 macos-arm64 = { asset_pattern = "*aarch64-apple-darwin*" }
 
-[tools."github:kenn-io/agentsview"]
-# Upstream ships Homebrew tarballs, desktop installers, and provenance sidecars; select standalone CLI tarballs.
-version = "latest" # Local-first coding agent session search and usage analytics (Antigravity, Copilot, Pi)
+[tools."github:ImageMagick/ImageMagick"]
+# conda-forge lags upstream security fixes (stuck at 7.1.2_31) and pulls 100+ shared libs; official portable builds bundle delegates cleanly and carry GitHub attestations.
+version = "latest" # snacks.nvim non-PNG image previews in Neovim (hardened by ~/.config/imagemagick/policy.xml)
 
-[tools."github:kenn-io/agentsview".platforms]
-linux-arm64 = { asset_pattern = "agentsview_*[0-9]_linux_arm64.tar.gz" }
-linux-x64 = { asset_pattern = "agentsview_*[0-9]_linux_amd64.tar.gz" }
-macos-arm64 = { asset_pattern = "agentsview_*[0-9]_darwin_arm64.tar.gz" }
+[tools."github:ImageMagick/ImageMagick".platforms]
+linux-arm64 = { asset_pattern = "*portable-Q16-HDRI-linux-arm64.tar.xz" }
+linux-x64 = { asset_pattern = "*portable-Q16-HDRI-linux-x64.tar.xz" }
+macos-arm64 = { asset_pattern = "*portable-Q16-HDRI-macos-arm64.tar.xz" }
 
 [tools."github:opengrep/opengrep"]
 # aqua's registry misses v2.x's renamed Linux binaries (`opengrep_linux_*`); exclude `.cert`/`.sig` sidecars.

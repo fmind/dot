@@ -1,5 +1,6 @@
 # Docs: https://docs.npmjs.com/cli/configuring-npm/npmrc
 ignore-scripts=true   # block arbitrary lifecycle scripts on ad-hoc npm/npx runs
+min-release-age=2     # 48h supply-chain cooldown matching mise and uv (npm 11.10+)
 save-exact=true       # pin exact versions on --save/--save-dev
 fund=false
 update-notifier=false # mise owns upgrades; skip registry phone-home and stderr notices

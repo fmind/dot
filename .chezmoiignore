@@ -12,7 +12,7 @@ README.md
 SECURITY.md
 configs
 dot
-dprint.json
+dprint.jsonc
 install.sh
 lefthook.yml
 mise.lock
@@ -34,7 +34,7 @@ tests
 .config/mise/conf.d/macos.toml
 .zprofile
 Library
-launchd-agents-reload.sh
+launchd-agents-cleanup.sh
 {{- end }}
 
 {{- if ne .chezmoi.os "linux" }}

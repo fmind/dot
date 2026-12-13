@@ -54,7 +54,7 @@ keybinds {
         unbind "Ctrl h" // Conflicts with nvim
         unbind "Alt o" // Symmetric with Alt i (GoToNextAttention); frees Alt o from MoveTab Right and leaves Alt+O for agy/pi
     }
-    shared_except "move" {
+    shared_except "locked" "move" "renametab" "renamepane" "entersearch" {
         bind "Alt m" { SwitchToMode "Move"; }
     }
     move {

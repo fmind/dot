@@ -2,7 +2,9 @@
 
 import sys
 
-from repo_helpers import (
+sys.dont_write_bytecode = True
+
+from repo_helpers import (  # noqa: E402
     isolated_dot_config,
     isolated_git,
     isolated_home,
@@ -10,8 +12,6 @@ from repo_helpers import (
     native_chezmoi,
     plain_terminal,
 )
-
-sys.dont_write_bytecode = True
 
 __all__ = [
     "isolated_dot_config",

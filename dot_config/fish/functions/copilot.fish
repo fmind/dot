@@ -1,7 +1,6 @@
 # Docs: https://fishshell.com/docs/current/cmds/function.html
 function copilot --description "Run copilot with mise shims first and no git, gh, or gcloud prompts"
-    # Skip bash -l PATH re-sourcing so mise shims stay first; inside Zellij, let OSC 7501 own desktop alerts.
-    set -fx COPILOT_DISABLE_LOGIN_SHELL_ENV 1
+    # Inside Zellij, let OSC 7501 own desktop alerts.
     if set -q ZELLIJ
         set -fx COPILOT_DISABLE_DESKTOP_NOTIFICATIONS 1
     end
