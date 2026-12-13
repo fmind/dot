@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.12.0] - 2026-12-13
+
+### Features
+
+- _(dot)_ Migrate policy to Python, support npm locks, and retire audit
+- _(workstation)_ Add agent-chrome, allure-spec, eza, and ImageMagick policy; retire guards and agentsview
+
+### Bug Fixes
+
+- _(ci)_ Keep Ruff cache outside the chezmoi source tree
+- _(dot)_ Satisfy CodeQL alerts #9 and #10 in auth and privacy tests
+- _(agent-chrome)_ Use BSD-compatible chmod syntax on macOS
+
+### Documentation
+
+- _(skills)_ Add offline HTML and mockup guides, merge design/fmind skills, and align docs
+
+### Build & CI
+
+- _(repo)_ SHA-pin workflows, rename dprint.jsonc, and refresh tool locks
+
+### Miscellaneous
+
+- _(workstation)_ Remove retired dot-trust and launchd-agents-reload hooks
+
 ## [18.11.0] - 2026-12-09
 
 ### Features
