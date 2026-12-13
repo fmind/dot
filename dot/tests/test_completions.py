@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -75,8 +76,8 @@ def test_completion_packages_env_and_cli_main(
         "COMPLETION_TOOLS",
         frozenset({"bat", "bundled", "yazi", "ya", "hf", "ty", "yq", "lazygit"}),
     )
-    monkeypatch.setitem(completions_module._COMPLETION_PACKAGES, "bundled", "bundled")
-    monkeypatch.setitem(completions_module._COMPLETION_PACKAGES, "ya", "ya")
+    monkeypatch.setitem(completions_module.COMPLETION_PACKAGES, "bundled", "bundled")
+    monkeypatch.setitem(completions_module.COMPLETION_PACKAGES, "ya", "ya")
     runner = ScriptedRunner(
         {"mise", "fish", "env", "bat", "bundled", "yazi", "ya", "hf", "ty", "yq", "lazygit"}, run=handle_run
     )
@@ -133,6 +134,7 @@ def test_completions_batched_mise_context(tmp_path: Path, monkeypatch: pytest.Mo
     (yazi_dir / "completions/yazi.fish").write_text("complete -c yazi\n", encoding="utf-8")
 
     class BatchRunner(ScriptedRunner):
+        @override
         def which(self, command: str) -> Path | None:
             if command in {"mise", "yazi", "rg", "bat", "fd"}:
                 return mise_bin
@@ -162,7 +164,7 @@ def test_completions_batched_mise_context(tmp_path: Path, monkeypatch: pytest.Mo
     assert (runner.envs[("bat", "--completion", "fish")] or {})["PATH"].startswith(str(active_bin))
     assert (runner.envs[("fish", "--no-config", "--no-execute")] or {})["PATH"].startswith(str(active_bin))
 
-    parse_paths = completions_module._parse_install_paths
+    parse_paths = completions_module.parse_install_paths
     assert parse_paths("{not-json") == {}
     assert parse_paths("[]") == {}
     assert parse_paths(

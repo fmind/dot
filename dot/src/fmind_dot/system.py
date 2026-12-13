@@ -23,6 +23,8 @@ from fmind_dot.private_files import OwnershipError, open_owned_dir, repair_file_
 from fmind_dot.process import CommandResult, diagnostic_line, run_parallel
 from fmind_dot.reporting import diagnostic_report, display_path, status_line, style, use_color, write_json, write_table
 from fmind_dot.state import State
+lazy from fmind_dot import auth as auth_module
+lazy from fmind_dot import auth_probes
 
 _GIB = 1024**3
 _DISK_FAIL_GIB, _DISK_WARN_GIB, _MEMORY_FAIL_GIB = 10, 20, 1
@@ -38,12 +40,12 @@ _OPTIONAL_SECRETS = (
 _DOT_SECRETS_DIR = "~/.config/dot/secrets"
 _SONAR_SECRETS_DIR = "~/.sonar/sonarqube-cli"
 _SHARED_PERSONA, _SHARED_SKILLS = "~/.agents/AGENTS.md", "~/.agents/skills"
-_AGENT_HOSTS: dict[str, tuple[str, str]] = {
+AGENT_HOSTS: dict[str, tuple[str, str]] = {
     "agy": ("~/.gemini/GEMINI.md", "~/.gemini/config/skills"),
     "copilot": ("~/.copilot/copilot-instructions.md", ""),
     "pi": ("~/.pi/agent/AGENTS.md", ""),
 }
-_AGENT_REVIEWERS: dict[str, tuple[str, str]] = {
+AGENT_REVIEWERS: dict[str, tuple[str, str]] = {
     "agy": ("~/.gemini/config/agents", "fmind-review-*.md"),
     "copilot": ("~/.copilot/agents", "fmind-review-*.agent.md"),
     "pi": ("~/.pi/agent/agents", "fmind-review-*.md"),
@@ -55,13 +57,15 @@ DOCTOR_TOOLS: tuple[str, ...] = _DEFAULT_DOCTOR_TOOLS
 
 def _same_file(left: Path, right: Path) -> bool:
     try:
-        return left.exists() and right.exists() and os.path.samefile(left, right)
+        return left.exists() and right.exists() and left.samefile(right)
     except OSError:
         return False
 
 
 @dataclass(frozen=True)
 class CheckResult:
+    """Single workstation health check outcome."""
+
     name: str
     status: str
     details: str
@@ -70,11 +74,13 @@ class CheckResult:
     group: str = ""
 
     def payload(self) -> dict[str, str]:
+        """Serialize non-empty result fields for JSON reports."""
         fields = {"condition": self.condition, "path": self.path, "details": self.details, "group": self.group}
         return {"name": self.name, "status": self.status} | {k: v for k, v in fields.items() if v}
 
 
-def _inspect_secret(label: str, *, fix: bool) -> CheckResult:
+def inspect_secret(label: str, *, fix: bool) -> CheckResult:
+    """Validate ownership and 0600 permissions on one secret file, repairing if requested."""
     try:
         info = (path := expand_path(label)).lstat()
     except FileNotFoundError:
@@ -215,12 +221,13 @@ def _gws_secret_dirs() -> list[tuple[str, Path]]:
     return found
 
 
-def _secret_results(*, fix: bool) -> list[CheckResult]:
-    results = [_inspect_secret(secret, fix=fix) for secret in DOCTOR_SECRETS]
+def secret_results(*, fix: bool) -> list[CheckResult]:
+    """Audit permissions across managed secret files and credential directories."""
+    results = [inspect_secret(secret, fix=fix) for secret in DOCTOR_SECRETS]
     if expand_path(_SIGNING_PRIVATE_KEY).is_file() and not expand_path(_SIGNING_PUBLIC_KEY).is_file():
         results.append(CheckResult(_SIGNING_PUBLIC_KEY, "warn", "MISSING"))
     results.extend(
-        _inspect_secret(secret, fix=fix) for secret in _OPTIONAL_SECRETS if os.path.lexists(expand_path(secret))
+        inspect_secret(secret, fix=fix) for secret in _OPTIONAL_SECRETS if os.path.lexists(expand_path(secret))
     )
     dot_secrets = expand_path(_DOT_SECRETS_DIR)
     if os.path.lexists(dot_secrets):
@@ -244,12 +251,13 @@ def _secret_results(*, fix: bool) -> list[CheckResult]:
         if Path(os.path.normpath(custom_sonar)) != Path(os.path.normpath(default_sonar)) and os.path.lexists(
             custom_sonar
         ):
-            results.append(_inspect_secret(display_path(str(custom_sonar)), fix=fix))
+            results.append(inspect_secret(display_path(str(custom_sonar)), fix=fix))
     results.extend(_inspect_secret_dir(label, fix=fix, path=path) for label, path in _gws_secret_dirs())
     return results
 
 
-def _probe(state: State, args: Sequence[str], *, timeout: float = _PROBE_TIMEOUT_SECONDS) -> CommandResult | str:
+def probe(state: State, args: Sequence[str], *, timeout: float = _PROBE_TIMEOUT_SECONDS) -> CommandResult | str:
+    """Run one read-only diagnostic command and collapse timeouts or OS errors into a status string."""
     try:
         return state.runner.run(list(args), timeout=timeout, check=False)
     except CommandTimeoutError:
@@ -259,6 +267,7 @@ def _probe(state: State, args: Sequence[str], *, timeout: float = _PROBE_TIMEOUT
 
 
 def parse_mise_bin_paths(stdout: str) -> str | None:
+    """Join absolute directories printed by `mise bin-paths` into a PATH string."""
     dirs = [d for line in stdout.splitlines() if (d := line.strip())]
     if dirs and all(Path(d).is_absolute() for d in dirs):
         return os.pathsep.join(dirs)
@@ -268,7 +277,7 @@ def parse_mise_bin_paths(stdout: str) -> str | None:
 def _mise_bin_path(state: State) -> tuple[Path | None, str | None]:
     if (mise := state.runner.which("mise")) is None:
         return None, None
-    res = _probe(state, [str(mise), "bin-paths"], timeout=15.0)
+    res = probe(state, [str(mise), "bin-paths"], timeout=15.0)
     if isinstance(res, str) or res.returncode != 0:
         return mise, None
     return mise, parse_mise_bin_paths(res.stdout)
@@ -286,7 +295,8 @@ def _resolve_tool_path(state: State, tool: str, mise: Path | None, mise_bin_path
     return path
 
 
-def _tool_results(state: State, *, deep: bool = False) -> list[CheckResult]:
+def tool_results(state: State, *, deep: bool = False) -> list[CheckResult]:
+    """Check presence and optional `--version` responsiveness for required workstation tools."""
     mise, mise_bin_path = _mise_bin_path(state) if deep else (None, None)
 
     def check(tool: str) -> CheckResult:
@@ -294,7 +304,7 @@ def _tool_results(state: State, *, deep: bool = False) -> list[CheckResult]:
             return CheckResult(tool, "fail", "command not found", condition="missing")
         if not deep:
             return CheckResult(tool, "pass", "installed", str(path), "healthy")
-        res = _probe(state, [str(path), "--version"])
+        res = probe(state, [str(path), "--version"])
         if isinstance(res, str):
             return CheckResult(tool, "fail", f"capability probe {res}", str(path), "broken")
         if res.returncode == 0:
@@ -310,25 +320,16 @@ def _tool_results(state: State, *, deep: bool = False) -> list[CheckResult]:
     )
 
 
-def _auth_results(state: State) -> list[CheckResult]:
-    from fmind_dot.auth import provider_ready
-    from fmind_dot.auth_probes import (
-        GCLOUD_CLI_TOKEN,
-        adc_ready,
-        gcloud_ready,
-        github_plaintext_headless_ok,
-        github_ready,
-        github_status,
-        github_token_plaintext,
-    )
+def auth_results(state: State) -> list[CheckResult]:
+    """Probe authentication readiness across configured GitHub, GCP, and Workspace providers."""
 
     def github() -> CheckResult | bool:
-        entry = github_status(state)
-        if not github_ready(entry, reconcile=True):
+        entry = auth_probes.github_status(state)
+        if not auth_probes.github_ready(entry, reconcile=True):
             return False
-        if not github_token_plaintext(entry):
+        if not auth_probes.github_token_plaintext(entry):
             return True
-        if github_plaintext_headless_ok(entry):
+        if auth_probes.github_plaintext_headless_ok(entry):
             return CheckResult("gh", "pass", "authenticated (headless 0600 hosts.yml)", condition="healthy")
         msg = "authenticated; token in plaintext hosts.yml: unlock the system keyring, then run gh auth logout and dot login github"
         return CheckResult("gh", "warn", msg, condition="insecure")
@@ -336,9 +337,13 @@ def _auth_results(state: State) -> list[CheckResult]:
     configured = set(state.config.auth.login)
     checks: dict[str, tuple[str, bool, Callable[[], CheckResult | bool]]] = {
         "gh": ("gh", "github" in configured, github),
-        "gcloud": ("gcloud", "gcp" in configured, lambda: gcloud_ready(state, GCLOUD_CLI_TOKEN)),
-        "gcloud-adc": ("gcloud", "gcp" in configured, lambda: adc_ready(state)),
-        "gws": ("gws", "workspace" in configured, lambda: provider_ready(state, "workspace")),
+        "gcloud": (
+            "gcloud",
+            "gcp" in configured,
+            lambda: auth_probes.gcloud_ready(state, auth_probes.GCLOUD_CLI_TOKEN),
+        ),
+        "gcloud-adc": ("gcloud", "gcp" in configured, lambda: auth_probes.adc_ready(state)),
+        "gws": ("gws", "workspace" in configured, lambda: auth_module.provider_ready(state, "workspace")),
     }
 
     def run(item: tuple[str, tuple[str, bool, Callable[[], CheckResult | bool]]]) -> CheckResult:
@@ -365,10 +370,11 @@ def _auth_results(state: State) -> list[CheckResult]:
     return run_parallel(state.runner, run, list(checks.items()), _PROBE_CONCURRENCY)
 
 
-def _docker_results(state: State) -> list[CheckResult]:
+def docker_results(state: State) -> list[CheckResult]:
+    """Check optional Docker daemon installation and responsiveness."""
     if (path := state.runner.which("docker")) is None:
         return [CheckResult("docker", "skip", "not installed (optional)", condition="skipped")]
-    if isinstance(res := _probe(state, ["docker", "info"]), str):
+    if isinstance(res := probe(state, ["docker", "info"]), str):
         return [CheckResult("docker", "fail", f"service probe {res}", str(path), "broken")]
     st, msg, cond = ("pass", "running", "healthy") if res.returncode == 0 else ("warn", "not running", "stopped")
     return [CheckResult("docker", st, msg, str(path), cond)]
@@ -393,7 +399,7 @@ def _package_tree_digest(pkg_dir: Path) -> str:
 def _dot_install_result(state: State) -> tuple[CheckResult, Path | None]:
     if state.runner.which("chezmoi") is None:
         return CheckResult("dot", "skip", "chezmoi not installed", condition="skipped"), None
-    src_res = _probe(state, ["chezmoi", "source-path"])
+    src_res = probe(state, ["chezmoi", "source-path"])
     source_text = "" if isinstance(src_res, str) or src_res.returncode else src_res.stdout.strip()
     if not source_text or len(source_text.splitlines()) != 1:
         return CheckResult("dot", "warn", "could not resolve chezmoi source", condition="unknown"), None
@@ -429,7 +435,7 @@ def _chezmoi_config_result(state: State, source: Path) -> CheckResult | None:
         return None
     if state.runner.which("git") is None:
         return None
-    res = _probe(state, ["git", "-C", str(source), "log", "-1", "--format=%ct", "--", ".chezmoi.toml.tmpl"])
+    res = probe(state, ["git", "-C", str(source), "log", "-1", "--format=%ct", "--", ".chezmoi.toml.tmpl"])
     if isinstance(res, str) or res.returncode != 0:
         return None
     try:
@@ -444,7 +450,8 @@ def _chezmoi_config_result(state: State, source: Path) -> CheckResult | None:
     return CheckResult("chezmoi-config", "pass", "up to date with .chezmoi.toml.tmpl", str(cfg), "healthy")
 
 
-def _install_results(state: State) -> list[CheckResult]:
+def install_results(state: State) -> list[CheckResult]:
+    """Verify deployed dot package freshness and chezmoi config currency against source."""
     dot_result, source = _dot_install_result(state)
     results = [dot_result]
     if source is not None and (chezmoi_cfg := _chezmoi_config_result(state, source)) is not None:
@@ -453,13 +460,13 @@ def _install_results(state: State) -> list[CheckResult]:
 
 
 def _inspect_agent(name: str) -> CheckResult:
-    persona_path, skills_path = _AGENT_HOSTS[name]
+    persona_path, skills_path = AGENT_HOSTS[name]
     shared = expand_path(_SHARED_SKILLS)
     checks: list[tuple[str, bool]] = [
         ("persona", _same_file(expand_path(persona_path), expand_path(_SHARED_PERSONA))),
         ("skills", _same_file(expand_path(skills_path or _SHARED_SKILLS), shared) and any(shared.glob("*/SKILL.md"))),
     ]
-    if reviewer_spec := _AGENT_REVIEWERS.get(name):
+    if reviewer_spec := AGENT_REVIEWERS.get(name):
         rev_dir = expand_path(reviewer_spec[0])
         checks.append(("reviewers", rev_dir.is_dir() and any(rev_dir.glob(reviewer_spec[1]))))
     if problems := [lbl for lbl, ok in checks if not ok]:
@@ -490,6 +497,7 @@ def _parse_vm_stat_bytes(text: str) -> int | None:
 
 
 def available_memory_bytes(meminfo: Path | None = None) -> int | None:
+    """Return available host memory in bytes on Linux or macOS, or None if unavailable."""
     if meminfo is None:
         if sys.platform == "darwin":
             try:
@@ -545,6 +553,7 @@ def _disk_results(paths: list[Path] | None = None) -> list[CheckResult]:
 
 
 def headroom_results(paths: list[Path] | None = None, *, memory: int | None = None) -> list[CheckResult]:
+    """Evaluate disk and available memory headroom against configured thresholds."""
     results = _disk_results(paths)
     avail = available_memory_bytes() if memory is None else memory
     if avail is None:
@@ -555,21 +564,22 @@ def headroom_results(paths: list[Path] | None = None, *, memory: int | None = No
 
 
 def run_doctor(state: State, *, fix: bool, deep: bool = False) -> list[CheckResult]:
-    names = list(_AGENT_HOSTS)
+    """Run all workstation health probes in parallel and group results by domain."""
+    names = list(AGENT_HOSTS)
     remedy = "free disk space or verify with `dot doctor --headroom`"
     disk = [r if r.status == "pass" else replace(r, details=f"{r.details}; {remedy}") for r in _disk_results()]
     tasks: list[tuple[str, Callable[[], list[CheckResult]]]] = [
-        ("docker", lambda: _docker_results(state)),
-        ("tools", lambda: _tool_results(state, deep=deep)),
-        ("install", lambda: _install_results(state)),
+        ("docker", lambda: docker_results(state)),
+        ("tools", lambda: tool_results(state, deep=deep)),
+        ("install", lambda: install_results(state)),
         ("agents", lambda: run_parallel(state.runner, _inspect_agent, names, len(names))),
     ]
     if deep:
-        tasks.insert(0, ("auth", lambda: _auth_results(state)))
+        tasks.insert(0, ("auth", lambda: auth_results(state)))
     probed = dict(run_parallel(state.runner, lambda item: (item[0], item[1]()), tasks, len(tasks)))
     sections = {
         "auth": probed.get("auth") or [CheckResult("authentication", "skip", "use --deep to probe providers")],
-        "secrets": _secret_results(fix=fix),
+        "secrets": secret_results(fix=fix),
         "docker": probed["docker"],
         "resources": disk,
         "tools": probed["tools"],

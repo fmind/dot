@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import shlex
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from fmind_dot import sync as sync_module
 from fmind_dot.cli import app
 from fmind_dot.errors import DotError
 from fmind_dot.sync import merge_spec, parse_json_object, sync_configs
@@ -322,11 +324,7 @@ def test_sync_cli_diff_check_apply_json_and_usage_errors(tmp_path: Path, monkeyp
 
 
 def test_default_python3_avoids_macos_uninstalled_clt_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import subprocess
-
-    from fmind_dot import sync as sync_module
-
-    sync_module._default_python3.cache_clear()
+    sync_module.default_python3.cache_clear()
     monkeypatch.setattr(sync_module.sys, "platform", "darwin")
     real_is_file = Path.is_file
 
@@ -343,16 +341,16 @@ def test_default_python3_avoids_macos_uninstalled_clt_stub(tmp_path: Path, monke
         "run",
         lambda *_a, **_kw: subprocess.CompletedProcess([], 2, "", "xcode-select: error\n"),
     )
-    assert sync_module._default_python3() == "python3"
+    assert sync_module.default_python3() == "python3"
 
     dev = tmp_path / "Xcode.app/Contents/Developer"
     (dev / "usr/bin").mkdir(parents=True)
     (dev / "usr/bin/python3").write_text("", encoding="utf-8")
-    sync_module._default_python3.cache_clear()
+    sync_module.default_python3.cache_clear()
     monkeypatch.setattr(
         sync_module.subprocess,
         "run",
         lambda *_a, **_kw: subprocess.CompletedProcess([], 0, f"{dev}\n", ""),
     )
-    assert sync_module._default_python3() == "/usr/bin/python3"
-    sync_module._default_python3.cache_clear()
+    assert sync_module.default_python3() == "/usr/bin/python3"
+    sync_module.default_python3.cache_clear()

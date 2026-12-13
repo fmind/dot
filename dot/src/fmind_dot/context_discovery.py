@@ -21,11 +21,14 @@ _FRONTMATTER_FENCE_RE = re.compile(r"---[ \t]*")
 
 
 def estimated_tokens(characters: int) -> int:
+    """Estimate token count using a 4-characters-per-token ceiling."""
     return (characters + 3) // 4
 
 
 @dataclass(frozen=True)
 class ContextEntry:
+    """One measured AGENTS.md, skill, or subagent file in a scope."""
+
     scope: Scope
     kind: EntryKind
     name: str
@@ -34,6 +37,7 @@ class ContextEntry:
     discovery_characters: int = 0
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the entry with estimated body and discovery token counts."""
         return asdict(self) | {
             "estimated_tokens": estimated_tokens(self.characters),
             "discovery_estimated_tokens": estimated_tokens(self.discovery_characters),
@@ -41,6 +45,7 @@ class ContextEntry:
 
 
 def read_context_input(path: Path) -> str:
+    """Read a bounded UTF-8 file up to MAX_INPUT_BYTES, failing closed on bad links or size."""
     try:
         if not path.is_file():
             raise DotError(f"context input is not a regular file: {path}; repair the file or link")
@@ -57,7 +62,7 @@ class UniqueKeySafeLoader(yaml.SafeLoader):
     """Reject duplicate YAML mapping keys so shadowed frontmatter names fail closed."""
 
 
-def _construct_unique_mapping(loader: UniqueKeySafeLoader, node: yaml.Node, deep: bool = False) -> dict[Any, Any]:
+def _construct_unique_mapping(loader: UniqueKeySafeLoader, node: yaml.Node, *, deep: bool = False) -> dict[Any, Any]:
     if not isinstance(node, yaml.MappingNode):
         raise ConstructorError(None, None, f"expected a mapping node, but found {type(node).__name__}", node.start_mark)
     loader.flatten_mapping(node)
@@ -82,6 +87,7 @@ UniqueKeySafeLoader.add_constructor(BaseResolver.DEFAULT_MAPPING_TAG, _construct
 
 
 def parse_frontmatter(text: str, path: Path | str) -> tuple[dict[str, Any], str]:
+    """Parse strict YAML frontmatter bounded by --- fences and return metadata plus body."""
     lines = text.removeprefix("\ufeff").replace("\r\n", "\n").splitlines()
     if not lines or _FRONTMATTER_FENCE_RE.fullmatch(lines[0]) is None:
         raise DotError(f"{path}: frontmatter must be bounded by --- lines")
@@ -132,6 +138,7 @@ def walk_catalog(
     skip_underscore: bool = False,
     include_hidden: bool = False,
 ) -> Iterator[Path]:
+    """Yield regular files under a catalog directory while detecting cycles and broken links."""
     if not root.exists() and not root.is_symlink():
         return
     if not root.is_dir():
@@ -159,6 +166,7 @@ def walk_catalog(
 
 
 def scope_entries(agents: Path | None, skills: Path, subagents: Path, scope: Scope) -> list[ContextEntry]:
+    """Collect AGENTS.md, skill, and subagent entries for one scope."""
     entries = (
         [ContextEntry(scope, "agents", "AGENTS.md", str(agents), len(read_context_input(agents)))]
         if agents is not None and (agents.exists() or agents.is_symlink())

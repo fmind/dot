@@ -36,7 +36,7 @@ def test_sigterm_exits_130_and_stops_child(tmp_path: Path, mode: str) -> None:
         " elif m=='status-worker':\n"
         "  repository.find_git_repositories=lambda *_a:[Path('.')]; repository._repository_status=lambda *_a,**_k:r.run(cmd); repository.gather_status(State(runner=r))\n"
         " elif m=='doctor-worker':\n"
-        "  r.which=lambda _t:Path(sys.executable); orig=r.run; r.run=lambda _a,**kw:orig(cmd,**kw); system.DOCTOR_TOOLS=('x',); system._tool_results(State(runner=r), deep=True)\n"
+        "  r.which=lambda _t:Path(sys.executable); orig=r.run; r.run=lambda _a,**kw:orig(cmd,**kw); system.DOCTOR_TOOLS=('x',); system.tool_results(State(runner=r), deep=True)\n"
         " else: r.interactive(cmd)\n"
         " return 0\n"
         "cli.app=inv; cli.main()\n"
@@ -107,7 +107,7 @@ def test_signal_during_child_launch_stops_child(
     mode: str, signum: process_module.signal.Signals, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     popen_cls: Any = subprocess.Popen
-    # Hook _execute_child to raise a signal right after spawn, before Runner registers the child.
+    # Hook CPython's _execute_child to raise a signal right after spawn, before Runner registers the child.
     runner, execute_child, children = Runner(), popen_cls._execute_child, []
 
     def launch(proc, *args, **kwargs) -> None:
@@ -144,7 +144,8 @@ def test_signal_during_child_launch_stops_child(
         ("oauth " + "ya29." + "a0AfH6SMBx1234567890abcdef.segment", "oauth <redacted>"),
         ("refresh " + "1//0g" + "abcdefghijklmnopqrstuv", "refresh <redacted>"),
         ("aws " + "AKIA" + "IOSFODNN7EXAMPLE denied", "aws <redacted> denied"),
-        ("jwt " + ".".join(("eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "sigPart123")), "jwt <redacted>"),
+        # Split synthetic JWT parts so secret scanners do not match a literal token in source.
+        ("jwt " + ".".join(("eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "sigPart123")), "jwt <redacted>"),  # noqa: FLY002
         ("token " + "hf_" + "0123456789abcdefghijk", "token <redacted>"),
         ("sig " + "A1b2C3d4" * 5, "sig <redacted>"),
         (
@@ -285,9 +286,9 @@ def test_signal_eperm_does_not_escape(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_proc = create_autospec(subprocess.Popen, instance=True, pid=999999)
     fake_proc.send_signal.side_effect = PermissionError("eperm")
     monkeypatch.setattr(process_module.os, "killpg", raise_eperm)
-    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=True)
+    process_module.signal_process(fake_proc, process_module.signal.SIGTERM, group=True)
     fake_proc.send_signal.assert_not_called()
-    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=False)
+    process_module.signal_process(fake_proc, process_module.signal.SIGTERM, group=False)
     fake_proc.send_signal.assert_called_once_with(process_module.signal.SIGTERM)
 
 

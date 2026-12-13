@@ -6,7 +6,7 @@ import argparse
 import shutil
 import sys
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 if TYPE_CHECKING:
     from fmind_dot.state import State
@@ -27,6 +27,7 @@ class _HelpFormatter(argparse.HelpFormatter):
         width = max(40, shutil.get_terminal_size().columns - 2) if sys.stdout.isatty() else 160
         super().__init__(prog, max_help_position=28, width=width, **kwargs)
 
+    @override
     def _fill_text(self, text: str, width: int, indent: str) -> str:
         fill = super()._fill_text
         return "\n\n".join(fill(part, width, indent) for part in text.split("\n\n"))
@@ -44,12 +45,15 @@ class Parser(argparse.ArgumentParser):
             description=summary, formatter_class=_HelpFormatter, allow_abbrev=False, suggest_on_error=True, **kwargs
         )
 
+    @override
     def add_argument(self, *args: Any, **kwargs: Any) -> argparse.Action:
+        """Register an argument and record its action for completion discovery."""
         action = super().add_argument(*args, **kwargs)
         self.arguments.append(action)
         return action
 
     def show_help(self, state: State, _args: argparse.Namespace) -> None:
+        """Write this parser's formatted help text to stdout."""
         self.print_help(state.stdout)
 
     def _child(self, name: str, summary: str, *, epilog: str) -> Parser:

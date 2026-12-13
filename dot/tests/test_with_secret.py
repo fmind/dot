@@ -242,15 +242,20 @@ def test_with_secret_failures_and_security_checks(
 
 def test_with_secret_closed_stdout_pipe_exits_141_without_stderr_noise(monkeypatch: pytest.MonkeyPatch) -> None:
     env = os.environ | {"PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
-    proc = subprocess.Popen(
+    with subprocess.Popen(
         [sys.executable, "-c", "import sys; from fmind_dot.with_secret import main; main(sys.argv[1:])", "--version"],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-    )
-    assert proc.stdout is not None
-    proc.stdout.close()
-    _out, err = proc.communicate(timeout=5)
+    ) as proc:
+        assert proc.stdout is not None
+        proc.stdout.close()
+        try:
+            _out, err = proc.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise
     assert proc.returncode == 141
     assert err == b""
 

@@ -12,6 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+lazy import yaml
+
 from fmind_dot.config import env_path, yaml_error_location
 
 ALLOWED_EMAIL_DOMAINS = {
@@ -141,6 +143,7 @@ _HOST_HINT = (
 
 
 def is_allowed_email_domain(domain: str) -> bool:
+    """Return True when a normalized email domain matches the approved public allowlist."""
     lowered = domain.lower().strip(".")
     if not _DOMAIN_LABEL_RE.fullmatch(lowered):
         return False
@@ -170,8 +173,6 @@ def _load_dot_yaml_mapping(dot_yaml: Path, *, required: bool = False) -> dict[st
         return None
     except (OSError, UnicodeError) as error:
         raise _privacy_error(dot_yaml, f"fix or remove the file ({error.__class__.__name__})") from error
-    import yaml
-
     try:
         config = yaml.safe_load(raw_text)
     except yaml.YAMLError as error:
@@ -398,6 +399,7 @@ def compile_token_pattern(
     include_hostname: bool,
     config_path: Path | None,
 ) -> tuple[re.Pattern[str] | None, list[str]]:
+    """Compile a case-insensitive boundary regex for local workstation privacy tokens."""
     try:
         tokens = workstation_tokens(home, include_hostname=include_hostname, config_path=config_path)
     except ValueError as error:
@@ -409,6 +411,7 @@ def compile_token_pattern(
 
 
 def scan_path_label(rel: str, label: str, token_pat: re.Pattern[str] | None, *, kind: str = "path") -> list[str]:
+    """Scan a file path or symlink target for unapproved email domains and local tokens."""
     findings: list[str] = []
     bad = [m for m in EMAIL_PATTERN.finditer(label) if not is_allowed_email_domain(m.group(2))]
     findings.extend(f"{rel}: unapproved email domain {m.group(2)!r} in {kind} {label!r}; {_EMAIL_HINT}" for m in bad)
@@ -421,6 +424,7 @@ def scan_path_label(rel: str, label: str, token_pat: re.Pattern[str] | None, *, 
 
 
 def scan_text(rel: str, text: str, token_pat: re.Pattern[str] | None) -> list[str]:
+    """Scan text content for unapproved emails, SSH key comments, and local identifiers."""
     findings: list[str] = []
     bad = [m for m in EMAIL_PATTERN.finditer(text) if not is_allowed_email_domain(m.group(2))]
     findings.extend(f"{rel}: unapproved email domain {m.group(2)!r} in {m.group(1)!r}; {_EMAIL_HINT}" for m in bad)
@@ -437,6 +441,7 @@ def scan_text(rel: str, text: str, token_pat: re.Pattern[str] | None) -> list[st
 
 
 def scan_blob_bytes(rel: str, raw: bytes, token_pat: re.Pattern[str] | None) -> list[str]:
+    """Skip binary blobs and scan UTF-8 decoded bytes for privacy leaks."""
     if b"\x00" in raw[:8192]:
         return []
     try:

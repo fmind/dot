@@ -108,14 +108,17 @@ def _harness_installed(rel_path: Path, home: Path | None = None) -> bool:
 
 
 def agy_installed(home: Path | None = None) -> bool:
+    """Return True when the local Antigravity configuration directory exists."""
     return _harness_installed(_AGY_SETTINGS_REL, home)
 
 
 def copilot_installed(home: Path | None = None) -> bool:
+    """Return True when the local Copilot configuration directory exists."""
     return _harness_installed(_COPILOT_CONFIG_REL, home)
 
 
 def pi_installed(home: Path | None = None) -> bool:
+    """Return True when the local Pi configuration directory exists."""
     return _harness_installed(_PI_TRUST_REL, home)
 
 
@@ -196,6 +199,7 @@ def register_agy_projects(folders: list[Path], include: Sequence[str], *, home: 
 
 
 def github_owner(origin: str) -> str | None:
+    """Extract the GitHub repository owner from a validated HTTPS, SSH, or SCP remote URL."""
     cleaned = origin.strip()
     if (
         not cleaned
@@ -260,6 +264,7 @@ def _target_folders(state: State, target: str, forbidden: set[Path]) -> tuple[li
 
 
 def run_trust(state: State, targets: Sequence[str] = (".",)) -> None:
+    """Register trusted folders and Antigravity projects across installed agent harnesses."""
     home = Path.home().resolve()
     forbidden = {home, *home.parents}
     selected: set[Path] = set()

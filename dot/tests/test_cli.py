@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import io
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from fmind_dot import __version__
 from fmind_dot import cli as cli_module
+from fmind_dot import system as system_module
 from fmind_dot.cli import app, build_parser
 from fmind_dot.command import COMPLETE_VARIABLE, FISH_COMPLETION, candidates
 from fmind_dot.errors import DotError, UsageError
@@ -92,11 +96,6 @@ def test_state_probe_caching_validation_and_require_tools(tmp_path: Path) -> Non
 def test_malformed_config_allows_config_free_commands_and_fails_config_commands(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import shutil
-    from types import SimpleNamespace
-
-    from fmind_dot import system as system_module
-
     monkeypatch.setenv("HOME", str(tmp_path))
     bad_cfg = tmp_path / ".config/dot.yaml"
     bad_cfg.parent.mkdir(parents=True)
@@ -130,8 +129,6 @@ def test_malformed_config_allows_config_free_commands_and_fails_config_commands(
 
 
 def test_reporting_helpers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import re
-
     for var in ("NO_COLOR", "FORCE_COLOR", "CLICOLOR_FORCE"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
@@ -187,8 +184,6 @@ def test_reporting_helpers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert style("ok", "unknown", enabled=True) == "ok"
 
     # ANSI-safe width clipping applies on narrow TTYs only, never on pipes.
-    import shutil
-
     monkeypatch.setenv("TERM", "xterm-256color")
     monkeypatch.setattr(shutil, "get_terminal_size", lambda _fb=(120, 24): os.terminal_size((40, 24)))
     long_detail = "very long diagnostic detail message that exceeds forty columns"
@@ -300,15 +295,20 @@ def test_main_exit_codes_and_complete_env(
 
 def test_main_closed_stdout_pipe_exits_141_without_stderr_noise(monkeypatch: pytest.MonkeyPatch) -> None:
     env = os.environ | {"PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
-    proc = subprocess.Popen(
+    with subprocess.Popen(
         [sys.executable, "-m", "fmind_dot", "--version"],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-    )
-    assert proc.stdout is not None
-    proc.stdout.close()
-    _out, err = proc.communicate(timeout=5)
+    ) as proc:
+        assert proc.stdout is not None
+        proc.stdout.close()
+        try:
+            _out, err = proc.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise
     assert proc.returncode == 141
     assert err == b""
 

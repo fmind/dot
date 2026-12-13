@@ -30,10 +30,10 @@ def render(tmp_path: Path, modifier: str, content: str) -> str:
 @pytest.mark.parametrize("modifier", sorted(MODIFIERS))
 @pytest.mark.parametrize("existing", ["", "export FOO=1\n"], ids=["empty", "existing"])
 def test_modifier_preserves_target_and_is_repeatable(tmp_path: Path, modifier: str, existing: str) -> None:
-    sentinel, activation = MODIFIERS[modifier]
+    marker, activation = MODIFIERS[modifier]
     first = render(tmp_path, modifier, existing)
     assert existing.strip() in first
-    assert first.count(sentinel) == 1
+    assert first.count(marker) == 1
     assert first.count(activation) == 1
     assert "Docs:" not in first
     # Shell installers append with `>>`; a missing newline would merge their line into the block.
@@ -44,10 +44,10 @@ def test_modifier_preserves_target_and_is_repeatable(tmp_path: Path, modifier: s
 
 @pytest.mark.parametrize("modifier", sorted(MODIFIERS))
 def test_modifier_rewrites_stale_block_in_place(tmp_path: Path, modifier: str) -> None:
-    sentinel, _activation = MODIFIERS[modifier]
-    end = sentinel.replace("chezmoi: ", "chezmoi: end ")
+    marker, _activation = MODIFIERS[modifier]
+    end = marker.replace("chezmoi: ", "chezmoi: end ")
     current = render(tmp_path, modifier, "export BEFORE=1\n")
-    stale = current.replace(f"{sentinel}\n", f"{sentinel}\n# stale line\n") + "export AFTER=1\n"
+    stale = current.replace(f"{marker}\n", f"{marker}\n# stale line\n") + "export AFTER=1\n"
     rewritten = render(tmp_path, modifier, stale)
     assert rewritten == current + "export AFTER=1\n"
     assert rewritten.count(end) == 1

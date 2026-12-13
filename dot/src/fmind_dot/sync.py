@@ -50,7 +50,7 @@ def _current_os() -> str:
 
 
 @functools.cache
-def _default_python3() -> str:
+def default_python3() -> str:
     """Resolve /usr/bin/python3 only when backed by a working interpreter (never macOS's uninstalled CLT xcrun stub)."""
     usr_python = Path("/usr/bin/python3")
     if not usr_python.is_file():
@@ -292,7 +292,7 @@ def _merge_loaded_spec(
     if spec.get("only_if_exists", False) and not existing_text.strip():
         return None, "skipped-missing"
 
-    py_bin = python3_bin if python3_bin is not None else _default_python3()
+    py_bin = python3_bin if python3_bin is not None else default_python3()
     fmt = str(spec.get("format", "json"))
     target = _resolve_home_rel(spec["target"], home, spec_path)
     current = parse_json_object(existing_text, target, fmt=fmt)

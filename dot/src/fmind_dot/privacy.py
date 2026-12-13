@@ -213,7 +213,7 @@ def _list_target_files(runner: Runner, root: Path) -> tuple[bool, list[str], lis
 
 
 def _scan_one_staged_blob(
-    runner: Runner, root: Path, sha: str, rels: list[str], line: str, token_pat: re.Pattern[str] | None
+    runner: Runner, root: Path, sha: str, rels: list[str], *, line: str, token_pat: re.Pattern[str] | None
 ) -> list[str]:
     if line.endswith(" missing"):
         return [f"{rel}: unreadable staged blob (missing)" for rel in rels]
@@ -236,9 +236,10 @@ def _scan_one_staged_blob(
     return [hit for rel in rels for hit in scan_text(rel, blob.stdout, token_pat)]
 
 
-def _scan_staged_blobs(
+def scan_staged_blobs(
     runner: Runner, root: Path, blobs: list[tuple[str, str]], token_pat: re.Pattern[str] | None
 ) -> list[str]:
+    """Batch-inspect staged Git blob sizes and scan non-binary text blobs for privacy leaks."""
     if not blobs:
         return []
     grouped: dict[str, list[str]] = {}
@@ -263,7 +264,7 @@ def _scan_staged_blobs(
     return [
         hit
         for (sha, rels), line in zip(ordered_shas, lines, strict=True)
-        for hit in _scan_one_staged_blob(runner, root, sha, rels, line, token_pat)
+        for hit in _scan_one_staged_blob(runner, root, sha, rels, line=line, token_pat=token_pat)
     ]
 
 
@@ -271,6 +272,7 @@ def _collect_staged_entry(
     rel: str,
     new_mode: str,
     new_sha: str,
+    *,
     token_pat: re.Pattern[str] | None,
     findings: list[str],
     blobs: list[tuple[str, str]],
@@ -314,8 +316,8 @@ def _scan_staged_files(runner: Runner, root: Path, token_pat: re.Pattern[str] | 
         fields = meta[1:].split() if meta.startswith(":") else []
         if not rel or len(fields) != 5 or fields[4] not in {"A", "M", "T"}:
             return [_git_error("diff --cached", "unexpected raw diff output")]
-        _collect_staged_entry(rel, fields[1], fields[3], token_pat, findings, blobs)
-    findings.extend(_scan_staged_blobs(runner, root, blobs, token_pat))
+        _collect_staged_entry(rel, fields[1], fields[3], token_pat=token_pat, findings=findings, blobs=blobs)
+    findings.extend(scan_staged_blobs(runner, root, blobs, token_pat))
     return findings
 
 

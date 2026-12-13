@@ -124,6 +124,7 @@ def login_workspace(
     dry_run: bool = False,
     grants: Sequence[str] = (),
 ) -> None:
+    """Authenticate Google Workspace OAuth with configured and optional one-off scopes."""
     configured = state.config.auth.workspace.scopes
     extra = one_off_scopes(
         grants,
@@ -181,6 +182,7 @@ def login_github(
     grants: Sequence[str] = (),
     reconcile: bool | None = None,
 ) -> None:
+    """Authenticate GitHub CLI and reconcile its configured OAuth scopes."""
     reconcile_scopes = not grants if reconcile is None else reconcile
     extra = [] if reconcile_scopes else one_off_scopes(grants, GITHUB_SCOPES, forbidden=GITHUB_FORBIDDEN_SCOPES)
     args = ["gh", "auth", "login", "--hostname", GITHUB_HOST, "--scopes", ",".join([*GITHUB_SCOPES, *extra])]
@@ -214,6 +216,7 @@ def login_github(
 
 
 def login_gcp(state: State, *, force: bool = False, dry_run: bool = False) -> None:
+    """Authenticate both Google Cloud CLI and Application Default Credentials."""
     browser_flag = ["--no-launch-browser"] if is_headless_ssh() else []
     cli, adc = ["gcloud", "auth", "login", *browser_flag], [*adc_cmd("login"), *browser_flag]
     if dry_run:
@@ -237,6 +240,7 @@ def login_gcp(state: State, *, force: bool = False, dry_run: bool = False) -> No
 
 
 def provider_ready(state: State, provider: LoginProvider, *, reconcile: bool = False) -> bool:
+    """Return whether one provider currently satisfies local authentication readiness."""
     if provider == "github":
         return github_ready(github_status(state), reconcile=reconcile)
     if provider == "gcp":
@@ -253,6 +257,7 @@ def check_logins(
     dry_run: bool,
     reconcile: bool = False,
 ) -> None:
+    """Probe provider authentication readiness in parallel and exit 1 if any need login."""
     if force or dry_run:
         raise UsageError("--check cannot be combined with --force or --dry-run")
 
@@ -273,6 +278,7 @@ def check_logins(
 
 
 def login_machine(state: State, *, force: bool, dry_run: bool, check: bool) -> None:
+    """Authenticate or check every provider configured for this workstation."""
     providers = [p for p in LOGIN_ORDER if p in state.config.auth.login]
     if check:
         check_logins(state, providers, "dot login", force=force, dry_run=dry_run, reconcile=True)

@@ -141,6 +141,7 @@ def parse(text: str, upstream: str) -> dict[str, Any]:
 
 
 def render(path: Path) -> str:
+    """Read a plain source file or render a `.tmpl` file through `chezmoi execute-template`."""
     text = path.read_text(encoding="utf-8")
     if path.suffix != ".tmpl":
         return text
@@ -152,6 +153,7 @@ def render(path: Path) -> str:
 
 
 def dig(config: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    """Traverse a nested mapping by key tuple, returning None if any segment is missing."""
     return functools.reduce(lambda cur, k: cur.get(k) if isinstance(cur, dict) else None, keys, config)
 
 

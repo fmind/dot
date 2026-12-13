@@ -6,6 +6,7 @@ from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from typing import override
 
 import pytest
 
@@ -172,6 +173,7 @@ def test_fetch_disables_askpass_prompts(tmp_path: Path, monkeypatch: pytest.Monk
             self.send_header("WWW-Authenticate", 'Basic realm="test"')
             self.end_headers()
 
+        @override
         def log_message(self, format: str, *args: object) -> None:
             del format, args
 

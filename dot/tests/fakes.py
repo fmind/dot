@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, override
 
 from fmind_dot.config import Config
 from fmind_dot.errors import DotError
@@ -57,6 +57,7 @@ class CliRunner:
 class TerminalIO(io.StringIO):
     """StringIO that reports itself as a terminal."""
 
+    @override
     def isatty(self) -> bool:
         return True
 
@@ -79,9 +80,11 @@ class ScriptedRunner(Runner):
         self.interactive_envs: list[Mapping[str, str] | None] = []
         self.timeouts: dict[tuple[str, ...], float | None] = {}
 
+    @override
     def which(self, command: str) -> Path | None:
         return Path("/bin") / command if command in self.installed else None
 
+    @override
     def run(
         self,
         args: Sequence[str],
@@ -106,6 +109,7 @@ class ScriptedRunner(Runner):
             raise DotError(f"command failed ({result.returncode}): {command[0]}")
         return result
 
+    @override
     def interactive(
         self,
         args: Sequence[str],

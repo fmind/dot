@@ -13,6 +13,9 @@ from typing import TYPE_CHECKING, Any
 from fmind_dot.command import COMPLETE_VARIABLE, Handler, Parser, add_json, add_no_color, add_quiet, candidates
 from fmind_dot.errors import DotError, UsageError, flush_stdout_on_error, suppress_broken_pipe_stdout
 from fmind_dot.process import sigterm_as_keyboard_interrupt
+lazy import fmind_dot.reporting as reporting_module
+lazy import fmind_dot.state as state_module
+lazy from fmind_dot import __version__
 
 if TYPE_CHECKING:
     from fmind_dot.state import State
@@ -213,8 +216,6 @@ def build_parser() -> Parser:
         default=os.environ.get("DOT_CONFIG_PATH") or None,
         help="Path to the configuration file [env: DOT_CONFIG_PATH]",
     )
-    from fmind_dot import __version__
-
     root.add_argument(
         "-V", "--version", action="version", version=f"dot version {__version__}", help="Print the version and exit"
     )
@@ -233,10 +234,8 @@ def build_parser() -> Parser:
 
 def app(arguments: Sequence[str] | None = None) -> None:
     """Parse and run one command; usage errors exit 2 through argparse, failures raise."""
-    from fmind_dot.state import State
-
     args = build_parser().parse_args(arguments)
-    state = State(config_argument=args.config, no_color=args.no_color)
+    state = state_module.State(config_argument=args.config, no_color=args.no_color)
     if args.needs_config:
         _ = state.config
     try:
@@ -246,6 +245,7 @@ def app(arguments: Sequence[str] | None = None) -> None:
 
 
 def main() -> None:
+    """Run the dot CLI entry point with Fish completion, signal, and error handling."""
     with sigterm_as_keyboard_interrupt():
         try:
             try:
@@ -266,8 +266,8 @@ def main() -> None:
             raise SystemExit(130) from None
         except (DotError, OSError, ValueError) as error:
             flush_stdout_on_error()
-            from fmind_dot.reporting import style, use_color
-
-            prefix = style("dot:", "fail", enabled=use_color(sys.stderr, no_color="--no-color" in sys.argv[1:]))
+            prefix = reporting_module.style(
+                "dot:", "fail", enabled=reporting_module.use_color(sys.stderr, no_color="--no-color" in sys.argv[1:])
+            )
             sys.stderr.write(f"{prefix} {error}\n")
             raise SystemExit(1) from error

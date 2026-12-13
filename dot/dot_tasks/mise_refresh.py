@@ -132,7 +132,7 @@ def undeclared(root: Path, tools: Sequence[str]) -> str:
     return f"undeclared tools {', '.join(unknown)}: pass [tools] keys from dot_config/mise/config.toml without @VERSION, or declare the tool there first"
 
 
-def _run_lock(cmd: Sequence[str], *, cwd: Path, env: Mapping[str, str], timeout: float = 1800.0) -> None:
+def run_lock(cmd: Sequence[str], *, cwd: Path, env: Mapping[str, str], timeout: float = 1800.0) -> None:
     """Run ``mise lock`` in its own process group so timeout/SIGTERM cleans up child resolvers too."""
     args = list(cmd)
     proc: subprocess.Popen[bytes] | None = None
@@ -168,8 +168,8 @@ def refresh(root: Path, *, bump: bool = False, tools: Sequence[str] = ()) -> Non
         (cfg / "config.toml").write_bytes((source / "config.toml").read_bytes())
         env = _mise_env(cfg, ws)
         cmd = ["mise", "lock", "--global", "--yes", *(["--bump"] if bump or tools else []), *tools]
-        _run_lock(cmd, cwd=ws, env=env, timeout=1800)
-        _run_lock(["mise", "lock", "--global", "--check"], cwd=ws, env=env, timeout=120)
+        run_lock(cmd, cwd=ws, env=env, timeout=1800)
+        run_lock(["mise", "lock", "--global", "--check"], cwd=ws, env=env, timeout=120)
         validate(cfg, check_orphan_graphs=False)
         capture(cfg / "mise.lock", source / "mise.lock")
 

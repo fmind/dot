@@ -26,7 +26,7 @@ COMPLETIONS_PATH = "~/.config/fish/completions"
 # Fish 4.9.3 ships built-in lazy completions for chezmoi, delta, eza, gh, mise, ruff, starship, typst, uv, uvx, zellij;
 # zoxide init fish registers its own completions.
 _PLAIN_COMPLETIONS = ("betterleaks", "copilot", "databricks", "dot", "genie", "lazygit", "trivy", "vhs")
-_COMPLETION_PACKAGES: dict[str, str] = {"ya": "yazi", "yazi": "yazi"}
+COMPLETION_PACKAGES: dict[str, str] = {"ya": "yazi", "yazi": "yazi"}
 _COMPLETION_ENV: dict[str, str] = {"hf": "_HF_COMPLETE=fish_source"}
 _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (
     {t: (t, "completions", "fish") for t in ("ast-grep", "doggo", "dprint")}
@@ -42,11 +42,12 @@ _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (
     }
 )
 COMPLETION_TOOLS: frozenset[str] = frozenset(
-    (*_PLAIN_COMPLETIONS, *_COMPLETION_PACKAGES, *_COMPLETION_ENV, *_COMPLETION_COMMANDS)
+    (*_PLAIN_COMPLETIONS, *COMPLETION_PACKAGES, *_COMPLETION_ENV, *_COMPLETION_COMMANDS)
 )
 
 
-def _parse_install_paths(raw: str) -> dict[str, Path]:
+def parse_install_paths(raw: str) -> dict[str, Path]:
+    """Parse `mise ls --current --json` output into active package installation paths."""
     try:
         parsed = json.loads(raw)
     except ValueError:
@@ -87,7 +88,7 @@ def _mise_context(state: State) -> tuple[dict[str, Path], str | None]:
     ls_res, bp_res = run_parallel(
         state.runner, probe, [["mise", "ls", "--current", "--json"], ["mise", "bin-paths"]], 2
     )
-    install_paths = _parse_install_paths(ls_res.stdout) if ls_res is not None and ls_res.returncode == 0 else {}
+    install_paths = parse_install_paths(ls_res.stdout) if ls_res is not None and ls_res.returncode == 0 else {}
     mise_bin_path = parse_mise_bin_paths(bp_res.stdout) if bp_res is not None and bp_res.returncode == 0 else None
     return install_paths, mise_bin_path
 
@@ -114,7 +115,7 @@ def _generate_completion(
         return FISH_COMPLETION
     if not _completion_available(state, tool, mise_bin_path=mise_bin_path):
         raise FileNotFoundError(tool)
-    if package := _COMPLETION_PACKAGES.get(tool):
+    if package := COMPLETION_PACKAGES.get(tool):
         root_path = (install_paths or {}).get(package)
         if root_path is None or not root_path.is_absolute() or not root_path.is_dir():
             raise DotError(f"mise returned an invalid completion package directory for {tool}")
@@ -203,6 +204,7 @@ def _run_completion(state: State, directory: Path) -> list[str]:
 
 
 def run_completion(state: State, *, check_only: bool = False) -> None:
+    """Generate or validate Fish completion scripts across all configured CLI tools."""
     if check_only:
         with tempfile.TemporaryDirectory(prefix="dot-completion-check-") as temp:
             failures = _run_completion(state, Path(temp) / "completions")
@@ -217,6 +219,7 @@ def run_completion(state: State, *, check_only: bool = False) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point for regenerating or checking Fish completion scripts."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, suggest_on_error=True)
     parser.add_argument(
         "--check",

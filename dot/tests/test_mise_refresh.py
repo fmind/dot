@@ -11,6 +11,7 @@ import pytest
 
 from dot_tasks import mise_refresh
 from dot_tasks.mise_locks import bundle
+from fmind_dot import process as process_module
 
 CONFIG = """[settings]
 lockfile_platforms = ["linux-x64", "macos-arm64"]
@@ -87,7 +88,7 @@ def test_refresh_isolates_real_mise_config_and_handles_damaged_inputs(
             checked_mise_config = True
         write_bundle(cfg, b"refreshed graph\n")
 
-    monkeypatch.setattr(mise_refresh, "_run_lock", run)
+    monkeypatch.setattr(mise_refresh, "run_lock", run)
     for old_damage in ("none", "missing", "digest"):
         write_bundle(source)
         graph = source / "locks/example/1.0/uv.lock"
@@ -130,7 +131,7 @@ def test_refresh_passes_bump_and_tool_flags(
         if "--check" not in args:
             write_bundle(Path(env["MISE_CONFIG_DIR"]), b"refreshed\n")
 
-    monkeypatch.setattr(mise_refresh, "_run_lock", run)
+    monkeypatch.setattr(mise_refresh, "run_lock", run)
     mise_refresh.refresh(tmp_path, bump=bump, tools=tools)
     assert commands == [["mise", "lock", "--global", "--yes", *expected], ["mise", "lock", "--global", "--check"]]
 
@@ -163,7 +164,7 @@ def test_refresh_failure_preserves_the_managed_bundle(
         elif failure == "digest":
             (cfg / "locks/example/1.0/uv.lock").write_bytes(b"corrupt\n")
 
-    monkeypatch.setattr(mise_refresh, "_run_lock", run)
+    monkeypatch.setattr(mise_refresh, "run_lock", run)
     with pytest.raises((ValueError, subprocess.CalledProcessError)):
         mise_refresh.refresh(tmp_path)
     assert bundle(source / "mise.lock") == before
@@ -295,7 +296,7 @@ def test_refresh_tool_retires_old_graph_and_resolves_symlinked_tempdir(
         lock.write_text(lock.read_text().replace('"1.0"\nuv', '"2.0"\nuv', 1).replace("example/1.0", "example/2.0"))
 
     monkeypatch.setattr(mise_refresh.tempfile, "TemporaryDirectory", FakeTempDir)
-    monkeypatch.setattr(mise_refresh, "_run_lock", run)
+    monkeypatch.setattr(mise_refresh, "run_lock", run)
     mise_refresh.refresh(tmp_path, tools=["pypi:example"])
 
     lock = (source / "mise.lock").read_text()
@@ -326,7 +327,7 @@ def test_main_rejects_invalid_selections_before_resolving(
     write_bundle(source)
     before = bundle(source / "mise.lock")
     monkeypatch.setattr(
-        mise_refresh, "_run_lock", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("reached mise"))
+        mise_refresh, "run_lock", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("reached mise"))
     )
     monkeypatch.setattr(mise_refresh, "ROOT", tmp_path)
     monkeypatch.setattr(sys, "argv", ["mise_refresh", *arguments])
@@ -350,17 +351,15 @@ def test_refresh_rejects_invalid_selections(tmp_path: Path, *, bump: bool, tools
 def test_run_lock_closes_stdin_raises_nonzero_and_terminates_on_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from fmind_dot import process as process_module
-
-    mise_refresh._run_lock(
+    mise_refresh.run_lock(
         [sys.executable, "-c", "import sys; assert sys.stdin.read() == ''"], cwd=tmp_path, env=dict(os.environ)
     )
     with pytest.raises(subprocess.CalledProcessError) as exc_info:
-        mise_refresh._run_lock([sys.executable, "-c", "raise SystemExit(4)"], cwd=tmp_path, env=dict(os.environ))
+        mise_refresh.run_lock([sys.executable, "-c", "raise SystemExit(4)"], cwd=tmp_path, env=dict(os.environ))
     assert exc_info.value.returncode == 4
 
     monkeypatch.setattr(process_module, "_TERMINATION_GRACE_SECONDS", 0.2)
     with pytest.raises(subprocess.TimeoutExpired):
-        mise_refresh._run_lock(
+        mise_refresh.run_lock(
             [sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path, env=dict(os.environ), timeout=0.15
         )

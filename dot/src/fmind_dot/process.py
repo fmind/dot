@@ -52,6 +52,8 @@ _TOKEN_SEGMENT = re.compile(
 
 @dataclass(frozen=True)
 class CommandResult:
+    """Captured output and exit code from a completed subprocess."""
+
     stdout: str
     stderr: str
     returncode: int
@@ -117,14 +119,19 @@ def _deferred_interrupts() -> Generator[list[bool]]:
     if threading.current_thread() is not threading.main_thread():
         yield interrupted
         return
-    prev = signal.signal(signal.SIGINT, lambda _s, _f: interrupted.__setitem__(0, True))
+
+    def _mark_interrupted(_signum: int, _frame: object) -> None:
+        interrupted[0] = True
+
+    prev = signal.signal(signal.SIGINT, _mark_interrupted)
     try:
         yield interrupted
     finally:
         signal.signal(signal.SIGINT, prev)
 
 
-def _signal(process: subprocess.Popen[Any], signum: signal.Signals, *, group: bool = True) -> None:
+def signal_process(process: subprocess.Popen[Any], signum: signal.Signals, *, group: bool = True) -> None:
+    """Deliver a signal to a child process group (or single process), ignoring gone or EPERM targets."""
     if group:
         try:
             os.killpg(process.pid, signum)
@@ -164,7 +171,7 @@ def terminate_process(process: subprocess.Popen[Any], *, group: bool = True, clo
     deadline = time.monotonic() + _TERMINATION_GRACE_SECONDS
     try:
         if process.returncode is None or group:
-            _signal(process, signal.SIGTERM, group=group)
+            signal_process(process, signal.SIGTERM, group=group)
         if process.returncode is None:
             try:
                 process.wait(timeout=_TERMINATION_GRACE_SECONDS)
@@ -174,7 +181,7 @@ def terminate_process(process: subprocess.Popen[Any], *, group: bool = True, clo
             group_alive = _wait_process_group(process.pid, deadline)
     finally:
         if timed_out or process.returncode is None or (group and group_alive):
-            _signal(process, signal.SIGKILL, group=group)
+            signal_process(process, signal.SIGKILL, group=group)
         if close_streams:
             _close_process_streams(process)
         if process.returncode is None:
@@ -197,13 +204,14 @@ class Runner:
         self._processes: set[subprocess.Popen[Any]] = set()
 
     def cancel(self) -> None:
+        """Mark the runner cancelled and terminate all active child process groups."""
         self._cancelled.set()
         with self._process_done:
             processes = [proc for proc in self._processes if proc.returncode is None]
         alive = processes
         try:
             for proc in processes:
-                _signal(proc, signal.SIGTERM)
+                signal_process(proc, signal.SIGTERM)
             deadline = time.monotonic() + _TERMINATION_GRACE_SECONDS
             with self._process_done:
                 while True:
@@ -216,9 +224,10 @@ class Runner:
             with self._process_done:
                 remaining_alive = [proc for proc in alive if proc in self._processes and proc.returncode is None]
             for proc in remaining_alive:
-                _signal(proc, signal.SIGKILL)
+                signal_process(proc, signal.SIGKILL)
 
     def which(self, command: str) -> Path | None:
+        """Resolve an executable on PATH, or return None if missing."""
         return Path(resolved) if (resolved := shutil.which(command)) else None
 
     def run(
@@ -231,6 +240,7 @@ class Runner:
         timeout: float | None = None,
         check: bool = True,
     ) -> CommandResult:
+        """Run one argv-only subprocess in its own process group with bounded cleanup."""
         if not args:
             raise DotError("cannot run an empty command")
         if self._cancelled.is_set():
@@ -282,6 +292,7 @@ class Runner:
         stderr: IO[str] | None = None,
         env: Mapping[str, str] | None = None,
     ) -> int:
+        """Run an interactive subprocess attached to the caller streams and return its exit code."""
         if not args:
             raise DotError("cannot run an empty command")
         detached = not any(
@@ -319,6 +330,7 @@ class Runner:
 
 
 def run_parallel[T, R](runner: Runner, function: Callable[[T], R], items: Sequence[T], workers: int) -> list[R]:
+    """Execute a callable over items in bounded worker threads, cancelling runner on interrupts."""
     if workers < 1:
         raise ValueError("workers must be at least 1")
     executor = ThreadPoolExecutor(max_workers=min(workers, len(items))) if len(items) > 1 else None

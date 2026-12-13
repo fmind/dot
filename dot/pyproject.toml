@@ -5,7 +5,7 @@
 name = "fmind-dot"
 version = "18.12.1"
 description = "Python-first CLI for fmind's dotfiles and agent workflows"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Médéric HURIER" }]
@@ -21,14 +21,15 @@ Security = "https://github.com/fmind/dot/security/policy"
 
 [dependency-groups]
 dev = [
+  "hypothesis>=6.173.0",
   "pytest-randomly>=5.1.0",
   "pytest-socket>=0.8.1",
   "pytest-timeout>=2.4.0",
   "pytest-xdist>=3.8.0",
   "pytest>=9.2.0",
-  "ruff>=0.17.5",
+  "ruff>=0.17.6",
   "supagents>=2.1.0",
-  "ty>=1.1.0",
+  "ty>=1.3.0",
 ]
 
 [project.scripts]
@@ -47,6 +48,9 @@ preview-features = ["audit-command", "malware-check"]
 [tool.ruff]
 extend = "../ruff.toml"
 
+[tool.ty.terminal]
+output-format = "concise"
+
 [tool.ty.analysis]
 respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]`; reject `# type: ignore`
 return-type-inference = "always" # infer returns on unannotated helpers (e.g. tests where ANN is off)
@@ -56,14 +60,21 @@ blanket-ignore-comment = "error" # require `ty: ignore[<rule>]`
 disjoint-cast = "error" # reject impossible casts between non-overlapping types
 division-by-zero = "error" # reject statically known division by zero
 dynamic-function-decorator-return = "error" # prevent untyped decorators from erasing function signatures
+invalid-legacy-positional-parameter = "error" # catch misused `__param` positional-only conventions
+mismatched-enum-name = "error" # keep Enum names aligned with assigned symbols
+mismatched-namedtuple-name = "error" # keep NamedTuple names aligned with assigned symbols
+mismatched-sentinel-name = "error" # keep PEP 661 sentinel names aligned with assigned symbols
+missing-override-decorator = "error" # require PEP 698 `@override` on subclass overrides
 missing-type-argument = "error" # reject bare generics (e.g. `dict` -> `dict[Unknown, Unknown]`)
 possibly-missing-attribute = "error" # catch attributes only assigned on some branches
+possibly-missing-import = "error" # catch conditional imports that may not bind
 possibly-unresolved-reference = "error" # catch variables bound only on some branches
+unsupported-dynamic-base = "error" # reject untypable dynamic class bases
 
 [tool.pytest]
 # Offline by default: tests reach only loopback and Unix sockets; starter smoke tests opt in.
-# Keep the pytest header visible so pytest-randomly prints --randomly-seed for flake replay.
-addopts = ["-rfEX", "--allow-hosts=127.0.0.1,::1", "--allow-unix-socket"]
+# Short tracebacks keep agent loops token-efficient while header stays visible for --randomly-seed replay.
+addopts = ["-rfEX", "--tb=short", "--allow-hosts=127.0.0.1,::1", "--allow-unix-socket"]
 empty_parameter_set_mark = "fail_at_collect"
 filterwarnings = ["error"]
 markers = [

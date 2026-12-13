@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import IO
+from typing import IO, override
 
 import pytest
 
@@ -42,9 +42,11 @@ class ReleaseRunner(Runner):
         }
         self.interactive_codes: dict[tuple[str, ...], int | BaseException] = {}
 
+    @override
     def which(self, command: str) -> Path | None:
         return Path("/usr/bin") / command if command in self.installed else None
 
+    @override
     def run(
         self,
         args: Sequence[str],
@@ -69,6 +71,7 @@ class ReleaseRunner(Runner):
             raise DotError(f"command failed ({response.returncode}): {args[0]}")
         return response
 
+    @override
     def interactive(
         self,
         args: Sequence[str],

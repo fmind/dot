@@ -34,10 +34,12 @@ def clean(value: object) -> str:
 
 
 def record(value: object) -> Mapping[str, object]:
+    """Return `value` when it is a dict, otherwise an empty mapping."""
     return value if isinstance(value, dict) else {}
 
 
 def number(value: object, maximum: float) -> float | None:
+    """Parse a finite non-boolean number bounded by `[0, maximum]`, or return None."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
@@ -84,12 +86,14 @@ def fit(segments: list[Segment], width: int) -> list[Segment]:
 
 
 def tokens(count: float) -> str:
+    """Format a token count compactly using `k` or `M` suffixes."""
     if count >= 999_500:
         return f"{count / 1_000_000:.1f}".removesuffix(".0") + "M"
     return f"{count / 1000:.0f}k" if count >= 999.5 else f"{count:.0f}"
 
 
 def duration(seconds: float) -> str:
+    """Format a duration in seconds as compact minutes, hours, or days."""
     minutes = math.ceil(seconds / 60)
     if minutes < 60:
         return f"{minutes}m"
@@ -178,6 +182,7 @@ def _detail_segments(payload: Mapping[str, object], tasks: float | None) -> list
 
 
 def render(payload: Mapping[str, object], mode: str, *, color: bool = False) -> str:
+    """Render an agy statusline or terminal title string from hook JSON."""
     vcs = record(payload.get("vcs"))
     branch, dirty = clean(vcs.get("branch")), vcs.get("dirty") is True
     state = "needs input" if payload.get("tool_confirmation_pending") is True else clean(payload.get("agent_state"))
@@ -204,6 +209,7 @@ def render(payload: Mapping[str, object], mode: str, *, color: bool = False) -> 
 
 
 def main() -> None:
+    """Read bounded JSON from stdin and write the requested statusline or title."""
     mode = sys.argv[1] if len(sys.argv) == 2 else ""
     if mode not in {"statusline", "title"}:
         sys.stderr.write("Usage: display.py statusline|title\n")

@@ -154,6 +154,7 @@ def run_release(state: State, *, yes: bool = False) -> str | None:
 
 
 def main() -> int:
+    """CLI entry point for preparing, tagging, and pushing a dot release."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, suggest_on_error=True)
     parser.add_argument("--yes", "-y", action="store_true")
     os.chdir(ROOT)

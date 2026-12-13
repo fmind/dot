@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from fmind_dot.errors import DotError
+from fmind_dot.sync import default_python3, merge_spec
 from repo_helpers import ROOT, chezmoi, native_binary
 
 
@@ -174,8 +176,6 @@ def _merge_repo_spec(
     env: dict[str, str] | None = None,
     os_name: str = "linux",
 ) -> str:
-    from fmind_dot.sync import merge_spec
-
     rendered, status = merge_spec(
         ROOT / "configs" / spec_name,
         content,
@@ -189,8 +189,6 @@ def _merge_repo_spec(
 
 
 def test_all_config_specs_merge_idempotently_and_reject_corrupt_json(harness: HarnessEnv) -> None:
-    from fmind_dot.errors import DotError
-
     spec_paths = sorted((ROOT / "configs").glob("*.json"))
     assert spec_paths
     for spec_path in spec_paths:
@@ -215,9 +213,6 @@ def test_all_config_specs_merge_idempotently_and_reject_corrupt_json(harness: Ha
 
 
 def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> None:
-    from fmind_dot.errors import DotError
-    from fmind_dot.sync import _default_python3
-
     # Antigravity settings: strips permissions.deny, supports JSON-safe cloud override, configures display.py.
     agy_data = json.loads(
         _merge_repo_spec(
@@ -232,7 +227,7 @@ def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> 
     display = str(harness.home / ".gemini/antigravity-cli/display.py")
     assert shlex.split(agy_data["statusLine"]["command"]) == [
         "exec",
-        _default_python3(),
+        default_python3(),
         "-I",
         "-S",
         display,

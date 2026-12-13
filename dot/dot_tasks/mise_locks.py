@@ -58,7 +58,8 @@ def bundle(lock: Path, *, verify: bool = True) -> dict[Path, bytes]:
         raise ValueError(f"Unsupported mise lock format; expected revision {expected}")
     files = {Path(lock.name): content}
     if not isinstance(tools := doc.get("tools"), dict):
-        raise ValueError("mise lock must contain a tools table")
+        # TOML lockfile schema error, not a caller TypeError.
+        raise ValueError("mise lock must contain a tools table")  # noqa: TRY004
     for entries in tools.values():
         if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
             raise ValueError("mise lock tools must contain arrays of version tables")

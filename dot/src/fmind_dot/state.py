@@ -30,6 +30,7 @@ class State:
 
     @property
     def config(self) -> Config:
+        """Lazily load and cache the validated workstation configuration."""
         if self._config is not None:
             return self._config
         with self._lock:

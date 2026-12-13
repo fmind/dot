@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from fmind_dot import privacy, privacy_tokens
 from fmind_dot.cli import app
+from fmind_dot.errors import DotError
 from fmind_dot.privacy import PRIVACY_SCHEMA
-from tests.fakes import CliRunner
+from fmind_dot.process import CommandResult
+from tests.fakes import CliRunner, ScriptedRunner
 
 _IDENT_ENV_VARS = ("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME")
 
@@ -160,8 +164,6 @@ def test_privacy_cli_honors_config_flag_and_fails_closed_when_missing(
 def test_privacy_git_subdir_nested_git_errors_and_unreadable_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import os
-
     home = _clean_home(tmp_path, monkeypatch)
     (home / ".config/git").mkdir(parents=True)
     bad_gitconfig_email = "@".join(("owner", "employer-priv.net"))
@@ -364,11 +366,6 @@ def test_privacy_staged_scans_index_blobs_and_rejects_non_git(tmp_path: Path, mo
 
 
 def test_scan_staged_blobs_fail_closed_and_size_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from fmind_dot import privacy
-    from fmind_dot.errors import DotError
-    from fmind_dot.process import CommandResult
-    from tests.fakes import ScriptedRunner
-
     # Missing, malformed, non-zero exit, DotError, and oversized blobs all fail closed cleanly.
     sha = "1" * 40
     for meta_out, expected in (
@@ -377,19 +374,19 @@ def test_scan_staged_blobs_fail_closed_and_size_limit(tmp_path: Path, monkeypatc
         ("", "unexpected output line count"),
     ):
         runner = ScriptedRunner({"git"}, run=lambda *_a, out=meta_out: CommandResult(out, "", 0))
-        assert any(expected in f for f in privacy._scan_staged_blobs(runner, tmp_path, [("a.txt", sha)], None))
+        assert any(expected in f for f in privacy.scan_staged_blobs(runner, tmp_path, [("a.txt", sha)], None))
 
     err_runner = ScriptedRunner({"git"}, run=lambda *_a: CommandResult("", "fatal: bad object\n", 128))
     assert any(
-        "fatal: bad object" in f for f in privacy._scan_staged_blobs(err_runner, tmp_path, [("a.txt", sha)], None)
+        "fatal: bad object" in f for f in privacy.scan_staged_blobs(err_runner, tmp_path, [("a.txt", sha)], None)
     )
 
     raise_runner = ScriptedRunner({"git"}, run=lambda *_a: (_ for _ in ()).throw(DotError("boom")))
-    assert any("DotError" in f for f in privacy._scan_staged_blobs(raise_runner, tmp_path, [("a.txt", sha)], None))
+    assert any("DotError" in f for f in privacy.scan_staged_blobs(raise_runner, tmp_path, [("a.txt", sha)], None))
 
     monkeypatch.setattr(privacy, "_MAX_TEXT_BLOB_BYTES", 32)
     over_runner = ScriptedRunner({"git"}, run=lambda *_a: CommandResult(f"{sha} blob 40\n", "", 0))
-    assert privacy._scan_staged_blobs(over_runner, tmp_path, [("huge.txt", sha)], None) == [
+    assert privacy.scan_staged_blobs(over_runner, tmp_path, [("huge.txt", sha)], None) == [
         "huge.txt: staged text blob exceeds size limit"
     ]
 
@@ -406,18 +403,12 @@ def test_scan_staged_blobs_fail_closed_and_size_limit(tmp_path: Path, monkeypatc
     ],
 )
 def test_email_pattern_delimiters(template: str, expected: str | None) -> None:
-    from fmind_dot import privacy_tokens
-
     dom = ".".join(("corp", "io"))
     m = privacy_tokens.EMAIL_PATTERN.search(template.format(f"alice@{dom}"))
     assert (m.group(1) if m else None) == (f"{expected}@{dom}" if expected else None)
 
 
 def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import os
-
-    from fmind_dot import privacy, privacy_tokens
-
     repo, home = tmp_path / "repo", tmp_path / "home"
     repo.mkdir()
     (home / ".config/git").mkdir(parents=True)
@@ -541,8 +532,6 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
 def test_privacy_invalid_configs_and_ssh_comments(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: bytes
 ) -> None:
-    from fmind_dot import privacy
-
     repo, home = tmp_path / "repo", tmp_path / "home"
     repo.mkdir()
     (home / ".config/git").mkdir(parents=True)
@@ -582,10 +571,6 @@ def test_privacy_invalid_configs_and_ssh_comments(
 def test_privacy_catches_home_user_fqdn_nested_dirs_commit_messages_and_pending_ident(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import os
-
-    from fmind_dot import privacy, privacy_tokens
-
     home = tmp_path / "alice-partner"
     (home / ".config").mkdir(parents=True)
     (home / ".config/dot.yaml").write_text(

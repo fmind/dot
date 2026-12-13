@@ -14,6 +14,7 @@ from typing import Never
 
 from fmind_dot.errors import suppress_broken_pipe_stdout
 from fmind_dot.private_files import write_atomic_file
+lazy from fmind_dot import __version__
 
 _NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 _MAX_SECRET_BYTES = 65_536
@@ -201,8 +202,6 @@ def main(
             "with-secret INOREADER_APP_KEY -- <command>\n"
         )
     if args and args[0] in {"-V", "--version"}:
-        from fmind_dot import __version__
-
         _write_stdout(f"with-secret version {__version__}\n")
     if args and args[0] == "--check":
         names = args[1:]

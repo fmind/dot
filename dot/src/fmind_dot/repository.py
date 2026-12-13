@@ -30,6 +30,8 @@ _OPS = (
 
 @dataclass(frozen=True)
 class RepoResult:
+    """Outcome of fast-forward pulling one Git repository."""
+
     path: Path
     branch: str = ""
     commits: int = 0
@@ -42,6 +44,8 @@ class RepoResult:
 
 @dataclass(frozen=True)
 class RepositoryStatus:
+    """Snapshot of branch, upstream, cleanliness, and in-progress operations for one repository."""
+
     name: str
     parent: str
     branch: str = ""
@@ -55,6 +59,7 @@ class RepositoryStatus:
 
     @property
     def needs_attention(self) -> bool:
+        """Return True when the repository has errors, local changes, or upstream drift."""
         return bool(self.error or self.dirty or not self.upstream or self.ahead or self.behind or self.operation)
 
 
@@ -85,6 +90,7 @@ def _fetch(state: State, path: Path, deadline: float) -> None:
 
 
 def git_root(state: State, cwd: Path | None = None) -> Path:
+    """Resolve the top-level Git work tree root for `cwd`, raising if outside a repository."""
     require_tools(state, [["git"]])
     location = str(cwd) if cwd is not None else "current directory"
     try:
@@ -308,6 +314,7 @@ def _repository_status(state: State, path: Path, *, fetch: bool = False) -> Repo
 
 
 def gather_status(state: State, paths: Sequence[Path] = (), *, fetch: bool = False) -> list[RepositoryStatus]:
+    """Inspect status across configured or explicit repositories in parallel."""
     require_tools(state, [["git"]])
     return run_parallel(
         state.runner,
@@ -359,6 +366,7 @@ def run_status(
     needs_attention: bool = False,
     fetch: bool = False,
 ) -> list[RepositoryStatus]:
+    """Gather and render repository status as a table or JSON document."""
     progress = (
         status_line(state.stderr, "Fetching repositories...", no_color=state.no_color)
         if fetch and not as_json

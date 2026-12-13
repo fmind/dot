@@ -101,6 +101,7 @@ def _resolve_root(path: Path) -> Path:
 
 
 def context_report(project: Path, *, global_root: Path | None = None, source: Path | None = None) -> dict[str, Any]:
+    """Compute discovery token budgets and duplicate names across global and project scopes."""
     if not (project := _resolve_root(project)).is_dir():
         raise DotError(f"project directory does not exist: {project}")
     if source is not None:

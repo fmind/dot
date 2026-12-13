@@ -27,6 +27,7 @@ _MD_REF_DEF_RE = re.compile(r"^\s{0,3}\[([^\]\n]+)\]:\s*(?:<([^>\n]+)>|([^\s]+))
 
 
 def relative_posix(root: Path, path: Path) -> str:
+    """Return `path` relative to `root` as a POSIX string, falling back to `str(path)`."""
     try:
         return path.relative_to(root).as_posix()
     except ValueError:
@@ -41,6 +42,7 @@ def _is_unsafe_char(ch: str) -> bool:
 
 
 def read_utf8(path: Path, rel: str, verb: str = "cannot read") -> tuple[str | None, list[str]]:
+    """Read a UTF-8 file and flag unsafe control or bidirectional Unicode characters."""
     try:
         text = path.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError) as error:
@@ -145,6 +147,7 @@ def _script_bytecode_findings(rel: str, path: Path, text: str) -> list[str]:
 
 
 def supagent_names(root: Path) -> set[str] | None:
+    """Collect defined `fmind-review-*` supagent stems in a checkout, or None if absent."""
     found: set[str] = set()
     has_dir = False
     for rel in ("dot_agents/supagents", ".agents/supagents"):
@@ -155,6 +158,7 @@ def supagent_names(root: Path) -> set[str] | None:
 
 
 def supagent_ref_findings(rel: str, text: str, valid_supagents: set[str] | None) -> list[str]:
+    """Report any `fmind-review-*` references not present in the repository catalog."""
     if valid_supagents is None:
         return []
     unknown = sorted({m.group(0) for m in _SUPAGENT_REF.finditer(text) if m.group(0) not in valid_supagents})
@@ -224,6 +228,7 @@ def resource_findings(
     guide_paths: set[Path],
     valid_supagents: set[str] | None = None,
 ) -> list[str]:
+    """Audit all resource files under a skill package for reachability, permissions, and hygiene."""
     directory, rel_skill = skill.parent, relative_posix(root, skill)
     texts, resources, findings = {skill: skill_body}, set(), []
     for path in sorted(directory.rglob("*")):

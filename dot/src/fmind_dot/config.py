@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+lazy import yaml
+
 from fmind_dot.policy import (
     GCP_ADC_SCOPES,
     GITHUB_FORBIDDEN_SCOPES,
@@ -166,10 +168,13 @@ def _expect_choice[T: str](raw: object, path: tuple[object, ...], choices: tuple
 
 @dataclass
 class PullConfig:
+    """Repository pull workspace settings."""
+
     directories: list[str] = field(default_factory=lambda: ["~/fmind"])
 
     @classmethod
     def from_raw(cls, raw: object, path: tuple[object, ...]) -> PullConfig:
+        """Validate and build PullConfig from a decoded YAML mapping."""
         data = _expect_mapping(raw, frozenset({"directories"}), path)
         if "directories" not in data:
             return cls()
@@ -183,11 +188,14 @@ class PullConfig:
 
 @dataclass
 class TrustConfig:
+    """Trusted GitHub owners and Antigravity Remote Control project patterns."""
+
     github_owners: list[str] = field(default_factory=lambda: ["fmind"])
     agy_projects: list[str] = field(default_factory=lambda: ["~/.local/share/chezmoi"])
 
     @classmethod
     def from_raw(cls, raw: object, path: tuple[object, ...]) -> TrustConfig:
+        """Validate and build TrustConfig from a decoded YAML mapping."""
         data = _expect_mapping(raw, frozenset({"github_owners", "agy_projects"}), path)
         kwargs: dict[str, Any] = {}
         if "github_owners" in data:
@@ -207,6 +215,8 @@ class TrustConfig:
 
 @dataclass
 class WorkspaceConfig:
+    """Google Workspace OAuth extra-scope settings."""
+
     extra_scopes: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -228,6 +238,7 @@ class WorkspaceConfig:
 
     @classmethod
     def from_raw(cls, raw: object, path: tuple[object, ...]) -> WorkspaceConfig:
+        """Validate and build WorkspaceConfig from a decoded YAML mapping."""
         data = _expect_mapping(raw, frozenset({"extra_scopes"}), path)
         extra_scopes: list[str] = []
         if "extra_scopes" in data:
@@ -240,16 +251,20 @@ class WorkspaceConfig:
 
     @property
     def scopes(self) -> list[str]:
+        """Return deduplicated default plus configured Google Workspace OAuth scopes."""
         return list(dict.fromkeys([*WORKSPACE_SCOPES, *(expand_google_scope(s) for s in self.extra_scopes)]))
 
 
 @dataclass
 class AuthConfig:
+    """Workstation authentication providers and Workspace OAuth settings."""
+
     login: list[LoginProvider] = field(default_factory=lambda: ["github", "gcp", "workspace"])
     workspace: WorkspaceConfig = field(default_factory=WorkspaceConfig)
 
     @classmethod
     def from_raw(cls, raw: object, path: tuple[object, ...]) -> AuthConfig:
+        """Validate and build AuthConfig from a decoded YAML mapping."""
         data = _expect_mapping(raw, frozenset({"login", "workspace"}), path)
         kwargs: dict[str, Any] = {}
         if "login" in data:
@@ -266,10 +281,13 @@ class AuthConfig:
 
 @dataclass
 class PrivacyConfig:
+    """Allowlisted workstation tokens exempted from privacy checks."""
+
     allowed_tokens: list[str] = field(default_factory=list)
 
     @classmethod
     def from_raw(cls, raw: object, path: tuple[object, ...]) -> PrivacyConfig:
+        """Validate and build PrivacyConfig from a decoded YAML mapping."""
         data = _expect_mapping(raw, frozenset({"allowed_tokens"}), path)
         if "allowed_tokens" not in data:
             return cls()
@@ -279,6 +297,8 @@ class PrivacyConfig:
 
 @dataclass
 class Config:
+    """Top-level validated dot.yaml configuration."""
+
     schema_version: int = 3
     auth: AuthConfig = field(default_factory=AuthConfig)
     pull: PullConfig = field(default_factory=PullConfig)
@@ -287,6 +307,7 @@ class Config:
 
     @classmethod
     def from_raw(cls, raw: object) -> Config:
+        """Validate and build Config from a decoded YAML mapping."""
         data = _expect_mapping(raw, frozenset({"schema_version", "auth", "pull", "trust", "privacy"}), ())
         kwargs: dict[str, Any] = {}
         if "schema_version" in data:
@@ -306,6 +327,7 @@ class Config:
 
 
 def expand_path(value: str | Path, *, home: Path | None = None) -> Path:
+    """Expand a leading `~` against `home` (or the current user's home directory)."""
     text = os.fspath(value)
     if text == "~":
         return home or Path.home()
@@ -320,17 +342,20 @@ def env_path(name: str, default: Path) -> Path:
 
 
 def config_file_path(path: str | Path | None) -> tuple[Path, bool]:
+    """Return the resolved dot.yaml path and whether it came from the implicit default."""
     if path is None or os.fspath(path) == "":
         return Path.home() / ".config/dot.yaml", True
     return expand_path(path), False
 
 
 def yaml_error_location(error: BaseException) -> str:
+    """Format a PyYAML problem mark as `line N, column M`, or empty if unavailable."""
     mark = getattr(error, "problem_mark", None)
     return f"line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
 
 
 def load_config(path: str | Path | None = None) -> Config:
+    """Read, parse, and validate dot.yaml, returning defaults if the implicit file is absent."""
     resolved, implicit = config_file_path(path)
     try:
         raw_text = resolved.read_text(encoding="utf-8")
@@ -340,8 +365,6 @@ def load_config(path: str | Path | None = None) -> Config:
         raise FileNotFoundError(f"failed to read config file at {resolved}") from error
     except (OSError, UnicodeError) as error:
         raise ValueError(f"failed to read config file at {resolved}: {error}") from error
-    import yaml
-
     try:
         documents = list(yaml.safe_load_all(raw_text))
     except (yaml.YAMLError, RecursionError) as error:
@@ -353,5 +376,6 @@ def load_config(path: str | Path | None = None) -> Config:
         raise ValueError(f"config file at {resolved} must contain exactly one YAML document")
     overlay = documents[0] if documents and documents[0] is not None else {}
     if not isinstance(overlay, dict):
-        raise ValueError(f"config file at {resolved} must contain a YAML mapping")
+        # YAML document schema error (not caller TypeError); CLI boundary catches ValueError.
+        raise ValueError(f"config file at {resolved} must contain a YAML mapping")  # noqa: TRY004
     return Config.from_raw(overlay) if overlay else Config()

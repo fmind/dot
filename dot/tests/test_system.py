@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from fmind_dot import auth as auth_module
+from fmind_dot import auth_probes as auth_probes_module
 from fmind_dot import system as system_module
 from fmind_dot.cli import app
 from fmind_dot.config import AuthConfig, Config
@@ -26,7 +27,7 @@ def _setup_healthy_agents(tmp_path: Path) -> Path:
     (shared / "s").mkdir(parents=True, exist_ok=True)
     (shared / "s/SKILL.md").write_text("---\nname: s\ndescription: s\nlicense: MIT\n---\n", encoding="utf-8")
     (tmp_path / ".agents/AGENTS.md").write_text("# P\n", encoding="utf-8")
-    for persona_path, skills_path in system_module._AGENT_HOSTS.values():
+    for persona_path, skills_path in system_module.AGENT_HOSTS.values():
         pp = system_module.expand_path(persona_path)
         pp.parent.mkdir(parents=True, exist_ok=True)
         if not pp.exists() and not pp.is_symlink():
@@ -36,7 +37,7 @@ def _setup_healthy_agents(tmp_path: Path) -> Path:
             sp.parent.mkdir(parents=True, exist_ok=True)
             if not sp.exists() and not sp.is_symlink():
                 sp.symlink_to(shared)
-    for rev_dir, rev_glob in system_module._AGENT_REVIEWERS.values():
+    for rev_dir, rev_glob in system_module.AGENT_REVIEWERS.values():
         rd = system_module.expand_path(rev_dir)
         rd.mkdir(parents=True, exist_ok=True)
         (rd / rev_glob.replace("*", "code")).write_text("---\nname: fmind-review-code\n---\n", encoding="utf-8")
@@ -96,11 +97,11 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
     assert sec["install"][0]["condition"] == "stale"
 
     (src / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
-    assert system_module._install_results(st)[0].status == "pass"
+    assert system_module.install_results(st)[0].status == "pass"
 
     # Unversioned source edit is caught even when project.version still matches.
     (src / "src/fmind_dot/__init__.py").write_text('__version__ = "1.0.0"\n# local edit\n', encoding="utf-8")
-    unversioned = system_module._install_results(st)[0]
+    unversioned = system_module.install_results(st)[0]
     assert unversioned.status == "fail"
     assert unversioned.condition == "stale"
     assert "mise run deploy" in unversioned.details
@@ -109,33 +110,33 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
     secret_file = tmp_path / "sec"
     secret_file.write_text("k", encoding="utf-8")
     secret_file.chmod(0o644)
-    assert system_module._inspect_secret(str(secret_file), fix=False).status == "fail"
+    assert system_module.inspect_secret(str(secret_file), fix=False).status == "fail"
     secret_file.chmod(0o600)
-    assert system_module._inspect_secret(str(secret_file), fix=False).status == "pass"
+    assert system_module.inspect_secret(str(secret_file), fix=False).status == "pass"
     with monkeypatch.context() as mp:
         mp.setattr(os, "getuid", lambda: 99999)
-        assert "not owned" in system_module._inspect_secret(str(secret_file), fix=False).details
+        assert "not owned" in system_module.inspect_secret(str(secret_file), fix=False).details
     with monkeypatch.context() as mp:
         mp.setattr(Path, "lstat", lambda _self: (_ for _ in ()).throw(PermissionError("denied")))
-        assert "unable to inspect" in system_module._inspect_secret(str(secret_file), fix=False).details
+        assert "unable to inspect" in system_module.inspect_secret(str(secret_file), fix=False).details
     secret_file.chmod(0o644)
     with monkeypatch.context() as mp:
         mp.setattr(os, "fchmod", lambda *_a: (_ for _ in ()).throw(PermissionError("ro")))
-        assert "repair failed" in system_module._inspect_secret(str(secret_file), fix=True).details
+        assert "repair failed" in system_module.inspect_secret(str(secret_file), fix=True).details
     fchmod_calls: list[int] = []
     with monkeypatch.context() as mp:
         mp.setattr(os, "fstat", lambda _fd: SimpleNamespace(st_mode=0o040755, st_uid=os.getuid()))
         mp.setattr(os, "fchmod", lambda fd, _m: fchmod_calls.append(fd))
-        assert "not a regular file" in system_module._inspect_secret(str(secret_file), fix=True).details
+        assert "not a regular file" in system_module.inspect_secret(str(secret_file), fix=True).details
         assert fchmod_calls == []
     with monkeypatch.context() as mp:
         mp.setattr(os, "fstat", lambda _fd: SimpleNamespace(st_mode=0o100644, st_uid=99999))
         mp.setattr(os, "fchmod", lambda fd, _m: fchmod_calls.append(fd))
-        assert "not owned" in system_module._inspect_secret(str(secret_file), fix=True).details
+        assert "not owned" in system_module.inspect_secret(str(secret_file), fix=True).details
         assert fchmod_calls == []
     if os.geteuid() != 0:
         secret_file.chmod(0o244)
-        repaired = system_module._inspect_secret(str(secret_file), fix=True)
+        repaired = system_module.inspect_secret(str(secret_file), fix=True)
         assert repaired.status == "pass"
         assert secret_file.stat().st_mode & 0o777 == 0o600
 
@@ -145,26 +146,26 @@ def test_secrets_tools_docker_and_install_checks(tmp_path: Path, monkeypatch: py
         run=lambda cmd, *_a: (_ for _ in ()).throw(CommandTimeoutError("t") if cmd[0] == "docker" else OSError("io")),
     )
     st_err = make_state(err_runner)
-    assert system_module._probe(st_err, ["gh"]) == "failed"
-    assert system_module._docker_results(st_err)[0].status == "fail"
+    assert system_module.probe(st_err, ["gh"]) == "failed"
+    assert system_module.docker_results(st_err)[0].status == "fail"
 
     # _install_results branches
     st_chez_bad = make_state(ScriptedRunner({"chezmoi"}, run=lambda *_a: CommandResult("", "err", 1)))
-    assert system_module._install_results(st_chez_bad)[0].status == "warn"
+    assert system_module.install_results(st_chez_bad)[0].status == "warn"
     non_dot = tmp_path / "non_dot"
     non_dot.mkdir()
     st_nondot = make_state(ScriptedRunner({"chezmoi"}, run=lambda *_a: CommandResult(str(non_dot), "", 0)))
-    assert system_module._install_results(st_nondot)[0].status == "skip"
+    assert system_module.install_results(st_nondot)[0].status == "skip"
     src_dot = tmp_path / "src_dot"
     (src_dot / "dot/src/fmind_dot").mkdir(parents=True)
     (src_dot / "dot/pyproject.toml").write_text("[bad toml", encoding="utf-8")
     st_srcdot = make_state(ScriptedRunner({"chezmoi"}, run=lambda *_a: CommandResult(str(src_dot), "", 0)))
     with monkeypatch.context() as mp:
         mp.setattr(system_module, "PACKAGE_DIRECTORY", src_dot / "dot/src/fmind_dot")
-        assert "source checkout" in system_module._install_results(st_srcdot)[0].details
+        assert "source checkout" in system_module.install_results(st_srcdot)[0].details
     with monkeypatch.context() as mp:
         mp.setattr(system_module, "PACKAGE_DIRECTORY", tmp_path / "site/fmind_dot")
-        assert system_module._install_results(st_srcdot)[0].status == "fail"
+        assert system_module.install_results(st_srcdot)[0].status == "fail"
 
 
 def test_available_memory_bytes_and_headroom_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -224,7 +225,7 @@ def test_doctor_agents_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert {a["name"] for a in sec["agents"]} == {"agy", "copilot", "pi"}
     assert all(a["status"] == "pass" for a in sec["agents"])
 
-    copilot_persona = system_module.expand_path(system_module._AGENT_HOSTS["copilot"][0])
+    copilot_persona = system_module.expand_path(system_module.AGENT_HOSTS["copilot"][0])
     copilot_persona.unlink()
     broken_agents = {a["name"]: a for a in doctor_sections(run_doctor(st, fix=False))["agents"]}
     assert broken_agents["copilot"]["status"] == "fail"
@@ -232,7 +233,7 @@ def test_doctor_agents_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert broken_agents["agy"]["status"] == "pass"
     copilot_persona.symlink_to(tmp_path / ".agents/AGENTS.md")
 
-    copilot_rev = system_module.expand_path(system_module._AGENT_REVIEWERS["copilot"][0])
+    copilot_rev = system_module.expand_path(system_module.AGENT_REVIEWERS["copilot"][0])
     sample_rev = copilot_rev / "fmind-review-code.agent.md"
     sample_rev.unlink()
     missing_rev = {a["name"]: a for a in doctor_sections(run_doctor(st, fix=False))["agents"]}
@@ -243,8 +244,6 @@ def test_doctor_agents_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
 
 def test_doctor_deep_auth_checks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from fmind_dot import auth_probes as auth_probes_module
-
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(system_module, "DOCTOR_TOOLS", ("git",))
     monkeypatch.setattr(system_module, "DOCTOR_SECRETS", ())
@@ -305,7 +304,7 @@ def test_doctor_deep_auth_checks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         ScriptedRunner({"gh"}, run=lambda *_a: CommandResult(lingering_payload, "", 0)),
         Config(auth=AuthConfig(login=["github"])),
     )
-    assert next(r for r in system_module._auth_results(st_lingering) if r.name == "gh").status == "fail"
+    assert next(r for r in system_module.auth_results(st_lingering) if r.name == "gh").status == "fail"
 
     # doctor --deep checks Workspace OAuth token and scope readiness.
     cfg_ws = Config(auth=AuthConfig(login=["workspace"]))
@@ -313,7 +312,7 @@ def test_doctor_deep_auth_checks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ws_bad = json.dumps({"token_valid": False, "scopes": []})
     for payload, expected in ((ws_ok, "pass"), (ws_bad, "fail")):
         st_ws = make_state(ScriptedRunner({"gws"}, run=lambda *_a, p=payload: CommandResult(p, "", 0)), cfg_ws)
-        assert next(r for r in system_module._auth_results(st_ws) if r.name == "gws").status == expected
+        assert next(r for r in system_module.auth_results(st_ws) if r.name == "gws").status == expected
 
     cfg_all = Config(auth=AuthConfig(login=["github", "gcp", "workspace"]))
     st_auth_fail = make_state(
@@ -322,16 +321,16 @@ def test_doctor_deep_auth_checks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(auth_probes_module, "github_ready", lambda *_a, **_kw: False)
     monkeypatch.setattr(auth_probes_module, "gcloud_ready", lambda *_a, **_kw: (_ for _ in ()).throw(DotError("boom")))
     monkeypatch.setattr(auth_probes_module, "adc_ready", lambda *_a, **_kw: True)
-    auth_map = {r.name: r.status for r in system_module._auth_results(st_auth_fail)}
+    auth_map = {r.name: r.status for r in system_module.auth_results(st_auth_fail)}
     assert auth_map == {"gh": "fail", "gcloud": "fail", "gcloud-adc": "pass", "gws": "skip"}
 
     monkeypatch.setattr(auth_probes_module, "github_ready", lambda *_a, **_kw: True)
     monkeypatch.setattr(auth_probes_module, "github_token_plaintext", lambda _e: False)
-    assert next(r for r in system_module._auth_results(st_auth_fail) if r.name == "gh").status == "pass"
+    assert next(r for r in system_module.auth_results(st_auth_fail) if r.name == "gh").status == "pass"
 
     monkeypatch.setattr(auth_probes_module, "github_token_plaintext", lambda _e: True)
     monkeypatch.setattr(auth_probes_module, "github_plaintext_headless_ok", lambda _e: True)
-    gh_headless = next(r for r in system_module._auth_results(st_auth_fail) if r.name == "gh")
+    gh_headless = next(r for r in system_module.auth_results(st_auth_fail) if r.name == "gh")
     assert gh_headless.status == "pass"
     assert "headless" in gh_headless.details
 
@@ -422,11 +421,11 @@ def test_doctor_quiet_reports_warn_and_deep_tool_probes(tmp_path: Path, monkeypa
         return CommandResult("", "boom detail\n", 2)
 
     st = make_state(ScriptedRunner({"agy", "broken"}, run=probe_run))
-    fast = {item.name: item for item in system_module._tool_results(st, deep=False)}
+    fast = {item.name: item for item in system_module.tool_results(st, deep=False)}
     assert fast["agy"].status == "pass"
     assert fast["broken"].status == "pass"
 
-    deep = {item.name: item for item in system_module._tool_results(st, deep=True)}
+    deep = {item.name: item for item in system_module.tool_results(st, deep=True)}
     assert deep["agy"].status == "pass"
     assert deep["broken"].status == "fail"
     assert "exit 2: boom detail" in deep["broken"].details
@@ -463,13 +462,13 @@ def test_doctor_chezmoi_config_drift(tmp_path: Path, monkeypatch: pytest.MonkeyP
         return CommandResult("", "", 1)
 
     st = make_state(ScriptedRunner({"chezmoi", "git"}, run=run_cmd))
-    by_name = {r.name: r for r in system_module._install_results(st)}
+    by_name = {r.name: r for r in system_module.install_results(st)}
     assert by_name["chezmoi-config"].status == "warn"
     assert by_name["chezmoi-config"].condition == "stale"
     assert "chezmoi init" in by_name["chezmoi-config"].details
 
     git_ts["value"] = "1699999900\n"
-    by_name = {r.name: r for r in system_module._install_results(st)}
+    by_name = {r.name: r for r in system_module.install_results(st)}
     assert by_name["chezmoi-config"].status == "pass"
 
 
@@ -522,7 +521,7 @@ def test_doctor_audits_and_repairs_gws_and_dot_secrets_stores(tmp_path: Path, mo
     custom_creds.chmod(0o644)
     monkeypatch.setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", str(custom_gws))
 
-    before = {r.name: r for r in system_module._secret_results(fix=False)}
+    before = {r.name: r for r in system_module.secret_results(fix=False)}
     assert before["~/.config/gws"].status == "fail"
     assert before["~/.config/gws-client"].status == "pass"
     assert before["~/.config/dot/secrets"].status == "fail"
@@ -530,7 +529,7 @@ def test_doctor_audits_and_repairs_gws_and_dot_secrets_stores(tmp_path: Path, mo
     assert before["~/custom-sonar-tokens.json"].status == "fail"
     assert before["~/custom-gws"].status == "fail"
 
-    repaired = {r.name: r for r in system_module._secret_results(fix=True)}
+    repaired = {r.name: r for r in system_module.secret_results(fix=True)}
     assert repaired["~/.config/gws"].status == "pass"
     assert repaired["~/.config/dot/secrets"].status == "pass"
     assert repaired["~/.sonar/sonarqube-cli"].status == "pass"
@@ -553,7 +552,7 @@ def test_doctor_audits_and_repairs_gws_and_dot_secrets_stores(tmp_path: Path, mo
     unreadable_dir.mkdir(mode=0o000)
     unreadable_dir.chmod(0o000)
     try:
-        locked_check = {r.name: r for r in system_module._secret_results(fix=False)}
+        locked_check = {r.name: r for r in system_module.secret_results(fix=False)}
         assert locked_check["~/.config/gws-locked"].status == "fail"
         assert locked_check["~/.config/gws-locked"].details == "unable to inspect directory"
     finally:

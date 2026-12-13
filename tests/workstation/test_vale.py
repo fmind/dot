@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import configparser
 import json
 import os
 import subprocess
@@ -196,8 +197,6 @@ def test_repo_vale_config_enforces_rules_and_honors_repo_skips(tmp_path: Path) -
 
 
 def test_repo_and_workstation_vale_configs_share_core_rules() -> None:
-    import configparser
-
     def _parse(path: Path) -> configparser.ConfigParser:
         parser = configparser.ConfigParser(interpolation=None)
         parser.optionxform = str  # ty: ignore[invalid-assignment]
