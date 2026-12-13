@@ -58,7 +58,7 @@ def _s2(value: Decimal) -> str:
 
 def _dec(raw: Any, field: str) -> Decimal:
     if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
-        raise ValueError(f"{field} must be a number.")
+        raise ValueError(f"{field} must be a number.")  # noqa: TRY004 - JSON schema validation error
     try:
         val = Decimal(str(raw).strip())
     except InvalidOperation as exc:
@@ -103,7 +103,7 @@ def _aggregate_tasks(raw_tasks: list[Any], violations: list[str]) -> dict[str, A
     s10 = s50 = s90 = del_p50 = ovh_p50 = rss_lo = rss_hi = ZERO
     for idx, entry in enumerate(raw_tasks, start=1):
         if not isinstance(entry, dict):
-            raise ValueError(f"tasks[{idx}] must be a JSON object.")
+            raise ValueError(f"tasks[{idx}] must be a JSON object.")  # noqa: TRY004 - JSON schema validation error
         _check_keys(entry, _TASK_KEYS, f"tasks[{idx}]")
         tid = entry["id"].strip() if isinstance(entry.get("id"), str) else ""
         phase = entry["phase"].strip() if isinstance(entry.get("phase"), str) else ""

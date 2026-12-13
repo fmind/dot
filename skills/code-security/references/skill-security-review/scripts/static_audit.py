@@ -262,6 +262,7 @@ def _scan_multiline_risks(
     rel: str,
     text: str,
     lines: list[str],
+    *,
     rules: tuple[tuple[str, re.Pattern[str]], ...],
     seen_risky: set[tuple[int, str]],
     risky_patterns: list[dict[str, Any]],
@@ -333,7 +334,7 @@ def _scan_text_file(
                 risky_patterns.append(
                     {"path": rel, "line": line_no, "rule": rule_name, "snippet": sanitize_snippet(line)}
                 )
-    _scan_multiline_risks(rel, text, lines, rules, seen_risky, risky_patterns)
+    _scan_multiline_risks(rel, text, lines, rules=rules, seen_risky=seen_risky, risky_patterns=risky_patterns)
 
 
 def _decode_text_bytes(raw_bytes: bytes) -> str | None:

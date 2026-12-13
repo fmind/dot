@@ -67,6 +67,7 @@ def build_chart_spec(*, accent: str = THEME_PRIMARY["neutral"]) -> dict[str, Any
 
 
 def kpi_card(label: str, value: str, delta: str) -> h.Element:
+    """Render one headline KPI card."""
     return h.div(class_="card bg-base-100 border border-base-300")[
         h.div(class_="card-body p-5 gap-2")[
             h.span(class_="text-xs font-semibold text-muted")[label],
@@ -79,12 +80,14 @@ def kpi_card(label: str, value: str, delta: str) -> h.Element:
 
 
 def screen_badge(code: str, label: str) -> h.Element:
+    """Render a screen identifier pill badge."""
     return h.span(class_="badge bg-selection text-primary border-0 rounded-full font-semibold px-3 py-2.5 text-xs")[
         f"[{code}] {label}"
     ]
 
 
 def build_body() -> h.Element:
+    """Build the sample interactive review page body."""
     total_router = sum(int(w["router_eur"]) for w in WORKLOADS)
     total_legacy = sum(int(w["legacy_eur"]) for w in WORKLOADS)
     delta_pct = round((total_router - total_legacy) / total_legacy * 100)
@@ -129,6 +132,7 @@ def build_body() -> h.Element:
 
 
 def build_app_js(spec: dict[str, Any]) -> str:
+    """Emit the inline JavaScript snippet that renders the chart and modal."""
     spec_json = json.dumps(spec).replace("</", "<\\/")
     return (
         "(() => {\n"
@@ -142,8 +146,9 @@ def build_app_js(spec: dict[str, Any]) -> str:
 
 
 def main() -> None:
+    """Write body.html, head.html, and app.js fragments into the target directory."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("out_dir", nargs="?", type=Path, default=Path("."))
+    parser.add_argument("out_dir", nargs="?", type=Path, default=Path())
     parser.add_argument("--theme", choices=("fmind", "neutral"), default="neutral")
     parser.add_argument("--accent", help="Override primary bar hex color (e.g. client brand token)")
     args = parser.parse_args()

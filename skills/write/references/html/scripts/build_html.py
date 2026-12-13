@@ -390,7 +390,7 @@ def ensure_daisyui_plugins(
 
     target_dir = (cache_dir or (Path.home() / ".cache" / "fmind-html" / f"daisyui-{DAISYUI_VERSION}")).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
-    os.chmod(target_dir, 0o700)
+    target_dir.chmod(0o700)
 
     for name, (url, expected_hash) in DAISYUI_ASSETS.items():
         dest = target_dir / name

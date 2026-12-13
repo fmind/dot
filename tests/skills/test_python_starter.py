@@ -180,7 +180,7 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
         _write(
             project,
             "src/starter_py/__init__.py",
-            'from starter_py.server import __version__, main, server\n\n__all__ = ["__version__", "main", "server"]\n',
+            '"""Starter MCP package."""\n\nfrom starter_py.server import __version__, main, server\n\n__all__ = ["__version__", "main", "server"]\n',
         )
         _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
         _write(
@@ -497,7 +497,8 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
     _write(
         project,
         "src/starter_py/__init__.py",
-        _render("init-library.py", replacements) + '\n\ndef greet(name: str) -> str:\n    return f"Hello, {name}!"\n',
+        _render("init-library.py", replacements)
+        + '\n\ndef greet(name: str) -> str:\n    """Return a greeting for one customer name."""\n    return f"Hello, {name}!"\n',
     )
 
     _write(

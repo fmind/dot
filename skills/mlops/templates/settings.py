@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict, YamlConfigSettingsSource
@@ -20,6 +20,7 @@ class JobConfig(BaseSettings):
     target_column: str = Field(default="target", min_length=1)
 
     @classmethod
+    @override
     def settings_customise_sources(
         cls,
         settings_cls: type[BaseSettings],
@@ -28,6 +29,7 @@ class JobConfig(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Accept explicit init settings only so ambient OS env vars never leak into runs."""
         del settings_cls, env_settings, dotenv_settings, file_secret_settings
         return (init_settings,)
 
@@ -49,7 +51,7 @@ def _apply_override(data: dict[str, Any], override: str) -> None:
             raise ValueError(f"override path {key_path!r} collides with non-mapping key {part!r}")
         cursor = nested
     if isinstance(cursor.get(parts[-1]), dict):
-        raise ValueError(f"scalar override cannot replace nested mapping at {key_path!r}")
+        raise TypeError(f"scalar override cannot replace nested mapping at {key_path!r}")
     cursor[parts[-1]] = value
 
 

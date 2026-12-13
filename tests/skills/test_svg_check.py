@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
+from typing import override
 
 import pytest
 
@@ -266,6 +267,7 @@ def test_browser_blocks_scripts_and_network_without_changing_clean_pixels(svg: M
             self.end_headers()
             self.wfile.write(b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
 
+        @override
         def log_message(self, format: str, *args: object) -> None:
             pass
 
@@ -294,7 +296,7 @@ def test_browser_blocks_scripts_and_network_without_changing_clean_pixels(svg: M
                 ),
                 encoding="utf-8",
             )
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            with ThreadPoolExecutor(max_workers=2) as pool:
                 f_original = pool.submit(direct, clean, "original.png")
                 f_fallback = pool.submit(direct, fallback, "original-fallback.png")
                 f_active = pool.submit(direct, event, "active.png")
@@ -314,7 +316,7 @@ def test_browser_blocks_scripts_and_network_without_changing_clean_pixels(svg: M
                 target.mkdir()
                 return source, svg.render(source, target)
 
-            with ThreadPoolExecutor(max_workers=3) as pool:
+            with ThreadPoolExecutor(max_workers=2) as pool:
                 rendered = [
                     future.result() for future in [pool.submit(render_isolated, s) for s in (clean, event, network)]
                 ]

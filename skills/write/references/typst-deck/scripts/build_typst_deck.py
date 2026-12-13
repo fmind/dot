@@ -297,7 +297,7 @@ def _resolve_check_outputs(args: argparse.Namespace, deck: Path, deck_dir: Path)
 
 
 def _compile_deck(
-    deck: Path, deck_dir: Path, typst_args: list[str], pdf_path: Path, preview_dir: Path, ppi: int
+    deck: Path, deck_dir: Path, typst_args: list[str], *, pdf_path: Path, preview_dir: Path, ppi: int
 ) -> tuple[list[Path], str, str]:
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
     preview_dir.mkdir(parents=True, exist_ok=True)
@@ -344,7 +344,9 @@ def run_check(args: argparse.Namespace, *, state: dict[str, bool] | None = None)
         else ([], [])
     )
     pdf_path, pptx_target, preview_dir = _resolve_check_outputs(args, deck, deck_dir)
-    pngs, pdf_err, png_err = _compile_deck(deck, deck_dir, typst_args, pdf_path, preview_dir, args.ppi)
+    pngs, pdf_err, png_err = _compile_deck(
+        deck, deck_dir, typst_args, pdf_path=pdf_path, preview_dir=preview_dir, ppi=args.ppi
+    )
     notes, meta_title, slide_words, appendix, is_draft = _query_deck_info(deck, deck_dir, typst_args)
     if args.max_words is not None and not slide_words:
         raise ValueError("No <fmind-slide-words> metadata found; import @local/fmind:0.1.0 to enforce --max-words.")

@@ -5,7 +5,7 @@ Standards for reusable Python packages (`src/<package>/`) consumed by other proj
 ## Public Surface & Hygiene
 
 - **Zero side effects on import**: importing `<package>` must never read config files, touch the network, create directories, call `os.chdir()`, install signal handlers, configure root logging, or call `httpx2.alias_httpx()`.
-- **Explicit API boundary**: declare `__all__` in public modules, prefix internal helpers with `_`, ship an empty `src/<package>/py.typed` (PEP 561), and keep top-level `__init__.py` lean so `import <package>` stays sub-50 ms (`__lazy_modules__` or lazy `__getattr__` for optional heavy submodules).
+- **Explicit API boundary**: declare `__all__` in `__init__.py` and public modules, reserve `_` for private class state and non-domain local plumbing (never prefixing cohesive domain helpers indiscriminately), ship an empty `src/<package>/py.typed` (PEP 561), and keep top-level `__init__.py` lean so `import <package>` stays sub-50 ms (`lazy import` on `3.15+` or `__lazy_modules__` / lazy `__getattr__` for `3.14` compatibility).
 - **Library logging rule**: use stdlib `logging.getLogger(__name__)` with a single `NullHandler()` at package root. Never force `structlog`, `rich`, or OpenTelemetry SDK on library consumers.
 - **Minimal, un-capped dependencies**: prefer Python stdlib inside libraries. When a runtime dependency is truly needed, declare only lower bounds (`"httpx2>=2.16.0"`, never `<3` unless broken, except pre-1.0 packages) and put optional integrations behind `[project.optional-dependencies]`.
 - **Exception hierarchy**: expose one package base exception (`class MyLibError(Exception)`) and narrow subclasses with structured attributes, chaining internal causes via `raise MyLibError(...) from err`.

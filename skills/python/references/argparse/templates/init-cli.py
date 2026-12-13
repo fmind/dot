@@ -6,28 +6,29 @@ import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, Final, override
+lazy from importlib.metadata import version as package_version
 
 if TYPE_CHECKING:
     __version__: str
 
-_STYLES: dict[str, str] = {
-    "bold": "1",
-    "dim": "2",
-    "header": "1;34",
-    "pass": "1;32",
-    "warn": "1;33",
-    "fail": "1;31",
-    "accent": "36",
-}
+_STYLES: Final[frozendict[str, str]] = frozendict(
+    {
+        "bold": "1",
+        "dim": "2",
+        "header": "1;34",
+        "pass": "1;32",
+        "warn": "1;33",
+        "fail": "1;31",
+        "accent": "36",
+    }
+)
 
 
 def __getattr__(name: str) -> str:
     """Resolve package version lazily so normal startup skips importlib.metadata."""
     if name == "__version__":
-        from importlib.metadata import version
-
-        return version("<slug>")
+        return package_version("<slug>")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -42,6 +43,7 @@ class _VersionAction(argparse.Action):
     def __init__(self, option_strings: Sequence[str], dest: str = argparse.SUPPRESS, **kwargs: Any) -> None:
         super().__init__(option_strings=option_strings, dest=dest, default=argparse.SUPPRESS, nargs=0, **kwargs)
 
+    @override
     def __call__(
         self,
         parser: argparse.ArgumentParser,
@@ -100,15 +102,11 @@ def greet(name: str = "world", *, as_json: bool = False, no_color: bool = False)
 
 def build_parser() -> argparse.ArgumentParser:
     """Define every command in one place; help and usage errors derive from it."""
-    parser = argparse.ArgumentParser(
-        prog="<slug>", description="<description>.", allow_abbrev=False, suggest_on_error=True
-    )
+    parser = argparse.ArgumentParser(prog="<slug>", description="<description>.", allow_abbrev=False)
     parser.add_argument("--version", action=_VersionAction, help="Print the version and exit")
     parser.add_argument("--no-color", dest="no_color", action="store_true", help="Disable ANSI color output")
     commands = parser.add_subparsers(title="commands", metavar="COMMAND", required=True)
-    command = commands.add_parser(
-        "greet", help="Print a greeting", description="Print a greeting.", allow_abbrev=False, suggest_on_error=True
-    )
+    command = commands.add_parser("greet", help="Print a greeting", description="Print a greeting.", allow_abbrev=False)
     command.add_argument("--name", default="world", type=_non_empty_name, metavar="NAME", help="Name to greet")
     command.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output on stdout")
     command.add_argument(

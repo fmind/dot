@@ -2,7 +2,7 @@
 
 import pandera.polars as pa
 import polars as pl
-from pandera.typing.polars import Series
+from pandera.typing.polars import Series  # ty: ignore[possibly-missing-import] - optional polars extra guard
 from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import Ridge
 from sklearn.metrics import r2_score, root_mean_squared_error

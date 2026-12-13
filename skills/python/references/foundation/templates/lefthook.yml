@@ -10,11 +10,11 @@ pre-commit:
       stage_fixed: true
     - name: sort Python imports
       glob: "*.py"
-      run: uv run --locked ruff check --select=I --fix-only -- {staged_files}
+      run: uv run --locked --no-sync ruff check --select=I --fix-only -- {staged_files}
       stage_fixed: true
     - name: format Python
       glob: "*.py"
-      run: uv run --locked ruff format -- {staged_files}
+      run: uv run --locked --no-sync ruff format -- {staged_files}
       stage_fixed: true
     - name: check leaks (staged)
       run: betterleaks git --staged --redact=100 --verbose --no-banner

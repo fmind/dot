@@ -27,7 +27,7 @@ Apply the full contract below (epilogs, XDG, `NO_COLOR`, `--dry-run`, help snaps
 ### 2. Isolate `Namespace` at the boundary
 
 - Build parsers in `build_parser()`, bind subparsers via `set_defaults(handler=...)`, and unpack `args` into typed handlers or a typed dataclass.
-- Pass `allow_abbrev=False` and enable suggestions on Python `3.14` (`if sys.version_info >= (3, 14): parser.suggest_on_error = True`), noting Python `3.15+` enables `suggest_on_error=True` by default while `3.10`-`3.13` raises `TypeError` on the kwarg.
+- Pass `allow_abbrev=False` (Python `3.15+` enables `suggest_on_error=True` by default; on `3.14` set it explicitly, while `3.10`-`3.13` raises `TypeError` on the kwarg).
 
 ### 3. Fail invalid input with exit `2`
 
@@ -44,7 +44,7 @@ Apply the full contract below (epilogs, XDG, `NO_COLOR`, `--dry-run`, help snaps
 - **Repeated root flags**: Pass `default=argparse.SUPPRESS` when repeating a root flag like `--no-color` on subcommands so it never clobbers the root value.
 - **Env defaults and colors**: Build parsers inside `main()` reading `os.environ.get("APP_CONFIG") or None`. Python `3.14+` colors TTY help and errors (`NO_COLOR`, `FORCE_COLOR`, `PYTHON_COLORS`), so set `NO_COLOR=1` and strip forcing vars in tests.
 - **Tables and completions**: Use [formatting & Fish completions](references/completions.md) (zero-dep tables and dynamic completions without `argcomplete` or `rich`), reserving `rich` or `textual` (markup disabled on untrusted text) strictly for interactive human TUIs.
-- **Startup latency**: Profile with `uv run python -X importtime -c 'import <package>'` and defer heavy SDKs inside handlers or `__lazy_modules__` (`3.15+`).
+- **Startup latency**: Profile with `uv run python -X importtime -c 'import <package>'` and defer heavy SDKs or cold subcommands with PEP 810 `lazy import` (`3.15+`) or `__lazy_modules__` (`3.14`/`3.15`).
 
 ## Documentation
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 
-def collect(text: str, field: str, allow_incomplete: bool = False) -> dict[str, Any]:
+def collect(text: str, field: str, *, allow_incomplete: bool = False) -> dict[str, Any]:
     """Decode JSON values, not Unicode-aware lines (content can contain U+2028)."""
     decoder = json.JSONDecoder()
     pages: list[dict[str, Any]] = []
@@ -62,7 +62,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         text = sys.stdin.read() if args.input == "-" else Path(args.input).read_text(encoding="utf-8")
-        result = collect(text, args.items, args.allow_incomplete)
+        result = collect(text, args.items, allow_incomplete=args.allow_incomplete)
     except UnicodeDecodeError:
         sys.stderr.write("pages: Input is not valid UTF-8; retain only UTF-8 gws stdout.\n")
         return 1

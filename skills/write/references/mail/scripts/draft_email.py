@@ -554,7 +554,8 @@ def _summarize_gws_error(stderr: str, stdout: str, returncode: int) -> tuple[str
     return raw, json.dumps(payload, ensure_ascii=False)[:300]
 
 
-def _run_gws(args: list[str], context: str, *, cwd: Path) -> dict[str, Any]:
+def run_gws(args: list[str], context: str, *, cwd: Path) -> dict[str, Any]:
+    """Run one `gws` command with bounded transient retry and redacted error output."""
     gws_bin = shutil.which("gws")
     if not gws_bin:
         raise RuntimeError("`gws` not found on PATH; install github:googleworkspace/cli and run `dot login workspace`.")
@@ -581,7 +582,7 @@ def _run_gws(args: list[str], context: str, *, cwd: Path) -> dict[str, Any]:
 def _gmail(
     endpoint: tuple[str, ...], params: dict[str, Any], context: str, *, cwd: Path, extra: list[str] | None = None
 ) -> dict[str, Any]:
-    return _run_gws(
+    return run_gws(
         ["gmail", "users", *endpoint, "--params", json.dumps(params), *(extra or ()), "--format", "json"],
         context,
         cwd=cwd,

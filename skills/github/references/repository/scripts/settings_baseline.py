@@ -293,6 +293,7 @@ def leftover_policies(state: State) -> list[str]:
 def _plan_actions(
     state: State,
     base: str,
+    *,
     skip_sha_pinning: bool,
     expected: Record,
     notes: list[str],
@@ -349,7 +350,7 @@ def _plan(state: State, args: argparse.Namespace) -> tuple[Record, list[str], li
     else:
         notes.append("secret scanning is unavailable (no security_and_analysis.secret_scanning); left unchanged")
     # Only touch Actions when it is on: this endpoint's `enabled` field would switch it on.
-    _plan_actions(state, base, args.skip_sha_pinning, expected, notes, writes)
+    _plan_actions(state, base, skip_sha_pinning=args.skip_sha_pinning, expected=expected, notes=notes, writes=writes)
     if not state.public:
         notes.append("private repository: fork PR approval, releases, vulnerability reporting, and rulesets skipped")
         return expected, notes, writes

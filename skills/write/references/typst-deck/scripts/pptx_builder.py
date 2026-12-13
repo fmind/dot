@@ -72,7 +72,8 @@ def _slide_xml(index: int) -> bytes:
     ).encode()
 
 
-def _theme_xml(theme_name: str) -> bytes:
+def theme_xml(theme_name: str) -> bytes:
+    """Build the OpenXML theme1.xml document for Fmind or client neutral styling."""
     cleaned = theme_name.strip() or "Fmind"
     is_fmind = cleaned.lower() == "fmind"
     name = _xml_attr("Fmind" if is_fmind else cleaned)
@@ -150,7 +151,7 @@ def _static_parts(n: int, title: str, theme_name: str) -> dict[str, bytes]:
             f'<p:sldSz cx="{SLIDE_CX}" cy="{SLIDE_CY}" type="screen16x9"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>'
         ).encode(),
         "ppt/_rels/presentation.xml.rels": _rels_xml(pres_rels),
-        "ppt/theme/theme1.xml": _theme_xml(theme_name),
+        "ppt/theme/theme1.xml": theme_xml(theme_name),
         "ppt/slideMasters/slideMaster1.xml": (
             f'{_XML_HDR}<p:sldMaster {_P_NS}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>'
             f'<p:spTree>{_GRP_HDR}</p:spTree></p:cSld>{_CLR_MAP}<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>'

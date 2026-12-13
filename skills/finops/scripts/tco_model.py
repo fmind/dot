@@ -163,7 +163,7 @@ def evaluate_llm_workload(item: dict[str, Any], months: int) -> tuple[dict[str, 
 def evaluate_scenario(payload: dict[str, Any], months: int) -> dict[str, Any]:
     valid_months = _int(months, "months", minimum=1)
     if not isinstance(payload, dict):
-        raise ValueError("Scenario root must be a JSON object")
+        raise ValueError("Scenario root must be a JSON object")  # noqa: TRY004 - JSON schema validation error
     _check_keys(payload, _ROOT_KEYS, "scenario")
     one_time_raw, cloud_raw, llm_raw = (
         payload.get("one_time_items", []),

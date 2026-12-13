@@ -97,6 +97,7 @@ def probe_candidate(
 
 
 def main() -> int:
+    """Parse CLI arguments and run authenticated Cloud Run candidate probes."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     if hasattr(parser, "suggest_on_error"):
         parser.suggest_on_error = True

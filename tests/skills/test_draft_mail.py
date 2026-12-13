@@ -290,7 +290,7 @@ def _stub_gws(
     readback: dict[str, Any] | None = None,
     readback_error: str | None = None,
 ) -> list[tuple[str, Path]]:
-    """Replace _run_gws with canned Gmail answers; record each call's context and working directory."""
+    """Replace run_gws with canned Gmail answers; record each call's context and working directory."""
     calls: list[tuple[str, Path]] = []
 
     def fake_run_gws(args: list[str], context: str, *, cwd: Path) -> dict[str, Any]:
@@ -314,7 +314,7 @@ def _stub_gws(
             return readback or {"id": "r-draft-202", "message": {"id": "msg-202", "threadId": "thread_abc_123"}}
         raise AssertionError(f"Unexpected gws call ({context}): {args}")
 
-    monkeypatch.setattr(mod, "_run_gws", fake_run_gws)
+    monkeypatch.setattr(mod, "run_gws", fake_run_gws)
     return calls
 
 
@@ -490,7 +490,7 @@ def test_cli_gws_banner_error_payload_and_malformed_json(
         lambda cmd, **_kw: mod.subprocess.CompletedProcess(cmd, 1, pretty_err, "  \n"),
     )
     with pytest.raises(RuntimeError, match="Invalid recipient"):
-        mod._run_gws(["gmail", "users", "drafts", "create"], "drafts.create", cwd=tmp_path)
+        mod.run_gws(["gmail", "users", "drafts", "create"], "drafts.create", cwd=tmp_path)
 
     attempts = 0
 
@@ -502,7 +502,7 @@ def test_cli_gws_banner_error_payload_and_malformed_json(
         return mod.subprocess.CompletedProcess(cmd, 0, json.dumps(SAMPLE_SEND_AS), "")
 
     monkeypatch.setattr(mod.subprocess, "run", _flaky_send_as)
-    assert mod._run_gws(["gmail", "users", "settings", "sendAs", "get"], "sendAs.get", cwd=tmp_path) == SAMPLE_SEND_AS
+    assert mod.run_gws(["gmail", "users", "settings", "sendAs", "get"], "sendAs.get", cwd=tmp_path) == SAMPLE_SEND_AS
     assert attempts == 2
 
 

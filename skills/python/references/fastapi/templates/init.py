@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator, Awaitable, Sequence
 from contextlib import asynccontextmanager
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol
+lazy from importlib.metadata import version as package_version
 
 import structlog
 from fastapi import Depends, FastAPI, Request
@@ -19,6 +20,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+lazy from granian import Granian
+lazy from granian.constants import Interfaces
 
 from <package>.telemetry import configure_logging, current_trace_id
 
@@ -33,9 +36,7 @@ logger = structlog.get_logger()
 def __getattr__(name: str) -> str:
     """Resolve package version lazily."""
     if name == "__version__":
-        from importlib.metadata import version
-
-        return version("<slug>")
+        return package_version("<slug>")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -51,11 +52,15 @@ class Settings(BaseSettings):
     port: int = 8000
 
 
-class _ExecutableSession(Protocol):
-    def execute(self, statement: TextClause, /) -> Awaitable[object]: ...
+class ExecutableSession(Protocol):
+    """Minimal async session contract used by the readiness probe."""
+
+    def execute(self, statement: TextClause, /) -> Awaitable[object]:
+        """Execute a lightweight SQL statement."""
+        ...
 
 
-async def check_readiness(db_session: _ExecutableSession, *, timeout_seconds: float = 5.0) -> JSONResponse:
+async def check_readiness(db_session: ExecutableSession, *, timeout_seconds: float = 5.0) -> JSONResponse:
     """Report whether the database dependency can serve traffic."""
     try:
         async with asyncio.timeout(timeout_seconds):
@@ -69,6 +74,8 @@ async def check_readiness(db_session: _ExecutableSession, *, timeout_seconds: fl
 
 class SecurityHeadersMiddleware:
     """Attach baseline HTTP security headers without buffering streaming responses."""
+
+    __slots__ = ("_app", "_headers")
 
     def __init__(self, app: ASGIApp, *, hsts: bool) -> None:
         self._app = app
@@ -84,6 +91,7 @@ class SecurityHeadersMiddleware:
         self._headers = tuple(headers)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Inject missing security headers into HTTP response start messages."""
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
@@ -232,9 +240,6 @@ def create_default_app() -> FastAPI:
 # Granian aliases MPServer or MTServer by interpreter build, which type checkers reject as a type.
 def create_server(config: Settings) -> MPServer | MTServer:
     """Configure Granian without starting a worker process."""
-    from granian import Granian
-    from granian.constants import Interfaces
-
     target = f"{__name__}:create_default_app"
     return Granian(
         target,
@@ -250,9 +255,7 @@ def create_server(config: Settings) -> MPServer | MTServer:
 
 def build_parser() -> argparse.ArgumentParser:
     """Define CLI flags so --help and --version stay free of runtime side effects."""
-    parser = argparse.ArgumentParser(
-        prog="<slug>", description="<description>.", allow_abbrev=False, suggest_on_error=True
-    )
+    parser = argparse.ArgumentParser(prog="<slug>", description="<description>.", allow_abbrev=False)
     parser.add_argument("--version", action="version", version=__getattr__("__version__"))
     return parser
 

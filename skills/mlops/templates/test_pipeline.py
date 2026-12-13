@@ -38,7 +38,7 @@ def test_load_config_rejects_unknown_keys(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="mapping"):
         load_config([non_mapping])
 
-    with pytest.raises(ValueError, match="nested mapping"):
+    with pytest.raises(TypeError, match="nested mapping"):
         load_config([nested], overrides=["section=scalar"])
 
     with pytest.raises(ValueError, match="non-mapping"):

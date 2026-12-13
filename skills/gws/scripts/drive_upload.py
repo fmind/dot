@@ -164,6 +164,7 @@ def _file_md5_and_size(path: Path) -> tuple[str, int]:
 def _resolve_target(
     existing_id: str | None,
     folder_id: str | None,
+    *,
     derived_name: str,
     final_mime: str,
     target_mime: str | None,
@@ -211,9 +212,10 @@ def _resolve_target(
     return None
 
 
-def _verify_readback(
+def verify_readback(
     uploaded_id: str,
     fields: str,
+    *,
     target_mime: str | None,
     protect_copy: bool,
     is_native: bool,
@@ -221,6 +223,7 @@ def _verify_readback(
     local_size: int,
     cwd: Path,
 ) -> dict[str, Any]:
+    """Read back an uploaded Drive file and verify non-trashed state, MIME, copy lock, MD5, and size."""
     verified = run_gws(
         [
             "drive",
@@ -303,7 +306,14 @@ def upload_file(
         staged = tmp_dir / f"upload{safe_suffix}"
         shutil.copy2(src, staged)
         local_md5, local_size = _file_md5_and_size(staged)
-        target_id = _resolve_target(existing_id, folder_id, derived_name, final_mime, val_tm, tmp_dir)
+        target_id = _resolve_target(
+            existing_id,
+            folder_id,
+            derived_name=derived_name,
+            final_mime=final_mime,
+            target_mime=val_tm,
+            cwd=tmp_dir,
+        )
         fields = "id,name,mimeType,webViewLink,trashed,md5Checksum,size" + (
             ",copyRequiresWriterPermission" if protect_copy else ""
         )
@@ -334,8 +344,15 @@ def upload_file(
         uploaded_id = run_gws(cmd, cwd=tmp_dir).get("id")
         if not isinstance(uploaded_id, str) or not uploaded_id:
             raise RuntimeError("Drive upload response missing file id.")
-        verified = _verify_readback(
-            uploaded_id, fields, val_tm, protect_copy, is_native, local_md5, local_size, tmp_dir
+        verified = verify_readback(
+            uploaded_id,
+            fields,
+            target_mime=val_tm,
+            protect_copy=protect_copy,
+            is_native=is_native,
+            local_md5=local_md5,
+            local_size=local_size,
+            cwd=tmp_dir,
         )
         return {
             "ok": True,

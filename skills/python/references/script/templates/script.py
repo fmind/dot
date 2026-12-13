@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
-# requires-python = ">=3.14"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """A concise description of what this script does goes here."""
@@ -22,12 +22,14 @@ def existing_file(value: str) -> Path:
 
 
 def process(input_file: Path, target: Path) -> None:
+    """Process one input file into the target directory."""
     del input_file, target
     # ... do the real work here ...
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, suggest_on_error=True)
+    """Parse CLI arguments, run the workflow, and map failures to clean exit codes."""
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("input_file", type=existing_file, metavar="INPUT", help="Path to process")
     parser.add_argument("-o", "--output", type=Path, metavar="DIR", help="Output directory")
     parser.add_argument("-v", "--verbose", action="store_true", help="Show progress details on stderr")

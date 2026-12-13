@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -325,8 +326,6 @@ def test_drive_upload_dry_run_and_validation(tmp_path: Path) -> None:
 
 
 def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import hashlib
-
     mod = load_script("drive_upload", SCRIPTS / "drive_upload.py")
 
     pdf = tmp_path / "deck.pdf"
@@ -534,8 +533,6 @@ def test_pages_accepts_explicit_json_null_fields(tmp_path: Path) -> None:
 
 
 def test_drive_upload_verifies_protect_copy_on_readback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import hashlib
-
     mod = load_script("gws_drive_upload_protect", SCRIPTS / "drive_upload.py")
     pdf = tmp_path / "brief.pdf"
     content = b"%PDF-1.7\nbody\n"
@@ -568,8 +565,6 @@ def test_drive_upload_verifies_protect_copy_on_readback(tmp_path: Path, monkeypa
 
 
 def test_drive_upload_gws_session_errors_and_transient_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import subprocess
-
     mod = load_script("gws_drive_upload_runner", SCRIPTS / "drive_upload.py")
     with mod.gws_session("test-gws-") as sess:
         env_file = sess / ".env"
@@ -605,8 +600,6 @@ def test_drive_upload_gws_session_errors_and_transient_retry(tmp_path: Path, mon
     assert attempts == 2
 
     # Non-numeric read-back size raises RuntimeError (not ValueError).
-    import hashlib
-
     pdf = tmp_path / "doc.pdf"
     pdf.write_bytes(b"%PDF-1.7\n")
     digest = hashlib.md5(b"%PDF-1.7\n", usedforsecurity=False).hexdigest()
@@ -623,4 +616,13 @@ def test_drive_upload_gws_session_errors_and_transient_retry(tmp_path: Path, mon
         },
     )
     with pytest.raises(RuntimeError, match="size missing or mismatch"):
-        mod._verify_readback("file_12345678", "id", None, False, False, digest, 9, tmp_path)
+        mod.verify_readback(
+            "file_12345678",
+            "id",
+            target_mime=None,
+            protect_copy=False,
+            is_native=False,
+            local_md5=digest,
+            local_size=9,
+            cwd=tmp_path,
+        )

@@ -19,11 +19,11 @@ Opt-in supply-chain hardening, workspace/registry layout, and mechanical archite
 
 Prefer mechanical rules over `AGENTS.md` prose once layers or recurring invariants grow:
 
-- **Module boundaries (`tach` or `import-linter`)**:
-  - **`tach` (fast Rust core, explicit interfaces, live graph)**: add `--dev tach` (malware-checked `uv add`), initialize `tach.toml` (`tach init` / `tach sync`), and wire `uv run --locked tach check --exact` into `check` (`--output json` for agent parsing).
+- **Module boundaries (`import-linter` default, or `tach`)**:
+  - **`import-linter` (default: 42M+ DL/mo, 3 deps, layered/forbidden contracts)**: add `--dev import-linter` and configure `[tool.importlinter]` (`root_package`) + `[[tool.importlinter.contracts]]` (`layers`/`forbidden`/`acyclic_siblings`).
+    - Wire `uv run --locked lint-imports --no-logo` into `check` for deterministic architectural boundary checks.
+  - **`tach` (opt-in Rust graph and explicit interfaces)**: add `--dev tach` (malware-checked `uv add`) only when per-module interface allowlists earn its extra footprint, initialize `tach.toml` (`tach init` / `tach sync`), and wire `uv run --locked tach check --exact` into `check` (`--output json` for agent parsing).
     - Inspect real imports offline via `uv run --locked tach show --mermaid -o -` (never `--web`, which uploads to a remote viewer).
-  - **`import-linter` (layered/forbidden contracts)**: add `--dev import-linter` and configure `[tool.importlinter]` (`root_package`) + `[[tool.importlinter.contracts]]` (`layers`/`forbidden`/`acyclic_siblings`).
-    - Wire `uv run --locked lint-imports --no-logo` into `check` when layered contracts fit better than per-module allowlists.
 - **Custom AST invariants (`ast-grep`)**: pin `ast-grep` in `mise.toml` (re-lock) and add `sgconfig.yml` (`ruleDirs: [.ast-grep/rules]`, `testDirs: [.ast-grep/tests]`) with `severity: error` rules and remediation `message:`.
   - Wire `ast-grep scan` into `check`, run `ast-grep test`, and keep `--custom-languages` at `ignore`.
 

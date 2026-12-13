@@ -28,8 +28,8 @@ jactionlint = "latest"
 lefthook = "latest"
 shellcheck = "latest"
 # repo-core:tools:end
-# Default 3.14 floor for widest compatibility; bump to 3.15 for greenfield apps.
-python = "3.14"
+# Default 3.15 for greenfield apps, CLIs, and services; use 3.14 only for public PyPI libraries needing n-1 consumers.
+python = "3.15"
 uv = "latest"
 
 [tasks.all]
@@ -57,15 +57,10 @@ run = [
   "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner",
 ]
 
-[tasks."check:network"]
-description = "Audit locked Python dependencies for known vulnerabilities (weekly in security.yml)"
-hide = true
-run = "uv audit --locked"
-
 [tasks.clean]
 alias = "n"
 description = "Remove build artifacts and caches"
-run = "rm -rf .cache .pytest_cache .ruff_cache build dist"
+run = "rm -rf .cache .hypothesis .pytest_cache .ruff_cache build dist"
 
 [tasks.format]
 alias = "f"
@@ -89,15 +84,3 @@ description = "Run offline unit tests with a visible randomly seed"
 env.TZ = "UTC"
 # Keep the pytest header (prints --randomly-seed for flake replay).
 run = 'uv run --locked pytest -m "not integration and not e2e"'
-
-# repo-core:tasks:start
-[tasks."check:actions:online"]
-description = "Audit GitHub Actions workflows online (weekly in security.yml)"
-hide = true
-run = "jactionlint --online=strict --strict-exit"
-
-[tasks."check:leaks:full"]
-description = "Scan the complete Git history for leaked secrets (weekly in security.yml)"
-hide = true
-run = "betterleaks git --redact=100 --verbose --no-banner"
-# repo-core:tasks:end

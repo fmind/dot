@@ -4,6 +4,7 @@
 # Projects retain their own rules; this subset allows prints, asserts, and one-off scripts,
 # and keeps Ruff off Markdown files (owned by dprint).
 line-length = 120
+output-format = "concise"
 target-version = "py315"
 extend-exclude = ["*.md"]
 force-exclude = true
@@ -12,35 +13,23 @@ force-exclude = true
 docstring-code-format = true
 
 [lint]
-select = [
+# Inherit Ruff 0.17+ curated defaults and layer safety and maintainability rules.
+extend-select = [
   "ARG",
-  "ASYNC",
-  "B",
-  "BLE",
-  "C4",
   "C90",
   "DTZ",
   "E",
-  "ERA",
-  "F",
-  "FURB",
-  "I",
-  "ISC",
   "PERF",
   "PGH",
-  "PIE",
-  "PLE",
-  "PLW",
   "RET",
   "RUF",
   "S",
   "SIM",
-  "T10",
-  "UP",
   "W",
 ]
 ignore = [
   "E501", # allow long URLs, strings, and inline templates
+  "EXE001", # allow PEP 723 scratch scripts invoked via `uv run` without chmod +x
   "PLW0603", # allow module globals in one-off scratch scripts
   "PLW2901", # allow idiomatic loop-variable normalization
   "S101", # allow asserts in scratch scripts and ad-hoc tests

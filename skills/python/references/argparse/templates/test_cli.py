@@ -1,6 +1,7 @@
 import io
 import json
 import sys
+from typing import override
 
 import pytest
 
@@ -9,6 +10,7 @@ from <package> import CLIError, __version__, greet, main, style, use_color, writ
 
 
 class FakeTTY(io.StringIO):
+    @override
     def isatty(self) -> bool:
         return True
 
