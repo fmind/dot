@@ -20,5 +20,5 @@ Treat project `AGENTS.md` as a short, future-proof constitution (`< 1,000` token
 1. **`## Layout`**: concise top-level router naming core directories, test/privacy boundaries, and active policy owners (`README.md`, optional local `SECURITY.md`, or `<owner>/.github` defaults).
    - Exclude file-by-file inventories, runtime endpoint/limit specs, and retired-feature tombstones.
    - Route reusable workflows to `.agents/skills/` (grouping `> 8` related repo skills under a `collection` skill with `references/`).
-   - Route user guides to `docs/`, durable decisions to `docs/decisions/`, and executable behavioral specs to stack-native acceptance tests (such as `tests/acceptance/` in Python).
+   - Route user guides to `docs/`, durable decisions to `docs/decisions/`, and executable behavioral specs to stack-native acceptance tests (such as `tests/claims/` in Python).
 1. **Verify & prune**: write short, single-idea bullets, test safe commands, run `dot context --check` and link/format checks, and delete copied global rules or nonexistent tasks. Add `## Gotchas` only for sharp, non-obvious repo footguns.

@@ -22,7 +22,7 @@ Opt-in gates:
 - Add `.agents/skills/` on the 2nd workflow (group `> 8` under a collection).
 - Add rare `docs/decisions/` via [adr-rfc][adr] for irreversible choices.
 - Add `trivy` for containers, IaC, or non-`uv` ecosystems only.
-- Add stack-native black-box acceptance tests on apps, CLIs, APIs, and agents (Allure-annotated [Python acceptance tests][acc], or `tofu test`, Playwright, and dbt elsewhere).
+- Add stack-native black-box acceptance tests on apps, CLIs, APIs, and agents (`pytest-claims` [Python acceptance tests][acc], or `tofu test`, Playwright, and dbt elsewhere).
 - Add local community templates only for active external contributors or client rules.
 
 ## Workflow

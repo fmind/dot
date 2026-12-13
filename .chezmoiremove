@@ -23,6 +23,7 @@
 .copilot/hooks/fmind-dot-guard.json
 .copilot/lsp-config.json
 .gemini/antigravity-cli/guard.py
+.local/bin/allure-spec
 .local/bin/decision
 .local/bin/decision.lock
 .local/libexec/agentsview-audit

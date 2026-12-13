@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import base64
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -485,15 +483,13 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
     manifest = _render("pyproject.toml.template", replacements)
     manifest = manifest.replace(
         '  "pytest>=9.2.0",\n',
-        '  "allure-pytest>=2.15.0",\n  "pytest>=9.2.0",\n',
+        '  "pytest-claims>=0.1.1",\n  "pytest>=9.2.0",\n',
         1,
     )
-    manifest += (
-        "\n[[tool.ty.overrides]]\n"
-        'include = ["tests/acceptance/**"]\n'
-        "\n"
-        "[tool.ty.overrides.rules]\n"
-        'dynamic-function-decorator-return = "ignore"\n'
+    manifest = manifest.replace(
+        'exclude-newer = "2d"\n',
+        'exclude-newer = "2d"\nexclude-newer-package = { pytest-claims = false }\n',
+        1,
     )
     _write(project, "pyproject.toml", manifest)
     _write(project, ".python-version", f"{version}\n")
@@ -506,42 +502,41 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
 
     _write(
         project,
-        "tests/acceptance/conftest.py",
+        "tests/claims/conftest.py",
         _render("conftest.py", replacements, guide="testing"),
     )
-    allurerc_text = (ROOT / "skills/python/references/testing/templates/allurerc.yaml").read_text(encoding="utf-8")
-    assert "singleFile: true" in allurerc_text
     _write(
         project,
-        "tests/acceptance/test_orders.py",
-        "import allure\n"
+        "tests/claims/test_orders.py",
+        '"""Customer Greetings\n'
+        "\n"
+        "Public greeting contracts.\n"
+        '"""\n'
+        "\n"
         "import pytest\n"
+        "from pytest_claims import claim, masked, record, step\n"
         "\n"
         "from starter_py import greet\n"
         "\n"
-        'pytestmark = allure.feature("Customer Greetings")\n'
         "\n"
-        "\n"
-        '@allure.story("Personalized Greeting")\n'
-        '@allure.tag("api")\n'
         "class TestPersonalizedGreeting:\n"
-        '    @allure.title("Greets a named customer ({customer})")\n'
+        '    """Personalized Greeting\n'
+        "\n"
+        "    Deterministic greeting responses.\n"
+        '    """\n'
+        "\n"
+        '    @claim(id="GREET-NAMED", tags=("api",))\n'
         "    @pytest.mark.parametrize(\n"
         '        ("customer", "expected"),\n'
         '        [("Ada", "Hello, Ada!"), ("Grace", "Hello, Grace!")],\n'
         '        ids=["ada", "grace"],\n'
         "    )\n"
-        "    def test_greet_customer(self, customer: str, expected: str, link_impl) -> None:\n"
-        '        """Returns a deterministic greeting through the public API."""\n'
-        "        link_impl(greet)\n"
-        "        actual = greet(customer)\n"
-        "        allure.attach(\n"
-        '            f"| Customer | Output |\\n| --- | --- |\\n| {customer} | `{actual}` |\\n",\n'
-        '            name="Observed",\n'
-        '            attachment_type="text/markdown",\n'
-        '            extension="md",\n'
-        "        )\n"
-        "        assert actual == expected\n",
+        "    def test_greet_customer(self, customer: str, expected: str) -> None:\n"
+        '        """Greets a named customer cleanly."""\n'
+        '        with step("Call `greet()` through the public API"):\n'
+        "            actual = greet(customer)\n"
+        '            record(customer=customer, output=actual, session_token=masked("synth-tok-1234"))\n'
+        "            assert actual == expected\n",
     )
     _write(
         project,
@@ -566,12 +561,11 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         "--locked",
         "pytest",
         "-q",
-        "--ignore=tests/acceptance",
         "-m",
-        "not integration and not e2e",
+        "not claims and not integration and not e2e",
     )
     assert "1 passed" in unit_out
-    acc_out = _run(
+    claims_out = _run(
         project,
         "uv",
         "run",
@@ -579,21 +573,40 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         "pytest",
         "-m",
         "not integration and not e2e",
-        "tests/acceptance",
-        "--alluredir=.cache/allure-results",
-        "--clean-alluredir",
-        "--allure-no-capture",
+        "tests/claims",
+        "--claims",
     )
-    assert "2 passed" in acc_out
+    assert "2 passed" in claims_out
+    assert "wrote 1 module(s)" in claims_out
 
-    env_props = (project / ".cache/allure-results/environment.properties").read_text(encoding="utf-8")
-    assert "App.Version=0.1.0" in env_props
-    assert "Pytest.Filter=not integration and not e2e" in env_props
+    orders_md = (project / "claims/orders.md").read_text(encoding="utf-8")
+    assert "GREET-NAMED: Greets a named customer cleanly" in orders_md
+    assert "Call `greet()` through the public API" in orders_md
+    assert "synth-tok-1234" not in orders_md
+
+    orders_json = json.loads((project / "claims/json/orders.json").read_text(encoding="utf-8"))
+    assert orders_json["schema_version"] == 1
+    assert orders_json["counts"]["implemented"] == 1
+
+    check_out = _run(
+        project,
+        "uv",
+        "run",
+        "--locked",
+        "pytest",
+        "-m",
+        "not integration and not e2e",
+        "--claims-check",
+    )
+    assert "verified 1 module(s)" in check_out
 
     # Confirm the poison-pill monkeypatch fixture mechanically blocks internal mocks.
-    bad_test = project / "tests/acceptance/test_bad_mock.py"
+    bad_test = project / "tests/claims/test_bad_mock.py"
     bad_test.write_text(
-        "def test_uses_monkeypatch(monkeypatch):\n    assert monkeypatch is not None\n", encoding="utf-8"
+        '"""Bad Mock"""\n\nfrom pytest_claims import claim\n\n\n'
+        '@claim(id="BAD-MOCK")\ndef test_uses_monkeypatch(monkeypatch) -> None:\n'
+        '    """Must reject monkeypatch."""\n    assert monkeypatch is not None\n',
+        encoding="utf-8",
     )
     try:
         bad_out = _run(project, "uv", "run", "--locked", "pytest", "-q", str(bad_test), expected_code=1)
@@ -601,40 +614,15 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
     finally:
         bad_test.unlink()
 
-    if shutil.which("allure") is not None:
-        _run(project, "/bin/sh", str(ROOT / "dot_local/bin/executable_allure-spec"), "--no-run", "--no-open")
-        html = (project / "spec/index.html").read_text(encoding="utf-8")
-        assert "googletagmanager.com" not in html
-        options_match = re.search(r"window\.allureReportOptions = (\{.*?\})\n", html)
-        assert options_match is not None
-        options = json.loads(options_match.group(1))
-        assert options["layout"] == "split"
-        assert options["stepTreeExpansion"] == "expanded"
-        assert options["defaultSortBy"] == "name,asc"
-
-        results = [
-            json.loads(base64.b64decode(encoded).decode("utf-8"))
-            for key, encoded in re.findall(r'd\("([^"]+)",\s*"([^"]+)"\)', html)
-            if key.startswith("data/test-results/")
-        ]
-        assert len(results) == 2
-        for result in results:
-            label_names = {label["name"] for label in result["labels"]}
-            assert label_names.isdisjoint({"host", "thread", "framework", "language", "package"})
-            link_names = [link["name"] for link in result["links"]]
-            link_urls = [link["url"] for link in result["links"]]
-            assert any(name.startswith("Test: tests/acceptance/test_orders.py:") for name in link_names)
-            assert any(name.startswith("Impl: src/starter_py/__init__.py:") for name in link_names)
-            assert all(url.startswith("https://github.com/example/starter-py/blob/") for url in link_urls)
-
-        _run(
-            project,
-            "betterleaks",
-            "dir",
-            ".",
-            "--config",
-            ".betterleaks.toml",
-            "--redact=100",
-            "--verbose",
-            "--no-banner",
-        )
+    _run(project, "dprint", "check")
+    _run(
+        project,
+        "betterleaks",
+        "dir",
+        ".",
+        "--config",
+        ".betterleaks.toml",
+        "--redact=100",
+        "--verbose",
+        "--no-banner",
+    )

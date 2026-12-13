@@ -5,7 +5,7 @@ description: "Write evidence-backed PRDs and feature specs with falsifiable metr
 
 # Product Specs & PRDs
 
-Author concise standalone feature briefs and PRDs that prove user pain, lock scope and non-goals, and define testable acceptance criteria before writing code. For large PRDs, align on structure first with [draft](../../draft/SKILL.md), then turn approved criteria into executable black-box acceptance tests (`tests/acceptance/` in Python via [acceptance specs](../../python/references/testing/references/acceptance.md)). Pair prose with [humanize](../../humanize/SKILL.md) and technical design with [adr-rfc](adr-rfc.md).
+Author concise standalone feature briefs and PRDs that prove user pain, lock scope and non-goals, and define testable acceptance criteria before writing code. For large PRDs, align on structure first with [draft](../../draft/SKILL.md), then turn approved criteria into executable black-box acceptance tests (`tests/claims/` in Python via [acceptance specs](../../python/references/testing/references/acceptance.md)). Pair prose with [humanize](../../humanize/SKILL.md) and technical design with [adr-rfc](adr-rfc.md).
 
 ## Default Feature Brief (`~1` Page)
 

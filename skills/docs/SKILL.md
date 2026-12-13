@@ -11,7 +11,7 @@ Keep `docs/` and `README.md` focused on user experience and keep `AGENTS.md` a l
 
 - **User docs and repo sync**: Use [repository](references/repository/GUIDE.md) for `README.md`, `AGENTS.md`, and repo docs, and [site](references/site/GUIDE.md) for Zensical sites and MkDocs or Hugo migrations.
 - **Specs, decisions, and operations**: Use [spec-prd](references/spec-prd.md) for concise PRDs, [adr-rfc](references/adr-rfc.md) for durable ADRs and RFCs, and [runbook-postmortem](references/runbook-postmortem.md) for operational runbooks and postmortems.
-- **Executable behavior specs**: Keep living behavioral specs in each stack's black-box acceptance tests (`tests/acceptance/` in [python/testing](../python/references/testing/references/acceptance.md), or native suites like `tofu test`, Playwright, and dbt tests elsewhere).
+- **Executable behavior specs**: Keep living behavioral specs in each stack's black-box acceptance tests (`tests/claims/` in [python/testing](../python/references/testing/references/acceptance.md), or native suites like `tofu test`, Playwright, and dbt tests elsewhere).
 
 ## Task guides
 

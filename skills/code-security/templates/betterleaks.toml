@@ -3,7 +3,7 @@
 useDefault = true
 
 # Used by `betterleaks dir .` only unless a repo adds narrow commit-scoped history allowlists.
-# Never skip `.env`, `.cache/`, or `spec/` here.
+# Never skip `.env` or `.cache/` here.
 # [[allowlists]]
 # paths = [
 #   '''^\.venv/''',

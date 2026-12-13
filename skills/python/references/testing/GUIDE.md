@@ -10,7 +10,7 @@ Prove every behavior change with fast, hermetic tests that fail before the fix a
 ## Test Layers
 
 - **Unit and contract tests (`tests/test_<module>.py`, mirroring `src/<pkg>/`)**: Fast plain pytest unit, boundary, failure-path, contract, and property tests ([pytest craft](references/pytest.md), [property tests](references/property-tests.md)).
-- **Black-box acceptance tests (`tests/acceptance/`, opt-in for apps, CLIs, APIs, and agents)**: Allure-annotated pytest subprocess, loopback, or `TestClient` proofs of real public boundaries with zero internal `monkeypatch`, emitting `.cache/allure-results/` for single-file Allure 3 HTML review (project-pinned `"npm:allure"` or `allure-spec` on managed workstations) without duplicating unit tests ([black-box acceptance specs](references/acceptance.md)).
+- **Black-box acceptance tests (`tests/claims/`, opt-in for apps, CLIs, APIs, and agents)**: `pytest-claims` subprocess, loopback, or `TestClient` proofs of real public boundaries with zero internal `monkeypatch`, emitting deterministic Markdown (`claims/*.md`) and JSON (`claims/json/*.json`) living specifications with zero `ty` overrides ([black-box acceptance specs](references/acceptance.md)).
 
 ## Workflow
 
