@@ -189,3 +189,10 @@ def test_workspace_readiness_rejects_forbidden_and_malformed_scopes() -> None:
     )
     with pytest.raises(DotError, match="workspace authentication state is unknown"):
         auth_probes_module.workspace_granted(make_state(bad_runner, cfg))
+
+    malformed_scope_runner = ScriptedRunner(
+        {"gws"},
+        run=lambda *_a: CommandResult(json.dumps({"token_valid": True, "scopes": ["https://[bad"]}), "", 0),
+    )
+    with pytest.raises(DotError, match="workspace authentication state is unknown"):
+        auth_probes_module.workspace_granted(make_state(malformed_scope_runner, cfg))

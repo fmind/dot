@@ -73,7 +73,10 @@ def workspace_granted(state: State) -> set[str] | None:
     scopes = status.get("scopes") if status.get("token_valid") is True else None
     if not isinstance(scopes, list) or not all(isinstance(s, str) for s in scopes):
         raise unknown_provider("workspace")
-    return {expand_google_scope(s) for s in scopes}
+    try:
+        return {expand_google_scope(s) for s in scopes}
+    except ValueError as error:
+        raise unknown_provider("workspace") from error
 
 
 def workspace_ready(state: State, grants: Sequence[str] = ()) -> bool:
