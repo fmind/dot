@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.12.1] - 2026-12-13
+
+### Bug Fixes
+
+- _(uv)_ Keep exclude-newer out of global uv.toml so uv.lock stays CI-reproducible
+
 ## [18.12.0] - 2026-12-13
 
 ### Features
