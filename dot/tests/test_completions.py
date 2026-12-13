@@ -40,9 +40,9 @@ def test_completion_packages_env_and_cli_main(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    lsd_dir = tmp_path / "pkgs/lsd"
-    (lsd_dir / "completions").mkdir(parents=True)
-    (lsd_dir / "completions/lsd.fish").write_text("complete -c lsd\n", encoding="utf-8")
+    pkg_dir = tmp_path / "pkgs/bundled"
+    (pkg_dir / "completions").mkdir(parents=True)
+    (pkg_dir / "completions/bundled.fish").write_text("complete -c bundled\n", encoding="utf-8")
     yazi_dir = tmp_path / "pkgs/yazi"
     yazi_dir.mkdir(parents=True)
     ya_dir = tmp_path / "pkgs/ya"
@@ -54,7 +54,7 @@ def test_completion_packages_env_and_cli_main(
             return CommandResult(
                 json.dumps(
                     {
-                        "lsd": [{"active": True, "installed": True, "install_path": str(lsd_dir)}],
+                        "bundled": [{"active": True, "installed": True, "install_path": str(pkg_dir)}],
                         "yazi": [{"active": True, "installed": True, "install_path": str(yazi_dir)}],
                         "ya": [{"active": True, "installed": True, "install_path": str(ya_dir)}],
                     }
@@ -73,11 +73,12 @@ def test_completion_packages_env_and_cli_main(
     monkeypatch.setattr(
         completions_module,
         "COMPLETION_TOOLS",
-        frozenset({"bat", "lsd", "yazi", "ya", "hf", "ty", "yq", "lazygit"}),
+        frozenset({"bat", "bundled", "yazi", "ya", "hf", "ty", "yq", "lazygit"}),
     )
-    monkeypatch.setitem(completions_module._COMPLETION_PACKAGES, "ya", "ya")  # noqa: SLF001
+    monkeypatch.setitem(completions_module._COMPLETION_PACKAGES, "bundled", "bundled")
+    monkeypatch.setitem(completions_module._COMPLETION_PACKAGES, "ya", "ya")
     runner = ScriptedRunner(
-        {"mise", "fish", "env", "bat", "lsd", "yazi", "ya", "hf", "ty", "yq", "lazygit"}, run=handle_run
+        {"mise", "fish", "env", "bat", "bundled", "yazi", "ya", "hf", "ty", "yq", "lazygit"}, run=handle_run
     )
     with pytest.raises(DotError) as exc_info:
         run_completion(make_state(runner), check_only=True)
@@ -86,7 +87,7 @@ def test_completion_packages_env_and_cli_main(
     assert ["lazygit", "completion", "fish"] in runner.calls
     assert ["env", "_HF_COMPLETE=fish_source", "hf"] in runner.calls
     assert "bat:" not in message
-    assert "lsd:" not in message
+    assert "bundled:" not in message
     assert "hf:" not in message
     assert "expected one bundled Fish completion for yazi, found 0" in message
     assert "bundled Fish completion for ya is not UTF-8" in message
@@ -123,24 +124,24 @@ def test_completions_batched_mise_context(tmp_path: Path, monkeypatch: pytest.Mo
     mise_bin.chmod(0o755)
     active_bin = tmp_path / "mise-bins"
     active_bin.mkdir()
-    for tool in ("lsd", "rg", "bat"):
+    for tool in ("yazi", "rg", "bat"):
         p = active_bin / tool
         p.write_text("#!/bin/sh\n", encoding="utf-8")
         p.chmod(0o755)
-    lsd_dir = tmp_path / "pkgs/lsd"
-    (lsd_dir / "completions").mkdir(parents=True)
-    (lsd_dir / "completions/lsd.fish").write_text("complete -c lsd\n", encoding="utf-8")
+    yazi_dir = tmp_path / "pkgs/yazi"
+    (yazi_dir / "completions").mkdir(parents=True)
+    (yazi_dir / "completions/yazi.fish").write_text("complete -c yazi\n", encoding="utf-8")
 
     class BatchRunner(ScriptedRunner):
         def which(self, command: str) -> Path | None:
-            if command in {"mise", "lsd", "rg", "bat", "fd"}:
+            if command in {"mise", "yazi", "rg", "bat", "fd"}:
                 return mise_bin
             return super().which(command)
 
     def handle_run(cmd: list[str], *_a: object) -> CommandResult:
         if cmd == ["mise", "ls", "--current", "--json"]:
             return CommandResult(
-                json.dumps({"lsd": [{"active": True, "installed": True, "install_path": str(lsd_dir)}]}),
+                json.dumps({"yazi": [{"active": True, "installed": True, "install_path": str(yazi_dir)}]}),
                 "",
                 0,
             )
@@ -150,18 +151,18 @@ def test_completions_batched_mise_context(tmp_path: Path, monkeypatch: pytest.Mo
             raise AssertionError(f"unexpected unbatched mise call: {cmd}")
         return CommandResult("complete -c tool\n", "", 0)
 
-    monkeypatch.setattr(completions_module, "COMPLETION_TOOLS", frozenset({"lsd", "rg", "bat", "fd"}))
+    monkeypatch.setattr(completions_module, "COMPLETION_TOOLS", frozenset({"yazi", "rg", "bat", "fd"}))
     runner = BatchRunner({"fish"}, run=handle_run)
     run_completion(make_state(runner))
     comp_dir = tmp_path / ".config/fish/completions"
-    assert (comp_dir / "lsd.fish").is_file()
+    assert (comp_dir / "yazi.fish").is_file()
     assert (comp_dir / "rg.fish").is_file()
     assert (comp_dir / "bat.fish").is_file()
     assert not (comp_dir / "fd.fish").exists()
     assert (runner.envs[("bat", "--completion", "fish")] or {})["PATH"].startswith(str(active_bin))
     assert (runner.envs[("fish", "--no-config", "--no-execute")] or {})["PATH"].startswith(str(active_bin))
 
-    parse_paths = completions_module._parse_install_paths  # noqa: SLF001
+    parse_paths = completions_module._parse_install_paths
     assert parse_paths("{not-json") == {}
     assert parse_paths("[]") == {}
     assert parse_paths(

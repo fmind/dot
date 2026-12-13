@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-import os
 import re
 import stat
 from collections.abc import Sequence
@@ -13,7 +12,7 @@ from urllib.parse import unquote, urlparse, urlsplit
 
 from fmind_dot.config import expand_path
 from fmind_dot.errors import DotError, NotGitWorkTreeError
-from fmind_dot.private_files import write_atomic_file
+from fmind_dot.private_files import lstat_regular, reject_symlink_path, write_atomic_file
 from fmind_dot.process import run_parallel
 from fmind_dot.reporting import style, use_color
 from fmind_dot.repository import find_git_repositories
@@ -29,33 +28,8 @@ _COPILOT_CONFIG_REL = Path(".copilot/config.json")
 _PI_TRUST_REL = Path(".pi/agent/trust.json")
 
 
-def _lstat_regular(path: Path) -> os.stat_result | None:
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return None
-    if stat.S_ISLNK(info.st_mode):
-        raise DotError(f"refusing symlinked trust file: {path}")
-    if not stat.S_ISREG(info.st_mode):
-        raise DotError(f"refusing non-regular trust file: {path}")
-    return info
-
-
-def _reject_symlink_path(path: Path, home: Path | None, label: str) -> None:
-    """Refuse symlinks at ``path`` or any intermediate ancestor inside ``home``."""
-    if home is not None and path.is_relative_to(home):
-        current = home
-        for part in path.relative_to(home).parts:
-            current = current / part
-            if current.is_symlink():
-                raise DotError(f"refusing symlinked {label}: {current}")
-        return
-    if path.is_symlink():
-        raise DotError(f"refusing symlinked {label}: {path}")
-
-
 def _read_text(path: Path) -> str:
-    _lstat_regular(path)
+    lstat_regular(path, label="trust file")
     try:
         return path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -67,8 +41,8 @@ def _read_text(path: Path) -> str:
 
 
 def _write_text(path: Path, text: str, *, home: Path | None = None, mode: int | None = None) -> None:
-    _reject_symlink_path(path.parent, home, "trust directory")
-    info = _lstat_regular(path)
+    reject_symlink_path(path.parent, home, "trust directory")
+    info = lstat_regular(path, label="trust file")
     file_mode = mode if mode is not None else (stat.S_IMODE(info.st_mode) if info else 0o600)
     try:
         write_atomic_file(path, text.encode("utf-8"), mode=file_mode)
@@ -102,7 +76,7 @@ def _update_trusted_list(
     header = ""
     if allow_comments:
         lines = raw.splitlines(keepends=True)
-        header = "".join(line for line in lines if _COPILOT_COMMENT.match(line))
+        header = "".join(line if line.endswith("\n") else f"{line}\n" for line in lines if _COPILOT_COMMENT.match(line))
         raw = "".join(line for line in lines if not _COPILOT_COMMENT.match(line))
     data = _load_json(path, raw)
     if not isinstance(trusted := data.setdefault(key, []), list):
@@ -129,7 +103,7 @@ def _update_pi_trust(path: Path, folders: list[str], *, home: Path | None = None
 def _harness_installed(rel_path: Path, home: Path | None = None) -> bool:
     resolved_home = (home or Path.home()).resolve()
     state_dir = (resolved_home / rel_path).parent
-    _reject_symlink_path(state_dir, resolved_home, "harness directory")
+    reject_symlink_path(state_dir, resolved_home, "harness directory")
     return state_dir.is_dir()
 
 
@@ -186,7 +160,7 @@ def register_agy_projects(folders: list[Path], include: Sequence[str], *, home: 
     """Add matching trusted repositories to agy's Remote Control project picker."""
     resolved_home = (home or Path.home()).resolve()
     registry = resolved_home / ".gemini/config/projects"
-    _reject_symlink_path(registry, resolved_home, "project registry")
+    reject_symlink_path(registry, resolved_home, "project registry")
     if not registry.is_dir():
         return []
     listed = set().union(*(_agy_project_folders(p, _read_text(p)) for p in sorted(registry.glob("*.json"))))
@@ -205,10 +179,10 @@ def register_agy_projects(folders: list[Path], include: Sequence[str], *, home: 
         digest = hashlib.sha256(str(folder).encode("utf-8")).hexdigest()
         project_id = f"local-{slug or digest[:24]}"
         target = registry / f"{project_id}.json"
-        if _lstat_regular(target) is not None:
+        if lstat_regular(target, label="trust file") is not None:
             project_id = f"local-{slug}-{digest[:8]}" if slug else f"local-{digest[:24]}"
             target = registry / f"{project_id}.json"
-            if _lstat_regular(target) is not None:
+            if lstat_regular(target, label="trust file") is not None:
                 continue
         payload = {
             "id": project_id,

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from fmind_dot import config as config_module
+from fmind_dot import policy as policy_module
 from fmind_dot.config import (
     Config,
     ConfigValidationError,
@@ -15,7 +16,6 @@ from fmind_dot.config import (
     env_path,
     expand_path,
     load_config,
-    policy,
 )
 
 
@@ -24,17 +24,22 @@ def test_defaults_and_schema_version_are_python_first() -> None:
     assert config.schema_version == 3
     assert {f.name for f in dataclasses.fields(Config)} == {
         "schema_version",
-        "audit",
         "auth",
         "pull",
         "trust",
         "privacy",
     }
-    assert config.audit.profile == "fmind"
     assert config.trust.github_owners == ["fmind"]
     assert config.trust.agy_projects == ["~/.local/share/chezmoi"]
     assert len(config.auth.workspace.scopes) > 5
-    assert "github" in policy()
+    assert policy_module.GITHUB_SCOPES
+    assert policy_module.DOCTOR_TOOLS
+    assert set(policy_module.GITHUB_SCOPES).isdisjoint(policy_module.GITHUB_REMOVE_SCOPES)
+    assert set(policy_module.GITHUB_SCOPES).isdisjoint(policy_module.GITHUB_FORBIDDEN_SCOPES)
+    assert set(policy_module.GITHUB_REMOVE_SCOPES) >= policy_module.GITHUB_FORBIDDEN_SCOPES
+    assert len(policy_module.WORKSPACE_SCOPES) <= config_module.WORKSPACE_SCOPE_LIMIT
+    assert set(policy_module.WORKSPACE_SCOPES).isdisjoint(policy_module.WORKSPACE_FORBIDDEN_SCOPES)
+    assert all(scope == scope.lower() for scope in policy_module.WORKSPACE_FORBIDDEN_SCOPES)
 
 
 @pytest.mark.parametrize("pattern", ["fmind/agent-*", "", "~", "~/ x", "./repo"])
@@ -54,21 +59,17 @@ def test_env_path_and_config_file_path(tmp_path: Path, monkeypatch: pytest.Monke
     assert expand_path("~//usr/bin/python3", home=tmp_path) == tmp_path / "usr/bin/python3"
     assert expand_path("~///", home=tmp_path) == tmp_path
     assert config_module.GITHUB_SCOPES
-    with pytest.raises(AttributeError):
-        _ = config_module.NO_SUCH_POLICY_CONSTANT
 
 
 def test_load_config_overlay_and_strict_validation(tmp_path: Path) -> None:
     path = tmp_path / "dot.yaml"
     path.write_text(
-        "audit:\n  profile: generic\n"
         "pull:\n  directories: [~/code]\ntrust:\n  github_owners: [acme]\n"
         "privacy:\n  allowed_tokens: [CustomToken]\n"
         "auth:\n  workspace:\n    extra_scopes: [youtube.readonly]\n",
         encoding="utf-8",
     )
     config = load_config(path)
-    assert config.audit.profile == "generic"
     assert config.pull.directories == ["~/code"]
     assert config.trust.agy_projects == ["~/.local/share/chezmoi"]
     assert config.privacy.allowed_tokens == ["CustomToken"]
@@ -119,8 +120,7 @@ def test_load_config_overlay_and_strict_validation(tmp_path: Path) -> None:
 
     for bad_yaml, match in (
         ("schema_version: true\n", r"schema_version: must be 3"),
-        ("audit:\n  profile: bogus\n", r"audit\.profile: must be one of"),
-        ("audit:\n  agents_warn_tokens: 1000\n", r"audit\.agents_warn_tokens: unknown setting"),
+        ("audit:\n  profile: generic\n", r"audit: unknown setting"),
         ("auth:\n  workspace:\n    project: p1\n", r"auth\.workspace\.project: unknown setting"),
         ("auth:\n  login: []\n", r"auth\.login: must contain at least one"),
         ("auth:\n  login: [bogus]\n", r"auth\.login\.0: must be one of"),

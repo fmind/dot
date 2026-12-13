@@ -63,12 +63,14 @@ SAFE_HOST_TOKENS = {
     "aws",
     "azure",
     "azuredatabricks",
+    "blog",
     "chezmoi",
     "client",
     "clients",
     "cloud",
     "code",
     "codespace",
+    "core",
     "courses",
     "customers",
     "darwin",
@@ -76,11 +78,13 @@ SAFE_HOST_TOKENS = {
     "databricks",
     "debian",
     "default",
+    "demo",
     "desktop",
     "developer",
     "docs",
     "documents",
     "downloads",
+    "droid",
     "example",
     "fmind",
     "gcp",
@@ -91,6 +95,7 @@ SAFE_HOST_TOKENS = {
     "gserviceaccount",
     "home",
     "hurier",
+    "infra",
     "internal",
     "invalid",
     "linux",
@@ -99,6 +104,7 @@ SAFE_HOST_TOKENS = {
     "localhost",
     "macbook",
     "macos",
+    "main",
     "mederic",
     "personal",
     "private",
@@ -111,6 +117,7 @@ SAFE_HOST_TOKENS = {
     "runner",
     "services",
     "share",
+    "site",
     "staging",
     "test",
     "tests",
@@ -218,9 +225,6 @@ def _add_path_tokens(val: str, add: Callable[[str], None]) -> None:
 
 def _extract_dot_config_tokens(configs: list[dict[str, Any]], add: Callable[[str], None]) -> None:
     for cfg in configs:
-        for sec in (cfg.get("auth") or {}).values() if isinstance(cfg.get("auth"), dict) else ():
-            if isinstance(sec, dict) and isinstance(proj := sec.get("project"), str):
-                add(proj)
         for section, key in (("pull", "directories"), ("trust", "github_owners"), ("trust", "agy_projects")):
             if not (isinstance(sec := cfg.get(section), dict) and isinstance(vals := sec.get(key), list)):
                 continue
@@ -408,8 +412,11 @@ def scan_path_label(rel: str, label: str, token_pat: re.Pattern[str] | None, *, 
     findings: list[str] = []
     bad = [m for m in EMAIL_PATTERN.finditer(label) if not is_allowed_email_domain(m.group(2))]
     findings.extend(f"{rel}: unapproved email domain {m.group(2)!r} in {kind} {label!r}; {_EMAIL_HINT}" for m in bad)
-    if token_pat is not None and (hit := token_pat.search(label)) is not None:
-        findings.append(f"{rel}: {kind} contains local workstation identifier {hit.group(0)!r} {_HOST_HINT}")
+    if token_pat is not None:
+        findings.extend(
+            f"{rel}: {kind} contains local workstation identifier {token!r} {_HOST_HINT}"
+            for token in dict.fromkeys(m.group(0) for m in token_pat.finditer(label))
+        )
     return findings
 
 
@@ -421,8 +428,11 @@ def scan_text(rel: str, text: str, token_pat: re.Pattern[str] | None) -> list[st
         local, _, dom = (comment := m.group(1)).rpartition("@")
         if not (local and is_allowed_email_domain(dom)):
             findings.append(f"{rel}: SSH key comment {comment!r} {_SSH_HINT}")
-    if token_pat is not None and (hit := token_pat.search(text)) is not None:
-        findings.append(f"{rel}: contains local workstation identifier {hit.group(0)!r} {_HOST_HINT}")
+    if token_pat is not None:
+        findings.extend(
+            f"{rel}: contains local workstation identifier {token!r} {_HOST_HINT}"
+            for token in dict.fromkeys(m.group(0) for m in token_pat.finditer(text))
+        )
     return findings
 
 

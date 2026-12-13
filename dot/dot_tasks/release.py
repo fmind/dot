@@ -101,7 +101,8 @@ def _confirm_release(state: State, bumped: str, *, yes: bool) -> bool:
 
 
 def _tag_and_push(state: State, root: Path, remote: str, branch: str, bumped: str) -> None:
-    push = ["git", "push", "--atomic", remote, f"HEAD:refs/heads/{branch}", f"refs/tags/{bumped}"]
+    # _prepare already ran the superset gate (`all`, `test:starters`, `check:completions`).
+    push = ["git", "push", "--no-verify", "--atomic", remote, f"HEAD:refs/heads/{branch}", f"refs/tags/{bumped}"]
     push_s = " ".join(push)
     try:
         _git(state, "tag", bumped, "-m", bumped, cwd=root)

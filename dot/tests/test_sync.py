@@ -65,6 +65,7 @@ def test_merge_spec_precedence_union_env_tokens_and_convergence(tmp_path: Path) 
                 "flag": True,
             },
             "union": {"nested": {"allow": ["a", "b"]}},
+            "unset": ["stale.key", "nested.drop"],
             "env_managed": [
                 {
                     "when": "DEMO_PROJECT",
@@ -124,13 +125,35 @@ def test_merge_spec_precedence_union_env_tokens_and_convergence(tmp_path: Path) 
     assert env_rendered is not None
     assert json.loads(env_rendered)["cloud"] == {"project": 'proj-"quote', "location": "global"}
 
-    # Union preserves existing order and deduplicates; invalid types fail closed.
-    existing = json.dumps({"nested": {"allow": ["z", "a", "z"]}})
+    # Union preserves defaults/managed and existing order, deduplicates; unset removes dotted keys and prunes empty parents.
+    defaults_union = _write_spec(
+        tmp_path / "configs",
+        "union-defaults.json",
+        {
+            "target": "~/.demo/union.json",
+            "defaults": {"items": ["d1"]},
+            "managed": {"group": {"fixed": ["m1"]}},
+            "union": {"items": ["u1"], "group": {"fixed": ["u2"]}},
+        },
+    )
+    du_rendered, _ = merge_spec(defaults_union, "", home=home, env={}, os_name="linux", python3_bin="/usr/bin/python3")
+    assert du_rendered is not None
+    assert json.loads(du_rendered) == {"items": ["d1", "u1"], "group": {"fixed": ["m1", "u2"]}}
+
+    existing = json.dumps({"nested": {"allow": ["z", "a", "z"], "drop": True}, "stale": {"key": 1}})
     u_rendered, _ = merge_spec(spec, existing, home=home, env={}, os_name="linux", python3_bin="/usr/bin/python3")
     assert u_rendered is not None
-    assert json.loads(u_rendered)["nested"]["allow"] == ["z", "a", "b"]
+    u_data = json.loads(u_rendered)
+    assert u_data["nested"]["allow"] == ["z", "a", "b"]
+    assert "drop" not in u_data["nested"]
+    assert "stale" not in u_data
+    union_only = _write_spec(
+        tmp_path / "configs", "union-only.json", {"target": "~/.demo/u.json", "union": {"nested": {"allow": ["a"]}}}
+    )
     with pytest.raises(DotError, match=r"nested must be an object"):
-        merge_spec(spec, json.dumps({"nested": []}), home=home, env={}, os_name="linux", python3_bin="/usr/bin/python3")
+        merge_spec(
+            union_only, json.dumps({"nested": []}), home=home, env={}, os_name="linux", python3_bin="/usr/bin/python3"
+        )
     with pytest.raises(DotError, match=r"nested\.allow must be an array"):
         merge_spec(
             spec,
@@ -242,6 +265,10 @@ def test_sync_configs_filters_permissions_symlinks_and_validation(tmp_path: Path
     _write_spec(bad_source / "configs", "bad.json", {"target": "~/../escape.json"})
     with pytest.raises(DotError, match="escapes home"):
         sync_configs(bad_source, home=home, env={}, os_name="linux", write=False)
+    for bad_unset in ("permissions.deny", [""], ["permissions..deny"]):
+        _write_spec(bad_source / "configs", "bad.json", {"target": "~/.x.json", "unset": bad_unset})
+        with pytest.raises(DotError, match="unset must be an array of dotted key paths"):
+            sync_configs(bad_source, home=home, env={}, os_name="linux", write=False)
 
 
 def test_sync_cli_diff_check_apply_json_and_usage_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -294,97 +321,12 @@ def test_sync_cli_diff_check_apply_json_and_usage_errors(tmp_path: Path, monkeyp
     assert bad_env.exit_code == 1
 
 
-def test_sync_cli_detects_and_reconciles_stale_pi_packages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from fmind_dot.process import CommandResult
-    from fmind_dot.state import State
-    from tests.fakes import ScriptedRunner
-
-    home = tmp_path / "home"
-    source = tmp_path / "source"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("PI_OFFLINE", raising=False)
-
-    sha_old = "b0a5ae17fbf44d9b6a8f722aaff1c4be1ddebe67"
-    sha_new = "4bb0e501fae0331a1fba1bb68ed991cb2a75f960"
-    _write_spec(
-        source / "configs",
-        "pi-settings.json",
-        {
-            "target": "~/.pi/agent/settings.json",
-            "managed": {"packages": [f"git:github.com/fmind/pi-extensions@{sha_new}"]},
-        },
-    )
-    settings_path = home / ".pi/agent/settings.json"
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
-    settings_path.write_text(
-        json.dumps({"packages": [f"git:github.com/fmind/pi-extensions@{sha_new}"]}) + "\n", encoding="utf-8"
-    )
-    settings_path.chmod(0o600)
-    checkout_head = home / ".pi/agent/git/github.com/fmind/pi-extensions/.git/HEAD"
-    checkout_head.parent.mkdir(parents=True, exist_ok=True)
-    checkout_head.write_text(f"{sha_old}\n", encoding="utf-8")
-
-    runner = CliRunner()
-    # --check and --diff detect stale checkout even when settings.json already matches.
-    chk = runner.invoke(app, ["sync", "--source", str(source), "--check"])
-    assert chk.exit_code == 1
-    assert "b0a5ae1" in chk.stdout
-    assert "4bb0e50" in chk.stdout
-    diff = runner.invoke(app, ["sync", "--source", str(source), "--diff"])
-    assert diff.exit_code == 0
-    assert "~/.pi/agent/git" in diff.stdout
-
-    # PI_OFFLINE=1 skips reconciliation without invoking pi.
-    monkeypatch.setenv("PI_OFFLINE", "1")
-    offline_calls: list[list[str]] = []
-    monkeypatch.setattr(
-        "fmind_dot.state.State",
-        lambda **_kw: State(
-            runner=ScriptedRunner({"pi"}, run=lambda cmd, *_a: (offline_calls.append(cmd), CommandResult("", "", 0))[1])
-        ),
-    )
-    offline_res = runner.invoke(app, ["sync", "--source", str(source)])
-    assert offline_res.exit_code == 0
-    assert offline_calls == []
-    assert "PI_OFFLINE" in offline_res.stdout
-    monkeypatch.delenv("PI_OFFLINE")
-
-    # Failed pi update --extensions warns on stderr without crashing dot sync.
-    monkeypatch.setattr(
-        "fmind_dot.state.State",
-        lambda **_kw: State(runner=ScriptedRunner({"pi"}, run=lambda *_a: CommandResult("", "network unreachable", 1))),
-    )
-    warn_res = runner.invoke(app, ["sync", "--source", str(source)])
-    assert warn_res.exit_code == 0
-    assert "network unreachable" in warn_res.stderr
-
-    # Successful pi update --extensions reconciles HEAD and reports changed.
-    reconcile_calls: list[list[str]] = []
-
-    def fake_pi_update(cmd: list[str], *_a: object) -> CommandResult:
-        reconcile_calls.append(cmd)
-        checkout_head.write_text(f"{sha_new}\n", encoding="utf-8")
-        return CommandResult("updated\n", "", 0)
-
-    monkeypatch.setattr(
-        "fmind_dot.state.State",
-        lambda **_kw: State(runner=ScriptedRunner({"pi"}, run=fake_pi_update)),
-    )
-    ok_res = runner.invoke(app, ["sync", "--source", str(source)])
-    assert ok_res.exit_code == 0
-    assert len(reconcile_calls) == 1
-    assert reconcile_calls[0][1:] == ["update", "--extensions"]
-    assert "reconciled 1 pinned Pi package(s)" in ok_res.stdout
-    assert runner.invoke(app, ["sync", "--source", str(source), "--check"]).exit_code == 0
-
-
 def test_default_python3_avoids_macos_uninstalled_clt_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import subprocess
 
     from fmind_dot import sync as sync_module
 
-    sync_module._default_python3.cache_clear()  # noqa: SLF001
+    sync_module._default_python3.cache_clear()
     monkeypatch.setattr(sync_module.sys, "platform", "darwin")
     real_is_file = Path.is_file
 
@@ -401,16 +343,16 @@ def test_default_python3_avoids_macos_uninstalled_clt_stub(tmp_path: Path, monke
         "run",
         lambda *_a, **_kw: subprocess.CompletedProcess([], 2, "", "xcode-select: error\n"),
     )
-    assert sync_module._default_python3() == "python3"  # noqa: SLF001
+    assert sync_module._default_python3() == "python3"
 
     dev = tmp_path / "Xcode.app/Contents/Developer"
     (dev / "usr/bin").mkdir(parents=True)
     (dev / "usr/bin/python3").write_text("", encoding="utf-8")
-    sync_module._default_python3.cache_clear()  # noqa: SLF001
+    sync_module._default_python3.cache_clear()
     monkeypatch.setattr(
         sync_module.subprocess,
         "run",
         lambda *_a, **_kw: subprocess.CompletedProcess([], 0, f"{dev}\n", ""),
     )
-    assert sync_module._default_python3() == "/usr/bin/python3"  # noqa: SLF001
-    sync_module._default_python3.cache_clear()  # noqa: SLF001
+    assert sync_module._default_python3() == "/usr/bin/python3"
+    sync_module._default_python3.cache_clear()

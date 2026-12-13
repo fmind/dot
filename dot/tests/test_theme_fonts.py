@@ -45,7 +45,7 @@ def test_font_installation_targets(platform: str, prefix: str, tmp_path: Path) -
         assert url.startswith("https://"), target
         assert "refreshPeriod" not in entry, target
         assert re.fullmatch(r"[0-9a-f]{64}", entry.get("checksum", {}).get("sha256", "")), target
-        assert re.search(r"/[0-9a-f]{40}/", url) or "/releases/download/v" in url, target
+        assert re.search(r"/[0-9a-f]{40}(?:/|\.tar\.gz$)", url) or "/releases/download/v" in url, target
 
 
 def test_theme_externals_pinned_typst_copy_and_skill_references(
@@ -53,23 +53,32 @@ def test_theme_externals_pinned_typst_copy_and_skill_references(
 ) -> None:
     themes = {t: e for t, e in rendered_externals.items() if "fmind/theme" in e.get("url", "")}
     assert {
-        ".agents/DESIGN.md",
+        ".agents",
         ".config/fish/themes/fmind.theme",
         ".config/nvim/colors/fmind.lua",
         ".config/git/theme.gitconfig",
         ".config/git/colors.gitconfig",
         ".pi/agent/themes/fmind.json",
     } <= set(themes)
-    assert len({re.findall(r"fmind/theme/([0-9a-f]{40})/", e["url"])[0] for e in themes.values()}) == 1
+    shas = {
+        re.findall(r"fmind/theme/(?:archive/)?([0-9a-f]{40})(?:/|\.tar\.gz$)", e["url"])[0] for e in themes.values()
+    }
+    assert len(shas) == 1
 
-    # Vendored Typst theme matches the checksum pinned in .chezmoiexternal.toml.tmpl.
-    pinned_sha = rendered_externals[".agents/themes/typst/fmind.typ"]["checksum"]["sha256"]
-    actual_sha = hashlib.sha256(
-        (ROOT / "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ").read_bytes()
-    ).hexdigest()
-    assert actual_sha == pinned_sha
+    agents_entry = rendered_externals[".agents"]
+    assert agents_entry["type"] == "archive"
+    assert agents_entry["stripComponents"] == 1
+    includes = set(agents_entry["include"])
+    assert "*/DESIGN.md" in includes
+    assert "*/themes/typst/fmind.typ" in includes
+    assert (ROOT / "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ").is_file()
 
-    # Skills reference only deployed ~/.agents/themes/* files.
+    # Skills reference only deployed ~/.agents/themes/* files extracted by the .agents archive.
+    deployed_themes = {
+        f".agents/{pattern.removeprefix('*/')}"
+        for pattern in includes
+        if pattern.startswith("*/themes/") and pattern.count("/") == 3
+    }
     referenced = {
         m.removeprefix("~/")
         for path in (ROOT / "skills").rglob("*")
@@ -77,10 +86,10 @@ def test_theme_externals_pinned_typst_copy_and_skill_references(
         for m in re.findall(r"~/\.agents/themes/[\w-]+/[\w.-]+\.\w+", path.read_text(encoding="utf-8"))
     }
     assert referenced
-    assert referenced <= set(rendered_externals)
+    assert referenced <= deployed_themes
 
 
-def test_copied_theme_registry_parsers_and_staleness(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_copied_theme_registry_parsers_and_staleness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     listed = subprocess.check_output(
         ["git", "grep", "--untracked", "-l", "fmind/theme/blob/main/themes/", "--", ":!dot/"],
         cwd=ROOT,
@@ -112,35 +121,52 @@ def test_copied_theme_registry_parsers_and_staleness(monkeypatch: pytest.MonkeyP
         f"{source}: palette differs from themes/starship/fmind.toml"
     ]
 
-    expected = (ROOT / "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ").read_bytes()
-    assert theme_pin.stale_raw_copies(lambda _p: expected) == []
-    assert theme_pin.stale_raw_copies(lambda _p: b"stale") == [
-        "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ: differs from themes/typst/fmind.typ"
-    ]
+    # sync_raw_copies updates stale vendored raw copies atomically and is idempotent.
+    monkeypatch.setattr(theme_pin, "ROOT", tmp_path)
+    raw_rel = "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ"
+    raw_path = tmp_path / raw_rel
+    raw_path.parent.mkdir(parents=True)
+    raw_path.write_bytes(b"old-typst")
+    assert theme_pin.sync_raw_copies(lambda _p: b"new-typst") == [raw_rel]
+    assert raw_path.read_bytes() == b"new-typst"
+    assert theme_pin.sync_raw_copies(lambda _p: b"new-typst") == []
 
 
 def test_theme_pin_checkout_rewrite_and_main(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    template = '{{ $base := "https://raw.githubusercontent.com/fmind/theme/' + "a" * 40 + '" }}\n'
-    for rel in ("themes/fish/fmind.fish", "DESIGN.md"):
+    template = (
+        '{{ $rev := "' + "a" * 40 + '" }}\n'
+        '{{ $base := printf "https://raw.githubusercontent.com/fmind/theme/%s" $rev }}\n'
+        '[".agents"]\n'
+        '    type = "archive"\n'
+        '    url = "https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz"\n'
+        f'    checksum.sha256 = "{"1" * 64}"\n'
+    )
+    for rel in ("themes/fish/fmind.fish", "themes/bat/fmind.tmTheme"):
         template += (
             f'["{rel}"]\n    type = "file"\n    url = "{{{{ $base }}}}/{rel}"\n    checksum.sha256 = "{"0" * 64}"\n'
         )
     requested: list[str] = []
-    pinned = theme_pin.pin(template, "b" * 40, lambda rel: (requested.append(rel), b"theme")[1])
-    assert requested == ["themes/fish/fmind.fish", "DESIGN.md"]
+    archive_revs: list[str] = []
+    fake_archive_sha = hashlib.sha256(b"archive-tarball").hexdigest()
+    pinned = theme_pin.pin(
+        template,
+        "b" * 40,
+        lambda rel: (requested.append(rel), b"theme")[1],
+        archive_sha256=lambda rev: (archive_revs.append(rev), fake_archive_sha)[1],
+    )
+    assert requested == ["themes/fish/fmind.fish", "themes/bat/fmind.tmTheme"]
+    assert archive_revs == ["b" * 40]
     assert "0" * 64 not in pinned
+    assert "1" * 64 not in pinned
     assert "b" * 40 in pinned
+    assert fake_archive_sha in pinned
     assert hashlib.sha256(b"theme").hexdigest() in pinned
-    with pytest.raises(ValueError, match="pinned revision"):
-        theme_pin.pin(template.replace("a" * 40, "main"), "b" * 40, lambda _p: b"x")
+    with pytest.raises(ValueError, match="theme revision variable"):
+        theme_pin.pin(template.replace("a" * 40, "main"), "b" * 40, lambda _p: b"x", lambda _r: fake_archive_sha)
     with pytest.raises(ValueError, match="no checksummed theme entries"):
-        theme_pin.pin(
-            '{{ $base := "https://raw.githubusercontent.com/fmind/theme/' + "a" * 40 + '" }}\n',
-            "b" * 40,
-            lambda _p: b"x",
-        )
+        theme_pin.pin('{{ $rev := "' + "a" * 40 + '" }}\n', "b" * 40, lambda _p: b"x", lambda _r: fake_archive_sha)
 
     # checkout_theme clones a local git repo and guards against missing/escaping paths.
     upstream = tmp_path / "upstream"
@@ -173,10 +199,14 @@ def test_theme_pin_checkout_rewrite_and_main(
         assert sha2 == head_sha
         assert reader2("DESIGN.md") == b"# Design\n"
 
-    # main() validation, stale rejection, and idempotent write.
+    # main() validation, stale rejection without touching raw copies, auto-sync, and idempotent write.
     ext_file = tmp_path / ".chezmoiexternal.toml.tmpl"
     ext_file.write_text(template, encoding="utf-8")
+    raw_file = tmp_path / "dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ"
+    raw_file.parent.mkdir(parents=True)
+    raw_file.write_bytes(b"old-typst")
     monkeypatch.setattr(theme_pin, "ROOT", tmp_path)
+    monkeypatch.setattr(theme_pin, "fetch_archive_sha256", lambda _r: fake_archive_sha)
 
     monkeypatch.setattr("sys.argv", ["theme_pin", "--revision", "not-a-sha"])
     with pytest.raises(SystemExit) as bad_rev:
@@ -189,15 +219,18 @@ def test_theme_pin_checkout_rewrite_and_main(
 
     monkeypatch.setattr(theme_pin, "checkout_theme", fake_checkout)
     monkeypatch.setattr("sys.argv", ["theme_pin", "--revision", head_sha])
-    monkeypatch.setattr(theme_pin, "stale_raw_copies", lambda _r: [])
     monkeypatch.setattr(theme_pin, "stale_copies", lambda _r: ["dot_config/starship.toml: stale"])
     assert theme_pin.main() == 1
     assert "Copy the upstream blocks" in capsys.readouterr().err
     assert ext_file.read_text(encoding="utf-8") == template
+    assert raw_file.read_bytes() == b"old-typst"
 
     monkeypatch.setattr(theme_pin, "stale_copies", lambda _r: [])
     assert theme_pin.main() == 0
-    assert f"fmind/theme pinned to {head_sha}" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "synced dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ" in out
+    assert f"fmind/theme pinned to {head_sha}" in out
+    assert raw_file.read_bytes() == b"theme-bytes"
     pinned_text = ext_file.read_text(encoding="utf-8")
     assert head_sha in pinned_text
     assert theme_pin.main() == 0

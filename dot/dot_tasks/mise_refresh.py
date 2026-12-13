@@ -68,6 +68,39 @@ def _missing_platform_checksums(
     ]
 
 
+def _validate_tool(
+    name: str,
+    settings: object,
+    entries: Sequence[Mapping[str, object]],
+    py: object,
+    lockfile_platforms: object,
+) -> list[str]:
+    if not entries or any(not e.get("version") for e in entries):
+        return [f"{name}: missing locked version"]
+    issues: list[str] = []
+    versions = sorted({str(e["version"]) for e in entries})
+    if len(versions) > 1:
+        issues.append(f"{name}: multiple locked versions ({', '.join(versions)})")
+    if any("specifiers" in e for e in entries) and any("specifiers" not in e for e in entries):
+        issues.append(f"{name}: stale lock entry without specifiers")
+    if name.startswith("pypi:"):
+        if isinstance(py, str):
+            if not isinstance(settings, dict) or settings.get("python") != py:
+                issues.append(f"{name}: missing python = {py!r}")
+            elif any(not isinstance(opts := e.get("options"), dict) or opts.get("python") != py for e in entries):
+                issues.append(f"{name}: lock options missing python = {py!r}")
+        if any("uv" not in e for e in entries):
+            issues.append(f"{name}: missing dependency graph")
+        return issues
+    if name.startswith("npm:"):
+        if any("aube" not in e for e in entries):
+            issues.append(f"{name}: missing dependency graph")
+        return issues
+    if missing_ck := _missing_platform_checksums(entries, settings, lockfile_platforms):
+        issues.append(f"{name}: missing sha256 checksum for {', '.join(missing_ck)}")
+    return issues
+
+
 def validate(configuration: Path, config_name: str = "config.toml", *, check_orphan_graphs: bool = True) -> None:
     """Enforce repo-specific lock invariants (pypi python pin, platform sha256 checksums, orphan keys/graphs)."""
     config = tomllib.loads((configuration / config_name).read_text(encoding="utf-8"))
@@ -77,20 +110,7 @@ def validate(configuration: Path, config_name: str = "config.toml", *, check_orp
     declared, locked_tools = config["tools"], lock.get("tools", {})
     findings: list[str] = []
     for name, settings in declared.items():
-        entries = locked_tools.get(name, [])
-        if not entries or any(not e.get("version") for e in entries):
-            findings.append(f"{name}: missing locked version")
-            continue
-        if name.startswith("pypi:"):
-            if isinstance(py, str):
-                if not isinstance(settings, dict) or settings.get("python") != py:
-                    findings.append(f"{name}: missing python = {py!r}")
-                elif any(not isinstance(opts := e.get("options"), dict) or opts.get("python") != py for e in entries):
-                    findings.append(f"{name}: lock options missing python = {py!r}")
-            if any("uv" not in e for e in entries):
-                findings.append(f"{name}: missing dependency graph")
-        elif missing_ck := _missing_platform_checksums(entries, settings, lockfile_platforms):
-            findings.append(f"{name}: missing sha256 checksum for {', '.join(missing_ck)}")
+        findings.extend(_validate_tool(name, settings, locked_tools.get(name, []), py, lockfile_platforms))
     findings.extend(
         f"{name}: orphan tool in mise.lock (not declared in {config_name})"
         for name in sorted(set(locked_tools) - set(declared))
@@ -119,7 +139,9 @@ def _run_lock(cmd: Sequence[str], *, cwd: Path, env: Mapping[str, str], timeout:
     try:
         with deferred_launch_interrupts():
             # Fixed `mise lock` argv with tool keys validated against config.toml, shell=False.
-            proc = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, start_new_session=True)  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
+            proc = subprocess.Popen(
+                args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, start_new_session=True
+            )  # nosemgrep: dangerous-subprocess-use-audit
         returncode = proc.wait(timeout=timeout)
     except BaseException:
         if proc is not None:

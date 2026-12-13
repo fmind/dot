@@ -50,27 +50,6 @@ def _add_login_options(parser: Parser, prefix: str = "") -> None:
         parser.add_argument(*flags, dest=dest, action="store_true", help=help_text)
 
 
-def _register_audit(commands: Parser) -> None:
-    desc = "Audit repositories (or workspace folders) for agent-layer duplicates, workflow sprawl, and governance drift"
-    epilog = (
-        "Read-only. --json emits dot.audit/v3. Reads audit.profile from dot.yaml; --profile overrides per run. "
-        "Smells (AGENTS.md size, boilerplate, workflow count) warn without failing --check; broken files and duplicate names fail. "
-        "Exit 0 on pass/warn; 1 on invalid path/config or with --check on any fail finding; 2 on conflicting flags.\n\n"
-        "Examples: dot audit · dot audit ~/fmind · dot audit --profile generic --check --json"
-    )
-    a = commands.command("audit", desc, _lazy("audit", "_audit"), config=True, epilog=epilog)
-    a.add_argument("paths", nargs="*", type=Path, help="Repositories or workspace folders to audit [default: .]")
-    a.add_argument("--check", action="store_true", help="Exit 1 if any repository has a fail finding")
-    a.add_argument(
-        "--profile",
-        choices=("fmind", "generic"),
-        default=None,
-        help="Override audit.profile from dot.yaml (fmind or generic)",
-    )
-    add_json(a)
-    add_quiet(a)
-
-
 def _register_context(commands: Parser) -> None:
     desc = (
         "Measure global, project, and combined AGENTS.md, skill, and subagent discovery costs; report duplicate names"
@@ -241,7 +220,6 @@ def build_parser() -> Parser:
     )
     add_no_color(root)
     root.set_defaults(handler=root.show_help, needs_config=False, parser=root)
-    _register_audit(root)
     _register_context(root)
     _register_doctor(root)
     _register_login(root)

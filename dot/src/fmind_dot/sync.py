@@ -19,13 +19,12 @@ from pathlib import Path
 from typing import Any
 
 from fmind_dot.errors import DotError, UsageError
-from fmind_dot.pi_packages import format_pi_package_drift, inspect_pi_packages, reconcile_pi_packages
-from fmind_dot.private_files import write_atomic_file
+from fmind_dot.private_files import lstat_regular, reject_symlink_path, repair_regular_file, write_atomic_file
 from fmind_dot.reporting import display_path, style, use_color, write_json
 from fmind_dot.state import State
 
 _ALLOWED_SPEC_KEYS = frozenset(
-    {"target", "mode", "format", "os", "only_if_exists", "defaults", "managed", "union", "env_managed"}
+    {"target", "mode", "format", "os", "only_if_exists", "defaults", "managed", "union", "unset", "env_managed"}
 )
 _SUPPORTED_FORMATS = frozenset({"json", "jsonc"})
 _SUPPORTED_OS = frozenset({"linux", "darwin"})
@@ -181,24 +180,43 @@ def _union_lists(existing: Any, spec_items: list[Any], dotted: str) -> list[Any]
     return combined
 
 
-def _apply_union(
-    current: dict[str, Any], desired: dict[str, Any], union_spec: dict[str, Any], *, prefix: str = ""
-) -> None:
+def _apply_union(desired: dict[str, Any], union_spec: dict[str, Any], *, prefix: str = "") -> None:
     for key, spec_val in union_spec.items():
         dotted = f"{prefix}.{key}" if prefix else key
-        existing = current.get(key)
+        existing = desired.get(key)
         if isinstance(spec_val, dict):
             if existing is not None and not isinstance(existing, dict):
                 raise DotError(f"{dotted} must be an object")
-            target_dict = desired.get(key)
-            if not isinstance(target_dict, dict):
-                target_dict = {}
-                desired[key] = target_dict
-            _apply_union(existing or {}, target_dict, spec_val, prefix=dotted)
+            target_dict = existing if isinstance(existing, dict) else {}
+            desired[key] = target_dict
+            _apply_union(target_dict, spec_val, prefix=dotted)
         elif isinstance(spec_val, list):
             desired[key] = _union_lists(existing, spec_val, dotted)
         else:
             raise DotError(f"union spec at {dotted} must be an object or array")
+
+
+def _unset_path(node: dict[str, Any], parts: list[str]) -> bool:
+    key = parts[0]
+    if key not in node:
+        return False
+    if len(parts) == 1:
+        del node[key]
+        return True
+    child = node[key]
+    if not isinstance(child, dict):
+        return False
+    removed = _unset_path(child, parts[1:])
+    if removed and not child:
+        del node[key]
+    return removed
+
+
+def _validate_unset(value: Any, spec_path: Path) -> None:
+    if not isinstance(value, list) or any(
+        not isinstance(path, str) or not path or any(not seg for seg in path.split(".")) for path in value
+    ):
+        raise DotError(f"{spec_path}: unset must be an array of dotted key paths")
 
 
 def _load_spec(spec_path: Path) -> dict[str, Any]:
@@ -223,6 +241,7 @@ def _load_spec(spec_path: Path) -> dict[str, Any]:
         val = raw.get(field)
         if val is not None and not isinstance(val, dict):
             raise DotError(f"{spec_path}: {field} must be an object")
+    _validate_unset(raw.get("unset", []), spec_path)
     env_managed = raw.get("env_managed", [])
     if not isinstance(env_managed, list):
         raise DotError(f"{spec_path}: env_managed must be an array")
@@ -236,46 +255,16 @@ def _load_spec(spec_path: Path) -> dict[str, Any]:
     return raw
 
 
-def _reject_symlink_path(path: Path, home: Path, label: str) -> None:
-    if path.is_relative_to(home):
-        current = home
-        for part in path.relative_to(home).parts:
-            current = current / part
-            if current.is_symlink():
-                raise DotError(f"refusing symlinked {label}: {current}")
-        return
-    if path.is_symlink():
-        raise DotError(f"refusing symlinked {label}: {path}")
-
-
-def _lstat_regular(path: Path) -> os.stat_result | None:
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return None
-    if stat.S_ISLNK(info.st_mode):
-        raise DotError(f"refusing symlinked config file: {path}")
-    if not stat.S_ISREG(info.st_mode):
-        raise DotError(f"refusing non-regular config file: {path}")
-    return info
-
-
 def _chmod_regular(path: Path, mode: int) -> None:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, flags)
-    try:
-        fd_stat = os.fstat(fd)
-        if not stat.S_ISREG(fd_stat.st_mode):
-            raise DotError(f"refusing non-regular config file: {path}")
-        if hasattr(os, "geteuid") and fd_stat.st_uid != os.geteuid():
-            raise DotError(f"refusing config file owned by uid {fd_stat.st_uid}: {path}")
-        os.fchmod(fd, mode)
-    finally:
-        os.close(fd)
+    info = lstat_regular(path, label="config file")
+    if info is None:
+        raise DotError(f"missing config file: {path}")
+    if (err := repair_regular_file(path, stat.S_IMODE(info.st_mode), expected_mode=mode)) is not None:
+        raise DotError(f"{err}: {path}")
 
 
 def _ensure_private_parents(directory: Path, home: Path) -> None:
-    _reject_symlink_path(directory, home, "config directory")
+    reject_symlink_path(directory, home, "config directory")
     if directory.is_dir():
         return
     missing: list[Path] = []
@@ -288,8 +277,9 @@ def _ensure_private_parents(directory: Path, home: Path) -> None:
         part.chmod(0o700)
 
 
-def merge_spec(
+def _merge_loaded_spec(
     spec_path: Path,
+    spec: Mapping[str, Any],
     existing_text: str,
     *,
     home: Path,
@@ -297,8 +287,6 @@ def merge_spec(
     os_name: str,
     python3_bin: str | None = None,
 ) -> tuple[str | None, str]:
-    """Merge one spec against existing text; returns (rendered_or_None_if_unchanged_or_skipped, status)."""
-    spec = _load_spec(spec_path)
     if (required_os := spec.get("os")) is not None and required_os != os_name:
         return None, "skipped-os"
     if spec.get("only_if_exists", False) and not existing_text.strip():
@@ -319,11 +307,29 @@ def merge_spec(
     desired = _deep_merge(_deep_merge(defaults, current), managed)
     if union_spec := spec.get("union"):
         expanded_union = _expand_value(union_spec, home=home, env=env, python3_bin=py_bin, spec_path=spec_path)
-        _apply_union(current, desired, expanded_union)
+        _apply_union(desired, expanded_union)
+    for dotted in spec.get("unset") or []:
+        _unset_path(desired, dotted.split("."))
 
     if existing_text.strip() and _json_equal(current, desired):
         return None, "ok"
     return json.dumps(desired, indent=2, ensure_ascii=False) + "\n", "changed"
+
+
+def merge_spec(
+    spec_path: Path,
+    existing_text: str,
+    *,
+    home: Path,
+    env: Mapping[str, str],
+    os_name: str,
+    python3_bin: str | None = None,
+) -> tuple[str | None, str]:
+    """Merge one spec against existing text; returns (rendered_or_None_if_unchanged_or_skipped, status)."""
+    spec = _load_spec(spec_path)
+    return _merge_loaded_spec(
+        spec_path, spec, existing_text, home=home, env=env, os_name=os_name, python3_bin=python3_bin
+    )
 
 
 def _default_source(home: Path, env: Mapping[str, str]) -> Path:
@@ -347,8 +353,8 @@ def _sync_one_spec(
     if (required_os := spec.get("os")) is not None and required_os != active_os:
         return SyncResult(spec_path.name, target, "skipped", reason=f"{required_os} only")
 
-    _reject_symlink_path(target.parent, resolved_home, "config directory")
-    info = _lstat_regular(target)
+    reject_symlink_path(target.parent, resolved_home, "config directory")
+    info = lstat_regular(target, label="config file")
     existing = ""
     if info is not None:
         try:
@@ -358,8 +364,8 @@ def _sync_one_spec(
         except OSError as error:
             raise DotError(f"failed to read config file {target}: {error}") from error
 
-    rendered, status = merge_spec(
-        spec_path, existing, home=resolved_home, env=active_env, os_name=active_os, python3_bin=python3_bin
+    rendered, status = _merge_loaded_spec(
+        spec_path, spec, existing, home=resolved_home, env=active_env, os_name=active_os, python3_bin=python3_bin
     )
     if status == "skipped-missing":
         return SyncResult(spec_path.name, target, "skipped", reason="absent")
@@ -449,25 +455,6 @@ def _write_sync_text(state: State, results: list[SyncResult], *, check: bool, qu
             state.stdout.write(f"{style('✓', 'dim', enabled=color)} {shown}: {style('ok', 'dim', enabled=color)}\n")
 
 
-def _sync_pi_packages(state: State, home: Path, results: list[SyncResult], *, write: bool) -> None:
-    pi_target = home / ".pi/agent/git"
-    if not write:
-        if pi_drift := inspect_pi_packages(home):
-            summary = format_pi_package_drift(pi_drift)
-            results.append(
-                SyncResult("pi-packages", pi_target, "changed", reason=summary, diff=f"# ~/.pi/agent/git: {summary}\n")
-            )
-        return
-    pi_status, pi_reason = reconcile_pi_packages(home, state.runner)
-    if pi_status == "changed":
-        results.append(SyncResult("pi-packages", pi_target, "changed", reason=pi_reason))
-    elif pi_status == "warn":
-        results.append(SyncResult("pi-packages", pi_target, "skipped", reason=pi_reason))
-        state.stderr.write(f"warning: {pi_reason}\n")
-    elif pi_status == "skipped" and pi_reason:
-        results.append(SyncResult("pi-packages", pi_target, "skipped", reason=pi_reason))
-
-
 def _sync(state: State, args: argparse.Namespace) -> None:
     if args.diff and (args.as_json or args.quiet):
         raise UsageError("--diff cannot be combined with --json or --quiet")
@@ -475,7 +462,6 @@ def _sync(state: State, args: argparse.Namespace) -> None:
     source = _resolve_sync_source(args.source, home)
     write = not (args.diff or args.check)
     results = sync_configs(source, home=home, write=write)
-    _sync_pi_packages(state, home, results, write=write)
     changed = any(r.status == "changed" for r in results)
 
     if args.as_json:

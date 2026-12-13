@@ -4,17 +4,16 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
-import os
-import shutil
 import sys
 import tomllib
 from pathlib import Path
 
-from fmind_dot.config import expand_path
 from fmind_dot.private_files import write_atomic_file
 
-_GRAPH_FILES = {"uv": ("pyproject.toml", "uv.lock")}
+_GRAPH_FILES = {
+    "uv": ("pyproject.toml", "uv.lock"),
+    "aube": ("package.json", "aube-lock.yaml"),
+}
 # Revisions 4 (mise 2026.11.1+) and 5 (mise 2026.12.5+) share the uv graph layout; older/unknown revisions fail closed.
 LOCK_REVISIONS = frozenset({4, 5})
 
@@ -108,83 +107,14 @@ def retire(lock: Path) -> list[Path]:
     return retired
 
 
-def _valid_install(candidate: Path, version: str, backend: str, allowed: set[tuple[str, str, str]]) -> bool:
-    meta = candidate / ".mise-uv"
-    lockfile = meta / "uv.lock"
-    if meta.is_symlink() or not meta.is_dir() or (pj := meta / "python.json").is_symlink() or not pj.is_file():
-        return False
-    try:
-        interp = json.loads(pj.read_text(encoding="utf-8"))
-    except OSError, UnicodeDecodeError, ValueError:
-        return False
-    if not (isinstance(interp, list) and interp and isinstance(interp[0], str) and Path(interp[0]).exists()):
-        return False
-    return (
-        not lockfile.is_symlink()
-        and lockfile.is_file()
-        and (version, backend, _sha256(lockfile.read_bytes())) in allowed
-    )
-
-
-def _retire_tool_dir(tool_dir: Path, allowed: set[tuple[str, str, str]]) -> list[Path]:
-    retired: list[Path] = []
-    dead: set[str] = set()
-    for c in (x for x in sorted(tool_dir.iterdir()) if not x.is_symlink() and x.is_dir()):
-        p = c.name.split("~")
-        hashed = len(p) == 3 and p[1] in _GRAPH_FILES and p[2]
-        stale = hashed and not _valid_install(c, p[0], p[1], allowed)
-        if any(v == p[0] for v, _, _ in allowed) and (len(p) == 1 or stale):
-            shutil.rmtree(c)
-            retired.append(c)
-            dead.add(c.name)
-    if dead:
-        target = gl.readlink() if (gl := tool_dir / "global").is_symlink() and gl.exists() else None
-        for entry in sorted(tool_dir.iterdir()):
-            if entry.is_symlink() and not entry.exists() and entry.readlink().name in dead:
-                entry.unlink()
-                if target is not None:
-                    entry.symlink_to(target)
-    return retired
-
-
-def retire_installs(lock: Path, installs: Path) -> list[Path]:
-    """Remove hash-suffixed uv tool installs whose graph or interpreter was retired."""
-    raw_lock = bundle(lock, verify=False)[Path(lock.name)]
-    if installs.is_symlink() or not installs.is_dir():
-        return []
-    active: dict[str, set[tuple[str, str, str]]] = {}
-    for entries in tomllib.loads(raw_lock.decode("utf-8"))["tools"].values():
-        for e in entries:
-            if isinstance(ver := e.get("version"), str):
-                for bk in (k for k in _GRAPH_FILES if k in e):
-                    active.setdefault(Path(e[bk]["path"]).parts[-2], set()).add((ver, bk, e[bk]["digest"]))
-    retired: list[Path] = []
-    for slug, allowed in sorted(active.items()):
-        if not (tool_dir := installs / slug).is_symlink() and tool_dir.is_dir():
-            retired.extend(_retire_tool_dir(tool_dir, allowed))
-    return retired
-
-
-def _xdg_dir(name: str, default: str) -> Path:
-    if (raw := os.environ.get(name)) and (candidate := expand_path(os.path.expandvars(raw))).is_absolute():
-        return candidate
-    return Path.home() / default
-
-
-def _mise_data_dir() -> Path:
-    if (raw := os.environ.get("MISE_DATA_DIR")) and (candidate := expand_path(os.path.expandvars(raw))).is_absolute():
-        return candidate
-    return _xdg_dir("XDG_DATA_HOME", ".local/share") / "mise"
-
-
 def main() -> int:
-    """Retire stale graphs and hash-suffixed installs next to a deployed global lock."""
+    """Retire unreferenced dependency graphs next to a deployed global lock."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, suggest_on_error=True)
     parser.add_argument("lock", type=Path, help="deployed global mise.lock")
-    lock, installs = parser.parse_args().lock, _mise_data_dir() / "installs"
+    lock = parser.parse_args().lock
     try:
-        for path in [*(lock.parent / rel for rel in retire(lock)), *retire_installs(lock, installs)]:
-            sys.stdout.write(f"Retired {path}\n")
+        for rel in retire(lock):
+            sys.stdout.write(f"Retired {lock.parent / rel}\n")
     except (OSError, ValueError) as error:
         sys.stderr.write(f"Cannot retire mise dependency graphs: {error}\n")
         return 1

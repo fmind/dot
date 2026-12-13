@@ -58,6 +58,14 @@ def test_trust_folders_agy_pi_and_idempotency(tmp_path: Path) -> None:
     assert json.loads(pi_trust.read_text()) == {str(notes): True, str(repo): True}
     assert pi_trust.stat().st_mode & 0o777 == 0o600
 
+    # Trailing // comment without newline must not comment out the opening JSON brace.
+    copilot_cfg.write_text("// Copilot CLI config (no trailing newline)")
+    _trust_by_harness([repo], home=tmp_path)
+    rewritten = copilot_cfg.read_text()
+    assert rewritten.startswith("// Copilot CLI config (no trailing newline)\n{")
+    assert json.loads(rewritten.split("\n", 1)[1]) == {"trustedFolders": [str(repo)]}
+    assert _trust_by_harness([repo], home=tmp_path)["copilot"] == set()
+
 
 def test_register_agy_projects(tmp_path: Path) -> None:
     home = tmp_path.resolve()

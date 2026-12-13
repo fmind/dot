@@ -136,7 +136,7 @@ def find_git_repositories(state: State, paths: Sequence[Path] = ()) -> list[Path
     return sorted(repositories, key=_repo_sort_key)
 
 
-def _branch_status(state: State, path: Path, deadline: float) -> tuple[str, bool, str, int, int]:
+def _branch_status(state: State, path: Path, deadline: float) -> tuple[str, bool, str, int | None, int | None]:
     branch = upstream = oid = ""
     counts: list[str] | None = None
     dirty = False
@@ -162,7 +162,7 @@ def _branch_status(state: State, path: Path, deadline: float) -> tuple[str, bool
             else _git(state, path, ["rev-parse", "--short", "HEAD"], deadline).strip()
         )
     if counts is None:
-        return branch, dirty, "", 0, 0
+        return branch, dirty, upstream, None, None
     if len(counts) != 2 or not counts[0].startswith("+") or not counts[1].startswith("-"):
         raise DotError("failed to parse upstream counts")
     try:
@@ -184,7 +184,7 @@ def _pull_repository(state: State, path: Path) -> RepoResult:
         branch, dirty, upstream, ahead, behind = _branch_status(state, path, local_deadline)
         if dirty:
             return RepoResult(path=path, branch=branch, dirty=True, skipped="dirty worktree")
-        if not upstream:
+        if not upstream or ahead is None or behind is None:
             return RepoResult(path=path, branch=branch, no_upstream=True)
         if ahead and behind:
             return RepoResult(
@@ -288,6 +288,8 @@ def _repository_status(state: State, path: Path, *, fetch: bool = False) -> Repo
             _fetch(state, path, monotonic() + _PULL_TIMEOUT_SECONDS)
         local_deadline = monotonic() + _STATUS_TIMEOUT_SECONDS
         branch, dirty, upstream, ahead, behind = _branch_status(state, path, local_deadline)
+        if ahead is None or behind is None:
+            upstream, ahead, behind = "", 0, 0
         git_dir = _resolve_git_dir(state, path, local_deadline)
         operation = next((label for marker, label in _OPS if (git_dir / marker).exists()), "")
         return RepositoryStatus(

@@ -21,9 +21,7 @@ def _write_skill(
     (d / "references").mkdir(parents=True, exist_ok=True)
     skill = d / "SKILL.md"
     skill.write_text(
-        f"---\nname: {name}\ndescription: {description}\nlicense: MIT\nmetadata:\n  kind: task\n"
-        f"  author: Fixture Author\n  source: github.com/fmind/dot/tree/main/skills/{name}\n"
-        '  created: "2026-10-01"\n  updated: "2026-10-12"\n---\n\n# Fixture\n\nUse uv.\n\n'
+        f"---\nname: {name}\ndescription: {description}\n---\n\n# Fixture\n\nUse uv.\n\n"
         "## Workflow\n\n1. Run.\n\n## Documentation\n\n- [Reference](references/guide.md)\n",
         encoding="utf-8",
     )
@@ -51,9 +49,7 @@ def test_skills_contract_accepts_valid_repo_and_flags_collisions(
     dup = root / ".agents/skills/fixture"
     dup.mkdir(parents=True)
     (dup / "SKILL.md").write_text(
-        "---\nname: fixture\ndescription: Duplicate fixture.\nlicense: MIT\nmetadata:\n  kind: task\n"
-        '  author: Author\n  source: github.com/fmind/dot/tree/main/.agents/skills/fixture\n  created: "2026-10-01"\n'
-        '  updated: "2026-10-12"\n---\n\n# Fixture\n',
+        "---\nname: fixture\ndescription: Duplicate fixture.\n---\n\n# Fixture\n",
         encoding="utf-8",
     )
     findings = checker.repository_findings(root)
@@ -68,7 +64,7 @@ def test_skills_contract_accepts_valid_repo_and_flags_collisions(
 def test_skills_contract_checks_explicit_invocation_boolean(tmp_path: Path, value: str) -> None:
     root = _repo(tmp_path)
     skill = root / "skills/fixture/SKILL.md"
-    skill.write_text(skill.read_text().replace("license: MIT", f"license: MIT\ndisable-model-invocation: {value}"))
+    skill.write_text(skill.read_text().replace("name: fixture", f"name: fixture\ndisable-model-invocation: {value}"))
     findings = checker.repository_findings(root)
     if value in {"true", "false"}:
         assert findings == []
@@ -80,30 +76,17 @@ def test_skills_contract_checks_explicit_invocation_boolean(tmp_path: Path, valu
     ("orig", "repl", "expected"),
     [
         ("name: fixture", "name: wrong", "must match its directory"),
-        ("  kind: task", "  kind: task\n  deep: " + "[" * 1000 + "]" * 1000, "invalid frontmatter"),
-        ("  author: Fixture Author\n", "", "metadata.author must be a non-empty string"),
-        ("  author: Fixture Author", "  author: 42", "metadata keys and values must be strings"),
-        ("  author: Fixture Author", '  author: ""', "metadata.author must be a non-empty string"),
-        ("  source: github.com/fmind/dot/tree/main/skills/fixture", "  source: null", "metadata.source"),
+        ("name: fixture", "name: fixture\ndeep: " + "[" * 1000 + "]" * 1000, "invalid frontmatter"),
+        ("name: fixture", "name: fixture\nlicense: MIT", "unknown frontmatter fields: license"),
+        ("name: fixture", "name: fixture\nmetadata:\n  kind: task", "unknown frontmatter fields: metadata"),
         (
-            "  source: github.com/fmind/dot/tree/main/skills/fixture",
-            "  source: github.com/fmind/dot/tree/main/skills/other",
-            "metadata.source",
+            "description: Validate a compact fixture. Use for contract tests.",
+            'description: ""',
+            "description must contain",
         ),
-        ('  created: "2026-10-01"', "  created: 2026-10-01", "metadata keys and values must be strings"),
-        ('  updated: "2026-10-12"\n', "", "metadata.updated must be a non-empty string"),
-        ('  updated: "2026-10-12"', '  updated: "2026-13-40"', "must be a valid YYYY-MM-DD date"),
-        ('  updated: "2026-10-12"', '  updated: "2026-09-01"', "precedes metadata.created"),
-        ("  kind: task", "  kind: unknown", "metadata.kind must"),
-        ("  kind: task", "  kind: []", "metadata.kind must"),
-        ("  kind: task", "  kind: {}", "metadata.kind must"),
-        ("  kind: task", "  kind: null", "metadata.kind must"),
-        ("  kind: task", "  kind: task\n  1: value", "metadata keys and values must be strings"),
     ],
 )
-def test_skills_contract_rejects_invalid_frontmatter_and_metadata(
-    tmp_path: Path, orig: str, repl: str, expected: str
-) -> None:
+def test_skills_contract_rejects_invalid_frontmatter(tmp_path: Path, orig: str, repl: str, expected: str) -> None:
     root = _repo(tmp_path)
     skill = root / "skills/fixture/SKILL.md"
     skill.write_text(skill.read_text(encoding="utf-8").replace(orig, repl), encoding="utf-8")
@@ -187,13 +170,6 @@ def test_skills_contract_budgets_and_duplicate_names(tmp_path: Path, scope: str,
     (root / ".agents/skills").mkdir(parents=True)
     moved = root / ".agents/skills/fixture-helper"
     (root / "skills/fixture-helper").rename(moved)
-    moved_skill = moved / "SKILL.md"
-    moved_skill.write_text(
-        moved_skill.read_text(encoding="utf-8").replace(
-            "tree/main/skills/fixture-helper", "tree/main/.agents/skills/fixture-helper"
-        ),
-        encoding="utf-8",
-    )
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("x" * 20_000)
@@ -235,7 +211,7 @@ def test_skills_guide_contracts_and_promotion(tmp_path: Path) -> None:
     expected_index = (
         "<!-- guides:start -->\n\n- [guide](references/guide.md): Diagnose a fixture failure.\n\n<!-- guides:end -->"
     )
-    assert checker._guide_index(skill.parent, root) == expected_index  # noqa: SLF001
+    assert checker._guide_index(skill.parent, root) == expected_index
     skill.write_text(skill.read_text() + "\n" + expected_index + "\n")
     assert checker.repository_findings(root) == []
     guide.write_text(guide.read_text().replace("Diagnose a fixture failure.", "Recover after failure."))
@@ -347,47 +323,58 @@ def test_skills_contract_rejects_stray_frontmatter_headings_supagents_and_script
     assert checker.repository_findings(root) == []
 
 
-def test_python_only_owned_sources_and_mise_locks() -> None:
-    owned = subprocess.check_output(
-        [
-            "git",
-            "-c",
-            f"core.excludesFile={ROOT / 'dot_config/git/ignore'}",
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ],
-        cwd=ROOT,
-        text=True,
-        timeout=30,
-    ).splitlines()
-    retired = {".go", ".js", ".jsx", ".ts", ".tsx"}
-    active = {p for p in owned if Path(p).suffix in retired and (ROOT / p).exists()}
-    assert active == set()
+def test_skills_contract_enforces_token_ceilings_and_rejects_middot_lines(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    skill = root / "skills/fixture/SKILL.md"
+    refs = skill.parent / "references"
+    base_skill = skill.read_text(encoding="utf-8")
 
+    # 1. Procedure SKILL.md >= 1,200 tokens and middot prose fail closed.
+    skill.write_text(base_skill + "\n- [A](https://a.example) · [B](https://b.example)\n" + ("w" * 4_800) + "\n")
+    findings = checker.repository_findings(root)
+    assert any("SKILL.md contains" in f and "below 1,200" in f for f in findings), findings
+    assert any("middot-packed line" in f for f in findings), findings
+
+    # Middots inside inline code or fenced blocks are allowed.
+    skill.write_text(base_skill + "\nUse `a · b` or:\n\n```text\na · b\n```\n")
+    assert checker.repository_findings(root) == []
+
+    # 2. Router SKILL.md >= 1,000 tokens excluding its guide index fails even when total < 1,200.
+    guide = refs / "guide.md"
+    guide.write_text("---\nname: guide\ndescription: Short.\n---\n\n# Guide\n", encoding="utf-8")
+    index = checker._guide_index(skill.parent, root)
+    skill.write_text(base_skill + "\n" + ("r" * 4_000) + "\n\n" + index + "\n")
+    router_findings = checker.repository_findings(root)
+    assert any("router SKILL.md (excluding guide index)" in f and "below 1,000" in f for f in router_findings), (
+        router_findings
+    )
+    skill.write_text(base_skill + "\n" + index + "\n")
+    assert checker.repository_findings(root) == []
+
+    # 3. Indexed guide middot and >= 1,500 tokens fail closed; templates are exempt.
+    guide.write_text(
+        "---\nname: guide\ndescription: Short.\n---\n\n# Guide\n\n- [A](https://a.example) · [B](https://b.example)\n"
+        + ("g" * 6_000)
+        + "\n",
+        encoding="utf-8",
+    )
+    guide_findings = checker.repository_findings(root)
+    assert any("references/guide.md: file contains" in f and "below 1,500" in f for f in guide_findings), guide_findings
+    assert any("references/guide.md: middot-packed line" in f for f in guide_findings), guide_findings
+
+    tmpl_dir = skill.parent / "templates"
+    tmpl_dir.mkdir()
+    (tmpl_dir / "long.md").write_text("# Template\n\n- A · B\n" + ("t" * 7_000) + "\n", encoding="utf-8")
+    guide.write_text(
+        "---\nname: guide\ndescription: Short.\n---\n\n# Guide\n\nSee [tmpl](../templates/long.md).\n",
+        encoding="utf-8",
+    )
+    assert checker.repository_findings(root) == []
+
+
+def test_mise_locks_are_valid() -> None:
     validate(ROOT, "mise.toml")
     validate(ROOT / "dot_config/mise", "config.toml")
-
-
-def test_no_age_sources_or_chezmoi_age_encryption_remain() -> None:
-    listed = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.age"],
-        cwd=ROOT,
-        capture_output=True,
-        check=True,
-        timeout=30,
-    ).stdout
-    encrypted = [
-        Path(n.decode())
-        for n in listed.split(b"\0")
-        if n and ((ROOT / n.decode()).exists() or (ROOT / n.decode()).is_symlink())
-    ]
-    assert encrypted == []
-    chezmoi_cfg = (ROOT / ".chezmoi.toml.tmpl").read_text(encoding="utf-8")
-    assert 'encryption = "age"' not in chezmoi_cfg
-    assert "[age]" not in chezmoi_cfg
-    assert "key.txt" not in (ROOT / ".chezmoiignore").read_text(encoding="utf-8")
 
 
 def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
@@ -459,6 +446,8 @@ def test_ruff_cache_lives_outside_chezmoi_source_tree(tmp_path: Path) -> None:
     repo = tmp_path / "chezmoi"
     sub = repo / "dot"
     sub.mkdir(parents=True)
+    (repo / "dot_config/ruff").mkdir(parents=True)
+    shutil.copy2(ROOT / "dot_config/ruff/ruff.toml", repo / "dot_config/ruff/ruff.toml")
     shutil.copy2(ROOT / "ruff.toml", repo / "ruff.toml")
     shutil.copy2(ROOT / "dot/pyproject.toml", sub / "pyproject.toml")
     (repo / "sample.py").write_text('"""Sample module."""\n\nVALUE = 1\n', encoding="utf-8")

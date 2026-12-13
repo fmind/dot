@@ -172,7 +172,7 @@ def test_fetch_disables_askpass_prompts(tmp_path: Path, monkeypatch: pytest.Monk
             self.send_header("WWW-Authenticate", 'Basic realm="test"')
             self.end_headers()
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: object) -> None:
             del format, args
 
     with ThreadingHTTPServer(("127.0.0.1", 0), H) as srv:
@@ -243,3 +243,24 @@ def test_status_operations_worktree_attention_and_errors(tmp_path: Path, monkeyp
     assert det.branch == "1234567"
     assert not any(c[:2] == ["git", "rev-parse"] and "--short" in c for c in oid_runner.calls)
     assert not any("--absolute-git-dir" in c for c in oid_runner.calls)
+
+
+def test_pull_fetches_unfetched_configured_upstream(tmp_path: Path) -> None:
+    repo = tmp_path / "ws/unfetched"
+    (repo / ".git").mkdir(parents=True)
+    unfetched = CommandResult("# branch.head main\n# branch.upstream origin/main\n", "", 0)
+    fetched = _v2("main", behind=2)
+    fetch_cmd = ("git", "fetch", "--prune")
+    merge_cmd = ("git", "merge", "--ff-only", "@{u}")
+    runner = ScriptedRunner(
+        {"git"},
+        responses={
+            V2: [unfetched, fetched],
+            fetch_cmd: [CommandResult("", "", 0)],
+            merge_cmd: [CommandResult("", "", 0)],
+        },
+    )
+    [res] = run_pull(make_state(runner, Config(pull=PullConfig(directories=[str(tmp_path / "ws")]))))
+    assert (res.commits, res.no_upstream, res.error) == (2, False, "")
+    assert list(fetch_cmd) in runner.calls
+    assert list(merge_cmd) in runner.calls

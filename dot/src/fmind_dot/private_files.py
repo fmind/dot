@@ -9,6 +9,8 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from fmind_dot.errors import DotError
+
 _DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW | os.O_NONBLOCK
 
 
@@ -31,11 +33,38 @@ def open_owned_dir(directory: Path) -> tuple[int, os.stat_result]:
     return fd, info
 
 
-def repair_file_in_dir(dir_fd: int, name: str, current_mode: int, *, expected_mode: int = 0o600) -> str | None:
-    """Repair permissions on one regular user-owned file pinned to an open dir_fd."""
+def reject_symlink_path(path: Path, home: Path | None, label: str) -> None:
+    """Refuse symlinks at ``path`` or any intermediate ancestor inside ``home``."""
+    if home is not None and path.is_relative_to(home):
+        current = home
+        for part in path.relative_to(home).parts:
+            current = current / part
+            if current.is_symlink():
+                raise DotError(f"refusing symlinked {label}: {current}")
+        return
+    if path.is_symlink():
+        raise DotError(f"refusing symlinked {label}: {path}")
+
+
+def lstat_regular(path: Path, *, label: str) -> os.stat_result | None:
+    """Return lstat info for a regular file, None if absent, or raise DotError on symlinks/special files."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if stat.S_ISLNK(info.st_mode):
+        raise DotError(f"refusing symlinked {label}: {path}")
+    if not stat.S_ISREG(info.st_mode):
+        raise DotError(f"refusing non-regular {label}: {path}")
+    return info
+
+
+def _repair_regular(
+    target: Path | str, current_mode: int, *, expected_mode: int = 0o600, dir_fd: int | None = None
+) -> str | None:
     open_mode = os.O_WRONLY if (current_mode & 0o400 == 0 and current_mode & 0o200) else os.O_RDONLY
     try:
-        fd = os.open(name, open_mode | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+        fd = os.open(target, open_mode | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
     except OSError:
         return "repair failed"
     try:
@@ -50,6 +79,16 @@ def repair_file_in_dir(dir_fd: int, name: str, current_mode: int, *, expected_mo
     finally:
         os.close(fd)
     return None
+
+
+def repair_regular_file(path: Path, current_mode: int, *, expected_mode: int = 0o600) -> str | None:
+    """Repair permissions on a regular user-owned file without following symlinks."""
+    return _repair_regular(path, current_mode, expected_mode=expected_mode)
+
+
+def repair_file_in_dir(dir_fd: int, name: str, current_mode: int, *, expected_mode: int = 0o600) -> str | None:
+    """Repair permissions on one regular user-owned file pinned to an open dir_fd."""
+    return _repair_regular(name, current_mode, expected_mode=expected_mode, dir_fd=dir_fd)
 
 
 def _unlink_regular_in_dir(dir_fd: int, directory: Path, name: str) -> str | None:
@@ -112,7 +151,7 @@ def tighten_private_dir(directory: Path, *, unlink_names: Sequence[str] = ()) ->
         issues.extend(issue for name in unlink_names if (issue := _unlink_regular_in_dir(dir_fd, directory, name)))
         try:
             # Pin listing to the open dir_fd (Path.iterdir cannot accept a file descriptor).
-            names = sorted(os.listdir(dir_fd))  # noqa: PTH208
+            names = sorted(os.listdir(dir_fd))
         except OSError as error:
             issues.append(f"{directory}: unable to list ({error.strerror or error.__class__.__name__})")
             return issues

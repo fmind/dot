@@ -3,44 +3,31 @@
 import argparse
 import errno
 import hashlib
-import json
 import os
 import re
 import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import tomllib
 from collections.abc import Callable, Sequence
-from contextlib import nullcontext, suppress
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from fmind_dot import __version__
-from fmind_dot.agy_isolation import inspect_agy_isolation, same_file
-from fmind_dot.auth import provider_ready
-from fmind_dot.auth_probes import (
-    GCLOUD_CLI_TOKEN,
-    PROBE_TIMEOUT_SECONDS,
-    adc_ready,
-    gcloud_ready,
-    github_plaintext_headless_ok,
-    github_ready,
-    github_status,
-    github_token_plaintext,
-)
-from fmind_dot.config import env_path, expand_path, policy
+from fmind_dot.config import env_path, expand_path
 from fmind_dot.errors import CommandTimeoutError, DotError, UsageError
-from fmind_dot.pi_packages import format_pi_package_drift, inspect_pi_packages
-from fmind_dot.private_files import OwnershipError, open_owned_dir, repair_file_in_dir
+from fmind_dot.policy import DOCTOR_TOOLS as _DEFAULT_DOCTOR_TOOLS
+from fmind_dot.private_files import OwnershipError, open_owned_dir, repair_file_in_dir, repair_regular_file
 from fmind_dot.process import CommandResult, diagnostic_line, run_parallel
-from fmind_dot.reporting import diagnostic_report, status_line, style, use_color, write_json, write_table
+from fmind_dot.reporting import diagnostic_report, display_path, status_line, style, use_color, write_json, write_table
 from fmind_dot.state import State
 
 _GIB = 1024**3
 _DISK_FAIL_GIB, _DISK_WARN_GIB, _MEMORY_FAIL_GIB = 10, 20, 1
 _PROBE_CONCURRENCY = 4
+_PROBE_TIMEOUT_SECONDS = 45.0
 _SIGNING_PRIVATE_KEY, _SIGNING_PUBLIC_KEY = "~/.ssh/id_ed25519_signing", "~/.ssh/id_ed25519_signing.pub"
 DOCTOR_SECRETS = (_SIGNING_PRIVATE_KEY,)
 _OPTIONAL_SECRETS = (
@@ -48,7 +35,8 @@ _OPTIONAL_SECRETS = (
     "~/.pi/agent/auth.json",
     "~/.pi/agent/mcp-auth.json",
 )
-_DEFAULT_SONAR_KEYCHAIN = "~/.sonar/sonarqube-cli/tokens.json"
+_DOT_SECRETS_DIR = "~/.config/dot/secrets"
+_SONAR_SECRETS_DIR = "~/.sonar/sonarqube-cli"
 _SHARED_PERSONA, _SHARED_SKILLS = "~/.agents/AGENTS.md", "~/.agents/skills"
 _AGENT_HOSTS: dict[str, tuple[str, str]] = {
     "agy": ("~/.gemini/GEMINI.md", "~/.gemini/config/skills"),
@@ -62,7 +50,14 @@ _AGENT_REVIEWERS: dict[str, tuple[str, str]] = {
 }
 
 PACKAGE_DIRECTORY = Path(__file__).resolve().parent
-DOCTOR_TOOLS: tuple[str, ...] = tuple(policy()["doctor_tools"])
+DOCTOR_TOOLS: tuple[str, ...] = _DEFAULT_DOCTOR_TOOLS
+
+
+def _same_file(left: Path, right: Path) -> bool:
+    try:
+        return left.exists() and right.exists() and os.path.samefile(left, right)
+    except OSError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -94,21 +89,11 @@ def _inspect_secret(label: str, *, fix: bool) -> CheckResult:
         return CheckResult(label, "pass", f"secure (permissions: {current:04o})")
     if not fix:
         return CheckResult(label, "fail", f"INSECURE permissions: {current:04o} (expected 0600)")
-    open_mode = os.O_WRONLY if (current & 0o400 == 0 and current & 0o200) else os.O_RDONLY
-    try:
-        fd = os.open(path, open_mode | os.O_NOFOLLOW | os.O_NONBLOCK)
-        try:
-            fd_info = os.fstat(fd)
-            if not stat.S_ISREG(fd_info.st_mode):
-                return CheckResult(label, "fail", "not a regular file")
-            if fd_info.st_uid != os.getuid():
-                return CheckResult(label, "fail", "not owned by current user")
-            os.fchmod(fd, 0o600)
-        finally:
-            os.close(fd)
-        return CheckResult(label, "pass", "repaired (permissions: 0600)")
-    except OSError:
-        return CheckResult(label, "fail", f"INSECURE permissions: {current:04o} (repair failed; expected 0600)")
+    if (err := repair_regular_file(path, current, expected_mode=0o600)) is not None:
+        if err == "repair failed":
+            return CheckResult(label, "fail", f"INSECURE permissions: {current:04o} (repair failed; expected 0600)")
+        return CheckResult(label, "fail", err)
+    return CheckResult(label, "pass", "repaired (permissions: 0600)")
 
 
 _GWS_SECRET_SUFFIXES = frozenset({".enc", ".json", ".key", ".pem"})
@@ -226,58 +211,8 @@ def _gws_secret_dirs() -> list[tuple[str, Path]]:
     if os.environ.get("GOOGLE_WORKSPACE_CLI_CONFIG_DIR"):
         custom = env_path("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", cfg_dir / "gws")
         if custom not in seen and os.path.lexists(custom):
-            home = Path.home()
-            label = f"~/{custom.relative_to(home)}" if custom.is_relative_to(home) else str(custom)
-            found.append((label, custom))
+            found.append((display_path(str(custom)), custom))
     return found
-
-
-def _is_shared_parent(parent: Path, home: Path) -> bool:
-    temp_dir = Path(tempfile.gettempdir())
-    shared = {home, home / ".config", Path("/"), Path("/tmp"), Path("/private/tmp"), Path("/var/tmp"), temp_dir}  # noqa: S108
-    candidates = set(shared)
-    for base in shared:
-        with suppress(OSError):
-            candidates.add(base.resolve())
-    norm_parent = Path(os.path.normpath(parent))
-    if norm_parent in candidates:
-        return True
-    try:
-        return norm_parent.resolve() in candidates
-    except OSError:
-        return True
-
-
-def _inspect_sonar_target(target: Path, label: str, *, fix: bool, home: Path) -> CheckResult:
-    if not target.is_absolute():
-        return _inspect_secret(label, fix=fix)
-    norm_target = Path(os.path.normpath(target))
-    if _is_shared_parent(norm_target.parent, home):
-        return _inspect_secret(label, fix=fix)
-    return _inspect_secret_dir(
-        label,
-        fix=fix,
-        path=norm_target.parent,
-        match_name=lambda name: name == norm_target.name,
-        skip_dirs=False,
-    )
-
-
-def _sonar_secret_results(*, fix: bool) -> list[CheckResult]:
-    home = Path.home()
-    default_path = expand_path(_DEFAULT_SONAR_KEYCHAIN)
-    targets: list[tuple[str, Path]] = []
-    seen: set[Path] = set()
-    if os.path.lexists(default_path):
-        targets.append((_DEFAULT_SONAR_KEYCHAIN, default_path))
-        seen.add(Path(os.path.normpath(default_path)))
-    if os.environ.get("SONARQUBE_CLI_KEYCHAIN_FILE"):
-        custom = env_path("SONARQUBE_CLI_KEYCHAIN_FILE", default_path)
-        norm_custom = Path(os.path.normpath(custom))
-        if norm_custom not in seen and os.path.lexists(custom):
-            label = f"~/{custom.relative_to(home)}" if custom.is_relative_to(home) else str(custom)
-            targets.append((label, custom))
-    return [_inspect_sonar_target(path, label, fix=fix, home=home) for label, path in targets]
 
 
 def _secret_results(*, fix: bool) -> list[CheckResult]:
@@ -287,12 +222,34 @@ def _secret_results(*, fix: bool) -> list[CheckResult]:
     results.extend(
         _inspect_secret(secret, fix=fix) for secret in _OPTIONAL_SECRETS if os.path.lexists(expand_path(secret))
     )
-    results.extend(_sonar_secret_results(fix=fix))
+    dot_secrets = expand_path(_DOT_SECRETS_DIR)
+    if os.path.lexists(dot_secrets):
+        results.append(
+            _inspect_secret_dir(_DOT_SECRETS_DIR, fix=fix, path=dot_secrets, match_name=lambda _: True, skip_dirs=False)
+        )
+    sonar_dir = expand_path(_SONAR_SECRETS_DIR)
+    if os.path.lexists(sonar_dir):
+        results.append(
+            _inspect_secret_dir(
+                _SONAR_SECRETS_DIR,
+                fix=fix,
+                path=sonar_dir,
+                match_name=lambda name: name == "tokens.json",
+                skip_dirs=False,
+            )
+        )
+    if os.environ.get("SONARQUBE_CLI_KEYCHAIN_FILE"):
+        default_sonar = sonar_dir / "tokens.json"
+        custom_sonar = env_path("SONARQUBE_CLI_KEYCHAIN_FILE", default_sonar)
+        if Path(os.path.normpath(custom_sonar)) != Path(os.path.normpath(default_sonar)) and os.path.lexists(
+            custom_sonar
+        ):
+            results.append(_inspect_secret(display_path(str(custom_sonar)), fix=fix))
     results.extend(_inspect_secret_dir(label, fix=fix, path=path) for label, path in _gws_secret_dirs())
     return results
 
 
-def _probe(state: State, args: Sequence[str], *, timeout: float = PROBE_TIMEOUT_SECONDS) -> CommandResult | str:
+def _probe(state: State, args: Sequence[str], *, timeout: float = _PROBE_TIMEOUT_SECONDS) -> CommandResult | str:
     try:
         return state.runner.run(list(args), timeout=timeout, check=False)
     except CommandTimeoutError:
@@ -329,12 +286,14 @@ def _resolve_tool_path(state: State, tool: str, mise: Path | None, mise_bin_path
     return path
 
 
-def _tool_results(state: State) -> list[CheckResult]:
-    mise, mise_bin_path = _mise_bin_path(state)
+def _tool_results(state: State, *, deep: bool = False) -> list[CheckResult]:
+    mise, mise_bin_path = _mise_bin_path(state) if deep else (None, None)
 
     def check(tool: str) -> CheckResult:
         if (path := _resolve_tool_path(state, tool, mise, mise_bin_path)) is None:
             return CheckResult(tool, "fail", "command not found", condition="missing")
+        if not deep:
+            return CheckResult(tool, "pass", "installed", str(path), "healthy")
         res = _probe(state, [str(path), "--version"])
         if isinstance(res, str):
             return CheckResult(tool, "fail", f"capability probe {res}", str(path), "broken")
@@ -344,18 +303,28 @@ def _tool_results(state: State) -> list[CheckResult]:
         suffix = f" (exit {res.returncode}: {detail})" if detail else f" (exit {res.returncode})"
         return CheckResult(tool, "fail", f"capability probe failed{suffix}", str(path), "broken")
 
-    results = run_parallel(state.runner, check, DOCTOR_TOOLS, _PROBE_CONCURRENCY)
-    # Retry timed-out capability probes once serially to absorb transient CPU contention.
-    for idx, item in enumerate(results):
-        if item.status == "fail" and item.details.startswith("capability probe timed out"):
-            results[idx] = check(item.name)
-    return results
+    return (
+        run_parallel(state.runner, check, DOCTOR_TOOLS, _PROBE_CONCURRENCY)
+        if deep
+        else [check(tool) for tool in DOCTOR_TOOLS]
+    )
 
 
 def _auth_results(state: State) -> list[CheckResult]:
+    from fmind_dot.auth import provider_ready
+    from fmind_dot.auth_probes import (
+        GCLOUD_CLI_TOKEN,
+        adc_ready,
+        gcloud_ready,
+        github_plaintext_headless_ok,
+        github_ready,
+        github_status,
+        github_token_plaintext,
+    )
+
     def github() -> CheckResult | bool:
         entry = github_status(state)
-        if not github_ready(entry, reconcile=False):
+        if not github_ready(entry, reconcile=True):
             return False
         if not github_token_plaintext(entry):
             return True
@@ -405,7 +374,7 @@ def _docker_results(state: State) -> list[CheckResult]:
     return [CheckResult("docker", st, msg, str(path), cond)]
 
 
-_PACKAGE_SOURCE_SUFFIXES = frozenset({".py", ".yaml"})
+_PACKAGE_SOURCE_SUFFIXES = frozenset({".py"})
 
 
 def _package_tree_digest(pkg_dir: Path) -> str:
@@ -475,70 +444,11 @@ def _chezmoi_config_result(state: State, source: Path) -> CheckResult | None:
     return CheckResult("chezmoi-config", "pass", "up to date with .chezmoi.toml.tmpl", str(cfg), "healthy")
 
 
-def _git_head_commit(repo: Path) -> str | None:
-    git_dir = repo / ".git"
-    try:
-        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
-    except OSError, UnicodeError:
-        return None
-    if not head:
-        return None
-    if not head.startswith("ref: "):
-        return head
-    ref = head.removeprefix("ref: ").strip()
-    ref_file = git_dir / ref
-    try:
-        if ref_file.is_file():
-            return ref_file.read_text(encoding="utf-8").strip() or None
-        packed = git_dir / "packed-refs"
-        if packed.is_file():
-            for line in packed.read_text(encoding="utf-8").splitlines():
-                if not line or line.startswith(("#", "^")):
-                    continue
-                sha, sep, name = line.partition(" ")
-                if sep and name.strip() == ref:
-                    return sha.strip() or None
-    except OSError, UnicodeError:
-        return None
-    return None
-
-
-def _nvim_plugins_result() -> CheckResult | None:
-    lock = expand_path("~/.config/nvim/lazy-lock.json")
-    lazy_dir = expand_path("~/.local/share/nvim/lazy")
-    if not lock.is_file() or not lazy_dir.is_dir():
-        return None
-    try:
-        data = json.loads(lock.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, json.JSONDecodeError:
-        return CheckResult("nvim-plugins", "warn", "unreadable lazy-lock.json", str(lock), "broken")
-    if not isinstance(data, dict):
-        return CheckResult("nvim-plugins", "warn", "unreadable lazy-lock.json", str(lock), "broken")
-    entries = [
-        (name, meta["commit"])
-        for name, meta in data.items()
-        if isinstance(meta, dict) and isinstance(meta.get("commit"), str)
-    ]
-    if not entries:
-        return None
-    # LazyVim keeps disabled plugins in lazy-lock.json; compare installed checkouts only.
-    installed = [(name, commit) for name, commit in entries if (lazy_dir / name).is_dir()]
-    if not installed:
-        return CheckResult("nvim-plugins", "warn", "no locked plugins installed; run mise run vim", str(lock), "stale")
-    drifted = sum(1 for name, commit in installed if _git_head_commit(lazy_dir / name) != commit)
-    if drifted:
-        msg = f"{drifted}/{len(installed)} plugins out of sync with lazy-lock.json; run mise run vim"
-        return CheckResult("nvim-plugins", "warn", msg, str(lock), "stale")
-    return CheckResult("nvim-plugins", "pass", f"{len(installed)} plugins match lazy-lock.json", str(lock), "healthy")
-
-
 def _install_results(state: State) -> list[CheckResult]:
     dot_result, source = _dot_install_result(state)
     results = [dot_result]
     if source is not None and (chezmoi_cfg := _chezmoi_config_result(state, source)) is not None:
         results.append(chezmoi_cfg)
-    if (nvim := _nvim_plugins_result()) is not None:
-        results.append(nvim)
     return results
 
 
@@ -546,8 +456,8 @@ def _inspect_agent(name: str) -> CheckResult:
     persona_path, skills_path = _AGENT_HOSTS[name]
     shared = expand_path(_SHARED_SKILLS)
     checks: list[tuple[str, bool]] = [
-        ("persona", same_file(expand_path(persona_path), expand_path(_SHARED_PERSONA))),
-        ("skills", same_file(expand_path(skills_path or _SHARED_SKILLS), shared) and any(shared.glob("*/SKILL.md"))),
+        ("persona", _same_file(expand_path(persona_path), expand_path(_SHARED_PERSONA))),
+        ("skills", _same_file(expand_path(skills_path or _SHARED_SKILLS), shared) and any(shared.glob("*/SKILL.md"))),
     ]
     if reviewer_spec := _AGENT_REVIEWERS.get(name):
         rev_dir = expand_path(reviewer_spec[0])
@@ -555,12 +465,6 @@ def _inspect_agent(name: str) -> CheckResult:
     if problems := [lbl for lbl, ok in checks if not ok]:
         msg = f"discovery broken ({','.join(problems)}); run chezmoi apply --force"
         return CheckResult(name, "fail", msg, condition="broken")
-    if name == "agy" and (isolation_issues := inspect_agy_isolation(shared)):
-        return CheckResult(name, "warn", "; ".join(isolation_issues), condition="insecure")
-    if name == "pi" and (pi_drift := inspect_pi_packages(expand_path("~"))):
-        cond = "stale" if all(item.status in {"stale", "missing"} for item in pi_drift) else "broken"
-        msg = f"pinned packages out of sync ({format_pi_package_drift(pi_drift)}); run pi update --extensions"
-        return CheckResult(name, "fail", msg, condition=cond)
     return CheckResult(name, "pass", "persona, skills, and reviewers configured", condition="healthy")
 
 
@@ -656,7 +560,7 @@ def run_doctor(state: State, *, fix: bool, deep: bool = False) -> list[CheckResu
     disk = [r if r.status == "pass" else replace(r, details=f"{r.details}; {remedy}") for r in _disk_results()]
     tasks: list[tuple[str, Callable[[], list[CheckResult]]]] = [
         ("docker", lambda: _docker_results(state)),
-        ("tools", lambda: _tool_results(state)),
+        ("tools", lambda: _tool_results(state, deep=deep)),
         ("install", lambda: _install_results(state)),
         ("agents", lambda: run_parallel(state.runner, _inspect_agent, names, len(names))),
     ]
@@ -707,7 +611,7 @@ def _doctor_rows(results: Sequence[CheckResult], *, collapse_tools: bool) -> lis
         rows.append((item.group, item.name, item.status.upper(), detail))
     if passed_tools:
         insert_at = next((i for i, r in enumerate(rows) if r[0] in {"install", "agents"}), len(rows))
-        rows.insert(insert_at, ("tools", f"tools ({passed_tools})", "PASS", "capability probes passed"))
+        rows.insert(insert_at, ("tools", f"tools ({passed_tools})", "PASS", "all checked tools ready"))
     return rows
 
 

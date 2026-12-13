@@ -36,7 +36,7 @@ def test_sigterm_exits_130_and_stops_child(tmp_path: Path, mode: str) -> None:
         " elif m=='status-worker':\n"
         "  repository.find_git_repositories=lambda *_a:[Path('.')]; repository._repository_status=lambda *_a,**_k:r.run(cmd); repository.gather_status(State(runner=r))\n"
         " elif m=='doctor-worker':\n"
-        "  r.which=lambda _t:Path(sys.executable); orig=r.run; r.run=lambda _a,**kw:orig(cmd,**kw); system.DOCTOR_TOOLS=('x',); system._tool_results(State(runner=r))\n"
+        "  r.which=lambda _t:Path(sys.executable); orig=r.run; r.run=lambda _a,**kw:orig(cmd,**kw); system.DOCTOR_TOOLS=('x',); system._tool_results(State(runner=r), deep=True)\n"
         " else: r.interactive(cmd)\n"
         " return 0\n"
         "cli.app=inv; cli.main()\n"
@@ -108,7 +108,7 @@ def test_signal_during_child_launch_stops_child(
 ) -> None:
     popen_cls: Any = subprocess.Popen
     # Hook _execute_child to raise a signal right after spawn, before Runner registers the child.
-    runner, execute_child, children = Runner(), popen_cls._execute_child, []  # noqa: SLF001
+    runner, execute_child, children = Runner(), popen_cls._execute_child, []
 
     def launch(proc, *args, **kwargs) -> None:
         execute_child(proc, *args, **kwargs)
@@ -126,7 +126,7 @@ def test_signal_during_child_launch_stops_child(
             invoke([sys.executable, "-c", "import time; time.sleep(10)"])
         assert children[0].poll() is not None
         assert process_module.signal.getsignal(signum) is interrupt
-        assert not runner._processes  # noqa: SLF001
+        assert not runner._processes
     finally:
         process_module.signal.signal(signum, prev)
         with suppress(ProcessLookupError):
@@ -285,7 +285,18 @@ def test_signal_eperm_does_not_escape(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_proc = create_autospec(subprocess.Popen, instance=True, pid=999999)
     fake_proc.send_signal.side_effect = PermissionError("eperm")
     monkeypatch.setattr(process_module.os, "killpg", raise_eperm)
-    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=True)  # noqa: SLF001
+    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=True)
     fake_proc.send_signal.assert_not_called()
-    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=False)  # noqa: SLF001
+    process_module._signal(fake_proc, process_module.signal.SIGTERM, group=False)
     fake_proc.send_signal.assert_called_once_with(process_module.signal.SIGTERM)
+
+
+def test_diagnostic_line_preserves_git_shas_and_env_names_while_redacting_secrets() -> None:
+    sha = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+    env_var = "GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE"
+    assert sha in diagnostic_line(f"fatal: bad object {sha}")
+    assert env_var in diagnostic_line(f"missing {env_var}")
+    opaque_sample = "AbCdEf1234567890" * 2 + "MnOp"
+    redacted = diagnostic_line(f"token={opaque_sample}")
+    assert opaque_sample not in redacted
+    assert "<redacted>" in redacted

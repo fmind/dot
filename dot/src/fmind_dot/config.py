@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import functools
 import os
 import posixpath
 import re
@@ -10,15 +9,46 @@ import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
-if TYPE_CHECKING:
-    GITHUB_SCOPES: tuple[str, ...]
-    GITHUB_REMOVE_SCOPES: tuple[str, ...]
-    GITHUB_FORBIDDEN_SCOPES: frozenset[str]
-    WORKSPACE_SCOPES: tuple[str, ...]
-    WORKSPACE_FORBIDDEN_SCOPES: frozenset[str]
-    GCP_ADC_SCOPES: tuple[str, ...]
+from fmind_dot.policy import (
+    GCP_ADC_SCOPES,
+    GITHUB_FORBIDDEN_SCOPES,
+    GITHUB_REMOVE_SCOPES,
+    GITHUB_SCOPES,
+    WORKSPACE_FORBIDDEN_SCOPES,
+    WORKSPACE_SCOPES,
+)
+
+__all__ = [
+    "GCP_ADC_SCOPES",
+    "GITHUB_FORBIDDEN_SCOPES",
+    "GITHUB_OWNER_RE",
+    "GITHUB_REMOVE_SCOPES",
+    "GITHUB_SCOPES",
+    "LOGIN_PROVIDERS",
+    "PATH_PATTERN_RE",
+    "SCOPE_RE",
+    "WORKSPACE_FORBIDDEN_SCOPES",
+    "WORKSPACE_PATH_RE",
+    "WORKSPACE_SCOPES",
+    "WORKSPACE_SCOPE_LIMIT",
+    "AuthConfig",
+    "Config",
+    "ConfigValidationError",
+    "LoginProvider",
+    "PrivacyConfig",
+    "PullConfig",
+    "TrustConfig",
+    "WorkspaceConfig",
+    "config_file_path",
+    "env_path",
+    "expand_google_scope",
+    "expand_path",
+    "is_valid_google_scope",
+    "load_config",
+    "yaml_error_location",
+]
 
 # `~`, `~/...`, or absolute: a relative workspace would resolve against the caller's directory.
 WORKSPACE_PATH_RE = re.compile(r"^(?:~|~/.+|/.*)$")
@@ -27,9 +57,6 @@ PATH_PATTERN_RE = re.compile(r"^(?:~/|/)\S[^\r\n]*$")
 SCOPE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_:/.-]*$")
 LoginProvider = Literal["gcp", "github", "workspace"]
 LOGIN_PROVIDERS: tuple[LoginProvider, ...] = ("gcp", "github", "workspace")
-AuditProfile = Literal["fmind", "generic"]
-AUDIT_PROFILES: tuple[AuditProfile, ...] = ("fmind", "generic")
-AUDIT_AGENTS_WARN_TOKENS = 1_000
 
 # Google's consent page hangs after Allow when one request holds more than 50 scopes (bisected 2026-10-26).
 WORKSPACE_SCOPE_LIMIT = 50
@@ -90,43 +117,6 @@ class ConfigValidationError(ValueError):
         self.reason = reason
         dotted = ".".join(str(part) for part in path) or "<root>"
         super().__init__(f"{dotted}: {reason}")
-
-
-@functools.cache
-def policy() -> dict[str, Any]:
-    """Return the bundled static tool, scope, and API catalogs."""
-    import yaml
-
-    loaded = yaml.safe_load(Path(__file__).with_name("policy.yaml").read_text(encoding="utf-8"))
-    if not isinstance(loaded, dict):
-        raise ValueError("invalid bundled policy catalog")
-    return loaded
-
-
-@functools.cache
-def _policy_constants() -> dict[str, Any]:
-    loaded = policy()
-    return {
-        "GITHUB_SCOPES": tuple(loaded["github"]["scopes"]),
-        "GITHUB_REMOVE_SCOPES": tuple(loaded["github"]["remove_scopes"]),
-        "GITHUB_FORBIDDEN_SCOPES": frozenset(loaded["github"]["forbidden_scopes"]),
-        "WORKSPACE_SCOPES": ("openid", *(f"{_GWS_AUTH}{s}" for s in loaded["workspace"]["scope_suffixes"])),
-        "WORKSPACE_FORBIDDEN_SCOPES": frozenset(loaded["workspace"]["forbidden_scopes"]),
-        "GCP_ADC_SCOPES": ("openid", *(f"{_GWS_AUTH}{s}" for s in loaded["gcp"]["adc_scope_suffixes"])),
-    }
-
-
-def __getattr__(name: str) -> Any:
-    if name in {
-        "GITHUB_SCOPES",
-        "GITHUB_REMOVE_SCOPES",
-        "GITHUB_FORBIDDEN_SCOPES",
-        "WORKSPACE_SCOPES",
-        "WORKSPACE_FORBIDDEN_SCOPES",
-        "GCP_ADC_SCOPES",
-    }:
-        return _policy_constants()[name]
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _expect_mapping(raw: object, allowed: frozenset[str], path: tuple[object, ...]) -> dict[str, Any]:
@@ -225,7 +215,7 @@ class WorkspaceConfig:
         expanded = [expand_google_scope(s) for s in self.extra_scopes]
         if any(not is_valid_google_scope(s) for s in expanded):
             raise ConfigValidationError(("auth", "workspace", "extra_scopes"), "contains an invalid Google OAuth scope")
-        if {s.lower() for s in expanded} & _policy_constants()["WORKSPACE_FORBIDDEN_SCOPES"]:
+        if {s.lower() for s in expanded} & WORKSPACE_FORBIDDEN_SCOPES:
             raise ConfigValidationError(
                 ("auth", "workspace", "extra_scopes"),
                 "contains a forbidden high-risk scope (https://mail.google.com/, gmail.settings.sharing, or cloud-platform)",
@@ -250,11 +240,7 @@ class WorkspaceConfig:
 
     @property
     def scopes(self) -> list[str]:
-        return list(
-            dict.fromkeys(
-                [*_policy_constants()["WORKSPACE_SCOPES"], *(expand_google_scope(s) for s in self.extra_scopes)]
-            )
-        )
+        return list(dict.fromkeys([*WORKSPACE_SCOPES, *(expand_google_scope(s) for s in self.extra_scopes)]))
 
 
 @dataclass
@@ -279,18 +265,6 @@ class AuthConfig:
 
 
 @dataclass
-class AuditConfig:
-    profile: AuditProfile = "fmind"
-
-    @classmethod
-    def from_raw(cls, raw: object, path: tuple[object, ...]) -> AuditConfig:
-        data = _expect_mapping(raw, frozenset({"profile"}), path)
-        if "profile" not in data:
-            return cls()
-        return cls(profile=_expect_choice(data["profile"], (*path, "profile"), AUDIT_PROFILES))
-
-
-@dataclass
 class PrivacyConfig:
     allowed_tokens: list[str] = field(default_factory=list)
 
@@ -299,14 +273,13 @@ class PrivacyConfig:
         data = _expect_mapping(raw, frozenset({"allowed_tokens"}), path)
         if "allowed_tokens" not in data:
             return cls()
-        tokens = _expect_list(data["allowed_tokens"], (*path, "allowed_tokens"), lambda v, p: _expect_str(v, p))
+        tokens = _expect_list(data["allowed_tokens"], (*path, "allowed_tokens"), _expect_str)
         return cls(allowed_tokens=tokens)
 
 
 @dataclass
 class Config:
     schema_version: int = 3
-    audit: AuditConfig = field(default_factory=AuditConfig)
     auth: AuthConfig = field(default_factory=AuthConfig)
     pull: PullConfig = field(default_factory=PullConfig)
     trust: TrustConfig = field(default_factory=TrustConfig)
@@ -314,15 +287,13 @@ class Config:
 
     @classmethod
     def from_raw(cls, raw: object) -> Config:
-        data = _expect_mapping(raw, frozenset({"schema_version", "audit", "auth", "pull", "trust", "privacy"}), ())
+        data = _expect_mapping(raw, frozenset({"schema_version", "auth", "pull", "trust", "privacy"}), ())
         kwargs: dict[str, Any] = {}
         if "schema_version" in data:
             ver = data["schema_version"]
             if type(ver) is not int or ver != 3:
                 raise ConfigValidationError(("schema_version",), "must be 3")
             kwargs["schema_version"] = 3
-        if "audit" in data:
-            kwargs["audit"] = AuditConfig.from_raw(data["audit"], ("audit",))
         if "auth" in data:
             kwargs["auth"] = AuthConfig.from_raw(data["auth"], ("auth",))
         if "pull" in data:

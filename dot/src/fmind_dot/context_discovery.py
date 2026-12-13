@@ -190,12 +190,19 @@ def dedupe_entries(entries: list[ContextEntry]) -> list[ContextEntry]:
 
 
 def duplicate_entries(entries: list[ContextEntry], kind: EntryKind) -> list[dict[str, Any]]:
-    """Return sorted duplicate names and paths for one catalog entry kind."""
-    by_name: dict[str, list[str]] = {}
+    """Return sorted case-insensitive duplicate names and paths for one catalog entry kind."""
+    display_by_lower: dict[str, str] = {}
+    by_lower: dict[str, list[str]] = {}
     for entry in entries:
         if entry.kind == kind:
-            by_name.setdefault(entry.name, []).append(entry.path)
-    return [{"name": name, "paths": paths} for name, paths in sorted(by_name.items()) if len(paths) > 1]
+            low = entry.name.lower()
+            display_by_lower.setdefault(low, entry.name)
+            by_lower.setdefault(low, []).append(entry.path)
+    return [
+        {"name": display_by_lower[low], "paths": paths}
+        for low, paths in sorted(by_lower.items(), key=lambda pair: display_by_lower[pair[0]])
+        if len(paths) > 1
+    ]
 
 
 def _host_agent_names(path: Path, root: Path) -> set[str]:

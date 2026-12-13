@@ -23,7 +23,6 @@ from tests.fakes import CliRunner, ScriptedRunner, TerminalIO
 def test_parser_tree_help_and_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     parser = build_parser()
     assert set(parser.children) == {
-        "audit",
         "context",
         "doctor",
         "login",
@@ -118,7 +117,6 @@ def test_malformed_config_allows_config_free_commands_and_fails_config_commands(
     bad_yaml_syntax = tmp_path / "broken.yaml"
     bad_yaml_syntax.write_text("pull: [\n", encoding="utf-8")
     for argv in (
-        ["-c", str(bad_yaml_syntax), "audit", str(clean_dir)],
         ["-c", str(bad_yaml_syntax), "doctor"],
         ["-c", str(bad_yaml_syntax), "status"],
         ["-c", str(bad_yaml_syntax), "pull"],
@@ -235,15 +233,13 @@ def test_reporting_helpers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 def test_command_candidates_cover_commands_flags_values_and_double_dash() -> None:
     parser = build_parser()
     top = {v for v, _ in candidates(parser, [""])}
-    assert top == {"audit", "context", "doctor", "login", "privacy", "pull", "status", "sync", "trust"}
+    assert top == {"context", "doctor", "login", "privacy", "pull", "status", "sync", "trust"}
     flags = {v for v, _ in candidates(parser, ["status", "--"])}
     assert {"--json", "--fetch", "--needs-attention"} <= flags
     sync_flags = {v for v, _ in candidates(parser, ["sync", "--"])}
     assert {"--check", "--diff", "--json", "--quiet", "--source"} <= sync_flags
     privacy_flags = {v for v, _ in candidates(parser, ["privacy", "--"])}
     assert {"--json", "--quiet", "--staged"} <= privacy_flags
-    audit_flags = {v for v, _ in candidates(parser, ["audit", "--"])}
-    assert {"--check", "--json", "--profile", "--quiet"} <= audit_flags
     assert candidates(parser, ["login", "gcp", "--config="]) == []
     assert {"gcp", "github", "workspace"} == {v for v, _ in candidates(parser, ["login", ""])}
     assert {"gcp", "github", "workspace"} == {v for v, _ in candidates(parser, ["login", "--check", ""])}

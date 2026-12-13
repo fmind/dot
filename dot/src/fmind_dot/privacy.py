@@ -189,8 +189,11 @@ def _scan_git_commits(runner: Runner, root: Path, token_pat: re.Pattern[str] | N
             for match in EMAIL_PATTERN.finditer(body)
             if not is_allowed_email_domain(match.group(2))
         )
-        if token_pat is not None and (hit := token_pat.search(body)) is not None:
-            findings.append(f"{pre}: commit message contains local workstation identifier {hit.group(0)!r}")
+        if token_pat is not None:
+            findings.extend(
+                f"{pre}: commit message contains local workstation identifier {token!r}"
+                for token in dict.fromkeys(m.group(0) for m in token_pat.finditer(body))
+            )
     return findings
 
 
@@ -363,7 +366,6 @@ def _scan_root(
             return sorted({*findings, f"{display_path(str(root))}: --staged requires a Git repository"})
         findings.extend(_scan_staged_files(runner, root, token_pat))
         findings.extend(_scan_pending_git_identity(runner, root, token_pat, home=home))
-        findings.extend(_scan_git_commits(runner, root, token_pat))
         return sorted(set(findings))
     has_git, relatives, list_errors = _list_target_files(runner, root)
     findings.extend(list_errors)

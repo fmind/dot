@@ -18,9 +18,9 @@ from fmind_dot.config import (
     WORKSPACE_FORBIDDEN_SCOPES,
     env_path,
     expand_google_scope,
-    policy,
 )
 from fmind_dot.errors import DotError
+from fmind_dot.policy import GCP_LOGIN_MARKERS, GITHUB_IMPLIED_SCOPES
 from fmind_dot.process import CommandResult
 from fmind_dot.state import State, require_tools
 
@@ -118,9 +118,8 @@ def github_ready(entry: dict[str, Any] | None, *, reconcile: bool, grants: Seque
         return False
     if not isinstance(raw := entry.get("scopes"), str) or not raw:
         raise DotError("GitHub did not report OAuth scopes; inspect gh auth status before changing authentication")
-    implied = {k: set(v) for k, v in policy()["github"]["implied"].items()}
     scopes = {s.strip() for s in raw.split(",")}
-    granted = scopes | set().union(*(implied.get(s, set()) for s in scopes))
+    granted = scopes | set().union(*(GITHUB_IMPLIED_SCOPES.get(s, frozenset()) for s in scopes))
     return (
         {*GITHUB_SCOPES, *grants} <= granted
         and not (GITHUB_FORBIDDEN_SCOPES & granted)
@@ -183,7 +182,7 @@ def gcloud_ready(state: State, args: list[str], provider: str = "gcp") -> bool:
     result = probe(state, args)
     if result.returncode == 0 and result.stdout.strip():
         return not (args == GCLOUD_CLI_TOKEN and _active_gcloud_is_service_account(state, provider))
-    if result.returncode and any(m in result.stderr.lower() for m in policy()["gcp"]["login_markers"]):
+    if result.returncode and any(m in result.stderr.lower() for m in GCP_LOGIN_MARKERS):
         return False
     raise unknown_provider(provider)
 

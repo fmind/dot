@@ -8,19 +8,23 @@ import stat
 import sys
 import tomllib
 from collections.abc import Sequence
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 import fmind_dot.context_budget as cb
 from dot_tasks import ROOT
 from dot_tasks.skill_resources import (
+    MARKDOWN_TOKEN_LIMIT,
+    ROUTER_TOKEN_LIMIT,
+    SKILL_TOKEN_LIMIT,
     document_targets,
+    middot_line_findings,
     read_utf8,
     relative_posix,
     resource_findings,
     supagent_names,
     supagent_ref_findings,
+    token_ceiling_findings,
 )
 from fmind_dot.context_discovery import parse_frontmatter
 from fmind_dot.errors import DotError
@@ -30,11 +34,13 @@ __all__ = [
     "FRONTMATTER_FIELDS",
     "GUIDE_END",
     "GUIDE_START",
+    "MARKDOWN_TOKEN_LIMIT",
     "MAX_DESCRIPTION",
     "MAX_NAME",
     "NAME_PATTERN",
     "REPO_CORE_TEMPLATE",
-    "SKILL_KINDS",
+    "ROUTER_TOKEN_LIMIT",
+    "SKILL_TOKEN_LIMIT",
     "STARTER_MISE_TEMPLATES",
     "main",
     "repository_findings",
@@ -42,20 +48,14 @@ __all__ = [
 
 MAX_DESCRIPTION = 180
 MAX_NAME = 64
-SKILL_KINDS = ("connector", "task", "collection")
 GUIDE_START = "<!-- guides:start -->"
 GUIDE_END = "<!-- guides:end -->"
-_REQ_META = ("author", "source", "created", "updated")
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_DOT_SOURCE_PREFIX = "github.com/fmind/dot/tree/main/"
 FRONTMATTER_FIELDS = {
     "allowed-tools",
     "compatibility",
     "description",
     "disable-model-invocation",
-    "license",
-    "metadata",
     "name",
 }
 _BUDGET_HINT = "reduce instructions or discovery without losing task triggers"
@@ -74,7 +74,8 @@ def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     skills, by_name, findings = [], {}, []
     for catalog in (p for rel in ("skills", ".agents/skills") if (p := root / rel).is_dir()):
         for d in sorted(catalog.iterdir()):
-            if d.is_symlink() or (d.is_dir() and (skill := d / "SKILL.md").is_symlink()):
+            skill = d / "SKILL.md"
+            if d.is_symlink() or (d.is_dir() and skill.is_symlink()):
                 findings.append(f"{relative_posix(root, d if d.is_symlink() else skill)}: symbolic link is not allowed")
             elif d.is_dir() and not skill.exists():
                 if any(p.is_symlink() or (p.is_file() and p.suffix not in {".pyc", ".pyo"}) for p in d.rglob("*")):
@@ -89,16 +90,16 @@ def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     return skills, findings
 
 
-def _frontmatter(path: Path, root: Path) -> tuple[dict[str, Any] | None, str, list[str]]:
+def _frontmatter(path: Path, root: Path) -> tuple[dict[str, Any] | None, str, str, list[str]]:
     rel = relative_posix(root, path)
     text, errors = read_utf8(path, rel)
     if text is None or errors:
-        return None, text or "", errors
+        return None, text or "", text or "", errors
     try:
         meta, body = parse_frontmatter(text, rel)
-        return meta, body, []
+        return meta, body, text, []
     except DotError as error:
-        return None, text, [str(error)]
+        return None, text, text, [str(error)]
 
 
 def _guides(directory: Path) -> list[Path]:
@@ -112,7 +113,7 @@ def _guides(directory: Path) -> list[Path]:
             continue
         data = path.read_bytes().removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
         hdr = data.split(b"\n---", 1)[0]
-        if path.name == "GUIDE.md" or (data.startswith(b"---\n") and b"\nname:" in hdr and b"\nlicense:" not in hdr):
+        if path.name == "GUIDE.md" or (data.startswith(b"---\n") and b"\nname:" in hdr):
             guides.append(path)
     return guides
 
@@ -128,7 +129,7 @@ def _guide_entries(directory: Path, root: Path) -> tuple[list[tuple[Path, dict[s
     entries: list[tuple[Path, dict[str, Any] | None]] = []
     errors: list[str] = []
     for path in _guides(directory):
-        meta, _, guide_errors = _frontmatter(path, root)
+        meta, _, _, guide_errors = _frontmatter(path, root)
         errors.extend(guide_errors)
         entries.append((path, meta))
     return entries, errors
@@ -194,50 +195,9 @@ def _guide_findings(
     return findings
 
 
-def _parse_iso_date(value: Any) -> date | None:
-    if not isinstance(value, str) or _ISO_DATE.fullmatch(value.strip()) is None:
-        return None
-    try:
-        return date.fromisoformat(value.strip())
-    except ValueError:
-        return None
-
-
-def _metadata_findings(relative: str, metadata: Any, *, expected_dir: str | None = None) -> list[str]:
-    if not isinstance(metadata, dict):
-        return [f"{relative}: metadata must be a mapping"]
-    findings: list[str] = []
-    if not all(isinstance(k, str) and isinstance(v, str) for k, v in metadata.items()):
-        findings.append(f"{relative}: metadata keys and values must be strings")
-    if metadata.get("kind") not in SKILL_KINDS:
-        findings.append(f"{relative}: metadata.kind must be connector, task, or collection")
-    bad = [f for f in _REQ_META if not isinstance(v := metadata.get(f), str) or not v.strip()]
-    findings.extend(f"{relative}: metadata.{f} must be a non-empty string" for f in bad)
-    source = metadata.get("source")
-    if (
-        expected_dir
-        and isinstance(source, str)
-        and source.startswith(_DOT_SOURCE_PREFIX)
-        and source != (expected_source := f"{_DOT_SOURCE_PREFIX}{expected_dir}")
-    ):
-        findings.append(f"{relative}: metadata.source ({source!r}) must match {expected_source!r}")
-    dates: dict[str, date] = {}
-    for field in ("created", "updated"):
-        if field not in bad:
-            if (parsed := _parse_iso_date(metadata.get(field))) is None:
-                findings.append(f"{relative}: metadata.{field} must be a valid YYYY-MM-DD date")
-            else:
-                dates[field] = parsed
-    if "created" in dates and "updated" in dates and dates["updated"] < dates["created"]:
-        findings.append(
-            f"{relative}: metadata.updated ({metadata['updated']!r}) precedes metadata.created ({metadata['created']!r})"
-        )
-    return findings
-
-
 def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[str] | None = None) -> list[str]:
     rel = relative_posix(root, path)
-    meta, body, findings = _frontmatter(path, root)
+    meta, body, raw_text, findings = _frontmatter(path, root)
     if meta is None:
         return findings
     if unknown := sorted(set(meta) - FRONTMATTER_FIELDS):
@@ -251,9 +211,19 @@ def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[s
     desc = meta.get("description")
     if not isinstance(desc, str) or not 1 <= len(desc.strip()) <= MAX_DESCRIPTION:
         findings.append(f"{rel}: description must contain 1-{MAX_DESCRIPTION} characters")
-    if meta.get("license") != "MIT":
-        findings.append(f"{rel}: license must be MIT")
-    findings.extend(_metadata_findings(rel, meta.get("metadata"), expected_dir=relative_posix(root, path.parent)))
+    findings.extend(token_ceiling_findings(rel, raw_text, SKILL_TOKEN_LIMIT, label="SKILL.md"))
+    has_valid_index = GUIDE_START in body and GUIDE_END in body and not _bad_markers(body)
+    if has_valid_index:
+        without_index = raw_text.split(GUIDE_START, 1)[0] + raw_text.split(GUIDE_END, 1)[1]
+        findings.extend(
+            token_ceiling_findings(
+                rel, without_index, ROUTER_TOKEN_LIMIT, label="router SKILL.md (excluding guide index)"
+            )
+        )
+        body_for_middot = body.split(GUIDE_START, 1)[0] + body.split(GUIDE_END, 1)[1]
+    else:
+        body_for_middot = body
+    findings.extend(middot_line_findings(rel, body_for_middot))
     findings.extend(supagent_ref_findings(rel, body, valid_supagents))
     targets = document_targets(body)
     entries, entry_errors = _guide_entries(path.parent, root)

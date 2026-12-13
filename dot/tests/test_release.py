@@ -17,7 +17,7 @@ from tests.fakes import TerminalIO, make_state
 TAG = "v1.27.0"
 GIT_CLIFF_BUMPED = ("git-cliff", "--config", "dot_config/git-cliff/cliff.toml", "--bumped-version")
 RESTORE = ("git", "restore", "--staged", "--worktree", "--", "CHANGELOG.md", "dot/pyproject.toml", "dot/uv.lock")
-PUSH = ("git", "push", "--atomic", "origin", "HEAD:refs/heads/main", f"refs/tags/{TAG}")
+PUSH = ("git", "push", "--no-verify", "--atomic", "origin", "HEAD:refs/heads/main", f"refs/tags/{TAG}")
 COMMIT = ("git", "commit", "-m", f"chore(release): {TAG}")
 DEPLOY = ("mise", "run", "deploy")
 

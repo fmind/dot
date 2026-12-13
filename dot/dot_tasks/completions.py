@@ -23,10 +23,10 @@ _COMPLETION_TIMEOUT_SECONDS = 60.0
 _PROBE_CONCURRENCY = 8
 COMPLETIONS_PATH = "~/.config/fish/completions"
 
-# Fish 4.9.3 ships built-in lazy completions for chezmoi, delta, gh, git-lfs, mise, ruff, starship, typst, uv, uvx, zellij;
+# Fish 4.9.3 ships built-in lazy completions for chezmoi, delta, eza, gh, mise, ruff, starship, typst, uv, uvx, zellij;
 # zoxide init fish registers its own completions.
-_PLAIN_COMPLETIONS = ("agentsview", "betterleaks", "copilot", "databricks", "dot", "genie", "lazygit", "trivy", "vhs")
-_COMPLETION_PACKAGES: dict[str, str] = {"lsd": "lsd", "ya": "yazi", "yazi": "yazi"}
+_PLAIN_COMPLETIONS = ("betterleaks", "copilot", "databricks", "dot", "genie", "lazygit", "trivy", "vhs")
+_COMPLETION_PACKAGES: dict[str, str] = {"ya": "yazi", "yazi": "yazi"}
 _COMPLETION_ENV: dict[str, str] = {"hf": "_HF_COMPLETE=fish_source"}
 _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (
     {t: (t, "completions", "fish") for t in ("ast-grep", "doggo", "dprint")}

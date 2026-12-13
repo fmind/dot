@@ -38,7 +38,11 @@ _PREFIXED_TOKEN = re.compile(
     r"|(?<![A-Za-z0-9])1//0[A-Za-z0-9_+/=-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"
     r"|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+)"
 )
-_OPAQUE_TOKEN = re.compile(rf"{_PREFIXED_TOKEN.pattern}|(?<![A-Za-z0-9_+/=-])[A-Za-z0-9_+/=-]{{32,}}")
+_OPAQUE_TOKEN = re.compile(
+    rf"{_PREFIXED_TOKEN.pattern}"
+    r"|(?<![A-Za-z0-9_+/=-])(?![0-9a-f]{40}\b)(?![A-Z][A-Z0-9]*_[A-Z0-9_]*\b)"
+    r"(?=[A-Za-z0-9_+/=-]*[A-Za-z])(?=[A-Za-z0-9_+/=-]*[0-9+/=])[A-Za-z0-9_+/=-]{32,}"
+)
 _PATH = re.compile(r"(?<![^\s'\"(=])[~/][^\s'\"]*")
 _TOKEN_SEGMENT = re.compile(
     r"(?<![^/])(?=[A-Za-z0-9_+=-]*[A-Z])(?=[A-Za-z0-9_+=-]*[a-z])(?=[A-Za-z0-9_+=-]*[0-9])"
@@ -235,7 +239,7 @@ class Runner:
         try:
             with deferred_launch_interrupts():
                 # Central argv-only subprocess wrapper (shell=False) for caller-built command lists.
-                process = subprocess.Popen(  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
+                process = subprocess.Popen(  # nosemgrep: dangerous-subprocess-use-audit
                     list(args),
                     cwd=cwd,
                     env={**os.environ, **env} if env else None,
@@ -292,7 +296,7 @@ class Runner:
             try:
                 with deferred_launch_interrupts():
                     # Argv-only interactive wrapper (shell=False) for caller-built command lists.
-                    process = subprocess.Popen(  # noqa: S603 # nosemgrep: dangerous-subprocess-use-audit
+                    process = subprocess.Popen(  # nosemgrep: dangerous-subprocess-use-audit
                         list(args),
                         cwd=cwd,
                         env={**os.environ, **env} if env else None,

@@ -219,6 +219,45 @@ def test_validate_rejects_orphan_tools_graphs_and_unpinned_pypi_python(tmp_path:
     )
     mise_refresh.validate(tmp_path)
 
+    # Reject duplicate locked versions or stale entries missing specifiers alongside specifier-bearing ones.
+    dup_lock = lock.read_text() + (
+        '[[tools.python]]\nversion = "3.14.11"\n'
+        '[tools.python."platforms.linux-x64"]\nurl = "https://example.org/py2-linux"\nchecksum = "sha256:py2-linux"\n'
+        '[tools.python."platforms.macos-arm64"]\nurl = "https://example.org/py2-macos"\nchecksum = "sha256:py2-macos"\n'
+    )
+    lock.write_text(dup_lock)
+    with pytest.raises(ValueError, match=r"python: multiple locked versions \(3\.14\.10, 3\.14\.11\)"):
+        mise_refresh.validate(tmp_path)
+
+    # Same-version platform-split entries remain valid, while stale entries missing specifiers fail.
+    split_lock = original_lock.replace(
+        '[[tools.native]]\nversion = "2.0"\n'
+        '[tools.native."platforms.linux-x64"]\nurl = "https://example.org/linux"\nchecksum = "sha256:linux"\n'
+        '[tools.native."platforms.macos-arm64"]\nurl = "https://example.org/macos"\nchecksum = "sha256:macos"\n',
+        '[[tools.native]]\nversion = "2.0"\nspecifiers = ["latest"]\n'
+        '[tools.native."platforms.linux-x64"]\nurl = "https://example.org/linux"\nchecksum = "sha256:linux"\n'
+        '[[tools.native]]\nversion = "2.0"\nspecifiers = ["latest"]\n'
+        '[tools.native."platforms.macos-arm64"]\nurl = "https://example.org/macos"\nchecksum = "sha256:macos"\n',
+    )
+    config.write_text(CONFIG)
+    lock.write_text(split_lock)
+    mise_refresh.validate(tmp_path)
+
+    lock.write_text(
+        split_lock.replace(
+            '[[tools.native]]\nversion = "2.0"\nspecifiers = ["latest"]\n[tools.native."platforms.macos-arm64"]',
+            '[[tools.native]]\nversion = "2.0"\n[tools.native."platforms.macos-arm64"]',
+        )
+    )
+    with pytest.raises(ValueError, match=r"native: stale lock entry without specifiers"):
+        mise_refresh.validate(tmp_path)
+
+    # npm: tools require an aube lock graph entry.
+    config.write_text(CONFIG + '"npm:tool" = "1.0.0"\n')
+    lock.write_text(original_lock + '[[tools."npm:tool"]]\nversion = "1.0.0"\n')
+    with pytest.raises(ValueError, match=r"npm:tool: missing dependency graph"):
+        mise_refresh.validate(tmp_path)
+
 
 def test_refresh_tool_retires_old_graph_and_resolves_symlinked_tempdir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -313,15 +352,15 @@ def test_run_lock_closes_stdin_raises_nonzero_and_terminates_on_timeout(
 ) -> None:
     from fmind_dot import process as process_module
 
-    mise_refresh._run_lock(  # noqa: SLF001
+    mise_refresh._run_lock(
         [sys.executable, "-c", "import sys; assert sys.stdin.read() == ''"], cwd=tmp_path, env=dict(os.environ)
     )
     with pytest.raises(subprocess.CalledProcessError) as exc_info:
-        mise_refresh._run_lock([sys.executable, "-c", "raise SystemExit(4)"], cwd=tmp_path, env=dict(os.environ))  # noqa: SLF001
+        mise_refresh._run_lock([sys.executable, "-c", "raise SystemExit(4)"], cwd=tmp_path, env=dict(os.environ))
     assert exc_info.value.returncode == 4
 
     monkeypatch.setattr(process_module, "_TERMINATION_GRACE_SECONDS", 0.2)
     with pytest.raises(subprocess.TimeoutExpired):
-        mise_refresh._run_lock(  # noqa: SLF001
+        mise_refresh._run_lock(
             [sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path, env=dict(os.environ), timeout=0.15
         )

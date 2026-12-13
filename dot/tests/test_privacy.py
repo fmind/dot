@@ -346,7 +346,7 @@ def test_privacy_staged_scans_index_blobs_and_rejects_non_git(tmp_path: Path, mo
     sub_res = CliRunner().invoke(app, ["privacy", "--staged", "--json", str(sub)])
     assert sub_res.exit_code == 0, sub_res.stdout + sub_res.stderr
 
-    # --staged also scans commit history, including approved-domain commit emails leaking a local token.
+    # --staged scans staged index blobs + pending identity only (not historical commits); full scan catches history.
     (home / ".config").mkdir(parents=True, exist_ok=True)
     (home / ".config/dot.yaml").write_text("trust:\n  github_owners: [secretcorp]\n", encoding="utf-8")
     subprocess.run(
@@ -355,9 +355,11 @@ def test_privacy_staged_scans_index_blobs_and_rejects_non_git(tmp_path: Path, mo
         check=True,
         timeout=30,
     )
-    commit_tok = CliRunner().invoke(app, ["privacy", "--staged", "--json", str(repo)])
-    assert commit_tok.exit_code == 1
-    commit_findings = json.loads(commit_tok.stdout)["targets"][0]["findings"]
+    staged_clean_after_hist = CliRunner().invoke(app, ["privacy", "--staged", "--json", str(repo)])
+    assert staged_clean_after_hist.exit_code == 0, staged_clean_after_hist.stdout
+    full_hist = CliRunner().invoke(app, ["privacy", "--json", str(repo)])
+    assert full_hist.exit_code == 1
+    commit_findings = json.loads(full_hist.stdout)["targets"][0]["findings"]
     assert any("author email contains local workstation identifier 'secretcorp'" in f for f in commit_findings)
 
 
@@ -375,20 +377,19 @@ def test_scan_staged_blobs_fail_closed_and_size_limit(tmp_path: Path, monkeypatc
         ("", "unexpected output line count"),
     ):
         runner = ScriptedRunner({"git"}, run=lambda *_a, out=meta_out: CommandResult(out, "", 0))
-        assert any(expected in f for f in privacy._scan_staged_blobs(runner, tmp_path, [("a.txt", sha)], None))  # noqa: SLF001
+        assert any(expected in f for f in privacy._scan_staged_blobs(runner, tmp_path, [("a.txt", sha)], None))
 
     err_runner = ScriptedRunner({"git"}, run=lambda *_a: CommandResult("", "fatal: bad object\n", 128))
     assert any(
-        "fatal: bad object" in f
-        for f in privacy._scan_staged_blobs(err_runner, tmp_path, [("a.txt", sha)], None)  # noqa: SLF001
+        "fatal: bad object" in f for f in privacy._scan_staged_blobs(err_runner, tmp_path, [("a.txt", sha)], None)
     )
 
     raise_runner = ScriptedRunner({"git"}, run=lambda *_a: (_ for _ in ()).throw(DotError("boom")))
-    assert any("DotError" in f for f in privacy._scan_staged_blobs(raise_runner, tmp_path, [("a.txt", sha)], None))  # noqa: SLF001
+    assert any("DotError" in f for f in privacy._scan_staged_blobs(raise_runner, tmp_path, [("a.txt", sha)], None))
 
     monkeypatch.setattr(privacy, "_MAX_TEXT_BLOB_BYTES", 32)
     over_runner = ScriptedRunner({"git"}, run=lambda *_a: CommandResult(f"{sha} blob 40\n", "", 0))
-    assert privacy._scan_staged_blobs(over_runner, tmp_path, [("huge.txt", sha)], None) == [  # noqa: SLF001
+    assert privacy._scan_staged_blobs(over_runner, tmp_path, [("huge.txt", sha)], None) == [
         "huge.txt: staged text blob exceeds size limit"
     ]
 
@@ -421,7 +422,7 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     repo.mkdir()
     (home / ".config/git").mkdir(parents=True)
     (home / ".config/dot.yaml").write_text(
-        "auth:\n  workspace:\n    project: fmind-internal-9999\npull:\n  directories:\n    - ~/code/acme-internal/\ntrust:\n  github_owners:\n    - acme-corp\n"
+        "pull:\n  directories:\n    - ~/code/acme-internal/\ntrust:\n  github_owners:\n    - acme-corp\n"
     )
     (home / ".gemini/antigravity-cli").mkdir(parents=True)
     (home / ".gemini/antigravity-cli/settings.json").write_text(
@@ -454,7 +455,8 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     assert privacy.privacy_findings(repo, home=home) == []
 
     for leaked in (
-        "fmind-internal-9999",
+        "acme-internal",
+        "acme-corp",
         "agy-private-proj-42",
         "gcloud-priv-proj-77",
         "customer-alpha",
@@ -467,6 +469,11 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
         findings = privacy.privacy_findings(repo, home=home)
         assert any("unapproved email domain 'corp-domain.io'" in f for f in findings)
         assert any(f"local workstation identifier '{leaked}'" in f for f in findings)
+    # Multiple distinct local tokens in the same file are all reported.
+    (repo / "sample.py").write_text('A = "acme-corp"\nB = "dbc-tenant99"\n')
+    multi = privacy.privacy_findings(repo, home=home)
+    assert any("'acme-corp'" in f for f in multi)
+    assert any("'dbc-tenant99'" in f for f in multi)
     # Secrets inside .databrickscfg must never be extracted as tokens.
     assert "dapi-do-not-extract-this" not in privacy_tokens.workstation_tokens(home)
     (repo / "sample.py").write_text('OK = "alice@example.com"\n')

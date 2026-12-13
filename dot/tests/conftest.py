@@ -1,12 +1,15 @@
 """Expose shared test isolation fixtures for CLI package tests."""
 
 import sys
-from pathlib import Path
 
-import pytest
+sys.dont_write_bytecode = True
 
-from fmind_dot import auth_probes as _auth_probes
-from repo_helpers import (
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+
+from fmind_dot import auth_probes as _auth_probes  # noqa: E402
+from repo_helpers import (  # noqa: E402
     isolated_dot_config,
     isolated_git,
     isolated_home,
@@ -14,8 +17,6 @@ from repo_helpers import (
     native_chezmoi,
     plain_terminal,
 )
-
-sys.dont_write_bytecode = True
 
 
 @pytest.fixture(autouse=True)
