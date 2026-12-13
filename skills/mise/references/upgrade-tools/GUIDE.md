@@ -43,8 +43,8 @@ mise upgrade --vulnerable && mise lock
 
 ```bash
 mise run all
-# Python repos:
-uv audit --preview-features audit-command --locked
+# Python repos (add --preview-features audit-command if pyproject.toml omits [tool.uv] preview-features):
+uv audit --locked
 # when GitHub Actions SHAs changed:
 jactionlint --online=strict --strict-exit
 ```

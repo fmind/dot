@@ -17,7 +17,7 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 ### 2. Add scheduled security scans
 
 - Copy [security.yml](templates/security.yml) to run weekly full-history `betterleaks git`, `uv audit --locked`, and `jactionlint --online=strict` inline (keeping `mise.toml` free of hidden CI-only tasks); on personal `fmind/*` repos, swap `jdx/mise-action` for SHA-pinned `fmind/.github/actions/setup-mise@<sha> # v2.1.0` with `tools: uv betterleaks jactionlint shellcheck` and `cache: false`.
-- Add Trivy inline in `security.yml` ([trivy](../../../code-security/references/trivy/GUIDE.md)) only for containers, IaC, or non-`uv` locks.
+- Add Trivy inline in `security.yml` ([trivy](../../../code-security/references/trivy/GUIDE.md)) for containers, IaC, or non-`uv` locks, and replace the `uv audit` step (and `uv` tool pin) with Trivy on non-Python repos such as pure OpenTofu modules.
 - For optional PR commit-range secret detection before merge, run `betterleaks git` on `pull_request` with `fetch-depth: 0` (pass `--config .betterleaks.toml` only when `.betterleaks.toml` holds narrow commit-scoped rules without directory skips).
 
 ```bash

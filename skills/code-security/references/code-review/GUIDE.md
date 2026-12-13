@@ -27,8 +27,8 @@ Audit code and delivery controls in a `uv`-managed Python project while preservi
 - Vet new packages for install hooks, model loaders, runtime downloads, and publisher provenance, enabling `UV_MALWARE_CHECK=1` with `--preview-features malware-check` on dependency-mutating commands (`uv add`, `uv sync --locked`, upgrades) to query `api.osv.dev` and fail closed offline, plus opt-in `no-build` / `exclude-newer` hardening per [Python foundation](../../../python/references/foundation/GUIDE.md#uv).
 
 ```bash
-uv audit --preview-features audit-command --locked
-# JSON output: --preview-features audit-command,json-output --output-format json
+uv audit --locked # add --preview-features audit-command if pyproject.toml omits [tool.uv] preview-features
+# JSON output: uv audit --preview-features audit-command,json-output --output-format json --locked
 # PEP 723 script:
 uv audit --preview-features audit-command --script <file> --locked
 ```
