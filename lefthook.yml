@@ -3,11 +3,11 @@
 
 glob_matcher: doublestar
 output: [summary, failure, execution_out]
-# Formatters restage fixed files, then fast safety checks guard secrets, privacy, and Python lint.
-# CI (`mise run all`) owns the full gate.
+# Formatters restage fixed files, then staged secret and privacy checks guard local history.
+# pre-push (`mise run check` + `mise run test`) and CI (`mise run all`) own full gates.
 pre-commit:
   jobs:
-    - name: format docs and config
+    - name: format docs and configs
       glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
       run: dprint fmt --allow-no-files {staged_files}
       stage_fixed: true
@@ -20,12 +20,9 @@ pre-commit:
       run: uv run --locked --project dot ruff check --fix-only -- {staged_files} && uv run --locked --project dot ruff format -- {staged_files}
       stage_fixed: true
     - name: format shell scripts
-      glob: "{install.sh,run_*.sh,dot_local/bin/executable_nvim-tty,dot_local/libexec/executable_*,dot_local/libexec/systemd/executable_*}"
+      glob: "{install.sh,run_*.sh,dot_local/bin/executable_*,dot_local/libexec/systemd/executable_*}"
       run: shfmt -w -i 2 -s -- {staged_files}
       stage_fixed: true
-    - name: check supagents
-      glob: "dot_agents/supagents/*.md"
-      run: mise run check:supagents
     - name: format Typst
       glob: "**/*.typ"
       exclude: "{.agents/calibrations/**,dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ}"
@@ -36,21 +33,12 @@ pre-commit:
         parallel: true
         jobs:
           - name: check leaks (staged)
-            run: mise run check:leaks:staged
+            run: betterleaks git --staged --config .betterleaks.toml --redact=100 --verbose --no-banner
           - name: check privacy
-            run: mise run check:privacy:staged
-          - name: check Python lint
-            glob: "{**/*.py,ruff.toml,dot/pyproject.toml}"
-            run: mise run check:python:lint
+            run: uv run --locked --project dot dot privacy --staged -q .
 pre-push:
   jobs:
-    - name: static and security checks
-      group:
-        parallel: true
-        jobs:
-          - name: local static checks
-            run: mise run check:local
-          - name: scan vulnerabilities
-            run: mise run check:network
-    - name: test
+    - name: run check
+      run: mise run check
+    - name: run test
       run: mise run test

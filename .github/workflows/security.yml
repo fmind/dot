@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 # Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 name: Security
 on:
@@ -14,29 +15,57 @@ defaults:
 env:
   UV_LOCKED: "1"
 jobs:
-  scan:
-    name: Full-history scan
+  leaks:
+    name: Full-history secret scan
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
       - name: Checkout complete history
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Install toolchain
-        uses: fmind/.github/actions/setup-mise@v2.0.0
+        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
         with:
-          version: 2026.12.3
+          version: 2026.12.6
       - name: Scan complete Git history
         run: mise run check:leaks:full
-      - name: Scan full checkout and commits for privacy findings
-        run: mise run check:privacy
+  network:
+    name: Dependencies and IaC audit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
+        with:
+          version: 2026.12.6
       - name: Scan full checkout and audit locked dependencies
         # Delegate to the task so this never drifts from `mise run check:network` (Trivy and uv audit).
         run: mise run check:network
+  actions:
+    name: Online workflow audit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
+        with:
+          version: 2026.12.6
       - name: Audit workflows online
         # The CI gate stays offline for speed and determinism. This weekly pass adds
         # the audits that query GitHub (impostor commits, ref confusion, known
@@ -44,6 +73,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: mise run check:actions:online
+  links:
+    name: Online documentation links
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
+        with:
+          version: 2026.12.6
       - name: Check external documentation links online
         # CI stays offline for determinism; this weekly pass catches external URL and fragment drift.
         env:

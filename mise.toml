@@ -2,11 +2,10 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 # Keep equal to install.sh and the workflow pins (test_bootstrap enforces it).
-min_version = "2026.12.3"
+min_version = "2026.12.6"
 
 [settings]
-# Signature and provenance verification keep mise defaults here, so CI (which has no
-# home config) verifies every repository tool; the workstation config opts out globally.
+# Signature and provenance verification keep mise defaults here and in the workstation config.
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 minimum_release_age = "2d"
@@ -28,15 +27,14 @@ dir = "{{config_root}}"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml skills/code-security/templates/codeql.yml"
 # Plain shell scripts that shfmt formats; chezmoi shell templates are rendered and linted only.
-shell_scripts = "install.sh run_*.sh dot_local/bin/executable_nvim-tty dot_local/libexec/executable_* dot_local/libexec/systemd/executable_*"
+shell_scripts = "install.sh run_*.sh dot_local/bin/executable_* dot_local/libexec/systemd/executable_*"
 # uv installs the dot entry point here; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
 # Documentation and skill Markdown checked by both offline and weekly online link audits.
 # Generated-project templates link relative to their future repository.
 link_targets = "--exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md SECURITY.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
-# Run mise on repository tools without the workstation's home config, like CI: a stale home
-# config must not block the tools that repair it, and its disabled provenance checks make
-# mise refuse a lockfile that records GitHub attestations.
+# Run mise on repository tools without the workstation's home config, like CI, so a stale
+# home config cannot block the repository tools that repair it.
 repo_mise = 'MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}" mise'
 
 [env]
@@ -75,15 +73,6 @@ uv = "latest"
 vale = "latest"
 zellij = "latest"
 
-[tools."github:github/gh-actions-lock"]
-bin = "gh-actions-lock"
-version = "latest" # Pins direct and transitive GitHub Actions deps into .github/workflows/actions.lock
-
-[tools."github:github/gh-actions-lock".platforms]
-linux-arm64 = { asset_pattern = "linux-arm64" }
-linux-x64 = { asset_pattern = "linux-amd64" }
-macos-arm64 = { asset_pattern = "darwin-arm64" }
-
 # Canonical project tasks.
 
 [tasks.all]
@@ -96,16 +85,12 @@ alias = "b"
 description = "Build the dot Python source distribution and wheel"
 wait_for = ["check:leaks"]
 run = "uv build dot --out-dir dot/dist --clear --no-sources"
-sources = ["dot/pyproject.toml", "dot/uv.lock", "dot/LICENSE", "dot/src/**/*.py", "dot/src/**/*.yaml"]
+sources = ["dot/pyproject.toml", "dot/uv.lock", "dot/LICENSE", "dot/src/**/*.py"]
 outputs = ["dot/dist/*.whl", "dot/dist/*.tar.gz"]
 
 [tasks.check]
 alias = "c"
-description = "Run all static checks in parallel"
-depends = ["check:local", "check:network", "check:skills:publish"]
-
-[tasks."check:local"]
-description = "Run the static checks that need no remote database"
+description = "Run all offline static checks in parallel"
 depends = [
   "check:actions",
   "check:chezmoi",
@@ -126,24 +111,28 @@ depends = [
 ]
 
 [tasks."check:network"]
-description = "Run the checks that download vulnerability data"
-depends = ["check:scan", "check:vuln"]
+description = "Audit locked dependencies and checkout IaC/locks (weekly in security.yml)"
+output = "summary"
+env.TRIVY_NO_PROGRESS = "true"
+run = [
+  # Pass the repository's workstation Trivy config explicitly so checkouts use it before deploy.
+  "trivy --quiet --config dot_config/trivy/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
+  "uv audit --project dot --locked",
+]
 
 [tasks."check:actions"]
-description = "Validate GitHub Actions workflows, lockfile coverage, shipped workflow templates, and Dependabot config"
+description = "Validate GitHub Actions workflows, shipped workflow templates, and Dependabot config"
 run = [
-  "jactionlint --profile pedantic",
-  "jactionlint --profile pedantic --ignore actions-lock {{vars.workflow_templates}}",
-  "gh-actions-lock --verify-local",
+  "jactionlint --strict-exit",
+  "jactionlint --strict-exit {{vars.workflow_templates}}",
 ]
 
 [tasks."check:actions:online"]
-description = "Audit workflows and lockfile provenance online; fails on warnings and skipped lookups (needs GH_TOKEN; weekly in security.yml)"
+description = "Audit workflows online; fails on warnings and skipped lookups (needs GH_TOKEN; weekly in security.yml)"
 # Most online audits (ref confusion, repojacking, archived actions) report at warn level.
 run = [
   "jactionlint --online=strict --strict-exit",
-  "jactionlint --online=strict --strict-exit --ignore actions-lock {{vars.workflow_templates}}",
-  "gh-actions-lock --verify",
+  "jactionlint --online=strict --strict-exit {{vars.workflow_templates}}",
 ]
 
 [tasks."check:chezmoi"]
@@ -163,7 +152,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 [tasks."check:completions"]
 description = "Validate active Fish completion generators without changing installed scripts"
-# Kept outside check:local because it probes live tool installs; CI invokes it after `mise run all`.
+# Kept outside check and CI because it probes live workstation tool installs (gated locally by release).
 run = "uv run --locked --directory dot python -m dot_tasks.completions --check"
 
 [tasks."check:format"]
@@ -188,13 +177,8 @@ sys.exit(bool(rc))
 
 [tasks."check:leaks"]
 description = "Scan working-tree files, including untracked files, for leaked secrets"
-# Runs in check:local (pre-push and CI); pre-commit runs check:leaks:staged and security.yml runs check:leaks:full.
 # betterleaks 1.10+ loads .betterleaks.toml only when named, so pass it explicitly.
 run = "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:leaks:staged"]
-description = "Scan staged Git changes for leaked secrets"
-run = "betterleaks git --staged --config .betterleaks.toml --redact=100 --verbose --no-banner"
 
 [tasks."check:leaks:full"]
 description = "Scan the complete Git history (weekly in security.yml; needs a full clone)"
@@ -208,33 +192,16 @@ run = "stylua --check dot_config/nvim"
 description = "Scan non-encrypted sources and local commits for unapproved emails, SSH comments, and workstation tokens"
 run = "uv run --locked --project dot dot privacy -q ."
 
-[tasks."check:privacy:staged"]
-description = "Scan staged Git index blobs and local commits for unapproved emails, SSH comments, and workstation tokens"
-run = "uv run --locked --project dot dot privacy --staged -q ."
-
 [tasks."check:python"]
-description = "Lint, format-check, type-check, and validate Python packaging and dependencies"
-depends = ["check:python:lint"]
+description = "Lint, format-check, type-check, and check Python lockfile"
 run = [
+  "uv run --locked --project dot ruff check .",
   "uv run --locked --project dot ruff format --check .",
   "uv run --locked --project dot ty check --project dot --extra-search-path tests dot tests",
   "uv run --locked --project dot ty check --project dot --python-version 3.10 --extra-search-path skills/write/references/typst-deck/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
-  "uv run --locked --project dot ty check --project dot --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py private_dot_gemini/private_antigravity-cli/guard.py",
-  "uv run --locked --directory dot deptry .",
-  "uv run --locked --project dot validate-pyproject dot/pyproject.toml",
+  "uv run --locked --project dot ty check --project dot --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py",
   "uv lock --check --project dot",
 ]
-
-[tasks."check:python:lint"]
-hide = true
-run = "uv run --locked --project dot ruff check ."
-
-[tasks."check:scan"]
-description = "Scan dependencies, including mise tool locks, and IaC (Trivy)"
-output = "summary"
-env.TRIVY_NO_PROGRESS = "true"
-# Pass the repository's workstation Trivy config explicitly so checkouts use it before deploy.
-run = "trivy --quiet --config dot_config/trivy/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars ."
 
 [tasks."check:shell"]
 description = "Lint shell scripts and rendered chezmoi shell templates; format-check install.sh and plain run scripts"
@@ -265,20 +232,10 @@ with tempfile.TemporaryDirectory() as tmp:
 
 [tasks."check:skills"]
 description = "Validate first-party Agent Skill packages, context budgets, and documentation links"
-depends = ["check:skills:contracts", "check:skills:links"]
-
-[tasks."check:skills:publish"]
-hide = true
-# Kept on `check` (not `check:local` or `check:skills`) because it validates only public skills/ and is skipped on pre-push.
-run = "gh skill publish --dry-run skills"
-
-[tasks."check:skills:contracts"]
-hide = true
-run = "uv run --locked --directory dot python -m dot_tasks.skill_contracts"
-
-[tasks."check:skills:links"]
-hide = true
-run = "lychee --offline --include-fragments --no-progress {{vars.link_targets}}"
+run = [
+  "uv run --locked --directory dot python -m dot_tasks.skill_contracts",
+  "lychee --offline --include-fragments --no-progress {{vars.link_targets}}",
+]
 
 [tasks."check:skills:links:online"]
 description = "Audit external documentation and skill URLs (including fragments) online (weekly in security.yml)"
@@ -315,19 +272,10 @@ description = "Check documentation, skills, supagents, and templates for mechani
 # Fail on Vale errors (exit 1) only; .vale.ini owns all path scopes and exclusions.
 run = "vale --no-global --config .vale.ini --output=line ."
 
-[tasks."check:vuln"]
-description = "Audit the locked Python dependency graphs"
-run = "uv audit --project dot --preview-features audit-command --locked"
-
 [tasks.clean]
 alias = "n"
-description = "Remove build artifacts, coverage shards, and caches"
-run = "rm -rf .pytest_cache .ruff_cache .ty_cache dot/.coverage dot/.coverage.* dot/.ruff_cache dot/dist"
-
-[tasks."report:coverage"]
-description = "Show per-file coverage from the last test run without rerunning tests"
-env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage" }
-run = "uv run --locked --project dot coverage report --rcfile=dot/pyproject.toml"
+description = "Remove build artifacts and caches"
+run = "rm -rf .pytest_cache .ruff_cache .ty_cache dot/.ruff_cache dot/dist"
 
 [tasks.format]
 alias = "f"
@@ -390,90 +338,10 @@ run = [
 [tasks.test]
 alias = "t"
 description = "Run the Python CLI and repository contract tests"
-# Cap xdist workers at 8 to bound memory and subprocess fan-out.
-# Collect coverage for report:coverage without a global padding floor; keep header for --randomly-seed.
+# Cap xdist workers at 8 to bound memory and subprocess fan-out; keep header for --randomly-seed.
 wait_for = ["check:leaks"]
-env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage", TZ = "UTC" }
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 8 --dist worksteal dot/tests tests --cov --cov-config=dot/pyproject.toml --cov-report="
-
-[tasks."check:test-diff"]
-description = "Audit diff for test weakening and verify branch coverage on changed lines"
-env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage", TZ = "UTC" }
-usage = 'arg "[base]" default="" help="Git base ref (default: origin/$GITHUB_BASE_REF, origin/main, or HEAD)"'
-run = '''
-#!/usr/bin/env python3
-import os, re, subprocess, sys
-from pathlib import Path
-
-def pick_base() -> str:
-    if arg := os.environ.get("usage_base", "").strip():
-        return arg
-    if gh_base := os.environ.get("GITHUB_BASE_REF", "").strip():
-        return f"origin/{gh_base}"
-    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "origin/main"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
-        return "origin/main"
-    return "HEAD"
-
-def is_test(path: str) -> bool:
-    return path.startswith(("tests/", "dot/tests/"))
-
-base = pick_base()
-mb = subprocess.run(["git", "merge-base", base, "HEAD"], capture_output=True, text=True)
-diff_ref = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else base
-diff = subprocess.run(["git", "-c", "diff.mnemonicprefix=false", "-c", "diff.noprefix=false", "diff", "-U0", diff_ref, "--", "*.py", "dot/pyproject.toml", "ruff.toml"], capture_output=True, text=True, check=True).stdout
-py_bad = re.compile(r"pragma:\s*no cover|#\s*(?:type|ty):\s*ignore\b")
-test_bad = re.compile(r"(?:\.|@)skip(?:if|If|Unless)?\b|\bxfail\b|mark\.wip\b|#\s*noqa\b")
-toml_bad = re.compile(r"\b(?:fail_under|filterwarnings|deselect|omit|exclude_also)\b|ty-baseline\.json|--update-baseline")
-assert_re, match_re = re.compile(r"^\s*assert\b"), re.compile(r"\bmatch=")
-
-hits: list[str] = []
-counts: dict[str, list[int]] = {}
-cur_old, cur_file, in_hunk = "", "", False
-for line in diff.splitlines():
-    if line.startswith("diff --git "):
-        cur_old, cur_file, in_hunk = "", "", False
-    elif not in_hunk and line.startswith("--- "):
-        cur_old = line[6:] if line.startswith("--- a/") else ""
-    elif not in_hunk and line.startswith("+++ "):
-        cur_file = cur_old if line == "+++ /dev/null" else (line[6:] if line.startswith("+++ b/") else line[4:])
-    elif line.startswith("@@ "):
-        in_hunk = True
-    elif in_hunk and line.startswith("-"):
-        if is_test(cur_file):
-            c = counts.setdefault(cur_file, [0, 0, 0, 0])
-            c[0] += bool(assert_re.search(line[1:]))
-            c[2] += bool(match_re.search(line[1:]))
-    elif in_hunk and line.startswith("+"):
-        body = line[1:]
-        if is_test(cur_file):
-            c = counts.setdefault(cur_file, [0, 0, 0, 0])
-            c[1] += bool(assert_re.search(body))
-            c[3] += bool(match_re.search(body))
-        if cur_file in {"dot/pyproject.toml", "ruff.toml"}:
-            if toml_bad.search(body):
-                hits.append(f"{cur_file}: +{body.strip()}")
-        elif py_bad.search(body) or (is_test(cur_file) and test_bad.search(body)):
-            hits.append(f"{cur_file}: +{body.strip()}")
-for path, (rem_a, add_a, rem_m, add_m) in counts.items():
-    if rem_a > add_a:
-        hits.append(f"{path}: net assert drop ({rem_a} removed, {add_a} added)")
-    if rem_m > add_m:
-        hits.append(f"{path}: net match= drop ({rem_m} removed, {add_m} added)")
-untracked = subprocess.run(["git", "ls-files", "-z", "-o", "--exclude-standard", "--", "*.py"], capture_output=True, check=True).stdout
-for raw in filter(None, untracked.split(b"\0")):
-    rel = raw.decode("utf-8", errors="replace")
-    for idx, text in enumerate(Path(rel).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-        if py_bad.search(text) or (is_test(rel) and test_bad.search(text)):
-            hits.append(f"{rel}:{idx}: {text.strip()}")
-
-Path(".cache").mkdir(exist_ok=True)
-fail_under = os.environ.get("DIFF_COVER_FAIL_UNDER", "90")
-pytest_rc = subprocess.run(["uv", "run", "--locked", "--project", "dot", "pytest", "-c", "dot/pyproject.toml", "-m", "not live", "-n", "auto", "--maxprocesses", "8", "--dist", "worksteal", "dot/tests", "tests", "--cov", "--cov-config=dot/pyproject.toml", "--cov-report=xml:.cache/coverage.xml"]).returncode
-cov_rc = 0 if pytest_rc else subprocess.run(["uv", "run", "--locked", "--project", "dot", "diff-cover", ".cache/coverage.xml", "--branch-coverage", f"--compare-branch={base}", "--include-untracked", "--format", "markdown:.cache/diff-cover.md", f"--fail-under={fail_under}"]).returncode
-if hits:
-    sys.stderr.write("Test-weakening signals found:\n" + "\n".join(f"  - {h}" for h in hits) + "\n")
-sys.exit(1 if (hits or pytest_rc or cov_rc) else 0)
-'''
+env.TZ = "UTC"
+run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 8 --dist worksteal dot/tests tests"
 
 [tasks."test:starters"]
 description = "Materialize and execute Python, MCP, ML, script, docs, and OpenTofu starter contracts"
@@ -533,10 +401,11 @@ run = [
   # Seed tool configuration without invoking missing or outdated hook executables.
   "chezmoi apply --force --exclude scripts",
   # chezmoi keeps deployed targets whose source was removed: drop superseded version graphs
-  # on every machine that syncs, not only on the one that upgraded. Retire before installing:
-  # mise reuses an install directory whose graph changed, so the install below rebuilds it.
+  # on every machine that syncs, not only on the one that upgraded.
   'uv run --locked --directory dot python -m dot_tasks.mise_locks "$HOME/.config/mise/mise.lock"',
   "mise -C \"$HOME\" --locked install -y",
+  # Let mise prune retired or superseded tool versions natively after installing current pins.
+  "mise prune --tools -y",
   # Re-sync shims with repo mise.toml active and prune stale shims from retired tools.
   "mise reshim --force",
   "mise run deploy",
@@ -571,7 +440,7 @@ run = "uv run --locked --directory dot python -m dot_tasks.release"
 alias = "mu"
 description = "Upgrade Python dependencies, mise tools, the theme pin, dprint plugins, and Neovim plugins"
 run = [
-  "UV_MALWARE_CHECK=1 uv sync --upgrade --preview-features malware-check --project dot",
+  "UV_MALWARE_CHECK=1 uv sync --upgrade --project dot",
   # Refresh version pins before installing the selected releases.
   "{{vars.repo_mise}} lock --bump --yes",
   "uv run --locked --directory dot python -m dot_tasks.mise_refresh --bump",

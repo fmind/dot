@@ -1,10 +1,3 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jdx/jactionlint/main/schema/jactionlint-config.json
 # Docs: https://jactionlint.jdx.dev/config
 profile: pedantic
-rules:
-  # dependabot.yml sets open-pull-requests-limit: 0 for security-updates-only mode;
-  # upgrade-tools owns routine version bumps. Because disabling this rule also silences
-  # missing composite-action paths, tests/skills/test_github_actions_skill.py enforces
-  # Dependabot coverage whenever local composite actions exist under .github/actions/.
-  dependabot-missing-actions-update: off
-  missing-version-comment: error
-  mutable-runner-label: error

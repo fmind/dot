@@ -4,9 +4,6 @@
   "lineWidth": 120,
   "excludes": [
     "**/*-lock.json",
-    ".agents/calibrations/**",
-    ".agents/prompts/**",
-    ".agents/tmp/**",
     "dot_config/mise/locks/**"
   ],
   "markdown": {

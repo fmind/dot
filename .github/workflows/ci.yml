@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 # Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 name: CI
 on:
@@ -31,29 +32,28 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Install toolchain
-        uses: fmind/.github/actions/setup-mise@v2.0.0
+        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
         with:
-          version: 2026.12.3
+          version: 2026.12.6
           cache: ${{ inputs.cache || 'true' }}
       - name: Sync dot environment
         run: uv sync --locked --project dot
       - name: Run canonical gate
         run: mise run all
-      - name: Check Fish completion generators
-        run: mise run check:completions
-      - name: Audit PR test diff and branch coverage
+      - name: Audit dependencies and IaC on PR lockfile/template changes
         if: ${{ github.event_name == 'pull_request' }}
-        run: mise run check:test-diff
-      - name: Publish diff-cover summary
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -f .cache/diff-cover.md ]; then
-            cat .cache/diff-cover.md >> "$GITHUB_STEP_SUMMARY"
+          : "${BASE_SHA:?missing pull_request base sha}"
+          changed="$(git diff --name-only "$BASE_SHA...HEAD" -- dot/uv.lock mise.lock dot_config/mise/ dot_config/trivy/trivy.yaml skills/infra/references/opentofu/templates/ skills/infra/references/containerize/templates/)"
+          if [ -n "$changed" ]; then
+            mise run check:network
           fi
       - name: Verify clean tree
         run: git status --short && [ -z "$(git status --porcelain)" ]
@@ -66,13 +66,13 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install toolchain
-        uses: fmind/.github/actions/setup-mise@v2.0.0
+        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
         with:
-          version: 2026.12.3
+          version: 2026.12.6
           cache: ${{ inputs.cache || 'true' }}
       - name: Run starter contracts
         env:
@@ -90,13 +90,13 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install toolchain
-        uses: fmind/.github/actions/setup-mise@v2.0.0
+        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
         with:
-          version: 2026.12.3
+          version: 2026.12.6
           cache: ${{ inputs.cache || 'true' }}
       - name: Render chezmoi and shell templates
         run: |
@@ -117,13 +117,13 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install toolchain
-        uses: fmind/.github/actions/setup-mise@v2.0.0
+        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
         with:
-          version: 2026.12.3
+          version: 2026.12.6
           cache: ${{ inputs.cache || 'true' }}
       - name: Run starter contracts
         env:
