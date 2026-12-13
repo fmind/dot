@@ -465,3 +465,14 @@ def test_ruff_cache_lives_outside_chezmoi_source_tree(tmp_path: Path) -> None:
     assert not (repo / ".ruff_cache").exists()
     assert not (sub / ".ruff_cache").exists()
     assert (home / cache_dir.removeprefix("~/")).is_dir()
+
+
+def test_global_uv_config_does_not_poison_project_lockfiles() -> None:
+    uv_cfg = tomllib.loads((ROOT / "dot_config/uv/uv.toml").read_text(encoding="utf-8"))
+    assert "exclude-newer" not in uv_cfg
+    assert "exclude-newer-package" not in uv_cfg
+
+    uv_lock = tomllib.loads((ROOT / "dot/uv.lock").read_text(encoding="utf-8"))
+    lock_options = uv_lock.get("options", {})
+    assert isinstance(lock_options, dict)
+    assert "exclude-newer-package" not in lock_options

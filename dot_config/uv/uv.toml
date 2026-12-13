@@ -1,12 +1,7 @@
 # Docs: https://docs.astral.sh/uv/reference/settings/
 
-# 48h supply-chain cooldown matching mise and npm; exempt first-party fmind PyPI tools.
-exclude-newer = "2 days"
 # mise owns the workstation interpreter; prefer it over uv-managed copies so pypi tool
-# environments match every project venv.
+# environments match every project venv. Keep exclude-newer per project in pyproject.toml
+# (or --exclude-newer on ad-hoc uvx/uv run): global uv.toml cutoffs are written into every
+# project's uv.lock and break `uv --locked` in CI and on other hosts.
 python-preference = "system"
-
-[exclude-newer-package]
-brain-framework = false
-fmind = false
-supagents = false
