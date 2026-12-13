@@ -28,10 +28,22 @@ Deploy Python services to Cloud Run via immutable `@sha256:` digests, private IA
 - Confirm the private-IAM postcondition plus health and readiness checks.
 - Report ready revision, `@sha256:` digest, pinned secret versions, runtime SA, traffic split, and rollback revision.
 
+## Batch Jobs & Schedules
+
+Use Cloud Run Jobs for Alembic migrations, batch ETL, and offline ML runs with the same `@sha256:` digest, runtime SA, and Secret Manager pins as the web service, and trigger recurring runs via Cloud Scheduler OIDC (`roles/run.invoker` on the job).
+
+```bash
+gcloud run jobs deploy <job> --project=<project> --region=<region> \
+  --image=<registry>/<slug>@sha256:<digest> --service-account=<runtime-sa> \
+  --max-retries=1 --task-timeout=15m --command=alembic --args=upgrade,head
+gcloud run jobs execute <job> --project=<project> --region=<region> --wait
+```
+
 ## Gotchas
 
 - **Bind every step to one `@sha256:` digest**: Build, scan, sign, attest, deploy, verify, and roll back the exact same digest.
 - **Default to private access**: Grant `roles/run.invoker` narrowly, front with an authenticating load balancer, or pass `gcloud run deploy --iap` for browser users via [IAP](https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run).
+- **Layer GCP Zero-Trust on regulated workloads**: Use `--vpc-egress=private-ranges-only` (or `all-traffic`) with Direct VPC Egress for private DB/API access, Cloud Armor for WAF and rate limits behind public load balancers, `--binary-authorization=default` for admission-time attestation checks, and VPC Service Controls for data exfiltration perimeters.
 - **Promote named revisions, never `LATEST`**: Deploy `no_traffic` candidates, test the tag URL, then shift 100% traffic to the verified revision and drop the tag.
 - **Cap DB pools against `max_connections`**: Keep `max_instances * (pool_size + max_overflow)` (SQLAlchemy defaults: `5 + 10` per worker) under `max_connections` minus admin headroom, and add a pooler before raising limits.
 - **Keep `minScale: 0` unless cold starts justify idle spend**: For hard ceilings, propose a Cloud Billing [spend cap](https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps) (requires billing authority, lags slightly, and halts Cloud Run when exceeded).

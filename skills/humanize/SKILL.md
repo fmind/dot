@@ -47,6 +47,7 @@ vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>
 ## Documentation
 
 - [Vale](https://docs.vale.sh/)
+- [Google Developer Documentation Style Guide](https://developers.google.com/style)
 - [DESIGN.md](https://github.com/fmind/theme/blob/main/DESIGN.md)
 - [WCAG 2.2](https://www.w3.org/WAI/WCAG22/quickref/)
 - Companion skills: [calibrate](../calibrate/SKILL.md), [draft](../draft/SKILL.md), [write](../write/SKILL.md), [docs](../docs/SKILL.md), [proposal](../proposal/SKILL.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [trim](../skillify/references/trim.md), [subagent](../subagent/SKILL.md).

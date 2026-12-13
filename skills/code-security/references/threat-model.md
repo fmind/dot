@@ -17,6 +17,7 @@ Surface plausible design-level abuse paths that change architecture, plans, or t
 ### 2. Cover delivery and identity boundaries
 
 - Audit authz and tenant isolation, CI/CD secret and OIDC boundaries, dependency and action substitution, and SLSA v1.x build provenance and digest attestation alongside runtime paths.
+- On regulated GCP workloads, evaluate Zero-Trust perimeters explicitly: IAP or Cloud Armor on public entry points, Direct VPC Egress, Binary Authorization (`--binary-authorization=default`), and VPC Service Controls around BigQuery, GCS, and Agent Platform.
 
 ### 3. Stay read-only and preserve intentional autonomy
 

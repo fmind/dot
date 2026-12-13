@@ -16,6 +16,15 @@ Keep each runbook scannable in under 2 minutes with verified, copy-pasteable com
 - **Bounded read-only diagnostics first**: Provide pinned commands (`--project`, `--context`, time window, `--limit`) across [gcloud](../../gcloud/SKILL.md), [pup](../../cloud-ops/references/pup.md), [kubernetes](../../infra/references/kubernetes/GUIDE.md), or [postgres](../../sql/references/postgres.md) to isolate scope and capture evidence before changing state.
 - **Safe mitigations and minute-scale rollback**: Mitigate user impact first with exact reversible steps (rollback, traffic shift, feature flag, image pin, worker scale-down), `N-1` compatibility constraints, and post-mitigation verification checks.
 
+## Launch Readiness (Solo PRR)
+
+Run a brief Go/No-Go check before first production traffic or a major cutover:
+
+- **SLOs and alerts**: Availability and latency SLOs exist with wired multi-window burn-rate alerts and trace-correlated JSON logs.
+- **Cost ceilings**: Billing alerts (`50%`, `80%`, `100%`) pair with hard quotas, `max-instances`, and query or token caps ([finops](../../finops/SKILL.md)).
+- **Access and secrets**: Services default to private IAM or IAP, secrets are version-pinned in Secret Manager, and runtime SAs hold least privilege.
+- **Probes and rollbacks**: `/health` and `/ready` pass on the candidate digest, backups restore cleanly, and a minute-scale rollback command is rehearsed.
+
 ## Cutover & Migration Plans
 
 Before executing a risky rollout, schema migration, or provider cutover:

@@ -44,6 +44,14 @@ Test whether a stochastic candidate improves observable outcomes under comparabl
 
 - Classify the outcome as adopt, iterate, reject, or inconclusive, noting that adoption never authorizes production changes.
 
+## Opt-In Ratchet Loop
+
+Use an autonomous experiment loop only when you have a fast, deterministic metric (prompt tuning, retrieval recall, or latency) and strict cost bounds.
+
+- **Freeze the judge**: Keep the evaluation script, datasets, and scoring rubric outside the editable target so the loop cannot game its own score.
+- **Bound each iteration**: Restrict edits to one target module or prompt file, cap iteration count and spend, and log every trial's metric and cost.
+- **Revert unless strictly better**: Commit a change only when it beats the declared baseline without any blocking regression, otherwise revert cleanly via `git restore <target>` before the next hypothesis.
+
 ## Gotchas
 
 - **Bound execution authority**: Use offline fakes or deny-by-default tools locally. Paid models, real writes, customer data, and external traces require explicit scope and budget.

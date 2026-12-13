@@ -39,7 +39,7 @@ MetaData(
 
 ### 2. Rehearse safe rollouts
 
-- Inspect every `alembic revision --autogenerate` diff, use expand-and-contract for drops or non-nullables, rehearse upgrade plus downgrade on a backup copy, and run migrations in a release job rather than web worker startup.
+- Inspect every `alembic revision --autogenerate` diff, use expand-and-contract for drops or non-nullables, rehearse upgrade plus downgrade on a backup copy, and run migrations in a release job (such as [Cloud Run Jobs](../../gcloud/references/cloud-run/GUIDE.md#batch-jobs--schedules)) rather than web worker startup.
 
 ## SQLite Concurrency
 
@@ -58,7 +58,7 @@ PRAGMA synchronous = NORMAL;
 
 - **Simple Postgres queues**: Use a small `SELECT ... FOR UPDATE SKIP LOCKED` loop over `psycopg` in the same DB transaction as business state, draining under a bounded semaphore on `SIGTERM`.
 - **Managed Postgres task worker**: When retries, schedules, and concurrency controls outgrow a `SKIP LOCKED` loop, prefer org-maintained `procrastinate` (avoid solo-maintainer `pgqueuer`, which bundles 22 packages including `typer`, `rich`, and `uvloop`).
-- **GCP serverless push (`Cloud Tasks`)**: Enqueue via `google-cloud-tasks` with bounded retries and verify `POST /tasks/<job>` via [Cloud Tasks OIDC](security-and-auth.md), keeping handlers idempotent on `X-CloudTasks-TaskName`, capping retry deadlines, and alerting on terminal failures.
+- **GCP serverless push (`Cloud Tasks`) and batch (`Cloud Run Jobs`)**: Enqueue async HTTP work via `google-cloud-tasks` with bounded retries and verify `POST /tasks/<job>` via [Cloud Tasks OIDC](security-and-auth.md), keeping handlers idempotent on `X-CloudTasks-TaskName`, capping retry deadlines, and alerting on terminal failures. Use [Cloud Run Jobs](../../gcloud/references/cloud-run/GUIDE.md#batch-jobs--schedules) plus Cloud Scheduler for long-running migrations or batch runs.
 
 ## Object Storage I/O
 

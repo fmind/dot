@@ -27,4 +27,5 @@ Keep `docs/` and `README.md` focused on user experience and keep `AGENTS.md` a l
 
 ## Documentation
 
+- [Google Developer Documentation Style Guide](https://developers.google.com/style)
 - Companion skills: [humanize](../humanize/SKILL.md), [project-setup](../agent-harnesses/references/project-setup.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [mise](../mise/SKILL.md).

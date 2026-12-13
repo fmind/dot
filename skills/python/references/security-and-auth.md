@@ -44,6 +44,13 @@ Fail-closed defaults for Python HTTP services and browser apps. [code-review](..
 - **Body caps and rate limits**: Enforce explicit request-body size limits (`FastAPI(max_body_size=...)` or Litestar `request_max_body_size`) before buffering payloads, and bound abusive callers with gateway rate limits or app rate-limit middleware (`429` plus `Retry-After`).
 - **File uploads**: Enforce `max_upload_bytes` before buffering to disk, strip directory paths (`Path(filename).name`), generate server-owned storage keys, validate magic bytes plus extension allowlist, and serve downloads with `Content-Disposition: attachment` from a distinct origin or bucket when possible.
 
+## Opt-In Policy Verification
+
+Reserve formal policy proofs for finite, high-blast-radius authorization rules (multi-tenant RBAC/ABAC, IAM, or agent tool permissions), skipping them on routine CRUD checks.
+
+- **In-process SMT checks (`z3-solver`)**: Add project-local `z3-solver` inside `pytest` to prove finite rule invariants such as no cross-tenant access path or no allow rule bypassing an explicit deny.
+- **Externalized policy engines (Cedar)**: When policy rules evolve independently of app code, author ABAC rules in Cedar and run its built-in SMT analyzer in CI to catch overly permissive policies before deploy.
+
 ## Documentation
 
 - [OWASP Cheat Sheets](https://cheatsheetseries.owasp.org/)

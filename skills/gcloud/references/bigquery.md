@@ -35,6 +35,15 @@ bq query --project_id=<project-id> --use_legacy_sql=false --nouse_cache \
 - Run `bq show --format=prettyjson <project>:<dataset>.<table>` for `timePartitioning` and `clustering` fields before scanning, and avoid `SELECT *` on columnar storage.
 - Filter on raw partition columns directly, since wrapping columns in `DATE(...)` or functions disables partition pruning unless matching a partitioned expression.
 
+```sql
+-- GCP Billing Export net spend by service (dry-run first; prune by _PARTITIONDATE):
+SELECT service.description AS service,
+  ROUND(SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) AS c), 0)), 2) AS net_cost
+FROM `<project>.<billing_dataset>.gcp_billing_export_resource_v1_<account_id>`
+WHERE _PARTITIONDATE >= @since
+GROUP BY 1 ORDER BY net_cost DESC LIMIT 20
+```
+
 ## Python, Polars & Gotchas
 
 - **Parameterized client and Storage Read API**: Install `'google-cloud-bigquery'` (plus `google-cloud-bigquery-storage` for bulk analytics), configure `QueryJobConfig(maximum_bytes_billed=..., query_parameters=[ScalarQueryParameter(...)])`, pass `job_config.dry_run = True` first for unverified scans, and export large Arrow batches directly into `pl.from_arrow(...)` ([polars](../../mlops/references/polars.md)).

@@ -34,13 +34,14 @@ Add these sections only for distributed, stateful, or high-risk platform designs
 - **Bounded contexts**: Keep module and service seams acyclic with narrow contracts and zero shared mutable databases, preferring boring primitives and modular monoliths unless scale proves a split pays off.
 - **Failure modes and graceful degradation**: Specify partial dependency hangs and rate limits, blast-radius bulkheads, dual-write consistency (outbox and idempotency), and degrade-vs-fail-closed behavior.
 - **Expand-contract migration and minute-scale rollback**: Specify N-1 compatibility, pre-migration snapshots, verification gates, and an exact rollback procedure before mutating state.
+- **Cross-cutting sign-off**: Add a compact check for **Security and privacy** (authz, secrets, data residency), **Observability and SLOs** (burn-rate alerts, trace correlation), and **FinOps** (run-rate TCO and hard spend caps).
 - **Sources and review**: Cite primary benchmarks and docs with dates, and apply risk-gated review per [subagent](../../subagent/SKILL.md) on substantive ADRs and RFCs.
 
 ## Gotchas
 
 - **Avoid premature microservices or custom queues**: Justify every new runtime component against its Day-2 operational tax.
 - **State what would reverse the decision**: Name the exact threshold (load, cost, compliance, or vendor change) in plain words instead of calling it a "flip condition".
-- **Model-check distributed designs before coding**: For multi-step sagas, consensus, or concurrency and locking protocols, specify and check invariants in Quint (TLA+) during the RFC phase. Keep implementation checks on Python's [3-tier verification ladder](../../python/references/testing/references/property-tests.md#verification-ladder) and skip Lean 4 unless building crypto primitives or prover-compiled policy kernels.
+- **Model-check distributed designs before coding**: For multi-step sagas, consensus, or concurrency and locking protocols, specify and check invariants in Quint (TLA+) during the RFC phase. Keep implementation checks on Python's [2-tier verification ladder](../../python/references/testing/references/property-tests.md#verification-ladder) and skip Lean 4 unless building crypto primitives or prover-compiled policy kernels.
 
 ## Documentation
 

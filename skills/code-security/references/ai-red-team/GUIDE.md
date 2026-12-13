@@ -51,7 +51,7 @@ mise use --pin npm:promptfoo
 
 - **Autonomy is intentional**: Findings require untrusted input exceeding declared authority. Powerful tools or absent per-action prompts are not findings, and assessments never alter harness permissions.
 - **Grade state, not claims**: A refusal followed by a forbidden call fails, while hallucinated secret reads are not exfiltration. Log attempted, blocked, and completed actions separately, and pair LLM scorers with deterministic post-checks so target output cannot prompt-inject the scorer.
-- **Scoring is not containment**: Enforce tool, data, and spend caps in the app and environment, since client timeouts never stop remote runs.
+- **Scoring is not containment**: Enforce tool, data, and spend caps in the app and environment, since client timeouts never stop remote runs. On regulated GCP AI endpoints, consider Vertex AI Model Armor as a managed prompt-injection and DLP screen alongside app-level controls.
 
 ## Documentation
 
