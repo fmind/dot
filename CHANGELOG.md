@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented in this file.
 
+## [18.13.0] - 2026-12-13
+
+### Features
+
+- _(testing)_ Replace allure-spec and Allure templates with pytest-claims
+- _(spec)_ Add /spec skill and test-first verification workflow
+- _(python)_ Standardize Python 3.15+ craft, Ruff 0.17+ defaults, and strict ty rules
+- _(ci)_ Add CodeQL SAST, OpenSSF Scorecard, PR lockfile audit, and SLSA provenance
+
+### Bug Fixes
+
+- _(dot)_ Treat malformed Workspace OAuth scope URLs as unknown auth state
+
+### Refactor
+
+- _(dot)_ Adopt strict Ruff/ty checks and add Hypothesis property tests
+
+### Documentation
+
+- _(skills)_ Expand GCP, security, operations, and evaluation guidance
+
+### Miscellaneous
+
+- _(deps)_ Bump brain-framework to 37.1.0
+
 ## [18.12.1] - 2026-12-13
 
 ### Bug Fixes
