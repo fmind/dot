@@ -141,7 +141,7 @@ ensure_profile_dir() {
   (
     umask 077
     mkdir -p -- "${dir}"
-    chmod 700 -- "${dir}"
+    chmod 700 "${dir}"
   )
   if [ -L "${dir}" ]; then
     die "profile directory must not be a symlink: ${dir}"
