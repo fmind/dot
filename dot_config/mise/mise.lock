@@ -2656,10 +2656,10 @@ url = "https://github.com/earendil-works/pi/releases/download/v1.9.0/pi-darwin-a
 url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/857194988"
 
 [[tools."pypi:brain-framework"]]
-version = "37.0.0"
+version = "37.1.0"
 backend = "pypi:brain-framework"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-brain-framework/37.0.0~1400da60", digest = "sha256:35816a0754cbc091bd056632908392f2bb9b041d9a0499e40873e6805f58d613" }
+uv = { path = "locks/pypi-brain-framework/37.1.0~1400da60", digest = "sha256:62c91ce8f59918ba0d29e410bb64294a1a7eac9fb58cf4038b074ae86e84a721" }
 
 [tools."pypi:brain-framework".options]
 python = "3.15"
