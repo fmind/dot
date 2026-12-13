@@ -15,16 +15,16 @@
 
 ## Subtask Naming
 
-Keep single-stack repos flat with direct `run = [...]` arrays in `check` and `format` rather than single-command subtasks. Split `<task>:<x>` only when parts run independently (for example `build:docs`, `serve:docs`, `test:acceptance`, weekly `security.yml` entrypoints, or polyglot domain checks where parallelism matters):
+Keep single-stack repos flat with direct `run = [...]` arrays in `check` and `format` rather than single-command subtasks. Split `<task>:<x>` only when parts run independently (for example `build:docs`, `serve:docs`, `test:wheel`, or polyglot domain checks where parallelism matters):
 
-- Weekly `security.yml` entrypoints (kept out of offline `check`): `check:network` (`uv audit` / `trivy`), `check:leaks:full` ([betterleaks](../../code-security/references/betterleaks.md)), and `check:actions:online` ([jactionlint](../../github/references/jactionlint.md)).
-- Inline `mise lock --check` (with `env = { MISE_LOCKED_SCOPES = "project" }`) inside `check` so lockfile bumps stay verified without adding a separate `check:tasks` subtask.
+- Keep scheduled weekly audits (`betterleaks git`, `uv audit --locked`, `jactionlint --online=strict`, and optional `trivy`) inline in `security.yml` rather than adding hidden `check:*` tasks to `mise.toml`.
+- Inline `mise lock --check` inside `check` so lockfile bumps stay verified without adding a separate `check:tasks` subtask (`mise lock --check` already scopes to the project lockfile unless `--global` is passed).
 - In polyglot repos that benefit from parallel `depends`, keep fixed domain names like `check:python`, `check:shell`, `check:actions`, `check:leaks`, `check:format`, and `check:tasks`.
 
 ## Conventions
 
 - **Keep `check` and `pre-push` strictly offline**:
-  - `check` owns fast offline checks (lint, format check, type check, `uv lock --check`, `mise lock --check`, `dprint check`, `jactionlint`, `betterleaks dir .`); keep network vulnerability scans in `check:network` for weekly `security.yml` and manual runs.
+  - `check` owns fast offline checks (lint, format check, type check, `uv lock --check`, `mise lock --check`, `dprint check`, `jactionlint`, `betterleaks dir .`); keep network vulnerability scans (`uv audit --locked`, optional `trivy`) in weekly `security.yml` and manual runs.
   - In `lefthook.yml`, call fast staged formatters and checks directly in `pre-commit`, delegate `pre-push` to `mise run check` + `mise run test` per [lefthook](../../git-delivery/references/lefthook.md), and use `wait_for` for ordering without forcing execution.
 - **Declare `sources` and `outputs`** on build tasks so unchanged inputs skip rebuilds.
 - **Avoid wrapper arg-forwarding glue**:

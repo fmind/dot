@@ -90,7 +90,12 @@ def test_container_release_promotes_only_after_digest_verification() -> None:
     build = next(step for step in steps if step.get("uses", "").startswith("docker/build-push-action@"))
     assert build["with"]["tags"].endswith(":candidate-${{ github.sha }}")
     promotion = next(index for index, step in enumerate(steps) if step.get("name") == "Promote verified image")
-    required = ("Scan every platform", "Verify image signature", "Verify platform attestations")
+    required = (
+        "Scan every platform",
+        "Verify image signature",
+        "Verify platform attestations",
+        "Attest build provenance",
+    )
     for name in required:
         verified = next(index for index, step in enumerate(steps) if step.get("name") == name)
         assert verified < promotion
@@ -228,6 +233,8 @@ if name == "cosign" and args[0] == "verify-attestation" and args[-1].endswith(os
     (scripts / helper.name).write_bytes(helper.read_bytes())
     result: subprocess.CompletedProcess[str] | None = None
     for step in steps[start:]:
+        if "run" not in step:
+            continue
         result = subprocess.run(
             ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
             cwd=tmp_path,

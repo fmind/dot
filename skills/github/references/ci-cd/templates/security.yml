@@ -40,13 +40,13 @@ jobs:
           install_args: --locked
           cache: false
       - name: Scan complete Git history
-        run: mise run check:leaks:full
-      - name: Audit locked dependencies and configured checkout scans
+        run: betterleaks git --redact=100 --verbose --no-banner
+      - name: Audit locked dependencies
         # Run even if history scan fails so one finding never masks other weekly audits.
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
-        run: mise run check:network
+        run: uv audit --locked
       - name: Audit workflows online
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: mise run check:actions:online
+        run: jactionlint --online=strict --strict-exit

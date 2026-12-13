@@ -30,7 +30,7 @@ git commit -m "<subject>"
 ### 4. Push, heal pre-push, and verify
 
 - Confirm the remote target and push (`dot`'s `push.autoSetupRemote` and `push.default=current` handle new branches without `-u`).
-- On pre-push failures, fix failing tests or `check:network` checks without weakening assertions, amending only the unpublished commit just created when fixes belong to its scope (else make a separate authorized commit), and reconcile remote refs before retrying uncertain pushes.
+- On pre-push failures, fix failing tests or static checks without weakening assertions, amending only the unpublished commit just created when fixes belong to its scope (else make a separate authorized commit), and reconcile remote refs before retrying uncertain pushes.
 - Confirm the remote ref matches the local SHA and report subject, SHA, and destination (hosted CI is separate).
 
 ## Gotchas

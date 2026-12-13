@@ -54,6 +54,8 @@ jobs:
     permissions:
       contents: read
       id-token: write # Authenticate to Google Cloud and sign the image through OIDC.
+      attestations: write # Publish SLSA build provenance for the verified digest.
+      artifact-metadata: write # Associate provenance with repository artifacts.
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,6 +131,11 @@ jobs:
         run: cosign attest --yes --type cyclonedx --predicate "$SBOM" "$IMAGE"
       - name: Verify image attestation
         run: cosign verify-attestation --type cyclonedx --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ vars.GCP_ARTIFACT_IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
       - name: Deploy the candidate revision without traffic
         id: deploy
         uses: google-github-actions/deploy-cloudrun@2028e2d7d30a78c6910e0632e48dd561b064884d # v3.0.1

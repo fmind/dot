@@ -22,18 +22,15 @@ trivy --config trivy.yaml image --skip-dirs '' --format cyclonedx -o sbom.json <
 trivy --config trivy.yaml fs --tf-vars terraform.example.tfvars . # OpenTofu modules
 ```
 
-### 2. Wire `check:network` and periodic unfixed audits
+### 2. Wire weekly `security.yml` and periodic unfixed audits
 
-- Pair Trivy with `uv audit` in `mise.toml` per [mise](../../../mise/SKILL.md) and [task conventions](../../../mise/references/task-conventions.md#conventions).
+- Pair Trivy with `uv audit --locked` inline in `.github/workflows/security.yml` ([github/ci-cd](../../../github/references/ci-cd/GUIDE.md)) rather than adding hidden `mise.toml` tasks.
 - Because `trivy.yaml` sets `ignore-unfixed: true` and `severity: [HIGH, CRITICAL]` to avoid CI fatigue, run a periodic unfixed-CVE plus `MEDIUM` misconfig audit writing JSON with `umask 077` to an untracked `0600` path outside the repo, escalating unpatched `CRITICAL` runtime CVEs instead of ignoring them silently.
 
-```toml
-[tasks."check:network"]
-description = "Audit locked dependencies and repository IaC/locks (weekly in security.yml)"
-run = [
-  "trivy --quiet --config trivy.yaml fs .",
-  "uv audit --preview-features audit-command --locked",
-]
+```yaml
+# Inline step inside .github/workflows/security.yml:
+- name: Scan IaC and non-uv locks with Trivy
+  run: trivy --quiet --config trivy.yaml fs .
 ```
 
 ```bash

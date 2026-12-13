@@ -5,7 +5,7 @@ description: "Lint and audit GitHub Actions workflows and Dependabot with jactio
 
 # jactionlint
 
-Static linter and security auditor scanning `.github/workflows/*.{yml,yaml}`, composite actions (`.github/actions/**/action.{yml,yaml}`), `.github/dependabot.yml`, and `.github/jactionlint.yaml`, wired into `check` and `check:actions:online` by [ci-cd](ci-cd/GUIDE.md).
+Static linter and security auditor scanning `.github/workflows/*.{yml,yaml}`, composite actions (`.github/actions/**/action.{yml,yaml}`), `.github/dependabot.yml`, and `.github/jactionlint.yaml`, wired into `check` and weekly `security.yml` by [ci-cd](ci-cd/GUIDE.md).
 
 ## Commands & Tasks
 
@@ -19,10 +19,7 @@ jactionlint --fix                               # mechanical fixes, review diff 
 
 ```toml
 # Inside [tasks.check] run = [..., "jactionlint --strict-exit", ...]
-
-[tasks."check:actions:online"]
-description = "Audit GitHub Actions workflows online (weekly in security.yml)"
-run = "jactionlint --online=strict --strict-exit"
+# Run `jactionlint --online=strict --strict-exit` inline in weekly `.github/workflows/security.yml`.
 ```
 
 ## Common Findings and Fixes

@@ -26,6 +26,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false # no step pushes back to the repository
       - name: Install mise system
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -40,5 +41,15 @@ jobs:
         run: uv sync --locked
       - name: Run canonical gate
         run: mise run all
+      - name: Audit dependencies on PR lockfile changes
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          : "${BASE_SHA:?missing pull_request base sha}"
+          changed="$(git diff --name-only "$BASE_SHA...HEAD" -- uv.lock)"
+          if [ -n "$changed" ]; then
+            uv audit --locked
+          fi
       - name: Verify no changes
         run: git status --short && [ -z "$(git status --porcelain)" ]

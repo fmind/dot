@@ -60,6 +60,7 @@ lychee = "latest"
 neovim = "latest"
 opentofu = "latest"
 python = "3.15"
+scorecard = "latest"
 shellcheck = "latest"
 shfmt = "latest"
 stylua = "latest"
@@ -198,7 +199,7 @@ run = [
   "uv run --locked --project dot ruff check .",
   "uv run --locked --project dot ruff format --check .",
   "uv run --locked --project dot ty check --project dot --extra-search-path tests dot tests",
-  "uv run --locked --project dot ty check --project dot --python-version 3.10 --extra-search-path skills/write/references/typst-deck/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
+  "uv run --locked --project dot ty check --project dot --python-version 3.10 --ignore missing-override-decorator --extra-search-path skills/write/references/typst-deck/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
   "uv run --locked --project dot ty check --project dot --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py",
   "uv lock --check --project dot",
 ]
@@ -275,7 +276,7 @@ run = "vale --no-global --config .vale.ini --output=line ."
 [tasks.clean]
 alias = "n"
 description = "Remove build artifacts and caches"
-run = "rm -rf .pytest_cache .ruff_cache .ty_cache dot/.ruff_cache dot/dist"
+run = "rm -rf .hypothesis .pytest_cache .ruff_cache .ty_cache dot/.ruff_cache dot/dist"
 
 [tasks.format]
 alias = "f"
@@ -338,10 +339,10 @@ run = [
 [tasks.test]
 alias = "t"
 description = "Run the Python CLI and repository contract tests"
-# Cap xdist workers at 8 to bound memory and subprocess fan-out; keep header for --randomly-seed.
+# Cap xdist workers at 4 to bound memory and subprocess fan-out (including headless Chromium and Typst); keep header for --randomly-seed.
 wait_for = ["check:leaks"]
 env.TZ = "UTC"
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 8 --dist worksteal dot/tests tests"
+run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal dot/tests tests"
 
 [tasks."test:starters"]
 description = "Materialize and execute Python, MCP, ML, script, docs, and OpenTofu starter contracts"

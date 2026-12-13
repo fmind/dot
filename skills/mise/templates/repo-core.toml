@@ -29,15 +29,3 @@ jactionlint = "latest"
 lefthook = "latest"
 shellcheck = "latest"
 # repo-core:tools:end
-
-# repo-core:tasks:start
-[tasks."check:actions:online"]
-description = "Audit GitHub Actions workflows online (weekly in security.yml)"
-hide = true
-run = "jactionlint --online=strict --strict-exit"
-
-[tasks."check:leaks:full"]
-description = "Scan the complete Git history for leaked secrets (weekly in security.yml)"
-hide = true
-run = "betterleaks git --redact=100 --verbose --no-banner"
-# repo-core:tasks:end

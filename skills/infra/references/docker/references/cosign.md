@@ -9,6 +9,7 @@ Run in order on one immutable `@sha256:` digest, stopping on any failure:
 1. **Scan and emit CycloneDX SBOM** via [trivy](../../../../code-security/references/trivy/GUIDE.md) (per platform child on multi-arch indexes).
 1. **Sign the digest**, then verify against expected certificate identity and OIDC issuer.
 1. **Attest the SBOM** to the digest it describes, then verify the attestation.
+1. **Attest SLSA build provenance** on CI releases via `actions/attest` (`subject-name` + `subject-digest`).
 1. **Promote or deploy** only that verified `@sha256:` digest.
 
 ## Commands

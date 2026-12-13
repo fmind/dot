@@ -72,11 +72,6 @@ run = [
   "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner",
 ]
 
-[tasks."check:network"]
-description = "Scan IaC, dependencies, and licenses with Trivy (weekly in security.yml)"
-hide = true
-run = "trivy --config trivy.yaml fs --tf-vars terraform.example.tfvars ."
-
 [tasks.format]
 alias = "f"
 description = "Format HCL and configuration files"
@@ -98,15 +93,3 @@ run = [
 alias = "t"
 description = "Run native OpenTofu tests (tests/*.tftest.hcl)"
 run = "tofu test"
-
-# repo-core:tasks:start
-[tasks."check:actions:online"]
-description = "Audit GitHub Actions workflows online (weekly in security.yml)"
-hide = true
-run = "jactionlint --online=strict --strict-exit"
-
-[tasks."check:leaks:full"]
-description = "Scan the complete Git history for leaked secrets (weekly in security.yml)"
-hide = true
-run = "betterleaks git --redact=100 --verbose --no-banner"
-# repo-core:tasks:end

@@ -11,13 +11,13 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 
 ### 1. Add CI
 
-- On personal `fmind/*` repos, use SHA-pinned `fmind/.github/actions/setup-mise@<sha> # v2.1.0` inside [ci.yml](templates/ci.yml) (`UV_MALWARE_CHECK=1 uv sync --locked`, `mise run all`, and clean `git status --porcelain`). On client repos, use SHA-pinned `jdx/mise-action`.
+- On personal `fmind/*` repos, use SHA-pinned `fmind/.github/actions/setup-mise@<sha> # v2.1.0` inside [ci.yml](templates/ci.yml) (`UV_MALWARE_CHECK=1 uv sync --locked`, `mise run all`, PR `uv.lock` `uv audit --locked`, and clean `git status --porcelain`). On client repos, use SHA-pinned `jdx/mise-action`.
 - When `cd.yml` calls `ci.yml` via `workflow_call`, give `ci.yml` a literal concurrency prefix (`ci-...`) and `cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}` so `ci.yml` never collides with `cd-` on tags.
 
 ### 2. Add scheduled security scans
 
-- On personal `fmind/*` repos, call SHA-pinned `fmind/.github/.github/workflows/mise-security.yml@<sha> # v2.1.0`. On client repos, copy [security.yml](templates/security.yml) (`check:leaks:full`, `check:network`, `check:actions:online`).
-- Add Trivy inside `check:network` ([trivy](../../../code-security/references/trivy/GUIDE.md)) only for containers, IaC, or non-`uv` locks.
+- Copy [security.yml](templates/security.yml) to run weekly full-history `betterleaks git`, `uv audit --locked`, and `jactionlint --online=strict` inline (keeping `mise.toml` free of hidden CI-only tasks); on personal `fmind/*` repos, swap `jdx/mise-action` for SHA-pinned `fmind/.github/actions/setup-mise@<sha> # v2.1.0` with `tools: uv betterleaks jactionlint shellcheck` and `cache: false`.
+- Add Trivy inline in `security.yml` ([trivy](../../../code-security/references/trivy/GUIDE.md)) only for containers, IaC, or non-`uv` locks.
 - For optional PR commit-range secret detection before merge, run `betterleaks git` on `pull_request` with `fetch-depth: 0` (pass `--config .betterleaks.toml` only when `.betterleaks.toml` holds narrow commit-scoped rules without directory skips).
 
 ```bash

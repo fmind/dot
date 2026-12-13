@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import pytest
 
 from dot_tasks import skill_contracts as checker
 from dot_tasks.mise_refresh import validate
+from dot_tasks.skill_contracts import REPO_CORE_TEMPLATE, STARTER_MISE_TEMPLATES
 from repo_helpers import ROOT
 
 
@@ -211,7 +213,7 @@ def test_skills_guide_contracts_and_promotion(tmp_path: Path) -> None:
     expected_index = (
         "<!-- guides:start -->\n\n- [guide](references/guide.md): Diagnose a fixture failure.\n\n<!-- guides:end -->"
     )
-    assert checker._guide_index(skill.parent, root) == expected_index
+    assert checker.guide_index(skill.parent, root) == expected_index
     skill.write_text(skill.read_text() + "\n" + expected_index + "\n")
     assert checker.repository_findings(root) == []
     guide.write_text(guide.read_text().replace("Diagnose a fixture failure.", "Recover after failure."))
@@ -342,7 +344,7 @@ def test_skills_contract_enforces_token_ceilings_and_rejects_middot_lines(tmp_pa
     # 2. Router SKILL.md >= 1,000 tokens excluding its guide index fails even when total < 1,200.
     guide = refs / "guide.md"
     guide.write_text("---\nname: guide\ndescription: Short.\n---\n\n# Guide\n", encoding="utf-8")
-    index = checker._guide_index(skill.parent, root)
+    index = checker.guide_index(skill.parent, root)
     skill.write_text(base_skill + "\n" + ("r" * 4_000) + "\n\n" + index + "\n")
     router_findings = checker.repository_findings(root)
     assert any("router SKILL.md (excluding guide index)" in f and "below 1,000" in f for f in router_findings), (
@@ -380,8 +382,6 @@ def test_mise_locks_are_valid() -> None:
 def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from dot_tasks.skill_contracts import REPO_CORE_TEMPLATE, STARTER_MISE_TEMPLATES
-
     root = _repo(tmp_path)
     for rel in (REPO_CORE_TEMPLATE, *STARTER_MISE_TEMPLATES):
         skill_name = Path(rel).parts[1]
@@ -396,8 +396,6 @@ def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
     assert checker.repository_findings(root) == []
 
     # Mutate repo-core.toml -> all 3 starters are flagged as stale.
-    import re
-
     core = root / REPO_CORE_TEMPLATE
     core.write_text(
         re.sub(r'min_version = "[^"]+"', 'min_version = "2099.1.1"', core.read_text(encoding="utf-8"), count=1),
@@ -411,11 +409,11 @@ def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
     broken = root / STARTER_MISE_TEMPLATES[0]
     original_second = (root / STARTER_MISE_TEMPLATES[1]).read_text(encoding="utf-8")
     broken_orig = broken.read_text(encoding="utf-8")
-    broken.write_text(broken_orig.replace("# repo-core:tasks:end", ""), encoding="utf-8")
+    broken.write_text(broken_orig.replace("# repo-core:tools:end", ""), encoding="utf-8")
     monkeypatch.setattr(checker, "ROOT", root)
     monkeypatch.setattr("sys.argv", ["skill_contracts", "--sync"])
     assert checker.main() == 1
-    assert "malformed or missing # repo-core:tasks:start" in capsys.readouterr().err
+    assert "malformed or missing # repo-core:tools:start" in capsys.readouterr().err
     assert (root / STARTER_MISE_TEMPLATES[1]).read_text(encoding="utf-8") == original_second
 
     # Restore marker -> --sync repairs all 3 starters and check passes cleanly.

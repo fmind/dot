@@ -65,11 +65,6 @@ run = [
   "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner",
 ]
 
-[tasks."check:network"]
-description = "Audit locked documentation dependencies (weekly in security.yml)"
-hide = true
-run = "uv audit --preview-features audit-command --locked"
-
 [tasks.build]
 alias = "b"
 description = "Build the documentation site"
@@ -84,15 +79,3 @@ run = "uv run --locked zensical build --clean --strict"
 [tasks."serve:docs"]
 description = "Preview the documentation site (override port via PORT=8001)"
 run = "uv run --locked zensical serve -a 127.0.0.1:${PORT:-8000}"
-
-# repo-core:tasks:start
-[tasks."check:actions:online"]
-description = "Audit GitHub Actions workflows online (weekly in security.yml)"
-hide = true
-run = "jactionlint --online=strict --strict-exit"
-
-[tasks."check:leaks:full"]
-description = "Scan the complete Git history for leaked secrets (weekly in security.yml)"
-hide = true
-run = "betterleaks git --redact=100 --verbose --no-banner"
-# repo-core:tasks:end

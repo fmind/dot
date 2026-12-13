@@ -67,7 +67,7 @@ STARTER_MISE_TEMPLATES: tuple[str, ...] = (
     "skills/infra/references/opentofu/templates/mise.toml",
     "skills/docs/references/site/templates/mise.toml",
 )
-_CORE_SECTIONS: tuple[str, ...] = ("settings", "tools", "tasks")
+_CORE_SECTIONS: tuple[str, ...] = ("settings", "tools")
 
 
 def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
@@ -135,13 +135,14 @@ def _guide_entries(directory: Path, root: Path) -> tuple[list[tuple[Path, dict[s
     return entries, errors
 
 
-def _guide_index(
+def guide_index(
     directory: Path,
     root: Path,
     errors: list[str] | None = None,
     *,
     entries: Sequence[tuple[Path, dict[str, Any] | None]] | None = None,
 ) -> str:
+    """Render the synced Markdown task-guides block for one skill directory."""
     if entries is None:
         entries, guide_errors = _guide_entries(directory, root)
         if errors is not None:
@@ -187,7 +188,7 @@ def _guide_findings(
     has_start, has_end = GUIDE_START in body, GUIDE_END in body
     if _bad_markers(body):
         findings.append(f"{rel_skill}: malformed or inverted {GUIDE_START} / {GUIDE_END} markers")
-    elif (entries or has_start or "## Task guides" in body) and _guide_index(
+    elif (entries or has_start or "## Task guides" in body) and guide_index(
         skill.parent, root, entries=entries
     ) not in body:
         hint = "stale guide index; run mise run format:skills" if has_start and has_end else _MISSING_GUIDE
@@ -369,7 +370,7 @@ def _sync_guides(root: Path) -> int:
         if _bad_markers(text):
             errors.append(f"{relative_posix(root, path)}: malformed or inverted {GUIDE_START} / {GUIDE_END} markers")
         elif GUIDE_START in text:
-            before, index = len(errors), _guide_index(path.parent, root, errors)
+            before, index = len(errors), guide_index(path.parent, root, errors)
             new = text.split(GUIDE_START, 1)[0] + index + text.split(GUIDE_END, 1)[1]
             if len(errors) == before and new != text:
                 updates.append((path, new, mode, relative_posix(root, path)))
@@ -388,6 +389,7 @@ def _sync_guides(root: Path) -> int:
 
 
 def main() -> int:
+    """Validate skill contracts or sync generated guide indexes and starter blocks."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, suggest_on_error=True)
     parser.add_argument(
         "--sync", action="store_true", help="refresh marked guide indexes and shared repo-core starter blocks"

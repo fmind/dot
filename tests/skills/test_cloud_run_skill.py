@@ -202,6 +202,9 @@ def test_private_deployment_requires_both_access_postconditions(tmp_path: Path, 
     )
     assert "--invoker-iam-check" in str(deploy["with"])
     assert "--no-allow-unauthenticated" in str(deploy["with"])
+    attest_sbom = next(step for step in steps if step.get("name") == "Verify image attestation")
+    attest_prov = next(step for step in steps if step.get("name") == "Attest build provenance")
+    assert steps.index(attest_sbom) < steps.index(attest_prov) < steps.index(deploy)
     verify = next(step for step in steps if step.get("name") == "Verify private invocation")
     assert steps.index(verify) > steps.index(deploy)
     service: dict[str, object] = {

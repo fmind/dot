@@ -23,7 +23,7 @@ Bootstrap an OpenTofu root module from package templates under the [opentofu](..
 
 - **Keep modules in `infra/`**: extend the app's `mise.toml` with:
   - Offline `check:tofu`: `tofu -chdir=infra fmt -check -recursive`, `tofu -chdir=infra validate`, `tflint --config="{{config_root}}/infra/.tflint.hcl" --chdir=infra --recursive`, and `trivy --config trivy.yaml config --tf-vars infra/terraform.example.tfvars infra`.
-  - `install` (`tofu -chdir=infra init` + `tflint ... --init`), `test` (`tofu -chdir=infra test`), and `check:network` (`trivy --config trivy.yaml fs --tf-vars infra/terraform.example.tfvars .`).
+  - `install` (`tofu -chdir=infra init` + `tflint ... --init`) and `test` (`tofu -chdir=infra test`), running `trivy --config trivy.yaml fs --tf-vars infra/terraform.example.tfvars .` inline in weekly `security.yml`.
 - **Wire hooks & ignores**: add `**/*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}` to `lefthook.yml`, and add `*.tfstate*`, `*.tfplan`, and `**/.terraform` to `.gitignore` and `.dockerignore`.
 - **Isolate offline validation**:
   - In CI, run `tofu -chdir=infra init -backend=false -input=false -lockfile=readonly` and `tflint --config="$PWD/infra/.tflint.hcl" --chdir=infra --init` (with `GITHUB_TOKEN`) before `mise run all`.

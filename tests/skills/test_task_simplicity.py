@@ -85,13 +85,13 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
     assert isinstance(check_cmds, list)
     assert "mise lock --check" in check_cmds
     assert any(cmd.startswith("betterleaks dir .") for cmd in check_cmds)
-    assert "check:actions:online" in config["tasks"]
-    assert "check:leaks:full" in config["tasks"]
+    assert "check:actions:online" not in config["tasks"]
+    assert "check:leaks:full" not in config["tasks"]
+    assert "check:network" not in config["tasks"]
     assert "check:local" not in config["tasks"]
     if starter == "docs":
         assert any(cmd.startswith("lychee ") for cmd in check_cmds)
         assert "typos" in check_cmds
-        assert "uv audit" in config["tasks"]["check:network"]["run"]
         assert "python" in config["tools"]
     else:
         assert not any(cmd.startswith("lychee ") or cmd == "typos" for cmd in check_cmds)
@@ -110,8 +110,6 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
 
 
 def test_trivy_template_parity() -> None:
-    import yaml
-
     workstation = yaml.safe_load((ROOT / "dot_config/trivy/trivy.yaml").read_text(encoding="utf-8"))
     template = yaml.safe_load(
         (ROOT / "skills/code-security/references/trivy/templates/trivy.yaml").read_text(encoding="utf-8")
