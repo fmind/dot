@@ -11,19 +11,20 @@ Canonical owner of repository tiers and shared scaffolding. Stack skills add onl
 
 Public repos inherit `CODE_OF_CONDUCT`, `CONTRIBUTING`, `SECURITY`, `PULL_REQUEST_TEMPLATE`, and `FUNDING` from `<owner>/.github` ([baseline][sb]). Start solo repos at the leanest tier that fits:
 
-| Tier                     | Typical repos                      | Local files & checks                                                                 | Opt-in layers                                                                |
-| :----------------------- | :--------------------------------- | :----------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`) | Omit `dprint`, `lefthook`, `CHANGELOG`, `SECURITY.md`, `docs/`               |
-| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), hybrid `dependabot`           | [Acceptance tests][acc], `CHANGELOG.md` + `cliff.toml`, showcase `README.md` |
-| **Complex / Team**       | Multi-capability OSS, client apps  | Standard + scoped local `SECURITY.md` (15 to 25L only for custom trust scope)        | Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql`                    |
+| Tier                     | Typical repos                      | Local files & checks                                                                                                           | Opt-in layers                                                  |
+| :----------------------- | :--------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------- |
+| **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`)                                           | Omit `dprint`, `lefthook`, `CHANGELOG`, `SECURITY.md`, `docs/` |
+| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), hybrid `dependabot`, [acceptance tests][acc] (apps, CLIs, APIs, agents) | `CHANGELOG.md` + `cliff.toml`, showcase `README.md`            |
+| **Complex / Team**       | Multi-capability OSS, client apps  | Standard + scoped local `SECURITY.md` (15 to 25L only for custom trust scope)                                                  | Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql`      |
 
 Opt-in gates:
 
 - Add `.agents/skills/` on the 2nd workflow (group `> 8` under a collection).
 - Add rare `docs/decisions/` via [adr-rfc][adr] for irreversible choices.
-- Add `trivy` for containers, IaC, or non-`uv` ecosystems only.
-- Add stack-native black-box acceptance tests on apps, CLIs, APIs, and agents (`pytest-claims` [Python acceptance tests][acc], or `tofu test`, Playwright, and dbt elsewhere).
-- Add local community templates only for active external contributors or client rules.
+- Add `trivy` only for containers, IaC, or non-`uv` locks.
+- Default apps, CLIs, APIs, and agents to black-box acceptance tests ([pytest-claims][acc], `tofu test`, Playwright, or dbt; skip tiny utilities).
+- Protect CI, hook, and linter configs (`.github/`, `lefthook.yml`, `mise.toml`, `pyproject.toml`) via `.github/CODEOWNERS` and branch protection on team or agent-heavy repos.
+- Add local community files only for external contributors or client rules.
 
 ## Workflow
 
@@ -31,7 +32,7 @@ Opt-in gates:
 
 - Lock slug, owner, visibility (private by default), tier (`Lean / Solo`, `Standard / Published`, `Complex / Team`), purpose, and path.
 - Copy stack `mise.toml` (trimmed on `Lean / Solo`, full [repo-core.toml][rc] on `Standard+`), `.gitignore`, `.ignore`, and `AGENTS.md` (stack template or [project-setup][ps]), pinning tools via [mise][mise] and committing `mise.lock`.
-- For combined `Python + infra/ + docs/ + Dockerfile` repos, keep Python `mise.toml` as root with `ci` plus `security` (and `cd` when publishing), following [ci-cd][ci] for personal `fmind/.github` reusable pins vs standalone client templates.
+- For mixed stacks (`Python + infra/ + docs/ + Dockerfile`), keep Python `mise.toml` at root with `ci` and `security` (plus `cd` when publishing), using [ci-cd][ci] for personal vs client pins.
 
 | Layer            | Guides & templates                                                                             | Pinned `mise.toml` tools                                  |
 | :--------------- | :--------------------------------------------------------------------------------------------- | :-------------------------------------------------------- |

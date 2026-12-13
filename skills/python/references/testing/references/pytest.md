@@ -4,7 +4,7 @@ Reuse the project's `pytest` config and task ([foundation](../../foundation/GUID
 
 ## Core Mechanics
 
-1. **Collect & focus**: verify discovery with `uv run --locked pytest --collect-only -q <path>` (exit `5` = zero collected), iterate via `uv run --locked pytest -q <path>::<test>` and `--lf`/`--sw`, then rerun the full suite.
+1. **Collect & focus**: verify discovery with `uv run --locked pytest --collect-only -q <path>` (exit `5` = zero collected), iterate via `uv run --locked pytest -q --tb=short --maxfail=3 <path>::<test>` and `--lf`/`--sw`, then rerun the full suite with its header visible so `Using --randomly-seed=<N>` prints (`-q` and `--no-header` both suppress the seed).
 1. **Tight assertions & strict config**: parametrize partitions (empty, zero, boundary, malformed, error), wrap only the failing call in `pytest.raises(..., match=...)`, reset mutable state per [Hypothesis example](property-tests.md), and inspect skips/deselections.
    - Keep `[tool.pytest] strict = true` (move any `[tool.pytest.ini_options]` keys there, since having both exits `4`).
 
@@ -13,7 +13,7 @@ Reuse the project's `pytest` config and task ([foundation](../../foundation/GUID
   - `pytest-socket`: blocks non-loopback, so gate live tests under `-m integration` + `--force-enable-socket` (never `--disable-socket`).
   - `pytest-timeout`: set `timeout = "60"` (string value required).
   - **Opt-in coverage**: add `pytest-cov` (`branch = true`) and `diff-cover` only when opting into coverage tracking.
-  - **Subtests, mocks, & time**: `pytest 9` ships native subtests (`subtests` fixture), `monkeypatch` + `unittest.mock` cover mocking, and `time-machine` (`3.6+`, `@pytest.mark.time_machine(...)`) freezes wall time without breaking `time.monotonic`.
+  - **Subtests, factories, runtime typing, & time**: `pytest 9` ships native subtests (`subtests` fixture), `monkeypatch` + `unittest.mock` cover mocking, `polyfactory` generates typed test fixtures for dataclasses/Pydantic/msgspec without boilerplate, `beartype.claw` optionally checks runtime types in dynamic or ML test suites, and `time-machine` (`3.6+`, `@pytest.mark.time_machine(...)`) freezes wall time without breaking `time.monotonic`.
 - **Fast loops with Hypothesis**: `hypothesis`'s auto-loaded pytest plugin adds ~350 ms to every pytest invocation even when zero property tests run. Pass `-p no:hypothesispytest` during rapid non-property unit loops (or isolate Hypothesis in its own dependency group).
 - **Async plugins (`pytest 9.2` + `filterwarnings = ["error"]`)**: startup plugin warnings abort with exit `3`.
   - Use `anyio`'s bundled plugin (`@pytest.mark.anyio` or `anyio_mode = "auto"`) when `anyio` is installed; otherwise add `pytest-asyncio` (`asyncio_mode = "auto"`, `asyncio_default_fixture_loop_scope = "function"`), never enabling both auto modes.

@@ -7,12 +7,12 @@ For new packages only ([bootstrap](../../../../github/references/bootstrap.md) o
 Follow the canonical 3-tier model in [github/bootstrap](../../../../github/references/bootstrap.md#repository-tiers-canonical-model):
 
 - **Lean / Solo** (small internal tools, local CLIs, prototypes): copy [mise.toml](../templates/mise.toml) and trim `[tools]` to `python`, `uv`, and `betterleaks`.
-  - Drop `dprint`/`lefthook`/`jactionlint` commands from `install`, `format`, and `check` (keeping `ruff`, `ty`, `uv lock --check`, `mise lock --check`, `betterleaks dir .`), and drop `check:actions:online`.
+  - Drop `dprint`/`lefthook`/`jactionlint` commands from `install`, `format`, and `check` (keeping `ruff`, `ty`, `uv lock --check`, `mise lock --check`, `betterleaks dir .`).
 - **Standard / Published & Complex** (published packages, shared services, CI repos): keep the full [mise.toml](../templates/mise.toml) inheriting [repo-core.toml](../../../../mise/templates/repo-core.toml) (+ `dprint`, `lefthook`, `jactionlint`, `shellcheck`). Add `lychee` and `typos` only for docs-heavy repos via `docs/references/site/templates/mise.toml`.
 
 ## Steps
 
-1. **Select identifiers & create layout**: choose distribution `<slug>`, GitHub `<owner>`, `<description>`, `<holder>`, Python floor (`3.14` default, or `3.15` for greenfield apps), underscored `<package>`, and exact Python pin from [tool-versions](../../../../mise/references/tool-versions.md):
+1. **Select identifiers & create layout**: choose distribution `<slug>`, GitHub `<owner>`, `<description>`, `<holder>`, Python floor (`3.15` default for greenfield apps, CLIs, services, and scripts; `3.14` only for public PyPI libraries needing `n - 1` consumers), underscored `<package>`, and exact Python pin from [tool-versions](../../../../mise/references/tool-versions.md):
    ```bash
    mkdir -p <slug>/src/<package> <slug>/tests
    touch <slug>/src/<package>/py.typed
@@ -31,6 +31,6 @@ Follow the canonical 3-tier model in [github/bootstrap](../../../../github/refer
 1. **Layer profile & opt-in extensions**:
    - **CLI / Web / ML / Agents**: follow [argparse](../../argparse/references/bootstrap.md), [fastapi](../../fastapi/references/bootstrap.md), [litestar](../../litestar/references/bootstrap.md), [django](../../django/references/bootstrap.md), [mlops](../../../../mlops/SKILL.md), or [agent-frameworks](../../../../agent-frameworks/SKILL.md).
    - **Releases (published OSS)**: pin `git-cliff`, copy [cliff.toml](../../../../git-delivery/templates/cliff.toml), add `CHANGELOG.md`, and add `Changelog` to `[project.urls]` ([library-maintenance](../../craft/references/library-maintenance.md)).
-   - **Acceptance tests**: add `pytest-claims` black-box specs under `tests/claims/` emitting deterministic committed Markdown and JSON in `claims/` ([testing/acceptance](../../testing/references/acceptance.md)) on apps, CLIs, APIs, and agents when subprocess or loopback proofs earn their keep.
+   - **Acceptance tests (default for apps, CLIs, APIs, and agents)**: add `pytest-claims` black-box specs under `tests/claims/` with the [monkeypatch-blocking conftest.py](../../testing/templates/conftest.py) and `check:claims` wired into `mise.toml`, emitting deterministic committed Markdown and JSON in `claims/` ([testing/acceptance](../../testing/references/acceptance.md)); omit on tiny utilities.
    - **Docs & integration tasks**: add [docs/site](../../../../docs/references/site/GUIDE.md) (Zensical + `mkdocstrings`) when user docs outgrow `README.md`, and add `[tasks."test:integration"]` only once `integration`-marked tests exist (`pytest` exits `5` on empty selection).
 1. **Qualify offline**: run `mise run install && mise run all`, and verify the built wheel outside the repo with hash-locked runtime deps exported from `uv.lock` ([PyPI publishing](pypi.md)).

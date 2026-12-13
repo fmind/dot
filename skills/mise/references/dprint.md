@@ -28,7 +28,7 @@ Add or pin plugins with `dprint add <plugin>` and wire `dprint` into `format`, `
 
 - **Pin `npm:` plugin checksums**: Prefer `npm:@dprint/markdown@<version>@<sha256>` over unhashed specifiers or `.wasm` URLs. Preview updates with `dprint config update --dry-run` and apply via [upgrade-tools](upgrade-tools/GUIDE.md).
 - **Set `markdown.textWrap: "never"` with `@dprint/markdown`**: Preserves scannable bullet and paragraph lines and HTML blocks without mid-sentence line splits (fenced JSON, TOML, and YAML blocks format only when those plugins are also configured). On Zensical or Python-Markdown sites using nested lists inside admonitions or tabs, also set `"list.indentKind": "pythonMarkdown"` (and `"hardBreakKind": "doubleSpace"` when preserving trailing-space breaks) so 4-space indentation stays intact.
-- **Keep repo excludes explicit**: List committed generated locks (`**/*-lock.json`) and dynamic template files in `excludes` (global `DPRINT_GLOBAL_GITIGNORE=1` covers `~/.config/git/ignore` scratch folders), and pass `--allow-no-files` for `{staged_files}` hook invocations (`dprint check` verifies the full tree).
+- **Keep repo excludes explicit**: List committed generated files (`**/*-lock.json`, `claims/` owned by `pytest-claims`) and dynamic template files in `excludes` (global `DPRINT_GLOBAL_GITIGNORE=1` covers `~/.config/git/ignore` scratch folders), and pass `--allow-no-files` for `{staged_files}` hook invocations (`dprint check` verifies the full tree).
 
 ## Documentation
 

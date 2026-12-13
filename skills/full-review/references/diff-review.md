@@ -12,6 +12,7 @@ Review a diff, patch, branch, PR, or self-review in [full-review](../SKILL.md) `
 ### 1. Resolve base and head
 
 - Record the dirty tree, local commit, or PR head, and read full patches per changed path including generator inputs and locks.
+- On large (250+ LOC) or core-logic diffs, inspect `git diff <base> -- claims/` and `claims/CONTEXT.md` first when present, and draft a brief 4-point walkthrough before reading raw hunks: reading order for the 3 to 5 key files, state and data-flow delta, assumed invariants, and top two 2 AM silent failure modes.
 - Pin `difftastic` per project (`mise use --pin difftastic`) when helpful to separate AST-neutral refactors from semantic edits.
 
 ```bash
@@ -21,8 +22,8 @@ git -c diff.external=difft diff
 
 ### 2. Test the tests and classify scope
 
-- Inspect assertions against changed branches to confirm they would fail without the fix (optionally run a scoped scratch mutation probe on security, money, or data-loss boundaries per [mutation tests](../../python/references/testing/GUIDE.md#mutation-tests)).
-- Tag each changed dependency, config, public API, artifact, and suspect hunk as **keep**, **split**, or **justify** without reverting or restaging hunks automatically.
+- Audit `git diff <base> -- tests/` to confirm frozen assertions stayed intact, claim docstrings match what assertions actually prove, and assertions fail without the fix (optionally run a scoped scratch mutation probe on security, money, or data-loss boundaries per [mutation tests](../../python/references/testing/GUIDE.md#mutation-tests)).
+- Tag each changed dependency, gate or tool config (CI, hooks, linters, type rules, ignores), public API, artifact, and suspect hunk as **keep**, **split**, or **justify** without reverting or restaging hunks automatically, flagging any weakened gate or broadened ignore.
 
 ### 3. Audit sensitive paths and verify
 

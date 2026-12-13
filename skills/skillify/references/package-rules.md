@@ -19,7 +19,7 @@ Keep discovery compact and load procedures on demand. `check:skills` checks sche
 - **Boundary seams**:
   - **Prose / channel / visual / commercial**: [calibrate](../../calibrate/SKILL.md), [humanize](../../humanize/SKILL.md), [draft](../../draft/SKILL.md), [write](../../write/SKILL.md), [diagrams-as-code](../../diagrams-as-code/SKILL.md), [proposal](../../proposal/SKILL.md), [finops](../../finops/SKILL.md), [extract](../../extract/SKILL.md).
   - **Code / ML / agents**: [python](../../python/SKILL.md), [mlops](../../mlops/SKILL.md), [agent-frameworks](../../agent-frameworks/SKILL.md), [agent-harnesses](../../agent-harnesses/SKILL.md).
-  - **Docs / review**: [docs](../../docs/SKILL.md), [full-review](../../full-review/SKILL.md), [subagent](../../subagent/SKILL.md).
+  - **Docs / spec / review**: [docs](../../docs/SKILL.md), [spec](../../spec/SKILL.md), [full-review](../../full-review/SKILL.md), [subagent](../../subagent/SKILL.md).
 
 ## Structure, budgets, and authoring
 

@@ -5,7 +5,7 @@ description: "Build a near-final, DRAFT-stamped deck or document to validate sto
 
 # Draft Big Deliverables
 
-Build a fast, shareable, near-final draft for big documents, slide decks, or multi-tab workbooks when narrative or layout is not yet locked, then wait for approval before moving to [write](../write/SKILL.md). Skip `/draft` for short emails, chat messages, quick notes, offline HTML prototypes ([write/html](../write/references/html/GUIDE.md)), or locked briefs.
+Build a fast, shareable, near-final draft for big documents, slide decks, or multi-tab workbooks when narrative or layout is not yet locked, then wait for approval before moving to [write](../write/SKILL.md). Skip `/draft` for short emails, chat messages, quick notes, offline HTML prototypes ([write/html](../write/references/html/GUIDE.md)), or locked briefs; for feature specs bound for executable `tests/claims/`, follow [spec](../spec/SKILL.md) so colleague prose stays plain while mapping 1-to-1 to claims.
 
 ## Core Principles
 
@@ -58,4 +58,4 @@ typst compile --format png --ppi 144 "$SCRATCH/draft-doc.typ" "$SCRATCH/draft-do
 
 ## Documentation
 
-- Companion skills: [calibrate](../calibrate/SKILL.md), [write](../write/SKILL.md), [humanize](../humanize/SKILL.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [proposal](../proposal/SKILL.md).
+- Companion skills: [calibrate](../calibrate/SKILL.md), [spec](../spec/SKILL.md), [write](../write/SKILL.md), [humanize](../humanize/SKILL.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [proposal](../proposal/SKILL.md).

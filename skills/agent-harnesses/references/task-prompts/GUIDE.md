@@ -27,7 +27,7 @@ git status --short --branch
 
 - Include objective, authority, constraints and rejected approaches, verified facts, current state, next step, verification, and return format (add ordered slices only when needed).
 - For non-trivial features or autonomous runs, add a lightweight Spec Contract ([spec-prd](../../../docs/references/spec-prd.md)) with explicit `Non-Goals`, testable invariants, target [verification tier](../../../python/references/testing/references/property-tests.md#verification-ladder) (`1`-`2`), and target [proof rung](../../../full-review/SKILL.md#proof-ladder).
-- Link any [acceptance specs](../../../python/references/testing/references/acceptance.md) or external holdout checks stored outside the coding workspace.
+- For high-stakes or unattended runs like `/goal`, link [acceptance specs](../../../python/references/testing/references/acceptance.md) or opt-in holdout checks stored outside the coding workspace.
 
 ### 4. Save and verify
 
@@ -43,6 +43,7 @@ git status --short --branch
 - **Authority travels with the task**: Separate approved actions from proposals, since writing a prompt grants no new permission.
 - **Cite, never paste**: Keep failures and proof gaps explicit, and reference `path:line` instead of copying source code or `AGENTS.md`.
 - **Keep `.agents/prompts/` untracked**: Verify ignore coverage with `git check-ignore -q .agents/prompts/x.md` (covered by global Git ignore, and on external hosts where it exits `1`, append `.agents/prompts/` to `.git/info/exclude` rather than tracked `.gitignore`), committing prompts only on request.
+- **Audit test diffs on autonomous runs (opt-in)**: When an unattended run touches tests or fixtures, inspect `git diff -- tests/` separately for weakened assertions, added skips, or hardcoded fixture values before accepting a green exit.
 
 ## Documentation
 
