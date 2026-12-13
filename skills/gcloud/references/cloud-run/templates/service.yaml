@@ -2,7 +2,7 @@
 # Declarative Cloud Run service: apply with
 #   gcloud run services replace service.yaml --project=<project> --region=<region>
 # Prefer this over imperative flags once a service has more than a couple of
-# settings — the file is reviewable and diffs in pull requests.
+# settings so the file is reviewable and diffs cleanly in pull requests.
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
@@ -19,7 +19,7 @@ spec:
         autoscaling.knative.dev/minScale: "0"
         autoscaling.knative.dev/maxScale: "3"
     spec:
-      # Dedicated least-privilege runtime identity — never the default compute SA.
+      # Dedicated least-privilege runtime identity (never the default compute SA).
       serviceAccountName: <slug>-runtime@<project>.iam.gserviceaccount.com
       containerConcurrency: 80
       timeoutSeconds: 30

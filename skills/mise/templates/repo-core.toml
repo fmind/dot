@@ -5,25 +5,19 @@
 
 # repo-core:settings:start
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.12.3"
+min_version = "2026.12.6"
 
 [settings]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 # 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
+task.quiet = true
+task.run_auto_install = false
 
 # Uncomment after running `mise lock` to enforce locked installs locally and in CI.
 # [tool_config]
 # locked = true
-
-[settings.task]
-run_auto_install = false
-# Preserve child output; MISE_TASK_QUIET=false restores execution messages.
-quiet = true
-
-[task_config]
-dir = "{{config_root}}"
 # repo-core:settings:end
 
 [tools]
@@ -37,36 +31,13 @@ shellcheck = "latest"
 # repo-core:tools:end
 
 # repo-core:tasks:start
-[tasks."check:actions"]
-alias = "ca"
-description = "Lint GitHub Actions workflows and shell snippets offline (jactionlint + shellcheck)"
-run = "jactionlint --profile pedantic"
-
 [tasks."check:actions:online"]
-description = "Audit GitHub Actions workflows with online checks"
+description = "Audit GitHub Actions workflows online (weekly in security.yml)"
+hide = true
 run = "jactionlint --online=strict --strict-exit"
 
-[tasks."check:leaks"]
-alias = "cs"
-description = "Scan working-tree files, including untracked files, for leaked secrets"
-# betterleaks 1.10+ loads .betterleaks.toml only when named explicitly.
-run = "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:leaks:staged"]
-description = "Scan staged Git changes for leaked secrets"
-run = "betterleaks git --staged --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
 [tasks."check:leaks:full"]
-description = "Scan the complete Git history (weekly in security.yml; needs a full clone)"
-run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:tasks"]
-description = "Validate repository task, lockfile, and Git hook definitions"
-env = { MISE_LOCKED_SCOPES = "project" }
-run = ["mise tasks validate", "mise lock --check", "lefthook validate"]
-
-[tasks."format:dprint"]
-description = "Format JSON, Markdown, TOML, YAML with dprint"
-# Lefthook appends {staged_files}; the flag keeps an empty list from exiting 14.
-run = "dprint fmt --allow-no-files"
+description = "Scan the complete Git history for leaked secrets (weekly in security.yml)"
+hide = true
+run = "betterleaks git --redact=100 --verbose --no-banner"
 # repo-core:tasks:end

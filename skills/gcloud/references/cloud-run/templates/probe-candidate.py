@@ -36,7 +36,7 @@ def fetch_identity_token(audience: str) -> str:
     gcloud = shutil.which("gcloud")
     if gcloud is None:
         raise RuntimeError("gcloud executable not found on PATH")
-    result = subprocess.run(  # noqa: S603 - fixed gcloud binary and regex-validated HTTPS audience URL
+    result = subprocess.run(
         [gcloud, "auth", "print-identity-token", f"--audiences={audience}"],
         stdin=subprocess.DEVNULL,
         capture_output=True,

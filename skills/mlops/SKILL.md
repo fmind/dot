@@ -1,18 +1,16 @@
 ---
 name: mlops
 description: "ML/MLOps, KPI/A-B analytics: Polars, Pandera, scikit-learn, LightGBM, PyTorch, vLLM, MLflow, marimo, Airflow, Kaggle."
-license: MIT
-metadata:
-  kind: collection
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/mlops
-  created: "2026-11-22"
-  updated: "2026-12-06"
 ---
 
 # Python MLOps
 
-Build ML workflows and statistical analyses from exploration to evaluated delivery, grounded in [reviewed MLOps repos](references/sources.md). Load the matching guide(s) (`marimo` for notebooks, `analytics` for KPI/A-B studies, keeping existing libraries/formats) and confirm compute/registry targets before running jobs or promotions.
+Build ML workflows and statistical analyses from exploration to evaluated delivery, grounded in [reviewed MLOps repos](references/sources.md).
+
+## Routing
+
+- Load only the matching guide below (`marimo` for notebooks, `analytics` for KPI and A/B studies) while preserving existing project libraries and formats.
+- Confirm compute and registry targets before running remote jobs or model promotions.
 
 ## Task guides
 
@@ -31,5 +29,5 @@ Build ML workflows and statistical analyses from exploration to evaluated delive
 
 ## Documentation
 
-- [Source map](references/sources.md) (each guide links its upstream docs).
-- Companions: [python](../python/SKILL.md), [sql](../sql/SKILL.md), [databricks](../cloud-ops/references/databricks/GUIDE.md), [hf](../cloud-ops/references/hf.md).
+- [Source map](references/sources.md) (each guide links its upstream docs)
+- Companion skills: [python](../python/SKILL.md), [sql](../sql/SKILL.md), [databricks](../cloud-ops/references/databricks/GUIDE.md), [hf](../cloud-ops/references/hf.md).

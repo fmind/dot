@@ -1,26 +1,22 @@
 ---
 name: agent-frameworks
 description: "AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, LangGraph, RAG, prompts, LangExtract, A2A, ACP."
-license: MIT
-metadata:
-  kind: collection
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/agent-frameworks
-  created: "2026-09-16"
-  updated: "2026-12-06"
 ---
 
 # Agent Frameworks & Model Providers
 
-Default to **GCP Agent Platform with ADC**, explicit project, `global`, latest GA model + high thinking ([request-contracts](references/request-contracts.md)). Never auto-fallback to ambient keys. Selecting a framework never authorizes provider calls, traces, or deploys.
+Default to GCP Agent Platform with ADC, explicit project, `global`, and the latest GA model with high thinking ([request-contracts](references/request-contracts.md)). Never auto-fallback to ambient keys, and remember that selecting a framework never authorizes provider calls, traces, or deploys.
 
 ## Workflow
 
-1. **Pick the simplest tier**:
-   - **Direct SDK** (`google-genai`): single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC with `google-genai` 3.x + pure `httpx2`).
-   - **Google ADK** (`google-adk>=2.15.1`): primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` strictly opt-in for enterprise scaffolds).
-   - **LangGraph** (`langgraph>=1.2.24`, opt-in `langchain`): secondary tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs. Use `pydantic-ai-slim[<provider>]` as a lean typed non-Google option without checkpoints, and skip fat `pydantic-ai`.
-1. **Install & verify**: add SDKs with `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>`. Scope keys via secret manager or `with-secret`, follow [request-contracts](references/request-contracts.md), and load `system-prompts`, `evaluation`, or `rag-and-vectors` as needed.
+- **Direct SDK (`google-genai`)**: Use for single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC with `google-genai` 3.x and pure `httpx2`).
+- **Google ADK (`google-adk>=2.16`)**: Primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` strictly opt-in for enterprise scaffolds).
+- **LangGraph (`langgraph`, opt-in `langchain`)**: Secondary tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs. Use `pydantic-ai-slim[<provider>]` as a lean typed non-Google option without checkpoints, and skip fat `pydantic-ai`.
+- **Install and scope keys**: Scope credentials via secret manager or `with-secret`, follow [request-contracts](references/request-contracts.md), and load `system-prompts`, `evaluation`, or `rag-and-vectors` as needed.
+
+```bash
+UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>
+```
 
 ## Task guides
 
@@ -45,4 +41,4 @@ Default to **GCP Agent Platform with ADC**, explicit project, `global`, latest G
 
 ## Documentation
 
-- Companions: [python](../python/SKILL.md), [gcloud](../gcloud/SKILL.md), [finops](../finops/SKILL.md), [code-security](../code-security/SKILL.md), [dot-cli](../dot-cli/SKILL.md).
+- Companion skills: [python](../python/SKILL.md), [gcloud](../gcloud/SKILL.md), [finops](../finops/SKILL.md), [code-security](../code-security/SKILL.md), [dot-cli](../dot-cli/SKILL.md).

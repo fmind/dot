@@ -12,7 +12,6 @@
 
 - **Install**: `mise run install`
 - **Focused test**: `uv run --locked pytest -q tests/<file>.py`
-- **PR test audit**: `mise run check:test-diff`
 - **Format**: `mise run format`
 - **Full gate**: `mise run all` (checks, tests, build; list all via `mise tasks`).
 

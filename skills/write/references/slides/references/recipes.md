@@ -61,7 +61,7 @@ Use deterministic `objectId` values (`5` to `50` chars, starting with `[a-zA-Z0-
 
 ## 3. Private Images via `python-pptx` and Drive Import
 
-Never expose local PNGs on public URLs for `createImage`. Build an editable 16:9 `.pptx` locally with `uv run --with python-pptx` and import privately via [`drive_upload.py`](../../../../gws/scripts/drive_upload.py):
+Never expose local PNGs on public URLs for `createImage`. Build an editable 16:9 `.pptx` locally with `UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --with python-pptx` and import privately via [`drive_upload.py`](../../../../gws/scripts/drive_upload.py):
 
 ```python
 from pathlib import Path

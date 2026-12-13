@@ -1,18 +1,17 @@
 ---
 name: cloud-ops
 description: "Non-GCP cloud/SaaS CLIs: acli (Jira/Confluence), aws, cf (Cloudflare), databricks/genie, hf, pup (Datadog)."
-license: MIT
-metadata:
-  kind: collection
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/cloud-ops
-  created: "2026-11-21"
-  updated: "2026-12-06"
 ---
 
 # Cloud & Service CLIs
 
-Operate non-GCP cloud, data, observability, and SaaS CLIs safely with explicit account/profile/region pins, bounded JSON reads, secret-safe auth, and approval gates before mutations. `acli`, `databricks`/`genie`, and `hf` install globally in `fmind/dot`. Pin `aws`, `cf`, and `pup` per project (`mise use --pin ...`) or host. Use [gcloud](../gcloud/SKILL.md) for GCP, [gws](../gws/SKILL.md) for Google Workspace, and [github](../github/SKILL.md) for GitHub.
+Operate non-GCP cloud, data, observability, and SaaS CLIs safely with explicit account, profile, and region pins, bounded JSON reads, secret-safe auth, and approval gates before mutations.
+
+## Routing and install scope
+
+- **Global tools in `fmind/dot`**: `acli`, `databricks`/`genie`, and `hf` install globally.
+- **Project-pinned tools**: Pin `aws`, `npm:cf` (bare `cf` installs Cloud Foundry), and `pup` per project (`mise use --pin ...`) or host.
+- **Adjacent connectors**: Use [gcloud](../gcloud/SKILL.md) for GCP, [gws](../gws/SKILL.md) for Google Workspace, and [github](../github/SKILL.md) for GitHub.
 
 ## Task guides
 
@@ -29,4 +28,4 @@ Operate non-GCP cloud, data, observability, and SaaS CLIs safely with explicit a
 
 ## Documentation
 
-- Companions: [gcloud](../gcloud/SKILL.md), [gws](../gws/SKILL.md), [dot-cli](../dot-cli/SKILL.md), [infra](../infra/SKILL.md).
+- Companion skills: [gcloud](../gcloud/SKILL.md), [gws](../gws/SKILL.md), [dot-cli](../dot-cli/SKILL.md), [infra](../infra/SKILL.md).

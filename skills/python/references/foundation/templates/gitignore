@@ -1,28 +1,11 @@
 # Docs: https://git-scm.com/docs/gitignore
 
-# Local agent scratch and host state; shared skills stay versioned.
-.agents/prompts/
-.agents/tmp/
-.claude/
-.gemini/
-.pi/
-
-*.py[co]
 .cache/
-.coverage*
 .env*
 !.env.example
-.playwright-cli/
 .pytest_cache/
 .ruff_cache/
-.ty_cache/
 .venv/
 __pycache__/
-build/
 dist/
-htmlcov/
-mutants/
-playwright-report/
-site/
-test-results/
-tmp/
+spec/

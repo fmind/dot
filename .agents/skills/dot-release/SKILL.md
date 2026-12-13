@@ -1,32 +1,82 @@
 ---
 name: dot-release
 description: "Qualify, publish, verify, recover fmind/dot releases via mise run release."
-license: MIT
-metadata:
-  kind: task
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/.agents/skills/dot-release
-  created: "2026-07-08"
-  updated: "2026-12-06"
 ---
 
 # Dot Release
 
-Qualify `fmind/dot` and ship releases through `mise run release`. Run **Qualification** standalone when asked to verify the tree without committing or releasing, and run [publish](references/publish.md) only on `/dot-release` or an explicit release request. The global [release guide](../../../skills/git-delivery/references/release/GUIDE.md) owns generic versioning, while [full-review](../../../skills/full-review/SKILL.md), [docs/repository](../../../skills/docs/references/repository/GUIDE.md), [dot-development](../dot-development/SKILL.md), and [dot-skills](../dot-skills/SKILL.md) own domain checks.
+Qualify `fmind/dot` and ship releases via `mise run release`. Run **Qualification** standalone to verify the tree without committing, and run [publish](references/publish.md) only on `/dot-release` or an explicit release request.
+
+Generic versioning lives in [release guide](../../../skills/git-delivery/references/release/GUIDE.md), while domain checks live in [full-review](../../../skills/full-review/SKILL.md), [docs/repository](../../../skills/docs/references/repository/GUIDE.md), [dot-development](../dot-development/SKILL.md), and [dot-skills](../dot-skills/SKILL.md).
 
 ## Qualification
 
-1. **Capture baseline**: record `git status --short`, staged/unstaged diffs, untracked files, and `git fetch` vs `origin/main`. Include commits since the last tag and preserve unrelated work.
-1. **Review changes**: inspect `git diff <tag>` plus uncommitted work (excluding generated locks), fanning out read-only subreviews by area (`dot/`, chezmoi/harnesses, docs/skills) on large sets. Verify findings against code or live data and add regression tests for behavior fixes.
-1. **Sync docs & metadata**: align `README.md`, `AGENTS.md`, `dot_agents/AGENTS.md`, `SECURITY.md`, `.agents/skills/`, and `skills/` with live `--help`, `mise tasks`, and JSON schemas. Bump `updated:` on edited skills and run `mise run format:skills`.
-1. **Run gates**: run `mise run format` (isolated if unrelated edits exist), `mise run all`, `mise run check:completions`, and `mise run test:starters`. Rerun anything invalidated by later fixes.
-1. **Smoke-test `dot`** from repo root via `uv run --locked --project dot dot` (`--directory dot` resolves `.` to `dot/`): `--help` on every top-level command, then `audit .`, `doctor`, `doctor --headroom`, `context --check`, `privacy .`, `status`, and `sync --check` (all exit 0 or explained).
-1. **Check workstation** when dotfiles or tools changed: `mise run diff` and `mise run doctor` (installed `dot` showing `STALE` is expected before `deploy`/release). Stop here on qualification-only runs and report fixed/deferred items and gate results.
+### 1. Capture baseline
+
+- Record working tree status, staged and unstaged diffs, untracked files, and `origin/main` divergence.
+- Include all commits since the last release tag, and preserve unrelated work.
+
+```bash
+git status --short
+git fetch origin
+```
+
+### 2. Review changes
+
+- Inspect `git diff <tag>` plus uncommitted work, excluding generated lockfiles.
+- Fan out read-only subreviews by area (`dot/`, chezmoi and harnesses, docs and skills) on large change sets.
+- Verify findings against code or live data, and add regression tests for behavior fixes.
+
+### 3. Sync docs and indexes
+
+- Align `README.md`, `AGENTS.md`, `dot_agents/AGENTS.md`, `SECURITY.md`, `.agents/skills/`, and `skills/` with live `--help`, `mise tasks`, and JSON schemas.
+- Refresh generated guide indexes and starter blocks.
+
+```bash
+mise run format:skills
+```
+
+### 4. Run quality gates
+
+- Run formatting, the full check and test suite, completion checks, and starter tests.
+- Isolate formatters to edited files when unrelated edits exist, and rerun any gate invalidated by later fixes.
+
+```bash
+mise run format
+mise run all
+mise run check:completions
+mise run test:starters
+```
+
+### 5. Smoke-test `dot` from repo root
+
+- Run checkout `dot` via `uv run --locked --project dot dot`, since `--directory dot` resolves `.` to `dot/`.
+- Verify `--help` on every top-level command, then run read-only smoke commands.
+
+```bash
+uv run --locked --project dot dot doctor
+uv run --locked --project dot dot doctor --headroom
+uv run --locked --project dot dot context --check
+uv run --locked --project dot dot privacy .
+uv run --locked --project dot dot status
+uv run --locked --project dot dot sync --source . --check
+```
+
+### 6. Check workstation state
+
+- Run diff and doctor checks when dotfiles or tools changed, noting that installed `dot` showing `STALE` is expected before `deploy` or release.
+- Stop here on qualification-only runs and report fixed items, deferred items, and gate results.
+
+```bash
+mise run diff
+mise run doctor
+```
 
 ## Gotchas
 
-- **Scope scanner suppressions narrowly**: confirm resolved versions first. Record confirmed false positives in a path-scoped `.trivyignore.yaml` (`statement` + `expired_at`, wired via `ignorefile:` in `dot_config/trivy/trivy.yaml`), never by lowering severity.
-- **Fix upstream tool breaks at source**: update repo configs and skills rather than deployed copies when an upgraded CLI changes flags or completions.
+- **Scope scanner suppressions narrowly**: Confirm resolved versions first, then record confirmed false positives in a path-scoped `.trivyignore.yaml` with `statement` and `expired_at` passed via `--ignorefile .trivyignore.yaml` in `mise.toml`'s `[tasks."check:network"]`.
+- **Keep `dot_config/trivy/trivy.yaml` byte-aligned**: Never edit `dot_config/trivy/trivy.yaml` manually, since it must stay aligned with the Trivy skill template.
+- **Fix upstream tool breaks at source**: Update repo configs and skills rather than deployed copies when an upgraded CLI changes flags or completions.
 
 ## Task guides
 
@@ -39,5 +89,8 @@ Qualify `fmind/dot` and ship releases through `mise run release`. Run **Qualific
 
 ## Documentation
 
-- [git-cliff](https://git-cliff.org/docs/) · [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) · [fmind/dot releases](https://github.com/fmind/dot/releases) · [changelog](https://github.com/fmind/dot/blob/main/CHANGELOG.md)
-- Companions: [dot-development](../dot-development/SKILL.md), [commit messages](../../../skills/git-delivery/SKILL.md#commit-messages).
+- [git-cliff](https://git-cliff.org/docs/)
+- [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
+- [fmind/dot releases](https://github.com/fmind/dot/releases)
+- [Changelog](https://github.com/fmind/dot/blob/main/CHANGELOG.md)
+- Companion skills: [dot-development](../dot-development/SKILL.md), [commit messages](../../../skills/git-delivery/SKILL.md#commit-messages).

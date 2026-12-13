@@ -104,13 +104,13 @@ def run_gws(
     """Run `gws` with `--format json` in an isolated working directory and parse its JSON response."""
     gws_bin = shutil.which("gws")
     if not gws_bin:
-        raise RuntimeError("`gws` not found on PATH; install @googleworkspace/cli and run `dot login workspace`.")
+        raise RuntimeError("`gws` not found on PATH; install github:googleworkspace/cli and run `dot login workspace`.")
     label = context or f"gws {' '.join(args[:3])}"
     cmd = [gws_bin, *args, *([] if "--format" in args else ["--format", "json"])]
     last_msg = ""
     for attempt in range(2 if retry_transient else 1):
         try:
-            proc = subprocess.run(  # noqa: S603 - fixed gws binary and validated arguments
+            proc = subprocess.run(
                 cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=timeout
             )
         except subprocess.TimeoutExpired as exc:

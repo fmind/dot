@@ -4,7 +4,9 @@ Scan a candidate snapshot for secrets, vulnerabilities, misconfigurations, and l
 
 ## Workflow
 
-1. **Run outside `<root>`** with explicit trusted configs/ignorefiles so candidate files or `betterleaks:allow` / `gitleaks:allow` comments cannot suppress hits. Never run `betterleaks git` or `--follow-symlinks` on untrusted bundles, clear `BETTERLEAKS_*`/`GITLEAKS_*` env vars, pass explicit `--max-archive-depth=8`, and pass `--skip-dirs ''` to Trivy (alongside `--config`, `--ignorefile ''`, `--scanners vuln,misconfig,license --license-full`, and all severities) so reused repo configs never skip `.claude`/`.gemini`/`.agents` or bundled dependencies:
+1. **Run outside `<root>`** with explicit trusted configs/ignorefiles so candidate files or `betterleaks:allow` / `gitleaks:allow` comments cannot suppress hits:
+   - Never run `betterleaks git` or `--follow-symlinks` on untrusted bundles, and clear `BETTERLEAKS_*`/`GITLEAKS_*` env vars.
+   - Pass `--skip-dirs ''` to Trivy so reused repo configs never skip `.claude`/`.gemini`/`.agents` or bundled deps:
 
    ```bash
    env -u BETTERLEAKS_CONFIG -u BETTERLEAKS_CONFIG_TOML -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML \
@@ -15,7 +17,7 @@ Scan a candidate snapshot for secrets, vulnerabilities, misconfigurations, and l
 1. **Optional MCP & skill prompt-injection sweep (`snyk-agent-scan`)**: for client MCP or third-party skill audits, run a pinned ephemeral scanner inside an isolated sandbox (never allow live untrusted `stdio` MCP execution without containment):
 
    ```bash
-   uvx --isolated snyk-agent-scan@0.7.2 --skills <root>
+   UV_MALWARE_CHECK=1 uvx --preview-features malware-check --no-build --isolated snyk-agent-scan@<pinned-version> --skills <root>
    ```
 
 1. **Record versions, configs, and skipped paths.** Instruction authority, Unicode smuggling, and code behavior remain manual-review items.

@@ -5,7 +5,8 @@ Move MkDocs, Material for MkDocs, or Hugo sites to Zensical without touching pro
 ## Inventory first
 
 1. **Capture the published surface**: paths, anchors, nav, assets, canonical URLs, redirects, feeds, hosting prefix, and sitemap or `find site -name '*.html'`.
-1. **Audit build customizations**: plugins, Markdown extensions, overrides, hooks, and CI steps against the [supported plugin list](https://zensical.org/docs/compatibility/mkdocs/plugins/) (unsupported plugins are silently ignored). Compatibility plugins (`nav-weight`, `markdownextradata`, `include-markdown`) bridge migrations. Write new content with explicit `nav`, `macros`, and snippets.
+1. **Audit build customizations**: check plugins, Markdown extensions, overrides, hooks, and CI steps against the [supported plugin list](https://zensical.org/docs/compatibility/mkdocs/plugins/) (unsupported plugins are silently ignored).
+   - Compatibility plugins (`nav-weight`, `markdownextradata`, `include-markdown`) bridge migrations; write new content with explicit `nav`, `macros`, and snippets.
 
 ## MkDocs and Material for MkDocs
 
@@ -14,9 +15,10 @@ Zensical reads `mkdocs.yml` directly for incremental migration:
 1. **Build unchanged `mkdocs.yml`**: `UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev 'zensical>=0.1.1,<0.2'` and run `uv run zensical build --clean --strict`.
 1. **Preserve Material styling if needed**: set `theme.variant: classic` when custom CSS/JS expects Material DOM. Adopt `modern` separately.
 1. **Diff outputs**: compare pages, nav, search, blog/tags/API pages, and redirects against MkDocs.
-1. **Replace unsupported features**: `gen-files` → `api-autonav`/`autoapi` or committed files, `hooks` → native plugins or overrides, `mkdocs gh-deploy` → [docs.yml](../templates/docs.yml), and `get-deps` → explicit deps. `exclude_docs`, `draft_docs`, and `not_in_nav` require Zensical ≥0.0.70, while `remote_branch` and `remote_name` have no equivalent.
+1. **Replace unsupported features**: `gen-files` → `api-autonav`/`autoapi` or committed files, `hooks` → native plugins or overrides, `mkdocs gh-deploy` → [docs.yml](../templates/docs.yml), and `get-deps` → explicit deps.
+   - `exclude_docs`, `draft_docs`, and `not_in_nav` require Zensical ≥0.0.70, while `remote_branch` and `remote_name` have no equivalent.
 1. **Port overrides to MiniJinja**: Material 9.6.18+ templates mostly work. Replace Python calls with filters/tests.
-1. **Use the mike fork for versions**: `git+https://github.com/squidfunk/mike.git` with `mkdocs.yml`.
+1. **Use the mike fork for versions**: pin a reviewed commit SHA (`git+https://github.com/squidfunk/mike.git@<commit-sha>`) with `mkdocs.yml`.
 1. **Cut over**: switch tasks and CI to `zensical`, drop MkDocs deps, and convert `mkdocs.yml` to `zensical.toml` only if simpler.
 
 ## Hugo

@@ -1,31 +1,34 @@
 ---
 name: <name>
 description: "<The work the skill performs, with its distinctive tools and triggers (at most 180 characters).>"
-license: MIT
-metadata:
-  kind: task
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/<name>
-  created: "<YYYY-MM-DD>"
-  updated: "<YYYY-MM-DD>"
 ---
 
 # <Title>
 
-<One paragraph: the concrete model delta (decisions, failure modes, security gates, or upstream route). Omit product introductions, standard library trivia, and prose backticks on non-code words.>
+<One short paragraph stating the concrete model delta: decisions, failure modes, or security gates. Skip product introductions and stdlib trivia.>
 
 ## Workflow
 
-1. **<Step>**: <what to do, with the exact command when there is one>.
-   ```bash
-   <command>
-   ```
-1. **<Step>**: <...>.
-1. **Verify**: <the command or check that proves the result>.
+### 1. <Step title>
+
+- <One plain-English rule or guardrail per bullet, without semicolons or nested parentheses.>
+- <Use backticks only for literal flags, filenames, or syntax; keep tool and service names in plain text.>
+
+```bash
+<command>
+```
+
+### 2. Verify
+
+- <What must pass before finishing.>
+
+```bash
+<verification command>
+```
 
 ## Gotchas
 
-- **<Rule in 2–6 words>**: <why the trap happens and what to do instead>.
+- **<Rule in 2 to 6 words>**: <why the trap happens and what to do instead>.
 
 ## Documentation
 

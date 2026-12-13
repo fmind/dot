@@ -9,14 +9,19 @@ Discover vendor skills in [google/skills](https://github.com/google/skills). Loc
 
 ## Workflow
 
-1. **Filter `index.json` by product keyword**:
+### 1. Filter `index.json` by product keyword
 
-   ```bash
-   curl -fsSL --max-time 10 https://raw.githubusercontent.com/google/skills/main/index.json \
-     | jq -r '.skills[] | select((.name + " " + .description) | test("bigquery"; "i")) | .name'
-   ```
+- Query the catalog index directly by product keyword before fetching any skill package.
 
-1. **Audit before installing**: review an immutable snapshot and install project-scoped skills only per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md) (preview, never install, its colliding `gcloud` guardrail skill per [name collisions](../../agent-harnesses/references/vendor-skills.md#name-collisions)), then cross-check official docs.
+```bash
+curl -fsSL --max-time 10 https://raw.githubusercontent.com/google/skills/main/index.json \
+  | jq -r '.skills[] | select((.name + " " + .description) | test("bigquery"; "i")) | .name'
+```
+
+### 2. Audit before installing
+
+- Review an immutable snapshot and install project-scoped skills only per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md).
+- Preview its colliding `gcloud` guardrail skill without installing it ([name collisions](../../agent-harnesses/references/vendor-skills.md#name-collisions)), then cross-check official docs.
 
 | Task                                         | Catalog group and selection                              |
 | -------------------------------------------- | -------------------------------------------------------- |
@@ -28,10 +33,11 @@ Discover vendor skills in [google/skills](https://github.com/google/skills). Loc
 
 ## Gotchas
 
-- **Ads spend & credentials**: keep developer tokens and OAuth secrets out of argv/logs. Test on sandbox accounts and `validate_only` before authorized live campaign edits.
-- **Analytics IDs & quotas**: API numeric property IDs differ from `G-...` measurement IDs. Bound queries and keep sensitive exports out of Git.
-- **Install individual skills, never full host plugins**: hooks, MCP servers, and permissions stay separate.
+- **Ads spend and credentials**: Keep developer tokens and OAuth secrets out of argv and logs, and test on sandbox accounts and `validate_only` before authorized live campaign edits.
+- **Analytics IDs and quotas**: API numeric property IDs differ from `G-...` measurement IDs, so bound queries and keep sensitive exports out of Git.
+- **Install individual skills, never full host plugins**: Keep hooks, MCP servers, and permissions separate.
 
 ## Documentation
 
-- [google/skills](https://github.com/google/skills) · [Google for Developers](https://developers.google.com) · [commits](https://github.com/google/skills/commits/main)
+- [google/skills](https://github.com/google/skills) ([commits](https://github.com/google/skills/commits/main))
+- [Google for Developers](https://developers.google.com)

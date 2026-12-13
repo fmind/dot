@@ -1,24 +1,22 @@
 # yaml-language-server: $schema=https://json.schemastore.org/lefthook.json
 # Docs: https://lefthook.dev/configuration/
 
-glob_matcher: doublestar
 output: [summary, failure, execution_out]
-# Fast staged format + leak check on commit; full deterministic gate + tests on push.
 pre-commit:
   jobs:
-    - name: format docs and config
-      glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
-      run: mise run format:dprint -- {staged_files}
+    - name: format docs and configs
+      glob: "*.{json,jsonc,md,toml,yaml,yml}"
+      run: dprint fmt --allow-no-files -- {staged_files}
       stage_fixed: true
     - name: format OpenTofu
-      glob: "**/*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}"
-      run: mise run format:tofu -- {staged_files}
+      glob: "*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}"
+      run: tofu fmt -recursive {staged_files}
       stage_fixed: true
     - name: check leaks (staged)
-      run: mise run check:leaks:staged
+      run: betterleaks git --staged --redact=100 --verbose --no-banner
 pre-push:
   jobs:
-    - name: check
+    - name: run check
       run: mise run check
-    - name: test
+    - name: run test
       run: mise run test

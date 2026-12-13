@@ -65,7 +65,7 @@ def gh(*args: str, body: object = None) -> str:
     command = [executable, *args]
     shown = shlex.join(["gh", *args])
     try:
-        result = subprocess.run(  # noqa: S603 - fixed gh executable; arguments are a list, bodies go through stdin
+        result = subprocess.run(
             command,
             input="" if body is None else json.dumps(body),
             capture_output=True,

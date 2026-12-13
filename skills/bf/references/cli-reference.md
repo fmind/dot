@@ -1,0 +1,24 @@
+# Brain Framework CLI & Loop Operations
+
+Command boundaries and loop controls for [bf](../SKILL.md).
+
+## Read-Only vs Mutating Commands
+
+- **Strictly read-only**: `status`, `events`, `logs`, `state show`, `review`, `read`, `query`, `check`, and `schema`.
+- **Mutating (loops or file writes)**: `init`, `build`, `ingest`, `run`, `pause`, `resume`, `state ack|reset|prune`, `emit`, and `watch`. Preview with `--dry-run` and execute only with authority.
+
+## Loop Diagnostics and Controls
+
+```bash
+# read-only loop diagnostics:
+bf status --loops -f text       # includes backoff_until
+bf state show <loop> -f text    # O(1) state lookup
+bf logs <loop> --errors -f text
+
+# mutating loop controls (run only with authority):
+bf run <loop> --dry-run
+bf run --failed
+bf pause <loop> --for 2h
+bf resume <loop>
+bf emit <kind> --data '{"id":"..."}' --dedupe
+```

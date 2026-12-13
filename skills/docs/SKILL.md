@@ -1,18 +1,17 @@
 ---
 name: docs
 description: "Sync README, AGENTS.md, and docs. Write PRDs, ADRs/RFCs, runbooks, and postmortems. Build Zensical sites and migrate MkDocs/Hugo."
-license: MIT
-metadata:
-  kind: collection
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/docs
-  created: "2026-11-21"
-  updated: "2026-12-05"
 ---
 
 # Documentation
 
-Keep `docs/` and `README.md` focused on user experience (guides, tutorials, API usage, and Zensical sites), keep `AGENTS.md` a lean repo constitution, and use concise PRDs ([spec-prd](references/spec-prd.md)), durable ADRs/RFCs ([adr-rfc](references/adr-rfc.md)), or operational runbooks and postmortems ([runbook-postmortem](references/runbook-postmortem.md)) where needed. Living behavioral specs live in each stack's executable black-box acceptance tests (`tests/acceptance/` with `allure-pytest` in [python/testing](../python/references/testing/references/acceptance.md), or native suites like `tofu test`, Playwright, and dbt tests elsewhere). Apply [humanize](../humanize/SKILL.md) for prose and visuals (default to a 1-page brief, and escalate to formal depth only when asked).
+Keep `docs/` and `README.md` focused on user experience and keep `AGENTS.md` a lean repo constitution. Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-page brief and escalating to formal depth only when asked.
+
+## Routing
+
+- **User docs and repo sync**: Use [repository](references/repository/GUIDE.md) for `README.md`, `AGENTS.md`, and repo docs, and [site](references/site/GUIDE.md) for Zensical sites and MkDocs or Hugo migrations.
+- **Specs, decisions, and operations**: Use [spec-prd](references/spec-prd.md) for concise PRDs, [adr-rfc](references/adr-rfc.md) for durable ADRs and RFCs, and [runbook-postmortem](references/runbook-postmortem.md) for operational runbooks and postmortems.
+- **Executable behavior specs**: Keep living behavioral specs in each stack's black-box acceptance tests (`tests/acceptance/` in [python/testing](../python/references/testing/references/acceptance.md), or native suites like `tofu test`, Playwright, and dbt tests elsewhere).
 
 ## Task guides
 
@@ -28,4 +27,4 @@ Keep `docs/` and `README.md` focused on user experience (guides, tutorials, API 
 
 ## Documentation
 
-- Companions: [humanize](../humanize/SKILL.md), [project-setup](../agent-harnesses/references/project-setup.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [mise](../mise/SKILL.md).
+- Companion skills: [humanize](../humanize/SKILL.md), [project-setup](../agent-harnesses/references/project-setup.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [mise](../mise/SKILL.md).

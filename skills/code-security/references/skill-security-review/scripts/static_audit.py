@@ -340,11 +340,6 @@ def _decode_text_bytes(raw_bytes: bytes) -> str | None:
     try:
         return raw_bytes.decode("utf-8")
     except UnicodeDecodeError:
-        if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
-            try:
-                return raw_bytes.decode("utf-16")
-            except UnicodeDecodeError:
-                return None
         return None
 
 

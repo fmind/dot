@@ -1,24 +1,25 @@
 ---
 name: code-security
 description: "Security, GDPR/EU AI Act/licenses, threat-model, vet skills, red-team: Betterleaks, Opengrep, Trivy, CodeQL, SonarQube."
-license: MIT
-metadata:
-  kind: collection
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/code-security
-  created: "2026-07-04"
-  updated: "2026-12-06"
 ---
 
 # Code Security
 
-Investigate and fix security defects with verified evidence. Scanners inform reasoning and never replace it. Named `code-security` to avoid colliding with Claude/Copilot `security-review`.
+Investigate and fix security defects with verified evidence. Scanners inform reasoning and never replace it. Named `code-security` to avoid colliding with Claude and Copilot `security-review`.
 
 ## Workflow
 
-Load the matching guide(s) below for every active surface. Apply risk-gated fresh-session security review per [subagent](../subagent/SKILL.md) when crossing trust, IAM, or compliance boundaries.
+- Load the matching guide below for every active surface.
+- Apply risk-gated fresh-session security review per [subagent](../subagent/SKILL.md) when crossing trust, IAM, or compliance boundaries.
+- For file encryption with `age`, pin it per project (`mise use --pin age`) and never print, log, or commit plaintext or private keys (`0600`).
 
-- **File encryption (`age`)**: generate identities with `age-keygen -o <key>` (`0600`), encrypt files to public recipients via `age -r <recipient>` / `age -R <recipients-file>`, and decrypt with `age -d -i <key>` into a scoped target or pipe. Never print, log, or commit plaintext or private keys.
+```bash
+# age file encryption (pin per project first):
+age-keygen -o <key>
+age -r <recipient> -o <file>.age <file>
+# encrypt to multiple recipients via -R <recipients-file>, decrypt with:
+age -d -i <key> <file>.age
+```
 
 ## Task guides
 
@@ -38,5 +39,7 @@ Load the matching guide(s) below for every active surface. Apply risk-gated fres
 
 ## Documentation
 
-- [OWASP Cheat Sheets](https://cheatsheetseries.owasp.org/) · [OWASP Agentic Top 10](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/) · [MITRE ATLAS](https://atlas.mitre.org/)
-- Companions: [full-review](../full-review/SKILL.md), [github](../github/SKILL.md), [infra](../infra/SKILL.md), [cloud-run](../gcloud/references/cloud-run/GUIDE.md).
+- [OWASP Cheat Sheets](https://cheatsheetseries.owasp.org/)
+- [OWASP Agentic Top 10](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/)
+- [MITRE ATLAS](https://atlas.mitre.org/)
+- Companion skills: [full-review](../full-review/SKILL.md), [github](../github/SKILL.md), [infra](../infra/SKILL.md), [cloud-run](../gcloud/references/cloud-run/GUIDE.md).

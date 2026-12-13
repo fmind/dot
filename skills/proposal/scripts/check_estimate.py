@@ -13,6 +13,40 @@ from typing import Any
 CENT, ZERO, ONE = Decimal("0.01"), Decimal(0), Decimal(1)
 MAX_LEAF_P50, MIN_OVERHEAD_SHARE, MAX_UTILIZATION = Decimal(10), Decimal("0.20"), Decimal("0.80")
 
+SCHEMA_HELP = """\
+JSON WBS estimate schema:
+  {"tasks": [{"id", "phase", "p10", "p50", "p90", "category"?: "delivery"|"overhead"}],
+   "pricing": {"rate", "currency", "tax_rate"?: 0..1, "discount_pct"?: 0..100,
+               "contingency_pct"?: 0..100, "utilization"?: 0..1 (default 0.80),
+               "working_days_per_year"?: 220}}
+Note: tax_rate and utilization are 0..1 decimals; discount_pct and contingency_pct are 0..100 percentages.
+"""
+
+_ROOT_KEYS = {"tasks", "pricing"}
+_PRICING_KEYS = {
+    "rate",
+    "currency",
+    "tax_rate",
+    "discount_pct",
+    "contingency_pct",
+    "utilization",
+    "working_days_per_year",
+}
+_TASK_KEYS = {"id", "phase", "p10", "p50", "p90", "category"}
+
+
+def _check_keys(item: dict[str, Any], allowed: set[str], field: str) -> None:
+    unknown = sorted(set(item) - allowed)
+    if unknown:
+        raise ValueError(f"{field} has unknown key(s): {', '.join(unknown)}.")
+
+
+def _net_excl_tax(days: Decimal, rate: Decimal, disc_pct: Decimal, cont_pct: Decimal) -> Decimal:
+    sub = _q2(days * rate)
+    disc = _q2(sub * disc_pct / Decimal(100))
+    cont = _q2((sub - disc) * cont_pct / Decimal(100))
+    return sub - disc + cont
+
 
 def _q2(value: Decimal) -> Decimal:
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
@@ -35,6 +69,7 @@ def _dec(raw: Any, field: str) -> Decimal:
 
 
 def _parse_pricing(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    _check_keys(raw, _PRICING_KEYS, "pricing")
     rate = _dec(raw.get("rate"), "pricing.rate")
     currency = raw.get("currency", "").strip() if isinstance(raw.get("currency"), str) else ""
     if rate <= 0 or not currency:
@@ -69,6 +104,7 @@ def _aggregate_tasks(raw_tasks: list[Any], violations: list[str]) -> dict[str, A
     for idx, entry in enumerate(raw_tasks, start=1):
         if not isinstance(entry, dict):
             raise ValueError(f"tasks[{idx}] must be a JSON object.")
+        _check_keys(entry, _TASK_KEYS, f"tasks[{idx}]")
         tid = entry["id"].strip() if isinstance(entry.get("id"), str) else ""
         phase = entry["phase"].strip() if isinstance(entry.get("phase"), str) else ""
         cat = "delivery" if entry.get("category") is None else str(entry.get("category")).strip().lower()
@@ -116,6 +152,7 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
         or not isinstance(spec.get("pricing"), dict)
     ):
         raise ValueError("Estimate spec requires non-empty 'tasks' list and 'pricing' object.")
+    _check_keys(spec, _ROOT_KEYS, "spec")
     p, violations = _parse_pricing(spec["pricing"])
     agg = _aggregate_tasks(spec["tasks"], violations)
     s10, s50, s90, ovh = agg["s10"], agg["s50"], agg["s90"], agg["ovh_p50"]
@@ -169,16 +206,21 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
             "total_excl_tax": _s2(excl),
             "tax": _s2(tax_amt),
             "total_incl_tax": _s2(excl + tax_amt),
-            "rss_p10_excl_tax": _s2(rss_p10 * rate),
-            "rss_p90_excl_tax": _s2(rss_p90 * rate),
-            "linear_p90_excl_tax": _s2(s90 * rate),
+            "rss_p10_excl_tax": _s2(_net_excl_tax(rss_p10, rate, p["disc"], p["cont"])),
+            "rss_p90_excl_tax": _s2(_net_excl_tax(rss_p90, rate, p["disc"], p["cont"])),
+            "linear_p90_excl_tax": _s2(_net_excl_tax(s90, rate, p["disc"], p["cont"])),
         },
         "violations": violations,
     }
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=SCHEMA_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
     if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
     parser.add_argument("spec", help="Path to JSON WBS estimate file, or '-' for stdin.")

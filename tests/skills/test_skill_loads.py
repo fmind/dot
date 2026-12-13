@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import subprocess
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -166,3 +167,33 @@ def test_invalid_utf8_empty_and_unreadable_skills_are_handled_safely(tmp_path: P
     finally:
         if is_non_root:
             unreadable.chmod(0o644)
+
+
+def test_git_created_dates_resolve_from_repository_history(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    skill_dir = repo / "skills/fresh-skill"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text("---\nname: fresh-skill\ndescription: demo\n---\n", encoding="utf-8")
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Fmind",
+        "GIT_AUTHOR_EMAIL": "dev@fmind.dev",
+        "GIT_COMMITTER_NAME": "Fmind",
+        "GIT_COMMITTER_EMAIL": "dev@fmind.dev",
+        "GIT_AUTHOR_DATE": "2026-03-15T12:00:00Z",
+        "GIT_COMMITTER_DATE": "2026-03-15T12:00:00Z",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], env=git_env, check=True, timeout=30)
+    subprocess.run(["git", "-C", str(repo), "add", "skills/fresh-skill/SKILL.md"], env=git_env, check=True, timeout=30)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add skill"],
+        env=git_env,
+        check=True,
+        timeout=30,
+    )
+    home = tmp_path / "home"
+    home.mkdir()
+    report = json.loads(_run(home, "--json", "--skills", str(repo / "skills")).stdout)
+    assert report["skills"] == [{"skill": "fresh-skill", "loads": 0, "created": "2026-03-15", "is_new": False}]

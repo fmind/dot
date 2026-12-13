@@ -17,10 +17,10 @@ Adjust `[project.theme].features` only when needed ([navigation flags](https://z
 
 ## Native plugins
 
-Built into `0.1.1` unless noted. Enable plugins under `[project.plugins.<name>]` (unknown keys error). The `gen-files`/`hooks` Python plugins never execute, and `exclude_docs`/`draft_docs`/`not_in_nav` need `>=0.0.70`:
+Built into `0.1.1` unless noted. Enable plugins under `[project.plugins.<name>]` (unknown keys error). The `gen-files`/`hooks` Python plugins never execute, while `exclude_docs`/`draft_docs`/`not_in_nav` work natively:
 
 - `llmstxt` / `social`: `llms.txt` + page copies (`sections` globs) and `.cache/` Open Graph cards.
-- `privacy` / `optimize` (`0.0.74+`): vendor Google Fonts and Mermaid locally (always scope `assets_include`, since unscoped pulls ~2 MB of unused players and Pyodide into `.cache/plugin/privacy`). The `optimize` plugin compresses PNG (`pngquant` on `PATH`) and JPEG.
+- `privacy` / `optimize`: vendor Google Fonts and Mermaid locally (always scope `assets_include`, since unscoped pulls ~2 MB of unused players and Pyodide into `.cache/plugin/privacy`). The `optimize` plugin compresses PNG (`pngquant` on `PATH`) and JPEG.
 - `redirects`: `redirect_maps` for pages/anchors (`"old.md#a" = "new.md#b"`), with page-level fallbacks on splits.
 - `blog` / `rss` / `tags`: `docs/blog/posts/` + `.authors.yml`, `match_path` RSS, and `<!-- material/tags -->`.
 - `mkdocstrings` / `api-autonav`: uncomment the Python API block in [zensical.toml](../templates/zensical.toml) and add `mkdocstrings-python` to `dev` (`::: package.module` + auto `API Reference` nav without importing). Unresolved `[text][id]` fails strict autorefs.
@@ -34,7 +34,8 @@ Built into `0.1.1` unless noted. Enable plugins under `[project.plugins.<name>]`
 ## Customization
 
 1. **CSS / JS**: register `docs/` files in `extra_css`/`extra_javascript` (`type = "module"` for ESM) and wrap instant-nav re-init in `document$.subscribe(() => { ... })`.
-1. **Templates & partials**: set `theme.custom_dir = "overrides"`, extend `base.html` in `overrides/main.html` (`announce`, `extrahead`, `scripts`, `content`, `footer` with `{{ super() }}`), or replace `overrides/partials/<name>.html` (`comments.html`), `overrides/404.html`, and `template` frontmatter (MiniJinja blocks Python calls).
+1. **Templates & partials**: set `theme.custom_dir = "overrides"` and extend `base.html` in `overrides/main.html` (`announce`, `extrahead`, `scripts`, `content`, `footer` with `{{ super() }}`).
+   - Replace `overrides/partials/<name>.html` (`comments.html`), `overrides/404.html`, or set `template` frontmatter (MiniJinja blocks Python calls).
 
 ## Analytics, privacy, & shared content
 
@@ -46,8 +47,7 @@ Built into `0.1.1` unless noted. Enable plugins under `[project.plugins.<name>]`
 Mount self-contained interactive sub-apps under `site/` **after** `zensical build --clean --strict` (which wipes `site/`) inside `build:docs`, keeping generated HTML out of `docs/` so `docs.yml` (standalone sites) or `cd.yml` (versioned releases) deploys one unified GitHub Pages site:
 
 - **LikeC4 C4 explorer** ([likec4](../../../../diagrams-as-code/references/likec4.md)): `likec4 build --base /<slug>/architecture/ --use-hash-history --output-single-file -o site/architecture architecture`.
-- **Allure 3 acceptance report** ([testing/acceptance](../../../../python/references/testing/references/acceptance.md)): run `mise run report:acceptance -- --html` (sanitized `singleFile: true` HTML, opt-in only, never writing generated files into `docs/`) then `mkdir -p site/acceptance && cp .cache/allure-report/index.html site/acceptance/index.html` (never publish private or internal test data to public GitHub Pages).
-- **Navigation under `--strict`**: link mounted portals via full `site_url`-rooted `nav` entries (`{ "Architecture (C4)" = "https://<owner>.github.io/<slug>/architecture/" }`, `{ "Acceptance" = "https://<owner>.github.io/<slug>/acceptance/" }`) so `zensical build --strict` never fails on missing `docs/` files and `navigation.instant` never hijacks SPA routing.
+- **Navigation under `--strict`**: link mounted portals via full `site_url`-rooted `nav` entries (`{ "Architecture (C4)" = "https://<owner>.github.io/<slug>/architecture/" }`) so `zensical build --strict` never fails on missing `docs/` files and `navigation.instant` never hijacks SPA routing.
 
 ## Documentation
 

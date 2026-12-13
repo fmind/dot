@@ -266,7 +266,7 @@ def test_browser_blocks_scripts_and_network_without_changing_clean_pixels(svg: M
             self.end_headers()
             self.wfile.write(b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - stdlib handler signature
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:

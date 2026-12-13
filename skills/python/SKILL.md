@@ -1,22 +1,17 @@
 ---
 name: python
-description: "Python packages, CLIs, APIs, PEP 723 scripts: uv, Ruff, ty, pytest, Allure specs, Pydantic, FastAPI, Django, Litestar, OTel."
-license: MIT
-metadata:
-  kind: collection
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/python
-  created: "2026-11-21"
-  updated: "2026-12-06"
+description: "Python packages, CLIs, APIs, PEP 723 scripts: uv, Ruff, ty, pytest, Pydantic, FastAPI, Django, Litestar, OTel."
 ---
 
 # Python Engineering
 
 Maintain lean, strictly typed Python packages, CLIs, web services, and PEP 723 scripts using stdlib first, mainstream well-maintained libraries when earned, and existing repo conventions.
 
-## Workflow
+## Routing
 
-Skip loading guides for routine bugfixes or small stdlib scripts. For new services, strict CLI contracts, or non-obvious `3.14+` and library work, load only the needed guide(s) below (`craft`, `language`, `testing`, plus the matching domain guide). Defaults: [mlops](../mlops/SKILL.md) for dataframes/ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and [fastapi](references/fastapi/GUIDE.md) + Granian for web APIs (`django` for ORM/admin monoliths, `litestar` for opt-in `msgspec`/HTMX, `ui` for Gradio/NiceGUI).
+- **Routine work**: Skip loading guides for small bugfixes or plain stdlib scripts.
+- **New services or strict contracts**: Load only the needed guides below (`craft`, `language`, `testing`, plus the matching domain guide) for non-obvious Python `3.14+` or library work.
+- **Stack defaults**: Use [mlops](../mlops/SKILL.md) for dataframes and ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and [fastapi](references/fastapi/GUIDE.md) plus Granian for web APIs (`django` for ORM/admin monoliths, `litestar` for opt-in `msgspec` or HTMX, `ui` for Gradio or NiceGUI).
 
 ## Task guides
 
@@ -38,11 +33,11 @@ Skip loading guides for routine bugfixes or small stdlib scripts. For new servic
 - [pydantic](references/pydantic.md): Typed validation, serialization, and settings boundaries with Pydantic and msgspec.
 - [script](references/script/GUIDE.md): Build standalone PEP 723 single-file Python scripts run via uv run.
 - [security-and-auth](references/security-and-auth.md): Implement OIDC/OAuth2, JWT, Argon2id, webhook HMAC, CSRF, and HTTP security headers.
-- [testing](references/testing/GUIDE.md): Write Python tests with pytest, fixtures, property, mutation, and Allure acceptance specs.
+- [testing](references/testing/GUIDE.md): Write Python tests with pytest, fixtures, property, mutation, and black-box acceptance specs.
 - [ui](references/ui.md): Build Gradio model demos and NiceGUI dashboards or browser utilities.
 
 <!-- guides:end -->
 
 ## Documentation
 
-- Companions: [mlops](../mlops/SKILL.md), [agent-frameworks](../agent-frameworks/SKILL.md), [web-frontend](../web-frontend/SKILL.md), [mise](../mise/SKILL.md), [bootstrap](../github/references/bootstrap.md), [sql](../sql/SKILL.md).
+- Companion skills: [mlops](../mlops/SKILL.md), [agent-frameworks](../agent-frameworks/SKILL.md), [web-frontend](../web-frontend/SKILL.md), [mise](../mise/SKILL.md), [bootstrap](../github/references/bootstrap.md), [sql](../sql/SKILL.md).

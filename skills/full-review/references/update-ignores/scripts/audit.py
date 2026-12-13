@@ -19,7 +19,7 @@ TIMEOUT = 60
 
 
 def git(root: Path, *args: str, stdin: bytes | None = None, empty_ok: bool = False) -> bytes:
-    result = subprocess.run(  # noqa: S603 - fixed git executable; paths travel on stdin
+    result = subprocess.run(
         ["git", "-C", str(root), *args],  # noqa: S607 - git resolves from PATH like every repository task
         input=stdin,
         capture_output=True,

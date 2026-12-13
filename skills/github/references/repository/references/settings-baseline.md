@@ -37,4 +37,4 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes. Pre
 ## Documentation
 
 - [Rulesets API](https://docs.github.com/en/rest/repos/rules) · [Dependabot API](https://docs.github.com/en/rest/repos/repos#enable-dependabot-security-updates) · [Vulnerability reporting API](https://docs.github.com/en/rest/repos/repos#enable-private-vulnerability-reporting-for-a-repository)
-- [Actions permissions](https://docs.github.com/en/rest/actions/permissions) · [Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases) · [Default health files](https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file)
+- [Actions permissions](https://docs.github.com/en/rest/actions/permissions) · [Immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) · [Default health files](https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file)

@@ -1,10 +1,10 @@
 # Zero-Dependency Fish Completions & Compact Tables
 
-Generate live tab completions from `argparse` without `argcomplete`, `SLF001` private-attribute access, or drifting static files, plus an optional aligned table helper without `rich`.
+Generate live tab completions from `argparse` without `argcomplete`, private-attribute access, or drifting static files, plus an optional aligned table helper without `rich`.
 
 ## Dynamic Fish Completions (`CommandTree` Composition)
 
-Record subcommands and registered `argparse.Action` objects in a small `CommandNode(parser, summary, actions, children)` wrapper tree rather than touching private `parser._actions` (passes Ruff `SLF001` and strict `ty`). Implement `complete(tree: CommandNode, argv: Sequence[str]) -> list[tuple[str, str]]` to walk completed words, tracking pending option values, `--` stops, `--flag=prefix`, flag completion (`option_strings` + normalized help), and positional `choices`.
+Record subcommands and registered `argparse.Action` objects in a small `CommandNode(parser, summary, actions, children)` wrapper tree rather than touching private `parser._actions` (keeps completion independent of stdlib internals and passes strict `ty`). Implement `complete(tree: CommandNode, argv: Sequence[str]) -> list[tuple[str, str]]` to walk completed words, tracking pending option values, `--` stops, `--flag=prefix`, flag completion (`option_strings` + normalized help), and positional `choices`.
 
 ### Wire Into `main()` & Fish
 

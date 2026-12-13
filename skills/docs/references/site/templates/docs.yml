@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 # Docs: https://zensical.org/docs/publish-your-site/#github-pages
 # Save as .github/workflows/docs.yml for standalone doc sites or repos without v* tag CD.
 # Requires Settings > Pages > Source: GitHub Actions. Pull requests build strictly but never deploy.
@@ -35,13 +36,13 @@ jobs:
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.3
+          version: 2026.12.6
           install_args: --locked
           # Install tools fresh on every deploy; the build itself never reads a CI cache.
           cache: false
       - name: Validate and build site
         run: |
-          mise run check:local
+          mise run check
           mise run build:docs
       - name: Upload Pages artifact
         if: ${{ github.event_name != 'pull_request' }}

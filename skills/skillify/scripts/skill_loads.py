@@ -11,7 +11,9 @@ Limits: path matching also counts repo edits reading `skills/<name>/...` inside 
 import argparse
 import json
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 from collections import Counter
@@ -140,11 +142,65 @@ def count(home: Path, catalog: set[str], *, since: float, audit: int) -> tuple[i
     return sessions, audits, rows
 
 
+def _repo_created_dates(git: str, parent_dir: Path, entries: list[tuple[str, Path]]) -> dict[str, str]:
+    try:
+        top = subprocess.run(
+            [git, "-C", str(parent_dir), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        if top.returncode != 0 or not top.stdout.strip():
+            return {}
+        repo_root = Path(top.stdout.strip()).resolve()
+        rel_to_name = {resolved.relative_to(repo_root).as_posix(): name for name, resolved in entries}
+        log = subprocess.run(
+            [git, "-C", str(repo_root), "log", "--diff-filter=A", "--name-only", "--format=%cs", "--", *rel_to_name],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):  # fmt: skip
+        return {}
+    if log.returncode != 0:
+        return {}
+    dates: dict[str, str] = {}
+    current_date = ""
+    for line in log.stdout.splitlines():
+        stripped = line.strip()
+        if len(stripped) == 10 and stripped[4:5] == "-" and stripped[7:8] == "-":
+            current_date = stripped
+        elif current_date and (name := rel_to_name.get(stripped)):
+            dates[name] = current_date
+    return dates
+
+
+def _git_created_dates(skills_dir: Path) -> dict[str, str]:
+    """Resolve earliest Git add dates for skills whose SKILL.md lives in a Git repo."""
+    git = shutil.which("git")
+    if git is None:
+        return {}
+    by_repo: dict[Path, list[tuple[str, Path]]] = {}
+    for skill_md in skills_dir.glob("*/SKILL.md"):
+        if not skill_md.is_file():
+            continue
+        try:
+            resolved = skill_md.resolve(strict=True)
+        except OSError:
+            continue
+        by_repo.setdefault(resolved.parent.parent, []).append((skill_md.parent.name, resolved))
+    dates: dict[str, str] = {}
+    for parent_dir, entries in by_repo.items():
+        dates.update(_repo_created_dates(git, parent_dir, entries))
+    return dates
+
+
 def _created_dates(skills_dir: Path, days: int) -> tuple[dict[str, str], set[str]]:
     """Return all `{skill_name: YYYY-MM-DD}` created dates and the subset created within `days` days."""
     today = datetime.now(tz=timezone.utc).date()
-    all_dates: dict[str, str] = {}
-    recent: set[str] = set()
+    all_dates: dict[str, str] = _git_created_dates(skills_dir)
     for skill_md in skills_dir.glob("*/SKILL.md"):
         if not skill_md.is_file():
             continue
@@ -158,15 +214,18 @@ def _created_dates(skills_dir: Path, days: int) -> tuple[dict[str, str], set[str
         match = _CREATED_RE.search(text[3:end] if end != -1 else text)
         if not match:
             continue
+        all_dates[skill_md.parent.name] = match.group(1)
+    recent: set[str] = set()
+    valid_dates: dict[str, str] = {}
+    for name, raw in all_dates.items():
         try:
-            created = date.fromisoformat(match.group(1))
+            created = date.fromisoformat(raw)
         except ValueError:
             continue
-        name = skill_md.parent.name
-        all_dates[name] = match.group(1)
+        valid_dates[name] = raw
         if (today - created).days <= days:
             recent.add(name)
-    return all_dates, recent
+    return valid_dates, recent
 
 
 def main() -> int:

@@ -13,50 +13,56 @@ Public repos inherit `CODE_OF_CONDUCT`, `CONTRIBUTING`, `SECURITY`, `PULL_REQUES
 
 | Tier                     | Typical repos                      | Local files & checks                                                                 | Opt-in layers                                                                |
 | :----------------------- | :--------------------------------- | :----------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`) | Omit `dprint`, `lefthook`, `CHANGELOG`, `SECURITY.md`, `docs/`, Allure HTML  |
-| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), security `dependabot`         | [Acceptance specs][acc], `CHANGELOG.md` + `cliff.toml`, showcase `README.md` |
-| **Complex / Team**       | Multi-capability OSS, client apps  | Standard + scoped local `SECURITY.md` (15 to 25L only for custom trust scope)        | Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql`, Allure 3 HTML     |
+| **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`) | Omit `dprint`, `lefthook`, `CHANGELOG`, `SECURITY.md`, `docs/`               |
+| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), hybrid `dependabot`           | [Acceptance tests][acc], `CHANGELOG.md` + `cliff.toml`, showcase `README.md` |
+| **Complex / Team**       | Multi-capability OSS, client apps  | Standard + scoped local `SECURITY.md` (15 to 25L only for custom trust scope)        | Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql`                    |
 
 Opt-in gates:
 
-- `.agents/skills/` on 2nd workflow (group `> 8` under a collection).
-- Rare `docs/decisions/` via [adr-rfc][adr] for irreversible choices.
-- `trivy` for containers/IaC/non-`uv` only.
-- Stack-native black-box acceptance specs on apps, CLIs, APIs, and agents ([Python acceptance specs][acc] with `allure-pytest` for extracted Markdown and opt-in Allure 3 HTML, or `tofu test`/Playwright/dbt elsewhere).
-- Local community templates only for active external contributors or client rules.
+- Add `.agents/skills/` on the 2nd workflow (group `> 8` under a collection).
+- Add rare `docs/decisions/` via [adr-rfc][adr] for irreversible choices.
+- Add `trivy` for containers, IaC, or non-`uv` ecosystems only.
+- Add stack-native black-box acceptance tests on apps, CLIs, APIs, and agents (Allure-annotated [Python acceptance tests][acc], or `tofu test`, Playwright, and dbt elsewhere).
+- Add local community templates only for active external contributors or client rules.
 
 ## Workflow
 
-1. **Decide basics**: slug, owner, visibility (private by default), tier (`Lean / Solo`, `Standard / Published`, `Complex / Team`), purpose, and path.
-1. **Compose stack & shared layer**: copy stack `mise.toml` (trimmed on `Lean / Solo`, full [repo-core.toml][rc] on `Standard+`), `.gitignore`, `.ignore`, and `AGENTS.md` (stack template or [project-setup][ps]). Pin tools via [mise][mise] and commit `mise.lock`:
+### 1. Decide basics and compose stack layers
+
+- Lock slug, owner, visibility (private by default), tier (`Lean / Solo`, `Standard / Published`, `Complex / Team`), purpose, and path.
+- Copy stack `mise.toml` (trimmed on `Lean / Solo`, full [repo-core.toml][rc] on `Standard+`), `.gitignore`, `.ignore`, and `AGENTS.md` (stack template or [project-setup][ps]), pinning tools via [mise][mise] and committing `mise.lock`.
+- For combined `Python + infra/ + docs/ + Dockerfile` repos, keep Python `mise.toml` as root with `ci` plus `security` (and `cd` when publishing), following [ci-cd][ci] for personal `fmind/.github` reusable pins vs standalone client templates.
 
 | Layer            | Guides & templates                                                                             | Pinned `mise.toml` tools                                  |
 | :--------------- | :--------------------------------------------------------------------------------------------- | :-------------------------------------------------------- |
-| **Python / ML**  | [python][py] (`foundation`, `script`, `argparse`, web/UI), [mlops][ml]                         | `python`, `uv` (Ruff/ty/pytest/deptry in `uv.lock`)       |
+| **Python / ML**  | [python][py] (`foundation`, `script`, `argparse`, web/UI), [mlops][ml]                         | `python`, `uv` (Ruff/ty/pytest in `uv.lock`)              |
 | **Agents / Web** | [agent-frameworks][af], [web-frontend][wf], [docs][docs] (`repository`, `site`, `adr-rfc`)     | Stack tools and `zensical` in `uv` dev deps (`docs/site`) |
 | **Cloud / IaC**  | [infra][infra] (`opentofu`, `docker`, `containerize`, `kubernetes`), [gcloud][gc]              | `opentofu`, `tflint`, `terraform-docs`, `trivy`           |
 | **CI & sec**     | [ci-cd][ci], [dependabot][dep], [jactionlint][ja], [code-security][cs], opt-in [SECURITY][sec] | Core tools (`shfmt`, `vale`, `git-cliff` as needed)       |
 
-- **Composition & Actions**: `Python + infra/ + docs/ + Dockerfile` keeps Python `mise.toml` as root. Keep workflows to `ci` + `security` (+ `cd` when publishing). On personal `fmind/*` repos, reuse `fmind/.github/actions/setup-mise@v2.0.0` (locked in `.github/workflows/actions.lock` via `gh-actions-lock`) and SHA-pinned `fmind/.github/.github/workflows/mise-security.yml@<sha> # v2.0.0`. On employer or client repos, copy standalone SHA-pinned templates from [ci-cd][ci].
+### 2. Validate locally
 
-1. **Validate locally**: run `mise run install && mise run all`. Qualify wheels and entry points for packages.
-1. **Publish when authorized**: commit (`chore: initial commit`, [commit messages][cm]), push via [repository][repo], and release `v0.1.0` ([release][rel]):
+- Run `mise run install && mise run all`, and qualify wheels and entry points for packages.
+- Confirm `README.md` and `AGENTS.md` match the chosen tier and zero placeholders remain.
 
-   ```bash
-   gh repo create <owner>/<slug> --private --source . --push
-   ```
+### 3. Publish when authorized
 
-1. **Done when**: `mise run all` passes, `README.md`/`AGENTS.md` match the tier, and zero placeholders remain.
+- Commit (`chore: initial commit`, [commit messages][cm]), push via [repository][repo], and release `v0.1.0` ([release][rel]).
+
+```bash
+gh repo create <owner>/<slug> --private --source . --push
+```
 
 ## Gotchas
 
-- **Keep composed `AGENTS.md`**: merge app rules into the stack template. Never overwrite it with `project-setup`'s generic template.
-- **Private repos**: `<owner>/.github` does not cover them. Omit dead `Security` URLs in `pyproject.toml` without a local `SECURITY.md`.
+- **Keep composed `AGENTS.md`**: Merge app rules into the stack template instead of overwriting with `project-setup`'s generic template.
+- **Private repos**: `<owner>/.github` does not cover private repos, so omit dead `Security` URLs in `pyproject.toml` without a local `SECURITY.md`.
 - **No real secrets**: `.env.example` lists variable names only.
 
 ## Documentation
 
-- [gh repo create manual](https://cli.github.com/manual/gh_repo_create) · [Agent Skills](https://agentskills.io)
+- [gh repo create manual](https://cli.github.com/manual/gh_repo_create)
+- [Agent Skills](https://agentskills.io)
 
 [acc]: ../../python/references/testing/references/acceptance.md
 [adr]: ../../docs/references/adr-rfc.md

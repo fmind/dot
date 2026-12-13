@@ -1,6 +1,6 @@
 # PyRIT Execution
 
-Baseline: [PyRIT 1.2.1](https://github.com/microsoft/PyRIT/tree/c7b5789d74433da9e66569f27ee569f8622a22f6) (Python 3.10–3.14). Check installed `.venv` source before adopting APIs from `latest` docs, and run CLI + Python code from the same locked `uv` project (a global CLI is not importable).
+Baseline: [PyRIT 1.2.1](https://github.com/microsoft/PyRIT/tree/c7b5789d74433da9e66569f27ee569f8622a22f6) (Python `>=3.11,<3.15`). Check installed `.venv` source before adopting APIs from `latest` docs, and run CLI + Python code from the same locked `uv` project (a global CLI is not importable).
 
 ## Prepare a project
 
@@ -56,6 +56,9 @@ Custom 1.2.x targets implement `_send_prompt_to_target_async` (keeping `send_pro
 
 ## CLI and campaign lifecycle
 
-`pyrit_scan` (1.2.1) is a REST client: `list-scenarios`, `list-targets`, and `run` require a running backend that can run initializers and persist state (only `--help` is offline). Pass explicit `--server-url` (require `https://` + authentication on any non-loopback host) and `--config-file`. Treat persisted PyRIT memory DBs as sensitive evidence (restrict file permissions `0600`, redact markers/traces, and purge per retention policy). `--max-dataset-size`, `--max-concurrency`, and `--max-retries` do not cap total spend or wall time, and `--request-timeout` bounds client wait only. On timeout/disconnect, check `scenario-history` and `scenario-results` before retrying, stop only assessment-owned backends, and pair LLM scorers with deterministic application action traces so untrusted target outputs cannot prompt-inject the scorer.
+- **REST client & backend**: `pyrit_scan` (1.2.1) requires a running backend for `list-scenarios`, `list-targets`, and `run` (only `--help` is offline). Pass explicit `--server-url` (`https://` + auth on any non-loopback host) and `--config-file`.
+- **Evidence hygiene**: treat persisted PyRIT memory DBs as sensitive evidence (`0600` permissions, redact markers/traces, and purge per retention policy).
+- **Bounds & retries**: `--max-dataset-size`, `--max-concurrency`, and `--max-retries` do not cap total spend or wall time (`--request-timeout` bounds client wait only). On disconnect, inspect `scenario-history` and `scenario-results` before retrying, and stop only assessment-owned backends.
+- **Scorer safety**: pair LLM scorers with deterministic application action traces so untrusted target outputs cannot prompt-inject the scorer.
 
 Sources: [installation](https://microsoft.github.io/PyRIT/latest/getting-started/readme/) · [CLI](https://github.com/microsoft/PyRIT/blob/c7b5789d74433da9e66569f27ee569f8622a22f6/pyrit/cli/pyrit_scan.py) · [initialization](https://github.com/microsoft/PyRIT/blob/c7b5789d74433da9e66569f27ee569f8622a22f6/pyrit/setup/initialization.py) · [target contract](https://github.com/microsoft/PyRIT/blob/c7b5789d74433da9e66569f27ee569f8622a22f6/pyrit/prompt_target/common/prompt_target.py).

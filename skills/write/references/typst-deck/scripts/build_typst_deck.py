@@ -83,7 +83,7 @@ def run_typst(args: list[str]) -> subprocess.CompletedProcess[str]:
         cmd, timeout = [mise, "exec", "--quiet", "typst", "--", "typst"], 180
     else:
         raise RuntimeError("Neither `typst` nor `mise` is on PATH; install typst before running.")
-    return subprocess.run(  # noqa: S603 - fixed CLI binary and validated local paths
+    return subprocess.run(
         [*cmd, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, check=False
     )
 

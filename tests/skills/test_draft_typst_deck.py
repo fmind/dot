@@ -664,8 +664,8 @@ def test_check_fails_closed_on_draft_mode_and_supports_client_palettes(
         assert "#174ea6" not in svgs[2]
 
     # pptx_builder keeps Fmind blue/Google Sans only for Fmind theme; client names stay neutral.
-    assert b"174EA6" in mod.pptx_builder._theme_xml("Fmind")  # noqa: SLF001
-    client_theme = mod.pptx_builder._theme_xml("ClientCorp")  # noqa: SLF001
+    assert b"174EA6" in mod.pptx_builder._theme_xml("Fmind")
+    client_theme = mod.pptx_builder._theme_xml("ClientCorp")
     assert b"174EA6" not in client_theme
     assert b"Google Sans" not in client_theme
     assert b"ClientCorp" in client_theme

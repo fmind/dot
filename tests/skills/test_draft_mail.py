@@ -490,7 +490,7 @@ def test_cli_gws_banner_error_payload_and_malformed_json(
         lambda cmd, **_kw: mod.subprocess.CompletedProcess(cmd, 1, pretty_err, "  \n"),
     )
     with pytest.raises(RuntimeError, match="Invalid recipient"):
-        mod._run_gws(["gmail", "users", "drafts", "create"], "drafts.create", cwd=tmp_path)  # noqa: SLF001
+        mod._run_gws(["gmail", "users", "drafts", "create"], "drafts.create", cwd=tmp_path)
 
     attempts = 0
 
@@ -502,7 +502,7 @@ def test_cli_gws_banner_error_payload_and_malformed_json(
         return mod.subprocess.CompletedProcess(cmd, 0, json.dumps(SAMPLE_SEND_AS), "")
 
     monkeypatch.setattr(mod.subprocess, "run", _flaky_send_as)
-    assert mod._run_gws(["gmail", "users", "settings", "sendAs", "get"], "sendAs.get", cwd=tmp_path) == SAMPLE_SEND_AS  # noqa: SLF001
+    assert mod._run_gws(["gmail", "users", "settings", "sendAs", "get"], "sendAs.get", cwd=tmp_path) == SAMPLE_SEND_AS
     assert attempts == 2
 
 

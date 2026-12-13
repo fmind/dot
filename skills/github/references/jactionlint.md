@@ -5,27 +5,23 @@ description: "Lint and audit GitHub Actions workflows and Dependabot with jactio
 
 # jactionlint
 
-Static linter and security auditor scanning `.github/workflows/*.{yml,yaml}`, composite actions (`.github/actions/**/action.{yml,yaml}`), `.github/dependabot.yml`, and `.github/jactionlint.yaml`, wired into `check:actions` by [ci-cd](ci-cd/GUIDE.md).
+Static linter and security auditor scanning `.github/workflows/*.{yml,yaml}`, composite actions (`.github/actions/**/action.{yml,yaml}`), `.github/dependabot.yml`, and `.github/jactionlint.yaml`, wired into `check` and `check:actions:online` by [ci-cd](ci-cd/GUIDE.md).
 
 ## Commands & Tasks
 
 ```bash
-jactionlint --profile pedantic              # offline gate (check:actions)
+jactionlint --strict-exit                       # offline gate in check (reads .github/jactionlint.yaml)
 jactionlint --format sarif > jactionlint.sarif
-jactionlint --online=strict --strict-exit   # scheduled audit: archived/impostor/vulnerable actions; fails on skips
-jactionlint update --min-age=0 --freeze --diff  # inspect available pinned SHA updates (--apply writes changes)
-jactionlint --fix                           # mechanical fixes; review diff cleanly
-gh-actions-lock --verify-local              # offline check that .github/workflows/actions.lock covers every uses:
-gh-actions-lock --verify                    # online provenance check for direct and transitive composite actions
+jactionlint --online=strict --strict-exit       # scheduled audit: archived/impostor/vulnerable actions, fails on skips
+jactionlint update --min-age=7 --freeze --diff  # inspect pinned SHA updates past the 7d cooldown (--apply writes)
+jactionlint --fix                               # mechanical fixes, review diff cleanly
 ```
 
 ```toml
-[tasks."check:actions"]
-description = "Validate GitHub Actions workflows and Dependabot config"
-run = "jactionlint --profile pedantic"
+# Inside [tasks.check] run = [..., "jactionlint --strict-exit", ...]
 
 [tasks."check:actions:online"]
-description = "Audit workflows online for impostor commits and vulnerable actions"
+description = "Audit GitHub Actions workflows online (weekly in security.yml)"
 run = "jactionlint --online=strict --strict-exit"
 ```
 
@@ -43,11 +39,15 @@ run = "jactionlint --online=strict --strict-exit"
 
 ## Gotchas
 
-- **Scope rule overrides narrowly**: copy [jactionlint.yaml](../templates/jactionlint.yaml) to `.github/jactionlint.yaml`, which sets `profile: pedantic` (so `check:actions:online` also enforces `unpinnable-action`) and `dependabot-missing-actions-update: off` for security-only Dependabot. The `action-release-cooldown` rule is opt-in and needs no override. Because disabling `dependabot-missing-actions-update` also silences missing `.github/actions/**` entries, verify `directories:` explicitly whenever composite actions exist. Use `ignores:` (`rule`, `file`, `reason`) or `# jactionlint ignore=RULE` for one-offs, and never disable `unpinned-uses` globally.
-- **`pull_request_target` default block**: GitHub blocks it by default on public repos (2026-12-02 rollout). Scope any exception to the single workflow file via [event policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution).
-- **Keep `--online` out of local/PR gates**: it calls the GitHub API and hits rate limits. Reserve it for manual audits or scheduled jobs, and set `GH_TOKEN` for `--online=strict` to avoid the 60 req/hr unauthenticated limit.
+- **Scope rule overrides narrowly**: Copy [jactionlint.yaml](../templates/jactionlint.yaml) to `.github/jactionlint.yaml` (`profile: pedantic` enforces `unpinnable-action` online, `dependabot-cooldown`, and `dependabot-missing-actions-update`).
+- **One-off suppressions**: `action-release-cooldown` is opt-in and needs no override. Use `ignores:` (`rule`, `file`, `reason`) or `# jactionlint ignore=RULE` for narrow exceptions, and never disable `unpinned-uses` globally.
+- **`pull_request_target` default block**: GitHub blocks it by default on public repos (2026-12-02 rollout), so scope any exception to the single workflow file via [event policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution).
+- **Keep `--online` out of local and PR gates**: It calls the GitHub API and hits rate limits, so reserve it for manual audits or scheduled jobs and set `GH_TOKEN` for `--online=strict` to avoid the 60 req/hr unauthenticated limit.
 
 ## Documentation
 
-- [jactionlint](https://jactionlint.jdx.dev) · [Rules](https://jactionlint.jdx.dev/rules) · [Config](https://jactionlint.jdx.dev/config) · [releases](https://github.com/jdx/jactionlint/releases) · [changelog](https://github.com/jdx/jactionlint/blob/main/CHANGELOG.md)
+- [jactionlint](https://jactionlint.jdx.dev)
+- [Rules](https://jactionlint.jdx.dev/rules)
+- [Config](https://jactionlint.jdx.dev/config)
+- [jactionlint releases](https://github.com/jdx/jactionlint/releases) ([changelog](https://github.com/jdx/jactionlint/blob/main/CHANGELOG.md))
 - Companion skills: [ci-cd](ci-cd/GUIDE.md), [dependabot](dependabot.md), [code-security](../../code-security/references/code-review/GUIDE.md).

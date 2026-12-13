@@ -47,7 +47,9 @@ def test_dependabot_covers_local_composite_actions() -> None:
 @pytest.mark.parametrize(
     "relative",
     [
-        "skills/github/references/ci-cd/templates/cd.yml",
+        "skills/github/references/ci-cd/templates/cd-pypi.yml",
+        "skills/github/references/ci-cd/templates/cd-container.yml",
+        "skills/github/references/ci-cd/templates/cd-pages.yml",
         "skills/gcloud/references/cloud-run/templates/deploy.yml",
     ],
 )
@@ -83,8 +85,8 @@ def test_release_templates_gate_publishers_on_the_tagged_revision(relative: str)
 
 
 def test_container_release_promotes_only_after_digest_verification() -> None:
-    path = ROOT / "skills/github/references/ci-cd/templates/cd.yml"
-    steps = yaml.safe_load(path.read_text())["jobs"]["deploy-python-container"]["steps"]
+    path = ROOT / "skills/github/references/ci-cd/templates/cd-container.yml"
+    steps = yaml.safe_load(path.read_text())["jobs"]["deploy-container"]["steps"]
     build = next(step for step in steps if step.get("uses", "").startswith("docker/build-push-action@"))
     assert build["with"]["tags"].endswith(":candidate-${{ github.sha }}")
     promotion = next(index for index, step in enumerate(steps) if step.get("name") == "Promote verified image")
@@ -97,8 +99,8 @@ def test_container_release_promotes_only_after_digest_verification() -> None:
 
 @pytest.mark.parametrize("release_tag", ["v1.2.3", "v1.2.3\nINJECTED=value", "v1/invalid", "-invalid"])
 def test_registry_promotion_preserves_digest_and_rejects_invalid_tags(tmp_path: Path, release_tag: str) -> None:
-    path = ROOT / "skills/github/references/ci-cd/templates/cd.yml"
-    steps = yaml.safe_load(path.read_text())["jobs"]["deploy-python-container"]["steps"]
+    path = ROOT / "skills/github/references/ci-cd/templates/cd-container.yml"
+    steps = yaml.safe_load(path.read_text())["jobs"]["deploy-container"]["steps"]
     promotion = next(step for step in steps if step.get("name") == "Promote verified image")
     executable = tmp_path / "docker"
     executable.write_text(
@@ -156,8 +158,8 @@ def test_registry_promotion_preserves_digest_and_rejects_invalid_tags(tmp_path: 
 )
 def test_every_platform_is_verified_before_index_promotion(tmp_path: Path, problem: str) -> None:
     """Run the shipped shell/Python steps against fake registry/signing boundaries."""
-    workflow = yaml.safe_load((ROOT / "skills/github/references/ci-cd/templates/cd.yml").read_text())
-    job = workflow["jobs"]["deploy-python-container"]
+    workflow = yaml.safe_load((ROOT / "skills/github/references/ci-cd/templates/cd-container.yml").read_text())
+    job = workflow["jobs"]["deploy-container"]
     amd64, arm64, index = ["sha256:" + character * 64 for character in "abc"]
     manifests = [
         {"platform": {"os": "linux", "architecture": arch}, "digest": digest}
@@ -224,6 +226,7 @@ if name == "cosign" and args[0] == "verify-attestation" and args[-1].endswith(os
     scripts.mkdir(parents=True)
     helper = ROOT / "skills/github/references/ci-cd/templates/image-platforms.py"
     (scripts / helper.name).write_bytes(helper.read_bytes())
+    result: subprocess.CompletedProcess[str] | None = None
     for step in steps[start:]:
         result = subprocess.run(
             ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
@@ -236,6 +239,7 @@ if name == "cosign" and args[0] == "verify-attestation" and args[-1].endswith(os
         )
         if result.returncode:
             break
+    assert result is not None
     assert (result.returncode == 0) is (problem == "none"), result.stderr
     calls = [json.loads(line) for line in (tmp_path / "calls.jsonl").read_text().splitlines()]
     promoted = [call for call in calls if call[:4] == ["docker", "buildx", "imagetools", "create"]]

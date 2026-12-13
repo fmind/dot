@@ -1,18 +1,11 @@
 ---
 name: infra
 description: "OpenTofu/Terraform modules, state/KMS/SOPS, Docker/Compose/Colima, distroless image builds/scans, and Kubernetes/Helm."
-license: MIT
-metadata:
-  kind: collection
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/infra
-  created: "2026-12-04"
-  updated: "2026-12-04"
 ---
 
 # Infrastructure, Containers & Kubernetes
 
-Provision cloud infrastructure with OpenTofu (`tofu`), encrypt state and YAML secrets with GCP KMS or SOPS, build/scan/sign non-root Python container images, and operate Docker, Compose, Colima, and Kubernetes clusters.
+Provision cloud infrastructure with OpenTofu (`tofu`), encrypt state and YAML secrets with GCP KMS or SOPS, build, scan, and sign non-root Python container images, and operate Docker, Compose, Colima, and Kubernetes clusters.
 
 ## Task guides
 
@@ -28,4 +21,4 @@ Provision cloud infrastructure with OpenTofu (`tofu`), encrypt state and YAML se
 
 ## Documentation
 
-- Companions: [gcloud](../gcloud/SKILL.md), [finops](../finops/SKILL.md), [code-security](../code-security/SKILL.md), [github/ci-cd](../github/references/ci-cd/GUIDE.md), [mise](../mise/SKILL.md).
+- Companion skills: [gcloud](../gcloud/SKILL.md), [finops](../finops/SKILL.md), [code-security](../code-security/SKILL.md), [github/ci-cd](../github/references/ci-cd/GUIDE.md), [mise](../mise/SKILL.md).

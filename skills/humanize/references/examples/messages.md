@@ -41,13 +41,13 @@ Réponse en fil :
 
 ## 2. Email (EN and FR, and executive alert)
 
-Executive alert (context + human name, color only on the first 2 topic leads in HTML, plain bold `Next update`, and zero mechanics or bottom technical table). Link the advisory cleanly instead:
+Executive alert (context + human name, color only on the first 2 topic leads in HTML, plain bold `Next update`, zero bottom technical table):
 
 > **Subject:** Approval needed: tonight 20:00 CET patch window
 >
 > Hi Alice and Marc,
 >
-> A publicized flaw ([Log4Shell](https://nvd.nist.gov/vuln/detail/CVE-2021-44228)) puts three systems (portal, billing, gateway) at risk. **We see no signs of breach**, and edge rules have blocked attacks since 10:15 CET.
+> A publicized flaw ([Log4Shell](https://nvd.nist.gov/vuln/detail/cve-2021-44228)) puts three systems (portal, billing, gateway) at risk. **We see no signs of breach**, and edge rules have blocked attacks since 10:15 CET.
 >
 > **Customer impact today:** None. Edge WAF is live and 72-hour logs are clean.
 >
@@ -57,21 +57,7 @@ Executive alert (context + human name, color only on the first 2 topic leads in 
 >
 > Best, Médéric
 
-Customer follow-up EN (warm opener, colored leads, separate offer, no `<hr>` table):
-
-> **Subject:** Pending final invoice INV-2026-042 (€8,400)
->
-> Hi Claire, thanks again for last month's AI review. Invoice INV-2026-042 is still open, and I wanted to check in case it stalled.
->
-> **Payment status:** **€8,400** was due Nov 14 (14 days past due).
->
-> **Action needed by Dec 4:** Please settle the invoice or share the transfer date.
->
-> Let me know if finance needs the PDF resent.
->
-> Best, Médéric
-
-Customer follow-up FR (`vous`, polite neutral warmth, concrete subjects, colored leads, no table):
+Customer follow-up FR (`vous`, polite neutral warmth, concrete nouns, colored leads, no `<hr>` table; mirror the same 4-part structure in English with `Hi Claire, thanks again...` and `Best,`):
 
 <!-- typos:off -->
 

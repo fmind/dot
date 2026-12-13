@@ -81,9 +81,28 @@ def test_negative_cache_savings_when_hit_ratio_below_breakeven(tmp_path: Path) -
 def test_help_and_invalid_inputs_fail_closed() -> None:
     assert _run("--help").returncode == 0
     assert _run("-", "--months", "0", stdin="{}").returncode == 2
-    bad = _run("-", stdin='{"llm_workloads": [{"name": "x", "cache_hit_ratio": "1.5"}]}')
+    bad = _run(
+        "-",
+        stdin=(
+            '{"llm_workloads": [{"name": "x", "base_input_tokens": 1000, "input_per_1m": "1", '
+            '"output_per_1m": "2", "requests_per_month": 10, "cache_hit_ratio": "1.5"}]}'
+        ),
+    )
     assert bad.returncode == 1
     assert "cache_hit_ratio" in bad.stderr
+    missing_req = _run("-", "--json", stdin='{"llm_workloads": [{"name": "missing"}]}')
+    assert missing_req.returncode == 1
+    assert "base_input_tokens" in json.loads(missing_req.stderr)["error"]
+    typo_key = _run(
+        "-",
+        "--json",
+        stdin='{"llm_workloads": [{"name": "typo", "input_price_per_1m": "3.00", "requests": 100}]}',
+    )
+    assert typo_key.returncode == 1
+    assert "unknown key(s)" in json.loads(typo_key.stderr)["error"]
+    bad_root = _run("-", stdin='{"extra": 1}')
+    assert bad_root.returncode == 1
+    assert "unknown key(s)" in bad_root.stderr
     bad_name = _run("-", stdin='{"cloud_items": [{"name": null, "unit_price": 1, "units": 1}]}')
     assert bad_name.returncode == 1
     assert "non-empty string" in bad_name.stderr

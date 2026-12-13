@@ -11,8 +11,9 @@ Default to stdlib `argparse` (`0` deps, `~40 ms` startup). Reach for an external
 
 ## Gotchas When Using External Frameworks
 
-- **Click**: compose groups with `@click.group()` and `CliRunner()` in tests (`mix_stderr=False` is removed in Click 8.2+, so capture stdout/stderr cleanly via `result.output` / `result.stderr`).
-- **Typer (`0.29+`)**: dropped Click and now requires `pydantic` + `rich`. Always add `@app.callback()` (keeps subcommand structure consistent) and pass `rich_markup_mode=None, pretty_exceptions_enable=False` so Rich panels never corrupt piped or `NO_COLOR` streams.
-- **Cyclopts (existing repos)**: `App(help_format="plaintext")` does **not** disable Rich box panels (`╭─ Error ─`). For clean agent/piped streams, configure `App(help_format="plaintext", help_formatter="plain", version=..., print_error=False, exit_on_error=False)`, catch `CycloptsError` to emit plain stderr + `SystemExit(2)`, add `@app.default` raising `SystemExit(2)` for bare groups (default exits `0`), and pass `Parameter(negative="")` on boolean flags like `--no-color` (avoids `--no-no-color`). Test via `app(["subcmd", "--flag"], result_action="return_value")`.
+- **Click**: compose groups with `@click.group()` and `CliRunner()` in tests (`mix_stderr=False` is removed in Click 8.2+; read separate streams via `result.stdout` and `result.stderr`, since `result.output` mixes both).
+- **Typer (`0.29+`)**: dropped Click and requires `pydantic` + `rich`. Add `@app.callback()` and pass `rich_markup_mode=None, pretty_exceptions_enable=False` so Rich panels never corrupt piped or `NO_COLOR` streams.
+- **Cyclopts (existing repos)**: `help_format="plaintext"` alone still draws Rich error boxes. Use `App(help_format="plaintext", help_formatter="plain", version=..., print_error=False, exit_on_error=False)` and catch `CycloptsError` to emit plain stderr + `SystemExit(2)`.
+- **Cyclopts groups & flags**: add `@app.default` raising `SystemExit(2)` for bare groups (default exits `0`), pass `Parameter(negative="")` on flags like `--no-color`, and test with `app(["subcmd", "--flag"], result_action="return_value")`.
 
 Docs: [Click](https://click.palletsprojects.com/) · [Typer](https://typer.tiangolo.com/) · [Cyclopts](https://cyclopts.readthedocs.io/en/stable/).

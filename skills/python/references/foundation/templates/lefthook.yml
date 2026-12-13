@@ -1,34 +1,26 @@
 # yaml-language-server: $schema=https://json.schemastore.org/lefthook.json
 # Docs: https://lefthook.dev/configuration/
 
-glob_matcher: doublestar
 output: [summary, failure, execution_out]
-# Keep commits fast on staged files; run full checks (including network audit) and tests on push.
 pre-commit:
   jobs:
-    - name: format docs and config
-      glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
-      run: mise run format:dprint -- {staged_files}
+    - name: format docs and configs
+      glob: "*.{json,jsonc,md,toml,yaml,yml}"
+      run: dprint fmt --allow-no-files -- {staged_files}
+      stage_fixed: true
+    - name: sort Python imports
+      glob: "*.py"
+      run: uv run --locked ruff check --select=I --fix-only -- {staged_files}
       stage_fixed: true
     - name: format Python
-      glob: "**/*.py"
-      run: mise run format:python -- {staged_files}
+      glob: "*.py"
+      run: uv run --locked ruff format -- {staged_files}
       stage_fixed: true
-    - name: safety checks
-      group:
-        parallel: true
-        jobs:
-          - name: check leaks (staged)
-            run: mise run check:leaks:staged
-          - name: check Python lint
-            glob: "{**/*.py,pyproject.toml}"
-            run: mise run check:lint
-          - name: check Python types
-            glob: "{**/*.py,pyproject.toml}"
-            run: mise run check:types
+    - name: check leaks (staged)
+      run: betterleaks git --staged --redact=100 --verbose --no-banner
 pre-push:
   jobs:
-    - name: check
+    - name: run check
       run: mise run check
-    - name: test
+    - name: run test
       run: mise run test

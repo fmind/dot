@@ -31,11 +31,13 @@ Keep 4-space indentation inside admonition, tab, and annotation bodies ([primiti
 
 ## Courses & Workshops (Opt-In)
 
-- **Role-split & cadence**: separate a zero-terminal Visual Path from the Engineer Path, offer a skippable Lesson 0, and give core lessons a diagram, clickable scenario quizzes (`- [ ]` + collapsible `??? question`), and a concrete share-back takeaway. Push deep reference to a Cheat Sheet and verify every referenced path against the live starter repo.
+- **Role-split & cadence**: separate a zero-terminal Visual Path from the Engineer Path, offer a skippable Lesson 0, and give core lessons a diagram, clickable scenario quizzes (`- [ ]` + collapsible `??? question`), and a concrete share-back takeaway.
+  - Push deep reference to a Cheat Sheet and verify every referenced path against the live starter repo.
 
 ## Content Practices
 
-- **Copyable commands & verified links**: put copyable commands in `bash`/`sh` fences without `$ ` prompts, place expected output in a separate `text` block (matching `README.md`), include tested code via `--8<--`, check internal links with `zensical build --clean --strict`, and check external URLs with `lychee --no-progress --include-fragments=full docs/`.
+- **Copyable commands**: put copyable commands in `bash`/`sh` fences without `$ ` prompts, place expected output in a separate `text` block (matching `README.md`), and include tested code via `--8<--`.
+- **Verified links**: check internal links with `zensical build --clean --strict` and external URLs with `lychee --no-progress --include-fragments=full docs/`.
 - **No untrusted build execution**: test examples in separate bounded tasks. Enable `markdown-exec` only on trusted repos.
 - **API docs via Zensical**: uncomment `mkdocstrings` + `api-autonav` in [zensical.toml](../templates/zensical.toml), never `pdoc`.
 - **Curate `llms.txt` when noisy**: narrow `sections` if archives bloat it, noting unlisted pages lose Copy as Markdown.

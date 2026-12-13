@@ -10,8 +10,13 @@ Where managed hosts load the persona, global skills (`~/.agents/skills`), and wo
 
 ## Reading the output
 
-- **Antigravity native & symlinked global skills**: `agy 1.5.16+` natively discovers user-global `~/.agents/skills` alongside the managed `~/.gemini/config/skills` symlink (`~/.gemini` wins on name collisions). CLI also loads `~/.gemini/antigravity-cli/skills/` and `~/.gemini/skills/`, which override workspace/personal skills and ignore manifest `exclude`.
-- **Antigravity workspace scans & manifests**: scans one level deep from CWD (plus `--add-dir`) up to repo root, never downward into subfolders. `skills.json`, `rules.json`, `agents.json`, and `plugins.json` register nested or shared paths via `entries`, `inherits`, and `exclude` (`path` never expands `~`, and `include_only`/`exclude` take exact names/paths without wildcards), while `.gemini/config.json` `personal_customization_dir` supports per-user repo folders. Rules are cumulative, plugin skills namespace `<plugin>:<skill>`, and `SKILL.md` without `name` defaults to its folder.
+- **Antigravity global skills**:
+  - `agy 1.5.16+` natively discovers user-global `~/.agents/skills` alongside the managed `~/.gemini/config/skills` symlink (`~/.gemini` wins on name collisions).
+  - CLI also loads `~/.gemini/antigravity-cli/skills/` and `~/.gemini/skills/`, which override workspace/personal skills and ignore manifest `exclude`.
+- **Antigravity workspace scans**: scans one level deep from CWD (plus `--add-dir`) up to repo root, never downward into subfolders. Rules are cumulative, plugin skills namespace `<plugin>:<skill>`, and `SKILL.md` without `name` defaults to its folder.
+- **Antigravity manifests**:
+  - `skills.json`, `rules.json`, `agents.json`, `plugins.json`, and `workflows.json` register paths via `entries`, `inherits`, and `exclude`, and `.gemini/config.json` `personal_customization_dir` supports per-user repo folders.
+  - `agy 1.5.30+` expands leading `~/`; entries without `/` match exact names, while `/` entries match suffixes unless anchored with leading `/`.
 - **`gh skill list`** (preview, supporting `--agent`, `--scope`, and `--json`) scans host directories on disk without proving runtime loading.
 - **External/client repos**: preserve existing third-party host layouts. `AGENTS.md` + `.agents/skills` stay primary, and cloud workers see only project or image-installed packages, not local `~` files.
 - **Listings prove discovery only**: captured model inputs prove prompt inclusion, and instrumented test cases prove behavioral compliance.

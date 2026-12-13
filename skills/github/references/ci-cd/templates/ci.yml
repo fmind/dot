@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 # Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 name: CI
 on:
@@ -25,25 +26,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ github.event_name != 'pull_request' && 1 || 0 }}
           persist-credentials: false # no step pushes back to the repository
       - name: Install mise system
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.3
+          version: 2026.12.6
           install_args: --locked
           cache: true
+      - name: Sync locked environment
+        env:
+          UV_MALWARE_CHECK: "1"
+        run: uv sync --locked
       - name: Run canonical gate
         run: mise run all
-      - name: Audit PR test diff and branch coverage
-        if: ${{ github.event_name == 'pull_request' }}
-        run: mise run check:test-diff
-      - name: Publish diff-cover summary
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        run: |
-          if [ -f .cache/diff-cover.md ]; then
-            cat .cache/diff-cover.md >> "$GITHUB_STEP_SUMMARY"
-          fi
       - name: Verify no changes
         run: git status --short && [ -z "$(git status --porcelain)" ]

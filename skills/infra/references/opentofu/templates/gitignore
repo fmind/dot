@@ -1,12 +1,5 @@
 # Docs: https://git-scm.com/docs/gitignore
 
-# Local agent scratch and host state; shared skills stay versioned.
-.agents/prompts/
-.agents/tmp/
-.claude/
-.gemini/
-.pi/
-
 # Environment overrides and secrets; commit examples only.
 .env*
 !.env.example

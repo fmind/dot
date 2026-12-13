@@ -4,25 +4,19 @@
 
 # repo-core:settings:start
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.12.3"
+min_version = "2026.12.6"
 
 [settings]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 # 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
+task.quiet = true
+task.run_auto_install = false
 
 # Uncomment after running `mise lock` to enforce locked installs locally and in CI.
 # [tool_config]
 # locked = true
-
-[settings.task]
-run_auto_install = false
-# Preserve child output; MISE_TASK_QUIET=false restores execution messages.
-quiet = true
-
-[task_config]
-dir = "{{config_root}}"
 # repo-core:settings:end
 
 [env]
@@ -47,7 +41,7 @@ trivy = "latest"
 [tasks.all]
 alias = "a"
 description = "Run the full gate (check, test, build)"
-run = ["mise run check", "mise run test", "mise run build"]
+run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
 [tasks.build]
 alias = "b"
@@ -66,69 +60,39 @@ run = ["terraform-docs .", "dprint fmt README.md"]
 
 [tasks.check]
 alias = "c"
-description = "Run all static checks in parallel"
-depends = ["check:local", "check:network"]
-
-[tasks."check:local"]
-description = "Run the static checks that need no network"
-depends = [
-  "check:actions",
-  "check:format",
-  "check:leaks",
-  "check:lint",
-  "check:tasks",
-  "check:validate",
+description = "Run all offline static checks"
+output = "summary"
+run = [
+  "tofu fmt -check -recursive",
+  "tofu validate",
+  'tflint --config="{{config_root}}/.tflint.hcl" --recursive',
+  "mise lock --check",
+  "dprint check",
+  "jactionlint --strict-exit",
+  "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner",
 ]
 
 [tasks."check:network"]
-description = "Run the checks that download policy data (pre-push and security.yml)"
-depends = ["check:scan"]
-
-[tasks."check:format"]
-alias = "cf"
-description = "Check HCL and config formatting (tofu fmt + dprint)"
-run = ["tofu fmt -check -recursive", "dprint check"]
-
-[tasks."check:lint"]
-alias = "cl"
-description = "Lint HCL with provider-aware rules (tflint)"
-run = 'tflint --config="{{config_root}}/.tflint.hcl" --recursive'
-
-[tasks."check:scan"]
-alias = "cn"
-description = "Scan IaC, dependencies, and licenses (trivy)"
+description = "Scan IaC, dependencies, and licenses with Trivy (weekly in security.yml)"
+hide = true
 run = "trivy --config trivy.yaml fs --tf-vars terraform.example.tfvars ."
-
-[tasks."check:validate"]
-description = "Validate configuration syntax and internal consistency"
-run = "tofu validate"
 
 [tasks.format]
 alias = "f"
 description = "Format HCL and configuration files"
-depends = ["format:tofu", "format:dprint"]
-
-# Split from format:dprint because tofu and dprint format different file types.
-[tasks."format:tofu"]
-description = "Format HCL sources (tofu fmt)"
-run = "tofu fmt -recursive"
+run = [
+  "tofu fmt -recursive",
+  "dprint fmt --allow-no-files",
+]
 
 [tasks.install]
 alias = "i"
 description = "Install providers, lint rulesets, and git hooks"
-depends = ["install:hooks", "install:init", "install:lint"]
-
-[tasks."install:hooks"]
-description = "Install Git hooks using Lefthook"
-run = "lefthook install"
-
-[tasks."install:init"]
-description = "Download providers and initialize the backend (tofu init)"
-run = "tofu init"
-
-[tasks."install:lint"]
-description = "Install tflint plugin rulesets pinned in .tflint.hcl"
-run = 'tflint --config="{{config_root}}/.tflint.hcl" --init'
+run = [
+  "tofu init",
+  'tflint --config="{{config_root}}/.tflint.hcl" --init',
+  "lefthook install",
+]
 
 [tasks.test]
 alias = "t"
@@ -136,36 +100,13 @@ description = "Run native OpenTofu tests (tests/*.tftest.hcl)"
 run = "tofu test"
 
 # repo-core:tasks:start
-[tasks."check:actions"]
-alias = "ca"
-description = "Lint GitHub Actions workflows and shell snippets offline (jactionlint + shellcheck)"
-run = "jactionlint --profile pedantic"
-
 [tasks."check:actions:online"]
-description = "Audit GitHub Actions workflows with online checks"
+description = "Audit GitHub Actions workflows online (weekly in security.yml)"
+hide = true
 run = "jactionlint --online=strict --strict-exit"
 
-[tasks."check:leaks"]
-alias = "cs"
-description = "Scan working-tree files, including untracked files, for leaked secrets"
-# betterleaks 1.10+ loads .betterleaks.toml only when named explicitly.
-run = "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:leaks:staged"]
-description = "Scan staged Git changes for leaked secrets"
-run = "betterleaks git --staged --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
 [tasks."check:leaks:full"]
-description = "Scan the complete Git history (weekly in security.yml; needs a full clone)"
-run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:tasks"]
-description = "Validate repository task, lockfile, and Git hook definitions"
-env = { MISE_LOCKED_SCOPES = "project" }
-run = ["mise tasks validate", "mise lock --check", "lefthook validate"]
-
-[tasks."format:dprint"]
-description = "Format JSON, Markdown, TOML, YAML with dprint"
-# Lefthook appends {staged_files}; the flag keeps an empty list from exiting 14.
-run = "dprint fmt --allow-no-files"
+description = "Scan the complete Git history for leaked secrets (weekly in security.yml)"
+hide = true
+run = "betterleaks git --redact=100 --verbose --no-banner"
 # repo-core:tasks:end

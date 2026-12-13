@@ -1,21 +1,13 @@
-# Docs: https://allurereport.org/docs/v3/
-# Pure YAML + CEL Allure 3 config for opt-in HTML acceptance reports (zero JS/TS deps).
-name: Acceptance Report
-output: .cache/allure-report
+# Commit at the repo root alongside project-pinned `node` and `"npm:allure"` in `mise.toml`.
+name: Acceptance Spec
+output: ./spec
+historyPath: .cache/history.jsonl # persist via CI cache on main for transition badges and trends
+historyLimit: 20
 hideLabels: ["host", "thread", "framework", "language", "package"]
-plugins:
-  awesome:
-    options:
-      singleFile: true
-      groupBy: ["feature", "story"]
+# globalAttachments: ["docs/architecture-overview.md"] # opt-in report-level context files
 categories:
   rules:
-    - name: SLA Budget Breaches
-      matchers:
-        statuses: ["failed"]
-        labels:
-          tag: "sla"
-    - name: Acceptance Regressions
+    - name: Behavior Regressions
       matchers:
         statuses: ["failed"]
     - name: Harness / Setup Errors
@@ -23,14 +15,13 @@ categories:
         statuses: ["broken"]
 qualityGate:
   rules:
-    - id: implemented-specs
-      maxFailures: 0
+    - maxFailures: 0
       minTestsCount: 1
-      filter: >-
-        ${{ !test.labels.exists(l, l.name == 'tag' && l.value == 'wip') }}
-    # Opt in when @sla scenarios enforce wall-clock duration budgets (milliseconds):
-    # - id: sla-budgets
-    #   maxFailures: 0
-    #   maxDuration: 5000
-    #   filter: >-
-    #     ${{ test.labels.exists(l, l.name == 'tag' && l.value == 'sla') }}
+plugins:
+  awesome:
+    options:
+      singleFile: true
+      groupBy: ["epic", "feature", "story"]
+      layout: split
+      stepTreeExpansion: expanded
+      defaultSortBy: name,asc

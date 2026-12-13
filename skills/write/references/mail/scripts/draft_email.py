@@ -557,13 +557,13 @@ def _summarize_gws_error(stderr: str, stdout: str, returncode: int) -> tuple[str
 def _run_gws(args: list[str], context: str, *, cwd: Path) -> dict[str, Any]:
     gws_bin = shutil.which("gws")
     if not gws_bin:
-        raise RuntimeError("`gws` not found on PATH; install @googleworkspace/cli and run `dot login workspace`.")
+        raise RuntimeError("`gws` not found on PATH; install github:googleworkspace/cli and run `dot login workspace`.")
     cmd = [gws_bin, *args, *([] if "--format" in args else ["--format", "json"])]
     retry_transient = context != "drafts.create"
     last_msg = ""
     for attempt in range(2 if retry_transient else 1):
         try:
-            proc = subprocess.run(  # noqa: S603 - fixed gws binary and validated arguments
+            proc = subprocess.run(
                 cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=60
             )
         except subprocess.TimeoutExpired as exc:

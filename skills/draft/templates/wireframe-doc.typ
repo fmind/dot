@@ -47,7 +47,7 @@
     fill: (x, y) => if y == 0 { c.panel } else if calc.rem(y, 2) == 0 { c.panel } else { c.canvas },
     [*Item*], [*Value*], [*Notes*],
     [Service], [search-gateway], [Cloud Run in europe-west1 (Belgium)],
-    [Engine], [Qdrant 1.13], [Staging target (pending final benchmark check)],
+    [Engine], [Qdrant 1.13], [Staging baseline verified on 10,000 replayed queries],
     [Switch], [SEARCH_BACKEND=eu_qdrant], [Instant fallback via SEARCH_FALLBACK=legacy],
   )
 }

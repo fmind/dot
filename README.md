@@ -20,7 +20,7 @@ Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [
 - **Editor:** Neovim (LazyVim), unified across tools with [fmind/theme](https://github.com/fmind/theme).
 - **Agents:** Antigravity (`agy`, primary), Copilot (`copilot`), and Pi (`pi`) share one persona, [skill catalog](skills/), and read-only reviewer suite.
 - **Development:** Python 3.15 with uv, Ruff, and ty plus cloud/service CLIs. Projects pin their own stack tools.
-- **Automation:** `dot` audits repo alignment, checks workstation health, manages multi-repo workspaces, handles provider logins and workspace trust, and enforces agent context budgets. `with-secret` scopes per-command keys.
+- **Automation:** `dot` checks workstation health, manages multi-repo workspaces, handles provider logins and workspace trust, syncs host-shared configs, scans for privacy leaks, and enforces agent context budgets. `with-secret` scopes per-command keys.
 
 ## Prerequisites
 
@@ -42,7 +42,7 @@ sudo apt install -y git curl libatomic1 build-essential gnome-keyring xclip wl-c
 xcode-select --install
 ```
 
-The installer requires mise 2026.12.3 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional. On macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`). On Linux, install Docker Engine from your distribution.
+The installer requires mise 2026.12.6 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional. On macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`). On Linux, install Docker Engine from your distribution.
 
 ## Installation
 
@@ -75,7 +75,6 @@ Ghostty and Zellij launch Fish without changing your login shell. Fish attaches 
 
 ```bash
 dot --help                # List commands
-dot audit .               # Audit repo agent-layer duplicates, workflow sprawl, and governance drift
 dot doctor                # Check workstation health
 dot doctor --headroom     # Check disk and memory before large jobs
 dot context --check       # Check global and project context budgets
@@ -96,7 +95,7 @@ See the [Dot CLI guide](skills/dot-cli/SKILL.md) for all commands and recovery w
 
 Keyboard ergonomics:
 
-- **Fish abbreviations & helpers:** `a` Antigravity (`agy`), `g` git (`gl` lazygit), `m` mise (`mr` `mise run`), `v` Neovim, `y` yazi, `h` `dot`, plus `ws` (fuzzy session/directory switcher), `gwt` (worktree + trust + Zellij session), and `avpick` (AgentsView session picker). See the full list in [aliases.fish](dot_config/fish/conf.d/aliases.fish).
+- **Fish abbreviations & helpers:** `a` Antigravity (`agy`), `g` git (`gl` lazygit), `m` mise (`mr` `mise run`), `v` Neovim, `y` yazi, `h` `dot`, plus `ws` (fuzzy session/directory switcher) and `gwt` (worktree + trust + Zellij session). See the full list in [aliases.fish](dot_config/fish/conf.d/aliases.fish).
 - **Zellij:** `Alt a` `agy`, `Alt g` lazygit (`E` Neovim dir-diff), `Alt y` yazi, `Alt /` sessions, `Alt n` new pane, and `Ctrl o` then `d` detach (full keymap in [config.kdl](dot_config/zellij/config.kdl)).
 - **Neovim:** `<leader>gm` merge-base diff, `Tab` accept completion, and `Enter` newline (see [nvim](dot_config/nvim/lua/config/)).
 
@@ -139,9 +138,9 @@ Setup links [`skills/`](skills/) into `~/.agents/skills/` beside standalone inst
 
 Common slash commands (`agy -c` resumes a session, and `/compact` shrinks active context):
 
-- **Deliverables:** [`/calibrate`](skills/calibrate/SKILL.md) (voice, layout, and tone calibration), [`/design`](skills/design/SKILL.md) (editable 16:9 UI mockups in Google Slides instead of Figma), [`/draft`](skills/draft/SKILL.md) (near-final DRAFT-stamped drafts for big docs and decks), [`/write`](skills/write/SKILL.md) (Google Docs, Sheets, Slides, Gmail drafts, and Typst PDF/PPTX decks), [`/humanize`](skills/humanize/SKILL.md) (simplicity rules, golden examples, and rewrites), and [`/clipboard`](skills/clipboard/SKILL.md) (copy last output)
+- **Deliverables:** [`/calibrate`](skills/calibrate/SKILL.md) (voice, layout, and tone calibration), [`/draft`](skills/draft/SKILL.md) (near-final DRAFT-stamped drafts for big docs and decks), [`/write`](skills/write/SKILL.md) (Google Docs, Sheets, Slides and UI mockups, Gmail drafts, Typst decks, and offline HTML), [`/humanize`](skills/humanize/SKILL.md) (simplicity rules, golden examples, and rewrites), and [`/clipboard`](skills/clipboard/SKILL.md) (copy last output)
 - **Review & trimming:** [`/full-review`](skills/full-review/SKILL.md) (repo/PR audit, smoke tests, HTTP probing) and [`/subagent`](skills/subagent/SKILL.md) (adversarial reviewers)
-- **Workflows & status:** [`/skillify`](skills/skillify/SKILL.md) (lesson capture, skill authoring, and token trimming) and [`/fmind`](skills/fmind/SKILL.md) (portfolio and daily news)
+- **Workflows & knowledge:** [`/skillify`](skills/skillify/SKILL.md) (lesson capture, skill authoring, and token trimming) and [`/bf`](skills/bf/SKILL.md) (Brain Framework notes, loops, and public `fmind.dev` queries)
 
 ## Credentials
 

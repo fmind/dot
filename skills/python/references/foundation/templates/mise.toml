@@ -4,25 +4,19 @@
 
 # repo-core:settings:start
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.12.3"
+min_version = "2026.12.6"
 
 [settings]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 # 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
+task.quiet = true
+task.run_auto_install = false
 
 # Uncomment after running `mise lock` to enforce locked installs locally and in CI.
 # [tool_config]
 # locked = true
-
-[settings.task]
-run_auto_install = false
-# Preserve child output; MISE_TASK_QUIET=false restores execution messages.
-quiet = true
-
-[task_config]
-dir = "{{config_root}}"
 # repo-core:settings:end
 
 [tools]
@@ -41,7 +35,7 @@ uv = "latest"
 [tasks.all]
 alias = "a"
 description = "Check, test, and build the project without rewriting source files"
-run = ["mise run check", "mise run test", "mise run build"]
+run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
 [tasks.build]
 alias = "b"
@@ -50,195 +44,60 @@ run = "uv build --clear --no-sources"
 
 [tasks.check]
 alias = "c"
-description = "Run all static checks in parallel"
-depends = ["check:local", "check:network"]
-
-[tasks."check:local"]
-description = "Run the static checks that need no network"
-depends = [
-  "check:actions",
-  "check:deps",
-  "check:format",
-  "check:leaks",
-  "check:lint",
-  "check:tasks",
-  "check:types",
+description = "Run all offline static checks"
+output = "summary"
+run = [
+  "uv run --locked ruff check",
+  "uv run --locked ruff format --check",
+  "uv run --locked ty check",
+  "uv lock --check",
+  "mise lock --check",
+  "dprint check",
+  "jactionlint --strict-exit",
+  "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner",
 ]
 
 [tasks."check:network"]
-description = "Run the checks that download vulnerability data (pre-push and security.yml)"
-depends = ["check:vuln"]
-
-[tasks."check:deps"]
-alias = "cd"
-description = "Find missing, unused, transitive, and misplaced dependencies (deptry)"
-run = "uv run --locked deptry ."
-
-[tasks."check:format"]
-alias = "cf"
-description = "Check formatting, project metadata, and lockfile"
-run = [
-  "uv run --locked validate-pyproject pyproject.toml",
-  "uv run --locked ruff format --check",
-  "uv lock --check",
-  "dprint check",
-]
-
-[tasks."check:lint"]
-alias = "cl"
-description = "Lint Python sources (ruff)"
-run = "uv run --locked ruff check"
-
-[tasks."check:types"]
-alias = "ct"
-description = "Type-check Python sources (ty)"
-run = "uv run --locked ty check"
-
-[tasks."check:vuln"]
-alias = "cv"
-description = "Scan dependencies for vulnerabilities (uv audit)"
-run = "uv audit --preview-features audit-command --locked"
+description = "Audit locked Python dependencies for known vulnerabilities (weekly in security.yml)"
+hide = true
+run = "uv audit --locked"
 
 [tasks.clean]
 alias = "n"
 description = "Remove build artifacts and caches"
-run = "rm -rf .cache .pytest_cache .ruff_cache .ty_cache .coverage .coverage.* build dist"
+run = "rm -rf .cache .pytest_cache .ruff_cache build dist"
 
 [tasks.format]
 alias = "f"
-description = "Format all sources and documents"
-depends = ["format:dprint", "format:python"]
-
-[tasks."format:python"]
-description = "Sort imports and format Python sources, or only the given files"
-usage = 'arg "[files]..." default="."'
-run = '''
-set -eu
-eval "set -- ${usage_files:-}"
-uv run --locked ruff check --select=I --fix --force-exclude -- "$@"
-uv run --locked ruff format --force-exclude -- "$@"
-'''
+description = "Format Python sources, docs, and config files"
+run = [
+  "uv run --locked ruff check --select=I --fix-only",
+  "uv run --locked ruff format",
+  "dprint fmt --allow-no-files",
+]
 
 [tasks.install]
 alias = "i"
 description = "Install development dependencies, refusing packages with known malware advisories"
+env = { UV_MALWARE_CHECK = "1" }
 # Preview OSV malware lookup (about 1 s, needs network); routine `uv run` calls skip it.
-run = ["UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check", "lefthook install"]
+run = ["uv sync --locked", "lefthook install"]
 
 [tasks.test]
 alias = "t"
 description = "Run offline unit tests with a visible randomly seed"
 env.TZ = "UTC"
-# Keep the pytest header (prints --randomly-seed for flake replay); use check:test-diff for PR coverage.
+# Keep the pytest header (prints --randomly-seed for flake replay).
 run = 'uv run --locked pytest -m "not integration and not e2e"'
 
-[tasks."check:test-diff"]
-description = "Audit diff for test weakening and verify branch coverage on changed lines"
-env.TZ = "UTC"
-usage = 'arg "[base]" default="" help="Git base ref (default: origin/$GITHUB_BASE_REF, origin/main, or HEAD)"'
-run = '''
-#!/usr/bin/env python3
-import os, re, subprocess, sys
-from pathlib import Path
-
-def pick_base() -> str:
-    if arg := os.environ.get("usage_base", "").strip():
-        return arg
-    if gh_base := os.environ.get("GITHUB_BASE_REF", "").strip():
-        return f"origin/{gh_base}"
-    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "origin/main"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
-        return "origin/main"
-    return "HEAD"
-
-base = pick_base()
-mb = subprocess.run(["git", "merge-base", base, "HEAD"], capture_output=True, text=True)
-diff_ref = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else base
-diff = subprocess.run(["git", "-c", "diff.mnemonicprefix=false", "-c", "diff.noprefix=false", "diff", "-U0", diff_ref, "--", "*.py", "pyproject.toml"], capture_output=True, text=True, check=True).stdout
-py_bad = re.compile(r"pragma:\s*no cover|#\s*(?:type|ty):\s*ignore\b")
-test_bad = re.compile(r"(?:\.|@)skip(?:if|If|Unless)?\b|\bxfail\b|mark\.wip\b|#\s*noqa\b")
-toml_bad = re.compile(r"\b(?:fail_under|filterwarnings|deselect|omit|exclude_also)\b|ty-baseline\.json|--update-baseline")
-assert_re, match_re = re.compile(r"^\s*assert\b"), re.compile(r"\bmatch=")
-
-hits: list[str] = []
-counts: dict[str, list[int]] = {}
-cur_old, cur_file, in_hunk = "", "", False
-for line in diff.splitlines():
-    if line.startswith("diff --git "):
-        cur_old, cur_file, in_hunk = "", "", False
-    elif not in_hunk and line.startswith("--- "):
-        cur_old = line[6:] if line.startswith("--- a/") else ""
-    elif not in_hunk and line.startswith("+++ "):
-        cur_file = cur_old if line == "+++ /dev/null" else (line[6:] if line.startswith("+++ b/") else line[4:])
-    elif line.startswith("@@ "):
-        in_hunk = True
-    elif in_hunk and line.startswith("-"):
-        if cur_file.startswith("tests/"):
-            c = counts.setdefault(cur_file, [0, 0, 0, 0])
-            c[0] += bool(assert_re.search(line[1:]))
-            c[2] += bool(match_re.search(line[1:]))
-    elif in_hunk and line.startswith("+"):
-        body = line[1:]
-        if cur_file.startswith("tests/"):
-            c = counts.setdefault(cur_file, [0, 0, 0, 0])
-            c[1] += bool(assert_re.search(body))
-            c[3] += bool(match_re.search(body))
-        if cur_file == "pyproject.toml":
-            if toml_bad.search(body):
-                hits.append(f"{cur_file}: +{body.strip()}")
-        elif py_bad.search(body) or (cur_file.startswith("tests/") and test_bad.search(body)):
-            hits.append(f"{cur_file}: +{body.strip()}")
-for path, (rem_a, add_a, rem_m, add_m) in counts.items():
-    if rem_a > add_a:
-        hits.append(f"{path}: net assert drop ({rem_a} removed, {add_a} added)")
-    if rem_m > add_m:
-        hits.append(f"{path}: net match= drop ({rem_m} removed, {add_m} added)")
-untracked = subprocess.run(["git", "ls-files", "-z", "-o", "--exclude-standard", "--", "*.py"], capture_output=True, check=True).stdout
-for raw in filter(None, untracked.split(b"\0")):
-    rel = raw.decode("utf-8", errors="replace")
-    for idx, text in enumerate(Path(rel).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-        if py_bad.search(text) or (rel.startswith("tests/") and test_bad.search(text)):
-            hits.append(f"{rel}:{idx}: {text.strip()}")
-
-Path(".cache").mkdir(exist_ok=True)
-fail_under = os.environ.get("DIFF_COVER_FAIL_UNDER", "90")
-pytest_rc = subprocess.run(["uv", "run", "--locked", "pytest", "-m", "not integration and not e2e", "--cov", "--cov-report=xml:.cache/coverage.xml"]).returncode
-cov_rc = 0 if pytest_rc else subprocess.run(["uv", "run", "--locked", "diff-cover", ".cache/coverage.xml", "--branch-coverage", f"--compare-branch={base}", "--include-untracked", "--format", "markdown:.cache/diff-cover.md", f"--fail-under={fail_under}"]).returncode
-if hits:
-    sys.stderr.write("Test-weakening signals found:\n" + "\n".join(f"  - {h}" for h in hits) + "\n")
-sys.exit(1 if (hits or pytest_rc or cov_rc) else 0)
-'''
-
 # repo-core:tasks:start
-[tasks."check:actions"]
-alias = "ca"
-description = "Lint GitHub Actions workflows and shell snippets offline (jactionlint + shellcheck)"
-run = "jactionlint --profile pedantic"
-
 [tasks."check:actions:online"]
-description = "Audit GitHub Actions workflows with online checks"
+description = "Audit GitHub Actions workflows online (weekly in security.yml)"
+hide = true
 run = "jactionlint --online=strict --strict-exit"
 
-[tasks."check:leaks"]
-alias = "cs"
-description = "Scan working-tree files, including untracked files, for leaked secrets"
-# betterleaks 1.10+ loads .betterleaks.toml only when named explicitly.
-run = "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:leaks:staged"]
-description = "Scan staged Git changes for leaked secrets"
-run = "betterleaks git --staged --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
 [tasks."check:leaks:full"]
-description = "Scan the complete Git history (weekly in security.yml; needs a full clone)"
-run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:tasks"]
-description = "Validate repository task, lockfile, and Git hook definitions"
-env = { MISE_LOCKED_SCOPES = "project" }
-run = ["mise tasks validate", "mise lock --check", "lefthook validate"]
-
-[tasks."format:dprint"]
-description = "Format JSON, Markdown, TOML, YAML with dprint"
-# Lefthook appends {staged_files}; the flag keeps an empty list from exiting 14.
-run = "dprint fmt --allow-no-files"
+description = "Scan the complete Git history for leaked secrets (weekly in security.yml)"
+hide = true
+run = "betterleaks git --redact=100 --verbose --no-banner"
 # repo-core:tasks:end

@@ -9,20 +9,50 @@ Default framework for new Python web APIs, microservices, and lightweight HTMX S
 
 ## Workflow
 
-1. **Bootstrap lean**: follow [bootstrap](references/bootstrap.md) (templates, settings, tests). Avoid `fastapi[standard]` / `[standard-no-fastapi-cloud-cli]`, which pull `uvicorn` and legacy `httpx`. Keep `granian[reload]` in `--dev` only (`watchfiles` does not belong in production images).
-1. **Declare direct imports for `deptry`**: `fastapi` pulls `pydantic`, `starlette`, and lightweight `opentelemetry-api` transitively. Declare any package you import directly (`pydantic`, `starlette`, `opentelemetry-api`) in `pyproject.toml` so `deptry` passes cleanly.
-1. **Lock wire contracts & errors**: set `FastAPI(max_body_size=1_048_576, telemetry={"logs": False})`, return RFC 9457 `application/problem+json` on HTTP, `422` validation, and redacted `500` errors ([api-design](../api-design.md)), attach baseline security headers via pure ASGI middleware, and check in `openapi.json` (exported from `app.openapi()`) in an offline pytest test so wire drift shows in PR diffs.
-1. **Opt into native OpenTelemetry (`0.143+`)**: add `[project.optional-dependencies] telemetry = ["fastapi[opentelemetry]>=0.165.0"]` only when exporting OTLP traces/metrics (pulls 13 packages including `requests` and `protobuf`). Enable via `FASTAPI_OTEL_AUTO_CONFIGURE=true` + `OTEL_EXPORTER_OTLP_ENDPOINT` (`http/protobuf` port `4318` is default, while `grpc` warns and exports nothing). Keep `"logs": False` so native OTel does not export raw exception messages or tracebacks ([observability](../observability.md)).
-1. **Stream SSE cleanly (`0.135+`)**: use `from fastapi.sse import EventSourceResponse, ServerSentEvent` with `Cache-Control: no-cache` and `X-Accel-Buffering: no`. Note `ServerSentEvent(data=...)` JSON-encodes values (quoting strings), while `ServerSentEvent(raw_data=...)` sends raw text. Propagate `asyncio.CancelledError` / `await request.is_disconnected()` to cancel upstream streams under hard time/token caps.
-1. **Test offline with `httpx2`**: declare dev `httpx2>=2.16.2` (`Starlette 1.10+` warns on legacy `httpx` in `TestClient`, failing `filterwarnings = ["error"]`). Until FastAPI replaces its `opentelemetry._logs` import, append `"ignore:The opentelemetry\\._logs module is deprecated:DeprecationWarning:fastapi\\.telemetry\\._api"` after `"error"` in `[tool.pytest]` `filterwarnings` on `opentelemetry-api>=1.46`.
+### 1. Bootstrap lean and declare direct imports
+
+- Follow [bootstrap](references/bootstrap.md) for templates, settings, and tests, avoiding `fastapi[standard]` and `[standard-no-fastapi-cloud-cli]` (which pull `uvicorn` and legacy `httpx`).
+- Keep `granian[reload]` in `--dev` only so `watchfiles` never ships in production images.
+- Declare every directly imported package (`pydantic`, `starlette`, `opentelemetry-api`) explicitly in `pyproject.toml` instead of relying on transitive FastAPI pins.
+
+### 2. Lock wire contracts and RFC 9457 errors
+
+- Configure `FastAPI(max_body_size=1_048_576, telemetry={"logs": False})` and return RFC 9457 `application/problem+json` on HTTP, `422` validation, and redacted `500` errors ([api-design](../api-design.md)).
+- Attach baseline security headers via pure ASGI middleware, and check in `openapi.json` (exported from `app.openapi()`) in an offline pytest test so wire drift appears in PR diffs.
+
+### 3. Opt into native OpenTelemetry (`0.143+`)
+
+- Add `[project.optional-dependencies] telemetry = ["fastapi[opentelemetry]>=0.165.2"]` only when exporting OTLP traces or metrics (pulls 13 packages including `requests` and `protobuf`).
+- Enable via `FASTAPI_OTEL_AUTO_CONFIGURE=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` using `http/protobuf` on port `4318` (since `grpc` warns and exports nothing).
+- Keep `"logs": False` so native OpenTelemetry never exports raw tracebacks ([observability](../observability.md)).
+
+### 4. Stream SSE cleanly (`0.135+`)
+
+- Use `from fastapi.sse import EventSourceResponse, ServerSentEvent` with `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
+- Use `ServerSentEvent(data=...)` for JSON-encoded values (strings are quoted) and `ServerSentEvent(raw_data=...)` for raw text.
+- Propagate `asyncio.CancelledError` and `await request.is_disconnected()` to cancel upstream streams under hard time and token caps.
+
+### 5. Test offline with `httpx2`
+
+- Declare dev `httpx2>=2.18.1`, since Starlette `1.10+` warns on legacy `httpx` in `TestClient` (failing `filterwarnings = ["error"]`) and `< 2.18.0` is affected by CVE-2026-140868.
+- Require FastAPI `>= 0.165.2` so the `opentelemetry._logs` deprecation warning on `opentelemetry-api>=1.46` resolves cleanly without pytest `filterwarnings` hacks.
 
 ## Gotchas
 
-- **Drop `from __future__ import annotations` only on `3.14+`-only repos**: stringized annotations break closure-scoped `Annotated[Dep, Depends(...)]` inside `create_app()` factories with `PydanticUserError`. Use `typing.Self` for self-references (keep the future import on `< 3.14` targets).
-- **Static, SSR & HTMX**: declare `jinja2` (and `python-multipart` for POST forms) directly in `pyproject.toml`, configure `Jinja2Templates(env=Environment(loader=..., autoescape=True, undefined=StrictUndefined))`, mount `StaticFiles` (`request.url_for("static", path=...)`), and replace API `default-src 'none'` CSP with per-request nonce HTML CSP + standalone [tailwind](../../../web-frontend/references/tailwind.md) (see its HTMX strict-CSP and `hx-swap-oob` notes).
-- **Bundled wheel skill (`0.133.1+`)**: read the version-matched skill via `uv run python -c 'from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec("fastapi").origin).with_name(".agents") / "skills/fastapi/SKILL.md")'`.
-- **Keep `agents-cli` scaffolds intact**: preserve their generated server layout unless asked to migrate.
+- **Drop `from __future__ import annotations` only on `3.14+`-only repos**: Stringized annotations break closure-scoped `Annotated[Dep, Depends(...)]` inside `create_app()` factories with `PydanticUserError`. Use `typing.Self` for self-references, and keep the future import on `< 3.14` targets.
+- **Static, SSR, and HTMX**: Declare `jinja2` (and `python-multipart` for POST forms) directly in `pyproject.toml`, configure `Jinja2Templates(env=Environment(loader=..., autoescape=True, undefined=StrictUndefined))`, and mount `StaticFiles` (`request.url_for("static", path=...)`). Replace API `default-src 'none'` CSP with per-request nonce HTML CSP plus standalone [tailwind](../../../web-frontend/references/tailwind.md) (check its HTMX strict-CSP and `hx-swap-oob` notes).
+- **Bundled wheel skill (`0.133.1+`)**: Inspect the version-matched upstream skill directly from the installed wheel.
+- **Keep `agents-cli` scaffolds intact**: Preserve their generated server layout unless asked to migrate.
 
-## Official Skills & Docs
+```bash
+# locate bundled FastAPI wheel skill:
+uv run python -c 'from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec("fastapi").origin).with_name(".agents") / "skills/fastapi/SKILL.md")'
+```
 
-Upstream: [fastapi/fastapi](https://github.com/fastapi/fastapi) (per [vendor-skills](../../../agent-harnesses/references/vendor-skills.md)). Docs: [FastAPI](https://fastapi.tiangolo.com/) · [native telemetry](https://fastapi.tiangolo.com/advanced/opentelemetry/) · [release notes](https://fastapi.tiangolo.com/release-notes/) · [GitHub releases](https://github.com/fastapi/fastapi/releases).
+## Documentation
+
+- [FastAPI](https://fastapi.tiangolo.com/)
+- [FastAPI native telemetry](https://fastapi.tiangolo.com/advanced/opentelemetry/)
+- [FastAPI release notes](https://fastapi.tiangolo.com/release-notes/)
+- [FastAPI GitHub releases](https://github.com/fastapi/fastapi/releases)
+- Upstream official skill: [fastapi/fastapi](https://github.com/fastapi/fastapi) ([vendor-skills](../../../agent-harnesses/references/vendor-skills.md))

@@ -170,7 +170,7 @@ def chrome() -> str:
     for candidate in candidates:
         if candidate and os.access(candidate, os.X_OK):
             return candidate
-    raise RuntimeError("no Chrome or Chromium found; set CHROME or use the playwright skill to screenshot")
+    raise RuntimeError("no Chrome or Chromium found; set CHROME or use web-frontend/playwright to screenshot")
 
 
 def screenshot(
@@ -204,7 +204,7 @@ def screenshot(
     scale_flags = (
         [f"--force-device-scale-factor={scale:g}", "--default-background-color=00000000"] if scale != 1 else []
     )
-    completed = subprocess.run(  # noqa: S603 - fixed browser binary and file URLs
+    completed = subprocess.run(
         [
             browser,
             "--headless=new",

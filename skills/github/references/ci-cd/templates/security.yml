@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 # Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 name: Security
 # Push CI scans only the working tree, so a secret committed earlier and later
@@ -25,23 +26,27 @@ jobs:
       contents: read
     steps:
       - name: Checkout complete history
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false # scanners only read the checkout
       - name: Install mise system
+        id: setup
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.3
+          version: 2026.12.6
           install_args: --locked
-          cache: true
+          cache: false
       - name: Scan complete Git history
         run: mise run check:leaks:full
       - name: Audit locked dependencies and configured checkout scans
-        # Delegate to the task so the scheduled scan cannot drift from the local gate.
+        # Run even if history scan fails so one finding never masks other weekly audits.
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
         run: mise run check:network
       - name: Audit workflows online
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: mise run check:actions:online

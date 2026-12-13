@@ -1,0 +1,78 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+# Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+name: CD
+on:
+  push:
+    tags:
+      - "v*"
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  UV_LOCKED: "1"
+jobs:
+  validate:
+    name: Validate and build docs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools using mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
+          version: 2026.12.6
+          install_args: --locked
+          cache: false
+      - name: Validate the tagged revision
+        # Precondition: `mise run all` builds `site`.
+        run: mise run all
+      - name: Verify no changes
+        run: git status --short && [ -z "$(git status --porcelain)" ]
+      - name: Upload tested documentation
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  publish-pages:
+    name: Publish GitHub Pages
+    needs: validate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write # Publish verified docs artifact to GitHub Pages.
+      id-token: write # Authenticate GitHub Pages deployment via OIDC.
+    steps:
+      - name: Check latest release tag
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(
+            gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' \
+              | sed 's|^refs/tags/||' \
+              | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' \
+              | LC_ALL=C sort -V \
+              | tail -n 1
+          )"
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
+      - name: Deploy documentation
+        id: deployment
+        if: ${{ steps.latest.outputs.tag == github.ref_name }}
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

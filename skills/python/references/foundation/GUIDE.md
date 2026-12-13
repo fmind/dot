@@ -5,36 +5,63 @@ description: "Configure Python package layout, PyPI metadata, uv/Ruff/ty tooling
 
 # Python Stack Standard
 
-Shared Python packaging and `uv`/`ruff`/`ty` defaults. Keep existing conventions and route specialists to their guides.
+Shared Python packaging and `uv`, Ruff, and `ty` defaults. Preserve existing conventions and route specialists to their dedicated guides.
 
 ## Defaults
 
-- **Interpreter & layout**: `mise` owns Python/`.python-version` (`3.14` is the default for widest compatibility, while `3.15` is fully wheel-ready for greenfield apps and pure-Python packages, per [tool-versions](../../../mise/references/tool-versions.md#workstation-and-projects)). `uv` owns `.venv` and `uv.lock`. Use `src/<package>/` (`dependencies = []` initially), qualify min Python via `uv run --isolated --locked --python <min> pytest`, and qualify library lower bounds via `UV_LOCKED=0 uv run --isolated --resolution lowest-direct --no-dev --with pytest pytest -q`.
-- **Stdlib-first stack & gates**: apply the [craft decision matrix](../craft/GUIDE.md#stdlib-first-decision-matrix) (`argparse`, `sqlite3`, `dataclasses`/`tomllib`, `httpx2`, `pydantic`/`msgspec`, `structlog`, `fastapi` + `granian`, `psycopg`, `polars`). Baseline gates include Ruff (`PT`, `SLF001`, `TID251` banning bare `Mock`/`MagicMock`), `ty`, `deptry`, `validate-pyproject`, and `pytest` (`pytest-cov`, `pytest-randomly`, `pytest-socket`, `pytest-timeout`, `filterwarnings = ["error"]`, and branch cov + `diff-cover` via `check:test-diff`, as wired in [pyproject.toml.template](templates/pyproject.toml.template)).
-- **Docs, templates, & migrations**: opt into Zensical API docs (`mkdocstrings-python` + `api-autonav`, not `pdoc`). Configure Jinja with `autoescape=True` and `StrictUndefined`, and rehearse Alembic/Django migrations on a backup copy.
+- **Interpreter and layout**: Mise pins project Python (`3.15` on greenfield apps and pure-Python packages, `3.14` when dependencies need wider wheel coverage, per [tool-versions](../../../mise/references/tool-versions.md#workstation-and-projects)). Keep `.python-version` aligned with `mise.toml` so bare `uv` matches the same patch.
+- **Package floor tests**: `uv` owns `.venv` and `uv.lock` with `src/<package>/` (`dependencies = []` initially). On reusable libraries, test minimum Python and lower bounds cleanly.
+- **Stdlib-first stack and gates**: Apply the [craft decision matrix](../craft/GUIDE.md#stdlib-first-decision-matrix) and start from [pyproject.toml.template](templates/pyproject.toml.template) for canonical Ruff, ty, and pytest settings, keeping `deptry`, `pytest-cov`, and `diff-cover` opt-in for larger packages.
+- **Docs, templates, and migrations**: Opt into Zensical API docs (`mkdocstrings-python` plus `api-autonav`, not `pdoc`), configure Jinja with `autoescape=True` and `StrictUndefined`, and rehearse Alembic or Django migrations on a backup copy.
+
+```bash
+# reusable library min-Python and lowest-direct checks:
+uv run --isolated --locked --python <min> pytest
+UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --preview-features malware-check --resolution lowest-direct --no-dev --with pytest pytest -q
+```
 
 ## Workflow
 
-1. **Bootstrap**: follow [bootstrap](references/bootstrap.md) (`Lean / Solo` for small internal tools, or `Standard / Published` / `Complex / Team` for shared or published repos). Django and `agents-cli` keep native layouts.
-1. **Verify before delivery**: run focused tests, full gates, and a fresh-venv wheel install + import/CLI smoke check outside the repo. Finish with [library-maintenance](../craft/references/library-maintenance.md) and [PyPI publishing](references/pypi.md) when releasing.
+### 1. Bootstrap the project tier
+
+- Follow [bootstrap](references/bootstrap.md) (`Lean / Solo` for small internal tools, `Standard / Published` or `Complex / Team` for shared repos).
+- Preserve native layouts on Django and `agents-cli` projects.
+
+### 2. Verify before delivery
+
+- Run focused tests, full gates, and a fresh-venv wheel install plus import or CLI smoke check outside the repo.
+- For published packages with optional extras, wire offline `[tasks."test:wheel"]` (`env.UV_LOCKED = "0"` plus `uv run --isolated --no-project --offline --with dist/*.whl -- ...`) into `mise run all`.
+- Finish with [library-maintenance](../craft/references/library-maintenance.md) and [PyPI publishing](references/pypi.md) when releasing.
 
 ## Tooling & Gotchas
 
 ### uv
 
-- **Add, sync, & lock**: run `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>` and `UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check` (never export `UV_MALWARE_CHECK` globally). Check `uv lock --check`, commit `uv.lock`, and enforce `--locked` + pinned CI tools (`UV_LOCKED: "1"`, no bare `uvx`) per [ci-cd](../../../github/references/ci-cd/GUIDE.md#principles).
-- **Hardening, audit, workspaces, & gates**: see [hardening](references/hardening.md) for wheel-only `no-build`, `exclude-newer` cooldowns, `[tool.uv.audit] ignore-until-fixed`, workspaces, internal registries, and opt-in `tach` / `import-linter` / `ast-grep`.
+- **Add, sync, and lock**: Run `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>` and `UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check` (never export `UV_MALWARE_CHECK` globally). Commit `uv.lock`, check `uv lock --check`, and enforce `UV_LOCKED: "1"` in CI ([ci-cd](../../../github/references/ci-cd/GUIDE.md#principles)).
+- **Hardening, audit, workspaces, and gates**: See [hardening](references/hardening.md) for wheel-only `no-build`, `exclude-newer` cooldowns, `[tool.uv.audit] ignore-until-fixed`, workspaces, internal registries, and opt-in `tach`, `import-linter`, and `ast-grep`.
 
 ### Ruff
 
-- **Import order & Markdown**: run `uv run ruff check --select I --fix <paths>` before `ruff format`. Keep `extend-exclude = ["*.md"]` so `dprint` owns Markdown fences.
-- **Suppressions & dead code**: require `# noqa: CODE` (`PGH004`/`RUF100`). Run ad-hoc dead-code probes via `UV_MALWARE_CHECK=1 uvx --preview-features malware-check 'vulture==2.16' src tests --min-confidence 60 --exclude '*/.venv/*' --ignore-decorators '@*_validator,@*.command,@*.callback'` and verify hits with `rg`.
+- **Safe fixes and Markdown**: Run `uv run ruff check --fix-only <paths>` before `ruff format`, keeping `extend-exclude = ["*.md"]` so dprint owns Markdown fences.
+- **Suppressions**: Require explicit `# noqa: CODE` (`PGH` rejects blanket `noqa`/`type: ignore` and uncalled mock asserts, and `RUF100`/`RUF102` flag unused or invalid codes).
+- **Dead-code probes**: Run Vulture (or framework-aware `skylos` on Django or FastAPI apps with noisy dynamic callbacks) and verify every hit with ripgrep.
+
+```bash
+UV_MALWARE_CHECK=1 uvx --preview-features malware-check 'vulture==2.16' src tests --min-confidence 60 --exclude '*/.venv/*' --ignore-decorators '@*_validator,@*.command,@*.callback'
+```
 
 ### ty
 
-- **Bounds, precedence, & suppressions**: pin `ty>=1.1.0`. Note that `ty.toml` overrides `[tool.ty]` and `[tool.ty.environment].python-version` overrides `requires-python`. Require `# ty: ignore[rule]` with `blanket-ignore-comment = "error"` and `unused-ignore-comment = "error"`, and never pass `--exit-zero-on-warning` or `--add-ignore`.
-- **Legacy baseline (`0.0.93+`)**: `[tool.ty] baseline = "ty-baseline.json"`, update once (`ty check --update-baseline`), and accept only entry-deleting diffs.
+- **Bounds and precedence**: Keep `[tool.ty]` per-project (avoid `~/.config/ty/ty.toml`, which merges into project configs). `ty.toml` overrides `[tool.ty]`, and `[tool.ty.environment].python-version` overrides `requires-python`.
+- **Strict suppressions**: Set `respect-type-ignore-comments = false`, `blanket-ignore-comment = "error"`, and `possibly-missing-attribute = "error"` so only explicit `# ty: ignore[rule]` comments apply. Never pass `--exit-zero-on-warning` or `--add-ignore` (`ty 1.x` fails on warnings by default).
+- **Legacy baseline**: Set `[tool.ty] baseline = "ty-baseline.json"`, update once (`ty check --update-baseline`), and accept only entry-deleting diffs.
 
 ## Documentation
 
-- Upstream: [astral-sh/claude-code-plugins](https://github.com/astral-sh/claude-code-plugins) ([vendor-skills](../../../agent-harnesses/references/vendor-skills.md)) · [Python](https://docs.python.org/3/) · [uv](https://docs.astral.sh/uv/) ([releases](https://github.com/astral-sh/uv/releases)) · [Ruff](https://docs.astral.sh/ruff/) ([releases](https://github.com/astral-sh/ruff/releases)) · [ty](https://docs.astral.sh/ty/) ([releases](https://github.com/astral-sh/ty/releases)) · [hardening](references/hardening.md) · Companions: [craft](../craft/GUIDE.md), [language](../language.md), [testing](../testing/GUIDE.md).
+- [Python docs](https://docs.python.org/3/)
+- [uv docs](https://docs.astral.sh/uv/) ([releases](https://github.com/astral-sh/uv/releases))
+- [Ruff docs](https://docs.astral.sh/ruff/) ([releases](https://github.com/astral-sh/ruff/releases))
+- [ty docs](https://docs.astral.sh/ty/) ([releases](https://github.com/astral-sh/ty/releases))
+- [Hardening reference](references/hardening.md)
+- Upstream plugins: [astral-sh/agent-plugins](https://github.com/astral-sh/agent-plugins) ([vendor-skills](../../../agent-harnesses/references/vendor-skills.md))
+- Companion skills: [craft](../craft/GUIDE.md), [language](../language.md), [testing](../testing/GUIDE.md).

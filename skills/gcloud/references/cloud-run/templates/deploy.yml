@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 # Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 # Cloud Run continuous deployment. Authentication uses Workload Identity
 # Federation; the workflow stores no service-account key.
@@ -33,7 +34,7 @@ jobs:
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.3
+          version: 2026.12.6
           install_args: --locked
           cache: false
       - name: Validate the tagged revision
@@ -62,7 +63,7 @@ jobs:
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.3
+          version: 2026.12.6
           install_args: --locked
           cache: false
           # The project's mise.toml and mise.lock own the exact cosign and Trivy versions.

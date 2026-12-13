@@ -13,7 +13,8 @@ Standards for reusable Python packages (`src/<package>/`) consumed by other proj
 ## Versioning & Safe Deprecations
 
 - **Follow SemVer**: additive parameters with defaults, new fields, and bug fixes stay minor/patch. Removing symbols, tightening input validation, or changing defaults/return types requires a major version.
-- **Signal deprecations statically and at runtime**: decorate retiring APIs with stdlib `@warnings.deprecated("Use new_fn(); removed in 2.0")` (PEP 702, understood by `ty` and Ruff) and emit `warnings.warn(..., DeprecationWarning, stacklevel=2)` for deprecated keyword arguments. Never break callers silently across a minor release.
+- **Signal deprecations statically and at runtime**: decorate retiring APIs with stdlib `@warnings.deprecated("Use new_fn(); removed in 2.0")` (PEP 702, understood by `ty` and Ruff).
+  - Emit `warnings.warn(..., DeprecationWarning, stacklevel=2)` for deprecated keyword arguments and never break callers silently across a minor release.
 - **Clean changelog**: keep `CHANGELOG.md` driven by Conventional Commits (`git-cliff` per [release](../../../../git-delivery/references/release/GUIDE.md)) with explicit `Breaking Changes` notes.
 
 ## Compatibility & Release Verification

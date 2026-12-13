@@ -3,13 +3,7 @@
   // Docs: https://dprint.dev/config/
   "lineWidth": 120,
   "excludes": [
-    "**/*-lock.json",
-    ".agents/calibrations/**",
-    ".agents/prompts/**",
-    ".agents/tmp/**",
-    "**/.terraform/**",
-    "**/site/**",
-    "**/*.jinja"
+    "**/*-lock.json"
   ],
   "markdown": {
     "textWrap": "never"

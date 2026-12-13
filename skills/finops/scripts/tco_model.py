@@ -14,7 +14,7 @@ ONE_MILLION, ONE_THOUSAND = Decimal(1_000_000), Decimal(1_000)
 CENT, FOUR_DP, ZERO, ONE = Decimal("0.01"), Decimal("0.0001"), Decimal(0), Decimal(1)
 
 SCHEMA_HELP = """\
-JSON scenario schema:
+JSON scenario schema (requests_per_month = sessions/month for multi-turn workloads):
   {"p90_spike_mult"?: "1.50", "one_time_items"?: [{"name", "amount"}],
    "cloud_items"?: [{"name", "unit_price", "units", "monthly_growth"?: "0"}],
    "llm_workloads"?: [{"name", "turns"?: 1, "base_input_tokens", "turn_growth_tokens"?: 0,
@@ -22,6 +22,31 @@ JSON scenario schema:
      "cache_write_mult"?: "1.25", "cache_read_mult"?: "0.10",
      "input_per_1m", "output_per_1m", "requests_per_month", "monthly_growth"?: "0"}]}
 """
+
+_ROOT_KEYS = {"p90_spike_mult", "one_time_items", "cloud_items", "llm_workloads"}
+_ONE_TIME_KEYS = {"name", "amount"}
+_CLOUD_KEYS = {"name", "unit_price", "units", "monthly_growth"}
+_LLM_KEYS = {
+    "name",
+    "turns",
+    "base_input_tokens",
+    "turn_growth_tokens",
+    "output_tokens",
+    "compaction_cap_tokens",
+    "cache_hit_ratio",
+    "cache_write_mult",
+    "cache_read_mult",
+    "input_per_1m",
+    "output_per_1m",
+    "requests_per_month",
+    "monthly_growth",
+}
+
+
+def _check_keys(item: dict[str, Any], allowed: set[str], field: str) -> None:
+    unknown = sorted(set(item) - allowed)
+    if unknown:
+        raise ValueError(f"{field} has unknown key(s): {', '.join(unknown)}")
 
 
 def _dec(value: Any, field: str, *, allow_neg: bool = False) -> Decimal:
@@ -69,8 +94,9 @@ def _growth_sum(growth: Decimal, months: int) -> Decimal:
 
 def evaluate_llm_workload(item: dict[str, Any], months: int) -> tuple[dict[str, Any], dict[str, Decimal]]:
     name = _name(item, "llm_workloads[]")
+    _check_keys(item, _LLM_KEYS, f"llm_workloads[{name}]")
     turns = _int(item.get("turns", 1), f"{name}.turns", minimum=1)
-    base_in = _dec(item.get("base_input_tokens", 0), f"{name}.base_input_tokens")
+    base_in = _dec(item.get("base_input_tokens"), f"{name}.base_input_tokens")
     turn_growth = _dec(item.get("turn_growth_tokens", 0), f"{name}.turn_growth_tokens")
     out_per_turn = _dec(item.get("output_tokens", 0), f"{name}.output_tokens")
     raw_hit = item.get("cache_hit_ratio")
@@ -79,9 +105,9 @@ def evaluate_llm_workload(item: dict[str, Any], months: int) -> tuple[dict[str, 
         raise ValueError(f"{name}.cache_hit_ratio must be <= 1")
     write_mult = _dec(item.get("cache_write_mult", "1.25"), f"{name}.cache_write_mult")
     read_mult = _dec(item.get("cache_read_mult", "0.10"), f"{name}.cache_read_mult")
-    in_price = _dec(item.get("input_per_1m", 0), f"{name}.input_per_1m")
-    out_price = _dec(item.get("output_per_1m", 0), f"{name}.output_per_1m")
-    requests = _dec(item.get("requests_per_month", 0), f"{name}.requests_per_month")
+    in_price = _dec(item.get("input_per_1m"), f"{name}.input_per_1m")
+    out_price = _dec(item.get("output_per_1m"), f"{name}.output_per_1m")
+    requests = _dec(item.get("requests_per_month"), f"{name}.requests_per_month")
     raw_cap = item.get("compaction_cap_tokens")
     cap = _dec(raw_cap, f"{name}.compaction_cap_tokens") if raw_cap is not None else None
     if cap is not None and cap <= ZERO:
@@ -138,6 +164,7 @@ def evaluate_scenario(payload: dict[str, Any], months: int) -> dict[str, Any]:
     valid_months = _int(months, "months", minimum=1)
     if not isinstance(payload, dict):
         raise ValueError("Scenario root must be a JSON object")
+    _check_keys(payload, _ROOT_KEYS, "scenario")
     one_time_raw, cloud_raw, llm_raw = (
         payload.get("one_time_items", []),
         payload.get("cloud_items", []),
@@ -153,6 +180,7 @@ def evaluate_scenario(payload: dict[str, Any], months: int) -> dict[str, Any]:
     one_time_res, one_time_total = [], ZERO
     for raw in one_time_raw:
         n = _name(raw, "one_time_items[]")
+        _check_keys(raw, _ONE_TIME_KEYS, f"one_time_items[{n}]")
         amt = _dec(raw.get("amount"), f"{n}.amount")
         one_time_res.append({"name": n, "amount_usd": _money(amt)})
         one_time_total += amt
@@ -160,6 +188,7 @@ def evaluate_scenario(payload: dict[str, Any], months: int) -> dict[str, Any]:
     cl_res, cl_m, cl_h = [], ZERO, ZERO
     for raw in cloud_raw:
         n = _name(raw, "cloud_items[]")
+        _check_keys(raw, _CLOUD_KEYS, f"cloud_items[{n}]")
         m = _dec(raw.get("unit_price"), f"{n}.unit_price") * _dec(raw.get("units"), f"{n}.units")
         g = _dec(raw.get("monthly_growth", 0), f"{n}.monthly_growth", allow_neg=True)
         h = m * _growth_sum(g, valid_months)
@@ -225,15 +254,16 @@ def main(argv: list[str] | None = None) -> int:
         raw = sys.stdin.read() if args.scenario == "-" else Path(args.scenario).read_text(encoding="utf-8")
         report = evaluate_scenario(json.loads(raw), args.months)
     except (ArithmeticError, OSError, ValueError, json.JSONDecodeError) as error:
-        sys.stderr.write(f"Error: {error}\n")
+        sys.stderr.write((json.dumps({"ok": False, "error": str(error)}) if args.as_json else f"Error: {error}") + "\n")
         return 1
     if args.as_json:
         sys.stdout.write(json.dumps(report, indent=2) + "\n")
     else:
         t = report["totals"]
+        p90_note = f" | P90 total ${t['p90_horizon_total_usd']}" if "p90_horizon_total_usd" in t else ""
         sys.stdout.write(
             f"FinOps TCO ({report['months']}mo): ${t['monthly_total_usd']}/mo | run-rate ${t['horizon_run_rate_usd']} "
-            f"| one-time ${t['one_time_total_usd']} | total ${t['horizon_total_usd']}\n"
+            f"| one-time ${t['one_time_total_usd']} | total ${t['horizon_total_usd']}{p90_note}\n"
         )
     return 0
 

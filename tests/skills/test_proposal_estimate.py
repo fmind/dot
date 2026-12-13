@@ -50,6 +50,10 @@ def test_valid_wbs_from_stdin_computes_exact_decimal_totals() -> None:
     assert data["pricing"]["total_excl_tax"] == "20064.00"
     assert data["pricing"]["tax"] == "4012.80"
     assert data["pricing"]["total_incl_tax"] == "24076.80"
+    # Linear P90 net: 29 * 1200 = 34800; -5% = 33060; +10% = 36366.00 (matches discount/contingency terms).
+    assert data["pricing"]["linear_p90_excl_tax"] == "36366.00"
+    assert float(data["pricing"]["rss_p10_excl_tax"]) < float(data["pricing"]["total_excl_tax"])
+    assert float(data["pricing"]["total_excl_tax"]) < float(data["pricing"]["rss_p90_excl_tax"])
     # RSS P90 must be strictly smaller than linear P90 when >1 independent tasks exist.
     assert float(data["effort_days"]["rss_combined"]["p90"]) < float(data["effort_days"]["linear"]["p90"])
 
@@ -76,10 +80,19 @@ def test_flags_all_commercial_rule_violations(tmp_path: Path) -> None:
 
 
 def test_help_and_malformed_json_fail_cleanly() -> None:
-    assert _run("--help").returncode == 0
+    help_res = _run("--help")
+    assert help_res.returncode == 0
+    assert "discount_pct" in help_res.stdout
+    assert "0..100" in help_res.stdout
     bad = _run("-", "--json", stdin="{not-json")
     assert bad.returncode == 1
     assert json.loads(bad.stderr)["ok"] is False
+
+    typo_vat = _valid_spec()
+    typo_vat["pricing"]["vat_rate"] = "0.20"
+    res_typo = _run("-", "--json", stdin=json.dumps(typo_vat))
+    assert res_typo.returncode == 1
+    assert "unknown key(s): vat_rate" in json.loads(res_typo.stderr)["error"]
 
     bad_str = _valid_spec()
     bad_str["pricing"]["currency"] = None

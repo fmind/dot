@@ -1,25 +1,51 @@
 ---
 name: github
 description: "GitHub via gh (issues, PRs, repos, Actions), repo bootstrap, LICENSE, CI/CD, Dependabot."
-license: MIT
-metadata:
-  kind: collection
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/github
-  created: "2026-11-21"
-  updated: "2026-12-06"
 ---
 
 # GitHub & Actions
 
-Use `gh` for authenticated GitHub reads and writes, bootstrap repositories, select licenses, and configure pinned GitHub Actions CI/CD, Dependabot, and `jactionlint`. [git-delivery](../git-delivery/SKILL.md) owns local commits, branches, pushes, Lefthook hooks, and releases.
+Use `gh` for authenticated GitHub reads and writes, repository bootstrap, licenses, pinned GitHub Actions CI/CD, Dependabot, and jactionlint. [git-delivery](../git-delivery/SKILL.md) owns commits, branches, pushes, hooks, and releases.
 
 ## Workflow (`gh` CLI)
 
-1. **Resolve host and repository**: confirm from `gh repo view --json nameWithOwner` (never print raw remote URLs). Pass `-R <owner>/<repo>` (`--hostname <host>` on `gh api`) explicitly.
-1. **Verify auth**: run `gh auth status --active --hostname <host>` (`gh auth status --json` can exit 0 on failed auth). Never print tokens or pass `--show-token`. Account switches and extra scopes follow [dot-cli authentication](../dot-cli/references/authentication.md).
-1. **Use bounded native reads**: pass `--limit` and `--json` fields. Read remote files via `gh repo read-file <path> -R <owner>/<repo> --ref <sha>` or `gh repo read-dir -R <owner>/<repo>` (omit path for root) instead of cloning. Inspect failed Actions logs via `gh run view <run-id> -R <owner>/<repo> --job <job-id> --log-failed`.
-1. **Write humanized text from files, scan, then read back**: shape external copy with [humanize](../humanize/SKILL.md), scan payloads with `betterleaks stdin --redact`, pass `--body-file` or `gh api --input <file>`, and re-read modified fields before retrying.
+### 1. Resolve host and repository
+
+- Confirm the target repository via `gh repo view`, never by printing raw remote URLs.
+- Pass `-R <owner>/<repo>` on CLI commands and `--hostname <host>` on `gh api` calls.
+
+```bash
+gh repo view --json nameWithOwner
+```
+
+### 2. Verify authentication
+
+- Check active host auth without `--json`, since `--json` can exit `0` on failed auth.
+- Never print tokens or pass `--show-token`, and follow [dot-cli authentication](../dot-cli/references/authentication.md) for account switches or scopes.
+
+```bash
+gh auth status --active --hostname <host>
+```
+
+### 3. Use bounded native reads
+
+- Always pass `--limit` and explicit `--json` fields on list queries.
+- Use native file, directory, and failed-job log readers instead of cloning or dumping full logs.
+
+```bash
+gh repo read-file <path> -R <owner>/<repo> --ref <sha>
+gh repo read-dir <path> -R <owner>/<repo> --ref <sha>
+gh run view <run-id> --job <job-id> --log-failed
+```
+
+### 4. Write from files, scan, and read back
+
+- Shape prose with [humanize](../humanize/SKILL.md), scan payloads for secrets before sending, and pass `--body-file` or `gh api --input`.
+- Re-read modified fields before retrying any failed or partial write.
+
+```bash
+betterleaks stdin --redact < body.md
+```
 
 ## Task guides
 
@@ -27,7 +53,7 @@ Use `gh` for authenticated GitHub reads and writes, bootstrap repositories, sele
 
 - [bootstrap](references/bootstrap.md): Create a new repository: location, visibility, stack composition, shared layer, checks, and first push.
 - [ci-cd](references/ci-cd/GUIDE.md): Wire Python CI, scheduled security scans, and OIDC PyPI/OCI/Pages CD.
-- [dependabot](references/dependabot.md): Configure security-only Dependabot alerts and grouped fix PRs.
+- [dependabot](references/dependabot.md): Configure Dependabot for monthly Actions bumps and security-only lockfile PRs.
 - [issues](references/issues/GUIDE.md): Plan, draft, deduplicate, update, link, and close GitHub issues.
 - [jactionlint](references/jactionlint.md): Lint and audit GitHub Actions workflows and Dependabot with jactionlint.
 - [project-license](references/project-license/GUIDE.md): Choose, write, and declare a repository LICENSE (MIT, CC-BY-4.0, or proprietary) by namespace and content.
@@ -38,9 +64,11 @@ Use `gh` for authenticated GitHub reads and writes, bootstrap repositories, sele
 
 ## Official Skills
 
-Upstream `cli/cli` ships `gh` (avoid installing alongside this skill to prevent overlapping GitHub triggers per [vendor-skill policy](../agent-harnesses/references/vendor-skills.md#name-collisions)) and `gh-skill`.
+- Upstream `cli/cli` ships `gh` (skip installing alongside this skill per [vendor-skill policy](../agent-harnesses/references/vendor-skills.md#name-collisions)) and `gh-skill`.
 
 ## Documentation
 
-- [GitHub CLI manual](https://cli.github.com/manual/) · [GitHub Actions](https://docs.github.com/en/actions) · [Dependabot](https://docs.github.com/en/code-security/dependabot)
-- Companions: [git-delivery](../git-delivery/SKILL.md), [mise](../mise/SKILL.md), [code-security](../code-security/SKILL.md).
+- [GitHub CLI manual](https://cli.github.com/manual/)
+- [GitHub Actions](https://docs.github.com/en/actions)
+- [Dependabot](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain)
+- Companion skills: [git-delivery](../git-delivery/SKILL.md), [mise](../mise/SKILL.md), [code-security](../code-security/SKILL.md).

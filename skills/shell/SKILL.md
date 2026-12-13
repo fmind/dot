@@ -1,48 +1,52 @@
 ---
 name: shell
 description: "Write and lint portable POSIX sh, Bash, and Fish scripts (shellcheck, shfmt, traps)."
-license: MIT
-metadata:
-  kind: task
-  author: Médéric HURIER (Fmind)
-  source: github.com/fmind/dot/tree/main/skills/shell
-  created: "2026-11-22"
-  updated: "2026-12-06"
 ---
 
-# Shell Scripting, Portability & Safety
+# Shell Portability & Safety
 
-Keep shell scripts small, strict, and auditable across `POSIX sh`, `bash`, `zsh`, and `fish` (bootstraps, entrypoints, Fish functions, git hooks, CI `run:` blocks). Once logic passes `~100` lines or needs retries, structured JSON/YAML parsing, or complex branching, graduate to a PEP 723 Python script ([python/script](../python/references/script/GUIDE.md)).
+Keep shell scripts short, strict, and auditable. Past `~100` lines, or once logic needs retries, structured JSON/YAML parsing, or branching, move to a PEP 723 Python script ([python/script](../python/references/script/GUIDE.md)).
 
 ## Workflow
 
-1. **Pick a dialect-true shebang and strict header**:
-   - **POSIX `sh`**: `#!/bin/sh` + `set -eu` (no `[[ ]]`, arrays, `pipefail`, `$'...'`, or non-POSIX `local`).
-   - **Bash / Zsh**: `#!/usr/bin/env bash` + `set -euo pipefail` (Zsh: `emulate -L zsh` + `set -euo pipefail`).
-   - **Fish**: `#!/usr/bin/env fish` (use `set -gx`, never `set -U`, in tracked configs).
-1. **Quote expansions & avoid injection**: quote `"${var}"`/`"$(cmd)"`, use arrays `"${arr[@]}"` (or `set --` in `sh`), pass `--` before paths (`rm -rf -- "${dir:?}/sub"`), split `local out; out="$(cmd)"` so `set -e` sees failures, and pass positional args to `sh -c 'cmd "$1"' _ "$arg"` (never interpolate into `eval`/`sed`/`awk`).
-1. **Traps, structured data & safe iteration**: use `mktemp -d` with `trap cleanup EXIT; trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT; trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM`, disable prompts (`--yes`, `</dev/null`), parse JSON/YAML via `jq` / Go `yq` (`mikefarah/yq`, `strenv(VAL)`), and iterate files via `find -exec ... +` or `while IFS= read -r -d '' f; do ...; done < <(find ... -print0)`.
-1. **Verify with deterministic linters and syntax checks**:
+### 1. Pick strict dialect headers
 
-   ```bash
-   shellcheck -- <scripts...>
-   shfmt -d -i 2 -s -- <scripts...>
-   sh -n -- <posix-script>
-   bash -n -- <bash-script>
-   zsh -n -- <zsh-script>
-   fish --no-config --no-execute -- <fish-script>
-   fish --no-config -c 'fish_indent --check < <fish-script>'
-   ```
+- Use `#!/bin/sh` with `set -eu` for POSIX scripts, avoiding `[[ ]]`, arrays, `pipefail`, `$'...'`, and `local`.
+- Use `#!/usr/bin/env bash` with `set -euo pipefail` when Bash features are needed.
+- Use `#!/usr/bin/env fish` with `set -gx` (never `set -U`) in tracked Fish configs.
 
-   `-n` and `--no-execute` parse one script per invocation (loop over multiple files rather than passing a list). Enable optional `.shellcheckrc` checks like `enable=check-extra-masked-returns` where supported. Project `shfmt`/`shellcheck` flags take precedence. Pin `shellcheck` and `shfmt` per project in `mise.toml` ([mise](../mise/SKILL.md)).
+### 2. Keep data handling and prompts safe
+
+- Parse JSON and YAML with jq or Go yq (`mikefarah/yq` using `strenv(VAL)`).
+- Disable interactive prompts with `--yes` and `</dev/null`.
+- Pass positional arguments to `sh -c 'cmd "$1"' _ "$arg"` instead of interpolating strings into `eval`, `sed`, or `awk`.
+
+### 3. Lint and format pinned tools
+
+- Pin ShellCheck and shfmt in `mise.toml` ([mise](../mise/SKILL.md)), and enable optional `.shellcheckrc` checks (`check-extra-masked-returns`, `check-set-e-suppressed`, `require-variable-braces`).
+- Syntax-check Fish scripts one file per invocation.
+
+```bash
+shellcheck <script>
+shfmt -d -i 2 -s <script>
+# Fish scripts (one file per invocation):
+fish --no-config --no-execute -- <script.fish>
+fish_indent --check <script.fish>
+```
 
 ## Gotchas
 
-- **`set -e` exit masking**: `set -e` is disabled inside `if`/`&&`/`||` conditions and function calls within them. Check critical steps explicitly and collect background PIDs with `wait "$pid"`.
-- **Empty globs, empty arrays, & leading-dash filenames**: unmatched globs pass literal `*` unless `shopt -s nullglob` (Bash) or `[ -e "$f" ] || continue` (POSIX) guards the loop. Prefix relative globs (`./*`) or pass `--` so `-` filenames cannot become flags. On macOS Bash 3.2 under `set -u`, empty `"${arr[@]}"` errors; expand via `${arr[@]+"${arr[@]}"}`.
-- **GNU vs BSD userland drift**: `sed -i`, `mktemp`, `date`, `readlink -f`, and `xargs -r` behave differently on macOS vs Linux. Stick to POSIX flags or move cross-platform scripts to Python.
+- **ShellCheck `0.12` vs `dash`**: ShellCheck `0.12` permits POSIX.1-2024 `$'...'` ANSI quoting that `dash` still rejects under `#!/bin/sh`.
+- **macOS Bash 3.2 empty arrays**: Under `set -u`, `"${arr[@]}"` fails when empty on Bash 3.2, so expand via `${arr[@]+"${arr[@]}"}`.
+- **Masked exits under `set -e`**: Split `local out; out="$(cmd)"` (never `local out="$(cmd)"`), check steps inside `if`/`&&`/`||` conditions explicitly, and collect background PIDs with `wait "$pid"`.
+- **Signal traps**: Clean up and re-raise `INT` and `TERM` so callers see signal termination (`trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT`).
+- **Empty globs and leading dashes**: Guard unmatched globs with `shopt -s nullglob` in Bash or `[ -e "$f" ] || continue` in POSIX, and prefix relative globs (`./*`) or pass `--`.
+- **GNU vs BSD userland drift**: `sed -i`, `mktemp`, `date`, `readlink -f`, and `xargs -r` diverge between macOS and Linux, so stick to POSIX flags or graduate to Python.
 
 ## Documentation
 
-- [ShellCheck Wiki](https://www.shellcheck.net/wiki/) · [shfmt](https://github.com/mvdan/sh) · [POSIX Shell](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html) · [Fish docs](https://fishshell.com/docs/current/)
-- Companions: [python/script](../python/references/script/GUIDE.md), [mise](../mise/SKILL.md), [github/ci-cd](../github/references/ci-cd/GUIDE.md), [subagent](../subagent/SKILL.md).
+- [ShellCheck Wiki](https://www.shellcheck.net/wiki/)
+- [shfmt](https://github.com/mvdan/sh)
+- [POSIX Shell](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html)
+- [Fish docs](https://fishshell.com/docs/current/)
+- Companion skills: [python/script](../python/references/script/GUIDE.md), [mise](../mise/SKILL.md), [github/ci-cd](../github/references/ci-cd/GUIDE.md), [subagent](../subagent/SKILL.md).

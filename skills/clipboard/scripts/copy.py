@@ -62,10 +62,7 @@ def _emit_osc52(payload: bytes) -> str:
         return f"Sent {len(payload)} UTF-8 bytes via OSC 52 (unverified; terminal owns clipboard)."
     zellij = shutil.which("zellij") if os.environ.get("ZELLIJ") and not os.environ.get("CLIPBOARD_IN_PANE") else None
     if zellij is None:
-        raise RuntimeError(
-            "Linux requires WAYLAND_DISPLAY with wl-copy and wl-paste, or DISPLAY with xclip "
-            "(or a TTY/Zellij session for OSC 52)"
-        )
+        raise RuntimeError("OSC 52 requires an interactive TTY or a Zellij session")
     with tempfile.TemporaryDirectory(prefix="clipboard-osc52-") as tmp:
         payload_path = Path(tmp) / "payload"
         fd = os.open(payload_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -89,7 +86,7 @@ def _emit_osc52(payload: bytes) -> str:
             "--emit-osc52-file",
             str(payload_path),
         ]
-        res = subprocess.run(  # noqa: S603 - fixed local executables and temp file
+        res = subprocess.run(
             cmd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -143,14 +140,14 @@ def copy_text(payload: bytes, *, keep_final_newline: bool = False, osc52: bool =
     # Clipboard owners fork and keep serving the selection. Pipes inherited by
     # those children would keep subprocess.run(capture_output=True) waiting.
     with tempfile.TemporaryFile() as errors:
-        written = subprocess.run(  # noqa: S603 - fixed native executable; payload is stdin
+        written = subprocess.run(
             copy, input=payload, stdout=subprocess.DEVNULL, stderr=errors, env=env, timeout=TIMEOUT, check=False
         )
         if written.returncode:
             raise RuntimeError(f"{Path(copy[0]).name} failed (exit {written.returncode}){diagnostics(errors)}")
         errors.seek(0)
         errors.truncate()
-        read = subprocess.run(  # noqa: S603 - fixed native executable and arguments
+        read = subprocess.run(
             paste,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,

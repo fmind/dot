@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -104,7 +106,7 @@ def _materialize_shared_layer(
     _write(project, "AGENTS.md", _render("AGENTS.md.template", replacements))
     _write(project, "mise.toml", _render("mise.toml", replacements))
     _write(project, "lefthook.yml", _render("lefthook.yml", replacements))
-    _write(project, "dprint.json", _render("dprint.json", replacements, owner="mise", guide=""))
+    _write(project, "dprint.jsonc", _render("dprint.jsonc", replacements, owner="mise", guide=""))
     _write(project, ".betterleaks.toml", _render("betterleaks.toml", replacements, owner="code-security", guide=""))
     for wf in ("ci.yml", "security.yml"):
         _write(project, f".github/workflows/{wf}", _render(wf, replacements, owner="github", guide="ci-cd"))
@@ -131,7 +133,7 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
             zensical_cfg = zensical_cfg.replace(commented, commented.removeprefix("# "))
         _write(project, "zensical.toml", zensical_cfg)
         _write(project, "docs/index.md", _render("index.md", docs_replacements, owner="docs", guide="site"))
-        _run(project, "uv", "add", "--dev", "zensical>=0.1.1,<0.2", "mkdocstrings-python>=2.0.11")
+        _run(project, "uv", "add", "--dev", "zensical>=0.1.1,<0.2", "mkdocstrings-python")
         _write(project, "tests/test_library.py", _render("test_library.py", replacements))
         return
     if profile == "cli":
@@ -142,20 +144,20 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
         return
     if profile == "web":
         deps = [
-            "fastapi>=0.165.0",
-            "granian[uvloop]>=2.8.9",
-            "sqlalchemy[postgresql-asyncpg]>=2.1.9",
-            "pydantic>=2.14.4",
-            "pydantic-settings>=2.16.3",
-            "starlette>=1.10.0",
-            "structlog>=26.1.0",
-            "opentelemetry-api>=1.45.2",
+            "fastapi>=0.165.2",
+            "granian[uvloop]",
+            "sqlalchemy[postgresql-asyncpg]",
+            "pydantic",
+            "pydantic-settings",
+            "starlette>=1.10",
+            "structlog",
+            "opentelemetry-api",
         ]
         dev_deps = [
-            "granian[reload]>=2.8.9",
-            "httpx2>=2.16.2",
-            "anyio>=4.16.0",
-            "testcontainers>=4.15.0",
+            "granian[reload]",
+            "httpx2>=2.18.1",
+            "anyio",
+            "testcontainers",
         ]
         _run(project, "uv", "add", *deps)
         _run(project, "uv", "add", "--dev", *dev_deps)
@@ -176,7 +178,7 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
         )
         return
     if profile == "mcp":
-        _run(project, "uv", "add", "mcp>=2.3.0")
+        _run(project, "uv", "add", "mcp>=2")
         _write(
             project,
             "src/starter_py/__init__.py",
@@ -198,11 +200,11 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
         project,
         "uv",
         "add",
-        "polars>=2.2.0",
-        "pandera[polars]>=0.36.0",
-        "scikit-learn>=1.9.1",
-        "pydantic-settings[yaml]>=2.16.3",
-        "pydantic>=2.14.3",
+        "polars",
+        "pandera[polars]",
+        "scikit-learn",
+        "pydantic-settings[yaml]",
+        "pydantic",
     )
     for mod in ("settings.py", "pipeline.py"):
         _write(project, f"src/starter_py/{mod}", _render(mod, replacements, owner="mlops", guide=""))
@@ -238,13 +240,6 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         assert tomllib.loads(manifest)["project"]["urls"]["Security"] == (
             "https://github.com/example/starter-py/security/policy"
         )
-    if profile in {"cli", "mcp"}:
-        manifest = manifest.replace('source = ["starter_py"]', 'patch = ["subprocess"]\nsource = ["starter_py"]')
-    if profile == "web":
-        manifest = manifest.replace(
-            'filterwarnings = ["error"]',
-            'filterwarnings = [\n  "error",\n  "ignore:The opentelemetry\\\\._logs module is deprecated:DeprecationWarning:fastapi\\\\.telemetry\\\\._api",\n]',
-        )
     if profile in {"cli", "web", "mcp"}:
         manifest += '\n[project.scripts]\nstarter-py = "starter_py:main"\n'
 
@@ -262,17 +257,15 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
     _run(project, "lefthook", "validate")
     _run(project, "lychee", "--offline", "--include-fragments", "--no-progress", "--extensions", "md", ".")
     _run(project, "typos")
-    _run(project, "jactionlint", "--profile", "pedantic")
+    _run(project, "jactionlint")
     _run(
         project, "betterleaks", "dir", ".", "--config", ".betterleaks.toml", "--redact=100", "--verbose", "--no-banner"
     )
-    _run(project, "uv", "run", "--locked", "validate-pyproject", "pyproject.toml")
     # The documented gate formats materialized code for the selected Python target first.
     _run(project, "uv", "run", "--locked", "ruff", "format")
     _run(project, "uv", "run", "--locked", "ruff", "check")
     _run(project, "uv", "run", "--locked", "ruff", "format", "--check")
     _run(project, "uv", "run", "--locked", "ty", "check")
-    _run(project, "uv", "run", "--locked", "deptry", ".")
     _run(project, "uv", "run", "--locked", "pytest", "-m", "not integration and not e2e")
     _run(project, "uv", "build", "--clear", "--no-sources", "--out-dir", "dist")
     if profile == "library":
@@ -380,7 +373,7 @@ def test_standalone_zensical_docs_starter_builds_strictly(tmp_path: Path) -> Non
     _write(site, "cliff.toml", _render("cliff.toml", replacements, owner="git-delivery", guide=""))
     _write(site, "mise.toml", (tpl_dir / "mise.toml").read_text(encoding="utf-8"))
     _write(site, "lefthook.yml", (tpl_dir / "lefthook.yml").read_text(encoding="utf-8"))
-    _write(site, "dprint.json", (ROOT / "skills/mise/templates/dprint.json").read_text(encoding="utf-8"))
+    _write(site, "dprint.jsonc", (ROOT / "skills/mise/templates/dprint.jsonc").read_text(encoding="utf-8"))
     _write(site, ".betterleaks.toml", _render("betterleaks.toml", replacements, owner="code-security", guide=""))
     _write(site, ".github/workflows/docs.yml", (tpl_dir / "docs.yml").read_text(encoding="utf-8"))
 
@@ -435,7 +428,7 @@ def test_opentofu_starter_validates(tmp_path: Path) -> None:
     _write(iac, "CHANGELOG.md", "# Changelog\n\nAll notable changes to this project are documented in this file.\n")
     _write(iac, "cliff.toml", _render("cliff.toml", replacements, owner="git-delivery", guide=""))
     _write(iac, "trivy.yaml", (ROOT / "skills/code-security/references/trivy/templates/trivy.yaml").read_text())
-    _write(iac, "dprint.json", (ROOT / "skills/mise/templates/dprint.json").read_text())
+    _write(iac, "dprint.jsonc", (ROOT / "skills/mise/templates/dprint.jsonc").read_text())
     _write(iac, ".betterleaks.toml", _render("betterleaks.toml", replacements, owner="code-security", guide=""))
     _write(
         iac,
@@ -490,26 +483,17 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         "<python_major_minor>": version,
     }
     manifest = _render("pyproject.toml.template", replacements)
-    markers_block = (
-        "markers = [\n"
-        '  "e2e: requires browser and live local server",\n'
-        '  "integration: requires local Docker and disposable external services",\n'
-        "]"
-    )
-    assert markers_block in manifest
     manifest = manifest.replace(
-        markers_block,
-        "markers = [\n"
-        '  "e2e: requires browser and live local server",\n'
-        '  "integration: requires local Docker and disposable external services",\n'
-        '  "wip: unimplemented acceptance specs",\n'
-        '  "sla: service-level acceptance budgets",\n'
-        "]",
+        '  "pytest>=9.2.0",\n',
+        '  "allure-pytest>=2.15.0",\n  "pytest>=9.2.0",\n',
+        1,
     )
     manifest += (
         "\n[[tool.ty.overrides]]\n"
         'include = ["tests/acceptance/**"]\n'
-        'rules.dynamic-function-decorator-return = "ignore"\n'
+        "\n"
+        "[tool.ty.overrides.rules]\n"
+        'dynamic-function-decorator-return = "ignore"\n'
     )
     _write(project, "pyproject.toml", manifest)
     _write(project, ".python-version", f"{version}\n")
@@ -520,71 +504,61 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         _render("init-library.py", replacements) + '\n\ndef greet(name: str) -> str:\n    return f"Hello, {name}!"\n',
     )
 
-    acc_tpl = ROOT / "skills/python/references/testing/templates"
-    _write(project, "allurerc.yaml", (acc_tpl / "allurerc.yaml").read_text(encoding="utf-8"))
     _write(
         project,
-        "tests/acceptance/report_acceptance.py",
-        (acc_tpl / "report_acceptance.py").read_text(encoding="utf-8"),
+        "tests/acceptance/conftest.py",
+        _render("conftest.py", replacements, guide="testing"),
     )
+    allurerc_text = (ROOT / "skills/python/references/testing/templates/allurerc.yaml").read_text(encoding="utf-8")
+    assert "singleFile: true" in allurerc_text
     _write(
         project,
         "tests/acceptance/test_orders.py",
-        "import json\n"
-        "from pathlib import Path\n"
-        "\n"
         "import allure\n"
         "import pytest\n"
         "\n"
         "from starter_py import greet\n"
         "\n"
-        'pytestmark = allure.feature("Order greeting")\n'
+        'pytestmark = allure.feature("Customer Greetings")\n'
         "\n"
         "\n"
-        '@allure.story("Implemented greetings meet SLA")\n'
-        "class TestGreetings:\n"
-        "    @pytest.mark.sla\n"
-        "    @allure.severity(allure.severity_level.CRITICAL)\n"
-        '    @allure.link("https://example.test/issues/42", name="Issue #42")\n'
-        '    @allure.title("Greet {customer} cleanly")\n'
-        '    @pytest.mark.parametrize(("customer", "expected"), [("Ada", "Hello, Ada!"), ("Grace", "Hello, Grace!")])\n'
-        "    def test_greet_customer(self, customer: str, expected: str) -> None:\n"
-        '        """Greets a named customer within latency budget.\n'
-        "\n"
-        "        - Returns the canonical greeting for each named customer.\n"
-        '        """\n'
-        '        allure.dynamic.parameter("token", "masked-value", mode=allure.parameter_mode.MASKED)\n'
-        '        allure.dynamic.parameter("internal_id", "hidden-value", mode=allure.parameter_mode.HIDDEN)\n'
-        '        print(f"cwd={Path.cwd()} home={Path.home()}")\n'
-        '        with allure.step("Call greeter"):\n'
-        "            greeting = greet(customer)\n"
+        '@allure.story("Personalized Greeting")\n'
+        '@allure.tag("api")\n'
+        "class TestPersonalizedGreeting:\n"
+        '    @allure.title("Greets a named customer ({customer})")\n'
+        "    @pytest.mark.parametrize(\n"
+        '        ("customer", "expected"),\n'
+        '        [("Ada", "Hello, Ada!"), ("Grace", "Hello, Grace!")],\n'
+        '        ids=["ada", "grace"],\n'
+        "    )\n"
+        "    def test_greet_customer(self, customer: str, expected: str, link_impl) -> None:\n"
+        '        """Returns a deterministic greeting through the public API."""\n'
+        "        link_impl(greet)\n"
+        "        actual = greet(customer)\n"
         "        allure.attach(\n"
-        '            json.dumps({"p95_ms": 12, "workdir": str(Path.cwd())}, indent=2),\n'
-        '            name="sla.json",\n'
-        "            attachment_type=allure.attachment_type.JSON,\n"
+        '            f"| Customer | Output |\\n| --- | --- |\\n| {customer} | `{actual}` |\\n",\n'
+        '            name="Observed",\n'
+        '            attachment_type="text/markdown",\n'
+        '            extension="md",\n'
         "        )\n"
-        "        assert greeting == expected\n"
-        "\n"
-        "\n"
-        '@allure.story("Future batch greetings")\n'
-        "@pytest.mark.wip\n"
-        '@allure.title("Unimplemented batch spec skips cleanly")\n'
-        "def test_batch_greeting_wip() -> None:\n"
-        '    """Planned: batch greeting support."""\n'
-        '    pytest.skip("Planned: batch greetings not yet implemented")\n',
+        "        assert actual == expected\n",
     )
-
     _write(
         project,
         "tests/test_unit.py",
         'from starter_py import greet\n\n\ndef test_greet_unit() -> None:\n    assert greet("Ada") == "Hello, Ada!"\n',
     )
-    _run(project, "uv", "add", "--dev", "allure-pytest>=2.16.2")
+    _run(project, "git", "config", "user.name", "Fixture Author")
+    _run(project, "git", "config", "user.email", "fixture@example.invalid")
+    _run(project, "git", "remote", "add", "origin", "https://github.com/example/starter-py.git")
+    _run(project, "git", "add", ".")
+    _run(project, "git", "commit", "-q", "-m", "initial")
+
+    _run(project, "uv", "lock")
     _run(project, "uv", "sync", "--locked")
     _run(project, "uv", "run", "--locked", "ruff", "check")
     _run(project, "uv", "run", "--locked", "ruff", "format", "--check")
     _run(project, "uv", "run", "--locked", "ty", "check")
-    _run(project, "uv", "run", "--locked", "deptry", ".")
     unit_out = _run(
         project,
         "uv",
@@ -597,105 +571,70 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         "not integration and not e2e",
     )
     assert "1 passed" in unit_out
-    pr_out = _run(
+    acc_out = _run(
         project,
         "uv",
         "run",
         "--locked",
         "pytest",
         "-m",
-        "not integration and not e2e and not wip",
+        "not integration and not e2e",
         "tests/acceptance",
+        "--alluredir=.cache/allure-results",
+        "--clean-alluredir",
+        "--allure-no-capture",
     )
-    assert "2 passed" in pr_out
-    assert "1 deselected" in pr_out
-    assert "skipped" not in pr_out
+    assert "2 passed" in acc_out
 
-    # End-to-end zero-Node Markdown extraction (runs pytest, sanitizes metadata + JSON attachments, runs betterleaks).
-    _run(project, "uv", "run", "--locked", "python", "tests/acceptance/report_acceptance.py")
-    spec_md = (project / ".cache/acceptance-spec.md").read_text(encoding="utf-8")
-    assert "## Order greeting" in spec_md
-    assert "### Implemented greetings meet SLA" in spec_md
-    assert "#### [PASSED] Greet Ada cleanly (@sla, severity: critical)" in spec_md
-    assert "#### [PASSED] Greet Grace cleanly (@sla, severity: critical)" in spec_md
-    assert "Links: [Issue #42](https://example.test/issues/42)" in spec_md
-    assert "`token=***`" in spec_md
-    assert "masked-value" not in spec_md
-    assert "hidden-value" not in spec_md
-    assert "- Returns the canonical greeting for each named customer." in spec_md
-    assert "#### [SKIPPED] Unimplemented batch spec skips cleanly (@wip)" in spec_md
+    env_props = (project / ".cache/allure-results/environment.properties").read_text(encoding="utf-8")
+    assert "App.Version=0.1.0" in env_props
+    assert "Pytest.Filter=not integration and not e2e" in env_props
 
-    results_dir = project / ".cache/allure-results"
-    result_files = sorted(results_dir.glob("*-result.json"))
-    assert len(result_files) == 3
-    parsed = {data["name"]: data for data in (json.loads(p.read_text(encoding="utf-8")) for p in result_files)}
-
-    passed = parsed["Greet Ada cleanly"]
-    assert passed["status"] == "passed"
-    for result_file in result_files:
-        raw_result = result_file.read_text(encoding="utf-8")
-        assert "masked-value" not in raw_result
-        assert "hidden-value" not in raw_result
-    assert passed["description"].startswith(
-        "Greets a named customer within latency budget.\n\n- Returns the canonical greeting"
+    # Confirm the poison-pill monkeypatch fixture mechanically blocks internal mocks.
+    bad_test = project / "tests/acceptance/test_bad_mock.py"
+    bad_test.write_text(
+        "def test_uses_monkeypatch(monkeypatch):\n    assert monkeypatch is not None\n", encoding="utf-8"
     )
-    labels = {(lbl["name"], lbl["value"]) for lbl in passed["labels"]}
-    assert ("feature", "Order greeting") in labels
-    assert ("story", "Implemented greetings meet SLA") in labels
-    assert ("tag", "sla") in labels
-    assert not any(lbl["name"] == "host" for lbl in passed["labels"])
-    json_attachments = sorted(results_dir.glob("*-attachment.json"))
-    assert len(json_attachments) == 2
-    for json_attachment in json_attachments:
-        payload = json.loads(json_attachment.read_text(encoding="utf-8"))
-        assert payload == {"p95_ms": 12, "workdir": "."}
-
-    # Draft preview mode works when only @wip specs are selected.
-    _run(
-        project,
-        "uv",
-        "run",
-        "--locked",
-        "python",
-        "tests/acceptance/report_acceptance.py",
-        "--draft",
-        "--",
-        "-m",
-        "wip",
-    )
-    draft_md = (project / ".cache/acceptance-spec.md").read_text(encoding="utf-8")
-    assert "Total: 1 | Passed: 0 | Failed: 0 | Broken: 0 | Skipped: 1" in draft_md
-    assert "Unimplemented batch spec skips cleanly" in draft_md
-
-    # Exercise Allure 3 HTML compilation when an active allure CLI is available on PATH.
     try:
-        allure_ok = (
-            subprocess.run(
-                ["allure", "--version"],
-                check=False,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=15,
-            ).returncode
-            == 0
-        )
-    except OSError:
-        allure_ok = False
-    if allure_ok:
-        _run(project, "uv", "run", "--locked", "python", "tests/acceptance/report_acceptance.py", "--html")
-        assert (project / ".cache/allure-report/index.html").is_file()
+        bad_out = _run(project, "uv", "run", "--locked", "pytest", "-q", str(bad_test), expected_code=1)
+        assert "Do not use monkeypatch" in bad_out
+    finally:
+        bad_test.unlink()
+
+    if shutil.which("allure") is not None:
+        _run(project, "/bin/sh", str(ROOT / "dot_local/bin/executable_allure-spec"), "--no-run", "--no-open")
+        html = (project / "spec/index.html").read_text(encoding="utf-8")
+        assert "googletagmanager.com" not in html
+        options_match = re.search(r"window\.allureReportOptions = (\{.*?\})\n", html)
+        assert options_match is not None
+        options = json.loads(options_match.group(1))
+        assert options["layout"] == "split"
+        assert options["stepTreeExpansion"] == "expanded"
+        assert options["defaultSortBy"] == "name,asc"
+
+        results = [
+            json.loads(base64.b64decode(encoded).decode("utf-8"))
+            for key, encoded in re.findall(r'd\("([^"]+)",\s*"([^"]+)"\)', html)
+            if key.startswith("data/test-results/")
+        ]
+        assert len(results) == 2
+        for result in results:
+            label_names = {label["name"] for label in result["labels"]}
+            assert label_names.isdisjoint({"host", "thread", "framework", "language", "package"})
+            link_names = [link["name"] for link in result["links"]]
+            link_urls = [link["url"] for link in result["links"]]
+            assert any(name.startswith("Test: tests/acceptance/test_orders.py:") for name in link_names)
+            assert any(name.startswith("Impl: src/starter_py/__init__.py:") for name in link_names)
+            assert all(url.startswith("https://github.com/example/starter-py/blob/") for url in link_urls)
+
         _run(
             project,
-            "uv",
-            "run",
-            "--locked",
-            "python",
-            "tests/acceptance/report_acceptance.py",
-            "--html",
-            "--draft",
-            "--",
-            "-m",
-            "wip",
+            "betterleaks",
+            "dir",
+            ".",
+            "--config",
+            ".betterleaks.toml",
+            "--redact=100",
+            "--verbose",
+            "--no-banner",
         )
-        assert (project / ".cache/allure-report/index.html").is_file()

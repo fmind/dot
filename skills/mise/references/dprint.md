@@ -5,36 +5,35 @@ description: "Configure and format JSON, Markdown, TOML, and YAML with dprint."
 
 # dprint
 
-Format JSON, Markdown, TOML, and YAML with `dprint` (Python formatting and linting belong to [Ruff](../../python/references/foundation/GUIDE.md#ruff)).
+Format JSON, Markdown, TOML, and YAML with `dprint`. Python formatting and linting belong to [Ruff](../../python/references/foundation/GUIDE.md#ruff).
 
 ## Configuration
 
-Commit a version-pinned `dprint.json` (or `.config/dprint.json`, 0.64+) at the repo root. Never rely on global fallback config in gates, which can prompt before `fmt`.
+Commit a version-pinned `dprint.jsonc` (or `.config/dprint.jsonc`, `0.64+`) at the repo root, and never rely on global fallback config in gates (which can prompt before `fmt`).
 
-1. **Copy (default)**: copy [dprint.json](../templates/dprint.json) (or `fmind/dot`'s root `dprint.json`), prune unused excludes, and bump plugins per repo.
-1. **Extends**: reference a local path or commit-pinned URL (`"https://raw.githubusercontent.com/fmind/dot/<commit>/dprint.json"`) in `"extends"` and override locally.
+- **Copy (default)**: Copy [dprint.jsonc](../templates/dprint.jsonc) (or `fmind/dot`'s root `dprint.jsonc`), prune unused excludes, and bump plugins per repo.
+- **Extends**: Reference a local path or commit-pinned URL (`"https://raw.githubusercontent.com/fmind/dot/<commit>/dprint.jsonc"`) in `"extends"` and override locally.
 
 ## Commands
 
-Add/pin plugins with `dprint add <plugin>` and expose the standard tasks:
+Add or pin plugins with `dprint add <plugin>` and wire `dprint` into `format`, `check`, and `lefthook.yml`:
 
 ```toml
-[tasks."format:dprint"]
-description = "Format JSON, Markdown, TOML, YAML (dprint)"
-run = "dprint fmt --allow-no-files" # mise appends {staged_files}; prevents exit 14 on empty lists
-
-[tasks."check:format"]
-description = "Check config and markup formatting (dprint)"
-run = "dprint check"
+# Inside [tasks.format] run = [..., "dprint fmt --allow-no-files"]
+# Inside [tasks.check]  run = [..., "dprint check", ...]
+# In lefthook.yml pre-commit: run: dprint fmt --allow-no-files -- {staged_files}
 ```
 
 ## Gotchas
 
-- **Pin `npm:` plugin checksums**: prefer `npm:@dprint/markdown@<version>@<sha256>` over unhashed specifiers or `.wasm` URLs. Preview updates with `dprint config update --dry-run` and apply via [upgrade-tools](upgrade-tools/GUIDE.md).
-- **Set `markdown.textWrap: "never"` with `@dprint/markdown`**: preserves scannable bullet/paragraph lines and HTML blocks without mid-sentence line splits. Fenced JSON/TOML/YAML blocks only format when those plugins are also configured. On Zensical / Python-Markdown sites using nested lists inside admonitions or tabs, also set `"list.indentKind": "pythonMarkdown"` (and `"hardBreakKind": "doubleSpace"` when preserving trailing-space breaks) so 4-space indentation stays intact.
-- **Keep repo excludes explicit**: list generated locks (`**/*-lock.json`) and dynamic template files in `excludes`, and pass `--allow-no-files` for `{staged_files}` hook invocations (`dprint check` verifies the full tree).
+- **Pin `npm:` plugin checksums**: Prefer `npm:@dprint/markdown@<version>@<sha256>` over unhashed specifiers or `.wasm` URLs. Preview updates with `dprint config update --dry-run` and apply via [upgrade-tools](upgrade-tools/GUIDE.md).
+- **Set `markdown.textWrap: "never"` with `@dprint/markdown`**: Preserves scannable bullet and paragraph lines and HTML blocks without mid-sentence line splits (fenced JSON, TOML, and YAML blocks format only when those plugins are also configured). On Zensical or Python-Markdown sites using nested lists inside admonitions or tabs, also set `"list.indentKind": "pythonMarkdown"` (and `"hardBreakKind": "doubleSpace"` when preserving trailing-space breaks) so 4-space indentation stays intact.
+- **Keep repo excludes explicit**: List committed generated locks (`**/*-lock.json`) and dynamic template files in `excludes` (global `DPRINT_GLOBAL_GITIGNORE=1` covers `~/.config/git/ignore` scratch folders), and pass `--allow-no-files` for `{staged_files}` hook invocations (`dprint check` verifies the full tree).
 
 ## Documentation
 
-- [dprint](https://dprint.dev) · [Configuration](https://dprint.dev/config/) · [CLI](https://dprint.dev/cli/) · [releases](https://github.com/dprint/dprint/releases)
+- [dprint](https://dprint.dev)
+- [Configuration](https://dprint.dev/config/)
+- [CLI](https://dprint.dev/cli/)
+- [dprint releases](https://github.com/dprint/dprint/releases)
 - Companion skills: [mise](../SKILL.md), [lefthook](../../git-delivery/references/lefthook.md).

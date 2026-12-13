@@ -1,5 +1,5 @@
 // Near-final /draft slide starter built on @local/fmind:0.1.0.
-// Flip `draft: true` to `draft: false` (or pass `--input draft=true` with `draft: auto`) when moving to /write.
+// Flip `draft: true` to `draft: false` (or use `draft: auto` and omit `--input draft=true`) when moving to /write.
 #import "@local/fmind:0.1.0": *
 
 #show: fmind-deck.with(

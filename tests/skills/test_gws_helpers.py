@@ -623,4 +623,4 @@ def test_drive_upload_gws_session_errors_and_transient_retry(tmp_path: Path, mon
         },
     )
     with pytest.raises(RuntimeError, match="size missing or mismatch"):
-        mod._verify_readback("file_12345678", "id", None, False, False, digest, 9, tmp_path)  # noqa: SLF001
+        mod._verify_readback("file_12345678", "id", None, False, False, digest, 9, tmp_path)
