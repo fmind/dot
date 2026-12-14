@@ -31,7 +31,6 @@ dot context --check
 - [pi](references/pi.md): Operate Pi CLI fallback sessions, lean managed settings, and local models.
 - [project-setup](references/project-setup.md): Set up repo AGENTS.md, shared skills, discovery, host overrides, and vendor skills.
 - [remote-control](references/remote-control.md): Headless agy Remote Control: session tunnels, daemon, and project registry.
-- [statusline](references/statusline.md): Configure or diagnose the managed agy status line and terminal title.
 - [task-prompts](references/task-prompts/GUIDE.md): Write task, delegation, and handoff prompts, or resume, compact, and fork agy sessions.
 
 <!-- guides:end -->

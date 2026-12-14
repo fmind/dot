@@ -11,7 +11,7 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 
 ### 1. Add CI
 
-- On personal `fmind/*` repos, use SHA-pinned `fmind/.github/actions/setup-mise@<sha> # v2.1.0` inside [ci.yml](templates/ci.yml) (`UV_MALWARE_CHECK=1 uv sync --locked`, `mise run all`, PR `uv.lock` `uv audit --locked`, and clean `git status --porcelain`). On client repos, use SHA-pinned `jdx/mise-action`.
+- On personal `fmind/*` repos, use SHA-pinned `fmind/.github/actions/setup-mise@<sha> # v2.1.0` inside [ci.yml](templates/ci.yml) (`UV_NO_EDITABLE: "1"`, `UV_MALWARE_CHECK=1 uv sync --all-groups --locked`, `mise run all`, PR `uv.lock` `uv audit --locked`, and clean `git status --porcelain`). On client repos, use SHA-pinned `jdx/mise-action`.
 - When `cd.yml` calls `ci.yml` via `workflow_call`, give `ci.yml` a literal concurrency prefix (`ci-...`) and `cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}` so `ci.yml` never collides with `cd-` on tags.
 
 ### 2. Add scheduled security scans
@@ -40,9 +40,9 @@ betterleaks git --redact=100 --verbose --no-banner --log-opts="${BASE_SHA}..${HE
 
 ## Principles
 
-- **Simple steps, locked installs, least privilege**: Keep each `run:` step to one short command calling `mise run <task>` or a checked script (avoid inline YAML shell blobs outside minimal `$GITHUB_OUTPUT`/`$GITHUB_STEP_SUMMARY` plumbing). Pass `install_args: --locked` on `jdx/mise-action` (`cache: true` in CI, `cache: false` in deploy and weekly security scans) or reuse `fmind/.github/actions/setup-mise@<sha>` on personal repos, set top-level `permissions: {}` with minimal job scopes and `UV_LOCKED: "1"`, and avoid bare `uvx`.
+- **Simple steps, locked installs, least privilege**: Keep each `run:` step to one short command calling `mise run <task>` or a checked script (avoid inline YAML shell blobs outside minimal `$GITHUB_OUTPUT`/`$GITHUB_STEP_SUMMARY` plumbing). Pass `install_args: --locked` on `jdx/mise-action` (`cache: true` in CI, `cache: false` in deploy and weekly security scans) or reuse `fmind/.github/actions/setup-mise@<sha>` on personal repos, set top-level `permissions: {}` with minimal job scopes, `MISE_LOCKED: "1"`, `UV_LOCKED: "1"`, and `UV_NO_EDITABLE: "1"`, and avoid bare `uvx`.
 - **Pin actions immutably**: Standardize on `<owner>/<repo>@<sha> # vX.Y.Z` (`jactionlint` enforces full SHAs and version comments). Dependabot refreshes Actions monthly (7-day cooldown) and patches lockfile CVEs, while [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md) owns planned upgrades.
-- **Libraries (opt-in)**: Keep standalone CLIs and apps on the single `mise run all` gate in [ci.yml](templates/ci.yml). On published libraries, optionally add a `compat` matrix (`requires-python` floor), a `lowest` job (`UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --preview-features malware-check --no-build --resolution lowest-direct --no-dev --with pytest ... pytest -q`), and a `test:wheel` check.
+- **Libraries (opt-in)**: Keep standalone CLIs and apps on the single `mise run all` gate in [ci.yml](templates/ci.yml). On published libraries, optionally add a `compat` matrix (`requires-python` floor) and a `lowest` job (`UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --preview-features malware-check --no-build --resolution lowest-direct --no-dev --with pytest ... pytest -q`).
 
 ## Gotchas
 

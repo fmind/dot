@@ -20,6 +20,7 @@ Issues = "https://github.com/<owner>/<slug>/issues"
 
 [dependency-groups]
 dev = [
+  "pytest-claims>=0.1.2",
   "pytest-randomly>=5.1.0",
   "pytest-socket>=0.8.1",
   "pytest-timeout>=2.4.0",
@@ -33,8 +34,9 @@ requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv]
-# 48h supply-chain cooldown matching mise.toml; override per package only for urgent CVE fixes.
+# 48h supply-chain cooldown matching mise.toml; override per package only for urgent CVE fixes or timestamp-bounded first-party releases.
 exclude-newer = "2d"
+no-build = true
 preview-features = ["audit-command", "malware-check"]
 
 [tool.ruff]
@@ -75,16 +77,11 @@ ignore = [
   "S603", # rely on S602/S604-S607/PLW1510 rather than flagging every variable argv
 ]
 
-[tool.ruff.lint.mccabe]
-max-complexity = 12
-
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = [
   "ANN", # test helpers and fixtures need not carry full type annotations
   "C901", # allow larger test matrices and scenario helpers
   "S101", # assert statements in test assertions
-  "S105", # synthetic signing secrets in unit tests
-  "S106", # synthetic signing secrets in unit tests
   "S607", # executable names without absolute paths in test subprocess calls
   "SLF001", # allow unit tests to exercise private helpers and module boundaries directly
   "T201", # print statements allowed in test scripts and smoke helpers
@@ -98,26 +95,19 @@ respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]`; re
 return-type-inference = "always" # infer returns on unannotated helpers (e.g. tests where ANN is off)
 
 [tool.ty.rules]
-blanket-ignore-comment = "error" # require `ty: ignore[<rule>]`
-disjoint-cast = "error" # reject impossible casts between non-overlapping types
-division-by-zero = "error" # reject statically known division by zero
-dynamic-function-decorator-return = "error" # prevent untyped decorators from erasing function signatures
-invalid-legacy-positional-parameter = "error" # catch misused `__param` positional-only conventions
-mismatched-enum-name = "error" # keep Enum names aligned with assigned symbols
-mismatched-namedtuple-name = "error" # keep NamedTuple names aligned with assigned symbols
-mismatched-sentinel-name = "error" # keep PEP 661 sentinel names aligned with assigned symbols
-missing-override-decorator = "error" # require PEP 698 `@override` on subclass overrides
-missing-type-argument = "error" # reject bare generics (e.g. `dict` -> `dict[Unknown, Unknown]`)
-possibly-missing-attribute = "error" # catch attributes only assigned on some branches
-possibly-missing-import = "error" # catch conditional imports that may not bind
-possibly-unresolved-reference = "error" # catch variables bound only on some branches
-unsupported-dynamic-base = "error" # reject untypable dynamic class bases
+all = "error" # enable all ty rules, opting out only of noisy gradual-typing checks
+redundant-condition-strict = "ignore" # allow defensive checks on narrowed or gradual types
+truthiness-test-of-none-union = "ignore" # allow idiomatic truthiness checks on str | None
+unsound-assignment = "ignore" # allow gradual Any assignments across dynamic boundaries
+unsound-return = "ignore" # allow gradual Any returns from dynamic helpers
+unsound-yield = "ignore" # allow gradual Any yields in fixtures and generators
 
 [tool.pytest]
 testpaths = ["tests"]
 # Offline by default, short tracebacks for token efficiency, and -ra to expose hidden skips.
 # Keep the pytest header visible in full runs so pytest-randomly prints --randomly-seed for replay.
 addopts = ["-ra", "--tb=short", "--allow-hosts=127.0.0.1,::1", "--allow-unix-socket"]
+claims_forbid_fixtures = ["monkeypatch"]
 empty_parameter_set_mark = "fail_at_collect"
 filterwarnings = ["error"]
 markers = [

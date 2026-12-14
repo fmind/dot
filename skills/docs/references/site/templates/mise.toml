@@ -1,9 +1,8 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
-# For standalone Zensical sites only (shared repo-core: skills/mise/templates/repo-core.toml; synced by `mise run format:skills`).
+# For standalone Zensical sites only (shared repo-core: skills/mise/templates/repo-core.toml).
 # Existing Python repos keep skills/python/references/foundation/templates/mise.toml and copy only build:docs and serve:docs.
 
-# repo-core:settings:start
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
 min_version = "2026.12.6"
 
@@ -18,17 +17,14 @@ task.run_auto_install = false
 # Uncomment after running `mise lock` to enforce locked installs locally and in CI.
 # [tool_config]
 # locked = true
-# repo-core:settings:end
 
 [tools]
-# repo-core:tools:start
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
 betterleaks = "latest"
 dprint = "latest"
 jactionlint = "latest"
 lefthook = "latest"
 shellcheck = "latest"
-# repo-core:tools:end
 lychee = "latest"
 python = "3.15"
 typos = "latest"

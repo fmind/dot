@@ -10,7 +10,7 @@ Start from [foundation](../../foundation/GUIDE.md), adding DB or OTel extras onl
    UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev 'granian[reload]' anyio
    ```
    Base `litestar` ships `TestClient`, `msgspec`, and `polyfactory` (add `[jinja]` only for templates). Add OTLP export under `--optional telemetry` (`litestar[opentelemetry]`, `opentelemetry-exporter-otlp-proto-http`) and wire `OpenTelemetryConfig().middleware` inside `middleware=[...]`.
-1. **Shared files & CLI entry**: reuse [telemetry.py](../../foundation/templates/telemetry.py) and [main.py](../../argparse/templates/main.py), add `<slug> = "<package>:main"` under `[project.scripts]`, add Ruff `T20`, and add `[tasks.dev]` (`uv run --locked granian --interface asgi --factory --reload <package>:create_default_app`).
+1. **Shared files & CLI entry**: reuse [telemetry.py](../../foundation/templates/telemetry.py) and [main.py.template](../../argparse/templates/main.py.template), add `<slug> = "<package>:main"` under `[project.scripts]`, add Ruff `T20`, and add `[tasks.dev]` (`uv run --locked granian --interface asgi --factory --reload <package>:create_default_app`).
 1. **Database-backed apps**: add `sqlalchemy[postgresql-asyncpg]` (or `psycopg[binary,pool]` behind PgBouncer) and `--dev testcontainers`. Reuse [compose.yaml](../../../../infra/references/containerize/templates/compose.yaml) and keep `--help`/`--version` free of env loading.
 
 ## Application Conventions

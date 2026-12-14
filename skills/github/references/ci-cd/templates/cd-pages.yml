@@ -13,12 +13,20 @@ concurrency:
   group: cd-${{ github.ref }}
   cancel-in-progress: false
 env:
+  MISE_LOCKED: "1"
   UV_LOCKED: "1"
 jobs:
-  validate:
-    name: Validate and build docs
+  ci:
+    name: CI
+    # A job-level call already runs the caller's tagged commit, so `$/` is that code.
+    uses: $/.github/workflows/ci.yml
+    permissions:
+      contents: read
+  build:
+    name: Build documentation
+    needs: ci
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -33,11 +41,9 @@ jobs:
           version: 2026.12.6
           install_args: --locked
           cache: false
-      - name: Validate the tagged revision
-        # Precondition: `mise run all` builds `site`.
-        run: mise run all
-      - name: Verify no changes
-        run: git status --short && [ -z "$(git status --porcelain)" ]
+      - name: Build documentation site
+        # Precondition: `mise run build:docs` builds `site` strictly.
+        run: mise run build:docs
       - name: Upload tested documentation
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
@@ -45,7 +51,7 @@ jobs:
 
   publish-pages:
     name: Publish GitHub Pages
-    needs: validate
+    needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     concurrency:

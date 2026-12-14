@@ -5,55 +5,42 @@ description: "Manage chezmoi sources, templates, diffs, and apply in fmind/dot."
 
 # Chezmoi Source Standard
 
-Edit chezmoi sources here per `AGENTS.md`. Direct edits under `~/.config` or `~/.gemini` are overwritten on the next apply, and [mise](../../../skills/mise/SKILL.md) tasks wrap chezmoi commands.
-
-## Naming
-
-- Pick the target type first, then attributes in [source-state reference](https://www.chezmoi.io/reference/source-state-attributes/) order (`private_` before `dot_`, since the wrong order yields a literal filename).
-- Register global skill links at `dot_agents/skills/symlink_<name>.tmpl` ([dot-skills](../dot-skills/SKILL.md)).
-- Use `# chezmoi:modify-template` for shell profile modifiers, and store host-shared JSON/JSONC configs as plain specs under `configs/` merged by `dot sync`.
+Edit chezmoi sources here per [AGENTS.md](../../../AGENTS.md), never deployed targets such as `~/.config` or `~/.gemini`.
 
 ## Workflow
 
-### 1. Import an existing file
+### 1. Choose source shape or import
 
-- Import targets with `chezmoi add`, which infers source attributes automatically.
-- Keep `[add] secrets = "error"` so plain `add` rejects files containing secrets.
+- Pick the target type first, then attributes in [source-state](https://www.chezmoi.io/reference/source-state-attributes/) order (`private_` before `dot_`).
+- Put host-shared JSON/JSONC specs and managed shell blocks (`shell.yaml`) in [configs/](../../../configs/) for `dot sync`.
+- Global skills under `skills/<name>/SKILL.md` are linked into `~/.agents/skills/` automatically by `dot sync` ([dot-skills](../dot-skills/SKILL.md)).
+- Import existing files with `chezmoi add`, keeping `[add] secrets = "error"` so secrets are rejected.
 
 ```bash
 chezmoi add <target>
 ```
 
-### 2. Preview changes
+### 2. Preview and validate rendering
 
-- Run `mise run diff` to preview `chezmoi diff --force --no-pager` plus `dot sync --diff` when no target path is given.
-- Pass a target path to narrow the diff.
+- Preview pending diffs and dry-run rendering against an isolated destination.
+- Exercise changed Linux and macOS branches separately and report any unexercised branch.
 
 ```bash
 mise run diff
 # narrow to one target:
 mise run diff -- <target>
-```
-
-### 3. Validate template rendering
-
-- Dry-run rendering against a temporary config and destination on the host OS.
-- Exercise changed Linux and macOS branches separately, and report any unexercised branch.
-
-```bash
 mise run check:chezmoi
 ```
 
-### 4. Check repeatability and hooks
+### 3. Test modifiers and hooks
 
-- Verify existing-target and second-pass modifier behavior in `tests/workstation/test_shell_modifiers.py` and `tests/workstation/test_harness_config.py`.
-- Verify `run_*` and `systemd/user` hook behavior per [lifecycle](references/lifecycle.md).
+- Verify existing-target and second-pass behavior in `tests/workstation/test_shell_modifiers.py`, `tests/workstation/test_harness_config.py`, and `dot/tests/test_sync.py`.
 
-### 5. Apply and fold target edits
+### 4. Apply and fold manual edits
 
-- Apply sources with `mise run apply`, which runs `chezmoi apply --force` and syncs SHA-pinned theme and font externals per [lifecycle](references/lifecycle.md).
-- Fold manual target edits such as `~/.config/nvim/lazy-lock.json` back into the source tree via `chezmoi re-add`.
-- Never re-add `mise.lock`, which `mise run lock` owns.
+- Apply sources via `mise run apply`, which also runs `run_after_dot-sync.sh` (`dot sync` plus `dot trust all`).
+- Fold manual target updates like `~/.config/nvim/lazy-lock.json` back with `chezmoi re-add`.
+- Never `re-add` `mise.lock`, which `mise run lock` owns.
 
 ```bash
 mise run apply
@@ -61,9 +48,9 @@ mise run apply
 chezmoi re-add --source "$(pwd -P)" <target>
 ```
 
-### 6. Diagnose drift
+### 5. Diagnose drift
 
-- Check workstation status and managed or unmanaged targets, and use [installed-link recovery](../dot-skills/references/installed-links.md) or [dot-cli](../../../skills/dot-cli/SKILL.md) when links drift.
+- Check workstation health and managed state, and use [dot-skills](../dot-skills/SKILL.md#gotchas) when installed skill links drift.
 
 ```bash
 mise run doctor
@@ -73,17 +60,17 @@ chezmoi unmanaged
 
 ## Gotchas
 
-- **Modifiers vs JSON specs**: Shell modifiers read `.chezmoi.stdin` via `managed-block.tmpl`. Host-shared JSON/JSONC configs stay plain dprint-formatted files in `configs/` applied by `run_after_dot-sync.sh`.
-- **Keep secrets out of the repo**: Never store secrets or `*.age` files in this public source tree. Store local scoped keys in `0600` `~/.config/dot/secrets/` via `with-secret` ([secret setup](../../../README.md#secret-management), [code-security](../../../skills/code-security/references/code-review/GUIDE.md)).
-- **Escape foreign `{{ ... }}` delimiters**: Write ``{{`{{ .Destination }}`}}`` (including in `.chezmoi.toml.tmpl`) and verify with `chezmoi execute-template < file`.
-- **`.chezmoiignore` uses templated doublestar target patterns**: It skips repo-only paths (`dot/`, `skills/`, `AGENTS.md`) and OS-specific targets (dot-prefixed sources like `.github/` are skipped automatically). Leading `!` negates ignoring and wins regardless of order.
-- **Retire targets via `.chezmoiremove`**: Deleting a source file leaves its deployed target behind, so list retired target globs in `.chezmoiremove`.
-- **Guard shared-directory removals**: Wrap shared entries like skill links with `lstat` and `readlink` checks pointing to this checkout so third-party packages survive, and prune entries once retired everywhere.
-- **Bootstrap config template**: `.chezmoi.toml.tmpl` seeds `~/.config/chezmoi/chezmoi.toml` on `chezmoi init` with `promptStringOnce` host data, `[add] secrets = "error"`, and `[edit] apply = true`.
+- **Keep secrets out of the repo**: Never commit secrets or `*.age` files, and store local keys via `with-secret` ([README](../../../README.md#secret-management)).
+- **Escape foreign `{{ ... }}` delimiters**: Write ``{{`{{ .Destination }}`}}`` and verify with `chezmoi execute-template < file`.
+- **`.chezmoiignore` negation**: Leading `!` overrides ignore patterns regardless of order.
+- **Retire targets via `.chezmoiremove`**: Deleting a source file leaves its target behind. Retired skill symlinks stay untouched until explicitly unlinked after checking `readlink` ([dot-skills](../dot-skills/SKILL.md)).
+- **Hooks (`run_*`)**: Plain scripts run every apply, while `once_` and `onchange_` rerun only on content hash changes.
+- **Systemd daemon safety**: Never restart `antigravity-cli-daemon.service` on apply because active Remote Control sessions may run inside it.
+- **External SHA pins**: `fmind/theme` and font archives fail apply on checksum mismatch, and `mise run upgrade` advances them via `theme_pin.py`.
+- **Headless-safe defaults**: `dot_local/bin/executable_nvim-tty` exits `1` without a TTY, and `dot_config/zellij/config.kdl` forces `TERM "xterm-256color"` ([notifications](../../../skills/agent-harnesses/references/notifications.md)).
 
 ## Documentation
 
-- [chezmoi reference](https://www.chezmoi.io/reference/)
 - [source-state attributes](https://www.chezmoi.io/reference/source-state-attributes/)
 - [templating](https://www.chezmoi.io/user-guide/templating/)
-- [releases](https://github.com/twpayne/chezmoi/releases)
+- Companion skills: [dot-skills](../dot-skills/SKILL.md), [dot-cli](../../../skills/dot-cli/SKILL.md), [mise](../../../skills/mise/SKILL.md).

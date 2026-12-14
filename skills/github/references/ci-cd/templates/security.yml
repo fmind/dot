@@ -16,6 +16,7 @@ concurrency:
   group: security
   cancel-in-progress: true
 env:
+  MISE_LOCKED: "1"
   UV_LOCKED: "1"
 jobs:
   scan:

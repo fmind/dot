@@ -41,5 +41,5 @@ GIT_EDITOR=true git merge --continue
 
 - [git merge](https://git-scm.com/docs/git-merge#_how_to_resolve_conflicts)
 - [git rebase](https://git-scm.com/docs/git-rebase)
-- Adapted from [mattpocock/skills resolving-merge-conflicts](https://github.com/mattpocock/skills/blob/321658273cb1d20b76026717d027d505790106d4/skills/engineering/resolving-merge-conflicts/SKILL.md) (removed upstream in `daa01d8`)
+- Adapted from [mattpocock/skills resolving-merge-conflicts](https://github.com/mattpocock/skills/blob/321658273cb1d20b76026717d027d505790106d4/skills/engineering/resolving-merge-conflicts/SKILL.md) (removed upstream)
 - Companion skills: [git-add-commit-push](git-add-commit-push.md), [mise](../../mise/SKILL.md).

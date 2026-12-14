@@ -1,8 +1,7 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
-# Shared repo-core baseline: skills/mise/templates/repo-core.toml (synced by `mise run format:skills`).
+# Shared repo-core baseline: skills/mise/templates/repo-core.toml.
 
-# repo-core:settings:start
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
 min_version = "2026.12.6"
 
@@ -17,29 +16,31 @@ task.run_auto_install = false
 # Uncomment after running `mise lock` to enforce locked installs locally and in CI.
 # [tool_config]
 # locked = true
-# repo-core:settings:end
+
+[vars]
+uv = "uv run --locked"
 
 [tools]
-# repo-core:tools:start
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
 betterleaks = "latest"
 dprint = "latest"
 jactionlint = "latest"
 lefthook = "latest"
 shellcheck = "latest"
-# repo-core:tools:end
 # Default 3.15 for greenfield apps, CLIs, and services; use 3.14 only for public PyPI libraries needing n-1 consumers.
 python = "3.15"
 uv = "latest"
 
 [tasks.all]
 alias = "a"
-description = "Check, test, and build the project without rewriting source files"
+description = "Run static checks, offline tests, and build"
 run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
 [tasks.build]
 alias = "b"
-description = "Build Python distribution artifacts (wheel and sdist)"
+description = "Build the wheel and source distribution"
+sources = ["pyproject.toml", "README.md", "LICENSE", "src/**/*"]
+outputs = ["dist/*.whl", "dist/*.tar.gz"]
 run = "uv build --clear --no-sources"
 
 [tasks.check]
@@ -47,15 +48,20 @@ alias = "c"
 description = "Run all offline static checks"
 output = "summary"
 run = [
-  "uv run --locked ruff check",
-  "uv run --locked ruff format --check",
-  "uv run --locked ty check",
+  "{{vars.uv}} ruff check",
+  "{{vars.uv}} ruff format --check",
+  "{{vars.uv}} ty check",
   "uv lock --check",
   "mise lock --check",
   "dprint check",
   "jactionlint --strict-exit",
   "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner",
 ]
+
+[tasks.claims]
+description = "Run claim tests and regenerate claims/"
+env.TZ = "UTC"
+run = '{{vars.uv}} pytest tests/claims -m "not integration and not e2e" --claims'
 
 [tasks.clean]
 alias = "n"
@@ -66,21 +72,27 @@ run = "rm -rf .cache .hypothesis .pytest_cache .ruff_cache build dist"
 alias = "f"
 description = "Format Python sources, docs, and config files"
 run = [
-  "uv run --locked ruff check --select=I --fix-only",
-  "uv run --locked ruff format",
+  "{{vars.uv}} ruff check --select=I --fix-only",
+  "{{vars.uv}} ruff format",
   "dprint fmt --allow-no-files",
 ]
 
 [tasks.install]
 alias = "i"
-description = "Install development dependencies, refusing packages with known malware advisories"
+description = "Sync the locked environment, refusing known malware, and install git hooks"
 env = { UV_MALWARE_CHECK = "1" }
 # Preview OSV malware lookup (about 1 s, needs network); routine `uv run` calls skip it.
-run = ["uv sync --locked", "lefthook install"]
+run = ["uv sync --all-groups --locked", "lefthook install"]
 
 [tasks.test]
 alias = "t"
-description = "Run offline unit tests with a visible randomly seed"
+description = "Run the offline test suite with a visible randomly seed"
 env.TZ = "UTC"
-# Keep the pytest header (prints --randomly-seed for flake replay).
-run = 'uv run --locked pytest -m "not integration and not e2e"'
+# Keep the pytest header (prints --randomly-seed for flake replay); add --claims-check once tests/claims/ has specs and drop -m when unused markers are removed.
+run = '{{vars.uv}} pytest -m "not integration and not e2e"'
+
+[tasks.upgrade]
+alias = "u"
+description = "Upgrade Python dependencies to latest compatible versions, refusing known malware"
+env = { UV_MALWARE_CHECK = "1" }
+run = "uv sync --all-groups --upgrade"

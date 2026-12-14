@@ -45,7 +45,7 @@ def format_safe_frames(tb: TracebackType | None, *, limit: int = 12) -> list[str
 
 ## 3. Bounded Stdlib Retry & Deadline Loop on `httpx2`
 
-Keep cohesive domain helpers (`parse_retry_after`) un-prefixed so tests cover them cleanly without `SLF001` ignores. Retry idempotent `429`/`502`/`503`/`504` and transport errors against a total monotonic `deadline`, honor numeric or HTTP-date `Retry-After` (`parsedate_to_datetime`), close retried responses in `finally`, and add jitter:
+Keep cohesive domain helpers (`parse_retry_after`) un-prefixed so tests cover them cleanly without private-member coupling. Retry idempotent `429`/`502`/`503`/`504` and transport errors against a total monotonic `deadline`, honor numeric or HTTP-date `Retry-After` (`parsedate_to_datetime`), close retried responses in `finally`, and add jitter:
 
 ```python
 def parse_retry_after(value: str | None) -> float:

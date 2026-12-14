@@ -6,7 +6,7 @@ Use `tests/claims/` by default as the black-box acceptance layer on Python apps,
 
 - **Design docs**: `README.md` owns setup, [spec](../../../../spec/SKILL.md) owns the informal-spec to colleague-draft loop, and [spec-prd](../../../../docs/references/spec-prd.md) and [adr-rfc](../../../../docs/references/adr-rfc.md) own PRDs and decisions (keep global context such as system boundaries, data flow, non-goals, and cross-claim "why" decisions in a hand-written `claims/CONTEXT.md`, untouched by pruning). Never duplicate hand-written Markdown scenario trees or `.feature` files.
 - **Unit & contract tests (`tests/test_<module>.py`)**: keep fast unit, boundary, error-path, and property tests in plain `pytest` (select only non-claim tests via `pytest -m "not claims"`).
-- **Black-box claim specs (`tests/claims/`)**: exercise only public boundaries (CLI subprocess, loopback server, `TestClient`, public API) against temp stores. Avoid duplicating unit option matrices, and optionally block internal `monkeypatch` via [conftest.py](../templates/conftest.py).
+- **Black-box claim specs (`tests/claims/`)**: exercise only public boundaries (CLI subprocess, loopback server, `TestClient`, public API) against temp stores. Avoid duplicating unit option matrices, block internal patches natively via `[tool.pytest] claims_forbid_fixtures = ["monkeypatch"]` (shadowing any root autouse `monkeypatch` fixture in `tests/claims/conftest.py`), and write native `async def` claims with `anyio_mode = "auto"` plus a non-parametrized `anyio_backend` fixture returning `"asyncio"` (avoiding an `anyio_backend` table column).
 
 ## Authoring Clear, Deterministic Specs
 
@@ -20,33 +20,9 @@ Use `tests/claims/` by default as the black-box acceptance layer on Python apps,
 
 ## Setup, Preview, & CI Delivery
 
-- **Dependencies & typing**: install with `UV_MALWARE_CHECK=1 uv add --group dev --preview-features malware-check pytest-claims`; ships `py.typed` and passes `ty`, `mypy --strict`, and `basedpyright` with zero overrides.
+- **Wired starter defaults**: [pyproject.toml.template](../../foundation/templates/pyproject.toml.template), [mise.toml](../../foundation/templates/mise.toml), [dprint.jsonc](../../../../mise/templates/dprint.jsonc), and [gitattributes](../../foundation/templates/gitattributes) already include `pytest-claims`, `claims_forbid_fixtures = ["monkeypatch"]`, `mise run claims`, `"claims/"` excluded from `dprint`, and LF endings. Once the first `@claim` exists under `tests/claims/`, run `mise run claims` and append `--claims-check` to `mise run test`.
+- **Existing repositories**: install with `UV_MALWARE_CHECK=1 uv add --group dev --preview-features malware-check pytest-claims` (ships `py.typed` and passes `ty`, `mypy --strict`, and `basedpyright` with zero overrides) and fold `--claims-check` into `mise run test`.
 - **Local authoring**: use `pytest tests/claims/<file>.py --claims-preview` to print Markdown to stdout, or `mise run claims` to regenerate `claims/` and prune stale modules.
-- **CI drift gate and formatter ownership**: wire `mise run check:claims` (`pytest --claims-check`) into `mise run all` to fail on drift without writing disk, and exclude `"claims/"` in `dprint.jsonc`.
 - **JSON Schema validation**: validate `claims/json/*.json` offline via `pytest_claims.schema_path()`.
-
-```toml
-# mise.toml (claims overlay; wire check:claims into tasks.all once tests/claims/ exists)
-[tasks.all]
-alias = "a"
-description = "Run unified tests with read-only claims check, static checks, and build"
-run = [{ task = "check:claims" }, { task = "check" }, { task = "build" }]
-
-[tasks.test]
-alias = "t"
-description = "Run offline unit and claim tests without writing claims/"
-env.TZ = "UTC"
-run = 'uv run --locked pytest -m "not integration and not e2e"'
-
-[tasks."check:claims"]
-description = "Run offline tests and verify claims/ matches without writing"
-env.TZ = "UTC"
-run = 'uv run --locked pytest -m "not integration and not e2e" --claims-check'
-
-[tasks.claims]
-description = "Run claim specs and regenerate claims/"
-env.TZ = "UTC"
-run = 'uv run --locked pytest tests/claims -m "not integration and not e2e" --claims'
-```
 
 Sources: [pytest-claims](https://github.com/fmind/pytest-claims) · [pytest parametrization](https://docs.pytest.org/en/stable/how-to/parametrize.html).

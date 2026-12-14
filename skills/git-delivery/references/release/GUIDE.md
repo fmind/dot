@@ -5,7 +5,7 @@ description: "Prepare, publish when requested, or verify versioned releases."
 
 # Release
 
-Prepare, publish, or verify versioned releases using Conventional Commits, `git-cliff`, signed tags, and GitHub release attestations. Prefer the repository's own release task when present.
+Prepare, publish, or verify versioned releases using Conventional Commits, curated changelogs or signed tag notes, and GitHub release attestations. Prefer the repository's own release task when present.
 
 ## Workflow
 
@@ -36,13 +36,11 @@ Prepare, publish, or verify versioned releases using Conventional Commits, `git-
 - **Published tags are immutable**: Never move a published tag or overwrite assets to mask a failed check.
 - **Qualify the exact candidate**: Preserve unrelated dirty edits and gate the materialized release commit rather than an earlier `HEAD`.
 - **Verification is read-only**: Auditing a release grants zero authority to retag or re-upload.
-- **Keep `vX.Y.Z` tags and check static versions**: Retain the `v` prefix and inspect non-VCS version constants alongside `git-cliff`.
+- **Keep `vX.Y.Z` tags and check static versions**: Retain the `v` prefix and bump non-VCS version constants alongside the release commit.
 
 ## Documentation
 
-- [git-cliff](https://git-cliff.org)
-- [git-cliff releases](https://github.com/orhun/git-cliff/releases)
-- [git-cliff changelog](https://github.com/orhun/git-cliff/blob/main/CHANGELOG.md)
+- [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - [gh release manual](https://cli.github.com/manual/gh_release)
 - [GitHub release integrity](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity)
 - Companion skills: [commit messages](../../SKILL.md#commit-messages), [pull-request](../../../github/references/pull-request.md), [mise](../../../mise/SKILL.md).

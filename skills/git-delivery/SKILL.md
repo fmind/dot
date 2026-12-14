@@ -1,6 +1,6 @@
 ---
 name: git-delivery
-description: "Commit, push, release (Conventional Commits, git-cliff), branches, worktrees, conflicts, Lefthook hooks."
+description: "Commit, push, release (Conventional Commits, signed tags), branches, worktrees, conflicts, Lefthook hooks."
 ---
 
 # Git Delivery
@@ -53,7 +53,6 @@ Deliver only authorized changes while preserving the index, branch state, and en
 
 - [Git reference](https://git-scm.com/docs)
 - [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
-- [git-cliff](https://git-cliff.org/docs/)
-- [git-cliff releases](https://github.com/orhun/git-cliff/releases)
+- [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - [Git LFS](https://git-lfs.com/)
 - Companion skills: [github](../github/SKILL.md), [full-review](../full-review/SKILL.md).

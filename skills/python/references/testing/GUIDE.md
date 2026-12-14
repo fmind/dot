@@ -24,7 +24,7 @@ Prove every behavior change with test-first red -> green -> refactor using fast,
 
 - Audit `git diff -- tests/` before claiming green to confirm frozen assertions stayed intact, claim docstrings match what assertions actually prove, and no skips, weakened assertions, or broadened ignores crept in.
 - Escalate along the [verification ladder](references/property-tests.md#verification-ladder) (`hypothesis`, `schemathesis`, scoped [mutation probes](#mutation-tests)) on high-risk logic.
-- Keep `pytest-cov` and `diff-cover` opt-in rather than default gates (global `fail_under` floors encourage padding), and watch for > 1.5x test/source ratios from mirrored internal-helper assertions.
+- Keep `pytest-cov` opt-in rather than a default gate (global `fail_under` floors encourage padding), and watch for > 1.5x test/source ratios from mirrored internal-helper assertions.
 
 ## Gotchas
 
@@ -32,7 +32,7 @@ Prove every behavior change with test-first red -> green -> refactor using fast,
 - **Anti-cheating lints and mock hygiene**: Ruff `PGH` and `PT` catch blanket ignores, uncalled mock assertions (`PGH005`), and dummy lambda patches (`PT008`); prefer typed fakes, `create_autospec(..., spec_set=True)`, or `AsyncMock` over bare `Mock` or `MagicMock`. Unit `tests/` keep `SLF001` ignored for focused internal checks, while `tests/claims/` enforce public-only boundaries with zero internal `monkeypatch` ([acceptance specs](references/acceptance.md)).
 - **Real collaborators and operational edges**: Use real parsers, temp dirs, SQLite or in-memory stores, and `MockTransport`, faking only paid, destructive, slow, or flaky external systems behind narrow owned `Protocol` interfaces. On stateful I/O boundaries, include real lock-contention, persistence-across-reopen, and advancing-clock fake tests.
 - **Order-independent and hermetic**: `pytest-randomly` catches shared-state coupling on every run (`--randomly-seed=<N>` replays failures). Explicitly `chmod` permission-sensitive temp paths (never assume `umask 0022` over `0002`), keep ephemeral tool caches (`UV_CACHE_DIR`, `DPRINT_CACHE_DIR`) per-worker under `tmp_path_factory.getbasetemp()` under `xdist`, and synchronize concurrency or async tests with explicit `Barrier` or `Event` primitives rather than `sleep()`. Stress newly added async, concurrent, database, or browser tests across several fresh random seeds (for example, a 5-run loop over the targeted test file) before claiming green.
-- **Fast, token-efficient test loops**: Default to `--tb=short` in `[tool.pytest] addopts`, iterate via `uv run --locked pytest -q --tb=short --maxfail=3 <target>`, and keep the default header in `mise run test` so `Using --randomly-seed=<N>` stays visible for flake replay. Avoid sleeps, live network calls, and repeated cold subprocesses in unit tests, keeping acceptance specs and Docker integration tests in separate tasks.
+- **Fast, token-efficient test loops**: Default to `--tb=short` in `[tool.pytest] addopts`, iterate via `uv run --locked pytest -q --tb=short --maxfail=3 <target>`, and keep the default header in `mise run test` so `Using --randomly-seed=<N>` stays visible for flake replay. Avoid sleeps, live network calls, and repeated cold subprocesses in unit tests; unify unit and `--claims-check` specs in `mise run test` once claims exist, and keep Docker integration tests in a separate task.
 - **Why-only test comments**: Record non-obvious invariants or stub constraints, never bulleted inventories of assertions below.
 
 ## Mutation Tests

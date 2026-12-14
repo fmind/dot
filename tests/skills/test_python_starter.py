@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -67,7 +68,24 @@ def _starter_env() -> dict[str, str]:
     return environment
 
 
-def _run(root: Path, *command: str, expected_code: int = 0, extra_env: dict[str, str] | None = None) -> str:
+def _mise_task_command(project: Path, task_name: str) -> tuple[list[str], dict[str, str]]:
+    config = tomllib.loads((project / "mise.toml").read_text(encoding="utf-8"))
+    task = config["tasks"][task_name]
+    raw = task["run"]
+    assert isinstance(raw, str)
+    for key, value in config.get("vars", {}).items():
+        raw = raw.replace(f"{{{{vars.{key}}}}}", str(value))
+    env = {str(k): str(v) for k, v in task.get("env", {}).items()}
+    return shlex.split(raw), env
+
+
+def _run(
+    root: Path,
+    *command: str,
+    expected_code: int = 0,
+    extra_env: dict[str, str] | None = None,
+    include_stderr: bool = False,
+) -> str:
     env = _starter_env()
     if extra_env:
         env.update(extra_env)
@@ -83,7 +101,7 @@ def _run(root: Path, *command: str, expected_code: int = 0, extra_env: dict[str,
         check=False,
     )
     assert result.returncode == expected_code, f"{' '.join(command)} failed:\n{result.stdout}{result.stderr}"
-    return result.stdout
+    return f"{result.stdout}{result.stderr}" if include_stderr else result.stdout
 
 
 def _materialize_shared_layer(
@@ -93,12 +111,12 @@ def _materialize_shared_layer(
     _write(project, "src/starter_py/py.typed", "")
     _write(project, "README.md", "# Starter Python\n")
     _write(project, "CHANGELOG.md", "# Changelog\n\nAll notable changes to this project are documented in this file.\n")
-    _write(project, "cliff.toml", _render("cliff.toml", replacements, owner="git-delivery", guide=""))
     _write(
         project,
         "LICENSE",
         _render(license_template, replacements, owner="github", guide="project-license"),
     )
+    _write(project, ".gitattributes", _render("gitattributes", replacements))
     _write(project, ".gitignore", _render("gitignore", replacements))
     _write(project, ".ignore", _render("ignore", replacements))
     _write(project, "AGENTS.md", _render("AGENTS.md.template", replacements))
@@ -132,13 +150,13 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
         _write(project, "zensical.toml", zensical_cfg)
         _write(project, "docs/index.md", _render("index.md", docs_replacements, owner="docs", guide="site"))
         _run(project, "uv", "add", "--dev", "zensical>=0.1.1,<0.2", "mkdocstrings-python")
-        _write(project, "tests/test_library.py", _render("test_library.py", replacements))
+        _write(project, "tests/test_library.py", _render("test_library.py.template", replacements))
         return
     if profile == "cli":
         _write(project, "src/starter_py/__init__.py", _render("init-cli.py", replacements, guide="argparse"))
-        _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
+        _write(project, "src/starter_py/__main__.py", _render("main.py.template", replacements, guide="argparse"))
         for name in ("test_smoke.py", "test_cli.py"):
-            _write(project, f"tests/{name}", _render(name, replacements, guide="argparse"))
+            _write(project, f"tests/{name}", _render(f"{name}.template", replacements, guide="argparse"))
         return
     if profile == "web":
         deps = [
@@ -162,12 +180,16 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
         _write(
             project,
             "src/starter_py/__init__.py",
-            _render("init.py", replacements, owner="python", guide="fastapi"),
+            _render("init.py.template", replacements, owner="python", guide="fastapi"),
         )
         _write(project, "src/starter_py/telemetry.py", _render("telemetry.py", replacements))
-        _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
-        for name in ("test_web.py", "test_integration.py", "conftest.py"):
-            _write(project, f"tests/{name}", _render(name, replacements, owner="python", guide="fastapi"))
+        _write(project, "src/starter_py/__main__.py", _render("main.py.template", replacements, guide="argparse"))
+        for dst, src in (
+            ("test_web.py", "test_web.py.template"),
+            ("test_integration.py", "test_integration.py.template"),
+            ("conftest.py", "conftest.py"),
+        ):
+            _write(project, f"tests/{dst}", _render(src, replacements, owner="python", guide="fastapi"))
         _write(project, ".env.example", _render("env.example", replacements, owner="python", guide="fastapi"))
         _write(
             project,
@@ -182,7 +204,7 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
             "src/starter_py/__init__.py",
             '"""Starter MCP package."""\n\nfrom starter_py.server import __version__, main, server\n\n__all__ = ["__version__", "main", "server"]\n',
         )
-        _write(project, "src/starter_py/__main__.py", _render("main.py", replacements, guide="argparse"))
+        _write(project, "src/starter_py/__main__.py", _render("main.py.template", replacements, guide="argparse"))
         _write(
             project,
             "src/starter_py/server.py",
@@ -191,7 +213,7 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
         _write(
             project,
             "tests/test_protocol.py",
-            _render("test_protocol.py", replacements, owner="agent-frameworks", guide="mcp"),
+            _render("test_protocol.py.template", replacements, owner="agent-frameworks", guide="mcp"),
         )
         return
     _run(
@@ -206,7 +228,9 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
     )
     for mod in ("settings.py", "pipeline.py"):
         _write(project, f"src/starter_py/{mod}", _render(mod, replacements, owner="mlops", guide=""))
-    _write(project, "tests/test_pipeline.py", _render("test_pipeline.py", replacements, owner="mlops", guide=""))
+    _write(
+        project, "tests/test_pipeline.py", _render("test_pipeline.py.template", replacements, owner="mlops", guide="")
+    )
 
 
 @pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")
@@ -240,6 +264,11 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         )
     if profile in {"cli", "web", "mcp"}:
         manifest += '\n[project.scripts]\nstarter-py = "starter_py:main"\n'
+    manifest = manifest.replace(
+        'exclude-newer = "2d"\n',
+        'exclude-newer = "2d"\nexclude-newer-package = { pytest-claims = false }\n',
+        1,
+    )
 
     _write(project, "pyproject.toml", manifest)
     _write(project, ".python-version", f"{version}\n")
@@ -264,7 +293,10 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
     _run(project, "uv", "run", "--locked", "ruff", "check")
     _run(project, "uv", "run", "--locked", "ruff", "format", "--check")
     _run(project, "uv", "run", "--locked", "ty", "check")
-    _run(project, "uv", "run", "--locked", "pytest", "-m", "not integration and not e2e")
+    # Exercise the exact starter mise.toml test task under CI's non-editable wheel mode.
+    _run(project, "uv", "sync", "--all-groups", "--locked", extra_env={"UV_NO_EDITABLE": "1"})
+    test_cmd, test_env = _mise_task_command(project, "test")
+    _run(project, *test_cmd, extra_env={**test_env, "UV_NO_EDITABLE": "1"})
     _run(project, "uv", "build", "--clear", "--no-sources", "--out-dir", "dist")
     if profile == "library":
         _check_library_extras(project)
@@ -368,7 +400,6 @@ def test_standalone_zensical_docs_starter_builds_strictly(tmp_path: Path) -> Non
     _write(site, "docs/stylesheets/fmind.css", ":root { --md-primary-fg-color: #174ea6; }\n")
     _write(site, ".gitignore", "site/\n.cache/\n.venv/\n")
     _write(site, "CHANGELOG.md", "# Changelog\n\nAll notable changes to this project are documented in this file.\n")
-    _write(site, "cliff.toml", _render("cliff.toml", replacements, owner="git-delivery", guide=""))
     _write(site, "mise.toml", (tpl_dir / "mise.toml").read_text(encoding="utf-8"))
     _write(site, "lefthook.yml", (tpl_dir / "lefthook.yml").read_text(encoding="utf-8"))
     _write(site, "dprint.jsonc", (ROOT / "skills/mise/templates/dprint.jsonc").read_text(encoding="utf-8"))
@@ -424,7 +455,6 @@ def test_opentofu_starter_validates(tmp_path: Path) -> None:
         _write(iac, dst_rel, text)
     _write(iac, "LICENSE", _render("PROPRIETARY", replacements, owner="github", guide="project-license"))
     _write(iac, "CHANGELOG.md", "# Changelog\n\nAll notable changes to this project are documented in this file.\n")
-    _write(iac, "cliff.toml", _render("cliff.toml", replacements, owner="git-delivery", guide=""))
     _write(iac, "trivy.yaml", (ROOT / "skills/code-security/references/trivy/templates/trivy.yaml").read_text())
     _write(iac, "dprint.jsonc", (ROOT / "skills/mise/templates/dprint.jsonc").read_text())
     _write(iac, ".betterleaks.toml", _render("betterleaks.toml", replacements, owner="code-security", guide=""))
@@ -482,11 +512,6 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
     }
     manifest = _render("pyproject.toml.template", replacements)
     manifest = manifest.replace(
-        '  "pytest>=9.2.0",\n',
-        '  "pytest-claims>=0.1.1",\n  "pytest>=9.2.0",\n',
-        1,
-    )
-    manifest = manifest.replace(
         'exclude-newer = "2d"\n',
         'exclude-newer = "2d"\nexclude-newer-package = { pytest-claims = false }\n',
         1,
@@ -501,11 +526,6 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         + '\n\ndef greet(name: str) -> str:\n    """Return a greeting for one customer name."""\n    return f"Hello, {name}!"\n',
     )
 
-    _write(
-        project,
-        "tests/claims/conftest.py",
-        _render("conftest.py", replacements, guide="testing"),
-    )
     _write(
         project,
         "tests/claims/test_orders.py",
@@ -566,17 +586,8 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         "not claims and not integration and not e2e",
     )
     assert "1 passed" in unit_out
-    claims_out = _run(
-        project,
-        "uv",
-        "run",
-        "--locked",
-        "pytest",
-        "-m",
-        "not integration and not e2e",
-        "tests/claims",
-        "--claims",
-    )
+    claims_cmd, claims_env = _mise_task_command(project, "claims")
+    claims_out = _run(project, *claims_cmd, extra_env=claims_env)
     assert "2 passed" in claims_out
     assert "wrote 1 module(s)" in claims_out
 
@@ -589,19 +600,11 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
     assert orders_json["schema_version"] == 1
     assert orders_json["counts"]["implemented"] == 1
 
-    check_out = _run(
-        project,
-        "uv",
-        "run",
-        "--locked",
-        "pytest",
-        "-m",
-        "not integration and not e2e",
-        "--claims-check",
-    )
+    test_cmd, test_env = _mise_task_command(project, "test")
+    check_out = _run(project, *test_cmd, "--claims-check", extra_env=test_env)
     assert "verified 1 module(s)" in check_out
 
-    # Confirm the poison-pill monkeypatch fixture mechanically blocks internal mocks.
+    # Confirm native claims_forbid_fixtures mechanically blocks internal monkeypatching at collection.
     bad_test = project / "tests/claims/test_bad_mock.py"
     bad_test.write_text(
         '"""Bad Mock"""\n\nfrom pytest_claims import claim\n\n\n'
@@ -610,8 +613,18 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     try:
-        bad_out = _run(project, "uv", "run", "--locked", "pytest", "-q", str(bad_test), expected_code=1)
-        assert "Do not use monkeypatch" in bad_out
+        bad_out = _run(
+            project,
+            "uv",
+            "run",
+            "--locked",
+            "pytest",
+            "-q",
+            str(bad_test),
+            expected_code=4,
+            include_stderr=True,
+        )
+        assert "uses forbidden fixture(s): monkeypatch" in bad_out
     finally:
         bad_test.unlink()
 

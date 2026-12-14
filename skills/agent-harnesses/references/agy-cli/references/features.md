@@ -9,7 +9,7 @@ Workstation policy for `agy`. Use `agy --help`, `agy changelog`, or [docs index]
   - New/headless sessions default to `Auto` (`"agentMode": ""` restores `Default`, and `toolPermission: "strict"` overrides `Auto`/`accept-edits`).
   - In `agy 1.5.16+`, `Auto` permits non-workspace reads plus outside-workspace VCS edits and additive-only writes without asking (overwrites outside VCS, hidden/VCS/hook metadata, and `ask`/`deny` still apply). Pass `--sandbox --settings '{"allowNonWorkspaceAccess":false}'` to block non-workspace access.
   - Shell expansion (`$(...)`, backticks, `<(...)`, `{a,b}`) and flags (`git -c ...`) disable prefix matching. Use exact/regex rules.
-  - Managed `always-proceed` + `command(*)` in `config.json` override `Auto` and disable OS sandboxing (`read_file(...)` denies never block shell). Isolate untrusted repos in a container/VM.
+  - Managed `always-proceed` and the Remote Control `TURBO` preset in `config.json` override `Auto` and disable OS sandboxing (`read_file(...)` denies never block shell). Isolate untrusted repos in a container/VM.
 - **Per-session `--sandbox`**:
   - Confines shell commands, blocks `~/.config` and `~/.git-credentials`, and enforces `permissions.deny` at mount level ([sandbox](https://antigravity.google/docs/sandbox/)).
   - `1.5.19+` prints AppArmor/userns sandbox-unavailable reasons in `/config` and `-p --mode auto` fallback warnings; `sandboxProxy.http` pairs `address`+`certFile` and must enforce `read_url`.

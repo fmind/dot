@@ -2,13 +2,13 @@
 [extend]
 useDefault = true
 
-# Used by `betterleaks dir .` only unless a repo adds narrow commit-scoped history allowlists.
-# Never skip `.env` or `.cache/` here.
-# [[allowlists]]
-# paths = [
-#   '''^\.venv/''',
-#   '''^\.pytest_cache/''',
-#   '''^\.ruff_cache/''',
-#   '''^dist/''',
-#   '''(?:^|/)__pycache__/''',
-# ]
+# Used by `betterleaks dir .` only; never pass to `betterleaks git`.
+# Never skip `.env*` or `.cache/`.
+[[allowlists]]
+paths = [
+  '''^\.pytest_cache/''',
+  '''^\.ruff_cache/''',
+  '''^\.venv/''',
+  '''^dist/''',
+  '''(?:^|/)__pycache__/''',
+]

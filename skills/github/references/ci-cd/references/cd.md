@@ -1,6 +1,6 @@
 # Python PyPI, OCI & Pages CD
 
-Reference for focused `v*`-tag release templates ([cd-pypi.yml](../templates/cd-pypi.yml), [cd-container.yml](../templates/cd-container.yml) + [image-platforms.py](../templates/image-platforms.py), and [cd-pages.yml](../templates/cd-pages.yml)), each gating publication on `validate` running `mise run all`.
+Reference for focused `v*`-tag release templates ([cd-pypi.yml](../templates/cd-pypi.yml), [cd-container.yml](../templates/cd-container.yml) + [image-platforms.py](../templates/image-platforms.py), and [cd-pages.yml](../templates/cd-pages.yml)), each gating publication on `ci.yml` via `workflow_call`.
 
 ## Setup
 
@@ -10,12 +10,12 @@ Reference for focused `v*`-tag release templates ([cd-pypi.yml](../templates/cd-
 
 ## PyPI Pipeline
 
-- **Separate build, attest, and publish**: build `dist/` in `validate` without OIDC, verify tag == `v$(uv version --short)`, attest provenance in `attest` (`id-token: write` for `actions/attest`), and publish in `publish` (`environment: pypi` + `id-token: write` for `pypa/gh-action-pypi-publish`).
+- **Separate CI, build, attest, and publish**: gate tags by calling `uses: $/.github/workflows/ci.yml` (which sets `UV_NO_EDITABLE: "1"` so both `uv sync` and `uv run` test the built wheel), build `dist/` in an isolated `build` job (`cache: false`, no dev dependencies or OIDC), verify tag == `v$(uv version --short)`, upload `dist/*`, attest provenance in `attest`, and publish in `publish` (`environment: pypi` + `id-token: write`).
 - **Preserve PEP 740 attestations**: `pypa/gh-action-pypi-publish` signs PEP 740 `publish/v1`. Never pre-create `*.publish.attestation` or split uploads.
-- **Multi-platform releases**: call `ci.yml` via `workflow_call` from `cd.yml` when wheels require multiple runners.
-- **Verify GitHub release assets when also publishing Releases** (opt-in beyond `cd-pypi.yml`):
-  - Create the release as `--draft`, download it (`gh release download "$RELEASE_TAG" --dir "$RUNNER_TEMP/release-assets"`), and run `diff --recursive dist "$RUNNER_TEMP/release-assets"`.
-  - Publish only after the diff matches via `gh release edit "$RELEASE_TAG" --draft=false --verify-tag`.
+- **Multi-platform releases**: expand `build` into a matrix without duplicating `ci`.
+- **Publish GitHub Releases** (opt-in beyond `cd-pypi.yml`):
+  - Run a single `gh release create "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --notes "..."` step; with attached assets, `gh` already creates a draft, uploads every file, and publishes atomically (safe with GitHub Immutable Releases).
+  - If a mid-upload crash ever leaves an orphan draft, delete it manually (`gh release delete "$GITHUB_REF_NAME" --yes`) before rerunning the failed job.
 
 ## OCI Container Pipeline
 
@@ -30,5 +30,5 @@ Reference for focused `v*`-tag release templates ([cd-pypi.yml](../templates/cd-
   - Standalone doc sites and courses without `v*` releases keep [docs.yml](../../../../docs/references/site/templates/docs.yml) on `main`.
 - **Restrict `github-pages` to `v*` tags**: set the `github-pages` environment deployment policy to `v*` (`type: tag`) and delete `main` (`type: branch`) to match `pypi`, so non-release `main` runs cannot mint Pages OIDC tokens.
 - **Serialize deploys and block downgrades**:
-  - Upload the built site from `validate` (`cache: false`) and set job-level `concurrency: { group: github-pages, cancel-in-progress: false }` on `publish-pages`.
+  - Build and upload `site` in an isolated `build` job (`needs: ci`, `cache: false`) and set job-level `concurrency: { group: github-pages, cancel-in-progress: false }` on `publish-pages`.
   - Gate `actions/deploy-pages` on `$GITHUB_REF_NAME` matching the highest SemVer `vX.Y.Z` tag so older tag reruns cannot downgrade live docs.

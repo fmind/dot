@@ -14,7 +14,7 @@ Public repos inherit `CODE_OF_CONDUCT`, `CONTRIBUTING`, `SECURITY`, `PULL_REQUES
 | Tier                     | Typical repos                      | Local files & checks                                                                                                           | Opt-in layers                                                  |
 | :----------------------- | :--------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------- |
 | **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`)                                           | Omit `dprint`, `lefthook`, `CHANGELOG`, `SECURITY.md`, `docs/` |
-| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), hybrid `dependabot`, [acceptance tests][acc] (apps, CLIs, APIs, agents) | `CHANGELOG.md` + `cliff.toml`, showcase `README.md`            |
+| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), hybrid `dependabot`, [acceptance tests][acc] (apps, CLIs, APIs, agents) | Curated `CHANGELOG.md`, showcase `README.md`                   |
 | **Complex / Team**       | Multi-capability OSS, client apps  | Standard + scoped local `SECURITY.md` (15 to 25L only for custom trust scope)                                                  | Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql`      |
 
 Opt-in gates:
@@ -39,7 +39,7 @@ Opt-in gates:
 | **Python / ML**  | [python][py] (`foundation`, `script`, `argparse`, web/UI), [mlops][ml]                         | `python`, `uv` (Ruff/ty/pytest in `uv.lock`)              |
 | **Agents / Web** | [agent-frameworks][af], [web-frontend][wf], [docs][docs] (`repository`, `site`, `adr-rfc`)     | Stack tools and `zensical` in `uv` dev deps (`docs/site`) |
 | **Cloud / IaC**  | [infra][infra] (`opentofu`, `docker`, `containerize`, `kubernetes`), [gcloud][gc]              | `opentofu`, `tflint`, `terraform-docs`, `trivy`           |
-| **CI & sec**     | [ci-cd][ci], [dependabot][dep], [jactionlint][ja], [code-security][cs], opt-in [SECURITY][sec] | Core tools (`shfmt`, `vale`, `git-cliff` as needed)       |
+| **CI & sec**     | [ci-cd][ci], [dependabot][dep], [jactionlint][ja], [code-security][cs], opt-in [SECURITY][sec] | Core tools (`shfmt`, `vale` as needed)                    |
 
 ### 2. Validate locally
 

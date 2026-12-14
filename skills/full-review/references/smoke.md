@@ -26,7 +26,7 @@ mise tasks ls --no-global --json --hidden | jq -r '.[] | [.name, ((.depends // [
 ### 3. Run tasks with closed stdin and scan warnings
 
 - Run the aggregate gate first, then each isolated task with closed stdin, a timeout, and temp report and log files cleaned on `EXIT`.
-- Scan logs even on exit `0` for `warning`, `deprecat`, `Traceback`, pytest warning summaries, and skipped tests.
+- Scan logs even on exit `0` for `warning`, `deprecated`, `deprecation`, `Traceback`, pytest warning summaries, and skipped tests.
 
 ```bash
 report="$(mktemp)" && log="$(mktemp)" && trap 'rm -f "$report" "$log"' EXIT

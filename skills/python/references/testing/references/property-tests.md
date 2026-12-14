@@ -4,10 +4,10 @@ Escalate verification depth to match blast radius: Python-native properties run 
 
 ## Verification Ladder
 
-| Tier                        | Tools (Project-Local)                                                                                                                                                          | Target Scope                                                      |
-| :-------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------- |
-| **1. Baseline**             | `ty`, Pydantic, Ruff (`PGH`, `PT`), `pytest` (`pytest-randomly`, `pytest-socket`, `pytest-timeout`), plus opt-in `pytest-cov`/`diff-cover`, `tach`/`import-linter`, `ast-grep` | Every repository (fast local and PR CI gate).                     |
-| **2. Behavioral & Fuzzing** | `hypothesis` (`@given`, `RuleBasedStateMachine`), `schemathesis`, scoped `mutmut`                                                                                              | Parsers, codecs, state transitions, ASGI APIs, core domain logic. |
+| Tier                        | Tools (Project-Local)                                                                                                                                             | Target Scope                                                      |
+| :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------- |
+| **1. Baseline**             | `ty`, Pydantic, Ruff (`PGH`, `PT`), `pytest` (`pytest-randomly`, `pytest-socket`, `pytest-timeout`), plus opt-in `pytest-cov`, `tach`/`import-linter`, `ast-grep` | Every repository (fast local and PR CI gate).                     |
+| **2. Behavioral & Fuzzing** | `hypothesis` (`@given`, `RuleBasedStateMachine`), `schemathesis`, scoped `mutmut`                                                                                 | Parsers, codecs, state transitions, ASGI APIs, core domain logic. |
 
 For pre-code distributed protocol or concurrency design checks, see Quint in [adr-rfc.md](../../../../docs/references/adr-rfc.md).
 

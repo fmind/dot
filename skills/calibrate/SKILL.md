@@ -31,7 +31,7 @@ Calibrate slides, docs, sheets, emails, chat, READMEs, PRs, and proposals to the
 - Lint drafts with Vale, inspect rendered PNGs and PDFs, start a localhost server, and share the comparison table plus URL.
 
 ```bash
-vale --no-global --config ~/.config/vale/.vale.ini <files>
+(cd .agents/calibrations/YYYY-MM-DD_<slug> && vale --no-global --config ~/.config/vale/.vale.ini <files>)
 python3 -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YYYY-MM-DD_<slug>
 ```
 

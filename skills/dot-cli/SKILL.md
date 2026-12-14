@@ -46,5 +46,4 @@ Use `dot` for bounded repository checks, workstation diagnostics, provider login
 
 - [fmind/dot](https://github.com/fmind/dot)
 - [Releases](https://github.com/fmind/dot/releases)
-- [Changelog](https://github.com/fmind/dot/blob/main/CHANGELOG.md)
 - Companion skills: [mise](../mise/SKILL.md), [gws](../gws/SKILL.md), [gcloud](../gcloud/SKILL.md).

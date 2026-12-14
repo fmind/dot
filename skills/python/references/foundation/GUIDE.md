@@ -11,7 +11,7 @@ Shared Python packaging and `uv`, Ruff, and `ty` defaults. Preserve existing con
 
 - **Interpreter and layout**: Mise pins project Python (`3.15` default for greenfield apps, CLIs, services, and scripts; `3.14` only for public PyPI libraries needing `n - 1` consumers, per [tool-versions](../../../mise/references/tool-versions.md#workstation-and-projects)). Keep `.python-version` aligned with `mise.toml` so bare `uv` matches the same patch.
 - **Package floor tests**: `uv` owns `.venv` and `uv.lock` with `src/<package>/` (`dependencies = []` initially). On reusable libraries, test minimum Python and lower bounds cleanly.
-- **Stdlib-first stack and gates**: Apply the [craft library floor and decision matrix](../craft/references/library-floor.md#stdlib-first-decision-matrix) and start from [pyproject.toml.template](templates/pyproject.toml.template) for canonical Ruff, ty, and pytest settings, keeping `deptry`, `pytest-cov`, and `diff-cover` opt-in for larger packages.
+- **Stdlib-first stack and gates**: Apply the [craft library floor and decision matrix](../craft/references/library-floor.md#stdlib-first-decision-matrix) and start from [pyproject.toml.template](templates/pyproject.toml.template) for canonical Ruff, ty, and pytest settings, keeping `deptry` and `pytest-cov` opt-in for larger packages.
 - **Docs, templates, and migrations**: Opt into Zensical API docs (`mkdocstrings-python` plus `api-autonav`, not `pdoc`), configure Jinja with `autoescape=True` and `StrictUndefined`, and rehearse Alembic or Django migrations on a backup copy.
 
 ```bash
@@ -29,8 +29,7 @@ UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --preview-features m
 
 ### 2. Verify before delivery
 
-- Run focused tests, full gates, and a fresh-venv wheel install plus import or CLI smoke check outside the repo.
-- For published packages with optional extras, wire offline `[tasks."test:wheel"]` (`env.UV_LOCKED = "0"` plus `uv run --isolated --no-project --offline --with dist/*.whl -- ...`) into `mise run all`.
+- Run focused tests and full gates locally, and export `UV_NO_EDITABLE: "1"` in CI (not just `uv sync --no-editable`, because `uv run` re-syncs to editable otherwise) so the full test suite exercises the real built wheel (package data and entry points) without a separate `cd.yml` wheel smoke script.
 - Finish with [library-maintenance](../craft/references/library-maintenance.md) and [PyPI publishing](references/pypi.md) when releasing.
 
 ## Tooling & Gotchas
@@ -42,8 +41,8 @@ UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --preview-features m
 
 ### Ruff
 
-- **Curated defaults and concise output**: Use `extend-select` on top of Ruff `0.17+`'s curated default rules with `output-format = "concise"`, `max-complexity = 12`, and inline `# why` comments on every `ignore` and `per-file-ignores` entry ([pyproject.toml.template](templates/pyproject.toml.template)).
-- **Safe fixes and Markdown**: Run `uv run ruff check --fix-only <paths>` before `ruff format`, keeping `extend-exclude = ["*.md"]` so dprint owns Markdown fences.
+- **Curated defaults and concise output**: Use `extend-select` on top of Ruff `0.17+`'s curated default rules with `output-format = "concise"`, Ruff's default McCabe complexity ceiling (`10` on `src/`), and inline `# why` comments on every `ignore` and `per-file-ignores` entry ([pyproject.toml.template](templates/pyproject.toml.template)).
+- **Safe fixes and Markdown**: Run `uv run --locked ruff check --select=I --fix-only <paths>` before `ruff format`, keeping `extend-exclude = ["*.md"]` so dprint owns Markdown fences.
 - **Suppressions**: Require explicit `# noqa: CODE` or `# ruff: ignore[CODE]` (`PGH` rejects blanket ignores and uncalled mock asserts, and `RUF100`/`RUF102` flag unused or invalid codes).
 - **Dead-code probes**: Run Vulture and verify every hit with ripgrep.
 
@@ -54,7 +53,7 @@ UV_MALWARE_CHECK=1 uvx --preview-features malware-check 'vulture==2.16' src test
 ### ty
 
 - **Bounds and precedence**: Keep `[tool.ty]` per-project (avoid `~/.config/ty/ty.toml`, which merges into project configs) with `[tool.ty.terminal] output-format = "concise"`. `ty.toml` overrides `[tool.ty]`, and `[tool.ty.environment].python-version` overrides `requires-python`.
-- **Strict suppressions and rules**: Set `respect-type-ignore-comments = false`, `blanket-ignore-comment = "error"`, `missing-override-decorator = "error"`, `possibly-missing-attribute = "error"`, `possibly-missing-import = "error"`, and `possibly-unresolved-reference = "error"` so only explicit `# ty: ignore[rule]` comments apply. Avoid `redundant-condition-strict` (flags valid double-checked locking) and never pass `--exit-zero-on-warning` or `--add-ignore` (`ty 1.x` fails on warnings by default).
+- **Strict suppressions and rules**: Set `respect-type-ignore-comments = false` and `[tool.ty.rules] all = "error"`, ignoring only the noisy gradual-typing rules (`redundant-condition-strict`, `truthiness-test-of-none-union`, `unsound-assignment`, `unsound-return`, `unsound-yield`) so only explicit `# ty: ignore[rule]` comments apply. Never pass `--exit-zero-on-warning` or `--add-ignore` (`ty 1.x` fails on warnings by default).
 - **Legacy baseline**: Set `[tool.ty] baseline = "ty-baseline.json"`, update once (`ty check --update-baseline`), and accept only entry-deleting diffs.
 
 ## Documentation

@@ -13,34 +13,19 @@ concurrency:
   group: cd-${{ github.ref }}
   cancel-in-progress: false
 env:
+  MISE_LOCKED: "1"
   UV_LOCKED: "1"
 jobs:
-  validate:
-    name: Validate tagged revision
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
+  ci:
+    name: CI
+    # A job-level call already runs the caller's tagged commit, so `$/` is that code.
+    uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install tools using mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.6
-          install_args: --locked
-          cache: false
-      - name: Validate the tagged revision
-        run: mise run all
-      - name: Verify no changes
-        run: git status --short && [ -z "$(git status --porcelain)" ]
 
   deploy-container:
     name: Publish verified container image
-    needs: validate
+    needs: ci
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     env:

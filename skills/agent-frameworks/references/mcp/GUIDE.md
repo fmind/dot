@@ -12,7 +12,7 @@ Build typed MCP tools, resources, prompts, and clients with the official `mcp` P
 ### 1. Initialize and lock
 
 - Start from [Python foundation](../../../python/references/foundation/references/bootstrap.md), install the lean SDK per [agent-frameworks](../../SKILL.md#workflow) (includes `uvicorn`, `starlette`, `httpx2`, `pyjwt[crypto]`), and inspect installed APIs beyond quickstart.
-- Copy [server.py](templates/server.py) to `src/<package>/server.py` and [main.py](../../../python/references/argparse/templates/main.py) to `src/<package>/__main__.py`, re-export `__version__, main, server` in `src/<package>/__init__.py`, and declare `[project.scripts]` `<slug> = "<package>:main"`.
+- Copy [server.py](templates/server.py) to `src/<package>/server.py` and [main.py.template](../../../python/references/argparse/templates/main.py.template) to `src/<package>/__main__.py`, re-export `__version__, main, server` in `src/<package>/__init__.py`, and declare `[project.scripts]` `<slug> = "<package>:main"`.
 
 ```bash
 UV_MALWARE_CHECK=1 uv add --preview-features malware-check "mcp>=2"
@@ -36,7 +36,7 @@ uv run --locked <slug> --transport streamable-http --host 127.0.0.1 --port 8000
 
 ### 4. Test in-process and over stdio
 
-- Adapt [test_protocol.py](templates/test_protocol.py) with `Client(server)` plus one unmocked `Client(StdioServerParameters(command=sys.executable, args=["-m", "<package>"]))` subprocess test covering schemas, valid outputs, and bad inputs.
+- Adapt [test_protocol.py.template](templates/test_protocol.py.template) with `Client(server)` plus one unmocked `Client(StdioServerParameters(command=sys.executable, args=["-m", "<package>"]))` subprocess test covering schemas, valid outputs, and bad inputs.
 - Before release, evaluate ~10 multi-tool read-only questions per [evaluation](../evaluation/GUIDE.md).
 
 ```bash

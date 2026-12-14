@@ -1,9 +1,7 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
-# Canonical repo-core settings, deterministic guardrail tools, and shared tasks.
-# Stack starters (Python, Docs, OpenTofu) sync marked blocks from this file via `mise run format:skills`.
+# Canonical repo-core settings and deterministic guardrail tools shared across stack starters.
 
-# repo-core:settings:start
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
 min_version = "2026.12.6"
 
@@ -18,14 +16,11 @@ task.run_auto_install = false
 # Uncomment after running `mise lock` to enforce locked installs locally and in CI.
 # [tool_config]
 # locked = true
-# repo-core:settings:end
 
 [tools]
-# repo-core:tools:start
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
 betterleaks = "latest"
 dprint = "latest"
 jactionlint = "latest"
 lefthook = "latest"
 shellcheck = "latest"
-# repo-core:tools:end

@@ -5,7 +5,7 @@ description: "Operate agy CLI sessions, managed settings, auth, hooks, and custo
 
 # Antigravity (`agy`)
 
-Operate the Antigravity CLI. Route SDK runs to [antigravity-sdk](../antigravity-sdk/GUIDE.md), tunnels to [remote-control](../remote-control.md), JSON-schema reviews to [headless-review](../headless-review/GUIDE.md), and prompt chrome to [statusline](../statusline.md).
+Operate the Antigravity CLI. Route SDK runs to [antigravity-sdk](../antigravity-sdk/GUIDE.md), tunnels to [remote-control](../remote-control.md), and JSON-schema reviews to [headless-review](../headless-review/GUIDE.md).
 
 ## Workflow
 
@@ -32,7 +32,7 @@ agy plugin list --json
 
 Never hand-edit `antigravity_state.pbtxt`.
 
-- **Config files**: `~/.gemini/antigravity-cli/settings.json` (sparse, ignores `hooks` and `enableTelemetry`), `keybindings.json`, and `~/.gemini/config/config.json` (`userSettings`, Remote Control). Version `1.5.23+` adds `colorScheme: "adaptive"` and `/theme`, and `agy usage --json` (`1.5.22+`) checks quota standalone.
+- **Config files**: `~/.gemini/antigravity-cli/settings.json` (sparse, ignores `hooks` and `enableTelemetry`, enables built-in `usageIndicators`), `keybindings.json`, and `~/.gemini/config/config.json` (`userSettings`, Remote Control). Version `1.5.23+` adds `colorScheme: "adaptive"` and `/theme`, and `agy usage --json` (`1.5.22+`) checks quota standalone.
 - **Permissions and deny limits**: Host `ask` and `deny` rules override Always Proceed, and `unsandboxed(...)` is business/enterprise-only. `fmind/dot` keeps managed host `deny: []` for autonomous local workflows, relying on built-in guards (`1.5.24+` `.env`/`.git`/`~/.gemini` guards, `1.5.29+` shell env-hijack exact matching) or `--sandbox` on untrusted repos.
 - **Shell environment**: `agy` runs `bash -c` without init, so wrap startup to prepend mise shims, strip `mise/installs/*` and `__MISE_*`, and disable CLI prompts. Set `AGY_CLI_DISABLE_AUTO_UPDATE=true` or remove `~/.gemini/antigravity-cli/updater/update.lock` if updates stall.
 - **Hooks**: Custom hooks live in `~/.gemini/config/hooks.json` and `.agents/hooks.json` (`/hooks`), block until exit, and fail open on crash ([notifications](../notifications.md)).

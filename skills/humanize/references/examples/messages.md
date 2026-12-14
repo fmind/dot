@@ -98,8 +98,6 @@ Public post (social, newsletter, or release announcement: concrete claim first, 
 
 ## 4. Message Anti-Patterns
 
-<!-- typos:off -->
-
 | Reject                                                        | Use instead                                                     | Why                       |
 | :------------------------------------------------------------ | :-------------------------------------------------------------- | :------------------------ |
 | Cold opener (`Approval needed:`)                              | Context opener + colored ask                                    | Abrupt asks feel harsh    |
@@ -108,5 +106,3 @@ Public post (social, newsletter, or release announcement: concrete claim first, 
 | Long flat Chat walls or any emoji                             | Short plain ping or 2 bold bullets, zero emojis                 | Scannable and human       |
 | `<hr>` table on 3-fact reminder                               | Inline bold facts                                               | Matches weight to ask     |
 | Hook-bait openers (`Unpopular opinion:`, `Here's the thing:`) | Lead with one concrete observation or verified result           | Reads like a practitioner |
-
-<!-- typos:on -->

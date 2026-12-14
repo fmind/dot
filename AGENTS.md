@@ -1,28 +1,94 @@
 # AGENTS.md
 
-`fmind/dot` manages chezmoi and mise dotfiles for AI-CLI and Python development on Linux and macOS. It provides reproducible, user-space developer environments and shared agent workflows from one declarative source tree.
+`fmind/dot` manages chezmoi and mise dotfiles for AI-CLI and Python development on Linux and macOS.
+
+It provides reproducible, user-space developer environments and shared agent workflows from one declarative source tree.
 
 ## Principles
 
+### Sources and privacy
+
 - **Edit sources, never `$HOME`**: `chezmoi apply --force` overwrites deployed targets ([chezmoi](.agents/skills/chezmoi/SKILL.md)).
-- **Public repo, zero secrets or PII**: Exclude local config (`~/.config/dot.yaml`, `~/.config/git/config.*`) and private IDs. Never commit secrets or `*.age` files, and scope runtime keys via `with-secret`.
-- **User-space and parallel probes**: Never use `sudo` (use `mise`), and run independent checks in parallel (`run_parallel`).
-- **Minimal global tools**: Keep cross-project CLIs, harnesses, and core tools in `dot_config/mise/config.toml`. Comment project tools kept global and non-obvious picks, and never replace project pins.
-- **Regenerate locks, never hand-edit**: Never hand-edit or format `mise.lock`, `dot_config/mise/mise.lock`, `dot_config/mise/locks/`, or `dot/uv.lock`. Regenerate them via `mise run lock` ([mise](skills/mise/SKILL.md)).
-- **Single owner for docs and themes**: Keep [README.md](README.md) user-facing and procedures in skills ([docs](skills/docs/SKILL.md)). [fmind/theme](https://github.com/fmind/theme) owns palettes, themes, and `DESIGN.md` via `.chezmoiexternal.toml.tmpl`.
+- **Exclude local config**: Keep `~/.config/dot.yaml`, `~/.config/git/config.*`, and private IDs out of this public repo.
+- **Zero secrets in Git**: Never commit secrets or `*.age` files, and scope runtime keys via `with-secret`.
+
+### Tools and locks
+
+- **Stay in user space**: Never use `sudo`, and install tools with `mise` instead.
+- **Run checks in parallel**: Fan out independent probes with `run_parallel`.
+- **Keep global tools minimal**: Put cross-project CLIs, harnesses, and core tools in `dot_config/mise/config.toml` without replacing project pins.
+- **Document tool exceptions**: Comment project tools kept global and non-obvious picks.
+- **Regenerate locks only**: Never hand-edit or format `mise.lock`, `dot_config/mise/mise.lock`, `dot_config/mise/locks/`, or `dot/uv.lock` ([mise](skills/mise/SKILL.md)).
+
+### Ownership
+
+- **One owner for docs**: Keep [README.md](README.md) user-facing and procedures in skills ([docs](skills/docs/SKILL.md)).
+- **Upstream themes**: [fmind/theme](https://github.com/fmind/theme) owns palettes, themes, and `DESIGN.md` via `.chezmoiexternal.toml.tmpl`.
 
 ## Commands
 
-- **Iterate & apply**: Run targeted checks, then `mise run diff` and `mise run apply` (plus `mise run deploy` after `dot/` edits). List all tasks via `mise tasks`.
-- **Docs, skills, persona**: `mise run check:format ::: check:skills ::: check:vale` and `dot context --source . --project .` ([dot-skills](.agents/skills/dot-skills/SKILL.md)).
-- **Supagents**: `mise run check:supagents` (`chezmoi apply` compiles global profiles) and `uv run --locked --project dot pytest -c dot/pyproject.toml -q tests/workstation/test_reviewer_subagents.py` ([subagent](skills/subagent/SKILL.md)).
-- **Code & templates**: Targeted `pytest` and affected `check:*` ([dot-development](.agents/skills/dot-development/SKILL.md)).
-- **Tools & releases**: Alphabetize `[tools]` in `dot_config/mise/config.toml`, run `mise run lock`, then `mise run full`. Releases follow [dot-release](.agents/skills/dot-release/SKILL.md).
+### Iterate and apply
+
+- Run targeted checks before previewing and applying dotfile changes.
+- Redeploy the installed `dot` CLI after edits under `dot/`.
+- List every available task with `mise tasks`.
+
+```bash
+mise run diff
+mise run apply
+# after edits under dot/:
+mise run deploy
+# list all tasks:
+mise tasks
+```
+
+### Docs, skills, and persona
+
+- Run lint, skill contracts, offline link checks, and Vale alongside a source context budget check ([dot-skills](.agents/skills/dot-skills/SKILL.md)).
+
+```bash
+mise run check:lint ::: check:skills
+dot context --source . --project .
+```
+
+### Supagents
+
+- Validate supagent compilation with `check:skills` and run the reviewer subagent suite ([subagent](skills/subagent/SKILL.md)).
+- `chezmoi apply` compiles global profiles on apply.
+
+```bash
+mise run check:skills
+uv run --locked --project dot pytest -c dot/pyproject.toml -q tests/workstation/test_reviewer_subagents.py
+```
+
+### Code and templates
+
+- Run targeted `pytest` files and the affected `check:*` tasks ([dot-development](.agents/skills/dot-development/SKILL.md)).
+
+```bash
+uv run --locked --project dot pytest -c dot/pyproject.toml -q <test_file>.py
+mise run check:python ::: check:chezmoi
+```
+
+### Tools and releases
+
+- Alphabetize `[tools]` in `dot_config/mise/config.toml` before regenerating lockfiles and syncing the workstation.
+- Follow [dot-release](.agents/skills/dot-release/SKILL.md) for qualification and releases.
+
+```bash
+mise run lock
+mise run full
+```
 
 ## Layout
 
-- **`configs/`**: Declarative JSON/JSONC specs merged into host-shared config files by `dot sync`.
+### Runtime and configs
+
+- **`configs/`**: Declarative JSON/JSONC specs and `shell.yaml` blocks synced into host-shared files by `dot sync`, which also manages `~/.agents/skills/` links.
 - **`dot/` & `tests/`**: `fmind_dot` CLI, `with-secret`, `dot_tasks/`, plus repository, Fish, starter, and contract tests.
-- **`dot_agents/`**: Global `AGENTS.md`, `supagents/` (compiled on apply), `skills/` links, and `typst/` (`@local/fmind:0.1.0`, with `fmind.typ` upstream-pinned).
-- **`skills/` & `.agents/skills/`**: Global reusable skills and repo-local workflow skills (`chezmoi`, `dot-development`, `dot-skills`, `dot-release`).
 - **`dot_config/`**: Tool configs and `vale` prose rules.
+
+### Agent layer
+
+- **`dot_agents/`**: Global `AGENTS.md`, `supagents/` (compiled on apply), and `typst/` (`@local/fmind:0.1.0`, with `fmind.typ` upstream-pinned).
+- **`skills/` & `.agents/skills/`**: Global reusable skills and repo-local workflow skills (`chezmoi`, `dot-development`, `dot-skills`, `dot-release`).

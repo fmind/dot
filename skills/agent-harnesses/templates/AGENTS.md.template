@@ -1,19 +1,34 @@
 # AGENTS.md
 
-`<Project>` (<1-2 sentences on what it does, who it serves, and its north star>).
+`<Project>`: <1 sentence on what it does and who it serves>.
+
+<Optional 1 sentence on its north star or scope.>
 
 ## Principles
+
+### Architecture and quality
 
 - **<Guiding rule>**: <Durable product, architecture, or safety principle without locking in transient tools, versions, or layouts.>
 
 ## Commands
 
-- **Focused test**: `<single-file test command>`
-- **Format**: `<format command>`
-- **Full gate**: `<full check/test/build command>` (list all via `mise tasks`).
+### Test and check
+
+- Run focused tests for fast iteration and the full gate before committing.
+- List every available task with `mise tasks`.
+
+```bash
+<focused test command>
+<format command>
+<full gate command>
+# list all tasks:
+mise tasks
+```
 
 ## Layout
 
-- **`<src>/` & `<tests>/`**: <Core code, unit tests, and black-box acceptance specs (such as `tests/claims/` in Python; synthetic fixtures only).>
-- **`<docs>/`**: <User guides, ADRs (`docs/decisions/`), or repo skills (`.agents/skills/`).>
-- **Docs**: [README.md](README.md) owns setup and usage; `mise.toml` owns tasks and pins.
+### Source and docs
+
+- **`<src>/` & `<tests>/`**: <Core code, unit tests, and black-box acceptance specs such as `tests/claims/` in Python using synthetic fixtures only.>
+- **`<docs>/`**: <User guides, ADRs (`docs/decisions/`), and repo skills (`.agents/skills/`).>
+- **Ownership**: [README.md](README.md) owns user setup, and `mise.toml` owns tasks and pins.

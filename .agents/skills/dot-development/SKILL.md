@@ -5,45 +5,38 @@ description: "Develop fmind_dot CLI, with-secret, dot_tasks, and contract tests.
 
 # Develop Dot
 
-Modify `fmind_dot` while preserving CLI, completion, and installation contracts. Use [dot-cli](../../../skills/dot-cli/SKILL.md) to operate the CLI, and follow [python](../../../skills/python/references/foundation/GUIDE.md) and [argparse](../../../skills/python/references/argparse/GUIDE.md#defaults-for-new-clis) for Python packaging and CLI design.
+Modify `fmind_dot`, `with-secret`, and `dot_tasks` while preserving [CLI contracts](../../../skills/dot-cli/references/contracts.md), Fish completions, and install behavior.
 
 ## Workflow
 
 ### 1. Locate the owner
 
-- Inspect the layout below and read the current implementation before choosing a seam.
-- Search tests to find existing owners before editing.
+- Check the layout table below and search existing tests before editing.
 
 ```bash
 rg -l <symbol> dot/tests tests
 ```
 
-### 2. Preserve the CLI surface
-
-- Keep [CLI contracts](../../../skills/python/references/argparse/GUIDE.md#defaults-for-new-clis) and Fish completions intact unless changing them intentionally.
-- Test config failures through the public CLI.
-- Remember that `--help`, `context`, `doctor --headroom`, and `sync` ignore `dot.yaml`, while `privacy` skips schema validation but reads `dot.yaml` tokens.
-
-### 3. Use existing boundaries
+### 2. Respect package boundaries
 
 - Route config, streams, subprocesses, and fan-out through `State`, `Runner`, and `run_parallel`.
-- Keep the runtime dependency strictly to PyYAML alongside `@dataclass`, strict validators, and the Python stdlib.
+- Keep runtime dependencies strictly to PyYAML alongside `@dataclass`, strict validators, and the Python stdlib.
+- Keep [argparse defaults](../../../skills/python/references/argparse/GUIDE.md#defaults-for-new-clis) and Fish completions intact unless changing them intentionally.
+
+### 3. Test with isolated state
+
 - Isolate tests with temp homes and fake runners so suites never touch live auth or host state.
-
-### 4. Test and qualify
-
-- Run targeted tests covering changed paths and failure modes, plus the static checks listed in `AGENTS.md`.
-- Isolate formatters to edited files when unrelated edits exist in the working tree.
+- Test provider auth with synthetic probes only, never live login.
+- Run targeted tests plus affected checks from [AGENTS.md](../../../AGENTS.md).
 
 ```bash
 uv run --locked --project dot pytest -c dot/pyproject.toml -q dot/tests/<test_file>.py
 ```
 
-### 5. Verify the right binary
+### 4. Verify checkout vs installed binary
 
 - Test checkout code directly via `uv run` before deploying.
-- Run `mise run deploy` when installation is in scope, which installs `dot` via `uv tool install` locked to `dot/uv.lock`.
-- Remember that `mise run doctor` checks workstation health rather than checkout code.
+- Run `mise run deploy` only when installation is in scope, since `mise run doctor` checks the installed binary rather than the checkout.
 
 ```bash
 uv run --locked --project dot dot <command>
@@ -54,17 +47,22 @@ dot --version
 
 ## Layout and seams
 
-- **Directories**: `dot/src/fmind_dot/` holds the runtime CLI, `dot/dot_tasks/` holds repo maintenance tasks, `dot/tests/` holds CLI and task unit tests (`test_<module>.py` when 1:1), and root `tests/` holds chezmoi, Fish, starter, and skill contract tests.
-- **CLI registration**: `cli.build_parser()` registers subcommands alphabetically via `Parser.command()` and `Parser.group()` with `handler(state, args)` raising `UsageError` (exit `2`).
-- **Fish completions**: `command.FISH_COMPLETION` invokes `dot` with `_DOT_COMPLETE` for live completion, and `mise run completions` refreshes generated Fish completions.
-- **Output and styling**: Default human reports to aligned tables via `reporting.write_table`, keep compact status lines for interactive flows like `login` and `trust`, and expose `--json` with a versioned `schema` for agents.
-- **Color handling**: Apply standard ANSI colors on TTY only, and honor `NO_COLOR`, `TERM=dumb`, and `--no-color`.
-- **Auth and `with-secret`**: Test provider auth with synthetic probes only and never use live login as a test gate. `~/.local/bin/with-secret` supports `--check`, `--set`, and child-env injection while rejecting `UV_PUBLISH_TOKEN` because PyPI uses Trusted Publishing.
+| Path or seam                       | Owns                                                                                                                                |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `dot/src/fmind_dot/`               | Runtime CLI; `cli.build_parser()` registers subcommands alphabetically with `handler(state, args)` raising `UsageError` (exit `2`). |
+| `dot/dot_tasks/`                   | Repository tasks (`release`, `completions`, `skill_contracts`, `mise_locks`, `mise_refresh`, `repo_checks`, `theme_pin`).           |
+| `dot/tests/`                       | CLI and task unit tests (`test_<module>.py` when 1:1).                                                                              |
+| `tests/`                           | Chezmoi, Fish, starter, and skill contract tests.                                                                                   |
+| `dot/src/fmind_dot/with_secret.py` | `--check`, `--set`, and child-env injection (rejects `UV_PUBLISH_TOKEN` because PyPI uses Trusted Publishing).                      |
+
+## Gotchas
+
+- **Output and styling**: Default tables to `reporting.write_table`, keep compact lines for `login` and `trust`, and emit a versioned `schema` for `--json`.
+- **Color handling**: Emit standard ANSI colors on TTY only, honoring `NO_COLOR`, `TERM=dumb`, and `--no-color`.
+- **Fish completions**: `command.FISH_COMPLETION` calls `dot` with `_DOT_COMPLETE`, and `mise run completions` refreshes generated scripts.
 
 ## Documentation
 
-- [Project tasks](../../../mise.toml)
-- [Package config](../../../dot/pyproject.toml)
-- [Releases](https://github.com/fmind/dot/releases)
-- [Changelog](https://github.com/fmind/dot/blob/main/CHANGELOG.md)
-- Companion skills: [chezmoi](../chezmoi/SKILL.md), [dot-release](../dot-release/SKILL.md).
+- [mise.toml](../../../mise.toml)
+- [dot/pyproject.toml](../../../dot/pyproject.toml)
+- Companion skills: [dot-cli](../../../skills/dot-cli/SKILL.md), [python](../../../skills/python/references/foundation/GUIDE.md), [chezmoi](../chezmoi/SKILL.md), [dot-release](../dot-release/SKILL.md).

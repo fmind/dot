@@ -4,18 +4,54 @@
 
 ## Principles
 
-- **Small, typed, discoverable core**: Keep flat domain modules mirrored in `tests/test_<module>.py`, declare `__all__`, write concise one-line docstrings, reserve `_` for genuine private state/plumbing, and keep dependencies light; add domain boundaries here as the project grows.
-- **Test-first, honest offline tests**: Follow red -> green -> refactor on behavior changes: prove assertion-level red before coding, freeze tests during implementation, and audit test diffs before claiming green (use `tests/claims/` with `pytest-claims` on public boundaries). Cover public contracts, boundaries, and failure paths with real collaborators and literal expectations; never weaken or skip existing assertions, and keep docs in sync.
-- **Single source of truth**: Keep pins, checks, and build settings in `pyproject.toml` and `mise.toml` rather than duplicating versions or rules in prose.
+### Codebase design
+
+- **Keep the core small and typed**: Mirror flat domain modules in `tests/test_<module>.py`, declare `__all__`, and write concise one-line docstrings.
+- **Limit surface area**: Reserve `_` for private plumbing, keep dependencies light, and add domain boundaries here as the project grows.
+- **Keep one source of truth**: Define pins, checks, and build settings in `pyproject.toml` and `mise.toml` instead of duplicating versions or rules in prose.
+
+### Testing and verification
+
+- **Follow test-first changes**: Prove assertion-level red before coding, freeze tests during implementation, and audit test diffs before claiming green.
+- **Keep offline tests honest**: Cover public contracts, boundaries, and failure paths with real collaborators and literal expectations.
+- **Verify public boundaries**: Use `tests/claims/` with `pytest-claims` for black-box acceptance specs, never weaken assertions, and keep docs in sync.
 
 ## Commands
 
-- **Install**: `mise run install`
-- **Focused test**: `uv run --locked pytest -q --tb=short --maxfail=3 tests/<file>.py`
-- **Format**: `mise run format`
-- **Full gate**: `mise run all` (checks, tests, build; list all via `mise tasks`).
+### Setup and checks
+
+- Install project dependencies and run the full offline gate (static checks, offline tests, and build).
+- Format files explicitly and list every available task with `mise tasks`.
+
+```bash
+mise run install
+mise run format
+mise run all
+# list all tasks:
+mise tasks
+```
+
+### Tests and claims
+
+- Run the offline test suite (add `--claims-check` once `tests/claims/` has specs) or target one file directly.
+- Preview or regenerate acceptance claims after intentional boundary changes.
+
+```bash
+mise run test
+TZ=UTC uv run --locked pytest -q --tb=short --maxfail=3 tests/<file>.py
+# preview or regenerate claims:
+TZ=UTC uv run --locked pytest tests/claims/<file>.py --claims-preview
+mise run claims
+```
 
 ## Layout
 
-- **`src/<package>/` & `tests/`**: Package exports, domain modules, isolated offline unit tests, and black-box acceptance specs (`tests/claims/` -> `claims/` on apps, CLIs, APIs, and agents).
-- **Config**: `pyproject.toml` and `mise.toml` own dependencies, pins, and tasks; [README.md](README.md) owns user setup.
+### Source and tests
+
+- **`src/<package>/`**: Package exports and domain modules.
+- **`tests/`**: Isolated offline unit tests and black-box acceptance specs (`tests/claims/` -> `claims/` on apps, CLIs, APIs, and agents).
+
+### Config and docs
+
+- **Config**: `pyproject.toml` and `mise.toml` own dependencies, pins, and tasks.
+- **Docs**: [README.md](README.md) owns user setup and usage.

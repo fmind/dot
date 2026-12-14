@@ -27,7 +27,7 @@ dot doctor --headroom
 - **`dot status`**: Inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS). Inspection failures set `complete: false` and exit `1`.
 - **`dot privacy [PATH...]`**: Scans working files, paths, symlink targets, and commits (or staged index blobs and pending Git identity only with `--staged`) against allowed public domains (`fmind.dev`, `fmind.ai`, `github.com`, RFC 2606) plus dynamic workstation and client tokens loaded by `privacy_tokens.py`. `--json` emits `dot.privacy/v1`, `-q` suppresses clean targets, and other repositories must not depend on `dot`.
 - **`dot pull`**: Skips dirty repos and branches without an upstream, fast-forwards only (never merging or rebasing), disables credential prompts, and exits `1` on any fetch failure or diverged branch.
-- **`dot sync`**: Merges declarative JSON/JSONC specs from `configs/` into host-shared config files offline (`--diff` previews unified diffs, `--check` exits `1` on drift, `--json` emits `dot.sync/v1`).
+- **`dot sync`**: Syncs declarative JSON/JSONC specs from `configs/`, managed shell blocks from `configs/shell.yaml`, and skill symlinks from `skills/` offline (`--diff` previews diffs, `--check` exits `1` on drift, `--json` emits `dot.sync/v1`).
 
 ```bash
 dot status . --needs-attention

@@ -17,5 +17,5 @@ On `fmind/dot`, Zellij 0.46's built-in `attention` mode tracks coding-agent turn
 ## Brain Session Context Hooks
 
 - **Hook lifecycle**: A brain setup can install an `agy` `SessionStart` hook in `~/.gemini/config/hooks.json` injecting a persistent `systemMessage`, whereas `PreInvocation` fires on every model call (see the Brain Framework [operations guide](https://fmind.github.io/brain-framework/operations/)).
-- **Permissions and managed sync**: Keep `~/.gemini/config/hooks.json` at `0600` (`configs/antigravity-hooks.json` only removes the retired `fmind-dot-guard` key when present without touching host or brain hooks).
+- **Permissions**: Keep `~/.gemini/config/hooks.json` at `0600` without touching host or brain hooks.
 - **Multi-tenant isolation**: On multi-tenant workstations, gate brain hook output on canonicalized (`realpath`) containment under a trusted tenant root directory (with repo owner only as an extra AND-condition), and keep client skills project-local per [project-setup](project-setup.md).
