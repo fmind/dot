@@ -29,6 +29,7 @@ dev = [
 ]
 
 [project.scripts]
+agent-chrome = "fmind_dot.agent_chrome:main"
 dot = "fmind_dot.cli:main"
 with-secret = "fmind_dot.with_secret:main"
 
@@ -60,7 +61,7 @@ unsound-return = "ignore" # allow gradual Any returns from dynamic helpers
 [tool.pytest]
 # Offline by default: tests reach only loopback and Unix sockets; starter smoke tests opt in.
 # Short tracebacks keep agent loops token-efficient while header stays visible for --randomly-seed replay.
-addopts = ["--tb=short", "--allow-hosts=127.0.0.1,::1", "--allow-unix-socket"]
+addopts = ["--import-mode=importlib", "--tb=short", "--allow-hosts=127.0.0.1,::1", "--allow-unix-socket"]
 claims_forbid_fixtures = ["monkeypatch"]
 empty_parameter_set_mark = "fail_at_collect"
 filterwarnings = ["error"]

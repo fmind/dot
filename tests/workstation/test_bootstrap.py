@@ -362,12 +362,7 @@ def run_task_bootstrap(
     (source / "dot_config/mise/config.toml").write_text("[tools]\n")
     (source / "dot_config/bat/themes").mkdir(parents=True)
     (source / "dot_config/bat/themes/fmind.tmTheme").write_text("fixture theme\n")
-    for name in (
-        "run_after_dot-sync.sh",
-        "run_after_bat-theme.sh",
-        "run_after_compile-supagents.sh",
-    ):
-        shutil.copyfile(ROOT / name, source / name)
+    shutil.copyfile(ROOT / "run_after_dot-sync.sh", source / "run_after_dot-sync.sh")
     if old_dot:
         installed = home / ".local/bin/dot"
         installed.parent.mkdir(parents=True)
@@ -429,10 +424,10 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(tmp_path: Path, task: str
         "apply",
     ]
     assert events[7:13] == [
+        f"dot sync --source {home / 'source'} --quiet",
         "theme-cache",
         "supagents-build",
         "supagents-clean",
-        f"dot sync --source {home / 'source'} --quiet",
         f"dot trust all {home / 'source'}",
         "completions",
     ]
@@ -468,63 +463,46 @@ def test_full_can_be_rerun_without_rebuilding_unchanged_theme(tmp_path: Path) ->
 
 
 def test_supagents_hook_recovers_after_bare_apply_upgrade_and_deleted_output(tmp_path: Path) -> None:
-    real_chezmoi = shutil.which("chezmoi")
-    assert real_chezmoi is not None
+    from fmind_dot.sync_hooks import sync_workstation_hooks
+
     home = tmp_path / "home with $dollar"
     source = home / "source"
     (source / "dot_agents/supagents").mkdir(parents=True)
     (source / "dot_agents/supagents/fmind-review-code.md").write_text("---\nname: fmind-review-code\n---\n")
-    shutil.copyfile(ROOT / "run_after_compile-supagents.sh", source / "run_after_compile-supagents.sh")
-    chezmoi_cfg = tmp_path / "chezmoi.toml"
-    chezmoi_cfg.write_text("")
     log = tmp_path / "events"
     tool = tmp_path / "fixture-tool"
     tool.write_text(TASK_TOOL.replace("{python}", sys.executable))
     tool.chmod(0o755)
 
-    def _apply(version: str = "supagents 2.0.0") -> list[str]:
+    def _sync(version: str = "supagents 2.0.0") -> list[str]:
         log.write_text("")
-        res = subprocess.run(
-            [
-                real_chezmoi,
-                "--source",
-                str(source),
-                "--destination",
-                str(home),
-                "--config",
-                str(chezmoi_cfg),
-                "--persistent-state",
-                str(home / "chezmoi-state.boltdb"),
-                "apply",
-                "--force",
-            ],
+        sync_workstation_hooks(
+            source,
+            home=home,
+            os_name="linux",
+            write=True,
             env={
                 "HOME": str(home),
                 "PATH": "/usr/bin:/bin",
                 "TASK_LOG": str(log),
                 "SUPAGENTS_VERSION": version,
             },
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_SECONDS,
-            check=False,
         )
-        assert res.returncode == 0, res.stdout + res.stderr
         return log.read_text().splitlines()
 
-    # Bare apply before supagents exists succeeds without poisoning state.
-    assert _apply() == []
+    # Bare sync before supagents exists succeeds without poisoning state.
+    assert _sync() == []
     shim = home / ".local/share/mise/shims/supagents"
     shim.parent.mkdir(parents=True, exist_ok=True)
     shim.symlink_to(tool)
-    assert _apply() == ["supagents-build", "supagents-clean"]
-    # Unchanged apply short-circuits via stamp.
-    assert _apply() == []
-    # Deleted compiled output self-heals on next apply.
+    assert _sync() == ["supagents-build", "supagents-clean"]
+    # Unchanged sync short-circuits via stamp.
+    assert _sync() == []
+    # Deleted compiled output self-heals on next sync.
     (home / ".copilot/agents/fmind-review-code.agent.md").unlink()
-    assert _apply() == ["supagents-build", "supagents-clean"]
+    assert _sync() == ["supagents-build", "supagents-clean"]
     # Version upgrade invalidates stamp and recompiles.
-    assert _apply("supagents 2.1.0") == ["supagents-build", "supagents-clean"]
+    assert _sync("supagents 2.1.0") == ["supagents-build", "supagents-clean"]
 
 
 def test_repository_install_can_repair_a_broken_global_tool_config(tmp_path: Path) -> None:

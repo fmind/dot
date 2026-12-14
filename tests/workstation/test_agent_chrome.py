@@ -1,4 +1,4 @@
-"""Exercise the fail-closed headless agent-chrome wrapper script."""
+"""Exercise the fail-closed headless agent-chrome Python CLI."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 from typing import TypedDict
 
@@ -13,7 +14,7 @@ import pytest
 
 from repo_helpers import ROOT
 
-SCRIPT = ROOT / "dot_local/bin/executable_agent-chrome"
+DOT_SRC = str(ROOT / "dot/src")
 
 
 class _StubCall(TypedDict):
@@ -56,9 +57,9 @@ def _make_stub_cdt(tmp_path: Path, *, running: bool = False) -> tuple[dict[str, 
 
 def _run(args: list[str], *, env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["/bin/sh", str(SCRIPT), *args],
+        [sys.executable, "-m", "fmind_dot.agent_chrome", *args],
         cwd=cwd,
-        env=env,
+        env={**env, "PYTHONPATH": DOT_SRC},
         capture_output=True,
         text=True,
         check=False,

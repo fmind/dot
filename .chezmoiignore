@@ -34,5 +34,4 @@ Library
 {{- if ne .chezmoi.os "linux" }}
 .config/systemd
 .local/libexec/systemd
-systemd-user-reload.sh
 {{- end }}

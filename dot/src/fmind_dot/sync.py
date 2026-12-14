@@ -11,7 +11,6 @@ import re
 import stat
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +20,7 @@ from fmind_dot.errors import DotError, UsageError
 from fmind_dot.private_files import lstat_regular, reject_symlink_path, repair_regular_file, write_atomic_file
 from fmind_dot.reporting import display_path, style, use_color, write_json
 from fmind_dot.state import State
+from fmind_dot.sync_hooks import SyncResult, sync_workstation_hooks
 
 _ALLOWED_SPEC_KEYS = frozenset({"target", "mode", "format", "os", "defaults", "managed"})
 _ALLOWED_SHELL_KEYS = frozenset({"target", "mode", "os", "blocks"})
@@ -34,17 +34,6 @@ _TOKEN_RE = re.compile(r"\$\{(?P<expr>[^{}]+)\}")
 _MODE_RE = re.compile(r"^0?[0-7]{3,4}$")
 _JSONC_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/|/\*')
 _JSONC_COMMA_RE = re.compile(r'"(?:\\.|[^"\\])*"|,(\s*[}\]])')
-
-
-@dataclass(frozen=True, slots=True)
-class SyncResult:
-    """Outcome of evaluating or applying one JSON config spec."""
-
-    spec: str
-    target: Path
-    status: str
-    reason: str = ""
-    diff: str = ""
 
 
 def _current_os() -> str:
@@ -526,6 +515,7 @@ def sync_configs(
         results.extend(_sync_shell_specs(shell_spec, resolved_home=resolved_home, active_os=active_os, write=write))
     if (resolved_source / "skills").is_dir():
         results.extend(_sync_skill_links(resolved_source, resolved_home=resolved_home, write=write))
+    results.extend(sync_workstation_hooks(resolved_source, home=resolved_home, os_name=active_os, write=write))
     return results
 
 

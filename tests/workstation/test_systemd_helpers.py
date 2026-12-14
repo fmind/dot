@@ -75,6 +75,10 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
 
 
 def test_systemd_reload_hook_recovers_after_bare_apply_and_unit_update(tmp_path: Path) -> None:
+    import io
+
+    from fmind_dot.sync_hooks import sync_workstation_hooks
+
     home = tmp_path / "home with spaces"
     units = home / ".config/systemd/user"
     (units / "antigravity-cli-daemon.service.d").mkdir(parents=True)
@@ -96,6 +100,7 @@ def test_systemd_reload_hook_recovers_after_bare_apply_and_unit_update(tmp_path:
         "  exit 1\n"
         "fi\n"
         'if [ "$2" = "is-active" ]; then\n'
+        '  [ "${DAEMON_ACTIVE:-0}" = "1" ] && exit 0\n'
         "  exit 3\n"
         "fi\n"
         "exit 0\n",
@@ -108,37 +113,36 @@ def test_systemd_reload_hook_recovers_after_bare_apply_and_unit_update(tmp_path:
         "SYSTEMCTL_LOG": str(log),
     }
 
-    def _run(**extra: str) -> list[str]:
+    def _run(**extra: str) -> tuple[list[str], str]:
         log.unlink(missing_ok=True)
-        res = subprocess.run(
-            ["/bin/sh", str(ROOT / "run_after_systemd-user-reload.sh")],
-            env=base_env | extra,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-        assert res.returncode == 0, res.stderr
-        return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        err = io.StringIO()
+        sync_workstation_hooks(tmp_path, home=home, os_name="linux", write=True, env=base_env | extra, stderr=err)
+        calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        return calls, err.getvalue()
 
     # Without user manager, skips cleanly without writing stamp.
-    assert _run(NO_MANAGER="1") == ["--user show-environment"]
+    assert _run(NO_MANAGER="1") == (["--user show-environment"], "")
 
     # First run reloads systemd and starts the update timer.
-    assert _run() == [
-        "--user show-environment",
-        "--user daemon-reload",
-        "--user start antigravity-cli-daemon-update.timer",
-        "--user is-active --quiet antigravity-cli-daemon.service",
-    ]
+    assert _run() == (
+        [
+            "--user show-environment",
+            "--user daemon-reload",
+            "--user start antigravity-cli-daemon-update.timer",
+            "--user is-active --quiet antigravity-cli-daemon.service",
+        ],
+        "",
+    )
     # Unchanged second run short-circuits via stamp.
-    assert _run() == ["--user show-environment"]
+    assert _run() == (["--user show-environment"], "")
 
-    # Editing a unit invalidates the stamp and reloads again.
+    # Editing a unit invalidates the stamp, reloads again, and warns when daemon is active.
     (units / "antigravity-cli-daemon-update.timer").write_text("[Unit]\nDescription=updated\n", encoding="utf-8")
-    assert _run() == [
+    calls, notice = _run(DAEMON_ACTIVE="1")
+    assert calls == [
         "--user show-environment",
         "--user daemon-reload",
         "--user start antigravity-cli-daemon-update.timer",
         "--user is-active --quiet antigravity-cli-daemon.service",
     ]
+    assert "systemctl --user restart antigravity-cli-daemon.service" in notice
