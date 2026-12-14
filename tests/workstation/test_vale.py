@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import configparser
 import json
 import os
 import subprocess
@@ -48,7 +47,10 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
     bad_identity.write_text("Keep copy clean — ok.\n", encoding="utf-8")
     bad_html = tmp_path / "bad.html"
     bad_html.write_text(
-        "<p>Update &mdash; ready now.</p>\n<table><tr><td>Bad — text</td></tr></table>\n", encoding="utf-8"
+        "<p>Update &mdash; ready now.</p>\n"
+        "<table><tr><td>Bad — text</td></tr></table>\n"
+        "<figure><figcaption>Caption — bad.</figcaption></figure>\n",
+        encoding="utf-8",
     )
     bad_htm = tmp_path / "bad.htm"
     bad_htm.write_text("<p>Status ✅ ready.</p>\n", encoding="utf-8")
@@ -63,7 +65,7 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
     bad_supagent.write_text("Flag defects — never em dashes.\n", encoding="utf-8")
     bad_skill = tmp_path / "skills" / "demo" / "SKILL.md"
     bad_skill.parent.mkdir(parents=True, exist_ok=True)
-    bad_skill.write_text("Use separate sentences — keep diffs small.\n", encoding="utf-8")
+    bad_skill.write_text("Use separate sentences — keep diffs small.\n\n- A · B\n", encoding="utf-8")
 
     blocking_run = _run_vale(
         vale, config, bad, bad_readme, bad_identity, bad_html, bad_htm, bad_typ, bad_agents, bad_supagent, bad_skill
@@ -81,6 +83,7 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
     assert [(i["Line"], i["Check"], i["Severity"]) for i in blocking[str(bad_html)]] == [
         (1, "Fmind.EmDash", "error"),
         (2, "Fmind.EmDash", "error"),
+        (3, "Fmind.EmDash", "error"),
     ]
     assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_htm)]] == [("Fmind.StatusEmoji", "error")]
     assert {(i["Check"], i["Severity"]) for i in blocking[str(bad_typ)]} == {
@@ -89,7 +92,10 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
     }
     assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_agents)]] == [("Fmind.EmDash", "error")]
     assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_supagent)]] == [("Fmind.EmDash", "error")]
-    assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_skill)]] == [("Fmind.EmDash", "error")]
+    assert {(i["Check"], i["Severity"]) for i in blocking[str(bad_skill)]} == {
+        ("Fmind.EmDash", "error"),
+        ("Fmind.MiddotStrip", "error"),
+    }
 
     advisory_html = tmp_path / "advisory.html"
     advisory_html.write_text("<p>Owner · Date · Status.</p>\n", encoding="utf-8")
@@ -123,7 +129,7 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
         tmp_path / ".agents" / "tmp" / "notes.md": "Scratch — test 🚀.\n",
         tmp_path / "node_modules" / "pkg" / "README.md": "Shipped — test 🚀.\n",
         tmp_path / "page.html": (
-            "<!doctype html><p>Clean outcome.</p><code>&mdash;</code>"
+            "<!doctype html><p>Clean outcome.</p><code>&mdash;</code><kbd>Bad — text</kbd><samp>Bad — text</samp>"
             "<table><tr><td>Latency</td><td>—</td><td>&mdash;</td></tr></table>\n"
         ),
     }
@@ -135,6 +141,14 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
         assert clean_run.returncode == 0, clean_run.stdout + clean_run.stderr
         assert json.loads(clean_run.stdout) == {}
 
+    cal_file = tmp_path / ".agents" / "calibrations" / "demo" / "LOG.md"
+    cal_run = _run_vale(vale, config, cal_file, cwd=cal_file.parent)
+    assert cal_run.returncode == 1, cal_run.stdout + cal_run.stderr
+    assert {(i["Check"], i["Severity"]) for i in json.loads(cal_run.stdout)[cal_file.name]} == {
+        ("Fmind.EmDash", "error"),
+        ("Fmind.StatusEmoji", "error"),
+    }
+
 
 def test_repo_vale_config_enforces_rules_and_honors_repo_skips(tmp_path: Path) -> None:
     vale = native_binary("vale")
@@ -143,15 +157,7 @@ def test_repo_vale_config_enforces_rules_and_honors_repo_skips(tmp_path: Path) -
             pytest.fail("Vale binary must be installed in CI via mise.toml")
         pytest.skip("Vale binary is required for external template regression verification")
 
-    cfg = (
-        (ROOT / ".vale.ini")
-        .read_text(encoding="utf-8")
-        .replace(
-            "StylesPath = dot_config/vale/styles",
-            f"StylesPath = {ROOT / 'dot_config/vale/styles'}",
-        )
-    )
-    (tmp_path / ".vale.ini").write_text(cfg, encoding="utf-8")
+    config = ROOT / "dot_config/vale/dot_vale.ini"
     enforced = (
         ("skills/docs/references/repository/templates/README.md", {"Fmind.EmDash", "Fmind.StatusEmoji"}),
         ("skills/docs/references/site/templates/index.md", {"Fmind.EmDash", "Fmind.StatusEmoji"}),
@@ -160,10 +166,9 @@ def test_repo_vale_config_enforces_rules_and_honors_repo_skips(tmp_path: Path) -
             "skills/write/references/typst-deck/templates/deck.typ",
             {"Fmind.EmDash", "Fmind.MiddotStrip", "Fmind.StatusEmoji"},
         ),
-        ("skills/humanize/SKILL.md", {"Fmind.EmDash", "Fmind.StatusEmoji"}),
-        ("skills/gcloud/SKILL.md", {"Fmind.EmDash", "Fmind.StatusEmoji"}),
+        ("skills/humanize/SKILL.md", {"Fmind.EmDash", "Fmind.MiddotStrip", "Fmind.StatusEmoji"}),
+        ("skills/gcloud/SKILL.md", {"Fmind.EmDash", "Fmind.MiddotStrip", "Fmind.StatusEmoji"}),
         ("dot_agents/supagents/fmind-review-human.md", {"Fmind.EmDash", "Fmind.StatusEmoji"}),
-        ("CHANGELOG.md", {"Fmind.EmDash"}),
     )
     skipped = (
         ".agents/calibrations/2026-12-01_demo/LOG.md",
@@ -186,7 +191,7 @@ def test_repo_vale_config_enforces_rules_and_honors_repo_skips(tmp_path: Path) -
         probe.write_text("Owner · Date — ignored here. Ready 🚀.\n", encoding="utf-8")
         probes.append(probe)
 
-    res = _run_vale(vale, tmp_path / ".vale.ini", *probes, cwd=tmp_path)
+    res = _run_vale(vale, config, *probes, cwd=tmp_path)
     assert res.returncode == 1
     results = json.loads(res.stdout)
     for rel, expected_checks in enforced:
@@ -194,26 +199,3 @@ def test_repo_vale_config_enforces_rules_and_honors_repo_skips(tmp_path: Path) -
         assert checks == expected_checks, rel
     for rel in skipped:
         assert rel not in results, rel
-
-
-def test_repo_and_workstation_vale_configs_share_core_rules() -> None:
-    def _parse(path: Path) -> configparser.ConfigParser:
-        parser = configparser.ConfigParser(interpolation=None)
-        parser.optionxform = str  # ty: ignore[invalid-assignment]
-        parser.read_string("[DEFAULT]\n" + path.read_text(encoding="utf-8"))
-        return parser
-
-    repo_cfg = _parse(ROOT / ".vale.ini")
-    home_cfg = _parse(ROOT / "dot_config/vale/dot_vale.ini")
-    for key in ("MinAlertLevel", "IgnoredScopes", "SkippedScopes"):
-        assert repo_cfg["DEFAULT"][key] == home_cfg["DEFAULT"][key], key
-    for section in (
-        "*.{md,mdx,txt,html,htm,typ}",
-        "*.{html,htm,typ}",
-        "**/{.venv,venv,node_modules,vendor,dist,build}/**",
-        "**/.agents/{calibrations,prompts,tmp}/**",
-        "**/LICENSE.*",
-    ):
-        repo_items = {k: v for k, v in repo_cfg[section].items() if k != "StylesPath"}
-        home_items = {k: v for k, v in home_cfg[section].items() if k != "StylesPath"}
-        assert repo_items == home_items, section

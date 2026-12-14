@@ -9,16 +9,14 @@ min_version = "2026.12.6"
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 minimum_release_age = "2d"
+# Hide command echoes; keep task output, failure diagnostics, and task-name prefixes.
+# MISE_TASK_QUIET=false restores mise's execution messages for debugging.
+task.quiet = true
+task.run_auto_install = false
 
 [tool_config]
 # Enforce locked installs locally and in CI (overrides global locked_scopes = ["global"]).
 locked = true
-
-[settings.task]
-run_auto_install = false
-# Hide command echoes; keep task output, failure diagnostics, and task-name prefixes.
-# MISE_TASK_QUIET=false restores mise's execution messages for debugging.
-quiet = true
 
 [task_config]
 dir = "{{config_root}}"
@@ -53,14 +51,12 @@ chezmoi = "latest"
 dprint = "latest"
 fish = "latest"
 gh = "latest"
-git-cliff = "latest"
 jactionlint = "latest"
 lefthook = "latest"
 lychee = "latest"
 neovim = "latest"
 opentofu = "latest"
 python = "3.15"
-scorecard = "latest"
 shellcheck = "latest"
 shfmt = "latest"
 stylua = "latest"
@@ -79,12 +75,12 @@ zellij = "latest"
 [tasks.all]
 alias = "a"
 description = "Run the full CI gate locally (check, test, build)"
-run = ["mise run check", "mise run test", "mise run build"]
+run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
 [tasks.build]
 alias = "b"
 description = "Build the dot Python source distribution and wheel"
-wait_for = ["check:leaks"]
+wait_for = ["check:security"]
 run = "uv build dot --out-dir dot/dist --clear --no-sources"
 sources = ["dot/pyproject.toml", "dot/uv.lock", "dot/LICENSE", "dot/src/**/*.py"]
 outputs = ["dot/dist/*.whl", "dot/dist/*.tar.gz"]
@@ -93,22 +89,43 @@ outputs = ["dot/dist/*.whl", "dot/dist/*.tar.gz"]
 alias = "c"
 description = "Run all offline static checks in parallel"
 depends = [
-  "check:actions",
   "check:chezmoi",
-  "check:fish",
-  "check:format",
-  "check:leaks",
-  "check:lua",
-  "check:privacy",
+  "check:lint",
   "check:python",
-  "check:shell",
+  "check:security",
   "check:skills",
-  "check:supagents",
-  "check:tasks",
-  "check:tofu",
-  "check:typos",
-  "check:typst",
-  "check:vale",
+]
+
+[tasks."check:chezmoi"]
+description = "Validate rendered chezmoi source, Fish scripts, shell blocks, and Neovim Lua formatting"
+run = [
+  "python3 dot/dot_tasks/repo_checks.py chezmoi",
+  "python3 dot/dot_tasks/repo_checks.py fish",
+  "shellcheck --rcfile dot_config/shellcheckrc {{vars.shell_scripts}}",
+  "shfmt -d -i 2 -s {{vars.shell_scripts}}",
+  "uv run --locked --project dot python dot/dot_tasks/repo_checks.py shell-templates",
+  "stylua --check dot_config/nvim",
+]
+
+[tasks."check:completions"]
+description = "Validate active Fish completion generators without changing installed scripts"
+# Kept outside check and CI because it probes live workstation tool installs (gated locally by release).
+run = "uv run --locked --directory dot python -m dot_tasks.completions --check"
+
+[tasks."check:lint"]
+description = "Check formatting, workflows, OpenTofu, Typst, spelling, mise locks, and Git hooks"
+output = "summary"
+run = [
+  "dprint check",
+  "jactionlint --strict-exit",
+  "jactionlint --strict-exit {{vars.workflow_templates}}",
+  "tofu fmt -check -recursive skills/infra/references/opentofu/templates",
+  "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf --check {} +",
+  "typos",
+  "mise tasks validate",
+  "{{vars.repo_mise}} lock --check",
+  'MISE_CONFIG_DIR="$PWD/dot_config/mise" MISE_GLOBAL_CONFIG_FILE="$PWD/dot_config/mise/config.toml" mise lock --global --check',
+  "lefthook validate",
 ]
 
 [tasks."check:network"]
@@ -121,77 +138,14 @@ run = [
   "uv audit --project dot --locked",
 ]
 
-[tasks."check:actions"]
-description = "Validate GitHub Actions workflows, shipped workflow templates, and Dependabot config"
-run = [
-  "jactionlint --strict-exit",
-  "jactionlint --strict-exit {{vars.workflow_templates}}",
-]
-
-[tasks."check:actions:online"]
-description = "Audit workflows online; fails on warnings and skipped lookups (needs GH_TOKEN; weekly in security.yml)"
-# Most online audits (ref confusion, repojacking, archived actions) report at warn level.
+[tasks."check:online"]
+description = "Audit GitHub Actions workflows, templates, and documentation URLs online (weekly in security.yml)"
+output = "summary"
 run = [
   "jactionlint --online=strict --strict-exit",
   "jactionlint --online=strict --strict-exit {{vars.workflow_templates}}",
+  "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}",
 ]
-
-[tasks."check:chezmoi"]
-description = "Validate rendered chezmoi source in an isolated destination"
-run = """
-#!/usr/bin/env python3
-from pathlib import Path
-import subprocess, tempfile
-
-with tempfile.TemporaryDirectory() as tmp:
-    src, cfg, state, dest = str(Path.cwd()), f"{tmp}/chezmoi.toml", f"{tmp}/state.boltdb", Path(tmp, "dest")
-    dest.mkdir()
-    # Separate state also prevents parallel validation from locking the live workstation.
-    subprocess.run(["chezmoi", "init", "--source", src, "--config-path", cfg, "--persistent-state", state, "--promptDefaults"], check=True)
-    subprocess.run(["chezmoi", "apply", "--dry-run", "--force", "--source", src, "--destination", str(dest), "--config", cfg, "--persistent-state", state], check=True)
-"""
-
-[tasks."check:completions"]
-description = "Validate active Fish completion generators without changing installed scripts"
-# Kept outside check and CI because it probes live workstation tool installs (gated locally by release).
-run = "uv run --locked --directory dot python -m dot_tasks.completions --check"
-
-[tasks."check:format"]
-description = "Check config and markup formatting (dprint)"
-run = "dprint check"
-
-[tasks."check:fish"]
-description = "Validate Fish syntax for plain scripts and rendered templates (behavior tests run in test)"
-run = """
-#!/usr/bin/env python3
-from pathlib import Path
-import subprocess, sys
-
-rc, root = 0, Path("dot_config/fish")
-for path in sorted(root.rglob("*.fish")):
-    rc |= subprocess.run(["fish", "--no-config", "--no-execute", "--", str(path)]).returncode
-for tmpl in sorted(root.rglob("*.fish.tmpl")):
-    rendered = subprocess.run(["chezmoi", "execute-template", "--source", str(Path.cwd()), "--file", str(tmpl)], stdout=subprocess.PIPE)
-    rc |= rendered.returncode or subprocess.run(["fish", "--no-config", "--no-execute"], input=rendered.stdout).returncode
-sys.exit(bool(rc))
-"""
-
-[tasks."check:leaks"]
-description = "Scan working-tree files, including untracked files, for leaked secrets"
-# betterleaks 1.10+ loads .betterleaks.toml only when named, so pass it explicitly.
-run = "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:leaks:full"]
-description = "Scan the complete Git history (weekly in security.yml; needs a full clone)"
-run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-banner"
-
-[tasks."check:lua"]
-description = "Check Neovim Lua formatting (stylua)"
-run = "stylua --check dot_config/nvim"
-
-[tasks."check:privacy"]
-description = "Scan non-encrypted sources and local commits for unapproved emails, SSH comments, and workstation tokens"
-run = "uv run --locked --project dot dot privacy -q ."
 
 [tasks."check:python"]
 description = "Lint, format-check, type-check, and check Python lockfile"
@@ -200,139 +154,60 @@ run = [
   "uv run --locked --project dot ruff format --check .",
   "uv run --locked --project dot ty check --project dot --extra-search-path tests dot tests",
   "uv run --locked --project dot ty check --project dot --python-version 3.10 --ignore missing-override-decorator --extra-search-path skills/write/references/typst-deck/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
-  "uv run --locked --project dot ty check --project dot --python-version 3.9 private_dot_gemini/private_antigravity-cli/display.py",
   "uv lock --check --project dot",
 ]
 
-[tasks."check:shell"]
-description = "Lint shell scripts and rendered chezmoi shell templates; format-check install.sh and plain run scripts"
-# Render {{ }} templates against empty stdin for shellcheck; shfmt formats plain scripts only.
+[tasks."check:security"]
+description = "Scan working-tree files for leaked secrets and privacy regressions"
 run = [
-  "shellcheck --rcfile dot_config/shellcheckrc {{vars.shell_scripts}}",
-  "shfmt -d -i 2 -s {{vars.shell_scripts}}",
-  """
-#!/usr/bin/env python3
-from pathlib import Path
-import subprocess, tempfile
-
-with tempfile.TemporaryDirectory() as tmp:
-    src, rendered = str(Path.cwd()), []
-    for tmpl in sorted([*Path().glob("run_*.sh.tmpl"), *Path().glob("modify_dot_*")]):
-        is_sh = tmpl.name == "modify_dot_profile"
-        out = Path(tmp, tmpl.name.removesuffix(".tmpl") + (".sh" if is_sh else ".bash"))
-        res = subprocess.run(["chezmoi", "execute-template", "--source", src, "--with-stdin", "--file", str(tmpl)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True)
-        out.write_bytes(res.stdout)
-        if is_sh:
-            subprocess.run(["shellcheck", "--rcfile", "dot_config/shellcheckrc", "--shell=sh", str(out)], check=True)
-        else:
-            rendered.append(str(out))
-    if rendered:
-        subprocess.run(["shellcheck", "--rcfile", "dot_config/shellcheckrc", *rendered], check=True)
-""",
+  "betterleaks dir . --redact=100 --verbose --no-banner",
+  "uv run --locked --project dot dot privacy -q .",
 ]
 
 [tasks."check:skills"]
-description = "Validate first-party Agent Skill packages, context budgets, and documentation links"
+description = "Validate skills, offline documentation links, supagents, and mechanical prose rules"
 run = [
   "uv run --locked --directory dot python -m dot_tasks.skill_contracts",
   "lychee --offline --include-fragments --no-progress {{vars.link_targets}}",
+  "uv run --locked --project dot supagents build --strict --dry-run --global --source-dir dot_agents/supagents",
+  "vale --no-global --config dot_config/vale/dot_vale.ini --output=line .",
 ]
 
-[tasks."check:skills:links:online"]
-description = "Audit external documentation and skill URLs (including fragments) online (weekly in security.yml)"
-run = "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}"
-
-[tasks."check:supagents"]
-description = "Validate cross-harness subagent sources and compile targets without writing"
-run = "uv run --locked --project dot supagents build --strict --dry-run --global --source-dir dot_agents/supagents"
-
-[tasks."check:tasks"]
-description = "Validate repository task, lockfile, and Git hook definitions"
-output = "summary"
-run = [
-  "mise tasks validate",
-  "{{vars.repo_mise}} lock --check",
-  'MISE_CONFIG_DIR="$PWD/dot_config/mise" MISE_GLOBAL_CONFIG_FILE="$PWD/dot_config/mise/config.toml" mise lock --global --check',
-  "lefthook validate",
-]
-
-[tasks."check:tofu"]
-description = "Check OpenTofu starter HCL formatting"
-run = "tofu fmt -check -recursive skills/infra/references/opentofu/templates"
-
-[tasks."check:typos"]
-description = "Check spelling across documentation, skills, and sources (typos)"
-run = "typos --config .typos.toml"
-
-[tasks."check:typst"]
-description = "Check first-party Typst formatting (typstyle)"
-run = "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf --check {} +"
-
-[tasks."check:vale"]
-description = "Check documentation, skills, supagents, and templates for mechanical prose errors (vale; warnings stay advisory)"
-# Fail on Vale errors (exit 1) only; .vale.ini owns all path scopes and exclusions.
-run = "vale --no-global --config .vale.ini --output=line ."
+[tasks.claims]
+description = "Run dot claim specs and regenerate dot/claims/"
+env.TZ = "UTC"
+run = "uv run --locked --project dot pytest -c dot/pyproject.toml -n auto --maxprocesses 4 --dist loadscope dot/tests/claims --claims"
 
 [tasks.clean]
 alias = "n"
 description = "Remove build artifacts and caches"
-run = "rm -rf .hypothesis .pytest_cache .ruff_cache .ty_cache dot/.ruff_cache dot/dist"
+run = "rm -rf .hypothesis .pytest_cache .ruff_cache .ty_cache dot/.coverage dot/.coverage.* dot/.ruff_cache dot/dist"
 
 [tasks.format]
 alias = "f"
 description = "Format all active sources and documents"
-depends = [
-  "format:dprint",
-  "format:lua",
-  "format:python",
-  "format:shell",
-  "format:skills",
-  "format:tofu",
-  "format:typst",
+run = [
+  { task = "format:skills" },
+  "dprint fmt --allow-no-files",
+  "stylua dot_config/nvim",
+  "uv run --locked --project dot ruff check --select=I --fix-only .",
+  "uv run --locked --project dot ruff format .",
+  "shfmt -w -i 2 -s {{vars.shell_scripts}}",
+  "tofu fmt -recursive skills/infra/references/opentofu/templates",
+  "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf -i {} +",
 ]
-
-[tasks."format:dprint"]
-description = "Format JSON, Markdown, TOML, and YAML"
-# Order after the index generator without depending on it: pre-commit formats only
-# staged files, and `mise run check:skills` / CI then rejects a stale index instead of
-# this task regenerating SKILL.md files that the commit would not include.
-wait_for = ["format:skills"]
-run = "dprint fmt --allow-no-files"
 
 [tasks."format:skills"]
-description = "Sync parent guide indexes and shared repo-core starter blocks"
+description = "Sync parent guide indexes"
 run = "uv run --locked --directory dot python -m dot_tasks.skill_contracts --sync"
-
-[tasks."format:lua"]
-description = "Format Neovim Lua sources"
-run = "stylua dot_config/nvim"
-
-[tasks."format:python"]
-description = "Apply safe lint fixes and format Python sources"
-run = [
-  "uv run --locked --project dot ruff check --fix-only .",
-  "uv run --locked --project dot ruff format .",
-]
-
-[tasks."format:shell"]
-description = "Format plain shell scripts (templates stay lint-only)"
-run = "shfmt -w -i 2 -s {{vars.shell_scripts}}"
-
-[tasks."format:tofu"]
-description = "Format OpenTofu starter HCL templates"
-run = "tofu fmt -recursive skills/infra/references/opentofu/templates"
-
-[tasks."format:typst"]
-description = "Format first-party Typst sources (excludes upstream-pinned fmind.typ)"
-run = "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf -i {} +"
 
 [tasks.install]
 alias = "i"
 description = "Bootstrap a freshly initialized checkout"
 run = [
-  "mise run full",
+  { task = "full" },
   "lefthook install",
-  "mise run vim",
+  { task = "vim" },
   "echo '✓ First-time bootstrap complete.'",
 ]
 
@@ -340,9 +215,14 @@ run = [
 alias = "t"
 description = "Run the Python CLI and repository contract tests"
 # Cap xdist workers at 4 to bound memory and subprocess fan-out (including headless Chromium and Typst); keep header for --randomly-seed.
-wait_for = ["check:leaks"]
+wait_for = ["check:security"]
 env.TZ = "UTC"
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal dot/tests tests"
+run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal --claims-check dot/tests tests"
+
+[tasks."test:cov"]
+description = "Run the Python CLI and repository contract tests with branch coverage"
+env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage", TZ = "UTC" }
+run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal --cov --cov-config=dot/pyproject.toml dot/tests tests"
 
 [tasks."test:starters"]
 description = "Materialize and execute Python, MCP, ML, script, docs, and OpenTofu starter contracts"
@@ -409,10 +289,10 @@ run = [
   "mise prune --tools -y",
   # Re-sync shims with repo mise.toml active and prune stale shims from retired tools.
   "mise reshim --force",
-  "mise run deploy",
+  { task = "deploy" },
   # Hooks now see the current dot and global tools on the very first bootstrap.
-  "mise run apply",
-  "mise run completions",
+  { task = "apply" },
+  { task = "completions" },
 ]
 
 [tasks.lock]
@@ -448,10 +328,10 @@ run = [
   # Advance the checksummed fmind/theme pin; several theme files execute.
   "uv run --locked --directory dot python -m dot_tasks.theme_pin",
   # Apply updated lockfiles and install the bundle; rerun full after a failed install.
-  "mise run full",
+  { task = "full" },
   "dprint config update --yes",
   "nvim --headless '+Lazy! update' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa",
-  # Physical path: installed skill links record it, and the catalog check rejects a symlinked checkout path.
+  # Physical path avoids symlinked checkout mismatches during re-add.
   'chezmoi re-add --source "$(pwd -P)" ~/.config/nvim/lazy-lock.json',
 ]
 

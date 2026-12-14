@@ -6,27 +6,16 @@ extend = "dot_config/ruff/ruff.toml"
 cache-dir = "~/.cache/ruff"
 # Scripts outside dot/ carry no requires-python to infer the target from.
 target-version = "py315"
-# Only placeholder templates with <token> syntax are excluded; concrete Python templates
-# are linted and formatted like first-party code.
+# Placeholder templates use a `.py.template` suffix so concrete `.py` templates
+# stay linted and formatted like first-party code.
 # dprint owns Markdown, including the Python blocks inside it.
 # dot_config/ruff/ruff.toml is a deployed user config with no Python sources; excluding it prevents Ruff from initializing dot_config/ruff/.ruff_cache/.
 extend-exclude = [
   "*.md",
   "dot_config/ruff",
-  "skills/agent-frameworks/references/mcp/templates/test_protocol.py",
-  "skills/mlops/templates/test_pipeline.py",
-  "skills/python/references/argparse/templates/main.py",
-  "skills/python/references/argparse/templates/test_cli.py",
-  "skills/python/references/argparse/templates/test_smoke.py",
-  "skills/python/references/fastapi/templates/init.py",
-  "skills/python/references/fastapi/templates/test_integration.py",
-  "skills/python/references/fastapi/templates/test_web.py",
-  "skills/python/references/foundation/templates/test_library.py",
 ]
 
 [per-file-target-version]
-# agy runs this script with the first python3 on PATH, possibly an older system one.
-"private_dot_gemini/private_antigravity-cli/display.py" = "py39"
 # Skill scripts run standalone under system python3 -I on Python 3.10+ hosts.
 "skills/**/scripts/*.py" = "py310"
 
@@ -48,6 +37,10 @@ extend-ignore = [
   "ANN401", # allow explicit Any at dynamic and wire boundaries
 ]
 
+[lint.mccabe]
+# Existing dot/ and skill scripts top out at 12; new Python starters use Ruff's default 10.
+max-complexity = 12
+
 [lint.per-file-ignores]
 "**/tests/**" = [
   "ANN", # test helpers and fixtures need not carry full type annotations
@@ -64,4 +57,4 @@ extend-ignore = [
 ]
 
 [lint.isort]
-known-first-party = ["dot_tasks", "fmind_dot", "repo_helpers"]
+known-first-party = ["dot_tasks", "fmind_dot", "repo_helpers", "tests"]

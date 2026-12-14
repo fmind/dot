@@ -5,6 +5,8 @@ import os
 import re
 import sys
 import tomllib
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from dot_tasks import ROOT
@@ -14,20 +16,67 @@ from fmind_dot.repository import git_failure
 from fmind_dot.state import State, require_tools
 
 _RELEASE_VERSION_FILE = Path("dot/pyproject.toml")
-_RELEASE_CHANGELOG_FILE = Path("CHANGELOG.md")
-_RELEASE_GENERATED_FILES = (_RELEASE_CHANGELOG_FILE, _RELEASE_VERSION_FILE, Path("dot/uv.lock"))
-_RELEASE_CLIFF_CONFIG = Path("dot_config/git-cliff/cliff.toml")
+_RELEASE_GENERATED_FILES = (_RELEASE_VERSION_FILE, Path("dot/uv.lock"))
 _CD_URL = "https://github.com/fmind/dot/actions/workflows/cd.yml"
 _RELEASE_GATES = ("all", "test:starters", "check:completions")
 _GIT_TIMEOUT_SECONDS = 300
 _TOOL_TIMEOUT_SECONDS = 600
 # Pre-releases/build suffixes normalize differently in PEP 440 distribution names.
 _SEMVER_TAG = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+_CONVENTIONAL = re.compile(r"^(?P<kind>[a-z]+)(?:\((?P<scope>[^()\r\n]+)\))?(?P<breaking>!)?:\s+.+$")
+_BREAKING_FOOTER = re.compile(r"(?m)^BREAKING[ -]CHANGE:\s+")
 _KEEP_HINT = (
-    "Release preparation stopped; changes were kept in CHANGELOG.md, dot/pyproject.toml, and dot/uv.lock. "
+    "Release preparation stopped; changes were kept in dot/pyproject.toml and dot/uv.lock. "
     "Review git diff and git diff --cached before retrying; to drop only the generated release edits, "
-    "run git restore --staged --worktree -- CHANGELOG.md dot/pyproject.toml dot/uv.lock\n"
+    "run git restore --staged --worktree -- dot/pyproject.toml dot/uv.lock\n"
 )
+
+
+@dataclass(frozen=True, slots=True)
+class Commit:
+    """Parsed commit metadata used to compute the next SemVer bump."""
+
+    kind: str | None
+    scope: str | None
+    breaking: bool
+
+
+def parse_commits(log_output: str) -> list[Commit]:
+    """Parse `%s%x1f%b%x1e` git log records into non-release commit entries."""
+    commits: list[Commit] = []
+    for raw_record in log_output.split("\x1e"):
+        record = raw_record.strip()
+        if not record:
+            continue
+        subject, _, body = record.partition("\x1f")
+        subject = subject.strip()
+        if not subject:
+            continue
+        match = _CONVENTIONAL.fullmatch(subject)
+        if match:
+            kind, scope = match.group("kind"), match.group("scope")
+            if kind == "chore" and scope == "release":
+                continue
+            breaking = bool(match.group("breaking") or _BREAKING_FOOTER.search(body))
+            commits.append(Commit(kind=kind, scope=scope, breaking=breaking))
+        else:
+            commits.append(Commit(kind=None, scope=None, breaking=bool(_BREAKING_FOOTER.search(body))))
+    return commits
+
+
+def next_release_version(current_tag: str, commits: Sequence[Commit]) -> str | None:
+    """Compute the next `vX.Y.Z` tag from Conventional Commits, or None when empty."""
+    match = _SEMVER_TAG.fullmatch(current_tag)
+    if not match:
+        raise DotError(f"invalid semantic version tag {current_tag!r}")
+    if not commits:
+        return None
+    major, minor, patch = map(int, match.groups())
+    if any(commit.breaking for commit in commits):
+        return f"v{major + 1}.0.0"
+    if any(commit.kind == "feat" for commit in commits):
+        return f"v{major}.{minor + 1}.0"
+    return f"v{major}.{minor}.{patch + 1}"
 
 
 def read_release_version(root: Path) -> str:
@@ -70,14 +119,12 @@ def _interactive(state: State, args: list[str], root: Path) -> int:
 
 
 def _prepare(state: State, root: Path, tag: str) -> None:
-    """Write the version, lock, and changelog, then run the release-only gates."""
-    cliff_cmd = ["git-cliff", "--config", str(_RELEASE_CLIFF_CONFIG), "--unreleased", "--bump"]
-    for cmd in (
+    """Write the version and lock, then run the release-only gates."""
+    state.runner.run(
         ["uv", "version", tag.removeprefix("v"), "--project", str(_RELEASE_VERSION_FILE.parent), "--no-sync"],
-        [*cliff_cmd, "--prepend", str(_RELEASE_CHANGELOG_FILE)],
-        ["dprint", "fmt", str(_RELEASE_CHANGELOG_FILE)],
-    ):
-        state.runner.run(cmd, cwd=root, timeout=_TOOL_TIMEOUT_SECONDS)
+        cwd=root,
+        timeout=_TOOL_TIMEOUT_SECONDS,
+    )
     for task in _RELEASE_GATES:
         state.stdout.write(f"Running {task}...\n")
         state.stdout.flush()
@@ -119,7 +166,7 @@ def _tag_and_push(state: State, root: Path, remote: str, branch: str, bumped: st
 def run_release(state: State, *, yes: bool = False) -> str | None:
     """Prepare, validate, commit, tag, and atomically push one release."""
     remote, branch = "origin", "main"
-    require_tools(state, [["dprint"], ["git"], ["git-cliff"], ["mise"], ["uv"]])
+    require_tools(state, [["git"], ["mise"], ["uv"]])
     if _git(state, "status", "--porcelain"):
         raise DotError("working directory has uncommitted or staged changes; commit or stash them first")
     root = Path(_git(state, "rev-parse", "--show-toplevel")).absolute()
@@ -128,12 +175,11 @@ def run_release(state: State, *, yes: bool = False) -> str | None:
     _git(state, "fetch", "--prune", "--tags", remote, cwd=root)
     if _git(state, "rev-parse", "HEAD", cwd=root) != _git(state, "rev-parse", f"{remote}/{branch}", cwd=root):
         raise DotError(f"HEAD must equal {remote}/{branch}; push or integrate first")
-    bump_cmd = ["git-cliff", "--config", str(_RELEASE_CLIFF_CONFIG), "--bumped-version"]
-    bumped = state.runner.run(bump_cmd, cwd=root, timeout=_TOOL_TIMEOUT_SECONDS).stdout.strip()
-    if not _SEMVER_TAG.fullmatch(bumped):
-        raise DotError(f"git-cliff returned invalid semantic version tag {bumped!r}")
-    if bumped == (current := f"v{read_release_version(root)}"):
-        state.stdout.write(f"No new conventional commits since {current}. Nothing to release.\n")
+    current = f"v{read_release_version(root)}"
+    raw_log = _git(state, "log", "--no-merges", "--format=%s%x1f%b%x1e", f"{current}..HEAD", cwd=root)
+    bumped = next_release_version(current, parse_commits(raw_log))
+    if bumped is None:
+        state.stdout.write(f"No new commits since {current}. Nothing to release.\n")
         return None
     if _git(state, "tag", "--list", bumped, cwd=root):
         raise DotError(f"tag {bumped} already exists locally; delete it with: git tag -d {bumped}")

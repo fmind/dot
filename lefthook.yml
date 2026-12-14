@@ -9,23 +9,27 @@ pre-commit:
   jobs:
     - name: format docs and configs
       glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
-      run: dprint fmt --allow-no-files {staged_files}
+      run: dprint fmt --allow-no-files -- {staged_files}
       stage_fixed: true
     - name: format Lua
       glob: "**/*.lua"
       run: stylua -- {staged_files}
       stage_fixed: true
+    - name: sort Python imports
+      glob: "**/*.py"
+      run: uv run --locked --no-sync --project dot ruff check --select=I --fix-only -- {staged_files}
+      stage_fixed: true
     - name: format Python
       glob: "**/*.py"
-      run: uv run --locked --project dot ruff check --fix-only -- {staged_files} && uv run --locked --project dot ruff format -- {staged_files}
+      run: uv run --locked --no-sync --project dot ruff format -- {staged_files}
       stage_fixed: true
     - name: format shell scripts
       glob: "{install.sh,run_*.sh,dot_local/bin/executable_*,dot_local/libexec/systemd/executable_*}"
       run: shfmt -w -i 2 -s -- {staged_files}
       stage_fixed: true
     - name: format Typst
-      glob: "**/*.typ"
-      exclude: "{.agents/calibrations/**,dot_agents/typst/packages/local/fmind/0.1.0/fmind.typ}"
+      glob: "{dot_agents,skills}/**/*.typ"
+      exclude: "**/fmind.typ"
       run: typstyle -l 120 --line-ending lf -i -- {staged_files}
       stage_fixed: true
     - name: safety checks
@@ -33,9 +37,9 @@ pre-commit:
         parallel: true
         jobs:
           - name: check leaks (staged)
-            run: betterleaks git --staged --config .betterleaks.toml --redact=100 --verbose --no-banner
+            run: betterleaks git --staged --redact=100 --verbose --no-banner
           - name: check privacy
-            run: uv run --locked --project dot dot privacy --staged -q .
+            run: uv run --locked --no-sync --project dot dot privacy --staged -q .
 pre-push:
   jobs:
     - name: run check

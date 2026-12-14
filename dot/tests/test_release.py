@@ -8,36 +8,44 @@ from typing import IO, override
 import pytest
 
 from dot_tasks import release
-from dot_tasks.release import read_release_version, run_release, validate_release_status
+from dot_tasks.release import (
+    Commit,
+    next_release_version,
+    parse_commits,
+    read_release_version,
+    run_release,
+    validate_release_status,
+)
 from fmind_dot.errors import DotError
 from fmind_dot.process import CommandResult, Runner
 from fmind_dot.state import State
 from tests.fakes import TerminalIO, make_state
 
 TAG = "v1.27.0"
-GIT_CLIFF_BUMPED = ("git-cliff", "--config", "dot_config/git-cliff/cliff.toml", "--bumped-version")
-RESTORE = ("git", "restore", "--staged", "--worktree", "--", "CHANGELOG.md", "dot/pyproject.toml", "dot/uv.lock")
+GIT_LOG_COMMITS = ("git", "log", "--no-merges", "--format=%s%x1f%b%x1e", "v1.26.2..HEAD")
+SAMPLE_LOG = "feat(dot): add native release notes\x1f\x1e\nfix(ci): handle signed tags\x1f\x1e\n"
+RESTORE = ("git", "restore", "--staged", "--worktree", "--", "dot/pyproject.toml", "dot/uv.lock")
 PUSH = ("git", "push", "--no-verify", "--atomic", "origin", "HEAD:refs/heads/main", f"refs/tags/{TAG}")
 COMMIT = ("git", "commit", "-m", f"chore(release): {TAG}")
 DEPLOY = ("mise", "run", "deploy")
 
 
 class ReleaseRunner(Runner):
-    """Record git, git-cliff, and mise while running uv's real version and lock writer offline."""
+    """Record git and mise while running uv's real version and lock writer offline."""
 
     def __init__(self, root: Path) -> None:
         super().__init__()
         self.calls: list[tuple[str, ...]] = []
         self.interactive_calls: list[tuple[str, ...]] = []
-        self.installed = {"dprint", "git", "git-cliff", "mise", "uv"}
+        self.installed = {"git", "mise", "uv"}
         self.responses: dict[tuple[str, ...], CommandResult | BaseException] = {
             ("git", "rev-parse", "--show-toplevel"): CommandResult(str(root), "", 0),
             ("git", "branch", "--show-current"): CommandResult("main", "", 0),
             ("git", "rev-parse", "HEAD"): CommandResult("b" * 40, "", 0),
             ("git", "rev-parse", "origin/main"): CommandResult("b" * 40, "", 0),
-            GIT_CLIFF_BUMPED: CommandResult(TAG, "", 0),
+            GIT_LOG_COMMITS: CommandResult(SAMPLE_LOG, "", 0),
             ("git", "status", "--porcelain=v1", "-z", "--untracked-files=all"): CommandResult(
-                " M CHANGELOG.md\0 M dot/pyproject.toml\0 M dot/uv.lock\0", "", 0
+                " M dot/pyproject.toml\0 M dot/uv.lock\0", "", 0
             ),
         }
         self.interactive_codes: dict[tuple[str, ...], int | BaseException] = {}
@@ -99,7 +107,6 @@ def project(tmp_path: Path) -> Path:
     (package / "pyproject.toml").write_text(
         '[project]\nname = "fmind-dot"\nversion = "1.26.2"\nrequires-python = ">=3.14"\ndependencies = []\n'
     )
-    (tmp_path / "CHANGELOG.md").write_text("# Changelog\n")
     Runner().run(["uv", "lock", "--project", str(package)], env={"UV_OFFLINE": "1", "UV_LOCKED": "0"})
     return tmp_path
 
@@ -112,16 +119,7 @@ def test_release_bumps_validates_commits_tags_and_pushes_atomically(project: Pat
 
     assert read_release_version(project) == "1.27.0"
     assert 'version = "1.27.0"' in (project / "dot/uv.lock").read_text()
-    assert (
-        "git-cliff",
-        "--config",
-        "dot_config/git-cliff/cliff.toml",
-        "--unreleased",
-        "--bump",
-        "--prepend",
-        "CHANGELOG.md",
-    ) in runner.calls
-    assert ("dprint", "fmt", "CHANGELOG.md") in runner.calls
+    assert not any(call[0] in {"git-cliff", "dprint"} for call in runner.calls)
     assert runner.interactive_calls == [
         ("mise", "run", "all"),
         ("mise", "run", "test:starters"),
@@ -201,18 +199,21 @@ def test_failed_preparation_preserves_concurrent_work_and_index(project: Path, m
         return original_run(args, cwd=cwd, input_text=input_text, env=env, timeout=timeout, check=check)
 
     def failing_prepare(_state: State, root: Path, _tag: str) -> None:
-        changelog = root / "CHANGELOG.md"
-        changelog.write_text("# Changelog\nConcurrent staged work\n")
-        git.run(["git", "add", "CHANGELOG.md"], cwd=root)
-        changelog.write_text(changelog.read_text() + "Concurrent unstaged work\n")
+        pyproject = root / "dot/pyproject.toml"
+        original = pyproject.read_text()
+        pyproject.write_text(original + "# Concurrent staged work\n")
+        git.run(["git", "add", "dot/pyproject.toml"], cwd=root)
+        pyproject.write_text(pyproject.read_text() + "# Concurrent unstaged work\n")
         raise DotError("gate failed")
 
     monkeypatch.setattr(runner, "run", run_with_real_restore)
     monkeypatch.setattr(release, "_prepare", failing_prepare)
     with pytest.raises(DotError, match="gate failed"):
         run_release(make_state(runner), yes=True)
-    assert (project / "CHANGELOG.md").read_text() == "# Changelog\nConcurrent staged work\nConcurrent unstaged work\n"
-    assert git.run(["git", "show", ":CHANGELOG.md"], cwd=project).stdout == "# Changelog\nConcurrent staged work\n"
+    assert (
+        (project / "dot/pyproject.toml").read_text().endswith("# Concurrent staged work\n# Concurrent unstaged work\n")
+    )
+    assert git.run(["git", "show", ":dot/pyproject.toml"], cwd=project).stdout.endswith("# Concurrent staged work\n")
 
 
 def test_failed_tag_reports_the_local_release_commit_and_its_recovery(project: Path) -> None:
@@ -248,8 +249,8 @@ def test_failed_deploy_after_push_reports_the_published_release(project: Path) -
 
 def test_release_preflight_rejects_unsafe_repository_states(project: Path) -> None:
     runner = ReleaseRunner(project)
-    runner.installed.discard("git-cliff")
-    with pytest.raises(DotError, match="required tools are missing: git-cliff"):
+    runner.installed.discard("uv")
+    with pytest.raises(DotError, match="required tools are missing: uv"):
         run_release(make_state(runner), yes=True)
 
     runner = ReleaseRunner(project)
@@ -275,11 +276,6 @@ def test_release_preflight_rejects_unsafe_repository_states(project: Path) -> No
         run_release(make_state(runner), yes=True)
 
     runner = ReleaseRunner(project)
-    runner.responses[GIT_CLIFF_BUMPED] = CommandResult("v1.27.0-rc.1", "", 0)
-    with pytest.raises(DotError, match="invalid semantic version"):
-        run_release(make_state(runner), yes=True)
-
-    runner = ReleaseRunner(project)
     runner.responses[("git", "tag", "--list", TAG)] = CommandResult(TAG, "", 0)
     with pytest.raises(DotError, match=r"tag v1\.27\.0 already exists locally"):
         run_release(make_state(runner), yes=True)
@@ -289,7 +285,11 @@ def test_release_preflight_rejects_unsafe_repository_states(project: Path) -> No
 
 def test_no_change_and_cancellation_have_no_side_effects(project: Path) -> None:
     runner = ReleaseRunner(project)
-    runner.responses[GIT_CLIFF_BUMPED] = CommandResult("v1.26.2", "", 0)
+    runner.responses[GIT_LOG_COMMITS] = CommandResult("", "", 0)
+    assert run_release(make_state(runner), yes=True) is None
+
+    runner = ReleaseRunner(project)
+    runner.responses[GIT_LOG_COMMITS] = CommandResult("chore(release): v1.26.2\x1f\x1e\n", "", 0)
     assert run_release(make_state(runner), yes=True) is None
 
     runner = ReleaseRunner(project)
@@ -309,11 +309,11 @@ def test_no_change_and_cancellation_have_no_side_effects(project: Path) -> None:
 
 
 def test_release_status_is_confined_to_generated_files() -> None:
-    validate_release_status(" M CHANGELOG.md\0 M dot/pyproject.toml\0")
+    validate_release_status(" M dot/pyproject.toml\0 M dot/uv.lock\0")
     with pytest.raises(DotError, match=r"unrelated paths: README\.md"):
-        validate_release_status(" M CHANGELOG.md\0?? README.md\0")
+        validate_release_status(" M dot/pyproject.toml\0?? README.md\0")
     with pytest.raises(DotError, match=r"unrelated paths: docs/new\.md, docs/old\.md$"):
-        validate_release_status("R  docs/new.md\0docs/old.md\0 M CHANGELOG.md\0")
+        validate_release_status("R  docs/new.md\0docs/old.md\0 M dot/pyproject.toml\0")
 
 
 def test_release_version_rejects_missing_and_dynamic_versions(tmp_path: Path) -> None:
@@ -323,3 +323,38 @@ def test_release_version_rejects_missing_and_dynamic_versions(tmp_path: Path) ->
     (tmp_path / "dot/pyproject.toml").write_text('[project]\ndynamic = ["version"]\n')
     with pytest.raises(DotError, match="static string"):
         read_release_version(tmp_path)
+
+
+def test_parse_commits_handles_conventional_breaking_and_unscoped() -> None:
+    raw = (
+        "feat(dot)!: drop legacy command\x1f\x1e\n"
+        "fix: tighten check\x1fDetails\n\nBREAKING CHANGE: flag removed\x1e\n"
+        "chore(release): v1.26.2\x1f\x1e\n"
+        "non conventional note\x1f\x1e\n"
+    )
+    assert parse_commits(raw) == [
+        Commit(kind="feat", scope="dot", breaking=True),
+        Commit(kind="fix", scope=None, breaking=True),
+        Commit(kind=None, scope=None, breaking=False),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("current", "commits", "expected"),
+    [
+        ("v1.2.3", [Commit("fix", None, False)], "v1.2.4"),
+        ("v1.2.3", [Commit("docs", "skills", False)], "v1.2.4"),
+        ("v1.2.3", [Commit("feat", "dot", False), Commit("fix", None, False)], "v1.3.0"),
+        ("v1.2.3", [Commit("refactor", None, True), Commit("feat", None, False)], "v2.0.0"),
+        ("v1.2.3", [], None),
+    ],
+)
+def test_next_release_version_follows_conventional_semver(
+    current: str, commits: list[Commit], expected: str | None
+) -> None:
+    assert next_release_version(current, commits) == expected
+
+
+def test_next_release_version_rejects_invalid_current_tag() -> None:
+    with pytest.raises(DotError, match="invalid semantic version"):
+        next_release_version("v1.2.3-rc.1", [Commit("fix", None, False)])

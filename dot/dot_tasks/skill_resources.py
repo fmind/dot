@@ -165,25 +165,6 @@ def supagent_ref_findings(rel: str, text: str, valid_supagents: set[str] | None)
     return [f"{rel}: unknown reviewer supagent reference {name!r}" for name in unknown]
 
 
-def middot_line_findings(rel: str, text: str) -> list[str]:
-    """Reject middot-packed prose lines outside fenced and inline code."""
-    fence: tuple[str, int] | None = None
-    for lineno, line in enumerate(text.splitlines(), 1):
-        if m := _FENCE_RE.match(line):
-            marker = m.group(1)
-            if fence is None:
-                fence = (marker[0], len(marker))
-                continue
-            if marker[0] == fence[0] and len(marker) >= fence[1] and not line[m.end() :].strip():
-                fence = None
-                continue
-        if fence is not None:
-            continue
-        if "\u00b7" in _INLINE_CODE_RE.sub("", line):
-            return [f"{rel}: middot-packed line {lineno}; list items as separate bullets"]
-    return []
-
-
 def token_ceiling_findings(rel: str, text: str, limit: int, *, label: str = "file") -> list[str]:
     """Reject Markdown documents at or above their estimated token ceiling."""
     if (tokens := estimated_tokens(len(text))) >= limit:
@@ -208,9 +189,7 @@ def _inspect_resource_text(
         findings.extend(token_ceiling_findings(rel, text, MARKDOWN_TOKEN_LIMIT))
         if _TASK_GUIDES_HEADING.search(text):
             findings.append(f"{rel}: reserve '## Task guides' for synced SKILL.md indexes; use '## References'")
-        if path in guide_paths:
-            findings.extend(middot_line_findings(rel, text))
-        elif text.startswith(("---\n", "---\r\n")):
+        if path not in guide_paths and text.startswith(("---\n", "---\r\n")):
             findings.append(
                 f"{rel}: supporting reference must not include YAML frontmatter; index it as a guide or remove frontmatter"
             )

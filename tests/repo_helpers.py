@@ -8,6 +8,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from types import ModuleType
@@ -17,18 +18,19 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 _REAL_HOME = os.environ.get("HOME")
 
-# Repository workflows and shipped workflow templates.
-WORKFLOWS = [
-    *sorted((ROOT / ".github/workflows").glob("*.yml")),
-    *sorted((ROOT / "skills/github/references/ci-cd/templates").glob("*.yml")),
-    ROOT / "skills/gcloud/references/cloud-run/templates/deploy.yml",
-    ROOT / "skills/code-security/templates/codeql.yml",
-    ROOT / "skills/docs/references/site/templates/docs.yml",
-    ROOT / "skills/infra/references/opentofu/templates/tofu.yml",
-]
 
-# Repository composite actions (when present).
-ACTIONS = sorted((ROOT / ".github/actions").glob("*/action.yml"))
+def _workflow_paths() -> list[Path]:
+    config = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))
+    templates = [
+        path
+        for pattern in shlex.split(str(config["vars"]["workflow_templates"]))
+        for path in sorted(ROOT.glob(pattern))
+    ]
+    return [*sorted((ROOT / ".github/workflows").glob("*.yml")), *templates]
+
+
+# Repository workflows and shipped workflow templates (derived from mise.toml).
+WORKFLOWS = _workflow_paths()
 
 
 def load_script(name: str, path: Path) -> ModuleType:

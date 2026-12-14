@@ -35,6 +35,3 @@ ignore = [
   "S101", # allow asserts in scratch scripts and ad-hoc tests
   "S603", # rely on S602/S604-S607/PLW1510 rather than flagging every variable argv
 ]
-
-[lint.mccabe]
-max-complexity = 12

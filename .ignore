@@ -1,9 +1,6 @@
 # Docs: https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md#automatic-filtering
 # Search-only exclusions for ripgrep/fd; Git tracking is unaffected.
-# Generated lockfiles, per-tool dependency graphs, and changelog.
+# Generated lockfiles and per-tool dependency graphs.
 *.lock
-CHANGELOG.md
 dot_config/mise/locks/
 lazy-lock.json
-# Skill symlink templates; skills/ holds canonical sources.
-dot_agents/skills/

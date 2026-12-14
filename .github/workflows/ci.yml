@@ -7,11 +7,6 @@ on:
       - main
   pull_request:
   workflow_call: # CD runs these jobs on the tagged commit before publishing.
-    inputs:
-      cache:
-        description: Read the shared mise tool cache; CD passes "false" to avoid reusing cached binaries
-        type: string
-        default: "true"
   workflow_dispatch:
 permissions: {}
 concurrency:
@@ -22,7 +17,9 @@ defaults:
   run:
     shell: bash
 env:
+  MISE_LOCKED: "1"
   UV_LOCKED: "1"
+  UV_NO_EDITABLE: "1" # keep uv sync and uv run testing the installed wheel, not an editable link
 jobs:
   ci:
     name: CI
@@ -38,23 +35,13 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
-        with:
-          version: 2026.12.6
-          cache: ${{ inputs.cache || 'true' }}
       - name: Sync dot environment
-        run: uv sync --locked --project dot
+        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project dot
       - name: Run canonical gate
         run: mise run all
-      - name: Audit dependencies and IaC on PR lockfile/template changes
+      - name: Audit dependencies and IaC on PRs
         if: ${{ github.event_name == 'pull_request' }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          : "${BASE_SHA:?missing pull_request base sha}"
-          changed="$(git diff --name-only "$BASE_SHA...HEAD" -- dot/uv.lock mise.lock dot_config/mise/ dot_config/trivy/trivy.yaml skills/infra/references/opentofu/templates/ skills/infra/references/containerize/templates/)"
-          if [ -n "$changed" ]; then
-            mise run check:network
-          fi
+        run: mise run check:network
       - name: Verify clean tree
         run: git status --short && [ -z "$(git status --porcelain)" ]
   starters:
@@ -71,9 +58,8 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
-        with:
-          version: 2026.12.6
-          cache: ${{ inputs.cache || 'true' }}
+      - name: Sync dot environment
+        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project dot
       - name: Run starter contracts
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -95,39 +81,11 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
-        with:
-          version: 2026.12.6
-          cache: ${{ inputs.cache || 'true' }}
-      - name: Render chezmoi and shell templates
-        run: |
-          mise run check:chezmoi
-          mise run check:shell
       - name: Sync dot environment
-        run: uv sync --locked --project dot
+        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project dot
+      - name: Render chezmoi and shell templates
+        run: mise run check:chezmoi
       - name: Run repository tests
         run: mise run test
-      - name: Verify clean tree
-        run: git status --short && [ -z "$(git status --porcelain)" ]
-  macos-starters:
-    # Run network-resolving starter contracts in parallel with the macOS test suite.
-    name: Starter contracts on macOS
-    runs-on: macos-15
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install toolchain
-        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
-        with:
-          version: 2026.12.6
-          cache: ${{ inputs.cache || 'true' }}
-      - name: Run starter contracts
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: mise run test:starters
       - name: Verify clean tree
         run: git status --short && [ -z "$(git status --porcelain)" ]

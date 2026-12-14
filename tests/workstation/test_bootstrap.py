@@ -13,7 +13,7 @@ from typing import TypedDict, cast
 import pytest
 import yaml
 
-from repo_helpers import ACTIONS, ROOT, WORKFLOWS
+from repo_helpers import ROOT, WORKFLOWS
 
 INSTALLER = ROOT / "install.sh"
 # A hung bootstrap must fail its own test instead of consuming the CI job limit.
@@ -187,25 +187,32 @@ def test_interrupted_mise_download_is_never_executed(tmp_path: Path) -> None:
     assert not Path(download["args"][download["args"].index("-o") + 1]).exists()
 
 
-_MISE_ACTION_PREFIXES = ("jdx/mise-action@", "fmind/.github/actions/setup-mise@")
+def _toml_value(value: object) -> str:
+    if isinstance(value, dict):
+        pairs = ", ".join(f"{json.dumps(k)} = {_toml_value(v)}" for k, v in value.items())
+        return "{ " + pairs + " }"
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    return json.dumps(value)
 
 
 def test_every_copy_of_the_mise_version_agrees() -> None:
     copies = {"install.sh": pinned_mise_version()}
-    # Check both repo workflows (setup-mise) and shipped templates (mise-action) against install.sh and mise.toml.
+    setup_mise_workflows: set[str] = set()
+    # Check shipped templates (jdx/mise-action) and any explicit version inputs on setup-mise against install.sh and mise.toml.
     for path in WORKFLOWS:
         workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        relative = path.relative_to(ROOT).as_posix()
         for name, job in workflow["jobs"].items():
             for index, step in enumerate(job.get("steps", [])):
-                if step.get("uses", "").startswith(_MISE_ACTION_PREFIXES):
-                    relative = path.relative_to(ROOT)
+                uses = step.get("uses", "")
+                if uses.startswith("jdx/mise-action@"):
                     copies[f"{relative}:{name}:{index}"] = str(step.get("with", {}).get("version"))
-    for path in ACTIONS:
-        action = yaml.safe_load(path.read_text(encoding="utf-8"))
-        for index, step in enumerate(action.get("runs", {}).get("steps", [])):
-            if step.get("uses", "").startswith(_MISE_ACTION_PREFIXES):
-                relative = path.relative_to(ROOT)
-                copies[f"{relative}:runs:{index}"] = str(step.get("with", {}).get("version"))
+                elif uses.startswith("fmind/.github/actions/setup-mise@"):
+                    setup_mise_workflows.add(relative)
+                    if "version" in (step.get("with") or {}):
+                        copies[f"{relative}:{name}:{index}"] = str(step["with"]["version"])
+    core = tomllib.loads((ROOT / "skills/mise/templates/repo-core.toml").read_text(encoding="utf-8"))
     for template_file in (
         "skills/mise/templates/repo-core.toml",
         "skills/python/references/foundation/templates/mise.toml",
@@ -214,17 +221,15 @@ def test_every_copy_of_the_mise_version_agrees() -> None:
     ):
         config = tomllib.loads((ROOT / template_file).read_text(encoding="utf-8"))
         copies[template_file] = str(config.get("min_version"))
-        settings = config.get("settings", {})
-        assert settings.get("lockfile") is True, template_file
-        assert settings.get("lockfile_platforms") == ["linux-arm64", "linux-x64", "macos-arm64"], template_file
-        assert settings.get("minimum_release_age") == "2d", template_file
+        assert config.get("settings") == core["settings"], template_file
+        assert core["tools"].keys() <= config.get("tools", {}).keys(), template_file
     copies["mise.toml"] = str(tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8")).get("min_version"))
     readme_match = re.search(r"requires mise (\d{4}\.\d+\.\d+)", (ROOT / "README.md").read_text(encoding="utf-8"))
     assert readme_match is not None, "README.md missing mise version pin"
     copies["README.md"] = readme_match.group(1)
 
-    for repo_wf in (".github/workflows/ci.yml", ".github/workflows/cd.yml", ".github/workflows/security.yml"):
-        assert any(key.startswith(f"{repo_wf}:") for key in copies), f"{repo_wf} not checked: {sorted(copies)}"
+    for repo_wf in (".github/workflows/ci.yml", ".github/workflows/security.yml"):
+        assert repo_wf in setup_mise_workflows, f"{repo_wf} not using setup-mise: {sorted(setup_mise_workflows)}"
     assert set(copies.values()) == {pinned_mise_version()}, copies
 
 
@@ -342,7 +347,7 @@ def run_task_bootstrap(
         lines.extend(f"{key} = {json.dumps(value)}" for key, value in config[section].items())
     for name in ("full", "install", "apply", "completions"):
         lines.append(f"[tasks.{name}]")
-        lines.extend(f"{key} = {json.dumps(value)}" for key, value in config["tasks"][name].items())
+        lines.extend(f"{key} = {_toml_value(value)}" for key, value in config["tasks"][name].items())
     for name in ("deploy", "vim"):
         lines.extend((f"[tasks.{name}]", f'run = "fixture-tool {name}"'))
     (source / "mise.toml").write_text("\n".join(lines))

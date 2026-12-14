@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -12,7 +11,6 @@ import pytest
 
 from dot_tasks import skill_contracts as checker
 from dot_tasks.mise_refresh import validate
-from dot_tasks.skill_contracts import REPO_CORE_TEMPLATE, STARTER_MISE_TEMPLATES
 from repo_helpers import ROOT
 
 
@@ -158,12 +156,18 @@ def test_skills_contract_rejects_symlinked_and_orphan_roots(tmp_path: Path, entr
     assert checker.repository_findings(root) == ["skills/empty: skill root has files but no SKILL.md"]
 
 
-def test_repository_skills_have_individual_chezmoi_links() -> None:
+def test_repository_skills_sync_directly_without_chezmoi_link_templates(tmp_path: Path) -> None:
+    from fmind_dot.sync import sync_configs
+
+    assert not (ROOT / ".chezmoitemplates").exists()
+    assert not (ROOT / "dot_agents/skills").exists()
     packages = {p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md")}
-    links = ROOT / "dot_agents/skills"
-    assert {p.name for p in links.iterdir()} == {f"symlink_{name}.tmpl" for name in packages}
-    for name in packages:
-        assert (links / f"symlink_{name}.tmpl").read_text() == "{{ .chezmoi.sourceDir }}/skills/" + name + "\n"
+    assert packages
+    results = sync_configs(ROOT, home=tmp_path, write=False)
+    skill_specs = {
+        r.spec.removeprefix("skills/") for r in results if r.spec.startswith("skills/") and r.spec != "skills/.gemini"
+    }
+    assert skill_specs == packages
 
 
 @pytest.mark.parametrize(("scope", "relative"), [("global", "dot_agents/AGENTS.md"), ("local", "AGENTS.md")])
@@ -325,21 +329,16 @@ def test_skills_contract_rejects_stray_frontmatter_headings_supagents_and_script
     assert checker.repository_findings(root) == []
 
 
-def test_skills_contract_enforces_token_ceilings_and_rejects_middot_lines(tmp_path: Path) -> None:
+def test_skills_contract_enforces_token_ceilings(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     skill = root / "skills/fixture/SKILL.md"
     refs = skill.parent / "references"
     base_skill = skill.read_text(encoding="utf-8")
 
-    # 1. Procedure SKILL.md >= 1,200 tokens and middot prose fail closed.
-    skill.write_text(base_skill + "\n- [A](https://a.example) · [B](https://b.example)\n" + ("w" * 4_800) + "\n")
+    # 1. Procedure SKILL.md >= 1,200 tokens fails closed.
+    skill.write_text(base_skill + "\n" + ("w" * 4_800) + "\n")
     findings = checker.repository_findings(root)
     assert any("SKILL.md contains" in f and "below 1,200" in f for f in findings), findings
-    assert any("middot-packed line" in f for f in findings), findings
-
-    # Middots inside inline code or fenced blocks are allowed.
-    skill.write_text(base_skill + "\nUse `a · b` or:\n\n```text\na · b\n```\n")
-    assert checker.repository_findings(root) == []
 
     # 2. Router SKILL.md >= 1,000 tokens excluding its guide index fails even when total < 1,200.
     guide = refs / "guide.md"
@@ -353,20 +352,17 @@ def test_skills_contract_enforces_token_ceilings_and_rejects_middot_lines(tmp_pa
     skill.write_text(base_skill + "\n" + index + "\n")
     assert checker.repository_findings(root) == []
 
-    # 3. Indexed guide middot and >= 1,500 tokens fail closed; templates are exempt.
+    # 3. Indexed guide >= 1,500 tokens fails closed; templates are exempt.
     guide.write_text(
-        "---\nname: guide\ndescription: Short.\n---\n\n# Guide\n\n- [A](https://a.example) · [B](https://b.example)\n"
-        + ("g" * 6_000)
-        + "\n",
+        "---\nname: guide\ndescription: Short.\n---\n\n# Guide\n\n" + ("g" * 6_000) + "\n",
         encoding="utf-8",
     )
     guide_findings = checker.repository_findings(root)
     assert any("references/guide.md: file contains" in f and "below 1,500" in f for f in guide_findings), guide_findings
-    assert any("references/guide.md: middot-packed line" in f for f in guide_findings), guide_findings
 
     tmpl_dir = skill.parent / "templates"
     tmpl_dir.mkdir()
-    (tmpl_dir / "long.md").write_text("# Template\n\n- A · B\n" + ("t" * 7_000) + "\n", encoding="utf-8")
+    (tmpl_dir / "long.md").write_text("# Template\n\n" + ("t" * 7_000) + "\n", encoding="utf-8")
     guide.write_text(
         "---\nname: guide\ndescription: Short.\n---\n\n# Guide\n\nSee [tmpl](../templates/long.md).\n",
         encoding="utf-8",
@@ -377,62 +373,6 @@ def test_skills_contract_enforces_token_ceilings_and_rejects_middot_lines(tmp_pa
 def test_mise_locks_are_valid() -> None:
     validate(ROOT, "mise.toml")
     validate(ROOT / "dot_config/mise", "config.toml")
-
-
-def test_starter_mise_template_sync_detects_drift_and_repairs_atomically(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = _repo(tmp_path)
-    for rel in (REPO_CORE_TEMPLATE, *STARTER_MISE_TEMPLATES):
-        skill_name = Path(rel).parts[1]
-        skill_file = _write_skill(root, name=skill_name)
-        rel_inside = Path(rel).relative_to(f"skills/{skill_name}").as_posix()
-        skill_file.write_text(
-            skill_file.read_text(encoding="utf-8") + f"\n- [Template]({rel_inside})\n", encoding="utf-8"
-        )
-        dst = root / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / rel, dst)
-    assert checker.repository_findings(root) == []
-
-    # Mutate repo-core.toml -> all 3 starters are flagged as stale.
-    core = root / REPO_CORE_TEMPLATE
-    core.write_text(
-        re.sub(r'min_version = "[^"]+"', 'min_version = "2099.1.1"', core.read_text(encoding="utf-8"), count=1),
-        encoding="utf-8",
-    )
-    stale = checker.repository_findings(root)
-    for rel in STARTER_MISE_TEMPLATES:
-        assert any(f"{rel}: stale repo-core settings block" in f for f in stale), stale
-
-    # Malformed marker in one starter fails closed without mutating any starter.
-    broken = root / STARTER_MISE_TEMPLATES[0]
-    original_second = (root / STARTER_MISE_TEMPLATES[1]).read_text(encoding="utf-8")
-    broken_orig = broken.read_text(encoding="utf-8")
-    broken.write_text(broken_orig.replace("# repo-core:tools:end", ""), encoding="utf-8")
-    monkeypatch.setattr(checker, "ROOT", root)
-    monkeypatch.setattr("sys.argv", ["skill_contracts", "--sync"])
-    assert checker.main() == 1
-    assert "malformed or missing # repo-core:tools:start" in capsys.readouterr().err
-    assert (root / STARTER_MISE_TEMPLATES[1]).read_text(encoding="utf-8") == original_second
-
-    # Restore marker -> --sync repairs all 3 starters and check passes cleanly.
-    broken.write_text(broken_orig, encoding="utf-8")
-    assert checker.main() == 0
-    assert checker.repository_findings(root) == []
-    for rel in STARTER_MISE_TEMPLATES:
-        assert 'min_version = "2099.1.1"' in (root / rel).read_text(encoding="utf-8")
-
-    # Symlink starter and invalid TOML fail closed.
-    target = root / STARTER_MISE_TEMPLATES[2]
-    outside = root / "outside.toml"
-    outside.write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
-    target.unlink()
-    target.symlink_to(outside)
-    assert any("symbolic link is not allowed" in f for f in checker.repository_findings(root))
-    target.unlink()
-    target.write_text("[broken\n", encoding="utf-8")
-    assert any("invalid template" in f for f in checker.repository_findings(root))
 
 
 def test_ruff_cache_lives_outside_chezmoi_source_tree(tmp_path: Path) -> None:
@@ -470,7 +410,8 @@ def test_global_uv_config_does_not_poison_project_lockfiles() -> None:
     assert "exclude-newer" not in uv_cfg
     assert "exclude-newer-package" not in uv_cfg
 
+    project_uv = tomllib.loads((ROOT / "dot/pyproject.toml").read_text(encoding="utf-8")).get("tool", {}).get("uv", {})
     uv_lock = tomllib.loads((ROOT / "dot/uv.lock").read_text(encoding="utf-8"))
     lock_options = uv_lock.get("options", {})
     assert isinstance(lock_options, dict)
-    assert "exclude-newer-package" not in lock_options
+    assert lock_options.get("exclude-newer-package") == project_uv.get("exclude-newer-package")

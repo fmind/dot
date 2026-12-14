@@ -1,23 +1,20 @@
 # Docs: https://github.com/crate-ci/typos/blob/master/docs/reference.md
 
 [files]
+# Scan hidden dirs (.agents/, .github/, .chezmoi*); skip .git/ and French JSON fixtures.
 ignore-hidden = false
 extend-exclude = [
   ".git/**",
-  # Contains French prose calibration fixtures ("sur", "reste").
   "tests/workstation/calibrate_supagents_cases.json",
 ]
 
 [default]
+# Inline pragmas for intentional-typo/French code lines and French Markdown blocks.
 extend-ignore-re = [
-  "(?Rm)^.*#\\s*typos:\\s*ignore-line$",
-  "(?s)<!--\\s*typos:off\\s*-->.*?<!--\\s*typos:on\\s*-->",
+  '(?Rm)^.*#\s*typos:\s*ignore-line$',
+  '(?s)<!--\s*typos:off\s*-->.*?<!--\s*typos:on\s*-->',
 ]
 
 [default.extend-identifiers]
-PNGs = "PNGs" # plural acronym
-daa01d8 = "daa01d8" # upstream commit SHA in git-delivery/resolve-conflicts.md
-
-[default.extend-words]
-certifi = "certifi" # Python CA bundle package
-deprecat = "deprecat" # grep stem matching deprecated/deprecation in smoke.md
+PNGs = "PNGs" # plural acronym (split as PN+Gs)
+certifi = "certifi" # Python CA bundle package (built-in for .py only)

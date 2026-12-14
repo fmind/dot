@@ -28,7 +28,7 @@ Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [
 | ------------------- | --------------------------------------- | -------------------------------------------- |
 | Linux x86-64        | glibc 2.39+ (Debian 13 / Ubuntu 24.04+) | All checks, tests, starter tests, and builds |
 | Linux arm64         | glibc 2.39+ (Debian 13 / Ubuntu 24.04+) | Tool locks verified in CI, exercised locally |
-| macOS Apple Silicon | macOS 15+, Xcode Command Line Tools     | Templates, Python, and starter tests         |
+| macOS Apple Silicon | macOS 15+, Xcode Command Line Tools     | Templates, shell, and repository tests       |
 
 macOS follows [Homebrew's supported versions](https://docs.brew.sh/Installation#macos-requirements). Other platforms are untested. CI validates locks, templates, code, and builds without running the host installer end-to-end.
 

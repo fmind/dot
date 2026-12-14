@@ -6,7 +6,6 @@ import argparse
 import re
 import stat
 import sys
-import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -18,7 +17,6 @@ from dot_tasks.skill_resources import (
     ROUTER_TOKEN_LIMIT,
     SKILL_TOKEN_LIMIT,
     document_targets,
-    middot_line_findings,
     read_utf8,
     relative_posix,
     resource_findings,
@@ -38,10 +36,8 @@ __all__ = [
     "MAX_DESCRIPTION",
     "MAX_NAME",
     "NAME_PATTERN",
-    "REPO_CORE_TEMPLATE",
     "ROUTER_TOKEN_LIMIT",
     "SKILL_TOKEN_LIMIT",
-    "STARTER_MISE_TEMPLATES",
     "main",
     "repository_findings",
 ]
@@ -60,14 +56,6 @@ FRONTMATTER_FIELDS = {
 }
 _BUDGET_HINT = "reduce instructions or discovery without losing task triggers"
 _MISSING_GUIDE = f"add {GUIDE_START} and {GUIDE_END} markers for the guide index"
-
-REPO_CORE_TEMPLATE = "skills/mise/templates/repo-core.toml"
-STARTER_MISE_TEMPLATES: tuple[str, ...] = (
-    "skills/python/references/foundation/templates/mise.toml",
-    "skills/infra/references/opentofu/templates/mise.toml",
-    "skills/docs/references/site/templates/mise.toml",
-)
-_CORE_SECTIONS: tuple[str, ...] = ("settings", "tools")
 
 
 def _discover_skills(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
@@ -221,10 +209,6 @@ def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[s
                 rel, without_index, ROUTER_TOKEN_LIMIT, label="router SKILL.md (excluding guide index)"
             )
         )
-        body_for_middot = body.split(GUIDE_START, 1)[0] + body.split(GUIDE_END, 1)[1]
-    else:
-        body_for_middot = body
-    findings.extend(middot_line_findings(rel, body_for_middot))
     findings.extend(supagent_ref_findings(rel, body, valid_supagents))
     targets = document_targets(body)
     entries, entry_errors = _guide_entries(path.parent, root)
@@ -240,84 +224,6 @@ def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[s
         )
     )
     return findings
-
-
-def _locate_core_block(lines: list[str], section: str, rel: str) -> tuple[tuple[int, int] | None, str | None]:
-    start, end = f"# repo-core:{section}:start", f"# repo-core:{section}:end"
-    starts = [i for i, line in enumerate(lines) if line == start]
-    ends = [i for i, line in enumerate(lines) if line == end]
-    if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
-        return None, f"{rel}: malformed or missing {start} / {end} markers"
-    return (starts[0], ends[0]), None
-
-
-def _read_starter_toml(root: Path, rel: str) -> tuple[str | None, int, list[str]]:
-    path = root / rel
-    try:
-        st = path.lstat()
-        if stat.S_ISLNK(st.st_mode):
-            return None, 0o644, [f"{rel}: symbolic link is not allowed"]
-        text = path.read_text(encoding="utf-8")
-        tomllib.loads(text)
-        return text, stat.S_IMODE(st.st_mode), []
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
-        return None, 0o644, [f"{rel}: invalid template ({err})"]
-
-
-def _sync_one_starter(
-    root: Path, rel: str, blocks: dict[str, list[str]]
-) -> tuple[tuple[Path, str, int, str] | None, list[str], list[str]]:
-    text, mode, read_errs = _read_starter_toml(root, rel)
-    if text is None:
-        return None, [], read_errs
-    lines, stale, errs = text.splitlines(), [], []
-    for sec in _CORE_SECTIONS:
-        span, err = _locate_core_block(lines, sec, rel)
-        if err is not None or span is None:
-            errs.append(err or f"{rel}: missing {sec} block")
-        elif lines[span[0] : span[1] + 1] != blocks[sec]:
-            stale.append(f"{rel}: stale repo-core {sec} block; run mise run format:skills")
-            lines[span[0] : span[1] + 1] = blocks[sec]
-    if errs:
-        return None, stale, errs
-    rendered = "\n".join(lines) + "\n"
-    if rendered == text:
-        return None, stale, []
-    try:
-        tomllib.loads(rendered)
-    except tomllib.TOMLDecodeError as err:
-        return None, stale, [f"{rel}: invalid TOML after sync ({err})"]
-    return (root / rel, rendered, mode, rel), stale, []
-
-
-def _starter_sync_state(
-    root: Path, starters: Sequence[str] = STARTER_MISE_TEMPLATES
-) -> tuple[list[tuple[Path, str, int, str]], list[str], list[str]]:
-    """Return `(updates, stale_findings, hard_errors)` for shared repo-core starter blocks."""
-    if not any((root / rel).exists() or (root / rel).is_symlink() for rel in (REPO_CORE_TEMPLATE, *starters)):
-        return [], [], []
-    core_text, _, errors = _read_starter_toml(root, REPO_CORE_TEMPLATE)
-    if core_text is None:
-        return [], errors, errors
-    core_lines, blocks = core_text.splitlines(), {}
-    for sec in _CORE_SECTIONS:
-        span, err = _locate_core_block(core_lines, sec, REPO_CORE_TEMPLATE)
-        if err is not None or span is None:
-            errors.append(err or f"{REPO_CORE_TEMPLATE}: missing {sec} block")
-        else:
-            blocks[sec] = core_lines[span[0] : span[1] + 1]
-    if errors:
-        return [], errors, errors
-
-    updates: list[tuple[Path, str, int, str]] = []
-    stale: list[str] = []
-    for rel in starters:
-        update, file_stale, file_errs = _sync_one_starter(root, rel, blocks)
-        stale.extend(file_stale)
-        errors.extend(file_errs)
-        if update is not None:
-            updates.append(update)
-    return ([] if errors else updates), [*errors, *stale], errors
 
 
 def _repository_check(root: Path) -> tuple[list[str], int]:
@@ -349,7 +255,6 @@ def _repository_check(root: Path) -> tuple[list[str], int]:
                 findings.append(f"agent context: duplicate {label} name {item['name']!r} in {paths}; {guidance}")
     except DotError as error:
         findings.append(f"agent context: {error}")
-    findings.extend(_starter_sync_state(root)[1])
     return sorted(set(findings)), len(discovered)
 
 
@@ -374,9 +279,7 @@ def _sync_guides(root: Path) -> int:
             new = text.split(GUIDE_START, 1)[0] + index + text.split(GUIDE_END, 1)[1]
             if len(errors) == before and new != text:
                 updates.append((path, new, mode, relative_posix(root, path)))
-    starter_updates, _, starter_errors = _starter_sync_state(root)
-    errors.extend(starter_errors)
-    for path, updated, mode, rel in () if errors else (*updates, *starter_updates):
+    for path, updated, mode, rel in () if errors else updates:
         try:
             write_atomic_file(path, updated.encode("utf-8"), mode=mode)
         except OSError as error:
@@ -389,11 +292,9 @@ def _sync_guides(root: Path) -> int:
 
 
 def main() -> int:
-    """Validate skill contracts or sync generated guide indexes and starter blocks."""
+    """Validate skill contracts or sync generated guide indexes."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, suggest_on_error=True)
-    parser.add_argument(
-        "--sync", action="store_true", help="refresh marked guide indexes and shared repo-core starter blocks"
-    )
+    parser.add_argument("--sync", action="store_true", help="refresh marked guide indexes")
     if parser.parse_args().sync:
         return _sync_guides(ROOT)
     findings, count = _repository_check(ROOT)

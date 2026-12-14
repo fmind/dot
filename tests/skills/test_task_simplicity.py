@@ -117,53 +117,6 @@ def test_trivy_template_parity() -> None:
     assert workstation == template
 
 
-def test_cliff_template_parity_and_cli(tmp_path: Path) -> None:
-    cliff_template = ROOT / "skills/git-delivery/templates/cliff.toml"
-    cliff_cfg = tomllib.loads(cliff_template.read_text(encoding="utf-8"))
-    dot_cliff_cfg = tomllib.loads((ROOT / "dot_config/git-cliff/cliff.toml").read_text(encoding="utf-8"))
-    assert cliff_cfg["changelog"] == dot_cliff_cfg["changelog"]
-    assert cliff_cfg["bump"] == dot_cliff_cfg["bump"]
-    assert cliff_cfg["git"]["protect_breaking_commits"] is True
-    assert cliff_cfg["git"]["tag_pattern"] == dot_cliff_cfg["git"]["tag_pattern"]
-
-    # Both cliff.toml files stay plain-text (zero emojis) and byte-aligned.
-    assert cliff_cfg["git"]["commit_parsers"] == dot_cliff_cfg["git"]["commit_parsers"]
-    for parser in cliff_cfg["git"]["commit_parsers"]:
-        group = str(parser.get("group", ""))
-        assert group.isascii(), f"non-ASCII/emoji group heading in cliff.toml: {group!r}"
-
-    git_cliff = subprocess.check_output(["mise", "which", "git-cliff"], cwd=ROOT, text=True, timeout=60).strip()
-    env = {
-        "PATH": os.pathsep.join([str(Path(git_cliff).parent), os.defpath]),
-        "HOME": str(tmp_path),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_AUTHOR_NAME": "Fixture Author",
-        "GIT_AUTHOR_EMAIL": "fixture@example.com",
-        "GIT_COMMITTER_NAME": "Fixture Author",
-        "GIT_COMMITTER_EMAIL": "fixture@example.com",
-    }
-    assert run(tmp_path, env, "git", "init", "-q", "-b", "main").returncode == 0
-    shutil.copy2(cliff_template, tmp_path / "cliff.toml")
-    changelog = tmp_path / "CHANGELOG.md"
-    changelog.write_text("# Changelog\n\nAll notable changes to this project are documented in this file.\n")
-    assert run(tmp_path, env, "git", "add", "cliff.toml", "CHANGELOG.md").returncode == 0
-    assert run(tmp_path, env, "git", "commit", "-q", "-m", "feat: initial release").returncode == 0
-    assert run(tmp_path, env, "git", "commit", "-q", "--allow-empty", "-m", "chore(release): v0.0.0").returncode == 0
-
-    bumped = run(tmp_path, env, git_cliff, "--bumped-version")
-    assert bumped.returncode == 0, bumped.stderr
-    assert bumped.stdout.strip() == "v0.1.0"
-
-    prepend = run(tmp_path, env, git_cliff, "--unreleased", "--tag", "v0.1.0", "--prepend", "CHANGELOG.md")
-    assert prepend.returncode == 0, prepend.stderr
-    content = changelog.read_text(encoding="utf-8")
-    assert content.count("# Changelog") == 1
-    assert "## [0.1.0]" in content
-    assert "- Initial release" in content
-    assert "v0.0.0" not in content
-
-
 @pytest.mark.parametrize("starter", STARTERS)
 def test_secret_scan_covers_untracked_files(tmp_path: Path, starter: str) -> None:
     config = tomllib.loads((ROOT / STARTERS[starter]).read_text(encoding="utf-8"))
@@ -214,10 +167,10 @@ def test_python_staged_formatters_preserve_file_arguments(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
-    ("task", "tool", "match_key", "match_val", "rel_dir", "sel_name", "unrel_name", "source", "run_all"),
+    ("kind", "tool", "match_key", "match_val", "rel_dir", "sel_name", "unrel_name", "source", "cmd_needle"),
     [
         (
-            "format:python",
+            "python",
             None,
             "glob",
             "**/*.py",
@@ -225,10 +178,10 @@ def test_python_staged_formatters_preserve_file_arguments(tmp_path: Path) -> Non
             "chosen space ' ; $(touch injected).py",
             "unrelated.py",
             "import os\nx=1\n",
-            True,
+            "ruff format",
         ),
         (
-            "format:lua",
+            "lua",
             "stylua",
             "glob",
             "**/*.lua",
@@ -236,21 +189,21 @@ def test_python_staged_formatters_preserve_file_arguments(tmp_path: Path) -> Non
             "selected space.lua",
             "unrelated.lua",
             "local x={1,2,3}\n",
-            True,
+            "stylua ",
         ),
         (
-            "format:typst",
+            "typst",
             "typstyle",
             "glob",
-            "**/*.typ",
-            "",
+            "{dot_agents,skills}/**/*.typ",
+            "dot_agents",
             "selected space ' ; $(touch injected).typ",
             "unrelated.typ",
             "#let  x=1+2\n",
-            False,
+            None,
         ),
         (
-            "format:shell",
+            "shell",
             "shfmt",
             "name",
             "format shell scripts",
@@ -258,14 +211,14 @@ def test_python_staged_formatters_preserve_file_arguments(tmp_path: Path) -> Non
             "run_selected space ' ; $(touch injected).sh",
             "run_unrelated.sh",
             "#!/bin/sh\nprintf   '%s\\n'   hello\n",
-            True,
+            "shfmt ",
         ),
     ],
     ids=["python", "lua", "typst", "shell"],
 )
 def test_repository_lefthook_formatters_preserve_unselected_files(
     tmp_path: Path,
-    task: str,
+    kind: str,
     tool: str | None,
     match_key: str,
     match_val: str,
@@ -273,9 +226,10 @@ def test_repository_lefthook_formatters_preserve_unselected_files(
     sel_name: str,
     unrel_name: str,
     source: str,
-    run_all: bool,
+    cmd_needle: str | None,
 ) -> None:
-    env = materialize(tmp_path, "mise.toml", prefix=task)
+    mise_cfg = tomllib.loads((ROOT / "mise.toml").read_text())
+    env = materialize(tmp_path, "mise.toml", prefix="format")
     if tool is None:
         _route_uv_to_ruff(tmp_path, env)
     else:
@@ -291,12 +245,12 @@ def test_repository_lefthook_formatters_preserve_unselected_files(
     matched = [h for h in hooks if match_val in str(h.get(match_key, ""))]
     assert matched
     for hook in matched:
-        assert hook["run"].endswith(" {staged_files}")
+        assert hook["run"].endswith(" -- {staged_files}")
         assert hook["stage_fixed"] is True
-        if task == "format:typst":
+        if kind == "typst":
             assert "fmind.typ" in hook.get("exclude", "")
-        if task == "format:shell":
-            shell_scripts = tomllib.loads((ROOT / "mise.toml").read_text())["vars"]["shell_scripts"].split()
+        if kind == "shell":
+            shell_scripts = mise_cfg["vars"]["shell_scripts"].split()
             assert hook["glob"] == "{" + ",".join(shell_scripts) + "}"
         staged_arg = str(selected.relative_to(tmp_path))
         result = run(tmp_path, env, "sh", "-c", hook["run"].replace("{staged_files}", shlex.quote(staged_arg)))
@@ -304,15 +258,19 @@ def test_repository_lefthook_formatters_preserve_unselected_files(
     assert selected.read_text() != source
     assert unrelated.read_text() == source
     assert not (tmp_path / "injected").exists()
-    if run_all:
-        if task == "format:shell":
+    if cmd_needle is not None:
+        if kind == "shell":
             (tmp_path / "install.sh").write_text(source)
             (tmp_path / "dot_local/bin").mkdir(parents=True)
             (tmp_path / "dot_local/bin/executable_nvim-tty").write_text(source)
             (tmp_path / "dot_local/libexec/systemd").mkdir(parents=True)
             (tmp_path / "dot_local/libexec/executable_fixture").write_text(source)
             (tmp_path / "dot_local/libexec/systemd/executable_fixture").write_text(source)
-        assert run(tmp_path, env, "mise", "run", task).returncode == 0
+        fmt_cmds = [cmd for cmd in mise_cfg["tasks"]["format"]["run"] if isinstance(cmd, str) and cmd_needle in cmd]
+        assert fmt_cmds
+        for raw_cmd in fmt_cmds:
+            expanded = raw_cmd.replace("{{vars.shell_scripts}}", mise_cfg["vars"]["shell_scripts"])
+            assert run(tmp_path, env, "sh", "-c", expanded).returncode == 0
         assert unrelated.read_text() != source
 
 

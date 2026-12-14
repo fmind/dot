@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -44,6 +45,25 @@ def test_dependabot_covers_local_composite_actions() -> None:
         assert any(_dependabot_dir_matches(pattern, action_dir) for pattern in covered_dirs), (action_dir, covered_dirs)
 
 
+def _assert_ci_gate_steps(gate: dict[str, Any], workflow_permissions: dict[str, Any]) -> None:
+    assert gate.get("permissions", workflow_permissions) == {"contents": "read"}
+    commands = [step["run"] for step in gate["steps"] if "run" in step]
+    assert "mise run all" in commands
+    assert any("git status --porcelain" in command and "git status --short" in command for command in commands)
+    checkout = next(step for step in gate["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+    assert "ref" not in checkout["with"]  # Checkout the triggering tag, never moving main.
+
+
+def test_ci_template_supports_reusable_non_editable_release_gating() -> None:
+    ci = yaml.safe_load((ROOT / "skills/github/references/ci-cd/templates/ci.yml").read_text(encoding="utf-8"))
+    triggers = ci.get("on", ci.get(True, {}))
+    assert "workflow_call" in triggers
+    assert ci["env"]["MISE_LOCKED"] == "1"
+    assert ci["env"]["UV_LOCKED"] == "1"
+    assert ci["env"]["UV_NO_EDITABLE"] == "1"
+    _assert_ci_gate_steps(ci["jobs"]["check"], ci["permissions"])
+
+
 @pytest.mark.parametrize(
     "relative",
     [
@@ -56,30 +76,31 @@ def test_dependabot_covers_local_composite_actions() -> None:
 def test_release_templates_gate_publishers_on_the_tagged_revision(relative: str) -> None:
     workflow = yaml.safe_load((ROOT / relative).read_text(encoding="utf-8"))
     jobs = workflow["jobs"]
-    gate = jobs["validate"]
-    assert gate.get("permissions", workflow["permissions"]) == {"contents": "read"}
-    commands = [step["run"] for step in gate["steps"] if "run" in step]
-    assert "mise run all" in commands
-    assert any("git status --porcelain" in command and "git status --short" in command for command in commands)
-    checkout = next(step for step in gate["steps"] if step.get("uses", "").startswith("actions/checkout@"))
-    assert "ref" not in checkout["with"]  # Checkout the triggering tag, never moving main.
+    if "ci" in jobs:
+        gate_name = "ci"
+        gate = jobs[gate_name]
+        assert gate["uses"] == "$/.github/workflows/ci.yml"
+        assert gate.get("permissions", workflow["permissions"]) == {"contents": "read"}
+    else:
+        gate_name = "validate"
+        _assert_ci_gate_steps(jobs[gate_name], workflow["permissions"])
 
     def _needs(job_name: str) -> list[str]:
         raw = jobs[job_name].get("needs", [])
         return [raw] if isinstance(raw, str) else list(raw)
 
-    def _reaches_validate(job_name: str, seen: set[str] | None = None) -> bool:
+    def _reaches_gate(job_name: str, seen: set[str] | None = None) -> bool:
         visited = set() if seen is None else seen
         if job_name in visited:
             return False
         visited.add(job_name)
         direct = _needs(job_name)
-        return "validate" in direct or any(_reaches_validate(parent, visited) for parent in direct)
+        return gate_name in direct or any(_reaches_gate(parent, visited) for parent in direct)
 
     for name, job in jobs.items():
-        if name == "validate":
+        if name == gate_name:
             continue
-        assert _reaches_validate(name), name
+        assert _reaches_gate(name), name
         assert "always(" not in job.get("if", "")
         assert not job.get("continue-on-error")
 
