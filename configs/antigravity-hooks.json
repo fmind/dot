@@ -1,8 +1,0 @@
-{
-  "target": "~/.gemini/config/hooks.json",
-  "mode": "0600",
-  "only_if_exists": true,
-  "unset": [
-    "fmind-dot-guard"
-  ]
-}

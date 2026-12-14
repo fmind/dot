@@ -2350,48 +2350,6 @@ url = "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_macOS_ar
 url_api = "https://api.github.com/repos/cli/cli/releases/assets/829690947"
 provenance = "github-attestations"
 
-[[tools."github:ImageMagick/ImageMagick"]]
-version = "7.1.2-37"
-backend = "github:ImageMagick/ImageMagick"
-specifiers = ["latest"]
-
-[tools."github:ImageMagick/ImageMagick".options]
-asset_pattern = "*portable-Q16-HDRI-linux-arm64.tar.xz"
-
-[tools."github:ImageMagick/ImageMagick"."platforms.linux-arm64"]
-checksum = "sha256:65919e143d2e890c0415e2a8b9600669b6ce16c4a56cf677a781b46226ef992a"
-url = "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-37/ImageMagick-7.1.2-37-portable-Q16-HDRI-linux-arm64.tar.xz"
-url_api = "https://api.github.com/repos/ImageMagick/ImageMagick/releases/assets/842611162"
-provenance = "github-attestations"
-
-[[tools."github:ImageMagick/ImageMagick"]]
-version = "7.1.2-37"
-backend = "github:ImageMagick/ImageMagick"
-specifiers = ["latest"]
-
-[tools."github:ImageMagick/ImageMagick".options]
-asset_pattern = "*portable-Q16-HDRI-linux-x64.tar.xz"
-
-[tools."github:ImageMagick/ImageMagick"."platforms.linux-x64"]
-checksum = "sha256:db19d840e1d3513103ff076ba84be48cfdabc46555489b46e62155a0425421c1"
-url = "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-37/ImageMagick-7.1.2-37-portable-Q16-HDRI-linux-x64.tar.xz"
-url_api = "https://api.github.com/repos/ImageMagick/ImageMagick/releases/assets/842611219"
-provenance = "github-attestations"
-
-[[tools."github:ImageMagick/ImageMagick"]]
-version = "7.1.2-37"
-backend = "github:ImageMagick/ImageMagick"
-specifiers = ["latest"]
-
-[tools."github:ImageMagick/ImageMagick".options]
-asset_pattern = "*portable-Q16-HDRI-macos-arm64.tar.xz"
-
-[tools."github:ImageMagick/ImageMagick"."platforms.macos-arm64"]
-checksum = "sha256:678e004e0edc4c8d18128ea766d8400c1de313aaec5ab049740eb884589d005d"
-url = "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-37/ImageMagick-7.1.2-37-portable-Q16-HDRI-macos-arm64.tar.xz"
-url_api = "https://api.github.com/repos/ImageMagick/ImageMagick/releases/assets/842611235"
-provenance = "github-attestations"
-
 [[tools."github:databricks/genie-code-cli"]]
 version = "0.5.1"
 backend = "github:databricks/genie-code-cli"

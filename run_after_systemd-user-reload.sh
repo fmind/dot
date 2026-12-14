@@ -34,8 +34,6 @@ if [ "${previous}" = "${current}" ]; then
 fi
 
 systemctl --user daemon-reload 2>/dev/null || exit 0
-# Stop retired agentsview units once after .chezmoiremove removes their unit files.
-systemctl --user stop agentsview.service agentsview-audit.timer 2>/dev/null || true
 rc=0
 systemctl --user start antigravity-cli-daemon-update.timer || rc=1
 # Never restart from apply: the agy daemon hosts remote-control sessions, possibly this one.

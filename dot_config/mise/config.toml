@@ -45,13 +45,9 @@ DPRINT_GLOBAL_GITIGNORE = "1"
 EZA_CONFIG_DIR = "{{env.HOME}}/.config/eza"
 HF_HUB_DISABLE_TELEMETRY = "1"
 HF_HUB_DISABLE_UPDATE_CHECK = "1"
-# Enforce a hardened workstation ImageMagick security policy across every invocation.
-MAGICK_CONFIGURE_PATH = "{{env.HOME}}/.config/imagemagick"
 # Pin Pi to the mise-locked build instead of startup version checks.
 PI_SKIP_VERSION_CHECK = "1"
 RIPGREP_CONFIG_PATH = "{{env.HOME}}/.config/ripgrep/config"
-# File store avoids macOS Keychain prompts; chezmoi seeds a 0600 file.
-SONARQUBE_CLI_KEYCHAIN_FILE = "{{env.HOME}}/.sonar/sonarqube-cli/tokens.json"
 # Disable Trivy telemetry globally without exporting TRIVY_CONFIG, which would silently apply repo skip-dirs to `trivy image`.
 TRIVY_DISABLE_TELEMETRY = "true"
 TRIVY_SKIP_VERSION_CHECK = "true"
@@ -140,15 +136,6 @@ version = "latest" # Google Workspace CLI (gws)
 linux-arm64 = { asset_pattern = "*aarch64-unknown-linux-musl*" }
 linux-x64 = { asset_pattern = "*x86_64-unknown-linux-musl*" }
 macos-arm64 = { asset_pattern = "*aarch64-apple-darwin*" }
-
-[tools."github:ImageMagick/ImageMagick"]
-# conda-forge lags upstream security fixes (stuck at 7.1.2_31) and pulls 100+ shared libs; official portable builds bundle delegates cleanly and carry GitHub attestations.
-version = "latest" # snacks.nvim non-PNG image previews in Neovim (hardened by ~/.config/imagemagick/policy.xml)
-
-[tools."github:ImageMagick/ImageMagick".platforms]
-linux-arm64 = { asset_pattern = "*portable-Q16-HDRI-linux-arm64.tar.xz" }
-linux-x64 = { asset_pattern = "*portable-Q16-HDRI-linux-x64.tar.xz" }
-macos-arm64 = { asset_pattern = "*portable-Q16-HDRI-macos-arm64.tar.xz" }
 
 [tools."github:opengrep/opengrep"]
 # aqua's registry misses v2.x's renamed Linux binaries (`opengrep_linux_*`); exclude `.cert`/`.sig` sidecars.

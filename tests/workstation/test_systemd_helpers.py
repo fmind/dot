@@ -124,11 +124,10 @@ def test_systemd_reload_hook_recovers_after_bare_apply_and_unit_update(tmp_path:
     # Without user manager, skips cleanly without writing stamp.
     assert _run(NO_MANAGER="1") == ["--user show-environment"]
 
-    # First run reloads systemd, stops retired agentsview units, and starts update timer.
+    # First run reloads systemd and starts the update timer.
     assert _run() == [
         "--user show-environment",
         "--user daemon-reload",
-        "--user stop agentsview.service agentsview-audit.timer",
         "--user start antigravity-cli-daemon-update.timer",
         "--user is-active --quiet antigravity-cli-daemon.service",
     ]
@@ -140,61 +139,6 @@ def test_systemd_reload_hook_recovers_after_bare_apply_and_unit_update(tmp_path:
     assert _run() == [
         "--user show-environment",
         "--user daemon-reload",
-        "--user stop agentsview.service agentsview-audit.timer",
         "--user start antigravity-cli-daemon-update.timer",
         "--user is-active --quiet antigravity-cli-daemon.service",
-    ]
-
-
-def test_launchd_cleanup_hook_boots_out_only_removed_loaded_jobs(tmp_path: Path) -> None:
-    home = tmp_path / "home with spaces"
-    agents_dir = home / "Library/LaunchAgents"
-    agents_dir.mkdir(parents=True)
-    # Keep audit plist present to verify only removed plists are booted out.
-    (agents_dir / "dev.fmind.agentsview-audit.plist").write_text("<plist/>", encoding="utf-8")
-
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    log = tmp_path / "launchctl.log"
-    launchctl = fake_bin / "launchctl"
-    launchctl.write_text(
-        "#!/bin/sh\n"
-        'printf "%s\\n" "$*" >> "${LAUNCHCTL_LOG}"\n'
-        'if [ "$1" = "print" ] && [ "${NO_GUI:-0}" = "1" ]; then exit 1; fi\n'
-        'if [ "$1" = "print" ]; then\n'
-        '  case "$2" in\n'
-        '    gui/*/*) [ "${LOADED:-0}" = "1" ] && exit 0 || exit 1 ;;\n'
-        "    *) exit 0 ;;\n"
-        "  esac\n"
-        "fi\n"
-        "exit 0\n",
-        encoding="utf-8",
-    )
-    launchctl.chmod(0o755)
-    base_env = {
-        "HOME": str(home),
-        "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin",
-        "LAUNCHCTL_LOG": str(log),
-    }
-
-    def _run(**extra: str) -> list[str]:
-        log.unlink(missing_ok=True)
-        res = subprocess.run(
-            ["/bin/sh", str(ROOT / "run_after_launchd-agents-cleanup.sh")],
-            env=base_env | extra,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-        assert res.returncode == 0, res.stderr
-        return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
-
-    uid = os.getuid()
-    assert _run(NO_GUI="1") == [f"print gui/{uid}"]
-    assert _run(LOADED="0") == [f"print gui/{uid}", f"print gui/{uid}/dev.fmind.agentsview"]
-    assert _run(LOADED="1") == [
-        f"print gui/{uid}",
-        f"print gui/{uid}/dev.fmind.agentsview",
-        f"bootout gui/{uid}/dev.fmind.agentsview",
     ]

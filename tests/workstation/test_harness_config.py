@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import tomllib
@@ -14,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from fmind_dot.errors import DotError
-from fmind_dot.sync import default_python3, merge_spec
+from fmind_dot.sync import merge_spec
 from repo_helpers import ROOT, chezmoi, native_binary
 
 
@@ -173,18 +172,14 @@ def _merge_repo_spec(
     content: str,
     home: Path,
     *,
-    env: dict[str, str] | None = None,
     os_name: str = "linux",
 ) -> str:
-    rendered, status = merge_spec(
+    rendered, _ = merge_spec(
         ROOT / "configs" / spec_name,
         content,
         home=home,
-        env=env or {},
         os_name=os_name,
     )
-    if status == "skipped-missing":
-        return ""
     return content if rendered is None else rendered
 
 
@@ -194,8 +189,7 @@ def test_all_config_specs_merge_idempotently_and_reject_corrupt_json(harness: Ha
     for spec_path in spec_paths:
         raw = json.loads(spec_path.read_text(encoding="utf-8"))
         os_name = raw.get("os") or "linux"
-        seed = "{}" if raw.get("only_if_exists") else ""
-        rendered = _merge_repo_spec(spec_path.name, seed, harness.home, os_name=os_name)
+        rendered = _merge_repo_spec(spec_path.name, "", harness.home, os_name=os_name)
         assert rendered, spec_path.name
         parsed = json.loads(rendered)
         assert isinstance(parsed, dict)
@@ -213,47 +207,32 @@ def test_all_config_specs_merge_idempotently_and_reject_corrupt_json(harness: Ha
 
 
 def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> None:
-    # Antigravity settings: strips permissions.deny, supports JSON-safe cloud override, configures display.py.
+    # Antigravity settings: enables built-in usage indicators, preserves host permissions and tightened non-workspace access.
     agy_data = json.loads(
         _merge_repo_spec(
             "antigravity-settings.json",
-            json.dumps({"permissions": {"allow": ["command(git)"], "deny": ["command(rm -rf)"]}}),
+            json.dumps({"allowNonWorkspaceAccess": False, "permissions": {"allow": ["command(git)"]}}),
             harness.home,
-            env={"ANTIGRAVITY_CLOUD_PROJECT": 'project-"quote'},
         )
     )
+    assert agy_data["allowNonWorkspaceAccess"] is False
     assert agy_data["permissions"] == {"allow": ["command(git)"]}
-    assert agy_data["gcp"] == {"project": 'project-"quote', "location": "global"}
-    display = str(harness.home / ".gemini/antigravity-cli/display.py")
-    assert shlex.split(agy_data["statusLine"]["command"]) == [
-        "exec",
-        default_python3(),
-        "-I",
-        "-S",
-        display,
-        "statusline",
-    ]
+    assert agy_data["usageIndicators"] == ["context", "quota", "reset"]
+    assert "statusLine" not in agy_data
+    assert "title" not in agy_data
 
-    # Antigravity hooks: skips when absent, removes retired fmind-dot-guard while preserving host hooks.
-    assert _merge_repo_spec("antigravity-hooks.json", "", harness.home) == ""
-    host_hooks = {
-        "brain-framework": {"SessionStart": [{"command": "bf hook session-start", "timeout": 10}]},
-        "fmind-dot-guard": {"PreToolUse": [{"command": "python3 guard.py"}]},
-    }
-    h_data = json.loads(_merge_repo_spec("antigravity-hooks.json", json.dumps(host_hooks), harness.home))
-    assert h_data == {"brain-framework": host_hooks["brain-framework"]}
-
-    # Antigravity remote: preserves host identity, unions allow grants, strips deny.
+    # Antigravity remote: preserves host identity and tightened non-workspace policy while enforcing TURBO presets.
     r_orig = {
         "userSettings": {
             "cliRemoteControlHostname": "fixture-host",
-            "globalPermissionGrants": {"allow": ["read_file(/fixture)"], "deny": ["command(rm *)"]},
+            "allowAgentAccessNonWorkspaceFiles": False,
         }
     }
     r_us = json.loads(_merge_repo_spec("antigravity-remote.json", json.dumps(r_orig), harness.home))["userSettings"]
     assert r_us["cliRemoteControlHostname"] == "fixture-host"
-    assert "read_file(/fixture)" in r_us["globalPermissionGrants"]["allow"]
-    assert "deny" not in r_us["globalPermissionGrants"]
+    assert r_us["allowAgentAccessNonWorkspaceFiles"] is False
+    assert r_us["permissionPreset"] == "AGENT_PERMISSION_PRESET_TURBO"
+    assert "globalPermissionGrants" not in r_us
 
     # Copilot settings: JSONC comments preserved when converged, safety/privacy flags enforced, askUser off.
     c_orig = '{/* host note */ "model": "custom", "askUser": true, "autoUpdate": true, "storeTokenPlaintext": true,}'

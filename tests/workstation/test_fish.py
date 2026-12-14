@@ -44,7 +44,6 @@ SHELL_ONLY_ENV = frozenset(
         "LG_CONFIG_FILE",
         "MANPAGER",
         "PAGER",
-        "PUPPETEER_EXECUTABLE_PATH",
         "SHELL",
         "SSH_AUTH_SOCK",
         "VISUAL",

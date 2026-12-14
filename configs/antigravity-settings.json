@@ -2,11 +2,7 @@
   "target": "~/.gemini/antigravity-cli/settings.json",
   "mode": "0600",
   "defaults": {
-    "allowNonWorkspaceAccess": true,
-    "historySize": 10000,
-    "pickerGrouping": "grouped",
-    "runningLightSpeed": "fast",
-    "verbosity": "medium"
+    "allowNonWorkspaceAccess": true
   },
   "managed": {
     "$schema": "https://antigravity.google/schemas/v1/settings.json",
@@ -15,35 +11,12 @@
     "notifications": true,
     "queuedMessages": "send-immediately",
     "showFeedbackSurvey": false,
-    "showTips": false,
-    "statusLine": {
-      "type": "command",
-      "command": "exec ${python3} -I -S ${sh:~/.gemini/antigravity-cli/display.py} statusline",
-      "enabled": true
-    },
-    "title": {
-      "type": "command",
-      "command": "exec ${python3} -I -S ${sh:~/.gemini/antigravity-cli/display.py} title",
-      "enabled": true
-    },
     "toolPermission": "always-proceed",
-    "vimInsertFirst": true,
-    "voice": {
-      "voiceMode": "dictation"
-    }
-  },
-  "unset": [
-    "permissions.deny"
-  ],
-  "env_managed": [
-    {
-      "when": "ANTIGRAVITY_CLOUD_PROJECT",
-      "managed": {
-        "gcp": {
-          "project": "${env:ANTIGRAVITY_CLOUD_PROJECT}",
-          "location": "${env:ANTIGRAVITY_CLOUD_LOCATION:-global}"
-        }
-      }
-    }
-  ]
+    "usageIndicators": [
+      "context",
+      "quota",
+      "reset"
+    ],
+    "vimInsertFirst": true
+  }
 }
