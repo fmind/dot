@@ -1,0 +1,50 @@
+# Docs: https://mise.jdx.dev/getting-started.html#activate-mise
+# Managed marker blocks merged into login and interactive shell profiles by `dot sync`.
+
+- target: ~/.bashrc
+  blocks:
+    - name: mise-bash-path
+      position: top
+      body: |
+        # Make mise-installed tools available to non-interactive shells.
+        export PATH="${HOME}/.local/share/mise/shims:${HOME}/.local/share/mise/bin:${HOME}/.local/bin:${PATH}"
+    - name: mise-bash-integration
+      position: bottom
+      body: |
+        # Activate mise for interactive bash shells.
+        if command -v mise >/dev/null 2>&1; then
+          mise_activation="$(mise activate bash)"
+          eval "${mise_activation}"
+        fi
+- target: ~/.profile
+  blocks:
+    - name: mise-bash-integration
+      position: bottom
+      body: |
+        # Make mise-installed tools available to login shells and desktop sessions. Skip when
+        # .bashrc already ran: prepending again would put the shims ahead of mise activation.
+        case ":${PATH}:" in
+          *":${HOME}/.local/share/mise/shims:"*) ;;
+          *) export PATH="${HOME}/.local/share/mise/shims:${HOME}/.local/share/mise/bin:${HOME}/.local/bin:${PATH}" ;;
+        esac
+- target: ~/.zprofile
+  os: darwin
+  blocks:
+    - name: mise-zsh-integration
+      position: bottom
+      body: |
+        # Bootstrap mise for macOS login shells.
+        if [ -d /opt/homebrew/bin ]; then
+          case ":${PATH}:" in
+            *":/opt/homebrew/bin:"*) ;;
+            *) export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:${PATH}" ;;
+          esac
+        fi
+        case ":${PATH}:" in
+          *":${HOME}/.local/share/mise/shims:"*) ;;
+          *) export PATH="${HOME}/.local/share/mise/shims:${HOME}/.local/share/mise/bin:${HOME}/.local/bin:${PATH}" ;;
+        esac
+        if command -v mise >/dev/null 2>&1; then
+          mise_activation="$(mise activate zsh)"
+          eval "${mise_activation}"
+        fi

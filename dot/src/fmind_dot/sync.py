@@ -1,33 +1,35 @@
-"""Merge declarative JSON/JSONC configuration specs into host-shared config files."""
+"""Sync declarative JSON/JSONC configs, managed shell profile blocks, and skill symlinks."""
 
 from __future__ import annotations
 
 import argparse
 import copy
 import difflib
-import functools
 import json
 import os
 import re
-import shlex
 import stat
-import subprocess
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from fmind_dot.errors import DotError, UsageError
 from fmind_dot.private_files import lstat_regular, reject_symlink_path, repair_regular_file, write_atomic_file
 from fmind_dot.reporting import display_path, style, use_color, write_json
 from fmind_dot.state import State
 
-_ALLOWED_SPEC_KEYS = frozenset(
-    {"target", "mode", "format", "os", "only_if_exists", "defaults", "managed", "union", "unset", "env_managed"}
-)
+_ALLOWED_SPEC_KEYS = frozenset({"target", "mode", "format", "os", "defaults", "managed"})
+_ALLOWED_SHELL_KEYS = frozenset({"target", "mode", "os", "blocks"})
+_ALLOWED_BLOCK_KEYS = frozenset({"name", "position", "body"})
 _SUPPORTED_FORMATS = frozenset({"json", "jsonc"})
 _SUPPORTED_OS = frozenset({"linux", "darwin"})
+_SUPPORTED_POSITIONS = frozenset({"top", "bottom"})
+_HOST_SKILL_LINK = ".gemini/config/skills"
+_HOST_SKILL_TARGET = Path("../../.agents/skills")
 _TOKEN_RE = re.compile(r"\$\{(?P<expr>[^{}]+)\}")
 _MODE_RE = re.compile(r"^0?[0-7]{3,4}$")
 _JSONC_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/|/\*')
@@ -47,32 +49,6 @@ class SyncResult:
 
 def _current_os() -> str:
     return "darwin" if sys.platform == "darwin" else "linux"
-
-
-@functools.cache
-def default_python3() -> str:
-    """Resolve /usr/bin/python3 only when backed by a working interpreter (never macOS's uninstalled CLT xcrun stub)."""
-    usr_python = Path("/usr/bin/python3")
-    if not usr_python.is_file():
-        return "python3"
-    if sys.platform != "darwin":
-        return "/usr/bin/python3"
-    if Path("/Library/Developer/CommandLineTools/usr/bin/python3").is_file():
-        return "/usr/bin/python3"
-    try:
-        res = subprocess.run(
-            ["/usr/bin/xcode-select", "-p"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-    except OSError, subprocess.SubprocessError:
-        return "python3"
-    if res.returncode == 0 and (dev_dir := res.stdout.strip()) and (Path(dev_dir) / "usr/bin/python3").is_file():
-        return "/usr/bin/python3"
-    return "python3"
 
 
 def _strip_jsonc(text: str, path: Path) -> str:
@@ -134,89 +110,20 @@ def _resolve_home_rel(raw: str, home: Path, spec_path: Path) -> Path:
     return home / rel
 
 
-def _expand_token(expr: str, *, home: Path, env: Mapping[str, str], python3_bin: str, spec_path: Path) -> str:
-    if expr == "python3":
-        return python3_bin
+def _expand_token(expr: str, *, home: Path, spec_path: Path) -> str:
     if expr.startswith("path:"):
         return str(_resolve_home_rel(expr[5:], home, spec_path))
-    if expr.startswith("sh:"):
-        return shlex.quote(str(_resolve_home_rel(expr[3:], home, spec_path)))
-    if expr.startswith("env:"):
-        body = expr[4:]
-        if ":-" in body:
-            name, default = body.split(":-", 1)
-            return env.get(name) or default
-        return env.get(body, "")
     raise DotError(f"{spec_path}: unknown placeholder ${{{expr}}}")
 
 
-def _expand_value(value: Any, *, home: Path, env: Mapping[str, str], python3_bin: str, spec_path: Path) -> Any:
+def _expand_value(value: Any, *, home: Path, spec_path: Path) -> Any:
     if isinstance(value, str):
-        return _TOKEN_RE.sub(
-            lambda m: _expand_token(m.group("expr"), home=home, env=env, python3_bin=python3_bin, spec_path=spec_path),
-            value,
-        )
+        return _TOKEN_RE.sub(lambda m: _expand_token(m.group("expr"), home=home, spec_path=spec_path), value)
     if isinstance(value, list):
-        return [_expand_value(item, home=home, env=env, python3_bin=python3_bin, spec_path=spec_path) for item in value]
+        return [_expand_value(item, home=home, spec_path=spec_path) for item in value]
     if isinstance(value, dict):
-        return {
-            key: _expand_value(val, home=home, env=env, python3_bin=python3_bin, spec_path=spec_path)
-            for key, val in value.items()
-        }
+        return {key: _expand_value(val, home=home, spec_path=spec_path) for key, val in value.items()}
     return value
-
-
-def _union_lists(existing: Any, spec_items: list[Any], dotted: str) -> list[Any]:
-    if existing is None:
-        base: list[Any] = []
-    elif isinstance(existing, list):
-        base = existing
-    else:
-        raise DotError(f"{dotted} must be an array")
-    combined: list[Any] = []
-    for item in [*base, *spec_items]:
-        if not any(_json_equal(item, seen) for seen in combined):
-            combined.append(copy.deepcopy(item))
-    return combined
-
-
-def _apply_union(desired: dict[str, Any], union_spec: dict[str, Any], *, prefix: str = "") -> None:
-    for key, spec_val in union_spec.items():
-        dotted = f"{prefix}.{key}" if prefix else key
-        existing = desired.get(key)
-        if isinstance(spec_val, dict):
-            if existing is not None and not isinstance(existing, dict):
-                raise DotError(f"{dotted} must be an object")
-            target_dict = existing if isinstance(existing, dict) else {}
-            desired[key] = target_dict
-            _apply_union(target_dict, spec_val, prefix=dotted)
-        elif isinstance(spec_val, list):
-            desired[key] = _union_lists(existing, spec_val, dotted)
-        else:
-            raise DotError(f"union spec at {dotted} must be an object or array")
-
-
-def _unset_path(node: dict[str, Any], parts: list[str]) -> bool:
-    key = parts[0]
-    if key not in node:
-        return False
-    if len(parts) == 1:
-        del node[key]
-        return True
-    child = node[key]
-    if not isinstance(child, dict):
-        return False
-    removed = _unset_path(child, parts[1:])
-    if removed and not child:
-        del node[key]
-    return removed
-
-
-def _validate_unset(value: Any, spec_path: Path) -> None:
-    if not isinstance(value, list) or any(
-        not isinstance(path, str) or not path or any(not seg for seg in path.split(".")) for path in value
-    ):
-        raise DotError(f"{spec_path}: unset must be an array of dotted key paths")
 
 
 def _load_spec(spec_path: Path) -> dict[str, Any]:
@@ -235,23 +142,10 @@ def _load_spec(spec_path: Path) -> dict[str, Any]:
     mode_str = raw.get("mode", "0600")
     if not isinstance(mode_str, str) or not _MODE_RE.fullmatch(mode_str):
         raise DotError(f"{spec_path}: mode must be an octal string like '0600'")
-    if not isinstance(raw.get("only_if_exists", False), bool):
-        raise DotError(f"{spec_path}: only_if_exists must be a boolean")
-    for field in ("defaults", "managed", "union"):
+    for field in ("defaults", "managed"):
         val = raw.get(field)
         if val is not None and not isinstance(val, dict):
             raise DotError(f"{spec_path}: {field} must be an object")
-    _validate_unset(raw.get("unset", []), spec_path)
-    env_managed = raw.get("env_managed", [])
-    if not isinstance(env_managed, list):
-        raise DotError(f"{spec_path}: env_managed must be an array")
-    for item in env_managed:
-        if (
-            not isinstance(item, dict)
-            or not isinstance(item.get("when"), str)
-            or not isinstance(item.get("managed"), dict)
-        ):
-            raise DotError(f"{spec_path}: each env_managed entry must have string 'when' and object 'managed'")
     return raw
 
 
@@ -283,33 +177,18 @@ def _merge_loaded_spec(
     existing_text: str,
     *,
     home: Path,
-    env: Mapping[str, str],
     os_name: str,
-    python3_bin: str | None = None,
 ) -> tuple[str | None, str]:
     if (required_os := spec.get("os")) is not None and required_os != os_name:
         return None, "skipped-os"
-    if spec.get("only_if_exists", False) and not existing_text.strip():
-        return None, "skipped-missing"
 
-    py_bin = python3_bin if python3_bin is not None else default_python3()
     fmt = str(spec.get("format", "json"))
     target = _resolve_home_rel(spec["target"], home, spec_path)
     current = parse_json_object(existing_text, target, fmt=fmt)
 
-    defaults = _expand_value(spec.get("defaults") or {}, home=home, env=env, python3_bin=py_bin, spec_path=spec_path)
-    managed = _expand_value(spec.get("managed") or {}, home=home, env=env, python3_bin=py_bin, spec_path=spec_path)
-    for entry in spec.get("env_managed") or []:
-        if env.get(entry["when"]):
-            extra = _expand_value(entry["managed"], home=home, env=env, python3_bin=py_bin, spec_path=spec_path)
-            managed = _deep_merge(managed, extra)
-
+    defaults = _expand_value(spec.get("defaults") or {}, home=home, spec_path=spec_path)
+    managed = _expand_value(spec.get("managed") or {}, home=home, spec_path=spec_path)
     desired = _deep_merge(_deep_merge(defaults, current), managed)
-    if union_spec := spec.get("union"):
-        expanded_union = _expand_value(union_spec, home=home, env=env, python3_bin=py_bin, spec_path=spec_path)
-        _apply_union(desired, expanded_union)
-    for dotted in spec.get("unset") or []:
-        _unset_path(desired, dotted.split("."))
 
     if existing_text.strip() and _json_equal(current, desired):
         return None, "ok"
@@ -321,15 +200,11 @@ def merge_spec(
     existing_text: str,
     *,
     home: Path,
-    env: Mapping[str, str],
     os_name: str,
-    python3_bin: str | None = None,
 ) -> tuple[str | None, str]:
     """Merge one spec against existing text; returns (rendered_or_None_if_unchanged_or_skipped, status)."""
     spec = _load_spec(spec_path)
-    return _merge_loaded_spec(
-        spec_path, spec, existing_text, home=home, env=env, os_name=os_name, python3_bin=python3_bin
-    )
+    return _merge_loaded_spec(spec_path, spec, existing_text, home=home, os_name=os_name)
 
 
 def _default_source(home: Path, env: Mapping[str, str]) -> Path:
@@ -342,10 +217,8 @@ def _sync_one_spec(
     spec_path: Path,
     *,
     resolved_home: Path,
-    active_env: Mapping[str, str],
     active_os: str,
     write: bool,
-    python3_bin: str | None,
 ) -> SyncResult:
     spec = _load_spec(spec_path)
     target = _resolve_home_rel(spec["target"], resolved_home, spec_path)
@@ -364,11 +237,7 @@ def _sync_one_spec(
         except OSError as error:
             raise DotError(f"failed to read config file {target}: {error}") from error
 
-    rendered, status = _merge_loaded_spec(
-        spec_path, spec, existing, home=resolved_home, env=active_env, os_name=active_os, python3_bin=python3_bin
-    )
-    if status == "skipped-missing":
-        return SyncResult(spec_path.name, target, "skipped", reason="absent")
+    rendered, status = _merge_loaded_spec(spec_path, spec, existing, home=resolved_home, os_name=active_os)
 
     label = f"~/{target.relative_to(resolved_home)}" if target.is_relative_to(resolved_home) else str(target)
     if status == "ok" or rendered is None:
@@ -399,33 +268,265 @@ def _sync_one_spec(
     return SyncResult(spec_path.name, target, "changed", diff=diff_text)
 
 
+def _apply_managed_block(text: str, *, name: str, body: str, position: str) -> str:
+    """Rewrite a `# chezmoi: NAME` .. `# chezmoi: end NAME` block in place, preserve begin-only, or insert."""
+    begin = f"# chezmoi: {name}"
+    end = f"# chezmoi: end {name}"
+    block = f"{begin}\n{body.removesuffix(chr(10))}\n{end}"
+    span = re.compile(rf"(?ms)^{re.escape(begin)}\n.*?^{re.escape(end)}$")
+    if span.search(text):
+        return span.sub(lambda _: block, text)
+    if re.search(rf"(?m)^{re.escape(begin)}$", text):
+        return text
+    if not text.strip():
+        return f"{block}\n"
+    if position == "top":
+        return f"{block}\n\n{text}"
+    return f"{text}\n{block}\n"
+
+
+def _validate_shell_block(block: Any, spec_path: Path) -> None:
+    if not isinstance(block, dict):
+        raise DotError(f"{spec_path}: each block must be a mapping")
+    if unknown := sorted(set(block) - _ALLOWED_BLOCK_KEYS):
+        raise DotError(f"{spec_path}: unknown block keys: {', '.join(unknown)}")
+    name, position, body = block.get("name"), block.get("position"), block.get("body")
+    if not isinstance(name, str) or not name.strip() or "\n" in name or "\r" in name:
+        raise DotError(f"{spec_path}: block name must be a single non-empty line")
+    if not isinstance(position, str) or position not in _SUPPORTED_POSITIONS:
+        raise DotError(f"{spec_path}: block position must be 'top' or 'bottom', got {position!r}")
+    if not isinstance(body, str) or not body.strip():
+        raise DotError(f"{spec_path}: block body must be a non-empty string")
+
+
+def _validate_shell_entry(entry: Any, spec_path: Path) -> dict[str, Any]:
+    if not isinstance(entry, dict):
+        raise DotError(f"{spec_path}: each shell spec entry must be a mapping")
+    if unknown := sorted(set(entry) - _ALLOWED_SHELL_KEYS):
+        raise DotError(f"{spec_path}: unknown shell spec keys: {', '.join(unknown)}")
+    if not isinstance(entry.get("target"), str):
+        raise DotError(f"{spec_path}: shell target must be a string")
+    os_name = entry.get("os")
+    if os_name is not None and (not isinstance(os_name, str) or os_name not in _SUPPORTED_OS):
+        raise DotError(f"{spec_path}: unsupported os filter {os_name!r}")
+    mode_str = entry.get("mode")
+    if mode_str is not None and (not isinstance(mode_str, str) or not _MODE_RE.fullmatch(mode_str)):
+        raise DotError(f"{spec_path}: mode must be an octal string like '0644'")
+    blocks = entry.get("blocks")
+    if not isinstance(blocks, list) or not blocks:
+        raise DotError(f"{spec_path}: blocks must be a non-empty list")
+    for block in blocks:
+        _validate_shell_block(block, spec_path)
+    return entry
+
+
+def _load_shell_specs(spec_path: Path) -> list[dict[str, Any]]:
+    try:
+        raw = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as error:
+        raise DotError(f"{spec_path}: invalid shell spec YAML: {error}") from error
+    if not isinstance(raw, list):
+        raise DotError(f"{spec_path}: shell spec must be a YAML list")
+    return [_validate_shell_entry(entry, spec_path) for entry in raw]
+
+
+def _read_regular_utf8(target: Path, label: str) -> str:
+    try:
+        return target.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise DotError(f"{target} is not valid UTF-8") from error
+    except OSError as error:
+        raise DotError(f"failed to read {label} {target}: {error}") from error
+
+
+def _sync_one_shell_entry(
+    spec_path: Path,
+    entry: Mapping[str, Any],
+    *,
+    resolved_home: Path,
+    active_os: str,
+    write: bool,
+) -> SyncResult:
+    raw_target = str(entry["target"])
+    spec_id = f"{spec_path.name}:{raw_target}"
+    target = _resolve_home_rel(raw_target, resolved_home, spec_path)
+    if (required_os := entry.get("os")) is not None and required_os != active_os:
+        return SyncResult(spec_id, target, "skipped", reason=f"{required_os} only")
+
+    reject_symlink_path(target.parent, resolved_home, "shell config directory")
+    info = lstat_regular(target, label="shell config file")
+    existing = _read_regular_utf8(target, "shell config file") if info is not None else ""
+
+    rendered = existing
+    for block in entry["blocks"]:
+        rendered = _apply_managed_block(rendered, name=block["name"], body=block["body"], position=block["position"])
+
+    explicit_mode = int(entry["mode"], 8) if entry.get("mode") is not None else None
+    target_mode = (
+        explicit_mode if explicit_mode is not None else (stat.S_IMODE(info.st_mode) if info is not None else 0o644)
+    )
+    label = f"~/{target.relative_to(resolved_home)}" if target.is_relative_to(resolved_home) else str(target)
+
+    if info is not None and rendered == existing:
+        if explicit_mode is None or stat.S_IMODE(info.st_mode) == explicit_mode:
+            return SyncResult(spec_id, target, "ok")
+        mode_note = f"mode {stat.S_IMODE(info.st_mode):04o} -> {explicit_mode:04o}"
+        if write:
+            try:
+                _chmod_regular(target, explicit_mode)
+            except OSError as error:
+                raise DotError(f"failed to chmod shell config file {target}: {error}") from error
+        return SyncResult(spec_id, target, "changed", reason=mode_note, diff=f"# {label}: {mode_note}\n")
+
+    diff_text = "".join(
+        difflib.unified_diff(
+            existing.splitlines(keepends=True),
+            rendered.splitlines(keepends=True),
+            fromfile=f"a/{label}",
+            tofile=f"b/{label}",
+        )
+    )
+    if write:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            write_atomic_file(target, rendered.encode("utf-8"), mode=target_mode)
+        except OSError as error:
+            raise DotError(f"failed to write shell config file {target}: {error}") from error
+    return SyncResult(spec_id, target, "changed", diff=diff_text)
+
+
+def _sync_shell_specs(
+    spec_path: Path,
+    *,
+    resolved_home: Path,
+    active_os: str,
+    write: bool,
+) -> list[SyncResult]:
+    return [
+        _sync_one_shell_entry(spec_path, entry, resolved_home=resolved_home, active_os=active_os, write=write)
+        for entry in _load_shell_specs(spec_path)
+    ]
+
+
+def _plan_symlink(
+    spec_id: str,
+    link: Path,
+    expected: Path,
+    *,
+    display_link: str,
+    exists_error: str,
+    foreign_error: str,
+) -> tuple[SyncResult, bool]:
+    try:
+        info = link.lstat()
+    except FileNotFoundError:
+        return (
+            SyncResult(
+                spec_id,
+                link,
+                "changed",
+                reason=f"link -> {expected}",
+                diff=f"+ symlink {display_link} -> {expected}\n",
+            ),
+            True,
+        )
+    if not stat.S_ISLNK(info.st_mode):
+        raise DotError(exists_error)
+    if link.readlink() != expected:
+        raise DotError(foreign_error)
+    return SyncResult(spec_id, link, "ok"), False
+
+
+def _sync_skill_links(
+    resolved_source: Path,
+    *,
+    resolved_home: Path,
+    write: bool,
+) -> list[SyncResult]:
+    skills_root = resolved_source / "skills"
+    catalog = resolved_home / ".agents/skills"
+    reject_symlink_path(catalog.parent, resolved_home, "skills catalog")
+    try:
+        catalog_info = catalog.lstat()
+    except FileNotFoundError:
+        catalog_info = None
+    if catalog_info is not None and (stat.S_ISLNK(catalog_info.st_mode) or not stat.S_ISDIR(catalog_info.st_mode)):
+        raise DotError("global skills catalog must be a real directory; resolve its owner before applying")
+
+    results: list[SyncResult] = []
+    pending: list[tuple[Path, Path, bool]] = []
+
+    skill_names = sorted(
+        entry.name for entry in skills_root.iterdir() if entry.is_dir() and (entry / "SKILL.md").is_file()
+    )
+    for name in skill_names:
+        expected = skills_root / name
+        link = catalog / name
+        res, create = _plan_symlink(
+            f"skills/{name}",
+            link,
+            expected,
+            display_link=f"~/.agents/skills/{name}",
+            exists_error=f"skill {name} already exists; relocate the conflicting package before applying",
+            foreign_error=f"skill {name} belongs to another source; resolve the name collision before applying",
+        )
+        results.append(res)
+        if create:
+            pending.append((link, expected, False))
+
+    host_link = resolved_home / _HOST_SKILL_LINK
+    reject_symlink_path(host_link.parent, resolved_home, "host skills directory")
+    host_res, create_host = _plan_symlink(
+        "skills/.gemini",
+        host_link,
+        _HOST_SKILL_TARGET,
+        display_link=f"~/{_HOST_SKILL_LINK}",
+        exists_error=f"~/{_HOST_SKILL_LINK} already exists; move its skills into ~/.agents/skills before applying",
+        foreign_error=f"~/{_HOST_SKILL_LINK} belongs to another source; resolve the collision before applying",
+    )
+    results.append(host_res)
+    if create_host:
+        pending.append((host_link, _HOST_SKILL_TARGET, True))
+
+    if write:
+        for link, target_path, private_parents in pending:
+            if private_parents:
+                _ensure_private_parents(link.parent, resolved_home)
+            else:
+                link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(target_path, target_is_directory=True)
+    return results
+
+
 def sync_configs(
     source: Path,
     *,
     home: Path | None = None,
-    env: Mapping[str, str] | None = None,
     os_name: str | None = None,
     write: bool = True,
-    python3_bin: str | None = None,
 ) -> list[SyncResult]:
-    """Evaluate or apply every spec under ``source / 'configs'``."""
+    """Evaluate or apply every config spec, shell block spec, and skill symlink under ``source``."""
     resolved_home = (home or Path.home()).resolve()
-    active_env = os.environ if env is None else env
+    resolved_source = source.resolve()
     active_os = _current_os() if os_name is None else os_name
-    config_dir = source / "configs"
+    config_dir = resolved_source / "configs"
     if not config_dir.is_dir():
         raise DotError(f"config specs directory not found: {config_dir}")
-    return [
+    results = [
         _sync_one_spec(
             spec_path,
             resolved_home=resolved_home,
-            active_env=active_env,
             active_os=active_os,
             write=write,
-            python3_bin=python3_bin,
         )
         for spec_path in sorted(config_dir.glob("*.json"))
     ]
+    shell_spec = config_dir / "shell.yaml"
+    if shell_spec.is_file():
+        results.extend(_sync_shell_specs(shell_spec, resolved_home=resolved_home, active_os=active_os, write=write))
+    if (resolved_source / "skills").is_dir():
+        results.extend(_sync_skill_links(resolved_source, resolved_home=resolved_home, write=write))
+    return results
 
 
 def _resolve_sync_source(raw_arg: Path | None, home: Path) -> Path:

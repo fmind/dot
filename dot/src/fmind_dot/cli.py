@@ -172,7 +172,7 @@ def _register_status(commands: Parser) -> None:
 
 
 def _register_sync(commands: Parser) -> None:
-    desc = "Merge declarative JSON/JSONC specs from configs/ into host-shared configuration files"
+    desc = "Sync declarative JSON/JSONC configs, managed shell profile blocks, and skill symlinks"
     epilog = (
         "Read-only with --diff or --check; otherwise atomically updates drifted targets while preserving host state. "
         "--json emits dot.sync/v1. Exit 0 when clean or applied; 1 on invalid config or when --check detects drift; "
@@ -180,7 +180,7 @@ def _register_sync(commands: Parser) -> None:
         "Examples: dot sync · dot sync --diff · dot sync --check --json"
     )
     s = commands.command("sync", desc, _lazy("sync", "_sync"), config=False, epilog=epilog)
-    src_help = "Chezmoi source directory containing configs/ [default: $CHEZMOI_SOURCE_DIR or ~/.local/share/chezmoi]"
+    src_help = "Chezmoi source directory containing configs/ and skills/ [default: $CHEZMOI_SOURCE_DIR or ~/.local/share/chezmoi]"
     s.add_argument("--source", type=Path, metavar="PATH", help=src_help)
     s.add_argument("--diff", action="store_true", help="Show unified diffs for pending changes without writing")
     s.add_argument("--check", action="store_true", help="Exit 1 if any managed configuration file would change")

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Merge declarative JSON/JSONC specs from configs/ into host-shared config files,
+# Sync declarative configs, shell profile blocks, and skill symlinks from configs/ and skills/,
 # then pre-accept harness folder trust for allowlisted repos and this checkout.
 set -eu
 dot="${HOME}/.local/bin/dot"

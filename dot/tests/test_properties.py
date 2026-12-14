@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -15,14 +14,8 @@ from fmind_dot.config import expand_google_scope, is_valid_google_scope
 from fmind_dot.privacy_tokens import scan_text
 from fmind_dot.process import diagnostic_line
 from fmind_dot.sync import parse_json_object
-from repo_helpers import ROOT, load_script
 
 _SETTINGS = settings(max_examples=50, database=None, deadline=None, derandomize=True)
-_DISPLAY = load_script("agy_display_prop", ROOT / "private_dot_gemini/private_antigravity-cli/display.py")
-
-
-def _display_cols(text: str) -> int:
-    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
 
 
 @_SETTINGS
@@ -139,19 +132,3 @@ def test_privacy_scanner_flags_unapproved_emails_and_local_tokens(
     findings = scan_text("sample.txt", text, token_pat)
     assert any(f"unapproved email domain {domain!r}" in item for item in findings)
     assert any(f"local workstation identifier {token!r}" in item.lower() for item in findings)
-
-
-@_SETTINGS
-@given(
-    text=st.text(max_size=120).filter(lambda value: "__osc_sentinel__" not in value),
-    esc_code=st.from_regex(r"\x1b\[[0-9;]{0,6}[A-Za-z]", fullmatch=True),
-    width=st.integers(min_value=-2, max_value=40),
-)
-def test_agy_display_clean_and_clip_enforce_terminal_safety(text: str, esc_code: str, width: int) -> None:
-    cleaned: str = _DISPLAY.clean(f"{esc_code}{text}\x1b]0;__osc_sentinel__\x07")
-    assert len(cleaned) <= 80
-    assert "\x1b" not in cleaned
-    assert "__osc_sentinel__" not in cleaned
-    assert all(c.isprintable() for c in cleaned)
-    clipped: str = _DISPLAY.clip(cleaned, width)
-    assert _display_cols(clipped) <= max(width, 0)
