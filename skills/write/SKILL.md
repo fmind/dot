@@ -5,7 +5,9 @@ description: "Build final Google Docs, Sheets, Slides (including editable UI moc
 
 # Write Finished Deliverables
 
-Turn an approved [draft](../draft/SKILL.md) or direct brief into a finished deliverable across Docs, Sheets, Slides, Gmail drafts (never send), Typst PDF/PPTX, or offline HTML. Follow [humanize](../humanize/SKILL.md) for alignment, voice, and pre-send gates, [calibrate](../calibrate/SKILL.md) when framing is open, and [diagrams-as-code](../diagrams-as-code/SKILL.md) for visuals, keeping this skill focused on channel plumbing ([gws](../gws/SKILL.md), `077` scratch dirs, verified uploads).
+Turn an approved [draft](../draft/SKILL.md) or direct brief into a finished deliverable across Docs, Sheets, Slides, Gmail drafts (never send), Typst PDF/PPTX, or offline HTML.
+
+Follow [humanize](../humanize/SKILL.md) for alignment, voice, and pre-send gates, [calibrate](../calibrate/SKILL.md) when framing is open, and [diagrams-as-code](../diagrams-as-code/SKILL.md) for visuals, keeping this skill focused on channel plumbing ([gws](../gws/SKILL.md), `077` scratch dirs, verified uploads).
 
 ## Moving from `/draft` to `/write`
 
@@ -31,7 +33,7 @@ Run [draft](../draft/SKILL.md) first and wait for approval on big decks or multi
 
 - [doc](references/doc/GUIDE.md): Create or update Google Docs (.gdoc or native .md) via gws, or standalone Typst PDF briefs (fmind-brief).
 - [html](references/html/GUIDE.md): Create self-contained offline HTML dashboards, clickable UI prototypes, and briefs in Python (htpy, daisyUI 5, Altair), then upload via gws.
-- [mail](references/mail/GUIDE.md): Draft Gmail emails and replies in the recipient's language. Never send.
+- [mail](references/mail/GUIDE.md): Draft Gmail emails and replies in the recipient's language without sending.
 - [mockups](references/mockups/GUIDE.md): Create 100% native editable 16:9 UI mockups and layout variants in Google Slides instead of Figma for fast team co-editing.
 - [sheets](references/sheets/GUIDE.md): Create or update Google Sheets (and optional .xlsx export) via gws sheets and Drive upload.
 - [slides](references/slides/GUIDE.md): Create or update native editable Google Slides via gws slides and Drive upload.

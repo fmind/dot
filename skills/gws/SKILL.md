@@ -5,7 +5,9 @@ description: "Read/search/export/upload Google Workspace (Gmail, Drive, Docs, Sl
 
 # Google Workspace CLI
 
-Read, search, export, upload, and administer Drive, Docs, Slides, Sheets, Gmail, Calendar, and Chat via `gws`. Use [draft](../draft/SKILL.md) for big-doc wireframes and [write](../write/SKILL.md) for finished deliverables, and use connected apps only when native document context requires them.
+Read, search, export, upload, and administer Drive, Docs, Slides, Sheets, Gmail, Calendar, and Chat via `gws`.
+
+Use [draft](../draft/SKILL.md) for big-doc wireframes and [write](../write/SKILL.md) for finished deliverables, and use connected apps only when native document context requires them.
 
 ## Workflow
 
@@ -64,7 +66,7 @@ gws drive files list --params '{"pageSize":10,"q":"trashed = false","fields":"ne
 
 ## Official Skills
 
-- Upstream: [googleworkspace/cli skills](https://github.com/googleworkspace/cli/tree/main/skills). Audit before installing under [vendor-skill policy](../agent-harnesses/references/vendor-skills.md).
+- Audit upstream [googleworkspace/cli skills](https://github.com/googleworkspace/cli/tree/main/skills) before installing under [vendor-skill policy](../agent-harnesses/references/vendor-skills.md).
 
 ## Documentation
 

@@ -5,13 +5,13 @@ description: "<The work the skill performs, with its distinctive tools and trigg
 
 # <Title>
 
-<One short paragraph stating the concrete model delta: decisions, failure modes, or security gates. Skip product introductions and stdlib trivia.>
+<One short sentence stating the concrete model delta: decisions, failure modes, or security gates (split into separate 1-sentence paragraphs if a second sentence is needed).>
 
 ## Workflow
 
 ### 1. <Step title>
 
-- <One plain-English rule or guardrail per bullet, without semicolons or nested parentheses.>
+- <One short, plain-English sentence per bullet, without semicolons or nested parentheses.>
 - <Use backticks only for literal flags, filenames, or syntax; keep tool and service names in plain text.>
 
 ```bash
@@ -20,7 +20,7 @@ description: "<The work the skill performs, with its distinctive tools and trigg
 
 ### 2. Verify
 
-- <What must pass before finishing.>
+- <One sentence stating what must pass before finishing.>
 
 ```bash
 <verification command>
@@ -28,7 +28,9 @@ description: "<The work the skill performs, with its distinctive tools and trigg
 
 ## Gotchas
 
-- **<Rule in 2 to 6 words>**: <why the trap happens and what to do instead>.
+### <Topic group>
+
+- **<Rule in 2 to 6 words>**: <One sentence explaining why the trap happens and what to do instead>.
 
 ## Documentation
 

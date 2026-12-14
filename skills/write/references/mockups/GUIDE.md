@@ -5,12 +5,14 @@ description: "Create 100% native editable 16:9 UI mockups and layout variants in
 
 # Design UI Mockups in Google Slides
 
-Build 100% native editable 16:9 product UI mockups in Google Slides (via `python-pptx` and [write/slides](../slides/GUIDE.md)) when teammates lack Figma seats or need to co-edit screens directly. Use [write/html](../html/GUIDE.md) for clickable offline HTML prototypes, Figma for design-system libraries, and [web-frontend](../../../web-frontend/SKILL.md) for real browser apps.
+Build 100% native editable 16:9 product UI mockups in Google Slides (via `python-pptx` and [write/slides](../slides/GUIDE.md)) when teammates lack Figma seats or need to co-edit screens directly.
+
+Use [write/html](../html/GUIDE.md) for clickable offline HTML prototypes, Figma for design-system libraries, and [web-frontend](../../../web-frontend/SKILL.md) for real browser apps.
 
 ## Core Principles
 
 - **Lean and co-editable**: Design core user-flow screens (dashboards, tables, details, forms, modals, settings) with 2 to 3 synthetic rows per list and clear active and empty states, cutting decorative chrome so stakeholders can edit copy and move cards directly in Slides.
-- **100% native editable shapes**: Never paste full-screen screenshots or flattened renders. Use flat shapes, native text boxes (project `DESIGN.md` or `~/.agents/DESIGN.md`, defaulting to Slides-native `Inter` plus `Roboto Mono`), native pills, and native bars, embedding high-DPI PNGs only for crisp brand marks.
+- **100% native editable shapes**: Never paste full-screen screenshots or flattened renders, using flat shapes, native text boxes (project `DESIGN.md` or `~/.agents/DESIGN.md`, defaulting to Slides-native `Inter` plus `Roboto Mono`), native pills, and native bars, with high-DPI PNGs reserved for crisp brand marks.
 - **Zero real or client data**: Use 100% synthetic placeholder names, IDs, `@example.com` addresses, and metrics.
 
 ## Workflow
@@ -48,8 +50,13 @@ magick -background none -density 400 rsvg:logo.svg "$SCRATCH/logo.png"
 
 ## Gotchas
 
+### Geometry and alignment
+
 - **Use `10 x 5.625 in` (`9144000 x 5143500 EMU`)**: Google Slides scales `13.333 x 7.5 in` imports down by `0.75x`, shrinking typography.
 - **Rounded-rectangle text centers by default**: Set `paragraph.alignment = PP_ALIGN.LEFT` on every paragraph inside form-input shapes.
+
+### Contrast and sharing
+
 - **Pill contrast on tinted surfaces**: Set status pills on highlighted rows or tinted cards to `#FFFFFF` fill with a subtle border.
 - **Keep Drive sharing tight**: Never widen ACLs without explicit approval.
 

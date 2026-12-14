@@ -5,13 +5,20 @@ description: "Security, GDPR/EU AI Act/licenses, threat-model, vet skills, red-t
 
 # Code Security
 
-Investigate and fix security defects with verified evidence. Scanners inform reasoning and never replace it. Named `code-security` to avoid colliding with Claude and Copilot `security-review`.
+Investigate and fix security defects with verified evidence, since scanners inform reasoning and never replace it.
+
+This skill is named `code-security` to avoid colliding with Claude and Copilot `security-review`.
 
 ## Workflow
 
+### Scope reviews and scanners
+
 - Load the matching guide below for every active surface.
 - Apply risk-gated fresh-session security review per [subagent](../subagent/SKILL.md) when crossing trust, IAM, or compliance boundaries.
-- For file encryption with `age`, pin it per project (`mise use --pin age`) and never print, log, or commit plaintext or private keys (`0600`).
+
+### Encrypt files with `age`
+
+- Pin `age` per project (`mise use --pin age`) and never print, log, or commit plaintext or private keys (`0600`).
 
 ```bash
 # age file encryption (pin per project first):
@@ -26,8 +33,8 @@ age -d -i <key> <file>.age
 <!-- guides:start -->
 
 - [ai-red-team](references/ai-red-team/GUIDE.md): Red-team AI apps/agents (pytest probes, garak/promptfoo, PyRIT): injection, tool misuse, authority.
-- [betterleaks](references/betterleaks.md): Scan the working tree and history for secrets. Handle confirmed exposure.
-- [code-review](references/code-review/GUIDE.md): Assess code and repository security. Verify findings and repairs.
+- [betterleaks](references/betterleaks.md): Scan the working tree and history for secrets, and handle confirmed exposure.
+- [code-review](references/code-review/GUIDE.md): Assess code and repository security, and verify findings and repairs.
 - [opengrep](references/opengrep.md): Run local intrafile and cross-file taint SAST scans with opengrep.
 - [skill-security-review](references/skill-security-review/GUIDE.md): Review third-party skills and agent extensions for supply-chain risk.
 - [sonarqube](references/sonarqube.md): SonarQube quality gates, issues, local scans, and server AI gates via sonar.

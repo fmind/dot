@@ -5,7 +5,9 @@ description: "Record reproducible, isolated terminal demos with VHS (2.0+) and F
 
 # Reproducible Terminal Recordings
 
-Record executable terminal demos with VHS. [diagrams-as-code](../../SKILL.md) owns branding, while the target project owns output paths and delivery.
+Record executable terminal demos with VHS.
+
+[diagrams-as-code](../../SKILL.md) owns branding, while the target project owns output paths and delivery.
 
 ## Workflow
 
@@ -70,11 +72,17 @@ with TemporaryDirectory(prefix="vhs-home-") as home:
 
 ## Gotchas
 
+### Execution and isolation
+
 - **Tapes execute code**: Audit `Type`, `Source`, `Env`, and `Output` in external tapes (`Hide` suppresses frames, not side effects).
-- **Scrub inherited env and pre-resolve mise binaries**: Pass an explicit `env` dict so `BASH_ENV`, prompt hooks, and secrets stay out. Because overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims like `ffmpeg`, pre-resolve real tool directories into `PATH` via `mise exec -- ...` or `dirname "$(which vhs ffmpeg)"` before calling `record.py`.
+- **Scrub inherited env**: Pass an explicit `env` dict so `BASH_ENV`, prompt hooks, and secrets stay out.
+- **Pre-resolve mise binaries**: Because overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims like `ffmpeg`, pre-resolve real tool directories into `PATH` via `mise exec -- ...` or `dirname "$(which vhs ffmpeg)"` before calling `record.py`.
+- **Never publish implicitly**: `vhs publish`, `--publish`, and `vhs serve` expose assets or ports and require separate authorization.
+
+### Rendering and fonts
+
 - **Keep the final frame readable without scroll-off**: Prefer compact flags like `--json`, `Set Margin 14`, and `Set MarginFill "#F1F3F4"` (matching light themes on both light and dark GitHub backgrounds) so every command remains visible at the end of the GIF.
 - **Verify fonts explicitly**: Diagnose missing fonts via `fc-match`, and never accept an unintended fallback or partial render as success.
-- **Never publish implicitly**: `vhs publish`, `--publish`, and `vhs serve` expose assets or ports and require separate authorization.
 
 ## Documentation
 

@@ -5,11 +5,14 @@ description: "Manage OpenTofu/Terraform modules, providers, plans, cost diffs, a
 
 # OpenTofu & Terraform Modules
 
-Manage infrastructure with OpenTofu (`tofu`), pinning `terraform` in `mise.toml` only when a BSL-only feature or client mandate requires it. For greenfield bootstrap and in-app `infra/` layout, see [scaffold](references/scaffold.md).
+Manage infrastructure with OpenTofu (`tofu`), pinning `terraform` in `mise.toml` only when a BSL-only feature or client mandate requires it.
+
+For greenfield bootstrap and in-app `infra/` layout, see [scaffold](references/scaffold.md).
 
 ## Defaults
 
-- **Pin tools and hooks**: Declare `opentofu`, `tflint`, and `terraform-docs` via `mise use --pin` ([mise.toml](templates/mise.toml), [lefthook.yml](templates/lefthook.yml), [mise](../../../mise/SKILL.md), [lefthook](../../../git-delivery/references/lefthook.md)). `mise run build` updates `README.md` via [terraform-docs.yml](templates/terraform-docs.yml).
+- **Pin tools and hooks**: Declare `opentofu`, `tflint`, and `terraform-docs` via `mise use --pin` ([mise.toml](templates/mise.toml), [lefthook.yml](templates/lefthook.yml), [mise](../../../mise/SKILL.md), [lefthook](../../../git-delivery/references/lefthook.md)).
+- **Generate module docs**: Run `mise run build` to update `README.md` via [terraform-docs.yml](templates/terraform-docs.yml).
 - **Use keyless auth**: Use ADC locally and WIF in CI ([cloud-run bootstrap](../../../gcloud/references/cloud-run/references/bootstrap.md)).
 
 ## Workflow
@@ -60,10 +63,16 @@ tofu plan -input=false -detailed-exitcode
 
 ## State, Secrets & Gotchas
 
-- **Remote state and encryption**: Never commit `.tfstate`. Use versioned GCS, adding KMS encryption and SOPS YAML/JSON encryption per [state-encryption](../state-encryption.md) when required.
+### State and secrets
+
+- **Remote state and encryption**: Never commit `.tfstate`, and use versioned GCS with KMS encryption and SOPS YAML/JSON encryption per [state-encryption](../state-encryption.md) when required.
 - **Secret hygiene**: Gitignore `*.tfvars` (commit `*.example.tfvars`), inject `TF_VAR_<name>` via scoped launchers, and mark secret vars `ephemeral = true` bound to write-only attributes (`secret_data_wo` plus `secret_data_wo_version`).
+
+### CI, providers, and monitoring
+
+- **CI `tflint` initialization**: Pass `GITHUB_TOKEN` to `tflint --init` ([tflint.hcl](templates/tflint.hcl)) and run `tofu init -backend=false` plus `tflint --init` before `mise run all` in [tofu.yml](templates/tofu.yml) (or [ci.yml](../../../github/references/ci-cd/templates/ci.yml) for `infra/` in app repos).
+- **Provider major upgrades**: Review major bumps (`~> 8.0` in [versions.tf](templates/versions.tf)) via [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md).
 - **Cloud Monitoring SLOs in IaC**: Define service SLOs via `google_monitoring_slo` and alert on error-budget burn via `google_monitoring_alert_policy` using `select_slo_burn_rate("<slo_name>", "3600s")` rather than raw CPU spikes ([runbook-postmortem](../../../docs/references/runbook-postmortem.md)).
-- **CI `tflint` and providers**: Pass `GITHUB_TOKEN` to `tflint --init` ([tflint.hcl](templates/tflint.hcl)) and run `tofu init -backend=false` plus `tflint --init` before `mise run all` in [tofu.yml](templates/tofu.yml) (or [ci.yml](../../../github/references/ci-cd/templates/ci.yml) for `infra/` in app repos). Review major bumps (`~> 8.0` in [versions.tf](templates/versions.tf)) via [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md).
 
 ## Documentation
 

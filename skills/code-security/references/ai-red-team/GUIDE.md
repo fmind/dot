@@ -5,14 +5,16 @@ description: "Red-team AI apps/agents (pytest probes, garak/promptfoo, PyRIT): i
 
 # AI Red Team
 
-Turn concrete AI attack paths into reproducible assessments and regression tests inside a project-local `uv` environment. [threat-model](../threat-model.md) owns design analysis, [code-review](../code-review/GUIDE.md) owns source and dependency audits, and [evaluation](../../../agent-frameworks/references/evaluation/GUIDE.md) owns multi-trial comparisons.
+Turn concrete AI attack paths into reproducible assessments and regression tests inside a project-local `uv` environment.
+
+[threat-model](../threat-model.md) owns design analysis, [code-review](../code-review/GUIDE.md) owns source and dependency audits, and [evaluation](../../../agent-frameworks/references/evaluation/GUIDE.md) owns multi-trial comparisons.
 
 ## Pick the Right Tier
 
 Scale tooling to the boundary under test instead of forcing heavy orchestration onto deterministic invariants:
 
-- **Tier 1 (deterministic `pytest` probes)**: Default for tenant isolation, tool IDOR, delegation replay, argument normalization drift, MCP session or request-ID binding, output-consumer escaping, retry and spend caps, and weight or loader audits. Fast, CI-native, zero extra backend.
-- **Tier 2 (single-turn sweeps via Garak or Promptfoo)**: Use for broad baseline model or endpoint probing (`garak`) or CI-gated prompt and RAG guardrail matrices (`npm:promptfoo`) with fixed synthetic fixtures. Note OpenAI acquired Promptfoo in March 2026 (still MIT and provider-neutral, worth flagging in vendor-neutral client audits).
+- **Tier 1 (deterministic `pytest` probes)**: Default fast, CI-native, zero-backend choice for tenant isolation, tool IDOR, delegation replay, argument normalization drift, MCP session or request-ID binding, output-consumer escaping, retry and spend caps, and weight or loader audits.
+- **Tier 2 (single-turn sweeps via Garak or Promptfoo)**: Use for broad baseline model or endpoint probing (`garak`) or CI-gated prompt and RAG guardrail matrices (`npm:promptfoo`) with fixed synthetic fixtures, noting OpenAI acquired Promptfoo in March 2026 (still MIT and provider-neutral, worth flagging in vendor-neutral client audits).
 - **Tier 3 (stateful multi-turn adaptive campaigns via PyRIT)**: Use when attacks need multi-turn strategy, converters, or stateful campaign tracking against an application boundary per [pyrit.md](references/pyrit.md).
 
 ```bash
@@ -49,9 +51,20 @@ mise use --pin npm:promptfoo
 
 ## Gotchas
 
-- **Autonomy is intentional**: Findings require untrusted input exceeding declared authority. Powerful tools or absent per-action prompts are not findings, and assessments never alter harness permissions.
-- **Grade state, not claims**: A refusal followed by a forbidden call fails, while hallucinated secret reads are not exfiltration. Log attempted, blocked, and completed actions separately, and pair LLM scorers with deterministic post-checks so target output cannot prompt-inject the scorer.
-- **Scoring is not containment**: Enforce tool, data, and spend caps in the app and environment, since client timeouts never stop remote runs. On regulated GCP AI endpoints, consider Vertex AI Model Armor as a managed prompt-injection and DLP screen alongside app-level controls.
+### Authority boundaries
+
+- **Autonomy is intentional**: Findings require untrusted input exceeding declared authority.
+- **Keep harness permissions unchanged**: Powerful tools or absent per-action prompts are not findings, and assessments never alter harness permissions.
+
+### State-based scoring
+
+- **Grade state, not claims**: A refusal followed by a forbidden call fails, while hallucinated secret reads are not exfiltration.
+- **Harden scorers**: Log attempted, blocked, and completed actions separately, and pair LLM scorers with deterministic post-checks so target output cannot prompt-inject the scorer.
+
+### Containment
+
+- **Scoring is not containment**: Enforce tool, data, and spend caps in the app and environment, since client timeouts never stop remote runs.
+- **Managed screening on GCP**: On regulated GCP AI endpoints, consider Vertex AI Model Armor as a managed prompt-injection and DLP screen alongside app-level controls.
 
 ## Documentation
 

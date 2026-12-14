@@ -5,7 +5,9 @@ description: "Draft commercial proposals, ROI memos, SOWs, RFP pricing, roadmaps
 
 # Proposals, SOWs & Effort Sizing
 
-Deliver executive-ready proposals, SOWs, RFP pricing tables, steering memos, roadmaps, and effort estimates without optimism bias, missing overhead, or arithmetic drift. Own commercial framing, WBS sizing, and pricing reconciliation here, delegating wireframes to [draft](../draft/SKILL.md), prose craft to [humanize](../humanize/SKILL.md), technical design to [adr-rfc](../docs/references/adr-rfc.md), channel plumbing to [write](../write/SKILL.md), and cloud or AI infra TCO to [finops](../finops/SKILL.md).
+Deliver executive-ready proposals, SOWs, RFP pricing tables, steering memos, roadmaps, and effort estimates without optimism bias, missing overhead, or arithmetic drift.
+
+Own commercial framing, WBS sizing, and pricing reconciliation here, delegating wireframes to [draft](../draft/SKILL.md), prose craft to [humanize](../humanize/SKILL.md), technical design to [adr-rfc](../docs/references/adr-rfc.md), channel plumbing to [write](../write/SKILL.md), and cloud or AI infra TCO to [finops](../finops/SKILL.md).
 
 ## Workflow
 
@@ -22,7 +24,8 @@ Deliver executive-ready proposals, SOWs, RFP pricing tables, steering memos, roa
 
 ### 3. Build WBS and right-skewed `P10`/`P50`/`P90` model (formal tier)
 
-- Keep leaf packages `<= 10` ideal person-days and budget `>= 20%` of SOW delivery for non-coding overhead (access, discovery, CI/IaC, security, privacy, tests, handover, UAT, rollback). Size eval curation, retrieval or guardrail loops, and data cleaning explicitly on AI or legacy migrations.
+- Keep leaf packages `<= 10` ideal person-days and budget `>= 20%` of SOW delivery for non-coding overhead (access, discovery, CI/IaC, security, privacy, tests, handover, UAT, rollback).
+- Size eval curation, retrieval or guardrail loops, and data cleaning explicitly on AI or legacy migrations.
 - Use right-skewed ranges (`0 < P10 < P50 < P90`, `(P90 - P50) >= (P50 - P10)`) matched to tier (`>= P80` for fixed-price, or `P50`-`P70` plus contingency for T&M).
 - Cap utilization at `<= 75%`-`80%`, compute FTEs net of PTO and holidays (`working_days_per_year`), and put external waits (access, InfoSec, legal, procurement) on the critical path.
 
@@ -46,9 +49,15 @@ python3 -I ~/.agents/skills/proposal/scripts/check_estimate.py estimate.json --j
 
 ## Gotchas & Boundaries
 
-- **Commercial approval and customer isolation**: Never send, publish, or commit pricing, SOW terms, or timelines externally without explicit user approval. Keep client names, rates, and figures strictly inside the customer's repo or approved workspace (synthetic fixtures only in reusable templates).
-- **Fixed-price R&D trap**: Never commit fixed-price on unverified data, legacy schema archaeology, or uncurated AI evals. Gate delivery with a time-boxed discovery or pilot phase.
-- **Headcount division fallacy**: Dividing person-days by headcount ignores review slack, serialization, PTO, and client approvals. Derive calendar weeks from the critical path.
+### Approval and isolation
+
+- **Commercial approval**: Never send, publish, or commit pricing, SOW terms, or timelines externally without explicit user approval.
+- **Customer isolation**: Keep client names, rates, and figures strictly inside the customer's repo or approved workspace, using synthetic fixtures only in reusable templates.
+
+### Sizing traps
+
+- **Fixed-price R&D trap**: Gate unverified data, legacy schema archaeology, or uncurated AI evals with a time-boxed discovery or pilot phase instead of committing fixed-price.
+- **Headcount division fallacy**: Derive calendar weeks from the critical path because dividing person-days by headcount ignores review slack, serialization, PTO, and client approvals.
 
 ## Documentation
 

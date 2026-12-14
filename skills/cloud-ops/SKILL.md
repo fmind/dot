@@ -9,9 +9,14 @@ Operate non-GCP cloud, data, observability, and SaaS CLIs safely with explicit a
 
 ## Routing and install scope
 
+### Tool installation
+
 - **Global tools in `fmind/dot`**: `acli`, `databricks`/`genie`, and `hf` install globally.
 - **Project-pinned tools**: Pin `aws`, `npm:cf` (bare `cf` installs Cloud Foundry), and `pup` per project (`mise use --pin ...`) or host.
-- **Adjacent connectors**: Use [gcloud](../gcloud/SKILL.md) for GCP, [gws](../gws/SKILL.md) for Google Workspace, and [github](../github/SKILL.md) for GitHub.
+
+### Adjacent connectors
+
+- **Other providers**: Use [gcloud](../gcloud/SKILL.md) for GCP, [gws](../gws/SKILL.md) for Google Workspace, and [github](../github/SKILL.md) for GitHub.
 
 ## Task guides
 

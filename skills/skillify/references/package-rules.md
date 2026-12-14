@@ -23,8 +23,8 @@ Keep discovery compact and load procedures on demand. `check:skills` checks sche
 
 ## Structure, budgets, and authoring
 
-- **Single root `SKILL.md`**: never nest `SKILL.md`, and keep dormant skills outside discovery roots. Keep frontmatter strictly to `name` and `description` (plus `compatibility` only when runtime requirements need it; Git owns dates, author, source, and repo `LICENSE` owns licensing).
-- **No frontmatter permissions**: `agy` honors `disable-model-invocation: true` to hide skills from prompt discovery, but frontmatter is never a security boundary (never rely on `allowed-tools` or `disable-model-invocation` for permissions).
+- **Single root `SKILL.md`**: Never nest `SKILL.md`, keep dormant skills outside discovery roots, and limit frontmatter strictly to `name` and `description` (Git owns dates, author, and source, and repo `LICENSE` owns licensing).
+- **No frontmatter permissions**: Never add `allowed-tools`, `compatibility`, or `disable-model-invocation` to first-party skills, since frontmatter is not a security boundary and `check:skills` rejects extra fields.
 - **Token budgets**:
   - Target `~200-500` tokens for collection routers excluding the generated guide index (`< 1,000` total), `< 1,200` for procedures, and strictly `< 1,500` for every non-template Markdown file ([evaluation](evaluation.md)).
   - `check:skills` hard-enforces discovery ceilings (`< 5,000` per scope for `AGENTS.md` + skill discovery, `< 2,000` for `supagents`; see [context budgets](../../dot-cli/references/context.md)).
@@ -32,8 +32,8 @@ Keep discovery compact and load procedures on demand. `check:skills` checks sche
   - Keep only non-obvious flags, version quirks, security bounds, validation scripts, and Fmind defaults; drop stdlib trivia and vendor dumps ([vendor-skills](../../agent-harnesses/references/vendor-skills.md)).
   - Push deep checklists into `references/`, group `> 8` related repo skills under one collection, and keep YAGNI strictly to unrequested features without weakening verification.
 - **Plain readability**:
-  - Split multi-action workflows into `### 1. Step` headings with 2 to 4 short, single-level plain-English bullets (one idea per line, zero semicolons or nested parentheses).
-  - For collection routers with no linear procedure, use short single-level routing bullets instead of artificial numbered steps.
+  - Group body sections into `###` subsections (such as `### 1. Step` for linear workflows or topical `###` groups for principles, routing, and gotchas) with 2 to 5 bullets each.
+  - Keep every paragraph and every bullet to 1 short sentence with one idea per line and zero semicolons or nested parentheses.
   - Isolate runnable commands into fenced code blocks below each step (or a 2-column table for lookup mappings), label optional or recovery commands with a short `#` comment, and reserve backticks for literal commands, flags, or exact paths rather than ordinary concepts.
   - List documentation links as separate bullets rather than `·`-packed one-liners, and link canonical source files instead of copying live config inventories.
 

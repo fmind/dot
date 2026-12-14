@@ -5,7 +5,9 @@ description: "Generate numbered logo, cover, or illustration variants with light
 
 # Visual Variants
 
-Use variant rounds when the visual direction is open or the user rejects a draft. [diagrams-as-code](../../SKILL.md) owns the brand that every variant applies.
+Use variant rounds when the visual direction is open or the user rejects a draft.
+
+[diagrams-as-code](../../SKILL.md) owns the brand that every variant applies.
 
 ## Workflow
 

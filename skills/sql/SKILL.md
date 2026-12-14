@@ -5,7 +5,9 @@ description: "Query/export CSV, Parquet, JSON, SQLite, and PostgreSQL via DuckDB
 
 # SQL, DuckDB, SQLite & PostgreSQL
 
-Use DuckDB for local analytics across CSV, Parquet, JSON, and attached SQLite files. Keep SQLite for embedded application state, and use [postgres](references/postgres.md) for live PostgreSQL and pgvector inspection via `psql`.
+Use DuckDB for local analytics across CSV, Parquet, JSON, and attached SQLite files.
+
+Keep SQLite for embedded application state, and use [postgres](references/postgres.md) for live PostgreSQL and pgvector inspection via `psql`.
 
 ## Workflow
 

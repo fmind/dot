@@ -5,7 +5,9 @@ description: "Build standalone PEP 723 single-file Python scripts run via uv run
 
 # PEP 723 Standalone Python Scripts
 
-Build single-file CLIs with inline `# /// script` metadata executed via `uv run --script`. Declare only needed proven packages in `dependencies` (empty `[]` gives instant startup), promote to [foundation](../foundation/GUIDE.md) past ~200 lines or a second module, and keep agent scratch scripts in `.agents/tmp/`.
+Build single-file CLIs with inline `# /// script` metadata executed via `uv run --script`.
+
+Declare only needed proven packages in `dependencies` (empty `[]` gives instant startup), promote to [foundation](../foundation/GUIDE.md) past ~200 lines or a second module, and keep agent scratch scripts in `.agents/tmp/`.
 
 ## Workflow
 
@@ -51,8 +53,13 @@ ty check --python "$(uv python find --script script.py)" script.py
 
 ## Gotchas
 
+### Python syntax and repo layout
+
 - **Python `3.15` lazy imports and Ruff**: Use PEP 810 `lazy import pkg` only for heavy dependencies or cold branches (`ruff check --target-version py315 script.py`, since Ruff ignores PEP 723 `# requires-python`), or `__lazy_modules__ = ["pkg"]` when supporting `3.14` and `3.15`.
 - **Multi-script repos**: Mirror the script dependency union in `[dependency-groups]` (`scripts = [...]` plus `dev = [..., { include-group = "scripts" }]`), and add `[tool.uv] package = false` for scripts-only repos so ty and pytest resolve imports from one locked environment.
+
+### CLI invocation and isolation
+
 - **`uv run` script flags**: `-s`, `--script`, and `--gui-script` are boolean flags (not `--script=<path>`), so options before the script path still parse as `uv` flags unless ended with `--`.
 - **Untrusted-cwd isolation**: In hooks or untrusted directories, `uv run --script` still reads `cwd/uv.toml` unless isolated with `--no-config` or an explicit trusted `--config-file`, and avoid `--active` (which inherits `VIRTUAL_ENV` even under `--no-config`).
 

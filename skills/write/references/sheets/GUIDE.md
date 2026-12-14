@@ -5,7 +5,9 @@ description: "Create or update Google Sheets (and optional .xlsx export) via gws
 
 # Write Google Sheets
 
-Create and update Google Sheets via [gws](../../../gws/SKILL.md) (`gws sheets`) and [`drive_upload.py`](../../../gws/scripts/drive_upload.py). Follow [humanize](../../../humanize/SKILL.md), [sheets examples](../../../humanize/references/examples/sheets.md), and customer brand or `~/.agents/DESIGN.md` for workbook hierarchy and visual cues, and see [recipes.md](references/recipes.md) for schema-verified `batchUpdate` payloads and readback checks.
+Create and update Google Sheets via [gws](../../../gws/SKILL.md) (`gws sheets`) and [`drive_upload.py`](../../../gws/scripts/drive_upload.py).
+
+Follow [humanize](../../../humanize/SKILL.md), [sheets examples](../../../humanize/references/examples/sheets.md), and customer brand or `~/.agents/DESIGN.md` for workbook hierarchy and visual cues, and see [recipes.md](references/recipes.md) for schema-verified `batchUpdate` payloads and readback checks.
 
 ## Authoring Paths
 
@@ -51,8 +53,13 @@ umask 077 && SCRATCH="$(mktemp -d)"
 
 ## Gotchas
 
+### Formula safety and locale
+
 - **Formula injection**: Never pass external or untrusted text with `valueInputOption: USER_ENTERED`.
 - **Locale-dependent formulas**: `USER_ENTERED` parses separators per `locale` (`en_US` uses `,` and `.`), so set `properties.locale` on create.
+
+### Tables and idempotent writes
+
 - **Native Table vs basic filter**: `addTable` includes built-in filtering and sorting, so do not combine `setBasicFilter` on the same range, and keep `fontSize` as an integer.
 - **No blind `append` retries**: `values.append` is non-idempotent, so write explicit A1 ranges via `values.batchUpdate`.
 

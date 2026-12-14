@@ -5,7 +5,9 @@ description: "Choose, write, and declare a repository LICENSE (MIT, CC-BY-4.0, o
 
 # Project License
 
-Select, write, and declare a repository's `LICENSE` from its namespace, visibility, and content. [repository](../repository/GUIDE.md) owns GitHub settings, and [bootstrap](../bootstrap.md) calls this guide during scaffolding.
+Select, write, and declare a repository's `LICENSE` from its namespace, visibility, and content.
+
+[repository](../repository/GUIDE.md) owns GitHub settings, and [bootstrap](../bootstrap.md) calls this guide during scaffolding.
 
 ## Workflow
 

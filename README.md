@@ -1,6 +1,10 @@
 # Dot
 
-Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS. [Chezmoi](https://www.chezmoi.io/) manages files, and [mise](https://mise.jdx.dev/) manages tools and tasks. Read, borrow, or fork to build your own workstation.
+Dotfiles for **AI-driven, CLI-first development** on Linux and macOS.
+
+[Chezmoi](https://www.chezmoi.io/) manages files, and [mise](https://mise.jdx.dev/) manages tools and tasks.
+
+Read, borrow, or fork to build your own workstation.
 
 [![CI](https://github.com/fmind/dot/actions/workflows/ci.yml/badge.svg)](https://github.com/fmind/dot/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/fmind/dot)](https://github.com/fmind/dot/releases/latest) [![License](https://img.shields.io/github/license/fmind/dot)](LICENSE)
 
@@ -193,7 +197,7 @@ Fork and replace personal defaults:
 1. **Identity:** prompts in [`.chezmoi.toml.tmpl`](.chezmoi.toml.tmpl), clone URL in [`install.sh`](install.sh), and [`allowed_signers`](dot_config/git/allowed_signers) before [commit signing](#commit-signing). Put local Git overrides in unmanaged `~/.config/git/config.local`.
 1. **Secrets:** keep secrets outside the repository. Sign in via native OAuth/ADC and keep local keys in `0600` `~/.config/dot/secrets/` ([Secret Management](#secret-management)).
 1. **Persona:** edit [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md).
-1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BF_BRAIN` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) if you use `bf` (`env.fish.tmpl` mirrors `[env]` automatically). Matching Git repositories are trusted in Antigravity, Copilot, and Pi (see [the trust warning](#installation)). Manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
+1. **Workspaces & trust:** update `pull.directories`, `trust.github_owners`, and `trust.agy_projects` in `~/.config/dot.yaml`, `includeIf` paths in [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl), and `BF_BRAIN` in [`dot_config/mise/config.toml`](dot_config/mise/config.toml) if you use `bf`. Matching Git repositories are trusted in Antigravity, Copilot, and Pi (see [the trust warning](#installation)). Manage mise trust via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
 1. **Theme & design:** point [`.chezmoiexternal.toml.tmpl`](.chezmoiexternal.toml.tmpl) at your own theme repo instead of [fmind/theme](https://github.com/fmind/theme), which provides app themes, `~/.agents/DESIGN.md`, and `~/.agents/themes/`. `mise run upgrade` advances this pin.
 
 ## Uninstall / rollback

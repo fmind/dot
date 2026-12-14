@@ -5,7 +5,9 @@ description: "Copy output, draft, snippet, or handoff prompt to clipboard (/clip
 
 # Clipboard
 
-`/clipboard` copies the latest requested deliverable verbatim to the system clipboard. Optional arguments select a specific output or format.
+`/clipboard` copies the latest requested deliverable verbatim to the system clipboard.
+
+Optional arguments select a specific output or format.
 
 ## Workflow
 

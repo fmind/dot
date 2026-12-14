@@ -5,7 +5,9 @@ description: "Model cloud/AI TCO and token unit economics, set billing budgets/q
 
 # Cloud & AI FinOps
 
-Model, bound, and verify non-human technical spend across compute, warehouses, storage, egress, observability, CI/CD, and AI inference. Delegate human effort and SOW pricing to [proposal](../proposal/SKILL.md).
+Model, bound, and verify non-human technical spend across compute, warehouses, storage, egress, observability, CI/CD, and AI inference.
+
+Delegate human effort and SOW pricing to [proposal](../proposal/SKILL.md).
 
 ## Workflow
 

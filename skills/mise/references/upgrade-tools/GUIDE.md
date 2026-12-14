@@ -5,7 +5,9 @@ description: "Upgrade one repo's mise tools, uv deps, Actions, images."
 
 # Upgrade Tools
 
-Upgrade a single repository's tools and dependencies to latest stable releases in dependency order, gating each layer. [playbook](playbook.md) owns commands, and [mise](../../SKILL.md) owns pin rules.
+Upgrade a single repository's tools and dependencies to latest stable releases in dependency order, gating each layer.
+
+[playbook](playbook.md) owns commands, and [mise](../../SKILL.md) owns pin rules.
 
 ## Workflow
 
@@ -25,7 +27,8 @@ mise run check && mise run test
 
 ### 3. Upgrade in layer order
 
-- **mise tools**: Run `mise run upgrade` (or `mise run lock:tool TOOL...`) in `fmind/dot`, and use exact stable pins per [tool-versions.md](../tool-versions.md) elsewhere. On `mise 2026.12.3+`, check project tool CVEs with `mise audit --no-global` (`--format sarif` for code scanning), patch vulnerable pins via `mise upgrade --vulnerable`, and re-lock with `mise lock`.
+- **mise tools**: Run `mise run upgrade` (or `mise run lock:tool TOOL...`) in `fmind/dot`, and use exact stable pins per [tool-versions.md](../tool-versions.md) elsewhere.
+- **mise vulnerability audits**: On `mise 2026.12.3+`, check project tool CVEs with `mise audit --no-global` (`--format sarif` for code scanning), patch vulnerable pins via `mise upgrade --vulnerable`, and re-lock with `mise lock`.
 - **Python**: Bump `pyproject.toml` and `uv.lock` per [playbook.md](playbook.md).
 - **Infra, images, CI, and formatters**: Upgrade OpenTofu providers, OCI base and fixture digests, GitHub Actions SHAs, and dprint plugins.
 - Stop to diagnose on any failure, and restore prior pins if an upgrade cannot be qualified.
@@ -56,10 +59,15 @@ jactionlint --online=strict --strict-exit
 
 ## Gotchas
 
+### Pins and lockfiles
+
 - **Stable releases only**: Skip RCs, betas, and pre-releases, and keep `pyproject.toml` ranges distinct from exact `mise.toml` pins.
 - **Keep lockfiles authoritative**: Commit `mise.lock`, `uv.lock`, and `.terraform.lock.hcl`, pin Actions by 40-hex SHA, and pin images by `@sha256:` digest.
-- **Isolate breaking majors**: `uv lock --upgrade` can cross majors within open constraints, so review lock diffs and split breaking migrations.
 - **Document held pins**: Keep inline comments explaining every below-latest hold (ABI limits, broken upstream assets) and re-verify on each pass.
+
+### Breaking changes and successors
+
+- **Isolate breaking majors**: `uv lock --upgrade` can cross majors within open constraints, so review lock diffs and split breaking migrations.
 - **Check release notes and in-place successors**: Watch for behavior shifts (such as `betterleaks` 1.10 ignoring `.betterleaks.toml` without `--config` or `--unsafe-auto-load-config` per [betterleaks](../../../code-security/references/betterleaks.md)) and unarchived handoffs missed by `isArchived` and `mise registry` (`actionlint` -> `jactionlint`, `gitleaks` -> `betterleaks`).
 
 ## Documentation

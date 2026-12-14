@@ -5,7 +5,11 @@ description: "Build typed Python HTTPX2 clients with bounded pagination and stdl
 
 # API Client
 
-Prefer an existing CLI or maintained SDK when it fits. [xh](../../../full-review/references/http-probing.md) owns ad-hoc probes, and provider skills own their clients. Use stdlib `urllib.request` only for 1 to 2 synchronous calls in zero-dep scripts (following [bounded `HTTPResponse.read` checks](../language.md#exceptions-subprocesses--filesystem-io)).
+Prefer an existing CLI or maintained SDK when it fits.
+
+[xh](../../../full-review/references/http-probing.md) owns ad-hoc probes, and provider skills own their clients.
+
+Use stdlib `urllib.request` only for 1 to 2 synchronous calls in zero-dep scripts (following [bounded `HTTPResponse.read` checks](../language.md#exceptions-subprocesses--filesystem-io)).
 
 ## Workflow
 
@@ -33,12 +37,22 @@ uv tree --invert --package httpx
 
 ## Gotchas
 
-- **`httpx2` vs `httpx`**: `encode/httpx` is in minimal maintenance (`0.29.0` was a single minor addition after 2 years), while `httpx2` is actively maintained and adopted by OpenAI, Anthropic, MCP, FastAPI/Starlette, NiceGUI `4+`, and `google-genai` 3.x. Legacy `httpx` remains in `litestar`, `google-adk`, `respx`, and `pytest-httpx`. Never call `httpx2.alias_httpx()` in libraries (apps may call it only before any `httpx` import).
+### Client stack and TLS
+
+- **`httpx2` vs `httpx`**: `encode/httpx` is in minimal maintenance (`0.29.0` was a single minor addition after 2 years), while `httpx2` is actively maintained and adopted by OpenAI, Anthropic, MCP, FastAPI/Starlette, NiceGUI `4+`, and `google-genai` 3.x (legacy `httpx` remains in `litestar`, `google-adk`, `respx`, and `pytest-httpx`).
+- **Avoid `alias_httpx()` in libraries**: Never call `httpx2.alias_httpx()` in libraries, and in apps call it only before any `httpx` import.
 - **OS trust store in `httpx2`**: `httpx2` uses `truststore` instead of `certifi`, so install CAs in host or image stores (including distroless and scratch images) or set `SSL_CERT_FILE`, and never disable TLS verification.
-- **Transport retries and streams**: `HTTPTransport(retries=N)` covers connect failures (`ConnectError`, `ConnectTimeout`) only, never HTTP status codes. Enforce byte caps while streaming chunks (`httpx2` `client.sse()` defaults `max_event_size` to `1 MiB` and iterates via `for ev in event_source:`).
-- **Secrets in URLs**: `httpx` and `httpx2` log full URLs (with query strings) at `INFO`, so raise loggers to `WARNING`, pass credentials in headers, and validate base URLs at config load.
+
+### Retries, streams, and errors
+
+- **Transport retries**: `HTTPTransport(retries=N)` covers connect failures (`ConnectError`, `ConnectTimeout`) only, never HTTP status codes.
+- **Bounded streams**: Enforce byte caps while streaming chunks (`httpx2` `client.sse()` defaults `max_event_size` to `1 MiB` and iterates via `for ev in event_source:`).
 - **Existing `stamina` repos (`26.2+`)**: Never pass secrets as args to `@stamina.retry` callables (logs call args at `WARNING`), type predicates as `exc: BaseException` for strict ty, and use `stamina.retry_context(...)` for dynamic limits or shared multi-page deadlines.
 - **Never mask errors as `[]`**: Empty results mean zero records, never swallowed `403`s, truncated pages, or parse errors.
+
+### Security and egress
+
+- **Secrets in URLs**: `httpx` and `httpx2` log full URLs (with query strings) at `INFO`, so raise loggers to `WARNING`, pass credentials in headers, and validate base URLs at config load.
 - **Untrusted or webhook URLs**: String parsing alone falls to DNS rebinding and redirects, so enforce connect-time IP checks and manual redirect validation per [ssrf-egress](../../../code-security/references/code-review/references/ssrf-egress.md).
 
 ## Documentation

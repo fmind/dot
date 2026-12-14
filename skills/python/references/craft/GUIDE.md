@@ -5,17 +5,32 @@ description: "Apply maintainable Python 3.15+ craft, disciplined privacy, token-
 
 # Python Craft & Library Standards
 
-Write maintainable, 80-20 fast, strictly typed (`ruff` + `ty`) Python that humans and agents navigate easily. Default new apps, CLIs, services, and scripts to Python `3.15+` (`3.14+` only for public PyPI libraries needing `n - 1` consumers), preferring stdlib first and proven packages clearing the floor below.
+Write maintainable, 80-20 fast, strictly typed (`ruff` + `ty`) Python that humans and agents navigate easily.
+
+Default new apps, CLIs, services, and scripts to Python `3.15+` (`3.14+` only for public PyPI libraries needing `n - 1` consumers), preferring stdlib first and proven packages clearing the floor below.
 
 ## Core Principles
 
-- **Maintainability & discoverability**: Group flat domain modules (`models.py`, `signing.py`, `store.py`, `cli.py`) mirrored 1:1 in `tests/test_<module>.py`. Declare explicit `__all__` in `__init__.py` and public modules, require keyword-only booleans, and skip speculative `services/`/`repositories/`/`interfaces/` layers or hidden DI containers (`dishka`).
-- **Match ceremony to blast radius**: Keep `< 150` LOC scripts flat with zero custom frameworks or XDG boilerplate unless asked. Keep modules cohesive (`~500` LOC, Ruff `C901 <= 10`, small branch/argument counts), reserving `Protocol` seams, middleware, and RFC 9457 for public or untrusted boundaries.
+### Structure and boundaries
+
+- **Flat domain modules**: Group domain modules (`models.py`, `signing.py`, `store.py`, `cli.py`) mirrored 1:1 in `tests/test_<module>.py`, declare explicit `__all__` in `__init__.py` and public modules, require keyword-only booleans, and skip speculative `services/`/`repositories/`/`interfaces/` layers or hidden DI containers (`dishka`).
+- **Small scripts**: Keep `< 150` LOC scripts flat with zero custom frameworks or XDG boilerplate unless asked.
+- **Cohesive modules**: Keep modules cohesive (`~500` LOC, Ruff `C901 <= 10`, small branch/argument counts), reserving `Protocol` seams, middleware, and RFC 9457 for public or untrusted boundaries.
 - **Functional core, imperative shell**: Put pure logic on `@dataclass(slots=True, frozen=True)` values and built-in `frozendict`, pushing HTTP, SQL, env, filesystem, and clocks (`Callable[[], datetime]`, `time.monotonic`) to thin boundaries behind narrow consumer-side `Protocol` interfaces only when earned.
-- **Disciplined `_` usage**: Leave cohesive domain helpers un-prefixed so they read naturally and avoid unnecessary private coupling. Reserve `_` strictly for private class state (`self._conn`, `self._lock`) and tiny non-domain plumbing (`_write_tx`, `_row_to_record`); never export plumbing into `__all__` just to test it.
-- **Token-efficient docs & comments**: Put a crisp one-line Google-style docstring on every module, class, method, and function. Omit `Args:`/`Returns:` when obvious; add multi-line notes only for non-obvious contracts, units, or edge cases. Comment only _why_, and write direct `raise ValueError("...")` instead of ceremonial `msg = ...`.
-- **80-20 speed**: Use `slots=True`, `frozendict`, `frozenset`/dict indexing, `deque`, SQLite WAL + partial indexes, and `asyncio` strictly for concurrent I/O. Use PEP 810 `lazy import` only on heavy deps or cold CLI subcommands, never ~1 ms stdlib imports or eagerly called `__init__` deps.
-- **Two-boundary error logging**: Redact external surfaces (HTTP `500` RFC 9457 with `instance` and `trace_id`, or safe CLI hints with zero tracebacks or secrets). In private stdout JSON logs (`structlog`), emit `error_type`, `trace_id`/`span_id`, safe fields, and locals-free frames (`dir/file.py:line:func`, never `show_locals=True` or raw exception text).
+
+### Naming, docs, and comments
+
+- **Cohesive helpers**: Leave domain helpers un-prefixed so they read naturally and avoid unnecessary private coupling.
+- **Disciplined `_` usage**: Reserve `_` strictly for private class state (`self._conn`, `self._lock`) and tiny non-domain plumbing (`_write_tx`, `_row_to_record`), and never export plumbing into `__all__` just to test it.
+- **Token-efficient docstrings**: Put a crisp one-line Google-style docstring on every module, class, method, and function, omitting obvious `Args:`/`Returns:` and adding multi-line notes only for non-obvious contracts, units, or edge cases.
+- **Comments and exceptions**: Comment only _why_, and write direct `raise ValueError("...")` instead of ceremonial `msg = ...`.
+
+### Performance and error logging
+
+- **80-20 speed**: Use `slots=True`, `frozendict`, `frozenset`/dict indexing, `deque`, SQLite WAL + partial indexes, and `asyncio` strictly for concurrent I/O.
+- **Selective lazy imports**: Use PEP 810 `lazy import` only on heavy deps or cold CLI subcommands, never ~1 ms stdlib imports or eagerly called `__init__` deps.
+- **Redacted external errors**: Redact external surfaces with HTTP `500` RFC 9457 (`instance` and `trace_id`) or safe CLI hints with zero tracebacks or secrets.
+- **Structured private logs**: In private stdout JSON logs (`structlog`), emit `error_type`, `trace_id`/`span_id`, safe fields, and locals-free frames (`dir/file.py:line:func`, never `show_locals=True` or raw exception text).
 
 ## Library Adoption Floor
 

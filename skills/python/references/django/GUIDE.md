@@ -5,7 +5,9 @@ description: "Build Django applications with ORM, admin, authentication, Granian
 
 # Django
 
-Choose Django when integrated ORM, migrations, forms, templates, auth, and admin shrink the total system. Otherwise, [foundation](../foundation/GUIDE.md) owns general packages, [argparse](../argparse/GUIDE.md) owns CLIs, and [FastAPI](../fastapi/GUIDE.md) owns async API services.
+Choose Django when integrated ORM, migrations, forms, templates, auth, and admin shrink the total system.
+
+Otherwise, [foundation](../foundation/GUIDE.md) owns general packages, [argparse](../argparse/GUIDE.md) owns CLIs, and [FastAPI](../fastapi/GUIDE.md) owns async API services.
 
 ## Workflow
 
@@ -46,8 +48,14 @@ mise run check && mise run test
 
 ## Gotchas
 
+### ORM and typing
+
 - **Async transactions**: ORM transactions remain sync-only, so wrap transactional work in `sync_to_async()`, disable `CONN_MAX_AGE` under ASGI in favor of DB backend pooling, and never set `DJANGO_ALLOW_ASYNC_UNSAFE`.
-- **`django-stubs>=6.1.3` plus `ty>=1.1.0`**: `ty 1.1+` built-in Django inference requires `django-stubs>=6.1.3` (not `django-types`). Declare reverse relations under `if TYPE_CHECKING:` (`RelatedManager[Comment]`), and call `Model.objects.all().fetch_mode(...)` since `fetch_mode` stays QuerySet-only in `6.1.3`.
+- **`django-stubs>=6.1.3` plus `ty>=1.1.0`**: `ty 1.1+` built-in Django inference requires `django-stubs>=6.1.3` (not `django-types`).
+- **Stub typing quirks**: Declare reverse relations under `if TYPE_CHECKING:` (`RelatedManager[Comment]`), and call `Model.objects.all().fetch_mode(...)` since `fetch_mode` stays QuerySet-only in `6.1.3`.
+
+### Locales and webhooks
+
 - **Translations**: Validate `.po` catalogs with `polib` (`check:locales`) before compiling `.mo` files into container images.
 - **Stripe webhooks**: Test locally via pinned `stripe listen --forward-to` and verify signatures against raw `request.body` with idempotency keys.
 

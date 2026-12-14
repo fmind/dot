@@ -5,7 +5,9 @@ description: "GitHub via gh (issues, PRs, repos, Actions), repo bootstrap, LICEN
 
 # GitHub & Actions
 
-Use `gh` for authenticated GitHub reads and writes, repository bootstrap, licenses, pinned GitHub Actions CI/CD, Dependabot, and jactionlint. [git-delivery](../git-delivery/SKILL.md) owns commits, branches, pushes, hooks, and releases.
+Use `gh` for authenticated GitHub reads and writes, repository bootstrap, licenses, pinned GitHub Actions CI/CD, Dependabot, and jactionlint.
+
+[git-delivery](../git-delivery/SKILL.md) owns commits, branches, pushes, hooks, and releases.
 
 ## Workflow (`gh` CLI)
 

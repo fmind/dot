@@ -52,13 +52,24 @@ docker buildx build --platform linux/amd64 --push --tag "$IMAGE_REPOSITORY:$TAG"
 
 ## Gotchas
 
+### Images and builds
+
 - **Use `uv sync --locked`, not `--frozen`**: `--locked` catches stale `uv.lock`, while `--frozen` ignores `pyproject.toml` drift.
-- **Distroless default**: [Dockerfile](templates/Dockerfile) pairs `debian:trixie-slim` and `uv python install` with `gcr.io/distroless/cc-debian13:nonroot` (UID `65532:65532`, zero shell or apt, using `cc-debian13` over `base-debian13` for `libgcc_s.so.1`) and strips `/python/*/lib/python*/{site-packages,ensurepip}` plus `include` and `share` to drop vendored `setuptools` CVEs and ~18 MiB.
-- **Base image alternatives**: Opt into digest-pinned `cgr.dev/chainguard/glibc-dynamic:latest` for zero-CVE Wolfi (~140 MiB, floating free-tier tag), `python:3.15-alpine` for smallest pure-ASGI images (musl caveats on ML/gRPC wheels), or `python:3.15-slim-trixie` when a shell is required (`ca-certificates` is preinstalled).
-- **Scope image scans to `--scanners vuln,secret`**: `trivy.yaml` enables `license` scanning at `HIGH`/`CRITICAL`, which flags base OS GPL/LGPL libraries (`glibc`, `libgcc`) on every Linux image. Keep `--skip-dirs ''` so `/app/.venv` is scanned, and audit installed Python package licenses separately against the CycloneDX SBOM or a reviewed `.trivyignore.yaml` OS-license allowlist (`uv.lock` carries no license metadata and `trivy.yaml` skips `**/.venv`).
+- **Distroless default**: [Dockerfile](templates/Dockerfile) pairs `debian:trixie-slim` and `uv python install` with `gcr.io/distroless/cc-debian13:nonroot` (UID `65532:65532`, zero shell or apt, `cc-debian13` over `base-debian13` for `libgcc_s.so.1`) and strips `/python/*/lib/python*/{site-packages,ensurepip}`, `include`, and `share` to drop vendored `setuptools` CVEs and ~18 MiB.
+- **Base image alternatives**: Opt into digest-pinned `cgr.dev/chainguard/glibc-dynamic:latest` for zero-CVE Wolfi (~140 MiB, floating free-tier tag), `python:3.15-alpine` for smallest pure-ASGI images (musl caveats on ML/gRPC wheels), or `python:3.15-slim-trixie` when a shell is required (`ca-certificates` preinstalled).
 - **Copy unbundled trees**: `[tool.uv] package = false` ([Django bootstrap](../../../python/references/django/references/bootstrap.md)) or root `templates/`/`static/` must copy root-owned app sources into the runtime stage.
-- **Compose `healthcheck:` vs platform probes**: Use Compose `healthcheck:` for local deps and Cloud Run or Kubernetes `readinessProbe`/`livenessProbe` in production. For standalone Docker on distroless, use exec-form Python (`HEALTHCHECK CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]`).
-- **Exclude secrets and lint Dockerfiles**: [.dockerignore](templates/.dockerignore) drops `.venv`, caches, DBs, `.git`, `.env*`, and `gha-creds-*.json`. Bump tags and digests together via [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md), reuse shared Buildx cache, and optionally pin `hadolint` (`mise use --pin hadolint`) alongside `docker buildx build --check` and Trivy.
+
+### Scanning and hygiene
+
+- **Scope image scans to `--scanners vuln,secret`**: `trivy.yaml` enables `license` scanning at `HIGH`/`CRITICAL`, which flags base OS GPL/LGPL libraries (`glibc`, `libgcc`) on every Linux image.
+- **Scan `/app/.venv` and audit licenses separately**: Keep `--skip-dirs ''` so `/app/.venv` is scanned, and audit installed Python package licenses against the CycloneDX SBOM or a reviewed `.trivyignore.yaml` OS-license allowlist (`uv.lock` has no license metadata and `trivy.yaml` skips `**/.venv`).
+- **Exclude secrets**: [.dockerignore](templates/.dockerignore) drops `.venv`, caches, DBs, `.git`, `.env*`, and `gha-creds-*.json`.
+- **Lint and update Dockerfiles**: Bump tags and digests together via [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md), reuse shared Buildx cache, and optionally pin `hadolint` (`mise use --pin hadolint`) alongside `docker buildx build --check` and Trivy.
+
+### Healthchecks
+
+- **Compose vs platform probes**: Use Compose `healthcheck:` for local deps and Cloud Run or Kubernetes `readinessProbe`/`livenessProbe` in production.
+- **Standalone distroless healthcheck**: Use exec-form Python (`HEALTHCHECK CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]`).
 
 ## Documentation
 

@@ -5,7 +5,9 @@ description: "Turn informal specs and feedback into colleague-ready drafts, exec
 
 # Spec-to-Claims Loop
 
-Turn informal specs or colleague feedback into a plain-English draft, translate approved rules into executable claims, and share verified diffs back. Keep code and acceptance tests as the living spec instead of maintaining separate scenario trees.
+Turn informal specs or colleague feedback into a plain-English draft, translate approved rules into executable claims, and share verified diffs back.
+
+Keep code and acceptance tests as the living spec instead of maintaining separate scenario trees.
 
 ## Core Principles
 

@@ -9,9 +9,14 @@ Maintain lean, strictly typed Python packages, CLIs, web services, and PEP 723 s
 
 ## Routing
 
+### Loading guides
+
 - **Routine work**: Skip loading guides for small bugfixes or plain stdlib scripts.
 - **New services or strict contracts**: Load only the needed guides below (`craft`, `language`, `testing`, plus the matching domain guide) for non-obvious Python `3.15+` or library work.
-- **Stack defaults**: Use [mlops](../mlops/SKILL.md) for dataframes and ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and [fastapi](references/fastapi/GUIDE.md) plus Granian for web APIs (`django` for ORM/admin monoliths, `litestar` for opt-in `msgspec` or HTMX, `ui` for Gradio or NiceGUI).
+
+### Stack defaults
+
+- **Data, CLIs, and web APIs**: Use [mlops](../mlops/SKILL.md) for dataframes and ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and [fastapi](references/fastapi/GUIDE.md) plus Granian for web APIs (`django` for ORM/admin monoliths, `litestar` for opt-in `msgspec` or HTMX, `ui` for Gradio or NiceGUI).
 
 ## Task guides
 

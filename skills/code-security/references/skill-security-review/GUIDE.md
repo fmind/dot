@@ -5,7 +5,9 @@ description: "Review third-party skills and agent extensions for supply-chain ri
 
 # Skill Security Review
 
-Audit third-party skill packages statically from an immutable commit snapshot and never execute them during review, since loaded skills act with the user's permissions. Review never authorizes install, hooks, MCP startup, or network calls, and [code-review](../code-review/GUIDE.md) owns checked-out repo scanning.
+Audit third-party skill packages statically from an immutable commit snapshot and never execute them during review, since loaded skills act with the user's permissions.
+
+Review never authorizes install, hooks, MCP startup, or network calls, and [code-review](../code-review/GUIDE.md) owns checked-out repo scanning.
 
 ## Workflow
 

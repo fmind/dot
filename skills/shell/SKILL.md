@@ -5,7 +5,9 @@ description: "Write and lint portable POSIX sh, Bash, and Fish scripts (shellche
 
 # Shell Portability & Safety
 
-Keep shell scripts short, strict, and auditable. Past `~100` lines, or once logic needs retries, structured JSON/YAML parsing, or branching, move to a PEP 723 Python script ([python/script](../python/references/script/GUIDE.md)).
+Keep shell scripts short, strict, and auditable.
+
+Past `~100` lines, or once logic needs retries, structured JSON/YAML parsing, or branching, move to a PEP 723 Python script ([python/script](../python/references/script/GUIDE.md)).
 
 ## Workflow
 
@@ -36,12 +38,17 @@ fish_indent --check <script.fish>
 
 ## Gotchas
 
+### Shell dialects and userland
+
 - **ShellCheck `0.12` vs `dash`**: ShellCheck `0.12` permits POSIX.1-2024 `$'...'` ANSI quoting that `dash` still rejects under `#!/bin/sh`.
 - **macOS Bash 3.2 empty arrays**: Under `set -u`, `"${arr[@]}"` fails when empty on Bash 3.2, so expand via `${arr[@]+"${arr[@]}"}`.
+- **GNU vs BSD userland drift**: `sed -i`, `mktemp`, `date`, `readlink -f`, and `xargs -r` diverge between macOS and Linux, so stick to POSIX flags or graduate to Python.
+
+### Exits, traps, and globs
+
 - **Masked exits under `set -e`**: Split `local out; out="$(cmd)"` (never `local out="$(cmd)"`), check steps inside `if`/`&&`/`||` conditions explicitly, and collect background PIDs with `wait "$pid"`.
 - **Signal traps**: Clean up and re-raise `INT` and `TERM` so callers see signal termination (`trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT`).
 - **Empty globs and leading dashes**: Guard unmatched globs with `shopt -s nullglob` in Bash or `[ -e "$f" ] || continue` in POSIX, and prefix relative globs (`./*`) or pass `--`.
-- **GNU vs BSD userland drift**: `sed -i`, `mktemp`, `date`, `readlink -f`, and `xargs -r` diverge between macOS and Linux, so stick to POSIX flags or graduate to Python.
 
 ## Documentation
 

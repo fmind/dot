@@ -5,7 +5,9 @@ description: "Build browser UIs with HTML, CSS, JS, and Tailwind. Test and debug
 
 # Web Frontend
 
-Build calm browser UIs with native HTML, CSS, and JS. Default to `~/.agents/DESIGN.md` and [humanize](../humanize/SKILL.md) unless a brand exists. Use native CSS for simple pages, [standalone Tailwind](references/tailwind.md) beyond one stylesheet, and preserve existing stacks ([python](../python/SKILL.md) for backends, [playwright](references/playwright.md) for E2E).
+Build calm browser UIs with native HTML, CSS, and JS, defaulting to `~/.agents/DESIGN.md` and [humanize](../humanize/SKILL.md) unless a brand exists.
+
+Use native CSS for simple pages, [standalone Tailwind](references/tailwind.md) beyond one stylesheet, and preserve existing stacks ([python](../python/SKILL.md) for backends, [playwright](references/playwright.md) for E2E).
 
 ## Workflow
 

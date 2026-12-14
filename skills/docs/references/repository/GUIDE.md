@@ -39,9 +39,16 @@ lychee --no-progress --include-fragments=full <files>
 
 ## Gotchas
 
+### Ownership and hygiene
+
 - **Regenerate, never hand-edit**: Regenerate generated docs instead of patching outputs, and report local checks, CI, deploy, and publication statuses separately.
-- **Portable Markdown defaults**: Use `1.` ordered lists, language-tagged fences, one-line paragraphs, relative or `~`-relative paths in skills and `AGENTS.md`, and official docs URL comments atop comment-capable configs (below any schema directive). Preserve public anchors and exclude secrets or session state.
-- **Guard `$` tokens and backticks**: `dprint-plugin-markdown` parses two bare `$` characters on one line (such as `$VAR` or brand `$` tokens outside code spans) as inline `$...$` LaTeX math and mangles adjacent backticks and spaces. Wrap `$` tokens in inline code or split lines, and check instruction docs for escaped, unmatched, or adjacent backticks.
+- **Preserve anchors and hygiene**: Preserve public anchors and exclude secrets or session state.
+
+### Markdown syntax
+
+- **Portable Markdown defaults**: Use `1.` ordered lists, language-tagged fences, one-line paragraphs, relative or `~`-relative paths in skills and `AGENTS.md`, and official docs URL comments atop comment-capable configs (below any schema directive).
+- **Guard `$` tokens**: `dprint-plugin-markdown` parses two bare `$` characters on one line (such as `$VAR` or brand `$` tokens outside code spans) as inline `$...$` LaTeX math and mangles adjacent backticks and spaces.
+- **Code-span `$` and audit backticks**: Wrap `$` tokens in inline code or split lines, and check instruction docs for escaped, unmatched, or adjacent backticks.
 
 ## Documentation
 

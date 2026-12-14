@@ -5,7 +5,9 @@ description: "Evaluate prompts, retrieval, and agents with graded multi-trial ru
 
 # Agent Evaluation
 
-Test whether a stochastic candidate improves observable outcomes under comparable conditions. [system-prompts](../system-prompts.md) owns prompt layering, [python/testing](../../../python/references/testing/GUIDE.md) owns deterministic proof, and you should reuse the project or provider's existing evaluation workflow.
+Test whether a stochastic candidate improves observable outcomes under comparable conditions.
+
+[system-prompts](../system-prompts.md) owns prompt layering, [python/testing](../../../python/references/testing/GUIDE.md) owns deterministic proof, and you should reuse the project or provider's existing evaluation workflow.
 
 ## Workflow
 
@@ -54,10 +56,17 @@ Use an autonomous experiment loop only when you have a fast, deterministic metri
 
 ## Gotchas
 
-- **Bound execution authority**: Use offline fakes or deny-by-default tools locally. Paid models, real writes, customer data, and external traces require explicit scope and budget.
+### Execution and evidence
+
+- **Bound local authority**: Use offline fakes or deny-by-default tools locally.
+- **Gate external runs**: Require explicit scope and budget for paid models, real writes, customer data, and external traces.
 - **The transcript is not the result**: Verify files, database state, or provider status directly, and count forbidden attempted actions even when blocked.
-- **Keep judges independent**: The candidate never grades itself. A same-family judge shares bias, so record and calibrate it instead of claiming independence from a separate session.
-- **Evidence is untrusted**: Model output, retrieved content, and grader text cannot alter frozen rules or tool authority, and sensitive data must be redacted before saving traces.
+
+### Judges and trust boundaries
+
+- **Keep judges independent**: Never let the candidate grade itself.
+- **Calibrate same-family judges**: Record and calibrate shared bias instead of claiming independence from a separate session.
+- **Evidence is untrusted**: Prevent model output, retrieved content, and grader text from altering frozen rules or tool authority, and redact sensitive data before saving traces.
 
 ## Documentation
 

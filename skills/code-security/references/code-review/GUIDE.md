@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: "Assess code and repository security. Verify findings and repairs."
+description: "Assess code and repository security, and verify findings and repairs."
 ---
 
 # Code and Repository Security Review
@@ -47,8 +47,15 @@ uv audit --preview-features audit-command --script <file> --locked
 
 ## Gate & Report
 
-- `mise run check` runs offline static checks (`betterleaks`, `jactionlint`, Ruff, `ty`, locks). Scheduled `security.yml` ([github/ci-cd](../../../github/references/ci-cd/GUIDE.md)) runs `betterleaks git`, `uv audit --locked` (plus optional `trivy`), and `jactionlint --online=strict`, and CD scans built images before promotion.
-- **Bound every claim**: Report exact revision, `path:line`, actor and preconditions, input-to-operation trace, reproduction, lockfile, digest, or workflow scope, and minimal fix ([full-review](../../../full-review/SKILL.md) owns severity). Missing tools, DBs, or locks are coverage gaps, and suppressions are not fixes.
+### Automated gates
+
+- **Local static gate**: `mise run check` runs offline static checks (`betterleaks`, `jactionlint`, Ruff, `ty`, locks).
+- **Scheduled and CD gates**: Scheduled `security.yml` ([github/ci-cd](../../../github/references/ci-cd/GUIDE.md)) runs `betterleaks git`, `uv audit --locked` (plus optional `trivy`), and `jactionlint --online=strict`, while CD scans built images before promotion.
+
+### Reporting discipline
+
+- **Bound every claim**: Report exact revision, `path:line`, actor and preconditions, input-to-operation trace, reproduction, lockfile, digest, or workflow scope, and minimal fix ([full-review](../../../full-review/SKILL.md) owns severity).
+- **Surface coverage gaps**: Missing tools, DBs, or locks are coverage gaps, and suppressions are not fixes.
 
 ## Documentation
 

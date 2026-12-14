@@ -1,11 +1,15 @@
 ---
 name: docker
-description: "Run Docker, Compose, and Colima runtimes. Sign and clean up container artifacts."
+description: "Run Docker, Compose, and Colima runtimes, and sign or clean up container artifacts."
 ---
 
 # Docker and Container Runtime Management
 
-Manage local containers and Compose stacks with `docker` and `docker compose`. [containerize](../containerize/GUIDE.md) builds and signs Python images, and [trivy](../../../code-security/references/trivy/GUIDE.md) scans them. Never auto-start a daemon or VM, mutate the default context, or touch existing containers or volumes without scope: inspect `docker context ls`, pass `docker --context <context>` explicitly, and confirm authority before running untrusted images or consequential workloads.
+Manage local containers and Compose stacks with `docker` and `docker compose`.
+
+[containerize](../containerize/GUIDE.md) builds and signs Python images, and [trivy](../../../code-security/references/trivy/GUIDE.md) scans them.
+
+Never auto-start a daemon or VM, mutate the default context, or touch existing containers or volumes without scope: inspect `docker context ls`, pass `docker --context <context>` explicitly, and confirm authority before running untrusted images or consequential workloads.
 
 ## Runtime Selection
 

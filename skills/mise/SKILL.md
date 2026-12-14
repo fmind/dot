@@ -5,7 +5,9 @@ description: "Configure mise.toml tasks, pins, mise.lock, and env. Format with d
 
 # Mise
 
-One project `mise.toml` owns tool pins and task commands, while Git hooks and CI only choose when to invoke them. All stack starters share [repo-core.toml](templates/repo-core.toml), with dedicated starters for Python ([python/foundation](../python/references/foundation/templates/mise.toml)), standalone doc sites ([docs/site](../docs/references/site/templates/mise.toml)), and OpenTofu ([infra/opentofu](../infra/references/opentofu/templates/mise.toml)).
+One project `mise.toml` owns tool pins and task commands, while Git hooks and CI only choose when to invoke them.
+
+All stack starters share [repo-core.toml](templates/repo-core.toml), with dedicated starters for Python ([python/foundation](../python/references/foundation/templates/mise.toml)), standalone doc sites ([docs/site](../docs/references/site/templates/mise.toml)), and OpenTofu ([infra/opentofu](../infra/references/opentofu/templates/mise.toml)).
 
 ## Workflow
 
@@ -51,11 +53,16 @@ mise run <task>
 
 ## Gotchas
 
+### Environment and tasks
+
 - **Do not shadow caller overrides with `.env`**: `[env]` keys and `_.file = ".env"` (`_.source` for shell scripts) override inherited process variables, so keep task-overridable defaults like `PORT` in `${PORT:-8000}` rather than `[env]` or `.env`.
-- **Keep gates side-effect-free**: `check`, `test`, `build`, and `all` must never publish, deploy, or spend. Keep consequential tasks explicit.
-- **Isolate `mise run all` on dirty trees**: `all` inspects the full tree without rewriting files while `format` mutates files. When unrelated edits exist, test a materialized snapshot via [git-worktree](../git-delivery/references/git-worktree/GUIDE.md).
-- **Pin project tools in the project**: Global workstation tools never replace project pins. Declare every tool (`kubectl`, `opentofu`, etc.) in the project's `mise.toml` via `mise use --pin <tool>` ([tool-versions.md](references/tool-versions.md)), and ask before adding `mise.toml` to a non-mise client repo.
-- **Never set `MISE_LOCKED=0`**: Global mise runs locked, so `mise x <unlisted-tool>` outside a project fails (`No lockfile URL found ... (--locked mode)`). Declare the tool in the project instead of mutating the global lock.
+- **Keep gates side-effect-free**: Never let `check`, `test`, `build`, or `all` publish, deploy, or spend, and keep consequential tasks explicit.
+- **Isolate `mise run all` on dirty trees**: Test a materialized snapshot via [git-worktree](../git-delivery/references/git-worktree/GUIDE.md) when unrelated edits exist, since `all` inspects the full tree without rewriting files while `format` mutates files.
+
+### Tool pins and lockfiles
+
+- **Pin project tools in the project**: Declare every project tool (`kubectl`, `opentofu`, etc.) in the project's `mise.toml` via `mise use --pin <tool>` ([tool-versions.md](references/tool-versions.md)) instead of relying on global tools, and ask before adding `mise.toml` to a non-mise client repo.
+- **Never set `MISE_LOCKED=0`**: Declare unlisted tools in the project rather than mutating the global lock, since global mise runs locked and fails `mise x <unlisted-tool>` outside a project (`No lockfile URL found ... (--locked mode)`).
 
 ## Documentation
 

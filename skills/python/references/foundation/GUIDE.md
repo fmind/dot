@@ -5,20 +5,27 @@ description: "Configure Python package layout, PyPI metadata, uv/Ruff/ty tooling
 
 # Python Stack Standard
 
-Shared Python packaging and `uv`, Ruff, and `ty` defaults. Preserve existing conventions and route specialists to their dedicated guides.
+Shared Python packaging and `uv`, Ruff, and `ty` defaults.
+
+Preserve existing conventions and route specialists to their dedicated guides.
 
 ## Defaults
 
-- **Interpreter and layout**: Mise pins project Python (`3.15` default for greenfield apps, CLIs, services, and scripts; `3.14` only for public PyPI libraries needing `n - 1` consumers, per [tool-versions](../../../mise/references/tool-versions.md#workstation-and-projects)). Keep `.python-version` aligned with `mise.toml` so bare `uv` matches the same patch.
-- **Package floor tests**: `uv` owns `.venv` and `uv.lock` with `src/<package>/` (`dependencies = []` initially). On reusable libraries, test minimum Python and lower bounds cleanly.
-- **Stdlib-first stack and gates**: Apply the [craft library floor and decision matrix](../craft/references/library-floor.md#stdlib-first-decision-matrix) and start from [pyproject.toml.template](templates/pyproject.toml.template) for canonical Ruff, ty, and pytest settings, keeping `deptry` and `pytest-cov` opt-in for larger packages.
-- **Docs, templates, and migrations**: Opt into Zensical API docs (`mkdocstrings-python` plus `api-autonav`, not `pdoc`), configure Jinja with `autoescape=True` and `StrictUndefined`, and rehearse Alembic or Django migrations on a backup copy.
+### Runtime and layout
+
+- **Interpreter and version sync**: Pin project Python in `mise.toml` (`3.15` default for greenfield apps, CLIs, services, and scripts; `3.14` only for public PyPI libraries needing `n - 1` consumers, per [tool-versions](../../../mise/references/tool-versions.md#workstation-and-projects)) and keep `.python-version` aligned so bare `uv` matches the same patch.
+- **Package floor tests**: Let `uv` own `.venv`, `uv.lock`, and `src/<package>/` (`dependencies = []` initially), testing minimum Python and lowest-direct bounds cleanly on reusable libraries.
 
 ```bash
 # reusable library min-Python and lowest-direct checks:
 uv run --isolated --locked --python <min> pytest
 UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --preview-features malware-check --resolution lowest-direct --no-dev --with pytest pytest -q
 ```
+
+### Stack, docs, and migrations
+
+- **Stdlib-first stack and gates**: Apply the [craft library floor and decision matrix](../craft/references/library-floor.md#stdlib-first-decision-matrix) and start from [pyproject.toml.template](templates/pyproject.toml.template) for canonical Ruff, ty, and pytest settings, keeping `deptry` and `pytest-cov` opt-in for larger packages.
+- **Docs, templates, and migrations**: Opt into Zensical API docs (`mkdocstrings-python` plus `api-autonav`, not `pdoc`), configure Jinja with `autoescape=True` and `StrictUndefined`, and rehearse Alembic or Django migrations on a backup copy.
 
 ## Workflow
 
@@ -36,7 +43,8 @@ UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --preview-features m
 
 ### uv
 
-- **Add, sync, and lock**: Run `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>` and `UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check` (never export `UV_MALWARE_CHECK` globally). Commit `uv.lock`, check `uv lock --check`, and enforce `UV_LOCKED: "1"` in CI ([ci-cd](../../../github/references/ci-cd/GUIDE.md#principles)).
+- **Malware-checked installs**: Run `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>` and `UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check`, never exporting `UV_MALWARE_CHECK` globally.
+- **Lock enforcement**: Commit `uv.lock`, check `uv lock --check`, and enforce `UV_LOCKED: "1"` in CI ([ci-cd](../../../github/references/ci-cd/GUIDE.md#principles)).
 - **Hardening, audit, workspaces, and gates**: See [hardening](references/hardening.md) for wheel-only `no-build`, `exclude-newer` cooldowns, `[tool.uv.audit] ignore-until-fixed`, workspaces, internal registries, and opt-in `tach`, `import-linter`, and `ast-grep`.
 
 ### Ruff
@@ -52,8 +60,9 @@ UV_MALWARE_CHECK=1 uvx --preview-features malware-check 'vulture==2.16' src test
 
 ### ty
 
-- **Bounds and precedence**: Keep `[tool.ty]` per-project (avoid `~/.config/ty/ty.toml`, which merges into project configs) with `[tool.ty.terminal] output-format = "concise"`. `ty.toml` overrides `[tool.ty]`, and `[tool.ty.environment].python-version` overrides `requires-python`.
-- **Strict suppressions and rules**: Set `respect-type-ignore-comments = false` and `[tool.ty.rules] all = "error"`, ignoring only the noisy gradual-typing rules (`redundant-condition-strict`, `truthiness-test-of-none-union`, `unsound-assignment`, `unsound-return`, `unsound-yield`) so only explicit `# ty: ignore[rule]` comments apply. Never pass `--exit-zero-on-warning` or `--add-ignore` (`ty 1.x` fails on warnings by default).
+- **Bounds and precedence**: Keep `[tool.ty]` per-project with `[tool.ty.terminal] output-format = "concise"` (avoiding `~/.config/ty/ty.toml`, which merges into project configs), noting `ty.toml` overrides `[tool.ty]` and `[tool.ty.environment].python-version` overrides `requires-python`.
+- **Strict rules and suppressions**: Set `respect-type-ignore-comments = false` and `[tool.ty.rules] all = "error"`, ignoring only the noisy gradual-typing rules (`redundant-condition-strict`, `truthiness-test-of-none-union`, `unsound-assignment`, `unsound-return`, `unsound-yield`) so only explicit `# ty: ignore[rule]` comments apply.
+- **No warning bypasses**: Never pass `--exit-zero-on-warning` or `--add-ignore`, since `ty 1.x` fails on warnings by default.
 - **Legacy baseline**: Set `[tool.ty] baseline = "ty-baseline.json"`, update once (`ty check --update-baseline`), and accept only entry-deleting diffs.
 
 ## Documentation

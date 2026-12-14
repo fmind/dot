@@ -5,7 +5,9 @@ description: "Build Zensical docs, courses, and API sites, deploy Pages, or migr
 
 # Documentation Sites
 
-Use Zensical by default for Python project docs, standalone sites, and courses, keeping an existing generator only when required or requested. [docs/repository](../repository/GUIDE.md) owns README and `AGENTS.md` sync, while [humanize](../../../humanize/SKILL.md) and [authoring](references/authoring.md) own prose and progressive site structure.
+Use Zensical by default for Python project docs, standalone sites, and courses, keeping an existing generator only when required or requested.
+
+[docs/repository](../repository/GUIDE.md) owns README and `AGENTS.md` sync, while [humanize](../../../humanize/SKILL.md) and [authoring](references/authoring.md) own prose and progressive site structure.
 
 ## Workflow (Project Docs Default)
 
@@ -44,8 +46,13 @@ uv run --locked zensical build --clean --strict
 
 ## Standalone Sites, Courses, and Migration (Opt-In)
 
+### Migration and standalone setup
+
 - **Existing MkDocs or Hugo**: Preserve content, URLs, and publishing rules via [migration](references/migration.md).
 - **Standalone docs repo**: Follow [github/bootstrap](../../../github/references/bootstrap.md) for the shared repo layer (`LICENSE`, `AGENTS.md`, `security.yml`, `jactionlint.yaml`, `dependabot.yml`), run `uv init --bare <slug>`, add `zensical`, ignore `site/`, `.cache/`, and `.venv/` in `.gitignore` (keeps lychee, betterleaks, and typos clean), and copy [mise.toml](templates/mise.toml), [lefthook.yml](templates/lefthook.yml), [dprint.jsonc](../../../mise/templates/dprint.jsonc), [betterleaks.toml](../../../code-security/templates/betterleaks.toml) (`.betterleaks.toml`), `.python-version`, and [docs.yml](templates/docs.yml).
+
+### Branding, courses, and verification
+
 - **Branding, glossary, and courses**: Optionally copy `~/.agents/themes/zensical/fmind.css` (`docs/stylesheets/fmind.css`), [abbreviations.md](templates/abbreviations.md) (`includes/abbreviations.md`), or [lesson.md](templates/lesson.md) for interactive workshops.
 - **Visual and prose verification**: For public launches or visual changes, serve locally, inspect desktop and `390x844` renders ([playwright](../../../web-frontend/references/playwright.md), [chrome-devtools](../../../web-frontend/references/chrome-devtools.md)), and run Vale ([humanize](../../../humanize/SKILL.md#pre-send-gate)) plus lychee.
 
@@ -56,11 +63,17 @@ vale --no-global --config ~/.config/vale/.vale.ini docs/
 
 ## Gotchas
 
+### Build diagnostics
+
 - **Read errors from the top**: Strict builds print `file:line:col` before tracebacks and emit ANSI even when piped (`perl -pe 's/\e\[[0-9;]*m//g'`).
 - **Strict mode checks targets, not Markdown syntax**: Unclosed fences and unknown icons build silently, so inspect rendered pages directly.
+
+### Configuration and branding
+
 - **Set `site_url` accurately** ([configuration](references/configuration.md)): `llmstxt` aborts without it, and wrong prefixes break sitemaps and instant nav.
 - **Pre-1.0 limits** ([native plugins](references/configuration.md#native-plugins)): `0.1.x` drops unsupported MkDocs Python plugins (`gen-files`, `hooks`) silently, `docs_dir` cannot be `.`, uv symlinks fail, and `serve` lacks `--strict`.
-- **Keep site branding**: Optional `fmind.css` uses `~/.agents/DESIGN.md` tokens and Google Sans. Preserve existing or customer branding and generate Fmind visuals via [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
+- **Optional Fmind theme**: Optional `fmind.css` uses `~/.agents/DESIGN.md` tokens and Google Sans.
+- **Keep site branding**: Preserve existing or customer branding and generate Fmind visuals via [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
 
 ## Documentation
 

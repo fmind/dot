@@ -9,6 +9,8 @@ Operate Antigravity (`agy`), Copilot, and Pi (`pi`), register MCP servers, and c
 
 ## Workflow
 
+### Verify docs, permissions, and discovery
+
 - **Check version docs before calling features missing**: CLI `--help` can omit newer flags or options.
 - **Verify precedence and permissions**: Hooks, repo configs, and extensions run code, so vet them before enabling.
 - **Verify discovery**: Confirm live context budgets and host listings via [project-setup](references/project-setup.md) and [host-discovery](references/host-discovery.md).
@@ -37,7 +39,8 @@ dot context --check
 
 ## Gotchas
 
-- **Edit managed keys in `fmind/dot`**: `configs/*.json` specs merge Antigravity, Copilot, and Pi settings via `dot sync` (`run_after_dot-sync.sh`). Direct edits revert on `chezmoi apply --force`, so edit the source, preview via `mise run diff`, and apply.
+- **Edit managed keys in `fmind/dot`**: `configs/*.json` specs merge Antigravity, Copilot, and Pi settings via `dot sync` (`run_after_dot-sync.sh`).
+- **Avoid direct target edits**: Direct edits revert on `chezmoi apply --force`, so edit the source, preview via `mise run diff`, and apply.
 
 ## Documentation
 

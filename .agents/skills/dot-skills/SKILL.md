@@ -5,7 +5,9 @@ description: "Maintain fmind/dot skills, context budgets, contracts, installed l
 
 # Maintain Dot Skills
 
-Maintain first-party skills and install links in `fmind/dot`. Authoring and package shape live in [skillify](../../../skills/skillify/SKILL.md) and [package rules](../../../skills/skillify/references/package-rules.md).
+Maintain first-party skills and install links in `fmind/dot`.
+
+Authoring and package shape live in [skillify](../../../skills/skillify/SKILL.md) and [package rules](../../../skills/skillify/references/package-rules.md).
 
 ## Workflow
 
@@ -54,9 +56,14 @@ rg <old-name> skills .agents/skills dot tests
 
 ## Gotchas
 
+### Symlink safety
+
 - **Keep `~/.agents/skills/` a real directory**: Never use `exact_` or a catalog symlink, since third-party packages coexist there and apply refuses collisions.
-- **Dangling retired links**: Broken links make `dot context` fail closed. Confirm via `readlink` that the link points to this checkout, unlink only that link, then apply.
-- **Checkout relocation**: Moving this repo leaves stale symlinks. Verify targets with `readlink`, `unlink` only old-checkout links, and re-run `mise run apply`.
+- **Clean up dangling retired links**: Broken links make `dot context` fail closed, so confirm via `readlink` that a link points to this checkout before unlinking and applying.
+- **Fix links after checkout relocation**: After moving this repo, verify stale targets with `readlink`, `unlink` only old-checkout links, and re-run `mise run apply`.
+
+### Export
+
 - **Standalone export**: Run `gh skill publish --dry-run <path>` when exporting a standalone skill outside this repo.
 
 ## Documentation

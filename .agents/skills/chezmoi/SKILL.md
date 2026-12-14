@@ -60,10 +60,16 @@ chezmoi unmanaged
 
 ## Gotchas
 
+### Sources and templates
+
 - **Keep secrets out of the repo**: Never commit secrets or `*.age` files, and store local keys via `with-secret` ([README](../../../README.md#secret-management)).
 - **Escape foreign `{{ ... }}` delimiters**: Write ``{{`{{ .Destination }}`}}`` and verify with `chezmoi execute-template < file`.
 - **`.chezmoiignore` negation**: Leading `!` overrides ignore patterns regardless of order.
-- **Retire targets via `.chezmoiremove`**: Deleting a source file leaves its target behind. Retired skill symlinks stay untouched until explicitly unlinked after checking `readlink` ([dot-skills](../dot-skills/SKILL.md)).
+- **Retire targets via `.chezmoiremove`**: Deleting a source file leaves its target behind, so remove targets explicitly in `.chezmoiremove`.
+- **Unlink retired skill symlinks manually**: Retired skill symlinks stay untouched until unlinked after checking `readlink` ([dot-skills](../dot-skills/SKILL.md)).
+
+### Hooks and runtime
+
 - **Hooks (`run_*`)**: Plain scripts run every apply, while `once_` and `onchange_` rerun only on content hash changes.
 - **Systemd daemon safety**: Never restart `antigravity-cli-daemon.service` on apply because active Remote Control sessions may run inside it.
 - **External SHA pins**: `fmind/theme` and font archives fail apply on checksum mismatch, and `mise run upgrade` advances them via `theme_pin.py`.

@@ -5,7 +5,9 @@ description: "Audit and fix .gitignore, .ignore, .dockerignore, and tool exclude
 
 # Update Ignores
 
-Align ignore and exclude configs with the repository's actual stack and tasks. Edit ignore rules only, never deleting or untracking files ([full-review](../../SKILL.md)).
+Align ignore and exclude configs with the repository's actual stack and tasks.
+
+Edit ignore rules only, never deleting or untracking files ([full-review](../../SKILL.md)).
 
 ## Workflow
 
@@ -42,7 +44,8 @@ python3 -I ~/.agents/skills/full-review/references/update-ignores/scripts/audit.
 
 ## Gotchas
 
-- **`.ignore` and `RIPGREP_CONFIG_PATH` limits**: `audit.py` evaluates `.ignore` as `core.excludesFile` (`!` negations re-including gitignored files report `n/a`, and nested `.ignore` warns). Run `rg --no-config -uuu` or `fd -HI` (`fd -u`) when auditing lockfiles or ignored paths because `fd -H` still skips `.gitignore` and `.ignore`.
+- **`.ignore` audit limits**: `audit.py` evaluates `.ignore` as `core.excludesFile` (`!` negations re-including gitignored files report `n/a`, and nested `.ignore` warns).
+- **`RIPGREP_CONFIG_PATH` and `fd` filtering**: Run `rg --no-config -uuu` or `fd -HI` (`fd -u`) when auditing lockfiles or ignored paths because `fd -H` still skips `.gitignore` and `.ignore`.
 - **Ask before untracking**: Ignore rules never untrack committed files.
 
 ## Documentation

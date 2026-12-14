@@ -5,14 +5,24 @@ description: "Build a near-final, DRAFT-stamped deck or document to validate sto
 
 # Draft Big Deliverables
 
-Build a fast, shareable, near-final draft for big documents, slide decks, or multi-tab workbooks when narrative or layout is not yet locked, then wait for approval before moving to [write](../write/SKILL.md). Skip `/draft` for short emails, chat messages, quick notes, offline HTML prototypes ([write/html](../write/references/html/GUIDE.md)), or locked briefs; for feature specs bound for executable `tests/claims/`, follow [spec](../spec/SKILL.md) so colleague prose stays plain while mapping 1-to-1 to claims.
+Build a fast, shareable, near-final draft for big documents, slide decks, or multi-tab workbooks when narrative or layout is not yet locked, then wait for approval before moving to [write](../write/SKILL.md).
+
+Skip `/draft` for short emails, chat messages, quick notes, offline HTML prototypes ([write/html](../write/references/html/GUIDE.md)), or locked briefs, and follow [spec](../spec/SKILL.md) for feature specs bound for executable `tests/claims/`.
 
 ## Core Principles
 
+### Alignment and medium
+
 - **Align first (Step 0)**: Follow [humanize](../humanize/SKILL.md#align-first--offer-variants) when audience, goal, facts, or register are unclear, or test a 3+ variant slice via [calibrate](../calibrate/SKILL.md).
-- **Draft in the final medium**: Use `@local/fmind:0.1.0` starters (`fmind-deck`, `fmind-brief`) for Typst decks and standalone PDF briefs so `/write` needs zero rewrite. For native Google Docs, Slides, or Sheets, draft directly via [write/doc](../write/references/doc/GUIDE.md), [write/slides](../write/references/slides/GUIDE.md), or [write/sheets](../write/references/sheets/GUIDE.md) with a `[DRAFT] ` title prefix and `DRAFT` badge.
-- **Clean `DRAFT` stamps and honest proof**: Set `draft: true` (or `draft: auto` with `--input draft=true`) on `fmind-deck` and `fmind-brief` (plus `palette: "neutral"` or client tokens for non-Fmind work) and `[DRAFT]` in filenames and Workspace titles. Use `[DATE - TBC]`, `[$ TBC]`, or `[TARGET]` only for missing inputs, and never invent ROI or benchmark figures ([slide examples](../humanize/references/examples/slides.md), [doc examples](../humanize/references/examples/docs.md)).
-- **Real simple visuals, placeholders only for captures**: Build real simple diagrams and `[DRAFT]`-stamped charts from real preliminary data right in `/draft`. Reserve dashed `capture-slot(...)` boxes strictly for external captures like live screenshots or terminal demos.
+- **Draft Typst in the final starter**: Use `@local/fmind:0.1.0` starters (`fmind-deck`, `fmind-brief`) for Typst decks and standalone PDF briefs so `/write` needs zero rewrite.
+- **Draft Workspace files natively**: Draft Google Docs, Slides, or Sheets directly via [write/doc](../write/references/doc/GUIDE.md), [write/slides](../write/references/slides/GUIDE.md), or [write/sheets](../write/references/sheets/GUIDE.md) with a `[DRAFT] ` title prefix and `DRAFT` badge.
+
+### Stamps, proof, and visuals
+
+- **Apply clean `DRAFT` stamps**: Set `draft: true` (or `draft: auto` with `--input draft=true`) on `fmind-deck` and `fmind-brief` (plus `palette: "neutral"` or client tokens for non-Fmind work) and `[DRAFT]` in filenames and Workspace titles.
+- **Keep proof honest**: Use `[DATE - TBC]`, `[$ TBC]`, or `[TARGET]` only for missing inputs, and never invent ROI or benchmark figures ([slide examples](../humanize/references/examples/slides.md), [doc examples](../humanize/references/examples/docs.md)).
+- **Build real simple visuals**: Render real diagrams and `[DRAFT]`-stamped charts from preliminary data right in `/draft`.
+- **Reserve placeholders for captures**: Use dashed `capture-slot(...)` boxes strictly for external captures like live screenshots or terminal demos.
 
 ## Workflow
 

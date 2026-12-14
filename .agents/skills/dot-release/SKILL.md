@@ -5,7 +5,9 @@ description: "Qualify, publish, verify, recover fmind/dot releases via mise run 
 
 # Dot Release
 
-Qualify `fmind/dot` and ship releases via `mise run release`. Run **Qualification** standalone without committing, and run [publish](references/publish.md) only on `/dot-release` or an explicit release request.
+Qualify `fmind/dot` and ship releases via `mise run release`.
+
+Run **Qualification** standalone without committing, and run [publish](references/publish.md) only on `/dot-release` or an explicit release request.
 
 ## Qualification
 

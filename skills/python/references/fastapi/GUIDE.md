@@ -5,7 +5,9 @@ description: "Build FastAPI ASGI services with Granian, RFC 9457 errors, native 
 
 # FastAPI
 
-Default framework for new Python web APIs, microservices, and lightweight HTMX SSR apps (plus existing `agents-cli` scaffolds), paired with `granian[uvloop]` and [foundation](../foundation/GUIDE.md) quality defaults. Use [django](../django/GUIDE.md) for ORM/admin monoliths and [litestar](../litestar/GUIDE.md) when opting into `msgspec`-native throughput or built-in HTMX/CSRF plugins.
+Default framework for new Python web APIs, microservices, and lightweight HTMX SSR apps (plus existing `agents-cli` scaffolds), paired with `granian[uvloop]` and [foundation](../foundation/GUIDE.md) quality defaults.
+
+Use [django](../django/GUIDE.md) for ORM/admin monoliths and [litestar](../litestar/GUIDE.md) when opting into `msgspec`-native throughput or built-in HTMX/CSRF plugins.
 
 ## Workflow
 
@@ -39,10 +41,17 @@ Default framework for new Python web APIs, microservices, and lightweight HTMX S
 
 ## Gotchas
 
-- **Drop `from __future__ import annotations` only on `3.14+`-only repos**: Stringized annotations break closure-scoped `Annotated[Dep, Depends(...)]` inside `create_app()` factories with `PydanticUserError`. Use `typing.Self` for self-references, and keep the future import on `< 3.14` targets.
-- **Static, SSR, and HTMX**: Declare `jinja2` (and `python-multipart` for POST forms) directly in `pyproject.toml`, configure `Jinja2Templates(env=Environment(loader=..., autoescape=True, undefined=StrictUndefined))`, and mount `StaticFiles` (`request.url_for("static", path=...)`). Replace API `default-src 'none'` CSP with per-request nonce HTML CSP plus standalone [tailwind](../../../web-frontend/references/tailwind.md) (check its HTMX strict-CSP and `hx-swap-oob` notes).
-- **Bundled wheel skill (`0.133.1+`)**: Inspect the version-matched upstream skill directly from the installed wheel.
+### Typing and templates
+
+- **Drop `from __future__ import annotations` only on `3.14+`-only repos**: Stringized annotations break closure-scoped `Annotated[Dep, Depends(...)]` inside `create_app()` factories with `PydanticUserError`.
+- **Self-references and older Python**: Use `typing.Self` for self-references, and keep the future import on `< 3.14` targets.
+- **Templates and static assets**: Declare `jinja2` (and `python-multipart` for POST forms) directly in `pyproject.toml`, configure `Jinja2Templates(env=Environment(loader=..., autoescape=True, undefined=StrictUndefined))`, and mount `StaticFiles` (`request.url_for("static", path=...)`).
+- **HTML CSP and Tailwind**: Replace API `default-src 'none'` CSP with per-request nonce HTML CSP plus standalone [tailwind](../../../web-frontend/references/tailwind.md) (check its HTMX strict-CSP and `hx-swap-oob` notes).
+
+### Scaffolds and bundled skill
+
 - **Keep `agents-cli` scaffolds intact**: Preserve their generated server layout unless asked to migrate.
+- **Bundled wheel skill (`0.133.1+`)**: Inspect the version-matched upstream skill directly from the installed wheel.
 
 ```bash
 # locate bundled FastAPI wheel skill:

@@ -1,6 +1,6 @@
 ---
 name: smoke
-description: "Smoke-test every repo task and CLI command. Warnings count as failures."
+description: "Smoke-test every repo task and CLI command, treating warnings as failures."
 ---
 
 # Smoke

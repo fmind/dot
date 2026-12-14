@@ -32,10 +32,16 @@ Deliver only authorized changes while preserving the index, branch state, and en
 
 ## Commit messages
 
+### Message format
+
 - **Use Conventional Commits with _why_ context**: Format headers as `<type>(<scope>): <description>` using `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `style`, or `revert` (imperative, `<72` chars, `!` before `:` for breaking changes).
 - **Add concise rationale on non-trivial changes**: Explain root cause, trade-offs, or migration notes in the body, with zero AI attribution or `Co-authored-by` trailers.
+
+### Staging, LFS, and tags
+
 - **Commit only staged changes**: Never auto-stage unrelated files, and report hook failures or empty indexes without amending.
-- **Keep `git lfs` and tags explicit**: Never run `git lfs install` globally or auto-fetch/upload LFS blobs without repo confirmation. Avoid `push.followTags=true` or `--follow-tags`, and push explicit `"refs/tags/$tag"` only when releasing.
+- **Keep `git lfs` explicit**: Never run `git lfs install` globally or auto-fetch or upload LFS blobs without repo confirmation.
+- **Push tags explicitly**: Avoid `push.followTags=true` or `--follow-tags`, and push explicit `"refs/tags/$tag"` only when releasing.
 
 ## Task guides
 

@@ -5,7 +5,9 @@ description: "Python SDK orchestration, policy, subagents, and lifecycle."
 
 # Antigravity SDK
 
-Embed the local Antigravity harness with `google-antigravity` when harness capabilities pay off. [google-adk](../../../agent-frameworks/references/google-adk.md) remains the default agent framework, and [python/foundation](../../../python/references/foundation/GUIDE.md) owns project setup.
+Embed the local Antigravity harness with `google-antigravity` when harness capabilities pay off.
+
+[google-adk](../../../agent-frameworks/references/google-adk.md) remains the default agent framework, and [python/foundation](../../../python/references/foundation/GUIDE.md) owns project setup.
 
 ## Workflow
 
@@ -38,11 +40,16 @@ uv pip show google-antigravity
 
 ## Gotchas
 
+### Tools and behavior
+
 - **`BuiltinTools.read_only()` includes `SCHEDULE` and drops `INVOKE_SUBAGENT`**: Strip `SCHEDULE`, and append `types.BuiltinTools.INVOKE_SUBAGENT` when delegating (otherwise subagents silently turn off and `max_subagent_depth` fails validation).
-- **Avoid `policy.safe_defaults(handler)` unattended**: It requires an interactive write handler, so compose explicit `allow`, `deny`, and `workspace_only` rules instead.
-- **Default policy allows writes**: `LocalAgentConfig`, `LiteRTAgentConfig`, and `LocalOpenAIAgentConfig` (even `.lightweight()`) default to [`confirm_run_command()`](references/sdk-usage.md#3-bound-the-run), blocking shell commands while allowing file writes (`Agent` raises `ValueError` only on empty `policies=[]` with no decide hook).
 - **Autonomous defaults**: `AgentBehavior.AUTONOMOUS` enables `schedule`, `run_workflow`, and `manage_task` while omitting `ask_question`.
 - **Two products, one name**: `google-antigravity` runs locally, whereas Gemini Interactions API `antigravity-preview-*` runs in a hosted Google sandbox with separate billing and config.
+
+### Policies
+
+- **Avoid `policy.safe_defaults(handler)` unattended**: It requires an interactive write handler, so compose explicit `allow`, `deny`, and `workspace_only` rules instead.
+- **Default policy allows writes**: `LocalAgentConfig`, `LiteRTAgentConfig`, and `LocalOpenAIAgentConfig` (even `.lightweight()`) default to [`confirm_run_command()`](references/sdk-usage.md#3-bound-the-run), blocking shell commands while allowing file writes (`Agent` raises `ValueError` only on empty `policies=[]` with no decide hook).
 
 ## Official Skills
 

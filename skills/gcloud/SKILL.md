@@ -42,11 +42,16 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 
 ## Gotchas
 
-- **`--quiet` only suppresses prompts**: It never makes an unapproved mutation safe.
+### Auth and flags
+
+- **`--quiet` only suppresses prompts**: Never treat `--quiet` as making an unapproved mutation safe.
 - **Check principal overrides**: `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT`, `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`, and `--impersonate-service-account` replace the active account.
+- **Report failures as findings**: Report missing principals, denied permissions, or quota errors directly instead of switching configs, widening IAM, minting keys, or shifting billing projects unasked.
+
+### Firebase CLI
+
 - **Firebase credential precedence**: `firebase` checks cached credentials (`~/.config/configstore/firebase-tools.json`) _before_ ADC, so pass `--non-interactive --project <id> --json`.
-- **Firebase dry-run hazards**: `firebase deploy --dry-run` may still enable GCP APIs. Scope `--only <targets>`, remember `-f` deletes unlisted Cloud Functions, and remove any `firebase-debug.log`.
-- **Failures are findings**: Report missing principals, denied permissions, or quota errors directly. Never switch configs, widen IAM, mint keys, or shift billing projects unasked.
+- **Firebase dry-run hazards**: `firebase deploy --dry-run` may still enable GCP APIs, so scope `--only <targets>`, remember `-f` deletes unlisted Cloud Functions, and remove any `firebase-debug.log`.
 
 ## Task guides
 

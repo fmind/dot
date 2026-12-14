@@ -35,7 +35,7 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 
 - **Adapt to the task**: Match the user's language and answer simple Q&A directly.
 - **Lead in plain English**: Open every non-trivial reply with 2 to 4 short sentences explaining the takeaway, with no jargon or paths.
-- **Defer technical depth**: Place specifics, links, and multi-item tables in an optional `## Details` section below so the user can skip or read them.
+- **Defer technical depth**: Place specifics, links, and multi-item tables in an optional `## Summary` section below so the user can skip or read them.
 - **Format update replies**: Open coding or file updates with one `Files:` line and `## Explain` (1-sentence plain verdict, 2 to 3 one-line bullets, and 1 closing line for check status and caveats).
 - **Keep prose scannable**: Limit sentences and bullets to 1 line each, use blank lines, omit emojis and em dashes, and never pack multiple paths, flags, or parentheticals into one bullet.
 

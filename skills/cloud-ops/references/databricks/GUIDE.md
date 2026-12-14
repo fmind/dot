@@ -5,7 +5,9 @@ description: "Operate Databricks bundles, jobs, pipelines, Unity Catalog, genie.
 
 # Databricks CLI
 
-Operate DABs, compute, jobs, pipelines, Unity Catalog, and Genie spaces with `databricks`, plus local Data and AI workflows with `genie` (Genie Code CLI). Pass `--profile <profile>` and `--target <target>` before mutations or billable runs, and set `DATABRICKS_BUNDLE_STRICT_PROFILE_MATCH=1` on untrusted bundles (requires `~/.databrickscfg`, so omit it in CI) because `DATABRICKS_TOKEN` bypasses host matching.
+Operate DABs, compute, jobs, pipelines, Unity Catalog, and Genie spaces with `databricks`, plus local Data and AI workflows with `genie` (Genie Code CLI).
+
+Pass `--profile <profile>` and `--target <target>` before mutations or billable runs, and set `DATABRICKS_BUNDLE_STRICT_PROFILE_MATCH=1` on untrusted bundles (requires `~/.databrickscfg`, so omit it in CI) because `DATABRICKS_TOKEN` bypasses host matching.
 
 ## Workflow
 
@@ -47,10 +49,15 @@ databricks genie ask "QUESTION" -p <profile> -o json
 
 ## Gotchas
 
+### Bundles and compute
+
 - **Direct bundle engine (CLI `1.20+`)**: `bundle.engine: terraform` errors and first deploy migrates state, so pin `1.19.x` if needed and align local and CI versions.
+- **Check cluster autotermination** before starting compute.
+
+### Auth and extensions
+
 - **Keyless CI first**: Use [workload identity federation](https://docs.databricks.com/aws/en/dev-tools/auth/provider-github) (`DATABRICKS_AUTH_TYPE: github-oidc`, `DATABRICKS_HOST`, `DATABRICKS_CLIENT_ID`, `id-token: write`), else OAuth M2M (`DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET`), and never commit `DATABRICKS_TOKEN`.
 - **Ignore `databricks aitools` auto-install hints**: CLI `1.28+` defaults to `--scope global` across detected agents, so preview into a non-discovery `<dir>` via `databricks aitools install --path <dir> --skills <name>` per [vendor-skill policy](../../../agent-harnesses/references/vendor-skills.md).
-- **Check cluster autotermination** before starting compute.
 
 ## Official Skills
 

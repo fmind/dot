@@ -5,7 +5,9 @@ description: "Run dot/with-secret (context, doctor, login, privacy, pull, status
 
 # Dot CLI
 
-Use `dot` for bounded repository checks, workstation diagnostics, provider login, folder trust, context budgets, and scheduled local jobs. Installed `--help` owns exact flags, and native CLIs own stored credentials.
+Use `dot` for bounded repository checks, workstation diagnostics, provider login, folder trust, context budgets, and scheduled local jobs.
+
+Installed `--help` owns exact flags, and native CLIs own stored credentials.
 
 ## Workflow
 

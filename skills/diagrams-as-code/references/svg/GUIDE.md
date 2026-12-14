@@ -5,7 +5,9 @@ description: "Author self-contained SVG logos, geometric marks, and live-text vi
 
 # SVG Illustration Standard
 
-Hand-authored, diffable `<svg>` files for geometric logos and marks (`96`-`128 px`), existing `.svg` assets, or cases requiring a small live-`<text>` vector file. Default to [Typst](../typst.md) for new multi-column composed illustrations at ~1/5 the token cost ([Brain Framework's README](https://github.com/fmind/brain-framework) shows reference loop, before/after, and vocabulary views), while [diagrams-as-code](../../SKILL.md) owns format selection.
+Hand-authored, diffable `<svg>` files for geometric logos and marks (`96`-`128 px`), existing `.svg` assets, or cases requiring a small live-`<text>` vector file.
+
+Default to [Typst](../typst.md) for new multi-column composed illustrations at ~1/5 the token cost ([Brain Framework's README](https://github.com/fmind/brain-framework) shows reference loop, before/after, and vocabulary views), while [diagrams-as-code](../../SKILL.md) owns format selection.
 
 ## Workflow
 
@@ -46,9 +48,15 @@ python3 -I ~/.agents/skills/diagrams-as-code/references/svg/scripts/check_svg.py
 
 ## Gotchas
 
-- **SVG `<text>` never wraps**: Break lines manually and leave ~15% horizontal slack for wider fallback fonts.
-- **Design for `<img>` sandboxing**: GitHub and docs strip scripts, external fonts and stylesheets, internal SVG `<a href>` links, and remote images. Never use `<foreignObject>`, raster embeds, or base64 fonts (wrap `<img>` in an outer HTML `<a href>` for clickable zoom).
+### Sandboxing and security
+
+- **Design for `<img>` sandboxing**: GitHub and docs strip scripts, external fonts and stylesheets, internal SVG `<a href>` links, and remote images.
+- **Avoid unsafe SVG embeds**: Never use `<foreignObject>`, raster embeds, or base64 fonts (wrap `<img>` in an outer HTML `<a href>` for clickable zoom).
 - **Preview isolation is not sanitization**: `check_svg.py` blocks scripts and network in Chrome previews, not OS egress, so keep its Chrome flags paired.
+
+### Layout and legibility
+
+- **SVG `<text>` never wraps**: Break lines manually and leave ~15% horizontal slack for wider fallback fonts.
 - **Mask lines behind captions**: Place a canvas-colored `<rect>` under text instead of detouring paths.
 - **Floor and contrast**: Keep type >= 12px (`>= 9pt`) at 960px width with >= 4.5:1 contrast against actual fills, letting the outer `<a href>` handle mobile zoom.
 

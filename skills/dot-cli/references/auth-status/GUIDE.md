@@ -5,7 +5,9 @@ description: "Check CLI/ADC logins: expiry, scopes, re-login commands."
 
 # Auth Status
 
-Check login state, scopes, and expiry with read-only probes, then give the user exact interactive re-login commands. `dot doctor --deep` probes core workstation auth, [dot-cli authentication](../authentication.md) owns policy and scopes, and each connector skill owns account selection.
+Check login state, scopes, and expiry with read-only probes, then give the user exact interactive re-login commands.
+
+`dot doctor --deep` probes core workstation auth, [dot-cli authentication](../authentication.md) owns policy and scopes, and each connector skill owns account selection.
 
 ## Workflow
 
@@ -48,8 +50,13 @@ jq -r 'select(has("accessToken")) | .expiresAt' ~/.aws/sso/cache/*.json
 
 ## Gotchas
 
+### Secret redaction
+
 - **Never print secrets**: Forbid `print-access-token`, `gh auth token`, `gws auth export`, `databricks auth token`, `hf auth token`, `kaggle auth print-access-token`, `kaggle config view`, `aws configure export-credentials`, and `--show-token`.
 - **Never dump secret managers or token files**: Forbid `vault print token`, unfiltered `vault token lookup` (exposes `.data.id`), `bw get`, `bw unlock --raw`, and reading `~/.sonar/sonarqube-cli/tokens.json`, `~/.config/configstore/firebase-tools.json`, `~/.config/pup/`, or Cloudflare config tokens.
+
+### Probe behavior
+
 - **Exit `0` or `2` nuances**: `gh auth status --json` can exit `0` on auth failure (inspect JSON and stderr), `vault status -format=json` exits `2` when sealed (not unauthenticated), and Bitwarden needs `bw --nointeraction` so it never hangs on a TTY prompt.
 - **Strictly read-only**: Logging in, switching accounts, changing scopes, or editing `dot` config requires user action.
 

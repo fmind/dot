@@ -60,18 +60,6 @@ def test_skills_contract_accepts_valid_repo_and_flags_collisions(
     assert checker.main() == 1
 
 
-@pytest.mark.parametrize("value", ["true", "false", '"true"', "1", "null"])
-def test_skills_contract_checks_explicit_invocation_boolean(tmp_path: Path, value: str) -> None:
-    root = _repo(tmp_path)
-    skill = root / "skills/fixture/SKILL.md"
-    skill.write_text(skill.read_text().replace("name: fixture", f"name: fixture\ndisable-model-invocation: {value}"))
-    findings = checker.repository_findings(root)
-    if value in {"true", "false"}:
-        assert findings == []
-    else:
-        assert any("disable-model-invocation must be a boolean" in f for f in findings)
-
-
 @pytest.mark.parametrize(
     ("orig", "repl", "expected"),
     [
@@ -79,6 +67,13 @@ def test_skills_contract_checks_explicit_invocation_boolean(tmp_path: Path, valu
         ("name: fixture", "name: fixture\ndeep: " + "[" * 1000 + "]" * 1000, "invalid frontmatter"),
         ("name: fixture", "name: fixture\nlicense: MIT", "unknown frontmatter fields: license"),
         ("name: fixture", "name: fixture\nmetadata:\n  kind: task", "unknown frontmatter fields: metadata"),
+        ("name: fixture", 'name: fixture\ncompatibility: "Linux"', "unknown frontmatter fields: compatibility"),
+        ("name: fixture", "name: fixture\nallowed-tools: Bash", "unknown frontmatter fields: allowed-tools"),
+        (
+            "name: fixture",
+            "name: fixture\ndisable-model-invocation: true",
+            "unknown frontmatter fields: disable-model-invocation",
+        ),
         (
             "description: Validate a compact fixture. Use for contract tests.",
             'description: ""',

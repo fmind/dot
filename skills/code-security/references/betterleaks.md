@@ -1,6 +1,6 @@
 ---
 name: betterleaks
-description: "Scan the working tree and history for secrets. Handle confirmed exposure."
+description: "Scan the working tree and history for secrets, and handle confirmed exposure."
 ---
 
 # Betterleaks

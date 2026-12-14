@@ -1,6 +1,6 @@
 ---
 name: mlflow
-description: "Track MLflow experiments, lineage, and GenAI evals. Evaluate, alias-promote, and roll back models."
+description: "Track MLflow experiments, lineage, and GenAI evals, and evaluate, alias-promote, or roll back models."
 ---
 
 # MLflow Tracking, Registry & Model Delivery

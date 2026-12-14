@@ -5,7 +5,9 @@ description: "Operate Kubernetes: kubectl, Helm, kustomize, kubeconform, stern."
 
 # Kubernetes Cluster and Workload Operations
 
-Inspect clusters, validate manifests, deploy Helm and Kustomize releases, and read bounded logs with `kubectl`, `helm`, `kustomize`, `kubeconform`, and `stern` ([docker](../docker/GUIDE.md) owns container runtimes, and [opentofu](../opentofu/GUIDE.md) owns cloud cluster provisioning). None of these tools (or `k3d`) are installed globally, so pin required ones in the project's `mise.toml` via `mise use --pin <tool>` ([mise](../../../mise/SKILL.md)), confirm authority before mutating clusters or incurring spend, and pass `--context` and `--namespace` (`--kube-context` in Helm) on every call.
+Inspect clusters, validate manifests, deploy Helm and Kustomize releases, and read bounded logs with `kubectl`, `helm`, `kustomize`, `kubeconform`, and `stern` ([docker](../docker/GUIDE.md) owns container runtimes, and [opentofu](../opentofu/GUIDE.md) owns cloud cluster provisioning).
+
+None of these tools (or `k3d`) are installed globally, so pin required ones in the project's `mise.toml` via `mise use --pin <tool>` ([mise](../../../mise/SKILL.md)), confirm authority before mutating clusters or incurring spend, and pass `--context` and `--namespace` (`--kube-context` in Helm) on every call.
 
 ## Workflow
 
@@ -49,10 +51,15 @@ kubectl --context <context> get events -n <namespace>
 
 ## Manifest Defaults
 
+### Security and access
+
 - **Pod Security `restricted`**: Set `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `seccompProfile.type: RuntimeDefault`, `readOnlyRootFilesystem: true`, and `automountServiceAccountToken: false` (mount `emptyDir` for writable scratch).
+- **Secrets and RBAC**: Keep plaintext `Secret` YAML out of Git (use External Secrets, [SOPS](../state-encryption.md#sops-for-yamljson-secrets-iac--kubernetes), or KMS) and scope permissions with namespace `RoleBinding` instead of `ClusterRoleBinding`.
+
+### Probes and resources
+
 - **Probes and graceful drain**: Separate `readinessProbe`, `livenessProbe`, and `startupProbe`, and add a `lifecycle.preStop` drain delay with `terminationGracePeriodSeconds` exceeding drain plus in-flight request timeouts.
 - **Resources**: Declare CPU and memory `requests` plus memory and `ephemeral-storage` `limits` (omit CPU limits unless strict throttling is required).
-- **Secrets and RBAC**: Keep plaintext `Secret` YAML out of Git (use External Secrets, [SOPS](../state-encryption.md#sops-for-yamljson-secrets-iac--kubernetes), or KMS) and scope permissions with namespace `RoleBinding` instead of `ClusterRoleBinding`.
 
 ## Gotchas
 

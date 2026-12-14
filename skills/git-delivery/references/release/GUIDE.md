@@ -5,7 +5,9 @@ description: "Prepare, publish when requested, or verify versioned releases."
 
 # Release
 
-Prepare, publish, or verify versioned releases using Conventional Commits, curated changelogs or signed tag notes, and GitHub release attestations. Prefer the repository's own release task when present.
+Prepare, publish, or verify versioned releases using Conventional Commits, curated changelogs or signed tag notes, and GitHub release attestations.
+
+Prefer the repository's own release task when present.
 
 ## Workflow
 
@@ -33,10 +35,15 @@ Prepare, publish, or verify versioned releases using Conventional Commits, curat
 
 ## Gotchas
 
+### Tag and version integrity
+
 - **Published tags are immutable**: Never move a published tag or overwrite assets to mask a failed check.
+- **Keep `vX.Y.Z` tags and check static versions**: Retain the `v` prefix and bump non-VCS version constants alongside the release commit.
+
+### Candidate and audit boundaries
+
 - **Qualify the exact candidate**: Preserve unrelated dirty edits and gate the materialized release commit rather than an earlier `HEAD`.
 - **Verification is read-only**: Auditing a release grants zero authority to retag or re-upload.
-- **Keep `vX.Y.Z` tags and check static versions**: Retain the `v` prefix and bump non-VCS version constants alongside the release commit.
 
 ## Documentation
 

@@ -5,7 +5,9 @@ description: "Scan dependencies, IaC, images, and licenses, and generate SBOMs."
 
 # Trivy
 
-Scan non-`uv` dependencies, IaC, images, licenses, and SBOMs with committed [trivy.yaml](templates/trivy.yaml). Set `exit-code: 1` to block, omit `secret` from `scan.scanners` so [betterleaks](../betterleaks.md) stays sole secret scanner (pure-Python repos without containers or IaC rely on `uv audit` and [jactionlint](../../../github/references/jactionlint.md)), and verify active scanners, severities, exclusions, and `ignore-unfixed` before claiming coverage (`uv.lock` and `aube-lock.yaml` carry no license metadata, so `license` evaluates container, OS, and installed package metadata).
+Scan non-`uv` dependencies, IaC, images, licenses, and SBOMs with committed [trivy.yaml](templates/trivy.yaml).
+
+Set `exit-code: 1` to block, omit `secret` from `scan.scanners` so [betterleaks](../betterleaks.md) stays sole secret scanner (pure-Python repos without containers or IaC rely on `uv audit` and [jactionlint](../../../github/references/jactionlint.md)), and verify active scanners, severities, exclusions, and `ignore-unfixed` before claiming coverage (`uv.lock` and `aube-lock.yaml` carry no license metadata, so `license` evaluates container, OS, and installed package metadata).
 
 ## Workflow
 
@@ -45,11 +47,22 @@ trivy --config trivy.yaml fs --scanners vuln,misconfig --severity MEDIUM,HIGH,CR
 
 ## Gotchas
 
-- **Isolate repo Trivy config**: Pass `--config trivy.yaml` explicitly (`--config` > `TRIVY_CONFIG` > `./trivy.yaml`), and set `TRIVY_CONFIG = "trivy.yaml"` (or `false`) and `TRIVY_NO_PROGRESS = "true"` in project `mise.toml` `[env]` so local runs match CI. Avoid global `TRIVY_CONFIG` (prefer global `TRIVY_DISABLE_TELEMETRY=true` and `TRIVY_SKIP_VERSION_CHECK=true` so ad-hoc `trivy image` runs never inherit repo `skip-dirs`), and scan untrusted repos from outside with independent `--config`, `--ignorefile ''`, and `--skip-dirs ''`.
+### Configuration and isolation
+
+- **Isolate repo Trivy config**: Pass `--config trivy.yaml` explicitly (`--config` > `TRIVY_CONFIG` > `./trivy.yaml`), and set `TRIVY_CONFIG = "trivy.yaml"` (or `false`) and `TRIVY_NO_PROGRESS = "true"` in project `mise.toml` `[env]` so local runs match CI.
+- **Avoid global `TRIVY_CONFIG`**: Prefer global `TRIVY_DISABLE_TELEMETRY=true` and `TRIVY_SKIP_VERSION_CHECK=true` so ad-hoc `trivy image` runs never inherit repo `skip-dirs`, and scan untrusted repos from outside with independent `--config`, `--ignorefile ''`, and `--skip-dirs ''`.
 - **Disable telemetry in `trivy.yaml`**: Set `scan.disable-telemetry: true` and `scan.skip-version-check: true` (`--debug` verifies).
+
+### Images and licenses
+
 - **Pass `--skip-dirs ''` on images and untrusted skills**: Prevent repo `**/.venv` or `**/node_modules` exclusions from hiding `/app/.venv` packages or bundled files, and scan immutable `@<digest>` refs rather than mutable tags.
-- **Keep license gates honest**: `severity: [HIGH, CRITICAL]` skips `MEDIUM` and `UNKNOWN` license hits (`LGPL`, `MPL`, `CC-BY-NC`, custom EULAs). Pass `--scanners license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` during release or dependency audits and resolve hits against distribution policy.
-- **Map `aube-lock.yaml` and air-gap runs**: Add `pnpm:aube-lock\.yaml` in `scan.file-patterns` (Trivy reads `uv.lock` natively). For air-gapped runs, pre-cache DBs/checks and pass `--skip-db-update`, `--skip-java-db-update`, `--skip-check-update`, and `--offline-scan` ([air-gap docs](https://trivy.dev/docs/latest/advanced/air-gap/)), reporting DB age and gaps.
+- **Surface skipped license tiers**: `severity: [HIGH, CRITICAL]` skips `MEDIUM` and `UNKNOWN` license hits (`LGPL`, `MPL`, `CC-BY-NC`, custom EULAs).
+- **Run full license audits**: Pass `--scanners license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` during release or dependency audits and resolve hits against distribution policy.
+
+### Lockfiles, air-gap, and alternatives
+
+- **Map `aube-lock.yaml`**: Add `pnpm:aube-lock\.yaml` in `scan.file-patterns`, since Trivy reads `uv.lock` natively.
+- **Air-gapped runs**: Pre-cache DBs/checks and pass `--skip-db-update`, `--skip-java-db-update`, `--skip-check-update`, and `--offline-scan` ([air-gap docs](https://trivy.dev/docs/latest/advanced/air-gap/)), reporting DB age and gaps.
 - **Vendor-diversified fallbacks**: Pin `osv-scanner` (`mise use --pin osv-scanner`) for multi-ecosystem lockfiles or `grype` plus `syft` (`mise use --pin grype syft`) for decoupled container and SBOM scans when avoiding Aqua tooling.
 
 ## Documentation

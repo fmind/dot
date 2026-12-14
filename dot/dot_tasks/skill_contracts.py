@@ -48,10 +48,7 @@ GUIDE_START = "<!-- guides:start -->"
 GUIDE_END = "<!-- guides:end -->"
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 FRONTMATTER_FIELDS = {
-    "allowed-tools",
-    "compatibility",
     "description",
-    "disable-model-invocation",
     "name",
 }
 _BUDGET_HINT = "reduce instructions or discovery without losing task triggers"
@@ -191,8 +188,6 @@ def _skill_findings(root: Path, name: str, path: Path, *, valid_supagents: set[s
         return findings
     if unknown := sorted(set(meta) - FRONTMATTER_FIELDS):
         findings.append(f"{rel}: unknown frontmatter fields: {', '.join(unknown)}")
-    if "disable-model-invocation" in meta and not isinstance(meta["disable-model-invocation"], bool):
-        findings.append(f"{rel}: disable-model-invocation must be a boolean")
     if (declared := meta.get("name")) != name:
         findings.append(f"{rel}: frontmatter name {declared!r} must match its directory {name!r}")
     if not isinstance(declared, str) or len(declared) > MAX_NAME or NAME_PATTERN.fullmatch(declared) is None:

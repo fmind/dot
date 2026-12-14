@@ -5,7 +5,9 @@ description: "MCP tool and context clients/servers, transports, schemas, and pro
 
 # MCP
 
-Build typed MCP tools, resources, prompts, and clients with the official `mcp` Python SDK. [python/foundation](../../../python/references/foundation/GUIDE.md) owns project setup, [mcp-setup](../../../agent-harnesses/references/mcp-setup.md) owns host registration, and [A2A](../a2a.md) owns agent-to-agent tasks.
+Build typed MCP tools, resources, prompts, and clients with the official `mcp` Python SDK.
+
+[python/foundation](../../../python/references/foundation/GUIDE.md) owns project setup, [mcp-setup](../../../agent-harnesses/references/mcp-setup.md) owns host registration, and [A2A](../a2a.md) owns agent-to-agent tasks.
 
 ## Workflow
 
@@ -51,9 +53,17 @@ uv run --locked pytest -q
 
 ## Gotchas
 
-- **Target SDK v2**: Use `MCPServer` and `Client`, migrating v1 `mcp.server.fastmcp.FastMCP` per the [v2 migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/) (pin `<2` only for legacy maintenance). Third-party `fastmcp` is separate and pulled by `langchain[mcp]`.
-- **Stateless Streamable HTTP**: Never build new HTTP+SSE servers or rely on in-memory sessions across restarts or replicas. Spec 2026-07-28 (SDK 2.3.0) drops sessions and `initialize` (`Client` falls back on legacy peers) and deprecates Roots, Sampling, Logging, and DCR, so use server-minted state args, stderr/OTel logs, and Client ID Metadata Documents for OAuth.
-- **SDK 2.2 and 2.3 strictness**: Binding `0.0.0.0` leaves DNS-rebinding protection off unless explicit `TransportSecuritySettings` is passed. `x-mcp-header` parameters raise `InvalidSignature` unless plain `str`/`int`/`bool` (use `WithJsonSchema` for optional headers), and HTTP clients enforce same-origin redirects (`MCPError`) and OAuth `issuer` matching (`OAuthFlowError`).
+### SDK v2 and transport
+
+- **Target SDK v2**: Use `MCPServer` and `Client`, migrating v1 `mcp.server.fastmcp.FastMCP` per the [v2 migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/) (pin `<2` only for legacy maintenance).
+- **Distinguish third-party `fastmcp`**: Third-party `fastmcp` is separate from the official SDK and is pulled by `langchain[mcp]`.
+- **Stateless Streamable HTTP**: Never build new HTTP+SSE servers or rely on in-memory sessions across restarts or replicas.
+- **Spec 2026-07-28 (SDK 2.3.0)**: Sessions and `initialize` are dropped (`Client` falls back on legacy peers) and Roots, Sampling, Logging, and DCR are deprecated, so use server-minted state args, stderr/OTel logs, and Client ID Metadata Documents for OAuth.
+
+### Security and runtime limits
+
+- **DNS-rebinding protection**: Binding `0.0.0.0` leaves DNS-rebinding protection off unless explicit `TransportSecuritySettings` is passed.
+- **Strict headers and redirects**: `x-mcp-header` parameters raise `InvalidSignature` unless plain `str`/`int`/`bool` (use `WithJsonSchema` for optional headers), while HTTP clients enforce same-origin redirects (`MCPError`) and OAuth `issuer` matching (`OAuthFlowError`).
 - **Propagate cancellation and bound outputs**: Cancel downstream I/O on client disconnect or cancel, strip secrets from errors, cap payload size, and attach provenance to factual results.
 
 ## Official Skills

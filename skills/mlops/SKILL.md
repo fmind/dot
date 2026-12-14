@@ -9,6 +9,8 @@ Build ML workflows and statistical analyses from exploration to evaluated delive
 
 ## Routing
 
+### Guide selection and authority
+
 - Load only the matching guide below (`marimo` for notebooks, `analytics` for KPI and A/B studies) while preserving existing project libraries and formats.
 - Confirm compute and registry targets before running remote jobs or model promotions.
 
@@ -20,7 +22,7 @@ Build ML workflows and statistical analyses from exploration to evaluated delive
 - [gpu-and-serving](references/gpu-and-serving.md): PyTorch CUDA/CPU uv indexes, safetensors, and bounded vLLM GPU serving.
 - [marimo](references/marimo.md): Reactive marimo Python notebooks and apps, export, and agent pairing.
 - [ml-jobs](references/ml-jobs.md): Package notebooks into typed ML jobs and MLOps reference architectures.
-- [mlflow](references/mlflow.md): Track MLflow experiments, lineage, and GenAI evals. Evaluate, alias-promote, and roll back models.
+- [mlflow](references/mlflow.md): Track MLflow experiments, lineage, and GenAI evals, and evaluate, alias-promote, or roll back models.
 - [orchestration-and-competitions](references/orchestration-and-competitions.md): Airflow DAGs with astro and Kaggle downloads, kernels, and submissions.
 - [polars](references/polars.md): Polars lazy tabular pipelines with handoffs to Pandera, scikit-learn, and DuckDB.
 - [training](references/training.md): Pandera schema validation, leakage checks, and scikit-learn pipelines.

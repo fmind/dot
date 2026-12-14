@@ -5,13 +5,20 @@ description: "Create Typst, D2, LikeC4, Mermaid, SVG diagrams, Altair/Matplotlib
 
 # Diagrams as Code
 
-Use diagrams for boundaries, flows, lifecycles, and comparisons, and fall back to tables or lists when content is non-spatial. Simple and pleasant is default: apply client branding (never mix) or `~/.agents/DESIGN.md` ([fmind/theme](https://github.com/fmind/theme/blob/main/DESIGN.md)) and `~/.agents/themes/`, cutting chrome, gradients, and AI imagery.
+Use diagrams for boundaries, flows, lifecycles, and comparisons, and fall back to tables or lists when content is non-spatial.
+
+Keep visuals simple and pleasant by applying client branding (never mix) or `~/.agents/DESIGN.md` ([fmind/theme](https://github.com/fmind/theme/blob/main/DESIGN.md)) and `~/.agents/themes/`, cutting chrome, gradients, and AI imagery.
 
 ## Routing and visual floor
 
+### Visual defaults
+
 - **Diagram defaults**: Show the plain mental model in 3 to 5 soft-colored boxes (~10 to 15 words), or a dark-mode-safe framed mini C1/C2 card (`1px #9AA0A6` rounded `#FFFFFF` card: inputs -> grouped core -> outputs) for READMEs and briefs, moving raw flags to a table.
 - **Chart defaults**: Plot charts only when a baseline or comparison adds decision value (`15` to `18pt` labels on slides, `[DRAFT]` on unverified drafts, light scale plus winner highlight).
-- **Pick a guide**: `typst` for default flows and cards, `charts` for Altair or Matplotlib, `mermaid` for GitHub, PRs, and Zensical, `d2` for routed graphs and C4, `likec4` for multi-container C4, `svg` for logos and marks, `recording` for VHS demos, and `variants` when the look is open.
+
+### Guide selection and inspection
+
+- **Pick a guide**: Use `typst` for default flows and cards, `charts` for Altair or Matplotlib, `mermaid` for GitHub, PRs, and Zensical, `d2` for routed graphs and C4, `likec4` for multi-container C4, `svg` for logos and marks, `recording` for VHS demos, and `variants` when the look is open.
 - **Render and inspect**: Keep editable sources and inspect PNG or SVG renders directly for whitespace, `>= 12px` text, `>= 8pt` ticks, `>= 4.5:1` contrast, and light/dark legibility.
 
 ## Task guides

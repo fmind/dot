@@ -5,9 +5,11 @@ description: "Author, compile, calibrate, and run read-only adversarial reviewer
 
 # Adversarial Reviewer Subagents
 
-Keep producers dynamic (built-in subagents plus skills) and domain rules in `skills/`. Encode quality gates as 8 static, clean-context, read-only reviewer `supagents` (`code`, `design`, `security`, `human`, `visuals`, `uiux`, `project`, and web-enabled `factcheck`, detailed in [roles](references/roles.md)), never 1:1 skill mirrors.
+Keep producers dynamic (built-in subagents plus skills) and domain rules in `skills/`, encoding quality gates as 8 static, clean-context, read-only reviewer `supagents` (`code`, `design`, `security`, `human`, `visuals`, `uiux`, `project`, and web-enabled `factcheck`, detailed in [roles](references/roles.md)) rather than 1:1 skill mirrors.
 
-Pass active skill paths at invocation time (Skill-as-Rubric), or add project-local `<org>-review-*` roles only for standing personas. Project `AGENTS.md`, `DESIGN.md`, and `SECURITY.md` override defaults without weakening security or `Output Contract`, and the coordinator arbitrates via [balancing](references/balancing.md).
+Pass active skill paths at invocation time (Skill-as-Rubric), or add project-local `<org>-review-*` roles only for standing personas.
+
+Project `AGENTS.md`, `DESIGN.md`, and `SECURITY.md` override defaults without weakening security or `Output Contract`, and the coordinator arbitrates via [balancing](references/balancing.md).
 
 ## Triggering & Coordinator Loop
 
@@ -30,7 +32,8 @@ dot context --check
 
 - **Tier 1 (`1` role)**: Run `code` (`inherit`) or `human`/`visuals`/`uiux`/`project` (`flash`) with diff or target paths and active skills.
 - **Tier 2 (`2` roles cap)**: Run `code` + `security` on whole-repo sweeps, adding `design` for refactors or `factcheck` for external claims (sanitized extracts in `/var/tmp` on secret-bearing repos).
-- Switch follow-ups to diff-only (`git diff <base>`). On headless `agy --agent`, pass `--model gemini-4-hydrogen-medium` (`-high`) for routine/Round-2 runs and `--model gemini-4-neon-high` (`-xhigh`) for `security` and major releases.
+- Switch follow-ups to diff-only (`git diff <base>`).
+- On headless `agy --agent`, pass `--model gemini-4-hydrogen-medium` (`-high`) for routine or Round-2 runs and `--model gemini-4-neon-high` (`-xhigh`) for `security` and major releases.
 
 ### 4. Triage and ratchet
 

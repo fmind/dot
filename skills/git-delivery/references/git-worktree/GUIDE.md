@@ -51,10 +51,15 @@ git clone --no-hardlinks --no-checkout <source> <dest>
 
 ## Gotchas
 
-- **Clean `HEAD` != dirty checkout**: Passing in a clean worktree never proves uncommitted edits.
+### Isolation boundaries
+
 - **Linked worktrees are not sandboxes**: They share `.git` objects, refs, config, and hooks.
-- **Never force reuse**: Never force, stash, reset, or clean a busy branch or dirty path.
 - **Replace external symlinks**: Symlinks pointing back into `<source>` break isolation, so swap in fixtures or stop that test.
+
+### Dirty-tree safety
+
+- **Clean `HEAD` != dirty checkout**: Passing in a clean worktree never proves uncommitted edits.
+- **Never force reuse**: Never force, stash, reset, or clean a busy branch or dirty path.
 
 ## Documentation
 

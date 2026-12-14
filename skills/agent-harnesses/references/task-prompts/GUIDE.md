@@ -5,7 +5,9 @@ description: "Write task, delegation, and handoff prompts, or resume, compact, a
 
 # Task and Continuation Prompts
 
-Write self-contained prompts for an agent starting without this conversation. [agent-frameworks](../../../agent-frameworks/SKILL.md) owns embedded application prompts, and [continuation](references/continuation.md) owns native session resume or compaction when state carries over.
+Write self-contained prompts for an agent starting without this conversation.
+
+[agent-frameworks](../../../agent-frameworks/SKILL.md) owns embedded application prompts, and [continuation](references/continuation.md) owns native session resume or compaction when state carries over.
 
 ## Workflow
 
@@ -40,8 +42,13 @@ git status --short --branch
 
 ## Gotchas
 
+### Scope and provenance
+
 - **Authority travels with the task**: Separate approved actions from proposals, since writing a prompt grants no new permission.
 - **Cite, never paste**: Keep failures and proof gaps explicit, and reference `path:line` instead of copying source code or `AGENTS.md`.
+
+### Hygiene and test audits
+
 - **Keep `.agents/prompts/` untracked**: Verify ignore coverage with `git check-ignore -q .agents/prompts/x.md` (covered by global Git ignore, and on external hosts where it exits `1`, append `.agents/prompts/` to `.git/info/exclude` rather than tracked `.gitignore`), committing prompts only on request.
 - **Audit test diffs on autonomous runs (opt-in)**: When an unattended run touches tests or fixtures, inspect `git diff -- tests/` separately for weakened assertions, added skips, or hardcoded fixture values before accepting a green exit.
 

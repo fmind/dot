@@ -5,7 +5,9 @@ description: "Schedule/debug local jobs via systemd timers, launchd."
 
 # Scheduled Jobs
 
-Schedule bounded commands via native user schedulers and verify triggered runs. [python/script](../../../python/references/script/GUIDE.md) owns scripts, and [mise](../../../mise/SKILL.md) owns tasks.
+Schedule bounded commands via native user schedulers and verify triggered runs.
+
+[python/script](../../../python/references/script/GUIDE.md) owns scripts, and [mise](../../../mise/SKILL.md) owns tasks.
 
 ## Workflow
 
