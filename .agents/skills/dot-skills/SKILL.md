@@ -48,7 +48,7 @@ dot context --check --details
 ### 4. Rename or remove atomically
 
 - Search all references first, then update the directory, frontmatter `name`, and links together while keeping historical logs intact.
-- Retired global links stay untouched by `dot sync`; verify with `readlink` that they point to this checkout before unlinking them manually.
+- `dot sync` automatically prunes broken `~/.agents/skills/<name>` symlinks that point into this checkout while preserving foreign links and directories.
 
 ```bash
 rg <old-name> skills .agents/skills dot tests
@@ -59,7 +59,7 @@ rg <old-name> skills .agents/skills dot tests
 ### Symlink safety
 
 - **Keep `~/.agents/skills/` a real directory**: Never use `exact_` or a catalog symlink, since third-party packages coexist there and apply refuses collisions.
-- **Clean up dangling retired links**: Broken links make `dot context` fail closed, so confirm via `readlink` that a link points to this checkout before unlinking and applying.
+- **Dangling foreign links**: `dot sync` only prunes broken links pointing into this checkout; `dot context` fails closed on foreign dangling links until you resolve them manually.
 - **Fix links after checkout relocation**: After moving this repo, verify stale targets with `readlink`, `unlink` only old-checkout links, and re-run `mise run apply`.
 
 ### Export

@@ -426,6 +426,37 @@ def _plan_symlink(
     return SyncResult(spec_id, link, "ok"), False
 
 
+def _plan_retired_skill_removals(
+    catalog: Path,
+    skills_root: Path,
+    active_names: set[str],
+) -> tuple[list[SyncResult], list[Path]]:
+    results: list[SyncResult] = []
+    removals: list[Path] = []
+    for entry in sorted(catalog.iterdir()):
+        if entry.name in active_names:
+            continue
+        try:
+            entry_info = entry.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISLNK(entry_info.st_mode):
+            continue
+        link_target = entry.readlink()
+        if link_target == skills_root / entry.name and not link_target.exists():
+            results.append(
+                SyncResult(
+                    f"skills/{entry.name}",
+                    entry,
+                    "changed",
+                    reason="removed retired link",
+                    diff=f"- symlink ~/.agents/skills/{entry.name} -> {link_target}\n",
+                )
+            )
+            removals.append(entry)
+    return results, removals
+
+
 def _sync_skill_links(
     resolved_source: Path,
     *,
@@ -444,6 +475,7 @@ def _sync_skill_links(
 
     results: list[SyncResult] = []
     pending: list[tuple[Path, Path, bool]] = []
+    pending_removals: list[Path] = []
 
     skill_names = sorted(
         entry.name for entry in skills_root.iterdir() if entry.is_dir() and (entry / "SKILL.md").is_file()
@@ -462,6 +494,10 @@ def _sync_skill_links(
         results.append(res)
         if create:
             pending.append((link, expected, False))
+
+    if catalog_info is not None:
+        retired_results, pending_removals = _plan_retired_skill_removals(catalog, skills_root, set(skill_names))
+        results.extend(retired_results)
 
     host_link = resolved_home / _HOST_SKILL_LINK
     reject_symlink_path(host_link.parent, resolved_home, "host skills directory")
@@ -484,6 +520,8 @@ def _sync_skill_links(
             else:
                 link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(target_path, target_is_directory=True)
+        for retired in pending_removals:
+            retired.unlink()
     return results
 
 

@@ -66,7 +66,7 @@ chezmoi unmanaged
 - **Escape foreign `{{ ... }}` delimiters**: Write ``{{`{{ .Destination }}`}}`` and verify with `chezmoi execute-template < file`.
 - **`.chezmoiignore` negation**: Leading `!` overrides ignore patterns regardless of order.
 - **Retire targets via `.chezmoiremove`**: Deleting a source file leaves its target behind, so remove targets explicitly in `.chezmoiremove`.
-- **Unlink retired skill symlinks manually**: Retired skill symlinks stay untouched until unlinked after checking `readlink` ([dot-skills](../dot-skills/SKILL.md)).
+- **Pruned retired skill symlinks**: `dot sync` automatically unlinks broken `~/.agents/skills/<name>` symlinks owned by this checkout while leaving foreign links untouched ([dot-skills](../dot-skills/SKILL.md)).
 
 ### Hooks and runtime
 

@@ -22,7 +22,9 @@ def installation(tmp_path: Path) -> tuple[Path, Path]:
 
 
 @pytest.mark.parametrize("rename", [False, True])
-def test_retired_repository_links_need_explicit_cleanup(installation: tuple[Path, Path], rename: bool) -> None:
+def test_retired_repository_links_are_pruned_when_owned_by_source(
+    installation: tuple[Path, Path], rename: bool
+) -> None:
     source, home = installation
     sync_configs(source, home=home, write=True)
     catalog = home / ".agents/skills"
@@ -35,19 +37,23 @@ def test_retired_repository_links_need_explicit_cleanup(installation: tuple[Path
         (source / "skills/python/SKILL.md").unlink()
         (source / "skills/python").rmdir()
 
-    sync_configs(source, home=home, write=False)
+    preview = sync_configs(source, home=home, write=False)
+    retired = next(r for r in preview if r.spec == "skills/python")
+    assert retired.status == "changed"
+    assert retired.reason == "removed retired link"
+    assert "- symlink ~/.agents/skills/python ->" in retired.diff
     assert (catalog / "python").is_symlink()
-    for _ in range(2):
-        sync_configs(source, home=home, write=True)
-        assert (catalog / "python").is_symlink()
-        assert (peer / "SKILL.md").read_text(encoding="utf-8") == "# Another package\n"
-        if rename:
-            assert (catalog / "python-workflow").resolve() == (source / "skills/python-workflow").resolve()
 
-    target = catalog / "python"
-    # Removal remains an explicit, owner-checked action outside dot's runtime.
-    assert target.is_symlink()
-    assert target.readlink() == (source / "skills/python").resolve()
+    applied = sync_configs(source, home=home, write=True)
+    assert any(r.spec == "skills/python" and r.status == "changed" for r in applied)
+    assert not (catalog / "python").is_symlink()
+    assert not (catalog / "python").exists()
+    assert (peer / "SKILL.md").read_text(encoding="utf-8") == "# Another package\n"
+    if rename:
+        assert (catalog / "python-workflow").resolve() == (source / "skills/python-workflow").resolve()
+
+    again = sync_configs(source, home=home, write=True)
+    assert all(r.status == "ok" for r in again)
     assert (peer / "SKILL.md").read_text(encoding="utf-8") == "# Another package\n"
 
 

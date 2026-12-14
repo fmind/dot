@@ -374,11 +374,26 @@ def test_sync_configs_manages_skill_links_atomically_and_reports_diffs(tmp_path:
         ("skills/.gemini", "ok"),
     ]
 
-    # Conflict on a later link fails before mutating earlier missing links.
+    # Conflict on a later link fails before mutating earlier missing links or retired links.
     (source / "skills/beta").mkdir(parents=True)
     (source / "skills/beta/SKILL.md").write_text("# Beta\n", encoding="utf-8")
+    retired_link = home / ".agents/skills/retired"
+    retired_link.symlink_to((source / "skills/retired").resolve(), target_is_directory=True)
+    foreign_dangling = home / ".agents/skills/foreign-dangling"
+    foreign_dangling.symlink_to(tmp_path / "elsewhere/missing", target_is_directory=True)
     (home / ".gemini/config/skills").unlink()
     (home / ".gemini/config/skills").mkdir()
     with pytest.raises(DotError, match=r"~/\.gemini/config/skills already exists"):
         sync_configs(source, home=home, os_name="linux", write=True)
     assert not (home / ".agents/skills/beta").exists()
+    assert retired_link.is_symlink()
+    assert foreign_dangling.is_symlink()
+
+    # Once the host link conflict is resolved, retired self-owned links are pruned while foreign dangling links stay.
+    (home / ".gemini/config/skills").rmdir()
+    pruned = sync_configs(source, home=home, os_name="linux", write=True)
+    assert any(
+        r.spec == "skills/retired" and r.status == "changed" and r.reason == "removed retired link" for r in pruned
+    )
+    assert not retired_link.is_symlink()
+    assert foreign_dangling.is_symlink()
