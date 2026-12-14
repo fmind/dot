@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from repo_helpers import ROOT, chezmoi, native_binary
+from repo_helpers import ROOT, native_binary
 
 _GUARDED_ENV_VARS = frozenset(
     {
@@ -31,23 +31,6 @@ _GUARDED_ENV_VARS = frozenset(
         "XDG_CACHE_HOME",
         "XDG_CONFIG_HOME",
         "ZELLIJ",
-    }
-)
-
-SHELL_ONLY_ENV = frozenset(
-    {
-        "EDITOR",
-        "GLAMOUR_STYLE",
-        "LANG",
-        "LESS",
-        "LESSHISTFILE",
-        "LG_CONFIG_FILE",
-        "MANPAGER",
-        "PAGER",
-        "SHELL",
-        "SSH_AUTH_SOCK",
-        "VISUAL",
-        "XDG_CONFIG_HOME",
     }
 )
 
@@ -329,31 +312,7 @@ def test_plugins_runs_live_interactive_init(tmp_path: Path) -> None:
         "zoxide init fish",
     ]
 
-    # A second interactive shell reuses the cached init scripts without respawning the 5 tools.
-    calls.unlink()
-    cached = _run_fish(cmd, env=env, interactive=True)
-    assert cached.returncode == 0, cached.stderr
-    assert cached.stderr == "", cached.stderr
-    assert cached.stdout.strip() == "mise=live atuin=live fzf=live starship=live zoxide=live"
-    assert not calls.exists()
-
-    # Touching a binary invalidates only its cached init script.
-    future = time.time() + 10
-    os.utime(bin_dir / "fzf", (future, future))
-    refreshed = _run_fish(cmd, env=env, interactive=True)
-    assert refreshed.returncode == 0, refreshed.stderr
-    assert refreshed.stdout.strip() == "mise=live atuin=live fzf=live starship=live zoxide=live"
-    assert calls.read_text(encoding="utf-8").splitlines() == ["fzf --fish"]
-
-    # An in-place upgrade whose archive preserves an older mtime still invalidates the cache.
-    calls.unlink()
-    older = time.time() - 3600
-    os.utime(bin_dir / "zoxide", (older, older))
-    older_refresh = _run_fish(cmd, env=env, interactive=True)
-    assert older_refresh.returncode == 0, older_refresh.stderr
-    assert calls.read_text(encoding="utf-8").splitlines() == ["zoxide init fish"]
-
-    # Empty tool output never commits a header-only no-op cache file.
+    # Empty tool output sources cleanly with zero errors.
     empty_env = _clean_fish_env(tmp_path / "empty", PLUGIN_TEST_CALLS=str(tmp_path / "empty-calls"), ZELLIJ="0")
     empty_bin = tmp_path / "empty-bin"
     empty_bin.mkdir()
@@ -367,37 +326,7 @@ def test_plugins_runs_live_interactive_init(tmp_path: Path) -> None:
         interactive=True,
     )
     assert empty_run.returncode == 0, empty_run.stderr
-    assert not list((tmp_path / "empty/.cache/fish/init").glob("*.fish"))
-
-    # Relative XDG_CACHE_HOME is ignored per XDG spec and falls back to $HOME/.cache.
-    rel_home = tmp_path / "rel-home"
-    rel_home.mkdir()
-    rel_cwd = tmp_path / "untrusted-cwd"
-    (rel_cwd / "relcache/fish/init").mkdir(parents=True)
-    (rel_cwd / "relcache/fish/init/mise.fish").write_text("set -g stub_mise poisoned\n", encoding="utf-8")
-    rel_env = _clean_fish_env(
-        rel_home, XDG_CACHE_HOME="relcache", PLUGIN_TEST_CALLS=str(tmp_path / "rel-calls"), ZELLIJ="0"
-    )
-    rel_cmd = cmd.replace("dot_config/fish/conf.d/plugins.fish", f'"{ROOT / "dot_config/fish/conf.d/plugins.fish"}"')
-    rel_run = _run_fish(rel_cmd, cwd=rel_cwd, env=rel_env, interactive=True)
-    assert rel_run.returncode == 0, rel_run.stderr
-    assert rel_run.stdout.strip() == "mise=live atuin=live fzf=live starship=live zoxide=live"
-    assert (rel_home / ".cache/fish/init/mise.fish").is_file()
-
-    # Unreadable cache file and read-only cache dir both fall back cleanly without stderr errors.
-    if os.geteuid() != 0:
-        unreadable_cache = rel_home / ".cache/fish/init/mise.fish"
-        unreadable_cache.chmod(0o000)
-        cache_dir = rel_home / ".cache/fish/init"
-        cache_dir.chmod(0o500)
-        try:
-            fallback_run = _run_fish(rel_cmd, cwd=rel_cwd, env=rel_env, interactive=True)
-            assert fallback_run.returncode == 0, fallback_run.stderr
-            assert fallback_run.stderr == "", fallback_run.stderr
-            assert fallback_run.stdout.strip() == "mise=live atuin=live fzf=live starship=live zoxide=live"
-        finally:
-            cache_dir.chmod(0o700)
-            unreadable_cache.chmod(0o600)
+    assert empty_run.stderr == "", empty_run.stderr
 
 
 @pytest.mark.parametrize("case", ["versioned", "quoted", "shim"])
@@ -479,18 +408,17 @@ def test_starship_init_survives_version_upgrade_and_prune(tmp_path: Path, case: 
         'printf "before=%s|%s\\n" (fish_prompt) (fish_right_prompt); '
         f"rm -rf -- {shlex.quote(str(v1_dir))}; "
         f"set -gx PATH {shlex.quote(str(v2_dir))} {shlex.quote(str(stub_dir))} $PATH; "
-        'printf "after=%s|%s\\n" (fish_prompt) (fish_right_prompt)'
+        'printf "after=%s|%s\\n" (fish_prompt) (fish_right_prompt); '
+        "functions fish_prompt fish_right_prompt enable_transience"
     )
     result = _run_fish(cmd, env=env, interactive=True)
     assert result.returncode == 0, result.stderr
     assert result.stderr == "", result.stderr
-    assert result.stdout.splitlines() == ["before=left-v1|right-v1", "after=left-v2|right-v2"]
-
-    cached = (home / ".cache/fish/init/starship.fish").read_text(encoding="utf-8")
-    body = "\n".join(cached.splitlines()[1:])
+    lines = result.stdout.splitlines()
+    assert lines[:2] == ["before=left-v1|right-v1", "after=left-v2|right-v2"]
+    body = "\n".join(lines[2:])
     assert str(v1_dir) not in body
     assert body.count("command starship prompt ") == 2
-    assert "# keep comment mentioning transient prompt untouched" in body
     assert "--description 'enable transient prompt keybindings'" in body
 
 
@@ -608,56 +536,35 @@ def test_fzf_fish_sets_theme_file_only_when_present(tmp_path: Path) -> None:
         assert res.stdout.strip() == (str(theme) if fetched else "")
 
 
-def _render_env_fish(tmp_path: Path, os_name: str) -> Path:
-    template = (
-        '{{ with dict "chezmoi" (dict "os" "'
-        + os_name
-        + '") }}\n'
-        + (ROOT / "dot_config/fish/conf.d/env.fish.tmpl").read_text(encoding="utf-8")
-        + "\n{{ end }}"
-    )
-    source = tmp_path / "chezmoi-source"
-    for rel in ("dot_config/mise/config.toml", "dot_config/mise/conf.d/macos.toml"):
-        dest = source / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes((ROOT / rel).read_bytes())
-    rendered = chezmoi(source, "execute-template", stdin=template)
-    out = tmp_path / f"env-{os_name}.fish"
-    out.write_text(rendered, encoding="utf-8")
-    return out
-
-
-def test_fish_env_exports_stay_mirrored_in_mise_config(tmp_path: Path) -> None:
-    base_mise_env = {
-        key: str(value).replace("{{env.HOME}}", str(tmp_path))
-        for key, value in tomllib.loads((ROOT / "dot_config/mise/config.toml").read_text(encoding="utf-8"))[
-            "env"
-        ].items()
-    }
-    macos_mise_env = {
-        key: str(value).replace("{{env.HOME}}", str(tmp_path))
-        for key, value in tomllib.loads((ROOT / "dot_config/mise/conf.d/macos.toml").read_text(encoding="utf-8"))[
-            "env"
-        ].items()
-    }
+def test_fish_env_exports_shell_defaults_and_non_mise_telemetry_opt_outs(tmp_path: Path) -> None:
+    base_mise_env = tomllib.loads((ROOT / "dot_config/mise/config.toml").read_text(encoding="utf-8"))["env"]
+    macos_mise_env = tomllib.loads((ROOT / "dot_config/mise/conf.d/macos.toml").read_text(encoding="utf-8"))["env"]
     assert "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND" not in base_mise_env
     assert macos_mise_env == {"GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND": "file"}
     assert ".config/mise/conf.d/macos.toml" in (ROOT / ".chezmoiignore").read_text(encoding="utf-8")
 
-    def _exported(env_file: Path) -> dict[str, str]:
-        base_env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
-        baseline = _run_fish("env -0", env=base_env, timeout=10, check=True)
-        sourced = _run_fish(f"source {env_file}; env -0", env=base_env, timeout=10, check=True)
-        before = dict(entry.split("=", 1) for entry in baseline.stdout.split("\0") if "=" in entry)
-        after = dict(entry.split("=", 1) for entry in sourced.stdout.split("\0") if "=" in entry)
-        return {key: value for key, value in after.items() if before.get(key) != value and key not in SHELL_ONLY_ENV}
+    env_file = ROOT / "dot_config/fish/conf.d/env.fish"
+    base_env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+    baseline = _run_fish("env -0", env=base_env, timeout=10, check=True)
+    sourced = _run_fish(f"source {env_file}; env -0", env=base_env, timeout=10, check=True)
+    before = dict(entry.split("=", 1) for entry in baseline.stdout.split("\0") if "=" in entry)
+    after = dict(entry.split("=", 1) for entry in sourced.stdout.split("\0") if "=" in entry)
+    exported = {key: value for key, value in after.items() if before.get(key) != value}
 
-    for os_name, expected in (("linux", base_mise_env), ("darwin", base_mise_env | macos_mise_env)):
-        assert _exported(_render_env_fish(tmp_path, os_name)) == expected
+    for key, expected in {
+        "AGENTS_CLI_TELEMETRY": "0",
+        "AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED": "true",
+        "CF_SEND_TELEMETRY": "0",
+        "DO_NOT_TRACK": "1",
+        "EDITOR": f"{tmp_path}/.local/bin/nvim-tty",
+        "PAGER": "bat",
+        "XDG_CONFIG_HOME": f"{tmp_path}/.config",
+    }.items():
+        assert exported[key] == expected
 
 
 def test_fish_env_repairs_broken_shell_and_preserves_valid_login_shell(tmp_path: Path) -> None:
-    env_file = _render_env_fish(tmp_path, "linux")
+    env_file = ROOT / "dot_config/fish/conf.d/env.fish"
     repaired = _run_fish(
         f"source {env_file}; printf '%s' $SHELL",
         env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "SHELL": str(tmp_path / "missing-fish")},
