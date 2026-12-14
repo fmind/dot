@@ -67,6 +67,7 @@ uv run --locked --project dot pytest -c dot/pyproject.toml -q tests/workstation/
 
 ```bash
 uv run --locked --project dot pytest -c dot/pyproject.toml -q <test_file>.py
+mise run claims
 mise run check:python ::: check:chezmoi
 ```
 

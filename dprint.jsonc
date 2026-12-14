@@ -4,6 +4,7 @@
   "lineWidth": 120,
   "excludes": [
     "**/*-lock.json",
+    "dot/claims/",
     "dot_config/mise/locks/**"
   ],
   "markdown": {

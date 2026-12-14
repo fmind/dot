@@ -1,0 +1,117 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "text": "Measured source and project discovery budgets"
+            },
+            {
+              "key": "schema",
+              "value": "dot.context/v6"
+            },
+            {
+              "key": "combined_skills",
+              "value": 2
+            },
+            {
+              "key": "combined_subagents",
+              "value": 2
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Measure source and project catalogs with --check --json"
+            },
+            {
+              "status": "passed",
+              "title": "Verify --quiet --json emits the compact budget envelope only"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CTX-BUDGET",
+      "id_explicit": true,
+      "qualname": "test_context_measures_source_and_project_budgets_with_quiet_json",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_context_budget.py"
+      },
+      "status": "implemented",
+      "summary": "",
+      "tags": [
+        "cli",
+        "context"
+      ],
+      "title": "`dot context` reports global, local, and combined token budgets (`dot.context/v6`) and honors `--source` and `--quiet`"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "text": "Verified budget overflow, duplicate collision, and flag conflict gates"
+            },
+            {
+              "key": "conflict_exit",
+              "value": 2
+            },
+            {
+              "key": "check_fail_exit",
+              "value": 1
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Reject --quiet combined with --details with exit code 2"
+            },
+            {
+              "status": "passed",
+              "title": "Fail --check when local AGENTS.md exceeds the 5,000-token context limit"
+            },
+            {
+              "status": "passed",
+              "title": "Fail --check when duplicate skill or subagent names collide across global and local scopes"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CTX-GATES",
+      "id_explicit": true,
+      "qualname": "test_context_fails_on_budget_overflow_duplicates_and_flag_conflicts",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_context_budget.py"
+      },
+      "status": "implemented",
+      "summary": "",
+      "tags": [
+        "cli",
+        "context"
+      ],
+      "title": "`dot context --check` exits 1 on over-budget instructions or duplicate names and exits 2 on `--quiet --details`"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 2,
+    "skipped": 0,
+    "todo": 0,
+    "total": 2
+  },
+  "description": "Black-box verification of `dot context` discovery measurements, `--source` inspection, budget checks, and duplicate guards.",
+  "schema_version": 1,
+  "slug": "context-budget",
+  "title": "Agent Context Budget"
+}

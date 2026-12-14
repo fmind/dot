@@ -1,0 +1,126 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "text": "Verified precedence and fail-closed config validation"
+            },
+            {
+              "key": "config_free_commands",
+              "value": [
+                "context",
+                "sync"
+              ]
+            },
+            {
+              "key": "invalid_exit_code",
+              "value": 1
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Confirm config-free commands keep working even when `~/.config/dot.yaml` has an invalid schema"
+            },
+            {
+              "status": "passed",
+              "title": "Verify config-backed commands fail closed on invalid schema, unknown keys, or missing explicit config"
+            },
+            {
+              "status": "passed",
+              "title": "Confirm explicit `--config` overrides `DOT_CONFIG_PATH` and `~/.config/dot.yaml`"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CLI-CONFIG",
+      "id_explicit": true,
+      "qualname": "test_config_precedence_and_fail_closed_validation",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_cli_contracts.py"
+      },
+      "status": "implemented",
+      "summary": "",
+      "tags": [
+        "cli",
+        "config",
+        "security"
+      ],
+      "title": "Explicit `--config` and `DOT_CONFIG_PATH` override `~/.config/dot.yaml`, invalid schemas fail closed, and config-free commands stay runnable"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "text": "Verified entry points, completions, and color override"
+            },
+            {
+              "key": "subcommands",
+              "value": [
+                "context",
+                "doctor",
+                "login",
+                "privacy",
+                "pull",
+                "status",
+                "sync",
+                "trust"
+              ]
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Check `--version` and root help output on stdout with zero stderr"
+            },
+            {
+              "status": "passed",
+              "title": "Verify `_DOT_COMPLETE` returns command and flag candidates"
+            },
+            {
+              "status": "passed",
+              "title": "Confirm `--no-color` strips ANSI escapes even when `FORCE_COLOR` is set"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CLI-ENTRY",
+      "id_explicit": true,
+      "qualname": "test_cli_entry_help_version_completion_and_no_color",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_cli_contracts.py"
+      },
+      "status": "implemented",
+      "summary": "",
+      "tags": [
+        "cli",
+        "contracts"
+      ],
+      "title": "The `dot` CLI prints version, help, Fish completion candidates, and honors `--no-color` consistently"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 2,
+    "skipped": 0,
+    "todo": 0,
+    "total": 2
+  },
+  "description": "Top-level CLI entry behavior, completion protocol, and configuration precedence boundaries.",
+  "schema_version": 1,
+  "slug": "cli-contracts",
+  "title": "CLI & Configuration Contracts"
+}

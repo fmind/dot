@@ -1,0 +1,110 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "text": "Verified status inspection, fast-forward pull, dirty skip, and divergence guard"
+            },
+            {
+              "key": "status_schema",
+              "value": "dot.status/v1"
+            },
+            {
+              "key": "pull_schema",
+              "value": "dot.pull/v1"
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Inspect fetched status across all three repos"
+            },
+            {
+              "status": "passed",
+              "title": "Run dot pull and confirm clean repo fast-forwards while dirty skips and diverged reports error"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "REPO-SYNC",
+      "id_explicit": true,
+      "qualname": "test_status_and_pull_fast_forward_clean_repos_and_protect_dirty_or_diverged",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_repository.py"
+      },
+      "status": "implemented",
+      "summary": "",
+      "tags": [
+        "cli",
+        "repository"
+      ],
+      "title": "`dot status` reports drift (`dot.status/v1`), and `dot pull` fast-forwards clean behind repos while leaving dirty and diverged repos untouched"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "text": "Verified multi-harness trust, origin allowlist, idempotency, and HOME refusal"
+            },
+            {
+              "key": "harnesses",
+              "value": [
+                "agy",
+                "copilot",
+                "pi"
+              ]
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Run dot trust all and confirm only allowlisted owner repo is trusted across all three harnesses"
+            },
+            {
+              "status": "passed",
+              "title": "Verify repeated trust is idempotent and trusting HOME is refused"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "TRUST-BOUNDARY",
+      "id_explicit": true,
+      "qualname": "test_trust_registers_harnesses_filters_origins_and_refuses_home",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_repository.py"
+      },
+      "status": "implemented",
+      "summary": "",
+      "tags": [
+        "cli",
+        "security",
+        "trust"
+      ],
+      "title": "`dot trust` updates installed harnesses idempotently, filters `trust all` by allowlisted GitHub owners, and refuses `$HOME`"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 2,
+    "skipped": 0,
+    "todo": 0,
+    "total": 2
+  },
+  "description": "Black-box verification of `dot status`, `dot pull`, and `dot trust` against real local Git repositories and harness configs.",
+  "schema_version": 1,
+  "slug": "repository",
+  "title": "Repository Operations & Harness Trust"
+}

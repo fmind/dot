@@ -1,0 +1,122 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "text": "Verified read-only preview, merge preservation, and convergence"
+            },
+            {
+              "key": "schema",
+              "value": "dot.sync/v1"
+            },
+            {
+              "key": "converged",
+              "value": true
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Verify --check and --diff report drift without modifying host files"
+            },
+            {
+              "status": "passed",
+              "title": "Apply sync and confirm merged JSON, shell block preservation, and skill symlinks"
+            },
+            {
+              "status": "passed",
+              "title": "Verify subsequent --check passes cleanly with zero drift"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "SYNC-MERGE",
+      "id_explicit": true,
+      "qualname": "test_sync_merges_configs_shell_blocks_and_skill_links_idempotently",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_sync.py"
+      },
+      "status": "implemented",
+      "summary": "",
+      "tags": [
+        "cli",
+        "sync"
+      ],
+      "title": "`dot sync` previews drift read-only, preserves host settings during merge, installs skill links, and converges to clean"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "text": "Verified fail-closed sync rejections"
+            },
+            {
+              "key": "flag_conflict_exit",
+              "value": 2
+            },
+            {
+              "key": "boundary_refusal_exit",
+              "value": 1
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Reject --diff combined with --json or --quiet with exit code 2"
+            },
+            {
+              "status": "passed",
+              "title": "Reject specs whose target escapes HOME"
+            },
+            {
+              "status": "passed",
+              "title": "Refuse overwriting a symlinked config target"
+            },
+            {
+              "status": "passed",
+              "title": "Refuse overwriting a foreign skill symlink"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "SYNC-REFUSE",
+      "id_explicit": true,
+      "qualname": "test_sync_refuses_flag_conflicts_symlinks_collisions_and_escapes",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_sync.py"
+      },
+      "status": "implemented",
+      "summary": "",
+      "tags": [
+        "cli",
+        "security",
+        "sync"
+      ],
+      "title": "`dot sync` rejects conflicting flags (exit 2), path-escaping specs, symlinked targets, and foreign skill links"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 2,
+    "skipped": 0,
+    "todo": 0,
+    "total": 2
+  },
+  "description": "Black-box verification of `dot sync` JSON/JSONC merging, managed shell blocks, skill links, and fail-closed checks.",
+  "schema_version": 1,
+  "slug": "sync",
+  "title": "Declarative Config & Skill Sync"
+}
