@@ -207,7 +207,7 @@ def test_all_config_specs_merge_idempotently_and_reject_corrupt_json(harness: Ha
 
 
 def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> None:
-    # Antigravity settings: enables built-in usage indicators, preserves host permissions and tightened non-workspace access.
+    # Antigravity settings: configures custom statusLine, preserves host policy, keeps sparse usageIndicators unset.
     agy_data = json.loads(
         _merge_repo_spec(
             "antigravity-settings.json",
@@ -217,8 +217,12 @@ def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> 
     )
     assert agy_data["allowNonWorkspaceAccess"] is False
     assert agy_data["permissions"] == {"allow": ["command(git)"]}
-    assert agy_data["usageIndicators"] == ["context", "quota", "reset"]
-    assert "statusLine" not in agy_data
+    assert agy_data["statusLine"] == {
+        "command": "~/.gemini/antigravity-cli/statusline.py",
+        "enabled": True,
+        "type": "command",
+    }
+    assert "usageIndicators" not in agy_data
     assert "title" not in agy_data
 
     # Antigravity remote: preserves host identity and tightened non-workspace policy while enforcing TURBO presets.

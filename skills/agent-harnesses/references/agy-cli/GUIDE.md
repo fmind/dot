@@ -36,7 +36,7 @@ Never hand-edit `antigravity_state.pbtxt`.
 
 ### Config and shell
 
-- **Config files**: Manage `~/.gemini/antigravity-cli/settings.json` (sparse, ignores `hooks` and `enableTelemetry`, enables built-in `usageIndicators`), `keybindings.json`, and `~/.gemini/config/config.json` (`userSettings`, Remote Control).
+- **Config files**: Manage `~/.gemini/antigravity-cli/settings.json` (sparse, ignores `hooks` and `enableTelemetry`, wires custom `statusLine` to `~/.gemini/antigravity-cli/statusline.py`), `keybindings.json`, and `~/.gemini/config/config.json` (`userSettings`, Remote Control).
 - **Theme and quota CLI**: Version `1.5.23+` adds `colorScheme: "adaptive"` and `/theme`, and `agy usage --json` (`1.5.22+`) checks quota standalone.
 - **Shell environment**: Wrap startup because `agy` runs `bash -c` without init, prepending mise shims, stripping `mise/installs/*` and `__MISE_*`, and disabling CLI prompts.
 - **Stalled auto-updates**: Set `AGY_CLI_DISABLE_AUTO_UPDATE=true` or remove `~/.gemini/antigravity-cli/updater/update.lock` if updates stall.

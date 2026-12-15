@@ -16,7 +16,8 @@ extend-exclude = [
 ]
 
 [per-file-target-version]
-# Skill scripts run standalone under system python3 -I on Python 3.10+ hosts.
+# Standalone workstation and skill scripts may run under system python3 -I (3.9+ / 3.10+).
+"private_dot_gemini/private_antigravity-cli/*.py" = "py39"
 "skills/**/scripts/*.py" = "py310"
 
 [lint]

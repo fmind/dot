@@ -11,12 +11,12 @@
     "notifications": true,
     "queuedMessages": "send-immediately",
     "showFeedbackSurvey": false,
+    "statusLine": {
+      "command": "~/.gemini/antigravity-cli/statusline.py",
+      "enabled": true,
+      "type": "command"
+    },
     "toolPermission": "always-proceed",
-    "usageIndicators": [
-      "context",
-      "quota",
-      "reset"
-    ],
     "vimInsertFirst": true
   }
 }
