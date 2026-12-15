@@ -37,6 +37,13 @@ return {
   {
     "brianhuster/live-preview.nvim",
     cmd = "LivePreview",
+    opts = {
+      -- Serve each previewed file from its own directory so files outside cwd do not open /nil.
+      dynamic_root = true,
+    },
+    config = function(_, opts)
+      require("livepreview.config").set(opts)
+    end,
     keys = {
       {
         "<leader>cp",
