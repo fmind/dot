@@ -23,6 +23,7 @@ Never fabricate hours saved, team costs, or adoption targets even with `[DRAFT]`
 - **Qualitative option table**: compare real, verifiable dimensions (`Licensing`, `Data boundary`, `Lock-in & AI fit`) and highlight the recommended row in soft green.
 - **Honest boundaries callout**: state real maturity constraints upfront (`Small upstream team: 2 contributors; latest release gets security fixes.`).
 - **Bounded 30-day pilot**: propose measuring actual baselines on one squad before scaling instead of guessing ROI upfront.
+- **Spoken backdrop and final subtraction pass**: treat slides as a spoken backdrop (short scannable bullets, nuance in speaker notes) and run one final subtraction pass to cut low-value metrics, jargon, and visual clutter even after reviews pass.
 
 ## 3. Diagram + Subsection Lead + Speaker Note Pattern
 

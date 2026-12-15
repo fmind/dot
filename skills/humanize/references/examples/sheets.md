@@ -17,6 +17,8 @@ Calibrated presentation grammar for multi-tab executive and operational workbook
 - **Currency symbols over ISO headers**: format numeric cells (`$#,##0.00` or `€#,##0.00`) and chart axes with currency symbols. Write `Gross Cost` and `Net Cost` instead of `Gross Cost (USD)`.
 - **Real charts over inline sparklines**: summarize key tables with one crisp native Column or Bar Chart per tab instead of cramped `SPARKLINE` cells.
 - **Auditable provenance**: keep source lineage and reconciliation in the `Sources` tab rather than repeating a `Data Source` column on every raw line.
+- **Lean 2 to 3 tab Sheets for feedback and trackers**: prefer a lean 2 to 3 tab Sheet (`Summary`, optional `Stats`, `Sources`) over a long Doc for multi-person feedback reviews, scorecards, and small operational trackers.
+- **Clean dates and scannable tabs**: format date columns as `YYYY-MM-DD` (never raw ISO timestamps or serials), drop internal scoring or diagnostic columns (such as `Score Breakdown` or `Exclusion Reason`) from teammate-facing tabs, and never put merged prose "Key takeaways" blobs inside a sheet.
 
 ## 3. Sheet Anti-Patterns
 

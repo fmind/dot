@@ -28,15 +28,15 @@ uv run --locked bf status -f text
 
 - Use `-f text` for interactive lookups (reserve JSON or `--full` for scripts), and check health first because empty results never prove absence when health issues or unbuilt notes exist.
 - Search via BM25 FTS5 (`bf query`, notes boosted `2.5x`, returning `##+` anchors, `[status, YYYY-MM-DD]`, and `~size`) or query `memories/*.jsonl` directly with ripgrep, jq, or DuckDB ([authoring](references/authoring.md)).
-- Read progressively: jump to `#anchor`, read small unanchored notes (`< 4 KiB`) directly or `--outline` first on large ones, batch refs in one call, pass `--max-bytes N` on large payloads, and treat `deprecated` notes as superseded.
+- Read progressively: jump to `#anchor`, read small unanchored notes (`< 4 KiB`) directly or `--outline` first on large ones, prefer `--link-ids` (resolving cited IDs via `--links 1,4`), `--no-urls` (pure Q&A), or `--match "<terms>"` (block-level matching), batch refs in one call, pass `--max-bytes N` on large payloads, and treat `deprecated` notes as superseded.
 
 ```bash
 bf status -f text               # optional: --loops (backoff_until), --check (exit 1)
 bf review -f text               # optional: --ref <note>
 bf events -f text               # inspect events
 bf logs --errors -f text        # inspect loop errors
-bf query "terms" -f text        # repeatable: -s/--scope, --until
-bf read "bf:///concepts/topic.md#sec" -f text  # large notes: --outline -f text
+bf query "terms" -f text        # repeatable: -s/--scope, --until, --all-statuses
+bf read "bf:///concepts/topic.md#sec" --link-ids -f text  # resolve URLs: --links 1,4 | filter: --match "<terms>" | Q&A: --no-urls
 ```
 
 ### 3. Author notes and operate loops
