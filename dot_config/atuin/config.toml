@@ -8,8 +8,8 @@ update_check = false
 keymap_cursor = { emacs = "steady-bar", vim_insert = "steady-bar", vim_normal = "steady-block" }
 
 [search]
-# Start in directory scope and omit session-preload to keep the filter cycle short.
-filters = ["directory", "workspace", "session", "host", "global"]
+# Toggle directly between current directory and global history with Ctrl-R.
+filters = ["directory", "global"]
 
 [theme]
 name = "fmind"
