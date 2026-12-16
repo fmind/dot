@@ -92,7 +92,15 @@ def test_untrusted_strings_cannot_emit_terminal_controls(statusline: dict[str, A
 
 @pytest.mark.parametrize("bad", [None, True, "20", -1, float("nan"), float("inf"), 10**1000])
 def test_invalid_metrics_are_omitted(statusline: dict[str, Any], bad: object) -> None:
-    payload = {"context_window": {"used_percentage": bad}, "quota": {"gemini-weekly": {"remaining_fraction": bad}}}
+    payload = {
+        "context_window": {
+            "used_percentage": bad,
+            "total_input_tokens": bad,
+            "total_output_tokens": bad,
+        },
+        "cost": {"total_usd": bad},
+        "quota": {"gemini-weekly": {"remaining_fraction": bad}},
+    }
     assert statusline["render"](payload) == "\uf07b agy · \uf110 starting"
 
 
@@ -234,3 +242,57 @@ def test_quota_reports_only_enabled_gemini_weekly_bucket(statusline: dict[str, A
     )
     assert "62%" not in render(payload)
     assert "40%" not in render(payload)
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [
+        (850, "850"),
+        (1_234, "1.2k"),
+        (99_949, "99.9k"),
+        (99_950, "100k"),
+        (149_318, "149k"),
+        (999_499, "999k"),
+        (999_500, "1.00M"),
+        (3_540_000, "3.54M"),
+        (9_995_000, "10.0M"),
+    ],
+)
+def test_compact_formats_token_counts_without_rounding_glitches(
+    statusline: dict[str, Any], count: float, expected: str
+) -> None:
+    assert statusline["compact"](count) == expected
+
+
+def test_usage_segments_render_session_tokens_and_cost(statusline: dict[str, Any]) -> None:
+    render = statusline["render"]
+    payload = _state()
+    payload.update(
+        context_window={
+            "used_percentage": 24.3,
+            "total_input_tokens": 88_244,
+            "total_output_tokens": 61_074,
+        },
+        cost={"total_usd": 0.4213, "subagent_usd": 0.0, "estimated": False},
+        terminal_width=200,
+    )
+    text = render(payload)
+    assert "\uf0e4 24% · \uf201 149k tok · $0.42 · \uf242 60%" in text
+
+    payload.update(cost={"total_usd": 0.004, "estimated": True})
+    assert "· ~<$0.01 ·" in render(payload)
+
+    payload.update(
+        context_window={"used_percentage": 24.3, "total_input_tokens": 0, "total_output_tokens": 0},
+        cost={"total_usd": 0},
+    )
+    text = render(payload)
+    assert "tok" not in text
+    assert "$" not in text
+
+
+@pytest.mark.parametrize(("usd", "shade"), [(0.42, "90"), (4.99, "90"), (5.0, "33"), (19.99, "33"), (20.0, "31")])
+def test_cost_warning_shades_escalate_with_session_spend(statusline: dict[str, Any], usd: float, shade: str) -> None:
+    payload = _state()
+    payload.update(cost={"total_usd": usd}, terminal_width=200)
+    assert f"\x1b[{shade}m${usd:.2f}\x1b[0m" in statusline["render"](payload, color=True)

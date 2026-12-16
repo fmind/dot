@@ -97,6 +97,15 @@ def duration(seconds: float) -> str:
     return f"{days}d{hours}h"
 
 
+def compact(count: float) -> str:
+    """Format a token count as compact units."""
+    if count >= 999_500:
+        return f"{count / 1_000_000:.2f}M" if count < 9_995_000 else f"{count / 1_000_000:.1f}M"
+    if count >= 1_000:
+        return f"{count / 1_000:.1f}k" if count < 99_950 else f"{count / 1_000:.0f}k"
+    return f"{count:.0f}"
+
+
 def location(workspace: Mapping[str, object], cwd: object) -> tuple[str, str]:
     """Return the project name and subdirectory when agy runs below its root."""
     project_dir, current_dir = workspace.get("project_dir"), workspace.get("current_dir")
@@ -118,6 +127,21 @@ def _context_segment(payload: Mapping[str, object]) -> Segment | None:
         return None
     # Warn early (35% / 50%) so long sessions compact before context bloat.
     return (f"\uf0e4 {ctx:.0f}%", "31" if ctx >= 50 else "33" if ctx >= 35 else "36", 1)
+
+
+def _usage_segments(payload: Mapping[str, object]) -> list[Segment]:
+    segs: list[Segment] = []
+    ctx = record(payload.get("context_window"))
+    inp = number(ctx.get("total_input_tokens"), 10**12)
+    out = number(ctx.get("total_output_tokens"), 10**12)
+    if (tokens := (inp or 0.0) + (out or 0.0)) > 0:
+        segs.append((f"\uf201 {compact(tokens)} tok", "90", 3))
+    cost = record(payload.get("cost"))
+    if (usd := number(cost.get("total_usd"), 1_000_000)) and usd > 0:
+        prefix = "~" if cost.get("estimated") is True else ""
+        label = f"{prefix}<$0.01" if usd < 0.01 else f"{prefix}${usd:.2f}"
+        segs.append((label, "31" if usd >= 20 else "33" if usd >= 5 else "90", 2))
+    return segs
 
 
 def _quota_segment(payload: Mapping[str, object]) -> Segment | None:
@@ -179,6 +203,7 @@ def render(payload: Mapping[str, object], *, color: bool = False) -> str:
         segments.append((f"\uf2db {clip(model_name, 40)}", "35", 2))
     if ctx_seg := _context_segment(payload):
         segments.append(ctx_seg)
+    segments.extend(_usage_segments(payload))
     if quota_seg := _quota_segment(payload):
         segments.append(quota_seg)
     segments.extend(_alert_segments(payload, tasks))
