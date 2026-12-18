@@ -83,6 +83,7 @@ def public_before(rulesets: list[dict[str, Any]] | None = None) -> dict[str, Any
         ],
         f"GET {BASE}/releases?per_page=1": [{"id": 1}],
         f"GET {BASE}/private-vulnerability-reporting": {"enabled": False},
+        f"GET {BASE}/code-scanning/default-setup": {"state": "not-configured"},
         f"GET {BASE}/rulesets?includes_parents=false&per_page=100": [rulesets or []],
         f"GET {BASE}/rules/branches/main?per_page=100": [[]],
         f"GET {BASE}/environments/pypi/deployment-branch-policies?per_page=100": [{"branch_policies": []}],
@@ -118,8 +119,12 @@ def public_after() -> dict[str, Any]:
         f"GET {BASE}/environments?per_page=100": [{"environments": [pypi]}],
         f"GET {BASE}/immutable-releases": {"enabled": True, "enforced_by_owner": False},
         f"GET {BASE}/private-vulnerability-reporting": {"enabled": True},
+        f"GET {BASE}/code-scanning/default-setup": {"state": "configured"},
         f"GET {BASE}/rulesets?includes_parents=false&per_page=100": [
-            [{"id": 3, "name": "Protect default branch", "enforcement": "active"}]
+            [
+                {"id": 3, "name": "Protect default branch", "enforcement": "active", "target": "branch"},
+                {"id": 4, "name": "Protect release tags", "enforcement": "active", "target": "tag"},
+            ]
         ],
         f"GET {BASE}/rules/branches/main?per_page=100": [[{"type": "deletion"}, {"type": "non_fast_forward"}]],
         f"GET {BASE}/environments/pypi/deployment-branch-policies?per_page=100": [
@@ -232,9 +237,19 @@ def test_public_apply_sets_every_baseline_setting(tmp_path: Path) -> None:
         ("PUT", f"{BASE}/environments/pypi"),
         ("POST", f"{BASE}/environments/pypi/deployment-branch-policies"),
         ("PUT", f"{BASE}/private-vulnerability-reporting"),
+        ("PATCH", f"{BASE}/code-scanning/default-setup"),
+        ("POST", f"{BASE}/rulesets"),
         ("POST", f"{BASE}/rulesets"),
     ]
     sent = bodies(calls)
+    assert sent[f"{BASE}/code-scanning/default-setup"] == {"state": "configured"}
+    ruleset_posts = [
+        call["body"] for call in calls if call["args"][2] == "POST" and call["args"][-1] == f"{BASE}/rulesets"
+    ]
+    assert [r["name"] for r in ruleset_posts] == ["Protect default branch", "Protect release tags"]
+    assert ruleset_posts[1]["target"] == "tag"
+    assert ruleset_posts[1]["conditions"] == {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}}
+    assert [r["type"] for r in ruleset_posts[1]["rules"]] == ["deletion", "update", "non_fast_forward"]
     assert sent[f"{BASE}/actions/permissions"] == {
         "enabled": True,
         "allowed_actions": "selected",
@@ -334,6 +349,8 @@ def test_default_and_check_only_read_and_report_drift(tmp_path: Path) -> None:
         assert "vulnerability_alerts: expected true, found false" in drift
         assert "automated_security_fixes: expected true, found false" in drift
         assert "default_branch_protected: expected true, found false" in drift
+        assert "release_tags_protected: expected true, found false" in drift
+        assert 'code_scanning_default: expected "configured", found "not-configured"' in drift
 
 
 def test_invalid_repository_is_a_usage_error(tmp_path: Path) -> None:

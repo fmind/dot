@@ -14,18 +14,18 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes. Pre
 
 ## Decisions
 
-| Setting                                                               | Applied when                                       |
-| --------------------------------------------------------------------- | -------------------------------------------------- |
-| Squash-only (`PR_TITLE`+`PR_BODY`), auto-delete branches, branch sync | Always                                             |
-| Secret scanning & push protection                                     | Public or `secret_scanning` available (else noted) |
-| Dependabot alerts & security updates                                  | Always ([dependabot](../../dependabot.md))         |
-| Full-SHA pins, read-only `GITHUB_TOKEN`, no Actions PR approvals      | Actions enabled                                    |
-| Outside-contributor fork PR approval                                  | Public + Actions enabled                           |
-| Immutable releases and `pypi`/`release` envs restricted to `v*`       | Public + release or env                            |
-| Private vulnerability reporting and `Protect default branch` ruleset  | Public                                             |
+| Setting                                                                                     | Applied when                                       |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Squash-only (`PR_TITLE`+`PR_BODY`), auto-delete branches, branch sync                       | Always                                             |
+| Secret scanning & push protection                                                           | Public or `secret_scanning` available (else noted) |
+| Dependabot alerts & security updates                                                        | Always ([dependabot](../../dependabot.md))         |
+| Full-SHA pins, read-only `GITHUB_TOKEN`, no Actions PR approvals                            | Actions enabled                                    |
+| Outside-contributor fork PR approval                                                        | Public + Actions enabled                           |
+| Immutable releases, `Protect release tags` (`v*`), and `pypi`/`release` envs                | Public + release or env                            |
+| Private vulnerability reporting, CodeQL default setup, and `Protect default branch` ruleset | Public (CodeQL when Actions enabled)               |
 
 - **Immutable releases & env policies**: upload assets before publishing and rerun baseline after a repo's first release. Environment `PUT` preserves reviewers/`prevent_self_review`/`wait_timer`. Extra deploy policies appear in `drift` with `DELETE` paths for approval.
-- **Ruleset overwrite semantics**: `Protect default branch` blocks deletion/force-pushes without requiring PRs or signatures. Running `--apply` overwrites an existing owned ruleset of that name via `PUT` (resetting manual edits) and aborts with IDs if duplicates exist.
+- **Ruleset overwrite semantics**: `Protect default branch` blocks deletion/force-pushes without requiring PRs or signatures; `Protect release tags` blocks deleting, updating, or force-pushing `refs/tags/v*` on publishing repos. Running `--apply` overwrites an existing owned ruleset of that name via `PUT` (resetting manual edits) and aborts with IDs if duplicates exist.
 
 ## Gotchas
 

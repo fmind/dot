@@ -19,6 +19,8 @@ FEATURES = ("issues", "wiki", "projects", "discussions")
 PUBLISHING_ENVIRONMENTS = ("pypi", "release")
 RELEASE_TAGS = "v*"
 RULESET_NAME = "Protect default branch"
+TAG_RULESET_NAME = "Protect release tags"
+TAG_RULESET_NAMES = frozenset({TAG_RULESET_NAME, "Immutable release tags", "Immutable version tags"})
 # Blocks deletion and force pushes without requiring pull requests or signatures, so direct pushes keep working.
 RULESET: Record = {
     "name": RULESET_NAME,
@@ -26,6 +28,15 @@ RULESET: Record = {
     "enforcement": "active",
     "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
     "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
+    "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+}
+# Blocks deleting, updating, or force-pushing v* release tags before or after release publication.
+TAG_RULESET: Record = {
+    "name": TAG_RULESET_NAME,
+    "target": "tag",
+    "enforcement": "active",
+    "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+    "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "non_fast_forward"}],
     "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
 }
 MERGE_FLAGS = (
@@ -140,6 +151,7 @@ class State:
     publishes: bool
     other_policies: dict[str, list[Record]]
     owned_rulesets: list[int]
+    owned_tag_rulesets: list[int]
     report: Record
 
 
@@ -152,6 +164,33 @@ def deployment_policies(base: str, environment: str) -> tuple[bool, list[Record]
     )
     others = [item for item in policies if (item.get("type"), item.get("name")) != ("tag", RELEASE_TAGS)]
     return len(others) < len(policies), others
+
+
+def _ruleset_id(item: Record, base: str) -> int:
+    ruleset_id = item.get("id")
+    if not isinstance(ruleset_id, int) or isinstance(ruleset_id, bool):
+        raise BaselineError(f"{base}/rulesets: unexpected ruleset id")
+    return ruleset_id
+
+
+def _inspect_rulesets(base: str, report: Record) -> tuple[list[int], list[int]]:
+    rulesets = api_get(f"{base}/rulesets?includes_parents=false&per_page=100", paginate=True)
+    owned = [_ruleset_id(item, base) for item in rulesets if item.get("name") == RULESET_NAME]
+    owned_tags = [_ruleset_id(item, base) for item in rulesets if item.get("name") == TAG_RULESET_NAME]
+    report["rulesets"] = [{key: item.get(key) for key in ("id", "name", "enforcement")} for item in rulesets]
+    report["release_tags_protected"] = any(
+        item.get("enforcement") == "active" and (item.get("target") == "tag" or item.get("name") in TAG_RULESET_NAMES)
+        for item in rulesets
+    )
+    return owned, owned_tags
+
+
+def _inspect_code_scanning(base: str, report: Record) -> None:
+    cs_path = f"{base}/code-scanning/default-setup"
+    try:
+        report["code_scanning_default"] = _as_record(api_get(cs_path), cs_path).get("state")
+    except NotFoundError:
+        report["code_scanning_default"] = None
 
 
 def inspect(repository: str) -> State:
@@ -196,6 +235,7 @@ def inspect(repository: str) -> State:
     environments: dict[str, Record] = {}
     other_policies: dict[str, list[Record]] = {}
     owned: list[int] = []
+    owned_tags: list[int] = []
     publishes = False
     if public:
         environments = {
@@ -214,14 +254,9 @@ def inspect(repository: str) -> State:
             report[f"environment.{name}.release_tags_only"] = release_tags and not other_policies[name]
         pvr_path = f"{base}/private-vulnerability-reporting"
         report["private_vulnerability_reporting"] = _as_record(api_get(pvr_path), pvr_path).get("enabled")
-        rulesets = api_get(f"{base}/rulesets?includes_parents=false&per_page=100", paginate=True)
-        for item in rulesets:
-            if item.get("name") == RULESET_NAME:
-                ruleset_id = item.get("id")
-                if not isinstance(ruleset_id, int) or isinstance(ruleset_id, bool):
-                    raise BaselineError(f"{base}/rulesets: unexpected ruleset id")
-                owned.append(ruleset_id)
-        report["rulesets"] = [{key: item.get(key) for key in ("id", "name", "enforcement")} for item in rulesets]
+        if actions.get("enabled") is True:
+            _inspect_code_scanning(base, report)
+        owned, owned_tags = _inspect_rulesets(base, report)
         branch = repo.get("default_branch")
         if not isinstance(branch, str) or not branch:
             raise BaselineError(f"{base}: missing default_branch")
@@ -238,6 +273,7 @@ def inspect(repository: str) -> State:
         publishes=publishes,
         other_policies=other_policies,
         owned_rulesets=owned,
+        owned_tag_rulesets=owned_tags,
         report=report,
     )
 
@@ -270,10 +306,13 @@ def environment_body(name: str, environment: Record) -> Record:
 
 
 def duplicates(state: State) -> str | None:
-    if len(state.owned_rulesets) < 2:
-        return None
-    ids = ", ".join(str(item) for item in state.owned_rulesets)
-    return f"duplicate {RULESET_NAME!r} rulesets {ids}: delete extras only with the user's approval, then rerun"
+    if len(state.owned_rulesets) >= 2:
+        ids = ", ".join(str(item) for item in state.owned_rulesets)
+        return f"duplicate {RULESET_NAME!r} rulesets {ids}: delete extras only with the user's approval, then rerun"
+    if len(state.owned_tag_rulesets) >= 2:
+        ids = ", ".join(str(item) for item in state.owned_tag_rulesets)
+        return f"duplicate {TAG_RULESET_NAME!r} rulesets {ids}: delete extras only with the user's approval, then rerun"
+    return None
 
 
 def leftover_policies(state: State) -> list[str]:
@@ -331,6 +370,39 @@ def _plan_actions(
         )
 
 
+def _plan_public_security(
+    state: State,
+    base: str,
+    expected: Record,
+    notes: list[str],
+    writes: list[tuple[str, str, Record | None]],
+) -> None:
+    expected |= {"private_vulnerability_reporting": True, "default_branch_protected": True}
+    writes.append(("PUT", f"{base}/private-vulnerability-reporting", None))
+    if state.actions.get("enabled") is True:
+        cs_state = state.report.get("code_scanning_default")
+        if cs_state in {"not-configured", "configured"}:
+            expected["code_scanning_default"] = "configured"
+            if cs_state == "not-configured":
+                writes.append(("PATCH", f"{base}/code-scanning/default-setup", {"state": "configured"}))
+        elif cs_state is None:
+            notes.append("CodeQL default setup is unavailable for this repository; left unchanged")
+    if state.owned_rulesets:
+        writes.append(("PUT", f"{base}/rulesets/{state.owned_rulesets[0]}", RULESET))
+    elif state.report.get("default_branch_protected") is True:
+        notes.append("another ruleset already blocks deletion and force pushes on the default branch")
+    else:
+        writes.append(("POST", f"{base}/rulesets", RULESET))
+    if state.publishes:
+        expected["release_tags_protected"] = True
+        if state.owned_tag_rulesets:
+            writes.append(("PUT", f"{base}/rulesets/{state.owned_tag_rulesets[0]}", TAG_RULESET))
+        elif state.report.get("release_tags_protected") is True:
+            notes.append("another active tag ruleset already protects release tags")
+        else:
+            writes.append(("POST", f"{base}/rulesets", TAG_RULESET))
+
+
 def _plan(state: State, args: argparse.Namespace) -> tuple[Record, list[str], list[tuple[str, str, Record | None]]]:
     """Compute desired read-back expectations, skip notes, and idempotent API writes from one decision tree."""
     base = f"repos/{state.repository}"
@@ -362,14 +434,7 @@ def _plan(state: State, args: argparse.Namespace) -> tuple[Record, list[str], li
             writes.append(("PUT", f"{base}/environments/{name}", environment_body(name, environment)))
     else:
         notes.append("no GitHub release or pypi/release environment yet; immutable releases skipped")
-    expected |= {"private_vulnerability_reporting": True, "default_branch_protected": True}
-    writes.append(("PUT", f"{base}/private-vulnerability-reporting", None))
-    if state.owned_rulesets:
-        writes.append(("PUT", f"{base}/rulesets/{state.owned_rulesets[0]}", RULESET))
-    elif state.report.get("default_branch_protected") is True:
-        notes.append("another ruleset already blocks deletion and force pushes on the default branch")
-    else:
-        writes.append(("POST", f"{base}/rulesets", RULESET))
+    _plan_public_security(state, base, expected, notes, writes)
     return expected, notes, writes
 
 

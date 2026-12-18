@@ -48,7 +48,7 @@ Opt-in gates:
 
 ### 3. Publish when authorized
 
-- Commit (`chore: initial commit`, [commit messages][cm]), push via [repository][repo], and release `v0.1.0` ([release][rel]).
+- Commit (`chore: initial commit`, [commit messages][cm]), push, apply baseline ([repository][repo]), and release `v0.1.0` ([release][rel]).
 
 ```bash
 gh repo create <owner>/<slug> --private --source . --push
