@@ -3,6 +3,10 @@ if status is-interactive
     # a:agy
     abbr -a a agy
     abbr -a ac "agy --continue"
+    abbr -a aeh "agy --model gemini-helium --effort high"
+    abbr -a ael "agy --model gemini-helium --effort low"
+    abbr -a aem "agy --model gemini-helium --effort medium"
+    abbr -a aex "agy --model gemini-helium --effort xhigh"
     abbr -a ahh "agy --model gemini-4-hydrogen --effort high"
     abbr -a ahl "agy --model gemini-4-hydrogen --effort low"
     abbr -a ahm "agy --model gemini-4-hydrogen --effort medium"
@@ -12,10 +16,12 @@ if status is-interactive
     abbr -a anl "agy --model gemini-4-neon --effort low"
     abbr -a anm "agy --model gemini-4-neon --effort medium"
     abbr -a anx "agy --model gemini-4-neon --effort xhigh"
-    abbr -a ao "agy --model gemini-pro-orchestrator-neon"
+    abbr -a ao 'agy --model gemini-pro-orchestrator-neon --settings '\''{"orchestrator":{"planner":"Gemini Neon (High)","executor":"Gemini Helium (XHigh)"}}'\'''
     abbr -a ap "agy --print"
     abbr -a ar "agy --resume"
     abbr -a au "agy usage"
+    abbr -a av "agy agentview"
+    abbr -a avn "agy agentview --needs-you"
     # b:bat
     abbr -a b bat
     # c:gcloud

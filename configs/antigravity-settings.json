@@ -8,7 +8,12 @@
     "$schema": "https://antigravity.google/schemas/v1/settings.json",
     "artifactReviewPolicy": "always-proceed",
     "editorMode": "vim",
+    "model": "Gemini Helium (High)",
     "notifications": true,
+    "orchestrator": {
+      "executor": "Gemini Helium (High)",
+      "planner": "Gemini Neon (High)"
+    },
     "queuedMessages": "send-immediately",
     "showFeedbackSurvey": false,
     "statusLine": {

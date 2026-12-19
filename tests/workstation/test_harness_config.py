@@ -211,12 +211,27 @@ def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> 
     agy_data = json.loads(
         _merge_repo_spec(
             "antigravity-settings.json",
-            json.dumps({"allowNonWorkspaceAccess": False, "permissions": {"allow": ["command(git)"]}}),
+            json.dumps(
+                {
+                    "allowNonWorkspaceAccess": False,
+                    "model": "Orchestrator (Neon)",
+                    "orchestrator": {
+                        "executor": "Gemini Helium (XHigh)",
+                        "planner": "Gemini Carbon (High)",
+                    },
+                    "permissions": {"allow": ["command(git)"]},
+                }
+            ),
             harness.home,
         )
     )
     assert agy_data["allowNonWorkspaceAccess"] is False
     assert agy_data["permissions"] == {"allow": ["command(git)"]}
+    assert agy_data["model"] == "Gemini Helium (High)"
+    assert agy_data["orchestrator"] == {
+        "executor": "Gemini Helium (High)",
+        "planner": "Gemini Neon (High)",
+    }
     assert agy_data["statusLine"] == {
         "command": "~/.gemini/antigravity-cli/statusline.py",
         "enabled": True,
