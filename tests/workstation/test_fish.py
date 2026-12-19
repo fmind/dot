@@ -1,10 +1,12 @@
 """Exercise interactive aliases without loading private shell configuration."""
 
+import json
 import os
 import pty
 import re
 import select
 import shlex
+import sqlite3
 import subprocess
 import sys
 import time
@@ -782,3 +784,403 @@ def test_ws_and_gwt_fish_functions_dispatch_zellij_cleanly(tmp_path: Path) -> No
         env=env,
     )
     assert gwt_bad_res.returncode == 2
+
+
+def test_agy_exit_clears_zellij_resurrect_and_agyr_resumes_pane_or_falls_back(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    shims_dir = tmp_path / ".local/share/mise/shims"
+    cache_dir = tmp_path / "cache"
+    pane_dir = cache_dir / "antigravity-cli/zellij-panes/demo"
+    for directory in (bin_dir, shims_dir, pane_dir):
+        directory.mkdir(parents=True)
+    calls_log = tmp_path / "calls.log"
+    fake_agy = bin_dir / "agy"
+    fake_agy.write_text(
+        '#!/bin/sh\nprintf \'agy:%s\\n\' "$*" >> "$TEST_CALLS"\nexit "${FAKE_AGY_EXIT:-0}"\n',
+        encoding="utf-8",
+    )
+    fake_agy.chmod(0o755)
+    fake_zellij = bin_dir / "zellij"
+    fake_zellij.write_text('#!/bin/sh\nprintf \'zellij:%s\\n\' "$*" >> "$TEST_CALLS"\n', encoding="utf-8")
+    fake_zellij.chmod(0o755)
+
+    cid4 = "9aba0b40-4544-4bdc-a846-18ec55578eb1"
+    cid5 = "1414ccb7-11c9-4c5e-86e3-8dfbc5aeb291"
+    pane4 = pane_dir / "4"
+    pane5 = pane_dir / "5"
+    pane4.write_text(f"active {cid4}\n", encoding="utf-8")
+    pane5.write_text(f"active {cid5}\n", encoding="utf-8")
+
+    raw_env = _clean_fish_env(
+        tmp_path,
+        PATH=f"{bin_dir}:/usr/bin:/bin",
+        XDG_CACHE_HOME=str(cache_dir),
+        TEST_CALLS=str(calls_log),
+    )
+    base_env = {k: v for k, v in raw_env.items() if k != "ANTIGRAVITY_AGENT" and not k.startswith("ZELLIJ")}
+
+    res_exit = _run_fish(
+        "set -p fish_function_path dot_config/fish/functions; agy --version",
+        env={**base_env, "ZELLIJ_SESSION_NAME": "demo", "ZELLIJ_PANE_ID": "4", "FAKE_AGY_EXIT": "7"},
+        timeout=10,
+    )
+    assert res_exit.returncode == 7
+    assert pane4.read_text(encoding="utf-8") == f"idle {cid4}\n"
+    assert "zellij:action set-resurrect-command -p terminal_4 --clear" in calls_log.read_text(encoding="utf-8")
+
+    calls_log.write_text("", encoding="utf-8")
+    res_agent = _run_fish(
+        "set -p fish_function_path dot_config/fish/functions; agy usage",
+        env={**base_env, "ZELLIJ_SESSION_NAME": "demo", "ZELLIJ_PANE_ID": "5", "ANTIGRAVITY_AGENT": "1"},
+        timeout=10,
+    )
+    assert res_agent.returncode == 0
+    assert pane5.read_text(encoding="utf-8") == f"active {cid5}\n"
+    assert "zellij:" not in calls_log.read_text(encoding="utf-8")
+
+    calls_log.write_text("", encoding="utf-8")
+    res_agyr = _run_fish(
+        "set -p fish_function_path dot_config/fish/functions; agyr --effort high",
+        env={**base_env, "ZELLIJ_SESSION_NAME": "demo", "ZELLIJ_PANE_ID": "4"},
+        timeout=10,
+    )
+    assert res_agyr.returncode == 0, res_agyr.stderr
+    assert f"agy:--conversation {cid4} --effort high" in calls_log.read_text(encoding="utf-8")
+
+    calls_log.write_text("", encoding="utf-8")
+    res_unknown = _run_fish(
+        "set -p fish_function_path dot_config/fish/functions; agyr --effort low",
+        env={**base_env, "ZELLIJ_SESSION_NAME": "demo", "ZELLIJ_PANE_ID": "99"},
+        timeout=10,
+    )
+    assert res_unknown.returncode == 0, res_unknown.stderr
+    res_outside = _run_fish(
+        "set -p fish_function_path dot_config/fish/functions; agyr --effort low",
+        env=base_env,
+        timeout=10,
+    )
+    assert res_outside.returncode == 0, res_outside.stderr
+    assert calls_log.read_text(encoding="utf-8").splitlines().count("agy:--continue --effort low") == 2
+
+
+def test_agy_aliases_cover_agentview_orchestrator_neon_helium_and_omit_carbon() -> None:
+    result = _run_fish(
+        "source dot_config/fish/conf.d/aliases.fish; or exit 1; abbr --show",
+        interactive=True,
+        timeout=10,
+        check=True,
+    )
+    out = result.stdout
+    assert "carbon" not in out.lower()
+    expected = (
+        ("av", "agy agentview"),
+        ("avn", "agy agentview --needs-you"),
+        ("aeh", "agy --model gemini-helium --effort high"),
+        ("ael", "agy --model gemini-helium --effort low"),
+        ("aem", "agy --model gemini-helium --effort medium"),
+        ("aex", "agy --model gemini-helium --effort xhigh"),
+    )
+    for name, body in expected:
+        assert f" {name} '{body}'" in out or f' {name} "{body}"' in out, (name, body, out)
+    ao_lines = [line for line in out.splitlines() if " -- ao " in line or line.startswith("abbr -a ao ")]
+    assert len(ao_lines) == 1, ao_lines
+    ao = ao_lines[0]
+    assert "gemini-pro-orchestrator-neon" in ao
+    assert "Gemini Neon (High)" in ao
+    assert "Gemini Helium (XHigh)" in ao
+
+
+def test_agyp_picks_workspace_conversation_and_supports_all_flag(tmp_path: Path) -> None:
+    db_dir = tmp_path / ".gemini/antigravity-cli"
+    bin_dir = tmp_path / "bin"
+    shims_dir = tmp_path / ".local/share/mise/shims"
+    demo_dir = tmp_path / "demo"
+    other_dir = tmp_path / "other"
+    empty_dir = tmp_path / "empty"
+    for directory in (db_dir, bin_dir, shims_dir, demo_dir, other_dir, empty_dir):
+        directory.mkdir(parents=True)
+
+    cid_demo = "11111111-1111-4111-8111-111111111111"
+    cid_child = "22222222-2222-4222-8222-222222222222"
+    cid_other = "33333333-3333-4333-8333-333333333333"
+    db_path = db_dir / "conversation_summaries.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "CREATE TABLE conversation_summaries ("
+        "conversation_id text primary key, title text not null default '', "
+        "preview text not null default '', step_count integer not null default 0, "
+        "last_modified_time datetime not null, workspace_uris text not null, "
+        "parent_conversation_id text not null default '')"
+    )
+    conn.executemany(
+        "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                cid_demo,
+                "Demo Feature",
+                "Build demo\nline2",
+                12,
+                "2026-12-19 12:00:00+00:00",
+                json.dumps([demo_dir.as_uri()]),
+                "",
+            ),
+            (
+                cid_child,
+                "Child Subagent",
+                "Sub",
+                5,
+                "2026-12-19 12:30:00+00:00",
+                json.dumps([demo_dir.as_uri()]),
+                cid_demo,
+            ),
+            (
+                cid_other,
+                "Other Project",
+                "Fix other",
+                8,
+                "2026-12-19 13:00:00+00:00",
+                json.dumps([other_dir.as_uri()]),
+                "",
+            ),
+        ],
+    )
+    conn.commit()
+    conn.close()
+
+    calls_log = tmp_path / "calls.log"
+    fzf_in = tmp_path / "fzf.in"
+    fake_fzf = bin_dir / "fzf"
+    fake_fzf.write_text('#!/bin/sh\ntee "$TEST_FZF_IN" | head -n 1\n', encoding="utf-8")
+    fake_fzf.chmod(0o755)
+    fake_agy = bin_dir / "agy"
+    fake_agy.write_text('#!/bin/sh\nprintf \'agy:%s\\n\' "$*" >> "$TEST_CALLS"\n', encoding="utf-8")
+    fake_agy.chmod(0o755)
+
+    raw_env = _clean_fish_env(
+        tmp_path,
+        PATH=f"{bin_dir}:{os.environ['PATH']}",
+        TEST_CALLS=str(calls_log),
+        TEST_FZF_IN=str(fzf_in),
+    )
+    env = {k: v for k, v in raw_env.items() if not k.startswith("ANTIGRAVITY_") and not k.startswith("ZELLIJ")}
+    fn_dir = ROOT / "dot_config/fish/functions"
+
+    res_demo = _run_fish(f"set -p fish_function_path {shlex.quote(str(fn_dir))}; agyp", cwd=demo_dir, env=env)
+    assert res_demo.returncode == 0, res_demo.stderr
+    demo_feed = fzf_in.read_text(encoding="utf-8")
+    assert "Demo Feature" in demo_feed
+    assert "Other Project" not in demo_feed
+    assert "Child Subagent" not in demo_feed
+    assert f"agy:--conversation {cid_demo}" in calls_log.read_text(encoding="utf-8")
+
+    calls_log.write_text("", encoding="utf-8")
+    fzf_in.write_text("", encoding="utf-8")
+    res_all = _run_fish(f"set -p fish_function_path {shlex.quote(str(fn_dir))}; agyp --all", cwd=demo_dir, env=env)
+    assert res_all.returncode == 0, res_all.stderr
+    all_feed = fzf_in.read_text(encoding="utf-8")
+    assert "Other Project" in all_feed
+    assert "Demo Feature" in all_feed
+    assert f"agy:--conversation {cid_other}" in calls_log.read_text(encoding="utf-8")
+
+    res_empty = _run_fish(f"set -p fish_function_path {shlex.quote(str(fn_dir))}; agyp", cwd=empty_dir, env=env)
+    assert res_empty.returncode == 1
+    assert "--all" in res_empty.stderr
+
+
+def test_wr_resurrects_held_agy_panes_and_skips_watch(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    shims_dir = tmp_path / ".local/share/mise/shims"
+    cache_dir = tmp_path / "cache"
+    ws_dir = tmp_path / "demo"
+    pane_cache = cache_dir / "antigravity-cli/zellij-panes/demo"
+    for directory in (bin_dir, shims_dir, cache_dir, ws_dir, pane_cache):
+        directory.mkdir(parents=True)
+
+    fake_fish = shims_dir / "fish"
+    fake_fish.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_fish.chmod(0o755)
+    (pane_cache / "2").write_text("active 22222222-2222-4222-8222-222222222222\n", encoding="utf-8")
+
+    panes_state = tmp_path / "panes.json"
+    panes_state.write_text(
+        json.dumps(
+            [
+                {
+                    "id": 0,
+                    "is_plugin": False,
+                    "is_held": True,
+                    "exited": False,
+                    "terminal_command": "/usr/bin/mise run watch",
+                    "pane_cwd": str(ws_dir),
+                },
+                {
+                    "id": 1,
+                    "is_plugin": False,
+                    "is_held": True,
+                    "exited": False,
+                    "terminal_command": "/bin/fish -c agy --conversation 11111111-1111-4111-8111-111111111111; exec fish",
+                    "pane_cwd": str(ws_dir),
+                },
+                {
+                    "id": 2,
+                    "is_plugin": False,
+                    "is_held": True,
+                    "exited": False,
+                    "terminal_command": "/usr/local/bin/agy",
+                    "pane_cwd": str(ws_dir),
+                },
+                {
+                    "id": 3,
+                    "is_plugin": False,
+                    "is_held": False,
+                    "exited": False,
+                    "terminal_command": "/usr/local/bin/agy --conversation 33333333-3333-4333-8333-333333333333",
+                    "pane_cwd": str(ws_dir),
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    calls_log = tmp_path / "calls.log"
+    fake_zellij = bin_dir / "zellij"
+    fake_zellij.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "args = sys.argv[1:]\n"
+        "note = ' ENV_LEAK' if ('attach' in args and 'ANTIGRAVITY_AGENT' in os.environ) else ''\n"
+        "with open(os.environ['TEST_CALLS'], 'a', encoding='utf-8') as f:\n"
+        "    f.write(' '.join(args) + note + '\\n')\n"
+        "if 'list-sessions' in args:\n"
+        "    print('demo [Created 1m ago] (current)\\nalpha [Created 5m ago] (EXITED - attach to resurrect)')\n"
+        "elif 'list-panes' in args:\n"
+        "    print(open(os.environ['TEST_PANES_JSON'], encoding='utf-8').read())\n"
+        "elif 'new-pane' in args:\n"
+        "    old = int(args[args.index('--pane-id') + 1].removeprefix('terminal_'))\n"
+        "    data = json.load(open(os.environ['TEST_PANES_JSON'], encoding='utf-8'))\n"
+        "    data = [p for p in data if p['id'] != old] + [{'id': 100 + old, 'is_plugin': False, 'is_held': False, 'exited': False, 'terminal_command': 'replaced'}]\n"
+        "    open(os.environ['TEST_PANES_JSON'], 'w', encoding='utf-8').write(json.dumps(data))\n",
+        encoding="utf-8",
+    )
+    fake_zellij.chmod(0o755)
+
+    env = _clean_fish_env(
+        tmp_path,
+        PATH=f"{bin_dir}:{os.environ['PATH']}",
+        XDG_CACHE_HOME=str(cache_dir),
+        ZELLIJ="0",
+        ZELLIJ_SESSION_NAME="demo",
+        TEST_PANES_JSON=str(panes_state),
+        TEST_CALLS=str(calls_log),
+    )
+    fn_dir = ROOT / "dot_config/fish/functions"
+
+    res = _run_fish(f"set -p fish_function_path {shlex.quote(str(fn_dir))}; wr", cwd=ws_dir, env=env)
+    assert res.returncode == 0, res.stderr
+    log = calls_log.read_text(encoding="utf-8")
+    assert "new-pane --in-place --close-replaced-pane --pane-id terminal_1" in log
+    assert "11111111-1111-4111-8111-111111111111" in log
+    assert "set-resurrect-command -p terminal_101" in log
+    assert "new-pane --in-place --close-replaced-pane --pane-id terminal_2" in log
+    assert "22222222-2222-4222-8222-222222222222" in log
+    assert "set-resurrect-command -p terminal_102" in log
+    assert "save-session" in log
+    assert "terminal_0" not in log
+    assert "terminal_3" not in log
+
+    calls_log.write_text("", encoding="utf-8")
+    panes_state.write_text("[]", encoding="utf-8")
+    res_alpha = _run_fish(
+        f"set -p fish_function_path {shlex.quote(str(fn_dir))}; wr alpha",
+        cwd=ws_dir,
+        env={**env, "ANTIGRAVITY_AGENT": "1"},
+    )
+    assert res_alpha.returncode == 0, res_alpha.stderr
+    alpha_log = calls_log.read_text(encoding="utf-8")
+    assert "attach -b alpha" in alpha_log
+    assert "ENV_LEAK" not in alpha_log
+
+
+def test_gwd_removes_clean_worktree_switches_and_deletes_zellij_session_and_fails_closed_on_dirty(
+    tmp_path: Path,
+) -> None:
+    bin_dir = tmp_path / "bin"
+    local_bin = tmp_path / ".local/bin"
+    cache_dir = tmp_path / "cache"
+    repo = tmp_path / "work/demo"
+    for directory in (bin_dir, local_bin, cache_dir, repo):
+        directory.mkdir(parents=True)
+    calls_log = tmp_path / "calls.log"
+    fake_zellij = bin_dir / "zellij"
+    fake_zellij.write_text('#!/bin/sh\nprintf \'zellij:%s\\n\' "$*" >> "$TEST_CALLS"\n', encoding="utf-8")
+    fake_zellij.chmod(0o755)
+    fake_dot = local_bin / "dot"
+    fake_dot.write_text('#!/bin/sh\nprintf \'dot:%s\\n\' "$*" >> "$TEST_CALLS"\n', encoding="utf-8")
+    fake_dot.chmod(0o755)
+
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    subprocess.run(["git", "init", "-q", str(repo)], env=git_env, check=True, timeout=10)
+    (repo / "README.md").write_text("# demo\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "README.md"], env=git_env, check=True, timeout=10)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], env=git_env, check=True, timeout=10)
+
+    env = _clean_fish_env(
+        tmp_path,
+        PATH=f"{bin_dir}:{os.environ['PATH']}",
+        XDG_CACHE_HOME=str(cache_dir),
+        ZELLIJ="0",
+        TEST_CALLS=str(calls_log),
+    )
+    fn_dir = ROOT / "dot_config/fish/functions"
+    assert (
+        _run_fish(f"set -p fish_function_path {shlex.quote(str(fn_dir))}; gwt feat/alpha", cwd=repo, env=env).returncode
+        == 0
+    )
+    assert (
+        _run_fish(f"set -p fish_function_path {shlex.quote(str(fn_dir))}; gwt feat/dirty", cwd=repo, env=env).returncode
+        == 0
+    )
+
+    wt_alpha = tmp_path / "work/demo-feat-alpha"
+    wt_dirty = tmp_path / "work/demo-feat-dirty"
+    (wt_dirty / "dirty.txt").write_text("untracked\n", encoding="utf-8")
+
+    calls_log.write_text("", encoding="utf-8")
+    res_dirty = _run_fish(f"set -p fish_function_path {shlex.quote(str(fn_dir))}; gwd", cwd=wt_dirty, env=env)
+    assert res_dirty.returncode != 0
+    assert wt_dirty.is_dir()
+    assert "delete-session" not in calls_log.read_text(encoding="utf-8")
+
+    pane_cache = cache_dir / "antigravity-cli/zellij-panes/demo-feat-alpha/0"
+    pane_cache.parent.mkdir(parents=True)
+    pane_cache.write_text("active 11111111-1111-4111-8111-111111111111\n", encoding="utf-8")
+    calls_log.write_text("", encoding="utf-8")
+    res_alpha = _run_fish(
+        f"set -p fish_function_path {shlex.quote(str(fn_dir))}; gwd",
+        cwd=wt_alpha,
+        env={**env, "ZELLIJ_SESSION_NAME": "demo-feat-alpha"},
+    )
+    assert res_alpha.returncode == 0, res_alpha.stderr
+    assert not wt_alpha.exists()
+    assert not pane_cache.parent.exists()
+    alpha_lines = calls_log.read_text(encoding="utf-8").splitlines()
+    switch_idx = next(
+        i for i, line in enumerate(alpha_lines) if f"zellij:action switch-session --cwd {repo} -- demo" in line
+    )
+    delete_idx = next(
+        i for i, line in enumerate(alpha_lines) if "zellij:delete-session --force demo-feat-alpha" in line
+    )
+    assert switch_idx < delete_idx
+
+    res_main = _run_fish(
+        f"set -p fish_function_path {shlex.quote(str(fn_dir))}; gwd {shlex.quote(str(repo))}",
+        cwd=repo,
+        env=env,
+    )
+    assert res_main.returncode == 1
+    assert repo.is_dir()

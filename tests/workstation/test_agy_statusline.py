@@ -7,6 +7,7 @@ import os
 import runpy
 import subprocess
 import unicodedata
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -296,3 +297,93 @@ def test_cost_warning_shades_escalate_with_session_spend(statusline: dict[str, A
     payload = _state()
     payload.update(cost={"total_usd": usd}, terminal_width=200)
     assert f"\x1b[{shade}m${usd:.2f}\x1b[0m" in statusline["render"](payload, color=True)
+
+
+def test_statusline_tracks_zellij_pane_conversation_and_debounces_resurrect(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    shims_dir = tmp_path / ".local/share/mise/shims"
+    cache_dir = tmp_path / "cache"
+    ws_dir = tmp_path / "ws"
+    for directory in (bin_dir, shims_dir, cache_dir, ws_dir):
+        directory.mkdir(parents=True)
+    calls_log = tmp_path / "zellij.log"
+    fake_zellij = bin_dir / "zellij"
+    fake_zellij.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$TEST_ZELLIJ_LOG"\n', encoding="utf-8")
+    fake_zellij.chmod(0o755)
+    fake_fish = shims_dir / "fish"
+    fake_fish.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_fish.chmod(0o755)
+
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("ANTIGRAVITY_") and not k.startswith("ZELLIJ")}
+    env = {
+        **clean_env,
+        "HOME": str(tmp_path),
+        "XDG_CACHE_HOME": str(cache_dir),
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "NO_COLOR": "1",
+        "TEST_ZELLIJ_LOG": str(calls_log),
+        "ZELLIJ_SESSION_NAME": "demo",
+        "ZELLIJ_PANE_ID": "3",
+    }
+    cid = "bfb43f61-3564-4967-a419-ffeec53fdc0f"
+    payload = {**_state(), "conversation_id": cid, "workspace": {"project_dir": str(ws_dir)}}
+
+    result = subprocess.run(
+        [str(SCRIPT)],
+        input=json.dumps(payload),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert "bfb43f61" not in result.stdout
+
+    state_file = cache_dir / "antigravity-cli/zellij-panes/demo/3"
+    assert state_file.is_file()
+    assert state_file.read_text(encoding="utf-8") == f"active {cid}\n"
+    assert (state_file.stat().st_mode & 0o777) == 0o600
+    assert (state_file.parent.stat().st_mode & 0o777) == 0o700
+    assert calls_log.read_text(encoding="utf-8").splitlines() == [
+        f"action set-resurrect-command -p terminal_3 --cwd {ws_dir} -- {fake_fish} -c agy --conversation {cid}; exec fish"
+    ]
+
+    subprocess.run(
+        [str(SCRIPT)],
+        input=json.dumps(payload),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert len(calls_log.read_text(encoding="utf-8").splitlines()) == 1
+
+    state_file.write_text(f"idle {cid}\n", encoding="utf-8")
+    subprocess.run(
+        [str(SCRIPT)],
+        input=json.dumps(payload),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert len(calls_log.read_text(encoding="utf-8").splitlines()) == 2
+    assert state_file.read_text(encoding="utf-8") == f"active {cid}\n"
+
+    for bad_env in (
+        {**env, "ANTIGRAVITY_AGENT": "1", "ZELLIJ_PANE_ID": "9"},
+        {**env, "ZELLIJ_SESSION_NAME": "../evil", "ZELLIJ_PANE_ID": "9"},
+    ):
+        subprocess.run(
+            [str(SCRIPT)],
+            input=json.dumps(payload),
+            env=bad_env,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+    assert len(calls_log.read_text(encoding="utf-8").splitlines()) == 2
+    assert not (cache_dir / "antigravity-cli/zellij-panes/demo/9").exists()
