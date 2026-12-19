@@ -1,6 +1,6 @@
 # Docs: https://fishshell.com/docs/current/cmds/function.html
-# Shared launcher for coding-agent harnesses: strips mise installs/* entries and hook state so
-# agent subshells re-resolve workspace pins via shims, and disables git/gh/gcloud prompts.
+# Shared launcher for coding-agent harnesses: strips mise installs/* entries, hook state, and
+# repo-scoped gws overrides so agent subshells re-resolve workspace pins cleanly, and disables prompts.
 # Set DOT_HARNESS_EXEC=1 (used by systemd units) to replace fish via `exec` so MainPID stays on the harness.
 function __dot_run_harness --description "Run an AI harness with mise shims first and non-interactive git/gh/gcloud"
     set -l tool $argv[1]
@@ -24,6 +24,8 @@ function __dot_run_harness --description "Run an AI harness with mise shims firs
         -u __MISE_SESSION \
         -u __MISE_SHIM \
         -u __MISE_ENV_CACHE_KEY \
+        -u GOOGLE_WORKSPACE_CLI_CONFIG_DIR \
+        -u BRAIN_GWS_READONLY \
         PATH="$joined_path" \
         GIT_TERMINAL_PROMPT=0 \
         GH_PROMPT_DISABLED=1 \

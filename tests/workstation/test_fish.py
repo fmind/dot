@@ -601,6 +601,8 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
         'printf "GIT_TERMINAL_PROMPT=%s\\n" "${GIT_TERMINAL_PROMPT:-unset}"\n'
         'printf "GH_PROMPT_DISABLED=%s\\n" "${GH_PROMPT_DISABLED:-unset}"\n'
         'printf "CLOUDSDK_CORE_DISABLE_PROMPTS=%s\\n" "${CLOUDSDK_CORE_DISABLE_PROMPTS:-unset}"\n'
+        'printf "GOOGLE_WORKSPACE_CLI_CONFIG_DIR=%s\\n" "${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-unset}"\n'
+        'printf "BRAIN_GWS_READONLY=%s\\n" "${BRAIN_GWS_READONLY:-unset}"\n'
         'printf "COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=%s\\n" "${COPILOT_DISABLE_DESKTOP_NOTIFICATIONS:-unset}"\n'
         'printf "ARGS=%s\\n" "$*"\n',
         encoding="utf-8",
@@ -610,11 +612,15 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
         f'set -gx PATH "{installs}" "{other}" "{shims}" /usr/bin /bin; '
         "set -gx MISE_SHELL fish; "
         "set -gx __MISE_DIFF eJyr; "
+        f'set -gx GOOGLE_WORKSPACE_CLI_CONFIG_DIR "{tmp_path}/gws-personal"; '
+        "set -gx BRAIN_GWS_READONLY require; "
         "set -p fish_function_path dot_config/fish/functions; "
         f"source dot_config/fish/functions/{wrapper}.fish; "
         f"{wrapper} --version; "
         'printf "AFTER_PATH=%s\\n" (string join : -- $PATH); '
         'printf "AFTER_MISE_SHELL=%s\\n" "$MISE_SHELL"; '
+        'printf "AFTER_GWS_DIR=%s\\n" "$GOOGLE_WORKSPACE_CLI_CONFIG_DIR"; '
+        'printf "AFTER_GWS_RO=%s\\n" "$BRAIN_GWS_READONLY"; '
         'printf "AFTER_COPILOT_NOTIFY=%s\\n" "$COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"\n'
     )
     result = _run_fish(
@@ -635,11 +641,15 @@ def test_harness_wrapper_isolates_mise_installs_and_preserves_parent_shell(tmp_p
     assert lines["GIT_TERMINAL_PROMPT"] == "0"
     assert lines["GH_PROMPT_DISABLED"] == "1"
     assert lines["CLOUDSDK_CORE_DISABLE_PROMPTS"] == "1"
+    assert lines["GOOGLE_WORKSPACE_CLI_CONFIG_DIR"] == "unset"
+    assert lines["BRAIN_GWS_READONLY"] == "unset"
     if wrapper == "copilot":
         assert lines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] == "unset"
     assert lines["ARGS"] == "--version"
     assert str(installs) in lines["AFTER_PATH"].split(":")
     assert lines["AFTER_MISE_SHELL"] == "fish"
+    assert lines["AFTER_GWS_DIR"] == str(tmp_path / "gws-personal")
+    assert lines["AFTER_GWS_RO"] == "require"
     assert lines["AFTER_COPILOT_NOTIFY"] == ""
 
     if wrapper == "copilot":

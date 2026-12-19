@@ -15,6 +15,7 @@
       "planner": "Gemini Neon (High)"
     },
     "queuedMessages": "send-immediately",
+    "sharedServer": "auto-start",
     "showFeedbackSurvey": false,
     "statusLine": {
       "command": "~/.gemini/antigravity-cli/statusline.py",

@@ -220,6 +220,7 @@ def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> 
                         "planner": "Gemini Carbon (High)",
                     },
                     "permissions": {"allow": ["command(git)"]},
+                    "sharedServer": "off",
                 }
             ),
             harness.home,
@@ -227,6 +228,7 @@ def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> 
     )
     assert agy_data["allowNonWorkspaceAccess"] is False
     assert agy_data["permissions"] == {"allow": ["command(git)"]}
+    assert agy_data["sharedServer"] == "auto-start"
     assert agy_data["model"] == "Gemini Helium (High)"
     assert agy_data["orchestrator"] == {
         "executor": "Gemini Helium (High)",
