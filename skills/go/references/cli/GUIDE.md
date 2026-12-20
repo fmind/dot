@@ -20,11 +20,11 @@ Follow [engineering/cli-contracts](../../../engineering/references/cli-contracts
 
 ### CLI contracts and output
 
-- **Streams, exits, and in-process tests**: Write data to `c.Root().Writer` and diagnostics to `c.Root().ErrWriter` (`os.Stderr`), set a no-op `ExitErrHandler` so `Run` never calls `os.Exit` directly, return `cli.Exit(err, 2)` from `OnUsageError`, and map `syscall.EPIPE` to `0`, `cli.ExitCoder` to its code, `context.Canceled` to `130`, and other errors to `1`.
+- **Streams, exits, and in-process tests**: Write data to `c.Root().Writer` and diagnostics to `c.Root().ErrWriter` (`os.Stderr`), call `signal.Ignore(syscall.SIGPIPE)` in `main()`, set a no-op `ExitErrHandler` so `Run` never calls `os.Exit` directly, return `cli.Exit(err, 2)` from `OnUsageError`, and map `syscall.EPIPE` to `0`, `cli.ExitCoder` to its code, `context.Canceled` to `130` (`143` on `SIGTERM`), and other errors to `1`.
 - **TTY and `NO_COLOR`**: Detect stdout and stderr TTY separately with `os.File.Stat()` (`fi.Mode()&os.ModeCharDevice != 0`), honoring `NO_COLOR`, `TERM=dumb`, and `--no-color`.
 - **Machine-readable output**: Support `--json` using `encoding/json/v2` (`MarshalWrite`, adding `jsontext.WithIndent("  ")` on TTY and compact on pipes, plus trailing newline), keeping human summaries separate, emitting `error_code` on structured errors, and leaving stdout empty on pre-report failures.
 - **Config, XDG, and tables**: Layer `cli.EnvVars` via `cli.NewValueSourceChain`, store user dirs via `os.UserConfigDir()` and `os.UserCacheDir()`, render zero-dep tables via `text/tabwriter`, and support `--dry-run`, `--yes`, and `--no-input` on destructive or interactive commands.
-- **Injected version**: Declare `var version = "dev"` in `main` so GoReleaser can stamp releases via `-ldflags "-X main.version={{.Version}}"`.
+- **Injected version**: Declare `var version = "0.1.0"` in `main` so GoReleaser can stamp releases via `-ldflags "-X main.version={{.Version}}"`.
 - **Shell completions**: Set `EnableShellCompletion: true` on the root `cli.Command` so `urfave/cli/v3` exposes built-in Fish, Bash, and Zsh completions without extra code.
 - **Interactive TUIs (opt-in)**: Import Charm v2 modules from `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, and `charm.land/bubbles/v2` (not legacy `github.com/charmbracelet/*`).
 

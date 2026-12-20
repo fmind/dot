@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 [settings]
-# Locked installs verify lockfile checksums; provenance is verified at lock time (dot_tasks.mise_refresh enforces lockfile digests).
+# Locked installs verify lockfile checksums; provenance is verified at lock time (dot-tasks mise-refresh enforces lockfile digests).
 # asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
 env_cache = true
@@ -43,6 +43,9 @@ DO_NOT_TRACK = "1"
 # Honor ~/.config/git/ignore (e.g. .agents/{calibrations,prompts,tmp}/) without duplicating excludes in every repo's dprint.jsonc.
 DPRINT_GLOBAL_GITIGNORE = "1"
 EZA_CONFIG_DIR = "{{env.HOME}}/.config/eza"
+GOMODCACHE = "{{env.HOME}}/.cache/go/mod"
+GOPATH = "{{env.HOME}}/.local/share/go"
+GOTOOLCHAIN = "local"
 HF_HUB_DISABLE_TELEMETRY = "1"
 HF_HUB_DISABLE_UPDATE_CHECK = "1"
 # Pin Pi to the mise-locked build instead of startup version checks.
@@ -94,7 +97,7 @@ jq = "latest"
 lazygit = "latest"
 lima = { version = "latest", os = ["macos"] }
 neovim = "latest"
-node = "lts" # Runtime for MCP servers and third-party npm CLIs only; active project authoring is Python
+node = "lts" # Runtime for MCP servers and third-party npm CLIs only; active project authoring is Python and Go
 pi = "latest" # Minimal terminal coding agent (pi)
 python = "3.15"
 ripgrep = "latest"

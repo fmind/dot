@@ -70,25 +70,43 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 	}
 }
 
-func main() {
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+func run(args []string, stdout, stderr io.Writer) int {
+	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := newCommand(os.Stdout, os.Stderr).Run(ctx, os.Args); err != nil {
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+
+	if err := newCommand(stdout, stderr).Run(ctx, args); err != nil {
 		if errors.Is(err, syscall.EPIPE) {
-			return
+			return 0
 		}
 		if errors.Is(err, context.Canceled) {
-			os.Exit(130)
+			select {
+			case sig := <-sigCh:
+				if sig == syscall.SIGTERM {
+					return 143
+				}
+			default:
+			}
+			return 130
 		}
 		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
-			logger.ErrorContext(ctx, "command failed", "error", err)
-			os.Exit(exitErr.ExitCode())
+			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+			return exitErr.ExitCode()
 		}
 		logger.ErrorContext(ctx, "command failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
+}
+
+func main() {
+	// Convert broken stdout pipes to EPIPE errors so run exits 0 quietly.
+	signal.Ignore(syscall.SIGPIPE)
+	os.Exit(run(os.Args, os.Stdout, os.Stderr))
 }

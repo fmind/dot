@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -51,5 +52,21 @@ func TestCLIBinary(t *testing.T) {
 	exitErr, ok := errors.AsType[*exec.ExitError](err)
 	if !ok || exitErr.ExitCode() != 2 {
 		t.Fatalf("--unknown-flag err = %v, want exit code 2", err)
+	}
+
+	// Broken stdout pipe (EPIPE) exits 0 without stderr noise.
+	pipeCmd := exec.CommandContext(t.Context(), bin, "--help")
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = pr.Close()
+	pipeCmd.Stdout = pw
+	var pipeErr bytes.Buffer
+	pipeCmd.Stderr = &pipeErr
+	runErr := pipeCmd.Run()
+	_ = pw.Close()
+	if runErr != nil || pipeErr.Len() != 0 {
+		t.Fatalf("EPIPE exit = %v (stderr=%q), want nil/empty", runErr, pipeErr.String())
 	}
 }

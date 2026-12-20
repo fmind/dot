@@ -50,10 +50,10 @@ def materialize(root: Path, starter: str, prefix: str = "") -> dict[str, str]:
 
 
 def _route_uv_to_ruff(root: Path, env: dict[str, str]) -> None:
-    """Shim `uv run ... ruff ARGS` to the locked dot venv Ruff so hooks run without network."""
+    """Shim `uv run ... ruff ARGS` to the locked tests venv Ruff so hooks run without network."""
     bin_dir = root / "bin"
     bin_dir.mkdir()
-    ruff = ROOT / "dot/.venv/bin/ruff"
+    ruff = ROOT / "tests/.venv/bin/ruff"
     assert ruff.is_file()
     uv = bin_dir / "uv"
     uv.write_text(
@@ -273,10 +273,32 @@ func Parse(ctx context.Context, logger *slog.Logger, s string) (Config, error) {
     lint = run(tmp_path, env, "golangci-lint", "run", "./...")
     assert lint.returncode == 0, lint.stdout + lint.stderr
 
+    # Confirm revive default rules are active (not silently cleared by rules overrides).
+    bad_file = tmp_path / "bad.go"
+    bad_file.write_text(
+        'package lintprobe\n\nfunc Bad(s string) int {\n\tbadName := 1\n\tif s == "" {\n\t\treturn badName\n\t} else {\n\t\treturn 2\n\t}\n}\n',
+        encoding="utf-8",
+    )
+    revive_check = run(tmp_path, env, "golangci-lint", "run", "./...")
+    bad_file.unlink()
+    assert revive_check.returncode != 0, "expected revive to reject indent-error-flow"
+    assert "(revive)" in revive_check.stdout + revive_check.stderr, revive_check.stdout + revive_check.stderr
+
 
 @pytest.mark.parametrize(
     ("kind", "tool", "match_key", "match_val", "rel_dir", "sel_name", "unrel_name", "source", "cmd_needle"),
     [
+        (
+            "go",
+            "golangci-lint",
+            "name",
+            "format Go",
+            "dot",
+            "selected space.go",
+            "unrelated.go",
+            "package p\n\nvar x=1+2\n",
+            "golangci-lint fmt",
+        ),
         (
             "python",
             None,
@@ -322,7 +344,7 @@ func Parse(ctx context.Context, logger *slog.Logger, s string) (Config, error) {
             "shfmt ",
         ),
     ],
-    ids=["python", "lua", "typst", "shell"],
+    ids=["go", "python", "lua", "typst", "shell"],
 )
 def test_repository_lefthook_formatters_preserve_unselected_files(
     tmp_path: Path,
@@ -345,6 +367,18 @@ def test_repository_lefthook_formatters_preserve_unselected_files(
         env["PATH"] = f"{Path(tool_bin).parent}:{env['PATH']}"
     target_dir = tmp_path / rel_dir if rel_dir else tmp_path
     target_dir.mkdir(parents=True, exist_ok=True)
+    if kind == "go":
+        shutil.copy2(ROOT / "dot/.golangci.yml", target_dir / ".golangci.yml")
+        (target_dir / "go.mod").write_text("module example.com/fixture\n\ngo 1.27\n", encoding="utf-8")
+        env["GOTOOLCHAIN"] = "local"
+        real_home = os.environ.get("HOME")
+        if real_home:
+            env.update(
+                {
+                    "GOCACHE": os.environ.get("GOCACHE", f"{real_home}/.cache/go-build"),
+                    "GOLANGCI_LINT_CACHE": os.environ.get("GOLANGCI_LINT_CACHE", f"{real_home}/.cache/golangci-lint"),
+                }
+            )
     selected, unrelated = target_dir / sel_name, target_dir / unrel_name
     selected.write_text(source)
     unrelated.write_text(source)

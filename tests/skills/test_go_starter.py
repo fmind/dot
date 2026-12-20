@@ -213,7 +213,7 @@ def _smoke_binary(project: Path, profile: str) -> None:
     _run(project, "go", "build", "-o", str(binary), "./cmd/starter-go", extra_env={"CGO_ENABLED": "0"})
     assert "0.1.0" in _run(project, str(binary), "--version")
     assert "starter-go" in _run(project, str(binary), "--help")
-    _run(project, str(binary), "--unknown-flag", expected_code=2 if profile == "cli" else 1)
+    _run(project, str(binary), "--unknown-flag", expected_code=2)
     if profile == "cli":
         assert _run(project, str(binary), "greet", extra_env={"GREET_NAME": "Ada"}) == "Hello, Ada!\n"
         assert json.loads(_run(project, str(binary), "greet", "--json", extra_env={"GREET_NAME": "Ada"})) == {
@@ -251,7 +251,6 @@ def test_go_starter_install_check_test_build_and_entrypoint(tmp_path: Path, prof
     _run(project, "golangci-lint", "fmt")
     _run(project, "golangci-lint", "fmt", "--diff")
     _run(project, "golangci-lint", "run", "./...")
-    _run(project, "go", "vet", "./...")
     _run(project, "go", "mod", "tidy", "-diff")
     _run(project, "go", "mod", "verify")
     _run(project, "gotestsum", "--format", "pkgname", "--", "-race", "-count=1", "-shuffle=on", "./...")

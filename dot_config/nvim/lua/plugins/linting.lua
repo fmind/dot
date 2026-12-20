@@ -16,14 +16,25 @@ return {
       for _, filetype in ipairs({ "mysql", "plsql", "sql" }) do
         opts.linters_by_ft[filetype] = { "sqlfluff" }
       end
-      -- Only lint Go buffers inside a module when golangci-lint is installed, scanning the package directory.
+      -- Only lint Go buffers inside a module when golangci-lint is installed, running from go.mod root.
       local ok, lint = pcall(require, "lint")
       if ok and lint.linters and lint.linters.golangcilint then
         local golangcilint = vim.deepcopy(lint.linters.golangcilint)
         golangcilint.condition = function(ctx)
-          return vim.fn.executable("golangci-lint") == 1 and vim.fs.root(ctx.filename, "go.mod") ~= nil
+          local root = vim.fs.root(ctx.filename, "go.mod")
+          if vim.fn.executable("golangci-lint") ~= 1 or not root then
+            return false
+          end
+          golangcilint.cwd = root
+          if type(lint.linters.golangcilint) == "table" then
+            lint.linters.golangcilint.cwd = root
+          end
+          return true
         end
         if type(golangcilint.args) == "table" and #golangcilint.args > 0 then
+          if not vim.list_contains(golangcilint.args, "--allow-parallel-runners") then
+            table.insert(golangcilint.args, #golangcilint.args, "--allow-parallel-runners")
+          end
           golangcilint.args[#golangcilint.args] = function()
             return vim.fs.dirname(vim.api.nvim_buf_get_name(0))
           end

@@ -394,6 +394,11 @@ def test_go_mason_lsp_formatting_and_linting_guards(tmp_path: Path) -> None:
     mod_dir.mkdir()
     (mod_dir / "go.mod").write_text("module example.com/demo\n\ngo 1.27\n", encoding="utf-8")
     (mod_dir / "main.go").write_text("package main\n", encoding="utf-8")
+    mod_cfg_dir = tmp_path / "mod_with_cfg"
+    (mod_cfg_dir / "sub").mkdir(parents=True)
+    (mod_cfg_dir / "go.mod").write_text("module example.com/cfgdemo\n\ngo 1.27\n", encoding="utf-8")
+    (mod_cfg_dir / ".golangci.yml").write_text('version: "2"\n', encoding="utf-8")
+    (mod_cfg_dir / "sub" / "a.go").write_text("package sub\n", encoding="utf-8")
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -423,18 +428,29 @@ vim.cmd.edit(vim.env.WORK_DIR .. "/mod/main.go")
 gopls_root(0, function(dir) attached = dir end)
 assert(attached == vim.env.WORK_DIR .. "/mod", "gopls did not attach at go.mod")
 
--- formatting.lua assigns golangci-lint for Go and templ helper for templ.
+-- formatting.lua sets golangci-lint cwd to .golangci.* with LSP fallback for config-less modules.
 package.preload["conform.util"] = function()
-  return { root_file = function() return function() return nil end end }
+  return {
+    root_file = function(files)
+      return function(_, ctx)
+        return vim.fs.root(ctx.filename, files)
+      end
+    end,
+  }
 end
 local fmt_specs = dofile(vim.env.FMT_CONFIG)
 local fmt_opts = fmt_specs[1].opts({}, {})
-assert(vim.deep_equal(fmt_opts.formatters_by_ft.go, { "golangci-lint" }))
+assert(vim.deep_equal(fmt_opts.formatters_by_ft.go, { "golangci-lint", lsp_format = "fallback" }))
+local gci_fmt = fmt_opts.formatters["golangci-lint"]
+assert(type(gci_fmt) == "table" and gci_fmt.require_cwd == true, "golangci-lint formatter must require_cwd")
+assert(gci_fmt.cwd(nil, { filename = vim.env.WORK_DIR .. "/mod_with_cfg/sub/a.go" }) == vim.env.WORK_DIR .. "/mod_with_cfg")
+assert(gci_fmt.cwd(nil, { filename = vim.env.WORK_DIR .. "/mod/main.go" }) == nil)
 assert(vim.deep_equal(fmt_opts.formatters_by_ft.templ, { "templ" }))
 
--- linting.lua guards golangcilint behind executable + go.mod and targets the package directory.
+-- linting.lua guards golangcilint behind executable + go.mod, sets cwd, and allows parallel runners.
+local raw_gci = { cmd = "golangci-lint", args = { "--path-mode=abs", "PLACEHOLDER" } }
 package.preload["lint"] = function()
-  return { linters = { golangcilint = { cmd = "golangci-lint", args = { "--path-mode=abs", "PLACEHOLDER" } } } }
+  return { linters = { golangcilint = raw_gci } }
 end
 package.preload["lint.linters.tofu"] = function()
   return function() return { cmd = "tofu", args = { "-chdir=.", "validate", "-json" }, parser = function() end } end
@@ -443,7 +459,19 @@ local lint_specs = dofile(vim.env.LINTING_CONFIG)
 local lint_opts = lint_specs[1].opts({}, {})
 local gci = lint_opts.linters.golangcilint
 assert(gci.condition({ filename = vim.env.WORK_DIR .. "/outside.go" }) == false)
+assert(gci.condition({ filename = vim.env.WORK_DIR .. "/mod_with_cfg/sub/a.go" }) == true)
+assert(gci.cwd == vim.env.WORK_DIR .. "/mod_with_cfg")
+assert(raw_gci.cwd == vim.env.WORK_DIR .. "/mod_with_cfg")
+local has_parallel = false
+for i = 1, #gci.args - 1 do
+  if gci.args[i] == "--allow-parallel-runners" then
+    has_parallel = true
+  end
+end
+assert(has_parallel, "golangcilint args missing --allow-parallel-runners: " .. vim.inspect(gci.args))
 assert(gci.condition({ filename = vim.env.WORK_DIR .. "/mod/main.go" }) == true)
+assert(gci.cwd == vim.env.WORK_DIR .. "/mod")
+assert(raw_gci.cwd == vim.env.WORK_DIR .. "/mod")
 assert(gci.args[#gci.args]() == vim.env.WORK_DIR .. "/mod")
 """,
         PATH=f"{bin_dir}:{os.environ['PATH']}",

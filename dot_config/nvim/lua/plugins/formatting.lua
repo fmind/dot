@@ -51,8 +51,18 @@ return {
       end
       -- Ruff is the single Python formatting and import-order owner.
       opts.formatters_by_ft.python = { "ruff_organize_imports", "ruff_format" }
-      -- golangci-lint v2 fmt owns both gofumpt and goimports in one precompiled binary.
-      opts.formatters_by_ft.go = { "golangci-lint" }
+      -- golangci-lint v2 fmt owns both gofumpt and goimports in one precompiled binary;
+      -- omit go.mod so repos without .golangci.* fall back to gopls instead of silent no-op.
+      opts.formatters["golangci-lint"] = {
+        cwd = require("conform.util").root_file({
+          ".golangci.yml",
+          ".golangci.yaml",
+          ".golangci.toml",
+          ".golangci.json",
+        }),
+        require_cwd = true,
+      }
+      opts.formatters_by_ft.go = { "golangci-lint", lsp_format = "fallback" }
       opts.formatters.templ = {
         command = function(_, ctx)
           return has_go_tool(ctx.filename, "templ") and "go" or "templ"

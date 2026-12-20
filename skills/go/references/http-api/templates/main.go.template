@@ -22,7 +22,20 @@ var version = "0.1.0"
 
 func newLogger(env string, w *os.File) *slog.Logger {
 	if env == "production" {
-		return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: slog.LevelInfo}))
+		return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
+			Level: slog.LevelInfo,
+			ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+				switch a.Key {
+				case slog.LevelKey:
+					a.Key = "severity"
+				case slog.MessageKey:
+					a.Key = "message"
+				case slog.TimeKey:
+					a.Key = "time"
+				}
+				return a
+			},
+		}))
 	}
 	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
@@ -59,11 +72,16 @@ func runServer(ctx context.Context, addr string, logger *slog.Logger) error {
 	}
 }
 
-func main() {
+func run(args []string) int {
 	cmd := &cli.Command{
-		Name:    "<slug>",
-		Usage:   "<description>",
-		Version: version,
+		Name:                  "<slug>",
+		Usage:                 "<description>",
+		Version:               version,
+		EnableShellCompletion: true,
+		ExitErrHandler:        func(_ context.Context, _ *cli.Command, _ error) {},
+		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
+			return cli.Exit(err, 2)
+		},
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:    "host",
@@ -95,8 +113,19 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := cmd.Run(ctx, os.Args); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
+	if err := cmd.Run(ctx, args); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return 130
+		}
+		_, _ = fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
+			return exitErr.ExitCode()
+		}
+		return 1
 	}
+	return 0
+}
+
+func main() {
+	os.Exit(run(os.Args))
 }

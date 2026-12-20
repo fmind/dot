@@ -29,9 +29,15 @@ func TestUIHandlerRoutes(t *testing.T) {
 	}
 
 	css := httptest.NewRecorder()
-	h.ServeHTTP(css, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/static/app.css", nil))
+	h.ServeHTTP(css, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/static/app.css?v=test", nil))
 	if css.Code != http.StatusOK || !strings.Contains(css.Header().Get("Cache-Control"), "immutable") {
-		t.Fatalf("GET /static/app.css = %d cache=%q", css.Code, css.Header().Get("Cache-Control"))
+		t.Fatalf("GET /static/app.css?v=test = %d cache=%q", css.Code, css.Header().Get("Cache-Control"))
+	}
+
+	unversionedCSS := httptest.NewRecorder()
+	h.ServeHTTP(unversionedCSS, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/static/app.css", nil))
+	if unversionedCSS.Code != http.StatusOK || strings.Contains(unversionedCSS.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("GET /static/app.css = %d cache=%q", unversionedCSS.Code, unversionedCSS.Header().Get("Cache-Control"))
 	}
 
 	csrfReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)

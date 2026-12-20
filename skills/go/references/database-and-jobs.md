@@ -13,7 +13,7 @@ Favor explicit SQL and pure-Go drivers (`CGO_ENABLED=0`) with permissive license
 
 - **Driver and pool**: Use `github.com/jackc/pgx/v5/pgxpool` with explicit `MaxConns`, `MinConns`, `MaxConnLifetime`, and `HealthCheckPeriod`, failing startup on `pool.Ping(ctx)`.
 - **Typed queries (`sqlc`)**: Pin `sqlc` per project (`mise use --pin sqlc`), author parameterized `.sql` queries, commit generated Go code, and verify `sqlc diff` in CI (never interpolate untrusted input into SQL).
-- **Close rows and check errors**: Always `defer rows.Close()` and inspect `rows.Err()` (`sqlclosecheck` enforces resource closes).
+- **Close rows and check errors**: Always `defer rows.Close()` and inspect `rows.Err()` (`sqlclosecheck` and `rowserrcheck` enforce closes and error checks).
 
 ### SQLite (pure Go, no CGO)
 

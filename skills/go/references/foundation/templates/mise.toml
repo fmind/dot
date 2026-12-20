@@ -29,6 +29,7 @@ go = "1.27"
 golangci-lint = "latest"
 gotestsum = "latest"
 lefthook = "latest"
+# Used implicitly by arbitre (check) to lint workflow run: scripts.
 shellcheck = "latest"
 
 [tasks.all]
@@ -49,7 +50,6 @@ output = "summary"
 run = [
   "golangci-lint fmt --diff",
   "golangci-lint run ./...",
-  "go vet ./...",
   "go mod tidy -diff",
   "go mod verify",
   "mise lock --check",
