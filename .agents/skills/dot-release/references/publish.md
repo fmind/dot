@@ -1,6 +1,6 @@
 ---
 name: publish
-description: "Commit, push atomic tags, publish via mise run release, verify CI/CD, and recover failures."
+description: "Bump version, push main, wait for CI, push signed tag, verify CD release, and recover failures."
 ---
 
 # Publish `fmind/dot` Release
@@ -9,45 +9,59 @@ Run only on `/dot-release` or an explicit release request after [Qualification](
 
 ## Workflow
 
-### 1. Confirm authority
+### 1. Bump version and verify
 
-- `/dot-release` or explicit release authority covers commits, pushing `main`, `mise run release`, and forward CI/CD fixes.
-- Stop if any gate stays red or needs a user decision.
+- Compute the next `vX.Y.Z` tag from commits since the last tag (`feat` -> minor, `fix`/others -> patch, `!`/`BREAKING CHANGE` -> major).
+- Bump `dot/pyproject.toml` and `dot/uv.lock`, then run the full offline gate.
+
+```bash
+uv version X.Y.Z --project dot --no-sync
+mise run all
+```
 
 ### 2. Commit and push `main`
 
-- Group work into logical [Conventional Commits](../../../../skills/git-delivery/SKILL.md#commit-messages) so `mise run release` bumps the version accurately.
-- Run `mise run all`, fetch, and push `main`.
-- Integrate disjoint upstream commits without rewriting history, otherwise stop.
-
-### 3. Cut and push the release
-
-- Confirm `main` is clean and matches `origin/main`, then run `mise run release` (implemented in [release.py](../../../../dot/dot_tasks/release.py)).
-- Preserve unrelated work if preflight stops.
+- Verify only `dot/pyproject.toml` and `dot/uv.lock` changed.
+- Commit as `chore(release): vX.Y.Z` and push `origin main` (never force-push).
+- Wait for hosted CI (`ci`, `starters`, `macos`) to pass on that exact commit before tagging.
 
 ```bash
-mise run release        # interactive
-# non-interactive when authorized:
-mise run release -- -y
+git add dot/pyproject.toml dot/uv.lock
+git commit -m "chore(release): vX.Y.Z"
+git push origin main
+release_sha="$(git rev-parse HEAD)"
+gh run list --commit "$release_sha" --limit 20 --json databaseId,workflowName,status,conclusion,url
+gh run watch <run-id> --exit-status
 ```
 
-### 4. Verify CI/CD and release publication
+### 3. Tag to publish
 
-- Confirm the tag triggers [cd.yml](../../../../.github/workflows/cd.yml), watch CI (including macOS) and CD to completion, and inspect the GitHub release.
+- Create a signed annotated tag pointing at `release_sha` and push it without `--force`.
+- Watch [cd.yml](../../../../.github/workflows/cd.yml) rerun CI and publish the GitHub Release.
 
 ```bash
-gh run list --workflow cd.yml --branch <tag>
-gh run watch <id> --exit-status
-gh release view <tag>
-# on failure:
-gh run view <id> --log-failed
+git tag -m vX.Y.Z vX.Y.Z "$release_sha"
+git push origin refs/tags/vX.Y.Z
+gh run list --workflow cd.yml --branch vX.Y.Z
+gh run watch <run-id> --exit-status
+```
+
+### 4. Verify and deploy
+
+- Confirm the peeled remote tag matches `release_sha`, inspect the GitHub Release, and deploy the installed CLI.
+
+```bash
+git ls-remote --exit-code --tags origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"
+gh release view vX.Y.Z
+mise run deploy
+~/.local/bin/dot --version
 ```
 
 ## Recovery
 
-Inspect `git status --short`, local tags, and remote state first. On most failures, follow the exact retry command printed by [release.py](../../../../dot/dot_tasks/release.py).
+Inspect `git status --short`, local tags, and remote state first.
 
 - **Never move tags or force-push**: If CD fails after a tag push, no release is published. Fix forward on `main` and cut the next version.
 - **Prepared bump failed gates**: Drop only generated release edits with `git restore --staged --worktree -- dot/pyproject.toml dot/uv.lock`, fix the cause, and rerun.
 - **Local tag collision**: Confirm the tag never reached remote before running `git tag -d <tag>`.
-- **Push or deploy failed**: Reconcile remote state without losing the release commit before retrying push or `mise run deploy`.
+- **Deploy failed after push**: Retry `mise run deploy` after verifying the environment.

@@ -297,3 +297,18 @@ def test_trust_check_verifies_all_installed_harnesses_without_writing(
     st = make_state()
     run_trust(st, [str(repo)], check_only=True)
     assert "trusted in agy, copilot, pi" in buf(st.stdout)
+
+
+def test_update_trusted_list_deduplicates_resolved_symlink_aliases(tmp_path: Path) -> None:
+    real_repo = tmp_path / "real"
+    real_repo.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(real_repo, target_is_directory=True)
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"trustedWorkspaces": [str(alias)]}), encoding="utf-8")
+
+    from fmind_dot.trust import _update_trusted_list
+
+    changed = _update_trusted_list(settings, "trustedWorkspaces", [str(real_repo.resolve())], home=tmp_path)
+    assert changed == []
+    assert json.loads(settings.read_text(encoding="utf-8"))["trustedWorkspaces"] == [str(alias)]

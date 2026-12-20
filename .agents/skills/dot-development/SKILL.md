@@ -27,11 +27,10 @@ rg -l <symbol> dot/tests tests
 
 - Isolate tests with temp homes and fake runners so suites never touch live auth or host state.
 - Test provider auth with synthetic probes only, never live login.
-- Run targeted tests, regenerate `dot/claims/` after public CLI boundary changes (`mise run claims`), and run affected checks from [AGENTS.md](../../../AGENTS.md).
+- Run targeted tests and affected checks from [AGENTS.md](../../../AGENTS.md).
 
 ```bash
 uv run --locked --project dot pytest -c dot/pyproject.toml -q dot/tests/<test_file>.py
-mise run claims
 ```
 
 ### 4. Verify checkout vs installed binary
@@ -48,15 +47,13 @@ dot --version
 
 ## Layout and seams
 
-| Path or seam                        | Owns                                                                                                                                                                       |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dot/src/fmind_dot/`                | Runtime CLI (`dot`, `with-secret`, `agent-chrome`); `cli.build_parser()` registers subcommands alphabetically with `handler(state, args)` raising `UsageError` (exit `2`). |
-| `dot/dot_tasks/`                    | Repository tasks (`release`, `completions`, `skill_contracts`, `skill_resources`, `mise_locks`, `mise_refresh`, `repo_checks`, `theme_pin`).                               |
-| `dot/tests/`                        | CLI and task unit tests (`test_<module>.py` when 1:1).                                                                                                                     |
-| `dot/tests/claims/` & `dot/claims/` | Black-box `pytest-claims` CLI specs (`monkeypatch` forbidden) and generated Markdown/JSON reports (`mise run claims`).                                                     |
-| `tests/`                            | Chezmoi, Fish, starter, and skill contract tests.                                                                                                                          |
-| `dot/src/fmind_dot/agent_chrome.py` | Fail-closed headless Chrome DevTools CLI wrapper (`agent-chrome`).                                                                                                         |
-| `dot/src/fmind_dot/with_secret.py`  | `--check`, `--set`, and child-env injection (rejects `UV_PUBLISH_TOKEN` because PyPI uses Trusted Publishing).                                                             |
+| Path or seam                       | Owns                                                                                                                                                       |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dot/src/fmind_dot/`               | Runtime CLI (`dot`, `with-secret`); `cli.build_parser()` registers subcommands alphabetically with `handler(state, args)` raising `UsageError` (exit `2`). |
+| `dot/dot_tasks/`                   | Repository tasks (`completions`, `skill_contracts`, `skill_resources`, `mise_refresh`, `repo_checks`, `theme_pin`).                                        |
+| `dot/tests/`                       | CLI and task unit tests (`test_<module>.py` when 1:1).                                                                                                     |
+| `tests/`                           | Chezmoi, Fish, starter, and skill contract tests.                                                                                                          |
+| `dot/src/fmind_dot/with_secret.py` | `--check`, `--set`, and child-env injection (rejects `UV_PUBLISH_TOKEN` because PyPI uses Trusted Publishing).                                             |
 
 ## Gotchas
 

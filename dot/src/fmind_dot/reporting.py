@@ -7,7 +7,7 @@ import shutil
 from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import IO, Any
+from typing import IO
 
 _ANSI_SGR = re.compile(r"\x1b\[[0-9;]*m")
 _STYLES: dict[str, str] = {
@@ -162,13 +162,3 @@ def write_json(output: IO[str], document: object) -> None:
     compact = not is_tty(output)
     separators = (",", ":") if compact else None
     output.write(json.dumps(document, indent=None if compact else 2, separators=separators, ensure_ascii=False) + "\n")
-
-
-def diagnostic_report(scope: str, checks: list[dict[str, Any]]) -> dict[str, Any]:
-    """Wrap workstation diagnostics in the dot.diagnostics/v1 schema."""
-    return {
-        "schema": "dot.diagnostics/v1",
-        "scope": scope,
-        "passed": all(check["status"] != "fail" for check in checks),
-        "checks": checks,
-    }

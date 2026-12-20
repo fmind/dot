@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -8,9 +9,7 @@ import pytest
 from dot_tasks import repo_checks
 
 
-def test_check_shell_templates_lints_zprofile_and_zshrc_as_posix_sh(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_check_shell_yaml_lints_posix_and_bash_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "configs").mkdir()
     (tmp_path / "dot_config").mkdir()
     (tmp_path / "dot_config/shellcheckrc").write_text("", encoding="utf-8")
@@ -45,7 +44,7 @@ def test_check_shell_templates_lints_zprofile_and_zshrc_as_posix_sh(
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(repo_checks.subprocess, "run", fake_run)
-    assert repo_checks.check_shell_templates(tmp_path) == 0
+    assert repo_checks.check_shell_yaml(tmp_path) == 0
     sh_calls = [c for c in calls if "--shell=sh" in c]
     assert len(sh_calls) == 3
     assert {Path(c[-1]).name for c in sh_calls} == {"profile.sh", "zprofile.sh", "zshrc.sh"}
@@ -54,27 +53,32 @@ def test_check_shell_templates_lints_zprofile_and_zshrc_as_posix_sh(
     assert Path(bash_calls[0][-1]).name == "bashrc.bash"
 
 
-def test_check_fish_isolates_chezmoi_config_for_templates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fish_dir = tmp_path / "dot_config/fish"
-    fish_dir.mkdir(parents=True)
-    (fish_dir / "plain.fish").write_text("echo ok\n", encoding="utf-8")
-    (fish_dir / "tpl.fish.tmpl").write_text("echo ok\n", encoding="utf-8")
-
-    calls: list[tuple[list[str], object]] = []
-
-    def fake_run(cmd: list[str], **kw: object) -> subprocess.CompletedProcess[bytes]:
-        calls.append((cmd, kw.get("stdin")))
-        return subprocess.CompletedProcess(cmd, 0, stdout=b"echo ok\n")
+@pytest.mark.parametrize(
+    ("vulns", "expected_rc", "expected_err"),
+    [
+        ([{"tool": "python", "version": "3.15.3", "id": "CVE-1", "fixed": []}], 0, "warn:"),
+        ([{"tool": "yq", "version": "4.55.1", "id": "CVE-2", "fixed": ["4.55.2"]}], 1, "fail:"),
+    ],
+)
+def test_check_mise_audit_warns_unfixed_and_fails_fixable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    vulns: list[dict[str, object]],
+    expected_rc: int,
+    expected_err: str,
+) -> None:
+    def fake_run(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 1, stdout=json.dumps({"vulnerabilities": vulns}), stderr="")
 
     monkeypatch.setattr(repo_checks.subprocess, "run", fake_run)
-    assert repo_checks.check_fish(tmp_path) == 0
-    assert calls[0][0][:4] == ["fish", "--no-config", "--no-execute", "--"]
-    init_call = calls[1][0]
-    assert init_call[:2] == ["chezmoi", "init"]
-    assert "--promptDefaults" in init_call
-    assert calls[1][1] is subprocess.DEVNULL
-    tpl_call = calls[2][0]
-    assert tpl_call[:2] == ["chezmoi", "execute-template"]
-    assert "--config" in tpl_call
-    assert "--persistent-state" in tpl_call
-    assert calls[2][1] is subprocess.DEVNULL
+    assert repo_checks.check_mise_audit(tmp_path) == expected_rc
+    assert expected_err in capsys.readouterr().err
+
+
+def test_check_mise_audit_fails_closed_on_bad_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 0, stdout="not-json", stderr="")
+
+    monkeypatch.setattr(repo_checks.subprocess, "run", fake_run)
+    assert repo_checks.check_mise_audit(tmp_path) == 1

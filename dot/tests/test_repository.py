@@ -267,3 +267,13 @@ def test_pull_fetches_unfetched_configured_upstream(tmp_path: Path) -> None:
     assert (res.commits, res.no_upstream, res.error) == (2, False, "")
     assert list(fetch_cmd) in runner.calls
     assert list(merge_cmd) in runner.calls
+
+
+def test_status_reports_upstream_gone_when_ab_missing(tmp_path: Path) -> None:
+    repo = tmp_path / "ws/gone"
+    (repo / ".git").mkdir(parents=True)
+    gone = CommandResult("# branch.head feature\n# branch.upstream origin/feature\n", "", 0)
+    runner = ScriptedRunner({"git"}, responses={V2: [gone]})
+    [status] = gather_status(make_state(runner, Config(pull=PullConfig(directories=[str(tmp_path / "ws")]))))
+    assert status.upstream == "origin/feature"
+    assert status.operation == "upstream gone"

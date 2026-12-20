@@ -1,10 +1,11 @@
-"""Refresh the portable workstation lock without touching machine-local overrides."""
+"""Refresh and check the portable workstation mise lock using native mise commands."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
-import subprocess
+import shutil
 import sys
 import tempfile
 import tomllib
@@ -12,24 +13,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from dot_tasks import ROOT
-from dot_tasks.mise_locks import bundle, capture
-from fmind_dot.process import deferred_launch_interrupts, sigterm_as_keyboard_interrupt, terminate_process
+from fmind_dot.errors import DotError
+from fmind_dot.private_files import write_atomic_file
+from fmind_dot.process import Runner, sigterm_as_keyboard_interrupt
 
-
-def _orphan_graph_dirs(configuration: Path, referenced: set[Path]) -> list[str]:
-    locks = configuration / "locks"
-    if locks.is_symlink() or not locks.is_dir():
-        return []
-    return [
-        path.relative_to(configuration).as_posix()
-        for path in sorted(locks.rglob("*"))
-        if not path.is_symlink()
-        and path.is_dir()
-        and any(entry.is_file() or entry.is_symlink() for entry in path.iterdir())
-        and path.relative_to(configuration) not in referenced
-    ]
-
-
+_LOCKS_DIR = "exact_locks"
 _ALLOWED_AMBIENT_MISE_VARS = frozenset(
     {
         "MISE_CACHE_DIR",
@@ -56,86 +44,135 @@ def _mise_env(cfg: Path, ws: Path) -> dict[str, str]:
     }
 
 
-def _platform_entries(entries: Sequence[Mapping[str, object]]) -> dict[str, Mapping[str, object]]:
-    platforms: dict[str, Mapping[str, object]] = {}
-    for entry in entries:
-        for key, value in entry.items():
-            if key.startswith("platforms.") and isinstance(value, Mapping):
-                platforms[key.removeprefix("platforms.")] = value
-        if isinstance(nested := entry.get("platforms"), Mapping):
-            platforms.update({k: v for k, v in nested.items() if isinstance(v, Mapping)})
-    return platforms
+def _stage_source(source: Path, cfg: Path) -> None:
+    cfg.mkdir(parents=True, exist_ok=True)
+    for name in ("config.toml", "mise.lock"):
+        src = source / name
+        if src.is_file():
+            shutil.copy2(src, cfg / name)
+    locks_src = source / _LOCKS_DIR
+    if locks_src.is_dir() and not locks_src.is_symlink():
+        shutil.copytree(locks_src, cfg / "locks", symlinks=False)
 
 
-def _missing_platform_checksums(
-    entries: Sequence[Mapping[str, object]], settings: object, lockfile_platforms: object
-) -> list[str]:
-    if not isinstance(lockfile_platforms, list) or not lockfile_platforms:
+def _parse_sidecars(raw_json: str, cfg: Path) -> list[Path]:
+    """Extract relative sidecar directories under locks/ from `mise lock --sidecars --json`."""
+    payload = json.loads(raw_json)
+    if not isinstance(payload, list):
+        raise ValueError("unexpected `mise lock --sidecars --json` output")  # noqa: TRY004
+    cfg_resolved = cfg.resolve()
+    sidecars: list[Path] = []
+    for item in payload:
+        entries = item.get("sidecars", []) if isinstance(item, dict) else None
+        if not isinstance(entries, list):
+            raise ValueError("invalid sidecars list in `mise lock --sidecars --json`")  # noqa: TRY004
+        for entry in entries:
+            raw_path = entry.get("path") if isinstance(entry, dict) else None
+            if not isinstance(raw_path, str) or not raw_path:
+                raise ValueError("sidecar entry missing path")
+            path = Path(raw_path)
+            resolved = (path if path.is_absolute() else cfg_resolved / path).resolve()
+            if not resolved.is_relative_to(cfg_resolved):
+                raise ValueError(f"sidecar path escapes mise config directory: {raw_path}")
+            rel = resolved.relative_to(cfg_resolved)
+            if rel.parts[:1] != ("locks",) or len(rel.parts) < 2:
+                raise ValueError(f"sidecar path must stay under locks/: {rel}")
+            sidecars.append(rel)
+    return sorted(set(sidecars))
+
+
+def _sync_bundle_back(cfg: Path, source: Path, sidecars: Sequence[Path]) -> None:
+    """Atomically copy referenced sidecars, then mise.lock, then prune unreferenced exact_locks/ dirs."""
+    dest_locks = source / _LOCKS_DIR
+    incoming_files: dict[Path, bytes] = {}
+    for rel in sidecars:
+        src_dir = cfg / rel
+        if not src_dir.is_dir() or src_dir.is_symlink():
+            raise ValueError(f"missing sidecar directory: {rel}")
+        sub_rel = Path(*rel.parts[1:])
+        for entry in sorted(src_dir.iterdir()):
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            incoming_files[sub_rel / entry.name] = entry.read_bytes()
+    for rel_file, content in sorted(incoming_files.items()):
+        target = dest_locks / rel_file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic_file(target, content, mode=0o644)
+    write_atomic_file(source / "mise.lock", (cfg / "mise.lock").read_bytes(), mode=0o644)
+    if dest_locks.is_dir() and not dest_locks.is_symlink():
+        for existing in sorted(dest_locks.rglob("*"), reverse=True):
+            if existing.is_symlink() or existing.is_file():
+                if existing.relative_to(dest_locks) not in incoming_files:
+                    existing.unlink()
+            elif existing.is_dir() and not any(existing.iterdir()):
+                existing.rmdir()
+
+
+def _dir_sidecars(locks_dir: Path) -> set[Path]:
+    if not locks_dir.is_dir() or locks_dir.is_symlink():
+        return set()
+    return {
+        path.relative_to(locks_dir)
+        for path in sorted(locks_dir.rglob("*"))
+        if path.is_dir() and not path.is_symlink() and any(e.is_file() or e.is_symlink() for e in path.iterdir())
+    }
+
+
+def _pypi_pin_findings(declared: Mapping[str, object], locked_tools: Mapping[str, object]) -> list[str]:
+    py = declared.get("python")
+    if not isinstance(py, str):
         return []
-    os_filter = settings.get("os") if isinstance(settings, dict) else None
-    expected = [p for p in lockfile_platforms if not os_filter or any(p.startswith(f"{o}-") for o in os_filter)]
-    plats = _platform_entries(entries)
-    return [
-        p
-        for p in expected
-        if not isinstance(pdata := plats.get(p), Mapping) or not str(pdata.get("checksum", "")).startswith("sha256:")
-    ]
+    findings: list[str] = []
+    for name, settings in declared.items():
+        if not name.startswith("pypi:"):
+            continue
+        if not isinstance(settings, dict) or settings.get("python") != py:
+            findings.append(f"{name}: missing python = {py!r}")
+            continue
+        entries = locked_tools.get(name, [])
+        if isinstance(entries, list) and any(
+            not isinstance(opts := e.get("options"), dict) or opts.get("python") != py
+            for e in entries
+            if isinstance(e, dict)
+        ):
+            findings.append(f"{name}: lock options missing python = {py!r}")
+    return findings
 
 
-def _validate_tool(
-    name: str,
-    settings: object,
-    entries: Sequence[Mapping[str, object]],
-    py: object,
-    lockfile_platforms: object,
-) -> list[str]:
-    if not entries or any(not e.get("version") for e in entries):
-        return [f"{name}: missing locked version"]
-    issues: list[str] = []
-    versions = sorted({str(e["version"]) for e in entries})
-    if len(versions) > 1:
-        issues.append(f"{name}: multiple locked versions ({', '.join(versions)})")
-    if any("specifiers" in e for e in entries) and any("specifiers" not in e for e in entries):
-        issues.append(f"{name}: stale lock entry without specifiers")
-    if name.startswith("pypi:"):
-        if isinstance(py, str):
-            if not isinstance(settings, dict) or settings.get("python") != py:
-                issues.append(f"{name}: missing python = {py!r}")
-            elif any(not isinstance(opts := e.get("options"), dict) or opts.get("python") != py for e in entries):
-                issues.append(f"{name}: lock options missing python = {py!r}")
-        if any("uv" not in e for e in entries):
-            issues.append(f"{name}: missing dependency graph")
-        return issues
-    if name.startswith("npm:"):
-        if any("aube" not in e for e in entries):
-            issues.append(f"{name}: missing dependency graph")
-        return issues
-    if missing_ck := _missing_platform_checksums(entries, settings, lockfile_platforms):
-        issues.append(f"{name}: missing sha256 checksum for {', '.join(missing_ck)}")
-    return issues
+def _orphan_sidecar_findings(locks_dir: Path, locked_tools: Mapping[str, object]) -> list[str]:
+    if not locks_dir.is_dir():
+        return []
+    referenced: set[Path] = set()
+    for entries in locked_tools.values():
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            for key in ("uv", "aube"):
+                if isinstance(ref := entry.get(key), dict) and isinstance(p := ref.get("path"), str):
+                    parts = Path(p).parts
+                    if parts[:1] == ("locks",) and len(parts) > 1:
+                        referenced.add(Path(*parts[1:]))
+    if orphans := sorted(_dir_sidecars(locks_dir) - referenced):
+        return ["Orphan mise lock graph directories: " + ", ".join(f"{_LOCKS_DIR}/{p.as_posix()}" for p in orphans)]
+    return []
 
 
 def validate(configuration: Path, config_name: str = "config.toml", *, check_orphan_graphs: bool = True) -> None:
-    """Enforce repo-specific lock invariants (pypi python pin, platform sha256 checksums, orphan keys/graphs)."""
+    """Enforce repo-specific lock invariants (pypi python pin, zero orphan tools or sidecar dirs)."""
     config = tomllib.loads((configuration / config_name).read_text(encoding="utf-8"))
     lock = tomllib.loads((configuration / "mise.lock").read_text(encoding="utf-8"))
-    py = config["tools"].get("python")
-    lockfile_platforms = config.get("settings", {}).get("lockfile_platforms", [])
-    declared, locked_tools = config["tools"], lock.get("tools", {})
-    findings: list[str] = []
-    for name, settings in declared.items():
-        findings.extend(_validate_tool(name, settings, locked_tools.get(name, []), py, lockfile_platforms))
+    declared, locked_tools = config.get("tools", {}), lock.get("tools", {})
+    findings = _pypi_pin_findings(declared, locked_tools)
     findings.extend(
         f"{name}: orphan tool in mise.lock (not declared in {config_name})"
         for name in sorted(set(locked_tools) - set(declared))
     )
+    if check_orphan_graphs:
+        findings.extend(_orphan_sidecar_findings(configuration / _LOCKS_DIR, locked_tools))
     if findings:
         raise ValueError("Incomplete mise lock: " + "; ".join(findings))
-    files = bundle(configuration / "mise.lock")
-    if check_orphan_graphs:
-        referenced = {p.parent for p in files if p.parts[:1] == ("locks",)}
-        if orphan_dirs := _orphan_graph_dirs(configuration, referenced):
-            raise ValueError("Orphan mise lock graph directories: " + ", ".join(orphan_dirs))
 
 
 def undeclared(root: Path, tools: Sequence[str]) -> str:
@@ -143,26 +180,24 @@ def undeclared(root: Path, tools: Sequence[str]) -> str:
     declared = tomllib.loads((root / "dot_config/mise/config.toml").read_text(encoding="utf-8"))["tools"]
     if not (unknown := [t for t in tools if t not in declared]):
         return ""
-    return f"undeclared tools {', '.join(unknown)}: pass [tools] keys from dot_config/mise/config.toml without @VERSION, or declare the tool there first"
+    return f"undeclared tools {', '.join(unknown)}: pass [tools] keys from dot_config/mise/config.toml without @VERSION"
 
 
-def run_lock(cmd: Sequence[str], *, cwd: Path, env: Mapping[str, str], timeout: float = 1800.0) -> None:
-    """Run ``mise lock`` in its own process group so timeout/SIGTERM cleans up child resolvers too."""
-    args = list(cmd)
-    proc: subprocess.Popen[bytes] | None = None
-    try:
-        with deferred_launch_interrupts():
-            # Fixed `mise lock` argv with tool keys validated against config.toml, shell=False.
-            proc = subprocess.Popen(
-                args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, start_new_session=True
-            )  # nosemgrep: dangerous-subprocess-use-audit
-        returncode = proc.wait(timeout=timeout)
-    except BaseException:
-        if proc is not None:
-            terminate_process(proc, group=True)
-        raise
-    if returncode != 0:
-        raise subprocess.CalledProcessError(returncode, args)
+def run_lock(cmd: Sequence[str], *, cwd: Path, env: Mapping[str, str], timeout: float = 1800.0) -> str:
+    """Run one mise lock command through Runner and return stdout."""
+    result = Runner().run(cmd, cwd=cwd, env=env, timeout=timeout, check=True)
+    return result.stdout
+
+
+def check_global(root: Path) -> None:
+    """Stage dot_config/mise with exact_locks/ mapped to locks/ and run `mise lock --global --check`."""
+    source = root / "dot_config/mise"
+    validate(source, "config.toml")
+    with tempfile.TemporaryDirectory(prefix="dot-mise-check-") as temporary:
+        ws = Path(temporary).resolve()
+        cfg = ws / ".config/mise"
+        _stage_source(source, cfg)
+        run_lock(["mise", "lock", "--global", "--check"], cwd=cfg, env=_mise_env(cfg, ws), timeout=120)
 
 
 def refresh(root: Path, *, bump: bool = False, tools: Sequence[str] = ()) -> None:
@@ -175,35 +210,37 @@ def refresh(root: Path, *, bump: bool = False, tools: Sequence[str] = ()) -> Non
     # Keep native graph resolution off RAM-backed /tmp on constrained Linux hosts.
     with tempfile.TemporaryDirectory(prefix="dot-mise-refresh-", dir="/var/tmp") as temporary:
         ws = Path(temporary).resolve()
-        (cfg := ws / ".config/mise").mkdir(parents=True)
-        for rel, content in bundle(source / "mise.lock", verify=False).items():
-            (target := cfg / rel).parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content)
-        (cfg / "config.toml").write_bytes((source / "config.toml").read_bytes())
+        cfg = ws / ".config/mise"
+        _stage_source(source, cfg)
         env = _mise_env(cfg, ws)
         cmd = ["mise", "lock", "--global", "--yes", *(["--bump"] if bump or tools else []), *tools]
-        run_lock(cmd, cwd=ws, env=env, timeout=1800)
-        run_lock(["mise", "lock", "--global", "--check"], cwd=ws, env=env, timeout=120)
+        run_lock(cmd, cwd=cfg, env=env, timeout=1800)
+        run_lock(["mise", "lock", "--global", "--check"], cwd=cfg, env=env, timeout=120)
+        sidecars_json = run_lock(["mise", "lock", "--global", "--sidecars", "--json"], cwd=cfg, env=env, timeout=120)
+        sidecars = _parse_sidecars(sidecars_json, cfg)
         validate(cfg, check_orphan_graphs=False)
-        capture(cfg / "mise.lock", source / "mise.lock")
+        _sync_bundle_back(cfg, source, sidecars)
 
 
 def main() -> int:
-    """Refresh or upgrade the source-owned workstation tool baseline."""
-    epilog = "Right after an upstream release, mise can still serve the previous latest version from its cache: run `mise cache clear` (or `mise cache clear TOOL`), check `mise latest TOOL`, then retry; set UV_NO_CACHE=1 when a fresh PyPI release fails to resolve."
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, suggest_on_error=True, epilog=epilog)
+    """Refresh, upgrade, or check the source-owned workstation tool baseline."""
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, suggest_on_error=True)
     sel = parser.add_mutually_exclusive_group()
     sel.add_argument("--bump", action="store_true", help="resolve latest versions instead of retaining locked versions")
     sel.add_argument("--tool", action="extend", nargs="+", default=[], metavar="TOOL", help="resolve only named tools")
+    sel.add_argument("--check", action="store_true", help="check staged lock and exact_locks/ offline")
     args = parser.parse_args()
     with sigterm_as_keyboard_interrupt():
         try:
-            if problem := undeclared(ROOT, args.tool):
-                parser.error(problem)
-            refresh(ROOT, bump=args.bump, tools=args.tool)
+            if args.check:
+                check_global(ROOT)
+            else:
+                if problem := undeclared(ROOT, args.tool):
+                    parser.error(problem)
+                refresh(ROOT, bump=args.bump, tools=args.tool)
         except KeyboardInterrupt:
             return 130
-        except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, KeyError, TypeError, IndexError, DotError) as error:
             sys.stderr.write(f"Cannot refresh mise lockfiles: {error}\n")
             return 1
     return 0

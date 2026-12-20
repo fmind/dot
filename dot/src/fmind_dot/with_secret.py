@@ -12,8 +12,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Never
 
-from fmind_dot.errors import suppress_broken_pipe_stdout
-from fmind_dot.private_files import write_atomic_file
+from fmind_dot.errors import DotError, suppress_broken_pipe_stdout
+from fmind_dot.private_files import lstat_regular, open_owned_dir, reject_symlink_path, write_atomic_file
 lazy from fmind_dot import __version__
 
 _NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
@@ -54,29 +54,18 @@ def _open_secrets_dir(name: str, *, create: bool = False) -> tuple[Path, int]:
     home = Path.home()
     secrets_dir = home / _SECRETS_REL
     if create:
-        current = home
-        for part in _SECRETS_REL.parts[:-1]:
-            current = current / part
-            if current.is_symlink():
-                _fail(f"{name}: refusing symlinked config directory: {current}")
-            try:
-                current.mkdir(exist_ok=True)
-            except OSError:
-                _fail(f"{name}: cannot create config directory: {current}")
-        if secrets_dir.is_symlink():
-            _fail(f"{name}: personal secret directory must be an owner-only directory (chmod 700)")
         try:
-            secrets_dir.mkdir(mode=0o700, exist_ok=True)
-        except OSError:
+            reject_symlink_path(secrets_dir, home, "config directory")
+            secrets_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+        except DotError, OSError:
             _fail(f"{name}: personal secret directory must be an owner-only directory (chmod 700)")
     try:
-        dir_fd = os.open(secrets_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        dir_fd, dir_st = open_owned_dir(secrets_dir)
     except FileNotFoundError:
         _fail(f"{name}: cannot read personal secret; configure ~/.config/dot/secrets/{name}")
     except OSError:
         _fail(f"{name}: personal secret directory must be an owner-only directory (chmod 700)")
-    dir_st = os.fstat(dir_fd)
-    if dir_st.st_uid != os.getuid() or (stat.S_IMODE(dir_st.st_mode) & ~0o700) != 0:
+    if (stat.S_IMODE(dir_st.st_mode) & ~0o700) != 0:
         os.close(dir_fd)
         _fail(f"{name}: personal secret directory must be an owner-only directory (chmod 700)")
     return secrets_dir, dir_fd
@@ -135,17 +124,14 @@ def _verify_presence(name: str) -> bool:
 
 
 def _inspect_set_target(secrets_dir: Path, name: str) -> bool:
-    target = secrets_dir / name
     try:
-        info = target.lstat()
-    except FileNotFoundError:
-        return False
+        info = lstat_regular(secrets_dir / name, label="secret file")
+    except DotError as error:
+        _fail(f"{name}: {error}")
     except OSError:
         _fail(f"{name}: unable to inspect target secret file")
-    if stat.S_ISLNK(info.st_mode):
-        _fail(f"{name}: refusing to overwrite symlinked secret file")
-    if not stat.S_ISREG(info.st_mode):
-        _fail(f"{name}: personal secret must be a regular file")
+    if info is None:
+        return False
     if info.st_uid != os.getuid():
         _fail(f"{name}: personal secret must be owned by current user")
     return True

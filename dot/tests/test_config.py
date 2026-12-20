@@ -58,7 +58,7 @@ def test_env_path_and_config_file_path(tmp_path: Path, monkeypatch: pytest.Monke
     assert config_file_path("~/explicit.yaml") == (tmp_path / "explicit.yaml", False)
     assert expand_path("~//usr/bin/python3", home=tmp_path) == tmp_path / "usr/bin/python3"
     assert expand_path("~///", home=tmp_path) == tmp_path
-    assert config_module.GITHUB_SCOPES
+    assert policy_module.GITHUB_SCOPES
 
 
 def test_load_config_overlay_and_strict_validation(tmp_path: Path) -> None:

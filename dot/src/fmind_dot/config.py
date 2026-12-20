@@ -13,28 +13,14 @@ from typing import Any, Literal
 
 lazy import yaml
 
-from fmind_dot.policy import (
-    GCP_ADC_SCOPES,
-    GITHUB_FORBIDDEN_SCOPES,
-    GITHUB_REMOVE_SCOPES,
-    GITHUB_SCOPES,
-    GWS_AUTH,
-    WORKSPACE_FORBIDDEN_SCOPES,
-    WORKSPACE_SCOPES,
-)
+from fmind_dot.policy import GWS_AUTH, WORKSPACE_FORBIDDEN_SCOPES, WORKSPACE_SCOPES
 
 __all__ = [
-    "GCP_ADC_SCOPES",
-    "GITHUB_FORBIDDEN_SCOPES",
     "GITHUB_OWNER_RE",
-    "GITHUB_REMOVE_SCOPES",
-    "GITHUB_SCOPES",
     "LOGIN_PROVIDERS",
     "PATH_PATTERN_RE",
     "SCOPE_RE",
-    "WORKSPACE_FORBIDDEN_SCOPES",
     "WORKSPACE_PATH_RE",
-    "WORKSPACE_SCOPES",
     "WORKSPACE_SCOPE_LIMIT",
     "AuthConfig",
     "Config",

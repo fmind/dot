@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from fmind_dot import privacy, privacy_tokens
+from fmind_dot import privacy
+from fmind_dot import privacy as privacy_tokens
 from fmind_dot.cli import app
 from fmind_dot.errors import DotError
 from fmind_dot.privacy import PRIVACY_SCHEMA
@@ -397,12 +398,12 @@ def test_scan_staged_blobs_fail_closed_and_size_limit(tmp_path: Path, monkeypatc
         "huge.txt: staged text blob exceeds size limit"
     ]
 
-    # Failing oversized cat-file returns a git error instead of misreporting size limit.
+    # Failing oversized binary check returns a git error instead of misreporting size limit.
     over_err_runner = ScriptedRunner(
         {"git"},
         run=lambda args, *_a: (
             CommandResult("", "fatal: missing blob\n", 128)
-            if args[1:3] == ["cat-file", "blob"]
+            if "diff" in args and "--numstat" in args
             else CommandResult(f"{sha} blob 40\n", "", 0)
         ),
     )
@@ -513,7 +514,7 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
     (home / ".gemini/antigravity-cli/settings.json").unlink()
     (home / ".config/gcloud/configurations/config_customer-alpha").unlink()
     (home / ".databrickscfg").unlink()
-    monkeypatch.setattr(privacy_tokens.socket, "gethostname", lambda: "workbench.example.test")
+    monkeypatch.setattr(privacy.socket, "gethostname", lambda: "workbench.example.test")
     (home / ".config/dot.yaml").write_text(
         "trust:\n  github_owners: [acme-corp]\nprivacy:\n  allowed_tokens: [WorkBench]\n"
     )
@@ -613,7 +614,7 @@ def test_privacy_catches_home_user_fqdn_nested_dirs_commit_messages_and_pending_
         "pull:\n  directories:\n    - ~/work/client-alpha/services\ntrust:\n  agy_projects:\n    - ~/customers/acme-*\n"
     )
     (home / ".config/dot.partner-ops.yaml").write_text("pull: {}\n")
-    monkeypatch.setattr(privacy_tokens.socket, "gethostname", lambda: "macbook.corp-beta.internal")
+    monkeypatch.setattr(privacy.socket, "gethostname", lambda: "macbook.corp-beta.internal")
     tokens = privacy_tokens.workstation_tokens(home, include_hostname=True)
     assert {"alice-partner", "client-alpha", "acme", "partner-ops", "corp-beta"} <= tokens
     assert "services" not in tokens

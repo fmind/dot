@@ -397,3 +397,32 @@ def test_sync_configs_manages_skill_links_atomically_and_reports_diffs(tmp_path:
     )
     assert not retired_link.is_symlink()
     assert foreign_dangling.is_symlink()
+
+
+def test_sync_remove_keys_and_skip_hooks_for_non_default_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    source = tmp_path / "sandbox"
+    (source / "configs").mkdir(parents=True)
+    (source / "dot_agents/supagents").mkdir(parents=True)
+    (source / "dot_agents/supagents/fmind-review-code.md").write_text("# Code\n", encoding="utf-8")
+    (source / "configs/app.json").write_text(
+        json.dumps({"target": "~/.config/app.json", "remove": ["legacy"], "managed": {"ok": True}}),
+        encoding="utf-8",
+    )
+    target = home / ".config/app.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps({"legacy": 1, "keep": "yes"}), encoding="utf-8")
+
+    calls: list[object] = []
+    monkeypatch.setattr("fmind_dot.sync.sync_workstation_hooks", lambda *a, **kw: calls.append((a, kw)) or [])
+    res = sync_configs(source, home=home, os_name="linux", write=True)
+    assert json.loads(target.read_text(encoding="utf-8")) == {"keep": "yes", "ok": True}
+    assert any(r.spec == "app.json" and r.status == "changed" for r in res)
+    assert calls == []
+    # Converges cleanly once removed key is gone.
+    res_again = sync_configs(source, home=home, os_name="linux", write=True)
+    assert any(r.spec == "app.json" and r.status == "ok" for r in res_again)

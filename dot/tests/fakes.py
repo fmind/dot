@@ -110,22 +110,6 @@ class ScriptedRunner(Runner):
         return result
 
     @override
-    def read_prefix(
-        self,
-        args: Sequence[str],
-        *,
-        limit: int,
-        cwd: Path | None = None,
-        env: Mapping[str, str] | None = None,
-        timeout: float | None = None,
-    ) -> tuple[bytes, int, str]:
-        command = list(args)
-        key = tuple(command)
-        self.envs[key], self.timeouts[key] = env, timeout
-        result = self.run(command, cwd=cwd, env=env, timeout=timeout, check=False)
-        return result.stdout.encode("utf-8")[:limit], result.returncode, result.stderr
-
-    @override
     def interactive(
         self,
         args: Sequence[str],

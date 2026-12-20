@@ -21,11 +21,7 @@ from fmind_dot.auth_probes import (
     workspace_ready,
 )
 from fmind_dot.config import (
-    GITHUB_FORBIDDEN_SCOPES,
-    GITHUB_REMOVE_SCOPES,
-    GITHUB_SCOPES,
     SCOPE_RE,
-    WORKSPACE_FORBIDDEN_SCOPES,
     WORKSPACE_SCOPE_LIMIT,
     LoginProvider,
     env_path,
@@ -33,6 +29,7 @@ from fmind_dot.config import (
     is_valid_google_scope,
 )
 from fmind_dot.errors import DotError, UsageError
+from fmind_dot.policy import GITHUB_FORBIDDEN_SCOPES, GITHUB_REMOVE_SCOPES, GITHUB_SCOPES, WORKSPACE_FORBIDDEN_SCOPES
 from fmind_dot.private_files import tighten_private_dir
 from fmind_dot.process import run_parallel
 from fmind_dot.reporting import is_tty, style, use_color

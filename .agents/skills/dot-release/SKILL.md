@@ -1,11 +1,11 @@
 ---
 name: dot-release
-description: "Qualify, publish, verify, recover fmind/dot releases via mise run release."
+description: "Qualify, publish, verify, and recover fmind/dot releases."
 ---
 
 # Dot Release
 
-Qualify `fmind/dot` and ship releases via `mise run release`.
+Qualify `fmind/dot` and ship releases using the two-phase workflow (push `main`, wait for CI green, then push a signed annotated tag so CD publishes).
 
 Run **Qualification** standalone without committing, and run [publish](references/publish.md) only on `/dot-release` or an explicit release request.
 
@@ -27,7 +27,7 @@ git fetch origin
 
 ### 3. Sync docs and indexes
 
-- Align `README.md`, `AGENTS.md`, `dot_agents/AGENTS.md`, `SECURITY.md`, and skills with live `--help`, `mise tasks`, and JSON schemas.
+- Align `README.md`, `AGENTS.md`, `dot_agents/AGENTS.md`, and skills with live `--help`, `mise tasks`, and JSON schemas.
 - Refresh generated guide indexes.
 
 ```bash
@@ -72,14 +72,14 @@ mise run doctor
 ## Gotchas
 
 - **Scope Trivy suppressions narrowly**: Confirm resolved versions first, then record false positives in a path-scoped `.trivyignore.yaml` with `statement` and `expired_at` via `--ignorefile .trivyignore.yaml` in `check:network`.
-- **Keep `dot_config/trivy/trivy.yaml` byte-aligned**: Never hand-edit it, since it must match the Trivy skill template.
+- **Single Trivy config source**: `check:network` reads `skills/code-security/references/trivy/templates/trivy.yaml` directly; do not add a duplicate copy under `dot_config/`.
 - **Fix upstream tool breaks at source**: Update repo configs and skills rather than deployed copies when an upgraded CLI changes flags or completions.
 
 ## Task guides
 
 <!-- guides:start -->
 
-- [publish](references/publish.md): Commit, push atomic tags, publish via mise run release, verify CI/CD, and recover failures.
+- [publish](references/publish.md): Bump version, push main, wait for CI, push signed tag, verify CD release, and recover failures.
 
 <!-- guides:end -->
 

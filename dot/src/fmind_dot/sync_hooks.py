@@ -14,6 +14,7 @@ from typing import TextIO
 
 from fmind_dot.errors import DotError
 from fmind_dot.private_files import reject_symlink_path, write_atomic_file
+from fmind_dot.process import diagnostic_line
 
 _SYSTEMD_UNITS = (
     "antigravity-cli-daemon.service.d/path.conf",
@@ -89,7 +90,7 @@ def _run_tool(
     except subprocess.TimeoutExpired as error:
         raise DotError(f"{' '.join(cmd)} timed out after {timeout:.0f}s") from error
     if check and result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip()
+        detail = diagnostic_line(result.stderr or result.stdout)
         suffix = f": {detail}" if detail else f" (exit {result.returncode})"
         raise DotError(f"{' '.join(cmd)} failed{suffix}")
     return result
@@ -99,10 +100,19 @@ def _is_executable(path: Path) -> bool:
     return path.is_file() and os.access(path, os.X_OK)
 
 
+def _resolve_hook_tool(name: str, home: Path, env: Mapping[str, str]) -> Path | None:
+    shim = home / ".local/share/mise/shims" / name
+    if _is_executable(shim):
+        return shim
+    if (found := shutil.which(name, path=env.get("PATH"))) is not None:
+        return Path(found)
+    return None
+
+
 def _sync_bat_theme(home: Path, *, env: Mapping[str, str], write: bool) -> SyncResult | None:
-    bat = home / ".local/share/mise/shims/bat"
+    bat = _resolve_hook_tool("bat", home, env)
     theme = home / ".config/bat/themes/fmind.tmTheme"
-    if not (_is_executable(bat) and theme.is_file()):
+    if bat is None or not theme.is_file():
         return None
     cache_dir = Path(_run_tool([str(bat), "--cache-dir"], env=env).stdout.strip())
     version = _run_tool([str(bat), "--version"], env=env).stdout.strip()
@@ -150,9 +160,9 @@ def _sync_supagents(
     env: Mapping[str, str],
     write: bool,
 ) -> SyncResult | None:
-    supagents = home / ".local/share/mise/shims/supagents"
+    supagents = _resolve_hook_tool("supagents", home, env)
     source_dir = source / "dot_agents/supagents"
-    if not (_is_executable(supagents) and source_dir.is_dir()):
+    if supagents is None or not source_dir.is_dir():
         return None
     sources = sorted(p for p in source_dir.glob("*.md") if p.is_file())
     if not sources:

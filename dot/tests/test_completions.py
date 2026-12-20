@@ -15,9 +15,10 @@ from tests.fakes import ScriptedRunner, make_state
 
 def test_run_completion_check_install_pruning_and_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(completions_module, "COMPLETION_TOOLS", frozenset({"dot", "bat", "missing"}))
+    monkeypatch.setattr(completions_module, "COMPLETION_TOOLS", frozenset({"bat", "missing"}))
     comp_dir = tmp_path / ".config/fish/completions"
     comp_dir.mkdir(parents=True)
+    (comp_dir / "dot.fish").write_text("# static dot completion", encoding="utf-8")
     (comp_dir / "stale.fish").write_text("# stale", encoding="utf-8")
 
     runner = ScriptedRunner({"bat", "fish"}, run=lambda *_a: CommandResult("complete -c bat\n", "", 0))

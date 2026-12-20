@@ -79,7 +79,6 @@ dependencies = [
 dev = [
     { name = "hypothesis" },
     { name = "pytest" },
-    { name = "pytest-claims" },
     { name = "pytest-cov" },
     { name = "pytest-randomly" },
     { name = "pytest-socket" },
@@ -97,7 +96,6 @@ requires-dist = [{ name = "pyyaml", specifier = ">=6.0.3" }]
 dev = [
     { name = "hypothesis", specifier = ">=6.173.0" },
     { name = "pytest", specifier = ">=9.2.0" },
-    { name = "pytest-claims", specifier = ">=0.1.3" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "pytest-randomly", specifier = ">=5.1.0" },
     { name = "pytest-socket", specifier = ">=0.8.1" },
@@ -205,18 +203,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/79/42/bb4641652e58dedeac2ec51abc1f8cae4fee4ec63899a0999016229a0f2a/pytest-9.2.0.tar.gz", hash = "sha256:97c4f3b1f3c7414aa36465e09b8220f1d03627993bd51b1282e193753c80557b", size = 1797555, upload-time = "2026-10-27T21:30:20.728Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/51/39/1f5d8c8877a0fa327db959c19341d4be61660de1ab6b7391f9eb805bcd67/pytest-9.2.0-py3-none-any.whl", hash = "sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588", size = 411776, upload-time = "2026-10-27T21:30:19.131Z" },
-]
-
-[[package]]
-name = "pytest-claims"
-version = "0.1.3"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "pytest" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/f4/78/be11754210a2355ac46c5557c3c457eb31f4db3a9ca15dc9adbd6a00f19d/pytest_claims-0.1.3.tar.gz", hash = "sha256:0eb8c8afc5d1f2d2689ba02cec777a51523622522c8bc7d4d9a05e638905f191", size = 49913, upload-time = "2026-12-13T20:06:42.637Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/4a/7c/51399b6a96ef42fd9c7158050cd2d5fc81668f2c5c89ce82e99e6ba9e49f/pytest_claims-0.1.3-py3-none-any.whl", hash = "sha256:75ca9bb14c04dc4286d9c0b049b0b0aa19c2e999a79bbfe075c77e38e2d47bb5", size = 52799, upload-time = "2026-12-13T20:06:41.328Z" },
 ]
 
 [[package]]

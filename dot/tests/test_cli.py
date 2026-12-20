@@ -19,8 +19,9 @@ from fmind_dot.cli import app, build_parser
 from fmind_dot.command import COMPLETE_VARIABLE, FISH_COMPLETION, candidates
 from fmind_dot.errors import DotError, UsageError
 from fmind_dot.process import CommandResult
-from fmind_dot.reporting import diagnostic_report, display_path, status_line, style, use_color, write_json, write_table
+from fmind_dot.reporting import display_path, status_line, style, use_color, write_json, write_table
 from fmind_dot.state import State, require_tools, validated_config
+from fmind_dot.system import diagnostic_report
 from tests.fakes import CliRunner, ScriptedRunner, TerminalIO
 
 

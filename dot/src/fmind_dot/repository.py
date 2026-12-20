@@ -294,8 +294,6 @@ def _repository_status(state: State, path: Path, *, fetch: bool = False) -> Repo
             _fetch(state, path, monotonic() + _PULL_TIMEOUT_SECONDS)
         local_deadline = monotonic() + _STATUS_TIMEOUT_SECONDS
         branch, dirty, upstream, ahead, behind = _branch_status(state, path, local_deadline)
-        if ahead is None or behind is None:
-            upstream, ahead, behind = "", 0, 0
         git_dir = _resolve_git_dir(state, path, local_deadline)
         operation = next((label for marker, label in _OPS if (git_dir / marker).exists()), "")
         return RepositoryStatus(
@@ -305,9 +303,9 @@ def _repository_status(state: State, path: Path, *, fetch: bool = False) -> Repo
             dirty,
             path=str(path),
             upstream=upstream,
-            ahead=ahead,
-            behind=behind,
-            operation=operation,
+            ahead=0 if ahead is None else ahead,
+            behind=0 if behind is None else behind,
+            operation=operation or ("upstream gone" if upstream and (ahead is None or behind is None) else ""),
         )
     except (DotError, OSError) as error:
         return RepositoryStatus(path.name, path.parent.name, error=str(error), path=str(path))
@@ -329,8 +327,8 @@ def _render_status_table(state: State, visible: Sequence[RepositoryStatus]) -> N
     for item in visible:
         repo = f"{item.parent}/{item.name}"
         state_lbl = "error" if item.error else "dirty" if item.dirty else "clean"
-        ahead = "-" if item.error or not item.upstream else str(item.ahead)
-        behind = "-" if item.error or not item.upstream else str(item.behind)
+        ahead = "-" if item.error or not item.upstream or item.operation == "upstream gone" else str(item.ahead)
+        behind = "-" if item.error or not item.upstream or item.operation == "upstream gone" else str(item.behind)
         notes = (
             [item.error] if item.error else [n for n in ("" if item.upstream else "no upstream", item.operation) if n]
         )

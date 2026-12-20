@@ -220,7 +220,7 @@ def _register_trust(commands: Parser) -> None:
         _lazy("trust", "_trust"),
         epilog=(
             "Read-only with --check; otherwise mutating (updates local Antigravity, Copilot, and Pi trust settings). "
-            "The target 'all' covers trust.github_owners repositories under pull.directories.\n\n"
+            "The target 'all' covers trust.github_owners repositories under pull.directories and cannot be combined with --check.\n\n"
             "Examples: dot trust . · dot trust --check . · dot trust all"
         ),
     )

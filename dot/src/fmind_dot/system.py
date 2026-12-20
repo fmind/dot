@@ -10,7 +10,7 @@ import stat
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -21,9 +21,8 @@ from fmind_dot.errors import CommandTimeoutError, DotError, UsageError
 from fmind_dot.policy import DOCTOR_TOOLS as _DEFAULT_DOCTOR_TOOLS
 from fmind_dot.private_files import OwnershipError, open_owned_dir, repair_file_in_dir, repair_regular_file
 from fmind_dot.process import CommandResult, diagnostic_line, run_parallel
-from fmind_dot.reporting import diagnostic_report, display_path, status_line, style, use_color, write_json, write_table
+from fmind_dot.reporting import display_path, status_line, style, use_color, write_json, write_table
 from fmind_dot.state import State
-lazy from fmind_dot import auth as auth_module
 lazy from fmind_dot import auth_probes
 
 _GIB = 1024**3
@@ -216,7 +215,8 @@ def _gws_secret_dirs() -> list[tuple[str, Path]]:
                 seen.add(entry)
     if os.environ.get("GOOGLE_WORKSPACE_CLI_CONFIG_DIR"):
         custom = env_path("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", cfg_dir / "gws")
-        if custom not in seen and os.path.lexists(custom):
+        norm_seen = {Path(os.path.normpath(p)) for p in seen}
+        if Path(os.path.normpath(custom)) not in norm_seen and os.path.lexists(custom):
             found.append((display_path(str(custom)), custom))
     return found
 
@@ -343,7 +343,7 @@ def auth_results(state: State) -> list[CheckResult]:
             lambda: auth_probes.gcloud_ready(state, auth_probes.GCLOUD_CLI_TOKEN),
         ),
         "gcloud-adc": ("gcloud", "gcp" in configured, lambda: auth_probes.adc_ready(state)),
-        "gws": ("gws", "workspace" in configured, lambda: auth_module.provider_ready(state, "workspace")),
+        "gws": ("gws", "workspace" in configured, lambda: auth_probes.workspace_ready(state)),
     }
 
     def run(item: tuple[str, tuple[str, bool, Callable[[], CheckResult | bool]]]) -> CheckResult:
@@ -591,6 +591,16 @@ def run_doctor(state: State, *, fix: bool, deep: bool = False) -> list[CheckResu
 
 def _attention_results(results: Sequence[CheckResult], *, quiet: bool) -> list[CheckResult]:
     return [i for i in results if i.status in {"fail", "warn"}] if quiet else list(results)
+
+
+def diagnostic_report(scope: str, checks: Sequence[Mapping[str, object]]) -> dict[str, object]:
+    """Wrap workstation diagnostics in the dot.diagnostics/v1 schema."""
+    return {
+        "schema": "dot.diagnostics/v1",
+        "scope": scope,
+        "passed": all(check["status"] != "fail" for check in checks),
+        "checks": list(checks),
+    }
 
 
 def _write_headroom(state: State, results: Sequence[CheckResult], *, as_json: bool, quiet: bool) -> None:

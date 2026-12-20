@@ -11,7 +11,6 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from fmind_dot.command import FISH_COMPLETION
 from fmind_dot.config import expand_path
 from fmind_dot.errors import DotError
 from fmind_dot.private_files import write_atomic_file
@@ -25,7 +24,7 @@ COMPLETIONS_PATH = "~/.config/fish/completions"
 
 # Fish 4.9.3 ships built-in lazy completions for chezmoi, delta, gh, lazygit, mise, ruff, starship, typst, uv, uvx, zellij;
 # eza ships no Fish built-in or CLI generator; zoxide init fish registers its own completions.
-_PLAIN_COMPLETIONS = ("colima", "copilot", "databricks", "dot", "genie", "limactl", "trivy", "vhs", "yq")
+_PLAIN_COMPLETIONS = ("colima", "copilot", "databricks", "genie", "limactl", "trivy", "yq")
 COMPLETION_PACKAGES: dict[str, str] = {"ya": "yazi", "yazi": "yazi"}
 _COMPLETION_ENV: dict[str, str] = {"hf": "_HF_COMPLETE=fish_source"}
 _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (
@@ -110,8 +109,6 @@ def _generate_completion(
     mise_bin_path: str | None = None,
     run_env: Mapping[str, str] | None = None,
 ) -> str:
-    if tool == "dot":
-        return FISH_COMPLETION
     if not _completion_available(state, tool, mise_bin_path=mise_bin_path):
         raise FileNotFoundError(tool)
     if package := COMPLETION_PACKAGES.get(tool):
@@ -164,7 +161,7 @@ def _run_completion(state: State, directory: Path) -> list[str]:
     except OSError as error:
         raise DotError("failed to create completions directory") from error
     failures: list[str] = []
-    keep = {f"{t}.fish" for t in COMPLETION_TOOLS}
+    keep = {f"{t}.fish" for t in COMPLETION_TOOLS} | {"dot.fish"}
     for path in sorted(directory.glob("*.fish")):
         if path.name not in keep and not path.is_symlink() and path.is_file():
             try:

@@ -51,16 +51,6 @@ def _write_text(path: Path, text: str, *, home: Path | None = None, mode: int | 
         raise DotError(f"failed to write trust file {path}: {error}") from error
 
 
-def _load_json(path: Path, text: str) -> dict[str, Any]:
-    try:
-        value = json.loads(text) if text.strip() else {}
-    except (ValueError, RecursionError) as error:
-        raise DotError(f"{path} is not valid JSON; repair it before trusting folders") from error
-    if not isinstance(value, dict):
-        raise DotError(f"{path} must contain a JSON object")
-    return value
-
-
 def _dump_json(data: dict[str, Any]) -> str:
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
@@ -87,7 +77,8 @@ def _update_trusted_list(
     data = parse_json_object(raw, path, fmt="jsonc" if allow_comments else "json")
     if not isinstance(trusted := data.setdefault(key, []), list):
         raise DotError(f"{path}: {key} must be a JSON array")
-    changed = [f for f in folders if f not in trusted]
+    existing = _resolved_abs_set(trusted)
+    changed = [f for f in folders if Path(f).resolve() not in existing]
     if changed:
         trusted.extend(changed)
         _write_text(path, header + _dump_json(data), home=home)
@@ -95,7 +86,7 @@ def _update_trusted_list(
 
 
 def _update_pi_trust(path: Path, folders: list[str], *, home: Path | None = None) -> list[str]:
-    data = _load_json(path, _read_text(path))
+    data = parse_json_object(_read_text(path), path, fmt="json")
     if not all(isinstance(v, bool) for v in data.values()):
         raise DotError(f"{path}: trust entries must map paths to booleans")
     changed = [f for f in folders if data.get(f) is not True]
@@ -147,7 +138,7 @@ def _trust_by_harness(folders: list[Path], *, home: Path) -> dict[str, set[Path]
 
 
 def _agy_project_folders(path: Path, text: str) -> set[str]:
-    entries = _load_json(path, text).get("projectResources", {})
+    entries = parse_json_object(text, path, fmt="json").get("projectResources", {})
     resources = entries.get("resources", []) if isinstance(entries, dict) else None
     if not isinstance(resources, list) or not all(isinstance(e, dict) for e in resources):
         raise DotError(f"{path}: projectResources.resources must be a JSON array of objects")
@@ -300,7 +291,7 @@ def _check_pi_trust(path: Path, folders: list[Path]) -> set[Path]:
     raw = _read_text(path)
     if not raw.strip():
         return set()
-    data = _load_json(path, raw)
+    data = parse_json_object(raw, path, fmt="json")
     if not all(isinstance(v, bool) for v in data.values()):
         raise DotError(f"{path}: trust entries must map paths to booleans")
     trusted: set[Path] = set()

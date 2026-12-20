@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 
 from fmind_dot import auth_probes as auth_probes_module
-from fmind_dot.config import GITHUB_SCOPES, AuthConfig, Config
+from fmind_dot.config import AuthConfig, Config
 from fmind_dot.errors import DotError
+from fmind_dot.policy import GITHUB_SCOPES
 from fmind_dot.process import CommandResult
 from tests.fakes import ScriptedRunner, make_state
 

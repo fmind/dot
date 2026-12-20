@@ -10,17 +10,17 @@ from collections.abc import Sequence
 from pathlib import Path, PurePath
 from typing import Any
 
-from fmind_dot.config import (
+from fmind_dot.config import env_path, expand_google_scope
+from fmind_dot.errors import DotError
+from fmind_dot.policy import (
     GCP_ADC_SCOPES,
+    GCP_LOGIN_MARKERS,
     GITHUB_FORBIDDEN_SCOPES,
+    GITHUB_IMPLIED_SCOPES,
     GITHUB_REMOVE_SCOPES,
     GITHUB_SCOPES,
     WORKSPACE_FORBIDDEN_SCOPES,
-    env_path,
-    expand_google_scope,
 )
-from fmind_dot.errors import DotError
-from fmind_dot.policy import GCP_LOGIN_MARKERS, GITHUB_IMPLIED_SCOPES
 from fmind_dot.process import CommandResult
 from fmind_dot.state import State, require_tools
 

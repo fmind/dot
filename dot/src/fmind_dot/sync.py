@@ -22,7 +22,7 @@ from fmind_dot.reporting import display_path, style, use_color, write_json
 from fmind_dot.state import State
 from fmind_dot.sync_hooks import SyncResult, sync_workstation_hooks
 
-_ALLOWED_SPEC_KEYS = frozenset({"target", "mode", "format", "os", "defaults", "managed"})
+_ALLOWED_SPEC_KEYS = frozenset({"target", "mode", "format", "os", "defaults", "managed", "remove"})
 _ALLOWED_SHELL_KEYS = frozenset({"target", "mode", "os", "blocks"})
 _ALLOWED_BLOCK_KEYS = frozenset({"name", "position", "body"})
 _SUPPORTED_FORMATS = frozenset({"json", "jsonc"})
@@ -135,6 +135,9 @@ def _load_spec(spec_path: Path) -> dict[str, Any]:
         val = raw.get(field)
         if val is not None and not isinstance(val, dict):
             raise DotError(f"{spec_path}: {field} must be an object")
+    remove = raw.get("remove")
+    if remove is not None and (not isinstance(remove, list) or not all(isinstance(k, str) for k in remove)):
+        raise DotError(f"{spec_path}: remove must be a list of strings")
     return raw
 
 
@@ -178,6 +181,8 @@ def _merge_loaded_spec(
     defaults = _expand_value(spec.get("defaults") or {}, home=home, spec_path=spec_path)
     managed = _expand_value(spec.get("managed") or {}, home=home, spec_path=spec_path)
     desired = _deep_merge(_deep_merge(defaults, current), managed)
+    for key in spec.get("remove") or ():
+        desired.pop(key, None)
 
     if existing_text.strip() and _json_equal(current, desired):
         return None, "ok"
@@ -546,7 +551,10 @@ def sync_configs(
         results.extend(_sync_shell_specs(shell_spec, resolved_home=resolved_home, active_os=active_os, write=write))
     if (resolved_source / "skills").is_dir():
         results.extend(_sync_skill_links(resolved_source, resolved_home=resolved_home, write=write))
-    results.extend(sync_workstation_hooks(resolved_source, home=resolved_home, os_name=active_os, write=write))
+    is_isolated_test = resolved_home != Path.home().resolve()
+    is_default_source = resolved_source == _default_source(resolved_home, os.environ).resolve()
+    if (resolved_source / "dot_agents").is_dir() and (is_isolated_test or is_default_source):
+        results.extend(sync_workstation_hooks(resolved_source, home=resolved_home, os_name=active_os, write=write))
     return results
 
 

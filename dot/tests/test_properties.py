@@ -11,7 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from fmind_dot.config import expand_google_scope, is_valid_google_scope
-from fmind_dot.privacy_tokens import scan_text
+from fmind_dot.privacy import scan_text
 from fmind_dot.process import diagnostic_line
 from fmind_dot.sync import parse_json_object
 
