@@ -29,6 +29,7 @@ betterleaks = "latest"
 dprint = "latest"
 lefthook = "latest"
 opentofu = "latest"
+# Used implicitly by arbitre (check) to lint workflow run: scripts.
 shellcheck = "latest"
 terraform-docs = "latest"
 tflint = "latest"

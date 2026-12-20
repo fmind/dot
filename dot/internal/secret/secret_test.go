@@ -1,0 +1,123 @@
+package secret_test
+
+import (
+	"bytes"
+	"encoding/json/v2"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/secret"
+)
+
+type fakeTTYReader struct{ *strings.Reader }
+
+func (fakeTTYReader) IsTTY() bool { return true }
+
+type fakeTTYWriter struct{ bytes.Buffer }
+
+func (*fakeTTYWriter) IsTTY() bool { return true }
+
+func TestValidateNameAndListCheckSetExec(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("MY_TEST_KEY", "")
+	_ = os.Unsetenv("MY_TEST_KEY")
+
+	if err := secret.ValidateName("bad-name"); errs.CodeOf(err) != errs.CodeUsage {
+		t.Fatalf("expected usage error, got %v", err)
+	}
+	if err := secret.ValidateName("UV_PUBLISH_TOKEN"); errs.CodeOf(err) != errs.CodeUsage {
+		t.Fatalf("expected UV_PUBLISH_TOKEN rejection, got %v", err)
+	}
+
+	var out bytes.Buffer
+	var errBuf fakeTTYWriter
+	err := secret.Set("MY_TEST_KEY", secret.Deps{
+		Stdin:    fakeTTYReader{strings.NewReader("")},
+		Stdout:   &out,
+		Stderr:   &errBuf,
+		Home:     home,
+		NoColor:  true,
+		PromptFn: func(string) (string, error) { return "super-secret-value", nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "super-secret-value") {
+		t.Fatal("Set leaked value to stdout")
+	}
+
+	out.Reset()
+	if err := secret.List(true, secret.Deps{Stdout: &out, Stderr: &errBuf, Home: home, NoColor: true}); err != nil {
+		t.Fatal(err)
+	}
+	var listDoc struct {
+		Schema  string         `json:"schema"`
+		Mode    string         `json:"mode"`
+		Passed  bool           `json:"passed"`
+		Secrets []secret.Entry `json:"secrets"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &listDoc); err != nil {
+		t.Fatal(err)
+	}
+	if listDoc.Schema != "dot.secret/v1" || listDoc.Mode != "list" || !listDoc.Passed || len(listDoc.Secrets) != 1 || listDoc.Secrets[0].Name != "MY_TEST_KEY" {
+		t.Fatalf("unexpected list doc: %+v", listDoc)
+	}
+
+	// Mark file insecure and verify --list fails closed.
+	p := filepath.Join(home, ".config/dot/secrets/MY_TEST_KEY")
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	err = secret.List(true, secret.Deps{Stdout: &out, Stderr: &errBuf, Home: home, NoColor: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) on insecure file, got %v", err)
+	}
+	if err := os.Chmod(p, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out.Reset()
+	if err := secret.Check([]string{"MY_TEST_KEY"}, true, secret.Deps{Stdout: &out, Stderr: &errBuf, Home: home, NoColor: true}); err != nil {
+		t.Fatal(err)
+	}
+	var checkDoc struct {
+		Passed  bool           `json:"passed"`
+		Secrets []secret.Entry `json:"secrets"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &checkDoc); err != nil {
+		t.Fatal(err)
+	}
+	if !checkDoc.Passed || len(checkDoc.Secrets) != 1 || checkDoc.Secrets[0].Source != "file" {
+		t.Fatalf("unexpected check doc: %+v", checkDoc)
+	}
+
+	var gotEnv []string
+	err = secret.RunExec("MY_TEST_KEY", []string{"sh", "-c", "true"}, secret.Deps{
+		Stdout:  &out,
+		Stderr:  &errBuf,
+		Home:    home,
+		NoColor: true,
+		ExecFn: func(_ string, _, envv []string) error {
+			gotEnv = envv
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, kv := range gotEnv {
+		if kv == "MY_TEST_KEY=super-secret-value" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("injected secret missing from child env")
+	}
+}

@@ -11,10 +11,45 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from yaml.constructor import ConstructorError
+from yaml.resolver import BaseResolver
 
-from dot_tasks.skill_resources import read_utf8 as _read_utf8
-from fmind_dot.context_discovery import UniqueKeySafeLoader
 from repo_helpers import ROOT
+
+
+class _UniqueKeySafeLoader(yaml.SafeLoader):
+    """YAML SafeLoader that rejects duplicate mapping keys."""
+
+
+def _construct_unique_mapping(
+    loader: _UniqueKeySafeLoader, node: yaml.MappingNode, deep: bool = False
+) -> dict[Any, Any]:
+    mapping: dict[Any, Any] = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in mapping:
+            raise ConstructorError(
+                "while constructing a mapping", node.start_mark, f"duplicate key {key!r}", key_node.start_mark
+            )
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+_UniqueKeySafeLoader.add_constructor(BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping)
+
+
+def _read_utf8(path: Path, rel: str) -> tuple[str | None, list[str]]:
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, [f"{rel}: is not UTF-8"]
+    for ch in text:
+        code = ord(ch)
+        if (code < 0x20 and ch not in "\t\n\r") or 0x7F <= code <= 0x9F:
+            return None, [f"{rel}: unsafe control character U+{code:04X}"]
+    return text, []
+
 
 EXPECTED_REVIEWERS = frozenset(p.stem for p in (ROOT / "dot_agents/supagents").glob("fmind-review-*.md"))
 EXPECTED_GLOBAL_TARGETS: dict[str, tuple[str, str]] = {
@@ -42,7 +77,7 @@ def _split_frontmatter(path: Path) -> tuple[dict[str, Any], str]:
     lines = text.splitlines()
     assert lines[:1] == ["---"], f"{path}: missing opening YAML delimiter"
     closing = lines.index("---", 1)
-    metadata = yaml.load("\n".join(lines[1:closing]), Loader=UniqueKeySafeLoader)  # noqa: S506 - SafeLoader subclass
+    metadata = yaml.load("\n".join(lines[1:closing]), Loader=_UniqueKeySafeLoader)  # noqa: S506 - SafeLoader subclass
     assert isinstance(metadata, dict), f"{path}: expected YAML mapping"
     return metadata, "\n".join(lines[closing + 1 :]).strip()
 
@@ -118,7 +153,7 @@ def test_supagents_compiles_read_only_to_global_targets(tmp_path: Path) -> None:
 
 
 def test_supagents_lockfile_pins_match_between_uv_and_global_mise() -> None:
-    uv_lock = tomllib.loads((ROOT / "dot/uv.lock").read_text(encoding="utf-8"))
+    uv_lock = tomllib.loads((ROOT / "tests/uv.lock").read_text(encoding="utf-8"))
     uv_versions = [pkg["version"] for pkg in uv_lock["package"] if pkg.get("name") == "supagents"]
     mise_lock = tomllib.loads((ROOT / "dot_config/mise/mise.lock").read_text(encoding="utf-8"))
     mise_versions = [entry["version"] for entry in mise_lock["tools"]["pypi:supagents"]]

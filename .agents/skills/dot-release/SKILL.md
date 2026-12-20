@@ -47,16 +47,17 @@ mise run test:starters
 
 ### 5. Smoke-test checkout `dot` from repo root
 
-- Invoke checkout `dot` via `uv run --locked --project dot dot` because `--directory dot` resolves `.` to `dot/`.
+- Invoke checkout `dot` via `go -C dot run ./cmd/dot` (or run `dot --version` on the built binary).
 - Verify `--help` on every top-level command, then run read-only smoke commands.
 
 ```bash
-uv run --locked --project dot dot doctor
-uv run --locked --project dot dot doctor --headroom
-uv run --locked --project dot dot context --check
-uv run --locked --project dot dot privacy .
-uv run --locked --project dot dot status
-uv run --locked --project dot dot sync --source . --check
+go -C dot run ./cmd/dot config --json
+go -C dot run ./cmd/dot doctor
+go -C dot run ./cmd/dot doctor --headroom
+go -C dot run ./cmd/dot context --check
+go -C dot run ./cmd/dot privacy .
+go -C dot run ./cmd/dot status
+go -C dot run ./cmd/dot sync --source . --check
 ```
 
 ### 6. Check workstation state

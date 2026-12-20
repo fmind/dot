@@ -1,6 +1,6 @@
 ---
 name: dot-cli
-description: "Run dot/with-secret (context, doctor, login, privacy, pull, status, sync, trust), auth/disk checks, systemd/launchd timers."
+description: "Run dot/with-secret (config, context, doctor, login, privacy, pull, status, sync, trust), auth/disk checks, systemd/launchd timers."
 ---
 
 # Dot CLI

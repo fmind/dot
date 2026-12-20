@@ -15,10 +15,11 @@ defaults:
   run:
     shell: bash
 env:
+  GOTOOLCHAIN: local
   MISE_LOCKED: "1"
   UV_LOCKED: "1"
 jobs:
-  # CodeQL SAST (actions + python) runs via GitHub Code Scanning Default Setup.
+  # CodeQL SAST (actions + python; enable go after pushing dot/) runs via GitHub Code Scanning Default Setup.
   scan:
     name: Weekly security and hygiene audit
     runs-on: ubuntu-26.04
@@ -35,7 +36,7 @@ jobs:
         id: setup
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
         with:
-          tools: arbitre betterleaks lychee python shellcheck trivy uv
+          tools: arbitre betterleaks go lychee python shellcheck trivy uv
           cache: false
       - name: Scan complete Git history
         run: betterleaks git --config .betterleaks.toml --redact=100 --no-banner

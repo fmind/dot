@@ -17,9 +17,9 @@ defaults:
   run:
     shell: bash
 env:
+  GOTOOLCHAIN: local
   MISE_LOCKED: "1"
   UV_LOCKED: "1"
-  UV_NO_EDITABLE: "1" # keep uv sync and uv run testing the installed wheel, not an editable link
 jobs:
   ci:
     name: CI
@@ -35,8 +35,10 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
-      - name: Sync dot environment
-        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project dot
+      - name: Download Go modules
+        run: go -C dot mod download
+      - name: Sync tests environment
+        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project tests
       - name: Run canonical gate
         run: mise run all
       - name: Audit dependencies and IaC on PRs
@@ -58,8 +60,10 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
-      - name: Sync dot environment
-        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project dot
+      - name: Download Go modules
+        run: go -C dot mod download
+      - name: Sync tests environment
+        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project tests
       - name: Run starter contracts
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -81,8 +85,10 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
-      - name: Sync dot environment
-        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project dot
+      - name: Download Go modules
+        run: go -C dot mod download
+      - name: Sync tests environment
+        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project tests
       - name: Render chezmoi and shell templates
         run: mise run check:chezmoi
       - name: Run repository tests

@@ -26,6 +26,7 @@ dprint = "latest"
 lefthook = "latest"
 lychee = "latest"
 python = "3.15"
+# Used implicitly by arbitre (check) to lint workflow run: scripts.
 shellcheck = "latest"
 typos = "latest"
 uv = "latest"

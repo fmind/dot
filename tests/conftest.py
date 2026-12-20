@@ -5,6 +5,7 @@ import sys
 sys.dont_write_bytecode = True
 
 from repo_helpers import (  # noqa: E402
+    dot_binary,
     isolated_dot_config,
     isolated_git,
     isolated_home,
@@ -14,6 +15,7 @@ from repo_helpers import (  # noqa: E402
 )
 
 __all__ = [
+    "dot_binary",
     "isolated_dot_config",
     "isolated_git",
     "isolated_home",

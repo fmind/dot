@@ -21,14 +21,14 @@ gcloud services enable drive.googleapis.com docs.googleapis.com sheets.googleapi
 
 ## Workspace scopes & one-off grants
 
-- **50-scope hard limit**: Google's consent screen hangs above 50 scopes, so `dot login workspace` bundles the collaboration, Apps Script, and Pub/Sub scopes in [`policy.py`](https://github.com/fmind/dot/blob/main/dot/src/fmind_dot/policy.py) and refuses > 50 total.
+- **50-scope hard limit**: Google's consent screen hangs above 50 scopes, so `dot login workspace` bundles the collaboration, Apps Script, and Pub/Sub scopes in [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) and refuses > 50 total.
 - **`auth.workspace.extra_scopes`**: Because `gws` replaces its grant on login, `extra_scopes` appends to the bundled Workspace scopes up to 50.
 - **Temporary `--grant`**: Pass `--grant <scope>` for one task, then revert (`dot login workspace --force` or `dot login github`). Safe one-offs include GitHub (`write:ssh_signing_key`, `write:packages`, `write:org`) and Workspace (Admin Directory, Chrome, Vault, Analytics).
-- **Forbidden scopes**: [`policy.py`](https://github.com/fmind/dot/blob/main/dot/src/fmind_dot/policy.py) blocks enterprise-admin GitHub scopes and overly broad or incompatible Workspace scopes (such as `https://mail.google.com/` and `cloud-platform`, which `gcloud` IAM owns) across config, `--grant`, and readiness checks.
+- **Forbidden scopes**: [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) blocks enterprise-admin GitHub scopes and overly broad or incompatible Workspace scopes (such as `https://mail.google.com/` and `cloud-platform`, which `gcloud` IAM owns) across config, `--grant`, and readiness checks.
 
 ## GCP ADC
 
-`dot login gcp` requests `GCP_ADC_SCOPE_SUFFIXES` from [`policy.py`](https://github.com/fmind/dot/blob/main/dot/src/fmind_dot/policy.py) so BigQuery, Cloud SQL, and logging scopes stay bundled. Unset `GOOGLE_APPLICATION_CREDENTIALS` before updating ADC, and rerun `dot login gcp --force` if `gcloud auth login --update-adc` overwrites scopes.
+`dot login gcp` requests `GCPADCScopeSuffixes` from [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) so BigQuery, Cloud SQL, and logging scopes stay bundled. Unset `GOOGLE_APPLICATION_CREDENTIALS` before updating ADC, and rerun `dot login gcp --force` if `gcloud auth login --update-adc` overwrites scopes.
 
 ```bash
 dot login gcp --check                    # probe gcloud + bundled ADC scopes safely
@@ -44,6 +44,6 @@ dot login gcp                            # re-grant full bundled ADC scope set
 
 ## Scoped credentials
 
-- **`with-secret NAME [--] COMMAND ...`**: Reads `NAME` from env first, else a non-symlink `0600`/`0400` file (`<= 64 KiB`, `O_NOFOLLOW` in `0700` `~/.config/dot/secrets/`), then runs `execve` with `NAME` only in child env (zero `argv` exposure, no personal fallback). `--check NAME [NAME...]` verifies presence and permissions without printing values, and `--set NAME` prompts via hidden TTY input (failing closed when non-interactive) and writes `0600` atomically.
+- **`with-secret NAME [--] COMMAND ...`**: Reads `NAME` from env first, else a non-symlink `0600`/`0400` file (`<= 64 KiB`, `O_NOFOLLOW` in `0700` `~/.config/dot/secrets/`), then runs `execve` with `NAME` only in child env (zero `argv` exposure, no personal fallback). `--check NAME [NAME...]` verifies presence and permissions, `--list` inspects stored names and modes without reading contents (both accept `-j`/`--json` for `dot.secret/v1` and `--no-color`), and `--set NAME` prompts via hidden TTY input (failing closed when non-interactive) and writes `0600` atomically.
 - **Vault, Bitwarden, and SonarQube**: Pass `vault login -` and `bw` secrets via stdin or `with-secret`, never `argv` or global env. SonarQube stores tokens in `~/.sonar/sonarqube-cli/tokens.json` (`0600` via `SONARQUBE_CLI_KEYCHAIN_FILE`).
 - **Managed vs retired keys**: Store only keys that still lack OAuth, ADC, or Trusted Publishing (such as `INOREADER_APP_KEY`), noting `with-secret` rejects `UV_PUBLISH_TOKEN` because PyPI uses Trusted Publishing.

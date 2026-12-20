@@ -79,6 +79,7 @@ Ghostty and Zellij launch Fish without changing your login shell. Fish attaches 
 
 ```bash
 dot --help                # List commands
+dot config                # Show resolved dot.yaml path and effective settings
 dot doctor                # Check workstation health
 dot doctor --headroom     # Check disk and memory before large jobs
 dot context --check       # Check global and project context budgets
@@ -105,7 +106,7 @@ Keyboard ergonomics:
 
 ### Dot configuration
 
-Machine-local overrides live in unmanaged `~/.config/dot.yaml` and merge over [built-in defaults](dot/src/fmind_dot/config.py). Select a `~/.config/dot.*.yaml` profile via `dot --config <path>` or `DOT_CONFIG_PATH`.
+Machine-local overrides live in unmanaged `~/.config/dot.yaml` and merge over [built-in defaults](dot/internal/config/config.go). Inspect effective settings with `dot config` or select a `~/.config/dot.*.yaml` profile via `dot --config <path>` or `DOT_CONFIG_PATH`.
 
 ## Repository tasks
 
@@ -182,7 +183,7 @@ Commit [`allowed_signers`](dot_config/git/allowed_signers) for local verificatio
 Secrets are never exported at shell startup and never stored in this public repository:
 
 - **Native OAuth & ADC:** sign in interactively per workstation (`gh`, `gcloud`, `gws`, `hf auth login`). Isolate client accounts via [customer overrides](skills/dot-cli/references/authentication.md#customer-overrides-and-isolation).
-- **Scoped local secrets:** store a key via hidden TTY input (`with-secret --set NAME`) and inject it from env or `0600`/`0400` `~/.config/dot/secrets/<NAME>` into one command via `with-secret` ([scoped credentials](skills/dot-cli/references/authentication.md#scoped-credentials)):
+- **Scoped local secrets:** store a key via hidden TTY input (`with-secret --set NAME`), list stored names (`with-secret --list`), and inject it from env or `0600`/`0400` `~/.config/dot/secrets/<NAME>` into one command via `with-secret` ([scoped credentials](skills/dot-cli/references/authentication.md#scoped-credentials)):
 
   ```sh
   with-secret INOREADER_APP_KEY -- <command>

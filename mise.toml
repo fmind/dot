@@ -28,7 +28,7 @@ shell = "sh -c"
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml skills/code-security/templates/codeql.yml"
 # Plain shell scripts that shfmt formats; chezmoi shell templates are rendered and linted only.
 shell_scripts = "install.sh run_*.sh dot_local/bin/executable_* dot_local/libexec/systemd/executable_*"
-# uv installs the dot entry point here; the absolute path avoids Graphviz's dot on PATH.
+# Static Go binary installed by `mise run deploy`; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
 # Documentation and skill Markdown checked by both offline and weekly online link audits.
 # Generated-project templates link relative to their future repository.
@@ -39,6 +39,7 @@ repo_mise = 'MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$H
 
 [env]
 # Export only repo-neutral values (agent shells snapshot env across directories): never UV_PROJECT.
+GOTOOLCHAIN = "local"
 # Avoid transient .pyc files racing parallel chezmoi source traversal.
 PYTHONDONTWRITEBYTECODE = "1"
 
@@ -84,17 +85,32 @@ run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
 [tasks.build]
 alias = "b"
-description = "Build the dot Python source distribution and wheel"
+description = "Build static dot and with-secret Go binaries"
 wait_for = ["check:security"]
-run = "uv build dot --out-dir dot/dist --clear --no-sources"
-sources = ["dot/pyproject.toml", "dot/uv.lock", "dot/LICENSE", "dot/src/**/*.py"]
-outputs = ["dot/dist/*.whl", "dot/dist/*.tar.gz"]
+run = '''
+set -eu
+VER="$(tr -d '[:space:]' < dot/VERSION)"
+DIGEST="$(go -C dot run ./cmd/dot-tasks source-digest)"
+LDFLAGS="-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version=${VER} -X github.com/fmind/dot/dot/internal/buildinfo.SourceDigest=${DIGEST} -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:${VER}:${DIGEST};"
+mkdir -p dot/dist
+CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o dist/dot ./cmd/dot
+CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o dist/with-secret ./cmd/with-secret
+'''
+sources = [
+  "dot/VERSION",
+  "dot/go.mod",
+  "dot/go.sum",
+  "dot/cmd/**/*.go",
+  "dot/internal/**/*.go",
+]
+outputs = ["dot/dist/dot", "dot/dist/with-secret"]
 
 [tasks.check]
 alias = "c"
 description = "Run all offline static checks in parallel"
 depends = [
   "check:chezmoi",
+  "check:go",
   "check:lint",
   "check:python",
   "check:security",
@@ -104,24 +120,34 @@ depends = [
 [tasks."check:chezmoi"]
 description = "Validate rendered chezmoi source, Fish scripts, shell blocks, and Neovim Lua formatting"
 run = [
-  "uv run --locked --directory dot python -m dot_tasks.repo_checks chezmoi",
+  "go -C dot run ./cmd/dot-tasks repo-checks chezmoi",
   "find dot_config/fish -type f -name '*.fish' -exec fish --no-config --no-execute -- {} +",
   "shellcheck --rcfile dot_config/shellcheckrc {{vars.shell_scripts}}",
   "shfmt -d -i 2 -s {{vars.shell_scripts}}",
-  "uv run --locked --directory dot python -m dot_tasks.repo_checks shell-yaml",
+  "go -C dot run ./cmd/dot-tasks repo-checks shell-yaml",
   "stylua --check dot_config/nvim",
 ]
 
 [tasks."check:completions"]
 description = "Validate active Fish completion generators without changing installed scripts"
 # Kept outside check and CI because it probes live workstation tool installs (gated locally by release).
-run = "uv run --locked --directory dot python -m dot_tasks.completions --check"
+run = "go -C dot run ./cmd/dot-tasks completions --check"
+
+[tasks."check:go"]
+description = "Format-check, lint, and verify Go module files in dot/"
+run = [
+  "cd dot && golangci-lint fmt --diff",
+  "cd dot && golangci-lint run ./...",
+  "go -C dot mod tidy -diff",
+  "go -C dot mod verify",
+]
 
 [tasks."check:lint"]
 description = "Check formatting, workflows, OpenTofu, Typst, spelling, mise locks, and Git hooks"
 output = "summary"
 run = [
   "dprint check",
+  "golangci-lint config verify -c dot/.golangci.yml",
   "golangci-lint config verify -c skills/go/references/foundation/templates/golangci.yml",
   "arbitre --strict-exit",
   "arbitre --strict-exit {{vars.workflow_templates}}",
@@ -130,7 +156,7 @@ run = [
   "typos",
   "mise tasks validate",
   "{{vars.repo_mise}} lock --check",
-  "uv run --locked --directory dot python -m dot_tasks.mise_refresh --check",
+  "go -C dot run ./cmd/dot-tasks mise-refresh --check",
   "lefthook validate",
 ]
 
@@ -141,8 +167,9 @@ env.TRIVY_NO_PROGRESS = "true"
 run = [
   # Pass the repository's Trivy template config explicitly so checkouts share one source.
   "trivy --quiet --config skills/code-security/references/trivy/templates/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
-  "uv audit --project dot --locked",
-  "uv run --locked --directory dot python -m dot_tasks.repo_checks mise-audit",
+  "uv audit --project tests --locked",
+  "go -C dot run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...",
+  "go -C dot run ./cmd/dot-tasks repo-checks mise-audit",
 ]
 
 [tasks."check:online"]
@@ -155,13 +182,13 @@ run = [
 ]
 
 [tasks."check:python"]
-description = "Lint, format-check, type-check, and check Python lockfile"
+description = "Lint, format-check, type-check, and check Python test lockfile"
 run = [
-  "uv run --locked --project dot ruff check .",
-  "uv run --locked --project dot ruff format --check .",
-  "uv run --locked --project dot ty check --project dot --extra-search-path tests dot tests",
-  "uv run --locked --project dot ty check --project dot --python-version 3.10 --ignore missing-override-decorator --extra-search-path skills/write/references/typst-deck/scripts --extra-search-path skills/gws/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
-  "uv lock --check --project dot",
+  "uv run --locked --project tests ruff check .",
+  "uv run --locked --project tests ruff format --check .",
+  "uv run --locked --project tests ty check --project tests --extra-search-path tests tests",
+  "uv run --locked --project tests ty check --project tests --python-version 3.10 --ignore missing-override-decorator --extra-search-path skills/write/references/typst-deck/scripts --extra-search-path skills/gws/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
+  "uv lock --check --project tests",
 ]
 
 [tasks."check:security"]
@@ -170,32 +197,33 @@ run = [
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks config check --config skills/code-security/templates/betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
-  "uv run --locked --project dot dot privacy -q .",
+  "go -C dot run ./cmd/dot privacy -q .",
 ]
 
 [tasks."check:skills"]
 description = "Validate skills, offline documentation links, supagents, and mechanical prose rules"
 run = [
-  "uv run --locked --directory dot python -m dot_tasks.skill_contracts",
+  "go -C dot run ./cmd/dot-tasks skill-contracts",
   "lychee --offline --include-fragments --no-progress {{vars.link_targets}}",
-  "uv run --locked --project dot supagents build --strict --dry-run --global --source-dir dot_agents/supagents",
+  "uv run --locked --project tests supagents build --strict --dry-run --global --source-dir dot_agents/supagents",
   "vale --no-global --config dot_config/vale/dot_vale.ini --output=line .",
 ]
 
 [tasks.clean]
 alias = "n"
 description = "Remove build artifacts and caches"
-run = "rm -rf .hypothesis .pytest_cache .ruff_cache .ty_cache dot/.coverage dot/.coverage.* dot/.ruff_cache dot/dist"
+run = "rm -rf .hypothesis .pytest_cache .ruff_cache .ty_cache dist dot/dist dot/coverage.out"
 
 [tasks.format]
 alias = "f"
 description = "Format all active sources and documents"
 run = [
   { task = "format:skills" },
+  "cd dot && golangci-lint fmt",
   "dprint fmt --allow-no-files",
   "stylua dot_config/nvim",
-  "uv run --locked --project dot ruff check --select=I --fix-only .",
-  "uv run --locked --project dot ruff format .",
+  "uv run --locked --project tests ruff check --select=I --fix-only .",
+  "uv run --locked --project tests ruff format .",
   "shfmt -w -i 2 -s {{vars.shell_scripts}}",
   "tofu fmt -recursive skills/infra/references/opentofu/templates",
   "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf -i {} +",
@@ -203,7 +231,7 @@ run = [
 
 [tasks."format:skills"]
 description = "Sync parent guide indexes"
-run = "uv run --locked --directory dot python -m dot_tasks.skill_contracts --sync"
+run = "go -C dot run ./cmd/dot-tasks skill-contracts --sync"
 
 [tasks.install]
 alias = "i"
@@ -217,25 +245,36 @@ run = [
 
 [tasks.test]
 alias = "t"
-description = "Run the Python CLI and repository contract tests"
+description = "Run the Go CLI and Python repository contract tests"
+wait_for = ["check:security"]
+depends = ["test:go", "test:python"]
+
+[tasks."test:cov"]
+description = "Run the Go CLI, with-secret, and dot-tasks tests with coverage"
+env = { TZ = "UTC" }
+run = "cd dot && go test -race -count=1 -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | tail -n 1"
+
+[tasks."test:go"]
+description = "Run the Go CLI, with-secret, and dot-tasks test suite with the race detector"
+wait_for = ["check:security"]
+env.TZ = "UTC"
+run = "cd dot && gotestsum --format pkgname -- -race -count=1 -shuffle=on ./..."
+
+[tasks."test:python"]
+description = "Run the Python repository, skill, and starter contract tests"
 # Cap xdist workers at 4 to bound memory and subprocess fan-out (including headless Chromium and Typst); keep header for --randomly-seed.
 wait_for = ["check:security"]
 env.TZ = "UTC"
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal dot/tests tests"
-
-[tasks."test:cov"]
-description = "Run the Python CLI and repository contract tests with branch coverage"
-env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage", TZ = "UTC" }
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal --cov --cov-config=dot/pyproject.toml dot/tests tests"
+run = "uv run --locked --project tests pytest -c tests/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal tests"
 
 [tasks."test:starters"]
 description = "Materialize and execute Python, Go, MCP, ML, script, docs, and OpenTofu starter contracts"
 env = { DOT_STARTER_SMOKE = "1" }
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --maxprocesses 4 --dist worksteal --force-enable-socket --timeout=600 tests/skills/test_python_starter.py tests/skills/test_go_starter.py"
+run = "uv run --locked --project tests pytest -c tests/pyproject.toml -q -n auto --maxprocesses 4 --dist worksteal --force-enable-socket --timeout=600 tests/skills/test_python_starter.py tests/skills/test_go_starter.py"
 
 [tasks."test:supagents:live"]
 description = "Run on-demand live seeded-defect, clean-control, and fail-closed calibration probes via agy"
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -m live -n auto --maxprocesses 4 --force-enable-socket --timeout=180 tests/workstation/test_calibrate_supagents_live.py"
+run = "uv run --locked --project tests pytest -c tests/pyproject.toml -q -m live -n auto --maxprocesses 4 --force-enable-socket --timeout=180 tests/workstation/test_calibrate_supagents_live.py"
 
 # Project management tasks. Every alias begins with m.
 
@@ -247,17 +286,23 @@ run = "chezmoi apply --force"
 [tasks.completions]
 alias = "mg"
 description = "Generate Fish completions for installed CLI tools"
-run = "uv run --locked --directory dot python -m dot_tasks.completions"
+run = "go -C dot run ./cmd/dot-tasks completions"
 
 [tasks.deploy]
 alias = "me"
-description = "Install the dot CLI from this checkout with its locked dependency versions"
-# uv tool install ignores uv.lock, so the exported lock constrains it (uv skips constraint
-# hashes). --reinstall rebuilds unversioned source edits; --force replaces another ~/.local/bin/dot.
-run = [
-  "uv export --project dot --locked --no-dev --no-emit-project --no-hashes --quiet --output-file dot/dist/constraints.txt",
-  "uv tool install --reinstall --force --python 3.15 --constraints dot/dist/constraints.txt ./dot",
-]
+description = "Install static dot and with-secret Go binaries from this checkout"
+run = '''
+set -eu
+uv tool uninstall fmind-dot >/dev/null 2>&1 || true
+VER="$(tr -d '[:space:]' < dot/VERSION)"
+DIGEST="$(go -C dot run ./cmd/dot-tasks source-digest)"
+LDFLAGS="-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version=${VER} -X github.com/fmind/dot/dot/internal/buildinfo.SourceDigest=${DIGEST} -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:${VER}:${DIGEST};"
+mkdir -p "$HOME/.local/bin"
+CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o "$HOME/.local/bin/.dot.tmp" ./cmd/dot
+CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o "$HOME/.local/bin/.with-secret.tmp" ./cmd/with-secret
+mv -f "$HOME/.local/bin/.dot.tmp" "$HOME/.local/bin/dot"
+mv -f "$HOME/.local/bin/.with-secret.tmp" "$HOME/.local/bin/with-secret"
+'''
 
 [tasks.diff]
 alias = "md"
@@ -298,31 +343,33 @@ run = [
 
 [tasks.lock]
 alias = "mk"
-description = "Refresh Python, repo, and home lockfiles"
+description = "Refresh Python test, repo, and home lockfiles"
 # The Neovim lockfile is captured only by upgrade, after it applies and updates plugins:
 # re-adding here would copy an older deployed lock over a newer pulled source.
 run = [
-  "uv lock --project dot",
+  "uv lock --project tests",
   "{{vars.repo_mise}} lock --yes",
   # Resolve the portable source baseline, without machine-local tool overrides.
-  "uv run --locked --directory dot python -m dot_tasks.mise_refresh",
+  "go -C dot run ./cmd/dot-tasks mise-refresh",
 ]
 
 [tasks."lock:tool"]
 description = "Lock the latest release of only the named global tools; keep every other entry"
 # Right after an upstream release, `mise cache clear` first if `mise latest TOOL` is stale.
-run = "uv run --locked --directory dot python -m dot_tasks.mise_refresh --tool"
+run = "go -C dot run ./cmd/dot-tasks mise-refresh --tool"
 
 [tasks.upgrade]
 alias = "mu"
-description = "Upgrade Python dependencies, mise tools, the theme pin, dprint plugins, and Neovim plugins"
+description = "Upgrade Go and Python dependencies, mise tools, the theme pin, dprint plugins, and Neovim plugins"
 run = [
-  "UV_MALWARE_CHECK=1 uv sync --upgrade --project dot",
+  "go -C dot get -u ./...",
+  "go -C dot mod tidy",
+  "UV_MALWARE_CHECK=1 uv sync --upgrade --project tests",
   # Refresh version pins before installing the selected releases.
   "{{vars.repo_mise}} lock --bump --yes",
-  "uv run --locked --directory dot python -m dot_tasks.mise_refresh --bump",
+  "go -C dot run ./cmd/dot-tasks mise-refresh --bump",
   # Advance the checksummed fmind/theme pin; several theme files execute.
-  "uv run --locked --directory dot python -m dot_tasks.theme_pin",
+  "go -C dot run ./cmd/dot-tasks theme-pin",
   # Apply updated lockfiles and install the bundle; rerun full after a failed install.
   { task = "full" },
   "dprint config update --minimum-dependency-age P2D --yes",

@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://json.schemastore.org/dependabot-2.0.json
 # Docs: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
 # Hybrid policy: grouped monthly version updates with a 7-day cooldown for SHA-pinned
-# GitHub Actions (Dependabot alerts ignore commit SHAs), and security-only grouped PRs for `uv`.
+# GitHub Actions (Dependabot alerts ignore commit SHAs), and security-only grouped PRs for `gomod` (/dot) and `uv` (/tests).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -17,8 +17,20 @@ updates:
       actions:
         patterns:
           - "*"
-  - package-ecosystem: uv
+  - package-ecosystem: gomod
     directory: /dot
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "fix(deps)"
+    groups:
+      go-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+  - package-ecosystem: uv
+    directory: /tests
     schedule:
       interval: weekly
     open-pull-requests-limit: 0

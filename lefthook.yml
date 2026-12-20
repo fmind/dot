@@ -11,17 +11,21 @@ pre-commit:
       glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
       run: dprint fmt --allow-no-files -- {staged_files}
       stage_fixed: true
+    - name: format Go
+      glob: "dot/**/*.go"
+      run: bash -euo pipefail -c 'cd dot && files=(); for f in "$@"; do files+=("${f#dot/}"); done; golangci-lint fmt -- "${files[@]}"' -- {staged_files}
+      stage_fixed: true
     - name: format Lua
       glob: "**/*.lua"
       run: stylua -- {staged_files}
       stage_fixed: true
     - name: sort Python imports
       glob: "**/*.py"
-      run: uv run --locked --no-sync --project dot ruff check --select=I --fix-only -- {staged_files}
+      run: uv run --locked --no-sync --project tests ruff check --select=I --fix-only -- {staged_files}
       stage_fixed: true
     - name: format Python
       glob: "**/*.py"
-      run: uv run --locked --no-sync --project dot ruff format -- {staged_files}
+      run: uv run --locked --no-sync --project tests ruff format -- {staged_files}
       stage_fixed: true
     - name: format shell scripts
       glob: "{install.sh,run_*.sh,dot_local/bin/executable_*,dot_local/libexec/systemd/executable_*}"
@@ -39,7 +43,7 @@ pre-commit:
           - name: check leaks (staged)
             run: bash -euo pipefail -c 'git diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --redact=100 --no-banner'
           - name: check privacy
-            run: uv run --locked --no-sync --project dot dot privacy --staged -q .
+            run: go -C dot run ./cmd/dot privacy --staged -q .
 pre-push:
   jobs:
     - name: run check

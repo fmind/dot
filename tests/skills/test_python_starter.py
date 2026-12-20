@@ -371,7 +371,7 @@ def test_pep723_script_starter_lock_audit_and_typecheck(tmp_path: Path) -> None:
     assert _run(tmp_path, "uv", "run", "--locked", "--script", str(script), "--version") == "0.1.0\n"
     _run(tmp_path, "uv", "audit", "--preview-features", "audit-command", "--locked", "--script", str(script))
     script_python = _run(tmp_path, "uv", "python", "find", "--script", str(script)).strip()
-    ty_bin = str(ROOT / "dot/.venv/bin/ty")
+    ty_bin = str(ROOT / "tests/.venv/bin/ty")
     _run(tmp_path, ty_bin, "check", "--python", script_python, str(script))
 
 

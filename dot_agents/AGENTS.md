@@ -43,26 +43,25 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 
 - **Humanize external prose**: Apply `humanize` to external prose, align before large deliverables, and validate open-ended docs or decks via `draft` before `write`.
 - **Use chat Markdown only**: Never call `ask_question` or similar interactive widgets, and never recommend `/grill-me`.
-- **Add `## Decisions` when earned**: List up to 10 granular, single-topic in-scope choices (`1.` to `10.`) with exclusive options (`1.1`, `1.2`) aligned under the item text, placing `**(Recommended)**` first with a 1-line why.
-- **Add `## Suggestions` when earned**: List up to 10 granular, single-line out-of-scope follow-ups (`a.` to `j.`), ordered `**(Strongly Recommended)**`, `**(Recommended)**`, then `**(Optional)**`.
-- **Keep decisions and suggestions clean**: Never use bullets, separate items and options with blank lines, keep numbers and letters plain, and bold only topics, priority labels, and key points:
+- **Add `## Decisions` when earned**: List up to 10 granular, single-topic in-scope choices (`1.` to `10.`) as a tight list with indented sub-bullets (`- 1.1`, `- 1.2`), placing `**(Recommended)**` first with a 1-line why.
+- **Add `## Suggestions` when earned**: List up to 10 granular, single-line out-of-scope follow-ups as tight bullets (`- a.` to `- j.`), ordered `**(Strongly Recommended)**`, `**(Recommended)**`, then `**(Optional)**`.
+- **Keep decisions and suggestions clean**: Keep numbers and letters plain, avoid blank lines inside both lists, and bold only topics, priority labels, and key points:
 
 ```markdown
 ## Decisions
 
 1. **Topic**: Short decision question?
-
-   1.1 **(Recommended)** **Key point**: 1-line why.
-
-   1.2 **Key point**: 1-line trade-off.
+   - 1.1 **(Recommended)** **Key point**: 1-line why.
+   - 1.2 **Key point**: 1-line trade-off.
+2. **Topic**: Second decision question?
+   - 2.1 **(Recommended)** **Key point**: 1-line why.
+   - 2.2 **Key point**: 1-line trade-off.
 
 ## Suggestions
 
-a. **(Strongly Recommended)** **Key point**: 1-line follow-up.
-
-b. **(Recommended)** **Key point**: 1-line follow-up.
-
-c. **(Optional)** **Key point**: 1-line follow-up.
+- a. **(Strongly Recommended)** **Key point**: 1-line follow-up.
+- b. **(Recommended)** **Key point**: 1-line follow-up.
+- c. **(Optional)** **Key point**: 1-line follow-up.
 ```
 
 ## Security and Boundaries

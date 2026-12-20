@@ -28,6 +28,7 @@ dprint = "latest"
 lefthook = "latest"
 # Default 3.15 for greenfield apps, CLIs, and services; use 3.14 only for public PyPI libraries needing n-1 consumers.
 python = "3.15"
+# Used implicitly by arbitre (check) to lint workflow run: scripts.
 shellcheck = "latest"
 uv = "latest"
 

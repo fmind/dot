@@ -33,7 +33,7 @@ extend-ignore = [
 ]
 
 [lint.mccabe]
-# Existing dot/ and skill scripts top out at 12; new Python starters use Ruff's default 10.
+# Existing tests/ and skill scripts top out at 12; new Python starters use Ruff's default 10.
 max-complexity = 12
 
 [lint.per-file-ignores]
@@ -47,9 +47,6 @@ max-complexity = 12
   "SLF001", # allow unit tests to exercise private helpers and module boundaries directly
   "T201", # print statements allowed in test scripts and smoke helpers
 ]
-"dot/tests/test_privacy.py" = [
-  "FLY002", # intentionally join synthetic email fragments so `dot privacy` does not flag test fixtures
-]
 
 [lint.isort]
-known-first-party = ["dot_tasks", "fmind_dot", "repo_helpers", "tests"]
+known-first-party = ["repo_helpers", "tests"]

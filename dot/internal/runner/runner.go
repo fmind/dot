@@ -1,0 +1,262 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/report"
+)
+
+const terminationGrace = 2 * time.Second
+
+// CommandResult stores captured output and exit code from a completed subprocess.
+type CommandResult struct {
+	Stdout     string
+	Stderr     string
+	ReturnCode int
+}
+
+// RunOptions configures a non-interactive subprocess execution.
+type RunOptions struct {
+	Dir      string
+	Input    string
+	Env      map[string]string
+	ExactEnv bool
+	Timeout  time.Duration
+	Check    bool
+}
+
+// InteractiveOptions configures an interactive subprocess execution.
+type InteractiveOptions struct {
+	Dir    string
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
+	Env    map[string]string
+}
+
+// Runner executes external commands with bounded lifetimes and clean teardown.
+type Runner interface {
+	Which(command string) (string, bool)
+	Run(ctx context.Context, args []string, opts RunOptions) (CommandResult, error)
+	Interactive(ctx context.Context, args []string, opts InteractiveOptions) (int, error)
+	RequiresTTY() bool
+}
+
+// OSRunner executes real subprocesses in isolated process groups.
+type OSRunner struct{}
+
+// NewOSRunner returns the default subprocess runner.
+func NewOSRunner() OSRunner { return OSRunner{} }
+
+// RequiresTTY reports that real interactive auth flows require a terminal.
+func (OSRunner) RequiresTTY() bool { return true }
+
+// Which resolves command on PATH.
+func (OSRunner) Which(command string) (string, bool) {
+	p, err := exec.LookPath(command)
+	if err != nil {
+		return "", false
+	}
+	return p, true
+}
+
+func buildEnv(env map[string]string, exact bool) []string {
+	if exact {
+		out := make([]string, 0, len(env))
+		for k, v := range env {
+			out = append(out, k+"="+v)
+		}
+		return out
+	}
+	if len(env) == 0 {
+		return nil
+	}
+	kv := make(map[string]string)
+	for _, entry := range os.Environ() {
+		if k, v, ok := strings.Cut(entry, "="); ok {
+			kv[k] = v
+		}
+	}
+	maps.Copy(kv, env)
+	out := make([]string, 0, len(kv))
+	for k, v := range kv {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+func killProcessGroup(cmd *exec.Cmd, sig syscall.Signal) {
+	if cmd.Process == nil {
+		return
+	}
+	_ = syscall.Kill(-cmd.Process.Pid, sig)
+}
+
+// Run executes an argv-only command in its own process group with timeout and cleanup.
+func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (CommandResult, error) {
+	if len(args) == 0 {
+		return CommandResult{}, errs.New(errs.CodeRuntime, "cannot run an empty command")
+	}
+	runCtx := ctx
+	var cancel context.CancelFunc
+	if opts.Timeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, opts.Timeout)
+		defer cancel()
+	}
+	// #nosec G204 -- central argv-only subprocess wrapper with no shell interpolation.
+	cmd := exec.CommandContext(runCtx, args[0], args[1:]...)
+	cmd.Dir = opts.Dir
+	cmd.Env = buildEnv(opts.Env, opts.ExactEnv)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+	}
+	cmd.WaitDelay = terminationGrace
+	if opts.Input != "" {
+		cmd.Stdin = strings.NewReader(opts.Input)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	err := cmd.Run()
+	res := CommandResult{Stdout: stdout.String(), Stderr: stderr.String()}
+	if err == nil {
+		return res, nil
+	}
+	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+		killProcessGroup(cmd, syscall.SIGKILL)
+		return CommandResult{}, &errs.TimeoutError{Command: args[0]}
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		killProcessGroup(cmd, syscall.SIGKILL)
+		return CommandResult{}, context.Canceled
+	}
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		res.ReturnCode = exitErr.ExitCode()
+		if opts.Check {
+			return res, errs.New(errs.CodeRuntime, formatExitFailure(args[0], res))
+		}
+		return res, nil
+	}
+	return CommandResult{}, errs.Wrap(errs.CodeRuntime, "failed to run "+args[0]+": "+err.Error(), err)
+}
+
+func formatExitFailure(name string, res CommandResult) string {
+	msg := "command failed (" + strconv.Itoa(res.ReturnCode) + "): " + name
+	detail := DiagnosticLine(res.Stderr, 160)
+	if detail == "" {
+		detail = DiagnosticLine(res.Stdout, 160)
+	}
+	if detail != "" {
+		return msg + ": " + detail
+	}
+	return msg
+}
+
+// Interactive attaches a subprocess to the caller streams and returns its exit code.
+func (OSRunner) Interactive(ctx context.Context, args []string, opts InteractiveOptions) (int, error) {
+	if len(args) == 0 {
+		return 1, errs.New(errs.CodeRuntime, "cannot run an empty command")
+	}
+	stdin, stdout, stderr := opts.Stdin, opts.Stdout, opts.Stderr
+	if stdin == nil {
+		stdin = os.Stdin
+	}
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	detached := !report.IsReaderTTY(stdin) && !report.IsTTY(stdout) && !report.IsTTY(stderr)
+	// #nosec G204 -- central argv-only interactive wrapper with no shell interpolation.
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Dir = opts.Dir
+	cmd.Env = buildEnv(opts.Env, false)
+	cmd.Stdin = stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	cmd.WaitDelay = terminationGrace
+	if detached {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error {
+			if cmd.Process == nil {
+				return nil
+			}
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		}
+	} else {
+		cmd.Cancel = func() error {
+			if cmd.Process == nil {
+				return nil
+			}
+			return cmd.Process.Signal(os.Interrupt)
+		}
+	}
+	err := cmd.Run()
+	if err == nil {
+		return 0, nil
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		if detached {
+			killProcessGroup(cmd, syscall.SIGKILL)
+		}
+		return 130, context.Canceled
+	}
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exitErr.ExitCode(), nil
+	}
+	return 1, errs.Wrap(errs.CodeRuntime, "failed to run "+args[0]+": "+err.Error(), err)
+}
+
+// RunParallel executes fn over items with bounded concurrency, preserving input order.
+func RunParallel[T, R any](ctx context.Context, limit int, items []T, fn func(context.Context, T) (R, error)) ([]R, error) {
+	if limit < 1 {
+		return nil, errs.New(errs.CodeRuntime, "workers must be at least 1")
+	}
+	results := make([]R, len(items))
+	if len(items) == 0 {
+		return results, nil
+	}
+	if len(items) == 1 {
+		r, err := fn(ctx, items[0])
+		if err != nil {
+			return nil, err
+		}
+		results[0] = r
+		return results, nil
+	}
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(limit, len(items)))
+	for i, item := range items {
+		g.Go(func() error {
+			r, err := fn(gctx, item)
+			if err != nil {
+				return err
+			}
+			results[i] = r
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return results, nil
+}

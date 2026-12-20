@@ -9,7 +9,7 @@ Installed `--help` owns exact flags. Examples below are local reads or previews 
 
 ## Health checks
 
-`dot doctor` emits `dot.diagnostics/v1` across local secret file and dir permissions (`0600`/`0700`, including `~/.config/dot/secrets` and `~/.config/gws*`), Docker, disk headroom, core CLI tools, installation freshness (`dot`, `chezmoi-config`), and shared agent discovery (`dot/src/fmind_dot/system.py` owns the exact check list). In `fmind/dot`, `mise run doctor` chains `dot doctor`, `chezmoi doctor`, and `mise doctor`.
+`dot doctor` emits `dot.diagnostics/v1` across local secret file and dir permissions (`0600`/`0700`, including `~/.config/dot/secrets` and `~/.config/gws*`), Docker, disk headroom, core CLI tools, installation freshness (`dot`, `chezmoi-config`), and shared agent discovery (`dot/internal/doctor/doctor.go` owns the exact check list). In `fmind/dot`, `mise run doctor` chains `dot doctor`, `chezmoi doctor`, and `mise doctor`.
 
 - `--fix`: Repair local secret file and directory permissions (`0600`/`0700`).
 - `-q`/`--quiet`: Show only `fail` and `warn` items plus a verdict (`--json -q` filters `.checks[]`).
@@ -26,7 +26,7 @@ dot doctor --headroom
 
 - **Path targeting**: Explicit paths bypass workspace discovery.
 - **`dot status`**: Inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS). Inspection failures set `complete: false` and exit `1`.
-- **`dot privacy [PATH...]`**: Scans working files, paths, symlink targets, and commits (or staged index blobs and pending Git identity only with `--staged`) against allowed public domains (`fmind.dev`, `fmind.ai`, `github.com`, RFC 2606) plus dynamic workstation and client tokens loaded by `privacy_tokens.py`. `--json` emits `dot.privacy/v1`, `-q` suppresses clean targets, and other repositories must not depend on `dot`.
+- **`dot privacy [PATH...]`**: Scans working files, paths, symlink targets, and commits (or staged index blobs and pending Git identity only with `--staged`) against allowed public domains (`fmind.dev`, `fmind.ai`, `github.com`, RFC 2606) plus dynamic workstation and client tokens loaded by `dot/internal/privacy/tokens.go`. `--json` emits `dot.privacy/v1`, `-q` suppresses clean targets, and other repositories must not depend on `dot`.
 - **`dot pull`**: Skips dirty repos and branches without an upstream, fast-forwards only (never merging or rebasing), disables credential prompts, and exits `1` on any fetch failure or diverged branch.
 - **`dot sync`**: Syncs declarative JSON/JSONC specs from `configs/`, managed shell blocks from `configs/shell.yaml`, and skill symlinks from `skills/` offline (`--diff` previews diffs, `--check` exits `1` on drift, `--json` emits `dot.sync/v1`). Stamped `sync_hooks` then rebuild the `bat` theme cache, compile and clean global `supagents`, and reload Linux `systemd --user` units on change.
 
@@ -53,4 +53,4 @@ dot trust all ~/.local/share/chezmoi
 
 ## Fish completions
 
-- `mise run completions` (`uv run --locked --directory dot python -m dot_tasks.completions`) refreshes Fish completions, replacing regular `*.fish` files in `~/.config/fish/completions` while keeping symlinks ([dot-development](https://github.com/fmind/dot/blob/main/.agents/skills/dot-development/SKILL.md)), and `--check` uses temp dirs.
+- `dot completion fish` emits native `urfave/cli/v3` completions for `dot`. `mise run completions` (`go -C dot run ./cmd/dot-tasks completions`) refreshes external Fish completions, replacing regular `*.fish` files in `~/.config/fish/completions` while keeping symlinks ([dot-development](https://github.com/fmind/dot/blob/main/.agents/skills/dot-development/SKILL.md)), and `--check` uses temp dirs.

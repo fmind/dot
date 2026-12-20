@@ -11,7 +11,7 @@ Scan working trees and Git history for secrets. [code-review](code-review/GUIDE.
 
 - Betterleaks 2.0+ resolves one config explicitly (`--config`, `BETTERLEAKS_CONFIG`, `BETTERLEAKS_CONFIG_TOML`, or embedded defaults); target-local `.betterleaks.toml` and `.betterleaksignore` files are never auto-loaded, and `GITLEAKS_*` env vars are ignored.
 - Never pass `-v` / `--validate` or `-a` / `--analyze` in hooks or CI: v2 removed `--verbose` (findings print by default) and repurposed `-v` to send candidate secrets to external provider APIs. Validate config edits offline with `betterleaks config check --config .betterleaks.toml`.
-- Legacy `[[allowlists]]` and SARIF/CSV/JUnit reporters are removed in v2: write top-level Expr `prefilter`/`filter` above `[extend]`, and emit JSON/JSONL via `-o report.json` or `-o report.jsonl` (format is inferred from the `.json`/`.jsonl` suffix) or `-o -` with `--jsonl`.
+- Legacy `[[allowlists]]`, `--log-opts`, and SARIF/CSV/JUnit reporters are removed in v2: write top-level Expr `prefilter`/`filter` above `[extend]`, replace `--log-opts` with `--max-commits` or `--revision`, and emit JSON/JSONL via `-o report.json` or `-o report.jsonl` (format is inferred from the `.json`/`.jsonl` suffix) or `-o -` with `--jsonl`.
 
 ```bash
 betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner                    # check: working tree incl. untracked

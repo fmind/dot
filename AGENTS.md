@@ -18,7 +18,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 - **Run checks in parallel**: Fan out independent probes with `run_parallel`.
 - **Keep global tools minimal**: Put cross-project CLIs, harnesses, and core tools in `dot_config/mise/config.toml` without replacing project pins.
 - **Document tool exceptions**: Comment project tools kept global and non-obvious picks.
-- **Regenerate locks only**: Never hand-edit or format `mise.lock`, `dot_config/mise/mise.lock`, `dot_config/mise/exact_locks/`, or `dot/uv.lock` ([mise](skills/mise/SKILL.md)).
+- **Regenerate locks only**: Never hand-edit or format `mise.lock`, `dot_config/mise/mise.lock`, `dot_config/mise/exact_locks/`, `dot/go.sum`, or `tests/uv.lock` ([mise](skills/mise/SKILL.md)).
 
 ### Ownership
 
@@ -58,16 +58,17 @@ dot context --source . --project .
 
 ```bash
 mise run check:skills
-uv run --locked --project dot pytest -c dot/pyproject.toml -q tests/workstation/test_reviewer_subagents.py
+uv run --locked --project tests pytest -c tests/pyproject.toml -q tests/workstation/test_reviewer_subagents.py
 ```
 
 ### Code and templates
 
-- Run targeted `pytest` files and the affected `check:*` tasks ([dot-development](.agents/skills/dot-development/SKILL.md)).
+- Run targeted Go tests (`gotestsum`) or Python tests (`pytest`) and the affected `check:*` tasks ([dot-development](.agents/skills/dot-development/SKILL.md)).
 
 ```bash
-uv run --locked --project dot pytest -c dot/pyproject.toml -q <test_file>.py
-mise run check:python ::: check:chezmoi
+cd dot && gotestsum --format pkgname -- -race -count=1 -shuffle=on ./...
+uv run --locked --project tests pytest -c tests/pyproject.toml -q <test_file>.py
+mise run check:go ::: check:python ::: check:chezmoi
 ```
 
 ### Tools and releases
@@ -85,7 +86,7 @@ mise run full
 ### Runtime and configs
 
 - **`configs/`**: Declarative JSON/JSONC specs and `shell.yaml` blocks synced into host-shared files by `dot sync`, which also manages `~/.agents/skills/` links.
-- **`dot/` & `tests/`**: `fmind_dot` CLI, `with-secret`, `dot_tasks/`, plus repository, Fish, starter, and contract tests.
+- **`dot/` & `tests/`**: Go 1.27 `dot` CLI, `with-secret`, and `dot-tasks` (`dot/cmd/`, `dot/internal/`), plus Python repository, Fish, starter, and skill contract tests (`tests/`).
 - **`dot_config/`**: Tool configs and `vale` prose rules.
 
 ### Agent layer

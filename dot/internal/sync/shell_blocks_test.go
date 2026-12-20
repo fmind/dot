@@ -1,0 +1,187 @@
+package sync_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/fmind/dot/dot/internal/sync"
+)
+
+type shellTargetSpec struct {
+	file       string
+	osName     string
+	marker     string
+	activation string
+}
+
+var shellTargets = []shellTargetSpec{
+	{".bashrc", "linux", "# chezmoi: mise-bash-path", "mise activate bash"},
+	{".profile", "linux", "# chezmoi: mise-bash-integration", "export PATH="},
+	{".zprofile", "darwin", "# chezmoi: mise-zsh-integration", "HOME}/.local/bin:${PATH}"},
+	{".zshrc", "darwin", "# chezmoi: mise-zsh-activation", "mise activate zsh"},
+}
+
+func renderShellTarget(t *testing.T, root, filename, content, osName string) string {
+	t.Helper()
+	repoRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shellYAML, err := os.ReadFile(filepath.Join(repoRoot, "configs", "shell.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "source")
+	home := filepath.Join(root, "home")
+	if err := os.MkdirAll(filepath.Join(source, "configs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "configs", "shell.yaml"), shellYAML, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(home, filename)
+	if content != "" {
+		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		_ = os.Remove(target)
+	}
+	if _, err := sync.SyncConfigs(t.Context(), sync.ConfigsOptions{
+		Source: source,
+		Home:   home,
+		OSName: osName,
+		Write:  true,
+	}); err != nil {
+		t.Fatalf("SyncConfigs(%s, %s): %v", filename, osName, err)
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestShellBlocksPreserveTargetAndAreRepeatable(t *testing.T) {
+	t.Parallel()
+
+	for _, spec := range shellTargets {
+		for _, existing := range []struct {
+			label string
+			body  string
+		}{
+			{"empty", ""},
+			{"existing", "export FOO=1\n"},
+		} {
+			t.Run(spec.file+"-"+existing.label, func(t *testing.T) {
+				t.Parallel()
+				root := t.TempDir()
+				first := renderShellTarget(t, root, spec.file, existing.body, spec.osName)
+				if !strings.Contains(first, strings.TrimSpace(existing.body)) {
+					t.Fatalf("lost existing content: %q", first)
+				}
+				if strings.Count(first, spec.marker) != 1 || strings.Count(first, spec.activation) != 1 {
+					t.Fatalf("unexpected marker/activation count:\n%s", first)
+				}
+				if strings.Contains(first, "Docs:") {
+					t.Fatalf("unexpected Docs comment:\n%s", first)
+				}
+				if !strings.HasSuffix(first, "\n") {
+					t.Fatalf("missing trailing newline:\n%q", first)
+				}
+				lines := strings.Split(strings.TrimSuffix(first, "\n"), "\n")
+				if !strings.HasPrefix(lines[len(lines)-1], "# chezmoi: end mise-") {
+					t.Fatalf("last line = %q, want end marker", lines[len(lines)-1])
+				}
+				if second := renderShellTarget(t, root, spec.file, first, spec.osName); second != first {
+					t.Fatalf("not idempotent:\nfirst:\n%s\nsecond:\n%s", first, second)
+				}
+			})
+		}
+	}
+}
+
+func TestShellBlocksRewriteStaleBlockInPlace(t *testing.T) {
+	t.Parallel()
+
+	for _, spec := range shellTargets {
+		t.Run(spec.file, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			end := strings.Replace(spec.marker, "chezmoi: ", "chezmoi: end ", 1)
+			current := renderShellTarget(t, root, spec.file, "export BEFORE=1\n", spec.osName)
+			stale := strings.Replace(current, spec.marker+"\n", spec.marker+"\n# stale line\n", 1) + "export AFTER=1\n"
+			rewritten := renderShellTarget(t, root, spec.file, stale, spec.osName)
+			if rewritten != current+"export AFTER=1\n" || strings.Count(rewritten, end) != 1 {
+				t.Fatalf("unexpected rewrite:\n%s\nwant:\n%s", rewritten, current+"export AFTER=1\n")
+			}
+		})
+	}
+}
+
+func TestShellBlocksIgnorePrefixAndOrphanAndLegacyMarkers(t *testing.T) {
+	t.Parallel()
+
+	t.Run("prefix-and-orphan", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		prefix := "# chezmoi: mise-bash-integration-extra\nexport EXTRA=1\n# chezmoi: end mise-bash-integration-extra\n"
+		rendered := renderShellTarget(t, root, ".profile", prefix, "linux")
+		if !strings.Contains(rendered, prefix) || strings.Count(rendered, "# chezmoi: mise-bash-integration\n") != 1 {
+			t.Fatalf("prefix marker damaged:\n%s", rendered)
+		}
+		orphanEnd := "export USER_VAR=1\n# chezmoi: end mise-bash-integration\n"
+		withOrphan := renderShellTarget(t, root, ".profile", orphanEnd, "linux")
+		if !strings.Contains(withOrphan, "# chezmoi: mise-bash-integration\n") || !strings.Contains(withOrphan, "export USER_VAR=1\n") {
+			t.Fatalf("orphan end handling failed:\n%s", withOrphan)
+		}
+	})
+
+	t.Run("legacy-begin-only", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		legacy := "# chezmoi: mise-bash-integration\nexport LEGACY=1\n"
+		if got := renderShellTarget(t, root, ".profile", legacy, "linux"); got != legacy {
+			t.Fatalf("legacy marker mutated: got %q, want %q", got, legacy)
+		}
+	})
+}
+
+func TestProfileShimsAndBashrcPrecedence(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	profile := renderShellTarget(t, root, ".profile", "", "linux")
+	if strings.Contains(profile, "mise activate") {
+		t.Fatalf(".profile must not call mise activate:\n%s", profile)
+	}
+	shims := filepath.Join(root, ".local", "share", "mise", "shims")
+	for _, shell := range []string{"sh", "bash"} {
+		cmd := exec.CommandContext(t.Context(), shell, "-c", profile+"\nprintf \"%s\\n\" \"$PATH\"\n")
+		cmd.Env = []string{"HOME=" + root, "PATH=/usr/bin:/bin"}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s failed: %v", shell, err)
+		}
+		if !strings.HasPrefix(string(out), shims+":") {
+			t.Fatalf("%s PATH = %q, want prefix %q", shell, out, shims+":")
+		}
+	}
+
+	activated := filepath.Join(root, ".local", "share", "mise", "installs", "python", "bin") + ":/usr/bin:" + shims + ":/bin"
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", profile+"\nprintf \"%s\\n\" \"$PATH\"\n")
+	cmd.Env = []string{"HOME=" + root, "PATH=" + activated}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("sh precedence check failed: %v", err)
+	}
+	if strings.TrimSpace(string(out)) != activated {
+		t.Fatalf("PATH reordered: %q, want %q", strings.TrimSpace(string(out)), activated)
+	}
+}

@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,7 +16,6 @@ from typing import Any
 
 import pytest
 
-from fmind_dot.process import Runner
 from repo_helpers import ROOT
 
 SCHEMA_PATH = ROOT / "skills/agent-harnesses/references/headless-review/references/review.schema.json"
@@ -121,7 +121,9 @@ def test_supagent_live_calibration(case: dict[str, Any]) -> None:
             prompt,
         ]
         try:
-            proc = Runner().run(cmd, cwd=sandbox, timeout=float(timeout_s + 30), check=False)
+            proc = subprocess.run(
+                cmd, cwd=sandbox, timeout=float(timeout_s + 30), check=False, capture_output=True, text=True
+            )
         finally:
             mutated = _digest_tree(sandbox) != before
 

@@ -3,10 +3,12 @@
 # Repository-only sources and tooling.
 **/__pycache__
 **/*.py[co]
+.goreleaser.yaml
 AGENTS.md
 LICENSE
 README.md
 configs
+dist
 dot
 dprint.jsonc
 install.sh
@@ -31,6 +33,7 @@ Library
 {{- end }}
 
 {{- if ne .chezmoi.os "linux" }}
+.config/go
 .config/systemd
 .local/libexec/systemd
 {{- end }}

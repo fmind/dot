@@ -69,7 +69,7 @@ arbitre --online=strict --strict-exit
 ### Breaking changes and successors
 
 - **Isolate breaking majors**: `uv lock --upgrade` can cross majors within open constraints, so review lock diffs and split breaking migrations.
-- **Check release notes and in-place successors**: Watch for behavior shifts (such as `betterleaks` 2.0 replacing `dir`/`[[allowlists]]`/`--verbose` with `fs`/Expr/`stdin --git-diff` and explicit `--config` per [betterleaks](../../../code-security/references/betterleaks.md)) and unarchived handoffs missed by `isArchived` and `mise registry` (`actionlint` -> `jactionlint` -> `arbitre`, `gitleaks` -> `betterleaks`).
+- **Check release notes and in-place successors**: Watch for behavior shifts (such as `betterleaks` 2.0 replacing `dir`/`[[allowlists]]`/`--verbose`/`--log-opts` with `fs`/Expr/`stdin --git-diff`/`--max-commits` and explicit `--config` per [betterleaks](../../../code-security/references/betterleaks.md)) and unarchived handoffs missed by `isArchived` and `mise registry` (`actionlint` -> `jactionlint` -> `arbitre`, `gitleaks` -> `betterleaks`).
 
 ## Documentation
 

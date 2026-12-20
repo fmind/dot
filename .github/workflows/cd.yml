@@ -12,6 +12,9 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  GOTOOLCHAIN: local
+  MISE_LOCKED: "1"
 jobs:
   # A tag can point at a commit whose CI is still running or red: rerun the full
   # Linux and macOS CI workflow on the tagged commit before publishing.
@@ -21,17 +24,31 @@ jobs:
     uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
-  # The write token lives in a job that checks out and runs no repository code.
-  publish:
-    name: Publish GitHub release
+  release:
+    name: Release Go binaries
     needs: ci
     runs-on: ubuntu-26.04
+    timeout-minutes: 20
     permissions:
-      contents: write # Create the release for the gated tag.
-    timeout-minutes: 10
+      contents: write # publish GitHub Release artifacts and checksums
+      id-token: write # GitHub artifact provenance
+      attestations: write # publish build provenance attestations for release archives
+      artifact-metadata: write # associate provenance with repository release artifacts
     steps:
-      - name: Publish GitHub release
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install toolchain
+        uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+        with:
+          cache: false
+      - name: Publish release artifacts
         env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          GITHUB_TOKEN: ${{ github.token }}
+        run: goreleaser release --clean
+      - name: Attest release checksums
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt

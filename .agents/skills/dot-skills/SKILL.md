@@ -30,7 +30,7 @@ dot context --source . --project .
 mise run format:skills
 mise run check:skills
 # when changing skill link sync behavior:
-uv run --locked --project dot pytest -c dot/pyproject.toml -q tests/workstation/test_skill_install_links.py
+cd dot && gotestsum --format pkgname -- -race -count=1 ./internal/sync
 ```
 
 ### 3. Check live links, installed state, and behavior
@@ -68,6 +68,6 @@ rg <old-name> skills .agents/skills dot tests
 
 ## Documentation
 
-- [skill_contracts.py](../../../dot/dot_tasks/skill_contracts.py)
-- [test_contracts.py](../../../dot/tests/test_contracts.py)
+- [skill_contracts.go](../../../dot/internal/tasks/skill_contracts.go)
+- [tasks_test.go](../../../dot/internal/tasks/tasks_test.go)
 - Companion skills: [skillify](../../../skills/skillify/SKILL.md), [chezmoi](../chezmoi/SKILL.md), [project-setup](../../../skills/agent-harnesses/references/project-setup.md), [docs/repository](../../../skills/docs/references/repository/GUIDE.md).

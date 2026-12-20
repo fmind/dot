@@ -297,13 +297,11 @@ elif tool == "supagents":
         record("supagents-clean")
     else:
         raise SystemExit(43)
-elif tool == "uv" and "dot_tasks.completions" in args:
+elif tool == "go" and "./cmd/dot-tasks" in args and "completions" in args:
     record("completions")
 elif tool == "dot":
     record("dot " + " ".join(args))
-    sys.path.insert(0, os.environ["DOT_SOURCE"])
-    from fmind_dot.cli import main
-    main()
+    os.execv(os.environ["DOT_BINARY"], ["dot", *args])
 elif tool == "lefthook":
     record("hooks")
 elif args == ["deploy"]:
@@ -320,7 +318,7 @@ else:
 
 
 def run_task_bootstrap(
-    root: Path, task: str, *, old_dot: bool = False, fail_step: str = "", repeat: bool = False
+    root: Path, task: str, dot_binary: Path, *, old_dot: bool = False, fail_step: str = "", repeat: bool = False
 ) -> tuple[subprocess.CompletedProcess[str], Path, list[str]]:
     home = root / "home with spaces"
     source = home / "source"
@@ -330,7 +328,7 @@ def run_task_bootstrap(
     tool = bin_directory / "fixture-tool"
     tool.write_text(TASK_TOOL.replace("{python}", sys.executable))
     tool.chmod(0o755)
-    for name in ("mise", "chezmoi", "uv", "lefthook"):
+    for name in ("mise", "chezmoi", "uv", "go", "lefthook"):
         (bin_directory / name).symlink_to(tool)
     config = tomllib.loads((ROOT / "mise.toml").read_text())
     # Keep task bodies, variables, and environment from the repository, but install no
@@ -378,7 +376,7 @@ def run_task_bootstrap(
         "TASK_SOURCE": str(source),
         "TASK_CONFIG": str(chezmoi_config),
         "TASK_LOG": str(log),
-        "DOT_SOURCE": str(ROOT / "dot/src"),
+        "DOT_BINARY": str(dot_binary),
         "FAIL_STEP": fail_step,
     }
     result = subprocess.run(
@@ -404,8 +402,10 @@ def run_task_bootstrap(
 
 @pytest.mark.parametrize("task", ["full", "install"])
 @pytest.mark.parametrize("old_dot", [False, True], ids=["fresh", "older-dot"])
-def test_bootstrap_finishes_trust_and_theme_in_one_run(tmp_path: Path, task: str, old_dot: bool) -> None:
-    result, home, events = run_task_bootstrap(tmp_path, task, old_dot=old_dot)
+def test_bootstrap_finishes_trust_and_theme_in_one_run(
+    tmp_path: Path, dot_binary: Path, task: str, old_dot: bool
+) -> None:
+    result, home, events = run_task_bootstrap(tmp_path, task, dot_binary, old_dot=old_dot)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert events[:7] == [
@@ -433,8 +433,8 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(tmp_path: Path, task: str
 
 
 @pytest.mark.parametrize("fail_step", ["global-install", "deploy"])
-def test_bootstrap_failure_does_not_run_hooks_or_completions(tmp_path: Path, fail_step: str) -> None:
-    result, home, events = run_task_bootstrap(tmp_path, "full", old_dot=True, fail_step=fail_step)
+def test_bootstrap_failure_does_not_run_hooks_or_completions(tmp_path: Path, dot_binary: Path, fail_step: str) -> None:
+    result, home, events = run_task_bootstrap(tmp_path, "full", dot_binary, old_dot=True, fail_step=fail_step)
 
     assert result.returncode != 0
     assert events[-1] == fail_step
@@ -444,8 +444,8 @@ def test_bootstrap_failure_does_not_run_hooks_or_completions(tmp_path: Path, fai
     assert not (home / ".cache/fmind-dot/supagents.stamp").exists()
 
 
-def test_full_can_be_rerun_without_rebuilding_unchanged_theme(tmp_path: Path) -> None:
-    result, home, events = run_task_bootstrap(tmp_path, "full", repeat=True)
+def test_full_can_be_rerun_without_rebuilding_unchanged_theme(tmp_path: Path, dot_binary: Path) -> None:
+    result, home, events = run_task_bootstrap(tmp_path, "full", dot_binary, repeat=True)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert events.count("theme-cache") == 1
@@ -456,11 +456,10 @@ def test_full_can_be_rerun_without_rebuilding_unchanged_theme(tmp_path: Path) ->
     assert agy == {"editorMode": "vim", "trustedWorkspaces": [str(home / "source")]}
 
 
-def test_supagents_hook_recovers_after_bare_apply_upgrade_and_deleted_output(tmp_path: Path) -> None:
-    from fmind_dot.sync_hooks import sync_workstation_hooks
-
+def test_supagents_hook_recovers_after_bare_apply_upgrade_and_deleted_output(tmp_path: Path, dot_binary: Path) -> None:
     home = tmp_path / "home with $dollar"
     source = home / "source"
+    (source / "configs").mkdir(parents=True)
     (source / "dot_agents/supagents").mkdir(parents=True)
     (source / "dot_agents/supagents/fmind-review-code.md").write_text("---\nname: fmind-review-code\n---\n")
     log = tmp_path / "events"
@@ -470,18 +469,21 @@ def test_supagents_hook_recovers_after_bare_apply_upgrade_and_deleted_output(tmp
 
     def _sync(version: str = "supagents 2.0.0") -> list[str]:
         log.write_text("")
-        sync_workstation_hooks(
-            source,
-            home=home,
-            os_name="linux",
-            write=True,
+        res = subprocess.run(
+            [str(dot_binary), "sync", "--source", str(source), "--quiet"],
             env={
                 "HOME": str(home),
+                "CHEZMOI_SOURCE_DIR": str(source),
                 "PATH": "/usr/bin:/bin",
                 "TASK_LOG": str(log),
                 "SUPAGENTS_VERSION": version,
             },
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
         )
+        assert res.returncode == 0, res.stdout + res.stderr
         return log.read_text().splitlines()
 
     # Bare sync before supagents exists succeeds without poisoning state.

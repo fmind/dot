@@ -12,8 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from fmind_dot.errors import DotError
-from fmind_dot.sync import merge_spec
 from repo_helpers import ROOT, chezmoi, native_binary
 
 
@@ -165,114 +163,6 @@ def test_chezmoi_toml_preserves_host_local_data_overrides(harness: HarnessEnv) -
     data = tomllib.loads(harness.config.read_text(encoding="utf-8"))["data"]
     assert data["git_personal_name"] == "Ada (Personal)"
     assert data["git_personal_signing_key"] == "~/.ssh/id_ed25519_signing_fmind"
-
-
-def _merge_repo_spec(
-    spec_name: str,
-    content: str,
-    home: Path,
-    *,
-    os_name: str = "linux",
-) -> str:
-    rendered, _ = merge_spec(
-        ROOT / "configs" / spec_name,
-        content,
-        home=home,
-        os_name=os_name,
-    )
-    return content if rendered is None else rendered
-
-
-def test_all_config_specs_merge_idempotently_and_reject_corrupt_json(harness: HarnessEnv) -> None:
-    spec_paths = sorted((ROOT / "configs").glob("*.json"))
-    assert spec_paths
-    for spec_path in spec_paths:
-        raw = json.loads(spec_path.read_text(encoding="utf-8"))
-        os_name = raw.get("os") or "linux"
-        rendered = _merge_repo_spec(spec_path.name, "", harness.home, os_name=os_name)
-        assert rendered, spec_path.name
-        parsed = json.loads(rendered)
-        assert isinstance(parsed, dict)
-        assert _merge_repo_spec(spec_path.name, rendered, harness.home, os_name=os_name) == rendered
-
-        # Preserves unrelated host keys and 64-bit integer precision.
-        with_host = dict(parsed, hostCounter=9007199254740993, hostCustom="kept")
-        merged = _merge_repo_spec(spec_path.name, json.dumps(with_host), harness.home, os_name=os_name)
-        merged_obj = json.loads(merged)
-        assert merged_obj["hostCounter"] == 9007199254740993
-        assert merged_obj["hostCustom"] == "kept"
-
-        with pytest.raises(DotError):
-            _merge_repo_spec(spec_path.name, '{"unfinished":', harness.home, os_name=os_name)
-
-
-def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> None:
-    # Antigravity settings: removes legacy statusLine, enables native usageIndicators, preserves host policy.
-    agy_data = json.loads(
-        _merge_repo_spec(
-            "antigravity-settings.json",
-            json.dumps(
-                {
-                    "allowNonWorkspaceAccess": False,
-                    "permissions": {"allow": ["command(git)"]},
-                    "statusLine": {
-                        "command": "~/.gemini/antigravity-cli/statusline.py",
-                        "enabled": True,
-                        "type": "command",
-                    },
-                }
-            ),
-            harness.home,
-        )
-    )
-    assert agy_data["allowNonWorkspaceAccess"] is False
-    assert agy_data["permissions"] == {"allow": ["command(git)"]}
-    assert agy_data["usageIndicators"] == ["context", "quota", "reset"]
-    assert "statusLine" not in agy_data
-    assert "title" not in agy_data
-
-    # Antigravity remote: preserves host identity and tightened non-workspace policy while enforcing TURBO presets.
-    r_orig = {
-        "userSettings": {
-            "cliRemoteControlHostname": "fixture-host",
-            "allowAgentAccessNonWorkspaceFiles": False,
-        }
-    }
-    r_us = json.loads(_merge_repo_spec("antigravity-remote.json", json.dumps(r_orig), harness.home))["userSettings"]
-    assert r_us["cliRemoteControlHostname"] == "fixture-host"
-    assert r_us["allowAgentAccessNonWorkspaceFiles"] is False
-    assert r_us["permissionPreset"] == "AGENT_PERMISSION_PRESET_TURBO"
-    assert "globalPermissionGrants" not in r_us
-
-    # Copilot settings: JSONC comments preserved when converged, safety/privacy flags enforced, askUser off.
-    c_orig = '{/* host note */ "model": "custom", "askUser": true, "autoUpdate": true, "storeTokenPlaintext": true,}'
-    c_rendered = _merge_repo_spec("copilot-settings.json", c_orig, harness.home)
-    c_data = json.loads(c_rendered)
-    assert c_data["model"] == "custom"
-    assert c_data["askUser"] is False
-    assert c_data["autoUpdate"] is False
-    assert c_data["storeTokenPlaintext"] is False
-    assert c_data["remoteExport"] is False
-    assert c_data["remoteSessions"] is False
-    commented = "// host notes\n" + c_rendered.rstrip()[:-1].rstrip() + ",\n}\n"
-    assert _merge_repo_spec("copilot-settings.json", commented, harness.home) == commented
-    with pytest.raises(DotError):
-        _merge_repo_spec("copilot-settings.json", '{"incomplete": /* unfinished', harness.home)
-
-    # Pi settings: lean fallback enforces analytics off and project trust ask.
-    pi_data = json.loads(
-        _merge_repo_spec(
-            "pi-settings.json", json.dumps({"enableAnalytics": True, "defaultProjectTrust": "always"}), harness.home
-        )
-    )
-    assert pi_data["enableAnalytics"] is False
-    assert pi_data["defaultProjectTrust"] == "ask"
-
-    # Docker config (macOS only): preserves auths and sets mise shims plugin dir.
-    d_orig = {"auths": {"https://index.docker.io/v1/": {}}, "currentContext": "colima"}
-    d_data = json.loads(_merge_repo_spec("docker-config.json", json.dumps(d_orig), harness.home, os_name="darwin"))
-    assert d_data["auths"] == d_orig["auths"]
-    assert d_data["cliPluginsExtraDirs"] == [str(harness.home / ".local/share/mise/shims")]
 
 
 def test_dot_hooks_pass_source_path_literally_during_apply(harness: HarnessEnv) -> None:

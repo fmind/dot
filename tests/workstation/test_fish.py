@@ -710,7 +710,7 @@ def test_shell_secret_exports_are_retired() -> None:
         assert not export.search(script.read_text(encoding="utf-8")), script
 
 
-def test_ws_and_gwt_fish_functions_dispatch_zellij_cleanly(tmp_path: Path) -> None:
+def test_ws_and_gwt_fish_functions_dispatch_zellij_cleanly(tmp_path: Path, dot_binary: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "calls.log"
@@ -728,7 +728,7 @@ def test_ws_and_gwt_fish_functions_dispatch_zellij_cleanly(tmp_path: Path) -> No
     (local_bin / "dot").write_text(
         "#!/bin/sh\n"
         'if [ "$1" = "trust" ] && [ "$2" = "--check" ]; then\n'
-        '  exec "$TEST_DOT_PYTHON" -m fmind_dot "$@"\n'
+        '  exec "$TEST_DOT_BINARY" "$@"\n'
         "fi\n"
         'printf "dot:%s\\n" "$*" >> "$TEST_CALLS"\n',
         encoding="utf-8",
@@ -762,7 +762,7 @@ def test_ws_and_gwt_fish_functions_dispatch_zellij_cleanly(tmp_path: Path) -> No
         ZELLIJ="0",
         TEST_CALLS=str(calls),
         TEST_REPO=str(repo),
-        TEST_DOT_PYTHON=sys.executable,
+        TEST_DOT_BINARY=str(dot_binary),
     )
 
     # ws picks the top active Zellij session and switches to it; also switches to a zoxide directory when selected.

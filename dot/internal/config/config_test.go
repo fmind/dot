@@ -1,0 +1,86 @@
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"unicode"
+
+	"github.com/fmind/dot/dot/internal/config"
+)
+
+func TestLoadDefaultsAndStrictValidation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	res, err := config.Load("")
+	if err != nil {
+		t.Fatalf("Load default: %v", err)
+	}
+	if res.Exists || res.Config.SchemaVersion != 3 || len(res.Config.Auth.Login) != 3 {
+		t.Fatalf("unexpected default load result: %+v", res)
+	}
+
+	explicitMissing := filepath.Join(home, "missing.yaml")
+	if _, err := config.Load(explicitMissing); err == nil {
+		t.Fatal("expected error on missing explicit config")
+	}
+
+	cases := []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{"bad schema", "schema_version: 2\n", "schema_version: must be 3"},
+		{"unknown key", "extra_field: 1\n", "extra_field: unknown setting"},
+		{"duplicate key", "pull:\n  directories: [~/a]\n  directories: [~/b]\n", "duplicate YAML key"},
+		{"multi doc", "schema_version: 3\n---\nschema_version: 3\n", "exactly one YAML document"},
+		{"relative workspace", "pull:\n  directories: [rel/dir]\n", "pull.directories.0"},
+		{"empty login", "auth:\n  login: []\n", "at least one provider"},
+		{"forbidden scope", "auth:\n  workspace:\n    extra_scopes: [https://mail.google.com/]\n", "forbidden"},
+		{"cloud-platform", "auth:\n  workspace:\n    extra_scopes: [cloud-platform]\n", "forbidden"},
+		{"non-string token", "privacy:\n  allowed_tokens: [123]\n", "must be a string"},
+		{"bad yaml", "pull: [\n", "invalid YAML"},
+		{"secret not echoed", "trust:\n  github_owners: [bad$secretvalue!]\n", "does not match required format"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(home, strings.ReplaceAll(tc.name, " ", "_")+".yaml")
+			if err := os.WriteFile(p, []byte(tc.yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := config.Load(p)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want substring %q", err, tc.want)
+			}
+			if tc.name == "secret not echoed" && strings.Contains(err.Error(), "bad$secretvalue") {
+				t.Fatalf("error leaked invalid value: %v", err)
+			}
+		})
+	}
+}
+
+func FuzzExpandGoogleScope(f *testing.F) {
+	f.Add("analytics.readonly")
+	f.Add("https://mail.google.com/")
+	f.Add("email")
+	f.Add("javascript:alert(1)")
+	f.Fuzz(func(t *testing.T, scope string) {
+		once := config.ExpandGoogleScope(scope)
+		twice := config.ExpandGoogleScope(once)
+		if twice != once {
+			t.Fatalf("not idempotent: %q -> %q -> %q", scope, once, twice)
+		}
+		if config.IsValidGoogleScope(once) {
+			for _, r := range once {
+				if unicode.IsSpace(r) || !unicode.IsPrint(r) {
+					t.Fatalf("valid scope contains bad rune %U: %q", r, once)
+				}
+			}
+			if strings.Contains(once, "://") && !strings.HasPrefix(once, "http://") && !strings.HasPrefix(once, "https://") {
+				t.Fatalf("valid scope has bad scheme: %q", once)
+			}
+		}
+	})
+}

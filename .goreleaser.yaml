@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+version: 2
+
+project_name: dot
+
+builds:
+  - id: dot
+    dir: dot
+    main: ./cmd/dot
+    binary: dot
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version={{ .Version }} -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:{{ .Version }}:;
+  - id: with-secret
+    dir: dot
+    main: ./cmd/with-secret
+    binary: with-secret
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version={{ .Version }} -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:{{ .Version }}:;
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  disable: true

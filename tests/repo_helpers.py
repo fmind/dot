@@ -222,3 +222,25 @@ def native_chezmoi() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("PATH", str(executable.parent) + os.pathsep + os.environ["PATH"])
         yield
+
+
+@pytest.fixture(scope="session")
+def dot_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Compile dot/cmd/dot once per pytest session using the real workstation HOME."""
+    go = native_binary("go")
+    if go is None:
+        pytest.fail("`go` toolchain not found; run mise install")
+    out = tmp_path_factory.mktemp("dot-bin") / "dot"
+    env = dict(os.environ)
+    if _REAL_HOME:
+        env["HOME"] = _REAL_HOME
+    env["GOTOOLCHAIN"] = "local"
+    subprocess.run(
+        [str(go), "-C", str(ROOT / "dot"), "build", "-o", str(out), "./cmd/dot"],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    return out
