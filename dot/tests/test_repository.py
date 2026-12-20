@@ -156,6 +156,7 @@ def test_run_pull_skips_post_fetch_dirty_and_no_upstream(tmp_path: Path) -> None
     assert run_pull(make_state(ScriptedRunner({"git"}), Config(pull=PullConfig(directories=[])))) == []
 
 
+@pytest.mark.allow_hosts(["127.0.0.1", "::1"])
 def test_fetch_disables_askpass_prompts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     probe = tmp_path / "askpass.called"
     askpass = tmp_path / "askpass.sh"

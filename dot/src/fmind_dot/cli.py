@@ -8,14 +8,39 @@ import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from fmind_dot.command import COMPLETE_VARIABLE, Handler, Parser, add_json, add_no_color, add_quiet, candidates
-from fmind_dot.errors import DotError, UsageError, flush_stdout_on_error, suppress_broken_pipe_stdout
-from fmind_dot.process import sigterm_as_keyboard_interrupt
+from fmind_dot.errors import (
+    DotError,
+    UsageError,
+    flush_stdout_on_error,
+    sigterm_as_keyboard_interrupt,
+    suppress_broken_pipe_stdout,
+)
 lazy import fmind_dot.reporting as reporting_module
 lazy import fmind_dot.state as state_module
 lazy from fmind_dot import __version__
+
+
+class _LazyVersionAction(argparse.Action):
+    """Defer package metadata lookup until `-V`/`--version` is explicitly invoked."""
+
+    def __init__(self, option_strings: Sequence[str], dest: str, **kwargs: Any) -> None:
+        super().__init__(option_strings, dest, nargs=0, **kwargs)
+
+    @override
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[Any] | None,
+        option_string: str | None = None,
+    ) -> None:
+        del namespace, values, option_string
+        sys.stdout.write(f"dot version {__version__}\n")
+        parser.exit(0)
+
 
 if TYPE_CHECKING:
     from fmind_dot.state import State
@@ -194,9 +219,15 @@ def _register_trust(commands: Parser) -> None:
         "Pre-accept folder trust in agy, copilot, and pi and add trusted repositories to agy Remote Control projects",
         _lazy("trust", "_trust"),
         epilog=(
-            "Mutating (updates local Antigravity, Copilot, and Pi trust settings). The target 'all' covers trust.github_owners repositories under pull.directories.\n\n"
-            "Examples: dot trust . · dot trust all"
+            "Read-only with --check; otherwise mutating (updates local Antigravity, Copilot, and Pi trust settings). "
+            "The target 'all' covers trust.github_owners repositories under pull.directories.\n\n"
+            "Examples: dot trust . · dot trust --check . · dot trust all"
         ),
+    )
+    t.add_argument(
+        "--check",
+        action="store_true",
+        help="Exit 1 unless every target is already trusted across all installed harnesses; never writes",
     )
     t.add_argument(
         "targets",
@@ -216,9 +247,7 @@ def build_parser() -> Parser:
         default=os.environ.get("DOT_CONFIG_PATH") or None,
         help="Path to the configuration file [env: DOT_CONFIG_PATH]",
     )
-    root.add_argument(
-        "-V", "--version", action="version", version=f"dot version {__version__}", help="Print the version and exit"
-    )
+    root.add_argument("-V", "--version", action=_LazyVersionAction, help="Print the version and exit")
     add_no_color(root)
     root.set_defaults(handler=root.show_help, needs_config=False, parser=root)
     _register_context(root)

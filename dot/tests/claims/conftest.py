@@ -10,26 +10,15 @@ from pathlib import Path
 
 import pytest
 
+from repo_helpers import ISOLATED_ENV_VARS
+
 type RunCli = Callable[..., subprocess.CompletedProcess[str]]
 type InitGitRepo = Callable[..., Path]
+type RunGit = Callable[..., subprocess.CompletedProcess[str]]
 
 _BIN_DIR = Path(sys.executable).parent
 _DOT_BIN = _BIN_DIR / "dot"
 _WITH_SECRET_BIN = _BIN_DIR / "with-secret"
-_STRIPPED_ENV_KEYS = frozenset(
-    {
-        "CHEZMOI_SOURCE_DIR",
-        "CLICOLOR_FORCE",
-        "DOT_CONFIG_PATH",
-        "FORCE_COLOR",
-        "PYTHON_COLORS",
-        "XDG_CACHE_HOME",
-        "XDG_CONFIG_HOME",
-        "XDG_RUNTIME_DIR",
-        "XDG_STATE_HOME",
-        "_DOT_COMPLETE",
-    }
-)
 
 
 # Shadow parent `dot/tests/conftest.py` autouse fixtures that request `monkeypatch`,
@@ -66,7 +55,7 @@ def isolated_dot_config() -> None:
 
 def _isolated_env(home: Path, extra: Mapping[str, str | None] | None = None) -> dict[str, str]:
     env = {
-        key: value for key, value in os.environ.items() if not key.startswith("GIT_") and key not in _STRIPPED_ENV_KEYS
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_") and key not in ISOLATED_ENV_VARS
     }
     env.update(
         {
@@ -142,6 +131,24 @@ def run_with_secret(clean_home: Path) -> RunCli:
             text=True,
             check=False,
             timeout=30,
+        )
+
+    return _run
+
+
+@pytest.fixture
+def run_git(clean_home: Path) -> RunGit:
+    """Run git in an isolated environment stripped of caller GIT_* and host variables."""
+
+    def _run(*args: str, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            env=_isolated_env(clean_home),
+            capture_output=True,
+            text=True,
+            check=check,
+            timeout=15,
         )
 
     return _run

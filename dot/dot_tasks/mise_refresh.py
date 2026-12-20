@@ -30,8 +30,22 @@ def _orphan_graph_dirs(configuration: Path, referenced: set[Path]) -> list[str]:
     ]
 
 
+_ALLOWED_AMBIENT_MISE_VARS = frozenset(
+    {
+        "MISE_CACHE_DIR",
+        "MISE_DATA_DIR",
+        "MISE_DEBUG",
+        "MISE_GITHUB_TOKEN",
+        "MISE_JOBS",
+        "MISE_LOG_LEVEL",
+        "MISE_VERBOSE",
+    }
+)
+
+
 def _mise_env(cfg: Path, ws: Path) -> dict[str, str]:
-    return dict(os.environ) | {
+    base = {k: v for k, v in os.environ.items() if not k.startswith("MISE_") or k in _ALLOWED_AMBIENT_MISE_VARS}
+    return base | {
         "MISE_CONFIG_DIR": str(cfg),
         "MISE_GLOBAL_CONFIG_FILE": str(cfg / "config.toml"),
         "MISE_STATE_DIR": str(ws / "state-mise"),

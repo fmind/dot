@@ -6,15 +6,13 @@ Black-box verification of `dot privacy` working-tree, staged-index, commit-histo
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pytest_claims import claim, record, step
 
 if TYPE_CHECKING:
-    from tests.claims.conftest import InitGitRepo, RunCli
+    from tests.claims.conftest import InitGitRepo, RunCli, RunGit
 
 
 @claim(id="PRIV-SCAN", tags=("privacy", "security", "cli"))
@@ -22,8 +20,9 @@ def test_privacy_passes_clean_repo_and_flags_unapproved_leaks(
     run_dot: RunCli,
     clean_home: Path,
     init_git_repo: InitGitRepo,
+    run_git: RunGit,
 ) -> None:
-    """`dot privacy` passes clean repositories and flags unapproved emails, local workstation tokens, and staged Git leaks."""
+    """`dot privacy` passes clean repositories and flags unapproved emails, local workstation tokens, staged blobs, and commit-history leaks."""
     dot_cfg = clean_home / ".config/dot.yaml"
     dot_cfg.parent.mkdir(parents=True, exist_ok=True)
     private_token = "acmecorp-workspace"
@@ -63,13 +62,7 @@ def test_privacy_passes_clean_repo_and_flags_unapproved_leaks(
     with step("Verify --staged catches leaks in staged blobs while ignoring unstaged working-tree edits"):
         (repo / "notes.txt").unlink()
         (repo / "staged.txt").write_text(f"Leaked: {private_token}\n", encoding="utf-8")
-        git_env = {
-            **os.environ,
-            "GIT_CONFIG_GLOBAL": os.devnull,
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "HOME": str(clean_home),
-        }
-        subprocess.run(["git", "add", "staged.txt"], cwd=repo, env=git_env, check=True, timeout=15)
+        run_git("add", "staged.txt", cwd=repo)
         (repo / "staged.txt").write_text("Clean working tree version\n", encoding="utf-8")
 
         staged_res = run_dot("privacy", "--staged", "--json", str(repo))
@@ -78,7 +71,16 @@ def test_privacy_passes_clean_repo_and_flags_unapproved_leaks(
         assert staged_data["passed"] is False
         assert any("staged.txt" in item for item in staged_data["targets"][0]["findings"])
 
-    record("Verified clean pass, working-tree findings, and staged blob findings", schema="dot.privacy/v1")
+    with step("Verify commit-history scan catches a leaked workstation token in a commit message"):
+        run_git("reset", "-q", "HEAD", "--", "staged.txt", cwd=repo)
+        run_git("commit", "-q", "--allow-empty", "-m", f"note {private_token}", cwd=repo)
+        hist_res = run_dot("privacy", "--json", str(repo))
+        assert hist_res.returncode == 1
+        hist_data = json.loads(hist_res.stdout)
+        assert hist_data["passed"] is False
+        assert any(item.startswith("git commit ") for item in hist_data["targets"][0]["findings"])
+
+    record("Verified clean pass, working-tree, staged blob, and commit-history findings", schema="dot.privacy/v1")
 
 
 @claim(id="PRIV-FAILCLOSED", tags=("privacy", "security", "cli"))

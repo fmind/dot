@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 
 from fmind_dot.config import expand_google_scope, is_valid_google_scope
@@ -15,10 +15,7 @@ from fmind_dot.privacy_tokens import scan_text
 from fmind_dot.process import diagnostic_line
 from fmind_dot.sync import parse_json_object
 
-_SETTINGS = settings(max_examples=50, database=None, deadline=None, derandomize=True)
 
-
-@_SETTINGS
 @given(
     payload=st.dictionaries(
         keys=st.text(alphabet=st.characters(min_codepoint=32, max_codepoint=126), min_size=1, max_size=20),
@@ -42,7 +39,6 @@ def test_jsonc_parser_preserves_strings_and_strips_comments(
     assert parse_json_object(text, Path("spec.jsonc"), fmt="jsonc") == payload
 
 
-@_SETTINGS
 @given(
     scope=st.one_of(
         st.text(alphabet=st.characters(min_codepoint=33, max_codepoint=126), min_size=1, max_size=60),
@@ -80,7 +76,6 @@ def test_google_scope_expansion_is_idempotent_and_validation_rejects_bad_schemes
             assert once.rstrip("/").lower() != "https://www.googleapis.com/auth"
 
 
-@_SETTINGS
 @given(
     prefix=st.text(
         alphabet=st.characters(min_codepoint=0, max_codepoint=127, blacklist_characters="\r\n"), max_size=20
@@ -103,7 +98,6 @@ def test_diagnostic_line_bounds_length_and_redacts_secrets(prefix: str, token: s
     assert token not in result
 
 
-@_SETTINGS
 @given(
     user=st.from_regex(r"[a-z0-9]{2,10}", fullmatch=True),
     secret=st.from_regex(r"[A-Za-z0-9_-]{8,24}", fullmatch=True),
@@ -114,7 +108,6 @@ def test_diagnostic_line_redacts_url_credentials(user: str, secret: str, host: s
     assert result == f"fatal: https://<redacted>@{host}/repo.git"
 
 
-@_SETTINGS
 @given(
     local=st.from_regex(r"[a-z][a-z0-9]{1,8}", fullmatch=True),
     domain=st.from_regex(r"[a-z]{3,10}\.(?:corp|acme|internal)", fullmatch=True),

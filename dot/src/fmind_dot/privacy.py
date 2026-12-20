@@ -224,6 +224,24 @@ def _scan_one_staged_blob(
     if size == 0:
         return []
     if size > _MAX_TEXT_BLOB_BYTES:
+        # Probe only the leading bytes via Runner so oversized binary blobs match working-tree scans.
+        expected_head = min(size, 8192)
+        try:
+            head, returncode, err_text = runner.read_prefix(
+                ["git", "cat-file", "blob", sha],
+                limit=expected_head,
+                cwd=root,
+                env={"LC_ALL": "C"},
+                timeout=_GIT_TIMEOUT_SECONDS,
+            )
+        except (DotError, OSError) as error:
+            return [_git_error("cat-file blob", error.__class__.__name__)]
+        if len(head) < expected_head:
+            if returncode != 0:
+                return [_git_error("cat-file blob", diagnostic_line(err_text) or f"exit {returncode}")]
+            return [f"{rel}: unreadable staged blob (truncated)" for rel in rels]
+        if b"\x00" in head:
+            return []
         return [f"{rel}: staged text blob exceeds size limit" for rel in rels]
     try:
         blob = _run_git(runner, root, "cat-file", "blob", sha)

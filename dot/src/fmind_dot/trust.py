@@ -11,12 +11,13 @@ from typing import Any
 from urllib.parse import unquote, urlparse, urlsplit
 
 from fmind_dot.config import expand_path
-from fmind_dot.errors import DotError, NotGitWorkTreeError
+from fmind_dot.errors import DotError, NotGitWorkTreeError, UsageError
 from fmind_dot.private_files import lstat_regular, reject_symlink_path, write_atomic_file
 from fmind_dot.process import run_parallel
 from fmind_dot.reporting import style, use_color
 from fmind_dot.repository import find_git_repositories
 from fmind_dot.state import State
+from fmind_dot.sync import parse_json_object
 
 _COPILOT_COMMENT = re.compile(r"^\s*//")
 _GITHUB_REPO_PATH = re.compile(r"^(?P<owner>[A-Za-z0-9-]+)/[^/]+/?$")
@@ -76,9 +77,14 @@ def _update_trusted_list(
     header = ""
     if allow_comments:
         lines = raw.splitlines(keepends=True)
-        header = "".join(line if line.endswith("\n") else f"{line}\n" for line in lines if _COPILOT_COMMENT.match(line))
-        raw = "".join(line for line in lines if not _COPILOT_COMMENT.match(line))
-    data = _load_json(path, raw)
+        header_lines: list[str] = []
+        for line in lines:
+            if _COPILOT_COMMENT.match(line):
+                header_lines.append(line if line.endswith("\n") else f"{line}\n")
+            elif line.strip():
+                break
+        header = "".join(header_lines)
+    data = parse_json_object(raw, path, fmt="jsonc" if allow_comments else "json")
     if not isinstance(trusted := data.setdefault(key, []), list):
         raise DotError(f"{path}: {key} must be a JSON array")
     changed = [f for f in folders if f not in trusted]
@@ -263,8 +269,100 @@ def _target_folders(state: State, target: str, forbidden: set[Path]) -> tuple[li
     return sorted(trusted), skipped
 
 
-def run_trust(state: State, targets: Sequence[str] = (".",)) -> None:
-    """Register trusted folders and Antigravity projects across installed agent harnesses."""
+def _resolved_abs_set(items: object) -> set[Path]:
+    if not isinstance(items, list):
+        return set()
+    resolved: set[Path] = set()
+    for item in items:
+        if isinstance(item, str) and Path(item).is_absolute():
+            try:
+                resolved.add(Path(item).resolve())
+            except OSError:
+                continue
+    return resolved
+
+
+def _check_trusted_list(path: Path, key: str, folders: list[Path], *, allow_comments: bool = False) -> set[Path]:
+    raw = _read_text(path)
+    if not raw.strip():
+        return set()
+    data = parse_json_object(raw, path, fmt="jsonc" if allow_comments else "json")
+    raw_items = data.get(key)
+    if raw_items is None:
+        return set()
+    if not isinstance(raw_items, list):
+        raise DotError(f"{path}: {key} must be a JSON array")
+    trusted = _resolved_abs_set(raw_items)
+    return {folder for folder in folders if folder in trusted}
+
+
+def _check_pi_trust(path: Path, folders: list[Path]) -> set[Path]:
+    raw = _read_text(path)
+    if not raw.strip():
+        return set()
+    data = _load_json(path, raw)
+    if not all(isinstance(v, bool) for v in data.values()):
+        raise DotError(f"{path}: trust entries must map paths to booleans")
+    trusted: set[Path] = set()
+    for key, value in data.items():
+        if value is True and isinstance(key, str) and Path(key).is_absolute():
+            try:
+                trusted.add(Path(key).resolve())
+            except OSError:
+                continue
+    return {folder for folder in folders if folder in trusted}
+
+
+def _read_trusted_by_harness(
+    folders: list[Path], *, home: Path, has_agy: bool, has_copilot: bool, has_pi: bool
+) -> dict[str, set[Path]]:
+    by_harness: dict[str, set[Path]] = {}
+    if has_agy:
+        by_harness["agy"] = _check_trusted_list(home / _AGY_SETTINGS_REL, "trustedWorkspaces", folders)
+    if has_copilot:
+        by_harness["copilot"] = _check_trusted_list(
+            home / _COPILOT_CONFIG_REL, "trustedFolders", folders, allow_comments=True
+        )
+    if has_pi:
+        by_harness["pi"] = _check_pi_trust(home / _PI_TRUST_REL, folders)
+    return by_harness
+
+
+def _report_trust_check(
+    state: State,
+    folders: list[Path],
+    *,
+    home: Path,
+    has_agy: bool,
+    has_copilot: bool,
+    has_pi: bool,
+    color: bool,
+) -> None:
+    trusted_map = _read_trusted_by_harness(folders, home=home, has_agy=has_agy, has_copilot=has_copilot, has_pi=has_pi)
+    all_ok = True
+    lines = []
+    for folder in folders:
+        missing = [name for name, trusted in trusted_map.items() if folder not in trusted]
+        if missing:
+            all_ok = False
+            lines.append(
+                f"{style('-', 'warn', enabled=color)} {style(str(folder), 'bold', enabled=color)}: "
+                f"not trusted in {', '.join(missing)}\n"
+            )
+        else:
+            lines.append(
+                f"{style('✓', 'pass', enabled=color)} {style(str(folder), 'bold', enabled=color)}: "
+                f"trusted in {', '.join(trusted_map)}\n"
+            )
+    state.stdout.writelines(lines)
+    if not all_ok:
+        raise SystemExit(1)
+
+
+def run_trust(state: State, targets: Sequence[str] = (".",), *, check_only: bool = False) -> None:
+    """Register or verify folder trust and Antigravity projects across installed agent harnesses."""
+    if check_only and "all" in targets:
+        raise UsageError("cannot combine --check with 'all'")
     home = Path.home().resolve()
     forbidden = {home, *home.parents}
     selected: set[Path] = set()
@@ -283,6 +381,13 @@ def run_trust(state: State, targets: Sequence[str] = (".",)) -> None:
     has_pi = pi_installed(home)
     if not has_agy and not has_copilot and not has_pi:
         state.stdout.write(style("○ No agent harness state found; nothing to trust yet.", "dim", enabled=color) + "\n")
+        if check_only:
+            raise SystemExit(1)
+        return
+    if check_only:
+        _report_trust_check(
+            state, folders, home=home, has_agy=has_agy, has_copilot=has_copilot, has_pi=has_pi, color=color
+        )
         return
     by_harness = _trust_by_harness(folders, home=home)
     projects = register_agy_projects(folders, state.config.trust.agy_projects, home=home) if has_agy else []
@@ -312,4 +417,4 @@ def run_trust(state: State, targets: Sequence[str] = (".",)) -> None:
 
 
 def _trust(state: State, args: argparse.Namespace) -> None:
-    run_trust(state, args.targets or ["."])
+    run_trust(state, args.targets or ["."], check_only=bool(args.check))

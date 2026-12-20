@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-import yaml
+lazy import yaml
 
 from fmind_dot.errors import DotError, UsageError
 from fmind_dot.private_files import lstat_regular, reject_symlink_path, repair_regular_file, write_atomic_file
@@ -57,9 +57,9 @@ def _strip_jsonc(text: str, path: Path) -> str:
 
 def parse_json_object(text: str, path: Path, *, fmt: str = "json") -> dict[str, Any]:
     """Parse a JSON or JSONC string and require a top-level object."""
-    if not text.strip():
-        return {}
     payload = _strip_jsonc(text, path) if fmt == "jsonc" else text
+    if not payload.strip():
+        return {}
     try:
         value = json.loads(payload)
     except (ValueError, RecursionError) as error:
@@ -217,14 +217,7 @@ def _sync_one_spec(
 
     reject_symlink_path(target.parent, resolved_home, "config directory")
     info = lstat_regular(target, label="config file")
-    existing = ""
-    if info is not None:
-        try:
-            existing = target.read_text(encoding="utf-8")
-        except UnicodeDecodeError as error:
-            raise DotError(f"{target} is not valid UTF-8") from error
-        except OSError as error:
-            raise DotError(f"failed to read config file {target}: {error}") from error
+    existing = _read_regular_utf8(target, "config file") if info is not None else ""
 
     rendered, status = _merge_loaded_spec(spec_path, spec, existing, home=resolved_home, os_name=active_os)
 

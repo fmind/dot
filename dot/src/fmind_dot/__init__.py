@@ -1,6 +1,6 @@
 """Python implementation of the dot CLI."""
 
-from importlib.metadata import version
+lazy from importlib.metadata import version
 
 __all__ = ["__version__"]
 

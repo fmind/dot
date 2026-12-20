@@ -140,7 +140,12 @@ def test_load_config_overlay_and_strict_validation(tmp_path: Path) -> None:
         ("- item\n", ValueError, "YAML mapping"),
         ("pull: [\n", ValueError, r"failed to parse config file at .*line "),
         (b"\xff", ValueError, r"failed to read config file at "),
-        ("a: " + "[" * 1000 + "]" * 1000, ValueError, r"failed to parse config file at "),
+        pytest.param(
+            "a: " + "[" * 1000 + "]" * 1000,
+            ValueError,
+            r"failed to parse config file at ",
+            id="deep-nesting",
+        ),
     ],
 )
 def test_load_config_rejects_invalid_inputs_safely(

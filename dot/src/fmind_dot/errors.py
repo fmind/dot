@@ -2,7 +2,10 @@
 
 import contextlib
 import os
+import signal
 import sys
+import threading
+from collections.abc import Generator
 from typing import Never
 
 
@@ -39,3 +42,20 @@ def flush_stdout_on_error() -> None:
         sys.stdout.flush()
     except BrokenPipeError:
         suppress_broken_pipe_stdout()
+
+
+def _interrupt_on_sigterm(_signum: int, _frame: object) -> None:
+    raise KeyboardInterrupt
+
+
+@contextlib.contextmanager
+def sigterm_as_keyboard_interrupt() -> Generator[None]:
+    """Translate SIGTERM into KeyboardInterrupt on the main thread so cleanup runs cleanly."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGTERM, _interrupt_on_sigterm)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)

@@ -23,9 +23,9 @@ _COMPLETION_TIMEOUT_SECONDS = 60.0
 _PROBE_CONCURRENCY = 8
 COMPLETIONS_PATH = "~/.config/fish/completions"
 
-# Fish 4.9.3 ships built-in lazy completions for chezmoi, delta, eza, gh, mise, ruff, starship, typst, uv, uvx, zellij;
-# zoxide init fish registers its own completions.
-_PLAIN_COMPLETIONS = ("betterleaks", "copilot", "databricks", "dot", "genie", "lazygit", "trivy", "vhs")
+# Fish 4.9.3 ships built-in lazy completions for chezmoi, delta, gh, lazygit, mise, ruff, starship, typst, uv, uvx, zellij;
+# eza ships no Fish built-in or CLI generator; zoxide init fish registers its own completions.
+_PLAIN_COMPLETIONS = ("colima", "copilot", "databricks", "dot", "genie", "limactl", "trivy", "vhs", "yq")
 COMPLETION_PACKAGES: dict[str, str] = {"ya": "yazi", "yazi": "yazi"}
 _COMPLETION_ENV: dict[str, str] = {"hf": "_HF_COMPLETE=fish_source"}
 _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (
@@ -38,7 +38,6 @@ _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (
         "tree-sitter": ("tree-sitter", "complete", "--shell", "fish"),
         "ty": ("ty", "generate-shell-completion", "fish"),
         "usage": ("usage", "--completions", "fish"),
-        "yq": ("yq", "shell-completion", "fish"),
     }
 )
 COMPLETION_TOOLS: frozenset[str] = frozenset(
@@ -125,17 +124,17 @@ def _generate_completion(
             return matches[0].read_text(encoding="utf-8")
         except UnicodeDecodeError as error:
             raise DotError(f"bundled Fish completion for {tool} is not UTF-8") from error
-    cmd: Sequence[str] = (
-        ("env", _COMPLETION_ENV[tool], tool)
-        if tool in _COMPLETION_ENV
-        else _COMPLETION_COMMANDS.get(tool, (tool, "completion", "fish"))
-    )
-    if cmd[0] != tool and state.runner.which(cmd[0]) is None:
-        raise DotError(f"completion generator for {tool} is not installed: {cmd[0]}")
+    cmd_env = dict(run_env) if run_env is not None else None
+    if tool in _COMPLETION_ENV:
+        key, _, val = _COMPLETION_ENV[tool].partition("=")
+        cmd_env = ({**cmd_env} if cmd_env is not None else {}) | {key: val}
+        cmd: Sequence[str] = (tool,)
+    else:
+        cmd = _COMPLETION_COMMANDS.get(tool, (tool, "completion", "fish"))
     cwd = workdir / tool
     cwd.mkdir(exist_ok=True)
     try:
-        result = state.runner.run(cmd, cwd=cwd, env=run_env, timeout=_COMPLETION_TIMEOUT_SECONDS)
+        result = state.runner.run(cmd, cwd=cwd, env=cmd_env, timeout=_COMPLETION_TIMEOUT_SECONDS)
     except (DotError, OSError) as error:
         raise DotError(f"failed to generate completions for {tool}") from error
     if not result.stdout.strip():

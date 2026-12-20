@@ -235,3 +235,33 @@ def test_theme_pin_checkout_rewrite_and_main(
     assert head_sha in pinned_text
     assert theme_pin.main() == 0
     assert ext_file.read_text(encoding="utf-8") == pinned_text
+
+
+def test_fetch_archive_sha256_validates_revision_scheme_and_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    class _FakeResponse(io.BytesIO):
+        def __init__(self, payload: bytes, url: str) -> None:
+            super().__init__(payload)
+            self.url = url
+
+    rev = "a" * 40
+    with pytest.raises(ValueError, match="invalid theme revision"):
+        theme_pin.fetch_archive_sha256("not-a-sha")
+
+    payload = b"tarball-bytes"
+    monkeypatch.setattr(theme_pin.urllib.request, "urlopen", lambda url, **_kw: _FakeResponse(payload, url))
+    assert theme_pin.fetch_archive_sha256(rev) == hashlib.sha256(payload).hexdigest()
+
+    monkeypatch.setattr(
+        theme_pin.urllib.request,
+        "urlopen",
+        lambda _url, **_kw: _FakeResponse(payload, "http://insecure.example/archive.tar.gz"),
+    )
+    with pytest.raises(ValueError, match="unexpected archive redirect scheme"):
+        theme_pin.fetch_archive_sha256(rev)
+
+    monkeypatch.setattr(theme_pin, "_MAX_ARCHIVE_BYTES", 8)
+    monkeypatch.setattr(theme_pin.urllib.request, "urlopen", lambda url, **_kw: _FakeResponse(b"0123456789", url))
+    with pytest.raises(ValueError, match="exceeds 8 bytes"):
+        theme_pin.fetch_archive_sha256(rev)

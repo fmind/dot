@@ -1,5 +1,6 @@
 """Expose shared test isolation fixtures for CLI package tests."""
 
+import os
 import sys
 
 sys.dont_write_bytecode = True
@@ -7,6 +8,7 @@ sys.dont_write_bytecode = True
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
+from hypothesis import settings as hypothesis_settings  # noqa: E402
 
 from fmind_dot import auth_probes as _auth_probes  # noqa: E402
 from repo_helpers import (  # noqa: E402
@@ -17,6 +19,10 @@ from repo_helpers import (  # noqa: E402
     native_chezmoi,
     plain_terminal,
 )
+
+hypothesis_settings.register_profile("ci", max_examples=50, database=None, deadline=None, derandomize=True)
+hypothesis_settings.register_profile("dev", max_examples=50, database=None, deadline=None, derandomize=False)
+hypothesis_settings.load_profile(os.getenv("HYPOTHESIS_PROFILE", "ci" if os.getenv("CI") else "dev"))
 
 
 @pytest.fixture(autouse=True)

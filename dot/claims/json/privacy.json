@@ -51,7 +51,7 @@
           "reason": null,
           "records": [
             {
-              "text": "Verified clean pass, working-tree findings, and staged blob findings"
+              "text": "Verified clean pass, working-tree, staged blob, and commit-history findings"
             },
             {
               "key": "schema",
@@ -71,6 +71,10 @@
             {
               "status": "passed",
               "title": "Verify --staged catches leaks in staged blobs while ignoring unstaged working-tree edits"
+            },
+            {
+              "status": "passed",
+              "title": "Verify commit-history scan catches a leaked workstation token in a commit message"
             }
           ]
         }
@@ -90,7 +94,7 @@
         "privacy",
         "security"
       ],
-      "title": "`dot privacy` passes clean repositories and flags unapproved emails, local workstation tokens, and staged Git leaks"
+      "title": "`dot privacy` passes clean repositories and flags unapproved emails, local workstation tokens, staged blobs, and commit-history leaks"
     }
   ],
   "counts": {

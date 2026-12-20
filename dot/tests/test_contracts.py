@@ -64,7 +64,12 @@ def test_skills_contract_accepts_valid_repo_and_flags_collisions(
     ("orig", "repl", "expected"),
     [
         ("name: fixture", "name: wrong", "must match its directory"),
-        ("name: fixture", "name: fixture\ndeep: " + "[" * 1000 + "]" * 1000, "invalid frontmatter"),
+        pytest.param(
+            "name: fixture",
+            "name: fixture\ndeep: " + "[" * 1000 + "]" * 1000,
+            "invalid frontmatter",
+            id="deep-nesting",
+        ),
         ("name: fixture", "name: fixture\nlicense: MIT", "unknown frontmatter fields: license"),
         ("name: fixture", "name: fixture\nmetadata:\n  kind: task", "unknown frontmatter fields: metadata"),
         ("name: fixture", 'name: fixture\ncompatibility: "Linux"', "unknown frontmatter fields: compatibility"),
@@ -410,3 +415,12 @@ def test_global_uv_config_does_not_poison_project_lockfiles() -> None:
     lock_options = uv_lock.get("options", {})
     assert isinstance(lock_options, dict)
     assert lock_options.get("exclude-newer-package") == project_uv.get("exclude-newer-package")
+
+
+def test_read_utf8_rejects_c1_control_characters(tmp_path: Path) -> None:
+    from dot_tasks.skill_resources import read_utf8
+
+    bad = tmp_path / "c1.md"
+    bad.write_bytes("hello\u009b31mworld".encode())
+    _text, findings = read_utf8(bad, "c1.md")
+    assert findings == ["c1.md: unsafe control character U+009B"]

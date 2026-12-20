@@ -137,7 +137,8 @@ def parse(text: str, upstream: str) -> dict[str, Any]:
             return tomllib.loads(text)
         case ".ripgreprc":
             return {"colors": [line for line in text.splitlines() if line.startswith("--colors=")]}
-    raise ValueError(f"unsupported theme format: {upstream}")
+        case _:
+            raise ValueError(f"unsupported theme format: {upstream}")
 
 
 def render(path: Path) -> str:

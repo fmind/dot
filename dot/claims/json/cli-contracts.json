@@ -13,6 +13,8 @@
               "key": "config_free_commands",
               "value": [
                 "context",
+                "doctor --headroom",
+                "privacy",
                 "sync"
               ]
             },

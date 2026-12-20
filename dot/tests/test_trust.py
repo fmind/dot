@@ -237,7 +237,7 @@ def test_trust_rejects_home_ancestors_symlinks_and_corrupt_json(
         _trust_by_harness([tmp_path], home=home)
 
     agy_settings.write_text("[]")
-    with pytest.raises(DotError, match="must contain a JSON object"):
+    with pytest.raises(DotError, match="existing configuration must be an object"):
         _trust_by_harness([tmp_path], home=home)
 
     agy_settings.write_text('{"trustedWorkspaces": {}}')
@@ -253,3 +253,47 @@ def test_trust_rejects_home_ancestors_symlinks_and_corrupt_json(
     with pytest.raises(DotError, match="trustedWorkspaces must be a JSON array"):
         run_trust(make_state(config=cfg), [str(repo)])
     assert list(reg.glob("*.json")) == []
+
+
+def test_trust_check_verifies_all_installed_harnesses_without_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fmind_dot.errors import UsageError
+
+    home = tmp_path / "home"
+    home.mkdir()
+    repo = home / "work/repo"
+    (repo / ".git").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+
+    with pytest.raises(UsageError, match="cannot combine --check with 'all'"):
+        run_trust(make_state(), ["all"], check_only=True)
+
+    # No harness state installed fails closed.
+    with pytest.raises(SystemExit) as stopped:
+        run_trust(make_state(), [str(repo)], check_only=True)
+    assert stopped.value.code == 1
+
+    # Missing pi trust.json while .pi/agent exists must fail closed (never escalate trust).
+    _harness_home(home)
+    (home / ".gemini/antigravity-cli/settings.json").write_text(json.dumps({"trustedWorkspaces": [str(repo)]}))
+    (home / ".copilot/config.json").write_text(f'// header\n{{"trustedFolders": ["{repo}"]}}\n')
+    with pytest.raises(SystemExit) as stopped:
+        run_trust(make_state(), [str(repo)], check_only=True)
+    assert stopped.value.code == 1
+    assert not (home / ".pi/agent/trust.json").exists()
+
+    # Relative path in Copilot must not satisfy check.
+    (home / ".pi/agent/trust.json").write_text(json.dumps({str(repo): True}))
+    (home / ".copilot/config.json").write_text('{"trustedFolders": ["."]}')
+    with pytest.raises(SystemExit) as stopped:
+        run_trust(make_state(), [str(repo)], check_only=True)
+    assert stopped.value.code == 1
+
+    # Trusted across all three installed harnesses passes cleanly.
+    (home / ".copilot/config.json").write_text(
+        f'/* c */\n{{\n  "trustedFolders": [\n    "{repo}", // inline\n  ],\n}}\n'
+    )
+    st = make_state()
+    run_trust(st, [str(repo)], check_only=True)
+    assert "trusted in agy, copilot, pi" in buf(st.stdout)

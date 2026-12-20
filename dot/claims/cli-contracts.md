@@ -26,7 +26,7 @@ Steps:
 Records:
 
 - Verified precedence and fail-closed config validation
-- `config_free_commands`: `["context", "sync"]`
+- `config_free_commands`: `["context", "doctor --headroom", "privacy", "sync"]`
 - `invalid_exit_code`: `1`
 
 Metadata:

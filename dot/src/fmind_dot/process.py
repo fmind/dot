@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import selectors
 import shutil
 import signal
 import subprocess
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from fmind_dot.errors import CommandTimeoutError, DotError
+from fmind_dot.errors import CommandTimeoutError, DotError, sigterm_as_keyboard_interrupt
 from fmind_dot.reporting import is_tty
 
 __all__ = [
@@ -75,23 +76,6 @@ def diagnostic_line(text: str, limit: int = 160) -> str:
     line = "".join(c for c in next((i.strip() for i in text.splitlines() if i.strip()), "") if c.isprintable())
     redacted = _redact(_CREDENTIAL_URL.sub(r"\1<redacted>@", line))
     return redacted if len(redacted) <= limit else redacted[: limit - 1].rstrip() + "…"
-
-
-def _interrupt_on_sigterm(_signum: int, _frame: object) -> None:
-    raise KeyboardInterrupt
-
-
-@contextmanager
-def sigterm_as_keyboard_interrupt() -> Generator[None]:
-    """Translate SIGTERM into KeyboardInterrupt on the main thread so cleanup runs cleanly."""
-    if threading.current_thread() is not threading.main_thread():
-        yield
-        return
-    previous = signal.signal(signal.SIGTERM, _interrupt_on_sigterm)
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGTERM, previous)
 
 
 @contextmanager
@@ -192,6 +176,43 @@ def terminate_process(process: subprocess.Popen[Any], *, group: bool = True, clo
                     process.kill()
 
 
+def _drain_prefix(
+    process: subprocess.Popen[bytes],
+    args: Sequence[str],
+    *,
+    limit: int,
+    deadline: float | None,
+    timeout: float | None,
+) -> tuple[bytes, int, str]:
+    assert process.stdout is not None  # noqa: S101
+    assert process.stderr is not None  # noqa: S101
+    head, err = bytearray(), bytearray()
+    with selectors.DefaultSelector() as sel:
+        sel.register(process.stdout, selectors.EVENT_READ, data="out")
+        sel.register(process.stderr, selectors.EVENT_READ, data="err")
+        while sel.get_map():
+            wait_for = None if deadline is None else deadline - time.monotonic()
+            if wait_for is not None and wait_for <= 0:
+                raise subprocess.TimeoutExpired(list(args), timeout or 0)
+            events = sel.select(timeout=wait_for)
+            if not events:
+                raise subprocess.TimeoutExpired(list(args), timeout or 0)
+            for key, _mask in events:
+                fd = key.fileobj if isinstance(key.fileobj, int) else key.fileobj.fileno()
+                size = min(65536, limit - len(head)) if key.data == "out" else 65536
+                chunk = os.read(fd, size)
+                if not chunk:
+                    sel.unregister(key.fileobj)
+                elif key.data == "out":
+                    head.extend(chunk)
+                    if len(head) >= limit:
+                        return bytes(head), 0, ""
+                elif len(err) < 65536:
+                    err.extend(chunk[: 65536 - len(err)])
+    wait_for = None if deadline is None else max(0.0, deadline - time.monotonic())
+    return bytes(head), process.wait(timeout=wait_for), err.decode("utf-8", errors="replace")
+
+
 class Runner:
     """Run external tools with timeout and process-group cleanup."""
 
@@ -281,6 +302,50 @@ class Runner:
         if check and process.returncode != 0:
             raise DotError(f"command failed ({process.returncode}): {args[0]}")
         return CommandResult(stdout=stdout, stderr=stderr, returncode=process.returncode)
+
+    def read_prefix(
+        self,
+        args: Sequence[str],
+        *,
+        limit: int,
+        cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> tuple[bytes, int, str]:
+        """Read up to limit stdout bytes from an argv-only subprocess with bounded cleanup."""
+        if not args:
+            raise DotError("cannot run an empty command")
+        if self._cancelled.is_set():
+            raise DotError("operation cancelled")
+        deadline = None if timeout is None else time.monotonic() + timeout
+        process: subprocess.Popen[bytes] | None = None
+        try:
+            with deferred_launch_interrupts():
+                process = subprocess.Popen(  # nosemgrep: dangerous-subprocess-use-audit
+                    list(args),
+                    cwd=cwd,
+                    env={**os.environ, **env} if env else None,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    start_new_session=True,
+                )
+                with self._process_lock:
+                    self._processes.add(process)
+            if self._cancelled.is_set():
+                raise DotError("operation cancelled")
+            return _drain_prefix(process, args, limit=limit, deadline=deadline, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            raise CommandTimeoutError(f"command timed out: {args[0]}") from error
+        finally:
+            if process is not None:
+                if process.returncode is None:
+                    terminate_process(process)
+                else:
+                    _close_process_streams(process)
+                with self._process_done:
+                    self._processes.discard(process)
+                    self._process_done.notify_all()
 
     def interactive(
         self,

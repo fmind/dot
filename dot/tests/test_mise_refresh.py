@@ -55,6 +55,9 @@ def test_refresh_isolates_real_mise_config_and_handles_damaged_inputs(
     monkeypatch.setenv("MISE_CONFIG_DIR", str(live_config.parent))
     monkeypatch.setenv("MISE_SYSTEM_CONFIG_FILE", str(system_config))
     monkeypatch.setenv("MISE_SYSTEM_CONFIG_DIR", str(system_config.parent))
+    monkeypatch.setenv("MISE_MINIMUM_RELEASE_AGE", "0")
+    monkeypatch.setenv("MISE_LOCKFILE_PLATFORMS", "linux-arm64")
+    monkeypatch.setenv("MISE_IGNORED_CONFIG_PATHS", str(tmp_path))
 
     real_run = subprocess.run
     checked_mise_config = False
@@ -70,6 +73,9 @@ def test_refresh_isolates_real_mise_config_and_handles_damaged_inputs(
         cfg = Path(env["MISE_CONFIG_DIR"])
         assert cfg == cwd / ".config/mise"
         assert env["MISE_LOCKED"] == "0"
+        assert "MISE_MINIMUM_RELEASE_AGE" not in env
+        assert "MISE_LOCKFILE_PLATFORMS" not in env
+        assert "MISE_IGNORED_CONFIG_PATHS" not in env
         if "--check" in args:
             return
         if not checked_mise_config:

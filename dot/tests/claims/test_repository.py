@@ -6,26 +6,13 @@ Black-box verification of `dot status`, `dot pull`, and `dot trust` against real
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pytest_claims import claim, record, step
 
 if TYPE_CHECKING:
-    from tests.claims.conftest import InitGitRepo, RunCli
-
-
-def _git(cwd: Path, home: Path, *args: str) -> str:
-    env = {
-        **os.environ,
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "HOME": str(home),
-    }
-    res = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True, timeout=15)
-    return res.stdout.strip()
+    from tests.claims.conftest import InitGitRepo, RunCli, RunGit
 
 
 @claim(id="REPO-SYNC", tags=("repository", "cli"))
@@ -33,6 +20,7 @@ def test_status_and_pull_fast_forward_clean_repos_and_protect_dirty_or_diverged(
     run_dot: RunCli,
     clean_home: Path,
     init_git_repo: InitGitRepo,
+    run_git: RunGit,
 ) -> None:
     """`dot status` reports drift (`dot.status/v1`), and `dot pull` fast-forwards clean behind repos while leaving dirty and diverged repos untouched."""
     workspace = clean_home / "ws"
@@ -41,28 +29,28 @@ def test_status_and_pull_fast_forward_clean_repos_and_protect_dirty_or_diverged(
 
     # Seed upstream remote via a temporary publisher checkout.
     seed = init_git_repo(clean_home / "seed", files={"README.md": "v1\n"})
-    _git(seed, clean_home, "remote", "add", "origin", str(remote))
-    _git(seed, clean_home, "push", "-q", "-u", "origin", "main")
+    run_git("remote", "add", "origin", str(remote), cwd=seed)
+    run_git("push", "-q", "-u", "origin", "main", cwd=seed)
 
     # Clone three working repositories from the local bare remote.
     clean_repo = workspace / "alpha-clean"
     dirty_repo = workspace / "beta-dirty"
     diverged_repo = workspace / "gamma-diverged"
     for dst in (clean_repo, dirty_repo, diverged_repo):
-        _git(workspace, clean_home, "clone", "-q", str(remote), str(dst))
-        _git(dst, clean_home, "config", "user.name", "Claim Runner")
-        _git(dst, clean_home, "config", "user.email", "ci@fmind.dev")
+        run_git("clone", "-q", str(remote), str(dst), cwd=workspace)
+        run_git("config", "user.name", "Claim Runner", cwd=dst)
+        run_git("config", "user.email", "ci@fmind.dev", cwd=dst)
 
     # Advance upstream by one commit.
     (seed / "README.md").write_text("v2\n", encoding="utf-8")
-    _git(seed, clean_home, "commit", "-qam", "upstream v2")
-    _git(seed, clean_home, "push", "-q", "origin", "main")
+    run_git("commit", "-qam", "upstream v2", cwd=seed)
+    run_git("push", "-q", "origin", "main", cwd=seed)
 
     # Make dirty_repo dirty and diverged_repo ahead on a conflicting local commit.
     (dirty_repo / "README.md").write_text("local dirty edit\n", encoding="utf-8")
     (diverged_repo / "LOCAL.md").write_text("local commit\n", encoding="utf-8")
-    _git(diverged_repo, clean_home, "add", "LOCAL.md")
-    _git(diverged_repo, clean_home, "commit", "-q", "-m", "local divergence")
+    run_git("add", "LOCAL.md", cwd=diverged_repo)
+    run_git("commit", "-q", "-m", "local divergence", cwd=diverged_repo)
 
     with step("Inspect fetched status across all three repos"):
         status_res = run_dot("status", "--fetch", "--json", str(clean_repo), str(dirty_repo), str(diverged_repo))
@@ -101,6 +89,7 @@ def test_trust_registers_harnesses_filters_origins_and_refuses_home(
     run_dot: RunCli,
     clean_home: Path,
     init_git_repo: InitGitRepo,
+    run_git: RunGit,
 ) -> None:
     """`dot trust` updates installed harnesses idempotently, filters `trust all` by allowlisted GitHub owners, and refuses `$HOME`."""
     (clean_home / ".gemini/antigravity-cli").mkdir(parents=True)
@@ -110,10 +99,10 @@ def test_trust_registers_harnesses_filters_origins_and_refuses_home(
 
     ws = clean_home / "fmind"
     allowed_repo = init_git_repo(ws / "demo", files={"README.md": "# Demo\n"})
-    _git(allowed_repo, clean_home, "remote", "add", "origin", "https://github.com/fmind/demo.git")
+    run_git("remote", "add", "origin", "https://github.com/fmind/demo.git", cwd=allowed_repo)
 
     foreign_repo = init_git_repo(ws / "other", files={"README.md": "# Other\n"})
-    _git(foreign_repo, clean_home, "remote", "add", "origin", "https://github.com/someone-else/other.git")
+    run_git("remote", "add", "origin", "https://github.com/someone-else/other.git", cwd=foreign_repo)
 
     cfg = clean_home / ".config/dot.yaml"
     cfg.parent.mkdir(parents=True, exist_ok=True)

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TextIO
 
 from fmind_dot.errors import DotError
-from fmind_dot.private_files import write_atomic_file
+from fmind_dot.private_files import reject_symlink_path, write_atomic_file
 
 _SYSTEMD_UNITS = (
     "antigravity-cli-daemon.service.d/path.conf",
@@ -69,15 +69,25 @@ def _write_stamp(stamp: Path, digest: str) -> None:
     write_atomic_file(stamp, f"{digest}\n".encode(), mode=0o644)
 
 
-def _run_tool(cmd: Sequence[str], *, env: Mapping[str, str], check: bool = True) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        cmd,
-        env=dict(env),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def _run_tool(
+    cmd: Sequence[str],
+    *,
+    env: Mapping[str, str],
+    check: bool = True,
+    timeout: float = 60.0,
+) -> subprocess.CompletedProcess[str]:
+    try:
+        result = subprocess.run(
+            cmd,
+            env=dict(env),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise DotError(f"{' '.join(cmd)} timed out after {timeout:.0f}s") from error
     if check and result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         suffix = f": {detail}" if detail else f" (exit {result.returncode})"
@@ -121,6 +131,17 @@ def _supagent_outputs_present(home: Path, sources: Sequence[Path]) -> bool:
     return True
 
 
+def _stale_supagents(home: Path, sources: Sequence[Path]) -> list[Path]:
+    installed_dir = home / ".agents/supagents"
+    reject_symlink_path(installed_dir, home, "supagents directory")
+    if not installed_dir.is_dir():
+        return []
+    expected = {p.name for p in sources}
+    return sorted(
+        p for p in installed_dir.glob("fmind-review-*.md") if (p.is_file() or p.is_symlink()) and p.name not in expected
+    )
+
+
 def _sync_supagents(
     source: Path,
     home: Path,
@@ -136,16 +157,25 @@ def _sync_supagents(
     sources = sorted(p for p in source_dir.glob("*.md") if p.is_file())
     if not sources:
         return None
+    stale = _stale_supagents(home, sources)
     version = _run_tool([str(supagents), "--version"], env=env).stdout.strip()
     stamp = cache_dir / "supagents.stamp"
     digest = _hash_inputs([(p.name, p) for p in sources], extra=version)
-    if _supagent_outputs_present(home, sources) and _stamp_matches(stamp, digest):
+    if not stale and _supagent_outputs_present(home, sources) and _stamp_matches(stamp, digest):
         return SyncResult("hook:supagents", stamp, "ok")
     if write:
+        for path in stale:
+            path.unlink()
         _run_tool([str(supagents), "build", "--strict", "--global", "--source-dir", str(source_dir)], env=env)
         _run_tool([str(supagents), "clean", "--global", "--no-input", "--source-dir", str(source_dir)], env=env)
         _write_stamp(stamp, digest)
-    return SyncResult("hook:supagents", stamp, "changed", reason="compiled supagents", diff="# supagents: compile\n")
+    reason = "compiled supagents"
+    diff = "# supagents: compile\n"
+    if stale:
+        names = ", ".join(p.name for p in stale)
+        reason = f"compiled supagents and pruned {len(stale)} stale file(s)"
+        diff += f"# supagents: prune {names}\n"
+    return SyncResult("hook:supagents", stamp, "changed", reason=reason, diff=diff)
 
 
 def _sync_systemd_user(
@@ -168,18 +198,13 @@ def _sync_systemd_user(
     if _stamp_matches(stamp, digest):
         return SyncResult("hook:systemd-user", stamp, "ok")
     if write:
-        if _run_tool([systemctl, "--user", "daemon-reload"], env=env, check=False).returncode != 0:
-            return None
-        start = _run_tool([systemctl, "--user", "start", "antigravity-cli-daemon-update.timer"], env=env, check=False)
+        _run_tool([systemctl, "--user", "daemon-reload"], env=env, check=True)
+        _run_tool([systemctl, "--user", "start", "antigravity-cli-daemon-update.timer"], env=env, check=True)
         active = _run_tool(
             [systemctl, "--user", "is-active", "--quiet", "antigravity-cli-daemon.service"], env=env, check=False
         )
         if active.returncode == 0 and stderr is not None:
             stderr.write(_DAEMON_RESTART_NOTICE)
-        if start.returncode != 0:
-            detail = (start.stderr or start.stdout).strip()
-            suffix = f": {detail}" if detail else f" (exit {start.returncode})"
-            raise DotError(f"systemctl --user start antigravity-cli-daemon-update.timer failed{suffix}")
         _write_stamp(stamp, digest)
     return SyncResult(
         "hook:systemd-user",

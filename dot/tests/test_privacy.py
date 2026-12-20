@@ -11,7 +11,7 @@ from fmind_dot import privacy, privacy_tokens
 from fmind_dot.cli import app
 from fmind_dot.errors import DotError
 from fmind_dot.privacy import PRIVACY_SCHEMA
-from fmind_dot.process import CommandResult
+from fmind_dot.process import CommandResult, Runner
 from tests.fakes import CliRunner, ScriptedRunner
 
 _IDENT_ENV_VARS = ("EMAIL", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME")
@@ -385,10 +385,41 @@ def test_scan_staged_blobs_fail_closed_and_size_limit(tmp_path: Path, monkeypatc
     assert any("DotError" in f for f in privacy.scan_staged_blobs(raise_runner, tmp_path, [("a.txt", sha)], None))
 
     monkeypatch.setattr(privacy, "_MAX_TEXT_BLOB_BYTES", 32)
-    over_runner = ScriptedRunner({"git"}, run=lambda *_a: CommandResult(f"{sha} blob 40\n", "", 0))
+    over_runner = ScriptedRunner(
+        {"git"},
+        run=lambda args, *_a: (
+            CommandResult("x" * 40, "", 0)
+            if args[1:3] == ["cat-file", "blob"]
+            else CommandResult(f"{sha} blob 40\n", "", 0)
+        ),
+    )
     assert privacy.scan_staged_blobs(over_runner, tmp_path, [("huge.txt", sha)], None) == [
         "huge.txt: staged text blob exceeds size limit"
     ]
+
+    # Failing oversized cat-file returns a git error instead of misreporting size limit.
+    over_err_runner = ScriptedRunner(
+        {"git"},
+        run=lambda args, *_a: (
+            CommandResult("", "fatal: missing blob\n", 128)
+            if args[1:3] == ["cat-file", "blob"]
+            else CommandResult(f"{sha} blob 40\n", "", 0)
+        ),
+    )
+    over_err = privacy.scan_staged_blobs(over_err_runner, tmp_path, [("huge.txt", sha)], None)
+    assert any("fatal: missing blob" in f for f in over_err)
+    assert not any("exceeds size limit" in f for f in over_err)
+
+    # Real staged oversized binary blob (contains NUL) is skipped, matching working-tree scans.
+    bin_repo = tmp_path / "bin-repo"
+    bin_repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(bin_repo)], check=True, timeout=15)
+    (bin_repo / "large.bin").write_bytes(b"\x00" + b"x" * 63)
+    subprocess.run(["git", "-C", str(bin_repo), "add", "large.bin"], check=True, timeout=15)
+    bin_sha = subprocess.check_output(
+        ["git", "-C", str(bin_repo), "rev-parse", ":large.bin"], text=True, timeout=15
+    ).strip()
+    assert privacy.scan_staged_blobs(Runner(), bin_repo, [("large.bin", bin_sha)], None) == []
 
 
 @pytest.mark.parametrize(
@@ -527,7 +558,12 @@ def test_privacy_findings_and_fail_closed(tmp_path: Path, monkeypatch: pytest.Mo
 
 @pytest.mark.parametrize(
     "payload",
-    [b"trust:\n  github_owners: [secret-corp-token\n", b"\xff\xfe", b"[" * 1200 + b"]" * 1200, b"- not-map\n"],
+    [
+        b"trust:\n  github_owners: [secret-corp-token\n",
+        b"\xff\xfe",
+        pytest.param(b"[" * 1200 + b"]" * 1200, id="deep-nesting"),
+        b"- not-map\n",
+    ],
 )
 def test_privacy_invalid_configs_and_ssh_comments(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: bytes

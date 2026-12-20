@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Final
 
-_GWS_AUTH: Final[str] = "https://www.googleapis.com/auth/"
+GWS_AUTH: Final[str] = "https://www.googleapis.com/auth/"
 
 GITHUB_SCOPES: Final[tuple[str, ...]] = (
     "gist",
@@ -119,7 +119,7 @@ WORKSPACE_SCOPE_SUFFIXES: Final[tuple[str, ...]] = (
     "tasks",
 )
 
-WORKSPACE_SCOPES: Final[tuple[str, ...]] = ("openid", *(f"{_GWS_AUTH}{s}" for s in WORKSPACE_SCOPE_SUFFIXES))
+WORKSPACE_SCOPES: Final[tuple[str, ...]] = ("openid", *(f"{GWS_AUTH}{s}" for s in WORKSPACE_SCOPE_SUFFIXES))
 
 WORKSPACE_FORBIDDEN_SCOPES: Final[frozenset[str]] = frozenset(
     {
@@ -138,7 +138,7 @@ GCP_ADC_SCOPE_SUFFIXES: Final[tuple[str, ...]] = (
     "cloud-platform.read-only",
 )
 
-GCP_ADC_SCOPES: Final[tuple[str, ...]] = ("openid", *(f"{_GWS_AUTH}{s}" for s in GCP_ADC_SCOPE_SUFFIXES))
+GCP_ADC_SCOPES: Final[tuple[str, ...]] = ("openid", *(f"{GWS_AUTH}{s}" for s in GCP_ADC_SCOPE_SUFFIXES))
 
 GCP_LOGIN_MARKERS: Final[tuple[str, ...]] = (
     "invalid scopes value",

@@ -70,6 +70,14 @@ def test_config_precedence_and_fail_closed_validation(run_dot: RunCli, clean_hom
         assert sync_res.returncode == 0, sync_res.stderr
         assert json.loads(sync_res.stdout)["schema"] == "dot.sync/v1"
 
+        privacy_res = run_dot("privacy", "--json", str(project))
+        assert privacy_res.returncode == 0, privacy_res.stderr
+        assert json.loads(privacy_res.stdout)["schema"] == "dot.privacy/v1"
+
+        headroom_res = run_dot("doctor", "--headroom", "--json")
+        assert headroom_res.returncode == 0, headroom_res.stderr
+        assert json.loads(headroom_res.stdout)["schema"] == "dot.diagnostics/v1"
+
     with step("Verify config-backed commands fail closed on invalid schema, unknown keys, or missing explicit config"):
         bad_default = run_dot("status", "--json")
         assert bad_default.returncode == 1
@@ -100,6 +108,6 @@ def test_config_precedence_and_fail_closed_validation(run_dot: RunCli, clean_hom
 
     record(
         "Verified precedence and fail-closed config validation",
-        config_free_commands=["context", "sync"],
+        config_free_commands=["context", "doctor --headroom", "privacy", "sync"],
         invalid_exit_code=1,
     )

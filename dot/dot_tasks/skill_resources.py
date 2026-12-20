@@ -36,9 +36,14 @@ def relative_posix(root: Path, path: Path) -> str:
 
 def _is_unsafe_char(ch: str) -> bool:
     n = ord(ch)
-    lo = (n < 32 and ch not in "\n\r\t") or n == 127
-    # Reject non-whitespace control chars, Unicode format chars (Cf), and variation selectors (VS1-VS256).
-    return lo or unicodedata.category(ch) == "Cf" or 0xFE00 <= n <= 0xFE0F or 0xE0100 <= n <= 0xE01EF
+    category = unicodedata.category(ch)
+    # Reject non-whitespace C0/DEL/C1 controls (Cc), Unicode format chars (Cf), and variation selectors (VS1-VS256).
+    return (
+        (category == "Cc" and ch not in "\n\r\t")
+        or category == "Cf"
+        or 0xFE00 <= n <= 0xFE0F
+        or 0xE0100 <= n <= 0xE01EF
+    )
 
 
 def read_utf8(path: Path, rel: str, verb: str = "cannot read") -> tuple[str | None, list[str]]:
@@ -50,7 +55,7 @@ def read_utf8(path: Path, rel: str, verb: str = "cannot read") -> tuple[str | No
     if not (unsafe := [c for c in set(text) if _is_unsafe_char(c)]):
         return text, []
     ch = min(unsafe, key=text.index)
-    kind = "unsafe control character" if ch.isascii() else "bidirectional or invisible Unicode"
+    kind = "unsafe control character" if unicodedata.category(ch) == "Cc" else "bidirectional or invisible Unicode"
     return text, [f"{rel}: {kind} U+{ord(ch):04X}"]
 
 

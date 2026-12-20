@@ -74,19 +74,21 @@ def test_completion_packages_env_and_cli_main(
     monkeypatch.setattr(
         completions_module,
         "COMPLETION_TOOLS",
-        frozenset({"bat", "bundled", "yazi", "ya", "hf", "ty", "yq", "lazygit"}),
+        frozenset({"bat", "bundled", "yazi", "ya", "hf", "ty", "yq", "trivy"}),
     )
     monkeypatch.setitem(completions_module.COMPLETION_PACKAGES, "bundled", "bundled")
     monkeypatch.setitem(completions_module.COMPLETION_PACKAGES, "ya", "ya")
-    runner = ScriptedRunner(
-        {"mise", "fish", "env", "bat", "bundled", "yazi", "ya", "hf", "ty", "yq", "lazygit"}, run=handle_run
-    )
+    runner = ScriptedRunner({"mise", "fish", "bat", "bundled", "yazi", "ya", "hf", "ty", "yq", "trivy"}, run=handle_run)
     with pytest.raises(DotError) as exc_info:
         run_completion(make_state(runner), check_only=True)
     message = str(exc_info.value)
     assert ["bat", "--completion", "fish"] in runner.calls
-    assert ["lazygit", "completion", "fish"] in runner.calls
-    assert ["env", "_HF_COMPLETE=fish_source", "hf"] in runner.calls
+    assert ["trivy", "completion", "fish"] in runner.calls
+    assert ["yq", "completion", "fish"] in runner.calls
+    assert ["hf"] in runner.calls
+    hf_env = runner.envs[("hf",)]
+    assert hf_env is not None
+    assert hf_env["_HF_COMPLETE"] == "fish_source"
     assert "bat:" not in message
     assert "bundled:" not in message
     assert "hf:" not in message

@@ -18,6 +18,7 @@ from fmind_dot.policy import (
     GITHUB_FORBIDDEN_SCOPES,
     GITHUB_REMOVE_SCOPES,
     GITHUB_SCOPES,
+    GWS_AUTH,
     WORKSPACE_FORBIDDEN_SCOPES,
     WORKSPACE_SCOPES,
 )
@@ -62,8 +63,7 @@ LOGIN_PROVIDERS: tuple[LoginProvider, ...] = ("gcp", "github", "workspace")
 
 # Google's consent page hangs after Allow when one request holds more than 50 scopes (bisected 2026-10-26).
 WORKSPACE_SCOPE_LIMIT = 50
-_GWS_AUTH = "https://www.googleapis.com/auth/"
-_GOOGLE_ALIASES = {"email": f"{_GWS_AUTH}userinfo.email", "profile": f"{_GWS_AUTH}userinfo.profile"}
+_GOOGLE_ALIASES = {"email": f"{GWS_AUTH}userinfo.email", "profile": f"{GWS_AUTH}userinfo.profile"}
 
 
 def expand_google_scope(scope: str) -> str:
@@ -92,7 +92,7 @@ def expand_google_scope(scope: str) -> str:
         return ""
     if (alias := _GOOGLE_ALIASES.get(suffix.lower())) is not None:
         return alias
-    return expand_google_scope(f"{_GWS_AUTH}{suffix}")
+    return expand_google_scope(f"{GWS_AUTH}{suffix}")
 
 
 def is_valid_google_scope(scope: str) -> bool:

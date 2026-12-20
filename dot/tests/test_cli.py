@@ -241,6 +241,7 @@ def test_command_candidates_cover_commands_flags_values_and_double_dash() -> Non
     assert candidates(parser, ["status", "--", "a"]) == []
     for cmd in ("doctor", "context", "privacy"):
         assert {"-q", "--quiet"} <= {v for v, _ in candidates(parser, [cmd, "-"])}
+    assert "--check" in {v for v, _ in candidates(parser, ["trust", "--"])}
 
 
 @pytest.mark.parametrize(

@@ -14,23 +14,26 @@ from typing import Never
 _DEFAULT_SESSION_ID = "a9e47c01"
 _SESSION_RE = re.compile(r"^[0-9a-fA-F][0-9a-fA-F-]*$")
 _IDLE_RE = re.compile(r"^[0-9]+[smh]$")
-_BLOCKED_CHROME_FLAGS = (
-    "--remote-debugging",
-    "--user-data-dir",
-    "--profile-directory",
-    "--load-extension",
-    "--disable-extensions-except",
-    "--disable-web-security",
-    "--allow-file-access-from-files",
-    "--auto-open-devtools-for-tabs",
-    "--ignore-certificate-errors",
-    "--proxy-server",
-    "--proxy-pac-url",
-    "--host-resolver-rules",
-    "--gpu-launcher",
-    "--renderer-cmd-prefix",
-    "--utility-cmd-prefix",
-    "--disable-site-isolation-trials",
+_ALLOWED_CHROME_FLAGS = frozenset(
+    {
+        "--disable-background-networking",
+        "--disable-default-apps",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--disable-gpu-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-sync",
+        "--enable-unsafe-swiftshader",
+        "--enable-webgl",
+        "--force-device-scale-factor",
+        "--lang",
+        "--mute-audio",
+        "--no-first-run",
+        "--no-sandbox",
+        "--use-angle",
+        "--use-gl",
+        "--window-size",
+    }
 )
 _PERSONAL_PROFILES = (
     Path(".config/google-chrome"),
@@ -78,9 +81,34 @@ def _validate_chrome_arg(arg: str) -> str:
     if not arg.startswith("--"):
         _die(f"blocked unsafe --chrome-arg (must start with '--'): {arg}")
     flag = arg.partition("=")[0].lower()
-    if any(flag.startswith(blocked) for blocked in _BLOCKED_CHROME_FLAGS):
+    if flag not in _ALLOWED_CHROME_FLAGS:
         _die(f"blocked unsafe --chrome-arg: {arg}")
     return arg
+
+
+def _is_same_or_under(candidate: Path, target: Path) -> bool:
+    if sys.platform == "darwin":
+        cand_cf = Path(str(candidate).casefold())
+        targ_cf = Path(str(target).casefold())
+        if cand_cf.is_relative_to(targ_cf):
+            return True
+    elif candidate.is_relative_to(target):
+        return True
+    if target.exists():
+        cur = candidate
+        while True:
+            try:
+                if os.path.samefile(cur, target):
+                    return True
+            except FileNotFoundError:
+                pass
+            except OSError:
+                break
+            parent = cur.parent
+            if parent == cur:
+                break
+            cur = parent
+    return False
 
 
 def _reject_personal_profile(candidate: Path) -> None:
@@ -92,7 +120,7 @@ def _reject_personal_profile(candidate: Path) -> None:
             homes.append(resolved_home)
     for base in homes:
         for rel in _PERSONAL_PROFILES:
-            if candidate.is_relative_to(base / rel):
+            if _is_same_or_under(candidate, base / rel):
                 _die(f"refusing to use personal browser profile: {candidate}")
 
 
@@ -109,14 +137,26 @@ def _ensure_profile_dir(raw: str) -> Path:
         _die(f"profile directory must not be a symlink: {cleaned}")
     _reject_personal_profile(path)
 
+    home = Path(os.environ.get("HOME") or str(Path.home()))
+    darwin_os_symlinks = (
+        {Path("/tmp"), Path("/var")} if sys.platform == "darwin" else set()  # noqa: S108 - macOS root OS symlink
+    )
+    under_home = path.is_relative_to(home)
     ancestor = path
-    while not ancestor.exists() and not ancestor.is_symlink():
+    while True:
+        is_exempt_os_link = ancestor != path and (
+            ancestor in darwin_os_symlinks or (under_home and home.is_relative_to(ancestor))
+        )
+        if ancestor.is_symlink() and not is_exempt_os_link:
+            if not ancestor.exists():
+                _die(f"profile directory must not traverse a dangling symlink: {cleaned}")
+            resolved = path.resolve(strict=False)
+            _reject_personal_profile(resolved)
+            _die(f"profile directory must not traverse a symlink: {cleaned}")
         parent = ancestor.parent
         if parent == ancestor:
             break
         ancestor = parent
-    if ancestor.is_symlink() and not ancestor.exists():
-        _die(f"profile directory must not traverse a dangling symlink: {cleaned}")
     _reject_personal_profile(path.resolve(strict=False))
 
     old_umask = os.umask(0o077)
@@ -145,12 +185,33 @@ def _require_cdt() -> str:
 
 
 def _cdt_env() -> dict[str, str]:
-    return {**os.environ, "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1"}
+    return {
+        **os.environ,
+        "CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY": "1",
+        "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1",
+    }
+
+
+def _cdt_command_label(args: Sequence[str]) -> str:
+    skip_next = False
+    for arg in args:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg == "--sessionId":
+            skip_next = True
+            continue
+        if not arg.startswith("-"):
+            return arg
+    return "command"
 
 
 def _run_cdt(args: Sequence[str]) -> None:
     binary = _require_cdt()
-    result = subprocess.run([binary, *args], env=_cdt_env(), check=False)
+    try:
+        result = subprocess.run([binary, *args], env=_cdt_env(), timeout=60, check=False)
+    except subprocess.TimeoutExpired:
+        _die(f"chrome-devtools timed out after 60s ({_cdt_command_label(args)})")
     if result.returncode != 0:
         raise SystemExit(result.returncode)
 
@@ -289,6 +350,9 @@ def main(
         return
     if cmd == "stop":
         _reject_session_override(rest)
+        if _wants_help(rest):
+            _exec_cdt(["--sessionId", session_id, "stop", *rest], exec_fn=exec_fn)
+            return
         _run_cdt(["--sessionId", session_id, "stop", *rest])
         sys.stdout.write(f"agent-chrome: stopped (session={session_id})\n")
         return
@@ -301,14 +365,18 @@ def main(
         return
 
     binary = _require_cdt()
-    probe = subprocess.run(
-        [binary, "--sessionId", session_id, "status"],
-        env=_cdt_env(),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        check=False,
-    )
+    try:
+        probe = subprocess.run(
+            [binary, "--sessionId", session_id, "status"],
+            env=_cdt_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        _die(f"timed out checking chrome-devtools daemon status for session {session_id}")
     if "daemon is running." not in probe.stdout:
         detail = probe.stdout.strip()
         if probe.returncode != 0 and detail:
