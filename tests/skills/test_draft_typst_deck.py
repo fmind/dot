@@ -685,7 +685,7 @@ def test_check_fails_closed_on_draft_mode_and_supports_client_palettes(
         assert svgs[0] != svgs[1]
         assert svgs[1] != svgs[2]
         assert "#174ea6" in svgs[0]
-        assert "#1f2937" in svgs[1]
+        assert "#202124" in svgs[1]
         assert "#174ea6" not in svgs[1]
         assert "#007dbc" in svgs[2]
         assert "#174ea6" not in svgs[2]

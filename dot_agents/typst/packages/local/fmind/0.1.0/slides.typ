@@ -3,10 +3,10 @@
 // and verification caveats placed quietly at the bottom. Pass `palette: "neutral"` or a color dict
 // to override DESIGN.md brand tokens from fmind.typ for client decks.
 
-#import "fmind.typ": colors, mono-fonts, sans-font
+#import "fmind.typ": colors, mono-fonts, resolve-color, resolve-palette, sans-font
 #import "_common.typ": (
-  palette-state, pill-box, plain-text as _plain-text, resolve-color, resolve-draft, resolve-palette, role-style,
-  with-words as _with-words, word-count as _word-count,
+  palette-state, pill-box, plain-text as _plain-text, resolve-draft, role-style, with-words as _with-words,
+  word-count as _word-count,
 )
 
 #let _draft-state = state("fmind-draft", false)

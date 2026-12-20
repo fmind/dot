@@ -1,14 +1,14 @@
 # Docs: https://www.chezmoi.io/reference/special-files/chezmoiexternal-format/
 # Pin fmind/theme to one commit with SHA-256 checksums (`mise run upgrade` advances via dot_tasks.theme_pin,
 # and verifies inline copies in configs that cannot include external files).
-{{ $rev := "8d5a1a0af3cdd90d1396e2ae02628c3c28aac5c6" }}
+{{ $rev := "3cca58474c960c655c2303d13c3ffda614015ff5" }}
 {{ $base := printf "https://raw.githubusercontent.com/fmind/theme/%s" $rev }}
 
 # Ready-made renderer files sit beside DESIGN.md, so skills copy a pinned file instead of palette values.
 [".agents"]
     type = "archive"
     url = "https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz"
-    checksum.sha256 = "1566c79d615cd26d301d2d8f02dcfe382695ada80a380bd57477a633603a3ee4"
+    checksum.sha256 = "f3d76ee5118cf6a0dfaf5ef19c90d5679b0e2e5e68c867439cfb213ebfa4dfa4"
     stripComponents = 1
     include = [
         "*/DESIGN.md",

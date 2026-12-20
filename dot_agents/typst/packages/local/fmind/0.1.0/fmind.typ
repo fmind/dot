@@ -7,7 +7,7 @@
 //   #show: fmind-diagram
 //
 // Colors, typography, chart series and diagram-* components match DESIGN.md.
-// Pass `palette: (primary: rgb(...), ...)` to `fmind-doc` or `fmind-diagram`
+// Pass `palette: "neutral"` or `palette: (primary: rgb(...), ...)` to `fmind-doc` or `fmind-diagram`
 // to override document and component colors, or call `palette-state.update(...)`
 // to override diagram components dynamically.
 
@@ -34,20 +34,32 @@
   information: rgb("#00636d"),
 )
 
+#let neutral-palette = (
+  primary: colors.foreground,
+  focus: colors.muted,
+  selection: colors.panel,
+)
+
 #let palette-state = state("fmind-palette", colors)
 
-#let _resolve-palette(palette) = {
+#let resolve-palette(palette) = {
   if palette == none or palette == colors { return colors }
-  assert(type(palette) == dictionary, message: "palette must be none or a dictionary of color tokens")
+  if palette == "neutral" { return colors + neutral-palette }
+  assert(
+    type(palette) == dictionary,
+    message: "palette must be none, \"neutral\", or a dictionary of color tokens",
+  )
   for key in palette.keys() {
     assert(key in colors, message: "unknown palette token: " + repr(key))
   }
   colors + palette
 }
 
-#let _current-palette() = _resolve-palette(palette-state.get())
+#let _resolve-palette = resolve-palette
 
-#let _resolve-color(c, col, fallback) = {
+#let _current-palette() = resolve-palette(palette-state.get())
+
+#let resolve-color(c, col, fallback) = {
   if col == auto { return fallback }
   if type(col) == str {
     assert(col in c, message: "unknown palette token: " + repr(col))
@@ -55,6 +67,8 @@
   }
   col
 }
+
+#let _resolve-color = resolve-color
 
 // Categorical chart order from DESIGN.md: neutral hues precede green and red.
 #let chart-series = (

@@ -3,12 +3,6 @@
 
 #let active-palette() = palette-state.get()
 
-#let neutral-palette = (
-  primary: rgb("#1f2937"),
-  focus: rgb("#4b5563"),
-  selection: rgb("#e8eaed"),
-)
-
 #let resolve-draft(draft) = {
   if draft != auto {
     assert(type(draft) == bool, message: "draft must be auto or a boolean")
@@ -17,28 +11,6 @@
   let raw = sys.inputs.at("draft", default: none)
   if raw == none { return false }
   lower(str(raw)) in ("1", "true", "yes")
-}
-
-#let resolve-palette(palette) = {
-  if palette == none { return colors }
-  if palette == "neutral" { return colors + neutral-palette }
-  assert(
-    type(palette) == dictionary,
-    message: "palette must be none, \"neutral\", or a dictionary of color tokens",
-  )
-  for key in palette.keys() {
-    assert(key in colors, message: "unknown palette token: " + repr(key))
-  }
-  colors + palette
-}
-
-#let resolve-color(c, col, fallback) = {
-  if col == auto { return fallback }
-  if type(col) == str {
-    assert(col in c, message: "unknown palette token: " + repr(col))
-    return c.at(col)
-  }
-  col
 }
 
 // Single semantic role-to-surface lookup shared across pills, callouts, cards, tiles, and highlights.

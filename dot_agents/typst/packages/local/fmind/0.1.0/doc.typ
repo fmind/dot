@@ -3,8 +3,8 @@
 // summary card, clean section headings, and subtle page numbers. Pass `palette: "neutral"` or
 // a color dict to override DESIGN.md brand tokens from fmind.typ for client documents.
 
-#import "fmind.typ": colors, mono-fonts, sans-font
-#import "_common.typ": draft-pill, palette-state, pill-box, resolve-draft, resolve-palette
+#import "fmind.typ": colors, mono-fonts, resolve-palette, sans-font
+#import "_common.typ": draft-pill, palette-state, pill-box, resolve-draft
 
 #let fmind-brief(
   title: "",
