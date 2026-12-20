@@ -223,7 +223,7 @@
 // Soft tonal rollout step tile (no heavy border strokes).
 #let step-tile(num, title, detail, role: "panel", height: 162pt) = _with-words([Step #num #title #detail], context {
   let c = palette-state.get()
-  let st = role-style(c, role, default: "panel")
+  let st = role-style(c, role)
   let badge = if role == "success" { c.success } else { c.primary }
   box(
     width: 100%,
@@ -407,7 +407,7 @@
 // Inline highlight pill for decisive numbers or asks without prose backticks.
 #let hl(body, role: "warning-surface") = _with-words(body, context {
   let c = palette-state.get()
-  let st = role-style(c, role, default: "warning-surface")
+  let st = role-style(c, role)
   let fg = if role == "warning-surface" { c.foreground } else { st.soft-fg }
   box(
     fill: st.soft-bg,

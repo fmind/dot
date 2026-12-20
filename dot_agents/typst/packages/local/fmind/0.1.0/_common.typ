@@ -34,12 +34,15 @@
 
 #let resolve-color(c, col, fallback) = {
   if col == auto { return fallback }
-  if type(col) == str { return c.at(col, default: fallback) }
+  if type(col) == str {
+    assert(col in c, message: "unknown palette token: " + repr(col))
+    return c.at(col)
+  }
   col
 }
 
 // Single semantic role-to-surface lookup shared across pills, callouts, cards, tiles, and highlights.
-#let role-style(c, role, default: "selection") = {
+#let role-style(c, role) = {
   let table = (
     primary: (bg: c.primary, fg: c.canvas, border: c.primary, soft-bg: c.selection, soft-fg: c.primary),
     selection: (bg: c.selection, fg: c.primary, border: c.primary, soft-bg: c.selection, soft-fg: c.primary),
@@ -72,7 +75,8 @@
     panel: (bg: c.panel, fg: c.muted, border: c.border, soft-bg: c.panel, soft-fg: c.foreground),
     muted: (bg: c.panel, fg: c.muted, border: c.border, soft-bg: c.panel, soft-fg: c.muted),
   )
-  table.at(role, default: table.at(default))
+  assert(role in table, message: "unknown role: " + repr(role))
+  table.at(role)
 }
 
 #let plain-text(it) = {

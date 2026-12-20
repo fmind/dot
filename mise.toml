@@ -2,12 +2,13 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 # Keep equal to install.sh and the workflow pins (test_bootstrap enforces it).
-min_version = "2026.12.6"
+min_version = "2026.12.11"
 
 [settings]
 # Signature and provenance verification keep mise defaults here and in the workstation config.
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+locked_require_checksum = true
 minimum_release_age = "2d"
 # Hide command echoes; keep task output, failure diagnostics, and task-name prefixes.
 # MISE_TASK_QUIET=false restores mise's execution messages for debugging.
@@ -20,6 +21,7 @@ locked = true
 
 [task_config]
 dir = "{{config_root}}"
+shell = "sh -c"
 
 [vars]
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
@@ -41,17 +43,16 @@ repo_mise = 'MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$H
 PYTHONDONTWRITEBYTECODE = "1"
 
 [tool_alias]
-fish = "aqua:fish-shell/fish-shell"
 # The registry default (vfox) locks release URLs without digests; aqua locks checksums.
 neovim = "aqua:neovim/neovim"
 
 [tools]
+arbitre = "latest"
 betterleaks = "latest"
 chezmoi = "latest"
 dprint = "latest"
 fish = "latest"
 gh = "latest"
-jactionlint = "latest"
 lefthook = "latest"
 lychee = "latest"
 neovim = "latest"
@@ -99,11 +100,11 @@ depends = [
 [tasks."check:chezmoi"]
 description = "Validate rendered chezmoi source, Fish scripts, shell blocks, and Neovim Lua formatting"
 run = [
-  "python3 dot/dot_tasks/repo_checks.py chezmoi",
-  "python3 dot/dot_tasks/repo_checks.py fish",
+  "uv run --locked --directory dot python -m dot_tasks.repo_checks chezmoi",
+  "uv run --locked --directory dot python -m dot_tasks.repo_checks fish",
   "shellcheck --rcfile dot_config/shellcheckrc {{vars.shell_scripts}}",
   "shfmt -d -i 2 -s {{vars.shell_scripts}}",
-  "uv run --locked --project dot python dot/dot_tasks/repo_checks.py shell-templates",
+  "uv run --locked --directory dot python -m dot_tasks.repo_checks shell-templates",
   "stylua --check dot_config/nvim",
 ]
 
@@ -117,8 +118,8 @@ description = "Check formatting, workflows, OpenTofu, Typst, spelling, mise lock
 output = "summary"
 run = [
   "dprint check",
-  "jactionlint --strict-exit",
-  "jactionlint --strict-exit {{vars.workflow_templates}}",
+  "arbitre --strict-exit",
+  "arbitre --strict-exit {{vars.workflow_templates}}",
   "tofu fmt -check -recursive skills/infra/references/opentofu/templates",
   "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf --check {} +",
   "typos",
@@ -142,8 +143,8 @@ run = [
 description = "Audit GitHub Actions workflows, templates, and documentation URLs online (weekly in security.yml)"
 output = "summary"
 run = [
-  "jactionlint --online=strict --strict-exit",
-  "jactionlint --online=strict --strict-exit {{vars.workflow_templates}}",
+  "arbitre --online=strict --strict-exit",
+  "arbitre --online=strict --strict-exit {{vars.workflow_templates}}",
   "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}",
 ]
 
@@ -154,13 +155,32 @@ run = [
   "uv run --locked --project dot ruff format --check .",
   "uv run --locked --project dot ty check --project dot --extra-search-path tests dot tests",
   "uv run --locked --project dot ty check --project dot --python-version 3.10 --ignore missing-override-decorator --extra-search-path skills/write/references/typst-deck/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
+  "uv run --locked --project dot ty check --project dot --python-version 3.9 private_dot_gemini",
   "uv lock --check --project dot",
 ]
 
 [tasks."check:security"]
 description = "Scan working-tree files for leaked secrets and privacy regressions"
+env.BETTERLEAKS_CONFIG_TOML = '''
+prefilter = """
+matchesAny(attributes["path"] ?? "", [
+  `^(?:\\./)?\\.git/`,
+  `^(?:\\./)?(?:dot/)?\\.hypothesis/`,
+  `^(?:\\./)?(?:dot/)?\\.pytest_cache/`,
+  `^(?:\\./)?(?:dot/)?\\.ruff_cache/`,
+  `^(?:\\./)?(?:dot/)?\\.ty_cache/`,
+  `^(?:\\./)?(?:dot/)?\\.venv/`,
+  `^(?:\\./)?(?:dot/)?dist/`,
+  `(?:^|/)__pycache__/`,
+])
+"""
+
+[extend]
+useDefault = true
+'''
 run = [
-  "betterleaks dir . --redact=100 --verbose --no-banner",
+  "betterleaks config check --config .betterleaks.toml",
+  "betterleaks fs . --redact=100 --no-banner",
   "uv run --locked --project dot dot privacy -q .",
 ]
 
@@ -329,7 +349,7 @@ run = [
   "uv run --locked --directory dot python -m dot_tasks.theme_pin",
   # Apply updated lockfiles and install the bundle; rerun full after a failed install.
   { task = "full" },
-  "dprint config update --yes",
+  "dprint config update --minimum-dependency-age P2D --yes",
   "nvim --headless '+Lazy! update' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa",
   # Physical path avoids symlinked checkout mismatches during re-add.
   'chezmoi re-add --source "$(pwd -P)" ~/.config/nvim/lazy-lock.json',

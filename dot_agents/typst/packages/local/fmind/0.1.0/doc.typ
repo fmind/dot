@@ -65,16 +65,10 @@
   )
   show link: set text(fill: pal.primary, weight: "semibold")
   show heading: set text(font: sans-font, weight: "bold", fill: pal.primary)
-  show heading.where(level: 1): it => {
-    v(12pt, weak: true)
-    text(size: 13.5pt, weight: "bold", fill: pal.primary, it.body)
-    v(4pt)
-  }
-  show heading.where(level: 2): it => {
-    v(8pt, weak: true)
-    text(size: 11.5pt, weight: "bold", fill: pal.primary, it.body)
-    v(3pt)
-  }
+  show heading.where(level: 1): set text(size: 13.5pt)
+  show heading.where(level: 1): set block(above: 12pt, below: 4pt, sticky: true)
+  show heading.where(level: 2): set text(size: 11.5pt)
+  show heading.where(level: 2): set block(above: 8pt, below: 3pt, sticky: true)
   set table(inset: (x: 9pt, y: 7pt), stroke: 0.6pt + pal.border)
 
   if is-draft [
@@ -101,9 +95,6 @@
 
   body
 }
-
-// Keep section-head as an alias to native level-1 headings so existing docs compile and keep PDF bookmarks.
-#let section-head(label) = heading(level: 1, label)
 
 #let summary-box(title: "Summary", body) = context {
   let c = palette-state.get()

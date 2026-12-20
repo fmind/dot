@@ -37,13 +37,15 @@
 #let palette-state = state("fmind-palette", colors)
 
 #let _resolve-palette(palette) = {
-  if palette == none { return colors }
+  if palette == none or palette == colors { return colors }
   assert(type(palette) == dictionary, message: "palette must be none or a dictionary of color tokens")
   for key in palette.keys() {
     assert(key in colors, message: "unknown palette token: " + repr(key))
   }
   colors + palette
 }
+
+#let _current-palette() = _resolve-palette(palette-state.get())
 
 #let _resolve-color(c, col, fallback) = {
   if col == auto { return fallback }
@@ -123,16 +125,16 @@
   body
 }
 
-#let muted(body) = context text(size: 0.89em, fill: palette-state.get().muted, body)
+#let muted(body) = context text(size: 0.89em, fill: _current-palette().muted, body)
 
 #let mono(body, fill: auto, weight: "bold") = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   text(font: mono-fonts, weight: weight, fill: _resolve-color(c, fill, c.primary), body)
 }
 
 #let section-label(body) = context align(
   center,
-  text(size: 0.86em, weight: "semibold", fill: palette-state.get().muted, body),
+  text(size: 0.86em, weight: "semibold", fill: _current-palette().muted, body),
 )
 
 #let frame(
@@ -142,7 +144,7 @@
   inset: (x: 24pt, y: 20pt),
   body,
 ) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   box(
     fill: _resolve-color(c, fill, c.canvas),
     stroke: if stroke == auto { 1pt + c.border } else { stroke },
@@ -153,7 +155,7 @@
 }
 
 #let status-badge(role: "primary", body) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   let roles = (
     primary: c.primary,
     error: c.error,
@@ -172,7 +174,7 @@
 }
 
 #let step-badge(n, fill: auto) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   circle(
     radius: 8.5pt,
     fill: _resolve-color(c, fill, c.primary),
@@ -182,7 +184,7 @@
 
 // The seven semantic diagram-* components from DESIGN.md.
 #let diagram-group(title, width: auto, inset: 12pt, radius: 9pt, body) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   box(
     width: width,
     fill: c.panel,
@@ -204,7 +206,7 @@
   radius: 9pt,
   body,
 ) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   box(
     width: width,
     fill: _resolve-color(c, fill, c.selection),
@@ -221,7 +223,7 @@
   radius: 6pt,
   body,
 ) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   box(
     width: width,
     fill: c.canvas,
@@ -238,7 +240,7 @@
   radius: 999pt,
   body,
 ) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   box(
     width: width,
     fill: c.success-surface,
@@ -255,7 +257,7 @@
   radius: 6pt,
   body,
 ) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   box(
     width: width,
     fill: c.canvas,
@@ -272,7 +274,7 @@
   radius: 6pt,
   body,
 ) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   box(
     width: width,
     fill: c.warning-surface,
@@ -289,7 +291,7 @@
   radius: 6pt,
   body,
 ) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   box(
     width: width,
     fill: c.foreground,
@@ -302,7 +304,7 @@
 
 // Composed card, chip, tile and flow helpers for concept illustrations.
 #let chip(width: 176pt, radius: 6pt, body) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   box(
     width: width,
     fill: c.panel,
@@ -320,7 +322,7 @@
   stroke: none,
   title-fill: auto,
 ) = context {
-  let c = palette-state.get()
+  let c = _current-palette()
   box(
     width: width,
     fill: _resolve-color(c, fill, c.selection),
@@ -334,7 +336,7 @@
 #let flow-arrow(step: none, caption: none, length: 34pt, dir: ltr) = {
   assert(dir in (ltr, rtl, ttb, btt), message: "Unknown flow-arrow dir: " + repr(dir))
   context {
-    let c = palette-state.get()
+    let c = _current-palette()
     let shaft = if dir in (ltr, rtl) {
       line(length: length, stroke: 1.6pt + c.primary)
     } else {
@@ -367,7 +369,7 @@
 }
 
 #let loop-back(caption, step: none, inset-x: 88pt, fill: auto, body) = layout(size => context {
-  let c = palette-state.get()
+  let c = _current-palette()
   let bg = _resolve-color(c, fill, c.canvas)
   let body-w = measure(width: size.width, body).width
   let raw-inset = if type(inset-x) == ratio {

@@ -13,7 +13,7 @@
   "plugins": [
     "npm:dprint-plugin-yaml@0.6.0@aee3873f443c9f749521ea171cd38ed381491123aa4530684dd0d6e3deb6727b",
     "npm:@dprint/json@0.28.3@85421bfb013d2cc571e8c8025d614d5655783c5864c2f57d451cec3ed51fb402",
-    "npm:@dprint/markdown@0.31.0@f1f5b3ad36b98bcd8aa70b532655cad44bfa5a3fe352119f067a60d6e91b1dd5",
+    "npm:@dprint/markdown@0.31.1@a7b9aa60d1bfbe0e565c4db70b896cb769a0bd4814969c4b762570e1c2a0bd5c",
     "npm:@dprint/toml@0.11.3@0b2a3a138bd23728e338c759e1c0e0b11f8920579eedd9883ea433e9376103ac"
   ]
 }

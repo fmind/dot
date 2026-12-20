@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 [settings]
-# Signature and provenance verification (cosign, minisign, SLSA, GitHub attestations) keep mise defaults; dot_tasks.mise_refresh enforces lockfile digests.
+# Locked installs verify lockfile checksums; provenance is verified at lock time (dot_tasks.mise_refresh enforces lockfile digests).
 # asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
 env_cache = true
@@ -13,6 +13,7 @@ locked = true
 locked_scopes = ["global"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+locked_require_checksum = true
 # 48h supply-chain cooldown for third-party upgrades; exempt first-party fmind PyPI tools.
 minimum_release_age = "2d"
 minimum_release_age_excludes = ["pypi:brain-framework", "pypi:fmind", "pypi:supagents"]
@@ -22,7 +23,6 @@ task.ls_global = false
 task.quiet = true
 
 [tool_alias]
-fish = "aqua:fish-shell/fish-shell"
 # aqua pins release checksums; vfox does not.
 neovim = "aqua:neovim/neovim"
 
@@ -129,6 +129,8 @@ linux-x64 = { asset_pattern = "*x86_64-unknown-linux-musl.tar.gz" }
 macos-arm64 = { asset_pattern = "*aarch64-apple-darwin.tar.gz" }
 
 [tools."github:googleworkspace/cli"]
+# Community gws retained for multi-profile GOOGLE_WORKSPACE_CLI_CONFIG_DIR and deterministic scripts;
+# Google's official @googleworkspace/gwscli is single-account and dynamic-schema (interactive agent use).
 # Upstream ships glibc and musl assets side by side; select musl explicitly for portability.
 version = "latest" # Google Workspace CLI (gws)
 

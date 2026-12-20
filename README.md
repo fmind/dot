@@ -46,7 +46,7 @@ sudo apt install -y git curl libatomic1 build-essential gnome-keyring xclip wl-c
 xcode-select --install
 ```
 
-The installer requires mise 2026.12.6 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional. On macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`). On Linux, install Docker Engine from your distribution.
+The installer requires mise 2026.12.11 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional. On macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`). On Linux, install Docker Engine from your distribution.
 
 ## Installation
 
@@ -99,7 +99,7 @@ See the [Dot CLI guide](skills/dot-cli/SKILL.md) for all commands and recovery w
 
 Keyboard ergonomics:
 
-- **Fish abbreviations & helpers:** `a` Antigravity (`agy`), `g` git (`gl` lazygit), `m` mise (`mr` `mise run`), `v` Neovim, `y` yazi, `h` `dot`, plus `ws` (fuzzy session/directory switcher) and `gwt` (worktree + trust + Zellij session). See the full list in [aliases.fish](dot_config/fish/conf.d/aliases.fish).
+- **Fish abbreviations & helpers:** `a` Antigravity (`agy`), `g` git (`gl` lazygit), `m` mise (`mr` `mise run`), `v` Neovim, `y` yazi, `h` `dot`, plus `ws` (fuzzy session/directory switcher), `gwt` (worktree + trust inheritance + Zellij session), and `gwd` (worktree + Zellij session cleanup) in [functions/](dot_config/fish/functions/). See the full abbreviation list in [aliases.fish](dot_config/fish/conf.d/aliases.fish).
 - **Zellij:** `Alt a` `agy`, `Alt g` lazygit (`E` Neovim dir-diff), `Alt y` yazi, `Alt /` sessions, `Alt n` new pane, and `Ctrl o` then `d` detach (full keymap in [config.kdl](dot_config/zellij/config.kdl)).
 - **Neovim:** `<leader>gm` merge-base diff, `Tab` accept completion, and `Enter` newline (see [nvim](dot_config/nvim/lua/config/)).
 
@@ -181,7 +181,7 @@ Commit [`allowed_signers`](dot_config/git/allowed_signers) for local verificatio
 
 Secrets are never exported at shell startup and never stored in this public repository:
 
-- **Native OAuth & ADC:** sign in interactively per workstation (`gh`, `gcloud`, `gws`, `hf auth login`, `qonto`, `stripe`). Isolate client accounts via [customer overrides](skills/dot-cli/references/authentication.md#customer-overrides-and-isolation).
+- **Native OAuth & ADC:** sign in interactively per workstation (`gh`, `gcloud`, `gws`, `hf auth login`). Isolate client accounts via [customer overrides](skills/dot-cli/references/authentication.md#customer-overrides-and-isolation).
 - **Scoped local secrets:** store a key via hidden TTY input (`with-secret --set NAME`) and inject it from env or `0600`/`0400` `~/.config/dot/secrets/<NAME>` into one command via `with-secret` ([scoped credentials](skills/dot-cli/references/authentication.md#scoped-credentials)):
 
   ```sh

@@ -5,6 +5,7 @@
 #import "slides.typ": *
 #import "doc.typ": *
 
-// Accept the local "neutral" palette shorthand on upstream show rules while delegating layout to fmind.typ.
-#let fmind-doc(palette: none, ..args) = _upstream.fmind-doc(palette: resolve-palette(palette), ..args)
-#let fmind-diagram(palette: none, ..args) = _upstream.fmind-diagram(palette: resolve-palette(palette), ..args)
+// Accept the local "neutral" palette shorthand while preserving prior palette-state updates when palette is none.
+#let _forward-palette(palette) = if palette == none { none } else { resolve-palette(palette) }
+#let fmind-doc(palette: none, ..args) = _upstream.fmind-doc(palette: _forward-palette(palette), ..args)
+#let fmind-diagram(palette: none, ..args) = _upstream.fmind-diagram(palette: _forward-palette(palette), ..args)

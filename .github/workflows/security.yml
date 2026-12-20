@@ -35,10 +35,11 @@ jobs:
         id: setup
         uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
         with:
-          tools: betterleaks trivy uv jactionlint lychee
+          version: "2026.12.11"
+          tools: arbitre betterleaks lychee python shellcheck trivy uv
           cache: false
       - name: Scan complete Git history
-        run: betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-banner
+        run: betterleaks git --config .betterleaks.toml --redact=100 --no-banner
       - name: Audit locked dependencies and IaC
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: mise run check:network
