@@ -2,7 +2,6 @@
 # Docs: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
 # Hybrid policy: grouped monthly version updates with a 7-day cooldown for SHA-pinned
 # GitHub Actions (Dependabot alerts ignore commit SHAs), and security-only grouped PRs for `uv`.
-# The `upgrade-tools` workflow refreshes skill-template pins and Docker base digests outside `.github/workflows`.
 version: 2
 updates:
   - package-ecosystem: github-actions

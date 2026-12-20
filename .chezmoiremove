@@ -1,7 +1,2 @@
-.gemini/antigravity-cli/display.py
-.config/fish/functions/agyp.fish
-.config/fish/functions/agyr.fish
-.config/fish/functions/wr.fish
-.config/git-cliff/cliff.toml
-.config/imagemagick/policy.xml
-.config/pip/pip.conf
+.config/trivy/trivy.yaml
+.gemini/antigravity-cli/statusline.py

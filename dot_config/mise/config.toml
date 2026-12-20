@@ -57,12 +57,9 @@ TYPST_PACKAGE_PATH = "{{env.HOME}}/.agents/typst/packages"
 [tools]
 # eza ships no macOS release archives on GitHub; conda-forge binary has zero transitive deps.
 "conda:eza" = { version = "latest", os = ["macos"] }
-# macOS ships /usr/bin/file natively.
-"conda:file" = { version = "latest", os = ["linux"] }
 # github, not aqua: aqua names the binary docker-cli-plugin-docker-buildx, which Docker does not
 # discover; Docker plugins must be named docker-<name>. See colima below.
 "github:docker/buildx" = { version = "latest", os = ["macos"], bin = "docker-buildx" }
-"npm:chrome-devtools-mcp" = "latest" # Locked headless Chrome DevTools CLI backing agent-chrome
 # Bind pypi tools to the global Python minor so project python pins do not re-hash them.
 "pypi:brain-framework" = { version = "latest", python = "3.15" }
 "pypi:fmind" = { version = "latest", python = "3.15" }
@@ -87,7 +84,6 @@ dprint = "latest" # Cross-repo config/Markdown formatter and pre-commit hook
 duckdb = "latest"
 eza = { version = "latest", os = ["linux"] }
 fd = "latest"
-ffmpeg = "latest" # Media conversion and ffprobe outside projects
 fish = "latest"
 fzf = "latest"
 gcloud = "latest"
@@ -96,14 +92,12 @@ jq = "latest"
 lazygit = "latest"
 lima = { version = "latest", os = ["macos"] }
 neovim = "latest"
-node = "lts" # Runtime for third-party npm CLIs only; active project authoring is Python
+node = "lts" # Runtime for MCP servers and third-party npm CLIs only; active project authoring is Python
 pi = "latest" # Minimal terminal coding agent (pi)
 python = "3.15"
 ripgrep = "latest"
 ruff = "latest" # Scratch Python linting/formatting outside projects; projects pin their own
-sqlite = "latest"
 starship = "latest"
-stylua = "latest" # Lua formatter LazyVim uses outside this repository
 tree-sitter = "latest" # Parser CLI backing nvim-treesitter (Linux binary requires glibc 2.39+)
 trivy = "latest" # Ad-hoc container and repo security scans across projects
 ty = "latest" # Editor LSP and ad-hoc Python type checking; projects pin their own
@@ -112,7 +106,6 @@ typstyle = "latest" # Typst formatter for local packages and standalone drafts
 usage = "latest" # Powers mise CLI completions
 uv = "latest"
 vale = "latest" # Deterministic anti-slop prose linter across projects and drafts
-vhs = "latest" # Reproducible terminal demo recordings (.tape to GIF/MP4)
 xh = "latest"
 yazi = "latest"
 yq = "latest"
@@ -138,13 +131,3 @@ version = "latest" # Google Workspace CLI (gws)
 linux-arm64 = { asset_pattern = "*aarch64-unknown-linux-musl*" }
 linux-x64 = { asset_pattern = "*x86_64-unknown-linux-musl*" }
 macos-arm64 = { asset_pattern = "*aarch64-apple-darwin*" }
-
-[tools."github:opengrep/opengrep"]
-# aqua's registry misses v2.x's renamed Linux binaries (`opengrep_linux_*`); exclude `.cert`/`.sig` sidecars.
-bin = "opengrep"
-version = "latest" # Local taint/dataflow SAST across projects without a Sonar server
-
-[tools."github:opengrep/opengrep".platforms]
-linux-arm64 = { asset_pattern = "opengrep_linux_aarch64" }
-linux-x64 = { asset_pattern = "opengrep_linux_x86" }
-macos-arm64 = { asset_pattern = "opengrep_osx_arm64" }

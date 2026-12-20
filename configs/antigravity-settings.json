@@ -4,6 +4,9 @@
   "defaults": {
     "allowNonWorkspaceAccess": true
   },
+  "remove": [
+    "statusLine"
+  ],
   "managed": {
     "$schema": "https://antigravity.google/schemas/v1/settings.json",
     "artifactReviewPolicy": "always-proceed",
@@ -21,14 +24,11 @@
     "sharedServer": "auto-start",
     "showFeedbackSurvey": false,
     "showTips": false,
-    "statusLine": {
-      "command": "~/.gemini/antigravity-cli/statusline.py",
-      "enabled": true,
-      "type": "command"
-    },
     "toolPermission": "always-proceed",
     "usageIndicators": [
-      "context"
+      "context",
+      "quota",
+      "reset"
     ],
     "verbosity": "high",
     "vimInsertFirst": true,

@@ -18,7 +18,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 - **Run checks in parallel**: Fan out independent probes with `run_parallel`.
 - **Keep global tools minimal**: Put cross-project CLIs, harnesses, and core tools in `dot_config/mise/config.toml` without replacing project pins.
 - **Document tool exceptions**: Comment project tools kept global and non-obvious picks.
-- **Regenerate locks only**: Never hand-edit or format `mise.lock`, `dot_config/mise/mise.lock`, `dot_config/mise/locks/`, or `dot/uv.lock` ([mise](skills/mise/SKILL.md)).
+- **Regenerate locks only**: Never hand-edit or format `mise.lock`, `dot_config/mise/mise.lock`, `dot_config/mise/exact_locks/`, or `dot/uv.lock` ([mise](skills/mise/SKILL.md)).
 
 ### Ownership
 
@@ -67,7 +67,6 @@ uv run --locked --project dot pytest -c dot/pyproject.toml -q tests/workstation/
 
 ```bash
 uv run --locked --project dot pytest -c dot/pyproject.toml -q <test_file>.py
-mise run claims
 mise run check:python ::: check:chezmoi
 ```
 

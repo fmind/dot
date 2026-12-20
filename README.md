@@ -40,7 +40,7 @@ Install host packages first. Everything else runs in user space:
 
 ```bash
 # Debian / Ubuntu
-sudo apt install -y git curl libatomic1 build-essential gnome-keyring xclip wl-clipboard fonts-noto-color-emoji
+sudo apt install -y git curl file libatomic1 build-essential gnome-keyring xclip wl-clipboard fonts-noto-color-emoji
 
 # macOS
 xcode-select --install
@@ -210,7 +210,7 @@ Fork and replace personal defaults:
 
 ## Security
 
-Report vulnerabilities via [SECURITY.md](SECURITY.md).
+Report vulnerabilities via the [security policy](https://github.com/fmind/dot/security/policy).
 
 ## License
 

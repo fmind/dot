@@ -4,25 +4,19 @@
 extend = "dot_config/ruff/ruff.toml"
 # Keep Ruff's cache outside the chezmoi source tree so parallel checks do not race transient cache files.
 cache-dir = "~/.cache/ruff"
-# Scripts outside dot/ carry no requires-python to infer the target from.
-target-version = "py315"
 # Placeholder templates use a `.py.template` suffix so concrete `.py` templates
 # stay linted and formatted like first-party code.
-# dprint owns Markdown, including the Python blocks inside it.
 # dot_config/ruff/ruff.toml is a deployed user config with no Python sources; excluding it prevents Ruff from initializing dot_config/ruff/.ruff_cache/.
 extend-exclude = [
-  "*.md",
   "dot_config/ruff",
 ]
 
 [per-file-target-version]
-# Standalone workstation and skill scripts may run under system python3 -I (3.9+ / 3.10+).
-"private_dot_gemini/private_antigravity-cli/*.py" = "py39"
+# Standalone skill scripts may run under system python3 -I (3.10+).
 "skills/**/scripts/*.py" = "py310"
 
 [lint]
-# Add stricter repo rule families and re-enable PLW0603/S101 outside tests
-# (overriding workstation fallback ignores in dot_config/ruff/ruff.toml).
+# Add stricter repo rule families beyond dot_config/ruff/ruff.toml.
 extend-select = [
   "ANN",
   "G",

@@ -32,7 +32,7 @@ shell_scripts = "install.sh run_*.sh dot_local/bin/executable_* dot_local/libexe
 dot_bin = "{{env.HOME}}/.local/bin/dot"
 # Documentation and skill Markdown checked by both offline and weekly online link audits.
 # Generated-project templates link relative to their future repository.
-link_targets = "--exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md SECURITY.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
+link_targets = "--exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
 # Run mise on repository tools without the workstation's home config, like CI, so a stale
 # home config cannot block the repository tools that repair it.
 repo_mise = 'MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}" mise'
@@ -101,10 +101,10 @@ depends = [
 description = "Validate rendered chezmoi source, Fish scripts, shell blocks, and Neovim Lua formatting"
 run = [
   "uv run --locked --directory dot python -m dot_tasks.repo_checks chezmoi",
-  "uv run --locked --directory dot python -m dot_tasks.repo_checks fish",
+  "find dot_config/fish -type f -name '*.fish' -exec fish --no-config --no-execute -- {} +",
   "shellcheck --rcfile dot_config/shellcheckrc {{vars.shell_scripts}}",
   "shfmt -d -i 2 -s {{vars.shell_scripts}}",
-  "uv run --locked --directory dot python -m dot_tasks.repo_checks shell-templates",
+  "uv run --locked --directory dot python -m dot_tasks.repo_checks shell-yaml",
   "stylua --check dot_config/nvim",
 ]
 
@@ -125,7 +125,7 @@ run = [
   "typos",
   "mise tasks validate",
   "{{vars.repo_mise}} lock --check",
-  'MISE_CONFIG_DIR="$PWD/dot_config/mise" MISE_GLOBAL_CONFIG_FILE="$PWD/dot_config/mise/config.toml" mise lock --global --check',
+  "uv run --locked --directory dot python -m dot_tasks.mise_refresh --check",
   "lefthook validate",
 ]
 
@@ -134,9 +134,10 @@ description = "Audit locked dependencies and checkout IaC/locks (weekly in secur
 output = "summary"
 env.TRIVY_NO_PROGRESS = "true"
 run = [
-  # Pass the repository's workstation Trivy config explicitly so checkouts use it before deploy.
-  "trivy --quiet --config dot_config/trivy/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
+  # Pass the repository's Trivy template config explicitly so checkouts share one source.
+  "trivy --quiet --config skills/code-security/references/trivy/templates/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
   "uv audit --project dot --locked",
+  "uv run --locked --directory dot python -m dot_tasks.repo_checks mise-audit",
 ]
 
 [tasks."check:online"]
@@ -154,33 +155,16 @@ run = [
   "uv run --locked --project dot ruff check .",
   "uv run --locked --project dot ruff format --check .",
   "uv run --locked --project dot ty check --project dot --extra-search-path tests dot tests",
-  "uv run --locked --project dot ty check --project dot --python-version 3.10 --ignore missing-override-decorator --extra-search-path skills/write/references/typst-deck/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
-  "uv run --locked --project dot ty check --project dot --python-version 3.9 private_dot_gemini",
+  "uv run --locked --project dot ty check --project dot --python-version 3.10 --ignore missing-override-decorator --extra-search-path skills/write/references/typst-deck/scripts --extra-search-path skills/gws/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
   "uv lock --check --project dot",
 ]
 
 [tasks."check:security"]
 description = "Scan working-tree files for leaked secrets and privacy regressions"
-env.BETTERLEAKS_CONFIG_TOML = '''
-prefilter = """
-matchesAny(attributes["path"] ?? "", [
-  `^(?:\\./)?\\.git/`,
-  `^(?:\\./)?(?:dot/)?\\.hypothesis/`,
-  `^(?:\\./)?(?:dot/)?\\.pytest_cache/`,
-  `^(?:\\./)?(?:dot/)?\\.ruff_cache/`,
-  `^(?:\\./)?(?:dot/)?\\.ty_cache/`,
-  `^(?:\\./)?(?:dot/)?\\.venv/`,
-  `^(?:\\./)?(?:dot/)?dist/`,
-  `(?:^|/)__pycache__/`,
-])
-"""
-
-[extend]
-useDefault = true
-'''
 run = [
   "betterleaks config check --config .betterleaks.toml",
-  "betterleaks fs . --redact=100 --no-banner",
+  "betterleaks config check --config skills/code-security/templates/betterleaks.toml",
+  "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
   "uv run --locked --project dot dot privacy -q .",
 ]
 
@@ -192,11 +176,6 @@ run = [
   "uv run --locked --project dot supagents build --strict --dry-run --global --source-dir dot_agents/supagents",
   "vale --no-global --config dot_config/vale/dot_vale.ini --output=line .",
 ]
-
-[tasks.claims]
-description = "Run dot claim specs and regenerate dot/claims/"
-env.TZ = "UTC"
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -n auto --maxprocesses 4 --dist loadscope dot/tests/claims --claims"
 
 [tasks.clean]
 alias = "n"
@@ -237,7 +216,7 @@ description = "Run the Python CLI and repository contract tests"
 # Cap xdist workers at 4 to bound memory and subprocess fan-out (including headless Chromium and Typst); keep header for --randomly-seed.
 wait_for = ["check:security"]
 env.TZ = "UTC"
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal --claims-check dot/tests tests"
+run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal dot/tests tests"
 
 [tasks."test:cov"]
 description = "Run the Python CLI and repository contract tests with branch coverage"
@@ -301,9 +280,6 @@ run = [
   "{{vars.repo_mise}} --locked install -y",
   # Seed tool configuration without invoking missing or outdated hook executables.
   "chezmoi apply --force --exclude scripts",
-  # chezmoi keeps deployed targets whose source was removed: drop superseded version graphs
-  # on every machine that syncs, not only on the one that upgraded.
-  'uv run --locked --directory dot python -m dot_tasks.mise_locks "$HOME/.config/mise/mise.lock"',
   "mise -C \"$HOME\" --locked install -y",
   # Let mise prune retired or superseded tool versions natively after installing current pins.
   "mise prune --tools -y",
@@ -331,11 +307,6 @@ run = [
 description = "Lock the latest release of only the named global tools; keep every other entry"
 # Right after an upstream release, `mise cache clear` first if `mise latest TOOL` is stale.
 run = "uv run --locked --directory dot python -m dot_tasks.mise_refresh --tool"
-
-[tasks.release]
-alias = "mr"
-description = "Prepare, tag, and push the next release; CD publishes it"
-run = "uv run --locked --directory dot python -m dot_tasks.release"
 
 [tasks.upgrade]
 alias = "mu"

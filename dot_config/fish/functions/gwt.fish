@@ -41,6 +41,7 @@ function gwt --description "Create a git worktree, inherit parent harness trust,
     end
 
     set -l repo_name (path basename -- "$root")
+    test "$root" = (path resolve -- "$HOME/.local/share/chezmoi"); and set repo_name dot
     set -l dest (path dirname -- "$root")"/$repo_name-$slug"
     if test -e "$dest"
         echo "gwt: destination already exists: $dest" >&2
