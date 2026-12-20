@@ -91,7 +91,9 @@ def test_untrusted_strings_cannot_emit_terminal_controls(statusline: dict[str, A
     assert all(c.isprintable() or unicodedata.category(c) == "Co" for c in text)
 
 
-@pytest.mark.parametrize("bad", [None, True, "20", -1, float("nan"), float("inf"), 10**1000])
+@pytest.mark.parametrize(
+    "bad", [None, True, "20", -1, float("nan"), float("inf"), pytest.param(10**1000, id="overflow")]
+)
 def test_invalid_metrics_are_omitted(statusline: dict[str, Any], bad: object) -> None:
     payload = {
         "context_window": {
@@ -159,14 +161,14 @@ def test_location_alerts_and_sandbox_details(statusline: dict[str, Any]) -> None
     payload = _state()
     payload.update(
         workspace={"project_dir": "/private/owner/dot/", "current_dir": "/private/owner/dot/skills/agy/"},
-        subagents=[{"status": "running"}, {"status": "done"}],
+        subagents=[{"status": "running"}, {"status": "waiting"}, {"status": "done"}],
         task_count=1,
         sandbox={"enabled": True, "allow_network": True},
         terminal_width=400,
     )
     text = render(payload)
     assert text.startswith("\uf07b dot/skills/agy ·")
-    assert "\uf0c0 1 agent" in text
+    assert "\uf0c0 2 agents" in text
     assert "\uf0ae 1 task" in text
     assert "\uf023 sandbox +net" in text
 
@@ -184,8 +186,10 @@ def test_activity_states_map_idle_background_and_confirmation(statusline: dict[s
     assert "\uf06a error" in render({"agent_state": "error"})
 
 
-@pytest.mark.parametrize(("percent", "shade"), [(34.9, "36"), (35.0, "33"), (49.9, "33"), (50.0, "31")])
-def test_context_warning_shades_alert_early(statusline: dict[str, Any], percent: float, shade: str) -> None:
+@pytest.mark.parametrize(("percent", "shade"), [(59.9, "36"), (60.0, "33"), (79.9, "33"), (80.0, "31")])
+def test_context_warning_shades_alert_on_compaction_ceiling(
+    statusline: dict[str, Any], percent: float, shade: str
+) -> None:
     payload = _state()
     payload.update(context_window={"used_percentage": percent}, terminal_width=400)
     assert f"\x1b[{shade}m\uf0e4 {percent:.0f}%\x1b[0m" in statusline["render"](payload, color=True)
@@ -299,20 +303,16 @@ def test_cost_warning_shades_escalate_with_session_spend(statusline: dict[str, A
     assert f"\x1b[{shade}m${usd:.2f}\x1b[0m" in statusline["render"](payload, color=True)
 
 
-def test_statusline_tracks_zellij_pane_conversation_and_debounces_resurrect(tmp_path: Path) -> None:
+def test_statusline_is_pure_read_only_without_zellij_side_effects(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
-    shims_dir = tmp_path / ".local/share/mise/shims"
     cache_dir = tmp_path / "cache"
     ws_dir = tmp_path / "ws"
-    for directory in (bin_dir, shims_dir, cache_dir, ws_dir):
+    for directory in (bin_dir, cache_dir, ws_dir):
         directory.mkdir(parents=True)
     calls_log = tmp_path / "zellij.log"
     fake_zellij = bin_dir / "zellij"
     fake_zellij.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$TEST_ZELLIJ_LOG"\n', encoding="utf-8")
     fake_zellij.chmod(0o755)
-    fake_fish = shims_dir / "fish"
-    fake_fish.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    fake_fish.chmod(0o755)
 
     clean_env = {k: v for k, v in os.environ.items() if not k.startswith("ANTIGRAVITY_") and not k.startswith("ZELLIJ")}
     env = {
@@ -338,52 +338,5 @@ def test_statusline_tracks_zellij_pane_conversation_and_debounces_resurrect(tmp_
         timeout=30,
     )
     assert "bfb43f61" not in result.stdout
-
-    state_file = cache_dir / "antigravity-cli/zellij-panes/demo/3"
-    assert state_file.is_file()
-    assert state_file.read_text(encoding="utf-8") == f"active {cid}\n"
-    assert (state_file.stat().st_mode & 0o777) == 0o600
-    assert (state_file.parent.stat().st_mode & 0o777) == 0o700
-    assert calls_log.read_text(encoding="utf-8").splitlines() == [
-        f"action set-resurrect-command -p terminal_3 --cwd {ws_dir} -- {fake_fish} -c agy --conversation {cid}; exec fish"
-    ]
-
-    subprocess.run(
-        [str(SCRIPT)],
-        input=json.dumps(payload),
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=30,
-    )
-    assert len(calls_log.read_text(encoding="utf-8").splitlines()) == 1
-
-    state_file.write_text(f"idle {cid}\n", encoding="utf-8")
-    subprocess.run(
-        [str(SCRIPT)],
-        input=json.dumps(payload),
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=30,
-    )
-    assert len(calls_log.read_text(encoding="utf-8").splitlines()) == 2
-    assert state_file.read_text(encoding="utf-8") == f"active {cid}\n"
-
-    for bad_env in (
-        {**env, "ANTIGRAVITY_AGENT": "1", "ZELLIJ_PANE_ID": "9"},
-        {**env, "ZELLIJ_SESSION_NAME": "../evil", "ZELLIJ_PANE_ID": "9"},
-    ):
-        subprocess.run(
-            [str(SCRIPT)],
-            input=json.dumps(payload),
-            env=bad_env,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=30,
-        )
-    assert len(calls_log.read_text(encoding="utf-8").splitlines()) == 2
-    assert not (cache_dir / "antigravity-cli/zellij-panes/demo/9").exists()
+    assert not calls_log.exists()
+    assert not (cache_dir / "antigravity-cli").exists()

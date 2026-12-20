@@ -1,5 +1,5 @@
 # Docs: https://fishshell.com/docs/current/cmds/function.html
-function gwd --description "Remove a linked git worktree, prune its pane cache, and delete its Zellij session"
+function gwd --description "Remove a linked git worktree and delete its Zellij session"
     set -l force_args
     set -l targets
     for arg in $argv
@@ -68,13 +68,15 @@ function gwd --description "Remove a linked git worktree, prune its pane cache, 
             return 1
         end
         set -l slug (string replace -ra '[^A-Za-z0-9._-]+' '-' -- "$arg" | string trim -c '-')
-        for i in (seq (count $linked_paths))
-            set -l p $linked_paths[$i]
-            set -l b $linked_branches[$i]
-            set -l base (path basename -- "$p")
-            if test "$resolved_arg" = "$p"; or test "$arg" = "$base"; or test "$arg" = "$b"; or test "$main_name-$slug" = "$base"
-                set target_wt "$p"
-                break
+        if test (count $linked_paths) -ge 1
+            for i in (seq (count $linked_paths))
+                set -l p $linked_paths[$i]
+                set -l b $linked_branches[$i]
+                set -l base (path basename -- "$p")
+                if test "$resolved_arg" = "$p"; or test "$arg" = "$base"; or test "$arg" = "$b"; or test "$main_name-$slug" = "$base"
+                    set target_wt "$p"
+                    break
+                end
             end
         end
         if test -z "$target_wt"
@@ -104,24 +106,37 @@ function gwd --description "Remove a linked git worktree, prune its pane cache, 
     end
 
     set -l pwd_phys (path resolve -- (pwd -P))
-    if test "$pwd_phys" = "$target_wt"; or string match -q "$target_wt/*" -- "$pwd_phys"
+    set -l prev_pwd "$pwd_phys"
+    set -l did_cd 0
+    set -l target_prefix "$target_wt/"
+    set -l prefix_len (string length -- "$target_prefix")
+    if test "$pwd_phys" = "$target_wt"; or test (string sub -l "$prefix_len" -- "$pwd_phys") = "$target_prefix"
         cd -- "$main_root"; or return $status
+        set did_cd 1
     end
 
-    command git -C "$main_root" worktree remove $force_args -- "$target_wt"; or return $status
+    command git -C "$main_root" worktree remove $force_args -- "$target_wt"
+    set -l rc $status
+    if test $rc -ne 0
+        if test "$did_cd" -eq 1
+            cd -- "$prev_pwd"
+        end
+        return $rc
+    end
     command git -C "$main_root" worktree prune >/dev/null 2>&1
 
     set -l wt_session (string replace -ra '[^A-Za-z0-9._-]+' '-' -- (path basename -- "$target_wt") | string trim -c '-')
     set -l main_session (string replace -ra '[^A-Za-z0-9._-]+' '-' -- "$main_name" | string trim -c '-')
-    if string match -qr '^[A-Za-z0-9._-]+$' -- "$wt_session"; and not contains -- "$wt_session" . ..
-        set -l cache_root "$XDG_CACHE_HOME"
-        test -n "$cache_root"; or set cache_root "$HOME/.cache"
-        rm -rf -- "$cache_root/antigravity-cli/zellij-panes/$wt_session"
+    test "$main_root" = (path resolve -- "$HOME/.local/share/chezmoi"); and set main_session dot
+    if string match -qr '^[A-Za-z0-9._-]+$' -- "$wt_session"; and not contains -- "$wt_session" . ..; and test -n "$main_session"; and test "$wt_session" != "$main_session"
         if command -q zellij
+            set -l can_delete 1
             if set -q ZELLIJ; and test "$ZELLIJ_SESSION_NAME" = "$wt_session"
-                command zellij action switch-session --cwd "$main_root" -- "$main_session"
+                command zellij action switch-session --cwd "$main_root" -- "$main_session"; or set can_delete 0
             end
-            command zellij delete-session --force "$wt_session" >/dev/null 2>&1; or true
+            if test "$can_delete" -eq 1
+                command zellij delete-session --force "$wt_session" >/dev/null 2>&1; or true
+            end
         end
     end
 end

@@ -38,7 +38,7 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
     )
     systemctl.chmod(0o755)
 
-    def run_helper(main_pid: int) -> subprocess.CompletedProcess[str]:
+    def run_helper(main_pid: int, *, server_status: str = "") -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["/bin/sh", str(HELPERS / "executable_antigravity-cli-daemon-update")],
             env={
@@ -46,6 +46,7 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
                 "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin",
                 "FAKE_MAIN_PID": str(main_pid),
                 "RESTART_LOG": str(restarts),
+                "FAKE_SERVER_STATUS": server_status,
             },
             capture_output=True,
             text=True,
@@ -62,10 +63,23 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
         assert run_helper(proc.pid).returncode == 0
         assert not restarts.exists()
 
-        # Replace binary in place (unlinking running inode): trigger try-restart.
+        # Replace binary in place (unlinking running inode): defer while server has active turns.
         agy.unlink()
-        shutil.copy2(shell_bin, agy)
-        assert run_helper(proc.pid).returncode == 0
+        agy.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = "server" ] && [ "$2" = "status" ]; then\n'
+            '  printf "%s\\n" "${FAKE_SERVER_STATUS}"\n'
+            "  exit 0\n"
+            "fi\n"
+            "exit 1\n",
+            encoding="utf-8",
+        )
+        agy.chmod(0o755)
+        assert run_helper(proc.pid, server_status="Status: running\nActive turns: 2\n").returncode == 0
+        assert not restarts.exists()
+
+        # Restart once active turns drain to zero.
+        assert run_helper(proc.pid, server_status="Status: running\nActive turns: 0\n").returncode == 0
         assert restarts.read_text(encoding="utf-8").splitlines() == [
             "--user try-restart antigravity-cli-daemon.service"
         ]
@@ -146,3 +160,52 @@ def test_systemd_reload_hook_recovers_after_bare_apply_and_unit_update(tmp_path:
         "--user is-active --quiet antigravity-cli-daemon.service",
     ]
     assert "systemctl --user restart antigravity-cli-daemon.service" in notice
+
+    # daemon-reload failure fails closed instead of silently returning None.
+    from fmind_dot.errors import DotError
+
+    systemctl.write_text(
+        "#!/bin/sh\n"
+        'if [ "$2" = "daemon-reload" ]; then echo "bus error" >&2; exit 1; fi\n'
+        'if [ "$2" = "start" ]; then [ "${START_FAIL:-0}" = "1" ] && exit 1; fi\n'
+        'if [ "$2" = "is-active" ]; then exit 0; fi\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    systemctl.chmod(0o755)
+    (units / "antigravity-cli-daemon-update.timer").write_text("[Unit]\nDescription=fail-reload\n", encoding="utf-8")
+    with pytest.raises(DotError, match="daemon-reload failed"):
+        _run(DAEMON_ACTIVE="1")
+
+    # Failed timer start raises DotError without emitting the reload notice first.
+    systemctl.write_text(
+        "#!/bin/sh\n"
+        'if [ "$2" = "start" ]; then echo "unit missing" >&2; exit 1; fi\n'
+        'if [ "$2" = "is-active" ]; then exit 0; fi\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    systemctl.chmod(0o755)
+    err = io.StringIO()
+    with pytest.raises(DotError, match=r"start antigravity-cli-daemon-update\.timer failed"):
+        sync_workstation_hooks(tmp_path, home=home, os_name="linux", write=True, env=base_env, stderr=err)
+    assert err.getvalue() == ""
+
+
+def test_stale_supagents_rejects_symlinked_directory(tmp_path: Path) -> None:
+    from fmind_dot.errors import DotError
+    from fmind_dot.sync_hooks import _stale_supagents
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    victim = outside / "fmind-review-old.md"
+    victim.write_text("# victim\n", encoding="utf-8")
+
+    home = tmp_path / "home"
+    agents_dir = home / ".agents"
+    agents_dir.mkdir(parents=True)
+    (agents_dir / "supagents").symlink_to(outside)
+
+    with pytest.raises(DotError, match="refusing symlinked supagents directory"):
+        _stale_supagents(home, [])
+    assert victim.exists()

@@ -30,8 +30,6 @@ extend-select = [
 ignore = [
   "E501", # allow long URLs, strings, and inline templates
   "EXE001", # allow PEP 723 scratch scripts invoked via `uv run` without chmod +x
-  "PLW0603", # allow module globals in one-off scratch scripts
-  "PLW2901", # allow idiomatic loop-variable normalization
   "S101", # allow asserts in scratch scripts and ad-hoc tests
   "S603", # rely on S602/S604-S607/PLW1510 rather than flagging every variable argv
 ]

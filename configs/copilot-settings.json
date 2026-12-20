@@ -5,18 +5,50 @@
   "managed": {
     "askUser": false,
     "autoUpdate": false,
+    "banner": "never",
+    "commandHistoryMaxSize": 500,
     "connectors": false,
+    "copyOnCodeBlockClick": true,
+    "customAgents": {
+      "defaultLocalOnly": true
+    },
     "defaultMode": "autopilot",
     "defaultPermissionMode": "allow-all",
+    "editorMode": "vim",
+    "effortLevel": "high",
     "enabledPlugins": {
       "computer-use": false
+    },
+    "footer": {
+      "showCiStatus": true,
+      "showContextWindow": true,
+      "showModelEffort": true,
+      "showQuota": true,
+      "showSandbox": true,
+      "showSchedules": true
     },
     "ide": {
       "autoConnect": false
     },
     "includeCoAuthoredBy": false,
+    "memory": false,
+    "mergeStrategy": "rebase",
+    "notifications": true,
+    "planEffortLevel": "high",
     "remoteExport": false,
     "remoteSessions": false,
-    "storeTokenPlaintext": false
+    "respectGitignore": true,
+    "scrollbar": false,
+    "showToolDurations": true,
+    "sidebar": {
+      "enabled": false
+    },
+    "stayInAutopilot": true,
+    "storeTokenPlaintext": false,
+    "tabs": {
+      "enabled": false
+    },
+    "terminalNotifications": true,
+    "theme": "default"
   }
 }

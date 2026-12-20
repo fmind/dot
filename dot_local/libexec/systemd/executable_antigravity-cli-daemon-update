@@ -15,4 +15,9 @@ if [ "/proc/${pid}/exe" -ef "${bin}" ]; then
   exit 0
 fi
 
+# Defer restart while agy's shared server reports active turns.
+if server_status="$("${bin}" server status 2>/dev/null)" && printf '%s\n' "${server_status}" | grep -Eq '^Active turns: [1-9][0-9]*$'; then
+  exit 0
+fi
+
 exec systemctl --user try-restart "${unit}"

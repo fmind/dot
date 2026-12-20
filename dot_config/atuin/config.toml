@@ -6,6 +6,8 @@ auto_sync = false
 update_check = false
 # Match Fish's vi cursor shapes and Ghostty's steady cursor
 keymap_cursor = { emacs = "steady-bar", vim_insert = "steady-bar", vim_normal = "steady-block" }
+# Keep Ctrl-T reserved for fzf file search even if Atuin threads are enabled.
+bind_ai_resume = false
 
 [search]
 # Toggle directly between current directory and global history with Ctrl-R.

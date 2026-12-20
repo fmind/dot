@@ -15,7 +15,8 @@ from repo_helpers import ROOT
 TARGETS: dict[str, tuple[str, str, str]] = {
     ".bashrc": ("linux", "# chezmoi: mise-bash-path", "mise activate bash"),
     ".profile": ("linux", "# chezmoi: mise-bash-integration", "export PATH="),
-    ".zprofile": ("darwin", "# chezmoi: mise-zsh-integration", "mise activate zsh"),
+    ".zprofile": ("darwin", "# chezmoi: mise-zsh-integration", "HOME}/.local/bin:${PATH}"),
+    ".zshrc": ("darwin", "# chezmoi: mise-zsh-activation", "mise activate zsh"),
 }
 
 

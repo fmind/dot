@@ -251,6 +251,9 @@ if tool == "mise":
     if args[:1] == ["prune"]:
         record("prune")
         raise SystemExit(0)
+    if args[:1] == ["reshim"]:
+        record("reshim")
+        raise SystemExit(0)
     if "install" in args and "--locked" in args:
         if "-C" in args:
             record("global-install")
@@ -414,16 +417,17 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(tmp_path: Path, task: str
     result, home, events = run_task_bootstrap(tmp_path, task, old_dot=old_dot)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert events[:7] == [
+    assert events[:8] == [
         "repository-install",
         "seed",
         "retire /.config/mise/mise.lock",
         "global-install",
         "prune",
+        "reshim",
         "deploy",
         "apply",
     ]
-    assert events[7:13] == [
+    assert events[8:14] == [
         f"dot sync --source {home / 'source'} --quiet",
         "theme-cache",
         "supagents-build",
@@ -431,7 +435,7 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(tmp_path: Path, task: str
         f"dot trust all {home / 'source'}",
         "completions",
     ]
-    assert events[13:] == (["hooks", "vim"] if task == "install" else [])
+    assert events[14:] == (["hooks", "vim"] if task == "install" else [])
     agy = json.loads((home / ".gemini/antigravity-cli/settings.json").read_text())
     assert agy["trustedWorkspaces"] == [str(home / "source")]
     assert (home / ".cache/bat/fmind-theme.stamp").is_file()
@@ -503,6 +507,16 @@ def test_supagents_hook_recovers_after_bare_apply_upgrade_and_deleted_output(tmp
     assert _sync() == ["supagents-build", "supagents-clean"]
     # Version upgrade invalidates stamp and recompiles.
     assert _sync("supagents 2.1.0") == ["supagents-build", "supagents-clean"]
+    # Retired global fmind-review-* source files are pruned without touching user files.
+    installed_dir = home / ".agents/supagents"
+    installed_dir.mkdir(parents=True)
+    stale = installed_dir / "fmind-review-retired.md"
+    stale.write_text("---\nname: fmind-review-retired\n---\n")
+    user_file = installed_dir / "custom-user-role.md"
+    user_file.write_text("---\nname: custom-user-role\n---\n")
+    assert _sync("supagents 2.1.0") == ["supagents-build", "supagents-clean"]
+    assert not stale.exists()
+    assert user_file.is_file()
 
 
 def test_repository_install_can_repair_a_broken_global_tool_config(tmp_path: Path) -> None:

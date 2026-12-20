@@ -32,8 +32,8 @@ then
   vim.g.clipboard = {
     name = "xclip",
     copy = {
-      ["+"] = "xclip -selection clipboard",
-      ["*"] = "xclip -selection primary",
+      ["+"] = { "xclip", "-quiet", "-i", "-selection", "clipboard" },
+      ["*"] = { "xclip", "-quiet", "-i", "-selection", "primary" },
     },
     paste = {
       ["+"] = paste("clipboard"),

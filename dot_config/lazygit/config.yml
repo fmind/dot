@@ -6,11 +6,9 @@ git:
   diffContextSize: 7
   diffRenderers:
     - name: delta
-      command: delta --paging=never --features={{if gt .width 120}}side-by-side{{end}}
-      colorArg: always
+      command: delta --paging=never --side-by-side=120
     - name: delta unified
-      command: delta --paging=never --features=
-      colorArg: always
+      command: delta --paging=never --side-by-side=false
 gui:
   sidePanelWidth: 0.3
   expandFocusedSidePanel: true
@@ -35,5 +33,5 @@ customCommands:
   - key: "E"
     context: "commits"
     description: "Open selected commit diff in Neovim (git dt)"
-    command: "git dt {{.SelectedLocalCommit.Sha}}^!"
+    command: sh -c 'sha="$1"; if git rev-parse --verify -q "$sha^" >/dev/null; then exec git dt "$sha^" "$sha"; else exec git dt "$(git hash-object -t tree /dev/null)" "$sha"; fi' _ {{.SelectedLocalCommit.Sha}}
     output: terminal

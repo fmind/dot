@@ -21,7 +21,7 @@ from repo_helpers import ROOT
 SCHEMA_PATH = ROOT / "skills/agent-harnesses/references/headless-review/references/review.schema.json"
 CASES_PATH = Path(__file__).resolve().with_name("calibrate_supagents_cases.json")
 COMPILED_AGY_DIR = Path.home() / ".gemini/config/agents"
-DEFAULT_MODEL = "gemini-4-hydrogen"
+DEFAULT_MODEL = "gemini-helium"
 DEFAULT_EFFORT = "medium"
 EFFORT_SUFFIXES = ("-low", "-medium", "-high", "-xhigh", "-max")
 RUBRIC_RULE_RE = re.compile(r"Rubric #\d+", flags=re.IGNORECASE)

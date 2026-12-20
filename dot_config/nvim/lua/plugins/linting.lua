@@ -16,19 +16,27 @@ return {
       for _, filetype in ipairs({ "mysql", "plsql", "sql" }) do
         opts.linters_by_ft[filetype] = { "sqlfluff" }
       end
-      -- OpenTofu replaces the terraform extra's terraform_validate; guard both tools on PATH
+      -- OpenTofu replaces the terraform extra's terraform_validate; guard both tools per buffer
       -- so projects without local/Mason binaries never trigger ENOENT popups.
       opts.linters.tflint = {
         condition = function()
           return vim.fn.executable("tflint") == 1
         end,
       }
-      local tf_linters = { "tflint" }
-      if vim.fn.executable("tofu") == 1 then
-        table.insert(tf_linters, 1, "tofu")
+      local tofu = require("lint.linters.tofu")()
+      tofu.args = {
+        function()
+          return "-chdir=" .. vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ":.:h")
+        end,
+        "validate",
+        "-json",
+      }
+      tofu.condition = function()
+        return vim.fn.executable("tofu") == 1
       end
+      opts.linters.tofu = tofu
       for _, filetype in ipairs({ "opentofu", "terraform", "tf" }) do
-        opts.linters_by_ft[filetype] = vim.list_extend({}, tf_linters)
+        opts.linters_by_ft[filetype] = { "tofu", "tflint" }
       end
       return opts
     end,

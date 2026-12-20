@@ -37,14 +37,14 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 - **Lead in plain English**: Open every non-trivial reply with 2 to 4 short sentences explaining the takeaway, with no jargon or paths.
 - **Defer technical depth**: Place specifics, links, and multi-item tables in an optional `## Summary` section below so the user can skip or read them.
 - **Format update replies**: Open coding or file updates with one `Files:` line and `## Explain` (1-sentence plain verdict, 2 to 3 one-line bullets, and 1 closing line for check status and caveats).
-- **Keep prose scannable**: Limit sentences and bullets to 1 line each, use blank lines, omit emojis and em dashes, and never pack multiple paths, flags, or parentheticals into one bullet.
+- **Keep prose scannable**: Limit sentences and bullets to 1 line each, use blank lines, bold key phrases and bullet leads, omit emojis and em dashes, and never pack multiple paths, flags, or parentheticals into one bullet.
 
 ### Deliverables and chat
 
 - **Humanize external prose**: Apply `humanize` to external prose, align before large deliverables, and validate open-ended docs or decks via `draft` before `write`.
 - **Use chat Markdown only**: Never call `ask_question` or similar interactive widgets, and never recommend `/grill-me`.
-- **Add `## Decisions` when earned**: List granular, single-topic in-scope choices (`1`, `2`, no item cap) with short exclusive options (`1.1`, `1.2`), placing **(Recommended)** first with a 1-line why.
-- **Add `## Suggestions` when earned**: List granular, single-line out-of-scope follow-ups (`a`, `b`, no item cap), ordered **(Strongly Recommended)**, **(Recommended)**, then **(Optional)**.
+- **Add `## Decisions` when earned**: List up to 10 granular, single-topic in-scope choices as `**1.** ...`, `**2.** ...` with short exclusive options indented 2 spaces underneath (`  **1.1** ...`, `  **1.2** ...`), placing `**(Recommended)**` first with a 1-line why (never bullets).
+- **Add `## Suggestions` when earned**: List up to 10 granular, single-line out-of-scope follow-ups as `**a. (Strongly Recommended)** ...`, `**b. (Recommended)** ...`, `**c. (Optional)** ...` in that priority order (sequential letters `a.` to `j.`, never bullets).
 
 ## Security and Boundaries
 

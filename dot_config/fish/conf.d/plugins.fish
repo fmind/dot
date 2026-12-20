@@ -2,7 +2,7 @@
 if status is-interactive
     command -q mise; and mise activate fish | source
     command -q fzf; and fzf --fish | source
-    command -q atuin; and atuin init fish --disable-ai | source
+    command -q atuin; and atuin init fish | source
     if command -q starship
         # Resolve starship via PATH so upgrading and pruning older mise versions does not break open shells.
         starship init fish --print-full-init | string replace --all --regex -- '^([ \t]*)[\x27"]?/.*?starship[\x27"]? (prompt\b)' '$1command starship $2' | source

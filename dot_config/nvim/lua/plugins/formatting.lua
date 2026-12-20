@@ -21,10 +21,8 @@ return {
         require_cwd = true,
       }
       opts.formatters.sqruff = {
-        command = "sqruff",
         args = { "fix", "--quiet", "--stdin-filename", "$FILENAME", "-" },
         stdin = true,
-        cwd = require("conform.util").root_file({ ".sqruff" }),
         require_cwd = true,
       }
       for _, filetype in ipairs({ "mysql", "plsql", "sql" }) do
@@ -33,7 +31,7 @@ return {
       -- Ruff is the single Python formatting and import-order owner.
       opts.formatters_by_ft.python = { "ruff_organize_imports", "ruff_format" }
       -- The terraform extra calls terraform; projects standardize on OpenTofu (tofu).
-      for _, filetype in ipairs({ "hcl", "opentofu", "terraform", "terraform-vars", "tf" }) do
+      for _, filetype in ipairs({ "hcl", "opentofu", "opentofu-vars", "terraform", "terraform-vars", "tf" }) do
         opts.formatters_by_ft[filetype] = { "tofu_fmt" }
       end
       return opts

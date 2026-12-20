@@ -23,9 +23,7 @@ EXPECTED_GLOBAL_TARGETS: dict[str, tuple[str, str]] = {
     "PI": ("~/.pi/agent/agents", ".md"),
 }
 ALLOWED_READ_ONLY_TOOLS: dict[str, frozenset[str]] = {
-    "AGY": frozenset(
-        {"view_file", "list_dir", "find_by_name", "grep_search", "read_url_content", "search_web", "finish"}
-    ),
+    "AGY": frozenset({"view_file", "search_web", "finish"}),
     "COPILOT": frozenset({"read", "search"}),
     "PI": frozenset({"read", "grep", "find", "ls"}),
 }

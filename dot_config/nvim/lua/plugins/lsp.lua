@@ -11,7 +11,7 @@ return {
         mise = {
           mason = false,
           cmd_cwd = vim.env.HOME,
-          init_options = { formatting = false },
+          init_options = { formatting = false, hover = false, completion = false },
         },
         ruff = { mason = false },
         -- Use OpenTofu's language server instead of terraformls.

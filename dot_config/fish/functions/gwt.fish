@@ -1,5 +1,5 @@
 # Docs: https://fishshell.com/docs/current/cmds/function.html
-function gwt --description "Create a git worktree, trust it for harnesses, and open a Zellij session"
+function gwt --description "Create a git worktree, inherit parent harness trust, and open a Zellij session"
     if test (count $argv) -lt 1 -o (count $argv) -gt 2
         echo "Usage: gwt <branch> [base]" >&2
         return 2
@@ -17,8 +17,19 @@ function gwt --description "Create a git worktree, trust it for harnesses, and o
     set -l base HEAD
     test (count $argv) -eq 2; and set base $argv[2]
 
-    set -l root (command git rev-parse --show-toplevel 2>/dev/null)
-    if test $status -ne 0 -o -z "$root"
+    set -l porcelain (command git worktree list --porcelain 2>/dev/null)
+    if test $status -ne 0 -o (count $porcelain) -eq 0
+        echo "gwt: not inside a git repository" >&2
+        return 1
+    end
+    set -l root ""
+    for line in $porcelain
+        if string match -q 'worktree *' -- "$line"
+            set root (path resolve -- (string sub -s 10 -- "$line"))
+            break
+        end
+    end
+    if test -z "$root"
         echo "gwt: not inside a git repository" >&2
         return 1
     end
@@ -42,7 +53,14 @@ function gwt --description "Create a git worktree, trust it for harnesses, and o
         command git -C "$root" worktree add -b "$branch" -- "$dest" "$base"; or return $status
     end
 
-    test -x "$HOME/.local/bin/dot"; and command "$HOME/.local/bin/dot" trust "$dest"
+    set -l dot_bin "$HOME/.local/bin/dot"
+    if not test -x "$dot_bin"
+        echo "gwt: dot CLI not found; skipping auto-trust for $dest" >&2
+    else if command "$dot_bin" trust --check "$root" >/dev/null 2>&1
+        command "$dot_bin" trust "$dest"
+    else
+        echo "gwt: parent repo is not trusted (or trust check failed); skipping auto-trust for $dest" >&2
+    end
 
     if set -q ZELLIJ
         set -l session_name (string replace -ra '[^A-Za-z0-9._-]+' '-' -- "$repo_name-$slug" | string trim -c '-')

@@ -8,18 +8,11 @@ import math
 import os
 import posixpath
 import re
-import shutil
-import subprocess
 import sys
 import unicodedata
 from collections.abc import Mapping
-from contextlib import suppress
-from pathlib import Path
 
 ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
-SESSION_RE = re.compile(r"^[A-Za-z0-9._-]+$")
-PANE_RE = re.compile(r"^[0-9]+$")
-UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 SEPARATOR = " · "
 STATES = {
     "error": ("\uf06a", "1;31"),
@@ -132,8 +125,8 @@ def _context_segment(payload: Mapping[str, object]) -> Segment | None:
     ctx = number(record(payload.get("context_window")).get("used_percentage"), 100)
     if ctx is None:
         return None
-    # Warn early (35% / 50%) so long sessions compact before context bloat.
-    return (f"\uf0e4 {ctx:.0f}%", "31" if ctx >= 50 else "33" if ctx >= 35 else "36", 1)
+    # Warn relative to the auto-compaction ceiling (60% / 80%) since agy 1.5.30+.
+    return (f"\uf0e4 {ctx:.0f}%", "31" if ctx >= 80 else "33" if ctx >= 60 else "36", 1)
 
 
 def _usage_segments(payload: Mapping[str, object]) -> list[Segment]:
@@ -172,7 +165,9 @@ def _alert_segments(payload: Mapping[str, object], tasks: float | None) -> list[
     segs: list[Segment] = []
     raw_subs = payload.get("subagents")
     running = (
-        sum(isinstance(x, dict) and x.get("status") == "running" for x in raw_subs) if isinstance(raw_subs, list) else 0
+        sum(isinstance(x, dict) and x.get("status") in {"running", "waiting"} for x in raw_subs)
+        if isinstance(raw_subs, list)
+        else 0
     )
     if running:
         segs.append((f"\uf0c0 {running} {'agent' if running == 1 else 'agents'}", "36", 1))
@@ -224,73 +219,6 @@ def render(payload: Mapping[str, object], *, color: bool = False) -> str:
     return f"\x1b[90m{SEPARATOR}\x1b[0m".join(f"\x1b[{shade}m{text}\x1b[0m" for text, shade, _prio in fitted)
 
 
-def _resurrect_cwd(payload: Mapping[str, object]) -> str | None:
-    """Return the first existing absolute workspace directory from payload."""
-    ws = record(payload.get("workspace"))
-    for candidate in (ws.get("project_dir"), ws.get("current_dir"), payload.get("cwd")):
-        if isinstance(candidate, str) and os.path.isabs(candidate) and os.path.isdir(candidate):
-            return candidate
-    return None
-
-
-def _write_pane_state(state_dir: Path, pane_id: str, target: str) -> None:
-    """Persist active pane state atomically with 0700/0600 permissions."""
-    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for folder in (state_dir.parent.parent, state_dir.parent, state_dir):
-        folder.chmod(0o700)
-    tmp = state_dir / f".{pane_id}.{os.getpid()}.tmp"
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.chmod(fd, 0o600)
-        os.write(fd, target.encode("utf-8"))
-    finally:
-        os.close(fd)
-    os.replace(tmp, state_dir / pane_id)
-
-
-def sync_zellij_pane(payload: Mapping[str, object]) -> None:
-    """Record the pane's active conversation and arm Zellij resurrection on change."""
-    if os.environ.get("ANTIGRAVITY_AGENT") == "1":
-        return
-    session = os.environ.get("ZELLIJ_SESSION_NAME", "")
-    pane_id = os.environ.get("ZELLIJ_PANE_ID", "")
-    cid = payload.get("conversation_id")
-    if (
-        not isinstance(cid, str)
-        or not UUID_RE.fullmatch(cid)
-        or session in {"", ".", ".."}
-        or not SESSION_RE.fullmatch(session)
-        or not PANE_RE.fullmatch(pane_id)
-    ):
-        return
-    cache_root = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
-    if not os.path.isabs(cache_root):
-        return
-    state_dir = Path(cache_root, "antigravity-cli", "zellij-panes", session)
-    state_file = state_dir / pane_id
-    target = f"active {cid}\n"
-    if state_file.is_file() and state_file.read_text(encoding="utf-8") == target:
-        return
-    _write_pane_state(state_dir, pane_id, target)
-    zellij_bin = shutil.which("zellij")
-    if not zellij_bin or not os.path.isabs(zellij_bin):
-        return
-    shims_fish = os.path.join(os.path.expanduser("~"), ".local", "share", "mise", "shims", "fish")
-    fish_bin = shims_fish if os.access(shims_fish, os.X_OK) else (shutil.which("fish") or "fish")
-    argv = [zellij_bin, "action", "set-resurrect-command", "-p", f"terminal_{pane_id}"]
-    if cwd := _resurrect_cwd(payload):
-        argv.extend(["--cwd", cwd])
-    argv.extend(["--", fish_bin, "-c", f"agy --conversation {cid}; exec fish"])
-    subprocess.run(
-        argv,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=1.0,
-        check=False,
-    )
-
-
 def main() -> None:
     """Read bounded JSON from stdin and print the formatted statusline."""
     # Failures stay quiet and never leak input, account details, or exception locals.
@@ -300,8 +228,6 @@ def main() -> None:
     except (ValueError, RecursionError, OSError):
         payload = None
     data = record(payload)
-    with suppress(OSError, subprocess.SubprocessError):
-        sync_zellij_pane(data)
     color = "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
     sys.stdout.write(render(data, color=color) + "\n")
 

@@ -12,10 +12,6 @@ from typing import TypedDict
 
 import pytest
 
-from repo_helpers import ROOT
-
-DOT_SRC = str(ROOT / "dot/src")
-
 
 class _StubCall(TypedDict):
     argv: list[str]
@@ -59,9 +55,10 @@ def _run(args: list[str], *, env: dict[str, str], cwd: Path) -> subprocess.Compl
     return subprocess.run(
         [sys.executable, "-m", "fmind_dot.agent_chrome", *args],
         cwd=cwd,
-        env={**env, "PYTHONPATH": DOT_SRC},
+        env=env,
         capture_output=True,
         text=True,
+        timeout=30,
         check=False,
     )
 
@@ -191,6 +188,13 @@ def test_start_isolated_and_guardrail_options_preserve_quoting(tmp_path: Path) -
         ["start", "--chrome-arg=--renderer-cmd-prefix=sh"],
         ["start", "--chrome-arg=--utility-cmd-prefix=sh"],
         ["start", "--chrome-arg=--disable-site-isolation-trials"],
+        ["start", "--chrome-arg=--browser-subprocess-path=/bin/sh"],
+        ["start", "--chrome-arg=--zygote-cmd-prefix=sh"],
+        ["start", "--chrome-arg=--ppapi-plugin-launcher=sh"],
+        ["start", "--chrome-arg=--log-net-log=/tmp/net.json"],
+        ["start", "--chrome-arg=--net-log-capture-mode=IncludeSensitive"],
+        ["start", "--chrome-arg=--disable-features=IsolateOrigins,site-per-process"],
+        ["start", "--chrome-arg=--unsafely-treat-insecure-origin-as-secure=http://example.com"],
     ],
 )
 def test_start_rejects_unsafe_or_unsupported_flags(tmp_path: Path, bad_args: list[str]) -> None:
@@ -250,7 +254,61 @@ def test_start_rejects_symlink_and_parent_traversal_profiles(tmp_path: Path) -> 
     res_dotdot = _run(["start"], env=env, cwd=tmp_path)
     assert res_dotdot.returncode == 2
     assert ".." in res_dotdot.stderr
+
+    non_personal = tmp_path / "real-dir"
+    non_personal.mkdir()
+    safe_link = tmp_path / "intermediate-link"
+    safe_link.symlink_to(non_personal)
+    env["AGENT_CHROME_PROFILE_DIR"] = str(safe_link / "nested/profile")
+    res_inter = _run(["start"], env=env, cwd=tmp_path)
+    assert res_inter.returncode == 2
+    assert "symlink" in res_inter.stderr
+    assert not (non_personal / "nested").exists()
     assert _read_calls(log_file) == []
+
+
+def test_start_allows_symlinked_home_and_catches_nonexistent_samefile_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env, log_file = _make_stub_cdt(tmp_path)
+    real_home = tmp_path / "var-home"
+    real_home.mkdir()
+    link_home = tmp_path / "home-link"
+    link_home.symlink_to(real_home)
+    env["HOME"] = str(link_home)
+    env["AGENT_CHROME_PROFILE_DIR"] = str(link_home / ".local/share/agent-chrome")
+    res_ok = _run(["start"], env=env, cwd=tmp_path)
+    assert res_ok.returncode == 0, res_ok.stderr
+    assert _read_calls(log_file)
+
+    # An intermediate symlink inside the symlinked HOME must still be rejected.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    nested_link = link_home / ".local/share/nested-link"
+    nested_link.symlink_to(outside)
+    env["AGENT_CHROME_PROFILE_DIR"] = str(nested_link / "profile")
+    res_bad = _run(["start"], env=env, cwd=tmp_path)
+    assert res_bad.returncode == 2
+    assert "symlink" in res_bad.stderr
+
+    # _is_same_or_under must check existing ancestors via samefile even if candidate does not exist yet.
+    from fmind_dot import agent_chrome
+
+    target = tmp_path / "real-chrome"
+    target.mkdir()
+    alias = tmp_path / "alias-chrome"
+    alias.mkdir()
+    missing_leaf = alias / "Default/Subdir"
+
+    real_samefile = os.path.samefile
+
+    def fake_samefile(a: str | os.PathLike[str], b: str | os.PathLike[str]) -> bool:
+        if Path(a) == alias and Path(b) == target:
+            return True
+        return real_samefile(a, b)
+
+    monkeypatch.setattr(agent_chrome.os.path, "samefile", fake_samefile)
+    assert agent_chrome._is_same_or_under(missing_leaf, target) is True
 
 
 def test_tool_call_fails_closed_when_daemon_not_running(tmp_path: Path) -> None:
@@ -311,6 +369,12 @@ def test_tool_call_reports_nonzero_status_exit(tmp_path: Path) -> None:
 def test_stop_prints_confirmation(tmp_path: Path) -> None:
     env, log_file = _make_stub_cdt(tmp_path, running=True)
 
+    help_res = _run(["stop", "--help"], env=env, cwd=tmp_path)
+    assert help_res.returncode == 0, help_res.stderr
+    assert "stopped" not in help_res.stdout
+    assert _read_calls(log_file)[0]["argv"][-4:] == ["--sessionId", "a9e47c01", "stop", "--help"]
+
+    log_file.unlink()
     result = _run(["stop"], env=env, cwd=tmp_path)
 
     assert result.returncode == 0, result.stderr
@@ -318,6 +382,30 @@ def test_stop_prints_confirmation(tmp_path: Path) -> None:
     calls = _read_calls(log_file)
     assert len(calls) == 1
     assert calls[0]["argv"][-3:] == ["--sessionId", "a9e47c01", "stop"]
+
+
+def test_cdt_env_disables_config_discovery_and_timeout_reports_subcommand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fmind_dot import agent_chrome
+
+    cdt_env = agent_chrome._cdt_env()
+    assert cdt_env["CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY"] == "1"
+    assert cdt_env["CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS"] == "1"
+    assert agent_chrome._cdt_command_label(["--sessionId", "abc123", "stop"]) == "stop"
+    assert agent_chrome._cdt_command_label(["--sessionId", "abc123", "new_page", "https://x"]) == "new_page"
+    fake_bin = tmp_path / "chrome-devtools"
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_bin.chmod(0o755)
+    monkeypatch.setattr(agent_chrome.shutil, "which", lambda _name: str(fake_bin))
+
+    def raise_timeout(*_a: object, **_kw: object) -> None:
+        raise subprocess.TimeoutExpired(cmd=["chrome-devtools"], timeout=60)
+
+    monkeypatch.setattr(agent_chrome.subprocess, "run", raise_timeout)
+    with pytest.raises(SystemExit) as stopped:
+        agent_chrome._run_cdt(["--sessionId", "a9e47c01", "stop"])
+    assert stopped.value.code == 2
 
 
 def test_invalid_session_id_fails_closed(tmp_path: Path) -> None:

@@ -43,7 +43,7 @@ map("n", "<leader>gm", function()
   end
   local root = LazyVim.root.git()
   local function git(...)
-    local result = vim.system({ "git", ... }, { cwd = root, text = true }):wait()
+    local result = vim.system({ "git", ... }, { cwd = root, text = true }):wait(5000)
     return result.code == 0 and vim.trim(result.stdout) or nil
   end
   local default = git("rev-parse", "--abbrev-ref", "origin/HEAD") or "main"

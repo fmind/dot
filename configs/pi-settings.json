@@ -3,8 +3,48 @@
   "mode": "0600",
   "managed": {
     "$schema": "https://pi.dev/schemas/settings.schema.json",
+    "autocompleteMaxVisible": 12,
+    "cacheWarming": "idle",
+    "collapseChangelog": true,
+    "compaction": {
+      "keepRecentTokens": 12000,
+      "reserveTokens": 8192
+    },
     "defaultProjectTrust": "ask",
+    "defaultTools": [
+      "+codemode",
+      "+grep",
+      "+find",
+      "+ls"
+    ],
     "enableAnalytics": false,
+    "markdown": {
+      "mermaid": "streaming"
+    },
+    "notices": {
+      "cacheMisses": true,
+      "cacheWarming": true,
+      "compactionCosts": true,
+      "reasoningDrops": true
+    },
+    "piVim": {
+      "clipboardMirror": "yank",
+      "cursorShape": {
+        "insert": "bar",
+        "normal": "block"
+      },
+      "labelPosition": "bottom-right",
+      "modeColors": {
+        "ex": "warning",
+        "insert": "success",
+        "normal": "borderAccent",
+        "visual": "customMessageLabel"
+      }
+    },
+    "quietStartup": "header",
+    "terminal": {
+      "showTerminalProgress": true
+    },
     "theme": "fmind"
   }
 }

@@ -128,10 +128,11 @@ def isolated_git(monkeypatch: pytest.MonkeyPatch) -> None:
             monkeypatch.delenv(key)
 
 
-@pytest.fixture(autouse=True)
-def isolated_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Drop desktop, multiplexer, and XDG variables during isolated tests."""
-    for key in (
+ISOLATED_ENV_VARS = frozenset(
+    {
+        "ANTIGRAVITY_CLOUD_PROJECT",
+        "CHEZMOI_SOURCE_DIR",
+        "CLICOLOR_FORCE",
         "CLOUDSDK_AUTH_ACCESS_TOKEN",
         "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE",
         "CLOUDSDK_BILLING_QUOTA_PROJECT",
@@ -139,6 +140,9 @@ def isolated_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
         "CLOUDSDK_CORE_PROJECT",
         "DATABRICKS_HOST",
         "DBUS_SESSION_BUS_ADDRESS",
+        "DOT_CONFIG_PATH",
+        "EMAIL",
+        "FORCE_COLOR",
         "GH_TOKEN",
         "GITHUB_TOKEN",
         "GOOGLE_APPLICATION_CREDENTIALS",
@@ -152,17 +156,27 @@ def isolated_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
         "HF_HUB_CACHE",
         "HUGGINGFACE_HUB_CACHE",
         "MISE_STATE_DIR",
+        "PYTHON_COLORS",
         "SONARQUBE_CLI_KEYCHAIN_FILE",
         "SSH_CONNECTION",
         "SSH_TTY",
         "XDG_CACHE_HOME",
         "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
         "XDG_RUNTIME_DIR",
         "XDG_STATE_HOME",
         "ZELLIJ",
         "ZELLIJ_PANE_ID",
         "ZELLIJ_SESSION_NAME",
-    ):
+        "_DOT_COMPLETE",
+    }
+)
+
+
+@pytest.fixture(autouse=True)
+def isolated_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Drop desktop, cloud, identity, multiplexer, and XDG variables during isolated tests."""
+    for key in ISOLATED_ENV_VARS:
         monkeypatch.delenv(key, raising=False)
 
 

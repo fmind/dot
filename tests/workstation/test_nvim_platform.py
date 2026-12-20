@@ -253,6 +253,9 @@ for _, secret in ipairs({
   ".env",
   ".env.production",
   ".config/dot/secrets/API_KEY",
+  ".config/gws/.encryption_key",
+  ".config/gws-personal/.encryption_key",
+  ".config/gh/hosts.yml",
   ".private.fish",
   "tls.key",
 }) do
@@ -356,4 +359,30 @@ vim.lsp.stop_client(vim.lsp.get_clients())
         LSP_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/lsp.lua"),
         TY_EXECUTABLE=ty,
         LSP_PROJECT=str(tmp_path),
+    )
+
+
+def test_linting_tofu_preserves_cmd_and_parser_after_lazyvim_merge(tmp_path: Path) -> None:
+    run_lua(
+        tmp_path,
+        """
+package.preload["lint.linters.tofu"] = function()
+  return function()
+    return {
+      cmd = "tofu",
+      args = { "-chdir=.", "validate", "-json" },
+      parser = function() return {} end,
+    }
+  end
+end
+local specs = dofile(vim.env.LINTING_CONFIG)
+local opts = specs[1].opts({}, {})
+local tofu = opts.linters.tofu
+assert(type(tofu) == "table", "tofu linter must be a complete table, not a partial override")
+assert(tofu.cmd == "tofu", "tofu linter lost cmd")
+assert(type(tofu.parser) == "function", "tofu linter lost parser")
+assert(type(tofu.condition) == "function", "tofu linter lost condition")
+assert(type(tofu.args) == "table" and type(tofu.args[1]) == "function", "tofu linter lost dynamic -chdir arg")
+""",
+        LINTING_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/linting.lua"),
     )

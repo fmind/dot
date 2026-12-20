@@ -207,7 +207,7 @@ def test_all_config_specs_merge_idempotently_and_reject_corrupt_json(harness: Ha
 
 
 def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> None:
-    # Antigravity settings: configures custom statusLine, preserves host policy, keeps sparse usageIndicators unset.
+    # Antigravity settings: configures custom statusLine, preserves host policy, syncs cross-machine preferences.
     agy_data = json.loads(
         _merge_repo_spec(
             "antigravity-settings.json",
@@ -229,6 +229,13 @@ def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> 
     assert agy_data["allowNonWorkspaceAccess"] is False
     assert agy_data["permissions"] == {"allow": ["command(git)"]}
     assert agy_data["sharedServer"] == "auto-start"
+    assert agy_data["historySize"] == 10000
+    assert agy_data["pickerGrouping"] == "grouped"
+    assert agy_data["runningLightSpeed"] == "fast"
+    assert agy_data["showTips"] is False
+    assert agy_data["usageIndicators"] == ["context"]
+    assert agy_data["verbosity"] == "high"
+    assert agy_data["voice"] == {"voiceMode": "dictation"}
     assert agy_data["model"] == "Gemini Helium (High)"
     assert agy_data["orchestrator"] == {
         "executor": "Gemini Helium (High)",
@@ -239,7 +246,6 @@ def test_harness_config_security_and_privacy_invariants(harness: HarnessEnv) -> 
         "enabled": True,
         "type": "command",
     }
-    assert "usageIndicators" not in agy_data
     assert "title" not in agy_data
 
     # Antigravity remote: preserves host identity and tightened non-workspace policy while enforcing TURBO presets.

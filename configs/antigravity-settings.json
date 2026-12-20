@@ -8,21 +8,32 @@
     "$schema": "https://antigravity.google/schemas/v1/settings.json",
     "artifactReviewPolicy": "always-proceed",
     "editorMode": "vim",
+    "historySize": 10000,
     "model": "Gemini Helium (High)",
     "notifications": true,
     "orchestrator": {
       "executor": "Gemini Helium (High)",
       "planner": "Gemini Neon (High)"
     },
+    "pickerGrouping": "grouped",
     "queuedMessages": "send-immediately",
+    "runningLightSpeed": "fast",
     "sharedServer": "auto-start",
     "showFeedbackSurvey": false,
+    "showTips": false,
     "statusLine": {
       "command": "~/.gemini/antigravity-cli/statusline.py",
       "enabled": true,
       "type": "command"
     },
     "toolPermission": "always-proceed",
-    "vimInsertFirst": true
+    "usageIndicators": [
+      "context"
+    ],
+    "verbosity": "high",
+    "vimInsertFirst": true,
+    "voice": {
+      "voiceMode": "dictation"
+    }
   }
 }
