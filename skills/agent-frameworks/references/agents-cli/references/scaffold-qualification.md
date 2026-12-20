@@ -32,6 +32,6 @@ Apply [python/foundation](../../../../python/references/foundation/GUIDE.md) che
    - Drop file-wide `# ruff: noqa` and blanket `[tool.ty.rules]` ignores (older `1.16.0` scaffolds shipped invalid `ty` keys), align `[tool.ty.environment] python-version` (generated `3.10`) to `requires-python`, and fix root causes.
    - Replace placeholder `assert 1 == 1` tests with offline behavior tests and wire commands via [mise](../../../../mise/SKILL.md).
 1. **Audit prereleases and env vars**: inspect alpha/beta lockfile packages (e.g., `opentelemetry-resourcedetector-gcp<=1.12.0a0`, though `1.14.0` is stable) and warnings. Keep `GOOGLE_GENAI_USE_ENTERPRISE=true` (fixed in Python templates in `1.16.0`), never `GOOGLE_GENAI_USE_VERTEXAI`.
-1. **Harden GitHub Actions**: replace mutable tags (`@v4`/`@v2`) and `secrets: inherit` with 40-hex SHAs + version comments, `persist-credentials: false`, named secrets, and [jactionlint](../../../../github/SKILL.md) compliance.
+1. **Harden GitHub Actions**: replace mutable tags (`@v4`/`@v2`) and `secrets: inherit` with 40-hex SHAs + version comments, `persist-credentials: false`, named secrets, and [arbitre](../../../../github/SKILL.md) compliance.
 
 Sources: [Google agents-cli](https://github.com/google/agents-cli) and [releases](https://github.com/google/agents-cli/releases).

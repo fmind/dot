@@ -9,7 +9,7 @@ pre-commit:
       run: dprint fmt --allow-no-files -- {staged_files}
       stage_fixed: true
     - name: check leaks (staged)
-      run: betterleaks git --staged --redact=100 --verbose --no-banner
+      run: bash -euo pipefail -c 'git diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --redact=100 --no-banner'
 pre-push:
   jobs:
     - name: run check

@@ -34,12 +34,12 @@ Opt-in gates:
 - Copy stack `mise.toml` (trimmed on `Lean / Solo`, full [repo-core.toml][rc] on `Standard+`), `.gitignore`, `.ignore`, and `AGENTS.md` (stack template or [project-setup][ps]), pinning tools via [mise][mise] and committing `mise.lock`.
 - For mixed stacks (`Python + infra/ + docs/ + Dockerfile`), keep Python `mise.toml` at root with `ci` and `security` (plus `cd` when publishing), using [ci-cd][ci] for personal vs client pins.
 
-| Layer            | Guides & templates                                                                             | Pinned `mise.toml` tools                                  |
-| :--------------- | :--------------------------------------------------------------------------------------------- | :-------------------------------------------------------- |
-| **Python / ML**  | [python][py] (`foundation`, `script`, `argparse`, web/UI), [mlops][ml]                         | `python`, `uv` (Ruff/ty/pytest in `uv.lock`)              |
-| **Agents / Web** | [agent-frameworks][af], [web-frontend][wf], [docs][docs] (`repository`, `site`, `adr-rfc`)     | Stack tools and `zensical` in `uv` dev deps (`docs/site`) |
-| **Cloud / IaC**  | [infra][infra] (`opentofu`, `docker`, `containerize`, `kubernetes`), [gcloud][gc]              | `opentofu`, `tflint`, `terraform-docs`, `trivy`           |
-| **CI & sec**     | [ci-cd][ci], [dependabot][dep], [jactionlint][ja], [code-security][cs], opt-in [SECURITY][sec] | Core tools (`shfmt`, `vale` as needed)                    |
+| Layer            | Guides & templates                                                                         | Pinned `mise.toml` tools                                  |
+| :--------------- | :----------------------------------------------------------------------------------------- | :-------------------------------------------------------- |
+| **Python / ML**  | [python][py] (`foundation`, `script`, `argparse`, web/UI), [mlops][ml]                     | `python`, `uv` (Ruff/ty/pytest in `uv.lock`)              |
+| **Agents / Web** | [agent-frameworks][af], [web-frontend][wf], [docs][docs] (`repository`, `site`, `adr-rfc`) | Stack tools and `zensical` in `uv` dev deps (`docs/site`) |
+| **Cloud / IaC**  | [infra][infra] (`opentofu`, `docker`, `containerize`, `kubernetes`), [gcloud][gc]          | `opentofu`, `tflint`, `terraform-docs`, `trivy`           |
+| **CI & sec**     | [ci-cd][ci], [dependabot][dep], [arbitre][ja], [code-security][cs], opt-in [SECURITY][sec] | Core tools (`shfmt`, `vale` as needed)                    |
 
 ### 2. Validate locally
 
@@ -77,7 +77,7 @@ gh repo create <owner>/<slug> --private --source . --push
 [fr]: ../../full-review/SKILL.md
 [gc]: ../../gcloud/SKILL.md
 [infra]: ../../infra/SKILL.md
-[ja]: ../templates/jactionlint.yaml
+[ja]: ../templates/arbitre.yaml
 [mise]: ../../mise/SKILL.md
 [ml]: ../../mlops/SKILL.md
 [ps]: ../../agent-harnesses/references/project-setup.md

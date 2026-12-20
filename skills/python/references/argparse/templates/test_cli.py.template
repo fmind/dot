@@ -57,6 +57,13 @@ def test_color_json_and_no_color_flag(capsys: pytest.CaptureFixture[str], monkey
     monkeypatch.setenv("FORCE_COLOR", "1")
     assert use_color(io.StringIO()) is True
     assert use_color(io.StringIO(), no_color=True) is False
+    monkeypatch.setenv("PYTHON_COLORS", "0")
+    assert use_color(FakeTTY()) is False
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.setenv("PYTHON_COLORS", "1")
+    assert use_color(io.StringIO()) is True
+    monkeypatch.delenv("PYTHON_COLORS", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
     assert style("ok", "pass", enabled=True) == "\x1b[1;32mok\x1b[0m"
     assert style("ok", "unknown", enabled=True) == "ok"
 

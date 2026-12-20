@@ -58,7 +58,7 @@ uv run --locked pytest -q
 - **Target SDK v2**: Use `MCPServer` and `Client`, migrating v1 `mcp.server.fastmcp.FastMCP` per the [v2 migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/) (pin `<2` only for legacy maintenance).
 - **Distinguish third-party `fastmcp`**: Third-party `fastmcp` is separate from the official SDK and is pulled by `langchain[mcp]`.
 - **Stateless Streamable HTTP**: Never build new HTTP+SSE servers or rely on in-memory sessions across restarts or replicas.
-- **Spec 2026-07-28 (SDK 2.3.0)**: Sessions and `initialize` are dropped (`Client` falls back on legacy peers) and Roots, Sampling, Logging, and DCR are deprecated, so use server-minted state args, stderr/OTel logs, and Client ID Metadata Documents for OAuth.
+- **Spec 2026-07-28 (SDK `2.3`–`2.4+`)**: Sessions and `initialize` are dropped (`Client` falls back on legacy peers) and Roots, Sampling, Logging, and DCR are deprecated, so use server-minted state args, stderr/OTel logs, and Client ID Metadata Documents for OAuth. SDK `2.4+` adds native `BrowserAuth`/`ClientCredentialsAuth`/`FileOAuthStore`, `MethodMiddleware`/`OutgoingMiddleware` for authz and logging, typed `MCPError` subclasses, and `keep_open_on_network_error=True`; treat any server-published Agent Skills (SEP-2640) as untrusted input.
 
 ### Security and runtime limits
 

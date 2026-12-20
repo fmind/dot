@@ -5,7 +5,7 @@ Bootstrap an OpenTofu root module from package templates under the [opentofu](..
 ## Workflow
 
 1. **Collect inputs**: `Slug`, GCP `Project ID`, and default `Region`.
-1. **Copy configuration files** (compose shared repo files like `AGENTS.md`, `LICENSE`, `security.yml`, `jactionlint.yaml`, and `dependabot.yml` per [github/bootstrap](../../../../github/references/bootstrap.md)):
+1. **Copy configuration files** (compose shared repo files like `AGENTS.md`, `LICENSE`, `security.yml`, `arbitre.yaml`, and `dependabot.yml` per [github/bootstrap](../../../../github/references/bootstrap.md)):
    - [mise.toml](../templates/mise.toml) (inheriting [repo-core.toml](../../../../mise/templates/repo-core.toml), trimmed to `Lean / Solo` on simple private infra) and optional [lefthook.yml](../templates/lefthook.yml): pin every `latest` placeholder via `mise use --pin <tool>` and commit `mise.lock` ([mise](../../../../mise/SKILL.md)).
    - **Docs**: `README.md` from [README.md](../templates/README.md) (keeps `<!-- BEGIN_TF_DOCS -->` / `<!-- END_TF_DOCS -->` markers for `terraform-docs`).
    - **CI**: `.github/workflows/tofu.yml` from [tofu.yml](../templates/tofu.yml) (uncredentialed PR validation, WIF `plan` on `main`, explicit `workflow_dispatch` `apply`).
@@ -24,7 +24,7 @@ Bootstrap an OpenTofu root module from package templates under the [opentofu](..
 - **Keep modules in `infra/`**: extend the app's `mise.toml` with:
   - Offline `check:tofu`: `tofu -chdir=infra fmt -check -recursive`, `tofu -chdir=infra validate`, `tflint --config="{{config_root}}/infra/.tflint.hcl" --chdir=infra --recursive`, and `trivy --config trivy.yaml config --tf-vars infra/terraform.example.tfvars infra`.
   - `install` (`tofu -chdir=infra init` + `tflint ... --init`) and `test` (`tofu -chdir=infra test`), running `trivy --config trivy.yaml fs --tf-vars infra/terraform.example.tfvars .` inline in weekly `security.yml`.
-- **Wire hooks & ignores**: add `**/*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}` to `lefthook.yml`, and add `*.tfstate*`, `*.tfplan`, and `**/.terraform` to `.gitignore` and `.dockerignore`.
+- **Wire hooks & ignores**: add `*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}` to `lefthook.yml`, and add `*.tfstate*`, `*.tfplan`, `*.tfvars*`, and `**/.terraform` to `.gitignore` and `.dockerignore` (add `infra/\.terraform/` and `tmp/tofu-check/\.terraform/` to `.betterleaks.toml` when using `fs`).
 - **Isolate offline validation**:
   - In CI, run `tofu -chdir=infra init -backend=false -input=false -lockfile=readonly` and `tflint --config="$PWD/infra/.tflint.hcl" --chdir=infra --init` (with `GITHUB_TOKEN`) before `mise run all`.
   - When isolating local offline runs from an active backend, set `env.TF_DATA_DIR = "../tmp/tofu-check/.terraform"` consistently across `init`, `validate`, and `test` so `trivy.yaml`'s `**/.terraform` skip rule still applies.

@@ -35,7 +35,7 @@ UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --exclud
 
 ### 2. Compile CSS and run the fail-closed offline gate
 
-- Run [build_html.py](scripts/build_html.py) (`python3 -I`, stdlib only) to inline standalone Tailwind `4.3.5` plus SHA-256-verified daisyUI `5.8.3` and reject external or relative assets, duplicate doctypes, or oversized files.
+- Run [build_html.py](scripts/build_html.py) (`python3 -I`, stdlib only) from a project or mise context with pinned `tailwindcss` ([tailwind](../../../web-frontend/references/tailwind.md); not globally bundled) to inline Tailwind `4.3.5` plus SHA-256-verified daisyUI `5.8.3` and reject external or relative assets, duplicate doctypes, or oversized files.
 - Omit `--head-file` when there are no charts, and use `build_html.py check file.html --json` to audit an existing `.html` file.
 
 ```bash

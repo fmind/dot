@@ -263,3 +263,10 @@ def test_run_tailwindcss_fails_closed_without_mise_fallback(mod: ModuleType, mon
 
 def test_template_page_has_valid_python_syntax() -> None:
     compile(TEMPLATE_PAGE.read_text(encoding="utf-8"), str(TEMPLATE_PAGE), "exec")
+
+
+def test_audit_html_checks_duplicate_attributes(mod: ModuleType) -> None:
+    findings = mod.audit_html(
+        '<!doctype html><html><body><img src="https://evil.com/leak.png" src="data:image/png;base64,AA=="></body></html>'
+    )
+    assert any("https://evil.com/leak.png" in item for item in findings)

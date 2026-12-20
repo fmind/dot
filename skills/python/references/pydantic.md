@@ -11,7 +11,7 @@ Validate untrusted external data at boundaries. Keep internal domain objects on 
 
 ### 1. Choose the lightest boundary tool
 
-- Add `pydantic` via `uv add pydantic` only when untrusted wire validation or JSON Schema earns its ~156 ms first-use cost.
+- Add `pydantic` via `UV_MALWARE_CHECK=1 uv add --preview-features malware-check pydantic` only when untrusted wire validation or JSON Schema earns its ~156 ms first-use cost.
 - Inspect the installed `pydantic` skill or `.venv/` source for version-specific details.
 
 ### 2. Encode constraints in types

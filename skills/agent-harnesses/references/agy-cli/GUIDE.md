@@ -39,14 +39,16 @@ Never hand-edit `antigravity_state.pbtxt`.
 - **Config files**: Manage `~/.gemini/antigravity-cli/settings.json` (sparse, ignores `hooks` and `enableTelemetry`, wires custom `statusLine` to `~/.gemini/antigravity-cli/statusline.py`), `keybindings.json`, and `~/.gemini/config/config.json` (`userSettings`, Remote Control).
 - **Theme and quota CLI**: Version `1.5.23+` adds `colorScheme: "adaptive"` and `/theme`, and `agy usage --json` (`1.5.22+`) checks quota standalone.
 - **Shell environment**: Wrap startup because `agy` runs `bash -c` without init, prepending mise shims, stripping `mise/installs/*`, `__MISE_*`, `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`, and `BRAIN_GWS_READONLY`, and disabling CLI prompts.
-- **Shared CLI server**: Managed `sharedServer: "auto-start"` (`1.6.1+`) attaches interactive tabs to `antigravity-cli-daemon` (or starts `agy server`) for instant exit and `/detach`, inspected via `agy server status`, restarted via `agy server restart --wait`, and bypassed per run with `--no-server`.
+- **Shared CLI server**: Managed `sharedServer: "auto-start"` (`1.6.0+`) attaches interactive tabs to `antigravity-cli-daemon` (or starts `agy server`) for instant exit and `/detach`, inspected via `agy server status`, restarted via `agy server restart --wait`, and bypassed per run with `--no-server`.
+- **Agent View & local Web UI**: `agy agentview` (`--needs-you`, `--remote-agent`, layout `Alt+[`/`Alt+]`, persistent `agentViewOnStart`, available offline in `1.6.1+`) lists active and waiting conversations across the shared server; top-level `agy --hub [--hub-port 4400]` opens the local Web UI, and top-level `--no-server` bypasses the shared server.
+- **File reading & plugins (`1.6.1+`)**: `read_file` omits `<line>:` prefixes by default and enables multimodal Office/PDF/audio/video slicing (`DocumentOptions`, `SpreadsheetOptions`, `VideoOptions`, `AudioOptions`, `ImageOptions`); Agent Plugins `1.1.0` portable `hooks.json` files load in local sessions.
 - **Conversation maintenance**: Inspect, shrink, or prune idle histories via `agy conversations list`, `agy conversations compact --dry-run`, and `agy conversations clean --older-than <dur>` ([remote-control](../remote-control.md#project-registry--conversation-maintenance)).
 - **Stalled auto-updates**: Set `AGY_CLI_DISABLE_AUTO_UPDATE=true` or remove `~/.gemini/antigravity-cli/updater/update.lock` if updates stall.
 
 ### Permissions and hooks
 
 - **Host rule precedence**: Host `ask` and `deny` rules override Always Proceed, and `unsandboxed(...)` is business/enterprise-only.
-- **Local deny policy**: `fmind/dot` keeps managed host `deny: []` for autonomous local workflows, relying on built-in guards (`1.5.24+` `.env`/`.git`/`~/.gemini` guards, `1.5.29+` shell env-hijack exact matching) or `--sandbox` on untrusted repos.
+- **Local deny policy**: `fmind/dot` leaves `permissions` unmanaged for autonomous local workflows, relying on built-in guards (`1.5.24+` `.env`/`.git`/`~/.gemini` guards, `1.5.29+`–`1.6.1+` shell env-hijack exact matching across Git/Python/Mercurial/Perforce/Java vars, `1.6.0+` unconditional OAuth/RC token blocks) or `--sandbox` on untrusted repos.
 - **Hooks**: Custom hooks live in `~/.gemini/config/hooks.json` and `.agents/hooks.json` (`/hooks`), block until exit, and fail open on crash ([notifications](../notifications.md)).
 
 ### Auth and plugins

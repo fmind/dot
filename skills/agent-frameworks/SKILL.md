@@ -14,7 +14,7 @@ Never auto-fallback to ambient keys, and remember that selecting a framework nev
 ### Choose a framework tier
 
 - **Direct SDK (`google-genai`)**: Use for single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC with `google-genai` 3.x and pure `httpx2`).
-- **Google ADK (`google-adk>=2.16`)**: Use as the primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` strictly opt-in for enterprise scaffolds).
+- **Google ADK (`google-adk>=2.17.1`)**: Use as the primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` strictly opt-in for enterprise scaffolds).
 - **LangGraph (`langgraph`, opt-in `langchain`)**: Use as the secondary tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs.
 - **PydanticAI (`pydantic-ai-slim[<provider>]`)**: Use as a lean typed non-Google option without checkpoints, and skip fat `pydantic-ai`.
 

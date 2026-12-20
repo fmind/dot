@@ -14,7 +14,7 @@ Exercise every exposed repo task and CLI entry point, reporting a pass/fail/skip
 - Inspect all mise tasks ([concise output](../../mise/references/task-conventions.md#concise-output) covers `quiet = true`), `[project.scripts]`, and `README.md` or CI commands before running.
 
 ```bash
-mise tasks ls --no-global --json --hidden | jq -r '.[] | [.name, ((.depends // []) | join(",")), ((.run // []) | join(" && "))] | @tsv'
+mise tasks ls --no-global --json --hidden | jq -r '.[] | [.name, ((.depends // []) | map(if type == "string" then . else (.task // tostring) end) | join(",")), ((.run // []) | map(if type == "string" then . else (.task // tostring) end) | join(" && "))] | @tsv'
 ```
 
 ### 2. Gate side effects

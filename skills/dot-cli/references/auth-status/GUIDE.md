@@ -52,7 +52,7 @@ jq -r 'select(has("accessToken")) | .expiresAt' ~/.aws/sso/cache/*.json
 
 ### Secret redaction
 
-- **Never print secrets**: Forbid `print-access-token`, `gh auth token`, `gws auth export`, `databricks auth token`, `hf auth token`, `kaggle auth print-access-token`, `kaggle config view`, `aws configure export-credentials`, and `--show-token`.
+- **Never print secrets**: Forbid `print-access-token`, `gh auth token`, `gws auth export`, `databricks auth token`, `databricks auth describe --sensitive`, `hf auth token`, `kaggle auth print-access-token`, `kaggle config view`, `aws configure export-credentials`, `pup auth token`, `pup api-keys`, `pup app-keys`, and `--show-token`.
 - **Never dump secret managers or token files**: Forbid `vault print token`, unfiltered `vault token lookup` (exposes `.data.id`), `bw get`, `bw unlock --raw`, and reading `~/.sonar/sonarqube-cli/tokens.json`, `~/.config/configstore/firebase-tools.json`, `~/.config/pup/`, or Cloudflare config tokens.
 
 ### Probe behavior

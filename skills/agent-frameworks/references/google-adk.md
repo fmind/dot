@@ -5,13 +5,13 @@ description: "Build Google ADK agents, workflows, tools, and sessions."
 
 # Google ADK
 
-Primary GCP agent framework beyond single calls or bounded thin loops in [google-genai](google-genai.md). Layer `'google-adk>=2.16'` onto the [Python foundation](../../python/references/foundation/references/bootstrap.md) (Python `3.14` and `3.15` compatible standalone) and serve on [Cloud Run](../../gcloud/references/cloud-run/GUIDE.md) via `adk api_server` or FastAPI plus `Runner`. Use [agents-cli](agents-cli/GUIDE.md) only for enterprise Agent Runtime, Gateway, Terraform, or BigQuery scaffolds.
+Primary GCP agent framework beyond single calls or bounded thin loops in [google-genai](google-genai.md). Layer `'google-adk>=2.17.1'` onto the [Python foundation](../../python/references/foundation/references/bootstrap.md) (Python `3.14` and `3.15` compatible standalone) and serve on [Cloud Run](../../gcloud/references/cloud-run/GUIDE.md) via `adk api_server` or FastAPI plus `Runner`. Use [agents-cli](agents-cli/GUIDE.md) only for enterprise Agent Runtime, Gateway, Terraform, or BigQuery scaffolds.
 
 ## Workflow
 
 ### 1. Bootstrap and match SDK version
 
-- Install `'google-adk>=2.16'` per [agent-frameworks](../SKILL.md#workflow) on the [Python foundation](../../python/references/foundation/references/bootstrap.md), or preserve an existing `agents-cli` layout.
+- Install `'google-adk>=2.17.1'` per [agent-frameworks](../SKILL.md#workflow) on the [Python foundation](../../python/references/foundation/references/bootstrap.md), or preserve an existing `agents-cli` layout.
 - Verify any upstream skill assumptions against the locked ADK version.
 
 ### 2. Set the runtime contract
@@ -21,7 +21,7 @@ Primary GCP agent framework beyond single calls or bounded thin loops in [google
 
 ### 3. Wire narrow tools and handle events
 
-- Define `root_agent` in `src/<package>/agent.py` (`app/agent.py` in `agents-cli` repos) with full type hints, bounded I/O, explicit errors, and code-enforced auth and idempotency. Use `BaseEnvironment` (`EnvironmentScope.USER`/`SESSION`) for sandboxes and `adk generate_agent_card` for A2A exposure.
+- Define `root_agent` in `src/<package>/agent.py` (`app/agent.py` in `agents-cli` repos) with full type hints, bounded I/O, explicit errors, and code-enforced auth and idempotency. Use `BaseEnvironment` (`EnvironmentScope.USER`/`SESSION`, releasing with `release()`) for sandboxes, `ClassifierNode` for routing, `to_mcp_server(app)` for full-App MCP export, and `adk generate_agent_card` for A2A exposure.
 - Consume the runner event stream separating tool calls, errors, empty or non-text parts, and final responses, and mutate state via tool or callback context or service events so deltas persist.
 
 ### 4. Test and evaluate offline first
@@ -31,7 +31,7 @@ Primary GCP agent framework beyond single calls or bounded thin loops in [google
 
 ## Gotchas
 
-- **`google-genai` 3.x support (`2.16+`)**: `google-adk>=2.16.0` supports `google-genai>=2.34,<4` (still pulling `httpx>=0.27,<1`), and `2.16.1` adds Gemini 4 Live support and automatic mTLS/SA token reload on 401. Never pair unpinned `google-adk` with `google-genai>=3.0` on older `<2.16` locks (backtracks to `1.1.1`).
+- **`google-genai` 3.x support (`2.16+` / `2.17.1+`)**: `google-adk>=2.16.0` supports `google-genai>=2.34,<4` (still pulling `httpx>=0.27,<1`), `2.16.1` adds Gemini 4 Live support and automatic mTLS/SA token reload on 401, and `2.17.1` adds security hardening and unversioned Gemini resolution. Never pair unpinned `google-adk` with `google-genai>=3.0` on older `<2.16` locks (backtracks to `1.1.1`).
 - **`FunctionNode` binding**: Defaults to `parameter_binding="state"`, not upstream node output, so pass `parameter_binding="node_input"` for upstream output and mutate `ctx.state` explicitly.
 - **State prefixes set scope**: Unprefixed is session-scoped, `user:` spans a user's sessions, `app:` spans users, and `temp:` is invocation-local. Keep user secrets and PII out of `app:`, and remember in-memory sessions reset on restart.
 - **Callbacks and Python range**: Verify installed callback signatures and test both continue and short-circuit returns. Standalone `google-adk>=2.16` runs on Python `3.14` and `3.15`, whereas `agents-cli` scaffolds must be checked before lifting their Python cap.

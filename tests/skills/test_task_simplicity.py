@@ -22,7 +22,6 @@ STARTERS = {
     "terraform": "skills/infra/references/opentofu/templates/mise.toml",
     "docs": "skills/docs/references/site/templates/mise.toml",
 }
-DOCS_STARTERS = ("skills/docs/references/site/templates/mise.toml",)
 # A hung task must fail its own test instead of consuming the CI job limit.
 TIMEOUT_SECONDS = 120
 
@@ -84,7 +83,8 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
     check_cmds = config["tasks"]["check"]["run"]
     assert isinstance(check_cmds, list)
     assert "mise lock --check" in check_cmds
-    assert any(cmd.startswith("betterleaks dir .") for cmd in check_cmds)
+    assert "arbitre --strict-exit" in check_cmds
+    assert any(cmd.startswith("betterleaks fs .") for cmd in check_cmds)
     assert "check:actions:online" not in config["tasks"]
     assert "check:leaks:full" not in config["tasks"]
     assert "check:network" not in config["tasks"]
@@ -120,7 +120,7 @@ def test_trivy_template_parity() -> None:
 @pytest.mark.parametrize("starter", STARTERS)
 def test_secret_scan_covers_untracked_files(tmp_path: Path, starter: str) -> None:
     config = tomllib.loads((ROOT / STARTERS[starter]).read_text(encoding="utf-8"))
-    leak_cmd = next(cmd for cmd in config["tasks"]["check"]["run"] if cmd.startswith("betterleaks dir ."))
+    leak_cmd = next(cmd for cmd in config["tasks"]["check"]["run"] if cmd.startswith("betterleaks fs ."))
     betterleaks = subprocess.check_output(["mise", "which", "betterleaks"], cwd=ROOT, text=True, timeout=60).strip()
     env = {
         "PATH": os.pathsep.join([str(Path(betterleaks).parent), os.defpath]),
@@ -264,7 +264,6 @@ def test_repository_lefthook_formatters_preserve_unselected_files(
             (tmp_path / "dot_local/bin").mkdir(parents=True)
             (tmp_path / "dot_local/bin/executable_nvim-tty").write_text(source)
             (tmp_path / "dot_local/libexec/systemd").mkdir(parents=True)
-            (tmp_path / "dot_local/libexec/executable_fixture").write_text(source)
             (tmp_path / "dot_local/libexec/systemd/executable_fixture").write_text(source)
         fmt_cmds = [cmd for cmd in mise_cfg["tasks"]["format"]["run"] if isinstance(cmd, str) and cmd_needle in cmd]
         assert fmt_cmds
@@ -295,7 +294,7 @@ def test_terraform_formatter_forwards_files_and_failures(tmp_path: Path) -> None
     selected = "selected space.tf"
     cmd = tofu_hook["run"].replace("{staged_files}", shlex.quote(selected))
     assert run(tmp_path, env, "sh", "-c", cmd).returncode == 0
-    assert json.loads((tmp_path / "tofu_args.json").read_text()) == ["fmt", "-recursive", selected]
+    assert json.loads((tmp_path / "tofu_args.json").read_text()) == ["fmt", selected]
     assert run(tmp_path, env, "mise", "run", "format").returncode == 0
     assert json.loads((tmp_path / "tofu_args.json").read_text()) == ["fmt", "-recursive"]
     assert json.loads((tmp_path / "dprint_args.json").read_text()) == ["fmt", "--allow-no-files"]
@@ -303,7 +302,7 @@ def test_terraform_formatter_forwards_files_and_failures(tmp_path: Path) -> None
     assert run(tmp_path, env, "sh", "-c", cmd).returncode != 0
 
 
-@pytest.mark.parametrize("starter_path", DOCS_STARTERS)
+@pytest.mark.parametrize("starter_path", [STARTERS["docs"]])
 def test_docs_serve_starters_validate_and_honor_port_override(tmp_path: Path, starter_path: str) -> None:
     shutil.copy2(ROOT / starter_path, tmp_path / "mise.toml")
     mise = shutil.which("mise")
@@ -342,3 +341,39 @@ def test_docs_serve_starters_validate_and_honor_port_override(tmp_path: Path, st
         "-a",
         "127.0.0.1:9123",
     ]
+
+
+def test_staged_betterleaks_hook_catches_secret_and_passes_clean_diff(tmp_path: Path) -> None:
+    jobs = yaml.safe_load((ROOT / "lefthook.yml").read_text(encoding="utf-8"))["pre-commit"]["jobs"]
+    safety = next(j for j in jobs if j.get("name") == "safety checks")
+    leak_job = next(j for j in safety["group"]["jobs"] if j.get("name") == "check leaks (staged)")
+    cmd = leak_job["run"]
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    subprocess.run(["git", "init", "-q", str(repo)], env=git_env, check=True, timeout=15)
+    (repo / "clean.txt").write_text("hello world\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "clean.txt"], env=git_env, check=True, timeout=15)
+    clean_res = subprocess.run(
+        ["sh", "-c", cmd], cwd=repo, env=git_env, capture_output=True, text=True, check=False, timeout=30
+    )
+    assert clean_res.returncode == 0, clean_res.stdout + clean_res.stderr
+
+    # Split prefix so repository secret scan never flags this test fixture.
+    fake_tok = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+    (repo / "leak.txt").write_text(f"TOKEN={fake_tok}\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "leak.txt"], env=git_env, check=True, timeout=15)
+    leak_res = subprocess.run(
+        ["sh", "-c", cmd], cwd=repo, env=git_env, capture_output=True, text=True, check=False, timeout=30
+    )
+    assert leak_res.returncode != 0
+    assert fake_tok not in (leak_res.stdout + leak_res.stderr)

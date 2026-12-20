@@ -173,15 +173,38 @@ def _ruleset_id(item: Record, base: str) -> int:
     return ruleset_id
 
 
-def _inspect_rulesets(base: str, report: Record) -> tuple[list[int], list[int]]:
-    rulesets = api_get(f"{base}/rulesets?includes_parents=false&per_page=100", paginate=True)
-    owned = [_ruleset_id(item, base) for item in rulesets if item.get("name") == RULESET_NAME]
-    owned_tags = [_ruleset_id(item, base) for item in rulesets if item.get("name") == TAG_RULESET_NAME]
-    report["rulesets"] = [{key: item.get(key) for key in ("id", "name", "enforcement")} for item in rulesets]
-    report["release_tags_protected"] = any(
-        item.get("enforcement") == "active" and (item.get("target") == "tag" or item.get("name") in TAG_RULESET_NAMES)
-        for item in rulesets
+def _tag_ruleset_covers_releases(base: str, item: Record) -> bool:
+    if item.get("enforcement") != "active" or item.get("target") != "tag":
+        return False
+    detail = (
+        item
+        if ("conditions" in item and "rules" in item)
+        else _as_record(
+            api_get(f"{base}/rulesets/{_ruleset_id(item, base)}?includes_parents=true"),
+            f"{base}/rulesets/{item.get('id')}",
+        )
     )
+    conditions = detail.get("conditions")
+    ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
+    include = ref_name.get("include") if isinstance(ref_name, dict) else None
+    exclude = ref_name.get("exclude") if isinstance(ref_name, dict) else None
+    if not isinstance(include, list) or not any(pat in {"refs/tags/v*", "~ALL"} for pat in include):
+        return False
+    if exclude not in (None, []):
+        return False
+    rules = detail.get("rules")
+    return isinstance(rules, list) and {"deletion", "update", "non_fast_forward"} <= {
+        rule.get("type") for rule in rules if isinstance(rule, dict)
+    }
+
+
+def _inspect_rulesets(base: str, report: Record) -> tuple[list[int], list[int]]:
+    rulesets = api_get(f"{base}/rulesets?includes_parents=true&per_page=100", paginate=True)
+    repo_rulesets = [item for item in rulesets if item.get("source_type", "Repository") == "Repository"]
+    owned = [_ruleset_id(item, base) for item in repo_rulesets if item.get("name") == RULESET_NAME]
+    owned_tags = [_ruleset_id(item, base) for item in repo_rulesets if item.get("name") == TAG_RULESET_NAME]
+    report["rulesets"] = [{key: item.get(key) for key in ("id", "name", "enforcement")} for item in rulesets]
+    report["release_tags_protected"] = any(_tag_ruleset_covers_releases(base, item) for item in rulesets)
     return owned, owned_tags
 
 
@@ -376,10 +399,14 @@ def _plan_public_security(
     expected: Record,
     notes: list[str],
     writes: list[tuple[str, str, Record | None]],
+    *,
+    skip_code_scanning: bool = False,
 ) -> None:
     expected |= {"private_vulnerability_reporting": True, "default_branch_protected": True}
     writes.append(("PUT", f"{base}/private-vulnerability-reporting", None))
-    if state.actions.get("enabled") is True:
+    if skip_code_scanning:
+        notes.append("CodeQL default setup skipped (--skip-code-scanning or advanced setup workflow)")
+    elif state.actions.get("enabled") is True:
         cs_state = state.report.get("code_scanning_default")
         if cs_state in {"not-configured", "configured"}:
             expected["code_scanning_default"] = "configured"
@@ -434,12 +461,14 @@ def _plan(state: State, args: argparse.Namespace) -> tuple[Record, list[str], li
             writes.append(("PUT", f"{base}/environments/{name}", environment_body(name, environment)))
     else:
         notes.append("no GitHub release or pypi/release environment yet; immutable releases skipped")
-    _plan_public_security(state, base, expected, notes, writes)
+    _plan_public_security(
+        state, base, expected, notes, writes, skip_code_scanning=bool(getattr(args, "skip_code_scanning", False))
+    )
     return expected, notes, writes
 
 
-def apply(state: State, args: argparse.Namespace) -> None:
-    """Change only what the baseline owns; every call is idempotent."""
+def apply(state: State, args: argparse.Namespace) -> bool:
+    """Change only what the baseline owns; return True when async CodeQL default setup was queued."""
     if problem := duplicates(state):
         raise BaselineError(f"{problem}; nothing was changed")
     _, _, writes = _plan(state, args)
@@ -449,12 +478,16 @@ def apply(state: State, args: argparse.Namespace) -> None:
     sys.stderr.write(shlex.join(["gh", "repo", "edit", state.repository, *flags]) + "\n")
     gh("repo", "edit", state.repository, *flags)
     base = f"repos/{state.repository}"
+    code_scanning_queued = False
     for method, path, body in writes:
         write(method, path, body)
+        if method == "PATCH" and path == f"{base}/code-scanning/default-setup":
+            code_scanning_queued = True
         if state.public and state.publishes and path.startswith(f"{base}/environments/"):
             env_name = path.rsplit("/", 1)[-1]
             if not deployment_policies(base, env_name)[0]:
                 write("POST", f"{path}/deployment-branch-policies", {"name": RELEASE_TAGS, "type": "tag"})
+    return code_scanning_queued
 
 
 def expectations(state: State, args: argparse.Namespace) -> tuple[Record, list[str]]:
@@ -482,21 +515,30 @@ def main(argv: list[str] | None = None) -> int:
         "--disable", action="append", default=[], choices=FEATURES, help="turn a sidebar feature off (repeatable)"
     )
     parser.add_argument(
+        "--skip-code-scanning",
+        action="store_true",
+        help="leave CodeQL default setup untouched (for repositories using CodeQL Advanced Setup workflows)",
+    )
+    parser.add_argument(
         "--skip-sha-pinning",
         action="store_true",
         help="leave the SHA-pin requirement as is while any uses: is unpinned",
     )
     args = parser.parse_args(argv)
+    code_scanning_queued = False
     try:
         before = after = inspect(args.repository)
         if args.apply:
-            apply(before, args)
+            code_scanning_queued = apply(before, args)
             after = inspect(args.repository)
     except BaselineError as error:
         sys.stderr.write(f"error: {error}\n")
         return 1
     expected, notes = expectations(after, args)
     found = after.report
+    if code_scanning_queued and found.get("code_scanning_default") == "not-configured":
+        notes.append("CodeQL default setup queued asynchronously (HTTP 202); rerun --check once setup completes")
+        expected.pop("code_scanning_default", None)
     drift = [
         f"{key}: expected {json.dumps(value)}, found {json.dumps(found.get(key))}"
         for key, value in expected.items()

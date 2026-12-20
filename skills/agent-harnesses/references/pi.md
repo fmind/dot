@@ -1,6 +1,6 @@
 ---
 name: pi
-description: "Operate Pi CLI fallback sessions, lean managed settings, and local models."
+description: "Operate Pi CLI fallback sessions, managed settings, and local models."
 ---
 
 # Pi CLI
@@ -11,7 +11,7 @@ Operate Pi (`pi`) sessions. See [host-discovery](host-discovery.md) for `AGENTS.
 
 - **Flags and Fish aliases**: `i` (`pi`), `-c` (`ii`), `-p` (`ipr`), `-r` (`ir`), `--mode json`, `--no-session`, `--model <provider/id>`, `--thinking <level>`, `--tools`, `--exclude-tools`, `--no-mcp`, and `pi config`.
 - **Shell environment**: Prepend mise shims (strip `mise/installs/*` and `__MISE_*` so workspace pins resolve via shims), disable git, gh, and gcloud prompts, and set `PI_SKIP_VERSION_CHECK=1`.
-- **Settings**: `~/.pi/agent/settings.json` stays lean (`defaultProjectTrust: "ask"`, `enableAnalytics: false`, `theme: "fmind"`). Install optional Pi packages or keybindings locally per host if needed.
+- **Settings**: `~/.pi/agent/settings.json` (`configs/pi-settings.json`, `0600`) manages `defaultProjectTrust: "ask"`, `enableAnalytics: false`, `theme: "fmind"`, `defaultTools` (`+codemode`, `+grep`, `+find`, `+ls`), `cacheWarming: "idle"`, `compaction`, `markdown.mermaid`, `notices`, `piVim`, `quietStartup`, `autocompleteMaxVisible`, `collapseChangelog`, and `terminal.showTerminalProgress: true`. Install optional Pi packages or keybindings locally per host if needed.
 
 ## Local Models (`vllm-mlx`)
 

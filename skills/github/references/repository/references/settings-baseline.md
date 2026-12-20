@@ -4,7 +4,7 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes. Pre
 
 ## Workflow
 
-1. **Select flags**: pass `--disable wiki --disable projects --disable discussions` on new repos (on existing repos, pass only requested removals, and pass `--disable issues` only if tracked externally). Add `--skip-sha-pinning` while workflows/actions have unpinned `uses:` ([jactionlint](../../jactionlint.md)).
+1. **Select flags**: pass `--disable wiki --disable projects --disable discussions` on new repos (on existing repos, pass only requested removals, and pass `--disable issues` only if tracked externally). Add `--skip-sha-pinning` while workflows/actions have unpinned `uses:` ([arbitre](../../arbitre.md)), or `--skip-code-scanning` when using CodeQL Advanced Setup workflows.
 1. **Preview (`GET`-only) or apply (`--apply`)**: aborts on failed reads or duplicate rulesets. Verify `state`, `changed`, `notes`, and `drift` JSON:
 
    ```bash
@@ -25,7 +25,8 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes. Pre
 | Private vulnerability reporting, CodeQL default setup, and `Protect default branch` ruleset | Public (CodeQL when Actions enabled)               |
 
 - **Immutable releases & env policies**: upload assets before publishing and rerun baseline after a repo's first release. Environment `PUT` preserves reviewers/`prevent_self_review`/`wait_timer`. Extra deploy policies appear in `drift` with `DELETE` paths for approval.
-- **Ruleset overwrite semantics**: `Protect default branch` blocks deletion/force-pushes without requiring PRs or signatures; `Protect release tags` blocks deleting, updating, or force-pushing `refs/tags/v*` on publishing repos. Running `--apply` overwrites an existing owned ruleset of that name via `PUT` (resetting manual edits) and aborts with IDs if duplicates exist.
+- **Ruleset overwrite semantics**: `Protect default branch` blocks deletion/force-pushes without requiring PRs or signatures; `Protect release tags` blocks deleting, updating, or force-pushing `refs/tags/v*` on publishing repos (`includes_parents=true` recognizes covering org tag rulesets without mutating them). Running `--apply` overwrites an existing owned ruleset of that name via `PUT` (resetting manual edits) and aborts with IDs if duplicates exist.
+- **CodeQL async setup & 403s**: `GET /code-scanning/default-setup` fails closed on HTTP 403 (insufficient scope, rate limit, or SSO; pass `--skip-code-scanning` explicitly when intentionally excluded), and async HTTP 202 `PATCH` responses that still read back `"not-configured"` emit a note instead of false drift (rerun `--check` once setup finishes).
 
 ## Gotchas
 

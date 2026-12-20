@@ -28,9 +28,9 @@ npx --yes @google/design.md@0.5.0 export --format css-vars ~/.agents/DESIGN.md
 
 ```bash
 # search, retrieve, or scan web platform guidance:
-DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.4 search "<topic>"
-DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.4 retrieve "<id>[,<id>]"
-DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.4 legacy-scan "<path>"
+DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.5 search "<topic>"
+DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.5 retrieve "<id>[,<id>]"
+DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.5 legacy-scan "<path>"
 ```
 
 ### 3. Verify live in a real browser

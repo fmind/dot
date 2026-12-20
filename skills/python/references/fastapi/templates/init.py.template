@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Sequence
 from contextlib import asynccontextmanager
+from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 lazy from importlib.metadata import version as package_version
@@ -72,6 +73,19 @@ async def check_readiness(db_session: ExecutableSession, *, timeout_seconds: flo
         return JSONResponse({"status": "not_ready", "database": "disconnected"}, status_code=503)
 
 
+def _security_headers(*, hsts: bool) -> dict[str, str]:
+    headers = {
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "x-frame-options": "DENY",
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+        "content-security-policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    }
+    if hsts:
+        headers["strict-transport-security"] = "max-age=31536000; includeSubDomains"
+    return headers
+
+
 class SecurityHeadersMiddleware:
     """Attach baseline HTTP security headers without buffering streaming responses."""
 
@@ -79,16 +93,7 @@ class SecurityHeadersMiddleware:
 
     def __init__(self, app: ASGIApp, *, hsts: bool) -> None:
         self._app = app
-        headers: list[tuple[bytes, bytes]] = [
-            (b"x-content-type-options", b"nosniff"),
-            (b"referrer-policy", b"strict-origin-when-cross-origin"),
-            (b"x-frame-options", b"DENY"),
-            (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
-            (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
-        ]
-        if hsts:
-            headers.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
-        self._headers = tuple(headers)
+        self._headers = tuple((key.encode("ascii"), value.encode("ascii")) for key, value in _security_headers(hsts=hsts).items())
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Inject missing security headers into HTTP response start messages."""
@@ -163,14 +168,15 @@ async def handle_validation_error(request: Request, exc: Exception) -> JSONRespo
     )
 
 
-async def handle_internal_error(request: Request, exc: Exception) -> JSONResponse:
-    """Return redacted RFC 9457 500s and log error_type plus locals-free stack frames."""
+async def handle_internal_error(request: Request, exc: Exception, *, hsts: bool = False) -> JSONResponse:
+    """Return redacted RFC 9457 500s with security headers (ServerErrorMiddleware bypasses user middleware)."""
     logger.error("Unhandled internal error", path=request.url.path, exc_info=exc)
     return _problem_response(
         request,
         status_code=500,
         title="Internal Server Error",
         detail="Internal Server Error",
+        headers=_security_headers(hsts=hsts),
         trace_id=current_trace_id(),
     )
 
@@ -217,7 +223,7 @@ def create_app(config: Settings) -> FastAPI:
     app.add_middleware(SecurityHeadersMiddleware, hsts=config.environment == "production")
     app.add_exception_handler(StarletteHTTPException, handle_http_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
-    app.add_exception_handler(Exception, handle_internal_error)
+    app.add_exception_handler(Exception, partial(handle_internal_error, hsts=config.environment == "production"))
 
     @app.get("/health")
     async def health_check() -> dict[str, str]:

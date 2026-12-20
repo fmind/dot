@@ -13,13 +13,13 @@ Delegate human effort and SOW pricing to [proposal](../proposal/SKILL.md).
 
 ### 1. Audit live spend first
 
-- Measure baselines across billing exports and ingest meters before proposing changes.
+- Measure baselines across billing exports (including FOCUS 1.5 AI token billing fields where exported) and ingest meters before proposing changes.
 - Use [gcloud/bigquery](../gcloud/references/bigquery.md) for billing exports and dry-run scan bytes, [cloud-ops/databricks](../cloud-ops/references/databricks/GUIDE.md) for warehouse and job DBU spend, and [cloud-ops/pup](../cloud-ops/references/pup.md) for log, trace, and metric ingest.
 
 ### 2. Pair alert budgets with hard ceilings
 
 - Treat billing budgets (`50%`, `80%`, `100%` actual and forecast plus anomaly alerts) as notifications only, since they never stop spend.
-- Pair budgets with hard service quotas, Cloud Billing spend caps, per-tenant circuit breakers, mandatory labels (`env`, `service`, `owner`, `cost-center`), and `infracost` plan cost diffs in [infra/opentofu](../infra/references/opentofu/GUIDE.md).
+- Pair budgets with hard service quotas, Cloud Billing spend caps (service-scoped and non-instantaneous), per-tenant circuit breakers, mandatory labels (`env`, `service`, `owner`, `cost-center`), and `infracost` plan cost diffs in [infra/opentofu](../infra/references/opentofu/GUIDE.md).
 
 ### 3. Cap compute, storage, and observability burn
 

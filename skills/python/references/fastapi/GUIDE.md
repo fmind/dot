@@ -19,8 +19,8 @@ Use [django](../django/GUIDE.md) for ORM/admin monoliths and [litestar](../lites
 
 ### 2. Lock wire contracts and RFC 9457 errors
 
-- Configure `FastAPI(max_body_size=1_048_576, telemetry={"logs": False})` and return RFC 9457 `application/problem+json` on HTTP, `422` validation, and redacted `500` errors ([api-design](../api-design.md)).
-- Attach baseline security headers via pure ASGI middleware, and check in `openapi.json` (exported from `app.openapi()`) in an offline pytest test so wire drift appears in PR diffs.
+- Configure `FastAPI(max_body_size=1_048_576, form_limits=..., telemetry={"logs": False})` (use `form_limits` with `python-multipart` for multipart caps) and return RFC 9457 `application/problem+json` on HTTP, `422` validation, and redacted `500` errors ([api-design](../api-design.md)).
+- Attach baseline security headers via pure ASGI middleware, attach the same headers on HTTP `500` handlers (`ServerErrorMiddleware` sits outside user middleware), and check in `openapi.json` (exported from `app.openapi()`) in an offline pytest test so wire drift appears in PR diffs.
 
 ### 3. Opt into native OpenTelemetry (`0.143+`)
 
@@ -34,10 +34,11 @@ Use [django](../django/GUIDE.md) for ORM/admin monoliths and [litestar](../lites
 - Use `ServerSentEvent(data=...)` for JSON-encoded values (strings are quoted) and `ServerSentEvent(raw_data=...)` for raw text.
 - Propagate `asyncio.CancelledError` and `await request.is_disconnected()` to cancel upstream streams under hard time and token caps.
 
-### 5. Test offline with `httpx2`
+### 5. Test offline with `httpx2` and manage dependencies (`0.165`–`0.168+`)
 
 - Declare dev `httpx2>=2.18.1`, since Starlette `1.10+` warns on legacy `httpx` in `TestClient` (failing `filterwarnings = ["error"]`) and `< 2.18.0` is affected by CVE-2026-140868.
 - Require FastAPI `>= 0.165.2` so the `opentelemetry._logs` deprecation warning on `opentelemetry-api>=1.46` resolves cleanly without pytest `filterwarnings` hacks.
+- Use `Depends(..., scope="lifespan")` and `@asynccontextmanager` dependencies for shared resources, plus `Depends(..., max_concurrency=N)` to bound concurrent execution (`0.165`–`0.168.3`).
 
 ## Gotchas
 

@@ -3,7 +3,7 @@
 # Shared repo-core baseline: skills/mise/templates/repo-core.toml.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.12.6"
+min_version = "2026.12.11"
 
 [settings]
 lockfile = true
@@ -24,9 +24,9 @@ TRIVY_NO_PROGRESS = "true"
 
 [tools]
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
+arbitre = "latest"
 betterleaks = "latest"
 dprint = "latest"
-jactionlint = "latest"
 lefthook = "latest"
 shellcheck = "latest"
 opentofu = "latest"
@@ -64,8 +64,9 @@ run = [
   'tflint --config="{{config_root}}/.tflint.hcl" --recursive',
   "mise lock --check",
   "dprint check",
-  "jactionlint --strict-exit",
-  "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner",
+  "arbitre --strict-exit",
+  "trivy --config trivy.yaml config --tf-vars terraform.example.tfvars .",
+  "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
 [tasks.format]

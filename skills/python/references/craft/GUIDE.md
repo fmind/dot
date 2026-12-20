@@ -34,10 +34,7 @@ Default new apps, CLIs, services, and scripts to Python `3.15+` (`3.14+` only fo
 
 ## Library Adoption Floor
 
-Check whether stdlib solves the problem in <= 30 lines without crypto, parser, or protocol risk before adding any dependency.
-
-- **Tier A (Production Runtime)**: Active <= 12 mo, `3.15` wheel (`pure`/`abi3`/`cp315`), >= 2M DL/mo (or official vendor SDK), org or >= 3 contributors, <= 10 transitive deps, typed, permissive OSI license, clean `uv audit`.
-- **Tier B (Dev / Test Only)**: Active <= 18 mo, clean under `pytest 9+` + `filterwarnings = ["error"]`, >= 1M DL/mo (or official ecosystem plugin), <= 10 direct deps, ~0 ms unused pytest startup overhead, permissive license.
+Check whether stdlib solves the problem in <= 30 lines without crypto, parser, or protocol risk before adding any dependency, then clear the Tier A (production) or Tier B (dev/test) bar in [library-floor](references/library-floor.md).
 
 ## Progressive Guides
 

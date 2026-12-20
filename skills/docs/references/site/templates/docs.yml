@@ -17,6 +17,7 @@ defaults:
   run:
     shell: bash
 env:
+  MISE_LOCKED: "1"
   UV_LOCKED: "1"
 jobs:
   build:
@@ -33,13 +34,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install tools using mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.6
+          version: 2026.12.11
           install_args: --locked
           # Install tools fresh on every deploy; the build itself never reads a CI cache.
           cache: false
+      - name: Sync locked environment
+        env:
+          UV_MALWARE_CHECK: "1"
+        run: uv sync --locked --preview-features malware-check
       - name: Validate and build site
         run: |
           mise run check

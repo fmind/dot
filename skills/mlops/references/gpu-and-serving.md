@@ -9,7 +9,7 @@ Configure reproducible PyTorch wheels with `uv` index routing and run bounded op
 
 ## PyTorch via `uv` (`[tool.uv.sources]`)
 
-Route CUDA vs CPU wheels explicitly in `pyproject.toml` so non-Linux dev machines lock CPU wheels alongside Linux GPU hosts without manual `pip install` (PyTorch 2.15 defaults to `cu132`, retiring `cu128`, and use mutually exclusive `cpu`/`cu132` extras with `[tool.uv] conflicts` when Linux CPU CI runners stay on CPU):
+Route CUDA vs CPU wheels explicitly in `pyproject.toml` so non-Linux dev machines lock CPU wheels alongside Linux GPU hosts without manual `pip install` (PyTorch 2.15+ defaults to `cu132`, retiring `cu128`; use mutually exclusive `cpu`/`cu132` extras with `[tool.uv] conflicts` when Linux CPU CI runners stay on CPU):
 
 ```toml
 [[tool.uv.index]]
@@ -43,7 +43,7 @@ torch = [
 - **Cloud Run and GKE cold starts**: Bake or stream verified weights from Artifact Registry or GCS (`run.googleapis.com/gpu-zonal-redundancy-disabled` only when policy permits), set `startup_probe` timeout above load duration, and verify VRAM headroom before raising `--max-model-len`.
 
 ```bash
-vllm serve <pinned-model-or-path> --host 127.0.0.1 --port 8000 \
+vllm serve <pinned-model-or-path> --revision <sha> --host 127.0.0.1 --port 8000 \
   --max-model-len <N> --gpu-memory-utilization 0.85 --max-num-seqs <N>
 ```
 

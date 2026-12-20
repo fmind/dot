@@ -27,7 +27,7 @@ gh api "repos/$repository/automated-security-fixes" --jq .enabled   # expect tru
 
 ### 3. Validate config and verify PRs locally
 
-- Run [jactionlint](jactionlint.md): with `profile: pedantic`, it enforces `dependabot-cooldown` (`default-days >= 7`) and `dependabot-missing-actions-update` (including local composite-action paths) with no override needed, and GitHub re-validates on push under Insights -> Dependency graph -> Dependabot.
+- Run [arbitre](arbitre.md): with `profile: pedantic`, it enforces `dependabot-cooldown` (`default-days >= 7`) and `dependabot-missing-actions-update` (including local composite-action paths) with no override needed, and GitHub re-validates on push under Insights -> Dependency graph -> Dependabot.
 - Verify Dependabot PRs locally before merge without ever enabling auto-merge.
 
 ```bash
@@ -50,4 +50,4 @@ mise run check && mise run test
 - [Dependabot options reference](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)
 - [Configure security updates](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/configure-security-updates)
 - [Supply-chain security changelog](https://blog.github.com/changelog/?label=supply-chain-security)
-- Companion skills: [code-security](../../code-security/references/code-review/GUIDE.md), [upgrade-tools](../../mise/references/upgrade-tools/GUIDE.md), [jactionlint](jactionlint.md), [settings baseline](repository/references/settings-baseline.md).
+- Companion skills: [code-security](../../code-security/references/code-review/GUIDE.md), [upgrade-tools](../../mise/references/upgrade-tools/GUIDE.md), [arbitre](arbitre.md), [settings baseline](repository/references/settings-baseline.md).

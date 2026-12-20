@@ -29,8 +29,8 @@ Use [write/html](../html/GUIDE.md) for clickable offline HTML prototypes, Figma 
 
 ```bash
 umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
-# optional SVG brand mark rasterization (verify no external href/url() first):
-magick -background none -density 400 rsvg:logo.svg "$SCRATCH/logo.png"
+# optional SVG brand mark rasterization via native Typst (verify no external href/url() first):
+printf '#set page(width: auto, height: auto, margin: 0pt, fill: none)\n#image("logo.svg")\n' | typst compile --format png --ppi 384 - "$SCRATCH/logo.png"
 ```
 
 ### 3. Upload privately as native Google Slides

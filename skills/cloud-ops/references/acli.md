@@ -5,7 +5,7 @@ description: "Search, update Jira and Confluence with acli."
 
 # Atlassian CLI
 
-Operate Jira and Confluence Cloud via `acli`. Atlassian ships no `acli` skill, so this connector owns auth, bounded reads, and write authority.
+Operate Jira and Confluence Cloud via `acli`. Atlassian ships no `acli` skill, so this connector owns auth, bounded reads, and write authority. Note: Atlassian is transitioning toward Teamwork Graph CLI (`twg`); treat `acli` as legacy-watch and verify before migrating automation.
 
 ## Workflow
 

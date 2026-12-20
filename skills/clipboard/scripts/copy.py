@@ -66,10 +66,8 @@ def _emit_osc52(payload: bytes) -> str:
     with tempfile.TemporaryDirectory(prefix="clipboard-osc52-") as tmp:
         payload_path = Path(tmp) / "payload"
         fd = os.open(payload_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        try:
-            os.write(fd, payload)
-        finally:
-            os.close(fd)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
         cmd = [
             zellij,
             "run",
@@ -168,10 +166,8 @@ def copy_text(payload: bytes, *, keep_final_newline: bool = False, osc52: bool =
 def _emit_osc52_from_file(path_str: str) -> int:
     path = Path(path_str)
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    try:
-        raw = os.read(fd, OSC52_LIMIT + 1)
-    finally:
-        os.close(fd)
+    with os.fdopen(fd, "rb") as handle:
+        raw = handle.read(OSC52_LIMIT + 1)
     if not raw or len(raw) > OSC52_LIMIT or b"\0" in raw:
         return 1
     raw.decode("utf-8")

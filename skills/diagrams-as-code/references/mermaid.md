@@ -38,18 +38,22 @@ flowchart LR
 
 ### 3. Validate, render, and inspect
 
-- Render with project-pinned `mmdc` (`mise use --pin npm:@mermaid-js/mermaid-cli`, not global), and inspect visually for clipping, edge crossings, light/dark contrast (opaque `#ffffff` canvas keeps dark ink visible in dark mode), spelling, label density, and mobile legibility.
+- Render standalone SVG or terminal ASCII/Unicode with project-pinned `npm:mermaid` (`>=13.0.0`, Node `>=20`, `mise use --pin npm:mermaid`): zero browser or Puppeteer dependency.
+- Inspect renders visually for clipping, edge crossings, light/dark contrast (opaque `#ffffff` canvas keeps dark ink visible in dark mode), spelling, label density, and mobile legibility.
 - Ship source first (adding SVG or PNG exports only when the target lacks Mermaid rendering) with `accTitle`/`accDescr` or surrounding prose stating the conclusion.
 
 ```bash
-mmdc -i diagram.mmd -o diagram.svg -b white --configFile ~/.agents/themes/mermaid/fmind.json
+mermaid render diagram.mmd --format svg > diagram.svg
+# terminal preview or stdin (options: --charset unicode|ascii, --width <N|auto>, --warnings):
+mermaid render diagram.mmd --format ascii
+# deterministic Node font metrics for TTF/OTF/WOFF2:
+mermaid font-table path/to/font.woff2 > font-table.json
 ```
 
 ## Gotchas
 
-- **Point `mmdc` at system Chrome**: Puppeteer downloads are disabled (`Could not find chrome-headless-shell`), and interactive Fish sets `PUPPETEER_EXECUTABLE_PATH`. Elsewhere, pass `PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome || command -v chromium)" mmdc -i diagram.mmd -o diagram.svg` (macOS: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).
-- **Exempt reviewed `chromium-bidi` pins**: `chrome-devtools-npm` publishes `chromium-bidi` without trusted-publisher provenance, so review the exact version and scope `"npm:@mermaid-js/mermaid-cli" = { version = "<exact>", trust_policy_excludes = ["chromium-bidi@<version>"] }`.
-- **Fonts and Mermaid 11/12 layout parity**: Declare root `config.fontFamily` so late web fonts do not clip labels, pass `--no-font-embed` when the host page provides fonts (`mmdc` 12 embeds ~170 KB), and pin root `config.layout: dagre` plus `config.look: classic` because Mermaid 12 (`mmdc`, Zensical `0.0.73+`) defaults to ELK (ignoring `flowchart.diagramPadding`) and `neo`.
+- **Pin frontmatter across v13 CLI, GitHub, and Zensical**: `mermaid render` reads YAML frontmatter `config:` directly (enforcing `CONFIG_SECURE_KEY` and `CONFIG_UNKNOWN_KEY` guardrails) and defaults to the `redux` theme in v13, so pin `config.layout: dagre`, `config.look: classic`, `config.theme: base`, `config.themeVariables`, and `config.fontFamily` to keep output consistent everywhere.
+- **Raster PNG/PDF without Chrome**: Rasterize v13 SVGs via Typst (`typst compile --format png --ppi 192`). Keep legacy `mmdc` (`npm:@mermaid-js/mermaid-cli`) strictly as a fallback for external `--configFile` exports (`dot_npmrc` sets `ignore-scripts=true`, so pass `PUPPETEER_EXECUTABLE_PATH`, and exempt reviewed `chromium-bidi` pins via `trust_policy_excludes`).
 - **Non-browser SVG consumers and portable labels**: Set root `config.htmlLabels: false` (omit deprecated `flowchart.htmlLabels`) before importing into docs, ImageMagick, or librsvg (which drop `<foreignObject>` text). Avoid HTML tags (`<br/>` strips into `Line1Line2` in strict previews, so use single-line `"Title (Detail)"`), remote images, JS callbacks, renderer plugins, cryptic IDs, and unverified metrics, splitting crowded diagrams (`LR` for processes, `TD` for hierarchies).
 - **Avoid bare `#` in `sequenceDiagram` labels**: Mermaid treats `#` inside sequence messages as an entity or comment marker and truncates (`Ticket #412` renders as `Ticket`), so write `Ticket 412` and inspect the render.
 

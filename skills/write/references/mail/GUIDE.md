@@ -63,7 +63,7 @@ python3 -I ~/.agents/skills/write/references/mail/scripts/draft_email.py "$SCRAT
 
 - **Draft-only boundary**: `draft_email.py` calls only `users.drafts.create` and `update`, never `messages.send` or `drafts.send`.
 - **Uncertain create recovery**: On uncertain create or read-back failure, check `gws gmail users drafts list` and rerun with `--draft-id`.
-- **In-place draft updates replace attachments**: `users.drafts.update` replaces the full MIME payload, so re-pass every `-a` file with `--draft-id` and verify `readbackAttachments` in JSON output.
+- **In-place draft updates replace attachments**: `users.drafts.update` replaces the full MIME payload, so re-pass every `-a` file (plus `--reply-to` and `--reply-all` on reply drafts) with `--draft-id` and verify `readbackAttachments` in JSON output.
 
 ### Formatting and recipients
 

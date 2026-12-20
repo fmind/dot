@@ -26,7 +26,7 @@ Keep discovery compact and load procedures on demand. `check:skills` checks sche
 - **Single root `SKILL.md`**: Never nest `SKILL.md`, keep dormant skills outside discovery roots, and limit frontmatter strictly to `name` and `description` (Git owns dates, author, and source, and repo `LICENSE` owns licensing).
 - **No frontmatter permissions**: Never add `allowed-tools`, `compatibility`, or `disable-model-invocation` to first-party skills, since frontmatter is not a security boundary and `check:skills` rejects extra fields.
 - **Token budgets**:
-  - Target `~200-500` tokens for collection routers excluding the generated guide index (`< 1,000` total), `< 1,200` for procedures, and strictly `< 1,500` for every non-template Markdown file ([evaluation](evaluation.md)).
+  - Target `~200-500` tokens for collection routers (hard cap `< 1,000` excluding guide index, `< 1,200` total), `< 1,200` for procedures, and strictly `< 1,500` for every non-template Markdown file ([evaluation](evaluation.md)).
   - `check:skills` hard-enforces discovery ceilings (`< 5,000` per scope for `AGENTS.md` + skill discovery, `< 2,000` for `supagents`; see [context budgets](../../dot-cli/references/context.md)).
 - **Authoring deltas**:
   - Keep only non-obvious flags, version quirks, security bounds, validation scripts, and Fmind defaults; drop stdlib trivia and vendor dumps ([vendor-skills](../../agent-harnesses/references/vendor-skills.md)).

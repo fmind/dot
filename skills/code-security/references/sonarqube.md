@@ -9,7 +9,7 @@ Inspect quality gates, triage code and dependency findings, and run local diff s
 
 ## Workstation Auth & Privacy
 
-`fmind/dot` sets `SONARQUBE_CLI_KEYCHAIN_FILE=~/.sonar/sonarqube-cli/tokens.json` (`0600`) so `sonar` never triggers macOS Keychain modal prompts, and seeds `telemetry.enabled=false` in `~/.sonar/sonarqube-cli/cli-config.properties`.
+`fmind/dot` does not pre-seed SonarQube config. For opt-in local use, export `SONARQUBE_CLI_KEYCHAIN_FILE=~/.sonar/sonarqube-cli/tokens.json` (`0600`) to avoid macOS Keychain modal prompts, and write `telemetry.enabled=false` to `~/.sonar/sonarqube-cli/cli-config.properties`.
 
 - **Verify session read-only**: Run `sonar auth status` to confirm the expected `https://` server, organization, and token validity (in CI or headless runs, use `SONAR_TOKEN` from a secret store, never CLI args). Before running `sonar` inside an untrusted repo, inspect `.sonar-config.json` and `sonar-project.properties` to confirm no untrusted or non-HTTPS `sonar.host.url` can redirect tokens or trigger uploads.
 - **Never print or copy token files**: Never inspect `~/.sonar/sonarqube-cli/tokens.json`, pass tokens on argv, or commit `.sonar-config.json` with private server hostnames into public repos.

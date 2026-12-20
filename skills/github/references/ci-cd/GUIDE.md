@@ -16,13 +16,13 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 
 ### 2. Add scheduled security scans
 
-- Copy [security.yml](templates/security.yml) for weekly full-history `betterleaks git`, `uv audit --locked`, and `jactionlint --online=strict` inline (keeping `mise.toml` free of CI-only tasks); on `fmind/*` repos, swap `jdx/mise-action` for `fmind/.github/actions/setup-mise@<sha> # v2.1.0` (`tools: uv betterleaks jactionlint shellcheck`, `cache: false`).
+- Copy [security.yml](templates/security.yml) for weekly full-history `betterleaks git`, `uv audit --locked`, and `arbitre --online=strict` inline (keeping `mise.toml` free of CI-only tasks); on `fmind/*` repos, swap `jdx/mise-action` for `fmind/.github/actions/setup-mise@<sha> # v2.1.0` (`tools: uv betterleaks arbitre shellcheck`, `cache: false`).
 - Add Trivy inline in `security.yml` ([trivy](../../../code-security/references/trivy/GUIDE.md)) for containers, IaC, or non-`uv` locks, replacing `uv audit` and the `uv` pin on non-Python repos (such as OpenTofu).
 - For optional PR commit-range secret scans, run `betterleaks git` on `pull_request` with `fetch-depth: 0` (pass `--config .betterleaks.toml` only for narrow commit-scoped rules without directory skips).
 
 ```bash
 # optional PR commit-range secret check:
-betterleaks git --redact=100 --verbose --no-banner --log-opts="${BASE_SHA}..${HEAD_SHA}"
+betterleaks git --redact=100 --no-banner --revision="${BASE_SHA}..${HEAD_SHA}"
 ```
 
 ### 3. Add optional CD
@@ -31,8 +31,8 @@ betterleaks git --redact=100 --verbose --no-banner --log-opts="${BASE_SHA}..${HE
 
 ### 4. Wire linting and Dependabot
 
-- Copy [jactionlint.yaml](../../templates/jactionlint.yaml) and [dependabot.yml](../../templates/dependabot.yml), pin `jactionlint` and `shellcheck`, and run `jactionlint` in `check` ([jactionlint](../jactionlint.md)).
-- Call local composite actions via `uses: $/.github/actions/<name>` on runners `>=2.336.0` (else `./` with `# jactionlint ignore=self-repository`) and set `directories: ["/", "/.github/actions/**/*"]` ([dependabot](../dependabot.md)).
+- Copy [arbitre.yaml](../../templates/arbitre.yaml) and [dependabot.yml](../../templates/dependabot.yml), pin `arbitre` and `shellcheck`, and run `arbitre` in `check` ([arbitre](../arbitre.md)).
+- Call local composite actions via `uses: $/.github/actions/<name>` on runners `>=2.336.0` (else `./` with `# arbitre ignore=self-repository`) and set `directories: ["/", "/.github/actions/**/*"]` ([dependabot](../dependabot.md)).
 
 ### 5. Verify workflows
 
@@ -48,20 +48,20 @@ betterleaks git --redact=100 --verbose --no-banner --log-opts="${BASE_SHA}..${HE
 
 ### Pinning and upgrades
 
-- **Pin actions immutably**: Standardize on `<owner>/<repo>@<sha> # vX.Y.Z` (`jactionlint` enforces full SHAs and version comments).
+- **Pin actions immutably**: Standardize on `<owner>/<repo>@<sha> # vX.Y.Z` (`arbitre` enforces full SHAs and version comments).
 - **Split upgrade ownership**: Dependabot refreshes Actions monthly (7-day cooldown) and patches lockfile CVEs, while [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md) owns planned upgrades.
 
 ## Gotchas
 
 ### Workflow security
 
-- **Injection and full-history scans**: Bind `${{ ... }}` via `env:` ([jactionlint](../jactionlint.md)), and keep `fetch-depth: 0` secret scans in scheduled `security.yml` with `timeout-minutes`.
+- **Injection and full-history scans**: Bind `${{ ... }}` via `env:` ([arbitre](../arbitre.md)), and keep `fetch-depth: 0` secret scans in scheduled `security.yml` with `timeout-minutes`.
 - **AI inputs and untrusted PRs**: Since `env:` never stops prompt injection, default to read-only jobs, withhold secrets and `id-token: write` on untrusted PRs, audit write sinks, and prove findings locally ([code-security](../../../code-security/references/code-review/GUIDE.md)).
 - **Tag-calling composite actions**: Under `sha_pinning_required`, nested `@v*` actions fail, so call the CLI directly.
 
 ### Agentic workflows
 
-- **Pin `gh-aw` supply chain**: Pin `gh extension install github/gh-aw --pin <tag>` and review `.github/workflows/*.lock.yml` as supply-chain artifacts (narrow `jactionlint` ignores to locks).
+- **Pin `gh-aw` supply chain**: Pin `gh extension install github/gh-aw --pin <tag>` and review `.github/workflows/*.lock.yml` as supply-chain artifacts (narrow `arbitre` ignores to locks).
 - **Bound `gh-aw` authority**: Start with `staged: true`, `max-turns`, and credit caps, and require authority before `gh aw run`, unstaged safe outputs, `--push`, or `--auto-merge-prs` ([gh-aw](https://github.com/github/gh-aw)).
 
 ## Documentation
@@ -71,4 +71,4 @@ betterleaks git --redact=100 --verbose --no-banner --log-opts="${BASE_SHA}..${HE
 - [Trusted Publishers](https://docs.pypi.org/trusted-publishers/)
 - [gh-action-pypi-publish](https://github.com/pypa/gh-action-pypi-publish)
 - [build-push-action](https://github.com/docker/build-push-action)
-- Companion skills: [python/foundation](../../../python/references/foundation/GUIDE.md), [jactionlint](../jactionlint.md), [trivy](../../../code-security/references/trivy/GUIDE.md), [containerize](../../../infra/references/containerize/GUIDE.md).
+- Companion skills: [python/foundation](../../../python/references/foundation/GUIDE.md), [arbitre](../arbitre.md), [trivy](../../../code-security/references/trivy/GUIDE.md), [containerize](../../../infra/references/containerize/GUIDE.md).

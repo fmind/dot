@@ -44,10 +44,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Install tools using mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.6
+          version: 2026.12.11
           install_args: --locked
           cache: false
       - name: Set lower-case registry path
@@ -119,10 +119,28 @@ jobs:
           subject-name: ${{ steps.image.outputs.repository }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+      - name: Check latest release tag
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(
+            gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' \
+              | sed 's|^refs/tags/||' \
+              | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' \
+              | LC_ALL=C sort -V \
+              | tail -n 1
+          )"
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
       - name: Promote verified image
         env:
           IMAGE_REPOSITORY: ${{ steps.image.outputs.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
+          LATEST_TAG: ${{ steps.latest.outputs.tag }}
         run: |
           [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "Invalid image release tag" >&2; exit 1; }
-          docker buildx imagetools create --prefer-index=false --tag "$IMAGE_REPOSITORY:$RELEASE_TAG" --tag "$IMAGE_REPOSITORY:latest" "$IMAGE"
+          tag_args=(--tag "$IMAGE_REPOSITORY:$RELEASE_TAG")
+          if [ "$RELEASE_TAG" = "$LATEST_TAG" ]; then
+            tag_args+=(--tag "$IMAGE_REPOSITORY:latest")
+          fi
+          docker buildx imagetools create --prefer-index=false "${tag_args[@]}" "$IMAGE"

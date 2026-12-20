@@ -11,7 +11,7 @@ Read-only status checks (check both exit code and parsed fields) and env-var ove
 | Kaggle       | `kaggle competitions list --page-size 1 >/dev/null`                                                                                                         | `kaggle auth login`                                      |
 | AWS SSO      | `aws sts get-caller-identity --profile <profile> --no-cli-pager`                                                                                            | `aws sso login --profile <profile>`                      |
 | Databricks   | `databricks auth profiles`                                                                                                                                  | `databricks auth login --host <url> --profile <profile>` |
-| Atlassian    | `acli auth status` / `acli jira auth status`                                                                                                                | `acli auth login`                                        |
+| Atlassian    | `acli auth status` / `acli jira auth status` / `acli confluence auth status`                                                                                | `acli auth login`                                        |
 | Cloudflare   | `cf -q auth whoami`                                                                                                                                         | `cf auth login --use-keyring`                            |
 | Datadog      | `pup auth status --site <site>`                                                                                                                             | `pup auth login --read-only --site <site>`               |
 | SonarQube    | `sonar auth status`                                                                                                                                         | `sonar auth login`                                       |
@@ -26,7 +26,7 @@ Report only variable names, never values (`gws` also reads ancestor `.env` `GOOG
 
 ```bash
 for name in GH_TOKEN GITHUB_TOKEN GOOGLE_APPLICATION_CREDENTIALS CLOUDSDK_AUTH_ACCESS_TOKEN \
-  CLOUDSDK_AUTH_ACCESS_TOKEN_FILE CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE CLOUDSDK_CONFIG \
+  CLOUDSDK_AUTH_ACCESS_TOKEN_FILE CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT CLOUDSDK_CONFIG \
   GOOGLE_WORKSPACE_CLI_CONFIG_DIR GOOGLE_WORKSPACE_CLI_TOKEN GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE \
   GWS_PROJECT GEMINI_API_KEY GOOGLE_API_KEY FIREBASE_TOKEN HF_TOKEN HF_TOKEN_PATH KAGGLE_API_TOKEN \
   KAGGLE_KEY AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SESSION_TOKEN DATABRICKS_HOST DATABRICKS_TOKEN \

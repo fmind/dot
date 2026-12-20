@@ -4,7 +4,7 @@ Opt-in supply-chain hardening, workspace/registry layout, and mechanical archite
 
 ## Supply-Chain Hardening & `uv audit`
 
-- **Wheel-only builds (`no-build`)**: on wheel-only projects set `[tool.uv] no-build = true` to block sdist build-backend execution. Use `no-binary-package = ["<pkg>"]` sparingly as an exception only for sdist-only packages, since `no-binary-package` forces sdist builds on _all_ platforms (even where wheels exist).
+- **Wheel-only builds (`no-build`)**: `[tool.uv] no-build = true` is already enabled by default in [pyproject.toml.template](../templates/pyproject.toml.template) to block sdist build-backend execution. Use `no-binary-package = ["<pkg>"]` sparingly as an exception only for sdist-only packages, since `no-binary-package` forces sdist builds on _all_ platforms (even where wheels exist).
 - **Release cooldown (`exclude-newer`)**: default `[tool.uv] exclude-newer = "2d"` in [pyproject.toml.template](../templates/pyproject.toml.template) matches `mise.toml`'s `minimum_release_age = "2d"`.
   - Override per package via `exclude-newer-package = { "<pkg>" = false }` or an ISO date only for urgent CVE fixes, and pair with the malware-check rule for `uv add`/`uv sync` in [uv](../GUIDE.md#uv).
 - **Inspect & verify**: inspect `.venv/` via `uv pip show`, unset `UV_*` (`UV_PROJECT`) on sibling repos instead of `--no-config`, and verify built wheels in CI with `UV_NO_EDITABLE: "1"` per [PyPI publishing](pypi.md).

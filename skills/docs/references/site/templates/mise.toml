@@ -4,7 +4,7 @@
 # Existing Python repos keep skills/python/references/foundation/templates/mise.toml and copy only build:docs and serve:docs.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.12.6"
+min_version = "2026.12.11"
 
 [settings]
 lockfile = true
@@ -20,9 +20,9 @@ task.run_auto_install = false
 
 [tools]
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
+arbitre = "latest"
 betterleaks = "latest"
 dprint = "latest"
-jactionlint = "latest"
 lefthook = "latest"
 shellcheck = "latest"
 lychee = "latest"
@@ -55,10 +55,10 @@ run = [
   "uv lock --check",
   "mise lock --check",
   "dprint check",
-  "jactionlint --strict-exit",
+  "arbitre --strict-exit",
   "lychee --offline --include-fragments --no-progress --extensions md .",
   "typos",
-  "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner",
+  "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
 [tasks.build]

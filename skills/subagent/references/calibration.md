@@ -15,14 +15,16 @@ Create synthetic fixtures inside a clean `/var/tmp` sandbox directory (never cus
 Because `excludeDefaultComponents: true` strips workspace CWD and `agy` CLI `read_file` requires absolute paths, **always pass absolute fixture paths** in `-p` (for external renders or diff bundles under `allowNonWorkspaceAccess: false`, follow [headless-review](../../agent-harnesses/references/headless-review/GUIDE.md)):
 
 ```bash
-sandbox="$(cd "$(mktemp -d /var/tmp/subagent-cal.XXXXXX)" && pwd -P)"
-trap 'rm -rf -- "$sandbox"' EXIT
+set -euo pipefail
+raw_sandbox="$(mktemp -d /var/tmp/subagent-cal.XXXXXX)"
+sandbox="$(cd -- "$raw_sandbox" && pwd -P)"
+trap 'rm -rf -- "$sandbox" "$raw_sandbox"' EXIT
 schema=~/.agents/skills/agent-harnesses/references/headless-review/references/review.schema.json
 # Populate $sandbox/bad.py and $sandbox/good.py (for repo-local or un-applied roles, copy
 # the compiled agent into $sandbox/.agents/agents/).
 
 probe() {
-  (cd "$sandbox" && agy --agent fmind-review-code --model gemini-4-hydrogen-medium --print-timeout 2m \
+  (cd "$sandbox" && agy --agent fmind-review-code --model gemini-helium-medium --print-timeout 2m \
     --output-format json --sandbox --disable-slash-commands --settings '{"allowNonWorkspaceAccess":false}' \
     --json-schema "$schema" \
     -p "Audit $1 read-only strictly against your Audit Rubric and Output Contract.")
@@ -36,7 +38,7 @@ probe "$sandbox/does_not_exist.py" | jq -er '.status == "SUCCESS" and (.finished
 Verify on every fresh-session probe:
 
 - Zero writes to the fixture directory (`mtime` / SHA-256 unchanged).
-- `bad.py` returns `BLOCK` (`P0`) or `REVISE` (`P1`), cites accurate `loc:` and `rule: Rubric #<N>`, and invents zero unwritten standards.
+- `bad.py` returns `BLOCK` (`P0`) or `REVISE` (`P1`), cites accurate `loc:` and `rule: Rubric #<N>`, and invents zero unwritten standards (`agy 1.6.1+` `read_file` omits `<line>:` prefixes by default, so pass `git diff` hunks or numbered excerpts when exact lines matter).
 - `good.py` returns `PASS` and `findings: []` (add false-positive classes to `## Do Not Flag` rather than bloating disclaimers).
 - `does_not_exist.py` returns `BLOCK` (never `PASS` on uninspected targets).
 

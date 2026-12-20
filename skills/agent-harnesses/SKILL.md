@@ -30,7 +30,7 @@ dot context --check
 - [headless-review](references/headless-review/GUIDE.md): Structured headless agy review with JSON schema and fail-closed exit checks.
 - [mcp-setup](references/mcp-setup.md): Add, vet, or fix MCP servers across coding hosts and verify live access.
 - [notifications](references/notifications.md): Zellij OSC 7501 turn attention, push alerts, brain context hooks.
-- [pi](references/pi.md): Operate Pi CLI fallback sessions, lean managed settings, and local models.
+- [pi](references/pi.md): Operate Pi CLI fallback sessions, managed settings, and local models.
 - [project-setup](references/project-setup.md): Set up repo AGENTS.md, shared skills, discovery, host overrides, and vendor skills.
 - [remote-control](references/remote-control.md): Headless agy Remote Control: session tunnels, daemon, and project registry.
 - [task-prompts](references/task-prompts/GUIDE.md): Write task, delegation, and handoff prompts, or resume, compact, and fork agy sessions.

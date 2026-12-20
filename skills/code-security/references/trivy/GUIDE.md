@@ -7,7 +7,7 @@ description: "Scan dependencies, IaC, images, and licenses, and generate SBOMs."
 
 Scan non-`uv` dependencies, IaC, images, licenses, and SBOMs with committed [trivy.yaml](templates/trivy.yaml).
 
-Set `exit-code: 1` to block, omit `secret` from `scan.scanners` so [betterleaks](../betterleaks.md) stays sole secret scanner (pure-Python repos without containers or IaC rely on `uv audit` and [jactionlint](../../../github/references/jactionlint.md)), and verify active scanners, severities, exclusions, and `ignore-unfixed` before claiming coverage (`uv.lock` and `aube-lock.yaml` carry no license metadata, so `license` evaluates container, OS, and installed package metadata).
+Set `exit-code: 1` to block, omit `secret` from `scan.scanners` so [betterleaks](../betterleaks.md) stays sole secret scanner (pure-Python repos without containers or IaC rely on `uv audit` and [arbitre](../../../github/references/arbitre.md)), and verify active scanners, severities, exclusions, and `ignore-unfixed` before claiming coverage (`uv.lock` and `aube-lock.yaml` carry no license metadata, so `license` evaluates container, OS, and installed package metadata).
 
 ## Workflow
 

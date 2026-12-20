@@ -175,6 +175,10 @@ def test_internal_error_redacts_body_and_logs_safe_frames(capsys: pytest.Capture
 
     assert response.status_code == 500
     assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "default-src 'none'" in response.headers["content-security-policy"]
+    assert "strict-transport-security" not in response.headers
     assert response.json()["detail"] == "Internal Server Error"
     assert "trace_id" not in response.json()
     assert traced.json()["trace_id"] == f"{0x1234:032x}"
@@ -186,6 +190,19 @@ def test_internal_error_redacts_body_and_logs_safe_frames(capsys: pytest.Capture
     assert error_record["error_type"] == "RuntimeError"
     assert any(":boom" in frame for frame in error_record["error_frames"])
     assert callable(handle_internal_error)
+
+    prod_app = create_app(
+        Settings(database_url=SecretStr("postgresql+asyncpg://unavailable.invalid/test"), environment="production")
+    )
+
+    @prod_app.get("/boom")
+    async def prod_boom() -> dict[str, str]:
+        raise RuntimeError("SYNTHETIC_SECRET_MARKER")
+
+    with TestClient(prod_app, raise_server_exceptions=False) as prod_client:
+        prod_500 = prod_client.get("/boom")
+    assert prod_500.status_code == 500
+    assert prod_500.headers["strict-transport-security"] == "max-age=31536000; includeSubDomains"
 
 
 def test_logging_redacts_exceptions_and_correlates_spans(

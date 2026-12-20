@@ -40,7 +40,7 @@ fish_indent --check <script.fish>
 
 ### Shell dialects and userland
 
-- **ShellCheck `0.12` vs `dash`**: ShellCheck `0.12` permits POSIX.1-2024 `$'...'` ANSI quoting that `dash` still rejects under `#!/bin/sh`.
+- **ShellCheck `0.11+`/`0.12` vs `dash`**: ShellCheck permits POSIX.1-2024 `$'...'` ANSI quoting (`dash 0.5.12` silently misparses it as literal `$` rather than rejecting) and `SC3040` allows `pipefail` still rejected by older `/bin/sh`.
 - **macOS Bash 3.2 empty arrays**: Under `set -u`, `"${arr[@]}"` fails when empty on Bash 3.2, so expand via `${arr[@]+"${arr[@]}"}`.
 - **GNU vs BSD userland drift**: `sed -i`, `mktemp`, `date`, `readlink -f`, and `xargs -r` diverge between macOS and Linux, so stick to POSIX flags or graduate to Python.
 

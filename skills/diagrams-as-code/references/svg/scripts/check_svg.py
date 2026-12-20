@@ -179,7 +179,6 @@ def screenshot(
     width: float,
     height: float,
     *,
-    scale: float = 1,
     binary: str | None = None,
     profile: Path | None = None,
 ) -> Path:
@@ -188,7 +187,7 @@ def screenshot(
     if profile is None:
         with tempfile.TemporaryDirectory(prefix=".svg-preview-", dir=out.parent) as temporary:
             staged = Path(temporary) / out.name
-            screenshot(source, staged, width, height, scale=scale, binary=browser, profile=Path(temporary) / "profile")
+            screenshot(source, staged, width, height, binary=browser, profile=Path(temporary) / "profile")
             return staged.replace(out)
     preferences = profile / "Default" / "Preferences"
     if not preferences.is_file():
@@ -201,9 +200,6 @@ def screenshot(
         preferences.write_text(
             json.dumps({"profile": {"default_content_setting_values": {"javascript": 2}}}), encoding="utf-8"
         )
-    scale_flags = (
-        [f"--force-device-scale-factor={scale:g}", "--default-background-color=00000000"] if scale != 1 else []
-    )
     completed = subprocess.run(
         [
             browser,
@@ -215,7 +211,6 @@ def screenshot(
             # Ignore system proxies, which could resolve hosts remotely.
             "--host-resolver-rules=MAP * ^NOTFOUND",
             "--no-proxy-server",
-            *scale_flags,
             f"--user-data-dir={profile}",
             f"--window-size={math.ceil(width)},{math.ceil(height)}",
             f"--screenshot={out.resolve()}",

@@ -325,12 +325,26 @@ def test_drive_upload_dry_run_and_validation(tmp_path: Path) -> None:
     assert "Invalid --drive-folder" in bad.stderr
 
 
-def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    mod = load_script("drive_upload", SCRIPTS / "drive_upload.py")
+@pytest.fixture
+def drive_upload_mod() -> ModuleType:
+    return _mod("drive_upload")
 
-    pdf = tmp_path / "deck.pdf"
-    pdf.write_bytes(b"%PDF-1.7\nhello\n")
-    expected_md5 = hashlib.md5(pdf.read_bytes(), usedforsecurity=False).hexdigest()
+
+def _make_upload_file(tmp_path: Path, name: str, content: bytes) -> tuple[Path, str]:
+    path = tmp_path / name
+    path.write_bytes(content)
+    return path, hashlib.md5(content, usedforsecurity=False).hexdigest()
+
+
+def _stub_drive_gws(monkeypatch: pytest.MonkeyPatch, mod: ModuleType, handler: object) -> None:
+    monkeypatch.setattr(mod, "run_gws", handler)
+
+
+def test_drive_upload_create_and_verify_with_mocked_gws(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, drive_upload_mod: ModuleType, subtests: pytest.Subtests
+) -> None:
+    mod = drive_upload_mod
+    pdf, expected_md5 = _make_upload_file(tmp_path, "deck.pdf", b"%PDF-1.7\nhello\n")
 
     calls: list[list[str]] = []
 
@@ -348,7 +362,8 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
         },
     }
 
-    def fake_run_gws(args: list[str], *, cwd: Path) -> dict[str, object]:
+    def fake_run_gws(args: list[str], *, cwd: Path, retry_transient: bool = False) -> dict[str, object]:
+        del retry_transient
         calls.append(args)
         assert (cwd / "upload.pdf").is_file()
         key = tuple(args[:3])
@@ -366,7 +381,8 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
     # --file-id without --name preserves the remote filename (omits --json metadata patch).
     calls.clear()
 
-    def fake_update_gws(args: list[str], *, cwd: Path) -> dict[str, object]:
+    def fake_update_gws(args: list[str], *, cwd: Path, retry_transient: bool = False) -> dict[str, object]:
+        del retry_transient
         calls.append(args)
         assert (cwd / "upload.pdf").is_file()
         if args[:3] == ["drive", "files", "update"]:
@@ -456,8 +472,8 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
         mod.upload_file(empty, drive_folder="folder_12345678")
 
     # Fail closed on missing or mismatched MD5 during read-back and invalid MIME types.
-    def missing_md5_gws(args: list[str], *, cwd: Path) -> dict[str, object]:
-        res = fake_run_gws(args, cwd=cwd)
+    def missing_md5_gws(args: list[str], *, cwd: Path, retry_transient: bool = False) -> dict[str, object]:
+        res = fake_run_gws(args, cwd=cwd, retry_transient=retry_transient)
         if args[:3] == ["drive", "files", "get"]:
             res.pop("md5Checksum", None)
         return res
@@ -469,8 +485,8 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
     with pytest.raises(ValueError, match="Invalid --content-type"):
         mod.upload_file(pdf, drive_folder="folder_12345678", content_type="not a mime", dry_run=True)
 
-    def bad_md5_gws(args: list[str], *, cwd: Path) -> dict[str, object]:
-        res = fake_run_gws(args, cwd=cwd)
+    def bad_md5_gws(args: list[str], *, cwd: Path, retry_transient: bool = False) -> dict[str, object]:
+        res = fake_run_gws(args, cwd=cwd, retry_transient=retry_transient)
         if args[:3] == ["drive", "files", "get"]:
             res["md5Checksum"] = "0" * 32
         return res
@@ -490,7 +506,7 @@ def test_drive_upload_create_and_verify_with_mocked_gws(tmp_path: Path, monkeypa
         "",
         "[]",
     ):
-        with pytest.raises(RuntimeError, match="expected valid JSON object"):
+        with subtests.test(payload=bad_payload), pytest.raises(RuntimeError, match="expected valid JSON object"):
             mod.parse_gws_json(bad_payload)
 
     monkeypatch.setattr(
@@ -525,6 +541,33 @@ def test_docs_text_handles_null_or_empty_text_run(tmp_path: Path) -> None:
     assert json.loads(result.stdout)["sections"][0]["text"] == "safe[footnote: 1]\n"
 
 
+def test_docs_text_labels_inline_suggestions_instead_of_concatenating(tmp_path: Path) -> None:
+    document = {
+        "documentId": "doc1",
+        "title": "Proposal",
+        "suggestionsViewMode": "SUGGESTIONS_INLINE",
+        "body": {
+            "content": [
+                {
+                    "paragraph": {
+                        "elements": [
+                            {"textRun": {"content": "Price: "}},
+                            {"textRun": {"content": "$100"}, "suggestedDeletionIds": ["s1"]},
+                            {"textRun": {"content": "$200"}, "suggestedInsertionIds": ["s1"]},
+                            {"textRun": {"content": "\n"}},
+                        ]
+                    }
+                }
+            ]
+        },
+    }
+    result = run_helper(tmp_path, "docs_text", json.dumps(document), as_subprocess=True)
+    assert result.returncode == 0, result.stderr
+    parsed = json.loads(result.stdout)
+    assert parsed["suggestionsViewMode"] == "SUGGESTIONS_INLINE"
+    assert parsed["sections"][0]["text"] == "Price: [del: $100][ins: $200]\n"
+
+
 def test_pages_accepts_explicit_json_null_fields(tmp_path: Path) -> None:
     payload = json.dumps({"files": [{"id": "1"}], "nextPageToken": None, "incompleteSearch": None})
     result = run_helper(tmp_path, "pages", payload, "--items", "files")
@@ -532,14 +575,15 @@ def test_pages_accepts_explicit_json_null_fields(tmp_path: Path) -> None:
     assert json.loads(result.stdout)["complete"] is True
 
 
-def test_drive_upload_verifies_protect_copy_on_readback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    mod = load_script("gws_drive_upload_protect", SCRIPTS / "drive_upload.py")
-    pdf = tmp_path / "brief.pdf"
+def test_drive_upload_verifies_protect_copy_on_readback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, drive_upload_mod: ModuleType
+) -> None:
+    mod = drive_upload_mod
     content = b"%PDF-1.7\nbody\n"
-    pdf.write_bytes(content)
-    digest = hashlib.md5(content, usedforsecurity=False).hexdigest()
+    pdf, digest = _make_upload_file(tmp_path, "brief.pdf", content)
 
-    def fake_gws(args: list[str], *, cwd: Path) -> dict[str, object]:
+    def fake_gws(args: list[str], *, cwd: Path, retry_transient: bool = False) -> dict[str, object]:
+        del retry_transient
         assert cwd.is_dir()
         if args[:3] == ["drive", "files", "list"]:
             return {"files": []}
@@ -559,13 +603,15 @@ def test_drive_upload_verifies_protect_copy_on_readback(tmp_path: Path, monkeypa
             }
         return {}
 
-    monkeypatch.setattr(mod, "run_gws", fake_gws)
+    _stub_drive_gws(monkeypatch, mod, fake_gws)
     with pytest.raises(RuntimeError, match="copyRequiresWriterPermission"):
         mod.upload_file(pdf, drive_folder="folder_12345678", protect_copy=True)
 
 
-def test_drive_upload_gws_session_errors_and_transient_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    mod = load_script("gws_drive_upload_runner", SCRIPTS / "drive_upload.py")
+def test_drive_upload_gws_session_errors_and_transient_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, drive_upload_mod: ModuleType
+) -> None:
+    mod = drive_upload_mod
     with mod.gws_session("test-gws-") as sess:
         env_file = sess / ".env"
         assert env_file.is_file()
@@ -600,12 +646,10 @@ def test_drive_upload_gws_session_errors_and_transient_retry(tmp_path: Path, mon
     assert attempts == 2
 
     # Non-numeric read-back size raises RuntimeError (not ValueError).
-    pdf = tmp_path / "doc.pdf"
-    pdf.write_bytes(b"%PDF-1.7\n")
-    digest = hashlib.md5(b"%PDF-1.7\n", usedforsecurity=False).hexdigest()
-    monkeypatch.setattr(
+    _pdf, digest = _make_upload_file(tmp_path, "doc.pdf", b"%PDF-1.7\n")
+    _stub_drive_gws(
+        monkeypatch,
         mod,
-        "run_gws",
         lambda _args, **_kw: {
             "id": "file_12345678",
             "name": "doc.pdf",

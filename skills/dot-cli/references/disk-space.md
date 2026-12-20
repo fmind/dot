@@ -11,7 +11,7 @@ Run an on-demand live headroom audit without deleting shared state or historical
 
 ### 1. Check filesystem headroom
 
-- Run `dot doctor --headroom` to inspect workspace, `$HOME`, `/var/tmp`, and explicit `TMPDIR` in one line (warns below 20 GiB free, exits `1` below 10 GiB disk or 1 GiB memory, matching `dot doctor`).
+- Run `dot doctor --headroom` to inspect workspace, `$HOME`, `/var/tmp`, and explicit `TMPDIR` in one line (warns below 20 GiB free, exits `1` below 10 GiB disk or 1 GiB memory, matching `dot doctor`'s disk limits).
 - Defer large optional builds or downloads unless projected peak usage leaves >= 20 GiB available (check available bytes, never summed directory sizes, and ignore full read-only auxiliary mounts).
 
 ```bash
@@ -32,7 +32,7 @@ du -sh "$(uv cache dir)"
 ### 3. Audit tool drift and preview cleanup read-only
 
 - Compare declarations, locks, backends, and installed versions per [upgrade-tools](../../mise/references/upgrade-tools/GUIDE.md) without editing pins or installing.
-- Preview cleanup with `mise prune --dry-run` (candidates can still back unvisited repos, venv symlinks, or running processes) and `docker system df -v` (`uv cache prune` has no `--dry-run`), never touching knowledge-base data or backups.
+- Preview cleanup with `mise ls --prunable` / `mise prune --dry-run` (candidates can still back unvisited repos or venv symlinks) and `docker system df -v` (`uv cache prune` has no `--dry-run`), never touching knowledge-base data or backups.
 - If `bf-watch.service`, `bf watch`, or another `uv run` holds the uv cache lock, stop and restart that process instead of passing `--force`.
 
 ### 4. Report or clean within scope

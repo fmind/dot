@@ -12,7 +12,7 @@ Operate non-GCP cloud, data, observability, and SaaS CLIs safely with explicit a
 ### Tool installation
 
 - **Global tools in `fmind/dot`**: `acli`, `databricks`/`genie`, and `hf` install globally.
-- **Project-pinned tools**: Pin `aws`, `npm:cf` (bare `cf` installs Cloud Foundry), and `pup` per project (`mise use --pin ...`) or host.
+- **Project-pinned tools**: Pin `aws`, `npm:cf` (bare `cf` installs Cloud Foundry), and `github:DataDog/pup` per project (`mise use --pin ...`) or host.
 
 ### Adjacent connectors
 

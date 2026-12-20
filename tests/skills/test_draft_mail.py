@@ -505,9 +505,22 @@ def test_cli_gws_banner_error_payload_and_malformed_json(
     assert mod.run_gws(["gmail", "users", "settings", "sendAs", "get"], "sendAs.get", cwd=tmp_path) == SAMPLE_SEND_AS
     assert attempts == 2
 
+    # drafts.create must never retry transient errors (prevents duplicate Gmail drafts).
+    create_attempts = 0
+
+    def _flaky_create(cmd: list[str], **_kw: object) -> object:
+        nonlocal create_attempts
+        create_attempts += 1
+        return mod.subprocess.CompletedProcess(cmd, 1, "", "HTTP request failed: reset\n")
+
+    monkeypatch.setattr(mod.subprocess, "run", _flaky_create)
+    with pytest.raises(RuntimeError, match="HTTP request failed"):
+        mod.run_gws(["gmail", "users", "drafts", "create"], "drafts.create", cwd=tmp_path)
+    assert create_attempts == 1
+
 
 def test_recipient_specials_crlf_and_quoted_html_sanitization(
-    mod: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    mod: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # RFC 5322 specials `.[]` in display names must be quoted so SMTP headers stay defect-free.
     built = mod.compose_draft_payload(
@@ -544,6 +557,7 @@ def test_recipient_specials_crlf_and_quoted_html_sanitization(
     assert "Line 1<br>Line 2" in ctx["quotedHtml"]
 
     # Invalid recipient flags fail before calling gws.
+    calls = _stub_gws(mod, monkeypatch)
     html_file = tmp_path / "body.html"
     html_file.write_text("<p>Hello.</p>", encoding="utf-8")
     for bad_argv in (
@@ -554,6 +568,12 @@ def test_recipient_specials_crlf_and_quoted_html_sanitization(
     ):
         assert mod.main(bad_argv) == 1
         assert "valid email address" in capsys.readouterr().err
+    assert calls == []
+
+    # Void <embed> tags must not swallow subsequent quoted reply text.
+    sanitized = mod._sanitize_quoted_html('<p>Before</p><embed src="x.swf"><p>After embed</p>')
+    assert "<embed" not in sanitized
+    assert "After embed" in sanitized
 
     # Untrusted parent HTML in replies must strip scripts/handlers and balance breakout tags.
     evil_parent: dict[str, Any] = {

@@ -32,7 +32,7 @@ a2a send <url> "<prompt>"
 
 ### 4. Harden peers and egress
 
-- Authenticate peers, authorize every task read and write per caller, enforce timeouts and size caps, validate advertised and callback URLs at connect time before egress ([ssrf-egress](../../code-security/references/code-review/references/ssrf-egress.md)), and test idempotent retries.
+- Authenticate peers, authorize every task read and write per caller, enforce timeouts and size caps, validate advertised and callback URLs at connect time before egress ([ssrf-egress](../../code-security/references/code-review/references/ssrf-egress.md)), and test idempotent retries. On `a2a-sdk>=1.4`, use the built-in OpenTelemetry plugin, wrap-call hooks, and server-side required-extension enforcement.
 
 ## Gotchas
 

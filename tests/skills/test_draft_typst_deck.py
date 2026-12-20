@@ -610,6 +610,33 @@ def test_check_fails_closed_on_draft_mode_and_supports_client_palettes(
     assert mod.main(["check", str(sym_deck), "--pptx", str(sym_pptx), "--allow-font-warnings"]) == 1
     assert "symlink" in capsys.readouterr().err.lower()
     assert outside.read_text(encoding="utf-8") == "do-not-overwrite\n"
+    sym_pptx.unlink()
+    ext_preview = tmp_path / "ext-preview"
+    ext_preview.mkdir()
+    sentinel = ext_preview / "deck-1.png"
+    sentinel.write_bytes(b"keep")
+    (sym_deck_dir / "_preview").symlink_to(ext_preview, target_is_directory=True)
+    assert mod.main(["check", str(sym_deck), "--allow-font-warnings"]) == 1
+    assert "symlink" in capsys.readouterr().err.lower()
+    assert sentinel.read_bytes() == b"keep"
+    (sym_deck_dir / "_preview").unlink()
+
+    # OOXML theme style lists satisfy ECMA-376 minOccurs=3 and slideMaster includes txStyles.
+    import xml.etree.ElementTree as ET
+
+    pptx_builder = load_script("pptx_builder", SCRIPT.with_name("pptx_builder.py"))
+    assert pptx_builder.theme_xml("Fmind")
+    out_pptx = tmp_path / "ecma.pptx"
+    assert mod.main(["check", str(sym_deck), "--pptx", str(out_pptx), "--allow-font-warnings"]) == 0
+    with zipfile.ZipFile(out_pptx) as zf:
+        theme_root = ET.fromstring(zf.read("ppt/theme/theme1.xml"))  # noqa: S314
+        ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+        for tag in ("fillStyleLst", "lnStyleLst", "effectStyleLst", "bgFillStyleLst"):
+            lst = theme_root.find(f".//a:{tag}", ns)
+            assert lst is not None, tag
+            assert len(lst) >= 3, tag
+        master_xml = zf.read("ppt/slideMasters/slideMaster1.xml").decode("utf-8")
+        assert "<p:txStyles>" in master_xml
 
     # Neutral and custom palette overrides change rendered colors on decks, briefs, and diagrams without leaking #174ea6.
     pkg_args = ["--package-path", str(LOCAL_PACKAGES)]

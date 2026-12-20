@@ -34,14 +34,14 @@ jobs:
           persist-credentials: false # scanners only read the checkout
       - name: Install mise system
         id: setup
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.6
+          version: 2026.12.11
           install_args: --locked
           cache: false
       - name: Scan complete Git history
-        run: betterleaks git --redact=100 --verbose --no-banner
+        run: betterleaks git --redact=100 --no-banner
       - name: Audit locked dependencies
         # Run even if history scan fails so one finding never masks other weekly audits.
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
@@ -50,4 +50,4 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: jactionlint --online=strict --strict-exit
+        run: arbitre --online=strict --strict-exit

@@ -23,7 +23,7 @@ dot context --source . --project . --details --check
 
 - **Top-quartile loaded skills**: trim model-known basics aggressively, tighten visual/security defaults, and ensure examples match current tool versions.
 - **Zero-load mature skills (`>30` days since creation)**: inspect discovery description, missing triggers, or overlap with a neighboring owner ([package-rules.md](package-rules.md)). Merge thin siblings or demote to `.agents/skills/` or a plain `references/` note instead of keeping unused global discovery overhead.
-- **Over-budget skills**: keep collection routers within `~200–500` tokens excluding the generated guide index (`< 1,000` total), procedures `< 1,200` tokens, and every non-template Markdown file strictly `< 1,500` tokens by moving deep edge cases into `references/`.
+- **Over-budget skills**: keep collection routers within `~200–500` tokens (hard cap `< 1,000` excluding guide index, `< 1,200` total), procedures `< 1,200` tokens, and every non-template Markdown file strictly `< 1,500` tokens by moving deep edge cases into `references/`.
 
 ## 3. Probe Adoption and Trigger Fit
 

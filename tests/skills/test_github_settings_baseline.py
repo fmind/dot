@@ -1,13 +1,14 @@
 """Run the GitHub settings baseline script against a fake gh that records every call."""
 
-import io
 import json
 import os
 import subprocess
 import sys
-from contextlib import redirect_stderr, redirect_stdout
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from repo_helpers import ROOT, load_script
 
@@ -84,7 +85,7 @@ def public_before(rulesets: list[dict[str, Any]] | None = None) -> dict[str, Any
         f"GET {BASE}/releases?per_page=1": [{"id": 1}],
         f"GET {BASE}/private-vulnerability-reporting": {"enabled": False},
         f"GET {BASE}/code-scanning/default-setup": {"state": "not-configured"},
-        f"GET {BASE}/rulesets?includes_parents=false&per_page=100": [rulesets or []],
+        f"GET {BASE}/rulesets?includes_parents=true&per_page=100": [rulesets or []],
         f"GET {BASE}/rules/branches/main?per_page=100": [[]],
         f"GET {BASE}/environments/pypi/deployment-branch-policies?per_page=100": [{"branch_policies": []}],
     }
@@ -120,10 +121,17 @@ def public_after() -> dict[str, Any]:
         f"GET {BASE}/immutable-releases": {"enabled": True, "enforced_by_owner": False},
         f"GET {BASE}/private-vulnerability-reporting": {"enabled": True},
         f"GET {BASE}/code-scanning/default-setup": {"state": "configured"},
-        f"GET {BASE}/rulesets?includes_parents=false&per_page=100": [
+        f"GET {BASE}/rulesets?includes_parents=true&per_page=100": [
             [
                 {"id": 3, "name": "Protect default branch", "enforcement": "active", "target": "branch"},
-                {"id": 4, "name": "Protect release tags", "enforcement": "active", "target": "tag"},
+                {
+                    "id": 4,
+                    "name": "Protect release tags",
+                    "enforcement": "active",
+                    "target": "tag",
+                    "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+                    "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "non_fast_forward"}],
+                },
             ]
         ],
         f"GET {BASE}/rules/branches/main?per_page=100": [[{"type": "deletion"}, {"type": "non_fast_forward"}]],
@@ -133,42 +141,12 @@ def public_after() -> dict[str, Any]:
     }
 
 
-def run(
-    tmp_path: Path, scenario: dict[str, Any], *args: str, repo: str = "owner/repo", in_process: bool = True
-) -> tuple[subprocess.CompletedProcess[str], list[dict[str, Any]]]:
-    if in_process:
-        calls: list[dict[str, Any]] = []
-        mutated = False
-        after = False
+BaselineResult = tuple[subprocess.CompletedProcess[str], list[dict[str, Any]]]
 
-        def fake_gh(*gh_args: str, body: object = None) -> str:
-            nonlocal mutated, after
-            arg_list = list(gh_args)
-            calls.append({"args": arg_list, "body": body})
-            if arg_list[0] != "api" or arg_list[2] != "GET":
-                mutated = True
-                return ""
-            if mutated and arg_list[-1] == "repos/owner/repo":
-                after = True
-            responses = {**scenario["before"], **(scenario.get("after", {}) if after else {})}
-            key = f"GET {arg_list[-1]}"
-            if key not in responses:
-                raise _BASELINE.NotFoundError(f"gh {' '.join(arg_list)}: gh: Not Found (HTTP 404)")
-            return json.dumps(responses[key])
 
-        stdout, stderr = io.StringIO(), io.StringIO()
-        original_gh = _BASELINE.gh
-        _BASELINE.gh = fake_gh
-        try:
-            with redirect_stdout(stdout), redirect_stderr(stderr):
-                try:
-                    rc = int(_BASELINE.main([repo, *args]))
-                except SystemExit as exc:
-                    rc = exc.code if isinstance(exc.code, int) else 1
-        finally:
-            _BASELINE.gh = original_gh
-        return subprocess.CompletedProcess([str(SCRIPT), repo, *args], rc, stdout.getvalue(), stderr.getvalue()), calls
-
+def run_baseline_subprocess(
+    tmp_path: Path, scenario: dict[str, Any], *args: str, repo: str = "owner/repo"
+) -> BaselineResult:
     gh = tmp_path / "gh"
     gh.write_text(f"#!{sys.executable}\n{FAKE_GH}", encoding="utf-8")
     gh.chmod(0o700)
@@ -192,6 +170,44 @@ def run(
     return result, calls
 
 
+@pytest.fixture
+def run_baseline(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Callable[..., BaselineResult]:
+    def _run(scenario: dict[str, Any], *args: str, repo: str = "owner/repo") -> BaselineResult:
+        calls: list[dict[str, Any]] = []
+        mutated = False
+        after = False
+
+        def fake_gh(*gh_args: str, body: object = None) -> str:
+            nonlocal mutated, after
+            arg_list = list(gh_args)
+            calls.append({"args": arg_list, "body": body})
+            if arg_list[0] != "api" or arg_list[2] != "GET":
+                mutated = True
+                return ""
+            if mutated and arg_list[-1] == "repos/owner/repo":
+                after = True
+            responses = {**scenario["before"], **(scenario.get("after", {}) if after else {})}
+            key = f"GET {arg_list[-1]}"
+            if scenario.get("errors", {}).get(key) == 403:
+                raise _BASELINE.BaselineError(
+                    f"gh {' '.join(arg_list)}: gh: Resource not accessible by integration (HTTP 403)"
+                )
+            if key not in responses:
+                raise _BASELINE.NotFoundError(f"gh {' '.join(arg_list)}: gh: Not Found (HTTP 404)")
+            return json.dumps(responses[key])
+
+        monkeypatch.setattr(_BASELINE, "gh", fake_gh)
+        capsys.readouterr()
+        try:
+            rc = int(_BASELINE.main([repo, *args]))
+        except SystemExit as exc:
+            rc = exc.code if isinstance(exc.code, int) else 1
+        captured = capsys.readouterr()
+        return subprocess.CompletedProcess([str(SCRIPT), repo, *args], rc, captured.out, captured.err), calls
+
+    return _run
+
+
 def mutations(calls: list[dict[str, Any]]) -> list[tuple[str, ...]]:
     found: list[tuple[str, ...]] = []
     for call in calls:
@@ -208,8 +224,8 @@ def bodies(calls: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def test_public_apply_sets_every_baseline_setting(tmp_path: Path) -> None:
-    result, calls = run(
-        tmp_path, {"before": public_before(), "after": public_after()}, "--apply", "--disable", "wiki", in_process=False
+    result, calls = run_baseline_subprocess(
+        tmp_path, {"before": public_before(), "after": public_after()}, "--apply", "--disable", "wiki"
     )
     assert result.returncode == 0, result.stderr
     assert mutations(calls) == [
@@ -268,7 +284,9 @@ def test_public_apply_sets_every_baseline_setting(tmp_path: Path) -> None:
     assert report["changed"]["allow_merge_commit"] == [True, False]
 
 
-def test_other_deployment_policies_are_drift_and_never_deleted(tmp_path: Path) -> None:
+def test_other_deployment_policies_are_drift_and_never_deleted(
+    run_baseline: Callable[..., BaselineResult], subtests: pytest.Subtests
+) -> None:
     # A `v*` tag policy does not limit deployments while another branch or tag policy still allows them.
     policies = f"{BASE}/environments/pypi/deployment-branch-policies"
     state = (
@@ -286,27 +304,29 @@ def test_other_deployment_policies_are_drift_and_never_deleted(tmp_path: Path) -
             ]
         }
     )
-    for folder, flags in (("default", ()), ("check", ("--check",)), ("apply", ("--apply",))):
-        (tmp_path / folder).mkdir()
-        result, calls = run(tmp_path / folder, {"before": state}, *flags)
-        assert result.returncode == 1, result.stderr
-        report = json.loads(result.stdout)
-        assert report["state"]["environment.pypi.release_tags_only"] is False
-        assert report["drift"] == [
-            "environment.pypi.release_tags_only: expected true, found false",
-            (
-                "environment pypi: policies other than tag 'v*' still allow deployments "
-                "(branch 'main' id 5, tag '*' id 6); delete each only with the user's approval "
-                f"(`gh api --method DELETE {policies}/ID`), then rerun"
-            ),
-        ]
-        if folder != "apply":
-            assert mutations(calls) == []
-        changed = [call for call in mutations(calls) if policies in call[-1]]
-        assert changed == [], "the baseline neither deletes other policies nor adds a second v* policy"
+    for mode, flags in (("default", ()), ("check", ("--check",)), ("apply", ("--apply",))):
+        with subtests.test(mode=mode):
+            result, calls = run_baseline({"before": state}, *flags)
+            assert result.returncode == 1, result.stderr
+            report = json.loads(result.stdout)
+            assert report["state"]["environment.pypi.release_tags_only"] is False
+            assert report["drift"] == [
+                "environment.pypi.release_tags_only: expected true, found false",
+                (
+                    "environment pypi: policies other than tag 'v*' still allow deployments "
+                    "(branch 'main' id 5, tag '*' id 6); delete each only with the user's approval "
+                    f"(`gh api --method DELETE {policies}/ID`), then rerun"
+                ),
+            ]
+            if mode != "apply":
+                assert mutations(calls) == []
+            changed = [call for call in mutations(calls) if policies in call[-1]]
+            assert changed == [], "the baseline neither deletes other policies nor adds a second v* policy"
 
 
-def test_private_repository_without_secret_scanning_reports_the_gap(tmp_path: Path) -> None:
+def test_private_repository_without_secret_scanning_reports_the_gap(
+    run_baseline: Callable[..., BaselineResult],
+) -> None:
     before = {
         f"GET {BASE}": repository("private"),
         f"GET {BASE}/actions/permissions": {"enabled": False},
@@ -316,7 +336,7 @@ def test_private_repository_without_secret_scanning_reports_the_gap(tmp_path: Pa
         f"GET {BASE}/automated-security-fixes": {"enabled": True},
         f"GET {BASE}/vulnerability-alerts": None,
     }
-    result, calls = run(tmp_path, {"before": before, "after": after}, "--apply")
+    result, calls = run_baseline({"before": before, "after": after}, "--apply")
     assert result.returncode == 0, result.stderr
     edit, *rest = mutations(calls)
     assert "--enable-secret-scanning" not in edit
@@ -326,40 +346,44 @@ def test_private_repository_without_secret_scanning_reports_the_gap(tmp_path: Pa
     assert any("Actions is disabled" in note for note in notes)
 
 
-def test_duplicate_rulesets_stop_before_any_change(tmp_path: Path) -> None:
+def test_duplicate_rulesets_stop_before_any_change(run_baseline: Callable[..., BaselineResult]) -> None:
     owned = [{"id": 7, "name": "Protect default branch"}, {"id": 9, "name": "Protect default branch"}]
-    result, calls = run(tmp_path, {"before": public_before(owned)}, "--apply")
+    result, calls = run_baseline({"before": public_before(owned)}, "--apply")
     assert result.returncode == 1
     assert "rulesets 7, 9" in result.stderr
     assert "nothing was changed" in result.stderr
     assert mutations(calls) == []
 
 
-def test_default_and_check_only_read_and_report_drift(tmp_path: Path) -> None:
-    for folder, flags in (("default", ()), ("check", ("--check",))):
-        (tmp_path / folder).mkdir()
-        result, calls = run(tmp_path / folder, {"before": public_before()}, *flags)
-        assert result.returncode == 1
-        assert calls
-        assert mutations(calls) == []
-        report = json.loads(result.stdout)
-        assert "changed" not in report
-        drift = report["drift"]
-        assert "allow_merge_commit: expected false, found true" in drift
-        assert "vulnerability_alerts: expected true, found false" in drift
-        assert "automated_security_fixes: expected true, found false" in drift
-        assert "default_branch_protected: expected true, found false" in drift
-        assert "release_tags_protected: expected true, found false" in drift
-        assert 'code_scanning_default: expected "configured", found "not-configured"' in drift
+def test_default_and_check_only_read_and_report_drift(
+    run_baseline: Callable[..., BaselineResult], subtests: pytest.Subtests
+) -> None:
+    for mode, flags in (("default", ()), ("check", ("--check",))):
+        with subtests.test(mode=mode):
+            result, calls = run_baseline({"before": public_before()}, *flags)
+            assert result.returncode == 1
+            assert calls
+            assert mutations(calls) == []
+            report = json.loads(result.stdout)
+            assert "changed" not in report
+            drift = report["drift"]
+            assert "allow_merge_commit: expected false, found true" in drift
+            assert "vulnerability_alerts: expected true, found false" in drift
+            assert "automated_security_fixes: expected true, found false" in drift
+            assert "default_branch_protected: expected true, found false" in drift
+            assert "release_tags_protected: expected true, found false" in drift
+            assert 'code_scanning_default: expected "configured", found "not-configured"' in drift
 
 
-def test_invalid_repository_is_a_usage_error(tmp_path: Path) -> None:
-    result, calls = run(tmp_path, {"before": {}}, "--check", repo="../escape")
+def test_invalid_repository_is_a_usage_error(run_baseline: Callable[..., BaselineResult]) -> None:
+    result, calls = run_baseline({"before": {}}, "--check", repo="../escape")
     assert result.returncode == 2
     assert calls == []
 
 
-def test_environment_preserves_false_admin_bypass_and_flags_missing_vulnerability_alerts(tmp_path: Path) -> None:
+def test_environment_preserves_false_admin_bypass_and_flags_missing_vulnerability_alerts(
+    run_baseline: Callable[..., BaselineResult],
+) -> None:
     before = public_before()
     before[f"GET {BASE}/environments?per_page=100"] = [
         {
@@ -374,20 +398,142 @@ def test_environment_preserves_false_admin_bypass_and_flags_missing_vulnerabilit
     ]
     after = public_after()
     del after[f"GET {BASE}/vulnerability-alerts"]
-    result, calls = run(tmp_path, {"before": before, "after": after}, "--apply", "--disable", "wiki")
+    result, calls = run_baseline({"before": before, "after": after}, "--apply", "--disable", "wiki")
     assert result.returncode == 1
     assert bodies(calls)[f"{BASE}/environments/pypi"]["can_admins_bypass"] is False
     report = json.loads(result.stdout)
     assert "vulnerability_alerts: expected true, found false" in report["drift"]
 
 
-def test_default_branch_with_slash_is_url_encoded(tmp_path: Path) -> None:
+def test_default_branch_with_slash_is_url_encoded(run_baseline: Callable[..., BaselineResult]) -> None:
     before = public_before()
     before[f"GET {BASE}"] = repository("public", default_branch="release/v1", **MERGED)
     del before[f"GET {BASE}/rules/branches/main?per_page=100"]
     before[f"GET {BASE}/rules/branches/release%2Fv1?per_page=100"] = [
         [{"type": "deletion"}, {"type": "non_fast_forward"}]
     ]
-    result, calls = run(tmp_path, {"before": before}, "--check")
+    result, calls = run_baseline({"before": before}, "--check")
     assert any(call["args"][-1] == f"{BASE}/rules/branches/release%2Fv1?per_page=100" for call in calls)
     assert json.loads(result.stdout)["state"]["default_branch_protected"] is True
+
+
+def test_skip_code_scanning_leaves_default_setup_untouched(run_baseline: Callable[..., BaselineResult]) -> None:
+    after = public_after()
+    after[f"GET {BASE}/code-scanning/default-setup"] = {"state": "not-configured"}
+    result, calls = run_baseline(
+        {"before": public_before(), "after": after}, "--apply", "--disable", "wiki", "--skip-code-scanning"
+    )
+    assert result.returncode == 0, result.stderr
+    assert ("PATCH", f"{BASE}/code-scanning/default-setup") not in mutations(calls)
+    report = json.loads(result.stdout)
+    assert report["drift"] == []
+    assert any("--skip-code-scanning" in note for note in report["notes"])
+
+
+def test_code_scanning_http_403_fails_closed(run_baseline: Callable[..., BaselineResult]) -> None:
+    before = public_before()
+    del before[f"GET {BASE}/code-scanning/default-setup"]
+    errors = {f"GET {BASE}/code-scanning/default-setup": 403}
+    result, calls = run_baseline({"before": before, "errors": errors}, "--apply", "--disable", "wiki")
+    assert result.returncode == 1
+    assert "HTTP 403" in result.stderr
+    assert mutations(calls) == []
+
+
+def test_code_scanning_async_202_not_configured_readback_has_no_false_drift(
+    run_baseline: Callable[..., BaselineResult],
+) -> None:
+    after = public_after()
+    after[f"GET {BASE}/code-scanning/default-setup"] = {"state": "not-configured"}
+    result, calls = run_baseline({"before": public_before(), "after": after}, "--apply", "--disable", "wiki")
+    assert result.returncode == 0, result.stderr
+    assert ("PATCH", f"{BASE}/code-scanning/default-setup") in mutations(calls)
+    report = json.loads(result.stdout)
+    assert report["drift"] == []
+    assert any("HTTP 202" in note for note in report["notes"])
+
+
+def test_unrelated_active_tag_ruleset_does_not_protect_releases(run_baseline: Callable[..., BaselineResult]) -> None:
+    rulesets = [
+        {
+            "id": 10,
+            "name": "Wrong pattern",
+            "enforcement": "active",
+            "target": "tag",
+            "conditions": {"ref_name": {"include": ["refs/tags/dev-*"], "exclude": []}},
+            "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "non_fast_forward"}],
+        },
+        {
+            "id": 11,
+            "name": "Missing update rule",
+            "enforcement": "active",
+            "target": "tag",
+            "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+            "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
+        },
+    ]
+    result, _ = run_baseline({"before": public_before(rulesets)}, "--check")
+    assert result.returncode == 1
+    report = json.loads(result.stdout)
+    assert report["state"]["release_tags_protected"] is False
+    assert "release_tags_protected: expected true, found false" in report["drift"]
+
+
+def test_tag_ruleset_exclude_patterns_fail_closed(
+    run_baseline: Callable[..., BaselineResult], subtests: pytest.Subtests
+) -> None:
+    for exclude in (["refs/tags/v1*"], ["refs/tags/*"], "refs/tags/v1*"):
+        with subtests.test(exclude=exclude):
+            rulesets = [
+                {
+                    "id": 12,
+                    "name": "Partial exclude",
+                    "enforcement": "active",
+                    "target": "tag",
+                    "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": exclude}},
+                    "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "non_fast_forward"}],
+                }
+            ]
+            result, _ = run_baseline({"before": public_before(rulesets)}, "--check")
+            assert result.returncode == 1
+            assert json.loads(result.stdout)["state"]["release_tags_protected"] is False
+
+
+def test_org_parent_tag_ruleset_summary_fetches_detail_without_mutation(
+    run_baseline: Callable[..., BaselineResult],
+) -> None:
+    org_summary = {
+        "id": 99,
+        "name": "Protect release tags",
+        "source_type": "Organization",
+        "enforcement": "active",
+        "target": "tag",
+    }
+    org_detail = {
+        **org_summary,
+        "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+        "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "non_fast_forward"}],
+    }
+    detail_key = f"GET {BASE}/rulesets/99?includes_parents=true"
+    before = public_before([org_summary])
+    before[detail_key] = org_detail
+    after = public_after()
+    after[f"GET {BASE}/rulesets?includes_parents=true&per_page=100"] = [
+        [
+            {"id": 3, "name": "Protect default branch", "enforcement": "active", "target": "branch"},
+            org_summary,
+        ]
+    ]
+    after[detail_key] = org_detail
+    result, calls = run_baseline({"before": before, "after": after}, "--apply", "--disable", "wiki")
+    assert result.returncode == 0, result.stderr
+    assert any(call["args"][-1] == f"{BASE}/rulesets/99?includes_parents=true" for call in calls)
+    assert ("PUT", f"{BASE}/rulesets/99") not in mutations(calls)
+    ruleset_posts = [
+        call["body"] for call in calls if call["args"][2] == "POST" and call["args"][-1] == f"{BASE}/rulesets"
+    ]
+    assert [r["name"] for r in ruleset_posts] == ["Protect default branch"]
+    report = json.loads(result.stdout)
+    assert report["state"]["release_tags_protected"] is True
+    assert report["drift"] == []
+    assert any("another active tag ruleset already protects release tags" in note for note in report["notes"])

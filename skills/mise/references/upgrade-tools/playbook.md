@@ -46,9 +46,9 @@ Refresh tag + multi-platform index `@sha256:` digest on every `FROM`, `COPY --fr
 
 ## GitHub Actions (`.github/workflows/*.yml`)
 
-Resolve latest release tags to verified 40-hex commit SHAs (`owner/action@<sha> # vN.N.N`) and run `jactionlint`. Note that [dependabot](../../../github/references/dependabot.md) refreshes pinned Actions monthly with a 7-day cooldown, while `jactionlint update --min-age=0 --freeze --apply` handles on-demand bumps (see [ci-cd](../../../github/references/ci-cd/GUIDE.md)).
+Resolve latest release tags to verified 40-hex commit SHAs (`owner/action@<sha> # vN.N.N`) and run `arbitre`. Note that [dependabot](../../../github/references/dependabot.md) refreshes pinned Actions monthly with a 7-day cooldown, while `arbitre update --min-age=0 --freeze --apply` handles on-demand bumps (see [ci-cd](../../../github/references/ci-cd/GUIDE.md)).
 
-Raising the tested `mise` floor in `fmind/dot` requires checking release notes and updating all `mise` version pins together (`install.sh`, `mise.toml`, `README.md`, workflows, and skill templates). Run `rg` for the prior version, and rely on `tests/workstation/test_bootstrap.py` to enforce parity. Note that `self_update.auto = "24h"` updates the workstation binary while `mise run upgrade` skips mise itself, so use `mise self-update <version>` for an exact target.
+Raising the tested `mise` floor in `fmind/dot` requires checking release notes and updating all `mise` version pins together (`install.sh`, `mise.toml`, `README.md`, workflows, and skill templates). Run `rg` for the prior version, and rely on `tests/workstation/test_bootstrap.py` to enforce parity. Note that `self_update.auto` is `false` on the workstation and `mise run upgrade` skips mise itself, so use `mise self-update <version>` for an exact target.
 
 ## dprint (`dprint.jsonc`)
 

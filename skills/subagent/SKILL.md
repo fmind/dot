@@ -21,7 +21,7 @@ Project `AGENTS.md`, `DESIGN.md`, and `SECURITY.md` override defaults without we
 ### 2. Preflight and bundle evidence
 
 - Run `dot context --check` (catch local shadowing) plus linters, tests, scanners, and renders first.
-- Pass a pre-generated `git diff`, file manifest, gate logs, and active skill paths so `read_file`-only reviewers never crawl blind.
+- Pass a pre-generated `git diff` (or numbered excerpts, because `agy 1.6.1+` `read_file` omits `<line>:` prefixes by default), file manifest, gate logs, and active skill paths so `read_file`-only reviewers never crawl blind.
 - Bundle frozen evidence in a temp dir for headless or untrusted runs ([headless-review](../agent-harnesses/references/headless-review/GUIDE.md)).
 
 ```bash
@@ -33,7 +33,7 @@ dot context --check
 - **Tier 1 (`1` role)**: Run `code` (`inherit`) or `human`/`visuals`/`uiux`/`project` (`flash`) with diff or target paths and active skills.
 - **Tier 2 (`2` roles cap)**: Run `code` + `security` on whole-repo sweeps, adding `design` for refactors or `factcheck` for external claims (sanitized extracts in `/var/tmp` on secret-bearing repos).
 - Switch follow-ups to diff-only (`git diff <base>`).
-- On headless `agy --agent`, pass `--model gemini-4-hydrogen-medium` (`-high`) for routine or Round-2 runs and `--model gemini-4-neon-high` (`-xhigh`) for `security` and major releases.
+- On headless `agy --agent`, pass `--model gemini-helium-medium` (`-high`) for routine or Round-2 runs and `--model gemini-4-neon-high` (`-xhigh`) for `security` and major releases.
 
 ### 4. Triage and ratchet
 
@@ -53,7 +53,7 @@ supagents build --strict --project && supagents clean --project --no-input && su
 ## Gotchas
 
 - **Startup snapshot**: `agy` snapshots custom agents at startup, so test edits in a fresh or headless session (`mise run test:supagents:live`).
-- **Retired global roles**: In `fmind/dot`, add removed `.agents/supagents/<role>.md` paths to `.chezmoiremove`.
+- **Retired global roles**: In `fmind/dot`, removing a `dot_agents/supagents/fmind-review-*.md` file lets `dot sync` prune `~/.agents/supagents/` and run `supagents clean --global` automatically.
 
 ## Documentation
 

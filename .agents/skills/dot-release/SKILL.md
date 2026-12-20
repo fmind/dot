@@ -28,7 +28,7 @@ git fetch origin
 ### 3. Sync docs and indexes
 
 - Align `README.md`, `AGENTS.md`, `dot_agents/AGENTS.md`, `SECURITY.md`, and skills with live `--help`, `mise tasks`, and JSON schemas.
-- Refresh generated guide indexes and shared starter blocks.
+- Refresh generated guide indexes.
 
 ```bash
 mise run format:skills

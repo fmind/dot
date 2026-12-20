@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -155,7 +156,8 @@ def main() -> None:
     accent = args.accent or THEME_PRIMARY[args.theme]
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "body.html").write_text(str(build_body()), encoding="utf-8")
-    (args.out_dir / "head.html").write_text(f"<script>{vlc.javascript_bundle()}</script>\n", encoding="utf-8")
+    bundle = re.sub(r"</(script)", r"<\/\1", vlc.javascript_bundle(), flags=re.IGNORECASE)
+    (args.out_dir / "head.html").write_text(f"<script>{bundle}</script>\n", encoding="utf-8")
     (args.out_dir / "app.js").write_text(build_app_js(build_chart_spec(accent=accent)), encoding="utf-8")
 
 

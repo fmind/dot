@@ -17,6 +17,10 @@
 **/*.tfplan
 **/*.tfstate
 **/*.tfstate.*
+**/*.tfvars
+**/*.tfvars.json
+!**/*.example.tfvars
+!**/*.example.tfvars.json
 **/.coverage*
 .python-version
 /build

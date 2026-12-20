@@ -6,7 +6,7 @@
 
 - **Workstation vs project scope**: `fmind/dot` tracks `latest` in `dot_config/mise/config.toml` and resolves into `dot_config/mise/mise.lock`. Standalone projects pin fixed versions in their own `mise.toml` + `mise.lock` without importing workstation config.
 - **Lockfile revision 4 or 5**: revision 5 (`mise lock --upgrade` or new locks on `mise 2026.12.5+`) requires `min_version` and CI `mise >= 2026.12.5`. Keep `minimum_release_age = "2d"` by default (drop to `"0d"` only briefly for a fresh CVE) and install with `--locked`.
-- **Provenance checks**: enable `aqua.cosign`, `github_attestations`, `locked_verify_provenance`, and `slsa` under `[settings]` when every repo tool carries upstream provenance. If global config relaxes them, pass `MISE_IGNORED_CONFIG_PATHS` or explicit repo `[settings]` overrides.
+- **Provenance checks**: `aqua.cosign`, `github_attestations`, and `slsa` default to `true` in mise, while `locked_verify_provenance = true` is opt-in (adds network verification on uncached installs; `verify_installs` is experimental). Enable `locked_verify_provenance = true` under `[settings]` when every repo tool carries upstream provenance, and use `MISE_IGNORED_CONFIG_PATHS` or explicit repo `[settings]` overrides if global config relaxes them.
 - **Keep Python pin separate from `requires-python`**: align `.python-version` with the mise Python pin inside `requires-python`, and avoid upper caps like `<3.15` without proven incompatibility. `uv` treats project `>=3.14,<3.15` as `==3.14.*`, while PEP 723 scripts may cap ranges to pick a compatible interpreter.
 - **Replace template `latest` placeholders** with exact versions before installing or delivering a scaffolded project.
 

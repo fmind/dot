@@ -71,7 +71,7 @@ _SAFE_QUOTE_TAGS = frozenset(
     }
 )
 _VOID_QUOTE_TAGS = frozenset({"br", "hr"})
-_DROP_CONTENT_TAGS = frozenset({"script", "style", "iframe", "object", "embed", "noscript", "template"})
+_DROP_CONTENT_TAGS = frozenset({"script", "style", "iframe", "object", "noscript", "template"})
 _SAFE_DIR_VALUES = frozenset({"ltr", "rtl", "auto"})
 _BLOCK_START = frozenset({"p", "div", "tr", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6"})
 _BLOCK_END_PARA = frozenset({"p", "blockquote", "pre", "ul", "ol", "table", "h1", "h2", "h3", "h4", "h5", "h6"})

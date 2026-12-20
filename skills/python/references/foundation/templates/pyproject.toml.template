@@ -20,17 +20,17 @@ Issues = "https://github.com/<owner>/<slug>/issues"
 
 [dependency-groups]
 dev = [
-  "pytest-claims>=0.1.2",
+  "pytest-claims>=0.1.3",
   "pytest-randomly>=5.1.0",
   "pytest-socket>=0.8.1",
   "pytest-timeout>=2.4.0",
   "pytest>=9.2.0",
-  "ruff>=0.17.6",
-  "ty>=1.3.0",
+  "ruff>=0.17.8",
+  "ty>=1.5.0",
 ]
 
 [build-system]
-requires = ["uv_build>=0.13.10,<0.14"]
+requires = ["uv_build>=0.14.0,<0.15"]
 build-backend = "uv_build"
 
 [tool.uv]
@@ -73,7 +73,6 @@ extend-select = [
 ignore = [
   "ANN401", # allow explicit Any at dynamic and wire boundaries
   "E501", # line length allowed for HTML tags, URLs, and inline templates
-  "PLW2901", # allow idiomatic loop-variable normalization (`for line in lines: line = line.strip()`)
   "S603", # rely on S602/S604-S607/PLW1510 rather than flagging every variable argv
 ]
 

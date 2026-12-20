@@ -16,7 +16,7 @@ Use Zensical by default for Python project docs, standalone sites, and courses, 
 - Check the [latest Zensical release](https://github.com/zensical/zensical/releases) and add Zensical (plus `mkdocstrings-python` for library API docs) without duplicating repo tooling.
 
 ```bash
-UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev 'zensical>=0.1.1,<0.2'
+UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev 'zensical>=0.1.7,<0.2'
 ```
 
 ### 2. Apply the unified starter
@@ -49,7 +49,7 @@ uv run --locked zensical build --clean --strict
 ### Migration and standalone setup
 
 - **Existing MkDocs or Hugo**: Preserve content, URLs, and publishing rules via [migration](references/migration.md).
-- **Standalone docs repo**: Follow [github/bootstrap](../../../github/references/bootstrap.md) for the shared repo layer (`LICENSE`, `AGENTS.md`, `security.yml`, `jactionlint.yaml`, `dependabot.yml`), run `uv init --bare <slug>`, add `zensical`, ignore `site/`, `.cache/`, and `.venv/` in `.gitignore` (keeps lychee, betterleaks, and typos clean), and copy [mise.toml](templates/mise.toml), [lefthook.yml](templates/lefthook.yml), [dprint.jsonc](../../../mise/templates/dprint.jsonc), [betterleaks.toml](../../../code-security/templates/betterleaks.toml) (`.betterleaks.toml`), `.python-version`, and [docs.yml](templates/docs.yml).
+- **Standalone docs repo**: Follow [github/bootstrap](../../../github/references/bootstrap.md) for the shared repo layer (`LICENSE`, `AGENTS.md`, `security.yml`, `arbitre.yaml`, `dependabot.yml`), run `uv init --bare <slug>`, add `zensical`, ignore `site/`, `.cache/`, and `.venv/` in `.gitignore` (keeps lychee, betterleaks, and typos clean), and copy [mise.toml](templates/mise.toml), [lefthook.yml](templates/lefthook.yml), [dprint.jsonc](../../../mise/templates/dprint.jsonc), [typos.toml](templates/typos.toml) (`.typos.toml`), [betterleaks.toml](../../../code-security/templates/betterleaks.toml) (`.betterleaks.toml`), `.python-version`, and [docs.yml](templates/docs.yml).
 
 ### Branding, courses, and verification
 

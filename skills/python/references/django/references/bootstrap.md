@@ -25,7 +25,7 @@ Delete `main.py`, replace `<domain>/tests.py` with `<domain>/tests/test_*.py` (p
 
 Adapt [pyproject.toml.template](../../foundation/templates/pyproject.toml.template) and [mise.toml](../../foundation/templates/mise.toml):
 
-- Set `[tool.uv] package = false` (drop `[build-system]`), and add Ruff `DJ` and `T20` (`flake8-print`) rules.
+- Set `[tool.uv] package = false` (drop `[build-system]`), and append Ruff `"DJ"` to `[tool.ruff.lint] extend-select`.
 - Configure `[tool.ruff.lint.flake8-self] extend-ignore-names = ["_meta", "_default_manager"]` and add `"**/migrations/**" = ["RUF012"]` under `[tool.ruff.lint.per-file-ignores]` (generated migrations use mutable class-attribute lists).
 - In `[tool.pytest]`, set `DJANGO_SETTINGS_MODULE = "config.settings"` and point `testpaths` at app packages (avoids empty-`testpaths` error under `filterwarnings = ["error"]`).
 

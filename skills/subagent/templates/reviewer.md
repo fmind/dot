@@ -9,7 +9,7 @@ AGY:
   inheritCustomizations: false
   inheritMcp: false
   commandExecutionPolicy: "off"
-  tools: [view_file, list_dir, find_by_name, grep_search, finish]
+  tools: [view_file, finish]
 COPILOT:
   tools: [read, search]
 PI:

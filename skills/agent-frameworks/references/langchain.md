@@ -21,7 +21,7 @@ Use LangChain only as [langgraph](langgraph.md) building blocks, since `create_a
 ### 3. Prefer built-in middleware
 
 - Use `langchain.agents.middleware` (`ModelRetryMiddleware`, `ToolRetryMiddleware`, `ToolErrorMiddleware`, `ModelFallbackMiddleware`, `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`, `SummarizationMiddleware`, and `PIIMiddleware`).
-- Use `HumanInTheLoopMiddleware(interrupt_on={"tool_name": True}, interrupt_mode="per_call")` (`1.4.6+`, schema-checked per-call pause), and type mixed middleware lists as `Sequence[AgentMiddleware[Any, Any]]` for ty.
+- Use `HumanInTheLoopMiddleware(interrupt_on={"tool_name": True}, interrupt_mode="per_call")` (`1.4.6+`, schema-checked per-call pause), check `langchain_core.decisions`, `ModelRouterMiddleware`, and `AutoModeMiddleware` (`1.5`–`1.7`), and type mixed middleware lists as `Sequence[AgentMiddleware[Any, Any]]` for ty.
 
 ### 4. Attach MCP tools and test deterministically
 
@@ -31,7 +31,8 @@ Use LangChain only as [langgraph](langgraph.md) building blocks, since `create_a
 ## Gotchas
 
 - **`create_react_agent` is pre-v1**: Migrate to `create_agent` and audit adjacent imports.
-- **`langchain.mcp` is beta and heavy**: It emits `LangChainBetaWarning` (breaks strict `filterwarnings = ["error"]` unless scoped with `"ignore::langchain_core._api.beta_decorator.LangChainBetaWarning"`), pulls third-party `fastmcp` (+46 deps / ~43 MiB plus both `httpx` and `httpx2`), and replaces `langchain-mcp-adapters` ([migration guide](https://docs.langchain.com/oss/python/migrate/langchain-mcp-adapters), never mix both).
+- **`langchain.mcp` is beta and heavy**: It emits `LangChainBetaWarning` (breaks strict `filterwarnings = ["error"]` unless scoped with `"ignore::langchain_core._api.beta_decorator.LangChainBetaWarning"`), pulls third-party `fastmcp` (+46 deps / ~43 MiB plus both `httpx` and `httpx2`), and replaces `langchain-mcp-adapters` ([migration guide](https://docs.langchain.com/oss/python/migrate/langchain-mcp-adapters), never mix both). `langchain.mcp.elicitation` bridges server prompts into LangGraph `interrupt()`.
+- **Streaming `tool_calls` deltas (`1.5`–`1.7`)**: `message.tool_calls` streams incremental chunks rather than full merged dicts, so accumulate chunks before validating or executing tool calls.
 - **MCP string targets**: Require `http(s)` URLs for string targets since FastMCP resolves strings as local paths first, and never pass untrusted strings to launching transports.
 
 ## Official Skills

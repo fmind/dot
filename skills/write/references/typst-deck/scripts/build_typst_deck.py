@@ -107,6 +107,7 @@ def _typst_compile(
     typst_args: list[str],
     fmt: str | None = None,
     ppi: int | None = None,
+    pdf_standard: str | None = None,
     label: str,
     check_file: bool = True,
 ) -> str:
@@ -117,6 +118,7 @@ def _typst_compile(
         *typst_args,
         *(["--format", fmt] if fmt else []),
         *(["--ppi", str(ppi)] if fmt == "png" and ppi is not None else []),
+        *(["--pdf-standard", pdf_standard] if fmt is None and pdf_standard else []),
         str(src),
         str(out),
     ]
@@ -297,7 +299,14 @@ def _resolve_check_outputs(args: argparse.Namespace, deck: Path, deck_dir: Path)
 
 
 def _compile_deck(
-    deck: Path, deck_dir: Path, typst_args: list[str], *, pdf_path: Path, preview_dir: Path, ppi: int
+    deck: Path,
+    deck_dir: Path,
+    typst_args: list[str],
+    *,
+    pdf_path: Path,
+    preview_dir: Path,
+    ppi: int,
+    pdf_standard: str | None = None,
 ) -> tuple[list[Path], str, str]:
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
     preview_dir.mkdir(parents=True, exist_ok=True)
@@ -306,7 +315,13 @@ def _compile_deck(
         if not stale.is_symlink() and stale.is_file() and pat.match(stale.name):
             stale.unlink()
     pdf_err = _typst_compile(
-        deck, pdf_path, root=deck_dir, typst_args=typst_args, label="Typst PDF compile failed", check_file=False
+        deck,
+        pdf_path,
+        root=deck_dir,
+        typst_args=typst_args,
+        pdf_standard=pdf_standard,
+        label="Typst PDF compile failed",
+        check_file=False,
     )
     png_err = _typst_compile(
         deck,
@@ -345,7 +360,13 @@ def run_check(args: argparse.Namespace, *, state: dict[str, bool] | None = None)
     )
     pdf_path, pptx_target, preview_dir = _resolve_check_outputs(args, deck, deck_dir)
     pngs, pdf_err, png_err = _compile_deck(
-        deck, deck_dir, typst_args, pdf_path=pdf_path, preview_dir=preview_dir, ppi=args.ppi
+        deck,
+        deck_dir,
+        typst_args,
+        pdf_path=pdf_path,
+        preview_dir=preview_dir,
+        ppi=args.ppi,
+        pdf_standard=getattr(args, "pdf_standard", None),
     )
     notes, meta_title, slide_words, appendix, is_draft = _query_deck_info(deck, deck_dir, typst_args)
     if args.max_words is not None and not slide_words:
@@ -438,6 +459,11 @@ def _build_parser() -> argparse.ArgumentParser:
     cp.add_argument("--render-figures", action="store_true", help="Compile figures/*.typ before main deck.")
     cp.add_argument(
         "--figure-format", default="svg", choices=sorted(ALLOWED_FIGURE_FORMATS), help="Figure format (default: svg)."
+    )
+    cp.add_argument(
+        "--pdf-standard",
+        default=None,
+        help="Optional Typst --pdf-standard value for PDF export (for example ua-1 or a-2b,ua-1).",
     )
     _add_common_options(cp)
     rp = subs.add_parser("render", help="Compile a standalone .typ visual card or figure.", allow_abbrev=False)

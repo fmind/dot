@@ -9,7 +9,7 @@ Reuse the project's tracker and registry authority. Local notebooks never author
 
 ## Tracking
 
-- **Pick `mlflow-skinny` for clients, full `mlflow` for servers**: Install `mlflow-skinny` (`~70 MB`, ~9x smaller and ~1.9x faster to import than full `mlflow`) in training workers, agents, and remote-tracking clients, reserving full `mlflow` (`~646 MB`) for local SQLite tracking, UI, or model-serving hosts.
+- **Pick `mlflow-skinny>=3.18` for clients, full `mlflow>=3.18` for servers**: Install `mlflow-skinny>=3.18` (`~70 MB`, ~9x smaller and ~1.9x faster to import than full `mlflow`) in training workers, agents, and remote-tracking clients, reserving full `mlflow>=3.18` (`~646 MB`) for local SQLite tracking, UI, or model-serving hosts (`>=3.18` patches `3.16`–`3.17` scorer deserialization RCEs). Use `serialization_format="skops"` (with `skops_trusted_types` when needed) to avoid pickle/cloudpickle on scikit-learn models.
 - **Use SQLite for local tracking stores**: Default to `sqlite:///mlflow.db` plus a Git-ignored artifact directory. MLflow `3.13+` rejects file stores (`./mlruns`) unless `MLFLOW_ALLOW_FILE_STORE=true` (legacy projects only), so run `mlflow migrate-filestore` only as a separate rehearsed migration.
 - **Log explicitly, never bulk-dump**: Disable unneeded autolog capture (input examples, datasets, models, registration), and never log raw rows, resolved configs, env dumps, whole directories, or PII-bearing lineage URIs or parameters.
 - **Record replay state and verify runs**: Log commit SHA plus dirty flag, lockfile, data digest, split policy, and seeds, and query back stored run status, metrics, and artifacts (integration tests use a disposable SQLite file, never a live DB copy).

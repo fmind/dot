@@ -20,8 +20,8 @@ uv run python -c 'from importlib.metadata import version; print(version("gradio"
 
 ### 2. Style via supported APIs, bind locally, and guard boundaries
 
-- Apply a calm light theme from `~/.agents/DESIGN.md` ([web-frontend](../../web-frontend/SKILL.md)) unless branded otherwise, and use `gr.HTML` (`html_template`, `css_template`, `js_on_load`, plus `head` for external scripts since inline `<script>` never runs) instead of brittle internal DOM selectors.
-- Launch with `demo.launch(server_name="127.0.0.1", share=False)`, requiring explicit authorization before public `share` tunnels, Spaces uploads, or remote endpoints.
+- Apply a calm light theme from `~/.agents/DESIGN.md` ([web-frontend](../../web-frontend/SKILL.md)) unless branded otherwise, and use `gr.HTML` (`html_template`, `css_template`, `js_on_load`, since inline `<script>` never runs) instead of brittle internal DOM selectors.
+- Launch with `demo.launch(server_name="127.0.0.1", share=False, ...)` (Gradio 6+ moves app-level `theme`, `css`, `js`, and `head` from `gr.Blocks(...)` onto `demo.launch(...)`), requiring explicit authorization before public `share` tunnels, Spaces uploads, or remote endpoints.
 - Escape untrusted values in templates and JS, restrict served or downloadable paths to intended artifacts, and enforce server-side auth and validation (Gradio exposes callable HTTP endpoints and `gr.HTML(server_functions=...)` exposes functions to browser JS).
 
 ## NiceGUI

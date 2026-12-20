@@ -35,13 +35,13 @@ uv audit --preview-features audit-command --script <file> --locked
 
 ### 4. Scan IaC, deps, SAST, and licenses
 
-- Rely on Ruff `S*` ([Python foundation](../../../python/references/foundation/GUIDE.md)), `uv audit --locked` (weekly `security.yml`), and `jactionlint` (`check`) as the fast baseline on pure `uv` Python repos.
+- Rely on Ruff `S*` ([Python foundation](../../../python/references/foundation/GUIDE.md)), `uv audit --locked` (weekly `security.yml`), and `arbitre` (`check`) as the fast baseline on pure `uv` Python repos.
 - Add Trivy inline in `security.yml` ([trivy](../trivy/GUIDE.md)) only when containers, IaC, or non-`uv` ecosystems exist, and layer local taint SAST via [opengrep](../opengrep.md) (custom `.opengrep/rules/`) or [sonarqube](../sonarqube.md) when SonarQube gates the repo.
 - State enabled scanners and fix or justify `HIGH` and `CRITICAL` findings (plus `MEDIUM` IaC and license hits).
 
 ### 5. Audit CI, containers, cloud, and AI boundaries
 
-- Pass `jactionlint` in `check` ([jactionlint](../../../github/references/jactionlint.md): least privilege, SHA pins, no template injection, `persist-credentials: false`) and enforce locked CI Python runs (`UV_LOCKED: "1"`, no bare `uvx`) per [ci-cd](../../../github/references/ci-cd/GUIDE.md#principles).
+- Pass `arbitre` in `check` ([arbitre](../../../github/references/arbitre.md): least privilege, SHA pins, no template injection, `persist-credentials: false`) and enforce locked CI Python runs (`UV_LOCKED: "1"`, no bare `uvx`) per [ci-cd](../../../github/references/ci-cd/GUIDE.md#principles).
 - Enable hybrid [dependabot](../../../github/references/dependabot.md) (monthly Actions pin bumps with 7-day cooldown, security-only `uv.lock`), opting into CodeQL ([codeql.yml](../../templates/codeql.yml)) and weekly [OpenSSF Scorecard](https://securityscorecards.dev) (`scorecard --repo=github.com/<owner>/<repo> --format=json` for ad-hoc audits) on public or GHAS-licensed repos.
 - Build non-root images ([containerize](../../../infra/references/containerize/GUIDE.md)), scan/SBOM/sign/attest digests ([cosign](../../../infra/references/docker/references/cosign.md)), enforce private services, split deployer/runtime SAs, and keyless CI ([cloud-run](../../../gcloud/references/cloud-run/GUIDE.md), [opentofu](../../../infra/references/opentofu/GUIDE.md)), and apply [threat-model](../threat-model.md) and [ai-red-team](../ai-red-team/GUIDE.md) on auth, PII, agent tools, retrieval, or public surfaces.
 
@@ -49,8 +49,8 @@ uv audit --preview-features audit-command --script <file> --locked
 
 ### Automated gates
 
-- **Local static gate**: `mise run check` runs offline static checks (`betterleaks`, `jactionlint`, Ruff, `ty`, locks).
-- **Scheduled and CD gates**: Scheduled `security.yml` ([github/ci-cd](../../../github/references/ci-cd/GUIDE.md)) runs `betterleaks git`, `uv audit --locked` (plus optional `trivy`), and `jactionlint --online=strict`, while CD scans built images before promotion.
+- **Local static gate**: `mise run check` runs offline static checks (`betterleaks`, `arbitre`, Ruff, `ty`, locks).
+- **Scheduled and CD gates**: Scheduled `security.yml` ([github/ci-cd](../../../github/references/ci-cd/GUIDE.md)) runs `betterleaks git`, `uv audit --locked` (plus optional `trivy`), and `arbitre --online=strict`, while CD scans built images before promotion.
 
 ### Reporting discipline
 

@@ -1,14 +1,19 @@
-# Docs: https://github.com/betterleaks/betterleaks/blob/v1.x/docs/config.md
+# Docs: https://github.com/betterleaks/betterleaks/blob/main/docs/config.md
+# Used by `betterleaks fs .` only; never pass to `betterleaks git`.
+# Never skip `.env*` or `.cache/`.
+
+prefilter = '''
+matchesAny(attributes["path"] ?? "", [
+  `^(?:\./)?\.git/`,
+  `^(?:\./)?\.pytest_cache/`,
+  `^(?:\./)?\.ruff_cache/`,
+  `^(?:\./)?\.terraform/`,
+  `^(?:\./)?\.ty_cache/`,
+  `^(?:\./)?\.venv/`,
+  `^(?:\./)?dist/`,
+  `(?:^|/)__pycache__/`,
+])
+'''
+
 [extend]
 useDefault = true
-
-# Used by `betterleaks dir .` only; never pass to `betterleaks git`.
-# Never skip `.env*` or `.cache/`.
-[[allowlists]]
-paths = [
-  '''^\.pytest_cache/''',
-  '''^\.ruff_cache/''',
-  '''^\.venv/''',
-  '''^dist/''',
-  '''(?:^|/)__pycache__/''',
-]

@@ -61,6 +61,7 @@ def _format_cloud_event(_: Any, __: str, event_dict: MutableMapping[str, Any]) -
         if project := os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip():
             event_dict["logging.googleapis.com/trace"] = f"projects/{project}/traces/{trace_hex}"
             event_dict["logging.googleapis.com/spanId"] = span_hex
+            event_dict["logging.googleapis.com/trace_sampled"] = bool(span_ctx.trace_flags.sampled)
     return event_dict
 
 

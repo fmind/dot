@@ -3,7 +3,7 @@ name: anthropic-sdk
 description: "Async Claude calls via Vertex ADC or API key, caching, and parsed outputs."
 ---
 
-# Anthropic Python SDK (`2.14+`)
+# Anthropic Python SDK (`2.16+`, `2.18+` latest)
 
 Use `anthropic` directly when integrating Claude models via Vertex AI (`anthropic[vertex]`, `AsyncAnthropicVertex`), Anthropic-managed Claude on Google Cloud (`anthropic[google_cloud]`, `AsyncAnthropicGoogleCloud`), or Anthropic API (`AsyncAnthropic`). Follow [request contracts](request-contracts.md) for cross-provider rules.
 
@@ -11,8 +11,8 @@ Use `anthropic` directly when integrating Claude models via Vertex AI (`anthropi
 
 ### 1. Choose auth and async client
 
-- On GCP, use `AsyncAnthropicVertex(project_id=project, region="global")` for Google-managed Vertex AI or `AsyncAnthropicGoogleCloud(project=project, location="global", workspace_id=...)` for Anthropic-managed full API (GCP ADC plus Marketplace billing, first-party model IDs).
-- For direct Anthropic API calls, inject `ANTHROPIC_API_KEY` via secret store or `with-secret` with `AsyncAnthropic(timeout=60.0, max_retries=2)` on built-in `httpx2`.
+- On GCP, use `AsyncAnthropicVertex(project_id=project, region="global")` for Google-managed Vertex AI or `AsyncAnthropicGoogleCloud(project=project, location="global", workspace_id=...)` for Anthropic-managed full API (GCP ADC plus Marketplace billing, first-party model IDs); handle `APIConnectionError` on GCP credential-refresh failures.
+- For direct Anthropic API calls, inject `ANTHROPIC_API_KEY` via secret store or `with-secret` with `AsyncAnthropic(timeout=60.0, max_retries=2)` on built-in `httpx2`, noting `2.18.0` lowered the default silent SSE stream timeout from 10m to 5m (`APITimeoutError` on long high/max-effort thinking streams).
 
 ### 2. Parse typed outputs natively
 

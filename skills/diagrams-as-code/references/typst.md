@@ -17,7 +17,7 @@ Build calm, ultra-simple concept diagrams and step flows with the Typst stdlib (
 
 ### 2. Import `@local/fmind:0.1.0` and compose with `fmind-diagram`
 
-- Rely on `TYPST_PACKAGE_PATH` pointing to `~/.agents/typst/packages` so `#import "@local/fmind:0.1.0": *` resolves offline (vendor `~/.agents/themes/typst/fmind.typ` beside `.typ` files when committing to a public repo without `@local/fmind`, and pass `palette: "neutral"` or client brand tokens for customer work without mixing brands).
+- Rely on `TYPST_PACKAGE_PATH` pointing to `~/.agents/typst/packages` so `#import "@local/fmind:0.1.0": *` resolves offline (named `palette: "neutral"` and `active-palette()` require `@local/fmind:0.1.0`; if vendoring `~/.agents/themes/typst/fmind.typ` beside `.typ` files, pass a color dict and read `palette-state.get()`, or pass client brand tokens without mixing brands).
 - Read tokens inside `context` via `active-palette()` (`c.success-surface` for actors/inputs, `c.selection` for primary steps, dashed border for external fallbacks, plus `flow-arrow`), targeting `~680` to `720pt` for READMEs and docs or `<= 440pt` for Google Docs ([write/doc](../../write/references/doc/GUIDE.md)).
 
 ```typst

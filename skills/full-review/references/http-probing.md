@@ -37,7 +37,7 @@ printf 'GET https://example.com/health\nHTTP 200\n[Asserts]\njsonpath "$.status"
 
 ### 4. Guard credentials
 
-- Pass `--ignore-netrc` on unauthenticated calls (`xh` auto-sends matching `~/.netrc` entries), pass Hurl secrets via `--variable` from `with-secret` env vars, scope auth headers to the exact origin, and skip `--verbose`, `--debug`, `--curl`, and sessions around secrets.
+- Pass `--ignore-netrc` on unauthenticated calls (`xh` auto-sends matching `~/.netrc` entries), pass Hurl secrets via `HURL_SECRET_<name>` env vars from `with-secret` (or `--secrets-file` / `--secret`, never `--variable`), scope auth headers to the exact origin, and skip `--verbose`, `--debug`, `--curl`, and sessions around secrets.
 
 ## When the request fails before HTTP
 

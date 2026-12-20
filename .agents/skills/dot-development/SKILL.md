@@ -48,14 +48,15 @@ dot --version
 
 ## Layout and seams
 
-| Path or seam                        | Owns                                                                                                                                |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `dot/src/fmind_dot/`                | Runtime CLI; `cli.build_parser()` registers subcommands alphabetically with `handler(state, args)` raising `UsageError` (exit `2`). |
-| `dot/dot_tasks/`                    | Repository tasks (`release`, `completions`, `skill_contracts`, `mise_locks`, `mise_refresh`, `repo_checks`, `theme_pin`).           |
-| `dot/tests/`                        | CLI and task unit tests (`test_<module>.py` when 1:1).                                                                              |
-| `dot/tests/claims/` & `dot/claims/` | Black-box `pytest-claims` CLI specs (`monkeypatch` forbidden) and generated Markdown/JSON reports (`mise run claims`).              |
-| `tests/`                            | Chezmoi, Fish, starter, and skill contract tests.                                                                                   |
-| `dot/src/fmind_dot/with_secret.py`  | `--check`, `--set`, and child-env injection (rejects `UV_PUBLISH_TOKEN` because PyPI uses Trusted Publishing).                      |
+| Path or seam                        | Owns                                                                                                                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dot/src/fmind_dot/`                | Runtime CLI (`dot`, `with-secret`, `agent-chrome`); `cli.build_parser()` registers subcommands alphabetically with `handler(state, args)` raising `UsageError` (exit `2`). |
+| `dot/dot_tasks/`                    | Repository tasks (`release`, `completions`, `skill_contracts`, `skill_resources`, `mise_locks`, `mise_refresh`, `repo_checks`, `theme_pin`).                               |
+| `dot/tests/`                        | CLI and task unit tests (`test_<module>.py` when 1:1).                                                                                                                     |
+| `dot/tests/claims/` & `dot/claims/` | Black-box `pytest-claims` CLI specs (`monkeypatch` forbidden) and generated Markdown/JSON reports (`mise run claims`).                                                     |
+| `tests/`                            | Chezmoi, Fish, starter, and skill contract tests.                                                                                                                          |
+| `dot/src/fmind_dot/agent_chrome.py` | Fail-closed headless Chrome DevTools CLI wrapper (`agent-chrome`).                                                                                                         |
+| `dot/src/fmind_dot/with_secret.py`  | `--check`, `--set`, and child-env injection (rejects `UV_PUBLISH_TOKEN` because PyPI uses Trusted Publishing).                                                             |
 
 ## Gotchas
 

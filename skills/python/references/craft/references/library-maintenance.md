@@ -7,7 +7,7 @@ Standards for reusable Python packages (`src/<package>/`) consumed by other proj
 - **Zero side effects on import**: importing `<package>` must never read config files, touch the network, create directories, call `os.chdir()`, install signal handlers, configure root logging, or call `httpx2.alias_httpx()`.
 - **Explicit API boundary**: declare `__all__` in `__init__.py` and public modules, reserve `_` for private class state and non-domain local plumbing (never prefixing cohesive domain helpers indiscriminately), ship an empty `src/<package>/py.typed` (PEP 561), and keep top-level `__init__.py` lean so `import <package>` stays sub-50 ms (`lazy import` on `3.15+` or `__lazy_modules__` / lazy `__getattr__` for `3.14` compatibility).
 - **Library logging rule**: use stdlib `logging.getLogger(__name__)` with a single `NullHandler()` at package root. Never force `structlog`, `rich`, or OpenTelemetry SDK on library consumers.
-- **Minimal, un-capped dependencies**: prefer Python stdlib inside libraries. When a runtime dependency is truly needed, declare only lower bounds (`"httpx2>=2.16.0"`, never `<3` unless broken, except pre-1.0 packages) and put optional integrations behind `[project.optional-dependencies]`.
+- **Minimal, un-capped dependencies**: prefer Python stdlib inside libraries. When a runtime dependency is truly needed, declare only lower bounds (`"httpx2>=2.18.1"`, never `<3` unless broken, except pre-1.0 packages) and put optional integrations behind `[project.optional-dependencies]`.
 - **Exception hierarchy**: expose one package base exception (`class MyLibError(Exception)`) and narrow subclasses with structured attributes, chaining internal causes via `raise MyLibError(...) from err`.
 
 ## Versioning & Safe Deprecations
@@ -22,7 +22,7 @@ Standards for reusable Python packages (`src/<package>/`) consumed by other proj
 1. **Test minimum Python**: qualify the declared lower `requires-python` floor (`uv run --isolated --locked --python 3.14 pytest -q`).
 1. **Test lowest dependency floors**: catch undeclared minimum versions in CI and before releases:
    ```bash
-   UV_LOCKED=0 uv run --isolated --resolution lowest-direct --no-dev --with pytest pytest -q
+   UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --preview-features malware-check --resolution lowest-direct --no-dev --with pytest pytest -q
    ```
 1. **Verify wheel contents & non-editable runs**: build with `uv build --clear --no-sources`, inspect the wheel listing (`python3 -m zipfile -l dist/*.whl` to confirm `py.typed` is included and tests/caches are absent), and test against the built wheel in CI with `UV_NO_EDITABLE: "1"` per [PyPI publishing](../../foundation/references/pypi.md).
 1. **Publish & retire cleanly**: release via OIDC Trusted Publishing with PEP 740 attestations. Yank broken versions with a reason (PEP 792) instead of deleting files.

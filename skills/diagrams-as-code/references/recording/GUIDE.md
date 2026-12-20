@@ -14,7 +14,7 @@ Record executable terminal demos with VHS.
 ### 1. Pretest on synthetic fixtures and preflight tools
 
 - Run the demonstrated command in a disposable directory and verify its exit code, since VHS typing a command does not check success.
-- Verify `vhs --version` (`2.0.0+` renders terminals natively via CVT with zero `ttyd` or headless Chromium dependency on Linux and macOS) and pin `mise use --pin vhs` (plus `ffmpeg` if needed).
+- Verify `vhs --version` (`2.0.0+` and `ffmpeg` are global in `fmind/dot`; VHS renders terminals natively via CVT with zero `ttyd` or headless Chromium dependency on Linux and macOS; pin `mise use --pin vhs ffmpeg` in projects).
 - Verify `ffmpeg -version` (pass `-nostdin` in non-interactive scripts), the target binary, and the exact font (`vhs validate` checks syntax only).
 
 ### 2. Adapt the tape and theme
@@ -76,7 +76,7 @@ with TemporaryDirectory(prefix="vhs-home-") as home:
 
 - **Tapes execute code**: Audit `Type`, `Source`, `Env`, and `Output` in external tapes (`Hide` suppresses frames, not side effects).
 - **Scrub inherited env**: Pass an explicit `env` dict so `BASH_ENV`, prompt hooks, and secrets stay out.
-- **Pre-resolve mise binaries**: Because overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims like `ffmpeg`, pre-resolve real tool directories into `PATH` via `mise exec -- ...` or `dirname "$(which vhs ffmpeg)"` before calling `record.py`.
+- **Pre-resolve mise binaries**: Because overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims like `vhs` and `ffmpeg`, pre-resolve real tool directories into `PATH` via `mise exec -- ...` or `dirname "$(which vhs ffmpeg)"` before calling `record.py`.
 - **Never publish implicitly**: `vhs publish`, `--publish`, and `vhs serve` expose assets or ports and require separate authorization.
 
 ### Rendering and fonts

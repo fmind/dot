@@ -11,18 +11,18 @@ Live Chrome diagnostics via DevTools MCP or its CLI. [playwright](playwright.md)
 
 - Prefer scoped CLIs and APIs over browser actuation whenever available. Keep debugging headless on loopback in an ephemeral (`--isolated`) or dedicated `0700` Agent profile (`~/.local/share/agent-chrome`), never a personal browser profile.
 - Workstation sets `CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS=1`. Keep `--no-usage-statistics`, `--no-performance-crux`, `--redact-network-headers` (`Cookie`, `Set-Cookie`, `Authorization`, `ETag`, `Content-Length` masked), and `--no-file-navigations` on external hosts, scoping persistent runs with `--allowedUrlPattern` (Chrome 149+) and `--idleTimeout=15m`.
-- On managed workstations, use `agent-chrome <command>` (wraps mise-locked `chrome-devtools` from `npm:chrome-devtools-mcp` with session ID `a9e47c01`, `0700` `~/.local/share/agent-chrome`, headless guardrails, `--no-file-navigations`, and a running-daemon check). Portably, run `npm exec --yes --package=chrome-devtools-mcp@1.16.0 -- chrome-devtools <command>` (or register MCP via [mcp-setup](../../agent-harnesses/references/mcp-setup.md)).
+- On managed workstations, use `agent-chrome <command>` (wraps mise-locked `chrome-devtools` from `npm:chrome-devtools-mcp` with session ID `a9e47c01`, `0700` `~/.local/share/agent-chrome`, headless guardrails, `--no-file-navigations`, and a running-daemon check). Portably, run `npm exec --yes --package=chrome-devtools-mcp@1.17.0 -- chrome-devtools <command>` (or register MCP via [mcp-setup](../../agent-harnesses/references/mcp-setup.md)).
 - Respect running daemons: check `status` first, never stop or hijack another task's daemon, isolate concurrent sessions via `AGENT_CHROME_SESSION_ID=<hex-id>` on `agent-chrome` (rejects `--sessionId` with exit `2`) or `--sessionId=<hex-id>` on portable `chrome-devtools`, and stop only daemons started by this task.
 
 ```bash
-# workstation wrapper (add --isolated, --no-js, or --chrome-arg=--no-sandbox in restricted containers):
+# workstation wrapper (add --isolated, --no-js, --block, --idle, or --chrome-arg=--no-sandbox in restricted containers):
 agent-chrome start --workspace="$PWD" --allow="https://example.com/*"
 # portable CLI start (auto-start on first call grants unrestricted file access):
-npm exec --yes --package=chrome-devtools-mcp@1.16.0 -- chrome-devtools start \
+npm exec --yes --package=chrome-devtools-mcp@1.17.0 -- chrome-devtools start \
   --workspace="$PWD" --isolated --headless --no-usage-statistics \
   --no-performance-crux --redact-network-headers --no-file-navigations --idleTimeout=15m
 # standalone MCP server:
-npx --yes chrome-devtools-mcp@1.16.0 --isolated --headless --no-usage-statistics --no-performance-crux --redact-network-headers --no-file-navigations
+npx --yes chrome-devtools-mcp@1.17.0 --isolated --headless --no-usage-statistics --no-performance-crux --redact-network-headers --no-file-navigations
 ```
 
 ## Workflow
@@ -37,6 +37,7 @@ npx --yes chrome-devtools-mcp@1.16.0 --isolated --headless --no-usage-statistics
 - Check console errors surfaced on tool calls plus bounded console and network lists, confirming zero unhandled JS exceptions, CORS or CSP failures, or broken asset requests.
 - Pass `filePath` to `performance_start_trace` and `performance_stop_trace` to measure LCP, INP, and CLS without dumping raw JSON, and pair with `lighthouse_audit` for a11y, best practices, SEO, and `Agentic Browsing` (reloads unless `mode="snapshot"`, excludes performance).
 - Use `take_heapsnapshot` (enabled by default, while `compare_heapsnapshots` and deeper analysis require `--memoryDebugging` on MCP), then close task-owned pages after verification.
+- For token-bounded debugging, use `set_logpoints`, `mock_network`, `performance_analyze_custom_track`, and `--screenshotFormat=webp` / `--screenshotMaxWidth`.
 
 ## Gotchas
 

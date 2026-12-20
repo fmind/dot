@@ -140,7 +140,7 @@ def find_existing(folder_id: str, name: str, *, target_mime: str | None, cwd: Pa
             "includeItemsFromAllDrives": True,
             **({"pageToken": page_token} if page_token else {}),
         }
-        data = run_gws(["drive", "files", "list", "--params", json.dumps(params)], cwd=cwd)
+        data = run_gws(["drive", "files", "list", "--params", json.dumps(params)], cwd=cwd, retry_transient=True)
         if data.get("incompleteSearch") is True:
             raise RuntimeError(f"Drive search for {name!r} in folder {folder_id} was incomplete; specify --file-id.")
         matches.extend(item for item in (data.get("files") or []) if isinstance(item, dict))
@@ -180,6 +180,7 @@ def _resolve_target(
                 json.dumps({"fileId": existing_id, "supportsAllDrives": True, "fields": "id,mimeType,trashed"}),
             ],
             cwd=cwd,
+            retry_transient=True,
         )
         if cur.get("trashed") is True:
             raise ValueError(f"Refusing drive.files.update on trashed file {existing_id}.")
@@ -233,6 +234,7 @@ def verify_readback(
             json.dumps({"fileId": uploaded_id, "supportsAllDrives": True, "fields": fields}),
         ],
         cwd=cwd,
+        retry_transient=True,
     )
     if verified.get("trashed") is True:
         raise RuntimeError(f"Read-back failed: file {uploaded_id} is trashed.")

@@ -33,7 +33,7 @@ PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10000 -c loc
 
 - Inspect active and blocked queries via `pg_stat_activity` (`state <> 'idle'`) joined with `pg_blocking_pids(pid)` and `pg_locks`.
 - Inspect table and index footprint and scan ratios via `pg_total_relation_size`, `pg_stat_user_tables` (`seq_scan` vs `idx_scan`, `n_dead_tup`), and unused indexes in `pg_stat_user_indexes`.
-- Verify `pgvector` index type (`hnsw` vs `ivfflat`), matching operator class (`vector_cosine_ops` with `<=>`, `vector_l2_ops` with `<->`), and filtered query plans (`SET LOCAL hnsw.iterative_scan = strict_order;` when metadata filters drop recall).
+- Verify `pgvector` index type (`hnsw` vs `ivfflat`), matching operator class (`vector_cosine_ops` with `<=>`, `vector_l2_ops` with `<->`), and filtered query plans (wrap `BEGIN READ ONLY; SET LOCAL hnsw.iterative_scan = strict_order; ... ROLLBACK;` in a transaction block with `hnsw.max_scan_tuples` as a scan guardrail when metadata filters drop recall).
 
 ## Boundaries & Gotchas
 

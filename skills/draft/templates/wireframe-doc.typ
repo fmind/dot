@@ -29,7 +29,7 @@
     columns: (1.5fr, 0.9fr, 1.1fr, 1.3fr),
     fill: (x, y) => if y == 0 { c.panel } else if y == 1 { c.success-surface } else { c.canvas },
     [*Option*], [*Monthly cost*], [*Compliance*], [*Main trade-off*],
-    [*Self-host in Belgium (Recommended)*], [*520 EUR*], status-pill("EU ready"), [~2 hours/month upkeep],
+    [*Self-host in Belgium (Recommended)*], [*520 EUR*], status-pill("EU ready"), [\~2 hours/month upkeep],
     [Managed EU vendor tier], [2,400 EUR], status-pill("EU ready"), [Higher recurring spend],
     [Keep current US vendor], [1,800 EUR], status-pill("Blocked", role: "error"), [Fails Q4 audit],
   )
@@ -37,7 +37,7 @@
 
 = 3. Main risk and rollout
 - *Relevance drift*: mitigated by replaying 10,000 real queries and running side by side for three days.
-- *Operational ownership*: engineering covers monthly patches and automated daily snapshots (~2 hours/month).
+- *Operational ownership*: engineering covers monthly patches and automated daily snapshots (\~2 hours/month).
 
 = 4. Technical details
 #context {

@@ -5,7 +5,7 @@ description: "Read/search/export/upload Google Workspace (Gmail, Drive, Docs, Sl
 
 # Google Workspace CLI
 
-Read, search, export, upload, and administer Drive, Docs, Slides, Sheets, Gmail, Calendar, and Chat via `gws`.
+Read, search, export, upload, and administer Drive, Docs, Slides, Sheets, Gmail, Calendar, and Chat via `gws` (community CLI retained for multi-profile `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` and deterministic scripts; Google's official `@googleworkspace/gwscli` is single-account and dynamic-schema for interactive agent use).
 
 Use [draft](../draft/SKILL.md) for big-doc wireframes and [write](../write/SKILL.md) for finished deliverables, and use connected apps only when native document context requires them.
 

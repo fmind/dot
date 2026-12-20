@@ -199,8 +199,13 @@ def sanitize_snippet(line: str) -> str:
 
 def _is_auto_exec_path(name_low: str, suffix_low: str, parent_parts: tuple[str, ...]) -> bool:
     low_parts = tuple(part.lower() for part in parent_parts)
+    is_mise_config = suffix_low == ".toml" and (
+        name_low.startswith(("mise.", ".mise."))
+        or (bool(low_parts) and low_parts[-1] in {"mise", ".mise"} and name_low.startswith("config"))
+    )
     return (
         name_low in AUTO_EXEC_FILENAMES
+        or is_mise_config
         or suffix_low == ".pth"
         or (any(part in AGENT_CONFIG_DIRS for part in low_parts) and name_low in {"settings.json", "hooks.json"})
         or (

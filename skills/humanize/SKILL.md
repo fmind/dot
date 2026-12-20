@@ -55,7 +55,7 @@ Load only the active pack ([examples](references/examples.md), [primitives](refe
 ### Review and lint
 
 - **10-second check**: Confirm a cold reader grasps the verdict and ask in 10 seconds, detail is layered, and tone stays calm.
-- **Mechanical lint**: Run Vale on long-form, public, or high-stakes copy (`Fmind.MiddotStrip`; omit `--config` when a repo `.vale.ini` loads `Fmind`), skipping short 1:1 replies.
+- **Mechanical lint**: Run Vale on high-stakes or public copy (`MiddotStrip`: `SKILL.md`, `GUIDE.md`, `.html`, `.typ`; omit `--config` inside repos with `Fmind`), skipping short replies.
 - **Editorial review**: Run `fmind-review-human` (and `fmind-review-visuals` on rendered assets) when asked or crossing an external boundary ([subagent](../subagent/SKILL.md)), inspecting exported PNGs or PDFs directly.
 - **Public pre-flight**: Verify `@handles`, credits, rendered previews, and final sign-off before posting.
 

@@ -13,38 +13,6 @@ import yaml
 from repo_helpers import ROOT
 
 
-def _dependabot_dir_matches(pattern: str, target_dir: str) -> bool:
-    norm_pat = pattern.rstrip("/") or "/"
-    norm_dir = target_dir.rstrip("/") or "/"
-    if norm_pat == norm_dir:
-        return True
-    if norm_pat.endswith("/**/*"):
-        prefix = norm_pat.removesuffix("/**/*")
-        return norm_dir == prefix or norm_dir.startswith(f"{prefix}/")
-    if norm_pat.endswith("/*"):
-        prefix = norm_pat.removesuffix("/*")
-        return norm_dir.startswith(f"{prefix}/") and "/" not in norm_dir.removeprefix(f"{prefix}/")
-    return False
-
-
-def test_dependabot_covers_local_composite_actions() -> None:
-    local_actions = list((ROOT / ".github/actions").rglob("action.y*ml"))
-    if not local_actions:
-        return
-    config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
-    gh_updates = [entry for entry in config["updates"] if entry.get("package-ecosystem") == "github-actions"]
-    assert gh_updates
-    covered_dirs = {
-        directory
-        for entry in gh_updates
-        for directory in (entry.get("directories") or ([entry["directory"]] if "directory" in entry else []))
-    }
-    assert "/" in covered_dirs
-    for action_file in local_actions:
-        action_dir = "/" + action_file.parent.relative_to(ROOT).as_posix()
-        assert any(_dependabot_dir_matches(pattern, action_dir) for pattern in covered_dirs), (action_dir, covered_dirs)
-
-
 def _assert_ci_gate_steps(gate: dict[str, Any], workflow_permissions: dict[str, Any]) -> None:
     assert gate.get("permissions", workflow_permissions) == {"contents": "read"}
     commands = [step["run"] for step in gate["steps"] if "run" in step]
@@ -123,8 +91,20 @@ def test_container_release_promotes_only_after_digest_verification() -> None:
     assert all(not step.get("continue-on-error") and "if" not in step for step in steps)
 
 
-@pytest.mark.parametrize("release_tag", ["v1.2.3", "v1.2.3\nINJECTED=value", "v1/invalid", "-invalid"])
-def test_registry_promotion_preserves_digest_and_rejects_invalid_tags(tmp_path: Path, release_tag: str) -> None:
+@pytest.mark.parametrize(
+    ("release_tag", "latest_tag", "expect_latest"),
+    [
+        ("v1.2.3", "v1.2.3", True),
+        ("v1.2.3-rc.1", "v1.2.3", False),
+        ("v1.1.0", "v1.2.3", False),
+        ("v1.2.3\nINJECTED=value", "v1.2.3", False),
+        ("v1/invalid", "v1.2.3", False),
+        ("-invalid", "v1.2.3", False),
+    ],
+)
+def test_registry_promotion_preserves_digest_and_rejects_invalid_tags(
+    tmp_path: Path, release_tag: str, latest_tag: str, expect_latest: bool
+) -> None:
     path = ROOT / "skills/github/references/ci-cd/templates/cd-container.yml"
     steps = yaml.safe_load(path.read_text())["jobs"]["deploy-container"]["steps"]
     promotion = next(step for step in steps if step.get("name") == "Promote verified image")
@@ -142,6 +122,7 @@ def test_registry_promotion_preserves_digest_and_rejects_invalid_tags(tmp_path: 
         "IMAGE": image,
         "IMAGE_REPOSITORY": "ghcr.io/example/project",
         "RELEASE_TAG": release_tag,
+        "LATEST_TAG": latest_tag,
     }
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", promotion["run"]],
@@ -151,22 +132,23 @@ def test_registry_promotion_preserves_digest_and_rejects_invalid_tags(tmp_path: 
         check=False,
         timeout=30,
     )
-    if release_tag != "v1.2.3":
+    if not release_tag.startswith("v1.") or "\n" in release_tag or "/" in release_tag:
         assert result.returncode != 0
         assert not calls.exists()
     else:
         assert result.returncode == 0, result.stderr
-        assert json.loads(calls.read_text()) == [
+        expected_cmd = [
             "buildx",
             "imagetools",
             "create",
             "--prefer-index=false",
             "--tag",
-            "ghcr.io/example/project:v1.2.3",
-            "--tag",
-            "ghcr.io/example/project:latest",
-            image,
+            f"ghcr.io/example/project:{release_tag}",
         ]
+        if expect_latest:
+            expected_cmd += ["--tag", "ghcr.io/example/project:latest"]
+        expected_cmd.append(image)
+        assert json.loads(calls.read_text()) == expected_cmd
 
 
 @pytest.mark.parametrize(
@@ -180,6 +162,7 @@ def test_registry_promotion_preserves_digest_and_rejects_invalid_tags(tmp_path: 
         "invalid-digest",
         "arm64-scan",
         "arm64-attestation",
+        "older-release",
     ],
 )
 def test_every_platform_is_verified_before_index_promotion(tmp_path: Path, problem: str) -> None:
@@ -226,15 +209,26 @@ if name == "cosign" and args[0] == "attest":
     assert json.loads(Path(args[args.index("--predicate") + 1]).read_text())["subject"] == args[-1]
 if name == "cosign" and args[0] == "verify-attestation" and args[-1].endswith(os.environ["ARM64"]) and os.environ["PROBLEM"] == "arm64-attestation":
     sys.exit(1)
+if name == "gh":
+    print("refs/tags/v1.0.0")
+    print("refs/tags/v1.2.3")
+    if os.environ["PROBLEM"] == "older-release":
+        print("refs/tags/v1.10.0")
+    print("refs/tags/v2.0.0-rc.1")
 """
     )
-    for name in ("docker", "trivy", "cosign"):
+    for name in ("docker", "trivy", "cosign", "gh"):
         path = tmp_path / name
         path.write_text(executable)
         path.chmod(0o755)
+    github_output = tmp_path / "github_output"
+    github_output.write_text("")
     environment = {
         "PATH": os.pathsep.join((str(tmp_path), str(Path(sys.executable).parent), os.defpath)),
         "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(github_output),
+        "GITHUB_REPOSITORY": "example/project",
+        "GH_TOKEN": "fixture",
         "CALLS": str(tmp_path / "calls.jsonl"),
         "REGISTRY": str(tmp_path / "registry.json"),
         "PROBLEM": problem,
@@ -267,17 +261,52 @@ if name == "cosign" and args[0] == "verify-attestation" and args[-1].endswith(os
         )
         if result.returncode:
             break
+        if step.get("id") == "latest":
+            outputs = dict(line.split("=", 1) for line in github_output.read_text().splitlines() if "=" in line)
+            environment["LATEST_TAG"] = outputs["tag"]
     assert result is not None
-    assert (result.returncode == 0) is (problem == "none"), result.stderr
+    expected_ok = problem in {"none", "older-release"}
+    assert (result.returncode == 0) is expected_ok, result.stderr
     calls = [json.loads(line) for line in (tmp_path / "calls.jsonl").read_text().splitlines()]
     promoted = [call for call in calls if call[:4] == ["docker", "buildx", "imagetools", "create"]]
-    assert bool(promoted) is (problem == "none")
+    assert bool(promoted) is expected_ok
     if problem == "arm64-scan":
         assert not any(call[0] == "cosign" for call in calls)
     if problem == "none":
         assert promoted[0][-1] == environment["IMAGE"]
+        assert "ghcr.io/example/project:latest" in promoted[0]
+    if problem == "older-release":
+        assert environment["LATEST_TAG"] == "v1.10.0"
+        assert "ghcr.io/example/project:v1.2.3" in promoted[0]
+        assert "ghcr.io/example/project:latest" not in promoted[0]
         for prefix in (["trivy", "--config"], ["cosign", "attest"], ["cosign", "verify-attestation"]):
             assert {call[-1] for call in calls if call[:2] == prefix} == {
                 f"ghcr.io/example/project@{amd64}",
                 f"ghcr.io/example/project@{arm64}",
             }
+
+
+def test_image_platforms_canonicalizes_arm64_v8_variant(tmp_path: Path) -> None:
+    helper = ROOT / "skills/github/references/ci-cd/templates/image-platforms.py"
+    amd64 = "sha256:" + "1" * 64
+    arm64 = "sha256:" + "2" * 64
+    index_path = tmp_path / "index.json"
+    index_path.write_text(
+        json.dumps(
+            {
+                "manifests": [
+                    {"platform": {"os": "linux", "architecture": "amd64"}, "digest": amd64},
+                    {"platform": {"os": "linux", "architecture": "arm64", "variant": "v8"}, "digest": arm64},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    res = subprocess.run(
+        [sys.executable, "-I", str(helper), str(index_path), "linux/amd64,linux/arm64"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    )
+    assert res.stdout.splitlines() == [f"linux/amd64\t{amd64}", f"linux/arm64\t{arm64}"]

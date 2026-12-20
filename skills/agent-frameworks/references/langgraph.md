@@ -11,13 +11,13 @@ Hand-write `StateGraph` topology only beyond a tool loop (pre-routing classifica
 
 ### 1. Choose persistence and durability
 
-- Keep `InMemorySaver` strictly to tests, installing `langgraph` plus `langgraph-checkpoint-sqlite`, `-postgres` (call `.setup()` for schema migrations and keep `thread_id` < 255 chars), or `-mongodb`. Isolate threads per user and test resume across a process restart.
+- Keep `InMemorySaver` strictly to tests, installing `langgraph>=1.3` (Python `>=3.11`) plus `langgraph-checkpoint-sqlite`, `-postgres` (call `.setup()` for schema migrations and keep `thread_id` < 255 chars), or `-mongodb`. Isolate threads per user and test resume across a process restart.
 - Set durability per run: `durability="sync"` for critical writes, `"async"` by default, and `"exit"` only when crash loss of intermediate steps is acceptable.
 
 ### 2. Interrupt safely and declare node policies
 
 - Pair `interrupt()` with `Command(resume=...)` (`langgraph.types`) on the same thread, keeping prior side effects idempotent because resuming replays the node from start.
-- Declare `retry_policy=RetryPolicy(...)` and `timeout=TimeoutPolicy(run_timeout=..., idle_timeout=...)` on `add_node` (async nodes only, raising `ValueError` on sync nodes and retriable `NodeTimeoutError` on timeout).
+- Declare `retry_policy=RetryPolicy(...)` and `timeout=TimeoutPolicy(run_timeout=..., idle_timeout=...)` on `add_node` (async nodes only, raising `ValueError` on sync nodes and retriable `NodeTimeoutError` on timeout). Avoid deprecated `step_timeout` on `invoke()`/`stream()` (`1.3.4+`).
 - Handle failures with `error_handler=` (parameter typed `NodeError` with `.error` attribute returning a `Command`) instead of per-node `try/except`.
 
 ### 3. Drain cleanly on shutdown and stream events
@@ -28,7 +28,7 @@ Hand-write `StateGraph` topology only beyond a tool loop (pre-routing classifica
 
 ## Gotchas
 
-- **Python 3.14+ `pytest -W error` crash**: `langsmith` calls deprecated `asyncio.iscoroutinefunction` and crashes pytest at startup under `filterwarnings = ["error"]` (disabling `-p no:langsmith_plugin` is not enough). Add `"ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:langsmith\\._internal\\._beta_decorator"` after `"error"` in `pyproject.toml`.
+- **Older `langsmith` `pytest -W error` crash**: Older `langsmith` pins call deprecated `asyncio.iscoroutinefunction` and crash pytest at startup under `filterwarnings = ["error"]` (disabling `-p no:langsmith_plugin` is not enough). On affected pins, add `"ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:langsmith\\._internal\\._beta_decorator"` after `"error"` in `pyproject.toml`.
 - **`ty` and Python 3.15 rough edges**: Use Pydantic `BaseModel` or `@dataclass` for `StateGraph` state (`TypedDict` fails ty against `StateLike`), annotate `add_node(..., error_handler=...)` with `# ty: ignore[invalid-argument-type]`, and avoid `--only-binary :all:` on Python 3.15 Linux `aarch64` (compiles `zstandard` from sdist and otherwise backtracks `langsmith`).
 - **Interrupt handling**: Never catch `interrupt()` broadly with bare `except`, and keep `interrupt()` call order fixed inside a node because resume answers match by call index.
 - **Checkpoints are durable data**: Prompts, outputs, and state persist across deploys, so keep secrets out of state, enforce access and retention, and rehearse schema migrations on copied checkpoints.

@@ -41,7 +41,7 @@ marimo check --fix notebook.py && marimo check --strict notebook.py
 
 ```bash
 marimo pair list
-marimo pair execute --notebook <ID>
+marimo pair execute --notebook <ID> --code '<expr>'   # or --file -
 ```
 
 ## Official Skills

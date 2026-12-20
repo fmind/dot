@@ -1,6 +1,7 @@
 """Exercise clipboard round trips without touching the desktop clipboard."""
 
 import io
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -106,6 +107,8 @@ def test_headless_session_preserves_existing_clipboard(
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("ZELLIJ", raising=False)
+    monkeypatch.setattr(sys, "stdout", type("NonTTY", (), {"isatty": lambda _self: False})())
     store.write_bytes(b"preserve")
     with pytest.raises(RuntimeError, match="DISPLAY"):
         clipboard.copy_text(b"new")
@@ -217,3 +220,47 @@ def test_osc52_fallback_on_tty_and_android_vm_and_size_cap(
     # Oversized OSC 52 payloads fail closed.
     with pytest.raises(ValueError, match="OSC 52 limit"):
         clipboard.copy_text(b"x" * (clipboard.OSC52_LIMIT + 1), osc52=True)
+
+
+def test_osc52_zellij_fallback_and_emit_file_guards(
+    clipboard: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    non_tty = type("NonTTY", (), {"isatty": lambda _self: False})()
+    monkeypatch.setattr(sys, "stdout", non_tty)
+    monkeypatch.setenv("ZELLIJ", "1")
+    monkeypatch.delenv("CLIPBOARD_IN_PANE", raising=False)
+    seen: dict[str, object] = {}
+
+    def fake_run(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[bytes]:
+        payload_file = Path(cmd[-1])
+        seen["mode"] = payload_file.stat().st_mode & 0o777
+        seen["env_flag"] = "CLIPBOARD_IN_PANE=1" in cmd
+        seen["data"] = payload_file.read_bytes()
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+    monkeypatch.setattr(clipboard.shutil, "which", lambda name: "/bin/zellij" if name == "zellij" else None)
+    monkeypatch.setattr(clipboard.subprocess, "run", fake_run)
+    msg = clipboard.copy_text(b"via zellij", osc52=True)
+    assert "Zellij" in msg
+    assert seen == {"mode": 0o600, "env_flag": True, "data": b"via zellij"}
+
+    # Recursion guard refuses spawning nested Zellij panes.
+    monkeypatch.setenv("CLIPBOARD_IN_PANE", "1")
+    with pytest.raises(RuntimeError, match="interactive TTY or a Zellij session"):
+        clipboard.copy_text(b"nested", osc52=True)
+
+    # --emit-osc52-file rejects symlinks and non-TTY stdout, and writes cleanly on a TTY.
+    link = tmp_path / "link"
+    real = tmp_path / "real"
+    real.write_bytes(b"secret")
+    link.symlink_to(real)
+    with pytest.raises(OSError, match="symbolic links"):
+        clipboard._emit_osc52_from_file(str(link))
+    assert clipboard._emit_osc52_from_file(str(real)) == 1
+    out_buf = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", type("FakeTTY", (), {"isatty": lambda _self: True, "buffer": out_buf})())
+    assert clipboard._emit_osc52_from_file(str(real)) == 0
+    assert out_buf.getvalue() == b"\x1b]52;c;c2VjcmV0\x07"
+    oversized = tmp_path / "big"
+    oversized.write_bytes(b"x" * (clipboard.OSC52_LIMIT + 1))
+    assert clipboard._emit_osc52_from_file(str(oversized)) == 1

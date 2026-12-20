@@ -2,7 +2,7 @@
 
 Default to stdlib `argparse` (`0` deps, `~40 ms` startup). Reach for an external CLI library only when deep command trees or reusable option groups genuinely outgrow stdlib ([CLI defaults](../GUIDE.md#defaults-for-new-clis) still govern streams, exits, and JSON):
 
-| Framework                | Deps / Disk | Cold Exec (`--help` / run) | Maintainer Health         | When to Use                                                                    |
+| Framework                | Pkgs / Disk | Cold Exec (`--help` / run) | Maintainer Health         | When to Use                                                                    |
 | :----------------------- | :---------- | :------------------------- | :------------------------ | :----------------------------------------------------------------------------- |
 | **`argparse`** (default) | 0 / 0 MiB   | 33 ms / 50 ms              | CPython stdlib            | Scripts, agent CLIs, toolboxes `< ~8` commands                                 |
 | **`click>=8.5`**         | 1 / 0.7 MiB | ~55 ms                     | Pallets org (1.15B DL/mo) | Deep command groups when zero transitive bloat matters                         |

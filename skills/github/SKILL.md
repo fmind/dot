@@ -5,7 +5,7 @@ description: "GitHub via gh (issues, PRs, repos, Actions), repo bootstrap, LICEN
 
 # GitHub & Actions
 
-Use `gh` for authenticated GitHub reads and writes, repository bootstrap, licenses, pinned GitHub Actions CI/CD, Dependabot, and jactionlint.
+Use `gh` for authenticated GitHub reads and writes, repository bootstrap, licenses, pinned GitHub Actions CI/CD, Dependabot, and arbitre.
 
 [git-delivery](../git-delivery/SKILL.md) owns commits, branches, pushes, hooks, and releases.
 
@@ -53,11 +53,11 @@ betterleaks stdin --redact < body.md
 
 <!-- guides:start -->
 
+- [arbitre](references/arbitre.md): Lint and audit GitHub Actions workflows and Dependabot with arbitre (formerly jactionlint).
 - [bootstrap](references/bootstrap.md): Create a new repository: location, visibility, stack composition, shared layer, checks, and first push.
 - [ci-cd](references/ci-cd/GUIDE.md): Wire Python CI, scheduled security scans, and OIDC PyPI/OCI/Pages CD.
 - [dependabot](references/dependabot.md): Configure Dependabot for monthly Actions bumps and security-only lockfile PRs.
 - [issues](references/issues/GUIDE.md): Plan, draft, deduplicate, update, link, and close GitHub issues.
-- [jactionlint](references/jactionlint.md): Lint and audit GitHub Actions workflows and Dependabot with jactionlint.
 - [project-license](references/project-license/GUIDE.md): Choose, write, and declare a repository LICENSE (MIT, CC-BY-4.0, or proprietary) by namespace and content.
 - [pull-request](references/pull-request.md): Open, update, verify, comment on, and merge GitHub pull requests.
 - [repository](references/repository/GUIDE.md): Set GitHub repo description, homepage, topics, merge policy, and security settings.

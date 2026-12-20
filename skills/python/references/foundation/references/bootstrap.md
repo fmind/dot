@@ -7,8 +7,8 @@ For new packages only ([bootstrap](../../../../github/references/bootstrap.md) o
 Follow the canonical 3-tier model in [github/bootstrap](../../../../github/references/bootstrap.md#repository-tiers-canonical-model):
 
 - **Lean / Solo** (small internal tools, local CLIs, prototypes): copy [mise.toml](../templates/mise.toml) and trim `[tools]` to `python`, `uv`, and `betterleaks`.
-  - Drop `dprint`/`lefthook`/`jactionlint` commands from `install`, `format`, and `check` (keeping `ruff`, `ty`, `uv lock --check`, `mise lock --check`, `betterleaks dir .`).
-- **Standard / Published & Complex** (published packages, shared services, CI repos): keep the full [mise.toml](../templates/mise.toml) inheriting [repo-core.toml](../../../../mise/templates/repo-core.toml) (+ `dprint`, `lefthook`, `jactionlint`, `shellcheck`). Add `lychee` and `typos` only for docs-heavy repos via `docs/references/site/templates/mise.toml`.
+  - Drop `dprint`/`lefthook`/`arbitre` commands from `install`, `format`, and `check` (keeping `ruff`, `ty`, `uv lock --check`, `mise lock --check`, `betterleaks fs . --config .betterleaks.toml`).
+- **Standard / Published & Complex** (published packages, shared services, CI repos): keep the full [mise.toml](../templates/mise.toml) inheriting [repo-core.toml](../../../../mise/templates/repo-core.toml) (+ `dprint`, `lefthook`, `arbitre`, `shellcheck`). Add `lychee`, `typos`, and [typos.toml](../../../../docs/references/site/templates/typos.toml) (`.typos.toml`) only for docs-heavy repos via `docs/references/site/templates/mise.toml`.
 
 ## Steps
 
@@ -33,4 +33,4 @@ Follow the canonical 3-tier model in [github/bootstrap](../../../../github/refer
    - **Releases (published OSS)**: maintain a curated Keep a Changelog `CHANGELOG.md`, add `Changelog` to `[project.urls]`, and put repo release steps in `.agents/skills/release/SKILL.md` (see [library-maintenance](../../craft/references/library-maintenance.md)).
    - **Acceptance tests (wired in starter defaults)**: `pyproject.toml`, `mise.toml`, `dprint.jsonc`, and `.gitattributes` already wire `pytest-claims` (`claims_forbid_fixtures = ["monkeypatch"]`, `mise run claims`, `"claims/"` excluded from `dprint`, and LF endings). Once you add `@claim` specs under `tests/claims/`, run `mise run claims` (with `--claims-draft` for early all-`todo` baselines) and append `--claims-check` to `[tasks.test]` ([testing/acceptance](../../testing/references/acceptance.md)).
    - **Docs & integration tasks**: add [docs/site](../../../../docs/references/site/GUIDE.md) (Zensical + `mkdocstrings`) when user docs outgrow `README.md`, and add `[tasks."test:integration"]` only once `integration`-marked tests exist (`pytest` exits `5` on empty selection).
-1. **Qualify offline**: run `mise run install && mise run all` (CI verifies the built wheel automatically via `UV_NO_EDITABLE: "1"`; see [PyPI publishing](pypi.md)).
+1. **Qualify offline**: scaffold `.github/workflows/` (via [github/ci-cd](../../../../github/references/ci-cd/GUIDE.md)) before running `arbitre --strict-exit`, then run `mise run install && mise run all` (CI verifies the built wheel automatically via `UV_NO_EDITABLE: "1"`; see [PyPI publishing](pypi.md)).

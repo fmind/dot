@@ -28,7 +28,7 @@ mise run check && mise run test
 ### 3. Upgrade in layer order
 
 - **mise tools**: Run `mise run upgrade` (or `mise run lock:tool TOOL...`) in `fmind/dot`, and use exact stable pins per [tool-versions.md](../tool-versions.md) elsewhere.
-- **mise vulnerability audits**: On `mise 2026.12.3+`, check project tool CVEs with `mise audit --no-global` (`--format sarif` for code scanning), patch vulnerable pins via `mise upgrade --vulnerable`, and re-lock with `mise lock`.
+- **mise vulnerability audits**: On `mise 2026.12.3+`, check project tool CVEs with `mise audit --no-global` (`--format sarif` for code scanning), patch vulnerable pins via `mise upgrade --vulnerable --bump --pin --no-global --no-prune` (adding `--minimum-release-age 0d` only briefly for fresh CVEs), and re-lock with `mise lock`.
 - **Python**: Bump `pyproject.toml` and `uv.lock` per [playbook.md](playbook.md).
 - **Infra, images, CI, and formatters**: Upgrade OpenTofu providers, OCI base and fixture digests, GitHub Actions SHAs, and dprint plugins.
 - Stop to diagnose on any failure, and restore prior pins if an upgrade cannot be qualified.
@@ -36,12 +36,12 @@ mise run check && mise run test
 ```bash
 # on mise 2026.12.3+ to audit and patch vulnerable project pins:
 mise audit --no-global
-mise upgrade --vulnerable && mise lock
+mise upgrade --vulnerable --bump --pin --no-global --no-prune && mise lock
 ```
 
 ### 4. Verify the final candidate thoroughly
 
-- Pass `mise run all` (including `build`), audit Python lockfiles, and run `jactionlint` when Actions SHAs change.
+- Pass `mise run all` (including `build`), audit Python lockfiles, and run `arbitre` when Actions SHAs change.
 - Run live CLI and entrypoint smoke checks (`--version`, `--help`, and one representative command), and run `lefthook run pre-commit --all-files` only in an isolated snapshot if the source tree is dirty.
 
 ```bash
@@ -49,7 +49,7 @@ mise run all
 # Python repos (add --preview-features audit-command if pyproject.toml omits [tool.uv] preview-features):
 uv audit --locked
 # when GitHub Actions SHAs changed:
-jactionlint --online=strict --strict-exit
+arbitre --online=strict --strict-exit
 ```
 
 ### 5. Commit per ecosystem and report cleanup previews
@@ -68,7 +68,7 @@ jactionlint --online=strict --strict-exit
 ### Breaking changes and successors
 
 - **Isolate breaking majors**: `uv lock --upgrade` can cross majors within open constraints, so review lock diffs and split breaking migrations.
-- **Check release notes and in-place successors**: Watch for behavior shifts (such as `betterleaks` 1.10 ignoring `.betterleaks.toml` without `--config` or `--unsafe-auto-load-config` per [betterleaks](../../../code-security/references/betterleaks.md)) and unarchived handoffs missed by `isArchived` and `mise registry` (`actionlint` -> `jactionlint`, `gitleaks` -> `betterleaks`).
+- **Check release notes and in-place successors**: Watch for behavior shifts (such as `betterleaks` 2.0 replacing `dir`/`[[allowlists]]`/`--verbose` with `fs`/Expr/`stdin --git-diff` and explicit `--config` per [betterleaks](../../../code-security/references/betterleaks.md)) and unarchived handoffs missed by `isArchived` and `mise registry` (`actionlint` -> `jactionlint` -> `arbitre`, `gitleaks` -> `betterleaks`).
 
 ## Documentation
 

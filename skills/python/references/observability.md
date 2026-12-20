@@ -27,7 +27,7 @@ Lean vendor-neutral Python telemetry: `structlog` JSON on stdout (0 transitive d
 
 ### 4. Correlate traces, GenAI spans, and verify on Cloud Run
 
-- Rely on [telemetry.py](foundation/templates/telemetry.py) to inject `trace_id`, `span_id`, and `logging.googleapis.com/trace` plus `spanId`.
+- Rely on [telemetry.py](foundation/templates/telemetry.py) to inject `trace_id`, `span_id`, `trace_sampled`, and `logging.googleapis.com/trace` plus `spanId`.
 - Emit `gen_ai.operation.name`, model, tokens, and tool names while suppressing prompt bodies via `ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS=false` and unsetting `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`.
 - On Cloud Run, pair Google-built OTel Collector (`http/protobuf` -> `http://localhost:4318`) with ADC export and verify correlated logs.
 

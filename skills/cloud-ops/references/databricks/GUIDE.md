@@ -51,7 +51,8 @@ databricks genie ask "QUESTION" -p <profile> -o json
 
 ### Bundles and compute
 
-- **Direct bundle engine (CLI `1.20+`)**: `bundle.engine: terraform` errors and first deploy migrates state, so pin `1.19.x` if needed and align local and CI versions.
+- **Direct bundle engine (CLI `1.20+`, `1.32+` notes)**: `bundle.engine: terraform` errors and first deploy migrates state, so pin `1.19.x` if needed and align local and CI versions. On DABs `v1.32+`, quote `*` resource keys and expect `bundle deployment unbind`/`bind` for detached resource ownership changes.
+- **Read-only skill lookup**: Prefer `databricks skills list|search|read` over `databricks aitools` auto-installers.
 - **Check cluster autotermination** before starting compute.
 
 ### Auth and extensions

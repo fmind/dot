@@ -48,7 +48,8 @@ uv audit --preview-features audit-command --locked --script script.py
 ```bash
 ruff check script.py
 UV_MALWARE_CHECK=1 uv sync --preview-features malware-check --script script.py
-ty check --python "$(uv python find --script script.py)" script.py
+# ty 1.5+ resolves PEP 723 deps natively via project-manager.script = "uv":
+ty check --config 'project-manager.script="uv"' script.py
 ```
 
 ## Gotchas
@@ -56,7 +57,7 @@ ty check --python "$(uv python find --script script.py)" script.py
 ### Python syntax and repo layout
 
 - **Python `3.15` lazy imports and Ruff**: Use PEP 810 `lazy import pkg` only for heavy dependencies or cold branches (`ruff check --target-version py315 script.py`, since Ruff ignores PEP 723 `# requires-python`), or `__lazy_modules__ = ["pkg"]` when supporting `3.14` and `3.15`.
-- **Multi-script repos**: Mirror the script dependency union in `[dependency-groups]` (`scripts = [...]` plus `dev = [..., { include-group = "scripts" }]`), and add `[tool.uv] package = false` for scripts-only repos so ty and pytest resolve imports from one locked environment.
+- **Multi-script repos**: Set `[tool.ty.project-manager] script = "uv"` for PEP 723 checks; mirror the script dependency union in `[dependency-groups]` (`scripts = [...]` plus `dev = [..., { include-group = "scripts" }]`) and add `[tool.uv] package = false` only when `pytest` imports script modules directly.
 
 ### CLI invocation and isolation
 

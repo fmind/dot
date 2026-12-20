@@ -14,11 +14,11 @@ Budget for post-scaffold checks per [scaffold qualification](references/scaffold
 ### 1. Install isolated in `uv tool`
 
 - Never add `google-agents-cli` to app deps, and pass `CI=1 AGENTS_CLI_TELEMETRY=0` on scripted runs.
-- Pin `google-agents-cli==1.18.0` (defaults projects and eval judges to `gemini-4-hydrogen`, isolates PR checks under `pr_checks_sa`, adds `scaffold enhance --from-adk-project` and `--memory-bank`, and patches `ty` lint).
-- Audit `cryptography` and `pyopenssl` (`uv tool run --from google-agents-cli==1.18.0 uv audit`) and pass `--overrides` only if a pin stays vulnerable.
+- Pin `google-agents-cli==1.18.1` (`gemini-4-hydrogen` default, `pr_checks_sa`, `--from-adk-project`, `--memory-bank`; `2.0.0a*` alpha-only).
+- Audit `cryptography`/`pyopenssl` via PEP 723 (`uv audit --preview-features audit-command --script <tmp.py>`) or `uv pip list --python ~/.local/share/uv/tools/google-agents-cli/bin/python`.
 
 ```bash
-UV_MALWARE_CHECK=1 uv tool install --preview-features malware-check "google-agents-cli==1.18.0"
+UV_MALWARE_CHECK=1 uv tool install --preview-features malware-check "google-agents-cli==1.18.1"
 CI=1 AGENTS_CLI_TELEMETRY=0 agents-cli --version
 ```
 

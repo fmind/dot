@@ -23,19 +23,19 @@ ffprobe -v error -show_format -show_streams -of json <media>
 
 ### 2. Run the narrowest ephemeral extractor
 
-- Write full output into a `0700` scratch directory via ephemeral `UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --with <pkg>`, passing untrusted paths via `sys.argv` and never interpolating paths into `-c` strings.
+- Write full output into a `0700` scratch directory via ephemeral `UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --exclude-newer '2 days' --with <pkg>`, passing untrusted paths via `sys.argv` and never interpolating paths into `-c` strings.
 - **PDFs and scans**: Use `pypdf` for page counts and slices, `pdfplumber` for structured tables, and `pypdfium2` plus `pillow` to render scanned pages with near-zero text to PNG for visual inspection instead of guessing.
 - **Excel (`xlsx`, `xls`, `xlsb`)**: Open `.xlsx` with `openpyxl.load_workbook(path, read_only=True, data_only=True)`, always call `wb.close()`, cap rows, never `eval` formulas, and fall back to `xlrd` (`.xls`), `pyxlsb` (`.xlsb`), or `python-calamine` while reporting cached `None` gaps and hidden sheets.
 - **Word and PowerPoint**: Use `'markitdown[docx,pptx,xlsx,pdf]'` for quick Markdown drafts or `python-docx` and `python-pptx` for exact tables, speaker notes, and slide numbers.
-- **Audio and video**: Extract mono 16 kHz audio or bounded clips with FFmpeg into a `0700` temp file before local transcription or an approved multimodal API call ([google-genai](../agent-frameworks/references/google-genai.md), respecting client data residency).
+- **Audio and video**: Extract mono 16 kHz clips with `ffmpeg` (global in `fmind/dot`) into a `0700` temp file before local transcription or an approved multimodal call ([google-genai](../agent-frameworks/references/google-genai.md), honoring residency).
 
 ```bash
 # markitdown 0.1.10 caps Python <3.15; keep --python 3.14 until upstream lifts it.
-UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --python 3.14 --with 'markitdown[docx,pptx,xlsx,pdf]' markitdown "<doc>" > "$scratch/out.md"
+UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --exclude-newer '2 days' --python 3.14 --with 'markitdown[docx,pptx,xlsx,pdf]' markitdown "<doc>" > "$scratch/out.md"
 # render scanned PDF page to PNG:
-UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --with pypdfium2 --with pillow python3 -P -c 'import sys, pypdfium2 as p; p.PdfDocument(sys.argv[1])[0].render(scale=2).to_pil().save(sys.argv[2])' "<scan.pdf>" "$scratch/p1.png"
+UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --exclude-newer '2 days' --with pypdfium2 --with pillow python3 -P -c 'import sys, pypdfium2 as p; p.PdfDocument(sys.argv[1])[0].render(scale=2).to_pil().save(sys.argv[2])' "<scan.pdf>" "$scratch/p1.png"
 # inspect Excel sheet names safely:
-UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --with openpyxl python3 -P -c 'import sys, openpyxl; wb=openpyxl.load_workbook(sys.argv[1], read_only=True, data_only=True); print(wb.sheetnames); wb.close()' "<book.xlsx>"
+UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --exclude-newer '2 days' --with openpyxl python3 -P -c 'import sys, openpyxl; wb=openpyxl.load_workbook(sys.argv[1], read_only=True, data_only=True); print(wb.sheetnames); wb.close()' "<book.xlsx>"
 # extract bounded 16 kHz mono audio clip:
 ffmpeg -nostdin -ss 00:00:00 -t 300 -i "<media>" -vn -ac 1 -ar 16000 "$scratch/clip.wav"
 ```

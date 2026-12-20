@@ -24,4 +24,4 @@ Stdout carries requested data, and stderr carries progress, prompts, and errors.
 | `dot privacy --json` | `dot.privacy/v1`     | `.targets[]` (`path`, `passed`, `findings`), `.passed`. `-q` keeps failing targets.                                                                                                                                                                                    |
 | `dot sync --json`    | `dot.sync/v1`        | `.source`, `.changed`, `.results[]` (`spec`, `target`, `status`, optional `reason`). `-q` keeps `changed` specs, and `--diff` with `--json` or `--quiet` exits `2`.                                                                                                    |
 
-`dot login <provider> --check` prints `provider: ready | login needed | unknown (...)` and exits `1` unless all are ready.
+`dot login <provider> --check` prints `provider: ready | login needed | unknown (...)` and exits `1` unless all are ready. `dot trust --check PATH` verifies trust read-only across installed harnesses and exits `1` if any harness lacks trust, uses a relative path, or no harness is installed (rejects `all` with exit `2`).

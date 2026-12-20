@@ -47,7 +47,7 @@ git clone --no-hardlinks --no-checkout <source> <dest>
 ### 5. Clean up and report
 
 - Inspect formatter diffs before copying edits back, and preserve the source index.
-- Remove only task-created worktrees or clones with no unique work left, and report the tested SHA, overlaid paths, gate results, and any kept workspace.
+- Remove only task-created worktrees or clones with no unique work left (managed Fish hosts provide `gwt` and `gwd` helpers for linked worktree + Zellij session setup and cleanup), and report the tested SHA, overlaid paths, gate results, and any kept workspace.
 
 ## Gotchas
 

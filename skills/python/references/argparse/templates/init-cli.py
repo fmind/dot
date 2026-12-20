@@ -57,8 +57,12 @@ class _VersionAction(argparse.Action):
 
 
 def use_color(output: IO[str], *, no_color: bool = False) -> bool:
-    """Enable ANSI styling for interactive terminals, respecting --no-color, NO_COLOR, FORCE_COLOR, and TERM=dumb."""
-    if no_color or os.environ.get("NO_COLOR"):
+    """Enable ANSI styling for interactive terminals, respecting --no-color, PYTHON_COLORS, NO_COLOR, FORCE_COLOR, and TERM=dumb."""
+    if no_color:
+        return False
+    if (py_colors := os.environ.get("PYTHON_COLORS")) in ("0", "1"):
+        return py_colors == "1"
+    if os.environ.get("NO_COLOR"):
         return False
     if os.environ.get("FORCE_COLOR") not in (None, "", "0") or os.environ.get("CLICOLOR_FORCE") not in (None, "", "0"):
         return True

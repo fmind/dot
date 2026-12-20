@@ -17,27 +17,38 @@ def chip(kind: str, label: str | None) -> str:
     return f"[{kind}: {label}]" if label else f"[{kind}]"
 
 
+def _annotate_suggestion(run: dict[str, Any], text: str) -> str:
+    if not text:
+        return text
+    if run.get("suggestedDeletionIds"):
+        return f"[del: {text}]"
+    if run.get("suggestedInsertionIds"):
+        return f"[ins: {text}]"
+    return text
+
+
 def _paragraph_run_text(run: dict[str, Any]) -> str:
     if "textRun" in run:
         content = (run["textRun"] or {}).get("content")
-        return content if isinstance(content, str) else ""
+        raw = content if isinstance(content, str) else ""
+        return _annotate_suggestion(run, raw)
     if "inlineObjectElement" in run:
-        return "[inline object]"
+        return _annotate_suggestion(run, "[inline object]")
     if "person" in run:
         person = (run["person"] or {}).get("personProperties") or {}
-        return chip("person", person.get("name") or person.get("email"))
+        return _annotate_suggestion(run, chip("person", person.get("name") or person.get("email")))
     if "richLink" in run:
         link = (run["richLink"] or {}).get("richLinkProperties") or {}
-        return chip("link", link.get("title") or link.get("uri"))
+        return _annotate_suggestion(run, chip("link", link.get("title") or link.get("uri")))
     if "dateElement" in run:
         date = (run["dateElement"] or {}).get("dateElementProperties") or {}
-        return chip("date", date.get("displayText"))
+        return _annotate_suggestion(run, chip("date", date.get("displayText")))
     if "dropdown" in run:
         dropdown = (run["dropdown"] or {}).get("dropdownProperties") or {}
-        return chip("dropdown", dropdown.get("displayValue"))
+        return _annotate_suggestion(run, chip("dropdown", dropdown.get("displayValue")))
     if "footnoteReference" in run:
         footnote = run["footnoteReference"] or {}
-        return chip("footnote", footnote.get("footnoteNumber"))
+        return _annotate_suggestion(run, chip("footnote", footnote.get("footnoteNumber")))
     return ""
 
 
@@ -96,6 +107,7 @@ def extract(document: Any) -> dict[str, Any]:
     return {
         "documentId": document.get("documentId"),
         "title": document.get("title"),
+        "suggestionsViewMode": document.get("suggestionsViewMode"),
         "coverage": "text-only; legacy body covers only the first tab"
         if not document.get("tabs")
         else "text-only; returned tabs",

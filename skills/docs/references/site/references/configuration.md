@@ -17,10 +17,10 @@ Adjust `[project.theme].features` only when needed ([navigation flags](https://z
 
 ## Native plugins
 
-Built into `0.1.1` unless noted. Enable plugins under `[project.plugins.<name>]` (unknown keys error). The `gen-files`/`hooks` Python plugins never execute, while `exclude_docs`/`draft_docs`/`not_in_nav` work natively:
+Built into `0.1.7` unless noted (`[project] strict = true` enables strict mode in config). Enable plugins under `[project.plugins.<name>]` (use `[[project.plugins]]` array-of-tables for multi-instance plugins like `optimize`; unknown keys error). The `gen-files`/`hooks` Python plugins never execute, while `exclude_docs`/`draft_docs`/`not_in_nav` work natively:
 
 - `llmstxt` / `social`: `llms.txt` + page copies (`sections` globs) and `.cache/` Open Graph cards.
-- `privacy` / `optimize`: vendor Google Fonts and Mermaid locally (always scope `assets_include`, since unscoped pulls ~2 MB of unused players and Pyodide into `.cache/plugin/privacy`). The `optimize` plugin compresses PNG (`pngquant` on `PATH`) and JPEG.
+- `privacy` / `optimize` / `minify` / `meta-descriptions` / `jupyter`: vendor Google Fonts and Mermaid locally (always scope `assets_include`, since unscoped pulls ~2 MB of unused players and Pyodide into `.cache/plugin/privacy`), compress PNG (`pngquant` on `PATH`) and JPEG, minify output, generate meta descriptions, or render notebooks (`mkdocs-jupyter`).
 - `redirects`: `redirect_maps` for pages/anchors (`"old.md#a" = "new.md#b"`), with page-level fallbacks on splits.
 - `blog` / `rss` / `tags`: `docs/blog/posts/` + `.authors.yml`, `match_path` RSS, and `<!-- material/tags -->`.
 - `mkdocstrings` / `api-autonav`: uncomment the Python API block in [zensical.toml](../templates/zensical.toml) and add `mkdocstrings-python` to `dev` (`::: package.module` + auto `API Reference` nav without importing). Unresolved `[text][id]` fails strict autorefs.

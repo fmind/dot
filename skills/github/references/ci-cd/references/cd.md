@@ -19,7 +19,7 @@ Reference for focused `v*`-tag release templates ([cd-pypi.yml](../templates/cd-
 
 ## OCI Container Pipeline
 
-- **Verify candidate images before promotion**: push `:candidate-<sha>`, resolve `PLATFORMS` digests via `python3 -I .github/scripts/image-platforms.py`, run the [cosign release sequence](../../../../infra/references/docker/references/cosign.md#release-sequence) per child (signing the index once), then promote via [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/). Trivy defaults to AMD64.
+- **Verify candidate images before promotion**: push `:candidate-<sha>`, resolve `PLATFORMS` digests via `python3 -I .github/scripts/image-platforms.py`, run the [cosign release sequence](../../../../infra/references/docker/references/cosign.md#release-sequence) per child (signing the index once), then promote via [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/) (updating `:latest` only when `$GITHUB_REF_NAME` is the highest SemVer `vX.Y.Z` tag). Trivy defaults to AMD64.
 - **Lowercase only the GHCR repo path**: cosign OIDC certificates preserve workflow filename casing.
 - **Disable CI caches on deploy**: pass `cache: false` to `jdx/mise-action` (or `setup-mise`) and `cache-binary: false` on Buildx in release/deploy jobs to prevent cache poisoning.
 

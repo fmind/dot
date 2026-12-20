@@ -59,9 +59,8 @@ Run scoped `mutmut` probes on security, money, or data-loss boundaries, never as
 - Configure `[tool.mutmut]` with `source_paths = ["src/"]`, `only_mutate = ["src/<package>/<module>.py"]`, and `pytest_add_cli_args_test_selection = ["tests/test_<module>.py"]`.
 
 ```bash
-uv run --with 'mutmut==<version>' mutmut run --max-children 2
-uv run --with 'mutmut==<version>' mutmut results
-uv run --with 'mutmut==<version>' mutmut show <mutant>
+# then run `mutmut results` and `mutmut show <mutant>` with the same flags:
+UV_MALWARE_CHECK=1 uv run --preview-features malware-check --with 'mutmut==<version>' mutmut run --max-children 2
 ```
 
 ### 2. Add red-capable tests for real survivors

@@ -5,7 +5,7 @@ description: "Run local intrafile and cross-file taint SAST scans with opengrep.
 
 # Opengrep
 
-Run local semantic and taint SAST with `opengrep` (standalone LGPL-2.1 binary, zero Python or server dependency). [code-review](code-review/GUIDE.md) orders the full audit. Use Ruff `S*` ([Python foundation](../../python/references/foundation/GUIDE.md)), [trivy](trivy/GUIDE.md), and [jactionlint](../../github/references/jactionlint.md) as the fast baseline, `ast-grep` for lightweight structural invariants, and `opengrep` for custom local `.opengrep/rules/` taint and dataflow rules (FastAPI/Litestar routes, `httpx2` SSRF, `pathlib` traversal, `psycopg` v3 / `sqlite3` SQLi, command injection) that Ruff cannot trace.
+Run local semantic and taint SAST with `opengrep` (standalone LGPL-2.1 binary, zero Python or server dependency). [code-review](code-review/GUIDE.md) orders the full audit. Use Ruff `S*` ([Python foundation](../../python/references/foundation/GUIDE.md)), [trivy](trivy/GUIDE.md), and [arbitre](../../github/references/arbitre.md) as the fast baseline, `ast-grep` for lightweight structural invariants, and `opengrep` for custom local `.opengrep/rules/` taint and dataflow rules (FastAPI/Litestar routes, `httpx2` SSRF, `pathlib` traversal, `psycopg` v3 / `sqlite3` SQLi, command injection) that Ruff cannot trace.
 
 ## Commands
 
@@ -33,7 +33,7 @@ opengrep test .opengrep/rules && opengrep validate .opengrep/rules
 ## Rulepack Freshness & Licensing
 
 - **`opengrep/opengrep-rules` is archived read-only**: Its `main` snapshot dates from January 2025 (pre-`httpx2`, `psycopg` v3, modern FastAPI, `joserfc`), carries LGPL-2.1 plus Commons Clause v1.0 restrictions, and has zero `httpx`/`httpx2` or generic `pathlib` rules plus only one `interfile: true` Python rule.
-- **Avoid wholesale `python/` or IaC scans**: `opengrep-rules/python/` carries ~29% non-security rules (including obsolete Python 3.6/3.7 rules and false positives on `@property` attributes), while `terraform/` and `yaml/github-actions/` duplicate Trivy and `jactionlint`. If vendoring a commit-SHA-pinned subset, scope to specific `*/security/` subdirs and pair with `.opengrep/rules/` taint rules or [CodeQL](../templates/codeql.yml).
+- **Avoid wholesale `python/` or IaC scans**: `opengrep-rules/python/` carries ~29% non-security rules (including obsolete Python 3.6/3.7 rules and false positives on `@property` attributes), while `terraform/` and `yaml/github-actions/` duplicate Trivy and `arbitre`. If vendoring a commit-SHA-pinned subset, scope to specific `*/security/` subdirs and pair with `.opengrep/rules/` taint rules or [CodeQL](../templates/codeql.yml).
 
 ## Project CI / Mise Task (Opt-In)
 
@@ -42,7 +42,7 @@ Pin `opengrep` in the repository's `mise.toml` (and regenerate `mise.lock`) befo
 ```toml
 [tools."github:opengrep/opengrep"]
 bin = "opengrep"
-version = "2.1.0"
+version = "2.2.0"
 
 [tools."github:opengrep/opengrep".platforms]
 linux-arm64 = { asset_pattern = "opengrep_linux_aarch64" }

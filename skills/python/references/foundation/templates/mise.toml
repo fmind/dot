@@ -3,7 +3,7 @@
 # Shared repo-core baseline: skills/mise/templates/repo-core.toml.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.12.6"
+min_version = "2026.12.11"
 
 [settings]
 lockfile = true
@@ -22,9 +22,9 @@ uv = "uv run --locked"
 
 [tools]
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
+arbitre = "latest"
 betterleaks = "latest"
 dprint = "latest"
-jactionlint = "latest"
 lefthook = "latest"
 shellcheck = "latest"
 # Default 3.15 for greenfield apps, CLIs, and services; use 3.14 only for public PyPI libraries needing n-1 consumers.
@@ -54,8 +54,8 @@ run = [
   "uv lock --check",
   "mise lock --check",
   "dprint check",
-  "jactionlint --strict-exit",
-  "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner",
+  "arbitre --strict-exit",
+  "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
 [tasks.claims]

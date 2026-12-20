@@ -12,12 +12,13 @@ Encrypt OpenTofu state and `.tfplan` files client-side with GCP KMS as sketched 
 ### 1. Back up state and provision the KMS key
 
 - Back up state first because lost KMS access makes encrypted state permanently unreadable.
-- Provision a dedicated keyring and key (matching `opentofu/templates/versions.tf`) outside the encrypted state itself and grant operators and CI `roles/cloudkms.cryptoKeyEncrypterDecrypter`.
+- Provision a dedicated keyring and key (matching `opentofu/templates/versions.tf`) outside the encrypted state itself and grant operators and CI (`<plan-sa>` and `<apply-sa>`) `roles/cloudkms.cryptoKeyEncrypterDecrypter`.
 
 ```bash
 gcloud kms keyrings create tofu --location="<region>" --project="<project-id>"
-gcloud kms keys create state --keyring=tofu --location="<region>" --purpose=encryption --rotation-period=90d --project="<project-id>"
+gcloud kms keys create state --keyring=tofu --location="<region>" --purpose=encryption --rotation-period=90d --next-rotation-time="<YYYY-MM-DDT00:00:00Z>" --project="<project-id>"
 gcloud kms keys add-iam-policy-binding state --keyring=tofu --location="<region>" --member="serviceAccount:<apply-sa>" --role="roles/cloudkms.cryptoKeyEncrypterDecrypter" --project="<project-id>"
+gcloud kms keys add-iam-policy-binding state --keyring=tofu --location="<region>" --member="serviceAccount:<plan-sa>" --role="roles/cloudkms.cryptoKeyEncrypterDecrypter" --project="<project-id>"
 ```
 
 ### 2. Enable on fresh state or migrate plaintext state

@@ -94,6 +94,45 @@ _FALLBACK_FMIND_TAILWIND = """@theme {
   --color-success-surface: #ceead6;
   --color-type: #681da8;
   --color-information: #00636d;
+  --text-display: 48px;
+  --text-headline-lg: 36px;
+  --text-headline-md: 24px;
+  --text-headline-sm: 20px;
+  --text-body-lg: 18px;
+  --text-body-md: 16px;
+  --text-body-sm: 14px;
+  --text-label-md: 12px;
+  --text-code-md: 14px;
+  --leading-display: 1.25;
+  --leading-headline-lg: 1.25;
+  --leading-headline-md: 1.375;
+  --leading-headline-sm: 1.375;
+  --leading-body-lg: 1.625;
+  --leading-body-md: 1.625;
+  --leading-body-sm: 1.5;
+  --leading-label-md: 1.5;
+  --leading-code-md: 1.6;
+  --font-weight-display: 700;
+  --font-weight-headline-lg: 700;
+  --font-weight-headline-md: 600;
+  --font-weight-headline-sm: 600;
+  --font-weight-body-lg: 400;
+  --font-weight-body-md: 400;
+  --font-weight-body-sm: 400;
+  --font-weight-label-md: 600;
+  --font-weight-code-md: 400;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+  --spacing-unit: 4px;
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+  --spacing-reading-width: 768px;
+  --spacing-page-width: 1152px;
 }
 """
 
@@ -154,6 +193,45 @@ _NEUTRAL_THEME = """@theme {
   --color-success-surface: #dcfce7;
   --color-type: #4b5563;
   --color-information: #155e75;
+  --text-display: 48px;
+  --text-headline-lg: 36px;
+  --text-headline-md: 24px;
+  --text-headline-sm: 20px;
+  --text-body-lg: 18px;
+  --text-body-md: 16px;
+  --text-body-sm: 14px;
+  --text-label-md: 12px;
+  --text-code-md: 14px;
+  --leading-display: 1.25;
+  --leading-headline-lg: 1.25;
+  --leading-headline-md: 1.375;
+  --leading-headline-sm: 1.375;
+  --leading-body-lg: 1.625;
+  --leading-body-md: 1.625;
+  --leading-body-sm: 1.5;
+  --leading-label-md: 1.5;
+  --leading-code-md: 1.6;
+  --font-weight-display: 700;
+  --font-weight-headline-lg: 700;
+  --font-weight-headline-md: 600;
+  --font-weight-headline-sm: 600;
+  --font-weight-body-lg: 400;
+  --font-weight-body-md: 400;
+  --font-weight-body-sm: 400;
+  --font-weight-label-md: 600;
+  --font-weight-code-md: 400;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+  --spacing-unit: 4px;
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+  --spacing-reading-width: 768px;
+  --spacing-page-width: 1152px;
 }
 @plugin "daisyui/theme" {
   name: "neutral";
@@ -294,20 +372,23 @@ class _OfflineAuditParser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         lower_tag = tag.lower()
-        attr_map = {k.lower(): (v or "") for k, v in attrs}
         if lower_tag == "style":
             self._in_style = True
             self._style_chunks = []
-        if style_attr := attr_map.get("style"):
-            _audit_css_text(style_attr, f"<{lower_tag} style>", self.findings)
-        for attr in _ASSET_ATTRS.get(lower_tag, ()):
-            raw = attr_map.get(attr, "").strip()
-            if not raw:
-                continue
-            candidates = _split_srcset_urls(raw) if attr == "srcset" else [raw]
-            for url in candidates:
-                if not _is_inline_asset_url(url):
-                    self.findings.append(f"<{lower_tag} {attr}>: non-inlined asset ({url})")
+        asset_attrs = _ASSET_ATTRS.get(lower_tag, ())
+        for raw_key, raw_val in attrs:
+            key = raw_key.lower()
+            value = raw_val or ""
+            if key == "style" and value:
+                _audit_css_text(value, f"<{lower_tag} style>", self.findings)
+            if key in asset_attrs:
+                raw = value.strip()
+                if not raw:
+                    continue
+                candidates = _split_srcset_urls(raw) if key == "srcset" else [raw]
+                for url in candidates:
+                    if not _is_inline_asset_url(url):
+                        self.findings.append(f"<{lower_tag} {key}>: non-inlined asset ({url})")
 
     def handle_data(self, data: str) -> None:
         if self._in_style:

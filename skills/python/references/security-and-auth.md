@@ -28,7 +28,7 @@ Fail-closed defaults for Python HTTP services and browser apps. [code-review](..
 ## Sessions, CSRF, & Security Headers
 
 - **Cookies**: Store only opaque session IDs or HMAC-signed minimal claims, never PII or secrets in client cookies (`Secure` in production, `HttpOnly`, `SameSite=Lax`).
-- **CSRF protection**: Use built-in CSRF and CSP in Django. In Litestar enable `CSRFConfig(secret=..., cookie_secure=config.environment == "production", cookie_httponly=True, cookie_samesite="lax")` and render `{{ csrf_input | safe }}` (`HX-XSRFToken` or `x-csrftoken` for HTMX).
+- **CSRF protection**: Use built-in CSRF and CSP in Django. In Litestar enable `CSRFConfig(secret=..., cookie_secure=config.environment == "production", cookie_httponly=True, cookie_samesite="lax")` and inject the token server-side (`{{ csrf_input | safe }}` for forms or `x-csrftoken` via `hx-headers` on `<body>` for non-form HTMX requests; set `cookie_httponly=False` only when client JS reads the cookie).
 - **Default response headers**: Attach via pure ASGI middleware (avoid Litestar `after_request` closures per [litestar](litestar/GUIDE.md)):
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: strict-origin-when-cross-origin`

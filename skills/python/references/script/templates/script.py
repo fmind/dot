@@ -8,6 +8,7 @@
 import argparse
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 __version__ = "0.1.0"
@@ -27,14 +28,14 @@ def process(input_file: Path, target: Path) -> None:
     # ... do the real work here ...
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments, run the workflow, and map failures to clean exit codes."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("input_file", type=existing_file, metavar="INPUT", help="Path to process")
     parser.add_argument("-o", "--output", type=Path, metavar="DIR", help="Output directory")
     parser.add_argument("-v", "--verbose", action="store_true", help="Show progress details on stderr")
     parser.add_argument("--version", action="version", version=__version__)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     target = args.output or args.input_file.parent
     if args.verbose:
         sys.stderr.write(f"Processing {args.input_file} -> {target}\n")

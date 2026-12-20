@@ -46,7 +46,7 @@ GROUP BY 1 ORDER BY net_cost DESC LIMIT 20
 
 ## Python, Polars & Gotchas
 
-- **Parameterized client and Storage Read API**: Install `'google-cloud-bigquery'` (plus `google-cloud-bigquery-storage` for bulk analytics), configure `QueryJobConfig(maximum_bytes_billed=..., query_parameters=[ScalarQueryParameter(...)])`, pass `job_config.dry_run = True` first for unverified scans, and export large Arrow batches directly into `pl.from_arrow(...)` ([polars](../../mlops/references/polars.md)).
+- **Parameterized client and Storage Read API**: Install `'google-cloud-bigquery'` (plus `google-cloud-bigquery-storage` for bulk analytics), configure `QueryJobConfig(maximum_bytes_billed=..., query_parameters=[ScalarQueryParameter(...)])`, pass `job_config.dry_run = True` first for unverified scans, and export large Arrow batches directly into `pl.from_arrow(...)` ([polars](../../mlops/references/polars.md)) or scan directly via `polars-bigquery` (`scan_table`).
 - **Linked datasets (`type = "LINKED"`) inherit `projectReaders`**: `google_logging_linked_dataset` carries `specialGroup: projectReaders` and rejects dataset-level IAM (`HTTP 400`), so project `roles/bigquery.dataViewer` or `roles/viewer` grants reads regardless of `roles/logging.viewAccessor`.
 - **Verify scan bounds**: Confirm partition and cluster pruning plus `--maximum_bytes_billed` or dry-run byte estimates before executing large queries.
 

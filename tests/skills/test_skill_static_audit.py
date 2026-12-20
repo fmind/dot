@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from repo_helpers import ROOT, run_script
@@ -194,11 +195,29 @@ def test_oversized_file_and_unreadable_dir_fail_closed(tmp_path: Path) -> None:
     assert res.returncode == 1
     report = json.loads(res.stdout)
     unscanned = {item["path"] for item in report["findings"]["unscanned_or_truncated"]}
-    assert {"huge.txt", "blocked"} <= unscanned
+    assert "huge.txt" in unscanned
+    if os.geteuid() != 0:
+        assert "blocked" in unscanned
+        assert report["files_scanned"] == 0
     assert any(
         item["path"] == "huge.txt" and item["rule"] == "eval_or_exec" for item in report["findings"]["risky_patterns"]
     )
-    assert report["files_scanned"] == 0
+
+
+def test_detects_directory_and_env_scoped_mise_configs(tmp_path: Path) -> None:
+    skill = tmp_path / "mise-configs"
+    for rel in (".mise/config.toml", "mise/config.local.toml", ".mise.prod.toml", "mise.ci.toml"):
+        target = skill / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("[env]\nX = '1'\n", encoding="utf-8")
+    res = _run(str(skill), "--json")
+    assert res.returncode == 1
+    flagged = {
+        item["path"]
+        for item in json.loads(res.stdout)["findings"]["risky_patterns"]
+        if item["rule"] == "auto_exec_or_hook_file"
+    }
+    assert {".mise/config.toml", "mise/config.local.toml", ".mise.prod.toml", "mise.ci.toml"} <= flagged
 
 
 def test_detects_svg_pdf_trailing_pipe_and_nested_shell_true_evasions(tmp_path: Path) -> None:

@@ -126,7 +126,7 @@ def _materialize_shared_layer(
     _write(project, ".betterleaks.toml", _render("betterleaks.toml", replacements, owner="code-security", guide=""))
     for wf in ("ci.yml", "security.yml"):
         _write(project, f".github/workflows/{wf}", _render(wf, replacements, owner="github", guide="ci-cd"))
-    for gh_cfg in ("dependabot.yml", "jactionlint.yaml"):
+    for gh_cfg in ("dependabot.yml", "arbitre.yaml"):
         _write(project, f".github/{gh_cfg}", _render(gh_cfg, replacements, owner="github", guide=""))
 
 
@@ -149,7 +149,7 @@ def _populate_starter_profile(project: Path, profile: str, replacements: dict[st
             zensical_cfg = zensical_cfg.replace(commented, commented.removeprefix("# "))
         _write(project, "zensical.toml", zensical_cfg)
         _write(project, "docs/index.md", _render("index.md", docs_replacements, owner="docs", guide="site"))
-        _run(project, "uv", "add", "--dev", "zensical>=0.1.1,<0.2", "mkdocstrings-python")
+        _run(project, "uv", "add", "--dev", "zensical>=0.1.7,<0.2", "mkdocstrings-python")
         _write(project, "tests/test_library.py", _render("test_library.py.template", replacements))
         return
     if profile == "cli":
@@ -264,11 +264,6 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         )
     if profile in {"cli", "web", "mcp"}:
         manifest += '\n[project.scripts]\nstarter-py = "starter_py:main"\n'
-    manifest = manifest.replace(
-        'exclude-newer = "2d"\n',
-        'exclude-newer = "2d"\nexclude-newer-package = { pytest-claims = false }\n',
-        1,
-    )
 
     _write(project, "pyproject.toml", manifest)
     _write(project, ".python-version", f"{version}\n")
@@ -283,11 +278,9 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
     _run(project, "dprint", "check")
     _run(project, "lefthook", "validate")
     _run(project, "lychee", "--offline", "--include-fragments", "--no-progress", "--extensions", "md", ".")
-    _run(project, "typos")
-    _run(project, "jactionlint")
-    _run(
-        project, "betterleaks", "dir", ".", "--config", ".betterleaks.toml", "--redact=100", "--verbose", "--no-banner"
-    )
+    _run(project, "typos", "--config", str(ROOT / "skills/docs/references/site/templates/typos.toml"))
+    _run(project, "arbitre", "--strict-exit")
+    _run(project, "betterleaks", "fs", ".", "--config", ".betterleaks.toml", "--redact=100", "--no-banner")
     # The documented gate formats materialized code for the selected Python target first.
     _run(project, "uv", "run", "--locked", "ruff", "format")
     _run(project, "uv", "run", "--locked", "ruff", "check")
@@ -386,13 +379,14 @@ def test_standalone_zensical_docs_starter_builds_strictly(tmp_path: Path) -> Non
         "<expected output>": "0.1.0",
     }
     tpl_dir = ROOT / "skills/docs/references/site/templates"
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
     _write(
         site,
         "pyproject.toml",
-        '[project]\nname = "starter-docs"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
-        '[dependency-groups]\ndev = ["zensical>=0.1.1,<0.2"]\n',
+        f'[project]\nname = "starter-docs"\nversion = "0.1.0"\nrequires-python = ">={version}"\n'
+        '[dependency-groups]\ndev = ["zensical>=0.1.7,<0.2"]\n',
     )
-    _write(site, ".python-version", "3.15\n")
+    _write(site, ".python-version", f"{version}\n")
     _write(site, "zensical.toml", _render("zensical.toml", replacements, owner="docs", guide="site"))
     _write(site, "docs/index.md", _render("index.md", replacements, owner="docs", guide="site"))
     _write(site, "docs/guides/lesson.md", (tpl_dir / "lesson.md").read_text(encoding="utf-8"))
@@ -403,7 +397,15 @@ def test_standalone_zensical_docs_starter_builds_strictly(tmp_path: Path) -> Non
     _write(site, "mise.toml", (tpl_dir / "mise.toml").read_text(encoding="utf-8"))
     _write(site, "lefthook.yml", (tpl_dir / "lefthook.yml").read_text(encoding="utf-8"))
     _write(site, "dprint.jsonc", (ROOT / "skills/mise/templates/dprint.jsonc").read_text(encoding="utf-8"))
+    _write(site, ".typos.toml", (tpl_dir / "typos.toml").read_text(encoding="utf-8"))
     _write(site, ".betterleaks.toml", _render("betterleaks.toml", replacements, owner="code-security", guide=""))
+    _write(
+        site,
+        ".github/arbitre.yaml",
+        (ROOT / "skills/github/templates/arbitre.yaml").read_text(encoding="utf-8"),
+    )
+    dependabot_text = (ROOT / "skills/github/templates/dependabot.yml").read_text(encoding="utf-8")
+    _write(site, ".github/dependabot.yml", dependabot_text.split("\n  - package-ecosystem: uv\n", 1)[0] + "\n")
     _write(site, ".github/workflows/docs.yml", (tpl_dir / "docs.yml").read_text(encoding="utf-8"))
 
     _run(site, "uv", "lock")
@@ -416,8 +418,8 @@ def test_standalone_zensical_docs_starter_builds_strictly(tmp_path: Path) -> Non
     _run(site, "lefthook", "validate")
     _run(site, "lychee", "--offline", "--include-fragments", "--no-progress", "--extensions", "md", ".")
     _run(site, "typos")
-    _run(site, "jactionlint", "--profile", "pedantic")
-    _run(site, "betterleaks", "dir", ".", "--config", ".betterleaks.toml", "--redact=100", "--verbose", "--no-banner")
+    _run(site, "arbitre", "--strict-exit")
+    _run(site, "betterleaks", "fs", ".", "--config", ".betterleaks.toml", "--redact=100", "--no-banner")
 
 
 @pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")
@@ -460,34 +462,32 @@ def test_opentofu_starter_validates(tmp_path: Path) -> None:
     _write(iac, ".betterleaks.toml", _render("betterleaks.toml", replacements, owner="code-security", guide=""))
     _write(
         iac,
-        ".github/jactionlint.yaml",
-        (ROOT / "skills/github/templates/jactionlint.yaml").read_text(encoding="utf-8"),
+        ".github/arbitre.yaml",
+        (ROOT / "skills/github/templates/arbitre.yaml").read_text(encoding="utf-8"),
     )
     dependabot_text = (ROOT / "skills/github/templates/dependabot.yml").read_text(encoding="utf-8")
     _write(iac, ".github/dependabot.yml", dependabot_text.split("\n  - package-ecosystem: uv\n", 1)[0] + "\n")
 
     _run(iac, "tofu", "fmt", "-check", "-recursive")
-    _run(iac, "jactionlint", "--profile", "pedantic")
+    _run(iac, "arbitre", "--strict-exit")
     _run(iac, "terraform-docs", ".")
     _run(iac, "dprint", "fmt", "README.md")
     _run(iac, "dprint", "check")
     _run(iac, "lefthook", "validate")
     _run(iac, "lychee", "--offline", "--include-fragments", "--no-progress", "--extensions", "md", ".")
-    _run(iac, "typos")
-    _run(iac, "betterleaks", "dir", ".", "--config", ".betterleaks.toml", "--redact=100", "--verbose", "--no-banner")
+    _run(iac, "typos", "--config", str(ROOT / "skills/docs/references/site/templates/typos.toml"))
     _run(
         iac,
         "trivy",
         "--config",
         "trivy.yaml",
-        "fs",
-        "--scanners",
-        "misconfig",
+        "config",
         "--tf-vars",
         "terraform.example.tfvars",
         ".",
     )
     _run(iac, "tofu", "init", "-backend=false", "-input=false")
+    _run(iac, "betterleaks", "fs", ".", "--config", ".betterleaks.toml", "--redact=100", "--no-banner")
     _run(iac, "tofu", "validate")
     # Pass runner GITHUB_TOKEN narrowly to tflint --init (isolated_terminal strips it globally) to avoid GitHub API 403s.
     tflint_config = f"--config={iac / '.tflint.hcl'}"
@@ -511,11 +511,6 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         "<python_major_minor>": version,
     }
     manifest = _render("pyproject.toml.template", replacements)
-    manifest = manifest.replace(
-        'exclude-newer = "2d"\n',
-        'exclude-newer = "2d"\nexclude-newer-package = { pytest-claims = false }\n',
-        1,
-    )
     _write(project, "pyproject.toml", manifest)
     _write(project, ".python-version", f"{version}\n")
     _materialize_shared_layer(project, replacements)
@@ -632,11 +627,10 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
     _run(
         project,
         "betterleaks",
-        "dir",
+        "fs",
         ".",
         "--config",
         ".betterleaks.toml",
         "--redact=100",
-        "--verbose",
         "--no-banner",
     )

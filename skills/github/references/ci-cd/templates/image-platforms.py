@@ -11,9 +11,17 @@ from pathlib import Path
 from typing import Any
 
 
+def _canonical_platform(name: str) -> str:
+    if name == "linux/arm64/v8":
+        return "linux/arm64"
+    if name == "linux/amd64/v1":
+        return "linux/amd64"
+    return name
+
+
 def platform_digests(index_path: Path, platforms: str) -> str:
     """Require exactly the requested platforms before returning any output."""
-    raw_platforms = [item.strip() for item in platforms.split(",")]
+    raw_platforms = [_canonical_platform(item.strip()) for item in platforms.split(",")]
     if not raw_platforms or any(not item for item in raw_platforms) or len(raw_platforms) != len(set(raw_platforms)):
         raise ValueError("Malformed platforms list")
     expected = set(raw_platforms)
@@ -42,7 +50,7 @@ def platform_digests(index_path: Path, platforms: str) -> str:
             or (variant is not None and not isinstance(variant, str))
         ):
             raise TypeError("Malformed platform fields")
-        name = f"{os_name}/{arch}/{variant}" if variant else f"{os_name}/{arch}"
+        name = _canonical_platform(f"{os_name}/{arch}/{variant}" if variant else f"{os_name}/{arch}")
         if name not in expected or name in found or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             raise SystemExit("Unexpected, duplicate, or malformed platform descriptor")
         found[name] = digest

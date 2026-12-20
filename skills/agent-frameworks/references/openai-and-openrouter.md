@@ -5,7 +5,7 @@ description: "Call OpenAI Responses API or route multi-vendor models via OpenRou
 
 # OpenAI SDK & OpenRouter
 
-Use `openai` (`AsyncOpenAI`, `3.59.0+` for error credential-header redaction and session spend limits, `3.60.0+` for response compaction) for OpenAI integrations, or point `AsyncOpenAI` at OpenRouter (`https://openrouter.ai/api/v1`) for multi-vendor routing. Follow [request contracts](request-contracts.md) and keep credentials strictly distinct: `OPENAI_API_KEY` (or Workload Identity) for OpenAI and `OPENROUTER_API_KEY` for OpenRouter, never overloading `OPENAI_API_KEY` or exporting either globally.
+Use `openai` (`AsyncOpenAI`, `3.59+` credential-header redaction and session spend limits, `3.60+` compaction, `3.61+` Evals/saved-prompt deprecations, `3.64+` streaming error redaction) for OpenAI integrations, or point `AsyncOpenAI` at OpenRouter (`https://openrouter.ai/api/v1`) for multi-vendor routing. Follow [request contracts](request-contracts.md) and keep credentials strictly distinct: `OPENAI_API_KEY` (or Workload Identity) for OpenAI and `OPENROUTER_API_KEY` for OpenRouter, never overloading `OPENAI_API_KEY` or exporting either globally.
 
 ## OpenAI Responses API
 
@@ -41,8 +41,8 @@ parsed = response.output_parsed
 ### 2. Probe read-only, configure client, and handle batches
 
 - Verify auth privately via `GET /api/v1/key` (checks key, not paid model access).
-- Pass explicit `base_url="https://openrouter.ai/api/v1"` and `api_key=openrouter_key` to `AsyncOpenAI`, bound `/chat/completions` with `max_tokens` plus timeout, and set `provider.require_parameters` when dropped parameters would break callers.
-- For offline workloads, use `POST /api/v1/batches` ([Batch API](https://openrouter.ai/docs/batch-quickstart): normal model slug, 24h window, ~1m `GET /api/v1/batches/{id}` polling, `custom_id` matching), which routes to the cheapest batch provider, reserves estimated credits upfront, and rejects unsupported models.
+- Pass explicit `base_url="https://openrouter.ai/api/v1"` and `api_key=openrouter_key` to `AsyncOpenAI`, prefer stateless `POST /api/v1/responses` (sending full conversation history) when supported, bound `/chat/completions` with `max_tokens` plus timeout, and set `provider.require_parameters` when dropped parameters would break callers.
+- For offline workloads, use `POST /api/v1/batches` (including `/v1/responses` batches where supported; [Batch API](https://openrouter.ai/docs/batch-quickstart): normal model slug, 24h window, ~1m `GET /api/v1/batches/{id}` polling, `custom_id` matching), which routes to the cheapest batch provider, reserves estimated credits upfront, and rejects unsupported models.
 
 ### 3. Classify failures without auto-switching
 

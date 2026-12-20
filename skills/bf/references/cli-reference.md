@@ -13,11 +13,11 @@ Command boundaries and loop controls for [bf](../SKILL.md).
 # read-only loop diagnostics:
 bf status --loops -f text       # optional: --group GROUP (includes backoff_until, skips)
 bf review --due -f text         # list open {: due=YYYY-MM-DD} tasks (default 30d, or 'all')
-bf view export <view> <dest>    # standalone scrubbed, indexed projection (--dry-run)
 bf state show <loop> -f text    # O(1) state lookup
 bf logs <loop> --errors -f text
 
-# mutating loop controls (run only with authority):
+# mutating loop controls and exports (run only with authority):
+bf view export <view> <dest> --dry-run   # standalone scrubbed, indexed projection
 bf run <loop> --dry-run
 bf run --failed
 bf pause <loop> --for 2h

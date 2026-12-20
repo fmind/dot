@@ -49,8 +49,15 @@ def test_cli_template_information_without_inputs(tmp_path: Path, template: str, 
 
 
 def test_packaged_template_needs_no_third_party_import(tmp_path: Path) -> None:
+    import ast
+
     source = (TEMPLATES / "init-cli.py").read_text().replace("<slug>", INSTALLED_DISTRIBUTION)
-    imports = {line.split()[1].split(".")[0] for line in source.splitlines() if line.startswith(("import ", "from "))}
+    tree = ast.parse(source)
+    imports = {node.names[0].name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import)} | {
+        node.module.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module
+    }
     assert imports <= sys.stdlib_module_names | {"__future__"}
     script = tmp_path / "cli.py"
     script.write_text(source + '\nif __name__ == "__main__":\n    main()\n')

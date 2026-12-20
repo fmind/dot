@@ -29,9 +29,9 @@ uv run locust -f locustfile.py --headless --host http://127.0.0.1:8000 --users 2
 
 Keep captures private (contain paths and data) and open only trusted profile files:
 
-- **Time (default)**: Compare wall vs CPU first with `uv run pyinstrument -r html -o profile.html workload.py` (0 transitive deps, wall time plus waits).
-- **Python `3.15+` sampling profiler**: Use stdlib `uv run python -m profiling.sampling run --flamegraph -o profile.html workload.py` (`--mode cpu`, `-a`, `--async-aware`, `--subprocesses`, `--diff-flamegraph base.bin`, noting `--mode` cannot combine with `--async-aware`).
-- **Memory**: Run `uv run memray run -o capture.bin workload.py` (`--native` for C or Rust extensions) followed by `memray stats` or `memray flamegraph --confidential-files=all -o memory.html capture.bin` (untracked RSS points to native buffers, `mmap`, or child processes).
+- **Time (Python `3.15+` default)**: Use stdlib `uv run python -m profiling.sampling run --flamegraph -o profile.html workload.py` (`--mode cpu`, `-a`, `--async-aware`, `--subprocesses`, `--diff-flamegraph base.bin`, noting `--mode` cannot combine with `--async-aware`).
+- **Time (`< 3.15` or call-tree view)**: Run `UV_MALWARE_CHECK=1 uv run --preview-features malware-check --with pyinstrument pyinstrument -r html -o profile.html workload.py` (0 transitive deps, wall time plus waits).
+- **Memory**: Run `UV_MALWARE_CHECK=1 uv run --preview-features malware-check --with memray memray run -o capture.bin workload.py` (`--native` for C or Rust extensions) followed by `memray stats` or `memray flamegraph --confidential-files=all -o memory.html capture.bin` (untracked RSS points to native buffers, `mmap`, or child processes).
 - **Ptrace-restricted hosts**: When Linux Yama `ptrace_scope >= 1` blocks PID attach (`py-spy`, `profiling.sampling attach`, `pdb -p`, `sys.remote_exec`), spawn as parent at scope 1 (`UV_MALWARE_CHECK=1 uv run --preview-features malware-check --with py-spy py-spy record -o profile.svg --subprocesses -- python workload.py`), and pre-arm `faulthandler.register(signal.SIGUSR1)` on scope 2/3 or macOS.
 - **Headless local inspection**: Inspect failing locals via `uv run --locked pytest -x -l --lf <path>` or `uv run python -m pdb -c continue -c 'p <expr>' -c quit script.py < /dev/null` (note `pdb` exits `0` even after an exception).
 

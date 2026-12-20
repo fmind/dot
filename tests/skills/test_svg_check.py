@@ -215,6 +215,7 @@ def test_failed_render_preserves_sources_and_previous_screenshots(
     # Stubbed render tests above cover macOS; Linux CI runs this real-browser check.
     reason="headless Chrome screenshots hang on macOS CI runners",
 )
+@pytest.mark.allow_hosts(["127.0.0.1", "::1"])
 def test_browser_blocks_scripts_and_network_without_changing_clean_pixels(svg: ModuleType, tmp_path: Path) -> None:
     try:
         binary = svg.chrome()

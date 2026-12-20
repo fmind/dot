@@ -36,7 +36,7 @@ hf cache rm <repo-or-rev> --dry-run
 ### 4. Upload privately and gate paid compute
 
 - Confirm repo, visibility, and license first, always passing `--private` on `repos create`, `upload`, and `buckets create` (missing targets inherit org or account public defaults). Preview `hf sync --dry-run` (`--delete` needs explicit approval) and verify via `hf models info` or `hf repos ls`.
-- Preview `hf jobs [uv] run --dry-run` before billing, pass secrets by name (`--secrets HF_TOKEN`, never `NAME=value`), require approval before public exposure (`--expose-public`, `hf jobs expose <job_id> --public <port>`, `hf endpoints deploy --type public`), apply the same spend gate to `hf sandbox` and hourly `hf endpoints deploy`, and tear down with `hf jobs cancel`, `hf sandbox kill`, or `hf endpoints pause`.
+- Preview `hf jobs [uv] run --dry-run` before billing, pass secrets by name (`--secrets HF_TOKEN`, never `NAME=value`; `--pool` rejects `--secrets`), isolate untrusted sandboxes (`--network none` or allowlist, avoiding `--forward-hf-token`), require approval before public exposure (`--expose-public`, `hf jobs expose <job_id> --public <port>`, `hf endpoints deploy --type public`), apply the same spend gate to `hf sandbox` and hourly `hf endpoints deploy`, and tear down with `hf jobs cancel`, `hf sandbox kill`, or `hf endpoints pause`.
 
 ## Gotchas
 
