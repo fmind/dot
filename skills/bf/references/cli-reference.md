@@ -5,13 +5,15 @@ Command boundaries and loop controls for [bf](../SKILL.md).
 ## Read-Only vs Mutating Commands
 
 - **Strictly read-only**: `status`, `events`, `logs`, `state show`, `review`, `read`, `query`, `check`, and `schema`.
-- **Mutating (loops or file writes)**: `init`, `build`, `ingest`, `run`, `pause`, `resume`, `state ack|reset|prune`, `emit`, and `watch`. Preview with `--dry-run` and execute only with authority.
+- **Mutating (loops or file writes)**: `init`, `build`, `ingest`, `run` (`--group`), `pause`, `resume`, `state ack|reset|prune`, `view export`, `emit`, and `watch`. Preview with `--dry-run` and execute only with authority.
 
 ## Loop Diagnostics and Controls
 
 ```bash
 # read-only loop diagnostics:
-bf status --loops -f text       # includes backoff_until
+bf status --loops -f text       # optional: --group GROUP (includes backoff_until, skips)
+bf review --due -f text         # list open {: due=YYYY-MM-DD} tasks (default 30d, or 'all')
+bf view export <view> <dest>    # standalone scrubbed, indexed projection (--dry-run)
 bf state show <loop> -f text    # O(1) state lookup
 bf logs <loop> --errors -f text
 
