@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shlex
 import shutil
@@ -31,6 +32,16 @@ def _workflow_paths() -> list[Path]:
 
 # Repository workflows and shipped workflow templates (derived from mise.toml).
 WORKFLOWS = _workflow_paths()
+
+
+def toml_value(value: object) -> str:
+    """Serialize a Python scalar, list, or dict to inline TOML syntax."""
+    if isinstance(value, dict):
+        pairs = ", ".join(f"{json.dumps(k)} = {toml_value(v)}" for k, v in value.items())
+        return "{ " + pairs + " }"
+    if isinstance(value, list):
+        return "[" + ", ".join(toml_value(item) for item in value) + "]"
+    return json.dumps(value)
 
 
 def load_script(name: str, path: Path) -> ModuleType:

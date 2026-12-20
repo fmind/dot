@@ -43,7 +43,7 @@ Keep code and acceptance tests as the living spec instead of maintaining separat
 - Verify zero drift, sync `claims/CONTEXT.md` if assumptions shifted, and share the `claims/` diff (or `claims/json/` summary) back to colleagues.
 
 ```bash
-pytest tests/claims --claims && pytest --claims-check
+TZ=UTC pytest tests/claims --claims && TZ=UTC pytest --claims-check  # or: mise run claims && mise run test
 git diff -- tests/claims/
 git diff main -- claims/
 ```

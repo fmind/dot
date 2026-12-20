@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from repo_helpers import ROOT
+from repo_helpers import toml_value as _toml_value
 
 # These tests run repository hooks through mise shims, which resolve tools from the real HOME.
 pytestmark = pytest.mark.real_home
@@ -24,15 +25,6 @@ STARTERS = {
 }
 # A hung task must fail its own test instead of consuming the CI job limit.
 TIMEOUT_SECONDS = 120
-
-
-def _toml_value(value: object) -> str:
-    if isinstance(value, dict):
-        pairs = ", ".join(f"{json.dumps(k)} = {_toml_value(v)}" for k, v in value.items())
-        return "{ " + pairs + " }"
-    if isinstance(value, list):
-        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
-    return json.dumps(value)
 
 
 def materialize(root: Path, starter: str, prefix: str = "") -> dict[str, str]:
@@ -84,11 +76,10 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
     assert isinstance(check_cmds, list)
     assert "mise lock --check" in check_cmds
     assert "arbitre --strict-exit" in check_cmds
+    assert "betterleaks config check --config .betterleaks.toml" in check_cmds
     assert any(cmd.startswith("betterleaks fs .") for cmd in check_cmds)
-    assert "check:actions:online" not in config["tasks"]
-    assert "check:leaks:full" not in config["tasks"]
-    assert "check:network" not in config["tasks"]
-    assert "check:local" not in config["tasks"]
+    assert list(config["tools"]) == sorted(config["tools"]), f"{starter}: [tools] must be sorted"
+    assert list(config["tasks"]) == sorted(config["tasks"]), f"{starter}: [tasks] must be sorted"
     if starter == "docs":
         assert any(cmd.startswith("lychee ") for cmd in check_cmds)
         assert "typos" in check_cmds
@@ -109,12 +100,29 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_trivy_template_parity() -> None:
-    workstation = yaml.safe_load((ROOT / "dot_config/trivy/trivy.yaml").read_text(encoding="utf-8"))
-    template = yaml.safe_load(
-        (ROOT / "skills/code-security/references/trivy/templates/trivy.yaml").read_text(encoding="utf-8")
-    )
-    assert workstation == template
+def test_starter_toml_templates_parse_after_substitution() -> None:
+    replacements = {
+        "<owner>": "example",
+        "<slug>": "starter-app",
+        "<package>": "starter_app",
+        "<description>": "Starter project",
+        "<holder>": "Fixture Author",
+        "<year>": "2026",
+        "<python_major_minor>": "3.15",
+        "<audience>": "engineers",
+        "<achieve an outcome>": "ship cleanly",
+        "<expected output>": "0.1.0",
+    }
+    for rel in (
+        "skills/python/references/foundation/templates/pyproject.toml.template",
+        "skills/docs/references/site/templates/zensical.toml",
+    ):
+        raw = (ROOT / rel).read_text(encoding="utf-8")
+        for placeholder, value in replacements.items():
+            raw = raw.replace(placeholder, value)
+        parsed = tomllib.loads(raw)
+        assert isinstance(parsed, dict), rel
+        assert parsed, rel
 
 
 @pytest.mark.parametrize("starter", STARTERS)

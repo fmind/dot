@@ -892,34 +892,34 @@ def test_ws_and_gwt_fish_functions_dispatch_zellij_cleanly(tmp_path: Path) -> No
     assert "dot:trust" not in calls.read_text(encoding="utf-8")
 
 
-def test_agy_aliases_cover_agentview_orchestrator_neon_helium_and_omit_carbon(subtests: pytest.Subtests) -> None:
+def test_gwt_maps_chezmoi_source_to_dot_worktree_prefix(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    repo = home / ".local/share/chezmoi"
+    repo.mkdir(parents=True)
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.invalid",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.invalid",
+    }
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], env=env, check=True, timeout=10)
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "--allow-empty", "-q", "-m", "init"], env=env, check=True, timeout=10
+    )
+    gwt_fn = ROOT / "dot_config/fish/functions/gwt.fish"
     result = _run_fish(
-        "source dot_config/fish/conf.d/aliases.fish; or exit 1; abbr --show",
-        interactive=True,
-        timeout=10,
-        check=True,
+        f"set -gx HOME {shlex.quote(str(home))}; source {shlex.quote(str(gwt_fn))}; "
+        f"cd {shlex.quote(str(repo))}; and gwt feat/demo",
+        env=env,
+        timeout=15,
     )
-    out = result.stdout
-    assert "carbon" not in out.lower()
-    assert "hydrogen" not in out.lower()
-    expected = (
-        ("acl", "agy conversations clean --dry-run --older-than 14d"),
-        ("apl", "agy --mode=plan"),
-        ("av", "agy agentview"),
-        ("avn", "agy agentview --needs-you"),
-        ("ahh", "agy --model gemini-helium --effort high"),
-        ("ahl", "agy --model gemini-helium --effort low"),
-        ("ahm", "agy --model gemini-helium --effort medium"),
-        ("ahx", "agy --model gemini-helium --effort xhigh"),
-        ("ao", "agy --model gemini-pro-orchestrator-neon"),
-        ("wa", "zellij a -c"),
-    )
-    for name, body in expected:
-        with subtests.test(alias=name):
-            assert f" {name} '{body}'" in out or f' {name} "{body}"' in out, (name, body, out)
-    for retired in ("aeh", "ael", "aem", "aex"):
-        with subtests.test(retired=retired):
-            assert f" {retired} " not in out, (retired, out)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (repo.parent / "dot-feat-demo").is_dir()
+    assert not (repo.parent / "chezmoi-feat-demo").exists()
 
 
 def test_y_fish_wrapper_changes_cwd_and_cleans_temp_file(tmp_path: Path, subtests: pytest.Subtests) -> None:

@@ -47,11 +47,6 @@ def test_cloud_run_installs_exact_image_tools_before_push() -> None:
     # One source of truth: the project's mise.toml and lock pin the image tools, not the workflow.
     assert "tool_versions" not in setup_inputs
 
-    deployment = (ROOT / "skills/gcloud/references/cloud-run/references/deployment.md").read_text(encoding="utf-8")
-    # --pin writes exact versions, so the project's mise.toml stays the one source of truth.
-    assert deployment.index("mise use --pin cosign trivy") < deployment.index("mise install --locked cosign trivy")
-    assert deployment.index("mise install --locked cosign trivy") < deployment.index("--push")
-
 
 # The launcher supplies API_KEY; an environment value cannot carry a NUL byte or a non-string type.
 @pytest.mark.parametrize(

@@ -24,7 +24,7 @@ Run `mise run upgrade` for a single-step Python-only upgrade (`UV_MALWARE_CHECK=
 uv lock --upgrade --dry-run       # preview version bumps (including majors)
 uv lock --upgrade                 # bump all locked packages within constraints
 uv lock --upgrade-package <pkg>   # bump one package
-UV_MALWARE_CHECK=1 uv sync --all-groups --locked --preview-features malware-check
+UV_MALWARE_CHECK=1 uv sync --all-groups --locked  # add --preview-features malware-check if [tool.uv] omits it
 ```
 
 Raise `requires-python` or dependency floors manually only when new features are needed, and keep `0.x` packages range-bounded.

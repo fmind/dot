@@ -5,7 +5,7 @@ description: "Package notebooks into typed ML jobs and MLOps reference architect
 
 # Package ML Jobs
 
-Start new ML packages from the [Python foundation](../../python/references/foundation/references/bootstrap.md) and layer [settings.py](../templates/settings.py) at `src/<package>/settings.py`, [pipeline.py](../templates/pipeline.py) at `src/<package>/pipeline.py`, and [test_pipeline.py.template](../templates/test_pipeline.py.template) at `tests/test_pipeline.py` (substituting `<package>` in `test_pipeline.py` imports). Consult [sources](sources.md) only for architecture patterns from legacy reference repos, extend existing projects in place, and omit `pandera[polars]` if using pure-Polars schema assertions ([polars](polars.md)).
+Start new ML packages from the [Python foundation](../../python/references/foundation/references/bootstrap.md) and layer [settings.py](../templates/settings.py) at `src/<package>/settings.py`, [pipeline.py](../templates/pipeline.py) at `src/<package>/pipeline.py`, and [test_pipeline.py.template](../templates/test_pipeline.py.template) at `tests/test_pipeline.py` (substituting `<package>` in `test_pipeline.py` imports). Consult [sources](../SKILL.md#documentation) only for architecture patterns from legacy reference repos, extend existing projects in place, and omit `pandera[polars]` if using pure-Polars schema assertions ([polars](polars.md)).
 
 ## Workflow
 

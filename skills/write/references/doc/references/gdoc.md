@@ -10,7 +10,7 @@ Author and update `.gdoc` (`mimeType: application/vnd.google-apps.document`) in 
 
 ## Styled HTML Import
 
-Drive maps `text/html` (`h1` to `h6`, `p`, `ul`, `ol`, `table`, `blockquote`, `hr`, `mark`, `strong`, `em`, `a`, `img`) and inline `style="..."` (`font-family`, `font-size`, `color`, `background-color`, `text-align`, padding/borders), ignoring Grid, Flexbox, `var(...)`, and `<style>`. Never upload [report.html](../../../../humanize/templates/report.html) raw or remote `<img src="https://...">` unapproved. Match the calibrated brief look (top blue bar, soft blue left-accent recommendation box, short bullets, and a tinted technical table with bold colored key values), with no top KPI tile strips.
+Drive maps `text/html` (`h1` to `h6`, `p`, `ul`, `ol`, `table`, `blockquote`, `hr`, `mark`, `strong`, `em`, `a`, `img`) and inline `style="..."` (`font-family`, `font-size`, `color`, `background-color`, `text-align`, padding/borders), ignoring Grid, Flexbox, `var(...)`, and `<style>`. Never upload remote `<img src="https://...">` unapproved. Match the calibrated brief look (top blue bar, soft blue left-accent recommendation box, short bullets, and a tinted technical table with bold colored key values), with no top KPI tile strips.
 
 - **Inline styles only**: apply customer brand tokens (else `~/.agents/DESIGN.md` and [humanize](../../../../humanize/SKILL.md) typography/contrast floors) as inline `style="..."` attributes, and right-align numeric table cells.
 - **Draft titles and citations**: prefix unapproved draft titles with `[DRAFT] ` until finalized. Prefer muted italic inline ``(source: `[Label](url)`)`` on unlinked factual claims paired with a `Sources` panel/tab over native `createFootnote` in pageless docs.

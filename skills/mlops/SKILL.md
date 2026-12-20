@@ -5,7 +5,7 @@ description: "ML/MLOps, KPI/A-B analytics: Polars, Pandera, scikit-learn, LightG
 
 # Python MLOps
 
-Build ML workflows and statistical analyses from exploration to evaluated delivery, grounded in [reviewed MLOps repos](references/sources.md).
+Build ML workflows and statistical analyses from exploration to evaluated delivery, grounded in the reviewed MLOps repos below.
 
 ## Routing
 
@@ -31,5 +31,6 @@ Build ML workflows and statistical analyses from exploration to evaluated delive
 
 ## Documentation
 
-- [Source map](references/sources.md) (each guide links its upstream docs)
 - Companion skills: [python](../python/SKILL.md), [sql](../sql/SKILL.md), [databricks](../cloud-ops/references/databricks/GUIDE.md), [hf](../cloud-ops/references/hf.md).
+- Reference snapshots (reviewed 2026-09-16; legacy architecture only, new packages use [foundation](../python/references/foundation/GUIDE.md) + [ml-jobs](references/ml-jobs.md)):
+  - [mlops-coding-course](https://github.com/fmind/mlops-coding-course/tree/bc4b9a1ac2c51385253ca73c65c0e83f08ba44e7) (CC BY 4.0), [mlops-coding-skills](https://github.com/fmind/mlops-coding-skills/tree/4a146e6c4d4768554a546e161c9fdad80ff2c619) (MIT), [cookiecutter-mlops-package](https://github.com/fmind/cookiecutter-mlops-package/tree/68cb3f1d34f3edc3ca6bd41afda84fb2216e1ebd) (MIT), and [mlops-python-package](https://github.com/fmind/mlops-python-package/tree/a8a6ab1a4a479c72f8eb989b4390cae42995f751) (MIT).

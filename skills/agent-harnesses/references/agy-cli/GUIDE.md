@@ -36,7 +36,7 @@ Never hand-edit `antigravity_state.pbtxt`.
 
 ### Config and shell
 
-- **Config files**: Manage `~/.gemini/antigravity-cli/settings.json` (sparse, ignores `hooks` and `enableTelemetry`, wires custom `statusLine` to `~/.gemini/antigravity-cli/statusline.py`), `keybindings.json`, and `~/.gemini/config/config.json` (`userSettings`, Remote Control).
+- **Config files**: Manage `~/.gemini/antigravity-cli/settings.json` (sparse, ignores `hooks` and `enableTelemetry`, enables native `usageIndicators: ["context", "quota", "reset"]`), `keybindings.json`, and `~/.gemini/config/config.json` (`userSettings`, Remote Control).
 - **Theme and quota CLI**: Version `1.5.23+` adds `colorScheme: "adaptive"` and `/theme`, and `agy usage --json` (`1.5.22+`) checks quota standalone.
 - **Shell environment**: Wrap startup because `agy` runs `bash -c` without init, prepending mise shims, stripping `mise/installs/*`, `__MISE_*`, `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`, and `BRAIN_GWS_READONLY`, and disabling CLI prompts.
 - **Shared CLI server**: Managed `sharedServer: "auto-start"` (`1.6.0+`) attaches interactive tabs to `antigravity-cli-daemon` (or starts `agy server`) for instant exit and `/detach`, inspected via `agy server status`, restarted via `agy server restart --wait`, and bypassed per run with `--no-server`.

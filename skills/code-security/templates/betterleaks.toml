@@ -2,9 +2,12 @@
 # Used by `betterleaks fs .` only; never pass to `betterleaks git`.
 # Never skip `.env*` or `.cache/`.
 
+minVersion = "2.0.0"
+
 prefilter = '''
 matchesAny(attributes["path"] ?? "", [
   `^(?:\./)?\.git/`,
+  `^(?:\./)?\.hypothesis/`,
   `^(?:\./)?\.pytest_cache/`,
   `^(?:\./)?\.ruff_cache/`,
   `^(?:\./)?\.terraform/`,

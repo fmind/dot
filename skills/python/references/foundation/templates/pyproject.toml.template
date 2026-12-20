@@ -73,6 +73,7 @@ extend-select = [
 ignore = [
   "ANN401", # allow explicit Any at dynamic and wire boundaries
   "E501", # line length allowed for HTML tags, URLs, and inline templates
+  "PLW2901", # allow idiomatic loop-variable normalization
   "S603", # rely on S602/S604-S607/PLW1510 rather than flagging every variable argv
 ]
 
@@ -109,10 +110,6 @@ addopts = ["-ra", "--tb=short", "--allow-hosts=127.0.0.1,::1", "--allow-unix-soc
 claims_forbid_fixtures = ["monkeypatch"]
 empty_parameter_set_mark = "fail_at_collect"
 filterwarnings = ["error"]
-markers = [
-  "e2e: requires browser and live local server",
-  "integration: requires local Docker and disposable external services",
-]
 # Umbrella for strict_config, strict_markers, strict_xfail, and strict_parametrization_ids.
 strict = true
 # Fail a hung test instead of stalling the agent; a plugin string option rejects a bare TOML integer.

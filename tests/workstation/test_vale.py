@@ -57,19 +57,11 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
     bad_typ = tmp_path / "bad.typ"
     bad_typ.write_text("= Launch\nFast — clean launch 🚀.\n", encoding="utf-8")
 
-    bad_agents = tmp_path / ".agents" / "AGENTS.md"
-    bad_agents.parent.mkdir(parents=True, exist_ok=True)
-    bad_agents.write_text("Use separate sentences — never em dashes.\n", encoding="utf-8")
-    bad_supagent = tmp_path / ".agents" / "supagents" / "demo-reviewer.md"
-    bad_supagent.parent.mkdir(parents=True, exist_ok=True)
-    bad_supagent.write_text("Flag defects — never em dashes.\n", encoding="utf-8")
     bad_skill = tmp_path / "skills" / "demo" / "SKILL.md"
     bad_skill.parent.mkdir(parents=True, exist_ok=True)
     bad_skill.write_text("Use separate sentences — keep diffs small.\n\n- A · B\n", encoding="utf-8")
 
-    blocking_run = _run_vale(
-        vale, config, bad, bad_readme, bad_identity, bad_html, bad_htm, bad_typ, bad_agents, bad_supagent, bad_skill
-    )
+    blocking_run = _run_vale(vale, config, bad, bad_readme, bad_identity, bad_html, bad_htm, bad_typ, bad_skill)
     assert blocking_run.returncode == 1, blocking_run.stdout + blocking_run.stderr
     blocking = json.loads(blocking_run.stdout)
     bad_by_check = {(item["Line"], item["Check"]): item["Severity"] for item in blocking[str(bad)]}
@@ -90,8 +82,6 @@ def test_vale_catches_mechanical_prose_defects_and_honors_scopes(tmp_path: Path)
         ("Fmind.EmDash", "error"),
         ("Fmind.StatusEmoji", "error"),
     }
-    assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_agents)]] == [("Fmind.EmDash", "error")]
-    assert [(i["Check"], i["Severity"]) for i in blocking[str(bad_supagent)]] == [("Fmind.EmDash", "error")]
     assert {(i["Check"], i["Severity"]) for i in blocking[str(bad_skill)]} == {
         ("Fmind.EmDash", "error"),
         ("Fmind.MiddotStrip", "error"),

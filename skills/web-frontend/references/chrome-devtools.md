@@ -9,14 +9,12 @@ Live Chrome diagnostics via DevTools MCP or its CLI. [playwright](playwright.md)
 
 ## Setup & CLI Guardrails
 
-- Prefer scoped CLIs and APIs over browser actuation whenever available. Keep debugging headless on loopback in an ephemeral (`--isolated`) or dedicated `0700` Agent profile (`~/.local/share/agent-chrome`), never a personal browser profile.
+- Prefer scoped CLIs and APIs over browser actuation whenever available. Keep debugging headless on loopback in an ephemeral (`--isolated`) or dedicated `0700` profile, never a personal browser profile.
 - Workstation sets `CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS=1`. Keep `--no-usage-statistics`, `--no-performance-crux`, `--redact-network-headers` (`Cookie`, `Set-Cookie`, `Authorization`, `ETag`, `Content-Length` masked), and `--no-file-navigations` on external hosts, scoping persistent runs with `--allowedUrlPattern` (Chrome 149+) and `--idleTimeout=15m`.
-- On managed workstations, use `agent-chrome <command>` (wraps mise-locked `chrome-devtools` from `npm:chrome-devtools-mcp` with session ID `a9e47c01`, `0700` `~/.local/share/agent-chrome`, headless guardrails, `--no-file-navigations`, and a running-daemon check). Portably, run `npm exec --yes --package=chrome-devtools-mcp@1.17.0 -- chrome-devtools <command>` (or register MCP via [mcp-setup](../../agent-harnesses/references/mcp-setup.md)).
-- Respect running daemons: check `status` first, never stop or hijack another task's daemon, isolate concurrent sessions via `AGENT_CHROME_SESSION_ID=<hex-id>` on `agent-chrome` (rejects `--sessionId` with exit `2`) or `--sessionId=<hex-id>` on portable `chrome-devtools`, and stop only daemons started by this task.
+- Use the `chrome-devtools` MCP server as the primary interface (register via [mcp-setup](../../agent-harnesses/references/mcp-setup.md)). For portable CLI runs, invoke `npm exec --yes --package=chrome-devtools-mcp@1.17.0 -- chrome-devtools <command>`.
+- Respect running daemons: check `status` first, never stop or hijack another task's daemon, isolate concurrent CLI sessions via `--sessionId=<hex-id>`, and stop only daemons started by this task.
 
 ```bash
-# workstation wrapper (add --isolated, --no-js, --block, --idle, or --chrome-arg=--no-sandbox in restricted containers):
-agent-chrome start --workspace="$PWD" --allow="https://example.com/*"
 # portable CLI start (auto-start on first call grants unrestricted file access):
 npm exec --yes --package=chrome-devtools-mcp@1.17.0 -- chrome-devtools start \
   --workspace="$PWD" --isolated --headless --no-usage-statistics \
@@ -42,7 +40,7 @@ npx --yes chrome-devtools-mcp@1.17.0 --isolated --headless --no-usage-statistics
 ## Gotchas
 
 - **Explicit browser mode**: Pass headed or headless explicitly (the CLI defaults to headless plus `--memoryDebugging`, which may differ from an MCP config).
-- **Headless Linux VMs**: When desktop window forwarding is unavailable, drive headless Chrome via the CLI or `agent-chrome` instead of `/browser` or headed windows.
+- **Headless Linux VMs**: When desktop window forwarding is unavailable, drive headless Chrome via the `chrome-devtools` MCP server or portable CLI instead of `/browser` or headed windows.
 - **Workspace write roots**: MCP file tools write only inside temp dirs, client MCP roots, or `--workspace=<dir>` (`is not within any of the configured workspace roots` otherwise).
 
 ## Official Skills

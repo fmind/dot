@@ -8,15 +8,8 @@ import base64
 import html
 import json
 import mimetypes
-import os
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
-import time
-from collections.abc import Generator
-from contextlib import contextmanager
 from email.message import EmailMessage
 from email.policy import SMTP
 from email.utils import getaddresses, parseaddr
@@ -25,6 +18,9 @@ from pathlib import Path
 from typing import Any
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "gws" / "scripts"))
+import _gws  # noqa: E402
+from _gws import gws_session as _gws_session  # noqa: E402
 
 HTML_TAG_RE = re.compile(
     r"<\s*(?:p|div|br|hr|mark|ul|ol|li|table|thead|tbody|tr|td|th|blockquote|strong|b|em|i|u|a|code|pre|span|h[1-6])\b",
@@ -514,69 +510,9 @@ def compose_draft_payload(
     }
 
 
-@contextmanager
-def _gws_session(prefix: str = "draft-mail-") -> Generator[Path, None, None]:
-    """Yield a temporary directory with an empty 0600 .env sentinel so gws never reads project .env files."""
-    with tempfile.TemporaryDirectory(prefix=prefix) as tmp:
-        session_dir = Path(tmp)
-        os.close(os.open(session_dir / ".env", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-        yield session_dir
-
-
-def _parse_gws_json(raw: str, *, context: str) -> dict[str, Any]:
-    text = raw.strip()
-    decoder = json.JSONDecoder()
-    for pos, ch in enumerate(text):
-        if (pos == 0 or text[pos - 1] == "\n") and ch == "{":
-            try:
-                parsed, end = decoder.raw_decode(text, pos)
-            except json.JSONDecodeError:
-                break
-            if end == len(text) and isinstance(parsed, dict):
-                if "error" in parsed:
-                    raise RuntimeError(
-                        f"{context}: Google API error: {json.dumps(parsed['error'], ensure_ascii=False)[:300]}"
-                    )
-                return parsed
-            break
-    raise RuntimeError(f"{context}: expected valid JSON object on stdout, got: {text[:200]}")
-
-
-def _summarize_gws_error(stderr: str, stdout: str, returncode: int) -> tuple[str, str]:
-    raw = stderr.strip() or stdout.strip()
-    if not raw:
-        return "", f"exit code {returncode}"
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
-        return raw, " ".join(line.strip() for line in raw.splitlines() if line.strip())[:300]
-    payload = parsed.get("error", parsed) if isinstance(parsed, dict) else parsed
-    return raw, json.dumps(payload, ensure_ascii=False)[:300]
-
-
 def run_gws(args: list[str], context: str, *, cwd: Path) -> dict[str, Any]:
-    """Run one `gws` command with bounded transient retry and redacted error output."""
-    gws_bin = shutil.which("gws")
-    if not gws_bin:
-        raise RuntimeError("`gws` not found on PATH; install github:googleworkspace/cli and run `dot login workspace`.")
-    cmd = [gws_bin, *args, *([] if "--format" in args else ["--format", "json"])]
-    retry_transient = context != "drafts.create"
-    last_msg = ""
-    for attempt in range(2 if retry_transient else 1):
-        try:
-            proc = subprocess.run(
-                cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=60
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(f"{context} timed out after 60 s; check its state before rerunning.") from exc
-        if proc.returncode == 0:
-            return _parse_gws_json(proc.stdout, context=context)
-        raw_err, last_msg = _summarize_gws_error(proc.stderr, proc.stdout, proc.returncode)
-        if attempt == 0 and retry_transient and "HTTP request failed" in raw_err:
-            time.sleep(1.0)
-            continue
-        break
-    raise RuntimeError(f"{context} failed: {last_msg}")
+    """Run one `gws` command with bounded transient retry (never retrying drafts.create)."""
+    return _gws.run_gws(args, cwd=cwd, context=context, timeout=60, retry_transient=context != "drafts.create")
 
 
 def _gmail(

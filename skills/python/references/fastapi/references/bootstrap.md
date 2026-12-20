@@ -6,12 +6,12 @@ Layer onto [foundation](../../foundation/GUIDE.md), adding DB or OTel extras onl
 
 1. **Install lean production packages** via [uv](../../foundation/GUIDE.md#uv) (skip `fastapi[standard]`, and keep `granian[reload]` in `--dev` so `watchfiles` never ships to production):
    ```bash
-   UV_MALWARE_CHECK=1 uv add --preview-features malware-check 'fastapi>=0.165.2' 'granian[uvloop]' pydantic pydantic-settings 'starlette>=1.10' structlog opentelemetry-api
-   UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev 'granian[reload]' 'httpx2>=2.18.1' anyio
+   UV_MALWARE_CHECK=1 uv add 'fastapi>=0.165.2' 'granian[uvloop]' pydantic pydantic-settings 'starlette>=1.10' structlog opentelemetry-api
+   UV_MALWARE_CHECK=1 uv add --dev 'granian[reload]' 'httpx2>=2.18.1' anyio
    ```
    Optional OTLP export extra (add only when deploying with an OTel Collector):
    ```bash
-   UV_MALWARE_CHECK=1 uv add --preview-features malware-check --optional telemetry 'fastapi[opentelemetry]>=0.165.2'
+   UV_MALWARE_CHECK=1 uv add --optional telemetry 'fastapi[opentelemetry]>=0.165.2'
    ```
 1. **Shared files & script**: place [telemetry.py](../../foundation/templates/telemetry.py) at `src/<package>/telemetry.py` and [main.py.template](../../argparse/templates/main.py.template) at `src/<package>/__main__.py`, replacing `<slug>`/`<package>`/`<description>`.
    - Add `[project.scripts]` `<slug> = "<package>:main"`, and append Ruff `"FAST"` (`FAST001`-`FAST003`) to `[tool.ruff.lint] extend-select`.
@@ -22,7 +22,7 @@ Layer onto [foundation](../../foundation/GUIDE.md), adding DB or OTel extras onl
 - **Database-backed (default)**:
   - **Dependencies**: add `'sqlalchemy[postgresql-asyncpg]'` (or `'sqlalchemy[asyncio,postgresql-psycopgbinary]'` behind PgBouncer) and `--dev testcontainers`.
   - **App & local Postgres**: place [init.py.template](../templates/init.py.template) at `src/<package>/__init__.py`, [env.example](../templates/env.example) at `.env.example` + ignored `.env`, and [compose.yaml](../../../../infra/references/containerize/templates/compose.yaml). `Settings()` requires `DATABASE_URL` and closes CORS by default; keep `--help`/`--version` side-effect-free (defer heavy imports inside `main()` if startup latency matters).
-  - **Tests**: keep `test` offline, add `test:integration` (`uv run --locked pytest -m integration --force-enable-socket --timeout=600`), copy [test_web.py.template](../templates/test_web.py.template), [test_integration.py.template](../templates/test_integration.py.template), and [conftest.py](../templates/conftest.py) under `tests/`, and add default `pytest-claims` HTTP boundary specs under `tests/claims/` ([testing/acceptance](../../testing/references/acceptance.md)).
+  - **Tests**: add `markers = ["integration: requires local Docker and disposable external services"]` to `[tool.pytest]`, pass `-m "not integration"` to `[tasks.test]` so default runs stay offline, add `test:integration` (`uv run --locked pytest -m integration --force-enable-socket --timeout=600`), copy [test_web.py.template](../templates/test_web.py.template), [test_integration.py.template](../templates/test_integration.py.template), and [conftest.py](../templates/conftest.py) under `tests/`, and add default `pytest-claims` HTTP boundary specs under `tests/claims/` ([testing/acceptance](../../testing/references/acceptance.md)).
 - **Stateless API** (webhooks, AI, Cloud Run microservices without a DB): start from [init.py.template](../templates/init.py.template) and [test_web.py.template](../templates/test_web.py.template), dropping SQLAlchemy, `database_url`, engine/lifespan, and `/ready`. Skip `.env.example` and `[tasks."test:integration"]` until needed.
 
 ## Application Conventions

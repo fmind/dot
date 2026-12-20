@@ -11,7 +11,7 @@ Build reproducible, non-root `uv` Python images locally, verify `@sha256:` diges
 
 ### 1. Check headroom and copy templates
 
-- Check `dot doctor --headroom`, `docker context ls`, `docker system df`, and `docker buildx ls`, staying within the [resource cleanup](../docker/references/resource-cleanup.md) floor and recording task-owned names and IDs.
+- Check `dot doctor --headroom`, `docker context ls`, `docker system df`, and `docker buildx ls`, staying within the [resource cleanup](../docker/GUIDE.md#3-clean-up-task-artifacts) floor and recording task-owned names and IDs.
 - Adopt [Dockerfile](templates/Dockerfile), [.dockerignore](templates/.dockerignore), and [trivy.yaml](../../../code-security/references/trivy/templates/trivy.yaml) (set `TRIVY_CONFIG = "trivy.yaml"` in `mise.toml` `[env]` for `check:image`), set `<slug>`, verify base digests, and add [compose.yaml](templates/compose.yaml) (loopback Postgres/pgvector) for local stateful deps.
 
 ### 2. Build local archive and wire `mise.toml`
@@ -43,7 +43,7 @@ docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \
 ### 4. Push, sign, attest, and clean up (when authorized)
 
 - Pass explicit `--platform` (`linux/amd64` or `linux/amd64,linux/arm64`), validate `containerimage.digest` (`^sha256:[0-9a-f]{64}$`), and record `$IMAGE_REPOSITORY@$DIGEST`.
-- Run the [cosign release sequence](../docker/references/cosign.md#release-sequence) on `$IMAGE_REPOSITORY@$DIGEST` (automated in [cd-container.yml](../../../github/references/ci-cd/templates/cd-container.yml)), scan live deployed digests weekly with a read-only WIF job (`check:image:deployed`, retaining advisory artifacts), and clean task-owned artifacts per [resource cleanup](../docker/references/resource-cleanup.md).
+- Run the [cosign release sequence](../docker/references/cosign.md#release-sequence) on `$IMAGE_REPOSITORY@$DIGEST` (automated in [cd-container.yml](../../../github/references/ci-cd/templates/cd-container.yml)), scan live deployed digests weekly with a read-only WIF job (`check:image:deployed`, retaining advisory artifacts), and clean task-owned artifacts per [resource cleanup](../docker/GUIDE.md#3-clean-up-task-artifacts).
 
 ```bash
 # push when authorized:

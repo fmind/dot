@@ -22,6 +22,7 @@ scan:
     - pnpm:aube-lock\.yaml
   skip-dirs:
     - "**/.cache"
+    - "**/.hypothesis"
     - "**/.pytest_cache"
     - "**/.ruff_cache"
     - "**/.terraform"

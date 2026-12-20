@@ -26,9 +26,9 @@ arbitre = "latest"
 betterleaks = "latest"
 dprint = "latest"
 lefthook = "latest"
-shellcheck = "latest"
 # Default 3.15 for greenfield apps, CLIs, and services; use 3.14 only for public PyPI libraries needing n-1 consumers.
 python = "3.15"
+shellcheck = "latest"
 uv = "latest"
 
 [tasks.all]
@@ -55,18 +55,19 @@ run = [
   "mise lock --check",
   "dprint check",
   "arbitre --strict-exit",
+  "betterleaks config check --config .betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
 [tasks.claims]
 description = "Run claim tests and regenerate claims/"
 env.TZ = "UTC"
-run = '{{vars.uv}} pytest tests/claims -m "not integration and not e2e" --claims'
+run = "{{vars.uv}} pytest tests/claims --claims"
 
 [tasks.clean]
 alias = "n"
 description = "Remove build artifacts and caches"
-run = "rm -rf .cache .hypothesis .pytest_cache .ruff_cache build dist"
+run = "rm -rf .cache .hypothesis .pytest_cache .ruff_cache .ty_cache build dist"
 
 [tasks.format]
 alias = "f"
@@ -88,8 +89,8 @@ run = ["uv sync --all-groups --locked", "lefthook install"]
 alias = "t"
 description = "Run the offline test suite with a visible randomly seed"
 env.TZ = "UTC"
-# Keep the pytest header (prints --randomly-seed for flake replay); add --claims-check once tests/claims/ has specs and drop -m when unused markers are removed.
-run = '{{vars.uv}} pytest -m "not integration and not e2e"'
+# Keep the pytest header (prints --randomly-seed for flake replay); add --claims-check once tests/claims/ has specs.
+run = "{{vars.uv}} pytest"
 
 [tasks.upgrade]
 alias = "u"

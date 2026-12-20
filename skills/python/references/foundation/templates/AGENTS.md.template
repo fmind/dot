@@ -18,40 +18,17 @@
 
 ## Commands
 
-### Setup and checks
-
-- Install project dependencies and run the full offline gate (static checks, offline tests, and build).
-- Format files explicitly and list every available task with `mise tasks`.
-
-```bash
-mise run install
-mise run format
-mise run all
-# list all tasks:
-mise tasks
-```
-
-### Tests and claims
-
-- Run the offline test suite (add `--claims-check` once `tests/claims/` has specs) or target one file directly.
-- Preview or regenerate acceptance claims after intentional boundary changes.
-
-```bash
-mise run test
-TZ=UTC uv run --locked pytest -q --tb=short --maxfail=3 tests/<file>.py
-# preview or regenerate claims:
-TZ=UTC uv run --locked pytest tests/claims/<file>.py --claims-preview
-mise run claims
-```
+- **Install**: `mise run install`
+- **Test**: `mise run test` (add `--claims-check` once `tests/claims/` has specs)
+- **Focused test**: `TZ=UTC uv run --locked pytest -q --tb=short --maxfail=3 tests/<file>.py`
+- **Preview claims**: `TZ=UTC uv run --locked pytest tests/claims/<file>.py --claims-preview`
+- **Regenerate claims**: `mise run claims`
+- **Format**: `mise run format`
+- **Full gate**: `mise run all` (list all via `mise tasks`)
+- **Release (optional)**: Follow `.agents/skills/release/SKILL.md` when defined.
 
 ## Layout
 
-### Source and tests
-
 - **`src/<package>/`**: Package exports and domain modules.
-- **`tests/`**: Isolated offline unit tests and black-box acceptance specs (`tests/claims/` -> `claims/` on apps, CLIs, APIs, and agents).
-
-### Config and docs
-
-- **Config**: `pyproject.toml` and `mise.toml` own dependencies, pins, and tasks.
-- **Docs**: [README.md](README.md) owns user setup and usage.
+- **`tests/` & `tests/claims/`**: Isolated offline unit tests and black-box `@claim` specs rendered into `claims/`.
+- **Config and defaults**: `pyproject.toml` and `mise.toml` own pins and tasks; [README.md](README.md) owns user setup, and community/security defaults inherit from `<owner>/.github`.

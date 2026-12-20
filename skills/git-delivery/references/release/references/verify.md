@@ -34,11 +34,11 @@ Read-only post-publication audit via [github](../../../../github/SKILL.md) (neve
    release_dir=$(mktemp -d)
    gh release download "$tag" -R "$repo" --dir "$release_dir"
    gh release verify "$tag" -R "$repo"
-   gh release verify-asset "$tag" "$release_dir/checksums.txt" -R "$repo"
+   gh release verify-asset "$tag" "$release_dir/checksums.txt" -R "$repo"   # binary releases
    (cd "$release_dir" && shasum -a 256 -c checksums.txt)   # Linux: sha256sum -c checksums.txt
-   asset=project_vX.Y.Z_linux_amd64.tar.gz
+   asset=project_vX.Y.Z_linux_amd64.tar.gz   # Python: dist/*.whl and dist/*.tar.gz
    gh release verify-asset "$tag" "$release_dir/$asset" -R "$repo"
    gh attestation verify "$release_dir/$asset" --repo "$repo" --signer-workflow "$repo/.github/workflows/cd.yml" --source-ref "refs/tags/$tag" --source-digest "$release_sha"
    ```
-1. **Smoke-test the shipped artifact** and its reported version ([containerize](../../../../infra/references/containerize/GUIDE.md) for `@sha256:` OCI, Cosign, and SBOM checks).
+1. **Smoke-test the shipped artifact** and its reported version (Python: `uvx --from "$slug==${tag#v}" "$slug" --version` or `uv run --isolated --no-project --with "$slug==${tag#v}" python -c "import <pkg>"`; [containerize](../../../../infra/references/containerize/GUIDE.md) for `@sha256:` OCI, Cosign, and SBOM checks).
 1. **Report receipt**: highest proven rung on the [proof ladder](../../../../full-review/SKILL.md#proof-ladder), `release_sha`, tag object + peeled SHA, workflow URLs, release URL/state, asset/checksum/attestation results, and verified artifact version.

@@ -618,13 +618,13 @@ def test_drive_upload_gws_session_errors_and_transient_retry(
         assert env_file.stat().st_mode & 0o777 == 0o600
     assert not sess.exists()
 
-    monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/gws" if name == "gws" else None)
-    monkeypatch.setattr(mod.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(mod._gws.shutil, "which", lambda name: "/usr/bin/gws" if name == "gws" else None)
+    monkeypatch.setattr(mod._gws.time, "sleep", lambda _s: None)
 
     # Pretty-printed JSON error on stdout with whitespace-only stderr preserves error details instead of "}".
     pretty_err = json.dumps({"error": {"code": 403, "message": "Quota exceeded"}}, indent=2)
     monkeypatch.setattr(
-        mod.subprocess,
+        mod._gws.subprocess,
         "run",
         lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 1, pretty_err, "  \n"),
     )
@@ -641,7 +641,7 @@ def test_drive_upload_gws_session_errors_and_transient_retry(
             return subprocess.CompletedProcess(cmd, 1, "", "HTTP request failed: reset by peer\ndetail line\n")
         return subprocess.CompletedProcess(cmd, 0, '{"id": "ok_12345678"}\n', "")
 
-    monkeypatch.setattr(mod.subprocess, "run", flaky_run)
+    monkeypatch.setattr(mod._gws.subprocess, "run", flaky_run)
     assert mod.run_gws(["drive", "files", "get"], cwd=tmp_path, retry_transient=True) == {"id": "ok_12345678"}
     assert attempts == 2
 

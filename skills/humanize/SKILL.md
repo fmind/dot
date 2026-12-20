@@ -30,7 +30,7 @@ Keep prose simple by default with opt-in depth; treat these rules and [examples]
 
 ### Active pack
 
-Load only the active pack ([examples](references/examples.md), [primitives](references/primitives.md), [report.md](templates/report.md), [report.html](templates/report.html)):
+Load only the active pack ([examples](references/examples.md), [primitives](references/primitives.md), [report.md](templates/report.md)):
 
 - **Chat, email, and posts**: [messages](references/examples/messages.md)
 - **Teammates and PRs**: [collaboration](references/examples/collaboration.md)

@@ -14,6 +14,7 @@ import pytest
 import yaml
 
 from repo_helpers import ROOT, WORKFLOWS
+from repo_helpers import toml_value as _toml_value
 
 INSTALLER = ROOT / "install.sh"
 # A hung bootstrap must fail its own test instead of consuming the CI job limit.
@@ -187,15 +188,6 @@ def test_interrupted_mise_download_is_never_executed(tmp_path: Path) -> None:
     assert not Path(download["args"][download["args"].index("-o") + 1]).exists()
 
 
-def _toml_value(value: object) -> str:
-    if isinstance(value, dict):
-        pairs = ", ".join(f"{json.dumps(k)} = {_toml_value(v)}" for k, v in value.items())
-        return "{ " + pairs + " }"
-    if isinstance(value, list):
-        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
-    return json.dumps(value)
-
-
 def test_every_copy_of_the_mise_version_agrees() -> None:
     copies = {"install.sh": pinned_mise_version()}
     setup_mise_workflows: set[str] = set()
@@ -304,8 +296,6 @@ elif tool == "supagents":
         record("supagents-clean")
     else:
         raise SystemExit(43)
-elif tool == "uv" and "dot_tasks.mise_locks" in args:
-    record("retire " + args[-1].removeprefix(str(home)))
 elif tool == "uv" and "dot_tasks.completions" in args:
     record("completions")
 elif tool == "dot":
@@ -417,17 +407,16 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(tmp_path: Path, task: str
     result, home, events = run_task_bootstrap(tmp_path, task, old_dot=old_dot)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert events[:8] == [
+    assert events[:7] == [
         "repository-install",
         "seed",
-        "retire /.config/mise/mise.lock",
         "global-install",
         "prune",
         "reshim",
         "deploy",
         "apply",
     ]
-    assert events[8:14] == [
+    assert events[7:13] == [
         f"dot sync --source {home / 'source'} --quiet",
         "theme-cache",
         "supagents-build",
@@ -435,7 +424,7 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(tmp_path: Path, task: str
         f"dot trust all {home / 'source'}",
         "completions",
     ]
-    assert events[14:] == (["hooks", "vim"] if task == "install" else [])
+    assert events[13:] == (["hooks", "vim"] if task == "install" else [])
     agy = json.loads((home / ".gemini/antigravity-cli/settings.json").read_text())
     assert agy["trustedWorkspaces"] == [str(home / "source")]
     assert (home / ".cache/bat/fmind-theme.stamp").is_file()

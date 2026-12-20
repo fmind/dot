@@ -12,23 +12,13 @@
 
 ## Commands
 
-### Test and check
-
-- Run focused tests for fast iteration and the full gate before committing.
-- List every available task with `mise tasks`.
-
-```bash
-<focused test command>
-<format command>
-<full gate command>
-# list all tasks:
-mise tasks
-```
+- **Focused test**: `<focused test command>`
+- **Format**: `<format command>`
+- **Full gate**: `<full gate command>` (list all via `mise tasks`)
+- **Release (optional)**: Follow `.agents/skills/release/SKILL.md` when defined.
 
 ## Layout
 
-### Source and docs
-
 - **`<src>/` & `<tests>/`**: <Core code, unit tests, and black-box acceptance specs such as `tests/claims/` in Python using synthetic fixtures only.>
 - **`<docs>/`**: <User guides, ADRs (`docs/decisions/`), and repo skills (`.agents/skills/`).>
-- **Ownership**: [README.md](README.md) owns user setup, and `mise.toml` owns tasks and pins.
+- **Ownership and defaults**: [README.md](README.md) owns user setup, `mise.toml` owns tasks and pins, and community/security defaults inherit from `<owner>/.github`.

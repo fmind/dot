@@ -28,8 +28,8 @@ arbitre = "latest"
 betterleaks = "latest"
 dprint = "latest"
 lefthook = "latest"
-shellcheck = "latest"
 opentofu = "latest"
+shellcheck = "latest"
 terraform-docs = "latest"
 tflint = "latest"
 trivy = "latest"
@@ -43,10 +43,6 @@ run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 alias = "b"
 description = "Generate module documentation without accessing cloud resources"
 run = "mise run build:docs"
-
-[tasks.plan]
-description = "Create a plan for the explicitly selected backend, workspace, and cloud target"
-run = ["mkdir -p tmp", "tofu plan -out=tmp/plan.tfplan"]
 
 [tasks."build:docs"]
 alias = "bd"
@@ -66,6 +62,7 @@ run = [
   "dprint check",
   "arbitre --strict-exit",
   "trivy --config trivy.yaml config --tf-vars terraform.example.tfvars .",
+  "betterleaks config check --config .betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
@@ -85,6 +82,10 @@ run = [
   'tflint --config="{{config_root}}/.tflint.hcl" --init',
   "lefthook install",
 ]
+
+[tasks.plan]
+description = "Create a plan for the explicitly selected backend, workspace, and cloud target"
+run = ["mkdir -p tmp", "tofu plan -out=tmp/plan.tfplan"]
 
 [tasks.test]
 alias = "t"

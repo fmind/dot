@@ -15,7 +15,6 @@ import pytest
 from repo_helpers import ROOT, load_script
 
 SCRIPT = ROOT / "skills/write/references/html/scripts/build_html.py"
-TEMPLATE_PAGE = ROOT / "skills/write/references/html/templates/page.py"
 
 
 @pytest.fixture
@@ -259,10 +258,6 @@ def test_run_tailwindcss_fails_closed_without_mise_fallback(mod: ModuleType, mon
     )
     with pytest.raises(RuntimeError, match=r"tailwindcss.*not found on PATH"):
         mod.run_tailwindcss(["--help"])
-
-
-def test_template_page_has_valid_python_syntax() -> None:
-    compile(TEMPLATE_PAGE.read_text(encoding="utf-8"), str(TEMPLATE_PAGE), "exec")
 
 
 def test_audit_html_checks_duplicate_attributes(mod: ModuleType) -> None:

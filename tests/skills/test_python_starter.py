@@ -264,10 +264,23 @@ def test_python_starter_install_check_test_build_and_entrypoint(tmp_path: Path, 
         )
     if profile in {"cli", "web", "mcp"}:
         manifest += '\n[project.scripts]\nstarter-py = "starter_py:main"\n'
+    if profile == "web":
+        manifest = manifest.replace(
+            'filterwarnings = ["error"]\n',
+            'filterwarnings = ["error"]\nmarkers = [\n  "integration: requires local Docker and disposable external services",\n]\n',
+        )
 
     _write(project, "pyproject.toml", manifest)
     _write(project, ".python-version", f"{version}\n")
     _materialize_shared_layer(project, replacements, license_template="MIT" if profile == "library" else "PROPRIETARY")
+    if profile == "web":
+        mise_path = project / "mise.toml"
+        mise_path.write_text(
+            mise_path.read_text(encoding="utf-8").replace(
+                'run = "{{vars.uv}} pytest"', "run = '{{vars.uv}} pytest -m \"not integration\"'"
+            ),
+            encoding="utf-8",
+        )
     # Match bootstrap order: uv add builds the existing foundation before the profile replaces it.
     _write(project, "src/starter_py/__init__.py", _render("init-library.py", replacements))
     _populate_starter_profile(project, profile, replacements)
@@ -578,7 +591,7 @@ def test_python_acceptance_starter_validates(tmp_path: Path) -> None:
         "pytest",
         "-q",
         "-m",
-        "not claims and not integration and not e2e",
+        "not claims",
     )
     assert "1 passed" in unit_out
     claims_cmd, claims_env = _mise_task_command(project, "claims")

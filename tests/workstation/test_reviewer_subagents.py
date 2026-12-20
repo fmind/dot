@@ -38,7 +38,7 @@ def _split_frontmatter(path: Path) -> tuple[dict[str, Any], str]:
     rel = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
     text, errors = _read_utf8(path, rel)
     assert not errors, f"{path}: {errors}"
-    assert text is not None, f"{path}: {errors}"
+    assert text is not None
     lines = text.splitlines()
     assert lines[:1] == ["---"], f"{path}: missing opening YAML delimiter"
     closing = lines.index("---", 1)

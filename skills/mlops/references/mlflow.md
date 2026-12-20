@@ -17,7 +17,7 @@ Reuse the project's tracker and registry authority. Local notebooks never author
 
 ## Registry & Promotion
 
-- **Separate write effects and evaluate an explicit version**: Keep artifact logging separate from registration and alias moves, resolve `models:/<name>@<alias>` once, and record the exact version number. Never pick `@latest` or promote before evaluating ([sources](sources.md)), aborting promotion on missing metrics or failed champion-vs-challenger thresholds.
+- **Separate write effects and evaluate an explicit version**: Keep artifact logging separate from registration and alias moves, resolve `models:/<name>@<alias>` once, and record the exact version number. Never pick `@latest` or promote before evaluating ([sources](../SKILL.md#documentation)), aborting promotion on missing metrics or failed champion-vs-challenger thresholds.
 - **Promote with rollback**: Record the prior alias version, point the alias to the evaluated version, and read it back without deleting older versions or artifacts.
 - **Serving parity, resilience, and drift gates**: Bundle preprocessing with model inference so online serving reuses training transforms, cap batch sizes and inference timeouts, define a deterministic safe fallback when confidence or health degrades, and route drift alerts and scheduled retraining through explicit evaluation and promotion.
 

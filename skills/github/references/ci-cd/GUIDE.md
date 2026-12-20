@@ -44,7 +44,7 @@ betterleaks git --redact=100 --no-banner --revision="${BASE_SHA}..${HEAD_SHA}"
 
 - **Simple steps**: Keep each `run:` step to one short `mise run <task>` or checked script (avoid inline YAML shell blobs outside minimal `$GITHUB_OUTPUT`/`$GITHUB_STEP_SUMMARY` plumbing).
 - **Locked installs and least privilege**: Pass `install_args: --locked` on `jdx/mise-action` (`cache: true` in CI, `cache: false` in deploy/weekly scans) or `fmind/.github/actions/setup-mise@<sha>` on `fmind/*`, set top-level `permissions: {}` with minimal job scopes, `MISE_LOCKED: "1"`, `UV_LOCKED: "1"`, and `UV_NO_EDITABLE: "1"`, and avoid bare `uvx`.
-- **Libraries (opt-in)**: Keep CLIs and apps on `mise run all` in [ci.yml](templates/ci.yml), adding optional `compat` (`requires-python` floor) and `lowest` (`UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --preview-features malware-check --no-build --resolution lowest-direct --no-dev --with pytest ... pytest -q`) jobs on published libraries.
+- **Libraries (opt-in)**: Keep CLIs and apps on `mise run all` in [ci.yml](templates/ci.yml), adding optional `compat` (`requires-python` floor) and `lowest` (`UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --resolution lowest-direct --no-dev --with pytest ... pytest -q`, adding `--preview-features malware-check` only when `[tool.uv]` omits it) jobs on published libraries.
 
 ### Pinning and upgrades
 

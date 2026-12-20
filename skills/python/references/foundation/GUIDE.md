@@ -43,7 +43,7 @@ UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --preview-features m
 
 ### uv
 
-- **Malware-checked installs**: Run `UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>` and `UV_MALWARE_CHECK=1 uv sync --locked --preview-features malware-check`, never exporting `UV_MALWARE_CHECK` globally.
+- **Malware-checked installs**: Run `UV_MALWARE_CHECK=1 uv add <pkg>` and `UV_MALWARE_CHECK=1 uv sync --locked` (pass `--preview-features malware-check` only when `[tool.uv] preview-features` is absent), never exporting `UV_MALWARE_CHECK` globally.
 - **Lock enforcement**: Commit `uv.lock`, check `uv lock --check`, and enforce `UV_LOCKED: "1"` in CI ([ci-cd](../../../github/references/ci-cd/GUIDE.md#principles)).
 - **Hardening, audit, workspaces, and gates**: See [hardening](references/hardening.md) for wheel-only `no-build`, `exclude-newer` cooldowns, `[tool.uv.audit] ignore-until-fixed`, workspaces, internal registries, and opt-in `tach`, `import-linter`, and `ast-grep`.
 

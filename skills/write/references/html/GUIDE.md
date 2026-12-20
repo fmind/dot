@@ -48,7 +48,7 @@ python3 -I ~/.agents/skills/write/references/html/scripts/build_html.py bundle \
 ### 3. Verify offline in headless Chrome
 
 - With [playwright](../../../web-frontend/references/playwright.md), open the bundled `.html` with all external requests aborted.
-- With [chrome-devtools](../../../web-frontend/references/chrome-devtools.md) (`agent-chrome` blocks `file://`), serve `$SCRATCH` over loopback `127.0.0.1` and start `agent-chrome start --isolated --workspace "$SCRATCH" --allow "http://127.0.0.1:*"` (use `xdg-open` on Linux VMs for quick local preview).
+- With [chrome-devtools](../../../web-frontend/references/chrome-devtools.md), serve `$SCRATCH` over loopback `127.0.0.1` and open it with `--isolated` and `--no-file-navigations` (use `xdg-open` on Linux VMs for quick local preview).
 - Confirm zero console or page errors and `scrollWidth <= innerWidth` at `1440x900` and `390x844`, then inspect captures (`fmind-review-uiux` or `fmind-review-visuals` on stakeholder deliverables).
 
 ### 4. Upload privately to Google Drive

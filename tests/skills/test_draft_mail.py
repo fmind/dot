@@ -436,84 +436,19 @@ def test_cli_rejects_local_validation_and_malformed_ids_before_calling_gws(
     assert calls == []
 
 
-def test_cli_gws_banner_error_payload_and_malformed_json(
-    mod: ModuleType,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_cli_drafts_create_never_retries_transient_errors(
+    mod: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    html = tmp_path / "ok.html"
-    html.write_text("<p>Hi</p>", encoding="utf-8")
-    monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/gws" if name == "gws" else None)
-    monkeypatch.setattr(mod.time, "sleep", lambda _s: None)
-
-    active_payload = ['[INFO] created\n{"id": "draft_1"}\n']
-    seen_calls: list[list[str]] = []
-
-    def _fake_run(cmd: list[str], **_kw: object) -> object:
-        seen_calls.append(list(cmd))
-        if cmd[1:6] == ["gmail", "users", "settings", "sendAs", "list"]:
-            body = json.dumps({"sendAs": [{"sendAsEmail": "github@fmind.dev", "isDefault": True}]})
-            return mod.subprocess.CompletedProcess(cmd, 0, f"[INFO] using {{keyring}}\n{body}\n", "")
-        if cmd[1:6] == ["gmail", "users", "settings", "sendAs", "get"]:
-            return mod.subprocess.CompletedProcess(cmd, 0, json.dumps(SAMPLE_SEND_AS), "")
-        return mod.subprocess.CompletedProcess(cmd, 0, active_payload[0], "")
-
-    monkeypatch.setattr(mod.subprocess, "run", _fake_run)
-    assert mod.main([str(html), "--to", "alice@example.com", "--subject", "Hi"]) == 0
-    assert "draft_1" in capsys.readouterr().out
-
-    for update_stdout, expected_err in (
-        ('{"error": {"code": 403, "message": "Insufficient Permission"}}', "Google API error"),
-        ("{}", "returned no draft id"),
-    ):
-        seen_calls.clear()
-        active_payload[0] = update_stdout
-        assert mod.main([str(html), "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "r-draft-101"]) == 1
-        assert expected_err in capsys.readouterr().err
-        assert [c[1:5] for c in seen_calls] == [
-            ["gmail", "users", "settings", "sendAs"],
-            ["gmail", "users", "settings", "sendAs"],
-            ["gmail", "users", "drafts", "update"],
-        ]
-
-    for bad_stdout in ("", "[]", "Error [503]", '{"error": {"code": 403}', '{"error": {\n{"code": 403}'):
-        active_payload[0] = bad_stdout
-        assert mod.main([str(html), "--to", "alice@example.com", "--subject", "Hi"]) == 1
-        assert "expected valid JSON object" in capsys.readouterr().err
-
-    # Multiline JSON error with whitespace-only stderr preserves message; non-final transient error retries sendAs.
-    pretty_err = json.dumps({"error": {"code": 400, "message": "Invalid recipient"}}, indent=2)
-    monkeypatch.setattr(
-        mod.subprocess,
-        "run",
-        lambda cmd, **_kw: mod.subprocess.CompletedProcess(cmd, 1, pretty_err, "  \n"),
-    )
-    with pytest.raises(RuntimeError, match="Invalid recipient"):
-        mod.run_gws(["gmail", "users", "drafts", "create"], "drafts.create", cwd=tmp_path)
-
-    attempts = 0
-
-    def _flaky_send_as(cmd: list[str], **_kw: object) -> object:
-        nonlocal attempts
-        attempts += 1
-        if attempts == 1:
-            return mod.subprocess.CompletedProcess(cmd, 1, "", "HTTP request failed: reset\nstack detail\n")
-        return mod.subprocess.CompletedProcess(cmd, 0, json.dumps(SAMPLE_SEND_AS), "")
-
-    monkeypatch.setattr(mod.subprocess, "run", _flaky_send_as)
-    assert mod.run_gws(["gmail", "users", "settings", "sendAs", "get"], "sendAs.get", cwd=tmp_path) == SAMPLE_SEND_AS
-    assert attempts == 2
-
-    # drafts.create must never retry transient errors (prevents duplicate Gmail drafts).
+    monkeypatch.setattr(mod._gws.shutil, "which", lambda name: "/usr/bin/gws" if name == "gws" else None)
+    monkeypatch.setattr(mod._gws.time, "sleep", lambda _s: None)
     create_attempts = 0
 
     def _flaky_create(cmd: list[str], **_kw: object) -> object:
         nonlocal create_attempts
         create_attempts += 1
-        return mod.subprocess.CompletedProcess(cmd, 1, "", "HTTP request failed: reset\n")
+        return mod._gws.subprocess.CompletedProcess(cmd, 1, "", "HTTP request failed: reset\n")
 
-    monkeypatch.setattr(mod.subprocess, "run", _flaky_create)
+    monkeypatch.setattr(mod._gws.subprocess, "run", _flaky_create)
     with pytest.raises(RuntimeError, match="HTTP request failed"):
         mod.run_gws(["gmail", "users", "drafts", "create"], "drafts.create", cwd=tmp_path)
     assert create_attempts == 1

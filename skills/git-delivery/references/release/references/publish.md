@@ -19,7 +19,7 @@ Prefer the repository's native release task when defined. Use this fallback only
 
 1. **Bump static manifests**: run `uv version "${tag#v}" --no-sync` for static Python versions (`pyproject.toml` + `uv.lock`) and check OpenTofu version constants. Skip this step for VCS-versioned (`hatch-vcs`) packages.
 1. **Prepare release notes**:
-   - **Curated changelog repos** (published libraries and CLIs): move `[Unreleased]` entries into a dated `## [$tag]` section in `CHANGELOG.md` per [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), highlighting user-facing changes and upgrade impact.
+   - **Curated changelog repos** (published libraries and CLIs): move `[Unreleased]` entries into a dated `## [${tag#v}] - YYYY-MM-DD` section in `CHANGELOG.md` per [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), highlighting user-facing changes and upgrade impact.
    - **Tag-notes repos** (no `CHANGELOG.md`): draft grouped notes to store directly on the signed annotated tag (`git tag "$tag" --cleanup=verbatim -m "$notes"`).
 
 1. **Gate the release tree**: run `mise run format` and `mise run all` ([dirty-tree rule](../../../../mise/SKILL.md#gotchas) if needed) and include formatter updates.
@@ -30,19 +30,18 @@ Prefer the repository's native release task when defined. Use this fallback only
    git commit -m "chore(release): $tag"
    ```
 
-1. **Tag and push atomically**:
+1. **Push `main`, wait for CI, then tag (CD-owned releases)**:
 
    ```bash
    release_sha=$(git rev-parse HEAD)
-   git tag "$tag" -m "$tag" "$release_sha"   # -m without -a keeps tag.forceSignAnnotated signing
-   git push --atomic origin main "refs/tags/$tag"
-   ```
-
-1. **Wait for exact-commit CI**: for CLI-owned releases, watch active runs (`gh run watch <id> --exit-status`) and require every workflow/matrix job on `release_sha` to complete green before publishing ([verify.md](verify.md)):
-
-   ```bash
+   git push origin main
    gh run list --commit "$release_sha" --limit 100 --json databaseId,workflowName,headSha,status,conclusion,url
+   # Watch every required workflow on release_sha to green (gh run watch <id> --exit-status), then:
+   git tag "$tag" -m "$tag" "$release_sha"   # -m without -a keeps tag.forceSignAnnotated signing
+   git push origin "refs/tags/$tag"
    ```
+
+   For CLI-owned releases without a tag-triggered `cd.yml`, you may push atomically (`git push --atomic origin main "refs/tags/$tag"`) and wait for every workflow/matrix job on `release_sha` to complete green before publishing ([verify.md](verify.md)).
 
 1. **Publish via the single owner**:
    - If CI owns releases, wait for it and run [verify.md](verify.md).

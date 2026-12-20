@@ -27,7 +27,7 @@ ffprobe -v error -show_format -show_streams -of json <media>
 - **PDFs and scans**: Use `pypdf` for page counts and slices, `pdfplumber` for structured tables, and `pypdfium2` plus `pillow` to render scanned pages with near-zero text to PNG for visual inspection instead of guessing.
 - **Excel (`xlsx`, `xls`, `xlsb`)**: Open `.xlsx` with `openpyxl.load_workbook(path, read_only=True, data_only=True)`, always call `wb.close()`, cap rows, never `eval` formulas, and fall back to `xlrd` (`.xls`), `pyxlsb` (`.xlsb`), or `python-calamine` while reporting cached `None` gaps and hidden sheets.
 - **Word and PowerPoint**: Use `'markitdown[docx,pptx,xlsx,pdf]'` for quick Markdown drafts or `python-docx` and `python-pptx` for exact tables, speaker notes, and slide numbers.
-- **Audio and video**: Extract mono 16 kHz clips with `ffmpeg` (global in `fmind/dot`) into a `0700` temp file before local transcription or an approved multimodal call ([google-genai](../agent-frameworks/references/google-genai.md), honoring residency).
+- **Audio and video**: Extract mono 16 kHz clips with `ffmpeg` (install via host package manager or pin per project) into a `0700` temp file before local transcription or an approved multimodal call ([google-genai](../agent-frameworks/references/google-genai.md), honoring residency).
 
 ```bash
 # markitdown 0.1.10 caps Python <3.15; keep --python 3.14 until upstream lifts it.
