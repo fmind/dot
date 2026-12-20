@@ -1,0 +1,31 @@
+---
+name: engineering
+description: "Cross-language engineering standards: craft, token efficiency, library floors, CLI/API contracts, observability, web security, testing, and benchmarking."
+---
+
+# Cross-Language Engineering Standards
+
+Shared engineering contracts applied across Python, Go, and polyglot projects without repeating language-neutral rules in every stack skill.
+
+## Routing
+
+- **Load alongside stack skills**: Pair these guides with [python](../python/SKILL.md), [go](../go/SKILL.md), [web-frontend](../web-frontend/SKILL.md), [sql](../sql/SKILL.md), or [infra](../infra/SKILL.md).
+- **Pick only active boundaries**: Skip guides that do not match the task so agent context stays lean and focused.
+
+## Task guides
+
+<!-- guides:start -->
+
+- [api-design](references/api-design.md): Design HTTP/RPC/SDK wire contracts: RFC 9457 errors, cursor pagination, idempotency, OpenAPI, SemVer, and client resilience.
+- [cli-contracts](references/cli-contracts.md): Design language-agnostic CLI contracts: help, streams, exit codes, NO_COLOR/TTY, machine JSON, secrets, config precedence, and safety.
+- [craft](references/craft.md): Apply readable, token-efficient code and docs, Tier A/B library adoption floors, flat domain structure, and library maintenance.
+- [observability](references/observability.md): Apply two-boundary error logging, Cloud Logging JSON fields, trace correlation, OTLP HTTP export, sampling, and cardinality bounds.
+- [performance](references/performance.md): Benchmark CLIs and HTTP with hyperfine, oha, and Locust, and apply concurrency, parallelism, streaming, and low-allocation principles.
+- [testing](references/testing.md): Apply red-green-refactor, frozen checkpoints, literal expectations, real collaborators, multi-seed stress, and the verification ladder.
+- [web-security](references/web-security.md): Enforce OIDC/JWT verification, Argon2id, webhook HMAC replay defense, cookies, CSRF, security headers, SSRF, and upload bounds.
+
+<!-- guides:end -->
+
+## Documentation
+
+- Companion skills: [python](../python/SKILL.md), [go](../go/SKILL.md), [docs](../docs/SKILL.md), [code-security](../code-security/SKILL.md), [spec](../spec/SKILL.md), [mise](../mise/SKILL.md), [full-review](../full-review/SKILL.md).

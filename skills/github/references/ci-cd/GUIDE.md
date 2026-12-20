@@ -1,22 +1,22 @@
 ---
 name: ci-cd
-description: "Wire Python CI, scheduled security scans, and OIDC PyPI/OCI/Pages CD."
+description: "Wire Python and Go CI, scheduled security scans, and OIDC PyPI/OCI/Pages/GoReleaser CD."
 ---
 
-# GitHub Actions for Python
+# GitHub Actions for Python & Go
 
-CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-delivery/references/lefthook.md), while CD publishes packages, OCI images, or release-synced docs from `v*` tags via OIDC ([PyPI, OCI & Pages CD](references/cd.md)).
+CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-delivery/references/lefthook.md), while CD publishes packages, binaries, OCI images, or release-synced docs from `v*` tags ([CD guide](references/cd.md)).
 
 ## Workflow
 
 ### 1. Add CI
 
-- Use SHA-pinned `fmind/.github/actions/setup-mise@<sha> # v2.1.0` on `fmind/*` repos (or `jdx/mise-action` on client repos) in [ci.yml](templates/ci.yml) (`UV_NO_EDITABLE: "1"`, `UV_MALWARE_CHECK=1 uv sync --all-groups --locked`, `mise run all`, PR `uv.lock` `uv audit --locked`, and clean `git status --porcelain`).
+- Use SHA-pinned `fmind/.github/actions/setup-mise@<sha> # v2.1.1` on `fmind/*` repos (or `jdx/mise-action` on client repos) in [ci.yml](templates/ci.yml) for Python (`UV_NO_EDITABLE: "1"`, `UV_MALWARE_CHECK=1 uv sync --all-groups --locked`, `mise run all`, PR `uv.lock` `uv audit --locked`) or [ci-go.yml](templates/ci-go.yml) for Go (defaults to `setup-mise`, `go mod download`, `mise run all`, PR `go.sum` `mise run check:vuln`).
 - When `cd.yml` calls `ci.yml` via `workflow_call`, give `ci.yml` a literal `ci-...` concurrency prefix and `cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}` so it never collides with `cd-` on tags.
 
 ### 2. Add scheduled security scans
 
-- Copy [security.yml](templates/security.yml) for weekly full-history `betterleaks git`, `uv audit --locked`, and `arbitre --online=strict` inline (keeping `mise.toml` free of CI-only tasks); on `fmind/*` repos, swap `jdx/mise-action` for `fmind/.github/actions/setup-mise@<sha> # v2.1.0` (`tools: uv betterleaks arbitre shellcheck`, `cache: false`).
+- Copy [security.yml](templates/security.yml) (or [security-go.yml](templates/security-go.yml) for Go, defaulting to `setup-mise` and `mise run check:vuln`) for weekly full-history `betterleaks git`, dependency audit, and `arbitre --online=strict` inline (keeping `mise.toml` free of CI-only tasks); on `fmind/*` repos, swap `jdx/mise-action` for `fmind/.github/actions/setup-mise@<sha> # v2.1.1` (`cache: false`).
 - Add Trivy inline in `security.yml` ([trivy](../../../code-security/references/trivy/GUIDE.md)) for containers, IaC, or non-`uv` locks, replacing `uv audit` and the `uv` pin on non-Python repos (such as OpenTofu).
 - For optional PR commit-range secret scans, run `betterleaks git` on `pull_request` with `fetch-depth: 0` (pass `--config .betterleaks.toml` only for narrow commit-scoped rules without directory skips).
 
@@ -27,7 +27,7 @@ betterleaks git --redact=100 --no-banner --revision="${BASE_SHA}..${HEAD_SHA}"
 
 ### 3. Add optional CD
 
-- Follow [PyPI, OCI & Pages CD](references/cd.md) and copy the target template ([cd-pypi.yml](templates/cd-pypi.yml), [cd-container.yml](templates/cd-container.yml) plus [image-platforms.py](templates/image-platforms.py), or [cd-pages.yml](templates/cd-pages.yml)) to `.github/workflows/cd.yml`.
+- Follow [CD guide](references/cd.md) and copy the target template ([cd-pypi.yml](templates/cd-pypi.yml), [cd-goreleaser.yml](templates/cd-goreleaser.yml), [cd-container.yml](templates/cd-container.yml) plus [image-platforms.py](templates/image-platforms.py), or [cd-pages.yml](templates/cd-pages.yml)) to `.github/workflows/cd.yml`.
 
 ### 4. Wire linting and Dependabot
 
@@ -43,8 +43,8 @@ betterleaks git --redact=100 --no-banner --revision="${BASE_SHA}..${HEAD_SHA}"
 ### Execution and privilege
 
 - **Simple steps**: Keep each `run:` step to one short `mise run <task>` or checked script (avoid inline YAML shell blobs outside minimal `$GITHUB_OUTPUT`/`$GITHUB_STEP_SUMMARY` plumbing).
-- **Locked installs and least privilege**: Pass `install_args: --locked` on `jdx/mise-action` (`cache: true` in CI, `cache: false` in deploy/weekly scans) or `fmind/.github/actions/setup-mise@<sha>` on `fmind/*`, set top-level `permissions: {}` with minimal job scopes, `MISE_LOCKED: "1"`, `UV_LOCKED: "1"`, and `UV_NO_EDITABLE: "1"`, and avoid bare `uvx`.
-- **Libraries (opt-in)**: Keep CLIs and apps on `mise run all` in [ci.yml](templates/ci.yml), adding optional `compat` (`requires-python` floor) and `lowest` (`UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --resolution lowest-direct --no-dev --with pytest ... pytest -q`, adding `--preview-features malware-check` only when `[tool.uv]` omits it) jobs on published libraries.
+- **Locked installs and least privilege**: Pass `install_args: --locked` on `jdx/mise-action` (`cache: true` in CI, `cache: false` in deploy/scans) or `setup-mise@<sha>` on `fmind/*`, set `permissions: {}` with minimal job scopes, `MISE_LOCKED: "1"`, `UV_LOCKED: "1"`, and `UV_NO_EDITABLE: "1"`, and avoid bare `uvx`.
+- **Libraries (opt-in)**: Keep CLIs/apps on `mise run all` in [ci.yml](templates/ci.yml), adding `compat` (`requires-python` floor) and `lowest` (`--resolution lowest-direct`) jobs on published Python libraries.
 
 ### Pinning and upgrades
 
@@ -67,7 +67,7 @@ betterleaks git --redact=100 --no-banner --revision="${BASE_SHA}..${HEAD_SHA}"
 ## Documentation
 
 - [PyPI, OCI & Pages CD](references/cd.md)
-- [GitHub Actions](https://docs.github.com/actions)
+- [GitHub Actions](https://docs.github.com/en/actions)
 - [Trusted Publishers](https://docs.pypi.org/trusted-publishers/)
 - [gh-action-pypi-publish](https://github.com/pypa/gh-action-pypi-publish)
 - [build-push-action](https://github.com/docker/build-push-action)

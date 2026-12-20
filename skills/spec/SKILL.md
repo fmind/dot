@@ -30,7 +30,7 @@ Keep code and acceptance tests as the living spec instead of maintaining separat
 
 ### 3. Translate approved rules into executable claims
 
-- Map each ID 1-to-1 to `@claim(id=..., status="todo", reason="...")` under `tests/claims/` ([acceptance specs](../python/references/testing/references/acceptance.md)) with its local "why" in the docstring, or the native acceptance suite outside Python.
+- Map each ID 1-to-1 to `@claim(id=..., status="todo", reason="...")` under `tests/claims/` ([acceptance specs](../python/references/testing/references/acceptance.md)) with its local "why" in the docstring, or the native acceptance suite outside Python (e.g., `package <pkg>_test` in [go/testing](../go/references/testing/references/acceptance.md)).
 - Batch related negative cases via `@pytest.mark.parametrize` or `subtests` on warm in-process boundaries; reserve cold subprocesses for CLI proofs.
 - For high-risk claims, add Hypothesis `@given`, differential oracles, or `RuleBasedStateMachine` with tiered profiles ([property tests](../python/references/testing/references/property-tests.md)) so inputs cannot be hardcoded.
 - Generate the draft baseline so pending `todo` claims live in Git from day one: `pytest tests/claims --claims --claims-draft`.

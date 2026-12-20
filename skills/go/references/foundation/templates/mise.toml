@@ -1,0 +1,98 @@
+# :schema https://mise.jdx.dev/schema/mise.json
+# Docs: https://mise.jdx.dev/configuration.html
+# Shared repo-core baseline: skills/mise/templates/repo-core.toml.
+
+# Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
+min_version = "2026.12.11"
+
+[settings]
+lockfile = true
+lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+# 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
+minimum_release_age = "2d"
+task.quiet = true
+task.run_auto_install = false
+
+# Uncomment after running `mise lock` to enforce locked installs locally and in CI.
+# [tool_config]
+# locked = true
+
+[env]
+GOTOOLCHAIN = "local"
+
+[tools]
+# Scaffold selectors: replace with exact baseline pins before locking and installation.
+arbitre = "latest"
+betterleaks = "latest"
+dprint = "latest"
+go = "1.27"
+golangci-lint = "latest"
+gotestsum = "latest"
+lefthook = "latest"
+shellcheck = "latest"
+
+[tasks.all]
+alias = "a"
+description = "Run static checks, offline tests, and build"
+run = [{ task = "check" }, { task = "test" }, { task = "build" }]
+
+[tasks.build]
+alias = "b"
+description = "Compile all Go packages"
+env = { CGO_ENABLED = "0" }
+run = "go build -trimpath ./..."
+
+[tasks.check]
+alias = "c"
+description = "Run all offline static checks"
+output = "summary"
+run = [
+  "golangci-lint fmt --diff",
+  "golangci-lint run ./...",
+  "go vet ./...",
+  "go mod tidy -diff",
+  "go mod verify",
+  "mise lock --check",
+  "dprint check",
+  "arbitre --strict-exit",
+  "betterleaks config check --config .betterleaks.toml",
+  "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
+]
+
+[tasks."check:vuln"]
+description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
+run = "go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./..."
+
+[tasks.clean]
+alias = "n"
+description = "Remove build artifacts and temporary coverage files"
+run = "rm -rf bin dist tmp coverage.out"
+
+[tasks.format]
+alias = "f"
+description = "Format Go sources, docs, and config files"
+run = [
+  "golangci-lint fmt",
+  "dprint fmt --allow-no-files",
+]
+
+[tasks.install]
+alias = "i"
+description = "Download Go modules and install Git hooks"
+run = ["go mod download", "lefthook install"]
+
+[tasks.test]
+alias = "t"
+description = "Run the offline test suite with the race detector"
+env.TZ = "UTC"
+run = "gotestsum --format pkgname -- -race -count=1 -shuffle=on ./..."
+
+[tasks.upgrade]
+alias = "u"
+description = "Upgrade Go dependencies within compatible majors and tidy go.mod"
+run = ["go get -u ./...", "go mod tidy"]
+
+[tasks.watch]
+alias = "w"
+description = "Re-run the test suite on file changes"
+run = "gotestsum --watch --format pkgname -- -race ./..."

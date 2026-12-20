@@ -20,6 +20,7 @@ pytestmark = pytest.mark.real_home
 
 STARTERS = {
     "python": "skills/python/references/foundation/templates/mise.toml",
+    "go": "skills/go/references/foundation/templates/mise.toml",
     "terraform": "skills/infra/references/opentofu/templates/mise.toml",
     "docs": "skills/docs/references/site/templates/mise.toml",
 }
@@ -86,6 +87,15 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
         assert "python" in config["tools"]
     else:
         assert not any(cmd.startswith("lychee ") or cmd == "typos" for cmd in check_cmds)
+    if starter == "go":
+        assert config["env"]["GOTOOLCHAIN"] == "local"
+        assert "go mod tidy -diff" in check_cmds
+        assert "go mod verify" in check_cmds
+        assert "go mod download" in config["tasks"]["install"]["run"]
+        assert "go mod tidy" not in config["tasks"]["install"]["run"]
+        assert "-shuffle=on" in config["tasks"]["test"]["run"]
+        assert "-trimpath" in config["tasks"]["build"]["run"]
+        assert "@latest" not in config["tasks"]["check:vuln"]["run"]
     shutil.copy2(starter_path, tmp_path / "mise.toml")
     mise = shutil.which("mise")
     assert mise is not None
@@ -172,6 +182,96 @@ def test_python_staged_formatters_preserve_file_arguments(tmp_path: Path) -> Non
     assert not (tmp_path / "injected").exists()
     selected.write_text("invalid (\n")
     assert run(tmp_path, env, "mise", "run", "format").returncode != 0
+
+
+def test_go_staged_formatter_preserves_unselected_files(tmp_path: Path) -> None:
+    env = materialize(tmp_path, "go")
+    gci = subprocess.check_output(["mise", "which", "golangci-lint"], cwd=ROOT, text=True, timeout=60).strip()
+    env["PATH"] = f"{Path(gci).parent}:{env['PATH']}"
+    (tmp_path / "go.mod").write_text("module example.com/fmttest\n\ngo 1.27\n", encoding="utf-8")
+    (tmp_path / ".golangci.yml").write_text(
+        (ROOT / "skills/go/references/foundation/templates/golangci.yml")
+        .read_text(encoding="utf-8")
+        .replace("<import_path>", "example.com/fmttest"),
+        encoding="utf-8",
+    )
+    selected = tmp_path / "chosen space ' ; $(touch injected).go"
+    unrelated = tmp_path / "unrelated.go"
+    source = 'package fmttest\nimport "fmt"\nfunc F(a int, b int){fmt.Println(a,b)}\n'
+    selected.write_text(source, encoding="utf-8")
+    unrelated.write_text(source, encoding="utf-8")
+    hooks = yaml.safe_load((ROOT / "skills/go/references/foundation/templates/lefthook.yml").read_text())["pre-commit"][
+        "jobs"
+    ]
+    go_hook = next(hook for hook in hooks if hook.get("name") == "format Go")
+    assert "{staged_files}" in go_hook["run"]
+    assert go_hook["stage_fixed"] is True
+    cmd = go_hook["run"].replace("{staged_files}", shlex.quote(selected.name))
+    result = run(tmp_path, env, "sh", "-c", cmd)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert selected.read_text(encoding="utf-8") != source
+    assert unrelated.read_text(encoding="utf-8") == source
+    assert not (tmp_path / "injected").exists()
+
+
+def test_go_golangci_template_verifies_and_allows_idiomatic_structs_and_err_shadowing(tmp_path: Path) -> None:
+    env = materialize(tmp_path, "go")
+    gci = subprocess.check_output(["mise", "which", "golangci-lint"], cwd=ROOT, text=True, timeout=60).strip()
+    go_bin = subprocess.check_output(["mise", "which", "go"], cwd=ROOT, text=True, timeout=60).strip()
+    env["PATH"] = f"{Path(gci).parent}:{Path(go_bin).parent}:{env['PATH']}"
+    env["GOMODCACHE"] = (
+        os.environ.get("GOMODCACHE")
+        or subprocess.check_output([go_bin, "env", "GOMODCACHE"], text=True, timeout=30).strip()
+    )
+    env["GOCACHE"] = (
+        os.environ.get("GOCACHE") or subprocess.check_output([go_bin, "env", "GOCACHE"], text=True, timeout=30).strip()
+    )
+    env["GOLANGCI_LINT_CACHE"] = str(tmp_path / "gci-cache")
+    (tmp_path / "go.mod").write_text("module example.com/lintprobe\n\ngo 1.27\n", encoding="utf-8")
+    (tmp_path / ".golangci.yml").write_text(
+        (ROOT / "skills/go/references/foundation/templates/golangci.yml")
+        .read_text(encoding="utf-8")
+        .replace("<import_path>", "example.com/lintprobe"),
+        encoding="utf-8",
+    )
+    (tmp_path / "probe.go").write_text(
+        """package lintprobe
+
+import (
+\t"context"
+\t"errors"
+\t"fmt"
+\t"log/slog"
+)
+
+type Config struct {
+\tEnabled bool
+\tPort    int64
+\tDebug   bool
+\tName    string
+}
+
+func Parse(ctx context.Context, logger *slog.Logger, s string) (Config, error) {
+\tvar cfg Config
+\tif s == "" {
+\t\treturn cfg, errors.New("empty")
+\t}
+\terr := errors.New("outer")
+\tif n, err := fmt.Sscanf(s, "%d", &cfg.Port); err != nil {
+\t\tlogger.WarnContext(ctx, "parse failed", "count", n, "error", err)
+\t\treturn cfg, fmt.Errorf("parse: %w", err)
+\t}
+\t_ = err
+\tcfg.Name = s
+\treturn cfg, nil
+}
+""",
+        encoding="utf-8",
+    )
+    verify = run(tmp_path, env, "golangci-lint", "config", "verify")
+    assert verify.returncode == 0, verify.stdout + verify.stderr
+    lint = run(tmp_path, env, "golangci-lint", "run", "./...")
+    assert lint.returncode == 0, lint.stdout + lint.stderr
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,56 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/urfave/cli/v3"
+)
+
+var version = "0.1.0"
+
+type GreetArgs struct {
+	Name string `json:"name" jsonschema:"Name to greet"`
+}
+
+type GreetResult struct {
+	Message string `json:"message" jsonschema:"Greeting message"`
+}
+
+func newServer() *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "<slug>", Version: version}, nil)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "<package>_greet",
+		Description: "Return a greeting for a name.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, func(_ context.Context, _ *mcp.CallToolRequest, args GreetArgs) (*mcp.CallToolResult, GreetResult, error) {
+		if args.Name == "" {
+			return nil, GreetResult{}, errors.New("name must not be empty")
+		}
+		return nil, GreetResult{Message: "Hello, " + args.Name + "!"}, nil
+	})
+	return s
+}
+
+func main() {
+	cmd := &cli.Command{
+		Name:    "<slug>",
+		Usage:   "MCP server over stdio",
+		Version: version,
+		Action: func(ctx context.Context, _ *cli.Command) error {
+			return newServer().Run(ctx, &mcp.StdioTransport{})
+		},
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := cmd.Run(ctx, os.Args); err != nil {
+		fmt.Fprintf(os.Stderr, "mcp error: %v\n", err)
+		os.Exit(1)
+	}
+}

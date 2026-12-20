@@ -5,7 +5,7 @@ description: "Write Python tests with pytest, fixtures, property, mutation, and 
 
 # Python Testing
 
-Prove every behavior change with test-first red -> green -> refactor using fast, hermetic tests.
+Prove every behavior change with test-first red -> green -> refactor using fast, hermetic tests. Shared testing workflow, diff audits, real collaborators, and the verification ladder live in [engineering/testing](../../../engineering/references/testing.md).
 
 Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
 
@@ -16,17 +16,10 @@ Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
 
 ## Workflow
 
-### 1. Follow red -> green -> refactor with a frozen red checkpoint
+### 1. Red -> green -> refactor and diff audit
 
-- Write the test or `@claim` first and prove assertion-level red (contract failure, not import or syntax error) before editing production code.
-- Before refactoring untested legacy code, add green-first characterization tests capturing observable behavior and freeze them before editing production code.
-- Freeze tests during implementation, write minimal code to turn green, then refactor while staying green and regenerate `claims/` Markdown and JSON artifacts (`pytest tests/claims --claims`) when public boundaries change.
-
-### 2. Audit test diffs and keep proof proportional
-
-- Audit `git diff -- tests/` before claiming green to confirm frozen assertions stayed intact, claim docstrings match what assertions prove, and no skips, weakened assertions, or broadened ignores crept in.
-- Escalate along the [verification ladder](references/property-tests.md#verification-ladder) (`hypothesis`, `schemathesis`, scoped [mutation probes](#mutation-tests)) on high-risk logic.
-- Keep `pytest-cov` opt-in rather than a default gate (global `fail_under` floors encourage padding), watching for > 1.5x test/source ratios from mirrored internal-helper assertions.
+- Follow [engineering/testing](../../../engineering/references/testing.md) for red-green-refactor, characterization tests, frozen assertions, and `git diff -- tests/` audits.
+- Regenerate `claims/` artifacts (`pytest tests/claims --claims`) when public boundaries change, escalate via [property tests](references/property-tests.md#verification-ladder) (`hypothesis`, `schemathesis`, scoped [mutation probes](#mutation-tests)), and keep `pytest-cov` opt-in (watch `> 1.5x` test/source ratios).
 
 ## Gotchas
 
@@ -74,4 +67,4 @@ UV_MALWARE_CHECK=1 uv run --preview-features malware-check --with 'mutmut==<vers
 - [Black-box acceptance specs](references/acceptance.md)
 - [pytest changelog](https://docs.pytest.org/en/stable/changelog.html)
 - [mutmut](https://mutmut.readthedocs.io/en/latest/) ([changelog](https://github.com/boxed/mutmut/blob/main/HISTORY.rst))
-- Companion skills: [mise](../../../mise/SKILL.md).
+- Companion skills: [engineering/testing](../../../engineering/references/testing.md), [mise](../../../mise/SKILL.md).

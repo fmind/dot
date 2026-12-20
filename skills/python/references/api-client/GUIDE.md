@@ -27,8 +27,7 @@ uv tree --invert --package httpx
 
 ### 2. Bound pagination and retry cleanly
 
-- Cap pages, records, response bytes, concurrency, attempts, and total monotonic deadline (read timeouts bound inactivity only).
-- Stop on repeated cursors, surface partial state, verify `URL.origin` on pagination links before following, and use idempotency keys on writes without blindly replaying write timeouts.
+- Cap pages, records, response bytes, concurrency, attempts, and total monotonic deadline per [engineering/api-design](../../../engineering/references/api-design.md#client-resilience-and-egress).
 - Default to a ~15-line stdlib retry and deadline loop ([retry example](../craft/references/examples.md#3-bounded-stdlib-retry--deadline-loop-on-httpx2)), adding `tenacity` (0 deps) only when complex composite retry policies earn it.
 
 ### 3. Verify offline first
@@ -63,4 +62,4 @@ uv tree --invert --package httpx
 - [HTTPX2 changelog](https://github.com/pydantic/httpx2/blob/main/src/httpx2/CHANGELOG.md)
 - [Tenacity](https://tenacity.readthedocs.io/)
 - [HTTPX](https://www.python-httpx.org/) ([changelog](https://github.com/encode/httpx/blob/master/CHANGELOG.md))
-- Companion skills: [craft](../craft/GUIDE.md), [pydantic](../pydantic.md), [async](../async.md), [foundation](../foundation/GUIDE.md).
+- Companion skills: [engineering/api-design](../../../engineering/references/api-design.md), [craft](../craft/GUIDE.md), [pydantic](../pydantic.md), [async](../async.md), [foundation](../foundation/GUIDE.md).

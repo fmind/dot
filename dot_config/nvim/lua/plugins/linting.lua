@@ -16,6 +16,21 @@ return {
       for _, filetype in ipairs({ "mysql", "plsql", "sql" }) do
         opts.linters_by_ft[filetype] = { "sqlfluff" }
       end
+      -- Only lint Go buffers inside a module when golangci-lint is installed, scanning the package directory.
+      local ok, lint = pcall(require, "lint")
+      if ok and lint.linters and lint.linters.golangcilint then
+        local golangcilint = vim.deepcopy(lint.linters.golangcilint)
+        golangcilint.condition = function(ctx)
+          return vim.fn.executable("golangci-lint") == 1 and vim.fs.root(ctx.filename, "go.mod") ~= nil
+        end
+        if type(golangcilint.args) == "table" and #golangcilint.args > 0 then
+          golangcilint.args[#golangcilint.args] = function()
+            return vim.fs.dirname(vim.api.nvim_buf_get_name(0))
+          end
+        end
+        opts.linters.golangcilint = golangcilint
+      end
+      opts.linters_by_ft.go = { "golangcilint" }
       -- OpenTofu replaces the terraform extra's terraform_validate; guard both tools per buffer
       -- so projects without local/Mason binaries never trigger ENOENT popups.
       opts.linters.tflint = {

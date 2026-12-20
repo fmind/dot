@@ -5,7 +5,7 @@ description: "Instrument Python services with structlog JSON, locals-free stack 
 
 # Observability
 
-Lean vendor-neutral Python telemetry: `structlog` JSON on stdout (0 transitive deps on `3.11+`), two-boundary error logging with locals-free stack frames, trace correlation via lightweight `opentelemetry-api`, and opt-in OpenTelemetry OTLP export. Libraries use stdlib `logging` plus `NullHandler` only ([library-maintenance](craft/references/library-maintenance.md)).
+Lean vendor-neutral Python telemetry: `structlog` JSON on stdout (0 transitive deps on `3.11+`), locals-free stack frames, lightweight `opentelemetry-api` correlation, and opt-in OTLP export. Shared two-boundary logging, Cloud Logging schema, sampling, cardinality, and GenAI rules live in [engineering/observability](../../engineering/references/observability.md). Libraries use stdlib `logging` plus `NullHandler` only ([library-maintenance](craft/references/library-maintenance.md)).
 
 ## Workflow
 
@@ -51,4 +51,4 @@ gcloud logging read 'trace="projects/<project>/traces/<trace_id>"' \
 - [Cloud Logging structured logs](https://docs.cloud.google.com/logging/docs/structured-logging)
 - [Google OTel Collector](https://docs.cloud.google.com/stackdriver/docs/instrumentation/google-built-otel)
 - Upstream skills (`langfuse/skills`, `mlflow/skills`, `grafana/skills`): vet per [vendor-skills](../../agent-harnesses/references/vendor-skills.md)
-- Companion skills: [craft](craft/GUIDE.md), [fastapi](fastapi/GUIDE.md), [foundation](foundation/GUIDE.md), [cloud-run](../../gcloud/references/cloud-run/GUIDE.md), [performance](performance.md).
+- Companion skills: [engineering/observability](../../engineering/references/observability.md), [craft](craft/GUIDE.md), [fastapi](fastapi/GUIDE.md), [foundation](foundation/GUIDE.md), [cloud-run](../../gcloud/references/cloud-run/GUIDE.md), [performance](performance.md).

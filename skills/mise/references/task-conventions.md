@@ -2,19 +2,19 @@
 
 ## Task Vocabulary
 
-| Task      | Alias | Purpose                                                                                                                                                    |
-| --------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `install` | `i`   | Sync deps and install Git hooks (`lefthook install`).                                                                                                      |
-| `format`  | `f`   | Format all sources (`run = [...]` or `format:*` in polyglot repos).                                                                                        |
-| `check`   | `c`   | Run all offline static checks (`run = [...]`, or `depends` in polyglot repos).                                                                             |
-| `test`    | `t`   | Run the offline test suite (append `--claims-check` once `tests/claims/` has specs).                                                                       |
-| `claims`  |       | Run claim specs and regenerate committed `claims/` artifacts (`pytest-claims`).                                                                            |
-| `build`   | `b`   | Build/package artifacts (`build:*`).                                                                                                                       |
-| `clean`   | `n`   | Remove local build artifacts and tool caches.                                                                                                              |
-| `upgrade` | `u`   | Upgrade Python dependencies to latest compatible versions (`UV_MALWARE_CHECK=1`; [upgrade-tools](upgrade-tools/GUIDE.md) owns full multi-ecosystem bumps). |
-| `watch`   | `w`   | Live reload or watcher (omit when unused).                                                                                                                 |
-| `doctor`  | `do`  | Optional workstation/connector readiness check (offline by default, with `--live` opt-in). Never prints secrets.                                           |
-| `all`     | `a`   | `check`, `test`, `build` sequentially without rewriting.                                                                                                   |
+| Task      | Alias | Purpose                                                                                                              |
+| --------- | ----- | -------------------------------------------------------------------------------------------------------------------- |
+| `install` | `i`   | Sync deps and install Git hooks (`lefthook install`).                                                                |
+| `format`  | `f`   | Format all sources (`run = [...]` or `format:*` in polyglot repos).                                                  |
+| `check`   | `c`   | Run all offline static checks (`run = [...]`, or `depends` in polyglot repos).                                       |
+| `test`    | `t`   | Run the offline test suite (append `--claims-check` once `tests/claims/` has specs).                                 |
+| `claims`  |       | Run claim specs and regenerate committed `claims/` artifacts (`pytest-claims`).                                      |
+| `build`   | `b`   | Build/package artifacts (`build:*`).                                                                                 |
+| `clean`   | `n`   | Remove local build artifacts and tool caches.                                                                        |
+| `upgrade` | `u`   | Upgrade stack deps (`UV_MALWARE_CHECK=1` in Python, `go get -u` in Go; see [upgrade-tools](upgrade-tools/GUIDE.md)). |
+| `watch`   | `w`   | Live reload or watcher (omit when unused).                                                                           |
+| `doctor`  | `do`  | Optional workstation/connector readiness check (offline by default, with `--live` opt-in). Never prints secrets.     |
+| `all`     | `a`   | `check`, `test`, `build` sequentially without rewriting.                                                             |
 
 ## Subtask Naming
 
@@ -27,7 +27,7 @@ Keep single-stack repos flat with direct `run = [...]` arrays in `check` and `fo
 ## Conventions
 
 - **Keep `check` and `pre-push` strictly offline**:
-  - `check` owns fast offline checks (lint, format check, type check, `uv lock --check`, `mise lock --check`, `dprint check`, `arbitre`, `betterleaks fs .`); keep network vulnerability scans (`uv audit --locked`, optional `trivy`) in weekly `security.yml` and manual runs.
+  - `check` owns fast offline checks (lint, format, type check, `uv lock --check` or `go mod tidy -diff`, `mise lock --check`, `dprint check`, `arbitre`, `betterleaks fs .`); keep network scans (`uv audit`, `govulncheck`, `trivy`) in weekly `security.yml` and manual runs.
   - In `lefthook.yml`, call fast staged formatters and checks directly in `pre-commit`, delegate `pre-push` to `mise run check` + `mise run test` per [lefthook](../../git-delivery/references/lefthook.md), and use `wait_for` for ordering without forcing execution.
 - **Sort `[tools]` and `[tasks.*]` alphabetically** so config files stay scannable as repos grow, and pass `--all-extras` to `uv sync` / `uv run` on packages whose `[project.optional-dependencies]` are tested by default.
 - **Declare `sources` and `outputs`** on build tasks so unchanged inputs skip rebuilds.

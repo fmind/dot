@@ -88,6 +88,8 @@ fish = "latest"
 fzf = "latest"
 gcloud = "latest"
 gh = "latest"
+go = "1.27" # Scratch Go prototyping and project toolchains; projects pin their own
+golangci-lint = "latest" # Scratch Go linting and formatting; projects pin their own
 jq = "latest"
 lazygit = "latest"
 lima = { version = "latest", os = ["macos"] }

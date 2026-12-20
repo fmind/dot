@@ -1,0 +1,44 @@
+package <package>_test
+
+import (
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"<import_path>"
+)
+
+func TestUIHandlerRoutes(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.DiscardHandler)
+	h := <package>.NewUIHandler(logger)
+
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Hello, Ada!") {
+		t.Fatalf("GET / = %d %s", page.Code, page.Body.String())
+	}
+
+	partial := httptest.NewRecorder()
+	h.ServeHTTP(partial, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/partials/greeting", nil))
+	if partial.Code != http.StatusOK || !strings.Contains(partial.Body.String(), "Updated by Go.") {
+		t.Fatalf("GET /partials/greeting = %d %s", partial.Code, partial.Body.String())
+	}
+
+	css := httptest.NewRecorder()
+	h.ServeHTTP(css, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/static/app.css", nil))
+	if css.Code != http.StatusOK || !strings.Contains(css.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("GET /static/app.css = %d cache=%q", css.Code, css.Header().Get("Cache-Control"))
+	}
+
+	csrfReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
+	csrfReq.Header.Set("Sec-Fetch-Site", "cross-site")
+	csrfRec := httptest.NewRecorder()
+	h.ServeHTTP(csrfRec, csrfReq)
+	if csrfRec.Code != http.StatusForbidden {
+		t.Fatalf("cross-site POST / = %d, want 403", csrfRec.Code)
+	}
+}

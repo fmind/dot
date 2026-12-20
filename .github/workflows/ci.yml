@@ -34,9 +34,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install toolchain
-        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
-        with:
-          version: "2026.12.11"
+        uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
       - name: Sync dot environment
         run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project dot
       - name: Run canonical gate
@@ -59,9 +57,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
-        with:
-          version: "2026.12.11"
+        uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
       - name: Sync dot environment
         run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project dot
       - name: Run starter contracts
@@ -84,9 +80,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        uses: fmind/.github/actions/setup-mise@9f3f8893a61fb3529ec60508639f95f360c7badd # v2.1.0
-        with:
-          version: "2026.12.11"
+        uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
       - name: Sync dot environment
         run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project dot
       - name: Render chezmoi and shell templates

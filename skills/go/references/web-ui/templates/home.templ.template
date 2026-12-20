@@ -1,0 +1,17 @@
+package templates
+
+templ Home(name string) {
+	<section class="space-y-4">
+		<h1 class="text-2xl font-semibold">Hello, { name }!</h1>
+		<button
+			type="button"
+			class="rounded bg-blue-700 px-4 py-2 text-white"
+			hx-get="/partials/greeting"
+			hx-target="#greeting-result"
+			hx-swap="innerHTML"
+		>
+			Refresh from Go
+		</button>
+		<div id="greeting-result" class="text-sm text-slate-600">Ready.</div>
+	</section>
+}

@@ -53,6 +53,10 @@ chezmoi = "latest"
 dprint = "latest"
 fish = "latest"
 gh = "latest"
+go = "1.27"
+golangci-lint = "latest"
+goreleaser = "latest"
+gotestsum = "latest"
 lefthook = "latest"
 lychee = "latest"
 neovim = "latest"
@@ -118,6 +122,7 @@ description = "Check formatting, workflows, OpenTofu, Typst, spelling, mise lock
 output = "summary"
 run = [
   "dprint check",
+  "golangci-lint config verify -c skills/go/references/foundation/templates/golangci.yml",
   "arbitre --strict-exit",
   "arbitre --strict-exit {{vars.workflow_templates}}",
   "tofu fmt -check -recursive skills/infra/references/opentofu/templates",
@@ -224,9 +229,9 @@ env = { COVERAGE_FILE = "{{config_root}}/dot/.coverage", TZ = "UTC" }
 run = "uv run --locked --project dot pytest -c dot/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal --cov --cov-config=dot/pyproject.toml dot/tests tests"
 
 [tasks."test:starters"]
-description = "Materialize and execute Python, MCP, ML, script, docs, and OpenTofu starter contracts"
+description = "Materialize and execute Python, Go, MCP, ML, script, docs, and OpenTofu starter contracts"
 env = { DOT_STARTER_SMOKE = "1" }
-run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --maxprocesses 4 --dist worksteal --force-enable-socket --timeout=600 tests/skills/test_python_starter.py"
+run = "uv run --locked --project dot pytest -c dot/pyproject.toml -q -n auto --maxprocesses 4 --dist worksteal --force-enable-socket --timeout=600 tests/skills/test_python_starter.py tests/skills/test_go_starter.py"
 
 [tasks."test:supagents:live"]
 description = "Run on-demand live seeded-defect, clean-control, and fail-closed calibration probes via agy"

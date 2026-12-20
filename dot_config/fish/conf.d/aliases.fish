@@ -34,6 +34,14 @@ if status is-interactive
     # g:git
     abbr -a g git
     abbr -a gl lazygit
+    # go:go
+    abbr -a gob "go build"
+    abbr -a gom "go mod tidy"
+    abbr -a gor "go run"
+    abbr -a gos "go test ./..."
+    abbr -a got "go tool"
+    abbr -a gov "mise run check:vuln"
+    abbr -a goz gotestsum
     # h:dot
     abbr -a h dot
     abbr -a hc "dot context"

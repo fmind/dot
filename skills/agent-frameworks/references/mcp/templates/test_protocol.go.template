@@ -1,0 +1,51 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestMCPInMemory(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	ct, st := mcp.NewInMemoryTransports()
+	srv := newServer()
+	ss, err := srv.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	t.Cleanup(func() {
+		if closeErr := ss.Close(); closeErr != nil {
+			t.Errorf("close server session: %v", closeErr)
+		}
+	})
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0.0.0"}, nil)
+	cs, err := client.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() {
+		if closeErr := cs.Close(); closeErr != nil {
+			t.Errorf("close client session: %v", closeErr)
+		}
+	})
+
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "<package>_greet",
+		Arguments: map[string]any{"name": "Ada"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("call tool failed: res=%+v err=%v", res, err)
+	}
+
+	emptyRes, emptyErr := cs.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "<package>_greet",
+		Arguments: map[string]any{"name": ""},
+	})
+	if emptyErr == nil && (emptyRes == nil || !emptyRes.IsError) {
+		t.Fatalf("empty name succeeded, want error or IsError: res=%+v", emptyRes)
+	}
+}

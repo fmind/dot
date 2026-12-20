@@ -1,0 +1,22 @@
+package templates
+
+templ Layout(title, cssHref, htmxHref string, content templ.Component) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="htmx-config" content='{"includeIndicatorStyles": false}'/>
+			<title>{ title }</title>
+			<link rel="stylesheet" href={ cssHref }/>
+			if htmxHref != "" {
+				<script defer src={ htmxHref }></script>
+			}
+		</head>
+		<body class="bg-slate-50 text-slate-900 antialiased">
+			<main class="mx-auto max-w-3xl p-6">
+				@content
+			</main>
+		</body>
+	</html>
+}

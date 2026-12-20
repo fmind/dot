@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Docs: https://goreleaser.com/customization/
+version: 2
+builds:
+  - main: ./cmd/<slug>
+    binary: <slug>
+    env:
+      - CGO_ENABLED=0
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    flags:
+      - -trimpath
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+archives:
+  - formats:
+      - tar.gz
+checksum:
+  name_template: checksums.txt
+changelog:
+  disable: true

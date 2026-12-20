@@ -1,0 +1,13 @@
+# Docs: https://github.com/air-verse/air
+root = "."
+tmp_dir = "tmp"
+
+[build]
+pre_cmd = ["go tool templ generate"]
+cmd = "go build -o ./tmp/server ./cmd/<slug>"
+bin = "./tmp/server"
+include_ext = ["go", "templ", "css"]
+exclude_dir = ["tmp", "bin", "dist", "static/vendor"]
+exclude_regex = ["_test\\.go$", "_templ\\.go$"]
+delay = 200
+stop_on_error = true

@@ -208,6 +208,7 @@ def test_every_copy_of_the_mise_version_agrees() -> None:
     for template_file in (
         "skills/mise/templates/repo-core.toml",
         "skills/python/references/foundation/templates/mise.toml",
+        "skills/go/references/foundation/templates/mise.toml",
         "skills/infra/references/opentofu/templates/mise.toml",
         "skills/docs/references/site/templates/mise.toml",
     ):

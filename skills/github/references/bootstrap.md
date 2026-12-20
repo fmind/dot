@@ -11,11 +11,11 @@ Canonical owner of repository tiers and shared scaffolding. Stack skills add onl
 
 Public repos inherit `CODE_OF_CONDUCT`, `CONTRIBUTING`, `SECURITY`, `PULL_REQUEST_TEMPLATE`, and `FUNDING` from `<owner>/.github` ([baseline][sb]). Start solo repos at the leanest tier that fits:
 
-| Tier                     | Typical repos                      | Local files & checks                                                                                                           | Opt-in layers                                                  |
-| :----------------------- | :--------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------- |
-| **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`)                                           | Omit `dprint`, `lefthook`, `CHANGELOG`, `SECURITY.md`, `docs/` |
-| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), hybrid `dependabot`, [acceptance tests][acc] (apps, CLIs, APIs, agents) | Curated `CHANGELOG.md`, showcase `README.md`                   |
-| **Complex / Team**       | Multi-capability OSS, client apps  | Standard + scoped local `SECURITY.md` (15 to 25L only for custom trust scope)                                                  | Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql`      |
+| **Tier**                 | **Typical repos**                  | **Local files & checks**                                                                     | **Opt-in layers**                                           |
+| :----------------------- | :--------------------------------- | :------------------------------------------------------------------------------------------- | :---------------------------------------------------------- |
+| **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`)         | Omit `dprint`, `lefthook`, `CHANGELOG`, `SECURITY`, `docs/` |
+| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), `dependabot`, [acceptance tests][acc] | Curated `CHANGELOG.md`, showcase `README.md`                |
+| **Complex / Team**       | Multi-capability OSS, client apps  | Standard + local `SECURITY.md` (15–25L for custom trust scope)                               | Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql`   |
 
 Opt-in gates:
 
@@ -23,20 +23,21 @@ Opt-in gates:
 - Add rare `docs/decisions/` via [adr-rfc][adr] for irreversible choices.
 - Add `trivy` only for containers, IaC, or non-`uv` locks.
 - Default apps, CLIs, APIs, and agents to black-box acceptance tests ([pytest-claims][acc], `tofu test`, Playwright, or dbt; skip tiny utilities).
-- Protect CI, hook, and linter configs (`.github/`, `lefthook.yml`, `mise.toml`, `pyproject.toml`) via `.github/CODEOWNERS` and branch protection on team or agent-heavy repos.
+- Protect CI, hook, and linter configs (`.github/`, `lefthook.yml`, `mise.toml`, `pyproject.toml`) via `CODEOWNERS` and branch protection on team repos.
 - Add local community files only for external contributors or client rules.
 
 ## Workflow
 
 ### 1. Decide basics and compose stack layers
 
-- Lock slug, owner, visibility (private by default), tier (`Lean / Solo`, `Standard / Published`, `Complex / Team`), purpose, and path.
-- Copy stack `mise.toml` (trimmed on `Lean / Solo`, full [repo-core.toml][rc] on `Standard+`), `.gitignore`, `.ignore`, and `AGENTS.md` (stack template or [project-setup][ps]), pinning tools via [mise][mise] and committing `mise.lock`.
-- For mixed stacks (`Python + infra/ + docs/ + Dockerfile`), keep Python `mise.toml` at root with `ci` and `security` (plus `cd` when publishing), using [ci-cd][ci] for personal vs client pins.
+- Lock slug, owner, visibility (private by default), tier, purpose, and path.
+- Copy stack `mise.toml` (full [repo-core.toml][rc] on `Standard+`), `.gitignore`, `.ignore`, and `AGENTS.md`, pinning tools via [mise][mise] and committing `mise.lock`.
+- For mixed stacks, keep the primary `mise.toml` at root with `ci` and `security` (plus `cd` when publishing), using [ci-cd][ci] for personal vs client pins.
 
 | Layer            | Guides & templates                                                                         | Pinned `mise.toml` tools                                  |
 | :--------------- | :----------------------------------------------------------------------------------------- | :-------------------------------------------------------- |
 | **Python / ML**  | [python][py] (`foundation`, `script`, `argparse`, web/UI), [mlops][ml]                     | `python`, `uv` (Ruff/ty/pytest in `uv.lock`)              |
+| **Go**           | [go][go] (`foundation`, `cli`, `http-api`, `web-ui`, `testing`, `release`)                 | `go`, `golangci-lint`, `gotestsum` (plus `goreleaser`)    |
 | **Agents / Web** | [agent-frameworks][af], [web-frontend][wf], [docs][docs] (`repository`, `site`, `adr-rfc`) | Stack tools and `zensical` in `uv` dev deps (`docs/site`) |
 | **Cloud / IaC**  | [infra][infra] (`opentofu`, `docker`, `containerize`, `kubernetes`), [gcloud][gc]          | `opentofu`, `tflint`, `terraform-docs`, `trivy`           |
 | **CI & sec**     | [ci-cd][ci], [dependabot][dep], [arbitre][ja], [code-security][cs], opt-in [SECURITY][sec] | Core tools (`shfmt`, `vale` as needed)                    |
@@ -76,6 +77,7 @@ gh repo create <owner>/<slug> --private --source . --push
 [ds]: ../../docs/references/site/GUIDE.md
 [fr]: ../../full-review/SKILL.md
 [gc]: ../../gcloud/SKILL.md
+[go]: ../../go/SKILL.md
 [infra]: ../../infra/SKILL.md
 [ja]: ../templates/arbitre.yaml
 [mise]: ../../mise/SKILL.md

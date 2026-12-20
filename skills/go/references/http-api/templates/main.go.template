@@ -1,0 +1,102 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/urfave/cli/v3"
+
+	"<import_path>"
+)
+
+var version = "0.1.0"
+
+func newLogger(env string, w *os.File) *slog.Logger {
+	if env == "production" {
+		return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	}
+	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}
+
+func runServer(ctx context.Context, addr string, logger *slog.Logger) error {
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           <package>.NewHandler(logger, version),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.InfoContext(ctx, "listening", "addr", addr, "version", version)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			return fmt.Errorf("http server: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return srv.Shutdown(shutdownCtx)
+	}
+}
+
+func main() {
+	cmd := &cli.Command{
+		Name:    "<slug>",
+		Usage:   "<description>",
+		Version: version,
+		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "host",
+				Value:   "127.0.0.1",
+				Sources: cli.EnvVars("HOST"),
+			},
+			&cli.IntFlag{
+				Name:    "port",
+				Value:   8080,
+				Sources: cli.EnvVars("PORT"),
+			},
+			&cli.StringFlag{
+				Name:    "environment",
+				Value:   "development",
+				Sources: cli.EnvVars("ENVIRONMENT"),
+			},
+		},
+		Action: func(ctx context.Context, c *cli.Command) error {
+			port := c.Int("port")
+			if port < 1 || port > 65535 {
+				return fmt.Errorf("invalid port %d (want 1-65535)", port)
+			}
+			logger := newLogger(c.String("environment"), os.Stderr)
+			slog.SetDefault(logger)
+			return runServer(ctx, net.JoinHostPort(c.String("host"), strconv.Itoa(port)), logger)
+		},
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := cmd.Run(ctx, os.Args); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}

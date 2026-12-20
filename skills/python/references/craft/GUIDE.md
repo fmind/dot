@@ -7,7 +7,7 @@ description: "Apply maintainable Python 3.15+ craft, disciplined privacy, token-
 
 Write maintainable, 80-20 fast, strictly typed (`ruff` + `ty`) Python that humans and agents navigate easily.
 
-Default new apps, CLIs, services, and scripts to Python `3.15+` (`3.14+` only for public PyPI libraries needing `n - 1` consumers), preferring stdlib first and proven packages clearing the floor below.
+Default new apps, CLIs, services, and scripts to Python `3.15+` (`3.14+` only for public PyPI libraries needing `n - 1` consumers), applying [engineering/craft](../../../engineering/references/craft.md) for shared readability, token-efficiency, Tier A/B floors, and library maintenance standards.
 
 ## Core Principles
 
@@ -46,4 +46,4 @@ Check whether stdlib solves the problem in <= 30 lines without crypto, parser, o
 
 - [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html)
 - [PEP Index](https://peps.python.org/)
-- Companion skills: [language](../language.md), [foundation](../foundation/GUIDE.md), [testing](../testing/GUIDE.md), [observability](../observability.md).
+- Companion skills: [engineering/craft](../../../engineering/references/craft.md), [language](../language.md), [foundation](../foundation/GUIDE.md), [testing](../testing/GUIDE.md), [observability](../observability.md).

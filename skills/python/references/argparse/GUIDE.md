@@ -11,27 +11,10 @@ Reach for [external CLI frameworks](references/cli-frameworks.md) (`click` or `t
 
 ## Defaults for New CLIs
 
-Apply the full contract below (epilogs, XDG, `NO_COLOR`, `--dry-run`, help snapshots) to published multi-command CLIs, and keep small standalone scripts minimal (clean subcommands, exit codes, stdout/stderr separation, and `--json` when requested).
+Apply [engineering/cli-contracts](../../../engineering/references/cli-contracts.md) for help, streams, exits, `NO_COLOR`/TTY, machine JSON, secrets, config precedence, and safety.
 
-Preserve existing public contracts, and always apply side-effect-free help and version, consent, markup escaping, and error redaction.
-
-### Commands and help
-
-- **Command shape**: Use explicit subcommands for toolboxes and a single command for one job.
-- **Side-effect-free help and version**: Make `-h`/`--help` and `--version` work with zero credentials, network, or side effects (`0` on help, `2` plus stderr usage on bad args or bare groups).
-- **Subcommand epilogs**: Keep root `--help` concise with exit codes, and put read-only vs mutating notes, `[env: FOO]` defaults, `--json` schemas, and 2 to 3 examples in subcommand `epilog`.
-
-### Streams, exits, and JSON
-
-- **Streams**: Send data to stdout, and send progress and redacted recovery errors (cause plus next command) to stderr (`-v` never emits tracebacks or secrets).
-- **Exit codes and pipes**: Use standard exits (`0` ok, `1` failure, `2` usage, `130` `SIGINT`, `143` `SIGTERM`), exit cleanly on `BrokenPipeError`, and support `-` for stdin and stdout.
-- **Machine JSON**: Emit one schema-stable JSON object on stdout (pretty on TTY, compact on pipes), classify errors via `error_code`, and leave stdout empty with a stderr error on pre-report failure.
-
-### Secrets, config, and TTY safety
-
-- **Secret input**: Pass secrets via stores, protected files, hidden TTY prompts, or stdin (never CLI args).
-- **Config precedence and XDG**: Apply flags > `<APP>_*` env > project config > user config > defaults (validated lazily), and store state in XDG dirs (`platformdirs` only when needed).
-- **TTY, color, and non-interactive safety**: Detect stdout and stderr TTY separately, honor `NO_COLOR`/`TERM=dumb`/`--no-color`, disable spinners and pagers on pipes, escape untrusted markup, expose flags for required inputs, never prompt on non-TTY stdin (`--no-input`), and require `-n`/`--dry-run` plus confirmation or `--yes` on destructive actions.
+- **Python specifics**: Exit cleanly on `BrokenPipeError`, route bad input through `parser.error(...)` for exit `2`, and set `NO_COLOR=1` in tests since Python `3.14+` colors TTY help and errors.
+- **Keep CLI modules lean**: Use `argparse` (`allow_abbrev=False`, ~40 ms cold start) for standard CLIs, preserving existing public contracts and side-effect-free help and version.
 
 ## Workflow
 
@@ -69,6 +52,7 @@ Preserve existing public contracts, and always apply side-effect-free help and v
 
 ## Documentation
 
+- [engineering/cli-contracts](../../../engineering/references/cli-contracts.md)
 - [argparse](https://docs.python.org/3/library/argparse.html)
 - [Command Line Interface Guidelines](https://clig.dev)
 - [NO_COLOR](https://no-color.org/)

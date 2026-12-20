@@ -21,7 +21,7 @@ rg -l <symbol> dot/tests tests
 
 - Route config, streams, subprocesses, and fan-out through `State`, `Runner`, and `run_parallel`.
 - Keep runtime dependencies strictly to PyYAML alongside `@dataclass`, strict validators, and the Python stdlib.
-- Keep [argparse defaults](../../../skills/python/references/argparse/GUIDE.md#defaults-for-new-clis) and Fish completions intact unless changing them intentionally.
+- Keep [CLI contracts](../../../skills/engineering/references/cli-contracts.md) and Fish completions intact unless changing them intentionally.
 
 ### 3. Test with isolated state
 

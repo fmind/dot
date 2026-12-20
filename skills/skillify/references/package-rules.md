@@ -18,7 +18,7 @@ Keep discovery compact and load procedures on demand. `check:skills` checks sche
 - **Action-led descriptions (1–180 chars)**: open with work performed plus triggers/tools, and scope guide descriptions to their branch.
 - **Boundary seams**:
   - **Prose / channel / visual / commercial**: [calibrate](../../calibrate/SKILL.md), [humanize](../../humanize/SKILL.md), [draft](../../draft/SKILL.md), [write](../../write/SKILL.md), [diagrams-as-code](../../diagrams-as-code/SKILL.md), [proposal](../../proposal/SKILL.md), [finops](../../finops/SKILL.md), [extract](../../extract/SKILL.md).
-  - **Code / ML / agents**: [python](../../python/SKILL.md), [mlops](../../mlops/SKILL.md), [agent-frameworks](../../agent-frameworks/SKILL.md), [agent-harnesses](../../agent-harnesses/SKILL.md).
+  - **Code / ML / agents**: [engineering](../../engineering/SKILL.md), [python](../../python/SKILL.md), [go](../../go/SKILL.md), [mlops](../../mlops/SKILL.md), [agent-frameworks](../../agent-frameworks/SKILL.md), [agent-harnesses](../../agent-harnesses/SKILL.md).
   - **Docs / spec / review**: [docs](../../docs/SKILL.md), [spec](../../spec/SKILL.md), [full-review](../../full-review/SKILL.md), [subagent](../../subagent/SKILL.md).
 
 ## Structure, budgets, and authoring

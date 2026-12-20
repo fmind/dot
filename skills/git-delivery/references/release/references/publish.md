@@ -17,7 +17,7 @@ Prefer the repository's native release task when defined. Use this fallback only
    tag="vX.Y.Z"
    ```
 
-1. **Bump static manifests**: run `uv version "${tag#v}" --no-sync` for static Python versions (`pyproject.toml` + `uv.lock`) and check OpenTofu version constants. Skip this step for VCS-versioned (`hatch-vcs`) packages.
+1. **Bump static manifests**: run `uv version "${tag#v}" --no-sync` for static Python versions (`pyproject.toml` + `uv.lock`) and check OpenTofu version constants. For Go, GoReleaser stamps `main.version` via `-ldflags` (bump library `const Version` if present, and use a `/vN` module path suffix for `v2+`). Skip this step for VCS-versioned (`hatch-vcs`) packages.
 1. **Prepare release notes**:
    - **Curated changelog repos** (published libraries and CLIs): move `[Unreleased]` entries into a dated `## [${tag#v}] - YYYY-MM-DD` section in `CHANGELOG.md` per [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), highlighting user-facing changes and upgrade impact.
    - **Tag-notes repos** (no `CHANGELOG.md`): draft grouped notes to store directly on the signed annotated tag (`git tag "$tag" --cleanup=verbatim -m "$notes"`).

@@ -7,7 +7,7 @@ description: "Configure mise.toml tasks, pins, mise.lock, and env. Format with d
 
 One project `mise.toml` owns tool pins and task commands, while Git hooks and CI only choose when to invoke them.
 
-All stack starters share [repo-core.toml](templates/repo-core.toml), with dedicated starters for Python ([python/foundation](../python/references/foundation/templates/mise.toml)), standalone doc sites ([docs/site](../docs/references/site/templates/mise.toml)), and OpenTofu ([infra/opentofu](../infra/references/opentofu/templates/mise.toml)).
+All stack starters share [repo-core.toml](templates/repo-core.toml), with dedicated starters for Python ([python/foundation](../python/references/foundation/templates/mise.toml)), Go ([go/foundation](../go/references/foundation/templates/mise.toml)), standalone doc sites ([docs/site](../docs/references/site/templates/mise.toml)), and OpenTofu ([infra/opentofu](../infra/references/opentofu/templates/mise.toml)).
 
 ## Workflow
 

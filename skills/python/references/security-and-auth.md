@@ -5,7 +5,7 @@ description: "Implement OIDC/OAuth2, JWT, Argon2id, webhook HMAC, CSRF, and HTTP
 
 # Web Security, Auth, & Boundaries
 
-Fail-closed defaults for Python HTTP services and browser apps. [code-review](../../code-security/references/code-review/GUIDE.md) owns threat modeling and audit checks.
+Fail-closed defaults for Python HTTP services and browser apps. Shared auth, webhook, cookie, CSRF, header, SSRF, and upload contracts live in [engineering/web-security](../../engineering/references/web-security.md), while [code-review](../../code-security/references/code-review/GUIDE.md) owns threat modeling and audit checks.
 
 ## OIDC, OAuth2 Login, & Password Hashing
 
@@ -29,14 +29,7 @@ Fail-closed defaults for Python HTTP services and browser apps. [code-review](..
 
 - **Cookies**: Store only opaque session IDs or HMAC-signed minimal claims, never PII or secrets in client cookies (`Secure` in production, `HttpOnly`, `SameSite=Lax`).
 - **CSRF protection**: Use built-in CSRF and CSP in Django. In Litestar enable `CSRFConfig(secret=..., cookie_secure=config.environment == "production", cookie_httponly=True, cookie_samesite="lax")` and inject the token server-side (`{{ csrf_input | safe }}` for forms or `x-csrftoken` via `hx-headers` on `<body>` for non-form HTMX requests; set `cookie_httponly=False` only when client JS reads the cookie).
-- **Default response headers**: Attach via pure ASGI middleware (avoid Litestar `after_request` closures per [litestar](litestar/GUIDE.md)):
-  - `X-Content-Type-Options: nosniff`
-  - `Referrer-Policy: strict-origin-when-cross-origin`
-  - `X-Frame-Options: DENY`
-  - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
-  - `Content-Security-Policy` for JSON APIs: `default-src 'none'; frame-ancestors 'none'; base-uri 'none'`
-  - `Content-Security-Policy` for HTML/HTMX apps: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'` (add hashes or nonces instead of `'unsafe-inline'`)
-  - `Strict-Transport-Security: max-age=31536000; includeSubDomains` when `environment == "production"` over HTTPS
+- **Default response headers**: Attach [engineering/web-security](../../engineering/references/web-security.md#cookies-csrf-and-security-headers) headers via pure ASGI middleware (avoid Litestar `after_request` closures per [litestar](litestar/GUIDE.md)).
 
 ## SSRF & Upload Boundaries
 
@@ -53,6 +46,7 @@ Reserve formal policy proofs for finite, high-blast-radius authorization rules (
 
 ## Documentation
 
+- [engineering/web-security](../../engineering/references/web-security.md)
 - [OWASP Cheat Sheets](https://cheatsheetseries.owasp.org/)
 - [PyJWT docs](https://pyjwt.readthedocs.io/en/stable/)
 - [argon2-cffi](https://argon2-cffi.readthedocs.io/)

@@ -23,7 +23,7 @@ Provision cloud infrastructure with OpenTofu (`tofu`), encrypt state and YAML se
 
 <!-- guides:start -->
 
-- [containerize](references/containerize/GUIDE.md): Build, scan, sign, and verify Python container images with Trivy and Cosign.
+- [containerize](references/containerize/GUIDE.md): Build, scan, sign, and verify Python and Go container images with Docker, ko, Trivy, and Cosign.
 - [docker](references/docker/GUIDE.md): Run Docker, Compose, and Colima runtimes, and sign or clean up container artifacts.
 - [kubernetes](references/kubernetes/GUIDE.md): Operate Kubernetes: kubectl, Helm, kustomize, kubeconform, stern.
 - [opentofu](references/opentofu/GUIDE.md): Manage OpenTofu/Terraform modules, providers, plans, cost diffs, and tests (tofu, tflint, terraform-docs, tftest).

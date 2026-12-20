@@ -19,7 +19,7 @@ Use [django](../django/GUIDE.md) for ORM/admin monoliths and [litestar](../lites
 
 ### 2. Lock wire contracts and RFC 9457 errors
 
-- Configure `FastAPI(max_body_size=1_048_576, form_limits=..., telemetry={"logs": False})` (use `form_limits` with `python-multipart` for multipart caps) and return RFC 9457 `application/problem+json` on HTTP, `422` validation, and redacted `500` errors ([api-design](../api-design.md)).
+- Configure `FastAPI(max_body_size=1_048_576, form_limits=..., telemetry={"logs": False})` (use `form_limits` with `python-multipart` for multipart caps) and return RFC 9457 `application/problem+json` on HTTP, `422` validation, and redacted `500` errors ([api-design](../../../engineering/references/api-design.md)).
 - Attach baseline security headers via pure ASGI middleware, attach the same headers on HTTP `500` handlers (`ServerErrorMiddleware` sits outside user middleware), and check in `openapi.json` (exported from `app.openapi()`) in an offline pytest test so wire drift appears in PR diffs.
 
 ### 3. Opt into native OpenTelemetry (`0.143+`)

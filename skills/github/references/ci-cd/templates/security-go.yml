@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+# Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+name: Security
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: security
+  cancel-in-progress: true
+env:
+  GOTOOLCHAIN: local
+  MISE_LOCKED: "1"
+jobs:
+  scan:
+    name: Full-history scan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout complete history
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up security tools
+        id: setup
+        # Swap for jdx/mise-action on client repos.
+        uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+        with:
+          tools: arbitre betterleaks go shellcheck
+          cache: false
+      - name: Scan complete Git history
+        run: betterleaks git --redact=100 --no-banner
+      - name: Audit Go vulnerabilities
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
+        run: mise run check:vuln
+      - name: Audit workflows online
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: arbitre --online=strict --strict-exit

@@ -4,6 +4,27 @@
 -- probe); elsewhere Conform falls back to the language server.
 local dprint_filetypes = { "json", "jsonc", "markdown", "markdown.mdx", "toml", "yaml" }
 
+local function has_go_tool(filename, tool)
+  local root = vim.fs.root(filename, "go.mod")
+  if not root then
+    return nil
+  end
+  local result = vim.system({ "go", "mod", "edit", "-json" }, { cwd = root, text = true }):wait()
+  if result.code ~= 0 then
+    return nil
+  end
+  local ok, mod = pcall(vim.json.decode, result.stdout)
+  if not ok or type(mod.Tool) ~= "table" then
+    return nil
+  end
+  for _, declared in ipairs(mod.Tool) do
+    if declared.Path and declared.Path:match("([^/]+)$") == tool then
+      return root
+    end
+  end
+  return nil
+end
+
 return {
   {
     "stevearc/conform.nvim",
@@ -30,6 +51,20 @@ return {
       end
       -- Ruff is the single Python formatting and import-order owner.
       opts.formatters_by_ft.python = { "ruff_organize_imports", "ruff_format" }
+      -- golangci-lint v2 fmt owns both gofumpt and goimports in one precompiled binary.
+      opts.formatters_by_ft.go = { "golangci-lint" }
+      opts.formatters.templ = {
+        command = function(_, ctx)
+          return has_go_tool(ctx.filename, "templ") and "go" or "templ"
+        end,
+        prepend_args = function(_, ctx)
+          return has_go_tool(ctx.filename, "templ") and { "tool", "templ" } or {}
+        end,
+        cwd = function(_, ctx)
+          return has_go_tool(ctx.filename, "templ")
+        end,
+      }
+      opts.formatters_by_ft.templ = { "templ" }
       -- The terraform extra calls terraform; projects standardize on OpenTofu (tofu).
       for _, filetype in ipairs({ "hcl", "opentofu", "opentofu-vars", "terraform", "terraform-vars", "tf" }) do
         opts.formatters_by_ft[filetype] = { "tofu_fmt" }

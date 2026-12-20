@@ -386,3 +386,70 @@ assert(type(tofu.args) == "table" and type(tofu.args[1]) == "function", "tofu li
 """,
         LINTING_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/linting.lua"),
     )
+
+
+def test_go_mason_lsp_formatting_and_linting_guards(tmp_path: Path) -> None:
+    (tmp_path / "outside.go").write_text("package main\n", encoding="utf-8")
+    mod_dir = tmp_path / "mod"
+    mod_dir.mkdir()
+    (mod_dir / "go.mod").write_text("module example.com/demo\n\ngo 1.27\n", encoding="utf-8")
+    (mod_dir / "main.go").write_text("package main\n", encoding="utf-8")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for exe in ("dlv", "golangci-lint"):
+        p = bin_dir / exe
+        p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        p.chmod(0o755)
+
+    run_lua(
+        tmp_path,
+        """
+-- mason.lua skips redundant Go formatters and maps delve -> dlv.
+local mason_specs = dofile(vim.env.MASON_CONFIG)
+local mason_opts = mason_specs[1].opts({}, {
+  ensure_installed = { "gopls", "delve", "gofumpt", "goimports", "gomodifytags", "impl", "golangci-lint" },
+})
+assert(vim.deep_equal(mason_opts.ensure_installed, { "gopls" }), vim.inspect(mason_opts.ensure_installed))
+
+-- lsp.lua refuses gopls outside go.mod and attaches inside go.mod.
+local lsp_specs = dofile(vim.env.LSP_CONFIG)
+local gopls_root = lsp_specs[1].opts.servers.gopls.root_dir
+local attached = nil
+vim.cmd.edit(vim.env.WORK_DIR .. "/outside.go")
+gopls_root(0, function(dir) attached = dir end)
+assert(attached == nil, "gopls attached outside go.mod")
+vim.cmd.edit(vim.env.WORK_DIR .. "/mod/main.go")
+gopls_root(0, function(dir) attached = dir end)
+assert(attached == vim.env.WORK_DIR .. "/mod", "gopls did not attach at go.mod")
+
+-- formatting.lua assigns golangci-lint for Go and templ helper for templ.
+package.preload["conform.util"] = function()
+  return { root_file = function() return function() return nil end end }
+end
+local fmt_specs = dofile(vim.env.FMT_CONFIG)
+local fmt_opts = fmt_specs[1].opts({}, {})
+assert(vim.deep_equal(fmt_opts.formatters_by_ft.go, { "golangci-lint" }))
+assert(vim.deep_equal(fmt_opts.formatters_by_ft.templ, { "templ" }))
+
+-- linting.lua guards golangcilint behind executable + go.mod and targets the package directory.
+package.preload["lint"] = function()
+  return { linters = { golangcilint = { cmd = "golangci-lint", args = { "--path-mode=abs", "PLACEHOLDER" } } } }
+end
+package.preload["lint.linters.tofu"] = function()
+  return function() return { cmd = "tofu", args = { "-chdir=.", "validate", "-json" }, parser = function() end } end
+end
+local lint_specs = dofile(vim.env.LINTING_CONFIG)
+local lint_opts = lint_specs[1].opts({}, {})
+local gci = lint_opts.linters.golangcilint
+assert(gci.condition({ filename = vim.env.WORK_DIR .. "/outside.go" }) == false)
+assert(gci.condition({ filename = vim.env.WORK_DIR .. "/mod/main.go" }) == true)
+assert(gci.args[#gci.args]() == vim.env.WORK_DIR .. "/mod")
+""",
+        PATH=f"{bin_dir}:{os.environ['PATH']}",
+        MASON_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/mason.lua"),
+        LSP_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/lsp.lua"),
+        FMT_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/formatting.lua"),
+        LINTING_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/linting.lua"),
+        WORK_DIR=str(tmp_path),
+    )

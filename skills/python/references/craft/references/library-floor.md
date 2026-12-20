@@ -1,17 +1,14 @@
 # Library Adoption Floor & Decision Matrix
 
-Prefer Python stdlib first whenever it solves the problem cleanly in <= 30 lines without crypto, parser, or protocol risk. Any third-party dependency must clear its tier floor below unless explicitly justified in a `pyproject.toml` comment.
+Prefer Python stdlib first whenever it solves the problem cleanly in `<= 30` lines without crypto, parser, or protocol risk. Shared Tier A/B criteria live in [engineering/craft](../../../../engineering/references/craft.md#library-adoption-floor), with Python-specific wheel and adoption bars below.
 
-## Explicit Library Adoption Floor
+## Python-Specific Floor
 
-| Criterion              | Tier A: Production Runtime                                                                      | Tier B: Dev / Test Only                                                  |
-| :--------------------- | :---------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
-| **Maintenance**        | Release or commit <= 12 mo (tiny CVE-free utilities exempt)                                     | Active <= 18 mo; clean under `pytest 9+` + `filterwarnings = ["error"]`  |
-| **Python `n` wheels**  | Pure Python, `abi3`, or native `cp315` wheel (`no-build` ready)                                 | Compatible with Python `3.15` without broken C builds                    |
-| **Adoption**           | >= 2M PyPI DL/mo (or official vendor/cloud SDK)                                                 | >= 1M PyPI DL/mo (or `pytest-dev`/`astral-sh`/`pydantic`/`litestar-org`) |
-| **Bus factor**         | Multi-maintainer org or >= 3 contribs (>= 10 commits); no >90% solo prod risk                   | Solo maintainer allowed if tiny, pure Python, and replaceable            |
-| **Hygiene & typing**   | <= 10 transitive deps (or justified), < 100 ms CLI start, typed (`py.typed`/stubs)              | <= 10 direct deps, ~0 ms unused pytest startup overhead                  |
-| **License & security** | Permissive OSI (`MIT`, `BSD-*`, `Apache-2.0`, `ISC`, `MPL-2.0`), clean `uv audit`, 48h cooldown | Permissive OSI, clean `uv audit` and malware check                       |
+| Criterion              | Tier A: Production Runtime                                                             | Tier B: Dev / Test Only                                                       |
+| :--------------------- | :------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------- |
+| **Python `n` wheels**  | Pure Python, `abi3`, or native `cp315` wheel (`no-build` ready)                        | Compatible with Python `3.15` without broken C builds                         |
+| **Adoption**           | `>= 2M` PyPI DL/mo (or official vendor/cloud SDK)                                      | `>= 1M` PyPI DL/mo (or `pytest-dev`, `astral-sh`, `pydantic`, `litestar-org`) |
+| **Hygiene and typing** | `<= 10` transitive deps (or justified), `< 100 ms` CLI start, typed (`py.typed`/stubs) | `<= 10` direct deps, `~0 ms` unused pytest startup overhead                   |
 
 ## Stdlib-First Decision Matrix
 

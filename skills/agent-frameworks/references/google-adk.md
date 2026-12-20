@@ -38,6 +38,11 @@ Primary GCP agent framework beyond single calls or bounded thin loops in [google
 - **ADK 2.13 span rename**: Telemetry defaults to OTel GenAI semconv 1.44 and drops `call_llm`, so update dashboards or set `ADK_TELEMETRY_SCHEMA_VERSION_OPT_IN=otel_semconv_1_36` during migration (supported through at least 2027-03-31).
 - **Skip contributor skills**: Do not install upstream repo-maintenance or sample skills into consumer apps.
 
+## Go SDK (`google.golang.org/adk/v2`)
+
+- Layer [adk_go_main.go.template](../templates/adk_go_main.go.template) onto [go/foundation](../../go/references/foundation/GUIDE.md) using `llmagent.New`, `functiontool.New`, `gemini.NewModel`, and `full.NewLauncher()` (which owns its own CLI flags and env vars).
+- Inspect exact installed APIs via `go doc` before coding, since ADK Go v2 evolves rapidly alongside `google-genai`.
+
 ## Official Skills
 
 - Use `google/agents-cli` skills via [agents-cli](agents-cli/GUIDE.md), or discover standalone [google/adk-python skills](https://github.com/google/adk-python/tree/main/.agents/skills) (`adk-agent-builder`, `adk-debug`) per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md).

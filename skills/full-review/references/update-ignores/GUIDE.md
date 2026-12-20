@@ -30,7 +30,7 @@ python3 -I ~/.agents/skills/full-review/references/update-ignores/scripts/audit.
 ### 3. Prune stale rules and add stack caches
 
 - Drop zero-hit foreign-stack, dead-tool, duplicate, and shadowed rules while keeping preventive secret and state rules (`.env`, `*.tfstate`, `*.pem`, `.terraform/`).
-- Cover stack caches (`.venv/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.ty_cache/`, `.coverage*`, `dist/`, `site/`, `node_modules/`), and keep personal OS and editor noise in `~/.config/git/ignore`.
+- Cover stack caches (Python: `.venv/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.ty_cache/`, `.coverage*`; Go: `bin/`, `coverage.out`, `*.test`, `*.prof`, `*_templ.go`; shared: `dist/`, `site/`, `node_modules/`), and keep personal OS and editor noise in `~/.config/git/ignore`.
 
 ### 4. Keep `.ignore` scoped to search noise
 

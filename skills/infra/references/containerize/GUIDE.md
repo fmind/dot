@@ -1,11 +1,11 @@
 ---
 name: containerize
-description: "Build, scan, sign, and verify Python container images with Trivy and Cosign."
+description: "Build, scan, sign, and verify Python and Go container images with Docker, ko, Trivy, and Cosign."
 ---
 
 # Containerize
 
-Build reproducible, non-root `uv` Python images locally, verify `@sha256:` digests, and push only within authorized registry scope ([cloud-run](../../../gcloud/references/cloud-run/GUIDE.md) deploys, [trivy](../../../code-security/references/trivy/GUIDE.md) scans, [cosign](../docker/references/cosign.md) signs).
+Build reproducible, non-root `uv` Python images (or static Go images via `ko` / [Dockerfile.go](templates/Dockerfile.go)) locally, verify `@sha256:` digests, and push only within authorized registry scope ([cloud-run](../../../gcloud/references/cloud-run/GUIDE.md) deploys, [trivy](../../../code-security/references/trivy/GUIDE.md) scans, [cosign](../docker/references/cosign.md) signs).
 
 ## Workflow
 
@@ -55,9 +55,10 @@ docker buildx build --platform linux/amd64 --push --tag "$IMAGE_REPOSITORY:$TAG"
 ### Images and builds
 
 - **Use `uv sync --locked`, not `--frozen`**: `--locked` catches stale `uv.lock`, while `--frozen` ignores `pyproject.toml` drift.
-- **Distroless default**: [Dockerfile](templates/Dockerfile) pairs `debian:trixie-slim` and `uv python install` with `gcr.io/distroless/cc-debian13:nonroot` (UID `65532:65532`, zero shell or apt, `cc-debian13` over `base-debian13` for `libgcc_s.so.1`) and strips `/python/*/lib/python*/{site-packages,ensurepip}`, `include`, and `share` to drop vendored `setuptools` CVEs and ~18 MiB.
-- **Base image alternatives**: Opt into digest-pinned `cgr.dev/chainguard/glibc-dynamic:latest` for zero-CVE Wolfi (~140 MiB, floating free-tier tag), `python:3.15-alpine` for smallest pure-ASGI images (musl caveats on ML/gRPC wheels), or `python:3.15-slim-trixie` when a shell is required (`ca-certificates` preinstalled).
-- **Copy unbundled trees**: `[tool.uv] package = false` ([Django bootstrap](../../../python/references/django/references/bootstrap.md)) or root `templates/`/`static/` must copy root-owned app sources into the runtime stage.
+- **Distroless default**: [Dockerfile](templates/Dockerfile) pairs `debian:trixie-slim` and `uv python install` with `gcr.io/distroless/cc-debian13:nonroot` (UID `65532:65532`, zero shell, `libgcc_s.so.1`) and strips vendored `site-packages`/`ensurepip`/`include`/`share` (~18 MiB + CVEs).
+- **Base image alternatives**: Use digest-pinned `chainguard/glibc-dynamic:latest` (Wolfi, ~140 MiB), `python:3.15-alpine` (pure-ASGI, musl caveats), or `python:3.15-slim-trixie` when a shell is required.
+- **Copy unbundled trees**: `[tool.uv] package = false` ([Django](../../../python/references/django/references/bootstrap.md)) or `templates/`/`static/` must copy root-owned sources into runtime.
+- **Go static images**: Default to `ko` (`ko build ./cmd/<slug> --bare --push=false --tarball tmp/image.tar`) or [Dockerfile.go](templates/Dockerfile.go) (`CGO_ENABLED=0`, `distroless/static-debian13:nonroot`).
 
 ### Scanning and hygiene
 

@@ -1,0 +1,30 @@
+package <package>_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"<import_path>"
+)
+
+func TestGreet(t *testing.T) {
+	t.Parallel()
+
+	got, err := <package>.Greet("Ada")
+	if err != nil {
+		t.Fatalf("Greet(\"Ada\") unexpected error: %v", err)
+	}
+	if diff := cmp.Diff("Hello, Ada!", got); diff != "" {
+		t.Errorf("Greet(\"Ada\") mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestGreetEmptyName(t *testing.T) {
+	t.Parallel()
+
+	if _, err := <package>.Greet(""); !errors.Is(err, <package>.ErrEmptyName) {
+		t.Fatalf("Greet(\"\") error = %v, want %v", err, <package>.ErrEmptyName)
+	}
+}

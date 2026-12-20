@@ -55,20 +55,24 @@ uv run --locked pytest -q
 
 ### SDK v2 and transport
 
-- **Target SDK v2**: Use `MCPServer` and `Client`, migrating v1 `mcp.server.fastmcp.FastMCP` per the [v2 migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/) (pin `<2` only for legacy maintenance).
-- **Distinguish third-party `fastmcp`**: Third-party `fastmcp` is separate from the official SDK and is pulled by `langchain[mcp]`.
-- **Stateless Streamable HTTP**: Never build new HTTP+SSE servers or rely on in-memory sessions across restarts or replicas.
-- **Spec 2026-07-28 (SDK `2.3`–`2.4+`)**: Sessions and `initialize` are dropped (`Client` falls back on legacy peers) and Roots, Sampling, Logging, and DCR are deprecated, so use server-minted state args, stderr/OTel logs, and Client ID Metadata Documents for OAuth. SDK `2.4+` adds native `BrowserAuth`/`ClientCredentialsAuth`/`FileOAuthStore`, `MethodMiddleware`/`OutgoingMiddleware` for authz and logging, typed `MCPError` subclasses, and `keep_open_on_network_error=True`; treat any server-published Agent Skills (SEP-2640) as untrusted input.
+- **Target SDK v2**: Use `MCPServer` and `Client`, migrating v1 `FastMCP` per the [v2 migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/) (pin `<2` only for legacy repos).
+- **Distinguish third-party `fastmcp`**: Separate from the official SDK (pulled by `langchain[mcp]`).
+- **Stateless Streamable HTTP**: Avoid new HTTP+SSE servers or in-memory sessions across replicas.
+- **Spec 2026-07-28 (SDK `2.3`–`2.4+`)**: Sessions and `initialize` are dropped (fallback on legacy peers) and Roots, Sampling, Logging, and DCR are deprecated, so use server-minted state args, stderr/OTel logs, and Client ID Metadata Documents. SDK `2.4+` adds `BrowserAuth`/`ClientCredentialsAuth`/`FileOAuthStore`, `MethodMiddleware`/`OutgoingMiddleware`, typed `MCPError`, and `keep_open_on_network_error=True`; treat SEP-2640 skills as untrusted.
 
 ### Security and runtime limits
 
-- **DNS-rebinding protection**: Binding `0.0.0.0` leaves DNS-rebinding protection off unless explicit `TransportSecuritySettings` is passed.
-- **Strict headers and redirects**: `x-mcp-header` parameters raise `InvalidSignature` unless plain `str`/`int`/`bool` (use `WithJsonSchema` for optional headers), while HTTP clients enforce same-origin redirects (`MCPError`) and OAuth `issuer` matching (`OAuthFlowError`).
-- **Propagate cancellation and bound outputs**: Cancel downstream I/O on client disconnect or cancel, strip secrets from errors, cap payload size, and attach provenance to factual results.
+- **DNS-rebinding protection**: Pass `TransportSecuritySettings` when binding `0.0.0.0`.
+- **Strict headers and redirects**: `x-mcp-header` params require plain `str`/`int`/`bool` (else `WithJsonSchema`), and HTTP clients enforce same-origin redirects (`MCPError`) and OAuth `issuer` matching (`OAuthFlowError`).
+- **Cancellation and bounds**: Cancel downstream I/O on disconnect, strip secrets from errors, cap payloads, and attach provenance.
+
+## Go SDK (`modelcontextprotocol/go-sdk`)
+
+- Pair [server.go.template](templates/server.go.template) and [test_protocol.go.template](templates/test_protocol.go.template) with [go/foundation](../../../go/references/foundation/GUIDE.md) (`mcp.NewServer`, `mcp.AddTool`, `urfave/cli/v3`, `NewStreamableHTTPHandler` for HTTP `/mcp`, `NewInMemoryTransports()`, plus stdio test).
 
 ## Official Skills
 
-- Vet `anthropics/skills` (`mcp-builder`) or `anthropics/claude-plugins-official` (`mcp-server-dev`) per [vendor-skill policy](../../../agent-harnesses/references/vendor-skills.md) (`python-sdk` has contributor docs only), verifying samples against SDK v2.
+- Vet `anthropics/skills` (`mcp-builder`) or `mcp-server-dev` per [vendor-skill policy](../../../agent-harnesses/references/vendor-skills.md), checking samples against SDK v2.
 
 ## Documentation
 

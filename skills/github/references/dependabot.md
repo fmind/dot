@@ -21,7 +21,7 @@ gh api "repos/$repository/automated-security-fixes" --jq .enabled   # expect tru
 
 ### 2. Write `.github/dependabot.yml`
 
-- Copy [dependabot.yml](../templates/dependabot.yml) and add one entry per advisory-backed manifest root (`uv`, `npm`, `gomod`).
+- Copy [dependabot.yml](../templates/dependabot.yml) (or [dependabot-go.yml](../templates/dependabot-go.yml) for Go) and add one entry per advisory-backed manifest root (`uv`, `npm`, `gomod`).
 - For `github-actions`, use `directory: /` for `.github/workflows` alone or `directories: ["/", "/.github/actions/**/*"]` with local composite actions (`schedule.interval: monthly`, `open-pull-requests-limit: 1`, `cooldown.default-days: 7`, `chore(deps)`, wildcard group).
 - For lockfile ecosystems, keep `open-pull-requests-limit: 0`, `fix(deps)`, and single-PR `security-updates` grouping (`schedule` is schema-required only).
 

@@ -31,4 +31,9 @@ Reference for focused `v*`-tag release templates ([cd-pypi.yml](../templates/cd-
 - **Restrict `github-pages` to `v*` tags**: set the `github-pages` environment deployment policy to `v*` (`type: tag`) and delete `main` (`type: branch`) to match `pypi`, so non-release `main` runs cannot mint Pages OIDC tokens.
 - **Serialize deploys and block downgrades**:
   - Build and upload `site` in an isolated `build` job (`needs: ci`, `cache: false`) and set job-level `concurrency: { group: github-pages, cancel-in-progress: false }` on `publish-pages`.
-  - Gate `actions/deploy-pages` on `$GITHUB_REF_NAME` matching the highest SemVer `vX.Y.Z` tag so older tag reruns cannot downgrade live docs.
+  - **Gate `actions/deploy-pages` on `$GITHUB_REF_NAME`**: Ensure it matches the highest SemVer `vX.Y.Z` tag so older tag reruns cannot downgrade live docs.
+
+## GoReleaser Pipeline
+
+- Copy [cd-goreleaser.yml](../templates/cd-goreleaser.yml) to `.github/workflows/cd.yml` so `ci.yml` gates every `v*` tag before `goreleaser release --clean` publishes archives and `checksums.txt`, followed by `actions/attest` (`subject-checksums: dist/checksums.txt`, `fetch-depth: 0`, `cache: false`, `GOTOOLCHAIN: local`, `permissions: { contents: write, id-token: write, attestations: write, artifact-metadata: write }`).
+- See [go/release](../../../../go/references/release/GUIDE.md) for `.goreleaser.yaml` v2 (`-trimpath`, `mod_timestamp`, `binary`), `cosign` blob signing, and `ko` images.

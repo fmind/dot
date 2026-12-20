@@ -16,14 +16,13 @@ Maintain lean, strictly typed Python packages, CLIs, web services, and PEP 723 s
 
 ### Stack defaults
 
-- **Data, CLIs, and web APIs**: Use [mlops](../mlops/SKILL.md) for dataframes and ML, [argparse](references/argparse/GUIDE.md#defaults-for-new-clis) for CLIs, and [fastapi](references/fastapi/GUIDE.md) plus Granian for web APIs (`django` for ORM/admin monoliths, `litestar` for opt-in `msgspec` or HTMX, `ui` for Gradio or NiceGUI).
+- **Data, CLIs, and web APIs**: Use [mlops](../mlops/SKILL.md) for dataframes and ML, [cli-contracts](../engineering/references/cli-contracts.md) with [argparse](references/argparse/GUIDE.md) for CLIs, and [fastapi](references/fastapi/GUIDE.md) plus Granian for web APIs (`django` for ORM/admin monoliths, `litestar` for opt-in `msgspec` or HTMX, `ui` for Gradio or NiceGUI).
 
 ## Task guides
 
 <!-- guides:start -->
 
 - [api-client](references/api-client/GUIDE.md): Build typed Python HTTPX2 clients with bounded pagination and stdlib retries.
-- [api-design](references/api-design.md): Design HTTP/RPC/SDK wire contracts: RFC 9457 errors, cursor pagination, idempotency, OpenAPI, and SemVer.
 - [argparse](references/argparse/GUIDE.md): Design CLI contracts (streams, exits, JSON) and build stdlib argparse CLIs.
 - [async](references/async.md): Build asyncio/AnyIO concurrency with TaskGroup cancellation, loop_factory, bounded pools, and SIGTERM drain.
 - [craft](references/craft/GUIDE.md): Apply maintainable Python 3.15+ craft, disciplined privacy, token-efficient docs, library floors, and two-boundary error logging.
@@ -45,4 +44,4 @@ Maintain lean, strictly typed Python packages, CLIs, web services, and PEP 723 s
 
 ## Documentation
 
-- Companion skills: [mlops](../mlops/SKILL.md), [agent-frameworks](../agent-frameworks/SKILL.md), [web-frontend](../web-frontend/SKILL.md), [mise](../mise/SKILL.md), [bootstrap](../github/references/bootstrap.md), [sql](../sql/SKILL.md).
+- Companion skills: [engineering](../engineering/SKILL.md), [go](../go/SKILL.md), [mlops](../mlops/SKILL.md), [agent-frameworks](../agent-frameworks/SKILL.md), [web-frontend](../web-frontend/SKILL.md), [mise](../mise/SKILL.md), [bootstrap](../github/references/bootstrap.md), [sql](../sql/SKILL.md).

@@ -24,7 +24,7 @@ COMPLETIONS_PATH = "~/.config/fish/completions"
 
 # Fish 4.9.3 ships built-in lazy completions for chezmoi, delta, gh, lazygit, mise, ruff, starship, typst, uv, uvx, zellij;
 # eza ships no Fish built-in or CLI generator; zoxide init fish registers its own completions.
-_PLAIN_COMPLETIONS = ("colima", "copilot", "databricks", "genie", "limactl", "trivy", "yq")
+_PLAIN_COMPLETIONS = ("colima", "copilot", "databricks", "genie", "golangci-lint", "limactl", "trivy", "yq")
 COMPLETION_PACKAGES: dict[str, str] = {"ya": "yazi", "yazi": "yazi"}
 _COMPLETION_ENV: dict[str, str] = {"hf": "_HF_COMPLETE=fish_source"}
 _COMPLETION_COMMANDS: dict[str, tuple[str, ...]] = (

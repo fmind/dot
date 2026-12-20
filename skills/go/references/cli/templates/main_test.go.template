@@ -1,0 +1,55 @@
+package main_test
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestCLIBinary(t *testing.T) {
+	t.Parallel()
+
+	bin := filepath.Join(t.TempDir(), "<slug>")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build failed: %v\n%s", err, out)
+	}
+
+	ver, err := exec.CommandContext(t.Context(), bin, "--version").Output()
+	if err != nil {
+		t.Fatalf("--version failed: %v", err)
+	}
+	if !strings.Contains(string(ver), "0.1.0") {
+		t.Fatalf("--version = %q, want 0.1.0", ver)
+	}
+
+	greet := exec.CommandContext(t.Context(), bin, "greet")
+	greet.Env = append(os.Environ(), "GREET_NAME=Ada")
+	out, err := greet.Output()
+	if err != nil {
+		t.Fatalf("greet failed: %v", err)
+	}
+	if string(out) != "Hello, Ada!\n" {
+		t.Fatalf("greet = %q, want %q", out, "Hello, Ada!\n")
+	}
+
+	greetJSON := exec.CommandContext(t.Context(), bin, "greet", "--json")
+	greetJSON.Env = append(os.Environ(), "GREET_NAME=Ada")
+	jsonOut, err := greetJSON.Output()
+	if err != nil {
+		t.Fatalf("greet --json failed: %v", err)
+	}
+	if string(jsonOut) != "{\"message\":\"Hello, Ada!\"}\n" {
+		t.Fatalf("greet --json = %q, want %q", jsonOut, "{\"message\":\"Hello, Ada!\"}\n")
+	}
+
+	bad := exec.CommandContext(t.Context(), bin, "--unknown-flag")
+	err = bad.Run()
+	exitErr, ok := errors.AsType[*exec.ExitError](err)
+	if !ok || exitErr.ExitCode() != 2 {
+		t.Fatalf("--unknown-flag err = %v, want exit code 2", err)
+	}
+}

@@ -1,0 +1,70 @@
+package <package>
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"io/fs"
+	"log/slog"
+	"net/http"
+
+	"github.com/a-h/templ"
+
+	"<import_path>/templates"
+)
+
+//go:embed static
+var staticFS embed.FS
+
+func assetHashes() map[string]string {
+	hashes := make(map[string]string)
+	_ = fs.WalkDir(staticFS, "static", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, readErr := staticFS.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		sum := sha256.Sum256(data)
+		hashes["/"+path] = hex.EncodeToString(sum[:6])
+		return nil
+	})
+	return hashes
+}
+
+// NewUIHandler serves templ pages, HTMX fragments, and embedded static assets.
+func NewUIHandler(logger *slog.Logger) http.Handler {
+	hashes := assetHashes()
+	cssHref := "/static/app.css"
+	if v, ok := hashes[cssHref]; ok {
+		cssHref += "?v=" + v
+	}
+	htmxHref := ""
+	if v, ok := hashes["/static/vendor/htmx.min.js"]; ok {
+		htmxHref = "/static/vendor/htmx.min.js?v=" + v
+	}
+
+	mux := http.NewServeMux()
+	staticServer := http.FileServerFS(staticFS)
+	mux.Handle("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		staticServer.ServeHTTP(w, r)
+	}))
+	mux.Handle("GET /{$}", templ.Handler(templates.Layout("<slug>", cssHref, htmxHref, templates.Home("Ada"))))
+	mux.HandleFunc("GET /partials/greeting", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if _, err := w.Write([]byte("<span>Updated by Go.</span>")); err != nil {
+			logger.ErrorContext(r.Context(), "write partial failed", "error", err)
+		}
+	})
+
+	csrf := http.NewCrossOriginProtection()
+	return csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'")
+		mux.ServeHTTP(w, r)
+	}))
+}

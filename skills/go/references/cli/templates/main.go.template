@@ -1,0 +1,94 @@
+package main
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/urfave/cli/v3"
+
+	"<import_path>"
+)
+
+var version = "0.1.0"
+
+func newCommand(stdout, stderr io.Writer) *cli.Command {
+	return &cli.Command{
+		Name:                  "<slug>",
+		Usage:                 "<description>",
+		Version:               version,
+		Writer:                stdout,
+		ErrWriter:             stderr,
+		EnableShellCompletion: true,
+		ExitErrHandler:        func(_ context.Context, _ *cli.Command, _ error) {},
+		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
+			return cli.Exit(err, 2)
+		},
+		Commands: []*cli.Command{
+			{
+				Name:  "greet",
+				Usage: "Print a greeting",
+				Flags: []cli.Flag{
+					&cli.StringFlag{
+						Name:    "name",
+						Value:   "world",
+						Sources: cli.EnvVars("GREET_NAME"),
+						Usage:   "name to greet",
+					},
+					&cli.BoolFlag{
+						Name:  "json",
+						Usage: "output JSON",
+					},
+				},
+				Action: func(_ context.Context, c *cli.Command) error {
+					msg, err := <package>.Greet(c.String("name"))
+					if err != nil {
+						return err
+					}
+					w := c.Root().Writer
+					if c.Bool("json") {
+						payload := struct {
+							Message string `json:"message"`
+						}{Message: msg}
+						if err := json.MarshalWrite(w, payload); err != nil {
+							return err
+						}
+						_, err = fmt.Fprintln(w)
+						return err
+					}
+					_, err = fmt.Fprintln(w, msg)
+					return err
+				},
+			},
+		},
+	}
+}
+
+func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := newCommand(os.Stdout, os.Stderr).Run(ctx, os.Args); err != nil {
+		if errors.Is(err, syscall.EPIPE) {
+			return
+		}
+		if errors.Is(err, context.Canceled) {
+			os.Exit(130)
+		}
+		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
+			logger.ErrorContext(ctx, "command failed", "error", err)
+			os.Exit(exitErr.ExitCode())
+		}
+		logger.ErrorContext(ctx, "command failed", "error", err)
+		os.Exit(1)
+	}
+}

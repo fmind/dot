@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.go diff=go
+*.templ text eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.gz binary
+*.zip binary

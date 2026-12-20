@@ -30,6 +30,7 @@ mise run check && mise run test
 - **mise tools**: Run `mise run upgrade` (or `mise run lock:tool TOOL...`) in `fmind/dot`, and use exact stable pins per [tool-versions.md](../tool-versions.md) elsewhere.
 - **mise vulnerability audits**: On `mise 2026.12.3+`, check project tool CVEs with `mise audit --no-global` (`--format sarif` for code scanning), patch vulnerable pins via `mise upgrade --vulnerable --bump --pin --no-global --no-prune` (adding `--minimum-release-age 0d` only briefly for fresh CVEs), and re-lock with `mise lock`.
 - **Python**: Bump `pyproject.toml` and `uv.lock` per [playbook.md](playbook.md).
+- **Go**: Bump `go.mod` / `go.sum`, run `go fix -diff ./...`, and run `govulncheck` per [playbook.md](playbook.md).
 - **Infra, images, CI, and formatters**: Upgrade OpenTofu providers, OCI base and fixture digests, GitHub Actions SHAs, and dprint plugins.
 - Stop to diagnose on any failure, and restore prior pins if an upgrade cannot be qualified.
 

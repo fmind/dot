@@ -1,0 +1,62 @@
+package <package>
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+)
+
+type HealthOutput struct {
+	Body struct {
+		Status string `json:"status" doc:"Service health status"`
+	}
+}
+
+type GreetInput struct {
+	Name string `path:"name" minLength:"1" maxLength:"64" doc:"Name to greet"`
+}
+
+type GreetOutput struct {
+	Body struct {
+		Message string `json:"message" doc:"Greeting text"`
+	}
+}
+
+// NewHandler returns the root HTTP handler with OpenAPI 3.1 and RFC 9457 errors.
+func NewHandler(logger *slog.Logger, version string) http.Handler {
+	router := chi.NewMux()
+	router.Use(middleware.Recoverer)
+	router.Use(middleware.RequestID)
+	router.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			w.Header().Set("X-Frame-Options", "DENY")
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+			next.ServeHTTP(w, r)
+		})
+	})
+
+	api := humachi.New(router, huma.DefaultConfig("<slug>", version))
+	huma.Get(api, "/health", func(_ context.Context, _ *struct{}) (*HealthOutput, error) {
+		out := &HealthOutput{}
+		out.Body.Status = "ok"
+		return out, nil
+	})
+	huma.Get(api, "/v1/greetings/{name}", func(ctx context.Context, in *GreetInput) (*GreetOutput, error) {
+		msg, err := Greet(in.Name)
+		if err != nil {
+			logger.WarnContext(ctx, "greeting rejected", "error", err)
+			return nil, huma.Error400BadRequest("invalid name")
+		}
+		out := &GreetOutput{}
+		out.Body.Message = msg
+		return out, nil
+	})
+	return router
+}

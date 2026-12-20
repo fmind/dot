@@ -31,11 +31,66 @@ def test_ci_template_supports_reusable_non_editable_release_gating() -> None:
     assert ci["env"]["UV_NO_EDITABLE"] == "1"
     _assert_ci_gate_steps(ci["jobs"]["check"], ci["permissions"])
 
+    ci_go = yaml.safe_load((ROOT / "skills/github/references/ci-cd/templates/ci-go.yml").read_text(encoding="utf-8"))
+    go_triggers = ci_go.get("on", ci_go.get(True, {}))
+    assert "workflow_call" in go_triggers
+    assert ci_go["env"]["GOTOOLCHAIN"] == "local"
+    assert ci_go["env"]["MISE_LOCKED"] == "1"
+    _assert_ci_gate_steps(ci_go["jobs"]["check"], ci_go["permissions"])
+    go_setup = next(
+        step
+        for step in ci_go["jobs"]["check"]["steps"]
+        if step.get("uses", "").startswith("fmind/.github/actions/setup-mise@")
+    )
+    assert go_setup["uses"].endswith("@e257518ba4387ec943f20986b819f7798d10d2fc")
+    assert (go_setup.get("with") or {}).get("version", "2026.12.11") == "2026.12.11"
+    go_commands = [step["run"] for step in ci_go["jobs"]["check"]["steps"] if "run" in step]
+    assert "go mod download" in go_commands
+    assert any("mise run check:vuln" in cmd for cmd in go_commands)
+    assert all("@latest" not in cmd for cmd in go_commands)
+
+
+def test_go_security_and_goreleaser_templates_pin_and_attest() -> None:
+    sec_go = yaml.safe_load(
+        (ROOT / "skills/github/references/ci-cd/templates/security-go.yml").read_text(encoding="utf-8")
+    )
+    assert sec_go["env"]["GOTOOLCHAIN"] == "local"
+    sec_setup = next(
+        step
+        for step in sec_go["jobs"]["scan"]["steps"]
+        if step.get("uses", "").startswith("fmind/.github/actions/setup-mise@")
+    )
+    assert sec_setup["uses"].endswith("@e257518ba4387ec943f20986b819f7798d10d2fc")
+    assert sec_setup["with"].get("version", "2026.12.11") == "2026.12.11"
+    assert sec_setup["with"]["cache"] is False
+    sec_commands = [step["run"] for step in sec_go["jobs"]["scan"]["steps"] if "run" in step]
+    assert "mise run check:vuln" in sec_commands
+    assert all("@latest" not in cmd for cmd in sec_commands)
+
+    cd_go = yaml.safe_load(
+        (ROOT / "skills/github/references/ci-cd/templates/cd-goreleaser.yml").read_text(encoding="utf-8")
+    )
+    assert cd_go["env"]["GOTOOLCHAIN"] == "local"
+    release_job = cd_go["jobs"]["release"]
+    cd_setup = next(
+        step for step in release_job["steps"] if step.get("uses", "").startswith("fmind/.github/actions/setup-mise@")
+    )
+    assert cd_setup["uses"].endswith("@e257518ba4387ec943f20986b819f7798d10d2fc")
+    assert cd_setup["with"].get("version", "2026.12.11") == "2026.12.11"
+    assert cd_setup["with"]["cache"] is False
+    perms = release_job["permissions"]
+    assert perms["attestations"] == "write"
+    assert perms["artifact-metadata"] == "write"
+    assert perms["id-token"] == "write"
+    attest_step = next(step for step in release_job["steps"] if step.get("uses", "").startswith("actions/attest@"))
+    assert attest_step["with"]["subject-checksums"] == "dist/checksums.txt"
+
 
 @pytest.mark.parametrize(
     "relative",
     [
         "skills/github/references/ci-cd/templates/cd-pypi.yml",
+        "skills/github/references/ci-cd/templates/cd-goreleaser.yml",
         "skills/github/references/ci-cd/templates/cd-container.yml",
         "skills/github/references/ci-cd/templates/cd-pages.yml",
         "skills/gcloud/references/cloud-run/templates/deploy.yml",

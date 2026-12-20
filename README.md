@@ -23,7 +23,7 @@ Read, borrow, or fork to build your own workstation.
 - **Terminal:** Ghostty, Zellij, and Fish with Starship, Atuin, zoxide, fzf, yazi, and lazygit, tuned for keyboard speed and ultrawide layouts.
 - **Editor:** Neovim (LazyVim), unified across tools with [fmind/theme](https://github.com/fmind/theme).
 - **Agents:** Antigravity (`agy`, primary), Copilot (`copilot`), and Pi (`pi`) share one persona, [skill catalog](skills/), and read-only reviewer suite.
-- **Development:** Python 3.15 with uv, Ruff, and ty plus cloud/service CLIs. Projects pin their own stack tools.
+- **Development:** Python 3.15 (`uv`, Ruff, `ty`) and Go 1.27 (`golangci-lint`) plus cloud/service CLIs. Projects pin their own stack tools.
 - **Automation:** `dot` checks workstation health, manages multi-repo workspaces, handles provider logins and workspace trust, syncs host-shared configs, scans for privacy leaks, and enforces agent context budgets. `with-secret` scopes per-command keys.
 
 ## Prerequisites

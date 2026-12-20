@@ -18,9 +18,9 @@ Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-
 
 ### Specs, decisions, and operations
 
-- **Specs and decisions**: Use [spec-prd](references/spec-prd.md) for concise PRDs and [adr-rfc](references/adr-rfc.md) for durable ADRs and RFCs.
+- **Specs and decisions**: Use [spec-prd](references/spec-prd.md) for concise PRDs, [adr-rfc](references/adr-rfc.md) for durable ADRs and RFCs, and [api-design](../engineering/references/api-design.md) for HTTP/RPC wire contracts.
 - **Operations**: Use [runbook-postmortem](references/runbook-postmortem.md) for operational runbooks and postmortems.
-- **Executable behavior specs**: Keep living behavioral specs in each stack's black-box acceptance tests (`tests/claims/` in [python/testing](../python/references/testing/references/acceptance.md), or native suites like `tofu test`, Playwright, and dbt tests elsewhere).
+- **Executable behavior specs**: Keep living behavioral specs in each stack's black-box acceptance tests (`tests/claims/` in [python/testing](../python/references/testing/references/acceptance.md), `package <pkg>_test` in [go/testing](../go/references/testing/references/acceptance.md), or `tofu test`, Playwright, and dbt tests elsewhere).
 
 ## Task guides
 

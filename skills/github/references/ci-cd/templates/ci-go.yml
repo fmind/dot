@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+# Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # CD runs this gate on the tagged commit before publishing
+  workflow_dispatch:
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+env:
+  GOTOOLCHAIN: local
+  MISE_LOCKED: "1"
+jobs:
+  check:
+    name: Validate repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install toolchain
+        # Swap for jdx/mise-action on client repos.
+        uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+      - name: Download Go modules
+        run: go mod download
+      - name: Run canonical gate
+        run: mise run all
+      - name: Audit Go vulnerabilities on PR module changes
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          : "${BASE_SHA:?missing pull_request base sha}"
+          changed="$(git diff --name-only "$BASE_SHA...HEAD" -- go.mod go.sum)"
+          if [ -n "$changed" ]; then
+            mise run check:vuln
+          fi
+      - name: Verify no changes
+        run: git status --short && [ -z "$(git status --porcelain)" ]

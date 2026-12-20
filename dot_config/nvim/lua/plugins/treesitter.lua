@@ -18,7 +18,7 @@ return {
         opts.ensure_installed = vim.tbl_filter(function(language)
           return not retired[language]
         end, opts.ensure_installed)
-        vim.list_extend(opts.ensure_installed, { "kdl" })
+        vim.list_extend(opts.ensure_installed, { "kdl", "templ" })
       end
       return opts
     end,

@@ -1,0 +1,8 @@
+# Search and editor ignore rules (ripgrep/fd)
+.git/
+bin/
+dist/
+tmp/
+coverage.out
+*_templ.go
+static/vendor/

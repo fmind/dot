@@ -15,7 +15,7 @@ Thin Git hooks running fast staged checks on commit and delegating push verifica
 
 ### 2. Configure thin hooks from templates
 
-- Copy `lefthook.yml` from the [Python](../../python/references/foundation/templates/lefthook.yml), [OpenTofu](../../infra/references/opentofu/templates/lefthook.yml), or [docs](../../docs/references/site/templates/lefthook.yml) template.
+- Copy `lefthook.yml` from the [Python](../../python/references/foundation/templates/lefthook.yml), [Go](../../go/references/foundation/templates/lefthook.yml), [OpenTofu](../../infra/references/opentofu/templates/lefthook.yml), or [docs](../../docs/references/site/templates/lefthook.yml) template.
 - Keep `pre-commit` fast on staged files and run offline `check` plus `test` (or `build:docs`) on `pre-push` ([task conventions](../../mise/references/task-conventions.md#conventions)).
 
 ### 3. Activate and validate

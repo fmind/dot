@@ -1,0 +1,9 @@
+bin/
+dist/
+tmp/
+coverage.out
+.env
+.env.*
+!.env.example
+*.test
+*.prof

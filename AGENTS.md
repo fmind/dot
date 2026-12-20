@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`fmind/dot` manages chezmoi and mise dotfiles for AI-CLI and Python development on Linux and macOS.
+`fmind/dot` manages chezmoi and mise dotfiles for AI-CLI, Python, and Go development on Linux and macOS.
 
 It provides reproducible, user-space developer environments and shared agent workflows from one declarative source tree.
 

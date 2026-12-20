@@ -55,7 +55,7 @@ betterleaks stdin --redact < body.md
 
 - [arbitre](references/arbitre.md): Lint and audit GitHub Actions workflows and Dependabot with arbitre (formerly jactionlint).
 - [bootstrap](references/bootstrap.md): Create a new repository: location, visibility, stack composition, shared layer, checks, and first push.
-- [ci-cd](references/ci-cd/GUIDE.md): Wire Python CI, scheduled security scans, and OIDC PyPI/OCI/Pages CD.
+- [ci-cd](references/ci-cd/GUIDE.md): Wire Python and Go CI, scheduled security scans, and OIDC PyPI/OCI/Pages/GoReleaser CD.
 - [dependabot](references/dependabot.md): Configure Dependabot for monthly Actions bumps and security-only lockfile PRs.
 - [issues](references/issues/GUIDE.md): Plan, draft, deduplicate, update, link, and close GitHub issues.
 - [project-license](references/project-license/GUIDE.md): Choose, write, and declare a repository LICENSE (MIT, CC-BY-4.0, or proprietary) by namespace and content.

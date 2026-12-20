@@ -42,7 +42,7 @@ uv run --locked litestar --app <package>:create_default_app schema openapi
 ### Wire boundaries and streaming
 
 - **SSE and LLM streaming**: Return `ServerSentEvent` yielding `ServerSentEventMessage` (`litestar.response.sse`), propagate `asyncio.CancelledError` in `finally` to cancel upstream streams, and enforce hard token and time bounds.
-- **Wire boundaries and headers**: Handle `ValidationException` explicitly to keep field errors in RFC 9457 `application/problem+json` ([api-design](../api-design.md)), attach baseline security headers via `ASGIMiddleware` (not `after_request` closures), bound payloads via `request_max_body_size`, and enforce `RateLimitConfig` or gateway limits ([security-and-auth](../security-and-auth.md)).
+- **Wire boundaries and headers**: Handle `ValidationException` explicitly to keep field errors in RFC 9457 `application/problem+json` ([api-design](../../../engineering/references/api-design.md)), attach baseline security headers via `ASGIMiddleware` (not `after_request` closures), bound payloads via `request_max_body_size`, and enforce `RateLimitConfig` or gateway limits ([security-and-auth](../security-and-auth.md)).
 
 ### SSR, HTMX, and static assets
 

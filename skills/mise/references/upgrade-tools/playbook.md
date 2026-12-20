@@ -31,6 +31,17 @@ Raise `requires-python` or dependency floors manually only when new features are
 
 - **Probe new CPython minors before moving pins**: drop any `requires-python` upper cap, run `uv lock`, and test `uv run --isolated --locked --no-build --python <next-minor> pytest -q -m "not integration"` on a final release before updating `.python-version`, `mise.toml`, and CI ([python/foundation](../../../python/references/foundation/GUIDE.md)).
 
+## Go (`go.mod`, `go.sum`)
+
+```sh
+go get -u ./...
+go get -u tool
+go mod tidy
+go fix -diff ./...
+```
+
+Bump the `go` directive and `mise.toml` pin together when moving Go minors, then validate with `mise run all` and `mise run check:vuln` ([go/foundation](../../../go/references/foundation/GUIDE.md)).
+
 ## OpenTofu (`.terraform.lock.hcl`)
 
 ```sh

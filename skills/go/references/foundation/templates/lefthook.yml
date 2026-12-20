@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://json.schemastore.org/lefthook.json
+# Docs: https://lefthook.dev/configuration/
+
+output: [summary, failure, execution_out]
+pre-commit:
+  jobs:
+    - name: format docs and configs
+      glob: "*.{json,jsonc,md,toml,yaml,yml}"
+      run: dprint fmt --allow-no-files -- {staged_files}
+      stage_fixed: true
+    - name: format Go
+      glob: "*.go"
+      run: golangci-lint fmt -- {staged_files}
+      stage_fixed: true
+    - name: check leaks (staged)
+      run: bash -euo pipefail -c 'git diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --redact=100 --no-banner'
+pre-push:
+  jobs:
+    - name: run check
+      run: mise run check
+    - name: run test
+      run: mise run test
