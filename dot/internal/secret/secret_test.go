@@ -120,4 +120,49 @@ func TestValidateNameAndListCheckSetExec(t *testing.T) {
 	if !found {
 		t.Fatal("injected secret missing from child env")
 	}
+
+	// Sticky/setgid mode bits (0o1700 on dir, 0o1600 on file) are rejected fail-closed.
+	secDir := filepath.Dir(p)
+	if err := os.Chmod(secDir, os.ModeSticky|0o700); err != nil {
+		t.Fatal(err)
+	}
+	err = secret.List(true, secret.Deps{Stdout: &out, Stderr: &errBuf, Home: home, NoColor: true})
+	if err == nil {
+		t.Fatal("expected rejection of 01700 secrets dir")
+	}
+	if err := os.Chmod(secDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, os.ModeSticky|0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = secret.List(true, secret.Deps{Stdout: &out, Stderr: &errBuf, Home: home, NoColor: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) on 01600 file, got %v", err)
+	}
+	if err := os.Chmod(p, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Symlink ancestor on secrets path is rejected on read.
+	symHome := t.TempDir()
+	realCfg := filepath.Join(t.TempDir(), "dot")
+	if err := os.MkdirAll(filepath.Join(realCfg, "secrets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(symHome, ".config"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realCfg, filepath.Join(symHome, ".config/dot")); err != nil {
+		t.Fatal(err)
+	}
+	if err := secret.Check([]string{"MY_TEST_KEY"}, true, secret.Deps{Stdout: &out, Stderr: &errBuf, Home: symHome, NoColor: true}); err == nil {
+		t.Fatal("expected symlink ancestor rejection on Check")
+	}
+
+	// Empty HOME fails closed.
+	t.Setenv("HOME", "")
+	if err := secret.List(true, secret.Deps{Stdout: &out, Stderr: &errBuf, Home: "", NoColor: true}); errs.CodeOf(err) != errs.CodeConfig {
+		t.Fatalf("expected CodeConfig on empty HOME, got %v", err)
+	}
 }

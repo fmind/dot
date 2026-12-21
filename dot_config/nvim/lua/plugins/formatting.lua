@@ -4,26 +4,7 @@
 -- probe); elsewhere Conform falls back to the language server.
 local dprint_filetypes = { "json", "jsonc", "markdown", "markdown.mdx", "toml", "yaml" }
 
-local function has_go_tool(filename, tool)
-  local root = vim.fs.root(filename, "go.mod")
-  if not root then
-    return nil
-  end
-  local result = vim.system({ "go", "mod", "edit", "-json" }, { cwd = root, text = true }):wait()
-  if result.code ~= 0 then
-    return nil
-  end
-  local ok, mod = pcall(vim.json.decode, result.stdout)
-  if not ok or type(mod.Tool) ~= "table" then
-    return nil
-  end
-  for _, declared in ipairs(mod.Tool) do
-    if declared.Path and declared.Path:match("([^/]+)$") == tool then
-      return root
-    end
-  end
-  return nil
-end
+local go = require("config.go")
 
 return {
   {
@@ -65,13 +46,13 @@ return {
       opts.formatters_by_ft.go = { "golangci-lint", lsp_format = "fallback" }
       opts.formatters.templ = {
         command = function(_, ctx)
-          return has_go_tool(ctx.filename, "templ") and "go" or "templ"
+          return go.has_go_tool(ctx.filename, "templ") and "go" or "templ"
         end,
         prepend_args = function(_, ctx)
-          return has_go_tool(ctx.filename, "templ") and { "tool", "templ" } or {}
+          return go.has_go_tool(ctx.filename, "templ") and { "tool", "templ" } or {}
         end,
         cwd = function(_, ctx)
-          return has_go_tool(ctx.filename, "templ")
+          return go.has_go_tool(ctx.filename, "templ")
         end,
       }
       opts.formatters_by_ft.templ = { "templ" }

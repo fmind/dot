@@ -25,6 +25,9 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
 
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
+    sleep_bin = shutil.which("sleep")
+    assert sleep_bin is not None
+    shutil.copy2(Path(sleep_bin).resolve(), fake_bin / "sleep")
     restarts = tmp_path / "restarts.log"
     systemctl = fake_bin / "systemctl"
     systemctl.write_text(
@@ -38,7 +41,7 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
     )
     systemctl.chmod(0o755)
 
-    def run_helper(main_pid: int, *, server_status: str = "") -> subprocess.CompletedProcess[str]:
+    def run_helper(main_pid: int, *, server_status: str = "", status_exit: int = 0) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["/bin/sh", str(HELPERS / "executable_antigravity-cli-daemon-update")],
             env={
@@ -47,6 +50,7 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
                 "FAKE_MAIN_PID": str(main_pid),
                 "RESTART_LOG": str(restarts),
                 "FAKE_SERVER_STATUS": server_status,
+                "FAKE_STATUS_EXIT": str(status_exit),
             },
             capture_output=True,
             text=True,
@@ -69,13 +73,19 @@ def test_antigravity_daemon_update_helper(tmp_path: Path) -> None:
             "#!/bin/sh\n"
             'if [ "$1" = "server" ] && [ "$2" = "status" ]; then\n'
             '  printf "%s\\n" "${FAKE_SERVER_STATUS}"\n'
-            "  exit 0\n"
+            '  exit "${FAKE_STATUS_EXIT:-0}"\n'
             "fi\n"
             "exit 1\n",
             encoding="utf-8",
         )
         agy.chmod(0o755)
         assert run_helper(proc.pid, server_status="Status: running\nActive turns: 2\n").returncode == 0
+        assert not restarts.exists()
+
+        # Non-zero or unrecognized status fails closed (defers restart).
+        assert run_helper(proc.pid, server_status="Active turns: 0\n", status_exit=1).returncode == 0
+        assert not restarts.exists()
+        assert run_helper(proc.pid, server_status="Status: unknown\n").returncode == 0
         assert not restarts.exists()
 
         # Restart once active turns drain to zero.

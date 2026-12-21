@@ -15,14 +15,14 @@ Standards for reusable Python packages (`src/<package>/`) consumed by other proj
 - **Follow SemVer**: additive parameters with defaults, new fields, and bug fixes stay minor/patch. Removing symbols, tightening input validation, or changing defaults/return types requires a major version.
 - **Signal deprecations statically and at runtime**: decorate retiring APIs with stdlib `@warnings.deprecated("Use new_fn(); removed in 2.0")` (PEP 702, understood by `ty` and Ruff).
   - Emit `warnings.warn(..., DeprecationWarning, stacklevel=2)` for deprecated keyword arguments and never break callers silently across a minor release.
-- **Clean changelog**: keep a curated Keep a Changelog `CHANGELOG.md` (per [release](../../../../git-delivery/references/release/GUIDE.md)) with explicit `Breaking Changes` notes.
+- **Release notes on GitHub**: publish user-facing release notes and explicit `Breaking Changes` on GitHub Releases (per [release](../../../../git-delivery/references/release/GUIDE.md)) instead of duplicating a `CHANGELOG.md`.
 
 ## Compatibility & Release Verification
 
 1. **Test minimum Python**: qualify the declared lower `requires-python` floor (`uv run --isolated --locked --python 3.14 pytest -q`).
 1. **Test lowest dependency floors**: catch undeclared minimum versions in CI and before releases:
    ```bash
-   UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --resolution lowest-direct --no-dev --with pytest pytest -q  # add --preview-features malware-check if [tool.uv] omits it
+   UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --resolution lowest-direct --no-dev --with pytest pytest -c /dev/null --ignore=tests/claims -q  # add --preview-features malware-check if [tool.uv] omits it
    ```
 1. **Verify wheel contents & non-editable runs**: build with `uv build --clear --no-sources`, inspect the wheel listing (`python3 -m zipfile -l dist/*.whl` to confirm `py.typed` is included and tests/caches are absent), and test against the built wheel in CI with `UV_NO_EDITABLE: "1"` per [PyPI publishing](../../foundation/references/pypi.md).
 1. **Publish & retire cleanly**: release via OIDC Trusted Publishing with PEP 740 attestations. Yank broken versions with a reason (PEP 792) instead of deleting files.

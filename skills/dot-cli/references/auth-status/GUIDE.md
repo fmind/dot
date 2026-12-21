@@ -21,7 +21,7 @@ dot doctor --deep --json | jq -c '.checks[] | select(.group == "auth") | {name, 
 
 ### 2. Check granted scopes against policy
 
-- Compare live grants against [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) (`GitHubScopes`, `WorkspaceScopeSuffixes`, `GCPADCScopeSuffixes`) and `~/.config/dot.yaml` (`auth.workspace.extra_scopes`).
+- Compare live grants against [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) (`GitHubScopes`, `WorkspaceScopes`, `GCPADCScopes`) and `~/.config/dot.yaml` (`auth.workspace.extra_scopes`).
 - Report missing or excess grants with exact remediation commands (`dot login github`, `gh auth refresh -h github.com --remove-scopes <scopes>`, or `dot login workspace --force`).
 
 ```bash

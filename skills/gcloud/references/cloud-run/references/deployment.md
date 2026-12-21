@@ -28,7 +28,7 @@
 
    ```bash
    trivy --config trivy.yaml image --scanners vuln,secret --skip-dirs '' --platform linux/amd64 "$IMAGE"
-   trivy --config trivy.yaml image --skip-dirs '' --platform linux/amd64 --format cyclonedx --output tmp/sbom.cdx.json "$IMAGE"
+   trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform linux/amd64 --format cyclonedx --output tmp/sbom.cdx.json "$IMAGE"
    ```
 
 1. **Deploy privately**: pin [secret versions](https://docs.cloud.google.com/run/docs/configuring/services/secrets) (never `latest`). Cloud Run injects `PORT`:
@@ -40,7 +40,7 @@
      --invoker-iam-check --no-allow-unauthenticated
    ```
 
-   Verify both privacy postconditions: run `python3 -I .github/scripts/verify-private.py "$RUNNER_TEMP" "$CLOUDRUN_SERVICE"` ([verify-private.py](../templates/verify-private.py)) to reject `invoker-iam-disabled: true` and `allUsers`/`allAuthenticatedUsers` in service and project IAM, then run `python3 -I .github/scripts/probe-candidate.py --check-unauth "$CANDIDATE_URL"` ([probe-candidate.py](../templates/probe-candidate.py)) to confirm unauthenticated `/health` and `/ready` return `401`/`403` while authenticated probes return `200`.
+   Verify both privacy postconditions: run `python3 -I .github/scripts/verify-private.py "$RUNNER_TEMP" "$CLOUDRUN_SERVICE"` ([verify-private.py](../templates/verify-private.py)) to reject `invoker-iam-disabled: true` and `allUsers`/`allAuthenticatedUsers` in service and project IAM, then pass the canonical service URL as `--audience` (and `--token-stdin` from WIF or `--impersonate-service-account`) to `python3 -I .github/scripts/probe-candidate.py --check-unauth --audience "$SERVICE_URL" --token-stdin "$CANDIDATE_URL"` ([probe-candidate.py](../templates/probe-candidate.py)) to confirm unauthenticated `/health` and `/ready` return `401`/`403` while authenticated probes return `200`.
 
 1. **Seed a runtime secret when authorized**: validate `API_KEY` in memory before piping to `gcloud`. Pin the new version on next deploy.
 

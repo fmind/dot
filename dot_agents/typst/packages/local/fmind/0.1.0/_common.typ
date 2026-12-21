@@ -1,7 +1,7 @@
 // Shared draft-mode, word-counting, and palette helpers for @local/fmind:0.1.0 (internal).
-#import "fmind.typ": colors, palette-state, sans-font
+#import "fmind.typ": palette-state, resolve-palette, sans-font
 
-#let active-palette() = palette-state.get()
+#let active-palette() = resolve-palette(palette-state.get())
 
 #let resolve-draft(draft) = {
   if draft != auto {
@@ -62,6 +62,12 @@
   if f == smartquote { return "'" }
   if it == [ ] or f == parbreak or f == linebreak or f == h or f == v { return " " }
   if f == terms.item { return " " + plain-text(it.term) + " " + plain-text(it.description) + " " }
+  if f == figure {
+    return " " + plain-text(it.body) + " " + plain-text(it.at("caption", default: none)) + " "
+  }
+  if f == quote {
+    return " " + plain-text(it.body) + " " + plain-text(it.at("attribution", default: none)) + " "
+  }
   if f in (list.item, enum.item) { return " " + plain-text(it.body) + " " }
   if it.has("text") { return str(it.text) }
   if it.has("child") { return plain-text(it.child) }
@@ -95,7 +101,7 @@
   weight: "semibold",
   inset: (x: 12pt, y: 4pt),
 ) = context {
-  let st = role-style(palette-state.get(), role)
+  let st = role-style(active-palette(), role)
   box(
     fill: if bg == auto { if soft { st.soft-bg } else { st.bg } } else { bg },
     radius: 999pt,

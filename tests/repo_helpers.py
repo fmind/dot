@@ -17,7 +17,7 @@ from types import ModuleType
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-_REAL_HOME = os.environ.get("HOME")
+_REAL_ENV = {k: v for k, v in os.environ.items() if k == "HOME" or k.startswith(("XDG_", "MISE_"))}
 
 
 def _workflow_paths() -> list[Path]:
@@ -106,10 +106,16 @@ def native_binary(name: str) -> Path | None:
         return None
     if (resolved := Path(executable).resolve()).name != "mise":
         return Path(executable)
-    env = os.environ | ({"HOME": _REAL_HOME} if _REAL_HOME else {})
+    env = os.environ | _REAL_ENV
     try:
         out = subprocess.run(
-            [str(resolved), "which", name], env=env, capture_output=True, text=True, timeout=30, check=True
+            [str(resolved), "which", name],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
         ).stdout
     except subprocess.CalledProcessError, subprocess.TimeoutExpired:
         return None
@@ -179,7 +185,6 @@ ISOLATED_ENV_VARS = frozenset(
         "ZELLIJ",
         "ZELLIJ_PANE_ID",
         "ZELLIJ_SESSION_NAME",
-        "_DOT_COMPLETE",
     }
 )
 
@@ -206,12 +211,6 @@ def isolated_home(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
         monkeypatch.setenv("HOME", str(request.getfixturevalue("tmp_path")))
 
 
-@pytest.fixture(autouse=True)
-def isolated_dot_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Clear DOT_CONFIG_PATH so tests do not inherit caller config."""
-    monkeypatch.delenv("DOT_CONFIG_PATH", raising=False)
-
-
 @pytest.fixture(scope="session", autouse=True)
 def native_chezmoi() -> Iterator[None]:
     """Resolve a mise shim before synthetic homes alter PATH/HOME lookups."""
@@ -231,16 +230,16 @@ def dot_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
     if go is None:
         pytest.fail("`go` toolchain not found; run mise install")
     out = tmp_path_factory.mktemp("dot-bin") / "dot"
-    env = dict(os.environ)
-    if _REAL_HOME:
-        env["HOME"] = _REAL_HOME
+    env = dict(os.environ) | _REAL_ENV
     env["GOTOOLCHAIN"] = "local"
-    subprocess.run(
+    res = subprocess.run(
         [str(go), "-C", str(ROOT / "dot"), "build", "-o", str(out), "./cmd/dot"],
         env=env,
-        check=True,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
+    assert res.returncode == 0, f"go build dot failed:\n{res.stdout}{res.stderr}"
     return out

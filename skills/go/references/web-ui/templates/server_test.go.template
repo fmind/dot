@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -28,10 +29,21 @@ func TestUIHandlerRoutes(t *testing.T) {
 		t.Fatalf("GET /partials/greeting = %d %s", partial.Code, partial.Body.String())
 	}
 
+	versionedHref := regexp.MustCompile(`/static/app\.css\?v=[0-9a-f]+`).FindString(page.Body.String())
+	if versionedHref == "" {
+		t.Fatalf("GET / missing versioned CSS href in %s", page.Body.String())
+	}
+
 	css := httptest.NewRecorder()
-	h.ServeHTTP(css, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/static/app.css?v=test", nil))
+	h.ServeHTTP(css, httptest.NewRequestWithContext(t.Context(), http.MethodGet, versionedHref, nil))
 	if css.Code != http.StatusOK || !strings.Contains(css.Header().Get("Cache-Control"), "immutable") {
-		t.Fatalf("GET /static/app.css?v=test = %d cache=%q", css.Code, css.Header().Get("Cache-Control"))
+		t.Fatalf("GET %s = %d cache=%q", versionedHref, css.Code, css.Header().Get("Cache-Control"))
+	}
+
+	staleCSS := httptest.NewRecorder()
+	h.ServeHTTP(staleCSS, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/static/app.css?v=stale", nil))
+	if staleCSS.Code != http.StatusOK || strings.Contains(staleCSS.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("GET /static/app.css?v=stale = %d cache=%q", staleCSS.Code, staleCSS.Header().Get("Cache-Control"))
 	}
 
 	unversionedCSS := httptest.NewRecorder()

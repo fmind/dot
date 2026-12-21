@@ -22,7 +22,6 @@
 !**/*.example.tfvars
 !**/*.example.tfvars.json
 **/.coverage*
-.python-version
 /build
 /dist
 /docs

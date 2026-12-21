@@ -34,6 +34,7 @@ jobs:
         # Swap for jdx/mise-action on client repos.
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
         with:
+          version: "2026.12.12"
           tools: arbitre betterleaks go shellcheck
           cache: false
       - name: Scan complete Git history

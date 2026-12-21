@@ -19,7 +19,7 @@ Preserve existing conventions and route specialists to their dedicated guides.
 ```bash
 # reusable library min-Python and lowest-direct checks:
 uv run --isolated --locked --python <min> pytest
-UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --preview-features malware-check --resolution lowest-direct --no-dev --with pytest pytest -q
+UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --preview-features malware-check --resolution lowest-direct --no-dev --with pytest pytest -c /dev/null --ignore=tests/claims -q
 ```
 
 ### Stack, docs, and migrations

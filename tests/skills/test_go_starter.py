@@ -81,7 +81,6 @@ def _run(root: Path, *command: str, expected_code: int = 0, extra_env: dict[str,
 def _materialize_shared(project: Path, replacements: dict[str, str]) -> None:
     _run(project, "git", "init", "-q", "-b", "main")
     _write(project, "README.md", "# Starter Go\n")
-    _write(project, "CHANGELOG.md", "# Changelog\n\nAll notable changes to this project are documented in this file.\n")
     _write(project, "LICENSE", _render("skills/github/references/project-license/templates/MIT", replacements))
     _write(project, ".gitattributes", _render("skills/go/references/foundation/templates/gitattributes", replacements))
     _write(project, ".gitignore", _render("skills/go/references/foundation/templates/gitignore", replacements))

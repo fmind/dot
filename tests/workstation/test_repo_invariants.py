@@ -10,6 +10,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import yaml
+
 from repo_helpers import ROOT, native_binary
 
 
@@ -95,3 +97,20 @@ def test_repository_skills_sync_directly_without_chezmoi_link_templates(tmp_path
         if r["spec"].startswith("skills/") and r["spec"] != "skills/.gemini"
     }
     assert skill_specs == packages
+
+
+def test_cd_workflow_and_privacy_root_invariants() -> None:
+    cd = yaml.safe_load((ROOT / ".github/workflows/cd.yml").read_text(encoding="utf-8"))
+    release_steps = cd["jobs"]["release"]["steps"]
+    setup = next(s for s in release_steps if s.get("uses", "").startswith("fmind/.github/actions/setup-mise@"))
+    assert setup["with"]["tools"] == "go goreleaser"
+    assert setup["with"]["version"] == "2026.12.12"
+    verify = next(s for s in release_steps if "dot/VERSION" in s.get("name", ""))
+    assert "dot/VERSION" in verify["run"]
+
+    mise_cfg = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))
+    assert "go -C dot run ./cmd/dot privacy -q .." in mise_cfg["tasks"]["check:security"]["run"]
+    lefthook = yaml.safe_load((ROOT / "lefthook.yml").read_text(encoding="utf-8"))
+    safety = next(j for j in lefthook["pre-commit"]["jobs"] if j.get("name") == "safety checks")
+    priv_job = next(j for j in safety["group"]["jobs"] if j.get("name") == "check privacy")
+    assert "privacy --staged -q .." in priv_job["run"]

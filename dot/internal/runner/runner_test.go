@@ -120,3 +120,31 @@ func TestOSRunnerTimeoutAndParallelOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestOSRunnerExactEnvAndCheckStderr(t *testing.T) {
+	r := runner.NewOSRunner()
+
+	// ExactEnv strips inherited host variables.
+	t.Setenv("DOT_HOST_LEAK_SENTINEL", "must-not-leak")
+	exact, err := r.Run(t.Context(), []string{"sh", "-c", `printf '%s|%s' "${DOT_HOST_LEAK_SENTINEL-unset}" "${ONLY_THIS-unset}"`}, runner.RunOptions{
+		ExactEnv: true,
+		Env:      map[string]string{"PATH": "/usr/bin:/bin", "ONLY_THIS": "present"},
+		Timeout:  2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("ExactEnv run failed: %v", err)
+	}
+	if exact.Stdout != "unset|present" {
+		t.Fatalf("ExactEnv stdout = %q, want unset|present", exact.Stdout)
+	}
+
+	// Check: true attaches redacted stderr diagnostics.
+	tok := "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+	_, checkErr := r.Run(t.Context(), []string{"sh", "-c", `echo "boom ` + tok + `" >&2; exit 3`}, runner.RunOptions{
+		Check:   true,
+		Timeout: 2 * time.Second,
+	})
+	if checkErr == nil || !strings.Contains(checkErr.Error(), "<redacted>") || strings.Contains(checkErr.Error(), "ghp_") {
+		t.Fatalf("Check error did not redact stderr: %v", checkErr)
+	}
+}

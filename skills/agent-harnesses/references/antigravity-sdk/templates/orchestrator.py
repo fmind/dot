@@ -38,8 +38,8 @@ async def trace_turn(_prompt: types.Content) -> types.HookResult:
     return types.HookResult(allow=True)
 
 
-# read_only() includes SCHEDULE, which can leave timers or cron jobs behind.
-READ_TOOLS = [tool for tool in types.BuiltinTools.read_only() if tool != types.BuiltinTools.SCHEDULE]
+# Explicit read-only allowlist avoids broad BuiltinTools.read_only() additions (e.g., SCHEDULE or network reads).
+READ_TOOLS = [types.BuiltinTools.VIEW_FILE, types.BuiltinTools.FINISH]
 
 READER = types.SubagentConfig(
     name="reader",
@@ -120,6 +120,7 @@ def build(workspace: str) -> tuple[LocalAgentConfig, collections.deque[tuple[str
             policy.allow(record_finding.__name__),  # scoped to critic's tools
             *[policy.allow(tool.value) for tool in READ_TOOLS],
             *policy.workspace_only([root]),
+            policy.deny(types.BuiltinTools.READ_URL_CONTENT.value),
             policy.deny(types.BuiltinTools.RUN_COMMAND.value),
         ],
         hooks=[trace_turn],
@@ -136,9 +137,10 @@ async def main(workspace: str) -> None:
             "Delegate to reader for each top-level package, then have critic refute"
             " every claim. Report only surviving findings."
         )
+        raw_output = await response.structured_output()
         if response.stop_reason != types.StopReason.UNSPECIFIED:
             raise RuntimeError(f"audit stopped before completion: {response.stop_reason.value}")
-        result = Audit.model_validate(await response.structured_output())
+        result = Audit.model_validate(raw_output)
         if response.usage_metadata:
             sys.stderr.write(f"tokens: {response.usage_metadata.total_token_count}\n")
     if recorded:

@@ -182,27 +182,27 @@ url = "https://conda.anaconda.org/conda-forge/osx-arm64/eza-0.23.5-hc2d82ec_1.co
 conda_deps = []
 
 [[tools.copilot]]
-version = "1.0.128"
+version = "1.0.129"
 backend = "aqua:github/copilot-cli"
 specifiers = ["latest"]
 
 [tools.copilot."platforms.linux-arm64"]
-checksum = "sha256:0577f2192cd971085c6dbedd503c8b31430168c939baaf55437489dcf3680789"
+checksum = "sha256:cf54443fc1a324fa72eb1a5a94f22f622252b54bf43af7c9d8e892f155ea6701"
 checksum_source = "mise-versions"
-url = "https://github.com/github/copilot-cli/releases/download/v1.0.128/copilot-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/890520810"
+url = "https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/901933677"
 
 [tools.copilot."platforms.linux-x64"]
-checksum = "sha256:9447e637f62009e9147de6708f147a90104d61bbc1fc8a1ace9de5bea32922db"
+checksum = "sha256:b505a3226876543e5f24a20fe00916b80ece8d349a78e7ab6d37dcb368bddf87"
 checksum_source = "mise-versions"
-url = "https://github.com/github/copilot-cli/releases/download/v1.0.128/copilot-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/890521596"
+url = "https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/901934215"
 
 [tools.copilot."platforms.macos-arm64"]
-checksum = "sha256:0f3b25a8bb122d748a3ed09338be6aac849530ab58484966e80c72e33c7504e6"
+checksum = "sha256:27bfe735803d9b3aabfe1d56a56467e25b651314219c57f7c4657742d6cf1397"
 checksum_source = "mise-versions"
-url = "https://github.com/github/copilot-cli/releases/download/v1.0.128/copilot-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/890520824"
+url = "https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/901933682"
 
 [[tools.databricks-cli]]
 version = "1.32.0"
@@ -228,27 +228,27 @@ url = "https://github.com/databricks/cli/releases/download/v1.32.0/databricks_cl
 url_api = "https://api.github.com/repos/databricks/cli/releases/assets/895620455"
 
 [[tools.delta]]
-version = "0.24.0"
+version = "0.25.0"
 backend = "aqua:dandavison/delta"
 specifiers = ["latest"]
 
 [tools.delta."platforms.linux-arm64"]
-checksum = "sha256:99ee3d12dc6fb5d3c13b6ffbef4f7f877dc98d3479e702afb82c5bf75c9ff736"
+checksum = "sha256:116f1fc17f8eb68a41c2fb80222b6a5ff6c864403b224b7da71eb98264df6db8"
 checksum_source = "mise-versions"
-url = "https://github.com/dandavison/delta/releases/download/0.24.0/delta-0.24.0-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/dandavison/delta/releases/assets/893067465"
+url = "https://github.com/dandavison/delta/releases/download/0.25.0/delta-0.25.0-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/dandavison/delta/releases/assets/901664545"
 
 [tools.delta."platforms.linux-x64"]
-checksum = "sha256:2d0e5f71999ac1caf4ba8f4261426eebeba589bb9231d16b5c1fb5aefca4e861"
+checksum = "sha256:a2d476b8091d655b8d4b5097935a01849938d16864548ac2cfd4191ebe240752"
 checksum_source = "mise-versions"
-url = "https://github.com/dandavison/delta/releases/download/0.24.0/delta-0.24.0-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/dandavison/delta/releases/assets/893066935"
+url = "https://github.com/dandavison/delta/releases/download/0.25.0/delta-0.25.0-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/dandavison/delta/releases/assets/901655507"
 
 [tools.delta."platforms.macos-arm64"]
-checksum = "sha256:c4ac5063c095bcd7981a217464db6a4204ebbf64a3363fb8f2d7b295e4e659ad"
+checksum = "sha256:a18a04a2f09b20851e56b51c7ef85aafe47a241fdd223b9e1936f3ba3f17d35d"
 checksum_source = "mise-versions"
-url = "https://github.com/dandavison/delta/releases/download/0.24.0/delta-0.24.0-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/dandavison/delta/releases/assets/893064616"
+url = "https://github.com/dandavison/delta/releases/download/0.25.0/delta-0.25.0-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/dandavison/delta/releases/assets/901662897"
 
 [[tools.docker-cli]]
 version = "29.10.2"
@@ -721,10 +721,10 @@ url = "https://github.com/earendil-works/pi/releases/download/v1.10.0/pi-darwin-
 url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/867551054"
 
 [[tools."pypi:brain-framework"]]
-version = "39.0.0"
+version = "40.0.0"
 backend = "pypi:brain-framework"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-brain-framework/39.0.0~1400da60", digest = "sha256:27308b8c7a7fa2d9c85209155507f53c71b7a58c55d90a8ae055669c81dbe1d0" }
+uv = { path = "locks/pypi-brain-framework/40.0.0~1400da60", digest = "sha256:a065632da241af7e8789ca07aa977931dbddaf906ee22615a6dc019213f02746" }
 
 [tools."pypi:brain-framework".options]
 python = "3.15"
@@ -961,25 +961,25 @@ url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.4/typstyl
 url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/839681445"
 
 [[tools.usage]]
-version = "7.6.0"
+version = "7.6.1"
 backend = "packslip:github.com/jdx/usage"
 specifiers = ["latest"]
 
 [tools.usage."platforms.linux-arm64"]
-checksum = "sha256:bcbea19bc49173ad76256a19bb0daecf359f50da3af4744595441a753e9c8880"
-url = "https://github.com/jdx/usage/releases/download/v7.6.0/usage-aarch64-unknown-linux-gnu.tar.gz"
+checksum = "sha256:e06bc65fb2df18fe2cca37e3d5d572eb4fc233e3f32dbcb9f58e1cdcc9193f03"
+url = "https://github.com/jdx/usage/releases/download/v7.6.1/usage-aarch64-unknown-linux-gnu.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/usage/.github/workflows/publish-cli.yml"
 repository_ids = { repository = "677629099" }
 
 [tools.usage."platforms.linux-x64"]
-checksum = "sha256:52a3ccd6dc782c8a96dc16ee6984ff687f652f4f5467d5486dd4a2897a4f566b"
-url = "https://github.com/jdx/usage/releases/download/v7.6.0/usage-x86_64-unknown-linux-gnu.tar.gz"
+checksum = "sha256:a2d104b85ae5cfd95b544b301ed37f6e6222fa33327447c333c23af7e3a52f5d"
+url = "https://github.com/jdx/usage/releases/download/v7.6.1/usage-x86_64-unknown-linux-gnu.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/usage/.github/workflows/publish-cli.yml"
 repository_ids = { repository = "677629099" }
 
 [tools.usage."platforms.macos-arm64"]
-checksum = "sha256:d6175430b426aa5c238dc330b97d3fcab6e5ea666d45387482b1fd8d297bb958"
-url = "https://github.com/jdx/usage/releases/download/v7.6.0/usage-universal-apple-darwin.tar.gz"
+checksum = "sha256:40e56f0eaccb34d369d45dd576e0c3eccfd1a1f9aae0272403610c530df879a2"
+url = "https://github.com/jdx/usage/releases/download/v7.6.1/usage-universal-apple-darwin.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/usage/.github/workflows/publish-cli.yml"
 repository_ids = { repository = "677629099" }
 

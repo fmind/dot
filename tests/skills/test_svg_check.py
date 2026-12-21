@@ -345,3 +345,24 @@ def test_non_utf8_svg_fails_before_rendering(
     monkeypatch.setattr(svg, "render", lambda *_args: pytest.fail("non-UTF-8 SVG must not launch a browser"))
     assert svg.main([str(bad), "--render", str(tmp_path / "shots")]) == 1
     assert "not valid UTF-8" in capsys.readouterr().out
+
+
+def test_chrome_resolves_bare_name_and_rejects_executable_directory(
+    svg: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "custom-chrome"
+    fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.setenv("CHROME", "custom-chrome")
+    assert svg.chrome() == str(fake)
+
+    dir_bin = tmp_path / "dir-as-chrome"
+    dir_bin.mkdir(mode=0o755)
+    monkeypatch.setenv("CHROME", str(dir_bin))
+    monkeypatch.setattr(svg, "CHROMES", ())
+    monkeypatch.setattr(svg, "MAC_CHROME", "")
+    with pytest.raises(RuntimeError, match="no Chrome or Chromium found"):
+        svg.chrome()

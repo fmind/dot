@@ -4,11 +4,12 @@
 # Existing Python repos keep skills/python/references/foundation/templates/mise.toml and copy only build:docs and serve:docs.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
-min_version = "2026.12.11"
+min_version = "2026.12.12"
 
 [settings]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+locked_require_checksum = true
 # 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
 task.quiet = true

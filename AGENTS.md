@@ -15,7 +15,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 ### Tools and locks
 
 - **Stay in user space**: Never use `sudo`, and install tools with `mise` instead.
-- **Run checks in parallel**: Fan out independent probes with `run_parallel`.
+- **Run checks in parallel**: Fan out independent probes with `runner.RunParallel`.
 - **Keep global tools minimal**: Put cross-project CLIs, harnesses, and core tools in `dot_config/mise/config.toml` without replacing project pins.
 - **Document tool exceptions**: Comment project tools kept global and non-obvious picks.
 - **Regenerate locks only**: Never hand-edit or format `mise.lock`, `dot_config/mise/mise.lock`, `dot_config/mise/exact_locks/`, `dot/go.sum`, or `tests/uv.lock` ([mise](skills/mise/SKILL.md)).

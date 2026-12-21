@@ -28,7 +28,15 @@ func TestGitHubOwnerValidation(t *testing.T) {
 		{"https://github.com:8443/fmind/dot.git", "", false},
 		{"https://evil.com/fmind/dot.git", "", false},
 		{"https://" + "user:pass" + "@github.com/fmind/dot.git", "", false},
+		{"https://a@b@github.com/fmind/dot.git", "", false},
+		{"https://github.com/%66mind/dot.git", "", false},
+		{"https://github.com/fmind/dot.git%00", "", false},
+		{"https://github.com.evil.com/fmind/dot.git", "", false},
+		{"https://sub.github.com/fmind/dot.git", "", false},
+		{"ssh://git@github.com:2222/fmind/dot.git", "", false},
 		{"git@github.com:fmind/dot.git?x=1", "", false},
+		{"git@github.com:fmind/dot.git#frag", "", false},
+		{"git@" + "evil.com:fmind/dot.git", "", false},
 	}
 	for _, tc := range cases {
 		got, ok := trust.GitHubOwner(tc.origin)
@@ -94,5 +102,17 @@ func TestTrustDryRunCheckAndApplyJSON(t *testing.T) {
 	}
 	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true}); err != nil {
 		t.Fatalf("expected check pass after trust apply, got %v", err)
+	}
+
+	// Empty `all` mode serializes folders as [] (never null), and trusting $HOME itself is refused.
+	out.Reset()
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}, DryRun: true, AsJSON: true}); err != nil {
+		t.Fatalf("dry-run all failed: %v", err)
+	}
+	if !strings.Contains(out.String(), `"folders":[]`) && !strings.Contains(out.String(), `"folders": []`) {
+		t.Fatalf("expected empty folders JSON array, got: %s", out.String())
+	}
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{home}}); errs.CodeOf(err) != errs.CodeRuntime || !strings.Contains(err.Error(), "home directory") {
+		t.Fatalf("expected runtime refusal trusting $HOME, got %v", err)
 	}
 }

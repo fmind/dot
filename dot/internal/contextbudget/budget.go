@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/fmind/dot/dot/internal/config"
@@ -420,7 +421,7 @@ func printReport(w io.Writer, rep Report, details, noColor bool) error {
 				[]string{sc, "subagents", report.DisplayPath(rp.Subagents)},
 			)
 		}
-		return report.WriteTable(w, []string{"SCOPE", "KIND", "PATH"}, sources, report.TableOptions{
+		if err := report.WriteTable(w, []string{"SCOPE", "KIND", "PATH"}, sources, report.TableOptions{
 			NoColor: noColor,
 			CellStyle: func(_, c int, _ string) string {
 				if c == 0 {
@@ -431,9 +432,65 @@ func printReport(w io.Writer, rep Report, details, noColor bool) error {
 				}
 				return ""
 			},
-		})
+		}); err != nil {
+			return err
+		}
+		return writeTopOffenders(w, rep, 0, noColor)
 	}
 	return nil
+}
+
+func topDiscoveryEntries(rep Report, scope, kind string, limit int) []Entry {
+	var items []Entry
+	for _, e := range rep.Entries {
+		if (scope == "" || e.Scope == scope) && (kind == "" || e.Kind == kind) && e.DiscoveryCharacters > 0 {
+			items = append(items, e)
+		}
+	}
+	slices.SortFunc(items, func(a, b Entry) int {
+		if a.DiscoveryCharacters != b.DiscoveryCharacters {
+			return b.DiscoveryCharacters - a.DiscoveryCharacters
+		}
+		if a.Scope != b.Scope {
+			return strings.Compare(a.Scope, b.Scope)
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	if limit > 0 && len(items) > limit {
+		items = items[:limit]
+	}
+	return items
+}
+
+func writeTopOffenders(w io.Writer, rep Report, limit int, noColor bool) error {
+	items := topDiscoveryEntries(rep, "", "", limit)
+	if len(items) == 0 {
+		return nil
+	}
+	_, _ = io.WriteString(w, "\n")
+	rows := make([][]string, 0, len(items))
+	for _, e := range items {
+		rows = append(rows, []string{
+			e.Scope,
+			e.Kind,
+			e.Name,
+			report.FormatInt(e.DiscoveryEstimatedTokens),
+			report.FormatInt(e.EstimatedTokens),
+		})
+	}
+	return report.WriteTable(w, []string{"TOP SCOPE", "KIND", "NAME", "DISC_TOK", "BODY_TOK"}, rows, report.TableOptions{
+		RightCols: []int{3, 4},
+		NoColor:   noColor,
+		CellStyle: func(_, c int, _ string) string {
+			if c == 2 {
+				return "bold"
+			}
+			if c == 4 {
+				return "dim"
+			}
+			return ""
+		},
+	})
 }
 
 func writeCheckErrors(w io.Writer, rep Report) {
@@ -441,12 +498,18 @@ func writeCheckErrors(w io.Writer, rep Report) {
 		if b := rep.Budgets[sc]; !b.Passed {
 			_, _ = fmt.Fprintf(w, "%s context budget exceeded: %s >= %s estimated tokens; trim AGENTS.md or skill descriptions.\n",
 				capitalize(sc), report.FormatInt(b.EstimatedTokens), report.FormatInt(b.LimitExclusive))
+			for _, e := range topDiscoveryEntries(rep, sc, "skill", 5) {
+				_, _ = fmt.Fprintf(w, "  top skill %s: %s discovery tokens\n", e.Name, report.FormatInt(e.DiscoveryEstimatedTokens))
+			}
 		}
 	}
 	for _, sc := range []string{"global", "local"} {
 		if b := rep.SubagentBudgets[sc]; !b.Passed {
 			_, _ = fmt.Fprintf(w, "%s subagent budget exceeded: %s >= %s estimated tokens; trim subagent descriptions.\n",
 				capitalize(sc), report.FormatInt(b.EstimatedTokens), report.FormatInt(b.LimitExclusive))
+			for _, e := range topDiscoveryEntries(rep, sc, "subagent", 5) {
+				_, _ = fmt.Fprintf(w, "  top subagent %s: %s discovery tokens\n", e.Name, report.FormatInt(e.DiscoveryEstimatedTokens))
+			}
 		}
 	}
 	for _, sec := range []struct {

@@ -371,3 +371,33 @@ def test_probe_candidate_validates_url_fetches_token_and_checks_health_ready(
     gcloud.write_text("#!/bin/sh\necho 'not valid token'\n")
     with pytest.raises(RuntimeError, match="identity token"):
         module.fetch_identity_token(url)
+
+    # --audience overrides token audience and --token-stdin skips gcloud invocation.
+    statuses[("/ready", True)] = 200
+    seen_aud: list[str] = []
+    service_url = "https://svc-abc123.a.run.app"
+    module.probe_candidate(
+        url,
+        audience=service_url,
+        token="direct-tok",
+        token_fetcher=lambda aud: seen_aud.append(aud) or "unused",
+        connection_factory=FakeConnection,
+    )
+    assert seen_aud == []
+
+    module.probe_candidate(
+        url,
+        audience=service_url,
+        token_fetcher=lambda aud: seen_aud.append(aud) or "fetched-tok",
+        connection_factory=FakeConnection,
+    )
+    assert seen_aud == [service_url]
+
+    # Workflow generates SBOM with --scanners '' and emits service_url; .dockerignore keeps .python-version.
+    steps = _workflow_steps()
+    sbom_step = next(step for step in steps if step.get("name") == "Generate image SBOM")
+    assert "--scanners ''" in str(sbom_step["run"])
+    resolve_step = next(step for step in steps if step.get("id") == "candidate")
+    assert "service_url" in str(resolve_step["run"])
+    dockerignore = (ROOT / "skills/infra/references/containerize/templates/.dockerignore").read_text(encoding="utf-8")
+    assert ".python-version" not in dockerignore.splitlines()

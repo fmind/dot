@@ -166,9 +166,11 @@ def check(path: Path, width: float) -> list[str]:
 
 
 def chrome() -> str:
-    candidates = [os.environ.get("CHROME", ""), *(shutil.which(name) or "" for name in CHROMES), MAC_CHROME]
+    raw_env = os.environ.get("CHROME", "")
+    env_candidates = [raw_env, shutil.which(raw_env) or ""] if raw_env else []
+    candidates = [*env_candidates, *(shutil.which(name) or "" for name in CHROMES), MAC_CHROME]
     for candidate in candidates:
-        if candidate and os.access(candidate, os.X_OK):
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     raise RuntimeError("no Chrome or Chromium found; set CHROME or use web-frontend/playwright to screenshot")
 

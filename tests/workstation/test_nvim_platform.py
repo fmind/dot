@@ -7,15 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from repo_helpers import ROOT
+from repo_helpers import ROOT, native_binary
 
 
 def run_lua(tmp_path: Path, script: str, *, timeout: int = 30, **variables: str) -> None:
-    nvim = shutil.which("nvim")
+    nvim = native_binary("nvim")
     assert nvim, "Neovim is required by the repository gate"
     probe = tmp_path / "probe.lua"
     # TEST_KERNEL fakes the kernel release, which tells Android's Linux terminal VM apart.
     probe.write_text(
+        f'package.path = "{ROOT / "dot_config/nvim/lua"}/?.lua;" .. package.path\n'
         "local release = vim.env.TEST_KERNEL\n"
         "if release then\n"
         "  local uname = vim.uv.os_uname\n"
@@ -256,6 +257,9 @@ for _, secret in ipairs({
   ".config/gws/.encryption_key",
   ".config/gws-personal/.encryption_key",
   ".config/gh/hosts.yml",
+  ".pi/agent/auth.json",
+  ".pi/agent/mcp-auth.json",
+  ".sonar/sonarqube-cli/tokens.json",
   ".private.fish",
   "tls.key",
 }) do
@@ -303,12 +307,12 @@ assert(calls[2][6]:match("^[0-9a-f]+$") and #calls[2][6] == 40, "expected 40-cha
     bad_dir = tmp_path / "bad"
     (bad_dir / "config" / "nvim").mkdir(parents=True)
     (bad_dir / "config" / "nvim" / "lazy-lock.json").write_text('{"lazy.nvim": {"commit": "main"}}\n', encoding="utf-8")
-    nvim = shutil.which("nvim")
+    nvim = native_binary("nvim")
     assert nvim
     probe = bad_dir / "probe.lua"
     probe.write_text("dofile(vim.env.LAZY_CONFIG)\n", encoding="utf-8")
     res = subprocess.run(
-        [nvim, "--headless", "-u", "NONE", "-i", "NONE", "-l", str(probe)],
+        [str(nvim), "--headless", "-u", "NONE", "-i", "NONE", "-l", str(probe)],
         env={
             **os.environ,
             "XDG_CONFIG_HOME": str(bad_dir / "config"),
@@ -325,7 +329,7 @@ assert(calls[2][6]:match("^[0-9a-f]+$") and #calls[2][6] == 40, "expected 40-cha
 
 
 def test_ty_refreshes_imports_changed_outside_the_editor(tmp_path: Path) -> None:
-    ty = shutil.which("ty")
+    ty = native_binary("ty")
     assert ty, "ty is required by the repository gate"
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "lsp-fixture"\nversion = "0.0.0"\n')
     (tmp_path / "dependency.py").write_text('value: str = "wrong"\n')
@@ -357,7 +361,7 @@ vim.lsp.stop_client(vim.lsp.get_clients())
 """,
         timeout=40,
         LSP_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/lsp.lua"),
-        TY_EXECUTABLE=ty,
+        TY_EXECUTABLE=str(ty),
         LSP_PROJECT=str(tmp_path),
     )
 

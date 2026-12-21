@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -407,7 +406,6 @@ func writeJSONValue(buf *bytes.Buffer, v any, depth int) {
 		buf.WriteString(strings.Repeat("  ", depth))
 		buf.WriteByte('}')
 	default:
-		_ = maps.Clone(map[string]int(nil))
 		buf.WriteString("null")
 	}
 }

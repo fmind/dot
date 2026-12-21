@@ -15,6 +15,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/doctor"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/state"
@@ -380,10 +381,31 @@ func TestDoctorToolsIncludesGoAndGolangciLint(t *testing.T) {
 	if !slices.IsSorted(policy.DoctorTools) {
 		t.Fatalf("DoctorTools must remain sorted: %v", policy.DoctorTools)
 	}
-	if got := doctor.ParseMiseBinPaths("/a/bin\n/b/bin\n"); got != "/a/bin:/b/bin" {
+	if got := fsx.ParseMiseBinPaths("/a/bin\n/b/bin\n"); got != "/a/bin:/b/bin" {
 		t.Fatalf("ParseMiseBinPaths = %q, want /a/bin:/b/bin", got)
 	}
-	if got := doctor.ParseMiseBinPaths("relative/bin\n"); got != "" {
+	if got := fsx.ParseMiseBinPaths("relative/bin\n"); got != "" {
 		t.Fatalf("ParseMiseBinPaths relative = %q, want empty", got)
+	}
+}
+
+func TestMemoryParsersAndUnstampedOrMissingVersion(t *testing.T) {
+	t.Parallel()
+
+	mem, ok := doctor.ParseMemInfoBytes([]byte("MemTotal: 16384 kB\nMemAvailable: 4096 kB\n"))
+	if !ok || mem != 4096*1024 {
+		t.Fatalf("ParseMemInfoBytes = (%d, %v), want (%d, true)", mem, ok, 4096*1024)
+	}
+	if _, ok := doctor.ParseMemInfoBytes([]byte("MemTotal: 16384 kB\n")); ok {
+		t.Fatal("expected ParseMemInfoBytes failure without MemAvailable")
+	}
+
+	vmText := "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 10.\nPages inactive: 20.\nPages speculative: 5.\n"
+	vm, ok := doctor.ParseVMStatBytes(vmText)
+	if !ok || vm != 35*16384 {
+		t.Fatalf("ParseVMStatBytes = (%d, %v), want (%d, true)", vm, ok, 35*16384)
+	}
+	if _, ok := doctor.ParseVMStatBytes("no page size header"); ok {
+		t.Fatal("expected ParseVMStatBytes failure without header")
 	}
 }

@@ -1,11 +1,11 @@
-"""Count the sessions that loaded each skill from local agy transcripts.
+"""Count the sessions that loaded each skill from local agy, Copilot CLI, and Pi transcripts.
 
 A load is a file-read tool call touching a catalog skill's SKILL.md, references/, scripts/, assets/, or templates/;
 catalog text injected at startup and quoted prompts are not tool calls, so they never count. Only names and counts
 leave the transcripts: no prompt, path, or message text is printed.
 
 Limits: path matching also counts repo edits reading `skills/<name>/...` inside a dotfiles checkout (not only
-`~/.agents/skills/`), and only local `agy` transcripts are scanned (Copilot CLI sessions are not counted).
+`~/.agents/skills/`).
 """
 
 import argparse
@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -28,6 +28,8 @@ _SKILL_PATH = re.compile(
 )
 _CREATED_RE = re.compile(r"^\s*created:\s*[\"']?(\d{4}-\d{2}-\d{2})[\"']?\s*$", re.MULTILINE)
 _AGY_READS = frozenset({"read_file", "view_file"})
+_COPILOT_READS = frozenset({"view", "read", "read_file", "view_file"})
+_PI_READS = frozenset({"read"})
 
 
 def _loads_line(line: bytes) -> dict[str, object] | None:
@@ -49,7 +51,7 @@ def agy_loads(path: Path) -> set[str]:
     loads: set[str] = set()
     with path.open("rb") as stream:
         for line in stream:
-            if b"skills" not in line or b"tool_calls" not in line:
+            if b"skills/" not in line or (b"read_file" not in line and b"view_file" not in line):
                 continue
             if (record := _loads_line(line)) is None or not isinstance(calls := record.get("tool_calls"), list):
                 continue
@@ -57,6 +59,62 @@ def agy_loads(path: Path) -> set[str]:
                 if isinstance(call, dict) and call.get("name") in _AGY_READS:
                     loads.update(_SKILL_PATH.findall(json.dumps(call.get("args"))))
     return loads
+
+
+def copilot_loads(path: Path) -> set[str]:
+    """Skills read through Copilot CLI file tools in one session events.jsonl file."""
+    loads: set[str] = set()
+    with path.open("rb") as stream:
+        for line in stream:
+            if b"skills/" not in line or (b"toolRequests" not in line and b"tool.execution_start" not in line):
+                continue
+            if (record := _loads_line(line)) is None or not isinstance(data := record.get("data"), dict):
+                continue
+            rtype = record.get("type")
+            if rtype == "assistant.message" and isinstance(reqs := data.get("toolRequests"), list):
+                for req in reqs:
+                    if isinstance(req, dict) and req.get("name") in _COPILOT_READS:
+                        raw_args = req.get("arguments") if "arguments" in req else req.get("args")
+                        loads.update(_SKILL_PATH.findall(json.dumps(raw_args)))
+            elif rtype == "tool.execution_start" and data.get("toolName") in _COPILOT_READS:
+                loads.update(_SKILL_PATH.findall(json.dumps(data.get("arguments"))))
+    return loads
+
+
+def pi_loads(path: Path) -> set[str]:
+    """Skills read through Pi's file read tool calls in one session JSONL file."""
+    loads: set[str] = set()
+    with path.open("rb") as stream:
+        for line in stream:
+            if b"skills/" not in line or b"toolCall" not in line:
+                continue
+            if (record := _loads_line(line)) is None or record.get("type") != "message":
+                continue
+            msg = record.get("message")
+            content = msg.get("content") if isinstance(msg, dict) else record.get("content")
+            if not isinstance(content, list):
+                continue
+            for item in content:
+                if isinstance(item, dict) and item.get("type") == "toolCall" and item.get("name") in _PI_READS:
+                    loads.update(_SKILL_PATH.findall(json.dumps(item.get("arguments"))))
+    return loads
+
+
+def _file_mtime(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _iter_glob_files(root: Path, pattern: str, *, since: float) -> list[list[Path]]:
+    if not root.is_dir():
+        return []
+    try:
+        candidates = list(root.glob(pattern))
+    except OSError:
+        return []
+    return [[path] for path in candidates if (mtime := _file_mtime(path)) is not None and mtime >= since]
 
 
 def agy_transcripts(root: Path) -> Iterator[Path]:
@@ -111,9 +169,9 @@ def _agy_groups(app_dir: Path, *, since: float) -> list[list[Path]]:
     return [[path for _, path in entries] for entries in groups.values() if max(mtime for mtime, _ in entries) >= since]
 
 
-def _safe_agy_loads(path: Path) -> set[str] | None:
+def _safe_loads(loader: Callable[[Path], set[str]], path: Path) -> set[str] | None:
     try:
-        return agy_loads(path)
+        return loader(path)
     except OSError:
         return None
 
@@ -122,21 +180,27 @@ def count(home: Path, catalog: set[str], *, since: float, audit: int) -> tuple[i
     """Return sessions seen, audit sessions excluded, and per-skill session counts, most loaded first."""
     loads: Counter[str] = Counter()
     sessions = audits = 0
-    for group in _agy_groups(home / ".gemini/antigravity-cli", since=since):
-        found: set[str] = set()
-        readable = False
-        for path in group:
-            if (loaded := _safe_agy_loads(path)) is not None:
-                found |= loaded
-                readable = True
-        if not readable:
-            continue
-        matched = found & catalog
-        sessions += 1
-        if len(matched) >= audit:
-            audits += 1
-        else:
-            loads.update(matched)
+    sources: list[tuple[Callable[[Path], set[str]], list[list[Path]]]] = [
+        (agy_loads, _agy_groups(home / ".gemini/antigravity-cli", since=since)),
+        (copilot_loads, _iter_glob_files(home / ".copilot/session-state", "*/events.jsonl", since=since)),
+        (pi_loads, _iter_glob_files(home / ".pi/agent/sessions", "**/*.jsonl", since=since)),
+    ]
+    for loader, groups in sources:
+        for group in groups:
+            found: set[str] = set()
+            readable = False
+            for path in group:
+                if (loaded := _safe_loads(loader, path)) is not None:
+                    found |= loaded
+                    readable = True
+            if not readable:
+                continue
+            matched = found & catalog
+            sessions += 1
+            if len(matched) >= audit:
+                audits += 1
+            else:
+                loads.update(matched)
     rows = [(name, loads[name]) for name in catalog]
     rows.sort(key=lambda row: (-row[1], row[0]))
     return sessions, audits, rows

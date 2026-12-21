@@ -198,6 +198,29 @@ func TestCheckChezmoiShellYAMLAndMiseAudit(t *testing.T) {
 		t.Fatalf("expected fixable failure, got err=%v stderr=%q", err, errBuf.String())
 	}
 
+	errBuf.Reset()
+	rFixedStr := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+		return runner.CommandResult{ReturnCode: 1, Stdout: `{"vulnerabilities":[{"tool":"foo","version":"1.0","id":"CVE-3","fixed":"1.2.3"}]}`}, nil
+	}}
+	if err := tasks.CheckMiseAudit(t.Context(), root, rFixedStr, &errBuf); err == nil || !strings.Contains(errBuf.String(), "fail:") {
+		t.Fatalf("expected string fixed failure, got err=%v stderr=%q", err, errBuf.String())
+	}
+
+	// Global target stages dot_config/mise in an isolated ExactEnv directory with MISE_LOCKED=1.
+	writeSkillFile(t, filepath.Join(root, "dot_config/mise/config.toml"), "[tools]\n")
+	writeSkillFile(t, filepath.Join(root, "dot_config/mise/mise.lock"), "[tools]\n")
+	var globalOpts []runner.RunOptions
+	rGlobal := &stubRunner{runFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+		globalOpts = append(globalOpts, opts)
+		return runner.CommandResult{Stdout: `{"vulnerabilities":[]}`}, nil
+	}}
+	if err := tasks.CheckMiseAudit(t.Context(), root, rGlobal, &errBuf); err != nil {
+		t.Fatalf("global mise audit failed: %v", err)
+	}
+	if len(globalOpts) != 2 || !globalOpts[1].ExactEnv || globalOpts[1].Dir == "" || globalOpts[1].Env["MISE_LOCKED"] != "1" {
+		t.Fatalf("global mise audit lacked isolation: %+v", globalOpts)
+	}
+
 	rBadJSON := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{Stdout: "{bad"}, nil
 	}}
@@ -208,8 +231,8 @@ func TestCheckChezmoiShellYAMLAndMiseAudit(t *testing.T) {
 	rExit2 := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{ReturnCode: 2, Stderr: "broken"}, nil
 	}}
-	if err := tasks.CheckMiseAudit(t.Context(), root, rExit2, &errBuf); err == nil {
-		t.Fatal("expected exit 2 failure")
+	if err := tasks.CheckMiseAudit(t.Context(), root, rExit2, &errBuf); err == nil || !strings.Contains(err.Error(), "broken") {
+		t.Fatalf("expected exit 2 failure preserving stderr, got %v", err)
 	}
 }
 

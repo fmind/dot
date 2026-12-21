@@ -17,6 +17,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/state"
@@ -34,7 +35,7 @@ const (
 
 var (
 	skipPaths = map[string]struct{}{
-		"dot/uv.lock": {}, "dot_config/mise/mise.lock": {}, "dot_config/nvim/lazy-lock.json": {},
+		"dot_config/mise/mise.lock": {}, "dot_config/nvim/lazy-lock.json": {},
 		"mise.lock": {}, "package-lock.json": {}, "pnpm-lock.yaml": {}, "tests/uv.lock": {}, "uv.lock": {},
 	}
 	skipPrefixes = []string{".mise/locks/", "dot_config/mise/exact_locks/"}
@@ -68,14 +69,7 @@ func isSkippedRel(rel string) bool {
 }
 
 func evalReal(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return p
-	}
-	if r, err := filepath.EvalSymlinks(abs); err == nil {
-		return r
-	}
-	return abs
+	return fsx.EvalReal(p)
 }
 
 func runGit(ctx context.Context, r runner.Runner, root string, args []string, extraEnv map[string]string, input string) (runner.CommandResult, error) {
@@ -136,7 +130,10 @@ func hasGitHead(ctx context.Context, r runner.Runner, root string) (bool, string
 		return false, gitErr("rev-parse HEAD", gitDetail(res))
 	}
 	sym, err := runGit(ctx, r, root, []string{"symbolic-ref", "--quiet", "HEAD"}, nil, "")
-	if err != nil || sym.ReturnCode != 0 || strings.TrimSpace(sym.Stdout) == "" {
+	if err != nil {
+		return false, gitErr("rev-parse HEAD", err.Error())
+	}
+	if sym.ReturnCode != 0 || strings.TrimSpace(sym.Stdout) == "" {
 		return false, gitErr("rev-parse HEAD", gitDetail(sym))
 	}
 	ref := strings.TrimSpace(sym.Stdout)
@@ -152,7 +149,10 @@ func hasGitHead(ctx context.Context, r runner.Runner, root string) (bool, string
 		return false, gitErr("rev-parse HEAD", detail)
 	}
 	rp, err := runGit(ctx, r, root, []string{"rev-parse", "--git-path", ref}, nil, "")
-	if err != nil || rp.ReturnCode != 0 || strings.TrimSpace(rp.Stdout) == "" {
+	if err != nil {
+		return false, gitErr("rev-parse HEAD", err.Error())
+	}
+	if rp.ReturnCode != 0 || strings.TrimSpace(rp.Stdout) == "" {
 		return false, gitErr("rev-parse HEAD", gitDetail(rp))
 	}
 	relRef := strings.TrimSpace(rp.Stdout)
@@ -205,12 +205,12 @@ func scanPendingGitIdentity(ctx context.Context, r runner.Runner, root string, t
 			findings = append(findings, gitErr("var "+envVar, gitDetail(res)))
 			continue
 		}
-		head, _, ok := cutLast(strings.TrimSpace(res.Stdout), ">")
+		head, _, ok := strings.CutLast(strings.TrimSpace(res.Stdout), ">")
 		if !ok {
 			findings = append(findings, gitErr("var "+envVar, "unexpected git var output"))
 			continue
 		}
-		name, email, ok2 := cutLast(head, "<")
+		name, email, ok2 := strings.CutLast(head, "<")
 		if !ok2 {
 			findings = append(findings, gitErr("var "+envVar, "unexpected git var output"))
 			continue
@@ -218,10 +218,6 @@ func scanPendingGitIdentity(ctx context.Context, r runner.Runner, root string, t
 		findings = append(findings, checkIdentityFields("git staged identity", role, strings.TrimSpace(email), strings.TrimSpace(name), tokens)...)
 	}
 	return findings
-}
-
-func cutLast(s, sep string) (string, string, bool) {
-	return strings.CutLast(s, sep)
 }
 
 func scanGitCommits(ctx context.Context, r runner.Runner, root string, tokens []string) []string {
@@ -581,7 +577,10 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 				Findings: []string{report.DisplayPath(resolved) + ": directory not found"},
 			}, nil
 		}
-		findings := scanRoot(c, resolved, tokens, tokenErrs, s.Runner, opts.Staged, "")
+		findings := scanRoot(c, resolved, tokens, tokenErrs, s.Runner, opts.Staged, home)
+		if c.Err() != nil {
+			return TargetResult{}, c.Err()
+		}
 		return TargetResult{Path: resolved, Passed: len(findings) == 0, Findings: findings}, nil
 	})
 	if err != nil {

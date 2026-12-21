@@ -28,40 +28,10 @@ cp ~/.agents/themes/vhs/fmind.tape theme.tape
 
 ### 3. Supervise in a clean HOME
 
-- Locate the reviewed font (`fc-match -f '%{file}' 'GoogleSansCode Nerd Font Mono'` on Linux, verifying the family before accepting fallbacks), save `record.py`, and run `mise exec -- python3 record.py <font-file>` so resolved tool paths run without personal shell config or credentials.
+- Locate the reviewed font (`fc-match -f '%{file}' 'GoogleSansCode Nerd Font Mono'` on Linux, verifying the family before accepting fallbacks) and run [record.py](scripts/record.py) through `mise exec` so resolved tool paths run without personal shell config or credentials.
 
-```python
-import os
-import shutil
-import signal
-import subprocess
-import sys
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
-def run(arguments, environment, timeout):
-    with subprocess.Popen(arguments, env=environment, start_new_session=True) as process:
-        try:
-            result = process.wait(timeout=timeout)
-        finally:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        if result:
-            raise subprocess.CalledProcessError(result, arguments)
-
-with TemporaryDirectory(prefix="vhs-home-") as home:
-    fonts = Path(home) / ("Library/Fonts" if sys.platform == "darwin" else ".local/share/fonts")
-    fonts.mkdir(parents=True)
-    shutil.copy2(sys.argv[1], fonts)
-    environment = {
-        "HOME": home, "XDG_CONFIG_HOME": f"{home}/.config", "XDG_CACHE_HOME": f"{home}/.cache",
-        "PATH": os.environ["PATH"], "TERM": "xterm-256color", "LANG": "C.UTF-8",
-        "TZ": "UTC", "PS1": "$ ", "HISTFILE": os.devnull,
-    }
-    run(["vhs", "validate", "demo.tape"], environment, 15)
-    run(["vhs", "demo.tape"], environment, 120)
+```bash
+mise exec -- python3 -I ~/.agents/skills/diagrams-as-code/references/recording/scripts/record.py <font-file> demo.tape
 ```
 
 ### 4. Inspect frames and retain sources
@@ -76,7 +46,7 @@ with TemporaryDirectory(prefix="vhs-home-") as home:
 
 - **Tapes execute code**: Audit `Type`, `Source`, `Env`, and `Output` in external tapes (`Hide` suppresses frames, not side effects).
 - **Scrub inherited env**: Pass an explicit `env` dict so `BASH_ENV`, prompt hooks, and secrets stay out.
-- **Pre-resolve mise binaries**: Because overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims like `vhs` and `ffmpeg`, pre-resolve real tool directories into `PATH` via `mise exec -- ...` or `dirname "$(which vhs ffmpeg)"` before calling `record.py`.
+- **Pre-resolve mise binaries**: Because overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims like `vhs` and `ffmpeg`, pre-resolve real tool directories into `PATH` via `mise exec -- ...` or `PATH="$(dirname "$(which vhs)"):$(dirname "$(which ffmpeg)"):$PATH"` before calling `record.py`.
 - **Never publish implicitly**: `vhs publish`, `--publish`, and `vhs serve` expose assets or ports and require separate authorization.
 
 ### Rendering and fonts

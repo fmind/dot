@@ -19,7 +19,7 @@ type shellTargetSpec struct {
 
 var shellTargets = []shellTargetSpec{
 	{".bashrc", "linux", "# chezmoi: mise-bash-path", "mise activate bash"},
-	{".profile", "linux", "# chezmoi: mise-bash-integration", "export PATH="},
+	{".profile", "linux", "# chezmoi: mise-bash-integration", "HOME}/.local/share/mise/shims:${PATH}"},
 	{".zprofile", "darwin", "# chezmoi: mise-zsh-integration", "HOME}/.local/bin:${PATH}"},
 	{".zshrc", "darwin", "# chezmoi: mise-zsh-activation", "mise activate zsh"},
 }
@@ -174,7 +174,7 @@ func TestProfileShimsAndBashrcPrecedence(t *testing.T) {
 		}
 	}
 
-	activated := filepath.Join(root, ".local", "share", "mise", "installs", "python", "bin") + ":/usr/bin:" + shims + ":/bin"
+	activated := filepath.Join(root, ".local", "bin") + ":" + filepath.Join(root, ".local", "share", "mise", "installs", "python", "bin") + ":/usr/bin:" + shims + ":/bin"
 	cmd := exec.CommandContext(t.Context(), "sh", "-c", profile+"\nprintf \"%s\\n\" \"$PATH\"\n")
 	cmd.Env = []string{"HOME=" + root, "PATH=" + activated}
 	out, err := cmd.Output()
@@ -183,5 +183,36 @@ func TestProfileShimsAndBashrcPrecedence(t *testing.T) {
 	}
 	if strings.TrimSpace(string(out)) != activated {
 		t.Fatalf("PATH reordered: %q, want %q", strings.TrimSpace(string(out)), activated)
+	}
+
+	localBin := filepath.Join(root, ".local", "bin")
+	shimsOnly := filepath.Join(root, ".local", "share", "mise", "installs", "python", "bin") + ":/usr/bin:" + shims + ":/bin"
+	cmd = exec.CommandContext(t.Context(), "sh", "-c", profile+"\nprintf \"%s\\n\" \"$PATH\"\n")
+	cmd.Env = []string{"HOME=" + root, "PATH=" + shimsOnly}
+	out, err = cmd.Output()
+	if err != nil {
+		t.Fatalf("sh local/bin check failed: %v", err)
+	}
+	if got := strings.TrimSpace(string(out)); got != localBin+":"+shimsOnly {
+		t.Fatalf(".profile did not prepend .local/bin when shims present: %q, want %q", got, localBin+":"+shimsOnly)
+	}
+
+	bashrc := renderShellTarget(t, root, ".bashrc", "", "linux")
+	fakeBin := filepath.Join(root, "fakebin")
+	if err := os.MkdirAll(fakeBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	markerFile := filepath.Join(root, "mise-activated")
+	fakeMise := filepath.Join(fakeBin, "mise")
+	if err := os.WriteFile(fakeMise, []byte("#!/bin/sh\necho touched > "+markerFile+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.CommandContext(t.Context(), "bash", "-c", bashrc)
+	cmd.Env = []string{"HOME=" + root, "PATH=" + fakeBin + ":/usr/bin:/bin"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("non-interactive bashrc failed: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(markerFile); err == nil {
+		t.Fatalf("non-interactive bash -c ran mise activate bash")
 	}
 }

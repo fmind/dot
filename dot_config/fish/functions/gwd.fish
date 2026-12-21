@@ -50,6 +50,7 @@ function gwd --description "Remove a linked git worktree and delete its Zellij s
 
     set -l main_root (path resolve -- "$wt_paths[1]")
     set -l main_name (path basename -- "$main_root")
+    test "$main_root" = (path resolve -- "$HOME/.local/share/chezmoi"); and set main_name dot
     set -l linked_paths
     set -l linked_branches
     if test (count $wt_paths) -ge 2
@@ -62,6 +63,10 @@ function gwd --description "Remove a linked git worktree and delete its Zellij s
     set -l target_wt ""
     if test (count $targets) -eq 1
         set -l arg $targets[1]
+        if test -z "$arg"
+            echo "gwd: worktree or branch name must not be empty" >&2
+            return 2
+        end
         set -l resolved_arg (path resolve -- "$arg" 2>/dev/null)
         if test "$resolved_arg" = "$main_root"
             echo "gwd: refusing to remove main worktree: $main_root" >&2
@@ -73,7 +78,7 @@ function gwd --description "Remove a linked git worktree and delete its Zellij s
                 set -l p $linked_paths[$i]
                 set -l b $linked_branches[$i]
                 set -l base (path basename -- "$p")
-                if test "$resolved_arg" = "$p"; or test "$arg" = "$base"; or test "$arg" = "$b"; or test "$main_name-$slug" = "$base"
+                if test "$resolved_arg" = "$p"; or test "$arg" = "$base"; or begin; test -n "$b"; and test "$arg" = "$b"; end; or begin; test -n "$slug"; and test "$main_name-$slug" = "$base"; end
                     set target_wt "$p"
                     break
                 end
@@ -84,8 +89,10 @@ function gwd --description "Remove a linked git worktree and delete its Zellij s
             return 1
         end
     else
-        set -l cur_root (path resolve -- (command git rev-parse --show-toplevel 2>/dev/null))
-        if test "$cur_root" != "$main_root"
+        set -l top (command git rev-parse --show-toplevel 2>/dev/null)
+        set -l cur_root ""
+        test -n "$top"; and set cur_root (path resolve -- "$top")
+        if test -n "$cur_root"; and test "$cur_root" != "$main_root"
             set target_wt "$cur_root"
         else if test (count $linked_paths) -eq 0
             echo "gwd: no linked worktrees found" >&2

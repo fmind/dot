@@ -46,7 +46,7 @@ sudo apt install -y git curl file libatomic1 build-essential gnome-keyring xclip
 xcode-select --install
 ```
 
-The installer requires mise 2026.12.11 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional. On macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`). On Linux, install Docker Engine from your distribution.
+The installer requires mise 2026.12.12 or newer and installs it if absent. [Ghostty](https://ghostty.org/docs/install/binary) is the recommended terminal. Containers are optional. On macOS, mise installs Colima, Docker CLI, Compose, and Buildx (`colima start`). On Linux, install Docker Engine from your distribution.
 
 ## Installation
 

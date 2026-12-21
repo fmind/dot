@@ -35,11 +35,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("-o", "--output", type=Path, metavar="DIR", help="Output directory")
     parser.add_argument("-v", "--verbose", action="store_true", help="Show progress details on stderr")
     parser.add_argument("--version", action="version", version=__version__)
-    args = parser.parse_args(argv)
-    target = args.output or args.input_file.parent
-    if args.verbose:
-        sys.stderr.write(f"Processing {args.input_file} -> {target}\n")
     try:
+        args = parser.parse_args(argv)
+        target = args.output or args.input_file.parent
+        if args.verbose:
+            sys.stderr.write(f"Processing {args.input_file} -> {target}\n")
         process(args.input_file, target)
         sys.stdout.write(f"Successfully processed {args.input_file}\n")
         sys.stdout.flush()

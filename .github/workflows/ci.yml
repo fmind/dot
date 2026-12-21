@@ -35,6 +35,8 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+        with:
+          version: "2026.12.12" # setup-mise@v2.1.1 defaults to 2026.12.11
       - name: Download Go modules
         run: go -C dot mod download
       - name: Sync tests environment
@@ -60,6 +62,8 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+        with:
+          version: "2026.12.12" # setup-mise@v2.1.1 defaults to 2026.12.11
       - name: Download Go modules
         run: go -C dot mod download
       - name: Sync tests environment
@@ -85,6 +89,8 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+        with:
+          version: "2026.12.12" # setup-mise@v2.1.1 defaults to 2026.12.11
       - name: Download Go modules
         run: go -C dot mod download
       - name: Sync tests environment

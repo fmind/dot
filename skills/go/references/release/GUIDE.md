@@ -13,7 +13,7 @@ Build, archive, checksum, sign, and publish static Go binaries from one [.gorele
 
 ### 1. Configure minimal `.goreleaser.yaml`
 
-- Copy [goreleaser.yaml](templates/goreleaser.yaml), keep `CGO_ENABLED=0`, `binary: <slug>`, `mod_timestamp: "{{ .CommitTimestamp }}"`, and `flags: [-trimpath]` for reproducible builds, stamp `main.version` via `-ldflags`, and set `changelog.disable: true`.
+- Copy [goreleaser.yaml](templates/goreleaser.yaml), keep `CGO_ENABLED=0`, `binary: <slug>`, `mod_timestamp: "{{ .CommitTimestamp }}"`, and `flags: [-trimpath]` for reproducible builds, stamp `main.version` via `-ldflags`, and set `changelog.use: github-native`.
 - Note `goreleaser check` requires a Git remote (`origin`) unless `release.disable: true`.
 
 ### 2. Validate and dry-run locally

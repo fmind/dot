@@ -38,7 +38,7 @@ jobs:
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.11
+          version: 2026.12.12
           install_args: --locked
           cache: false
       - name: Verify tag matches package version
@@ -115,11 +115,9 @@ jobs:
           path: dist
       - name: Publish GitHub release
         env:
-          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: >-
           gh release create "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz
           --verify-tag
           --title "$GITHUB_REF_NAME"
           --generate-notes
-          --notes "See [CHANGELOG.md](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/CHANGELOG.md)."

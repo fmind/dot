@@ -294,7 +294,7 @@ func Parse(ctx context.Context, logger *slog.Logger, s string) (Config, error) {
             "name",
             "format Go",
             "dot",
-            "selected space.go",
+            "selected space ' ; $(touch injected).go",
             "unrelated.go",
             "package p\n\nvar x=1+2\n",
             "golangci-lint fmt",
@@ -371,14 +371,12 @@ def test_repository_lefthook_formatters_preserve_unselected_files(
         shutil.copy2(ROOT / "dot/.golangci.yml", target_dir / ".golangci.yml")
         (target_dir / "go.mod").write_text("module example.com/fixture\n\ngo 1.27\n", encoding="utf-8")
         env["GOTOOLCHAIN"] = "local"
-        real_home = os.environ.get("HOME")
-        if real_home:
-            env.update(
-                {
-                    "GOCACHE": os.environ.get("GOCACHE", f"{real_home}/.cache/go-build"),
-                    "GOLANGCI_LINT_CACHE": os.environ.get("GOLANGCI_LINT_CACHE", f"{real_home}/.cache/golangci-lint"),
-                }
-            )
+        go_bin = subprocess.check_output(["mise", "which", "go"], cwd=ROOT, text=True, timeout=60).strip()
+        env["GOCACHE"] = (
+            os.environ.get("GOCACHE")
+            or subprocess.check_output([go_bin, "env", "GOCACHE"], text=True, timeout=30).strip()
+        )
+        env["GOLANGCI_LINT_CACHE"] = str(tmp_path / "gci-cache")
     selected, unrelated = target_dir / sel_name, target_dir / unrel_name
     selected.write_text(source)
     unrelated.write_text(source)
@@ -436,7 +434,7 @@ def test_terraform_formatter_forwards_files_and_failures(tmp_path: Path) -> None
     selected = "selected space.tf"
     cmd = tofu_hook["run"].replace("{staged_files}", shlex.quote(selected))
     assert run(tmp_path, env, "sh", "-c", cmd).returncode == 0
-    assert json.loads((tmp_path / "tofu_args.json").read_text()) == ["fmt", selected]
+    assert json.loads((tmp_path / "tofu_args.json").read_text()) == ["fmt", "--", selected]
     assert run(tmp_path, env, "mise", "run", "format").returncode == 0
     assert json.loads((tmp_path / "tofu_args.json").read_text()) == ["fmt", "-recursive"]
     assert json.loads((tmp_path / "dprint_args.json").read_text()) == ["fmt", "--allow-no-files"]

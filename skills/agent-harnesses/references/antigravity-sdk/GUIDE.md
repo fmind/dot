@@ -42,7 +42,7 @@ uv pip show google-antigravity
 
 ### Tools and behavior
 
-- **`BuiltinTools.read_only()` includes `SCHEDULE` and drops `INVOKE_SUBAGENT`**: Strip `SCHEDULE`, and append `types.BuiltinTools.INVOKE_SUBAGENT` when delegating (otherwise subagents silently turn off and `max_subagent_depth` fails validation).
+- **Prefer explicit tool allowlists over `BuiltinTools.read_only()`**: `read_only()` includes `SCHEDULE` and drops `INVOKE_SUBAGENT`; list only required read tools (such as `[VIEW_FILE, FINISH]`), explicitly deny `READ_URL_CONTENT` when offline, and append `types.BuiltinTools.INVOKE_SUBAGENT` when delegating.
 - **Autonomous defaults**: `AgentBehavior.AUTONOMOUS` enables `schedule`, `run_workflow`, and `manage_task` while omitting `ask_question`.
 - **Two products, one name**: `google-antigravity` runs locally, whereas Gemini Interactions API `antigravity-preview-*` runs in a hosted Google sandbox with separate billing and config.
 

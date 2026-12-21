@@ -30,13 +30,22 @@ type GreetOutput struct {
 // NewHandler returns the root HTTP handler with OpenAPI 3.1 and RFC 9457 errors.
 func NewHandler(logger *slog.Logger, version string) http.Handler {
 	router := chi.NewMux()
-	router.Use(middleware.Recoverer)
 	router.Use(middleware.RequestID)
 	router.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				if rec := recover(); rec != nil {
+					logger.ErrorContext(r.Context(), "panic recovered", "panic", rec, "request_id", middleware.GetReqID(r.Context()))
+					w.Header().Set("Content-Type", "application/problem+json")
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = w.Write([]byte(`{"title":"Internal Server Error","status":500,"detail":"unexpected server error"}` + "\n"))
+				}
+			}()
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+			w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			next.ServeHTTP(w, r)
 		})

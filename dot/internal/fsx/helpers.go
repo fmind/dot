@@ -3,6 +3,7 @@ package fsx
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/fmind/dot/dot/internal/errs"
@@ -51,8 +52,8 @@ func EvalRealAncestor(p string) string {
 		tail = append(tail, filepath.Base(cur))
 		cur = parent
 		if r, err := filepath.EvalSymlinks(cur); err == nil {
-			for i := len(tail) - 1; i >= 0; i-- {
-				r = filepath.Join(r, tail[i])
+			for _, part := range slices.Backward(tail) {
+				r = filepath.Join(r, part)
 			}
 			return r
 		}

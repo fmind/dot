@@ -34,13 +34,13 @@ python3 -I ~/.agents/skills/write/references/typst-deck/scripts/build_typst_deck
 
 ### 2. Inspect PNGs and run adversarial review
 
-- Read every `_preview/<stem>-*.png` frame visually per [verification-and-drive.md](references/verification-and-drive.md).
-- Run `fmind-review-visuals` (plus `fmind-review-human` for deck wording per [subagent](../../../subagent/SKILL.md)).
+- Read every `_preview/<stem>-*.png` frame visually: confirm open whitespace, unclipped labels, one focal visual, caveats at the bottom, and scannable hierarchy.
+- Apply the [humanize pre-send gate](../../../humanize/SKILL.md#pre-send-gate) and run `fmind-review-visuals` (plus `fmind-review-human` for deck wording per [subagent](../../../subagent/SKILL.md)).
 
 ### 3. Upload to Drive or Google Slides
 
-- Ask for explicit approval before uploading, then dry-run first via shared [`drive_upload.py`](../../../gws/scripts/drive_upload.py).
-- Rerun without `--dry-run` (or with `--file-id "<ID>"` to update in place), and omit `--target-mime` to upload raw `.pdf` or `.pptx`.
+- Ask for explicit approval before uploading, then dry-run first via shared [`drive_upload.py`](../../../gws/scripts/drive_upload.py) (fresh temp dir, Drive ID/name validation, upsert or `--file-id`, read-back check of `trashed`, `mimeType`, `md5Checksum`, and `size`).
+- Use `--target-mime application/vnd.google-apps.presentation` for Retina-image slides with editable speaker notes, [write/slides](../slides/GUIDE.md) for editable native text/shapes, or omit `--target-mime` for raw `.pdf`/`.pptx`; check ACLs via `gws drive permissions list` before widening sharing.
 
 ```bash
 python3 -I ~/.agents/skills/gws/scripts/drive_upload.py deck.pptx \
@@ -50,8 +50,8 @@ python3 -I ~/.agents/skills/gws/scripts/drive_upload.py deck.pptx \
 
 ## Gotchas
 
-- **Typst footers**: Join footer metadata with `"  |  "` because Typst collapses repeated spaces in `.join("   ")`.
-- **Draft toggle and customer palettes**: Flip `draft: false` before final `check` runs (or pass `--allow-draft` when checking a `/draft` build), and pair `palette: "neutral"` (or a client palette dict) with `--theme-name neutral` for customer decks.
+- **Typst footers and fonts**: Join footer metadata with `"  |  "` (Typst collapses repeated spaces), and note `check`/`render` discover `Google Sans` and `Google Sans Code` from `assets/fonts/`, `~/.local/share/fonts`, or `~/Library/Fonts` and fail closed on missing fonts unless `--allow-font-warnings` is set.
+- **Word caps and draft toggle**: Use `--max-words 60` on sparse cards (`75` live, `95` async, `appendix: true` on closing slides), flip `draft: false` before final `check` runs (or pass `--allow-draft` for `/draft`), and pair `palette: "neutral"` with `--theme-name neutral` for customer decks.
 
 ## Documentation
 

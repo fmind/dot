@@ -18,15 +18,13 @@ Prefer the repository's native release task when defined. Use this fallback only
    ```
 
 1. **Bump static manifests**: run `uv version "${tag#v}" --no-sync` for static Python versions (`pyproject.toml` + `uv.lock`) and check OpenTofu version constants. For Go, GoReleaser stamps `main.version` via `-ldflags` (bump library `const Version` if present, and use a `/vN` module path suffix for `v2+`). Skip this step for VCS-versioned (`hatch-vcs`) packages.
-1. **Prepare release notes**:
-   - **Curated changelog repos** (published libraries and CLIs): move `[Unreleased]` entries into a dated `## [${tag#v}] - YYYY-MM-DD` section in `CHANGELOG.md` per [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), highlighting user-facing changes and upgrade impact.
-   - **Tag-notes repos** (no `CHANGELOG.md`): draft grouped notes to store directly on the signed annotated tag (`git tag "$tag" --cleanup=verbatim -m "$notes"`).
+1. **Prepare release notes**: Use GitHub Releases as the single source of truth (no duplicate `CHANGELOG.md`), via `changelog.use: github-native` in GoReleaser, `gh release create --generate-notes` in CI, or curated human-facing notes on CLI releases (optionally mirrored on the signed annotated tag: `git tag "$tag" --cleanup=verbatim -m "$notes"`).
 
 1. **Gate the release tree**: run `mise run format` and `mise run all` ([dirty-tree rule](../../../../mise/SKILL.md#gotchas) if needed) and include formatter updates.
 1. **Commit**:
 
    ```bash
-   git add CHANGELOG.md   # plus bumped manifests (pyproject.toml, uv.lock), if any
+   git add pyproject.toml uv.lock   # only bumped manifests or version constants, if any
    git commit -m "chore(release): $tag"
    ```
 

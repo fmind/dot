@@ -43,7 +43,18 @@ jobs:
       - name: Install toolchain
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
         with:
+          version: "2026.12.12" # setup-mise@v2.1.1 defaults to 2026.12.11
+          tools: go goreleaser
           cache: false
+      - name: Verify tag matches dot/VERSION and compute source digest
+        run: |
+          expected="v$(tr -d '[:space:]' < dot/VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "${expected}" ]; then
+            printf 'Tag %s does not match dot/VERSION (%s)\n' "${GITHUB_REF_NAME}" "${expected}" >&2
+            exit 1
+          fi
+          digest="$(go -C dot run ./cmd/dot-tasks source-digest)"
+          printf 'DOT_SOURCE_DIGEST=%s\n' "${digest}" >> "${GITHUB_ENV}"
       - name: Publish release artifacts
         env:
           GITHUB_TOKEN: ${{ github.token }}

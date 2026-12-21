@@ -197,3 +197,50 @@ def test_git_created_dates_resolve_from_repository_history(tmp_path: Path) -> No
     home.mkdir()
     report = json.loads(_run(home, "--json", "--skills", str(repo / "skills")).stdout)
     assert report["skills"] == [{"skill": "fresh-skill", "loads": 0, "created": "2026-03-15", "is_new": False}]
+
+
+def test_copilot_cli_and_pi_transcripts_are_counted_safely(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    for name in ("alpha", "beta", "gamma"):
+        (home / ".agents/skills" / name).mkdir(parents=True)
+        (home / ".agents/skills" / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
+
+    copilot_log = home / ".copilot/session-state/sess-1/events.jsonl"
+    _jsonl(
+        copilot_log,
+        [
+            {
+                "type": "assistant.message",
+                "data": {"toolRequests": [{"name": "view", "arguments": {"path": _skill(home, "alpha")}}]},
+            },
+            {
+                "type": "tool.execution_start",
+                "data": {"toolName": "read_file", "arguments": {"path": _skill(home, "beta")}},
+            },
+        ],
+    )
+    with copilot_log.open("ab") as fh:
+        fh.write(b"{not-json\n")
+
+    pi_log = home / ".pi/agent/sessions/2026/session.jsonl"
+    _jsonl(
+        pi_log,
+        [
+            {
+                "type": "message",
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "toolCall", "name": "read", "arguments": {"path": _skill(home, "gamma")}}],
+                },
+            }
+        ],
+    )
+    with pi_log.open("ab") as fh:
+        fh.write(b'{"broken":\n')
+
+    res = _run(home, "--json")
+    assert res.returncode == 0, res.stderr
+    report = json.loads(res.stdout)
+    assert report["sessions"] == 2
+    by_skill = {row["skill"]: row["loads"] for row in report["skills"]}
+    assert by_skill == {"alpha": 1, "beta": 1, "gamma": 1}

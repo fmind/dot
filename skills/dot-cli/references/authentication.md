@@ -28,7 +28,7 @@ gcloud services enable drive.googleapis.com docs.googleapis.com sheets.googleapi
 
 ## GCP ADC
 
-`dot login gcp` requests `GCPADCScopeSuffixes` from [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) so BigQuery, Cloud SQL, and logging scopes stay bundled. Unset `GOOGLE_APPLICATION_CREDENTIALS` before updating ADC, and rerun `dot login gcp --force` if `gcloud auth login --update-adc` overwrites scopes.
+`dot login gcp` requests `GCPADCScopes` from [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) so BigQuery, Cloud SQL, and logging scopes stay bundled. Unset `GOOGLE_APPLICATION_CREDENTIALS` before updating ADC, and rerun `dot login gcp --force` if `gcloud auth login --update-adc` overwrites scopes.
 
 ```bash
 dot login gcp --check                    # probe gcloud + bundled ADC scopes safely

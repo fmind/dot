@@ -15,8 +15,13 @@ if [ "/proc/${pid}/exe" -ef "${bin}" ]; then
   exit 0
 fi
 
-# Defer restart while agy's shared server reports active turns.
-if server_status="$("${bin}" server status 2>/dev/null)" && printf '%s\n' "${server_status}" | grep -Eq '^Active turns: [1-9][0-9]*$'; then
+# Defer restart unless agy's shared server confirms zero active turns or not running.
+if ! server_status="$("${bin}" server status 2>/dev/null)"; then
+  echo "antigravity-cli-daemon-update: server status failed; skipping restart" >&2
+  exit 0
+fi
+if ! printf '%s\n' "${server_status}" | grep -Eq '^(Active turns: 0|Status: not running)$'; then
+  echo "antigravity-cli-daemon-update: deferring restart (server busy or status unrecognized)" >&2
   exit 0
 fi
 

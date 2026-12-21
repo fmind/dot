@@ -47,17 +47,17 @@ mise run test:starters
 
 ### 5. Smoke-test checkout `dot` from repo root
 
-- Invoke checkout `dot` via `go -C dot run ./cmd/dot` (or run `dot --version` on the built binary).
+- Invoke checkout `dot` via `go -C dot run ./cmd/dot` (pass `..` for repo root since `-C dot` changes cwd to `dot/`) or run `./dot/dist/dot` directly.
 - Verify `--help` on every top-level command, then run read-only smoke commands.
 
 ```bash
 go -C dot run ./cmd/dot config --json
 go -C dot run ./cmd/dot doctor
 go -C dot run ./cmd/dot doctor --headroom
-go -C dot run ./cmd/dot context --check
-go -C dot run ./cmd/dot privacy .
+go -C dot run ./cmd/dot context --project .. --check
+go -C dot run ./cmd/dot privacy ..
 go -C dot run ./cmd/dot status
-go -C dot run ./cmd/dot sync --source . --check
+go -C dot run ./cmd/dot sync --source .. --check
 ```
 
 ### 6. Check workstation state

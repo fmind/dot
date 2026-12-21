@@ -16,7 +16,7 @@
 uv init --app --no-package --vcs none --python <supported-python-major.minor> --description "<description>" <slug>
 cd <slug>
 UV_MALWARE_CHECK=1 uv add --preview-features malware-check "Django>=6.1.4,<6.2" granian
-UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev "django-stubs>=6.1.3" pytest pytest-django pytest-randomly pytest-socket pytest-timeout ruff "ty>=1.1"
+UV_MALWARE_CHECK=1 uv add --preview-features malware-check --dev "django-stubs>=6.1.3" pytest "pytest-claims>=0.1.3" pytest-django pytest-randomly pytest-socket pytest-timeout ruff "ty>=1.5.0"
 uv run django-admin startproject config .
 uv run python manage.py startapp <domain>
 ```

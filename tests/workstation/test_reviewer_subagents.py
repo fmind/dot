@@ -58,10 +58,12 @@ EXPECTED_GLOBAL_TARGETS: dict[str, tuple[str, str]] = {
     "PI": ("~/.pi/agent/agents", ".md"),
 }
 ALLOWED_READ_ONLY_TOOLS: dict[str, frozenset[str]] = {
-    "AGY": frozenset({"view_file", "search_web", "finish"}),
+    "AGY": frozenset({"view_file", "finish"}),
     "COPILOT": frozenset({"read", "search"}),
     "PI": frozenset({"read", "grep", "find", "ls"}),
 }
+WEB_REVIEWERS = frozenset({"fmind-review-factcheck"})
+AGY_WEB_TOOLS = frozenset({"view_file", "search_web", "finish"})
 REVIEWER_REF_RE = re.compile(r"\bfmind-review-[a-z0-9]+(?:-[a-z0-9]+)*\b")
 INLINE_URL_RE = re.compile(r"https?://[^\s`\"')>]+", flags=re.IGNORECASE)
 RAW_HTML_LINK_RE = re.compile(r"<(?:img|a)\b", flags=re.IGNORECASE)
@@ -143,7 +145,8 @@ def test_supagents_compiles_read_only_to_global_targets(tmp_path: Path) -> None:
             tools = fm.get("tools", [])
             assert isinstance(tools, list), f"{host}/{path.name}: tools must be a list"
             assert tools, f"{host}/{path.name}: missing tools"
-            assert set(tools) <= ALLOWED_READ_ONLY_TOOLS[host], f"{host}/{path.name}: unexpected tools {tools}"
+            allowed = AGY_WEB_TOOLS if (host == "AGY" and stem in WEB_REVIEWERS) else ALLOWED_READ_ONLY_TOOLS[host]
+            assert set(tools) <= allowed, f"{host}/{path.name}: unexpected tools {tools}"
             if host == "AGY":
                 assert fm.get("commandExecutionPolicy") == "off"
                 assert fm.get("inheritMcp") is False

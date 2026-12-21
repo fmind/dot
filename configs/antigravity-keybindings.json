@@ -5,7 +5,7 @@
     "edit.open_editor": ["alt+e", "ctrl+g"],
     "prompt.submit_alternate": ["alt+q"],
     "subagent.jump_to_waiting": ["alt+w", "alt+j"],
-    "view.toggle_steps": ["alt+t", "ctrl+t"],
     "view.toggle_trajectory": ["alt+o", "ctrl+o"]
-  }
+  },
+  "remove": ["view.toggle_steps"]
 }

@@ -49,7 +49,7 @@ uv run --locked zensical build --clean --strict
 ### Migration and standalone setup
 
 - **Existing MkDocs or Hugo**: Preserve content, URLs, and publishing rules via [migration](references/migration.md).
-- **Standalone docs repo**: Follow [github/bootstrap](../../../github/references/bootstrap.md) for the shared repo layer (`LICENSE`, `AGENTS.md`, `security.yml`, `arbitre.yaml`, `dependabot.yml`), run `uv init --bare <slug>`, add `zensical`, ignore `site/`, `.cache/`, and `.venv/` in `.gitignore` (keeps lychee, betterleaks, and typos clean), and copy [mise.toml](templates/mise.toml), [lefthook.yml](templates/lefthook.yml), [dprint.jsonc](../../../mise/templates/dprint.jsonc), [typos.toml](templates/typos.toml) (`.typos.toml`), [betterleaks.toml](../../../code-security/templates/betterleaks.toml) (`.betterleaks.toml`), `.python-version`, and [docs.yml](templates/docs.yml).
+- **Standalone docs repo**: Follow [github/bootstrap](../../../github/references/bootstrap.md) for the shared repo layer (`LICENSE`, `AGENTS.md`, `security.yml`, `arbitre.yaml`, `dependabot.yml`), run `uv init --bare <slug>`, add `[tool.uv]` config (`package = false`) plus `zensical`, ignore `site/`, `.cache/`, and `.venv/` in `.gitignore` (keeps lychee and typos clean; `.betterleaks.toml` prefilter handles `betterleaks`), and copy [mise.toml](templates/mise.toml), [lefthook.yml](templates/lefthook.yml), [dprint.jsonc](../../../mise/templates/dprint.jsonc), [typos.toml](templates/typos.toml) (`.typos.toml`), [betterleaks.toml](../../../code-security/templates/betterleaks.toml) (`.betterleaks.toml`), `.python-version`, and [docs.yml](templates/docs.yml).
 
 ### Branding, courses, and verification
 

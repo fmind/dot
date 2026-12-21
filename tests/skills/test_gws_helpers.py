@@ -369,7 +369,7 @@ def test_drive_upload_create_and_verify_with_mocked_gws(
         key = tuple(args[:3])
         if key not in create_responses:
             raise AssertionError(f"Unexpected gws call: {args}")
-        return create_responses[key]
+        return dict(create_responses[key])
 
     monkeypatch.setattr(mod, "run_gws", fake_run_gws)
     result = mod.upload_file(pdf, drive_folder="folder_12345678")
@@ -552,8 +552,8 @@ def test_docs_text_labels_inline_suggestions_instead_of_concatenating(tmp_path: 
                     "paragraph": {
                         "elements": [
                             {"textRun": {"content": "Price: "}},
-                            {"textRun": {"content": "$100"}, "suggestedDeletionIds": ["s1"]},
-                            {"textRun": {"content": "$200"}, "suggestedInsertionIds": ["s1"]},
+                            {"textRun": {"content": "$100", "suggestedDeletionIds": ["s1"]}},
+                            {"textRun": {"content": "$200", "suggestedInsertionIds": ["s1"]}},
                             {"textRun": {"content": "\n"}},
                         ]
                     }
@@ -663,10 +663,19 @@ def test_drive_upload_gws_session_errors_and_transient_retry(
         mod.verify_readback(
             "file_12345678",
             "id",
-            target_mime=None,
+            expected_mime=None,
             protect_copy=False,
             is_native=False,
             local_md5=digest,
             local_size=9,
             cwd=tmp_path,
         )
+
+    # Cross-MIME --file-id overwrite fails closed even when --target-mime is omitted.
+    monkeypatch.setattr(
+        mod,
+        "run_gws",
+        lambda _args, **_kw: {"id": "file_12345678", "mimeType": "text/plain", "trashed": False},
+    )
+    with pytest.raises(ValueError, match="expected 'application/pdf'"):
+        mod.upload_file(_pdf, file_id="file_12345678")

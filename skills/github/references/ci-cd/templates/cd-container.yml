@@ -47,7 +47,7 @@ jobs:
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.11
+          version: 2026.12.12
           install_args: --locked
           cache: false
       - name: Set lower-case registry path
@@ -97,7 +97,7 @@ jobs:
       - name: Generate platform SBOMs
         run: |
           while IFS=$'\t' read -r platform digest; do
-            trivy --config trivy.yaml image --skip-dirs '' --platform "$platform" --format cyclonedx --output "$RUNNER_TEMP/sbom-${platform//\//-}.cdx.json" "$IMAGE_REPOSITORY@$digest"
+            trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform "$platform" --format cyclonedx --output "$RUNNER_TEMP/sbom-${platform//\//-}.cdx.json" "$IMAGE_REPOSITORY@$digest"
           done < "$RUNNER_TEMP/platforms.tsv"
       - name: Sign image
         run: cosign sign --yes "$IMAGE"

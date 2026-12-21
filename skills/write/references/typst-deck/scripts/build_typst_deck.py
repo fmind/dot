@@ -139,9 +139,13 @@ def _raise_on_warnings(warnings: list[tuple[str, str]], *, strict_fonts: bool) -
         raise RuntimeError("Typst emitted unexpected warnings: " + "; ".join(others))
 
 
+def _is_macos_system_symlink(parent: Path) -> bool:
+    return sys.platform == "darwin" and parent.is_symlink() and parent.resolve() == Path(f"/private{parent}")
+
+
 def _validate_output_path(raw: Path, *, boundary: Path | None, label: str, forbid_source: Path | None = None) -> Path:
     candidate = raw if raw.is_absolute() else (Path.cwd() / raw)
-    if candidate.is_symlink() or candidate.parent.is_symlink():
+    if candidate.is_symlink() or (candidate.parent.is_symlink() and not _is_macos_system_symlink(candidate.parent)):
         raise ValueError(f"Refusing symlinked {label}: {raw}")
     resolved = candidate.parent.resolve() / candidate.name
     if boundary is not None and not resolved.is_relative_to(boundary.resolve()):

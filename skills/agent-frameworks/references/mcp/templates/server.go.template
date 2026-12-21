@@ -27,7 +27,12 @@ func newServer() *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "<package>_greet",
 		Description: "Return a greeting for a name.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			DestructiveHint: new(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   new(false),
+		},
 	}, func(_ context.Context, _ *mcp.CallToolRequest, args GreetArgs) (*mcp.CallToolResult, GreetResult, error) {
 		if args.Name == "" {
 			return nil, GreetResult{}, errors.New("name must not be empty")

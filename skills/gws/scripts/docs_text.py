@@ -17,38 +17,43 @@ def chip(kind: str, label: str | None) -> str:
     return f"[{kind}: {label}]" if label else f"[{kind}]"
 
 
-def _annotate_suggestion(run: dict[str, Any], text: str) -> str:
+def _annotate_suggestion(element: dict[str, Any], text: str) -> str:
     if not text:
         return text
-    if run.get("suggestedDeletionIds"):
-        return f"[del: {text}]"
-    if run.get("suggestedInsertionIds"):
-        return f"[ins: {text}]"
+    if element.get("suggestedInsertionIds"):
+        text = f"[ins: {text}]"
+    if element.get("suggestedDeletionIds"):
+        text = f"[del: {text}]"
     return text
 
 
 def _paragraph_run_text(run: dict[str, Any]) -> str:
     if "textRun" in run:
-        content = (run["textRun"] or {}).get("content")
+        text_run = run["textRun"] or {}
+        content = text_run.get("content")
         raw = content if isinstance(content, str) else ""
-        return _annotate_suggestion(run, raw)
+        return _annotate_suggestion(text_run, raw)
     if "inlineObjectElement" in run:
-        return _annotate_suggestion(run, "[inline object]")
+        return _annotate_suggestion(run["inlineObjectElement"] or {}, "[inline object]")
     if "person" in run:
-        person = (run["person"] or {}).get("personProperties") or {}
-        return _annotate_suggestion(run, chip("person", person.get("name") or person.get("email")))
+        person_el = run["person"] or {}
+        person = person_el.get("personProperties") or {}
+        return _annotate_suggestion(person_el, chip("person", person.get("name") or person.get("email")))
     if "richLink" in run:
-        link = (run["richLink"] or {}).get("richLinkProperties") or {}
-        return _annotate_suggestion(run, chip("link", link.get("title") or link.get("uri")))
+        link_el = run["richLink"] or {}
+        link = link_el.get("richLinkProperties") or {}
+        return _annotate_suggestion(link_el, chip("link", link.get("title") or link.get("uri")))
     if "dateElement" in run:
-        date = (run["dateElement"] or {}).get("dateElementProperties") or {}
-        return _annotate_suggestion(run, chip("date", date.get("displayText")))
+        date_el = run["dateElement"] or {}
+        date = date_el.get("dateElementProperties") or {}
+        return _annotate_suggestion(date_el, chip("date", date.get("displayText")))
     if "dropdown" in run:
-        dropdown = (run["dropdown"] or {}).get("dropdownProperties") or {}
-        return _annotate_suggestion(run, chip("dropdown", dropdown.get("displayValue")))
+        dropdown_el = run["dropdown"] or {}
+        dropdown = dropdown_el.get("dropdownProperties") or {}
+        return _annotate_suggestion(dropdown_el, chip("dropdown", dropdown.get("displayValue")))
     if "footnoteReference" in run:
         footnote = run["footnoteReference"] or {}
-        return _annotate_suggestion(run, chip("footnote", footnote.get("footnoteNumber")))
+        return _annotate_suggestion(footnote, chip("footnote", footnote.get("footnoteNumber")))
     return ""
 
 

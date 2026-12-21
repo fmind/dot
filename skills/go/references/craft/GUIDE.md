@@ -16,7 +16,7 @@ Apply [engineering/craft](../../../engineering/references/craft.md) for shared r
 - **Flat domain layout**: Put core types and domain logic in the root package (or cohesive `internal/<domain>` packages once it grows), and keep entry points thin under `cmd/<slug>/main.go`.
 - **No speculative layering**: Skip `pkg/`, empty `interfaces/`, and DI containers; accept small consumer-side interfaces at real I/O boundaries and return concrete structs.
 - **Zero-value usability**: Design structs so the zero value works sensibly where possible (`sync.Mutex`, `bytes.Buffer`).
-- **Cohesive files**: Mirror `<file>.go` with `<file>_test.go` (`package <pkg>_test` for public behavior), and keep receiver types consistent across every method of a type.
+- **Cohesive files**: Keep files around `~750` LOC or split by responsibility, mirror `<file>.go` with `<file>_test.go` (`package <pkg>_test` for public behavior), and keep receiver types consistent across every method of a type.
 
 ### Errors, naming, and docs
 
@@ -37,6 +37,6 @@ Check stdlib first, then require any dependency to clear the Tier A (production)
 ## Documentation
 
 - [Effective Go](https://go.dev/doc/effective_go)
-- [Google Go Style Guide](https://google.github.io/style/go/)
+- [Google Go Style Guide](https://google.github.io/styleguide/go/)
 - [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments)
 - Companion guides: [engineering/craft](../../../engineering/references/craft.md), [language](../language.md), [foundation](../foundation/GUIDE.md), [testing](../testing/GUIDE.md), [observability](../observability.md).

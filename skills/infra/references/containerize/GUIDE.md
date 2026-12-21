@@ -64,6 +64,7 @@ docker buildx build --platform linux/amd64 --push --tag "$IMAGE_REPOSITORY:$TAG"
 
 - **Scope image scans to `--scanners vuln,secret`**: `trivy.yaml` enables `license` scanning at `HIGH`/`CRITICAL`, which flags base OS GPL/LGPL libraries (`glibc`, `libgcc`) on every Linux image.
 - **Scan `/app/.venv` and audit licenses separately**: Keep `--skip-dirs ''` so `/app/.venv` is scanned, and audit installed Python package licenses against the CycloneDX SBOM or a reviewed `.trivyignore.yaml` OS-license allowlist (`uv.lock` has no license metadata and `trivy.yaml` skips `**/.venv`).
+- **Keep `.python-version` inside the build context**: Docker builds need `.python-version` when `uv python install` reads the pinned interpreter.
 - **Exclude secrets**: [.dockerignore](templates/.dockerignore) drops `.venv`, caches, DBs, `.git`, `.env*`, and `gha-creds-*.json`.
 - **Lint and update Dockerfiles**: Bump tags and digests together via [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md), reuse shared Buildx cache, and optionally pin `hadolint` (`mise use --pin hadolint`) alongside `docker buildx build --check` and Trivy.
 

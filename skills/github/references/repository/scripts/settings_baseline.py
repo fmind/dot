@@ -193,7 +193,7 @@ def _tag_ruleset_covers_releases(base: str, item: Record) -> bool:
     if exclude not in (None, []):
         return False
     rules = detail.get("rules")
-    return isinstance(rules, list) and {"deletion", "update", "non_fast_forward"} <= {
+    return isinstance(rules, list) and {"deletion", "update"} <= {
         rule.get("type") for rule in rules if isinstance(rule, dict)
     }
 
@@ -201,8 +201,16 @@ def _tag_ruleset_covers_releases(base: str, item: Record) -> bool:
 def _inspect_rulesets(base: str, report: Record) -> tuple[list[int], list[int]]:
     rulesets = api_get(f"{base}/rulesets?includes_parents=true&per_page=100", paginate=True)
     repo_rulesets = [item for item in rulesets if item.get("source_type", "Repository") == "Repository"]
-    owned = [_ruleset_id(item, base) for item in repo_rulesets if item.get("name") == RULESET_NAME]
-    owned_tags = [_ruleset_id(item, base) for item in repo_rulesets if item.get("name") == TAG_RULESET_NAME]
+    owned = [
+        _ruleset_id(item, base)
+        for item in repo_rulesets
+        if item.get("target", "branch") == "branch" and item.get("name") == RULESET_NAME
+    ]
+    owned_tags = [
+        _ruleset_id(item, base)
+        for item in repo_rulesets
+        if item.get("target") == "tag" and item.get("name") in TAG_RULESET_NAMES
+    ]
     report["rulesets"] = [{key: item.get(key) for key in ("id", "name", "enforcement")} for item in rulesets]
     report["release_tags_protected"] = any(_tag_ruleset_covers_releases(base, item) for item in rulesets)
     return owned, owned_tags
@@ -534,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
     except BaselineError as error:
         sys.stderr.write(f"error: {error}\n")
         return 1
-    expected, notes = expectations(after, args)
+    expected, notes, planned_writes = _plan(after, args)
     found = after.report
     if code_scanning_queued and found.get("code_scanning_default") == "not-configured":
         notes.append("CodeQL default setup queued asynchronously (HTTP 202); rerun --check once setup completes")
@@ -553,6 +561,8 @@ def main(argv: list[str] | None = None) -> int:
         result["changed"] = {
             key: [before.report.get(key), value] for key, value in found.items() if before.report.get(key) != value
         }
+    else:
+        result["planned_writes"] = [{"method": method, "path": path} for method, path, _ in planned_writes]
     sys.stdout.write(json.dumps(result, indent=2) + "\n")
     return 1 if drift else 0
 

@@ -59,6 +59,5 @@ Deliver only authorized changes while preserving the index, branch state, and en
 
 - [Git reference](https://git-scm.com/docs)
 - [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
-- [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - [Git LFS](https://git-lfs.com/)
 - Companion skills: [github](../github/SKILL.md), [full-review](../full-review/SKILL.md).

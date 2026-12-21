@@ -43,18 +43,22 @@ if tool == "git" and args[:2] == ["clone", "https://github.com/fmind/dot.git"]:
 elif tool == "mise" and "which" in args and args[-1] == "chezmoi":
     print(os.environ["FAKE_CHEZMOI_BIN"])
 elif tool == "curl" and "FAKE_MISE_STOCK" in os.environ:
-    # Stand in for https://mise.run, including an interrupted transfer of valid shell.
+    import io, tarfile
+    dest = args[args.index("-o") + 1]
+    url = args[-1]
+    Path(f"{{os.environ['BOOTSTRAP_LOG']}}.requested").write_text(url, encoding="utf-8")
     if os.environ.get("FAKE_MISE_TRUNCATED"):
-        script = 'touch "$BOOTSTRAP_LOG.executed"\\n'
-    else:
-        script = 'printf "%s" "${{MISE_VERSION:-}}" > "$BOOTSTRAP_LOG.requested"\\n'
-        script += 'mkdir -p "$HOME/.local/bin" && cp "$FAKE_MISE_STOCK" "$HOME/.local/bin/mise"\\n'
-    if "-o" in args:
-        Path(args[args.index("-o") + 1]).write_text(script)
-    else:
-        print(script)
-    if os.environ.get("FAKE_MISE_TRUNCATED"):
+        Path(dest).write_bytes(b"partial-tar")
         raise SystemExit(18)
+    buf = io.BytesIO()
+    stock_path = Path(os.environ["FAKE_MISE_STOCK"])
+    payload = b"tampered" if os.environ.get("FAKE_MISE_TAMPERED") else stock_path.read_bytes()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        info = tarfile.TarInfo("mise/bin/mise")
+        info.size = len(payload)
+        info.mode = 0o755
+        tf.addfile(info, io.BytesIO(payload))
+    Path(dest).write_bytes(buf.getvalue())
 elif tool == "curl":
     raise SystemExit(99)
 """
@@ -92,12 +96,12 @@ class BootstrapFixture:
         if not chezmoi_installed:
             self.environment["FAKE_CHEZMOI_BIN"] = str(stock / "chezmoi")
 
-    def run(self) -> subprocess.CompletedProcess[str]:
+    def run(self, *, script: Path = INSTALLER) -> subprocess.CompletedProcess[str]:
         bash = shutil.which("bash")
         if bash is None:
             raise AssertionError("bash must be installed")
         return subprocess.run(
-            [bash, str(INSTALLER)],
+            [bash, str(script)],
             env=self.environment,
             check=False,
             capture_output=True,
@@ -166,13 +170,59 @@ def test_missing_chezmoi_uses_locked_repository_install(tmp_path: Path) -> None:
 
 
 def test_missing_mise_is_installed_at_the_tested_version(tmp_path: Path) -> None:
+    import hashlib
+    import io
+    import platform
+    import tarfile
+
     fixture = BootstrapFixture(tmp_path, mise_installed=False)
-    result = fixture.run()
+    stock = Path(fixture.environment["FAKE_MISE_STOCK"])
+    # Tampered archive against real install.sh fails checksum verification before extraction.
+    fixture.environment["FAKE_MISE_TAMPERED"] = "1"
+    bad = fixture.run()
+    assert bad.returncode != 0
+    assert "checksum mismatch" in bad.stderr
+    assert not (fixture.home / ".local/bin/mise").exists()
+    fixture.environment.pop("FAKE_MISE_TAMPERED")
+    fixture.log.unlink()
+
+    # Valid archive with matching pinned SHA-256 installs ~/.local/bin/mise atomically.
+    buf = io.BytesIO()
+    payload = stock.read_bytes()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        info = tarfile.TarInfo("mise/bin/mise")
+        info.size = len(payload)
+        info.mode = 0o755
+        tf.addfile(info, io.BytesIO(payload))
+    expected_sha = hashlib.sha256(buf.getvalue()).hexdigest()
+    # Patch only the current platform's SHA in a temp copy so real sha256sum verifies the tarball.
+    machine = platform.machine().lower()
+    plat = (
+        "macos-arm64"
+        if sys.platform == "darwin"
+        else ("linux-arm64" if machine in {"aarch64", "arm64"} else "linux-x64")
+    )
+    patched = tmp_path / "install.sh"
+    text = INSTALLER.read_text(encoding="utf-8")
+    patched.write_text(
+        re.sub(rf'(mise_platform="{plat}"\s+mise_sha256=")[0-9a-f]{{64}}"', rf'\g<1>{expected_sha}"', text),
+        encoding="utf-8",
+    )
+    # Use a deterministic tarball without gzip mtime variance.
+    fixture.bin.joinpath("curl").write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\nfrom pathlib import Path\n"
+        'args = sys.argv[1:]\nPath(os.environ["BOOTSTRAP_LOG"] + ".requested").write_text(args[-1])\n'
+        f'Path(args[args.index("-o") + 1]).write_bytes({buf.getvalue()!r})\n',
+        encoding="utf-8",
+    )
+    fixture.bin.joinpath("curl").chmod(0o755)
+    result = fixture.run(script=patched)
 
     assert result.returncode == 0, result.stdout + result.stderr
     requested = Path(f"{fixture.log}.requested").read_text(encoding="utf-8")
-    assert requested == f"v{pinned_mise_version()}"
-    assert [call["tool"] for call in fixture.calls()[:2]] == ["curl", "git"]
+    assert f"v{pinned_mise_version()}/mise-v{pinned_mise_version()}-{plat}.tar.gz" in requested
+    assert (fixture.home / ".local/bin/mise").is_file()
 
 
 def test_interrupted_mise_download_is_never_executed(tmp_path: Path) -> None:
@@ -181,7 +231,7 @@ def test_interrupted_mise_download_is_never_executed(tmp_path: Path) -> None:
     result = fixture.run()
 
     assert result.returncode == 18, result.stdout + result.stderr
-    assert not Path(f"{fixture.log}.executed").exists()
+    assert not (fixture.home / ".local/bin/mise").exists()
     assert not fixture.source.exists()
     (download,) = fixture.calls()
     assert download["tool"] == "curl"
@@ -408,16 +458,15 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(
     result, home, events = run_task_bootstrap(tmp_path, task, dot_binary, old_dot=old_dot)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert events[:7] == [
+    assert events[:6] == [
         "repository-install",
         "seed",
         "global-install",
-        "prune",
         "reshim",
         "deploy",
         "apply",
     ]
-    assert events[7:13] == [
+    assert events[6:12] == [
         f"dot sync --source {home / 'source'} --quiet",
         "theme-cache",
         "supagents-build",
@@ -425,7 +474,8 @@ def test_bootstrap_finishes_trust_and_theme_in_one_run(
         f"dot trust all {home / 'source'}",
         "completions",
     ]
-    assert events[13:] == (["hooks", "vim"] if task == "install" else [])
+    assert events[12:14] == ["prune", "reshim"]
+    assert events[14:] == (["hooks", "vim"] if task == "install" else [])
     agy = json.loads((home / ".gemini/antigravity-cli/settings.json").read_text())
     assert agy["trustedWorkspaces"] == [str(home / "source")]
     assert (home / ".cache/bat/fmind-theme.stamp").is_file()

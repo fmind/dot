@@ -72,7 +72,7 @@ func TestDotBinaryContracts(t *testing.T) {
 		}
 	}
 
-	// Config --json works with global flag before or after subcommand.
+	// Config --json works with global flag before or after subcommand, and root --config beats DOT_CONFIG_PATH.
 	cfgJSON, _, code := run("config", "--no-color", "--json")
 	if code != 0 {
 		t.Fatalf("config --json exit %d", code)
@@ -81,6 +81,20 @@ func TestDotBinaryContracts(t *testing.T) {
 	if err := json.Unmarshal([]byte(cfgJSON), &cfgDoc); err != nil || cfgDoc["schema"] != "dot.config/v1" {
 		t.Fatalf("unexpected config json: %v %s", err, cfgJSON)
 	}
+	overrideCfg := filepath.Join(t.TempDir(), "dot.yaml")
+	if err := os.WriteFile(overrideCfg, []byte("privacy:\n  allowed_tokens: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	overrideCmd := exec.CommandContext(t.Context(), bin, "--config", overrideCfg, "config", "--no-color", "--json")
+	overrideCmd.Env = slices.Concat(env, []string{"DOT_CONFIG_PATH=" + filepath.Join(t.TempDir(), "missing.yaml")})
+	overrideOut, err := overrideCmd.Output()
+	if err != nil {
+		t.Fatalf("root --config override failed: %v", err)
+	}
+	var overrideDoc map[string]any
+	if err := json.Unmarshal(overrideOut, &overrideDoc); err != nil || overrideDoc["path"] != overrideCfg {
+		t.Fatalf("root --config did not beat DOT_CONFIG_PATH: %v %s", err, overrideOut)
+	}
 
 	// Fish completion generation works natively via urfave/cli/v3.
 	comp, _, code := run("completion", "fish")
@@ -88,7 +102,7 @@ func TestDotBinaryContracts(t *testing.T) {
 		t.Fatalf("completion fish = (%d, %q)", code, comp)
 	}
 
-	// Unknown flags and conflicting flags exit 2 with empty stdout.
+	// Unknown flags, conflicting flags, unknown provider, and unknown subcommand exit 2 with empty stdout.
 	out, _, code = run("--unknown-flag")
 	if code != 2 || out != "" {
 		t.Fatalf("--unknown-flag = (%q, %d), want empty/2", out, code)
@@ -96,6 +110,14 @@ func TestDotBinaryContracts(t *testing.T) {
 	out, _, code = run("doctor", "--headroom", "--fix")
 	if code != 2 || out != "" {
 		t.Fatalf("doctor --headroom --fix = (%q, %d), want empty/2", out, code)
+	}
+	out, _, code = run("login", "bogus")
+	if code != 2 || out != "" {
+		t.Fatalf("login bogus = (%q, %d), want empty/2", out, code)
+	}
+	out, _, code = run("nonexistent")
+	if code != 2 || out != "" {
+		t.Fatalf("nonexistent = (%q, %d), want empty/2", out, code)
 	}
 
 	// Broken stdout pipe (EPIPE) exits 0 without stderr noise.
@@ -115,18 +137,35 @@ func TestDotBinaryContracts(t *testing.T) {
 		t.Fatalf("EPIPE exit = %v, want 0 (stderr=%q)", runErr, pipeErr.String())
 	}
 
-	// SIGTERM exits 143.
+	// Deterministic SIGTERM exits 143 using a blocking PATH stub.
+	stubDir := t.TempDir()
+	marker := filepath.Join(stubDir, "started")
+	stub := filepath.Join(stubDir, "mise")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\necho ok > "+marker+"\nexec sleep 10\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	sigCmd := exec.CommandContext(t.Context(), bin, "doctor", "--deep")
-	sigCmd.Env = slices.Concat(env, []string{"PATH=" + t.TempDir()})
+	sigCmd.Env = slices.Concat(env, []string{"PATH=" + stubDir + ":/usr/bin:/bin"})
 	if err := sigCmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(15 * time.Millisecond)
-	_ = sigCmd.Process.Signal(syscall.SIGTERM)
-	waitErr := sigCmd.Wait()
-	if waitErr != nil {
-		if ee, ok := errors.AsType[*exec.ExitError](waitErr); ok && ee.ExitCode() != 143 && ee.ExitCode() != 1 {
-			t.Fatalf("SIGTERM exit = %d, want 143 (or 1 if finished before signal)", ee.ExitCode())
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(marker); err == nil {
+			break
 		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		_ = sigCmd.Process.Kill()
+		t.Fatalf("blocking stub never started: %v", err)
+	}
+	if err := sigCmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	waitErr := sigCmd.Wait()
+	ee, ok := errors.AsType[*exec.ExitError](waitErr)
+	if !ok || ee.ExitCode() != 143 {
+		t.Fatalf("SIGTERM exit = %v, want 143", waitErr)
 	}
 }

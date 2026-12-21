@@ -31,13 +31,18 @@ def validate_candidate_url(url: str, *, allow_custom_domain: bool = False) -> st
     return url
 
 
-def fetch_identity_token(audience: str) -> str:
+def fetch_identity_token(audience: str, *, impersonate_service_account: str | None = None) -> str:
     """Request an OpenID Connect identity token for the candidate audience via gcloud."""
     gcloud = shutil.which("gcloud")
     if gcloud is None:
         raise RuntimeError("gcloud executable not found on PATH")
+    cmd = [gcloud, "auth", "print-identity-token", f"--audiences={audience}"]
+    if impersonate_service_account:
+        if any(ch.isspace() for ch in impersonate_service_account):
+            raise ValueError("Invalid impersonated service account")
+        cmd.append(f"--impersonate-service-account={impersonate_service_account}")
     result = subprocess.run(
-        [gcloud, "auth", "print-identity-token", f"--audiences={audience}"],
+        cmd,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -47,6 +52,13 @@ def fetch_identity_token(audience: str) -> str:
     token = result.stdout.strip()
     if result.returncode != 0 or not token or any(ch.isspace() for ch in token):
         raise RuntimeError("Failed to obtain an identity token from gcloud")
+    return token
+
+
+def _read_token_stdin() -> str:
+    token = sys.stdin.read().strip()
+    if not token or any(ch.isspace() for ch in token):
+        raise ValueError("Expected a single non-empty identity token on stdin")
     return token
 
 
@@ -76,6 +88,8 @@ def probe_endpoint(
 def probe_candidate(
     url: str,
     *,
+    audience: str | None = None,
+    token: str | None = None,
     check_unauth: bool = False,
     allow_custom_domain: bool = False,
     token_fetcher: Callable[[str], str] = fetch_identity_token,
@@ -83,15 +97,18 @@ def probe_candidate(
 ) -> None:
     """Verify optional unauthenticated 401/403 rejection plus authenticated /health and /ready HTTP 200."""
     origin = validate_candidate_url(url, allow_custom_domain=allow_custom_domain)
+    token_audience = (
+        validate_candidate_url(audience, allow_custom_domain=allow_custom_domain) if audience is not None else origin
+    )
     host = urlsplit(origin).netloc
     if check_unauth:
         for route in ("/health", "/ready"):
             status = probe_endpoint(host, route, None, connection_factory=connection_factory)
             if status not in (401, 403):
                 raise RuntimeError(f"Unauthenticated {route} returned HTTP {status}; expected 401 or 403")
-    token = token_fetcher(origin)
+    bearer = token if token is not None else token_fetcher(token_audience)
     for route in ("/health", "/ready"):
-        status = probe_endpoint(host, route, token, connection_factory=connection_factory)
+        status = probe_endpoint(host, route, bearer, connection_factory=connection_factory)
         if status != 200:
             raise RuntimeError(f"Candidate route {route} returned HTTP {status}")
 
@@ -102,11 +119,33 @@ def main() -> int:
     if hasattr(parser, "suggest_on_error"):
         parser.suggest_on_error = True
     parser.add_argument("url", help="Candidate Cloud Run tag URL (https://<tag>---<service>-<hash>.a.run.app)")
+    parser.add_argument("--audience", default=None, help="Canonical Cloud Run service URL used as ID-token audience")
+    parser.add_argument("--token-stdin", action="store_true", help="Read the invoker ID token from stdin")
+    parser.add_argument(
+        "--impersonate-service-account",
+        default=None,
+        help="Service account passed to gcloud auth print-identity-token",
+    )
     parser.add_argument("--check-unauth", action="store_true", help="Assert unauthenticated probes return 401/403")
     parser.add_argument("--allow-custom-domain", action="store_true", help="Allow a verified public HTTPS hostname")
     args = parser.parse_args()
     try:
-        probe_candidate(args.url, check_unauth=args.check_unauth, allow_custom_domain=args.allow_custom_domain)
+        if args.token_stdin and args.impersonate_service_account:
+            raise ValueError("Do not combine --token-stdin and --impersonate-service-account")
+        supplied_token = _read_token_stdin() if args.token_stdin else None
+        fetcher = (
+            (lambda aud: fetch_identity_token(aud, impersonate_service_account=args.impersonate_service_account))
+            if args.impersonate_service_account
+            else fetch_identity_token
+        )
+        probe_candidate(
+            args.url,
+            audience=args.audience,
+            token=supplied_token,
+            check_unauth=args.check_unauth,
+            allow_custom_domain=args.allow_custom_domain,
+            token_fetcher=fetcher,
+        )
     except (OSError, ValueError, RuntimeError, http.client.HTTPException, subprocess.SubprocessError) as error:
         sys.stderr.write(f"Error: {error}\n")
         return 1

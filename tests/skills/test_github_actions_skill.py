@@ -43,7 +43,7 @@ def test_ci_template_supports_reusable_non_editable_release_gating() -> None:
         if step.get("uses", "").startswith("fmind/.github/actions/setup-mise@")
     )
     assert go_setup["uses"].endswith("@e257518ba4387ec943f20986b819f7798d10d2fc")
-    assert (go_setup.get("with") or {}).get("version", "2026.12.11") == "2026.12.11"
+    assert go_setup["with"]["version"] == "2026.12.12"
     go_commands = [step["run"] for step in ci_go["jobs"]["check"]["steps"] if "run" in step]
     assert "go mod download" in go_commands
     assert any("mise run check:vuln" in cmd for cmd in go_commands)
@@ -61,7 +61,7 @@ def test_go_security_and_goreleaser_templates_pin_and_attest() -> None:
         if step.get("uses", "").startswith("fmind/.github/actions/setup-mise@")
     )
     assert sec_setup["uses"].endswith("@e257518ba4387ec943f20986b819f7798d10d2fc")
-    assert sec_setup["with"].get("version", "2026.12.11") == "2026.12.11"
+    assert sec_setup["with"]["version"] == "2026.12.12"
     assert sec_setup["with"]["cache"] is False
     sec_commands = [step["run"] for step in sec_go["jobs"]["scan"]["steps"] if "run" in step]
     assert "mise run check:vuln" in sec_commands
@@ -76,7 +76,7 @@ def test_go_security_and_goreleaser_templates_pin_and_attest() -> None:
         step for step in release_job["steps"] if step.get("uses", "").startswith("fmind/.github/actions/setup-mise@")
     )
     assert cd_setup["uses"].endswith("@e257518ba4387ec943f20986b819f7798d10d2fc")
-    assert cd_setup["with"].get("version", "2026.12.11") == "2026.12.11"
+    assert cd_setup["with"]["version"] == "2026.12.12"
     assert cd_setup["with"]["cache"] is False
     perms = release_job["permissions"]
     assert perms["attestations"] == "write"

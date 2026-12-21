@@ -22,8 +22,9 @@ dev = [
 
 [tool.uv]
 package = false
-# 48h supply-chain cooldown matching mise.toml; override per package only for urgent CVE fixes or timestamp-bounded first-party releases.
+# 48h supply-chain cooldown matching mise.toml; exempt first-party supagents to match dot_config/mise/config.toml.
 exclude-newer = "2d"
+exclude-newer-package = { supagents = false }
 no-build = true
 preview-features = ["audit-command", "malware-check"]
 

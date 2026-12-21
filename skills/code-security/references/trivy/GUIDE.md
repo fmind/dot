@@ -20,7 +20,7 @@ trivy --config trivy.yaml fs .                                    # repo: deps, 
 trivy --config trivy.yaml config --severity MEDIUM,HIGH,CRITICAL . # IaC + Dockerfile misconfigs incl. MEDIUM
 trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --input tmp/image.tar      # local tarball (check:image)
 trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret <registry>/<slug>@<digest> # pushed digest
-trivy --config trivy.yaml image --skip-dirs '' --format cyclonedx -o sbom.json <registry>/<slug>@<digest>
+trivy --config trivy.yaml image --skip-dirs '' --scanners '' --format cyclonedx -o sbom.json <registry>/<slug>@<digest>
 trivy --config trivy.yaml fs --tf-vars terraform.example.tfvars . # OpenTofu modules
 ```
 

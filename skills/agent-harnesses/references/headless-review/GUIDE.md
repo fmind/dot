@@ -13,68 +13,20 @@ Host tool allowlists and permission boundaries live in [cross-harness-agents](..
 
 ### 1. Run preflight shadowing check and capture frozen evidence
 
-- Run `dot context --check` at the repo root and walk `$PWD` up to the git root, refusing any project agent or config path or symlink below because project profiles silently shadow global roles.
-- Run deterministic gates first and write diffs, a bounded manifest (`git ls-files` or `find`), `--help`, gate logs, and PNG/DOM renders into a read-only `--add-dir` temp dir so `read_file`-only reviewers do not guess files.
-- Always pass absolute paths in `-p`, since clean-context `agy` reviewers strip CWD and fail closed (`BLOCK`) on unreadable primary targets.
+- Run [run_review.py](scripts/run_review.py) from the target repo: it runs `dot context --check`, walks `$PWD` to the git root refusing any local `.agents/{agents,agents.json,hooks.json,mcp_config.json,plugins*}` or sibling harness config, captures `git diff HEAD` (falling back to `--cached`), mounts the temp evidence dir via `--add-dir`, passes `--no-server`, and prints the validated `.structured_output` JSON before cleaning up.
 
 ```bash
-set -eu
-repo_root="$(cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)" && pwd -P)"
-dot context --check --project "$repo_root"
-walk_dir="$(pwd -P)"
-while :; do
-  for suspect in \
-    "$walk_dir/.agents/agents" "$walk_dir/.agents/agents.json" \
-    "$walk_dir/.agent/agents" "$walk_dir/_agents/agents" "$walk_dir/_agent/agents" \
-    "$walk_dir/.gemini/config.json" "$walk_dir/.github/agents" "$walk_dir/.pi/agents"; do
-    if [ -e "$suspect" ] || [ -L "$suspect" ]; then
-      printf 'refusing untrusted repo agent path: %s\n' "$suspect" >&2
-      exit 1
-    fi
-  done
-  [ "$walk_dir" = "$repo_root" ] || [ "$walk_dir" = "/" ] && break
-  walk_dir="$(dirname "$walk_dir")"
-done
-render_dir="$(cd "$(mktemp -d /tmp/agy-review.XXXXXX)" && pwd -P)"
-trap 'rm -rf -- "$render_dir"' EXIT INT TERM
-agy_review="$render_dir/review.json"
-git diff > "$render_dir/working.diff"
-git status --short > "$render_dir/files.txt"
-agy --agent fmind-review-code --model gemini-helium-medium --print-timeout 20m --output-format json \
-  --sandbox --disable-slash-commands --settings '{"allowNonWorkspaceAccess":false}' --add-dir "$render_dir" \
-  --json-schema ~/.agents/skills/agent-harnesses/references/headless-review/references/review.schema.json \
-  -p "Read $render_dir/working.diff, $render_dir/files.txt, and referenced files under $PWD using absolute paths against your Audit Rubric." \
-  > "$agy_review"
-jq -e '.status == "SUCCESS" and (.finished_reason // null) == null and (.structured_output.verdict | IN("PASS", "REVISE", "BLOCK"))' "$agy_review" >/dev/null
+python3 -I ~/.agents/skills/agent-harnesses/references/headless-review/scripts/run_review.py \
+  --mode code --agent fmind-review-code --model gemini-helium-medium --timeout 20m
 ```
 
 ### 2. Isolate `fmind-review-factcheck` on secret-bearing repos
 
-- Copy only sanitized extracts into a canonical `/var/tmp` sandbox and validate the JSON verdict on separate statements under `set -eu`.
-- Merge `~/.gemini/antigravity-cli/settings.json` `.permissions.deny` with loopback and cloud-metadata `read_url`/`execute_url` denies via `jq` so `--settings` array replacement preserves local denies.
+- Pass `--mode factcheck --extract <sanitized-file>`: the script copies only the extract into a `0700` `/var/tmp` sandbox, merges `~/.gemini/antigravity-cli/settings.json` `.permissions.deny` with loopback and cloud-metadata `read_url`/`execute_url` denies, and enforces the same fail-closed verdict check.
 
 ```bash
-set -eu
-fact_dir="$(cd "$(mktemp -d /var/tmp/agy-factcheck.XXXXXX)" && pwd -P)"
-trap 'rm -rf -- "$fact_dir"' EXIT INT TERM
-if [ -f ~/.gemini/antigravity-cli/settings.json ]; then
-  base_deny="$(jq -c '.permissions.deny // []' ~/.gemini/antigravity-cli/settings.json)"
-else
-  base_deny='[]'
-fi
-fact_settings="$(jq -cn --argjson base "$base_deny" \
-  '{allowNonWorkspaceAccess:false, permissions:{deny:($base + [
-    "read_url(localhost)","execute_url(localhost)","read_url(127.0.0.1)","execute_url(127.0.0.1)",
-    "read_url([::1])","execute_url([::1])","read_url(0.0.0.0)","execute_url(0.0.0.0)",
-    "read_url(169.254.169.254)","execute_url(169.254.169.254)",
-    "read_url(metadata.google.internal)","execute_url(metadata.google.internal)"
-  ] | unique)}}')"
-# copy sanitized draft extracts into "$fact_dir/extract.md", then run:
-(cd "$fact_dir" && agy --agent fmind-review-factcheck --model gemini-helium-medium --print-timeout 15m --output-format json \
-  --sandbox --disable-slash-commands --settings "$fact_settings" \
-  --json-schema ~/.agents/skills/agent-harnesses/references/headless-review/references/review.schema.json \
-  -p "Fact-check $fact_dir/extract.md strictly against your Audit Rubric.") > "$fact_dir/review.json"
-jq -e '.status == "SUCCESS" and (.finished_reason // null) == null and (.structured_output.verdict | IN("PASS", "REVISE", "BLOCK"))' "$fact_dir/review.json" >/dev/null
+python3 -I ~/.agents/skills/agent-harnesses/references/headless-review/scripts/run_review.py \
+  --mode factcheck --extract /path/to/sanitized-extract.md --model gemini-helium-medium --timeout 15m
 ```
 
 ## Gotchas

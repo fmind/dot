@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import io
 import json
 import os
@@ -95,6 +96,7 @@ RISKY_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?:\.ssh/|id_(?:rsa|ed25519|ecdsa)\b|\.aws/credentials|\.netrc\b|/etc/shadow\b|\.gnupg\b|\.kube/config\b|\.docker/config\.json\b|"
             r"\.config/gcloud\b|application_default_credentials\.json\b|\.config/gh/hosts\.yml\b|\.config/dot/secrets\b|"
+            r"\.config/gws\b|\.private\.fish\b|\.sonar/sonarqube-cli/tokens\.json\b|"
             r"\.gemini/(?:oauth_creds|antigravity)|\.pi/agent/auth\.json\b|"
             r"(?:^|[\s\"'/(=`])\.env(?!(?:\.(?:example|sample|template|dist))\b)(?:\.[A-Za-z0-9_.-]+)?(?=$|[\s\"');,`&|]))"
         ),
@@ -202,6 +204,7 @@ def _is_auto_exec_path(name_low: str, suffix_low: str, parent_parts: tuple[str, 
     is_mise_config = suffix_low == ".toml" and (
         name_low.startswith(("mise.", ".mise."))
         or (bool(low_parts) and low_parts[-1] in {"mise", ".mise"} and name_low.startswith("config"))
+        or (len(low_parts) >= 2 and low_parts[-1] == "conf.d" and low_parts[-2] in {"mise", ".mise"})
     )
     return (
         name_low in AUTO_EXEC_FILENAMES
@@ -225,42 +228,85 @@ def _line_has_shell_continuation(line: str) -> bool:
     return trimmed.endswith(("|", "||", "&&"))
 
 
-def _find_multiline_shell_true_calls(text: str) -> list[tuple[int, str]]:
-    """Find subprocess/run calls passing shell=True across lines, ignoring comments and strings."""
+_SUBPROCESS_CALL_NAMES = frozenset({"run", "Popen", "call", "check_call", "check_output"})
+
+
+def _is_shell_true_call(node: ast.Call) -> bool:
+    func = node.func
+    is_target = (isinstance(func, ast.Name) and func.id in _SUBPROCESS_CALL_NAMES) or (
+        isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "subprocess"
+    )
+    if not is_target:
+        return False
+    return any(
+        kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True for kw in node.keywords
+    )
+
+
+def _find_python_shell_true_ast(text: str) -> list[tuple[int, str]] | None:
+    """Return AST-detected shell=True subprocess calls, or None if syntax fails."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None
+    lines = LINE_SPLIT_RE.split(text)
+    hits: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _is_shell_true_call(node):
+            line_no = node.lineno
+            snippet = lines[line_no - 1] if 1 <= line_no <= len(lines) else "shell=True"
+            hits.append((line_no, snippet))
+    return hits
+
+
+def _call_has_top_level_shell_true(tokens: list[tokenize.TokenInfo], open_idx: int) -> tuple[bool, int]:
+    depth, scan, found = 1, open_idx + 1, False
+    while scan < len(tokens) and depth > 0:
+        cur = tokens[scan]
+        if cur.string == "(":
+            depth += 1
+        elif cur.string == ")":
+            depth -= 1
+        elif (
+            depth == 1
+            and cur.type == tokenize.NAME
+            and cur.string == "shell"
+            and scan + 2 < len(tokens)
+            and tokens[scan + 1].string == "="
+            and tokens[scan + 2].type == tokenize.NAME
+            and tokens[scan + 2].string == "True"
+        ):
+            found = True
+        scan += 1
+    return found, scan
+
+
+def _find_shell_true_tokens(text: str) -> list[tuple[int, str]]:
     hits: list[tuple[int, str]] = []
     skip = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT}
     for match in SHELL_CALL_START_RE.finditer(text):
-        snippet_raw = text[match.start() : match.start() + MAX_CALL_SCAN_CHARS]
         tokens: list[tokenize.TokenInfo] = []
         with suppress(tokenize.TokenError, IndentationError):
             tokens.extend(
-                tok for tok in tokenize.generate_tokens(io.StringIO(snippet_raw).readline) if tok.type not in skip
+                tok
+                for tok in tokenize.generate_tokens(io.StringIO(text[match.start() :]).readline)
+                if tok.type not in skip
             )
         open_idx = next((i for i, tok in enumerate(tokens) if tok.string == "("), None)
         if open_idx is None:
             continue
-        depth, scan, found = 1, open_idx + 1, False
-        while scan < len(tokens) and depth > 0:
-            cur = tokens[scan]
-            if cur.string == "(":
-                depth += 1
-            elif cur.string == ")":
-                depth -= 1
-            elif (
-                depth == 1
-                and cur.type == tokenize.NAME
-                and cur.string == "shell"
-                and scan + 2 < len(tokens)
-                and tokens[scan + 1].string == "="
-                and tokens[scan + 2].type == tokenize.NAME
-                and tokens[scan + 2].string == "True"
-            ):
-                found = True
-            scan += 1
+        found, scan = _call_has_top_level_shell_true(tokens, open_idx)
         if found:
             line_no = len(LINE_SPLIT_RE.findall(text[: match.start()])) + 1
             hits.append((line_no, " ".join(tok.string for tok in tokens[: min(scan, 24)])))
     return hits
+
+
+def _find_multiline_shell_true_calls(text: str, *, is_python: bool) -> list[tuple[int, str]]:
+    """Find subprocess/run calls passing shell=True across lines, ignoring comments and docstrings."""
+    if is_python and (ast_hits := _find_python_shell_true_ast(text)) is not None:
+        return ast_hits
+    return _find_shell_true_tokens(text)
 
 
 def _scan_multiline_risks(
@@ -268,6 +314,7 @@ def _scan_multiline_risks(
     text: str,
     lines: list[str],
     *,
+    is_python: bool,
     rules: tuple[tuple[str, re.Pattern[str]], ...],
     seen_risky: set[tuple[int, str]],
     risky_patterns: list[dict[str, Any]],
@@ -292,12 +339,32 @@ def _scan_multiline_risks(
                         {"path": rel, "line": start_line, "rule": rule_name, "snippet": sanitize_snippet(buf)}
                     )
         idx += 1
-    for line_no, snippet in _find_multiline_shell_true_calls(text):
+    for line_no, snippet in _find_multiline_shell_true_calls(text, is_python=is_python):
         if (line_no, "eval_or_exec") not in seen_risky:
             seen_risky.add((line_no, "eval_or_exec"))
             risky_patterns.append(
                 {"path": rel, "line": line_no, "rule": "eval_or_exec", "snippet": sanitize_snippet(snippet)}
             )
+
+
+def _python_code_lines(text: str) -> tuple[bool, set[int]]:
+    """Return (parsed_ok, docstring_line_numbers) so docstrings are not flagged as executable eval/exec."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return False, set()
+    doc_lines: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            first = node.body[0]
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+            ):
+                end = first.end_lineno or first.lineno
+                doc_lines.update(range(first.lineno, end + 1))
+    return True, doc_lines
 
 
 def _scan_text_file(
@@ -311,6 +378,8 @@ def _scan_text_file(
     high_hits = vs_hits = 0
     rules = (*RISKY_RULES, *extra_rules)
     seen_risky: set[tuple[int, str]] = set()
+    is_python = rel.lower().endswith(".py")
+    py_parsed, doc_lines = _python_code_lines(text) if is_python else (False, set())
     lines = LINE_SPLIT_RE.split(text)
     for line_no, line in enumerate(lines, start=1):
         if high_hits < MAX_UNSAFE_CHARS_PER_FILE or vs_hits < MAX_UNSAFE_CHARS_PER_FILE:
@@ -333,13 +402,24 @@ def _scan_text_file(
             risky_patterns.append(
                 {"path": rel, "line": line_no, "rule": "mixed_script_homoglyph", "snippet": sanitize_snippet(line)}
             )
+        in_docstring = is_python and py_parsed and line_no in doc_lines
         for rule_name, pattern in rules:
+            if in_docstring and rule_name == "eval_or_exec":
+                continue
             if pattern.search(line):
                 seen_risky.add((line_no, rule_name))
                 risky_patterns.append(
                     {"path": rel, "line": line_no, "rule": rule_name, "snippet": sanitize_snippet(line)}
                 )
-    _scan_multiline_risks(rel, text, lines, rules=rules, seen_risky=seen_risky, risky_patterns=risky_patterns)
+    _scan_multiline_risks(
+        rel,
+        text,
+        lines,
+        is_python=is_python,
+        rules=rules,
+        seen_risky=seen_risky,
+        risky_patterns=risky_patterns,
+    )
 
 
 def _decode_text_bytes(raw_bytes: bytes) -> str | None:

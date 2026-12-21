@@ -108,7 +108,7 @@ func writeStamp(stamp, digest string) error {
 }
 
 func runHookTool(ctx context.Context, r runner.Runner, cmd []string, env map[string]string, check bool) (runner.CommandResult, error) {
-	res, err := r.Run(ctx, cmd, runner.RunOptions{Env: env, Timeout: hookTimeout, Check: false})
+	res, err := r.Run(ctx, cmd, runner.RunOptions{Env: env, ExactEnv: true, Timeout: hookTimeout, Check: false})
 	if err != nil {
 		if _, isTimeout := errors.AsType[*errs.TimeoutError](err); isTimeout {
 			return res, errs.New(errs.CodeTimeout, fmt.Sprintf("%s timed out after %.0fs", strings.Join(cmd, " "), hookTimeout.Seconds()))
@@ -134,28 +134,12 @@ func isExecutable(p string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
 }
 
-func lookInPath(name, pathEnv string) (string, bool) {
-	if pathEnv == "" {
-		return "", false
-	}
-	for dir := range strings.SplitSeq(pathEnv, string(os.PathListSeparator)) {
-		if dir == "" {
-			continue
-		}
-		cand := filepath.Join(dir, name)
-		if isExecutable(cand) {
-			return cand, true
-		}
-	}
-	return "", false
-}
-
 func resolveHookTool(name, home string, env map[string]string) (string, bool) {
 	shim := filepath.Join(home, ".local", "share", "mise", "shims", name)
 	if isExecutable(shim) {
 		return shim, true
 	}
-	if p, ok := lookInPath(name, env["PATH"]); ok {
+	if p, ok := fsx.LookInPath(name, env["PATH"]); ok {
 		return p, true
 	}
 	if _, hasCustomPath := env["PATH"]; !hasCustomPath {
@@ -333,7 +317,7 @@ func syncSupagents(ctx context.Context, r runner.Runner, source, home, cacheDir 
 }
 
 func syncSystemdUser(ctx context.Context, r runner.Runner, home, cacheDir string, env map[string]string, write bool, stderr io.Writer) (*Result, error) {
-	systemctl, ok := lookInPath("systemctl", env["PATH"])
+	systemctl, ok := fsx.LookInPath("systemctl", env["PATH"])
 	if !ok {
 		return nil, nil
 	}

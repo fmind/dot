@@ -28,7 +28,7 @@ dot doctor --headroom
 - **`dot status`**: Inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS). Inspection failures set `complete: false` and exit `1`.
 - **`dot privacy [PATH...]`**: Scans working files, paths, symlink targets, and commits (or staged index blobs and pending Git identity only with `--staged`) against allowed public domains (`fmind.dev`, `fmind.ai`, `github.com`, RFC 2606) plus dynamic workstation and client tokens loaded by `dot/internal/privacy/tokens.go`. `--json` emits `dot.privacy/v1`, `-q` suppresses clean targets, and other repositories must not depend on `dot`.
 - **`dot pull`**: Skips dirty repos and branches without an upstream, fast-forwards only (never merging or rebasing), disables credential prompts, and exits `1` on any fetch failure or diverged branch.
-- **`dot sync`**: Syncs declarative JSON/JSONC specs from `configs/`, managed shell blocks from `configs/shell.yaml`, and skill symlinks from `skills/` offline (`--diff` previews diffs, `--check` exits `1` on drift, `--json` emits `dot.sync/v1`). Stamped `sync_hooks` then rebuild the `bat` theme cache, compile and clean global `supagents`, and reload Linux `systemd --user` units on change.
+- **`dot sync`**: Syncs declarative JSON/JSONC specs from `configs/`, managed shell blocks from `configs/shell.yaml`, and skill symlinks from `skills/` offline (`--diff` previews diffs, `--check` exits `1` on drift, `--json` emits `dot.sync/v1`). Stamped hooks in `dot/internal/sync/hooks.go` then rebuild the `bat` theme cache, compile and clean global `supagents`, and reload Linux `systemd --user` units on change.
 
 ```bash
 dot status . --needs-attention

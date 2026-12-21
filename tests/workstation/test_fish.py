@@ -1137,3 +1137,56 @@ def test_gwd_removes_clean_worktree_switches_and_deletes_zellij_session_and_fail
     assert f"zellij:action switch-session --cwd {chezmoi_repo.resolve()} -- dot" in calls_log.read_text(
         encoding="utf-8"
     )
+
+
+def test_dot_fish_completes_flags_without_breaking_partial_prefix(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    dot_stub = bin_dir / "dot"
+    dot_stub.write_text(
+        "#!/bin/sh\n"
+        'for a in "$@"; do\n'
+        '  if [ "$a" = "--j" ]; then printf "help:bad\\n"; exit 0; fi\n'
+        "done\n"
+        'printf -- "--json:Emit structured JSON\\n--quiet:Concise output\\n"\n',
+        encoding="utf-8",
+    )
+    dot_stub.chmod(0o755)
+    res = _run_fish(
+        f"set -gx PATH {shlex.quote(str(bin_dir))} $PATH; "
+        "source dot_config/fish/completions/dot.fish; "
+        'complete -C "dot status --j"',
+        timeout=10,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "--json" in res.stdout
+    assert "help" not in res.stdout
+
+
+def test_gwd_matches_gwt_dot_prefix_for_chezmoi_source(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    repo = home / ".local/share/chezmoi"
+    repo.mkdir(parents=True)
+    git_env = {
+        **os.environ,
+        "HOME": str(home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.invalid",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.invalid",
+    }
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], env=git_env, check=True, timeout=10)
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "--allow-empty", "-q", "-m", "init"], env=git_env, check=True, timeout=10
+    )
+    fn_dir = ROOT / "dot_config/fish/functions"
+    res = _run_fish(
+        f"set -gx HOME {shlex.quote(str(home))}; set -p fish_function_path {shlex.quote(str(fn_dir))}; "
+        f"cd {shlex.quote(str(repo))}; and gwt feat/dot-remove; and gwd feat/dot-remove",
+        env=git_env,
+        timeout=15,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert not (repo.parent / "dot-feat-dot-remove").exists()

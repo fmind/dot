@@ -101,7 +101,7 @@ func miseContext(ctx context.Context, s *state.State) (map[string]string, string
 			if c.Err() != nil {
 				return runner.CommandResult{}, c.Err()
 			}
-			return runner.CommandResult{ReturnCode: 1}, nil //nolint:nilerr // treat unavailable optional mise command as empty output
+			return runner.CommandResult{ReturnCode: 1}, nil
 		}
 		return res, nil
 	})
@@ -264,7 +264,7 @@ func runCompletionDir(ctx context.Context, s *state.State, dir string) ([]string
 			if c.Err() != nil {
 				return outcome{}, c.Err()
 			}
-			return outcome{line: "  ✗ Failed to generate completions for " + tool, failure: tool + ": " + gerr.Error()}, nil //nolint:nilerr // aggregate per-tool failures
+			return outcome{line: "  ✗ Failed to generate completions for " + tool, failure: tool + ": " + gerr.Error()}, nil
 		}
 		if !available {
 			return outcome{line: "  ○ " + tool + " is not installed or active, skipping"}, nil
@@ -273,7 +273,7 @@ func runCompletionDir(ctx context.Context, s *state.State, dir string) ([]string
 			if c.Err() != nil {
 				return outcome{}, c.Err()
 			}
-			return outcome{line: "  ✗ Failed to generate completions for " + tool, failure: tool + ": " + werr.Error()}, nil //nolint:nilerr // aggregate per-tool failures
+			return outcome{line: "  ✗ Failed to generate completions for " + tool, failure: tool + ": " + werr.Error()}, nil
 		}
 		return outcome{line: "  ✓ Generated completions for " + tool}, nil
 	})

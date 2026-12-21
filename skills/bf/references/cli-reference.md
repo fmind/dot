@@ -4,8 +4,8 @@ Command boundaries and loop controls for [bf](../SKILL.md).
 
 ## Read-Only vs Mutating Commands
 
-- **Strictly read-only**: `status`, `events`, `logs`, `state show`, `review`, `read`, `query`, `check`, and `schema`.
-- **Mutating (loops or file writes)**: `init`, `build`, `ingest`, `run` (`--group`), `pause`, `resume`, `state ack|reset|prune`, `view export`, `emit`, and `watch`. Preview with `--dry-run` and execute only with authority.
+- **Strictly read-only**: `status`, `events`, `logs`, `timers list`, `intent list|show`, `state show`, `state kv get`, `review`, `read`, `query`, `check`, and `schema`.
+- **Mutating (loops or file writes)**: `init`, `build`, `ingest`, `run` (`--group`), `pause`, `resume`, `state ack|reset|prune|kv set|kv del`, `timers cancel`, `intent propose|approve|reject|prune`, `view export`, `emit` (`--at`/`--in`/`--id`), and `watch`. Preview with `--dry-run` and execute only with authority.
 
 ## Loop Diagnostics and Controls
 
@@ -14,7 +14,10 @@ Command boundaries and loop controls for [bf](../SKILL.md).
 bf status --loops -f text       # optional: --group GROUP (includes backoff_until, skips)
 bf review --due -f text         # list open {: due=YYYY-MM-DD} tasks (default 30d, or 'all')
 bf state show <loop> -f text    # O(1) state lookup
-bf logs <loop> --errors -f text
+bf logs <loop> --since 24h --errors -f text
+bf timers list -f text          # pending one-shot timers (cancel: bf timers cancel ID)
+bf intent list -f text          # pending SHA-256-sealed action intents
+bf state kv get <key> -f text   # private 0600 KV store (set --ttl / del mutate)
 
 # mutating loop controls and exports (run only with authority):
 bf view export <view> <dest> --dry-run   # standalone scrubbed, indexed projection
@@ -22,5 +25,5 @@ bf run <loop> --dry-run
 bf run --failed
 bf pause <loop> --for 2h
 bf resume <loop>
-bf emit <kind> --data '{"id":"..."}' --dedupe
+bf emit <kind> --data '{"id":"..."}' --dedupe   # add --in/--at/--id for one-shot timers
 ```

@@ -1,0 +1,209 @@
+package doctor
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/report"
+)
+
+const (
+	signingPrivKey  = "~/.ssh/id_ed25519_signing"
+	signingPubKey   = "~/.ssh/id_ed25519_signing.pub"
+	dotSecretsDir   = "~/.config/dot/secrets"  // #nosec G101 -- directory path, not a credential
+	sonarSecretsDir = "~/.sonar/sonarqube-cli" // #nosec G101 -- directory path, not a credential
+)
+
+var (
+	optionalSecrets   = []string{"~/.private.fish", "~/.pi/agent/auth.json", "~/.pi/agent/mcp-auth.json"}
+	gwsSecretSuffixes = map[string]struct{}{".enc": {}, ".json": {}, ".key": {}, ".pem": {}}
+	gwsSecretKeywords = []string{"cred", "key", "secret", "token"}
+)
+
+func inspectSecret(home, label, overridePath string, fix bool) CheckResult {
+	p := overridePath
+	if p == "" {
+		p = config.ExpandPath(label, home)
+	}
+	info, err := os.Lstat(p) // #nosec G703 -- inspects configured local secret paths
+	if err != nil {
+		if os.IsNotExist(err) {
+			return CheckResult{Name: label, Status: "warn", Details: "MISSING"}
+		}
+		return CheckResult{Name: label, Status: "fail", Details: "unable to inspect file"}
+	}
+	if !info.Mode().IsRegular() {
+		return CheckResult{Name: label, Status: "fail", Details: "not a regular file"}
+	}
+	if !fsx.IsOwnedByCurrentUser(info) {
+		return CheckResult{Name: label, Status: "fail", Details: "not owned by current user"}
+	}
+	cur := info.Mode().Perm()
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		cur = os.FileMode(st.Mode & 0o7777)
+	}
+	if cur&^0o600 == 0 {
+		return CheckResult{Name: label, Status: "pass", Details: fmt.Sprintf("secure (permissions: %04o)", cur)}
+	}
+	if !fix {
+		return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (expected 0600)", cur)}
+	}
+	if msg := fsx.RepairRegularFile(p, cur, 0o600); msg != "" {
+		if msg == "repair failed" {
+			return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (repair failed; expected 0600)", cur)}
+		}
+		return CheckResult{Name: label, Status: "fail", Details: msg}
+	}
+	return CheckResult{Name: label, Status: "pass", Details: "repaired (permissions: 0600)"}
+}
+
+func isGWSSecretFile(name string) bool {
+	low := strings.ToLower(name)
+	if _, ok := gwsSecretSuffixes[filepath.Ext(low)]; ok {
+		return true
+	}
+	for _, kw := range gwsSecretKeywords {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func inspectSecretDir(home, label, overridePath string, fix bool, match func(string) bool, skipDirs bool) CheckResult {
+	target := overridePath
+	if target == "" {
+		target = config.ExpandPath(label, home)
+	}
+	dirFD, dirSt, err := fsx.OpenOwnedDir(target)
+	if err != nil {
+		switch {
+		case errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP):
+			return CheckResult{Name: label, Status: "fail", Details: "not a directory"}
+		case errors.Is(err, fsx.ErrOwnership):
+			return CheckResult{Name: label, Status: "fail", Details: "not owned by current user"}
+		default:
+			return CheckResult{Name: label, Status: "fail", Details: "unable to inspect directory"}
+		}
+	}
+	defer func() { _ = unix.Close(dirFD) }()
+
+	repaired := false
+	var failures []string
+	dirMode := os.FileMode(dirSt.Mode & 0o7777)
+	if dirMode&^0o700 != 0 {
+		if !fix {
+			failures = append(failures, fmt.Sprintf("INSECURE permissions: %04o (expected 0700)", dirMode))
+		} else if err := unix.Fchmod(dirFD, 0o700); err != nil {
+			failures = append(failures, fmt.Sprintf("INSECURE permissions: %04o (repair failed; expected 0700)", dirMode))
+		} else {
+			repaired = true
+		}
+	}
+	names, rerr := fsx.ReadDirNamesFD(dirFD, target)
+	if rerr != nil {
+		failures = append(failures, "unable to list directory")
+	} else {
+		slices.Sort(names)
+		for _, name := range names {
+			if !match(name) {
+				continue
+			}
+			var st unix.Stat_t
+			if err := unix.Fstatat(dirFD, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				failures = append(failures, "unable to inspect "+name)
+				continue
+			}
+			if skipDirs && st.Mode&unix.S_IFMT == unix.S_IFDIR {
+				continue
+			}
+			if st.Mode&unix.S_IFMT != unix.S_IFREG {
+				failures = append(failures, name+": not a regular file")
+				continue
+			}
+			if uint64(st.Uid) != uint64(os.Getuid()) { // #nosec G115 -- uid is non-negative
+				failures = append(failures, name+": not owned by current user")
+				continue
+			}
+			cur := os.FileMode(st.Mode & 0o7777)
+			if cur&^0o600 == 0 {
+				continue
+			}
+			if !fix {
+				failures = append(failures, fmt.Sprintf("%s: INSECURE permissions: %04o (expected 0600)", name, cur))
+				continue
+			}
+			if msg := fsx.RepairFileInDir(dirFD, name, cur, 0o600); msg != "" {
+				failures = append(failures, fmt.Sprintf("%s: INSECURE permissions: %04o (%s; expected 0600)", name, cur, msg))
+				continue
+			}
+			repaired = true
+		}
+	}
+	if len(failures) > 0 {
+		return CheckResult{Name: label, Status: "fail", Details: strings.Join(failures, "; ")}
+	}
+	if repaired {
+		return CheckResult{Name: label, Status: "pass", Details: "repaired (permissions: 0700/0600)"}
+	}
+	return CheckResult{Name: label, Status: "pass", Details: fmt.Sprintf("secure (permissions: %04o)", dirMode)}
+}
+
+func lexists(p string) bool {
+	_, err := os.Lstat(p) // #nosec G703 -- checks local config/secret path existence
+	return err == nil
+}
+
+func secretResults(home string, fix bool) []CheckResult {
+	results := []CheckResult{inspectSecret(home, signingPrivKey, "", fix)}
+	if info, err := os.Stat(config.ExpandPath(signingPrivKey, home)); err == nil && info.Mode().IsRegular() && !lexists(config.ExpandPath(signingPubKey, home)) {
+		results = append(results, CheckResult{Name: signingPubKey, Status: "warn", Details: "MISSING"})
+	}
+	for _, sec := range optionalSecrets {
+		if lexists(config.ExpandPath(sec, home)) {
+			results = append(results, inspectSecret(home, sec, "", fix))
+		}
+	}
+	dotSec := config.ExpandPath(dotSecretsDir, home)
+	if lexists(dotSec) {
+		results = append(results, inspectSecretDir(home, dotSecretsDir, dotSec, fix, func(string) bool { return true }, false))
+	}
+	sonarDir := config.ExpandPath(sonarSecretsDir, home)
+	if lexists(sonarDir) {
+		results = append(results, inspectSecretDir(home, sonarSecretsDir, sonarDir, fix, func(n string) bool { return n == "tokens.json" }, false))
+	}
+	if customEnv := os.Getenv("SONARQUBE_CLI_KEYCHAIN_FILE"); customEnv != "" {
+		defSonar := filepath.Clean(filepath.Join(sonarDir, "tokens.json"))
+		customSonar := filepath.Clean(config.ExpandPath(customEnv, home))
+		if customSonar != defSonar && lexists(customSonar) {
+			results = append(results, inspectSecret(home, report.DisplayPath(customSonar), customSonar, fix))
+		}
+	}
+	cfgDir := config.ExpandPath("~/.config", home)
+	seen := make(map[string]struct{})
+	if entries, err := os.ReadDir(cfgDir); err == nil {
+		for _, e := range entries {
+			if e.Name() == "gws" || strings.HasPrefix(e.Name(), "gws-") {
+				full := filepath.Join(cfgDir, e.Name())
+				seen[filepath.Clean(full)] = struct{}{}
+				results = append(results, inspectSecretDir(home, "~/.config/"+e.Name(), full, fix, isGWSSecretFile, true))
+			}
+		}
+	}
+	if os.Getenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR") != "" {
+		custom := filepath.Clean(config.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", filepath.Join(cfgDir, "gws")))
+		if _, dup := seen[custom]; !dup && lexists(custom) {
+			results = append(results, inspectSecretDir(home, report.DisplayPath(custom), custom, fix, isGWSSecretFile, true))
+		}
+	}
+	return results
+}

@@ -33,7 +33,7 @@ shellcheck <script>
 shfmt -d -i 2 -s <script>
 # Fish scripts (one file per invocation):
 fish --no-config --no-execute -- <script.fish>
-fish_indent --check <script.fish>
+fish_indent --check -- <script.fish>
 ```
 
 ## Gotchas

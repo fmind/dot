@@ -5,6 +5,7 @@
 minVersion = "2.0.0"
 
 prefilter = '''
+(attributes["git.sha"] ?? "") == "" &&
 matchesAny(attributes["path"] ?? "", [
   `^(?:\./)?\.git/`,
   `^(?:\./)?\.hypothesis/`,

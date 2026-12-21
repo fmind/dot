@@ -14,7 +14,6 @@ Installed `--help` owns exact flags, and native CLIs own stored credentials.
 ### 1. Run documented commands directly
 
 - Check `--help` only for unfamiliar subcommands or usage errors.
-- Always place global options before the subcommand.
 
 ### 2. Select the right guide
 

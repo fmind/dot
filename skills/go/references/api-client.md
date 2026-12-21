@@ -16,7 +16,7 @@ Shared pagination, retry, origin, and egress rules live in [engineering/api-desi
 - **Never use `http.DefaultClient`**: Construct a reusable `*http.Client` with explicit `http.Transport` bounds (`DialContext` timeout, `TLSHandshakeTimeout`, `ResponseHeaderTimeout`, `IdleConnTimeout`, `MaxIdleConnsPerHost`, `MaxConnsPerHost`) and an outer `context.WithTimeout` total deadline.
 - **Pin IPs on untrusted URLs**: Enforce SSRF IP pinning inside `Transport.DialContext` (`net/netip` + `Unmap()` checking private, CGNAT, and NAT64 ranges) and re-validate redirects inside `CheckRedirect`.
 - **Always propagate `ctx` and close bodies**: Build requests via `http.NewRequestWithContext(ctx, ...)`, check `resp.StatusCode` explicitly, and pair `defer resp.Body.Close()` right after the error check (draining unread bytes only when small and reusing connections).
-- **Cap response bodies**: Wrap `resp.Body` with `io.LimitReader(resp.Body, maxBytes+1)` before `json.UnmarshalRead` so hostile or runaway responses cannot exhaust memory.
+- **Cap response bodies**: Wrap `resp.Body` with `limited := &io.LimitedReader{R: resp.Body, N: maxBytes + 1}` before `json.UnmarshalRead` and reject the response when `limited.N == 0` so hostile or runaway bodies cannot exhaust memory or silently truncate.
 
 ### Retries, pagination, and safety
 

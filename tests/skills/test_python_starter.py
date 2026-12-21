@@ -110,7 +110,6 @@ def _materialize_shared_layer(
     _run(project, "git", "init", "-q", "-b", "main")
     _write(project, "src/starter_py/py.typed", "")
     _write(project, "README.md", "# Starter Python\n")
-    _write(project, "CHANGELOG.md", "# Changelog\n\nAll notable changes to this project are documented in this file.\n")
     _write(
         project,
         "LICENSE",
@@ -406,7 +405,6 @@ def test_standalone_zensical_docs_starter_builds_strictly(tmp_path: Path) -> Non
     _write(site, "includes/abbreviations.md", (tpl_dir / "abbreviations.md").read_text(encoding="utf-8"))
     _write(site, "docs/stylesheets/fmind.css", ":root { --md-primary-fg-color: #174ea6; }\n")
     _write(site, ".gitignore", "site/\n.cache/\n.venv/\n")
-    _write(site, "CHANGELOG.md", "# Changelog\n\nAll notable changes to this project are documented in this file.\n")
     _write(site, "mise.toml", (tpl_dir / "mise.toml").read_text(encoding="utf-8"))
     _write(site, "lefthook.yml", (tpl_dir / "lefthook.yml").read_text(encoding="utf-8"))
     _write(site, "dprint.jsonc", (ROOT / "skills/mise/templates/dprint.jsonc").read_text(encoding="utf-8"))
@@ -469,7 +467,6 @@ def test_opentofu_starter_validates(tmp_path: Path) -> None:
             text = text.replace(placeholder, value)
         _write(iac, dst_rel, text)
     _write(iac, "LICENSE", _render("PROPRIETARY", replacements, owner="github", guide="project-license"))
-    _write(iac, "CHANGELOG.md", "# Changelog\n\nAll notable changes to this project are documented in this file.\n")
     _write(iac, "trivy.yaml", (ROOT / "skills/code-security/references/trivy/templates/trivy.yaml").read_text())
     _write(iac, "dprint.jsonc", (ROOT / "skills/mise/templates/dprint.jsonc").read_text())
     _write(iac, ".betterleaks.toml", _render("betterleaks.toml", replacements, owner="code-security", guide=""))

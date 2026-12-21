@@ -94,6 +94,19 @@ func TestScanTextEmailsSSHAndTokens(t *testing.T) {
 	if strings.Contains(joined, "secretcorporation") {
 		t.Fatalf("token boundary check failed: %v", hits)
 	}
+
+	trailingEmail := "bob@" + "secret.corp"
+	trailing := privacy.ScanText("dot.txt", "contact: "+trailingEmail+".", tokens)
+	trailingJoined := strings.Join(trailing, "\n")
+	if !strings.Contains(trailingJoined, trailingEmail) || strings.Contains(trailingJoined, trailingEmail+".") {
+		t.Fatalf("trailing-dot email backtrack failed: %v", trailing)
+	}
+
+	// Case-expanding Unicode characters (İ U+0130, K U+212A) must not panic or slice tokens incorrectly.
+	unicodeHits := privacy.ScanText("uni.txt", "İİİ prefix K secretcorp suffix İ", tokens)
+	if !strings.Contains(strings.Join(unicodeHits, "\n"), "secretcorp") {
+		t.Fatalf("unicode case-fold token detection failed: %v", unicodeHits)
+	}
 }
 
 func FuzzScanText(f *testing.F) {

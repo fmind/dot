@@ -5,7 +5,7 @@ description: "Prepare, publish when requested, or verify versioned releases."
 
 # Release
 
-Prepare, publish, or verify versioned releases using Conventional Commits, curated changelogs or signed tag notes, and GitHub release attestations.
+Prepare, publish, or verify versioned releases using Conventional Commits, GitHub Releases (with signed annotated tags), and GitHub release attestations.
 
 Prefer the repository's own release task when present.
 
@@ -47,7 +47,6 @@ Prefer the repository's own release task when present.
 
 ## Documentation
 
-- [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - [gh release manual](https://cli.github.com/manual/gh_release)
 - [GitHub release integrity](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity)
 - Companion skills: [commit messages](../../SKILL.md#commit-messages), [pull-request](../../../github/references/pull-request.md), [mise](../../../mise/SKILL.md).

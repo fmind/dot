@@ -20,37 +20,16 @@ env:
   UV_LOCKED: "1"
   UV_NO_EDITABLE: "1"
 jobs:
-  validate:
+  ci:
     name: Validate tagged revision
     if: ${{ vars.ENABLE_DEPLOY_CLOUDRUN == 'true' }}
-    runs-on: ubuntu-26.04
+    uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
-    timeout-minutes: 20
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install project toolchain
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
-        with:
-          # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.11
-          install_args: --locked
-          cache: false
-      - name: Sync locked environment
-        env:
-          UV_MALWARE_CHECK: "1"
-        run: uv sync --all-groups --locked --preview-features malware-check
-      - name: Validate the tagged revision
-        run: mise run all
-      - name: Verify no changes
-        run: git status --short && [ -z "$(git status --porcelain)" ]
   deploy-cloud-run:
     name: Deploy private Cloud Run service
     if: ${{ vars.ENABLE_DEPLOY_CLOUDRUN == 'true' }}
-    needs: validate
+    needs: ci
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     environment: production
@@ -71,7 +50,7 @@ jobs:
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.11
+          version: 2026.12.12
           install_args: --locked
           cache: false
           # The project's mise.toml and mise.lock own the exact cosign and Trivy versions.
@@ -128,7 +107,7 @@ jobs:
       - name: Scan image
         run: trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --platform linux/amd64 "$IMAGE"
       - name: Generate image SBOM
-        run: trivy --config trivy.yaml image --skip-dirs '' --platform linux/amd64 --format cyclonedx --output "$SBOM" "$IMAGE"
+        run: trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform linux/amd64 --format cyclonedx --output "$SBOM" "$IMAGE"
       - name: Sign image
         run: cosign sign --yes "$IMAGE"
       - name: Verify image signature
@@ -188,20 +167,33 @@ jobs:
           routes = [entry for entry in service["status"]["traffic"] if entry.get("tag") == tag]
           if len(routes) != 1:
               sys.exit(f"Expected one {tag!r} traffic tag, found {len(routes)}")
+          url_re = r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+run\.app"
+          service_url = service["status"]["url"]
           revision, url = routes[0]["revisionName"], routes[0]["url"]
-          if not re.fullmatch(r"[a-z0-9-]+", revision) or not re.fullmatch(r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+run\.app", url):
-              sys.exit("Unexpected candidate revision or URL")
-          print(f"revision={revision}\nurl={url}")
+          if not re.fullmatch(r"[a-z0-9-]+", revision) or not re.fullmatch(url_re, url) or not re.fullmatch(url_re, service_url):
+              sys.exit("Unexpected candidate revision, URL, or service URL")
+          print(f"revision={revision}\nurl={url}\nservice_url={service_url}")
           EOF
           revision="$(sed -n 's/^revision=//p' "$RUNNER_TEMP/candidate.env")"
           image="$(gcloud run revisions describe "$revision" --project "$GCP_PROJECT" --region "$GCP_REGION" --format='value(spec.containers[0].image)')"
           [[ "$image" == "$IMAGE" ]] || { echo "Candidate revision does not run the verified digest" >&2; exit 1; }
           cat "$RUNNER_TEMP/candidate.env" >> "$GITHUB_OUTPUT"
+      - name: Mint invoker ID token for candidate probe
+        id: probe_auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          token_format: id_token
+          id_token_audience: ${{ steps.candidate.outputs.service_url }}
+          create_credentials_file: false
       - name: Verify the candidate on its tag URL
         env:
           CANDIDATE_URL: ${{ steps.candidate.outputs.url }}
+          SERVICE_URL: ${{ steps.candidate.outputs.service_url }}
+          ID_TOKEN: ${{ steps.probe_auth.outputs.id_token }}
         # Assert unauthenticated /health and /ready fail (401/403), then verify both with an invoker ID token.
-        run: python3 -I .github/scripts/probe-candidate.py --check-unauth "$CANDIDATE_URL"
+        run: printf '%s' "$ID_TOKEN" | python3 -I .github/scripts/probe-candidate.py --check-unauth --audience "$SERVICE_URL" --token-stdin "$CANDIDATE_URL"
       - name: Promote the verified revision
         id: promote
         env:

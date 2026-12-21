@@ -7,17 +7,25 @@ return {
       -- Markdown is validated by dprint and repository-specific checks.
       opts.linters_by_ft.markdown = {}
       -- Only lint SQL when a repo declares .sqlfluff so project dialects stay explicit.
+      local ok, lint = pcall(require, "lint")
       opts.linters = opts.linters or {}
       opts.linters.sqlfluff = {
         condition = function(ctx)
-          return vim.fn.executable("sqlfluff") == 1 and vim.fs.root(ctx.filename, { ".sqlfluff" }) ~= nil
+          local root = vim.fs.root(ctx.filename, { ".sqlfluff" })
+          if vim.fn.executable("sqlfluff") ~= 1 or not root then
+            return false
+          end
+          opts.linters.sqlfluff.cwd = root
+          if ok and lint.linters and type(lint.linters.sqlfluff) == "table" then
+            lint.linters.sqlfluff.cwd = root
+          end
+          return true
         end,
       }
       for _, filetype in ipairs({ "mysql", "plsql", "sql" }) do
         opts.linters_by_ft[filetype] = { "sqlfluff" }
       end
       -- Only lint Go buffers inside a module when golangci-lint is installed, running from go.mod root.
-      local ok, lint = pcall(require, "lint")
       if ok and lint.linters and lint.linters.golangcilint then
         local golangcilint = vim.deepcopy(lint.linters.golangcilint)
         golangcilint.condition = function(ctx)

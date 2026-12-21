@@ -6,19 +6,16 @@ function __dot_perform_completion
     # Extract the last arg (partial input)
     set -l lastArg (commandline -ct)
     
-    if string match -q -- "-*" $lastArg
-        set results ($args[1] $args[2..-1] $lastArg --generate-shell-completion 2> /dev/null)
+    set -l results
+    if string match -q -- "-*" "$lastArg"
+        set results ($args[1] $args[2..-1] -- --generate-shell-completion 2> /dev/null)
     else
         set results ($args[1] $args[2..-1] --generate-shell-completion 2> /dev/null)
     end
 
     # Remove trailing empty lines
-    for line in $results[-1..1]
-        if test (string trim -- $line) = ""
-            set results $results[1..-2]
-        else
-            break
-        end
+    while test (count $results) -gt 0; and test (string trim -- "$results[-1]") = ""
+        set -e results[-1]
     end
 
     for line in $results
@@ -41,7 +38,28 @@ function __dot_perform_completion
     end
 end
 
+function __dot_accepts_paths
+    set -l tokens (commandline -opc)
+    set -l lastArg (commandline -ct)
+    if test (count $tokens) -lt 2
+        return 1
+    end
+    switch $tokens[-1]
+        case --config --project --source
+            return 0
+    end
+    if string match -q -- "-*" "$lastArg"
+        return 1
+    end
+    switch $tokens[2]
+        case trust pull status privacy
+            return 0
+    end
+    return 1
+end
+
 # Clear existing completions for dot
 complete -c dot -e
-# Register completion function
-complete -c dot -f -a '(__dot_perform_completion)'
+# Register completion function (allow native path completion where commands/flags take paths)
+complete -c dot -f -n 'not __dot_accepts_paths' -a '(__dot_perform_completion)'
+complete -c dot -n '__dot_accepts_paths'

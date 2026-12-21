@@ -127,9 +127,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> None:
     """Entry point invoked by the `<slug>` console script or `uv run`."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    args = build_parser().parse_args(raw_argv)
-    no_color = bool(args.no_color)
+    no_color = False
     try:
+        args = build_parser().parse_args(raw_argv)
+        no_color = bool(args.no_color)
         args.handler(args)
         sys.stdout.flush()
     except BrokenPipeError:
@@ -146,4 +147,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     except OSError as error:
         prefix = style("Error:", "fail", enabled=use_color(sys.stderr, no_color=no_color))
         sys.stderr.write(f"{prefix} {type(error).__name__}. Check permissions or paths and retry.\n")
+        raise SystemExit(1) from error
+    except Exception as error:
+        prefix = style("Error:", "fail", enabled=use_color(sys.stderr, no_color=no_color))
+        sys.stderr.write(f"{prefix} Command failed. Check inputs and retry.\n")
         raise SystemExit(1) from error

@@ -71,7 +71,17 @@ if err != nil {
 	return fmt.Errorf("fetch %s: %w", req.URL.Host, err)
 }
 defer resp.Body.Close()
-return json.UnmarshalRead(io.LimitReader(resp.Body, maxBodyBytes), &out)
+if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	return fmt.Errorf("fetch %s: unexpected status %d", req.URL.Host, resp.StatusCode)
+}
+limited := &io.LimitedReader{R: resp.Body, N: maxBodyBytes + 1}
+if err := json.UnmarshalRead(limited, &out); err != nil {
+	return fmt.Errorf("decode %s: %w", req.URL.Host, err)
+}
+if limited.N == 0 {
+	return fmt.Errorf("fetch %s: response body exceeds %d bytes", req.URL.Host, maxBodyBytes)
+}
+return nil
 ```
 
 ## Deterministic concurrency tests (`testing/synctest`)

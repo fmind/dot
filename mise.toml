@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 # Keep equal to install.sh and the workflow pins (test_bootstrap enforces it).
-min_version = "2026.12.11"
+min_version = "2026.12.12"
 
 [settings]
 # Signature and provenance verification keep mise defaults here and in the workstation config.
@@ -91,7 +91,7 @@ run = '''
 set -eu
 VER="$(tr -d '[:space:]' < dot/VERSION)"
 DIGEST="$(go -C dot run ./cmd/dot-tasks source-digest)"
-LDFLAGS="-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version=${VER} -X github.com/fmind/dot/dot/internal/buildinfo.SourceDigest=${DIGEST} -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:${VER}:${DIGEST};"
+LDFLAGS="-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:${VER}:${DIGEST};"
 mkdir -p dot/dist
 CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o dist/dot ./cmd/dot
 CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o dist/with-secret ./cmd/with-secret
@@ -187,7 +187,7 @@ run = [
   "uv run --locked --project tests ruff check .",
   "uv run --locked --project tests ruff format --check .",
   "uv run --locked --project tests ty check --project tests --extra-search-path tests tests",
-  "uv run --locked --project tests ty check --project tests --python-version 3.10 --ignore missing-override-decorator --extra-search-path skills/write/references/typst-deck/scripts --extra-search-path skills/gws/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
+  "uv run --locked --project tests ty check --project tests --python-version 3.10 --ignore missing-override-decorator --extra-search-path skills/write/references/typst-deck/scripts --extra-search-path skills/write/references/html/scripts --extra-search-path skills/write/references/mail/scripts --extra-search-path skills/gws/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
   "uv lock --check --project tests",
 ]
 
@@ -197,7 +197,7 @@ run = [
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks config check --config skills/code-security/templates/betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
-  "go -C dot run ./cmd/dot privacy -q .",
+  "go -C dot run ./cmd/dot privacy -q ..",
 ]
 
 [tasks."check:skills"]
@@ -291,17 +291,17 @@ run = "go -C dot run ./cmd/dot-tasks completions"
 [tasks.deploy]
 alias = "me"
 description = "Install static dot and with-secret Go binaries from this checkout"
+depends = ["build"]
 run = '''
 set -eu
-uv tool uninstall fmind-dot >/dev/null 2>&1 || true
-VER="$(tr -d '[:space:]' < dot/VERSION)"
-DIGEST="$(go -C dot run ./cmd/dot-tasks source-digest)"
-LDFLAGS="-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version=${VER} -X github.com/fmind/dot/dot/internal/buildinfo.SourceDigest=${DIGEST} -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:${VER}:${DIGEST};"
 mkdir -p "$HOME/.local/bin"
-CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o "$HOME/.local/bin/.dot.tmp" ./cmd/dot
-CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o "$HOME/.local/bin/.with-secret.tmp" ./cmd/with-secret
-mv -f "$HOME/.local/bin/.dot.tmp" "$HOME/.local/bin/dot"
-mv -f "$HOME/.local/bin/.with-secret.tmp" "$HOME/.local/bin/with-secret"
+tmp_dot="$(mktemp "$HOME/.local/bin/.dot.XXXXXX")"
+tmp_ws="$(mktemp "$HOME/.local/bin/.with-secret.XXXXXX")"
+trap 'rm -f -- "$tmp_dot" "$tmp_ws"' EXIT INT TERM
+install -m 0755 dot/dist/dot "$tmp_dot"
+install -m 0755 dot/dist/with-secret "$tmp_ws"
+mv -f "$tmp_dot" "$HOME/.local/bin/dot"
+mv -f "$tmp_ws" "$HOME/.local/bin/with-secret"
 '''
 
 [tasks.diff]
@@ -331,14 +331,15 @@ run = [
   # Seed tool configuration without invoking missing or outdated hook executables.
   "chezmoi apply --force --exclude scripts",
   "mise -C \"$HOME\" --locked install -y",
-  # Let mise prune retired or superseded tool versions natively after installing current pins.
-  "mise prune --tools -y",
-  # Re-sync shims with repo mise.toml active and prune stale shims from retired tools.
+  # Sync shims before deploying and running hooks; defer pruning until everything succeeds.
   "mise reshim --force",
   { task = "deploy" },
   # Hooks now see the current dot and global tools on the very first bootstrap.
   { task = "apply" },
   { task = "completions" },
+  # Prune retired or superseded tool versions only after deploy, apply, and completions succeed.
+  "mise prune --tools -y",
+  "mise reshim --force",
 ]
 
 [tasks.lock]
@@ -364,6 +365,8 @@ description = "Upgrade Go and Python dependencies, mise tools, the theme pin, dp
 run = [
   "go -C dot get -u ./...",
   "go -C dot mod tidy",
+  { task = "check:go" },
+  { task = "test:go" },
   "UV_MALWARE_CHECK=1 uv sync --upgrade --project tests",
   # Refresh version pins before installing the selected releases.
   "{{vars.repo_mise}} lock --bump --yes",

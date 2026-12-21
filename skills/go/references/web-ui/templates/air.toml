@@ -3,7 +3,7 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-pre_cmd = ["go tool templ generate"]
+pre_cmd = ["go tool templ generate", "tailwindcss -i assets/styles.css -o static/app.css --minify"]
 cmd = "go build -o ./tmp/server ./cmd/<slug>"
 bin = "./tmp/server"
 include_ext = ["go", "templ", "css"]

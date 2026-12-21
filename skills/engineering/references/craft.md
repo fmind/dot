@@ -9,7 +9,7 @@ Write simple, readable, fast code that humans and agents navigate cheaply, prefe
 
 ## Structure and Readability
 
-- **Flat domain structure**: Organize cohesive domain modules around `~500` LOC with small branch and argument counts, mirroring production modules cleanly in tests.
+- **Flat domain structure**: Organize cohesive domain modules around `~500` LOC (`~750` LOC in Go) with small branch and argument counts, mirroring production modules cleanly in tests.
 - **Functional core, imperative shell**: Keep pure logic on immutable values in the core and push HTTP, SQL, env, filesystem, and clocks behind narrow consumer-side interfaces at real I/O boundaries.
 - **Skip speculative layering**: Avoid empty `services/`, `repositories/`, `interfaces/`, and hidden DI containers until real consumers earn them.
 - **Disciplined public surface**: Export only intentional symbols and keep private plumbing minimal without hiding domain helpers behind unnecessary prefixes.
@@ -37,7 +37,7 @@ Require every third-party dependency to clear its tier bar below unless justifie
 - **Zero import or init side effects**: Importing a library must never read config, hit the network, create files, install signal handlers, or configure global loggers.
 - **Zero process-wide I/O**: Never write to stdout, stderr, or process-wide default loggers inside reusable library packages.
 - **Minimal runtime deps**: Prefer stdlib inside libraries and isolate optional integrations behind extras or separate packages.
-- **SemVer and clean retirements**: Evolve additively in minors, mark deprecations statically (`@warnings.deprecated` or `// Deprecated:`), and keep a curated Keep a Changelog `CHANGELOG.md`.
+- **SemVer and clean retirements**: Evolve additively in minors, mark deprecations statically (`@warnings.deprecated` or `// Deprecated:`), and publish release notes on GitHub Releases instead of duplicating a `CHANGELOG.md`.
 
 ## Documentation
 

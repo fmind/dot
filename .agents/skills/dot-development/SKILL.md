@@ -20,7 +20,7 @@ rg -l <symbol> dot tests
 ### 2. Respect package boundaries
 
 - Route config, streams, subprocesses, and fan-out through `state.State`, `runner.Runner`, and `runner.RunParallel`.
-- Keep `dot/go.mod` lean (`urfave/cli/v3`, `yaml/v4`, `go-toml/v2`, `golang.org/x/*`, `go-cmp`) and `CGO_ENABLED=0`.
+- Keep `dot/go.mod` lean (`urfave/cli/v3`, `yaml/v4`, `go-toml/v2`, `golang.org/x/*`) and `CGO_ENABLED=0`.
 - Keep [CLI contracts](../../../skills/engineering/references/cli-contracts.md) and native `urfave/cli/v3` Fish completions intact unless changing them intentionally.
 
 ### 3. Test with isolated state
@@ -36,7 +36,7 @@ mise run check:go
 
 ### 4. Verify checkout vs installed binary
 
-- Test checkout code directly via `go -C dot run ./cmd/dot` before deploying.
+- Test checkout code directly via `go -C dot run ./cmd/dot` (passing `..` for repo root since `-C dot` changes cwd to `dot/`) or `./dot/dist/dot` before deploying.
 - Run `mise run deploy` only when installation is in scope, since `mise run doctor` checks the installed binary rather than the checkout.
 
 ```bash

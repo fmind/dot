@@ -3,9 +3,9 @@
 // and verification caveats placed quietly at the bottom. Pass `palette: "neutral"` or a color dict
 // to override DESIGN.md brand tokens from fmind.typ for client decks.
 
-#import "fmind.typ": colors, mono-fonts, resolve-color, resolve-palette, sans-font
+#import "fmind.typ": mono-fonts, resolve-color, resolve-palette, sans-font
 #import "_common.typ": (
-  palette-state, pill-box, plain-text as _plain-text, resolve-draft, role-style, with-words as _with-words,
+  active-palette, palette-state, pill-box, resolve-draft, role-style, with-words as _with-words,
   word-count as _word-count,
 )
 
@@ -39,7 +39,7 @@
       let total = counter(page).final().first()
       if p > 1 {
         set text(font: sans-font, size: 11.5pt, fill: pal.muted)
-        let left-meta = (title, context-label, date).filter(s => s != "").join("  |  ")
+        let left-meta = (title, context-label, date).filter(s => s != none and s != "").join("  |  ")
         grid(
           columns: (1fr, auto),
           align: (left + horizon, right + horizon),
@@ -79,7 +79,7 @@
 ) = {
   set page(margin: (x: 60pt, top: 44pt, bottom: 44pt), footer: none)
   context {
-    let c = palette-state.get()
+    let c = active-palette()
     let is-draft = if draft == auto { _draft-state.get() } else { draft }
     let right-pill = if status-pill != none { status-pill } else if is-draft { "DRAFT" } else { none }
     grid(
@@ -128,7 +128,7 @@
 ) = {
   pagebreak(weak: true)
   context {
-    let c = palette-state.get()
+    let c = active-palette()
     let is-draft = if draft == auto { _draft-state.get() } else { draft }
     let bottom-items = ()
     if source != none {
@@ -182,13 +182,13 @@
 #let subhead(body) = _with-words(body, context text(
   size: 16pt,
   weight: "bold",
-  fill: palette-state.get().primary,
+  fill: active-palette().primary,
   body,
 ))
 
 // Dashed placeholder reserved strictly for external captures (screenshots, live demos) during /draft.
 #let capture-slot(height, label) = _with-words(label, context {
-  let c = palette-state.get()
+  let c = active-palette()
   box(
     width: 100%,
     height: height,
@@ -201,7 +201,7 @@
 
 // Soft pastel tonal metric card (colorful surface, zero heavy borders).
 #let tonal-card(label, value, detail, role: "selection", height: 176pt) = _with-words([#label #value #detail], context {
-  let c = palette-state.get()
+  let c = active-palette()
   let st = role-style(c, role)
   box(
     width: 100%,
@@ -222,7 +222,7 @@
 
 // Soft tonal rollout step tile (no heavy border strokes).
 #let step-tile(num, title, detail, role: "panel", height: 162pt) = _with-words([Step #num #title #detail], context {
-  let c = palette-state.get()
+  let c = active-palette()
   let st = role-style(c, role)
   let badge = if role == "success" { c.success } else { c.primary }
   box(
@@ -256,7 +256,7 @@
   height: auto,
   body,
 ) = _with-words([#title #badge #body], context {
-  let c = palette-state.get()
+  let c = active-palette()
   box(
     width: 100%,
     height: height,
@@ -282,7 +282,7 @@
 })
 
 #let callout(role: "selection", title: none, body) = _with-words([#title #body], context {
-  let c = palette-state.get()
+  let c = active-palette()
   let st = role-style(c, role)
   box(
     width: 100%,
@@ -306,7 +306,7 @@
 #let bar-panel(title, subtitle, rows, width: 100%, height: auto) = _with-words(
   [#title #subtitle #rows.join([ ])],
   context {
-    let c = palette-state.get()
+    let c = active-palette()
     box(
       width: width,
       height: height,
@@ -339,7 +339,7 @@
 ) = _with-words(
   [#label #val-text],
   context {
-    let c = palette-state.get()
+    let c = active-palette()
     grid(
       columns: (left-width, 1fr, right-width),
       column-gutter: gutter,
@@ -406,7 +406,7 @@
 
 // Inline highlight pill for decisive numbers or asks without prose backticks.
 #let hl(body, role: "warning-surface") = _with-words(body, context {
-  let c = palette-state.get()
+  let c = active-palette()
   let st = role-style(c, role)
   let fg = if role == "warning-surface" { c.foreground } else { st.soft-fg }
   box(
@@ -428,7 +428,7 @@
   right-badge: "Recommended",
   height: 220pt,
 ) = _with-words([#left-title #left-badge #left-body #right-title #right-badge #right-body], context {
-  let c = palette-state.get()
+  let c = active-palette()
   grid(
     columns: (1fr, 1fr),
     column-gutter: 18pt,

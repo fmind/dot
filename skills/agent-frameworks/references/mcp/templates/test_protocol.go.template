@@ -33,12 +33,33 @@ func TestMCPInMemory(t *testing.T) {
 		}
 	})
 
+	listed, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	var found bool
+	for _, tool := range listed.Tools {
+		if tool.Name == "<package>_greet" {
+			found = true
+			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint || !tool.Annotations.IdempotentHint {
+				t.Fatalf("unexpected tool annotations: %+v", tool.Annotations)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing <package>_greet in ListTools: %+v", listed.Tools)
+	}
+
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "<package>_greet",
 		Arguments: map[string]any{"name": "Ada"},
 	})
 	if err != nil || res.IsError {
 		t.Fatalf("call tool failed: res=%+v err=%v", res, err)
+	}
+	structured, ok := res.StructuredContent.(map[string]any)
+	if !ok || structured["message"] != "Hello, Ada!" {
+		t.Fatalf("unexpected structured content: %#v", res.StructuredContent)
 	}
 
 	emptyRes, emptyErr := cs.CallTool(ctx, &mcp.CallToolParams{

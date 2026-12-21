@@ -3,8 +3,8 @@
 // summary card, clean section headings, and subtle page numbers. Pass `palette: "neutral"` or
 // a color dict to override DESIGN.md brand tokens from fmind.typ for client documents.
 
-#import "fmind.typ": colors, mono-fonts, resolve-palette, sans-font
-#import "_common.typ": draft-pill, palette-state, pill-box, resolve-draft
+#import "fmind.typ": mono-fonts, resolve-palette, sans-font
+#import "_common.typ": active-palette, draft-pill, palette-state, pill-box, resolve-draft
 
 #let fmind-brief(
   title: "",
@@ -23,7 +23,7 @@
   let pal = resolve-palette(palette)
   palette-state.update(pal)
   let running-header = if header-label != none { header-label } else { title }
-  let footer-left = (context-label, date).filter(s => s != "").join("  |  ")
+  let footer-left = (context-label, date).filter(s => s != none and s != "").join("  |  ")
 
   set document(title: title)
   set page(
@@ -91,13 +91,16 @@
       if is-draft { draft-pill(size: 9.5pt, inset: (x: 10pt, y: 3.5pt)) },
     )
     v(12pt)
+  } else if is-draft {
+    align(right + top, draft-pill(size: 9.5pt, inset: (x: 10pt, y: 3.5pt)))
+    v(12pt)
   }
 
   body
 }
 
 #let summary-box(title: "Summary", body) = context {
-  let c = palette-state.get()
+  let c = active-palette()
   box(
     width: 100%,
     fill: c.selection,
@@ -126,5 +129,5 @@
 
 #let doc-sources(label: "External sources:", body) = context {
   v(8pt)
-  text(size: 9pt, fill: palette-state.get().muted)[*#label* #body]
+  text(size: 9pt, fill: active-palette().muted)[*#label* #body]
 }

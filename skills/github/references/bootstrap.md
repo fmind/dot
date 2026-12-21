@@ -11,11 +11,11 @@ Canonical owner of repository tiers and shared scaffolding. Stack skills add onl
 
 Public repos inherit `CODE_OF_CONDUCT`, `CONTRIBUTING`, `SECURITY`, `PULL_REQUEST_TEMPLATE`, and `FUNDING` from `<owner>/.github` ([baseline][sb]). Start solo repos at the leanest tier that fits:
 
-| **Tier**                 | **Typical repos**                  | **Local files & checks**                                                                     | **Opt-in layers**                                           |
-| :----------------------- | :--------------------------------- | :------------------------------------------------------------------------------------------- | :---------------------------------------------------------- |
-| **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`)         | Omit `dprint`, `lefthook`, `CHANGELOG`, `SECURITY`, `docs/` |
-| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), `dependabot`, [acceptance tests][acc] | Curated `CHANGELOG.md`, showcase `README.md`                |
-| **Complex / Team**       | Multi-capability OSS, client apps  | Standard + local `SECURITY.md` (15–25L for custom trust scope)                               | Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql`   |
+| **Tier**                 | **Typical repos**                  | **Local files & checks**                                                                     | **Opt-in layers**                                         |
+| :----------------------- | :--------------------------------- | :------------------------------------------------------------------------------------------- | :-------------------------------------------------------- |
+| **Lean / Solo**          | Scripts, private infra, small CLIs | Plain `README.md`, `LICENSE`, minimal `AGENTS.md`, lean `mise.toml` (`+betterleaks`)         | Omit `dprint`, `lefthook`, `SECURITY`, `docs/`            |
+| **Standard / Published** | Public CLIs, libraries, services   | Full [repo-core.toml][rc], `ci` + `security` (+ `cd`), `dependabot`, [acceptance tests][acc] | Showcase `README.md`, GitHub Releases notes               |
+| **Complex / Team**       | Multi-capability OSS, client apps  | Standard + local `SECURITY.md` (15–25L for custom trust scope)                               | Zensical [site][ds], `.agents/skills/`, `trivy`, `codeql` |
 
 Opt-in gates:
 

@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"google.golang.org/adk/v2/agent"
@@ -26,16 +28,33 @@ type GreetResult struct {
 }
 
 func greetTool(_ agent.Context, args GreetArgs) (GreetResult, error) {
-	return GreetResult{Message: "Hello, " + args.Name + "!"}, nil
+	name := strings.TrimSpace(args.Name)
+	if name == "" {
+		return GreetResult{}, errors.New("name must not be empty")
+	}
+	return GreetResult{Message: "Hello, " + name + "!"}, nil
 }
 
 func run(args []string) int {
+	project := strings.TrimSpace(os.Getenv("GOOGLE_CLOUD_PROJECT"))
+	if project == "" {
+		_, _ = fmt.Fprintln(os.Stderr, "init model: GOOGLE_CLOUD_PROJECT must be set")
+		return 1
+	}
+	modelName := strings.TrimSpace(os.Getenv("GEMINI_MODEL"))
+	if modelName == "" {
+		modelName = "gemini-4-hydrogen"
+	}
+	location := strings.TrimSpace(os.Getenv("GOOGLE_CLOUD_LOCATION"))
+	if location == "" {
+		location = "global"
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	model, err := gemini.NewModel(ctx, os.Getenv("GEMINI_MODEL"), &genai.ClientConfig{
+	model, err := gemini.NewModel(ctx, modelName, &genai.ClientConfig{
 		Backend:  genai.BackendVertexAI,
-		Project:  os.Getenv("GOOGLE_CLOUD_PROJECT"),
-		Location: os.Getenv("GOOGLE_CLOUD_LOCATION"),
+		Project:  project,
+		Location: location,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "init model: %v\n", err)

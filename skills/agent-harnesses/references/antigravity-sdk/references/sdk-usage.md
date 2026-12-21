@@ -19,7 +19,7 @@ uv run orchestrator.py <workspace>
   - Functions in `SubagentConfig(tools=[...])` expose only to that subagent without registering on the root (contrary to older docs; duplicate names across callables raise `ValueError`).
   - Custom tools (0.1.24+) can return SDK media (`Image`, `Audio`, `Video`, `Document`) or Pydantic models directly.
   - `SubagentConfig.capabilities` defaults to read-only built-ins, and `model=` overrides the model.
-- **Typed results**: check `response.stop_reason` and validate `await response.structured_output()` (`None` when missing, and 0.1.24+ snapshots per turn) via `Model.model_validate(...)`.
+- **Typed results**: drain `raw = await response.structured_output()` before checking `response.stop_reason`, then validate (`None` when missing, and 0.1.24+ snapshots per turn) via `Model.model_validate(raw)`.
 - **Resume**: set `conversation_id` (>=32 alphanumeric/hyphen chars, no underscores), `session_continuation_mode` (`CREATE_ONLY`, `CREATE_OR_RESUME`, `RESUME`), and `save_dir`.
 - **Cancellation (`0.1.24+`)**: `asyncio.CancelledError` reaps subprocesses/transports and surfaces non-zero teardown exits as `AntigravityExecutionError`.
 

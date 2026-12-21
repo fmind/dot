@@ -17,7 +17,7 @@ Default technical-doc diagram format: one portable source renders in GitHub Mark
 ### 2. Configure via YAML frontmatter
 
 - Never use `%%{init: ...}%%` or renderer-specific fence flags.
-- For Fmind or `www.fmind.dev` inline Markdown, embed `base` (Mermaid's only customizable theme) with pinned `dagre`/`classic` and used `themeVariables`, and pass `--configFile ~/.agents/themes/mermaid/fmind.json` on CLI exports.
+- For Fmind or `www.fmind.dev` inline Markdown, embed `base` (Mermaid's only customizable theme) with pinned `dagre`/`classic` and used `themeVariables`; v13 `mermaid render` reads YAML frontmatter directly (only legacy `mmdc` exports pass `--configFile ~/.agents/themes/mermaid/fmind.json`).
 
 ```mermaid
 ---

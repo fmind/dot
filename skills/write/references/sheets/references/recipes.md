@@ -78,10 +78,13 @@ gws sheets spreadsheets batchUpdate \
 Read back formatted values across all tabs and fail on formula error tokens before sharing:
 
 ```bash
-gws sheets spreadsheets values batchGet \
-  --params "$(jq -n --arg id "$SHEET_ID" '{spreadsheetId:$id,ranges:["Overview!A1:H40","'\''Raw line'\''!A1:H200"],valueRenderOption:"FORMATTED_VALUE"}')" \
-  --format json \
-  | jq -e '[.. | strings | select(test("^#(REF!|NAME\\?|VALUE!|DIV/0!|N/A|NUM!|ERROR!)$"))] | length == 0'
+resp="$(
+  gws sheets spreadsheets values batchGet \
+    --params "$(jq -n --arg id "$SHEET_ID" '{spreadsheetId:$id,ranges:["Overview!A1:H40","'\''Raw line'\''!A1:H200"],valueRenderOption:"FORMATTED_VALUE"}')" \
+    --format json
+)"
+printf '%s\n' "$resp" \
+  | jq -e '[.. | strings | select(test("^#(REF!|NAME\\?|VALUE!|DIV/0!|N/A|NUM!|NULL!|ERROR!)$"))] | length == 0'
 ```
 
 ## Documentation

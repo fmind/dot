@@ -122,12 +122,12 @@ def _resolve_target(
                 f"Refusing drive.files.update on existing Google Doc {existing_id} (drops comments/suggestions); "
                 "patch via documents.batchUpdate or create a new sibling file."
             )
-        if target_mime and cur_mime != target_mime:
-            raise ValueError(f"Existing file {existing_id} has mimeType {cur_mime!r}, expected {target_mime!r}.")
         if not target_mime and cur_mime.startswith("application/vnd.google-apps."):
             raise ValueError(
                 f"Existing file {existing_id} is Google-native ({cur_mime!r}); pass matching --target-mime."
             )
+        if cur_mime != final_mime:
+            raise ValueError(f"Existing file {existing_id} has mimeType {cur_mime!r}, expected {final_mime!r}.")
         return existing_id
     if (
         folder_id
@@ -147,7 +147,7 @@ def verify_readback(
     uploaded_id: str,
     fields: str,
     *,
-    target_mime: str | None,
+    expected_mime: str | None,
     protect_copy: bool,
     is_native: bool,
     local_md5: str,
@@ -168,8 +168,8 @@ def verify_readback(
     )
     if verified.get("trashed") is True:
         raise RuntimeError(f"Read-back failed: file {uploaded_id} is trashed.")
-    if target_mime and verified.get("mimeType") != target_mime:
-        raise RuntimeError(f"Read-back mimeType mismatch: expected {target_mime}, got {verified.get('mimeType')}.")
+    if expected_mime and verified.get("mimeType") != expected_mime:
+        raise RuntimeError(f"Read-back mimeType mismatch: expected {expected_mime}, got {verified.get('mimeType')}.")
     if protect_copy and verified.get("copyRequiresWriterPermission") is not True:
         raise RuntimeError(f"Read-back failed: copyRequiresWriterPermission not enabled for {uploaded_id}.")
     if not is_native:
@@ -279,7 +279,7 @@ def upload_file(
         verified = verify_readback(
             uploaded_id,
             fields,
-            target_mime=val_tm,
+            expected_mime=final_mime,
             protect_copy=protect_copy,
             is_native=is_native,
             local_md5=local_md5,

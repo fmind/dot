@@ -347,7 +347,10 @@ def test_private_repository_without_secret_scanning_reports_the_gap(
 
 
 def test_duplicate_rulesets_stop_before_any_change(run_baseline: Callable[..., BaselineResult]) -> None:
-    owned = [{"id": 7, "name": "Protect default branch"}, {"id": 9, "name": "Protect default branch"}]
+    owned = [
+        {"id": 7, "name": "Protect default branch", "target": "branch"},
+        {"id": 9, "name": "Protect default branch", "target": "branch"},
+    ]
     result, calls = run_baseline({"before": public_before(owned)}, "--apply")
     assert result.returncode == 1
     assert "rulesets 7, 9" in result.stderr
@@ -373,6 +376,8 @@ def test_default_and_check_only_read_and_report_drift(
             assert "default_branch_protected: expected true, found false" in drift
             assert "release_tags_protected: expected true, found false" in drift
             assert 'code_scanning_default: expected "configured", found "not-configured"' in drift
+            assert isinstance(report["planned_writes"], list)
+            assert report["planned_writes"]
 
 
 def test_invalid_repository_is_a_usage_error(run_baseline: Callable[..., BaselineResult]) -> None:
@@ -537,3 +542,36 @@ def test_org_parent_tag_ruleset_summary_fetches_detail_without_mutation(
     assert report["state"]["release_tags_protected"] is True
     assert report["drift"] == []
     assert any("another active tag ruleset already protects release tags" in note for note in report["notes"])
+
+
+def test_legacy_tag_ruleset_is_accepted_and_upgraded_without_branch_collision(
+    run_baseline: Callable[..., BaselineResult],
+) -> None:
+    legacy_rulesets = [
+        {
+            "id": 21,
+            "name": "Immutable release tags",
+            "enforcement": "active",
+            "target": "tag",
+            "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+            "rules": [{"type": "deletion"}, {"type": "update"}],
+        },
+        {
+            "id": 22,
+            "name": "Protect release tags",
+            "enforcement": "active",
+            "target": "branch",
+            "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+            "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
+        },
+    ]
+    before = public_before(legacy_rulesets)
+    check_res, _ = run_baseline({"before": before}, "--check")
+    check_report = json.loads(check_res.stdout)
+    assert check_report["state"]["release_tags_protected"] is True
+    assert any(w["method"] == "PUT" and w["path"].endswith("/rulesets/21") for w in check_report["planned_writes"])
+
+    apply_res, calls = run_baseline({"before": before, "after": public_after()}, "--apply", "--disable", "wiki")
+    assert apply_res.returncode == 0, apply_res.stderr
+    assert ("PUT", f"{BASE}/rulesets/21") in mutations(calls)
+    assert ("PUT", f"{BASE}/rulesets/22") not in mutations(calls)

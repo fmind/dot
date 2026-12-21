@@ -10,4 +10,5 @@
 .ty_cache/
 .venv/
 __pycache__/
+coverage.out
 dist/

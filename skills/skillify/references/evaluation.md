@@ -4,14 +4,14 @@ Use data and isolated behavioral probes together before adding, merging, or prun
 
 ## 1. Measure Real Catalog Usage
 
-Run the local transcript counter ([skill_loads.py](../scripts/skill_loads.py)) across local `agy` sessions (reads only paths and timestamps, ignoring prompt content and excluding bulk catalog-review sessions):
+Run the local transcript counter ([skill_loads.py](../scripts/skill_loads.py)) across local `agy`, Copilot CLI, and Pi sessions (reads only paths and timestamps, ignoring prompt content and excluding bulk catalog-review sessions):
 
 ```bash
 python3 -I ~/.agents/skills/skillify/scripts/skill_loads.py --days 30 --json
 ```
 
 - **New-skill annotation**: `--json` sets `"created"` (`YYYY-MM-DD` or `null`) and `"is_new"` (`true`/`false`) per skill entry (text mode appends `name(new:YYYY-MM-DD)` to unloaded recent skills) so newly created skills are not pruned as unused.
-- **Measurement limits**: path matching also counts repo-editing reads under `skills/<name>/...` in a dotfiles checkout (not only `~/.agents/skills/`), and only local `agy` transcripts are scanned (Copilot CLI and Pi sessions are blind spots).
+- **Measurement limits**: path matching also counts repo-editing reads under `skills/<name>/...` in a dotfiles checkout (not only `~/.agents/skills/`).
 
 Run startup token budget checks on every catalog edit:
 

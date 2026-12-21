@@ -5,22 +5,63 @@ export PATH="${HOME}/.local/bin:${HOME}/.local/share/mise/bin:${HOME}/.local/sha
 SOURCE_DIR="${HOME}/.local/share/chezmoi"
 # The mise release that CI tests, installed when mise is absent. mise.toml's
 # min_version rejects an older existing installation. Keep equal to the workflow pins.
-MINIMUM_MISE_VERSION="2026.12.11"
+MINIMUM_MISE_VERSION="2026.12.12"
+
+verify_sha256() {
+  local file="$1" expected="$2" actual=""
+  if command -v sha256sum >/dev/null; then
+    actual="$(sha256sum "${file}" | awk '{print $1}')"
+  elif command -v shasum >/dev/null; then
+    actual="$(shasum -a 256 "${file}" | awk '{print $1}')"
+  else
+    printf 'Missing sha256sum/shasum to verify mise download\n' >&2
+    return 1
+  fi
+  if [ "${actual}" != "${expected}" ]; then
+    printf 'mise archive checksum mismatch: expected %s, got %s\n' "${expected}" "${actual}" >&2
+    return 1
+  fi
+}
 
 command -v mise >/dev/null || {
-  echo "=> Installing mise..."
-  # Execute only a complete transfer. The installer honors MISE_VERSION and
-  # verifies the release checksum, but cannot detect its own truncated download.
-  mise_installer=""
+  echo "=> Installing mise ${MINIMUM_MISE_VERSION}..."
+  mise_os="$(uname -s)"
+  mise_arch="$(uname -m)"
+  case "${mise_os}:${mise_arch}" in
+  Linux:x86_64)
+    mise_platform="linux-x64"
+    mise_sha256="e589421648b4b5eaa805c4695141834577e6f71b353e8187711eb47257789fc2"
+    ;;
+  Linux:aarch64 | Linux:arm64)
+    mise_platform="linux-arm64"
+    mise_sha256="f01a98231de5a95604a3efd42b44151abef0017308a4da1caa513ed7551389dd"
+    ;;
+  Darwin:arm64)
+    mise_platform="macos-arm64"
+    mise_sha256="18c6c6064fad8fb9c5c76f9c03f76c78e57aecbfd35d58cf1115bc5b69177188"
+    ;;
+  *)
+    printf 'Unsupported platform for mise bootstrap: %s %s\n' "${mise_os}" "${mise_arch}" >&2
+    exit 1
+    ;;
+  esac
+  mise_tmp=""
   cleanup_mise() {
-    if [ -n "${mise_installer}" ]; then rm -f -- "${mise_installer}"; fi
+    if [ -n "${mise_tmp}" ]; then rm -rf -- "${mise_tmp}"; fi
   }
   trap cleanup_mise EXIT
   trap 'trap - EXIT; cleanup_mise; trap - INT; kill -INT $$' INT
   trap 'trap - EXIT; cleanup_mise; trap - TERM; kill -TERM $$' TERM
-  mise_installer="$(mktemp)"
-  curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 -o "${mise_installer}" https://mise.run
-  MISE_VERSION="v${MINIMUM_MISE_VERSION}" bash "${mise_installer}"
+  mise_tmp="$(mktemp -d)"
+  mise_archive="${mise_tmp}/mise.tar.gz"
+  curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
+    -o "${mise_archive}" \
+    "https://github.com/jdx/mise/releases/download/v${MINIMUM_MISE_VERSION}/mise-v${MINIMUM_MISE_VERSION}-${mise_platform}.tar.gz"
+  verify_sha256 "${mise_archive}" "${mise_sha256}"
+  tar -xzf "${mise_archive}" -C "${mise_tmp}" mise/bin/mise
+  mkdir -p "${HOME}/.local/bin"
+  install -m 0755 "${mise_tmp}/mise/bin/mise" "${HOME}/.local/bin/.mise.tmp"
+  mv -f "${HOME}/.local/bin/.mise.tmp" "${HOME}/.local/bin/mise"
 }
 
 if [ ! -d "${SOURCE_DIR}" ]; then
