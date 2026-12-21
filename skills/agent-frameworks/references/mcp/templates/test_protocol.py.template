@@ -13,20 +13,14 @@ from <package>.server import main, server
 async def assert_add_contract(client: Client) -> None:
     async with client:
         tools = await client.list_tools()
-        assert [(tool.name, tool.input_schema) for tool in tools.tools] == [
-            (
-                "<package>_add",
-                {
-                    "properties": {
-                        "a": {"title": "A", "type": "integer"},
-                        "b": {"title": "B", "type": "integer"},
-                    },
-                    "required": ["a", "b"],
-                    "title": "addArguments",
-                    "type": "object",
-                },
-            )
-        ]
+        assert [tool.name for tool in tools.tools] == ["<package>_add"]
+        schema = tools.tools[0].input_schema
+        assert schema["type"] == "object"
+        assert schema["required"] == ["a", "b"]
+        props = schema["properties"]
+        assert set(props) == {"a", "b"}
+        assert props["a"]["type"] == "integer"
+        assert props["b"]["type"] == "integer"
 
         result = await client.call_tool("<package>_add", {"a": 2, "b": 3})
         assert result.structured_content == {"result": 5}

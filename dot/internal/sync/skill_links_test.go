@@ -11,7 +11,10 @@ import (
 
 func setupSkillFixture(t *testing.T) (source, home string) {
 	t.Helper()
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	source = filepath.Join(root, "source")
 	home = filepath.Join(root, "home")
 	if err := os.MkdirAll(filepath.Join(source, "configs"), 0o755); err != nil {

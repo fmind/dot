@@ -193,7 +193,10 @@ func TestWorkstationTokensExtractionAndErrors(t *testing.T) {
 }
 
 func TestRunPrivacyJSONAndQuiet(t *testing.T) {
-	home := t.TempDir()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HOME", home)
 	clean := filepath.Join(home, "clean")
 	dirty := filepath.Join(home, "dirty")
@@ -212,7 +215,7 @@ func TestRunPrivacyJSONAndQuiet(t *testing.T) {
 	var out bytes.Buffer
 	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
-	err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{clean, dirty}, AsJSON: true, Quiet: true})
+	err = privacy.Run(t.Context(), s, privacy.Options{Paths: []string{clean, dirty}, AsJSON: true, Quiet: true})
 	if err == nil {
 		t.Fatal("expected failure exit on dirty target")
 	}
