@@ -33,9 +33,30 @@ type RunOptions struct {
 	Dir      string
 	Input    string
 	Env      map[string]string
+	UnsetEnv []string
 	ExactEnv bool
 	Timeout  time.Duration
 	Check    bool
+}
+
+// LocalGitDirEnvVars returns Git repository-locator environment variables that
+// override -C / Dir when inherited from a parent Git hook or linked worktree,
+// while leaving GIT_INDEX_FILE intact for staged pre-commit checks.
+func LocalGitDirEnvVars() []string {
+	return []string{
+		"GIT_DIR",
+		"GIT_WORK_TREE",
+		"GIT_COMMON_DIR",
+		"GIT_OBJECT_DIRECTORY",
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+		"GIT_PREFIX",
+	}
+}
+
+// LocalGitEnvVars returns all local Git repository and index override variables
+// that should be cleared when invoking git against an explicit target directory.
+func LocalGitEnvVars() []string {
+	return append(LocalGitDirEnvVars(), "GIT_INDEX_FILE")
 }
 
 // InteractiveOptions configures an interactive subprocess execution.
@@ -73,7 +94,7 @@ func (OSRunner) Which(command string) (string, bool) {
 	return p, true
 }
 
-func buildEnv(env map[string]string, exact bool) []string {
+func buildEnv(env map[string]string, unset []string, exact bool) []string {
 	if exact {
 		out := make([]string, 0, len(env))
 		for k, v := range env {
@@ -81,7 +102,7 @@ func buildEnv(env map[string]string, exact bool) []string {
 		}
 		return out
 	}
-	if len(env) == 0 {
+	if len(env) == 0 && len(unset) == 0 {
 		return nil
 	}
 	kv := make(map[string]string)
@@ -89,6 +110,9 @@ func buildEnv(env map[string]string, exact bool) []string {
 		if k, v, ok := strings.Cut(entry, "="); ok {
 			kv[k] = v
 		}
+	}
+	for _, k := range unset {
+		delete(kv, k)
 	}
 	maps.Copy(kv, env)
 	out := make([]string, 0, len(kv))
@@ -119,7 +143,7 @@ func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comman
 	// #nosec G204 -- central argv-only subprocess wrapper with no shell interpolation.
 	cmd := exec.CommandContext(runCtx, args[0], args[1:]...)
 	cmd.Dir = opts.Dir
-	cmd.Env = buildEnv(opts.Env, opts.ExactEnv)
+	cmd.Env = buildEnv(opts.Env, opts.UnsetEnv, opts.ExactEnv)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
@@ -189,7 +213,7 @@ func (OSRunner) Interactive(ctx context.Context, args []string, opts Interactive
 	// #nosec G204 -- central argv-only interactive wrapper with no shell interpolation.
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = opts.Dir
-	cmd.Env = buildEnv(opts.Env, false)
+	cmd.Env = buildEnv(opts.Env, nil, false)
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

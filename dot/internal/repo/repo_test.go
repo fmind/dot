@@ -314,3 +314,50 @@ func TestStatusFetchNeedsAttentionDetachedMergeAndGitdir(t *testing.T) {
 		t.Fatalf("unexpected sorted repos: %v", found)
 	}
 }
+
+func TestGitRootAndStatusIgnoreInheritedGitDir(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := filepath.Join(root, "foreign")
+	initTestRepo(t, foreign)
+	runGitCmd(t, foreign, "checkout", "-q", "-b", "foreign-branch")
+	if err := os.WriteFile(filepath.Join(foreign, "dirty.txt"), []byte("dirty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	target := filepath.Join(root, "target")
+	initTestRepo(t, target)
+
+	t.Setenv("GIT_DIR", filepath.Join(foreign, ".git"))
+	t.Setenv("GIT_WORK_TREE", foreign)
+
+	var out bytes.Buffer
+	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = root
+
+	gotRoot, err := repo.GitRoot(t.Context(), s, target)
+	if err != nil {
+		t.Fatalf("GitRoot failed under inherited GIT_DIR: %v", err)
+	}
+	if gotRoot != target {
+		t.Fatalf("GitRoot = %q, want %q", gotRoot, target)
+	}
+
+	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{
+		Paths:  []string{target},
+		AsJSON: true,
+	}); err != nil {
+		t.Fatalf("RunStatus failed under inherited GIT_DIR: %v", err)
+	}
+	var doc struct {
+		Repositories []repo.StatusRecord `json:"repositories"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Repositories) != 1 || doc.Repositories[0].Branch != "main" || doc.Repositories[0].Dirty {
+		t.Fatalf("unexpected status under inherited GIT_DIR: %+v", doc.Repositories)
+	}
+}

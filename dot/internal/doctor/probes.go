@@ -40,7 +40,11 @@ var (
 )
 
 func probeCmd(ctx context.Context, s *state.State, args []string, timeout time.Duration) (runner.CommandResult, string, error) {
-	res, err := s.Runner.Run(ctx, args, runner.RunOptions{Timeout: timeout, Check: false})
+	var unset []string
+	if len(args) > 0 && args[0] == "git" {
+		unset = runner.LocalGitEnvVars()
+	}
+	res, err := s.Runner.Run(ctx, args, runner.RunOptions{UnsetEnv: unset, Timeout: timeout, Check: false})
 	if err != nil {
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 			return res, "", context.Canceled

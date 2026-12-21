@@ -76,10 +76,11 @@ func runGit(ctx context.Context, s *state.State, dir string, args []string, dead
 		return "", errs.New(errs.CodeTimeout, "repository operation timed out")
 	}
 	res, err := s.Runner.Run(ctx, append([]string{"git"}, args...), runner.RunOptions{
-		Dir:     dir,
-		Env:     gitEnv,
-		Timeout: rem,
-		Check:   false,
+		Dir:      dir,
+		Env:      gitEnv,
+		UnsetEnv: runner.LocalGitEnvVars(),
+		Timeout:  rem,
+		Check:    false,
 	})
 	if err != nil {
 		return "", err
@@ -110,9 +111,10 @@ func GitRoot(ctx context.Context, s *state.State, cwd string) (string, error) {
 		loc = "current directory"
 	}
 	res, err := s.Runner.Run(ctx, []string{"git", "rev-parse", "--show-toplevel"}, runner.RunOptions{
-		Dir:     cwd,
-		Timeout: statusTimeout,
-		Check:   false,
+		Dir:      cwd,
+		UnsetEnv: runner.LocalGitEnvVars(),
+		Timeout:  statusTimeout,
+		Check:    false,
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {

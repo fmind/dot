@@ -75,8 +75,12 @@ func evalReal(p string) string {
 func runGit(ctx context.Context, r runner.Runner, root string, args []string, extraEnv map[string]string, input string) (runner.CommandResult, error) {
 	env := map[string]string{"LC_ALL": "C"}
 	maps.Copy(env, extraEnv)
+	unset := runner.LocalGitEnvVars()
+	if len(args) >= 2 && args[0] == "diff" && args[1] == "--cached" {
+		unset = runner.LocalGitDirEnvVars()
+	}
 	cmd := append([]string{"git", "-C", root}, args...)
-	return r.Run(ctx, cmd, runner.RunOptions{Env: env, Input: input, Timeout: gitTimeout, Check: false})
+	return r.Run(ctx, cmd, runner.RunOptions{Env: env, UnsetEnv: unset, Input: input, Timeout: gitTimeout, Check: false})
 }
 
 func gitErr(action, detail string) string {

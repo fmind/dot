@@ -196,7 +196,7 @@ func RunThemePin(ctx context.Context, root string, r runner.Runner, revision str
 	repoDir := filepath.Join(tmp, "theme")
 	gitEnv := map[string]string{"GIT_TERMINAL_PROMPT": "0"}
 	runGit := func(cwd string, args ...string) (string, error) {
-		res, err := r.Run(ctx, append([]string{"git"}, args...), runner.RunOptions{Dir: cwd, Env: gitEnv, Timeout: 60 * time.Second, Check: true})
+		res, err := r.Run(ctx, append([]string{"git"}, args...), runner.RunOptions{Dir: cwd, Env: gitEnv, UnsetEnv: runner.LocalGitEnvVars(), Timeout: 60 * time.Second, Check: true})
 		return strings.TrimSpace(res.Stdout), err
 	}
 	if revision == "" {

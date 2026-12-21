@@ -307,7 +307,7 @@ func TestRunPrivacyStagedScanAndPendingIdentity(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	for _, key := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+	for _, key := range []string{"GIT_INDEX_FILE", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
 		unsetEnv(t, key)
 	}
 
@@ -363,4 +363,87 @@ func TestRunPrivacyStagedScanAndPendingIdentity(t *testing.T) {
 	if !strings.Contains(nonGitJoined, "--staged requires a Git repository") {
 		t.Fatalf("missing non-git staged error: %s", nonGitJoined)
 	}
+}
+
+func TestRunPrivacyIgnoresInheritedGitDir(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", root)
+
+	commitEnv := []string{
+		"GIT_AUTHOR_NAME=Dev", "GIT_AUTHOR_EMAIL=author@fmind.dev",
+		"GIT_COMMITTER_NAME=Dev", "GIT_COMMITTER_EMAIL=author@fmind.dev",
+	}
+
+	foreign := filepath.Join(root, "foreign")
+	if err := os.MkdirAll(foreign, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, foreign, root, nil, "init", "-q", "-b", "main")
+	writePrivFile(t, filepath.Join(foreign, "leak.txt"), []byte("contact: u@"+"secret.corp\n"))
+	runGit(t, foreign, root, nil, "add", "leak.txt")
+	runGit(t, foreign, root, commitEnv, "commit", "-q", "-m", "leaks u@"+"secret.corp")
+
+	plain := filepath.Join(root, "plain")
+	writePrivFile(t, filepath.Join(plain, "ok.txt"), []byte("contact: ok@example.com\n"))
+
+	cleanRepo := filepath.Join(root, "clean-repo")
+	if err := os.MkdirAll(cleanRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, cleanRepo, root, nil, "init", "-q", "-b", "main")
+	writePrivFile(t, filepath.Join(cleanRepo, "ok.txt"), []byte("contact: ok@example.com\n"))
+	runGit(t, cleanRepo, root, nil, "add", "ok.txt")
+	runGit(t, cleanRepo, root, commitEnv, "commit", "-q", "-m", "clean commit")
+
+	dirtyCommitRepo := filepath.Join(root, "dirty-commit-repo")
+	if err := os.MkdirAll(dirtyCommitRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dirtyCommitRepo, root, nil, "init", "-q", "-b", "main")
+	writePrivFile(t, filepath.Join(dirtyCommitRepo, "ok.txt"), []byte("contact: ok@example.com\n"))
+	runGit(t, dirtyCommitRepo, root, nil, "add", "ok.txt")
+	commitLeak := "commit-leak@" + "secret.corp"
+	runGit(t, dirtyCommitRepo, root, commitEnv, "commit", "-q", "-m", "leaks "+commitLeak)
+
+	t.Run("git-dir-only-no-false-positive", func(t *testing.T) {
+		unsetEnv(t, "GIT_WORK_TREE")
+		t.Setenv("GIT_DIR", filepath.Join(foreign, ".git"))
+
+		var out bytes.Buffer
+		s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+		s.Home = root
+		err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{plain, cleanRepo}, AsJSON: true})
+		if err != nil {
+			t.Fatalf("privacy.Run failed under inherited GIT_DIR: %v\n%s", err, out.String())
+		}
+		var doc struct {
+			Passed  bool                   `json:"passed"`
+			Targets []privacy.TargetResult `json:"targets"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if !doc.Passed || len(doc.Targets) != 2 || !doc.Targets[0].Passed || !doc.Targets[1].Passed {
+			t.Fatalf("unexpected doc under inherited GIT_DIR: %+v", doc)
+		}
+	})
+
+	t.Run("git-dir-and-work-tree-no-fail-open", func(t *testing.T) {
+		t.Setenv("GIT_DIR", filepath.Join(foreign, ".git"))
+		t.Setenv("GIT_WORK_TREE", foreign)
+
+		var out bytes.Buffer
+		s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+		s.Home = root
+		err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{dirtyCommitRepo}, AsJSON: true})
+		if err == nil {
+			t.Fatalf("privacy.Run silently skipped commit leak under GIT_DIR+GIT_WORK_TREE:\n%s", out.String())
+		}
+		if !strings.Contains(out.String(), commitLeak) {
+			t.Fatalf("expected %q in findings, got:\n%s", commitLeak, out.String())
+		}
+	})
 }

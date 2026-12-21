@@ -138,6 +138,25 @@ func TestOSRunnerExactEnvAndCheckStderr(t *testing.T) {
 		t.Fatalf("ExactEnv stdout = %q, want unset|present", exact.Stdout)
 	}
 
+	// UnsetEnv drops specified inherited vars while keeping other host vars and allowing Env overrides.
+	t.Setenv("DOT_UNSET_KEEP", "kept")
+	t.Setenv("DOT_UNSET_OVERRIDE", "old")
+	unsetRes, err := r.Run(
+		t.Context(),
+		[]string{"sh", "-c", `printf '%s|%s|%s' "${DOT_HOST_LEAK_SENTINEL-unset}" "${DOT_UNSET_KEEP-unset}" "${DOT_UNSET_OVERRIDE-unset}"`},
+		runner.RunOptions{
+			UnsetEnv: []string{"DOT_HOST_LEAK_SENTINEL", "DOT_UNSET_OVERRIDE"},
+			Env:      map[string]string{"DOT_UNSET_OVERRIDE": "new"},
+			Timeout:  2 * time.Second,
+		},
+	)
+	if err != nil {
+		t.Fatalf("UnsetEnv run failed: %v", err)
+	}
+	if unsetRes.Stdout != "unset|kept|new" {
+		t.Fatalf("UnsetEnv stdout = %q, want unset|kept|new", unsetRes.Stdout)
+	}
+
 	// Check: true attaches redacted stderr diagnostics.
 	tok := "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 	_, checkErr := r.Run(t.Context(), []string{"sh", "-c", `echo "boom ` + tok + `" >&2; exit 3`}, runner.RunOptions{
