@@ -199,27 +199,9 @@ func RunThemePin(ctx context.Context, root string, r runner.Runner, revision str
 		res, err := r.Run(ctx, append([]string{"git"}, args...), runner.RunOptions{Dir: cwd, Env: gitEnv, UnsetEnv: runner.LocalGitEnvVars(), Timeout: 60 * time.Second, Check: true})
 		return strings.TrimSpace(res.Stdout), err
 	}
-	if revision == "" {
-		if _, err := runGit("", "clone", "--quiet", "--depth", "1", "--branch", "main", themeRepository, repoDir); err != nil {
-			return err
-		}
-	} else {
-		if err := os.MkdirAll(repoDir, 0o755); err != nil { // #nosec G301 -- temp clone dir
-			return err
-		}
-		if _, err := runGit(repoDir, "init", "-q"); err != nil {
-			return err
-		}
-		if _, err := runGit(repoDir, "fetch", "--quiet", "--depth", "1", themeRepository, revision); err != nil {
-			return err
-		}
-		if _, err := runGit(repoDir, "checkout", "--quiet", "--detach", "FETCH_HEAD"); err != nil {
-			return err
-		}
-	}
-	sha, err := runGit(repoDir, "rev-parse", "HEAD")
-	if err != nil || !sha40Re.MatchString(sha) {
-		return errs.New(errs.CodeRuntime, "cannot resolve "+themeRepository)
+	sha, err := checkoutThemeRepo(runGit, repoDir, revision)
+	if err != nil {
+		return err
 	}
 	openRoot, err := os.OpenRoot(repoDir)
 	if err != nil {
@@ -233,41 +215,9 @@ func RunThemePin(ctx context.Context, root string, r runner.Runner, revision str
 		}
 		return data, nil
 	}
-	var stale []string
-	for _, spec := range copiedThemes {
-		upBytes, err := readUpstream(spec.upstream)
-		if err != nil {
-			return err
-		}
-		themeMap, err := ParseThemeConfig(string(upBytes), spec.upstream)
-		if err != nil {
-			return err
-		}
-		localPath := filepath.Join(root, filepath.FromSlash(spec.source))
-		// #nosec G304 -- reading local themed config file.
-		localBytes, err := os.ReadFile(localPath)
-		if err != nil {
-			return err
-		}
-		localText := string(localBytes)
-		if filepath.Ext(localPath) == ".tmpl" {
-			res, err := r.Run(ctx, []string{"chezmoi", "--source", ".", "execute-template"}, runner.RunOptions{Dir: root, Input: localText, Timeout: 30 * time.Second, Check: true})
-			if err != nil {
-				return err
-			}
-			localText = res.Stdout
-		}
-		localMap, err := ParseThemeConfig(localText, spec.upstream)
-		if err != nil {
-			return err
-		}
-		for _, pathKeys := range spec.paths {
-			exp, ok := digMap(themeMap, pathKeys)
-			got, _ := digMap(localMap, pathKeys)
-			if !ok || !reflect.DeepEqual(got, exp) {
-				stale = append(stale, fmt.Sprintf("%s: %s differs from %s", spec.source, strings.Join(pathKeys, "."), spec.upstream))
-			}
-		}
+	stale, err := checkCopiedThemeBlocks(ctx, root, r, readUpstream)
+	if err != nil {
+		return err
 	}
 	if len(stale) > 0 {
 		for _, s := range stale {
@@ -282,23 +232,9 @@ func RunThemePin(ctx context.Context, root string, r runner.Runner, revision str
 	if err != nil {
 		return err
 	}
-	var synced []string
-	for srcRel, upRel := range rawThemeCopies {
-		expected, err := readUpstream(upRel)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(root, filepath.FromSlash(srcRel))
-		cur, err := os.ReadFile(target) // #nosec G304 -- vendored theme copy
-		if err != nil || !bytes.Equal(cur, expected) {
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { // #nosec G301 -- repo typst dir
-				return err
-			}
-			if err := fsx.WriteAtomicFile(target, expected, 0o644); err != nil {
-				return err
-			}
-			synced = append(synced, srcRel)
-		}
+	synced, err := syncRawThemeCopies(root, readUpstream)
+	if err != nil {
+		return err
 	}
 	if updated != tmpl {
 		if err := fsx.WriteAtomicFile(extPath, []byte(updated), 0o644); err != nil {
@@ -310,4 +246,92 @@ func RunThemePin(ctx context.Context, root string, r runner.Runner, revision str
 	}
 	_, _ = fmt.Fprintf(stdout, "fmind/theme pinned to %s\n", sha)
 	return nil
+}
+
+func checkoutThemeRepo(runGit func(string, ...string) (string, error), repoDir, revision string) (string, error) {
+	if revision == "" {
+		if _, err := runGit("", "clone", "--quiet", "--depth", "1", "--branch", "main", themeRepository, repoDir); err != nil {
+			return "", err
+		}
+	} else {
+		if err := os.MkdirAll(repoDir, 0o755); err != nil { // #nosec G301 -- temp clone dir
+			return "", err
+		}
+		if _, err := runGit(repoDir, "init", "-q"); err != nil {
+			return "", err
+		}
+		if _, err := runGit(repoDir, "fetch", "--quiet", "--depth", "1", themeRepository, revision); err != nil {
+			return "", err
+		}
+		if _, err := runGit(repoDir, "checkout", "--quiet", "--detach", "FETCH_HEAD"); err != nil {
+			return "", err
+		}
+	}
+	sha, err := runGit(repoDir, "rev-parse", "HEAD")
+	if err != nil || !sha40Re.MatchString(sha) {
+		return "", errs.New(errs.CodeRuntime, "cannot resolve "+themeRepository)
+	}
+	return sha, nil
+}
+
+func checkCopiedThemeBlocks(ctx context.Context, root string, r runner.Runner, readUpstream func(string) ([]byte, error)) ([]string, error) {
+	var stale []string
+	for _, spec := range copiedThemes {
+		upBytes, err := readUpstream(spec.upstream)
+		if err != nil {
+			return nil, err
+		}
+		themeMap, err := ParseThemeConfig(string(upBytes), spec.upstream)
+		if err != nil {
+			return nil, err
+		}
+		localPath := filepath.Join(root, filepath.FromSlash(spec.source))
+		// #nosec G304 -- reading local themed config file.
+		localBytes, err := os.ReadFile(localPath)
+		if err != nil {
+			return nil, err
+		}
+		localText := string(localBytes)
+		if filepath.Ext(localPath) == ".tmpl" {
+			res, err := r.Run(ctx, []string{"chezmoi", "--source", ".", "execute-template"}, runner.RunOptions{Dir: root, Input: localText, Timeout: 30 * time.Second, Check: true})
+			if err != nil {
+				return nil, err
+			}
+			localText = res.Stdout
+		}
+		localMap, err := ParseThemeConfig(localText, spec.upstream)
+		if err != nil {
+			return nil, err
+		}
+		for _, pathKeys := range spec.paths {
+			exp, ok := digMap(themeMap, pathKeys)
+			got, _ := digMap(localMap, pathKeys)
+			if !ok || !reflect.DeepEqual(got, exp) {
+				stale = append(stale, fmt.Sprintf("%s: %s differs from %s", spec.source, strings.Join(pathKeys, "."), spec.upstream))
+			}
+		}
+	}
+	return stale, nil
+}
+
+func syncRawThemeCopies(root string, readUpstream func(string) ([]byte, error)) ([]string, error) {
+	var synced []string
+	for srcRel, upRel := range rawThemeCopies {
+		expected, err := readUpstream(upRel)
+		if err != nil {
+			return nil, err
+		}
+		target := filepath.Join(root, filepath.FromSlash(srcRel))
+		cur, err := os.ReadFile(target) // #nosec G304 -- vendored theme copy
+		if err != nil || !bytes.Equal(cur, expected) {
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { // #nosec G301 -- repo typst dir
+				return nil, err
+			}
+			if err := fsx.WriteAtomicFile(target, expected, 0o644); err != nil {
+				return nil, err
+			}
+			synced = append(synced, srcRel)
+		}
+	}
+	return synced, nil
 }

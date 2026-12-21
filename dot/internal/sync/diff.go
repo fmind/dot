@@ -102,65 +102,71 @@ func diffOps(a, b []string) []diffOp {
 	for suf < n-pre && suf < m-pre && a[n-1-suf] == b[m-1-suf] {
 		suf++
 	}
-	midA := a[pre : n-suf]
-	midB := b[pre : m-suf]
-
-	var ops []diffOp
+	ops := make([]diffOp, 0, pre+suf)
 	for i := range pre {
 		ops = append(ops, diffOp{kind: '=', line: a[i], aIdx: i, bIdx: i})
 	}
-	if len(midA) > 0 || len(midB) > 0 {
-		// LCS DP on the changed middle window (bounded configs are small).
-		ma, mb := len(midA), len(midB)
-		if ma*mb > 250_000 {
-			for i, line := range midA {
-				ops = append(ops, diffOp{kind: '-', line: line, aIdx: pre + i, bIdx: pre})
-			}
-			for j, line := range midB {
-				ops = append(ops, diffOp{kind: '+', line: line, aIdx: pre + ma, bIdx: pre + j})
-			}
-		} else {
-			dp := make([][]int, ma+1)
-			for i := range dp {
-				dp[i] = make([]int, mb+1)
-			}
-			for i := ma - 1; i >= 0; i-- {
-				for j := mb - 1; j >= 0; j-- {
-					if midA[i] == midB[j] {
-						dp[i][j] = dp[i+1][j+1] + 1
-					} else {
-						dp[i][j] = max(dp[i+1][j], dp[i][j+1])
-					}
-				}
-			}
-			i, j := 0, 0
-			for i < ma && j < mb {
-				if midA[i] == midB[j] {
-					ops = append(ops, diffOp{kind: '=', line: midA[i], aIdx: pre + i, bIdx: pre + j})
-					i++
-					j++
-				} else if dp[i+1][j] >= dp[i][j+1] {
-					ops = append(ops, diffOp{kind: '-', line: midA[i], aIdx: pre + i, bIdx: pre + j})
-					i++
-				} else {
-					ops = append(ops, diffOp{kind: '+', line: midB[j], aIdx: pre + i, bIdx: pre + j})
-					j++
-				}
-			}
-			for i < ma {
-				ops = append(ops, diffOp{kind: '-', line: midA[i], aIdx: pre + i, bIdx: pre + j})
-				i++
-			}
-			for j < mb {
-				ops = append(ops, diffOp{kind: '+', line: midB[j], aIdx: pre + i, bIdx: pre + j})
-				j++
-			}
-		}
-	}
+	ops = append(ops, diffMiddle(a[pre:n-suf], b[pre:m-suf], pre)...)
 	for k := range suf {
 		ai := n - suf + k
 		bi := m - suf + k
 		ops = append(ops, diffOp{kind: '=', line: a[ai], aIdx: ai, bIdx: bi})
+	}
+	return ops
+}
+
+func diffMiddle(midA, midB []string, offset int) []diffOp {
+	ma, mb := len(midA), len(midB)
+	if ma == 0 && mb == 0 {
+		return nil
+	}
+	// LCS DP on the changed middle window (bounded configs are small).
+	if ma*mb > 250_000 {
+		ops := make([]diffOp, 0, ma+mb)
+		for i, line := range midA {
+			ops = append(ops, diffOp{kind: '-', line: line, aIdx: offset + i, bIdx: offset})
+		}
+		for j, line := range midB {
+			ops = append(ops, diffOp{kind: '+', line: line, aIdx: offset + ma, bIdx: offset + j})
+		}
+		return ops
+	}
+	dp := make([][]int, ma+1)
+	for i := range dp {
+		dp[i] = make([]int, mb+1)
+	}
+	for i := ma - 1; i >= 0; i-- {
+		for j := mb - 1; j >= 0; j-- {
+			if midA[i] == midB[j] {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else {
+				dp[i][j] = max(dp[i+1][j], dp[i][j+1])
+			}
+		}
+	}
+	var ops []diffOp
+	i, j := 0, 0
+	for i < ma && j < mb {
+		switch {
+		case midA[i] == midB[j]:
+			ops = append(ops, diffOp{kind: '=', line: midA[i], aIdx: offset + i, bIdx: offset + j})
+			i++
+			j++
+		case dp[i+1][j] >= dp[i][j+1]:
+			ops = append(ops, diffOp{kind: '-', line: midA[i], aIdx: offset + i, bIdx: offset + j})
+			i++
+		default:
+			ops = append(ops, diffOp{kind: '+', line: midB[j], aIdx: offset + i, bIdx: offset + j})
+			j++
+		}
+	}
+	for i < ma {
+		ops = append(ops, diffOp{kind: '-', line: midA[i], aIdx: offset + i, bIdx: offset + j})
+		i++
+	}
+	for j < mb {
+		ops = append(ops, diffOp{kind: '+', line: midB[j], aIdx: offset + i, bIdx: offset + j})
+		j++
 	}
 	return ops
 }

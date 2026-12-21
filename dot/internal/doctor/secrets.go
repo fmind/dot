@@ -79,6 +79,33 @@ func isGWSSecretFile(name string) bool {
 	return false
 }
 
+func inspectSecretEntry(dirFD int, name string, fix, skipDirs bool) (failure string, repaired bool) {
+	var st unix.Stat_t
+	if err := unix.Fstatat(dirFD, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return "unable to inspect " + name, false
+	}
+	if skipDirs && st.Mode&unix.S_IFMT == unix.S_IFDIR {
+		return "", false
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return name + ": not a regular file", false
+	}
+	if uint64(st.Uid) != uint64(os.Getuid()) { // #nosec G115 -- uid is non-negative
+		return name + ": not owned by current user", false
+	}
+	cur := os.FileMode(st.Mode & 0o7777)
+	if cur&^0o600 == 0 {
+		return "", false
+	}
+	if !fix {
+		return fmt.Sprintf("%s: INSECURE permissions: %04o (expected 0600)", name, cur), false
+	}
+	if msg := fsx.RepairFileInDir(dirFD, name, cur, 0o600); msg != "" {
+		return fmt.Sprintf("%s: INSECURE permissions: %04o (%s; expected 0600)", name, cur, msg), false
+	}
+	return "", true
+}
+
 func inspectSecretDir(home, label, overridePath string, fix bool, match func(string) bool, skipDirs bool) CheckResult {
 	target := overridePath
 	if target == "" {
@@ -118,35 +145,13 @@ func inspectSecretDir(home, label, overridePath string, fix bool, match func(str
 			if !match(name) {
 				continue
 			}
-			var st unix.Stat_t
-			if err := unix.Fstatat(dirFD, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-				failures = append(failures, "unable to inspect "+name)
-				continue
+			msg, fixed := inspectSecretEntry(dirFD, name, fix, skipDirs)
+			if msg != "" {
+				failures = append(failures, msg)
 			}
-			if skipDirs && st.Mode&unix.S_IFMT == unix.S_IFDIR {
-				continue
+			if fixed {
+				repaired = true
 			}
-			if st.Mode&unix.S_IFMT != unix.S_IFREG {
-				failures = append(failures, name+": not a regular file")
-				continue
-			}
-			if uint64(st.Uid) != uint64(os.Getuid()) { // #nosec G115 -- uid is non-negative
-				failures = append(failures, name+": not owned by current user")
-				continue
-			}
-			cur := os.FileMode(st.Mode & 0o7777)
-			if cur&^0o600 == 0 {
-				continue
-			}
-			if !fix {
-				failures = append(failures, fmt.Sprintf("%s: INSECURE permissions: %04o (expected 0600)", name, cur))
-				continue
-			}
-			if msg := fsx.RepairFileInDir(dirFD, name, cur, 0o600); msg != "" {
-				failures = append(failures, fmt.Sprintf("%s: INSECURE permissions: %04o (%s; expected 0600)", name, cur, msg))
-				continue
-			}
-			repaired = true
 		}
 	}
 	if len(failures) > 0 {

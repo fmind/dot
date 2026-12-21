@@ -218,41 +218,74 @@ func RunStatus(ctx context.Context, s *state.State, opts StatusOptions) error {
 	return nil
 }
 
+func statusRow(item StatusRecord) (row []string, hasNote bool) {
+	branch := item.Branch
+	if branch == "" {
+		branch = "-"
+	}
+	stateLbl := "clean"
+	if item.Error != "" {
+		stateLbl = "error"
+	} else if item.Dirty {
+		stateLbl = "dirty"
+	}
+	ahead, behind := strconv.Itoa(item.Ahead), strconv.Itoa(item.Behind)
+	if item.Error != "" || item.Upstream == "" || item.Operation == "upstream gone" {
+		ahead, behind = "-", "-"
+	}
+	var notes []string
+	if item.Error != "" {
+		notes = []string{item.Error}
+	} else {
+		if item.Upstream == "" {
+			notes = append(notes, "no upstream")
+		}
+		if item.Operation != "" {
+			notes = append(notes, item.Operation)
+		}
+	}
+	noteStr := strings.Join(notes, "; ")
+	return []string{item.Parent + "/" + item.Name, branch, stateLbl, ahead, behind, noteStr}, noteStr != ""
+}
+
+func statusCellStyle(rows [][]string, r, c int, cell string) string {
+	switch c {
+	case 0:
+		return "bold"
+	case 1:
+		if cell == "-" {
+			return "dim"
+		}
+		return "accent"
+	case 2:
+		return map[string]string{"clean": "pass", "dirty": "warn", "error": "fail"}[cell]
+	case 3:
+		if cell == "0" || cell == "-" {
+			return "dim"
+		}
+		return "accent"
+	case 4:
+		if cell == "0" || cell == "-" {
+			return "dim"
+		}
+		return "warn"
+	default:
+		if rows[r][2] == "error" {
+			return "fail"
+		}
+		return "warn"
+	}
+}
+
 func renderStatusTable(s *state.State, visible []StatusRecord) error {
 	rows := make([][]string, 0, len(visible))
 	hasNotes := false
 	for _, item := range visible {
-		repoLabel := item.Parent + "/" + item.Name
-		branch := item.Branch
-		if branch == "" {
-			branch = "-"
-		}
-		stateLbl := "clean"
-		if item.Error != "" {
-			stateLbl = "error"
-		} else if item.Dirty {
-			stateLbl = "dirty"
-		}
-		ahead, behind := strconv.Itoa(item.Ahead), strconv.Itoa(item.Behind)
-		if item.Error != "" || item.Upstream == "" || item.Operation == "upstream gone" {
-			ahead, behind = "-", "-"
-		}
-		var notes []string
-		if item.Error != "" {
-			notes = []string{item.Error}
-		} else {
-			if item.Upstream == "" {
-				notes = append(notes, "no upstream")
-			}
-			if item.Operation != "" {
-				notes = append(notes, item.Operation)
-			}
-		}
-		noteStr := strings.Join(notes, "; ")
-		if noteStr != "" {
+		row, noted := statusRow(item)
+		if noted {
 			hasNotes = true
 		}
-		rows = append(rows, []string{repoLabel, branch, stateLbl, ahead, behind, noteStr})
+		rows = append(rows, row)
 	}
 	headers := []string{"REPO", "BRANCH", "STATE", "AHEAD", "BEHIND"}
 	if hasNotes {
@@ -267,32 +300,7 @@ func renderStatusTable(s *state.State, visible []StatusRecord) error {
 		NoColor:   s.NoColor,
 		Clip:      true,
 		CellStyle: func(r, c int, cell string) string {
-			switch c {
-			case 0:
-				return "bold"
-			case 1:
-				if cell == "-" {
-					return "dim"
-				}
-				return "accent"
-			case 2:
-				return map[string]string{"clean": "pass", "dirty": "warn", "error": "fail"}[cell]
-			case 3:
-				if cell == "0" || cell == "-" {
-					return "dim"
-				}
-				return "accent"
-			case 4:
-				if cell == "0" || cell == "-" {
-					return "dim"
-				}
-				return "warn"
-			default:
-				if rows[r][2] == "error" {
-					return "fail"
-				}
-				return "warn"
-			}
+			return statusCellStyle(rows, r, c, cell)
 		},
 	})
 }

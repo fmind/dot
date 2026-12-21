@@ -48,51 +48,56 @@ func isDomainChar(b byte) bool {
 // findEmails performs a linear RE2-free scan matching Python's EMAIL_PATTERN boundary rules.
 func findEmails(text string) []emailHit {
 	var hits []emailHit
-	n := len(text)
-	for at := range n {
+	for at := range len(text) {
 		if text[at] != '@' {
 			continue
 		}
-		// Walk backward for local-part, stopping right after escaped \n, \r, or \t.
-		l := at
-		for l > 0 && isEmailLocalChar(text[l-1]) {
-			if l >= 2 && text[l-2] == '\\' && (text[l-1] == 'n' || text[l-1] == 'r' || text[l-1] == 't') {
-				break
-			}
-			l--
+		if hit, ok := matchEmailAt(text, at); ok {
+			hits = append(hits, hit)
 		}
-		if l == at {
-			continue
-		}
-		// Left boundary check: allow escaped \n, \r, \t immediately before local part.
-		if l > 0 && isEmailLeftBad(text[l-1]) {
-			if l < 2 || text[l-2] != '\\' || (text[l-1] != 'n' && text[l-1] != 'r' && text[l-1] != 't') {
-				continue
-			}
-		}
-		// Walk forward for domain labels ending in .[A-Za-z]{2,}, then backtrack across trailing punctuation.
-		r := at + 1
-		if r >= n || !isDomainChar(text[r]) {
-			continue
-		}
-		for r < n && (isDomainChar(text[r]) || text[r] == '.') {
-			r++
-		}
-		matched := false
-		for end := r; end > at+1; end-- {
-			if end < n && (isASCIIAlphaNum(text[end]) || text[end] == '_') {
-				continue
-			}
-			dom := text[at+1 : end]
-			if validEmailDomainShape(dom) {
-				hits = append(hits, emailHit{full: text[l:end], domain: dom})
-				matched = true
-				break
-			}
-		}
-		_ = matched
 	}
 	return hits
+}
+
+func isEscapedWhitespace(text string, idx int) bool {
+	return idx >= 2 && text[idx-2] == '\\' && (text[idx-1] == 'n' || text[idx-1] == 'r' || text[idx-1] == 't')
+}
+
+func matchEmailAt(text string, at int) (emailHit, bool) {
+	n := len(text)
+	// Walk backward for local-part, stopping right after escaped \n, \r, or \t.
+	l := at
+	for l > 0 && isEmailLocalChar(text[l-1]) {
+		if isEscapedWhitespace(text, l) {
+			break
+		}
+		l--
+	}
+	if l == at {
+		return emailHit{}, false
+	}
+	// Left boundary check: allow escaped \n, \r, \t immediately before local part.
+	if l > 0 && isEmailLeftBad(text[l-1]) && !isEscapedWhitespace(text, l) {
+		return emailHit{}, false
+	}
+	// Walk forward for domain labels ending in .[A-Za-z]{2,}, then backtrack across trailing punctuation.
+	r := at + 1
+	if r >= n || !isDomainChar(text[r]) {
+		return emailHit{}, false
+	}
+	for r < n && (isDomainChar(text[r]) || text[r] == '.') {
+		r++
+	}
+	for end := r; end > at+1; end-- {
+		if end < n && (isASCIIAlphaNum(text[end]) || text[end] == '_') {
+			continue
+		}
+		dom := text[at+1 : end]
+		if validEmailDomainShape(dom) {
+			return emailHit{full: text[l:end], domain: dom}, true
+		}
+	}
+	return emailHit{}, false
 }
 
 func validEmailDomainShape(dom string) bool {

@@ -138,12 +138,6 @@ func EnvPath(name, fallback string) string {
 	return fallback
 }
 
-// FilePath returns the resolved dot.yaml path and whether it is the implicit default.
-func FilePath(arg string) (string, bool) {
-	p, implicit, _ := FilePathInHome(arg, "")
-	return p, implicit
-}
-
 // FilePathInHome resolves dot.yaml relative to home (falling back to os.UserHomeDir if empty).
 func FilePathInHome(arg, home string) (string, bool, error) {
 	if arg == "" {
@@ -164,11 +158,6 @@ func FilePathInHome(arg, home string) (string, bool, error) {
 		home = resolved
 	}
 	return ExpandPath(arg, home), false, nil
-}
-
-// Load reads, strictly parses, and validates dot.yaml, falling back to defaults if the implicit file is absent.
-func Load(arg string) (LoadResult, error) {
-	return LoadInHome(arg, "")
 }
 
 // LoadInHome reads, strictly parses, and validates dot.yaml scoped to home.
@@ -274,6 +263,8 @@ func CheckDuplicateKeys(node *yaml.Node, path []string) error {
 		}
 	case yaml.AliasNode:
 		return CheckDuplicateKeys(node.Alias, path)
+	default:
+		// Scalar and stream leaf nodes have no mapping keys to check.
 	}
 	return nil
 }

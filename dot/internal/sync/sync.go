@@ -72,6 +72,61 @@ func resolveAbsReal(p string) (string, error) {
 	return abs, nil
 }
 
+func syncJSONSpecs(configDir, resolvedHome, activeOS string, write bool) ([]Result, error) {
+	entries, err := os.ReadDir(configDir)
+	if err != nil {
+		return nil, err
+	}
+	var specFiles []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".json") {
+			specFiles = append(specFiles, filepath.Join(configDir, e.Name()))
+		}
+	}
+	slices.Sort(specFiles)
+	results := make([]Result, 0, len(specFiles))
+	for _, sp := range specFiles {
+		res, err := syncOneSpec(sp, resolvedHome, activeOS, write)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, res)
+	}
+	return results, nil
+}
+
+func syncShellSpecFile(configDir, resolvedHome, activeOS string, write bool) ([]Result, error) {
+	shellSpec := filepath.Join(configDir, "shell.yaml")
+	si, err := os.Stat(shellSpec)
+	if err != nil || !si.Mode().IsRegular() {
+		return nil, nil //nolint:nilerr // shell.yaml is optional
+	}
+	shellEntries, err := loadShellSpecs(shellSpec)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]Result, 0, len(shellEntries))
+	for _, se := range shellEntries {
+		res, err := syncOneShellEntry(shellSpec, se, resolvedHome, activeOS, write)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, res)
+	}
+	return results, nil
+}
+
+func shouldSyncHooks(resolvedSource, resolvedHome string) bool {
+	di, err := os.Stat(filepath.Join(resolvedSource, "dot_agents"))
+	if err != nil || !di.IsDir() {
+		return false
+	}
+	realHome, _ := os.UserHomeDir()
+	realHomeResolved, _ := resolveAbsReal(realHome)
+	defSource, _ := resolveAbsReal(defaultSource(resolvedHome))
+	return resolvedHome != realHomeResolved || resolvedSource == defSource
+}
+
 // SyncConfigs evaluates or applies every config spec, shell block spec, skill symlink, and hook under source.
 func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	home, err := fsx.ResolveHome(opts.Home)
@@ -95,40 +150,15 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	if err != nil || !info.IsDir() {
 		return nil, errs.New(errs.CodeRuntime, "config specs directory not found: "+configDir)
 	}
-	entries, err := os.ReadDir(configDir)
+	results, err := syncJSONSpecs(configDir, resolvedHome, activeOS, opts.Write)
 	if err != nil {
 		return nil, err
 	}
-	var specFiles []string
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".json") {
-			specFiles = append(specFiles, filepath.Join(configDir, e.Name()))
-		}
+	shellRes, err := syncShellSpecFile(configDir, resolvedHome, activeOS, opts.Write)
+	if err != nil {
+		return nil, err
 	}
-	slices.Sort(specFiles)
-
-	var results []Result
-	for _, sp := range specFiles {
-		res, err := syncOneSpec(sp, resolvedHome, activeOS, opts.Write)
-		if err != nil {
-			return nil, err
-		}
-		results = append(results, res)
-	}
-	shellSpec := filepath.Join(configDir, "shell.yaml")
-	if si, err := os.Stat(shellSpec); err == nil && si.Mode().IsRegular() {
-		shellEntries, err := loadShellSpecs(shellSpec)
-		if err != nil {
-			return nil, err
-		}
-		for _, se := range shellEntries {
-			res, err := syncOneShellEntry(shellSpec, se, resolvedHome, activeOS, opts.Write)
-			if err != nil {
-				return nil, err
-			}
-			results = append(results, res)
-		}
-	}
+	results = append(results, shellRes...)
 	if si, err := os.Stat(filepath.Join(resolvedSource, "skills")); err == nil && si.IsDir() {
 		linkRes, err := syncSkillLinks(resolvedSource, resolvedHome, opts.Write)
 		if err != nil {
@@ -136,12 +166,7 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 		}
 		results = append(results, linkRes...)
 	}
-	realHome, _ := os.UserHomeDir()
-	realHomeResolved, _ := resolveAbsReal(realHome)
-	defSource, _ := resolveAbsReal(defaultSource(resolvedHome))
-	isIsolated := resolvedHome != realHomeResolved
-	isDefault := resolvedSource == defSource
-	if di, err := os.Stat(filepath.Join(resolvedSource, "dot_agents")); err == nil && di.IsDir() && (isIsolated || isDefault) {
+	if shouldSyncHooks(resolvedSource, resolvedHome) {
 		hookRes, err := SyncWorkstationHooks(ctx, HooksOptions{
 			Source: resolvedSource,
 			Home:   resolvedHome,
@@ -195,24 +220,7 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 	}
 	switch {
 	case opts.AsJSON:
-		shown := results
-		if opts.Quiet {
-			shown = make([]Result, 0)
-			for _, r := range results {
-				if r.Status == "changed" {
-					shown = append(shown, r)
-				}
-			}
-		}
-		if shown == nil {
-			shown = []Result{}
-		}
-		if err := report.WriteJSON(s.Stdout, syncJSONReport{
-			Schema:  Schema,
-			Source:  source,
-			Changed: changed,
-			Results: shown,
-		}); err != nil {
+		if err := writeSyncJSON(s.Stdout, source, changed, results, opts.Quiet); err != nil {
 			return err
 		}
 	case opts.Diff:
@@ -224,40 +232,67 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 			}
 		}
 	default:
-		color := report.UseColor(s.Stdout, s.NoColor)
-		verb := "updated"
-		if opts.Check {
-			verb = "would update"
-		}
-		for _, r := range results {
-			if opts.Quiet && r.Status != "changed" {
-				continue
-			}
-			shown := report.DisplayPath(r.Target)
-			var line string
-			switch r.Status {
-			case "changed":
-				detail := verb
-				if r.Reason != "" {
-					detail = verb + " (" + r.Reason + ")"
-				}
-				line = report.Style("+", "pass", color) + " " + report.Style(shown, "bold", color) + ": " + detail + "\n"
-			case "skipped":
-				note := "skipped"
-				if r.Reason != "" {
-					note = "skipped (" + r.Reason + ")"
-				}
-				line = report.Style("○", "dim", color) + " " + shown + ": " + report.Style(note, "dim", color) + "\n"
-			default:
-				line = report.Style("✓", "dim", color) + " " + shown + ": " + report.Style("ok", "dim", color) + "\n"
-			}
-			if _, err := io.WriteString(s.Stdout, line); err != nil {
-				return err
-			}
+		if err := writeSyncText(s.Stdout, results, opts, report.UseColor(s.Stdout, s.NoColor)); err != nil {
+			return err
 		}
 	}
 	if opts.Check && changed {
 		return &errs.SilentExitError{Code: 1}
+	}
+	return nil
+}
+
+func writeSyncJSON(w io.Writer, source string, changed bool, results []Result, quiet bool) error {
+	shown := results
+	if quiet {
+		shown = make([]Result, 0)
+		for _, r := range results {
+			if r.Status == "changed" {
+				shown = append(shown, r)
+			}
+		}
+	}
+	if shown == nil {
+		shown = []Result{}
+	}
+	return report.WriteJSON(w, syncJSONReport{
+		Schema:  Schema,
+		Source:  source,
+		Changed: changed,
+		Results: shown,
+	})
+}
+
+func writeSyncText(w io.Writer, results []Result, opts Options, color bool) error {
+	verb := "updated"
+	if opts.Check {
+		verb = "would update"
+	}
+	for _, r := range results {
+		if opts.Quiet && r.Status != "changed" {
+			continue
+		}
+		shown := report.DisplayPath(r.Target)
+		var line string
+		switch r.Status {
+		case "changed":
+			detail := verb
+			if r.Reason != "" {
+				detail = verb + " (" + r.Reason + ")"
+			}
+			line = report.Style("+", "pass", color) + " " + report.Style(shown, "bold", color) + ": " + detail + "\n"
+		case "skipped":
+			note := "skipped"
+			if r.Reason != "" {
+				note = "skipped (" + r.Reason + ")"
+			}
+			line = report.Style("○", "dim", color) + " " + shown + ": " + report.Style(note, "dim", color) + "\n"
+		default:
+			line = report.Style("✓", "dim", color) + " " + shown + ": " + report.Style("ok", "dim", color) + "\n"
+		}
+		if _, err := io.WriteString(w, line); err != nil {
+			return err
+		}
 	}
 	return nil
 }

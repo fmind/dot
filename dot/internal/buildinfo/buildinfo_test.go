@@ -26,7 +26,6 @@ func TestComputeSourceDigestStableAndIgnoresTestsAndDist(t *testing.T) {
 	}
 
 	mustWrite("go.mod", "module example.com/test\n\ngo 1.27\n")
-	mustWrite("VERSION", "19.0.0\n")
 	mustWrite("internal/a/a.go", "package a\n")
 	mustWrite("internal/a/a_test.go", "package a_test\n")
 	mustWrite("dist/out", "ignored")
@@ -114,6 +113,46 @@ func TestReadBinaryMetaReadsStampOnTrimpathBinaries(t *testing.T) {
 			}
 			if !gotGo || gotVer != tc.wantVer || gotDig != tc.wantDig {
 				t.Fatalf("ReadBinaryMeta(%s) = (%q, %q, %v), want (%q, %q, true)", tc.name, gotVer, gotDig, gotGo, tc.wantVer, tc.wantDig)
+			}
+		})
+	}
+}
+
+func TestEffectiveVersionStampedAndFallback(t *testing.T) {
+	t.Parallel()
+
+	if got := buildinfo.EffectiveVersion(); got == "" {
+		t.Fatal("EffectiveVersion() returned empty string")
+	}
+
+	tmp := t.TempDir()
+	cases := []struct {
+		name    string
+		ldflags string
+		want    string
+	}{
+		{name: "stamped", ldflags: "-X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:1.2.3:;", want: "dot version 1.2.3\n"},
+		{name: "unstamped_fallback", ldflags: "", want: "dot version dev\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bin := filepath.Join(tmp, "dot-"+tc.name)
+			args := []string{"build", "-trimpath"}
+			if tc.ldflags != "" {
+				args = append(args, "-ldflags", tc.ldflags)
+			}
+			args = append(args, "-o", bin, "../../cmd/dot")
+			cmd := exec.CommandContext(t.Context(), "go", args...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("go build %s failed: %v\n%s", tc.name, err, out)
+			}
+			out, err := exec.CommandContext(t.Context(), bin, "--version").Output()
+			if err != nil {
+				t.Fatalf("run %s failed: %v", tc.name, err)
+			}
+			if string(out) != tc.want {
+				t.Fatalf("dot --version (%s) = %q, want %q", tc.name, string(out), tc.want)
 			}
 		})
 	}

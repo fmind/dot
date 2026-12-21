@@ -288,21 +288,7 @@ func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs []
 	if len(blobs) == 0 {
 		return nil
 	}
-	slices.SortFunc(blobs, func(a, b [2]string) int {
-		if c := strings.Compare(a[0], b[0]); c != 0 {
-			return c
-		}
-		return strings.Compare(a[1], b[1])
-	})
-	grouped := make(map[string][]string)
-	var shaOrder []string
-	for _, b := range blobs {
-		rel, sha := b[0], b[1]
-		if _, seen := grouped[sha]; !seen {
-			shaOrder = append(shaOrder, sha)
-		}
-		grouped[sha] = append(grouped[sha], rel)
-	}
+	shaOrder, grouped := groupStagedBlobs(blobs)
 	var stdinBuf strings.Builder
 	for _, sha := range shaOrder {
 		stdinBuf.WriteString(sha + "\n")
@@ -318,18 +304,8 @@ func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs []
 	if len(lines) != len(shaOrder) {
 		return []string{gitErr("cat-file --batch-check", "unexpected output line count")}
 	}
-	oversized := false
-	for _, line := range lines {
-		parts := strings.Fields(line)
-		if len(parts) == 3 && parts[1] == "blob" {
-			if sz, err := strconv.Atoi(parts[2]); err == nil && sz > maxTextBlobSize {
-				oversized = true
-				break
-			}
-		}
-	}
 	var binaryPaths map[string]struct{}
-	if oversized {
+	if hasOversizedBlob(lines) {
 		var numErr string
 		binaryPaths, numErr = binaryStagedPaths(ctx, r, root)
 		if numErr != "" {
@@ -338,54 +314,87 @@ func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs []
 	}
 	var findings []string
 	for i, sha := range shaOrder {
-		rels := grouped[sha]
-		line := lines[i]
-		if strings.HasSuffix(line, " missing") {
-			for _, rel := range rels {
-				findings = append(findings, rel+": unreadable staged blob (missing)")
-			}
-			continue
+		findings = append(findings, inspectStagedBlob(ctx, r, root, sha, lines[i], grouped[sha], binaryPaths, tokens)...)
+	}
+	return findings
+}
+
+func groupStagedBlobs(blobs [][2]string) ([]string, map[string][]string) {
+	slices.SortFunc(blobs, func(a, b [2]string) int {
+		if c := strings.Compare(a[0], b[0]); c != 0 {
+			return c
 		}
+		return strings.Compare(a[1], b[1])
+	})
+	grouped := make(map[string][]string)
+	var shaOrder []string
+	for _, b := range blobs {
+		rel, sha := b[0], b[1]
+		if _, seen := grouped[sha]; !seen {
+			shaOrder = append(shaOrder, sha)
+		}
+		grouped[sha] = append(grouped[sha], rel)
+	}
+	return shaOrder, grouped
+}
+
+func hasOversizedBlob(lines []string) bool {
+	for _, line := range lines {
 		parts := strings.Fields(line)
-		if len(parts) != 3 || parts[1] != "blob" {
-			findings = append(findings, rels[0]+": unreadable staged blob (unexpected git cat-file header)")
-			continue
+		if len(parts) == 3 && parts[1] == "blob" {
+			if sz, err := strconv.Atoi(parts[2]); err == nil && sz > maxTextBlobSize {
+				return true
+			}
 		}
-		sz, err := strconv.Atoi(parts[2])
-		if err != nil {
-			findings = append(findings, rels[0]+": unreadable staged blob (unexpected git cat-file header)")
-			continue
-		}
-		if sz == 0 {
-			continue
-		}
-		var nonBin []string
+	}
+	return false
+}
+
+func inspectStagedBlob(ctx context.Context, r runner.Runner, root, sha, line string, rels []string, binaryPaths map[string]struct{}, tokens []string) []string {
+	if strings.HasSuffix(line, " missing") {
+		findings := make([]string, 0, len(rels))
 		for _, rel := range rels {
-			if _, isBin := binaryPaths[rel]; !isBin {
-				nonBin = append(nonBin, rel)
-			}
+			findings = append(findings, rel+": unreadable staged blob (missing)")
 		}
-		if len(nonBin) == 0 {
-			continue
+		return findings
+	}
+	parts := strings.Fields(line)
+	if len(parts) != 3 || parts[1] != "blob" {
+		return []string{rels[0] + ": unreadable staged blob (unexpected git cat-file header)"}
+	}
+	sz, err := strconv.Atoi(parts[2])
+	if err != nil {
+		return []string{rels[0] + ": unreadable staged blob (unexpected git cat-file header)"}
+	}
+	if sz == 0 {
+		return nil
+	}
+	var nonBin []string
+	for _, rel := range rels {
+		if _, isBin := binaryPaths[rel]; !isBin {
+			nonBin = append(nonBin, rel)
 		}
-		if sz > maxTextBlobSize {
-			for _, rel := range nonBin {
-				findings = append(findings, rel+": staged text blob exceeds size limit")
-			}
-			continue
-		}
-		blob, err := runGit(ctx, r, root, []string{"cat-file", "blob", sha}, nil, "")
-		if err != nil {
-			findings = append(findings, gitErr("cat-file blob", err.Error()))
-			continue
-		}
-		if blob.ReturnCode != 0 {
-			findings = append(findings, gitErr("cat-file blob", gitDetail(blob)))
-			continue
-		}
+	}
+	if len(nonBin) == 0 {
+		return nil
+	}
+	if sz > maxTextBlobSize {
+		findings := make([]string, 0, len(nonBin))
 		for _, rel := range nonBin {
-			findings = append(findings, ScanBlobBytes(rel, []byte(blob.Stdout), tokens)...)
+			findings = append(findings, rel+": staged text blob exceeds size limit")
 		}
+		return findings
+	}
+	blob, err := runGit(ctx, r, root, []string{"cat-file", "blob", sha}, nil, "")
+	if err != nil {
+		return []string{gitErr("cat-file blob", err.Error())}
+	}
+	if blob.ReturnCode != 0 {
+		return []string{gitErr("cat-file blob", gitDetail(blob))}
+	}
+	var findings []string
+	for _, rel := range nonBin {
+		findings = append(findings, ScanBlobBytes(rel, []byte(blob.Stdout), tokens)...)
 	}
 	return findings
 }
@@ -590,21 +599,40 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	passed := true
-	shown := results
-	if opts.Quiet {
-		shown = make([]TargetResult, 0)
+	shown, passed := filterPrivacyResults(results, opts.Quiet)
+	if err := writePrivacyReport(s, shown, passed, opts.AsJSON); err != nil {
+		return err
 	}
+	if !passed {
+		return &errs.SilentExitError{Code: 1}
+	}
+	return nil
+}
+
+func filterPrivacyResults(results []TargetResult, quiet bool) (shown []TargetResult, passed bool) {
+	passed = true
+	if !quiet {
+		for _, r := range results {
+			if !r.Passed {
+				passed = false
+				break
+			}
+		}
+		return results, passed
+	}
+	shown = make([]TargetResult, 0)
 	for _, r := range results {
 		if !r.Passed {
 			passed = false
-			if opts.Quiet {
-				shown = append(shown, r)
-			}
+			shown = append(shown, r)
 		}
 	}
-	if opts.AsJSON {
-		if err := report.WriteJSON(s.Stdout, struct {
+	return shown, passed
+}
+
+func writePrivacyReport(s *state.State, shown []TargetResult, passed, asJSON bool) error {
+	if asJSON {
+		return report.WriteJSON(s.Stdout, struct {
 			Schema  string         `json:"schema"`
 			Passed  bool           `json:"passed"`
 			Targets []TargetResult `json:"targets"`
@@ -612,53 +640,50 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 			Schema:  Schema,
 			Passed:  passed,
 			Targets: shown,
-		}); err != nil {
-			return err
-		}
-	} else if len(shown) > 0 {
-		rows := make([][]string, len(shown))
-		for i, e := range shown {
-			st := "FAIL"
-			if e.Passed {
-				st = "PASS"
-			}
-			rows[i] = []string{report.DisplayPath(e.Path), st, strconv.Itoa(len(e.Findings))}
-		}
-		if err := report.WriteTable(s.Stdout, []string{"TARGET", "STATUS", "FINDINGS"}, rows, report.TableOptions{
-			RightCols: []int{2},
-			NoColor:   s.NoColor,
-			CellStyle: func(_, c int, cell string) string {
-				switch c {
-				case 0:
-					return "bold"
-				case 1:
-					if cell == "PASS" {
-						return "pass"
-					}
-					return "fail"
-				default:
-					if cell == "0" {
-						return "dim"
-					}
-					return "fail"
-				}
-			},
-		}); err != nil {
-			return err
-		}
-		color := report.UseColor(s.Stdout, s.NoColor)
-		for _, e := range shown {
-			if e.Passed {
-				continue
-			}
-			_, _ = io.WriteString(s.Stdout, "\n"+report.Style(report.DisplayPath(e.Path), "fail", color)+"\n")
-			for _, f := range e.Findings {
-				_, _ = io.WriteString(s.Stdout, "  "+f+"\n")
-			}
-		}
+		})
 	}
-	if !passed {
-		return &errs.SilentExitError{Code: 1}
+	if len(shown) == 0 {
+		return nil
+	}
+	rows := make([][]string, len(shown))
+	for i, e := range shown {
+		st := "FAIL"
+		if e.Passed {
+			st = "PASS"
+		}
+		rows[i] = []string{report.DisplayPath(e.Path), st, strconv.Itoa(len(e.Findings))}
+	}
+	if err := report.WriteTable(s.Stdout, []string{"TARGET", "STATUS", "FINDINGS"}, rows, report.TableOptions{
+		RightCols: []int{2},
+		NoColor:   s.NoColor,
+		CellStyle: func(_, c int, cell string) string {
+			switch c {
+			case 0:
+				return "bold"
+			case 1:
+				if cell == "PASS" {
+					return "pass"
+				}
+				return "fail"
+			default:
+				if cell == "0" {
+					return "dim"
+				}
+				return "fail"
+			}
+		},
+	}); err != nil {
+		return err
+	}
+	color := report.UseColor(s.Stdout, s.NoColor)
+	for _, e := range shown {
+		if e.Passed {
+			continue
+		}
+		_, _ = io.WriteString(s.Stdout, "\n"+report.Style(report.DisplayPath(e.Path), "fail", color)+"\n")
+		for _, f := range e.Findings {
+			_, _ = io.WriteString(s.Stdout, "  "+f+"\n")
+		}
 	}
 	return nil
 }

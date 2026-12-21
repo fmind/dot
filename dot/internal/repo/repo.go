@@ -177,39 +177,59 @@ func FindGitRepositories(ctx context.Context, s *state.State, paths []string) ([
 	var found []string
 	for _, configured := range cfg.Pull.Directories {
 		root := fsx.EvalReal(config.ExpandPath(configured, s.HomeDir()))
-		if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
-			found = append(found, root)
-			continue
-		} else if !os.IsNotExist(err) {
-			return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", root, err))
-		}
-		entries, err := os.ReadDir(root)
+		repos, err := discoverWorkspaceRepos(root)
 		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository workspace %s: %v", root, err))
+			return nil, err
 		}
-		for _, e := range entries {
-			cand := filepath.Join(root, e.Name())
-			info, err := os.Lstat(cand)
-			if err != nil {
-				if os.IsNotExist(err) {
-					continue
-				}
-				return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", cand, err))
-			}
-			if !info.IsDir() {
-				continue
-			}
-			if _, err := os.Stat(filepath.Join(cand, ".git")); err == nil {
-				found = append(found, cand)
-			} else if !os.IsNotExist(err) {
-				return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", cand, err))
-			}
-		}
+		found = append(found, repos...)
 	}
 	return sortRepos(found), nil
+}
+
+func discoverWorkspaceRepos(root string) ([]string, error) {
+	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
+		return []string{root}, nil
+	} else if !os.IsNotExist(err) {
+		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", root, err))
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository workspace %s: %v", root, err))
+	}
+	var found []string
+	for _, e := range entries {
+		cand := filepath.Join(root, e.Name())
+		ok, err := isGitChildDir(cand)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			found = append(found, cand)
+		}
+	}
+	return found, nil
+}
+
+func isGitChildDir(cand string) (bool, error) {
+	info, err := os.Lstat(cand)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", cand, err))
+	}
+	if !info.IsDir() {
+		return false, nil
+	}
+	if _, err := os.Stat(filepath.Join(cand, ".git")); err == nil {
+		return true, nil
+	} else if !os.IsNotExist(err) {
+		return false, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", cand, err))
+	}
+	return false, nil
 }
 
 type branchInfo struct {

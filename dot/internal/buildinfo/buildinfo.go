@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 )
@@ -48,10 +49,14 @@ func parseStamp(raw string) (version, sourceDigest string, ok bool) {
 	return ver, dig, true
 }
 
-// EffectiveVersion returns the version from Stamp when set, falling back to Version.
+// EffectiveVersion returns the version from Stamp when set, falling back to
+// Go build info (for tagged `go install` builds), then Version.
 func EffectiveVersion() string {
 	if ver, _, ok := parseStamp(Stamp); ok {
 		return ver
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
 	}
 	return Version
 }
@@ -89,7 +94,7 @@ func scanStampInFile(binPath string) (version, sourceDigest string, err error) {
 	return "", "", nil
 }
 
-// ComputeSourceDigest hashes go.mod, go.sum, VERSION, and non-test .go files under dotDir.
+// ComputeSourceDigest hashes go.mod, go.sum, and non-test .go files under dotDir.
 func ComputeSourceDigest(dotDir string) (string, error) {
 	abs, err := filepath.Abs(dotDir)
 	if err != nil {
@@ -146,7 +151,7 @@ func ComputeSourceDigest(dotDir string) (string, error) {
 }
 
 func isDigestSource(rel string) bool {
-	if rel == "go.mod" || rel == "go.sum" || rel == "VERSION" {
+	if rel == "go.mod" || rel == "go.sum" {
 		return true
 	}
 	return strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go")

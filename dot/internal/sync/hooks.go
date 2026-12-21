@@ -244,26 +244,47 @@ func StaleSupagents(home string, sources []string) ([]string, error) {
 	return stale, nil
 }
 
-func syncSupagents(ctx context.Context, r runner.Runner, source, home, cacheDir string, env map[string]string, write bool) (*Result, error) {
-	supBin, ok := resolveHookTool("supagents", home, env)
-	sourceDir := filepath.Join(source, "dot_agents", "supagents")
-	if !ok {
-		return nil, nil
-	}
+func listSupagentSources(sourceDir string) []string {
 	entries, err := os.ReadDir(sourceDir)
 	if err != nil {
-		return nil, nil //nolint:nilerr // no supagents dir
+		return nil
 	}
 	var sources []string
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".md") {
-			full := filepath.Join(sourceDir, e.Name())
-			if info, err := os.Stat(full); err == nil && info.Mode().IsRegular() {
-				sources = append(sources, full)
-			}
+		if !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		full := filepath.Join(sourceDir, e.Name())
+		if info, err := os.Stat(full); err == nil && info.Mode().IsRegular() {
+			sources = append(sources, full)
 		}
 	}
 	slices.Sort(sources)
+	return sources
+}
+
+func applySupagents(ctx context.Context, r runner.Runner, supBin, sourceDir, stamp, digest string, stale []string, env map[string]string) error {
+	for _, p := range stale {
+		if err := os.Remove(p); err != nil {
+			return err
+		}
+	}
+	if _, err := runHookTool(ctx, r, []string{supBin, "build", "--strict", "--global", "--source-dir", sourceDir}, env, true); err != nil {
+		return err
+	}
+	if _, err := runHookTool(ctx, r, []string{supBin, "clean", "--global", "--no-input", "--source-dir", sourceDir}, env, true); err != nil {
+		return err
+	}
+	return writeStamp(stamp, digest)
+}
+
+func syncSupagents(ctx context.Context, r runner.Runner, source, home, cacheDir string, env map[string]string, write bool) (*Result, error) {
+	supBin, ok := resolveHookTool("supagents", home, env)
+	if !ok {
+		return nil, nil
+	}
+	sourceDir := filepath.Join(source, "dot_agents", "supagents")
+	sources := listSupagentSources(sourceDir)
 	if len(sources) == 0 {
 		return nil, nil
 	}
@@ -288,18 +309,7 @@ func syncSupagents(ctx context.Context, r runner.Runner, source, home, cacheDir 
 		return &Result{Spec: "hook:supagents", Target: stamp, Status: "ok"}, nil
 	}
 	if write {
-		for _, p := range stale {
-			if err := os.Remove(p); err != nil {
-				return nil, err
-			}
-		}
-		if _, err := runHookTool(ctx, r, []string{supBin, "build", "--strict", "--global", "--source-dir", sourceDir}, env, true); err != nil {
-			return nil, err
-		}
-		if _, err := runHookTool(ctx, r, []string{supBin, "clean", "--global", "--no-input", "--source-dir", sourceDir}, env, true); err != nil {
-			return nil, err
-		}
-		if err := writeStamp(stamp, digest); err != nil {
+		if err := applySupagents(ctx, r, supBin, sourceDir, stamp, digest, stale, env); err != nil {
 			return nil, err
 		}
 	}
@@ -386,7 +396,7 @@ func SyncWorkstationHooks(ctx context.Context, opts HooksOptions) ([]Result, err
 	cacheDir := filepath.Join(cRoot, "fmind-dot")
 	errStream := opts.Stderr
 	if errStream == nil {
-		errStream = os.Stderr
+		errStream = os.Stderr //nolint:forbidigo // intentional default stderr fallback when caller omits Writer
 	}
 
 	var out []Result

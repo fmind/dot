@@ -144,6 +144,57 @@ func scrubbedMiseEnv() map[string]string {
 	return env
 }
 
+type miseAuditTarget struct {
+	label string
+	dir   string
+	cmd   []string
+	env   map[string]string
+}
+
+func runMiseAuditTarget(ctx context.Context, r runner.Runner, t miseAuditTarget, stderr io.Writer) ([]string, error) {
+	res, err := r.Run(ctx, t.cmd, runner.RunOptions{Dir: t.dir, Env: t.env, ExactEnv: true, Timeout: 120 * time.Second, Check: false})
+	if err != nil {
+		return nil, err
+	}
+	if res.ReturnCode != 0 && res.ReturnCode != 1 {
+		detail := runner.DiagnosticLine(res.Stderr, 200)
+		if detail == "" {
+			detail = runner.DiagnosticLine(res.Stdout, 200)
+		}
+		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): exit %d: %s", t.label, res.ReturnCode, detail))
+	}
+	var payload struct {
+		Vulnerabilities []struct {
+			Tool    string        `json:"tool"`
+			Version string        `json:"version"`
+			ID      string        `json:"id"`
+			Fixed   fixedVersions `json:"fixed"`
+		} `json:"vulnerabilities"`
+	}
+	if err := json.Unmarshal([]byte(res.Stdout), &payload); err != nil {
+		return nil, errs.Wrap(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): invalid JSON: %v", t.label, err), err)
+	}
+	if payload.Vulnerabilities == nil {
+		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): missing vulnerabilities list", t.label))
+	}
+	var fixed []string
+	for _, v := range payload.Vulnerabilities {
+		desc := fmt.Sprintf("%s: %s %s %s", t.label, v.Tool, v.Version, v.ID)
+		var nonEmpty []string
+		for _, fv := range v.Fixed {
+			if strings.TrimSpace(fv) != "" {
+				nonEmpty = append(nonEmpty, strings.TrimSpace(fv))
+			}
+		}
+		if len(nonEmpty) > 0 {
+			fixed = append(fixed, desc+" fixed in "+strings.Join(nonEmpty, ", "))
+		} else if stderr != nil {
+			_, _ = fmt.Fprintf(stderr, "warn: %s (unfixed)\n", desc)
+		}
+	}
+	return fixed, nil
+}
+
 // CheckMiseAudit audits repo and global mise locks, warning on unfixed advisories and failing on fixable ones.
 func CheckMiseAudit(ctx context.Context, root string, r runner.Runner, stderr io.Writer) error {
 	tmp, err := os.MkdirTemp("", "dot-mise-audit-*")
@@ -159,59 +210,19 @@ func CheckMiseAudit(ctx context.Context, root string, r runner.Runner, stderr io
 	if err := stageMiseSource(filepath.Join(root, "dot_config", "mise"), cfg); err != nil {
 		return err
 	}
-	type target struct {
-		label string
-		dir   string
-		cmd   []string
-		env   map[string]string
-	}
 	globalEnv := miseEnv(cfg, ws)
 	globalEnv["MISE_LOCKED"] = "1"
-	targets := []target{
+	targets := []miseAuditTarget{
 		{label: "repo", dir: root, cmd: []string{"mise", "audit", "--no-global", "--json"}, env: scrubbedMiseEnv()},
 		{label: "global", dir: cfg, cmd: []string{"mise", "audit", "--json"}, env: globalEnv},
 	}
 	var fixed []string
 	for _, t := range targets {
-		res, err := r.Run(ctx, t.cmd, runner.RunOptions{Dir: t.dir, Env: t.env, ExactEnv: true, Timeout: 120 * time.Second, Check: false})
+		found, err := runMiseAuditTarget(ctx, r, t, stderr)
 		if err != nil {
 			return err
 		}
-		if res.ReturnCode != 0 && res.ReturnCode != 1 {
-			detail := runner.DiagnosticLine(res.Stderr, 200)
-			if detail == "" {
-				detail = runner.DiagnosticLine(res.Stdout, 200)
-			}
-			return errs.New(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): exit %d: %s", t.label, res.ReturnCode, detail))
-		}
-		var payload struct {
-			Vulnerabilities []struct {
-				Tool    string        `json:"tool"`
-				Version string        `json:"version"`
-				ID      string        `json:"id"`
-				Fixed   fixedVersions `json:"fixed"`
-			} `json:"vulnerabilities"`
-		}
-		if err := json.Unmarshal([]byte(res.Stdout), &payload); err != nil {
-			return errs.Wrap(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): invalid JSON: %v", t.label, err), err)
-		}
-		if payload.Vulnerabilities == nil {
-			return errs.New(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): missing vulnerabilities list", t.label))
-		}
-		for _, v := range payload.Vulnerabilities {
-			desc := fmt.Sprintf("%s: %s %s %s", t.label, v.Tool, v.Version, v.ID)
-			var nonEmpty []string
-			for _, fv := range v.Fixed {
-				if strings.TrimSpace(fv) != "" {
-					nonEmpty = append(nonEmpty, strings.TrimSpace(fv))
-				}
-			}
-			if len(nonEmpty) > 0 {
-				fixed = append(fixed, desc+" fixed in "+strings.Join(nonEmpty, ", "))
-			} else if stderr != nil {
-				_, _ = fmt.Fprintf(stderr, "warn: %s (unfixed)\n", desc)
-			}
-		}
+		fixed = append(fixed, found...)
 	}
 	if len(fixed) > 0 {
 		for _, item := range fixed {

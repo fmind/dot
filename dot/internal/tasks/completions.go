@@ -214,6 +214,30 @@ func writeValidatedFish(ctx context.Context, s *state.State, target, content str
 	return nil
 }
 
+func pruneStaleCompletions(dir string, keep map[string]struct{}) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var failures []string
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".fish") {
+			continue
+		}
+		if _, ok := keep[e.Name()]; ok {
+			continue
+		}
+		full := filepath.Join(dir, e.Name())
+		info, err := os.Lstat(full)
+		if err == nil && info.Mode().IsRegular() {
+			if err := os.Remove(full); err != nil {
+				failures = append(failures, fmt.Sprintf("%s: %v", e.Name(), err))
+			}
+		}
+	}
+	return failures
+}
+
 func runCompletionDir(ctx context.Context, s *state.State, dir string) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- fish completions dir
 		return nil, errs.Wrap(errs.CodeRuntime, "failed to create completions directory: "+err.Error(), err)
@@ -223,24 +247,7 @@ func runCompletionDir(ctx context.Context, s *state.State, dir string) ([]string
 	for _, t := range tools {
 		keep[t+".fish"] = struct{}{}
 	}
-	var failures []string
-	if entries, err := os.ReadDir(dir); err == nil {
-		for _, e := range entries {
-			if !strings.HasSuffix(e.Name(), ".fish") {
-				continue
-			}
-			if _, ok := keep[e.Name()]; ok {
-				continue
-			}
-			full := filepath.Join(dir, e.Name())
-			info, err := os.Lstat(full)
-			if err == nil && info.Mode().IsRegular() {
-				if err := os.Remove(full); err != nil {
-					failures = append(failures, fmt.Sprintf("%s: %v", e.Name(), err))
-				}
-			}
-		}
-	}
+	failures := pruneStaleCompletions(dir, keep)
 	installPaths, miseBinPath := miseContext(ctx, s)
 	var runEnv map[string]string
 	if miseBinPath != "" {

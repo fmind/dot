@@ -217,8 +217,7 @@ func agyProjectFolders(p, text string) (map[string]struct{}, error) {
 	return out, nil
 }
 
-func registerAgyProjects(folders, include []string, home string, write bool) ([]string, error) {
-	registry := filepath.Join(home, ".gemini", "config", "projects")
+func loadAgyProjectFolders(registry, home string) (map[string]struct{}, error) {
 	if err := fsx.RejectSymlinkPath(registry, home, "project registry"); err != nil {
 		return nil, err
 	}
@@ -248,6 +247,66 @@ func registerAgyProjects(folders, include []string, home string, write bool) ([]
 			listed[k] = struct{}{}
 		}
 	}
+	return listed, nil
+}
+
+func resolveAgyProjectSlot(registry, folder, name string) (projectID, target string, ok bool, err error) {
+	slug := strings.Trim(slugSanitizeRe.ReplaceAllString(strings.ToLower(name), "-"), "-.:")
+	sum := sha256.Sum256([]byte(folder))
+	digest := hex.EncodeToString(sum[:])
+	projectID = "local-" + slug
+	if slug == "" {
+		projectID = "local-" + digest[:24]
+	}
+	target = filepath.Join(registry, projectID+".json")
+	_, exists, err := fsx.LstatRegular(target, "trust file")
+	if err != nil {
+		return "", "", false, err
+	}
+	if !exists {
+		return projectID, target, true, nil
+	}
+	if slug != "" {
+		projectID = "local-" + slug + "-" + digest[:8]
+	} else {
+		projectID = "local-" + digest[:24]
+	}
+	target = filepath.Join(registry, projectID+".json")
+	_, exists2, err := fsx.LstatRegular(target, "trust file")
+	if err != nil {
+		return "", "", false, err
+	}
+	if exists2 {
+		return "", "", false, nil
+	}
+	return projectID, target, true, nil
+}
+
+func matchesAnyPattern(folder string, patterns []string) bool {
+	for _, pat := range patterns {
+		if fullMatch(folder, pat) {
+			return true
+		}
+	}
+	return false
+}
+
+func agyProjectName(folder, home, chezmoi string) string {
+	if folder == chezmoi {
+		return "fmind/dot"
+	}
+	if rel, err := filepath.Rel(home, folder); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+		return rel
+	}
+	return folder
+}
+
+func registerAgyProjects(folders, include []string, home string, write bool) ([]string, error) {
+	registry := filepath.Join(home, ".gemini", "config", "projects")
+	listed, err := loadAgyProjectFolders(registry, home)
+	if err != nil || listed == nil {
+		return nil, err
+	}
 	patterns := make([]string, len(include))
 	for i, pat := range include {
 		patterns[i] = fsx.EvalRealAncestor(config.ExpandPath(pat, home))
@@ -258,47 +317,16 @@ func registerAgyProjects(folders, include []string, home string, write bool) ([]
 		if _, err := os.Stat(filepath.Join(folder, ".git")); err != nil {
 			continue
 		}
-		if _, ok := listed[folder]; ok {
+		if _, ok := listed[folder]; ok || !matchesAnyPattern(folder, patterns) {
 			continue
 		}
-		matched := false
-		for _, pat := range patterns {
-			if fullMatch(folder, pat) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			continue
-		}
-		name := folder
-		if folder == chezmoi {
-			name = "fmind/dot"
-		} else if rel, err := filepath.Rel(home, folder); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
-			name = rel
-		}
-		slug := strings.Trim(slugSanitizeRe.ReplaceAllString(strings.ToLower(name), "-"), "-.:")
-		sum := sha256.Sum256([]byte(folder))
-		digest := hex.EncodeToString(sum[:])
-		projectID := "local-" + slug
-		if slug == "" {
-			projectID = "local-" + digest[:24]
-		}
-		target := filepath.Join(registry, projectID+".json")
-		if _, exists, err := fsx.LstatRegular(target, "trust file"); err != nil {
+		name := agyProjectName(folder, home, chezmoi)
+		projectID, target, ok, err := resolveAgyProjectSlot(registry, folder, name)
+		if err != nil {
 			return nil, err
-		} else if exists {
-			if slug != "" {
-				projectID = "local-" + slug + "-" + digest[:8]
-			} else {
-				projectID = "local-" + digest[:24]
-			}
-			target = filepath.Join(registry, projectID+".json")
-			if _, exists2, err := fsx.LstatRegular(target, "trust file"); err != nil {
-				return nil, err
-			} else if exists2 {
-				continue
-			}
+		}
+		if !ok {
+			continue
 		}
 		if write {
 			u := url.URL{Scheme: "file", Path: folder}

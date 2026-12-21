@@ -299,7 +299,18 @@ func Run(s *state.State, opts Options) error {
 
 func printReport(w io.Writer, rep Report, details, noColor bool) error {
 	scopes := []string{"global", "local", "combined"}
-	rows := make([][]string, 0, 3)
+	if err := writeBudgetSummaryTable(w, rep, scopes, noColor); err != nil {
+		return err
+	}
+	writeDuplicateSections(w, rep, report.UseColor(w, noColor))
+	if details {
+		return writeOnDemandDetails(w, rep, scopes, noColor)
+	}
+	return nil
+}
+
+func writeBudgetSummaryTable(w io.Writer, rep Report, scopes []string, noColor bool) error {
+	rows := make([][]string, 0, len(scopes))
 	for _, sc := range scopes {
 		t := rep.Totals[sc]
 		rem, srem, st := "-", "-", "-"
@@ -324,41 +335,43 @@ func printReport(w io.Writer, rep Report, details, noColor bool) error {
 			st,
 		})
 	}
-	err := report.WriteTable(w, []string{"SCOPE", "AGENTS", "SKILLS", "CONTEXT", "LEFT", "SUBAGENTS", "SUBLEFT", "STARTUP", "STATUS"}, rows, report.TableOptions{
+	return report.WriteTable(w, []string{"SCOPE", "AGENTS", "SKILLS", "CONTEXT", "LEFT", "SUBAGENTS", "SUBLEFT", "STARTUP", "STATUS"}, rows, report.TableOptions{
 		RightCols: []int{1, 2, 3, 4, 5, 6, 7},
 		NoColor:   noColor,
 		CellStyle: func(r, c int, cell string) string {
-			if cell == "-" {
-				return "dim"
-			}
-			if c == 0 {
-				return "bold"
-			}
-			if c == 1 {
-				sc := rows[r][0]
-				if sc == "global" && rep.Totals[sc].AgentsEstimatedTokens > GlobalAgentsWarnTokens {
-					return "warn"
-				}
-				if sc == "local" && rep.Totals[sc].AgentsEstimatedTokens > LocalAgentsWarnTokens {
-					return "warn"
-				}
-			}
-			if c == 8 {
-				if cell == "PASS" {
-					return "pass"
-				}
-				return "fail"
-			}
-			if rows[r][0] == "combined" {
-				return "bold"
-			}
-			return ""
+			return summaryCellStyle(rep, rows[r][0], c, cell)
 		},
 	})
-	if err != nil {
-		return err
+}
+
+func summaryCellStyle(rep Report, scope string, col int, cell string) string {
+	if cell == "-" {
+		return "dim"
 	}
-	color := report.UseColor(w, noColor)
+	if col == 0 {
+		return "bold"
+	}
+	if col == 1 {
+		if scope == "global" && rep.Totals[scope].AgentsEstimatedTokens > GlobalAgentsWarnTokens {
+			return "warn"
+		}
+		if scope == "local" && rep.Totals[scope].AgentsEstimatedTokens > LocalAgentsWarnTokens {
+			return "warn"
+		}
+	}
+	if col == 8 {
+		if cell == "PASS" {
+			return "pass"
+		}
+		return "fail"
+	}
+	if scope == "combined" {
+		return "bold"
+	}
+	return ""
+}
+
+func writeDuplicateSections(w io.Writer, rep Report, color bool) {
 	dupSections := []struct {
 		title    string
 		items    []DuplicateItem
@@ -386,58 +399,58 @@ func printReport(w io.Writer, rep Report, details, noColor bool) error {
 			_, _ = io.WriteString(w, "  "+warn+"\n")
 		}
 	}
-	if details {
-		_, _ = io.WriteString(w, "\n")
-		onDemand := make([][]string, 0, 3)
-		for _, sc := range scopes {
-			t := rep.Totals[sc]
-			onDemand = append(onDemand, []string{
-				sc,
-				report.FormatInt(t.Skills),
-				report.FormatInt(t.OnDemandSkillFileEstimatedTokens),
-				report.FormatInt(t.Subagents),
-				report.FormatInt(t.OnDemandSubagentFileEstimatedToks),
-			})
-		}
-		if err := report.WriteTable(w, []string{"ON-DEMAND", "SKILLS", "SKILL_TOK", "SUBAGENTS", "SUB_TOK"}, onDemand, report.TableOptions{
-			RightCols: []int{1, 2, 3, 4},
-			NoColor:   noColor,
-			CellStyle: func(r, c int, _ string) string {
-				if c == 0 || onDemand[r][0] == "combined" {
-					return "bold"
-				}
-				return ""
-			},
-		}); err != nil {
-			return err
-		}
-		_, _ = io.WriteString(w, "\n")
-		var sources [][]string
-		for _, sc := range []string{"global", "local"} {
-			rp := rep.Roots[sc]
-			sources = append(sources,
-				[]string{sc, "AGENTS.md", report.DisplayPath(rp.Agents)},
-				[]string{sc, "skills", report.DisplayPath(rp.Skills)},
-				[]string{sc, "subagents", report.DisplayPath(rp.Subagents)},
-			)
-		}
-		if err := report.WriteTable(w, []string{"SCOPE", "KIND", "PATH"}, sources, report.TableOptions{
-			NoColor: noColor,
-			CellStyle: func(_, c int, _ string) string {
-				if c == 0 {
-					return "bold"
-				}
-				if c == 2 {
-					return "dim"
-				}
-				return ""
-			},
-		}); err != nil {
-			return err
-		}
-		return writeTopOffenders(w, rep, 0, noColor)
+}
+
+func writeOnDemandDetails(w io.Writer, rep Report, scopes []string, noColor bool) error {
+	_, _ = io.WriteString(w, "\n")
+	onDemand := make([][]string, 0, len(scopes))
+	for _, sc := range scopes {
+		t := rep.Totals[sc]
+		onDemand = append(onDemand, []string{
+			sc,
+			report.FormatInt(t.Skills),
+			report.FormatInt(t.OnDemandSkillFileEstimatedTokens),
+			report.FormatInt(t.Subagents),
+			report.FormatInt(t.OnDemandSubagentFileEstimatedToks),
+		})
 	}
-	return nil
+	if err := report.WriteTable(w, []string{"ON-DEMAND", "SKILLS", "SKILL_TOK", "SUBAGENTS", "SUB_TOK"}, onDemand, report.TableOptions{
+		RightCols: []int{1, 2, 3, 4},
+		NoColor:   noColor,
+		CellStyle: func(r, c int, _ string) string {
+			if c == 0 || onDemand[r][0] == "combined" {
+				return "bold"
+			}
+			return ""
+		},
+	}); err != nil {
+		return err
+	}
+	_, _ = io.WriteString(w, "\n")
+	var sources [][]string
+	for _, sc := range []string{"global", "local"} {
+		rp := rep.Roots[sc]
+		sources = append(sources,
+			[]string{sc, "AGENTS.md", report.DisplayPath(rp.Agents)},
+			[]string{sc, "skills", report.DisplayPath(rp.Skills)},
+			[]string{sc, "subagents", report.DisplayPath(rp.Subagents)},
+		)
+	}
+	if err := report.WriteTable(w, []string{"SCOPE", "KIND", "PATH"}, sources, report.TableOptions{
+		NoColor: noColor,
+		CellStyle: func(_, c int, _ string) string {
+			if c == 0 {
+				return "bold"
+			}
+			if c == 2 {
+				return "dim"
+			}
+			return ""
+		},
+	}); err != nil {
+		return err
+	}
+	return writeTopOffenders(w, rep, 0, noColor)
 }
 
 func topDiscoveryEntries(rep Report, scope, kind string, limit int) []Entry {

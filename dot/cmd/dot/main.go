@@ -1,3 +1,34 @@
+// Command dot manages workstation dotfiles, configs, auth, and privacy checks.
+//
+// Usage:
+//
+//	dot [flags] <command> [flags] [args...]
+//
+// Commands:
+//
+//	config   Show the resolved configuration file path and effective settings
+//	context  Measure AGENTS.md, skill, and subagent discovery costs and duplicates
+//	doctor   Check local workstation health (--deep probes auth and tool versions)
+//	login    Authenticate configured providers (gcp, github, workspace)
+//	privacy  Scan directories and Git history for private identifiers
+//	pull     Fast-forward configured repositories without merging or rebasing
+//	status   Show repository status using cached upstream refs
+//	sync     Sync declarative JSON/JSONC configs, shell blocks, and skill links
+//	trust    Pre-accept folder trust in agy, copilot, and pi
+//
+// Global flags:
+//
+//	-c, --config string  path to configuration file (env: DOT_CONFIG_PATH)
+//	--no-color           disable ANSI color output
+//	-V, --version        print the version
+//
+// Exit codes:
+//
+//	0    success or broken pipe (EPIPE)
+//	1    failure or unhealthy result
+//	2    invalid usage or arguments
+//	130  interrupted by SIGINT
+//	143  terminated by SIGTERM
 package main
 
 import (

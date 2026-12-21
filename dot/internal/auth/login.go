@@ -541,22 +541,8 @@ func runCheck(ctx context.Context, s *state.State, providers []string, remedy st
 	if err != nil {
 		return err
 	}
-	passed := true
-	for _, r := range results {
-		if r.Status != "ready" {
-			passed = false
-			break
-		}
-	}
-	shown := results
-	if opts.Quiet {
-		shown = make([]checkProvider, 0, len(results))
-		for _, r := range results {
-			if r.Status != "ready" {
-				shown = append(shown, r)
-			}
-		}
-	}
+	passed := allProvidersReady(results)
+	shown := filterCheckProviders(results, opts.Quiet)
 	if opts.AsJSON {
 		if err := report.WriteJSON(s.Stdout, loginJSONReport{
 			Schema:    Schema,
@@ -566,30 +552,57 @@ func runCheck(ctx context.Context, s *state.State, providers []string, remedy st
 		}); err != nil {
 			return err
 		}
-	} else {
-		color := report.UseColor(s.Stdout, s.NoColor)
-		for _, r := range shown {
-			verdict := "ready"
-			tone := "pass"
-			switch r.Status {
-			case "login_needed":
-				verdict = "login needed"
-				tone = "warn"
-			case "unknown":
-				verdict = "unknown (" + r.Error + ")"
-				tone = "fail"
-			}
-			line := report.Style(r.Provider, "bold", color) + ": " + report.Style(verdict, tone, color) + "\n"
-			if _, err := io.WriteString(s.Stdout, line); err != nil {
-				return err
-			}
-		}
-		if !passed {
-			notice(s, "Run "+remedy+" in a terminal to authenticate.", "warn")
-		}
+	} else if err := writeCheckText(s, shown, passed, remedy); err != nil {
+		return err
 	}
 	if !passed {
 		return &errs.SilentExitError{Code: 1}
+	}
+	return nil
+}
+
+func allProvidersReady(results []checkProvider) bool {
+	for _, r := range results {
+		if r.Status != "ready" {
+			return false
+		}
+	}
+	return true
+}
+
+func filterCheckProviders(results []checkProvider, quiet bool) []checkProvider {
+	if !quiet {
+		return results
+	}
+	shown := make([]checkProvider, 0, len(results))
+	for _, r := range results {
+		if r.Status != "ready" {
+			shown = append(shown, r)
+		}
+	}
+	return shown
+}
+
+func writeCheckText(s *state.State, shown []checkProvider, passed bool, remedy string) error {
+	color := report.UseColor(s.Stdout, s.NoColor)
+	for _, r := range shown {
+		verdict := "ready"
+		tone := "pass"
+		switch r.Status {
+		case "login_needed":
+			verdict = "login needed"
+			tone = "warn"
+		case "unknown":
+			verdict = "unknown (" + r.Error + ")"
+			tone = "fail"
+		}
+		line := report.Style(r.Provider, "bold", color) + ": " + report.Style(verdict, tone, color) + "\n"
+		if _, err := io.WriteString(s.Stdout, line); err != nil {
+			return err
+		}
+	}
+	if !passed {
+		notice(s, "Run "+remedy+" in a terminal to authenticate.", "warn")
 	}
 	return nil
 }

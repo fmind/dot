@@ -58,22 +58,10 @@ func syncSkillLinks(source, home string, write bool) ([]Result, error) {
 	if catalogExists && (catalogInfo.Mode()&os.ModeSymlink != 0 || !catalogInfo.IsDir()) {
 		return nil, errs.New(errs.CodeRuntime, "global skills catalog must be a real directory; resolve its owner before applying")
 	}
-	entries, err := os.ReadDir(skillsRoot)
+	skillNames, activeNames, err := discoverActiveSkills(skillsRoot)
 	if err != nil {
 		return nil, err
 	}
-	activeNames := make(map[string]struct{})
-	var skillNames []string
-	for _, e := range entries {
-		full := filepath.Join(skillsRoot, e.Name())
-		if info, err := os.Stat(full); err == nil && info.IsDir() {
-			if sm, err := os.Stat(filepath.Join(full, "SKILL.md")); err == nil && sm.Mode().IsRegular() {
-				skillNames = append(skillNames, e.Name())
-				activeNames[e.Name()] = struct{}{}
-			}
-		}
-	}
-	slices.Sort(skillNames)
 
 	var results []Result
 	var pending []pendingLink
@@ -99,37 +87,12 @@ func syncSkillLinks(source, home string, write bool) ([]Result, error) {
 
 	var removals []string
 	if catalogExists {
-		catEntries, err := os.ReadDir(catalog)
+		remResults, remPaths, err := planSkillRemovals(catalog, skillsRoot, activeNames)
 		if err != nil {
 			return nil, err
 		}
-		for _, e := range catEntries {
-			name := e.Name()
-			if _, active := activeNames[name]; active {
-				continue
-			}
-			full := filepath.Join(catalog, name)
-			info, err := os.Lstat(full)
-			if err != nil || info.Mode()&os.ModeSymlink == 0 {
-				continue
-			}
-			target, err := os.Readlink(full)
-			if err != nil {
-				continue
-			}
-			if target == filepath.Join(skillsRoot, name) {
-				if _, err := os.Stat(target); os.IsNotExist(err) {
-					results = append(results, Result{
-						Spec:   "skills/" + name,
-						Target: full,
-						Status: "changed",
-						Reason: "removed retired link",
-						Diff:   "- symlink ~/.agents/skills/" + name + " -> " + target + "\n",
-					})
-					removals = append(removals, full)
-				}
-			}
-		}
+		results = append(results, remResults...)
+		removals = remPaths
 	}
 
 	hostLink := filepath.Join(home, hostSkillLink)
@@ -153,23 +116,85 @@ func syncSkillLinks(source, home string, write bool) ([]Result, error) {
 	}
 
 	if write {
-		for _, p := range pending {
-			if p.privateParents {
-				if err := ensurePrivateParents(filepath.Dir(p.link), home); err != nil {
-					return nil, err
-				}
-			} else if err := os.MkdirAll(filepath.Dir(p.link), 0o755); err != nil { // #nosec G301 -- skills catalog dir
-				return nil, err
-			}
-			if err := os.Symlink(p.target, p.link); err != nil {
-				return nil, err
-			}
-		}
-		for _, rem := range removals {
-			if err := os.Remove(rem); err != nil {
-				return nil, err
-			}
+		if err := applySkillChanges(home, pending, removals); err != nil {
+			return nil, err
 		}
 	}
 	return results, nil
+}
+
+func discoverActiveSkills(skillsRoot string) ([]string, map[string]struct{}, error) {
+	entries, err := os.ReadDir(skillsRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	activeNames := make(map[string]struct{})
+	var skillNames []string
+	for _, e := range entries {
+		full := filepath.Join(skillsRoot, e.Name())
+		if info, err := os.Stat(full); err == nil && info.IsDir() {
+			if sm, err := os.Stat(filepath.Join(full, "SKILL.md")); err == nil && sm.Mode().IsRegular() {
+				skillNames = append(skillNames, e.Name())
+				activeNames[e.Name()] = struct{}{}
+			}
+		}
+	}
+	slices.Sort(skillNames)
+	return skillNames, activeNames, nil
+}
+
+func planSkillRemovals(catalog, skillsRoot string, activeNames map[string]struct{}) ([]Result, []string, error) {
+	catEntries, err := os.ReadDir(catalog)
+	if err != nil {
+		return nil, nil, err
+	}
+	var results []Result
+	var removals []string
+	for _, e := range catEntries {
+		name := e.Name()
+		if _, active := activeNames[name]; active {
+			continue
+		}
+		full := filepath.Join(catalog, name)
+		info, err := os.Lstat(full)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		target, err := os.Readlink(full)
+		if err != nil || target != filepath.Join(skillsRoot, name) {
+			continue
+		}
+		if _, err := os.Stat(target); os.IsNotExist(err) {
+			results = append(results, Result{
+				Spec:   "skills/" + name,
+				Target: full,
+				Status: "changed",
+				Reason: "removed retired link",
+				Diff:   "- symlink ~/.agents/skills/" + name + " -> " + target + "\n",
+			})
+			removals = append(removals, full)
+		}
+	}
+	return results, removals, nil
+}
+
+func applySkillChanges(home string, pending []pendingLink, removals []string) error {
+	for _, p := range pending {
+		if p.privateParents {
+			if err := ensurePrivateParents(filepath.Dir(p.link), home); err != nil {
+				return err
+			}
+		} else if err := os.MkdirAll(filepath.Dir(p.link), 0o755); err != nil { // #nosec G301 -- skills catalog dir
+			return err
+		}
+		if err := os.Symlink(p.target, p.link); err != nil {
+			return err
+		}
+	}
+	for _, rem := range removals {
+		if err := os.Remove(rem); err != nil {
+			return err
+		}
+	}
+	return nil
 }

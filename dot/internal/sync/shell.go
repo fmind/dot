@@ -49,60 +49,83 @@ func loadShellSpecs(specPath string) ([]shellEntry, error) {
 	seq := root.Content[0]
 	entries := make([]shellEntry, 0, len(seq.Content))
 	for _, node := range seq.Content {
-		if node.Kind != yaml.MappingNode {
-			return nil, errs.New(errs.CodeRuntime, specPath+": each shell spec entry must be a mapping")
-		}
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			k := node.Content[i].Value
-			if !slices.Contains(allowedShellKeys, k) {
-				return nil, errs.New(errs.CodeRuntime, specPath+": unknown shell spec keys: "+k)
-			}
-		}
-		var entry shellEntry
-		if err := node.Decode(&entry); err != nil {
-			return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: invalid shell spec entry: %v", specPath, err))
-		}
-		if entry.Target == "" {
-			return nil, errs.New(errs.CodeRuntime, specPath+": shell target must be a string")
-		}
-		if entry.OS != "" && entry.OS != "linux" && entry.OS != "darwin" {
-			return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: unsupported os filter %q", specPath, entry.OS))
-		}
-		if entry.Mode != "" && !modeRe.MatchString(entry.Mode) {
-			return nil, errs.New(errs.CodeRuntime, specPath+": mode must be an octal string like '0644'")
-		}
-		if len(entry.Blocks) == 0 {
-			return nil, errs.New(errs.CodeRuntime, specPath+": blocks must be a non-empty list")
-		}
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			if node.Content[i].Value == "blocks" && node.Content[i+1].Kind == yaml.SequenceNode {
-				for _, bn := range node.Content[i+1].Content {
-					if bn.Kind != yaml.MappingNode {
-						return nil, errs.New(errs.CodeRuntime, specPath+": each block must be a mapping")
-					}
-					for j := 0; j+1 < len(bn.Content); j += 2 {
-						bk := bn.Content[j].Value
-						if !slices.Contains(allowedBlockKeys, bk) {
-							return nil, errs.New(errs.CodeRuntime, specPath+": unknown block keys: "+bk)
-						}
-					}
-				}
-			}
-		}
-		for _, b := range entry.Blocks {
-			if strings.TrimSpace(b.Name) == "" || strings.ContainsAny(b.Name, "\r\n") {
-				return nil, errs.New(errs.CodeRuntime, specPath+": block name must be a single non-empty line")
-			}
-			if b.Position != "top" && b.Position != "bottom" {
-				return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: block position must be 'top' or 'bottom', got %q", specPath, b.Position))
-			}
-			if strings.TrimSpace(b.Body) == "" {
-				return nil, errs.New(errs.CodeRuntime, specPath+": block body must be a non-empty string")
-			}
+		entry, err := decodeShellEntry(specPath, node)
+		if err != nil {
+			return nil, err
 		}
 		entries = append(entries, entry)
 	}
 	return entries, nil
+}
+
+func decodeShellEntry(specPath string, node *yaml.Node) (shellEntry, error) {
+	if node.Kind != yaml.MappingNode {
+		return shellEntry{}, errs.New(errs.CodeRuntime, specPath+": each shell spec entry must be a mapping")
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		k := node.Content[i].Value
+		if !slices.Contains(allowedShellKeys, k) {
+			return shellEntry{}, errs.New(errs.CodeRuntime, specPath+": unknown shell spec keys: "+k)
+		}
+	}
+	var entry shellEntry
+	if err := node.Decode(&entry); err != nil {
+		return shellEntry{}, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: invalid shell spec entry: %v", specPath, err))
+	}
+	if entry.Target == "" {
+		return shellEntry{}, errs.New(errs.CodeRuntime, specPath+": shell target must be a string")
+	}
+	if entry.OS != "" && entry.OS != "linux" && entry.OS != "darwin" {
+		return shellEntry{}, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: unsupported os filter %q", specPath, entry.OS))
+	}
+	if entry.Mode != "" && !modeRe.MatchString(entry.Mode) {
+		return shellEntry{}, errs.New(errs.CodeRuntime, specPath+": mode must be an octal string like '0644'")
+	}
+	if len(entry.Blocks) == 0 {
+		return shellEntry{}, errs.New(errs.CodeRuntime, specPath+": blocks must be a non-empty list")
+	}
+	if err := validateBlockNodes(specPath, node); err != nil {
+		return shellEntry{}, err
+	}
+	if err := validateShellBlocks(specPath, entry.Blocks); err != nil {
+		return shellEntry{}, err
+	}
+	return entry, nil
+}
+
+func validateBlockNodes(specPath string, node *yaml.Node) error {
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value != "blocks" || node.Content[i+1].Kind != yaml.SequenceNode {
+			continue
+		}
+		for _, bn := range node.Content[i+1].Content {
+			if bn.Kind != yaml.MappingNode {
+				return errs.New(errs.CodeRuntime, specPath+": each block must be a mapping")
+			}
+			for j := 0; j+1 < len(bn.Content); j += 2 {
+				bk := bn.Content[j].Value
+				if !slices.Contains(allowedBlockKeys, bk) {
+					return errs.New(errs.CodeRuntime, specPath+": unknown block keys: "+bk)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func validateShellBlocks(specPath string, blocks []shellBlock) error {
+	for _, b := range blocks {
+		if strings.TrimSpace(b.Name) == "" || strings.ContainsAny(b.Name, "\r\n") {
+			return errs.New(errs.CodeRuntime, specPath+": block name must be a single non-empty line")
+		}
+		if b.Position != "top" && b.Position != "bottom" {
+			return errs.New(errs.CodeRuntime, fmt.Sprintf("%s: block position must be 'top' or 'bottom', got %q", specPath, b.Position))
+		}
+		if strings.TrimSpace(b.Body) == "" {
+			return errs.New(errs.CodeRuntime, specPath+": block body must be a non-empty string")
+		}
+	}
+	return nil
 }
 
 func applyManagedBlock(text, name, body, position string) string {

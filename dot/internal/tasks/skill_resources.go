@@ -168,6 +168,36 @@ func containsRelPathRef(docText, relStr string) bool {
 	}
 }
 
+func resolveLinkedPaths(doc string, targets []string) map[string]struct{} {
+	linked := make(map[string]struct{})
+	for _, t := range targets {
+		u, err := url.Parse(t)
+		if err != nil || u.Scheme != "" || u.Host != "" || u.Path == "" {
+			continue
+		}
+		unesc, err := url.PathUnescape(u.Path)
+		if err != nil {
+			continue
+		}
+		cand := filepath.Join(filepath.Dir(doc), filepath.FromSlash(unesc))
+		if r, err := filepath.EvalSymlinks(cand); err == nil {
+			linked[r] = struct{}{}
+		} else {
+			linked[filepath.Clean(cand)] = struct{}{}
+		}
+	}
+	return linked
+}
+
+func isTemplateDoc(skillDir, res string) bool {
+	if filepath.Ext(res) != ".md" {
+		return false
+	}
+	relPkg := RelativePOSIX(skillDir, res)
+	parts := strings.Split(relPkg, "/")
+	return slices.Contains(parts[:max(0, len(parts)-1)], "templates")
+}
+
 func reachableResources(skill string, texts map[string]string, resources map[string]struct{}, skillTargets []string) map[string]struct{} {
 	skillDir := filepath.Dir(skill)
 	resolvedRes := make(map[string]string, len(resources))
@@ -188,45 +218,23 @@ func reachableResources(skill string, texts map[string]string, resources map[str
 		if doc != skill {
 			targets = DocumentTargets(docText)
 		}
-		linked := make(map[string]struct{})
-		for _, t := range targets {
-			u, err := url.Parse(t)
-			if err != nil || u.Scheme != "" || u.Host != "" || u.Path == "" {
-				continue
-			}
-			unesc, err := url.PathUnescape(u.Path)
-			if err != nil {
-				continue
-			}
-			cand := filepath.Join(filepath.Dir(doc), filepath.FromSlash(unesc))
-			if r, err := filepath.EvalSymlinks(cand); err == nil {
-				linked[r] = struct{}{}
-			} else {
-				linked[filepath.Clean(cand)] = struct{}{}
-			}
-		}
+		linked := resolveLinkedPaths(doc, targets)
 		for res := range resources {
 			if _, ok := reached[res]; ok {
 				continue
 			}
-			hit := false
-			if _, ok := linked[resolvedRes[res]]; ok {
-				hit = true
-			} else if relStr, err := filepath.Rel(filepath.Dir(doc), res); err == nil {
-				if containsRelPathRef(docText, filepath.ToSlash(relStr)) {
-					hit = true
+			_, hit := linked[resolvedRes[res]]
+			if !hit {
+				if relStr, err := filepath.Rel(filepath.Dir(doc), res); err == nil {
+					hit = containsRelPathRef(docText, filepath.ToSlash(relStr))
 				}
 			}
 			if !hit {
 				continue
 			}
 			reached[res] = struct{}{}
-			if _, hasText := texts[res]; hasText && filepath.Ext(res) == ".md" {
-				relPkg := RelativePOSIX(skillDir, res)
-				parts := strings.Split(relPkg, "/")
-				if !slices.Contains(parts[:max(0, len(parts)-1)], "templates") {
-					pending = append(pending, res)
-				}
+			if _, hasText := texts[res]; hasText && filepath.Ext(res) == ".md" && !isTemplateDoc(skillDir, res) {
+				pending = append(pending, res)
 			}
 		}
 	}
@@ -234,6 +242,21 @@ func reachableResources(skill string, texts map[string]string, resources map[str
 }
 
 func scriptBytecodeFindings(rel, p, text string) []string {
+	siblings := listSiblingModules(p)
+	if len(siblings) == 0 {
+		return nil
+	}
+	firstSiblingLine, disabledLine := scanBytecodeImports(text, siblings)
+	if firstSiblingLine == 0 {
+		return nil
+	}
+	if disabledLine == 0 || disabledLine > firstSiblingLine {
+		return []string{rel + ": set sys.dont_write_bytecode = True before importing sibling scripts"}
+	}
+	return nil
+}
+
+func listSiblingModules(p string) map[string]struct{} {
 	entries, err := os.ReadDir(filepath.Dir(p))
 	if err != nil {
 		return nil
@@ -247,26 +270,23 @@ func scriptBytecodeFindings(rel, p, text string) []string {
 		}
 		siblings[strings.TrimSuffix(name, ".py")] = struct{}{}
 	}
-	if len(siblings) == 0 {
-		return nil
-	}
-	firstSiblingLine := 0
-	disabledLine := 0
+	return siblings
+}
+
+func scanBytecodeImports(text string, siblings map[string]struct{}) (firstSiblingLine, disabledLine int) {
 	inTriple := byte(0)
 	for idx, line := range strings.Split(text, "\n") {
 		lineNo := idx + 1
 		trimmed := strings.TrimSpace(line)
 		// Skip simple docstrings/triple-quoted blocks.
 		if inTriple != 0 {
-			q := strings.Repeat(string(inTriple), 3)
-			if strings.Contains(trimmed, q) {
+			if strings.Contains(trimmed, strings.Repeat(string(inTriple), 3)) {
 				inTriple = 0
 			}
 			continue
 		}
 		if strings.HasPrefix(trimmed, `"""`) || strings.HasPrefix(trimmed, `'''`) {
-			q := trimmed[:3]
-			if strings.Count(trimmed, q) == 1 {
+			if strings.Count(trimmed, trimmed[:3]) == 1 {
 				inTriple = trimmed[0]
 			}
 			continue
@@ -277,33 +297,32 @@ func scriptBytecodeFindings(rel, p, text string) []string {
 		if disabledLine == 0 && pyDisableBytecode.MatchString(line) {
 			disabledLine = lineNo
 		}
-		if firstSiblingLine == 0 {
-			if m := pyFromImportRe.FindStringSubmatch(line); m != nil {
-				mod, _, _ := strings.Cut(m[1], ".")
-				if _, ok := siblings[mod]; ok {
-					firstSiblingLine = lineNo
-				}
-			} else if m := pyImportRe.FindStringSubmatch(line); m != nil {
-				for part := range strings.SplitSeq(m[1], ",") {
-					mod := strings.Fields(strings.TrimSpace(part))
-					if len(mod) > 0 {
-						base, _, _ := strings.Cut(mod[0], ".")
-						if _, ok := siblings[base]; ok {
-							firstSiblingLine = lineNo
-							break
-						}
-					}
-				}
+		if firstSiblingLine == 0 && lineImportsSibling(line, siblings) {
+			firstSiblingLine = lineNo
+		}
+	}
+	return firstSiblingLine, disabledLine
+}
+
+func lineImportsSibling(line string, siblings map[string]struct{}) bool {
+	if m := pyFromImportRe.FindStringSubmatch(line); m != nil {
+		mod, _, _ := strings.Cut(m[1], ".")
+		_, ok := siblings[mod]
+		return ok
+	}
+	if m := pyImportRe.FindStringSubmatch(line); m != nil {
+		for part := range strings.SplitSeq(m[1], ",") {
+			mod := strings.Fields(strings.TrimSpace(part))
+			if len(mod) == 0 {
+				continue
+			}
+			base, _, _ := strings.Cut(mod[0], ".")
+			if _, ok := siblings[base]; ok {
+				return true
 			}
 		}
 	}
-	if firstSiblingLine == 0 {
-		return nil
-	}
-	if disabledLine == 0 || disabledLine > firstSiblingLine {
-		return []string{rel + ": set sys.dont_write_bytecode = True before importing sibling scripts"}
-	}
-	return nil
+	return false
 }
 
 // SupagentNames collects defined fmind-review-* stems in a checkout, or nil if no supagents dir exists.
@@ -381,56 +400,10 @@ func resourceFindings(root, skill, skillBody string, skillTargets []string, guid
 			}
 			return nil
 		}
-		relPkg := RelativePOSIX(dir, p)
-		rel := RelativePOSIX(root, p)
-		parts := strings.Split(relPkg, "/")
-		parentParts := parts[:len(parts)-1]
-		info, lerr := os.Lstat(p)
-		if lerr != nil {
-			findings = append(findings, fmt.Sprintf("%s: cannot inspect resource: %v", rel, lerr))
-			return nil
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			findings = append(findings, fmt.Sprintf("%s: symbolic link %q is not allowed", relSkill, relPkg))
-			return nil
-		}
-		if info.IsDir() {
-			return nil
-		}
-		first := parts[0]
-		if _, ok := resourceDirs[first]; !ok {
-			findings = append(findings, rel+": unsupported package path; use a standard resource directory")
-			return nil
-		}
-		if !info.Mode().IsRegular() {
-			findings = append(findings, fmt.Sprintf("%s: non-regular resource %q is not allowed", relSkill, relPkg))
-			return nil
-		}
-		if filepath.Base(p) == "SKILL.md" {
-			findings = append(findings, rel+": nested SKILL.md enters host discovery; use a guide instead")
-		}
-		if info.Mode().Perm()&0o111 != 0 && !slices.Contains(parentParts, "scripts") {
-			findings = append(findings, fmt.Sprintf("%s: executable outside scripts/ at %q", relSkill, relPkg))
-		}
-		resources[p] = struct{}{}
-		if first != "assets" {
-			text, ok, readErrs := ReadUTF8(p, rel, "cannot read resource")
-			findings = append(findings, readErrs...)
-			if ok {
-				texts[p] = text
-				if first == "references" && filepath.Ext(p) == ".md" && !slices.Contains(parentParts, "templates") {
-					findings = append(findings, supagentRefFindings(rel, text, validSupagents)...)
-					findings = append(findings, tokenCeilingFindings(rel, text, MarkdownTokenLimit, "file")...)
-					if taskGuidesHeading.MatchString(text) {
-						findings = append(findings, rel+": reserve '## Task guides' for synced SKILL.md indexes; use '## References'")
-					}
-					if _, isGuide := guidePaths[p]; !isGuide && (strings.HasPrefix(text, "---\n") || strings.HasPrefix(text, "---\r\n")) {
-						findings = append(findings, rel+": supporting reference must not include YAML frontmatter; index it as a guide or remove frontmatter")
-					}
-				} else if slices.Contains(parentParts, "scripts") && !slices.Contains(parentParts, "templates") && filepath.Ext(p) == ".py" {
-					findings = append(findings, scriptBytecodeFindings(rel, p, text)...)
-				}
-			}
+		entryFindings, ok := validateResourceEntry(root, dir, relSkill, p, texts, guidePaths, validSupagents)
+		findings = append(findings, entryFindings...)
+		if ok {
+			resources[p] = struct{}{}
 		}
 		return nil
 	})
@@ -449,6 +422,65 @@ func resourceFindings(root, skill, skillBody string, skillTargets []string, guid
 	slices.Sort(unreachable)
 	for _, rel := range unreachable {
 		findings = append(findings, rel+": resource is not reachable from SKILL.md")
+	}
+	return findings
+}
+
+func validateResourceEntry(root, dir, relSkill, p string, texts map[string]string, guidePaths, validSupagents map[string]struct{}) ([]string, bool) {
+	relPkg := RelativePOSIX(dir, p)
+	rel := RelativePOSIX(root, p)
+	parts := strings.Split(relPkg, "/")
+	parentParts := parts[:len(parts)-1]
+	info, lerr := os.Lstat(p)
+	if lerr != nil {
+		return []string{fmt.Sprintf("%s: cannot inspect resource: %v", rel, lerr)}, false
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return []string{fmt.Sprintf("%s: symbolic link %q is not allowed", relSkill, relPkg)}, false
+	}
+	if info.IsDir() {
+		return nil, false
+	}
+	first := parts[0]
+	if _, ok := resourceDirs[first]; !ok {
+		return []string{rel + ": unsupported package path; use a standard resource directory"}, false
+	}
+	if !info.Mode().IsRegular() {
+		return []string{fmt.Sprintf("%s: non-regular resource %q is not allowed", relSkill, relPkg)}, false
+	}
+	var findings []string
+	if filepath.Base(p) == "SKILL.md" {
+		findings = append(findings, rel+": nested SKILL.md enters host discovery; use a guide instead")
+	}
+	if info.Mode().Perm()&0o111 != 0 && !slices.Contains(parentParts, "scripts") {
+		findings = append(findings, fmt.Sprintf("%s: executable outside scripts/ at %q", relSkill, relPkg))
+	}
+	if first == "assets" {
+		return findings, true
+	}
+	text, ok, readErrs := ReadUTF8(p, rel, "cannot read resource")
+	findings = append(findings, readErrs...)
+	if !ok {
+		return findings, true
+	}
+	texts[p] = text
+	if first == "references" && filepath.Ext(p) == ".md" && !slices.Contains(parentParts, "templates") {
+		findings = append(findings, validateMarkdownReference(rel, p, text, guidePaths, validSupagents)...)
+	} else if slices.Contains(parentParts, "scripts") && !slices.Contains(parentParts, "templates") && filepath.Ext(p) == ".py" {
+		findings = append(findings, scriptBytecodeFindings(rel, p, text)...)
+	}
+	return findings, true
+}
+
+func validateMarkdownReference(rel, p, text string, guidePaths, validSupagents map[string]struct{}) []string {
+	var findings []string
+	findings = append(findings, supagentRefFindings(rel, text, validSupagents)...)
+	findings = append(findings, tokenCeilingFindings(rel, text, MarkdownTokenLimit, "file")...)
+	if taskGuidesHeading.MatchString(text) {
+		findings = append(findings, rel+": reserve '## Task guides' for synced SKILL.md indexes; use '## References'")
+	}
+	if _, isGuide := guidePaths[p]; !isGuide && (strings.HasPrefix(text, "---\n") || strings.HasPrefix(text, "---\r\n")) {
+		findings = append(findings, rel+": supporting reference must not include YAML frontmatter; index it as a guide or remove frontmatter")
 	}
 	return findings
 }

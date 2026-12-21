@@ -58,10 +58,10 @@ func defaultDeps(d *Deps) {
 		d.Stdin = os.Stdin
 	}
 	if d.Stdout == nil {
-		d.Stdout = os.Stdout
+		d.Stdout = os.Stdout //nolint:forbidigo // intentional default stdout fallback when caller omits Writer
 	}
 	if d.Stderr == nil {
-		d.Stderr = os.Stderr
+		d.Stderr = os.Stderr //nolint:forbidigo // intentional default stderr fallback when caller omits Writer
 	}
 	if d.Home == "" {
 		d.Home, _ = os.UserHomeDir()

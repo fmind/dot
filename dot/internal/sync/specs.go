@@ -82,6 +82,73 @@ func expandValue(val any, home, specPath string) (any, error) {
 	}
 }
 
+func validateSpecObject(specPath string, obj *JSONObject) error {
+	var unknown []string
+	for _, k := range obj.Keys {
+		if !slices.Contains(allowedSpecKeys, k) {
+			unknown = append(unknown, k)
+		}
+	}
+	if len(unknown) > 0 {
+		slices.Sort(unknown)
+		return errs.New(errs.CodeRuntime, specPath+": unknown spec keys: "+strings.Join(unknown, ", "))
+	}
+	if _, ok := obj.Values["target"].(string); !ok {
+		return errs.New(errs.CodeRuntime, specPath+": target must be a string")
+	}
+	if err := validateSpecEnum(specPath, obj, "format", "unsupported config format", "json", "jsonc"); err != nil {
+		return err
+	}
+	if osVal, ok := obj.Get("os"); ok && osVal != nil {
+		if err := validateSpecEnum(specPath, obj, "os", "unsupported os filter", "linux", "darwin"); err != nil {
+			return err
+		}
+	}
+	if modeVal, ok := obj.Get("mode"); ok {
+		ms, ok := modeVal.(string)
+		if !ok || !modeRe.MatchString(ms) {
+			return errs.New(errs.CodeRuntime, specPath+": mode must be an octal string like '0600'")
+		}
+	}
+	for _, field := range []string{"defaults", "managed"} {
+		if fv, ok := obj.Get(field); ok && fv != nil {
+			if _, ok := fv.(*JSONObject); !ok {
+				return errs.New(errs.CodeRuntime, specPath+": "+field+" must be an object")
+			}
+		}
+	}
+	return validateSpecRemove(specPath, obj)
+}
+
+func validateSpecEnum(specPath string, obj *JSONObject, key, errPrefix string, allowed ...string) error {
+	val, ok := obj.Get(key)
+	if !ok {
+		return nil
+	}
+	s, ok := val.(string)
+	if !ok || !slices.Contains(allowed, s) {
+		return errs.New(errs.CodeRuntime, fmt.Sprintf("%s: %s %v", specPath, errPrefix, val))
+	}
+	return nil
+}
+
+func validateSpecRemove(specPath string, obj *JSONObject) error {
+	rv, ok := obj.Get("remove")
+	if !ok || rv == nil {
+		return nil
+	}
+	arr, ok := rv.([]any)
+	if !ok {
+		return errs.New(errs.CodeRuntime, specPath+": remove must be a list of strings")
+	}
+	for _, item := range arr {
+		if _, ok := item.(string); !ok {
+			return errs.New(errs.CodeRuntime, specPath+": remove must be a list of strings")
+		}
+	}
+	return nil
+}
+
 func loadSpec(specPath string) (*JSONObject, error) {
 	// #nosec G304 -- specPath comes from checkout configs/ directory.
 	data, err := os.ReadFile(specPath)
@@ -92,54 +159,8 @@ func loadSpec(specPath string) (*JSONObject, error) {
 	if err != nil {
 		return nil, err
 	}
-	var unknown []string
-	for _, k := range obj.Keys {
-		if !slices.Contains(allowedSpecKeys, k) {
-			unknown = append(unknown, k)
-		}
-	}
-	if len(unknown) > 0 {
-		slices.Sort(unknown)
-		return nil, errs.New(errs.CodeRuntime, specPath+": unknown spec keys: "+strings.Join(unknown, ", "))
-	}
-	if _, ok := obj.Values["target"].(string); !ok {
-		return nil, errs.New(errs.CodeRuntime, specPath+": target must be a string")
-	}
-	if fmtVal, ok := obj.Get("format"); ok {
-		fs, ok := fmtVal.(string)
-		if !ok || (fs != "json" && fs != "jsonc") {
-			return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: unsupported config format %v", specPath, fmtVal))
-		}
-	}
-	if osVal, ok := obj.Get("os"); ok && osVal != nil {
-		osStr, ok := osVal.(string)
-		if !ok || (osStr != "linux" && osStr != "darwin") {
-			return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: unsupported os filter %v", specPath, osVal))
-		}
-	}
-	if modeVal, ok := obj.Get("mode"); ok {
-		ms, ok := modeVal.(string)
-		if !ok || !modeRe.MatchString(ms) {
-			return nil, errs.New(errs.CodeRuntime, specPath+": mode must be an octal string like '0600'")
-		}
-	}
-	for _, field := range []string{"defaults", "managed"} {
-		if fv, ok := obj.Get(field); ok && fv != nil {
-			if _, ok := fv.(*JSONObject); !ok {
-				return nil, errs.New(errs.CodeRuntime, specPath+": "+field+" must be an object")
-			}
-		}
-	}
-	if rv, ok := obj.Get("remove"); ok && rv != nil {
-		arr, ok := rv.([]any)
-		if !ok {
-			return nil, errs.New(errs.CodeRuntime, specPath+": remove must be a list of strings")
-		}
-		for _, item := range arr {
-			if _, ok := item.(string); !ok {
-				return nil, errs.New(errs.CodeRuntime, specPath+": remove must be a list of strings")
-			}
-		}
+	if err := validateSpecObject(specPath, obj); err != nil {
+		return nil, err
 	}
 	return obj, nil
 }

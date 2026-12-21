@@ -225,46 +225,58 @@ func WalkCatalog(root, label string, skipDirs map[string]struct{}, skipUnderscor
 	for len(pending) > 0 {
 		task := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		resolved, err := filepath.EvalSymlinks(task.dir)
+		dirs, files, err := scanCatalogDir(task, label, skipDirs, skipUnderscore, includeHidden)
 		if err != nil {
-			return nil, errs.New(errs.CodeRuntime, "cannot inspect "+label+" directory: "+task.dir+"; check its permissions")
+			return nil, err
 		}
-		if _, seen := task.ancestors[resolved]; seen {
-			return nil, errs.New(errs.CodeRuntime, "cyclic "+label+" directory: "+task.dir+"; remove the recursive link")
-		}
-		children, err := os.ReadDir(task.dir)
-		if err != nil {
-			return nil, errs.New(errs.CodeRuntime, "cannot inspect "+label+" directory: "+task.dir+"; check its permissions")
-		}
-		nextAncestors := make(map[string]struct{}, len(task.ancestors)+1)
-		for k := range task.ancestors {
-			nextAncestors[k] = struct{}{}
-		}
-		nextAncestors[resolved] = struct{}{}
-
-		for _, child := range children {
-			name := child.Name()
-			if (!includeHidden && strings.HasPrefix(name, ".")) || containsKey(skipDirs, name) {
-				continue
-			}
-			full := filepath.Join(task.dir, name)
-			if child.Type()&fs.ModeSymlink != 0 {
-				if _, err := os.Stat(full); err != nil {
-					return nil, errs.New(errs.CodeRuntime, "broken "+label+" link: "+full+"; repair or remove the retired link")
-				}
-			}
-			if skipUnderscore && strings.HasPrefix(name, "_") {
-				continue
-			}
-			if isDirFollowing(full) {
-				pending = append(pending, walkTask{dir: full, ancestors: nextAncestors})
-			} else {
-				out = append(out, full)
-			}
-		}
+		pending = append(pending, dirs...)
+		out = append(out, files...)
 	}
 	slices.Sort(out)
 	return out, nil
+}
+
+func scanCatalogDir(task walkTask, label string, skipDirs map[string]struct{}, skipUnderscore, includeHidden bool) ([]walkTask, []string, error) {
+	resolved, err := filepath.EvalSymlinks(task.dir)
+	if err != nil {
+		return nil, nil, errs.New(errs.CodeRuntime, "cannot inspect "+label+" directory: "+task.dir+"; check its permissions")
+	}
+	if _, seen := task.ancestors[resolved]; seen {
+		return nil, nil, errs.New(errs.CodeRuntime, "cyclic "+label+" directory: "+task.dir+"; remove the recursive link")
+	}
+	children, err := os.ReadDir(task.dir)
+	if err != nil {
+		return nil, nil, errs.New(errs.CodeRuntime, "cannot inspect "+label+" directory: "+task.dir+"; check its permissions")
+	}
+	nextAncestors := make(map[string]struct{}, len(task.ancestors)+1)
+	for k := range task.ancestors {
+		nextAncestors[k] = struct{}{}
+	}
+	nextAncestors[resolved] = struct{}{}
+
+	var dirs []walkTask
+	var files []string
+	for _, child := range children {
+		name := child.Name()
+		if (!includeHidden && strings.HasPrefix(name, ".")) || containsKey(skipDirs, name) {
+			continue
+		}
+		full := filepath.Join(task.dir, name)
+		if child.Type()&fs.ModeSymlink != 0 {
+			if _, err := os.Stat(full); err != nil {
+				return nil, nil, errs.New(errs.CodeRuntime, "broken "+label+" link: "+full+"; repair or remove the retired link")
+			}
+		}
+		if skipUnderscore && strings.HasPrefix(name, "_") {
+			continue
+		}
+		if isDirFollowing(full) {
+			dirs = append(dirs, walkTask{dir: full, ancestors: nextAncestors})
+		} else {
+			files = append(files, full)
+		}
+	}
+	return dirs, files, nil
 }
 
 func containsKey(m map[string]struct{}, k string) bool {
@@ -429,48 +441,62 @@ func duplicateSubagents(project string, entries []Entry) ([]DuplicateItem, error
 		}
 	}
 	if len(globalLowers) > 0 {
-		hostDirs := []string{
-			filepath.Join(project, ".agents", "agents"),
-			filepath.Join(project, ".github", "agents"),
-			filepath.Join(project, ".pi", "agents"),
-		}
-		for _, hostDir := range hostDirs {
-			files, err := WalkCatalog(hostDir, "host agent", nil, false, true)
-			if err != nil {
-				return nil, err
-			}
-			for _, p := range files {
-				if strings.ToLower(filepath.Ext(p)) != ".md" {
-					continue
-				}
-				res, err := filepath.EvalSymlinks(p)
-				if err != nil {
-					res = p
-				}
-				names, err := hostAgentNames(p, hostDir)
-				if err != nil {
-					return nil, err
-				}
-				matched := make(map[string]struct{})
-				for _, n := range names {
-					low := strings.ToLower(n)
-					if _, ok := globalLowers[low]; ok {
-						matched[low] = struct{}{}
-					}
-				}
-				lows := make([]string, 0, len(matched))
-				for low := range matched {
-					lows = append(lows, low)
-				}
-				slices.Sort(lows)
-				for _, low := range lows {
-					if _, seen := resolvedByLower[low][res]; !seen {
-						resolvedByLower[low][res] = struct{}{}
-						byLower[low] = append(byLower[low], p)
-					}
-				}
-			}
+		if err := collectHostAgentDuplicates(project, globalLowers, resolvedByLower, byLower); err != nil {
+			return nil, err
 		}
 	}
 	return sortedDuplicates(displayByLower, byLower), nil
+}
+
+func collectHostAgentDuplicates(project string, globalLowers map[string]struct{}, resolvedByLower map[string]map[string]struct{}, byLower map[string][]string) error {
+	hostDirs := []string{
+		filepath.Join(project, ".agents", "agents"),
+		filepath.Join(project, ".github", "agents"),
+		filepath.Join(project, ".pi", "agents"),
+	}
+	for _, hostDir := range hostDirs {
+		files, err := WalkCatalog(hostDir, "host agent", nil, false, true)
+		if err != nil {
+			return err
+		}
+		for _, p := range files {
+			if err := recordHostAgentFile(p, hostDir, globalLowers, resolvedByLower, byLower); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func recordHostAgentFile(p, hostDir string, globalLowers map[string]struct{}, resolvedByLower map[string]map[string]struct{}, byLower map[string][]string) error {
+	if strings.ToLower(filepath.Ext(p)) != ".md" {
+		return nil
+	}
+	res, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		res = p
+	}
+	names, err := hostAgentNames(p, hostDir)
+	if err != nil {
+		return err
+	}
+	matched := make(map[string]struct{})
+	for _, n := range names {
+		low := strings.ToLower(n)
+		if _, ok := globalLowers[low]; ok {
+			matched[low] = struct{}{}
+		}
+	}
+	lows := make([]string, 0, len(matched))
+	for low := range matched {
+		lows = append(lows, low)
+	}
+	slices.Sort(lows)
+	for _, low := range lows {
+		if _, seen := resolvedByLower[low][res]; !seen {
+			resolvedByLower[low][res] = struct{}{}
+			byLower[low] = append(byLower[low], p)
+		}
+	}
+	return nil
 }

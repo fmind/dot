@@ -5,7 +5,7 @@ description: "Qualify, publish, verify, and recover fmind/dot releases."
 
 # Dot Release
 
-Qualify `fmind/dot` and ship releases using the two-phase workflow (push `main`, wait for CI green, then push a signed annotated tag so CD publishes).
+Qualify `fmind/dot` and ship releases by pushing `main` and a signed annotated tag so CD gates, publishes, and attests the exact tagged commit.
 
 Run **Qualification** standalone without committing, and run [publish](references/publish.md) only on `/dot-release` or an explicit release request.
 
@@ -72,15 +72,15 @@ mise run doctor
 
 ## Gotchas
 
-- **Scope Trivy suppressions narrowly**: Confirm resolved versions first, then record false positives in a path-scoped `.trivyignore.yaml` with `statement` and `expired_at` via `--ignorefile .trivyignore.yaml` in `check:network`.
-- **Single Trivy config source**: `check:network` reads `skills/code-security/references/trivy/templates/trivy.yaml` directly; do not add a duplicate copy under `dot_config/`.
+- **Scope Trivy suppressions narrowly**: Confirm resolved versions first, then record false positives in a path-scoped `.trivyignore.yaml` with `statement` and `expired_at` via `--ignorefile .trivyignore.yaml` in `secure`.
+- **Single Trivy config source**: `secure` reads `skills/code-security/references/trivy/templates/trivy.yaml` directly; do not add a duplicate copy under `dot_config/`.
 - **Fix upstream tool breaks at source**: Update repo configs and skills rather than deployed copies when an upgraded CLI changes flags or completions.
 
 ## Task guides
 
 <!-- guides:start -->
 
-- [publish](references/publish.md): Bump version, push main, wait for CI, push signed tag, verify CD release, and recover failures.
+- [publish](references/publish.md): Compute tag, push main and signed tag, verify CD release, and recover failures.
 
 <!-- guides:end -->
 

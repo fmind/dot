@@ -35,49 +35,64 @@ type discoveredSkill struct {
 	path string
 }
 
+func hasNonCacheFiles(dir string) bool {
+	hasFiles := false
+	_ = filepath.WalkDir(dir, func(_ string, de fs.DirEntry, err error) error {
+		if err != nil || de.IsDir() {
+			return nil //nolint:nilerr // ignore unreadable children during orphan scan
+		}
+		if de.Type()&os.ModeSymlink != 0 || (!strings.HasSuffix(de.Name(), ".pyc") && !strings.HasSuffix(de.Name(), ".pyo")) {
+			hasFiles = true
+		}
+		return nil
+	})
+	return hasFiles
+}
+
+func inspectSkillCandidate(root, name, dir string, byName map[string]string) (*discoveredSkill, string) {
+	skill := filepath.Join(dir, "SKILL.md")
+	if isSymlink(dir) || (isDir(dir) && isSymlink(skill)) {
+		target := dir
+		if !isSymlink(dir) {
+			target = skill
+		}
+		return nil, RelativePOSIX(root, target) + ": symbolic link is not allowed"
+	}
+	if !isDir(dir) {
+		return nil, ""
+	}
+	if !isFile(skill) {
+		if hasNonCacheFiles(dir) {
+			return nil, RelativePOSIX(root, dir) + ": skill root has files but no SKILL.md"
+		}
+		return nil, ""
+	}
+	var finding string
+	if prior, dup := byName[name]; dup {
+		finding = fmt.Sprintf("duplicate skill directory %q in %s and %s; %s", name, RelativePOSIX(root, prior), RelativePOSIX(root, skill), contextbudget.DuplicateGuidance)
+	} else {
+		byName[name] = skill
+	}
+	return &discoveredSkill{name: name, path: skill}, finding
+}
+
 func discoverSkills(root string) ([]discoveredSkill, []string) {
 	var skills []discoveredSkill
 	byName := make(map[string]string)
 	var findings []string
 	for _, rel := range []string{"skills", ".agents/skills"} {
 		catalog := filepath.Join(root, filepath.FromSlash(rel))
-		if !isDir(catalog) {
-			continue
-		}
 		entries, err := os.ReadDir(catalog)
-		if err != nil {
+		if !isDir(catalog) || err != nil {
 			continue
 		}
 		for _, e := range entries {
-			d := filepath.Join(catalog, e.Name())
-			skill := filepath.Join(d, "SKILL.md")
-			if isSymlink(d) || (isDir(d) && isSymlink(skill)) {
-				target := d
-				if !isSymlink(d) {
-					target = skill
-				}
-				findings = append(findings, RelativePOSIX(root, target)+": symbolic link is not allowed")
-			} else if isDir(d) && !isFile(skill) {
-				hasFiles := false
-				_ = filepath.WalkDir(d, func(_ string, de fs.DirEntry, err error) error {
-					if err != nil || de.IsDir() {
-						return nil //nolint:nilerr // ignore unreadable children during orphan scan
-					}
-					if de.Type()&os.ModeSymlink != 0 || (!strings.HasSuffix(de.Name(), ".pyc") && !strings.HasSuffix(de.Name(), ".pyo")) {
-						hasFiles = true
-					}
-					return nil
-				})
-				if hasFiles {
-					findings = append(findings, RelativePOSIX(root, d)+": skill root has files but no SKILL.md")
-				}
-			} else if isDir(d) {
-				if prior, dup := byName[e.Name()]; dup {
-					findings = append(findings, fmt.Sprintf("duplicate skill directory %q in %s and %s; %s", e.Name(), RelativePOSIX(root, prior), RelativePOSIX(root, skill), contextbudget.DuplicateGuidance))
-				} else {
-					byName[e.Name()] = skill
-				}
-				skills = append(skills, discoveredSkill{name: e.Name(), path: skill})
+			sk, finding := inspectSkillCandidate(root, e.Name(), filepath.Join(catalog, e.Name()), byName)
+			if finding != "" {
+				findings = append(findings, finding)
+			}
+			if sk != nil {
+				skills = append(skills, *sk)
 			}
 		}
 	}
@@ -168,6 +183,40 @@ func renderGuideIndex(dir string, entries []guideEntry) string {
 	return strings.Join(lines, "\n")
 }
 
+func singleGuideFindings(root, skill, relSkill, parentName string, targets []string, e guideEntry, names map[string]struct{}) []string {
+	var findings []string
+	rel := RelativePOSIX(root, e.path)
+	name := strings.TrimSuffix(filepath.Base(e.path), filepath.Ext(e.path))
+	if filepath.Base(e.path) == "GUIDE.md" {
+		name = filepath.Base(filepath.Dir(e.path))
+	}
+	if !namePattern.MatchString(name) || len(name) > maxName {
+		findings = append(findings, rel+": invalid guide name")
+	}
+	if len(e.meta) != 2 || e.meta["name"] == nil || e.meta["description"] == nil {
+		findings = append(findings, rel+": first-party guide frontmatter requires only name and description")
+	}
+	if e.meta["name"] != name {
+		findings = append(findings, fmt.Sprintf("%s: guide name must match %q", rel, name))
+	}
+	if strings.Contains("-"+name+"-", "-"+parentName+"-") {
+		findings = append(findings, fmt.Sprintf("%s: guide name %q must not repeat its parent skill", rel, name))
+	}
+	if _, dup := names[name]; dup {
+		findings = append(findings, fmt.Sprintf("%s: duplicate guide %q", relSkill, name))
+	}
+	names[name] = struct{}{}
+	desc, ok := e.meta["description"].(string)
+	if !ok || utf8.RuneCountInString(strings.TrimSpace(desc)) < 1 || utf8.RuneCountInString(strings.TrimSpace(desc)) > maxDescription {
+		findings = append(findings, fmt.Sprintf("%s: guide description must contain 1-%d characters", rel, maxDescription))
+	}
+	relToSkill := RelativePOSIX(filepath.Dir(skill), e.path)
+	if !slices.Contains(targets, relToSkill) {
+		findings = append(findings, rel+": guide needs a direct link from SKILL.md")
+	}
+	return findings
+}
+
 func guideFindings(root, skill, body string, targets []string, entries []guideEntry, entryErrs []string) []string {
 	findings := slices.Clone(entryErrs)
 	relSkill := RelativePOSIX(root, skill)
@@ -177,35 +226,7 @@ func guideFindings(root, skill, body string, targets []string, entries []guideEn
 		if e.meta == nil {
 			continue
 		}
-		rel := RelativePOSIX(root, e.path)
-		name := strings.TrimSuffix(filepath.Base(e.path), filepath.Ext(e.path))
-		if filepath.Base(e.path) == "GUIDE.md" {
-			name = filepath.Base(filepath.Dir(e.path))
-		}
-		if !namePattern.MatchString(name) || len(name) > maxName {
-			findings = append(findings, rel+": invalid guide name")
-		}
-		if len(e.meta) != 2 || e.meta["name"] == nil || e.meta["description"] == nil {
-			findings = append(findings, rel+": first-party guide frontmatter requires only name and description")
-		}
-		if e.meta["name"] != name {
-			findings = append(findings, fmt.Sprintf("%s: guide name must match %q", rel, name))
-		}
-		if strings.Contains("-"+name+"-", "-"+parentName+"-") {
-			findings = append(findings, fmt.Sprintf("%s: guide name %q must not repeat its parent skill", rel, name))
-		}
-		if _, dup := names[name]; dup {
-			findings = append(findings, fmt.Sprintf("%s: duplicate guide %q", relSkill, name))
-		}
-		names[name] = struct{}{}
-		desc, ok := e.meta["description"].(string)
-		if !ok || utf8.RuneCountInString(strings.TrimSpace(desc)) < 1 || utf8.RuneCountInString(strings.TrimSpace(desc)) > maxDescription {
-			findings = append(findings, fmt.Sprintf("%s: guide description must contain 1-%d characters", rel, maxDescription))
-		}
-		relToSkill := RelativePOSIX(filepath.Dir(skill), e.path)
-		if !slices.Contains(targets, relToSkill) {
-			findings = append(findings, rel+": guide needs a direct link from SKILL.md")
-		}
+		findings = append(findings, singleGuideFindings(root, skill, relSkill, parentName, targets, e, names)...)
 	}
 	hasStart := strings.Contains(body, guideStart)
 	hasEnd := strings.Contains(body, guideEnd)
@@ -318,64 +339,74 @@ func RepositorySkillFindings(root string) ([]string, int) {
 	return slices.Compact(findings), len(discovered)
 }
 
+type pendingGuideUpdate struct {
+	path    string
+	content string
+	mode    os.FileMode
+	rel     string
+}
+
+func planGuideUpdate(root string, sk discoveredSkill) (*pendingGuideUpdate, []string) {
+	rel := RelativePOSIX(root, sk.path)
+	// #nosec G304 -- reading repository SKILL.md for index sync.
+	data, err := os.ReadFile(sk.path)
+	if err != nil || !utf8.Valid(data) {
+		return nil, []string{rel + ": cannot read UTF-8 text"}
+	}
+	info, err := os.Lstat(sk.path)
+	if err != nil {
+		return nil, []string{rel + ": cannot stat file"}
+	}
+	text := string(data)
+	if badMarkers(text) {
+		return nil, []string{fmt.Sprintf("%s: malformed or inverted %s / %s markers", rel, guideStart, guideEnd)}
+	}
+	if !strings.Contains(text, guideStart) {
+		return nil, nil
+	}
+	entries, eErrs := collectGuideEntries(filepath.Dir(sk.path), root)
+	if len(eErrs) > 0 {
+		return nil, eErrs
+	}
+	index := renderGuideIndex(filepath.Dir(sk.path), entries)
+	before, _, _ := strings.Cut(text, guideStart)
+	_, after, _ := strings.Cut(text, guideEnd)
+	updated := before + index + after
+	if updated == text {
+		return nil, nil
+	}
+	return &pendingGuideUpdate{path: sk.path, content: updated, mode: info.Mode().Perm(), rel: rel}, nil
+}
+
+func syncGuideIndexes(root string, stderr io.Writer) error {
+	discovered, errList := discoverSkills(root)
+	var updates []pendingGuideUpdate
+	for _, sk := range discovered {
+		upd, errsOut := planGuideUpdate(root, sk)
+		errList = append(errList, errsOut...)
+		if upd != nil {
+			updates = append(updates, *upd)
+		}
+	}
+	if len(errList) == 0 {
+		for _, u := range updates {
+			if err := fsx.WriteAtomicFile(u.path, []byte(u.content), u.mode); err != nil {
+				errList = append(errList, fmt.Sprintf("%s: cannot write synced file (%v)", u.rel, err))
+				break
+			}
+		}
+	}
+	if len(errList) > 0 {
+		_, _ = io.WriteString(stderr, strings.Join(errList, "\n")+"\n")
+		return errs.New(errs.CodeRuntime, "skill guide sync failed")
+	}
+	return nil
+}
+
 // RunSkillContracts validates skills or refreshes guide indexes when sync is true.
 func RunSkillContracts(root string, sync bool, stdout, stderr io.Writer) error {
 	if sync {
-		discovered, errList := discoverSkills(root)
-		type pendingUpdate struct {
-			path    string
-			content string
-			mode    os.FileMode
-			rel     string
-		}
-		var updates []pendingUpdate
-		for _, sk := range discovered {
-			rel := RelativePOSIX(root, sk.path)
-			// #nosec G304 -- reading repository SKILL.md for index sync.
-			data, err := os.ReadFile(sk.path)
-			if err != nil || !utf8.Valid(data) {
-				errList = append(errList, rel+": cannot read UTF-8 text")
-				continue
-			}
-			info, err := os.Lstat(sk.path)
-			if err != nil {
-				errList = append(errList, rel+": cannot stat file")
-				continue
-			}
-			text := string(data)
-			if badMarkers(text) {
-				errList = append(errList, fmt.Sprintf("%s: malformed or inverted %s / %s markers", rel, guideStart, guideEnd))
-				continue
-			}
-			if !strings.Contains(text, guideStart) {
-				continue
-			}
-			entries, eErrs := collectGuideEntries(filepath.Dir(sk.path), root)
-			if len(eErrs) > 0 {
-				errList = append(errList, eErrs...)
-				continue
-			}
-			index := renderGuideIndex(filepath.Dir(sk.path), entries)
-			before, _, _ := strings.Cut(text, guideStart)
-			_, after, _ := strings.Cut(text, guideEnd)
-			updated := before + index + after
-			if updated != text {
-				updates = append(updates, pendingUpdate{path: sk.path, content: updated, mode: info.Mode().Perm(), rel: rel})
-			}
-		}
-		if len(errList) == 0 {
-			for _, u := range updates {
-				if err := fsx.WriteAtomicFile(u.path, []byte(u.content), u.mode); err != nil {
-					errList = append(errList, fmt.Sprintf("%s: cannot write synced file (%v)", u.rel, err))
-					break
-				}
-			}
-		}
-		if len(errList) > 0 {
-			_, _ = io.WriteString(stderr, strings.Join(errList, "\n")+"\n")
-			return errs.New(errs.CodeRuntime, "skill guide sync failed")
-		}
-		return nil
+		return syncGuideIndexes(root, stderr)
 	}
 	findings, count := RepositorySkillFindings(root)
 	if len(findings) > 0 {

@@ -105,8 +105,8 @@ def test_cd_workflow_and_privacy_root_invariants() -> None:
     setup = next(s for s in release_steps if s.get("uses", "").startswith("fmind/.github/actions/setup-mise@"))
     assert setup["with"]["tools"] == "go goreleaser"
     assert setup["with"]["version"] == "2026.12.12"
-    verify = next(s for s in release_steps if "dot/VERSION" in s.get("name", ""))
-    assert "dot/VERSION" in verify["run"]
+    verify = next(s for s in release_steps if "source digest" in s.get("name", "").lower())
+    assert "source-digest" in verify["run"]
 
     mise_cfg = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))
     assert "go -C dot run ./cmd/dot privacy -q .." in mise_cfg["tasks"]["check:security"]["run"]

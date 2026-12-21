@@ -407,21 +407,7 @@ func WorkstationTokens(home string, includeHostname bool, configPath string) ([]
 	if err != nil {
 		return nil, err
 	}
-	safe := make(map[string]struct{}, len(safeHostTokens))
-	for k := range safeHostTokens {
-		safe[k] = struct{}{}
-	}
-	for _, cfg := range configs {
-		if priv, ok := cfg["privacy"].(map[string]any); ok {
-			if al, ok := priv["allowed_tokens"].([]any); ok {
-				for _, raw := range al {
-					if s, ok := raw.(string); ok {
-						safe[strings.ToLower(strings.TrimSpace(s))] = struct{}{}
-					}
-				}
-			}
-		}
-	}
+	safe := allowedWorkstationTokens(configs)
 	seen := make(map[string]struct{})
 	add := func(cand string) {
 		cleaned := strings.ToLower(strings.TrimSpace(cand))
@@ -450,21 +436,54 @@ func WorkstationTokens(home string, includeHostname bool, configPath string) ([]
 		return nil, err
 	}
 	if includeHostname {
-		if host, err := os.Hostname(); err == nil {
-			var labels []string
-			for label := range strings.SplitSeq(host, ".") {
-				if label != "" {
-					labels = append(labels, label)
-				}
-			}
-			if len(labels) > 1 {
-				labels = labels[:len(labels)-1]
-			}
-			for _, label := range labels {
-				add(label)
+		extractHostnameTokens(add)
+	}
+	return sortTokensByLengthDesc(seen), nil
+}
+
+func allowedWorkstationTokens(configs []map[string]any) map[string]struct{} {
+	safe := make(map[string]struct{}, len(safeHostTokens))
+	for k := range safeHostTokens {
+		safe[k] = struct{}{}
+	}
+	for _, cfg := range configs {
+		priv, ok := cfg["privacy"].(map[string]any)
+		if !ok {
+			continue
+		}
+		al, ok := priv["allowed_tokens"].([]any)
+		if !ok {
+			continue
+		}
+		for _, raw := range al {
+			if s, ok := raw.(string); ok {
+				safe[strings.ToLower(strings.TrimSpace(s))] = struct{}{}
 			}
 		}
 	}
+	return safe
+}
+
+func extractHostnameTokens(add func(string)) {
+	host, err := os.Hostname()
+	if err != nil {
+		return
+	}
+	var labels []string
+	for label := range strings.SplitSeq(host, ".") {
+		if label != "" {
+			labels = append(labels, label)
+		}
+	}
+	if len(labels) > 1 {
+		labels = labels[:len(labels)-1]
+	}
+	for _, label := range labels {
+		add(label)
+	}
+}
+
+func sortTokensByLengthDesc(seen map[string]struct{}) []string {
 	out := make([]string, 0, len(seen))
 	for tok := range seen {
 		out = append(out, tok)
@@ -475,5 +494,5 @@ func WorkstationTokens(home string, includeHostname bool, configPath string) ([]
 		}
 		return strings.Compare(a, b)
 	})
-	return out, nil
+	return out
 }

@@ -57,65 +57,74 @@ func probeCmd(ctx context.Context, s *state.State, args []string, timeout time.D
 	return res, "", nil
 }
 
+func resolveMiseBinPaths(ctx context.Context, s *state.State) (miseBin, misePath string, err error) {
+	p, ok := s.Runner.Which("mise")
+	if !ok {
+		return "", "", nil
+	}
+	res, errMsg, cerr := probeCmd(ctx, s, []string{p, "bin-paths"}, 15*time.Second)
+	if cerr != nil {
+		return "", "", cerr
+	}
+	if errMsg == "" && res.ReturnCode == 0 {
+		misePath = fsx.ParseMiseBinPaths(res.Stdout)
+	}
+	return p, misePath, nil
+}
+
+func checkSingleTool(ctx context.Context, s *state.State, tool, miseBin, misePath string, deep bool) (CheckResult, error) {
+	p, ok := s.Runner.Which(tool)
+	if !ok {
+		return CheckResult{Name: tool, Status: "fail", Details: "command not found", Condition: "missing"}, nil
+	}
+	if deep && tool != "mise" && miseBin != "" && misePath != "" {
+		rp, _ := filepath.EvalSymlinks(p)
+		rm, _ := filepath.EvalSymlinks(miseBin)
+		if rp != "" && rp == rm {
+			if direct, found := fsx.LookInPath(tool, misePath); found {
+				p = direct
+			}
+		}
+	}
+	if !deep {
+		return CheckResult{Name: tool, Status: "pass", Details: "installed", Path: p, Condition: "healthy"}, nil
+	}
+	res, errMsg, cerr := probeCmd(ctx, s, []string{p, "--version"}, probeTimeout)
+	if cerr != nil {
+		return CheckResult{}, cerr
+	}
+	if errMsg != "" {
+		return CheckResult{Name: tool, Status: "fail", Details: "capability probe " + errMsg, Path: p, Condition: "broken"}, nil
+	}
+	if res.ReturnCode == 0 {
+		return CheckResult{Name: tool, Status: "pass", Details: "capability probe passed", Path: p, Condition: "healthy"}, nil
+	}
+	detail := runner.DiagnosticLine(res.Stderr, 160)
+	if detail == "" {
+		detail = runner.DiagnosticLine(res.Stdout, 160)
+	}
+	suffix := fmt.Sprintf(" (exit %d)", res.ReturnCode)
+	if detail != "" {
+		suffix = fmt.Sprintf(" (exit %d: %s)", res.ReturnCode, detail)
+	}
+	return CheckResult{Name: tool, Status: "fail", Details: "capability probe failed" + suffix, Path: p, Condition: "broken"}, nil
+}
+
 func toolResults(ctx context.Context, s *state.State, deep bool) ([]CheckResult, error) {
-	var miseBin, misePath string
-	if deep {
-		if p, ok := s.Runner.Which("mise"); ok {
-			miseBin = p
-			res, errMsg, cerr := probeCmd(ctx, s, []string{p, "bin-paths"}, 15*time.Second)
-			if cerr != nil {
-				return nil, cerr
-			}
-			if errMsg == "" && res.ReturnCode == 0 {
-				misePath = fsx.ParseMiseBinPaths(res.Stdout)
-			}
-		}
-	}
-	check := func(c context.Context, tool string) (CheckResult, error) {
-		p, ok := s.Runner.Which(tool)
-		if !ok {
-			return CheckResult{Name: tool, Status: "fail", Details: "command not found", Condition: "missing"}, nil
-		}
-		if deep && tool != "mise" && miseBin != "" && misePath != "" {
-			rp, _ := filepath.EvalSymlinks(p)
-			rm, _ := filepath.EvalSymlinks(miseBin)
-			if rp != "" && rp == rm {
-				if direct, found := fsx.LookInPath(tool, misePath); found {
-					p = direct
-				}
-			}
-		}
-		if !deep {
-			return CheckResult{Name: tool, Status: "pass", Details: "installed", Path: p, Condition: "healthy"}, nil
-		}
-		res, errMsg, cerr := probeCmd(c, s, []string{p, "--version"}, probeTimeout)
-		if cerr != nil {
-			return CheckResult{}, cerr
-		}
-		if errMsg != "" {
-			return CheckResult{Name: tool, Status: "fail", Details: "capability probe " + errMsg, Path: p, Condition: "broken"}, nil
-		}
-		if res.ReturnCode == 0 {
-			return CheckResult{Name: tool, Status: "pass", Details: "capability probe passed", Path: p, Condition: "healthy"}, nil
-		}
-		detail := runner.DiagnosticLine(res.Stderr, 160)
-		if detail == "" {
-			detail = runner.DiagnosticLine(res.Stdout, 160)
-		}
-		suffix := fmt.Sprintf(" (exit %d)", res.ReturnCode)
-		if detail != "" {
-			suffix = fmt.Sprintf(" (exit %d: %s)", res.ReturnCode, detail)
-		}
-		return CheckResult{Name: tool, Status: "fail", Details: "capability probe failed" + suffix, Path: p, Condition: "broken"}, nil
-	}
 	if !deep {
 		out := make([]CheckResult, len(policy.DoctorTools))
 		for i, tool := range policy.DoctorTools {
-			out[i], _ = check(ctx, tool)
+			out[i], _ = checkSingleTool(ctx, s, tool, "", "", false)
 		}
 		return out, nil
 	}
-	return runner.RunParallel(ctx, probeConcurrency, policy.DoctorTools, check)
+	miseBin, misePath, err := resolveMiseBinPaths(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	return runner.RunParallel(ctx, probeConcurrency, policy.DoctorTools, func(c context.Context, tool string) (CheckResult, error) {
+		return checkSingleTool(c, s, tool, miseBin, misePath, true)
+	})
 }
 
 func authResults(ctx context.Context, s *state.State) ([]CheckResult, error) {
@@ -230,23 +239,23 @@ func checkBinaryFreshness(name, binPath, sourceDotDir, sourceVersion, sourceDige
 	if !isGo {
 		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary is not a Go build; run mise run deploy", Path: binPath, Condition: "stale"}
 	}
-	if ver == "dev" || ver == "" {
+	if ver == "" || (ver == "dev" && dig == "") {
 		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary is missing build metadata; run mise run deploy", Path: binPath, Condition: "stale"}
 	}
-	if sourceDotDir != "" && sourceVersion == "" {
-		return CheckResult{Name: name, Status: "fail", Details: "could not read dot/VERSION to verify installed binary", Path: binPath, Condition: "broken"}
+	if sourceDotDir != "" && sourceVersion == "" && sourceDigest == "" {
+		return CheckResult{Name: name, Status: "fail", Details: "could not determine source version or digest to verify installed binary", Path: binPath, Condition: "broken"}
 	}
-	if sourceDigest != "" && dig != "" {
-		if dig != sourceDigest {
-			return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary differs from source; run mise run deploy", Path: binPath, Condition: "stale"}
-		}
-		return CheckResult{Name: name, Status: "pass", Details: "installed Go binary matches source", Path: binPath, Condition: "healthy"}
+	if sourceDigest != "" && dig != "" && dig != sourceDigest {
+		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary differs from source; run mise run deploy", Path: binPath, Condition: "stale"}
 	}
 	if sourceVersion != "" && ver != sourceVersion {
 		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed version differs from source", Path: binPath, Condition: "stale"}
 	}
 	if sourceDotDir != "" && dig == "" {
-		return CheckResult{Name: name, Status: "pass", Details: "installed release binary matches VERSION", Path: binPath, Condition: "healthy"}
+		if sourceVersion == "" {
+			return CheckResult{Name: name, Status: "fail", Details: "could not read git tag to verify installed release binary", Path: binPath, Condition: "broken"}
+		}
+		return CheckResult{Name: name, Status: "pass", Details: "installed release binary matches git tag", Path: binPath, Condition: "healthy"}
 	}
 	return CheckResult{Name: name, Status: "pass", Details: "installed Go binary matches source", Path: binPath, Condition: "healthy"}
 }
@@ -272,12 +281,18 @@ func installResults(ctx context.Context, s *state.State) ([]CheckResult, error) 
 	goMod := filepath.Join(dotDir, "go.mod")
 	if info, err := os.Stat(goMod); err != nil || !info.Mode().IsRegular() {
 		results = append(results, CheckResult{Name: "dot", Status: "skip", Details: "chezmoi source is not a Go dot checkout", Condition: "skipped"})
-	} else if buildinfo.EffectiveVersion() == "dev" {
+	} else if buildinfo.Stamp == "" && buildinfo.EffectiveVersion() == "dev" {
 		results = append(results, CheckResult{Name: "dot", Status: "skip", Details: "running from a source checkout; check the deployed dot instead", Condition: "skipped"})
 	} else {
 		sourceVer := ""
-		if vBytes, err := os.ReadFile(filepath.Join(dotDir, "VERSION")); err == nil { // #nosec G304 -- checkout VERSION file
-			sourceVer = strings.TrimSpace(string(vBytes))
+		if _, ok := s.Runner.Which("git"); ok {
+			tagRes, tagErrMsg, tagCerr := probeCmd(ctx, s, []string{"git", "-C", src, "describe", "--tags", "--abbrev=0", "--match", "v*"}, probeTimeout)
+			if tagCerr != nil {
+				return nil, tagCerr
+			}
+			if tagErrMsg == "" && tagRes.ReturnCode == 0 {
+				sourceVer = strings.TrimPrefix(strings.TrimSpace(tagRes.Stdout), "v")
+			}
 		}
 		sourceDig, digErr := buildinfo.ComputeSourceDigest(dotDir)
 		if digErr != nil {
@@ -306,7 +321,7 @@ func chezmoiConfigResult(ctx context.Context, s *state.State, home, source strin
 	cfg := config.ExpandPath("~/.config/chezmoi/chezmoi.toml", home)
 	info, err := os.Stat(cfg)
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, nil //nolint:nilerr // treat unavailable optional mise probe as nil
+		return nil, nil //nolint:nilerr // optional chezmoi config may not exist yet
 	}
 	if _, ok := s.Runner.Which("git"); !ok {
 		return nil, nil
@@ -320,7 +335,7 @@ func chezmoiConfigResult(ctx context.Context, s *state.State, home, source strin
 	}
 	ts, err := strconv.ParseInt(strings.TrimSpace(res.Stdout), 10, 64)
 	if err != nil {
-		return nil, nil //nolint:nilerr // treat unavailable optional mise probe as nil
+		return nil, nil //nolint:nilerr // ignore unparsable git timestamp for optional check
 	}
 	if ts > info.ModTime().Unix() {
 		return &CheckResult{Name: "chezmoi-config", Status: "warn", Details: "template updated since last init; run chezmoi init", Path: cfg, Condition: "stale"}, nil

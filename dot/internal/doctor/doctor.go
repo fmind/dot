@@ -186,33 +186,62 @@ func writeHeadroom(s *state.State, results []CheckResult, asJSON, quiet bool) er
 	return err
 }
 
+func buildDoctorRows(shown []CheckResult, quiet bool) [][]string {
+	var rows [][]string
+	passedTools := 0
+	for _, item := range shown {
+		if !quiet && item.Group == "tools" && item.Status == "pass" {
+			passedTools++
+			continue
+		}
+		detail := item.Details
+		if item.Name == "disk" && item.Path != "" {
+			detail = item.Details + " (" + item.Path + ")"
+		}
+		rows = append(rows, []string{item.Group, item.Name, strings.ToUpper(item.Status), detail})
+	}
+	if passedTools > 0 {
+		insertAt := len(rows)
+		for i, r := range rows {
+			if r[0] == "install" || r[0] == "agents" {
+				insertAt = i
+				break
+			}
+		}
+		summaryRow := []string{"tools", fmt.Sprintf("tools (%d)", passedTools), "PASS", "all checked tools ready"}
+		rows = slices.Insert(rows, insertAt, summaryRow)
+	}
+	return rows
+}
+
+func writeDoctorSummary(s *state.State, results []CheckResult) error {
+	verdict := "PASS"
+	for _, st := range []string{"fail", "warn"} {
+		if slices.ContainsFunc(results, func(r CheckResult) bool { return r.Status == st }) {
+			verdict = strings.ToUpper(st)
+			break
+		}
+	}
+	var parts []string
+	for _, pair := range [][2]string{{"fail", "failed"}, {"warn", "warned"}, {"pass", "passed"}, {"skip", "skipped"}} {
+		n := 0
+		for _, r := range results {
+			if r.Status == pair[0] {
+				n++
+			}
+		}
+		if n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, pair[1]))
+		}
+	}
+	badge := report.Style(verdict, strings.ToLower(verdict), report.UseColor(s.Stdout, s.NoColor))
+	_, err := fmt.Fprintf(s.Stdout, "%s doctor: %s\n", badge, strings.Join(parts, ", "))
+	return err
+}
+
 func writeWorkstationText(s *state.State, results []CheckResult, quiet bool) error {
-	shown := filterAttention(results, quiet)
-	if len(shown) > 0 {
-		var rows [][]string
-		passedTools := 0
-		for _, item := range shown {
-			if !quiet && item.Group == "tools" && item.Status == "pass" {
-				passedTools++
-				continue
-			}
-			detail := item.Details
-			if item.Name == "disk" && item.Path != "" {
-				detail = item.Details + " (" + item.Path + ")"
-			}
-			rows = append(rows, []string{item.Group, item.Name, strings.ToUpper(item.Status), detail})
-		}
-		if passedTools > 0 {
-			insertAt := len(rows)
-			for i, r := range rows {
-				if r[0] == "install" || r[0] == "agents" {
-					insertAt = i
-					break
-				}
-			}
-			summaryRow := []string{"tools", fmt.Sprintf("tools (%d)", passedTools), "PASS", "all checked tools ready"}
-			rows = slices.Insert(rows, insertAt, summaryRow)
-		}
+	if shown := filterAttention(results, quiet); len(shown) > 0 {
+		rows := buildDoctorRows(shown, quiet)
 		if err := report.WriteTable(s.Stdout, []string{"GROUP", "CHECK", "STATUS", "DETAILS"}, rows, report.TableOptions{
 			NoColor: s.NoColor,
 			Clip:    true,
@@ -236,28 +265,7 @@ func writeWorkstationText(s *state.State, results []CheckResult, quiet bool) err
 		}
 	}
 	if quiet {
-		verdict := "PASS"
-		for _, st := range []string{"fail", "warn"} {
-			if slices.ContainsFunc(results, func(r CheckResult) bool { return r.Status == st }) {
-				verdict = strings.ToUpper(st)
-				break
-			}
-		}
-		var parts []string
-		for _, pair := range [][2]string{{"fail", "failed"}, {"warn", "warned"}, {"pass", "passed"}, {"skip", "skipped"}} {
-			n := 0
-			for _, r := range results {
-				if r.Status == pair[0] {
-					n++
-				}
-			}
-			if n > 0 {
-				parts = append(parts, fmt.Sprintf("%d %s", n, pair[1]))
-			}
-		}
-		badge := report.Style(verdict, strings.ToLower(verdict), report.UseColor(s.Stdout, s.NoColor))
-		_, err := fmt.Fprintf(s.Stdout, "%s doctor: %s\n", badge, strings.Join(parts, ", "))
-		return err
+		return writeDoctorSummary(s, results)
 	}
 	return nil
 }

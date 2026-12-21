@@ -67,7 +67,7 @@ func (o *JSONObject) Delete(key string) {
 	o.Keys = slices.DeleteFunc(o.Keys, func(k string) bool { return k == key })
 }
 
-// Clone deep-copies a JSON value.
+// CloneValue deep-copies a JSON value.
 func CloneValue(v any) any {
 	switch x := v.(type) {
 	case *JSONObject:
@@ -160,27 +160,40 @@ func DeepMerge(base, override *JSONObject) *JSONObject {
 
 // StripJSONC strips // and /* */ comments and trailing commas while failing closed on unclosed block comments.
 func StripJSONC(text, label string) (string, error) {
-	var noComments strings.Builder
-	noComments.Grow(len(text))
+	noComments, err := stripJSONCComments(text, label)
+	if err != nil {
+		return "", err
+	}
+	return stripJSONCTrailingCommas(noComments), nil
+}
+
+func copyJSONString(b *strings.Builder, s string, start int) int {
+	b.WriteByte(s[start])
+	i := start + 1
+	for i < len(s) {
+		ch := s[i]
+		b.WriteByte(ch)
+		i++
+		if ch == '\\' && i < len(s) {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		if ch == '"' {
+			break
+		}
+	}
+	return i
+}
+
+func stripJSONCComments(text, label string) (string, error) {
+	var out strings.Builder
+	out.Grow(len(text))
 	i := 0
 	for i < len(text) {
 		c := text[i]
 		if c == '"' {
-			noComments.WriteByte(c)
-			i++
-			for i < len(text) {
-				ch := text[i]
-				noComments.WriteByte(ch)
-				i++
-				if ch == '\\' && i < len(text) {
-					noComments.WriteByte(text[i])
-					i++
-					continue
-				}
-				if ch == '"' {
-					break
-				}
-			}
+			i = copyJSONString(&out, text, i)
 			continue
 		}
 		if c == '/' && i+1 < len(text) && text[i+1] == '/' {
@@ -198,48 +211,37 @@ func StripJSONC(text, label string) (string, error) {
 			i += 2 + end + 2
 			continue
 		}
-		noComments.WriteByte(c)
-		i++
-	}
-
-	s := noComments.String()
-	var out strings.Builder
-	out.Grow(len(s))
-	i = 0
-	for i < len(s) {
-		c := s[i]
-		if c == '"' {
-			out.WriteByte(c)
-			i++
-			for i < len(s) {
-				ch := s[i]
-				out.WriteByte(ch)
-				i++
-				if ch == '\\' && i < len(s) {
-					out.WriteByte(s[i])
-					i++
-					continue
-				}
-				if ch == '"' {
-					break
-				}
-			}
-			continue
-		}
-		if c == ',' {
-			j := i + 1
-			for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r') {
-				j++
-			}
-			if j < len(s) && (s[j] == '}' || s[j] == ']') {
-				i++
-				continue
-			}
-		}
 		out.WriteByte(c)
 		i++
 	}
 	return out.String(), nil
+}
+
+func stripJSONCTrailingCommas(s string) string {
+	var out strings.Builder
+	out.Grow(len(s))
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c == '"' {
+			i = copyJSONString(&out, s, i)
+			continue
+		}
+		if c == ',' && isTrailingComma(s, i+1) {
+			i++
+			continue
+		}
+		out.WriteByte(c)
+		i++
+	}
+	return out.String()
+}
+
+func isTrailingComma(s string, j int) bool {
+	for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r') {
+		j++
+	}
+	return j < len(s) && (s[j] == '}' || s[j] == ']')
 }
 
 // ParseJSONObject parses a JSON or JSONC document and requires a top-level object.

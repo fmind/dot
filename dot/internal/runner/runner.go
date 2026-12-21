@@ -204,10 +204,10 @@ func (OSRunner) Interactive(ctx context.Context, args []string, opts Interactive
 		stdin = os.Stdin
 	}
 	if stdout == nil {
-		stdout = os.Stdout
+		stdout = os.Stdout //nolint:forbidigo // intentional default stdout fallback when caller omits Writer
 	}
 	if stderr == nil {
-		stderr = os.Stderr
+		stderr = os.Stderr //nolint:forbidigo // intentional default stderr fallback when caller omits Writer
 	}
 	detached := !report.IsReaderTTY(stdin) && !report.IsTTY(stdout) && !report.IsTTY(stderr)
 	// #nosec G204 -- central argv-only interactive wrapper with no shell interpolation.

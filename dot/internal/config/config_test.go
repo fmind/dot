@@ -11,10 +11,10 @@ import (
 )
 
 func TestLoadDefaultsAndStrictValidation(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
-	res, err := config.Load("")
+	res, err := config.LoadInHome("", home)
 	if err != nil {
 		t.Fatalf("Load default: %v", err)
 	}
@@ -23,7 +23,7 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 	}
 
 	explicitMissing := filepath.Join(home, "missing.yaml")
-	if _, err := config.Load(explicitMissing); err == nil {
+	if _, err := config.LoadInHome(explicitMissing, home); err == nil {
 		t.Fatal("expected error on missing explicit config")
 	}
 
@@ -46,11 +46,12 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			p := filepath.Join(home, strings.ReplaceAll(tc.name, " ", "_")+".yaml")
 			if err := os.WriteFile(p, []byte(tc.yaml), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, err := config.Load(p)
+			_, err := config.LoadInHome(p, home)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want substring %q", err, tc.want)
 			}

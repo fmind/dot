@@ -44,7 +44,10 @@ func readyGitHubJSON(tokenSource string) string {
 
 func readyWorkspaceJSON(extra ...string) string {
 	scopes := append(append([]string(nil), policy.WorkspaceScopes...), extra...)
-	b, _ := json.Marshal(map[string]any{"auth_method": "oauth", "token_valid": true, "scopes": scopes})
+	b, err := json.Marshal(map[string]any{"auth_method": "oauth", "token_valid": true, "scopes": scopes})
+	if err != nil {
+		panic(err)
+	}
 	return string(b)
 }
 

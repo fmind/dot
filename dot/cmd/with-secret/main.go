@@ -1,3 +1,30 @@
+// Command with-secret injects stored secrets into a child process environment.
+//
+// Usage:
+//
+//	with-secret [--no-color] NAME [--] COMMAND [ARGS...]
+//	with-secret [--no-color] --check [-j|--json] NAME [NAME...]
+//	with-secret [--no-color] --list [-j|--json]
+//	with-secret [--no-color] --set NAME
+//
+// Flags:
+//
+//	-h, --help     show help message and exit
+//	-V, --version  print the version
+//	-j, --json     emit structured JSON (dot.secret/v1) with --check or --list
+//	--no-color     disable ANSI color output
+//	--check        verify secret presence and permissions without running a command
+//	--list         list stored secret names and permissions without reading values
+//	--set          store one secret in ~/.config/dot/secrets/NAME (0600) via hidden TTY input
+//
+// Exit codes:
+//
+//	0    help, version, check/list/set ok, EPIPE, or child exit 0
+//	1    missing, canceled, or unsafe secret, or exec error
+//	2    invalid usage or arguments
+//	130  interrupted by SIGINT
+//	143  terminated by SIGTERM
+//	*    child process exit code
 package main
 
 import (
@@ -42,54 +69,57 @@ Exit codes: 0 help/version, check/list/set ok, EPIPE, or child exit 0;
 Examples: with-secret --list · with-secret --check --json INOREADER_APP_KEY · with-secret --set INOREADER_APP_KEY · with-secret INOREADER_APP_KEY -- <command>
 `
 
-func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	noColor := false
-	asJSON := false
-	mode := ""
-	var rest []string
+type parsedArgs struct {
+	mode     string
+	rest     []string
+	noColor  bool
+	asJSON   bool
+	help     bool
+	version  bool
+	parseErr error
+}
+
+func parseArgs(args []string) parsedArgs {
+	var p parsedArgs
 	parsingFlags := true
 	for _, arg := range args {
 		if !parsingFlags {
-			rest = append(rest, arg)
+			p.rest = append(p.rest, arg)
 			continue
 		}
 		switch arg {
 		case "-h", "--help":
-			if _, err := io.WriteString(stdout, helpText); err != nil && !errors.Is(err, syscall.EPIPE) {
-				return 1
-			}
-			return 0
+			p.help = true
+			return p
 		case "-V", "--version":
-			if _, err := fmt.Fprintf(stdout, "with-secret version %s\n", buildinfo.EffectiveVersion()); err != nil && !errors.Is(err, syscall.EPIPE) {
-				return 1
-			}
-			return 0
+			p.version = true
+			return p
 		case "--no-color":
-			noColor = true
+			p.noColor = true
 		case "-j", "--json":
-			asJSON = true
+			p.asJSON = true
 		case "--check", "--list", "--set":
-			if mode != "" {
-				return reportErr(stderr, noColor, errs.NewUsage("cannot combine --check, --list, and --set"))
+			if p.mode != "" {
+				p.parseErr = errs.NewUsage("cannot combine --check, --list, and --set")
+				return p
 			}
-			mode = arg
+			p.mode = arg
 		case "--":
 			parsingFlags = false
 		default:
-			rest = append(rest, arg)
-			if mode == "" {
+			p.rest = append(p.rest, arg)
+			if p.mode == "" {
 				parsingFlags = false
 			}
 		}
 	}
+	return p
+}
 
-	deps := secret.Deps{
-		Stdin:   stdin,
-		Stdout:  stdout,
-		Stderr:  stderr,
-		NoColor: noColor,
+func watchSignals(mode string, stdin io.Reader, stderr io.Writer) func() {
+	if mode == "" {
+		return func() {}
 	}
-
 	var savedTerm *term.State
 	termFD := -1
 	if mode == "--set" {
@@ -99,67 +129,93 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	sigCh := make(chan os.Signal, 1)
-	if mode != "" {
-		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-		done := make(chan struct{})
-		defer func() {
-			signal.Stop(sigCh)
-			close(done)
-		}()
-		go func() {
-			select {
-			case sig := <-sigCh:
-				if savedTerm != nil && termFD >= 0 {
-					_ = term.Restore(termFD, savedTerm)
-					_, _ = io.WriteString(stderr, "\n")
-				}
-				if sig == syscall.SIGTERM {
-					_, _ = io.WriteString(stderr, "Terminated.\n")
-					os.Exit(143)
-				}
-				_, _ = io.WriteString(stderr, "Cancelled.\n")
-				os.Exit(130)
-			case <-done:
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case sig := <-sigCh:
+			if savedTerm != nil && termFD >= 0 {
+				_ = term.Restore(termFD, savedTerm)
+				_, _ = io.WriteString(stderr, "\n")
 			}
-		}()
+			if sig == syscall.SIGTERM {
+				_, _ = io.WriteString(stderr, "Terminated.\n")
+				os.Exit(143)
+			}
+			_, _ = io.WriteString(stderr, "Cancelled.\n")
+			os.Exit(130)
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(sigCh)
+		close(done)
 	}
+}
 
-	var err error
-	switch mode {
+func dispatch(p parsedArgs, deps secret.Deps) error {
+	switch p.mode {
 	case "--check":
-		err = secret.Check(rest, asJSON, deps)
+		return secret.Check(p.rest, p.asJSON, deps)
 	case "--list":
-		if len(rest) != 0 {
-			err = errs.NewUsage("usage: with-secret --list [-j|--json]")
-		} else {
-			err = secret.List(asJSON, deps)
+		if len(p.rest) != 0 {
+			return errs.NewUsage("usage: with-secret --list [-j|--json]")
 		}
+		return secret.List(p.asJSON, deps)
 	case "--set":
-		if asJSON {
-			err = errs.NewUsage("--json is supported only with --check or --list")
-		} else if len(rest) != 1 {
-			err = errs.NewUsage("usage: with-secret --set NAME")
-		} else {
-			err = secret.Set(rest[0], deps)
+		if p.asJSON {
+			return errs.NewUsage("--json is supported only with --check or --list")
 		}
+		if len(p.rest) != 1 {
+			return errs.NewUsage("usage: with-secret --set NAME")
+		}
+		return secret.Set(p.rest[0], deps)
 	default:
-		if asJSON {
-			err = errs.NewUsage("--json is supported only with --check or --list")
-		} else if len(rest) < 2 {
-			err = errs.NewUsage("usage: with-secret [-h] [-V] NAME [--] COMMAND [ARGS...]")
-		} else {
-			name := rest[0]
-			cmd := rest[1:]
-			if cmd[0] == "--" {
-				cmd = cmd[1:]
-			}
-			err = secret.RunExec(name, cmd, deps)
+		if p.asJSON {
+			return errs.NewUsage("--json is supported only with --check or --list")
 		}
+		if len(p.rest) < 2 {
+			return errs.NewUsage("usage: with-secret [-h] [-V] NAME [--] COMMAND [ARGS...]")
+		}
+		name, cmd := p.rest[0], p.rest[1:]
+		if cmd[0] == "--" {
+			cmd = cmd[1:]
+		}
+		return secret.RunExec(name, cmd, deps)
 	}
-	if err == nil || errors.Is(err, syscall.EPIPE) {
+}
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	p := parseArgs(args)
+	if p.help {
+		if _, err := io.WriteString(stdout, helpText); err != nil && !errors.Is(err, syscall.EPIPE) {
+			return 1
+		}
 		return 0
 	}
-	return reportErr(stderr, noColor, err)
+	if p.version {
+		if _, err := fmt.Fprintf(stdout, "with-secret version %s\n", buildinfo.EffectiveVersion()); err != nil && !errors.Is(err, syscall.EPIPE) {
+			return 1
+		}
+		return 0
+	}
+	if p.parseErr != nil {
+		return reportErr(stderr, p.noColor, p.parseErr)
+	}
+
+	stop := watchSignals(p.mode, stdin, stderr)
+	defer stop()
+
+	deps := secret.Deps{
+		Stdin:   stdin,
+		Stdout:  stdout,
+		Stderr:  stderr,
+		NoColor: p.noColor,
+	}
+	if err := dispatch(p, deps); err != nil && !errors.Is(err, syscall.EPIPE) {
+		return reportErr(stderr, p.noColor, err)
+	}
+	return 0
 }
 
 func reportErr(stderr io.Writer, noColor bool, err error) int {

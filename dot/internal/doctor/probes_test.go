@@ -35,34 +35,55 @@ func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
 	}
 
 	digest := strings.Repeat("a", 64)
-	stamped := filepath.Join(tmp, "dot-stamped")
-	cmd = exec.CommandContext(
-		t.Context(),
-		"go", "build",
-		"-ldflags", "-X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:19.0.0:"+digest+";",
-		"-o", stamped, ".",
-	)
-	cmd.Dir = srcDir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build stamped failed: %v\n%s", err, out)
-	}
-	// Fake binary lacks buildinfo import, so test missing VERSION via unstamped check vs empty sourceVersion.
-	if got := checkBinaryFreshness("dot", filepath.Join(tmp, "missing"), srcDir, "", digest); got.Status != "fail" || got.Condition != "stale" {
-		t.Fatalf("missing binary = %+v, want fail/stale", got)
+	otherDigest := strings.Repeat("b", 64)
+	buildDot := func(name, stamp string) string {
+		t.Helper()
+		bin := filepath.Join(tmp, name)
+		cmd := exec.CommandContext(
+			t.Context(),
+			"go", "build",
+			"-ldflags", "-X github.com/fmind/dot/dot/internal/buildinfo.Stamp="+stamp,
+			"-o", bin, "./cmd/dot",
+		)
+		cmd.Dir = filepath.Join("..", "..")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go build %s failed: %v\n%s", name, err, out)
+		}
+		return bin
 	}
 
-	realDot := filepath.Join(tmp, "dot-real")
-	cmd = exec.CommandContext(
-		t.Context(),
-		"go", "build",
-		"-ldflags", "-X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:19.0.0:"+digest+";",
-		"-o", realDot, "./cmd/dot",
-	)
-	cmd.Dir = filepath.Join("..", "..")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build real dot failed: %v\n%s", err, out)
+	realDot := buildDot("dot-real", "dot-buildinfo/v1:19.0.0:"+digest+";")
+	releaseDot := buildDot("dot-release", "dot-buildinfo/v1:19.0.0:;")
+	shallowDot := buildDot("dot-shallow", "dot-buildinfo/v1:dev:"+digest+";")
+	shallowNoDigest := buildDot("dot-shallow-nodig", "dot-buildinfo/v1:dev:;")
+
+	cases := []struct {
+		name      string
+		bin       string
+		sourceVer string
+		sourceDig string
+		wantStat  string
+		wantCond  string
+	}{
+		{name: "missing binary", bin: filepath.Join(tmp, "missing"), sourceVer: "", sourceDig: digest, wantStat: "fail", wantCond: "stale"},
+		{name: "missing source version and digest", bin: realDot, sourceVer: "", sourceDig: "", wantStat: "fail", wantCond: "broken"},
+		{name: "matching version and digest", bin: realDot, sourceVer: "19.0.0", sourceDig: digest, wantStat: "pass", wantCond: "healthy"},
+		{name: "mismatched digest", bin: realDot, sourceVer: "19.0.0", sourceDig: otherDigest, wantStat: "fail", wantCond: "stale"},
+		{name: "matching digest with mismatched version", bin: realDot, sourceVer: "19.1.0", sourceDig: digest, wantStat: "fail", wantCond: "stale"},
+		{name: "release binary matching tag", bin: releaseDot, sourceVer: "19.0.0", sourceDig: digest, wantStat: "pass", wantCond: "healthy"},
+		{name: "release binary mismatched tag", bin: releaseDot, sourceVer: "19.1.0", sourceDig: digest, wantStat: "fail", wantCond: "stale"},
+		{name: "release binary missing tag", bin: releaseDot, sourceVer: "", sourceDig: digest, wantStat: "fail", wantCond: "broken"},
+		{name: "shallow dev stamp matching digest", bin: shallowDot, sourceVer: "", sourceDig: digest, wantStat: "pass", wantCond: "healthy"},
+		{name: "shallow dev stamp mismatched digest", bin: shallowDot, sourceVer: "", sourceDig: otherDigest, wantStat: "fail", wantCond: "stale"},
+		{name: "dev stamp without digest", bin: shallowNoDigest, sourceVer: "19.0.0", sourceDig: digest, wantStat: "fail", wantCond: "stale"},
 	}
-	if got := checkBinaryFreshness("dot", realDot, srcDir, "", digest); got.Status != "fail" || got.Condition != "broken" {
-		t.Fatalf("empty source VERSION = %+v, want fail/broken", got)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := checkBinaryFreshness("dot", tc.bin, srcDir, tc.sourceVer, tc.sourceDig)
+			if got.Status != tc.wantStat || got.Condition != tc.wantCond {
+				t.Fatalf("checkBinaryFreshness(%s) = %+v, want %s/%s", tc.name, got, tc.wantStat, tc.wantCond)
+			}
+		})
 	}
 }

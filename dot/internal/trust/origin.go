@@ -30,6 +30,40 @@ var (
 	githubSCPOriginRe = regexp.MustCompile(`(?i)^[^@/:]+@github\.com:(.+)$`)
 )
 
+func parseGitHubURLPath(cleaned, after string) (string, bool) {
+	authority, _, _ := strings.Cut(after, "/")
+	if strings.Count(authority, "@") > 1 || strings.Contains(cleaned, "%") {
+		return "", false
+	}
+	u, err := url.Parse(cleaned)
+	if err != nil {
+		return "", false
+	}
+	if u.Scheme != "https" && u.Scheme != "ssh" {
+		return "", false
+	}
+	if u.User != nil {
+		if u.User.Username() == "" {
+			return "", false
+		}
+		if _, hasPass := u.User.Password(); hasPass {
+			return "", false
+		}
+	}
+	defaultPort := "443"
+	if u.Scheme == "ssh" {
+		defaultPort = "22"
+	}
+	lowHost := strings.ToLower(u.Host)
+	if lowHost != "github.com" && lowHost != "github.com:"+defaultPort {
+		return "", false
+	}
+	if !strings.HasPrefix(u.Path, "/") {
+		return "", false
+	}
+	return u.Path[1:], true
+}
+
 // GitHubOwner extracts the GitHub owner from a validated HTTPS, SSH, or SCP remote URL.
 func GitHubOwner(origin string) (string, bool) {
 	cleaned := strings.TrimSpace(origin)
@@ -43,40 +77,11 @@ func GitHubOwner(origin string) (string, bool) {
 	}
 	var repoPath string
 	if _, after, hasScheme := strings.Cut(cleaned, "://"); hasScheme {
-		authority, _, _ := strings.Cut(after, "/")
-		if strings.Count(authority, "@") > 1 {
+		var ok bool
+		repoPath, ok = parseGitHubURLPath(cleaned, after)
+		if !ok {
 			return "", false
 		}
-		if strings.Contains(cleaned, "%") {
-			return "", false
-		}
-		u, err := url.Parse(cleaned)
-		if err != nil {
-			return "", false
-		}
-		if u.Scheme != "https" && u.Scheme != "ssh" {
-			return "", false
-		}
-		if u.User != nil {
-			if u.User.Username() == "" {
-				return "", false
-			}
-			if _, hasPass := u.User.Password(); hasPass {
-				return "", false
-			}
-		}
-		defaultPort := "443"
-		if u.Scheme == "ssh" {
-			defaultPort = "22"
-		}
-		lowHost := strings.ToLower(u.Host)
-		if lowHost != "github.com" && lowHost != "github.com:"+defaultPort {
-			return "", false
-		}
-		if !strings.HasPrefix(u.Path, "/") {
-			return "", false
-		}
-		repoPath = u.Path[1:]
 	} else {
 		m := githubSCPOriginRe.FindStringSubmatch(cleaned)
 		if m == nil {
