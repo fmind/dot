@@ -2,7 +2,9 @@
 
 import os
 import shutil
+import socket
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -67,9 +69,12 @@ def test_clipboard_keeps_native_wayland_selection(tmp_path: Path, platform: str,
         path = binary / tool
         path.write_text("#!/bin/sh\nexit 0\n")
         path.chmod(0o755)
-    run_lua(
-        tmp_path,
-        """
+    # Use a short directory so the Unix socket path stays below the 108-byte sun_path limit.
+    with tempfile.TemporaryDirectory(prefix="wl-") as runtime_dir, socket.socket(socket.AF_UNIX) as sock:
+        sock.bind(os.path.join(runtime_dir, "wayland-fixture"))
+        run_lua(
+            tmp_path,
+            """
 local has = vim.fn.has
 vim.fn.has = function(feature)
   if feature == "linux" or feature == "mac" then return feature == vim.env.TEST_PLATFORM and 1 or 0 end
@@ -82,28 +87,39 @@ if vim.env.TEST_PLATFORM == "linux" and has("linux") == 1 then
   assert(vim.fn["provider#clipboard#Executable"]() == "wl-copy", "Wayland provider was lost")
 end
 """,
-        PATH=f"{binary}:{os.environ['PATH']}",
-        DISPLAY=display,
-        WAYLAND_DISPLAY="wayland-fixture",
-        TEST_KERNEL=kernel,
-        TEST_PLATFORM=platform,
-        OPTIONS_CONFIG=str(ROOT / "dot_config/nvim/lua/config/options.lua"),
-    )
+            PATH=f"{binary}:{os.environ['PATH']}",
+            DISPLAY=display,
+            XDG_RUNTIME_DIR=runtime_dir,
+            WAYLAND_DISPLAY="wayland-fixture",
+            TEST_KERNEL=kernel,
+            TEST_PLATFORM=platform,
+            OPTIONS_CONFIG=str(ROOT / "dot_config/nvim/lua/config/options.lua"),
+        )
 
 
 @pytest.mark.parametrize(
-    ("display", "kernel", "ssh", "tmux", "expected"),
+    ("display", "kernel", "wayland", "ssh", "tmux", "expected"),
     [
-        ("", LINUX_KERNEL, "", "", "osc52-write"),
-        (":0", ANDROID_KERNEL, "", "", "osc52-write"),
-        (":0", LINUX_KERNEL, "", "", "xclip"),
-        ("", LINUX_KERNEL, "10.0.0.1 1 10.0.0.2 22", "", "none"),
-        ("", LINUX_KERNEL, "", "tmux-socket,1,0", "none"),
+        ("", LINUX_KERNEL, "", "", "", "osc52-write"),
+        (":0", ANDROID_KERNEL, "", "", "", "osc52-write"),
+        (":0", ANDROID_KERNEL, "wayland-proxy-0", "", "", "osc52-write"),
+        (":0", LINUX_KERNEL, "", "", "", "xclip"),
+        (":0", LINUX_KERNEL, "wayland-missing", "", "", "xclip"),
+        ("", LINUX_KERNEL, "", "10.0.0.1 1 10.0.0.2 22", "", "none"),
+        ("", LINUX_KERNEL, "", "", "tmux-socket,1,0", "none"),
     ],
-    ids=["no-display", "android-vm", "x11-desktop", "ssh", "tmux"],
+    ids=[
+        "no-display",
+        "android-vm",
+        "android-vm-missing-wayland",
+        "x11-desktop",
+        "x11-missing-wayland",
+        "ssh",
+        "tmux",
+    ],
 )
 def test_linux_without_wayland_uses_xclip_on_x11_else_osc52_outside_ssh_and_tmux(
-    tmp_path: Path, display: str, kernel: str, ssh: str, tmux: str, expected: str
+    tmp_path: Path, display: str, kernel: str, wayland: str, ssh: str, tmux: str, expected: str
 ) -> None:
     binary = tmp_path / "bin"
     binary.mkdir()
@@ -135,7 +151,8 @@ assert(vim.deep_equal(vim.g.clipboard.paste["*"](), { {}, "v" }), "primary selec
         PATH=f"{binary}:{os.environ['PATH']}",
         DISPLAY=display,
         TEST_KERNEL=kernel,
-        WAYLAND_DISPLAY="",
+        XDG_RUNTIME_DIR=str(tmp_path),
+        WAYLAND_DISPLAY=wayland,
         SSH_CONNECTION=ssh,
         TMUX=tmux,
         EXPECTED=expected,
@@ -483,5 +500,98 @@ assert(gci.args[#gci.args]() == vim.env.WORK_DIR .. "/mod")
         LSP_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/lsp.lua"),
         FMT_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/formatting.lua"),
         LINTING_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/linting.lua"),
+        WORK_DIR=str(tmp_path),
+    )
+
+
+def test_snacks_enables_open_fold_indicators_and_autocmds_restore_foldexpr(tmp_path: Path) -> None:
+    run_lua(
+        tmp_path,
+        """
+-- snacks.lua must enable open-fold indicators in the statuscolumn.
+local specs = dofile(vim.env.SNACKS_CONFIG)
+assert(specs[1].opts.statuscolumn.folds.open == true, "statuscolumn.folds.open must be true")
+
+-- autocmds.lua must restore expr folding when entering a buffer stuck on foldmethod=indent.
+vim.o.foldmethod = "indent"
+vim.o.foldexpr = "0"
+dofile(vim.env.AUTOCMD_CONFIG)
+
+-- Case 1: LSP client supporting textDocument/foldingRange restores vim.lsp.foldexpr().
+local lsp_buf = vim.api.nvim_create_buf(true, false)
+vim.api.nvim_buf_set_name(lsp_buf, vim.env.WORK_DIR .. "/workflow.yml")
+local orig_get_clients = vim.lsp.get_clients
+vim.lsp.get_clients = function(filter)
+  if filter and filter.bufnr == lsp_buf and filter.method == "textDocument/foldingRange" then
+    return { { id = 1, name = "yamlls" } }
+  end
+  return {}
+end
+vim.api.nvim_set_current_buf(lsp_buf)
+assert(vim.wo.foldmethod == "expr", "LSP buffer stayed on " .. vim.wo.foldmethod)
+assert(vim.wo.foldexpr == "v:lua.vim.lsp.foldexpr()", "unexpected LSP foldexpr: " .. vim.wo.foldexpr)
+assert(vim.go.foldmethod == "indent", "global foldmethod leaked: " .. vim.go.foldmethod)
+assert(vim.go.foldexpr == "0", "global foldexpr leaked: " .. vim.go.foldexpr)
+
+-- Case 2: Intentional local foldmethod = "manual" on the target window is never overridden.
+local manual_buf = vim.api.nvim_create_buf(true, false)
+vim.lsp.get_clients = function() return { { id = 1, name = "yamlls" } } end
+vim.api.nvim_set_current_buf(manual_buf)
+vim.wo[0][0].foldmethod = "manual"
+vim.wo[0][0].foldexpr = "0"
+vim.api.nvim_exec_autocmds("BufWinEnter", { buffer = manual_buf })
+assert(vim.wo[0][0].foldmethod == "manual", "manual foldmethod was overwritten")
+
+-- Case 3: Treesitter folds query + parser restores LazyVim.treesitter.foldexpr() when no LSP supports folding.
+vim.lsp.get_clients = function() return {} end
+local ts_buf = vim.api.nvim_create_buf(true, false)
+vim.bo[ts_buf].filetype = "yaml"
+local orig_get_lang = vim.treesitter.language.get_lang
+local orig_query_get = vim.treesitter.query.get
+local orig_get_parser = vim.treesitter.get_parser
+vim.treesitter.language.get_lang = function(ft) return ft == "yaml" and "yaml" or nil end
+vim.treesitter.query.get = function(lang, name) return (lang == "yaml" and name == "folds") and {} or nil end
+vim.treesitter.get_parser = function(buf, lang) return (buf == ts_buf and lang == "yaml") and {} or nil end
+vim.wo[0][0].foldmethod = "indent"
+vim.wo[0][0].foldexpr = "0"
+vim.api.nvim_set_current_buf(ts_buf)
+assert(vim.wo[0][0].foldmethod == "expr", "Treesitter buffer stayed on " .. vim.wo[0][0].foldmethod)
+assert(vim.wo[0][0].foldexpr == "v:lua.LazyVim.treesitter.foldexpr()", "unexpected TS foldexpr: " .. vim.wo[0][0].foldexpr)
+assert(vim.go.foldmethod == "indent", "global foldmethod leaked after TS: " .. vim.go.foldmethod)
+assert(vim.go.foldexpr == "0", "global foldexpr leaked after TS: " .. vim.go.foldexpr)
+
+-- Case 4: Non-current window opened via nvim_open_win is updated without touching current window.
+local cur_win = vim.api.nvim_get_current_win()
+vim.wo[cur_win][0].foldmethod = "manual"
+vim.wo[cur_win][0].foldexpr = "0"
+local other_buf = vim.api.nvim_create_buf(true, false)
+vim.lsp.get_clients = function(filter)
+  if filter and filter.bufnr == other_buf and filter.method == "textDocument/foldingRange" then
+    return { { id = 2, name = "yamlls" } }
+  end
+  return {}
+end
+local other_win = vim.api.nvim_open_win(other_buf, false, { split = "right" })
+assert(vim.wo[other_win][0].foldmethod == "expr", "non-current window stayed on " .. vim.wo[other_win][0].foldmethod)
+assert(vim.wo[other_win][0].foldexpr == "v:lua.vim.lsp.foldexpr()", "unexpected non-current foldexpr: " .. vim.wo[other_win][0].foldexpr)
+assert(vim.wo[cur_win][0].foldmethod == "manual", "current window foldmethod was overwritten by non-current BufWinEnter")
+vim.api.nvim_win_close(other_win, true)
+
+-- Case 5: Non-empty buftype (e.g. nofile) is never touched.
+local nofile_buf = vim.api.nvim_create_buf(true, false)
+vim.bo[nofile_buf].buftype = "nofile"
+vim.wo[0][0].foldmethod = "indent"
+vim.wo[0][0].foldexpr = "0"
+vim.lsp.get_clients = function() return { { id = 1, name = "yamlls" } } end
+vim.api.nvim_set_current_buf(nofile_buf)
+assert(vim.wo[0][0].foldmethod == "indent", "nofile buffer foldmethod was overwritten")
+
+vim.lsp.get_clients = orig_get_clients
+vim.treesitter.language.get_lang = orig_get_lang
+vim.treesitter.query.get = orig_query_get
+vim.treesitter.get_parser = orig_get_parser
+""",
+        SNACKS_CONFIG=str(ROOT / "dot_config/nvim/lua/plugins/snacks.lua"),
+        AUTOCMD_CONFIG=str(ROOT / "dot_config/nvim/lua/config/autocmds.lua"),
         WORK_DIR=str(tmp_path),
     )

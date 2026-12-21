@@ -1,8 +1,11 @@
 """Exercise clipboard round trips without touching the desktop clipboard."""
 
 import io
+import os
+import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from types import ModuleType
 
@@ -70,12 +73,46 @@ def test_native_round_trip_preserves_literal_utf8(
     monkeypatch.setenv("DISPLAY", display)
     monkeypatch.setenv("WAYLAND_DISPLAY", wayland)
     payload = "Médéric 🦊\n`literal` $(touch should-not-exist)\n\n".encode()
-    result = clipboard.copy_text(payload)
+    if wayland:
+        # Use a short directory so the Unix socket path stays below the 108-byte sun_path limit.
+        with tempfile.TemporaryDirectory(prefix="wl-") as runtime_dir, socket.socket(socket.AF_UNIX) as sock:
+            sock.bind(os.path.join(runtime_dir, wayland))
+            monkeypatch.setenv("XDG_RUNTIME_DIR", runtime_dir)
+            result = clipboard.copy_text(payload)
+    else:
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+        result = clipboard.copy_text(payload)
     assert store.read_bytes() == payload[:-1]
     assert "verified" in result
     assert expected in result
     assert "Médéric" not in result
     assert not (tmp_path / "should-not-exist").exists()
+
+
+def test_dangling_wayland_socket_falls_back_to_xclip_or_osc52(
+    clipboard: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = backend(tmp_path, monkeypatch, ("xclip", "wl-copy", "wl-paste"))
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-proxy-0")
+
+    # Non-socket file at WAYLAND_DISPLAY must not be treated as a live Wayland server.
+    (tmp_path / "wayland-proxy-0").write_bytes(b"")
+    monkeypatch.setattr(clipboard, "is_android_vm", lambda: False)
+    result = clipboard.copy_text(b"desktop")
+    assert "xclip" in result
+    assert store.read_bytes() == b"desktop"
+
+    # Missing socket on Android AVF skips both Wayland and unsynced Xwayland, falling back to OSC 52.
+    (tmp_path / "wayland-proxy-0").unlink()
+    buf = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", type("FakeTTY", (), {"isatty": lambda _self: True, "buffer": buf})())
+    monkeypatch.setattr(clipboard, "is_android_vm", lambda: True)
+    avf_result = clipboard.copy_text(b"avf")
+    assert "OSC 52" in avf_result
+    assert buf.getvalue() == b"\x1b]52;c;YXZm\x07"
 
 
 @pytest.mark.parametrize("payload", [b"", b"\xff", b"a\0b"])

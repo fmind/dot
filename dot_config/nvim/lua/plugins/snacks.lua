@@ -6,6 +6,12 @@ return {
       scroll = { enabled = false },
       -- Force Kitty graphics inside Zellij (0.45+ supports it).
       image = { enabled = true, force = vim.env.ZELLIJ ~= nil },
+      -- Show open-fold chevrons in the gutter so foldable blocks are visible before closing.
+      statuscolumn = {
+        folds = {
+          open = true,
+        },
+      },
       picker = {
         sources = {
           grep = { hidden = true },

@@ -5,6 +5,7 @@ import argparse
 import base64
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,24 @@ def is_android_vm() -> bool:
     return "android" in os.uname().release.lower()
 
 
+def has_wayland_socket() -> bool:
+    """Return True only when WAYLAND_DISPLAY resolves to an existing Unix socket."""
+    display = os.environ.get("WAYLAND_DISPLAY", "")
+    if not display:
+        return False
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    if os.path.isabs(display):
+        path = display
+    elif runtime:
+        path = os.path.join(runtime, display)
+    else:
+        return False
+    try:
+        return stat.S_ISSOCK(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
 def commands() -> tuple[list[str], list[str]]:
     """Choose the native backend without probing or reading clipboard contents."""
     if sys.platform == "darwin":
@@ -35,7 +54,7 @@ def commands() -> tuple[list[str], list[str]]:
         copy, paste = shutil.which("wl-copy"), shutil.which("wl-paste")
         x11 = ([xclip, "-selection", "clipboard"], [xclip, "-selection", "clipboard", "-o"]) if xclip else None
         wayland = ([copy, "--type", "text/plain;charset=utf-8"], [paste, "--no-newline"]) if copy and paste else None
-        if os.environ.get("WAYLAND_DISPLAY") and wayland:
+        if has_wayland_socket() and wayland:
             return wayland
         if os.environ.get("DISPLAY") and x11 and not is_android_vm():
             return x11

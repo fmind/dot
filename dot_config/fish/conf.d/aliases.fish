@@ -40,7 +40,7 @@ if status is-interactive
     abbr -a gor "go run"
     abbr -a gos "go test ./..."
     abbr -a got "go tool"
-    abbr -a gov "mise run check:vuln"
+    abbr -a gov "mise run vuln"
     abbr -a goz gotestsum
     # h:dot
     abbr -a h dot

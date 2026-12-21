@@ -63,6 +63,43 @@ vim.api.nvim_create_autocmd({ "BufEnter", "CursorHold" }, {
   end,
 })
 
+-- Restore expression folding when a buffer preloaded in the background (e.g. via bufload)
+-- lands in a window still stuck on LazyVim's global foldmethod = "indent".
+vim.api.nvim_create_autocmd("BufWinEnter", {
+  group = vim.api.nvim_create_augroup("dot_restore_foldexpr", { clear = true }),
+  callback = function(event)
+    local buf = event.buf
+    if vim.bo[buf].buftype ~= "" then
+      return
+    end
+    local foldmethod, foldexpr
+    local clients = vim.lsp.get_clients({ bufnr = buf, method = "textDocument/foldingRange" })
+    if #clients > 0 then
+      foldmethod = "expr"
+      foldexpr = "v:lua.vim.lsp.foldexpr()"
+    else
+      local ft = vim.bo[buf].filetype
+      local lang = ft ~= "" and vim.treesitter.language.get_lang(ft) or nil
+      if lang and lang ~= "" and vim.treesitter.query.get(lang, "folds") then
+        local ok, parser = pcall(vim.treesitter.get_parser, buf, lang)
+        if ok and parser then
+          foldmethod = "expr"
+          foldexpr = "v:lua.LazyVim.treesitter.foldexpr()"
+        end
+      end
+    end
+    if not foldmethod then
+      return
+    end
+    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+      if vim.wo[win][0].foldmethod == "indent" then
+        vim.wo[win][0].foldmethod = foldmethod
+        vim.wo[win][0].foldexpr = foldexpr
+      end
+    end
+  end,
+})
+
 -- Never persist swap, backup, undo, modeline, or shada state when editing secret files.
 local secret_templates = {
   [".env.example"] = true,
