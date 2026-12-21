@@ -3,6 +3,7 @@
 # Repository-only sources and tooling.
 **/__pycache__
 **/*.py[co]
+.gitattributes
 AGENTS.md
 LICENSE
 README.md

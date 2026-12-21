@@ -4,12 +4,24 @@
 minVersion = "2.0.0"
 
 prefilter = '''
-(attributes["git.sha"] ?? "") == "" && matchesAny(attributes["path"] ?? "", [
-  `^(?:\./)?\.git/`,
-  `^(?:\./)?(?:dot/|tests/)?\.(?:hypothesis|pytest_cache|ruff_cache|ty_cache|venv)/`,
-  `^(?:\./)?(?:dot/)?dist/`,
-  `(?:^|/)__pycache__/`,
-])
+!("git.sha" in attributes) && (
+  startsWithAny(trimPrefix(attributes["path"], "./"), [
+    ".git/",
+    ".hypothesis/",
+    ".pytest_cache/",
+    ".ruff_cache/",
+    ".ty_cache/",
+    ".venv/",
+    "dist/",
+    "dot/dist/",
+    "tests/.hypothesis/",
+    "tests/.pytest_cache/",
+    "tests/.ruff_cache/",
+    "tests/.ty_cache/",
+    "tests/.venv/",
+  ])
+  || attributes["path"] matches `(?:^|/)__pycache__/`
+)
 '''
 
 filter = '''

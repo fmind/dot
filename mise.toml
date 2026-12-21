@@ -24,6 +24,7 @@ dir = "{{config_root}}"
 shell = "sh -c"
 
 [vars]
+govulncheck_version = "v1.11.0"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml skills/code-security/templates/codeql.yml"
 # Plain shell scripts that shfmt formats; chezmoi shell templates are rendered and linted only.
@@ -89,21 +90,14 @@ description = "Build static dot and with-secret Go binaries"
 wait_for = ["check:security"]
 run = '''
 set -eu
-VER="$(tr -d '[:space:]' < dot/VERSION)"
+VER="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo 'dev')"
+VER="${VER#v}"
 DIGEST="$(go -C dot run ./cmd/dot-tasks source-digest)"
 LDFLAGS="-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:${VER}:${DIGEST};"
 mkdir -p dot/dist
 CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o dist/dot ./cmd/dot
 CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o dist/with-secret ./cmd/with-secret
 '''
-sources = [
-  "dot/VERSION",
-  "dot/go.mod",
-  "dot/go.sum",
-  "dot/cmd/**/*.go",
-  "dot/internal/**/*.go",
-]
-outputs = ["dot/dist/dot", "dot/dist/with-secret"]
 
 [tasks.check]
 alias = "c"
@@ -160,22 +154,16 @@ run = [
   "lefthook validate",
 ]
 
-[tasks."check:network"]
-description = "Audit locked dependencies and checkout IaC/locks (weekly in security.yml)"
+[tasks.secure]
+description = "Audit locked dependencies, IaC, workflows, and documentation URLs online (weekly in security.yml)"
 output = "summary"
 env.TRIVY_NO_PROGRESS = "true"
 run = [
   # Pass the repository's Trivy template config explicitly so checkouts share one source.
   "trivy --quiet --config skills/code-security/references/trivy/templates/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
   "uv audit --project tests --locked",
-  "go -C dot run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...",
+  "go -C dot run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./...",
   "go -C dot run ./cmd/dot-tasks repo-checks mise-audit",
-]
-
-[tasks."check:online"]
-description = "Audit GitHub Actions workflows, templates, and documentation URLs online (weekly in security.yml)"
-output = "summary"
-run = [
   "arbitre --online=strict --strict-exit",
   "arbitre --online=strict --strict-exit {{vars.workflow_templates}}",
   "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}",
@@ -196,6 +184,7 @@ description = "Scan working-tree files for leaked secrets and privacy regression
 run = [
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks config check --config skills/code-security/templates/betterleaks.toml",
+  "betterleaks config check --config skills/go/references/foundation/templates/betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
   "go -C dot run ./cmd/dot privacy -q ..",
 ]
@@ -258,7 +247,7 @@ run = "cd dot && go test -race -count=1 -coverprofile=coverage.out ./... && go t
 description = "Run the Go CLI, with-secret, and dot-tasks test suite with the race detector"
 wait_for = ["check:security"]
 env.TZ = "UTC"
-run = "cd dot && gotestsum --format pkgname -- -race -count=1 -shuffle=on ./..."
+run = "cd dot && gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on ./..."
 
 [tasks."test:python"]
 description = "Run the Python repository, skill, and starter contract tests"
@@ -266,6 +255,10 @@ description = "Run the Python repository, skill, and starter contract tests"
 wait_for = ["check:security"]
 env.TZ = "UTC"
 run = "uv run --locked --project tests pytest -c tests/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal tests"
+
+[tasks.vuln]
+description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
+run = "go -C dot run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./..."
 
 [tasks."test:starters"]
 description = "Materialize and execute Python, Go, MCP, ML, script, docs, and OpenTofu starter contracts"

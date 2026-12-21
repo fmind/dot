@@ -43,9 +43,12 @@ jobs:
         run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project tests
       - name: Run canonical gate
         run: mise run all
-      - name: Audit dependencies and IaC on PRs
+      - name: Audit Go vulnerabilities
         if: ${{ github.event_name == 'pull_request' }}
-        run: mise run check:network
+        run: mise run vuln
+      - name: Audit Python dependencies
+        if: ${{ github.event_name == 'pull_request' }}
+        run: uv audit --project tests --locked
       - name: Verify clean tree
         run: git status --short && [ -z "$(git status --porcelain)" ]
   starters:
