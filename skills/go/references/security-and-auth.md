@@ -28,7 +28,7 @@ Shared auth, webhook, cookie, header, SSRF, and upload rules live in [engineerin
 
 ### Continuous scanning
 
-- **Static and dependency gates**: Keep `gosec` enabled in `.golangci.yml` (excluding `_test.go` only), scan dependencies with `govulncheck` (`mise run check:vuln`, `-format sarif` for CI), and scan secrets with `betterleaks` ([code-security](../../code-security/SKILL.md)).
+- **Static and dependency gates**: Keep `gosec` enabled in `.golangci.yml` (excluding `_test.go` only), scan dependencies with `govulncheck` (`mise run vuln`, `-format sarif` for CI), and scan secrets with `betterleaks` ([code-security](../../code-security/SKILL.md)).
 
 ## Documentation
 

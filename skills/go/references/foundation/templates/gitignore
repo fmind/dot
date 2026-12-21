@@ -1,9 +1,9 @@
-bin/
-dist/
-tmp/
-coverage.out
+*.prof
+*.test
 .env
 .env.*
 !.env.example
-*.test
-*.prof
+bin/
+coverage.out
+dist/
+tmp/

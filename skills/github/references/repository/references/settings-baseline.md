@@ -4,7 +4,7 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes. Pre
 
 ## Workflow
 
-1. **Select flags**: pass `--disable wiki --disable projects --disable discussions` on new repos (on existing repos, pass only requested removals, and pass `--disable issues` only if tracked externally). Add `--skip-sha-pinning` while workflows/actions have unpinned `uses:` ([arbitre](../../arbitre.md)), or `--skip-code-scanning` when using CodeQL Advanced Setup workflows.
+1. **Select flags**: pass `--disable wiki --disable projects --disable discussions` on new repos (on existing repos, pass only requested removals, and pass `--disable issues` only if tracked externally). Add `--skip-sha-pinning` while workflows/actions have unpinned `uses:` ([arbitre](../../arbitre.md)), or `--skip-code-scanning` when using CodeQL Advanced Setup workflows (including Go 1.27+ repos using `build-mode: manual` with `setup-mise` until GitHub runners ship Go 1.27).
 1. **Preview (`GET`-only) or apply (`--apply`)**: aborts on failed reads or duplicate rulesets. Verify `state`, `changed`, `notes`, and `drift` JSON:
 
    ```bash

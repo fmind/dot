@@ -1,15 +1,19 @@
+// Command <slug> serves <description>.
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,7 +24,17 @@ import (
 
 var version = "0.1.0"
 
-func newLogger(env string, w *os.File) *slog.Logger {
+func effectiveVersion() string {
+	if version != "" && version != "0.1.0" {
+		return strings.TrimPrefix(version, "v")
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return strings.TrimPrefix(version, "v")
+}
+
+func newLogger(env string, w io.Writer) *slog.Logger {
 	if env == "production" {
 		return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
 			Level: slog.LevelInfo,
@@ -40,10 +54,10 @@ func newLogger(env string, w *os.File) *slog.Logger {
 	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
 
-func runServer(ctx context.Context, addr string, logger *slog.Logger) error {
+func runServer(ctx context.Context, addr string, logger *slog.Logger, ver string) error {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           <package>.NewHandler(logger, version),
+		Handler:           <package>.NewHandler(logger, ver),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -52,7 +66,7 @@ func runServer(ctx context.Context, addr string, logger *slog.Logger) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.InfoContext(ctx, "listening", "addr", addr, "version", version)
+		logger.InfoContext(ctx, "listening", "addr", addr, "version", ver)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -73,10 +87,11 @@ func runServer(ctx context.Context, addr string, logger *slog.Logger) error {
 }
 
 func run(args []string) int {
+	ver := effectiveVersion()
 	cmd := &cli.Command{
 		Name:                  "<slug>",
 		Usage:                 "<description>",
-		Version:               version,
+		Version:               ver,
 		EnableShellCompletion: true,
 		ExitErrHandler:        func(_ context.Context, _ *cli.Command, _ error) {},
 		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
@@ -106,7 +121,7 @@ func run(args []string) int {
 			}
 			logger := newLogger(c.String("environment"), os.Stderr)
 			slog.SetDefault(logger)
-			return runServer(ctx, net.JoinHostPort(c.String("host"), strconv.Itoa(port)), logger)
+			return runServer(ctx, net.JoinHostPort(c.String("host"), strconv.Itoa(port)), logger, ver)
 		},
 	}
 
@@ -114,8 +129,8 @@ func run(args []string) int {
 	defer stop()
 
 	if err := cmd.Run(ctx, args); err != nil {
-		if errors.Is(err, context.Canceled) {
-			return 130
+		if errors.Is(err, syscall.EPIPE) {
+			return 0
 		}
 		_, _ = fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
@@ -127,5 +142,7 @@ func run(args []string) int {
 }
 
 func main() {
+	// Convert broken stdout pipes to EPIPE errors so run exits 0 quietly.
+	signal.Ignore(syscall.SIGPIPE)
 	os.Exit(run(os.Args))
 }

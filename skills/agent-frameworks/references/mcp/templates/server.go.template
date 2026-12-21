@@ -1,3 +1,4 @@
+// Command <slug> runs the <slug> MCP server over stdio.
 package main
 
 import (
@@ -6,24 +7,65 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
+	"strings"
 	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/urfave/cli/v3"
 )
 
-var version = "0.1.0"
+var (
+	version    = "0.1.0"
+	errSIGINT  = errors.New("interrupted by SIGINT")
+	errSIGTERM = errors.New("terminated by SIGTERM")
+)
 
+func signalContext() (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case sig := <-sigCh:
+			if sig == syscall.SIGTERM {
+				cancel(errSIGTERM)
+			} else {
+				cancel(errSIGINT)
+			}
+		case <-done:
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(sigCh)
+		close(done)
+		cancel(nil)
+	}
+}
+
+func effectiveVersion() string {
+	if version != "" && version != "0.1.0" {
+		return strings.TrimPrefix(version, "v")
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return strings.TrimPrefix(version, "v")
+}
+
+// GreetArgs defines input parameters for the greet tool.
 type GreetArgs struct {
 	Name string `json:"name" jsonschema:"Name to greet"`
 }
 
+// GreetResult defines the greet tool output.
 type GreetResult struct {
 	Message string `json:"message" jsonschema:"Greeting message"`
 }
 
 func newServer() *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "<slug>", Version: version}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: "<slug>", Version: effectiveVersion()}, nil)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "<package>_greet",
 		Description: "Return a greeting for a name.",
@@ -43,10 +85,11 @@ func newServer() *mcp.Server {
 }
 
 func run(args []string) int {
+	ver := effectiveVersion()
 	cmd := &cli.Command{
 		Name:           "<slug>",
 		Usage:          "MCP server over stdio",
-		Version:        version,
+		Version:        ver,
 		ExitErrHandler: func(_ context.Context, _ *cli.Command, _ error) {},
 		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
 			return cli.Exit(err, 2)
@@ -55,12 +98,21 @@ func run(args []string) int {
 			return newServer().Run(ctx, &mcp.StdioTransport{})
 		},
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signalContext()
 	defer stop()
 
 	if err := cmd.Run(ctx, args); err != nil {
+		if errors.Is(err, syscall.EPIPE) {
+			return 0
+		}
 		if errors.Is(err, context.Canceled) {
-			return 130
+			cause := context.Cause(ctx)
+			if errors.Is(cause, errSIGTERM) {
+				return 143
+			}
+			if errors.Is(cause, errSIGINT) {
+				return 130
+			}
 		}
 		_, _ = fmt.Fprintf(os.Stderr, "mcp error: %v\n", err)
 		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
@@ -72,5 +124,7 @@ func run(args []string) int {
 }
 
 func main() {
+	// Convert broken stdout pipes to EPIPE errors so run exits 0 quietly.
+	signal.Ignore(syscall.SIGPIPE)
 	os.Exit(run(os.Args))
 }

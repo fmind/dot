@@ -17,25 +17,44 @@ formatters:
       extra:
         group-params: true
         clothe-returns: true
+        balance-calls: true
     goimports:
       local-prefixes:
         - <import_path>
 linters:
   default: standard
   enable:
+    - asasalint
     - bidichk
     - bodyclose
+    - canonicalheader
     - containedctx
+    - contextcheck
+    - copyloopvar
+    - dupword
     - durationcheck
+    - errchkjson
+    - errname
     - errorlint
+    - exhaustive
     - exptostd
     - fatcontext
     - gocheckcompilerdirectives
+    - gochecknoinits
+    - gocognit
+    - gocritic
+    - godoclint
+    - gomoddirectives
+    - goprintffuncname
     - gosec
+    - intrange
+    - iotamixing
+    - loggercheck
     - makezero
     - mirror
     - misspell
     - modernize
+    - musttag
     - nilerr
     - nilnesserr
     - noctx
@@ -43,51 +62,95 @@ linters:
     - nosprintfhostport
     - perfsprint
     - prealloc
+    - predeclared
     - reassign
     - recvcheck
     - revive
     - rowserrcheck
     - sloglint
+    - spancheck
     - sqlclosecheck
+    - testableexamples
     - thelper
     - tparallel
     - unconvert
     - unparam
+    - unqueryvet
+    - usestdlibvars
     - usetesting
     - wastedassign
     - whitespace
   exclusions:
     generated: strict
+    warn-unused: true
     rules:
       - path: _test\.go
         linters:
+          - gocognit
           - gosec
+      - path: (^|/)internal/
+        text: "^(exported|package-comments):"
+        linters:
+          - revive
   settings:
-    govet:
-      enable-all: true
-      disable:
-        - fieldalignment
-        - shadow
     errcheck:
       check-type-assertions: true
       check-blank: false
     errorlint:
       errorf: true
+    exhaustive:
+      default-signifies-exhaustive: true
+      ignore-types:
+        - ^reflect\.Kind$
+    gocognit:
+      min-complexity: 30
+    gocritic:
+      disabled-checks:
+        - ifElseChain
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+        - shadow
+    misspell:
+      locale: US
+      mode: restricted
     nolintlint:
+      allow-unused: false
       require-explanation: true
       require-specific: true
     revive:
       enable-default-rules: true
-      rules:
-        - name: exported
-          disabled: true
-        - name: package-comments
-          disabled: true
     sloglint:
       context: scope
-    misspell:
-      locale: US
-      mode: restricted
+    # Optional zero-dependency library guard: add `depguard` to `linters.enable`.
+    # depguard:
+    #   rules:
+    #     runtime:
+    #       files:
+    #         - "!$test"
+    #       allow:
+    #         - $gostd
+    #         - <import_path>
+    # Optional library guard: add `forbidigo` to `linters.enable` and exclude `cmd/` and `_test\.go`.
+    # forbidigo:
+    #   analyze-types: true
+    #   forbid:
+    #     - pattern: ^fmt\.Print(f|ln)?$
+    #       pkg: ^fmt$
+    #       msg: "Non-entrypoint code must not write to stdout; accept io.Writer."
+    #     - pattern: ^os\.(Stdout|Stderr)$
+    #       pkg: ^os$
+    #       msg: "Non-entrypoint code must not write directly to os.Stdout or os.Stderr; accept io.Writer."
+    #     - pattern: ^os\.Exit$
+    #       pkg: ^os$
+    #       msg: "Non-entrypoint code must not call os.Exit; return an error."
+    #     - pattern: ^log\.(Print|Fatal|Panic)(f|ln)?$
+    #       pkg: ^log$
+    #       msg: "Non-entrypoint code must not use the global log package; accept *slog.Logger or io.Writer."
+    #     - pattern: ^slog\.Default$
+    #       pkg: ^log/slog$
+    #       msg: "Non-entrypoint code must not rely on slog.Default; accept *slog.Logger."
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

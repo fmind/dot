@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+# Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+name: CD
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  GOTOOLCHAIN: local
+  MISE_LOCKED: "1"
+jobs:
+  ci:
+    name: Run CI gate
+    permissions:
+      contents: read
+    uses: $/.github/workflows/ci.yml
+  release:
+    name: Create GitHub release
+    needs: ci
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # Create GitHub release on the tagged commit
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Go
+        # Swap for jdx/mise-action on client repos.
+        uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+        with:
+          version: "2026.12.12"
+          tools: go
+          cache: false
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --verify-tag --title "$TAG" --notes-from-tag
+      - name: Warm Go module proxy
+        env:
+          GOPROXY: https://proxy.golang.org
+          TAG: ${{ github.ref_name }}
+        run: |
+          module="$(go list -m)"
+          go list -m "${module}@${TAG}"

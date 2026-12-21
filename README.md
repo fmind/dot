@@ -145,7 +145,7 @@ Common slash commands (`agy -c` resumes a session, and `/compact` shrinks active
 
 - **Deliverables:** [`/calibrate`](skills/calibrate/SKILL.md) (voice, layout, and tone calibration), [`/draft`](skills/draft/SKILL.md) (near-final DRAFT-stamped drafts for big docs and decks), [`/write`](skills/write/SKILL.md) (Google Docs, Sheets, Slides and UI mockups, Gmail drafts, Typst decks, and offline HTML), [`/humanize`](skills/humanize/SKILL.md) (simplicity rules, golden examples, and rewrites), and [`/clipboard`](skills/clipboard/SKILL.md) (copy last output)
 - **Review & trimming:** [`/full-review`](skills/full-review/SKILL.md) (repo/PR audit, smoke tests, HTTP probing) and [`/subagent`](skills/subagent/SKILL.md) (adversarial reviewers)
-- **Workflows & knowledge:** [`/spec`](skills/spec/SKILL.md) (informal specs to colleague drafts, `pytest-claims`, and verification diffs), [`/skillify`](skills/skillify/SKILL.md) (lesson capture, skill authoring, and token trimming), and [`/bf`](skills/bf/SKILL.md) (Brain Framework notes, loops, and public `fmind.dev` queries)
+- **Workflows & knowledge:** [`/spec`](skills/spec/SKILL.md) (informal specs to colleague drafts, `pytest-claims`/`go-claims`, and verification diffs), [`/skillify`](skills/skillify/SKILL.md) (lesson capture, skill authoring, and token trimming), and [`/bf`](skills/bf/SKILL.md) (Brain Framework notes, loops, and public `fmind.dev` queries)
 
 ## Credentials
 

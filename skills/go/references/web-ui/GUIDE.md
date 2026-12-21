@@ -21,6 +21,7 @@ Build interactive server-rendered HTML applications as one static Go binary usin
 ### Layout and safety
 
 - **Templates**: Copy [layout.templ.template](templates/layout.templ.template), [home.templ.template](templates/home.templ.template), [styles.css](templates/styles.css), [server.go.template](templates/server.go.template), [server_test.go.template](templates/server_test.go.template), and [air.toml](templates/air.toml).
+- **Ignore and Git attributes**: Add `*_templ.go` and `static/vendor/` to `.ignore`, and `*.templ text eol=lf` plus image binary entries (`*.png`, `*.jpg`, `*.webp` `binary`) to `.gitattributes`.
 - **Asset separation**: Keep authored CSS in `assets/` and only compiled or vendored output in `static/`, because `//go:embed static` ships the whole directory in the binary.
 - **CSRF and CSP**: Wrap state-changing routes with `net/http.CrossOriginProtection`, set `<meta name="htmx-config" content='{"includeIndicatorStyles": false}'/>`, and send strict HTML CSP headers (`default-src 'self'`, `style-src 'self'`, `script-src 'self'`).
 

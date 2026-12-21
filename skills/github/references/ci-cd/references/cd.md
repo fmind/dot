@@ -33,7 +33,8 @@ Reference for focused `v*`-tag release templates ([cd-pypi.yml](../templates/cd-
   - Build and upload `site` in an isolated `build` job (`needs: ci`, `cache: false`) and set job-level `concurrency: { group: github-pages, cancel-in-progress: false }` on `publish-pages`.
   - **Gate `actions/deploy-pages` on `$GITHUB_REF_NAME`**: Ensure it matches the highest SemVer `vX.Y.Z` tag so older tag reruns cannot downgrade live docs.
 
-## GoReleaser Pipeline
+## Go Library & GoReleaser Pipelines
 
+- For pure Go libraries without binary artifacts, copy [cd-go-lib.yml](../templates/cd-go-lib.yml) to `.github/workflows/cd.yml` so `ci.yml` gates every `v[0-9]*.[0-9]*.[0-9]*` tag before `gh release create "$TAG" --verify-tag --title "$TAG" --notes-from-tag` publishes release notes directly from the signed annotated tag message and `go list -m` warms `https://proxy.golang.org` for immediate `pkg.go.dev` indexing.
 - Copy [cd-goreleaser.yml](../templates/cd-goreleaser.yml) to `.github/workflows/cd.yml` so `ci.yml` gates every `v*` tag before `goreleaser release --clean` publishes archives and `checksums.txt`, followed by `actions/attest` (`subject-checksums: dist/checksums.txt`, `fetch-depth: 0`, `cache: false`, `GOTOOLCHAIN: local`, `permissions: { contents: write, id-token: write, attestations: write, artifact-metadata: write }`).
 - See [go/release](../../../../go/references/release/GUIDE.md) for `.goreleaser.yaml` v2 (`-trimpath`, `mod_timestamp`, `binary`), `cosign` blob signing, and `ko` images.

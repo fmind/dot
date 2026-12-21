@@ -22,7 +22,7 @@
 - **Format**: `mise run format`
 - **Test**: `mise run test`
 - **Focused test**: `TZ=UTC go test -race -count=1 -run TestName ./...`
-- **Vulnerability scan (online)**: `mise run check:vuln`
+- **Vulnerability scan (online)**: `mise run vuln`
 - **Full gate**: `mise run all` (list all via `mise tasks`)
 - **Release (optional)**: Follow `.agents/skills/release/SKILL.md` when defined.
 

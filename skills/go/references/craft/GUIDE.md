@@ -21,9 +21,9 @@ Apply [engineering/craft](../../../engineering/references/craft.md) for shared r
 ### Errors, naming, and docs
 
 - **Explicit error wrapping**: Return errors with `fmt.Errorf("doing x: %w", err)` or `errors.New(...)` (no panic control flow), and inspect via `errors.Is` and `errors.AsType[T](err)`.
-- **Two-boundary logging**: Return safe redacted errors externally (RFC 9457 `application/problem+json` on HTTP or crisp stderr hints on CLIs), and log structured `log/slog` records internally with zero secrets or PII (on public libraries, consider `forbidigo` to block `fmt.Print`, `os.Stdout`, and `slog.Default` writes).
+- **Two-boundary logging**: Return safe redacted errors externally (RFC 9457 `application/problem+json` on HTTP or crisp stderr hints on CLIs), and log structured `log/slog` records internally with zero secrets or PII (on public libraries, consider `forbidigo` to block `fmt.Print`, `os.Stdout`, `os.Stderr`, `os.Exit`, `log.*`, and `slog.Default`).
 - **Token-efficient Go**: Keep packages flat, write crisp one-line Godocs omitting obvious parameter and return repetition, prefer compact table tests, and return `errors.New` or `fmt.Errorf("%w")` directly without ceremonial wrappers.
-- **Go library maintenance**: Keep `init()` side-effect-free, block `fmt.Print`, `os.Stdout`, and `slog.Default` via `forbidigo`, mark retirements with `// Deprecated: Use X instead.`, check breaks via `golang.org/x/exp/cmd/apidiff`, use `/v2` module suffixes for breaking majors, and keep dev tools out of runtime `go.mod`.
+- **Go library maintenance**: Keep `init()` side-effect-free, uncomment the `forbidigo` block in `.golangci.yml` (excluding `cmd/` and `_test.go`) to block `fmt.Print`, `os.Stdout`, `os.Stderr`, `os.Exit`, `log.*`, and `slog.Default`, document packages with `doc.go` and `[Type.Method]` doc links (preview with `go doc -http`), mark retirements with `// Deprecated: Use X instead.`, check breaks via `golang.org/x/exp/cmd/apidiff`, use `/v2` module suffixes for breaking majors, and keep dev tools out of runtime `go.mod`.
 
 ## Library Adoption Floor
 

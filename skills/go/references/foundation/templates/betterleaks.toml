@@ -1,0 +1,16 @@
+# Docs: https://github.com/betterleaks/betterleaks/blob/main/docs/config.md
+# Guarded prefilter skips working-tree caches during `betterleaks fs` while never skipping Git history.
+
+minVersion = "2.0.0"
+
+prefilter = '''
+!("git.sha" in attributes) && startsWithAny(trimPrefix(attributes["path"], "./"), [
+  ".git/",
+  "bin/",
+  "dist/",
+  "tmp/",
+])
+'''
+
+[extend]
+useDefault = true

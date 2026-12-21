@@ -1,3 +1,4 @@
+// Command <slug> provides <description>.
 package main
 
 import (
@@ -9,6 +10,8 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
+	"strings"
 	"syscall"
 
 	"github.com/urfave/cli/v3"
@@ -16,24 +19,68 @@ import (
 	"<import_path>"
 )
 
-var version = "0.1.0"
+var (
+	version    = "0.1.0"
+	errSIGINT  = errors.New("interrupted by SIGINT")
+	errSIGTERM = errors.New("terminated by SIGTERM")
+)
 
-func newCommand(stdout, stderr io.Writer) *cli.Command {
+func signalContext() (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case sig := <-sigCh:
+			if sig == syscall.SIGTERM {
+				cancel(errSIGTERM)
+			} else {
+				cancel(errSIGINT)
+			}
+		case <-done:
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(sigCh)
+		close(done)
+		cancel(nil)
+	}
+}
+
+func effectiveVersion() string {
+	if version != "" && version != "0.1.0" {
+		return strings.TrimPrefix(version, "v")
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return strings.TrimPrefix(version, "v")
+}
+
+func newCommand(stdout, stderr io.Writer, unknownCmd *string) *cli.Command {
+	onUsage := func(_ context.Context, _ *cli.Command, err error, _ bool) error {
+		return cli.Exit(err, 2)
+	}
 	return &cli.Command{
 		Name:                  "<slug>",
 		Usage:                 "<description>",
-		Version:               version,
+		Version:               effectiveVersion(),
 		Writer:                stdout,
 		ErrWriter:             stderr,
 		EnableShellCompletion: true,
 		ExitErrHandler:        func(_ context.Context, _ *cli.Command, _ error) {},
-		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
-			return cli.Exit(err, 2)
+		OnUsageError:          onUsage,
+		CommandNotFound: func(_ context.Context, _ *cli.Command, cmd string) {
+			if unknownCmd != nil && *unknownCmd == "" {
+				*unknownCmd = cmd
+			}
 		},
 		Commands: []*cli.Command{
 			{
-				Name:  "greet",
-				Usage: "Print a greeting",
+				Name:         "greet",
+				Usage:        "Print a greeting",
+				OnUsageError: onUsage,
 				Flags: []cli.Flag{
 					&cli.StringFlag{
 						Name:    "name",
@@ -74,26 +121,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signalContext()
 	defer stop()
 
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sigCh)
-
-	if err := newCommand(stdout, stderr).Run(ctx, args); err != nil {
+	var unknownCmd string
+	err := newCommand(stdout, stderr, &unknownCmd).Run(ctx, args)
+	if err == nil && unknownCmd != "" {
+		err = cli.Exit(fmt.Errorf("unknown command: %s", unknownCmd), 2)
+	}
+	if err != nil {
 		if errors.Is(err, syscall.EPIPE) {
 			return 0
 		}
 		if errors.Is(err, context.Canceled) {
-			select {
-			case sig := <-sigCh:
-				if sig == syscall.SIGTERM {
-					return 143
-				}
-			default:
+			cause := context.Cause(ctx)
+			if errors.Is(cause, errSIGTERM) {
+				return 143
 			}
-			return 130
+			if errors.Is(cause, errSIGINT) {
+				return 130
+			}
 		}
 		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
 			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)

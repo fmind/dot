@@ -5,7 +5,7 @@ description: "Scan the working tree and history for secrets, and handle confirme
 
 # Betterleaks
 
-Scan working trees and Git history for secrets. [code-review](code-review/GUIDE.md) orders the full audit. Wire `betterleaks fs .` (using [betterleaks.toml](../templates/betterleaks.toml) as `.betterleaks.toml`) inside `check`, piped `git diff --cached | betterleaks stdin --git-diff` in `pre-commit` via [lefthook](../../git-delivery/references/lefthook.md), and `betterleaks git` inline in weekly `security.yml` ([github/ci-cd](../../github/references/ci-cd/GUIDE.md)).
+Scan working trees and Git history for secrets. [code-review](code-review/GUIDE.md) orders the full audit. Wire `betterleaks fs .` (using [betterleaks.toml](../templates/betterleaks.toml) as `.betterleaks.toml`) inside `check`, `betterleaks fs -l warn --redact=100 --no-banner -- {staged_files}` in `pre-commit` via [lefthook](../../git-delivery/references/lefthook.md) (or piped `git diff --cached | betterleaks stdin --git-diff` when strict index-only diffing is needed without `stage_fixed`), and `betterleaks git` inline in weekly `security.yml` ([github/ci-cd](../../github/references/ci-cd/GUIDE.md)).
 
 ## Commands
 
@@ -16,9 +16,10 @@ Scan working trees and Git history for secrets. [code-review](code-review/GUIDE.
 ```bash
 betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner                    # check: working tree incl. untracked
 betterleaks git --redact=100 --no-banner                                               # security.yml: full history (in-process, no git shell-out)
+betterleaks fs -l warn --redact=100 --no-banner -- {staged_files}                       # pre-commit: staged files (with stage_fixed stash)
 set -o pipefail
 git diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ \
-  | betterleaks stdin --git-diff --redact=100 --no-banner                              # pre-commit: staged diff only
+  | betterleaks stdin --git-diff --redact=100 --no-banner                              # pre-commit fallback: strict index-only diff
 # JSONL report (write with umask 077 to untracked 0600 path outside repo; omit fs-only config):
 betterleaks git --redact=100 --no-banner --silent -o "$REPORT_PATH.jsonl"
 betterleaks stdin --redact=100 --no-banner < <file>                                    # outgoing text, fail closed
@@ -37,7 +38,7 @@ betterleaks stdin --redact=100 --no-banner < <file>                             
 
 ## Gotchas
 
-- **Never add blanket `.env` or generated-directory prefilters to a shared `.betterleaks.toml`**: Any prefilter passed to `betterleaks git` blinds commit and history scans if `.env`, `.venv/`, `dist/`, or `site/` files are force-added (`git add -f`). Keep working-tree skips (`betterleaks fs .`, root-anchored as `^(?:\./)?\.git/` because v2 `fs` scans `.git` by default and prefixes `./`) isolated in a `fs`-only config, anchor nested subprojects explicitly instead of using `(?:^|/)`, and never exclude `.env.example` or `.env.sample`.
+- **Never add blanket `.env` or generated-directory prefilters to a shared `.betterleaks.toml`**: Any prefilter passed to `betterleaks git` blinds commit and history scans if `.env`, `.venv/`, `dist/`, or `site/` files are force-added (`git add -f`). Keep working-tree skips (`betterleaks fs .`, guarded via `!("git.sha" in attributes) && startsWithAny(trimPrefix(attributes["path"], "./"), [".git/", ...])` because v2 `fs` scans `.git` by default and prefixes `./`) isolated from Git history, list nested subprojects explicitly instead of using `(?:^|/)`, and never exclude `.env.example` or `.env.sample`.
 - **Untrusted repos require `fs` only (never `--follow-symlinks`)**: `--follow-symlinks` can escape the target root. Clear `BETTERLEAKS_*` env vars, pass `--ignore-file /dev/null --no-allow-signatures` to use embedded defaults, and note Betterleaks' built-in default `prefilter` still skips `node_modules/`, `venv/lib`, and `.svg`.
 - **Audit suppressions and stopword filters**: Inspect `.betterleaks.toml`, ignore files, and `betterleaks:allow` / `gitleaks:allow` comments, noting test fixtures containing sequential alphabet strings (`abcdefghijklmnopqrstuvwxyz`) are dropped by Betterleaks' built-in global stopword filter.
 - **TOML table placement**: Place `prefilter = '''...'''` and `filter = '''...'''` **above** `[extend]` in TOML so they parse as top-level keys rather than unknown fields under `extend.*`.

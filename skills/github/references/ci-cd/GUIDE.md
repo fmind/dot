@@ -11,12 +11,12 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 
 ### 1. Add CI
 
-- Use SHA-pinned `fmind/.github/actions/setup-mise@<sha> # v2.1.1` on `fmind/*` repos (or `jdx/mise-action` on client repos) in [ci.yml](templates/ci.yml) for Python (`UV_NO_EDITABLE: "1"`, `UV_MALWARE_CHECK=1 uv sync --all-groups --locked`, `mise run all`, PR `uv.lock` `uv audit --locked`) or [ci-go.yml](templates/ci-go.yml) for Go (defaults to `setup-mise`, `go mod download`, `mise run all`, PR `go.sum` `mise run check:vuln`).
+- Use SHA-pinned `fmind/.github/actions/setup-mise@<sha> # v2.1.1` on `fmind/*` repos (or `jdx/mise-action` on client repos) in [ci.yml](templates/ci.yml) for Python (`UV_NO_EDITABLE: "1"`, `UV_MALWARE_CHECK=1 uv sync --all-groups --locked`, `mise run all`, PR `uv audit --locked`) or [ci-go.yml](templates/ci-go.yml) for Go (`go mod download`, `mise run all`, PR `mise run vuln`, defaulting to Ubuntu with a commented `matrix.include` opt-in for `macos-15` `mise run test`).
 - When `cd.yml` calls `ci.yml` via `workflow_call`, give `ci.yml` a literal `ci-...` concurrency prefix and `cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}` so it never collides with `cd-` on tags.
 
 ### 2. Add scheduled security scans
 
-- Copy [security.yml](templates/security.yml) (or [security-go.yml](templates/security-go.yml) for Go, defaulting to `setup-mise` and `mise run check:vuln`) for weekly full-history `betterleaks git`, dependency audit, and `arbitre --online=strict` inline (keeping `mise.toml` free of CI-only tasks); on `fmind/*` repos, swap `jdx/mise-action` for `fmind/.github/actions/setup-mise@<sha> # v2.1.1` (`cache: false`).
+- Copy [security.yml](templates/security.yml) (or [security-go.yml](templates/security-go.yml) for Go, defaulting to `setup-mise` and `mise run vuln`) for weekly full-history `betterleaks git`, dependency audit, and `arbitre --online=strict` inline (keeping `mise.toml` free of CI-only tasks); on `fmind/*` repos, swap `jdx/mise-action` for `fmind/.github/actions/setup-mise@<sha> # v2.1.1` (`cache: false`).
 - Add Trivy inline in `security.yml` ([trivy](../../../code-security/references/trivy/GUIDE.md)) for containers, IaC, or non-`uv` locks, replacing `uv audit` and the `uv` pin on non-Python repos (such as OpenTofu).
 - For optional PR commit-range secret scans, run `betterleaks git` on `pull_request` with `fetch-depth: 0` (pass `--config .betterleaks.toml` only for narrow commit-scoped rules without directory skips).
 
@@ -27,7 +27,7 @@ betterleaks git --redact=100 --no-banner --revision="${BASE_SHA}..${HEAD_SHA}"
 
 ### 3. Add optional CD
 
-- Follow [CD guide](references/cd.md) and copy the target template ([cd-pypi.yml](templates/cd-pypi.yml), [cd-goreleaser.yml](templates/cd-goreleaser.yml), [cd-container.yml](templates/cd-container.yml) plus [image-platforms.py](templates/image-platforms.py), or [cd-pages.yml](templates/cd-pages.yml)) to `.github/workflows/cd.yml`.
+- Follow [CD guide](references/cd.md) and copy the target template ([cd-pypi.yml](templates/cd-pypi.yml), [cd-go-lib.yml](templates/cd-go-lib.yml), [cd-goreleaser.yml](templates/cd-goreleaser.yml), [cd-container.yml](templates/cd-container.yml) plus [image-platforms.py](templates/image-platforms.py), or [cd-pages.yml](templates/cd-pages.yml)) to `.github/workflows/cd.yml`.
 
 ### 4. Wire linting and Dependabot
 

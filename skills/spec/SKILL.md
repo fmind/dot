@@ -1,6 +1,6 @@
 ---
 name: spec
-description: "Turn informal specs and feedback into colleague-ready drafts, executable pytest-claims, and verification diffs (/spec)."
+description: "Turn informal specs and feedback into colleague-ready drafts, executable claims (pytest-claims/go-claims), and verification diffs (/spec)."
 ---
 
 # Spec-to-Claims Loop
@@ -30,20 +30,20 @@ Keep code and acceptance tests as the living spec instead of maintaining separat
 
 ### 3. Translate approved rules into executable claims
 
-- Map each ID 1-to-1 to `@claim(id=..., status="todo", reason="...")` under `tests/claims/` ([acceptance specs](../python/references/testing/references/acceptance.md)) with its local "why" in the docstring, or the native acceptance suite outside Python (e.g., `package <pkg>_test` in [go/testing](../go/references/testing/references/acceptance.md)).
-- Batch related negative cases via `@pytest.mark.parametrize` or `subtests` on warm in-process boundaries; reserve cold subprocesses for CLI proofs.
-- For high-risk claims, add Hypothesis `@given`, differential oracles, or `RuleBasedStateMachine` with tiered profiles ([property tests](../python/references/testing/references/property-tests.md)) so inputs cannot be hardcoded.
-- Generate the draft baseline so pending `todo` claims live in Git from day one: `pytest tests/claims --claims --claims-draft`.
+- Map each ID 1-to-1 to `@claim(id=..., status="todo", reason="...")` in `tests/claims/` ([python](../python/references/testing/references/acceptance.md)) or `claims.Spec{Status: claims.Todo}` in `claim_<domain>_test.go` ([go](../go/references/testing/references/acceptance.md)).
+- Batch negative cases via `@pytest.mark.parametrize`/`subtests` (or Go `c.Case`); reserve cold subprocesses for CLI proofs.
+- For high-risk claims, add Hypothesis `@given`, differential oracles, or `RuleBasedStateMachine` ([property tests](../python/references/testing/references/property-tests.md)).
+- Generate the draft baseline from day one: `pytest tests/claims --claims --claims-draft` (Go: `go tool go-claims generate -draft ./...`).
 
 ### 4. Freeze red, implement green, refactor, and report
 
-- Write real public-boundary assertions, confirm assertion-level red (not an import or syntax error), and freeze `tests/claims/` before editing production code.
-- Implement until green, remove `status="todo"`, refactor while staying green, and regenerate `claims/` Markdown and JSON artifacts.
-- Audit `git diff -- tests/claims/` before claiming green so frozen assertions stayed intact and claim docstrings match what assertions actually prove (plus `HYPOTHESIS_PROFILE=deep` on high-risk claims).
-- Verify zero drift, sync `claims/CONTEXT.md` if assumptions shifted, and share the `claims/` diff (or `claims/json/` summary) back to colleagues.
+- Write real public-boundary assertions, confirm assertion-level red (not import/syntax errors), and freeze `tests/claims/` (or `claim_*_test.go`) before editing production code.
+- Implement until green, drop `status="todo"` (`claims.Todo`), refactor, and regenerate `claims/`.
+- Audit `git diff -- tests/claims/` so frozen assertions stay intact and match docstrings (`HYPOTHESIS_PROFILE=deep` on high-risk claims).
+- Verify zero drift, update `claims/CONTEXT.md` if assumptions shifted, and share the `claims/` diff back to colleagues.
 
 ```bash
-TZ=UTC pytest tests/claims --claims && TZ=UTC pytest --claims-check  # or: mise run claims && mise run test
+TZ=UTC pytest tests/claims --claims && TZ=UTC pytest --claims-check  # Go: go tool go-claims generate ./... && go tool go-claims check ./...
 git diff -- tests/claims/
 git diff main -- claims/
 ```
@@ -57,6 +57,7 @@ git diff main -- claims/
 ## Documentation
 
 - [Black-box acceptance specs (`pytest-claims`)](../python/references/testing/references/acceptance.md)
+- [Black-box acceptance specs (`go-claims`)](../go/references/testing/references/acceptance.md)
 - [Property tests & fast Hypothesis profiles](../python/references/testing/references/property-tests.md)
 - [Draft big deliverables (`draft`)](../draft/SKILL.md)
 - [Product specs & PRDs (`docs/spec-prd`)](../docs/references/spec-prd.md)

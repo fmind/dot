@@ -56,6 +56,8 @@ output = "summary"
 run = [
   "uv lock --check",
   "mise lock --check",
+  "mise tasks validate",
+  "lefthook validate",
   "dprint check",
   "arbitre --strict-exit",
   "lychee --offline --include-fragments --no-progress --extensions md .",

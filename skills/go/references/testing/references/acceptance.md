@@ -14,3 +14,16 @@ Verify public contracts across real process, HTTP, or protocol boundaries in `pa
 - Record agreed system boundaries, non-goals, and cross-test assumptions in a hand-written `claims/CONTEXT.md` (matching the workflow in [spec](../../../../spec/SKILL.md)).
 - Pair every happy-path acceptance test with at least one refusal, malformed-input, or fail-closed boundary test, using literal expected values rather than recomputing them with code under test.
 - Run with `-shuffle=on` to catch hidden ordering coupling, and layer `github.com/fmind/go-claims` (the Go counterpart to `pytest-claims`) for deterministic Markdown (`claims/*.md`) and JSON (`claims/json/*.json`) reporting on top of `package <pkg>_test` without changing test isolation.
+- Place claim tests in `claim_<domain>_test.go` using `claims.Module`, `claims.Spec`, `claims.Todo`, and `claims.Mask`, and call `c.*` (`c.Fatal`, `c.Error`, `c.Skip`, `c.TempDir`) rather than outer `t.*` so `claims.Todo` isolation and `<tmp>/` scrubbing work.
+
+```toml
+[tasks.claims]
+description = "Regenerate living specifications under claims/"
+env.TZ = "UTC"
+run = "go tool go-claims generate -race ./..."
+
+[tasks.test]
+description = "Run offline tests and verify claims/ drift in one pass"
+env.TZ = "UTC"
+run = "gotestsum --format pkgname --format-hide-empty-pkg --raw-command -- go tool go-claims check -test-json -race ./... -- -shuffle=on"
+```

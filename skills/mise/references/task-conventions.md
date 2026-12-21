@@ -7,18 +7,19 @@
 | `install` | `i`   | Sync deps and install Git hooks (`lefthook install`).                                                                |
 | `format`  | `f`   | Format all sources (`run = [...]` or `format:*` in polyglot repos).                                                  |
 | `check`   | `c`   | Run all offline static checks (`run = [...]`, or `depends` in polyglot repos).                                       |
-| `test`    | `t`   | Run the offline test suite (append `--claims-check` once `tests/claims/` has specs).                                 |
-| `claims`  |       | Run claim specs and regenerate committed `claims/` artifacts (`pytest-claims`).                                      |
+| `test`    | `t`   | Run the offline test suite and verify committed `claims/` read-only (`--claims-check` or `go-claims check`).         |
+| `claims`  |       | Run claim specs and regenerate committed `claims/` artifacts (`pytest-claims` or `go-claims`).                       |
 | `build`   | `b`   | Build/package artifacts (`build:*`).                                                                                 |
 | `clean`   | `n`   | Remove local build artifacts and tool caches.                                                                        |
 | `upgrade` | `u`   | Upgrade stack deps (`UV_MALWARE_CHECK=1` in Python, `go get -u` in Go; see [upgrade-tools](upgrade-tools/GUIDE.md)). |
+| `vuln`    |       | Optional online vulnerability scan for Go repos (`govulncheck`), kept out of offline `check`.                        |
 | `watch`   | `w`   | Live reload or watcher (omit when unused).                                                                           |
 | `doctor`  | `do`  | Optional workstation/connector readiness check (offline by default, with `--live` opt-in). Never prints secrets.     |
 | `all`     | `a`   | `check`, `test`, `build` sequentially without rewriting.                                                             |
 
 ## Subtask Naming
 
-Keep single-stack repos flat with direct `run = [...]` arrays in `check` and `format` rather than single-command subtasks. Split `<task>:<x>` only when parts run independently (for example `build:docs`, `serve:docs`, `test:e2e`, or polyglot domain checks where parallelism matters):
+Keep single-stack repos flat with direct `run = [...]` arrays in `check` and `format` rather than single-command subtasks, and prefer a flat single-word top-level name (like `vuln` or `secure`) over namespaced `check:*` tasks (`check:vuln`) to keep the task surface simple and avoid implying online checks belong to offline `check`. Split `<task>:<x>` only when parts run independently (for example `build:docs`, `serve:docs`, `test:e2e`, or polyglot domain checks where parallelism matters):
 
 - Keep scheduled weekly audits (`betterleaks git`, `uv audit --locked`, `arbitre --online=strict`, and optional `trivy`) inline in `security.yml` rather than adding hidden `check:*` tasks to `mise.toml`.
 - Inline `mise lock --check` inside `check` so lockfile bumps stay verified without adding a separate `check:tasks` subtask (`mise lock --check` already scopes to the project lockfile unless `--global` is passed).

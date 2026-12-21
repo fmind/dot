@@ -2,12 +2,21 @@ package <package>_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
 	"<import_path>"
 )
+
+func TestVersion(t *testing.T) {
+	t.Parallel()
+
+	if got := <package>.Version(); got == "" {
+		t.Fatal("Version() returned empty string")
+	}
+}
 
 func TestGreet(t *testing.T) {
 	t.Parallel()
@@ -27,4 +36,14 @@ func TestGreetEmptyName(t *testing.T) {
 	if _, err := <package>.Greet(""); !errors.Is(err, <package>.ErrEmptyName) {
 		t.Fatalf("Greet(\"\") error = %v, want %v", err, <package>.ErrEmptyName)
 	}
+}
+
+func ExampleGreet() {
+	msg, err := <package>.Greet("Ada")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(msg)
+	// Output: Hello, Ada!
 }

@@ -40,7 +40,7 @@ go mod tidy
 go fix -diff ./...
 ```
 
-Bump the `go` directive and `mise.toml` pin together when moving Go minors, then validate with `mise run all` and `mise run check:vuln` ([go/foundation](../../../go/references/foundation/GUIDE.md)).
+Bump the `go` directive and `mise.toml` pin together when moving Go minors, then validate with `mise run all` and `mise run vuln` ([go/foundation](../../../go/references/foundation/GUIDE.md)).
 
 ## OpenTofu (`.terraform.lock.hcl`)
 

@@ -21,7 +21,7 @@ env:
   UV_LOCKED: "1"
   UV_NO_EDITABLE: "1" # keep uv sync and uv run testing the installed wheel, not an editable link
 jobs:
-  check:
+  ci:
     name: Validate repository
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -31,7 +31,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false # no step pushes back to the repository
       - name: Install mise system
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
@@ -46,15 +45,8 @@ jobs:
         run: uv sync --all-groups --locked
       - name: Run canonical gate
         run: mise run all
-      - name: Audit dependencies on PR lockfile changes
+      - name: Audit dependencies
         if: ${{ github.event_name == 'pull_request' }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          : "${BASE_SHA:?missing pull_request base sha}"
-          changed="$(git diff --name-only "$BASE_SHA...HEAD" -- uv.lock)"
-          if [ -n "$changed" ]; then
-            uv audit --locked
-          fi
+        run: uv audit --locked
       - name: Verify no changes
         run: git status --short && [ -z "$(git status --porcelain)" ]

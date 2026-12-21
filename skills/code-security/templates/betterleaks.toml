@@ -1,22 +1,23 @@
 # Docs: https://github.com/betterleaks/betterleaks/blob/main/docs/config.md
-# Used by `betterleaks fs .` only; never pass to `betterleaks git`.
+# Guarded prefilter skips working-tree caches during `betterleaks fs` while never skipping Git history.
 # Never skip `.env*` or `.cache/`.
 
 minVersion = "2.0.0"
 
 prefilter = '''
-(attributes["git.sha"] ?? "") == "" &&
-matchesAny(attributes["path"] ?? "", [
-  `^(?:\./)?\.git/`,
-  `^(?:\./)?\.hypothesis/`,
-  `^(?:\./)?\.pytest_cache/`,
-  `^(?:\./)?\.ruff_cache/`,
-  `^(?:\./)?\.terraform/`,
-  `^(?:\./)?\.ty_cache/`,
-  `^(?:\./)?\.venv/`,
-  `^(?:\./)?dist/`,
-  `(?:^|/)__pycache__/`,
-])
+!("git.sha" in attributes) && (
+  startsWithAny(trimPrefix(attributes["path"], "./"), [
+    ".git/",
+    ".hypothesis/",
+    ".pytest_cache/",
+    ".ruff_cache/",
+    ".terraform/",
+    ".ty_cache/",
+    ".venv/",
+    "dist/",
+  ])
+  || attributes["path"] matches `(?:^|/)__pycache__/`
+)
 '''
 
 [extend]

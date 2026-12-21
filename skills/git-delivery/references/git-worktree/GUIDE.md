@@ -49,6 +49,12 @@ git clone --no-hardlinks --no-checkout <source> <dest>
 - Inspect formatter diffs before copying edits back, and preserve the source index.
 - Remove only task-created worktrees or clones with no unique work left (managed Fish hosts provide `gwt` and `gwd` helpers for linked worktree + Zellij session setup and cleanup), and report the tested SHA, overlaid paths, gate results, and any kept workspace.
 
+### Split mixed dirty trees
+
+1. Save unrelated staged hunks (`git diff --cached -- <unrelated> > "$tmp/unrelated.patch"`) and capture `snap=$(git stash create)` (guard `[ -n "$snap" ]`, since it returns empty when only untracked files changed).
+2. Open a detached worktree at `HEAD` with hooks active, apply tracked files via `git checkout "$snap" -- <paths>` or context patches from `git diff HEAD "$snap" -- <path>` (never `git apply --unidiff-zero`), and copy intended untracked files.
+3. Commit sequentially to `<tip>`, diff `<tip>` against `"$snap"` to confirm only unrelated tracked edits remain, then run `git reset <tip>` in the source checkout and restore unrelated staged hunks with `git apply --cached`.
+
 ## Gotchas
 
 ### Isolation boundaries

@@ -90,7 +90,11 @@ def _materialize_shared(project: Path, replacements: dict[str, str]) -> None:
     _write(project, "lefthook.yml", _render("skills/go/references/foundation/templates/lefthook.yml", replacements))
     _write(project, ".golangci.yml", _render("skills/go/references/foundation/templates/golangci.yml", replacements))
     _write(project, "dprint.jsonc", _render("skills/mise/templates/dprint.jsonc", replacements))
-    _write(project, ".betterleaks.toml", _render("skills/code-security/templates/betterleaks.toml", replacements))
+    _write(
+        project,
+        ".betterleaks.toml",
+        _render("skills/go/references/foundation/templates/betterleaks.toml", replacements),
+    )
     _write(
         project,
         ".github/workflows/ci.yml",
@@ -214,6 +218,8 @@ def _smoke_binary(project: Path, profile: str) -> None:
     assert "starter-go" in _run(project, str(binary), "--help")
     _run(project, str(binary), "--unknown-flag", expected_code=2)
     if profile == "cli":
+        _run(project, str(binary), "unknown-subcommand", expected_code=2)
+        _run(project, str(binary), "greet", "--unknown-flag", expected_code=2)
         assert _run(project, str(binary), "greet", extra_env={"GREET_NAME": "Ada"}) == "Hello, Ada!\n"
         assert json.loads(_run(project, str(binary), "greet", "--json", extra_env={"GREET_NAME": "Ada"})) == {
             "message": "Hello, Ada!"
@@ -252,7 +258,18 @@ def test_go_starter_install_check_test_build_and_entrypoint(tmp_path: Path, prof
     _run(project, "golangci-lint", "run", "./...")
     _run(project, "go", "mod", "tidy", "-diff")
     _run(project, "go", "mod", "verify")
-    _run(project, "gotestsum", "--format", "pkgname", "--", "-race", "-count=1", "-shuffle=on", "./...")
+    _run(
+        project,
+        "gotestsum",
+        "--format",
+        "pkgname",
+        "--format-hide-empty-pkg",
+        "--",
+        "-race",
+        "-count=1",
+        "-shuffle=on",
+        "./...",
+    )
     _run(project, "go", "build", "-trimpath", "./...", extra_env={"CGO_ENABLED": "0"})
     _smoke_binary(project, profile)
 
@@ -291,6 +308,96 @@ def test_go_releaser_starter_validates_and_snapshots(tmp_path: Path) -> None:
     with tarfile.open(archives[0], "r:gz") as tf:
         assert any(Path(name).name == "starter-go" for name in tf.getnames()), tf.getnames()
     assert (project / "dist/checksums.txt").is_file()
+
+
+@pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")
+def test_go_claims_starter_generates_and_checks(tmp_path: Path) -> None:
+    project = tmp_path / "claims-go"
+    project.mkdir()
+    replacements = {
+        "<owner>": "example",
+        "<slug>": "starter-go",
+        "<package>": "startergo",
+        "<import_path>": "github.com/example/starter-go",
+        "<description>": "Starter Go library with go-claims",
+        "<holder>": "Fixture Author",
+        "<year>": "2026",
+    }
+    _materialize_shared(project, replacements)
+    synthetic_secret = "synth-starter-token-7419"
+    _write(
+        project,
+        "claim_starter_test.go",
+        f"""package startergo_test
+
+import (
+\t"testing"
+
+\t"github.com/fmind/go-claims"
+
+\t"github.com/example/starter-go"
+)
+
+var modStarter = claims.Module{{
+\tSlug:        "starter",
+\tTitle:       "Starter",
+\tDescription: "Greeting contract for the Go starter.",
+}}
+
+func TestStarterGreet(t *testing.T) {{
+\tt.Parallel()
+
+\tmodStarter.Test(t, claims.Spec{{
+\t\tID:    "START-GREET",
+\t\tTitle: "Greet returns a formatted greeting",
+\t}}, func(c *claims.C) {{
+\t\tc.Step("Greet Ada and mask synthetic token", func() {{
+\t\t\tgot, err := startergo.Greet("Ada")
+\t\t\tif err != nil {{
+\t\t\t\tc.Fatalf("unexpected error: %v", err)
+\t\t\t}}
+\t\t\tif got != "Hello, Ada!" {{
+\t\t\t\tc.Fatalf("got %q, want %q", got, "Hello, Ada!")
+\t\t\t}}
+\t\t\tc.Record("greeting", got)
+\t\t\tc.Record("token", claims.Mask("{synthetic_secret}"))
+\t\t}})
+\t}})
+}}
+""",
+    )
+    proxy_env = {"GOPROXY": "https://proxy.golang.org"}
+    _run(project, "go", "get", "github.com/fmind/go-claims@v0.2.0", extra_env=proxy_env)
+    _run(project, "go", "get", "-tool", "github.com/fmind/go-claims/cmd/go-claims@v0.2.0", extra_env=proxy_env)
+    _run(project, "go", "mod", "tidy", extra_env=proxy_env)
+    _run(project, "go", "tool", "go-claims", "generate", "-race", "./...")
+    _run(
+        project,
+        "gotestsum",
+        "--format",
+        "pkgname",
+        "--format-hide-empty-pkg",
+        "--raw-command",
+        "--",
+        "go",
+        "tool",
+        "go-claims",
+        "check",
+        "-test-json",
+        "-race",
+        "./...",
+        "--",
+        "-shuffle=on",
+    )
+    preview = _run(project, "go", "tool", "go-claims", "preview", "-run", "TestStarterGreet", "./...")
+    assert "START-GREET" in preview
+    for rel in ("claims/README.md", "claims/starter.md", "claims/json/index.json", "claims/json/starter.json"):
+        path = project / rel
+        assert path.is_file(), f"missing {rel}"
+        content = path.read_text(encoding="utf-8")
+        assert synthetic_secret not in content, f"{rel} leaked masked secret"
+        if rel.endswith(".md"):
+            assert "<!-- Generated by go-claims. Do not edit. -->" in content, f"{rel} missing marker"
 
 
 @pytest.mark.skipif(os.environ.get("DOT_STARTER_SMOKE") != "1", reason="run with mise run test:starters")

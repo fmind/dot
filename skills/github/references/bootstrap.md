@@ -22,7 +22,7 @@ Opt-in gates:
 - Add `.agents/skills/` on the 2nd workflow (group `> 8` under a collection).
 - Add rare `docs/decisions/` via [adr-rfc][adr] for irreversible choices.
 - Add `trivy` only for containers, IaC, or non-`uv` locks.
-- Default apps, CLIs, APIs, and agents to black-box acceptance tests ([pytest-claims][acc], `tofu test`, Playwright, or dbt; skip tiny utilities).
+- Default apps, CLIs, APIs, and agents to black-box acceptance tests ([pytest-claims][acc], [go-claims][gacc], `tofu test`, Playwright, or dbt; skip tiny utilities).
 - Protect CI, hook, and linter configs (`.github/`, `lefthook.yml`, `mise.toml`, `pyproject.toml`) via `CODEOWNERS` and branch protection on team repos.
 - Add local community files only for external contributors or client rules.
 
@@ -76,6 +76,7 @@ gh repo create <owner>/<slug> --private --source . --push
 [docs]: ../../docs/SKILL.md
 [ds]: ../../docs/references/site/GUIDE.md
 [fr]: ../../full-review/SKILL.md
+[gacc]: ../../go/references/testing/references/acceptance.md
 [gc]: ../../gcloud/SKILL.md
 [go]: ../../go/SKILL.md
 [infra]: ../../infra/SKILL.md

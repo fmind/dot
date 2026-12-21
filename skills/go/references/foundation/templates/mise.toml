@@ -18,6 +18,9 @@ task.run_auto_install = false
 # [tool_config]
 # locked = true
 
+[vars]
+govulncheck_version = "v1.11.0"
+
 [env]
 GOTOOLCHAIN = "local"
 
@@ -35,7 +38,7 @@ shellcheck = "latest"
 
 [tasks.all]
 alias = "a"
-description = "Run static checks, offline tests, and build"
+description = "Run check, test, and build"
 run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
 [tasks.build]
@@ -49,20 +52,19 @@ alias = "c"
 description = "Run all offline static checks"
 output = "summary"
 run = [
+  "golangci-lint config verify",
   "golangci-lint fmt --diff",
   "golangci-lint run ./...",
   "go mod tidy -diff",
   "go mod verify",
   "mise lock --check",
+  "mise tasks validate",
+  "lefthook validate",
   "dprint check",
   "arbitre --strict-exit",
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
-
-[tasks."check:vuln"]
-description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
-run = "go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./..."
 
 [tasks.clean]
 alias = "n"
@@ -86,14 +88,19 @@ run = ["go mod download", "lefthook install"]
 alias = "t"
 description = "Run the offline test suite with the race detector"
 env.TZ = "UTC"
-run = "gotestsum --format pkgname -- -race -count=1 -shuffle=on ./..."
+run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on ./..."
 
 [tasks.upgrade]
 alias = "u"
 description = "Upgrade Go dependencies within compatible majors and tidy go.mod"
 run = ["go get -u ./...", "go mod tidy"]
 
+[tasks.vuln]
+description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
+run = "go run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./..."
+
 [tasks.watch]
 alias = "w"
 description = "Re-run the test suite on file changes"
-run = "gotestsum --watch --format pkgname -- -race ./..."
+env.TZ = "UTC"
+run = "gotestsum --watch --format pkgname --format-hide-empty-pkg -- -race ./..."

@@ -16,6 +16,10 @@ concurrency:
 defaults:
   run:
     shell: bash
+# Go 1.27+ manual builds also need:
+# env:
+#   GOTOOLCHAIN: local
+#   MISE_LOCKED: "1"
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
@@ -29,7 +33,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Go repos add: - { language: go, build-mode: autobuild }
+          # Go 1.27+ repos (until runners ship Go 1.27): add `- { language: go, build-mode: manual }`
+          # and uncomment the setup-mise + go build steps below (adjust `cd` if go.mod is nested).
           - language: actions
             build-mode: none
           - language: python
@@ -39,12 +44,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # - name: Install Go toolchain
+      #   if: ${{ matrix.language == 'go' }}
+      #   uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+      #   with:
+      #     version: "2026.12.12"
+      #     tools: go
+      #     cache: false
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended
+      # - name: Build Go module
+      #   if: ${{ matrix.language == 'go' }}
+      #   run: go build ./...
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:

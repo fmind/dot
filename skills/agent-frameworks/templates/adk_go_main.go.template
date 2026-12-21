@@ -1,3 +1,4 @@
+// Command <slug> runs the <slug> ADK agent.
 package main
 
 import (
@@ -19,10 +20,12 @@ import (
 	"google.golang.org/genai"
 )
 
+// GreetArgs defines input parameters for the greet tool.
 type GreetArgs struct {
 	Name string `json:"name" jsonschema:"Name to greet"`
 }
 
+// GreetResult defines the greet tool output.
 type GreetResult struct {
 	Message string `json:"message"`
 }

@@ -61,6 +61,8 @@ run = [
   "tofu validate",
   'tflint --config="{{config_root}}/.tflint.hcl" --recursive',
   "mise lock --check",
+  "mise tasks validate",
+  "lefthook validate",
   "dprint check",
   "arbitre --strict-exit",
   "trivy --config trivy.yaml config --tf-vars terraform.example.tfvars .",

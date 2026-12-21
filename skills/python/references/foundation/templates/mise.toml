@@ -55,6 +55,8 @@ run = [
   "{{vars.uv}} ty check",
   "uv lock --check",
   "mise lock --check",
+  "mise tasks validate",
+  "lefthook validate",
   "dprint check",
   "arbitre --strict-exit",
   "betterleaks config check --config .betterleaks.toml",

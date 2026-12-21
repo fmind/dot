@@ -1,8 +1,6 @@
 # Search and editor ignore rules (ripgrep/fd)
 .git/
 bin/
+coverage.out
 dist/
 tmp/
-coverage.out
-*_templ.go
-static/vendor/

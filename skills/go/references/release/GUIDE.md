@@ -5,7 +5,7 @@ description: "Release Go binaries and modules with GoReleaser v2 (CGO_ENABLED=0,
 
 # Go Releases (GoReleaser v2 & Modules)
 
-Build, archive, checksum, sign, and publish static Go binaries from one [.goreleaser.yaml](templates/goreleaser.yaml) when a `v*` tag lands, and publish reusable libraries via SemVer Git tags (`pkg.go.dev` indexes automatically).
+Build, archive, checksum, sign, and publish static Go binaries from one [.goreleaser.yaml](templates/goreleaser.yaml) when a `v*` tag lands, and publish reusable libraries via SemVer Git tags (`pkg.go.dev` indexes once `proxy.golang.org` fetches the tag).
 
 [git-delivery](../../../git-delivery/SKILL.md) owns versioning and tags, [containerize](../../../infra/references/containerize/GUIDE.md) owns `ko` and Docker images, and [cosign](../../../infra/references/docker/references/cosign.md) owns signatures.
 
@@ -13,7 +13,7 @@ Build, archive, checksum, sign, and publish static Go binaries from one [.gorele
 
 ### 1. Configure minimal `.goreleaser.yaml`
 
-- Copy [goreleaser.yaml](templates/goreleaser.yaml), keep `CGO_ENABLED=0`, `binary: <slug>`, `mod_timestamp: "{{ .CommitTimestamp }}"`, and `flags: [-trimpath]` for reproducible builds, stamp `main.version` via `-ldflags`, and set `changelog.use: github-native`.
+- Copy [goreleaser.yaml](templates/goreleaser.yaml), keep `CGO_ENABLED=0`, `binary: <slug>`, `mod_timestamp: "{{ .CommitTimestamp }}"`, and `flags: [-trimpath]` for reproducible builds, stamp `main.version` via `-ldflags`, and set `changelog.use: git` (lists direct commits too, not only merged PRs).
 - Note `goreleaser check` requires a Git remote (`origin`) unless `release.disable: true`.
 
 ### 2. Validate and dry-run locally
@@ -34,7 +34,7 @@ goreleaser build --single-target --snapshot --clean -o dist/<slug>
 
 - Add `kos:` (`repositories`, `platforms`) for multi-arch distroless images without a Dockerfile.
 - Add `homebrew_casks:` (not deprecated `brews:`) with a dedicated tap write token (never default `GITHUB_TOKEN`).
-- For Go libraries, tag `vX.Y.Z` (or `v2.0.0` with `/v2` module suffix for breaking majors) and verify `go list -m <module>@<tag>`.
+- For Go libraries and `go tool` modules without binary archives to upload, skip GoReleaser: tag `vX.Y.Z` (or `v2.0.0` with `/v2` module suffix for breaking majors), copy [cd-go-lib.yml](../../../github/references/ci-cd/templates/cd-go-lib.yml) to publish the GitHub Release and warm `https://proxy.golang.org` with `GOPROXY=https://proxy.golang.org go list -m <module>@<tag>` (which verifies `sum.golang.org` and triggers `pkg.go.dev` indexing).
 
 ## Gotchas
 

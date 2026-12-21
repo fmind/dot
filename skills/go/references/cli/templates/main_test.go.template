@@ -47,11 +47,17 @@ func TestCLIBinary(t *testing.T) {
 		t.Fatalf("greet --json = %q, want %q", jsonOut, "{\"message\":\"Hello, Ada!\"}\n")
 	}
 
-	bad := exec.CommandContext(t.Context(), bin, "--unknown-flag")
-	err = bad.Run()
-	exitErr, ok := errors.AsType[*exec.ExitError](err)
-	if !ok || exitErr.ExitCode() != 2 {
-		t.Fatalf("--unknown-flag err = %v, want exit code 2", err)
+	for _, tc := range [][]string{
+		{"--unknown-flag"},
+		{"unknown-subcommand"},
+		{"greet", "--unknown-flag"},
+	} {
+		bad := exec.CommandContext(t.Context(), bin, tc...)
+		err = bad.Run()
+		exitErr, ok := errors.AsType[*exec.ExitError](err)
+		if !ok || exitErr.ExitCode() != 2 {
+			t.Fatalf("%v err = %v, want exit code 2", tc, err)
+		}
 	}
 
 	// Broken stdout pipe (EPIPE) exits 0 without stderr noise.

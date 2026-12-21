@@ -23,12 +23,12 @@ Shared red-green-refactor, characterization, diff-audit, operational-edge, and v
 
 ### 2. Run with `-race` and deterministic clocks
 
-- Execute `gotestsum --format pkgname -- -race -count=1 -shuffle=on ./...` (`mise run test`) and use `t.Parallel()`, `t.TempDir()`, `t.Setenv()`, `t.Cleanup()`, and `t.Context()`.
+- Execute `gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on ./...` (`mise run test`) and use `t.Parallel()`, `t.TempDir()`, `t.Setenv()`, `t.Cleanup()`, and `t.Context()`.
 - Run token-efficient focused loops (`go test -race -count=1 -run TestName ./pkg`) during iteration, and stress new concurrent or DB tests with `go test -race -count=5 -shuffle=on ./pkg`.
 - Run `testing/synctest` for timers, retries, and concurrent cancellation instead of `time.Sleep()`.
 
 ```bash
-gotestsum --format pkgname -- -race -count=1 -shuffle=on ./...
+gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on ./...
 # coverage-guided fuzzing for parsers and decoders:
 go test -fuzz=FuzzParse -fuzztime=30s ./...
 ```

@@ -76,6 +76,8 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
     check_cmds = config["tasks"]["check"]["run"]
     assert isinstance(check_cmds, list)
     assert "mise lock --check" in check_cmds
+    assert "mise tasks validate" in check_cmds
+    assert "lefthook validate" in check_cmds
     assert "arbitre --strict-exit" in check_cmds
     assert "betterleaks config check --config .betterleaks.toml" in check_cmds
     assert any(cmd.startswith("betterleaks fs .") for cmd in check_cmds)
@@ -89,13 +91,14 @@ def test_starter_task_graph_validates(tmp_path: Path, starter: str) -> None:
         assert not any(cmd.startswith("lychee ") or cmd == "typos" for cmd in check_cmds)
     if starter == "go":
         assert config["env"]["GOTOOLCHAIN"] == "local"
+        assert "golangci-lint config verify" in check_cmds
         assert "go mod tidy -diff" in check_cmds
         assert "go mod verify" in check_cmds
         assert "go mod download" in config["tasks"]["install"]["run"]
         assert "go mod tidy" not in config["tasks"]["install"]["run"]
         assert "-shuffle=on" in config["tasks"]["test"]["run"]
         assert "-trimpath" in config["tasks"]["build"]["run"]
-        assert "@latest" not in config["tasks"]["check:vuln"]["run"]
+        assert "@latest" not in config["tasks"]["vuln"]["run"]
     shutil.copy2(starter_path, tmp_path / "mise.toml")
     mise = shutil.which("mise")
     assert mise is not None
@@ -235,7 +238,8 @@ def test_go_golangci_template_verifies_and_allows_idiomatic_structs_and_err_shad
         encoding="utf-8",
     )
     (tmp_path / "probe.go").write_text(
-        """package lintprobe
+        """// Package lintprobe exercises the Go linter template.
+package lintprobe
 
 import (
 \t"context"
@@ -244,6 +248,7 @@ import (
 \t"log/slog"
 )
 
+// Config holds probe settings.
 type Config struct {
 \tEnabled bool
 \tPort    int64
@@ -251,6 +256,7 @@ type Config struct {
 \tName    string
 }
 
+// Parse reads a numeric port into Config.
 func Parse(ctx context.Context, logger *slog.Logger, s string) (Config, error) {
 \tvar cfg Config
 \tif s == "" {
@@ -268,15 +274,25 @@ func Parse(ctx context.Context, logger *slog.Logger, s string) (Config, error) {
 """,
         encoding="utf-8",
     )
+    (tmp_path / "internal/priv").mkdir(parents=True)
+    (tmp_path / "internal/priv/priv.go").write_text("package priv\n\nfunc Helper() {}\n", encoding="utf-8")
     verify = run(tmp_path, env, "golangci-lint", "config", "verify")
     assert verify.returncode == 0, verify.stdout + verify.stderr
     lint = run(tmp_path, env, "golangci-lint", "run", "./...")
     assert lint.returncode == 0, lint.stdout + lint.stderr
 
+    # Confirm public exported doc comments are enforced outside internal/.
+    undoc_file = tmp_path / "undoc.go"
+    undoc_file.write_text("package lintprobe\n\nfunc Undoc() {}\n", encoding="utf-8")
+    undoc_check = run(tmp_path, env, "golangci-lint", "run", "./...")
+    undoc_file.unlink()
+    assert undoc_check.returncode != 0, "expected revive to require doc comment on exported root symbol"
+    assert "(revive)" in undoc_check.stdout + undoc_check.stderr, undoc_check.stdout + undoc_check.stderr
+
     # Confirm revive default rules are active (not silently cleared by rules overrides).
     bad_file = tmp_path / "bad.go"
     bad_file.write_text(
-        'package lintprobe\n\nfunc Bad(s string) int {\n\tbadName := 1\n\tif s == "" {\n\t\treturn badName\n\t} else {\n\t\treturn 2\n\t}\n}\n',
+        'package lintprobe\n\n// Bad triggers indent-error-flow.\nfunc Bad(s string) int {\n\tbadName := 1\n\tif s == "" {\n\t\treturn badName\n\t} else {\n\t\treturn 2\n\t}\n}\n',
         encoding="utf-8",
     )
     revive_check = run(tmp_path, env, "golangci-lint", "run", "./...")
@@ -487,7 +503,19 @@ def test_staged_betterleaks_hook_catches_secret_and_passes_clean_diff(tmp_path: 
     jobs = yaml.safe_load((ROOT / "lefthook.yml").read_text(encoding="utf-8"))["pre-commit"]["jobs"]
     safety = next(j for j in jobs if j.get("name") == "safety checks")
     leak_job = next(j for j in safety["group"]["jobs"] if j.get("name") == "check leaks (staged)")
-    cmd = leak_job["run"]
+    cmd_template = leak_job["run"]
+
+    def _run_hook(repo: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        staged = subprocess.check_output(
+            ["git", "-C", str(repo), "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+            env=env,
+            text=True,
+            timeout=15,
+        ).splitlines()
+        cmd = cmd_template.replace("{staged_files}", " ".join(staged))
+        return subprocess.run(
+            ["sh", "-c", cmd], cwd=repo, env=env, capture_output=True, text=True, check=False, timeout=30
+        )
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -503,17 +531,13 @@ def test_staged_betterleaks_hook_catches_secret_and_passes_clean_diff(tmp_path: 
     subprocess.run(["git", "init", "-q", str(repo)], env=git_env, check=True, timeout=15)
     (repo / "clean.txt").write_text("hello world\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "clean.txt"], env=git_env, check=True, timeout=15)
-    clean_res = subprocess.run(
-        ["sh", "-c", cmd], cwd=repo, env=git_env, capture_output=True, text=True, check=False, timeout=30
-    )
+    clean_res = _run_hook(repo, git_env)
     assert clean_res.returncode == 0, clean_res.stdout + clean_res.stderr
 
     # Split prefix so repository secret scan never flags this test fixture.
     fake_tok = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
     (repo / "leak.txt").write_text(f"TOKEN={fake_tok}\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "leak.txt"], env=git_env, check=True, timeout=15)
-    leak_res = subprocess.run(
-        ["sh", "-c", cmd], cwd=repo, env=git_env, capture_output=True, text=True, check=False, timeout=30
-    )
+    leak_res = _run_hook(repo, git_env)
     assert leak_res.returncode != 0
     assert fake_tok not in (leak_res.stdout + leak_res.stderr)

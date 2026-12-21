@@ -3,7 +3,7 @@
 name: CD
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]*.[0-9]*.[0-9]*"]
 permissions: {}
 defaults:
   run:
@@ -41,6 +41,7 @@ jobs:
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
         with:
           version: "2026.12.12"
+          tools: go goreleaser
           cache: false
       - name: Publish release artifacts
         env:

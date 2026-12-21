@@ -29,24 +29,24 @@ def test_ci_template_supports_reusable_non_editable_release_gating() -> None:
     assert ci["env"]["MISE_LOCKED"] == "1"
     assert ci["env"]["UV_LOCKED"] == "1"
     assert ci["env"]["UV_NO_EDITABLE"] == "1"
-    _assert_ci_gate_steps(ci["jobs"]["check"], ci["permissions"])
+    _assert_ci_gate_steps(ci["jobs"]["ci"], ci["permissions"])
 
     ci_go = yaml.safe_load((ROOT / "skills/github/references/ci-cd/templates/ci-go.yml").read_text(encoding="utf-8"))
     go_triggers = ci_go.get("on", ci_go.get(True, {}))
     assert "workflow_call" in go_triggers
     assert ci_go["env"]["GOTOOLCHAIN"] == "local"
     assert ci_go["env"]["MISE_LOCKED"] == "1"
-    _assert_ci_gate_steps(ci_go["jobs"]["check"], ci_go["permissions"])
+    _assert_ci_gate_steps(ci_go["jobs"]["ci"], ci_go["permissions"])
     go_setup = next(
         step
-        for step in ci_go["jobs"]["check"]["steps"]
+        for step in ci_go["jobs"]["ci"]["steps"]
         if step.get("uses", "").startswith("fmind/.github/actions/setup-mise@")
     )
     assert go_setup["uses"].endswith("@e257518ba4387ec943f20986b819f7798d10d2fc")
     assert go_setup["with"]["version"] == "2026.12.12"
-    go_commands = [step["run"] for step in ci_go["jobs"]["check"]["steps"] if "run" in step]
+    go_commands = [step["run"] for step in ci_go["jobs"]["ci"]["steps"] if "run" in step]
     assert "go mod download" in go_commands
-    assert any("mise run check:vuln" in cmd for cmd in go_commands)
+    assert any("mise run vuln" in cmd for cmd in go_commands)
     assert all("@latest" not in cmd for cmd in go_commands)
 
 
@@ -64,7 +64,7 @@ def test_go_security_and_goreleaser_templates_pin_and_attest() -> None:
     assert sec_setup["with"]["version"] == "2026.12.12"
     assert sec_setup["with"]["cache"] is False
     sec_commands = [step["run"] for step in sec_go["jobs"]["scan"]["steps"] if "run" in step]
-    assert "mise run check:vuln" in sec_commands
+    assert "mise run vuln" in sec_commands
     assert all("@latest" not in cmd for cmd in sec_commands)
 
     cd_go = yaml.safe_load(
@@ -77,6 +77,7 @@ def test_go_security_and_goreleaser_templates_pin_and_attest() -> None:
     )
     assert cd_setup["uses"].endswith("@e257518ba4387ec943f20986b819f7798d10d2fc")
     assert cd_setup["with"]["version"] == "2026.12.12"
+    assert cd_setup["with"]["tools"] == "go goreleaser"
     assert cd_setup["with"]["cache"] is False
     perms = release_job["permissions"]
     assert perms["attestations"] == "write"
@@ -85,11 +86,28 @@ def test_go_security_and_goreleaser_templates_pin_and_attest() -> None:
     attest_step = next(step for step in release_job["steps"] if step.get("uses", "").startswith("actions/attest@"))
     assert attest_step["with"]["subject-checksums"] == "dist/checksums.txt"
 
+    cd_lib = yaml.safe_load(
+        (ROOT / "skills/github/references/ci-cd/templates/cd-go-lib.yml").read_text(encoding="utf-8")
+    )
+    assert cd_lib["env"]["GOTOOLCHAIN"] == "local"
+    assert cd_lib["env"]["MISE_LOCKED"] == "1"
+    lib_steps = cd_lib["jobs"]["release"]["steps"]
+    lib_setup = next(step for step in lib_steps if step.get("uses", "").startswith("fmind/.github/actions/setup-mise@"))
+    assert lib_setup["with"]["tools"] == "go"
+    assert lib_setup["with"]["cache"] is False
+    proxy_step = next(
+        step
+        for step in lib_steps
+        if step.get("env", {}).get("GOPROXY") == "https://proxy.golang.org" and "go list -m" in step.get("run", "")
+    )
+    assert "TAG" in proxy_step["env"]
+
 
 @pytest.mark.parametrize(
     "relative",
     [
         "skills/github/references/ci-cd/templates/cd-pypi.yml",
+        "skills/github/references/ci-cd/templates/cd-go-lib.yml",
         "skills/github/references/ci-cd/templates/cd-goreleaser.yml",
         "skills/github/references/ci-cd/templates/cd-container.yml",
         "skills/github/references/ci-cd/templates/cd-pages.yml",

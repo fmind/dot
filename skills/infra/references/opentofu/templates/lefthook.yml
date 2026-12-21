@@ -13,7 +13,7 @@ pre-commit:
       run: tofu fmt -- {staged_files}
       stage_fixed: true
     - name: check leaks (staged)
-      run: bash -euo pipefail -c 'git diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --redact=100 --no-banner'
+      run: betterleaks fs -l warn --redact=100 --no-banner -- {staged_files}
 pre-push:
   jobs:
     - name: run check

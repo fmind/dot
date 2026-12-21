@@ -18,36 +18,46 @@ env:
   GOTOOLCHAIN: local
   MISE_LOCKED: "1"
 jobs:
-  check:
-    name: Validate repository
-    runs-on: ubuntu-26.04
+  ci:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Validate repository
+            os: ubuntu-26.04
+            tools: ""
+            full: true
+          # Uncomment to also run offline tests on macOS:
+          # - name: Test on macOS
+          #   os: macos-15
+          #   tools: go gotestsum
+          #   full: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - name: Install toolchain
         # Swap for jdx/mise-action on client repos.
         uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
         with:
           version: "2026.12.12"
+          tools: ${{ matrix.tools }}
       - name: Download Go modules
         run: go mod download
       - name: Run canonical gate
+        if: ${{ matrix.full }}
         run: mise run all
-      - name: Audit Go vulnerabilities on PR module changes
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          : "${BASE_SHA:?missing pull_request base sha}"
-          changed="$(git diff --name-only "$BASE_SHA...HEAD" -- go.mod go.sum)"
-          if [ -n "$changed" ]; then
-            mise run check:vuln
-          fi
+      - name: Run offline test suite
+        if: ${{ !matrix.full }}
+        run: mise run test
+      - name: Audit Go vulnerabilities
+        if: ${{ matrix.full && github.event_name == 'pull_request' }}
+        run: mise run vuln
       - name: Verify no changes
         run: git status --short && [ -z "$(git status --porcelain)" ]
