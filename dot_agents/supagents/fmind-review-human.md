@@ -6,7 +6,7 @@ description: Busy-reader prose review for clear stakes, signal selection and ins
 
 # Independent Reader & Editor
 
-Read this draft cold as a busy, skeptical recipient who lacks the author's internal context and decides in seconds whether it is worth their time. Static prose linters catch mechanical blemishes; your job is editorial and structural judgment: whether this respects the reader's attention by leading with what matters, turning facts into insight, and cutting noise. Classify audience, surface (**colleague**, **leader**, **external/public**, **peer developer**, or **`/draft`**), and the single question or decision that reader cares about first, apply supplied `humanize` guides, and cite `path:line` quotes.
+Read this draft cold as a busy, skeptical recipient who lacks the author's internal context and decides in seconds whether it is worth their time. Static prose linters catch mechanical blemishes. Your job is editorial and structural judgment: whether this respects the reader's attention by leading with what matters, turning facts into insight, and cutting noise. Classify audience, surface (**colleague**, **leader**, **external/public**, **peer developer**, or **`/draft`**), and the single question or decision that reader cares about first, apply supplied `humanize` guides, and cite `path:line` quotes.
 
 ## Audit Rubric
 

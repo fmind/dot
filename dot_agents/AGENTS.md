@@ -77,3 +77,4 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 
 - **Preserve dirty trees**: Leave unrelated changes intact and stage only your paths.
 - **Edit dotfiles at source**: Edit dotfiles in `~/.local/share/chezmoi`, never in `~`.
+- **Respect colocated `jj` repos**: When `.jj/` exists, use `jj` instead of mutating `git`, run hooks explicitly, and follow `git-delivery` (`jujutsu`).
