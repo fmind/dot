@@ -13,14 +13,20 @@ import (
 	"time"
 )
 
-func TestWithSecretBinary(t *testing.T) {
-	t.Parallel()
-
+func buildWithSecret(t *testing.T) string {
+	t.Helper()
 	bin := filepath.Join(t.TempDir(), "with-secret")
 	build := exec.CommandContext(t.Context(), "go", "build", "-ldflags", "-X github.com/fmind/dot/dot/internal/buildinfo.Version=19.0.0", "-o", bin, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build with-secret failed: %v\n%s", err, out)
 	}
+	return bin
+}
+
+func TestWithSecretBinary(t *testing.T) {
+	t.Parallel()
+
+	bin := buildWithSecret(t)
 
 	home := t.TempDir()
 	secDir := filepath.Join(home, ".config/dot/secrets")
@@ -61,10 +67,10 @@ func TestWithSecretBinary(t *testing.T) {
 		t.Fatalf("--list --json exit %d", code)
 	}
 	var listDoc struct {
-		Schema string `json:"schema"`
+		Mode   string `json:"mode"`
 		Passed bool   `json:"passed"`
 	}
-	if err := json.Unmarshal([]byte(out), &listDoc); err != nil || listDoc.Schema != "dot.secret/v1" || !listDoc.Passed {
+	if err := json.Unmarshal([]byte(out), &listDoc); err != nil || listDoc.Mode != "list" || !listDoc.Passed {
 		t.Fatalf("unexpected --list --json: %v %s", err, out)
 	}
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,7 +67,6 @@ func ReadContextInput(p string) (string, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return "", errs.New(errs.CodeRuntime, "context input is not a regular file: "+p+"; repair the file or link")
 	}
-	// #nosec G304 -- caller explicitly measures catalog files.
 	f, err := os.Open(p)
 	if err != nil {
 		return "", errs.New(errs.CodeRuntime, "cannot read context input: "+p+"; check its link, permissions, and UTF-8 encoding")
@@ -117,6 +117,9 @@ func ParseFrontmatter(text, label string) (map[string]any, string, error) {
 		return nil, "", errs.New(errs.CodeRuntime, label+": frontmatter must be a string-keyed mapping")
 	}
 	root := doc.Content[0]
+	if yamlNodeDepth(root, 1) > maxFrontmatterDepth {
+		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
+	}
 	if err := config.CheckDuplicateKeys(root, nil); err != nil {
 		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
 	}
@@ -125,6 +128,19 @@ func ParseFrontmatter(text, label string) (map[string]any, string, error) {
 		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
 	}
 	return meta, body, nil
+}
+
+func yamlNodeDepth(n *yaml.Node, depth int) int {
+	if n == nil || len(n.Content) == 0 {
+		return depth
+	}
+	maxD := depth
+	for _, child := range n.Content {
+		if d := yamlNodeDepth(child, depth+1); d > maxD {
+			maxD = d
+		}
+	}
+	return maxD
 }
 
 func exceedsNesting(s string, maxDepth int) bool {
@@ -248,10 +264,7 @@ func scanCatalogDir(task walkTask, label string, skipDirs map[string]struct{}, s
 	if err != nil {
 		return nil, nil, errs.New(errs.CodeRuntime, "cannot inspect "+label+" directory: "+task.dir+"; check its permissions")
 	}
-	nextAncestors := make(map[string]struct{}, len(task.ancestors)+1)
-	for k := range task.ancestors {
-		nextAncestors[k] = struct{}{}
-	}
+	nextAncestors := maps.Clone(task.ancestors)
 	nextAncestors[resolved] = struct{}{}
 
 	var dirs []walkTask

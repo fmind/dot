@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -79,7 +80,7 @@ func privacyErr(target, why string) error {
 func listDirSorted(dir string) ([]os.DirEntry, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, privacyErr(dir, fmt.Sprintf("fix permissions (%v)", err))
@@ -90,7 +91,7 @@ func listDirSorted(dir string) ([]os.DirEntry, error) {
 func readRegularText(p string) (string, bool, error) {
 	info, err := os.Stat(p)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return "", false, nil
 		}
 		return "", false, privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
@@ -98,10 +99,9 @@ func readRegularText(p string) (string, bool, error) {
 	if !info.Mode().IsRegular() {
 		return "", false, nil
 	}
-	// #nosec G304 -- reading local workstation config files for privacy token extraction.
 	data, err := os.ReadFile(p)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return "", false, nil
 		}
 		return "", false, privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
@@ -110,13 +110,12 @@ func readRegularText(p string) (string, bool, error) {
 }
 
 func loadDotYAMLMapping(p string, required bool) (map[string]any, error) {
-	// #nosec G304 -- reading local dot.yaml / dot.*.yaml for privacy token extraction.
 	data, err := os.ReadFile(p)
 	if err != nil {
-		if os.IsNotExist(err) && !required {
+		if errors.Is(err, os.ErrNotExist) && !required {
 			return nil, nil
 		}
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, privacyErr(p, "file not found")
 		}
 		return nil, privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
@@ -442,10 +441,7 @@ func WorkstationTokens(home string, includeHostname bool, configPath string) ([]
 }
 
 func allowedWorkstationTokens(configs []map[string]any) map[string]struct{} {
-	safe := make(map[string]struct{}, len(safeHostTokens))
-	for k := range safeHostTokens {
-		safe[k] = struct{}{}
-	}
+	safe := maps.Clone(safeHostTokens)
 	for _, cfg := range configs {
 		priv, ok := cfg["privacy"].(map[string]any)
 		if !ok {

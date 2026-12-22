@@ -115,14 +115,13 @@ func TestHeadroomAndFlagConflicts(t *testing.T) {
 		}
 	}
 	var doc struct {
-		Schema string               `json:"schema"`
 		Scope  string               `json:"scope"`
 		Checks []doctor.CheckResult `json:"checks"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Schema != "dot.diagnostics/v1" || doc.Scope != "headroom" || len(doc.Checks) < 2 {
+	if doc.Scope != "headroom" || len(doc.Checks) < 2 {
 		t.Fatalf("unexpected headroom doc: %+v", doc)
 	}
 
@@ -261,6 +260,47 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	}
 }
 
+func TestDoctorRejectsSymlinkedSecretAncestor(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "")
+	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", "")
+
+	outside := t.TempDir()
+	outsideSecrets := filepath.Join(outside, "secrets")
+	writeFileMode(t, filepath.Join(outsideSecrets, "API_KEY"), "val\n", 0o644)
+	if err := os.Chmod(outsideSecrets, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".config"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(home, ".config/dot")); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	s.Runner = fakeRunner{whichFn: func(string) (string, bool) { return "", false }}
+
+	if err := doctor.Run(t.Context(), s, doctor.Options{Fix: true, AsJSON: true}); err == nil {
+		t.Fatal("expected failure on symlinked ~/.config/dot ancestor")
+	}
+	var doc struct {
+		Checks []doctor.CheckResult `json:"checks"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/dot/secrets"); !ok || c.Status != "fail" || !strings.Contains(strings.ToLower(c.Details), "symlink") {
+		t.Fatalf("expected symlink fail for ~/.config/dot/secrets, got %+v (%v)", c, ok)
+	}
+	if info, err := os.Stat(outsideSecrets); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("doctor --fix mutated external dir through symlink ancestor: mode=%v err=%v", info.Mode().Perm(), err)
+	}
+}
+
 func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -312,6 +352,8 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 					return runner.CommandResult{Stdout: `{"auth_method":"none","token_valid":false}`}, nil
 				}
 				return runner.CommandResult{}, &errs.TimeoutError{Command: "gws"}
+			case "duckdb":
+				return runner.CommandResult{}, errors.New("exec format error")
 			default:
 				return runner.CommandResult{Stdout: "ok\n"}, nil
 			}
@@ -351,6 +393,9 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	}
 	if c, ok := findCheck(doc.Checks, "tools", "gws"); !ok || !strings.Contains(c.Details, "timed out") {
 		t.Fatalf("expected gws timeout probe, got %+v (%v)", c, ok)
+	}
+	if c, ok := findCheck(doc.Checks, "tools", "duckdb"); !ok || !strings.Contains(c.Details, "capability probe failed (exec format error)") {
+		t.Fatalf("expected duckdb error detail, got %+v (%v)", c, ok)
 	}
 	if c, ok := findCheck(doc.Checks, "agents", "agy"); !ok || c.Status != "fail" {
 		t.Fatalf("expected unconfigured agy fail, got %+v (%v)", c, ok)

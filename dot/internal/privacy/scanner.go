@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -14,178 +15,92 @@ const (
 	hostHint  = "from untracked host config; remove it, or list an already-public name under privacy.allowed_tokens in ~/.config/dot.yaml"
 )
 
-var sshKeyCommentRe = regexp.MustCompile(`(?:ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+|sk-(?:ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)[ \t]+AAAA[A-Za-z0-9+/]*=*[ \t]+([^\s"'\\]+)`)
+var (
+	emailRe         = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`)
+	sshKeyCommentRe = regexp.MustCompile(`(?:ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+|sk-(?:ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)[ \t]+AAAA[A-Za-z0-9+/]*=*[ \t]+([^\s"'\\]+)`)
+)
 
 type emailHit struct {
 	full   string
 	domain string
 }
 
+func isASCIIAlphaNum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
 func isEmailLocalChar(b byte) bool {
 	return isASCIIAlphaNum(b) || b == '.' || b == '_' || b == '%' || b == '+' || b == '-'
-}
-
-func isEmailLeftBad(b byte) bool {
-	return isEmailLocalChar(b) || b == '\\'
-}
-
-func isASCIIAlpha(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
-}
-
-func isASCIIDigit(b byte) bool {
-	return b >= '0' && b <= '9'
-}
-
-func isASCIIAlphaNum(b byte) bool {
-	return isASCIIAlpha(b) || isASCIIDigit(b)
-}
-
-func isDomainChar(b byte) bool {
-	return isASCIIAlphaNum(b) || b == '-'
-}
-
-// findEmails performs a linear RE2-free scan matching Python's EMAIL_PATTERN boundary rules.
-func findEmails(text string) []emailHit {
-	var hits []emailHit
-	for at := range len(text) {
-		if text[at] != '@' {
-			continue
-		}
-		if hit, ok := matchEmailAt(text, at); ok {
-			hits = append(hits, hit)
-		}
-	}
-	return hits
 }
 
 func isEscapedWhitespace(text string, idx int) bool {
 	return idx >= 2 && text[idx-2] == '\\' && (text[idx-1] == 'n' || text[idx-1] == 'r' || text[idx-1] == 't')
 }
 
-func matchEmailAt(text string, at int) (emailHit, bool) {
-	n := len(text)
-	// Walk backward for local-part, stopping right after escaped \n, \r, or \t.
-	l := at
-	for l > 0 && isEmailLocalChar(text[l-1]) {
-		if isEscapedWhitespace(text, l) {
-			break
-		}
-		l--
-	}
-	if l == at {
-		return emailHit{}, false
-	}
-	// Left boundary check: allow escaped \n, \r, \t immediately before local part.
-	if l > 0 && isEmailLeftBad(text[l-1]) && !isEscapedWhitespace(text, l) {
-		return emailHit{}, false
-	}
-	// Walk forward for domain labels ending in .[A-Za-z]{2,}, then backtrack across trailing punctuation.
-	r := at + 1
-	if r >= n || !isDomainChar(text[r]) {
-		return emailHit{}, false
-	}
-	for r < n && (isDomainChar(text[r]) || text[r] == '.') {
-		r++
-	}
-	for end := r; end > at+1; end-- {
-		if end < n && (isASCIIAlphaNum(text[end]) || text[end] == '_') {
-			continue
-		}
-		dom := text[at+1 : end]
-		if validEmailDomainShape(dom) {
-			return emailHit{full: text[l:end], domain: dom}, true
-		}
-	}
-	return emailHit{}, false
-}
-
-func validEmailDomainShape(dom string) bool {
-	if dom == "" || strings.HasPrefix(dom, ".") || strings.HasSuffix(dom, ".") {
-		return false
-	}
-	labels := strings.Split(dom, ".")
-	if len(labels) < 2 {
-		return false
-	}
-	for _, label := range labels {
-		if label == "" {
-			return false
-		}
-		for i := range len(label) {
-			if !isDomainChar(label[i]) {
-				return false
+func findEmails(text string) []emailHit {
+	var hits []emailHit
+	for _, loc := range emailRe.FindAllStringIndex(text, -1) {
+		start, end := loc[0], loc[1]
+		// Trim past escaped \n, \r, or \t prefixes like "mail\\nalice@example.com".
+		for i := start; i < end; i++ {
+			if text[i] == '@' {
+				break
+			}
+			if isEscapedWhitespace(text, i+1) {
+				start = i + 1
 			}
 		}
-	}
-	tld := labels[len(labels)-1]
-	if len(tld) < 2 {
-		return false
-	}
-	for i := range len(tld) {
-		if !isASCIIAlpha(tld[i]) {
-			return false
+		if start > 0 && (isEmailLocalChar(text[start-1]) || text[start-1] == '\\') && !isEscapedWhitespace(text, start) {
+			continue
+		}
+		if end < len(text) && (isASCIIAlphaNum(text[end]) || text[end] == '_') {
+			continue
+		}
+		full := text[start:end]
+		_, dom, ok := strings.Cut(full, "@")
+		if ok && dom != "" {
+			hits = append(hits, emailHit{full: full, domain: dom})
 		}
 	}
-	return true
+	return hits
 }
 
-// foldWithOffsets lowercases text while tracking each folded byte's source rune span in text.
-func foldWithOffsets(text string) (folded string, starts, ends []int) {
-	var b strings.Builder
-	b.Grow(len(text))
-	starts = make([]int, 0, len(text))
-	ends = make([]int, 0, len(text))
-	for idx, r := range text {
-		rEnd := idx + len(string(r))
-		low := strings.ToLower(string(r))
-		for range len(low) {
-			starts = append(starts, idx)
-			ends = append(ends, rEnd)
-		}
-		b.WriteString(low)
-	}
-	return b.String(), starts, ends
-}
-
-// findTokens performs a linear case-insensitive boundary match for tokens (sorted longest first).
 func findTokens(text string, tokens []string) []string {
 	if len(tokens) == 0 || text == "" {
 		return nil
 	}
-	low, starts, ends := foldWithOffsets(text)
+	sorted := slices.Clone(tokens)
+	slices.SortFunc(sorted, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
+	parts := make([]string, 0, len(sorted))
+	for _, tok := range sorted {
+		if tok != "" {
+			parts = append(parts, regexp.QuoteMeta(tok))
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	re := regexp.MustCompile(`(?i)(?:` + strings.Join(parts, "|") + `)`)
 	seen := make(map[string]struct{})
 	var found []string
-	// Index matched spans to avoid emitting shorter substrings of an already-matched span.
-	for i := 0; i < len(low); {
-		if i > 0 && isASCIIAlphaNum(low[i-1]) {
-			i++
+	for _, loc := range re.FindAllStringIndex(text, -1) {
+		start, end := loc[0], loc[1]
+		if start > 0 && isASCIIAlphaNum(text[start-1]) {
 			continue
 		}
-		matched := ""
-		for _, tok := range tokens {
-			if i+len(tok) > len(low) {
-				continue
-			}
-			if !strings.HasPrefix(low[i:], tok) {
-				continue
-			}
-			if i+len(tok) < len(low) && isASCIIAlphaNum(low[i+len(tok)]) {
-				continue
-			}
-			matched = tok
-			break
-		}
-		if matched != "" {
-			orig := text[starts[i]:ends[i+len(matched)-1]]
-			if _, ok := seen[orig]; !ok {
-				seen[orig] = struct{}{}
-				found = append(found, orig)
-			}
-			i += len(matched)
+		if end < len(text) && isASCIIAlphaNum(text[end]) {
 			continue
 		}
-		i++
+		orig := text[start:end]
+		if _, ok := seen[orig]; !ok {
+			seen[orig] = struct{}{}
+			found = append(found, orig)
+		}
 	}
 	return found
 }
@@ -231,10 +146,7 @@ func ScanBlobBytes(rel string, raw []byte, tokens []string) []string {
 	if len(head) > 8192 {
 		head = head[:8192]
 	}
-	if bytes.IndexByte(head, 0) >= 0 {
-		return nil
-	}
-	if !utf8.Valid(raw) {
+	if bytes.IndexByte(head, 0) >= 0 || !utf8.Valid(raw) {
 		return nil
 	}
 	return ScanText(rel, string(raw), tokens)

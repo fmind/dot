@@ -56,7 +56,6 @@ func TestValidateNameAndListCheckSetExec(t *testing.T) {
 		t.Fatal(err)
 	}
 	var listDoc struct {
-		Schema  string         `json:"schema"`
 		Mode    string         `json:"mode"`
 		Passed  bool           `json:"passed"`
 		Secrets []secret.Entry `json:"secrets"`
@@ -64,7 +63,7 @@ func TestValidateNameAndListCheckSetExec(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &listDoc); err != nil {
 		t.Fatal(err)
 	}
-	if listDoc.Schema != "dot.secret/v1" || listDoc.Mode != "list" || !listDoc.Passed || len(listDoc.Secrets) != 1 || listDoc.Secrets[0].Name != "MY_TEST_KEY" {
+	if listDoc.Mode != "list" || !listDoc.Passed || len(listDoc.Secrets) != 1 || listDoc.Secrets[0].Name != "MY_TEST_KEY" {
 		t.Fatalf("unexpected list doc: %+v", listDoc)
 	}
 

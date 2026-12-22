@@ -25,7 +25,7 @@ func TestRunDefaultsAndFile(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatalf("invalid json: %v\n%s", err, out.String())
 	}
-	if doc["schema"] != "dot.config/v1" || doc["source"] != "defaults" {
+	if doc["source"] != "defaults" || doc["path"] == "" {
 		t.Fatalf("unexpected doc header: %+v", doc)
 	}
 

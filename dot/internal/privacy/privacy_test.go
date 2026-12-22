@@ -220,14 +220,13 @@ func TestRunPrivacyJSONAndQuiet(t *testing.T) {
 		t.Fatal("expected failure exit on dirty target")
 	}
 	var doc struct {
-		Schema  string                 `json:"schema"`
 		Passed  bool                   `json:"passed"`
 		Targets []privacy.TargetResult `json:"targets"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Schema != "dot.privacy/v1" || doc.Passed || len(doc.Targets) != 1 || doc.Targets[0].Path != dirty {
+	if doc.Passed || len(doc.Targets) != 1 || doc.Targets[0].Path != dirty {
 		t.Fatalf("unexpected doc: %+v", doc)
 	}
 }

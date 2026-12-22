@@ -21,7 +21,7 @@ import (
 
 const (
 	// GitHubHost is the default GitHub hostname managed by `dot login github`.
-	GitHubHost   = "github.com"
+	GitHubHost   = policy.GitHubHost
 	probeTimeout = 45 * time.Second
 )
 
@@ -65,8 +65,7 @@ func probeJSON(ctx context.Context, s *state.State, args []string) ([]byte, erro
 	if res.ReturnCode != 0 {
 		return nil, errs.New(errs.CodeAuth, args[0]+" status failed (exit "+strconv.Itoa(res.ReturnCode)+"); inspect the provider directly and retry")
 	}
-	var probeVal any
-	if err := json.Unmarshal([]byte(res.Stdout), &probeVal); err != nil {
+	if strings.TrimSpace(res.Stdout) == "" {
 		return nil, errs.New(errs.CodeAuth, args[0]+" returned invalid status JSON; inspect the provider directly and retry")
 	}
 	return []byte(res.Stdout), nil
@@ -84,6 +83,9 @@ func WorkspaceGranted(ctx context.Context, s *state.State) (map[string]struct{},
 	}
 	var generic map[string]any
 	if err := json.Unmarshal(raw, &generic); err != nil || generic == nil {
+		if err != nil {
+			return nil, errs.New(errs.CodeAuth, "gws returned invalid status JSON; inspect the provider directly and retry")
+		}
 		return nil, unknownProvider("workspace")
 	}
 	if authMethod, ok := generic["auth_method"].(string); ok && authMethod == "none" {
@@ -148,41 +150,41 @@ func WorkspaceReady(ctx context.Context, s *state.State, grants []string) (bool,
 
 // ParseGitHubEntry extracts the active github.com entry from `gh auth status --json hosts`.
 func ParseGitHubEntry(raw []byte) (*GitHubEntry, error) {
-	var top map[string]any
-	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
+	var top struct {
+		Hosts map[string][]map[string]any `json:"hosts"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil {
 		return nil, unknownProvider("github")
 	}
-	hostsMap, ok := top["hosts"].(map[string]any)
-	if !ok {
+	if top.Hosts == nil {
 		return nil, unknownProvider("github")
 	}
-	entriesVal, exists := hostsMap[GitHubHost]
-	if !exists {
+	rawEntries, exists := top.Hosts[GitHubHost]
+	if !exists || len(rawEntries) == 0 {
 		return nil, nil
 	}
-	entriesSlice, ok := entriesVal.([]any)
-	if !ok {
-		return nil, unknownProvider("github")
-	}
-	if len(entriesSlice) == 0 {
-		return nil, nil
-	}
-	for _, item := range entriesSlice {
-		if _, ok := item.(map[string]any); !ok {
+	for _, item := range rawEntries {
+		if item == nil {
 			return nil, unknownProvider("github")
 		}
 	}
-	var payload struct {
-		Hosts map[string][]GitHubEntry `json:"hosts"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return nil, unknownProvider("github")
-	}
 	var active []GitHubEntry
-	for _, e := range payload.Hosts[GitHubHost] {
-		if e.Active {
-			active = append(active, e)
+	for _, item := range rawEntries {
+		isActive, _ := item["active"].(bool)
+		if !isActive {
+			continue
 		}
+		stateStr, _ := item["state"].(string)
+		errStr, _ := item["error"].(string)
+		scopesStr, _ := item["scopes"].(string)
+		tokenSrc, _ := item["tokenSource"].(string)
+		active = append(active, GitHubEntry{
+			Active:      true,
+			State:       stateStr,
+			Error:       errStr,
+			Scopes:      scopesStr,
+			TokenSource: tokenSrc,
+		})
 	}
 	if len(active) != 1 {
 		return nil, unknownProvider("github")
@@ -193,7 +195,7 @@ func ParseGitHubEntry(raw []byte) (*GitHubEntry, error) {
 	}
 	if entry.State == "error" {
 		low := strings.ToLower(entry.Error)
-		if strings.Contains(low, "token is invalid") || strings.Contains(low, "(http 401)") || strings.Contains(low, "401 unauthorized") {
+		if strings.Contains(low, "token is invalid") || strings.Contains(low, "http 401") || strings.Contains(low, "401 unauthorized") {
 			return nil, nil
 		}
 	}
@@ -272,6 +274,9 @@ func GitHubPlaintextHeadlessOK(entry *GitHubEntry) bool {
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
+	if info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
+		return false
+	}
 	return info.Mode().Perm()&^0o600 == 0 && fsx.IsOwnedByCurrentUser(info)
 }
 
@@ -337,7 +342,15 @@ func GcloudReady(ctx context.Context, s *state.State, args []string) (bool, erro
 // ADCReady reports whether Application Default Credentials satisfy bundled GCP scopes.
 func ADCReady(ctx context.Context, s *state.State) (bool, error) {
 	if IsGCEVM() && os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") == "" {
-		gcloudDir := config.EnvPath("CLOUDSDK_CONFIG", filepath.Join(s.HomeDir(), ".config", "gcloud"))
+		fallback := ""
+		if os.Getenv("CLOUDSDK_CONFIG") == "" {
+			home, err := fsx.ResolveHome(s.HomeDir())
+			if err != nil {
+				return false, err
+			}
+			fallback = filepath.Join(home, ".config", "gcloud")
+		}
+		gcloudDir := config.EnvPath("CLOUDSDK_CONFIG", fallback)
 		adcFile := filepath.Join(gcloudDir, "application_default_credentials.json")
 		if info, err := os.Stat(adcFile); err != nil || !info.Mode().IsRegular() {
 			return false, nil //nolint:nilerr // missing ADC file means login needed

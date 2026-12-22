@@ -1,4 +1,4 @@
-package sync
+package configsync
 
 import (
 	"context"
@@ -9,7 +9,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -78,7 +77,6 @@ type hashInput struct {
 func hashInputs(files []hashInput, extra string) (string, error) {
 	h := sha256.New()
 	for _, f := range files {
-		// #nosec G304 -- caller hashes known managed theme, supagent, and systemd files.
 		data, err := os.ReadFile(f.path)
 		if err != nil {
 			return "", err
@@ -95,13 +93,12 @@ func hashInputs(files []hashInput, extra string) (string, error) {
 }
 
 func stampMatches(stamp, expected string) bool {
-	// #nosec G304 -- stamp path is under user cache dir.
 	data, err := os.ReadFile(stamp)
 	return err == nil && strings.TrimSpace(string(data)) == expected
 }
 
 func writeStamp(stamp, digest string) error {
-	if err := os.MkdirAll(filepath.Dir(stamp), 0o755); err != nil { // #nosec G301 -- non-secret cache dir
+	if err := os.MkdirAll(filepath.Dir(stamp), 0o755); err != nil { //nolint:gosec // G301: non-secret cache dir
 		return err
 	}
 	return fsx.WriteAtomicFile(stamp, []byte(digest+"\n"), 0o644)
@@ -134,7 +131,7 @@ func isExecutable(p string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
 }
 
-func resolveHookTool(name, home string, env map[string]string) (string, bool) {
+func resolveHookTool(r runner.Runner, name, home string, env map[string]string) (string, bool) {
 	shim := filepath.Join(home, ".local", "share", "mise", "shims", name)
 	if isExecutable(shim) {
 		return shim, true
@@ -143,7 +140,7 @@ func resolveHookTool(name, home string, env map[string]string) (string, bool) {
 		return p, true
 	}
 	if _, hasCustomPath := env["PATH"]; !hasCustomPath {
-		if p, err := exec.LookPath(name); err == nil {
+		if p, ok := r.Which(name); ok {
 			return p, true
 		}
 	}
@@ -151,7 +148,7 @@ func resolveHookTool(name, home string, env map[string]string) (string, bool) {
 }
 
 func syncBatTheme(ctx context.Context, r runner.Runner, home string, env map[string]string, write bool) (*Result, error) {
-	bat, ok := resolveHookTool("bat", home, env)
+	bat, ok := resolveHookTool(r, "bat", home, env)
 	theme := filepath.Join(home, ".config", "bat", "themes", "fmind.tmTheme")
 	if !ok {
 		return nil, nil
@@ -163,11 +160,15 @@ func syncBatTheme(ctx context.Context, r runner.Runner, home string, env map[str
 	if err != nil {
 		return nil, err
 	}
+	cacheDir := strings.TrimSpace(cacheRes.Stdout)
+	if cacheDir == "" || strings.ContainsAny(cacheDir, "\r\n") || !filepath.IsAbs(cacheDir) {
+		return nil, errs.New(errs.CodeRuntime, "bat --cache-dir returned an invalid path")
+	}
 	verRes, err := runHookTool(ctx, r, []string{bat, "--version"}, env, true)
 	if err != nil {
 		return nil, err
 	}
-	stamp := filepath.Join(strings.TrimSpace(cacheRes.Stdout), "fmind-theme.stamp")
+	stamp := filepath.Join(cacheDir, "fmind-theme.stamp")
 	digest, err := hashInputs([]hashInput{{"fmind.tmTheme", theme}}, strings.TrimSpace(verRes.Stdout))
 	if err != nil {
 		return nil, err
@@ -175,6 +176,7 @@ func syncBatTheme(ctx context.Context, r runner.Runner, home string, env map[str
 	if stampMatches(stamp, digest) {
 		return &Result{Spec: "hook:bat-theme", Target: stamp, Status: "ok"}, nil
 	}
+	reason := "bat theme cache stale"
 	if write {
 		if _, err := runHookTool(ctx, r, []string{bat, "cache", "--build"}, env, true); err != nil {
 			return nil, err
@@ -182,8 +184,9 @@ func syncBatTheme(ctx context.Context, r runner.Runner, home string, env map[str
 		if err := writeStamp(stamp, digest); err != nil {
 			return nil, err
 		}
+		reason = "rebuilt bat theme cache"
 	}
-	return &Result{Spec: "hook:bat-theme", Target: stamp, Status: "changed", Reason: "rebuilt bat theme cache", Diff: "# bat theme: rebuild\n"}, nil
+	return &Result{Spec: "hook:bat-theme", Target: stamp, Status: "changed", Reason: reason, Diff: "# bat theme: rebuild\n"}, nil
 }
 
 func supagentOutputsPresent(home string, sources []string) bool {
@@ -216,7 +219,7 @@ func StaleSupagents(home string, sources []string) ([]string, error) {
 	}
 	entries, err := os.ReadDir(installedDir)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, err
@@ -279,7 +282,7 @@ func applySupagents(ctx context.Context, r runner.Runner, supBin, sourceDir, sta
 }
 
 func syncSupagents(ctx context.Context, r runner.Runner, source, home, cacheDir string, env map[string]string, write bool) (*Result, error) {
-	supBin, ok := resolveHookTool("supagents", home, env)
+	supBin, ok := resolveHookTool(r, "supagents", home, env)
 	if !ok {
 		return nil, nil
 	}
@@ -313,17 +316,41 @@ func syncSupagents(ctx context.Context, r runner.Runner, source, home, cacheDir 
 			return nil, err
 		}
 	}
-	reason := "compiled supagents"
+	reason := "supagents out of date"
+	if write {
+		reason = "compiled supagents"
+	}
 	diff := "# supagents: compile\n"
 	if len(stale) > 0 {
 		names := make([]string, len(stale))
 		for i, p := range stale {
 			names[i] = filepath.Base(p)
 		}
-		reason = fmt.Sprintf("compiled supagents and pruned %d stale file(s)", len(stale))
+		if write {
+			reason = fmt.Sprintf("compiled supagents and pruned %d stale file(s)", len(stale))
+		} else {
+			reason = fmt.Sprintf("supagents out of date (%d stale file(s))", len(stale))
+		}
 		diff += "# supagents: prune " + strings.Join(names, ", ") + "\n"
 	}
 	return &Result{Spec: "hook:supagents", Target: stamp, Status: "changed", Reason: reason, Diff: diff}, nil
+}
+
+func applySystemdReload(ctx context.Context, r runner.Runner, systemctl, stamp, digest string, env map[string]string, stderr io.Writer) error {
+	if _, err := runHookTool(ctx, r, []string{systemctl, "--user", "daemon-reload"}, env, true); err != nil {
+		return err
+	}
+	if _, err := runHookTool(ctx, r, []string{systemctl, "--user", "start", "antigravity-cli-daemon-update.timer"}, env, true); err != nil {
+		return err
+	}
+	active, err := runHookTool(ctx, r, []string{systemctl, "--user", "is-active", "--quiet", "antigravity-cli-daemon.service"}, env, false)
+	if err != nil && (errors.Is(err, context.Canceled) || ctx.Err() != nil || errs.CodeOf(err) == errs.CodeTimeout) {
+		return err
+	}
+	if err == nil && active.ReturnCode == 0 && stderr != nil {
+		_, _ = io.WriteString(stderr, daemonRestartNotice)
+	}
+	return writeStamp(stamp, digest)
 }
 
 func syncSystemdUser(ctx context.Context, r runner.Runner, home, cacheDir string, env map[string]string, write bool, stderr io.Writer) (*Result, error) {
@@ -343,8 +370,14 @@ func syncSystemdUser(ctx context.Context, r runner.Runner, home, cacheDir string
 		return nil, nil
 	}
 	probeRes, err := runHookTool(ctx, r, []string{systemctl, "--user", "show-environment"}, env, false)
-	if err != nil || probeRes.ReturnCode != 0 {
-		return nil, nil //nolint:nilerr // no active user manager
+	if err != nil {
+		if errors.Is(err, context.Canceled) || ctx.Err() != nil || errs.CodeOf(err) == errs.CodeTimeout {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if probeRes.ReturnCode != 0 {
+		return nil, nil
 	}
 	stamp := filepath.Join(cacheDir, "systemd-user.stamp")
 	digest, err := hashInputs(units, "")
@@ -354,22 +387,14 @@ func syncSystemdUser(ctx context.Context, r runner.Runner, home, cacheDir string
 	if stampMatches(stamp, digest) {
 		return &Result{Spec: "hook:systemd-user", Target: stamp, Status: "ok"}, nil
 	}
+	reason := "systemd user units changed"
 	if write {
-		if _, err := runHookTool(ctx, r, []string{systemctl, "--user", "daemon-reload"}, env, true); err != nil {
+		if err := applySystemdReload(ctx, r, systemctl, stamp, digest, env, stderr); err != nil {
 			return nil, err
 		}
-		if _, err := runHookTool(ctx, r, []string{systemctl, "--user", "start", "antigravity-cli-daemon-update.timer"}, env, true); err != nil {
-			return nil, err
-		}
-		active, err := runHookTool(ctx, r, []string{systemctl, "--user", "is-active", "--quiet", "antigravity-cli-daemon.service"}, env, false)
-		if err == nil && active.ReturnCode == 0 && stderr != nil {
-			_, _ = io.WriteString(stderr, daemonRestartNotice)
-		}
-		if err := writeStamp(stamp, digest); err != nil {
-			return nil, err
-		}
+		reason = "reloaded systemd user units"
 	}
-	return &Result{Spec: "hook:systemd-user", Target: stamp, Status: "changed", Reason: "reloaded systemd user units", Diff: "# systemd-user: daemon-reload\n"}, nil
+	return &Result{Spec: "hook:systemd-user", Target: stamp, Status: "changed", Reason: reason, Diff: "# systemd-user: daemon-reload\n"}, nil
 }
 
 // SyncWorkstationHooks runs stamped bat theme, supagents compile, and Linux systemd-user reload hooks via Runner.
@@ -391,12 +416,21 @@ func SyncWorkstationHooks(ctx context.Context, opts HooksOptions) ([]Result, err
 	baseEnv["HOME"] = opts.Home
 	cRoot := cacheRoot(opts.Home, baseEnv, isolated)
 	if isolated {
-		delete(baseEnv, "XDG_CACHE_HOME")
+		for _, k := range []string{
+			"XDG_CACHE_HOME",
+			"XDG_CONFIG_HOME",
+			"XDG_DATA_HOME",
+			"XDG_STATE_HOME",
+			"XDG_RUNTIME_DIR",
+			"DBUS_SESSION_BUS_ADDRESS",
+		} {
+			delete(baseEnv, k)
+		}
 	}
 	cacheDir := filepath.Join(cRoot, "fmind-dot")
 	errStream := opts.Stderr
 	if errStream == nil {
-		errStream = os.Stderr //nolint:forbidigo // intentional default stderr fallback when caller omits Writer
+		errStream = io.Discard
 	}
 
 	var out []Result

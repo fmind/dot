@@ -11,7 +11,7 @@
 //
 //	-h, --help     show help message and exit
 //	-V, --version  print the version
-//	-j, --json     emit structured JSON (dot.secret/v1) with --check or --list
+//	-j, --json     emit structured JSON with --check or --list
 //	--no-color     disable ANSI color output
 //	--check        verify secret presence and permissions without running a command
 //	--list         list stored secret names and permissions without reading values
@@ -55,7 +55,7 @@ or store a secret via hidden TTY input.
 options:
   -h, --help      show this help message and exit
   -V, --version   show program's version number and exit
-  -j, --json      emit structured JSON (dot.secret/v1) with --check or --list
+  -j, --json      emit structured JSON with --check or --list
   --no-color      disable ANSI color output
   --check         verify secret presence and permissions without executing a command
   --list          list stored secret names and permissions without reading values
@@ -116,15 +116,15 @@ func parseArgs(args []string) parsedArgs {
 	return p
 }
 
-func watchSignals(mode string, stdin io.Reader, stderr io.Writer) func() {
-	if mode == "" {
+func watchSignals(mode string, stdin io.Reader, stderr io.Writer, onExit func(int)) func() {
+	if mode == "" || onExit == nil {
 		return func() {}
 	}
 	var savedTerm *term.State
 	termFD := -1
 	if mode == "--set" {
-		if f, ok := stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) { // #nosec G115 -- fd fits int
-			termFD = int(f.Fd()) // #nosec G115 -- fd fits int
+		if f, ok := stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+			termFD = int(f.Fd())
 			savedTerm, _ = term.GetState(termFD)
 		}
 	}
@@ -140,10 +140,11 @@ func watchSignals(mode string, stdin io.Reader, stderr io.Writer) func() {
 			}
 			if sig == syscall.SIGTERM {
 				_, _ = io.WriteString(stderr, "Terminated.\n")
-				os.Exit(143)
+				onExit(143)
+			} else {
+				_, _ = io.WriteString(stderr, "Cancelled.\n")
+				onExit(130)
 			}
-			_, _ = io.WriteString(stderr, "Cancelled.\n")
-			os.Exit(130)
 		case <-done:
 		}
 	}()
@@ -186,6 +187,10 @@ func dispatch(p parsedArgs, deps secret.Deps) error {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runWithExit(args, stdin, stdout, stderr, nil)
+}
+
+func runWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, onExit func(int)) int {
 	p := parseArgs(args)
 	if p.help {
 		if _, err := io.WriteString(stdout, helpText); err != nil && !errors.Is(err, syscall.EPIPE) {
@@ -203,7 +208,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return reportErr(stderr, p.noColor, p.parseErr)
 	}
 
-	stop := watchSignals(p.mode, stdin, stderr)
+	stop := watchSignals(p.mode, stdin, stderr, onExit)
 	defer stop()
 
 	deps := secret.Deps{
@@ -234,5 +239,5 @@ func reportErr(stderr io.Writer, noColor bool, err error) int {
 func main() {
 	// Convert broken stdout pipes to EPIPE errors so run exits 0 quietly.
 	signal.Ignore(syscall.SIGPIPE)
-	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(runWithExit(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Exit))
 }

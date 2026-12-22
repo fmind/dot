@@ -109,7 +109,6 @@ func TestStatusAndPullContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	var statusDoc struct {
-		Schema         string              `json:"schema"`
 		Complete       bool                `json:"complete"`
 		NeedsAttention bool                `json:"needs_attention"`
 		RemoteState    string              `json:"remote_state"`
@@ -118,7 +117,7 @@ func TestStatusAndPullContracts(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &statusDoc); err != nil {
 		t.Fatal(err)
 	}
-	if statusDoc.Schema != "dot.status/v1" || !statusDoc.Complete || !statusDoc.NeedsAttention || statusDoc.RemoteState != "cached" {
+	if !statusDoc.Complete || !statusDoc.NeedsAttention || statusDoc.RemoteState != "cached" {
 		t.Fatalf("unexpected status doc: %+v", statusDoc)
 	}
 	if len(statusDoc.Repositories) != 1 || statusDoc.Repositories[0].Branch != "main" {
@@ -126,19 +125,11 @@ func TestStatusAndPullContracts(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{r}, AsJSON: true}); err != nil {
+	if err := repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{r}}); err != nil {
 		t.Fatal(err)
 	}
-	var pullDoc struct {
-		Schema       string            `json:"schema"`
-		Complete     bool              `json:"complete"`
-		Repositories []repo.PullResult `json:"repositories"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &pullDoc); err != nil {
-		t.Fatal(err)
-	}
-	if pullDoc.Schema != "dot.pull/v1" || !pullDoc.Complete || len(pullDoc.Repositories) != 1 || !pullDoc.Repositories[0].NoUpstream {
-		t.Fatalf("unexpected pull doc: %+v", pullDoc)
+	if !strings.Contains(out.String(), "no upstream") {
+		t.Fatalf("unexpected pull output: %s", out.String())
 	}
 }
 
@@ -186,32 +177,18 @@ func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
 
 	// Workspace scan exercises pullOne for clean, behind, dirty, and diverged.
 	out.Reset()
-	err := repo.RunPull(t.Context(), s, repo.PullOptions{AsJSON: true})
+	err := repo.RunPull(t.Context(), s, repo.PullOptions{})
 	if errs.CodeOf(err) != errs.CodeRuntime {
 		t.Fatalf("expected runtime error for diverged repo, got %v", err)
 	}
-	var doc struct {
-		Complete     bool              `json:"complete"`
-		Repositories []repo.PullResult `json:"repositories"`
+	for _, want := range []string{"clean", "behind", "dirty worktree", "diverged"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in pull output:\n%s", want, out.String())
+		}
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if doc.Complete || len(doc.Repositories) != 4 {
-		t.Fatalf("unexpected pull doc: %+v", doc)
-	}
-	byBase := make(map[string]repo.PullResult)
-	for _, r := range doc.Repositories {
-		byBase[filepath.Base(r.Path)] = r
-	}
-	if byBase["behind"].Commits != 1 || byBase["behind"].Error != "" {
-		t.Fatalf("behind result = %+v", byBase["behind"])
-	}
-	if !byBase["dirty"].Dirty || byBase["dirty"].Skipped != "dirty worktree" {
-		t.Fatalf("dirty result = %+v", byBase["dirty"])
-	}
-	if byBase["diverged"].Ahead != 1 || !strings.Contains(byBase["diverged"].Error, "diverged") {
-		t.Fatalf("diverged result = %+v", byBase["diverged"])
+	// Verify behind was actually fast-forwarded.
+	if _, err := os.Stat(filepath.Join(behind, "UP.md")); err != nil {
+		t.Fatalf("behind repo was not fast-forwarded: %v", err)
 	}
 
 	// Text table rendering after fast-forward shows clean repo and diverged error.

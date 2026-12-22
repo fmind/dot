@@ -56,7 +56,6 @@ func isUnsafeChar(r rune) bool {
 
 // ReadUTF8 reads a UTF-8 file and flags unsafe control or invisible/bidi Unicode characters.
 func ReadUTF8(p, rel, verb string) (string, bool, []string) {
-	// #nosec G304 -- validating repository skill files.
 	data, err := os.ReadFile(p)
 	if err != nil {
 		return "", false, []string{fmt.Sprintf("%s: %s: %v", rel, verb, err)}
@@ -198,6 +197,14 @@ func isTemplateDoc(skillDir, res string) bool {
 	return slices.Contains(parts[:max(0, len(parts)-1)], "templates")
 }
 
+func resourceIsLinked(doc, docText, res, resolved string, linked map[string]struct{}) bool {
+	if _, hit := linked[resolved]; hit {
+		return true
+	}
+	relStr, err := filepath.Rel(filepath.Dir(doc), res)
+	return err == nil && containsRelPathRef(docText, filepath.ToSlash(relStr))
+}
+
 func reachableResources(skill string, texts map[string]string, resources map[string]struct{}, skillTargets []string) map[string]struct{} {
 	skillDir := filepath.Dir(skill)
 	resolvedRes := make(map[string]string, len(resources))
@@ -220,16 +227,7 @@ func reachableResources(skill string, texts map[string]string, resources map[str
 		}
 		linked := resolveLinkedPaths(doc, targets)
 		for res := range resources {
-			if _, ok := reached[res]; ok {
-				continue
-			}
-			_, hit := linked[resolvedRes[res]]
-			if !hit {
-				if relStr, err := filepath.Rel(filepath.Dir(doc), res); err == nil {
-					hit = containsRelPathRef(docText, filepath.ToSlash(relStr))
-				}
-			}
-			if !hit {
+			if _, ok := reached[res]; ok || !resourceIsLinked(doc, docText, res, resolvedRes[res], linked) {
 				continue
 			}
 			reached[res] = struct{}{}

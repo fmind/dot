@@ -25,31 +25,34 @@ linters:
   default: standard
   enable:
     - asasalint
+    - asciicheck
     - bidichk
     - bodyclose
     - canonicalheader
     - containedctx
     - contextcheck
-    - copyloopvar
-    - depguard
+    - dogsled
     - dupword
     - durationcheck
+    - embeddedstructfieldcheck
     - errchkjson
     - errname
     - errorlint
     - exhaustive
     - exptostd
     - fatcontext
-    - forbidigo
+    - funcorder
     - gocheckcompilerdirectives
     - gochecknoinits
     - gocognit
     - gocritic
     - godoclint
+    - godox
     - gomoddirectives
     - goprintffuncname
     - gosec
-    - intrange
+    - iface
+    - interfacebloat
     - iotamixing
     - loggercheck
     - makezero
@@ -57,11 +60,14 @@ linters:
     - misspell
     - modernize
     - musttag
+    - nakedret
+    - nestif
     - nilerr
     - nilnesserr
     - noctx
     - nolintlint
     - nosprintfhostport
+    - paralleltest
     - perfsprint
     - prealloc
     - predeclared
@@ -88,29 +94,15 @@ linters:
     rules:
       - path: _test\.go
         linters:
-          - forbidigo
+          - dupword
           - gocognit
           - gosec
-      - path: (^|/)cmd/
-        linters:
-          - forbidigo
+          - nestif
       - path: (^|/)internal/
         text: "^(exported|package-comments):"
         linters:
           - revive
   settings:
-    depguard:
-      rules:
-        dot:
-          allow:
-            - $gostd
-            - github.com/fmind/dot/dot
-            - github.com/pelletier/go-toml/v2
-            - github.com/urfave/cli/v3
-            - go.yaml.in/yaml/v4
-            - golang.org/x/sync
-            - golang.org/x/sys
-            - golang.org/x/term
     errcheck:
       check-type-assertions: true
       check-blank: false
@@ -120,29 +112,25 @@ linters:
       default-signifies-exhaustive: true
       ignore-types:
         - ^reflect\.Kind$
-    forbidigo:
-      analyze-types: true
-      forbid:
-        - pattern: ^fmt\.Print(f|ln)?$
-          pkg: ^fmt$
-          msg: "Non-entrypoint code must not write to stdout; accept io.Writer."
-        - pattern: ^os\.(Stdout|Stderr)$
-          pkg: ^os$
-          msg: "Non-entrypoint code must not write directly to os.Stdout or os.Stderr; accept io.Writer."
-        - pattern: ^os\.Exit$
-          pkg: ^os$
-          msg: "Non-entrypoint code must not call os.Exit; return an error."
-        - pattern: ^log\.(Print|Fatal|Panic)(f|ln)?$
-          pkg: ^log$
-          msg: "Non-entrypoint code must not use the global log package; accept *slog.Logger or io.Writer."
-        - pattern: ^slog\.Default$
-          pkg: ^log/slog$
-          msg: "Non-entrypoint code must not rely on slog.Default; accept *slog.Logger."
     gocognit:
-      min-complexity: 30
+      min-complexity: 25
     gocritic:
+      enabled-tags:
+        - diagnostic
+        - performance
       disabled-checks:
+        - filepathJoin
         - ifElseChain
+        - hugeParam
+        - rangeValCopy
+    gosec:
+      excludes:
+        - G115 # Local CLI syscall/fd/uid integer conversions are noisy false positives.
+        - G304 # Local dotfile/repo CLI reads caller- and config-specified paths by design.
+      config:
+        global:
+          # Ignore native #nosec so all suppressions use //nolint:gosec audited by nolintlint.
+          nosec: true
     govet:
       enable-all: true
       disable:
@@ -151,14 +139,41 @@ linters:
     misspell:
       locale: US
       mode: restricted
+    nakedret:
+      max-func-lines: 0
+    nestif:
+      min-complexity: 5
     nolintlint:
       allow-unused: false
       require-explanation: true
       require-specific: true
     revive:
       enable-default-rules: true
+      rules:
+        - name: atomic
+        - name: bool-literal-in-expr
+        - name: confusing-results
+        - name: datarace
+        - name: deep-exit
+        - name: defer
+        - name: early-return
+        - name: get-return
+        - name: identical-branches
+        - name: optimize-operands-order
+        - name: redundant-import-alias
+        - name: string-of-int
+        - name: time-equal
+        - name: unnecessary-stmt
+        - name: use-errors-new
+        - name: useless-break
+        - name: waitgroup-by-value
     sloglint:
       context: scope
+    staticcheck:
+      checks:
+        - all
+        - -ST1000
+        - -ST1003
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

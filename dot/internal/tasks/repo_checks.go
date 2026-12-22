@@ -16,37 +16,12 @@ import (
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
-// CheckChezmoi renders the chezmoi source tree into an isolated destination and state DB.
-func CheckChezmoi(ctx context.Context, root string, r runner.Runner) error {
-	tmp, err := os.MkdirTemp("", "dot-chezmoi-check-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	dest := filepath.Join(tmp, "dest")
-	if err := os.MkdirAll(dest, 0o755); err != nil { // #nosec G301 -- temp test dest
-		return err
-	}
-	cfg := filepath.Join(tmp, "chezmoi.toml")
-	stateDB := filepath.Join(tmp, "state.boltdb")
-	if _, err := r.Run(ctx, []string{
-		"chezmoi", "init", "--source", root, "--config-path", cfg, "--persistent-state", stateDB, "--promptDefaults",
-	}, runner.RunOptions{Dir: root, Timeout: 60 * time.Second, Check: true}); err != nil {
-		return err
-	}
-	_, err = r.Run(ctx, []string{
-		"chezmoi", "apply", "--dry-run", "--force", "--source", root, "--destination", dest, "--config", cfg, "--persistent-state", stateDB,
-	}, runner.RunOptions{Dir: root, Timeout: 60 * time.Second, Check: true})
-	return err
-}
-
 // CheckShellYAML lints managed shell blocks from configs/shell.yaml with shellcheck.
 func CheckShellYAML(ctx context.Context, root string, r runner.Runner) error {
 	shellSpec := filepath.Join(root, "configs", "shell.yaml")
 	if !isFile(shellSpec) {
 		return nil
 	}
-	// #nosec G304 -- checkout configs/shell.yaml.
 	data, err := os.ReadFile(shellSpec)
 	if err != nil {
 		return err
@@ -127,23 +102,6 @@ func (f *fixedVersions) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func scrubbedMiseEnv() map[string]string {
-	env := make(map[string]string)
-	for _, kv := range os.Environ() {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok {
-			continue
-		}
-		if strings.HasPrefix(k, "MISE_") {
-			if _, keep := allowedAmbientMiseVars[k]; !keep {
-				continue
-			}
-		}
-		env[k] = v
-	}
-	return env
-}
-
 type miseAuditTarget struct {
 	label string
 	dir   string
@@ -172,6 +130,13 @@ func runMiseAuditTarget(ctx context.Context, r runner.Runner, t miseAuditTarget,
 		} `json:"vulnerabilities"`
 	}
 	if err := json.Unmarshal([]byte(res.Stdout), &payload); err != nil {
+		detail := runner.DiagnosticLine(res.Stderr, 200)
+		if res.ReturnCode != 0 && detail != "" {
+			return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): exit %d: %s", t.label, res.ReturnCode, detail))
+		}
+		if detail != "" {
+			return nil, errs.Wrap(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): invalid JSON: %v (%s)", t.label, err, detail), err)
+		}
 		return nil, errs.Wrap(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): invalid JSON: %v", t.label, err), err)
 	}
 	if payload.Vulnerabilities == nil {
@@ -233,4 +198,43 @@ func CheckMiseAudit(ctx context.Context, root string, r runner.Runner, stderr io
 		return errs.New(errs.CodeRuntime, "fixable vulnerabilities found in mise audit")
 	}
 	return nil
+}
+
+// FindRoot returns the repository root (walking up from cwd until dot/go.mod and mise.toml exist).
+func FindRoot() (string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return FindRootFrom(cwd)
+}
+
+// FindRootFrom walks up from dir until mise.toml and dot/go.mod exist, failing closed otherwise.
+func FindRootFrom(dir string) (string, error) {
+	cur := dir
+	for {
+		if isFile(filepath.Join(cur, "mise.toml")) && isFile(filepath.Join(cur, "dot", "go.mod")) {
+			return cur, nil
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", errs.New(errs.CodeRuntime, "could not locate repository root (missing mise.toml and dot/go.mod)")
+		}
+		cur = parent
+	}
+}
+
+func isFile(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
+}
+
+func isSymlink(p string) bool {
+	info, err := os.Lstat(p)
+	return err == nil && info.Mode()&os.ModeSymlink != 0
 }

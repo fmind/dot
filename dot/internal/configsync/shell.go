@@ -1,6 +1,7 @@
-package sync
+package configsync
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 )
@@ -34,7 +36,6 @@ type shellEntry struct {
 }
 
 func loadShellSpecs(specPath string) ([]shellEntry, error) {
-	// #nosec G304 -- specPath is checkout configs/shell.yaml.
 	data, err := os.ReadFile(specPath)
 	if err != nil {
 		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: invalid shell spec YAML: %v", specPath, err))
@@ -45,6 +46,9 @@ func loadShellSpecs(specPath string) ([]shellEntry, error) {
 	}
 	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 || root.Content[0].Kind != yaml.SequenceNode {
 		return nil, errs.New(errs.CodeRuntime, specPath+": shell spec must be a YAML list")
+	}
+	if err := config.CheckDuplicateKeys(root.Content[0], nil); err != nil {
+		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: invalid shell spec YAML: %v", specPath, err))
 	}
 	seq := root.Content[0]
 	entries := make([]shellEntry, 0, len(seq.Content))
@@ -129,6 +133,7 @@ func validateShellBlocks(specPath string, blocks []shellBlock) error {
 }
 
 func applyManagedBlock(text, name, body, position string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	begin := "# chezmoi: " + name
 	end := "# chezmoi: end " + name
 	block := begin + "\n" + strings.TrimSuffix(body, "\n") + "\n" + end
@@ -149,7 +154,22 @@ func applyManagedBlock(text, name, body, position string) string {
 	return text + "\n" + block + "\n"
 }
 
-func syncOneShellEntry(specPath string, entry shellEntry, home, activeOS string, write bool) (Result, error) {
+func resolveShellMode(specMode string, exists bool, info os.FileInfo) (targetMode, explicitMode os.FileMode, hasExplicit bool, err error) {
+	if specMode != "" {
+		m, parseErr := strconv.ParseUint(specMode, 8, 32)
+		if parseErr != nil {
+			return 0, 0, false, parseErr
+		}
+		explicitMode = os.FileMode(m)
+		return explicitMode, explicitMode, true, nil
+	}
+	if exists {
+		return info.Mode().Perm(), 0, false, nil
+	}
+	return 0o644, 0, false, nil
+}
+
+func syncOneShellEntry(ctx context.Context, specPath string, entry shellEntry, home, activeOS string, write bool) (Result, error) {
 	specID := filepath.Base(specPath) + ":" + entry.Target
 	target, err := resolveHomeRel(entry.Target, home, specPath)
 	if err != nil {
@@ -176,38 +196,17 @@ func syncOneShellEntry(specPath string, entry shellEntry, home, activeOS string,
 	for _, b := range entry.Blocks {
 		rendered = applyManagedBlock(rendered, b.Name, b.Body, b.Position)
 	}
-	var explicitMode os.FileMode
-	hasExplicit := false
-	if entry.Mode != "" {
-		m, err := strconv.ParseUint(entry.Mode, 8, 32)
-		if err != nil {
-			return Result{}, err
-		}
-		explicitMode = os.FileMode(m)
-		hasExplicit = true
-	}
-	targetMode := os.FileMode(0o644)
-	if hasExplicit {
-		targetMode = explicitMode
-	} else if exists {
-		targetMode = info.Mode().Perm()
+	targetMode, explicitMode, hasExplicit, err := resolveShellMode(entry.Mode, exists, info)
+	if err != nil {
+		return Result{}, err
 	}
 	label := displayTargetLabel(target, home)
 	if exists && rendered == existing {
-		if !hasExplicit || info.Mode().Perm() == explicitMode {
-			return Result{Spec: specID, Target: target, Status: "ok"}, nil
-		}
-		note := fmt.Sprintf("mode %04o -> %04o", info.Mode().Perm(), explicitMode)
-		if write {
-			if msg := fsx.RepairRegularFile(target, info.Mode().Perm(), explicitMode); msg != "" {
-				return Result{}, errs.New(errs.CodeRuntime, msg+": "+target)
-			}
-		}
-		return Result{Spec: specID, Target: target, Status: "changed", Reason: note, Diff: "# " + label + ": " + note + "\n"}, nil
+		return reconcileShellMode(specID, target, label, info.Mode().Perm(), explicitMode, hasExplicit, write)
 	}
-	diffText := UnifiedDiff(existing, rendered, "a/"+label, "b/"+label)
+	diffText := UnifiedDiff(ctx, existing, rendered, "a/"+label, "b/"+label)
 	if write {
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { // #nosec G301 -- home/parent shell dirs
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // G301: home/parent shell dirs
 			return Result{}, err
 		}
 		if err := fsx.WriteAtomicFile(target, []byte(rendered), targetMode); err != nil {
@@ -215,4 +214,17 @@ func syncOneShellEntry(specPath string, entry shellEntry, home, activeOS string,
 		}
 	}
 	return Result{Spec: specID, Target: target, Status: "changed", Diff: diffText}, nil
+}
+
+func reconcileShellMode(specID, target, label string, curMode, explicitMode os.FileMode, hasExplicit, write bool) (Result, error) {
+	if !hasExplicit || curMode == explicitMode {
+		return Result{Spec: specID, Target: target, Status: "ok"}, nil
+	}
+	note := fmt.Sprintf("mode %04o -> %04o", curMode, explicitMode)
+	if write {
+		if msg := fsx.RepairRegularFile(target, curMode, explicitMode); msg != "" {
+			return Result{}, errs.New(errs.CodeRuntime, msg+": "+target)
+		}
+	}
+	return Result{Spec: specID, Target: target, Status: "changed", Reason: note, Diff: "# " + label + ": " + note + "\n"}, nil
 }

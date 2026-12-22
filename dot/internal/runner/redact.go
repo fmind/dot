@@ -8,175 +8,98 @@ import (
 )
 
 var (
-	credentialURLRe = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@`)
+	ansiRe          = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[\x20-\x2f]*[\x40-\x7e]`)
+	credentialURLRe = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s?#]+@`)
 	prefixedTokenRe = regexp.MustCompile(
 		`(?:\b(?:gh[opsur]_|github_pat_|glpat-|sk-|xai-|pypi-|hf_|npm_)[A-Za-z0-9_+/=-]{20,}` +
 			`|\bxox[abprs]-[A-Za-z0-9_+/=-]{10,}|\bAIza[A-Za-z0-9_+/=-]{35,}|\bya29\.[A-Za-z0-9._-]{20,}` +
 			`|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b` +
-			`|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+)`,
+			`|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+` +
+			`|(?:\A|[^A-Za-z0-9])1//0[A-Za-z0-9_+/=-]{20,})`,
 	)
-	refreshTokenRe = regexp.MustCompile(`1//0[A-Za-z0-9_+/=-]{20,}`)
-	pathRe         = regexp.MustCompile(`[~/][^\s'"]*`)
+	hex40Re      = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	upperSnakeRe = regexp.MustCompile(`^[A-Z][A-Z0-9]*_[A-Z0-9_]*$`)
+	tokenSpanRe  = regexp.MustCompile(`[A-Za-z0-9_+/=-]{20,}`)
+	pathSegRe    = regexp.MustCompile(`(?:^|[ \t'"(=])([~/][^\s'"]*)`)
 )
 
-func isAlphaNum(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
-}
-
-func isTokenChar(b byte) bool {
-	return isAlphaNum(b) || b == '_' || b == '+' || b == '/' || b == '=' || b == '-'
-}
-
-func isHex40(s string) bool {
-	if len(s) != 40 {
-		return false
-	}
+func hasClasses(s string, needUpperLower bool) bool {
+	var upper, lower, digit, sym bool
 	for i := range len(s) {
 		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
-}
-
-func isUpperSnake(s string) bool {
-	if len(s) == 0 || s[0] < 'A' || s[0] > 'Z' {
-		return false
-	}
-	hasUnderscore := false
-	for i := 1; i < len(s); i++ {
-		c := s[i]
-		if c == '_' {
-			hasUnderscore = true
-			continue
-		}
-		if (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
-			return false
-		}
-	}
-	return hasUnderscore
-}
-
-func isOpaqueToken(s string) bool {
-	if len(s) < 32 || isHex40(s) || isUpperSnake(s) {
-		return false
-	}
-	hasAlpha, hasDigitOrSym := false, false
-	for i := range len(s) {
-		c := s[i]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
-			hasAlpha = true
-		} else if (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=' {
-			hasDigitOrSym = true
-		}
-	}
-	return hasAlpha && hasDigitOrSym
-}
-
-func redactRefreshTokens(s string) string {
-	var out strings.Builder
-	pos := 0
-	for {
-		idx := refreshTokenRe.FindStringIndex(s[pos:])
-		if idx == nil {
-			out.WriteString(s[pos:])
-			break
-		}
-		start, end := pos+idx[0], pos+idx[1]
-		if start > 0 && isAlphaNum(s[start-1]) {
-			out.WriteString(s[pos:end])
-		} else {
-			out.WriteString(s[pos:start])
-			out.WriteString("<redacted>")
-		}
-		pos = end
-	}
-	return out.String()
-}
-
-func redactOpaqueTokens(s string) string {
-	s = prefixedTokenRe.ReplaceAllString(s, "<redacted>")
-	s = redactRefreshTokens(s)
-	var out strings.Builder
-	i := 0
-	for i < len(s) {
-		if !isTokenChar(s[i]) {
-			out.WriteByte(s[i])
-			i++
-			continue
-		}
-		j := i
-		for j < len(s) && isTokenChar(s[j]) {
-			j++
-		}
-		seg := s[i:j]
-		if isOpaqueToken(seg) {
-			out.WriteString("<redacted>")
-		} else {
-			out.WriteString(seg)
-		}
-		i = j
-	}
-	return out.String()
-}
-
-func isPathTokenSegment(seg string) bool {
-	if len(seg) < 20 {
-		return false
-	}
-	hasUpper, hasLower, hasDigit := false, false, false
-	for i := range len(seg) {
-		c := seg[i]
 		switch {
 		case c >= 'A' && c <= 'Z':
-			hasUpper = true
+			upper = true
 		case c >= 'a' && c <= 'z':
-			hasLower = true
+			lower = true
 		case c >= '0' && c <= '9':
-			hasDigit = true
-		case c == '_' || c == '+' || c == '=' || c == '-':
-		default:
-			return false
+			digit = true
+		case c == '+' || c == '=' || c == '/':
+			sym = true
 		}
 	}
-	return hasUpper && hasLower && hasDigit
+	if needUpperLower {
+		return upper && lower && (digit || sym)
+	}
+	return (upper || lower) && (digit || sym)
 }
 
-func redactPath(p string) string {
-	p = prefixedTokenRe.ReplaceAllString(p, "<redacted>")
-	p = redactRefreshTokens(p)
+func isSecretSegment(seg string, minLen int, needUpperLower bool) bool {
+	return len(seg) >= minLen && !hex40Re.MatchString(seg) && !upperSnakeRe.MatchString(seg) && hasClasses(seg, needUpperLower)
+}
+
+func redactPrefixed(s string) string {
+	return prefixedTokenRe.ReplaceAllStringFunc(s, func(m string) string {
+		if idx := strings.Index(m, "1//0"); idx > 0 {
+			return m[:idx] + "<redacted>"
+		}
+		return "<redacted>"
+	})
+}
+
+var commonPathPrefixRe = regexp.MustCompile(`^(?:/(?:home|Users|usr|var|tmp|etc|opt|private|proc|sys|dev|run|bin|lib)/|~/)`)
+
+func redactPathLike(p string) string {
+	p = redactPrefixed(p)
+	trimmed := strings.TrimRight(p, ":.,;)")
+	suffix := p[len(trimmed):]
+	bare := strings.TrimLeft(trimmed, "/")
+	if !commonPathPrefixRe.MatchString(trimmed) && isSecretSegment(bare, 32, true) && !strings.Contains(bare, ".") {
+		return "<redacted>" + suffix
+	}
 	parts := strings.Split(p, "/")
 	for i, part := range parts {
-		trimmed := strings.TrimRight(part, ":.,;)")
-		suffix := part[len(trimmed):]
-		if isPathTokenSegment(trimmed) {
-			parts[i] = "<redacted>" + suffix
+		t := strings.TrimRight(part, ":.,;)")
+		if isSecretSegment(t, 20, true) {
+			parts[i] = "<redacted>" + part[len(t):]
 		}
 	}
 	return strings.Join(parts, "/")
 }
 
-func isPathStartBoundary(prev byte) bool {
-	return prev == ' ' || prev == '\t' || prev == '\'' || prev == '"' || prev == '(' || prev == '='
+func redactOpaque(s string) string {
+	s = redactPrefixed(s)
+	return tokenSpanRe.ReplaceAllStringFunc(s, func(seg string) string {
+		if isSecretSegment(seg, 32, false) {
+			return "<redacted>"
+		}
+		return seg
+	})
 }
 
 func redact(text string) string {
 	var out strings.Builder
 	pos := 0
-	for _, loc := range pathRe.FindAllStringIndex(text, -1) {
-		start, end := loc[0], loc[1]
-		if start > 0 && !isPathStartBoundary(text[start-1]) {
+	for _, m := range pathSegRe.FindAllStringSubmatchIndex(text, -1) {
+		pStart, pEnd := m[2], m[3]
+		if pStart < pos {
 			continue
 		}
-		if start < pos {
-			continue
-		}
-		out.WriteString(redactOpaqueTokens(text[pos:start]))
-		out.WriteString(redactPath(text[start:end]))
-		pos = end
+		out.WriteString(redactOpaque(text[pos:pStart]))
+		out.WriteString(redactPathLike(text[pStart:pEnd]))
+		pos = pEnd
 	}
-	out.WriteString(redactOpaqueTokens(text[pos:]))
+	out.WriteString(redactOpaque(text[pos:]))
 	return out.String()
 }
 
@@ -192,8 +115,9 @@ func DiagnosticLine(text string, limit int) string {
 			break
 		}
 	}
+	stripped := ansiRe.ReplaceAllString(first, "")
 	var clean strings.Builder
-	for _, r := range first {
+	for _, r := range stripped {
 		if unicode.IsPrint(r) {
 			clean.WriteRune(r)
 		}

@@ -39,7 +39,6 @@ type TableOptions struct {
 	RightCols []int
 	CellStyle func(row, col int, cell string) string
 	NoColor   bool
-	Clip      bool
 }
 
 // IsTTY reports whether w refers to an interactive terminal device.
@@ -51,7 +50,7 @@ func IsTTY(w io.Writer) bool {
 	if !ok {
 		return false
 	}
-	return term.IsTerminal(int(f.Fd())) // #nosec G115 -- file descriptor fits in int
+	return term.IsTerminal(int(f.Fd()))
 }
 
 // IsReaderTTY reports whether r refers to an interactive terminal device.
@@ -63,7 +62,7 @@ func IsReaderTTY(r io.Reader) bool {
 	if !ok {
 		return false
 	}
-	return term.IsTerminal(int(f.Fd())) // #nosec G115 -- file descriptor fits in int
+	return term.IsTerminal(int(f.Fd()))
 }
 
 // UseColor enables ANSI styling for interactive terminals, honoring --no-color, NO_COLOR, FORCE_COLOR, and TERM=dumb.
@@ -100,59 +99,13 @@ func StripANSI(s string) string {
 	return ansiSGR.ReplaceAllString(s, "")
 }
 
-func clipANSI(line string, width int) string {
-	if width < 4 || utf8.RuneCountInString(StripANSI(line)) <= width {
-		return line
-	}
-	var out strings.Builder
-	vis, pos := 0, 0
-	limit := width - 1
-	hadANSI := false
-	writeSegment := func(seg string) bool {
-		for _, r := range seg {
-			if vis >= limit {
-				return false
-			}
-			out.WriteRune(r)
-			vis++
-		}
-		return true
-	}
-	for _, loc := range ansiSGR.FindAllStringIndex(line, -1) {
-		if !writeSegment(line[pos:loc[0]]) {
-			break
-		}
-		out.WriteString(line[loc[0]:loc[1]])
-		hadANSI = true
-		pos = loc[1]
-	}
-	if vis < limit {
-		writeSegment(line[pos:])
-	}
-	out.WriteRune('…')
-	if hadANSI {
-		out.WriteString("\x1b[0m")
-	}
-	return out.String()
-}
-
-func termColumns(w io.Writer) int {
-	if f, ok := w.(*os.File); ok {
-		if width, _, err := term.GetSize(int(f.Fd())); err == nil && width > 0 { // #nosec G115 -- file descriptor fits in int
-			return width
-		}
-	}
-	if raw := os.Getenv("COLUMNS"); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-			return n
-		}
-	}
-	return 120
+func isInteractiveTTY(w io.Writer) bool {
+	return IsTTY(w) && os.Getenv("TERM") != "dumb"
 }
 
 // StatusLine displays a transient dim status line on an interactive stderr and returns its cleanup function.
 func StatusLine(w io.Writer, msg string, noColor bool) func() {
-	if !IsTTY(w) || os.Getenv("TERM") == "dumb" {
+	if !isInteractiveTTY(w) {
 		return func() {}
 	}
 	text := Style(msg, "dim", UseColor(w, noColor))
@@ -174,17 +127,7 @@ func formatCell(cell string, width int, right, last bool, tone string, color boo
 	return styled + pad
 }
 
-// WriteTable renders a compact aligned table with two-space column gaps and optional TTY styling.
-func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOptions) error {
-	if len(headers) == 0 {
-		return nil
-	}
-	tty := IsTTY(w)
-	color := UseColor(w, opts.NoColor)
-	maxWidth := 0
-	if opts.Clip && tty {
-		maxWidth = termColumns(w)
-	}
+func computeColWidths(headers []string, rows [][]string) []int {
 	widths := make([]int, len(headers))
 	for i, h := range headers {
 		widths[i] = utf8.RuneCountInString(h)
@@ -192,19 +135,23 @@ func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOption
 	for _, row := range rows {
 		for i := range headers {
 			if i < len(row) {
-				if n := utf8.RuneCountInString(row[i]); n > widths[i] {
-					widths[i] = n
-				}
+				widths[i] = max(widths[i], utf8.RuneCountInString(row[i]))
 			}
 		}
 	}
+	return widths
+}
+
+// WriteTable renders a compact aligned table with two-space column gaps and optional TTY styling.
+func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOptions) error {
+	if len(headers) == 0 {
+		return nil
+	}
+	color := UseColor(w, opts.NoColor)
+	widths := computeColWidths(headers, rows)
 	last := len(headers) - 1
 	emit := func(line string) error {
-		line = strings.TrimRight(line, " \t")
-		if maxWidth >= 40 {
-			line = clipANSI(line, maxWidth)
-		}
-		_, err := io.WriteString(w, line+"\n")
+		_, err := io.WriteString(w, strings.TrimRight(line, " \t")+"\n")
 		return err
 	}
 
@@ -271,10 +218,10 @@ func relWithin(base, target string) (string, bool) {
 	return rel, true
 }
 
-// WriteJSON emits one UTF-8 JSON document (indented on TTY, compact on pipes) followed by a newline.
+// WriteJSON emits one UTF-8 JSON document (indented on interactive TTYs, compact on pipes and dumb terminals) followed by a newline.
 func WriteJSON(w io.Writer, v any) error {
 	var err error
-	if IsTTY(w) {
+	if isInteractiveTTY(w) {
 		err = json.MarshalWrite(w, v, jsontext.WithIndent("  "), jsontext.EscapeForHTML(false))
 	} else {
 		err = json.MarshalWrite(w, v, jsontext.EscapeForHTML(false))

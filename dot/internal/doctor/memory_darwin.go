@@ -4,16 +4,15 @@ package doctor
 
 import (
 	"context"
-	"os/exec"
 	"time"
+
+	"github.com/fmind/dot/dot/internal/runner"
 )
 
-func availableMemoryBytes() (uint64, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "/usr/bin/vm_stat").Output()
-	if err != nil {
+func availableMemoryBytes(ctx context.Context, r runner.Runner) (uint64, bool) {
+	res, err := r.Run(ctx, []string{"/usr/bin/vm_stat"}, runner.RunOptions{Timeout: 5 * time.Second})
+	if err != nil || res.ReturnCode != 0 {
 		return 0, false
 	}
-	return ParseVMStatBytes(string(out))
+	return ParseVMStatBytes(res.Stdout)
 }

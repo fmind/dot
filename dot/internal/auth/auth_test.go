@@ -51,7 +51,7 @@ func readyWorkspaceJSON(extra ...string) string {
 	return string(b)
 }
 
-func TestDryRunJSONAndTextContracts(t *testing.T) {
+func TestDryRunTextContracts(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("SSH_TTY", "1")
@@ -60,26 +60,11 @@ func TestDryRunJSONAndTextContracts(t *testing.T) {
 	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Runner = &stubRunner{}
 
-	if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace", DryRun: true, AsJSON: true}); err != nil {
+	if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace", DryRun: true}); err != nil {
 		t.Fatal(err)
 	}
-	var doc struct {
-		Schema    string `json:"schema"`
-		Mode      string `json:"mode"`
-		Providers []struct {
-			Provider string     `json:"provider"`
-			Scopes   []string   `json:"scopes"`
-			Commands [][]string `json:"commands"`
-		} `json:"providers"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatalf("invalid json: %v\n%s", err, out.String())
-	}
-	if doc.Schema != "dot.login/v1" || doc.Mode != "dry_run" || len(doc.Providers) != 1 || doc.Providers[0].Provider != "workspace" {
-		t.Fatalf("unexpected doc: %+v", doc)
-	}
-	if len(doc.Providers[0].Scopes) != len(policy.WorkspaceScopes) {
-		t.Fatalf("scopes = %d, want %d", len(doc.Providers[0].Scopes), len(policy.WorkspaceScopes))
+	if !strings.HasPrefix(out.String(), "$ gws auth login ") {
+		t.Fatalf("unexpected workspace dry-run text:\n%s", out.String())
 	}
 
 	out.Reset()
@@ -99,7 +84,7 @@ func TestDryRunJSONAndTextContracts(t *testing.T) {
 	}
 }
 
-func TestCheckJSONTextQuietAndFlagConflicts(t *testing.T) {
+func TestCheckTextQuietAndFlagConflicts(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
@@ -121,22 +106,12 @@ func TestCheckJSONTextQuietAndFlagConflicts(t *testing.T) {
 		}
 	}}
 
-	err := auth.Run(t.Context(), s, auth.Options{Check: true, AsJSON: true, Quiet: true})
+	err := auth.Run(t.Context(), s, auth.Options{Check: true, Quiet: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1), got %v", err)
 	}
-	var doc struct {
-		Passed    bool `json:"passed"`
-		Providers []struct {
-			Provider string `json:"provider"`
-			Status   string `json:"status"`
-		} `json:"providers"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if doc.Passed || len(doc.Providers) != 1 || doc.Providers[0].Provider != "workspace" || doc.Providers[0].Status != "login_needed" {
-		t.Fatalf("unexpected quiet check JSON: %+v", doc)
+	if !strings.Contains(out.String(), "workspace: login needed") || strings.Contains(out.String(), "github: ready") {
+		t.Fatalf("unexpected quiet check text: %q", out.String())
 	}
 
 	// Text check output shows ready, login needed, and unknown states.
@@ -170,9 +145,6 @@ func TestCheckJSONTextQuietAndFlagConflicts(t *testing.T) {
 	}
 	if err := auth.Run(t.Context(), s, auth.Options{Check: true, Grants: []string{"x"}}); errs.CodeOf(err) != errs.CodeUsage {
 		t.Fatalf("expected usage error for --check --grant, got %v", err)
-	}
-	if err := auth.Run(t.Context(), s, auth.Options{AsJSON: true}); errs.CodeOf(err) != errs.CodeUsage {
-		t.Fatalf("expected usage error for bare --json, got %v", err)
 	}
 	if err := auth.Run(t.Context(), s, auth.Options{Provider: "gcp", Grants: []string{"x"}}); errs.CodeOf(err) != errs.CodeUsage {
 		t.Fatalf("expected usage error for gcp --grant, got %v", err)
@@ -264,7 +236,10 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 
 		t.Setenv("GH_TOKEN", "ghp_fixture")
 		r.runFn = func([]string) (runner.CommandResult, error) {
-			return runner.CommandResult{Stdout: `{"hosts":{}}`}, nil
+			return runner.CommandResult{Stdout: readyGitHubJSON("/tmp/hosts.yml")}, nil
+		}
+		if err := auth.Run(t.Context(), s, auth.Options{Provider: "github", Force: false}); errs.CodeOf(err) != errs.CodeAuth {
+			t.Fatalf("expected !force GH_TOKEN rejection, got %v", err)
 		}
 		if err := auth.Run(t.Context(), s, auth.Options{Provider: "github", Force: true}); errs.CodeOf(err) != errs.CodeAuth {
 			t.Fatalf("expected GH_TOKEN rejection, got %v", err)
@@ -291,6 +266,9 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 		}
 
 		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "/tmp/sa.json")
+		if err := auth.Run(t.Context(), s, auth.Options{Provider: "gcp", Force: false}); errs.CodeOf(err) != errs.CodeAuth {
+			t.Fatalf("expected !force external credentials rejection, got %v", err)
+		}
 		if err := auth.Run(t.Context(), s, auth.Options{Provider: "gcp", Force: true}); errs.CodeOf(err) != errs.CodeAuth {
 			t.Fatalf("expected external credentials rejection, got %v", err)
 		}
@@ -325,6 +303,9 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 	}
 	if entry, err := auth.ParseGitHubEntry([]byte(`{"hosts":{"github.com":[{"active":true,"state":"error","error":"HTTP 401 unauthorized"}]}}`)); err != nil || entry != nil {
 		t.Fatalf("401 entry = (%+v, %v), want nil/nil", entry, err)
+	}
+	if entry, err := auth.ParseGitHubEntry([]byte(`{"hosts":{"github.com":[{"active":true,"state":"error","error":"HTTP 401: Bad credentials (https://api.github.com/)"}]}}`)); err != nil || entry != nil {
+		t.Fatalf("live gh 401 entry = (%+v, %v), want nil/nil", entry, err)
 	}
 
 	s := state.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})

@@ -17,9 +17,8 @@ import (
 
 // PullOptions configures `dot pull`.
 type PullOptions struct {
-	Paths  []string
-	AsJSON bool
-	Quiet  bool
+	Paths []string
+	Quiet bool
 }
 
 // PullResult records the outcome of fast-forward pulling one Git repository.
@@ -34,7 +33,51 @@ type PullResult struct {
 	Skipped    string `json:"skipped"`
 }
 
+func applyPullStep(ctx context.Context, s *state.State, dir string, res *PullResult) error {
+	localDeadline := time.Now().Add(statusTimeout)
+	bi, err := readBranchStatus(ctx, s, dir, localDeadline)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+			return context.Canceled
+		}
+		res.Error = err.Error()
+		return nil
+	}
+	res.Branch, res.Dirty = bi.branch, bi.dirty
+	if bi.dirty {
+		res.Skipped = "dirty worktree"
+		return nil
+	}
+	if bi.upstream == "" {
+		res.NoUpstream = true
+		return nil
+	}
+	if !bi.hasAB {
+		res.Skipped = "upstream gone"
+		return nil
+	}
+	if bi.ahead > 0 && bi.behind > 0 {
+		res.Ahead = bi.ahead
+		res.Error = fmt.Sprintf("diverged from upstream (%d ahead, %d behind); merge or rebase it yourself", bi.ahead, bi.behind)
+		return nil
+	}
+	if bi.behind > 0 {
+		if _, err := runGit(ctx, s, dir, []string{"merge", "--ff-only", "@{u}"}, localDeadline); err != nil {
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+				return context.Canceled
+			}
+			res.Error = err.Error()
+			return nil
+		}
+	}
+	res.Commits, res.Ahead = bi.behind, bi.ahead
+	return nil
+}
+
 func pullOne(ctx context.Context, s *state.State, dir string) (PullResult, error) {
+	if isJJColocated(dir) {
+		return pullOneJJ(ctx, s, dir)
+	}
 	res := PullResult{Path: dir}
 	bi, err := readBranchStatus(ctx, s, dir, time.Now().Add(statusTimeout))
 	if err != nil {
@@ -60,39 +103,9 @@ func pullOne(ctx context.Context, s *state.State, dir string) (PullResult, error
 		res.Error = err.Error()
 		return res, nil
 	}
-	localDeadline := time.Now().Add(statusTimeout)
-	bi, err = readBranchStatus(ctx, s, dir, localDeadline)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			return PullResult{}, context.Canceled
-		}
-		res.Error = err.Error()
-		return res, nil
+	if err := applyPullStep(ctx, s, dir, &res); err != nil {
+		return PullResult{}, err
 	}
-	res.Branch, res.Dirty = bi.branch, bi.dirty
-	if bi.dirty {
-		res.Skipped = "dirty worktree"
-		return res, nil
-	}
-	if bi.upstream == "" || !bi.hasAB {
-		res.NoUpstream = true
-		return res, nil
-	}
-	if bi.ahead > 0 && bi.behind > 0 {
-		res.Ahead = bi.ahead
-		res.Error = fmt.Sprintf("diverged from upstream (%d ahead, %d behind); merge or rebase it yourself", bi.ahead, bi.behind)
-		return res, nil
-	}
-	if bi.behind > 0 {
-		if _, err := runGit(ctx, s, dir, []string{"merge", "--ff-only", "@{u}"}, localDeadline); err != nil {
-			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-				return PullResult{}, context.Canceled
-			}
-			res.Error = err.Error()
-			return res, nil
-		}
-	}
-	res.Commits, res.Ahead = bi.behind, bi.ahead
 	return res, nil
 }
 
@@ -110,7 +123,7 @@ func RunPull(ctx context.Context, s *state.State, opts PullOptions) error {
 		return err
 	}
 	cleanup := func() {}
-	if !opts.AsJSON && len(repos) > 0 {
+	if len(repos) > 0 {
 		cleanup = report.StatusLine(s.Stderr, fmt.Sprintf("Pulling %d repositories...", len(repos)), s.NoColor)
 	}
 	results, err := runner.RunParallel(ctx, concurrency, repos, func(c context.Context, dir string) (PullResult, error) {
@@ -135,23 +148,6 @@ func RunPull(ctx context.Context, s *state.State, opts PullOptions) error {
 			}
 		}
 	}
-	if opts.AsJSON {
-		if err := report.WriteJSON(s.Stdout, struct {
-			Schema       string       `json:"schema"`
-			Complete     bool         `json:"complete"`
-			Repositories []PullResult `json:"repositories"`
-		}{
-			Schema:       PullSchema,
-			Complete:     failures == 0,
-			Repositories: visible,
-		}); err != nil {
-			return err
-		}
-		if failures > 0 {
-			return errs.New(errs.CodeRuntime, "pull completed with repository errors")
-		}
-		return nil
-	}
 	if len(results) == 0 {
 		_, err := io.WriteString(s.Stdout, "No git repositories found in configured pull directories.\n")
 		return err
@@ -167,6 +163,44 @@ func RunPull(ctx context.Context, s *state.State, opts PullOptions) error {
 		return errs.New(errs.CodeRuntime, fmt.Sprintf("failed to pull %d repositories", failures))
 	}
 	return nil
+}
+
+func pullCellStyle(rows [][]string, r, c int, cell string) string {
+	switch c {
+	case 0:
+		return "bold"
+	case 1:
+		if cell == "-" {
+			return "dim"
+		}
+		return "accent"
+	case 2:
+		switch cell {
+		case "ok":
+			return "pass"
+		case "skipped":
+			return "warn"
+		case "error":
+			return "fail"
+		default:
+			return ""
+		}
+	case 3:
+		if cell == "0" {
+			return "dim"
+		}
+		return "pass"
+	case 4:
+		if cell == "0" {
+			return "dim"
+		}
+		return "accent"
+	default:
+		if rows[r][2] == "error" {
+			return "fail"
+		}
+		return "dim"
+	}
 }
 
 func renderPullTable(s *state.State, results []PullResult) error {
@@ -205,34 +239,8 @@ func renderPullTable(s *state.State, results []PullResult) error {
 	return report.WriteTable(s.Stdout, headers, rows, report.TableOptions{
 		RightCols: []int{3, 4},
 		NoColor:   s.NoColor,
-		Clip:      true,
 		CellStyle: func(r, c int, cell string) string {
-			switch c {
-			case 0:
-				return "bold"
-			case 1:
-				if cell == "-" {
-					return "dim"
-				}
-				return "accent"
-			case 2:
-				return map[string]string{"ok": "pass", "skipped": "warn", "error": "fail"}[cell]
-			case 3:
-				if cell == "0" {
-					return "dim"
-				}
-				return "pass"
-			case 4:
-				if cell == "0" {
-					return "dim"
-				}
-				return "accent"
-			default:
-				if rows[r][2] == "error" {
-					return "fail"
-				}
-				return "dim"
-			}
+			return pullCellStyle(rows, r, c, cell)
 		},
 	})
 }

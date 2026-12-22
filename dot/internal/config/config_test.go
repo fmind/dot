@@ -42,6 +42,7 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 		{"cloud-platform", "auth:\n  workspace:\n    extra_scopes: [cloud-platform]\n", "forbidden"},
 		{"non-string token", "privacy:\n  allowed_tokens: [123]\n", "must be a string"},
 		{"bad yaml", "pull: [\n", "invalid YAML"},
+		{"yaml alias", "pull: &p\n  directories: [~/a]\nother: *p\n", "YAML aliases are not supported"},
 		{"secret not echoed", "trust:\n  github_owners: [bad$secretvalue!]\n", "does not match required format"},
 	}
 	for _, tc := range cases {
@@ -60,6 +61,15 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func FuzzCheckDuplicateKeys(f *testing.F) {
+	f.Add([]byte("schema_version: 3\n"))
+	f.Add([]byte("a: &a\n  b: *a\n"))
+	f.Add([]byte("a: &a [1, 2]\nb: [*a, *a]\n"))
+	f.Fuzz(func(_ *testing.T, data []byte) {
+		_, _ = config.DecodeSingleYAMLDocument(data, "fuzz.yaml")
+	})
 }
 
 func FuzzExpandGoogleScope(f *testing.F) {

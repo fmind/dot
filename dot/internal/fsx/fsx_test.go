@@ -1,6 +1,7 @@
 package fsx_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,7 +68,7 @@ func TestTightenPrivateDirAndRepairWriteOnly(t *testing.T) {
 	if info, err := os.Stat(tok); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("tok mode = %v, err = %v", info.Mode().Perm(), err)
 	}
-	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+	if _, err := os.Stat(cache); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("cache should be removed, err = %v", err)
 	}
 	if msg := fsx.RepairRegularFile(wo, 0o200, 0o600); msg != "" {
@@ -75,5 +76,74 @@ func TestTightenPrivateDirAndRepairWriteOnly(t *testing.T) {
 	}
 	if info, err := os.Stat(wo); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("wo mode = %v, err = %v", info.Mode().Perm(), err)
+	}
+}
+
+func TestHelpersResolveEvalAndPathLookup(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+
+	if got, err := fsx.ResolveHome("/custom"); err != nil || got != "/custom" {
+		t.Fatalf("ResolveHome(/custom) = (%q, %v)", got, err)
+	}
+	if got, err := fsx.ResolveHome(""); err != nil || got != dir {
+		t.Fatalf("ResolveHome('') = (%q, %v), want %q", got, err, dir)
+	}
+	t.Setenv("HOME", "")
+	if _, err := fsx.ResolveHome(""); err == nil {
+		t.Fatal("expected error when HOME is empty")
+	}
+
+	realDir := filepath.Join(dir, "real")
+	linkDir := filepath.Join(dir, "link")
+	if err := os.Mkdir(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	if got := fsx.EvalReal(linkDir); got != fsx.EvalReal(realDir) {
+		t.Fatalf("EvalReal(%q) = %q, want %q", linkDir, got, fsx.EvalReal(realDir))
+	}
+	nested := filepath.Join(linkDir, "missing", "child")
+	wantNested := filepath.Join(fsx.EvalReal(realDir), "missing", "child")
+	if got := fsx.EvalRealAncestor(nested); got != wantNested {
+		t.Fatalf("EvalRealAncestor(%q) = %q, want %q", nested, got, wantNested)
+	}
+
+	if got := fsx.ParseMiseBinPaths("/usr/bin\n\n/opt/bin\n"); got != "/usr/bin"+string(os.PathListSeparator)+"/opt/bin" {
+		t.Fatalf("ParseMiseBinPaths valid = %q", got)
+	}
+	if got := fsx.ParseMiseBinPaths("/usr/bin\nrelative/bin\n"); got != "" {
+		t.Fatalf("ParseMiseBinPaths relative = %q, want empty", got)
+	}
+
+	binDir := filepath.Join(dir, "bin")
+	if err := os.Mkdir(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	execFile := filepath.Join(binDir, "tool-ok")
+	nonExec := filepath.Join(binDir, "tool-noexec")
+	if err := os.WriteFile(execFile, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nonExec, []byte("txt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := fsx.LookInPath("tool-ok", binDir); !ok || got != execFile {
+		t.Fatalf("LookInPath(tool-ok) = (%q, %v)", got, ok)
+	}
+	if _, ok := fsx.LookInPath("tool-noexec", binDir); ok {
+		t.Fatal("LookInPath should skip non-executable file")
+	}
+	if _, ok := fsx.LookInPath("tool-missing", binDir); ok {
+		t.Fatal("LookInPath should return false for missing tool")
+	}
+	execInfo, err := os.Stat(execFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fsx.IsOwnedByCurrentUser(execInfo) {
+		t.Fatal("IsOwnedByCurrentUser should return true for owned temp file")
 	}
 }

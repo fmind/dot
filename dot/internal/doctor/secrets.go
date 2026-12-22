@@ -19,8 +19,8 @@ import (
 const (
 	signingPrivKey  = "~/.ssh/id_ed25519_signing"
 	signingPubKey   = "~/.ssh/id_ed25519_signing.pub"
-	dotSecretsDir   = "~/.config/dot/secrets"  // #nosec G101 -- directory path, not a credential
-	sonarSecretsDir = "~/.sonar/sonarqube-cli" // #nosec G101 -- directory path, not a credential
+	dotSecretsDir   = "~/.config/dot/secrets"  //nolint:gosec // G101: directory path, not a credential
+	sonarSecretsDir = "~/.sonar/sonarqube-cli" //nolint:gosec // G101: directory path, not a credential
 )
 
 var (
@@ -34,9 +34,12 @@ func inspectSecret(home, label, overridePath string, fix bool) CheckResult {
 	if p == "" {
 		p = config.ExpandPath(label, home)
 	}
-	info, err := os.Lstat(p) // #nosec G703 -- inspects configured local secret paths
+	if err := fsx.RejectSymlinkPath(p, home, "secret file"); err != nil {
+		return CheckResult{Name: label, Status: "fail", Details: err.Error()}
+	}
+	info, err := os.Lstat(p) //nolint:gosec // G703: inspects configured local secret paths
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return CheckResult{Name: label, Status: "warn", Details: "MISSING"}
 		}
 		return CheckResult{Name: label, Status: "fail", Details: "unable to inspect file"}
@@ -47,9 +50,9 @@ func inspectSecret(home, label, overridePath string, fix bool) CheckResult {
 	if !fsx.IsOwnedByCurrentUser(info) {
 		return CheckResult{Name: label, Status: "fail", Details: "not owned by current user"}
 	}
-	cur := info.Mode().Perm()
+	cur := uint64(info.Mode().Perm())
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		cur = os.FileMode(st.Mode & 0o7777)
+		cur = uint64(st.Mode & 0o7777)
 	}
 	if cur&^0o600 == 0 {
 		return CheckResult{Name: label, Status: "pass", Details: fmt.Sprintf("secure (permissions: %04o)", cur)}
@@ -57,7 +60,7 @@ func inspectSecret(home, label, overridePath string, fix bool) CheckResult {
 	if !fix {
 		return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (expected 0600)", cur)}
 	}
-	if msg := fsx.RepairRegularFile(p, cur, 0o600); msg != "" {
+	if msg := fsx.RepairRegularFile(p, os.FileMode(cur&0o777), 0o600); msg != "" {
 		if msg == "repair failed" {
 			return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (repair failed; expected 0600)", cur)}
 		}
@@ -90,26 +93,50 @@ func inspectSecretEntry(dirFD int, name string, fix, skipDirs bool) (failure str
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return name + ": not a regular file", false
 	}
-	if uint64(st.Uid) != uint64(os.Getuid()) { // #nosec G115 -- uid is non-negative
+	if uint64(st.Uid) != uint64(os.Getuid()) {
 		return name + ": not owned by current user", false
 	}
-	cur := os.FileMode(st.Mode & 0o7777)
+	cur := uint64(st.Mode & 0o7777)
 	if cur&^0o600 == 0 {
 		return "", false
 	}
 	if !fix {
 		return fmt.Sprintf("%s: INSECURE permissions: %04o (expected 0600)", name, cur), false
 	}
-	if msg := fsx.RepairFileInDir(dirFD, name, cur, 0o600); msg != "" {
+	if msg := fsx.RepairFileInDir(dirFD, name, os.FileMode(cur&0o777), 0o600); msg != "" {
 		return fmt.Sprintf("%s: INSECURE permissions: %04o (%s; expected 0600)", name, cur, msg), false
 	}
 	return "", true
+}
+
+func inspectDirEntries(dirFD int, target string, fix bool, match func(string) bool, skipDirs bool) (failures []string, repaired bool) {
+	names, rerr := fsx.ReadDirNamesFD(dirFD, target)
+	if rerr != nil {
+		return []string{"unable to list directory"}, false
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if !match(name) {
+			continue
+		}
+		msg, fixed := inspectSecretEntry(dirFD, name, fix, skipDirs)
+		if msg != "" {
+			failures = append(failures, msg)
+		}
+		if fixed {
+			repaired = true
+		}
+	}
+	return failures, repaired
 }
 
 func inspectSecretDir(home, label, overridePath string, fix bool, match func(string) bool, skipDirs bool) CheckResult {
 	target := overridePath
 	if target == "" {
 		target = config.ExpandPath(label, home)
+	}
+	if err := fsx.RejectSymlinkPath(target, home, "secret directory"); err != nil {
+		return CheckResult{Name: label, Status: "fail", Details: err.Error()}
 	}
 	dirFD, dirSt, err := fsx.OpenOwnedDir(target)
 	if err != nil {
@@ -126,7 +153,7 @@ func inspectSecretDir(home, label, overridePath string, fix bool, match func(str
 
 	repaired := false
 	var failures []string
-	dirMode := os.FileMode(dirSt.Mode & 0o7777)
+	dirMode := uint64(dirSt.Mode & 0o7777)
 	if dirMode&^0o700 != 0 {
 		if !fix {
 			failures = append(failures, fmt.Sprintf("INSECURE permissions: %04o (expected 0700)", dirMode))
@@ -136,24 +163,9 @@ func inspectSecretDir(home, label, overridePath string, fix bool, match func(str
 			repaired = true
 		}
 	}
-	names, rerr := fsx.ReadDirNamesFD(dirFD, target)
-	if rerr != nil {
-		failures = append(failures, "unable to list directory")
-	} else {
-		slices.Sort(names)
-		for _, name := range names {
-			if !match(name) {
-				continue
-			}
-			msg, fixed := inspectSecretEntry(dirFD, name, fix, skipDirs)
-			if msg != "" {
-				failures = append(failures, msg)
-			}
-			if fixed {
-				repaired = true
-			}
-		}
-	}
+	entryFails, entryRepaired := inspectDirEntries(dirFD, target, fix, match, skipDirs)
+	failures = append(failures, entryFails...)
+	repaired = repaired || entryRepaired
 	if len(failures) > 0 {
 		return CheckResult{Name: label, Status: "fail", Details: strings.Join(failures, "; ")}
 	}
@@ -164,13 +176,13 @@ func inspectSecretDir(home, label, overridePath string, fix bool, match func(str
 }
 
 func lexists(p string) bool {
-	_, err := os.Lstat(p) // #nosec G703 -- checks local config/secret path existence
+	_, err := os.Lstat(p) //nolint:gosec // G703: checks local config/secret path existence
 	return err == nil
 }
 
 func secretResults(home string, fix bool) []CheckResult {
 	results := []CheckResult{inspectSecret(home, signingPrivKey, "", fix)}
-	if info, err := os.Stat(config.ExpandPath(signingPrivKey, home)); err == nil && info.Mode().IsRegular() && !lexists(config.ExpandPath(signingPubKey, home)) {
+	if info, err := os.Lstat(config.ExpandPath(signingPrivKey, home)); err == nil && info.Mode().IsRegular() && !lexists(config.ExpandPath(signingPubKey, home)) {
 		results = append(results, CheckResult{Name: signingPubKey, Status: "warn", Details: "MISSING"})
 	}
 	for _, sec := range optionalSecrets {

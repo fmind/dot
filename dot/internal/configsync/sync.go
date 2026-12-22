@@ -1,4 +1,4 @@
-package sync
+package configsync
 
 import (
 	"context"
@@ -18,15 +18,11 @@ import (
 	"github.com/fmind/dot/dot/internal/state"
 )
 
-// Schema is the versioned JSON schema identifier for `dot sync --json`.
-const Schema = "dot.sync/v1"
-
 // Options configures `dot sync`.
 type Options struct {
 	Source string
 	Diff   bool
 	Check  bool
-	AsJSON bool
 	Quiet  bool
 }
 
@@ -38,13 +34,6 @@ type ConfigsOptions struct {
 	Write  bool
 	Stderr io.Writer
 	Runner runner.Runner
-}
-
-type syncJSONReport struct {
-	Schema  string   `json:"schema"`
-	Source  string   `json:"source"`
-	Changed bool     `json:"changed"`
-	Results []Result `json:"results"`
 }
 
 func currentOS() string {
@@ -72,7 +61,7 @@ func resolveAbsReal(p string) (string, error) {
 	return abs, nil
 }
 
-func syncJSONSpecs(configDir, resolvedHome, activeOS string, write bool) ([]Result, error) {
+func syncJSONSpecs(ctx context.Context, configDir, resolvedHome, activeOS string, write bool) ([]Result, error) {
 	entries, err := os.ReadDir(configDir)
 	if err != nil {
 		return nil, err
@@ -86,7 +75,7 @@ func syncJSONSpecs(configDir, resolvedHome, activeOS string, write bool) ([]Resu
 	slices.Sort(specFiles)
 	results := make([]Result, 0, len(specFiles))
 	for _, sp := range specFiles {
-		res, err := syncOneSpec(sp, resolvedHome, activeOS, write)
+		res, err := syncOneSpec(ctx, sp, resolvedHome, activeOS, write)
 		if err != nil {
 			return nil, err
 		}
@@ -95,7 +84,7 @@ func syncJSONSpecs(configDir, resolvedHome, activeOS string, write bool) ([]Resu
 	return results, nil
 }
 
-func syncShellSpecFile(configDir, resolvedHome, activeOS string, write bool) ([]Result, error) {
+func syncShellSpecFile(ctx context.Context, configDir, resolvedHome, activeOS string, write bool) ([]Result, error) {
 	shellSpec := filepath.Join(configDir, "shell.yaml")
 	si, err := os.Stat(shellSpec)
 	if err != nil || !si.Mode().IsRegular() {
@@ -107,7 +96,7 @@ func syncShellSpecFile(configDir, resolvedHome, activeOS string, write bool) ([]
 	}
 	results := make([]Result, 0, len(shellEntries))
 	for _, se := range shellEntries {
-		res, err := syncOneShellEntry(shellSpec, se, resolvedHome, activeOS, write)
+		res, err := syncOneShellEntry(ctx, shellSpec, se, resolvedHome, activeOS, write)
 		if err != nil {
 			return nil, err
 		}
@@ -116,15 +105,9 @@ func syncShellSpecFile(configDir, resolvedHome, activeOS string, write bool) ([]
 	return results, nil
 }
 
-func shouldSyncHooks(resolvedSource, resolvedHome string) bool {
+func shouldSyncHooks(resolvedSource string) bool {
 	di, err := os.Stat(filepath.Join(resolvedSource, "dot_agents"))
-	if err != nil || !di.IsDir() {
-		return false
-	}
-	realHome, _ := os.UserHomeDir()
-	realHomeResolved, _ := resolveAbsReal(realHome)
-	defSource, _ := resolveAbsReal(defaultSource(resolvedHome))
-	return resolvedHome != realHomeResolved || resolvedSource == defSource
+	return err == nil && di.IsDir()
 }
 
 // SyncConfigs evaluates or applies every config spec, shell block spec, skill symlink, and hook under source.
@@ -150,11 +133,11 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	if err != nil || !info.IsDir() {
 		return nil, errs.New(errs.CodeRuntime, "config specs directory not found: "+configDir)
 	}
-	results, err := syncJSONSpecs(configDir, resolvedHome, activeOS, opts.Write)
+	results, err := syncJSONSpecs(ctx, configDir, resolvedHome, activeOS, opts.Write)
 	if err != nil {
 		return nil, err
 	}
-	shellRes, err := syncShellSpecFile(configDir, resolvedHome, activeOS, opts.Write)
+	shellRes, err := syncShellSpecFile(ctx, configDir, resolvedHome, activeOS, opts.Write)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +149,7 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 		}
 		results = append(results, linkRes...)
 	}
-	if shouldSyncHooks(resolvedSource, resolvedHome) {
+	if shouldSyncHooks(resolvedSource) {
 		hookRes, err := SyncWorkstationHooks(ctx, HooksOptions{
 			Source: resolvedSource,
 			Home:   resolvedHome,
@@ -183,10 +166,25 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	return results, nil
 }
 
-// Run executes `dot sync` and prints text, diff, or JSON output.
+func writeSyncOutput(s *state.State, results []Result, opts Options) error {
+	if opts.Diff {
+		for _, r := range results {
+			if r.Diff == "" {
+				continue
+			}
+			if _, err := io.WriteString(s.Stdout, r.Diff); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return writeSyncText(s.Stdout, results, opts, report.UseColor(s.Stdout, s.NoColor))
+}
+
+// Run executes `dot sync` and prints text or diff output.
 func Run(ctx context.Context, s *state.State, opts Options) error {
-	if opts.Diff && (opts.AsJSON || opts.Quiet) {
-		return errs.NewUsage("--diff cannot be combined with --json or --quiet")
+	if opts.Diff && opts.Quiet {
+		return errs.NewUsage("--diff cannot be combined with --quiet")
 	}
 	home := s.HomeDir()
 	rawSource := opts.Source
@@ -200,67 +198,24 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 		}
 		return errs.New(errs.CodeRuntime, fmt.Sprintf("invalid CHEZMOI_SOURCE_DIR %s: %v", rawSource, err))
 	}
-	write := !opts.Diff && !opts.Check
 	results, err := SyncConfigs(ctx, ConfigsOptions{
 		Source: source,
 		Home:   home,
-		Write:  write,
+		Write:  !opts.Diff && !opts.Check,
 		Stderr: s.Stderr,
 		Runner: s.Runner,
 	})
 	if err != nil {
 		return err
 	}
-	changed := false
-	for _, r := range results {
-		if r.Status == "changed" {
-			changed = true
-			break
-		}
-	}
-	switch {
-	case opts.AsJSON:
-		if err := writeSyncJSON(s.Stdout, source, changed, results, opts.Quiet); err != nil {
-			return err
-		}
-	case opts.Diff:
-		for _, r := range results {
-			if r.Diff != "" {
-				if _, err := io.WriteString(s.Stdout, r.Diff); err != nil {
-					return err
-				}
-			}
-		}
-	default:
-		if err := writeSyncText(s.Stdout, results, opts, report.UseColor(s.Stdout, s.NoColor)); err != nil {
-			return err
-		}
+	changed := slices.ContainsFunc(results, func(r Result) bool { return r.Status == "changed" })
+	if err := writeSyncOutput(s, results, opts); err != nil {
+		return err
 	}
 	if opts.Check && changed {
 		return &errs.SilentExitError{Code: 1}
 	}
 	return nil
-}
-
-func writeSyncJSON(w io.Writer, source string, changed bool, results []Result, quiet bool) error {
-	shown := results
-	if quiet {
-		shown = make([]Result, 0)
-		for _, r := range results {
-			if r.Status == "changed" {
-				shown = append(shown, r)
-			}
-		}
-	}
-	if shown == nil {
-		shown = []Result{}
-	}
-	return report.WriteJSON(w, syncJSONReport{
-		Schema:  Schema,
-		Source:  source,
-		Changed: changed,
-		Results: shown,
-	})
 }
 
 func writeSyncText(w io.Writer, results []Result, opts Options, color bool) error {

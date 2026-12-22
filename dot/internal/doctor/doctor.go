@@ -8,14 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/state"
 )
-
-// Schema is the versioned JSON schema identifier for `dot doctor --json`.
-const Schema = "dot.diagnostics/v1"
 
 const (
 	giB              = 1024 * 1024 * 1024
@@ -45,7 +43,7 @@ type CheckResult struct {
 	Group     string `json:"group,omitempty"`
 }
 
-func runDoctor(ctx context.Context, s *state.State, fix, deep bool) ([]CheckResult, error) {
+func runDoctor(ctx context.Context, s *state.State, cfg config.Config, fix, deep bool) ([]CheckResult, error) {
 	home := s.HomeDir()
 	remedy := "free disk space or verify with `dot doctor --headroom`"
 	disk := diskResults(home)
@@ -72,7 +70,7 @@ func runDoctor(ctx context.Context, s *state.State, fix, deep bool) ([]CheckResu
 		}},
 	}
 	if deep {
-		tasks = append([]task{{"auth", func(c context.Context) ([]CheckResult, error) { return authResults(c, s) }}}, tasks...)
+		tasks = append([]task{{"auth", func(c context.Context) ([]CheckResult, error) { return authResults(c, s, cfg) }}}, tasks...)
 	}
 	probedList, err := runner.RunParallel(ctx, len(tasks), tasks, func(c context.Context, t task) ([]CheckResult, error) {
 		return t.fn(c)
@@ -135,12 +133,10 @@ func writeDiagnosticJSON(w io.Writer, scope string, checks []CheckResult) error 
 		checks = []CheckResult{}
 	}
 	return report.WriteJSON(w, struct {
-		Schema string        `json:"schema"`
 		Scope  string        `json:"scope"`
 		Passed bool          `json:"passed"`
 		Checks []CheckResult `json:"checks"`
 	}{
-		Schema: Schema,
 		Scope:  scope,
 		Passed: passed,
 		Checks: checks,
@@ -244,7 +240,6 @@ func writeWorkstationText(s *state.State, results []CheckResult, quiet bool) err
 		rows := buildDoctorRows(shown, quiet)
 		if err := report.WriteTable(s.Stdout, []string{"GROUP", "CHECK", "STATUS", "DETAILS"}, rows, report.TableOptions{
 			NoColor: s.NoColor,
-			Clip:    true,
 			CellStyle: func(r, c int, cell string) string {
 				switch c {
 				case 0:
@@ -270,38 +265,41 @@ func writeWorkstationText(s *state.State, results []CheckResult, quiet bool) err
 	return nil
 }
 
+func runWorkstationDoctor(ctx context.Context, s *state.State, opts Options) ([]CheckResult, error) {
+	cfg, err := s.Config()
+	if err != nil {
+		return nil, err
+	}
+	cleanup := func() {}
+	if opts.Deep && !opts.AsJSON {
+		cleanup = report.StatusLine(s.Stderr, "Running workstation & auth diagnostics...", s.NoColor)
+	}
+	results, err := runDoctor(ctx, s, cfg, opts.Fix, opts.Deep)
+	cleanup()
+	if err != nil {
+		return nil, err
+	}
+	if opts.AsJSON {
+		return results, writeDiagnosticJSON(s.Stdout, "workstation", filterAttention(results, opts.Quiet))
+	}
+	return results, writeWorkstationText(s, results, opts.Quiet)
+}
+
 // Run executes `dot doctor` and writes text or JSON output.
 func Run(ctx context.Context, s *state.State, opts Options) error {
 	var results []CheckResult
+	var err error
 	if opts.Headroom {
 		if opts.Fix || opts.Deep {
 			return errs.NewUsage("--headroom cannot be combined with --fix or --deep")
 		}
-		results = headroomResults(s.HomeDir())
-		if err := writeHeadroom(s, results, opts.AsJSON, opts.Quiet); err != nil {
-			return err
-		}
+		results = headroomResults(ctx, s.HomeDir(), s.Runner)
+		err = writeHeadroom(s, results, opts.AsJSON, opts.Quiet)
 	} else {
-		if _, err := s.Config(); err != nil {
-			return err
-		}
-		cleanup := func() {}
-		if opts.Deep && !opts.AsJSON {
-			cleanup = report.StatusLine(s.Stderr, "Running workstation & auth diagnostics...", s.NoColor)
-		}
-		var err error
-		results, err = runDoctor(ctx, s, opts.Fix, opts.Deep)
-		cleanup()
-		if err != nil {
-			return err
-		}
-		if opts.AsJSON {
-			if err := writeDiagnosticJSON(s.Stdout, "workstation", filterAttention(results, opts.Quiet)); err != nil {
-				return err
-			}
-		} else if err := writeWorkstationText(s, results, opts.Quiet); err != nil {
-			return err
-		}
+		results, err = runWorkstationDoctor(ctx, s, opts)
+	}
+	if err != nil {
+		return err
 	}
 	if slices.ContainsFunc(results, func(r CheckResult) bool { return r.Status == "fail" }) {
 		return &errs.SilentExitError{Code: 1}

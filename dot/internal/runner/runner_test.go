@@ -63,6 +63,67 @@ func TestDiagnosticLineRedactsSecretsURLsAndControls(t *testing.T) {
 			limit: 12,
 			want:  "hello world…",
 		},
+		{
+			name:  "ansi colored url credentials",
+			input: "\x1b[31mhttps://user:s3cr3t@github.com/org/repo.git\x1b[0m",
+			limit: 160,
+			want:  "https://<redacted>@github.com/org/repo.git",
+			deny:  "s3cr3t",
+		},
+		{
+			name:  "ansi colored short aws token",
+			input: "\x1b[31mAKIAIOSFODNN7EXAMPLE\x1b[0m",
+			limit: 160,
+			want:  "<redacted>",
+			deny:  "AKIAIOSFODNN7EXAMPLE",
+		},
+		{
+			name:  "ansi colored slack token",
+			input: "\x1b[31mxoxb-1234567890-abcdef\x1b[0m",
+			limit: 160,
+			want:  "<redacted>",
+			deny:  "xoxb-1234567890-abcdef",
+		},
+		{
+			name:  "ansi colored refresh token",
+			input: "\x1b[31m1//0abcdefghijklmnopqrstu\x1b[0m",
+			limit: 160,
+			want:  "<redacted>",
+			deny:  "1//0abcdefghijklmnopqrstu",
+		},
+		{
+			name:  "multi-at url userinfo",
+			input: "fatal: https://alice@corp.example:MyP4ss!@git.example.com/repo.git",
+			limit: 160,
+			want:  "fatal: https://<redacted>@git.example.com/repo.git",
+			deny:  "MyP4ss!",
+		},
+		{
+			name:  "slash-bearing opaque base64 token after equals",
+			input: "token=/AbCdEfGhIjKlMnOpQrStUvWx/Yz0123456789==",
+			limit: 160,
+			want:  "token=<redacted>",
+			deny:  "AbCdEfGh",
+		},
+		{
+			name:  "slash-bearing opaque base64 token preserves trailing colon",
+			input: "token=/AbCdEfGhIjKlMnOpQrStUvWx/Yz0123456789==:",
+			limit: 160,
+			want:  "token=<redacted>:",
+			deny:  "AbCdEfGh",
+		},
+		{
+			name:  "preserves non-common Volumes path",
+			input: "open /Volumes/Data/projects/my-repo/README.md: permission denied",
+			limit: 160,
+			want:  "open /Volumes/Data/projects/my-repo/README.md: permission denied",
+		},
+		{
+			name:  "preserves non-common workspace path",
+			input: "open /workspace/api-v2/services/authentication/handler: not found",
+			limit: 160,
+			want:  "open /workspace/api-v2/services/authentication/handler: not found",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -165,5 +226,24 @@ func TestOSRunnerExactEnvAndCheckStderr(t *testing.T) {
 	})
 	if checkErr == nil || !strings.Contains(checkErr.Error(), "<redacted>") || strings.Contains(checkErr.Error(), "ghp_") {
 		t.Fatalf("Check error did not redact stderr: %v", checkErr)
+	}
+
+	// MaxOutputBytes bounds captured stdout/stderr without blocking and returns an error.
+	_, boundErr := r.Run(t.Context(), []string{"sh", "-c", `printf '%0100d' 0`}, runner.RunOptions{
+		MaxOutputBytes: 32,
+		Timeout:        2 * time.Second,
+	})
+	if boundErr == nil || !strings.Contains(boundErr.Error(), "exceeded size limit") {
+		t.Fatalf("expected output size limit error, got %v", boundErr)
+	}
+
+	// Non-zero exit with Check: false must also error on truncated output.
+	_, boundNZErr := r.Run(t.Context(), []string{"sh", "-c", `printf '%0100d' 0; exit 2`}, runner.RunOptions{
+		MaxOutputBytes: 32,
+		Check:          false,
+		Timeout:        2 * time.Second,
+	})
+	if boundNZErr == nil || !strings.Contains(boundNZErr.Error(), "exceeded size limit") {
+		t.Fatalf("expected non-zero exit output size limit error, got %v", boundNZErr)
 	}
 }

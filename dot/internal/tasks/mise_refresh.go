@@ -25,7 +25,7 @@ var allowedAmbientMiseVars = map[string]struct{}{
 	"MISE_JOBS": {}, "MISE_LOG_LEVEL": {}, "MISE_VERBOSE": {},
 }
 
-func miseEnv(cfg, ws string) map[string]string {
+func scrubbedMiseEnv() map[string]string {
 	env := make(map[string]string)
 	for _, kv := range os.Environ() {
 		k, v, ok := strings.Cut(kv, "=")
@@ -39,6 +39,11 @@ func miseEnv(cfg, ws string) map[string]string {
 		}
 		env[k] = v
 	}
+	return env
+}
+
+func miseEnv(cfg, ws string) map[string]string {
+	env := scrubbedMiseEnv()
 	env["MISE_CONFIG_DIR"] = cfg
 	env["MISE_GLOBAL_CONFIG_FILE"] = filepath.Join(cfg, "config.toml")
 	env["MISE_STATE_DIR"] = filepath.Join(ws, "state-mise")
@@ -50,19 +55,18 @@ func miseEnv(cfg, ws string) map[string]string {
 }
 
 func copyFile(src, dst string) error {
-	// #nosec G304 -- copying staged mise config and lock files.
 	data, err := os.ReadFile(src)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil { // #nosec G301 -- temp staging dir
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil { //nolint:gosec // G301: temp staging dir
 		return err
 	}
-	return os.WriteFile(dst, data, 0o644) // #nosec G306,G703 -- non-secret temp staging copy
+	return os.WriteFile(dst, data, 0o644) //nolint:gosec // G306, G703: non-secret temp staging copy
 }
 
 func stageMiseSource(source, cfg string) error {
-	if err := os.MkdirAll(cfg, 0o755); err != nil { // #nosec G301 -- temp staging dir
+	if err := os.MkdirAll(cfg, 0o755); err != nil { //nolint:gosec // G301: temp staging dir
 		return err
 	}
 	for _, name := range []string{"config.toml", "mise.lock"} {
@@ -85,7 +89,7 @@ func stageMiseSource(source, cfg string) error {
 			}
 			dst := filepath.Join(cfg, "locks", rel)
 			if d.IsDir() {
-				return os.MkdirAll(dst, 0o755) // #nosec G301 -- temp staging dir
+				return os.MkdirAll(dst, 0o755) //nolint:gosec // G301: temp staging dir
 			}
 			return copyFile(p, dst)
 		})
@@ -160,7 +164,6 @@ func readIncomingSidecars(cfg string, sidecars []string) (map[string][]byte, []s
 			if isSymlink(full) || !isFile(full) {
 				continue
 			}
-			// #nosec G304 -- copying verified sidecar lock files.
 			data, err := os.ReadFile(full)
 			if err != nil {
 				return nil, nil, err
@@ -209,14 +212,13 @@ func syncBundleBack(cfg, source string, sidecars []string) error {
 	}
 	for _, k := range keys {
 		target := filepath.Join(destLocks, filepath.FromSlash(k))
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { // #nosec G301 -- repo lock dir
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // G301: repo lock dir
 			return err
 		}
 		if err := fsx.WriteAtomicFile(target, incoming[k], 0o644); err != nil {
 			return err
 		}
 	}
-	// #nosec G304 -- staged mise.lock file.
 	lockData, err := os.ReadFile(filepath.Join(cfg, "mise.lock"))
 	if err != nil {
 		return err
@@ -229,7 +231,6 @@ func syncBundleBack(cfg, source string, sidecars []string) error {
 }
 
 func readTOMLMap(p string) (map[string]any, error) {
-	// #nosec G304 -- reading repository mise config/lock TOML files.
 	data, err := os.ReadFile(p)
 	if err != nil {
 		return nil, err

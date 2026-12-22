@@ -26,8 +26,9 @@ const (
 )
 
 var (
-	namePattern       = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
-	frontmatterFields = map[string]struct{}{"description": {}, "name": {}}
+	namePattern                  = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+	volatileFrontmatterVersionRe = regexp.MustCompile(`(?i)(?:==\s*\d|@\d+\.\d+|\bv?\d+\.\d+\.\d+\b|\b(?:python|go|node)\s+\d+\.\d+\b)`)
+	frontmatterFields            = map[string]struct{}{"description": {}, "name": {}}
 )
 
 type discoveredSkill struct {
@@ -99,7 +100,7 @@ func discoverSkills(root string) ([]discoveredSkill, []string) {
 	return skills, findings
 }
 
-func parseSkillFrontmatter(p, root string) (map[string]any, string, string, bool, []string) {
+func parseSkillFrontmatter(p, root string) (meta map[string]any, body, rawText string, ok bool, findings []string) {
 	rel := RelativePOSIX(root, p)
 	text, ok, errsOut := ReadUTF8(p, rel, "cannot read")
 	if !ok || len(errsOut) > 0 {
@@ -127,7 +128,7 @@ func listGuides(dir string) []string {
 		if slices.Contains(parts[:len(parts)-1], "templates") {
 			return nil
 		}
-		// #nosec G304,G122 -- symlink entries are skipped above; reads repo skill guide metadata.
+		//nolint:gosec // G122: symlink entries are skipped above; reads repo skill guide metadata.
 		data, rerr := os.ReadFile(p)
 		if rerr != nil {
 			return nil //nolint:nilerr // skip unreadable file during discovery
@@ -189,6 +190,9 @@ func singleGuideFindings(root, skill, relSkill, parentName string, targets []str
 	name := strings.TrimSuffix(filepath.Base(e.path), filepath.Ext(e.path))
 	if filepath.Base(e.path) == "GUIDE.md" {
 		name = filepath.Base(filepath.Dir(e.path))
+		if isSingleFileGuideDir(filepath.Dir(e.path)) {
+			findings = append(findings, fmt.Sprintf("%s: single-file guide directory must be flattened to references/%s.md", rel, name))
+		}
 	}
 	if !namePattern.MatchString(name) || len(name) > maxName {
 		findings = append(findings, rel+": invalid guide name")
@@ -209,12 +213,29 @@ func singleGuideFindings(root, skill, relSkill, parentName string, targets []str
 	desc, ok := e.meta["description"].(string)
 	if !ok || utf8.RuneCountInString(strings.TrimSpace(desc)) < 1 || utf8.RuneCountInString(strings.TrimSpace(desc)) > maxDescription {
 		findings = append(findings, fmt.Sprintf("%s: guide description must contain 1-%d characters", rel, maxDescription))
+	} else if volatileFrontmatterVersionRe.MatchString(desc) {
+		findings = append(findings, rel+": avoid volatile version pins in frontmatter description")
 	}
 	relToSkill := RelativePOSIX(filepath.Dir(skill), e.path)
 	if !slices.Contains(targets, relToSkill) {
 		findings = append(findings, rel+": guide needs a direct link from SKILL.md")
 	}
 	return findings
+}
+
+func isSingleFileGuideDir(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if name == "GUIDE.md" || name == "__pycache__" || strings.HasSuffix(name, ".pyc") || strings.HasSuffix(name, ".pyo") {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func guideFindings(root, skill, body string, targets []string, entries []guideEntry, entryErrs []string) []string {
@@ -270,6 +291,8 @@ func skillFindings(root, name, p string, validSupagents map[string]struct{}) []s
 	desc, descOK := meta["description"].(string)
 	if !descOK || utf8.RuneCountInString(strings.TrimSpace(desc)) < 1 || utf8.RuneCountInString(strings.TrimSpace(desc)) > maxDescription {
 		findings = append(findings, fmt.Sprintf("%s: description must contain 1-%d characters", rel, maxDescription))
+	} else if volatileFrontmatterVersionRe.MatchString(desc) {
+		findings = append(findings, rel+": avoid volatile version pins in frontmatter description")
 	}
 	findings = append(findings, tokenCeilingFindings(rel, rawText, SkillTokenLimit, "SKILL.md")...)
 	if strings.Contains(body, guideStart) && strings.Contains(body, guideEnd) && !badMarkers(body) {
@@ -308,6 +331,7 @@ func RepositorySkillFindings(root string) ([]string, int) {
 			findings = append(findings, errsOut...)
 		}
 	}
+	findings = append(findings, supagentSourceFindings(absRoot, validSupagents)...)
 	rep, rerr := contextbudget.BuildReport(absRoot, "", absRoot, "")
 	if rerr != nil {
 		findings = append(findings, "agent context: "+rerr.Error())
@@ -348,7 +372,6 @@ type pendingGuideUpdate struct {
 
 func planGuideUpdate(root string, sk discoveredSkill) (*pendingGuideUpdate, []string) {
 	rel := RelativePOSIX(root, sk.path)
-	// #nosec G304 -- reading repository SKILL.md for index sync.
 	data, err := os.ReadFile(sk.path)
 	if err != nil || !utf8.Valid(data) {
 		return nil, []string{rel + ": cannot read UTF-8 text"}
@@ -365,6 +388,20 @@ func planGuideUpdate(root string, sk discoveredSkill) (*pendingGuideUpdate, []st
 		return nil, nil
 	}
 	entries, eErrs := collectGuideEntries(filepath.Dir(sk.path), root)
+	for _, e := range entries {
+		if e.meta == nil {
+			continue
+		}
+		gRel := RelativePOSIX(root, e.path)
+		name, okName := e.meta["name"].(string)
+		if !okName || strings.TrimSpace(name) == "" {
+			eErrs = append(eErrs, gRel+": guide frontmatter requires a non-empty string name")
+		}
+		desc, okDesc := e.meta["description"].(string)
+		if !okDesc || strings.TrimSpace(desc) == "" {
+			eErrs = append(eErrs, gRel+": guide frontmatter requires a non-empty string description")
+		}
+	}
 	if len(eErrs) > 0 {
 		return nil, eErrs
 	}

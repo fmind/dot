@@ -1,0 +1,46 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func TestRenderFishCompletionDeclarative(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{"dot", "completion", "fish"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("dot completion fish = (%d, %q, %q)", code, stdout.String(), stderr.String())
+	}
+	out := stdout.String()
+	if strings.Contains(out, "--generate-shell-completion") {
+		t.Fatalf("expected declarative completions without --generate-shell-completion:\n%s", out)
+	}
+	for _, want := range []string{
+		"complete -c dot -e",
+		"complete -c dot -f -n 'not __fish_seen_subcommand_from privacy pull status trust'",
+		"complete -c dot -s c -l config -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context' -s p -l project -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context' -l source -rF -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a gcp -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a github -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a workspace -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from login; and __fish_seen_subcommand_from github' -l grant -r -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from login; and __fish_seen_subcommand_from workspace' -l grant -r -d ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	for _, cmd := range []string{"config", "context", "doctor", "login", "privacy", "pull", "status", "sync", "trust"} {
+		if !strings.Contains(out, " -a "+cmd+" -d ") {
+			t.Fatalf("missing top-level command %q in:\n%s", cmd, out)
+		}
+	}
+	for _, hidden := range []string{" -a completion -d ", " -a help -d "} {
+		if strings.Contains(out, hidden) {
+			t.Fatalf("hidden command %q leaked into completions:\n%s", hidden, out)
+		}
+	}
+}

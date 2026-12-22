@@ -17,7 +17,7 @@ import (
 
 // ReadDirNamesFD reads entry names from an open directory descriptor without re-opening by path.
 func ReadDirNamesFD(dirFD int, label string) ([]string, error) {
-	dupFD, err := unix.FcntlInt(uintptr(dirFD), unix.F_DUPFD_CLOEXEC, 0) // #nosec G115 -- valid open fd
+	dupFD, err := unix.FcntlInt(uintptr(dirFD), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +25,7 @@ func ReadDirNamesFD(dirFD int, label string) ([]string, error) {
 		_ = unix.Close(dupFD)
 		return nil, err
 	}
-	f := os.NewFile(uintptr(dupFD), label) // #nosec G115 -- valid duped fd
+	f := os.NewFile(uintptr(dupFD), label)
 	defer func() { _ = f.Close() }()
 	return f.Readdirnames(-1)
 }
@@ -50,7 +50,7 @@ func OpenOwnedDir(dir string) (int, unix.Stat_t, error) {
 		_ = unix.Close(fd)
 		return -1, st, syscall.ENOTDIR
 	}
-	if uint64(st.Uid) != uint64(os.Getuid()) { // #nosec G115 -- uid is non-negative
+	if uint64(st.Uid) != uint64(os.Getuid()) {
 		_ = unix.Close(fd)
 		return -1, st, fmt.Errorf("%s: %w", dir, ErrOwnership)
 	}
@@ -59,24 +59,35 @@ func OpenOwnedDir(dir string) (int, unix.Stat_t, error) {
 
 // RejectSymlinkPath fails if path or any ancestor inside home is a symlink.
 func RejectSymlinkPath(path, home, label string) error {
-	if home != "" {
-		if rel, err := filepath.Rel(home, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
-			cur := home
-			if rel != "." {
-				for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
-					cur = filepath.Join(cur, part)
-					if isSymlink(cur) {
-						return errs.New(errs.CodePermission, "refusing symlinked "+label+": "+cur)
-					}
-				}
-			}
-			return nil
+	rel, err := relWithinHome(home, path)
+	if err != nil {
+		if isSymlink(path) {
+			return errs.New(errs.CodePermission, "refusing symlinked "+label+": "+path)
+		}
+		return nil
+	}
+	if rel == "." {
+		return nil
+	}
+	cur := home
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, part)
+		if isSymlink(cur) {
+			return errs.New(errs.CodePermission, "refusing symlinked "+label+": "+cur)
 		}
 	}
-	if isSymlink(path) {
-		return errs.New(errs.CodePermission, "refusing symlinked "+label+": "+path)
-	}
 	return nil
+}
+
+func relWithinHome(home, path string) (string, error) {
+	if home == "" {
+		return "", errors.New("empty home")
+	}
+	rel, err := filepath.Rel(home, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", errors.New("outside home")
+	}
+	return rel, nil
 }
 
 func isSymlink(p string) bool {
@@ -126,7 +137,7 @@ func repairRegular(dirFD int, name string, currentMode os.FileMode, expectedMode
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return "not a regular file"
 	}
-	if uint64(st.Uid) != uint64(os.Getuid()) { // #nosec G115 -- uid is non-negative
+	if uint64(st.Uid) != uint64(os.Getuid()) {
 		return "not owned by current user"
 	}
 	if err := unix.Fchmod(fd, expectedMode); err != nil {
@@ -189,12 +200,12 @@ func TightenPrivateDir(dir string, unlinkNames []string) []string {
 func unlinkRegularInDir(dirFD int, dir, name string) string {
 	var st unix.Stat_t
 	if err := unix.Fstatat(dirFD, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOENT) {
+		if errors.Is(err, os.ErrNotExist) {
 			return ""
 		}
 		return fmt.Sprintf("%s/%s: unable to inspect (%v)", dir, name, err)
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFREG || uint64(st.Uid) != uint64(os.Getuid()) { // #nosec G115 -- uid is non-negative
+	if st.Mode&unix.S_IFMT != unix.S_IFREG || uint64(st.Uid) != uint64(os.Getuid()) {
 		return dir + "/" + name + ": refused to remove non-regular or foreign file"
 	}
 	if err := unix.Unlinkat(dirFD, name, 0); err != nil && !errors.Is(err, syscall.ENOENT) {
@@ -218,12 +229,12 @@ func tightenEntryInDir(dirFD int, dir, name string) string {
 	if kind != unix.S_IFREG {
 		return dir + "/" + name + ": skipped non-regular entry"
 	}
-	if uint64(st.Uid) != uint64(os.Getuid()) { // #nosec G115 -- uid is non-negative
+	if uint64(st.Uid) != uint64(os.Getuid()) {
 		return dir + "/" + name + ": not owned by current user"
 	}
-	cur := os.FileMode(st.Mode & 0o7777)
+	cur := uint64(st.Mode & 0o7777)
 	if cur&^0o600 != 0 {
-		if errMsg := RepairFileInDir(dirFD, name, cur, 0o600); errMsg != "" {
+		if errMsg := RepairFileInDir(dirFD, name, os.FileMode(cur&0o777), 0o600); errMsg != "" {
 			return dir + "/" + name + ": " + errMsg
 		}
 	}
@@ -272,4 +283,91 @@ func WriteAtomicFile(path string, content []byte, mode os.FileMode) error {
 		_ = unix.Close(dirFD)
 	}
 	return nil
+}
+
+// ResolveHome returns home when non-empty or os.UserHomeDir(), failing closed if unset or empty.
+func ResolveHome(home string) (string, error) {
+	if home != "" {
+		return home, nil
+	}
+	resolved, err := os.UserHomeDir()
+	if err != nil || resolved == "" {
+		return "", errs.New(errs.CodeConfig, "home directory is not set; set HOME before running this command")
+	}
+	return resolved, nil
+}
+
+// EvalReal resolves p to an absolute symlink-resolved path, falling back to Abs on errors.
+func EvalReal(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		return r
+	}
+	return abs
+}
+
+// EvalRealAncestor resolves symlinks along the longest existing ancestor prefix of p.
+func EvalRealAncestor(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		return r
+	}
+	var tail []string
+	cur := abs
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if r, err := filepath.EvalSymlinks(cur); err == nil {
+			for _, part := range slices.Backward(tail) {
+				r = filepath.Join(r, part)
+			}
+			return r
+		}
+	}
+}
+
+// ParseMiseBinPaths joins absolute directories from `mise bin-paths` using OS path list separator.
+func ParseMiseBinPaths(stdout string) string {
+	var dirs []string
+	for line := range strings.SplitSeq(stdout, "\n") {
+		d := strings.TrimSpace(line)
+		if d == "" {
+			continue
+		}
+		if !filepath.IsAbs(d) {
+			return ""
+		}
+		dirs = append(dirs, d)
+	}
+	return strings.Join(dirs, string(os.PathListSeparator))
+}
+
+// IsOwnedByCurrentUser reports whether info is owned by the current effective UID.
+func IsOwnedByCurrentUser(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && uint64(st.Uid) == uint64(os.Getuid())
+}
+
+// LookInPath searches pathList for an executable regular file named tool.
+func LookInPath(tool, pathList string) (string, bool) {
+	for dir := range strings.SplitSeq(pathList, string(os.PathListSeparator)) {
+		if dir == "" {
+			continue
+		}
+		cand := filepath.Join(dir, tool)
+		if info, err := os.Stat(cand); err == nil && info.Mode().IsRegular() && unix.Access(cand, unix.X_OK) == nil {
+			return cand, true
+		}
+	}
+	return "", false
 }

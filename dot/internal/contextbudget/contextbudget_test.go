@@ -43,9 +43,6 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Schema != "dot.context/v6" {
-		t.Fatalf("schema = %q, want dot.context/v6", rep.Schema)
-	}
 	if rep.Totals["global"].AgentsCharacters != 5 {
 		t.Fatalf("agents_characters = %d, want 5 (runes, not 6 bytes)", rep.Totals["global"].AgentsCharacters)
 	}
@@ -60,12 +57,12 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1), got %v", err)
 	}
-	var quietDoc map[string]any
-	if err := json.Unmarshal(out.Bytes(), &quietDoc); err != nil {
+	var doc map[string]any
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if _, hasEntries := quietDoc["entries"]; hasEntries {
-		t.Fatal("quiet JSON must omit entries")
+	if passed, _ := doc["passed"].(bool); passed {
+		t.Fatal("expected passed=false in JSON report")
 	}
 
 	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Quiet: true, Details: true}); errs.CodeOf(err) != errs.CodeUsage {
@@ -82,5 +79,71 @@ func TestParseFrontmatterRejectsDuplicatesAndNesting(t *testing.T) {
 	deep := "---\na: " + strings.Repeat("[", 100) + strings.Repeat("]", 100) + "\n---\n"
 	if _, _, err := contextbudget.ParseFrontmatter(deep, "y.md"); err == nil {
 		t.Fatal("expected nesting error")
+	}
+	var block strings.Builder
+	block.WriteString("---\n")
+	for i := range 70 {
+		block.WriteString(strings.Repeat("  ", i))
+		block.WriteString("k:\n")
+	}
+	block.WriteString(strings.Repeat("  ", 70))
+	block.WriteString("v: 1\n---\n")
+	if _, _, err := contextbudget.ParseFrontmatter(block.String(), "block.md"); err == nil {
+		t.Fatal("expected block nesting error")
+	}
+	if _, _, err := contextbudget.ParseFrontmatter("---\nname: &n alpha\ndescription: *n\n---\n", "alias.md"); err == nil {
+		t.Fatal("expected YAML alias error in frontmatter")
+	}
+}
+
+func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	src := filepath.Join(home, "src")
+	proj := filepath.Join(home, "proj")
+	writeFile(t, filepath.Join(src, "dot_agents/AGENTS.md"), "# Global\n")
+	writeFile(t, filepath.Join(src, "skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: Alpha skill.\n---\n# Alpha body\n")
+	writeFile(t, filepath.Join(src, "dot_agents/supagents/fmind-review-code.md"), "---\nname: fmind-review-code\ndescription: Review code.\n---\n# Reviewer\n")
+	writeFile(t, filepath.Join(proj, "AGENTS.md"), "# Local\n")
+
+	var out bytes.Buffer
+	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+
+	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src}); err != nil {
+		t.Fatalf("text summary run failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "SCOPE") || !strings.Contains(out.String(), "PASS") {
+		t.Fatalf("unexpected text summary:\n%s", out.String())
+	}
+
+	out.Reset()
+	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Details: true}); err != nil {
+		t.Fatalf("details run failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "DISC_TOK") || !strings.Contains(out.String(), "alpha") {
+		t.Fatalf("unexpected details output:\n%s", out.String())
+	}
+
+	out.Reset()
+	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Check: true, Quiet: true}); err != nil {
+		t.Fatalf("quiet check pass failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "PASS") {
+		t.Fatalf("expected PASS line, got %q", out.String())
+	}
+
+	// Duplicate skill triggers failing text errors under --check --quiet.
+	writeFile(t, filepath.Join(proj, ".agents/skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: Dup.\n---\n")
+	var failOut bytes.Buffer
+	sErr := state.New("", true, strings.NewReader(""), &failOut, &bytes.Buffer{})
+	sErr.Home = home
+	err := contextbudget.Run(sErr, contextbudget.Options{Project: proj, Source: src, Check: true, Quiet: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	if !strings.Contains(failOut.String(), "Duplicate skill names") {
+		t.Fatalf("expected check error details on stdout, got %q", failOut.String())
 	}
 }

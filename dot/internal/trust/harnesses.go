@@ -3,7 +3,9 @@ package trust
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,9 +14,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/sync"
 )
 
 var (
@@ -26,10 +28,9 @@ func readTrustText(p string) (string, error) {
 	if _, _, err := fsx.LstatRegular(p, "trust file"); err != nil {
 		return "", err
 	}
-	// #nosec G304 -- validated regular trust file path.
 	data, err := os.ReadFile(p)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return "", nil
 		}
 		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("failed to read trust file %s: %v", p, err))
@@ -72,6 +73,7 @@ func resolvedAbsSet(items []any) map[string]struct{} {
 	return out
 }
 
+// splitCopilotHeader preserves only leading `//` header comments when rewriting JSONC.
 func splitCopilotHeader(raw string) string {
 	var header strings.Builder
 	for line := range strings.SplitAfterSeq(raw, "\n") {
@@ -89,7 +91,7 @@ func splitCopilotHeader(raw string) string {
 	return header.String()
 }
 
-func updateTrustedList(p, key string, folders []string, home string, allowComments, write bool) ([]string, error) {
+func syncTrustedList(p, key string, folders []string, home string, allowComments, write bool) ([]string, error) {
 	raw, err := readTrustText(p)
 	if err != nil {
 		return nil, err
@@ -100,12 +102,12 @@ func updateTrustedList(p, key string, folders []string, home string, allowCommen
 		header = splitCopilotHeader(raw)
 		format = "jsonc"
 	}
-	data, err := sync.ParseJSONObject(raw, p, format)
+	data, err := configsync.ParseJSONObject(raw, p, format)
 	if err != nil {
 		return nil, err
 	}
 	var trusted []any
-	if cur, exists := data.Get(key); exists {
+	if cur, exists := data[key]; exists && cur != nil {
 		var ok bool
 		trusted, ok = cur.([]any)
 		if !ok {
@@ -123,39 +125,44 @@ func updateTrustedList(p, key string, folders []string, home string, allowCommen
 		for _, f := range changed {
 			trusted = append(trusted, f)
 		}
-		data.Set(key, trusted)
-		if err := writeTrustText(p, header+sync.FormatJSONObject(data), home, 0, false); err != nil {
+		data[key] = trusted
+		if err := writeTrustText(p, header+configsync.FormatJSONObject(data), home, 0, false); err != nil {
 			return nil, err
 		}
 	}
 	return changed, nil
 }
 
-func updatePiTrust(p string, folders []string, home string, write bool) ([]string, error) {
+func syncPiTrust(p string, folders []string, home string, write bool) ([]string, error) {
 	raw, err := readTrustText(p)
 	if err != nil {
 		return nil, err
 	}
-	data, err := sync.ParseJSONObject(raw, p, "json")
+	data, err := configsync.ParseJSONObject(raw, p, "json")
 	if err != nil {
 		return nil, err
 	}
-	for _, k := range data.Keys {
-		if _, ok := data.Values[k].(bool); !ok {
+	trusted := make(map[string]struct{})
+	for k, v := range data {
+		b, ok := v.(bool)
+		if !ok {
 			return nil, errs.New(errs.CodeRuntime, p+": trust entries must map paths to booleans")
+		}
+		if b && filepath.IsAbs(k) {
+			trusted[fsx.EvalReal(k)] = struct{}{}
 		}
 	}
 	var changed []string
 	for _, f := range folders {
-		if b, ok := data.Values[f].(bool); !ok || !b {
+		if _, ok := trusted[fsx.EvalReal(f)]; !ok {
 			changed = append(changed, f)
 		}
 	}
 	if len(changed) > 0 && write {
 		for _, f := range changed {
-			data.Set(f, true)
+			data[f] = true
 		}
-		if err := writeTrustText(p, sync.FormatSortedJSONObject(data), home, 0o600, true); err != nil {
+		if err := writeTrustText(p, configsync.FormatJSONObject(data), home, 0o600, true); err != nil {
 			return nil, err
 		}
 	}
@@ -172,20 +179,20 @@ func harnessInstalled(rel, home string) (bool, error) {
 }
 
 func agyProjectFolders(p, text string) (map[string]struct{}, error) {
-	data, err := sync.ParseJSONObject(text, p, "json")
+	data, err := configsync.ParseJSONObject(text, p, "json")
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]struct{})
-	pr, exists := data.Get("projectResources")
+	pr, exists := data["projectResources"]
 	if !exists || pr == nil {
 		return out, nil
 	}
-	prObj, ok := pr.(*sync.JSONObject)
+	prObj, ok := pr.(map[string]any)
 	if !ok {
 		return nil, errs.New(errs.CodeRuntime, p+": projectResources.resources must be a JSON array of objects")
 	}
-	resVal, hasRes := prObj.Get("resources")
+	resVal, hasRes := prObj["resources"]
 	if !hasRes || resVal == nil {
 		return out, nil
 	}
@@ -194,18 +201,14 @@ func agyProjectFolders(p, text string) (map[string]struct{}, error) {
 		return nil, errs.New(errs.CodeRuntime, p+": projectResources.resources must be a JSON array of objects")
 	}
 	for _, entry := range resources {
-		obj, ok := entry.(*sync.JSONObject)
+		obj, ok := entry.(map[string]any)
 		if !ok {
 			return nil, errs.New(errs.CodeRuntime, p+": projectResources.resources must be a JSON array of objects")
 		}
-		uri, _ := obj.Get("folderUri")
-		uriStr, _ := uri.(string)
+		uriStr, _ := obj["folderUri"].(string)
 		if uriStr == "" {
-			if gf, ok := obj.Get("gitFolder"); ok {
-				if gfObj, ok := gf.(*sync.JSONObject); ok {
-					u2, _ := gfObj.Get("folderUri")
-					uriStr, _ = u2.(string)
-				}
+			if gfObj, ok := obj["gitFolder"].(map[string]any); ok {
+				uriStr, _ = gfObj["folderUri"].(string)
 			}
 		}
 		if strings.HasPrefix(uriStr, "file://") {
@@ -243,9 +246,7 @@ func loadAgyProjectFolders(registry, home string) (map[string]struct{}, error) {
 		if err != nil {
 			return nil, err
 		}
-		for k := range set {
-			listed[k] = struct{}{}
-		}
+		maps.Copy(listed, set)
 	}
 	return listed, nil
 }
@@ -330,15 +331,14 @@ func registerAgyProjects(folders, include []string, home string, write bool) ([]
 		}
 		if write {
 			u := url.URL{Scheme: "file", Path: folder}
-			resObj := sync.NewJSONObject()
-			resObj.Set("folderUri", u.String())
-			pr := sync.NewJSONObject()
-			pr.Set("resources", []any{resObj})
-			payload := sync.NewJSONObject()
-			payload.Set("id", projectID)
-			payload.Set("name", name)
-			payload.Set("projectResources", pr)
-			if err := writeTrustText(target, sync.FormatJSONObject(payload), home, 0, false); err != nil {
+			payload := map[string]any{
+				"id":   projectID,
+				"name": name,
+				"projectResources": map[string]any{
+					"resources": []any{map[string]any{"folderUri": u.String()}},
+				},
+			}
+			if err := writeTrustText(target, configsync.FormatJSONObject(payload), home, 0, false); err != nil {
 				return nil, err
 			}
 		}
@@ -346,69 +346,4 @@ func registerAgyProjects(folders, include []string, home string, write bool) ([]
 		added = append(added, folder)
 	}
 	return added, nil
-}
-
-func checkTrustedList(p, key string, folders []string, allowComments bool) (map[string]struct{}, error) {
-	raw, err := readTrustText(p)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]struct{})
-	if strings.TrimSpace(raw) == "" {
-		return out, nil
-	}
-	format := "json"
-	if allowComments {
-		format = "jsonc"
-	}
-	data, err := sync.ParseJSONObject(raw, p, format)
-	if err != nil {
-		return nil, err
-	}
-	val, exists := data.Get(key)
-	if !exists || val == nil {
-		return out, nil
-	}
-	items, ok := val.([]any)
-	if !ok {
-		return nil, errs.New(errs.CodeRuntime, p+": "+key+" must be a JSON array")
-	}
-	trusted := resolvedAbsSet(items)
-	for _, f := range folders {
-		if _, ok := trusted[f]; ok {
-			out[f] = struct{}{}
-		}
-	}
-	return out, nil
-}
-
-func checkPiTrust(p string, folders []string) (map[string]struct{}, error) {
-	raw, err := readTrustText(p)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]struct{})
-	if strings.TrimSpace(raw) == "" {
-		return out, nil
-	}
-	data, err := sync.ParseJSONObject(raw, p, "json")
-	if err != nil {
-		return nil, err
-	}
-	trusted := make(map[string]struct{})
-	for _, k := range data.Keys {
-		b, ok := data.Values[k].(bool)
-		if !ok {
-			return nil, errs.New(errs.CodeRuntime, p+": trust entries must map paths to booleans")
-		}
-		if b && filepath.IsAbs(k) {
-			trusted[fsx.EvalReal(k)] = struct{}{}
-		}
-	}
-	for _, f := range folders {
-		if _, ok := trusted[f]; ok {
-			out[f] = struct{}{}
-		}
-	}
-	return out, nil
 }

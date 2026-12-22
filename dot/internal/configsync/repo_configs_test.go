@@ -1,4 +1,4 @@
-package sync_test
+package configsync_test
 
 import (
 	"encoding/json/v2"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/sync"
+	"github.com/fmind/dot/dot/internal/configsync"
 )
 
 func mergeRepoSpec(t *testing.T, root, specName, content, osName string) (string, error) {
@@ -46,7 +46,7 @@ func mergeRepoSpec(t *testing.T, root, specName, content, osName string) (string
 	} else {
 		_ = os.Remove(target)
 	}
-	if _, err := sync.SyncConfigs(t.Context(), sync.ConfigsOptions{
+	if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{
 		Source: source,
 		Home:   home,
 		OSName: osName,
@@ -132,7 +132,7 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 
 	t.Run("antigravity-settings", func(t *testing.T) {
 		t.Parallel()
-		orig := `{"allowNonWorkspaceAccess":false,"permissions":{"allow":["command(git)"]},"statusLine":{"command":"~/.gemini/antigravity-cli/statusline.py","enabled":true,"type":"command"}}`
+		orig := `{"allowNonWorkspaceAccess":false,"model":"Gemini Neon (High)","orchestrator":{"executor":"custom-exec","planner":"custom-plan"},"toolPermission":"proceed-in-sandbox","permissions":{"allow":["command(git)"]},"statusLine":{"command":"~/.gemini/antigravity-cli/statusline.py","enabled":true,"type":"command"}}`
 		out, err := mergeRepoSpec(t, t.TempDir(), "antigravity-settings.json", orig, "linux")
 		if err != nil {
 			t.Fatal(err)
@@ -141,8 +141,30 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &doc); err != nil {
 			t.Fatal(err)
 		}
-		if doc["allowNonWorkspaceAccess"] != false || doc["statusLine"] != nil || doc["title"] != nil {
-			t.Fatalf("unexpected antigravity settings: %s", out)
+		access, okAccess := doc["allowNonWorkspaceAccess"].(bool)
+		if !okAccess || access || doc["model"] != "Gemini Neon (High)" ||
+			doc["toolPermission"] != "proceed-in-sandbox" || doc["statusLine"] != nil || doc["title"] != nil {
+			t.Fatalf("unexpected antigravity settings overrides: %s", out)
+		}
+		orch, okOrch := doc["orchestrator"].(map[string]any)
+		if !okOrch || orch["executor"] != "custom-exec" || orch["planner"] != "custom-plan" {
+			t.Fatalf("host orchestrator override lost: %s", out)
+		}
+		defOut, err := mergeRepoSpec(t, t.TempDir(), "antigravity-settings.json", `{}`, "linux")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var defDoc map[string]any
+		if err := json.Unmarshal([]byte(defOut), &defDoc); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := defDoc["orchestrator"].(map[string]any); !ok {
+			t.Fatalf("expected seeded orchestrator default in empty config: %s", defOut)
+		}
+		clearScroll, okClear := doc["clearScrollbackOnResize"].(bool)
+		useCursor, okCursor := doc["useTerminalCursor"].(bool)
+		if !okClear || clearScroll || !okCursor || !useCursor {
+			t.Fatalf("unexpected antigravity terminal settings: %s", out)
 		}
 		if !strings.Contains(out, `"context"`) || !strings.Contains(out, `"quota"`) || !strings.Contains(out, `"reset"`) {
 			t.Fatalf("missing usageIndicators: %s", out)
@@ -151,7 +173,7 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 
 	t.Run("antigravity-remote", func(t *testing.T) {
 		t.Parallel()
-		orig := `{"userSettings":{"cliRemoteControlHostname":"fixture-host","allowAgentAccessNonWorkspaceFiles":false}}`
+		orig := `{"userSettings":{"cliRemoteControlHostname":"fixture-host","allowAgentAccessNonWorkspaceFiles":false,"permissionPreset":"AGENT_PERMISSION_PRESET_AUTO","autoExecutionPolicy":"CASCADE_COMMANDS_AUTO_EXECUTION_OFF"}}`
 		out, err := mergeRepoSpec(t, t.TempDir(), "antigravity-remote.json", orig, "linux")
 		if err != nil {
 			t.Fatal(err)
@@ -163,16 +185,30 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 			t.Fatal(err)
 		}
 		us := doc.UserSettings
-		if us["cliRemoteControlHostname"] != "fixture-host" || us["allowAgentAccessNonWorkspaceFiles"] != false ||
-			us["permissionPreset"] != "AGENT_PERMISSION_PRESET_TURBO" || us["globalPermissionGrants"] != nil {
+		allowNonWS, okAllow := us["allowAgentAccessNonWorkspaceFiles"].(bool)
+		if us["cliRemoteControlHostname"] != "fixture-host" || !okAllow || allowNonWS ||
+			us["permissionPreset"] != "AGENT_PERMISSION_PRESET_AUTO" ||
+			us["autoExecutionPolicy"] != "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" ||
+			us["artifactReviewMode"] != "ARTIFACT_REVIEW_MODE_TURBO" || us["globalPermissionGrants"] != nil {
 			t.Fatalf("unexpected remote settings: %s", out)
+		}
+		defOut, err := mergeRepoSpec(t, t.TempDir(), "antigravity-remote.json", `{"userSettings":{}}`, "linux")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(defOut), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.UserSettings["permissionPreset"] != "AGENT_PERMISSION_PRESET_TURBO" ||
+			doc.UserSettings["autoExecutionPolicy"] != "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" {
+			t.Fatalf("unexpected remote defaults: %s", defOut)
 		}
 	})
 
 	t.Run("copilot-settings", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
-		orig := `{/* host note */ "model": "custom", "askUser": true, "autoUpdate": true, "storeTokenPlaintext": true,}`
+		orig := `{/* host note */ "model": "custom", "askUser": true, "defaultMode": "interactive", "defaultPermissionMode": "ask", "autoUpdate": true, "storeTokenPlaintext": true, "connectors": true, "memory": true,}`
 		rendered, err := mergeRepoSpec(t, root, "copilot-settings.json", orig, "linux")
 		if err != nil {
 			t.Fatal(err)
@@ -181,13 +217,26 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 		if err := json.Unmarshal([]byte(rendered), &doc); err != nil {
 			t.Fatal(err)
 		}
-		for _, k := range []string{"askUser", "autoUpdate", "storeTokenPlaintext", "remoteExport", "remoteSessions"} {
-			if doc[k] != false {
+		for _, k := range []string{"autoUpdate", "connectors", "memory", "remoteExport", "remoteSessions", "storeTokenPlaintext"} {
+			if val, ok := doc[k].(bool); !ok || val {
 				t.Fatalf("copilot %s = %v, want false", k, doc[k])
 			}
 		}
-		if doc["model"] != "custom" {
-			t.Fatalf("copilot model lost: %s", rendered)
+		askUser, okAsk := doc["askUser"].(bool)
+		if !okAsk || !askUser || doc["defaultMode"] != "interactive" || doc["defaultPermissionMode"] != "ask" || doc["model"] != "custom" {
+			t.Fatalf("copilot host defaults lost: %s", rendered)
+		}
+		defOut, err := mergeRepoSpec(t, t.TempDir(), "copilot-settings.json", `{}`, "linux")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var defDoc map[string]any
+		if err := json.Unmarshal([]byte(defOut), &defDoc); err != nil {
+			t.Fatal(err)
+		}
+		defAsk, okDefAsk := defDoc["askUser"].(bool)
+		if !okDefAsk || defAsk || defDoc["defaultMode"] != "autopilot" || defDoc["defaultPermissionMode"] != "allow-all" {
+			t.Fatalf("unexpected copilot defaults: %s", defOut)
 		}
 		commented := "// host notes\n" + strings.TrimRight(strings.TrimSuffix(strings.TrimRight(rendered, "\n"), "}"), "\n") + ",\n}\n"
 		if got, err := mergeRepoSpec(t, root, "copilot-settings.json", commented, "linux"); err != nil || got != commented {
@@ -208,7 +257,8 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 		if err := json.Unmarshal([]byte(piOut), &piDoc); err != nil {
 			t.Fatal(err)
 		}
-		if piDoc["enableAnalytics"] != false || piDoc["defaultProjectTrust"] != "ask" {
+		analytics, okAnalytics := piDoc["enableAnalytics"].(bool)
+		if !okAnalytics || analytics || piDoc["defaultProjectTrust"] != "ask" {
 			t.Fatalf("unexpected pi settings: %s", piOut)
 		}
 

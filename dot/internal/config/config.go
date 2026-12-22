@@ -166,7 +166,6 @@ func LoadInHome(arg, home string) (LoadResult, error) {
 	if err != nil {
 		return LoadResult{}, err
 	}
-	// #nosec G304 -- user-configured dot.yaml path is intentional.
 	data, err := os.ReadFile(resolved)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) && implicit {
@@ -184,7 +183,7 @@ func LoadInHome(arg, home string) (LoadResult, error) {
 	if node == nil {
 		return LoadResult{Path: resolved, Exists: true, Config: Default()}, nil
 	}
-	cfg, err := ParseNode(node)
+	cfg, err := parseConfigYAML(data)
 	if err != nil {
 		return LoadResult{}, errs.Wrap(errs.CodeConfig, fmt.Sprintf("invalid config file at %s (validation error): %s; fix %s", resolved, err, resolved), err)
 	}
@@ -262,242 +261,176 @@ func CheckDuplicateKeys(node *yaml.Node, path []string) error {
 			}
 		}
 	case yaml.AliasNode:
-		return CheckDuplicateKeys(node.Alias, path)
+		return &ValidationError{Path: path, Reason: "YAML aliases are not supported"}
 	default:
 		// Scalar and stream leaf nodes have no mapping keys to check.
 	}
 	return nil
 }
 
-// ParseNode strictly validates a decoded YAML mapping node into a Config.
-func ParseNode(root *yaml.Node) (Config, error) {
+type strictString string
+
+func (s *strictString) UnmarshalYAML(node *yaml.Node) error {
+	if node == nil || node.Kind != yaml.ScalarNode || node.Tag != "!!str" {
+		return errors.New("must be a string")
+	}
+	*s = strictString(node.Value)
+	return nil
+}
+
+type strictInt int
+
+func (n *strictInt) UnmarshalYAML(node *yaml.Node) error {
+	if node == nil || node.Kind != yaml.ScalarNode || node.Tag != "!!int" {
+		return errors.New("must be an integer")
+	}
+	v, err := strconv.Atoi(node.Value)
+	if err != nil {
+		return errors.New("must be an integer")
+	}
+	*n = strictInt(v)
+	return nil
+}
+
+type rawConfig struct {
+	SchemaVersion *strictInt `yaml:"schema_version"`
+	Auth          *struct {
+		Login     *[]strictString `yaml:"login"`
+		Workspace *struct {
+			ExtraScopes *[]strictString `yaml:"extra_scopes"`
+		} `yaml:"workspace"`
+	} `yaml:"auth"`
+	Pull *struct {
+		Directories *[]strictString `yaml:"directories"`
+	} `yaml:"pull"`
+	Trust *struct {
+		GitHubOwners *[]strictString `yaml:"github_owners"`
+		AgyProjects  *[]strictString `yaml:"agy_projects"`
+	} `yaml:"trust"`
+	Privacy *struct {
+		AllowedTokens *[]strictString `yaml:"allowed_tokens"`
+	} `yaml:"privacy"`
+}
+
+func toStrings(in []strictString) []string {
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = string(s)
+	}
+	return out
+}
+
+func parseConfigYAML(data []byte) (Config, error) {
 	cfg := Default()
-	fields, err := expectMapping(root, []string{"schema_version", "auth", "pull", "trust", "privacy"}, nil)
-	if err != nil {
-		return cfg, err
-	}
-	if v, ok := fields["schema_version"]; ok {
-		if v.Kind != yaml.ScalarNode || v.Tag != "!!int" {
-			return cfg, &ValidationError{Path: []string{"schema_version"}, Reason: "must be 3"}
+	var raw rawConfig
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&raw); err != nil {
+		msg := err.Error()
+		if _, rest, ok := strings.Cut(msg, "field "); ok {
+			if field, _, ok2 := strings.Cut(rest, " not found"); ok2 {
+				return cfg, &ValidationError{Path: []string{field}, Reason: "unknown setting"}
+			}
 		}
-		n, err := strconv.Atoi(v.Value)
-		if err != nil || n != 3 {
-			return cfg, &ValidationError{Path: []string{"schema_version"}, Reason: "must be 3"}
-		}
-		cfg.SchemaVersion = 3
+		return cfg, &ValidationError{Reason: msg}
 	}
-	if v, ok := fields["auth"]; ok {
-		auth, err := parseAuth(v, []string{"auth"})
-		if err != nil {
-			return cfg, err
-		}
-		cfg.Auth = auth
+	if raw.SchemaVersion != nil {
+		cfg.SchemaVersion = int(*raw.SchemaVersion)
 	}
-	if v, ok := fields["pull"]; ok {
-		pull, err := parsePull(v, []string{"pull"})
-		if err != nil {
-			return cfg, err
+	if raw.Auth != nil {
+		if raw.Auth.Login != nil {
+			cfg.Auth.Login = toStrings(*raw.Auth.Login)
 		}
-		cfg.Pull = pull
-	}
-	if v, ok := fields["trust"]; ok {
-		trust, err := parseTrust(v, []string{"trust"})
-		if err != nil {
-			return cfg, err
+		if raw.Auth.Workspace != nil && raw.Auth.Workspace.ExtraScopes != nil {
+			cfg.Auth.Workspace.ExtraScopes = toStrings(*raw.Auth.Workspace.ExtraScopes)
 		}
-		cfg.Trust = trust
 	}
-	if v, ok := fields["privacy"]; ok {
-		priv, err := parsePrivacy(v, []string{"privacy"})
-		if err != nil {
-			return cfg, err
+	if raw.Pull != nil && raw.Pull.Directories != nil {
+		cfg.Pull.Directories = toStrings(*raw.Pull.Directories)
+	}
+	if raw.Trust != nil {
+		if raw.Trust.GitHubOwners != nil {
+			cfg.Trust.GitHubOwners = toStrings(*raw.Trust.GitHubOwners)
 		}
-		cfg.Privacy = priv
+		if raw.Trust.AgyProjects != nil {
+			cfg.Trust.AgyProjects = toStrings(*raw.Trust.AgyProjects)
+		}
 	}
-	return cfg, nil
+	if raw.Privacy != nil && raw.Privacy.AllowedTokens != nil {
+		cfg.Privacy.AllowedTokens = toStrings(*raw.Privacy.AllowedTokens)
+	}
+	return cfg, validateConfig(cfg)
 }
 
-func parseAuth(node *yaml.Node, p []string) (AuthConfig, error) {
-	auth := Default().Auth
-	fields, err := expectMapping(node, []string{"login", "workspace"}, p)
-	if err != nil {
-		return auth, err
-	}
-	if v, ok := fields["login"]; ok {
-		items, err := expectList(v, appendPath(p, "login"), func(item *yaml.Node, ip []string) (string, error) {
-			s, err := expectStr(item, ip, false, nil, 0)
-			if err != nil {
-				return "", err
-			}
-			if !slices.Contains(LoginProviders, s) {
-				return "", &ValidationError{Path: ip, Reason: "must be one of " + strings.Join(LoginProviders, ", ")}
-			}
-			return s, nil
-		})
-		if err != nil {
-			return auth, err
+func validatePatternList(items, path []string, pattern interface{ MatchString(string) bool }, maxLen int) error {
+	for i, s := range items {
+		ip := appendPath(path, strconv.Itoa(i))
+		if maxLen > 0 && len(s) > maxLen {
+			return &ValidationError{Path: ip, Reason: fmt.Sprintf("must be at most %d characters", maxLen)}
 		}
-		if len(items) == 0 {
-			return auth, &ValidationError{Path: appendPath(p, "login"), Reason: "must contain at least one provider"}
+		if pattern != nil && !pattern.MatchString(s) {
+			return &ValidationError{Path: ip, Reason: "does not match required format"}
 		}
-		auth.Login = items
 	}
-	if v, ok := fields["workspace"]; ok {
-		ws, err := parseWorkspace(v, appendPath(p, "workspace"))
-		if err != nil {
-			return auth, err
-		}
-		auth.Workspace = ws
-	}
-	return auth, nil
+	return nil
 }
 
-func parseWorkspace(node *yaml.Node, p []string) (WorkspaceConfig, error) {
-	ws := WorkspaceConfig{ExtraScopes: []string{}}
-	fields, err := expectMapping(node, []string{"extra_scopes"}, p)
-	if err != nil {
-		return ws, err
+func validateConfig(cfg Config) error {
+	if cfg.SchemaVersion != 3 {
+		return &ValidationError{Path: []string{"schema_version"}, Reason: "must be 3"}
 	}
-	if v, ok := fields["extra_scopes"]; ok {
-		scopes, err := expectList(v, appendPath(p, "extra_scopes"), func(item *yaml.Node, ip []string) (string, error) {
-			return expectStr(item, ip, true, ScopeRe, 0)
-		})
-		if err != nil {
-			return ws, err
+	if len(cfg.Auth.Login) == 0 {
+		return &ValidationError{Path: []string{"auth", "login"}, Reason: "must contain at least one provider"}
+	}
+	for i, p := range cfg.Auth.Login {
+		if !slices.Contains(LoginProviders, p) {
+			return &ValidationError{Path: []string{"auth", "login", strconv.Itoa(i)}, Reason: "must be one of " + strings.Join(LoginProviders, ", ")}
 		}
-		ws.ExtraScopes = scopes
 	}
-	for _, s := range ws.ExtraScopes {
+	if err := validateWorkspaceScopes(cfg.Auth.Workspace); err != nil {
+		return err
+	}
+	if err := validatePatternList(cfg.Pull.Directories, []string{"pull", "directories"}, WorkspacePathRe, 0); err != nil {
+		return err
+	}
+	if err := validatePatternList(cfg.Trust.GitHubOwners, []string{"trust", "github_owners"}, GitHubOwnerRe, 39); err != nil {
+		return err
+	}
+	return validatePatternList(cfg.Trust.AgyProjects, []string{"trust", "agy_projects"}, PathPatternRe, 0)
+}
+
+func validateWorkspaceScopes(ws WorkspaceConfig) error {
+	p := []string{"auth", "workspace", "extra_scopes"}
+	for i, s := range ws.ExtraScopes {
+		if s == "" {
+			return &ValidationError{Path: appendPath(p, strconv.Itoa(i)), Reason: "must not be empty"}
+		}
+		if !ScopeRe.MatchString(s) {
+			return &ValidationError{Path: appendPath(p, strconv.Itoa(i)), Reason: "does not match required format"}
+		}
 		exp := ExpandGoogleScope(s)
 		if !IsValidGoogleScope(exp) {
-			return ws, &ValidationError{Path: appendPath(p, "extra_scopes"), Reason: "contains an invalid Google OAuth scope"}
+			return &ValidationError{Path: p, Reason: "contains an invalid Google OAuth scope"}
 		}
 		if _, forbidden := policy.WorkspaceForbiddenScopes[strings.ToLower(exp)]; forbidden {
-			return ws, &ValidationError{
-				Path:   appendPath(p, "extra_scopes"),
-				Reason: "contains a forbidden high-risk scope (https://mail.google.com/, gmail.settings.sharing, or cloud-platform)",
+			names := make([]string, 0, len(policy.WorkspaceForbiddenScopes))
+			for k := range policy.WorkspaceForbiddenScopes {
+				names = append(names, k)
+			}
+			slices.Sort(names)
+			return &ValidationError{
+				Path:   p,
+				Reason: "contains a forbidden high-risk scope (" + strings.Join(names, ", ") + ")",
 			}
 		}
 	}
 	if total := len(ws.Scopes()); total > WorkspaceScopeLimit {
-		return ws, &ValidationError{
-			Path:   appendPath(p, "extra_scopes"),
+		return &ValidationError{
+			Path:   p,
 			Reason: fmt.Sprintf("workspace scopes cannot exceed %d entries (%d)", WorkspaceScopeLimit, total),
 		}
 	}
-	return ws, nil
-}
-
-func parsePull(node *yaml.Node, p []string) (PullConfig, error) {
-	pull := Default().Pull
-	fields, err := expectMapping(node, []string{"directories"}, p)
-	if err != nil {
-		return pull, err
-	}
-	if v, ok := fields["directories"]; ok {
-		dirs, err := expectList(v, appendPath(p, "directories"), func(item *yaml.Node, ip []string) (string, error) {
-			return expectStr(item, ip, false, WorkspacePathRe, 0)
-		})
-		if err != nil {
-			return pull, err
-		}
-		pull.Directories = dirs
-	}
-	return pull, nil
-}
-
-func parseTrust(node *yaml.Node, p []string) (TrustConfig, error) {
-	trust := Default().Trust
-	fields, err := expectMapping(node, []string{"github_owners", "agy_projects"}, p)
-	if err != nil {
-		return trust, err
-	}
-	if v, ok := fields["github_owners"]; ok {
-		owners, err := expectList(v, appendPath(p, "github_owners"), func(item *yaml.Node, ip []string) (string, error) {
-			return expectStr(item, ip, false, GitHubOwnerRe, 39)
-		})
-		if err != nil {
-			return trust, err
-		}
-		trust.GitHubOwners = owners
-	}
-	if v, ok := fields["agy_projects"]; ok {
-		projects, err := expectList(v, appendPath(p, "agy_projects"), func(item *yaml.Node, ip []string) (string, error) {
-			return expectStr(item, ip, false, PathPatternRe, 0)
-		})
-		if err != nil {
-			return trust, err
-		}
-		trust.AgyProjects = projects
-	}
-	return trust, nil
-}
-
-func parsePrivacy(node *yaml.Node, p []string) (PrivacyConfig, error) {
-	priv := Default().Privacy
-	fields, err := expectMapping(node, []string{"allowed_tokens"}, p)
-	if err != nil {
-		return priv, err
-	}
-	if v, ok := fields["allowed_tokens"]; ok {
-		tokens, err := expectList(v, appendPath(p, "allowed_tokens"), func(item *yaml.Node, ip []string) (string, error) {
-			return expectStr(item, ip, false, nil, 0)
-		})
-		if err != nil {
-			return priv, err
-		}
-		priv.AllowedTokens = tokens
-	}
-	return priv, nil
-}
-
-func expectMapping(node *yaml.Node, allowed, p []string) (map[string]*yaml.Node, error) {
-	if node == nil || node.Kind != yaml.MappingNode {
-		return nil, &ValidationError{Path: p, Reason: "must be a mapping"}
-	}
-	out := make(map[string]*yaml.Node, len(node.Content)/2)
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		k, v := node.Content[i], node.Content[i+1]
-		if k.Kind != yaml.ScalarNode || k.Tag != "!!str" {
-			return nil, &ValidationError{Path: p, Reason: "keys must be strings"}
-		}
-		if !slices.Contains(allowed, k.Value) {
-			return nil, &ValidationError{Path: appendPath(p, k.Value), Reason: "unknown setting"}
-		}
-		out[k.Value] = v
-	}
-	return out, nil
-}
-
-func expectStr(node *yaml.Node, p []string, nonEmpty bool, pattern interface{ MatchString(string) bool }, maxLen int) (string, error) {
-	if node == nil || node.Kind != yaml.ScalarNode || node.Tag != "!!str" {
-		return "", &ValidationError{Path: p, Reason: "must be a string"}
-	}
-	if nonEmpty && node.Value == "" {
-		return "", &ValidationError{Path: p, Reason: "must not be empty"}
-	}
-	if maxLen > 0 && len(node.Value) > maxLen {
-		return "", &ValidationError{Path: p, Reason: fmt.Sprintf("must be at most %d characters", maxLen)}
-	}
-	if pattern != nil && !pattern.MatchString(node.Value) {
-		return "", &ValidationError{Path: p, Reason: "does not match required format"}
-	}
-	return node.Value, nil
-}
-
-func expectList(node *yaml.Node, p []string, parse func(*yaml.Node, []string) (string, error)) ([]string, error) {
-	if node == nil || node.Kind != yaml.SequenceNode {
-		return nil, &ValidationError{Path: p, Reason: "must be a list"}
-	}
-	out := make([]string, len(node.Content))
-	for i, item := range node.Content {
-		v, err := parse(item, appendPath(p, strconv.Itoa(i)))
-		if err != nil {
-			return nil, err
-		}
-		out[i] = v
-	}
-	return out, nil
+	return nil
 }
 
 func appendPath(base []string, part string) []string {

@@ -18,12 +18,6 @@ import (
 	"github.com/fmind/dot/dot/internal/state"
 )
 
-// JSON schema identifiers for `dot pull --json` and `dot status --json`.
-const (
-	PullSchema   = "dot.pull/v1"
-	StatusSchema = "dot.status/v1"
-)
-
 const (
 	pullTimeout   = 120 * time.Second
 	statusTimeout = 30 * time.Second
@@ -189,12 +183,12 @@ func FindGitRepositories(ctx context.Context, s *state.State, paths []string) ([
 func discoverWorkspaceRepos(root string) ([]string, error) {
 	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
 		return []string{root}, nil
-	} else if !os.IsNotExist(err) {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", root, err))
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository workspace %s: %v", root, err))
@@ -216,7 +210,7 @@ func discoverWorkspaceRepos(root string) ([]string, error) {
 func isGitChildDir(cand string) (bool, error) {
 	info, err := os.Lstat(cand)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
 		}
 		return false, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", cand, err))
@@ -226,7 +220,7 @@ func isGitChildDir(cand string) (bool, error) {
 	}
 	if _, err := os.Stat(filepath.Join(cand, ".git")); err == nil {
 		return true, nil
-	} else if !os.IsNotExist(err) {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", cand, err))
 	}
 	return false, nil

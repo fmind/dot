@@ -23,14 +23,47 @@ var (
 	stampDigRe = regexp.MustCompile(`^(?:[0-9a-f]{64})?$`)
 )
 
-// Version is stamped only when Stamp is empty; source runs stay "dev".
-var Version = "dev"
+const defaultVersion = "dev"
+
+// VersionTarget is the linker variable path populated by release builds.
+const VersionTarget = "github.com/fmind/dot/dot/internal/buildinfo.Version"
+
+// StampTarget is the linker variable path populated by local builds.
+const StampTarget = "github.com/fmind/dot/dot/internal/buildinfo.Stamp"
+
+// Version embeds the release version via -ldflags -X for GoReleaser builds.
+var Version = ""
 
 // Stamp embeds dot-buildinfo/v1:<version>:<digest>; for -trimpath binary inspection.
 var Stamp = ""
 
+// ValidVersion reports whether v matches the allowed version syntax.
+func ValidVersion(v string) bool {
+	return stampVerRe.MatchString(v)
+}
+
 func stampPrefix() string {
 	return strings.Join([]string{"dot-buildinfo", "v1"}, "/") + ":"
+}
+
+// FormatStamp validates version and sourceDigest and formats the embedded build stamp.
+func FormatStamp(version, sourceDigest string) (string, error) {
+	if !stampVerRe.MatchString(version) {
+		return "", fmt.Errorf("invalid stamp version %q", version)
+	}
+	if !stampDigRe.MatchString(sourceDigest) {
+		return "", fmt.Errorf("invalid stamp digest %q", sourceDigest)
+	}
+	return stampPrefix() + version + ":" + sourceDigest + ";", nil
+}
+
+// LDFlags returns the stripped Go linker flags embedding version and sourceDigest.
+func LDFlags(version, sourceDigest string) (string, error) {
+	stamp, err := FormatStamp(version, sourceDigest)
+	if err != nil {
+		return "", err
+	}
+	return "-s -w -X " + StampTarget + "=" + stamp, nil
 }
 
 func parseStamp(raw string) (version, sourceDigest string, ok bool) {
@@ -49,26 +82,23 @@ func parseStamp(raw string) (version, sourceDigest string, ok bool) {
 	return ver, dig, true
 }
 
-// EffectiveVersion returns the version from Stamp when set, falling back to
-// Go build info (for tagged `go install` builds), then Version.
+// EffectiveVersion returns Version or Stamp when set, falling back to Go build
+// info (for tagged `go install` builds), then defaultVersion.
 func EffectiveVersion() string {
+	if v := strings.TrimPrefix(strings.TrimSpace(Version), "v"); ValidVersion(v) {
+		return v
+	}
 	if ver, _, ok := parseStamp(Stamp); ok {
 		return ver
 	}
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return strings.TrimPrefix(info.Main.Version, "v")
 	}
-	return Version
+	return defaultVersion
 }
 
-func scanStampInFile(binPath string) (version, sourceDigest string, err error) {
-	// #nosec G304 -- caller checks the installed binary path.
-	f, err := os.Open(binPath)
-	if err != nil {
-		return "", "", err
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, maxBinaryBytes+1))
+func scanStampInReader(r io.Reader, binPath string) (version, sourceDigest string, err error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxBinaryBytes+1))
 	if err != nil {
 		return "", "", err
 	}
@@ -159,15 +189,22 @@ func isDigestSource(rel string) bool {
 
 // ReadBinaryMeta reads stamped Version and SourceDigest from a compiled Go binary via Stamp.
 func ReadBinaryMeta(binPath string) (version, sourceDigest string, isGoBinary bool, err error) {
-	_, err = buildinfo.ReadFile(binPath)
+	f, err := os.Open(binPath)
 	if err != nil {
+		return "", "", false, fmt.Errorf("read build info %s: %w", binPath, err)
+	}
+	defer func() { _ = f.Close() }()
+	if _, err := buildinfo.Read(f); err != nil {
 		if strings.Contains(err.Error(), "unrecognized file format") || strings.Contains(err.Error(), "not a Go executable") {
 			return "", "", false, nil
 		}
 		return "", "", false, fmt.Errorf("read build info %s: %w", binPath, err)
 	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", "", true, fmt.Errorf("rewind build info %s: %w", binPath, err)
+	}
 	isGoBinary = true
-	v, d, scanErr := scanStampInFile(binPath)
+	v, d, scanErr := scanStampInReader(f, binPath)
 	if scanErr != nil {
 		return "", "", isGoBinary, fmt.Errorf("scan build stamp %s: %w", binPath, scanErr)
 	}

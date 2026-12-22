@@ -125,12 +125,30 @@ func TestEffectiveVersionStampedAndFallback(t *testing.T) {
 		t.Fatal("EffectiveVersion() returned empty string")
 	}
 
+	digest64 := strings.Repeat("b", 64)
+	gotStamp, err := buildinfo.FormatStamp("1.2.3", digest64)
+	if err != nil || gotStamp != "dot-buildinfo/v1:1.2.3:"+digest64+";" {
+		t.Fatalf("FormatStamp = (%q, %v)", gotStamp, err)
+	}
+	if _, err := buildinfo.FormatStamp("bad ver", digest64); err == nil {
+		t.Fatal("FormatStamp accepted invalid version")
+	}
+	if _, err := buildinfo.FormatStamp("1.2.3", "short"); err == nil {
+		t.Fatal("FormatStamp accepted invalid digest")
+	}
+	gotFlags, err := buildinfo.LDFlags("1.2.3", digest64)
+	wantFlags := "-s -w -X " + buildinfo.StampTarget + "=dot-buildinfo/v1:1.2.3:" + digest64 + ";"
+	if err != nil || gotFlags != wantFlags {
+		t.Fatalf("LDFlags = (%q, %v), want %q", gotFlags, err, wantFlags)
+	}
+
 	tmp := t.TempDir()
 	cases := []struct {
 		name    string
 		ldflags string
 		want    string
 	}{
+		{name: "version", ldflags: "-X github.com/fmind/dot/dot/internal/buildinfo.Version=1.2.3", want: "dot version 1.2.3\n"},
 		{name: "stamped", ldflags: "-X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:1.2.3:;", want: "dot version 1.2.3\n"},
 		{name: "unstamped_fallback", ldflags: "", want: "dot version dev\n"},
 	}

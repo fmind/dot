@@ -3,11 +3,8 @@ package tasks_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,15 +12,16 @@ import (
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 	"github.com/fmind/dot/dot/internal/tasks"
 )
 
 type stubRunner struct {
-	mu      sync.Mutex
-	whichFn func(cmd string) (string, bool)
-	runFn   func(args []string, opts runner.RunOptions) (runner.CommandResult, error)
-	calls   [][]string
+	mu          sync.Mutex
+	whichFn     func(cmd string) (string, bool)
+	runFn       func(args []string, opts runner.RunOptions) (runner.CommandResult, error)
+	interFn     func(args []string, opts runner.InteractiveOptions) (int, error)
+	calls       [][]string
+	interactive [][]string
 }
 
 func (s *stubRunner) Which(cmd string) (string, bool) {
@@ -43,7 +41,13 @@ func (s *stubRunner) Run(_ context.Context, args []string, opts runner.RunOption
 	return runner.CommandResult{}, nil
 }
 
-func (s *stubRunner) Interactive(_ context.Context, _ []string, _ runner.InteractiveOptions) (int, error) {
+func (s *stubRunner) Interactive(_ context.Context, args []string, opts runner.InteractiveOptions) (int, error) {
+	s.mu.Lock()
+	s.interactive = append(s.interactive, args)
+	s.mu.Unlock()
+	if s.interFn != nil {
+		return s.interFn(args, opts)
+	}
 	return 0, nil
 }
 
@@ -104,6 +108,21 @@ func TestSkillContractsAndSync(t *testing.T) {
 			t.Fatalf("missing %q in findings:\n%s", want, joined)
 		}
 	}
+	// Sync rejects GUIDE.md missing description instead of writing <nil> into SKILL.md.
+	nilRoot := t.TempDir()
+	nilSkill := filepath.Join(nilRoot, "skills/bad/SKILL.md")
+	writeSkillFile(t, filepath.Join(nilRoot, "dot_agents/AGENTS.md"), "# Persona\n")
+	writeSkillFile(t, nilSkill, "---\nname: bad\ndescription: Bad skill.\n---\n\n# Bad\n\n<!-- guides:start -->\n<!-- guides:end -->\n")
+	writeSkillFile(t, filepath.Join(nilRoot, "skills/bad/references/sub/GUIDE.md"), "---\nname: sub\n---\n# Sub\n")
+	out.Reset()
+	errBuf.Reset()
+	if err := tasks.RunSkillContracts(nilRoot, true, &out, &errBuf); err == nil {
+		t.Fatal("expected sync failure when GUIDE.md omits description")
+	}
+	afterNil, _ := os.ReadFile(nilSkill)
+	if strings.Contains(string(afterNil), "<nil>") {
+		t.Fatalf("sync wrote <nil> into SKILL.md:\n%s", afterNil)
+	}
 }
 
 func TestMiseRefreshAndSidecarsAndThemePin(t *testing.T) {
@@ -119,51 +138,29 @@ func TestMiseRefreshAndSidecarsAndThemePin(t *testing.T) {
 		t.Fatal("expected escape rejection")
 	}
 
-	paths := tasks.ParseInstallPaths(`{"yazi":[{"active":true,"installed":true,"install_path":"/opt/yazi"}]}`)
-	if paths["yazi"] != "/opt/yazi" {
-		t.Fatalf("ParseInstallPaths = %v", paths)
-	}
-
 	revA := strings.Repeat("a", 40)
 	revB := strings.Repeat("b", 40)
 	tmpl := "{{ $rev := \"" + revA + "\" }}\n" +
-		"[\".agents\"]\n    url = \"https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz\"\n    checksum.sha256 = \"" + strings.Repeat("1", 64) + "\"\n" +
-		"[\"f\"]\n    url = \"{{ $base }}/themes/fish/fmind.fish\"\n    checksum.sha256 = \"" + strings.Repeat("0", 64) + "\"\n"
+		"[\".agents\"]\n    url = \"https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz\"\n    checksum.sha256 = \"" + strings.Repeat("1", 64) + "\"\n"
 	fakeArch := strings.Repeat("2", 64)
-	pinned, err := tasks.PinTheme(tmpl, revB, func(string) ([]byte, error) { return []byte("theme"), nil }, func(string) (string, error) { return fakeArch, nil })
+	pinned, err := tasks.PinTheme(tmpl, revB, func(string) (string, error) { return fakeArch, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte("theme"))
-	if !strings.Contains(pinned, revB) || !strings.Contains(pinned, fakeArch) || !strings.Contains(pinned, hex.EncodeToString(sum[:])) {
+	if !strings.Contains(pinned, revB) || !strings.Contains(pinned, fakeArch) {
 		t.Fatalf("unexpected pinned template:\n%s", pinned)
 	}
 }
 
-func TestCheckChezmoiShellYAMLAndMiseAudit(t *testing.T) {
+func TestCheckShellYAMLAndMiseAudit(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	r := &stubRunner{}
-	if err := tasks.CheckChezmoi(t.Context(), root, r); err != nil {
-		t.Fatal(err)
-	}
-	if len(r.calls) != 2 || r.calls[0][1] != "init" || r.calls[1][1] != "apply" {
-		t.Fatalf("unexpected chezmoi calls: %v", r.calls)
-	}
-
-	rErr := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
-		return runner.CommandResult{}, errors.New("boom")
-	}}
-	if err := tasks.CheckChezmoi(t.Context(), root, rErr); err == nil {
-		t.Fatal("expected chezmoi error propagation")
-	}
-
 	// CheckShellYAML splits ~/.bashrc vs POSIX sh targets.
 	writeSkillFile(t, filepath.Join(root, "configs/shell.yaml"),
 		"- target: \"~/.profile\"\n  blocks:\n    - body: \"export A=1\\n\"\n"+
 			"- target: \"~/.bashrc\"\n  blocks:\n    - body: \"export B=2\\n\"\n")
-	r = &stubRunner{}
+	r := &stubRunner{}
 	if err := tasks.CheckShellYAML(t.Context(), root, r); err != nil {
 		t.Fatal(err)
 	}
@@ -228,6 +225,16 @@ func TestCheckChezmoiShellYAMLAndMiseAudit(t *testing.T) {
 		t.Fatal("expected invalid JSON failure")
 	}
 
+	rExit1Err := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+		return runner.CommandResult{ReturnCode: 1, Stderr: "Error: OSV API rate limited\n"}, nil
+	}}
+	if err := tasks.CheckMiseAudit(t.Context(), root, rExit1Err, &errBuf); err == nil ||
+		!strings.Contains(err.Error(), "exit 1") ||
+		!strings.Contains(err.Error(), "OSV API rate limited") ||
+		strings.Contains(err.Error(), "invalid JSON") {
+		t.Fatalf("expected exit 1 failure preserving stderr without invalid JSON, got %v", err)
+	}
+
 	rExit2 := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{ReturnCode: 2, Stderr: "broken"}, nil
 	}}
@@ -273,87 +280,232 @@ func TestValidateMiseLockAndCheckMiseGlobal(t *testing.T) {
 	if err := tasks.RefreshMiseLock(t.Context(), root, r, false, []string{"missing"}); err == nil {
 		t.Fatal("expected error for undeclared tool")
 	}
-}
 
-func TestRunCompletionsCheckAndWrite(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-
-	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	s.Home = home
-	s.Runner = &stubRunner{
-		whichFn: func(cmd string) (string, bool) {
-			switch cmd {
-			case "trivy", "fish", "mise":
-				return "/usr/bin/" + cmd, true
-			default:
-				return "", false
-			}
-		},
-		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-			switch args[0] {
-			case "mise":
-				if slices.Contains(args, "bin-paths") {
-					return runner.CommandResult{Stdout: "/usr/bin\n"}, nil
-				}
-				return runner.CommandResult{Stdout: "{}"}, nil
-			case "trivy":
-				return runner.CommandResult{Stdout: "complete -c trivy\n"}, nil
-			default:
-				return runner.CommandResult{}, nil
-			}
-		},
+	// End-to-end RefreshMiseLock stages source, syncs sidecars back, and prunes stale sidecars.
+	rPublish := &stubRunner{runFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+		if slices.Contains(args, "--sidecars") {
+			newSidecar := filepath.Join(opts.Dir, "locks/py/new/uv.lock")
+			writeSkillFile(t, newSidecar, "new-lock\n")
+			return runner.CommandResult{Stdout: `[{"sidecars":[{"path":"locks/py/new"}]}]`}, nil
+		}
+		if slices.Contains(args, "--yes") {
+			writeSkillFile(t, filepath.Join(opts.Dir, "mise.lock"),
+				"[tools]\npython = [{ version = \"3.15.1\" }]\n\"pypi:demo\" = [{ version = \"1.1\", options = { python = \"3.15\" }, uv = { path = \"locks/py/new\" } }]\n")
+		}
+		return runner.CommandResult{}, nil
+	}}
+	if err := tasks.RefreshMiseLock(t.Context(), root, rPublish, false, nil); err != nil {
+		t.Fatalf("RefreshMiseLock publish failed: %v", err)
 	}
-
-	if err := tasks.RunCompletions(t.Context(), s, true); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(miseDir, "exact_locks/py/new/uv.lock")); err != nil {
+		t.Fatalf("expected new sidecar published: %v", err)
 	}
-	if !strings.Contains(out.String(), "Completion check passed") {
-		t.Fatalf("unexpected check output: %s", out.String())
+	if _, err := os.Stat(filepath.Join(miseDir, "exact_locks/py/keep/uv.lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected old keep sidecar pruned, err=%v", err)
 	}
-
-	out.Reset()
-	if err := tasks.RunCompletions(t.Context(), s, false); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(miseDir, "exact_locks/py/orphan/uv.lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected orphan sidecar pruned, err=%v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".config/fish/completions/trivy.fish")); err != nil {
-		t.Fatalf("expected trivy.fish written: %v", err)
-	}
-
-	// Generator failure aggregates cleanly.
-	s.Runner = &stubRunner{
-		whichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "trivy" || cmd == "fish" },
-		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-			if args[0] == "trivy" {
-				return runner.CommandResult{}, errors.New("boom")
-			}
-			return runner.CommandResult{}, nil
-		},
-	}
-	if err := tasks.RunCompletions(t.Context(), s, true); err == nil || !strings.Contains(err.Error(), "trivy") {
-		t.Fatalf("expected trivy failure aggregation, got %v", err)
+	lockData, err := os.ReadFile(filepath.Join(miseDir, "mise.lock"))
+	if err != nil || !strings.Contains(string(lockData), "3.15.1") {
+		t.Fatalf("expected updated mise.lock, got (%q, %v)", lockData, err)
 	}
 }
 
-func TestCopiedThemeRegistryMatchesRepo(t *testing.T) {
+func TestBuildAndDeployBinaries(t *testing.T) {
 	t.Parallel()
 
-	root, err := tasks.FindRoot()
-	if err != nil {
-		t.Skipf("not inside repo: %v", err)
+	// BuildBinaries derives version from git describe (falling back to dev), stamps ldflags, and builds both binaries.
+	root := t.TempDir()
+	writeSkillFile(t, filepath.Join(root, "dot/go.mod"), "module github.com/fmind/dot/dot\n\ngo 1.27\n")
+	writeSkillFile(t, filepath.Join(root, "dot/main.go"), "package main\nfunc main() {}\n")
+	var buildOpts []runner.RunOptions
+	rBuild := &stubRunner{runFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+		buildOpts = append(buildOpts, opts)
+		if args[0] == "git" {
+			return runner.CommandResult{Stdout: "v1.4.2\n"}, nil
+		}
+		return runner.CommandResult{}, nil
+	}}
+	if err := tasks.BuildBinaries(t.Context(), root, rBuild); err != nil {
+		t.Fatalf("BuildBinaries: %v", err)
 	}
-	cmd := exec.CommandContext(t.Context(), "git", "grep", "--untracked", "-l", "fmind/theme/blob/main/themes/", "--", ":!dot/")
-	cmd.Dir = root
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("git grep failed: %v", err)
+	if len(rBuild.calls) != 3 {
+		t.Fatalf("expected git describe + 2 go builds, got %v", rBuild.calls)
 	}
-	got := strings.Fields(string(out))
-	want := tasks.CopiedThemeSources()
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("copiedThemes = %v, git grep = %v", want, got)
+	if !slices.Contains(buildOpts[0].UnsetEnv, "GIT_DIR") {
+		t.Fatalf("BuildBinaries git describe must scrub LocalGitEnvVars, got %v", buildOpts[0].UnsetEnv)
+	}
+	if !slices.Contains(rBuild.calls[1], "dist/dot") || !slices.Contains(rBuild.calls[2], "dist/with-secret") {
+		t.Fatalf("unexpected build outputs: %v", rBuild.calls[1:])
+	}
+	if buildOpts[1].Env["CGO_ENABLED"] != "0" || !slices.Contains(rBuild.calls[1], "-trimpath") {
+		t.Fatalf("expected CGO_ENABLED=0 and -trimpath, got %v / %+v", rBuild.calls[1], buildOpts[1])
+	}
+	joinedFlags := strings.Join(rBuild.calls[1], " ")
+	if !strings.Contains(joinedFlags, "dot-buildinfo/v1:1.4.2:") {
+		t.Fatalf("missing version stamp in build args: %s", joinedFlags)
+	}
+
+	// BuildBinaries falls back to dev when git describe exits non-zero.
+	rNoTag := &stubRunner{runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+		if args[0] == "git" {
+			return runner.CommandResult{ReturnCode: 128, Stderr: "no tags"}, nil
+		}
+		return runner.CommandResult{}, nil
+	}}
+	if err := tasks.BuildBinaries(t.Context(), root, rNoTag); err != nil {
+		t.Fatalf("BuildBinaries fallback: %v", err)
+	}
+	if !strings.Contains(strings.Join(rNoTag.calls[1], " "), "dot-buildinfo/v1:dev:") {
+		t.Fatalf("expected dev fallback stamp, got %v", rNoTag.calls[1])
+	}
+
+	// DeployBinaries installs both dist binaries atomically as 0755 and refuses overwriting symlinks.
+	home := t.TempDir()
+	writeSkillFile(t, filepath.Join(root, "dot/dist/dot"), "dot-bin")
+	writeSkillFile(t, filepath.Join(root, "dot/dist/with-secret"), "ws-bin")
+	if err := tasks.DeployBinaries(root, home); err != nil {
+		t.Fatalf("DeployBinaries: %v", err)
+	}
+	for name, want := range map[string]string{"dot": "dot-bin", "with-secret": "ws-bin"} {
+		dst := filepath.Join(home, ".local/bin", name)
+		got, err := os.ReadFile(dst)
+		if err != nil || string(got) != want {
+			t.Fatalf("deployed %s = (%q, %v), want %q", name, got, err, want)
+		}
+		info, err := os.Stat(dst)
+		if err != nil || info.Mode().Perm() != 0o755 {
+			t.Fatalf("deployed %s mode = %v, want 0755", name, info.Mode().Perm())
+		}
+	}
+	symHome := t.TempDir()
+	symBin := filepath.Join(symHome, ".local/bin/dot")
+	if err := os.MkdirAll(filepath.Dir(symBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/nonexistent/dot", symBin); err != nil {
+		t.Fatal(err)
+	}
+	if err := tasks.DeployBinaries(root, symHome); err == nil {
+		t.Fatal("DeployBinaries should refuse symlink destination")
+	}
+
+	if _, err := tasks.FindRootFrom(t.TempDir()); err == nil {
+		t.Fatal("expected FindRootFrom to fail closed outside repository")
+	}
+}
+
+func TestRepositorySkillFindingsValidatesSupagentSources(t *testing.T) {
+	t.Parallel()
+
+	makeRoot := func(name, content string) string {
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeSkillFile(t, filepath.Join(root, "dot_agents/AGENTS.md"), "# Persona\n")
+		writeSkillFile(t, filepath.Join(root, "dot_agents/supagents", name), content)
+		return root
+	}
+
+	okRoot := makeRoot("fmind-review-code.md", "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nReview code cleanly.\n## Output Contract\nSee https://example.com\n")
+	if findings, _ := tasks.RepositorySkillFindings(okRoot); len(findings) != 0 {
+		t.Fatalf("expected valid supagent source to pass, got:\n%s", strings.Join(findings, "\n"))
+	}
+
+	cases := []struct {
+		name    string
+		file    string
+		content string
+		want    string
+	}{
+		{
+			name:    "bidi",
+			file:    "fmind-review-code.md",
+			content: "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nBad \u202e text.\n",
+			want:    "bidirectional or invisible Unicode U+202E",
+		},
+		{
+			name:    "duplicate-key",
+			file:    "fmind-review-code.md",
+			content: "---\nname: fmind-review-code\nname: fmind-review-code\ndescription: Code reviewer.\n---\nBody.\n",
+			want:    "invalid frontmatter",
+		},
+		{
+			name:    "inline-url",
+			file:    "fmind-review-code.md",
+			content: "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nSee https://example.com now.\n",
+			want:    "inline URL is forbidden",
+		},
+		{
+			name:    "unknown-reviewer",
+			file:    "fmind-review-code.md",
+			content: "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nAsk fmind-review-ghost instead.\n",
+			want:    "unknown reviewer supagent reference",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			findings, _ := tasks.RepositorySkillFindings(makeRoot(tc.file, tc.content))
+			joined := strings.Join(findings, "\n")
+			if !strings.Contains(joined, tc.want) {
+				t.Fatalf("missing %q in findings:\n%s", tc.want, joined)
+			}
+		})
+	}
+}
+
+func TestSingleFileGuideDirectoryAndVolatileFrontmatter(t *testing.T) {
+	t.Parallel()
+
+	// Single-file GUIDE.md directory fails; directory with sibling resource passes.
+	root := t.TempDir()
+	writeSkillFile(t, filepath.Join(root, "dot_agents/AGENTS.md"), "# Persona\n")
+	writeSkillFile(t, filepath.Join(root, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: \"Demo skill.\"\n---\n\n# Demo\n\n## Task guides\n\n<!-- guides:start -->\n\n- [multi](references/multi/GUIDE.md): Multi guide.\n- [solo](references/solo/GUIDE.md): Solo guide.\n\n<!-- guides:end -->\n")
+	writeSkillFile(t, filepath.Join(root, "skills/demo/references/solo/GUIDE.md"), "---\nname: solo\ndescription: \"Solo guide.\"\n---\n\n# Solo\n")
+	writeSkillFile(t, filepath.Join(root, "skills/demo/references/multi/GUIDE.md"), "---\nname: multi\ndescription: \"Multi guide.\"\n---\n\n# Multi\n\nSee [extra](references/extra.md).\n")
+	writeSkillFile(t, filepath.Join(root, "skills/demo/references/multi/references/extra.md"), "# Extra\n")
+
+	findings, _ := tasks.RepositorySkillFindings(root)
+	joined := strings.Join(findings, "\n")
+	if !strings.Contains(joined, "single-file guide directory must be flattened to references/solo.md") {
+		t.Fatalf("expected solo guide flatten finding, got:\n%s", joined)
+	}
+	if strings.Contains(joined, "references/multi") {
+		t.Fatalf("unexpected finding for multi guide:\n%s", joined)
+	}
+
+	// Volatile version pins rejected; durable standards allowed.
+	badDescs := []string{
+		"Use Python 3.15 tooling.",
+		"Install pkg v1.2.3 now.",
+		"Pin vulture==2.16 here.",
+		"Run tool@1.17.0 directly.",
+		"Release 2026.12.12 baseline.",
+	}
+	for _, desc := range badDescs {
+		r := t.TempDir()
+		writeSkillFile(t, filepath.Join(r, "dot_agents/AGENTS.md"), "# Persona\n")
+		writeSkillFile(t, filepath.Join(r, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: \""+desc+"\"\n---\n\n# Demo\n")
+		f, _ := tasks.RepositorySkillFindings(r)
+		if !strings.Contains(strings.Join(f, "\n"), "avoid volatile version pins in frontmatter description") {
+			t.Fatalf("expected volatile version finding for %q, got:\n%s", desc, strings.Join(f, "\n"))
+		}
+	}
+	goodDescs := []string{
+		"Build OpenAPI 3.1 APIs with chi/v5.",
+		"License MIT or CC-BY-4.0 repos.",
+		"Audit WCAG 2.2 AA accessibility.",
+	}
+	for _, desc := range goodDescs {
+		r := t.TempDir()
+		writeSkillFile(t, filepath.Join(r, "dot_agents/AGENTS.md"), "# Persona\n")
+		writeSkillFile(t, filepath.Join(r, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: \""+desc+"\"\n---\n\n# Demo\n")
+		f, _ := tasks.RepositorySkillFindings(r)
+		if strings.Contains(strings.Join(f, "\n"), "volatile version pins") {
+			t.Fatalf("unexpected volatile version finding for %q:\n%s", desc, strings.Join(f, "\n"))
+		}
 	}
 }

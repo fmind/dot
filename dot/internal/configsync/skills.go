@@ -1,6 +1,7 @@
-package sync
+package configsync
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,7 +18,7 @@ const (
 func planSymlink(specID, link, expected, displayLink, existsErr, foreignErr string) (Result, bool, error) {
 	info, err := os.Lstat(link)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return Result{
 				Spec:   specID,
 				Target: link,
@@ -164,7 +165,7 @@ func planSkillRemovals(catalog, skillsRoot string, activeNames map[string]struct
 		if err != nil || target != filepath.Join(skillsRoot, name) {
 			continue
 		}
-		if _, err := os.Stat(target); os.IsNotExist(err) {
+		if _, err := os.Stat(target); errors.Is(err, os.ErrNotExist) {
 			results = append(results, Result{
 				Spec:   "skills/" + name,
 				Target: full,
@@ -184,7 +185,7 @@ func applySkillChanges(home string, pending []pendingLink, removals []string) er
 			if err := ensurePrivateParents(filepath.Dir(p.link), home); err != nil {
 				return err
 			}
-		} else if err := os.MkdirAll(filepath.Dir(p.link), 0o755); err != nil { // #nosec G301 -- skills catalog dir
+		} else if err := os.MkdirAll(filepath.Dir(p.link), 0o755); err != nil { //nolint:gosec // G301: skills catalog dir
 			return err
 		}
 		if err := os.Symlink(p.target, p.link); err != nil {

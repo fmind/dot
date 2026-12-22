@@ -1,12 +1,13 @@
-package sync_test
+package configsync_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/sync"
+	"github.com/fmind/dot/dot/internal/configsync"
 )
 
 func setupSkillFixture(t *testing.T) (source, home string) {
@@ -33,9 +34,9 @@ func setupSkillFixture(t *testing.T) (source, home string) {
 	return source, home
 }
 
-func runSync(t *testing.T, source, home string, write bool) ([]sync.Result, error) {
+func runSync(t *testing.T, source, home string, write bool) ([]configsync.Result, error) {
 	t.Helper()
-	return sync.SyncConfigs(t.Context(), sync.ConfigsOptions{Source: source, Home: home, Write: write})
+	return configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: source, Home: home, Write: write})
 }
 
 func TestRetiredRepositoryLinksPrunedWhenOwnedBySource(t *testing.T) {
@@ -79,7 +80,7 @@ func TestRetiredRepositoryLinksPrunedWhenOwnedBySource(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var retired *sync.Result
+			var retired *configsync.Result
 			for i := range preview {
 				if preview[i].Spec == "skills/python" {
 					retired = &preview[i]
@@ -109,7 +110,7 @@ func TestRetiredRepositoryLinksPrunedWhenOwnedBySource(t *testing.T) {
 			if !foundChanged {
 				t.Fatalf("expected skills/python changed in apply: %+v", applied)
 			}
-			if _, err := os.Lstat(filepath.Join(catalog, "python")); !os.IsNotExist(err) {
+			if _, err := os.Lstat(filepath.Join(catalog, "python")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("retired link still exists: err=%v", err)
 			}
 			peerData, err := os.ReadFile(filepath.Join(peer, "SKILL.md"))

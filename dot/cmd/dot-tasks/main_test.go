@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -16,16 +17,17 @@ func TestDotTasksBinary(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build dot-tasks failed: %v\n%s", err, out)
 	}
-	out, err := exec.CommandContext(t.Context(), bin, "source-digest").Output()
+	out, err := exec.CommandContext(t.Context(), bin, "--help").Output()
 	if err != nil {
-		t.Fatalf("source-digest failed: %v", err)
+		t.Fatalf("--help failed: %v", err)
 	}
-	if len(strings.TrimSpace(string(out))) != 64 {
-		t.Fatalf("source-digest = %q, want 64 hex chars", out)
+	if strings.Contains(string(out), "source-digest") || !strings.Contains(string(out), "build") {
+		t.Fatalf("--help = %q, want build and no source-digest", out)
 	}
 
-	// Verify --check --tool rejection (exit 2) and unexpected positional arg rejection (exit 2).
+	// Verify removed subcommand, --check --tool rejection, and unexpected positional arg rejection (exit 2).
 	for _, args := range [][]string{
+		{"source-digest"},
 		{"mise-refresh", "--check", "--tool", "alpha"},
 		{"mise-refresh", "unexpected"},
 	} {
@@ -36,5 +38,21 @@ func TestDotTasksBinary(t *testing.T) {
 		if err == nil || cmd.ProcessState.ExitCode() != 2 {
 			t.Fatalf("dot-tasks %v exit = %d (%s), want 2", args, cmd.ProcessState.ExitCode(), errBuf.String())
 		}
+	}
+
+	// Broken stdout pipe (EPIPE) exits 0 without stderr noise.
+	cmd := exec.CommandContext(t.Context(), bin, "--help")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
+	cmd.Stdout = w
+	var pipeErr bytes.Buffer
+	cmd.Stderr = &pipeErr
+	runErr := cmd.Run()
+	_ = w.Close()
+	if runErr != nil || pipeErr.Len() != 0 {
+		t.Fatalf("EPIPE exit = %v, want 0 (stderr=%q)", runErr, pipeErr.String())
 	}
 }

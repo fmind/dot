@@ -116,9 +116,8 @@ func allowedOrigin(ctx context.Context, s *state.State, repository string, owner
 	if !ok {
 		return false, nil
 	}
-	low := strings.ToLower(owner)
 	for _, allowed := range owners {
-		if strings.ToLower(allowed) == low {
+		if strings.EqualFold(allowed, owner) {
 			return true, nil
 		}
 	}
@@ -139,25 +138,29 @@ func forbiddenSet(home string) map[string]struct{} {
 	return out
 }
 
-func targetFolders(ctx context.Context, s *state.State, target, home string, forbidden map[string]struct{}, owners []string) ([]string, []string, error) {
-	if target != "all" {
-		p := fsx.EvalReal(config.ExpandPath(target, home))
-		info, err := os.Stat(p)
-		if err != nil || !info.IsDir() {
-			return nil, nil, errs.New(errs.CodeRuntime, p+" is not a directory")
-		}
-		if _, bad := forbidden[p]; bad {
-			return nil, nil, errs.New(errs.CodeRuntime, "refusing to trust "+p+": it contains the home directory")
-		}
-		repos, err := repo.FindGitRepositories(ctx, s, []string{p})
-		if err != nil {
-			if _, isNotGit := errors.AsType[*errs.NotGitWorkTreeError](err); isNotGit {
-				return []string{p}, nil, nil
-			}
-			return nil, nil, err
-		}
-		return repos, nil, nil
+func targetFolders(ctx context.Context, s *state.State, target, home string, forbidden map[string]struct{}, owners []string) (folders, skipped []string, err error) {
+	if target == "all" {
+		return collectAllAllowedRepos(ctx, s, owners)
 	}
+	p := fsx.EvalReal(config.ExpandPath(target, home))
+	info, err := os.Stat(p)
+	if err != nil || !info.IsDir() {
+		return nil, nil, errs.New(errs.CodeRuntime, p+" is not a directory")
+	}
+	if _, bad := forbidden[p]; bad {
+		return nil, nil, errs.New(errs.CodeRuntime, "refusing to trust "+p+": it contains the home directory")
+	}
+	repos, err := repo.FindGitRepositories(ctx, s, []string{p})
+	if err != nil {
+		if _, isNotGit := errors.AsType[*errs.NotGitWorkTreeError](err); isNotGit {
+			return []string{p}, nil, nil
+		}
+		return nil, nil, err
+	}
+	return repos, nil, nil
+}
+
+func collectAllAllowedRepos(ctx context.Context, s *state.State, owners []string) (trusted, skipped []string, err error) {
 	candidates, err := repo.FindGitRepositories(ctx, s, nil)
 	if err != nil {
 		return nil, nil, err
@@ -168,7 +171,6 @@ func targetFolders(ctx context.Context, s *state.State, target, home string, for
 	if err != nil {
 		return nil, nil, err
 	}
-	var trusted, skipped []string
 	for i, r := range candidates {
 		if allowed[i] {
 			trusted = append(trusted, r)

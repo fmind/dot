@@ -1,4 +1,4 @@
-package sync_test
+package configsync_test
 
 import (
 	"os"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/sync"
+	"github.com/fmind/dot/dot/internal/configsync"
 )
 
 type shellTargetSpec struct {
@@ -19,8 +19,8 @@ type shellTargetSpec struct {
 
 var shellTargets = []shellTargetSpec{
 	{".bashrc", "linux", "# chezmoi: mise-bash-path", "mise activate bash"},
-	{".profile", "linux", "# chezmoi: mise-bash-integration", "HOME}/.local/share/mise/shims:${PATH}"},
-	{".zprofile", "darwin", "# chezmoi: mise-zsh-integration", "HOME}/.local/bin:${PATH}"},
+	{".profile", "linux", "# chezmoi: mise-bash-integration", "HOME}/.local/share/mise/shims"},
+	{".zprofile", "darwin", "# chezmoi: mise-zsh-integration", "HOME}/.local/bin"},
 	{".zshrc", "darwin", "# chezmoi: mise-zsh-activation", "mise activate zsh"},
 }
 
@@ -53,7 +53,7 @@ func renderShellTarget(t *testing.T, root, filename, content, osName string) str
 	} else {
 		_ = os.Remove(target)
 	}
-	if _, err := sync.SyncConfigs(t.Context(), sync.ConfigsOptions{
+	if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{
 		Source: source,
 		Home:   home,
 		OSName: osName,
@@ -214,5 +214,12 @@ func TestProfileShimsAndBashrcPrecedence(t *testing.T) {
 	}
 	if _, err := os.Stat(markerFile); err == nil {
 		t.Fatalf("non-interactive bash -c ran mise activate bash")
+	}
+
+	// CRLF existing markers must update in place instead of appending duplicates.
+	crlf := strings.ReplaceAll(renderShellTarget(t, root, ".profile", "", "linux"), "\n", "\r\n")
+	updated := renderShellTarget(t, root, ".profile", crlf, "linux")
+	if strings.Count(updated, "# chezmoi: mise-bash-integration") != 1 {
+		t.Fatalf("CRLF marker duplicated block:\n%s", updated)
 	}
 }

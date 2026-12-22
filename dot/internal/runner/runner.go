@@ -19,7 +19,33 @@ import (
 	"github.com/fmind/dot/dot/internal/report"
 )
 
-const terminationGrace = 2 * time.Second
+const (
+	terminationGrace      = 2 * time.Second
+	defaultMaxStdoutBytes = 64 << 20
+	defaultMaxStderrBytes = 4 << 20
+)
+
+type limitedBuffer struct {
+	buf      bytes.Buffer
+	limit    int
+	exceeded bool
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	if l.limit <= 0 {
+		return l.buf.Write(p)
+	}
+	rem := l.limit - l.buf.Len()
+	if rem > 0 {
+		if len(p) <= rem {
+			_, _ = l.buf.Write(p)
+			return len(p), nil
+		}
+		_, _ = l.buf.Write(p[:rem])
+	}
+	l.exceeded = true
+	return len(p), nil
+}
 
 // CommandResult stores captured output and exit code from a completed subprocess.
 type CommandResult struct {
@@ -30,13 +56,14 @@ type CommandResult struct {
 
 // RunOptions configures a non-interactive subprocess execution.
 type RunOptions struct {
-	Dir      string
-	Input    string
-	Env      map[string]string
-	UnsetEnv []string
-	ExactEnv bool
-	Timeout  time.Duration
-	Check    bool
+	Dir            string
+	Input          string
+	Env            map[string]string
+	UnsetEnv       []string
+	ExactEnv       bool
+	Timeout        time.Duration
+	Check          bool
+	MaxOutputBytes int
 }
 
 // LocalGitDirEnvVars returns Git repository-locator environment variables that
@@ -140,7 +167,7 @@ func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comman
 		runCtx, cancel = context.WithTimeout(ctx, opts.Timeout)
 		defer cancel()
 	}
-	// #nosec G204 -- central argv-only subprocess wrapper with no shell interpolation.
+	//nolint:gosec // G204: central argv-only subprocess wrapper with no shell interpolation.
 	cmd := exec.CommandContext(runCtx, args[0], args[1:]...)
 	cmd.Dir = opts.Dir
 	cmd.Env = buildEnv(opts.Env, opts.UnsetEnv, opts.ExactEnv)
@@ -155,13 +182,23 @@ func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comman
 	if opts.Input != "" {
 		cmd.Stdin = strings.NewReader(opts.Input)
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	stdoutLimit := defaultMaxStdoutBytes
+	stderrLimit := defaultMaxStderrBytes
+	if opts.MaxOutputBytes > 0 {
+		stdoutLimit = opts.MaxOutputBytes
+		stderrLimit = opts.MaxOutputBytes
+	}
+	stdout := &limitedBuffer{limit: stdoutLimit}
+	stderr := &limitedBuffer{limit: stderrLimit}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 
 	err := cmd.Run()
-	res := CommandResult{Stdout: stdout.String(), Stderr: stderr.String()}
+	res := CommandResult{Stdout: stdout.buf.String(), Stderr: stderr.buf.String()}
 	if err == nil {
+		if stdout.exceeded || stderr.exceeded {
+			return CommandResult{}, errs.New(errs.CodeRuntime, args[0]+": output exceeded size limit")
+		}
 		return res, nil
 	}
 	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
@@ -176,6 +213,9 @@ func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comman
 		res.ReturnCode = exitErr.ExitCode()
 		if opts.Check {
 			return res, errs.New(errs.CodeRuntime, formatExitFailure(args[0], res))
+		}
+		if stdout.exceeded || stderr.exceeded {
+			return CommandResult{}, errs.New(errs.CodeRuntime, args[0]+": output exceeded size limit")
 		}
 		return res, nil
 	}
@@ -204,13 +244,13 @@ func (OSRunner) Interactive(ctx context.Context, args []string, opts Interactive
 		stdin = os.Stdin
 	}
 	if stdout == nil {
-		stdout = os.Stdout //nolint:forbidigo // intentional default stdout fallback when caller omits Writer
+		stdout = os.Stdout
 	}
 	if stderr == nil {
-		stderr = os.Stderr //nolint:forbidigo // intentional default stderr fallback when caller omits Writer
+		stderr = os.Stderr
 	}
 	detached := !report.IsReaderTTY(stdin) && !report.IsTTY(stdout) && !report.IsTTY(stderr)
-	// #nosec G204 -- central argv-only interactive wrapper with no shell interpolation.
+	//nolint:gosec // G204: central argv-only interactive wrapper with no shell interpolation.
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = opts.Dir
 	cmd.Env = buildEnv(opts.Env, nil, false)

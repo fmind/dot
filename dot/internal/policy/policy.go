@@ -3,6 +3,9 @@ package policy
 // GWSAuth is the standard Google OAuth scope prefix.
 const GWSAuth = "https://www.googleapis.com/auth/"
 
+// GitHubHost is the default GitHub hostname managed by `dot login github`.
+const GitHubHost = "github.com"
+
 // GitHubScopes lists the required GitHub CLI OAuth scopes.
 var GitHubScopes = []string{
 	"gist",

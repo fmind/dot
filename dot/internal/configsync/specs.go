@@ -1,9 +1,12 @@
-package sync
+package configsync
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -33,7 +36,12 @@ func resolveHomeRel(raw, home, specPath string) (string, error) {
 			return "", errs.New(errs.CodeRuntime, fmt.Sprintf("%s: path escapes home directory: %q", specPath, raw))
 		}
 	}
-	return filepath.Join(home, rel), nil
+	cleaned := filepath.Clean(rel)
+	target := filepath.Clean(filepath.Join(home, cleaned))
+	if cleaned == "." || target == filepath.Clean(home) {
+		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("%s: path must not target home directory root: %q", specPath, raw))
+	}
+	return target, nil
 }
 
 func expandValue(val any, home, specPath string) (any, error) {
@@ -67,14 +75,14 @@ func expandValue(val any, home, specPath string) (any, error) {
 			out[i] = v
 		}
 		return out, nil
-	case *JSONObject:
-		out := NewJSONObject()
-		for _, k := range x.Keys {
-			v, err := expandValue(x.Values[k], home, specPath)
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			v, err := expandValue(val, home, specPath)
 			if err != nil {
 				return nil, err
 			}
-			out.Set(k, v)
+			out[k] = v
 		}
 		return out, nil
 	default:
@@ -82,9 +90,9 @@ func expandValue(val any, home, specPath string) (any, error) {
 	}
 }
 
-func validateSpecObject(specPath string, obj *JSONObject) error {
+func validateSpecObject(specPath string, obj map[string]any) error {
 	var unknown []string
-	for _, k := range obj.Keys {
+	for k := range obj {
 		if !slices.Contains(allowedSpecKeys, k) {
 			unknown = append(unknown, k)
 		}
@@ -93,26 +101,26 @@ func validateSpecObject(specPath string, obj *JSONObject) error {
 		slices.Sort(unknown)
 		return errs.New(errs.CodeRuntime, specPath+": unknown spec keys: "+strings.Join(unknown, ", "))
 	}
-	if _, ok := obj.Values["target"].(string); !ok {
+	if _, ok := obj["target"].(string); !ok {
 		return errs.New(errs.CodeRuntime, specPath+": target must be a string")
 	}
 	if err := validateSpecEnum(specPath, obj, "format", "unsupported config format", "json", "jsonc"); err != nil {
 		return err
 	}
-	if osVal, ok := obj.Get("os"); ok && osVal != nil {
+	if osVal, ok := obj["os"]; ok && osVal != nil {
 		if err := validateSpecEnum(specPath, obj, "os", "unsupported os filter", "linux", "darwin"); err != nil {
 			return err
 		}
 	}
-	if modeVal, ok := obj.Get("mode"); ok {
+	if modeVal, ok := obj["mode"]; ok {
 		ms, ok := modeVal.(string)
 		if !ok || !modeRe.MatchString(ms) {
 			return errs.New(errs.CodeRuntime, specPath+": mode must be an octal string like '0600'")
 		}
 	}
 	for _, field := range []string{"defaults", "managed"} {
-		if fv, ok := obj.Get(field); ok && fv != nil {
-			if _, ok := fv.(*JSONObject); !ok {
+		if fv, ok := obj[field]; ok && fv != nil {
+			if _, ok := fv.(map[string]any); !ok {
 				return errs.New(errs.CodeRuntime, specPath+": "+field+" must be an object")
 			}
 		}
@@ -120,8 +128,8 @@ func validateSpecObject(specPath string, obj *JSONObject) error {
 	return validateSpecRemove(specPath, obj)
 }
 
-func validateSpecEnum(specPath string, obj *JSONObject, key, errPrefix string, allowed ...string) error {
-	val, ok := obj.Get(key)
+func validateSpecEnum(specPath string, obj map[string]any, key, errPrefix string, allowed ...string) error {
+	val, ok := obj[key]
 	if !ok {
 		return nil
 	}
@@ -132,8 +140,8 @@ func validateSpecEnum(specPath string, obj *JSONObject, key, errPrefix string, a
 	return nil
 }
 
-func validateSpecRemove(specPath string, obj *JSONObject) error {
-	rv, ok := obj.Get("remove")
+func validateSpecRemove(specPath string, obj map[string]any) error {
+	rv, ok := obj["remove"]
 	if !ok || rv == nil {
 		return nil
 	}
@@ -149,8 +157,7 @@ func validateSpecRemove(specPath string, obj *JSONObject) error {
 	return nil
 }
 
-func loadSpec(specPath string) (*JSONObject, error) {
-	// #nosec G304 -- specPath comes from checkout configs/ directory.
+func loadSpec(specPath string) (map[string]any, error) {
 	data, err := os.ReadFile(specPath)
 	if err != nil {
 		return nil, err
@@ -165,61 +172,50 @@ func loadSpec(specPath string) (*JSONObject, error) {
 	return obj, nil
 }
 
-func mergeLoadedSpec(specPath string, spec *JSONObject, existingText, home, osName string) (string, string, error) {
-	if osVal, ok := spec.Get("os"); ok && osVal != nil {
-		if reqOS, _ := osVal.(string); reqOS != osName {
-			return "", "skipped-os", nil
-		}
-	}
+func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText, home string) (rendered, status string, err error) {
 	format := "json"
-	if fv, ok := spec.GetValue("format").(string); ok {
+	if fv, ok := spec["format"].(string); ok {
 		format = fv
-	}
-	rawTarget, _ := spec.GetValue("target").(string)
-	target, err := resolveHomeRel(rawTarget, home, specPath)
-	if err != nil {
-		return "", "", err
 	}
 	current, err := ParseJSONObject(existingText, target, format)
 	if err != nil {
 		return "", "", err
 	}
-	defaults := NewJSONObject()
-	if dv, ok := spec.GetValue("defaults").(*JSONObject); ok {
+	defaults := map[string]any{}
+	if dv, ok := spec["defaults"].(map[string]any); ok {
 		exp, err := expandValue(dv, home, specPath)
 		if err != nil {
 			return "", "", err
 		}
-		if obj, ok := exp.(*JSONObject); ok {
+		if obj, ok := exp.(map[string]any); ok {
 			defaults = obj
 		}
 	}
-	managed := NewJSONObject()
-	if mv, ok := spec.GetValue("managed").(*JSONObject); ok {
+	managed := map[string]any{}
+	if mv, ok := spec["managed"].(map[string]any); ok {
 		exp, err := expandValue(mv, home, specPath)
 		if err != nil {
 			return "", "", err
 		}
-		if obj, ok := exp.(*JSONObject); ok {
+		if obj, ok := exp.(map[string]any); ok {
 			managed = obj
 		}
 	}
 	desired := DeepMerge(DeepMerge(defaults, current), managed)
-	if rv, ok := spec.GetValue("remove").([]any); ok {
+	if rv, ok := spec["remove"].([]any); ok {
 		for _, item := range rv {
 			if k, ok := item.(string); ok {
-				desired.Delete(k)
+				delete(desired, k)
 			}
 		}
 	}
-	if strings.TrimSpace(existingText) != "" && Equal(current, desired) {
+	if strings.TrimSpace(existingText) != "" && reflect.DeepEqual(current, desired) {
 		return "", "ok", nil
 	}
 	return FormatJSONObject(desired), "changed", nil
 }
 
 func readRegularUTF8(p, label string) (string, error) {
-	// #nosec G304 -- caller already checked LstatRegular.
 	data, err := os.ReadFile(p)
 	if err != nil {
 		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("failed to read %s %s: %v", label, p, err))
@@ -247,10 +243,10 @@ func ensurePrivateParents(dir, home string) error {
 		cur = filepath.Dir(cur)
 	}
 	for _, part := range slices.Backward(missing) {
-		if err := os.Mkdir(part, 0o700); err != nil && !os.IsExist(err) {
+		if err := os.Mkdir(part, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		if err := os.Chmod(part, 0o700); err != nil { // #nosec G302 -- private parent directory requires execute bit
+		if err := os.Chmod(part, 0o700); err != nil { //nolint:gosec // G302: private parent directory requires execute bit
 			return err
 		}
 	}
@@ -264,43 +260,52 @@ func displayTargetLabel(target, home string) string {
 	return target
 }
 
-func syncOneSpec(specPath, home, activeOS string, write bool) (Result, error) {
-	spec, err := loadSpec(specPath)
-	if err != nil {
-		return Result{}, err
-	}
-	rawTarget, _ := spec.GetValue("target").(string)
-	target, err := resolveHomeRel(rawTarget, home, specPath)
-	if err != nil {
-		return Result{}, err
-	}
+func parseSpecMode(specPath string, spec map[string]any) (os.FileMode, error) {
 	modeStr := "0600"
-	if ms, ok := spec.GetValue("mode").(string); ok {
+	if ms, ok := spec["mode"].(string); ok {
 		modeStr = ms
 	}
 	modeVal, err := strconv.ParseUint(modeStr, 8, 32)
 	if err != nil {
-		return Result{}, errs.New(errs.CodeRuntime, specPath+": invalid mode")
+		return 0, errs.New(errs.CodeRuntime, specPath+": invalid mode")
 	}
-	mode := os.FileMode(modeVal)
-	if osVal, ok := spec.GetValue("os").(string); ok && osVal != activeOS {
-		return Result{Spec: filepath.Base(specPath), Target: target, Status: "skipped", Reason: osVal + " only"}, nil
-	}
+	return os.FileMode(modeVal), nil
+}
+
+func readExistingConfig(target, home string) (text string, info os.FileInfo, exists bool, err error) {
 	if err := fsx.RejectSymlinkPath(filepath.Dir(target), home, "config directory"); err != nil {
-		return Result{}, err
+		return "", nil, false, err
 	}
-	info, exists, err := fsx.LstatRegular(target, "config file")
+	info, exists, err = fsx.LstatRegular(target, "config file")
+	if err != nil || !exists {
+		return "", info, exists, err
+	}
+	text, err = readRegularUTF8(target, "config file")
+	return text, info, true, err
+}
+
+func syncOneSpec(ctx context.Context, specPath, home, activeOS string, write bool) (Result, error) {
+	spec, err := loadSpec(specPath)
 	if err != nil {
 		return Result{}, err
 	}
-	existing := ""
-	if exists {
-		existing, err = readRegularUTF8(target, "config file")
-		if err != nil {
-			return Result{}, err
-		}
+	rawTarget, _ := spec["target"].(string)
+	target, err := resolveHomeRel(rawTarget, home, specPath)
+	if err != nil {
+		return Result{}, err
 	}
-	rendered, status, err := mergeLoadedSpec(specPath, spec, existing, home, activeOS)
+	mode, err := parseSpecMode(specPath, spec)
+	if err != nil {
+		return Result{}, err
+	}
+	if osVal, ok := spec["os"].(string); ok && osVal != activeOS {
+		return Result{Spec: filepath.Base(specPath), Target: target, Status: "skipped", Reason: osVal + " only"}, nil
+	}
+	existing, info, exists, err := readExistingConfig(target, home)
+	if err != nil {
+		return Result{}, err
+	}
+	rendered, status, err := mergeLoadedSpec(specPath, target, spec, existing, home)
 	if err != nil {
 		return Result{}, err
 	}
@@ -317,7 +322,7 @@ func syncOneSpec(specPath, home, activeOS string, write bool) (Result, error) {
 		}
 		return Result{Spec: filepath.Base(specPath), Target: target, Status: "changed", Reason: note, Diff: "# " + label + ": " + note + "\n"}, nil
 	}
-	diffText := UnifiedDiff(existing, rendered, "a/"+label, "b/"+label)
+	diffText := UnifiedDiff(ctx, existing, rendered, "a/"+label, "b/"+label)
 	if write {
 		if err := ensurePrivateParents(filepath.Dir(target), home); err != nil {
 			return Result{}, err

@@ -1,12 +1,15 @@
 package doctor
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/fmind/dot/dot/internal/runner"
 )
 
 var vmStatPageSizeRe = regexp.MustCompile(`page size of (\d+) bytes`)
@@ -62,10 +65,7 @@ func ParseVMStatBytes(text string) (uint64, bool) {
 
 func diskResults(home string) []CheckResult {
 	cwd, _ := os.Getwd()
-	candidates := []string{cwd, home, "/var/tmp"}
-	if tmpdir := os.Getenv("TMPDIR"); tmpdir != "" {
-		candidates = append(candidates, tmpdir)
-	}
+	candidates := []string{cwd, home, "/var/tmp", os.TempDir()}
 	seen := make(map[string]struct{})
 	var devOrder []uint64
 	members := make(map[uint64][]string)
@@ -87,7 +87,7 @@ func diskResults(home string) []CheckResult {
 		if _, dup := seen[resolved]; dup {
 			continue
 		}
-		info, err := os.Stat(resolved) // #nosec G703 -- read-only disk usage probe on resolved directory
+		info, err := os.Stat(resolved)
 		if err != nil || !info.IsDir() {
 			continue
 		}
@@ -119,9 +119,9 @@ func diskResults(home string) []CheckResult {
 	return results
 }
 
-func headroomResults(home string) []CheckResult {
+func headroomResults(ctx context.Context, home string, r runner.Runner) []CheckResult {
 	results := diskResults(home)
-	avail, ok := availableMemoryBytes()
+	avail, ok := availableMemoryBytes(ctx, r)
 	if !ok {
 		return append(results, CheckResult{Name: "memory", Status: "warn", Details: "available memory unknown on this platform"})
 	}

@@ -78,7 +78,7 @@ func TestDotBinaryContracts(t *testing.T) {
 		t.Fatalf("config --json exit %d", code)
 	}
 	var cfgDoc map[string]any
-	if err := json.Unmarshal([]byte(cfgJSON), &cfgDoc); err != nil || cfgDoc["schema"] != "dot.config/v1" {
+	if err := json.Unmarshal([]byte(cfgJSON), &cfgDoc); err != nil || cfgDoc["source"] != "defaults" {
 		t.Fatalf("unexpected config json: %v %s", err, cfgJSON)
 	}
 	overrideCfg := filepath.Join(t.TempDir(), "dot.yaml")
@@ -167,5 +167,41 @@ func TestDotBinaryContracts(t *testing.T) {
 	ee, ok := errors.AsType[*exec.ExitError](waitErr)
 	if !ok || ee.ExitCode() != 143 {
 		t.Fatalf("SIGTERM exit = %v, want 143", waitErr)
+	}
+}
+
+func TestDotDoesNotLeakSIGPIPEIgnoreToSubprocesses(t *testing.T) {
+	t.Parallel()
+
+	bin := buildDot(t)
+	tmp := t.TempDir()
+	repoDir := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repoDir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubDir := filepath.Join(tmp, "bin")
+	if err := os.MkdirAll(stubDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ran := filepath.Join(tmp, "git-ran")
+	marker := filepath.Join(tmp, "sigpipe-ignored")
+	gitStub := "#!/bin/sh\necho ran > \"$RAN_MARKER\"\nsh -c 'kill -PIPE $$'\nif [ \"$?\" -eq 0 ]; then\n  echo SIG_IGN > \"$SIG_MARKER\"\nfi\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(stubDir, "git"), []byte(gitStub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), bin, "status", repoDir)
+	cmd.Env = []string{
+		"HOME=" + tmp,
+		"PATH=" + stubDir + ":/usr/bin:/bin",
+		"NO_COLOR=1",
+		"RAN_MARKER=" + ran,
+		"SIG_MARKER=" + marker,
+	}
+	_ = cmd.Run()
+	if _, err := os.Stat(ran); err != nil {
+		t.Fatalf("git stub never ran: %v", err)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dot leaked SIGPIPE=SIG_IGN to child git subprocess (err=%v)", err)
 	}
 }

@@ -11,9 +11,6 @@ import (
 	"github.com/fmind/dot/dot/internal/state"
 )
 
-// Schema is the versioned JSON schema identifier for `dot config --json`.
-const Schema = "dot.config/v1"
-
 // Options controls `dot config` output formatting.
 type Options struct {
 	AsJSON bool
@@ -50,7 +47,6 @@ type configView struct {
 }
 
 type reportDoc struct {
-	Schema string     `json:"schema"`
 	Path   string     `json:"path"`
 	Source string     `json:"source"`
 	Config configView `json:"config"`
@@ -71,7 +67,6 @@ func buildReport(res config.LoadResult) reportDoc {
 		tokens = []string{}
 	}
 	return reportDoc{
-		Schema: Schema,
 		Path:   res.Path,
 		Source: source,
 		Config: configView{
@@ -83,7 +78,7 @@ func buildReport(res config.LoadResult) reportDoc {
 					Scopes:      cfg.Auth.Workspace.Scopes(),
 				},
 				GitHub: githubView{
-					Host:         "github.com",
+					Host:         policy.GitHubHost,
 					Scopes:       policy.GitHubScopes,
 					RemoveScopes: policy.GitHubRemoveScopes,
 				},

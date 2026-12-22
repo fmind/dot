@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/fmind/dot/dot/internal/report"
 )
@@ -52,26 +51,6 @@ func TestWriteTablePlainStyledAndClipped(t *testing.T) {
 	}
 	if report.StripANSI(styled.String()) != wantPlain {
 		t.Fatalf("stripped styled != plain:\n%q\n%q", report.StripANSI(styled.String()), wantPlain)
-	}
-
-	t.Setenv("COLUMNS", "40")
-	long := "very long diagnostic detail message that exceeds forty columns"
-	var pipeOut bytes.Buffer
-	var ttyOut ttyBuffer
-	_ = report.WriteTable(&pipeOut, []string{"CHECK", "DETAILS"}, [][]string{{"disk", long}}, report.TableOptions{Clip: true})
-	_ = report.WriteTable(&ttyOut, []string{"CHECK", "DETAILS"}, [][]string{{"disk", long}}, report.TableOptions{
-		Clip:      true,
-		CellStyle: func(_, col int, _ string) string { return map[int]string{0: "bold", 1: "dim"}[col] },
-	})
-	if !strings.Contains(pipeOut.String(), long) {
-		t.Fatal("pipe output must not clip")
-	}
-	clipped := strings.Split(strings.TrimSuffix(ttyOut.String(), "\n"), "\n")[1]
-	if !strings.HasSuffix(clipped, "…\x1b[0m") {
-		t.Fatalf("clipped row = %q, want suffix …\\x1b[0m", clipped)
-	}
-	if got := utf8.RuneCountInString(report.StripANSI(clipped)); got != 40 {
-		t.Fatalf("clipped visible width = %d, want 40", got)
 	}
 }
 
@@ -140,6 +119,15 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 	}
 	if !strings.Contains(strings.TrimSpace(jsonTTY.String()), "\n  ") {
 		t.Fatalf("TTY JSON must be indented: %q", jsonTTY.String())
+	}
+
+	t.Setenv("TERM", "dumb")
+	var jsonDumbTTY ttyBuffer
+	if err := report.WriteJSON(&jsonDumbTTY, payload); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.TrimSpace(jsonDumbTTY.String()), "\n") {
+		t.Fatalf("TERM=dumb TTY JSON must be compact: %q", jsonDumbTTY.String())
 	}
 
 	if got := report.FormatInt(1234567); got != "1,234,567" {

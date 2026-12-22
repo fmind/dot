@@ -2,6 +2,8 @@ package secret
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -23,12 +25,9 @@ import (
 	"github.com/fmind/dot/dot/internal/report"
 )
 
-// Schema is the versioned JSON schema identifier for `with-secret --check/--list --json`.
-const Schema = "dot.secret/v1"
-
 const (
 	maxSecretBytes = 65536
-	secretsRel     = ".config/dot/secrets" // #nosec G101 -- directory path, not a credential
+	secretsRel     = ".config/dot/secrets" //nolint:gosec // G101: directory path, not a credential
 )
 
 var nameRe = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
@@ -58,21 +57,22 @@ func defaultDeps(d *Deps) {
 		d.Stdin = os.Stdin
 	}
 	if d.Stdout == nil {
-		d.Stdout = os.Stdout //nolint:forbidigo // intentional default stdout fallback when caller omits Writer
+		d.Stdout = os.Stdout
 	}
 	if d.Stderr == nil {
-		d.Stderr = os.Stderr //nolint:forbidigo // intentional default stderr fallback when caller omits Writer
-	}
-	if d.Home == "" {
-		d.Home, _ = os.UserHomeDir()
+		d.Stderr = os.Stderr
 	}
 	if d.ExecFn == nil {
 		d.ExecFn = syscall.Exec
 	}
 	if d.PromptFn == nil {
 		d.PromptFn = func(prompt string) (string, error) {
+			fd := int(os.Stdin.Fd())
+			if f, ok := d.Stdin.(*os.File); ok {
+				fd = int(f.Fd())
+			}
 			_, _ = io.WriteString(d.Stderr, prompt)
-			b, err := term.ReadPassword(int(os.Stdin.Fd())) // #nosec G115 -- stdin fd fits int
+			b, err := term.ReadPassword(fd)
 			_, _ = io.WriteString(d.Stderr, "\n")
 			return string(b), err
 		}
@@ -117,32 +117,32 @@ func decodeSecret(name string, raw []byte) (string, error) {
 	return val, nil
 }
 
-func openSecretsDir(home, name string, create bool) (string, int, error) {
+func openSecretsDir(home, name string, create bool) (int, error) {
 	secretsDir := filepath.Join(home, secretsRel)
 	if err := fsx.RejectSymlinkPath(secretsDir, home, "secret directory"); err != nil {
-		return "", -1, errs.New(errs.CodePermission, name+": personal secret directory must be an owner-only directory (chmod 700)")
+		return -1, errs.New(errs.CodePermission, name+": personal secret directory must be an owner-only directory (chmod 700)")
 	}
 	if create {
 		if err := os.MkdirAll(secretsDir, 0o700); err != nil {
-			return "", -1, errs.New(errs.CodePermission, name+": personal secret directory must be an owner-only directory (chmod 700)")
+			return -1, errs.New(errs.CodePermission, name+": personal secret directory must be an owner-only directory (chmod 700)")
 		}
 	}
 	fd, st, err := fsx.OpenOwnedDir(secretsDir)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOENT) {
-			return "", -1, errs.New(errs.CodePermission, name+": cannot read personal secret; configure ~/.config/dot/secrets/"+name)
+		if errors.Is(err, os.ErrNotExist) {
+			return -1, errs.New(errs.CodePermission, name+": cannot read personal secret; configure ~/.config/dot/secrets/"+name)
 		}
-		return "", -1, errs.New(errs.CodePermission, name+": personal secret directory must be an owner-only directory (chmod 700)")
+		return -1, errs.New(errs.CodePermission, name+": personal secret directory must be an owner-only directory (chmod 700)")
 	}
-	if os.FileMode(st.Mode&0o7777)&^0o700 != 0 {
+	if uint64(st.Mode&0o7777)&^0o700 != 0 {
 		_ = unix.Close(fd)
-		return "", -1, errs.New(errs.CodePermission, name+": personal secret directory must be an owner-only directory (chmod 700)")
+		return -1, errs.New(errs.CodePermission, name+": personal secret directory must be an owner-only directory (chmod 700)")
 	}
-	return secretsDir, fd, nil
+	return fd, nil
 }
 
 func readSecretFile(home, name string) (string, error) {
-	_, dirFD, err := openSecretsDir(home, name, false)
+	dirFD, err := openSecretsDir(home, name, false)
 	if err != nil {
 		return "", err
 	}
@@ -150,7 +150,7 @@ func readSecretFile(home, name string) (string, error) {
 
 	fd, err := unix.Openat(dirFD, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOENT) {
+		if errors.Is(err, os.ErrNotExist) {
 			return "", errs.New(errs.CodePermission, name+": cannot read personal secret; configure ~/.config/dot/secrets/"+name)
 		}
 		return "", errs.New(errs.CodePermission, name+": personal secret must be an owner-only regular file (chmod 600)")
@@ -161,7 +161,7 @@ func readSecretFile(home, name string) (string, error) {
 	if err := unix.Fstat(fd, &st); err != nil {
 		return "", errs.New(errs.CodePermission, name+": personal secret must be an owner-only regular file (chmod 600)")
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFREG || uint64(st.Uid) != uint64(os.Getuid()) || os.FileMode(st.Mode&0o7777)&^0o600 != 0 { // #nosec G115 -- uid is non-negative
+	if st.Mode&unix.S_IFMT != unix.S_IFREG || uint64(st.Uid) != uint64(os.Getuid()) || uint64(st.Mode&0o7777)&^0o600 != 0 {
 		return "", errs.New(errs.CodePermission, name+": personal secret must be an owner-only regular file (chmod 600)")
 	}
 	var buf bytes.Buffer
@@ -187,14 +187,14 @@ func readSecretFile(home, name string) (string, error) {
 	return decodeSecret(name, buf.Bytes())
 }
 
-func resolveSecret(home, name string) (string, string, error) {
+func resolveSecret(home, name string) (val, source string, err error) {
 	if val, ok := os.LookupEnv(name); ok {
 		if val == "" || strings.ContainsAny(val, "\r\n") {
 			return "", "", errs.New(errs.CodePermission, name+": credential is empty or contains a line break; no personal fallback was used")
 		}
 		return val, "env", nil
 	}
-	val, err := readSecretFile(home, name)
+	val, err = readSecretFile(home, name)
 	if err != nil {
 		return "", "", err
 	}
@@ -231,11 +231,10 @@ func Check(names []string, asJSON bool, d Deps) error {
 	}
 	if asJSON {
 		if err := report.WriteJSON(d.Stdout, struct {
-			Schema  string  `json:"schema"`
 			Mode    string  `json:"mode"`
 			Passed  bool    `json:"passed"`
 			Secrets []Entry `json:"secrets"`
-		}{Schema: Schema, Mode: "check", Passed: passed, Secrets: entries}); err != nil {
+		}{Mode: "check", Passed: passed, Secrets: entries}); err != nil {
 			return err
 		}
 		if !passed {
@@ -265,13 +264,13 @@ func List(asJSON bool, d Deps) error {
 	}
 	dirFD, dirSt, err := fsx.OpenOwnedDir(secretsDir)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOENT) {
+		if errors.Is(err, os.ErrNotExist) {
 			return emitList(d, []Entry{}, true, asJSON)
 		}
 		return errs.New(errs.CodePermission, "personal secret directory must be an owner-only directory (chmod 700)")
 	}
 	defer func() { _ = unix.Close(dirFD) }()
-	if os.FileMode(dirSt.Mode&0o7777)&^0o700 != 0 {
+	if uint64(dirSt.Mode&0o7777)&^0o700 != 0 {
 		return errs.New(errs.CodePermission, "personal secret directory must be an owner-only directory (chmod 700)")
 	}
 	names, rerr := fsx.ReadDirNamesFD(dirFD, secretsDir)
@@ -288,14 +287,14 @@ func List(asJSON bool, d Deps) error {
 			entries = append(entries, Entry{Name: name, Status: "invalid", Error: "unable to inspect entry"})
 			continue
 		}
-		mode := os.FileMode(st.Mode & 0o7777)
+		mode := uint64(st.Mode & 0o7777)
 		modeStr := fmt.Sprintf("%04o", mode)
 		if st.Mode&unix.S_IFMT != unix.S_IFREG {
 			passed = false
 			entries = append(entries, Entry{Name: name, Status: "invalid", Mode: modeStr, Error: "not a regular file"})
 			continue
 		}
-		if uint64(st.Uid) != uint64(os.Getuid()) { // #nosec G115 -- uid is non-negative
+		if uint64(st.Uid) != uint64(os.Getuid()) {
 			passed = false
 			entries = append(entries, Entry{Name: name, Status: "insecure", Mode: modeStr, Error: "not owned by current user"})
 			continue
@@ -313,11 +312,10 @@ func List(asJSON bool, d Deps) error {
 func emitList(d Deps, entries []Entry, passed, asJSON bool) error {
 	if asJSON {
 		if err := report.WriteJSON(d.Stdout, struct {
-			Schema  string  `json:"schema"`
 			Mode    string  `json:"mode"`
 			Passed  bool    `json:"passed"`
 			Secrets []Entry `json:"secrets"`
-		}{Schema: Schema, Mode: "list", Passed: passed, Secrets: entries}); err != nil {
+		}{Mode: "list", Passed: passed, Secrets: entries}); err != nil {
 			return err
 		}
 	} else if len(entries) == 0 {
@@ -365,19 +363,27 @@ func Set(name string, d Deps) error {
 	if !report.IsReaderTTY(d.Stdin) || !report.IsTTY(d.Stderr) {
 		return errs.New(errs.CodePermission, name+": interactive terminal required; run 'with-secret --set "+name+"' in your terminal")
 	}
-	secretsDir, dirFD, err := openSecretsDir(d.Home, name, true)
+	dirFD, err := openSecretsDir(d.Home, name, true)
 	if err != nil {
 		return err
 	}
-	_ = unix.Close(dirFD)
+	defer func() { _ = unix.Close(dirFD) }()
 
-	target := filepath.Join(secretsDir, name)
-	info, exists, err := fsx.LstatRegular(target, "secret file")
-	if err != nil {
-		return errs.New(errs.CodePermission, name+": "+err.Error())
+	var st unix.Stat_t
+	exists := true
+	if err := unix.Fstatat(dirFD, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return errs.New(errs.CodePermission, name+": unable to inspect secret file")
+		}
+		exists = false
 	}
-	if exists && !fsx.IsOwnedByCurrentUser(info) {
-		return errs.New(errs.CodePermission, name+": personal secret must be owned by current user")
+	if exists {
+		if st.Mode&unix.S_IFMT != unix.S_IFREG {
+			return errs.New(errs.CodePermission, name+": secret file must be a regular file")
+		}
+		if uint64(st.Uid) != uint64(os.Getuid()) {
+			return errs.New(errs.CodePermission, name+": personal secret must be owned by current user")
+		}
 	}
 	note := "new file; empty cancels"
 	if exists {
@@ -392,12 +398,51 @@ func Set(name string, d Deps) error {
 	if err != nil {
 		return err
 	}
-	if err := fsx.WriteAtomicFile(target, []byte(val+"\n"), 0o600); err != nil {
+	if err := writeSecretAt(dirFD, name, []byte(val+"\n")); err != nil {
 		return errs.New(errs.CodeRuntime, fmt.Sprintf("%s: failed to write secret: %v", name, err))
 	}
 	color := report.UseColor(d.Stdout, d.NoColor)
 	_, err = fmt.Fprintf(d.Stdout, "%s: %s\n", report.Style(name, "bold", color), report.Style("saved (0600)", "pass", color))
 	return err
+}
+
+func writeSecretAt(dirFD int, name string, content []byte) error {
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	tmpName := "." + name + "." + hex.EncodeToString(nonce[:]) + ".tmp"
+	fd, err := unix.Openat(dirFD, tmpName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return err
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = unix.Unlinkat(dirFD, tmpName, 0)
+		}
+	}()
+	f := os.NewFile(uintptr(fd), tmpName)
+	if err := unix.Fchmod(fd, 0o600); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.Write(content); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := unix.Renameat(dirFD, tmpName, dirFD, name); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // RunExec injects NAME into the child environment only and replaces the process.
