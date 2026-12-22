@@ -29,6 +29,6 @@ Keep client identities, tokens, CA certificates, and workspace trust boundaries 
 
 ## Documentation
 
-- [fmind/dot adapting guide](https://github.com/fmind/dot#adapting-this)
+- [fmind/dot](https://github.com/fmind/dot)
 - Companion guide: [authentication](authentication.md)
 - Companion guide: [daily-workflows](daily-workflows.md)
