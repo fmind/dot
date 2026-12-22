@@ -1,26 +1,41 @@
 # Docs: https://www.chezmoi.io/reference/special-files/chezmoiexternal-format/
 # Pin fmind/theme to one commit with SHA-256 checksums (`mise run upgrade` advances via dot-tasks theme-pin,
 # and verifies inline copies in configs that cannot include external files).
-{{ $rev := "3cca58474c960c655c2303d13c3ffda614015ff5" }}
-{{ $base := printf "https://raw.githubusercontent.com/fmind/theme/%s" $rev }}
+{{ $rev := "bf4a05fe543e12966cfc7b7a2de29860007db13c" }}
 
-# Ready-made renderer files sit beside DESIGN.md, so skills copy a pinned file instead of palette values.
+# Single fmind/theme tarball supplies DESIGN.md, renderer files, and symlinked tool themes.
 [".agents"]
     type = "archive"
     url = "https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz"
-    checksum.sha256 = "f3d76ee5118cf6a0dfaf5ef19c90d5679b0e2e5e68c867439cfb213ebfa4dfa4"
+    checksum.sha256 = "9dd634d697d5feff6363250f9550a9161ef339df7a3d222f0a72b707b1546579"
     stripComponents = 1
     include = [
         "*/DESIGN.md",
         "*/themes",
-        "*/themes/{css,d2,daisyui,mermaid,tailwind,typst,vhs,zensical}",
+        "*/themes/{atuin,bat,css,daisyui,delta,duckdb,eza,fish,fzf,ghostty,git,glamour,lazygit,lualine,mermaid,nvim,pi-coding-agent,tailwind,typst,vhs,yazi,zellij,zensical}",
+        "*/themes/atuin/fmind.toml",
+        "*/themes/bat/fmind.tmTheme",
         "*/themes/css/fmind.css",
-        "*/themes/d2/fmind.d2",
         "*/themes/daisyui/fmind.css",
+        "*/themes/delta/fmind.gitconfig",
+        "*/themes/duckdb/fmind.duckdbrc",
+        "*/themes/eza/theme.yml",
+        "*/themes/fish/fmind.theme",
+        "*/themes/fzf/fmind.conf",
+        "*/themes/ghostty/fmind",
+        "*/themes/git/fmind.gitconfig",
+        "*/themes/glamour/fmind.json",
+        "*/themes/lazygit/fmind.yml",
+        "*/themes/lualine/fmind.lua",
         "*/themes/mermaid/fmind.json",
+        "*/themes/nvim/colors",
+        "*/themes/nvim/colors/fmind.lua",
+        "*/themes/pi-coding-agent/fmind.json",
         "*/themes/tailwind/fmind.css",
         "*/themes/typst/fmind.typ",
         "*/themes/vhs/fmind.tape",
+        "*/themes/yazi/fmind.toml",
+        "*/themes/zellij/fmind.kdl",
         "*/themes/zensical/fmind.css",
     ]
 
@@ -43,90 +58,6 @@
     url = "https://github.com/googlefonts/googlesans-code/releases/download/v7.001/GoogleSansCode-v7.001.zip"
     checksum.sha256 = "eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9"
     include = ["*.ttf", "OFL.txt"]
-
-[".config/ghostty/themes/fmind"]
-    type = "file"
-    url = "{{ $base }}/themes/ghostty/fmind"
-    checksum.sha256 = "3eb0db63de1f0f2abd3b89e925b4dbf6670665850bd4ab27aad2e33b65cd8242"
-
-[".config/zellij/themes/fmind.kdl"]
-    type = "file"
-    url = "{{ $base }}/themes/zellij/fmind.kdl"
-    checksum.sha256 = "da4edb2a10d2e192df7996c5a0d00a1e627cbfe45aa93c9afa9ce41d65fa6b1b"
-
-# Data-only fish theme; conf.d/theme.fish selects it, so fish executes no downloaded code.
-[".config/fish/themes/fmind.theme"]
-    type = "file"
-    url = "{{ $base }}/themes/fish/fmind.theme"
-    checksum.sha256 = "ca9462358718be1b4eaf9f614e5907d1249eaf040738d251a538e1222b400916"
-
-[".config/nvim/colors/fmind.lua"]
-    type = "file"
-    url = "{{ $base }}/themes/nvim/colors/fmind.lua"
-    checksum.sha256 = "1e2a52914ace445f73a71ebba676624827ab95c355ad3b769cbe7ffd506e6ea7"
-
-[".config/nvim/lua/lualine/themes/fmind.lua"]
-    type = "file"
-    url = "{{ $base }}/themes/lualine/fmind.lua"
-    checksum.sha256 = "ea9825e83f22a7118ccbb13f681a6e7f09a2e4cbb0ae5a7adc962cb5b38f21ec"
-
-[".config/git/theme.gitconfig"]
-    type = "file"
-    url = "{{ $base }}/themes/delta/fmind.gitconfig"
-    checksum.sha256 = "b2f72ec34a448228c1478bb6a4b0a0e6c9787fe64048bb3da008efe521a97463"
-
-[".config/git/colors.gitconfig"]
-    type = "file"
-    url = "{{ $base }}/themes/git/fmind.gitconfig"
-    checksum.sha256 = "e2a2b1e52850c516087561cfde443ba9382384690830565ccffcafafa4fdae7d"
-
-[".config/fzf/theme.conf"]
-    type = "file"
-    url = "{{ $base }}/themes/fzf/fmind.conf"
-    checksum.sha256 = "2fb8625c3b821387fdd5aeee3725b3498ee162c45e0fe0eb1cfb30606a2ef2df"
-
-[".config/atuin/themes/fmind.toml"]
-    type = "file"
-    url = "{{ $base }}/themes/atuin/fmind.toml"
-    checksum.sha256 = "b457777b196bf3e906d8819ce3043dc60db34e11509b872fc8e6d9378e6b0c50"
-
-[".config/bat/themes/fmind.tmTheme"]
-    type = "file"
-    url = "{{ $base }}/themes/bat/fmind.tmTheme"
-    checksum.sha256 = "161f9dc58e4ea51dda72dfc51cc2bc7205a731fbd814dc3f3c341d50226e9858"
-
-# LG_CONFIG_FILE (env.fish) layers this file over the managed lazygit config.
-[".config/lazygit/theme.yml"]
-    type = "file"
-    url = "{{ $base }}/themes/lazygit/fmind.yml"
-    checksum.sha256 = "7d123b42c7a71a33075d31aaae8ba0e4f282f18e0c5879910a404fffd53024c6"
-
-[".config/eza/theme.yml"]
-    type = "file"
-    url = "{{ $base }}/themes/eza/theme.yml"
-    checksum.sha256 = "1109ebcfd0a18b181c7d7505f5879cdb36ce2c6b70f8ebceb6abf85565d2ab2e"
-
-# Sets .highlight_mode light before terminal background probing; agents pass -no-init -light-mode.
-[".duckdbrc"]
-    type = "file"
-    url = "{{ $base }}/themes/duckdb/fmind.duckdbrc"
-    checksum.sha256 = "80f08cfc8c08fcc7571b4cc5c55170731347a35950f612794aa1a2015fa55089"
-
-# GLAMOUR_STYLE (env.fish) selects this style for Markdown that gh renders.
-[".config/glamour/fmind.json"]
-    type = "file"
-    url = "{{ $base }}/themes/glamour/fmind.json"
-    checksum.sha256 = "199bb7020eb5c0b7178d9c0fbf9fad9ee1736c973e16de1db7dcf70a2db650c4"
-
-[".config/yazi/theme.toml"]
-    type = "file"
-    url = "{{ $base }}/themes/yazi/fmind.toml"
-    checksum.sha256 = "a5660ec70c585b22b451dcc11be0f53d40bb96ecf9c34acc6d1c7cf3440e4f83"
-
-[".pi/agent/themes/fmind.json"]
-    type = "file"
-    url = "{{ $base }}/themes/pi-coding-agent/fmind.json"
-    checksum.sha256 = "6644ca4c144d79ae77b9a409ad39609bf21f7ebb1b96df0f8271399c6e8fcc67"
 
 # Install only the Mono family, keeping terminal icons within character cells.
 ["{{ $fonts }}/GoogleSansCode"]

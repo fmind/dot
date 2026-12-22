@@ -1,54 +1,75 @@
--- Shared module-root and `go tool` lookup helpers (cached by go.mod mtime).
+-- Trusted `go.mod` `tool` directive helpers (no subprocess or cache).
 local M = {}
 
-local tool_cache = {}
+M.TEMPL_TOOL = "github.com/a-h/templ/cmd/templ"
 
-function M.module_root(filename)
-  if not filename or filename == "" then
-    return nil
+local function trusted_read(path)
+  local ok, content = pcall(vim.secure.read, path)
+  if ok and type(content) == "string" then
+    return content
   end
-  return vim.fs.root(filename, "go.mod")
+  return nil
 end
 
---- Return the module directory declaring `tool` via `go tool`, or nil.
---- When `exact_dir` is true, inspect only `filename/go.mod`.
-function M.has_go_tool(filename, tool, exact_dir)
-  if not filename or filename == "" or vim.fn.executable("go") ~= 1 then
-    return nil
+local function workspace_trusted(dir)
+  local gowork = vim.env.GOWORK
+  if gowork == "off" then
+    return true
   end
-  local dir = exact_dir and filename or M.module_root(filename)
-  if not dir then
-    return nil
+  if gowork and gowork ~= "" and gowork ~= "auto" then
+    return trusted_read(gowork) ~= nil
   end
-  local go_mod = vim.fs.joinpath(dir, "go.mod")
-  local stat = vim.uv.fs_stat(go_mod)
-  if not stat or stat.type ~= "file" then
-    return nil
+  local work_root = vim.fs.root(dir, "go.work")
+  if work_root then
+    return trusted_read(vim.fs.joinpath(work_root, "go.work")) ~= nil
   end
-  local mtime = stat.mtime
-  local cached = tool_cache[go_mod]
-  if not cached or cached.sec ~= mtime.sec or cached.nsec ~= mtime.nsec then
-    local result = vim.system({ "go", "mod", "edit", "-json" }, { cwd = dir, text = true }):wait(3000)
-    if not result or result.code ~= 0 then
-      return nil
-    end
-    local ok, mod = pcall(vim.json.decode, result.stdout)
-    if not ok or type(mod) ~= "table" then
-      return nil
-    end
-    local tools = {}
-    if type(mod.Tool) == "table" then
-      for _, declared in ipairs(mod.Tool) do
-        local name = declared.Path and declared.Path:match("([^/]+)$")
-        if name then
-          tools[name] = true
-        end
+  return true
+end
+
+local function unquote(entry)
+  return (entry:gsub('^"(.*)"$', "%1"))
+end
+
+--- Return true when a trusted `dir/go.mod` (and any enclosing `go.work`) declares the exact `tool` path.
+function M.dir_has_tool(dir, tool)
+  if not dir or dir == "" or not tool or tool == "" then
+    return false
+  end
+  if not workspace_trusted(dir) then
+    return false
+  end
+  local content = trusted_read(vim.fs.joinpath(dir, "go.mod"))
+  if not content then
+    return false
+  end
+  local in_block = false
+  for _, raw in ipairs(vim.split(content, "\r?\n")) do
+    local line = raw:gsub("//.*", ""):match("^%s*(.-)%s*$")
+    if in_block then
+      if line:match("^%)") then
+        in_block = false
+      elseif line ~= "" and unquote(line) == tool then
+        return true
+      end
+    elseif line:match("^tool%s*%(") then
+      in_block = not line:match("%)%s*$")
+    else
+      local entry = line:match("^tool%s+(.+)$")
+      if entry and unquote(entry) == tool then
+        return true
       end
     end
-    cached = { sec = mtime.sec, nsec = mtime.nsec, tools = tools }
-    tool_cache[go_mod] = cached
   end
-  return cached.tools[tool] and dir or nil
+  return false
+end
+
+--- Return the nearest enclosing trusted `go.mod` directory declaring the exact `tool` path, or nil.
+function M.find_tool_root(filename, tool)
+  if not filename or filename == "" or not tool or tool == "" then
+    return nil
+  end
+  local root = vim.fs.root(filename, "go.mod")
+  return root and M.dir_has_tool(root, tool) and root or nil
 end
 
 return M

@@ -2,23 +2,15 @@
   "target": "~/.copilot/settings.json",
   "mode": "0600",
   "format": "jsonc",
-  "managed": {
+  "defaults": {
     "askUser": false,
-    "autoUpdate": false,
     "banner": "never",
     "commandHistoryMaxSize": 500,
-    "connectors": false,
     "copyOnCodeBlockClick": true,
-    "customAgents": {
-      "defaultLocalOnly": true
-    },
     "defaultMode": "autopilot",
     "defaultPermissionMode": "allow-all",
     "editorMode": "vim",
     "effortLevel": "high",
-    "enabledPlugins": {
-      "computer-use": false
-    },
     "footer": {
       "showCiStatus": true,
       "showContextWindow": true,
@@ -27,28 +19,37 @@
       "showSandbox": true,
       "showSchedules": true
     },
-    "ide": {
-      "autoConnect": false
-    },
-    "includeCoAuthoredBy": false,
-    "memory": false,
     "mergeStrategy": "rebase",
     "notifications": true,
     "planEffortLevel": "high",
-    "remoteExport": false,
-    "remoteSessions": false,
-    "respectGitignore": true,
     "scrollbar": false,
     "showToolDurations": true,
     "sidebar": {
       "enabled": false
     },
-    "stayInAutopilot": true,
-    "storeTokenPlaintext": false,
     "tabs": {
       "enabled": false
     },
     "terminalNotifications": true,
     "theme": "default"
+  },
+  "managed": {
+    "autoUpdate": false,
+    "connectors": false,
+    "customAgents": {
+      "defaultLocalOnly": true
+    },
+    "enabledPlugins": {
+      "browser-use": false,
+      "computer-use": false
+    },
+    "ide": {
+      "autoConnect": false
+    },
+    "includeCoAuthoredBy": false,
+    "memory": false,
+    "remoteExport": false,
+    "remoteSessions": false,
+    "storeTokenPlaintext": false
   }
 }

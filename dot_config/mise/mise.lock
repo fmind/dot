@@ -2,23 +2,6 @@
 
 lockfile_version = 5
 
-[[tools.acli]]
-version = "1.3.43-stable"
-backend = "aqua:atlassian.com/acli"
-specifiers = ["latest"]
-
-[tools.acli."platforms.linux-arm64"]
-checksum = "sha256:36c88eb5f9d77c657ac6e183e4af67e3de1cfd4e01c12fc69acc212cb5c11e93"
-url = "https://acli.atlassian.com/linux/1.3.43-stable/acli_1.3.43-stable_linux_arm64.tar.gz"
-
-[tools.acli."platforms.linux-x64"]
-checksum = "sha256:ed1a482d9ea9b072a035c17c64471e78b6aa679be723ced9317c6d207d70c8d8"
-url = "https://acli.atlassian.com/linux/1.3.43-stable/acli_1.3.43-stable_linux_amd64.tar.gz"
-
-[tools.acli."platforms.macos-arm64"]
-checksum = "sha256:ec8dfbfccd171ec10a221a7e42f4acb71ba00936378974014114ceb60979f2b8"
-url = "https://acli.atlassian.com/darwin/1.3.43-stable/acli_1.3.43-stable_darwin_arm64.tar.gz"
-
 [[tools.ast-grep]]
 version = "0.51.4"
 backend = "aqua:ast-grep/ast-grep"
@@ -111,29 +94,6 @@ url = "https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/bette
 url_api = "https://api.github.com/repos/betterleaks/betterleaks/releases/assets/891866110"
 provenance = "cosign"
 
-[[tools.bitwarden]]
-version = "2026.11.2"
-backend = "aqua:bitwarden/clients"
-specifiers = ["latest"]
-
-[tools.bitwarden."platforms.linux-arm64"]
-checksum = "sha256:194bb99a8c676440568a432d7411268e4cab5f8eed5a72facf21645f6f2e8730"
-checksum_source = "mise-versions"
-url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.2/bw-bit-linux-arm64-2026.11.2.zip"
-url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/862253440"
-
-[tools.bitwarden."platforms.linux-x64"]
-checksum = "sha256:977bd4e52e0164285cd0567fc1767d5ce768eb325ca3cf6fde07ae0782f480c1"
-checksum_source = "mise-versions"
-url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.2/bw-bit-linux-2026.11.2.zip"
-url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/862253436"
-
-[tools.bitwarden."platforms.macos-arm64"]
-checksum = "sha256:845b659c61251c2b6ac88c2f9ddfe72f7d17f28a27cd4c424f0893a6aea9cbc9"
-checksum_source = "mise-versions"
-url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.2/bw-bit-macos-arm64-2026.11.2.zip"
-url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/862259346"
-
 [[tools.chezmoi]]
 version = "2.75.0"
 backend = "aqua:twpayne/chezmoi"
@@ -203,29 +163,6 @@ checksum = "sha256:27bfe735803d9b3aabfe1d56a56467e25b651314219c57f7c4657742d6cf1
 checksum_source = "mise-versions"
 url = "https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-darwin-arm64.tar.gz"
 url_api = "https://api.github.com/repos/github/copilot-cli/releases/assets/901933682"
-
-[[tools.databricks-cli]]
-version = "1.32.0"
-backend = "aqua:databricks/cli"
-specifiers = ["latest"]
-
-[tools.databricks-cli."platforms.linux-arm64"]
-checksum = "sha256:9eb083b62c5528de1f9f3f611c5b1aa75624a0e56cc8015d0db0b1efde9100f7"
-checksum_source = "mise-versions"
-url = "https://github.com/databricks/cli/releases/download/v1.32.0/databricks_cli_1.32.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/databricks/cli/releases/assets/895620595"
-
-[tools.databricks-cli."platforms.linux-x64"]
-checksum = "sha256:38a6bce684f088bbbaa2c101dcf61855bc0bb2bf890e292aac2369fd0f7e3e2f"
-checksum_source = "mise-versions"
-url = "https://github.com/databricks/cli/releases/download/v1.32.0/databricks_cli_1.32.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/databricks/cli/releases/assets/895620508"
-
-[tools.databricks-cli."platforms.macos-arm64"]
-checksum = "sha256:4f0795faae8b02570f9730336a260b0b881d13e2649afde678b9c26634c60505"
-checksum_source = "mise-versions"
-url = "https://github.com/databricks/cli/releases/download/v1.32.0/databricks_cli_1.32.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/databricks/cli/releases/assets/895620455"
 
 [[tools.delta]]
 version = "0.25.0"
@@ -465,48 +402,6 @@ url = "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_ar
 url_api = "https://api.github.com/repos/cli/cli/releases/assets/892606479"
 provenance = "github-attestations"
 
-[[tools."github:databricks/genie-code-cli"]]
-version = "0.6.0"
-backend = "github:databricks/genie-code-cli"
-specifiers = ["latest"]
-
-[tools."github:databricks/genie-code-cli".options]
-asset_pattern = "*aarch64-unknown-linux-musl.tar.gz"
-
-[tools."github:databricks/genie-code-cli"."platforms.linux-arm64"]
-checksum = "sha256:4f484c94b15b48ec7c1788b643fd7a8d235d2d48b5b7c42ab55893a612fe5310"
-checksum_source = "mise-versions"
-url = "https://github.com/databricks/genie-code-cli/releases/download/v0.6.0/genie-package-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/databricks/genie-code-cli/releases/assets/886170911"
-
-[[tools."github:databricks/genie-code-cli"]]
-version = "0.6.0"
-backend = "github:databricks/genie-code-cli"
-specifiers = ["latest"]
-
-[tools."github:databricks/genie-code-cli".options]
-asset_pattern = "*x86_64-unknown-linux-musl.tar.gz"
-
-[tools."github:databricks/genie-code-cli"."platforms.linux-x64"]
-checksum = "sha256:500ed0657427335f286fdf03e608b3167fc65faaa61aed7b97aae5d5ae377d3d"
-checksum_source = "mise-versions"
-url = "https://github.com/databricks/genie-code-cli/releases/download/v0.6.0/genie-package-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/databricks/genie-code-cli/releases/assets/886170851"
-
-[[tools."github:databricks/genie-code-cli"]]
-version = "0.6.0"
-backend = "github:databricks/genie-code-cli"
-specifiers = ["latest"]
-
-[tools."github:databricks/genie-code-cli".options]
-asset_pattern = "*aarch64-apple-darwin.tar.gz"
-
-[tools."github:databricks/genie-code-cli"."platforms.macos-arm64"]
-checksum = "sha256:771ccdacb3028eb54c40556ccbfb25b32d65d698463e70e26eb1a9e419998ddb"
-checksum_source = "mise-versions"
-url = "https://github.com/databricks/genie-code-cli/releases/download/v0.6.0/genie-package-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/databricks/genie-code-cli/releases/assets/886170923"
-
 [[tools."github:docker/buildx"]]
 version = "0.39.1"
 backend = "github:docker/buildx"
@@ -517,6 +412,29 @@ checksum = "sha256:7a7f10602f0826d36b046e8db012b4cbfaa4ba56f9d2a5d374fe5bb7ae864
 checksum_source = "mise-versions"
 url = "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-arm64"
 url_api = "https://api.github.com/repos/docker/buildx/releases/assets/769871902"
+
+[[tools."github:fmind/supagents"]]
+version = "3.0.0"
+backend = "github:fmind/supagents"
+specifiers = ["latest"]
+
+[tools."github:fmind/supagents"."platforms.linux-arm64"]
+checksum = "sha256:c8f5b516ee18fca71f1f90f1f7e7231eadfe7a59189da3843171a76cbdb2052a"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933623"
+provenance = "github-attestations"
+
+[tools."github:fmind/supagents"."platforms.linux-x64"]
+checksum = "sha256:2b761b6ed6afc9f759bdc2df54c1aacf73e14af526e8fa1a3cb99e9d8026267c"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933627"
+provenance = "github-attestations"
+
+[tools."github:fmind/supagents"."platforms.macos-arm64"]
+checksum = "sha256:8b896261e63262b7e9085f4dafedabc4d40a65d500014f8a8e9aec73d0caca02"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933628"
+provenance = "github-attestations"
 
 [[tools."github:googleworkspace/cli"]]
 version = "0.22.5"
@@ -599,6 +517,29 @@ checksum = "sha256:8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5
 url = "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-darwin-arm64.tar.gz"
 url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/855358600"
 provenance = "github-attestations"
+
+[[tools.jj]]
+version = "0.48.0"
+backend = "aqua:jj-vcs/jj"
+specifiers = ["latest"]
+
+[tools.jj."platforms.linux-arm64"]
+checksum = "sha256:70e76772b37f5ef6bab8f896958b9bff9c9ace880b7219f7ca22a31887603dd9"
+checksum_source = "mise-versions"
+url = "https://github.com/jj-vcs/jj/releases/download/v0.48.0/jj-v0.48.0-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/jj-vcs/jj/releases/assets/828652801"
+
+[tools.jj."platforms.linux-x64"]
+checksum = "sha256:8b9f6a597d9c06a6e12cc4462438ce0b19c8bf493344423f8d66a099601ffd2e"
+checksum_source = "mise-versions"
+url = "https://github.com/jj-vcs/jj/releases/download/v0.48.0/jj-v0.48.0-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/jj-vcs/jj/releases/assets/828663007"
+
+[tools.jj."platforms.macos-arm64"]
+checksum = "sha256:b07c08bb399066b4997322f368a2b55c0cac904e20027a2cd8ba0dbbcca65ede"
+checksum_source = "mise-versions"
+url = "https://github.com/jj-vcs/jj/releases/download/v0.48.0/jj-v0.48.0-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/jj-vcs/jj/releases/assets/828664111"
 
 [[tools.jq]]
 version = "1.8.2"
@@ -697,6 +638,15 @@ url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.gz"
 checksum = "sha256:61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515"
 url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-arm64.tar.gz"
 
+[[tools."npm:mermaid"]]
+version = "13.0.0"
+aube = { path = "locks/npm-mermaid/13.0.0", digest = "sha256:7cc084dda7ec4f916da248bacd3af1aa715ce71d79e64f1064adf06d5154f7a2" }
+backend = "npm:mermaid"
+specifiers = ["latest"]
+
+[tools."npm:mermaid".provenance]
+repository = "github.com/mermaid-js/mermaid"
+
 [[tools.pi]]
 version = "1.10.0"
 backend = "aqua:earendil-works/pi"
@@ -745,15 +695,6 @@ specifiers = ["latest"]
 uv = { path = "locks/pypi-huggingface-hub/2.8.0~d5993b65", digest = "sha256:ed58077603fd21b75c2d01293eddce15fcdfdc4cbf54e710575de5b1cb8528b7" }
 
 [tools."pypi:huggingface_hub".options]
-python = "3.15"
-
-[[tools."pypi:supagents"]]
-version = "2.1.0"
-backend = "pypi:supagents"
-specifiers = ["latest"]
-uv = { path = "locks/pypi-supagents/2.1.0~36c18de7", digest = "sha256:7687f3052428530a8a2904047bc91b26eeb80619344d1e66546431a93a8b86c1" }
-
-[tools."pypi:supagents".options]
 python = "3.15"
 
 [[tools.python]]

@@ -13,12 +13,12 @@ return {
     "nvim-treesitter/nvim-treesitter",
     opts = function(_, opts)
       if type(opts.ensure_installed) == "table" then
-        -- Drop unused JSX/TSX default and add kdl for Zellij.
+        -- Drop unused JSX/TSX default; add hcl/terraform for OpenTofu and kdl for Zellij.
         local retired = { tsx = true }
         opts.ensure_installed = vim.tbl_filter(function(language)
           return not retired[language]
         end, opts.ensure_installed)
-        vim.list_extend(opts.ensure_installed, { "kdl", "templ" })
+        vim.list_extend(opts.ensure_installed, { "hcl", "kdl", "templ", "terraform" })
       end
       return opts
     end,

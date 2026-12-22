@@ -2,14 +2,23 @@
 
 # Share fd's global ignore list; keep only ripgrep-specific exclusions here.
 --ignore-file={{ joinPath .chezmoi.homeDir ".config/fd/ignore" }}
+--glob=!*.map
+--glob=!*.min.css
+--glob=!*.min.js
 --glob=!Cargo.lock
 --glob=!aube-lock.yaml
+--glob=!bun.lock
+--glob=!flake.lock
+--glob=!go.sum
+--glob=!lazy-lock.json
 --glob=!mise.lock
 --glob=!package-lock.json
 --glob=!pnpm-lock.yaml
 --glob=!uv.lock
 --glob=!yarn.lock
 --hidden
+--max-columns=500
+--max-columns-preview
 --smart-case
 
 # Source: https://github.com/fmind/theme/blob/main/themes/ripgrep/fmind.ripgreprc

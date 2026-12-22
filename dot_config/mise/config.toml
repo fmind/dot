@@ -5,6 +5,7 @@
 # Locked installs verify lockfile checksums; provenance is verified at lock time (dot-tasks mise-refresh enforces lockfile digests).
 # asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
+disable_update_warning = true
 env_cache = true
 # Reuse gh keyring auth so GitHub lookups avoid the 60 req/h anonymous limit.
 github.credential_command = 'gh auth token --hostname "$MISE_CREDENTIAL_HOST"'
@@ -14,9 +15,11 @@ locked_scopes = ["global"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 locked_require_checksum = true
-# 48h supply-chain cooldown for third-party upgrades; exempt first-party fmind PyPI tools.
+# 48h supply-chain cooldown for third-party upgrades; exempt first-party fmind tools.
 minimum_release_age = "2d"
-minimum_release_age_excludes = ["pypi:brain-framework", "pypi:fmind", "pypi:supagents"]
+minimum_release_age_excludes = ["github:fmind/supagents", "pypi:brain-framework", "pypi:fmind"]
+# Auto-update mise weekly after the 48h minimum_release_age cooldown with signature verification (skipped in CI/non-interactive).
+self_update.auto = true
 # Skip untrusted repo configs when invoking global shims instead of aborting commands.
 shims.untrusted_config = "skip"
 task.ls_global = false
@@ -32,10 +35,6 @@ AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED = "true"
 BF_BRAIN = "{{env.HOME}}/fmind/brain"
 CF_SEND_TELEMETRY = "0"
 CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1"
-# "1" approves tools only; "true" would also trust every directory and bypass per-folder trust.
-COPILOT_ALLOW_ALL = "1"
-# Pin Copilot to the mise-locked build instead of cached self-updates.
-COPILOT_AUTO_UPDATE = "false"
 # Skip bash -l PATH re-sourcing so mise shims stay first in Copilot subshells.
 COPILOT_DISABLE_LOGIN_SHELL_ENV = "1"
 COPILOT_TELEMETRY_DISABLED = "true"
@@ -54,7 +53,6 @@ RIPGREP_CONFIG_PATH = "{{env.HOME}}/.config/ripgrep/config"
 # Disable Trivy telemetry globally without exporting TRIVY_CONFIG, which would silently apply repo skip-dirs to `trivy image`.
 TRIVY_DISABLE_TELEMETRY = "true"
 TRIVY_SKIP_VERSION_CHECK = "true"
-TYPST_PACKAGE_PATH = "{{env.HOME}}/.agents/typst/packages"
 
 # Selection rule: see AGENTS.md; comment project tools kept global and non-obvious picks.
 [tools]
@@ -63,22 +61,20 @@ TYPST_PACKAGE_PATH = "{{env.HOME}}/.agents/typst/packages"
 # github, not aqua: aqua names the binary docker-cli-plugin-docker-buildx, which Docker does not
 # discover; Docker plugins must be named docker-<name>. See colima below.
 "github:docker/buildx" = { version = "latest", os = ["macos"], bin = "docker-buildx" }
+"github:fmind/supagents" = "latest" # Cross-harness subagent compiler across projects
+"npm:mermaid" = "latest" # Zero-browser Mermaid CLI for validating and rendering Markdown diagrams across projects
 # Bind pypi tools to the global Python minor so project python pins do not re-hash them.
 "pypi:brain-framework" = { version = "latest", python = "3.15" }
 "pypi:fmind" = { version = "latest", python = "3.15" }
 "pypi:huggingface_hub" = { version = "latest", python = "3.15" }
-"pypi:supagents" = { version = "latest", python = "3.15" } # Cross-harness subagent compiler across projects
-acli = "latest"
 ast-grep = "latest" # Structural code search and custom AST invariant linting across projects
 atuin = "latest"
 bat = "latest"
 betterleaks = "latest" # Secret scanning across repos and pre-commit hooks
-bitwarden = "latest" # Password vault CLI (bw) for personal and client secrets
 chezmoi = "latest"
 # macOS container runtime (Linux uses native Docker Engine); ~/.docker/config.json resolves Compose/Buildx via shims.
 colima = { version = "latest", os = ["macos"] }
 copilot = "latest"
-databricks-cli = "latest"
 delta = "latest"
 docker-cli = { version = "latest", os = ["macos"] }
 docker-compose = { version = "latest", os = ["macos"] }
@@ -93,6 +89,7 @@ gcloud = "latest"
 gh = "latest"
 go = "1.27" # Scratch Go prototyping and project toolchains; projects pin their own
 golangci-lint = "latest" # Scratch Go linting and formatting; projects pin their own
+jj = "latest" # Git-compatible VCS with undo log and non-blocking conflicts
 jq = "latest"
 lazygit = "latest"
 lima = { version = "latest", os = ["macos"] }
@@ -107,7 +104,7 @@ tree-sitter = "latest" # Parser CLI backing nvim-treesitter (Linux binary requir
 trivy = "latest" # Ad-hoc container and repo security scans across projects
 ty = "latest" # Editor LSP and ad-hoc Python type checking; projects pin their own
 typst = "latest" # Composed diagrams and standalone PDFs outside projects; projects pin their own
-typstyle = "latest" # Typst formatter for local packages and standalone drafts
+typstyle = "latest" # Typst formatter for standalone diagrams and drafts
 usage = "latest" # Powers mise CLI completions
 uv = "latest"
 vale = "latest" # Deterministic anti-slop prose linter across projects and drafts
@@ -116,15 +113,6 @@ yazi = "latest"
 yq = "latest"
 zellij = "latest"
 zoxide = "latest"
-
-[tools."github:databricks/genie-code-cli"]
-# Upstream ships .sha256 sidecars and Windows archives; select target tarballs explicitly.
-version = "latest" # Databricks Genie Code CLI (genie)
-
-[tools."github:databricks/genie-code-cli".platforms]
-linux-arm64 = { asset_pattern = "*aarch64-unknown-linux-musl.tar.gz" }
-linux-x64 = { asset_pattern = "*x86_64-unknown-linux-musl.tar.gz" }
-macos-arm64 = { asset_pattern = "*aarch64-apple-darwin.tar.gz" }
 
 [tools."github:googleworkspace/cli"]
 # Community gws retained for multi-profile GOOGLE_WORKSPACE_CLI_CONFIG_DIR and deterministic scripts;

@@ -1,26 +1,19 @@
 {
   "target": "~/.pi/agent/settings.json",
   "mode": "0600",
-  "managed": {
-    "$schema": "https://pi.dev/schemas/settings.schema.json",
+  "defaults": {
     "autocompleteMaxVisible": 12,
-    "cacheWarming": "idle",
     "collapseChangelog": true,
     "compaction": {
       "keepRecentTokens": 12000,
       "reserveTokens": 8192
     },
-    "defaultProjectTrust": "ask",
     "defaultTools": [
       "+codemode",
       "+grep",
       "+find",
       "+ls"
     ],
-    "enableAnalytics": false,
-    "markdown": {
-      "mermaid": "streaming"
-    },
     "notices": {
       "cacheMisses": true,
       "cacheWarming": true,
@@ -29,22 +22,20 @@
     },
     "piVim": {
       "clipboardMirror": "yank",
-      "cursorShape": {
-        "insert": "bar",
-        "normal": "block"
-      },
-      "labelPosition": "bottom-right",
       "modeColors": {
-        "ex": "warning",
-        "insert": "success",
-        "normal": "borderAccent",
-        "visual": "customMessageLabel"
+        "insert": "success"
       }
     },
     "quietStartup": "header",
     "terminal": {
       "showTerminalProgress": true
-    },
+    }
+  },
+  "managed": {
+    "$schema": "https://pi.dev/schemas/settings.schema.json",
+    "cacheWarming": "idle",
+    "defaultProjectTrust": "ask",
+    "enableAnalytics": false,
     "theme": "fmind"
   }
 }

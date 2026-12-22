@@ -1,0 +1,8 @@
+# Docs: https://vale.sh/docs/topics/styles/
+# Non-blocking warning in general prose; promoted to error in skills and guides.
+extends: existence
+message: "Avoid prose semicolons ('%s'); split into separate short sentences."
+level: warning
+nonword: true
+tokens:
+  - '(?:^|[\s(])[^&\s;]+;[ \t]+\S'

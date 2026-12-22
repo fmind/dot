@@ -1,7 +1,7 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 
-# Keep equal to install.sh and the workflow pins (test_bootstrap enforces it).
+# Keep equal to install.sh and templates (bootstrap_test.go enforces it); setup-mise reads this floor. Raise only for required features or CVEs.
 min_version = "2026.12.12"
 
 [settings]
@@ -10,6 +10,7 @@ lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 locked_require_checksum = true
 minimum_release_age = "2d"
+minimum_release_age_excludes = ["github:fmind/supagents"]
 # Hide command echoes; keep task output, failure diagnostics, and task-name prefixes.
 # MISE_TASK_QUIET=false restores mise's execution messages for debugging.
 task.quiet = true
@@ -25,12 +26,14 @@ shell = "sh -c"
 
 [vars]
 govulncheck_version = "v1.11.0"
+mermaid_version = "13.0.0"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml skills/code-security/templates/codeql.yml"
 # Plain shell scripts that shfmt formats; chezmoi shell templates are rendered and linted only.
 shell_scripts = "install.sh run_*.sh dot_local/bin/executable_* dot_local/libexec/systemd/executable_*"
 # Static Go binary installed by `mise run deploy`; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
+dot_tasks = ".cache/dot-tasks"
 # Documentation and skill Markdown checked by both offline and weekly online link audits.
 # Generated-project templates link relative to their future repository.
 link_targets = "--exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
@@ -48,7 +51,9 @@ PYTHONDONTWRITEBYTECODE = "1"
 # The registry default (vfox) locks release URLs without digests; aqua locks checksums.
 neovim = "aqua:neovim/neovim"
 
+# Use "latest" with mise.lock + locked = true so `mise run upgrade` bumps the 27-tool suite cleanly; project starters pin explicit versions.
 [tools]
+"github:fmind/supagents" = "latest"
 arbitre = "latest"
 betterleaks = "latest"
 chezmoi = "latest"
@@ -77,30 +82,30 @@ uv = "latest"
 vale = "latest"
 zellij = "latest"
 
-# Canonical project tasks.
+# Project tasks (sorted alphabetically).
 
 [tasks.all]
-alias = "a"
 description = "Run the full CI gate locally (check, test, build)"
 run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
+[tasks.apply]
+description = "Apply the chezmoi source tree"
+run = "chezmoi apply --force"
+
 [tasks.build]
-alias = "b"
 description = "Build static dot and with-secret Go binaries"
+depends = ["build:tasks"]
 wait_for = ["check:security"]
-run = '''
-set -eu
-VER="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo 'dev')"
-VER="${VER#v}"
-DIGEST="$(go -C dot run ./cmd/dot-tasks source-digest)"
-LDFLAGS="-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:${VER}:${DIGEST};"
-mkdir -p dot/dist
-CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o dist/dot ./cmd/dot
-CGO_ENABLED=0 go -C dot build -trimpath -ldflags "$LDFLAGS" -o dist/with-secret ./cmd/with-secret
-'''
+run = "{{vars.dot_tasks}} build"
+
+[tasks."build:tasks"]
+description = "Build cached dot-tasks helper binary for repository tasks"
+hide = true
+sources = ["dot/cmd/dot-tasks/**/*.go", "dot/internal/**/*.go", "dot/go.mod", "dot/go.sum"]
+outputs = [".cache/dot-tasks"]
+run = "mkdir -p .cache && go -C dot build -o ../.cache/dot-tasks ./cmd/dot-tasks"
 
 [tasks.check]
-alias = "c"
 description = "Run all offline static checks in parallel"
 depends = [
   "check:chezmoi",
@@ -113,98 +118,216 @@ depends = [
 
 [tasks."check:chezmoi"]
 description = "Validate rendered chezmoi source, Fish scripts, shell blocks, and Neovim Lua formatting"
+depends = ["build:tasks"]
+output = "summary"
 run = [
-  "go -C dot run ./cmd/dot-tasks repo-checks chezmoi",
+  '''
+d="$(mktemp -d)"
+trap 'rm -rf "$d"' EXIT
+mkdir -p "$d/dest"
+chezmoi init --source . --config-path "$d/chezmoi.toml" --persistent-state "$d/state.boltdb" --promptDefaults
+chezmoi apply --dry-run --force --source . --destination "$d/dest" --config "$d/chezmoi.toml" --persistent-state "$d/state.boltdb"
+''',
   "find dot_config/fish -type f -name '*.fish' -exec fish --no-config --no-execute -- {} +",
   "shellcheck --rcfile dot_config/shellcheckrc {{vars.shell_scripts}}",
   "shfmt -d -i 2 -s {{vars.shell_scripts}}",
-  "go -C dot run ./cmd/dot-tasks repo-checks shell-yaml",
+  "{{vars.dot_tasks}} repo-checks shell-yaml",
   "stylua --check dot_config/nvim",
 ]
 
 [tasks."check:completions"]
 description = "Validate active Fish completion generators without changing installed scripts"
 # Kept outside check and CI because it probes live workstation tool installs (gated locally by release).
-run = "go -C dot run ./cmd/dot-tasks completions --check"
+env = { COMPLETIONS_CHECK = "1" }
+run = { task = "completions" }
+
+[tasks."check:deadcode"]
+description = "Probe Python skills for potentially unused code with Vulture"
+# Kept outside check and CI because Vulture hits require ripgrep confirmation before deletion.
+# Ignore `cls` because Vulture still flags it when `@classmethod` is stacked with `@pa.check` or `@override`.
+run = "uv run --locked --project tests vulture skills --min-confidence 80 --exclude '*/.venv/*' --ignore-names cls"
 
 [tasks."check:go"]
 description = "Format-check, lint, and verify Go module files in dot/"
+dir = "{{config_root}}/dot"
+output = "summary"
 run = [
-  "cd dot && golangci-lint fmt --diff",
-  "cd dot && golangci-lint run ./...",
-  "go -C dot mod tidy -diff",
-  "go -C dot mod verify",
+  "golangci-lint fmt --diff",
+  "golangci-lint run ./...",
+  "go fix -diff ./...",
+  "go mod tidy -diff",
+  "go mod verify",
 ]
 
 [tasks."check:lint"]
 description = "Check formatting, workflows, OpenTofu, Typst, spelling, mise locks, and Git hooks"
+depends = ["build:tasks"]
 output = "summary"
 run = [
   "dprint check",
   "golangci-lint config verify -c dot/.golangci.yml",
   "golangci-lint config verify -c skills/go/references/foundation/templates/golangci.yml",
+  "goreleaser check",
   "arbitre --strict-exit",
   "arbitre --strict-exit {{vars.workflow_templates}}",
   "tofu fmt -check -recursive skills/infra/references/opentofu/templates",
-  "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf --check {} +",
+  "find dot_agents skills -type f -name '*.typ' -exec typstyle -l 120 --line-ending lf --check {} +",
   "typos",
   "mise tasks validate",
   "{{vars.repo_mise}} lock --check",
-  "go -C dot run ./cmd/dot-tasks mise-refresh --check",
+  "{{vars.dot_tasks}} mise-refresh --check",
   "lefthook validate",
 ]
 
-[tasks.secure]
-description = "Audit locked dependencies, IaC, workflows, and documentation URLs online (weekly in security.yml)"
-output = "summary"
-env.TRIVY_NO_PROGRESS = "true"
+[tasks."check:mermaid"]
+description = "Validate Mermaid diagrams across README.md, skills, and dot_agents with strict v13 checks"
+# Kept outside check and CI because npm:mermaid requires Node and stays optional in the repo mise.lock.
 run = [
-  # Pass the repository's Trivy template config explicitly so checkouts share one source.
-  "trivy --quiet --config skills/code-security/references/trivy/templates/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
-  "uv audit --project tests --locked",
-  "go -C dot run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./...",
-  "go -C dot run ./cmd/dot-tasks repo-checks mise-audit",
-  "arbitre --online=strict --strict-exit",
-  "arbitre --online=strict --strict-exit {{vars.workflow_templates}}",
-  "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}",
+  "python3 -I skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --mermaid-version {{vars.mermaid_version}} --strict-warnings --require-blocks --exclude 'skills/diagrams-as-code/references/mermaid/references/catalog-*.md' README.md skills/ .agents/skills/ dot_agents/",
+  "python3 -I skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --mermaid-version {{vars.mermaid_version}} --strict-warnings --require-blocks --allow-v13-only skills/diagrams-as-code/references/mermaid/references/catalog-*.md",
 ]
 
 [tasks."check:python"]
-description = "Lint, format-check, type-check, and check Python test lockfile"
+description = "Lint, format-check, type-check, and check Python tool lockfile"
+output = "summary"
 run = [
   "uv run --locked --project tests ruff check .",
   "uv run --locked --project tests ruff format --check .",
-  "uv run --locked --project tests ty check --project tests --extra-search-path tests tests",
-  "uv run --locked --project tests ty check --project tests --python-version 3.10 --ignore missing-override-decorator --extra-search-path skills/write/references/typst-deck/scripts --extra-search-path skills/write/references/html/scripts --extra-search-path skills/write/references/mail/scripts --extra-search-path skills/gws/scripts skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'",
+  '''
+set --
+for d in skills/*/scripts skills/*/references/*/scripts; do
+  [ -d "$d" ] && set -- "$@" --extra-search-path "$d"
+done
+uv run --locked --project tests ty check --project tests --python-version 3.10 --ignore missing-override-decorator "$@" skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'
+''',
+  "uv run --locked --project tests ty check --project tests --python-version 3.10 --ignore missing-override-decorator skills/gcloud/references/cloud-run/templates/probe-candidate.py skills/gcloud/references/cloud-run/templates/verify-private.py skills/github/references/ci-cd/templates/image-platforms.py",
+  "uv run --locked --project tests ty check --project tests --python-version 3.15 skills/python/references/argparse/templates/init-cli.py skills/python/references/foundation/templates/init-library.py skills/python/references/script/templates/script.py",
   "uv lock --check --project tests",
 ]
 
 [tasks."check:security"]
 description = "Scan working-tree files for leaked secrets and privacy regressions"
+output = "summary"
 run = [
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks config check --config skills/code-security/templates/betterleaks.toml",
-  "betterleaks config check --config skills/go/references/foundation/templates/betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
   "go -C dot run ./cmd/dot privacy -q ..",
 ]
 
 [tasks."check:skills"]
 description = "Validate skills, offline documentation links, supagents, and mechanical prose rules"
+depends = ["build:tasks"]
+output = "summary"
 run = [
-  "go -C dot run ./cmd/dot-tasks skill-contracts",
+  "{{vars.dot_tasks}} skill-contracts",
   "lychee --offline --include-fragments --no-progress {{vars.link_targets}}",
-  "uv run --locked --project tests supagents build --strict --dry-run --global --source-dir dot_agents/supagents",
+  "supagents build --strict --dry-run --global --source-dir dot_agents/supagents",
   "vale --no-global --config dot_config/vale/dot_vale.ini --output=line .",
 ]
 
 [tasks.clean]
-alias = "n"
 description = "Remove build artifacts and caches"
-run = "rm -rf .hypothesis .pytest_cache .ruff_cache .ty_cache dist dot/dist dot/coverage.out"
+run = [
+  "rm -rf .cache .ty_cache dist dot/dist dot/coverage.out tests/.ty_cache",
+  "find skills -type d -name __pycache__ -exec rm -rf {} +",
+]
+
+[tasks.completions]
+description = "Generate Fish completions for installed CLI tools"
+run = '''
+set -eu
+check_only="${COMPLETIONS_CHECK:-0}"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+if [ "$check_only" = "1" ]; then
+  out_dir="$tmp/completions"
+else
+  out_dir="$HOME/.config/fish/completions"
+fi
+mkdir -p "$out_dir"
+fish_bin="$(command -v fish || true)"
+[ -n "$fish_bin" ] || { echo "required tools are missing: fish" >&2; exit 1; }
+if command -v mise >/dev/null 2>&1; then
+  mise_bins="$(mise bin-paths 2>/dev/null | paste -sd: - || true)"
+  [ -n "$mise_bins" ] && PATH="$mise_bins:$PATH" && export PATH
+fi
+keep=" "
+fail=0
+gen_one() {
+  tool="$1"; shift
+  keep="${keep}${tool}.fish "
+  bin="$(command -v "$tool" 2>/dev/null || true)"
+  [ "$tool" = "dot" ] && [ -x "$HOME/.local/bin/dot" ] && bin="$HOME/.local/bin/dot"
+  if [ -z "$bin" ]; then
+    printf '  ○ %s is not installed or active, skipping\n' "$tool"
+    return
+  fi
+  dest="$out_dir/${tool}.fish"
+  stage="$tmp/${tool}.fish"
+  if [ "$1" = "__env__" ]; then
+    env "$2" "$bin" >"$stage" 2>/dev/null || { printf '  ✗ Failed: %s\n' "$tool"; fail=1; return; }
+  elif [ "$1" = "__pkg__" ]; then
+    pkg_dir="$(mise where "$2" 2>/dev/null || true)"
+    found="$( [ -n "$pkg_dir" ] && find "$pkg_dir" -type f -name "${tool}.fish" | head -n 1 || true )"
+    [ -n "$found" ] && cp "$found" "$stage" || { printf '  ✗ Failed: %s\n' "$tool"; fail=1; return; }
+  else
+    "$bin" "$@" >"$stage" 2>/dev/null || { printf '  ✗ Failed: %s\n' "$tool"; fail=1; return; }
+  fi
+  if [ -s "$stage" ] && "$fish_bin" --no-config --no-execute "$stage"; then
+    mv "$stage" "$dest"
+    printf '  ✓ Generated completions for %s\n' "$tool"
+  else
+    printf '  ✗ Failed: %s\n' "$tool"
+    fail=1
+  fi
+}
+for t in colima copilot databricks dot genie golangci-lint limactl trivy yq; do
+  gen_one "$t" completion fish
+done
+gen_one ast-grep completions fish
+gen_one doggo completions fish
+gen_one dprint completions fish
+gen_one rg --generate complete-fish
+gen_one xh --generate complete-fish
+gen_one atuin gen-completions --shell fish
+gen_one bat --completion fish
+gen_one fd --gen-completions fish
+gen_one jj util completion fish
+gen_one tree-sitter complete --shell fish
+gen_one ty generate-shell-completion fish
+gen_one usage --completions fish
+gen_one hf __env__ _HF_COMPLETE=fish_source
+gen_one ya __pkg__ yazi
+gen_one yazi __pkg__ yazi
+for f in "$out_dir"/*.fish; do
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  base="$(basename "$f")"
+  case "$keep" in *" $base "*) ;; *) rm -f "$f" ;; esac
+done
+[ "$fail" -eq 0 ]
+'''
+
+[tasks.deploy]
+description = "Install static dot and with-secret Go binaries from this checkout"
+depends = ["build"]
+run = "{{vars.dot_tasks}} deploy"
+
+[tasks.diff]
+description = "Show pending chezmoi and managed config diffs"
+run = '''
+chezmoi diff --force --no-pager "$@"
+if [ "$#" -eq 0 ] && [ -x "{{vars.dot_bin}}" ]; then
+  "{{vars.dot_bin}}" sync --source . --diff
+fi
+'''
+
+[tasks.doctor]
+description = "Run the dot, chezmoi, and mise workstation health checks"
+# chezmoi probes hardlinks from its source into TMPDIR; /tmp can be another filesystem.
+run = ['"{{vars.dot_bin}}" doctor', 'TMPDIR="$(chezmoi source-path)" chezmoi doctor', "mise doctor"]
 
 [tasks.format]
-alias = "f"
 description = "Format all active sources and documents"
 run = [
   { task = "format:skills" },
@@ -215,15 +338,31 @@ run = [
   "uv run --locked --project tests ruff format .",
   "shfmt -w -i 2 -s {{vars.shell_scripts}}",
   "tofu fmt -recursive skills/infra/references/opentofu/templates",
-  "find dot_agents skills -type f -name '*.typ' ! -name 'fmind.typ' -exec typstyle -l 120 --line-ending lf -i {} +",
+  "find dot_agents skills -type f -name '*.typ' -exec typstyle -l 120 --line-ending lf -i {} +",
 ]
 
 [tasks."format:skills"]
 description = "Sync parent guide indexes"
-run = "go -C dot run ./cmd/dot-tasks skill-contracts --sync"
+depends = ["build:tasks"]
+run = "{{vars.dot_tasks}} skill-contracts --sync"
+
+[tasks.full]
+description = "Install locked repository and global tools, apply dotfiles, deploy dot, and regenerate completions"
+run = [
+  "{{vars.repo_mise}} --locked install -y",
+  # Skip scripts until dot and global tools are installed.
+  "chezmoi apply --force --exclude scripts",
+  "mise -C \"$HOME\" --locked install -y",
+  "mise reshim --force",
+  { task = "deploy" },
+  { task = "apply" },
+  { task = "completions" },
+  # Prune superseded versions only after deploy, apply, and completions succeed.
+  "mise prune --tools -y",
+  "mise reshim --force",
+]
 
 [tasks.install]
-alias = "i"
 description = "Bootstrap a freshly initialized checkout"
 run = [
   { task = "full" },
@@ -232,128 +371,72 @@ run = [
   "echo '✓ First-time bootstrap complete.'",
 ]
 
-[tasks.test]
-alias = "t"
-description = "Run the Go CLI and Python repository contract tests"
-wait_for = ["check:security"]
-depends = ["test:go", "test:python"]
-
-[tasks."test:cov"]
-description = "Run the Go CLI, with-secret, and dot-tasks tests with coverage"
-env = { TZ = "UTC" }
-run = "cd dot && go test -race -count=1 -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | tail -n 1"
-
-[tasks."test:go"]
-description = "Run the Go CLI, with-secret, and dot-tasks test suite with the race detector"
-wait_for = ["check:security"]
-env.TZ = "UTC"
-run = "cd dot && gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on ./..."
-
-[tasks."test:python"]
-description = "Run the Python repository, skill, and starter contract tests"
-# Cap xdist workers at 4 to bound memory and subprocess fan-out (including headless Chromium and Typst); keep header for --randomly-seed.
-wait_for = ["check:security"]
-env.TZ = "UTC"
-run = "uv run --locked --project tests pytest -c tests/pyproject.toml -m 'not live' -n auto --maxprocesses 4 --dist worksteal tests"
-
-[tasks.vuln]
-description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
-run = "go -C dot run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./..."
-
-[tasks."test:starters"]
-description = "Materialize and execute Python, Go, MCP, ML, script, docs, and OpenTofu starter contracts"
-env = { DOT_STARTER_SMOKE = "1" }
-run = "uv run --locked --project tests pytest -c tests/pyproject.toml -q -n auto --maxprocesses 4 --dist worksteal --force-enable-socket --timeout=600 tests/skills/test_python_starter.py tests/skills/test_go_starter.py"
-
-[tasks."test:supagents:live"]
-description = "Run on-demand live seeded-defect, clean-control, and fail-closed calibration probes via agy"
-run = "uv run --locked --project tests pytest -c tests/pyproject.toml -q -m live -n auto --maxprocesses 4 --force-enable-socket --timeout=180 tests/workstation/test_calibrate_supagents_live.py"
-
-# Project management tasks. Every alias begins with m.
-
-[tasks.apply]
-alias = "ma"
-description = "Apply the chezmoi source tree"
-run = "chezmoi apply --force"
-
-[tasks.completions]
-alias = "mg"
-description = "Generate Fish completions for installed CLI tools"
-run = "go -C dot run ./cmd/dot-tasks completions"
-
-[tasks.deploy]
-alias = "me"
-description = "Install static dot and with-secret Go binaries from this checkout"
-depends = ["build"]
-run = '''
-set -eu
-mkdir -p "$HOME/.local/bin"
-tmp_dot="$(mktemp "$HOME/.local/bin/.dot.XXXXXX")"
-tmp_ws="$(mktemp "$HOME/.local/bin/.with-secret.XXXXXX")"
-trap 'rm -f -- "$tmp_dot" "$tmp_ws"' EXIT INT TERM
-install -m 0755 dot/dist/dot "$tmp_dot"
-install -m 0755 dot/dist/with-secret "$tmp_ws"
-mv -f "$tmp_dot" "$HOME/.local/bin/dot"
-mv -f "$tmp_ws" "$HOME/.local/bin/with-secret"
-'''
-
-[tasks.diff]
-alias = "md"
-description = "Show pending chezmoi and managed config diffs"
-usage = 'arg "[targets]..." help="Optional target paths for chezmoi diff"'
-run = '''
-set -eu
-eval "set -- ${usage_targets:-}"
-chezmoi diff --force --no-pager "$@"
-if [ "$#" -eq 0 ] && [ -x "{{vars.dot_bin}}" ]; then
-  "{{vars.dot_bin}}" sync --source "$PWD" --diff
-fi
-'''
-
-[tasks.doctor]
-alias = "mo"
-description = "Run the dot, chezmoi, and mise workstation health checks"
-# chezmoi probes hardlinks from its source into TMPDIR; /tmp can be another filesystem.
-run = ['"{{vars.dot_bin}}" doctor', 'TMPDIR="$(chezmoi source-path)" chezmoi doctor', "mise doctor"]
-
-[tasks.full]
-alias = "mf"
-description = "Install locked repository and global tools, apply dotfiles, deploy dot, and regenerate completions"
-run = [
-  "{{vars.repo_mise}} --locked install -y",
-  # Seed tool configuration without invoking missing or outdated hook executables.
-  "chezmoi apply --force --exclude scripts",
-  "mise -C \"$HOME\" --locked install -y",
-  # Sync shims before deploying and running hooks; defer pruning until everything succeeds.
-  "mise reshim --force",
-  { task = "deploy" },
-  # Hooks now see the current dot and global tools on the very first bootstrap.
-  { task = "apply" },
-  { task = "completions" },
-  # Prune retired or superseded tool versions only after deploy, apply, and completions succeed.
-  "mise prune --tools -y",
-  "mise reshim --force",
-]
-
 [tasks.lock]
-alias = "mk"
-description = "Refresh Python test, repo, and home lockfiles"
+description = "Refresh Python tools, repo, and home lockfiles"
+depends = ["build:tasks"]
 # The Neovim lockfile is captured only by upgrade, after it applies and updates plugins:
 # re-adding here would copy an older deployed lock over a newer pulled source.
 run = [
   "uv lock --project tests",
   "{{vars.repo_mise}} lock --yes",
   # Resolve the portable source baseline, without machine-local tool overrides.
-  "go -C dot run ./cmd/dot-tasks mise-refresh",
+  "{{vars.dot_tasks}} mise-refresh",
 ]
 
 [tasks."lock:tool"]
 description = "Lock the latest release of only the named global tools; keep every other entry"
+depends = ["build:tasks"]
 # Right after an upstream release, `mise cache clear` first if `mise latest TOOL` is stale.
-run = "go -C dot run ./cmd/dot-tasks mise-refresh --tool"
+run = "{{vars.dot_tasks}} mise-refresh --tool"
+
+[tasks."release:snapshot"]
+description = "Build a local GoReleaser snapshot"
+run = "goreleaser release --snapshot --clean"
+
+[tasks.secure]
+description = "Audit locked dependencies, IaC, workflows, and documentation URLs online (weekly in security.yml)"
+depends = ["build:tasks"]
+output = "summary"
+env.TRIVY_NO_PROGRESS = "true"
+run = [
+  # Pass the repository's Trivy template config explicitly so checkouts share one source.
+  "trivy --quiet --config skills/code-security/references/trivy/templates/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
+  "uv audit --project tests --locked",
+  { task = "vuln" },
+  "{{vars.dot_tasks}} repo-checks mise-audit",
+  "arbitre --online=strict --strict-exit",
+  "arbitre --online=strict --strict-exit {{vars.workflow_templates}}",
+  "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}",
+]
+
+[tasks.test]
+description = "Run the Go CLI, workstation, and skill contract tests"
+depends = ["test:go"]
+
+[tasks."test:go"]
+description = "Run the Go CLI, with-secret, dot-tasks, workstation, and skill contract tests with the race detector"
+dir = "{{config_root}}/dot"
+wait_for = ["check:security"]
+env.TZ = "UTC"
+usage = 'arg "[packages]..." help="Optional Go package patterns (defaults to ./...)"'
+run = '''
+eval "set -- ${usage_packages:-}"
+[ "$#" -gt 0 ] || set -- ./...
+exec gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on "$@"
+'''
+
+[tasks."test:starters"]
+description = "Materialize and execute Python, Go, MCP, ML, script, docs, and OpenTofu starter contracts"
+dir = "{{config_root}}/dot"
+env.TZ = "UTC"
+run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on -tags starter -timeout 10m ./tests/skills"
+
+[tasks."test:supagents:live"]
+description = "Run on-demand live seeded-defect, clean-control, and fail-closed calibration probes via agy"
+dir = "{{config_root}}/dot"
+run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -tags live -timeout 5m ./tests/workstation"
 
 [tasks.upgrade]
-alias = "mu"
 description = "Upgrade Go and Python dependencies, mise tools, the theme pin, dprint plugins, and Neovim plugins"
 run = [
   "go -C dot get -u ./...",
@@ -361,12 +444,10 @@ run = [
   { task = "check:go" },
   { task = "test:go" },
   "UV_MALWARE_CHECK=1 uv sync --upgrade --project tests",
-  # Refresh version pins before installing the selected releases.
   "{{vars.repo_mise}} lock --bump --yes",
   "go -C dot run ./cmd/dot-tasks mise-refresh --bump",
   # Advance the checksummed fmind/theme pin; several theme files execute.
   "go -C dot run ./cmd/dot-tasks theme-pin",
-  # Apply updated lockfiles and install the bundle; rerun full after a failed install.
   { task = "full" },
   "dprint config update --minimum-dependency-age P2D --yes",
   "nvim --headless '+Lazy! update' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa",
@@ -375,6 +456,9 @@ run = [
 ]
 
 [tasks.vim]
-alias = "mv"
 description = "Synchronize Neovim plugins headlessly"
 run = "nvim --headless '+Lazy! restore' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa"
+
+[tasks.vuln]
+description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
+run = "go -C dot run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./..."

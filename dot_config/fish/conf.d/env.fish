@@ -1,12 +1,17 @@
 # Docs: https://fishshell.com/docs/current/index.html
+# Paths (fish_add_path skips missing directories, including Homebrew on Linux).
+fish_add_path -ag /usr/local/bin /usr/local/sbin
+fish_add_path -mg /opt/homebrew/bin /opt/homebrew/sbin
+fish_add_path -mg ~/.local/bin
+# Scripts do not run interactive mise activation, so they need the static shims.
+if not status is-interactive
+    fish_add_path -mg ~/.local/share/mise/shims
+end
+
 # Non-login and headless shells can omit XDG_CONFIG_HOME, a valid SHELL, or systemd ssh-agent.
-if not set -q XDG_CONFIG_HOME; or test -z "$XDG_CONFIG_HOME"
-    set -gx XDG_CONFIG_HOME "$HOME/.config"
-end
-if not set -q SHELL; or not test -x "$SHELL"
-    set -gx SHELL (status fish-path)
-end
-if not set -q SSH_AUTH_SOCK; and set -q XDG_RUNTIME_DIR; and test -S "$XDG_RUNTIME_DIR/openssh_agent"
+test -n "$XDG_CONFIG_HOME"; or set -gx XDG_CONFIG_HOME "$HOME/.config"
+test -x "$SHELL"; or set -gx SHELL (status fish-path)
+if test -z "$SSH_AUTH_SOCK" -a -n "$XDG_RUNTIME_DIR" -a -S "$XDG_RUNTIME_DIR/openssh_agent"
     set -gx SSH_AUTH_SOCK "$XDG_RUNTIME_DIR/openssh_agent"
 end
 
@@ -24,9 +29,25 @@ set -gx AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED true
 set -gx CF_SEND_TELEMETRY 0
 set -gx DO_NOT_TRACK 1
 
-if test -r "$HOME/.config/glamour/fmind.json"
-    set -gx GLAMOUR_STYLE "$HOME/.config/glamour/fmind.json"
+if test -r "$XDG_CONFIG_HOME/glamour/fmind.json"
+    set -gx GLAMOUR_STYLE "$XDG_CONFIG_HOME/glamour/fmind.json"
 end
-if test -r "$HOME/.config/lazygit/theme.yml"
-    set -gx LG_CONFIG_FILE "$HOME/.config/lazygit/config.yml,$HOME/.config/lazygit/theme.yml"
+if test -r "$XDG_CONFIG_HOME/lazygit/theme.yml"
+    set -gx LG_CONFIG_FILE "$XDG_CONFIG_HOME/lazygit/config.yml,$XDG_CONFIG_HOME/lazygit/theme.yml"
 end
+
+# fzf defaults and fmind/theme colors (read before FZF_DEFAULT_OPTS); guard until fetched.
+set -gx FZF_DEFAULT_COMMAND 'fd --type f --hidden'
+set -gx FZF_CTRL_T_COMMAND "$FZF_DEFAULT_COMMAND"
+set -gx FZF_ALT_C_COMMAND 'fd --type d --hidden'
+if test -r "$XDG_CONFIG_HOME/fzf/theme.conf"
+    set -gx FZF_DEFAULT_OPTS_FILE "$XDG_CONFIG_HOME/fzf/theme.conf"
+end
+set -gx FZF_DEFAULT_OPTS \
+    --border \
+    "--height=50%" \
+    "--info=inline" \
+    "--layout=reverse" \
+    "--bind=ctrl-/:toggle-preview"
+set -gx FZF_ALT_C_OPTS "--preview 'eza --tree --level=3 --git-ignore --icons=always --color=always --group-directories-first -- {} | head -200'"
+set -gx FZF_CTRL_T_OPTS "--preview 'bat --sanitize=always --number --color=always --line-range=:500 -- {}'"

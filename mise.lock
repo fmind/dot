@@ -135,6 +135,29 @@ url = "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_ar
 url_api = "https://api.github.com/repos/cli/cli/releases/assets/892606479"
 provenance = "github-attestations"
 
+[[tools."github:fmind/supagents"]]
+version = "3.0.0"
+backend = "github:fmind/supagents"
+specifiers = ["latest"]
+
+[tools."github:fmind/supagents"."platforms.linux-arm64"]
+checksum = "sha256:c8f5b516ee18fca71f1f90f1f7e7231eadfe7a59189da3843171a76cbdb2052a"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933623"
+provenance = "github-attestations"
+
+[tools."github:fmind/supagents"."platforms.linux-x64"]
+checksum = "sha256:2b761b6ed6afc9f759bdc2df54c1aacf73e14af526e8fa1a3cb99e9d8026267c"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933627"
+provenance = "github-attestations"
+
+[tools."github:fmind/supagents"."platforms.macos-arm64"]
+checksum = "sha256:8b896261e63262b7e9085f4dafedabc4d40a65d500014f8a8e9aec73d0caca02"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933628"
+provenance = "github-attestations"
+
 [[tools.go]]
 version = "1.27.5"
 backend = "core:go"

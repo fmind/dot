@@ -1,9 +1,8 @@
 # Docs: https://www.chezmoi.io/reference/special-files/chezmoiignore/
 
 # Repository-only sources and tooling.
-**/__pycache__
 **/*.py[co]
-.gitattributes
+**/__pycache__
 AGENTS.md
 LICENSE
 README.md

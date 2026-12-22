@@ -6,12 +6,7 @@ env {
     TERM "xterm-256color"
 }
 theme "fmind"
-on_quit "ask_detach"
 scroll_buffer_size 50000
-stacked_pane_list_orientation "horizontal"
-show_release_notes false
-show_startup_tips false
-scroll_mode_sync false
 nested_session_handling "descend"
 
 session_suggestions {
@@ -22,8 +17,6 @@ session_suggestions {
     match "git_repo"
     then "recent"
 }
-
-host_notification_protocol "auto"
 
 attention {
     startup_card "attention"
@@ -39,8 +32,8 @@ attention {
 keybinds {
     // Alt bindings also work in Locked mode (Ctrl g) when an app needs the Ctrl keys.
     shared {
-        // Through fish so the agy function (functions/agy.fish) sets the agent environment.
-        bind "Alt a" { Run "fish" "-c" "agy" { close_on_exit true; }; }
+        // Through dot-harness so agy gets mise shims first and non-interactive agent defaults.
+        bind "Alt a" { Run "dot-harness" "agy" { close_on_exit true; }; }
         bind "Alt y" { Run "yazi" { floating true; close_on_exit true; x "10%"; y "10%"; width "80%"; height "80%"; }; }
         bind "Alt g" { Run "lazygit" { floating true; close_on_exit true; x "1%"; y "1%"; width "98%"; height "98%"; }; }
         bind "Alt /" { LaunchOrFocusPlugin "session-manager" { floating true; move_to_focused_tab true; }; }

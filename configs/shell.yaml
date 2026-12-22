@@ -1,4 +1,4 @@
-# Docs: https://mise.jdx.dev/getting-started.html#activate-mise
+# Docs: https://mise.jdx.dev/shell-setup.html
 # Managed marker blocks merged into login and interactive shell profiles by `dot sync`.
 
 - target: ~/.bashrc
@@ -7,14 +7,12 @@
       position: top
       body: |
         # Make mise-installed tools available to non-interactive shells.
-        case ":${PATH}:" in
-          *":${HOME}/.local/bin:"*) ;;
-          *) export PATH="${HOME}/.local/bin:${PATH}" ;;
-        esac
-        case ":${PATH}:" in
-          *":${HOME}/.local/share/mise/shims:"*) ;;
-          *) export PATH="${HOME}/.local/share/mise/shims:${PATH}" ;;
-        esac
+        # Entries are ordered lowest-to-highest precedence because each is prepended,
+        # putting shims ahead of ~/.local/bin (and ahead of Homebrew on macOS).
+        for _dot_p in "${HOME}/.local/bin" "${HOME}/.local/share/mise/shims"; do
+          case ":${PATH}:" in *":${_dot_p}:"*) ;; *) export PATH="${_dot_p}:${PATH}" ;; esac
+        done
+        unset _dot_p
     - name: mise-bash-integration
       position: bottom
       body: |
@@ -22,8 +20,8 @@
         case "$-" in
           *i*)
             if command -v mise >/dev/null 2>&1; then
-              mise_activation="$(mise activate bash)"
-              eval "${mise_activation}"
+              _dot_mise_init="$(mise activate bash)" && eval "${_dot_mise_init}"
+              unset _dot_mise_init
             fi
             ;;
           *) ;;
@@ -33,16 +31,12 @@
     - name: mise-bash-integration
       position: bottom
       body: |
-        # Make mise-installed tools available to login shells and desktop sessions. Skip when
-        # .bashrc already ran: prepending again would put the shims ahead of mise activation.
-        case ":${PATH}:" in
-          *":${HOME}/.local/bin:"*) ;;
-          *) export PATH="${HOME}/.local/bin:${PATH}" ;;
-        esac
-        case ":${PATH}:" in
-          *":${HOME}/.local/share/mise/shims:"*) ;;
-          *) export PATH="${HOME}/.local/share/mise/shims:${PATH}" ;;
-        esac
+        # Make mise-installed tools available to login shells and desktop sessions.
+        # Skip each entry already on PATH so shims stay behind mise activation.
+        for _dot_p in "${HOME}/.local/bin" "${HOME}/.local/share/mise/shims"; do
+          case ":${PATH}:" in *":${_dot_p}:"*) ;; *) export PATH="${_dot_p}:${PATH}" ;; esac
+        done
+        unset _dot_p
 - target: ~/.zprofile
   os: darwin
   blocks:
@@ -50,28 +44,28 @@
       position: bottom
       body: |
         # Expose Homebrew and mise shims for macOS login shells without interactive activation.
-        if [ -d /opt/homebrew/bin ]; then
-          case ":${PATH}:" in
-            *":/opt/homebrew/bin:"*) ;;
-            *) export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:${PATH}" ;;
-          esac
-        fi
-        case ":${PATH}:" in
-          *":${HOME}/.local/bin:"*) ;;
-          *) export PATH="${HOME}/.local/bin:${PATH}" ;;
-        esac
-        case ":${PATH}:" in
-          *":${HOME}/.local/share/mise/shims:"*) ;;
-          *) export PATH="${HOME}/.local/share/mise/shims:${PATH}" ;;
-        esac
+        for _dot_p in /opt/homebrew/sbin /opt/homebrew/bin "${HOME}/.local/bin" "${HOME}/.local/share/mise/shims"; do
+          case "${_dot_p}" in /opt/homebrew/*) [ -d /opt/homebrew/bin ] || continue ;; *) ;; esac
+          case ":${PATH}:" in *":${_dot_p}:"*) ;; *) export PATH="${_dot_p}:${PATH}" ;; esac
+        done
+        unset _dot_p
 - target: ~/.zshrc
   os: darwin
   blocks:
     - name: mise-zsh-activation
       position: bottom
       body: |
-        # Activate mise for interactive zsh shells.
-        if command -v mise >/dev/null 2>&1; then
-          mise_activation="$(mise activate zsh)"
-          eval "${mise_activation}"
-        fi
+        # Ensure mise is on PATH and activate it for interactive zsh shells.
+        case "$-" in
+          *i*)
+            case ":${PATH}:" in
+              *":${HOME}/.local/bin:"*) ;;
+              *) export PATH="${HOME}/.local/bin:${PATH}" ;;
+            esac
+            if command -v mise >/dev/null 2>&1; then
+              _dot_mise_init="$(mise activate zsh)" && eval "${_dot_mise_init}"
+              unset _dot_mise_init
+            fi
+            ;;
+          *) ;;
+        esac

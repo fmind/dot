@@ -1,0 +1,83 @@
+#!/bin/sh
+# Shared launcher for coding-agent harnesses: puts mise shims first, strips mise
+# installs/* entries, hook state, and repo-scoped gws overrides so agent subshells
+# re-resolve workspace pins cleanly, and disables prompts and pagers.
+set -eu
+
+if [ "$#" -lt 1 ]; then
+  echo "usage: dot-harness <tool> [args...]" >&2
+  exit 2
+fi
+
+tool="$1"
+shift
+
+mise_data="${MISE_DATA_DIR:-${HOME}/.local/share/mise}"
+xdg_config="${XDG_CONFIG_HOME:-${HOME}/.config}"
+shims="${mise_data}/shims"
+
+clean_path=""
+if [ -d "${shims}" ]; then
+  clean_path="${shims}"
+fi
+
+rest="${PATH:-}"
+while [ -n "${rest}" ]; do
+  case "${rest}" in
+  *:*)
+    entry="${rest%%:*}"
+    rest="${rest#*:}"
+    ;;
+  *)
+    entry="${rest}"
+    rest=""
+    ;;
+  esac
+  if [ -z "${entry}" ] || [ "${entry}" = "${shims}" ]; then
+    continue
+  fi
+  case "${entry}" in
+  "${mise_data}/installs/"*) continue ;;
+  *) ;;
+  esac
+  if [ -z "${clean_path}" ]; then
+    clean_path="${entry}"
+  else
+    clean_path="${clean_path}:${entry}"
+  fi
+done
+
+bin="$(PATH="${clean_path}" command -v "${tool}")" || {
+  printf 'dot-harness: %s: command not found\n' "${tool}" >&2
+  exit 127
+}
+
+if [ -f "${xdg_config}/bat/agent.conf" ]; then
+  set -- "BAT_CONFIG_PATH=${xdg_config}/bat/agent.conf" "${bin}" "$@"
+else
+  set -- "${bin}" "$@"
+fi
+
+# Inside Zellij, let OSC 7501 own Copilot desktop alerts.
+if [ "${tool}" = "copilot" ] && [ -n "${ZELLIJ+x}" ]; then
+  set -- "COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=1" "$@"
+fi
+
+exec env \
+  -u MISE_SHELL \
+  -u __MISE_DIFF \
+  -u __MISE_ORIG_PATH \
+  -u __MISE_SESSION \
+  -u __MISE_SHIM \
+  -u __MISE_ENV_CACHE_KEY \
+  -u GOOGLE_WORKSPACE_CLI_CONFIG_DIR \
+  -u BRAIN_GWS_READONLY \
+  "PATH=${clean_path}" \
+  GIT_TERMINAL_PROMPT=0 \
+  GH_PROMPT_DISABLED=1 \
+  CLOUDSDK_CORE_DISABLE_PROMPTS=1 \
+  PAGER=cat \
+  GIT_PAGER=cat \
+  GH_PAGER=cat \
+  BAT_PAGING=never \
+  "$@"

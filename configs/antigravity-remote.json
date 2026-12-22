@@ -4,14 +4,14 @@
   "defaults": {
     "userSettings": {
       "allowAgentAccessNonWorkspaceFiles": true,
-      "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW"
+      "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
+      "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW",
+      "permissionPreset": "AGENT_PERMISSION_PRESET_TURBO"
     }
   },
   "managed": {
     "userSettings": {
-      "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
       "artifactReviewMode": "ARTIFACT_REVIEW_MODE_TURBO",
-      "permissionPreset": "AGENT_PERMISSION_PRESET_TURBO",
       "enableNotificationsForSpecialEvents": true
     }
   }

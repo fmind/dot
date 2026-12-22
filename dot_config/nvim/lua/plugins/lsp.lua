@@ -11,6 +11,11 @@ local function upstream_gopls_root_dir()
   return gopls_upstream_root_dir or nil
 end
 
+local function is_file(path)
+  local stat = vim.uv.fs_stat(path)
+  return stat ~= nil and stat.type == "file"
+end
+
 return {
   {
     "neovim/nvim-lspconfig",
@@ -20,13 +25,7 @@ return {
         gopls = {
           root_dir = function(bufnr, on_dir)
             local function guarded(root)
-              if
-                root
-                and (
-                  vim.uv.fs_stat(vim.fs.joinpath(root, "go.mod"))
-                  or vim.uv.fs_stat(vim.fs.joinpath(root, "go.work"))
-                )
-              then
+              if root and (is_file(vim.fs.joinpath(root, "go.mod")) or is_file(vim.fs.joinpath(root, "go.work"))) then
                 on_dir(root)
               end
             end
@@ -35,7 +34,7 @@ return {
               return upstream(bufnr, guarded)
             end
             local fname = vim.api.nvim_buf_get_name(bufnr)
-            guarded(vim.fs.root(fname, { "go.work", "go.mod" }))
+            guarded(vim.fs.root(fname, "go.work") or vim.fs.root(fname, "go.mod"))
           end,
         },
         -- Disabled for RAM (~900 MiB); stylua checks Lua formatting.
@@ -48,12 +47,12 @@ return {
           init_options = { formatting = false, hover = false, completion = false },
         },
         ruff = { mason = false },
-        -- Attach templ LSP only when templ is declared via `go tool` or installed on PATH.
+        -- Attach templ LSP only when templ is declared in a trusted `go.mod` or installed on PATH.
         templ = {
           mason = false,
           root_dir = function(bufnr, on_dir)
             local fname = vim.api.nvim_buf_get_name(bufnr)
-            local root = go.has_go_tool(fname, "templ")
+            local root = go.find_tool_root(fname, go.TEMPL_TOOL)
             if root then
               on_dir(root)
             elseif vim.fn.executable("templ") == 1 then
@@ -62,13 +61,12 @@ return {
           end,
           cmd = function(dispatchers, config)
             local cwd = (config and config.root_dir) or vim.fn.getcwd()
-            local use_tool = go.has_go_tool(cwd, "templ", true) ~= nil
-            local command = use_tool and { "go", "tool", "templ", "lsp" } or { "templ", "lsp" }
+            local use_tool = go.dir_has_tool(cwd, go.TEMPL_TOOL)
+            local command = use_tool and { "go", "tool", go.TEMPL_TOOL, "lsp" } or { "templ", "lsp" }
             return vim.lsp.rpc.start(command, dispatchers, { cwd = cwd })
           end,
         },
-        -- Use OpenTofu's language server instead of terraformls.
-        terraformls = { enabled = false },
+        -- OpenTofu language server (configured directly without the terraform extra).
         tofu_ls = {},
         ty = {
           mason = false,

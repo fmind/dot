@@ -2,7 +2,13 @@
   "target": "~/.gemini/antigravity-cli/settings.json",
   "mode": "0600",
   "defaults": {
-    "allowNonWorkspaceAccess": true
+    "allowNonWorkspaceAccess": true,
+    "model": "Gemini Helium (High)",
+    "orchestrator": {
+      "executor": "Gemini Helium (High)",
+      "planner": "Gemini Neon (High)"
+    },
+    "toolPermission": "always-proceed"
   },
   "remove": [
     "statusLine"
@@ -10,26 +16,22 @@
   "managed": {
     "$schema": "https://antigravity.google/schemas/v1/settings.json",
     "artifactReviewPolicy": "always-proceed",
+    "clearScrollbackOnResize": false,
     "editorMode": "vim",
     "historySize": 10000,
-    "model": "Gemini Helium (High)",
     "notifications": true,
-    "orchestrator": {
-      "executor": "Gemini Helium (High)",
-      "planner": "Gemini Neon (High)"
-    },
     "pickerGrouping": "grouped",
     "queuedMessages": "send-immediately",
     "runningLightSpeed": "fast",
     "sharedServer": "auto-start",
     "showFeedbackSurvey": false,
     "showTips": false,
-    "toolPermission": "always-proceed",
     "usageIndicators": [
       "context",
       "quota",
       "reset"
     ],
+    "useTerminalCursor": true,
     "verbosity": "high",
     "vimInsertFirst": true,
     "voice": {

@@ -14,8 +14,8 @@ cleanup() {
   if [ -n "${scratch}" ]; then rm -rf -- "${scratch}"; fi
 }
 trap cleanup EXIT
-trap 'cleanup; trap - INT; kill -INT $$' INT
-trap 'cleanup; trap - TERM; kill -TERM $$' TERM
+trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT
+trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM
 installer="$(mktemp)"
 scratch="$(mktemp -d)"
 curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 -o "${installer}" https://antigravity.google/cli/install.sh

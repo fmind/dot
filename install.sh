@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export PATH="${HOME}/.local/bin:${HOME}/.local/share/mise/bin:${HOME}/.local/share/mise/shims:${PATH}"
+export PATH="${HOME}/.local/bin:${HOME}/.local/share/mise/shims:${PATH}"
 SOURCE_DIR="${HOME}/.local/share/chezmoi"
-# The mise release that CI tests, installed when mise is absent. mise.toml's
-# min_version rejects an older existing installation. Keep equal to the workflow pins.
+# The mise release installed when mise is absent. mise.toml's min_version rejects
+# an older existing installation and serves as the floor for setup-mise.
 MINIMUM_MISE_VERSION="2026.12.12"
 
 verify_sha256() {
@@ -46,8 +46,10 @@ command -v mise >/dev/null || {
     ;;
   esac
   mise_tmp=""
+  mise_stage=""
   cleanup_mise() {
     if [ -n "${mise_tmp}" ]; then rm -rf -- "${mise_tmp}"; fi
+    if [ -n "${mise_stage}" ]; then rm -f -- "${mise_stage}"; fi
   }
   trap cleanup_mise EXIT
   trap 'trap - EXIT; cleanup_mise; trap - INT; kill -INT $$' INT
@@ -60,8 +62,11 @@ command -v mise >/dev/null || {
   verify_sha256 "${mise_archive}" "${mise_sha256}"
   tar -xzf "${mise_archive}" -C "${mise_tmp}" mise/bin/mise
   mkdir -p "${HOME}/.local/bin"
-  install -m 0755 "${mise_tmp}/mise/bin/mise" "${HOME}/.local/bin/.mise.tmp"
-  mv -f "${HOME}/.local/bin/.mise.tmp" "${HOME}/.local/bin/mise"
+  mise_stage="$(mktemp "${HOME}/.local/bin/.mise.XXXXXX")"
+  cp -- "${mise_tmp}/mise/bin/mise" "${mise_stage}"
+  chmod 0755 "${mise_stage}"
+  mv -f -- "${mise_stage}" "${HOME}/.local/bin/mise"
+  mise_stage=""
 }
 
 if [ ! -d "${SOURCE_DIR}" ]; then
@@ -81,20 +86,24 @@ echo "=> Trusting mise config..."
 mise trust -y "${SOURCE_DIR}/mise.toml"
 
 # Initialize chezmoi using the repository-locked release when chezmoi is absent.
+# Ignore any pre-existing global mise config so bootstrap uses only this repo's locked version.
+repo_mise() {
+  MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/mise}" \
+    mise -C "${SOURCE_DIR}" "$@"
+}
+
 echo "=> Initializing dot..."
 if command -v chezmoi >/dev/null; then
-  chezmoi init --force --source "${SOURCE_DIR}" "$@"
+  chezmoi_bin="chezmoi"
 else
   echo "=> Installing locked chezmoi..."
-  # Ignore any pre-existing global mise config so bootstrap uses only this repo's locked version.
-  MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/mise}" \
-    mise -C "${SOURCE_DIR}" --locked install -y chezmoi
+  repo_mise --locked install -y chezmoi
   chezmoi_bin="$(
-    MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/mise}" \
-      mise -C "${SOURCE_DIR}" which chezmoi
+    set -e
+    repo_mise which chezmoi
   )"
-  "${chezmoi_bin}" init --force --source "${SOURCE_DIR}" "$@"
 fi
+"${chezmoi_bin}" init --force --source "${SOURCE_DIR}" "$@"
 
 # Complete the ordered bootstrap: full (install, apply, deploy), hooks, and editor.
 echo "=> Completing environment bootstrap..."

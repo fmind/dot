@@ -44,19 +44,28 @@ return {
         require_cwd = true,
       }
       opts.formatters_by_ft.go = { "golangci-lint", lsp_format = "fallback" }
+      local templ_roots = setmetatable({}, { __mode = "k" })
+      local function templ_root(ctx)
+        local cached = templ_roots[ctx]
+        if cached == nil then
+          cached = go.find_tool_root(ctx.filename, go.TEMPL_TOOL) or false
+          templ_roots[ctx] = cached
+        end
+        return cached or nil
+      end
       opts.formatters.templ = {
         command = function(_, ctx)
-          return go.has_go_tool(ctx.filename, "templ") and "go" or "templ"
+          return templ_root(ctx) and "go" or "templ"
         end,
         prepend_args = function(_, ctx)
-          return go.has_go_tool(ctx.filename, "templ") and { "tool", "templ" } or {}
+          return templ_root(ctx) and { "tool", go.TEMPL_TOOL } or {}
         end,
         cwd = function(_, ctx)
-          return go.has_go_tool(ctx.filename, "templ")
+          return templ_root(ctx)
         end,
       }
       opts.formatters_by_ft.templ = { "templ" }
-      -- The terraform extra calls terraform; projects standardize on OpenTofu (tofu).
+      -- Projects standardize on OpenTofu (tofu) for Terraform/HCL formatting.
       for _, filetype in ipairs({ "hcl", "opentofu", "opentofu-vars", "terraform", "terraform-vars", "tf" }) do
         opts.formatters_by_ft[filetype] = { "tofu_fmt" }
       end

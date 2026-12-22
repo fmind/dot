@@ -1,0 +1,8 @@
+# Docs: https://vale.sh/docs/topics/styles/
+# Non-blocking warning in general prose; promoted to error in skills and guides.
+extends: existence
+message: "Avoid nested parentheses ('%s') in prose."
+level: warning
+nonword: true
+tokens:
+  - '\([^()\n]*\([^()\n]*\)'

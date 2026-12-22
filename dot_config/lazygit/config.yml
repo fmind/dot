@@ -24,14 +24,3 @@ gui:
 os:
   editPreset: nvim
   copyToClipboardCmd: 'printf -- "%s" {{text}} | python3 -I "$HOME/.agents/skills/clipboard/scripts/copy.py" --keep-final-newline'
-customCommands:
-  - key: "E"
-    context: "files"
-    description: "Open working-tree side-by-side diff in Neovim (git dt)"
-    command: "git dt"
-    output: terminal
-  - key: "E"
-    context: "commits"
-    description: "Open selected commit diff in Neovim (git dt)"
-    command: sh -c 'sha="$1"; if git rev-parse --verify -q "$sha^" >/dev/null; then exec git dt "$sha^" "$sha"; else exec git dt "$(git hash-object -t tree /dev/null)" "$sha"; fi' _ {{.SelectedLocalCommit.Sha}}
-    output: terminal

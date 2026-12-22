@@ -4,22 +4,19 @@ if status is-interactive
     abbr -a a agy
     abbr -a ac "agy --continue"
     abbr -a acl "agy conversations clean --dry-run --older-than 14d"
-    abbr -a ahh "agy --model gemini-helium --effort high"
-    abbr -a ahl "agy --model gemini-helium --effort low"
-    abbr -a ahm "agy --model gemini-helium --effort medium"
-    abbr -a ahx "agy --model gemini-helium --effort xhigh"
+    for pair in h:gemini-helium n:gemini-4-neon
+        set -l spec (string split : -- $pair)
+        for effort in l:low m:medium h:high x:xhigh
+            set -l lvl (string split : -- $effort)
+            abbr -a "a$spec[1]$lvl[1]" "agy --model $spec[2] --effort $lvl[2]"
+        end
+    end
     abbr -a ai "agy --prompt-interactive"
-    abbr -a anh "agy --model gemini-4-neon --effort high"
-    abbr -a anl "agy --model gemini-4-neon --effort low"
-    abbr -a anm "agy --model gemini-4-neon --effort medium"
-    abbr -a anx "agy --model gemini-4-neon --effort xhigh"
     abbr -a ao "agy --model gemini-pro-orchestrator-neon"
     abbr -a ap "agy --print"
     abbr -a apl "agy --mode=plan"
     abbr -a ar "agy --resume"
     abbr -a au "agy usage"
-    abbr -a av "agy agentview"
-    abbr -a avn "agy agentview --needs-you"
     # b:bat
     abbr -a b bat
     # c:gcloud
@@ -64,11 +61,7 @@ if status is-interactive
     abbr -a j fd
     # k:duckdb
     abbr -a k duckdb
-    # l:eza
-    function eza --wraps eza
-        command eza --icons=auto --group-directories-first --time-style=relative \
-            --ignore-glob='.DS_Store|.git|.ipynb_checkpoints|.mypy_cache|.pytest_cache|.ruff_cache|.ty_cache|__pycache__' $argv
-    end
+    # l:eza (wrapper lazy-loaded from functions/eza.fish)
     alias ls="eza"
     abbr -a l "eza --long --all"
     abbr -a la "eza --all"
@@ -92,14 +85,6 @@ if status is-interactive
     # q:fzf
     abbr -a q fzf
     # r:ripgrep
-    # Truncate long lines on a terminal only; pipes and agents receive full matches.
-    function rg --wraps rg
-        if isatty stdout
-            command rg --max-columns=150 --max-columns-preview $argv
-        else
-            command rg $argv
-        end
-    end
     abbr -a r rg
     # s:ssh
     abbr -a s ssh
@@ -122,6 +107,7 @@ if status is-interactive
     abbr -a wk "zellij k"
     # x:xh
     abbr -a x xh
-    # y:yazi (wrapper function in functions/y.fish)
-    # z:zoxide (defined by zoxide init in plugins.fish)
+    # y:yazi
+    abbr -a y yazi
+    # z:zoxide (defined by zoxide init in config.fish)
 end
