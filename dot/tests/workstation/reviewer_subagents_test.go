@@ -1,0 +1,206 @@
+package workstation_test
+
+import (
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/fmind/dot/dot/internal/testkit"
+)
+
+var (
+	reviewerRefRe = regexp.MustCompile(`\bfmind-review-[a-z0-9]+(?:-[a-z0-9]+)*\b`)
+	inlineURLRe   = regexp.MustCompile(`(?i)https?://[^\s` + "`" + `"')>]+`)
+	rawHTMLLinkRe = regexp.MustCompile(`(?i)<(?:img|a)\b`)
+	inlineCodeRe  = regexp.MustCompile("`[^`]*`")
+)
+
+func expectedReviewers(tb testing.TB) map[string]bool {
+	tb.Helper()
+	matches, err := filepath.Glob(filepath.Join(testkit.RepoRoot(tb), "dot_agents/supagents/fmind-review-*.md"))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	out := make(map[string]bool, len(matches))
+	for _, m := range matches {
+		out[strings.TrimSuffix(filepath.Base(m), ".md")] = true
+	}
+	return out
+}
+
+func splitFrontmatter(tb testing.TB, path string) (map[string]any, string) {
+	tb.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		tb.Fatalf("%s: symlinks are forbidden", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	if len(lines) == 0 || lines[0] != "---" {
+		tb.Fatalf("%s: missing opening YAML delimiter", path)
+	}
+	closing := -1
+	for i := 1; i < len(lines); i++ {
+		if lines[i] == "---" {
+			closing = i
+			break
+		}
+	}
+	if closing < 0 {
+		tb.Fatalf("%s: missing closing YAML delimiter", path)
+	}
+	var meta map[string]any
+	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:closing], "\n")), &meta); err != nil {
+		tb.Fatalf("%s: parse frontmatter: %v", path, err)
+	}
+	if meta == nil {
+		tb.Fatalf("%s: expected YAML mapping", path)
+	}
+	return meta, strings.TrimSpace(strings.Join(lines[closing+1:], "\n"))
+}
+
+func assertSafeBody(tb testing.TB, name, body string, reviewers map[string]bool) {
+	tb.Helper()
+	domain, _, _ := strings.Cut(body, "## Output Contract")
+	if inlineURLRe.MatchString(domain) {
+		tb.Fatalf("%s: inline URL forbidden", name)
+	}
+	if rawHTMLLinkRe.MatchString(inlineCodeRe.ReplaceAllString(domain, "")) {
+		tb.Fatalf("%s: raw HTML link/image forbidden", name)
+	}
+	if strings.Contains(name, "fmind-review-") {
+		for _, ref := range reviewerRefRe.FindAllString(domain, -1) {
+			if !reviewers[ref] {
+				tb.Fatalf("%s: unexpected reviewer ref %q", name, ref)
+			}
+		}
+	}
+}
+
+func TestReviewerTemplateIsReadOnly(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	meta, body := splitFrontmatter(t, filepath.Join(root, "skills/subagent/templates/reviewer.md"))
+	agy, _ := meta["AGY"].(map[string]any)
+	inheritMCP, hasInheritMCP := agy["inheritMcp"].(bool)
+	if agy["commandExecutionPolicy"] != "off" || !hasInheritMCP || inheritMCP {
+		t.Fatalf("unexpected AGY policy: %v", agy)
+	}
+	allowed := map[string]bool{"view_file": true, "finish": true}
+	tools, _ := agy["tools"].([]any)
+	for _, raw := range tools {
+		tool, _ := raw.(string)
+		if !allowed[tool] {
+			t.Fatalf("reviewer template has disallowed tool %q", tool)
+		}
+	}
+	assertSafeBody(t, "reviewer.md", body, expectedReviewers(t))
+}
+
+func TestSupagentsCompilesReadOnlyToGlobalTargets(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	tmp := t.TempDir()
+	supagentsBin, err := exec.LookPath("supagents")
+	if err != nil {
+		t.Fatalf("supagents binary not found on PATH: %v", err)
+	}
+	res := testkit.Run(t, testkit.RunOpts{
+		Dir: root,
+		Env: testkit.BaseEnv(t, tmp),
+	}, supagentsBin, "build", "--strict", "--global", "--source-dir", "dot_agents/supagents")
+	if res.ExitCode != 0 {
+		t.Fatalf("supagents build failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+
+	reviewers := expectedReviewers(t)
+	allowedTools := map[string]map[string]bool{
+		"AGY":     {"view_file": true, "finish": true},
+		"COPILOT": {"read": true, "search": true},
+		"PI":      {"read": true, "grep": true, "find": true, "ls": true},
+	}
+	agyWebTools := map[string]bool{"view_file": true, "search_web": true, "finish": true}
+	targets := map[string]struct{ dir, suffix string }{
+		"AGY":     {filepath.Join(tmp, ".gemini/config/agents"), ".md"},
+		"COPILOT": {filepath.Join(tmp, ".copilot/agents"), ".agent.md"},
+		"PI":      {filepath.Join(tmp, ".pi/agent/agents"), ".md"},
+	}
+
+	for host, tgt := range targets {
+		entries, err := os.ReadDir(tgt.dir)
+		if err != nil {
+			t.Fatalf("read %s dir %s: %v", host, tgt.dir, err)
+		}
+		found := make(map[string]bool, len(entries))
+		for _, entry := range entries {
+			stem := strings.TrimSuffix(entry.Name(), tgt.suffix)
+			found[stem] = true
+			fm, body := splitFrontmatter(t, filepath.Join(tgt.dir, entry.Name()))
+			if fm["name"] != stem {
+				t.Fatalf("%s/%s name = %v, want %q", host, entry.Name(), fm["name"], stem)
+			}
+			tools, ok := fm["tools"].([]any)
+			if !ok || len(tools) == 0 {
+				t.Fatalf("%s/%s tools must be non-empty list, got %#v", host, entry.Name(), fm["tools"])
+			}
+			allowed := allowedTools[host]
+			if host == "AGY" && stem == "fmind-review-factcheck" {
+				allowed = agyWebTools
+			}
+			for _, raw := range tools {
+				name, _ := raw.(string)
+				if !allowed[name] {
+					t.Fatalf("%s/%s unexpected tool %q", host, entry.Name(), name)
+				}
+			}
+			if host == "AGY" {
+				im, hasIM := fm["inheritMcp"].(bool)
+				ed, _ := fm["excludeDefaultComponents"].(bool)
+				ic, hasIC := fm["inheritCustomizations"].(bool)
+				if fm["commandExecutionPolicy"] != "off" || !hasIM || im || !ed || !hasIC || ic {
+					t.Fatalf("%s/%s unsafe AGY frontmatter: %v", host, entry.Name(), fm)
+				}
+			}
+			assertSafeBody(t, host+"/"+entry.Name(), body, reviewers)
+		}
+		if !maps.Equal(found, reviewers) {
+			t.Fatalf("%s compiled reviewers = %v, want %v", host, found, reviewers)
+		}
+	}
+}
+
+func TestSupagentsLockfilePinsMatchBetweenRepoAndGlobalMise(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	readToolVersions := func(lockPath string) []string {
+		t.Helper()
+		lock := readTOMLMap(t, lockPath)
+		tools, _ := lock["tools"].(map[string]any)
+		entries, _ := tools["github:fmind/supagents"].([]any)
+		var versions []string
+		for _, raw := range entries {
+			e, _ := raw.(map[string]any)
+			if v, ok := e["version"].(string); ok {
+				versions = append(versions, v)
+			}
+		}
+		return versions
+	}
+	repoVersions := readToolVersions(filepath.Join(root, "mise.lock"))
+	globalVersions := readToolVersions(filepath.Join(root, "dot_config/mise/mise.lock"))
+	if len(repoVersions) != 1 || len(globalVersions) != 1 || repoVersions[0] != globalVersions[0] {
+		t.Fatalf("supagents pin mismatch: repo=%v global=%v", repoVersions, globalVersions)
+	}
+}

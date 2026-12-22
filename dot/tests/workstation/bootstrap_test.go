@@ -1,0 +1,476 @@
+package workstation_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+	"go.yaml.in/yaml/v4"
+
+	"github.com/fmind/dot/dot/internal/testkit"
+)
+
+const bootstrapTimeout = 60 * time.Second
+
+type bootstrapCall struct {
+	Tool        string   `json:"tool"`
+	Args        []string `json:"args"`
+	IgnoredMise *string  `json:"ignored_mise"`
+}
+
+func fakeBootstrapToolScript(py string) string {
+	return fmt.Sprintf(`#!%s
+import json
+import os
+from pathlib import Path
+import sys
+
+tool = Path(sys.argv[0]).name
+args = sys.argv[1:]
+with Path(os.environ["BOOTSTRAP_LOG"]).open("a", encoding="utf-8") as stream:
+    stream.write(json.dumps({"tool": tool, "args": args, "ignored_mise": os.environ.get("MISE_IGNORED_CONFIG_PATHS")}) + "\n")
+
+if tool == "git" and args[:2] == ["clone", "https://github.com/fmind/dot.git"]:
+    Path(args[2]).mkdir(parents=True)
+elif tool == "mise" and "which" in args and args[-1] == "chezmoi":
+    print(os.environ["FAKE_CHEZMOI_BIN"])
+elif tool == "curl" and "FAKE_MISE_STOCK" in os.environ:
+    import io, tarfile
+    dest = args[args.index("-o") + 1]
+    url = args[-1]
+    Path(f"{os.environ['BOOTSTRAP_LOG']}.requested").write_text(url, encoding="utf-8")
+    if os.environ.get("FAKE_MISE_TRUNCATED"):
+        Path(dest).write_bytes(b"partial-tar")
+        raise SystemExit(18)
+    buf = io.BytesIO()
+    stock_path = Path(os.environ["FAKE_MISE_STOCK"])
+    payload = b"tampered" if os.environ.get("FAKE_MISE_TAMPERED") else stock_path.read_bytes()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        info = tarfile.TarInfo("mise/bin/mise")
+        info.size = len(payload)
+        info.mode = 0o755
+        tf.addfile(info, io.BytesIO(payload))
+    Path(dest).write_bytes(buf.getvalue())
+elif tool == "curl":
+    raise SystemExit(99)
+`, py)
+}
+
+type bootstrapFixture struct {
+	home   string
+	binDir string
+	stock  string
+	log    string
+	source string
+	env    []string
+}
+
+func newBootstrapFixture(tb testing.TB, miseInstalled, chezmoiInstalled bool) *bootstrapFixture {
+	tb.Helper()
+	tmp := tb.TempDir()
+	home := filepath.Join(tmp, "home")
+	binDir := filepath.Join(tmp, "bin")
+	stock := filepath.Join(tmp, "stock")
+	log := filepath.Join(tmp, "calls.jsonl")
+	source := filepath.Join(home, ".local", "share", "chezmoi")
+	py := testkit.RequireNativeBinary(tb, "python3")
+	script := fakeBootstrapToolScript(py)
+	for _, name := range []string{"chezmoi", "curl", "git", "mise"} {
+		inBin := (miseInstalled || name != "mise") && (chezmoiInstalled || name != "chezmoi")
+		dir := stock
+		if inBin {
+			dir = binDir
+		}
+		testkit.WriteExecutable(tb, filepath.Join(dir, name), script, 0o755)
+	}
+	env := []string{
+		"BOOTSTRAP_LOG=" + log,
+		"HOME=" + home,
+		"LANG=C.UTF-8",
+		"PATH=" + binDir + string(os.PathListSeparator) + "/usr/bin" + string(os.PathListSeparator) + "/bin",
+		"SKIP_GIT_PULL=true",
+	}
+	if !miseInstalled {
+		env = append(env, "FAKE_MISE_STOCK="+filepath.Join(stock, "mise"))
+	}
+	if !chezmoiInstalled {
+		env = append(env, "FAKE_CHEZMOI_BIN="+filepath.Join(stock, "chezmoi"))
+	}
+	return &bootstrapFixture{
+		home:   home,
+		binDir: binDir,
+		stock:  stock,
+		log:    log,
+		source: source,
+		env:    env,
+	}
+}
+
+func (f *bootstrapFixture) run(tb testing.TB, script string) testkit.Result {
+	tb.Helper()
+	if script == "" {
+		script = filepath.Join(testkit.RepoRoot(tb), "install.sh")
+	}
+	bash := testkit.RequireNativeBinary(tb, "bash")
+	return testkit.Run(tb, testkit.RunOpts{Env: f.env, Timeout: bootstrapTimeout}, bash, script)
+}
+
+func (f *bootstrapFixture) calls(tb testing.TB) []bootstrapCall {
+	tb.Helper()
+	data, err := os.ReadFile(f.log)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		tb.Fatal(err)
+	}
+	var out []bootstrapCall
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		if line == "" {
+			continue
+		}
+		var c bootstrapCall
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			tb.Fatalf("decode call log line %q: %v", line, err)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func pinnedMiseVersion(tb testing.TB) string {
+	tb.Helper()
+	data, err := os.ReadFile(filepath.Join(testkit.RepoRoot(tb), "install.sh"))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?m)^MINIMUM_MISE_VERSION="([0-9.]+)"$`)
+	m := re.FindStringSubmatch(string(data))
+	if m == nil {
+		tb.Fatal("MINIMUM_MISE_VERSION not found in install.sh")
+	}
+	return m[1]
+}
+
+func TestFirstInstallAndRerunUseBoundedTaskSequence(t *testing.T) {
+	t.Parallel()
+	f := newBootstrapFixture(t, true, true)
+	first := f.run(t, "")
+	second := f.run(t, "")
+	if first.ExitCode != 0 {
+		t.Fatalf("first install failed (%d): %s%s", first.ExitCode, first.Stdout, first.Stderr)
+	}
+	if second.ExitCode != 0 {
+		t.Fatalf("second install failed (%d): %s%s", second.ExitCode, second.Stdout, second.Stderr)
+	}
+	want := []bootstrapCall{
+		{Tool: "git", Args: []string{"clone", "https://github.com/fmind/dot.git", f.source}},
+		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
+		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
+		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
+		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
+		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
+		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
+	}
+	got := f.calls(t)
+	if len(got) != len(want) {
+		t.Fatalf("got %d calls, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i].Tool != want[i].Tool || !slices.Equal(got[i].Args, want[i].Args) {
+			t.Fatalf("call %d = %s %v, want %s %v", i, got[i].Tool, got[i].Args, want[i].Tool, want[i].Args)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(f.home, ".config", "chezmoi", "key.txt")); err == nil {
+		t.Fatal("unexpected chezmoi key.txt created")
+	}
+
+	f.env = testkit.EnvWithout(f.env, "SKIP_GIT_PULL")
+	if err := os.Remove(f.log); err != nil {
+		t.Fatal(err)
+	}
+	third := f.run(t, "")
+	if third.ExitCode != 0 {
+		t.Fatalf("third install failed (%d): %s%s", third.ExitCode, third.Stdout, third.Stderr)
+	}
+	wantRerun := []bootstrapCall{
+		{Tool: "git", Args: []string{"-C", f.source, "pull", "--ff-only"}},
+		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
+		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
+		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
+	}
+	got = f.calls(t)
+	if len(got) != len(wantRerun) {
+		t.Fatalf("rerun got %d calls, want %d: %+v", len(got), len(wantRerun), got)
+	}
+	for i := range wantRerun {
+		if got[i].Tool != wantRerun[i].Tool || !slices.Equal(got[i].Args, wantRerun[i].Args) {
+			t.Fatalf("rerun call %d = %s %v, want %s %v", i, got[i].Tool, got[i].Args, wantRerun[i].Tool, wantRerun[i].Args)
+		}
+	}
+}
+
+func TestMissingChezmoiUsesLockedRepositoryInstall(t *testing.T) {
+	t.Parallel()
+	f := newBootstrapFixture(t, true, false)
+	res := f.run(t, "")
+	if res.ExitCode != 0 {
+		t.Fatalf("install failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+	ignored := filepath.Join(f.home, ".config", "mise")
+	want := []bootstrapCall{
+		{Tool: "git", Args: []string{"clone", "https://github.com/fmind/dot.git", f.source}},
+		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
+		{Tool: "mise", Args: []string{"-C", f.source, "--locked", "install", "-y", "chezmoi"}, IgnoredMise: &ignored},
+		{Tool: "mise", Args: []string{"-C", f.source, "which", "chezmoi"}, IgnoredMise: &ignored},
+		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
+		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
+	}
+	got := f.calls(t)
+	if len(got) != len(want) {
+		t.Fatalf("got %d calls, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		gotIgn := ""
+		if got[i].IgnoredMise != nil {
+			gotIgn = *got[i].IgnoredMise
+		}
+		wantIgn := ""
+		if want[i].IgnoredMise != nil {
+			wantIgn = *want[i].IgnoredMise
+		}
+		if got[i].Tool != want[i].Tool || !slices.Equal(got[i].Args, want[i].Args) || gotIgn != wantIgn {
+			t.Fatalf("call %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestMissingMiseIsInstalledAtTestedVersion(t *testing.T) {
+	t.Parallel()
+	f := newBootstrapFixture(t, false, true)
+	f.env = testkit.EnvWith(f.env, "FAKE_MISE_TAMPERED=1")
+	bad := f.run(t, "")
+	if bad.ExitCode == 0 || !strings.Contains(bad.Stderr, "checksum mismatch") {
+		t.Fatalf("expected checksum mismatch failure, got exit %d stderr=%q", bad.ExitCode, bad.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(f.home, ".local/bin/mise")); err == nil {
+		t.Fatal("tampered mise must not be installed")
+	}
+
+	f.env = testkit.EnvWithout(f.env, "FAKE_MISE_TAMPERED")
+	_ = os.Remove(f.log)
+
+	payload, err := os.ReadFile(filepath.Join(f.stock, "mise"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	if err := tw.WriteHeader(&tar.Header{Name: "mise/bin/mise", Size: int64(len(payload)), Mode: 0o755}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tarBytes := buf.Bytes()
+	sum := sha256.Sum256(tarBytes)
+	expectedSHA := hex.EncodeToString(sum[:])
+
+	plat := "linux-x64"
+	switch runtime.GOOS {
+	case "darwin":
+		plat = "macos-arm64"
+	default:
+		if runtime.GOARCH == "arm64" {
+			plat = "linux-arm64"
+		}
+	}
+
+	installerBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "install.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shaRe := regexp.MustCompile(`(mise_platform="` + regexp.QuoteMeta(plat) + `"\s+mise_sha256=")[0-9a-f]{64}"`)
+	patched := filepath.Join(t.TempDir(), "install.sh")
+	patchedContent := shaRe.ReplaceAllString(string(installerBytes), `${1}`+expectedSHA+`"`)
+	if err := os.WriteFile(patched, []byte(patchedContent), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	tarFile := filepath.Join(t.TempDir(), "mise.tar.gz")
+	if err := os.WriteFile(tarFile, tarBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	py := testkit.RequireNativeBinary(t, "python3")
+	curlScript := fmt.Sprintf("#!%s\nimport os, sys\nfrom pathlib import Path\nargs = sys.argv[1:]\nPath(os.environ['BOOTSTRAP_LOG'] + '.requested').write_text(args[-1])\nPath(args[args.index('-o') + 1]).write_bytes(Path(%q).read_bytes())\n", py, tarFile)
+	testkit.WriteExecutable(t, filepath.Join(f.binDir, "curl"), curlScript, 0o755)
+
+	res := f.run(t, patched)
+	if res.ExitCode != 0 {
+		t.Fatalf("install with valid tarball failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+	reqBytes, err := os.ReadFile(f.log + ".requested")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver := pinnedMiseVersion(t)
+	wantSubstr := fmt.Sprintf("v%s/mise-v%s-%s.tar.gz", ver, ver, plat)
+	if !strings.Contains(string(reqBytes), wantSubstr) {
+		t.Fatalf("requested URL %q missing %q", string(reqBytes), wantSubstr)
+	}
+	if info, err := os.Stat(filepath.Join(f.home, ".local/bin/mise")); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("expected installed mise binary: %v", err)
+	}
+}
+
+func TestInterruptedMiseDownloadIsNeverExecuted(t *testing.T) {
+	t.Parallel()
+	f := newBootstrapFixture(t, false, true)
+	f.env = testkit.EnvWith(f.env, "FAKE_MISE_TRUNCATED=1")
+	res := f.run(t, "")
+	if res.ExitCode != 18 {
+		t.Fatalf("expected exit 18, got %d: %s%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(f.home, ".local/bin/mise")); err == nil {
+		t.Fatal("mise must not exist after truncated download")
+	}
+	if _, err := os.Stat(f.source); err == nil {
+		t.Fatal("source must not exist after truncated download")
+	}
+	calls := f.calls(t)
+	if len(calls) != 1 || calls[0].Tool != "curl" {
+		t.Fatalf("expected single curl call, got %+v", calls)
+	}
+	idx := slices.Index(calls[0].Args, "-o")
+	if idx < 0 || idx+1 >= len(calls[0].Args) {
+		t.Fatalf("curl missing -o arg: %v", calls[0].Args)
+	}
+	if _, err := os.Stat(calls[0].Args[idx+1]); err == nil {
+		t.Fatalf("truncated archive was not cleaned up: %s", calls[0].Args[idx+1])
+	}
+}
+
+func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	pinned := pinnedMiseVersion(t)
+	copies := map[string]string{"install.sh": pinned}
+	setupMiseWorkflows := make(map[string]bool)
+	miseActionSHAs := make(map[string]string)
+	shaRe := regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+	for _, wf := range testkit.WorkflowPaths(t) {
+		rel, err := filepath.Rel(root, wf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel = filepath.ToSlash(rel)
+		data, err := os.ReadFile(wf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			t.Fatalf("parse %s: %v", rel, err)
+		}
+		jobs, _ := doc["jobs"].(map[string]any)
+		for name, rawJob := range jobs {
+			job, _ := rawJob.(map[string]any)
+			steps, _ := job["steps"].([]any)
+			for i, rawStep := range steps {
+				step, _ := rawStep.(map[string]any)
+				uses, _ := step["uses"].(string)
+				withCfg, _ := step["with"].(map[string]any)
+				if after, ok := strings.CutPrefix(uses, "jdx/mise-action@"); ok {
+					if !shaRe.MatchString(after) {
+						t.Fatalf("%s:%s:%d invalid SHA: %s", rel, name, i, uses)
+					}
+					miseActionSHAs[fmt.Sprintf("%s:%s:%d", rel, name, i)] = after
+					if _, hasVer := withCfg["version"]; hasVer {
+						t.Fatalf("%s:%s:%d unexpected exact version pin", rel, name, i)
+					}
+					if withCfg["minimum_release_age"] != "2d" {
+						t.Fatalf("%s:%s:%d minimum_release_age = %v, want 2d", rel, name, i, withCfg["minimum_release_age"])
+					}
+					copies[fmt.Sprintf("%s:%s:%d", rel, name, i)] = fmt.Sprint(withCfg["min_version"])
+				} else if strings.HasPrefix(uses, "fmind/.github/actions/setup-mise@") {
+					setupMiseWorkflows[rel] = true
+					if v, hasVer := withCfg["version"]; hasVer {
+						copies[fmt.Sprintf("%s:%s:%d", rel, name, i)] = fmt.Sprint(v)
+					}
+				}
+			}
+		}
+	}
+	uniqueSHAs := make(map[string]bool)
+	for _, sha := range miseActionSHAs {
+		uniqueSHAs[sha] = true
+	}
+	if len(uniqueSHAs) != 1 {
+		t.Fatalf("expected single jdx/mise-action SHA, got %v", miseActionSHAs)
+	}
+
+	core := readTOMLMap(t, filepath.Join(root, "skills/mise/templates/repo-core.toml"))
+	coreSettings, _ := core["settings"].(map[string]any)
+	coreTaskCfg, _ := core["task_config"].(map[string]any)
+	coreTools, _ := core["tools"].(map[string]any)
+	coreSettingsBytes, _ := toml.Marshal(coreSettings)
+	coreTaskBytes, _ := toml.Marshal(coreTaskCfg)
+
+	for _, tmpl := range []string{
+		"skills/mise/templates/repo-core.toml",
+		"skills/python/references/foundation/templates/mise.toml",
+		"skills/go/references/foundation/templates/mise.toml",
+		"skills/infra/references/opentofu/templates/mise.toml",
+		"skills/docs/references/site/templates/mise.toml",
+	} {
+		cfg := readTOMLMap(t, filepath.Join(root, tmpl))
+		copies[tmpl] = fmt.Sprint(cfg["min_version"])
+		sb, _ := toml.Marshal(cfg["settings"])
+		tb, _ := toml.Marshal(cfg["task_config"])
+		if !bytes.Equal(sb, coreSettingsBytes) {
+			t.Fatalf("%s settings differ from repo-core.toml", tmpl)
+		}
+		if !bytes.Equal(tb, coreTaskBytes) {
+			t.Fatalf("%s task_config differs from repo-core.toml", tmpl)
+		}
+		tools, _ := cfg["tools"].(map[string]any)
+		for k := range coreTools {
+			if _, ok := tools[k]; !ok {
+				t.Fatalf("%s missing core tool %q", tmpl, k)
+			}
+		}
+	}
+	copies["mise.toml"] = testkit.CanonicalMiseVersion(t)
+	for _, repoWF := range []string{".github/workflows/ci.yml", ".github/workflows/security.yml"} {
+		if !setupMiseWorkflows[repoWF] {
+			t.Fatalf("%s not using setup-mise: %v", repoWF, setupMiseWorkflows)
+		}
+	}
+	for src, ver := range copies {
+		if ver != pinned {
+			t.Fatalf("version mismatch: %s = %q, install.sh = %q (all: %v)", src, ver, pinned, copies)
+		}
+	}
+}
