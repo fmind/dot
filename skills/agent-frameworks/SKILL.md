@@ -7,14 +7,14 @@ description: "AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, Lan
 
 Default to GCP Agent Platform with ADC, explicit project, `global`, and the latest GA model with high thinking ([request-contracts](references/request-contracts.md)).
 
-Never auto-fallback to ambient keys, and remember that selecting a framework never authorizes provider calls, traces, or deploys.
+Never auto-fallback to ambient keys, and selecting a framework never authorizes provider calls, traces, or deploys.
 
 ## Workflow
 
 ### Choose a framework tier
 
-- **Direct SDK (`google-genai`)**: Use for single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC with `google-genai` 3.x and pure `httpx2`).
-- **Google ADK (`google-adk>=2.17.1`)**: Use as the primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` strictly opt-in for enterprise scaffolds).
+- **Direct SDK (`google-genai`)**: Use for single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC with `google-genai` and pure `httpx2`).
+- **Google ADK (`google-adk`)**: Use as the primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` is opt-in for enterprise scaffolds).
 - **LangGraph (`langgraph`, opt-in `langchain`)**: Use as the secondary tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs.
 - **PydanticAI (`pydantic-ai-slim[<provider>]`)**: Use as a lean typed non-Google option without checkpoints, and skip fat `pydantic-ai`.
 
@@ -23,7 +23,7 @@ Never auto-fallback to ambient keys, and remember that selecting a framework nev
 - Scope credentials via secret manager or `with-secret`, follow [request-contracts](references/request-contracts.md), and load `system-prompts`, `evaluation`, or `rag-and-vectors` as needed.
 
 ```bash
-UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>
+uv add <pkg>
 ```
 
 ## Task guides
@@ -49,4 +49,8 @@ UV_MALWARE_CHECK=1 uv add --preview-features malware-check <pkg>
 
 ## Documentation
 
-- Companion skills: [python](../python/SKILL.md), [gcloud](../gcloud/SKILL.md), [finops](../finops/SKILL.md), [code-security](../code-security/SKILL.md), [dot-cli](../dot-cli/SKILL.md).
+- [python](../python/SKILL.md)
+- [gcloud](../gcloud/SKILL.md)
+- [finops](../finops/SKILL.md)
+- [code-security](../code-security/SKILL.md)
+- [dot-cli](../dot-cli/SKILL.md)

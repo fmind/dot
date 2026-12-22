@@ -35,4 +35,5 @@ Apply the full contract below to published multi-command CLIs, keep small standa
 
 - [Command Line Interface Guidelines](https://clig.dev)
 - [NO_COLOR standard](https://no-color.org/)
-- Companion guides: [python/argparse](../../python/references/argparse/GUIDE.md), [go/cli](../../go/references/cli/GUIDE.md).
+- [python/argparse](../../python/references/argparse/GUIDE.md)
+- [go/cli](../../go/references/cli/GUIDE.md)

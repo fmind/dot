@@ -1,10 +1,10 @@
 # Slide Deck Examples (`/draft` and `/write`)
 
-Calibrated targets for 16:9 Typst and Google Slides decks: short 2 to 5 word bold blue titles + 1-line emphasis lead, varied soft-pastel layouts, zero prose paragraphs, zero emojis, zero invented metrics, clean top-right `DRAFT` pill while drafting, clickable italic _Source:_ lines above minimal footers, and public traceability in speaker notes.
+Calibrated targets for 16:9 Google Slides decks: short 2 to 5 word bold blue titles + 1-line emphasis lead, varied soft-pastel layouts, zero prose paragraphs, zero emojis, zero invented metrics, clean top-right `DRAFT` pill while drafting, clickable italic _Source:_ lines above minimal footers, and public traceability in speaker notes.
 
-## 1. Story Deck Arc (Concept Before Mechanics)
+## 1. Story deck arc (concept before mechanics)
 
-Do **not** open a pitch or adoption deck with an Executive Summary that introduces concepts before the reader understands them. Earn architecture slides through flexible story stages (compress to 5 slides for quick updates, expand for deeper pitches):
+Avoid opening a pitch or adoption deck with an Executive Summary before concepts land, instead earning architecture slides through flexible story stages (5 slides for quick updates, more for deep pitches):
 
 | Stage | Role                                                               | Layout variety                                                                           |
 | :---- | :----------------------------------------------------------------- | :--------------------------------------------------------------------------------------- |
@@ -15,17 +15,20 @@ Do **not** open a pitch or adoption deck with an Executive Summary that introduc
 | 5     | **Safeguards & Limits** (boundaries and honest trade-offs)         | Clean 2-column table or comparison table (highlighted winner) + honest limits callout    |
 | 6     | **Bounded Pilot & Ask** (measure real impact before scaling)       | Short step tiles + clear `Decision needed:` + `Risk & safeguard:`                        |
 
-## 2. Replacing Invented Metrics With Honest Proof
+### Spoken backdrop
 
-Never fabricate hours saved, team costs, or adoption targets even with `[DRAFT]` tags. When hard numbers do not exist yet, prove value honestly:
+- Treat slides as a spoken backdrop with short scannable bullets (nuance belongs in speaker notes), running one final subtraction pass to cut low-value metrics, jargon, and visual clutter even after reviews pass.
+
+## 2. Replacing invented metrics with honest proof
+
+Never fabricate hours saved, team costs, or adoption targets even with `[DRAFT]` tags, proving value honestly instead:
 
 - **Contrast cards (`Today` vs `With Shared Memory`)**: 3 crisp bold-led bullets per card (`**Scattered context** across tickets, chat, and personal notes.`).
 - **Qualitative option table**: compare real, verifiable dimensions (`Licensing`, `Data boundary`, `Lock-in & AI fit`) and highlight the recommended row in soft green.
-- **Honest boundaries callout**: state real maturity constraints upfront (`Small upstream team: 2 contributors; latest release gets security fixes.`).
+- **Honest boundaries callout**: state real maturity constraints upfront (`Small upstream team: 2 contributors, latest release gets security fixes.`).
 - **Bounded 30-day pilot**: propose measuring actual baselines on one squad before scaling instead of guessing ROI upfront.
-- **Spoken backdrop and final subtraction pass**: treat slides as a spoken backdrop (short scannable bullets, nuance in speaker notes) and run one final subtraction pass to cut low-value metrics, jargon, and visual clutter even after reviews pass.
 
-## 3. Diagram + Subsection Lead + Speaker Note Pattern
+## 3. Diagram + subsection lead + speaker note pattern
 
 Whenever bullets sit under a diagram, introduce them with a bold subsection label (`Why it matters:`, `In practice:`, `Steps:`) and bold the first 2 to 3 scan words on every bullet:
 
@@ -46,7 +49,7 @@ Whenever bullets sit under a diagram, introduce them with a bold subsection labe
 >
 > **Speaker note:** `"Operational flow verified from authoring/ and retrieval/: ingest signals, link Markdown notes, query backlinks offline, review stale actions."`
 
-## 4. Slide Anti-Patterns
+## 4. Slide anti-patterns
 
 | Reject                                               | Use instead                                                       | Why                                      |
 | :--------------------------------------------------- | :---------------------------------------------------------------- | :--------------------------------------- |

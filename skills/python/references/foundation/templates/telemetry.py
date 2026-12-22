@@ -5,14 +5,26 @@ import os
 import sys
 import traceback
 from collections.abc import MutableMapping
+from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from types import TracebackType
-from typing import Any
+from uuid import UUID
 
 import structlog
 from opentelemetry import trace
 
+__all__ = ["configure_logging", "current_trace_id"]
+
 _MAX_ERROR_FRAMES = 12
+
+
+def _safe_json_default(value: object) -> str:
+    if isinstance(value, (Path, UUID, datetime, Decimal)):
+        return str(value)
+    if isinstance(value, BaseException):
+        return type(value).__name__
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 def _format_safe_frames(tb: TracebackType | None) -> list[str]:
@@ -20,10 +32,12 @@ def _format_safe_frames(tb: TracebackType | None) -> list[str]:
     if tb is None:
         return []
     frames = traceback.extract_tb(tb)[-_MAX_ERROR_FRAMES:]
-    return [
-        f"{Path(frame.filename).parent.name}/{Path(frame.filename).name}:{frame.lineno}:{frame.name}"
-        for frame in frames
-    ]
+    result: list[str] = []
+    for frame in frames:
+        path = Path(frame.filename)
+        label = f"{path.parent.name}/{path.name}" if path.parent.name else path.name
+        result.append(f"{label}:{frame.lineno}:{frame.name}")
+    return result
 
 
 def _extract_exception_meta(exc_info: object) -> tuple[str | None, list[str]]:
@@ -39,7 +53,7 @@ def _extract_exception_meta(exc_info: object) -> tuple[str | None, list[str]]:
     return None, []
 
 
-def _format_cloud_event(_: Any, __: str, event_dict: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
+def _format_cloud_event(_: object, __: str, event_dict: MutableMapping[str, object]) -> MutableMapping[str, object]:
     if (level := event_dict.pop("level", None)) is not None:
         event_dict["severity"] = str(level).upper()
     if (event := event_dict.pop("event", None)) is not None:
@@ -87,7 +101,10 @@ def configure_logging(*, level: int = logging.INFO) -> None:
     )
     formatter = structlog.stdlib.ProcessorFormatter(
         foreign_pre_chain=shared_processors,
-        processors=[structlog.stdlib.ProcessorFormatter.remove_processors_meta, structlog.processors.JSONRenderer()],
+        processors=[
+            structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+            structlog.processors.JSONRenderer(default=_safe_json_default),
+        ],
     )
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(formatter)

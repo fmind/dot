@@ -13,30 +13,31 @@ Own commercial framing, WBS sizing, and pricing reconciliation here, delegating 
 
 ### 1. Pick the lightest tier that fits
 
-- **Default (1-page executive brief or early pitch, `~120` to `250` words)**: Open with the decision needed and date, one short paragraph stating the outcome and headline savings or impact, a clean 2 to 3 option table highlighting the recommended option, and one plain closing sentence on the main risk and safeguard (no status emojis, middot strips, or top KPI tiles).
-- **Opt-in (formal SOW, RFP, or fixed-price quote)**: Run Steps 2 to 4 when requested or committing contractual scope or pricing, and always run Step 5 whenever pricing tables or effort estimates exist.
-- Never invent client metrics, logos, case studies, or baselines, and mark missing inputs as explicit placeholders.
+- **Default brief structure (~120 to 250 words, 1 page)**: Open with the decision needed and date, one short paragraph on outcome and headline savings, a 2 to 3 option table highlighting the recommendation, and one closing sentence on main risk and safeguard.
+- **Default brief restraint**: Omit status emojis, middot strips, and top KPI tiles on early pitches and executive briefs.
+- **Opt-in (formal SOW, RFP, or fixed-price quote)**: Run Steps 2 to 4 when committing contractual scope or pricing, and always run Step 5 whenever pricing tables or effort estimates exist.
+- **Zero fabricated proof**: Never invent client metrics, logos, case studies, or baselines, marking missing inputs as explicit placeholders.
 
 ### 2. Frame options and deal-breakers (formal tier)
 
 - Separate one-time build or migration spend from run-rate TCO, and mark one option `(Recommended)`.
-- Address the top `2` to `3` objections upfront (data residency, IAM and compliance, vendor lock-in, Day-2 ownership).
+- Address the top 2 to 3 objections upfront (data residency, IAM and compliance, vendor lock-in, Day-2 ownership).
 
 ### 3. Build WBS and right-skewed `P10`/`P50`/`P90` model (formal tier)
 
-- Keep leaf packages `<= 10` ideal person-days and budget `>= 20%` of SOW delivery for non-coding overhead (access, discovery, CI/IaC, security, privacy, tests, handover, UAT, rollback).
+- Keep leaf packages <= 10 ideal person-days and budget >= 20% of SOW delivery for non-coding overhead (access, discovery, CI/IaC, security, privacy, tests, handover, UAT, rollback).
 - Size eval curation, retrieval or guardrail loops, and data cleaning explicitly on AI or legacy migrations.
-- Use right-skewed ranges (`0 < P10 < P50 < P90`, `(P90 - P50) >= (P50 - P10)`) matched to tier (`>= P80` for fixed-price, or `P50`-`P70` plus contingency for T&M).
-- Cap utilization at `<= 75%`-`80%`, compute FTEs net of PTO and holidays (`working_days_per_year`), and put external waits (access, InfoSec, legal, procurement) on the critical path.
+- Use right-skewed ranges (`0 < P10 < P50 < P90`, `(P90 - P50) >= (P50 - P10)`) matched to tier (>= P80 for fixed-price, or P50 to P70 plus contingency for T&M).
+- Cap utilization at <= 75% to 80%, compute FTEs net of PTO and holidays (`working_days_per_year`), and put external waits (access, InfoSec, legal, procurement) on the critical path.
 
 ### 4. Lock scope boundaries and CTA (formal tier)
 
-- State `In Scope`, `Out of Scope`, measurable acceptance criteria, dated client prerequisites (`T+N` access and SMEs), and change-control triggers.
-- State explicit currency and tax labels (`HT` / excl. tax vs incl. tax), burn-aligned payment milestones, and one dated next step matched to buyer authority.
+- State In Scope, Out of Scope, measurable acceptance criteria, dated client prerequisites (`T+N` access and SMEs), and change-control triggers.
+- State explicit currency and tax labels (HT / excl. tax vs incl. tax), burn-aligned payment milestones, and one dated next step matched to buyer authority.
 
 ### 5. Verify math deterministically
 
-- Run [`check_estimate.py`](scripts/check_estimate.py) whenever tables or estimates exist (`--help` prints the exact JSON schema and units: `0..1` for `tax_rate` and `utilization`, `0..100` for `discount_pct` and `contingency_pct`).
+- Run [check_estimate.py](scripts/check_estimate.py) whenever tables or estimates exist (`--help` prints the exact JSON schema and units: `0..1` for `tax_rate` and `utilization`, `0..100` for `discount_pct` and `contingency_pct`).
 - Rerun after any scope, rate, or discount edit before exporting.
 
 ```bash
@@ -47,7 +48,7 @@ python3 -I ~/.agents/skills/proposal/scripts/check_estimate.py estimate.json --j
 
 - Run Vale and apply the [humanize pre-send gate](../humanize/SKILL.md#pre-send-gate) plus risk-gated review per [subagent](../subagent/SKILL.md), passing this skill when checking WBS, ROI, TCO math, or compliance clauses.
 
-## Gotchas & Boundaries
+## Gotchas & boundaries
 
 ### Approval and isolation
 
@@ -62,4 +63,10 @@ python3 -I ~/.agents/skills/proposal/scripts/check_estimate.py estimate.json --j
 ## Documentation
 
 - [NASA Systems Engineering Handbook](https://www.nasa.gov/reference/systems-engineering-handbook/)
-- Companion skills: [draft](../draft/SKILL.md), [write](../write/SKILL.md), [humanize](../humanize/SKILL.md), [finops](../finops/SKILL.md), [extract](../extract/SKILL.md), [adr-rfc](../docs/references/adr-rfc.md), [subagent](../subagent/SKILL.md).
+- [draft](../draft/SKILL.md)
+- [write](../write/SKILL.md)
+- [humanize](../humanize/SKILL.md)
+- [finops](../finops/SKILL.md)
+- [extract](../extract/SKILL.md)
+- [adr-rfc](../docs/references/adr-rfc.md)
+- [subagent](../subagent/SKILL.md)

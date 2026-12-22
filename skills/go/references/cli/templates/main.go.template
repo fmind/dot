@@ -94,6 +94,9 @@ func newCommand(stdout, stderr io.Writer, unknownCmd *string) *cli.Command {
 					},
 				},
 				Action: func(_ context.Context, c *cli.Command) error {
+					if c.Args().Len() > 0 {
+						return cli.Exit(fmt.Errorf("unexpected argument: %s", c.Args().First()), 2)
+					}
 					msg, err := <package>.Greet(c.String("name"))
 					if err != nil {
 						return err
@@ -129,27 +132,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err == nil && unknownCmd != "" {
 		err = cli.Exit(fmt.Errorf("unknown command: %s", unknownCmd), 2)
 	}
-	if err != nil {
-		if errors.Is(err, syscall.EPIPE) {
-			return 0
-		}
-		if errors.Is(err, context.Canceled) {
-			cause := context.Cause(ctx)
-			if errors.Is(cause, errSIGTERM) {
-				return 143
-			}
-			if errors.Is(cause, errSIGINT) {
-				return 130
-			}
-		}
-		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
-			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
-			return exitErr.ExitCode()
-		}
-		logger.ErrorContext(ctx, "command failed", "error", err)
-		return 1
+	if err == nil || errors.Is(err, syscall.EPIPE) {
+		return 0
 	}
-	return 0
+	if errors.Is(err, context.Canceled) {
+		cause := context.Cause(ctx)
+		if errors.Is(cause, errSIGTERM) {
+			return 143
+		}
+		if errors.Is(cause, errSIGINT) {
+			return 130
+		}
+	}
+	if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
+		_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+		return exitErr.ExitCode()
+	}
+	logger.ErrorContext(ctx, "command failed", "error", err)
+	return 1
 }
 
 func main() {

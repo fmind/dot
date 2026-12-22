@@ -14,7 +14,6 @@ concurrency:
   cancel-in-progress: false
 env:
   MISE_LOCKED: "1"
-  UV_LOCKED: "1"
 jobs:
   ci:
     name: CI
@@ -44,10 +43,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Install tools using mise
+        # Swap for fmind/.github/actions/setup-mise on fmind/* repos.
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.12
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
           install_args: --locked
           cache: false
       - name: Set lower-case registry path
@@ -93,24 +93,16 @@ jobs:
         run: |
           while IFS=$'\t' read -r platform digest; do
             trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --platform "$platform" "$IMAGE_REPOSITORY@$digest"
-          done < "$RUNNER_TEMP/platforms.tsv"
-      - name: Generate platform SBOMs
-        run: |
-          while IFS=$'\t' read -r platform digest; do
             trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform "$platform" --format cyclonedx --output "$RUNNER_TEMP/sbom-${platform//\//-}.cdx.json" "$IMAGE_REPOSITORY@$digest"
           done < "$RUNNER_TEMP/platforms.tsv"
-      - name: Sign image
-        run: cosign sign --yes "$IMAGE"
-      - name: Verify image signature
-        run: cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
-      - name: Attest platform SBOMs
+      - name: Sign and verify image signature
+        run: |
+          cosign sign --yes "$IMAGE"
+          cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+      - name: Attest and verify platform SBOMs
         run: |
           while IFS=$'\t' read -r platform digest; do
             cosign attest --yes --type cyclonedx --predicate "$RUNNER_TEMP/sbom-${platform//\//-}.cdx.json" "$IMAGE_REPOSITORY@$digest"
-          done < "$RUNNER_TEMP/platforms.tsv"
-      - name: Verify platform attestations
-        run: |
-          while IFS=$'\t' read -r _platform digest; do
             cosign verify-attestation --type cyclonedx --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE_REPOSITORY@$digest"
           done < "$RUNNER_TEMP/platforms.tsv"
       - name: Attest build provenance

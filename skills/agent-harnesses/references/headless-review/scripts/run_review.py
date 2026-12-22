@@ -4,12 +4,16 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +47,19 @@ DEFAULT_SCHEMA = Path(__file__).resolve().parents[1] / "references" / "review.sc
 VALID_VERDICTS = frozenset({"PASS", "REVISE", "BLOCK"})
 
 
-def _git_output(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+def _parse_timeout_seconds(spec: str) -> int:
+    match = re.fullmatch(r"\s*(\d+)\s*([smh]?)\s*", spec.lower())
+    if not match:
+        raise ValueError(f"invalid --timeout value: {spec!r}")
+    value, unit = int(match.group(1)), match.group(2)
+    mult = {"": 1, "s": 1, "m": 60, "h": 3600}[unit]
+    seconds = value * mult
+    if seconds < 1:
+        raise ValueError(f"--timeout must be >= 1s, got: {spec!r}")
+    return seconds
+
+
+def _git_output(cwd: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:
     git = shutil.which("git")
     if git is None:
         return subprocess.CompletedProcess(args, 127, "", "git not found")
@@ -52,32 +68,43 @@ def _git_output(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=30,
         check=False,
     )
 
 
 def find_repo_root(start: Path) -> Path:
+    """Resolve the enclosing Git repository root, failing closed if git fails."""
     res = _git_output(start, ["rev-parse", "--show-toplevel"])
-    if res.returncode == 0 and res.stdout.strip():
-        return Path(res.stdout.strip()).resolve()
-    return start.resolve()
+    if res.returncode != 0 or not res.stdout.strip():
+        detail = (res.stderr or res.stdout).strip() or f"exit {res.returncode}"
+        raise RuntimeError(f"git rev-parse --show-toplevel failed: {detail}")
+    return Path(res.stdout.rstrip("\r\n")).resolve()
+
+
+def _check_suspect_dir(directory: Path) -> None:
+    for rel in SUSPECT_RELATIVE_PATHS:
+        suspect = directory / rel
+        if suspect.exists() or suspect.is_symlink():
+            raise RuntimeError(f"refusing untrusted repo agent path: {suspect}")
+    agents_dir = directory / ".agents"
+    if agents_dir.is_dir():
+        for entry in agents_dir.glob("plugins*"):
+            if entry.exists() or entry.is_symlink():
+                raise RuntimeError(f"refusing untrusted repo agent path: {entry}")
 
 
 def preflight_check(start: Path, repo_root: Path) -> None:
     """Refuse local agent, hook, plugin, or MCP configs between start and repo_root."""
     walk = start.resolve()
     root = repo_root.resolve()
+    _check_suspect_dir(root)
+    if not walk.is_relative_to(root):
+        return
     while True:
-        for rel in SUSPECT_RELATIVE_PATHS:
-            suspect = walk / rel
-            if suspect.exists() or suspect.is_symlink():
-                raise RuntimeError(f"refusing untrusted repo agent path: {suspect}")
-        agents_dir = walk / ".agents"
-        if agents_dir.is_dir():
-            for entry in agents_dir.glob("plugins*"):
-                if entry.exists() or entry.is_symlink():
-                    raise RuntimeError(f"refusing untrusted repo agent path: {entry}")
+        _check_suspect_dir(walk)
         if walk == root or walk == walk.parent:
             break
         walk = walk.parent
@@ -88,8 +115,14 @@ def capture_evidence(repo_root: Path, render_dir: Path) -> None:
     diff = _git_output(repo_root, ["diff", "HEAD"])
     if diff.returncode != 0:
         diff = _git_output(repo_root, ["diff", "--cached"])
-    (render_dir / "working.diff").write_text(diff.stdout, encoding="utf-8")
+    if diff.returncode != 0:
+        detail = (diff.stderr or diff.stdout).strip() or f"exit {diff.returncode}"
+        raise RuntimeError(f"git diff failed: {detail}")
     status = _git_output(repo_root, ["status", "--short"])
+    if status.returncode != 0:
+        detail = (status.stderr or status.stdout).strip() or f"exit {status.returncode}"
+        raise RuntimeError(f"git status failed: {detail}")
+    (render_dir / "working.diff").write_text(diff.stdout, encoding="utf-8")
     (render_dir / "files.txt").write_text(status.stdout, encoding="utf-8")
 
 
@@ -98,7 +131,10 @@ def build_factcheck_settings(settings_path: Path | None = None) -> str:
     path = settings_path or (Path.home() / ".gemini" / "antigravity-cli" / "settings.json")
     base_deny: list[str] = []
     if path.is_file():
-        loaded = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"invalid JSON in {path}: {exc}") from exc
         raw = ((loaded.get("permissions") or {}).get("deny")) if isinstance(loaded, dict) else []
         if isinstance(raw, list):
             base_deny = [item for item in raw if isinstance(item, str)]
@@ -108,7 +144,10 @@ def build_factcheck_settings(settings_path: Path | None = None) -> str:
 
 def validate_review_payload(raw_text: str) -> dict[str, Any]:
     """Fail closed unless agy exited cleanly with SUCCESS and a valid structured verdict."""
-    payload = json.loads(raw_text)
+    try:
+        payload = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"invalid JSON in agy output: {exc}") from exc
     if not isinstance(payload, dict):
         raise TypeError("agy output is not a JSON object")
     if payload.get("status") != "SUCCESS":
@@ -121,22 +160,61 @@ def validate_review_payload(raw_text: str) -> dict[str, Any]:
     return structured
 
 
+def _run_agy(cmd: list[str], *, cwd: Path, timeout_seconds: int) -> subprocess.CompletedProcess[str]:
+    with subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        start_new_session=True,
+    ) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired as exc:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            raise RuntimeError(f"agy review timed out after {timeout_seconds} s") from exc
+        finally:
+            if proc.poll() is None:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+
+
 def run_review(args: argparse.Namespace) -> dict[str, Any]:
+    """Prepare isolated review workspace, invoke headless agy, and validate structured output."""
     agy = shutil.which("agy")
     if agy is None:
         raise RuntimeError("agy executable not found on PATH")
     schema = args.schema.resolve()
     if not schema.is_file():
         raise FileNotFoundError(f"schema file not found: {schema}")
+    outer_timeout = _parse_timeout_seconds(args.timeout) + 60
     cwd = Path.cwd().resolve()
-    repo_root = find_repo_root(cwd)
+    repo_root: Path | None = None
     if args.mode == "code":
+        repo_root = find_repo_root(cwd)
         preflight_check(cwd, repo_root)
         dot = shutil.which("dot")
         if dot and not args.skip_context_check:
-            ctx = subprocess.run([dot, "context", "--check", "--project", str(repo_root)], check=False)
+            ctx = subprocess.run(
+                [dot, "context", "--check", "--project", str(repo_root)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
             if ctx.returncode != 0:
-                raise RuntimeError(f"dot context --check failed (exit {ctx.returncode})")
+                detail = (ctx.stderr or ctx.stdout).strip()[:300]
+                raise RuntimeError(f"dot context --check failed (exit {ctx.returncode}): {detail}")
         base_tmp = Path(tempfile.gettempdir())
     else:
         if args.extract is None or not args.extract.is_file():
@@ -145,78 +223,60 @@ def run_review(args: argparse.Namespace) -> dict[str, Any]:
 
     with tempfile.TemporaryDirectory(prefix=f"agy-{args.mode}-", dir=str(base_tmp)) as raw_dir:
         work_dir = Path(raw_dir).resolve()
-        os.chmod(work_dir, 0o700)
         if args.mode == "code":
+            assert repo_root is not None  # noqa: S101 - narrowed by code branch above
             capture_evidence(repo_root, work_dir)
             settings_json = json.dumps({"allowNonWorkspaceAccess": False})
             prompt = args.prompt or (
                 f"Read {work_dir / 'working.diff'}, {work_dir / 'files.txt'}, and referenced files "
-                f"under {cwd} using absolute paths against your Audit Rubric."
+                f"under {repo_root} using absolute paths against your Audit Rubric."
             )
-            cmd = [
-                agy,
-                "--no-server",
-                "--agent",
-                args.agent,
-                "--model",
-                args.model,
-                "--print-timeout",
-                args.timeout,
-                "--output-format",
-                "json",
-                "--sandbox",
-                "--disable-slash-commands",
-                "--settings",
-                settings_json,
-                "--add-dir",
-                str(work_dir),
-                "--json-schema",
-                str(schema),
-                "-p",
-                prompt,
-            ]
-            run_cwd = cwd
+            extra_args = ["--add-dir", str(work_dir)]
+            run_cwd = repo_root
         else:
             target = work_dir / "extract.md"
             shutil.copy2(args.extract, target)
             settings_json = build_factcheck_settings()
             prompt = args.prompt or f"Fact-check {target} strictly against your Audit Rubric."
-            cmd = [
-                agy,
-                "--no-server",
-                "--agent",
-                args.agent,
-                "--model",
-                args.model,
-                "--print-timeout",
-                args.timeout,
-                "--output-format",
-                "json",
-                "--sandbox",
-                "--disable-slash-commands",
-                "--settings",
-                settings_json,
-                "--json-schema",
-                str(schema),
-                "-p",
-                prompt,
-            ]
+            extra_args = []
             run_cwd = work_dir
 
-        proc = subprocess.run(cmd, cwd=run_cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+        cmd = [
+            agy,
+            "--no-server",
+            "--agent",
+            args.agent,
+            "--model",
+            args.model,
+            "--print-timeout",
+            args.timeout,
+            "--output-format",
+            "json",
+            "--sandbox",
+            "--disable-slash-commands",
+            "--settings",
+            settings_json,
+            *extra_args,
+            "--json-schema",
+            str(schema),
+            "-p",
+            prompt,
+        ]
+        proc = _run_agy(cmd, cwd=run_cwd, timeout_seconds=outer_timeout)
         if proc.returncode != 0:
             detail = (proc.stderr or proc.stdout).strip()[:400]
             raise RuntimeError(f"agy exited with status {proc.returncode}: {detail}")
         return validate_review_payload(proc.stdout)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments and run a structured headless agy review."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
     parser.add_argument("--mode", choices=("code", "factcheck"), default="code")
     parser.add_argument("--agent", default=None, help="Reviewer agent name (defaults by mode)")
-    parser.add_argument("--model", default="gemini-helium-medium", help="Model alias for agy --model")
+    parser.add_argument("--model", required=True, help="Model alias for agy --model")
     parser.add_argument("--timeout", default="20m", help="Value for agy --print-timeout")
     parser.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA, help="Path to JSON schema file")
     parser.add_argument("--extract", type=Path, default=None, help="Sanitized extract file for --mode factcheck")

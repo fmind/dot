@@ -25,29 +25,34 @@ linters:
   default: standard
   enable:
     - asasalint
+    - asciicheck
     - bidichk
     - bodyclose
     - canonicalheader
     - containedctx
     - contextcheck
-    - copyloopvar
+    - dogsled
     - dupword
     - durationcheck
+    - embeddedstructfieldcheck
     - errchkjson
     - errname
     - errorlint
     - exhaustive
     - exptostd
     - fatcontext
+    - funcorder
     - gocheckcompilerdirectives
     - gochecknoinits
     - gocognit
     - gocritic
     - godoclint
+    - godox
     - gomoddirectives
     - goprintffuncname
     - gosec
-    - intrange
+    - iface
+    - interfacebloat
     - iotamixing
     - loggercheck
     - makezero
@@ -55,11 +60,14 @@ linters:
     - misspell
     - modernize
     - musttag
+    - nakedret
+    - nestif
     - nilerr
     - nilnesserr
     - noctx
     - nolintlint
     - nosprintfhostport
+    - paralleltest
     - perfsprint
     - prealloc
     - predeclared
@@ -86,8 +94,10 @@ linters:
     rules:
       - path: _test\.go
         linters:
+          - dupword
           - gocognit
           - gosec
+          - nestif
       - path: (^|/)internal/
         text: "^(exported|package-comments):"
         linters:
@@ -103,10 +113,21 @@ linters:
       ignore-types:
         - ^reflect\.Kind$
     gocognit:
-      min-complexity: 30
+      min-complexity: 25
     gocritic:
+      enabled-tags:
+        - diagnostic
+        - performance
       disabled-checks:
+        - filepathJoin
         - ifElseChain
+        - hugeParam
+        - rangeValCopy
+    gosec:
+      config:
+        global:
+          # Ignore native #nosec so all suppressions use //nolint:gosec audited by nolintlint.
+          nosec: true
     govet:
       enable-all: true
       disable:
@@ -115,42 +136,41 @@ linters:
     misspell:
       locale: US
       mode: restricted
+    nakedret:
+      max-func-lines: 0
+    nestif:
+      min-complexity: 5
     nolintlint:
       allow-unused: false
       require-explanation: true
       require-specific: true
     revive:
       enable-default-rules: true
+      rules:
+        - name: atomic
+        - name: bool-literal-in-expr
+        - name: confusing-results
+        - name: datarace
+        - name: deep-exit
+        - name: defer
+        - name: early-return
+        - name: get-return
+        - name: identical-branches
+        - name: optimize-operands-order
+        - name: redundant-import-alias
+        - name: string-of-int
+        - name: time-equal
+        - name: unnecessary-stmt
+        - name: use-errors-new
+        - name: useless-break
+        - name: waitgroup-by-value
     sloglint:
       context: scope
-    # Optional zero-dependency library guard: add `depguard` to `linters.enable`.
-    # depguard:
-    #   rules:
-    #     runtime:
-    #       files:
-    #         - "!$test"
-    #       allow:
-    #         - $gostd
-    #         - <import_path>
-    # Optional library guard: add `forbidigo` to `linters.enable` and exclude `cmd/` and `_test\.go`.
-    # forbidigo:
-    #   analyze-types: true
-    #   forbid:
-    #     - pattern: ^fmt\.Print(f|ln)?$
-    #       pkg: ^fmt$
-    #       msg: "Non-entrypoint code must not write to stdout; accept io.Writer."
-    #     - pattern: ^os\.(Stdout|Stderr)$
-    #       pkg: ^os$
-    #       msg: "Non-entrypoint code must not write directly to os.Stdout or os.Stderr; accept io.Writer."
-    #     - pattern: ^os\.Exit$
-    #       pkg: ^os$
-    #       msg: "Non-entrypoint code must not call os.Exit; return an error."
-    #     - pattern: ^log\.(Print|Fatal|Panic)(f|ln)?$
-    #       pkg: ^log$
-    #       msg: "Non-entrypoint code must not use the global log package; accept *slog.Logger or io.Writer."
-    #     - pattern: ^slog\.Default$
-    #       pkg: ^log/slog$
-    #       msg: "Non-entrypoint code must not rely on slog.Default; accept *slog.Logger."
+    staticcheck:
+      checks:
+        - all
+        - -ST1000
+        - -ST1003
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

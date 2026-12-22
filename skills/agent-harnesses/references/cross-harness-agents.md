@@ -5,22 +5,55 @@ description: "Decide when a custom agent role pays off, write per-host definitio
 
 # Cross-harness agents
 
-Hosts share no native custom-agent format. Keep content producers dynamic by spawning built-in subagents on demand with matching [skills](../../skillify/SKILL.md) so the coordinator keeps full flexibility. Reserve static named roles compiled via [`supagents`](https://github.com/fmind/agent-supagents) (`.agents/supagents/<role>.md`, or native host files when single-harness) for clean-context, read-only adversarial reviewers ([subagent](../../subagent/SKILL.md), [Anthropic](https://www.anthropic.com/research/multi-agent-research-system), [Cognition](https://cognition.com/blog/multi-agents-working)).
+Hosts share no native custom-agent format.
+
+Keep content producers dynamic with built-in subagents and matching [skills](../../skillify/SKILL.md).
+
+Reserve static roles compiled via `supagents` (`.agents/supagents/<role>.md`) for clean-context, read-only adversarial reviewers per [subagent](../../subagent/SKILL.md).
 
 ## Native definitions
 
-| Host        | Personal profile                    | Project profile                  | Invoke or inspect                                          |
-| ----------- | ----------------------------------- | -------------------------------- | ---------------------------------------------------------- |
-| Antigravity | `~/.gemini/config/agents/<role>.md` | `.agents/agents/<role>.md`       | `agy agent` (global only), `agy --agent <role>`, `/agents` |
-| Copilot     | `~/.copilot/agents/<role>.agent.md` | `.github/agents/<role>.agent.md` | `/agent`, `copilot --agent <role>`                         |
-| Pi          | `~/.pi/agent/agents/<role>.md`      | `.pi/agents/<role>.md`           | `subagent` tool (`fmind/pi-extensions`)                    |
+| Host        | Personal                            | Project                          | Invoke or inspect                            |
+| ----------- | ----------------------------------- | -------------------------------- | -------------------------------------------- |
+| Antigravity | `~/.gemini/config/agents/<role>.md` | `.agents/agents/<role>.md`       | `agy agent`, `agy --agent <role>`, `/agents` |
+| Copilot     | `~/.copilot/agents/<role>.agent.md` | `.github/agents/<role>.agent.md` | `/agent`, `copilot --agent <role>`           |
+| Pi          | `~/.pi/agent/agents/<role>.md`      | `.pi/agents/<role>.md`           | `subagent` tool (`fmind/pi-extensions`)      |
 
-All three use YAML frontmatter plus a Markdown body (Antigravity also discovers `.agents/agents/<role>/agent.md`). For headless `agy`, pass `--model gemini-helium --effort medium` (or `high`, reserving `gemini-4-neon-high`/`xhigh` for major release gates) and supply `SKILL.md` paths alongside pre-captured diffs and bounded file manifests.
+All three use YAML frontmatter plus Markdown, and Antigravity also discovers `.agents/agents/<role>/agent.md`.
+
+For headless `agy`, pass `--model <model> --effort medium` (or `high`, reserving a step-up model or `xhigh` for release gates) with `SKILL.md` paths, diffs, and bounded manifests.
 
 ## Permission limits
 
-- **Antigravity (`agy`) paths and flags**: `read_file(...)` matches exact paths and recursive absolute dirs (canonicalizing symlinks and `file:///` URIs in `1.5.18+`), never wildcards, and relative filenames match workspace root only. Set `subagent: true` (`mainAgent: false` if subagent-only), `model: flash` (overriding `model: inherit` on `fmind-review-{code,design,security}`), `excludeDefaultComponents: true`, `inheritCustomizations: false`, `inheritMcp: false`, and `commandExecutionPolicy: "off"` for read-only reviewers.
-- **Antigravity (`agy`) models and tools**: Frontmatter `model:` (`1.5.25+`) accepts only `inherit`, `flash`, `flash_lite`, `pro` (literal IDs and `effort:` are dropped) and blocks caller `Model=` overrides, while top-level `agy --agent <role>` ignores `model:` and requires `--model`. In `invoke_subagent`, `flash` resolves to `Gemini 4 Hydrogen (High)`, `pro` to `Gemini 4 Hydrogen (XHigh)`, and `inherit` follows the parent model (or `Hydrogen High` under `Orchestrator`). Explicit `tools` replaces `init.tools` defaults (`view_file`, `finish`, plus `search_web` on `_reviewer_web`; `1.6.1` deprecates `list_dir`, `find_by_name`, `grep_search`, and `read_url_content` as no-ops). The CLI binds `view_file` -> `read_file`, `finish`, `manage_task`, `send_message` (plus `search_web` on `_reviewer_web`). Because `excludeDefaultComponents: true` strips CWD and search tools, always pass absolute paths, pre-captured diffs, bounded file manifests, gate logs, and renders.
-- **Copilot (`1.0.120+`)**: Supports `read(path?)`, `write(path?)`, and `shell(...)` `--deny-tool` globs overriding `--allow-all`/`--yolo`, plus `--deny-url`, `--disallow-temp-dir`, and `--sandbox` (`bwrap` on Linux, Seatbelt on macOS 15+). Restrict `tools` to `[read, search]` on both `_reviewer` and `_reviewer_web` (omitting `web`, `execute`, `edit`, `agent`, MCP, since `web` plus `COPILOT_ALLOW_ALL=1` enables local-read plus egress, so Copilot logs live URLs under `UNVERIFIED`).
-- **Pi (`1.8.0+`)**: Restricts reviewers to `tools: [read, grep, find, ls]` on both `_reviewer` and `_reviewer_web` (matching Copilot's air-gapped boundary) and keeps built-in `research` air-gapped without `web_fetch`. The optional `subagent` extension runs `pi --mode json -p --no-session --no-approve --exclude-tools subagent --no-mcp` (plus `--tools <list>`, `--no-context-files` when untrusted, and `--append-system-prompt <file>`), defaults to `agentScope: "user"`, requires explicit interactive approval (cached by SHA-256) for project `.pi/agents/` even when `isProjectTrusted()` is true, and defaults project agents without `tools:` to read-only.
-- **Shadowing and OS isolation**: Project-local `.agents/agents/`, `.github/agents/`, or `.pi/agents/` shadows globals, so run `dot context --check` and [headless-review](headless-review/GUIDE.md) preflight before reviewing untrusted repos. Pair `--sandbox --settings '{"allowNonWorkspaceAccess":false}'` with `--disable-slash-commands`, and run `fmind-review-factcheck` in `/var/tmp/<sandbox>` with sanitized extracts and loopback `read_url` denies.
+### Antigravity
+
+- **Paths**: `read_file(...)` matches exact paths and recursive absolute dirs (canonicalizing symlinks and `file:///` URIs), never wildcards, and relative names match workspace root only.
+- **Flags**: Set `subagent: true`, `mainAgent: false` if subagent-only, `model: flash` (overriding `inherit` on `fmind-review-{code,design,security}`), `excludeDefaultComponents: true`, `inheritCustomizations: false`, `inheritMcp: false`, and `commandExecutionPolicy: "off"`.
+- **Models**: Frontmatter `model:` accepts only `inherit`, `flash`, `flash_lite`, or `pro` (verify live mappings via `agy models`), drops literal IDs and `effort:`, and blocks `Model=`, while `agy --agent` requires `--model`.
+- **Tools**: Explicit `tools` replaces `init.tools` defaults (`list_dir`, `find_by_name`, `grep_search`, and `read_url_content` are deprecated no-ops), binding `view_file` to `read_file`, `finish`, `manage_task`, `send_message`, and `search_web` on `_reviewer_web`.
+- **Stripped defaults**: With `excludeDefaultComponents: true`, pass absolute paths, diffs, bounded manifests, gate logs, and renders.
+
+### Copilot
+
+- **Deny and sandbox**: `--deny-tool` globs (`read(path?)`, `write(path?)`, `shell(...)`) override `--allow-all` and `--yolo`, paired with `--deny-url`, `--disallow-temp-dir`, and `--sandbox`.
+- **Allowlist**: Limit `tools` to `[read, search]` on `_reviewer` and `_reviewer_web` (no `web`, `execute`, `edit`, `agent`, or MCP) because `web` plus `COPILOT_ALLOW_ALL=1` permits local reads and egress.
+- **External links**: Log unverified live URLs under `UNVERIFIED`.
+
+### Pi
+
+- **Allowlist**: Limit reviewers to `tools: [read, grep, find, ls]` on `_reviewer` and `_reviewer_web`, keeping `research` without `web_fetch`.
+- **Isolation**: Optional `subagent` runs `pi --mode json -p --no-session --no-approve --exclude-tools subagent --no-mcp` with `--tools <list>`, `--append-system-prompt <file>`, and `--no-context-files` when untrusted.
+- **Trust**: Defaults to `agentScope: "user"`, treats project agents without `tools:` as read-only, and requires SHA-256-cached interactive approval for `.pi/agents/`.
+
+### Shadowing and isolation
+
+- **Shadowing**: Project `.agents/agents/`, `.github/agents/`, or `.pi/agents/` shadows globals, so run `dot context --check` and [headless-review](headless-review/GUIDE.md) preflight on untrusted repos.
+- **Fact-checks**: Pair `--sandbox --settings '{"allowNonWorkspaceAccess":false}'` with `--disable-slash-commands`, running `fmind-review-factcheck` in `/var/tmp/<sandbox>` with sanitized extracts and loopback `read_url` denies.
+
+## Documentation
+
+- [fmind/supagents](https://github.com/fmind/supagents)
+- [Anthropic multi-agent research](https://www.anthropic.com/research/multi-agent-research-system)
+- [Cognition multi-agent notes](https://cognition.com/blog/multi-agents-working)
+- [subagent](../../subagent/SKILL.md)
+- [headless-review](headless-review/GUIDE.md)

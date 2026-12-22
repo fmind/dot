@@ -7,14 +7,18 @@ description: "Run Docker, Compose, and Colima runtimes, and sign or clean up con
 
 Manage local containers and Compose stacks with `docker` and `docker compose`.
 
-[containerize](../containerize/GUIDE.md) builds and signs Python images, and [trivy](../../../code-security/references/trivy/GUIDE.md) scans them.
+[containerize](../containerize/GUIDE.md) builds Python and Go images, [cosign](../cosign.md) signs digests, and [trivy](../../../code-security/references/trivy/GUIDE.md) scans them.
 
-Never auto-start a daemon or VM, mutate the default context, or touch existing containers or volumes without scope: inspect `docker context ls`, pass `docker --context <context>` explicitly, and confirm authority before running untrusted images or consequential workloads.
+## Guardrails
+
+- **Never alter runtime state unasked**: Never auto-start a daemon or VM, mutate the default context, or touch existing containers or volumes without scope.
+- **Scope every command**: Inspect `docker context ls`, pass `docker --context <context>` explicitly, and confirm authority before running untrusted images or consequential workloads.
 
 ## Runtime Selection
 
-- **Linux**: Host-installed Docker-compatible engine and Compose (outside user-space mise).
-- **macOS**: Colima instead of Docker Desktop (`colima`, `lima`, `docker-cli`, `docker-compose`, `docker-buildx` in global macOS mise, per [colima](references/colima.md)).
+- **Linux**: Use host-installed Docker-compatible engine and Compose outside user-space mise.
+- **macOS**: Use Colima instead of Docker Desktop with `colima`, `lima`, `docker-cli`, `docker-compose`, and `docker-buildx` in global macOS mise per [colima](references/colima.md).
+- **macOS 26+ micro-VM isolation (opt-in)**: Keep Colima for Compose stacks and socket compatibility, and use Apple's native `apple/container` CLI on Apple Silicon when untrusted OCI images need one micro-VM per container.
 
 ## Workflow
 
@@ -41,16 +45,20 @@ docker --context <context> compose -p <project> -f <compose-file> down
 
 ### 3. Clean up task artifacts
 
-Remove only resources recorded as created by this task, in the originating Docker context, on both success and failure:
+Remove only resources recorded as created by this task, in the originating Docker context, on both success and failure.
+
+- **Respect disk floors**: Keep at least 20 GiB free during builds (`dot doctor --headroom` warns below 20 GiB and fails below 10 GiB).
+- **Propose a builder GC cap**: Suggest a 5 GiB cap for persistent local builders without altering shared daemon policies unasked.
+- **Keep Compose teardown narrow**: Add `--volumes` only for disposable test volumes, and never pass `--remove-orphans` or `--rmi all` by default.
+- **Delete by exact recorded name or ID**: Keep and report anything with uncertain ownership, and never pass `-f` to `docker image rm`.
+- **Never run global prunes in teardown**: Skip `docker system`, `volume`, and `builder prune`, and recheck `docker system df` afterward.
 
 ```bash
 docker run --rm <existing-image-or-approved-digest> <command>
+docker compose -p <task-project> -f <file> down
+docker image rm <task-tag>
+docker buildx rm <task-builder>
 ```
-
-- **Respect disk floors**: keep ≥20 GiB free during builds (`dot doctor --headroom` warns <20 GiB and fails <10 GiB). Propose a 5 GiB GC cap for persistent local builders without altering shared daemon policies unasked.
-- **Keep Compose teardown narrow**: run `docker compose -p <task-project> -f <file> down`. Add `--volumes` only for disposable test volumes, and never pass `--remove-orphans` or `--rmi all` by default.
-- **Delete by exact recorded name/ID**: volumes, networks, temp tags (`docker image rm` without `-f`), `docker buildx rm <task-builder>`, and `tmp/image.tar` (keep and report anything with uncertain ownership).
-- **Never run global prunes in teardown**: skip `docker system/volume/builder prune`. Recheck `docker system df` and free bytes without attributing concurrent changes to your cleanup.
 
 ## Gotchas
 
@@ -60,11 +68,15 @@ docker run --rm <existing-image-or-approved-digest> <command>
 ## References
 
 - [colima](references/colima.md): Run Docker on macOS through Colima: VM start, socket, memory limits, and mounts.
-- [cosign](references/cosign.md): Sign, verify, and attest image digests with keyless Sigstore.
+- [cosign](../cosign.md): Sign, verify, and attest image digests with keyless Sigstore.
 
 ## Documentation
 
 - [Docker docs](https://docs.docker.com/)
 - [Docker Compose](https://docs.docker.com/compose/)
 - [Docker Engine releases](https://docs.docker.com/engine/release-notes/)
-- Companion skills: [containerize](../containerize/GUIDE.md), [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md), [trivy](../../../code-security/references/trivy/GUIDE.md), [orchestration-and-competitions](../../../mlops/references/orchestration-and-competitions.md).
+- [Apple container](https://github.com/apple/container)
+- [containerize](../containerize/GUIDE.md)
+- [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md)
+- [trivy](../../../code-security/references/trivy/GUIDE.md)
+- [orchestration-and-competitions](../../../mlops/references/orchestration-and-competitions.md)

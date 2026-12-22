@@ -46,7 +46,8 @@ jq -r 'select(has("accessToken")) | .expiresAt' ~/.aws/sso/cache/*.json
 ### 5. Hand off remediation commands
 
 - Report account, status, scope gaps, expiry, and interactive `! <command>` per provider.
-- Prefer `dot login` (`github`, `workspace`, or `gcp`) over raw native commands so bundled BigQuery and logging ADC scopes stay intact ([GCP ADC](../authentication.md#gcp-adc)), and re-probe only failed items.
+- Prefer `dot login` for `github`, `workspace`, or `gcp` over raw native commands so bundled BigQuery and logging ADC scopes stay intact per [GCP ADC](../authentication.md#gcp-adc).
+- Re-probe only failed items after remediation.
 
 ## Gotchas
 
@@ -57,7 +58,9 @@ jq -r 'select(has("accessToken")) | .expiresAt' ~/.aws/sso/cache/*.json
 
 ### Probe behavior
 
-- **Exit `0` or `2` nuances**: `gh auth status --json` can exit `0` on auth failure (inspect JSON and stderr), `vault status -format=json` exits `2` when sealed (not unauthenticated), and Bitwarden needs `bw --nointeraction` so it never hangs on a TTY prompt.
+- **`gh` exit `0` quirk**: `gh auth status --json` can exit `0` on auth failure, so inspect both JSON output and stderr.
+- **`vault` exit `2` quirk**: `vault status -format=json` exits `2` when sealed, which differs from unauthenticated or error exit `1`.
+- **`bw` TTY prompt quirk**: Pass `bw --nointeraction` so Bitwarden never hangs on a TTY prompt.
 - **Strictly read-only**: Logging in, switching accounts, changing scopes, or editing `dot` config requires user action.
 
 ## Documentation
@@ -66,4 +69,9 @@ jq -r 'select(has("accessToken")) | .expiresAt' ~/.aws/sso/cache/*.json
 - [gh auth status](https://cli.github.com/manual/gh_auth_status)
 - [gcloud auth](https://docs.cloud.google.com/sdk/gcloud/reference/auth)
 - [AWS SSO](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html)
-- Companion skills: [dot-cli](../../SKILL.md), [gcloud](../../../gcloud/SKILL.md), [github](../../../github/SKILL.md), [gws](../../../gws/SKILL.md), [pup](../../../cloud-ops/references/pup.md), [cf](../../../cloud-ops/references/cf.md).
+- [dot-cli](../../SKILL.md)
+- [gcloud](../../../gcloud/SKILL.md)
+- [github](../../../github/SKILL.md)
+- [gws](../../../gws/SKILL.md)
+- [pup](../../../cloud-ops/references/pup.md)
+- [cf](../../../cloud-ops/references/cf.md)

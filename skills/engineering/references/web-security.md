@@ -25,7 +25,12 @@ Apply fail-closed security contracts across HTTP APIs, browser apps, webhooks, a
 - **Opaque session cookies**: Store only opaque session IDs or minimal HMAC-signed claims with zero PII or secrets, setting `Secure` in production, `HttpOnly`, and `SameSite=Lax`.
 - **CSRF defense**: Protect every browser-facing state-changing route using framework CSRF tokens or fetch-metadata origin checks.
 - **Baseline response headers**: Set `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
-- **Strict CSP and HSTS**: Use `default-src 'none'; frame-ancestors 'none'; base-uri 'none'` for JSON APIs, `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'` for HTML apps, and `Strict-Transport-Security: max-age=31536000; includeSubDomains` over production HTTPS.
+- **Strict CSP by response type**: Use the JSON or HTML policy below, and set `Strict-Transport-Security: max-age=31536000; includeSubDomains` over production HTTPS.
+
+| Surface   | Header value                                                                                                                                |
+| :-------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
+| JSON APIs | `default-src 'none'; frame-ancestors 'none'; base-uri 'none'`                                                                               |
+| HTML apps | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'` |
 
 ## SSRF, Limits, and Uploads
 
@@ -36,4 +41,6 @@ Apply fail-closed security contracts across HTTP APIs, browser apps, webhooks, a
 ## Documentation
 
 - [OWASP Cheat Sheets](https://cheatsheetseries.owasp.org/)
-- Companion guides: [python/security-and-auth](../../python/references/security-and-auth.md), [go/security-and-auth](../../go/references/security-and-auth.md), [code-security/code-review](../../code-security/references/code-review/GUIDE.md).
+- [python/security-and-auth](../../python/references/security-and-auth.md)
+- [go/security-and-auth](../../go/references/security-and-auth.md)
+- [code-security/code-review](../../code-security/references/code-review/GUIDE.md)

@@ -5,18 +5,28 @@ description: "Operate Hugging Face models, datasets, Spaces, jobs: hf."
 
 # Hugging Face CLI
 
-Operate Hugging Face Hub with `hf` (`pypi:huggingface_hub`): auth, bounded transfers, cache hygiene, and authority gates on uploads and paid compute. Non-workstation hosts should set `HF_HUB_DISABLE_TELEMETRY=1` and `HF_HUB_DISABLE_UPDATE_CHECK=1`.
+Operate Hugging Face Hub with `hf` (`pypi:huggingface_hub`) for auth, bounded transfers, cache hygiene, and gated uploads or paid compute.
+
+Non-workstation hosts should set `HF_HUB_DISABLE_TELEMETRY=1` and `HF_HUB_DISABLE_UPDATE_CHECK=1`.
 
 ## Workflow
 
 ### 1. Verify account and inspect before downloading
 
-- Check active identity via `hf auth whoami` (authenticate via `hf auth login` or env `HF_TOKEN`, never `hf auth token`).
-- Inspect metadata via `hf models|datasets|spaces info|card <repo-id>` or `ls --limit 10` (`--limit` applies to `ls` only), or query remote Parquet in place via `hf datasets sql`.
+- Check active identity with `hf auth whoami`, authenticating via `hf auth login` or `HF_TOKEN` (never `hf auth token`).
+- Pass `--limit` on `ls` only, and query remote Parquet in place via `hf datasets sql`.
+
+```bash
+hf auth whoami
+hf models info <repo-id>
+hf models ls --limit 10
+hf datasets sql "SELECT * FROM train LIMIT 5"
+```
 
 ### 2. Download into gitignored paths
 
-- Check `dot doctor --headroom`, filter with `--include`/`--exclude`, preview sizes with `--dry-run`, and remember gated repos require prior web license acceptance.
+- Check `dot doctor --headroom`, filter with `--include` or `--exclude`, and preview sizes with `--dry-run`.
+- Remember gated repos require prior web license acceptance.
 
 ```bash
 hf download <repo-id> --local-dir models/<name>
@@ -25,7 +35,8 @@ hf download <owner>/<dataset> --repo-type dataset --local-dir data/<name>
 
 ### 3. Clean only task-owned cache
 
-- Inspect `hf cache ls` (`HF_HOME` relocates future caches) and dry-run before passing `--yes`, requiring explicit approval for broad pruning.
+- Inspect `hf cache ls` (`HF_HOME` relocates future caches) and dry-run before passing `--yes`.
+- Require explicit approval for broad pruning.
 
 ```bash
 hf cache ls
@@ -33,23 +44,60 @@ hf cache prune --dry-run
 hf cache rm <repo-or-rev> --dry-run
 ```
 
-### 4. Upload privately and gate paid compute
+### 4. Upload privately
 
-- Confirm repo, visibility, and license first, always passing `--private` on `repos create`, `upload`, and `buckets create` (missing targets inherit org or account public defaults). Preview `hf sync --dry-run` (`--delete` needs explicit approval) and verify via `hf models info` or `hf repos ls`.
-- Preview `hf jobs [uv] run --dry-run` before billing, pass secrets by name (`--secrets HF_TOKEN`, never `NAME=value`; `--pool` rejects `--secrets`), isolate untrusted sandboxes (`--network none` or allowlist, avoiding `--forward-hf-token`), require approval before public exposure (`--expose-public`, `hf jobs expose <job_id> --public <port>`, `hf endpoints deploy --type public`), apply the same spend gate to `hf sandbox` and hourly `hf endpoints deploy`, and tear down with `hf jobs cancel`, `hf sandbox kill`, or `hf endpoints pause`.
+- Confirm repo, visibility, and license first.
+- Always pass `--private` on `repos create`, `upload`, and `buckets create` because missing targets inherit org or account public defaults.
+- Preview `hf sync --dry-run`, require explicit approval for `--delete`, and verify via `hf models info` or `hf repos ls`.
+
+```bash
+hf repos create <owner>/<repo> --private
+hf upload <owner>/<repo> ./artifacts --private
+hf sync ./artifacts <owner>/<repo> --dry-run
+```
+
+### 5. Gate paid compute and endpoints
+
+- Preview jobs with `--dry-run` before billing.
+- Pass secrets by name via `--secrets HF_TOKEN`, never `NAME=value` (`--pool` rejects `--secrets`).
+- Isolate untrusted sandboxes with `--network none` or an allowlist, and avoid `--forward-hf-token`.
+- Require explicit approval before public exposure (`--expose-public`, `hf jobs expose`, or `hf endpoints deploy --type public`).
+- Apply the same spend gate to `hf sandbox` and hourly `hf endpoints deploy`, and tear them down when done.
+
+```bash
+hf jobs run --dry-run <image> <cmd>
+# teardown after authorized runs:
+hf jobs cancel <job-id>
+hf sandbox kill <sandbox-id>
+hf endpoints pause <endpoint-name>
+```
 
 ## Gotchas
 
-- **Use `hf`, never legacy `huggingface-cli`**: Pin `--revision <sha>` (auditing any `trust_remote_code`) and verify local bytes via `hf cache verify <repo-id> --revision <sha>` (`--local-dir`, `--fail-on-missing-files`).
-- **Always pass `--dest` to `hf skills add`**: Omitting `--dest` symlinks into `.claude/skills` (`2.3.0+` skips only when `.claude/skills` already resolves to `.agents/skills`).
+- **Use `hf`, never legacy `huggingface-cli`**: Pin `--revision <sha>` and audit any `trust_remote_code`.
+- **Verify local bytes**: Check downloads against the pinned commit before loading.
+- **Always pass `--dest` to `hf skills add`**: Omitting `--dest` symlinks into `.claude/skills`, skipping only when `.claude/skills` already resolves to `.agents/skills`.
+
+```bash
+hf cache verify <repo-id> --revision <sha> --fail-on-missing-files
+```
 
 ## Official Skills
 
-- Upstream: `huggingface/skills` (audit immutable snapshots per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md) instead of unpinned `hf skills add <name>`). Install version-matched `hf-cli` only via `hf skills preview` and `hf skills add --dest .agents/skills` (or `hf skills update hf-cli --dest .agents/skills`).
+- **Audit immutable snapshots**: Follow [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md) for `huggingface/skills` instead of unpinned `hf skills add <name>`.
+- **Install version-matched `hf-cli` explicitly**: Preview first, then target `.agents/skills`.
+
+```bash
+hf skills preview hf-cli
+hf skills add hf-cli --dest .agents/skills
+# update later:
+hf skills update hf-cli --dest .agents/skills
+```
 
 ## Documentation
 
 - [hf CLI guide](https://huggingface.co/docs/huggingface_hub/en/guides/cli)
 - [huggingface_hub releases](https://github.com/huggingface/huggingface_hub/releases)
 - [huggingface/skills](https://github.com/huggingface/skills)
-- Companion skills: [orchestration-and-competitions](../../mlops/references/orchestration-and-competitions.md), [python/foundation](../../python/references/foundation/GUIDE.md).
+- [orchestration-and-competitions](../../mlops/references/orchestration-and-competitions.md)
+- [python/foundation](../../python/references/foundation/GUIDE.md)

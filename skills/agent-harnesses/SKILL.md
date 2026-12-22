@@ -49,4 +49,7 @@ dot context --check
 - [Remote Control](https://antigravity.google/docs/remote-control/)
 - [MCP](https://modelcontextprotocol.io/docs/getting-started/intro)
 - [AGENTS.md](https://agents.md)
-- Companion skills: [subagent](../subagent/SKILL.md), [skillify](../skillify/SKILL.md), [docs](../docs/SKILL.md), [dot-cli](../dot-cli/SKILL.md).
+- [subagent](../subagent/SKILL.md)
+- [skillify](../skillify/SKILL.md)
+- [docs](../docs/SKILL.md)
+- [dot-cli](../dot-cli/SKILL.md)

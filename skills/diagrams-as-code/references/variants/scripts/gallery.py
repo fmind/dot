@@ -1,28 +1,36 @@
+#!/usr/bin/env python3
 """Build a numbered, self-contained contact sheet of visual variants on light and dark surfaces."""
+
+from __future__ import annotations
 
 import argparse
 import base64
 import html
 import importlib.util
 import math
+import os
 import re
 import subprocess
 import sys
+import tempfile
+from collections.abc import Sequence
 from functools import cache
 from pathlib import Path
-from types import ModuleType
+from types import MappingProxyType, ModuleType
 
 # Reuse the sibling SVG checker's Chrome discovery and isolated screenshot.
 SVG_CHECKER = Path(__file__).resolve().parents[2] / "svg/scripts/check_svg.py"
-MIME_TYPES = {
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".webp": "image/webp",
-    ".gif": "image/gif",
-}
-KINDS = set(MIME_TYPES)
+MIME_TYPES = MappingProxyType(
+    {
+        ".svg": "image/svg+xml",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+    }
+)
+KINDS = frozenset(MIME_TYPES)
 LIMIT = 15 * 1024 * 1024  # Keep the sheet small enough to send or open anywhere.
 NUMBER = re.compile(r"^v(\d+)", re.IGNORECASE)
 COLUMNS = 3
@@ -42,12 +50,20 @@ b { color: #174EA6; margin-right: 8px; }
 """
 
 
+def _variant_sort_key(path: Path) -> tuple[int, int, str]:
+    match = NUMBER.match(path.stem)
+    return (0, int(match.group(1)), path.name) if match else (1, 0, path.name)
+
+
 def variants(folder: Path) -> list[tuple[str, Path]]:
-    """Return (label, path) pairs: vNN prefixes keep their number across rounds, others count in name order."""
+    """Return (label, path) pairs: vNN prefixes sort numerically before others in name order."""
     files = sorted(
-        path
-        for path in folder.iterdir()
-        if path.is_file() and path.suffix.lower() in KINDS and path.stem != "gallery"  # skip our own screenshot
+        (
+            path
+            for path in folder.iterdir()
+            if path.is_file() and path.suffix.lower() in KINDS and path.stem != "gallery"  # skip our own screenshot
+        ),
+        key=_variant_sort_key,
     )
     if not files:
         raise ValueError(f"no {', '.join(sorted(KINDS))} files in {folder}")
@@ -58,8 +74,10 @@ def variants(folder: Path) -> list[tuple[str, Path]]:
     return labels
 
 
-def sheet(folder: Path, title: str, items: list[tuple[str, Path]] | None = None) -> str:
-    items = items or variants(folder)
+def sheet(folder: Path, title: str, items: Sequence[tuple[str, Path]] | None = None) -> str:
+    """Render a self-contained HTML contact sheet embedding each variant on light and dark backgrounds."""
+    if items is None:
+        items = variants(folder)
     # Each image is embedded twice as base64 (4/3 each), so the page is at least 8/3 of the inputs:
     # fail before reading them when even that floor is over the limit.
     total = sum(path.stat().st_size for _, path in items)
@@ -107,10 +125,29 @@ def svg_checker() -> ModuleType:
 def screenshot(page: Path, count: int) -> Path:
     """Screenshot the sheet with headless Chrome, scripts and network blocked; a failed run keeps the old PNG."""
     height = 96 + math.ceil(count / COLUMNS) * 260
-    return svg_checker().screenshot(page, page.with_suffix(".png"), 1440, height)
+    result = svg_checker().screenshot(page, page.with_suffix(".png"), 1440, height)
+    if not isinstance(result, Path):
+        raise TypeError("SVG checker screenshot did not return a Path")
+    return result
 
 
-def main(argv: list[str] | None = None) -> int:
+def _write_atomic_text(dest: Path, text: str) -> None:
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        tmp_path.replace(dest)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments, write gallery.html atomically, and optionally render gallery.png."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         allow_abbrev=False,
@@ -124,11 +161,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         items = variants(args.folder)
         page = args.folder / "gallery.html"
-        page.write_text(sheet(args.folder, args.title, items), encoding="utf-8")
+        _write_atomic_text(page, sheet(args.folder, args.title, items))
         sys.stdout.write(f"Wrote {page} with {len(items)} variants.\n")
         if args.png:
             sys.stdout.write(f"Wrote {screenshot(page, len(items))}.\n")
-    except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+    except (TypeError, ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         sys.stderr.write(f"Gallery error: {error}\n")
         return 1
     return 0

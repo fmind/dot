@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --no-project
+#!/usr/bin/env -S uv run --quiet --no-project --script
 # /// script
 # requires-python = ">=3.12"
 # dependencies = [
@@ -9,11 +9,11 @@
 # ///
 """Generate body, chart bundle, and inline JS fragments for build_html.py."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -22,20 +22,32 @@ import htpy as h
 import vl_convert as vlc
 
 THEME_PRIMARY = {"fmind": "#174EA6", "neutral": "#1F2937"}
+_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
-WORKLOADS: list[dict[str, Any]] = [
-    {"team": "Search", "workload": "Semantic reranker", "legacy_eur": 2400, "router_eur": 1480},
-    {"team": "Support", "workload": "Ticket triage", "legacy_eur": 1850, "router_eur": 1090},
-    {"team": "Ops", "workload": "Incident brief", "legacy_eur": 1220, "router_eur": 890},
-]
+
+@dataclass(slots=True, frozen=True)
+class Workload:
+    """One synthetic workload row comparing legacy and router monthly spend."""
+
+    team: str
+    workload: str
+    legacy_eur: int
+    router_eur: int
+
+
+WORKLOADS: tuple[Workload, ...] = (
+    Workload(team="Search", workload="Semantic reranker", legacy_eur=2400, router_eur=1480),
+    Workload(team="Support", workload="Ticket triage", legacy_eur=1850, router_eur=1090),
+    Workload(team="Ops", workload="Incident brief", legacy_eur=1220, router_eur=890),
+)
 
 
 def build_chart_spec(*, accent: str = THEME_PRIMARY["neutral"]) -> dict[str, Any]:
     """Return an interactive Altair bar chart spec with zero baseline."""
     rows = [
-        {"team": w["team"], "workload": w["workload"], "mode": label, "spend_eur": w[col]}
+        {"team": w.team, "workload": w.workload, "mode": label, "spend_eur": spend}
         for w in WORKLOADS
-        for label, col in (("New router", "router_eur"), ("Legacy baseline", "legacy_eur"))
+        for label, spend in (("New router", w.router_eur), ("Legacy baseline", w.legacy_eur))
     ]
     team_dropdown = alt.binding_select(
         options=[None, "Search", "Support", "Ops"],
@@ -44,8 +56,16 @@ def build_chart_spec(*, accent: str = THEME_PRIMARY["neutral"]) -> dict[str, Any
     )
     team_select = alt.selection_point(fields=["team"], bind=team_dropdown)
     chart = (
-        alt.Chart(alt.Data(values=rows))
-        .mark_bar(cornerRadiusEnd=4)
+        alt.Chart(
+            alt.Data(values=rows),
+            mark=alt.MarkDef(type="bar", cornerRadiusEnd=4),
+            config=alt.Config(
+                view=alt.ViewConfig(strokeWidth=0),
+                axis=alt.AxisConfig(
+                    labelColor="#202124", titleColor="#595D62", gridColor="#E8EAED", domainColor="#9AA0A6"
+                ),
+            ),
+        )
         .encode(
             y=alt.Y("workload:N", title=None, sort="-x"),
             yOffset=alt.YOffset("mode:N", sort=["New router", "Legacy baseline"]),
@@ -61,8 +81,6 @@ def build_chart_spec(*, accent: str = THEME_PRIMARY["neutral"]) -> dict[str, Any
         .add_params(team_select)
         .transform_filter(team_select)
         .properties(width="container", height=220, background="#FFFFFF")
-        .configure_view(strokeWidth=0)
-        .configure_axis(labelColor="#202124", titleColor="#595D62", gridColor="#E8EAED", domainColor="#9AA0A6")
     )
     return chart.to_dict()
 
@@ -89,8 +107,8 @@ def screen_badge(code: str, label: str) -> h.Element:
 
 def build_body() -> h.Element:
     """Build the sample interactive review page body."""
-    total_router = sum(int(w["router_eur"]) for w in WORKLOADS)
-    total_legacy = sum(int(w["legacy_eur"]) for w in WORKLOADS)
+    total_router = sum(w.router_eur for w in WORKLOADS)
+    total_legacy = sum(w.legacy_eur for w in WORKLOADS)
     delta_pct = round((total_router - total_legacy) / total_legacy * 100)
     return h.div(class_="min-h-screen bg-base-100 text-base-content")[
         h.header(class_="border-b border-base-300")[
@@ -132,9 +150,19 @@ def build_body() -> h.Element:
     ]
 
 
+def _escape_inline_script(text: str) -> str:
+    return re.sub(r"</(script)", r"<\\/\1", text, flags=re.IGNORECASE).replace("<!--", r"<\!--")
+
+
+def _write_safe(path: Path, content: str) -> None:
+    if path.is_symlink():
+        raise ValueError(f"Refusing to overwrite symlinked output: {path}")
+    path.write_text(content, encoding="utf-8")
+
+
 def build_app_js(spec: dict[str, Any]) -> str:
     """Emit the inline JavaScript snippet that renders the chart and modal."""
-    spec_json = json.dumps(spec).replace("</", "<\\/")
+    spec_json = _escape_inline_script(json.dumps(spec).replace("</", "<\\/"))
     return (
         "(() => {\n"
         f"  const spec = {spec_json};\n"
@@ -146,20 +174,27 @@ def build_app_js(spec: dict[str, Any]) -> str:
     )
 
 
-def main() -> None:
+def _hex_color(value: str) -> str:
+    if not _HEX_COLOR_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError("accent must be a 6-digit hex color such as #174EA6")
+    return value
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     """Write body.html, head.html, and app.js fragments into the target directory."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("out_dir", nargs="?", type=Path, default=Path())
     parser.add_argument("--theme", choices=("fmind", "neutral"), default="neutral")
-    parser.add_argument("--accent", help="Override primary bar hex color (e.g. client brand token)")
-    args = parser.parse_args()
+    parser.add_argument("--accent", type=_hex_color, help="Override primary bar hex color (e.g. client brand token)")
+    args = parser.parse_args(argv)
     accent = args.accent or THEME_PRIMARY[args.theme]
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    (args.out_dir / "body.html").write_text(str(build_body()), encoding="utf-8")
-    bundle = re.sub(r"</(script)", r"<\/\1", vlc.javascript_bundle(), flags=re.IGNORECASE)
-    (args.out_dir / "head.html").write_text(f"<script>{bundle}</script>\n", encoding="utf-8")
-    (args.out_dir / "app.js").write_text(build_app_js(build_chart_spec(accent=accent)), encoding="utf-8")
+    _write_safe(args.out_dir / "body.html", str(build_body()))
+    bundle = _escape_inline_script(vlc.javascript_bundle("window.vegaEmbed = vegaEmbed;"))
+    _write_safe(args.out_dir / "head.html", f"<script>{bundle}</script>\n")
+    _write_safe(args.out_dir / "app.js", build_app_js(build_chart_spec(accent=accent)))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

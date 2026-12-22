@@ -1,7 +1,6 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
-# For standalone Zensical sites only (shared repo-core: skills/mise/templates/repo-core.toml).
-# Existing Python repos keep skills/python/references/foundation/templates/mise.toml and copy only build:docs and serve:docs.
+# Standalone Zensical documentation site baseline.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
 min_version = "2026.12.12"
@@ -19,6 +18,9 @@ task.run_auto_install = false
 # [tool_config]
 # locked = true
 
+[task_config]
+dir = "{{config_root}}"
+
 [tools]
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
 arbitre = "latest"
@@ -33,23 +35,19 @@ typos = "latest"
 uv = "latest"
 
 [tasks.all]
-alias = "a"
 description = "Check formatting, links, secrets, and strict docs build without rewriting files"
 run = [{ task = "check" }, { task = "build:docs" }]
 
 [tasks.build]
-alias = "b"
 description = "Build the documentation site"
-run = "mise run build:docs"
+run = [{ task = "build:docs" }]
 
 # Strict builds fail on broken links, anchors, snippets, and plugin warnings; exit status 1 on any issue.
 [tasks."build:docs"]
-alias = "bd"
 description = "Build the documentation site strictly (Zensical)"
 run = "uv run --locked zensical build --clean --strict"
 
 [tasks.check]
-alias = "c"
 description = "Run all offline static and documentation checks"
 # Course repositories also add their lab tests here; a docs build is not a lab test.
 output = "summary"
@@ -66,13 +64,20 @@ run = [
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
+[tasks."check:mermaid"]
+description = "Validate Mermaid diagrams in README.md, docs/, and .mmd files (strict v13)"
+# Uses workstation-installed check_mermaid.py and global npm:mermaid; pin node + npm:mermaid and vendor the script to gate CI.
+run = "python3 -I ~/.agents/skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --strict-warnings ."
+
+[tasks.clean]
+description = "Remove built site and caches"
+run = "rm -rf .cache site"
+
 [tasks.format]
-alias = "f"
 description = "Format Markdown and configuration files"
 run = "dprint fmt --allow-no-files"
 
 [tasks.install]
-alias = "i"
 description = "Install documentation dependencies and git hooks, refusing known malware advisories"
 env = { UV_MALWARE_CHECK = "1" }
 run = ["uv sync --locked --preview-features malware-check", "lefthook install"]
@@ -80,3 +85,8 @@ run = ["uv sync --locked --preview-features malware-check", "lefthook install"]
 [tasks."serve:docs"]
 description = "Preview the documentation site (override port via PORT=8001)"
 run = "uv run --locked zensical serve -a 127.0.0.1:${PORT:-8000}"
+
+[tasks.upgrade]
+description = "Upgrade documentation dependencies to latest compatible versions, refusing known malware"
+env = { UV_MALWARE_CHECK = "1" }
+run = "uv sync --upgrade --preview-features malware-check"

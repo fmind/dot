@@ -17,7 +17,7 @@ pre-commit:
       run: uv run --locked --no-sync ruff format -- {staged_files}
       stage_fixed: true
     - name: check leaks (staged)
-      run: betterleaks fs -l warn --redact=100 --no-banner -- {staged_files}
+      run: betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
 pre-push:
   jobs:
     - name: run check

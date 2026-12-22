@@ -5,13 +5,25 @@ description: "Lint and format SQL with sqruff or sqlfluff and enforce dbt v2/Cor
 
 # SQL Quality (`sqruff` / `sqlfluff`) & `dbt`
 
-Pin `sqruff` per project (`mise use --pin aqua:quarylabs/sqruff`, Rust-fast, zero deps) for raw ANSI, PostgreSQL, BigQuery, and DuckDB `.sql` files. Use project-pinned `sqlfluff` (`>=4.5`) for mature dbt and Jinja projects or when multi-maintainer governance matters (`sqruff` currently has high single-maintainer concentration).
+Pin `sqruff` per project (Rust-fast, zero deps) for raw ANSI, PostgreSQL, BigQuery, and DuckDB `.sql` files.
 
-## `sqruff` (`0.44+`, Default for Raw `.sql`)
+Use project-pinned `sqlfluff` for mature dbt and Jinja projects or when multi-maintainer governance matters (`sqruff` has high single-maintainer concentration).
 
-- Configure a project `.sqruff` at repo root and wire `sqruff lint <paths>` (`--format json` for structured CI diagnostics) and `sqruff fix <paths>` into `mise.toml` (`check:sql`, `format:sql`).
-- In linted DuckDB `.sql` files, prefer `FROM read_parquet('path.parquet')` over `FROM 'path.parquet'` (which trips `RF05`).
-- `sqruff` ships built-in `templater = jinja` and experimental `sqruff[dbt]`, though `sqlfluff` remains safer for production dbt templating.
+```bash
+mise use --pin aqua:quarylabs/sqruff
+```
+
+## `sqruff` (Default for Raw `.sql`)
+
+- Configure a project `.sqruff` at repo root and wire lint and fix tasks into `mise.toml` (`check:sql`, `format:sql`).
+- Use `FROM read_parquet('path.parquet')` in linted DuckDB `.sql` files because `FROM 'path.parquet'` trips `RF05`.
+- Prefer `sqlfluff` for production dbt templating even though `sqruff` ships built-in `templater = jinja` and experimental `sqruff[dbt]`.
+
+```bash
+sqruff lint --format json <paths>
+# auto-fix formatting and safe rules:
+sqruff fix <paths>
+```
 
 ```ini
 [sqruff]
@@ -28,10 +40,15 @@ tab_space_size = 4
 
 ## `sqlfluff` & `dbt` (v2 Fusion & Legacy Core)
 
-- **Greenfield `dbt` v2 (Fusion Rust engine)**: Prefer `dbt` v2 (or Apache-2.0 `dbt-oss`, GA 2026-09-16) for new projects, since it ships fast static SQL analysis and a built-in DuckDB/ADBC adapter without a separate Python adapter install.
-- **Legacy Python `dbt-core`**: Keep `dbt-core` plus warehouse adapters (`dbt-bigquery`, `dbt-postgres`, `dbt-duckdb`) in a dedicated project env for existing Python-adapter repos.
-- **Jinja and dbt SQL linting**: Use native `dbt lint` on `dbt` v2 (Fusion), add `sqlfluff-templater-dbtoss` (or Jinja fallback) on Apache-2.0 `dbt-oss`, and reserve `sqlfluff-templater-dbt` for legacy `dbt-core` 1.x repos (it collides with `dbt-oss`), running `uv run --locked sqlfluff lint`.
-- **Strict gates and data contracts**: Enforce `dbt build --warn-error` in CI, define model `contracts` (`enforced: true` plus `data_type`) and `not_null`, `unique`, and `relationships` tests on boundary models, and pass `--state <prod-manifest-dir> --defer` for slim PR builds.
+- **Greenfield `dbt` v2 (Fusion Rust engine)**: Prefer `dbt` v2 (or Apache-2.0 `dbt-oss`) for static SQL analysis and a built-in DuckDB/ADBC adapter.
+- **Legacy Python `dbt-core`**: Keep `dbt-core` plus warehouse adapters (`dbt-bigquery`, `dbt-postgres`, `dbt-duckdb`) in a dedicated project env.
+- **Jinja and dbt SQL linting**: Use native `dbt lint` on `dbt` v2, `sqlfluff-templater-dbtoss` on `dbt-oss`, and reserve `sqlfluff-templater-dbt` for legacy `dbt-core` 1.x repos (it collides with `dbt-oss`).
+- **Strict gates and data contracts**: Define model `contracts` (`enforced: true` plus `data_type`) and `not_null`, `unique`, and `relationships` tests on boundary models, passing `--state <prod-manifest-dir> --defer` for slim PR builds.
+
+```bash
+uv run --locked sqlfluff lint
+dbt build --warn-error
+```
 
 ## Documentation
 
@@ -40,4 +57,6 @@ tab_space_size = 4
 - [dbt docs](https://docs.getdbt.com/)
 - [dbt contracts](https://docs.getdbt.com/docs/mesh/govern/model-contracts)
 - [dbt slim CI](https://docs.getdbt.com/docs/deploy/continuous-integration)
-- Companion skills: [postgres](postgres.md), [gcloud/bigquery](../../gcloud/references/bigquery.md), [mlops/polars](../../mlops/references/polars.md).
+- [postgres](postgres.md)
+- [gcloud/bigquery](../../gcloud/references/bigquery.md)
+- [mlops/polars](../../mlops/references/polars.md)

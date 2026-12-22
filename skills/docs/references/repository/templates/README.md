@@ -20,6 +20,13 @@
 
 {{Second short plain paragraph: what the project does and who it serves, in plain English.}}
 
+```mermaid
+flowchart LR
+  accTitle: {{Project}} overview
+  accDescr: {{One-sentence summary of inputs, core flow, and outputs.}}
+  In["{{Input}}"] --> Core["{{Core step}}"] --> Out["{{Output}}"]
+```
+
 - **{{Benefit 1}}:** {{Plain observable outcome without jargon or inline backticks.}}
 - **{{Benefit 2}}:** {{Plain observable outcome without jargon or inline backticks.}}
 - **{{Benefit 3}}:** {{Plain observable outcome without jargon or inline backticks.}}
@@ -41,16 +48,7 @@
 
 ## How it works
 
-<!-- One dark-mode-safe framed mini C1/C2 Typst 2x PNG (with .typ source beside it). Remove rather than ship a placeholder. -->
-<p align="center">
-  <a href="docs/assets/{{architecture}}.png">
-    <img
-      src="docs/assets/{{architecture}}.png"
-      alt="{{Inputs, core components, and outputs shown in the diagram}}"
-      width="860"
-    >
-  </a>
-</p>
+<!-- Optional for flagship showcases: replace or supplement the top Mermaid overview with a dark-mode-safe Typst 2x PNG (with .typ source beside it). Remove rather than ship a placeholder. -->
 
 - **{{Component or stage 1}}:** {{Concrete behavior in one crisp sentence.}}
 - **{{Component or stage 2}}:** {{Concrete behavior in one crisp sentence.}}

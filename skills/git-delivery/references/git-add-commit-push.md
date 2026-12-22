@@ -5,19 +5,28 @@ description: "Stage, commit, push, and recover hook failures within the authoriz
 
 # Git Add, Commit, and Push
 
-Stage, commit, and push authorized changes while preserving unrelated work and healing hook failures within scope ([commit messages](../SKILL.md#commit-messages)).
+Stage, commit, and push authorized changes while preserving unrelated work and healing hook failures within scope.
+
+See [commit messages](../SKILL.md#commit-messages) for subject and trailer rules.
 
 ## Workflow
 
 ### 1. Inspect scope, branch, and index
 
-- Check `git status --short --branch`, `git diff`, and `git diff --cached`, applying any PR or branch rules via [git-worktree](git-worktree/GUIDE.md).
+- Check working-tree and staged status, applying any PR or branch rules via [git-worktree](git-worktree.md).
 - Keep existing staged selections, stage only intended files or hunks (never `git add -A`), and stop if nothing authorized remains.
+
+```bash
+git status --short --branch
+git diff
+git diff --cached
+```
 
 ### 2. Validate and commit
 
-- Confirm affected tests, static gates, secret scans (`betterleaks`), and any risk-gated fresh-session reviews per `AGENTS.md` have passed on the exact candidate (skipping trivial edits and unchanged candidates).
-- Commit with a [Conventional Commit](../SKILL.md#commit-messages) subject (adding `-m "<body>"` when root-cause or trade-off context helps future readers).
+- Confirm affected tests, static gates, and `betterleaks` passed on the exact candidate.
+- Run risk-gated fresh-session reviews per `AGENTS.md`, skipping trivial edits and unchanged candidates.
+- Commit with a [Conventional Commit](../SKILL.md#commit-messages) subject, adding `-m "<body>"` when rationale helps future readers.
 
 ```bash
 git commit -m "<subject>"
@@ -30,18 +39,36 @@ git commit -m "<subject>"
 ### 4. Push, heal pre-push, and verify
 
 - Confirm the remote target and push (`dot`'s `push.autoSetupRemote` and `push.default=current` handle new branches without `-u`).
-- On pre-push failures, fix failing tests or static checks without weakening assertions, amending only the unpublished commit just created when fixes belong to its scope (else make a separate authorized commit), and reconcile remote refs before retrying uncertain pushes.
+- On pre-push failures, fix failing tests or checks without weakening assertions, and reconcile remote refs before retrying uncertain pushes.
+- Amend only the unpublished commit just created when fixes belong to its scope, or make a separate authorized commit otherwise.
 - Confirm the remote ref matches the local SHA and report subject, SHA, and destination (hosted CI is separate).
 
 ## Gotchas
 
-- **Keep hooks enabled**: Never pass `--no-verify` or `LEFTHOOK=0`, and verify `lefthook check-install` exits `0` when a Lefthook config exists (run `mise run install` on fresh clones). Commit-only workflows still need affected test and review gates run explicitly because `pre-commit` runs fast format and lint checks while full suites live in `pre-push`.
-- **Split mixed dirty trees in a detached worktree**: Partial staging hides unstaged hunks during Lefthook runs; use the isolated commit procedure in [git-worktree](git-worktree/GUIDE.md#split-mixed-dirty-trees).
-- **Preserve commit and tag signing**: Never pass `--no-gpg-sign` or override `commit.gpgSign`, create signed tags via `git tag NAME -m MSG` (explicit `-a` skips signing), and report signing errors directly.
-- **Never amend user or published commits** during hook recovery, and classify rejected pushes separately (branch protection -> open a PR, non-fast-forward race -> preserve both histories, auth failure -> report directly).
+### Hooks and partial staging
+
+- **Keep hooks enabled**: Never pass `--no-verify` or `LEFTHOOK=0`, and verify `lefthook check-install` exits `0` when configured (`mise run install` on fresh clones).
+- **Run full suites on commit-only tasks**: `pre-commit` runs fast format and lint checks while full suites live in `pre-push`, so run affected gates explicitly before commit-only handoffs.
+- **Split mixed dirty trees**: Partial staging hides unstaged hunks during Lefthook runs, so use the detached worktree flow in [git-worktree](git-worktree.md#split-mixed-dirty-trees).
+
+### Signing and commit safety
+
+- **Preserve signing**: Never pass `--no-gpg-sign` or override `commit.gpgSign`, and report signing errors directly.
+- **Create signed tags safely**: Use `git tag NAME -m MSG` because explicit `-a` skips signing.
+- **Never amend user or published commits**: Leave existing history intact during hook recovery.
+
+### Push rejections
+
+| Rejection reason      | Action                                   |
+| --------------------- | ---------------------------------------- |
+| Branch protection     | Open a pull request instead of forcing   |
+| Non-fast-forward race | Fetch and preserve both commit histories |
+| Auth failure          | Report the error directly without retry  |
 
 ## Documentation
 
 - [Git push](https://git-scm.com/docs/git-push)
 - [Lefthook](lefthook.md)
-- Companion skills: [git-worktree](git-worktree/GUIDE.md), [pull-request](../../github/references/pull-request.md), [resolve-conflicts](resolve-conflicts.md).
+- [git-worktree](git-worktree.md)
+- [pull-request](../../github/references/pull-request.md)
+- [resolve-conflicts](resolve-conflicts.md)

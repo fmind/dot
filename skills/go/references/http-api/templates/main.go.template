@@ -86,12 +86,14 @@ func runServer(ctx context.Context, addr string, logger *slog.Logger, ver string
 	}
 }
 
-func run(args []string) int {
+func run(args []string, stdout, stderr io.Writer) int {
 	ver := effectiveVersion()
 	cmd := &cli.Command{
 		Name:                  "<slug>",
 		Usage:                 "<description>",
 		Version:               ver,
+		Writer:                stdout,
+		ErrWriter:             stderr,
 		EnableShellCompletion: true,
 		ExitErrHandler:        func(_ context.Context, _ *cli.Command, _ error) {},
 		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
@@ -115,11 +117,14 @@ func run(args []string) int {
 			},
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if c.Args().Len() > 0 {
+				return cli.Exit(fmt.Errorf("unexpected argument: %s", c.Args().First()), 2)
+			}
 			port := c.Int("port")
 			if port < 1 || port > 65535 {
-				return fmt.Errorf("invalid port %d (want 1-65535)", port)
+				return cli.Exit(fmt.Errorf("invalid port %d (want 1-65535)", port), 2)
 			}
-			logger := newLogger(c.String("environment"), os.Stderr)
+			logger := newLogger(c.String("environment"), c.Root().ErrWriter)
 			slog.SetDefault(logger)
 			return runServer(ctx, net.JoinHostPort(c.String("host"), strconv.Itoa(port)), logger, ver)
 		},
@@ -132,7 +137,7 @@ func run(args []string) int {
 		if errors.Is(err, syscall.EPIPE) {
 			return 0
 		}
-		_, _ = fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
 		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
 			return exitErr.ExitCode()
 		}
@@ -144,5 +149,5 @@ func run(args []string) int {
 func main() {
 	// Convert broken stdout pipes to EPIPE errors so run exits 0 quietly.
 	signal.Ignore(syscall.SIGPIPE)
-	os.Exit(run(os.Args))
+	os.Exit(run(os.Args, os.Stdout, os.Stderr))
 }

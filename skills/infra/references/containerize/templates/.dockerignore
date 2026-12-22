@@ -3,8 +3,11 @@
 **/.agents
 **/.cache
 **/.claude
+**/.copilot
 **/.gemini
 **/.git
+**/.hypothesis
+**/.pi
 **/.pytest_cache
 **/.ruff_cache
 **/.terraform
@@ -29,7 +32,7 @@
 /site
 /tests
 /.github
-tmp
+/tmp
 **/.env*
 !**/.env.example
 # Generated Workload Identity Federation credentials must not enter build layers.

@@ -27,18 +27,19 @@ git status --short --branch
 
 ### 3. Draft non-empty sections
 
-- Include objective, authority, constraints and rejected approaches, verified facts, current state, next step, verification, and return format (add ordered slices only when needed).
-- For non-trivial features or autonomous runs, add a lightweight Spec Contract ([spec-prd](../../../docs/references/spec-prd.md)) with explicit `Non-Goals`, testable invariants, target [verification tier](../../../python/references/testing/references/property-tests.md#verification-ladder) (`1`-`2`), and target [proof rung](../../../full-review/SKILL.md#proof-ladder).
+- Include objective, authority, constraints and rejected approaches, verified facts, current state, next step, verification, and return format.
+- For non-trivial features or autonomous runs, add a lightweight Spec Contract per [spec-prd](../../../docs/references/spec-prd.md) with explicit `Out of Scope` items, testable invariants, target [verification tier](../../../python/references/testing/references/property-tests.md#verification-ladder) (`1`-`2`), and target [proof rung](../../../full-review/SKILL.md#proof-ladder).
+- Route informal feedback bound for executable `tests/claims/` or Go claims through [spec](../../../spec/SKILL.md).
 - For high-stakes or unattended runs like `/goal`, link [acceptance specs](../../../python/references/testing/references/acceptance.md) or opt-in holdout checks stored outside the coding workspace.
 
 ### 4. Save and verify
 
 - Write `.agents/prompts/<YYYY-MM-DD>-<slug>.md` under `git rev-parse --show-toplevel` (or `~/.agents/prompts/` outside Git), confirm zero hidden-context assumptions, and report the saved path.
-- For multi-wave or parallel initiatives, maintain `.agents/prompts/TODO.md` (locked decisions, parallel file-ownership matrix, ordered wave links) and move finished wave prompts into `.agents/prompts/archive/`.
+- For multi-wave or parallel initiatives, maintain `.agents/prompts/TODO.md` with locked decisions, file-ownership matrix, and wave links, moving finished wave prompts into `.agents/prompts/archive/`.
 
 ## References
 
-- [continuation](references/continuation.md): Resume, compact, or fork agy sessions, or copy a handoff before /clear.
+- [continuation](references/continuation.md): Resume, compact, or fork agy sessions, or copy a handoff before `/clear`.
 
 ## Gotchas
 
@@ -49,11 +50,16 @@ git status --short --branch
 
 ### Hygiene and test audits
 
-- **Keep `.agents/prompts/` untracked**: Verify ignore coverage with `git check-ignore -q .agents/prompts/x.md` (covered by global Git ignore, and on external hosts where it exits `1`, append `.agents/prompts/` to `.git/info/exclude` rather than tracked `.gitignore`), committing prompts only on request.
-- **Audit test diffs on autonomous runs (opt-in)**: When an unattended run touches tests or fixtures, inspect `git diff -- tests/` separately for weakened assertions, added skips, or hardcoded fixture values before accepting a green exit.
+- **Keep `.agents/prompts/` untracked**: Global Git ignore covers `.agents/prompts/`, and if `git check-ignore` exits `1` on an external host, append it to `.git/info/exclude` instead of tracked `.gitignore`.
+- **Audit test diffs on autonomous runs**: When an unattended run touches tests or fixtures, inspect `git diff -- tests/` for weakened assertions, added skips, or hardcoded fixtures before accepting a green exit.
+
+```bash
+git check-ignore -q .agents/prompts/x.md
+```
 
 ## Documentation
 
 - [Antigravity conversations](https://antigravity.google/docs/cli/conversations/)
 - [AGENTS.md](https://agents.md)
-- Companion skills: [clipboard](../../../clipboard/SKILL.md), [git-worktree](../../../git-delivery/references/git-worktree/GUIDE.md).
+- [spec](../../../spec/SKILL.md)
+- [git-worktree](../../../git-delivery/references/git-worktree.md)

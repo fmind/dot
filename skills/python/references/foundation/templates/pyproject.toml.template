@@ -51,40 +51,77 @@ docstring-code-format = true
 [tool.ruff.lint]
 # Inherit Ruff 0.17+ curated defaults and layer strict typing, safety, and maintainability rules.
 extend-select = [
+  "A",
   "ANN",
   "ARG",
+  "B904",
+  "B905",
   "C90",
+  "D100",
+  "D101",
+  "D102",
+  "D103",
   "DTZ",
   "E",
+  "ERA",
+  "FAST",
+  "FBT",
   "G",
   "LOG",
+  "N",
   "PERF",
   "PGH",
+  "PLC0415",
+  "PLR0911",
+  "PLR0912",
+  "PLR0913",
+  "PLR0915",
+  "PLW0603",
   "PT",
+  "PTH",
   "RET",
+  "RSE",
   "RUF",
   "S",
   "SIM",
   "SLF",
+  "SLOT",
   "T20",
   "TID",
+  "TRY400",
+  "UP042",
   "W",
 ]
 ignore = [
   "ANN401", # allow explicit Any at dynamic and wire boundaries
   "E501", # line length allowed for HTML tags, URLs, and inline templates
-  "PLW2901", # allow idiomatic loop-variable normalization
   "S603", # rely on S602/S604-S607/PLW1510 rather than flagging every variable argv
 ]
 
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = [
-  "ANN", # test helpers and fixtures need not carry full type annotations
   "C901", # allow larger test matrices and scenario helpers
+  "D100", # test module docstrings are optional
+  "D101", # test class docstrings are optional
+  "D102", # test method docstrings are optional
+  "D103", # test function docstrings are optional
+  "FBT", # parametrize flags often use positional booleans
+  "PLR0911", # allow branching in test scenario helpers
+  "PLR0912", # allow branching in test scenario helpers
+  "PLR0913", # pytest fixtures inflate function parameter counts
+  "PLR0915", # allow longer end-to-end integration tests
   "S101", # assert statements in test assertions
   "S607", # executable names without absolute paths in test subprocess calls
   "SLF001", # allow unit tests to exercise private helpers and module boundaries directly
-  "T201", # print statements allowed in test scripts and smoke helpers
+]
+"**/tests/**/test_*.py" = [
+  "ANN", # keep shared helper modules typed while relaxing annotations in test functions
 ]
 
 [tool.ty.terminal]
@@ -98,8 +135,6 @@ return-type-inference = "always" # infer returns on unannotated helpers (e.g. te
 all = "error" # enable all ty rules, opting out only of noisy gradual-typing checks
 redundant-condition-strict = "ignore" # allow defensive checks on narrowed or gradual types
 truthiness-test-of-none-union = "ignore" # allow idiomatic truthiness checks on str | None
-unsound-assignment = "ignore" # allow gradual Any assignments across dynamic boundaries
-unsound-return = "ignore" # allow gradual Any returns from dynamic helpers
 unsound-yield = "ignore" # allow gradual Any yields in fixtures and generators
 
 [tool.pytest]

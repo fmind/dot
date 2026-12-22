@@ -49,4 +49,6 @@ Prefer the repository's own release task when present.
 
 - [gh release manual](https://cli.github.com/manual/gh_release)
 - [GitHub release integrity](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity)
-- Companion skills: [commit messages](../../SKILL.md#commit-messages), [pull-request](../../../github/references/pull-request.md), [mise](../../../mise/SKILL.md).
+- [commit messages](../../SKILL.md#commit-messages)
+- [pull-request](../../../github/references/pull-request.md)
+- [mise](../../../mise/SKILL.md)

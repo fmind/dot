@@ -1,33 +1,42 @@
+#!/usr/bin/env python3
 """Check hand-authored SVG illustrations against the SVG guide and optionally render review screenshots."""
 
+from __future__ import annotations
+
 import argparse
+import contextlib
 import json
 import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 
 NS = "{http://www.w3.org/2000/svg}"
 SVG_NS = "http://www.w3.org/2000/svg"
 MIN_FONT_PX = 12.0
-FORBIDDEN = {
-    "script",
-    "foreignobject",
-    "iframe",
-    "object",
-    "embed",
-    "handler",
-    "animate",
-    "set",
-    "animatemotion",
-    "animatetransform",
-}
+MAX_SVG_BYTES = 5 * 1024 * 1024
+FORBIDDEN = frozenset(
+    {
+        "script",
+        "foreignobject",
+        "iframe",
+        "object",
+        "embed",
+        "handler",
+        "animate",
+        "set",
+        "animatemotion",
+        "animatetransform",
+    }
+)
 _UNSAFE_CSS_RE = re.compile(
     r"\\|@import|@font-face|(?:(?:-webkit-)?image-set|src)\s*\(|url\(\s*['\"]?\s*(?!#)",
     re.IGNORECASE,
@@ -37,7 +46,7 @@ _UNSAFE_PI_RE = re.compile(r"<\?(?!xml(?:\s|\?>))", re.IGNORECASE)
 _UNSAFE_DTD_RE = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 # Check px, unitless (SVG user units == px), and pt (* 4/3); relative units (em, rem, %) are skipped.
 FONT_SIZE = re.compile(r"font-size\s*:\s*([0-9.]+)(px|pt)?\s*(?=[;}\s!]|$)", re.IGNORECASE)
-BRAND_FONTS = re.compile(r'"Google Sans( Text| Code)?",\s*')
+BRAND_FONTS = re.compile(r"""(?:["'])?Google Sans(?: Text| Code)?(?:["'])?(?:\s*,\s*|\s*(?=[;}]|$))""")
 CHROMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
 MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
@@ -50,6 +59,7 @@ def _split_tag(tag: str) -> tuple[str, str]:
 
 
 def view_box(root: ET.Element) -> tuple[float, float] | None:
+    """Parse a finite positive (width, height) tuple from an SVG root viewBox attribute."""
     parts = (root.get("viewBox") or "").replace(",", " ").split()
     if len(parts) != 4:
         return None
@@ -77,16 +87,16 @@ def _check_root_a11y(root: ET.Element, text: str, width: float) -> list[str]:
         problems.append('root <svg> needs role="img"')
     ids = Counter(element.get("id") for element in root.iter() if element.get("id"))
     problems += [f"duplicate id {identifier!r}" for identifier, count in ids.items() if count > 1]
-    labelled = (root.get("aria-labelledby") or "").split()
+    labeled = (root.get("aria-labelledby") or "").split()
     for name in ("title", "desc"):
         element = root.find(NS + name)
         if element is None or not "".join(element.itertext()).strip():
             problems.append(f"missing non-empty <{name}> as a direct child of <svg>")
-        elif not element.get("id") or element.get("id") not in labelled:
+        elif not element.get("id") or element.get("id") not in labeled:
             problems.append(f"<{name}> needs an id referenced by aria-labelledby")
-    if not labelled:
+    if not labeled:
         problems.append("root <svg> needs aria-labelledby pointing at its <title> and <desc>")
-    problems += [f"aria-labelledby references missing id {ref!r}" for ref in labelled if ref not in ids]
+    problems += [f"aria-labelledby references missing id {ref!r}" for ref in labeled if ref not in ids]
     return problems
 
 
@@ -140,11 +150,16 @@ def _check_element_styles(tag: str, element: ET.Element) -> list[str]:
 def check(path: Path, width: float) -> list[str]:
     """Return guide violations; an empty list means the static checks pass."""
     try:
-        text = path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError:
-        return ["not valid UTF-8"]
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_SVG_BYTES + 1)
     except OSError as error:
         return [f"unreadable file: {error.strerror or error}"]
+    if len(raw) > MAX_SVG_BYTES:
+        return [f"file exceeds {MAX_SVG_BYTES} bytes limit"]
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return ["not valid UTF-8"]
     try:
         root = ET.fromstring(text)  # noqa: S314 - local first-party file; no entity expansion in ElementTree
     except ET.ParseError as error:
@@ -166,16 +181,21 @@ def check(path: Path, width: float) -> list[str]:
 
 
 def chrome() -> str:
+    """Locate an executable Chrome/Chromium binary, failing closed if CHROME override is invalid."""
     raw_env = os.environ.get("CHROME", "")
-    env_candidates = [raw_env, shutil.which(raw_env) or ""] if raw_env else []
-    candidates = [*env_candidates, *(shutil.which(name) or "" for name in CHROMES), MAC_CHROME]
+    if raw_env:
+        for candidate in (raw_env, shutil.which(raw_env) or ""):
+            if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+                return candidate
+        raise RuntimeError(f"CHROME={raw_env!r} is not an executable file; fix or unset CHROME")
+    candidates = [*(shutil.which(name) or "" for name in CHROMES), MAC_CHROME]
     for candidate in candidates:
-        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
             return candidate
     raise RuntimeError("no Chrome or Chromium found; set CHROME or use web-frontend/playwright to screenshot")
 
 
-def screenshot(
+def screenshot(  # noqa: PLR0913 - public keyword-only helper preserved for callers
     source: Path,
     out: Path,
     width: float,
@@ -202,37 +222,53 @@ def screenshot(
         preferences.write_text(
             json.dumps({"profile": {"default_content_setting_values": {"javascript": 2}}}), encoding="utf-8"
         )
-    completed = subprocess.run(
-        [
-            browser,
-            "--headless=new",
-            "--password-store=basic",
-            "--hide-scrollbars",
-            "--disable-gpu",
-            # Fail all host lookups, including loopback and IP literals.
-            # Ignore system proxies, which could resolve hosts remotely.
-            "--host-resolver-rules=MAP * ^NOTFOUND",
-            "--no-proxy-server",
-            f"--user-data-dir={profile}",
-            f"--window-size={math.ceil(width)},{math.ceil(height)}",
-            f"--screenshot={out.resolve()}",
-            source.resolve().as_uri(),
-        ],
+    cmd = [
+        browser,
+        "--headless=new",
+        "--password-store=basic",
+        "--hide-scrollbars",
+        "--disable-gpu",
+        # Fail all host lookups, including loopback and IP literals.
+        # Ignore system proxies, which could resolve hosts remotely.
+        "--host-resolver-rules=MAP * ^NOTFOUND",
+        "--no-proxy-server",
+        f"--user-data-dir={profile}",
+        f"--window-size={math.ceil(width)},{math.ceil(height)}",
+        f"--screenshot={out.resolve()}",
+        source.resolve().as_uri(),
+    ]
+    with subprocess.Popen(
+        cmd,
         stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=60,
-        check=False,
-    )
-    if completed.returncode or not out.is_file() or not out.stat().st_size:
-        tail = " ".join(completed.stderr.decode("utf-8", "replace").split())[-300:]
-        raise RuntimeError(f"{Path(browser).name} failed to render {source.name} (exit {completed.returncode}): {tail}")
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    ) as process:
+        try:
+            _, stderr = process.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            raise
+        finally:
+            if process.poll() is None:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGKILL)
+        returncode = process.returncode
+    if returncode or not out.is_file() or not out.stat().st_size:
+        tail = " ".join(stderr.decode("utf-8", "replace").split())[-300:]
+        raise RuntimeError(f"{Path(browser).name} failed to render {source.name} (exit {returncode}): {tail}")
     return out
 
 
-def render(path: Path, out: Path) -> list[Path]:
+def render(path: Path, out: Path, *, size: tuple[float, float] | None = None) -> list[Path]:
     """Screenshot the SVG directly with scripts/network blocked, in brand and fallback fonts."""
-    root = ET.parse(path).getroot()  # noqa: S314 - already checked local file
-    width, height = view_box(root) or (960.0, 540.0)
+    if size is None:
+        root = ET.parse(path).getroot()  # noqa: S314 - already checked local file
+        width, height = view_box(root) or (960.0, 540.0)
+    else:
+        width, height = size
     binary = chrome()
     # Stage beside the output so publication can rename each file atomically. No caller-owned
     # fallback SVG is overwritten, and old PNGs cannot masquerade as a successful new render.
@@ -249,7 +285,40 @@ def render(path: Path, out: Path) -> list[Path]:
         return [shot.replace(out / shot.name) for shot in shots]
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parsed_view_box_size(path: Path) -> tuple[float, float] | None:
+    try:
+        root = ET.parse(path).getroot()  # noqa: S314 - already checked local file
+    except ET.ParseError:
+        return None
+    return view_box(root)
+
+
+def _process_svg(path: Path, *, width: float, render_dir: Path | None) -> bool:
+    if path.is_dir():
+        problems = ["expected a file, got a directory"]
+    elif not path.is_file():
+        problems = ["file not found"]
+    else:
+        problems = check(path, width)
+    for problem in problems:
+        sys.stdout.write(f"{path}: {problem}\n")
+    if problems:
+        return True
+    sys.stdout.write(f"{path}: ok\n")
+    if not render_dir:
+        return False
+    render_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        shots = render(path, render_dir, size=_parsed_view_box_size(path))
+    except (RuntimeError, OSError, ET.ParseError, subprocess.TimeoutExpired) as error:
+        sys.stderr.write(f"{path}: render error: {error}\n")
+        return True
+    sys.stdout.write("".join(f"{path}: rendered {shot}\n" for shot in shots))
+    return False
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments, validate SVG files, and optionally render preview PNGs."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         allow_abbrev=False,
@@ -260,23 +329,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--width", type=float, default=960, help="expected viewBox width; 0 skips the check")
     parser.add_argument("--render", type=Path, metavar="DIR", help="also write brand and fallback-font PNGs to DIR")
     args = parser.parse_args(argv)
+    if not math.isfinite(args.width) or args.width < 0:
+        parser.error("--width must be a finite number >= 0")
+    if args.render and len(args.svg) > 1:
+        stems = Counter(path.stem for path in args.svg)
+        if dupes := sorted(stem for stem, count in stems.items() if count > 1):
+            sys.stderr.write(f"render error: duplicate SVG stem(s) would overwrite PNG output: {', '.join(dupes)}\n")
+            return 1
     failed = False
     for path in args.svg:
-        problems = check(path, args.width) if path.is_file() else ["file not found"]
-        failed |= bool(problems)
-        for problem in problems:
-            sys.stdout.write(f"{path}: {problem}\n")
-        if not problems:
-            sys.stdout.write(f"{path}: ok\n")
-            if args.render:
-                args.render.mkdir(parents=True, exist_ok=True)
-                try:
-                    shots = render(path, args.render)
-                except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-                    sys.stderr.write(f"{path}: render error: {error}\n")
-                    failed = True
-                else:
-                    sys.stdout.write("".join(f"{path}: rendered {shot}\n" for shot in shots))
+        failed |= _process_svg(path, width=args.width, render_dir=args.render)
     return 1 if failed else 0
 
 

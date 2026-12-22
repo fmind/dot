@@ -1,6 +1,8 @@
 # Google Sheets API Recipes
 
-Schema-verified `gws sheets` payloads for safe value writes, native Tables, gradient scales, filter-safe column widths, and error-token readback. Run all `gws` calls from a private `.env`-free `$SCRATCH` directory.
+Schema-verified `gws sheets` payloads for safe value writes, native Tables, gradient scales, filter-safe column widths, and error-token readback.
+
+Run all `gws` calls from a private `.env`-free `$SCRATCH` directory.
 
 ## 1. Split `RAW` Data and `USER_ENTERED` Formulas
 
@@ -89,4 +91,5 @@ printf '%s\n' "$resp" \
 
 ## Documentation
 
-- [Sheets `spreadsheets.batchUpdate`](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/batchUpdate) · [Sheets Tables](https://developers.google.com/workspace/sheets/api/guides/tables)
+- [Sheets `spreadsheets.batchUpdate`](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/batchUpdate)
+- [Sheets Tables](https://developers.google.com/workspace/sheets/api/guides/tables)

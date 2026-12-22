@@ -5,7 +5,7 @@ description: "Harden Go services with CrossOriginProtection, os.Root, crypto/mld
 
 # Go Security & Authentication
 
-Defend trust boundaries with standard Go 1.27+ primitives first and well-audited packages for OIDC, JWT, and password hashing.
+Defend trust boundaries with standard Go primitives first and well-audited packages for OIDC, JWT, and password hashing.
 
 Shared auth, webhook, cookie, header, SSRF, and upload rules live in [engineering/web-security](../../engineering/references/web-security.md).
 
@@ -13,22 +13,27 @@ Shared auth, webhook, cookie, header, SSRF, and upload rules live in [engineerin
 
 ### Platform and filesystem defenses
 
-- **CSRF (`net/http.CrossOriginProtection`)**: Wrap browser-facing state-changing handlers to reject cross-origin non-safe requests via `Sec-Fetch-Site` and `Origin`/`Host` checks without fragile static tokens.
+- **CSRF (`net/http.CrossOriginProtection`)**: Wrap browser-facing state-changing handlers to reject cross-origin non-safe requests via `Sec-Fetch-Site` and `Origin`/`Host` checks.
 - **Path confinement (`os.Root`)**: Read or write workspace-relative paths strictly through `os.OpenRoot(base)` to block traversal and symlink escapes.
-- **Post-quantum signatures (`crypto/mldsa`)**: Use Go 1.27's FIPS 204 ML-DSA package when designing long-lived signature systems (note FIPS 140-3 module version requirements).
-- **Security headers and uploads**: Set `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy`, strict CSP, and HSTS in prod, capping bodies with `http.MaxBytesReader`, sanitizing names with `filepath.Base`, checking `http.DetectContentType`, and confining writes with `os.Root`.
-- **SSRF IP pinning**: Pin validated IPs inside a custom `http.Transport.DialContext` using `net/netip` and `Unmap()` to block private, CGNAT, and NAT64 ranges, and re-validate redirects inside `CheckRedirect`.
+- **Post-quantum signatures (`crypto/mldsa`)**: Use stdlib FIPS 204 ML-DSA when designing long-lived signature systems (verify FIPS 140-3 module requirements).
+
+### HTTP headers, uploads, and egress
+
+- **Security headers**: Set the baseline response headers and strict CSP/HSTS defined in [engineering/web-security](../../engineering/references/web-security.md) for production traffic.
+- **Upload handling**: Cap bodies with `http.MaxBytesReader`, sanitize names with `filepath.Base`, inspect content via `http.DetectContentType`, and confine writes with `os.Root`.
+- **SSRF IP pinning**: Pin validated IPs inside `http.Transport.DialContext` via `net/netip` and `Unmap()` against private, CGNAT, and NAT64 ranges, re-validating redirects in `CheckRedirect`.
 
 ### Identity, tokens, and secrets
 
-- **OIDC and OAuth2**: Verify ID tokens and JWKS discovery with `github.com/coreos/go-oidc/v3` (never skip signature, `iss`, `aud`, or `exp` checks), or validate Cloud Run and Cloud Tasks tokens with `google.golang.org/api/idtoken.Validate`.
-- **JWT (`github.com/golang-jwt/jwt/v5`)**: Pin allowed algorithms explicitly via `jwt.WithValidMethods([]string{"RS256"})` (or `EdDSA`) and validate issuer, audience, and clock skew.
-- **Passwords (`golang.org/x/crypto/argon2`)**: Hash with Argon2id, random per-user `crypto/rand` salt, and compare derived bytes using `crypto/subtle.ConstantTimeCompare`.
-- **Webhooks**: Verify HMAC-SHA256 signatures over raw bounded request bytes with `hmac.Equal` and enforce a tight timestamp replay window.
+- **OIDC and OAuth2**: Verify ID tokens and JWKS discovery with `github.com/coreos/go-oidc/v3` (never skipping `iss`, `aud`, or `exp`), or validate Cloud Run/Tasks tokens via `google.golang.org/api/idtoken.Validate`.
+- **JWT (`github.com/golang-jwt/jwt/v5`)**: Pin allowed algorithms with `jwt.WithValidMethods([]string{"RS256"})` (or `EdDSA`) and validate issuer, audience, and clock skew.
+- **Passwords (`golang.org/x/crypto/argon2`)**: Hash with Argon2id, random `crypto/rand` salt, and compare with `crypto/subtle.ConstantTimeCompare`.
+- **Webhooks**: Verify HMAC-SHA256 signatures over raw bounded bytes with `hmac.Equal` and enforce a tight timestamp replay window.
 
 ### Continuous scanning
 
-- **Static and dependency gates**: Keep `gosec` enabled in `.golangci.yml` (excluding `_test.go` only), scan dependencies with `govulncheck` (`mise run vuln`, `-format sarif` for CI), and scan secrets with `betterleaks` ([code-security](../../code-security/SKILL.md)).
+- **Static linting**: Keep `gosec` enabled in `.golangci.yml` with exclusions scoped to `_test.go` only.
+- **Dependency and secret scans**: Run `govulncheck` (`mise run vuln`, `-format sarif` in CI) and betterleaks ([code-security](../../code-security/SKILL.md)).
 
 ## Documentation
 
@@ -36,4 +41,7 @@ Shared auth, webhook, cookie, header, SSRF, and upload rules live in [engineerin
 - [govulncheck](https://go.dev/doc/security/vuln/)
 - [go-oidc v3](https://pkg.go.dev/github.com/coreos/go-oidc/v3/oidc)
 - [golang-jwt v5](https://pkg.go.dev/github.com/golang-jwt/jwt/v5)
-- Companion guides: [engineering/web-security](../../engineering/references/web-security.md), [engineering/api-design](../../engineering/references/api-design.md), [code-security](../../code-security/SKILL.md), [http-api](http-api/GUIDE.md).
+- [engineering/web-security](../../engineering/references/web-security.md)
+- [engineering/api-design](../../engineering/references/api-design.md)
+- [code-security](../../code-security/SKILL.md)
+- [http-api](http-api/GUIDE.md)

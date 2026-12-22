@@ -51,6 +51,7 @@ func TestCLIBinary(t *testing.T) {
 		{"--unknown-flag"},
 		{"unknown-subcommand"},
 		{"greet", "--unknown-flag"},
+		{"greet", "unexpected-arg"},
 	} {
 		bad := exec.CommandContext(t.Context(), bin, tc...)
 		err = bad.Run()

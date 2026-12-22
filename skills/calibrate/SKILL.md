@@ -26,7 +26,11 @@ Baseline rules live in [humanize](../humanize/SKILL.md).
 
 ## Workflow
 
-### 1. Scope and record (Mode A: variant round)
+Steps 1 to 5 cover Mode A (variant round).
+
+For Mode B (human-edit diff on sent work), pair `draft.md` and `sent.md` per [round-layout](references/round-layout.md).
+
+### 1. Scope and record
 
 - Resolve Step 0 and save `PROMPT.md` in `.agents/calibrations/YYYY-MM-DD_<slug>/`.
 - Validate `/draft` (`DRAFT`-stamped) before `/write` on big decks, docs, and sheets.
@@ -49,7 +53,6 @@ python3 -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YYYY-
 
 - Record feedback in `FEEDBACK.md`, expand the winning slice to `2A.<ext>` while keeping `1A`-`1C`, and log the file map and lessons in `LOG.md`.
 - Stop the local server, and delete only temporary Workspace drafts after approval.
-- For Mode B (human-edit diff on sent work), pair `draft.md` and `sent.md` per [round-layout](references/round-layout.md).
 
 ### 5. Promote, smoke-test, and commit
 
@@ -58,13 +61,20 @@ python3 -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YYYY-
 - Apply dotfiles when editing a dotfile repo, then create one scoped Conventional Commit ([git-delivery](../git-delivery/SKILL.md)) staging only this round's paths, and never push without approval.
 
 ```bash
+dot context --project .
+# when editing fmind/dot:
 dot context --source . --project .
 mise run check:skills
-# when editing fmind/dot:
 mise run apply
 ```
 
 ## Documentation
 
 - [Round layout, Mode B diffs, and gotchas](references/round-layout.md)
-- Companion skills: [humanize](../humanize/SKILL.md), [draft](../draft/SKILL.md), [write](../write/SKILL.md), [skillify](../skillify/SKILL.md), [git-delivery](../git-delivery/SKILL.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [subagent](../subagent/SKILL.md).
+- [humanize](../humanize/SKILL.md)
+- [draft](../draft/SKILL.md)
+- [write](../write/SKILL.md)
+- [skillify](../skillify/SKILL.md)
+- [git-delivery](../git-delivery/SKILL.md)
+- [diagrams-as-code](../diagrams-as-code/SKILL.md)
+- [subagent](../subagent/SKILL.md)

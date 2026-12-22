@@ -5,17 +5,35 @@ description: "Zellij OSC 7501 turn attention, push alerts, brain context hooks."
 
 # Turn Attention and Hooks
 
-On `fmind/dot`, Zellij 0.46's built-in `attention` mode tracks coding-agent turns via OSC 7501 and forwards native terminal notifications (`OSC 9/777/99`) to Ghostty for OS popups. Restart open harnesses after config changes.
+On `fmind/dot`, Zellij's built-in `attention` mode tracks coding-agent turns via `OSC 7501` and forwards terminal alerts (`OSC 9/777/99`) to Ghostty.
+
+Restart open harnesses after config changes.
 
 ## Attention & Notification Routing
 
-- **Zellij attention and PTY colors (`dot_config/zellij/config.kdl`)**: Sets `env { TERM "xterm-256color" }` (keeps panes 256-color even from agent `TERM=dumb` shells) and `host_notification_protocol "auto"` (forwards pane OSC alerts to Ghostty). Enables `attention.startup_card "attention"`, `attention.idle_rule "watched"`, `attention.track_commands true`, and `attention.desktop_notifications` (`needs_you`, `failed`, `done`) all `true`. Binds `Alt i` (`GoToNextAttention`) and `Alt Shift i` (`ToggleSessionCard`) in `shared` so both work in Locked mode (`Ctrl g`), and unbinds `Alt o` in `shared_except "locked"`.
-- **Inside Zellij (OSC 7501 & OSC 9;4)**: `agy`, `copilot`, and `pi` emit OSC 7501 attention states natively inside Zellij 0.46 (`agy` `1.5.10+` stays working while waiting on non-daemon subagents and tasks, `1.6.1+` sends the conversation title in the `title` field on every state and enables OSC 9;4 inside `tmux` by default via `AGY_CLI_OSC94`, and `pi` detects Zellij's OSC 7501 query automatically, supports `PI_PROGRAM_STATUS=1`, and manages `terminal.showTerminalProgress: true` for OSC 9;4 progress). Pi's `notify.ts` skips OSC 777/99 inside Zellij and `copilot.fish` sets `COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=1` (Copilot falls back to the OS backend inside Zellij) so Zellij owns desktop alerts without duplicate popups.
-- **Outside Zellij (OSC 777/99)**: `agy` (`notifications: true`), `copilot` (`terminalNotifications: true`), and Pi's `notify.ts` emit terminal notifications directly.
-- **Preserved mobile and Remote Control push**: Antigravity Remote Control keeps `enableNotificationsForSpecialEvents: true`.
+### Zellij configuration
+
+- **Canonical source**: [dot_config/zellij/config.kdl](https://github.com/fmind/dot/blob/main/dot_config/zellij/config.kdl) enables `attention` desktop notifications (`needs_you`, `failed`, `done`) with command tracking and startup card.
+- **Protocol default**: It leaves `host_notification_protocol` at Zellij's default `"auto"` (omitting any override) so pane OSC alerts forward to Ghostty.
+- **PTY colors and bindings**: It forces `TERM "xterm-256color"` and binds attention navigation in `shared` mode so shortcuts work inside Locked mode (`Ctrl g`).
+
+### Inside Zellij (`OSC 7501` and `OSC 9;4`)
+
+| Host        | Turn attention and alert behavior                                                                                                                                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Antigravity | Emits `OSC 7501` natively, stays working while waiting on non-daemon subagents or tasks, sends conversation titles, and enables `OSC 9;4` in `tmux` via `AGY_CLI_OSC94`.                                                                            |
+| Pi          | Detects Zellij's `OSC 7501` query, supports `PI_PROGRAM_STATUS=1`, and seeds `terminal.showTerminalProgress: true` under `defaults` (not `managed`) in [configs/pi-settings.json](https://github.com/fmind/dot/blob/main/configs/pi-settings.json). |
+| Copilot     | Emits `OSC 7501` natively while [dot-harness](https://github.com/fmind/dot/blob/main/dot_local/bin/executable_dot-harness) sets `COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=1` so Zellij owns alerts without duplicates.                                 |
+
+- **Optional Pi alerts**: If opted into `fmind/pi-extensions`, `notify.ts` skips `OSC 777/99` inside Zellij to avoid duplicate popups.
+
+### Outside Zellij and Remote Control
+
+- **Direct terminal alerts**: Outside Zellij, `agy` (`notifications: true`), `copilot` (`terminalNotifications: true`), and optional Pi `notify.ts` (`fmind/pi-extensions`) emit `OSC 777/99` directly.
+- **Remote Control push**: Antigravity Remote Control keeps `enableNotificationsForSpecialEvents: true`.
 
 ## Brain Session Context Hooks
 
-- **Hook lifecycle**: A brain setup can install an `agy` `SessionStart` hook in `~/.gemini/config/hooks.json` injecting a persistent `systemMessage`, whereas `PreInvocation` fires on every model call (see the Brain Framework [operations guide](https://fmind.github.io/brain-framework/operations/)).
+- **Hook lifecycle**: A brain setup can install an `agy` `SessionStart` hook in `~/.gemini/config/hooks.json` injecting a persistent `systemMessage`, whereas `PreInvocation` fires on every model call per the [Brain Framework operations guide](https://fmind.github.io/brain-framework/operations/).
 - **Permissions**: Keep `~/.gemini/config/hooks.json` at `0600` without touching host or brain hooks.
-- **Multi-tenant isolation**: On multi-tenant workstations, gate brain hook output on canonicalized (`realpath`) containment under a trusted tenant root directory (with repo owner only as an extra AND-condition), and keep client skills project-local per [project-setup](project-setup.md).
+- **Multi-tenant isolation**: Gate brain hook output on canonicalized `realpath` containment under a trusted tenant root directory (with repo owner only as an extra AND-condition), and keep client skills project-local per [project-setup](project-setup.md).

@@ -1,11 +1,11 @@
 ---
 name: write
-description: "Build final Google Docs, Sheets, Slides (including editable UI mockups), Gmail drafts, Typst PDF briefs/16:9 decks, and offline HTML prototypes/dashboards."
+description: "Build final Google Docs, Sheets, Slides (including editable UI mockups), Gmail drafts, and offline HTML prototypes/dashboards."
 ---
 
 # Write Finished Deliverables
 
-Turn an approved [draft](../draft/SKILL.md) or direct brief into a finished deliverable across Docs, Sheets, Slides, Gmail drafts (never send), Typst PDF/PPTX, or offline HTML.
+Turn an approved [draft](../draft/SKILL.md) or direct brief into a finished deliverable across Docs, Sheets, Slides, Gmail drafts (never send), or offline HTML.
 
 Follow [humanize](../humanize/SKILL.md) for alignment, voice, and pre-send gates, [calibrate](../calibrate/SKILL.md) when framing is open, and [diagrams-as-code](../diagrams-as-code/SKILL.md) for visuals, keeping this skill focused on channel plumbing ([gws](../gws/SKILL.md), `077` scratch dirs, verified uploads).
 
@@ -31,16 +31,26 @@ Run [draft](../draft/SKILL.md) first and wait for approval on big decks or multi
 
 <!-- guides:start -->
 
-- [doc](references/doc/GUIDE.md): Create or update Google Docs (.gdoc or native .md) via gws, or standalone Typst PDF briefs (fmind-brief).
+- [doc](references/doc/GUIDE.md): Create or update Google Docs (.gdoc or native .md) via gws.
 - [html](references/html/GUIDE.md): Create self-contained offline HTML dashboards, clickable UI prototypes, and briefs in Python (htpy, daisyUI 5, Altair), then upload via gws.
 - [mail](references/mail/GUIDE.md): Draft Gmail emails and replies in the recipient's language without sending.
-- [mockups](references/mockups/GUIDE.md): Create 100% native editable 16:9 UI mockups and layout variants in Google Slides instead of Figma for fast team co-editing.
+- [mockups](references/mockups.md): Create 100% native editable 16:9 UI mockups and layout variants in Google Slides instead of Figma for fast team co-editing.
 - [sheets](references/sheets/GUIDE.md): Create or update Google Sheets (and optional .xlsx export) via gws sheets and Drive upload.
 - [slides](references/slides/GUIDE.md): Create or update native editable Google Slides via gws slides and Drive upload.
-- [typst-deck](references/typst-deck/GUIDE.md): Create 16:9 Typst decks, PDF/PPTX, and figure cards, then upload via gws.
 
 <!-- guides:end -->
 
 ## Documentation
 
-- Companion skills: [draft](../draft/SKILL.md) (idea-first wireframes for big docs and decks), [humanize](../humanize/SKILL.md) (simplicity rules and golden examples), [gws](../gws/SKILL.md), [proposal](../proposal/SKILL.md), [extract](../extract/SKILL.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [subagent](../subagent/SKILL.md).
+### Planning and voice
+
+- [draft](../draft/SKILL.md): Idea-first wireframes for big docs and decks.
+- [humanize](../humanize/SKILL.md): Simplicity rules and golden examples.
+- [proposal](../proposal/SKILL.md): Commercial proposals and pricing memos.
+- [subagent](../subagent/SKILL.md): Read-only adversarial review gates.
+
+### Channels and inputs
+
+- [gws](../gws/SKILL.md): Google Workspace CLI and Drive uploads.
+- [extract](../extract/SKILL.md): Extract source docs, media, and decks.
+- [diagrams-as-code](../diagrams-as-code/SKILL.md): Diagrams, charts, and terminal demos.

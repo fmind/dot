@@ -16,7 +16,7 @@ Emit lean, vendor-neutral structured JSON logs and correlated traces without lea
 
 ## Tracing, OTLP, and GenAI Spans
 
-- **Trace correlation fields**: Inject `trace_id`, `span_id`, `trace_sampled`, and `logging.googleapis.com/trace` plus `spanId` so logs join directly with traces.
+- **Trace correlation fields**: Inject `trace_id`, `span_id`, and Cloud Logging's `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and `logging.googleapis.com/trace_sampled` so logs join directly with traces.
 - **Opt-in OTLP HTTP**: Enable OpenTelemetry OTLP export over `http/protobuf` port `4318` only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 - **Bounded export and shutdown**: Cap exporter timeouts at roughly `5s`, bound queues so collector outages never block requests, and flush spans gracefully on shutdown.
 - **GenAI privacy**: Emit `gen_ai.operation.name`, model, tokens, and tool names while setting `ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS=false` and unsetting `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`.
@@ -29,7 +29,14 @@ Emit lean, vendor-neutral structured JSON logs and correlated traces without lea
 
 ## Documentation
 
+### External standards
+
 - [Cloud Logging structured logs](https://docs.cloud.google.com/logging/docs/structured-logging)
 - [OTLP exporter configuration](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/)
 - [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/tree/main/docs/gen-ai)
-- Companion guides: [python/observability](../../python/references/observability.md), [go/observability](../../go/references/observability.md), [gcloud/cloud-run](../../gcloud/references/cloud-run/GUIDE.md).
+
+### Companion guides
+
+- [python/observability](../../python/references/observability.md)
+- [go/observability](../../go/references/observability.md)
+- [gcloud/cloud-run](../../gcloud/references/cloud-run/GUIDE.md)

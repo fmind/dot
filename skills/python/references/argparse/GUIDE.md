@@ -5,27 +5,37 @@ description: "Design CLI contracts (streams, exits, JSON) and build stdlib argpa
 
 # CLI Contracts & Python CLIs
 
-Define a stable human and machine CLI contract in any language, defaulting to stdlib `argparse` (0 deps, ~40 ms cold startup).
+Define a stable human and machine CLI contract using stdlib `argparse` (`0` deps, fast cold startup).
 
-Reach for [external CLI frameworks](references/cli-frameworks.md) (`click` or `typer`) only when deeply nested typed command trees truly outgrow stdlib, while [foundation](../foundation/GUIDE.md) owns packaging.
+Use [external CLI frameworks](references/cli-frameworks.md) only when deeply nested typed command trees outgrow stdlib, while [foundation](../foundation/GUIDE.md) owns packaging.
 
 ## Defaults for New CLIs
 
 Apply [engineering/cli-contracts](../../../engineering/references/cli-contracts.md) for help, streams, exits, `NO_COLOR`/TTY, machine JSON, secrets, config precedence, and safety.
 
-- **Python specifics**: Exit cleanly on `BrokenPipeError`, route bad input through `parser.error(...)` for exit `2`, and set `NO_COLOR=1` in tests since Python `3.14+` colors TTY help and errors.
-- **Keep CLI modules lean**: Use `argparse` (`allow_abbrev=False`, ~40 ms cold start) for standard CLIs, preserving existing public contracts and side-effect-free help and version.
+- **Python specifics**: Exit cleanly on `BrokenPipeError`, route bad input through `parser.error(...)` for exit `2`, and set `NO_COLOR=1` in tests because modern Python colors TTY help and errors.
+- **Keep CLI modules lean**: Use `argparse` with `allow_abbrev=False` for standard CLIs and preserve side-effect-free help and version.
 
 ## Workflow
 
 ### 1. Bootstrap the package or script
 
-- Follow [bootstrap](references/bootstrap.md) for packaged CLIs, or [script](../script/GUIDE.md) for single-file scripts.
+- **Single-file scripts**: Use [script](../script/GUIDE.md).
+- **Starter code**: Layer onto [foundation](../foundation/GUIDE.md) using [init-cli.py](templates/init-cli.py) at `src/<package>/__init__.py` and [main.py.template](templates/main.py.template) at `src/<package>/__main__.py`.
+- **Default shape**: Keep lazy `--version` via `importlib.metadata`, `--no-color`, `use_color`/`style`/`write_json`, `-h`/`--help`, and exit `2` on bare `<slug>`.
+- **Optional helpers**: Drop subparsers for single-command tools, add [completions](references/completions.md) only when needed, and split `formatting.py` past ~200 lines.
+- **Entry point and tests**: Wire `<slug> = "<package>:main"` under `[project.scripts]`, add `patch = ["subprocess"]` only with `pytest-cov`, and copy [test_smoke.py.template](templates/test_smoke.py.template) and [test_cli.py.template](templates/test_cli.py.template).
+- **Acceptance specs**: Add `pytest-claims` specs under `tests/claims/` per [testing/acceptance](../testing/references/acceptance.md) past tiny utilities.
+- **Qualify**: Document tasks in `AGENTS.md`, pass repo gates, install the wheel in a fresh venv, and check `<slug>`, `python -m <package>`, `--help`, `--version`, and exit `2`.
+
+```bash
+uv run <slug> greet
+```
 
 ### 2. Isolate `Namespace` at the boundary
 
 - Build parsers in `build_parser()`, bind subparsers via `set_defaults(handler=...)`, and unpack `args` into typed handlers or a typed dataclass.
-- Pass `allow_abbrev=False` (Python `3.15+` enables `suggest_on_error=True` by default; on `3.14` set it explicitly, while `3.10`-`3.13` raises `TypeError` on the kwarg).
+- Pass `allow_abbrev=False`, noting `suggest_on_error=True` defaults on in modern Python and needs explicit opt-in or omission on older minors.
 
 ### 3. Fail invalid input with exit `2`
 
@@ -40,15 +50,20 @@ Apply [engineering/cli-contracts](../../../engineering/references/cli-contracts.
 
 ### Parsers and flags
 
-- **Subparsers**: `add_parser(name, help=...)` fills parent summaries (omit `help` to hide internal commands), and `add_subparsers(title="commands", metavar="COMMAND", required=True)` exits `2` on bare groups.
+- **Subparsers**: `add_parser(name, help=...)` fills parent summaries, omitting `help` hides internal commands, and `add_subparsers(title="commands", metavar="COMMAND", required=True)` exits `2` on bare groups.
 - **Repeated root flags**: Pass `default=argparse.SUPPRESS` when repeating a root flag like `--no-color` on subcommands so it never clobbers the root value.
 - **Env defaults**: Build parsers inside `main()` reading `os.environ.get("APP_CONFIG") or None`.
 
 ### Output and startup
 
-- **TTY colors in tests**: Python `3.14+` colors TTY help and errors (`NO_COLOR`, `FORCE_COLOR`, `PYTHON_COLORS`), so set `NO_COLOR=1` and strip forcing vars in tests.
-- **Tables and completions**: Use [formatting & Fish completions](references/completions.md) (zero-dep tables and dynamic completions without `argcomplete` or `rich`), reserving `rich` or `textual` (markup disabled on untrusted text) strictly for interactive human TUIs.
-- **Startup latency**: Profile with `uv run python -X importtime -c 'import <package>'` and defer heavy SDKs or cold subcommands with PEP 810 `lazy import` (`3.15+`) or `__lazy_modules__` (`3.14`/`3.15`).
+- **TTY colors in tests**: Set `NO_COLOR=1` and strip `FORCE_COLOR` and `PYTHON_COLORS` in tests.
+- **Tables and completions**: Use [formatting & Fish completions](references/completions.md) without `argcomplete` or `rich`, reserving Rich or Textual with markup disabled on untrusted text for interactive human TUIs.
+- **Startup latency**: Defer heavy SDKs or cold subcommands with PEP 810 `lazy import`, or `__lazy_modules__` on older minors.
+
+```bash
+# profile package import time:
+uv run python -X importtime -c 'import <package>'
+```
 
 ## Documentation
 

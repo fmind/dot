@@ -5,7 +5,9 @@ description: "Model attack paths, trust boundaries, abuse cases, and controls."
 
 # Threat Model
 
-Surface plausible design-level abuse paths that change architecture, plans, or tests. [code-review](code-review/GUIDE.md) owns scanner runs and point vulnerabilities.
+Surface plausible design-level abuse paths that change architecture, plans, or tests.
+
+[code-review](code-review/GUIDE.md) owns scanner runs and point vulnerabilities.
 
 ## Workflow
 
@@ -30,6 +32,9 @@ Surface plausible design-level abuse paths that change architecture, plans, or t
 
 ## Documentation
 
-- Upstream preview skill: `codex-security` (`threat-model` in `openai/plugins`), avoiding overlapping-trigger installs per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md)
-- Adapted from [defending-code-reference-harness threat-model](https://github.com/anthropics/defending-code-reference-harness/blob/d3bea6b5793b5f3d59a75ebe69a58efa88383145/.claude/skills/threat-model/SKILL.md) (Apache-2.0), [Trail of Bits sharp-edges](https://github.com/trailofbits/skills/blob/7b9bd5f950f89a9ba71b249b9801c1a95be3928e/plugins/sharp-edges/skills/sharp-edges/SKILL.md), and [gstack CSO](https://github.com/garrytan/gstack/blob/960c3a8d6c4d14cb4c5e551a8847f8ec7c4267df/cso/SKILL.md)
-- Companion skills: [skill-security-review](skill-security-review/GUIDE.md), [full-review](../../full-review/SKILL.md).
+- Upstream preview `codex-security` (`threat-model` in `openai/plugins`): avoid overlapping-trigger installs per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md).
+- [defending-code-reference-harness threat-model](https://github.com/anthropics/defending-code-reference-harness/blob/d3bea6b5793b5f3d59a75ebe69a58efa88383145/.claude/skills/threat-model/SKILL.md) (Apache-2.0)
+- [Trail of Bits sharp-edges](https://github.com/trailofbits/skills/blob/7b9bd5f950f89a9ba71b249b9801c1a95be3928e/plugins/sharp-edges/skills/sharp-edges/SKILL.md)
+- [gstack CSO](https://github.com/garrytan/gstack/blob/960c3a8d6c4d14cb4c5e551a8847f8ec7c4267df/cso/SKILL.md)
+- [skill-security-review](skill-security-review/GUIDE.md)
+- [full-review](../../full-review/SKILL.md)

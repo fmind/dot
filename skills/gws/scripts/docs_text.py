@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Extract labeled text sections from saved Docs JSON, including nested tabs."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +30,15 @@ def _annotate_suggestion(element: dict[str, Any], text: str) -> str:
     return text
 
 
+_CHIP_EXTRACTORS: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "person": ("person", "personProperties", ("name", "email")),
+    "richLink": ("link", "richLinkProperties", ("title", "uri")),
+    "dateElement": ("date", "dateElementProperties", ("displayText",)),
+    "dropdown": ("dropdown", "dropdownProperties", ("displayValue",)),
+    "footnoteReference": ("footnote", "", ("footnoteNumber",)),
+}
+
+
 def _paragraph_run_text(run: dict[str, Any]) -> str:
     if "textRun" in run:
         text_run = run["textRun"] or {}
@@ -35,25 +47,12 @@ def _paragraph_run_text(run: dict[str, Any]) -> str:
         return _annotate_suggestion(text_run, raw)
     if "inlineObjectElement" in run:
         return _annotate_suggestion(run["inlineObjectElement"] or {}, "[inline object]")
-    if "person" in run:
-        person_el = run["person"] or {}
-        person = person_el.get("personProperties") or {}
-        return _annotate_suggestion(person_el, chip("person", person.get("name") or person.get("email")))
-    if "richLink" in run:
-        link_el = run["richLink"] or {}
-        link = link_el.get("richLinkProperties") or {}
-        return _annotate_suggestion(link_el, chip("link", link.get("title") or link.get("uri")))
-    if "dateElement" in run:
-        date_el = run["dateElement"] or {}
-        date = date_el.get("dateElementProperties") or {}
-        return _annotate_suggestion(date_el, chip("date", date.get("displayText")))
-    if "dropdown" in run:
-        dropdown_el = run["dropdown"] or {}
-        dropdown = dropdown_el.get("dropdownProperties") or {}
-        return _annotate_suggestion(dropdown_el, chip("dropdown", dropdown.get("displayValue")))
-    if "footnoteReference" in run:
-        footnote = run["footnoteReference"] or {}
-        return _annotate_suggestion(footnote, chip("footnote", footnote.get("footnoteNumber")))
+    for key, (kind, props_key, fields) in _CHIP_EXTRACTORS.items():
+        if key in run:
+            element = run[key] or {}
+            source = (element.get(props_key) or {}) if props_key else element
+            label = next((source.get(f) for f in fields if source.get(f)), None)
+            return _annotate_suggestion(element, chip(kind, label))
     return ""
 
 
@@ -76,6 +75,7 @@ def structural_text(elements: list[dict[str, Any]]) -> str:
 
 
 def extract(document: Any) -> dict[str, Any]:
+    """Extract labeled body, header, footer, and footnote sections from a Docs JSON object."""
     if not isinstance(document, dict) or "error" in document:
         raise InputError("Expected a successful documents.get object.")
     sections: list[dict[str, Any]] = []
@@ -120,13 +120,19 @@ def extract(document: Any) -> dict[str, Any]:
     }
 
 
-def main() -> int:
-    parser_kwargs: dict[str, Any] = {"suggest_on_error": True} if sys.version_info >= (3, 14) else {}
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, **parser_kwargs)
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments and extract structured text from a saved documents.get JSON file."""
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    if sys.version_info >= (3, 14):
+        parser.suggest_on_error = True
     parser.add_argument("input", help="Saved documents.get JSON file, or - for stdin")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
-        text = sys.stdin.read() if args.input == "-" else Path(args.input).read_text(encoding="utf-8")
+        try:
+            text = sys.stdin.read() if args.input == "-" else Path(args.input).read_text(encoding="utf-8")
+        except OSError as error:
+            sys.stderr.write(f"docs_text: Unreadable input file ({type(error).__name__}): {args.input}\n")
+            return 1
         try:
             document = json.loads(text)
         except json.JSONDecodeError as error:
@@ -136,7 +142,7 @@ def main() -> int:
         sys.stderr.write(f"docs_text: {error}\n")
         return 1
     # Other errors can quote the input (a UnicodeDecodeError names its bytes), so print only their type.
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
         sys.stderr.write(
             f"docs_text: Invalid or unreadable Docs input ({type(error).__name__}); fetch full tab content.\n"
         )

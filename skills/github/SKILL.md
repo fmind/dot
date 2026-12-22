@@ -53,7 +53,7 @@ betterleaks stdin --redact < body.md
 
 <!-- guides:start -->
 
-- [arbitre](references/arbitre.md): Lint and audit GitHub Actions workflows and Dependabot with arbitre (formerly jactionlint).
+- [arbitre](references/arbitre.md): Lint and audit GitHub Actions workflows and Dependabot with arbitre.
 - [bootstrap](references/bootstrap.md): Create a new repository: location, visibility, stack composition, shared layer, checks, and first push.
 - [ci-cd](references/ci-cd/GUIDE.md): Wire Python and Go CI, scheduled security scans, and OIDC PyPI/OCI/Pages/GoReleaser CD.
 - [dependabot](references/dependabot.md): Configure Dependabot for monthly Actions bumps and security-only lockfile PRs.
@@ -66,11 +66,13 @@ betterleaks stdin --redact < body.md
 
 ## Official Skills
 
-- Upstream `cli/cli` ships `gh` (skip installing alongside this skill per [vendor-skill policy](../agent-harnesses/references/vendor-skills.md#name-collisions)) and `gh-skill`.
+- Upstream `cli/cli` ships `gh`, skipped alongside this skill per [vendor-skill policy](../agent-harnesses/references/vendor-skills.md#name-collisions), and `gh-skill`.
 
 ## Documentation
 
 - [GitHub CLI manual](https://cli.github.com/manual/)
 - [GitHub Actions](https://docs.github.com/en/actions)
 - [Dependabot](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain)
-- Companion skills: [git-delivery](../git-delivery/SKILL.md), [mise](../mise/SKILL.md), [code-security](../code-security/SKILL.md).
+- [git-delivery](../git-delivery/SKILL.md)
+- [mise](../mise/SKILL.md)
+- [code-security](../code-security/SKILL.md)

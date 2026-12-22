@@ -41,4 +41,6 @@ Require every third-party dependency to clear its tier bar below unless justifie
 
 ## Documentation
 
-- Companion guides: [python/craft](../../python/references/craft/GUIDE.md), [go/craft](../../go/references/craft/GUIDE.md), [python/library-maintenance](../../python/references/craft/references/library-maintenance.md).
+- [python/craft](../../python/references/craft/GUIDE.md)
+- [go/craft](../../go/references/craft/GUIDE.md)
+- [python/library-maintenance](../../python/references/craft/references/library-maintenance.md)

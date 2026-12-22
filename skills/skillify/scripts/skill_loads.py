@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Count the sessions that loaded each skill from local agy, Copilot CLI, and Pi transcripts.
 
 A load is a file-read tool call touching a catalog skill's SKILL.md, references/, scripts/, assets/, or templates/;
@@ -8,6 +9,8 @@ Limits: path matching also counts repo edits reading `skills/<name>/...` inside 
 `~/.agents/skills/`).
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import re
@@ -17,7 +20,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -43,7 +46,9 @@ def _loads_line(line: bytes) -> dict[str, object] | None:
             return None
     except (ValueError, RecursionError):  # fmt: skip
         return None
-    return record if isinstance(record, dict) else None
+    if not isinstance(record, dict):
+        return None
+    return {str(key): value for key, value in record.items()}
 
 
 def agy_loads(path: Path) -> set[str]:
@@ -118,6 +123,7 @@ def _iter_glob_files(root: Path, pattern: str, *, since: float) -> list[list[Pat
 
 
 def agy_transcripts(root: Path) -> Iterator[Path]:
+    """Yield the preferred JSONL transcript file inside each agy conversation directory."""
     try:
         directories = list(root.iterdir()) if root.is_dir() else []
     except OSError:
@@ -220,9 +226,24 @@ def _repo_created_dates(git: str, parent_dir: Path, entries: list[tuple[str, Pat
         repo_root = Path(top.stdout.strip()).resolve()
         rel_to_name = {resolved.relative_to(repo_root).as_posix(): name for name, resolved in entries}
         log = subprocess.run(
-            [git, "-C", str(repo_root), "log", "--diff-filter=A", "--name-only", "--format=%cs", "--", *rel_to_name],
+            [
+                git,
+                "-C",
+                str(repo_root),
+                "-c",
+                "core.quotepath=false",
+                "log",
+                "--no-renames",
+                "--diff-filter=A",
+                "--name-only",
+                "--format=%cs",
+                "--",
+                *rel_to_name,
+            ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=10,
         )
@@ -272,10 +293,12 @@ def _created_dates(skills_dir: Path, days: int) -> tuple[dict[str, str], set[str
             text = skill_md.read_text(encoding="utf-8", errors="replace")[:1500]
         except OSError:
             continue
-        if not text.startswith("---"):
+        if not text.startswith(("---\n", "---\r\n")):
             continue
         end = text.find("\n---", 3)
-        match = _CREATED_RE.search(text[3:end] if end != -1 else text)
+        if end == -1:
+            continue
+        match = _CREATED_RE.search(text[3:end])
         if not match:
             continue
         all_dates[skill_md.parent.name] = match.group(1)
@@ -292,7 +315,8 @@ def _created_dates(skills_dir: Path, days: int) -> tuple[dict[str, str], set[str
     return valid_dates, recent
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments and report skill load counts from local agent transcripts."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -316,10 +340,14 @@ def main() -> int:
         help="Exclude a session that loaded N skills or more: a catalog review, not a task (default: 8)",
     )
     parser.add_argument("-j", "--json", action="store_true", help="Emit one JSON document")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.days < 1 or args.audit < 2:
         parser.error("--days must be at least 1 and --audit at least 2")
-    catalog = {path.parent.name for path in args.skills.glob("*/SKILL.md") if path.is_file()}
+    try:
+        catalog = {path.parent.name for path in args.skills.glob("*/SKILL.md") if path.is_file()}
+    except OSError as error:
+        sys.stderr.write(f"skill_loads: unreadable skills directory {args.skills} ({type(error).__name__})\n")
+        return 1
     if not catalog:
         parser.error(f"no skills found under {args.skills}")
     sessions, audits, rows = count(Path.home(), catalog, since=time.time() - args.days * 86400, audit=args.audit)

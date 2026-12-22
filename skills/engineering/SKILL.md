@@ -28,4 +28,15 @@ Shared engineering contracts applied across Python, Go, and polyglot projects wi
 
 ## Documentation
 
-- Companion skills: [python](../python/SKILL.md), [go](../go/SKILL.md), [docs](../docs/SKILL.md), [code-security](../code-security/SKILL.md), [spec](../spec/SKILL.md), [mise](../mise/SKILL.md), [full-review](../full-review/SKILL.md).
+### Stack skills
+
+- [python](../python/SKILL.md)
+- [go](../go/SKILL.md)
+- [code-security](../code-security/SKILL.md)
+
+### Workflow skills
+
+- [docs](../docs/SKILL.md)
+- [spec](../spec/SKILL.md)
+- [mise](../mise/SKILL.md)
+- [full-review](../full-review/SKILL.md)

@@ -1,6 +1,5 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
-# Shared repo-core baseline: skills/mise/templates/repo-core.toml.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
 min_version = "2026.12.12"
@@ -18,6 +17,9 @@ task.run_auto_install = false
 # [tool_config]
 # locked = true
 
+[task_config]
+dir = "{{config_root}}"
+
 [vars]
 uv = "uv run --locked"
 
@@ -34,19 +36,16 @@ shellcheck = "latest"
 uv = "latest"
 
 [tasks.all]
-alias = "a"
 description = "Run static checks, offline tests, and build"
 run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
 [tasks.build]
-alias = "b"
 description = "Build the wheel and source distribution"
 sources = ["pyproject.toml", "README.md", "LICENSE", "src/**/*"]
 outputs = ["dist/*.whl", "dist/*.tar.gz"]
 run = "uv build --clear --no-sources"
 
 [tasks.check]
-alias = "c"
 description = "Run all offline static checks"
 output = "summary"
 run = [
@@ -63,18 +62,21 @@ run = [
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
+[tasks."check:mermaid"]
+description = "Validate Mermaid diagrams in README.md, docs/, and .mmd files (strict v13)"
+# Uses workstation-installed check_mermaid.py and global npm:mermaid; pin node + npm:mermaid and vendor the script to gate CI.
+run = "python3 -I ~/.agents/skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --strict-warnings ."
+
 [tasks.claims]
 description = "Run claim tests and regenerate claims/"
 env.TZ = "UTC"
 run = "{{vars.uv}} pytest tests/claims --claims"
 
 [tasks.clean]
-alias = "n"
 description = "Remove build artifacts and caches"
 run = "rm -rf .cache .hypothesis .pytest_cache .ruff_cache .ty_cache build dist"
 
 [tasks.format]
-alias = "f"
 description = "Format Python sources, docs, and config files"
 run = [
   "{{vars.uv}} ruff check --select=I --fix-only",
@@ -83,21 +85,18 @@ run = [
 ]
 
 [tasks.install]
-alias = "i"
 description = "Sync the locked environment, refusing known malware, and install git hooks"
 env = { UV_MALWARE_CHECK = "1" }
 # Preview OSV malware lookup (about 1 s, needs network); routine `uv run` calls skip it.
 run = ["uv sync --all-groups --locked", "lefthook install"]
 
 [tasks.test]
-alias = "t"
 description = "Run the offline test suite with a visible randomly seed"
 env.TZ = "UTC"
 # Keep the pytest header (prints --randomly-seed for flake replay); add --claims-check once tests/claims/ has specs.
 run = "{{vars.uv}} pytest"
 
 [tasks.upgrade]
-alias = "u"
 description = "Upgrade Python dependencies to latest compatible versions, refusing known malware"
 env = { UV_MALWARE_CHECK = "1" }
 run = "uv sync --all-groups --upgrade"

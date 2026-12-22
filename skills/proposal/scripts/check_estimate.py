@@ -56,6 +56,11 @@ def _s2(value: Decimal) -> str:
     return f"{_q2(value):.2f}"
 
 
+def _format_decimal_exact(value: Decimal) -> str:
+    normalized = value.normalize()
+    return "0" if normalized == 0 else format(normalized, "f")
+
+
 def _dec(raw: Any, field: str) -> Decimal:
     if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
         raise ValueError(f"{field} must be a number.")  # noqa: TRY004 - JSON schema validation error
@@ -145,6 +150,7 @@ def _aggregate_tasks(raw_tasks: list[Any], violations: list[str]) -> dict[str, A
 
 
 def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Validate a WBS estimate spec and compute exact Decimal effort and pricing totals."""
     if (
         not isinstance(spec, dict)
         or not isinstance(spec.get("tasks"), list)
@@ -178,7 +184,7 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
             "delivery_p50": _s2(agg["del_p50"]),
             "overhead_p50": _s2(ovh),
             "overhead_share_pct": _s2(ovh_share * 100),
-            "utilization": f"{p['util']:.2f}",
+            "utilization": _format_decimal_exact(p["util"]) if p["util"] != _q2(p["util"]) else f"{p['util']:.2f}",
             "effective_days_p50": _s2(eff_days),
             "working_days_per_year": str(p["wdays"]),
             "fte_years_p50": f"{fte_yr:.3f}",
@@ -197,7 +203,7 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
         "pricing": {
             "rate": _s2(rate),
             "currency": p["currency"],
-            "tax_rate": f"{p['tax']:.4f}".rstrip("0").rstrip(".") or "0",
+            "tax_rate": _format_decimal_exact(p["tax"]),
             "discount_pct": _s2(p["disc"]),
             "contingency_pct": _s2(p["cont"]),
             "subtotal_excl_tax": _s2(sub),
@@ -215,6 +221,7 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse CLI arguments, validate a WBS estimate spec, and print totals."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         epilog=SCHEMA_HELP,

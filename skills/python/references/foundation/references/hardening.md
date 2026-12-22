@@ -1,30 +1,72 @@
 # Python Hardening, Workspaces, & Structural Gates
 
-Opt-in supply-chain hardening, workspace/registry layout, and mechanical architecture gates layered onto [foundation](../GUIDE.md).
+Layer opt-in supply-chain hardening, workspace layout, and mechanical architecture gates onto [foundation](../GUIDE.md).
 
 ## Supply-Chain Hardening & `uv audit`
 
-- **Wheel-only builds (`no-build`)**: `[tool.uv] no-build = true` is already enabled by default in [pyproject.toml.template](../templates/pyproject.toml.template) to block sdist build-backend execution. Use `no-binary-package = ["<pkg>"]` sparingly as an exception only for sdist-only packages, since `no-binary-package` forces sdist builds on _all_ platforms (even where wheels exist).
-- **Release cooldown (`exclude-newer`)**: default `[tool.uv] exclude-newer = "2d"` in [pyproject.toml.template](../templates/pyproject.toml.template) matches `mise.toml`'s `minimum_release_age = "2d"`.
-  - Override per package via `exclude-newer-package = { "<pkg>" = false }` or an ISO date only for urgent CVE fixes, and pair with the malware-check rule for `uv add`/`uv sync` in [uv](../GUIDE.md#uv).
-- **Inspect & verify**: inspect `.venv/` via `uv pip show`, unset `UV_*` (`UV_PROJECT`) on sibling repos instead of `--no-config`, and verify built wheels in CI with `UV_NO_EDITABLE: "1"` per [PyPI publishing](pypi.md).
-- **Triage `uv audit`**: upgrade first (`uv lock --upgrade-package <pkg>`) or record `[tool.uv.audit] ignore-until-fixed = ["GHSA-..."]` (a list of string advisory IDs with dated TOML comments, never CLI `--ignore`).
+### Wheel-only installs and release cooldown
+
+- **Wheel-only default**: `[tool.uv] no-build = true` is enabled in [pyproject.toml.template](../templates/pyproject.toml.template) to block sdist build-backend execution.
+- **Selective sdist exception**: Use `no-binary-package = ["<pkg>"]` only for sdist-only packages, because it forces sdist builds on all platforms.
+- **Release cooldown**: `[tool.uv] exclude-newer = "2d"` matches `mise.toml`'s `minimum_release_age = "2d"`.
+- **Urgent CVE override**: Override per package via `exclude-newer-package = { "<pkg>" = false }` or an ISO date, pairing with malware checks in [uv](../GUIDE.md#uv).
+
+### Inspecting, verifying, and triaging audits
+
+- **Inspect environments**: Inspect `.venv/` with `uv pip show` and unset `UV_*` such as `UV_PROJECT` on sibling repos instead of `--no-config`.
+- **Verify built wheels**: Export `UV_NO_EDITABLE: "1"` in CI per [library-maintenance](../../craft/references/library-maintenance.md#compatibility--release-verification).
+- **Triage `uv audit`**: Upgrade first, or add advisory IDs with dated TOML comments to `[tool.uv.audit] ignore-until-fixed = ["GHSA-..."]` rather than CLI `--ignore`.
+
+```bash
+uv pip show <pkg>
+uv lock --upgrade-package <pkg>
+```
 
 ## Workspaces & Internal Registries
 
-- **Shared root lockfile**: share one root `uv.lock` across `[tool.uv.workspace]` members (`workspace = true` in `[tool.uv.sources]`, target individual packages with `--package <member>`, and run `ty` per member; add opt-in `deptry` when workspace dependency boundaries need mechanical enforcement).
-- **Private registries**: declare internal indexes via `[[tool.uv.index]]` with `keyring-provider = "subprocess"`. Never place credentials or tokens in `pyproject.toml`.
+- **Shared root lockfile**: Share one root `uv.lock` across `[tool.uv.workspace]` members with `workspace = true` in `[tool.uv.sources]`.
+- **Per-member checks**: Target members with `--package <member>`, run ty per member, and add opt-in `deptry` when boundaries need enforcement.
+- **Private registries**: Declare internal indexes under `[[tool.uv.index]]` with `keyring-provider = "subprocess"`, never placing credentials in `pyproject.toml`.
 
 ## Architecture & Structural Gates (Opt-In)
 
-Prefer mechanical rules over `AGENTS.md` prose once layers or recurring invariants grow:
+Prefer mechanical rules over `AGENTS.md` prose once layers or recurring invariants grow.
 
-- **Module boundaries (`import-linter` default, or `tach`)**:
-  - **`import-linter` (default: 42M+ DL/mo, 3 deps, layered/forbidden contracts)**: add `--dev import-linter` and configure `[tool.importlinter]` (`root_package`) + `[[tool.importlinter.contracts]]` (`layers`/`forbidden`/`acyclic_siblings`).
-    - Wire `uv run --locked lint-imports --no-logo` into `check` for deterministic architectural boundary checks.
-  - **`tach` (opt-in Rust graph and explicit interfaces)**: add `--dev tach` (malware-checked `uv add`) only when per-module interface allowlists earn its extra footprint, initialize `tach.toml` (`tach init` / `tach sync`), and wire `uv run --locked tach check --exact` into `check` (`--output json` for agent parsing).
-    - Inspect real imports offline via `uv run --locked tach show --mermaid -o -` (never `--web`, which uploads to a remote viewer).
-- **Custom AST invariants (`ast-grep`)**: pin `ast-grep` in `mise.toml` (re-lock) and add `sgconfig.yml` (`ruleDirs: [.ast-grep/rules]`, `testDirs: [.ast-grep/tests]`) with `severity: error` rules and remediation `message:`.
-  - Wire `ast-grep scan` into `check`, run `ast-grep test`, and keep `--custom-languages` at `ignore`.
+### Module boundaries (`import-linter` default)
 
-Sources: [uv settings](https://docs.astral.sh/uv/reference/settings/) · [uv workspaces](https://docs.astral.sh/uv/concepts/projects/workspaces/) · [tach](https://docs.gauge.sh/) · [import-linter](https://import-linter.readthedocs.io/) · [ast-grep](https://ast-grep.github.io/).
+- **Layered contracts**: Add `import-linter` as a dev dependency and configure `[tool.importlinter]` with `root_package` and `[[tool.importlinter.contracts]]` using `layers`, `forbidden`, or `acyclic_siblings`.
+- **Check wiring**: Add `lint-imports --no-logo` to the `check` task for deterministic boundary enforcement.
+
+```bash
+uv add --dev import-linter
+uv run --locked lint-imports --no-logo
+```
+
+### Interface allowlists (`tach`, opt-in)
+
+- **When to adopt**: Add `tach` only when per-module interface allowlists earn its extra footprint, then initialize `tach.toml` via `tach init` or `tach sync`.
+- **Offline graph inspection**: Use `--output json` for agent parsing and `--mermaid -o -` offline, never `--web` which uploads to a remote viewer.
+
+```bash
+uv add --dev tach
+uv run --locked tach check --exact
+uv run --locked tach show --mermaid -o -
+```
+
+### Custom AST invariants (`ast-grep`)
+
+- **Rule setup**: Pin `ast-grep` in `mise.toml`, re-lock, and add `sgconfig.yml` with `ruleDirs: [.ast-grep/rules]` and `testDirs: [.ast-grep/tests]`.
+- **Strict rules**: Use `severity: error` with remediation `message:`, keep `--custom-languages` at `ignore`, and wire `ast-grep scan` into `check`.
+
+```bash
+ast-grep test
+ast-grep scan
+```
+
+## Documentation
+
+- [uv settings](https://docs.astral.sh/uv/reference/settings/)
+- [uv workspaces](https://docs.astral.sh/uv/concepts/projects/workspaces/)
+- [import-linter](https://import-linter.readthedocs.io/)
+- [tach](https://docs.gauge.sh/)
+- [ast-grep](https://ast-grep.github.io/)

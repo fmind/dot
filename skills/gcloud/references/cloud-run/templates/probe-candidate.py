@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import http.client
+import ipaddress
 import re
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
-from collections.abc import Callable
+import urllib.request
+from collections.abc import Callable, Sequence
 from urllib.parse import urlsplit
 
 _DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -18,7 +22,24 @@ CANDIDATE_URL_PATTERN = re.compile(rf"^https://(?:{_DNS_LABEL}\.)+run\.app$")
 CUSTOM_DOMAIN_URL_PATTERN = re.compile(rf"^https://(?:{_DNS_LABEL}\.)+[a-z]{{2,63}}$")
 _FORBIDDEN_SUFFIXES = (".internal", ".local", ".localhost", ".arpa", ".home", ".lan")
 MAX_RESPONSE_BYTES = 65_536
+MAX_TOKEN_BYTES = 16_384
 REQUEST_TIMEOUT_SECONDS = 10
+
+
+def _validate_global_addresses(host: str) -> None:
+    try:
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as error:
+        raise ValueError("Candidate custom domain failed DNS resolution") from error
+    if not infos:
+        raise ValueError("Candidate custom domain resolved to no addresses")
+    for info in infos:
+        raw_ip = info[4][0]
+        if not isinstance(raw_ip, str):
+            raise TypeError("Candidate custom domain resolved to an invalid address")
+        addr = ipaddress.ip_address(raw_ip.split("%", 1)[0])
+        if not addr.is_global:
+            raise ValueError("Candidate custom domain must resolve only to public global IP addresses")
 
 
 def validate_candidate_url(url: str, *, allow_custom_domain: bool = False) -> str:
@@ -28,7 +49,15 @@ def validate_candidate_url(url: str, *, allow_custom_domain: bool = False) -> st
     if not pattern.fullmatch(url) or len(host) > 253 or any(host.endswith(s) for s in _FORBIDDEN_SUFFIXES):
         expected = "a valid public HTTPS hostname origin" if allow_custom_domain else "a bare HTTPS *.run.app origin"
         raise ValueError(f"Candidate URL must be {expected}")
+    if allow_custom_domain:
+        _validate_global_addresses(host)
     return url
+
+
+def _validate_token(token: str) -> str:
+    if not token or len(token) > MAX_TOKEN_BYTES or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in token):
+        raise ValueError("Expected a single non-empty identity token without control characters")
+    return token
 
 
 def fetch_identity_token(audience: str, *, impersonate_service_account: str | None = None) -> str:
@@ -49,17 +78,19 @@ def fetch_identity_token(audience: str, *, impersonate_service_account: str | No
         timeout=30,
         check=False,
     )
-    token = result.stdout.strip()
-    if result.returncode != 0 or not token or any(ch.isspace() for ch in token):
+    if result.returncode != 0:
         raise RuntimeError("Failed to obtain an identity token from gcloud")
-    return token
+    try:
+        return _validate_token(result.stdout.strip())
+    except ValueError as error:
+        raise RuntimeError("Failed to obtain an identity token from gcloud") from error
 
 
 def _read_token_stdin() -> str:
-    token = sys.stdin.read().strip()
-    if not token or any(ch.isspace() for ch in token):
-        raise ValueError("Expected a single non-empty identity token on stdin")
-    return token
+    raw = sys.stdin.read(MAX_TOKEN_BYTES + 1)
+    if len(raw) > MAX_TOKEN_BYTES:
+        raise ValueError(f"Identity token on stdin exceeds {MAX_TOKEN_BYTES} bytes")
+    return _validate_token(raw.strip())
 
 
 def probe_endpoint(
@@ -70,22 +101,28 @@ def probe_endpoint(
     connection_factory: Callable[..., http.client.HTTPSConnection] = http.client.HTTPSConnection,
 ) -> int:
     """Send one non-redirecting HTTPS GET request (optional bearer token) and return the status code."""
+    if token is not None:
+        _validate_token(token)
+    if connection_factory is http.client.HTTPSConnection and urllib.request.getproxies():
+        raise RuntimeError("Refusing direct candidate probe while HTTP/HTTPS proxy variables are set")
     headers = {"Accept": "application/json", "Host": host, **({"Authorization": f"Bearer {token}"} if token else {})}
     conn = connection_factory(host, timeout=REQUEST_TIMEOUT_SECONDS, context=ssl.create_default_context())
     try:
         conn.request("GET", path, headers=headers)
         response = conn.getresponse()
-        try:
-            response.read(MAX_RESPONSE_BYTES)
-        except TypeError:
-            response.read()
+        expected_length = getattr(response, "length", None)
+        body = response.read(MAX_RESPONSE_BYTES + 1)
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise RuntimeError(f"Candidate response body exceeds {MAX_RESPONSE_BYTES} bytes")
+        if isinstance(expected_length, int) and expected_length > 0:
+            raise RuntimeError("Candidate response body was truncated before Content-Length")
         return response.status
     finally:
         with contextlib.suppress(OSError):
             conn.close()
 
 
-def probe_candidate(
+def probe_candidate(  # noqa: PLR0913 - public keyword-only probe API
     url: str,
     *,
     audience: str | None = None,
@@ -106,35 +143,34 @@ def probe_candidate(
             status = probe_endpoint(host, route, None, connection_factory=connection_factory)
             if status not in (401, 403):
                 raise RuntimeError(f"Unauthenticated {route} returned HTTP {status}; expected 401 or 403")
-    bearer = token if token is not None else token_fetcher(token_audience)
+    bearer = _validate_token(token) if token is not None else token_fetcher(token_audience)
     for route in ("/health", "/ready"):
         status = probe_endpoint(host, route, bearer, connection_factory=connection_factory)
         if status != 200:
             raise RuntimeError(f"Candidate route {route} returned HTTP {status}")
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments and run authenticated Cloud Run candidate probes."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    if hasattr(parser, "suggest_on_error"):
+    if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
     parser.add_argument("url", help="Candidate Cloud Run tag URL (https://<tag>---<service>-<hash>.a.run.app)")
     parser.add_argument("--audience", default=None, help="Canonical Cloud Run service URL used as ID-token audience")
-    parser.add_argument("--token-stdin", action="store_true", help="Read the invoker ID token from stdin")
-    parser.add_argument(
+    auth_group = parser.add_mutually_exclusive_group()
+    auth_group.add_argument("--token-stdin", action="store_true", help="Read the invoker ID token from stdin")
+    auth_group.add_argument(
         "--impersonate-service-account",
         default=None,
         help="Service account passed to gcloud auth print-identity-token",
     )
     parser.add_argument("--check-unauth", action="store_true", help="Assert unauthenticated probes return 401/403")
     parser.add_argument("--allow-custom-domain", action="store_true", help="Allow a verified public HTTPS hostname")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
-        if args.token_stdin and args.impersonate_service_account:
-            raise ValueError("Do not combine --token-stdin and --impersonate-service-account")
         supplied_token = _read_token_stdin() if args.token_stdin else None
         fetcher = (
-            (lambda aud: fetch_identity_token(aud, impersonate_service_account=args.impersonate_service_account))
+            functools.partial(fetch_identity_token, impersonate_service_account=args.impersonate_service_account)
             if args.impersonate_service_account
             else fetch_identity_token
         )
@@ -146,7 +182,12 @@ def main() -> int:
             allow_custom_domain=args.allow_custom_domain,
             token_fetcher=fetcher,
         )
-    except (OSError, ValueError, RuntimeError, http.client.HTTPException, subprocess.SubprocessError) as error:
+    except KeyboardInterrupt:
+        return 130
+    except (http.client.HTTPException, subprocess.SubprocessError) as error:
+        sys.stderr.write(f"Error: Probe transport or token command failed ({type(error).__name__}).\n")
+        return 1
+    except (OSError, TypeError, ValueError, RuntimeError) as error:
         sys.stderr.write(f"Error: {error}\n")
         return 1
     msg = (

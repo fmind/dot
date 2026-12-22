@@ -4,7 +4,8 @@ Generate live tab completions from `argparse` without `argcomplete`, private-att
 
 ## Dynamic Fish Completions (`CommandTree` Composition)
 
-Record subcommands and registered `argparse.Action` objects in a small `CommandNode(parser, summary, actions, children)` wrapper tree rather than touching private `parser._actions` (keeps completion independent of stdlib internals and passes strict `ty`). Implement `complete(tree: CommandNode, argv: Sequence[str]) -> list[tuple[str, str]]` to walk completed words, tracking pending option values, `--` stops, `--flag=prefix`, flag completion (`option_strings` + normalized help), and positional `choices`.
+- **Record public command metadata**: Store subcommands and `argparse.Action` objects in `CommandNode(parser, summary, actions, children)` instead of touching private `parser._actions` so strict `ty` stays green.
+- **Walk completion state**: Implement `complete(tree: CommandNode, argv: Sequence[str]) -> list[tuple[str, str]]` to handle pending option values, `--` stops, `--flag=prefix`, flags with normalized help, and positional `choices`.
 
 ### Wire Into `main()` & Fish
 
@@ -29,4 +30,6 @@ complete --command <slug> --no-files --condition __<slug>_complete --arguments '
 
 ## Optional Compact Table Helper (Zero Deps)
 
-When a CLI renders tabular reports, pair `use_color` and `style` from `init-cli.py` with a ~15-line `write_table(output, headers, rows, right=(), no_color=False)` helper in `formatting.py`: compute column widths from unstyled text (`max(len(row[i]))`), right-align numeric columns in `right`, left-align others, omit trailing padding on the last column, and join columns with two spaces.
+- **Helper signature**: Pair `use_color` and `style` from `init-cli.py` with a ~15-line `write_table(output, headers, rows, right=(), no_color=False)` helper in `formatting.py`.
+- **Width calculation**: Compute column widths from unstyled text via `max(len(row[i]))` so ANSI escapes never skew alignment.
+- **Alignment and spacing**: Right-align columns listed in `right`, left-align others, omit trailing padding on the last column, and join columns with two spaces.

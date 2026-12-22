@@ -61,4 +61,5 @@ gh issue edit <number> -R <owner>/<repo> --body-file body.md
 - [gh issue manual](https://cli.github.com/manual/gh_issue)
 - [GitHub CLI releases](https://github.com/cli/cli/releases)
 - Upstream MCP-based skill: `github/awesome-copilot` (`github-issues`), subject to [vendor-skill policy](../../../agent-harnesses/references/vendor-skills.md)
-- Companion skills: [full-review](../../../full-review/SKILL.md), [pull-request](../pull-request.md).
+- [full-review](../../../full-review/SKILL.md)
+- [pull-request](../pull-request.md)

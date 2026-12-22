@@ -5,14 +5,19 @@ description: "Configure OpenTofu client-side state/plan encryption with GCP KMS 
 
 # OpenTofu State & SOPS Encryption
 
-Encrypt OpenTofu state and `.tfplan` files client-side with GCP KMS as sketched in [versions.tf](opentofu/templates/versions.tf), and use project-pinned `sops` for value-only YAML and JSON secrets in IaC and Kubernetes repos. Provision the KMS key and verify IAM access for every operator and CI principal before enforcing encryption.
+Encrypt OpenTofu state and `.tfplan` files client-side with GCP KMS as sketched in [versions.tf](opentofu/templates/versions.tf).
+
+Use project-pinned `sops` for value-only YAML and JSON secrets in IaC and Kubernetes repos.
+
+Provision the KMS key and verify IAM access for every operator and CI principal before enforcing encryption.
 
 ## Workflow (OpenTofu State)
 
 ### 1. Back up state and provision the KMS key
 
 - Back up state first because lost KMS access makes encrypted state permanently unreadable.
-- Provision a dedicated keyring and key (matching `opentofu/templates/versions.tf`) outside the encrypted state itself and grant operators and CI (`<plan-sa>` and `<apply-sa>`) `roles/cloudkms.cryptoKeyEncrypterDecrypter`.
+- Provision a dedicated keyring and key outside the encrypted state itself.
+- Grant operators and CI (`<plan-sa>` and `<apply-sa>`) `roles/cloudkms.cryptoKeyEncrypterDecrypter`.
 
 ```bash
 gcloud kms keyrings create tofu --location="<region>" --project="<project-id>"
@@ -24,7 +29,21 @@ gcloud kms keys add-iam-policy-binding state --keyring=tofu --location="<region>
 ### 2. Enable on fresh state or migrate plaintext state
 
 - **Fresh state**: Uncomment `encryption` with `enforced = true` on `state` and `plan`, then run `tofu init` and a reviewed `plan`.
-- **Existing plaintext state**: Add `method "unencrypted" "migrate" {}`, temporarily swap `state` `enforced` for `fallback { method = method.unencrypted.migrate }`, run one authorized `tofu apply -refresh-only` (rewrites state ciphertext without mutating cloud resources), then remove both fallback and `migrate` and restore `enforced = true`.
+- **Migrate plaintext state, step 1**: Add `method "unencrypted" "migrate" {}` and swap `state` `enforced` for a temporary fallback block.
+- **Migrate plaintext state, step 2**: Run one authorized `tofu apply -refresh-only` to rewrite state ciphertext without mutating cloud resources.
+- **Migrate plaintext state, step 3**: Remove both `fallback` and `migrate`, then restore `enforced = true`.
+
+```hcl
+method "unencrypted" "migrate" {}
+
+state {
+  method = method.aes_gcm.state
+
+  fallback {
+    method = method.unencrypted.migrate
+  }
+}
+```
 
 ### 3. Verify ciphertext and operator access
 
@@ -32,8 +51,15 @@ gcloud kms keys add-iam-policy-binding state --keyring=tofu --location="<region>
 
 ## SOPS for YAML/JSON Secrets (IaC & Kubernetes)
 
-- When client repos commit encrypted `*.sops.yaml` or `*.sops.json` manifests (Helm values, Kustomize overlays, or `tfvars`), pin `sops` (and `age` if managing `age` keys) per project (`mise use --pin sops age`) and bind creation rules in `.sops.yaml` to GCP KMS plus `age` recipients so diffs stay readable on keys while values stay ciphertext (`sops encrypt --in-place <file>`, `sops updatekeys <file>`).
+- Pin `sops` (and `age` if managing `age` keys) per project for encrypted `*.sops.yaml` or `*.sops.json` manifests.
+- Bind creation rules in `.sops.yaml` to GCP KMS plus `age` recipients so keys stay readable in diffs while values stay ciphertext.
 - Never print decrypted output to logs or commit unencrypted intermediates.
+
+```bash
+mise use --pin sops age
+sops encrypt --in-place <file>
+sops updatekeys <file>
+```
 
 ## Gotchas
 

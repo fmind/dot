@@ -30,14 +30,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full history gives the rss plugin real Git dates; use the default depth otherwise.
-          fetch-depth: 0
           persist-credentials: false
       - name: Install tools using mise
+        # Swap for fmind/.github/actions/setup-mise on fmind/* repos.
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.12
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
           install_args: --locked
           # Install tools fresh on every deploy; the build itself never reads a CI cache.
           cache: false

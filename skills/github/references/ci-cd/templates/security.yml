@@ -34,14 +34,15 @@ jobs:
           persist-credentials: false # scanners only read the checkout
       - name: Install mise system
         id: setup
+        # Swap for fmind/.github/actions/setup-mise on fmind/* repos.
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.12
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
           install_args: --locked
           cache: false
       - name: Scan complete Git history
-        run: betterleaks git --redact=100 --no-banner
+        run: betterleaks git --config .betterleaks.toml --redact=100 --no-banner
       - name: Audit locked dependencies
         # Run even if history scan fails so one finding never masks other weekly audits.
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}

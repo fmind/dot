@@ -12,7 +12,6 @@
 
 ### Testing and verification
 
-- **Follow test-first changes**: Prove assertion-level red before coding, freeze tests during implementation, and audit test diffs before claiming green.
 - **Keep offline tests honest**: Use `package <package>_test`, `google/go-cmp`, `testing/synctest`, and real temp collaborators with literal expectations.
 - **Handle errors explicitly**: Wrap errors with `%w` (or `errors.New` for static text), redact external surfaces, and log structured `log/slog` records internally.
 
@@ -30,4 +29,4 @@
 
 - **`<package>.go` & `<package>_test.go`**: Core library types, behavior, and black-box tests.
 - **`cmd/<slug>/`**: Thin executable entry point wired with `urfave/cli/v3` (when shipping a binary; omit on pure libraries).
-- **Config and defaults**: `go.mod`, `.golangci.yml`, and `mise.toml` own pins and tasks; [README.md](README.md) owns user setup, and community/security defaults inherit from `<owner>/.github`.
+- **Config and defaults**: `go.mod`, `.golangci.yml`, and `mise.toml` own pins and tasks; [README.md](README.md) owns user setup (public repos inherit community/security defaults from `<owner>/.github`).

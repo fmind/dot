@@ -5,7 +5,9 @@ description: "Resolve Git merge or rebase conflicts by both sides' intent and ve
 
 # Resolve Conflicts
 
-Complete a paused `git merge` or `git rebase` by preserving both sides' intent rather than blindly taking `--ours` or `--theirs`. Report wrong bases or unsafe states before aborting.
+Complete a paused `git merge` or `git rebase` by preserving both sides' intent rather than blindly taking `--ours` or `--theirs`.
+
+Report wrong bases or unsafe states before aborting.
 
 ## Workflow
 
@@ -30,7 +32,7 @@ GIT_EDITOR=true git merge --continue
 
 ### 3. Gate and push only when authorized
 
-- Run `mise run all` (apply the [dirty-tree rule](../../mise/SKILL.md#gotchas) if unrelated edits exist).
+- Run `mise run all`, applying the [dirty-tree rule](../../mise/SKILL.md#gotchas) if unrelated edits exist.
 - Rewritten private branches require explicit authority for `git push --force-with-lease`, and never force-push `main` or shared branches.
 
 ## Gotchas
@@ -39,7 +41,7 @@ GIT_EDITOR=true git merge --continue
 
 ## Documentation
 
-- [git merge](https://git-scm.com/docs/git-merge#_how_to_resolve_conflicts)
+- [git merge](https://git-scm.com/docs/git-merge)
 - [git rebase](https://git-scm.com/docs/git-rebase)
-- Adapted from [mattpocock/skills resolving-merge-conflicts](https://github.com/mattpocock/skills/blob/321658273cb1d20b76026717d027d505790106d4/skills/engineering/resolving-merge-conflicts/SKILL.md) (removed upstream)
-- Companion skills: [git-add-commit-push](git-add-commit-push.md), [mise](../../mise/SKILL.md).
+- [git-add-commit-push](git-add-commit-push.md)
+- [mise](../../mise/SKILL.md)

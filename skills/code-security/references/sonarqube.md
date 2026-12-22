@@ -5,53 +5,69 @@ description: "SonarQube quality gates, issues, local scans, and server AI gates 
 
 # SonarQube CLI (`sonar`)
 
-Inspect quality gates, triage code and dependency findings, and run local diff scans with `sonar` (`sonarqube-cli` is project-pinned via `mise use --pin sonarqube-cli`, not globally installed in `fmind/dot`). [code-review](code-review/GUIDE.md) orders the full repository security review.
+Inspect quality gates, triage code and dependency findings, and run local diff scans with project-pinned `sonarqube-cli`.
 
-## Workstation Auth & Privacy
+## Workstation auth and privacy
 
-`fmind/dot` does not pre-seed SonarQube config. For opt-in local use, export `SONARQUBE_CLI_KEYCHAIN_FILE=~/.sonar/sonarqube-cli/tokens.json` (`0600`) to avoid macOS Keychain modal prompts, and write `telemetry.enabled=false` to `~/.sonar/sonarqube-cli/cli-config.properties`.
+`fmind/dot` does not pre-seed SonarQube config.
 
-- **Verify session read-only**: Run `sonar auth status` to confirm the expected `https://` server, organization, and token validity (in CI or headless runs, use `SONAR_TOKEN` from a secret store, never CLI args). Before running `sonar` inside an untrusted repo, inspect `.sonar-config.json` and `sonar-project.properties` to confirm no untrusted or non-HTTPS `sonar.host.url` can redirect tokens or trigger uploads.
-- **Never print or copy token files**: Never inspect `~/.sonar/sonarqube-cli/tokens.json`, pass tokens on argv, or commit `.sonar-config.json` with private server hostnames into public repos.
+- **Avoid macOS Keychain prompts**: Export `SONARQUBE_CLI_KEYCHAIN_FILE=~/.sonar/sonarqube-cli/tokens.json` with mode `0600` and set `telemetry.enabled=false` in `~/.sonar/sonarqube-cli/cli-config.properties`.
+- **Verify session read-only**: Check the expected `https://` server, organization, and token validity before running scans, using `SONAR_TOKEN` from a secret store in CI.
+- **Inspect repo config first**: Audit `.sonar-config.json` and `sonar-project.properties` inside untrusted repos so no untrusted or non-HTTPS `sonar.host.url` redirects tokens.
+- **Protect token files**: Never inspect `~/.sonar/sonarqube-cli/tokens.json`, pass tokens on argv, or commit private server hostnames to public repos.
+
+```bash
+# verify active server, org, and token read-only:
+sonar auth status
+```
 
 ## Workflow
 
-### 1. Check quality gate and server issues (bounded JSON)
+### 1. Check quality gate and server issues
 
-- Remember server quality-gate status reflects the latest CI `sonar-scanner` upload (not local uncommitted edits).
-- Add `--pull-request <id>` or `--branch <name>` (mutually exclusive), scope to a file with positional `[file]` on `sonar quality-gate status` vs `--file <path>` on `sonar list issues`, and filter `--severities MEDIUM,HIGH,BLOCKER` (Multi-Quality Rule mode) or `MAJOR,CRITICAL,BLOCKER` (Standard mode) alongside Security Hotspots so medium-severity security findings are not dropped.
+- **Server snapshot lag**: Quality-gate status reflects the latest CI `sonar-scanner` upload rather than local uncommitted edits.
+- **Scope PR or branch**: Pass `--pull-request <id>` or `--branch <name>` mutually exclusively.
+- **Scope files**: Use positional `[file]` on `sonar quality-gate status` versus `--file <path>` on `sonar list issues`.
+- **Filter severities**: Pass `--severities MEDIUM,HIGH,BLOCKER` in MQR mode or `MAJOR,CRITICAL,BLOCKER` in Standard mode alongside Security Hotspots.
 
 ```bash
 sonar quality-gate status --project <project-key> --format json
 sonar list issues --project <project-key> --new-code --page-size 100 --format json
 ```
 
-### 2. Scan local diffs and secrets (respecting upload boundaries)
+### 2. Scan local diffs and secrets
 
-- Only `sonar analyze secrets` runs strictly locally without uploading source code. Bare `sonar analyze` (`--staged`, `--base`, `--file`, `--depth DEEP`) uploads changed files to server-side Sonar Vortex whenever configured.
-- Diff flags (`--staged`, `--base`) skip untouched and untracked files, while `--file <path>` runs at `STANDARD` depth unless `--depth DEEP` is passed.
-- Treat `sonar analyze secrets` and `sonar analyze dependency-risks` as complements to (never replacements for) [betterleaks](betterleaks.md), `uv audit`, and [trivy](trivy/GUIDE.md), and never log raw `sonar analyze secrets` output without redaction.
+- **Check upload boundaries first**: See [Hard boundaries](#hard-boundaries) before running any command other than `sonar analyze secrets`.
+- **Diff and depth flags**: `--staged` and `--base` skip untouched and untracked files, while `--file <path>` defaults to `STANDARD` depth unless `--depth DEEP` is passed.
+- **Use as complements**: Pair `sonar analyze secrets` and `dependency-risks` with [betterleaks](betterleaks.md), `uv audit`, and [trivy](trivy/GUIDE.md), and redact raw secret output.
 
 ```bash
 # strictly local secrets scan (no server upload):
 sonar analyze secrets <paths> --format json
-# server-assisted diff scans (uploads changed files to Sonar Vortex; requires approval):
+# server-assisted diff scans (uploads changed files to Sonar Vortex, requires approval):
 sonar analyze --staged --format json
 sonar analyze --base main --depth DEEP --format json
 ```
 
 ### 3. Verify fixes
 
-- Re-run the approved `sonar analyze --file <path> --depth DEEP --format json` check and confirm server quality-gate status after CI `sonar-scanner` analysis completes.
+- Re-run the approved deep file scan and confirm server quality-gate status after CI `sonar-scanner` completes.
 
-## Hard Boundaries
+```bash
+# approved server-assisted file check:
+sonar analyze --file <path> --depth DEEP --format json
+```
 
-- **Gate every server-upload and AI command**: Bare `sonar analyze` (all non-`secrets` modes), `sonar analyze agentic` (Vortex without secrets), `sonar analyze dependency-risks` (uploads manifests and lockfiles), and `sonar remediate` (SonarQube Cloud AI edits) all upload data or run server-side AI. Every one requires explicit user approval and customer data-residency clearance (only `sonar analyze secrets` is strictly local).
+## Hard boundaries
+
+- **Only `sonar analyze secrets` is strictly local**: Bare `sonar analyze`, `sonar analyze agentic`, `sonar analyze dependency-risks`, and `sonar remediate` upload code, manifests, or lockfiles or run Sonar Vortex AI, so each requires explicit approval and data-residency clearance.
 - **Never run `sonar integrate`**: `fmind/dot` manages Antigravity, Copilot, and Git hooks centrally, while `sonar integrate` rewrites host settings and hooks.
-- **Treat secret findings as incidents**: Never silence a real credential with `sonar allowlist secrets`, containing and rotating it per [betterleaks](betterleaks.md) instead.
+- **Treat secret findings as incidents**: Never silence real credentials with `sonar allowlist secrets`, rotating them per [betterleaks](betterleaks.md) instead.
 
 ## Documentation
 
 - [SonarQube CLI docs](https://docs.sonarsource.com/sonarqube-cli)
 - [Environment variables](https://docs.sonarsource.com/sonarqube-cli/using-sonarqube-cli/environment-variables)
-- Companion guides: [code-review](code-review/GUIDE.md), [betterleaks](betterleaks.md), [trivy](trivy/GUIDE.md).
+- [code-review](code-review/GUIDE.md)
+- [betterleaks](betterleaks.md)
+- [trivy](trivy/GUIDE.md)

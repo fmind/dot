@@ -1,6 +1,7 @@
 # Docs: https://git-scm.com/docs/gitignore
 
 .cache/
+.coverage*
 .env*
 !.env.example
 .hypothesis/
@@ -9,4 +10,5 @@
 .ty_cache/
 .venv/
 __pycache__/
+build/
 dist/

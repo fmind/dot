@@ -12,11 +12,21 @@ from sklearn.preprocessing import StandardScaler
 
 from .settings import JobConfig
 
+__all__ = [
+    "FeatureSchema",
+    "TargetSchema",
+    "build_pipeline",
+    "predict",
+    "prepare_features",
+    "train_and_evaluate",
+    "validate_target",
+]
+
 
 class FeatureSchema(pa.DataFrameModel):
     """Row-wise feature schema enforced identically at training and serving boundaries."""
 
-    x1: Series[float] = pa.Field(ge=0.0)
+    x1: Series[float] = pa.Field(ge=0.0)  # ty: ignore[unsound-assignment] - Pandera Field() descriptor returns Any
     x2: Series[float]
 
     @pa.check("x1", "x2")
@@ -28,7 +38,7 @@ class FeatureSchema(pa.DataFrameModel):
 class TargetSchema(pa.DataFrameModel):
     """Target contract enforced at the training boundary (non-null and finite)."""
 
-    target: Series[float] = pa.Field(nullable=False)
+    target: Series[float] = pa.Field(nullable=False)  # ty: ignore[unsound-assignment] - Pandera Field() descriptor returns Any
 
     @pa.check("target")
     @classmethod
@@ -50,12 +60,14 @@ def validate_target(frame: pl.DataFrame, target_column: str) -> pl.Series:
 
 def build_pipeline(*, alpha: float = 1.0) -> Pipeline:
     """Construct a scikit-learn pipeline keeping fitted transforms out of global preprocessing."""
-    return Pipeline([("scaler", StandardScaler()), ("model", Ridge(alpha=alpha))]).set_output(transform="polars")
+    pipeline = Pipeline([("scaler", StandardScaler()), ("model", Ridge(alpha=alpha))])
+    pipeline.set_output(transform="polars")
+    return pipeline
 
 
 def train_and_evaluate(frame: pl.LazyFrame, config: JobConfig) -> tuple[Pipeline, dict[str, float]]:
     """Split train/holdout reproducibly, fit the pipeline on train only, and score the holdout split."""
-    collected = frame.collect()
+    collected = frame.select("x1", "x2", config.target_column).collect()
     # Random split fits i.i.d. rows only; use timestamp-cutoff splits with a time-duration embargo
     # on panel time series (TimeSeriesSplit(gap=...) counts rows, not time) and group-disjoint
     # splitters (GroupShuffleSplit/GroupKFold) on entity data.
@@ -68,6 +80,8 @@ def train_and_evaluate(frame: pl.LazyFrame, config: JobConfig) -> tuple[Pipeline
     y_train = validate_target(raw_train, config.target_column)
     x_test = prepare_features(raw_test.lazy())
     y_test = validate_target(raw_test, config.target_column)
+    if len(y_test) < 2:
+        raise ValueError("holdout split requires at least two rows to compute R2")
     baseline = DummyRegressor(strategy="mean").fit(x_train, y_train)
     pipeline = build_pipeline(alpha=config.alpha)
     pipeline.fit(x_train, y_train)

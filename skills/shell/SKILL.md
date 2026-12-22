@@ -7,7 +7,7 @@ description: "Write and lint portable POSIX sh, Bash, and Fish scripts (shellche
 
 Keep shell scripts short, strict, and auditable.
 
-Past `~100` lines, or once logic needs retries, structured JSON/YAML parsing, or branching, move to a PEP 723 Python script ([python/script](../python/references/script/GUIDE.md)).
+Past `~100` lines, or once logic needs retries, structured JSON/YAML parsing, or branching, move to a PEP 723 Python script per [python/script](../python/references/script/GUIDE.md).
 
 ## Workflow
 
@@ -20,12 +20,12 @@ Past `~100` lines, or once logic needs retries, structured JSON/YAML parsing, or
 ### 2. Keep data handling and prompts safe
 
 - Parse JSON and YAML with jq or Go yq (`mikefarah/yq` using `strenv(VAL)`).
-- Disable interactive prompts with `--yes` and `</dev/null`.
+- Disable interactive prompts with non-interactive flags (`--yes`, `-y`, or `--no-input`) plus `</dev/null`.
 - Pass positional arguments to `sh -c 'cmd "$1"' _ "$arg"` instead of interpolating strings into `eval`, `sed`, or `awk`.
 
 ### 3. Lint and format pinned tools
 
-- Pin ShellCheck and shfmt in `mise.toml` ([mise](../mise/SKILL.md)), and enable optional `.shellcheckrc` checks (`check-extra-masked-returns`, `check-set-e-suppressed`, `require-variable-braces`).
+- Pin ShellCheck and shfmt in `mise.toml` per [mise](../mise/SKILL.md), and enable optional `.shellcheckrc` checks (`check-extra-masked-returns`, `check-set-e-suppressed`, `require-variable-braces`).
 - Syntax-check Fish scripts one file per invocation.
 
 ```bash
@@ -52,8 +52,15 @@ fish_indent --check -- <script.fish>
 
 ## Documentation
 
+### External references
+
 - [ShellCheck Wiki](https://www.shellcheck.net/wiki/)
 - [shfmt](https://github.com/mvdan/sh)
 - [POSIX Shell](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html)
 - [Fish docs](https://fishshell.com/docs/current/)
-- Companion skills: [python/script](../python/references/script/GUIDE.md), [mise](../mise/SKILL.md), [github/ci-cd](../github/references/ci-cd/GUIDE.md), [subagent](../subagent/SKILL.md).
+
+### Companion skills
+
+- [python/script](../python/references/script/GUIDE.md)
+- [mise](../mise/SKILL.md)
+- [github/ci-cd](../github/references/ci-cd/GUIDE.md)

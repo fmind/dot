@@ -11,7 +11,7 @@ Keep human and agent docs aligned with live code, with one canonical owner per c
 
 ### 1. Inventory documentation surfaces
 
-- Locate `README.md`, root and nested `AGENTS.md`, `docs/`, `.github/*.md`, generated help, and `.agents/skills/*/SKILL.md` (plus any repo skill catalog).
+- Locate `README.md`, root and nested `AGENTS.md`, `docs/`, `.github/*.md`, generated help, and `.agents/skills/*/SKILL.md` plus any repo skill catalog.
 
 ### 2. Verify claims against live code
 
@@ -25,7 +25,7 @@ Keep human and agent docs aligned with live code, with one canonical owner per c
 ### 4. Gate and verify
 
 - Run repo doc checks, Vale on external user-facing docs, typos, `dot context --check` after instruction or skill edits, `dprint check`, and any site build.
-- Verify links and fragments with lychee (add `--include-verbatim` when code-block URLs carry claims), inspect rendered diagrams and pages visually, and apply risk-gated review per [subagent](../../../subagent/SKILL.md) on substantive rewrites.
+- Verify links and fragments with lychee (add `--include-verbatim` when code-block URLs carry claims), inspect rendered visuals, and apply risk-gated review per [subagent](../../../subagent/SKILL.md) on substantive rewrites.
 
 ```bash
 dot context --check
@@ -46,13 +46,22 @@ lychee --no-progress --include-fragments=full <files>
 
 ### Markdown syntax
 
-- **Portable Markdown defaults**: Use `1.` ordered lists, language-tagged fences, one-line paragraphs, relative or `~`-relative paths in skills and `AGENTS.md`, and official docs URL comments atop comment-capable configs (below any schema directive).
-- **Guard `$` tokens**: `dprint-plugin-markdown` parses two bare `$` characters on one line (such as `$VAR` or brand `$` tokens outside code spans) as inline `$...$` LaTeX math and mangles adjacent backticks and spaces.
+- **Portable Markdown defaults**: Use `1.` ordered lists, language-tagged fences, one-line paragraphs, relative or `~`-relative paths in skills and `AGENTS.md`, and official docs URL comments atop configs below any schema directive.
+- **Guard `$` tokens**: `dprint-plugin-markdown` parses two bare `$` characters on one line as inline LaTeX math and mangles adjacent backticks and spaces.
 - **Code-span `$` and audit backticks**: Wrap `$` tokens in inline code or split lines, and check instruction docs for escaped, unmatched, or adjacent backticks.
 
 ## Documentation
 
+### Standards
+
 - [GitHub README guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes)
 - [AGENTS.md](https://agents.md)
 - [Agent Skills](https://agentskills.io/specification)
-- Companion skills: [project-setup](../../../agent-harnesses/references/project-setup.md), [humanize](../../../humanize/SKILL.md), [skillify](../../../skillify/SKILL.md), [dprint](../../../mise/references/dprint.md), [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
+
+### Companion skills
+
+- [project-setup](../../../agent-harnesses/references/project-setup.md)
+- [humanize](../../../humanize/SKILL.md)
+- [skillify](../../../skillify/SKILL.md)
+- [dprint](../../../mise/references/dprint.md)
+- [diagrams-as-code](../../../diagrams-as-code/SKILL.md)

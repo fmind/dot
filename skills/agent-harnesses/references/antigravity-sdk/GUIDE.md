@@ -23,7 +23,8 @@ uv pip show google-antigravity
 ### 2. Authenticate safely
 
 - Default to GCP Agent Platform with ADC per [agent-frameworks](../../../agent-frameworks/SKILL.md).
-- Follow [sdk-usage.md](references/sdk-usage.md) for version pins, billing, and explicit API keys, or [local-models.md](references/local-models.md) for local and OpenAI-compatible models.
+- Follow [sdk-usage.md](references/sdk-usage.md) for version pins, billing, and explicit API keys.
+- Follow [local-models.md](references/local-models.md) for local and OpenAI-compatible models.
 
 ### 3. Bound the run
 
@@ -32,7 +33,7 @@ uv pip show google-antigravity
 
 ### 4. Minimize topology
 
-- Adapt [orchestrator.py](templates/orchestrator.py) (`gemini-4-hydrogen`, `global`, high thinking, metadata-only logging) only when isolated workers genuinely help.
+- Adapt [orchestrator.py](templates/orchestrator.py) (`<model>`, `global`, high thinking, metadata-only logging) only when isolated workers genuinely help.
 
 ### 5. Verify against fakes first
 
@@ -42,14 +43,16 @@ uv pip show google-antigravity
 
 ### Tools and behavior
 
-- **Prefer explicit tool allowlists over `BuiltinTools.read_only()`**: `read_only()` includes `SCHEDULE` and drops `INVOKE_SUBAGENT`; list only required read tools (such as `[VIEW_FILE, FINISH]`), explicitly deny `READ_URL_CONTENT` when offline, and append `types.BuiltinTools.INVOKE_SUBAGENT` when delegating.
+- **Avoid `BuiltinTools.read_only()`**: It includes `SCHEDULE` and drops `INVOKE_SUBAGENT`.
+- **Build explicit allowlists**: List only required read tools like `[VIEW_FILE, FINISH]`, deny `READ_URL_CONTENT` when offline, and append `types.BuiltinTools.INVOKE_SUBAGENT` when delegating.
 - **Autonomous defaults**: `AgentBehavior.AUTONOMOUS` enables `schedule`, `run_workflow`, and `manage_task` while omitting `ask_question`.
 - **Two products, one name**: `google-antigravity` runs locally, whereas Gemini Interactions API `antigravity-preview-*` runs in a hosted Google sandbox with separate billing and config.
 
 ### Policies
 
 - **Avoid `policy.safe_defaults(handler)` unattended**: It requires an interactive write handler, so compose explicit `allow`, `deny`, and `workspace_only` rules instead.
-- **Default policy allows writes**: `LocalAgentConfig`, `LiteRTAgentConfig`, and `LocalOpenAIAgentConfig` (even `.lightweight()`) default to [`confirm_run_command()`](references/sdk-usage.md#3-bound-the-run), blocking shell commands while allowing file writes (`Agent` raises `ValueError` only on empty `policies=[]` with no decide hook).
+- **Default policy allows writes**: `LocalAgentConfig`, `LiteRTAgentConfig`, and `LocalOpenAIAgentConfig` default to [`confirm_run_command()`](references/sdk-usage.md#3-bound-the-run), blocking shell commands while allowing file writes.
+- **Empty policy error**: `Agent` raises `ValueError` only on empty `policies=[]` with no decide hook.
 
 ## Official Skills
 
@@ -66,8 +69,13 @@ uv pip show google-antigravity
 - [Structured output](https://antigravity.google/docs/sdk/structured-output/)
 - [Lifecycle](https://antigravity.google/docs/sdk/lifecycle/)
 - [Local models](https://antigravity.google/docs/sdk/local-models/)
-- [antigravity-sdk-python](https://github.com/Google-Antigravity/antigravity-sdk-python) ([skills](https://github.com/Google-Antigravity/antigravity-sdk-python/tree/main/skills))
+- [antigravity-sdk-python](https://github.com/Google-Antigravity/antigravity-sdk-python)
+- [antigravity-sdk-python skills](https://github.com/Google-Antigravity/antigravity-sdk-python/tree/main/skills)
 - [Gemini API pricing](https://aistudio.google.com/docs/pricing)
 - [PyPI releases](https://pypi.org/project/google-antigravity/)
-- [SDK changelog](https://antigravity.google/docs/changelog) (`## Antigravity SDK`)
-- Companion skills: [python/foundation](../../../python/references/foundation/GUIDE.md), [google-adk](../../../agent-frameworks/references/google-adk.md), [mcp-setup](../mcp-setup.md), [agent-frameworks](../../../agent-frameworks/SKILL.md), [observability](../../../python/references/observability.md).
+- [SDK changelog](https://antigravity.google/docs/changelog)
+- [python/foundation](../../../python/references/foundation/GUIDE.md)
+- [google-adk](../../../agent-frameworks/references/google-adk.md)
+- [mcp-setup](../mcp-setup.md)
+- [agent-frameworks](../../../agent-frameworks/SKILL.md)
+- [observability](../../../python/references/observability.md)

@@ -11,11 +11,15 @@ DEFAULT_MAX_BYTES = 5_000_000
 _ASSET_ATTRS: dict[str, tuple[str, ...]] = {
     "audio": ("src",),
     "base": ("href",),
+    "button": ("formaction",),
     "embed": ("src",),
+    "feimage": ("href", "xlink:href"),
+    "form": ("action",),
     "iframe": ("src",),
     "image": ("href", "xlink:href"),
     "img": ("src", "srcset"),
-    "link": ("href",),
+    "input": ("src", "formaction"),
+    "link": ("href", "imagesrcset"),
     "object": ("data",),
     "script": ("src",),
     "source": ("src", "srcset"),
@@ -24,7 +28,11 @@ _ASSET_ATTRS: dict[str, tuple[str, ...]] = {
     "video": ("src", "poster"),
 }
 _DOCTYPE_DECL_RE = re.compile(r"^doctype\s+html(?:\s|$)", re.IGNORECASE)
-_CSS_URL_RE = re.compile(r"url\(\s*(?:'([^']*)'|\"([^\"]*)\"|([^)\s\"']+))\s*\)", re.IGNORECASE)
+_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CSS_URL_START_RE = re.compile(r"\burl\(", re.IGNORECASE)
+_CSS_IMAGE_SET_START_RE = re.compile(r"(?:-webkit-)?image-set\(", re.IGNORECASE)
+_META_REFRESH_TIMEOUT_RE = re.compile(r"^\d+(?:\.\d*)?")
+_META_REFRESH_URL_PREFIX_RE = re.compile(r"^url\s*=\s*", re.IGNORECASE)
 _CSS_IMPORT_RE = re.compile(r"@import\s+(?:url\(\s*)?['\"]?([^'\"\s);]+)", re.IGNORECASE)
 
 FMIND_FAVICON = (
@@ -43,7 +51,7 @@ NEUTRAL_FAVICON = (
     "%3C/svg%3E"
 )
 
-# Lean fallback tokens used only when ~/.agents/themes/{tailwind,daisyui}/fmind.css is absent.
+# Fallback tokens used only when ~/.agents/themes/{tailwind,daisyui}/fmind.css is absent.
 FALLBACK_FMIND_TAILWIND = """@theme {
   --color-canvas: #ffffff;
   --color-panel: #f1f3f4;
@@ -54,8 +62,15 @@ FALLBACK_FMIND_TAILWIND = """@theme {
   --color-focus: #4285f4;
   --color-selection: #d2e3fc;
   --color-error: #a50e0e;
+  --color-error-accent: #ea4335;
+  --color-error-surface: #fad2cf;
   --color-warning: #934900;
+  --color-warning-accent: #e37400;
+  --color-highlight: #fbbc04;
+  --color-warning-surface: #feefc3;
   --color-success: #0d652d;
+  --color-success-accent: #34a853;
+  --color-success-surface: #ceead6;
   --color-type: #681da8;
   --color-information: #00636d;
   --font-display: "Google Sans";
@@ -89,6 +104,14 @@ FALLBACK_FMIND_DAISY = """@plugin "daisyui/theme" {
   --color-warning-content: #ffffff;
   --color-error: #a50e0e;
   --color-error-content: #ffffff;
+  --radius-selector: 1rem;
+  --radius-field: 0.5rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
 }
 """
 
@@ -181,15 +204,139 @@ def _is_inline_asset_url(value: str) -> bool:
     return not cleaned or cleaned.lower().startswith(("data:", "#"))
 
 
+def _read_css_string(text: str, start: int) -> tuple[str, int]:
+    """Read a single- or double-quoted CSS string starting at its opening quote."""
+    quote = text[start]
+    idx = start + 1
+    out: list[str] = []
+    while idx < len(text):
+        ch = text[idx]
+        if ch == "\\" and idx + 1 < len(text):
+            out.append(text[idx + 1])
+            idx += 2
+            continue
+        if ch == quote:
+            return "".join(out), idx + 1
+        out.append(ch)
+        idx += 1
+    return "".join(out), idx
+
+
+def _consume_css_balanced(text: str, start: int) -> tuple[str, int]:
+    """Read inside balanced parentheses starting right after '(' while honoring quotes and escapes."""
+    depth = 1
+    idx = start
+    quote: str | None = None
+    escaped = False
+    while idx < len(text) and depth > 0:
+        ch = text[idx]
+        if escaped:
+            escaped = False
+        elif ch == "\\":
+            escaped = True
+        elif quote is not None:
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return text[start:idx], idx + 1
+        idx += 1
+    return text[start:], idx
+
+
+def _iter_image_set_bodies(css_text: str) -> list[str]:
+    return [_consume_css_balanced(css_text, m.end())[0] for m in _CSS_IMAGE_SET_START_RE.finditer(css_text)]
+
+
+def _iter_css_url_targets(css_text: str) -> list[str]:
+    targets: list[str] = []
+    for match in _CSS_URL_START_RE.finditer(css_text):
+        stripped = _consume_css_balanced(css_text, match.end())[0].strip()
+        if not stripped:
+            continue
+        target = _read_css_string(stripped, 0)[0] if stripped[0] in ("'", '"') else stripped
+        if target.strip():
+            targets.append(target.strip())
+    return targets
+
+
+def _iter_image_set_string_urls(body: str) -> list[str]:
+    """Collect bare string URL candidates inside image-set() while skipping type() and url() calls."""
+    urls: list[str] = []
+    idx, n = 0, len(body)
+    while idx < n:
+        ch = body[idx]
+        if ch in ("'", '"'):
+            value, idx = _read_css_string(body, idx)
+            urls.append(value)
+            continue
+        if ch.isalpha() or ch in ("_", "-"):
+            start = idx
+            while idx < n and (body[idx].isalnum() or body[idx] in ("_", "-")):
+                idx += 1
+            if idx < n and body[idx] == "(":
+                name = body[start:idx].lower()
+                inner, idx = _consume_css_balanced(body, idx + 1)
+                if name not in {"type", "url"}:
+                    urls.extend(_iter_image_set_string_urls(inner))
+            continue
+        idx += 1
+    return urls
+
+
+def _extract_meta_refresh_target(content: str) -> str | None:
+    stripped = content.strip()
+    if not stripped:
+        return None
+    timeout_match = _META_REFRESH_TIMEOUT_RE.match(stripped)
+    if timeout_match is None:
+        return stripped
+    rest = stripped[timeout_match.end() :].lstrip()
+    if not rest:
+        return None
+    if rest[0] in ";,":
+        rest = rest[1:].lstrip()
+    rest = _META_REFRESH_URL_PREFIX_RE.sub("", rest)
+    if rest and rest[0] in ("'", '"'):
+        q = rest[0]
+        rest = rest[1:]
+        end_q = rest.find(q)
+        if end_q != -1:
+            rest = rest[:end_q]
+    return rest.strip() or None
+
+
 def _audit_css_text(css_text: str, location: str, findings: list[str]) -> None:
-    for match in _CSS_IMPORT_RE.finditer(css_text):
+    cleaned = _CSS_COMMENT_RE.sub(" ", css_text)
+    for match in _CSS_IMPORT_RE.finditer(cleaned):
         target = match.group(1).strip()
         if target and not _is_inline_asset_url(target):
             findings.append(f"{location}: disallowed CSS @import ({target})")
-    for match in _CSS_URL_RE.finditer(css_text):
-        target = next((g for g in match.groups() if g is not None), "").strip()
-        if target and not _is_inline_asset_url(target):
-            findings.append(f"{location}: disallowed CSS url() asset ({target})")
+    findings.extend(
+        f"{location}: disallowed CSS url() asset ({target})"
+        for target in _iter_css_url_targets(cleaned)
+        if target and not _is_inline_asset_url(target)
+    )
+    findings.extend(
+        f"{location}: disallowed CSS image-set() asset ({target.strip()})"
+        for raw_body in _iter_image_set_bodies(cleaned)
+        for target in _iter_image_set_string_urls(raw_body)
+        if target.strip() and not _is_inline_asset_url(target)
+    )
+
+
+def _emit_srcset_token(token: str, urls: list[str]) -> None:
+    if not token:
+        return
+    if not token.lower().startswith("data:") and "," in token:
+        urls.extend(part for part in token.split(",") if part)
+    else:
+        urls.append(token)
 
 
 def _split_srcset_urls(raw: str) -> list[str]:
@@ -206,13 +353,7 @@ def _split_srcset_urls(raw: str) -> list[str]:
             i += 1
         token = raw[start:i]
         trailing_comma = token.endswith(",")
-        if trailing_comma:
-            token = token.rstrip(",")
-        if token:
-            if not token.lower().startswith("data:") and "," in token:
-                urls.extend(part for part in token.split(",") if part)
-            else:
-                urls.append(token)
+        _emit_srcset_token(token.rstrip(",") if trailing_comma else token, urls)
         if not trailing_comma:
             while i < n and raw[i] != ",":
                 i += 1
@@ -233,22 +374,32 @@ class _OfflineAuditParser(HTMLParser):
         if _DOCTYPE_DECL_RE.match(decl.strip()):
             self.doctype_count += 1
 
+    def _audit_navigation_tag(self, lower_tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if lower_tag != "meta":
+            return
+        if not any(k.lower() == "http-equiv" and (v or "").strip().lower() == "refresh" for k, v in attrs):
+            return
+        for k, v in attrs:
+            if k.lower() != "content":
+                continue
+            target = _extract_meta_refresh_target(v or "")
+            if target and not _is_inline_asset_url(target):
+                self.findings.append(f"<meta refresh>: non-inlined redirect ({target})")
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         lower_tag = tag.lower()
         if lower_tag == "style":
             self._in_style = True
             self._style_chunks = []
         asset_attrs = _ASSET_ATTRS.get(lower_tag, ())
+        self._audit_navigation_tag(lower_tag, attrs)
         for raw_key, raw_val in attrs:
             key = raw_key.lower()
             value = raw_val or ""
             if key == "style" and value:
                 _audit_css_text(value, f"<{lower_tag} style>", self.findings)
-            if key in asset_attrs:
-                raw = value.strip()
-                if not raw:
-                    continue
-                candidates = _split_srcset_urls(raw) if key == "srcset" else [raw]
+            if key in asset_attrs and (raw := value.strip()):
+                candidates = _split_srcset_urls(raw) if key in {"srcset", "imagesrcset"} else [raw]
                 for url in candidates:
                     if not _is_inline_asset_url(url):
                         self.findings.append(f"<{lower_tag} {key}>: non-inlined asset ({url})")
@@ -259,6 +410,13 @@ class _OfflineAuditParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         if tag.lower() == "style" and self._in_style:
+            _audit_css_text("".join(self._style_chunks), "<style>", self.findings)
+            self._in_style = False
+            self._style_chunks = []
+
+    def close(self) -> None:
+        super().close()
+        if self._in_style:
             _audit_css_text("".join(self._style_chunks), "<style>", self.findings)
             self._in_style = False
             self._style_chunks = []
@@ -282,6 +440,7 @@ def audit_html(html_text: str, *, max_bytes: int | None = DEFAULT_MAX_BYTES) -> 
 
 
 def discover_fmind_theme_files() -> tuple[Path | None, Path | None]:
+    """Locate optional local Tailwind and daisyUI Fmind theme CSS files under ~/.agents/themes."""
     base = Path.home() / ".agents" / "themes"
     tw = base / "tailwind" / "fmind.css"
     daisy = base / "daisyui" / "fmind.css"

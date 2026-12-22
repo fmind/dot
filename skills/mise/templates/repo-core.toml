@@ -18,10 +18,31 @@ task.run_auto_install = false
 # [tool_config]
 # locked = true
 
+[task_config]
+dir = "{{config_root}}"
+
 [tools]
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
 arbitre = "latest"
 betterleaks = "latest"
 dprint = "latest"
 lefthook = "latest"
+# Used implicitly by arbitre (check) to lint workflow run: scripts.
 shellcheck = "latest"
+
+[tasks.check]
+description = "Run shared offline guardrail checks"
+output = "summary"
+run = [
+  "mise lock --check",
+  "mise tasks validate",
+  "lefthook validate",
+  "dprint check",
+  "arbitre --strict-exit",
+  "betterleaks config check --config .betterleaks.toml",
+  "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
+]
+
+[tasks.format]
+description = "Format docs and configuration files"
+run = "dprint fmt --allow-no-files"

@@ -5,7 +5,9 @@ description: "Operate gcloud, Cloud Run, BigQuery (bq), and Firebase. Search Goo
 
 # Google Cloud CLI
 
-Operate Google Cloud accounts, projects, IAM, APIs, billing, and logs with `gcloud` and project-pinned Firebase CLI (`npm:firebase-tools` in project `mise.toml`, or `npx --yes firebase-tools@<version>`).
+Operate Google Cloud accounts, projects, IAM, APIs, billing, and logs with `gcloud`.
+
+Pin Firebase CLI per project as `npm:firebase-tools` in `mise.toml`, or run `npx --yes firebase-tools@<version>`.
 
 ## Defaults
 
@@ -46,11 +48,11 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 
 - **`--quiet` only suppresses prompts**: Never treat `--quiet` as making an unapproved mutation safe.
 - **Check principal overrides**: `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT`, `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`, and `--impersonate-service-account` replace the active account.
-- **Report failures as findings**: Report missing principals, denied permissions, or quota errors directly instead of switching configs, widening IAM, minting keys, or shifting billing projects unasked.
+- **Report failures as findings**: Report denied permissions or quota errors directly instead of widening IAM, minting keys, or shifting billing projects unasked.
 
 ### Firebase CLI
 
-- **Firebase credential precedence**: `firebase` checks cached credentials (`~/.config/configstore/firebase-tools.json`) _before_ ADC, so pass `--non-interactive --project <id> --json`.
+- **Firebase credential precedence**: `firebase` checks `~/.config/configstore/firebase-tools.json` before ADC, so pass `--non-interactive --project <id> --json`.
 - **Firebase dry-run hazards**: `firebase deploy --dry-run` may still enable GCP APIs, so scope `--only <targets>`, remember `-f` deletes unlisted Cloud Functions, and remove any `firebase-debug.log`.
 
 ## Task guides
@@ -65,8 +67,8 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 
 ## Official Skills
 
-- Upstream: `google/skills` (`skills/cloud`) via [google-developer](references/google-developer.md).
-- Preview its colliding `gcloud` guardrail skill without installing it ([name collisions](../agent-harnesses/references/vendor-skills.md#name-collisions)).
+- Upstream `google/skills` (`skills/cloud`) is indexed by [google-developer](references/google-developer.md).
+- Preview its colliding `gcloud` guardrail skill without installing it per [name collisions](../agent-harnesses/references/vendor-skills.md#name-collisions).
 
 ## Documentation
 
@@ -74,4 +76,5 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 - [gcloud auth](https://docs.cloud.google.com/sdk/docs/authenticate)
 - [Firebase CLI](https://firebase.google.com/docs/cli)
 - [Release notes](https://docs.cloud.google.com/sdk/docs/release-notes)
-- Companion skills: [infra](../infra/SKILL.md) (provisioned infrastructure), [finops](../finops/SKILL.md) (budgets and unit economics).
+- [infra](../infra/SKILL.md)
+- [finops](../finops/SKILL.md)

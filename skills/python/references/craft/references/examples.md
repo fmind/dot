@@ -1,10 +1,11 @@
 # Golden Python Examples (Show, Don't Tell)
 
-Concrete idioms calibrated for Python `3.15+`, `ruff`, and `ty`. Apply the principles, not rigid templates.
+Concrete Python reference snippets calibrated for Ruff and `ty`.
 
 ## 1. Flat Core + Consumer Protocol + `frozendict` vs Ceremonial Layers
 
-Avoid speculative `Abstract*Repository` / `*ServiceFactory` wrappers over mutable dicts. Keep pure logic on frozen `slots=True` dataclasses, built-in `frozendict`, and narrow consumer-side `Protocol`s with crisp one-line docstrings:
+- **Avoid speculative wrappers**: Skip `Abstract*Repository` and `*ServiceFactory` layers over mutable dicts.
+- **Keep pure core lean**: Use frozen `slots=True` dataclasses, built-in `frozendict`, narrow consumer-side `Protocol`s, and one-line docstrings.
 
 ```python
 @dataclass(slots=True, frozen=True)
@@ -30,7 +31,8 @@ def can_access(reader: AccountReader, account_id: str) -> bool:
 
 ## 2. Two-Boundary Error Logging (Locals-Free Frames)
 
-Redact HTTP `500` bodies and untrusted CLI stderr. Emit bounded, locals-free `dir/file.py:line:func` frames in private server JSON logs:
+- **External boundary**: Redact HTTP `500` bodies and untrusted CLI stderr.
+- **Private logs**: Emit bounded, locals-free `dir/file.py:line:func` frames in server JSON logs.
 
 ```python
 def format_safe_frames(tb: TracebackType | None, *, limit: int = 12) -> list[str]:
@@ -45,7 +47,9 @@ def format_safe_frames(tb: TracebackType | None, *, limit: int = 12) -> list[str
 
 ## 3. Bounded Stdlib Retry & Deadline Loop on `httpx2`
 
-Keep cohesive domain helpers (`parse_retry_after`) un-prefixed so tests cover them cleanly without private-member coupling. Retry idempotent `429`/`502`/`503`/`504` and transport errors against a total monotonic `deadline`, honor numeric or HTTP-date `Retry-After` (`parsedate_to_datetime`), close retried responses in `finally`, and add jitter:
+- **Keep domain helpers un-prefixed**: Leaving `parse_retry_after` public inside the module lets tests cover it without private-member coupling.
+- **Bound retries strictly**: Retry idempotent `429`/`502`/`503`/`504` and transport errors against a monotonic `deadline` with jitter.
+- **Honor `Retry-After` and close responses**: Parse numeric or HTTP-date headers via `parsedate_to_datetime` and close retried responses in `finally`.
 
 ```python
 def parse_retry_after(value: str | None) -> float:
@@ -92,10 +96,7 @@ def send_with_retries(
     raise RuntimeError("retry loop exited unexpectedly")
 ```
 
-## 4. SQLite Lifecycle (Zero `ResourceWarning` + `BEGIN IMMEDIATE`)
+## Related Guides
 
-`with sqlite3.connect(...)` commits only and leaks FDs. Set `busy_timeout` before `WAL`, close on setup errors, wrap `COMMIT` in a rollback handler, and use `autocommit=True` + `BEGIN IMMEDIATE` inside `contextlib.closing(...)`. In async services, open a persistent `check_same_thread=False` store inside ASGI `lifespan` (never eagerly in `create_app()`) behind a `threading.Lock` + `asyncio.to_thread`.
-
-## 5. Clean Library Surface & PEP 702 Deprecation
-
-Define explicit `__all__`, attach `logging.NullHandler()` to the package logger, expose a domain `ClientError(Exception)` base class, mark overrides with `@override`, and mark retired APIs with `@warnings.deprecated("...")` so `ty`/`ruff` and runtime both surface deprecations.
+- **SQLite lifecycle and WAL serialization**: See [database](../../database.md) for `busy_timeout`, `BEGIN IMMEDIATE`, `contextlib.closing`, and persistent ASGI setup.
+- **Library surface and PEP 702 deprecation**: See [library-maintenance](library-maintenance.md) for `__all__`, `NullHandler`, exception hierarchies, and `@warnings.deprecated`.

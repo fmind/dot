@@ -1,66 +1,80 @@
 ---
 name: spec
-description: "Turn informal specs and feedback into colleague-ready drafts, executable claims (pytest-claims/go-claims), and verification diffs (/spec)."
+description: "Turn informal specs and feedback into colleague-ready drafts, Mermaid visual maps, executable claims (pytest-claims/go-claims), and verification diffs (/spec)."
 ---
 
 # Spec-to-Claims Loop
 
-Turn informal specs or colleague feedback into a plain-English draft, translate approved rules into executable claims, and share verified diffs back.
-
-Keep code and acceptance tests as the living spec instead of maintaining separate scenario trees.
+Turn informal specs or colleague feedback into a plain-English draft, translate approved rules into executable claims, and share verified diffs.
 
 ## Core Principles
 
-- **Plain English first, 1-to-1 to claims**: State each rule as one falsifiable behavior with a stable ID and zero test syntax in drafts, pairing every happy path with a refusal or fail-closed boundary.
-- **Per-claim focus, global `CONTEXT.md`**: Put each claim's local "why" in its docstring and test; keep global boundaries, data flow, non-goals, and cross-claim decisions in hand-written `claims/CONTEXT.md`.
-- **Right-size invariants and evals**: Prove high-risk logic with fast in-process property or `RuleBasedStateMachine` checks inside `@claim`; keep stochastic AI evals outside `claims/`.
+- **Plain English 1-to-1 to claims**: State each rule as one falsifiable behavior with a stable ID and zero test syntax, pairing happy paths with refusals.
+- **Per-claim focus, global `CONTEXT.md`**: Put each claim's local "why" in its docstring and keep global boundaries, non-goals, and focused Mermaid maps in hand-written `claims/CONTEXT.md` per [visual-maps](references/visual-maps.md).
+- **Right-size invariants and evals**: Use fast in-process property or `RuleBasedStateMachine` checks inside `@claim`, keeping stochastic AI evals outside `claims/`.
 
 ## Workflow
 
-### 1. Distill informal input into a claim-ready draft
+### 1. Distill input into a claim-ready draft
 
-- Extract goals, behaviors, edge cases, and gaps in plain prose ([humanize](../humanize/SKILL.md)), grouping rules by capability with mnemonic IDs (`AUTH-1` happy path, `AUTH-2` refusal).
-- Limit the draft to five short sections: `Goal`, `Behaviors & Boundaries`, `Invariants` (when stateful), `Out of Scope & Assumptions`, and numbered `Open Questions`.
-- Default to a lightweight `[DRAFT]` Markdown brief, escalating to [draft](../draft/SKILL.md) (`fmind-brief` or Google Doc) when stakeholders expect a formatted document.
+- Extract goals, behaviors, edge cases, and gaps in plain prose per [humanize](../humanize/SKILL.md), assigning mnemonic IDs (`AUTH-1`, `AUTH-2`).
+- Limit the draft to five sections: `Goal`, `Behaviors & Boundaries`, `Invariants` when stateful, `Out of Scope & Assumptions`, and numbered `Open Questions`.
+- Open every `[DRAFT]` brief with a `flowchart LR` System Map and optional `sequenceDiagram` or `stateDiagram-v2` views as needed above `Behaviors & Boundaries`, linking domains to claims in a 2-column table underneath per [visual-maps](references/visual-maps.md).
+- Default to a `[DRAFT]` Markdown brief, escalating to [draft](../draft/SKILL.md) for formatted stakeholder docs.
 
 ### 2. Align and freeze before coding
 
-- Get colleague sign-off and update IDs, boundaries, and assumptions before writing code.
-- Record agreed global context in `claims/CONTEXT.md` (untouched by `pytest-claims` pruning).
+- Get colleague sign-off and update IDs, boundaries, and assumptions before coding.
+- Copy [CONTEXT.md](templates/CONTEXT.md) into `claims/CONTEXT.md` with the approved visual maps, boundaries, and non-goals (untouched by `pytest-claims` and `go-claims` pruning).
 
-### 3. Translate approved rules into executable claims
+### 3. Translate approved rules into claims
 
-- Map each ID 1-to-1 to `@claim(id=..., status="todo", reason="...")` in `tests/claims/` ([python](../python/references/testing/references/acceptance.md)) or `claims.Spec{Status: claims.Todo}` in `claim_<domain>_test.go` ([go](../go/references/testing/references/acceptance.md)).
-- Batch negative cases via `@pytest.mark.parametrize`/`subtests` (or Go `c.Case`); reserve cold subprocesses for CLI proofs.
-- For high-risk claims, add Hypothesis `@given`, differential oracles, or `RuleBasedStateMachine` ([property tests](../python/references/testing/references/property-tests.md)).
-- Generate the draft baseline from day one: `pytest tests/claims --claims --claims-draft` (Go: `go tool go-claims generate -draft ./...`).
-
-### 4. Freeze red, implement green, refactor, and report
-
-- Write real public-boundary assertions, confirm assertion-level red (not import/syntax errors), and freeze `tests/claims/` (or `claim_*_test.go`) before editing production code.
-- Implement until green, drop `status="todo"` (`claims.Todo`), refactor, and regenerate `claims/`.
-- Audit `git diff -- tests/claims/` so frozen assertions stay intact and match docstrings (`HYPOTHESIS_PROFILE=deep` on high-risk claims).
-- Verify zero drift, update `claims/CONTEXT.md` if assumptions shifted, and share the `claims/` diff back to colleagues.
+- Map each ID 1-to-1 to `@claim(id=..., status="todo", reason="...")` in `tests/claims/` per [pytest-claims](../python/references/testing/references/acceptance.md) or `claims.Spec{Status: claims.Todo}` in `claim_<domain>_test.go` per [go-claims](../go/references/testing/references/acceptance.md).
+- Batch negative cases via `@pytest.mark.parametrize` or Go `c.Case`, reserving cold subprocesses for CLI proofs.
+- Add Hypothesis `@given`, differential oracles, or `RuleBasedStateMachine` for high-risk claims per [property tests](../python/references/testing/references/property-tests.md).
 
 ```bash
-TZ=UTC pytest tests/claims --claims && TZ=UTC pytest --claims-check  # Go: go tool go-claims generate ./... && go tool go-claims check ./...
+pytest tests/claims --claims --claims-draft
+# Go:
+go tool go-claims generate -draft ./...
+```
+
+### 4. Freeze red, implement green, and report
+
+- Write public-boundary assertions, prove assertion-level red, and freeze `tests/claims/` or `claim_*_test.go` before editing production code.
+- Implement until green, drop `status="todo"` (`claims.Todo`), refactor, and regenerate `claims/`.
+- Audit `git diff -- tests/claims/` for drift (`HYPOTHESIS_PROFILE=deep` on high-risk claims), update `claims/CONTEXT.md` and run `mise run check:mermaid` when diagrams changed, and share the `claims/` diff.
+
+```bash
+TZ=UTC pytest tests/claims --claims && TZ=UTC pytest --claims-check
+# Go:
+TZ=UTC go tool go-claims generate ./... && TZ=UTC go tool go-claims check ./...
 git diff -- tests/claims/
 git diff main -- claims/
 ```
 
 ## Gotchas
 
-- **Zero test jargon in drafts**: Keep `@claim`, fixtures, and Python types out of Step 1 so colleagues verify intent, not syntax.
-- **No green theater**: Never mock internal logic in `tests/claims/`, prove assertion-level red first, and keep claim docstrings honest to their assertions.
-- **Skip `/spec` on tiny fixes**: Go straight to a red-green-refactor unit test on small bug fixes or locked tickets.
+- **Zero test jargon in drafts**: Keep `@claim`, fixtures, and Python types out of Step 1.
+- **No green theater**: Never mock internal logic in `tests/claims/`, and keep docstrings honest to assertions.
+- **Skip `/spec` on tiny fixes**: Use a direct red-green-refactor unit test on small bug fixes or locked tickets.
+- **Keep diagrams off claim internals**: Never put claim IDs, flags, or schemas inside Mermaid boxes, and skip `requirementDiagram` because generated `claims/*.md` tables own traceability.
 
 ## Documentation
 
-- [Black-box acceptance specs (`pytest-claims`)](../python/references/testing/references/acceptance.md)
-- [Black-box acceptance specs (`go-claims`)](../go/references/testing/references/acceptance.md)
-- [Property tests & fast Hypothesis profiles](../python/references/testing/references/property-tests.md)
-- [Draft big deliverables (`draft`)](../draft/SKILL.md)
-- [Product specs & PRDs (`docs/spec-prd`)](../docs/references/spec-prd.md)
-- [Architecture decisions (`docs/adr-rfc`)](../docs/references/adr-rfc.md)
-- [Prose clarity (`humanize`)](../humanize/SKILL.md)
-- [Stochastic AI evals (`agent-frameworks/evaluation`)](../agent-frameworks/references/evaluation/GUIDE.md)
+### Acceptance and property tests
+
+- [pytest-claims acceptance specs](../python/references/testing/references/acceptance.md)
+- [go-claims acceptance specs](../go/references/testing/references/acceptance.md)
+- [Property tests](../python/references/testing/references/property-tests.md)
+
+### Related skills and guides
+
+- [visual-maps](references/visual-maps.md)
+- [CONTEXT.md template](templates/CONTEXT.md)
+- [mermaid](../diagrams-as-code/references/mermaid/GUIDE.md)
+- [draft](../draft/SKILL.md)
+- [docs/spec-prd](../docs/references/spec-prd.md)
+- [docs/adr-rfc](../docs/references/adr-rfc.md)
+- [humanize](../humanize/SKILL.md)
+- [agent-frameworks/evaluation](../agent-frameworks/references/evaluation/GUIDE.md)

@@ -9,13 +9,14 @@ Work on `github.com/fmind/*` repositories checked out under `~/fmind/<repo>` as 
 
 ## Stack Choice
 
-Pick Go for new work, and use Python strictly for ML, data, notebooks, quick scripts, or existing Python repos.
+Follow a strict priority order for new work: Go first, Python second when Go does not fit, POSIX `sh` or Bash third for short OS glue, and avoid JavaScript or `npm` outside native browser UIs.
 
-| Work type                                           | Default    | Why                                                       |
-| :-------------------------------------------------- | :--------- | :-------------------------------------------------------- |
-| CLIs, tools, APIs, small services                   | Go         | Static `CGO_ENABLED=0` binaries, stdlib first, low upkeep |
-| ML, data, notebooks, quick scripts, existing Python | Python     | Strict exception via `uv` and locked dependencies         |
-| Browser UIs and editor extensions                   | TypeScript | Only when the runtime requires JavaScript or TypeScript   |
+| Priority            | Default                 | When to use                                                                              | Why                                                                                        |
+| :------------------ | :---------------------- | :--------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------- |
+| 1. Compiled tools   | Go                      | CLIs, tools, APIs, services, repo tasks, tests                                           | Static `CGO_ENABLED=0` binaries, stdlib first, fast, low upkeep                            |
+| 2. Scripts and data | Python                  | Portable skill scripts (`python3 -I` stdlib), ML, data, notebooks, existing Python repos | Cleaner than Bash. Stdlib first, `uv`-locked PEP 723 or projects only when deps are needed |
+| 3. Short glue       | POSIX `sh` / Bash       | Thin bootstrap, hooks, and command wrappers under ~100 lines                             | Minimal boilerplate. Graduate to Python once branching or JSON/YAML grows                  |
+| Web UI exception    | HTML / CSS / vanilla JS | Browser UIs without `npm` (and standalone Tailwind if needed)                            | Zero JS build chain. Use JS/TS toolchains only when a runtime strictly requires them       |
 
 ## Solo Defaults
 
@@ -36,7 +37,7 @@ Pick Go for new work, and use Python strictly for ML, data, notebooks, quick scr
 ## Routing
 
 - **New repo and settings**: Follow [bootstrap](../github/references/bootstrap.md), [repository](../github/references/repository/GUIDE.md), and [project-license](../github/references/project-license/GUIDE.md).
-- **Language guides**: Pair [engineering](../engineering/SKILL.md) with [go](../go/SKILL.md), [python](../python/SKILL.md), or [web-frontend](../web-frontend/SKILL.md).
+- **Language guides**: Pair [engineering](../engineering/SKILL.md) with [go](../go/SKILL.md), [python](../python/SKILL.md), [shell](../shell/SKILL.md), or [web-frontend](../web-frontend/SKILL.md).
 - **Workflows, security, and delivery**: Use [arbitre](../github/references/arbitre.md), [ci-cd](../github/references/ci-cd/GUIDE.md), [code-security](../code-security/SKILL.md), and [git-delivery](../git-delivery/SKILL.md).
 
 ## Documentation

@@ -2,51 +2,54 @@
 
 ## Task Vocabulary
 
-| Task      | Alias | Purpose                                                                                                              |
-| --------- | ----- | -------------------------------------------------------------------------------------------------------------------- |
-| `install` | `i`   | Sync deps and install Git hooks (`lefthook install`).                                                                |
-| `format`  | `f`   | Format all sources (`run = [...]` or `format:*` in polyglot repos).                                                  |
-| `check`   | `c`   | Run all offline static checks (`run = [...]`, or `depends` in polyglot repos).                                       |
-| `test`    | `t`   | Run the offline test suite and verify committed `claims/` read-only (`--claims-check` or `go-claims check`).         |
-| `claims`  |       | Run claim specs and regenerate committed `claims/` artifacts (`pytest-claims` or `go-claims`).                       |
-| `build`   | `b`   | Build/package artifacts (`build:*`).                                                                                 |
-| `clean`   | `n`   | Remove local build artifacts and tool caches.                                                                        |
-| `upgrade` | `u`   | Upgrade stack deps (`UV_MALWARE_CHECK=1` in Python, `go get -u` in Go; see [upgrade-tools](upgrade-tools/GUIDE.md)). |
-| `vuln`    |       | Optional online vulnerability scan for Go repos (`govulncheck`), kept out of offline `check`.                        |
-| `watch`   | `w`   | Live reload or watcher (omit when unused).                                                                           |
-| `doctor`  | `do`  | Optional workstation/connector readiness check (offline by default, with `--live` opt-in). Never prints secrets.     |
-| `all`     | `a`   | `check`, `test`, `build` sequentially without rewriting.                                                             |
+| Task      | Purpose                                                                                         |
+| :-------- | :---------------------------------------------------------------------------------------------- |
+| `install` | Sync deps and install Git hooks (`lefthook install`).                                           |
+| `format`  | Format sources (`run = [...]` or `format:*`).                                                   |
+| `check`   | Run offline static checks (`run = [...]` or `depends`).                                         |
+| `test`    | Run offline tests and verify `claims/` (`--claims-check` or `go-claims check`).                 |
+| `claims`  | Regenerate committed `claims/` artifacts (`pytest-claims` or `go-claims`).                      |
+| `build`   | Build or package artifacts (`build:*`).                                                         |
+| `clean`   | Remove local build artifacts and tool caches.                                                   |
+| `upgrade` | Upgrade deps (`UV_MALWARE_CHECK=1` or `go get -u`) per [upgrade-tools](upgrade-tools/GUIDE.md). |
+| `vuln`    | Optional online Go scan (`govulncheck`), kept out of `check`.                                   |
+| `watch`   | Live reload or watcher (omit when unused).                                                      |
+| `doctor`  | Optional readiness check (offline default, `--live` opt-in, no secrets).                        |
+| `all`     | Run `check`, `test`, and `build` sequentially without rewrites.                                 |
 
 ## Subtask Naming
 
-Keep single-stack repos flat with direct `run = [...]` arrays in `check` and `format` rather than single-command subtasks, and prefer a flat single-word top-level name (like `vuln` or `secure`) over namespaced `check:*` tasks (`check:vuln`) to keep the task surface simple and avoid implying online checks belong to offline `check`. Split `<task>:<x>` only when parts run independently (for example `build:docs`, `serve:docs`, `test:e2e`, or polyglot domain checks where parallelism matters):
+Keep single-stack repos flat with direct `run = [...]` arrays and single-word top-level names like `vuln` instead of `check:vuln`, splitting `<task>:<x>` only when parts run independently:
 
-- Keep scheduled weekly audits (`betterleaks git`, `uv audit --locked`, `arbitre --online=strict`, and optional `trivy`) inline in `security.yml` rather than adding hidden `check:*` tasks to `mise.toml`.
-- Inline `mise lock --check` inside `check` so lockfile bumps stay verified without adding a separate `check:tasks` subtask (`mise lock --check` already scopes to the project lockfile unless `--global` is passed).
-- In polyglot repos that benefit from parallel `depends`, keep fixed domain names like `check:python`, `check:shell`, `check:actions`, `check:leaks`, `check:format`, and `check:tasks`.
+- **Keep weekly audits in CI**: Run `betterleaks git`, `uv audit --locked`, `arbitre --online=strict`, and optional `trivy` inline in `security.yml` instead of hidden `check:*` tasks.
+- **Inline `mise lock --check`**: Check the project lockfile inside `check` instead of adding a standalone lock subtask.
+- **Polyglot domain tasks**: When parallel `depends` help, keep fixed names like `check:python`, `check:shell`, `check:actions`, `check:leaks`, and `check:format`.
 
 ## Conventions
 
-- **Keep `check` and `pre-push` strictly offline**:
-  - `check` owns fast offline checks (lint, format, type check, `uv lock --check` or `go mod tidy -diff`, `mise lock --check`, `dprint check`, `arbitre`, `betterleaks fs .`); keep network scans (`uv audit`, `govulncheck`, `trivy`) in weekly `security.yml` and manual runs.
-  - In `lefthook.yml`, call fast staged formatters and checks directly in `pre-commit`, delegate `pre-push` to `mise run check` + `mise run test` per [lefthook](../../git-delivery/references/lefthook.md), and use `wait_for` for ordering without forcing execution.
-- **Sort `[tools]` and `[tasks.*]` alphabetically** so config files stay scannable as repos grow, and pass `--all-extras` to `uv sync` / `uv run` on packages whose `[project.optional-dependencies]` are tested by default.
-- **Declare `sources` and `outputs`** on build tasks so unchanged inputs skip rebuilds.
-- **Avoid wrapper arg-forwarding glue**:
-  - Call formatters directly on `{staged_files}` inside `lefthook.yml` so `mise.toml` stays free of `usage` + `eval "set -- ..."` boilerplate.
-  - When a standalone `mise` task genuinely takes variadic file args, declare `usage = 'arg "[files]..."'` and run `eval "set -- ${usage_files:-}"`.
+### Offline checks and hooks
+
+- **Keep `check` and `pre-push` offline**: Keep lint, format, type checks, `uv lock --check` or `go mod tidy -diff`, `mise lock --check`, `dprint check`, `arbitre`, and `betterleaks fs .` offline, leaving network scans (`uv audit`, `govulncheck`, `trivy`) to `security.yml` and manual runs.
+- **Match Lefthook stages**: Call fast staged checks in `pre-commit` and delegate `pre-push` to `mise run check` and `mise run test` per [lefthook](../../git-delivery/references/lefthook.md), using `wait_for` only for ordering.
+- **Disable auto-install in tasks**: Set `run_auto_install = false` under `[settings.task]` so missing tools fail fast in hooks.
+
+### Structure and config hygiene
+
+- **Omit 1-2 letter aliases**: Reserve `alias` only for rare descriptive shortcuts so `mise tasks` stays clean.
+- **Sort alphabetically**: Keep `[tools]` and `[tasks.*]` sorted alphabetically as repos grow.
+- **Test optional extras**: Pass `--all-extras` to `uv sync` and `uv run` on packages testing `[project.optional-dependencies]` by default.
+- **Declare build inputs**: Set `sources` and `outputs` on build tasks so unchanged inputs skip rebuilds.
+- **Avoid wrapper arg glue**: Call formatters on `{staged_files}` in `lefthook.yml`, using `usage = 'arg "[files]..."'` and `eval "set -- ${usage_files:-}"` only for standalone variadic tasks.
+
+### Paths and interactive tasks
+
+- **Keep project configs out of `conf.d`**: Never symlink a project `mise.toml` into `~/.config/mise/conf.d/`, which treats it as global and breaks `mise lock`.
+- **Pin config root**: Set `[task_config] dir = "{{config_root}}"` when parent configs exist, and test from both root and subdirs.
+- **Handle redacted `.env` in interactive tasks**: Set `raw = true`, because `_.file = { path = ".env", redact = true }` pipes output and nulls `stdin` once `.env` exists.
 
 ## Concise Output
 
-Set `[settings.task]` `quiet = true` to hide echoes while keeping child stdout/stderr and prefixes (`MISE_TASK_QUIET=false` restores echoes, and `mise run -n` dry-runs). For noisy pass output (like Trivy or `mise lock --check`), set per-task `output = "summary"` to hide clean output while preserving full diagnostics on failure instead of `if ! out=...` shell wrappers. Never use `silent`, drop stderr, or pipe through truncators. Keep counts, warnings, and findings visible (`--no-banner --redact=100` on Betterleaks) and verify both pass and fail runs.
-
-## Tool Management
-
-[tool-versions.md](tool-versions.md#select-exact-versions) owns pin selection, and [upgrade-tools](upgrade-tools/GUIDE.md) owns upgrades.
-
-## Additional task gotchas
-
-- **Set `run_auto_install = false`** under `[settings.task]` so missing tools fail fast in hooks.
-- **Never symlink project `mise.toml` into `~/.config/mise/conf.d/`**: mise treats `conf.d` files as global, breaking `mise lock` and leaking tasks.
-- **Pin `[task_config] dir = "{{config_root}}"`** when parent configs exist, and test from root and subdirs. After committing `mise.lock`, add `[tool_config] locked = true` (overrides global `locked_scopes = ["global"]`) so local and CI installs stay locked.
-- **Set `raw = true` for interactive tasks redacting `.env`**: `_.file = { path = ".env", redact = true }` pipes output and nulls `stdin` once `.env` exists.
+- **Hide echoes**: Set `[settings.task] quiet = true` while preserving child output (`MISE_TASK_QUIET=false` restores echoes, and `mise run -n` dry-runs).
+- **Summarize noisy passes**: Use per-task `output = "summary"` for tools like Trivy or `mise lock --check` instead of `if ! out=...` shell wrappers.
+- **Never hide failures**: Avoid `silent`, dropped stderr, or truncators, and keep counts, warnings, and findings visible (`--no-banner --redact=100` on Betterleaks).
+- **Verify both paths**: Confirm both passing and failing runs look right.

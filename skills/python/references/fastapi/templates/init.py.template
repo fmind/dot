@@ -114,7 +114,7 @@ class SecurityHeadersMiddleware:
         await self._app(scope, receive, send_with_headers)
 
 
-def _problem_response(
+def _problem_response(  # noqa: PLR0913 - RFC 9457 Problem Details response builder
     request: Request,
     *,
     status_code: int,

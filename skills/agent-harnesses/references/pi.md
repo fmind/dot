@@ -5,17 +5,36 @@ description: "Operate Pi CLI fallback sessions, managed settings, and local mode
 
 # Pi CLI
 
-Operate Pi (`pi`) sessions. See [host-discovery](host-discovery.md) for `AGENTS.md` and skill paths, [cross-harness-agents](cross-harness-agents.md) for `~/.pi/agent/agents/`, and [notifications](notifications.md) for Zellij OSC 7501 turn attention.
+Operate Pi (`pi`) sessions.
+
+See [host-discovery](host-discovery.md) for `AGENTS.md` and skill paths, [cross-harness-agents](cross-harness-agents.md) for `~/.pi/agent/agents/`, and [notifications](notifications.md) for Zellij `OSC 7501` turn attention.
 
 ## CLI & Shell Setup
 
-- **Flags and Fish aliases**: `i` (`pi`), `-c` (`ii`), `-p` (`ipr`), `-r` (`ir`), `--mode json`, `--no-session`, `--model <provider/id>`, `--thinking <level>`, `--tools`, `--exclude-tools`, `--no-mcp`, and `pi config`.
-- **Shell environment**: Prepend mise shims (strip `mise/installs/*` and `__MISE_*` so workspace pins resolve via shims), disable git, gh, and gcloud prompts, and set `PI_SKIP_VERSION_CHECK=1`.
-- **Settings**: `~/.pi/agent/settings.json` (`configs/pi-settings.json`, `0600`) manages `defaultProjectTrust: "ask"`, `enableAnalytics: false`, `theme: "fmind"`, `defaultTools` (`+codemode`, `+grep`, `+find`, `+ls`), `cacheWarming: "idle"`, `compaction`, `markdown.mermaid`, `notices`, `piVim`, `quietStartup`, `autocompleteMaxVisible`, `collapseChangelog`, and `terminal.showTerminalProgress: true`. Install optional Pi packages or keybindings locally per host if needed.
+### Abbreviations and flags
+
+| Item                                          | Purpose                                                                                                                                                  |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `i` / `ii` / `ipr` / `ir`                     | Fish abbreviations (`abbr`) in [aliases.fish](https://github.com/fmind/dot/blob/main/dot_config/fish/conf.d/aliases.fish) for `pi`, `-c`, `-p`, and `-r` |
+| `--mode json`, `--no-session`                 | Machine-readable output and ephemeral sessions                                                                                                           |
+| `--model <provider/id>`, `--thinking <level>` | Select model and reasoning level                                                                                                                         |
+| `--tools`, `--exclude-tools`, `--no-mcp`      | Restrict available tools and disable MCP servers                                                                                                         |
+| `pi config`                                   | Inspect active Pi configuration                                                                                                                          |
+
+### Shell environment and settings
+
+- **Automated shell setup**: [config.fish](https://github.com/fmind/dot/blob/main/dot_config/fish/config.fish) wraps `pi` via [dot-harness](https://github.com/fmind/dot/blob/main/dot_local/bin/executable_dot-harness) to prepend mise shims, strip `mise/installs/*` and `__MISE_*`, and disable CLI prompts and pagers.
+- **Automated version pin**: [dot_config/mise/config.toml](https://github.com/fmind/dot/blob/main/dot_config/mise/config.toml) sets `PI_SKIP_VERSION_CHECK=1` so Pi stays on the mise-locked build.
+- **Managed settings**: [configs/pi-settings.json](https://github.com/fmind/dot/blob/main/configs/pi-settings.json) manages cache warming, project trust prompts, analytics opt-out, and theme under `managed`, and seeds UI, compaction, default tools, notices, vim, and `terminal.showTerminalProgress: true` under `defaults` in `~/.pi/agent/settings.json` (`0600`).
+- **Host overrides**: Install optional Pi packages or keybindings locally per host if needed.
 
 ## Local Models (`muse-inference`)
 
-Keep `~/.pi/agent/models.json` unmanaged per host. On Apple Silicon (M5+ with macOS 26.2+), serve Meta `Muse Glimmer 1.5` (`metal-int4-text-vision`, ExecuTorch + Helion + DFlash-2) via `muse-inference` (`~/.config/muse-inference/config.toml` + `dev.fmind.muse-inference` LaunchAgent) and configure `models.json` explicitly. Use `llama serve` (`/login llama.cpp`, `/llama`) only for custom GGUF quants on tighter RAM.
+Keep `~/.pi/agent/models.json` unmanaged per host.
+
+The example below targets Apple Silicon serving a local model via `muse-inference` (`~/.config/muse-inference/config.toml` and `dev.fmind.muse-inference` LaunchAgent).
+
+Use `llama serve` (`/login llama.cpp`, `/llama`) only for custom GGUF quants on tighter RAM.
 
 ```sh
 muse-inference serve --config ~/.config/muse-inference/config.toml
@@ -31,8 +50,8 @@ muse-inference serve --config ~/.config/muse-inference/config.toml
       "apiKey": "muse",
       "compat": { "maxTokensField": "max_tokens", "supportsReasoningEffort": true, "thinkingFormat": "openai" },
       "models": [{
-        "id": "glimmer_1_5",
-        "name": "Muse Glimmer 1.5 30B (muse-inference)",
+        "id": "<model-id>",
+        "name": "<Model Name> (muse-inference)",
         "reasoning": true,
         "thinkingLevelMap": { "minimal": "low", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh" },
         "input": ["text", "image"],
@@ -50,9 +69,9 @@ muse-inference serve --config ~/.config/muse-inference/config.toml
 
 If you opt into `fmind/pi-extensions` locally in `~/.pi/agent/settings.json`:
 
-- **`subagent/`**: Spawns isolated `pi --mode json -p --no-session --no-approve --exclude-tools subagent` workers (`agentScope: "user"` default, air-gapped built-in `research`, `--no-mcp` unless `mcp__*` is explicitly allowed). Defaults project `.pi/agents/` omitting `tools:` to read-only and requires explicit interactive approval with SHA-256 caching even when `isProjectTrusted()` is true.
+- **`subagent/`**: Spawns isolated subagent workers per the tool boundaries and trust-approval rules in [cross-harness-agents](cross-harness-agents.md#pi).
 - **`web-search/`**: Provides Vertex ADC `web_search` and SSRF-pinned `web_fetch`.
-- **`notify.ts`**: Emits OSC 777/99 alerts outside Zellij.
+- **`notify.ts`**: Emits `OSC 777/99` alerts outside Zellij and skips them inside Zellij.
 
 ## Documentation
 

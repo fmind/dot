@@ -5,39 +5,31 @@ description: "Develop Go dot CLI, with-secret, dot-tasks, and contract tests."
 
 # Develop Dot
 
-Modify Go 1.27 `dot`, `with-secret`, and `dot-tasks` while preserving [CLI contracts](../../../skills/dot-cli/references/contracts.md), Fish completions, and install behavior.
+Modify Go `dot`, `with-secret`, and `dot-tasks` while preserving [CLI contracts](../../../skills/dot-cli/references/contracts.md), Fish completions, and install behavior.
 
 ## Workflow
 
-### 1. Locate the owner
+### 1. Respect layout and package boundaries
 
-- Check the layout table below and search existing Go and Python tests before editing.
-
-```bash
-rg -l <symbol> dot tests
-```
-
-### 2. Respect package boundaries
-
+- Locate the owning binary or package in [Layout and seams](#layout-and-seams) and inspect its Go tests before editing.
 - Route config, streams, subprocesses, and fan-out through `state.State`, `runner.Runner`, and `runner.RunParallel`.
-- Keep `dot/go.mod` lean (`urfave/cli/v3`, `yaml/v4`, `go-toml/v2`, `golang.org/x/*`) and `CGO_ENABLED=0`.
-- Keep [CLI contracts](../../../skills/engineering/references/cli-contracts.md) and native `urfave/cli/v3` Fish completions intact unless changing them intentionally.
+- Keep `dot/go.mod` lean, `CGO_ENABLED=0`, [CLI contracts](../../../skills/engineering/references/cli-contracts.md), and native Fish completions intact.
 
-### 3. Test with isolated state
+### 2. Test with isolated state
 
 - Isolate tests with `t.TempDir()` and fake runners so suites never touch live auth or host state.
 - Test provider auth with synthetic probes only, never live login.
-- Run targeted tests and affected checks from [AGENTS.md](../../../AGENTS.md).
+- Run targeted package tests and `mise run check:go`.
 
 ```bash
-cd dot && gotestsum --format pkgname -- -race -count=1 -shuffle=on ./internal/<pkg>
+mise run test:go -- ./internal/<pkg>
 mise run check:go
 ```
 
-### 4. Verify checkout vs installed binary
+### 3. Verify checkout vs installed binary
 
-- Test checkout code directly via `go -C dot run ./cmd/dot` (passing `..` for repo root since `-C dot` changes cwd to `dot/`) or `./dot/dist/dot` before deploying.
-- Run `mise run deploy` only when installation is in scope, since `mise run doctor` checks the installed binary rather than the checkout.
+- Test uncommitted code via `go -C dot run ./cmd/dot` (pass `..` for repo root since `-C dot` changes cwd) or `./dot/dist/dot` before deploying.
+- Run `mise run deploy` only when installation is in scope, since `mise run doctor` checks `~/.local/bin/dot` rather than the checkout.
 
 ```bash
 go -C dot run ./cmd/dot <command>
@@ -48,19 +40,19 @@ dot --version
 
 ## Layout and seams
 
-| Path or seam           | Owns                                                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `dot/cmd/dot/`         | Runtime `dot` CLI (`urfave/cli/v3`, native `completion`, `EPIPE` exit `0`, `SIGINT` `130`, `SIGTERM` `143`).                   |
-| `dot/cmd/with-secret/` | Dedicated `with-secret` binary (`--check`, `--list`, `--set`, `--json`, `--no-color`, `execve` child injection).               |
-| `dot/cmd/dot-tasks/`   | Repository tasks (`completions`, `mise-refresh`, `repo-checks`, `skill-contracts`, `source-digest`, `theme-pin`).              |
-| `dot/internal/<pkg>/`  | Core and domain packages (`config`, `configcmd`, `auth`, `contextbudget`, `doctor`, `privacy`, `repo`, `secret`, `sync`, ...). |
-| `tests/`               | Chezmoi, Fish, starter, and skill contract tests (`tests/pyproject.toml`).                                                     |
+| Path or seam           | Owns                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| `dot/cmd/dot/`         | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                  |
+| `dot/cmd/with-secret/` | Dedicated `with-secret` binary (`with-secret --help` owns flags and exit codes).        |
+| `dot/cmd/dot-tasks/`   | Repository maintenance tasks (`go -C dot run ./cmd/dot-tasks --help` owns subcommands). |
+| `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `state`, `runner`, and `report`).     |
+| `dot/tests/`           | Chezmoi, Fish, starter, and skill contract tests (`workstation/`, `skills/`).           |
 
 ## Gotchas
 
-- **Output and styling**: Default tables to `internal/report`, keep compact lines for `login` and `trust`, and emit a versioned `schema` for `-j`/`--json`.
-- **Color handling**: Emit standard ANSI colors on TTY only, honoring `NO_COLOR`, `FORCE_COLOR`, `CLICOLOR_FORCE`, `TERM=dumb`, and `--no-color`.
-- **Fish completions**: `dot completion fish` uses native `urfave/cli/v3` completions (update `dot_config/fish/completions/dot.fish`), and `mise run completions` refreshes external CLI scripts.
+- **Output and styling**: Follow [dot CLI contracts](../../../skills/dot-cli/references/contracts.md) for table/line formats and versioned JSON schemas.
+- **Color handling**: Follow [engineering CLI contracts](../../../skills/engineering/references/cli-contracts.md) for TTY detection and color flags/env vars.
+- **Fish completions**: `dot completion fish` emits declarative `complete -c dot` rules directly from the Go command tree (`dot/cmd/dot/completion_fish.go`), and `mise run completions` installs both `dot.fish` and external CLI completions.
 
 ## Documentation
 

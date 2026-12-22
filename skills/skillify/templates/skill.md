@@ -12,7 +12,7 @@ description: "<The work the skill performs, with its distinctive tools and trigg
 ### 1. <Step title>
 
 - <One short, plain-English sentence per bullet, without semicolons or nested parentheses.>
-- <Use backticks only for literal flags, filenames, or syntax; keep tool and service names in plain text.>
+- <Use backticks only for literal flags, filenames, or syntax, keeping tool and service names in plain text.>
 
 ```bash
 <command>

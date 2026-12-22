@@ -30,7 +30,13 @@ python3 -I ~/.agents/skills/full-review/references/update-ignores/scripts/audit.
 ### 3. Prune stale rules and add stack caches
 
 - Drop zero-hit foreign-stack, dead-tool, duplicate, and shadowed rules while keeping preventive secret and state rules (`.env`, `*.tfstate`, `*.pem`, `.terraform/`).
-- Cover stack caches (Python: `.venv/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.ty_cache/`, `.coverage*`; Go: `bin/`, `coverage.out`, `*.test`, `*.prof`, `*_templ.go`; shared: `dist/`, `site/`, `node_modules/`), and keep personal OS and editor noise in `~/.config/git/ignore`.
+- Keep personal OS and editor noise in `~/.config/git/ignore`.
+
+| Stack  | Cache paths                                                                            |
+| ------ | -------------------------------------------------------------------------------------- |
+| Python | `.venv/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.ty_cache/`, `.coverage*` |
+| Go     | `bin/`, `coverage.out`, `*.test`, `*.prof`, `*_templ.go`                               |
+| Shared | `dist/`, `site/`, `node_modules/`                                                      |
 
 ### 4. Keep `.ignore` scoped to search noise
 
@@ -39,8 +45,14 @@ python3 -I ~/.agents/skills/full-review/references/update-ignores/scripts/audit.
 
 ### 5. Verify globs and tracked files
 
-- Test globs with `git ls-files -- ':(glob)<pattern>'` or `fd --glob '<pattern>'` (`.dockerignore` uses Go `filepath.Match` per [containerize](../../../infra/references/containerize/templates/.dockerignore)).
-- Rerun `audit.py`, confirm `git ls-files -ci --exclude-standard` adds zero newly ignored tracked files, and report changes.
+- Test globs against tracked and working-tree files (`.dockerignore` uses Go `filepath.Match` per [containerize](../../../infra/references/containerize/templates/.dockerignore)).
+- Rerun `audit.py`, confirm zero newly ignored tracked files, and report changes.
+
+```bash
+git ls-files -- ':(glob)<pattern>'
+fd --glob '<pattern>'
+git ls-files -ci --exclude-standard
+```
 
 ## Gotchas
 
@@ -53,4 +65,4 @@ python3 -I ~/.agents/skills/full-review/references/update-ignores/scripts/audit.
 - [gitignore](https://git-scm.com/docs/gitignore)
 - [git check-ignore](https://git-scm.com/docs/git-check-ignore)
 - [Docker build context](https://docs.docker.com/build/concepts/context/#dockerignore-files)
-- Companion skills: [bootstrap](../../../github/references/bootstrap.md).
+- [bootstrap](../../../github/references/bootstrap.md)

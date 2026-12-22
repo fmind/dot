@@ -5,7 +5,9 @@ description: "Find Google developer docs and vendor skills (google/skills) acros
 
 # Google Developer Catalog
 
-Discover vendor skills in [google/skills](https://github.com/google/skills). Local owners stay authoritative: [gcloud](../SKILL.md), [cloud-run](cloud-run/GUIDE.md), [infra](../../infra/SKILL.md), [gws](../../gws/SKILL.md), [agent-harnesses](../../agent-harnesses/SKILL.md), [agent-frameworks](../../agent-frameworks/SKILL.md), and [orchestration-and-competitions](../../mlops/references/orchestration-and-competitions.md).
+Discover vendor skills in [google/skills](https://github.com/google/skills).
+
+Local owners stay authoritative: [gcloud](../SKILL.md), [cloud-run](cloud-run/GUIDE.md), [infra](../../infra/SKILL.md), [gws](../../gws/SKILL.md), [agent-harnesses](../../agent-harnesses/SKILL.md), [agent-frameworks](../../agent-frameworks/SKILL.md), and [orchestration-and-competitions](../../mlops/references/orchestration-and-competitions.md).
 
 ## Workflow
 
@@ -15,13 +17,13 @@ Discover vendor skills in [google/skills](https://github.com/google/skills). Loc
 
 ```bash
 curl -fsSL --max-time 10 https://raw.githubusercontent.com/google/skills/main/index.json \
-  | jq -r '.skills[] | select((.name + " " + .description) | test("bigquery"; "i")) | .name'
+  | jq -r '.skills[] | select((.name + " " .description) | test("bigquery"; "i")) | .name'
 ```
 
 ### 2. Audit before installing
 
 - Review an immutable snapshot and install project-scoped skills only per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md).
-- Preview its colliding `gcloud` guardrail skill without installing it ([name collisions](../../agent-harnesses/references/vendor-skills.md#name-collisions)), then cross-check official docs.
+- Preview its colliding `gcloud` guardrail skill without installing it per [name collisions](../../agent-harnesses/references/vendor-skills.md#name-collisions), then cross-check official docs.
 
 | Task                                         | Catalog group and selection                              |
 | -------------------------------------------- | -------------------------------------------------------- |
@@ -33,11 +35,12 @@ curl -fsSL --max-time 10 https://raw.githubusercontent.com/google/skills/main/in
 
 ## Gotchas
 
-- **Ads spend and credentials**: Keep developer tokens and OAuth secrets out of argv and logs, and test on sandbox accounts and `validate_only` before authorized live campaign edits.
+- **Ads spend and credentials**: Keep developer tokens and OAuth secrets out of argv and logs, and test on sandbox accounts with `validate_only` before authorized live campaign edits.
 - **Analytics IDs and quotas**: API numeric property IDs differ from `G-...` measurement IDs, so bound queries and keep sensitive exports out of Git.
 - **Install individual skills, never full host plugins**: Keep hooks, MCP servers, and permissions separate.
 
 ## Documentation
 
-- [google/skills](https://github.com/google/skills) ([commits](https://github.com/google/skills/commits/main))
+- [google/skills](https://github.com/google/skills)
+- [google/skills commits](https://github.com/google/skills/commits/main)
 - [Google for Developers](https://developers.google.com)

@@ -1,6 +1,8 @@
 # Google Slides API and `python-pptx` Recipes
 
-Schema-verified `gws slides` payloads and a private-image `python-pptx` starter. Run all `gws` commands from a private `.env`-free `$SCRATCH` directory.
+Schema-verified `gws slides` payloads and a private-image `python-pptx` starter.
+
+Run all `gws` commands from a private `.env`-free `$SCRATCH` directory.
 
 ## 1. Template Copy and Safe `replaceAllText`
 
@@ -28,7 +30,7 @@ gws slides presentations batchUpdate \
 
 ## 2. Native `createSlide` and `createShape` Skeleton
 
-Use deterministic `objectId` values (`5` to `50` chars, starting with `[a-zA-Z0-9_]`) and EMU (`1 pt = 12700 EMU`; 16:9 canvas is `9144000 x 5143500 EMU`):
+Use deterministic `objectId` values (`5` to `50` chars, starting with `[a-zA-Z0-9_]`) and EMU (`1 pt = 12700 EMU`, 16:9 canvas is `9144000 x 5143500 EMU`):
 
 ```json
 {
@@ -61,7 +63,14 @@ Use deterministic `objectId` values (`5` to `50` chars, starting with `[a-zA-Z0-
 
 ## 3. Private Images via `python-pptx` and Drive Import
 
-Never expose local PNGs on public URLs for `createImage`. Build an editable 16:9 `.pptx` locally with `UV_MALWARE_CHECK=1 uv run --preview-features malware-check --no-project --exclude-newer '2 days' --with 'python-pptx==<version>'` and import privately via [`drive_upload.py`](../../../../gws/scripts/drive_upload.py):
+Never expose local PNGs on public URLs for `createImage`.
+
+Build an editable 16:9 `.pptx` locally with `python-pptx` and import privately via [`drive_upload.py`](../../../../gws/scripts/drive_upload.py):
+
+```bash
+uv run --no-project \
+  --exclude-newer '2 days' --with 'python-pptx==<version>' python3 build_deck.py
+```
 
 ```python
 from pathlib import Path
@@ -93,7 +102,9 @@ python3 -I ~/.agents/skills/gws/scripts/drive_upload.py "$SCRATCH/deck.pptx" \
 
 ## 4. Check Skipped Slides Before PDF Export
 
-`drive.files.export` (`application/pdf`) includes skipped slides. Inspect `isSkipped` before emailing an exported PDF:
+`drive.files.export` (`application/pdf`) includes skipped slides.
+
+Inspect `isSkipped` before emailing an exported PDF:
 
 ```bash
 gws slides presentations get \
@@ -103,4 +114,5 @@ gws slides presentations get \
 
 ## Documentation
 
-- [Slides `presentations.batchUpdate`](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/batchUpdate) · [python-pptx docs](https://python-pptx.readthedocs.io/en/latest/)
+- [Slides `presentations.batchUpdate`](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/batchUpdate)
+- [python-pptx docs](https://python-pptx.readthedocs.io/en/latest/)

@@ -2,7 +2,7 @@
 
 Dialect and figure rules for Drive Markdown (`mimeType: text/markdown`) opened in Docs (`https://docs.google.com/document/d/<FILE_ID>/edit`).
 
-## Live Rendering Results (2026-10-28)
+## Live Rendering Results
 
 Verified via Drive upload (`text/markdown`), `gws docs documents get`, and PDF export of a `.gdoc` copy (native `.md` opens pageless).
 
@@ -35,7 +35,7 @@ _Figure 1. Automatic retries keep reclaimed spot machines within the 07:00 windo
 
 Keep `.typ`/`.svg`/`.mmd` sources in the repo or upload alongside the doc via [`drive_upload.py`](../../../../gws/scripts/drive_upload.py).
 
-## Official Google Documentation
+## Documentation
 
 - [Docs Help: View and edit Markdown (.md) files in Google Docs](https://support.google.com/docs/answer/18289341)
 - [Workspace Updates, 2026-10-05: Preview, edit and collaborate on Markdown files natively across Drive and Docs](https://workspaceupdates.googleblog.com/2026/10/preview-edit-and-collaborate-on-Markdown-files-natively-across-Drive-and-Docs.html)

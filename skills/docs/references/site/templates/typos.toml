@@ -1,3 +1,19 @@
 # Docs: https://github.com/crate-ci/typos/blob/master/docs/reference.md
+
+[files]
+# Scan hidden dirs (.github/); skip .git/.
+ignore-hidden = false
+extend-exclude = [
+  ".git/**",
+]
+
+[default]
+locale = "en-us"
+# Inline pragmas for intentional-typo/French code lines and French Markdown blocks.
+extend-ignore-re = [
+  '(?Rm)^.*#\s*typos:\s*ignore-line$',
+  '(?s)<!--\s*typos:off\s*-->.*?<!--\s*typos:on\s*-->',
+]
+
 [default.extend-words]
 arbitre = "arbitre" # GitHub Actions linter (jdx/arbitre)

@@ -1,6 +1,7 @@
 """<description>."""
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -8,6 +9,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Final, override
 lazy from importlib.metadata import version as package_version
+
+__all__ = ["CLIError", "build_parser", "greet", "main", "style", "use_color", "write_json"]
 
 if TYPE_CHECKING:
     __version__: str
@@ -126,16 +129,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:
     """Entry point invoked by the `<slug>` console script or `uv run`."""
-    raw_argv = list(sys.argv[1:] if argv is None else argv)
     no_color = False
     try:
-        args = build_parser().parse_args(raw_argv)
+        args = build_parser().parse_args(argv)
         no_color = bool(args.no_color)
         args.handler(args)
         sys.stdout.flush()
     except BrokenPipeError:
         if sys.stdout is not None and sys.stdout is sys.__stdout__:
-            with Path(os.devnull).open("wb") as devnull:
+            with contextlib.suppress(OSError, ValueError), Path(os.devnull).open("wb") as devnull:
                 os.dup2(devnull.fileno(), sys.stdout.fileno())
         return
     except KeyboardInterrupt as error:

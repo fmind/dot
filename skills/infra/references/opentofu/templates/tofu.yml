@@ -36,9 +36,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Install tools using mise
+        # Swap for fmind/.github/actions/setup-mise on fmind/* repos.
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          version: 2026.12.12
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
           install_args: --locked
           cache: false
       - name: Initialize offline tooling
@@ -68,9 +70,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Install tools using mise
+        # Swap for fmind/.github/actions/setup-mise on fmind/* repos.
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          version: 2026.12.12
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
           install_args: --locked
           cache: false
       - name: Authenticate to Google Cloud
@@ -86,14 +90,11 @@ jobs:
         run: |
           : "${TF_VAR_project:?Set GCP_PROJECT repository variable}"
           : "${TF_VAR_region:?Set GCP_REGION repository variable}"
-          mkdir -p tmp
-          cleanup() { rm -f tmp/plan.tfplan; }
-          trap cleanup EXIT
-          trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT
-          trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM
+          plan_file="$RUNNER_TEMP/plan.tfplan"
+          trap 'rm -f -- "$plan_file"' EXIT
           tofu init -input=false -lockfile=readonly
-          tofu plan -lock=false -input=false -no-color -out=tmp/plan.tfplan
-          plan_sha256="$(tofu show -json tmp/plan.tfplan | jq -S 'del(.timestamp)' | sha256sum | awk '{print $1}')"
+          tofu plan -lock=false -input=false -no-color -out="$plan_file"
+          plan_sha256="$(tofu show -json "$plan_file" | jq -S 'del(.timestamp)' | sha256sum | awk '{print $1}')"
           printf 'plan_sha256=%s\n' "$plan_sha256" >>"$GITHUB_OUTPUT"
   apply:
     name: Apply Main
@@ -112,9 +113,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Install tools using mise
+        # Swap for fmind/.github/actions/setup-mise on fmind/* repos.
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          version: 2026.12.12
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
           install_args: --locked
           cache: false
       - name: Authenticate to Google Cloud
@@ -131,16 +134,13 @@ jobs:
           : "${TF_VAR_project:?Set GCP_PROJECT repository variable}"
           : "${TF_VAR_region:?Set GCP_REGION repository variable}"
           : "${EXPECTED_PLAN_SHA256:?Missing reviewed plan digest from plan job}"
-          mkdir -p tmp
-          cleanup() { rm -f tmp/plan.tfplan; }
-          trap cleanup EXIT
-          trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT
-          trap 'trap - EXIT; cleanup; trap - TERM; kill -TERM $$' TERM
+          plan_file="$RUNNER_TEMP/plan.tfplan"
+          trap 'rm -f -- "$plan_file"' EXIT
           tofu init -input=false -lockfile=readonly
-          tofu plan -input=false -no-color -out=tmp/plan.tfplan
-          actual_sha256="$(tofu show -json tmp/plan.tfplan | jq -S 'del(.timestamp)' | sha256sum | awk '{print $1}')"
+          tofu plan -input=false -no-color -out="$plan_file"
+          actual_sha256="$(tofu show -json "$plan_file" | jq -S 'del(.timestamp)' | sha256sum | awk '{print $1}')"
           if [ "$actual_sha256" != "$EXPECTED_PLAN_SHA256" ]; then
             printf 'Refusing apply: plan drifted since review (%s != %s)\n' "$actual_sha256" "$EXPECTED_PLAN_SHA256" >&2
             exit 1
           fi
-          tofu apply -input=false -no-color tmp/plan.tfplan
+          tofu apply -input=false -no-color "$plan_file"

@@ -1,16 +1,8 @@
 # Golden Examples (Progressive Disclosure)
 
-Load only the channel pack you need for [humanize](../SKILL.md), [draft](../../draft/SKILL.md), [write](../../write/SKILL.md), and `fmind-review-human`. Imitate principles and rhythm ("show, don't tell"), never rigid templates.
+Load only the active channel pack linked in [humanize](../SKILL.md) for [draft](../../draft/SKILL.md), [write](../../write/SKILL.md), and `fmind-review-human`, imitating principles and rhythm rather than rigid templates.
 
-| Surface                               | Pack                                       | What it shows                                                                                                                             |
-| :------------------------------------ | :----------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
-| **Chat, Email, Status, Public Posts** | [messages](examples/messages.md)           | Natural EN/FR Chat pings and updates + threads, executive alert email, warm EN/FR customer follow-up, status, public post                 |
-| **Teammates, Pushback & GitHub PRs**  | [collaboration](examples/collaboration.md) | Investigation takeaways, peer trade-off asks, shared `"Let's not..."` pushback, humble question-led PR reviews (human links, zero `Nit:`) |
-| **2-Page Exec Brief, ADR, README**    | [docs](examples/docs.md)                   | Labeled 2-paragraph summary, impact before mechanics, sentence breaks in cards, external sources, Quickstart-first README                 |
-| **Slide Decks (`/draft` & `/write`)** | [slides](examples/slides.md)               | Concept-first story arc, Today/After contrast cards instead of fake metrics, diagram + subsection lead, speaker-note sources              |
-| **Google Sheets**                     | [sheets](examples/sheets.md)               | 4-tab executive-to-raw workbook hierarchy, 3 KPI cards, single-hue color scales, currency symbols, native charts, `Sources` + Glossary    |
-
-## Reader Lenses
+## Reader lenses
 
 | Reader                    | First question                         | Highlight first                                            |
 | :------------------------ | :------------------------------------- | :--------------------------------------------------------- |
@@ -37,7 +29,7 @@ Treat private instructions, audience briefs, scope constraints, research logs, a
 | `This document is for...` / `Brief for leaders`         | State the topic and decision ask directly                  | Never echo private audience prompts |
 | `We intentionally omit...` / `As we discussed`          | State scope neutrally without prompt narration             | Avoid discussion leakage            |
 | Mixed `P0` and `Planned` pills in one column            | Separate columns or `Decision gate (P0)`                   | Max 1 pill per cell, tables only    |
-| `It's not just a cache; it's a paradigm shift.`         | `It cuts search latency from 420 ms to 140 ms.`            | Drop contrastive hype; state facts  |
+| `It's not just a cache; it's a paradigm shift.`         | `It cuts search latency from 420 ms to 140 ms.`            | Drop contrastive hype, state facts  |
 | `Let's delve into how we leverage this landscape.`      | `Here is how the sync job handles retries.`                | Plain verbs beat inflated AI filler |
-| `In today's fast-paced world, security matters.`        | `Three public apps depend on a vulnerable library.`        | Cut throat-clearing; open on stakes |
+| `In today's fast-paced world, security matters.`        | `Three public apps depend on a vulnerable library.`        | Cut throat-clearing, open on stakes |
 | `In short, this unlocks seamless next-level value.`     | _(Delete and end on the concrete ask or link)_             | Hollow summary closers dilute trust |

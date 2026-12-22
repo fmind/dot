@@ -1,6 +1,6 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
-# Shared repo-core baseline: skills/mise/templates/repo-core.toml.
+# OpenTofu module baseline.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
 min_version = "2026.12.12"
@@ -18,9 +18,11 @@ task.run_auto_install = false
 # [tool_config]
 # locked = true
 
+[task_config]
+dir = "{{config_root}}"
+
 [env]
-# Keep CI and hook logs free of download bars, and ignore any global Trivy config.
-TRIVY_CONFIG = "trivy.yaml"
+# Keep CI and hook logs free of download bars.
 TRIVY_NO_PROGRESS = "true"
 
 [tools]
@@ -37,23 +39,19 @@ tflint = "latest"
 trivy = "latest"
 
 [tasks.all]
-alias = "a"
 description = "Run the full gate (check, test, build)"
 run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
 [tasks.build]
-alias = "b"
 description = "Generate module documentation without accessing cloud resources"
-run = "mise run build:docs"
+run = [{ task = "build:docs" }]
 
 [tasks."build:docs"]
-alias = "bd"
 description = "Inject module documentation into README.md (terraform-docs)"
 # terraform-docs writes unaligned tables; dprint realigns them so check:format and the CI clean-tree check pass.
 run = ["terraform-docs .", "dprint fmt README.md"]
 
 [tasks.check]
-alias = "c"
 description = "Run all offline static checks"
 output = "summary"
 run = [
@@ -70,8 +68,11 @@ run = [
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
+[tasks.clean]
+description = "Remove local OpenTofu plan artifacts"
+run = "rm -rf tmp"
+
 [tasks.format]
-alias = "f"
 description = "Format HCL and configuration files"
 run = [
   "tofu fmt -recursive",
@@ -79,7 +80,6 @@ run = [
 ]
 
 [tasks.install]
-alias = "i"
 description = "Install providers, lint rulesets, and git hooks"
 run = [
   "tofu init",
@@ -92,6 +92,5 @@ description = "Create a plan for the explicitly selected backend, workspace, and
 run = ["mkdir -p tmp", "tofu plan -out=tmp/plan.tfplan"]
 
 [tasks.test]
-alias = "t"
 description = "Run native OpenTofu tests (tests/*.tftest.hcl)"
 run = "tofu test"

@@ -1,45 +1,72 @@
 # Continuation
 
-Prefer native host resume or compaction, and write a handoff only when conversation history will not carry over. [agy-cli](../../agy-cli/GUIDE.md) owns other agy session features.
+Prefer native host resume or compaction, and write a handoff only when conversation history will not carry over.
+
+[agy-cli](../../agy-cli/GUIDE.md) owns other agy session features.
 
 ## Choose the path
 
-- **Same agy session**:
-  - _Resume (CLI)_: `agy -c` (latest, via `cache/last_conversations.json`) or `agy -r <id>` / `agy --resume <id>` (`agy 1.5.16+`, aliases for `agy --conversation <id>`).
-  - _Resume (in-session)_: `/resume [id]` accepts any unique ID prefix from `agy conversations list` (`F2` renames, `F4` deletes, and `Tab` → `Other` imports App threads).
-  - _Navigate & rewind_: press `Esc` twice on an empty prompt for transcript mode (`/` search, `[`/`]` jump, `r` for chat-only rewind without touching files; inline mode opens the rewind picker directly).
-  - _Rename & prune_: `/rename` works before the first message (`1.5.19+`); prune old threads via `agy conversations list` and `agy conversations clean --dry-run [--older-than <dur>] [--keep-recent <n>]`.
-- **Long agy session**: `/compact [message]` summarizes context and answers `message`, and `/context` shows usage.
-- **Multi-session `/teamwork` or wave runs**: when asked to "continue" or "resume" tasks, re-anchor on live repo state first (`git status --short --branch`, `.agents/prompts/TODO.md`, and active `/teamwork` artifacts) before starting the next unfinished slice.
-- **Branching**: `/fork [project_id]` clones conversation history (optionally into another project) and links large original `scratch/` or artifact folders without copying (this cancels active `/goal`, and deleting the original deletes those linked files). Pair it with [git-worktree](../../../../git-delivery/references/git-worktree/GUIDE.md) for parallel edits.
-- **Fresh start**: save and copy a handoff below, run `/clear`, and paste the prompt or pointer line.
+### Resume and rewind
+
+- **Resume from CLI**: Use `agy -c` for the latest conversation or `agy -r <id>` as an alias for `agy --conversation <id>`.
+- **Resume in-session**: `/resume [id]` accepts any unique ID prefix, with `F2` to rename, `F4` to delete, and `Tab` then `Other` to import App threads.
+- **Navigate and rewind**: Press `Esc` twice on an empty prompt for transcript mode (`/` search, `[` or `]` jump, and `r` for chat-only rewind without touching files).
+- **Rename and prune**: `/rename` works before the first message, and old threads prune cleanly via the CLI below.
+
+```bash
+agy -c
+agy -r <id>
+# List and dry-run prune:
+agy conversations list
+agy conversations clean --dry-run --older-than <dur> --keep-recent <n>
+```
+
+### Compact, fork, and handoff
+
+- **Compact long sessions**: `/compact [message]` summarizes context and answers `message`, while `/context` shows usage.
+- **Re-anchor wave runs**: On multi-session `/teamwork` or wave resumes, inspect `git status --short --branch`, `.agents/prompts/TODO.md`, and active `/teamwork` artifacts before starting the next slice.
+- **Fork cleanly**: `/fork [project_id]` clones history (canceling active `/goal` and linking large `scratch/` or artifact folders whose originals delete with the source thread), best paired with [git-worktree](../../../../git-delivery/references/git-worktree.md) for parallel edits.
+- **Fresh start**: Save and copy a handoff below, run `/clear`, and paste the prompt or pointer line.
 
 ## Handoff workflow
 
-1. **Freeze state**: record `git status --short --branch`, `git rev-parse --short HEAD`, staged vs unstaged paths, worktrees, and live `/tasks`, servers, or subagents with handles/PIDs (stop nothing).
-1. **Write** using the [parent sections](../GUIDE.md):
-   - Prioritize objective and authority, user corrections and rejected approaches (quoted when exact wording matters), current state with proof and imperative next step, failed approaches, and needed `path:line`/log/task handles.
-   - Omit tool narration, passing logs, repo/`AGENTS.md` rules, secrets, and private text, and append verbatim:
+### 1. Freeze state
 
-   ```markdown
-   ## Resume
+- Record `git status --short --branch`, `git rev-parse --short HEAD`, staged vs unstaged paths, worktrees, and live `/tasks`, servers, or subagents with handles or PIDs without stopping anything.
 
-   Read this whole file. Compare `git status --short --branch` and `git rev-parse --short HEAD` with the recorded state and report any drift before acting. Reuse recorded proof only while its inputs are unchanged, start at the next step, and keep the recorded authority boundaries. Delete this file once the work lands; it is task-owned scratch.
-   ```
+### 2. Write the handoff
 
-1. **Save** as `<YYYY-MM-DD>-handoff-<slug>.md` in the [parent inbox](../GUIDE.md), adding a suffix instead of overwriting.
-1. **Copy** via [clipboard](../../../../clipboard/SKILL.md) without shell-quoting content. If requested or over ~8,000 chars, copy `Continue from <absolute path>: read it fully, verify the recorded state, then do the next step.` instead:
+- Use the [parent sections](../GUIDE.md) covering objective and authority, quoted user corrections, rejected approaches, current state with proof, imperative next step, and `path:line` handles.
+- Omit tool narration, passing logs, repo or `AGENTS.md` rules, secrets, and private text, then append this block verbatim:
 
-   ```bash
-   python3 -I ~/.agents/skills/clipboard/scripts/copy.py < "$handoff"
-   ```
+```markdown
+## Resume
 
-1. **Confirm** saved path, copied form (full vs pointer), and any background work that may need restarting after `/clear`.
+Read this whole file. Compare `git status --short --branch` and `git rev-parse --short HEAD` with the recorded state and report any drift before acting. Reuse recorded proof only while its inputs are unchanged, start at the next step, and keep the recorded authority boundaries. Delete this file once the work lands; it is task-owned scratch.
+```
+
+### 3. Save
+
+- Write `<YYYY-MM-DD>-handoff-<slug>.md` in the [parent inbox](../GUIDE.md), adding a suffix instead of overwriting.
+
+### 4. Copy
+
+- Copy with `pbcopy`, `wl-copy`, or `xclip -selection clipboard` without shell-quoting content.
+- If requested or over ~8,000 chars, copy `Continue from <absolute path>: read it fully, verify the recorded state, then do the next step.` instead.
+
+```bash
+wl-copy < "$handoff"
+```
+
+### 5. Confirm
+
+- Report the saved path, copied form (full vs pointer), and any background work that may need restarting after `/clear`.
 
 ## Gotchas
 
-- **Authority never expands**: record only existing approvals, exact staged selections, and whether conversation-bound background tasks stop on `/clear`.
+- **Authority never expands**: Record only existing approvals, exact staged selections, and whether conversation-bound background tasks stop on `/clear`.
 
 ## Documentation
 
-- [Antigravity conversations](https://antigravity.google/docs/cli/conversations/) · `agy --help`
+- [Antigravity conversations](https://antigravity.google/docs/cli/conversations/)
+- `agy --help`

@@ -1,14 +1,14 @@
 # Message, Email, and Status Examples
 
-Calibrated targets: 1 to 2 sentence paragraphs, warm human voice, zero em dashes, zero emojis (even in team Chat), zero middot strips, and zero prose backticks. For teammate Chat pushback and GitHub PRs, see [collaboration](collaboration.md).
+Calibrated targets: 1 to 2 sentence paragraphs, warm human voice, zero em dashes, zero emojis, zero middot strips, and zero prose backticks (see [collaboration](collaboration.md) for pushback and PRs).
 
 ## 1. Chat Message (plus thread reply)
 
-Casual 1:1 colleague ping (use plain 1 to 2 paragraph prose and skip bullets whenever a single thought is clearer):
+Casual 1:1 colleague ping (plain 1 to 2 paragraph prose, skip bullets on a single thought):
 
 > Hi Marc, I checked the staging logs and the timeout comes from the old retry cap, not the proxy. I'll bump it to 30s and re-run the suite before lunch.
 
-Structured update in English (1-line opener, 2 to 3 crisp bold-led bullets, 1-line ask, details in thread):
+Structured update in English (1-line opener, 2 to 3 bold-led bullets, 1-line ask, details in thread):
 
 > Hi Claire, our EU search test passed and we are ready for a 3-day parallel run next week.
 >
@@ -57,7 +57,7 @@ Executive alert (context + human name, color only on the first 2 topic leads in 
 >
 > Best, Médéric
 
-Customer follow-up FR (`vous`, polite neutral warmth, concrete nouns, colored leads, no `<hr>` table; mirror the same 4-part structure in English with `Hi Claire, thanks again...` and `Best,`):
+Customer follow-up FR (`vous`, polite neutral warmth, concrete nouns, colored leads, no `<hr>` table, mirroring the same 4-part structure in English):
 
 <!-- typos:off -->
 
@@ -77,7 +77,7 @@ Customer follow-up FR (`vous`, polite neutral warmth, concrete nouns, colored le
 
 <!-- typos:on -->
 
-## 3. Status Update & Public Post
+## 3. Status update & public post
 
 Status update:
 
@@ -88,7 +88,7 @@ Status update:
 >
 > **Next step:** Marc to confirm Friday 14:00 CET cutover by Thursday noon.
 
-Public post (social, newsletter, or release announcement: concrete claim first, zero hook-bait, zero internal names, verified link and credit):
+Public post (concrete claim first, zero hook-bait, zero internal names, verified link and credit):
 
 > We moved our staging search benchmark to a single EU node and cut median query latency from 420 ms to 140 ms at roughly one-third the monthly cost.
 >
@@ -96,13 +96,12 @@ Public post (social, newsletter, or release announcement: concrete claim first, 
 >
 > Full benchmark scripts and setup notes are in the [search migration repo](https://example.test/docs/search-test), built with [@claire-dev](https://example.test/claire-dev).
 
-## 4. Message Anti-Patterns
+## 4. Message anti-patterns
 
-| Reject                                                        | Use instead                                                     | Why                       |
-| :------------------------------------------------------------ | :-------------------------------------------------------------- | :------------------------ |
-| Cold opener (`Approval needed:`)                              | Context opener + colored ask                                    | Abrupt asks feel harsh    |
-| Fake intimacy or obsequious French filler                     | Polite neutral warmth (`Merci encore...`, `Bien cordialement,`) | Keeps client tone natural |
-| Vague pronouns (`Elle s'élève à 8 400 €`)                     | Name subject (`le solde`, `la facture`)                         | Direct nouns scan faster  |
-| Long flat Chat walls or any emoji                             | Short plain ping or 2 bold bullets, zero emojis                 | Scannable and human       |
-| `<hr>` table on 3-fact reminder                               | Inline bold facts                                               | Matches weight to ask     |
-| Hook-bait openers (`Unpopular opinion:`, `Here's the thing:`) | Lead with one concrete observation or verified result           | Reads like a practitioner |
+| Reject                               | Use instead                                 | Why                       |
+| :----------------------------------- | :------------------------------------------ | :------------------------ |
+| Cold opener (`Approval needed:`)     | Context opener + colored ask                | Abrupt asks feel harsh    |
+| Obsequious French filler             | Neutral warmth (`Merci encore...`)          | Keeps client tone natural |
+| Vague pronouns (`Elle s'élève à...`) | Name subject (`le solde`, `la facture`)     | Direct nouns scan faster  |
+| `<hr>` table on 3-fact reminder      | Inline bold facts                           | Matches weight to ask     |
+| Hook-bait (`Unpopular opinion:...`)  | One concrete observation or verified result | Reads like a practitioner |

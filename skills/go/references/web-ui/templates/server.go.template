@@ -71,7 +71,7 @@ func NewUIHandler(logger *slog.Logger) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set(
 			"Content-Security-Policy",
-			"default-src 'self'; style-src 'self'; script-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+			"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
 		)
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)

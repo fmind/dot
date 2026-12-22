@@ -32,8 +32,17 @@ du -sh "$(uv cache dir)"
 ### 3. Audit tool drift and preview cleanup read-only
 
 - Compare declarations, locks, backends, and installed versions per [upgrade-tools](../../mise/references/upgrade-tools/GUIDE.md) without editing pins or installing.
-- Preview cleanup with `mise ls --prunable` / `mise prune --dry-run` (candidates can still back unvisited repos or venv symlinks) and `docker system df -v` (`uv cache prune` has no `--dry-run`), never touching knowledge-base data or backups.
+- Preview unreferenced installs without deleting anything (`uv cache prune` has no `--dry-run`, and mise candidates can still back unvisited repos or venv symlinks).
 - If `bf-watch.service`, `bf watch`, or another `uv run` holds the uv cache lock, stop and restart that process instead of passing `--force`.
+- Periodically preview old Antigravity conversation cleanup because Antigravity no longer auto-prunes old conversations.
+
+```bash
+mise ls --prunable
+mise prune --dry-run
+docker system df -v
+# preview old Antigravity conversation logs:
+agy conversations clean --dry-run --older-than 14d --keep-recent 50
+```
 
 ### 4. Report or clean within scope
 

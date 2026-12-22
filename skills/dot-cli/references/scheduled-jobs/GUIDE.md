@@ -13,7 +13,7 @@ Schedule bounded commands via native user schedulers and verify triggered runs.
 
 ### 1. Pick the native scheduler
 
-- Choose [Linux user timers](references/linux.md) or [macOS LaunchAgents](references/macos.md).
+- Choose [Linux user timers](linux.md) or [macOS LaunchAgents](macos.md).
 - Keep existing project schedulers unless migrating, and leave harness-native schedules to host skills.
 
 ### 2. Version definitions in the owning repo
@@ -36,4 +36,6 @@ Schedule bounded commands via native user schedulers and verify triggered runs.
 - [systemd services](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
 - [Apple LaunchAgents](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
 - [Apple scheduled jobs](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)
-- Companion skills: [python/script](../../../python/references/script/GUIDE.md), [mise](../../../mise/SKILL.md), [dot-cli](../../SKILL.md).
+- [python/script](../../../python/references/script/GUIDE.md)
+- [mise](../../../mise/SKILL.md)
+- [dot-cli](../../SKILL.md)

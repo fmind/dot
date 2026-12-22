@@ -5,7 +5,8 @@
 name: CD
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
 permissions: {}
 defaults:
   run:
@@ -17,8 +18,6 @@ env:
   # Each deploy moves this traffic tag to the new no-traffic candidate revision.
   CANDIDATE_TAG: candidate
   MISE_LOCKED: "1"
-  UV_LOCKED: "1"
-  UV_NO_EDITABLE: "1"
 jobs:
   ci:
     name: Validate tagged revision
@@ -34,6 +33,8 @@ jobs:
     timeout-minutes: 20
     environment: production
     env:
+      CLOUDRUN_SERVICE: ${{ vars.CLOUDRUN_SERVICE }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
       IDENTITY: ${{ github.server_url }}/${{ github.repository }}/.github/workflows/cd.yml@${{ github.ref }}
       ISSUER: https://token.actions.githubusercontent.com
     permissions:
@@ -47,10 +48,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the project toolchain and image tools
+        # Swap for fmind/.github/actions/setup-mise on fmind/* repos.
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          # Pin the mise that reads the repository's lockfile; the action installs latest otherwise.
-          version: 2026.12.12
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
           install_args: --locked
           cache: false
           # The project's mise.toml and mise.lock own the exact cosign and Trivy versions.
@@ -67,16 +69,17 @@ jobs:
           version: 596.0.1
       - name: Configure Artifact Registry
         env:
-          GCP_REGION: ${{ vars.GCP_REGION }}
-        shell: bash
+          GCP_PROJECT: ${{ steps.auth.outputs.project_id }}
         run: |
+          : "${GCP_PROJECT:?Missing deployment project}"
+          [[ "$GCP_PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || { echo "Invalid GCP project ID" >&2; exit 1; }
           [[ "$GCP_REGION" =~ ^[a-z0-9-]+$ ]] || { echo "Invalid Artifact Registry region" >&2; exit 1; }
+          printf 'GCP_PROJECT=%s\n' "$GCP_PROJECT" >> "$GITHUB_ENV"
           gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
       - name: Validate deployment inputs
         env:
           GCP_RUNTIME_SA: ${{ vars.GCP_RUNTIME_SA }}
           IMAGE_REPOSITORY: ${{ vars.GCP_ARTIFACT_IMAGE }}
-        shell: bash
         run: |
           [[ "$GCP_RUNTIME_SA" =~ ^[a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$ ]] || { echo "Invalid Cloud Run runtime service account" >&2; exit 1; }
           [[ "$IMAGE_REPOSITORY" =~ ^[^[:space:]@]+$ ]] || { echo "Invalid Artifact Registry image repository" >&2; exit 1; }
@@ -98,24 +101,21 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
           IMAGE_REPOSITORY: ${{ vars.GCP_ARTIFACT_IMAGE }}
-        shell: bash
         run: |
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Build did not return one valid sha256 image digest" >&2; exit 1; }
           printf 'ref=%s@%s\n' "$IMAGE_REPOSITORY" "$DIGEST" >> "$GITHUB_OUTPUT"
           printf 'IMAGE=%s@%s\n' "$IMAGE_REPOSITORY" "$DIGEST" >> "$GITHUB_ENV"
           printf 'SBOM=%s/sbom.cdx.json\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - name: Scan image
-        run: trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --platform linux/amd64 "$IMAGE"
-      - name: Generate image SBOM
-        run: trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform linux/amd64 --format cyclonedx --output "$SBOM" "$IMAGE"
-      - name: Sign image
-        run: cosign sign --yes "$IMAGE"
-      - name: Verify image signature
-        run: cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
-      - name: Attest image SBOM
-        run: cosign attest --yes --type cyclonedx --predicate "$SBOM" "$IMAGE"
-      - name: Verify image attestation
-        run: cosign verify-attestation --type cyclonedx --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+      - name: Scan image and generate SBOM
+        run: |
+          trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --platform linux/amd64 "$IMAGE"
+          trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform linux/amd64 --format cyclonedx --output "$SBOM" "$IMAGE"
+      - name: Sign, attest, and verify image
+        run: |
+          cosign sign --yes "$IMAGE"
+          cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+          cosign attest --yes --type cyclonedx --predicate "$SBOM" "$IMAGE"
+          cosign verify-attestation --type cyclonedx --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -143,10 +143,6 @@ jobs:
           tag: ${{ env.CANDIDATE_TAG }}
           flags: --service-account=${{ vars.GCP_RUNTIME_SA }} --invoker-iam-check --no-allow-unauthenticated
       - name: Verify private invocation
-        env:
-          GCP_PROJECT: ${{ steps.auth.outputs.project_id }}
-          GCP_REGION: ${{ vars.GCP_REGION }}
-          CLOUDRUN_SERVICE: ${{ vars.CLOUDRUN_SERVICE }}
         run: |
           : "${GCP_PROJECT:?Missing deployment project}"
           gcloud run services describe "$CLOUDRUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION" --format=json > "$RUNNER_TEMP/service.json"
@@ -155,25 +151,8 @@ jobs:
           python3 -I .github/scripts/verify-private.py "$RUNNER_TEMP" "$CLOUDRUN_SERVICE"
       - name: Resolve the candidate revision
         id: candidate
-        env:
-          GCP_PROJECT: ${{ steps.auth.outputs.project_id }}
-          GCP_REGION: ${{ vars.GCP_REGION }}
-          CLOUDRUN_SERVICE: ${{ vars.CLOUDRUN_SERVICE }}
         run: |
-          python3 -I - "$RUNNER_TEMP/service.json" "$CANDIDATE_TAG" > "$RUNNER_TEMP/candidate.env" <<'EOF'
-          import json, re, sys
-          from pathlib import Path
-          service, tag = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")), sys.argv[2]
-          routes = [entry for entry in service["status"]["traffic"] if entry.get("tag") == tag]
-          if len(routes) != 1:
-              sys.exit(f"Expected one {tag!r} traffic tag, found {len(routes)}")
-          url_re = r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+run\.app"
-          service_url = service["status"]["url"]
-          revision, url = routes[0]["revisionName"], routes[0]["url"]
-          if not re.fullmatch(r"[a-z0-9-]+", revision) or not re.fullmatch(url_re, url) or not re.fullmatch(url_re, service_url):
-              sys.exit("Unexpected candidate revision, URL, or service URL")
-          print(f"revision={revision}\nurl={url}\nservice_url={service_url}")
-          EOF
+          python3 -I .github/scripts/verify-private.py --resolve-candidate "$CANDIDATE_TAG" "$RUNNER_TEMP" > "$RUNNER_TEMP/candidate.env"
           revision="$(sed -n 's/^revision=//p' "$RUNNER_TEMP/candidate.env")"
           image="$(gcloud run revisions describe "$revision" --project "$GCP_PROJECT" --region "$GCP_REGION" --format='value(spec.containers[0].image)')"
           [[ "$image" == "$IMAGE" ]] || { echo "Candidate revision does not run the verified digest" >&2; exit 1; }
@@ -197,9 +176,6 @@ jobs:
       - name: Promote the verified revision
         id: promote
         env:
-          GCP_PROJECT: ${{ steps.auth.outputs.project_id }}
-          GCP_REGION: ${{ vars.GCP_REGION }}
-          CLOUDRUN_SERVICE: ${{ vars.CLOUDRUN_SERVICE }}
           REVISION: ${{ steps.candidate.outputs.revision }}
         # Route traffic to the exact verified revision, never LATEST, and drop the candidate tag.
         run: >-
@@ -207,10 +183,6 @@ jobs:
           --to-revisions "$REVISION=100" --remove-tags "$CANDIDATE_TAG" --quiet
       - name: Remove the candidate tag after a failed or cancelled rollout
         if: ${{ (failure() || cancelled()) && steps.deploy.outcome != 'skipped' && steps.promote.outcome != 'success' }}
-        env:
-          GCP_PROJECT: ${{ steps.auth.outputs.project_id }}
-          GCP_REGION: ${{ vars.GCP_REGION }}
-          CLOUDRUN_SERVICE: ${{ vars.CLOUDRUN_SERVICE }}
         run: >-
           gcloud run services update-traffic "$CLOUDRUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION"
           --remove-tags "$CANDIDATE_TAG" --quiet

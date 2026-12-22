@@ -22,6 +22,8 @@ nav = [
 ]
 # Opt-in custom branding (copy ~/.agents/themes/zensical/fmind.css to docs/stylesheets/fmind.css):
 # extra_css = ["stylesheets/fmind.css"]
+# Experimental Mermaid v13 preload (works in light mode, but Zensical slate dark mode loses arrow/label contrast):
+# extra_javascript = ["https://unpkg.com/mermaid@13/dist/mermaid.min.js"]
 
 [project.theme]
 variant = "modern"

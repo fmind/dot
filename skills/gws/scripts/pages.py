@@ -1,15 +1,35 @@
 #!/usr/bin/env python3
 """Combine saved gws JSON/NDJSON pages, retaining pagination completeness."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 
+def _validate_page(page: object, field: str) -> dict[str, Any]:
+    if not isinstance(page, dict) or "error" in page:
+        raise ValueError("Expected successful page objects; check the original gws exit status/error.")
+    items = page.get(field, [])  # Google omits empty repeated fields.
+    if not isinstance(items, list):
+        raise TypeError("The requested top-level items field must contain an array.")
+    next_page_token = page.get("nextPageToken")
+    if next_page_token is not None and not isinstance(next_page_token, str):
+        raise TypeError("nextPageToken must be a string or null.")
+    incomplete_flag = page.get("incompleteSearch")
+    if incomplete_flag is not None and not isinstance(incomplete_flag, bool):
+        raise TypeError("incompleteSearch must be a boolean or null.")
+    return page
+
+
 def collect(text: str, field: str, *, allow_incomplete: bool = False) -> dict[str, Any]:
     """Decode JSON values, not Unicode-aware lines (content can contain U+2028)."""
+    if not field.strip():
+        raise ValueError("--items must be a non-empty key name.")
     decoder = json.JSONDecoder()
     pages: list[dict[str, Any]] = []
     offset = 0
@@ -18,20 +38,10 @@ def collect(text: str, field: str, *, allow_incomplete: bool = False) -> dict[st
             offset += 1
             continue
         try:
-            page, offset = decoder.raw_decode(text, offset)
+            raw_page, offset = decoder.raw_decode(text, offset)
         except json.JSONDecodeError as error:
             raise ValueError(f"Invalid JSON near character {error.pos}; retain only gws stdout.") from error
-        if not isinstance(page, dict) or "error" in page:
-            raise ValueError("Expected successful page objects; check the original gws exit status/error.")
-        items = page.get(field, [])  # Google omits empty repeated fields.
-        if not isinstance(items, list):
-            raise TypeError("The requested top-level items field must contain an array.")
-        next_page_token = page.get("nextPageToken")
-        if next_page_token is not None and not isinstance(next_page_token, str):
-            raise TypeError("nextPageToken must be a string or null.")
-        incomplete_flag = page.get("incompleteSearch")
-        if incomplete_flag is not None and not isinstance(incomplete_flag, bool):
-            raise TypeError("incompleteSearch must be a boolean or null.")
+        page = _validate_page(raw_page, field)
         if pages and not pages[-1].get("nextPageToken"):
             raise ValueError("Page after a terminal page; do not concatenate separate queries.")
         pages.append(page)
@@ -53,13 +63,17 @@ def collect(text: str, field: str, *, allow_incomplete: bool = False) -> dict[st
     }
 
 
-def main() -> int:
-    parser_kwargs: dict[str, Any] = {"suggest_on_error": True} if sys.version_info >= (3, 14) else {}
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, **parser_kwargs)
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments and merge paginated gws JSON/NDJSON output."""
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    if sys.version_info >= (3, 14):
+        parser.suggest_on_error = True
     parser.add_argument("input", help="Saved JSON/NDJSON file, or - for stdin")
     parser.add_argument("--items", required=True, help="Top-level array key, e.g. files, messages, spaces, items")
     parser.add_argument("--allow-incomplete", action="store_true", help="Emit partial data with complete=false")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if not args.items.strip():
+        parser.error("--items must be a non-empty key name.")
     try:
         text = sys.stdin.read() if args.input == "-" else Path(args.input).read_text(encoding="utf-8")
         result = collect(text, args.items, allow_incomplete=args.allow_incomplete)

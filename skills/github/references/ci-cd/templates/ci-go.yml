@@ -30,12 +30,12 @@ jobs:
         include:
           - name: Validate repository
             os: ubuntu-26.04
-            tools: ""
+            install_args: --locked
             full: true
           # Uncomment to also run offline tests on macOS:
           # - name: Test on macOS
           #   os: macos-15
-          #   tools: go gotestsum
+          #   install_args: --locked go gotestsum
           #   full: false
     steps:
       - name: Checkout repository
@@ -43,11 +43,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        # Swap for jdx/mise-action on client repos.
-        uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+        # Swap for fmind/.github/actions/setup-mise on fmind/* repos.
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          version: "2026.12.12"
-          tools: ${{ matrix.tools }}
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
+          install_args: ${{ matrix.install_args }}
+          cache: true
       - name: Download Go modules
         run: go mod download
       - name: Run canonical gate

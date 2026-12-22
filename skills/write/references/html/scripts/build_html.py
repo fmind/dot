@@ -38,6 +38,7 @@ from _html_theme import (  # noqa: E402
 
 TAILWIND_VERSION = "4.3.5"
 DAISYUI_VERSION = "5.8.3"
+MAX_PLUGIN_BYTES = 10 * 1024 * 1024
 DAISYUI_ASSETS: dict[str, tuple[str, str]] = {
     "daisyui.mjs": (
         f"https://github.com/saadeghi/daisyui/releases/download/v{DAISYUI_VERSION}/daisyui.mjs",
@@ -53,6 +54,15 @@ _CLOSE_SCRIPT_RE = re.compile(r"</(script)", re.IGNORECASE)
 _CLOSE_STYLE_RE = re.compile(r"</(style)", re.IGNORECASE)
 _DAISY_THEME_PLUGIN_RE = re.compile(r'@plugin\s+["\']daisyui/theme["\']')
 _THEME_NAME_RE = re.compile(r'\bname\s*:\s*["\']([A-Za-z0-9_-]+)["\']')
+
+
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(  # noqa: PLR0913 - signature fixed by urllib.request.HTTPRedirectHandler
+        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> urllib.request.Request | None:
+        if not newurl.startswith("https://"):
+            raise ValueError(f"Refusing non-HTTPS redirect target: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _sha256_file(path: Path) -> str:
@@ -71,6 +81,8 @@ def _write_atomic(dest: Path, data: bytes, *, mode: int = 0o600) -> None:
         with os.fdopen(fd, "wb") as handle:
             os.fchmod(handle.fileno(), mode)
             handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
         tmp_path.replace(dest)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
@@ -81,8 +93,14 @@ def _download_verified(url: str, expected_sha256: str, dest: Path) -> None:
     if not url.startswith("https://"):
         raise ValueError(f"Refusing non-HTTPS plugin URL: {url}")
     req = urllib.request.Request(url, headers={"User-Agent": "fmind-write-html/1.0"})  # noqa: S310 - HTTPS enforced above
-    with urllib.request.urlopen(req, timeout=30) as response:  # noqa: S310 - HTTPS enforced above
-        payload = response.read()
+    opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+    with opener.open(req, timeout=30) as response:
+        final_url = getattr(response, "geturl", lambda: url)()
+        if isinstance(final_url, str) and not final_url.startswith("https://"):
+            raise ValueError(f"Refusing non-HTTPS redirect target: {final_url}")
+        payload = response.read(MAX_PLUGIN_BYTES + 1)
+    if len(payload) > MAX_PLUGIN_BYTES:
+        raise RuntimeError(f"Downloaded asset {dest.name} exceeds {MAX_PLUGIN_BYTES} bytes limit.")
     actual = hashlib.sha256(payload).hexdigest()
     if actual != expected_sha256:
         raise RuntimeError(f"SHA-256 mismatch for {dest.name}: expected {expected_sha256}, got {actual}")
@@ -105,8 +123,10 @@ def ensure_daisyui_plugins(
         return resolved
 
     target_dir = (cache_dir or (Path.home() / ".cache" / "fmind-html" / f"daisyui-{DAISYUI_VERSION}")).resolve()
+    existed = target_dir.exists()
     target_dir.mkdir(parents=True, exist_ok=True)
-    target_dir.chmod(0o700)
+    if not existed or cache_dir is None:
+        target_dir.chmod(0o700)
 
     for name, (url, expected_hash) in DAISYUI_ASSETS.items():
         dest = target_dir / name
@@ -122,24 +142,29 @@ def ensure_daisyui_plugins(
 
 def resolve_theme(theme: str, daisy_theme_mjs: Path) -> tuple[str, str, str, str]:
     """Return (data_theme, css_block, base_font_rules, favicon_uri) for fmind, neutral, or custom CSS."""
-    plugin_ref = f'@plugin "{daisy_theme_mjs.as_posix()}"'
+    plugin_ref = f"@plugin {json.dumps(daisy_theme_mjs.as_posix())}"
+
+    def _replace_plugin(_match: re.Match[str]) -> str:
+        return plugin_ref
+
     if theme == "fmind":
         tw_path, daisy_path = discover_fmind_theme_files()
         tw_css = tw_path.read_text(encoding="utf-8") if tw_path else FALLBACK_FMIND_TAILWIND
         daisy_css = daisy_path.read_text(encoding="utf-8") if daisy_path else FALLBACK_FMIND_DAISY
-        rewritten = _DAISY_THEME_PLUGIN_RE.sub(plugin_ref, daisy_css)
+        rewritten = _DAISY_THEME_PLUGIN_RE.sub(_replace_plugin, daisy_css)
         return "fmind", f"{tw_css}\n{rewritten}", BASE_RULES_FMIND, FMIND_FAVICON
     if theme == "neutral":
-        rewritten = _DAISY_THEME_PLUGIN_RE.sub(plugin_ref, NEUTRAL_THEME)
+        rewritten = _DAISY_THEME_PLUGIN_RE.sub(_replace_plugin, NEUTRAL_THEME)
         return "neutral", rewritten, BASE_RULES_NEUTRAL, NEUTRAL_FAVICON
 
     custom_path = Path(theme)
     if custom_path.is_symlink() or not custom_path.is_file():
         raise ValueError(f"--theme must be 'fmind', 'neutral', or an existing non-symlink CSS file: {theme}")
     raw = custom_path.read_text(encoding="utf-8")
-    rewritten = _DAISY_THEME_PLUGIN_RE.sub(plugin_ref, raw)
+    rewritten = _DAISY_THEME_PLUGIN_RE.sub(_replace_plugin, raw)
     match = _THEME_NAME_RE.search(raw)
-    return (match.group(1) if match else "custom"), rewritten, BASE_RULES_NEUTRAL, NEUTRAL_FAVICON
+    name = str(match.group(1)) if match else "custom"
+    return name, rewritten, BASE_RULES_NEUTRAL, NEUTRAL_FAVICON
 
 
 def run_tailwindcss(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -170,13 +195,13 @@ def compile_css(
         tmp_dir = Path(tmp)
         input_css = tmp_dir / "input.css"
         output_css = tmp_dir / "output.css"
-        sources = "\n".join(f'@source "{p.resolve().as_posix()}";' for p in scan_paths)
+        sources = "\n".join(f"@source {json.dumps(p.resolve().as_posix())};" for p in scan_paths)
         input_css.write_text(
             "\n".join(
                 [
                     '@import "tailwindcss" source(none);',
                     sources,
-                    f'@plugin "{daisy_mjs.as_posix()}" {{',
+                    f"@plugin {json.dumps(daisy_mjs.as_posix())} {{",
                     "  themes: false;",
                     "}",
                     theme_css,
@@ -206,23 +231,28 @@ def _is_macos_system_symlink(parent: Path) -> bool:
 
 def _validate_output_path(raw: Path, *, forbidden_inputs: set[Path]) -> Path:
     candidate = raw if raw.is_absolute() else (Path.cwd() / raw)
-    if candidate.is_symlink() or (candidate.parent.is_symlink() and not _is_macos_system_symlink(candidate.parent)):
+    if candidate.is_symlink():
         raise ValueError(f"Refusing symlinked output path: {raw}")
+    for ancestor in candidate.parents:
+        if ancestor.is_symlink() and not _is_macos_system_symlink(ancestor):
+            raise ValueError(f"Refusing output path under symlinked directory: {raw}")
     resolved = candidate.parent.resolve() / candidate.name
+    if resolved.exists() and resolved.is_dir():
+        raise ValueError(f"Output path must not be an existing directory: {raw}")
     if resolved in forbidden_inputs:
         raise ValueError(f"Output path must differ from input files: {raw}")
     return resolved
 
 
 def _escape_inline_script(script_text: str) -> str:
-    return _CLOSE_SCRIPT_RE.sub(r"<\\/\1", script_text)
+    return _CLOSE_SCRIPT_RE.sub(r"<\\/\1", script_text).replace("<!--", r"<\!--")
 
 
 def _escape_inline_style(css_text: str) -> str:
     return _CLOSE_STYLE_RE.sub(r"<\\/\1", css_text)
 
 
-def build_document(
+def build_document(  # noqa: PLR0913 - public keyword-only HTML document builder preserved for callers
     body_html: str,
     *,
     title: str,
@@ -237,6 +267,7 @@ def build_document(
     safe_title = html.escape(title, quote=True)
     safe_lang = html.escape(lang, quote=True)
     safe_theme = html.escape(data_theme, quote=True)
+    safe_favicon = html.escape(favicon_uri, quote=True)
     parts = [
         "<!doctype html>",
         f'<html lang="{safe_lang}" data-theme="{safe_theme}">',
@@ -245,7 +276,7 @@ def build_document(
         '  <meta name="viewport" content="width=device-width, initial-scale=1">',
         '  <meta name="color-scheme" content="light">',
         f"  <title>{safe_title}</title>",
-        f'  <link rel="icon" href="{favicon_uri}">',
+        f'  <link rel="icon" href="{safe_favicon}">',
         f"  <style>{_escape_inline_style(css_text)}</style>",
     ]
     if head_html.strip():
@@ -262,12 +293,15 @@ def _cmd_bundle(args: argparse.Namespace) -> dict[str, Any]:
     head_path = _validate_input_file(args.head_file, "--head-file") if args.head_file else None
     script_path = _validate_input_file(args.script_file, "--script-file") if args.script_file else None
     extra_css_path = _validate_input_file(args.extra_css, "--extra-css") if args.extra_css else None
+    custom_theme_path = (
+        _validate_input_file(Path(args.theme), "--theme") if args.theme not in {"fmind", "neutral"} else None
+    )
     scan_paths = [
         body_path,
         *(_validate_input_file(p, "--scan file") for p in (args.scan or [])),
         *(p for p in (head_path, script_path) if p),
     ]
-    forbidden = {*scan_paths, *(p for p in (extra_css_path,) if p)}
+    forbidden = {*scan_paths, *(p for p in (extra_css_path, custom_theme_path) if p)}
     out_path = _validate_output_path(args.output, forbidden_inputs=forbidden)
 
     daisyui_dir = ensure_daisyui_plugins(
@@ -291,7 +325,13 @@ def _cmd_bundle(args: argparse.Namespace) -> dict[str, Any]:
     max_bytes = None if args.max_bytes <= 0 else args.max_bytes
     findings = audit_html(doc, max_bytes=max_bytes)
     if findings:
-        raise RuntimeError("Offline self-containment gate failed: " + "; ".join(findings))
+        return {
+            "ok": False,
+            "output": str(out_path),
+            "theme": theme_name,
+            "findings": findings,
+            "error": "Offline self-containment gate failed: " + "; ".join(findings),
+        }
 
     encoded = doc.encode("utf-8")
     _write_atomic(out_path, encoded, mode=0o600)
@@ -374,14 +414,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse CLI arguments and bundle or validate a standalone offline HTML document."""
     parser = _build_parser()
     args = parser.parse_args(argv)
     try:
         payload = _cmd_bundle(args) if args.command == "bundle" else _cmd_check(args)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-        if args.json_output:
-            _emit({"ok": False, "error": str(exc)}, json_output=True)
-        sys.stderr.write(f"Error: {exc}\n")
+        err_out = json.dumps({"ok": False, "error": str(exc)}) if args.json_output else f"Error: {exc}"
+        sys.stderr.write(err_out + "\n")
         return 1
 
     _emit(payload, json_output=args.json_output)

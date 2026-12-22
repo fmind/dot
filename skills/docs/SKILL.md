@@ -20,7 +20,7 @@ Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-
 
 - **Specs and decisions**: Use [spec-prd](references/spec-prd.md) for concise PRDs, [adr-rfc](references/adr-rfc.md) for durable ADRs and RFCs, and [api-design](../engineering/references/api-design.md) for HTTP/RPC wire contracts.
 - **Operations**: Use [runbook-postmortem](references/runbook-postmortem.md) for operational runbooks and postmortems.
-- **Executable behavior specs**: Keep living behavioral specs in each stack's black-box acceptance tests (`tests/claims/` in [python/testing](../python/references/testing/references/acceptance.md), `package <pkg>_test` in [go/testing](../go/references/testing/references/acceptance.md), or `tofu test`, Playwright, and dbt tests elsewhere).
+- **Executable behavior specs**: Keep living behavioral specs in `tests/claims/` via [python/testing](../python/references/testing/references/acceptance.md), in `package <pkg>_test` via [go/testing](../go/references/testing/references/acceptance.md), or in `tofu test`, Playwright, and dbt tests.
 
 ## Task guides
 
@@ -37,4 +37,7 @@ Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-
 ## Documentation
 
 - [Google Developer Documentation Style Guide](https://developers.google.com/style)
-- Companion skills: [humanize](../humanize/SKILL.md), [project-setup](../agent-harnesses/references/project-setup.md), [diagrams-as-code](../diagrams-as-code/SKILL.md), [mise](../mise/SKILL.md).
+- [humanize](../humanize/SKILL.md)
+- [project-setup](../agent-harnesses/references/project-setup.md)
+- [diagrams-as-code](../diagrams-as-code/SKILL.md)
+- [mise](../mise/SKILL.md)

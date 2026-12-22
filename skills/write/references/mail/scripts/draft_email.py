@@ -5,14 +5,14 @@ from __future__ import annotations
 
 import argparse
 import base64
-import html
 import json
 import mimetypes
 import re
 import sys
+from collections.abc import Sequence
 from email.message import EmailMessage
 from email.policy import SMTP
-from email.utils import getaddresses, parseaddr
+from email.utils import getaddresses
 from pathlib import Path
 from typing import Any
 
@@ -20,53 +20,27 @@ sys.dont_write_bytecode = True
 _MAIL_SCRIPTS = str(Path(__file__).resolve().parent)
 if _MAIL_SCRIPTS not in sys.path:
     sys.path.insert(0, _MAIL_SCRIPTS)
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "gws" / "scripts"))
-import _gws  # noqa: E402
+_GWS_SCRIPTS = str(Path(__file__).resolve().parents[4] / "gws" / "scripts")
+if _GWS_SCRIPTS not in sys.path:
+    sys.path.insert(0, _GWS_SCRIPTS)
+import _gws as _gws  # noqa: E402, PLC0414 - re-exported for test callers
 from _gws import gws_session as _gws_session  # noqa: E402
 from _mail_html import (  # noqa: E402
-    BODY_INNER_RE,
-    _sanitize_quoted_html,
+    _CONTROL_CHAR_RE,
+    _build_quote_blocks,
+    _collect_part_mime_types,
+    _extract_attachment_names,
     _unwrap_outer_dir_ltr,
+    decode_b64url_bytes,
+    extract_reply_context,
     html_to_text,
     validate_html_fragment,
 )
+from _mail_html import _sanitize_quoted_html as _sanitize_quoted_html  # noqa: E402, PLC0414 - re-exported for test callers
 
 GMAIL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
-_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
-
-
-def decode_b64url_bytes(data: str) -> bytes:
-    return base64.urlsafe_b64decode((data + "=" * (-len(data) % 4)).encode("ascii"))
-
-
-def _headers_map(payload: dict[str, Any]) -> dict[str, str]:
-    headers: dict[str, str] = {}
-    for item in payload.get("headers") or []:
-        if isinstance(item, dict):
-            name, value = str(item.get("name") or "").strip(), str(item.get("value") or "").strip()
-            if name and name.lower() not in headers:
-                headers[name.lower()] = value
-    return headers
-
-
-def _find_mime_part(part: dict[str, Any], target_mime: str) -> str | None:
-    if part.get("filename") or (_headers_map(part).get("content-disposition") or "").lower().startswith("attachment"):
-        return None
-    body_data = (part.get("body") or {}).get("data")
-    if str(part.get("mimeType") or "").lower() == target_mime and isinstance(body_data, str) and body_data:
-        return decode_b64url_bytes(body_data).decode("utf-8", errors="replace")
-    for child in part.get("parts") or []:
-        if isinstance(child, dict) and (found := _find_mime_part(child, target_mime)) is not None:
-            return found
-    return None
-
-
-def _extract_attachment_names(part: dict[str, Any]) -> list[str]:
-    names = [fn] if (fn := str(part.get("filename") or "").strip()) else []
-    for child in part.get("parts") or []:
-        if isinstance(child, dict):
-            names.extend(_extract_attachment_names(child))
-    return names
+_FORBIDDEN_ADDR_CHARS = frozenset('<>"\\,; ')
+MAX_ATTACHMENTS_BYTES = 25 * 1024 * 1024
 
 
 def _split_emails(raw_values: list[str]) -> list[tuple[str, str]]:
@@ -83,7 +57,8 @@ def _format_recipient(name: str, addr: str) -> str:
 
 
 def _dedupe_pairs(candidates: list[tuple[str, str]], exclude_lower: set[str]) -> list[tuple[str, str]]:
-    seen, out = set(exclude_lower), []
+    seen = set(exclude_lower)
+    out: list[tuple[str, str]] = []
     for name, addr in candidates:
         if (key := addr.lower()) not in seen:
             seen.add(key)
@@ -91,73 +66,20 @@ def _dedupe_pairs(candidates: list[tuple[str, str]], exclude_lower: set[str]) ->
     return out
 
 
-def extract_reply_context(parent_msg: dict[str, Any]) -> dict[str, str]:
-    thread_id = str(parent_msg.get("threadId") or "").strip()
-    payload = parent_msg.get("payload")
-    if not thread_id or not isinstance(payload, dict):
-        raise ValueError("Parent message is missing threadId or payload; fetch with format=full.")
-    headers = _headers_map(payload)
-    message_id = headers.get("message-id") or ""
-    if not message_id:
-        raise ValueError("Parent message is missing a Message-ID header.")
-    existing_refs = " ".join((headers.get("references") or "").split())
-    references = existing_refs if message_id in existing_refs.split() else f"{existing_refs} {message_id}".strip()
-    raw_subject = " ".join((headers.get("subject") or "").split())
-    subject = raw_subject if raw_subject.lower().startswith("re:") else f"Re: {raw_subject}".strip()
-
-    parent_html, parent_text = _find_mime_part(payload, "text/html"), _find_mime_part(payload, "text/plain")
-    if parent_html is not None:
-        inner = BODY_INNER_RE.search(parent_html)
-        parent_html = inner.group(1).strip() if inner else parent_html.strip()
-        if parent_text is None:
-            parent_text = html_to_text(parent_html)
-        parent_html = _sanitize_quoted_html(parent_html)
-    elif parent_text is not None:
-        parent_text = parent_text.strip()
-        normalized = parent_text.replace("\r\n", "\n").replace("\r", "\n")
-        parent_html = f'<div dir="ltr">{html.escape(normalized).replace(chr(10), "<br>")}</div>'
-    else:
-        parent_text = str(parent_msg.get("snippet") or "").strip()
-        parent_html = f'<div dir="ltr">{html.escape(parent_text)}</div>'
-
-    return {
-        "threadId": thread_id,
-        "messageId": message_id,
-        "references": references,
-        "subject": subject,
-        "from": headers.get("from") or "",
-        "replyTo": headers.get("reply-to") or headers.get("from") or "",
-        "to": headers.get("to") or "",
-        "cc": headers.get("cc") or "",
-        "date": headers.get("date") or "",
-        "quotedHtml": parent_html,
-        "quotedText": parent_text,
-    }
+def _clean_reply_pairs(raw_values: list[str]) -> list[tuple[str, str]]:
+    cleaned: list[tuple[str, str]] = []
+    for name, addr in _split_emails(raw_values):
+        clean_name = "".join(ch for ch in name if ord(ch) >= 32 and ord(ch) != 127)
+        if _is_valid_email_addr(addr):
+            cleaned.append((clean_name, addr))
+    return cleaned
 
 
-def _build_quote_blocks(reply_ctx: dict[str, str]) -> tuple[str, str]:
-    name, addr = parseaddr(reply_ctx["from"])
-    if name and addr:
-        sender_html = (
-            f'{html.escape(name)} &lt;<a href="mailto:{html.escape(addr, quote=True)}">{html.escape(addr)}</a>&gt;'
-        )
-    elif addr:
-        sender_html = f'<a href="mailto:{html.escape(addr, quote=True)}">{html.escape(addr)}</a>'
-    else:
-        sender_html = html.escape(reply_ctx["from"] or "sender")
-    when_html = f"On {html.escape(reply_ctx['date'])}, " if reply_ctx["date"] else ""
-    quote_html = (
-        '<br><div class="gmail_quote gmail_quote_container">'
-        f'<div dir="ltr" class="gmail_attr">{when_html}{sender_html} wrote:<br></div>'
-        '<blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">'
-        f"{reply_ctx['quotedHtml']}</blockquote></div>"
-    )
-    when_txt = f"On {reply_ctx['date']}, " if reply_ctx["date"] else ""
-    quoted_lines = "\n".join(f"> {line}" if line else ">" for line in reply_ctx["quotedText"].splitlines())
-    return quote_html, f"\n\n{when_txt}{reply_ctx['from']} wrote:\n{quoted_lines}"
+def _format_pairs(pairs: list[tuple[str, str]]) -> list[str]:
+    return [_format_recipient(n, a) for n, a in pairs]
 
 
-def resolve_recipients(
+def resolve_recipients(  # noqa: PLR0913 - public keyword-only helper preserved for callers
     *,
     send_as_email: str,
     to_flags: list[str],
@@ -167,20 +89,22 @@ def resolve_recipients(
     reply_ctx: dict[str, str] | None = None,
     reply_all: bool = False,
 ) -> tuple[list[str], list[str], list[str]]:
+    """Compute deduplicated To, Cc, and Bcc recipient lists for new messages and replies."""
     removed = {addr.lower() for _, addr in _split_emails(remove_flags)}
     if reply_ctx is not None:
         excluded = {send_as_email.lower(), *removed}
-        reply_pairs, extra_to = _split_emails([reply_ctx["replyTo"]]), _split_emails(to_flags)
-        orig_to = _split_emails([reply_ctx["to"]])
-        to_pairs = (
-            _dedupe_pairs(reply_pairs + extra_to, excluded)
-            or _dedupe_pairs(orig_to + extra_to, excluded)
-            or _dedupe_pairs(reply_pairs + orig_to + extra_to, removed)
-        )
+        reply_pairs, extra_to = _clean_reply_pairs([reply_ctx["replyTo"]]), _split_emails(to_flags)
+        orig_to = _clean_reply_pairs([reply_ctx["to"]])
+        reply_removed = bool({a.lower() for _, a in reply_pairs + orig_to} & removed)
+        to_pairs = _dedupe_pairs(reply_pairs + extra_to, excluded) or _dedupe_pairs(orig_to + extra_to, excluded)
+        if not to_pairs and not reply_removed:
+            to_pairs = _dedupe_pairs(reply_pairs + orig_to + extra_to, removed)
         if not to_pairs:
             raise ValueError("No To recipient remains after exclusions; pass --to.")
         to_low = {addr.lower() for _, addr in to_pairs}
-        cc_cands = (_split_emails([reply_ctx["to"], reply_ctx["cc"]]) if reply_all else []) + _split_emails(cc_flags)
+        cc_cands = (_clean_reply_pairs([reply_ctx["to"], reply_ctx["cc"]]) if reply_all else []) + _split_emails(
+            cc_flags
+        )
         cc_pairs = _dedupe_pairs(cc_cands, excluded | to_low)
     else:
         to_pairs = _dedupe_pairs(_split_emails(to_flags), removed)
@@ -188,11 +112,42 @@ def resolve_recipients(
             raise ValueError("--to is required when creating a new thread.")
         cc_pairs = _dedupe_pairs(_split_emails(cc_flags), removed | {addr.lower() for _, addr in to_pairs})
     bcc_pairs = _dedupe_pairs(_split_emails(bcc_flags), removed | {addr.lower() for _, addr in to_pairs + cc_pairs})
-    fmt = lambda pairs: [_format_recipient(n, a) for n, a in pairs]  # noqa: E731
-    return fmt(to_pairs), fmt(cc_pairs), fmt(bcc_pairs)
+    return _format_pairs(to_pairs), _format_pairs(cc_pairs), _format_pairs(bcc_pairs)
 
 
-def compose_draft_payload(
+def _validate_attachment(path: Path) -> None:
+    if path.is_symlink():
+        raise ValueError(f"Attachment must not be a symlink: {path}")
+    if not path.is_file():
+        raise ValueError(f"Attachment not found: {path}")
+
+
+def _attach_files(msg: EmailMessage, attachments: Sequence[Path]) -> None:
+    encoded_bytes = 0
+    for path in attachments:
+        _validate_attachment(path)
+        estimated = encoded_bytes + ((path.stat().st_size + 2) // 3) * 4
+        if estimated > MAX_ATTACHMENTS_BYTES:
+            raise ValueError(
+                f"Encoded attachments exceed Gmail's {MAX_ATTACHMENTS_BYTES // (1024 * 1024)} MiB total limit."
+            )
+        data = path.read_bytes()
+        encoded_bytes += ((len(data) + 2) // 3) * 4
+        if encoded_bytes > MAX_ATTACHMENTS_BYTES:
+            raise ValueError(
+                f"Encoded attachments exceed Gmail's {MAX_ATTACHMENTS_BYTES // (1024 * 1024)} MiB total limit."
+            )
+        guessed, encoding = mimetypes.guess_type(path.name)
+        if encoding == "gzip":
+            maintype, subtype = "application", "gzip"
+        elif encoding is not None or not guessed:
+            maintype, subtype = "application", "octet-stream"
+        else:
+            maintype, subtype = guessed.split("/", 1)
+        msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=path.name)
+
+
+def compose_draft_payload(  # noqa: PLR0913 - public keyword-only helper preserved for callers
     body_html: str,
     *,
     send_as: dict[str, Any],
@@ -260,15 +215,15 @@ def compose_draft_payload(
     msg.add_alternative(
         f'<div dir="ltr">{core_html}{sig_block_html}</div>{quote_html}', subtype="html", charset="utf-8"
     )
-    for path in attachments or []:
-        guessed, _ = mimetypes.guess_type(path.name)
-        maintype, subtype = (guessed or "application/octet-stream").split("/", 1)
-        msg.add_attachment(path.read_bytes(), maintype=maintype, subtype=subtype, filename=path.name)
+    if attachments:
+        _attach_files(msg, attachments)
 
-    raw_b64 = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii").rstrip("=")
+    raw_bytes = msg.as_bytes()
+    raw_b64 = base64.urlsafe_b64encode(raw_bytes).decode("ascii").rstrip("=")
     message_payload: dict[str, Any] = {"raw": raw_b64, **({"threadId": thread_id} if thread_id else {})}
     return {
         "draft": {"message": message_payload},
+        "raw_bytes": raw_bytes,
         "summary": {
             "from": from_header,
             "to": to_list,
@@ -302,6 +257,7 @@ def _gmail(
 
 
 def resolve_send_as(from_email: str | None, *, cwd: Path) -> dict[str, Any]:
+    """Fetch the target or default Gmail sendAs profile for userId=me."""
     sender = (from_email or "").strip()
     if not sender:
         listing = _gmail(("settings", "sendAs", "list"), {"userId": "me"}, "sendAs.list", cwd=cwd)
@@ -320,7 +276,7 @@ def _is_valid_email_addr(addr: str) -> bool:
         and local
         and domain
         and "@" not in domain
-        and not any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in addr)
+        and not any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 or ch in _FORBIDDEN_ADDR_CHARS for ch in addr)
     )
 
 
@@ -339,9 +295,7 @@ def _validate_recipient_lists(args: argparse.Namespace) -> None:
                 raise ValueError(f"{flag} must contain valid email address(es).")
 
 
-def _validate_inputs(args: argparse.Namespace) -> str:
-    body_html = sys.stdin.read() if args.input == "-" else Path(args.input).read_text(encoding="utf-8")
-    validate_html_fragment(body_html)
+def _validate_gmail_ids(args: argparse.Namespace) -> None:
     for attr, flag, desc in (
         ("draft_id", "--draft-id", "Gmail draft ID"),
         ("reply_to_id", "--reply-to", "Gmail message ID"),
@@ -351,6 +305,18 @@ def _validate_inputs(args: argparse.Namespace) -> str:
             if not GMAIL_ID_RE.fullmatch(cleaned):
                 raise ValueError(f"{flag} must be a valid {desc}.")
             setattr(args, attr, cleaned)
+
+
+def _validate_inputs(args: argparse.Namespace) -> str:
+    if args.input == "-":
+        body_html = str(sys.stdin.read())
+    else:
+        input_path = Path(args.input)
+        if input_path.is_symlink():
+            raise ValueError(f"Refusing symlinked input file: {args.input}")
+        body_html = input_path.read_text(encoding="utf-8")
+    validate_html_fragment(body_html)
+    _validate_gmail_ids(args)
     _validate_recipient_lists(args)
     if args.subject is not None and _CONTROL_CHAR_RE.search(args.subject):
         raise ValueError("--subject must not contain control characters.")
@@ -359,13 +325,13 @@ def _validate_inputs(args: argparse.Namespace) -> str:
             raise ValueError("--subject is required when creating a new thread.")
         if not _dedupe_pairs(_split_emails(args.to), {a.lower() for _, a in _split_emails(args.remove)}):
             raise ValueError("--to is required when creating a new thread.")
-    if missing := next((p for p in args.attach if not p.is_file()), None):
-        raise ValueError(f"Attachment not found: {missing}")
+    for path in args.attach:
+        _validate_attachment(path)
     return body_html
 
 
 def _upload_and_readback(
-    gws_dir: Path, raw_message: dict[str, Any], draft_id_arg: str | None
+    gws_dir: Path, raw_message: dict[str, Any], draft_id_arg: str | None, *, raw_bytes: bytes | None = None
 ) -> tuple[str, dict[str, Any]]:
     message = dict(raw_message)
     raw = message.pop("raw")
@@ -376,7 +342,7 @@ def _upload_and_readback(
         **({"id": draft_id_arg} if draft_id_arg else {}),
     }
     eml_path = gws_dir / "message.eml"
-    eml_path.write_bytes(decode_b64url_bytes(raw))
+    eml_path.write_bytes(raw_bytes if raw_bytes is not None else decode_b64url_bytes(raw))
     extra = ["--json", json.dumps(metadata), "--upload", eml_path.name, "--upload-content-type", "message/rfc822"]
     draft_id = str(_gmail(("drafts", op), params, f"drafts.{op}", cwd=gws_dir, extra=extra).get("id") or "").strip()
     if not draft_id:
@@ -415,7 +381,8 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments, build the HTML draft payload, and create or update the Gmail draft."""
     args = _build_parser().parse_args(argv)
     try:
         body_html = _validate_inputs(args)
@@ -452,7 +419,9 @@ def main(argv: list[str] | None = None) -> int:
                     "rawLength": len(built["draft"]["message"]["raw"]),
                 }
             else:
-                draft_id, readback = _upload_and_readback(gws_dir, built["draft"]["message"], args.draft_id)
+                draft_id, readback = _upload_and_readback(
+                    gws_dir, built["draft"]["message"], args.draft_id, raw_bytes=built["raw_bytes"]
+                )
                 msg_obj = readback.get("message") or {}
                 payload_obj = msg_obj.get("payload") or {}
                 out = {
@@ -461,9 +430,7 @@ def main(argv: list[str] | None = None) -> int:
                     "messageId": msg_obj.get("id"),
                     "threadId": msg_obj.get("threadId") or built["summary"]["threadId"],
                     "mimeType": payload_obj.get("mimeType"),
-                    "partMimeTypes": [
-                        p.get("mimeType") for p in (payload_obj.get("parts") or []) if isinstance(p, dict)
-                    ],
+                    "partMimeTypes": _collect_part_mime_types(payload_obj),
                     "readbackAttachments": _extract_attachment_names(payload_obj),
                 }
         sys.stdout.write(json.dumps(out, ensure_ascii=False, indent=2) + "\n")

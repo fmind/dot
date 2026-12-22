@@ -2,42 +2,58 @@
 
 ## 1. Install and Authenticate
 
-[`orchestrator.py`](../templates/orchestrator.py) pins `google-antigravity==0.1.24` (bundles a harness binary, SDK default model `gemini-4-hydrogen`, optional `ThinkingLevel.EXTRA_HIGH` -> `xhigh`) on Python 3.14 via PEP 723 with `ThinkingLevel.HIGH`. Treat warnings as errors in project runs/tests and never silence upstream deprecations.
+### Install
+
+- [`orchestrator.py`](../templates/orchestrator.py) pins `google-antigravity` via PEP 723 with bundled harness binary and `ThinkingLevel.HIGH` (optional `ThinkingLevel.EXTRA_HIGH` maps to `xhigh`).
+- Treat warnings as errors in project runs and tests without silencing upstream deprecations.
 
 ```bash
-uv add google-antigravity==0.1.24
+uv add 'google-antigravity==<version>'
 export GOOGLE_CLOUD_PROJECT=<project-id>  # optional: ANTIGRAVITY_MODEL, GOOGLE_CLOUD_LOCATION
 uv run orchestrator.py <workspace>
 ```
 
-**SDK runs bill GCP or Gemini API, never the Antigravity subscription.** Default to ADC (`dot login gcp` / [google-genai](../../../../agent-frameworks/references/google-genai.md)) via `LocalAgentConfig(vertex=True, project=..., location=...)` + `VertexEndpoint` (high thinking) so exported keys cannot switch backends. When Developer API is explicitly requested, pass a scoped key to `LocalAgentConfig(vertex=False, api_key=...)` via `with-secret` ([dot-cli](../../../../dot-cli/references/authentication.md#scoped-credentials)) or secret manager (native fallback `GEMINI_API_KEY`). Never export keys globally, commit them, or fall back from ADC errors.
+### Billing and auth
+
+- **Never bills subscription**: SDK runs bill GCP or the Gemini API, never the Antigravity subscription.
+- **Default to ADC**: Authenticate via `dot login gcp` per [google-genai](../../../../agent-frameworks/references/google-genai.md) using `LocalAgentConfig(vertex=True, project=..., location=...)` with `VertexEndpoint` so exported keys cannot switch backends.
+- **Explicit Developer API**: Pass a scoped key via `with-secret` per [dot-cli](../../../../dot-cli/references/authentication.md#scoped-credentials) to `LocalAgentConfig(vertex=False, api_key=...)`, and never export keys globally, commit them, or fall back from ADC errors.
 
 ## 2. Orchestrate
 
-- **Static over dynamic subagents**: prefer named `types.SubagentConfig` roles. `CapabilitiesConfig(enable_subagents=True)` self-clones with the parent's full toolset (`BuiltinTools.START_SUBAGENT` is deprecated for `INVOKE_SUBAGENT`).
-- **Subagent-scoped tools** (0.1.15+):
-  - Functions in `SubagentConfig(tools=[...])` expose only to that subagent without registering on the root (contrary to older docs; duplicate names across callables raise `ValueError`).
-  - Custom tools (0.1.24+) can return SDK media (`Image`, `Audio`, `Video`, `Document`) or Pydantic models directly.
-  - `SubagentConfig.capabilities` defaults to read-only built-ins, and `model=` overrides the model.
-- **Typed results**: drain `raw = await response.structured_output()` before checking `response.stop_reason`, then validate (`None` when missing, and 0.1.24+ snapshots per turn) via `Model.model_validate(raw)`.
-- **Resume**: set `conversation_id` (>=32 alphanumeric/hyphen chars, no underscores), `session_continuation_mode` (`CREATE_ONLY`, `CREATE_OR_RESUME`, `RESUME`), and `save_dir`.
-- **Cancellation (`0.1.24+`)**: `asyncio.CancelledError` reaps subprocesses/transports and surfaces non-zero teardown exits as `AntigravityExecutionError`.
+### Subagents
+
+- **Static roles over self-cloning**: Prefer named `types.SubagentConfig` roles because `CapabilitiesConfig(enable_subagents=True)` clones the parent's full toolset (`BuiltinTools.START_SUBAGENT` is deprecated for `INVOKE_SUBAGENT`).
+- **Scoped tools**: Functions in `SubagentConfig(tools=[...])` expose only to that subagent without registering on the root, and duplicate names across callables raise `ValueError`.
+- **Media and defaults**: Custom tools can return SDK media (`Image`, `Audio`, `Video`, `Document`) or Pydantic models directly, `SubagentConfig.capabilities` defaults to read-only built-ins, and `model=` overrides the model.
+
+### Results, resume, and cancellation
+
+- **Typed results**: Drain `raw = await response.structured_output()` before checking `response.stop_reason`, then validate via `Model.model_validate(raw)` because the SDK snapshots per turn and returns `None` when missing.
+- **Resume**: Set `conversation_id` with at least 32 alphanumeric or hyphen chars and no underscores, `session_continuation_mode` (`CREATE_ONLY`, `CREATE_OR_RESUME`, or `RESUME`), and `save_dir`.
+- **Cancellation**: `asyncio.CancelledError` reaps subprocesses and transports, surfacing non-zero teardown exits as `AntigravityExecutionError`.
 
 ## 3. Bound the Run
 
-- **Policies gate tools**:
-  - Use `policy.allow`, `deny`, `ask_user`, `workspace_only`, `allow_all`, and `deny_all` (tool-specific rules beat wildcards); under `deny_all()`, explicitly `allow("<function_name>")` each custom tool (verified 0.1.20).
-  - Default `confirm_run_command()` (0.1.23–0.1.24) blocks shell commands only, and `ToolCall.canonical_path` (0.1.24+) normalizes `.`/`..` segments against traversal bypasses.
-- **Budgets gate volume**:
-  - Set `types.BudgetConfig(max_model_calls, max_tool_calls, max_input_tokens, max_output_tokens, max_total_tokens)` (`BudgetScope.FORWARD_LOOKING` counts post-resume spend only) alongside an `asyncio.timeout` deadline.
-  - Any `response.stop_reason` besides `UNSPECIFIED` (`MAX_*_EXCEEDED`, `QUOTA_EXHAUSTED`) means early termination.
-- **Side effects and telemetry**:
-  - `RunCommandConfig` controls command timeout (600s default), `enable_daemons` (off), and `enable_sandbox` (off, warning if unsupported); omit `BuiltinTools.SCHEDULE` unless persistent timers belong.
-  - `CompactionConfig(token_threshold=...)` and `tool_output_truncation_config` bound context.
-  - Track `response.usage_metadata.total_token_count` and audit hooks ([observability](../../../../python/references/observability.md)), and never mask audit failures in `on_tool_error`.
+### Policies
+
+- **Explicit allow and deny**: Use `policy.allow`, `deny`, `ask_user`, `workspace_only`, `allow_all`, and `deny_all` where tool-specific rules beat wildcards.
+- **Under `deny_all()`**: Explicitly `allow("<function_name>")` each custom tool.
+- **Default guard**: Default `confirm_run_command()` blocks shell commands only, and `ToolCall.canonical_path` normalizes `.` and `..` segments against traversal bypasses.
+
+### Budgets
+
+- **Token and call caps**: Set `types.BudgetConfig` with `max_model_calls`, `max_tool_calls`, `max_input_tokens`, `max_output_tokens`, and `max_total_tokens` alongside an `asyncio.timeout` deadline (`BudgetScope.FORWARD_LOOKING` counts post-resume spend only).
+- **Early stops**: Treat any `response.stop_reason` besides `UNSPECIFIED` as early termination.
+
+### Side effects and telemetry
+
+- **Command limits**: `RunCommandConfig` defaults command timeout to 600s, disables daemons and sandboxing by default, and warns when sandboxing is unsupported.
+- **Timers and context**: Omit `BuiltinTools.SCHEDULE` unless persistent timers belong, and bound context via `CompactionConfig(token_threshold=...)` and `tool_output_truncation_config`.
+- **Audit telemetry**: Track `response.usage_metadata.total_token_count` and audit hooks per [observability](../../../../python/references/observability.md) without masking audit failures in `on_tool_error`.
 
 ## 4. Extend
 
-- **Skills & MCP**: pass expanded paths (`skills_paths=[str(pathlib.Path("~/.agents/skills").expanduser())]`) for required skills only. Wire MCP per [mcp-setup](../../mcp-setup.md).
-- **Presets**: `.lightweight()` trims tools/prompts/subagents for small models. `.eval()` enables daemons + `allow_all()`, so confine it to disposable workspaces.
-- **Local & self-hosted models**: see [local-models.md](local-models.md).
+- **Skills and MCP**: Pass expanded `skills_paths` for required skills only and wire MCP per [mcp-setup](../../mcp-setup.md).
+- **Presets**: `.lightweight()` trims tools, prompts, and subagents for small models, whereas `.eval()` enables daemons plus `allow_all()` and belongs only in disposable workspaces.
+- **Local models**: See [local-models.md](local-models.md) for local and self-hosted backends.

@@ -9,7 +9,11 @@ pre-commit:
       run: dprint fmt --allow-no-files -- {staged_files}
       stage_fixed: true
     - name: check leaks (staged)
-      run: betterleaks fs -l warn --redact=100 --no-banner -- {staged_files}
+      run: betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
+    # Opt-in Mermaid syntax check (requires global npm:mermaid or vendored script + pinned npm:mermaid for CI):
+    # - name: check mermaid (staged)
+    #   glob: "*.{md,mmd}"
+    #   run: python3 -I ~/.agents/skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --strict-warnings -- {staged_files}
 pre-push:
   jobs:
     - name: run check

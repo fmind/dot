@@ -5,18 +5,28 @@ description: "Build pgvector/DuckDB hybrid RAG, tenant ACLs, and Gemini embeddin
 
 # Retrieval & Vector Search
 
-Use native Gemini 4 multimodal understanding before adding chunking or vector infrastructure. Add Postgres `pgvector` or local DuckDB hybrid search when corpora exceed prompt budgets.
+Use native Gemini multimodal understanding before adding chunking or vector infrastructure.
+
+Add Postgres `pgvector` or local DuckDB hybrid search when corpora exceed prompt budgets.
 
 ## Prefer Native Multimodal Before RAG
 
-- **Skip unnecessary chunking**: Gemini 4 accepts PDFs, audio, video, Office (`.docx`, `.pptx`, `.xlsx`), and OpenDocument files natively inside 1M-token windows. Pair this with durable implicit prefix caching (`>= 4,096` tokens) when querying fixed document sets repeatedly ([google-genai](google-genai.md)).
+- **Skip unnecessary chunking**: Modern Gemini models accept PDFs, audio, video, Office (`.docx`, `.pptx`, `.xlsx`), and OpenDocument files natively inside long context windows.
+- **Pair with implicit caching**: Use durable implicit prefix caching when querying fixed document sets repeatedly ([google-genai](google-genai.md)).
 
-## Hybrid Retrieval (`pgvector>=0.8.0` + FTS + RRF)
+## Hybrid Retrieval (`pgvector` + FTS + RRF)
 
-- **Bind typed vector codecs**: Install PyPI `pgvector` and map ORM columns with `pgvector.sqlalchemy.Vector(dim)` rather than raw string casts. Call `await register_vector(conn)` on pooled asyncpg connections (`await register_vector_async(conn)` on async psycopg pools, or sync `register_vector(conn)`).
-- **Push ACL filters inside both CTEs with iterative scan**: Enforce `WHERE tenant_id = $1 AND ...` in both vector and lexical arms before RRF scoring, setting `SET LOCAL hnsw.iterative_scan = strict_order;` inside the transaction (`pgvector>=0.8.0`, or partition/partial-index per tenant on `<0.8`) so selective tenant filters do not truncate recall at `hnsw.ef_search`.
-- **Index and re-index atomically**: Add `CREATE INDEX ... USING hnsw (embedding vector_cosine_ops)` plus `GIN` on generated `tsvector`. Track content hashes to skip unchanged chunks, tombstone deleted or revoked ACL chunks, and return `(source_id, updated_at)` on every hit.
-- **Delimit untrusted chunks and evaluate recall**: Wrap retrieved passages in explicit delimiters (`<retrieved_chunk source_id="...">...</retrieved_chunk>`) treated strictly as untrusted data, and evaluate retrieval recall independently from generation ([evaluation](evaluation/GUIDE.md)).
+### Codecs and indexes
+
+- **Bind typed vector codecs**: Install PyPI `pgvector` and map ORM columns with `pgvector.sqlalchemy.Vector(dim)` rather than raw string casts.
+- **Register pool codecs**: Call `await register_vector(conn)` on asyncpg pools, `await register_vector_async(conn)` on async psycopg pools, or sync `register_vector(conn)`.
+- **Index and re-index atomically**: Add `CREATE INDEX ... USING hnsw (embedding vector_cosine_ops)` plus `GIN` on generated `tsvector`, tracking content hashes, tombstoning revoked ACL chunks, and returning `(source_id, updated_at)` on every hit.
+
+### ACL filtering, recall, and safety
+
+- **Push ACL filters inside both CTEs**: Enforce `WHERE tenant_id = $1 AND ...` in both vector and lexical arms before RRF scoring.
+- **Keep recall intact under selective filters**: Set `SET LOCAL hnsw.iterative_scan = strict_order;` inside the transaction (or partition/partial-index per tenant on older `pgvector`) so filters do not truncate recall at `hnsw.ef_search`.
+- **Delimit untrusted chunks and evaluate recall**: Wrap passages in `<retrieved_chunk source_id="...">...</retrieved_chunk>` treated as untrusted data, and score retrieval recall separately from generation ([evaluation](evaluation/GUIDE.md)).
 
 ```sql
 SET LOCAL hnsw.iterative_scan = strict_order;
@@ -36,7 +46,7 @@ FROM vec FULL OUTER JOIN fts ON vec.id = fts.id
 ORDER BY rrf_score DESC LIMIT 10;
 ```
 
-## Local Embedded Corpora (`duckdb>=2.0`)
+## Local Embedded Corpora (DuckDB)
 
 - **Single-file hybrid search**: Enable `SET hnsw_enable_experimental_persistence = true` only for persisted HNSW indexes in single-writer tools, or scan exact cosine on `< 100k` vectors.
 
@@ -47,8 +57,19 @@ INSTALL fts; LOAD fts;
 
 ## Gemini Embeddings (`google-genai`)
 
-- **Match `task_type` and reduced dimensions**: Call `await client.aio.models.embed_content(model="gemini-embedding-001", contents=texts, config=types.EmbedContentConfig(output_dimensionality=768, task_type="RETRIEVAL_DOCUMENT"))` for text indexing and `"RETRIEVAL_QUERY"` at query time.
-- **Multimodal embeddings**: Use `gemini-embedding-2` on `google-genai>=3` (`google-adk>=2.16` supports `google-genai` 3.x natively) for unified 3072-d text, image, audio, video, and document corpora, and L2-normalize vectors when reducing dimensions ([Gemini embeddings](https://aistudio.google.com/docs/embeddings)).
+- **Match `task_type` and dimensions**: Pass `"RETRIEVAL_DOCUMENT"` when indexing text and `"RETRIEVAL_QUERY"` at query time.
+- **Multimodal embeddings**: Pick a multimodal embedding model from the live catalog for unified corpora, and L2-normalize vectors when reducing dimensions.
+
+```python
+res = await client.aio.models.embed_content(
+    model="<embedding-model>",
+    contents=texts,
+    config=types.EmbedContentConfig(
+        output_dimensionality=768,
+        task_type="RETRIEVAL_DOCUMENT",
+    ),
+)
+```
 
 ## Documentation
 
@@ -56,3 +77,4 @@ INSTALL fts; LOAD fts;
 - [pgvector Python](https://github.com/pgvector/pgvector-python)
 - [DuckDB VSS](https://duckdb.org/docs/stable/core_extensions/vss)
 - [DuckDB FTS](https://duckdb.org/docs/stable/core_extensions/full_text_search)
+- [Gemini embeddings](https://aistudio.google.com/docs/embeddings)

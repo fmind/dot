@@ -101,26 +101,24 @@ func run(args []string) int {
 	ctx, stop := signalContext()
 	defer stop()
 
-	if err := cmd.Run(ctx, args); err != nil {
-		if errors.Is(err, syscall.EPIPE) {
-			return 0
-		}
-		if errors.Is(err, context.Canceled) {
-			cause := context.Cause(ctx)
-			if errors.Is(cause, errSIGTERM) {
-				return 143
-			}
-			if errors.Is(cause, errSIGINT) {
-				return 130
-			}
-		}
-		_, _ = fmt.Fprintf(os.Stderr, "mcp error: %v\n", err)
-		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
-			return exitErr.ExitCode()
-		}
-		return 1
+	err := cmd.Run(ctx, args)
+	if err == nil || errors.Is(err, syscall.EPIPE) {
+		return 0
 	}
-	return 0
+	if errors.Is(err, context.Canceled) {
+		cause := context.Cause(ctx)
+		if errors.Is(cause, errSIGTERM) {
+			return 143
+		}
+		if errors.Is(cause, errSIGINT) {
+			return 130
+		}
+	}
+	_, _ = fmt.Fprintf(os.Stderr, "mcp error: %v\n", err)
+	if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
+		return exitErr.ExitCode()
+	}
+	return 1
 }
 
 func main() {

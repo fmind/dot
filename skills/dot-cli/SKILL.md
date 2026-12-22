@@ -17,7 +17,7 @@ Installed `--help` owns exact flags, and native CLIs own stored credentials.
 
 ### 2. Select the right guide
 
-- Pick the matching guide below for auth, context budgets, daily repo checks, disk headroom, or timers.
+- Pick the matching guide below for auth, isolation, context budgets, daily repo checks, disk headroom, or timers.
 - Treat previews, diagnostics, and `--dry-run` strictly as read-only checks that never authorize login, cleanup, publication, or remote writes.
 
 ### 3. Verify at the requested level
@@ -34,6 +34,7 @@ Installed `--help` owns exact flags, and native CLIs own stored credentials.
 - [contracts](references/contracts.md): Resolve configuration, JSON output, and exit codes.
 - [daily-workflows](references/daily-workflows.md): Run workstation doctor, repo privacy/status/pull, config sync, folder trust, and completions.
 - [disk-space](references/disk-space.md): Audit disk headroom, cache growth, and shared tool versions before large builds or downloads.
+- [isolation](references/isolation.md): Isolate customer accounts, Git identity, local Fish overrides, and agent workspace access.
 - [scheduled-jobs](references/scheduled-jobs/GUIDE.md): Schedule/debug local jobs via systemd timers, launchd.
 
 <!-- guides:end -->
@@ -41,10 +42,13 @@ Installed `--help` owns exact flags, and native CLIs own stored credentials.
 ## Workflow ownership
 
 - Use [git-delivery](../git-delivery/SKILL.md#commit-messages) for commits, [pull-request](../github/references/pull-request.md) for pull requests, and repository mise tasks for releases.
-- Use `dot login` for configured provider policy ([authentication](references/authentication.md)), native `gh auth`, `gcloud auth`, and `gws auth` for provider diagnostics, and [auth-status](references/auth-status/GUIDE.md) for read-only cross-provider login and expiry sweeps.
+- Use `dot login` for configured provider policy per [authentication](references/authentication.md).
+- Use native `gh auth`, `gcloud auth`, and `gws auth` for single-provider diagnostics, and [auth-status](references/auth-status/GUIDE.md) for read-only login and expiry sweeps.
 
 ## Documentation
 
 - [fmind/dot](https://github.com/fmind/dot)
 - [Releases](https://github.com/fmind/dot/releases)
-- Companion skills: [mise](../mise/SKILL.md), [gws](../gws/SKILL.md), [gcloud](../gcloud/SKILL.md).
+- [mise](../mise/SKILL.md)
+- [gws](../gws/SKILL.md)
+- [gcloud](../gcloud/SKILL.md)

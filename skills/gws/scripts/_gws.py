@@ -4,14 +4,25 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+_BEARER_RE = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+")
+_TOKEN_KV_RE = re.compile(
+    r"(?i)\b(access_token|refresh_token|id_token|token|client_secret)(\s*[:=]\s*[\"']?)[^\s\"',;&}]+"
+)
+
+
+def _redact_text(text: str) -> str:
+    masked = _BEARER_RE.sub(r"\1 [REDACTED]", text)
+    return _TOKEN_KV_RE.sub(r"\1\2[REDACTED]", masked)
 
 
 @contextmanager
@@ -32,6 +43,7 @@ def parse_gws_json(raw: str, *, context: str = "gws") -> dict[str, Any]:
             try:
                 parsed, end = decoder.raw_decode(text, pos)
             except json.JSONDecodeError:
+                # Fail closed on the first line-leading `{` so truncated envelopes never parse an inner object.
                 break
             if end == len(text) and isinstance(parsed, dict):
                 if "error" in parsed:
@@ -43,33 +55,59 @@ def parse_gws_json(raw: str, *, context: str = "gws") -> dict[str, Any]:
     raise RuntimeError(f"{context}: expected valid JSON object on stdout, got: {text[:200]}")
 
 
+def _extract_json_error(raw: str) -> str | None:
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    try:
+        parsed = json.loads(stripped)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(parsed, dict) and "error" in parsed:
+        return _redact_text(json.dumps(parsed["error"], ensure_ascii=False))[:300]
+    return None
+
+
 def summarize_gws_error(stderr: str, stdout: str, returncode: int) -> tuple[str, str]:
     """Return raw and redacted single-line summaries for a failed `gws` invocation."""
     raw = stderr.strip() or stdout.strip()
     if not raw:
         return "", f"exit code {returncode}"
+    for candidate in (stdout, stderr):
+        if structured := _extract_json_error(candidate):
+            return raw, structured
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError:
-        return raw, " ".join(line.strip() for line in raw.splitlines() if line.strip())[:300]
+        collapsed = " ".join(line.strip() for line in raw.splitlines() if line.strip())
+        return raw, _redact_text(collapsed)[:300]
     payload = parsed.get("error", parsed) if isinstance(parsed, dict) else parsed
-    return raw, json.dumps(payload, ensure_ascii=False)[:300]
+    return raw, _redact_text(json.dumps(payload, ensure_ascii=False))[:300]
 
 
 def run_gws(
-    args: list[str], *, cwd: Path, context: str | None = None, timeout: int = 120, retry_transient: bool = False
+    args: Sequence[str], *, cwd: Path, context: str | None = None, timeout: int = 120, retry_transient: bool = False
 ) -> dict[str, Any]:
     """Run `gws` with `--format json` in an isolated working directory and parse its JSON response."""
     gws_bin = shutil.which("gws")
     if not gws_bin:
         raise RuntimeError("`gws` not found on PATH; install github:googleworkspace/cli and run `dot login workspace`.")
     label = context or f"gws {' '.join(args[:3])}"
-    cmd = [gws_bin, *args, *([] if "--format" in args else ["--format", "json"])]
+    has_format = any(arg == "--format" or arg.startswith("--format=") for arg in args)
+    cmd = [gws_bin, *args, *([] if has_format else ["--format", "json"])]
     last_msg = ""
     for attempt in range(2 if retry_transient else 1):
         try:
             proc = subprocess.run(
-                cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=timeout
+                cmd,
+                cwd=cwd,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+                timeout=timeout,
             )
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError(f"{label} timed out after {timeout} s; check its state before rerunning.") from exc

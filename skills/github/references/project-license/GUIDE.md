@@ -48,4 +48,5 @@ curl -fsSL --max-time 10 https://creativecommons.org/licenses/by/4.0/legalcode.t
 - [Choose a License](https://choosealicense.com/)
 - [SPDX list](https://spdx.org/licenses/)
 - [PEP 639](https://peps.python.org/pep-0639/)
-- [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ([legalcode.txt](https://creativecommons.org/licenses/by/4.0/legalcode.txt))
+- [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- [CC BY 4.0 legalcode.txt](https://creativecommons.org/licenses/by/4.0/legalcode.txt)

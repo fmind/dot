@@ -1,40 +1,60 @@
 ---
 name: language
-description: "Apply Python 3.15+ idioms, strict ty typing, exception chaining, subprocess bounds, and atomic file I/O."
+description: "Apply modern Python idioms, strict ty typing, exception chaining, subprocess bounds, and atomic file I/O."
 ---
 
 # Python Language, Typing, & Boundaries
 
-High-impact Python `3.15+` idioms and runtime safety boundaries. [craft](craft/GUIDE.md) owns style, privacy, and library floors, [foundation](foundation/GUIDE.md) owns packaging and tooling, and [async](async.md) owns concurrency.
+High-impact modern Python idioms and runtime safety boundaries.
+
+See [craft](craft/GUIDE.md) for style, [foundation](foundation/GUIDE.md) for tooling, and [async](async.md) for concurrency.
 
 ## Strict Typing (`ty`)
 
-- **Narrow parameter contracts**: Accept `Sequence[T]`, `Mapping[K, V]`, `Iterable[T]`, or small consumer-side `Protocol` interfaces instead of mutable `list`/`dict`.
-- **Modern generics & values**: Use PEP 695 (`def first[T](items: Sequence[T]) -> T:`, `type JsonDict = dict[str, object]`), `@dataclass(slots=True, frozen=True)` + `frozendict`, `@override` (PEP 698), discriminated unions with `typing.assert_never(...)`, and `typing.TypeIs[T]` over `TypeGuard`.
-- **Context managers & deprecations**: Annotate `@contextmanager` as `-> Generator[T]` (`ty` warns on `-> Iterator[T]`), and mark retiring APIs with `@warnings.deprecated(...)` (PEP 702).
-- **Zero unexamined escapes**: Avoid `Any`, `cast()`, and blanket ignores; ship `py.typed` and validate untrusted wire data at boundaries ([pydantic](pydantic.md)).
+- **Narrow inputs**: Accept `Sequence[T]`, `Mapping[K, V]`, `Iterable[T]`, or small `Protocol` interfaces over `list` or `dict`.
+- **Modern types**: Use PEP 695 generics and `type` aliases, `@dataclass(slots=True, frozen=True)` with `frozendict`, `@override`, `assert_never(...)`, and `TypeIs[T]` over `TypeGuard`.
+- **Context and deprecations**: Type `@contextmanager` as `-> Generator[T]` for ty and mark retiring APIs with `@warnings.deprecated(...)`.
+- **No escapes**: Avoid `Any`, `cast()`, and blanket ignores, ship `py.typed`, and validate wire data with [pydantic](pydantic.md).
 
-## Python 3.15 Idioms (and `< 3.15` Notes)
+## Modern Python Idioms
 
-Default greenfield apps, CLIs, services, and scripts to `requires-python = ">=3.15"` (`>=3.14` only for public PyPI libraries needing `n - 1` consumers):
+Default `requires-python` to the current Python minor in `mise.toml`, using `n - 1` only for public PyPI libraries needing broader consumers.
 
-- **Immutable dicts & sentinels (`3.15+`)**: Use built-in `frozendict` (PEP 814) over `MappingProxyType`, and `MISSING = sentinel("MISSING")` (PEP 661) typed directly as `int | MISSING` (not `type(MISSING)` or `Literal[MISSING]`).
-- **Comprehension unpacking & typing (`3.15+`)**: Use PEP 798 unpacking (`[*chunk for chunk in chunks]`, `{**d for d in dicts}`), PEP 728 `TypedDict(extra_items=...)`, and PEP 747 `TypeForm` when earned.
-- **UTF-8 default (PEP 686) & lazy imports (PEP 810)**: Python `3.15+` defaults to UTF-8 (`PLW1514` respects `py315`; keep `encoding="utf-8"` on `< 3.15`). Use `lazy import mod` only on heavy deps or cold CLI subcommands (prefer `lazy import mod` over `lazy from mod import fn` when tests monkeypatch `mod.fn`), never ~1 ms stdlib imports or eagerly evaluated `__init__` deps (keep `__lazy_modules__` for `3.14`/`3.15` compatibility, and pass `--target-version py315` when linting PEP 723 scripts).
-- **3.14+ baseline**: Drop `from __future__ import annotations` on `3.14+` repos (PEP 649 fixes closure-scoped FastAPI/Pydantic DI). Use `compression.zstd`, `InterpreterPoolExecutor` for pure-Python CPU isolation, PEP 758 bracketless `except ValueError, KeyError:` (keep parens with `as err`), and PEP 750 `t"..."` templates for safe SQL/HTML/shell formatters.
-- **Free-threading (`3.15t`)**: Keep standard GIL `3.15` default until prod C extensions (`cryptography`, `psycopg-binary`, `grpcio`) ship `cp315t` wheels; inspect `sys._is_gil_enabled()` and avoid shared mutable globals when opting in.
+### Modern stdlib and syntax
+
+- **Immutables and sentinels**: Use `frozendict` (PEP 814) over `MappingProxyType`, and `MISSING = sentinel("MISSING")` (PEP 661) typed as `int | MISSING`.
+- **Unpacking and typing**: Use PEP 798 comprehension unpacking (`[*c for c in cs]`, `{**d for d in ds}`), PEP 728 `TypedDict(extra_items=...)`, and PEP 747 `TypeForm`.
+- **UTF-8 default (PEP 686)**: Current Python defaults to UTF-8, while older repos still need explicit `encoding="utf-8"`.
+- **Lazy imports (PEP 810)**: Use `lazy import mod` only for heavy deps or cold CLI branches, avoiding stdlib or eager `__init__` deps.
+- **Lazy caveats**: Prefer `lazy import mod` over `from` when monkeypatching, keep `__lazy_modules__` for older repos, and see [script](script/GUIDE.md#python-syntax-and-repo-layout) for PEP 723 Ruff flags.
+
+### Compatibility and free-threading
+
+- **Drop future imports**: Omit `from __future__ import annotations` on modern Python since PEP 649 fixes closure-scoped DI.
+- **Stdlib additions**: Use `compression.zstd`, `InterpreterPoolExecutor`, bracketless `except ValueError, KeyError:`, and PEP 750 `t"..."` templates.
+- **Free-threading (`t` builds)**: Keep default GIL builds until native deps (`cryptography`, `psycopg-binary`, `grpcio`) ship free-threaded wheels.
+- **Opting in**: Check `sys._is_gil_enabled()` and remove shared mutable globals before enabling free-threaded builds.
 
 ## Exceptions, Subprocesses, & Filesystem I/O
 
-- **Chain & preserve cancellation**: Catch narrow types, raise `TypeError` on invalid types (`TRY004`), write direct `raise ValueError("...")`, never swallow `asyncio.CancelledError` or `KeyboardInterrupt`, chain `raise DomainError(...) from err` (use `from None` only to hide sensitive internals), and never use `assert` for runtime validation (`python -O` strips it).
-- **Bound subprocesses**: Call `subprocess.run([cmd, ...], check=True, timeout=..., stdin=subprocess.DEVNULL)` with list argv (never `shell=True` on untrusted input). For child-spawning tools, use `Popen(..., start_new_session=True)` with `os.killpg` `SIGTERM -> SIGKILL` cleanup on timeout or `BaseException`; drain `stderr` with a byte cap, close `stdout` on early return, and signal the process group rather than closing reader pipes from a timer thread.
-- **Bounded stdlib HTTP reads**: After checking `len(body) > limit` on `HTTPResponse.read(limit + 1)`, verify `isinstance(rem := getattr(resp, "length", None), int) and rem > 0` so premature TCP EOF fails closed, and bypass raw `HTTPSConnection` pools when `urllib.request.getproxies()` is non-empty.
-- **Resources, paths, & timezones**: Use `pathlib.Path`, `strict=True` on `zip(...)`, `datetime.now(UTC)` (`DTZ`), `contextlib.closing(sqlite3.connect(...))`, and `ExitStack` for dynamic resources.
-- **Atomic writes & path trust**: Refuse symlinks (`path.is_symlink()`), write to a `0600` same-dir `tempfile.mkstemp(dir=target.parent)`, `os.fchmod`, `os.fsync`, `os.replace(...)`, fsync parent, and unlink on `BaseException`. Verify write/delete targets with `resolved.is_relative_to(allowed_root)` and `resolved != allowed_root`, walking symlink hops and re-statting the resolved leaf.
+### Exceptions and resources
+
+- **Chain and cancel**: Raise `TypeError` on invalid types (`TRY004`), chain `from err` (`from None` only to hide internals), and never swallow `CancelledError` or `KeyboardInterrupt`.
+- **No runtime `assert`**: Never use `assert` for validation since `python -O` strips it.
+- **Resources**: Use `pathlib.Path`, `zip(..., strict=True)`, `datetime.now(UTC)` (`DTZ`), `contextlib.closing(sqlite3.connect(...))`, and `ExitStack`.
+
+### Subprocesses and filesystem I/O
+
+- **Simple subprocesses**: Call `subprocess.run([...], check=True, timeout=..., stdin=subprocess.DEVNULL)` with list argv and never `shell=True` on untrusted input.
+- **Process groups**: Use `Popen(..., start_new_session=True)` with `os.killpg` `SIGTERM` then `SIGKILL` on timeout or `BaseException`.
+- **Pipe safety**: Cap `stderr` reads, close `stdout` on early return, and signal the group instead of closing pipes from timers.
+- **Bounded HTTP reads**: After `len(body) > limit` on `HTTPResponse.read(limit + 1)`, check `isinstance(rem := getattr(resp, "length", None), int) and rem > 0`, bypassing raw `HTTPSConnection` when `getproxies()` is non-empty.
+- **Atomic writes**: Refuse `path.is_symlink()`, write via `0600` same-dir `mkstemp`, `fchmod`, `fsync`, `os.replace`, parent fsync, and unlink on `BaseException`.
+- **Path trust**: Verify `resolved.is_relative_to(allowed_root)` and `resolved != allowed_root`, walking symlink hops and re-statting the leaf.
 
 ## Documentation
 
-- [Python 3.15 What's New](https://docs.python.org/3.15/whatsnew/3.15.html)
+- [Python What's New](https://docs.python.org/3/whatsnew/)
 - [PEP 661](https://peps.python.org/pep-0661/)
 - [PEP 686](https://peps.python.org/pep-0686/)
 - [PEP 695](https://peps.python.org/pep-0695/)
@@ -42,4 +62,8 @@ Default greenfield apps, CLIs, services, and scripts to `requires-python = ">=3.
 - [PEP 810](https://peps.python.org/pep-0810/)
 - [PEP 814](https://peps.python.org/pep-0814/)
 - [typing](https://docs.python.org/3/library/typing.html)
-- Companion skills: [craft](craft/GUIDE.md), [foundation](foundation/GUIDE.md), [async](async.md), [pydantic](pydantic.md), [testing](testing/GUIDE.md).
+- [craft](craft/GUIDE.md)
+- [foundation](foundation/GUIDE.md)
+- [async](async.md)
+- [pydantic](pydantic.md)
+- [testing](testing/GUIDE.md)

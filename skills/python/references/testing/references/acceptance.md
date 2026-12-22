@@ -1,28 +1,62 @@
 # Black-Box Acceptance Specs (`pytest-claims`)
 
-Use `tests/claims/` by default as the black-box acceptance layer on Python apps, CLIs, APIs, and agents (keep flat `tests/` on tiny utilities). `pytest-claims` turns `@claim`-decorated pytest tests into deterministic, Git-committed Markdown (`claims/README.md`, `claims/<slug>.md`) and JSON (`claims/json/*.json`) living specifications with zero extra runtime dependencies beyond `pytest>=9.0`.
+Use `tests/claims/` for black-box acceptance specs on apps, CLIs, APIs, and agents, emitting `claims/*.md` and `claims/json/*.json` with zero deps beyond `pytest`.
 
 ## Two-Layer Layout
 
-- **Design docs**: `README.md` owns setup, [spec](../../../../spec/SKILL.md) owns the informal-spec to colleague-draft loop, and [spec-prd](../../../../docs/references/spec-prd.md) and [adr-rfc](../../../../docs/references/adr-rfc.md) own PRDs and decisions (keep global context such as system boundaries, data flow, non-goals, and cross-claim "why" decisions in a hand-written `claims/CONTEXT.md`, untouched by pruning). Never duplicate hand-written Markdown scenario trees or `.feature` files.
-- **Unit & contract tests (`tests/test_<module>.py`)**: keep fast unit, boundary, error-path, and property tests in plain `pytest` (select only non-claim tests via `pytest -m "not claims"`).
-- **Black-box claim specs (`tests/claims/`)**: exercise only public boundaries (CLI subprocess, loopback server, `TestClient`, public API) against temp stores. Avoid duplicating unit option matrices, block internal patches natively via `[tool.pytest] claims_forbid_fixtures = ["monkeypatch"]` (shadowing any root autouse `monkeypatch` fixture in `tests/claims/conftest.py`), and write native `async def` claims with `anyio_mode = "auto"` plus a non-parametrized `anyio_backend` fixture returning `"asyncio"` (avoiding an `anyio_backend` table column).
+### Documentation ownership
+
+- **Design docs**: `README.md` owns setup, [spec](../../../../spec/SKILL.md) owns drafts, and [spec-prd](../../../../docs/references/spec-prd.md) plus [adr-rfc](../../../../docs/references/adr-rfc.md) own PRDs and decisions.
+- **Global context**: Keep boundaries, data flow, non-goals, and cross-claim rationale in a hand-written `claims/CONTEXT.md` untouched by pruning.
+- **No duplicates**: Skip hand-written Markdown scenario trees and `.feature` files.
+
+### Test boundary split
+
+- **Unit selection**: Keep fast unit, boundary, and property tests in `tests/test_<module>.py`, selecting them with `pytest -m "not claims"`.
+- **Public-only claims**: Drive CLI, loopback, `TestClient`, or public APIs against temp stores, setting `claims_forbid_fixtures = ["monkeypatch"]` and shadowing any root autouse `monkeypatch` in `tests/claims/conftest.py`.
+- **Async claims**: Use `anyio_mode = "auto"` with a non-parametrized `anyio_backend` fixture returning `"asyncio"` so tables omit an `anyio_backend` column.
 
 ## Authoring Clear, Deterministic Specs
 
-1. **Structure capabilities via PEP 257 docstrings**: put the module title and description in the module docstring, section headings in `class Test...:` docstrings, and claim titles and summaries in `@claim` test docstrings.
-1. **Use mnemonic stable IDs and tags**: prefer explicit IDs like `@claim(id="CLI-WHOAMI", tags=("cli",))` so PRs and issues cite them reliably across refactors (`tags` accepts `tuple[str, ...]` or `list[str]`).
-1. **Pair happy-path and negative boundary claims**: match every promised behavior with at least one negative, abuse, or fail-closed claim (unauthorized denial, malformed input rejection, invalid transition blocked, redaction). Batch related negative cases via `@pytest.mark.parametrize` or pytest 9 `subtests` on warm in-process boundaries (`TestClient`, public API, temp stores) so suites stay fast, reserving cold subprocesses for CLI contract proofs.
-1. **Drive public features via claim -> red -> code -> green -> refactor -> report**: write real public-boundary assertions under `@claim` (using `status="todo", reason="..."` and `--claims --claims-draft` for planned baselines, or `pytest.param(..., marks=claim(status="todo", reason="..."))`), prove assertion-level red (not an import or syntax error), and freeze `tests/claims/` before editing production code. Implement until green, remove `status="todo"`, refactor while staying green, regenerate `claims/` via `pytest tests/claims --claims`, and audit `git diff -- tests/claims/` before claiming green so frozen assertions stay intact and docstrings match actual assertions.
-1. **Prove stateful invariants cleanly**: combine `@claim` with Hypothesis `@given(...)` (contract-only, zero iteration spam) or wrap `run_state_machine_as_test(MyMachine)` inside a `@claim` function with one deterministic `record(...)` summary outside `@rule` (never inside `@rule`), using tiered [Hypothesis profiles](property-tests.md#fast-hypothesis-profiles) to keep runs fast.
-1. **Record concise steps and facts**: use `with step("..."):` for multi-phase journeys and `record("...", key=value)` for deterministic boundary facts; wrap sensitive inputs with `masked(value)` (workers also auto-redact sensitive keys and scrub local paths and hostile Unicode eagerly).
-1. **Keep diffs stable across OSes and layouts**: source links omit volatile `#L<line>` anchors by default (opt in via `claims_source_lines = true`), `.gitattributes` needs `* text=auto eol=lf` on Windows, and nested `-c subdir/pyproject.toml` runs take `--rootdir=.` for root-level `claims/`.
+### 1. Structure IDs, docstrings, and negative cases
+
+- **PEP 257**: Put module titles in module docstrings, headings in `class Test...:` docstrings, and claim titles in `@claim` docstrings.
+- **IDs and tags**: Use mnemonic IDs like `@claim(id="CLI-WHOAMI", tags=("cli",))` where `tags` accepts `tuple[str, ...]` or `list[str]`.
+- **Negative pairs**: Match every happy path with a fail-closed denial, invalid input, invalid transition, or redaction claim.
+- **Warm batching**: Batch negative cases with `@pytest.mark.parametrize` or pytest `subtests` in-process, reserving cold subprocesses for CLI contracts.
+
+### 2. Draft planned claims with `status="todo"`
+
+- **Planned baselines**: Mark `@claim` or `pytest.param(..., marks=claim(status="todo", reason="..."))` and run `--claims --claims-draft`.
+- **Promote on green**: Remove `status="todo"` after coding per [testing/GUIDE](../GUIDE.md) and [engineering/testing](../../../../engineering/references/testing.md), regenerate `claims/`, and verify docstrings match assertions in `git diff -- tests/claims/`.
+
+### 3. Record facts, mask secrets, and embed properties
+
+- **Steps and facts**: Use `with step("..."):` for journeys and `record("...", key=value)` for deterministic boundary facts.
+- **Redaction**: Wrap sensitive inputs in `masked(value)`, alongside automatic key, local-path, and hostile-Unicode scrubbing.
+- **Properties**: Combine `@claim` with `@given(...)` or `run_state_machine_as_test(MyMachine)` calling `record(...)` once outside `@rule`, using [Hypothesis profiles](property-tests.md#fast-hypothesis-profiles).
+
+### 4. Keep claim diffs stable across OSes and layouts
+
+- **Source links**: Omit `#L<line>` anchors by default unless `claims_source_lines = true` is set.
+- **Cross-OS**: Set `* text=auto eol=lf` in `.gitattributes` on Windows, and pass `--rootdir=.` with `-c subdir/pyproject.toml`.
 
 ## Setup, Preview, & CI Delivery
 
-- **Wired starter defaults**: [pyproject.toml.template](../../foundation/templates/pyproject.toml.template), [mise.toml](../../foundation/templates/mise.toml), [dprint.jsonc](../../../../mise/templates/dprint.jsonc), and [gitattributes](../../foundation/templates/gitattributes) already include `pytest-claims`, `claims_forbid_fixtures = ["monkeypatch"]`, `mise run claims`, `"claims/"` excluded from `dprint`, and LF endings. Once the first `@claim` exists under `tests/claims/`, run `mise run claims` and append `--claims-check` to `mise run test`.
-- **Existing repositories**: install with `UV_MALWARE_CHECK=1 uv add --group dev --preview-features malware-check pytest-claims` (ships `py.typed` and passes `ty`, `mypy --strict`, and `basedpyright` with zero overrides) and fold `--claims-check` into `mise run test`.
-- **Local authoring**: use `pytest tests/claims/<file>.py --claims-preview` to print Markdown to stdout, or `mise run claims` to regenerate `claims/` and prune stale modules.
-- **JSON Schema validation**: validate `claims/json/*.json` offline via `pytest_claims.schema_path()`.
+- **Starters**: [pyproject.toml.template](../../foundation/templates/pyproject.toml.template), [mise.toml](../../foundation/templates/mise.toml), [dprint.jsonc](../../../../mise/templates/dprint.jsonc), and [gitattributes](../../foundation/templates/gitattributes) already wire `pytest-claims`, `claims_forbid_fixtures`, `mise run claims`, dprint ignore, and LF endings.
+- **Enable check**: Once `@claim` specs exist, run `mise run claims` and append `--claims-check` to `mise run test`.
+- **Typing and schema**: `pytest-claims` passes ty, `mypy --strict`, and `basedpyright` with zero overrides, and `pytest_claims.schema_path()` validates `claims/json/*.json` offline.
 
-Sources: [pytest-claims](https://github.com/fmind/pytest-claims) · [pytest parametrization](https://docs.pytest.org/en/stable/how-to/parametrize.html).
+```bash
+# Install in existing repos:
+uv add --group dev pytest-claims
+# Preview one file without writing:
+uv run --locked pytest tests/claims/<file>.py --claims-preview
+# Regenerate claims/ and prune stale modules:
+mise run claims
+```
+
+## Documentation
+
+- [pytest-claims](https://github.com/fmind/pytest-claims)
+- [pytest parametrization](https://docs.pytest.org/en/stable/how-to/parametrize.html)

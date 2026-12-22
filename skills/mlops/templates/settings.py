@@ -8,11 +8,13 @@ from typing import Any, override
 from pydantic import Field
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict, YamlConfigSettingsSource
 
+__all__ = ["JobConfig", "load_config"]
+
 
 class JobConfig(BaseSettings):
     """Validated ML job configuration (ignores ambient OS env vars)."""
 
-    model_config = SettingsConfigDict(extra="forbid")
+    model_config = SettingsConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
     alpha: float = Field(default=1.0, gt=0.0, allow_inf_nan=False)
     seed: int = Field(default=42, ge=0)
@@ -21,7 +23,7 @@ class JobConfig(BaseSettings):
 
     @classmethod
     @override
-    def settings_customise_sources(
+    def settings_customise_sources(  # typos: ignore-line
         cls,
         settings_cls: type[BaseSettings],
         init_settings: PydanticBaseSettingsSource,
@@ -34,10 +36,10 @@ class JobConfig(BaseSettings):
         return (init_settings,)
 
 
-def _apply_override(data: dict[str, Any], override: str) -> None:
-    key_path, separator, value = override.partition("=")
+def _apply_override(data: dict[str, Any], assignment: str) -> None:
+    key_path, separator, value = assignment.partition("=")
     if not separator or not key_path.strip():
-        raise ValueError(f"override must use key=value format: {override!r}")
+        raise ValueError(f"override must use key=value format: {assignment!r}")
     parts = [part.strip() for part in key_path.split(".")]
     if any(not part for part in parts):
         raise ValueError(f"override key path contains an empty segment: {key_path!r}")

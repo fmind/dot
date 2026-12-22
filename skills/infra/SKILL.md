@@ -5,7 +5,7 @@ description: "OpenTofu/Terraform modules, state/KMS/SOPS, Docker/Compose/Colima,
 
 # Infrastructure, Containers & Kubernetes
 
-Provision cloud infrastructure with OpenTofu (`tofu`), encrypt state and YAML secrets with GCP KMS or SOPS, build, scan, and sign non-root Python container images, and operate Docker, Compose, Colima, and Kubernetes clusters.
+Provision cloud infrastructure, encrypt state and secrets, build and sign Python and Go container images, and operate local runtimes and Kubernetes clusters.
 
 ## Routing
 
@@ -16,14 +16,15 @@ Provision cloud infrastructure with OpenTofu (`tofu`), encrypt state and YAML se
 
 ### Containers and clusters
 
-- **Images and runtimes**: Use [containerize](references/containerize/GUIDE.md) to build, scan, and sign Python images, and [docker](references/docker/GUIDE.md) for Docker, Compose, or Colima runtimes.
-- **Clusters**: Use [kubernetes](references/kubernetes/GUIDE.md) for `kubectl`, Helm, kustomize, and cluster diagnostics.
+- **Images and signing**: Use [containerize](references/containerize/GUIDE.md) to build and scan Python and Go images, and [cosign](references/cosign.md) to sign and verify digests.
+- **Runtimes and clusters**: Use [docker](references/docker/GUIDE.md) for Docker, Compose, or Colima runtimes, and [kubernetes](references/kubernetes/GUIDE.md) for `kubectl`, Helm, kustomize, and diagnostics.
 
 ## Task guides
 
 <!-- guides:start -->
 
 - [containerize](references/containerize/GUIDE.md): Build, scan, sign, and verify Python and Go container images with Docker, ko, Trivy, and Cosign.
+- [cosign](references/cosign.md): Sign, attest, and verify OCI @sha256: digests keylessly via Sigstore OIDC.
 - [docker](references/docker/GUIDE.md): Run Docker, Compose, and Colima runtimes, and sign or clean up container artifacts.
 - [kubernetes](references/kubernetes/GUIDE.md): Operate Kubernetes: kubectl, Helm, kustomize, kubeconform, stern.
 - [opentofu](references/opentofu/GUIDE.md): Manage OpenTofu/Terraform modules, providers, plans, cost diffs, and tests (tofu, tflint, terraform-docs, tftest).
@@ -33,4 +34,8 @@ Provision cloud infrastructure with OpenTofu (`tofu`), encrypt state and YAML se
 
 ## Documentation
 
-- Companion skills: [gcloud](../gcloud/SKILL.md), [finops](../finops/SKILL.md), [code-security](../code-security/SKILL.md), [github/ci-cd](../github/references/ci-cd/GUIDE.md), [mise](../mise/SKILL.md).
+- [gcloud](../gcloud/SKILL.md)
+- [finops](../finops/SKILL.md)
+- [code-security](../code-security/SKILL.md)
+- [github/ci-cd](../github/references/ci-cd/GUIDE.md)
+- [mise](../mise/SKILL.md)

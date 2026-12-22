@@ -1,6 +1,5 @@
-# Search and editor ignore rules (ripgrep/fd)
-.git/
-bin/
-coverage.out
-dist/
-tmp/
+# Docs: https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md#automatic-filtering
+
+# Low-value tracked search targets (ripgrep/fd). .gitignore entries are already excluded.
+*.lock
+*.min.*

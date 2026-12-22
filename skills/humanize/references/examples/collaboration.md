@@ -4,7 +4,7 @@ Calibrated targets for everyday peer communication in Chat and GitHub PRs: lead 
 
 ## 1. Team Chat Pushback (plus thread reply)
 
-Keep the main post around `50` words using shared team framing (`Let's not...`, `Does that fit your caller needs?`), 2 tight bold bullets, and **zero low-level implementation details** (`0600`, sockets, flags) in the main post:
+Keep the main post around 50 words using shared team framing (`Let's not...`, `Does that fit your caller needs?`), 2 tight bold bullets, and **zero low-level implementation details** (`0600`, sockets, flags) in the main post:
 
 > Hi Alex, let's not expose the internal agent database over direct HTTP.
 >
@@ -15,11 +15,11 @@ Keep the main post around `50` words using shared team framing (`Let's not...`, 
 
 Thread reply (put permissions, protocols, and links here):
 
-> Direct HTTP requires network isolation, auth tokens, and lifecycle upkeep to stay safe. A read-only host CLI gives callers structured JSON output while keeping SQLite behind 0600 host permissions ([security boundary notes](https://example.test/docs/host-isolation)).
+> Direct HTTP requires network isolation, auth tokens, and lifecycle upkeep to stay safe. A read-only host CLI gives callers structured JSON output while keeping SQLite behind 0600 host permissions per the [security boundary notes](https://example.test/docs/host-isolation).
 
 ## 2. GitHub PR Review Comment
 
-Challenge humbly through concrete questions instead of lecturing ("I know better") or mechanical `"Nit:"` tags. Replace raw `path:line` dumps with clickable human names pointing to the code, helper, tool, or doc, and show a short concrete code snippet when it clarifies the fix:
+Challenge humbly through concrete questions instead of lecturing or mechanical `"Nit:"` tags, linking human names to code or docs with a short snippet when it clarifies the fix:
 
 > Clean scope on the export route. Two quick questions before we ship:
 >
@@ -68,16 +68,14 @@ Peer trade-off ask (concise options, clear lean, genuine question):
 >
 > Does the async path fit your frontend timeline, or am I missing a simpler option?
 
-## 5. Collaboration Anti-Patterns
+## 5. Collaboration anti-patterns
 
-| Reject                                                       | Use instead                                           | Why                                 |
-| :----------------------------------------------------------- | :---------------------------------------------------- | :---------------------------------- |
-| `"I checked X, ran Y, then saw Z..."` trace dump             | Lead with verdict + what changes; put trace in thread | Teammates need insight, not history |
-| Forcing 3 bold bullets onto a 1-point update                 | 1 to 2 short plain paragraphs when clearer            | Sounds like a colleague, not a bot  |
-| `I would hold off on...` (verbose Chat pushback)             | Shared `Let's not...` + caller check (`~50` words)    | Avoids throwing the problem back    |
-| Low-level flags, permissions, or protocols in main Chat post | Move sockets, perms, and flags to thread reply        | Keeps main Chat scannable           |
-| `Great PR! Love how clean...` (AI praise opener)             | Brief factual anchor (`Clean scope on...`)            | Avoids hollow flattery              |
-| File-by-file `git diff` recap or unrun `[x]` box             | Outcome summary + only live-verified checks           | Respects reviewer time and trust    |
-| `routes/export.py:42` as bare text in PR comment             | Human name + clickable link (`[export handler](...)`) | Sends readers straight to code/docs |
-| `Nit:` or prescriptive `Let's drop this` PR lines            | Humble question + `(optional)` / `(non-blocking)`     | Challenges without lecturing        |
-| Mechanical PR bullets with zero fix hint                     | Short 2-line code example when concrete               | Speeds up agreement                 |
+| Reject                                          | Use instead                                       | Why                                 |
+| :---------------------------------------------- | :------------------------------------------------ | :---------------------------------- |
+| `"I checked X, ran Y, then saw Z..."` trace     | Lead with verdict and put raw trace in thread     | Teammates need insight, not history |
+| Forcing 3 bold bullets onto a 1-point update    | 1 to 2 short plain paragraphs when clearer        | Sounds like a colleague, not a bot  |
+| `I would hold off on...` (verbose pushback)     | Shared `Let's not...` + caller check (~50 words)  | Avoids throwing the problem back    |
+| `Great PR! Love how clean...` (flattery opener) | Brief factual anchor (`Clean scope on...`)        | Avoids hollow praise                |
+| File-by-file `git diff` recap or unrun `[x]`    | Outcome summary + only live-verified checks       | Respects reviewer time and trust    |
+| Bare `routes/export.py:42` in PR comment        | Clickable human link (`[export handler](...)`)    | Sends readers straight to code      |
+| `Nit:` or prescriptive `Let's drop this` lines  | Humble question + `(optional)` / `(non-blocking)` | Challenges without lecturing        |

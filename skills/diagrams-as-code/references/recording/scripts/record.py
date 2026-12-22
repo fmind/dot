@@ -10,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -29,13 +30,15 @@ def build_clean_env(home: Path, path_env: str) -> dict[str, str]:
     }
 
 
-def run_supervised(arguments: list[str], environment: dict[str, str], timeout: int) -> None:
+def run_supervised(arguments: Sequence[str], environment: dict[str, str], timeout: int) -> None:
     """Execute one command in its own process group and kill the group on exit or timeout."""
-    with subprocess.Popen(arguments, env=environment, start_new_session=True) as process:
+    if timeout <= 0:
+        raise ValueError(f"timeout must be > 0, got {timeout}")
+    with subprocess.Popen(arguments, env=environment, stdin=subprocess.DEVNULL, start_new_session=True) as process:
         try:
             result = process.wait(timeout=timeout)
         finally:
-            with contextlib.suppress(ProcessLookupError):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(process.pid, signal.SIGKILL)
         if result:
             raise subprocess.CalledProcessError(result, arguments)
@@ -43,6 +46,8 @@ def run_supervised(arguments: list[str], environment: dict[str, str], timeout: i
 
 def record_tape(font_file: Path, tape: Path, *, validate_timeout: int = 15, record_timeout: int = 120) -> None:
     """Validate and record a VHS tape with only the specified font inside a disposable HOME."""
+    if validate_timeout <= 0 or record_timeout <= 0:
+        raise ValueError("validate_timeout and record_timeout must be > 0")
     if not font_file.is_file():
         raise FileNotFoundError(f"Font file not found: {font_file}")
     if not tape.is_file():
@@ -52,10 +57,9 @@ def record_tape(font_file: Path, tape: Path, *, validate_timeout: int = 15, reco
     if vhs_bin is None or ffmpeg_bin is None:
         missing = ", ".join(name for name, found in (("vhs", vhs_bin), ("ffmpeg", ffmpeg_bin)) if found is None)
         raise RuntimeError(f"Missing required tool(s) on PATH: {missing}")
-    path_dirs = list(
-        dict.fromkeys([str(Path(vhs_bin).parent), str(Path(ffmpeg_bin).parent), os.environ.get("PATH", "")])
-    )
-    clean_path = os.pathsep.join(entry for entry in path_dirs if entry)
+    existing_path = [entry for entry in os.environ.get("PATH", "").split(os.pathsep) if entry]
+    path_dirs = list(dict.fromkeys([str(Path(vhs_bin).parent), str(Path(ffmpeg_bin).parent), *existing_path]))
+    clean_path = os.pathsep.join(path_dirs)
     with TemporaryDirectory(prefix="vhs-home-") as tmp_home:
         home = Path(tmp_home)
         fonts = home / ("Library/Fonts" if sys.platform == "darwin" else ".local/share/fonts")
@@ -66,7 +70,8 @@ def record_tape(font_file: Path, tape: Path, *, validate_timeout: int = 15, reco
         run_supervised([vhs_bin, str(tape)], environment, record_timeout)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments and record a VHS tape in a clean temporary HOME."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
@@ -77,9 +82,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--validate-timeout", type=int, default=15, help="Validation timeout in seconds")
     parser.add_argument("--timeout", type=int, default=120, help="Recording timeout in seconds")
     args = parser.parse_args(argv)
+    if args.validate_timeout <= 0 or args.timeout <= 0:
+        parser.error("--validate-timeout and --timeout must be > 0")
     try:
         record_tape(args.font, args.tape, validate_timeout=args.validate_timeout, record_timeout=args.timeout)
-    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         sys.stderr.write(f"record: {exc}\n")
         return 1
     return 0

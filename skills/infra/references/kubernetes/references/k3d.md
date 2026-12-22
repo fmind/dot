@@ -1,23 +1,32 @@
 # Local k3d Clusters
 
-Requires a running Docker engine ([docker](../../docker/GUIDE.md)) and `mise use --pin k3d`. Check `dot doctor --headroom` first and prefer offline manifest checks whenever possible.
+Local `k3d` clusters require a running Docker engine per [docker](../../docker/GUIDE.md) and project-pinned `k3d` via `mise use --pin k3d`.
 
-1. **Create with a unique name and pinned k3s tag** (`--kubeconfig-switch-context=false` preserves default kubeconfig, and `--timeout` bounds startup and rolls back failures):
+Check `dot doctor --headroom` first and prefer offline manifest checks whenever possible.
 
-   ```bash
-   k3d cluster list
-   k3d cluster create <task-cluster> --agents 1 --kubeconfig-switch-context=false --image rancher/k3s:<k3s-tag> --timeout 5m
-   ```
+## Workflow
 
-   Pass `--context k3d-<task-cluster>` on subsequent commands.
+### 1. Create a disposable cluster
 
-1. **Tear down only task-created clusters** (a failed create never authorizes deleting a pre-existing cluster sharing that name):
+- Use a unique cluster name and pinned k3s tag.
+- Pass `--kubeconfig-switch-context=false` to preserve the default kubeconfig and `--timeout` to roll back failed starts.
+- Pass `--context k3d-<task-cluster>` on all subsequent commands.
 
-   ```bash
-   k3d cluster stop <task-cluster>
-   k3d cluster delete <task-cluster>
-   ```
+```bash
+k3d cluster list
+k3d cluster create <task-cluster> --agents 1 --kubeconfig-switch-context=false --image rancher/k3s:<k3s-tag> --timeout 5m
+```
+
+### 2. Tear down only task-created clusters
+
+- Never delete a pre-existing cluster sharing the same name after a failed create.
+
+```bash
+k3d cluster stop <task-cluster>
+k3d cluster delete <task-cluster>
+```
 
 ## Documentation
 
-- [k3d](https://k3d.io/) · [releases](https://github.com/k3d-io/k3d/releases)
+- [k3d](https://k3d.io/)
+- [k3d releases](https://github.com/k3d-io/k3d/releases)

@@ -5,7 +5,9 @@ description: "Probe HTTP with xh, run hurl smoke checks, query DNS with doggo."
 
 # HTTP & DNS Probing
 
-Run bounded read-only HTTP probes with `xh` and repeatable smoke checks with `hurl`. POST, PUT, PATCH, DELETE, uploads, and state-changing calls require explicit target and effect approval.
+Run bounded read-only HTTP probes with `xh` and repeatable smoke checks with `hurl`.
+
+POST, PUT, PATCH, DELETE, uploads, and state-changing calls require explicit target and effect approval.
 
 ## Workflow
 
@@ -41,18 +43,34 @@ printf 'GET https://example.com/health\nHTTP 200\n[Asserts]\njsonpath "$.status"
 
 ## When the request fails before HTTP
 
-- **Check DNS via `doggo`**: Query `doggo example.com. A --timeout=3s --json` and `AAAA` separately (`--ipv4` sets resolver transport, `A` sets record type), recording NXDOMAIN, SERVFAIL, timeout, and TTL without sending private hostnames to public resolvers.
-- **Inspect TLS chains and JWTs via `step`**: Pin `smallstep/cli` per project (`mise use --pin step`) for certificate chains, mTLS, JWTs, or JWKS debugging without `openssl` pipelines (`step certificate inspect https://example.com` or `step crypto jwt inspect --insecure`), never sending private tokens to external hosts.
+- **DNS lookup via `doggo`**: Query `A` and `AAAA` separately (`--ipv4` sets resolver transport while `A` sets record type), recording NXDOMAIN, SERVFAIL, timeout, and TTL without sending private hostnames to public resolvers.
+- **Domain auth checks**: Check `TXT` (SPF), `_dmarc.<domain>`, `<selector>._domainkey.<domain>` (DKIM), `CAA`, and `--do` (DNSSEC OK) plus `--ad` (Authenticated Data) during domain security audits.
+- **TLS chains, mTLS, and JWT/JWKS via `step`**: Pin `smallstep/cli` per project (`mise use --pin step`) for certificate chains, mTLS, JWTs, or JWKS debugging without `openssl` pipelines, and never send private tokens to external hosts.
 - **Never disable TLS (`--verify=no` or `--insecure`)**: Keep original SNI hostnames and leave trust stores and system resolvers unchanged during diagnosis.
+
+```bash
+# Query DNS records and DNSSEC flags:
+doggo example.com. A --timeout=3s --json
+doggo example.com. AAAA --timeout=3s --do --ad --json
+# Inspect full TLS chain:
+step certificate inspect --bundle https://example.com
+# Probe mTLS endpoint with client cert and key:
+xh --ignore-stdin --ignore-netrc --timeout 10 --cert client.pem --cert-key client.key --print=h HEAD https://example.com/health
+# Inspect JWT offline via stdin (no argv secret) and verify against JWKS:
+printf '%s' "$JWT" | step crypto jwt inspect --insecure
+printf '%s' "$JWT" | step crypto jwt verify --jwks https://issuer.example.com/.well-known/jwks.json --iss https://issuer.example.com --aud api
+```
 
 ## Gotchas
 
-- **Wrap multi-hop deadlines externally**: `xh` `0.26.3`'s `--timeout` bounds one request including body reads, not full redirect or retry chains. Pass `--max-time` (and never `--location-trusted`) on `hurl`.
+- **Multi-hop deadlines (`xh`)**: `xh`'s `--timeout` bounds one request including body reads, not full redirect or retry chains.
+- **Multi-hop deadlines (`hurl`)**: Pass `--max-time` (and never `--location-trusted`) on `hurl`.
 - **Skip `--session`**: It persists cookies and auth headers (`--session-read-only` only on approved synthetic fixtures).
 
 ## Documentation
 
-- [xh](https://github.com/ducaale/xh) ([command reference](https://github.com/ducaale/xh#usage), [releases](https://github.com/ducaale/xh/releases), [changelog](https://github.com/ducaale/xh/blob/master/CHANGELOG.md), [timeout code](https://github.com/ducaale/xh/blob/v0.26.3/src/main.rs))
-- [Hurl manual](https://hurl.dev/docs/manual.html) ([releases](https://github.com/Orange-OpenSource/hurl/releases))
-- [Doggo options](https://doggo.mrkaran.dev/docs/guide/reference/) ([releases](https://github.com/mr-karan/doggo/releases))
-- Companion skills: [gws](../../gws/SKILL.md) (authenticated Google Workspace operations).
+- [xh](https://github.com/ducaale/xh)
+- [Hurl manual](https://hurl.dev/docs/manual.html)
+- [Doggo options](https://doggo.mrkaran.dev/docs/guide/reference/)
+- [Smallstep CLI](https://smallstep.com/docs/step-cli/)
+- [gws](../../gws/SKILL.md)

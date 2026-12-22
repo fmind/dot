@@ -1,6 +1,5 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
-# Shared repo-core baseline: skills/mise/templates/repo-core.toml.
 
 # Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
 min_version = "2026.12.12"
@@ -17,6 +16,9 @@ task.run_auto_install = false
 # Uncomment after running `mise lock` to enforce locked installs locally and in CI.
 # [tool_config]
 # locked = true
+
+[task_config]
+dir = "{{config_root}}"
 
 [vars]
 govulncheck_version = "v1.11.0"
@@ -37,24 +39,22 @@ lefthook = "latest"
 shellcheck = "latest"
 
 [tasks.all]
-alias = "a"
 description = "Run check, test, and build"
 run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
 [tasks.build]
-alias = "b"
 description = "Compile all Go packages"
 env = { CGO_ENABLED = "0" }
 run = "go build -trimpath ./..."
 
 [tasks.check]
-alias = "c"
 description = "Run all offline static checks"
 output = "summary"
 run = [
   "golangci-lint config verify",
   "golangci-lint fmt --diff",
   "golangci-lint run ./...",
+  "go fix -diff ./...",
   "go mod tidy -diff",
   "go mod verify",
   "mise lock --check",
@@ -66,13 +66,16 @@ run = [
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
+[tasks."check:mermaid"]
+description = "Validate Mermaid diagrams in README.md, docs/, and .mmd files (strict v13)"
+# Uses workstation-installed check_mermaid.py and global npm:mermaid; pin node + npm:mermaid and vendor the script to gate CI.
+run = "python3 -I ~/.agents/skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --strict-warnings ."
+
 [tasks.clean]
-alias = "n"
 description = "Remove build artifacts and temporary coverage files"
 run = "rm -rf bin dist tmp coverage.out"
 
 [tasks.format]
-alias = "f"
 description = "Format Go sources, docs, and config files"
 run = [
   "golangci-lint fmt",
@@ -80,18 +83,15 @@ run = [
 ]
 
 [tasks.install]
-alias = "i"
 description = "Download Go modules and install Git hooks"
 run = ["go mod download", "lefthook install"]
 
 [tasks.test]
-alias = "t"
 description = "Run the offline test suite with the race detector"
 env.TZ = "UTC"
 run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on ./..."
 
 [tasks.upgrade]
-alias = "u"
 description = "Upgrade Go dependencies within compatible majors and tidy go.mod"
 run = ["go get -u ./...", "go mod tidy"]
 
@@ -100,7 +100,6 @@ description = "Scan Go dependencies and stdlib for known vulnerabilities (requir
 run = "go run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./..."
 
 [tasks.watch]
-alias = "w"
 description = "Re-run the test suite on file changes"
 env.TZ = "UTC"
 run = "gotestsum --watch --format pkgname --format-hide-empty-pkg -- -race ./..."

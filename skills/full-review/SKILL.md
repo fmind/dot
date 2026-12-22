@@ -13,7 +13,7 @@ Defer to repository-specific qualification skills (such as `dot-release`), cover
 
 - **Scope**: Route diffs and PRs to [diff-review](references/diff-review.md), smoke checks to [smoke](references/smoke.md), ignore audits to [update-ignores](references/update-ignores/GUIDE.md), and whole-repo sweeps to [repo-audit](references/repo-audit.md) (`deep` checks all tracked files while `upkeep` skips inventory).
 - **Mode**: Default whole-repo runs to `fix` and diff, PR, and smoke runs to `report`.
-- **Isolation and authority**: Isolate formatters in a [worktree](../git-delivery/references/git-worktree/GUIDE.md), and never approve PRs, comment, or deploy.
+- **Isolation and authority**: Isolate formatters in a [worktree](../git-delivery/references/git-worktree.md), and never approve PRs, comment, or deploy.
 
 ## Workflow
 
@@ -74,4 +74,7 @@ mise run check
 - [Google Code Review](https://google.github.io/eng-practices/review/)
 - [Vulture](https://github.com/jendrikseipp/vulture)
 - [ast-grep](https://ast-grep.github.io/)
-- Companion skills: [pull-request](../github/references/pull-request.md), [issues](../github/references/issues/GUIDE.md), [cloud-run](../gcloud/references/cloud-run/GUIDE.md), [continuation](../agent-harnesses/references/task-prompts/references/continuation.md).
+- [pull-request](../github/references/pull-request.md)
+- [issues](../github/references/issues/GUIDE.md)
+- [cloud-run](../gcloud/references/cloud-run/GUIDE.md)
+- [continuation](../agent-harnesses/references/task-prompts/references/continuation.md)

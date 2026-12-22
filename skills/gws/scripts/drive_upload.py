@@ -11,15 +11,19 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _gws  # noqa: E402, F401
-from _gws import gws_session, parse_gws_json, run_gws  # noqa: E402, F401
+import _gws as _gws  # noqa: E402, PLC0414 - re-exported for test callers
+from _gws import gws_session, run_gws  # noqa: E402
+from _gws import parse_gws_json as parse_gws_json  # noqa: E402, PLC0414 - re-exported for test callers
 
 GOOGLE_DOC_MIME = "application/vnd.google-apps.document"
+MAX_LIST_PAGES = 100
 _DRIVE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 _MIME_TYPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$")
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -34,7 +38,30 @@ _MIME_OVERRIDES = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class UploadTarget:
+    """Target identity and MIME constraints for Drive resolution."""
+
+    existing_id: str | None
+    folder_id: str | None
+    derived_name: str
+    final_mime: str
+    target_mime: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReadbackSpec:
+    """Expected attributes verified after uploading a file to Drive."""
+
+    expected_mime: str | None
+    protect_copy: bool
+    is_native: bool
+    local_md5: str
+    local_size: int
+
+
 def validate_drive_id(value: str, label: str = "Drive ID") -> str:
+    """Validate and trim a Google Drive file or folder ID."""
     cleaned = value.strip()
     if not _DRIVE_ID_RE.fullmatch(cleaned):
         raise ValueError(f"Invalid {label}: expected 8-128 characters from [A-Za-z0-9_-].")
@@ -42,6 +69,7 @@ def validate_drive_id(value: str, label: str = "Drive ID") -> str:
 
 
 def validate_mime_type(value: str, label: str = "MIME type") -> str:
+    """Validate and trim an RFC 6838 MIME type string."""
     cleaned = value.strip()
     if not _MIME_TYPE_RE.fullmatch(cleaned):
         raise ValueError(f"Invalid {label}: expected a valid RFC 6838 type/subtype.")
@@ -49,19 +77,27 @@ def validate_mime_type(value: str, label: str = "MIME type") -> str:
 
 
 def validate_name(value: str, label: str = "name") -> str:
+    """Validate a single Drive filename without path separators or control characters."""
     cleaned = value.strip()
     if not cleaned or cleaned in {".", ".."} or "/" in cleaned or "\\" in cleaned or _CONTROL_CHAR_RE.search(cleaned):
         raise ValueError(f"Invalid {label}: must be a single filename without slashes or control characters.")
     return cleaned
 
 
+def _escape_drive_query(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("'", "\\'")
+
+
 def find_existing(folder_id: str, name: str, *, target_mime: str | None, cwd: Path) -> dict[str, Any] | None:
-    esc = lambda s: s.replace("\\", "\\\\").replace("'", "\\'")  # noqa: E731
-    clauses = [f"'{folder_id}' in parents", f"name = '{esc(name)}'", "trashed = false"]
+    """Find a unique non-trashed Drive file by folder, name, and optional MIME type."""
+    clauses = [f"'{folder_id}' in parents", f"name = '{_escape_drive_query(name)}'", "trashed = false"]
     if target_mime:
-        clauses.append(f"mimeType = '{esc(target_mime)}'")
-    query, matches, page_token = " and ".join(clauses), [], None
-    while True:
+        clauses.append(f"mimeType = '{_escape_drive_query(target_mime)}'")
+    query = " and ".join(clauses)
+    matches: list[dict[str, Any]] = []
+    seen_tokens: set[str] = set()
+    page_token: str | None = None
+    for _ in range(MAX_LIST_PAGES):
         params: dict[str, Any] = {
             "q": query,
             "fields": "nextPageToken,incompleteSearch,files(id,name,mimeType,webViewLink)",
@@ -78,8 +114,16 @@ def find_existing(folder_id: str, name: str, *, target_mime: str | None, cwd: Pa
             raise RuntimeError(
                 f"Multiple Drive files ({len(matches)}+) match {name!r} in folder {folder_id}; specify --file-id."
             )
-        if not (page_token := data.get("nextPageToken")):
+        raw_next = data.get("nextPageToken")
+        if not raw_next:
             return matches[0] if matches else None
+        if not isinstance(raw_next, str) or raw_next in seen_tokens:
+            raise RuntimeError(f"Drive pagination failed for {name!r} in folder {folder_id}; specify --file-id.")
+        seen_tokens.add(raw_next)
+        page_token = raw_next
+    raise RuntimeError(
+        f"Drive pagination exceeded {MAX_LIST_PAGES} pages for {name!r} in folder {folder_id}; specify --file-id."
+    )
 
 
 def _file_md5_and_size(path: Path) -> tuple[str, int]:
@@ -91,70 +135,54 @@ def _file_md5_and_size(path: Path) -> tuple[str, int]:
     return digest.hexdigest(), total
 
 
-def _resolve_target(
-    existing_id: str | None,
-    folder_id: str | None,
-    *,
-    derived_name: str,
-    final_mime: str,
-    target_mime: str | None,
-    cwd: Path,
-) -> str | None:
-    if existing_id is not None:
+def _resolve_upload_target(target: UploadTarget, *, cwd: Path) -> str | None:
+    if target.existing_id is not None:
         cur = run_gws(
             [
                 "drive",
                 "files",
                 "get",
                 "--params",
-                json.dumps({"fileId": existing_id, "supportsAllDrives": True, "fields": "id,mimeType,trashed"}),
+                json.dumps({"fileId": target.existing_id, "supportsAllDrives": True, "fields": "id,mimeType,trashed"}),
             ],
             cwd=cwd,
             retry_transient=True,
         )
         if cur.get("trashed") is True:
-            raise ValueError(f"Refusing drive.files.update on trashed file {existing_id}.")
+            raise ValueError(f"Refusing drive.files.update on trashed file {target.existing_id}.")
         cur_mime = cur.get("mimeType")
         if not isinstance(cur_mime, str) or not cur_mime:
-            raise RuntimeError(f"Existing file {existing_id} metadata missing mimeType.")
+            raise RuntimeError(f"Existing file {target.existing_id} metadata missing mimeType.")
         if cur_mime == GOOGLE_DOC_MIME:
             raise ValueError(
-                f"Refusing drive.files.update on existing Google Doc {existing_id} (drops comments/suggestions); "
+                f"Refusing drive.files.update on existing Google Doc {target.existing_id} (drops comments/suggestions); "
                 "patch via documents.batchUpdate or create a new sibling file."
             )
-        if not target_mime and cur_mime.startswith("application/vnd.google-apps."):
+        if not target.target_mime and cur_mime.startswith("application/vnd.google-apps."):
             raise ValueError(
-                f"Existing file {existing_id} is Google-native ({cur_mime!r}); pass matching --target-mime."
+                f"Existing file {target.existing_id} is Google-native ({cur_mime!r}); pass matching --target-mime."
             )
-        if cur_mime != final_mime:
-            raise ValueError(f"Existing file {existing_id} has mimeType {cur_mime!r}, expected {final_mime!r}.")
-        return existing_id
-    if (
-        folder_id
-        and (found := find_existing(folder_id, derived_name, target_mime=final_mime, cwd=cwd))
-        and isinstance(found.get("id"), str)
-    ):
-        if final_mime == GOOGLE_DOC_MIME:
+        if cur_mime != target.final_mime:
             raise ValueError(
-                f"Google Doc {derived_name!r} already exists (id={found['id']}); refusing drive.files.update "
+                f"Existing file {target.existing_id} has mimeType {cur_mime!r}, expected {target.final_mime!r}."
+            )
+        return target.existing_id
+    if target.folder_id and (
+        found := find_existing(target.folder_id, target.derived_name, target_mime=target.final_mime, cwd=cwd)
+    ):
+        found_id = found.get("id")
+        if not isinstance(found_id, str) or not found_id:
+            raise RuntimeError(f"Existing Drive match for {target.derived_name!r} is missing a valid file id.")
+        if target.final_mime == GOOGLE_DOC_MIME:
+            raise ValueError(
+                f"Google Doc {target.derived_name!r} already exists (id={found_id}); refusing drive.files.update "
                 "(drops comments/suggestions). Patch via documents.batchUpdate or choose a distinct --name."
             )
-        return found["id"]
+        return found_id
     return None
 
 
-def verify_readback(
-    uploaded_id: str,
-    fields: str,
-    *,
-    expected_mime: str | None,
-    protect_copy: bool,
-    is_native: bool,
-    local_md5: str,
-    local_size: int,
-    cwd: Path,
-) -> dict[str, Any]:
-    """Read back an uploaded Drive file and verify non-trashed state, MIME, copy lock, MD5, and size."""
+def _verify_readback_spec(uploaded_id: str, fields: str, spec: ReadbackSpec, *, cwd: Path) -> dict[str, Any]:
     verified = run_gws(
         [
             "drive",
@@ -168,24 +196,81 @@ def verify_readback(
     )
     if verified.get("trashed") is True:
         raise RuntimeError(f"Read-back failed: file {uploaded_id} is trashed.")
-    if expected_mime and verified.get("mimeType") != expected_mime:
-        raise RuntimeError(f"Read-back mimeType mismatch: expected {expected_mime}, got {verified.get('mimeType')}.")
-    if protect_copy and verified.get("copyRequiresWriterPermission") is not True:
+    if spec.expected_mime and verified.get("mimeType") != spec.expected_mime:
+        raise RuntimeError(
+            f"Read-back mimeType mismatch: expected {spec.expected_mime}, got {verified.get('mimeType')}."
+        )
+    if spec.protect_copy and verified.get("copyRequiresWriterPermission") is not True:
         raise RuntimeError(f"Read-back failed: copyRequiresWriterPermission not enabled for {uploaded_id}.")
-    if not is_native:
-        if verified.get("md5Checksum") != local_md5:
+    if not spec.is_native:
+        if verified.get("md5Checksum") != spec.local_md5:
             raise RuntimeError(f"Read-back MD5 missing or mismatch for {uploaded_id}.")
         raw_size = verified.get("size")
         try:
             parsed_size = -1 if isinstance(raw_size, bool) or not isinstance(raw_size, (int, str)) else int(raw_size)
         except ValueError:
             parsed_size = -1
-        if parsed_size != local_size:
+        if parsed_size != spec.local_size:
             raise RuntimeError(f"Read-back size missing or mismatch for {uploaded_id}.")
     return verified
 
 
-def upload_file(
+def _build_upload_command(  # noqa: PLR0913 - internal command assembly mirroring Drive API fields
+    *,
+    target_id: str | None,
+    folder_id: str | None,
+    derived_name: str,
+    explicit_name: str | None,
+    val_tm: str | None,
+    upload_mime: str,
+    staged_name: str,
+    fields: str,
+    protect_copy: bool,
+) -> list[str]:
+    metadata: dict[str, Any] = (
+        {"name": derived_name, "parents": [folder_id], **({"mimeType": val_tm} if val_tm else {})}
+        if target_id is None
+        else ({"name": explicit_name} if explicit_name is not None else {})
+    )
+    if protect_copy:
+        metadata["copyRequiresWriterPermission"] = True
+    params: dict[str, Any] = {
+        "supportsAllDrives": True,
+        "fields": fields,
+        **({"fileId": target_id} if target_id else {}),
+    }
+    return [
+        "drive",
+        "files",
+        "update" if target_id else "create",
+        "--params",
+        json.dumps(params),
+        *(["--json", json.dumps(metadata)] if metadata else []),
+        "--upload",
+        staged_name,
+        "--upload-content-type",
+        upload_mime,
+    ]
+
+
+def _is_macos_system_symlink(parent: Path) -> bool:
+    return sys.platform == "darwin" and parent.is_symlink() and parent.resolve() == Path(f"/private{parent}")
+
+
+def _validate_source_file(source: Path) -> Path:
+    candidate = source if source.is_absolute() else (Path.cwd() / source)
+    if candidate.is_symlink():
+        raise ValueError(f"Refusing symlinked source file: {source}")
+    for ancestor in candidate.parents:
+        if ancestor.is_symlink() and not _is_macos_system_symlink(ancestor):
+            raise ValueError(f"Refusing source file under symlinked directory: {source}")
+    src = candidate.resolve()
+    if not src.is_file() or src.stat().st_size == 0:
+        raise ValueError(f"Source file must exist and be non-empty: {source}")
+    return src
+
+
+def upload_file(  # noqa: PLR0913 - public keyword-only CLI entry helper preserved for existing callers
     source: Path,
     *,
     drive_folder: str | None = None,
@@ -196,15 +281,14 @@ def upload_file(
     protect_copy: bool = False,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    src = source.resolve()
-    if not src.is_file() or src.stat().st_size == 0:
-        raise ValueError(f"Source file must exist and be non-empty: {source}")
-    if bool(drive_folder) == bool(file_id):
+    """Validate inputs, stage the file privately, upload or update on Drive, and verify read-back."""
+    src = _validate_source_file(source)
+    if (drive_folder is not None) == (file_id is not None):
         raise ValueError("Provide exactly one of --drive-folder or --file-id.")
-    folder_id = validate_drive_id(drive_folder, "--drive-folder") if drive_folder else None
-    existing_id = validate_drive_id(file_id, "--file-id") if file_id else None
-    val_ct = validate_mime_type(content_type, "--content-type") if content_type else None
-    val_tm = validate_mime_type(target_mime, "--target-mime") if target_mime else None
+    folder_id = validate_drive_id(drive_folder, "--drive-folder") if drive_folder is not None else None
+    existing_id = validate_drive_id(file_id, "--file-id") if file_id is not None else None
+    val_ct = validate_mime_type(content_type, "--content-type") if content_type is not None else None
+    val_tm = validate_mime_type(target_mime, "--target-mime") if target_mime is not None else None
     upload_mime = (
         val_ct
         or _MIME_OVERRIDES.get(src.suffix.lower())
@@ -236,56 +320,41 @@ def upload_file(
     with gws_session("gws-upload-") as tmp_dir:
         safe_suffix = src.suffix if re.fullmatch(r"\.[A-Za-z0-9]{1,10}", src.suffix) else ""
         staged = tmp_dir / f"upload{safe_suffix}"
-        shutil.copy2(src, staged)
+        shutil.copyfile(src, staged)
         local_md5, local_size = _file_md5_and_size(staged)
-        target_id = _resolve_target(
-            existing_id,
-            folder_id,
+        target = UploadTarget(
+            existing_id=existing_id,
+            folder_id=folder_id,
             derived_name=derived_name,
             final_mime=final_mime,
             target_mime=val_tm,
-            cwd=tmp_dir,
         )
+        target_id = _resolve_upload_target(target, cwd=tmp_dir)
         fields = "id,name,mimeType,webViewLink,trashed,md5Checksum,size" + (
             ",copyRequiresWriterPermission" if protect_copy else ""
         )
-        metadata: dict[str, Any] = (
-            {"name": derived_name, "parents": [folder_id], **({"mimeType": val_tm} if val_tm else {})}
-            if target_id is None
-            else ({"name": explicit_name} if explicit_name is not None else {})
+        cmd = _build_upload_command(
+            target_id=target_id,
+            folder_id=folder_id,
+            derived_name=derived_name,
+            explicit_name=explicit_name,
+            val_tm=val_tm,
+            upload_mime=upload_mime,
+            staged_name=staged.name,
+            fields=fields,
+            protect_copy=protect_copy,
         )
-        if protect_copy:
-            metadata["copyRequiresWriterPermission"] = True
-        params: dict[str, Any] = {
-            "supportsAllDrives": True,
-            "fields": fields,
-            **({"fileId": target_id} if target_id else {}),
-        }
-        cmd = [
-            "drive",
-            "files",
-            "update" if target_id else "create",
-            "--params",
-            json.dumps(params),
-            *(["--json", json.dumps(metadata)] if metadata else []),
-            "--upload",
-            staged.name,
-            "--upload-content-type",
-            upload_mime,
-        ]
         uploaded_id = run_gws(cmd, cwd=tmp_dir).get("id")
         if not isinstance(uploaded_id, str) or not uploaded_id:
             raise RuntimeError("Drive upload response missing file id.")
-        verified = verify_readback(
-            uploaded_id,
-            fields,
+        spec = ReadbackSpec(
             expected_mime=final_mime,
             protect_copy=protect_copy,
             is_native=is_native,
             local_md5=local_md5,
             local_size=local_size,
-            cwd=tmp_dir,
         )
+        verified = _verify_readback_spec(uploaded_id, fields, spec, cwd=tmp_dir)
         return {
             "ok": True,
             "action": "updated" if target_id else "created",
@@ -296,7 +365,8 @@ def upload_file(
         }
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse CLI arguments, upload or plan a Drive file transfer, and print results."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
@@ -322,7 +392,8 @@ def main(argv: list[str] | None = None) -> int:
             dry_run=args.dry_run,
         )
     except (OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
-        sys.stderr.write((json.dumps({"error": str(exc)}) if args.json_output else f"Error: {exc}") + "\n")
+        err_out = json.dumps({"ok": False, "error": str(exc)}) if args.json_output else f"Error: {exc}"
+        sys.stderr.write(err_out + "\n")
         return 1
     if args.json_output:
         sys.stdout.write(json.dumps(payload, indent=2) + "\n")

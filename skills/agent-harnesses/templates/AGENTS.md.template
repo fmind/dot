@@ -19,6 +19,6 @@
 
 ## Layout
 
-- **`<src>/` & `<tests>/`**: <Core code, unit tests, and black-box acceptance specs such as `tests/claims/` in Python using synthetic fixtures only.>
+- **`<src>/` & `<tests>/`**: <Core code, unit tests, and black-box acceptance specs such as `tests/claims/` or `claim_*_test.go` using synthetic fixtures only.>
 - **`<docs>/`**: <User guides, ADRs (`docs/decisions/`), and repo skills (`.agents/skills/`).>
-- **Ownership and defaults**: [README.md](README.md) owns user setup, `mise.toml` owns tasks and pins, and community/security defaults inherit from `<owner>/.github`.
+- **Ownership and defaults**: [README.md](README.md) owns user setup and `mise.toml` owns tasks and pins (public repos inherit community/security defaults from `<owner>/.github`).

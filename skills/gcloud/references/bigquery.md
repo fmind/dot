@@ -5,13 +5,15 @@ description: "Run FinOps-bounded BigQuery dry runs, parameterized SQL, partition
 
 # BigQuery (`bq` & Python Storage Read)
 
-Query and inspect BigQuery datasets safely with hard byte caps, partition pruning, and parameterized SQL. [gcloud](../SKILL.md) owns auth and project identity, while [sql](../../sql/SKILL.md) owns local Parquet, SQLite, and Postgres analysis.
+Query and inspect BigQuery datasets safely with hard byte caps, partition pruning, and parameterized SQL.
+
+[gcloud](../SKILL.md) owns auth and project identity, while [sql](../../sql/SKILL.md) owns local Parquet, SQLite, and Postgres analysis.
 
 ## Workflow (`bq` FinOps Dry-Run & Hard Caps)
 
 ### 1. Always dry-run before querying
 
-- Check `totalBytesProcessed` before spending slot or byte quota, since `LIMIT` does not reduce bytes scanned without clustering, partitioning, or replacing `SELECT *`.
+- Check `totalBytesProcessed` before spending slot or byte quota because `LIMIT` does not reduce bytes scanned without clustering, partitioning, or replacing `SELECT *`.
 
 ```bash
 bq query --project_id=<project-id> --use_legacy_sql=false --dry_run --format=prettyjson \
@@ -21,7 +23,8 @@ bq query --project_id=<project-id> --use_legacy_sql=false --dry_run --format=pre
 
 ### 2. Enforce hard billing caps and parameterized queries
 
-- Never interpolate untrusted strings into SQL. Pass typed `--parameter`, pin `--maximum_bytes_billed`, and request `--format=prettyjson` or `--format=csv`.
+- Never interpolate untrusted strings into SQL.
+- Pass typed `--parameter`, pin `--maximum_bytes_billed`, and request `--format=prettyjson` or `--format=csv`.
 
 ```bash
 bq query --project_id=<project-id> --use_legacy_sql=false --nouse_cache \
@@ -32,11 +35,15 @@ bq query --project_id=<project-id> --use_legacy_sql=false --nouse_cache \
 
 ### 3. Check partition and cluster pruning
 
-- Run `bq show --format=prettyjson <project>:<dataset>.<table>` for `timePartitioning` and `clustering` fields before scanning, and avoid `SELECT *` on columnar storage.
-- Filter on raw partition columns directly, since wrapping columns in `DATE(...)` or functions disables partition pruning unless matching a partitioned expression.
+- Inspect `timePartitioning` and `clustering` fields before scanning, and avoid `SELECT *` on columnar storage.
+- Filter on raw partition columns directly because wrapping columns in `DATE(...)` disables partition pruning unless matching a partitioned expression.
+
+```bash
+bq show --format=prettyjson <project>:<dataset>.<table>
+```
 
 ```sql
--- GCP Billing Export net spend by service (dry-run first; prune by _PARTITIONDATE):
+-- GCP Billing Export net spend by service (dry-run first, prune by _PARTITIONDATE):
 SELECT service.description AS service,
   ROUND(SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) AS c), 0)), 2) AS net_cost
 FROM `<project>.<billing_dataset>.gcp_billing_export_resource_v1_<account_id>`
@@ -46,9 +53,28 @@ GROUP BY 1 ORDER BY net_cost DESC LIMIT 20
 
 ## Python, Polars & Gotchas
 
-- **Parameterized client and Storage Read API**: Install `'google-cloud-bigquery'` (plus `google-cloud-bigquery-storage` for bulk analytics), configure `QueryJobConfig(maximum_bytes_billed=..., query_parameters=[ScalarQueryParameter(...)])`, pass `job_config.dry_run = True` first for unverified scans, and export large Arrow batches directly into `pl.from_arrow(...)` ([polars](../../mlops/references/polars.md)) or scan directly via `polars-bigquery` (`scan_table`).
-- **Linked datasets (`type = "LINKED"`) inherit `projectReaders`**: `google_logging_linked_dataset` carries `specialGroup: projectReaders` and rejects dataset-level IAM (`HTTP 400`), so project `roles/bigquery.dataViewer` or `roles/viewer` grants reads regardless of `roles/logging.viewAccessor`.
-- **Verify scan bounds**: Confirm partition and cluster pruning plus `--maximum_bytes_billed` or dry-run byte estimates before executing large queries.
+### Python and Polars Storage Read
+
+- Install `google-cloud-bigquery` plus `google-cloud-bigquery-storage` for bulk analytics exports.
+- Set `dry_run = True` first for unverified scans, enforce `maximum_bytes_billed`, and export Arrow batches into [polars](../../mlops/references/polars.md) or scan via `polars-bigquery` (`scan_table`).
+
+```python
+params = [bigquery.ScalarQueryParameter("since", "DATE", "2026-11-01")]
+dry_cfg = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False, query_parameters=params)
+dry_job = client.query(sql, job_config=dry_cfg)
+# Inspect dry_job.total_bytes_processed before executing:
+run_cfg = bigquery.QueryJobConfig(
+    dry_run=False,
+    maximum_bytes_billed=1_073_741_824,
+    query_parameters=params,
+)
+df = pl.from_arrow(client.query(sql, job_config=run_cfg).to_arrow())
+```
+
+### IAM gotchas
+
+- **Linked datasets inherit `projectReaders`**: `google_logging_linked_dataset` (`type = "LINKED"`) carries `specialGroup: projectReaders` and rejects dataset-level IAM with HTTP 400.
+- **Project-level viewers apply**: Project `roles/bigquery.dataViewer` or `roles/viewer` grants reads regardless of `roles/logging.viewAccessor`.
 
 ## Documentation
 

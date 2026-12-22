@@ -5,25 +5,40 @@ description: "Trim docs, prompts, skills, or configs to cut tokens, keeping beha
 
 # Trim
 
-Cut words, lines, and settings that carry nothing while keeping every fact, behavior, and the author's voice. For rewriting external communication for signal and visual hierarchy, use [humanize](../../humanize/SKILL.md). For dead code or abstractions, use [full-review](../../full-review/SKILL.md) (trim code only with behavior tests).
+Cut words, lines, and settings that carry nothing while keeping every fact, behavior, and the author's voice.
 
 ## Workflow
 
 ### 1. Measure baseline and inventory survivors
 
-- Record line, word, and token counts before editing, plus `dot context --project . --details` (add `--source .` in `fmind/dot`) for instructions and skills.
+- Record line, word, and token counts plus `dot context` output before editing (add `--source .` in `fmind/dot`).
 - List every claim, rule, number, command, flag, link, warning, and authority boundary that must survive.
-- Snapshot effective config state first so equivalence is provable (`mise tasks ls --json --hidden`, `mise ls --current --json`, `mise env --json`, `mise settings`, `dprint resolved-config`, `ruff check --show-settings <file>`, `docker compose config`, `chezmoi cat <target>`, or `yq -o json` with `mikefarah/yq` v4).
+- Snapshot effective config state first so equivalence is provable.
 
 ```bash
 wc -lwm <path>
 dot context --project . --details
 ```
 
+| Config                   | Snapshot command                    |
+| :----------------------- | :---------------------------------- |
+| Mise tasks               | `mise tasks ls --json --hidden`     |
+| Mise tools               | `mise ls --current --json`          |
+| Mise env                 | `mise env --json`                   |
+| Mise settings            | `mise settings`                     |
+| dprint                   | `dprint resolved-config`            |
+| Ruff                     | `ruff check --show-settings <file>` |
+| Docker Compose           | `docker compose config`             |
+| chezmoi target           | `chezmoi cat <target>`              |
+| YAML (`mikefarah/yq` v4) | `yq -o json <file>`                 |
+
 ### 2. Cut in order while preserving invariants
 
-- Cut in priority order: **duplication** (keep once at canonical owner and link elsewhere), **restated defaults** (drop settings matching the installed version's default unless pinned intentionally), **filler** (intros, hedges, recaps, "note that", narration, history, generic tutorials), **dead entries** (absent paths or options proven with `rg` or `fd`), and **wordy phrasing** (collapse lists to clauses and drop redundant examples).
-- Preserve evidence-backed facts, numbers and dates, exact commands and flags, links, required frontmatter, anchors, and index markers, top-of-config docs URL comments, non-default rationale comments, author voice, verification gates, edge-case checklists, critical-thinking and visual-inspection rules, concrete quality examples, non-obvious gotchas with reasons, and security or authority boundaries (never trim quality guardrails into shortcut-licensing stubs).
+- **Cut order**: Drop **duplication** first by linking the canonical owner, then **restated defaults** matching the installed version.
+- **Cut prose bloat**: Remove **filler** (intros, hedges, recaps, narration, history, tutorials), **dead entries** proven absent with `rg` or `fd`, and **wordy phrasing**.
+- **Preserve facts and wiring**: Keep numbers, dates, exact commands and flags, links, required frontmatter, anchors, and index markers.
+- **Preserve comments and voice**: Keep top-of-config docs URL comments, non-default rationale comments, and the author's voice.
+- **Preserve guardrails**: Keep verification gates, edge-case checklists, critical-thinking and visual rules, quality examples, gotchas with reasons, and security or authority boundaries.
 
 ### 3. Prove equivalence and report
 
@@ -34,10 +49,20 @@ dot context --project . --details
 
 - **Delete, do not compress**: Never trade readable lines for clever one-liners or dense regexes.
 - **Search shared strings first**: Run `rg` before rewording triggers, error strings, or test-matched phrases.
+- **Trim code only with tests**: Defer dead code or abstraction removal to [full-review](../../full-review/SKILL.md) under behavior tests.
 
 ## Documentation
+
+### External references
 
 - [yq](https://mikefarah.gitbook.io/yq)
 - [Vale](https://docs.vale.sh/)
 - [Agent Skills specification](https://agentskills.io/specification)
-- Companion skills: [humanize](../../humanize/SKILL.md), [docs/repository](../../docs/references/repository/GUIDE.md), [skillify](../SKILL.md), [system-prompts](../../agent-frameworks/references/system-prompts.md).
+
+### Companion skills
+
+- [humanize](../../humanize/SKILL.md)
+- [full-review](../../full-review/SKILL.md)
+- [docs/repository](../../docs/references/repository/GUIDE.md)
+- [skillify](../SKILL.md)
+- [system-prompts](../../agent-frameworks/references/system-prompts.md)

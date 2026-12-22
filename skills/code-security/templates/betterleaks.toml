@@ -14,7 +14,9 @@ prefilter = '''
     ".terraform/",
     ".ty_cache/",
     ".venv/",
+    "bin/",
     "dist/",
+    "tmp/",
   ])
   || attributes["path"] matches `(?:^|/)__pycache__/`
 )

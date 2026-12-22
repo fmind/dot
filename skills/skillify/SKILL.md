@@ -12,7 +12,7 @@ Capture reusable workflows as skills/guides, extract `AGENTS.md` procedures, and
 ### 1. Route before writing
 
 - Run [lesson-learned](references/lesson-learned.md) first for corrections or decisions, preferring deterministic checks, tests, or defaults over prose.
-- Inspect neighboring skills before creating a new one, and extend an existing owner unless the trigger is distinct ([admission rule](references/package-rules.md#categories-and-scope)).
+- Inspect neighboring skills before creating a new one, and extend an existing owner unless the trigger is distinct per the [admission rule](references/package-rules.md#categories-and-scope).
 
 ```bash
 rg -m1 '^description:' ~/.agents/skills/*/SKILL.md .agents/skills/*/SKILL.md
@@ -20,7 +20,7 @@ rg -m1 '^description:' ~/.agents/skills/*/SKILL.md .agents/skills/*/SKILL.md
 
 ### 2. Choose scope
 
-- Put global reusable skills in `skills/<name>/` (linked via `dot-skills`) and repo-only skills in `.agents/skills/<name>/` ([project-setup](../agent-harnesses/references/project-setup.md)).
+- Put global reusable skills in `skills/<name>/` (linked via `dot-skills`) and repo-only skills in `.agents/skills/<name>/` per [project-setup](../agent-harnesses/references/project-setup.md).
 - Keep personal defaults in global `AGENTS.md`, keep repo invariants in project `AGENTS.md`, and extract procedures via [docs/repository](../docs/references/repository/GUIDE.md).
 
 ### 3. Author from template
@@ -52,4 +52,4 @@ gh skill publish --dry-run .agents/skills
 - [Agent Skills specification](https://agentskills.io/specification)
 - [gh skill](https://cli.github.com/manual/gh_skill)
 - [Evaluation and load metrics](references/evaluation.md)
-- Companion skills: [humanize](../humanize/SKILL.md) (external prose style).
+- [humanize](../humanize/SKILL.md)

@@ -12,7 +12,6 @@
 
 ### Testing and verification
 
-- **Follow test-first changes**: Prove assertion-level red before coding, freeze tests during implementation, and audit test diffs before claiming green.
 - **Keep offline tests honest**: Cover public contracts, boundaries, and failure paths with real collaborators and literal expectations.
 - **Verify public boundaries**: Use `tests/claims/` with `pytest-claims` for black-box acceptance specs, never weaken assertions, and keep docs in sync.
 
@@ -31,4 +30,4 @@
 
 - **`src/<package>/`**: Package exports and domain modules.
 - **`tests/` & `tests/claims/`**: Isolated offline unit tests and black-box `@claim` specs rendered into `claims/`.
-- **Config and defaults**: `pyproject.toml` and `mise.toml` own pins and tasks; [README.md](README.md) owns user setup, and community/security defaults inherit from `<owner>/.github`.
+- **Config and defaults**: `pyproject.toml` and `mise.toml` own pins and tasks; [README.md](README.md) owns user setup (public repos inherit community/security defaults from `<owner>/.github`).

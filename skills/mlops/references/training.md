@@ -1,28 +1,58 @@
 ---
 name: training
-description: "Pandera schema validation, leakage checks, and scikit-learn pipelines."
+description: "Package typed ML jobs, validate Pandera schemas, prevent leakage, and train scikit-learn pipelines."
 ---
 
 # Data and Model Training
 
-Tabular defaults: [polars](polars.md) frames, Pandera schemas (or pure-Polars assertions on hot paths and strict-ty repos), and a scikit-learn `Pipeline` baseline ([pipeline.py](../templates/pipeline.py)). Keep any framework the project already chose.
+Package typed ML jobs from the [Python foundation](../../python/references/foundation/references/bootstrap.md) using [settings.py](../templates/settings.py), [pipeline.py](../templates/pipeline.py), and [test_pipeline.py.template](../templates/test_pipeline.py.template).
 
-## Standards
+Tabular defaults use [polars](polars.md) frames, Pandera schemas (or pure-Polars assertions on strict-ty repos), and a scikit-learn `Pipeline` baseline.
 
-- **Use `pandera.pandas` on pandas and enforce finiteness**: Install `'pandera[pandas]'` and `import pandera.pandas as pa` (top-level `pandera` warns under strict filters). See [polars](polars.md) for Polars `is_finite()`, `PANDERA_VALIDATION_DEPTH`, and `OneHotEncoder` or `pl.Categorical` LightGBM traps.
-- **Derive splits from the deployment question**: Keep entity groups disjoint across train and evaluation, and use explicit timestamp cutoffs with a time-duration embargo (`timestamp < train_end` vs `timestamp >= train_end + timedelta(...)`) on multi-entity panel series (avoid `TimeSeriesSplit(gap=...)` on panel data because it counts rows, not time, and leaks across entities).
-- **Beat a trivial baseline first**: Benchmark every model against a deterministic heuristic or `DummyRegressor`/`DummyClassifier` (`pipeline.py` emits `baseline_rmse`).
-- **Keep model serialization safe**: Load artifacts only from trusted registries, preferring weight-only formats (`skops`, `safetensors`, ONNX) over `pickle` or `cloudpickle`.
-- **Tabular GBDT and HPO**: Beat the simple scikit-learn baseline first, then layer `lightgbm` or `xgboost` with early stopping on a clean validation fold. Run Optuna (`optuna`) over grouped, stratified, or time-series CV (`study_name=`, `MedianPruner`/`HyperbandPruner`, SQLite or Postgres storage) with zero fold leakage.
-- **Reconcile grain and calibration**: Verify primary-key uniqueness, pre/post-join row counts, and `null` vs `NaN` semantics before fitting. Report sliced metrics and worst-group regressions, fit probability calibrators (Platt or isotonic) on a dedicated validation fold (never test), and verify Brier score and ECE.
-- **Export deterministic evaluation plots**: Render cohort comparisons and sweeps with `altair` plus `vl-convert-python`, and dense ROC, PR, calibration, and residual plots with `matplotlib` ([diagrams-as-code/charts](../../diagrams-as-code/references/charts.md)).
+## Workflow
+
+### 1. Install dependencies and validate config before side effects
+
+- Load and deep-merge YAML layers via `YamlConfigSettingsSource` in [Pydantic Settings](../../python/references/pydantic.md), applying explicit CLI `key=value` overrides last.
+- Validate strictly (`extra="forbid"`, `allow_inf_nan=False`, zero code evaluation) before starting tracking, allocating compute, or writing outputs.
+
+```bash
+uv add polars 'pandera[polars]' scikit-learn 'pydantic-settings[yaml]' pydantic
+```
+
+### 2. Separate tasks and keep data contracts strict
+
+- Keep training, tuning, evaluation, inference, and promotion distinct, preserve warnings and non-zero exits, and never log `locals()`.
+- Use `import pandera.pandas as pa` on pandas (`pandera[pandas]`) and see [polars](polars.md) for Polars finiteness and LightGBM categorical traps.
+- Verify primary-key uniqueness, pre/post-join row counts, and `null` vs `NaN` semantics before fitting.
+
+### 3. Split safely and beat a trivial baseline
+
+- Keep entity groups disjoint across train and eval, using explicit timestamp cutoffs plus a time-duration embargo on panel series instead of `TimeSeriesSplit(gap=...)`.
+- Keep dataset-wide fitted transforms inside a scikit-learn `Pipeline` and evaluate exclusively on holdout splits.
+- Beat a deterministic heuristic or `DummyRegressor` and `DummyClassifier` first (`pipeline.py` emits `baseline_rmse`).
+
+### 4. Tune, calibrate, serialize, and plot
+
+- Layer `lightgbm` or `xgboost` with early stopping after the baseline, and tune with Optuna over grouped or time-series CV with zero fold leakage.
+- Report sliced metrics and worst-group regressions, fit Platt or isotonic calibrators on a dedicated validation fold, and verify Brier score and ECE.
+- Prefer weight-only serialization formats (`skops`, `safetensors`, ONNX) over `pickle` or `cloudpickle`.
+- Render cohort sweeps with `altair` plus `vl-convert-python` and dense ROC, PR, calibration, or residual plots with `matplotlib` per [charts](../../diagrams-as-code/references/charts.md).
 
 ## Documentation
 
-- [scikit-learn pitfalls](https://scikit-learn.org/stable/common_pitfalls.html) ([releases](https://scikit-learn.org/stable/whats_new.html))
+- [scikit-learn pitfalls](https://scikit-learn.org/stable/common_pitfalls.html)
 - [LightGBM docs](https://lightgbm.readthedocs.io/)
 - [Optuna docs](https://optuna.readthedocs.io/)
-- [Pandera models](https://pandera.readthedocs.io/en/stable/dataframe_models.html) ([releases](https://github.com/unionai-oss/pandera/releases))
+- [Pandera models](https://pandera.readthedocs.io/en/stable/dataframe_models.html)
+- [Pydantic Settings YAML](https://docs.pydantic.dev/latest/concepts/pydantic_settings/#other-settings-source)
 - [Altair](https://altair-viz.github.io/)
 - [Matplotlib](https://matplotlib.org/stable/)
-- Companion skills: [mlflow](mlflow.md).
+- [mlflow](mlflow.md)
+- [testing](../../python/references/testing/GUIDE.md)
+- [argparse](../../python/references/argparse/GUIDE.md)
+- [mise](../../mise/SKILL.md)
+- [mlops-coding-course](https://github.com/fmind/mlops-coding-course) (CC BY 4.0)
+- [mlops-coding-skills](https://github.com/fmind/mlops-coding-skills) (MIT)
+- [cookiecutter-mlops-package](https://github.com/fmind/cookiecutter-mlops-package) (MIT)
+- [mlops-python-package](https://github.com/fmind/mlops-python-package) (MIT)

@@ -5,13 +5,15 @@ description: "Compile standalone Tailwind CSS in Python web apps via mise withou
 
 # Standalone Tailwind for Python Web Applications
 
-Compile Tailwind via the standalone `tailwindcss` binary in `mise.toml` without adding a Node dependency graph. [web-frontend](../SKILL.md) owns CSS authoring, and FastAPI, Django, or Litestar owns static serving.
+Compile Tailwind via the standalone `tailwindcss` binary in `mise.toml` without adding a Node dependency graph.
+
+[web-frontend](../SKILL.md) owns CSS authoring, and FastAPI, Django, or Litestar owns static serving.
 
 ## Workflow
 
 ### 1. Pin standalone `tailwindcss` in `mise.toml`
 
-- Pin per project (not installed globally, picking glibc on Linux since musl needs `/lib/ld-musl-*`).
+- Pin per project rather than globally, picking glibc on Linux because musl needs `/lib/ld-musl-*`.
 
 ```toml
 # Docs: https://mise.jdx.dev/dev-tools/backends/github.html
@@ -26,9 +28,13 @@ macos-arm64 = { asset_pattern = "tailwindcss-macos-arm64" }
 
 ### 2. Pick one input, output, and explicit `@source` roots
 
-- Map `assets/styles.css` -> `src/<package>/static/css/app.css` so wheels and runtime containers bundle compiled assets without extra root copies.
-- Vendor static JS locally (such as version-pinned `htmx.min.js` with SHA-256 verification into `static/vendor/`, never runtime CDNs), exclude generated CSS from formatters, and gitignore compiled outputs only if `build` always regenerates them.
-- Write complete class literals (`text-red-600`, never `text-{{ color }}-600`), reserve `@source inline(...)` for bounded dynamic sets, and normalize arbitrary utilities with `tailwindcss canonicalize --css assets/styles.css <classes>`.
+- Map `assets/styles.css` to `src/<package>/static/css/app.css` so wheels and runtime containers bundle compiled assets without extra root copies.
+- Vendor static JS locally (such as pinned `htmx.min.js` with SHA-256 verification into `static/vendor/`), exclude generated CSS from formatters, and gitignore outputs only if `build` always regenerates them.
+- Write complete class literals (`text-red-600`, never `text-{{ color }}-600`), reserving `@source inline(...)` for bounded dynamic sets.
+
+```bash
+tailwindcss canonicalize --css assets/styles.css <classes>
+```
 
 ```css
 /* Docs: https://tailwindcss.com/docs/detecting-classes-in-source-files */
@@ -39,9 +45,10 @@ macos-arm64 = { asset_pattern = "tailwindcss-macos-arm64" }
 
 ### 3. Wire build, watch, and backend serving
 
-- Run `build:css` inside `mise.toml` `build` before `uv build` or Docker COPY, using `--watch=always` only under a closed-stdin supervisor and stopping task-owned watchers when done.
-- Mount compiled files via [fastapi](../../python/references/fastapi/GUIDE.md) (`StaticFiles` plus `Jinja2Templates`), [litestar](../../python/references/litestar/GUIDE.md) (`create_static_files_router`), or [django](../../python/references/django/GUIDE.md) (`STATICFILES_DIRS` plus `{% static %}`). Set `Cache-Control: public, max-age=31536000, immutable` only on content-hashed filenames, using short revalidated caching on unhashed `app.css`.
-- Verify clean `--minify` output includes classes from nested templates, conditionals, and Python strings (and drops a removed fixture class), then inspect styles and responsive or keyboard states via [chrome-devtools](chrome-devtools.md).
+- Run `build:css` inside `mise.toml` `build` before `uv build` or Docker COPY, using `--watch=always` only under a closed-stdin supervisor.
+- Mount compiled files via [fastapi](../../python/references/fastapi/GUIDE.md), [litestar](../../python/references/litestar.md), or [django](../../python/references/django/GUIDE.md).
+- Set `Cache-Control: public, max-age=31536000, immutable` only on content-hashed filenames, using short revalidated caching on unhashed `app.css`.
+- Verify `--minify` output includes classes from nested templates, conditionals, and Python strings, then inspect states via [chrome-devtools](chrome-devtools.md).
 
 ```toml
 # Docs: https://mise.jdx.dev/tasks/
@@ -54,9 +61,16 @@ run = "tailwindcss -i assets/styles.css -o src/<package>/static/css/app.css --wa
 
 ## Gotchas
 
-- **Explicit roots prevent cwd drift**: `source(none)` plus `@source` keeps root and CI invocations identical. Register gitignored or external template paths explicitly because Tailwind scans raw text rather than Python or Jinja ASTs.
-- **Apply brand tokens**: For Fmind apps, copy `~/.agents/themes/tailwind/fmind.css` into project `assets/fmind.css` and `@import "./fmind.css";` after `tailwindcss` (never import a `~/` path in CSS). Copy `daisyui/fmind.css` after the plugin with `themes: false`, and follow [diagrams-as-code](../../diagrams-as-code/SKILL.md) for published visual assets.
-- **HTMX strict-CSP and swap sync**: When pairing vendored `htmx.min.js` (`2.0.x`) with nonce-only `script-src` and `style-src 'self'` (no `unsafe-inline` or `unsafe-eval`), set `<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"inlineScriptNonce":"<nonce>"}'>` (add `"inlineStyleNonce"` only if `style-src` also carries a nonce), define `.htmx-indicator` in CSS, avoid `hx-on:` and `js:` attributes, and sync out-of-target filter forms on reset via `hx-swap-oob` so later `hx-include` swaps never send stale inputs.
+- **Explicit roots prevent cwd drift**: `source(none)` plus `@source` keeps root and CI runs identical, and gitignored or external template paths must be registered explicitly.
+- **Apply brand tokens**: Copy `~/.agents/themes/tailwind/fmind.css` into `assets/fmind.css` and `@import "./fmind.css";` after `tailwindcss` (never import a `~/` path in CSS).
+- **Apply daisyUI tokens**: Copy `~/.agents/themes/daisyui/fmind.css` after the plugin with `themes: false`.
+- **HTMX strict-CSP**: With vendored `htmx.min.js` (2.0.x) and nonce-only `script-src` plus `style-src 'self'`, define `.htmx-indicator` in CSS and avoid `hx-on:` and `js:` attributes.
+- **HTMX swap sync**: Sync out-of-target filter forms on reset via `hx-swap-oob` so later `hx-include` swaps never send stale inputs.
+
+```html
+<!-- Add "inlineStyleNonce" only if style-src also carries a nonce -->
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"inlineScriptNonce":"<nonce>"}'>
+```
 
 ## Documentation
 

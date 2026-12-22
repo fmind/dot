@@ -5,7 +5,7 @@ description: "Set GitHub repo description, homepage, topics, merge policy, and s
 
 # GitHub Repository
 
-Set repository description, homepage, and topics via `gh repo edit` ([github](../../SKILL.md)).
+Set repository description, homepage, and topics via `gh repo edit` per [github](../../SKILL.md).
 
 Run the [settings baseline](references/settings-baseline.md) only for new solo-maintained repos or explicit settings passes, never on metadata-only requests.
 
@@ -13,7 +13,7 @@ Run the [settings baseline](references/settings-baseline.md) only for new solo-m
 
 ### 1. Check repo state and apply metadata
 
-- Derive a single-line `<140`-char description, canonical homepage URL, and `3` to `6` lowercase `[a-z0-9-]` topics (`<=50` chars) from `pyproject.toml` and `README.md`.
+- Derive a single-line `<140`-char description, canonical homepage URL, and `3` to `6` lowercase `[a-z0-9-]` topics (`<=50` chars) from the repository manifest (such as `go.mod` or `pyproject.toml`) and `README.md`.
 
 ```bash
 state="$(gh repo view --json nameWithOwner,visibility,description,homepageUrl,repositoryTopics)"
@@ -43,4 +43,6 @@ gh repo edit "$repository" "${args[@]}"
 
 - [gh repo edit manual](https://cli.github.com/manual/gh_repo_edit)
 - [GitHub CLI releases](https://github.com/cli/cli/releases)
-- Companion skills: [pull-request](../pull-request.md), [project-license](../project-license/GUIDE.md), [bootstrap](../bootstrap.md).
+- [pull-request](../pull-request.md)
+- [project-license](../project-license/GUIDE.md)
+- [bootstrap](../bootstrap.md)
