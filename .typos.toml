@@ -1,23 +1,29 @@
 # Docs: https://github.com/crate-ci/typos/blob/master/docs/reference.md
 
 [files]
-# Scan hidden dirs (.agents/, .github/, .chezmoi*); skip .git/ and French JSON fixtures.
+# Scan hidden dirs (.agents/, .github/, .chezmoi*); skip .git/ and French JSON fixture.
 ignore-hidden = false
 extend-exclude = [
   ".git/**",
-  "tests/workstation/calibrate_supagents_cases.json",
+  "dot/tests/workstation/testdata/calibrate_supagents_cases.json",
 ]
 
 [default]
+locale = "en-us"
 # Inline pragmas for intentional-typo/French code lines and French Markdown blocks.
 extend-ignore-re = [
-  '(?Rm)^.*#\s*typos:\s*ignore-line$',
+  '(?Rm)^.*(?:#|//)\s*typos:\s*ignore-line$',
   '(?s)<!--\s*typos:off\s*-->.*?<!--\s*typos:on\s*-->',
 ]
 
 [default.extend-identifiers]
+MITRE = "MITRE" # MITRE ATLAS framework
 PNGs = "PNGs" # plural acronym (split as PN+Gs)
 certifi = "certifi" # Python CA bundle package (built-in for .py only)
 
 [default.extend-words]
-arbitre = "arbitre" # GitHub Actions linter renamed from jactionlint (jdx/arbitre)
+aks = "aks" # Azure Kubernetes Service
+arbitre = "arbitre" # GitHub Actions linter (jdx/arbitre)
+
+[type.py.extend-identifiers]
+settings_customise_sources = "settings_customise_sources" # pydantic-settings BaseSettings API override

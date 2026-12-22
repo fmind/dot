@@ -35,9 +35,8 @@ jobs:
           persist-credentials: false
       - name: Set up security tools
         id: setup
-        uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+        uses: fmind/.github/actions/setup-mise@7f13ef18ebeff1e3c8213218a8a1851fce11a2f5 # v2.2.0
         with:
-          version: "2026.12.12" # setup-mise@v2.1.1 defaults to 2026.12.11
           tools: arbitre betterleaks go lychee python shellcheck trivy uv
           cache: false
       - name: Scan complete Git history

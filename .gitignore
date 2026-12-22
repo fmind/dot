@@ -1,10 +1,9 @@
 # Docs: https://git-scm.com/docs/gitignore
 
-# Python environments, caches, and generated distributions at any depth.
+*.prof
+*.test
 .cache/
-.coverage*
 .env*
-.hypothesis/
 .pytest_cache/
 .ruff_cache/
 .ty_cache/

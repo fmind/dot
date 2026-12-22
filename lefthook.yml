@@ -13,7 +13,7 @@ pre-commit:
       stage_fixed: true
     - name: format Go
       glob: "dot/**/*.go"
-      run: bash -euo pipefail -c 'cd dot && files=(); for f in "$@"; do files+=("${f#dot/}"); done; golangci-lint fmt -- "${files[@]}"' -- {staged_files}
+      run: golangci-lint fmt -c dot/.golangci.yml -- {staged_files}
       stage_fixed: true
     - name: format Lua
       glob: "**/*.lua"
@@ -33,7 +33,6 @@ pre-commit:
       stage_fixed: true
     - name: format Typst
       glob: "{dot_agents,skills}/**/*.typ"
-      exclude: "**/fmind.typ"
       run: typstyle -l 120 --line-ending lf -i -- {staged_files}
       stage_fixed: true
     - name: safety checks
@@ -41,9 +40,18 @@ pre-commit:
         parallel: true
         jobs:
           - name: check leaks (staged)
-            run: betterleaks fs -l warn --redact=100 --no-banner -- {staged_files}
+            run: betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
           - name: check privacy
             run: go -C dot run ./cmd/dot privacy --staged -q ..
+          - name: check mermaid (staged)
+            glob: "{README.md,skills/**/*.md,.agents/skills/**/*.md,dot_agents/**/*.md,**/*.mmd}"
+            exclude:
+              - ".agents/calibrations/**"
+              - "skills/diagrams-as-code/references/mermaid/references/catalog-*.md"
+            run: python3 -I skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --strict-warnings -- {staged_files}
+          - name: check mermaid catalog (staged)
+            glob: "skills/diagrams-as-code/references/mermaid/references/catalog-*.md"
+            run: python3 -I skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --strict-warnings --allow-v13-only -- {staged_files}
 pre-push:
   jobs:
     - name: run check

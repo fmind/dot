@@ -12,41 +12,46 @@ extend-exclude = [
 ]
 
 [per-file-target-version]
-# Standalone skill scripts may run under system python3 -I (3.10+).
+# Standalone skill scripts and CI helpers may run under system python3 -I (3.10+).
 "skills/**/scripts/*.py" = "py310"
+"skills/gcloud/references/cloud-run/templates/*.py" = "py310"
+"skills/github/references/ci-cd/templates/image-platforms.py" = "py310"
 
 [lint]
 # Add stricter repo rule families beyond dot_config/ruff/ruff.toml.
 extend-select = [
+  "A",
   "ANN",
+  "D100",
+  "D101",
+  "D102",
+  "D103",
+  "FAST",
+  "FBT",
   "G",
   "LOG",
+  "PLC0415",
+  "PLR0911",
+  "PLR0912",
+  "PLR0913",
+  "PLR0915",
   "PLW0603",
   "PT",
   "S101",
   "SLF",
   "T20",
   "TID",
+  "TRY400",
 ]
 extend-ignore = [
   "ANN401", # allow explicit Any at dynamic and wire boundaries
 ]
 
 [lint.mccabe]
-# Existing tests/ and skill scripts top out at 12; new Python starters use Ruff's default 10.
-max-complexity = 12
+max-complexity = 10
 
-[lint.per-file-ignores]
-"**/tests/**" = [
-  "ANN", # test helpers and fixtures need not carry full type annotations
-  "C901", # allow larger test matrices and scenario helpers
-  "S101", # assert statements allowed in test assertions
-  "S105", # synthetic signing secrets in unit tests
-  "S106", # synthetic signing secrets in unit tests
-  "S607", # executable names without absolute paths in test subprocess calls
-  "SLF001", # allow unit tests to exercise private helpers and module boundaries directly
-  "T201", # print statements allowed in test scripts and smoke helpers
-]
+[lint.pydocstyle]
+convention = "google"
 
 [lint.isort]
-known-first-party = ["repo_helpers", "tests"]
+known-first-party = ["skills"]

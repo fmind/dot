@@ -1,10 +1,11 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 version: 2
-
 project_name: dot
-
+gomod:
+  dir: dot
 builds:
-  - id: dot
+  - &build_defaults
+    id: dot
     dir: dot
     main: ./cmd/dot
     binary: dot
@@ -20,33 +21,41 @@ builds:
       - amd64
       - arm64
     ldflags:
-      - -s -w -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:{{ .Version }}:{{ .Env.DOT_SOURCE_DIGEST }};
-  - id: with-secret
-    dir: dot
+      - -s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version={{ .Version }}
+  - <<: *build_defaults
+    id: with-secret
     main: ./cmd/with-secret
     binary: with-secret
-    env:
-      - CGO_ENABLED=0
-    flags:
-      - -trimpath
-    mod_timestamp: "{{ .CommitTimestamp }}"
-    goos:
-      - linux
-      - darwin
-    goarch:
-      - amd64
-      - arm64
-    ldflags:
-      - -s -w -X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:{{ .Version }}:{{ .Env.DOT_SOURCE_DIGEST }};
-
 archives:
-  - id: default
-    formats:
+  - formats:
       - tar.gz
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-
+    builds_info:
+      owner: root
+      group: root
+      mode: 0o755
+      mtime: "{{ .CommitDate }}"
+    files:
+      - src: LICENSE*
+        info:
+          owner: root
+          group: root
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
+      - src: README*
+        info:
+          owner: root
+          group: root
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
 checksum:
   name_template: checksums.txt
-
 changelog:
-  use: git
+  sort: asc
+  filters:
+    exclude:
+      - "^style:"
+      - "^test:"
+release:
+  prerelease: auto
+  replace_existing_draft: true

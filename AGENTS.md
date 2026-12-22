@@ -15,81 +15,41 @@ It provides reproducible, user-space developer environments and shared agent wor
 ### Tools and locks
 
 - **Stay in user space**: Never use `sudo`, and install tools with `mise` instead.
-- **Run checks in parallel**: Fan out independent probes with `runner.RunParallel`.
-- **Keep global tools minimal**: Put cross-project CLIs, harnesses, and core tools in `dot_config/mise/config.toml` without replacing project pins.
-- **Document tool exceptions**: Comment project tools kept global and non-obvious picks.
-- **Regenerate locks only**: Never hand-edit or format `mise.lock`, `dot_config/mise/mise.lock`, `dot_config/mise/exact_locks/`, `dot/go.sum`, or `tests/uv.lock` ([mise](skills/mise/SKILL.md)).
+- **Keep global tools minimal**: Put only cross-project CLIs, harnesses, and core tools in `dot_config/mise/config.toml`, and comment project tools kept global or non-obvious picks.
+- **Regenerate locks only**: Never hand-edit or format lockfiles. Regenerate them via `mise run lock` or `mise run upgrade` ([mise](skills/mise/SKILL.md)).
 
 ### Ownership
 
-- **One owner for docs**: Keep [README.md](README.md) user-facing and procedures in skills ([docs](skills/docs/SKILL.md)).
+- **One owner for docs**: Keep [README.md](README.md) user-facing, `mise.toml` for tasks and pins, and procedures in skills ([docs](skills/docs/SKILL.md)).
 - **Upstream themes**: [fmind/theme](https://github.com/fmind/theme) owns palettes, themes, and `DESIGN.md` via `.chezmoiexternal.toml.tmpl`.
+- **Checkout vs installed CLI**: `dot` on `PATH` and `mise run doctor` invoke `~/.local/bin/dot`. Test uncommitted CLI edits with `go -C dot run ./cmd/dot <cmd>` before `mise run deploy` ([dot-development](.agents/skills/dot-development/SKILL.md)).
 
 ## Commands
 
-### Iterate and apply
+### Verify and format
 
-- Run targeted checks before previewing and applying dotfile changes.
-- Redeploy the installed `dot` CLI after edits under `dot/`.
-- List every available task with `mise tasks`.
+- **Full CI gate**: `mise run all` (runs `check`, `test`, and `build`). List every task via `mise tasks`.
+- **Format sources**: `mise run format` (formats code, configs, docs, and skill guide indexes).
+- **Focused checks**: `mise run check:<area>` (combine with `:::` or list tasks via `mise tasks`).
+- **Focused tests**: `mise run test:go -- ./tests/workstation`, `mise run test:go -- ./tests/skills`, or `mise run test:go -- ./internal/<pkg>`.
+- **Context budget**: `dot context --source . --project .` ([dot-skills](.agents/skills/dot-skills/SKILL.md)).
 
-```bash
-mise run diff
-mise run apply
-# after edits under dot/:
-mise run deploy
-# list all tasks:
-mise tasks
-```
+### Apply and maintain
 
-### Docs, skills, and persona
-
-- Run lint, skill contracts, offline link checks, and Vale alongside a source context budget check ([dot-skills](.agents/skills/dot-skills/SKILL.md)).
-
-```bash
-mise run check:lint ::: check:skills
-dot context --source . --project .
-```
-
-### Supagents
-
-- Validate supagent compilation with `check:skills` and run the reviewer subagent suite ([subagent](skills/subagent/SKILL.md)).
-- `chezmoi apply` compiles global profiles on apply.
-
-```bash
-mise run check:skills
-uv run --locked --project tests pytest -c tests/pyproject.toml -q tests/workstation/test_reviewer_subagents.py
-```
-
-### Code and templates
-
-- Run targeted Go tests (`gotestsum`) or Python tests (`pytest`) and the affected `check:*` tasks ([dot-development](.agents/skills/dot-development/SKILL.md)).
-
-```bash
-cd dot && gotestsum --format pkgname -- -race -count=1 -shuffle=on ./...
-uv run --locked --project tests pytest -c tests/pyproject.toml -q <test_file>.py
-mise run check:go ::: check:python ::: check:chezmoi
-```
-
-### Tools and releases
-
-- Alphabetize `[tools]` in `dot_config/mise/config.toml` before regenerating lockfiles and syncing the workstation.
-- Follow [dot-release](.agents/skills/dot-release/SKILL.md) for qualification and releases.
-
-```bash
-mise run lock
-mise run full
-```
+- **Preview and apply**: `mise run diff` then `mise run apply` (compiles `supagents/` and syncs configs and skills via `dot sync`).
+- **Deploy CLI**: `mise run deploy` after edits under `dot/`.
+- **Refresh locks**: `mise run lock` for all lockfiles, `mise run lock:tool <name>` for one global tool, or `mise run full` to sync the workstation.
+- **Qualify and release**: Follow [dot-release](.agents/skills/dot-release/SKILL.md) (and [subagent](skills/subagent/SKILL.md) for reviewer calibration).
 
 ## Layout
 
 ### Runtime and configs
 
 - **`configs/`**: Declarative JSON/JSONC specs and `shell.yaml` blocks synced into host-shared files by `dot sync`, which also manages `~/.agents/skills/` links.
-- **`dot/` & `tests/`**: Go 1.27 `dot` CLI, `with-secret`, and `dot-tasks` (`dot/cmd/`, `dot/internal/`), plus Python repository, Fish, starter, and skill contract tests (`tests/`).
+- **`dot/` & `tests/`**: Go `dot` CLI, `with-secret`, `dot-tasks`, and black-box repository/skill contract tests (`dot/cmd/`, `dot/internal/`, `dot/tests/`), plus the Python lint/type-check environment (`tests/pyproject.toml`).
 - **`dot_config/`**: Tool configs and `vale` prose rules.
 
 ### Agent layer
 
-- **`dot_agents/`**: Global `AGENTS.md`, `supagents/` (compiled on apply), and `typst/` (`@local/fmind:0.1.0`, with `fmind.typ` upstream-pinned).
-- **`skills/` & `.agents/skills/`**: Global reusable skills and repo-local workflow skills (`chezmoi`, `dot-development`, `dot-skills`, `dot-release`).
+- **`dot_agents/`**: Global `AGENTS.md` and `supagents/` (compiled on apply).
+- **`skills/` & `.agents/skills/`**: Global reusable skills and repo-local workflow skills.

@@ -41,20 +41,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install toolchain
-        uses: fmind/.github/actions/setup-mise@e257518ba4387ec943f20986b819f7798d10d2fc # v2.1.1
+        uses: fmind/.github/actions/setup-mise@7f13ef18ebeff1e3c8213218a8a1851fce11a2f5 # v2.2.0
         with:
-          version: "2026.12.12" # setup-mise@v2.1.1 defaults to 2026.12.11
-          tools: go goreleaser
+          tools: gh go goreleaser
           cache: false
-      - name: Compute source digest
-        run: |
-          digest="$(go -C dot run ./cmd/dot-tasks source-digest)"
-          printf 'DOT_SOURCE_DIGEST=%s\n' "${digest}" >> "${GITHUB_ENV}"
-      - name: Publish release artifacts
+      - name: Upload draft release artifacts
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: goreleaser release --clean
+        run: goreleaser release --clean --draft
       - name: Attest release checksums
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: dist/checksums.txt
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --draft=false
