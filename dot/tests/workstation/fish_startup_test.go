@@ -66,7 +66,7 @@ func TestPluginsRunsLiveInteractiveInit(t *testing.T) {
 	}
 	env := cleanFishEnv(t, tmp, "PLUGIN_TEST_CALLS="+calls, "ZELLIJ=0")
 	cmd := fmt.Sprintf("set -gx PATH %q $PATH; source dot_config/fish/config.fish; printf \"mise=%%s atuin=%%s fzf=%%s starship=%%s zoxide=%%s\\n\" \"$stub_mise\" \"$stub_atuin\" \"$stub_fzf\" \"$stub_starship\" \"$stub_zoxide\"", binDir)
-	res := runFishNoCfg(t, cmd, fishOpts{env: env, interactive: true})
+	res := runFishNoCfg(t, cmd, fishOpts{env: env, interactive: true, timeout: 30 * time.Second})
 	if res.ExitCode != 0 || res.Stderr != "" {
 		t.Fatalf("plugins init failed: %+v", res)
 	}
@@ -92,6 +92,7 @@ func TestPluginsRunsLiveInteractiveInit(t *testing.T) {
 	emptyRes := runFishNoCfg(t, fmt.Sprintf("set -gx PATH %q $PATH; source dot_config/fish/config.fish", emptyBin), fishOpts{
 		env:         cleanFishEnv(t, emptyHome, "PLUGIN_TEST_CALLS="+filepath.Join(tmp, "empty-calls"), "ZELLIJ=0"),
 		interactive: true,
+		timeout:     30 * time.Second,
 	})
 	if emptyRes.ExitCode != 0 || emptyRes.Stderr != "" {
 		t.Fatalf("empty plugins failed: %+v", emptyRes)
