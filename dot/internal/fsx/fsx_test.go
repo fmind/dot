@@ -147,3 +147,78 @@ func TestHelpersResolveEvalAndPathLookup(t *testing.T) {
 		t.Fatal("IsOwnedByCurrentUser should return true for owned temp file")
 	}
 }
+
+func TestReadRootFileConfinement(t *testing.T) {
+	t.Parallel()
+
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	base := t.TempDir()
+	sub := filepath.Join(base, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "ok.txt"), []byte("inside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideFile, filepath.Join(base, "escape.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := fsx.ReadRootFile(base, filepath.Join("sub", "ok.txt"))
+	if err != nil || string(got) != "inside" {
+		t.Fatalf("ReadRootFile(ok) = (%q, %v), want (inside, nil)", got, err)
+	}
+	if _, err := fsx.ReadRootFile(base, "../secret.txt"); err == nil {
+		t.Fatal("ReadRootFile allowed parent traversal")
+	}
+	if _, err := fsx.ReadRootFile(base, "escape.txt"); err == nil {
+		t.Fatal("ReadRootFile allowed symlink escape outside root")
+	}
+}
+
+func TestLstatRegularAndTightenEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if info, exists, err := fsx.LstatRegular(filepath.Join(dir, "absent"), "cfg"); err != nil || exists || info != nil {
+		t.Fatalf("LstatRegular(absent) = (%v, %v, %v), want nil/false/nil", info, exists, err)
+	}
+	sub := filepath.Join(dir, "subdir")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := fsx.LstatRegular(sub, "cfg"); err == nil || !strings.Contains(err.Error(), "non-regular") {
+		t.Fatalf("LstatRegular(dir) = %v, want non-regular error", err)
+	}
+	if issues := fsx.TightenPrivateDir(filepath.Join(dir, "missing"), nil); len(issues) != 0 {
+		t.Fatalf("TightenPrivateDir(missing) = %v, want nil", issues)
+	}
+	regFile := filepath.Join(dir, "notadir")
+	if err := os.WriteFile(regFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if issues := fsx.TightenPrivateDir(regFile, nil); len(issues) == 0 || !strings.Contains(issues[0], "not a directory") {
+		t.Fatalf("TightenPrivateDir(file) = %v, want not a directory", issues)
+	}
+	// Symlink entry inside tightened dir is reported and not unlinked when listed in unlinkNames.
+	sym := filepath.Join(sub, "badlink")
+	if err := os.Symlink(regFile, sym); err != nil {
+		t.Fatal(err)
+	}
+	issues := fsx.TightenPrivateDir(sub, []string{"badlink"})
+	if len(issues) == 0 || !strings.Contains(strings.Join(issues, ";"), "non-regular") {
+		t.Fatalf("TightenPrivateDir(symlink entry) = %v, want non-regular warning", issues)
+	}
+	// RejectSymlinkPath outside home still rejects symlink leaf itself and accepts normal path.
+	if err := fsx.RejectSymlinkPath(sym, filepath.Join(dir, "other-home"), "cfg"); err == nil {
+		t.Fatal("RejectSymlinkPath should reject symlink outside home")
+	}
+	if err := fsx.RejectSymlinkPath(regFile, filepath.Join(dir, "other-home"), "cfg"); err != nil {
+		t.Fatalf("RejectSymlinkPath(normal outside home) = %v", err)
+	}
+}

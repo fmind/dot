@@ -205,6 +205,14 @@ func DisplayPath(p string) string {
 	if err != nil || home == "" {
 		return p
 	}
+	return DisplayPathInHome(p, home)
+}
+
+// DisplayPathInHome abbreviates a path under home with ~ for human output.
+func DisplayPathInHome(p, home string) string {
+	if home == "" {
+		return p
+	}
 	for _, candidate := range []string{home, resolveNoErr(home)} {
 		if candidate == "" {
 			continue

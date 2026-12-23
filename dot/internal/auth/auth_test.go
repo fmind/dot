@@ -15,6 +15,11 @@ import (
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
+func isUsage(err error) bool {
+	_, ok := errors.AsType[*errs.UsageError](err)
+	return ok
+}
+
 type stubRunner struct {
 	runFn         func(args []string) (runner.CommandResult, error)
 	interactiveFn func(args []string) (int, error)
@@ -140,13 +145,13 @@ func TestCheckTextQuietAndFlagConflicts(t *testing.T) {
 		t.Fatalf("expected remedy hint on stderr, got %q", errBuf.String())
 	}
 
-	if err := auth.Run(t.Context(), s, auth.Options{Check: true, Force: true}); errs.CodeOf(err) != errs.CodeUsage {
+	if err := auth.Run(t.Context(), s, auth.Options{Check: true, Force: true}); !isUsage(err) {
 		t.Fatalf("expected usage error for --check --force, got %v", err)
 	}
-	if err := auth.Run(t.Context(), s, auth.Options{Check: true, Grants: []string{"x"}}); errs.CodeOf(err) != errs.CodeUsage {
+	if err := auth.Run(t.Context(), s, auth.Options{Check: true, Grants: []string{"x"}}); !isUsage(err) {
 		t.Fatalf("expected usage error for --check --grant, got %v", err)
 	}
-	if err := auth.Run(t.Context(), s, auth.Options{Provider: "gcp", Grants: []string{"x"}}); errs.CodeOf(err) != errs.CodeUsage {
+	if err := auth.Run(t.Context(), s, auth.Options{Provider: "gcp", Grants: []string{"x"}}); !isUsage(err) {
 		t.Fatalf("expected usage error for gcp --grant, got %v", err)
 	}
 }
@@ -198,12 +203,12 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 		r.runFn = func([]string) (runner.CommandResult, error) {
 			return runner.CommandResult{Stdout: `{"auth_method":"none","token_valid":false}`}, nil
 		}
-		if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace", Force: true}); errs.CodeOf(err) != errs.CodeAuth {
+		if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace", Force: true}); err == nil || !strings.Contains(err.Error(), "workspace login did not satisfy") {
 			t.Fatalf("expected auth error when workspace stays unauthenticated, got %v", err)
 		}
 
 		t.Setenv("GOOGLE_WORKSPACE_CLI_TOKEN", "external")
-		if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace"}); errs.CodeOf(err) != errs.CodeAuth {
+		if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace"}); err == nil || !strings.Contains(err.Error(), "GOOGLE_WORKSPACE_CLI_TOKEN") {
 			t.Fatalf("expected env override rejection, got %v", err)
 		}
 	})
@@ -238,10 +243,10 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 		r.runFn = func([]string) (runner.CommandResult, error) {
 			return runner.CommandResult{Stdout: readyGitHubJSON("/tmp/hosts.yml")}, nil
 		}
-		if err := auth.Run(t.Context(), s, auth.Options{Provider: "github", Force: false}); errs.CodeOf(err) != errs.CodeAuth {
+		if err := auth.Run(t.Context(), s, auth.Options{Provider: "github", Force: false}); err == nil || !strings.Contains(err.Error(), "environment token controls GitHub") {
 			t.Fatalf("expected !force GH_TOKEN rejection, got %v", err)
 		}
-		if err := auth.Run(t.Context(), s, auth.Options{Provider: "github", Force: true}); errs.CodeOf(err) != errs.CodeAuth {
+		if err := auth.Run(t.Context(), s, auth.Options{Provider: "github", Force: true}); err == nil || !strings.Contains(err.Error(), "environment token controls GitHub") {
 			t.Fatalf("expected GH_TOKEN rejection, got %v", err)
 		}
 	})
@@ -266,10 +271,10 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 		}
 
 		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "/tmp/sa.json")
-		if err := auth.Run(t.Context(), s, auth.Options{Provider: "gcp", Force: false}); errs.CodeOf(err) != errs.CodeAuth {
+		if err := auth.Run(t.Context(), s, auth.Options{Provider: "gcp", Force: false}); err == nil || !strings.Contains(err.Error(), "external credentials override Google Cloud") {
 			t.Fatalf("expected !force external credentials rejection, got %v", err)
 		}
-		if err := auth.Run(t.Context(), s, auth.Options{Provider: "gcp", Force: true}); errs.CodeOf(err) != errs.CodeAuth {
+		if err := auth.Run(t.Context(), s, auth.Options{Provider: "gcp", Force: true}); err == nil || !strings.Contains(err.Error(), "external credentials override Google Cloud") {
 			t.Fatalf("expected external credentials rejection, got %v", err)
 		}
 	})
@@ -288,38 +293,38 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 	if err != nil || len(scopes) != 1 || scopes[0] != "read:project" {
 		t.Fatalf("OneOffScopes dedup = (%v, %v)", scopes, err)
 	}
-	if _, err := auth.OneOffScopes([]string{"bad scope!"}, nil, nil, nil, nil); errs.CodeOf(err) != errs.CodeUsage {
+	if _, err := auth.OneOffScopes([]string{"bad scope!"}, nil, nil, nil, nil); !isUsage(err) {
 		t.Fatalf("expected invalid scope usage error, got %v", err)
 	}
-	if _, err := auth.OneOffScopes([]string{"admin:enterprise"}, nil, nil, nil, config.GitHubForbiddenScopes); errs.CodeOf(err) != errs.CodeUsage {
+	if _, err := auth.OneOffScopes([]string{"admin:enterprise"}, nil, nil, nil, config.GitHubForbiddenScopes); !isUsage(err) {
 		t.Fatalf("expected forbidden scope usage error, got %v", err)
 	}
 
-	if entry, err := auth.ParseGitHubEntry([]byte(`{"hosts":{}}`)); err != nil || entry != nil {
-		t.Fatalf("missing host = (%+v, %v), want nil/nil", entry, err)
+	if entry, ok, err := auth.ParseGitHubEntry([]byte(`{"hosts":{}}`)); err != nil || ok || entry != nil {
+		t.Fatalf("missing host = (%+v, %v, %v), want nil/false/nil", entry, ok, err)
 	}
-	if entry, err := auth.ParseGitHubEntry([]byte(`{"hosts":{"github.com":[]}}`)); err != nil || entry != nil {
-		t.Fatalf("empty host list = (%+v, %v), want nil/nil", entry, err)
+	if entry, ok, err := auth.ParseGitHubEntry([]byte(`{"hosts":{"github.com":[]}}`)); err != nil || ok || entry != nil {
+		t.Fatalf("empty host list = (%+v, %v, %v), want nil/false/nil", entry, ok, err)
 	}
-	if entry, err := auth.ParseGitHubEntry([]byte(`{"hosts":{"github.com":[{"active":true,"state":"error","error":"HTTP 401 unauthorized"}]}}`)); err != nil || entry != nil {
-		t.Fatalf("401 entry = (%+v, %v), want nil/nil", entry, err)
+	if entry, ok, err := auth.ParseGitHubEntry([]byte(`{"hosts":{"github.com":[{"active":true,"state":"error","error":"HTTP 401 unauthorized"}]}}`)); err != nil || ok || entry != nil {
+		t.Fatalf("401 entry = (%+v, %v, %v), want nil/false/nil", entry, ok, err)
 	}
-	if entry, err := auth.ParseGitHubEntry([]byte(`{"hosts":{"github.com":[{"active":true,"state":"error","error":"HTTP 401: Bad credentials (https://api.github.com/)"}]}}`)); err != nil || entry != nil {
-		t.Fatalf("live gh 401 entry = (%+v, %v), want nil/nil", entry, err)
+	if entry, ok, err := auth.ParseGitHubEntry([]byte(`{"hosts":{"github.com":[{"active":true,"state":"error","error":"HTTP 401: Bad credentials (https://api.github.com/)"}]}}`)); err != nil || ok || entry != nil {
+		t.Fatalf("live gh 401 entry = (%+v, %v, %v), want nil/false/nil", entry, ok, err)
 	}
 
 	s := cli.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 	s.Runner = &stubRunner{runFn: func([]string) (runner.CommandResult, error) {
 		return runner.CommandResult{ReturnCode: 2}, nil
 	}}
-	if _, err := auth.WorkspaceGranted(t.Context(), s); errs.CodeOf(err) != errs.CodeAuth {
+	if _, _, err := auth.WorkspaceGranted(t.Context(), s); err == nil || !strings.Contains(err.Error(), "status failed") {
 		t.Fatalf("expected auth error on non-zero status exit, got %v", err)
 	}
 	s.ClearProbes()
 	s.Runner = &stubRunner{runFn: func([]string) (runner.CommandResult, error) {
 		return runner.CommandResult{Stdout: "{bad"}, nil
 	}}
-	if _, err := auth.WorkspaceGranted(t.Context(), s); errs.CodeOf(err) != errs.CodeAuth {
+	if _, _, err := auth.WorkspaceGranted(t.Context(), s); err == nil || !strings.Contains(err.Error(), "invalid status JSON") {
 		t.Fatalf("expected auth error on invalid JSON, got %v", err)
 	}
 	s.ClearProbes()

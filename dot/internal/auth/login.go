@@ -50,7 +50,7 @@ type checkProvider struct {
 
 func requireTTY(s *cli.State, tool string) error {
 	if s.Runner.RequiresTTY() && (!report.IsReaderTTY(s.Stdin) || !report.IsTTY(s.Stdout)) {
-		return errs.New(errs.CodeAuth, "interactive authentication for "+tool+" requires a terminal (TTY); run in a terminal or use --check / --dry-run")
+		return errors.New("interactive authentication for " + tool + " requires a terminal (TTY); run in a terminal or use --check / --dry-run")
 	}
 	return nil
 }
@@ -72,7 +72,7 @@ func executeInteractive(ctx context.Context, s *cli.State, args []string) error 
 		return err
 	}
 	if code != 0 {
-		return errs.New(errs.CodeAuth, fmt.Sprintf("command failed (%d): %s", code, args[0]))
+		return fmt.Errorf("command failed (%d): %s", code, args[0])
 	}
 	return nil
 }
@@ -116,7 +116,7 @@ func writeDryRun(s *cli.State, commands [][]string) error {
 func rejectEnv(names []string, msg string) error {
 	for _, n := range names {
 		if os.Getenv(n) != "" {
-			return errs.New(errs.CodeAuth, msg)
+			return errors.New(msg)
 		}
 	}
 	return nil

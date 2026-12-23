@@ -36,6 +36,17 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 		{"unknown key", "extra_field: 1\n", "extra_field: unknown setting"},
 		{"nested unknown key", "auth:\n  unknown_opt: 1\n", "auth.unknown_opt: unknown setting"},
 		{"deeply nested yaml", "a:\n" + strings.Repeat("  ", 1) + strings.Repeat("[", 70) + strings.Repeat("]", 70) + "\n", "nesting depth"},
+		{"deep block yaml", func() string {
+			var b strings.Builder
+			for i := range 70 {
+				b.WriteString(strings.Repeat("  ", i))
+				b.WriteString("k:\n")
+			}
+			b.WriteString(strings.Repeat("  ", 70))
+			b.WriteString("v: 1\n")
+			return b.String()
+		}(), "nesting depth"},
+		{"excessive nodes", "privacy:\n  allowed_tokens:\n" + strings.Repeat("    - tok\n", 10005), "node count"},
 		{"duplicate key", "pull:\n  directories: [~/a]\n  directories: [~/b]\n", "duplicate YAML key"},
 		{"multi doc", "schema_version: 3\n---\nschema_version: 3\n", "exactly one YAML document"},
 		{"relative workspace", "pull:\n  directories: [rel/dir]\n", "pull.directories.0"},
@@ -70,7 +81,7 @@ func FuzzCheckDuplicateKeys(f *testing.F) {
 	f.Add([]byte("a: &a\n  b: *a\n"))
 	f.Add([]byte("a: &a [1, 2]\nb: [*a, *a]\n"))
 	f.Fuzz(func(_ *testing.T, data []byte) {
-		_, _ = config.DecodeSingleYAMLDocument(data, "fuzz.yaml")
+		_, _, _ = config.DecodeSingleYAMLDocument(data, "fuzz.yaml")
 	})
 }
 

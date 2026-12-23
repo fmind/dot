@@ -101,11 +101,11 @@ func TestHeadroomAndFlagConflicts(t *testing.T) {
 	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Fix: true}); errs.CodeOf(err) != errs.CodeUsage {
-		t.Fatalf("expected usage error for --headroom --fix, got %v", err)
+	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Fix: true})); !ok {
+		t.Fatal("expected usage error for --headroom --fix")
 	}
-	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Deep: true}); errs.CodeOf(err) != errs.CodeUsage {
-		t.Fatalf("expected usage error for --headroom --deep, got %v", err)
+	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Deep: true})); !ok {
+		t.Fatal("expected usage error for --headroom --deep")
 	}
 
 	err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, AsJSON: true})
@@ -212,6 +212,14 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	}
 	if doc.Passed {
 		t.Fatalf("expected passed=false: %+v", doc.Checks)
+	}
+	for _, c := range doc.Checks {
+		if c.Condition == "" {
+			t.Fatalf("doctor check %s/%s missing condition: %+v", c.Group, c.Name, c)
+		}
+	}
+	if c, ok := findCheck(doc.Checks, "auth", "authentication"); !ok || c.Status != "skip" || c.Condition != "skipped" {
+		t.Fatalf("expected auth skip/skipped, got %+v (%v)", c, ok)
 	}
 	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing"); !ok || c.Status != "fail" || c.Condition != "insecure" {
 		t.Fatalf("expected signing key fail/insecure, got %+v (%v)", c, ok)

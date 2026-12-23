@@ -1,42 +1,5 @@
 package errs
 
-import "errors"
-
-// Stable machine-readable error codes classifying internal errors.
-const (
-	CodeUsage       = "usage_error"
-	CodeConfig      = "config_error"
-	CodeMissingTool = "missing_tool"
-	CodeTimeout     = "timeout"
-	CodeAuth        = "auth_error"
-	CodePermission  = "permission_error"
-	CodeNotGit      = "not_git_work_tree"
-	CodeRuntime     = "runtime_error"
-)
-
-// DotError represents a redacted user-facing failure carrying a machine error_code.
-type DotError struct {
-	Code    string
-	Message string
-	Err     error
-}
-
-// New constructs a DotError with the given code and safe message.
-func New(code, msg string) *DotError {
-	return &DotError{Code: code, Message: msg}
-}
-
-// Wrap constructs a DotError preserving an underlying error for errors.Is/AsType.
-func Wrap(code, msg string, err error) *DotError {
-	return &DotError{Code: code, Message: msg, Err: err}
-}
-
-// Error returns the redacted user-facing message.
-func (e *DotError) Error() string { return e.Message }
-
-// Unwrap exposes the wrapped error.
-func (e *DotError) Unwrap() error { return e.Err }
-
 // UsageError marks invalid CLI arguments or flag combinations (exit code 2).
 type UsageError struct {
 	Message string
@@ -78,23 +41,3 @@ func (e *SilentExitError) Error() string { return "" }
 
 // ExitCode returns the requested process exit code.
 func (e *SilentExitError) ExitCode() int { return e.Code }
-
-// CodeOf resolves the stable error_code for any error value.
-func CodeOf(err error) string {
-	if err == nil {
-		return ""
-	}
-	if _, ok := errors.AsType[*UsageError](err); ok {
-		return CodeUsage
-	}
-	if _, ok := errors.AsType[*TimeoutError](err); ok {
-		return CodeTimeout
-	}
-	if _, ok := errors.AsType[*NotGitWorkTreeError](err); ok {
-		return CodeNotGit
-	}
-	if de, ok := errors.AsType[*DotError](err); ok && de.Code != "" {
-		return de.Code
-	}
-	return CodeRuntime
-}

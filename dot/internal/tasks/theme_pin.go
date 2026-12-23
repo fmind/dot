@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -62,7 +63,7 @@ func ParseThemeConfig(text, upstream string) (map[string]any, error) {
 		}
 		return map[string]any{"colors": colors}, nil
 	default:
-		return nil, errs.New(errs.CodeRuntime, "unsupported theme format: "+upstream)
+		return nil, errors.New("unsupported theme format: " + upstream)
 	}
 }
 
@@ -84,14 +85,14 @@ func digMap(m map[string]any, keys []string) (any, bool) {
 
 func validateArchiveRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
-		return errs.New(errs.CodeRuntime, "stopped after 10 redirects fetching theme archive")
+		return errors.New("stopped after 10 redirects fetching theme archive")
 	}
 	if req.URL.Scheme != "https" {
-		return errs.New(errs.CodeRuntime, "unexpected archive redirect scheme: "+req.URL.String())
+		return errors.New("unexpected archive redirect scheme: " + req.URL.String())
 	}
 	host := strings.ToLower(req.URL.Hostname())
 	if host != "github.com" && host != "codeload.github.com" {
-		return errs.New(errs.CodeRuntime, "unexpected archive redirect host: "+host)
+		return errors.New("unexpected archive redirect host: " + host)
 	}
 	return nil
 }
@@ -99,7 +100,7 @@ func validateArchiveRedirect(req *http.Request, via []*http.Request) error {
 // FetchThemeArchiveSHA256 downloads the GitHub tarball over HTTPS and returns its SHA-256 hex digest.
 func FetchThemeArchiveSHA256(ctx context.Context, revision string) (string, error) {
 	if !sha40Re.MatchString(revision) {
-		return "", errs.New(errs.CodeRuntime, "invalid theme revision: "+revision)
+		return "", errors.New("invalid theme revision: " + revision)
 	}
 	u := themeRepository + "/archive/" + revision + ".tar.gz"
 	client := &http.Client{
@@ -116,7 +117,7 @@ func FetchThemeArchiveSHA256(ctx context.Context, revision string) (string, erro
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("theme archive HTTP %d", resp.StatusCode))
+		return "", fmt.Errorf("theme archive HTTP %d", resp.StatusCode)
 	}
 	h := sha256.New()
 	n, err := io.Copy(h, io.LimitReader(resp.Body, maxArchiveBytes+1))
@@ -124,7 +125,7 @@ func FetchThemeArchiveSHA256(ctx context.Context, revision string) (string, erro
 		return "", err
 	}
 	if n > maxArchiveBytes {
-		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("theme archive exceeds %d bytes", maxArchiveBytes))
+		return "", fmt.Errorf("theme archive exceeds %d bytes", maxArchiveBytes)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -132,10 +133,10 @@ func FetchThemeArchiveSHA256(ctx context.Context, revision string) (string, erro
 // PinTheme rewrites the revision and archive checksum in .chezmoiexternal.toml.tmpl.
 func PinTheme(tmpl, revision string, archiveDigestFn func(string) (string, error)) (string, error) {
 	if !themeRevRe.MatchString(tmpl) {
-		return "", errs.New(errs.CodeRuntime, "theme revision variable not found")
+		return "", errors.New("theme revision variable not found")
 	}
 	if !archiveEntRe.MatchString(tmpl) {
-		return "", errs.New(errs.CodeRuntime, "no checksummed theme archive found")
+		return "", errors.New("no checksummed theme archive found")
 	}
 	pinned := themeRevRe.ReplaceAllStringFunc(tmpl, func(m string) string {
 		sm := themeRevRe.FindStringSubmatch(m)
@@ -157,8 +158,13 @@ func RunThemePin(ctx context.Context, root string, r runner.Runner, revision str
 	if revision != "" && !sha40Re.MatchString(revision) {
 		return errs.NewUsage("expected a full 40-character lowercase commit SHA")
 	}
+	repoRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = repoRoot.Close() }()
 	extPath := filepath.Join(root, ".chezmoiexternal.toml.tmpl")
-	tmplBytes, err := os.ReadFile(extPath) //nolint:gosec // G304: reads repo .chezmoiexternal.toml.tmpl.
+	tmplBytes, err := repoRoot.ReadFile(".chezmoiexternal.toml.tmpl")
 	if err != nil {
 		return err
 	}
@@ -202,7 +208,7 @@ func RunThemePin(ctx context.Context, root string, r runner.Runner, revision str
 			_, _ = io.WriteString(stderr, s+"\n")
 		}
 		_, _ = fmt.Fprintf(stderr, "Copy the upstream blocks from %s, then rerun.\n", sha)
-		return errs.New(errs.CodeRuntime, "stale copied theme blocks")
+		return errors.New("stale copied theme blocks")
 	}
 	updated, err := PinTheme(tmpl, sha, func(rev string) (string, error) {
 		return FetchThemeArchiveSHA256(ctx, rev)
@@ -225,7 +231,7 @@ func checkoutThemeRepo(runGit func(string, ...string) (string, error), repoDir, 
 	}
 	sha, err := runGit(repoDir, "rev-parse", "HEAD")
 	if err != nil || !sha40Re.MatchString(sha) {
-		return "", errs.New(errs.CodeRuntime, "cannot resolve "+themeRepository)
+		return "", errors.New("cannot resolve " + themeRepository)
 	}
 	return sha, nil
 }
@@ -258,7 +264,7 @@ func VerifyExternalThemeIncludes(tmpl string, openRoot *os.Root) error {
 	}
 	for _, rel := range paths {
 		if _, err := openRoot.Stat(filepath.FromSlash(rel)); err != nil {
-			return errs.New(errs.CodeRuntime, "external theme include missing upstream: "+rel)
+			return errors.New("external theme include missing upstream: " + rel)
 		}
 	}
 	return nil
@@ -290,7 +296,7 @@ func parseExternalThemeIncludes(tmpl string) ([]string, error) {
 		}
 		entry, err := strconv.Unquote(strings.TrimSuffix(line, ","))
 		if err != nil {
-			return nil, errs.New(errs.CodeRuntime, "invalid .agents include entry: "+line)
+			return nil, errors.New("invalid .agents include entry: " + line)
 		}
 		if strings.Contains(entry, "{") || !strings.HasPrefix(entry, "*/") {
 			continue
@@ -298,12 +304,17 @@ func parseExternalThemeIncludes(tmpl string) ([]string, error) {
 		out = append(out, strings.TrimPrefix(entry, "*/"))
 	}
 	if len(out) == 0 {
-		return nil, errs.New(errs.CodeRuntime, "no concrete .agents include entries found")
+		return nil, errors.New("no concrete .agents include entries found")
 	}
 	return out, nil
 }
 
 func checkCopiedThemeBlocks(ctx context.Context, root string, r runner.Runner, readUpstream func(string) ([]byte, error)) ([]string, error) {
+	repoRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = repoRoot.Close() }()
 	var stale []string
 	for _, spec := range copiedThemes {
 		upBytes, err := readUpstream(spec.upstream)
@@ -314,13 +325,13 @@ func checkCopiedThemeBlocks(ctx context.Context, root string, r runner.Runner, r
 		if err != nil {
 			return nil, err
 		}
-		localPath := filepath.Join(root, filepath.FromSlash(spec.source))
-		localBytes, err := os.ReadFile(localPath) //nolint:gosec // G304: reads repo-relative copied theme source file.
+		localRel := filepath.FromSlash(spec.source)
+		localBytes, err := repoRoot.ReadFile(localRel)
 		if err != nil {
 			return nil, err
 		}
 		localText := string(localBytes)
-		if filepath.Ext(localPath) == ".tmpl" {
+		if filepath.Ext(localRel) == ".tmpl" {
 			res, err := r.Run(ctx, []string{"chezmoi", "--source", ".", "execute-template"}, runner.RunOptions{Dir: root, Input: localText, Timeout: 30 * time.Second, Check: true})
 			if err != nil {
 				return nil, err

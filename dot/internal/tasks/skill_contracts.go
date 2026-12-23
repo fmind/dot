@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -13,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/fmind/dot/dot/internal/contextbudget"
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 )
 
@@ -49,25 +49,28 @@ func listGuides(dir string) []string {
 	if isSymlink(refs) || !isDir(refs) {
 		return nil
 	}
+	refsRoot, err := os.OpenRoot(refs)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = refsRoot.Close() }()
 	var guides []string
-	_ = filepath.WalkDir(refs, func(p string, d fs.DirEntry, err error) error {
+	_ = fs.WalkDir(refsRoot.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || d.Type()&os.ModeSymlink != 0 || filepath.Ext(p) != ".md" {
 			return nil //nolint:nilerr // skip unreadable guide candidates
 		}
-		rel := relativePOSIX(dir, p)
-		parts := strings.Split(rel, "/")
+		parts := strings.Split(p, "/")
 		if slices.Contains(parts[:len(parts)-1], "templates") {
 			return nil
 		}
-		//nolint:gosec // G122: symlink entries are skipped above; reads repo skill guide metadata.
-		data, rerr := os.ReadFile(p)
+		data, rerr := refsRoot.ReadFile(filepath.FromSlash(p))
 		if rerr != nil {
 			return nil //nolint:nilerr // skip unreadable file during discovery
 		}
 		clean := bytes.ReplaceAll(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), []byte("\r\n"), []byte("\n"))
 		hdr, _, _ := bytes.Cut(clean, []byte("\n---"))
 		if filepath.Base(p) == "GUIDE.md" || (bytes.HasPrefix(clean, []byte("---\n")) && bytes.Contains(hdr, []byte("\nname:"))) {
-			guides = append(guides, p)
+			guides = append(guides, filepath.Join(refs, filepath.FromSlash(p)))
 		}
 		return nil
 	})
@@ -368,7 +371,7 @@ func syncGuideIndexes(root string, stderr io.Writer) error {
 	}
 	if len(errList) > 0 {
 		_, _ = io.WriteString(stderr, strings.Join(errList, "\n")+"\n")
-		return errs.New(errs.CodeRuntime, "skill guide sync failed")
+		return errors.New("skill guide sync failed")
 	}
 	return nil
 }
@@ -383,7 +386,7 @@ func RunSkillContracts(root string, sync bool, stdout, stderr io.Writer) error {
 		for _, f := range findings {
 			_, _ = io.WriteString(stderr, "error: "+f+"\n")
 		}
-		return errs.New(errs.CodeRuntime, "skill contract validation failed")
+		return errors.New("skill contract validation failed")
 	}
 	_, err := fmt.Fprintf(stdout, "Validated %d first-party skills.\n", count)
 	return err

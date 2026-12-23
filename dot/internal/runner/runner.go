@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -159,7 +160,7 @@ func killProcessGroup(cmd *exec.Cmd, sig syscall.Signal) {
 // Run executes an argv-only command in its own process group with timeout and cleanup.
 func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (CommandResult, error) {
 	if len(args) == 0 {
-		return CommandResult{}, errs.New(errs.CodeRuntime, "cannot run an empty command")
+		return CommandResult{}, errors.New("cannot run an empty command")
 	}
 	runCtx := ctx
 	var cancel context.CancelFunc
@@ -197,7 +198,7 @@ func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comman
 	res := CommandResult{Stdout: stdout.buf.String(), Stderr: stderr.buf.String()}
 	if err == nil {
 		if stdout.exceeded || stderr.exceeded {
-			return CommandResult{}, errs.New(errs.CodeRuntime, args[0]+": output exceeded size limit")
+			return CommandResult{}, errors.New(args[0] + ": output exceeded size limit")
 		}
 		return res, nil
 	}
@@ -212,14 +213,14 @@ func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comman
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		res.ReturnCode = exitErr.ExitCode()
 		if opts.Check {
-			return res, errs.New(errs.CodeRuntime, formatExitFailure(args[0], res))
+			return res, errors.New(formatExitFailure(args[0], res))
 		}
 		if stdout.exceeded || stderr.exceeded {
-			return CommandResult{}, errs.New(errs.CodeRuntime, args[0]+": output exceeded size limit")
+			return CommandResult{}, errors.New(args[0] + ": output exceeded size limit")
 		}
 		return res, nil
 	}
-	return CommandResult{}, errs.Wrap(errs.CodeRuntime, "failed to run "+args[0]+": "+err.Error(), err)
+	return CommandResult{}, fmt.Errorf("failed to run %s: %w", args[0], err)
 }
 
 func formatExitFailure(name string, res CommandResult) string {
@@ -237,7 +238,7 @@ func formatExitFailure(name string, res CommandResult) string {
 // Interactive attaches a subprocess to the caller streams and returns its exit code.
 func (OSRunner) Interactive(ctx context.Context, args []string, opts InteractiveOptions) (int, error) {
 	if len(args) == 0 {
-		return 1, errs.New(errs.CodeRuntime, "cannot run an empty command")
+		return 1, errors.New("cannot run an empty command")
 	}
 	stdin, stdout, stderr := opts.Stdin, opts.Stdout, opts.Stderr
 	if stdin == nil {
@@ -287,13 +288,13 @@ func (OSRunner) Interactive(ctx context.Context, args []string, opts Interactive
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		return exitErr.ExitCode(), nil
 	}
-	return 1, errs.Wrap(errs.CodeRuntime, "failed to run "+args[0]+": "+err.Error(), err)
+	return 1, fmt.Errorf("failed to run %s: %w", args[0], err)
 }
 
 // RunParallel executes fn over items with bounded concurrency, preserving input order.
 func RunParallel[T, R any](ctx context.Context, limit int, items []T, fn func(context.Context, T) (R, error)) ([]R, error) {
 	if limit < 1 {
-		return nil, errs.New(errs.CodeRuntime, "workers must be at least 1")
+		return nil, errors.New("workers must be at least 1")
 	}
 	results := make([]R, len(items))
 	if len(items) == 0 {

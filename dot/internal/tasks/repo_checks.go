@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,17 +13,17 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
 // CheckShellYAML lints managed shell blocks from configs/shell.yaml with shellcheck.
 func CheckShellYAML(ctx context.Context, root string, r runner.Runner) error {
-	shellSpec := filepath.Join(root, "configs", "shell.yaml")
-	if !isFile(shellSpec) {
+	shellRel := filepath.Join("configs", "shell.yaml")
+	if !isFile(filepath.Join(root, shellRel)) {
 		return nil
 	}
-	data, err := os.ReadFile(shellSpec) //nolint:gosec // G304: reads repo configs/shell.yaml for shellcheck validation.
+	data, err := fsx.ReadRootFile(root, shellRel)
 	if err != nil {
 		return err
 	}
@@ -119,7 +120,7 @@ func runMiseAuditTarget(ctx context.Context, r runner.Runner, t miseAuditTarget,
 		if detail == "" {
 			detail = runner.DiagnosticLine(res.Stdout, 200)
 		}
-		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): exit %d: %s", t.label, res.ReturnCode, detail))
+		return nil, fmt.Errorf("mise audit (%s): exit %d: %s", t.label, res.ReturnCode, detail)
 	}
 	var payload struct {
 		Vulnerabilities []struct {
@@ -132,15 +133,15 @@ func runMiseAuditTarget(ctx context.Context, r runner.Runner, t miseAuditTarget,
 	if err := json.Unmarshal([]byte(res.Stdout), &payload); err != nil {
 		detail := runner.DiagnosticLine(res.Stderr, 200)
 		if res.ReturnCode != 0 && detail != "" {
-			return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): exit %d: %s", t.label, res.ReturnCode, detail))
+			return nil, fmt.Errorf("mise audit (%s): exit %d: %s", t.label, res.ReturnCode, detail)
 		}
 		if detail != "" {
-			return nil, errs.Wrap(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): invalid JSON: %v (%s)", t.label, err, detail), err)
+			return nil, fmt.Errorf("mise audit (%s): invalid JSON: %w (%s)", t.label, err, detail)
 		}
-		return nil, errs.Wrap(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): invalid JSON: %v", t.label, err), err)
+		return nil, fmt.Errorf("mise audit (%s): invalid JSON: %w", t.label, err)
 	}
 	if payload.Vulnerabilities == nil {
-		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("mise audit (%s): missing vulnerabilities list", t.label))
+		return nil, fmt.Errorf("mise audit (%s): missing vulnerabilities list", t.label)
 	}
 	var fixed []string
 	for _, v := range payload.Vulnerabilities {
@@ -195,7 +196,7 @@ func CheckMiseAudit(ctx context.Context, root string, r runner.Runner, stderr io
 				_, _ = fmt.Fprintf(stderr, "fail: %s\n", item)
 			}
 		}
-		return errs.New(errs.CodeRuntime, "fixable vulnerabilities found in mise audit")
+		return errors.New("fixable vulnerabilities found in mise audit")
 	}
 	return nil
 }
@@ -218,7 +219,7 @@ func FindRootFrom(dir string) (string, error) {
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			return "", errs.New(errs.CodeRuntime, "could not locate repository root (missing mise.toml and dot/go.mod)")
+			return "", errors.New("could not locate repository root (missing mise.toml and dot/go.mod)")
 		}
 		cur = parent
 	}

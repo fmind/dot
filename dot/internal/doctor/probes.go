@@ -179,7 +179,7 @@ func authResults(ctx context.Context, s *cli.State, cfg config.Config) ([]CheckR
 		{
 			label: "gh", tool: "gh", enabled: slices.Contains(cfg.Auth.Login, "github"),
 			fn: func(c context.Context) (bool, *CheckResult, error) {
-				entry, err := auth.GitHubStatus(c, s)
+				entry, _, err := auth.GitHubStatus(c, s)
 				if err != nil {
 					return false, nil, err
 				}
@@ -462,43 +462,43 @@ func installResults(ctx context.Context, s *cli.State) ([]CheckResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	czCfg, cerr := chezmoiConfigResult(ctx, s, home, src)
+	czCfg, hasCzCfg, cerr := chezmoiConfigResult(ctx, s, home, src)
 	if cerr != nil {
 		return nil, cerr
 	}
-	if czCfg != nil {
-		results = append(results, *czCfg)
+	if hasCzCfg {
+		results = append(results, czCfg)
 	}
 	return results, nil
 }
 
-func chezmoiConfigResult(ctx context.Context, s *cli.State, home, source string) (*CheckResult, error) {
+func chezmoiConfigResult(ctx context.Context, s *cli.State, home, source string) (CheckResult, bool, error) {
 	if !lexists(filepath.Join(source, ".chezmoi.toml.tmpl")) {
-		return nil, nil
+		return CheckResult{}, false, nil
 	}
 	cfg := config.ExpandPath("~/.config/chezmoi/chezmoi.toml", home)
 	info, err := os.Stat(cfg)
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, nil //nolint:nilerr // optional chezmoi config may not exist yet
+		return CheckResult{}, false, nil //nolint:nilerr // optional chezmoi config may not exist yet
 	}
 	if _, ok := s.Runner.Which("git"); !ok {
-		return nil, nil
+		return CheckResult{}, false, nil
 	}
 	res, errMsg, cerr := probeCmd(ctx, s, []string{"git", "-C", source, "log", "-1", "--format=%ct", "--", ".chezmoi.toml.tmpl"}, probeTimeout)
 	if cerr != nil {
-		return nil, cerr
+		return CheckResult{}, false, cerr
 	}
 	if errMsg != "" || res.ReturnCode != 0 {
-		return nil, nil
+		return CheckResult{}, false, nil
 	}
 	ts, err := strconv.ParseInt(strings.TrimSpace(res.Stdout), 10, 64)
 	if err != nil {
-		return nil, nil //nolint:nilerr // ignore unparsable git timestamp for optional check
+		return CheckResult{}, false, nil //nolint:nilerr // ignore unparsable git timestamp for optional check
 	}
 	if ts > info.ModTime().Unix() {
-		return &CheckResult{Name: "chezmoi-config", Status: "warn", Details: "template updated since last init; run chezmoi init", Path: cfg, Condition: "stale"}, nil
+		return CheckResult{Name: "chezmoi-config", Status: "warn", Details: "template updated since last init; run chezmoi init", Path: cfg, Condition: "stale"}, true, nil
 	}
-	return &CheckResult{Name: "chezmoi-config", Status: "pass", Details: "up to date with .chezmoi.toml.tmpl", Path: cfg, Condition: "healthy"}, nil
+	return CheckResult{Name: "chezmoi-config", Status: "pass", Details: "up to date with .chezmoi.toml.tmpl", Path: cfg, Condition: "healthy"}, true, nil
 }
 
 func sameFile(a, b string) bool {

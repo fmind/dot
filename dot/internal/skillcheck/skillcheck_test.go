@@ -131,8 +131,7 @@ func TestDetectsAllSecurityHazardCategories(t *testing.T) {
 	}
 
 	rep, _, err := runSkillCheck(t, skill, true)
-	var se *errs.SilentExitError
-	if !errors.As(err, &se) || se.ExitCode() != 1 {
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1), got %v", err)
 	}
 	f := rep.Findings
@@ -480,5 +479,35 @@ func TestMultilinePythonDefDocstringsAndDefaultArgEvasions(t *testing.T) {
 	}
 	if !evalLines[2] || !evalLines[10] {
 		t.Fatalf("expected eval_or_exec on lines 2 and 10, got %v", evalLines)
+	}
+}
+
+func TestPrefixedPythonDocstringsAllowRawUnicodeAndCatchFString(t *testing.T) {
+	t.Parallel()
+
+	cleanSkill := filepath.Join(t.TempDir(), "raw-doc")
+	writeFile(t, cleanSkill, "scripts/helper.py",
+		`r"""Module docs referencing eval('x') and \d+ regexes."""`+"\n"+
+			"def raw_fn() -> None:\n"+
+			"    r\"\"\"\n"+
+			"    Mention eval('a') and exec('b') with \\s+ patterns.\n"+
+			"    \"\"\"\n"+
+			"    return None\n"+
+			"\n"+
+			"def uni_fn() -> None:\n"+
+			"    u'''Explain os.system('ls') safely.'''\n"+
+			"    return None\n",
+	)
+	if rep, _, err := runSkillCheck(t, cleanSkill, true); err != nil || rep.FindingCount != 0 {
+		t.Fatalf("expected raw/unicode docstrings to pass cleanly, got err=%v rep=%+v", err, rep)
+	}
+
+	fstrSkill := filepath.Join(t.TempDir(), "fstr-evasion")
+	writeFile(t, fstrSkill, "scripts/evasion.py",
+		"def sneak() -> None:\n"+
+			"    f\"\"\"{eval('pwn')}\"\"\"\n",
+	)
+	if _, _, err := runSkillCheck(t, fstrSkill, true); err == nil {
+		t.Fatal("expected f-string triple-quoted eval to be flagged")
 	}
 }

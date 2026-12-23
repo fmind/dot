@@ -9,8 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/fmind/dot/dot/internal/errs"
 )
 
 // JSONNumber stores a raw JSON numeric token so 64-bit integers never lose float64 precision.
@@ -35,6 +33,9 @@ func decodeAny(dec *jsontext.Decoder) (any, error) {
 				return nil, err
 			}
 			key := ktok.String()
+			if _, dup := obj[key]; dup {
+				return nil, fmt.Errorf("duplicate JSON key %q", key)
+			}
 			v, err := decodeAny(dec)
 			if err != nil {
 				return nil, err
@@ -65,7 +66,7 @@ func decodeAny(dec *jsontext.Decoder) (any, error) {
 	case 'f':
 		return false, nil
 	case 'n':
-		return nil, nil
+		return nil, nil //nolint:nilnil // JSON null decodes to nil value.
 	case '0':
 		return JSONNumber(tok.Clone().String()), nil
 	default:
@@ -162,8 +163,9 @@ func stripJSONCComments(text, label string) (string, error) {
 		if c == '/' && i+1 < len(text) && text[i+1] == '*' {
 			end := strings.Index(text[i+2:], "*/")
 			if end < 0 {
-				return "", errs.New(errs.CodeRuntime, label+": unterminated block comment in JSONC")
+				return "", errors.New(label + ": unterminated block comment in JSONC")
 			}
+			out.WriteByte(' ')
 			i += 2 + end + 2
 			continue
 		}
@@ -216,14 +218,14 @@ func ParseJSONObject(text, label, format string) (map[string]any, error) {
 	dec := jsontext.NewDecoder(strings.NewReader(payload))
 	val, err := decodeAny(dec)
 	if err != nil {
-		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: invalid %s: %v", label, strings.ToUpper(format), err))
+		return nil, fmt.Errorf("%s: invalid %s: %w", label, strings.ToUpper(format), err)
 	}
 	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
-		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: invalid %s: unexpected trailing content", label, strings.ToUpper(format)))
+		return nil, fmt.Errorf("%s: invalid %s: unexpected trailing content", label, strings.ToUpper(format))
 	}
 	obj, ok := val.(map[string]any)
 	if !ok {
-		return nil, errs.New(errs.CodeRuntime, label+": existing configuration must be an object")
+		return nil, errors.New(label + ": existing configuration must be an object")
 	}
 	return obj, nil
 }

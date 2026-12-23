@@ -12,7 +12,7 @@ import (
 
 var (
 	fishPathCommands = []string{"privacy", "pull", "skill", "status", "trust"}
-	fishPathFlags    = map[string]bool{"config": true, "project": true, "source": true}
+	fishPathFlags    = map[string]bool{"config": true, "project": true, "skills": true, "source": true}
 	fishGlobalFlags  = map[string]bool{"config": true, "no-color": true}
 )
 
@@ -108,23 +108,38 @@ func configureFishCompletion(completionCmd *cli.Command) {
 	}
 }
 
+func isLocalFlag(f cli.Flag) bool {
+	lf, ok := f.(cli.LocalFlag)
+	return ok && lf.IsLocal()
+}
+
 func writeCommandCompletions(b *strings.Builder, cmd *cli.Command) {
 	seenCond := "__fish_seen_subcommand_from " + cmd.Name
+	children := visibleSubcommands(cmd.Commands)
+	childCond := ""
+	if len(children) > 0 {
+		childCond = fmt.Sprintf("%s; and not __fish_seen_subcommand_from %s", seenCond, strings.Join(commandNames(children), " "))
+	}
 	parentFlags := make(map[string]bool)
 	for _, f := range cmd.Flags {
-		line, key, ok := formatFishFlagLine(seenCond, f)
+		cond := seenCond
+		localOnly := len(children) > 0 && isLocalFlag(f)
+		if localOnly {
+			cond = childCond
+		}
+		line, key, ok := formatFishFlagLine(cond, f)
 		if !ok || fishGlobalFlags[key] {
 			continue
 		}
-		parentFlags[key] = true
+		if !localOnly {
+			parentFlags[key] = true
+		}
 		b.WriteString(line + "\n")
 	}
 
-	children := visibleSubcommands(cmd.Commands)
 	if len(children) == 0 {
 		return
 	}
-	childCond := fmt.Sprintf("%s; and not __fish_seen_subcommand_from %s", seenCond, strings.Join(commandNames(children), " "))
 	for _, child := range children {
 		fmt.Fprintf(b, "complete -c dot -f -n '%s' -a %s -d '%s'\n", childCond, child.Name, escapeFishSingleQuote(strings.TrimSpace(child.Usage)))
 		childSeenCond := fmt.Sprintf("%s; and __fish_seen_subcommand_from %s", seenCond, child.Name)

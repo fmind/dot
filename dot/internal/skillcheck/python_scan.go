@@ -133,12 +133,11 @@ func (d *docScanner) stepLine(line string, lineNo int) {
 	if !d.expectDoc {
 		return
 	}
-	q := leadingTripleQuote(trimmed)
+	q, rest := leadingTripleQuote(trimmed)
 	d.expectDoc = false
 	if q == "" {
 		return
 	}
-	rest := trimmed[3:]
 	if endIdx := strings.Index(rest, q); endIdx >= 0 {
 		if strings.TrimSpace(rest[endIdx+3:]) == "" {
 			d.docLines[lineNo] = true
@@ -169,14 +168,20 @@ func pythonDocstringLines(text string) map[int]bool {
 	return d.docLines
 }
 
-func leadingTripleQuote(trimmed string) string {
-	if strings.HasPrefix(trimmed, `"""`) {
-		return `"""`
+// leadingTripleQuote recognizes plain, raw (r/R), and unicode (u/U) triple-quoted docstrings.
+// Formatted (f/fr) and byte (b/br) literals are excluded because f-strings evaluate expressions.
+func leadingTripleQuote(trimmed string) (quote, rest string) {
+	s := trimmed
+	if len(s) >= 4 && (s[0] == 'r' || s[0] == 'R' || s[0] == 'u' || s[0] == 'U') {
+		s = s[1:]
 	}
-	if strings.HasPrefix(trimmed, `'''`) {
-		return `'''`
+	if strings.HasPrefix(s, `"""`) {
+		return `"""`, s[3:]
 	}
-	return ""
+	if strings.HasPrefix(s, `'''`) {
+		return `'''`, s[3:]
+	}
+	return "", ""
 }
 
 func findInlineTripleQuote(s string) int {

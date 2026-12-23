@@ -1,7 +1,6 @@
 package testkit
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/tasks"
 )
 
@@ -40,8 +40,7 @@ type miseRootConfig struct {
 
 func readMiseRootConfig(tb testing.TB) miseRootConfig {
 	tb.Helper()
-	path := filepath.Join(RepoRoot(tb), "mise.toml")
-	data, err := os.ReadFile(path) //nolint:gosec // G304: reads repository root mise.toml in test harness.
+	data, err := fsx.ReadRootFile(RepoRoot(tb), "mise.toml")
 	if err != nil {
 		tb.Fatalf("read mise.toml: %v", err)
 	}

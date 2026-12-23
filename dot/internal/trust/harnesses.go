@@ -15,8 +15,8 @@ import (
 
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/configsync"
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/report"
 )
 
 var (
@@ -25,18 +25,19 @@ var (
 )
 
 func readTrustText(p string) (string, error) {
-	if _, _, err := fsx.LstatRegular(p, "trust file"); err != nil {
+	_, exists, err := fsx.LstatRegular(p, "trust file")
+	if err != nil || !exists {
 		return "", err
 	}
-	data, err := os.ReadFile(p) //nolint:gosec // G304: reads regular non-symlink harness trust file after LstatRegular.
+	data, err := fsx.ReadRootFile(filepath.Dir(p), filepath.Base(p))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", nil
 		}
-		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("failed to read trust file %s: %v", p, err))
+		return "", fmt.Errorf("failed to read trust file %s: %w", p, err)
 	}
 	if !utf8.Valid(data) {
-		return "", errs.New(errs.CodeRuntime, p+" is not valid UTF-8")
+		return "", errors.New(p + " is not valid UTF-8")
 	}
 	return string(data), nil
 }
@@ -56,7 +57,7 @@ func writeTrustText(p, text, home string, mode os.FileMode, hasMode bool) error 
 		fileMode = info.Mode().Perm()
 	}
 	if err := fsx.WriteAtomicFile(p, []byte(text), fileMode); err != nil {
-		return errs.New(errs.CodeRuntime, fmt.Sprintf("failed to write trust file %s: %v", p, err))
+		return fmt.Errorf("failed to write trust file %s: %w", p, err)
 	}
 	return nil
 }
@@ -111,7 +112,7 @@ func syncTrustedList(p, key string, folders []string, home string, allowComments
 		var ok bool
 		trusted, ok = cur.([]any)
 		if !ok {
-			return nil, errs.New(errs.CodeRuntime, p+": "+key+" must be a JSON array")
+			return nil, errors.New(p + ": " + key + " must be a JSON array")
 		}
 	}
 	existing := resolvedAbsSet(trusted)
@@ -146,7 +147,7 @@ func syncPiTrust(p string, folders []string, home string, write bool) ([]string,
 	for k, v := range data {
 		b, ok := v.(bool)
 		if !ok {
-			return nil, errs.New(errs.CodeRuntime, p+": trust entries must map paths to booleans")
+			return nil, errors.New(p + ": trust entries must map paths to booleans")
 		}
 		if b && filepath.IsAbs(k) {
 			trusted[fsx.EvalReal(k)] = struct{}{}
@@ -190,7 +191,7 @@ func agyProjectFolders(p, text string) (map[string]struct{}, error) {
 	}
 	prObj, ok := pr.(map[string]any)
 	if !ok {
-		return nil, errs.New(errs.CodeRuntime, p+": projectResources.resources must be a JSON array of objects")
+		return nil, errors.New(p + ": projectResources.resources must be a JSON array of objects")
 	}
 	resVal, hasRes := prObj["resources"]
 	if !hasRes || resVal == nil {
@@ -198,12 +199,12 @@ func agyProjectFolders(p, text string) (map[string]struct{}, error) {
 	}
 	resources, ok := resVal.([]any)
 	if !ok {
-		return nil, errs.New(errs.CodeRuntime, p+": projectResources.resources must be a JSON array of objects")
+		return nil, errors.New(p + ": projectResources.resources must be a JSON array of objects")
 	}
 	for _, entry := range resources {
 		obj, ok := entry.(map[string]any)
 		if !ok {
-			return nil, errs.New(errs.CodeRuntime, p+": projectResources.resources must be a JSON array of objects")
+			return nil, errors.New(p + ": projectResources.resources must be a JSON array of objects")
 		}
 		uriStr, _ := obj["folderUri"].(string)
 		if uriStr == "" {
@@ -220,17 +221,17 @@ func agyProjectFolders(p, text string) (map[string]struct{}, error) {
 	return out, nil
 }
 
-func loadAgyProjectFolders(registry, home string) (map[string]struct{}, error) {
+func loadAgyProjectFolders(registry, home string) (map[string]struct{}, bool, error) {
 	if err := fsx.RejectSymlinkPath(registry, home, "project registry"); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	info, err := os.Stat(registry)
 	if err != nil || !info.IsDir() {
-		return nil, nil //nolint:nilerr // missing project registry means nothing to update
+		return nil, false, nil //nolint:nilerr // missing project registry means nothing to update
 	}
 	entries, err := os.ReadDir(registry)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	listed := make(map[string]struct{})
 	for _, e := range entries {
@@ -240,15 +241,15 @@ func loadAgyProjectFolders(registry, home string) (map[string]struct{}, error) {
 		p := filepath.Join(registry, e.Name())
 		text, err := readTrustText(p)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		set, err := agyProjectFolders(p, text)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		maps.Copy(listed, set)
 	}
-	return listed, nil
+	return listed, true, nil
 }
 
 func resolveAgyProjectSlot(registry, folder, name string) (projectID, target string, ok bool, err error) {
@@ -296,7 +297,7 @@ func agyProjectName(folder, home, chezmoi string) string {
 	if folder == chezmoi {
 		return "fmind/dot"
 	}
-	if rel, err := filepath.Rel(home, folder); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+	if rel, ok := strings.CutPrefix(report.DisplayPathInHome(folder, home), "~"+string(filepath.Separator)); ok {
 		return rel
 	}
 	return folder
@@ -304,8 +305,8 @@ func agyProjectName(folder, home, chezmoi string) string {
 
 func registerAgyProjects(folders, include []string, home string, write bool) ([]string, error) {
 	registry := filepath.Join(home, ".gemini", "config", "projects")
-	listed, err := loadAgyProjectFolders(registry, home)
-	if err != nil || listed == nil {
+	listed, ok, err := loadAgyProjectFolders(registry, home)
+	if err != nil || !ok {
 		return nil, err
 	}
 	patterns := make([]string, len(include))

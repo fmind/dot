@@ -145,10 +145,10 @@ func targetFolders(ctx context.Context, s *cli.State, target, home string, forbi
 	p := fsx.EvalReal(config.ExpandPath(target, home))
 	info, err := os.Stat(p)
 	if err != nil || !info.IsDir() {
-		return nil, nil, errs.New(errs.CodeRuntime, p+" is not a directory")
+		return nil, nil, errors.New(p + " is not a directory")
 	}
 	if _, bad := forbidden[p]; bad {
-		return nil, nil, errs.New(errs.CodeRuntime, "refusing to trust "+p+": it contains the home directory")
+		return nil, nil, errors.New("refusing to trust " + p + ": it contains the home directory")
 	}
 	repos, err := repo.FindGitRepositories(ctx, s, []string{p})
 	if err != nil {

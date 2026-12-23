@@ -84,7 +84,7 @@ func runDoctor(ctx context.Context, s *cli.State, cfg config.Config, fix, deep b
 	}
 	authGroup := probed["auth"]
 	if len(authGroup) == 0 {
-		authGroup = []CheckResult{{Name: "authentication", Status: "skip", Details: "use --deep to probe providers"}}
+		authGroup = []CheckResult{{Name: "authentication", Status: "skip", Details: "use --deep to probe providers", Condition: "skipped"}}
 	}
 	ordered := []struct {
 		group string

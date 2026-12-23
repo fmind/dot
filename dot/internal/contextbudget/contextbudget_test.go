@@ -65,8 +65,8 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 		t.Fatal("expected passed=false in JSON report")
 	}
 
-	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Quiet: true, Details: true}); errs.CodeOf(err) != errs.CodeUsage {
-		t.Fatalf("expected usage error for --quiet --details, got %v", err)
+	if _, ok := errors.AsType[*errs.UsageError](contextbudget.Run(s, contextbudget.Options{Project: proj, Quiet: true, Details: true})); !ok {
+		t.Fatalf("expected usage error for --quiet --details")
 	}
 }
 

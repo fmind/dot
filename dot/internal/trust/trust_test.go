@@ -69,8 +69,8 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}, Check: true}); errs.CodeOf(err) != errs.CodeUsage {
-		t.Fatalf("expected usage error for --check all, got %v", err)
+	if _, ok := errors.AsType[*errs.UsageError](trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}, Check: true})); !ok {
+		t.Fatal("expected usage error for --check all")
 	}
 
 	err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true})
@@ -103,7 +103,7 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}, DryRun: true}); err != nil {
 		t.Fatalf("dry-run all failed: %v", err)
 	}
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{home}}); errs.CodeOf(err) != errs.CodeRuntime || !strings.Contains(err.Error(), "home directory") {
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{home}}); err == nil || !strings.Contains(err.Error(), "home directory") {
 		t.Fatalf("expected runtime refusal trusting $HOME, got %v", err)
 	}
 }

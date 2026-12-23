@@ -34,6 +34,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"golang.org/x/term"
@@ -95,7 +96,6 @@ func parseArgs(args []string) parsedArgs {
 			return p
 		case "-V", "--version":
 			p.version = true
-			return p
 		case "--no-color":
 			p.noColor = true
 		case "-j", "--json":
@@ -121,7 +121,20 @@ func parseArgs(args []string) parsedArgs {
 // promptPasswordWithCancel restores terminal echo and exits only while blocked inside ReadPassword,
 // guaranteeing no async exit can fire after prompting returns during atomic file writes.
 func promptPasswordWithCancel(ctx context.Context, stdin io.Reader, stderr io.Writer, onExit func(int)) func(string) (string, error) {
+	return promptPasswordWithCancelReader(ctx, stdin, stderr, onExit, term.ReadPassword)
+}
+
+func promptPasswordWithCancelReader(
+	ctx context.Context,
+	stdin io.Reader,
+	stderr io.Writer,
+	onExit func(int),
+	readPassword func(int) ([]byte, error),
+) func(string) (string, error) {
 	return func(prompt string) (string, error) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		fd := int(os.Stdin.Fd())
 		if f, ok := stdin.(*os.File); ok {
 			fd = int(f.Fd())
@@ -130,31 +143,42 @@ func promptPasswordWithCancel(ctx context.Context, stdin io.Reader, stderr io.Wr
 		if term.IsTerminal(fd) {
 			savedTerm, _ = term.GetState(fd)
 		}
+		// Write the prompt synchronously before launching the cancel watcher so stderr writes never race.
+		_, _ = io.WriteString(stderr, prompt)
+		var mu sync.Mutex
+		canceled := false
 		promptDone := make(chan struct{})
 		watcherDone := make(chan struct{})
 		go func() {
 			defer close(watcherDone)
 			select {
 			case <-ctx.Done():
+				mu.Lock()
+				canceled = true
 				if savedTerm != nil {
 					_ = term.Restore(fd, savedTerm)
 					_, _ = io.WriteString(stderr, "\n")
 				}
 				if code, msg, ok := dotcli.ExitCodeForSignal(ctx); ok {
 					_, _ = io.WriteString(stderr, msg)
+					mu.Unlock()
 					onExit(code)
-				} else {
-					_, _ = io.WriteString(stderr, "Cancelled.\n")
-					onExit(130)
+					return
 				}
+				_, _ = io.WriteString(stderr, "Cancelled.\n")
+				mu.Unlock()
+				onExit(130)
 			case <-promptDone:
 			}
 		}()
-		_, _ = io.WriteString(stderr, prompt)
-		b, err := term.ReadPassword(fd)
+		b, err := readPassword(fd)
 		close(promptDone)
 		<-watcherDone
-		_, _ = io.WriteString(stderr, "\n")
+		mu.Lock()
+		if !canceled {
+			_, _ = io.WriteString(stderr, "\n")
+		}
+		mu.Unlock()
 		return string(b), err
 	}
 }
@@ -200,6 +224,9 @@ func runWithContext(ctx context.Context, args []string, stdin io.Reader, stdout,
 		return 0
 	}
 	if p.version {
+		if p.parseErr != nil || p.mode != "" || p.asJSON || len(p.rest) > 0 {
+			return reportErr(stderr, p.noColor, errs.NewUsage("usage: with-secret [-V|--version]"))
+		}
 		if _, err := fmt.Fprintf(stdout, "with-secret version %s\n", buildinfo.EffectiveVersion()); err != nil && !errors.Is(err, syscall.EPIPE) {
 			return 1
 		}

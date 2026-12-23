@@ -13,7 +13,6 @@ import (
 	"maps"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -24,6 +23,7 @@ import (
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
+	"github.com/fmind/dot/dot/internal/runner"
 )
 
 // SkillLoadsSchema identifies the versioned JSON payload for `dot context loads --json`.
@@ -243,23 +243,15 @@ func agyTranscripts(root string) []string {
 
 const agyParentsQuery = "SELECT conversation_id, parent_conversation_id FROM conversation_summaries WHERE parent_conversation_id IS NOT NULL AND parent_conversation_id != ''"
 
-func agyParentsFromSQLite3(ctx context.Context, sqliteBin, dbPath string) (map[string]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	//nolint:gosec // G204: dbPath is the local agy conversation_summaries.db path.
-	cmd := exec.CommandContext(ctx, sqliteBin, "-readonly", "-json", dbPath, agyParentsQuery)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	if len(bytes.TrimSpace(out)) == 0 {
+func parseAgyParentsJSON(raw []byte) (map[string]string, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
 		return map[string]string{}, nil
 	}
 	var rows []struct {
 		CID string `json:"conversation_id"`
 		PID string `json:"parent_conversation_id"`
 	}
-	if err := json.Unmarshal(out, &rows); err != nil {
+	if err := json.Unmarshal(raw, &rows); err != nil {
 		return nil, err
 	}
 	parents := make(map[string]string, len(rows))
@@ -271,55 +263,52 @@ func agyParentsFromSQLite3(ctx context.Context, sqliteBin, dbPath string) (map[s
 	return parents, nil
 }
 
-func agyParentsFromPython(ctx context.Context, pyBin, dbPath string) (map[string]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	uri := "file:" + url.PathEscape(dbPath) + "?mode=ro"
+func agyParentsFromSQLite3(ctx context.Context, r runner.Runner, sqliteBin, dbPath string) (map[string]string, error) {
+	res, err := r.Run(ctx, []string{sqliteBin, "-readonly", "-json", dbPath, agyParentsQuery}, runner.RunOptions{
+		Timeout: 5 * time.Second,
+		Check:   true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseAgyParentsJSON([]byte(res.Stdout))
+}
+
+func agyParentsFromPython(ctx context.Context, r runner.Runner, pyBin, dbPath string) (map[string]string, error) {
+	uri := (&url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=ro"}).String()
 	script := `import json, sqlite3, sys
 with sqlite3.connect(sys.argv[1], uri=True) as conn:
     rows = conn.execute(sys.argv[2]).fetchall()
 print(json.dumps([{"conversation_id": r[0], "parent_conversation_id": r[1]} for r in rows if isinstance(r[0], str) and isinstance(r[1], str) and r[0] and r[1] and r[0] != r[1]]))`
-	//nolint:gosec // G204: fallback read-only SQLite query when sqlite3 CLI is absent.
-	cmd := exec.CommandContext(ctx, pyBin, "-I", "-c", script, uri, agyParentsQuery)
-	out, err := cmd.Output()
+	res, err := r.Run(ctx, []string{pyBin, "-I", "-c", script, uri, agyParentsQuery}, runner.RunOptions{
+		Timeout: 5 * time.Second,
+		Check:   true,
+	})
 	if err != nil {
 		return nil, err
 	}
-	var rows []struct {
-		CID string `json:"conversation_id"`
-		PID string `json:"parent_conversation_id"`
-	}
-	if err := json.Unmarshal(out, &rows); err != nil {
-		return nil, err
-	}
-	parents := make(map[string]string, len(rows))
-	for _, r := range rows {
-		if r.CID != "" && r.PID != "" && r.CID != r.PID {
-			parents[r.CID] = r.PID
-		}
-	}
-	return parents, nil
+	return parseAgyParentsJSON([]byte(res.Stdout))
 }
 
-func agyParents(ctx context.Context, dbPath string) map[string]string {
+func agyParents(ctx context.Context, r runner.Runner, dbPath string) map[string]string {
 	if _, ok := fileMtime(dbPath); !ok {
 		return nil
 	}
-	if sqliteBin, err := exec.LookPath("sqlite3"); err == nil {
-		if parents, err := agyParentsFromSQLite3(ctx, sqliteBin, dbPath); err == nil {
+	if sqliteBin, ok := r.Which("sqlite3"); ok {
+		if parents, err := agyParentsFromSQLite3(ctx, r, sqliteBin, dbPath); err == nil {
 			return parents
 		}
 	}
-	if pyBin, err := exec.LookPath("python3"); err == nil {
-		if parents, err := agyParentsFromPython(ctx, pyBin, dbPath); err == nil {
+	if pyBin, ok := r.Which("python3"); ok {
+		if parents, err := agyParentsFromPython(ctx, r, pyBin, dbPath); err == nil {
 			return parents
 		}
 	}
 	return nil
 }
 
-func agyGroups(ctx context.Context, appDir string, since time.Time) [][]string {
-	parents := agyParents(ctx, filepath.Join(appDir, "conversation_summaries.db"))
+func agyGroups(ctx context.Context, r runner.Runner, appDir string, since time.Time) [][]string {
+	parents := agyParents(ctx, r, filepath.Join(appDir, "conversation_summaries.db"))
 	type timedPath struct {
 		mtime time.Time
 		path  string
@@ -398,15 +387,16 @@ type loadSource struct {
 	groups [][]string
 }
 
-func repoCreatedDates(ctx context.Context, gitBin, parentDir string, entries []resolvedSkill) map[string]string {
-	topCtx, topCancel := context.WithTimeout(ctx, 5*time.Second)
-	defer topCancel()
-	//nolint:gosec // G204: gitBin comes from LookPath and parentDir is a resolved skill directory.
-	topOut, err := exec.CommandContext(topCtx, gitBin, "-C", parentDir, "rev-parse", "--show-toplevel").Output()
+func repoCreatedDates(ctx context.Context, r runner.Runner, gitBin, parentDir string, entries []resolvedSkill) map[string]string {
+	topRes, err := r.Run(ctx, []string{gitBin, "-C", parentDir, "rev-parse", "--show-toplevel"}, runner.RunOptions{
+		Timeout:  5 * time.Second,
+		Check:    true,
+		UnsetEnv: runner.LocalGitEnvVars(),
+	})
 	if err != nil {
 		return nil
 	}
-	rawTop := strings.TrimSpace(string(topOut))
+	rawTop := strings.TrimSpace(topRes.Stdout)
 	if rawTop == "" {
 		return nil
 	}
@@ -415,8 +405,8 @@ func repoCreatedDates(ctx context.Context, gitBin, parentDir string, entries []r
 		repoRoot = rawTop
 	}
 	relToName := make(map[string]string, len(entries))
-	args := make([]string, 0, len(entries)+9)
-	args = append(args, "-C", repoRoot, "-c", "core.quotepath=false", "log", "--no-renames", "--diff-filter=A", "--name-only", "--format=%cs", "--")
+	args := make([]string, 0, len(entries)+10)
+	args = append(args, gitBin, "-C", repoRoot, "-c", "core.quotepath=false", "log", "--no-renames", "--diff-filter=A", "--name-only", "--format=%cs", "--")
 	for _, e := range entries {
 		rel, err := filepath.Rel(repoRoot, e.resolved)
 		if err != nil {
@@ -429,16 +419,17 @@ func repoCreatedDates(ctx context.Context, gitBin, parentDir string, entries []r
 	if len(relToName) == 0 {
 		return nil
 	}
-	logCtx, logCancel := context.WithTimeout(ctx, 10*time.Second)
-	defer logCancel()
-	//nolint:gosec // G204: gitBin comes from LookPath; paths follow `--`.
-	logOut, err := exec.CommandContext(logCtx, gitBin, args...).Output()
+	logRes, err := r.Run(ctx, args, runner.RunOptions{
+		Timeout:  10 * time.Second,
+		Check:    true,
+		UnsetEnv: runner.LocalGitEnvVars(),
+	})
 	if err != nil {
 		return nil
 	}
 	dates := make(map[string]string)
 	currentDate := ""
-	for line := range strings.SplitSeq(string(logOut), "\n") {
+	for line := range strings.SplitSeq(logRes.Stdout, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if len(trimmed) == 10 && trimmed[4] == '-' && trimmed[7] == '-' {
 			currentDate = trimmed
@@ -456,9 +447,9 @@ type resolvedSkill struct {
 	resolved string
 }
 
-func gitCreatedDates(ctx context.Context, skillsDir string) map[string]string {
-	gitBin, err := exec.LookPath("git")
-	if err != nil {
+func gitCreatedDates(ctx context.Context, r runner.Runner, skillsDir string) map[string]string {
+	gitBin, ok := r.Which("git")
+	if !ok {
 		return nil
 	}
 	matches, err := filepath.Glob(filepath.Join(skillsDir, "*", "SKILL.md"))
@@ -482,7 +473,7 @@ func gitCreatedDates(ctx context.Context, skillsDir string) map[string]string {
 	}
 	dates := make(map[string]string)
 	for parentDir, entries := range byRepo {
-		maps.Copy(dates, repoCreatedDates(ctx, gitBin, parentDir, entries))
+		maps.Copy(dates, repoCreatedDates(ctx, r, gitBin, parentDir, entries))
 	}
 	return dates
 }
@@ -511,10 +502,10 @@ func frontmatterCreatedDate(path string) (string, bool) {
 	return m[1], true
 }
 
-func skillCreatedDates(ctx context.Context, skillsDir string, days int) (map[string]string, map[string]bool) {
+func skillCreatedDates(ctx context.Context, r runner.Runner, skillsDir string, days int) (map[string]string, map[string]bool) {
 	now := time.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	allDates := gitCreatedDates(ctx, skillsDir)
+	allDates := gitCreatedDates(ctx, r, skillsDir)
 	if allDates == nil {
 		allDates = make(map[string]string)
 	}
@@ -584,20 +575,23 @@ func tallyLoadGroup(loader lineLoader, group []string, catalog map[string]struct
 }
 
 // BuildLoadsReport counts sessions that loaded each skill across local agy, Copilot CLI, and Pi transcripts.
-func BuildLoadsReport(ctx context.Context, home, skillsDir string, days, audit int) (SkillLoadsReport, error) {
+func BuildLoadsReport(ctx context.Context, r runner.Runner, home, skillsDir string, days, audit int) (SkillLoadsReport, error) {
 	if days < 1 || audit < 2 {
 		return SkillLoadsReport{}, errs.NewUsage("--days must be at least 1 and --audit at least 2")
 	}
+	if r == nil {
+		r = runner.NewOSRunner()
+	}
 	catalog, err := discoverCatalog(skillsDir)
 	if err != nil {
-		return SkillLoadsReport{}, errs.New(errs.CodeRuntime, fmt.Sprintf("unreadable skills directory %s (%v)", skillsDir, err))
+		return SkillLoadsReport{}, fmt.Errorf("unreadable skills directory %s (%w)", skillsDir, err)
 	}
 	if len(catalog) == 0 {
 		return SkillLoadsReport{}, errs.NewUsage("no skills found under " + skillsDir)
 	}
 	since := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 	sources := []loadSource{
-		{loader: agyLoads, groups: agyGroups(ctx, filepath.Join(home, ".gemini", "antigravity-cli"), since)},
+		{loader: agyLoads, groups: agyGroups(ctx, r, filepath.Join(home, ".gemini", "antigravity-cli"), since)},
 		{loader: copilotLoads, groups: copilotGroups(filepath.Join(home, ".copilot", "session-state"), since)},
 		{loader: piLoads, groups: piGroups(filepath.Join(home, ".pi", "agent", "sessions"), since)},
 	}
@@ -619,7 +613,7 @@ func BuildLoadsReport(ctx context.Context, home, skillsDir string, days, audit i
 			}
 		}
 	}
-	allCreated, recent := skillCreatedDates(ctx, skillsDir, days)
+	allCreated, recent := skillCreatedDates(ctx, r, skillsDir, days)
 	rows := make([]SkillLoadRow, 0, len(catalog))
 	for name := range catalog {
 		var created *string
@@ -694,7 +688,7 @@ func RunLoads(ctx context.Context, s *cli.State, opts LoadOptions) error {
 	} else {
 		skillsDir = config.ExpandPath(skillsDir, home)
 	}
-	rep, err := BuildLoadsReport(ctx, home, skillsDir, opts.Days, opts.Audit)
+	rep, err := BuildLoadsReport(ctx, s.Runner, home, skillsDir, opts.Days, opts.Audit)
 	if err != nil {
 		return err
 	}

@@ -12,8 +12,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v4"
-
-	"github.com/fmind/dot/dot/internal/errs"
+	"go.yaml.in/yaml/v4/plugin/aliasdata"
+	"go.yaml.in/yaml/v4/plugin/loaderlimits"
 )
 
 const (
@@ -146,7 +146,7 @@ func filePathInHome(arg, home string) (string, bool, error) {
 		if home == "" {
 			resolved, err := os.UserHomeDir()
 			if err != nil || resolved == "" {
-				return "", true, errs.New(errs.CodeConfig, "home directory is not set; set HOME or pass --config")
+				return "", true, errors.New("home directory is not set; set HOME or pass --config")
 			}
 			home = resolved
 		}
@@ -155,7 +155,7 @@ func filePathInHome(arg, home string) (string, bool, error) {
 	if (arg == "~" || strings.HasPrefix(arg, "~/")) && home == "" {
 		resolved, err := os.UserHomeDir()
 		if err != nil || resolved == "" {
-			return "", false, errs.New(errs.CodeConfig, "home directory is not set; set HOME or pass an absolute --config")
+			return "", false, errors.New("home directory is not set; set HOME or pass an absolute --config")
 		}
 		home = resolved
 	}
@@ -174,51 +174,74 @@ func LoadInHome(arg, home string) (LoadResult, error) {
 			return LoadResult{Path: resolved, Exists: false, Config: Default()}, nil
 		}
 		if errors.Is(err, os.ErrNotExist) {
-			return LoadResult{}, errs.New(errs.CodeConfig, "failed to read config file at "+resolved)
+			return LoadResult{}, errors.New("failed to read config file at " + resolved)
 		}
-		return LoadResult{}, errs.Wrap(errs.CodeConfig, fmt.Sprintf("failed to read config file at %s: %v", resolved, err), err)
+		return LoadResult{}, fmt.Errorf("failed to read config file at %s: %w", resolved, err)
 	}
-	node, err := DecodeSingleYAMLDocument(data, resolved)
+	node, ok, err := DecodeSingleYAMLDocument(data, resolved)
 	if err != nil {
-		return LoadResult{}, errs.Wrap(errs.CodeConfig, err.Error(), err)
+		return LoadResult{}, err
 	}
-	if node == nil {
+	if !ok {
 		return LoadResult{Path: resolved, Exists: true, Config: Default()}, nil
 	}
 	cfg, err := parseConfigNode(node)
 	if err != nil {
-		return LoadResult{}, errs.Wrap(errs.CodeConfig, fmt.Sprintf("invalid config file at %s (validation error): %s; fix %s", resolved, err, resolved), err)
+		return LoadResult{}, fmt.Errorf("invalid config file at %s (validation error): %w; fix %s", resolved, err, resolved)
 	}
 	return LoadResult{Path: resolved, Exists: true, Config: cfg}, nil
 }
 
-// DecodeSingleYAMLDocument parses exactly one YAML document with duplicate-key checking enabled.
-func DecodeSingleYAMLDocument(data []byte, path string) (*yaml.Node, error) {
-	dec := yaml.NewDecoder(bytes.NewReader(data))
+// DecodeSingleYAMLDocument parses exactly one YAML document with parse-time depth/alias limits
+// and post-parse duplicate-key, scalar-key, and total node-count enforcement.
+func DecodeSingleYAMLDocument(data []byte, path string) (*yaml.Node, bool, error) {
+	aliasPlugin, err := aliasdata.New(aliasdata.WithDisable(true))
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to parse config file at %s: %w", path, err)
+	}
+	loader, err := yaml.NewLoader(
+		bytes.NewReader(data),
+		yaml.WithPlugin(loaderlimits.New(loaderlimits.DepthValue(maxYAMLDepth))),
+		yaml.WithPlugin(aliasPlugin),
+	)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to parse config file at %s: %w", path, err)
+	}
 	var doc yaml.Node
-	if err := dec.Decode(&doc); err != nil {
+	if err := loader.Load(&doc); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil, nil
+			return nil, false, nil
 		}
-		return nil, fmt.Errorf("failed to parse config file at %s: invalid YAML%s", path, yamlLocation(err))
+		return nil, false, formatYAMLLoadError(path, err)
 	}
 	var extra yaml.Node
-	if err := dec.Decode(&extra); err == nil {
-		return nil, fmt.Errorf("config file at %s must contain exactly one YAML document", path)
+	if err := loader.Load(&extra); err == nil {
+		return nil, false, fmt.Errorf("config file at %s must contain exactly one YAML document", path)
 	} else if !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("failed to parse config file at %s: invalid YAML%s", path, yamlLocation(err))
+		return nil, false, formatYAMLLoadError(path, err)
 	}
 	if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 {
 		root := doc.Content[0]
 		if root.Kind == yaml.ScalarNode && root.Tag == "!!null" {
-			return nil, nil
+			return nil, false, nil
 		}
 		if err := CheckDuplicateKeys(root, nil); err != nil {
-			return nil, fmt.Errorf("failed to parse config file at %s: %w", path, err)
+			return nil, false, fmt.Errorf("failed to parse config file at %s: %w", path, err)
 		}
-		return root, nil
+		return root, true, nil
 	}
-	return nil, nil
+	return nil, false, nil
+}
+
+func formatYAMLLoadError(path string, err error) error {
+	msg := err.Error()
+	if strings.Contains(msg, "exceeded max depth") {
+		return fmt.Errorf("failed to parse config file at %s: exceeds maximum YAML nesting depth (%d)", path, maxYAMLDepth)
+	}
+	if strings.Contains(msg, "aliases are disabled") {
+		return fmt.Errorf("failed to parse config file at %s: YAML aliases are not supported", path)
+	}
+	return fmt.Errorf("failed to parse config file at %s: invalid YAML%s", path, yamlLocation(err))
 }
 
 func yamlLocation(err error) string {

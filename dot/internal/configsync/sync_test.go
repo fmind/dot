@@ -34,6 +34,12 @@ func TestJSONCPreserves64BitIntegersAndStripsComments(t *testing.T) {
 	if _, err := configsync.ParseJSONObject(`{"bad": /* unclosed`, "bad.jsonc", "jsonc"); err == nil {
 		t.Fatal("expected unterminated block comment error")
 	}
+	if _, err := configsync.ParseJSONObject(`{"a": 1, "a": 2}`, "dup.json", "json"); err == nil {
+		t.Fatal("expected duplicate JSON key error")
+	}
+	if _, err := configsync.ParseJSONObject(`{"a": 1/*comment*/2}`, "paste.jsonc", "jsonc"); err == nil {
+		t.Fatal("expected block-comment token pasting syntax error")
+	}
 }
 
 func FuzzJSONC(f *testing.F) {
@@ -94,8 +100,8 @@ func TestSyncConfigsCheckDiffJSONAndSkillPruning(t *testing.T) {
 	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	if err := configsync.Run(t.Context(), s, configsync.Options{Source: src, Diff: true, Quiet: true}); errs.CodeOf(err) != errs.CodeUsage {
-		t.Fatalf("expected usage error for --diff --quiet, got %v", err)
+	if _, ok := errors.AsType[*errs.UsageError](configsync.Run(t.Context(), s, configsync.Options{Source: src, Diff: true, Quiet: true})); !ok {
+		t.Fatalf("expected usage error for --diff --quiet")
 	}
 
 	out.Reset()
@@ -153,7 +159,7 @@ func TestSyncConfigsCheckDiffJSONAndSkillPruning(t *testing.T) {
 func TestUnifiedDiffContextPrefixIsSpace(t *testing.T) {
 	t.Parallel()
 
-	diff := configsync.UnifiedDiff(t.Context(), "line1\nold\nline3\n", "line1\nnew\nline3\n", "a/file", "b/file")
+	diff := configsync.UnifiedDiff("line1\nold\nline3\n", "line1\nnew\nline3\n", "a/file", "b/file")
 	lines := strings.Split(strings.TrimSuffix(diff, "\n"), "\n")
 	if len(lines) < 5 {
 		t.Fatalf("unexpected diff:\n%s", diff)

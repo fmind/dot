@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/cli"
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -62,7 +61,7 @@ func TestStateProbeCachingValidationAndRequireTools(t *testing.T) {
 		t.Fatalf("calls after clear = %d, want 2", calls)
 	}
 
-	boom := errs.New(errs.CodeAuth, "probe boom")
+	boom := errors.New("probe boom")
 	if _, err := s.RunProbe(t.Context(), "b", func(_ context.Context) (runner.CommandResult, error) { return runner.CommandResult{}, boom }); !errors.Is(err, boom) {
 		t.Fatalf("got %v, want boom", err)
 	}

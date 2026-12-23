@@ -10,7 +10,6 @@ import (
 	"sync"
 
 	"github.com/fmind/dot/dot/internal/config"
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -133,7 +132,7 @@ func (s *State) RequireTools(commands [][]string) error {
 	}
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		return errs.New(errs.CodeMissingTool, "required tools are missing: "+strings.Join(missing, ", ")+"; install them with mise and retry")
+		return errors.New("required tools are missing: " + strings.Join(missing, ", ") + "; install them with mise and retry")
 	}
 	return nil
 }

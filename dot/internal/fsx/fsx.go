@@ -11,8 +11,6 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/fmind/dot/dot/internal/errs"
 )
 
 // ReadDirNamesFD reads entry names from an open directory descriptor without re-opening by path.
@@ -67,7 +65,7 @@ func RejectSymlinkPath(path, home, label string) error {
 	rel, err := relWithinHome(home, path)
 	if err != nil {
 		if isSymlink(path) {
-			return errs.New(errs.CodePermission, "refusing symlinked "+label+": "+path)
+			return errors.New("refusing symlinked " + label + ": " + path)
 		}
 		return nil
 	}
@@ -78,7 +76,7 @@ func RejectSymlinkPath(path, home, label string) error {
 	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		cur = filepath.Join(cur, part)
 		if isSymlink(cur) {
-			return errs.New(errs.CodePermission, "refusing symlinked "+label+": "+cur)
+			return errors.New("refusing symlinked " + label + ": " + cur)
 		}
 	}
 	return nil
@@ -110,10 +108,10 @@ func LstatRegular(path, label string) (os.FileInfo, bool, error) {
 		return nil, false, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, false, errs.New(errs.CodePermission, "refusing symlinked "+label+": "+path)
+		return nil, false, errors.New("refusing symlinked " + label + ": " + path)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, false, errs.New(errs.CodePermission, "refusing non-regular "+label+": "+path)
+		return nil, false, errors.New("refusing non-regular " + label + ": " + path)
 	}
 	return info, true, nil
 }
@@ -249,7 +247,7 @@ func tightenEntryInDir(dirFD int, dir, name string) string {
 // WriteAtomicFile replaces path atomically via a synced temp file in the same directory.
 func WriteAtomicFile(path string, content []byte, mode os.FileMode) error {
 	if isSymlink(path) {
-		return errs.New(errs.CodePermission, "refusing to overwrite symlink: "+path)
+		return errors.New("refusing to overwrite symlink: " + path)
 	}
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
@@ -297,7 +295,7 @@ func ResolveHome(home string) (string, error) {
 	}
 	resolved, err := os.UserHomeDir()
 	if err != nil || resolved == "" {
-		return "", errs.New(errs.CodeConfig, "home directory is not set; set HOME before running this command")
+		return "", errors.New("home directory is not set; set HOME before running this command")
 	}
 	return resolved, nil
 }
@@ -361,6 +359,16 @@ func ParseMiseBinPaths(stdout string) string {
 func IsOwnedByCurrentUser(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return ok && IsCurrentUID(st.Uid)
+}
+
+// ReadRootFile reads rel confined inside baseDir via os.OpenRoot, blocking traversal and symlink escapes.
+func ReadRootFile(baseDir, rel string) ([]byte, error) {
+	root, err := os.OpenRoot(baseDir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.ReadFile(rel)
 }
 
 // LookInPath searches pathList for an executable regular file named tool.

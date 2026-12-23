@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/fmind/dot/dot/internal/cli"
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 )
@@ -157,7 +156,7 @@ func RunPull(ctx context.Context, s *cli.State, opts PullOptions) error {
 		return err
 	}
 	if failures > 0 {
-		return errs.New(errs.CodeRuntime, fmt.Sprintf("failed to pull %d repositories", failures))
+		return fmt.Errorf("failed to pull %d repositories", failures)
 	}
 	return nil
 }

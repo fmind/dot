@@ -2,6 +2,7 @@ package configsync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -68,7 +69,7 @@ func resolveAbsReal(p string) (string, error) {
 	return abs, nil
 }
 
-func syncJSONSpecs(ctx context.Context, configDir, resolvedHome, activeOS string, write, wantDiff bool) ([]Result, error) {
+func syncJSONSpecs(configDir, resolvedHome, activeOS string, write, wantDiff bool) ([]Result, error) {
 	entries, err := os.ReadDir(configDir)
 	if err != nil {
 		return nil, err
@@ -82,7 +83,7 @@ func syncJSONSpecs(ctx context.Context, configDir, resolvedHome, activeOS string
 	slices.Sort(specFiles)
 	results := make([]Result, 0, len(specFiles))
 	for _, sp := range specFiles {
-		res, err := syncOneSpec(ctx, sp, resolvedHome, activeOS, write, wantDiff)
+		res, err := syncOneSpec(sp, resolvedHome, activeOS, write, wantDiff)
 		if err != nil {
 			return nil, err
 		}
@@ -91,7 +92,7 @@ func syncJSONSpecs(ctx context.Context, configDir, resolvedHome, activeOS string
 	return results, nil
 }
 
-func syncShellSpecFile(ctx context.Context, configDir, resolvedHome, activeOS string, write, wantDiff bool) ([]Result, error) {
+func syncShellSpecFile(configDir, resolvedHome, activeOS string, write, wantDiff bool) ([]Result, error) {
 	shellSpec := filepath.Join(configDir, "shell.yaml")
 	si, err := os.Stat(shellSpec)
 	if err != nil || !si.Mode().IsRegular() {
@@ -103,7 +104,7 @@ func syncShellSpecFile(ctx context.Context, configDir, resolvedHome, activeOS st
 	}
 	results := make([]Result, 0, len(shellEntries))
 	for _, se := range shellEntries {
-		res, err := syncOneShellEntry(ctx, shellSpec, se, resolvedHome, activeOS, write, wantDiff)
+		res, err := syncOneShellEntry(shellSpec, se, resolvedHome, activeOS, write, wantDiff)
 		if err != nil {
 			return nil, err
 		}
@@ -113,6 +114,9 @@ func syncShellSpecFile(ctx context.Context, configDir, resolvedHome, activeOS st
 }
 
 func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	home, err := fsx.ResolveHome(opts.Home)
 	if err != nil {
 		return nil, err
@@ -132,13 +136,13 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	configDir := filepath.Join(resolvedSource, "configs")
 	info, err := os.Stat(configDir)
 	if err != nil || !info.IsDir() {
-		return nil, errs.New(errs.CodeRuntime, "config specs directory not found: "+configDir)
+		return nil, errors.New("config specs directory not found: " + configDir)
 	}
-	results, err := syncJSONSpecs(ctx, configDir, resolvedHome, activeOS, opts.Write, opts.Diff)
+	results, err := syncJSONSpecs(configDir, resolvedHome, activeOS, opts.Write, opts.Diff)
 	if err != nil {
 		return nil, err
 	}
-	shellRes, err := syncShellSpecFile(ctx, configDir, resolvedHome, activeOS, opts.Write, opts.Diff)
+	shellRes, err := syncShellSpecFile(configDir, resolvedHome, activeOS, opts.Write, opts.Diff)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +187,7 @@ func Run(ctx context.Context, s *cli.State, opts Options) error {
 		if opts.Source != "" {
 			return errs.NewUsage(fmt.Sprintf("invalid --source path %s: %v", rawSource, err))
 		}
-		return errs.New(errs.CodeRuntime, fmt.Sprintf("invalid CHEZMOI_SOURCE_DIR %s: %v", rawSource, err))
+		return fmt.Errorf("invalid CHEZMOI_SOURCE_DIR %s: %w", rawSource, err)
 	}
 	results, err := SyncConfigs(ctx, ConfigsOptions{
 		Source: source,

@@ -131,14 +131,14 @@ func resolveRoot(raw, home string) (string, error) {
 	expanded := config.ExpandPath(raw, home)
 	abs, err := filepath.Abs(expanded)
 	if err != nil {
-		return "", errs.New(errs.CodeRuntime, "invalid path "+raw+": "+err.Error())
+		return "", errors.New("invalid path " + raw + ": " + err.Error())
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return abs, nil
 		}
-		return "", errs.New(errs.CodeRuntime, "invalid path "+raw+": "+err.Error())
+		return "", errors.New("invalid path " + raw + ": " + err.Error())
 	}
 	return resolved, nil
 }
@@ -151,7 +151,7 @@ func resolveGlobalRoots(globalRoot, source, home string) (agents, skills, subage
 		}
 		info, aErr := os.Stat(filepath.Join(src, "dot_agents", "AGENTS.md"))
 		if !isDirFollowing(filepath.Join(src, "skills")) || aErr != nil || !info.Mode().IsRegular() {
-			return "", "", "", errs.New(errs.CodeRuntime, "invalid dot source: "+src+"; expected skills/ and dot_agents/AGENTS.md")
+			return "", "", "", errors.New("invalid dot source: " + src + "; expected skills/ and dot_agents/AGENTS.md")
 		}
 		return filepath.Join(src, "dot_agents", "AGENTS.md"), filepath.Join(src, "skills"), filepath.Join(src, "dot_agents", "supagents"), nil
 	}
@@ -175,7 +175,7 @@ func BuildReport(project, globalRoot, source, home string) (Report, error) {
 		return Report{}, err
 	}
 	if !isDirFollowing(proj) {
-		return Report{}, errs.New(errs.CodeRuntime, "project directory does not exist: "+proj)
+		return Report{}, errors.New("project directory does not exist: " + proj)
 	}
 	globalAgents, globalSkills, globalSubagents, err := resolveGlobalRoots(globalRoot, source, home)
 	if err != nil {

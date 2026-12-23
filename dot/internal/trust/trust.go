@@ -2,6 +2,7 @@ package trust
 
 import (
 	"context"
+	"errors"
 	"io"
 	"path"
 	"path/filepath"
@@ -93,7 +94,7 @@ func collectTrustTargets(ctx context.Context, s *cli.State, targets []string, ho
 	folders = make([]string, 0, len(selected))
 	for f := range selected {
 		if _, bad := forbidden[f]; bad {
-			return nil, nil, errs.New(errs.CodeRuntime, "refusing to trust "+f+": it contains the home directory")
+			return nil, nil, errors.New("refusing to trust " + f + ": it contains the home directory")
 		}
 		folders = append(folders, f)
 	}

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,7 +69,7 @@ func planWorkspace(s *cli.State, grants []string) (dryRunProvider, []string, err
 	}
 	all := append(slices.Clone(configured), extra...)
 	if len(all) > config.WorkspaceScopeLimit {
-		return dryRunProvider{}, nil, errs.New(errs.CodeAuth, fmt.Sprintf("Workspace login would request %d scopes, exceeding the %d-scope limit", len(all), config.WorkspaceScopeLimit))
+		return dryRunProvider{}, nil, fmt.Errorf("workspace login would request %d scopes, exceeding the %d-scope limit", len(all), config.WorkspaceScopeLimit)
 	}
 	cmd := []string{"gws", "auth", "login", "--scopes", strings.Join(all, ",")}
 	return dryRunProvider{
@@ -161,16 +162,16 @@ func loginWorkspace(ctx context.Context, s *cli.State, force bool, grants []stri
 		return err
 	}
 	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		return errs.New(errs.CodeAuth, fmt.Sprintf("could not create Workspace config directory: %v", err))
+		return fmt.Errorf("could not create Workspace config directory: %w", err)
 	}
 	dirFD, dirSt, err := fsx.OpenOwnedDir(configDir)
 	if err != nil {
-		return errs.New(errs.CodeAuth, fmt.Sprintf("Workspace config directory must be owner-only (chmod 700): %v", err))
+		return fmt.Errorf("workspace config directory must be owner-only (chmod 700): %w", err)
 	}
 	if uint64(dirSt.Mode&0o7777)&^0o700 != 0 {
 		if cerr := unix.Fchmod(dirFD, 0o700); cerr != nil {
 			_ = unix.Close(dirFD)
-			return errs.New(errs.CodeAuth, fmt.Sprintf("could not secure Workspace config directory (chmod 700): %v", cerr))
+			return fmt.Errorf("could not secure Workspace config directory (chmod 700): %w", cerr)
 		}
 	}
 	_ = unix.Close(dirFD)
@@ -187,7 +188,7 @@ func loginWorkspace(ctx context.Context, s *cli.State, force bool, grants []stri
 		return err
 	}
 	if !ready {
-		return errs.New(errs.CodeAuth, "Workspace login did not satisfy the requested scopes; inspect gws auth status and retry")
+		return errors.New("workspace login did not satisfy the requested scopes; inspect gws auth status and retry")
 	}
 	if len(extra) > 0 {
 		notice(s, "One-off Workspace scopes granted: "+strings.Join(extra, ", ")+". Run dot login workspace --force to reset.", "warn")
@@ -205,7 +206,7 @@ func loginGitHub(ctx context.Context, s *cli.State, force bool, grants []string,
 	}
 	var entry *GitHubEntry
 	if !force {
-		entry, err = GitHubStatus(ctx, s)
+		entry, _, err = GitHubStatus(ctx, s)
 		if err != nil {
 			return err
 		}
@@ -223,7 +224,7 @@ func loginGitHub(ctx context.Context, s *cli.State, force bool, grants []string,
 		if err := executeInteractive(ctx, s, plan.Commands[0]); err != nil {
 			return err
 		}
-		entry, err = GitHubStatus(ctx, s)
+		entry, _, err = GitHubStatus(ctx, s)
 		if err != nil {
 			return err
 		}
@@ -236,7 +237,7 @@ func loginGitHub(ctx context.Context, s *cli.State, force bool, grants []string,
 		if err := executeInteractive(ctx, s, plan.Commands[1]); err != nil {
 			return err
 		}
-		entry, err = GitHubStatus(ctx, s)
+		entry, _, err = GitHubStatus(ctx, s)
 		if err != nil {
 			return err
 		}
@@ -246,7 +247,7 @@ func loginGitHub(ctx context.Context, s *cli.State, force bool, grants []string,
 		}
 	}
 	if !ready {
-		return errs.New(errs.CodeAuth, "GitHub authentication did not satisfy the requested scope policy; inspect gh auth status and retry")
+		return errors.New("GitHub authentication did not satisfy the requested scope policy; inspect gh auth status and retry")
 	}
 	warnPlaintext(s, entry)
 	if len(extra) > 0 {
@@ -295,7 +296,7 @@ func loginGCP(ctx context.Context, s *cli.State, force bool) error {
 		return err
 	}
 	if !cliOK || !adcOK {
-		return errs.New(errs.CodeAuth, "Google Cloud login did not provide usable CLI and ADC credentials; inspect gcloud auth and retry")
+		return errors.New("gcloud login did not provide usable CLI and ADC credentials; inspect gcloud auth and retry")
 	}
 	return nil
 }
@@ -304,7 +305,7 @@ func loginGCP(ctx context.Context, s *cli.State, force bool) error {
 func ProviderReady(ctx context.Context, s *cli.State, provider string, reconcile bool) (bool, error) {
 	switch provider {
 	case "github":
-		entry, err := GitHubStatus(ctx, s)
+		entry, _, err := GitHubStatus(ctx, s)
 		if err != nil {
 			return false, err
 		}

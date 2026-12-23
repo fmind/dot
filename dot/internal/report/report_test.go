@@ -104,6 +104,15 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 	if got := report.DisplayPath("/var/other"); got != "/var/other" {
 		t.Fatalf("DisplayPath = %q, want /var/other", got)
 	}
+	if got := report.DisplayPathInHome(home+"/nested/cfg.json", home); got != "~/nested/cfg.json" {
+		t.Fatalf("DisplayPathInHome = %q, want ~/nested/cfg.json", got)
+	}
+	if got := report.DisplayPathInHome(home, home); got != "~" {
+		t.Fatalf("DisplayPathInHome(home, home) = %q, want ~", got)
+	}
+	if got := report.DisplayPathInHome("/var/other", ""); got != "/var/other" {
+		t.Fatalf("DisplayPathInHome empty home = %q, want /var/other", got)
+	}
 
 	var jsonPipe bytes.Buffer
 	var jsonTTY ttyBuffer

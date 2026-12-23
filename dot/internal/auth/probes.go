@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
@@ -62,68 +62,65 @@ func probeJSON(ctx context.Context, s *cli.State, args []string) ([]byte, error)
 		return nil, err
 	}
 	if res.ReturnCode != 0 {
-		return nil, errs.New(errs.CodeAuth, args[0]+" status failed (exit "+strconv.Itoa(res.ReturnCode)+"); inspect the provider directly and retry")
+		return nil, errors.New(args[0] + " status failed (exit " + strconv.Itoa(res.ReturnCode) + "); inspect the provider directly and retry")
 	}
 	if strings.TrimSpace(res.Stdout) == "" {
-		return nil, errs.New(errs.CodeAuth, args[0]+" returned invalid status JSON; inspect the provider directly and retry")
+		return nil, errors.New(args[0] + " returned invalid status JSON; inspect the provider directly and retry")
 	}
 	return []byte(res.Stdout), nil
 }
 
 func unknownProvider(provider string) error {
-	return errs.New(errs.CodeAuth, provider+" authentication state is unknown; inspect native auth status or use dot login "+provider+" --force")
+	return errors.New(provider + " authentication state is unknown; inspect native auth status or use dot login " + provider + " --force")
 }
 
-// WorkspaceGranted returns granted Workspace OAuth scopes or nil when logged out.
-func WorkspaceGranted(ctx context.Context, s *cli.State) (map[string]struct{}, error) {
+// WorkspaceGranted returns granted Workspace OAuth scopes and whether a valid session exists.
+func WorkspaceGranted(ctx context.Context, s *cli.State) (map[string]struct{}, bool, error) {
 	raw, err := probeJSON(ctx, s, workspaceStatusCmd)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var generic map[string]any
 	if err := json.Unmarshal(raw, &generic); err != nil || generic == nil {
 		if err != nil {
-			return nil, errs.New(errs.CodeAuth, "gws returned invalid status JSON; inspect the provider directly and retry")
+			return nil, false, errors.New("gws returned invalid status JSON; inspect the provider directly and retry")
 		}
-		return nil, unknownProvider("workspace")
+		return nil, false, unknownProvider("workspace")
 	}
 	if authMethod, ok := generic["auth_method"].(string); ok && authMethod == "none" {
-		return nil, nil
+		return nil, false, nil
 	}
 	tokenValid, hasValid := generic["token_valid"].(bool)
 	if hasValid && !tokenValid {
-		return nil, nil
+		return nil, false, nil
 	}
 	if !hasValid {
-		return nil, unknownProvider("workspace")
+		return nil, false, unknownProvider("workspace")
 	}
 	rawScopes, ok := generic["scopes"].([]any)
 	if !ok {
-		return nil, unknownProvider("workspace")
+		return nil, false, unknownProvider("workspace")
 	}
 	out := make(map[string]struct{}, len(rawScopes))
 	for _, item := range rawScopes {
 		sc, ok := item.(string)
 		if !ok || !config.ScopeRe.MatchString(sc) {
-			return nil, unknownProvider("workspace")
+			return nil, false, unknownProvider("workspace")
 		}
 		expanded := config.ExpandGoogleScope(sc)
 		if !config.IsValidGoogleScope(expanded) {
-			return nil, unknownProvider("workspace")
+			return nil, false, unknownProvider("workspace")
 		}
 		out[expanded] = struct{}{}
 	}
-	return out, nil
+	return out, true, nil
 }
 
 // WorkspaceReady reports whether Workspace holds all configured plus extra scopes and no forbidden scopes.
 func WorkspaceReady(ctx context.Context, s *cli.State, grants []string) (bool, error) {
-	granted, err := WorkspaceGranted(ctx, s)
-	if err != nil {
+	granted, ok, err := WorkspaceGranted(ctx, s)
+	if err != nil || !ok {
 		return false, err
-	}
-	if granted == nil {
-		return false, nil
 	}
 	cfg, err := s.Config()
 	if err != nil {
@@ -148,23 +145,23 @@ func WorkspaceReady(ctx context.Context, s *cli.State, grants []string) (bool, e
 }
 
 // ParseGitHubEntry extracts the active github.com entry from `gh auth status --json hosts`.
-func ParseGitHubEntry(raw []byte) (*GitHubEntry, error) {
+func ParseGitHubEntry(raw []byte) (*GitHubEntry, bool, error) {
 	var top struct {
 		Hosts map[string][]map[string]any `json:"hosts"`
 	}
 	if err := json.Unmarshal(raw, &top); err != nil {
-		return nil, unknownProvider("github")
+		return nil, false, unknownProvider("github")
 	}
 	if top.Hosts == nil {
-		return nil, unknownProvider("github")
+		return nil, false, unknownProvider("github")
 	}
 	rawEntries, exists := top.Hosts[GitHubHost]
 	if !exists || len(rawEntries) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	for _, item := range rawEntries {
 		if item == nil {
-			return nil, unknownProvider("github")
+			return nil, false, unknownProvider("github")
 		}
 	}
 	var active []GitHubEntry
@@ -186,26 +183,26 @@ func ParseGitHubEntry(raw []byte) (*GitHubEntry, error) {
 		})
 	}
 	if len(active) != 1 {
-		return nil, unknownProvider("github")
+		return nil, false, unknownProvider("github")
 	}
 	entry := active[0]
 	if entry.State == "success" {
-		return &entry, nil
+		return &entry, true, nil
 	}
 	if entry.State == "error" {
 		low := strings.ToLower(entry.Error)
 		if strings.Contains(low, "token is invalid") || strings.Contains(low, "http 401") || strings.Contains(low, "401 unauthorized") {
-			return nil, nil
+			return nil, false, nil
 		}
 	}
-	return nil, unknownProvider("github")
+	return nil, false, unknownProvider("github")
 }
 
 // GitHubStatus probes and returns the active GitHub CLI host entry.
-func GitHubStatus(ctx context.Context, s *cli.State) (*GitHubEntry, error) {
+func GitHubStatus(ctx context.Context, s *cli.State) (*GitHubEntry, bool, error) {
 	raw, err := probeJSON(ctx, s, githubStatusCmd)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	return ParseGitHubEntry(raw)
 }
@@ -216,7 +213,7 @@ func GitHubReady(entry *GitHubEntry, reconcile bool, grants []string) (bool, err
 		return false, nil
 	}
 	if strings.TrimSpace(entry.Scopes) == "" {
-		return false, errs.New(errs.CodeAuth, "GitHub did not report OAuth scopes; inspect gh auth status before changing authentication")
+		return false, errors.New("GitHub did not report OAuth scopes; inspect gh auth status before changing authentication")
 	}
 	scopes := make(map[string]struct{})
 	granted := make(map[string]struct{})

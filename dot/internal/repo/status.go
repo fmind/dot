@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/fmind/dot/dot/internal/cli"
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -68,7 +67,7 @@ func readGitDirPointer(dir, dotGit string) string {
 	if !info.Mode().IsRegular() {
 		return ""
 	}
-	raw, err := os.ReadFile(dotGit) //nolint:gosec // G304: reads local repository .git gitdir pointer file.
+	raw, err := fsx.ReadRootFile(dir, ".git")
 	if err != nil {
 		return ""
 	}
@@ -97,7 +96,7 @@ func resolveGitDir(ctx context.Context, s *cli.State, dir string, deadline time.
 	}
 	gd := strings.TrimSpace(out)
 	if gd == "" {
-		return "", errs.New(errs.CodeRuntime, "Git returned an empty metadata directory")
+		return "", errors.New("git returned an empty metadata directory")
 	}
 	return gd, nil
 }
@@ -226,7 +225,7 @@ func RunStatus(ctx context.Context, s *cli.State, opts StatusOptions) error {
 		return err
 	}
 	if failed {
-		return errs.New(errs.CodeRuntime, "repository inspection is incomplete")
+		return errors.New("repository inspection is incomplete")
 	}
 	return nil
 }

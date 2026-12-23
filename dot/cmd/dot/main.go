@@ -40,7 +40,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 
 	"github.com/urfave/cli/v3"
@@ -77,6 +76,12 @@ func rootFlags() []cli.Flag {
 		&cli.BoolFlag{
 			Name:  "no-color",
 			Usage: "Disable ANSI color output",
+		},
+		&cli.BoolFlag{
+			Name:    "version",
+			Aliases: []string{"V"},
+			Local:   true,
+			Usage:   "print the version",
 		},
 	}
 }
@@ -156,12 +161,12 @@ func contextCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:       "Measure AGENTS.md, skill, and subagent discovery costs and duplicate names",
 		Description: "Read-only. --json emits discovery counts, budgets, duplicates, and warnings. Exit 0 on report or passing --check; 1 on failed --check or invalid input; 2 on usage error (--quiet with --details).\n\nExamples: dot context --check · dot context --source . --project . --details · dot context --check --json · dot context loads --days 30 --json",
 		Flags: append(sharedFlags(),
-			&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Value: ".", Usage: "Project root to measure"},
-			&cli.StringFlag{Name: "source", Usage: "Measure a dot source checkout instead of installed global files"},
-			&cli.BoolFlag{Name: "check", Usage: "Exit 1 at 5,000 instruction+skill or 2,000 subagent tokens per scope, or on duplicates"},
-			&cli.BoolFlag{Name: "details", Usage: "Include source paths and on-demand file costs in text output"},
-			jsonFlag(),
-			quietFlag(),
+			&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Value: ".", Local: true, Usage: "Project root to measure"},
+			&cli.StringFlag{Name: "source", Local: true, Usage: "Measure a dot source checkout instead of installed global files"},
+			&cli.BoolFlag{Name: "check", Local: true, Usage: "Exit 1 at 5,000 instruction+skill or 2,000 subagent tokens per scope, or on duplicates"},
+			&cli.BoolFlag{Name: "details", Local: true, Usage: "Include source paths and on-demand file costs in text output"},
+			&cli.BoolFlag{Name: "json", Aliases: []string{"j"}, Local: true, Usage: "Emit structured JSON"},
+			&cli.BoolFlag{Name: "quiet", Aliases: []string{"q"}, Local: true, Usage: "Emit concise output (also filters or trims --json payloads)"},
 		),
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
@@ -209,19 +214,20 @@ func stateFrom(c *cli.Command, stdin io.Reader) *dotcli.State {
 	return dotcli.New(effectiveString(c, "config"), effectiveBool(c, "no-color"), stdin, c.Root().Writer, c.Root().ErrWriter)
 }
 
-var cliGlobalsOnce sync.Once
+func handleRootVersion(ctx context.Context, c *cli.Command) (context.Context, error) {
+	if !c.Bool("version") {
+		return ctx, nil
+	}
+	if c.Args().Len() > 0 {
+		return ctx, errs.NewUsage("unexpected argument with --version: " + c.Args().First())
+	}
+	if _, err := fmt.Fprintf(c.Root().Writer, "dot version %s\n", c.Root().Version); err != nil {
+		return ctx, err
+	}
+	return ctx, &errs.SilentExitError{Code: 0}
+}
 
 func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *cli.Command {
-	cliGlobalsOnce.Do(func() {
-		cli.VersionPrinter = func(c *cli.Command) {
-			_, _ = fmt.Fprintf(c.Root().Writer, "dot version %s\n", c.Root().Version)
-		}
-		cli.VersionFlag = &cli.BoolFlag{
-			Name:    "version",
-			Aliases: []string{"V"},
-			Usage:   "print the version",
-		}
-	})
 	onUsage := func(_ context.Context, _ *cli.Command, err error, _ bool) error {
 		return cli.Exit(errs.NewUsage(err.Error()), 2)
 	}
@@ -266,6 +272,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 		Usage:                           "Manage workstation tools, repositories, and agent setup",
 		Description:                     rootDescription,
 		Version:                         buildinfo.EffectiveVersion(),
+		HideVersion:                     true,
 		Reader:                          stdin,
 		Writer:                          stdout,
 		ErrWriter:                       stderr,
@@ -275,6 +282,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 		OnUsageError:                    onUsage,
 		CommandNotFound:                 dotcli.CaptureCommandNotFound(unknownCmd),
 		Flags:                           rootFlags(),
+		Before:                          handleRootVersion,
 		Commands: []*cli.Command{
 			{
 				Name:         "check",

@@ -247,3 +247,87 @@ func TestOSRunnerExactEnvAndCheckStderr(t *testing.T) {
 		t.Fatalf("expected non-zero exit output size limit error, got %v", boundNZErr)
 	}
 }
+
+func TestOSRunnerInteractiveWhichGitEnvAndParallelEdges(t *testing.T) {
+	t.Parallel()
+
+	r := runner.NewOSRunner()
+	if !r.RequiresTTY() {
+		t.Fatal("OSRunner.RequiresTTY() = false, want true")
+	}
+	if p, ok := r.Which("sh"); !ok || p == "" {
+		t.Fatalf("Which(sh) = (%q, %v), want found", p, ok)
+	}
+	if _, ok := r.Which("definitely-nonexistent-binary-for-dot-test"); ok {
+		t.Fatal("Which returned true for nonexistent binary")
+	}
+
+	gitEnv := runner.LocalGitEnvVars()
+	if len(gitEnv) <= len(runner.LocalGitDirEnvVars()) {
+		t.Fatalf("LocalGitEnvVars(%v) should extend LocalGitDirEnvVars", gitEnv)
+	}
+
+	// Run empty command, Input piping, and pre-canceled context.
+	if _, err := r.Run(t.Context(), nil, runner.RunOptions{}); err == nil {
+		t.Fatal("expected error for empty Run command")
+	}
+	inRes, err := r.Run(t.Context(), []string{"cat"}, runner.RunOptions{Input: "hello stdin", Timeout: 2 * time.Second})
+	if err != nil || inRes.Stdout != "hello stdin" {
+		t.Fatalf("Input run = (%+v, %v), want 'hello stdin'", inRes, err)
+	}
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := r.Run(canceledCtx, []string{"sleep", "5"}, runner.RunOptions{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled Run err = %v, want context.Canceled", err)
+	}
+
+	// Interactive: empty command, exit 0 with piped streams, non-zero exit code, and cancellation.
+	if code, err := r.Interactive(t.Context(), nil, runner.InteractiveOptions{}); err == nil || code != 1 {
+		t.Fatalf("Interactive(nil) = (%d, %v), want (1, err)", code, err)
+	}
+	var outBuf, errBuf strings.Builder
+	code, err := r.Interactive(t.Context(), []string{"sh", "-c", "cat; echo err >&2"}, runner.InteractiveOptions{
+		Stdin:  strings.NewReader("interactive-in"),
+		Stdout: &outBuf,
+		Stderr: &errBuf,
+	})
+	if err != nil || code != 0 || outBuf.String() != "interactive-in" || strings.TrimSpace(errBuf.String()) != "err" {
+		t.Fatalf("Interactive ok = (%d, %v, out=%q, err=%q)", code, err, outBuf.String(), errBuf.String())
+	}
+	code, err = r.Interactive(t.Context(), []string{"sh", "-c", "exit 7"}, runner.InteractiveOptions{
+		Stdin:  strings.NewReader(""),
+		Stdout: &outBuf,
+		Stderr: &errBuf,
+	})
+	if err != nil || code != 7 {
+		t.Fatalf("Interactive exit 7 = (%d, %v), want (7, nil)", code, err)
+	}
+	code, err = r.Interactive(canceledCtx, []string{"sleep", "5"}, runner.InteractiveOptions{
+		Stdin:  strings.NewReader(""),
+		Stdout: &outBuf,
+		Stderr: &errBuf,
+	})
+	if code != 130 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("Interactive canceled = (%d, %v), want (130, context.Canceled)", code, err)
+	}
+
+	// RunParallel edge cases: invalid workers, empty, single item, worker error propagation.
+	if _, err := runner.RunParallel(t.Context(), 0, []int{1}, func(context.Context, int) (int, error) { return 0, nil }); err == nil {
+		t.Fatal("expected error for workers=0")
+	}
+	if empty, err := runner.RunParallel(t.Context(), 2, []int{}, func(context.Context, int) (int, error) { return 1, nil }); err != nil || len(empty) != 0 {
+		t.Fatalf("RunParallel(empty) = (%v, %v)", empty, err)
+	}
+	if single, err := runner.RunParallel(t.Context(), 2, []int{21}, func(_ context.Context, n int) (int, error) { return n * 2, nil }); err != nil || len(single) != 1 || single[0] != 42 {
+		t.Fatalf("RunParallel(single) = (%v, %v)", single, err)
+	}
+	boom := errors.New("worker boom")
+	if _, err := runner.RunParallel(t.Context(), 2, []int{1, 2, 3}, func(_ context.Context, n int) (int, error) {
+		if n == 2 {
+			return 0, boom
+		}
+		return n, nil
+	}); !errors.Is(err, boom) {
+		t.Fatalf("RunParallel error = %v, want boom", err)
+	}
+}

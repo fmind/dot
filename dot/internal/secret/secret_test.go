@@ -28,11 +28,11 @@ func TestValidateNameAndListCheckSetExec(t *testing.T) {
 	t.Setenv("MY_TEST_KEY", "")
 	_ = os.Unsetenv("MY_TEST_KEY")
 
-	if err := secret.ValidateName("bad-name"); errs.CodeOf(err) != errs.CodeUsage {
-		t.Fatalf("expected usage error, got %v", err)
+	if _, ok := errors.AsType[*errs.UsageError](secret.ValidateName("bad-name")); !ok {
+		t.Fatalf("expected usage error for bad-name")
 	}
-	if err := secret.ValidateName("UV_PUBLISH_TOKEN"); errs.CodeOf(err) != errs.CodeUsage {
-		t.Fatalf("expected UV_PUBLISH_TOKEN rejection, got %v", err)
+	if _, ok := errors.AsType[*errs.UsageError](secret.ValidateName("UV_PUBLISH_TOKEN")); !ok {
+		t.Fatalf("expected UV_PUBLISH_TOKEN rejection")
 	}
 
 	var out bytes.Buffer
@@ -162,8 +162,8 @@ func TestValidateNameAndListCheckSetExec(t *testing.T) {
 
 	// Empty HOME fails closed.
 	t.Setenv("HOME", "")
-	if err := secret.List(true, secret.Deps{Stdout: &out, Stderr: &errBuf, Home: "", NoColor: true}); errs.CodeOf(err) != errs.CodeConfig {
-		t.Fatalf("expected CodeConfig on empty HOME, got %v", err)
+	if err := secret.List(true, secret.Deps{Stdout: &out, Stderr: &errBuf, Home: "", NoColor: true}); err == nil || !strings.Contains(err.Error(), "home directory") {
+		t.Fatalf("expected home directory error on empty HOME, got %v", err)
 	}
 }
 
@@ -228,4 +228,109 @@ func TestSetCanceledLeavesNoSecretOrTempFile(t *testing.T) {
 			t.Fatalf("expected zero secret or temp files after cancel, got %d", len(entries))
 		}
 	})
+}
+
+func TestSecretValidationDecodeListTextCheckEnvAndExecErrors(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	var out bytes.Buffer
+	var errBuf fakeTTYWriter
+	deps := secret.Deps{
+		Stdin:   fakeTTYReader{strings.NewReader("")},
+		Stdout:  &out,
+		Stderr:  &errBuf,
+		Home:    home,
+		NoColor: true,
+	}
+
+	// Empty secrets dir plain-text list.
+	if err := secret.List(false, deps); err != nil {
+		t.Fatalf("List empty failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "No secrets stored") {
+		t.Fatalf("List empty output = %q", out.String())
+	}
+
+	// Set rejects non-TTY, empty input, NUL bytes, invalid UTF-8, multiline, oversized >64KiB.
+	nonTTY := deps
+	nonTTY.Stdin = strings.NewReader("")
+	nonTTY.Stderr = &bytes.Buffer{}
+	if err := secret.Set(t.Context(), "GOOD_KEY", nonTTY); err == nil || !strings.Contains(err.Error(), "interactive terminal") {
+		t.Fatalf("non-TTY Set err = %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		val  string
+		want string
+	}{
+		{"empty", "", "cancelled"},
+		{"nul", "abc\x00def", "NUL byte"},
+		{"invalid utf8", "\xff\xfe", "valid UTF-8"},
+		{"multiline", "line1\nline2", "line break"},
+		{"oversized", strings.Repeat("a", 65537), "exceeds 64 KiB"},
+	} {
+		d := deps
+		d.PromptFn = func(string) (string, error) { return tc.val, nil }
+		if err := secret.Set(t.Context(), "TEST_KEY", d); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("Set(%s) err = %v, want %q", tc.name, err, tc.want)
+		}
+	}
+
+	// Save valid secret then replace it (exercises existing-file path) and list in plain text with both ok and invalid entries.
+	dSave := deps
+	dSave.PromptFn = func(string) (string, error) { return "first-val", nil }
+	if err := secret.Set(t.Context(), "GOOD_KEY", dSave); err != nil {
+		t.Fatalf("Set first: %v", err)
+	}
+	dSave.PromptFn = func(string) (string, error) { return "second-val", nil }
+	if err := secret.Set(t.Context(), "GOOD_KEY", dSave); err != nil {
+		t.Fatalf("Set replace: %v", err)
+	}
+	// Add a non-regular entry (subdir) to secrets dir to verify List reports INVALID in text table.
+	if err := os.Mkdir(filepath.Join(home, ".config/dot/secrets/SUBDIR"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	err := secret.List(false, deps)
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("List with subdir err = %v, want SilentExitError(1)", err)
+	}
+	if !strings.Contains(out.String(), "GOOD_KEY") || !strings.Contains(out.String(), "INVALID") {
+		t.Fatalf("List text table = %q", out.String())
+	}
+
+	// Check with env var (valid & invalid multiline), missing secret in JSON mode, and empty names usage error.
+	if _, ok := errors.AsType[*errs.UsageError](secret.Check(nil, false, deps)); !ok {
+		t.Fatal("expected usage error for empty Check names")
+	}
+	t.Setenv("ENV_KEY", "from-env")
+	out.Reset()
+	if err := secret.Check([]string{"ENV_KEY", "GOOD_KEY"}, false, deps); err != nil {
+		t.Fatalf("Check text failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "ENV_KEY: ok (env)") || !strings.Contains(out.String(), "GOOD_KEY: ok (file)") {
+		t.Fatalf("Check text = %q", out.String())
+	}
+	t.Setenv("BAD_ENV_KEY", "a\nb")
+	if err := secret.Check([]string{"BAD_ENV_KEY"}, false, deps); err == nil || !strings.Contains(err.Error(), "line break") {
+		t.Fatalf("Check bad env err = %v", err)
+	}
+	out.Reset()
+	err = secret.Check([]string{"MISSING_KEY"}, true, deps)
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("Check missing JSON err = %v, want SilentExitError(1)", err)
+	}
+
+	// RunExec usage/missing binary/exec error paths.
+	if _, ok := errors.AsType[*errs.UsageError](secret.RunExec("GOOD_KEY", nil, deps)); !ok {
+		t.Fatal("expected usage error for empty cmd")
+	}
+	if err := secret.RunExec("GOOD_KEY", []string{"nonexistent-dot-secret-cmd"}, deps); err == nil || !strings.Contains(err.Error(), "required tools are missing") {
+		t.Fatalf("RunExec missing bin err = %v", err)
+	}
+	dExecErr := deps
+	dExecErr.ExecFn = func(string, []string, []string) error { return errors.New("exec boom") }
+	if err := secret.RunExec("GOOD_KEY", []string{"sh"}, dExecErr); err == nil || !strings.Contains(err.Error(), "exec boom") {
+		t.Fatalf("RunExec ExecFn error = %v", err)
+	}
 }

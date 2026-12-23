@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
@@ -50,7 +49,6 @@ var completionSpecs = []completionSpec{
 	{tool: "tree-sitter", args: []string{"complete", "--shell", "fish"}},
 	{tool: "ty", args: []string{"generate-shell-completion", "fish"}},
 	{tool: "usage", args: []string{"--completions", "fish"}},
-	{tool: "hf", envKey: "_HF_COMPLETE", envVal: "fish_source"},
 	{tool: "ya", pkg: "yazi"},
 	{tool: "yazi", pkg: "yazi"},
 }
@@ -152,24 +150,29 @@ func readPkgCompletion(ctx context.Context, r runner.Runner, spec completionSpec
 	if pkgDir == "" {
 		return nil, false, nil
 	}
+	pkgRoot, err := os.OpenRoot(pkgDir)
+	if err != nil {
+		return nil, false, nil
+	}
+	defer func() { _ = pkgRoot.Close() }()
 	want := spec.tool + ".fish"
-	var found string
-	_ = filepath.WalkDir(pkgDir, func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || found != "" || d.IsDir() {
+	var foundRel string
+	_ = fs.WalkDir(pkgRoot.FS(), ".", func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || foundRel != "" || d.IsDir() {
 			return nil //nolint:nilerr // continue searching package tree
 		}
 		if d.Name() == want {
-			found = p
-			return filepath.SkipAll
+			foundRel = p
+			return fs.SkipAll
 		}
 		return nil
 	})
-	if found == "" {
+	if foundRel == "" {
 		return nil, false, nil
 	}
-	data, err := os.ReadFile(found) //nolint:gosec // G304: reads completion script discovered inside mise package dir.
+	data, err := pkgRoot.ReadFile(filepath.FromSlash(foundRel))
 	if err != nil {
-		return nil, false, nil //nolint:nilerr // unreadable completion file is reported as generator failure
+		return nil, false, nil
 	}
 	return data, true, nil
 }
@@ -274,7 +277,7 @@ func RunCompletions(ctx context.Context, r runner.Runner, home string, checkOnly
 	}
 	fishBin, ok := r.Which("fish")
 	if !ok {
-		return errs.New(errs.CodeMissingTool, "required tools are missing: fish")
+		return errors.New("required tools are missing: fish")
 	}
 	tmpDir, err := os.MkdirTemp("", "dot-completions-*")
 	if err != nil {
@@ -303,11 +306,11 @@ func RunCompletions(ctx context.Context, r runner.Runner, home string, checkOnly
 	keep := make(map[string]struct{}, len(completionSpecs))
 	failed := false
 	for _, res := range outcomes {
-		keep[res.tool+".fish"] = struct{}{}
 		if res.skipped {
 			_, _ = fmt.Fprintf(stdout, "  ○ %s is not installed or active, skipping\n", res.tool)
 			continue
 		}
+		keep[res.tool+".fish"] = struct{}{}
 		if res.failed {
 			_, _ = fmt.Fprintf(stdout, "  ✗ Failed: %s\n", res.tool)
 			failed = true
@@ -321,7 +324,7 @@ func RunCompletions(ctx context.Context, r runner.Runner, home string, checkOnly
 	}
 	pruneStaleCompletions(outDir, keep)
 	if failed {
-		return errs.New(errs.CodeRuntime, "one or more Fish completion generators failed")
+		return errors.New("one or more Fish completion generators failed")
 	}
 	return nil
 }

@@ -1,7 +1,6 @@
 package configsync
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,8 +12,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/report"
 )
 
 var (
@@ -25,21 +24,21 @@ var (
 
 func resolveHomeRel(raw, home, specPath string) (string, error) {
 	if !strings.HasPrefix(raw, "~/") || len(raw) <= 2 {
-		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("%s: path must start with '~/': %q", specPath, raw))
+		return "", fmt.Errorf("%s: path must start with '~/': %q", specPath, raw)
 	}
 	rel := raw[2:]
 	if filepath.IsAbs(rel) {
-		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("%s: path escapes home directory: %q", specPath, raw))
+		return "", fmt.Errorf("%s: path escapes home directory: %q", specPath, raw)
 	}
 	for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
 		if part == ".." {
-			return "", errs.New(errs.CodeRuntime, fmt.Sprintf("%s: path escapes home directory: %q", specPath, raw))
+			return "", fmt.Errorf("%s: path escapes home directory: %q", specPath, raw)
 		}
 	}
 	cleaned := filepath.Clean(rel)
 	target := filepath.Clean(filepath.Join(home, cleaned))
 	if cleaned == "." || target == filepath.Clean(home) {
-		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("%s: path must not target home directory root: %q", specPath, raw))
+		return "", fmt.Errorf("%s: path must not target home directory root: %q", specPath, raw)
 	}
 	return target, nil
 }
@@ -61,7 +60,7 @@ func expandValue(val any, home, specPath string) (any, error) {
 				}
 				return p
 			}
-			expandErr = errs.New(errs.CodeRuntime, fmt.Sprintf("%s: unknown placeholder ${%s}", specPath, expr))
+			expandErr = fmt.Errorf("%s: unknown placeholder ${%s}", specPath, expr)
 			return m
 		})
 		return out, expandErr
@@ -99,10 +98,10 @@ func validateSpecObject(specPath string, obj map[string]any) error {
 	}
 	if len(unknown) > 0 {
 		slices.Sort(unknown)
-		return errs.New(errs.CodeRuntime, specPath+": unknown spec keys: "+strings.Join(unknown, ", "))
+		return errors.New(specPath + ": unknown spec keys: " + strings.Join(unknown, ", "))
 	}
 	if _, ok := obj["target"].(string); !ok {
-		return errs.New(errs.CodeRuntime, specPath+": target must be a string")
+		return errors.New(specPath + ": target must be a string")
 	}
 	if err := validateSpecEnum(specPath, obj, "format", "unsupported config format", "json", "jsonc"); err != nil {
 		return err
@@ -115,13 +114,13 @@ func validateSpecObject(specPath string, obj map[string]any) error {
 	if modeVal, ok := obj["mode"]; ok {
 		ms, ok := modeVal.(string)
 		if !ok || !modeRe.MatchString(ms) {
-			return errs.New(errs.CodeRuntime, specPath+": mode must be an octal string like '0600'")
+			return errors.New(specPath + ": mode must be an octal string like '0600'")
 		}
 	}
 	for _, field := range []string{"defaults", "managed"} {
 		if fv, ok := obj[field]; ok && fv != nil {
 			if _, ok := fv.(map[string]any); !ok {
-				return errs.New(errs.CodeRuntime, specPath+": "+field+" must be an object")
+				return errors.New(specPath + ": " + field + " must be an object")
 			}
 		}
 	}
@@ -135,7 +134,7 @@ func validateSpecEnum(specPath string, obj map[string]any, key, errPrefix string
 	}
 	s, ok := val.(string)
 	if !ok || !slices.Contains(allowed, s) {
-		return errs.New(errs.CodeRuntime, fmt.Sprintf("%s: %s %v", specPath, errPrefix, val))
+		return fmt.Errorf("%s: %s %v", specPath, errPrefix, val)
 	}
 	return nil
 }
@@ -147,18 +146,18 @@ func validateSpecRemove(specPath string, obj map[string]any) error {
 	}
 	arr, ok := rv.([]any)
 	if !ok {
-		return errs.New(errs.CodeRuntime, specPath+": remove must be a list of strings")
+		return errors.New(specPath + ": remove must be a list of strings")
 	}
 	for _, item := range arr {
 		if _, ok := item.(string); !ok {
-			return errs.New(errs.CodeRuntime, specPath+": remove must be a list of strings")
+			return errors.New(specPath + ": remove must be a list of strings")
 		}
 	}
 	return nil
 }
 
 func loadSpec(specPath string) (map[string]any, error) {
-	data, err := os.ReadFile(specPath) //nolint:gosec // G304: reads declarative JSON config spec from source checkout.
+	data, err := fsx.ReadRootFile(filepath.Dir(specPath), filepath.Base(specPath))
 	if err != nil {
 		return nil, err
 	}
@@ -216,12 +215,12 @@ func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText,
 }
 
 func readRegularUTF8(p, label string) (string, error) {
-	data, err := os.ReadFile(p) //nolint:gosec // G304: reads validated non-symlink target config file under home.
+	data, err := fsx.ReadRootFile(filepath.Dir(p), filepath.Base(p))
 	if err != nil {
-		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("failed to read %s %s: %v", label, p, err))
+		return "", fmt.Errorf("failed to read %s %s: %w", label, p, err)
 	}
 	if !utf8.Valid(data) {
-		return "", errs.New(errs.CodeRuntime, p+" is not valid UTF-8")
+		return "", errors.New(p + " is not valid UTF-8")
 	}
 	return string(data), nil
 }
@@ -254,10 +253,7 @@ func ensurePrivateParents(dir, home string) error {
 }
 
 func displayTargetLabel(target, home string) string {
-	if rel, err := filepath.Rel(home, target); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
-		return "~/" + filepath.ToSlash(rel)
-	}
-	return target
+	return filepath.ToSlash(report.DisplayPathInHome(target, home))
 }
 
 func parseSpecMode(specPath string, spec map[string]any) (os.FileMode, error) {
@@ -267,7 +263,7 @@ func parseSpecMode(specPath string, spec map[string]any) (os.FileMode, error) {
 	}
 	modeVal, err := strconv.ParseUint(modeStr, 8, 32)
 	if err != nil {
-		return 0, errs.New(errs.CodeRuntime, specPath+": invalid mode")
+		return 0, errors.New(specPath + ": invalid mode")
 	}
 	return os.FileMode(modeVal), nil
 }
@@ -284,7 +280,7 @@ func readExistingConfig(target, home string) (text string, info os.FileInfo, exi
 	return text, info, true, err
 }
 
-func syncOneSpec(ctx context.Context, specPath, home, activeOS string, write, wantDiff bool) (Result, error) {
+func syncOneSpec(specPath, home, activeOS string, write, wantDiff bool) (Result, error) {
 	spec, err := loadSpec(specPath)
 	if err != nil {
 		return Result{}, err
@@ -317,21 +313,21 @@ func syncOneSpec(ctx context.Context, specPath, home, activeOS string, write, wa
 		note := fmt.Sprintf("mode %04o -> %04o", info.Mode().Perm(), mode)
 		if write {
 			if msg := fsx.RepairRegularFile(target, info.Mode().Perm(), mode); msg != "" {
-				return Result{}, errs.New(errs.CodeRuntime, msg+": "+target)
+				return Result{}, errors.New(msg + ": " + target)
 			}
 		}
 		return Result{Spec: filepath.Base(specPath), Target: target, Status: "changed", Reason: note, Diff: "# " + label + ": " + note + "\n"}, nil
 	}
 	diffText := ""
 	if wantDiff {
-		diffText = UnifiedDiff(ctx, existing, rendered, "a/"+label, "b/"+label)
+		diffText = UnifiedDiff(existing, rendered, "a/"+label, "b/"+label)
 	}
 	if write {
 		if err := ensurePrivateParents(filepath.Dir(target), home); err != nil {
 			return Result{}, err
 		}
 		if err := fsx.WriteAtomicFile(target, []byte(rendered), mode); err != nil {
-			return Result{}, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to write config file %s: %v", target, err))
+			return Result{}, fmt.Errorf("failed to write config file %s: %w", target, err)
 		}
 	}
 	return Result{Spec: filepath.Base(specPath), Target: target, Status: "changed", Diff: diffText}, nil

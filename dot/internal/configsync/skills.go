@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 )
 
@@ -30,14 +29,14 @@ func planSymlink(specID, link, expected, displayLink, existsErr, foreignErr stri
 		return Result{}, false, err
 	}
 	if info.Mode()&os.ModeSymlink == 0 {
-		return Result{}, false, errs.New(errs.CodeRuntime, existsErr)
+		return Result{}, false, errors.New(existsErr)
 	}
 	got, err := os.Readlink(link)
 	if err != nil {
 		return Result{}, false, err
 	}
 	if got != expected {
-		return Result{}, false, errs.New(errs.CodeRuntime, foreignErr)
+		return Result{}, false, errors.New(foreignErr)
 	}
 	return Result{Spec: specID, Target: link, Status: "ok"}, false, nil
 }
@@ -60,7 +59,7 @@ func syncSkillLinks(source, home string, write bool) ([]Result, error) {
 	}
 	catalogExists := err == nil
 	if catalogExists && (catalogInfo.Mode()&os.ModeSymlink != 0 || !catalogInfo.IsDir()) {
-		return nil, errs.New(errs.CodeRuntime, "global skills catalog must be a real directory; resolve its owner before applying")
+		return nil, errors.New("global skills catalog must be a real directory; resolve its owner before applying")
 	}
 	skillNames, activeNames, err := discoverActiveSkills(skillsRoot)
 	if err != nil {

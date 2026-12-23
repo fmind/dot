@@ -70,10 +70,13 @@ func DeployBinaries(root, home string) error {
 	if err := os.MkdirAll(binDir, 0o755); err != nil { //nolint:gosec // G301: user-space bin directory
 		return err
 	}
-	distDir := filepath.Join(root, "dot", "dist")
+	distRoot, err := os.OpenRoot(filepath.Join(root, "dot", "dist"))
+	if err != nil {
+		return fmt.Errorf("open built dist dir: %w", err)
+	}
+	defer func() { _ = distRoot.Close() }()
 	for _, name := range shippedBinaries {
-		src := filepath.Join(distDir, name)
-		data, err := os.ReadFile(src) //nolint:gosec // G304: reads freshly built static binary from repo dot/dist.
+		data, err := distRoot.ReadFile(name)
 		if err != nil {
 			return fmt.Errorf("read built %s: %w", name, err)
 		}

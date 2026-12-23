@@ -23,7 +23,7 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 	yaziPkg := filepath.Join(t.TempDir(), "yazi-pkg")
 	writeSkillFile(t, filepath.Join(yaziPkg, "completions", "yazi.fish"), "complete -c yazi\n")
 	writeSkillFile(t, filepath.Join(yaziPkg, "completions", "ya.fish"), "complete -c ya\n")
-	for _, name := range []string{"bat", "hf", "yazi", "ya"} {
+	for _, name := range []string{"bat", "yazi", "ya"} {
 		writeSkillFile(t, filepath.Join(binDir, name), "#!/bin/sh\n")
 		if err := os.Chmod(filepath.Join(binDir, name), 0o755); err != nil {
 			t.Fatal(err)
@@ -33,14 +33,18 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 
 	outDir := filepath.Join(home, ".config", "fish", "completions")
 	stale := filepath.Join(outDir, "retired.fish")
+	staleUninstalled := filepath.Join(outDir, "colima.fish")
+	staleHF := filepath.Join(outDir, "hf.fish")
 	link := filepath.Join(outDir, "custom.fish")
 	writeSkillFile(t, stale, "# old\n")
+	writeSkillFile(t, staleUninstalled, "# uninstalled known tool\n")
+	writeSkillFile(t, staleHF, "# removed hf tool\n")
 	if err := os.Symlink("/nonexistent/custom.fish", link); err != nil {
 		t.Fatal(err)
 	}
 
 	r := &stubRunner{
-		runFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			base := filepath.Base(args[0])
 			switch base {
 			case "mise":
@@ -50,11 +54,6 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 				return runner.CommandResult{Stdout: ""}, nil
 			case "bat":
 				return runner.CommandResult{Stdout: "complete -c bat\n"}, nil
-			case "hf":
-				if opts.Env["_HF_COMPLETE"] != "fish_source" {
-					return runner.CommandResult{ReturnCode: 2}, nil
-				}
-				return runner.CommandResult{Stdout: "complete -c hf\n"}, nil
 			case "fish":
 				return runner.CommandResult{}, nil
 			default:
@@ -71,7 +70,6 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 		t.Fatalf("checkOnly should not prune live dir: %v", err)
 	}
 	if !strings.Contains(out.String(), "Generated completions for bat") ||
-		!strings.Contains(out.String(), "Generated completions for hf") ||
 		!strings.Contains(out.String(), "Generated completions for yazi") ||
 		!strings.Contains(out.String(), "is not installed or active, skipping") {
 		t.Fatalf("unexpected checkOnly output:\n%s", out.String())
@@ -81,13 +79,15 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 	if err := tasks.RunCompletions(t.Context(), r, home, false, &out); err != nil {
 		t.Fatalf("apply failed: %v\n%s", err, out.String())
 	}
-	if _, err := os.Stat(stale); err == nil {
-		t.Fatal("stale regular .fish file should be pruned")
+	for _, pruned := range []string{stale, staleUninstalled, staleHF} {
+		if _, err := os.Stat(pruned); err == nil {
+			t.Fatalf("stale regular .fish file should be pruned: %s", pruned)
+		}
 	}
 	if _, err := os.Lstat(link); err != nil {
 		t.Fatalf("symlink completion should be preserved: %v", err)
 	}
-	for _, tool := range []string{"bat", "hf", "ya", "yazi"} {
+	for _, tool := range []string{"bat", "ya", "yazi"} {
 		if _, err := os.Stat(filepath.Join(outDir, tool+".fish")); err != nil {
 			t.Fatalf("missing generated completion for %s: %v", tool, err)
 		}

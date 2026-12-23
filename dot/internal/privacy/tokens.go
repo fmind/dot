@@ -108,19 +108,19 @@ func readRegularText(p string) (string, bool, error) {
 	return string(data), true, nil
 }
 
-func loadDotYAMLMapping(p string, required bool) (map[string]any, error) {
+func loadDotYAMLMapping(p string, required bool) (map[string]any, bool, error) {
 	data, err := os.ReadFile(p) //nolint:gosec // G304: reads local dot YAML config for privacy token extraction.
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) && !required {
-			return nil, nil
+			return nil, false, nil
 		}
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, privacyErr(p, "file not found")
+			return nil, false, privacyErr(p, "file not found")
 		}
-		return nil, privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
+		return nil, false, privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	var doc any
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -128,16 +128,16 @@ func loadDotYAMLMapping(p string, required bool) (map[string]any, error) {
 		if le, ok := errors.AsType[*yaml.LoadError](err); ok && le.Mark.Line > 0 {
 			loc = fmt.Sprintf("line %d, column %d", le.Mark.Line, le.Mark.Column)
 		}
-		return nil, privacyErr(p, "fix or remove the file ("+loc+")")
+		return nil, false, privacyErr(p, "fix or remove the file ("+loc+")")
 	}
 	if doc == nil {
-		return nil, nil
+		return nil, false, nil
 	}
 	m, ok := doc.(map[string]any)
 	if !ok {
-		return nil, privacyErr(p, "expected a YAML mapping")
+		return nil, false, privacyErr(p, "expected a YAML mapping")
 	}
-	return m, nil
+	return m, true, nil
 }
 
 func collectDotConfigs(home, configPath string) ([]map[string]any, error) {
@@ -175,11 +175,11 @@ func collectDotConfigs(home, configPath string) ([]map[string]any, error) {
 	}
 	var out []map[string]any
 	for _, p := range order {
-		m, err := loadDotYAMLMapping(p, reqByPath[p])
+		m, ok, err := loadDotYAMLMapping(p, reqByPath[p])
 		if err != nil {
 			return nil, err
 		}
-		if m != nil {
+		if ok {
 			out = append(out, m)
 		}
 	}

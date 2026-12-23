@@ -31,6 +31,15 @@ func TestRunCLIInProcess(t *testing.T) {
 	if out, _, code := execCLI("--help"); code != 0 || !strings.Contains(out, "config") {
 		t.Fatalf("--help = (%q, %d)", out, code)
 	}
+	if out, _, code := execCLI("context", "loads", "--help"); code != 0 {
+		t.Fatalf("context loads --help = (%q, %d)", out, code)
+	} else {
+		for _, ignored := range []string{"--project", "--source", "--check", "--details", "--quiet"} {
+			if strings.Contains(out, ignored) {
+				t.Fatalf("context loads --help leaked ignored parent flag %s:\n%s", ignored, out)
+			}
+		}
+	}
 
 	cfgOut, _, code := execCLI("config", "--no-color", "--json")
 	if code != 0 {
@@ -43,6 +52,13 @@ func TestRunCLIInProcess(t *testing.T) {
 
 	usageCases := [][]string{
 		{"--unknown-flag"},
+		{"--version", "extra"},
+		{"-V", "extra"},
+		{"context", "--version"},
+		{"context", "-V"},
+		{"context", "loads", "--version"},
+		{"doctor", "--version"},
+		{"sync", "--version"},
 		{"nonexistent"},
 		{"check"},
 		{"check", "bogus"},

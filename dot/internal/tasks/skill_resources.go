@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fmind/dot/dot/internal/contextbudget"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -53,7 +54,7 @@ func checkUnsafeUnicode(text, rel string) []string {
 }
 
 func readUTF8(p, rel, verb string) (string, bool, []string) {
-	data, err := os.ReadFile(p) //nolint:gosec // G304: reads repository skill/supagent file discovered under checkout root.
+	data, err := fsx.ReadRootFile(filepath.Dir(p), filepath.Base(p))
 	if err != nil {
 		return "", false, []string{fmt.Sprintf("%s: %s: %v", rel, verb, err)}
 	}

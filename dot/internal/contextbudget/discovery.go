@@ -1,6 +1,7 @@
 package contextbudget
 
 import (
+	"errors"
 	"io"
 	"io/fs"
 	"maps"
@@ -14,7 +15,6 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/config"
-	"github.com/fmind/dot/dot/internal/errs"
 )
 
 // MaxInputBytes caps any measured instruction, skill, or subagent file at 1 MiB.
@@ -163,22 +163,22 @@ func makeEntry(scope, kind, name, p string, chars, discoveryChars int) Entry {
 func ReadContextInput(p string) (string, error) {
 	info, err := os.Stat(p)
 	if err != nil || !info.Mode().IsRegular() {
-		return "", errs.New(errs.CodeRuntime, "context input is not a regular file: "+p+"; repair the file or link")
+		return "", errors.New("context input is not a regular file: " + p + "; repair the file or link")
 	}
 	f, err := os.Open(p) //nolint:gosec // G304: reads regular context file discovered under configured agent/project roots.
 	if err != nil {
-		return "", errs.New(errs.CodeRuntime, "cannot read context input: "+p+"; check its link, permissions, and UTF-8 encoding")
+		return "", errors.New("cannot read context input: " + p + "; check its link, permissions, and UTF-8 encoding")
 	}
 	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, MaxInputBytes+1))
 	if err != nil {
-		return "", errs.New(errs.CodeRuntime, "cannot read context input: "+p+"; check its link, permissions, and UTF-8 encoding")
+		return "", errors.New("cannot read context input: " + p + "; check its link, permissions, and UTF-8 encoding")
 	}
 	if len(data) > MaxInputBytes {
-		return "", errs.New(errs.CodeRuntime, "context input exceeds 1 MiB: "+p+"; split it before measuring")
+		return "", errors.New("context input exceeds 1 MiB: " + p + "; split it before measuring")
 	}
 	if !utf8.Valid(data) {
-		return "", errs.New(errs.CodeRuntime, "cannot read context input: "+p+"; check its link, permissions, and UTF-8 encoding")
+		return "", errors.New("cannot read context input: " + p + "; check its link, permissions, and UTF-8 encoding")
 	}
 	return string(data), nil
 }
@@ -189,7 +189,7 @@ func ParseFrontmatter(text, label string) (map[string]any, string, error) {
 	clean = strings.ReplaceAll(clean, "\r\n", "\n")
 	lines := strings.Split(clean, "\n")
 	if len(lines) == 0 || !frontmatterFenceRe.MatchString(lines[0]) {
-		return nil, "", errs.New(errs.CodeRuntime, label+": frontmatter must be bounded by --- lines")
+		return nil, "", errors.New(label + ": frontmatter must be bounded by --- lines")
 	}
 	closing := -1
 	for i := 1; i < len(lines); i++ {
@@ -199,23 +199,23 @@ func ParseFrontmatter(text, label string) (map[string]any, string, error) {
 		}
 	}
 	if closing == -1 {
-		return nil, "", errs.New(errs.CodeRuntime, label+": frontmatter must be bounded by --- lines")
+		return nil, "", errors.New(label + ": frontmatter must be bounded by --- lines")
 	}
 	raw := strings.Join(lines[1:closing], "\n")
 	body := strings.Join(lines[closing+1:], "\n")
 	if exceedsNesting(raw, maxFrontmatterDepth) {
-		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
+		return nil, "", errors.New(label + ": invalid frontmatter; repair its YAML")
 	}
-	root, err := config.DecodeSingleYAMLDocument([]byte(raw), label)
+	root, ok, err := config.DecodeSingleYAMLDocument([]byte(raw), label)
 	if err != nil {
-		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
+		return nil, "", errors.New(label + ": invalid frontmatter; repair its YAML")
 	}
-	if root == nil || root.Kind != yaml.MappingNode {
-		return nil, "", errs.New(errs.CodeRuntime, label+": frontmatter must be a string-keyed mapping")
+	if !ok || root.Kind != yaml.MappingNode {
+		return nil, "", errors.New(label + ": frontmatter must be a string-keyed mapping")
 	}
 	var meta map[string]any
 	if err := root.Decode(&meta); err != nil || meta == nil {
-		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
+		return nil, "", errors.New(label + ": invalid frontmatter; repair its YAML")
 	}
 	return meta, body, nil
 }
@@ -250,11 +250,11 @@ func skillEntry(p, scope, catalog string) (Entry, error) {
 	dirName := filepath.Base(filepath.Dir(p))
 	name, ok := meta["name"].(string)
 	if !ok || name != dirName {
-		return Entry{}, errs.New(errs.CodeRuntime, "invalid skill name: "+p+"; match its directory name")
+		return Entry{}, errors.New("invalid skill name: " + p + "; match its directory name")
 	}
 	desc, ok := meta["description"].(string)
 	if !ok || strings.TrimSpace(desc) == "" {
-		return Entry{}, errs.New(errs.CodeRuntime, "missing skill description: "+p+"; describe its capability and trigger")
+		return Entry{}, errors.New("missing skill description: " + p + "; describe its capability and trigger")
 	}
 	prefix := ".agents/skills"
 	if scope == "global" {
@@ -280,11 +280,11 @@ func subagentEntry(p, scope string) (Entry, error) {
 	stem := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
 	name, ok := meta["name"].(string)
 	if !ok || name != stem {
-		return Entry{}, errs.New(errs.CodeRuntime, "invalid subagent name: "+p+"; match its file stem")
+		return Entry{}, errors.New("invalid subagent name: " + p + "; match its file stem")
 	}
 	desc, ok := meta["description"].(string)
 	if !ok || strings.TrimSpace(desc) == "" {
-		return Entry{}, errs.New(errs.CodeRuntime, "missing subagent description: "+p+"; describe its role and scope")
+		return Entry{}, errors.New("missing subagent description: " + p + "; describe its role and scope")
 	}
 	indexLine := "- " + name + ": " + strings.Join(strings.Fields(desc), " ") + "\n"
 	return makeEntry(scope, "subagent", name, p, utf8.RuneCountInString(text), utf8.RuneCountInString(indexLine)), nil
@@ -311,7 +311,7 @@ func WalkCatalog(root, label string, skipDirs map[string]struct{}, skipUnderscor
 		return nil, nil
 	}
 	if !isDirFollowing(root) {
-		return nil, errs.New(errs.CodeRuntime, "invalid "+label+" directory: "+root+"; repair or remove the broken link")
+		return nil, errors.New("invalid " + label + " directory: " + root + "; repair or remove the broken link")
 	}
 	var out []string
 	pending := []walkTask{{dir: root, ancestors: map[string]struct{}{}}}
@@ -332,14 +332,14 @@ func WalkCatalog(root, label string, skipDirs map[string]struct{}, skipUnderscor
 func scanCatalogDir(task walkTask, label string, skipDirs map[string]struct{}, skipUnderscore, includeHidden bool) ([]walkTask, []string, error) {
 	resolved, err := filepath.EvalSymlinks(task.dir)
 	if err != nil {
-		return nil, nil, errs.New(errs.CodeRuntime, "cannot inspect "+label+" directory: "+task.dir+"; check its permissions")
+		return nil, nil, errors.New("cannot inspect " + label + " directory: " + task.dir + "; check its permissions")
 	}
 	if _, seen := task.ancestors[resolved]; seen {
-		return nil, nil, errs.New(errs.CodeRuntime, "cyclic "+label+" directory: "+task.dir+"; remove the recursive link")
+		return nil, nil, errors.New("cyclic " + label + " directory: " + task.dir + "; remove the recursive link")
 	}
 	children, err := os.ReadDir(task.dir)
 	if err != nil {
-		return nil, nil, errs.New(errs.CodeRuntime, "cannot inspect "+label+" directory: "+task.dir+"; check its permissions")
+		return nil, nil, errors.New("cannot inspect " + label + " directory: " + task.dir + "; check its permissions")
 	}
 	nextAncestors := maps.Clone(task.ancestors)
 	nextAncestors[resolved] = struct{}{}
@@ -354,7 +354,7 @@ func scanCatalogDir(task walkTask, label string, skipDirs map[string]struct{}, s
 		full := filepath.Join(task.dir, name)
 		if child.Type()&fs.ModeSymlink != 0 {
 			if _, err := os.Stat(full); err != nil {
-				return nil, nil, errs.New(errs.CodeRuntime, "broken "+label+" link: "+full+"; repair or remove the retired link")
+				return nil, nil, errors.New("broken " + label + " link: " + full + "; repair or remove the retired link")
 			}
 		}
 		if skipUnderscore && strings.HasPrefix(name, "_") {
@@ -503,7 +503,7 @@ func hostAgentNames(p, root string) ([]string, error) {
 func duplicateSubagents(project string, entries []Entry) ([]DuplicateItem, error) {
 	manifest := filepath.Join(project, ".agents", "agents.json")
 	if pathExistsOrSymlink(manifest) {
-		return nil, errs.New(errs.CodeRuntime, manifest+": unsupported project agents.json manifest; inspect or remove it")
+		return nil, errors.New(manifest + ": unsupported project agents.json manifest; inspect or remove it")
 	}
 	displayByLower := make(map[string]string)
 	byLower := make(map[string][]string)

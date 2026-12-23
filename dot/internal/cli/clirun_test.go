@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/urfave/cli/v3"
@@ -18,6 +19,7 @@ func TestSignalContextAndExitCodeForSignal(t *testing.T) {
 		t.Fatalf("active context = (%d, %q, %v), want (0, %q, false)", code, msg, ok, "")
 	}
 	stop()
+	stop() // idempotent double stop must not panic
 
 	plainCtx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -48,11 +50,11 @@ func TestNoArgs(t *testing.T) {
 	if err := runWith(nil, ""); err != nil {
 		t.Fatalf("expected nil for 0 args, got %v", err)
 	}
-	if err := runWith([]string{"extra"}, ""); errs.CodeOf(err) != errs.CodeUsage {
-		t.Fatalf("expected usage error for extra arg, got %v", err)
+	if _, ok := errors.AsType[*errs.UsageError](runWith([]string{"extra"}, "")); !ok {
+		t.Fatal("expected usage error for extra arg")
 	}
-	if err := runWith([]string{"extra"}, "custom hint"); errs.CodeOf(err) != errs.CodeUsage || err.Error() != "custom hint" {
-		t.Fatalf("expected custom hint usage error, got %v", err)
+	if u, ok := errors.AsType[*errs.UsageError](runWith([]string{"extra"}, "custom hint")); !ok || u.Error() != "custom hint" {
+		t.Fatalf("expected custom hint usage error, got (%v, %v)", u, ok)
 	}
 }
 

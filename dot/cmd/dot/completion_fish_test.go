@@ -21,8 +21,13 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		"complete -c dot -e",
 		"complete -c dot -f -n 'not __fish_seen_subcommand_from privacy pull skill status trust'",
 		"complete -c dot -s c -l config -rF -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from context' -s p -l project -rF -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from context' -l source -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from loads' -s p -l project -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from loads' -l source -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from loads' -l check -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from loads' -l details -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from loads' -s q -l quiet -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from loads' -l skills -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from loads' -s j -l json -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from skill' -a skill -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a gcp -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a github -d ",
@@ -43,5 +48,12 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		if strings.Contains(out, hidden) {
 			t.Fatalf("hidden command %q leaked into completions:\n%s", hidden, out)
 		}
+	}
+	// Root-only -V/--version must appear exactly once, guarded by `not __fish_seen_subcommand_from`.
+	if got := strings.Count(out, "-l version"); got != 1 {
+		t.Fatalf("expected exactly 1 -l version completion line, got %d:\n%s", got, out)
+	}
+	if !strings.Contains(out, "complete -c dot -n 'not __fish_seen_subcommand_from check config context doctor login privacy pull status sync trust' -s V -l version -d ") {
+		t.Fatalf("missing root-only -V/--version completion line:\n%s", out)
 	}
 }

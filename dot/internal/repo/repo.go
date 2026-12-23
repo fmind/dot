@@ -67,7 +67,7 @@ func gitFailure(args []string, res runner.CommandResult) string {
 func runGit(ctx context.Context, s *cli.State, dir string, args []string, deadline time.Time) (string, error) {
 	rem := time.Until(deadline)
 	if rem <= 0 {
-		return "", errs.New(errs.CodeTimeout, "repository operation timed out")
+		return "", errors.New("repository operation timed out")
 	}
 	res, err := s.Runner.Run(ctx, append([]string{"git"}, args...), runner.RunOptions{
 		Dir:      dir,
@@ -80,7 +80,7 @@ func runGit(ctx context.Context, s *cli.State, dir string, args []string, deadli
 		return "", err
 	}
 	if res.ReturnCode != 0 {
-		return "", errs.New(errs.CodeRuntime, gitFailure(args, res))
+		return "", errors.New(gitFailure(args, res))
 	}
 	return res.Stdout, nil
 }
@@ -90,7 +90,7 @@ func fetchRepo(ctx context.Context, s *cli.State, dir string, deadline time.Time
 		if errors.Is(err, context.Canceled) {
 			return err
 		}
-		return errs.Wrap(errs.CodeRuntime, "failed to fetch repository: "+err.Error(), err)
+		return fmt.Errorf("failed to fetch repository: %w", err)
 	}
 	return nil
 }
@@ -114,14 +114,14 @@ func GitRoot(ctx context.Context, s *cli.State, cwd string) (string, error) {
 		if errors.Is(err, context.Canceled) {
 			return "", err
 		}
-		return "", errs.Wrap(errs.CodeRuntime, fmt.Sprintf("failed to inspect %s with git: %v", loc, err), err)
+		return "", fmt.Errorf("failed to inspect %s with git: %w", loc, err)
 	}
 	if res.ReturnCode != 0 {
 		return "", &errs.NotGitWorkTreeError{Path: loc}
 	}
 	out := strings.TrimSpace(res.Stdout)
 	if out == "" {
-		return "", errs.New(errs.CodeRuntime, "git returned an empty repository root")
+		return "", errors.New("git returned an empty repository root")
 	}
 	return out, nil
 }
@@ -184,14 +184,14 @@ func discoverWorkspaceRepos(root string) ([]string, error) {
 	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
 		return []string{root}, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", root, err))
+		return nil, fmt.Errorf("failed to inspect repository %s: %w", root, err)
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
-		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository workspace %s: %v", root, err))
+		return nil, fmt.Errorf("failed to inspect repository workspace %s: %w", root, err)
 	}
 	var found []string
 	for _, e := range entries {
@@ -213,7 +213,7 @@ func isGitChildDir(cand string) (bool, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
 		}
-		return false, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", cand, err))
+		return false, fmt.Errorf("failed to inspect repository %s: %w", cand, err)
 	}
 	if !info.IsDir() {
 		return false, nil
@@ -221,7 +221,7 @@ func isGitChildDir(cand string) (bool, error) {
 	if _, err := os.Stat(filepath.Join(cand, ".git")); err == nil {
 		return true, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return false, errs.New(errs.CodeRuntime, fmt.Sprintf("failed to inspect repository %s: %v", cand, err))
+		return false, fmt.Errorf("failed to inspect repository %s: %w", cand, err)
 	}
 	return false, nil
 }
@@ -263,7 +263,7 @@ func readBranchStatus(ctx context.Context, s *cli.State, dir string, deadline ti
 		}
 	}
 	if info.branch == "" {
-		return info, errs.New(errs.CodeRuntime, "failed to parse branch status")
+		return info, errors.New("failed to parse branch status")
 	}
 	if info.branch == "(detached)" {
 		if oid != "" && oid != "(initial)" && len(oid) >= 7 {
@@ -280,12 +280,12 @@ func readBranchStatus(ctx context.Context, s *cli.State, dir string, deadline ti
 		return info, nil
 	}
 	if len(counts) != 2 || !strings.HasPrefix(counts[0], "+") || !strings.HasPrefix(counts[1], "-") {
-		return info, errs.New(errs.CodeRuntime, "failed to parse upstream counts")
+		return info, errors.New("failed to parse upstream counts")
 	}
 	a, err1 := strconv.Atoi(counts[0][1:])
 	b, err2 := strconv.Atoi(counts[1][1:])
 	if err1 != nil || err2 != nil {
-		return info, errs.New(errs.CodeRuntime, "failed to parse upstream count")
+		return info, errors.New("failed to parse upstream count")
 	}
 	info.hasAB, info.ahead, info.behind = true, a, b
 	return info, nil

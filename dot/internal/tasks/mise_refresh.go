@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -54,8 +55,8 @@ func miseEnv(cfg, ws string) map[string]string {
 	return env
 }
 
-func copyFile(src, dst string) error {
-	data, err := os.ReadFile(src) //nolint:gosec // G304: copies repo mise config/lock file into temp staging dir.
+func copyRootFile(srcRoot *os.Root, rel, dst string) error {
+	data, err := srcRoot.ReadFile(rel)
 	if err != nil {
 		return err
 	}
@@ -69,10 +70,17 @@ func stageMiseSource(source, cfg string) error {
 	if err := os.MkdirAll(cfg, 0o755); err != nil { //nolint:gosec // G301: temp staging dir
 		return err
 	}
+	srcRoot, err := os.OpenRoot(source)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	defer func() { _ = srcRoot.Close() }()
 	for _, name := range []string{"config.toml", "mise.lock"} {
-		src := filepath.Join(source, name)
-		if isFile(src) {
-			if err := copyFile(src, filepath.Join(cfg, name)); err != nil {
+		if isFile(filepath.Join(source, name)) {
+			if err := copyRootFile(srcRoot, name, filepath.Join(cfg, name)); err != nil {
 				return err
 			}
 		}
@@ -91,7 +99,7 @@ func stageMiseSource(source, cfg string) error {
 			if d.IsDir() {
 				return os.MkdirAll(dst, 0o755) //nolint:gosec // G301: temp staging dir
 			}
-			return copyFile(p, dst)
+			return copyRootFile(srcRoot, filepath.Join(locksDirName, rel), dst)
 		})
 	}
 	return nil
@@ -105,7 +113,7 @@ func ParseMiseSidecars(rawJSON, cfg string) ([]string, error) {
 		} `json:"sidecars"`
 	}
 	if err := json.Unmarshal([]byte(rawJSON), &payload); err != nil {
-		return nil, errs.Wrap(errs.CodeRuntime, fmt.Sprintf("unexpected `mise lock --sidecars --json` output: %v", err), err)
+		return nil, fmt.Errorf("unexpected `mise lock --sidecars --json` output: %w", err)
 	}
 	cfgResolved, err := filepath.EvalSymlinks(cfg)
 	if err != nil {
@@ -116,7 +124,7 @@ func ParseMiseSidecars(rawJSON, cfg string) ([]string, error) {
 	for _, item := range payload {
 		for _, entry := range item.Sidecars {
 			if entry.Path == "" {
-				return nil, errs.New(errs.CodeRuntime, "sidecar entry missing path")
+				return nil, errors.New("sidecar entry missing path")
 			}
 			p := entry.Path
 			if !filepath.IsAbs(p) {
@@ -128,11 +136,11 @@ func ParseMiseSidecars(rawJSON, cfg string) ([]string, error) {
 			}
 			rel, err := filepath.Rel(cfgResolved, resolved)
 			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-				return nil, errs.New(errs.CodeRuntime, "sidecar path escapes mise config directory: "+entry.Path)
+				return nil, errors.New("sidecar path escapes mise config directory: " + entry.Path)
 			}
 			parts := strings.Split(filepath.ToSlash(rel), "/")
 			if len(parts) < 2 || parts[0] != "locks" {
-				return nil, errs.New(errs.CodeRuntime, "sidecar path must stay under locks/: "+rel)
+				return nil, errors.New("sidecar path must stay under locks/: " + rel)
 			}
 			slashed := filepath.ToSlash(rel)
 			if _, ok := seen[slashed]; !ok {
@@ -145,13 +153,13 @@ func ParseMiseSidecars(rawJSON, cfg string) ([]string, error) {
 	return out, nil
 }
 
-func readIncomingSidecars(cfg string, sidecars []string) (map[string][]byte, []string, error) {
+func readIncomingSidecars(cfg string, cfgRoot *os.Root, sidecars []string) (map[string][]byte, []string, error) {
 	incoming := make(map[string][]byte)
 	var keys []string
 	for _, rel := range sidecars {
 		srcDir := filepath.Join(cfg, filepath.FromSlash(rel))
 		if !isDir(srcDir) || isSymlink(srcDir) {
-			return nil, nil, errs.New(errs.CodeRuntime, "missing sidecar directory: "+rel)
+			return nil, nil, errors.New("missing sidecar directory: " + rel)
 		}
 		parts := strings.Split(rel, "/")
 		subRel := strings.Join(parts[1:], "/")
@@ -164,7 +172,7 @@ func readIncomingSidecars(cfg string, sidecars []string) (map[string][]byte, []s
 			if isSymlink(full) || !isFile(full) {
 				continue
 			}
-			data, err := os.ReadFile(full) //nolint:gosec // G304: reads staged non-symlink sidecar lockfile validated under locks/.
+			data, err := cfgRoot.ReadFile(filepath.Join(filepath.FromSlash(rel), e.Name()))
 			if err != nil {
 				return nil, nil, err
 			}
@@ -205,8 +213,13 @@ func pruneSidecarLocks(destLocks string, incoming map[string][]byte) {
 }
 
 func syncBundleBack(cfg, source string, sidecars []string) error {
+	cfgRoot, err := os.OpenRoot(cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = cfgRoot.Close() }()
 	destLocks := filepath.Join(source, locksDirName)
-	incoming, keys, err := readIncomingSidecars(cfg, sidecars)
+	incoming, keys, err := readIncomingSidecars(cfg, cfgRoot, sidecars)
 	if err != nil {
 		return err
 	}
@@ -219,7 +232,7 @@ func syncBundleBack(cfg, source string, sidecars []string) error {
 			return err
 		}
 	}
-	lockData, err := os.ReadFile(filepath.Join(cfg, "mise.lock")) //nolint:gosec // G304: reads staged mise.lock from temp dir.
+	lockData, err := cfgRoot.ReadFile("mise.lock")
 	if err != nil {
 		return err
 	}
@@ -230,8 +243,8 @@ func syncBundleBack(cfg, source string, sidecars []string) error {
 	return nil
 }
 
-func readTOMLMap(p string) (map[string]any, error) {
-	data, err := os.ReadFile(p) //nolint:gosec // G304: reads repo or staged mise TOML file.
+func readTOMLMap(dir, name string) (map[string]any, error) {
+	data, err := fsx.ReadRootFile(dir, name)
 	if err != nil {
 		return nil, err
 	}
@@ -244,11 +257,11 @@ func readTOMLMap(p string) (map[string]any, error) {
 
 // ValidateMiseLock enforces pypi python pins, zero orphan tools, and zero orphan sidecar directories.
 func ValidateMiseLock(configuration, configName string, checkOrphanGraphs bool) error {
-	cfgMap, err := readTOMLMap(filepath.Join(configuration, configName))
+	cfgMap, err := readTOMLMap(configuration, configName)
 	if err != nil {
 		return err
 	}
-	lockMap, err := readTOMLMap(filepath.Join(configuration, "mise.lock"))
+	lockMap, err := readTOMLMap(configuration, "mise.lock")
 	if err != nil {
 		return err
 	}
@@ -261,7 +274,7 @@ func ValidateMiseLock(configuration, configName string, checkOrphanGraphs bool) 
 		findings = append(findings, findOrphanLockGraphs(configuration, locked)...)
 	}
 	if len(findings) > 0 {
-		return errs.New(errs.CodeRuntime, "Incomplete mise lock: "+strings.Join(findings, "; "))
+		return errors.New("Incomplete mise lock: " + strings.Join(findings, "; "))
 	}
 	return nil
 }
@@ -398,7 +411,7 @@ func UndeclaredMiseTools(root string, tools []string) (string, error) {
 	if len(tools) == 0 {
 		return "", nil
 	}
-	cfgMap, err := readTOMLMap(filepath.Join(root, "dot_config", "mise", "config.toml"))
+	cfgMap, err := readTOMLMap(filepath.Join(root, "dot_config", "mise"), "config.toml")
 	if err != nil {
 		return "", err
 	}
