@@ -294,7 +294,7 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 	if withCfg["install_args"] != "--locked -- gh go goreleaser" {
 		t.Fatalf("jdx/mise-action install_args = %v, want %q", withCfg["install_args"], "--locked -- gh go goreleaser")
 	}
-	if withCfg["cache"] != false {
+	if cache, ok := withCfg["cache"].(bool); !ok || cache {
 		t.Fatalf("jdx/mise-action cache = %v, want false", withCfg["cache"])
 	}
 	if _, hasVersion := withCfg["version"]; hasVersion {
