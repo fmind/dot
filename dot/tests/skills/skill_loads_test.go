@@ -93,7 +93,7 @@ type skillLoadsReport struct {
 func decodeSkillLoads(tb testing.TB, res testkit.Result) skillLoadsReport {
 	tb.Helper()
 	if res.ExitCode != 0 || res.Stderr != "" {
-		tb.Fatalf("skill_loads failed: %+v", res)
+		tb.Fatalf("dot context loads failed: %+v", res)
 	}
 	var report skillLoadsReport
 	if err := json.Unmarshal([]byte(res.Stdout), &report); err != nil {

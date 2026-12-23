@@ -7,7 +7,7 @@ description: "Configure and format JSON, Markdown, TOML, and YAML with dprint."
 
 Format JSON, Markdown, TOML, and YAML with `dprint`.
 
-Python formatting and linting belong to [Ruff](../../python/references/foundation/GUIDE.md#ruff).
+Go formatting belongs to [golangci-lint fmt](../../go/references/foundation/GUIDE.md), and Python formatting and linting belong to [Ruff](../../python/references/foundation/GUIDE.md#ruff).
 
 ## Configuration
 
@@ -29,9 +29,9 @@ run = ["dprint check"]
 ```
 
 ```yaml
-# lefthook.yml pre-commit job
+# lefthook.yml pre-commit job (with glob_matcher: doublestar)
 - name: format docs and configs
-  glob: "*.{json,jsonc,md,toml,yaml,yml}"
+  glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
   run: dprint fmt --allow-no-files -- {staged_files}
   stage_fixed: true
 ```

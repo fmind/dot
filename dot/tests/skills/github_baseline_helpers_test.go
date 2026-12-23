@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -126,7 +127,11 @@ func ghPublicAfter() map[string]any {
 			},
 		},
 		"GET " + ghBase + "/rules/branches/main?per_page=100": []any{
-			[]any{map[string]any{"type": "deletion"}, map[string]any{"type": "non_fast_forward"}},
+			[]any{
+				map[string]any{"type": "deletion"},
+				map[string]any{"type": "non_fast_forward"},
+				map[string]any{"type": "required_linear_history"},
+			},
 		},
 		"GET " + ghBase + "/environments/pypi/deployment-branch-policies?per_page=100": []any{
 			map[string]any{"branch_policies": []any{map[string]any{"name": "v*", "type": "tag"}}},
@@ -141,35 +146,70 @@ type ghCall struct {
 
 func runGHBaseline(tb testing.TB, scenario map[string]any, repo string, args ...string) (testkit.Result, []ghCall) {
 	tb.Helper()
-	if repo == "" {
+	if repo == "" && !slices.Contains(args, "--owner") {
 		repo = "owner/repo"
 	}
+	fullArgs := append([]string{}, args...)
+	if repo != "" {
+		fullArgs = append([]string{repo}, args...)
+	}
+	return runGHBaselineArgs(tb, scenario, fullArgs...)
+}
+
+func runGHBaselineArgs(tb testing.TB, scenario map[string]any, fullArgs ...string) (testkit.Result, []ghCall) {
+	tb.Helper()
 	tmp := tb.TempDir()
 	py := testkit.RequireNativeBinary(tb, "python3")
 	logPath := filepath.Join(tmp, "calls.jsonl")
 	scenPath := writeFile(tb, tmp, "scenario.json", mustJSON(tb, scenario))
 	fakeGH := fmt.Sprintf(`#!%s
-import json, sys
+import json, re, sys
 from pathlib import Path
 log = Path(%q)
 args = sys.argv[1:]
 body = sys.stdin.read() if "--input" in args else ""
 with log.open("a") as stream:
     stream.write(json.dumps({"args": args, "body": json.loads(body) if body else None}) + "\n")
+scenario = json.loads(Path(%q).read_text())
+if args[:2] == ["repo", "list"]:
+    if "owner_repos" in scenario and scenario["owner_repos"] is None:
+        sys.stderr.write("gh: failed to list repositories\n")
+        sys.exit(1)
+    print(json.dumps(scenario.get("owner_repos", [])))
+    sys.exit(0)
 if args[0] != "api" or args[2] != "GET":
     sys.exit(0)
-mutated = after = False
+def repo_key(call):
+    if call[:2] == ["repo", "edit"] and len(call) >= 3:
+        return f"repos/{call[2]}"
+    match = re.match(r"^(repos/[^/?]+/[^/?]+)", call[-1])
+    return match.group(1) if match else None
+mutated_repos = set()
+after_repos = set()
 for line in log.read_text().splitlines():
     call = json.loads(line)["args"]
+    if call[:2] == ["repo", "list"]:
+        continue
+    rk = repo_key(call)
     if call[0] != "api" or call[2] != "GET":
-        mutated = True
-    elif mutated and call[-1] == "repos/owner/repo":
-        after = True
-scenario = json.loads(Path(%q).read_text())
-responses = {**scenario["before"], **(scenario.get("after", {}) if after else {})}
+        if rk:
+            mutated_repos.add(rk)
+    elif rk and rk in mutated_repos and call[-1] == rk:
+        after_repos.add(rk)
+cur_repo = repo_key(args)
+responses = {**scenario["before"], **(scenario.get("after", {}) if cur_repo in after_repos else {})}
 key = f"GET {args[-1]}"
+if scenario.get("errors", {}).get(key) == "403-ratelimit":
+    sys.stderr.write("gh: API rate limit exceeded (HTTP 403)\n")
+    sys.exit(1)
+if scenario.get("errors", {}).get(key) == "403-pat":
+    sys.stderr.write("gh: Resource not accessible by personal access token (HTTP 403)\n")
+    sys.exit(1)
 if scenario.get("errors", {}).get(key) == 403:
-    sys.stderr.write("gh: Resource not accessible by integration (HTTP 403)\n")
+    sys.stderr.write("gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n")
+    sys.exit(1)
+if scenario.get("errors", {}).get(key) == 500:
+    sys.stderr.write("gh: Internal Server Error (HTTP 500)\n")
     sys.exit(1)
 if key not in responses:
     sys.stderr.write("gh: Not Found (HTTP 404)\n")
@@ -178,7 +218,6 @@ print(json.dumps(responses[key]))
 `, py, logPath, scenPath)
 	testkit.WriteExecutable(tb, filepath.Join(tmp, "gh"), fakeGH, 0o700)
 	env := testkit.BaseEnv(tb, tmp, "PATH="+tmp+string(os.PathListSeparator)+filepath.Dir(py)+string(os.PathListSeparator)+"/usr/bin:/bin")
-	fullArgs := append([]string{repo}, args...)
 	res := testkit.RunPythonScript(tb, ghBaselineScript, testkit.RunOpts{Env: env, Timeout: 120 * time.Second}, fullArgs...)
 	var calls []ghCall
 	if data, err := os.ReadFile(logPath); err == nil {

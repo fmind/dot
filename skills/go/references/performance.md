@@ -18,7 +18,7 @@ Shared benchmark discipline, hyperfine, oha, and locust gotchas live in [enginee
 go test -run='^$' -bench=. -benchmem -count=10 ./... > old.txt
 # after change:
 go test -run='^$' -bench=. -benchmem -count=10 ./... > new.txt
-go run golang.org/x/perf/cmd/benchstat@latest old.txt new.txt
+go run golang.org/x/perf/cmd/benchstat@<version> old.txt new.txt
 ```
 
 ## Profiling and Traces

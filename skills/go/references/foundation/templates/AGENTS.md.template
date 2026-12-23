@@ -21,6 +21,7 @@
 - **Format**: `mise run format`
 - **Test**: `mise run test`
 - **Focused test**: `TZ=UTC go test -race -count=1 -run TestName ./...`
+- **Regenerate claims (when using `go-claims`)**: `mise run claims`
 - **Vulnerability scan (online)**: `mise run vuln`
 - **Full gate**: `mise run all` (list all via `mise tasks`)
 - **Release (optional)**: Follow `.agents/skills/release/SKILL.md` when defined.
@@ -28,5 +29,6 @@
 ## Layout
 
 - **`<package>.go` & `<package>_test.go`**: Core library types, behavior, and black-box tests.
+- **`claim_*_test.go` & `claims/` (optional)**: Black-box `go-claims` acceptance specs and committed living specifications (edit tests or `claims/CONTEXT.md`, never generated files).
 - **`cmd/<slug>/`**: Thin executable entry point wired with `urfave/cli/v3` (when shipping a binary; omit on pure libraries).
 - **Config and defaults**: `go.mod`, `.golangci.yml`, and `mise.toml` own pins and tasks; [README.md](README.md) owns user setup (public repos inherit community/security defaults from `<owner>/.github`).

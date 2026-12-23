@@ -11,7 +11,7 @@ Exercise every exposed repo task and CLI entry point, reporting a pass/fail/skip
 
 ### 1. Discover every exposed entry point
 
-- Inspect all mise tasks ([concise output](../../mise/references/task-conventions.md#concise-output) covers `quiet = true`), `[project.scripts]`, and `README.md` or CI commands before running.
+- Inspect all mise tasks ([concise output](../../mise/references/task-conventions.md#concise-output) covers `quiet = true`), Go `cmd/*` entry points or Python `[project.scripts]`, and `README.md` or CI commands before running.
 
 ```bash
 mise tasks ls --no-global --json --hidden | jq -r '.[] | [.name, ((.depends // []) | map(if type == "string" then . else (.task // tostring) end) | join(",")), ((.run // []) | map(if type == "string" then . else (.task // tostring) end) | join(" && "))] | @tsv'
@@ -26,7 +26,7 @@ mise tasks ls --no-global --json --hidden | jq -r '.[] | [.name, ((.depends // [
 ### 3. Run tasks with closed stdin and scan warnings
 
 - Run the aggregate gate first, then each isolated task with closed stdin, a timeout, and temp report and log files cleaned on `EXIT`.
-- Scan logs even on exit `0` for `warning`, `deprecated`, `deprecation`, `Traceback`, pytest warning summaries, and skipped tests.
+- Scan logs even on exit `0` for `warning`, `deprecated`, `deprecation`, `DATA RACE`, `FAIL`, `SKIP`, `Traceback`, pytest warning summaries, and skipped tests.
 
 ```bash
 report="$(mktemp)" && log="$(mktemp)" && trap 'rm -f "$report" "$log"' EXIT

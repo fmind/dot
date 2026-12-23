@@ -16,14 +16,14 @@ RELEASE_TAGS = "v*"
 RULESET_NAME = "Protect default branch"
 TAG_RULESET_NAME = "Protect release tags"
 TAG_RULESET_NAMES = frozenset({TAG_RULESET_NAME, "Immutable release tags", "Immutable version tags"})
-# Blocks deletion and force pushes without requiring pull requests or signatures, so direct pushes keep working.
+# Blocks deletion, force pushes, and merge commits without requiring PRs or signatures, so direct pushes keep working.
 RULESET: Mapping[str, object] = MappingProxyType(
     {
         "name": RULESET_NAME,
         "target": "branch",
         "enforcement": "active",
         "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-        "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
+        "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}, {"type": "required_linear_history"}],
         "bypass_actors": [],
     }
 )
@@ -111,6 +111,8 @@ class State:
     rulesets_available: bool = True
     environments_available: bool = True
     immutable_releases_available: bool = True
+    owned_ruleset_detail: Record | None = None
+    owned_tag_ruleset_detail: Record | None = None
 
 
 def environment_body(name: str, environment: Record) -> Record:
@@ -176,6 +178,64 @@ def _copy_ruleset(template: Mapping[str, object]) -> Record:
     return dict(json.loads(json.dumps(dict(template))))
 
 
+def _merge_ruleset_rules(existing: Record, merged: Record, name: object) -> list[Record]:
+    raw_existing = existing.get("rules")
+    if not isinstance(raw_existing, list):
+        raise BaselineError(f"ruleset {name!r}: expected rules list; refusing to overwrite")
+    preserved: list[Record] = []
+    present_types: set[str] = set()
+    for rule in raw_existing:
+        if not isinstance(rule, dict):
+            raise BaselineError(f"ruleset {name!r}: unexpected rule entry; refusing to overwrite")
+        rule_type = rule.get("type")
+        if not isinstance(rule_type, str) or not rule_type:
+            raise BaselineError(f"ruleset {name!r}: rule missing type string; refusing to overwrite")
+        preserved.append(dict(json.loads(json.dumps(rule))))
+        present_types.add(rule_type)
+    raw_required = merged.get("rules")
+    required = raw_required if isinstance(raw_required, list) else []
+    for rule in required:
+        if isinstance(rule, dict) and isinstance(rule.get("type"), str) and rule["type"] not in present_types:
+            preserved.append(dict(rule))
+            present_types.add(rule["type"])
+    return preserved
+
+
+def _merge_ruleset_conditions(existing: Record, merged: Record, name: object) -> None:
+    raw_conditions = existing.get("conditions")
+    if not isinstance(raw_conditions, dict):
+        raise BaselineError(f"ruleset {name!r}: expected conditions object; refusing to overwrite")
+    raw_ref_name = raw_conditions.get("ref_name")
+    if not isinstance(raw_ref_name, dict):
+        raise BaselineError(f"ruleset {name!r}: expected conditions.ref_name object; refusing to overwrite")
+    raw_include = raw_ref_name.get("include")
+    if not isinstance(raw_include, list) or not all(isinstance(entry, str) and entry for entry in raw_include):
+        raise BaselineError(
+            f"ruleset {name!r}: expected conditions.ref_name.include string list; refusing to overwrite"
+        )
+    merged_conditions = as_record(merged.get("conditions"), f"ruleset {name!r} conditions")
+    merged_ref_name = as_record(merged_conditions.get("ref_name"), f"ruleset {name!r} ref_name")
+    tmpl_include = merged_ref_name.get("include")
+    combined_include = list(tmpl_include) if isinstance(tmpl_include, list) else []
+    for entry in raw_include:
+        if entry not in combined_include:
+            combined_include.append(entry)
+    merged_ref_name["include"] = combined_include
+    merged_ref_name["exclude"] = []
+    merged_conditions["ref_name"] = merged_ref_name
+    merged["conditions"] = merged_conditions
+
+
+def _merge_ruleset(existing: Record | None, template: Mapping[str, object]) -> Record:
+    merged = _copy_ruleset(template)
+    name = merged.get("name")
+    if existing is None:
+        raise BaselineError(f"ruleset {name!r}: missing existing definition; refusing to overwrite")
+    merged["rules"] = _merge_ruleset_rules(existing, merged, name)
+    _merge_ruleset_conditions(existing, merged, name)
+    return merged
+
+
 @dataclass(slots=True)
 class _PlanDraft:
     expected: Record
@@ -216,11 +276,18 @@ def _plan_actions(state: State, base: str, draft: _PlanDraft, *, skip_sha_pinnin
         )
 
 
+def protects_releases(state: State) -> bool:
+    """Return True when the repository ships releases or is a public repo with Actions enabled."""
+    return state.publishes or (state.public and state.actions.get("enabled") is True)
+
+
 def _plan_releases(state: State, base: str, draft: _PlanDraft) -> None:
     if not state.environments_available:
         draft.notes.append("private repository environments unavailable (HTTP 403); skipped")
-    if not state.publishes:
-        draft.notes.append("no GitHub release or pypi/release environment yet; immutable releases skipped")
+    if not protects_releases(state):
+        draft.notes.append(
+            "no GitHub release, publishing environment, or public Actions workflow; immutable releases skipped"
+        )
         return
     if state.immutable_releases_available:
         draft.expected["immutable_releases"] = True
@@ -252,17 +319,27 @@ def _plan_rulesets_and_releases(state: State, base: str, draft: _PlanDraft) -> N
         return
     draft.expected["default_branch_protected"] = True
     if state.report.get("default_branch_protected") is True:
-        draft.notes.append("default branch already blocks deletion and force pushes; existing ruleset preserved")
+        draft.notes.append(
+            "default branch already blocks deletion, force pushes, and merge commits; existing ruleset preserved"
+        )
     elif state.owned_rulesets:
-        draft.writes.append(("PUT", f"{base}/rulesets/{state.owned_rulesets[0]}", _copy_ruleset(RULESET)))
+        draft.writes.append(
+            ("PUT", f"{base}/rulesets/{state.owned_rulesets[0]}", _merge_ruleset(state.owned_ruleset_detail, RULESET))
+        )
     else:
         draft.writes.append(("POST", f"{base}/rulesets", _copy_ruleset(RULESET)))
-    if state.publishes:
+    if protects_releases(state):
         draft.expected["release_tags_protected"] = True
         if state.report.get("release_tags_protected") is True:
             draft.notes.append("active tag ruleset already protects release tags; existing ruleset preserved")
         elif state.owned_tag_rulesets:
-            draft.writes.append(("PUT", f"{base}/rulesets/{state.owned_tag_rulesets[0]}", _copy_ruleset(TAG_RULESET)))
+            draft.writes.append(
+                (
+                    "PUT",
+                    f"{base}/rulesets/{state.owned_tag_rulesets[0]}",
+                    _merge_ruleset(state.owned_tag_ruleset_detail, TAG_RULESET),
+                )
+            )
         else:
             draft.writes.append(("POST", f"{base}/rulesets", _copy_ruleset(TAG_RULESET)))
 

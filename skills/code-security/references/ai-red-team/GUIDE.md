@@ -1,11 +1,11 @@
 ---
 name: ai-red-team
-description: "Red-team AI apps/agents (pytest probes, garak/promptfoo, PyRIT): injection, tool misuse, authority."
+description: "Red-team AI apps/agents (Go/pytest probes, garak/promptfoo, PyRIT): injection, tool misuse, authority."
 ---
 
 # AI Red Team
 
-Turn concrete AI attack paths into reproducible assessments and regression tests inside a project-local `uv` environment.
+Turn concrete AI attack paths into reproducible assessments and regression tests inside a project-local Go or `uv` environment.
 
 [threat-model](../threat-model.md) owns design analysis.
 
@@ -17,7 +17,7 @@ Scale tooling to the boundary under test instead of forcing heavy orchestration 
 
 ### Tiers
 
-- **Tier 1 (`pytest` probes)**: Default CI-native choice for tenant isolation, tool IDOR, delegation replay, argument drift, MCP binding, escaping, spend caps, and loader audits.
+- **Tier 1 (Go `testing` or `pytest` probes)**: Default CI-native choice for tenant isolation, tool IDOR, delegation replay, argument drift, MCP binding, escaping, spend caps, and loader audits.
 - **Tier 2 (single-turn sweeps)**: Use Garak for baseline model probing or Promptfoo (`npm:promptfoo`) for CI-gated prompt and RAG guardrail matrices on synthetic fixtures.
 - **Tier 3 (adaptive multi-turn campaigns)**: Use PyRIT when attacks require multi-turn strategy, converters, or stateful campaign tracking per [pyrit.md](references/pyrit.md).
 

@@ -54,7 +54,7 @@ git commit -m "<subject>"
 ### Signing and commit safety
 
 - **Preserve signing**: Never pass `--no-gpg-sign` or override `commit.gpgSign`, and report signing errors directly.
-- **Create signed tags safely**: Use `git tag NAME -m MSG` because explicit `-a` skips signing.
+- **Create signed tags safely**: Use `git tag -s NAME -m MSG` and `git verify-tag NAME` because explicit `-a` bypasses `tag.forceSignAnnotated`.
 - **Never amend user or published commits**: Leave existing history intact during hook recovery.
 
 ### Push rejections

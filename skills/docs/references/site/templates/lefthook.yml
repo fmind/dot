@@ -1,15 +1,16 @@
 # yaml-language-server: $schema=https://json.schemastore.org/lefthook.json
 # Docs: https://lefthook.dev/configuration/
 
+glob_matcher: doublestar
 output: [summary, failure, execution_out]
 pre-commit:
   jobs:
     - name: format docs and configs
-      glob: "*.{json,jsonc,md,toml,yaml,yml}"
+      glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
       run: dprint fmt --allow-no-files -- {staged_files}
       stage_fixed: true
     - name: check leaks (staged)
-      run: betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
+      run: bash -euo pipefail -c 'git -c core.quotepath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --config .betterleaks.toml -l warn --redact=100 --no-banner'
 pre-push:
   jobs:
     - name: run check

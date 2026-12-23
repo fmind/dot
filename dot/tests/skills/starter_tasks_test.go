@@ -343,13 +343,17 @@ func TestStarterLefthookTemplatesShareGuardrailJobs(t *testing.T) {
 				}
 			}
 		}
+		if cfg["glob_matcher"] != "doublestar" {
+			t.Fatalf("%s glob_matcher = %v, want doublestar", starter, cfg["glob_matcher"])
+		}
 		fmtDocs := jobs["format docs and configs"]
 		stageFixed, _ := fmtDocs["stage_fixed"].(bool)
-		if fmtDocs["glob"] != "*.{json,jsonc,md,toml,yaml,yml}" || fmtDocs["run"] != "dprint fmt --allow-no-files -- {staged_files}" || !stageFixed {
+		if fmtDocs["glob"] != "**/*.{json,jsonc,md,toml,yaml,yml}" || fmtDocs["run"] != "dprint fmt --allow-no-files -- {staged_files}" || !stageFixed {
 			t.Fatalf("%s bad format docs job: %v", starter, fmtDocs)
 		}
 		leaks := jobs["check leaks (staged)"]
-		if leaks["run"] != "betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}" {
+		wantLeaks := "bash -euo pipefail -c 'git -c core.quotepath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --config .betterleaks.toml -l warn --redact=100 --no-banner'"
+		if leaks["run"] != wantLeaks {
 			t.Fatalf("%s bad leaks job: %v", starter, leaks)
 		}
 		pp, _ := cfg["pre-push"].(map[string]any)

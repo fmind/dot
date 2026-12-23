@@ -1,3 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jdx/arbitre/main/schema/arbitre-config.json
 # Docs: https://arbitre.jdx.dev/config
 profile: pedantic
+rules:
+  # GitHub Actions pins stay synchronized across .github/workflows/ and skills/**/templates/ via `mise run upgrade` (`arbitre update`).
+  dependabot-missing-actions-update: off

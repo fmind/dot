@@ -9,7 +9,7 @@
 
 ```bash
 uv add 'google-antigravity==<version>'
-export GOOGLE_CLOUD_PROJECT=<project-id>  # optional: ANTIGRAVITY_MODEL, GOOGLE_CLOUD_LOCATION
+export GOOGLE_CLOUD_PROJECT=<project-id> ANTIGRAVITY_MODEL=<model-id>  # optional: GOOGLE_CLOUD_LOCATION
 uv run orchestrator.py <workspace>
 ```
 

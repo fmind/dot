@@ -68,9 +68,9 @@ dot login gcp
 
 ### Per-host Ed25519 key
 
-Each machine signs commits and annotated tags with a dedicated passphraseless Ed25519 key (`~/.ssh/id_ed25519_signing`) so agents commit unattended and keys revoke per host. Machines without it commit unsigned (`dot doctor` prints a `WARN` row under `secrets` while exiting `0`).
+Each machine signs commits and annotated tags with a passphraseless Ed25519 key (`~/.ssh/id_ed25519_signing`) for unattended commits and per-host revocation. Dual-account hosts add a separate `~/.ssh/id_ed25519_signing_personal` via `git_personal_signing_key` in `chezmoi.toml` (GitHub forbids sharing signing keys).
 
-Provision once (replace `example.com` with your own domain, and `dot login github` drops the temporary signing scope afterward):
+Provision once (replace `example.com`, and `dot login github` drops the temporary scope):
 
 ```bash
 ssh-keygen -t ed25519 -N '' -C "git-signing@example.com" -f ~/.ssh/id_ed25519_signing
@@ -81,7 +81,7 @@ printf '*@example.com namespaces="git" %s\n' "$(cat ~/.ssh/id_ed25519_signing.pu
 chezmoi apply ~/.gitconfig ~/.config/git/allowed_signers ~/.config/git/personal.gitconfig
 ```
 
-Commit [`allowed_signers`](https://github.com/fmind/dot/blob/main/dot_config/git/allowed_signers) for local verification (`git log --show-signature`), then enable [vigilant mode](https://docs.github.com/en/authentication/managing-commit-signature-verification/displaying-verification-statuses-for-all-of-your-commits) in [GitHub keys](https://github.com/settings/keys). To retire a machine while preserving historical verification, append `valid-before="YYYYMMDD"` (`namespaces="git",valid-before="YYYYMMDD"`) and delete its GitHub key.
+Commit [`allowed_signers`](https://github.com/fmind/dot/blob/main/dot_config/git/allowed_signers) for local verification, then enable [vigilant mode](https://docs.github.com/en/authentication/managing-commit-signature-verification/displaying-verification-statuses-for-all-of-your-commits) in [GitHub keys](https://github.com/settings/keys). To retire a host, add `valid-before="YYYYMMDD"` and delete its GitHub key.
 
 ## Documentation
 

@@ -46,7 +46,8 @@ func run(args []string) int {
 	}
 	modelName := strings.TrimSpace(os.Getenv("GEMINI_MODEL"))
 	if modelName == "" {
-		modelName = "gemini-4-hydrogen"
+		_, _ = fmt.Fprintln(os.Stderr, "init model: GEMINI_MODEL must be set")
+		return 1
 	}
 	location := strings.TrimSpace(os.Getenv("GOOGLE_CLOUD_LOCATION"))
 	if location == "" {

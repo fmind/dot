@@ -62,9 +62,10 @@ release_sha=$(git rev-parse HEAD)
 git push origin main
 gh run list --commit "$release_sha" --limit 100 --json databaseId,workflowName,headSha,status,conclusion,url
 # Watch every required workflow on release_sha to green (gh run watch <id> --exit-status), then:
-# Put release notes in the signed annotated tag message (or pass -s to open $EDITOR for a signed annotated tag).
-# Explicit -a skips signing and overrides tag.forceSignAnnotated.
-git tag "$tag" -m "$tag" -m "<release summary>" "$release_sha"
+# Put release notes in the signed annotated tag message and verify the signature before pushing.
+# Explicit -a skips signing and bypasses tag.forceSignAnnotated.
+git tag -s "$tag" -m "$tag" -m "<release summary>" "$release_sha"
+git verify-tag "$tag"
 git push origin "refs/tags/$tag"
 ```
 

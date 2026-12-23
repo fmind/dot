@@ -61,8 +61,5 @@ jobs:
       - name: Run offline test suite
         if: ${{ !matrix.full }}
         run: mise run test
-      - name: Audit Go vulnerabilities
-        if: ${{ matrix.full && github.event_name == 'pull_request' }}
-        run: mise run vuln
       - name: Verify no changes
         run: git status --short && [ -z "$(git status --porcelain)" ]

@@ -20,7 +20,7 @@ All stack starters share [repo-core.toml](templates/repo-core.toml), with dedica
 
 - Favor direct commands, short `run` arrays, native CLI flags, `depends`, and per-task `output = "summary"` over inline script wrappers.
 - Avoid `bash -c`, `sh -c`, crammed one-liners, and complex inline blobs.
-- Keep rare multi-step glue short and flat (inline shell or `#!/usr/bin/env python3` only when earned), and move branching, retries, or parsing into a dedicated Python module or script.
+- Keep rare multi-step glue short and flat (inline shell or `#!/usr/bin/env python3` only when earned), and graduate branching, retries, or parsing into a Go internal task CLI (`cmd/<repo>-ops` or `dot-tasks`) or a dedicated Python module in Python repos.
 
 ### 3. Follow the shared task vocabulary
 

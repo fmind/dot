@@ -32,7 +32,6 @@ func signalContext() (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	done := make(chan struct{})
 	go func() {
 		select {
 		case sig := <-sigCh:
@@ -43,12 +42,11 @@ func signalContext() (context.Context, func()) {
 			} else {
 				cancel(errSIGINT)
 			}
-		case <-done:
+		case <-ctx.Done():
 		}
 	}()
 	return ctx, func() {
 		signal.Stop(sigCh)
-		close(done)
 		cancel(nil)
 	}
 }
@@ -63,7 +61,7 @@ func effectiveVersion() string {
 	return fallbackVersion
 }
 
-func newCommand(stdout, stderr io.Writer, unknownCmd *string) *cli.Command {
+func newCommand(stdout, stderr io.Writer) *cli.Command {
 	onUsage := func(_ context.Context, _ *cli.Command, err error, _ bool) error {
 		return cli.Exit(err, 2)
 	}
@@ -71,15 +69,35 @@ func newCommand(stdout, stderr io.Writer, unknownCmd *string) *cli.Command {
 		Name:                  "<slug>",
 		Usage:                 "<description>",
 		Version:               effectiveVersion(),
+		HideVersion:           true,
 		Writer:                stdout,
 		ErrWriter:             stderr,
 		EnableShellCompletion: true,
 		ExitErrHandler:        func(_ context.Context, _ *cli.Command, _ error) {},
 		OnUsageError:          onUsage,
-		CommandNotFound: func(_ context.Context, _ *cli.Command, cmd string) {
-			if unknownCmd != nil && *unknownCmd == "" {
-				*unknownCmd = cmd
+		Flags: []cli.Flag{
+			&cli.BoolFlag{
+				Name:    "version",
+				Aliases: []string{"v"},
+				Local:   true,
+				Usage:   "print the version",
+			},
+		},
+		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
+			if c.Bool("version") && c.Args().Len() > 0 {
+				return ctx, cli.Exit(fmt.Errorf("unexpected argument: %s", c.Args().First()), 2)
 			}
+			return ctx, nil
+		},
+		Action: func(_ context.Context, c *cli.Command) error {
+			if c.Bool("version") {
+				_, err := fmt.Fprintf(c.Root().Writer, "%s version %s\n", c.Root().Name, c.Root().Version)
+				return err
+			}
+			if c.Args().Len() > 0 {
+				return cli.Exit(fmt.Errorf("unknown command: %s", c.Args().First()), 2)
+			}
+			return cli.ShowAppHelp(c)
 		},
 		Commands: []*cli.Command{
 			{
@@ -132,11 +150,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signalContext()
 	defer stop()
 
-	var unknownCmd string
-	err := newCommand(stdout, stderr, &unknownCmd).Run(ctx, args)
-	if err == nil && unknownCmd != "" {
-		err = cli.Exit(fmt.Errorf("unknown command: %s", unknownCmd), 2)
-	}
+	err := newCommand(stdout, stderr).Run(ctx, args)
 	if err == nil || errors.Is(err, syscall.EPIPE) {
 		return 0
 	}

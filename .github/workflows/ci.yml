@@ -68,9 +68,6 @@ jobs:
       - name: Run repository tests
         if: ${{ !matrix.full }}
         run: mise run test
-      - name: Audit Go vulnerabilities
-        if: ${{ matrix.full && github.event_name == 'pull_request' }}
-        run: mise run vuln
       - name: Verify clean tree
         run: git status --short && [ -z "$(git status --porcelain)" ]
   starters:

@@ -53,9 +53,20 @@ func TestCLIBinary(t *testing.T) {
 		t.Fatalf("greet --json = %q, want %q", jsonOut, "{\"message\":\"Hello, Ada!\"}\n")
 	}
 
+	greetHelp, err := exec.CommandContext(t.Context(), bin, "greet", "--help").Output()
+	if err != nil {
+		t.Fatalf("greet --help failed: %v", err)
+	}
+	if strings.Contains(string(greetHelp), "--version") {
+		t.Fatalf("greet --help must not advertise root --version:\n%s", greetHelp)
+	}
+
 	for _, tc := range [][]string{
 		{"--unknown-flag"},
+		{"--version", "unexpected-arg"},
+		{"--version", "greet"},
 		{"unknown-subcommand"},
+		{"greet", "--version"},
 		{"greet", "--unknown-flag"},
 		{"greet", "unexpected-arg"},
 	} {

@@ -5,10 +5,10 @@
 # ///
 """Fan work out to static subagents under explicit budgets and an explicit policy.
 
-Set `GOOGLE_CLOUD_PROJECT` for the authorized ADC identity, then run
-`uv run orchestrator.py <workspace>`; optional `ANTIGRAVITY_MODEL` and
-`GOOGLE_CLOUD_LOCATION` override the model and location defaults. Every knob below
-is the orchestration contract, so change it here rather than in the prompt.
+Set `GOOGLE_CLOUD_PROJECT` and `ANTIGRAVITY_MODEL` for the authorized ADC identity,
+then run `uv run orchestrator.py <workspace>`; optional `GOOGLE_CLOUD_LOCATION`
+overrides the location default. Every knob below is the orchestration contract, so
+change it here rather than in the prompt.
 """
 
 import argparse
@@ -92,10 +92,12 @@ def build(workspace: str) -> tuple[LocalAgentConfig, collections.deque[tuple[str
     project = os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip()
     if not project:
         raise OrchestratorError("set GOOGLE_CLOUD_PROJECT to the authorized ADC project")
-    model = os.environ.get("ANTIGRAVITY_MODEL", "gemini-4-hydrogen").strip()
+    model = os.environ.get("ANTIGRAVITY_MODEL", "").strip()
+    if not model:
+        raise OrchestratorError("set ANTIGRAVITY_MODEL to an authorized model ID")
     location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global").strip()
-    if not model or not location:
-        raise OrchestratorError("model and location overrides must be nonempty")
+    if not location:
+        raise OrchestratorError("GOOGLE_CLOUD_LOCATION must be nonempty")
     config = LocalAgentConfig(
         vertex=True,
         project=project,

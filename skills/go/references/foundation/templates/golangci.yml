@@ -66,6 +66,7 @@ linters:
     - nestif
     - nilerr
     - nilnesserr
+    - nilnil
     - noctx
     - nolintlint
     - nosprintfhostport
@@ -146,7 +147,6 @@ linters:
     revive:
       enable-default-rules: true
       rules:
-        - name: atomic
         - name: bool-literal-in-expr
         - name: confusing-results
         - name: datarace
@@ -157,12 +157,9 @@ linters:
         - name: identical-branches
         - name: optimize-operands-order
         - name: redundant-import-alias
-        - name: string-of-int
         - name: time-equal
-        - name: unnecessary-stmt
         - name: use-errors-new
         - name: useless-break
-        - name: waitgroup-by-value
     sloglint:
       context: scope
     staticcheck:

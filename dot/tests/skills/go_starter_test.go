@@ -267,8 +267,8 @@ func TestGoClaimsStarterGeneratesAndChecks(t *testing.T) {
 	const secret = "synth-starter-token-7419"
 	writeFile(t, project, "claim_starter_test.go", "package startergo_test\n\nimport (\n\t\"testing\"\n\n\t\"github.com/fmind/go-claims\"\n\n\t\"github.com/example/starter-go\"\n)\n\nvar modStarter = claims.Module{\n\tSlug:        \"starter\",\n\tTitle:       \"Starter\",\n\tDescription: \"Greeting contract for the Go starter.\",\n}\n\nfunc TestStarterGreet(t *testing.T) {\n\tt.Parallel()\n\n\tmodStarter.Test(t, claims.Spec{\n\t\tID:    \"START-GREET\",\n\t\tTitle: \"Greet returns a formatted greeting\",\n\t}, func(c *claims.C) {\n\t\tc.Step(\"Greet Ada and mask synthetic token\", func() {\n\t\t\tgot, err := startergo.Greet(\"Ada\")\n\t\t\tif err != nil {\n\t\t\t\tc.Fatalf(\"unexpected error: %v\", err)\n\t\t\t}\n\t\t\tif got != \"Hello, Ada!\" {\n\t\t\t\tc.Fatalf(\"got %q, want %q\", got, \"Hello, Ada!\")\n\t\t\t}\n\t\t\tc.Record(\"greeting\", got)\n\t\t\tc.Record(\"token\", claims.Mask(\""+secret+"\"))\n\t\t})\n\t})\n}\n")
 	proxy := []string{"GOPROXY=https://proxy.golang.org"}
-	runStarterOK(t, project, env, proxy, 0, "go", "get", "github.com/fmind/go-claims@v0.2.3")
-	runStarterOK(t, project, env, proxy, 0, "go", "get", "-tool", "github.com/fmind/go-claims/cmd/go-claims@v0.2.3")
+	runStarterOK(t, project, env, proxy, 0, "go", "get", "github.com/fmind/go-claims@v0.2.4")
+	runStarterOK(t, project, env, proxy, 0, "go", "get", "-tool", "github.com/fmind/go-claims/cmd/go-claims@v0.2.4")
 	runStarterOK(t, project, env, proxy, 0, "go", "mod", "tidy")
 	runStarterOK(t, project, env, nil, 0, "go", "tool", "go-claims", "generate", "-race", "./...")
 	runStarterOK(t, project, env, nil, 0, "gotestsum", "--format", "pkgname", "--format-hide-empty-pkg", "--raw-command", "--", "go", "tool", "go-claims", "check", "-test-json", "-race", "./...", "--", "-shuffle=on")

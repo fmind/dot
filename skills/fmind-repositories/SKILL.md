@@ -32,7 +32,7 @@ Follow a strict priority order for new work: Go first, Python second when Go doe
 
 - **Inherit `fmind/.github`**: Reuse `fmind/.github` community health defaults on public repositories instead of duplicating boilerplate.
 - **Apply standard CI and security**: Pin GitHub Actions to full commit SHAs checked by `arbitre`, scan with one `.betterleaks.toml`, and keep Dependabot security-only plus monthly Actions bumps.
-- **Deliver cleanly**: Sign commits and tags, allow squash merges only, keep release tags immutable, and publish via OIDC Trusted Publishing or GoReleaser. For public Go CLIs and other end-user Go binaries, publish to both `fmind/homebrew-tap` (`homebrew_casks`) and `fmind/scoop-bucket` (`scoops`). Dotfiles repositories like `fmind/dot` ship via GitHub Releases and `install.sh` instead because `dot` deploys alongside the chezmoi source tree.
+- **Deliver cleanly**: Sign commits and tags, push signed commits directly to `main` after `mise run all` on solo repos (allowing squash merges only when PRs are used), keep release tags immutable, and publish via OIDC Trusted Publishing or GoReleaser. For public Go CLIs and other end-user Go binaries, publish to both `fmind/homebrew-tap` (`homebrew_casks`) and `fmind/scoop-bucket` (`scoops`). Dotfiles repositories like `fmind/dot` ship via GitHub Releases and `install.sh` instead because `dot` deploys alongside the chezmoi source tree.
 
 ## Routing
 

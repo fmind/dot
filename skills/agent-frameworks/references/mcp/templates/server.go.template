@@ -28,21 +28,21 @@ func signalContext() (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	done := make(chan struct{})
 	go func() {
 		select {
 		case sig := <-sigCh:
+			// Restore default handling so a second signal terminates immediately.
+			signal.Stop(sigCh)
 			if sig == syscall.SIGTERM {
 				cancel(errSIGTERM)
 			} else {
 				cancel(errSIGINT)
 			}
-		case <-done:
+		case <-ctx.Done():
 		}
 	}()
 	return ctx, func() {
 		signal.Stop(sigCh)
-		close(done)
 		cancel(nil)
 	}
 }

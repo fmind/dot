@@ -3,7 +3,6 @@
   // Docs: https://dprint.dev/config/
   "lineWidth": 120,
   "excludes": [
-    "**/*-lock.json",
     "claims/"
   ],
   "markdown": {

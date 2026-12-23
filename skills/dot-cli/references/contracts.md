@@ -18,7 +18,7 @@ Contracts for `dot` configuration resolution, exit codes, and versioned JSON env
 ### Validation and privacy config
 
 - **Strict validation**: Unknown or retired keys fail closed with their key path.
-- **Commands ignoring `dot.yaml`**: `--help`, `check`, `context`, `doctor --headroom`, and `sync` ignore `dot.yaml`.
+- **Commands ignoring `dot.yaml`**: `--help`, `--version`, `check`, `completion`, `context`, `doctor --headroom`, and `sync` ignore `dot.yaml`.
 - **`dot privacy` loading**: Reads `~/.config/dot.yaml` (or explicit `--config`), `~/.config/dot.*.yaml`, and `~/.config/git/config.*` without strict schema checks, failing closed with exit `1` on malformed YAML or a missing explicit `--config`.
 
 ## Streams and Exit Codes

@@ -20,6 +20,7 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 - **Fail closed**: Never swallow errors or leave stubs behind.
 - **Verify test-first**: Follow red -> green -> refactor on behavior changes by proving assertion-level red before coding, freezing tests during implementation, and auditing test diffs before claiming green (using black-box acceptance claims on public boundaries).
 - **Keep checks honest**: Use sound, reproducible methods, and never skip, weaken, mock away checks, or cherry-pick results.
+- **Converge cleanly**: Stop once requirements and checks pass, avoiding unrequested polish or extra layers and routing optional follow-ups to `## Suggestions`.
 
 ### Autonomy and delegation
 

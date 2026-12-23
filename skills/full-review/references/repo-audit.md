@@ -19,7 +19,7 @@ Supporting checklists for [Full Review](../SKILL.md).
 # zero-install dead-code and copy-paste clone probes:
 uvx 'vulture==<version>' src tests --exclude '*/.venv/*' --ignore-decorators '@*_validator,@*.command,@*.callback'
 uvx 'pylint==<version>' --recursive=y --disable=all --enable=duplicate-code --ignore-imports=yes --ignore-signatures=yes --min-similarity-lines=8 src
-go run golang.org/x/tools/cmd/deadcode@latest ./...
+go run golang.org/x/tools/cmd/deadcode@<version> ./...
 ```
 
 ### Consistency and security

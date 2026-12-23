@@ -1,11 +1,11 @@
 ---
 name: cloud-run
-description: "Deploy private Python services to Cloud Run via Artifact Registry and OIDC."
+description: "Deploy private Go and Python services to Cloud Run via Artifact Registry and OIDC."
 ---
 
 # Cloud Run Deployment
 
-Deploy Python services to Cloud Run via immutable `@sha256:` digests, private IAM, keyless OIDC CD, and dedicated runtime service accounts.
+Deploy Go and Python services to Cloud Run via immutable `@sha256:` digests, private IAM, keyless OIDC CD, and dedicated runtime service accounts.
 
 [containerize](../../../infra/references/containerize/GUIDE.md) owns images, while [gcloud](../../SKILL.md) owns account, project, and region selection.
 

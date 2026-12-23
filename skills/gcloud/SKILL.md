@@ -60,7 +60,7 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 <!-- guides:start -->
 
 - [bigquery](references/bigquery.md): Run FinOps-bounded BigQuery dry runs, parameterized SQL, partition pruning, and Polars Storage Read exports.
-- [cloud-run](references/cloud-run/GUIDE.md): Deploy private Python services to Cloud Run via Artifact Registry and OIDC.
+- [cloud-run](references/cloud-run/GUIDE.md): Deploy private Go and Python services to Cloud Run via Artifact Registry and OIDC.
 - [google-developer](references/google-developer.md): Find Google developer docs and vendor skills (google/skills) across Cloud, Ads, Analytics, and Identity.
 
 <!-- guides:end -->

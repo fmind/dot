@@ -7,7 +7,7 @@ description: "Run local intrafile and cross-file taint SAST scans with opengrep.
 
 Run local semantic and taint SAST with `opengrep`, a standalone LGPL-2.1 binary with zero Python or server dependency.
 
-Use Ruff `S*`, [trivy](trivy/GUIDE.md), and [arbitre](../../github/references/arbitre.md) as the baseline, `ast-grep` for structural invariants, and `opengrep` for custom `.opengrep/rules/` taint rules.
+Use `gosec`, Ruff `S*`, [trivy](trivy/GUIDE.md), and [arbitre](../../github/references/arbitre.md) as the baseline, `ast-grep` for structural invariants, and `opengrep` for custom `.opengrep/rules/` taint rules.
 
 ## Commands
 

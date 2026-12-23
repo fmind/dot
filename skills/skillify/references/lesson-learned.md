@@ -22,7 +22,7 @@ rg -i '<keyword>' AGENTS.md ~/.agents/AGENTS.md ~/.agents/skills/*/ .agents/skil
 
 ### 2. Select one owner, strongest first (invariant-only ratchet)
 
-- **Hard mechanical gate**: Encode binary invariants (security, syntax, schemas, broken links, duplicates, unambiguous slop) in `ast-grep` rules (`sgconfig.yml` and `.ast-grep/rules/*.yml`), `import-linter`, Ruff or ty config, tests, or code defaults.
+- **Hard mechanical gate**: Encode binary invariants (security, syntax, schemas, broken links, duplicates, unambiguous slop) in `ast-grep` rules (`sgconfig.yml` and `.ast-grep/rules/*.yml`), `golangci-lint`, `import-linter`, Ruff or `ty` config, tests, or code defaults.
 - **Advisory smell sensor**: Use exit-`0` warnings from Vale or `dot context` for continuous proxies like LOC, token counts, or long bullets rather than hard-failing CI on length or taste.
 - **Owning skill or reviewer**: Route context-dependent judgment to the owning skill via [skillify](../SKILL.md) or the relevant `fmind-review-*` rubric.
 - **Instructions or decision log**: Record non-static repo invariants in project `AGENTS.md`, global persona defaults in `dot_agents/AGENTS.md`, and dated "do not re-raise" choices via [bf](../../bf/SKILL.md).
@@ -38,7 +38,8 @@ dot context --project .
 # In fmind/dot:
 dot context --source . --project .
 mise run check:skills
-# Run affected suite (for example pytest):
+# Run affected suite (for example Go or pytest):
+go test -race ./...
 pytest
 ```
 

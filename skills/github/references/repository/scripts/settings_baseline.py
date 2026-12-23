@@ -12,6 +12,7 @@ import subprocess
 import sys
 import urllib.parse
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +43,16 @@ from _baseline_plan import (  # noqa: E402
 )
 
 TIMEOUT = 120
-REPOSITORY = re.compile(r"[A-Za-z0-9_-]+/[A-Za-z0-9._-]+")
+OWNER_REPO_LIMIT = 1000
+MAX_WORKERS = 16
+OWNER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+REPOSITORY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*/[A-Za-z0-9._-]+")
+DEFAULT_BRANCH_RULES = frozenset({"deletion", "non_fast_forward", "required_linear_history"})
+PLAN_GATED_403_MARKERS = (
+    "upgrade to github ",
+    "make this repository public to enable this feature",
+    "not available on your current plan",
+)
 __all__ = ["BaselineError", "NotFoundError", "apply", "expectations", "gh", "inspect", "main"]
 
 
@@ -71,7 +81,7 @@ def gh(*args: str, body: object = None) -> str:
         raise BaselineError(f"{shown}: failed to execute gh ({type(error).__name__})") from error
     if result.returncode:
         detail = result.stderr.strip() or result.stdout.strip() or f"exit status {result.returncode}"
-        if "(HTTP 403)" in result.stderr:
+        if "(HTTP 403)" in result.stderr and any(marker in result.stderr.lower() for marker in PLAN_GATED_403_MARKERS):
             error_type: type[BaselineError] = ForbiddenError
         elif "(HTTP 404)" in result.stderr:
             error_type = NotFoundError
@@ -145,17 +155,29 @@ def _ruleset_id(item: Record, base: str) -> int:
     return ruleset_id
 
 
-def _tag_ruleset_covers_releases(base: str, item: Record) -> bool:
+def _has_complete_ruleset_detail(item: Record) -> bool:
+    conditions = item.get("conditions")
+    ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
+    return (
+        isinstance(ref_name, dict) and isinstance(ref_name.get("include"), list) and isinstance(item.get("rules"), list)
+    )
+
+
+def _ruleset_detail(base: str, item: Record) -> Record:
+    if _has_complete_ruleset_detail(item):
+        return item
+    ruleset_id = _ruleset_id(item, base)
+    return as_record(
+        api_get(f"{base}/rulesets/{ruleset_id}?includes_parents=true"),
+        f"{base}/rulesets/{ruleset_id}",
+    )
+
+
+def _tag_ruleset_covers_releases(base: str, item: Record, detail_cache: dict[int, Record]) -> bool:
     if item.get("enforcement") != "active" or item.get("target") != "tag":
         return False
-    detail = (
-        item
-        if ("conditions" in item and "rules" in item)
-        else as_record(
-            api_get(f"{base}/rulesets/{_ruleset_id(item, base)}?includes_parents=true"),
-            f"{base}/rulesets/{item.get('id')}",
-        )
-    )
+    ruleset_id = _ruleset_id(item, base)
+    detail = detail_cache.setdefault(ruleset_id, _ruleset_detail(base, item))
     conditions = detail.get("conditions")
     ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
     include = ref_name.get("include") if isinstance(ref_name, dict) else None
@@ -170,9 +192,23 @@ def _tag_ruleset_covers_releases(base: str, item: Record) -> bool:
     }
 
 
-def _inspect_rulesets(base: str, report: Record) -> tuple[list[int], list[int]]:
+def _owned_detail(
+    base: str, items_by_id: dict[int, Record], detail_cache: dict[int, Record], ruleset_id: int
+) -> Record:
+    if ruleset_id in detail_cache:
+        return detail_cache[ruleset_id]
+    item = items_by_id[ruleset_id]
+    if _has_complete_ruleset_detail(item):
+        return item
+    return as_record(api_get(f"{base}/rulesets/{ruleset_id}"), f"{base}/rulesets/{ruleset_id}")
+
+
+def _inspect_rulesets(base: str, report: Record) -> tuple[list[int], list[int], dict[int, Record], dict[int, Record]]:
     rulesets = api_get(f"{base}/rulesets?includes_parents=true&per_page=100", paginate=True)
     repo_rulesets = [item for item in rulesets if item.get("source_type", "Repository") == "Repository"]
+    items_by_id: dict[int, Record] = {
+        _ruleset_id(item, base): as_record(item, f"{base}/rulesets") for item in repo_rulesets
+    }
     owned = [
         _ruleset_id(item, base)
         for item in repo_rulesets
@@ -183,9 +219,10 @@ def _inspect_rulesets(base: str, report: Record) -> tuple[list[int], list[int]]:
         for item in repo_rulesets
         if item.get("target") == "tag" and item.get("name") in TAG_RULESET_NAMES
     ]
+    detail_cache: dict[int, Record] = {}
     report["rulesets"] = [{key: item.get(key) for key in ("id", "name", "enforcement")} for item in rulesets]
-    report["release_tags_protected"] = any(_tag_ruleset_covers_releases(base, item) for item in rulesets)
-    return owned, owned_tags
+    report["release_tags_protected"] = any(_tag_ruleset_covers_releases(base, item, detail_cache) for item in rulesets)
+    return owned, owned_tags, items_by_id, detail_cache
 
 
 def _inspect_actions(base: str, *, public: bool, report: Record) -> Record:
@@ -254,21 +291,33 @@ def _inspect_publishing(
     )
 
 
-def _inspect_protection(base: str, repo: Record, *, public: bool, report: Record) -> tuple[list[int], list[int], bool]:
+def _inspect_protection(
+    base: str, repo: Record, *, public: bool, report: Record
+) -> tuple[list[int], list[int], bool, Record | None, Record | None]:
     try:
-        owned, owned_tags = _inspect_rulesets(base, report)
+        owned, owned_tags, items_by_id, detail_cache = _inspect_rulesets(base, report)
         branch = repo.get("default_branch")
         if not isinstance(branch, str) or not branch:
             raise BaselineError(f"{base}: missing default_branch")
         # Effective rules merge organization and repository rulesets.
         encoded_branch = urllib.parse.quote(branch, safe="")
         rules = api_get(f"{base}/rules/branches/{encoded_branch}?per_page=100", paginate=True)
-        report["default_branch_protected"] = {"deletion", "non_fast_forward"} <= {rule.get("type") for rule in rules}
+        report["default_branch_protected"] = {rule.get("type") for rule in rules} >= DEFAULT_BRANCH_RULES
+        owned_detail = (
+            _owned_detail(base, items_by_id, detail_cache, owned[0])
+            if len(owned) == 1 and report["default_branch_protected"] is not True
+            else None
+        )
+        owned_tag_detail = (
+            _owned_detail(base, items_by_id, detail_cache, owned_tags[0])
+            if len(owned_tags) == 1 and report["release_tags_protected"] is not True
+            else None
+        )
     except ForbiddenError:
         if public:
             raise
-        return [], [], False
-    return owned, owned_tags, True
+        return [], [], False, None, None
+    return owned, owned_tags, True, owned_detail, owned_tag_detail
 
 
 def inspect(repository: str) -> State:
@@ -305,7 +354,9 @@ def inspect(repository: str) -> State:
     if public:
         pvr_path = f"{base}/private-vulnerability-reporting"
         report["private_vulnerability_reporting"] = as_record(api_get(pvr_path), pvr_path).get("enabled")
-    owned, owned_tags, rulesets_available = _inspect_protection(base, repo, public=public, report=report)
+    owned, owned_tags, rulesets_available, owned_detail, owned_tag_detail = _inspect_protection(
+        base, repo, public=public, report=report
+    )
     return State(
         repository=repository,
         public=public,
@@ -321,6 +372,8 @@ def inspect(repository: str) -> State:
         rulesets_available=rulesets_available,
         environments_available=environments_available,
         immutable_releases_available=immutable_releases_available,
+        owned_ruleset_detail=owned_detail,
+        owned_tag_ruleset_detail=owned_tag_detail,
     )
 
 
@@ -338,6 +391,24 @@ def apply(state: State, args: argparse.Namespace) -> None:
         write(method, path, body)
 
 
+def owner_name(value: str) -> str:
+    """Validate an OWNER CLI argument."""
+    if not OWNER.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"expected OWNER, got {value!r}")
+    return value
+
+
+def positive_int(value: str) -> int:
+    """Validate a bounded worker count CLI argument (1..MAX_WORKERS)."""
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"expected integer between 1 and {MAX_WORKERS}, got {value!r}") from error
+    if parsed < 1 or parsed > MAX_WORKERS:
+        raise argparse.ArgumentTypeError(f"expected integer between 1 and {MAX_WORKERS}, got {value!r}")
+    return parsed
+
+
 def repository_name(value: str) -> str:
     """Validate an OWNER/REPO CLI argument."""
     if not REPOSITORY.fullmatch(value) or value.split("/", 1)[1] in {".", ".."}:
@@ -345,12 +416,95 @@ def repository_name(value: str) -> str:
     return value
 
 
+def list_owner_repositories(owner: str) -> list[str]:
+    """List unarchived repositories owned by OWNER in deterministic sorted order."""
+    raw = gh("repo", "list", "--no-archived", "--limit", str(OWNER_REPO_LIMIT), "--json", "nameWithOwner", "--", owner)
+    try:
+        entries = as_records(json.loads(raw), f"gh repo list {owner}")
+    except json.JSONDecodeError as error:
+        raise BaselineError(f"gh repo list {owner}: gh returned invalid JSON") from error
+    if len(entries) >= OWNER_REPO_LIMIT:
+        raise BaselineError(f"gh repo list {owner}: reached --limit {OWNER_REPO_LIMIT}; refusing partial owner audit")
+    repos: list[str] = []
+    for entry in entries:
+        name = entry.get("nameWithOwner")
+        if not isinstance(name, str) or not REPOSITORY.fullmatch(name):
+            raise BaselineError(f"gh repo list {owner}: invalid repository name {name!r}")
+        repo_owner, repo_slug = name.split("/", 1)
+        if repo_owner.lower() != owner.lower() or repo_slug in {".", ".."}:
+            raise BaselineError(f"gh repo list {owner}: unexpected repository owner in {name!r}")
+        repos.append(name)
+    return sorted(repos, key=str.lower)
+
+
+def _run_repository(repository: str, args: argparse.Namespace) -> tuple[Record, bool]:
+    before = after = inspect(repository)
+    if args.apply:
+        apply(before, args)
+        after = inspect(repository)
+    expected, notes, planned_writes = plan(after, args)
+    found = after.report
+    drift = [
+        f"{key}: expected {json.dumps(value)}, found {json.dumps(found.get(key))}"
+        for key, value in expected.items()
+        if found.get(key) != value
+    ]
+    problem = duplicates(after)
+    if problem:
+        drift.append(problem)
+    drift += leftover_policies(after)
+    result: Record = {"repository": repository, "state": found, "notes": notes, "drift": drift}
+    if args.apply:
+        result["changed"] = {
+            key: [before.report.get(key), value] for key, value in found.items() if before.report.get(key) != value
+        }
+    else:
+        result["planned_writes"] = [{"method": method, "path": path} for method, path, _ in planned_writes]
+    return result, bool(drift)
+
+
+def _run_owner(owner: str, args: argparse.Namespace) -> int:
+    try:
+        repositories = list_owner_repositories(owner)
+    except BaselineError as error:
+        sys.stderr.write(json.dumps({"ok": False, "error": str(error)}) + "\n")
+        return 1
+
+    def check_one(repo: str) -> tuple[Record, bool, bool]:
+        try:
+            report, has_drift = _run_repository(repo, args)
+            return report, has_drift, False
+        except BaselineError as error:
+            return {"repository": repo, "ok": False, "error": str(error)}, False, True
+
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        outcomes = list(pool.map(check_one, repositories))
+    outcomes.sort(key=lambda item: str(item[0]["repository"]).lower())
+    drifted = sum(1 for _, has_drift, has_error in outcomes if not has_error and has_drift)
+    errors = sum(1 for _, _, has_error in outcomes if has_error)
+    clean = len(outcomes) - drifted - errors
+    summary: Record = {
+        "owner": owner,
+        "total": len(outcomes),
+        "clean": clean,
+        "drifted": drifted,
+        "errors": errors,
+        "repositories": [report for report, _, _ in outcomes],
+    }
+    sys.stdout.write(json.dumps(summary, indent=2) + "\n")
+    return 0 if drifted == 0 and errors == 0 else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments and check or apply the GitHub repository settings baseline."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     if sys.version_info >= (3, 14):
         parser.suggest_on_error = True
-    parser.add_argument("repository", metavar="OWNER/REPO", type=repository_name)
+    parser.add_argument("repository", nargs="?", metavar="OWNER/REPO", type=repository_name)
+    parser.add_argument("--owner", metavar="OWNER", type=owner_name, help="check or apply all unarchived repos")
+    parser.add_argument(
+        "--workers", type=positive_int, default=8, help="concurrent workers for --owner mode (1-16, default: 8)"
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--apply", action="store_true", help="apply baseline settings before reading back (default: GET-only check)"
@@ -365,34 +519,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="leave the SHA-pin requirement as is while any uses: is unpinned",
     )
     args = parser.parse_args(argv)
+    if bool(args.repository) == bool(args.owner):
+        parser.error("specify either OWNER/REPO or --owner OWNER")
+    if args.owner:
+        return _run_owner(args.owner, args)
     try:
-        before = after = inspect(args.repository)
-        if args.apply:
-            apply(before, args)
-            after = inspect(args.repository)
+        result, has_drift = _run_repository(args.repository, args)
     except BaselineError as error:
         sys.stderr.write(json.dumps({"ok": False, "error": str(error)}) + "\n")
         return 1
-    expected, notes, planned_writes = plan(after, args)
-    found = after.report
-    drift = [
-        f"{key}: expected {json.dumps(value)}, found {json.dumps(found.get(key))}"
-        for key, value in expected.items()
-        if found.get(key) != value
-    ]
-    problem = duplicates(after)
-    if problem:
-        drift.append(problem)
-    drift += leftover_policies(after)
-    result: Record = {"repository": args.repository, "state": found, "notes": notes, "drift": drift}
-    if args.apply:
-        result["changed"] = {
-            key: [before.report.get(key), value] for key, value in found.items() if before.report.get(key) != value
-        }
-    else:
-        result["planned_writes"] = [{"method": method, "path": path} for method, path, _ in planned_writes]
     sys.stdout.write(json.dumps(result, indent=2) + "\n")
-    return 1 if drift else 0
+    return 1 if has_drift else 0
 
 
 if __name__ == "__main__":

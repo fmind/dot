@@ -25,8 +25,9 @@ dot doctor --headroom
 
 ```bash
 docker system df
+du -sh "$(go env GOMODCACHE)" "$(go env GOCACHE)" "$(uv cache dir)"
+# optional when project-pinned:
 hf cache ls
-du -sh "$(uv cache dir)"
 ```
 
 ### 3. Audit tool drift and preview cleanup read-only

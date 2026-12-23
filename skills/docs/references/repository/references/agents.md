@@ -24,7 +24,7 @@ Keep project `AGENTS.md` as one shared, future-proof constitution targeting unde
 1. **`## Layout`**: Provide a concise top-level router naming core directories, test and privacy boundaries, and active policy owners like `README.md`, `SECURITY.md`, or `<owner>/.github` defaults.
    - Exclude file-by-file inventories, runtime endpoint specs, and retired-feature tombstones.
    - Route reusable workflows to `.agents/skills/`, grouping more than 8 related repo skills under a collection skill with `references/`.
-   - Route user guides to `docs/`, durable decisions to `docs/decisions/`, and behavioral specs to stack-native acceptance tests like `tests/claims/`.
+   - Route user guides to `docs/`, durable decisions to `docs/decisions/`, and behavioral specs to stack-native acceptance tests like Go `claim_*_test.go` or Python `tests/claims/`.
 
 ### Verify and prune
 

@@ -13,7 +13,8 @@ Compile Tailwind via the standalone `tailwindcss` binary in `mise.toml` without 
 
 ### 1. Pin standalone `tailwindcss` in `mise.toml`
 
-- Pin per project rather than globally, picking glibc on Linux because musl needs `/lib/ld-musl-*`.
+- Pin `github:tailwindlabs/tailwindcss` per project rather than globally, picking glibc on Linux because musl needs `/lib/ld-musl-*`.
+- Switch to `github:dobicinaitis/tailwind-cli-extra` (`tailwindcss-extra`) when Tailwind plugins such as DaisyUI or Typography are needed without Node.
 
 ```toml
 # Docs: https://mise.jdx.dev/dev-tools/backends/github.html
@@ -28,7 +29,7 @@ macos-arm64 = { asset_pattern = "tailwindcss-macos-arm64" }
 
 ### 2. Pick one input, output, and explicit `@source` roots
 
-- Map `assets/styles.css` to `src/<package>/static/css/app.css` so wheels and runtime containers bundle compiled assets without extra root copies.
+- Map `assets/styles.css` to `static/app.css` (or `static/dist/styles.css`) in Go GOTH apps, or `src/<package>/static/css/app.css` in Python apps so builds bundle compiled assets without extra root copies.
 - Vendor static JS locally (such as pinned `htmx.min.js` with SHA-256 verification into `static/vendor/`), exclude generated CSS from formatters, and gitignore outputs only if `build` always regenerates them.
 - Write complete class literals (`text-red-600`, never `text-{{ color }}-600`), reserving `@source inline(...)` for bounded dynamic sets.
 
@@ -39,24 +40,24 @@ tailwindcss canonicalize --css assets/styles.css <classes>
 ```css
 /* Docs: https://tailwindcss.com/docs/detecting-classes-in-source-files */
 @import "tailwindcss" source(none);
-@source "../src/<package>/templates";
-@source "../src/<package>";
+@source "../internal/templates";
+@source "../templates";
 ```
 
 ### 3. Wire build, watch, and backend serving
 
-- Run `build:css` inside `mise.toml` `build` before `uv build` or Docker COPY, using `--watch=always` only under a closed-stdin supervisor.
-- Mount compiled files via [fastapi](../../python/references/fastapi/GUIDE.md), [litestar](../../python/references/litestar.md), [django](../../python/references/django/GUIDE.md), or Go [web-ui](../../go/references/web-ui/GUIDE.md).
+- Run `build:css` inside `mise.toml` `build` before `go build`, `uv build`, or Docker COPY, using `--watch=always` only under a closed-stdin supervisor.
+- Mount compiled files via Go [web-ui](../../go/references/web-ui/GUIDE.md), [fastapi](../../python/references/fastapi/GUIDE.md), [litestar](../../python/references/litestar.md), or [django](../../python/references/django/GUIDE.md).
 - Set `Cache-Control: public, max-age=31536000, immutable` only on content-hashed filenames, using short revalidated caching on unhashed `app.css`.
-- Verify `--minify` output includes classes from nested templates, conditionals, and Python strings, then inspect states via [chrome-devtools](chrome-devtools.md).
+- Verify `--minify` output includes classes from nested `.templ` or Jinja templates, conditionals, and Go or Python strings, then inspect states via [chrome-devtools](chrome-devtools.md).
 
 ```toml
 # Docs: https://mise.jdx.dev/tasks/
 [tasks."build:css"]
-run = "tailwindcss -i assets/styles.css -o src/<package>/static/css/app.css --minify"
+run = "tailwindcss -i assets/styles.css -o static/app.css --minify"
 
 [tasks."watch:css"]
-run = "tailwindcss -i assets/styles.css -o src/<package>/static/css/app.css --watch"
+run = "tailwindcss -i assets/styles.css -o static/app.css --watch"
 ```
 
 ## Gotchas

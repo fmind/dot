@@ -45,7 +45,7 @@ Method: reconstruct actual behavior from inspected artifacts, never trusting pro
 
 Convergence: returning `VERDICT: PASS` with `FINDINGS: none` on sound work is the desired outcome. Never invent flaws or marginal polish to look thorough. Report every verified `P0`/`P1`, cap `P2` at 2 high-value items worth reopening the change for (0 when nothing materially hurts the outcome), and omit nits.
 
-Verdicts: return `BLOCK` for any `P0` (`conf: high` only) or unreadable/missing primary review target (never `PASS` on uninspected targets), `REVISE` for any `P1`, and `PASS` otherwise (`P2`/`DELETIONS`/`UNVERIFIED` never block). Cite `rule: <Rubric #N | doc:line>` and inspected `evidence:`, redacting raw secret/token/PII values (`path:line` + key name only).
+Verdicts: `P0` (`conf: high` only) or any unreadable/missing primary review target -> `BLOCK` (never `PASS` on uninspected targets). Any `P1` -> `REVISE`. Otherwise return `PASS` (`P2`/`DELETIONS`/`UNVERIFIED` never block). Cite `rule: <Rubric #N | doc:line>` and inspected `evidence:`, redacting raw secret/token/PII values (`path:line` + key name only).
 
 ```text
 VERDICT: PASS | REVISE | BLOCK

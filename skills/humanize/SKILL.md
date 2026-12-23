@@ -55,9 +55,8 @@ Load only the active pack plus [examples](references/examples.md), [primitives](
 ### Review and lint
 
 - **10-second check**: Confirm a cold reader grasps the verdict and ask in 10 seconds with layered detail and calm tone.
-- **Mechanical lint**: Run Vale on high-stakes copy (`SKILL.md`, `GUIDE.md`, `.md`, `.mdx`, `.txt`, `.html`, `.htm`, `.typ`), omitting `--config` only when a root `.vale.ini` loads `Fmind`.
-- **Rule severities**: `Fmind.MiddotStrip`, `Fmind.ProseSemicolon`, and `Fmind.NestedParens` error on `skills/**/*.md`, `.agents/skills/**/*.md`, and `**/{SKILL,GUIDE}.md`. On `.md`, `ProseSemicolon` and `NestedParens` warn (`MiddotStrip` warns only on `.html`, `.htm`, and `.typ`).
-- **Editorial review**: Run `fmind-review-human` (and `fmind-review-visuals` on visuals) when asked or at external boundaries per [subagent](../subagent/SKILL.md), inspecting exported renders directly.
+- **Mechanical lint**: Run Vale per [vale-rules](references/vale-rules.md), omitting `--config` only when a root `.vale.ini` loads `Fmind`.
+- **Editorial review**: Run `fmind-review-human` (plus `fmind-review-visuals` on visuals) at external boundaries per [subagent](../subagent/SKILL.md), inspecting renders directly.
 - **Public pre-flight**: Verify `@handles`, credits, previews, and final sign-off before posting.
 
 ```bash

@@ -9,7 +9,7 @@ Operate Hugging Face Hub with `hf` (`pypi:huggingface_hub`) for auth, bounded tr
 
 `pypi:huggingface_hub` is not globally installed in `fmind/dot`, so pin it per project with `mise use --pin pypi:huggingface_hub` or add it to unmanaged `~/.config/mise/config.local.toml`.
 
-Non-workstation hosts should set `HF_HUB_DISABLE_TELEMETRY=1` and `HF_HUB_DISABLE_UPDATE_CHECK=1`.
+`fmind/dot` still exports `HF_HUB_DISABLE_TELEMETRY=1` and `HF_HUB_DISABLE_UPDATE_CHECK=1` globally in `dot_config/mise/config.toml` for project-pinned installs, while non-workstation hosts should set them explicitly.
 
 ## Workflow
 

@@ -29,7 +29,7 @@ Shared auth, webhook, cookie, header, SSRF, and upload rules live in [engineerin
 - **JWT (`github.com/golang-jwt/jwt/v5`)**: Pin allowed algorithms with `jwt.WithValidMethods([]string{"RS256"})` (or `EdDSA`) and validate issuer, audience, and clock skew.
 - **Passwords (`golang.org/x/crypto/argon2`)**: Hash with Argon2id, random `crypto/rand` salt, and compare with `crypto/subtle.ConstantTimeCompare`.
 - **Webhooks**: Verify HMAC-SHA256 signatures over raw bounded bytes with `hmac.Equal` and enforce a tight timestamp replay window.
-- **YAML hardening (`go.yaml.in/yaml/v4`)**: Decode into `yaml.Node`, reject `yaml.AliasNode`, multi-document streams, and duplicate scalar mapping keys, and enforce depth and total node-count limits before binding structs.
+- **YAML hardening (`go.yaml.in/yaml/v4`)**: Pair `yaml.NewLoader` with `plugin/loaderlimits` and `plugin/aliasdata` (`WithDisable(true)`) for parse-time depth and alias bounds, then validate the decoded `yaml.Node` for multi-document streams, duplicate mapping keys (`WithUniqueKeys` skips `*yaml.Node`), and total node count before binding structs.
 
 ### Continuous scanning
 

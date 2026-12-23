@@ -7,7 +7,7 @@ description: "Write and lint portable POSIX sh, Bash, and Fish scripts (shellche
 
 Keep shell scripts short, strict, and auditable.
 
-Past `~100` lines, or once logic needs retries, structured JSON/YAML parsing, or branching, move to a PEP 723 Python script per [python/script](../python/references/script/GUIDE.md).
+Past `~100` lines, or once logic needs retries, structured JSON/YAML parsing, or branching, graduate to an internal Go CLI (`cmd/<repo>-ops`) per [go/foundation](../go/references/foundation/GUIDE.md) for compiled repo tools, or a PEP 723 Python script per [python/script](../python/references/script/GUIDE.md) for portable standalone scripts.
 
 ## Workflow
 

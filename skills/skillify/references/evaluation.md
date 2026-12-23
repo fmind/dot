@@ -6,7 +6,7 @@ Use data and isolated behavioral probes together before adding, merging, or prun
 
 ### 1. Measure real catalog usage
 
-- Run `dot context loads` across local `agy`, Copilot CLI, and Pi sessions, reading only paths and timestamps while excluding bulk catalog reviews.
+- Run `dot context loads` per [context-loads](../../dot-cli/references/context-loads.md) across local `agy`, Copilot CLI, and Pi sessions, reading only paths and timestamps while excluding bulk catalog reviews.
 - Check `--json` fields `"created"` (`YYYY-MM-DD` or `null`) and `"is_new"` (`true`/`false`) so recent skills are not pruned as unused.
 - Expect text mode to append `name(new:YYYY-MM-DD)` to unloaded recent skills.
 - Account for repo-editing reads under `skills/<name>/...` in a dotfiles checkout, not only `~/.agents/skills/`.
@@ -29,4 +29,4 @@ dot context --source . --project . --details --check
 - **Direct trigger**: Send a prompt matching `description` wording naturally and confirm the skill loads and runs end to end.
 - **Neighbor disambiguation**: Send a prompt near an adjacent owner (`draft` vs `write`, `write` vs `diagrams-as-code`, or `docs` vs `humanize`) and confirm the right owner wins.
 - **Negative control**: Send a generic task needing no specialized skill and confirm zero false loads.
-- **Major overhauls**: Expand to `12–20` probes across explicit, implicit, neighbor, and no-skill cases on real binaries (`typst`, `pytest`, `uv`) and note unavailable host checks separately.
+- **Major overhauls**: Expand to `12–20` probes across explicit, implicit, neighbor, and no-skill cases on real binaries (`go`, `typst`, `pytest`, `uv`) and note unavailable host checks separately.

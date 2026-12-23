@@ -16,7 +16,7 @@ Use `net/http` `ServeMux` by default, adding `danielgtaylor/huma/v2` via `humago
 - Copy [main.go.template](templates/main.go.template), [server.go.template](templates/server.go.template), [server_test.go.template](templates/server_test.go.template), and [env.example](templates/env.example).
 
 ```bash
-go get github.com/danielgtaylor/huma/v2@latest github.com/urfave/cli/v3@latest
+go get github.com/danielgtaylor/huma/v2@<version> github.com/urfave/cli/v3@<version>
 ```
 
 ### 2. Harden server timeouts, bounds, and errors

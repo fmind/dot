@@ -26,8 +26,8 @@ betterleaks git --config .betterleaks.toml --redact=100 --no-banner
 betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
 # pre-commit fallback: strict index-only diff:
 set -o pipefail
-git diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ \
-  | betterleaks stdin --git-diff --redact=100 --no-banner
+git -c core.quotepath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ \
+  | betterleaks stdin --git-diff --config .betterleaks.toml -l warn --redact=100 --no-banner
 # JSONL report (umask 077 to untracked 0600 path outside repo; omit --config only on unguarded fs-only configs or untrusted repos):
 betterleaks git --config .betterleaks.toml --redact=100 --no-banner --silent -o "$REPORT_PATH.jsonl"
 # outgoing text, fail closed:

@@ -16,7 +16,7 @@ Keep client identities, tokens, CA certificates, and workspace trust boundaries 
 - **Hugging Face**: `HF_TOKEN` overrides the stored token file, and `HF_TOKEN_PATH` selects an alternate file.
 - **Strict multi-tenant isolation**: Use a separate OS user, container, or `$HOME` when accounts must never share local caches.
 - **Git corporate defaults**: Put corporate defaults and a host-local `gpg.ssh.allowedSignersFile` in unmanaged `~/.config/git/config.local`.
-- **Personal repo overrides**: `personal.gitconfig` restores personal `email`, `name`, `allowed_signers`, and signing state in `~/.local/share/chezmoi` and `~/fmind/`.
+- **Personal repo overrides**: `personal.gitconfig` restores personal `email`, `name`, `allowed_signers`, and signing state in `~/.local/share/chezmoi` and `~/fmind/`. On dual-account hosts, set `git_personal_signing_key` (e.g. `~/.ssh/id_ed25519_signing_personal`) in `~/.config/chezmoi/chezmoi.toml` because GitHub forbids reusing one SSH signing key across two accounts.
 
 ## Workspace and Shell Overrides
 

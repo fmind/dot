@@ -32,26 +32,24 @@ lefthook validate
 
 ### Hook stages
 
-- **`pre-commit` (fast, staged-focused)**: Invoke formatters directly on `{staged_files}` with `stage_fixed: true`, and scan staged files via `betterleaks fs`.
+- **`pre-commit` (fast, staged-focused)**: Set `glob_matcher: doublestar` with `**/*.{...}` globs, invoke formatters directly on `{staged_files}` with `stage_fixed: true`, and scan staged diffs via `betterleaks stdin --git-diff`.
 - **`pre-push` (sequential)**: Run offline `mise run check` followed by `mise run test` (or `mise run build` on standalone doc sites) so workers do not starve CPU.
 - **`post-commit` (optional)**: Rebuild or reinstall local CLI packages when build inputs changed (non-blocking).
 
 ### Command style and narrow exceptions
 
 - **Direct commands**: Keep every `run:` to a direct tool command on `{staged_files}` or `mise run <task>` with a descriptive `name`.
-- **No inline scripts**: Avoid multi-line shell blocks, loops, or conditionals in `lefthook.yml` outside narrow single-line exceptions.
-- **Allowed exception**: Index-only `betterleaks stdin` diffing when a repo has no `stage_fixed` jobs.
+- **No inline scripts**: Avoid multi-line shell blocks, loops, or conditionals in `lefthook.yml` outside the single-line staged diff leak pipe.
+- **Index-only leak scan**: Pipe `git diff --cached` into `betterleaks stdin --git-diff --config .betterleaks.toml` so unstaged working-tree edits never fail unrelated commits.
 
 ```bash
-# staged file secret scan (relies on stage_fixed stashing unstaged hunks):
-betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
-# exception for repos without stage_fixed jobs needing strict index-only diffing:
-bash -euo pipefail -c 'git diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --redact=100 --no-banner'
+# default staged index-diff secret scan:
+bash -euo pipefail -c 'git -c core.quotepath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --config .betterleaks.toml -l warn --redact=100 --no-banner'
 ```
 
 ## Gotchas
 
-- **Default globs vs `glob_matcher: doublestar`**: Extension globs like `*.py` match nested files and dot-directories without `glob_matcher: doublestar`, so add it only for `**/` patterns or excludes.
+- **Explicit `glob_matcher: doublestar`**: Set `glob_matcher: doublestar` with `**/*.{...}` globs consistently across repos so nested paths, root exclusions, and subdirectory patterns stay unambiguous.
 - **Prefer `jobs` over legacy `commands`**: `jobs` run sequentially in list order so formatters finish before checks.
 - **Partial staging hides unstaged hunks**: Lefthook stashes unstaged hunks during `pre-commit` and restores them afterwards.
 - **Scrub Git hook env vars**: Git sets `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, and `GIT_OBJECT_DIRECTORY` during hooks, which hijacks tests creating temp Git repos.

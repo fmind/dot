@@ -13,16 +13,19 @@ Never auto-fallback to ambient keys, and selecting a framework never authorizes 
 
 ### Choose a framework tier
 
-- **Direct SDK (`google-genai`)**: Use for single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC with `google-genai` and pure `httpx2`).
-- **Google ADK (`google-adk`)**: Use as the primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` is opt-in for enterprise scaffolds).
-- **LangGraph (`langgraph`, opt-in `langchain`)**: Use as the secondary tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs.
-- **PydanticAI (`pydantic-ai-slim[<provider>]`)**: Use as a lean typed non-Google option without checkpoints, and skip fat `pydantic-ai`.
+- **Direct SDK (`google.golang.org/genai` or `google-genai`)**: Use for single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC with stdlib `net/http` in Go or `httpx2` in Python).
+- **Google ADK (`google.golang.org/adk/v2` or `google-adk`)**: Use as the primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` is opt-in for enterprise scaffolds).
+- **MCP SDK (`modelcontextprotocol/go-sdk` or `mcp`)**: Use Go for static CLI/server MCP bridges and endpoints, or Python `mcp>=2` in Python stacks.
+- **LangGraph (`langgraph`, opt-in `langchain`)**: Use as the secondary Python tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs.
+- **PydanticAI (`pydantic-ai-slim[<provider>]`)**: Use as a lean typed non-Google Python option without checkpoints, and skip fat `pydantic-ai`.
 
 ### Install and scope keys
 
 - Scope credentials via secret manager or `with-secret`, follow [request-contracts](references/request-contracts.md), and load `system-prompts`, `evaluation`, or `rag-and-vectors` as needed.
 
 ```bash
+go get <module>@<version>
+# Python repos:
 uv add <pkg>
 ```
 
@@ -49,6 +52,7 @@ uv add <pkg>
 
 ## Documentation
 
+- [go](../go/SKILL.md)
 - [python](../python/SKILL.md)
 - [gcloud](../gcloud/SKILL.md)
 - [finops](../finops/SKILL.md)

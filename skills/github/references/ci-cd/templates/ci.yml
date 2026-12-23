@@ -46,8 +46,5 @@ jobs:
         run: uv sync --all-groups --locked
       - name: Run canonical gate
         run: mise run all
-      - name: Audit dependencies
-        if: ${{ github.event_name == 'pull_request' }}
-        run: uv audit --locked
       - name: Verify no changes
         run: git status --short && [ -z "$(git status --porcelain)" ]

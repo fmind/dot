@@ -87,7 +87,7 @@ func TestCITemplateSupportsReusableNonEditableReleaseGating(t *testing.T) {
 	goPerms, _ := ciGo["permissions"].(map[string]any)
 	assertCIGateSteps(t, goGate, goPerms)
 	goSteps, _ := goGate["steps"].([]any)
-	hasModDownload, hasVuln, foundSetup := false, false, false
+	hasModDownload, foundSetup := false, false
 	for _, raw := range goSteps {
 		s, _ := raw.(map[string]any)
 		if uses, ok := s["uses"].(string); ok && strings.HasPrefix(uses, "jdx/mise-action@") {
@@ -103,15 +103,15 @@ func TestCITemplateSupportsReusableNonEditableReleaseGating(t *testing.T) {
 				hasModDownload = true
 			}
 			if strings.Contains(run, "mise run vuln") {
-				hasVuln = true
+				t.Fatalf("ci-go.yml must stay offline (vuln belongs in security-go.yml): %s", run)
 			}
 			if strings.Contains(run, "@latest") {
 				t.Fatalf("ci-go.yml must not use @latest: %s", run)
 			}
 		}
 	}
-	if !foundSetup || !hasModDownload || !hasVuln {
-		t.Fatalf("ci-go.yml missing setup=%v mod=%v vuln=%v", foundSetup, hasModDownload, hasVuln)
+	if !foundSetup || !hasModDownload {
+		t.Fatalf("ci-go.yml missing setup=%v mod=%v", foundSetup, hasModDownload)
 	}
 	goStrategy, _ := goGate["strategy"].(map[string]any)
 	goMatrix, _ := goStrategy["matrix"].(map[string]any)

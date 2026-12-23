@@ -34,7 +34,7 @@ Use authoritative primary sources only (official docs, IETF/W3C/WCAG/OWASP/NIST/
 
 Use [templates/reviewer.md](../templates/reviewer.md) for standalone repos.
 
-In partial-based repos, pick `_reviewer` or `_reviewer_web` (`description` `40`-`190` chars) and omit frontmatter overrides unless raising `AGY.model: inherit` on high-stakes roles:
+In partial-based repos, pick `_reviewer` or `_reviewer_web` (`description` targeting `40`-`190` chars, hard-capped `<= 200` in `fmind/dot`) and omit frontmatter overrides unless raising `AGY.model: inherit` on high-stakes roles:
 
 ```yaml
 ---

@@ -5,9 +5,9 @@ description: "Automate browsers/E2E tests via Playwright: screenshots, traces."
 
 # Playwright
 
-Browser automation and E2E testing.
+Browser automation and E2E testing for Go and Python web apps.
 
-[python/testing](../../python/references/testing/GUIDE.md) owns test structure and fixtures.
+[go/testing](../../go/references/testing/GUIDE.md) and [python/testing](../../python/references/testing/GUIDE.md) own backend test structure and fixtures.
 
 ## Workflow
 
@@ -15,9 +15,13 @@ Browser automation and E2E testing.
 
 - Use [xh](../../full-review/references/http-probing.md) for pure HTTP/JSON diagnostics.
 - Use Playwright when visual layout, responsive viewports, interactive states, or accessibility matter, targeting semantic roles and labels.
-- Pin Playwright in `uv.lock` and install Chromium, reporting missing OS libraries instead of running privileged `install-deps`.
+- In Go web repos, pin `"npm:playwright"` in `mise.toml` and pass `NODE_PATH="$(mise where npm:playwright)/node_modules"` so tests run without a project `package.json`.
+- In Python web repos, pin Playwright in `uv.lock` and install Chromium, reporting missing OS libraries instead of running privileged `install-deps`.
 
 ```bash
+# Go web repos (mise-pinned npm:playwright, no package.json):
+NODE_PATH="$(mise where npm:playwright)/node_modules" env -u NO_COLOR playwright test --config tests/playwright.config.mjs
+# Python web repos:
 uv add --dev playwright pytest-playwright pytest-timeout
 uv run playwright install chromium
 # outside Playwright repos:
@@ -39,8 +43,8 @@ uv run playwright pdf <url> <file>
 
 ### 3. Wire opt-in `test:e2e` and inspect traces
 
-- Keep default `test` filtering `-m "not integration and not e2e"` and add `[tasks."test:e2e"]`.
-- Serve the ASGI app on an ephemeral `127.0.0.1:0` loopback socket inside a `tests/e2e/conftest.py` thread or uvicorn-free Granian fixture.
+- Keep default `test` offline and wire browser suites in `[tasks."test:e2e"]` (or `[tasks."test:browser"]` in Go repos, filtering `-m "not integration and not e2e"` in Python).
+- Serve the app on an ephemeral `127.0.0.1:0` loopback socket (compiled Go binary or Granian fixture) and clear `NO_COLOR` when Playwright emits color-mismatch warnings.
 - Remove `.playwright-cli/` after any live CLI debug session.
 
 ```bash
@@ -70,6 +74,7 @@ uv run playwright cli attach <session>
 - [Playwright GitHub releases](https://github.com/microsoft/playwright-python/releases)
 - [pytest plugin](https://playwright.dev/python/docs/test-runners)
 - [Trace Viewer](https://playwright.dev/python/docs/trace-viewer)
+- [go/web-ui](../../go/references/web-ui/GUIDE.md)
 - [python/foundation](../../python/references/foundation/GUIDE.md)
 - [chrome-devtools](chrome-devtools.md)
 - [performance](../../python/references/performance.md)

@@ -74,7 +74,7 @@ dot trust all ~/.local/share/chezmoi
 
 ### Native and external completions
 
-- **`dot completion fish`**: Emits native `urfave/cli/v3` completions for `dot`.
+- **`dot completion fish`**: Emits declarative `complete -c dot` rules directly from the Go command tree (`dot/cmd/dot/completion_fish.go`), overriding the default `urfave/cli/v3` Fish generator.
 - **`mise run completions`**: Refreshes external Fish completions, replacing regular `*.fish` files in `~/.config/fish/completions` while keeping symlinks, and uses temp dirs with `--check`.
 
 ```bash

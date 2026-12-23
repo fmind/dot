@@ -37,7 +37,7 @@ pre-commit:
         parallel: true
         jobs:
           - name: check leaks (staged)
-            run: betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
+            run: bash -euo pipefail -c 'git -c core.quotepath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --config .betterleaks.toml -l warn --redact=100 --no-banner'
           - name: check privacy
             run: go -C dot run ./cmd/dot privacy --staged -q ..
 pre-push:

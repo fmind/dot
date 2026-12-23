@@ -388,8 +388,25 @@ func TestStagedBetterleaksHookCatchesSecretAndPassesCleanDiff(t *testing.T) {
 	if res := runStarterCmd(t, repo, gitEnv, "git", "add", "leak.txt"); res.ExitCode != 0 {
 		t.Fatalf("git add leak failed: %s", res.Stderr)
 	}
+	// Overwrite worktree with clean text so only the staged index blob holds the secret.
+	writeFile(t, repo, "leak.txt", "TOKEN=clean\n")
 	leakRes := runHook()
 	if leakRes.ExitCode == 0 || strings.Contains(leakRes.Stdout+leakRes.Stderr, fakeTok) {
-		t.Fatalf("expected leak failure without disclosing secret: %+v", leakRes)
+		t.Fatalf("expected staged-diff leak failure without disclosing secret: %+v", leakRes)
+	}
+	if res := runStarterCmd(t, repo, gitEnv, "git", "reset", "-q", "HEAD", "--", "leak.txt"); res.ExitCode != 0 {
+		t.Fatalf("git reset leak.txt failed: %s", res.Stderr)
+	}
+
+	// Secrets in files marked `-diff` via .gitattributes and NUL-byte binary files must still be caught.
+	writeFile(t, repo, ".gitattributes", "*.env -diff\n")
+	writeFile(t, repo, "secret.env", "TOKEN="+fakeTok+"\n")
+	writeFile(t, repo, "blob.bin", "\x00TOKEN="+fakeTok+"\n")
+	if res := runStarterCmd(t, repo, gitEnv, "git", "add", ".gitattributes", "secret.env", "blob.bin"); res.ExitCode != 0 {
+		t.Fatalf("git add binary/nodiff failed: %s", res.Stderr)
+	}
+	binRes := runHook()
+	if binRes.ExitCode == 0 || !strings.Contains(binRes.Stdout+binRes.Stderr, "leaks found: 2") || strings.Contains(binRes.Stdout+binRes.Stderr, fakeTok) {
+		t.Fatalf("expected both -diff and NUL-byte staged secrets to be caught without disclosure: %+v", binRes)
 	}
 }

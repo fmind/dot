@@ -69,7 +69,15 @@ Model listing checks auth, not inference.
 - **Pin `v1` IDs**: Modern SDK defaults to `v1` without `-latest` aliases, so pin exact IDs or pass `HttpOptions(api_version="v1beta")`.
 - **Disable logging**: Paid projects log payloads by default, so set `GenerateContentConfig(store=False)` (Developer API only) or disable logging in Logs and Datasets.
 
+## Go SDK (`google.golang.org/genai`)
+
+- Initialize with `genai.NewClient(ctx, &genai.ClientConfig{Backend: genai.BackendVertexAI, Project: project, Location: "global"})` using ADC (`BackendGeminiAPI` + `APIKey` only on explicit Developer API request).
+- Pass bounded `context.WithTimeout`, `ThinkingConfig`, and `ResponseMIMEType: "application/json"` with `ResponseJsonSchema`, decoding into Go structs via `encoding/json/v2`.
+- Pair with [go/api-client](../../go/references/api-client.md) timeouts and [go/observability](../../go/references/observability.md) logging.
+
 ## Documentation
+
+- [Go Gen AI SDK](https://pkg.go.dev/google.golang.org/genai)
 
 - [Agent Platform](https://docs.cloud.google.com/gemini/platform/models/start)
 - [Models](https://docs.cloud.google.com/gemini/platform/models)

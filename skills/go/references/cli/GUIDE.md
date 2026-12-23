@@ -40,7 +40,7 @@ Follow [engineering/cli-contracts](../../../engineering/references/cli-contracts
 ### 1. Add `urfave/cli/v3`
 
 ```bash
-go get github.com/urfave/cli/v3@latest
+go get github.com/urfave/cli/v3@<version>
 ```
 
 ### 2. Wire signals and test the real binary
