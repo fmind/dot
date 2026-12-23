@@ -74,6 +74,13 @@ func resolveMiseBinPaths(ctx context.Context, s *cli.State) (miseBin, misePath s
 	return p, misePath, nil
 }
 
+func toolVersionArgs(tool string) []string {
+	if tool == "go" {
+		return []string{"version"}
+	}
+	return []string{"--version"}
+}
+
 func checkSingleTool(ctx context.Context, s *cli.State, tool, miseBin, misePath string, deep bool) (CheckResult, error) {
 	p, ok := s.Runner.Which(tool)
 	if !ok {
@@ -91,7 +98,7 @@ func checkSingleTool(ctx context.Context, s *cli.State, tool, miseBin, misePath 
 	if !deep {
 		return CheckResult{Name: tool, Status: "pass", Details: "installed", Path: p, Condition: "healthy"}, nil
 	}
-	res, errMsg, cerr := probeCmd(ctx, s, []string{p, "--version"}, probeTimeout)
+	res, errMsg, cerr := probeCmd(ctx, s, append([]string{p}, toolVersionArgs(tool)...), probeTimeout)
 	if cerr != nil {
 		return CheckResult{}, cerr
 	}

@@ -362,6 +362,11 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 				return runner.CommandResult{}, &errs.TimeoutError{Command: "gws"}
 			case "duckdb":
 				return runner.CommandResult{}, errors.New("exec format error")
+			case "go":
+				if len(args) != 2 || args[1] != "version" {
+					return runner.CommandResult{ReturnCode: 2, Stderr: "flag provided but not defined: -version\n"}, nil
+				}
+				return runner.CommandResult{Stdout: "go version go1.27.5 darwin/arm64\n"}, nil
 			default:
 				return runner.CommandResult{Stdout: "ok\n"}, nil
 			}
@@ -404,6 +409,9 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	}
 	if c, ok := findCheck(doc.Checks, "tools", "duckdb"); !ok || !strings.Contains(c.Details, "capability probe failed (exec format error)") {
 		t.Fatalf("expected duckdb error detail, got %+v (%v)", c, ok)
+	}
+	if c, ok := findCheck(doc.Checks, "tools", "go"); !ok || c.Status != "pass" {
+		t.Fatalf("expected go version probe to pass, got %+v (%v)", c, ok)
 	}
 	if c, ok := findCheck(doc.Checks, "agents", "agy"); !ok || c.Status != "fail" {
 		t.Fatalf("expected unconfigured agy fail, got %+v (%v)", c, ok)

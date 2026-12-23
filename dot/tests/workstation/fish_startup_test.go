@@ -26,32 +26,64 @@ func TestFishAliasesLoadWithoutErrors(t *testing.T) {
 
 func TestFishPathsKeepHomebrewAheadOfUsrLocal(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS != "darwin" {
-		t.Skip("Homebrew paths exist only on macOS")
-	}
-	homebrew, usrLocal := "/opt/homebrew/bin", "/usr/local/bin"
-	if _, err := os.Stat(homebrew); err != nil {
-		t.Skip("both Homebrew and /usr/local bin directories are required")
-	}
+	usrLocal := "/usr/local/bin"
 	if _, err := os.Stat(usrLocal); err != nil {
-		t.Skip("both Homebrew and /usr/local bin directories are required")
+		t.Skip("/usr/local/bin is required")
 	}
-	tmp := t.TempDir()
-	res := runFish(t, "source dot_config/fish/conf.d/env.fish; string join \\n -- $PATH", fishOpts{
-		env: testkit.EnvWith(os.Environ(),
-			"PATH="+usrLocal+":/usr/bin:/bin:"+homebrew,
-			"XDG_CONFIG_HOME="+tmp,
-		),
-		noConfig: false,
-		timeout:  10 * time.Second,
+
+	t.Run("rootless-user-homebrew", func(t *testing.T) {
+		t.Parallel()
+		tmp := testkit.RealTempDir(t)
+		userBrew := filepath.Join(tmp, "homebrew", "bin")
+		localBin := filepath.Join(tmp, ".local", "bin")
+		for _, d := range []string{userBrew, localBin} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res := runFish(t, "source dot_config/fish/conf.d/env.fish; string join \\n -- $PATH", fishOpts{
+			env: []string{
+				"HOME=" + tmp,
+				"PATH=" + usrLocal + ":/usr/bin:/bin",
+				"XDG_CONFIG_HOME=" + filepath.Join(tmp, ".config"),
+			},
+			noConfig: false,
+			timeout:  10 * time.Second,
+		})
+		if res.ExitCode != 0 {
+			t.Fatalf("env.fish failed: %s", res.Stderr)
+		}
+		paths := splitLines(res.Stdout)
+		li, hi, ui := slices.Index(paths, localBin), slices.Index(paths, userBrew), slices.Index(paths, usrLocal)
+		if li < 0 || hi < 0 || ui < 0 || li >= hi || hi >= ui {
+			t.Fatalf("expected %s before %s before %s in %v", localBin, userBrew, usrLocal, paths)
+		}
 	})
-	if res.ExitCode != 0 {
-		t.Fatalf("paths.fish failed: %s", res.Stderr)
-	}
-	paths := splitLines(res.Stdout)
-	hi, ui := slices.Index(paths, homebrew), slices.Index(paths, usrLocal)
-	if hi < 0 || ui < 0 || hi >= ui {
-		t.Fatalf("expected %s before %s in %v", homebrew, usrLocal, paths)
+
+	if runtime.GOOS == "darwin" {
+		if _, err := os.Stat("/opt/homebrew/bin"); err == nil {
+			t.Run("opt-homebrew", func(t *testing.T) {
+				t.Parallel()
+				tmp := t.TempDir()
+				homebrew := "/opt/homebrew/bin"
+				res := runFish(t, "source dot_config/fish/conf.d/env.fish; string join \\n -- $PATH", fishOpts{
+					env: testkit.EnvWith(os.Environ(),
+						"PATH="+usrLocal+":/usr/bin:/bin:"+homebrew,
+						"XDG_CONFIG_HOME="+tmp,
+					),
+					noConfig: false,
+					timeout:  10 * time.Second,
+				})
+				if res.ExitCode != 0 {
+					t.Fatalf("env.fish failed: %s", res.Stderr)
+				}
+				paths := splitLines(res.Stdout)
+				hi, ui := slices.Index(paths, homebrew), slices.Index(paths, usrLocal)
+				if hi < 0 || ui < 0 || hi >= ui {
+					t.Fatalf("expected %s before %s in %v", homebrew, usrLocal, paths)
+				}
+			})
+		}
 	}
 }
 

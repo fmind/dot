@@ -185,3 +185,69 @@ func TestRunCompletionsPropagatesCancelAndRejectsRelativeMiseBinPaths(t *testing
 		t.Fatalf("relative bin-paths should not resolve tools:\n%s", out.String())
 	}
 }
+
+func TestRunCompletionsSkipsInactiveMiseShims(t *testing.T) {
+	home := t.TempDir()
+	miseDir := filepath.Join(t.TempDir(), "mise-bin")
+	activeDir := filepath.Join(t.TempDir(), "active-bin")
+	shimsDir := filepath.Join(home, ".local", "share", "mise", "shims")
+	for _, d := range []string{miseDir, activeDir, shimsDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	miseBin := filepath.Join(miseDir, "mise")
+	writeSkillFile(t, miseBin, "#!/bin/sh\n")
+	if err := os.Chmod(miseBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeSkillFile(t, filepath.Join(activeDir, "bat"), "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(activeDir, "bat"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Symlink shim (default mise mode) and file shim (shim_mode = "file") for inactive tools.
+	if err := os.Symlink(miseBin, filepath.Join(shimsDir, "databricks")); err != nil {
+		t.Fatal(err)
+	}
+	writeSkillFile(t, filepath.Join(shimsDir, "genie"), "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(filepath.Join(shimsDir, "genie"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"))
+	t.Setenv("PATH", shimsDir+string(os.PathListSeparator)+miseDir)
+
+	r := &stubRunner{
+		whichFn: func(cmd string) (string, bool) {
+			if cmd == "mise" {
+				return miseBin, true
+			}
+			return "/usr/bin/" + cmd, true
+		},
+		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			base := filepath.Base(args[0])
+			switch base {
+			case "mise":
+				return runner.CommandResult{Stdout: activeDir + "\n"}, nil
+			case "bat":
+				return runner.CommandResult{Stdout: "complete -c bat\n"}, nil
+			case "fish":
+				return runner.CommandResult{}, nil
+			default:
+				return runner.CommandResult{ReturnCode: 1, Stderr: "mise ERROR No version is set for shim: " + base + "\n"}, nil
+			}
+		},
+	}
+
+	var out bytes.Buffer
+	if err := tasks.RunCompletions(t.Context(), r, home, true, &out); err != nil {
+		t.Fatalf("RunCompletions failed on inactive shims: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "Generated completions for bat") {
+		t.Fatalf("expected active bat completion:\n%s", out.String())
+	}
+	for _, inactive := range []string{"databricks", "genie"} {
+		if !strings.Contains(out.String(), inactive+" is not installed or active, skipping") {
+			t.Fatalf("expected inactive shim %s to be skipped:\n%s", inactive, out.String())
+		}
+	}
+}

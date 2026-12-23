@@ -55,43 +55,75 @@ var completionSpecs = []completionSpec{
 	{tool: "yazi", pkg: "yazi"},
 }
 
-func resolveCompletionPath(ctx context.Context, r runner.Runner) (string, error) {
+func miseShimsDir(home string) string {
+	dataDir := strings.TrimSpace(os.Getenv("MISE_DATA_DIR"))
+	if dataDir == "" {
+		dataDir = filepath.Join(home, ".local", "share", "mise")
+	}
+	return filepath.Join(dataDir, "shims")
+}
+
+func stripDirFromPath(pathList, dropDir string) string {
+	if pathList == "" || dropDir == "" {
+		return pathList
+	}
+	target := fsx.EvalReal(dropDir)
+	var kept []string
+	for dir := range strings.SplitSeq(pathList, string(os.PathListSeparator)) {
+		if dir == "" || fsx.EvalReal(dir) == target {
+			continue
+		}
+		kept = append(kept, dir)
+	}
+	return strings.Join(kept, string(os.PathListSeparator))
+}
+
+func resolveCompletionPath(ctx context.Context, r runner.Runner, home string) (pathEnv, miseBin string, err error) {
 	cur := os.Getenv("PATH")
 	miseBin, ok := r.Which("mise")
 	if !ok {
-		return cur, nil
+		return cur, "", nil
 	}
 	res, err := r.Run(ctx, []string{miseBin, "bin-paths"}, runner.RunOptions{Timeout: completionTimeout, Check: false})
 	if err != nil {
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 			if ctx.Err() != nil {
-				return "", ctx.Err()
+				return "", "", ctx.Err()
 			}
-			return "", err
+			return "", "", err
 		}
-		return cur, nil
+		return cur, miseBin, nil
 	}
 	if res.ReturnCode != 0 {
-		return cur, nil
+		return cur, miseBin, nil
 	}
+	// Active mise tools come from `mise bin-paths`; exclude shims so inactive or retired shims are skipped.
+	base := stripDirFromPath(cur, miseShimsDir(home))
 	misePath := fsx.ParseMiseBinPaths(res.Stdout)
 	if misePath == "" {
-		return cur, nil
+		return base, miseBin, nil
 	}
-	if cur != "" {
-		return misePath + string(os.PathListSeparator) + cur, nil
+	if base != "" {
+		return misePath + string(os.PathListSeparator) + base, miseBin, nil
 	}
-	return misePath, nil
+	return misePath, miseBin, nil
 }
 
-func lookupCompletionTool(tool, home, pathEnv string) (string, bool) {
+func lookupCompletionTool(tool, home, pathEnv, miseBin string) (string, bool) {
 	if tool == "dot" {
 		localDot := filepath.Join(home, ".local", "bin", "dot")
 		if info, err := os.Stat(localDot); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
 			return localDot, true
 		}
 	}
-	return fsx.LookInPath(tool, pathEnv)
+	cand, ok := fsx.LookInPath(tool, pathEnv)
+	if !ok {
+		return "", false
+	}
+	if miseBin != "" && fsx.EvalReal(cand) == fsx.EvalReal(miseBin) {
+		return "", false
+	}
+	return cand, true
 }
 
 func readPkgCompletion(ctx context.Context, r runner.Runner, spec completionSpec, pathEnv string) ([]byte, bool, error) {
@@ -178,8 +210,8 @@ type completionOutcome struct {
 	data    []byte
 }
 
-func runOneCompletion(ctx context.Context, r runner.Runner, spec completionSpec, home, pathEnv, fishBin, tmpDir string) (completionOutcome, error) {
-	bin, ok := lookupCompletionTool(spec.tool, home, pathEnv)
+func runOneCompletion(ctx context.Context, r runner.Runner, spec completionSpec, home, pathEnv, miseBin, fishBin, tmpDir string) (completionOutcome, error) {
+	bin, ok := lookupCompletionTool(spec.tool, home, pathEnv, miseBin)
 	if !ok {
 		return completionOutcome{tool: spec.tool, skipped: true}, nil
 	}
@@ -258,12 +290,12 @@ func RunCompletions(ctx context.Context, r runner.Runner, home string, checkOnly
 		return err
 	}
 
-	pathEnv, err := resolveCompletionPath(ctx, r)
+	pathEnv, miseBin, err := resolveCompletionPath(ctx, r, resolvedHome)
 	if err != nil {
 		return err
 	}
 	outcomes, err := runner.RunParallel(ctx, completionConcurrency, completionSpecs, func(c context.Context, spec completionSpec) (completionOutcome, error) {
-		return runOneCompletion(c, r, spec, resolvedHome, pathEnv, fishBin, tmpDir)
+		return runOneCompletion(c, r, spec, resolvedHome, pathEnv, miseBin, fishBin, tmpDir)
 	})
 	if err != nil {
 		return err

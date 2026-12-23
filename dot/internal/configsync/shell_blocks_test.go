@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -221,5 +222,27 @@ func TestProfileShimsAndBashrcPrecedence(t *testing.T) {
 	updated := renderShellTarget(t, root, ".profile", crlf, "linux")
 	if strings.Count(updated, "# chezmoi: mise-bash-integration") != 1 {
 		t.Fatalf("CRLF marker duplicated block:\n%s", updated)
+	}
+
+	// macOS ~/.zprofile exposes rootless ~/homebrew/bin behind ~/.local/bin and mise shims.
+	macRoot := t.TempDir()
+	macHome := filepath.Join(macRoot, "home")
+	userBrew := filepath.Join(macHome, "homebrew", "bin")
+	if err := os.MkdirAll(userBrew, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	zprofile := renderShellTarget(t, macRoot, ".zprofile", "", "darwin")
+	zcmd := exec.CommandContext(t.Context(), "sh", "-c", zprofile+"\nprintf \"%s\\n\" \"$PATH\"\n")
+	zcmd.Env = []string{"HOME=" + macHome, "PATH=/usr/local/bin:/usr/bin:/bin"}
+	zout, err := zcmd.Output()
+	if err != nil {
+		t.Fatalf("zprofile sh failed: %v", err)
+	}
+	zpaths := strings.Split(strings.TrimSpace(string(zout)), ":")
+	zShims := filepath.Join(macHome, ".local", "share", "mise", "shims")
+	zLocal := filepath.Join(macHome, ".local", "bin")
+	si, li, bi, ui := slices.Index(zpaths, zShims), slices.Index(zpaths, zLocal), slices.Index(zpaths, userBrew), slices.Index(zpaths, "/usr/local/bin")
+	if si < 0 || li < 0 || bi < 0 || ui < 0 || si >= li || li >= bi || bi >= ui {
+		t.Fatalf("zprofile PATH order unexpected: %v", zpaths)
 	}
 }
