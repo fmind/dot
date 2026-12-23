@@ -76,6 +76,16 @@ var isolatedEnvSet = func() map[string]struct{} {
 	return m
 }()
 
+// RealTempDir returns tb.TempDir() with symlinks resolved (matching macOS /private/var paths).
+func RealTempDir(tb testing.TB) string {
+	tb.Helper()
+	dir := tb.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		return resolved
+	}
+	return dir
+}
+
 // EnvMap converts a slice of KEY=VALUE strings to a map.
 func EnvMap(env []string) map[string]string {
 	m := make(map[string]string, len(env))

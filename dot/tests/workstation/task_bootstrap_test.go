@@ -113,7 +113,7 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 	realMise := testkit.RequireNativeBinary(tb, "mise")
 	realChezmoi := testkit.RequireNativeBinary(tb, "chezmoi")
 
-	tmp := tb.TempDir()
+	tmp := testkit.RealTempDir(tb)
 	home := filepath.Join(tmp, "home with spaces")
 	source := filepath.Join(home, "source")
 	binDir := filepath.Join(tmp, "bin")
@@ -361,7 +361,7 @@ func TestSupagentsHookRecoversAfterBareApplyUpgradeAndDeletedOutput(t *testing.T
 	t.Parallel()
 	dot := testkit.DotBinary(t)
 	py := testkit.RequireNativeBinary(t, "python3")
-	tmp := t.TempDir()
+	tmp := testkit.RealTempDir(t)
 	home := filepath.Join(tmp, "home with $dollar")
 	source := filepath.Join(home, "source")
 	if err := os.MkdirAll(filepath.Join(source, "configs"), 0o755); err != nil {
@@ -457,7 +457,7 @@ func TestRepositoryInstallCanRepairBrokenGlobalToolConfig(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	mise := testkit.RequireNativeBinary(t, "mise")
-	tmp := t.TempDir()
+	tmp := testkit.RealTempDir(t)
 	source := filepath.Join(tmp, "repository")
 	globalCfg := filepath.Join(tmp, "global")
 	runtimeDir := filepath.Join(tmp, "runtime")

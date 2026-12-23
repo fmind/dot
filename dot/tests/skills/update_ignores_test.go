@@ -31,7 +31,7 @@ type ignoreAuditReport struct {
 
 func setupIgnoreRepo(tb testing.TB) (repo string, env []string) {
 	tb.Helper()
-	tmp := tb.TempDir()
+	tmp := testkit.RealTempDir(tb)
 	excludes := writeFile(tb, tmp, "global-ignore", ".DS_Store\n.claude/\n")
 	cfg := writeFile(tb, tmp, "gitconfig", "[core]\n\texcludesFile = "+excludes+"\n")
 	repo = filepath.Join(tmp, "repo")

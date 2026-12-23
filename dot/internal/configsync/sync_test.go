@@ -48,6 +48,9 @@ func FuzzJSONC(f *testing.F) {
 
 func TestSyncConfigsCheckDiffJSONAndSkillPruning(t *testing.T) {
 	home := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		home = resolved
+	}
 	src := filepath.Join(home, "src")
 	t.Setenv("HOME", home)
 

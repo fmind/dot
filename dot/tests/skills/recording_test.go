@@ -85,7 +85,13 @@ with Path(%q).open("a") as f:
 	}
 	wantKeys := []string{"HISTFILE", "HOME", "LANG", "PATH", "PS1", "TERM", "TZ", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"}
 	for _, c := range calls {
-		if c.Leak != nil || c.Home == realHome || c.Histfile != os.DevNull || c.Lang != wantLang || !slices.Equal(c.Keys, wantKeys) {
+		gotKeys := c.Keys
+		if runtime.GOOS == "darwin" {
+			gotKeys = slices.DeleteFunc(slices.Clone(gotKeys), func(k string) bool {
+				return k == "__CF_USER_TEXT_ENCODING"
+			})
+		}
+		if c.Leak != nil || c.Home == realHome || c.Histfile != os.DevNull || c.Lang != wantLang || !slices.Equal(gotKeys, wantKeys) {
 			t.Fatalf("env not scrubbed properly: %+v", c)
 		}
 	}

@@ -12,7 +12,7 @@ import (
 func TestTyRefreshesImportsChangedOutsideEditor(t *testing.T) {
 	t.Parallel()
 	ty := testkit.VenvBinary(t, "ty")
-	tmp := t.TempDir()
+	tmp := testkit.RealTempDir(t)
 	if err := os.WriteFile(filepath.Join(tmp, "pyproject.toml"), []byte("[project]\nname = \"lsp-fixture\"\nversion = \"0.0.0\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ vim.lsp.stop_client(vim.lsp.get_clients())
 func TestLintingTofuPreservesCmdAndParserAfterLazyVimMerge(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	tmp := t.TempDir()
+	tmp := testkit.RealTempDir(t)
 	binDir := filepath.Join(tmp, "bin")
 	testkit.WriteExecutable(t, filepath.Join(binDir, "tflint"), "#!/bin/sh\nexit 0\n", 0o755)
 	tfRoot := filepath.Join(tmp, "tf_proj")
@@ -151,7 +151,7 @@ assert(#tflint_diags == 1, "tflint parser dropped cwd-relative diagnostic: " .. 
 func TestGoMasonLSPFormattingAndLintingGuards(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	tmp := t.TempDir()
+	tmp := testkit.RealTempDir(t)
 	for _, dir := range []string{filepath.Join(tmp, "mod"), filepath.Join(tmp, "mod_with_cfg/sub"), filepath.Join(tmp, "dir_gomod/go.mod")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
@@ -272,7 +272,7 @@ assert(#gci_diags == 1 and gci_diags[1].source == "govet", vim.inspect(gci_diags
 func TestGoToolLookupParsesGoModWithoutSubprocess(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	tmp := t.TempDir()
+	tmp := testkit.RealTempDir(t)
 	for _, dir := range []string{
 		"parent/sub", "parent/child_git/.git", "parent/child_mod", "single", "ws/svc", "dir_gomod/go.mod",
 	} {
@@ -392,7 +392,7 @@ vim.system = orig_system
 func TestLintingRootGuardsAndOpenTofuTreesitter(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	tmp := t.TempDir()
+	tmp := testkit.RealTempDir(t)
 	binDir := filepath.Join(tmp, "bin")
 	for _, exe := range []string{"vale", "sqlfluff", "sqruff"} {
 		testkit.WriteExecutable(t, filepath.Join(binDir, exe), "#!/bin/sh\nexit 0\n", 0o755)
