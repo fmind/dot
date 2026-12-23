@@ -7,7 +7,7 @@ description: "Read/search/export/upload Google Workspace (Gmail, Drive, Docs, Sl
 
 Read, search, export, upload, and administer Drive, Docs, Slides, Sheets, Gmail, Calendar, and Chat via `gws`.
 
-Use [draft](../draft/SKILL.md) for wireframes, [write](../write/SKILL.md) for finished deliverables, and connected apps only when native document context requires them.
+Use [write/draft](../write/references/draft.md) for wireframes, [write](../write/SKILL.md) for finished deliverables, and connected apps only when native document context requires them.
 
 ## Workflow
 
@@ -22,42 +22,25 @@ Use [draft](../draft/SKILL.md) for wireframes, [write](../write/SKILL.md) for fi
 gws auth status
 ```
 
-### 2. Check command help and schema
+### 2. Inspect schema and start with bounded reads
 
-- Use `--help` for flags and unexpanded `gws schema` for payloads per [CLI details and helpers](references/cli-and-requests.md).
+- Use `--help` and unexpanded `gws schema` per [CLI details and helpers](references/cli-and-requests.md).
+- Constrain filters, date windows, and `fields` in `--params`, adding `--page-all --page-limit <n>` only when needed and retaining `nextPageToken` and `incompleteSearch`.
 
 ```bash
 gws schema <service.resource.method>
-gws schema <service.TypeName>
-```
-
-### 3. Start with bounded reads
-
-- Constrain filters, date windows, and `fields` inside `--params`.
-- Add `--page-all --page-limit <n>` (one JSON page per NDJSON line) only when needed.
-- Retain `nextPageToken` and Drive `incompleteSearch` to detect truncation.
-
-```bash
 gws drive files list --params '{"pageSize":10,"q":"trashed = false","fields":"nextPageToken,incompleteSearch,files(id,name,mimeType)"}' --format json
 ```
 
-### 4. Select the service path
+### 3. Select the service path and dry-run writes
 
-- Follow [service recipes](references/services.md) or matching `gws <service> --help` `+helper` commands for each Workspace app.
+- Follow [service recipes](references/services.md) (or [Chat](references/chat.md)) and matching `+helper` commands.
+- Separate `--params` from `--json` per [file-based requests](references/cli-and-requests.md), inspect `--dry-run`, and verify mutations by reading back.
 
-### 5. Serialize and dry-run writes
+### 4. Gate consequential writes
 
-- Separate `--params` from `--json` per [file-based requests](references/cli-and-requests.md), and inspect `--dry-run` (local serialization only).
-- Follow [Chat formatting and threads](references/chat.md) for Google Chat messages.
-
-### 6. Gate consequential writes
-
-- Reuse authority for explicitly requested edits, keeping mutations minimal and idempotent via `requestId` or read-before-write.
-- Ask before sending mail or Chat messages, destructive writes, permission changes, or one-off scope grants per [dot-cli authentication](../dot-cli/references/authentication.md).
-
-### 7. Verify by reading back
-
-- Fetch the mutated resource and compare fields directly because API acceptance never proves external delivery.
+- Reuse authority for requested edits, keeping mutations minimal and idempotent via `requestId` or read-before-write.
+- Ask before sending mail or Chat messages, destructive writes, permission changes, or scope grants ([dot-cli authentication](../dot-cli/references/authentication.md)).
 
 ## References
 
@@ -73,10 +56,5 @@ gws drive files list --params '{"pageSize":10,"q":"trashed = false","fields":"ne
 
 - [Google Workspace CLI](https://github.com/googleworkspace/cli)
 - [Workspace API reference](https://developers.google.com/workspace)
-- [Workspace CLI releases](https://github.com/googleworkspace/cli/releases)
-- [Changelog](https://github.com/googleworkspace/cli/blob/main/CHANGELOG.md)
-- [write](../write/SKILL.md)
-- [draft](../draft/SKILL.md)
 - [acli](../cloud-ops/references/acli.md)
-- [gcloud](../gcloud/SKILL.md)
 - [mcp-setup](../agent-harnesses/references/mcp-setup.md)

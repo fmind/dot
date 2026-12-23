@@ -58,8 +58,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: gh release edit "$TAG" --draft=false --verify-tag
+      - name: Check latest release tag
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(
+            gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' \
+              | sed 's|^refs/tags/||' \
+              | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' \
+              | LC_ALL=C sort -V \
+              | tail -n 1
+          )"
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
       - name: Publish Homebrew cask
-        if: ${{ !contains(github.ref_name, '-') }}
+        if: ${{ !contains(github.ref_name, '-') && steps.latest.outputs.tag == github.ref_name }}
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           TAG: ${{ github.ref_name }}
@@ -71,13 +84,18 @@ jobs:
           content="$(base64 -w 0 "$FILE")"
           local_sha="$(git hash-object "$FILE")"
           args=(-X PUT -f "message=chore(<slug>): update to ${TAG}" -f "content=${content}")
-          if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>/dev/null)"; then
+          err_file="$(mktemp)"
+          trap 'rm -f "$err_file"' EXIT
+          if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>"$err_file")"; then
             if [ "$sha" = "$local_sha" ]; then exit 0; fi
             args+=(-f "sha=${sha}")
+          elif ! grep -q "HTTP 404" "$err_file"; then
+            cat "$err_file" >&2
+            exit 1
           fi
           gh api "repos/${REPO}/contents/${TARGET}" "${args[@]}" --jq '.commit.sha'
       - name: Publish Scoop manifest
-        if: ${{ !contains(github.ref_name, '-') }}
+        if: ${{ !contains(github.ref_name, '-') && steps.latest.outputs.tag == github.ref_name }}
         env:
           GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
           TAG: ${{ github.ref_name }}
@@ -89,9 +107,14 @@ jobs:
           content="$(base64 -w 0 "$FILE")"
           local_sha="$(git hash-object "$FILE")"
           args=(-X PUT -f "message=chore(<slug>): update to ${TAG}" -f "content=${content}")
-          if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>/dev/null)"; then
+          err_file="$(mktemp)"
+          trap 'rm -f "$err_file"' EXIT
+          if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>"$err_file")"; then
             if [ "$sha" = "$local_sha" ]; then exit 0; fi
             args+=(-f "sha=${sha}")
+          elif ! grep -q "HTTP 404" "$err_file"; then
+            cat "$err_file" >&2
+            exit 1
           fi
           gh api "repos/${REPO}/contents/${TARGET}" "${args[@]}" --jq '.commit.sha'
       - name: Warm Go module proxy

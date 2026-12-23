@@ -1,32 +1,20 @@
 # Python Package Foundation
 
-Use this guide for new packages only, while [github/bootstrap](../../../../github/references/bootstrap.md) owns repo creation and CI.
-
-Skip `uv init` and create the minimal tree directly so nothing is overwritten.
+New packages only (`uv init` skipped to avoid overwrites). [github/bootstrap](../../../../github/references/bootstrap.md) owns repo creation and CI.
 
 ## Choose Your Setup Tier
 
-Follow the 3-tier model in [github/bootstrap](../../../../github/references/bootstrap.md#repository-tiers-canonical-model).
+Follow [github/bootstrap](../../../../github/references/bootstrap.md#repository-tiers-canonical-model):
 
-### Lean / Solo
-
-- **Scope**: Internal tools, local CLIs, and prototypes.
-- **Tools**: Copy [mise.toml](../templates/mise.toml), keeping only `python`, `uv`, and `betterleaks`.
-- **Tasks**: Drop dprint, lefthook, and arbitre from `install`, `format`, and `check`.
-- **Kept checks**: Keep `ruff`, `ty`, `uv lock --check`, `mise lock --check`, `mise tasks validate`, `betterleaks config check`, and `betterleaks fs . --config .betterleaks.toml`.
-
-### Standard / Published and Complex
-
-- **Scope**: Published packages, shared services, and CI repos.
-- **Full tasks**: Keep [mise.toml](../templates/mise.toml) mirroring [repo-core.toml](../../../../mise/templates/repo-core.toml) with dprint, lefthook, arbitre, and shellcheck.
-- **Docs repos**: Add `lychee`, `typos`, and [typos.toml](../../../../docs/references/site/templates/typos.toml) via [docs site mise.toml](../../../../docs/references/site/templates/mise.toml).
+- **Lean / Solo** (internal tools, prototypes): Keep `python`, `uv`, and `betterleaks` in [mise.toml](../templates/mise.toml) with `ruff`, `ty`, locks, `mise tasks validate`, and `betterleaks`. Drop `dprint`, `lefthook`, `arbitre`, and `lychee`.
+- **Standard / Complex** (published packages, services, CI): Keep full [mise.toml](../templates/mise.toml) mirroring [repo-core.toml](../../../../mise/templates/repo-core.toml) with `dprint`, `lefthook`, `arbitre`, `shellcheck`, and `lychee`.
+- **Docs repos**: Add `typos` and [typos.toml](../../../../docs/references/site/templates/typos.toml) per [docs site mise.toml](../../../../docs/references/site/templates/mise.toml).
 
 ## Workflow
 
-### 1. Select identifiers and create layout
+### 1. Create layout
 
-- Pick `<slug>`, `<owner>`, `<description>`, `<holder>`, underscored `<package>`, and patch pin from [tool-versions](../../../../mise/references/tool-versions.md).
-- Default Python to the current minor from `mise.toml`, using `n - 1` only for public PyPI libraries needing broader consumers.
+- Pick `<slug>`, `<owner>`, `<description>`, `<holder>`, underscored `<package>`, and patch pin from [tool-versions](../../../../mise/references/tool-versions.md) (`n - 1` only for public PyPI libraries).
 
 ```bash
 mkdir -p <slug>/src/<package> <slug>/tests
@@ -37,33 +25,37 @@ cd <slug>
 
 ### 2. Write `pyproject.toml`
 
-- Copy [pyproject.toml.template](../templates/pyproject.toml.template) and replace placeholders.
-- Drop `[project.urls]` on internal packages, add `Documentation` only for docs sites, and uncomment `Security` only on public repos or with a local `SECURITY.md`.
-- Keep email-less `authors`, `dependencies = []`, and omit `[project.scripts]`.
-- Keep `license = "LicenseRef-Proprietary"` on private repos, using `MIT` only for public OSS per [project-license](../../../../github/references/project-license/GUIDE.md).
+- Copy [pyproject.toml.template](../templates/pyproject.toml.template), drop `[project.urls]` internally, add `Documentation`/`Security` only when earned, keep email-less `authors`, `dependencies = []`, and no `[project.scripts]`.
+- Set `license = "LicenseRef-Proprietary"` privately or `MIT` for public OSS ([project-license](../../../../github/references/project-license/GUIDE.md)).
 
 ### 3. Copy starter files and lock
 
-- **Core**: Copy [init-library.py](../templates/init-library.py) (`src/<package>/__init__.py`), [test_library.py.template](../templates/test_library.py.template) (`tests/test_library.py`), [mise.toml](../templates/mise.toml), `README.md`, and `LICENSE`.
-- **Hygiene**: Copy [gitattributes](../templates/gitattributes), [gitignore](../templates/gitignore), [ignore](../templates/ignore) (non-Python noise only, since Ruff and ty skip it), [AGENTS.md.template](../templates/AGENTS.md.template), and [betterleaks.toml](../../../../code-security/templates/betterleaks.toml).
-- **Standard extras**: Add [lefthook.yml](../templates/lefthook.yml) and [dprint.jsonc](../../../../mise/templates/dprint.jsonc).
-- **Lock**: Replace selector comments with exact pins in `mise.toml`, lock, then uncomment `[tool_config] locked = true`.
+| Destination                 | Template                                                                 |
+| :-------------------------- | :----------------------------------------------------------------------- |
+| `src/<package>/__init__.py` | [init-library.py](../templates/init-library.py)                          |
+| `tests/test_library.py`     | [test_library.py.template](../templates/test_library.py.template)        |
+| `mise.toml`                 | [mise.toml](../templates/mise.toml)                                      |
+| `.gitattributes`            | [gitattributes](../templates/gitattributes)                              |
+| `.gitignore` / `.ignore`    | [gitignore](../templates/gitignore), [ignore](../templates/ignore)       |
+| `AGENTS.md`                 | [AGENTS.md.template](../templates/AGENTS.md.template)                    |
+| `.betterleaks.toml`         | [betterleaks.toml](../../../../code-security/templates/betterleaks.toml) |
+| `lefthook.yml` (Standard)   | [lefthook.yml](../templates/lefthook.yml)                                |
+| `dprint.jsonc` (Standard)   | [dprint.jsonc](../../../../mise/templates/dprint.jsonc)                  |
+
+- Pin exact versions in `mise.toml`, add `README.md` and `LICENSE`, lock, then uncomment `[tool_config] locked = true`.
 
 ```bash
 mise trust && mise lock && uv lock
 ```
 
-### 4. Layer profile and opt-in extensions
+### 4. Layer profiles and extensions
 
-- **Profiles**: Follow [argparse](../../argparse/GUIDE.md#1-bootstrap-the-package-or-script), [fastapi](../../fastapi/references/bootstrap.md), [litestar](../../litestar.md), [django](../../django/references/bootstrap.md), [mlops](../../../../mlops/SKILL.md), or [agent-frameworks](../../../../agent-frameworks/SKILL.md).
-- **Releases**: Use GitHub Releases instead of `CHANGELOG.md`, putting steps in `.agents/skills/release/SKILL.md` per [library-maintenance](../../craft/references/library-maintenance.md).
-- **Claims**: Starters wire `pytest-claims` (`claims_forbid_fixtures = ["monkeypatch"]`, `mise run claims`, dprint ignore, LF endings), so run `mise run claims` (with `--claims-draft` for `todo` baselines) and add `--claims-check` to `[tasks.test]` per [acceptance](../../testing/references/acceptance.md).
-- **Docs and integration**: Add [docs/site](../../../../docs/references/site/GUIDE.md) when outgrowing `README.md`, and add `[tasks."test:integration"]` only once `integration`-marked tests exist (pytest exits `5` when empty).
+- **Profiles**: [argparse](../../argparse/GUIDE.md#1-bootstrap-the-package-or-script), [fastapi](../../fastapi/references/bootstrap.md), [mlops](../../../../mlops/SKILL.md), or [agent-frameworks](../../../../agent-frameworks/SKILL.md).
+- **Releases, claims, docs**: Use GitHub Releases (`.agents/skills/release/SKILL.md` per [library-maintenance](../../craft/references/library-maintenance.md)), `pytest-claims` ([acceptance](../../testing/references/acceptance.md)), [docs/site](../../../../docs/references/site/GUIDE.md) when earned, and `[tasks."test:integration"]` only once marked tests exist.
 
 ### 5. Qualify offline
 
-- Scaffold `.github/workflows/` via [github/ci-cd](../../../../github/references/ci-cd/GUIDE.md) before `arbitre --strict-exit`.
-- CI tests the built wheel via `UV_NO_EDITABLE: "1"` per [library-maintenance](../../craft/references/library-maintenance.md#compatibility--release-verification).
+- Add `.github/workflows/` ([github/ci-cd](../../../../github/references/ci-cd/GUIDE.md)) before `arbitre --strict-exit`. CI sets `UV_NO_EDITABLE: "1"` ([library-maintenance](../../craft/references/library-maintenance.md#compatibility--release-verification)).
 
 ```bash
 mise run install && mise run all

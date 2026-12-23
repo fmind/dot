@@ -40,15 +40,17 @@ gh run list -R "$repo" --commit "$release_sha" --limit 100 --json workflowName,a
 
 ### 5. Verify assets, checksums, and build provenance
 
-- Verify in a fresh temp directory, failing closed on missing immutable release or asset.
+- Verify in a fresh temp directory, failing closed on missing immutable release or asset (skip asset steps for asset-less Go library releases).
 
 ```bash
+umask 077
 release_dir=$(mktemp -d)
+trap 'rm -rf -- "$release_dir"' EXIT
 gh release download "$tag" -R "$repo" --dir "$release_dir"
 gh release verify "$tag" -R "$repo"
 gh release verify-asset "$tag" "$release_dir/checksums.txt" -R "$repo"   # binary releases
 (cd "$release_dir" && shasum -a 256 -c checksums.txt)   # Linux: sha256sum -c checksums.txt
-asset=project_vX.Y.Z_linux_amd64.tar.gz   # Python: dist/*.whl and dist/*.tar.gz
+asset=project_X.Y.Z_linux_amd64.tar.gz   # Python: verify each .whl and .tar.gz in $release_dir
 gh release verify-asset "$tag" "$release_dir/$asset" -R "$repo"
 gh attestation verify "$release_dir/$asset" --repo "$repo" --signer-workflow "$repo/.github/workflows/cd.yml" --source-ref "refs/tags/$tag" --source-digest "$release_sha"
 ```

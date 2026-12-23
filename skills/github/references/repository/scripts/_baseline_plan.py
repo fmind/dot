@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -174,8 +173,16 @@ def leftover_policies(state: State) -> list[str]:
     return problems
 
 
+def _clone(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {str(k): _clone(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clone(item) for item in value]
+    return value
+
+
 def _copy_ruleset(template: Mapping[str, object]) -> Record:
-    return dict(json.loads(json.dumps(dict(template))))
+    return {str(k): _clone(v) for k, v in template.items()}
 
 
 def _merge_ruleset_rules(existing: Record, merged: Record, name: object) -> list[Record]:
@@ -190,7 +197,7 @@ def _merge_ruleset_rules(existing: Record, merged: Record, name: object) -> list
         rule_type = rule.get("type")
         if not isinstance(rule_type, str) or not rule_type:
             raise BaselineError(f"ruleset {name!r}: rule missing type string; refusing to overwrite")
-        preserved.append(dict(json.loads(json.dumps(rule))))
+        preserved.append({str(k): _clone(v) for k, v in rule.items()})
         present_types.add(rule_type)
     raw_required = merged.get("rules")
     required = raw_required if isinstance(raw_required, list) else []
@@ -368,9 +375,3 @@ def plan(state: State, args: BaselineOptions) -> tuple[Record, list[str], list[t
     _plan_actions(state, base, draft, skip_sha_pinning=args.skip_sha_pinning)
     _plan_rulesets_and_releases(state, base, draft)
     return draft.expected, draft.notes, draft.writes
-
-
-def expectations(state: State, args: BaselineOptions) -> tuple[Record, list[str]]:
-    """Return the expected read-back values and notes about settings left unchanged."""
-    expected, notes, _ = plan(state, args)
-    return expected, notes

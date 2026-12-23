@@ -2,13 +2,13 @@ package workstation_test
 
 import (
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/pelletier/go-toml/v2"
 	"go.yaml.in/yaml/v4"
 
@@ -154,8 +154,8 @@ func TestRepositorySkillsSyncDirectlyWithoutChezmoiLinkTemplates(t *testing.T) {
 			skillSpecs[strings.TrimSpace(name)] = true
 		}
 	}
-	if !maps.Equal(skillSpecs, packages) {
-		t.Fatalf("skill specs = %v, want %v", slices.Sorted(maps.Keys(skillSpecs)), slices.Sorted(maps.Keys(packages)))
+	if diff := cmp.Diff(packages, skillSpecs); diff != "" {
+		t.Fatalf("skill specs mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -358,8 +358,8 @@ func TestWorkflowTemplatesVarCoversEverySkillWorkflowTemplate(t *testing.T) {
 			configured[slash] = true
 		}
 	}
-	if !maps.Equal(discovered, configured) {
-		t.Fatalf("discovered = %v, configured = %v", slices.Sorted(maps.Keys(discovered)), slices.Sorted(maps.Keys(configured)))
+	if diff := cmp.Diff(configured, discovered); diff != "" {
+		t.Fatalf("discovered vs configured mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -467,4 +467,20 @@ func TestLanguageMinorAndGovulncheckPinsAgree(t *testing.T) {
 	requireFileContains(t, filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile"), "uv python install "+pyMinor+".")
 
 	checkEqual("skills/go/references/foundation/templates/mise.toml vars.govulncheck_version", goTmplVars["govulncheck_version"], govulnVer)
+}
+
+func TestEmbeddedReviewSchemaMatchesSkillSchema(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	embedded, err := os.ReadFile(filepath.Join(root, "dot/internal/review/review.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill, err := os.ReadFile(filepath.Join(root, "skills/agent-harnesses/references/headless-review/references/review.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(string(skill), string(embedded)); diff != "" {
+		t.Fatalf("review.schema.json drifted (-skill +embedded):\n%s", diff)
+	}
 }

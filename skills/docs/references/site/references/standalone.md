@@ -9,7 +9,7 @@ Opt-in setup for standalone Zensical documentation repositories and course sites
 ### 1. Bootstrap the repository layer
 
 - Follow [github/bootstrap](../../../../github/references/bootstrap.md) for `LICENSE`, `AGENTS.md`, `security.yml`, `arbitre.yaml`, and `dependabot.yml`.
-- Initialize with `uv init --bare <slug>`, configure `[tool.uv]` with `package = false`, and add `zensical`.
+- Initialize with `uv init --bare <slug>`, set `package = false`, `preview-features = ["audit-command", "malware-check"]`, and `exclude-newer = "2d"` under `[tool.uv]`, and add `zensical`.
 
 ```bash
 uv init --bare <slug>

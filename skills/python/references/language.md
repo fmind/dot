@@ -55,15 +55,6 @@ Default `requires-python` to the current Python minor in `mise.toml`, using `n -
 ## Documentation
 
 - [Python What's New](https://docs.python.org/3/whatsnew/)
-- [PEP 661](https://peps.python.org/pep-0661/)
-- [PEP 686](https://peps.python.org/pep-0686/)
 - [PEP 695](https://peps.python.org/pep-0695/)
-- [PEP 750](https://peps.python.org/pep-0750/)
 - [PEP 810](https://peps.python.org/pep-0810/)
-- [PEP 814](https://peps.python.org/pep-0814/)
 - [typing](https://docs.python.org/3/library/typing.html)
-- [craft](craft/GUIDE.md)
-- [foundation](foundation/GUIDE.md)
-- [async](async.md)
-- [pydantic](pydantic.md)
-- [testing](testing/GUIDE.md)

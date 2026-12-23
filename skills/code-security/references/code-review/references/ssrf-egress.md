@@ -13,14 +13,14 @@ URL parsing with `urllib.parse.urlsplit` never prevents Server-Side Request Forg
 
 ### IP validation and DNS pinning
 
-- **Do not trust `ip.is_global` alone**: Python `ipaddress.is_global` still marks `::/96`, `::ffff:0:0:0/96`, `fec0::/10`, and global-prefix `%zone` addresses as `is_global=True`, while `fe80::1%eth0` is `False`.
-- **Reject non-empty `scope_id` explicitly**: Block any `%zone` suffix and RFC 6890 special ranges including `100.64.0.0/10`, NAT64 `64:ff9b::/96`, 6to4, and Teredo after unwrapping `ip.ipv4_mapped`.
-- **Pin DNS in the TCP dialer**: Validate resolved IPs inside a custom `httpcore2` `connect_tcp` dialer on `transport._pool._network_backend` with `TLSv1_2` minimum so SNI and certificate checks stay intact.
-- **Test fail-closed behavior**: Verify private, loopback, and IPv6-mapped targets fail closed in tests.
+- **Do not trust `ip.is_global`**: Python marks `::/96`, `::ffff:0:0:0/96`, `fec0::/10`, and global-prefix `%zone` addresses as `is_global=True`.
+- **Reject non-empty `scope_id`**: Unwrap `ip.ipv4_mapped`, then block `%zone` and RFC 6890 special ranges (RFC 1918, loopback, link-local, CGNAT `100.64.0.0/10`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4, Teredo, metadata `169.254.169.254` and `fd00:ec2::254`).
+- **Pin DNS in the dialer**: Validate resolved IPs in a custom `httpcore2` `connect_tcp` dialer on `transport._pool._network_backend` with `TLSv1_2` minimum so SNI and cert checks stay intact.
+- **Test fail-closed**: Assert private, loopback, and IPv6-mapped targets are rejected.
 
 ### Egress proxy alternative
 
-- **Isolate untrusted fetches**: Route fetches through an L3/L4 proxy blocking RFC 1918, loopback, link-local `169.254.0.0/16` and `fe80::/10`, CGNAT `100.64.0.0/10`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, and metadata `169.254.169.254` and `fd00:ec2::254`.
+- **Isolate untrusted fetches**: Route fetches through an L3/L4 proxy enforcing the same RFC 6890 and metadata blocklist above.
 
 ## Documentation
 

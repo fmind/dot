@@ -2,6 +2,19 @@
 
 Apply these floors to every web UI built with [web-frontend](../SKILL.md).
 
+## Design Tokens and Modern Web Guidance
+
+- **Export tokens**: Lint `~/.agents/DESIGN.md` or export CSS tokens before building custom themes.
+- **Pin guidance tool**: Pin `modern-web-guidance` instead of `@latest` and upgrade all three commands together.
+
+```bash
+npx --yes @google/design.md@<version> lint ~/.agents/DESIGN.md
+npx --yes @google/design.md@<version> export --format css-vars ~/.agents/DESIGN.md
+DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@<version> search "<topic>"
+DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@<version> retrieve "<id>[,<id>]"
+DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@<version> legacy-scan "<path>"
+```
+
 ## Security, SEO, and Accessibility Floors
 
 - **Security**: Block DOM XSS (`innerHTML`, `dangerouslySetInnerHTML`, `document.write`, `javascript:`), and ship nonce or hash `CSP`, `nosniff`, `frame-ancestors`, `Referrer-Policy`, `HttpOnly`, `Secure`, `SameSite` cookies, and `SRI`.

@@ -13,6 +13,7 @@
 //	login    Authenticate configured providers (gcp, github, workspace)
 //	privacy  Scan directories and Git history for private identifiers
 //	pull     Fast-forward configured repositories without merging or rebasing
+//	review   Run a structured headless agy review with fail-closed validation
 //	status   Show repository status using cached upstream refs
 //	sync     Sync declarative JSON/JSONC configs, shell blocks, and skill links
 //	trust    Pre-accept folder trust in agy, copilot, and pi
@@ -55,6 +56,7 @@ import (
 	"github.com/fmind/dot/dot/internal/privacy"
 	"github.com/fmind/dot/dot/internal/repo"
 	"github.com/fmind/dot/dot/internal/report"
+	"github.com/fmind/dot/dot/internal/review"
 	"github.com/fmind/dot/dot/internal/skillcheck"
 	"github.com/fmind/dot/dot/internal/trust"
 )
@@ -411,6 +413,39 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 					return repo.RunPull(ctx, stateFrom(c, stdin), repo.PullOptions{
 						Paths: c.Args().Slice(),
 						Quiet: c.Bool("quiet"),
+					})
+				},
+			},
+			{
+				Name:        "review",
+				Usage:       "Run a structured headless agy review with preflight checks and fail-closed validation",
+				Description: "Read-only against target files (captures frozen diff in temp dir). Emits validated structured_output JSON. Exit 0 valid verdict, 1 operational/preflight/verdict failure, 2 usage error.\n\nExamples: dot review --mode code --model gemini-helium --effort medium · dot review --mode factcheck --extract /path/to/extract.md --model gemini-helium --effort medium",
+				Flags: append(sharedFlags(),
+					&cli.StringFlag{Name: "mode", Value: "code", Usage: "Review mode: code or factcheck"},
+					&cli.StringFlag{Name: "agent", Usage: "Reviewer agent name (defaults by mode)"},
+					&cli.StringFlag{Name: "model", Usage: "Model alias for agy --model (required)"},
+					&cli.StringFlag{Name: "effort", Usage: "Reasoning effort for agy --effort (none, low, medium, high, xhigh, max)"},
+					&cli.StringFlag{Name: "timeout", Value: "20m", Usage: "Value for agy --print-timeout (e.g. 15m, 20m, 120s)"},
+					&cli.StringFlag{Name: "schema", Usage: "Path to custom JSON schema file (defaults to embedded review.schema.json)"},
+					&cli.StringFlag{Name: "extract", Usage: "Sanitized extract file for --mode factcheck"},
+					&cli.StringFlag{Name: "prompt", Usage: "Override default review prompt"},
+					&cli.BoolFlag{Name: "skip-context-check", Usage: "Skip in-process context budget check in code mode"},
+				),
+				OnUsageError: onUsage,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if err := dotcli.NoArgs(c, ""); err != nil {
+						return err
+					}
+					return review.Run(ctx, stateFrom(c, stdin), review.Options{
+						Mode:             c.String("mode"),
+						Agent:            c.String("agent"),
+						Model:            c.String("model"),
+						Effort:           c.String("effort"),
+						Timeout:          c.String("timeout"),
+						Schema:           c.String("schema"),
+						Extract:          c.String("extract"),
+						Prompt:           c.String("prompt"),
+						SkipContextCheck: c.Bool("skip-context-check"),
 					})
 				},
 			},

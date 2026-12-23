@@ -13,7 +13,7 @@ Delegate human effort and SOW pricing to [proposal](../proposal/SKILL.md).
 
 ### 1. Audit live spend first
 
-- Measure baselines across billing exports (including FOCUS 1.5 AI token billing fields where exported) and ingest meters before proposing changes.
+- Measure baselines across billing exports and ingest meters before proposing changes.
 - Use [gcloud/bigquery](../gcloud/references/bigquery.md) for billing exports and dry-run scan bytes, [cloud-ops/databricks](../cloud-ops/references/databricks.md) for warehouse and job DBU spend, and [cloud-ops/pup](../cloud-ops/references/pup.md) for observability ingest.
 
 ### 2. Pair alert budgets with hard ceilings
@@ -42,7 +42,7 @@ python3 -I ~/.agents/skills/finops/scripts/tco_model.py scenario.json --json
 
 - Route routine work to bulk or flash tiers per [request-contracts](../agent-frameworks/references/request-contracts.md), placing static instructions and schemas before dynamic context for prompt-cache hits.
 - Verify cache-write vs TTL breakeven (`reads/write >= (write_mult - 1) / (1 - read_mult)`), since low-reuse prefixes with paid cache writes cost more than uncached calls.
-- Cap multi-turn quadratic `O(T^2)` transcript growth with rolling summaries or compaction caps, set explicit `max_output_tokens` and thinking effort, deduplicate embeddings by content hash, and shift offline jobs to 50%-off Batch APIs.
+- Cap `O(T^2)` multi-turn transcripts with rolling summaries, set `max_output_tokens` and thinking effort, deduplicate embeddings by hash, and shift offline jobs to async Batch APIs.
 
 ### 6. Verify figures
 
@@ -60,9 +60,4 @@ python3 -I ~/.agents/skills/finops/scripts/tco_model.py scenario.json --json
 - [FinOps Framework](https://www.finops.org/framework/)
 - [GCP Billing Budgets](https://docs.cloud.google.com/billing/docs/how-to/budgets)
 - [Model Garden Pricing](https://cloud.google.com/model-garden/pricing)
-- [gcloud](../gcloud/SKILL.md)
-- [bigquery](../gcloud/references/bigquery.md)
-- [cloud-ops](../cloud-ops/SKILL.md)
-- [agent-frameworks](../agent-frameworks/SKILL.md)
-- [infra](../infra/SKILL.md)
 - [proposal](../proposal/SKILL.md)

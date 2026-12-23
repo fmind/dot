@@ -13,7 +13,7 @@ Report wrong bases or unsafe states before aborting.
 
 ### 1. Inspect both sides
 
-- Review the commits touching each conflicted path (`--merge` supports rebase since Git 2.45).
+- Review the commits touching each conflicted path across merges and rebases.
 
 ```bash
 git log --merge --oneline -- <file>

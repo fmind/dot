@@ -7,7 +7,7 @@ description: "Create or update Google Docs (.gdoc or native .md) via gws."
 
 Create and update Google Docs via [gws](../../../gws/SKILL.md) and [`drive_upload.py`](../../../gws/scripts/drive_upload.py).
 
-Start with [draft](../../../draft/SKILL.md) for multi-section docs whose narrative is not yet locked.
+Start with [draft](../draft.md) for multi-section docs whose narrative is not yet locked.
 
 Delegate prose and layout to [humanize](../../../humanize/SKILL.md), [doc examples](../../../humanize/references/examples/docs.md), client brand tokens or `~/.agents/DESIGN.md`, and [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
 
@@ -75,18 +75,7 @@ python3 -I ~/.agents/skills/gws/scripts/drive_upload.py "$SCRATCH/report.md" \
 
 ## Documentation
 
-### Official docs
-
 - [Docs Markdown](https://support.google.com/docs/answer/18289341)
 - [Docs `batchUpdate`](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/batchUpdate)
 - [Drive uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads)
-
-### Companion skills
-
-- [humanize](../../../humanize/SKILL.md)
-- [draft](../../../draft/SKILL.md)
-- [diagrams-as-code](../../../diagrams-as-code/SKILL.md)
-- [gws](../../../gws/SKILL.md)
 - [write/slides](../slides/GUIDE.md)
-- [write/sheets](../sheets/GUIDE.md)
-- [write/mail](../mail/GUIDE.md)

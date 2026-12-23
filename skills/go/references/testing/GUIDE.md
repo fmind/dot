@@ -49,7 +49,7 @@ go test -fuzz=FuzzParse -fuzztime=30s ./...
 
 - **Table-driven tests**: Name cases clearly, use `t.Run(tc.name, ...)`, and include happy-path, boundary, and error-path rows.
 - **Permanent fuzz regressions**: Commit any crash inputs discovered under `testdata/fuzz/` so future `go test` runs replay them automatically.
-- **Acceptance specs (`go-claims`)**: Pair stdlib `-fuzz` with `github.com/fmind/go-claims` on `package <pkg>_test` ([acceptance](references/acceptance.md)).
+- **Acceptance specs (`go-claims`)**: Pair stdlib `-fuzz` with `pgregory.net/rapid` for typed property invariants (round-trips, diffs, parsers) and `github.com/fmind/go-claims` on `package <pkg>_test` ([acceptance](references/acceptance.md)).
 - **Black-box binary coverage (`GOCOVERDIR`)**: Compile acceptance binaries with `go build -cover`, run suites with `GOCOVERDIR=<dir>`, and merge reports via `go tool covdata` to measure real CLI coverage without importing internals.
 - **Optional JUnit and flake replay**: Pass `--junitfile tmp/junit.xml` in CI when needed, and never silence flakes with retries or sleeps.
 
@@ -57,10 +57,5 @@ go test -fuzz=FuzzParse -fuzztime=30s ./...
 
 - [testing package](https://pkg.go.dev/testing)
 - [testing/synctest](https://pkg.go.dev/testing/synctest)
-- [google/go-cmp](https://pkg.go.dev/github.com/google/go-cmp/cmp)
-- [gotestsum](https://github.com/gotestyourself/gotestsum)
-- [Go fuzzing](https://go.dev/doc/security/fuzz/)
-- [engineering/testing](../../../engineering/references/testing.md)
+- [pgregory.net/rapid](https://pkg.go.dev/pgregory.net/rapid)
 - [acceptance](references/acceptance.md)
-- [concurrency](../concurrency.md)
-- [performance](../performance.md)

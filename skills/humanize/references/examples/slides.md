@@ -1,36 +1,32 @@
-# Slide Deck Examples (`/draft` and `/write`)
+# Slide Deck Examples (draft and write)
 
-Calibrated targets for 16:9 Google Slides decks: short 2 to 5 word bold blue titles + 1-line emphasis lead, varied soft-pastel layouts, zero prose paragraphs, zero emojis, zero invented metrics, clean top-right `DRAFT` pill while drafting, clickable italic _Source:_ lines above minimal footers, and public traceability in speaker notes.
+Targets for 16:9 Google Slides decks: short 2 to 5 word bold titles + 1-line lead, varied soft-pastel layouts, zero prose paragraphs, zero emojis, zero invented metrics, top-right `DRAFT` pill while drafting, clickable italic _Source:_ above minimal footers, and speaker-note traceability.
 
-## 1. Story deck arc (concept before mechanics)
+## 1. Story deck arc
 
-Avoid opening a pitch or adoption deck with an Executive Summary before concepts land, instead earning architecture slides through flexible story stages (5 slides for quick updates, more for deep pitches):
+Open pitches with concepts before mechanics (5 slides for updates, more for deep pitches):
 
-| Stage | Role                                                               | Layout variety                                                                           |
-| :---- | :----------------------------------------------------------------- | :--------------------------------------------------------------------------------------- |
-| 1     | **Cover** (value-focused subtitle, clean `DRAFT` pill if drafting) | Left accent bar + quiet metadata                                                         |
-| 2     | **Why Now** (pain vs. target outcome without fake metrics)         | 2 large contrast cards (`Today` vs. `Target`)                                            |
-| 3     | **Core Concept & Fit** (explain unfamiliar ideas and coexistence)  | Simple 3 to 5 box diagram + bullets, or 2x2 pastel quadrant cards                        |
-| 4     | **Verified Proof** (real captures, structure, or concrete flow)    | Capture placeholder (`[Screenshot: ...]`), structure diagram, or 4-step walkthrough flow |
-| 5     | **Safeguards & Limits** (boundaries and honest trade-offs)         | Clean 2-column table or comparison table (highlighted winner) + honest limits callout    |
-| 6     | **Bounded Pilot & Ask** (measure real impact before scaling)       | Short step tiles + clear `Decision needed:` + `Risk & safeguard:`                        |
+| Stage | Role                          | Layout variety                                           |
+| :---- | :---------------------------- | :------------------------------------------------------- |
+| 1     | **Cover** (`DRAFT` if draft)  | Left accent bar + quiet metadata                         |
+| 2     | **Why Now** (no fake metrics) | 2 contrast cards (`Today` vs. `Target`)                  |
+| 3     | **Core Concept & Fit**        | 3 to 5 box diagram + bullets, or 2x2 pastel quadrant     |
+| 4     | **Verified Proof**            | `[Screenshot: ...]`, structure diagram, or 4-step flow   |
+| 5     | **Safeguards & Limits**       | 2-column table (highlighted winner) + honest limits note |
+| 6     | **Bounded Pilot & Ask**       | Step tiles + `Decision needed:` + `Risk & safeguard:`    |
 
-### Spoken backdrop
+Treat slides as a spoken backdrop (nuance belongs in speaker notes), running one subtraction pass to drop clutter and weak metrics.
 
-- Treat slides as a spoken backdrop with short scannable bullets (nuance belongs in speaker notes), running one final subtraction pass to cut low-value metrics, jargon, and visual clutter even after reviews pass.
+## 2. Honest proof over invented metrics
 
-## 2. Replacing invented metrics with honest proof
+- **Contrast cards (`Today` vs `Target`)**: 3 bold-led bullets per card instead of guessed ROI.
+- **Qualitative option table**: compare verifiable dimensions (`Licensing`, `Data boundary`, `Lock-in`) with the winner tinted green.
+- **Honest boundaries callout**: state real maturity limits upfront (`2 contributors, latest release gets security fixes.`).
+- **Bounded 30-day pilot**: measure actual baselines on one squad before scaling.
 
-Never fabricate hours saved, team costs, or adoption targets even with `[DRAFT]` tags, proving value honestly instead:
+## 3. Diagram + lead + speaker note pattern
 
-- **Contrast cards (`Today` vs `With Shared Memory`)**: 3 crisp bold-led bullets per card (`**Scattered context** across tickets, chat, and personal notes.`).
-- **Qualitative option table**: compare real, verifiable dimensions (`Licensing`, `Data boundary`, `Lock-in & AI fit`) and highlight the recommended row in soft green.
-- **Honest boundaries callout**: state real maturity constraints upfront (`Small upstream team: 2 contributors, latest release gets security fixes.`).
-- **Bounded 30-day pilot**: propose measuring actual baselines on one squad before scaling instead of guessing ROI upfront.
-
-## 3. Diagram + subsection lead + speaker note pattern
-
-Whenever bullets sit under a diagram, introduce them with a bold subsection label (`Why it matters:`, `In practice:`, `Steps:`) and bold the first 2 to 3 scan words on every bullet:
+Introduce bullets under a diagram with a bold subsection label and bold scan leads:
 
 > **Title:** Case Walkthrough
 >
@@ -40,22 +36,22 @@ Whenever bullets sit under a diagram, introduce them with a bold subsection labe
 >
 > **In practice:**
 >
-> - **Cross-case recall:** query any ticket ID to see every past incident on that service.
+> - **Cross-case recall:** query any ticket ID for past incidents on that service.
 > - **Weekly follow-through:** surface stale waivers and open actions in one command.
 >
-> _Source: [Authoring Guide](https://fmind.github.io/brain-framework/authoring/)_
+> _Source: [Authoring Guide](https://example.test/docs/authoring)_
 >
-> **Footer:** `Security Brain Adoption  |  Nov 2026` (left) and `7 / 10` (right)
+> **Footer:** `Deck Title  |  <Month YYYY>` (left) and `7 / 10` (right)
 >
-> **Speaker note:** `"Operational flow verified from authoring/ and retrieval/: ingest signals, link Markdown notes, query backlinks offline, review stale actions."`
+> **Speaker note:** `"Verified from authoring/ and retrieval/: ingest signals, link notes, query backlinks offline."`
 
 ## 4. Slide anti-patterns
 
-| Reject                                               | Use instead                                                       | Why                                      |
-| :--------------------------------------------------- | :---------------------------------------------------------------- | :--------------------------------------- |
-| Invented `[DRAFT]` time-saved or cost figures        | Qualitative contrast or bounded pilot measurement plan            | Unprovable estimates destroy credibility |
-| Repeating `[DRAFT]` on metrics                       | One top-right `DRAFT` pill + `[DRAFT]` filename                   | Clean visual hierarchy                   |
-| Undersized card titles or tall half-empty cards      | Bold readable titles + card height matched to content             | Prevents ugly empty bottom voids         |
-| Floating pill kicker above every title               | Short 2 to 5 word bold title + 1-line lead                        | Keeps headers airy                       |
-| Variant or review tags in footers (`Draft B2`, etc.) | `Deck title  \|  Nov 2026` and `3 / 10`                           | Never leak variant or review tags        |
-| Every slide packed with diagrams                     | Mix cards, tables, diagrams, charts, and 1-sentence bullet slides | Reduces visual fatigue                   |
+| Reject                                               | Use instead                                                 | Why                             |
+| :--------------------------------------------------- | :---------------------------------------------------------- | :------------------------------ |
+| Invented `[DRAFT]` time-saved or cost figures        | Qualitative contrast or bounded pilot plan                  | Unprovable estimates hurt trust |
+| Repeating `[DRAFT]` on metrics                       | One top-right `DRAFT` pill + `[DRAFT]` filename             | Clean visual hierarchy          |
+| Undersized titles or tall half-empty cards           | Bold readable titles + card height matched to content       | Avoids empty bottom voids       |
+| Floating pill kicker above every title               | Short 2 to 5 word bold title + 1-line lead                  | Keeps headers airy              |
+| Variant or review tags in footers (`Draft B2`, etc.) | `Deck title  \|  <Month YYYY>` and `3 / 10`                 | Never leak draft/review tags    |
+| Every slide packed with diagrams                     | Mix cards, tables, diagrams, charts, and 1-sentence bullets | Reduces visual fatigue          |

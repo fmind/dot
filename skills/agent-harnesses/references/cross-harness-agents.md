@@ -28,7 +28,7 @@ For headless `agy`, pass `--model <model> --effort medium` (or `high`, reserving
 ### Antigravity
 
 - **Paths**: `read_file(...)` matches exact paths and recursive absolute dirs (canonicalizing symlinks and `file:///` URIs), never wildcards, and relative names match workspace root only.
-- **Flags**: Set `subagent: true`, `mainAgent: false` if subagent-only, `model: flash` (overriding `inherit` on `fmind-review-{code,design,security}`), `excludeDefaultComponents: true`, `inheritCustomizations: false`, `inheritMcp: false`, and `commandExecutionPolicy: "off"`.
+- **Flags**: Set `subagent: true`, `mainAgent: false` if subagent-only, `model: flash` by default (overridden to `inherit` on `fmind-review-{code,design,security}`), `excludeDefaultComponents: true`, `inheritCustomizations: false`, `inheritMcp: false`, and `commandExecutionPolicy: "off"`.
 - **Models**: Frontmatter `model:` accepts only `inherit`, `flash`, `flash_lite`, or `pro` (verify live mappings via `agy models`), drops literal IDs and `effort:`, and blocks `Model=`, while `agy --agent` requires `--model`.
 - **Tools**: Explicit `tools` replaces `init.tools` defaults (`list_dir`, `find_by_name`, `grep_search`, and `read_url_content` are deprecated no-ops), binding `view_file` to `read_file`, `finish`, `manage_task`, `send_message`, and `search_web` on `_reviewer_web`.
 - **Stripped defaults**: With `excludeDefaultComponents: true`, pass absolute paths, diffs, bounded manifests, gate logs, and renders.

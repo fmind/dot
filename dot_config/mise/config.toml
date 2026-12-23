@@ -106,6 +106,7 @@ typstyle = "latest" # Typst formatter for standalone diagrams and drafts
 usage = "latest" # Powers mise CLI completions
 uv = "latest"
 vale = "latest" # Deterministic anti-slop prose linter across projects and drafts
+witr = "latest" # Trace processes, ports, files, and containers to their origin
 xh = "latest"
 yazi = "latest"
 yq = "latest"

@@ -22,7 +22,7 @@ Operate Hugging Face Hub with `hf` (`pypi:huggingface_hub`) for auth, bounded tr
 hf auth whoami
 hf models info <repo-id>
 hf models ls --limit 10
-hf datasets sql "SELECT * FROM train LIMIT 5"
+hf datasets sql "SELECT * FROM hf_dataset('<owner>/<dataset>') LIMIT 5"
 ```
 
 ### 2. Download into gitignored paths
@@ -76,9 +76,9 @@ hf endpoints pause <endpoint-name>
 
 ## Gotchas
 
-- **Use `hf`, never legacy `huggingface-cli`**: Pin `--revision <sha>` and audit any `trust_remote_code`.
+- **Use `hf`, not `huggingface-cli`**: Pin `--revision <sha>` and audit any `trust_remote_code`.
 - **Verify local bytes**: Check downloads against the pinned commit before loading.
-- **Always pass `--dest` to `hf skills add`**: Omitting `--dest` symlinks into `.claude/skills`, skipping only when `.claude/skills` already resolves to `.agents/skills`.
+- **Pass `--dest` when installing `hf-cli`**: Omitting `--dest` symlinks into `.claude/skills` unless already linked to `.agents/skills`.
 
 ```bash
 hf cache verify <repo-id> --revision <sha> --fail-on-missing-files
@@ -101,5 +101,4 @@ hf skills update hf-cli --dest .agents/skills
 - [hf CLI guide](https://huggingface.co/docs/huggingface_hub/en/guides/cli)
 - [huggingface_hub releases](https://github.com/huggingface/huggingface_hub/releases)
 - [huggingface/skills](https://github.com/huggingface/skills)
-- [orchestration-and-competitions](../../mlops/references/orchestration-and-competitions.md)
 - [python/foundation](../../python/references/foundation/GUIDE.md)

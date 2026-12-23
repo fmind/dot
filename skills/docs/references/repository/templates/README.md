@@ -1,9 +1,13 @@
-<!-- Replace every {{...}} placeholder, keep headings flat (## only), prefer one short sentence per line, and omit manual TOCs. Keep badge syntax fenced until real URLs exist so link checks ignore placeholders. -->
+<!-- Replace every {{...}} placeholder, keep headings short, use ### only under ## Usage when earned, write one short sentence per line, and omit manual TOCs. Keep badge syntax fenced until real URLs exist so link checks ignore placeholders. -->
+
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="{{Project}}: {{Short tagline}}" width="760">
+</p>
 
 # {{Project}}
 
 ```markdown
-[![CI](https://github.com/{{owner}}/{{repo}}/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/{{owner}}/{{repo}}/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/{{owner}}/{{repo}})](https://github.com/{{owner}}/{{repo}}/releases/latest) [![License](https://img.shields.io/github/license/{{owner}}/{{repo}})](LICENSE)
+[![CI](https://github.com/{{owner}}/{{repo}}/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/{{owner}}/{{repo}}/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/{{owner}}/{{repo}})](https://github.com/{{owner}}/{{repo}}/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-174EA6)](LICENSE)
 ```
 
 {{Concrete outcome in one short plain sentence.}}
@@ -21,7 +25,7 @@ mindmap
       Capability D
 ```
 
-## Highlights
+## Features
 
 - **{{Benefit 1}}**: {{Plain observable outcome in one short line.}}
 - **{{Benefit 2}}**: {{Plain observable outcome in one short line.}}
@@ -29,9 +33,13 @@ mindmap
 
 ## Prerequisites
 
-{{State supported platforms and required runtime versions in one short sentence.}}
+<!-- Optional: omit this section for static single binaries with no host packages. -->
 
-## Installation
+| Platform / Mode | Requirement                             |
+| :-------------- | :-------------------------------------- |
+| {{Platform}}    | {{Runtime or host package requirement}} |
+
+## Install
 
 ```bash
 {{verified install command}}
@@ -47,9 +55,9 @@ mindmap
 
 ## Development
 
-```bash
-mise run all    # Check, test, and build
-```
+| Task           | Purpose                |
+| :------------- | :--------------------- |
+| `mise run all` | Check, test, and build |
 
 ## Security
 

@@ -1,13 +1,13 @@
 package workstation_test
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/testkit"
@@ -171,8 +171,8 @@ func TestSupagentsCompilesReadOnlyToGlobalTargets(t *testing.T) {
 			}
 			assertSafeBody(t, host+"/"+entry.Name(), body, reviewers)
 		}
-		if !maps.Equal(found, reviewers) {
-			t.Fatalf("%s compiled reviewers = %v, want %v", host, found, reviewers)
+		if diff := cmp.Diff(reviewers, found); diff != "" {
+			t.Fatalf("%s compiled reviewers mismatch (-want +got):\n%s", host, diff)
 		}
 	}
 }

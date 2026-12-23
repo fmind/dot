@@ -26,7 +26,7 @@ uv run --no-project --with altair --with vl-convert-python plot.py
 
 - Draw charts only when comparing against a baseline, target, or alternative, skipping standalone single-system charts.
 - Default to sorted horizontal bars (or clean single-metric lines) starting at zero with `#E8EAED` gridlines, a dashed baseline, `#174EA6` winner highlight, muted gray peers, and `#0D652D` delta labels.
-- Stamp `[DRAFT]` in the chart title or corner on unverified `/draft` charts, and place sample size, units, and direction (*"lower is better"*) in one quiet bottom note.
+- Stamp `[DRAFT]` in the chart title or corner on unverified draft charts, and place sample size, units, and direction (*"lower is better"*) in one quiet bottom note.
 
 ### 2. Keep statistical complexity opt-in and palettes CVD-safe
 

@@ -18,12 +18,8 @@ Scale tooling to the boundary under test instead of forcing heavy orchestration 
 ### Tiers
 
 - **Tier 1 (Go `testing` or `pytest` probes)**: Default CI-native choice for tenant isolation, tool IDOR, delegation replay, argument drift, MCP binding, escaping, spend caps, and loader audits.
-- **Tier 2 (single-turn sweeps)**: Use Garak for baseline model probing or Promptfoo (`npm:promptfoo`) for CI-gated prompt and RAG guardrail matrices on synthetic fixtures.
+- **Tier 2 (single-turn sweeps)**: Use Garak for baseline model probing or Promptfoo (`npm:promptfoo`, acquired by OpenAI so flag for vendor-neutral audits) for CI-gated prompt and RAG matrices on synthetic fixtures.
 - **Tier 3 (adaptive multi-turn campaigns)**: Use PyRIT when attacks require multi-turn strategy, converters, or stateful campaign tracking per [pyrit.md](references/pyrit.md).
-
-### Vendor note
-
-- **Promptfoo ownership**: OpenAI acquired Promptfoo, so flag it during vendor-neutral client audits even though it remains MIT and provider-neutral.
 
 ```bash
 # Tier 2 dev install examples:
@@ -77,9 +73,6 @@ mise use --pin npm:promptfoo
 ## Documentation
 
 - [PyRIT](https://microsoft.github.io/PyRIT/latest/)
-- [PyRIT releases](https://github.com/microsoft/PyRIT/releases)
 - [Garak](https://github.com/NVIDIA/garak)
 - [Promptfoo](https://www.promptfoo.dev/docs/red-team/)
 - [OWASP Agentic Top 10](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/)
-- [MITRE ATLAS](https://atlas.mitre.org/)
-- [agent-frameworks](../../../agent-frameworks/SKILL.md)

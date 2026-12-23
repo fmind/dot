@@ -1,0 +1,121 @@
+package tui_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image/color"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+
+	"<import_path>/internal/tui"
+)
+
+func TestModelNavigationAndSelect(t *testing.T) {
+	t.Parallel()
+
+	var m tea.Model = tui.NewModel(tui.Options{
+		Title: "Demo",
+		Items: []string{"Alpha", "Beta", "Gamma"},
+	})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	m, _ = m.Update(tea.BackgroundColorMsg{Color: color.Black})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+
+	v := m.View()
+	if !strings.Contains(v.Content, "> Beta") {
+		t.Fatalf("view missing selected item Beta:\n%s", v.Content)
+	}
+	if v.WindowTitle != "Demo" {
+		t.Fatalf("WindowTitle = %q, want %q", v.WindowTitle, "Demo")
+	}
+
+	m, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("enter must return quit cmd")
+	}
+	got, ok := m.(tui.Model)
+	if !ok || got.Selected() != "Beta" {
+		t.Fatalf("selected = %q, want %q", got.Selected(), "Beta")
+	}
+}
+
+func TestModelQuitAndHelpToggle(t *testing.T) {
+	t.Parallel()
+
+	var m tea.Model = tui.NewModel(tui.Options{
+		Items: []string{"Only"},
+	})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '?', Text: "?"})
+	if !strings.Contains(m.View().Content, "select") {
+		t.Fatalf("expanded help missing binding:\n%s", m.View().Content)
+	}
+	m, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	if cmd == nil {
+		t.Fatal("q must return quit cmd")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatalf("q cmd emitted %T, want tea.QuitMsg", cmd())
+	}
+	got, ok := m.(tui.Model)
+	if !ok || got.Selected() != "" {
+		t.Fatalf("selected after quit = %q, want empty", got.Selected())
+	}
+}
+
+func TestRunSelectsItemAndRespectsNoColor(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	selected, err := tui.Run(t.Context(), tui.Options{
+		Title:     "Demo",
+		Items:     []string{"Alpha", "Beta"},
+		AltScreen: false,
+		NoColor:   true,
+		Input:     strings.NewReader("j\r"),
+		Output:    &out,
+		Env:       []string{"TERM=xterm-256color", "CLICOLOR_FORCE=1", "NO_COLOR=1"},
+	})
+	if err != nil {
+		t.Fatalf("Run error = %v", err)
+	}
+	if selected != "Beta" {
+		t.Fatalf("selected = %q, want %q", selected, "Beta")
+	}
+	// colorprofile.ASCII downsamples lipgloss colors while preserving bold/italic.
+	v := tui.NewModel(tui.Options{Title: "Demo", Items: []string{"Alpha"}}).View()
+	var asciiBuf bytes.Buffer
+	w := colorprofile.NewWriter(&asciiBuf, []string{"NO_COLOR=1"})
+	w.Profile = colorprofile.ASCII
+	if _, err := w.WriteString(v.Content); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(asciiBuf.String(), "\x1b[38;") || strings.Contains(asciiBuf.String(), "\x1b[48;") {
+		t.Fatalf("ASCII output contains color escapes:\n%q", asciiBuf.String())
+	}
+	if strings.Contains(out.String(), "\x1b[38;") || strings.Contains(out.String(), "\x1b[48;") {
+		t.Fatalf("Run output contains color escapes:\n%q", out.String())
+	}
+}
+
+func TestRunRespectsCanceledContext(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	var out bytes.Buffer
+	_, err := tui.Run(ctx, tui.Options{
+		Title:  "Headless",
+		Items:  []string{"One"},
+		Input:  strings.NewReader(""),
+		Output: &out,
+		Env:    []string{"TERM=dumb", "NO_COLOR=1"},
+	})
+	if !errors.Is(err, tea.ErrProgramKilled) {
+		t.Fatalf("Run error = %v, want tea.ErrProgramKilled", err)
+	}
+}

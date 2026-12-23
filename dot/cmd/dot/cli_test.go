@@ -67,6 +67,10 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"context", "--quiet", "--details"},
 		{"doctor", "--headroom", "--fix"},
 		{"config", "unexpected"},
+		{"review"},
+		{"review", "--mode", "bogus", "--model", "gemini-helium"},
+		{"review", "--model", "gemini-helium", "--effort", "bogus"},
+		{"review", "--model", "gemini-helium-medium", "--effort", "medium"},
 		{"sync", "--diff", "--quiet"},
 	}
 	for _, args := range usageCases {

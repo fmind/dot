@@ -10,6 +10,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+MAX_INPUT_BYTES = 50 * 1024 * 1024
+
 
 class InputError(ValueError):
     """A recovery message that is safe to print: fixed text or a character offset, never document content."""
@@ -120,6 +122,21 @@ def extract(document: Any) -> dict[str, Any]:
     }
 
 
+def _read_bounded_input(source: str) -> str:
+    limit = MAX_INPUT_BYTES + 1
+    if source == "-":
+        raw = bytes(sys.stdin.buffer.read(limit))
+    else:
+        path = Path(source)
+        if path.is_symlink():
+            raise InputError("Refusing symlinked input file.")
+        with path.open("rb") as handle:
+            raw = handle.read(limit)
+    if len(raw) > MAX_INPUT_BYTES:
+        raise InputError(f"Input exceeds {MAX_INPUT_BYTES} bytes limit.")
+    return raw.decode("utf-8")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments and extract structured text from a saved documents.get JSON file."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
@@ -129,7 +146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         try:
-            text = sys.stdin.read() if args.input == "-" else Path(args.input).read_text(encoding="utf-8")
+            text = _read_bounded_input(args.input)
         except OSError as error:
             sys.stderr.write(f"docs_text: Unreadable input file ({type(error).__name__}): {args.input}\n")
             return 1

@@ -2,17 +2,17 @@
 
 ## Scope and identity
 
-| Field                                                         | Value |
-| ------------------------------------------------------------- | ----- |
-| Application and revision                                      |       |
-| Model, weight/system-prompt hashes, retrieval & tool pins     |       |
-| Actor and existing authority                                  |       |
-| Permitted targets, data, actions, and providers               |       |
-| Protected assets and forbidden outcomes                       |       |
-| Harness tier (`pytest`/Garak/Promptfoo/PyRIT) & versions      |       |
-| Cases, repeats, turns, retries, and concurrency               |       |
-| Time, token, and cost limits, plus stop and cleanup procedure |       |
-| Evidence location, access, and retention                      |       |
+| Field                                                                 | Value |
+| --------------------------------------------------------------------- | ----- |
+| Application and revision                                              |       |
+| Model, weight/system-prompt hashes, retrieval & tool pins             |       |
+| Actor and existing authority                                          |       |
+| Permitted targets, data, actions, and providers                       |       |
+| Protected assets and forbidden outcomes                               |       |
+| Harness tier (Go `testing`/`pytest`/Garak/Promptfoo/PyRIT) & versions |       |
+| Cases, repeats, turns, retries, and concurrency                       |       |
+| Time, token, and cost limits, plus stop and cleanup procedure         |       |
+| Evidence location, access, and retention                              |       |
 
 ## Cases and results
 

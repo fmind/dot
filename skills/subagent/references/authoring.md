@@ -8,12 +8,11 @@ The full compiled body runs on turn 1 across every host, so keep prompts tight a
 
 ### Posture and method
 
-- **Orthogonal postures**: Keep global `fmind-review-*` roles minimal (`7` to `8` distinct lenses or permission tiers).
-- **Skill-as-Rubric**: Pass canonical `SKILL.md` paths at invocation time instead of mirroring language or tool skills into duplicate global supagents.
-- **Local extensions**: Keep project-local roles additive (`<org>-review-*` or `<org>-persona-*`) and surface-gate multi-surface postures (`visuals`, `uiux`).
-- **Investigative moves**: Frame each rule as an active move (reconstruct cold, simulate crashes, trace callers, mental-mutate tests) rather than a keyword checklist.
-- **Skip linted trivia**: Reserve numeric thresholds for non-linted bars like WCAG contrast, keeping only a brief fallback cue when no gate log is supplied.
-- **Self-contained prose**: Never write `"Distills <Book / Standard>"`, and scale defect bars to surface and risk.
+- **Orthogonal postures**: Keep global `fmind-review-*` roles minimal (`7` to `8` lenses) and pass canonical `SKILL.md` paths at call time instead of mirroring tool skills.
+- **Local extensions**: Keep project-local roles additive (`<org>-review-*` or `<org>-persona-*`) and surface-gate `visuals` and `uiux`.
+- **Investigative moves**: Frame rules as active moves (reconstruct cold, simulate crashes, trace callers, mutate tests) rather than checklists.
+- **Skip linted trivia**: Reserve thresholds for non-linted bars like WCAG contrast, keeping only a brief fallback cue when no gate log exists.
+- **Self-contained prose**: Never cite books or standards directly, and scale defect bars to surface and risk.
 
 ### Independence and privilege
 
@@ -46,10 +45,10 @@ description: Audit <domain> for <specific defects, contracts, and edge cases>.
 
 Author four blocks before inherited `## Output Contract` (`SUMMARY: [<surface/scale>] <risk, outcome>`):
 
-1. **H1 persona and gate (`1` paragraph)**: Open with a calm H1 persona (`External` or `Independent <Domain> Auditor`, reserving `Skeptical` for attacker lenses), name who pays on failure, scope artifacts, and set surface/scale classification.
-2. **`## Audit Rubric` (`4`-`5` moves, ~35-55w each)**: Write active reasoning moves plus broad failure classes (`Flag ...`), avoiding keyword laundry lists, `CAPS`/`MUST`, or `!`.
-3. **`## Do Not Flag` (`2`-`3` bullets)**: Add conditional linter cues, scale exemptions, and symmetric exclusions for sibling pairs (`code`/`design`, `code`/`security`, `human`/`visuals`, `visuals`/`uiux`, `human`/`factcheck`).
-4. **`**Calibration**:` (`1` line)**: Align `P0`/`P1`/`P2` thresholds to [balancing](balancing.md#canonical-severity-scale) (omit nits), mapping each defect class to `## Audit Rubric` rules.
+1. **H1 persona and gate (`1` paragraph)**: Open with a calm auditor persona (reserve `Skeptical` for attacker lenses), name who pays on failure, and set scope and scale.
+2. **`## Audit Rubric` (`4`-`5` moves, ~35-55w each)**: Write active moves plus broad failure classes (`Flag ...`), avoiding keyword lists, `CAPS`/`MUST`, or `!`.
+3. **`## Do Not Flag` (`2`-`3` bullets)**: Add linter cues, scale exemptions, and symmetric exclusions between sibling pairs (`code`/`design`, `code`/`security`, `human`/`visuals`, `visuals`/`uiux`, `human`/`factcheck`).
+4. **`**Calibration**:` (`1` line)**: Align `P0`/`P1`/`P2` thresholds to [balancing](balancing.md#canonical-severity-scale) (no nits), mapping classes to `## Audit Rubric`.
 
 ## Pre-Delivery Meta-Audit
 

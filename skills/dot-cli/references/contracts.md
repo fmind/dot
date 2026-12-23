@@ -18,7 +18,7 @@ Contracts for `dot` configuration resolution, exit codes, and versioned JSON env
 ### Validation and privacy config
 
 - **Strict validation**: Unknown or retired keys fail closed with their key path.
-- **Commands ignoring `dot.yaml`**: `--help`, `--version`, `check`, `completion`, `context`, `doctor --headroom`, and `sync` ignore `dot.yaml`.
+- **Commands ignoring `dot.yaml`**: `--help`, `--version`, `check`, `completion`, `context`, `doctor --headroom`, `review`, and `sync` ignore `dot.yaml`.
 - **`dot privacy` loading**: Reads `~/.config/dot.yaml` (or explicit `--config`), `~/.config/dot.*.yaml`, and `~/.config/git/config.*` without strict schema checks, failing closed with exit `1` on malformed YAML or a missing explicit `--config`.
 
 ## Streams and Exit Codes
@@ -34,6 +34,7 @@ Contracts for `dot` configuration resolution, exit codes, and versioned JSON env
 | `dot check skill --json`   | `.root`, `.files_scanned`, `.skipped_binary_or_large[]`, `.finding_count`, `.findings.{symlinks,executables_outside_scripts,orphan_pyc,unsafe_chars,risky_patterns,unscanned_or_truncated}`. |
 | `dot config --json`        | `.path`, `.source` (`file` or `defaults`), `.config`                                                                                                                                         |
 | `dot doctor --json`        | `.scope`, `.passed`, `.checks[]` (`name`, `status`, `group`, optional `condition`, `path`, `details`). `-q` keeps `fail`/`warn`.                                                             |
+| `dot review`               | Emits validated `structured_output` JSON (`verdict`, `summary`, `findings`, `deletions`, `unverified`) from `agy --json-schema`.                                                             |
 | `dot status --json`        | `.repositories[]` (`needs_attention`), `complete`, `needs_attention`, `remote_state`. Supports `-q`.                                                                                         |
 | `dot context --json`       | `.budgets.{global,local}`, `.subagent_budgets.{global,local}`, `.totals`, `.duplicates`, `.duplicate_subagents`, `.warnings`, `.passed`, `.entries`.                                         |
 | `dot context loads --json` | `.schema` (`skillify.skill-loads/v2`), `.days`, `.sessions`, `.audit_sessions_excluded`, `.skills[]` (`skill`, `loads`, `created`, `is_new`).                                                |
@@ -44,4 +45,5 @@ Contracts for `dot` configuration resolution, exit codes, and versioned JSON env
 
 - **`dot context`**: `--quiet --details` exits `2`.
 - **`dot login <provider> --check`**: Prints `provider: ready | login needed | unknown (...)` and exits `1` unless every provider is ready.
+- **`dot review`**: Rejects `--effort` combined with an effort-suffixed `--model` and exits `2` on invalid flags, `1` on preflight or abnormal `agy` verdicts, and `0` on valid verdicts.
 - **`dot trust --check PATH`**: Resolves relative CLI paths, ignores relative entries stored inside harness files, exits `1` if any installed harness lacks trust or no harness is installed, and rejects `all` with exit `2`.

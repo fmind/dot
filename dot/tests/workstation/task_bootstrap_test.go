@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/fmind/dot/dot/internal/testkit"
@@ -271,8 +272,8 @@ func TestBootstrapFinishesTrustAndThemeInOneRun(t *testing.T) {
 				if task == "install" {
 					want = append(want, "hooks", "vim")
 				}
-				if !slices.Equal(events, want) {
-					t.Fatalf("events:\ngot:  %v\nwant: %v", events, want)
+				if diff := cmp.Diff(want, events); diff != "" {
+					t.Fatalf("events mismatch (-want +got):\n%s", diff)
 				}
 				agyBytes, err := os.ReadFile(filepath.Join(home, ".gemini/antigravity-cli/settings.json"))
 				if err != nil {
@@ -419,8 +420,8 @@ func TestSupagentsOnchangeHookCompilesPrunesStaleAndSkipsUnchanged(t *testing.T)
 	}
 
 	wantBuild := []string{"supagents-build", "supagents-clean"}
-	if got := applyRun(); !slices.Equal(got, wantBuild) {
-		t.Fatalf("initial apply got %v, want %v", got, wantBuild)
+	if diff := cmp.Diff(wantBuild, applyRun()); diff != "" {
+		t.Fatalf("initial apply mismatch (-want +got):\n%s", diff)
 	}
 	if _, err := os.Stat(stale); err == nil {
 		t.Fatal("stale reviewer file should have been pruned")
@@ -434,8 +435,8 @@ func TestSupagentsOnchangeHookCompilesPrunesStaleAndSkipsUnchanged(t *testing.T)
 	if err := os.WriteFile(reviewerPath, []byte("---\nname: fmind-review-code\n---\nupdated\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := applyRun(); !slices.Equal(got, wantBuild) {
-		t.Fatalf("modified source apply got %v, want %v", got, wantBuild)
+	if diff := cmp.Diff(wantBuild, applyRun()); diff != "" {
+		t.Fatalf("modified source apply mismatch (-want +got):\n%s", diff)
 	}
 }
 

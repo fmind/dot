@@ -1,6 +1,6 @@
 ---
 name: antigravity-sdk
-description: "Python SDK orchestration, policy, subagents, and lifecycle."
+description: "Orchestrate google-antigravity Python SDK agents, policies, subagents, and local/LiteRT/OpenAI models."
 ---
 
 # Antigravity SDK
@@ -61,21 +61,7 @@ uv pip show google-antigravity
 ## Documentation
 
 - [SDK overview](https://antigravity.google/docs/sdk/overview/)
-- [Personas](https://antigravity.google/docs/sdk/personas/)
-- [Tools and skills](https://antigravity.google/docs/sdk/tools/)
-- [MCP](https://antigravity.google/docs/sdk/mcp/)
-- [Subagents](https://antigravity.google/docs/sdk/subagents/)
-- [Policies](https://antigravity.google/docs/sdk/policies/)
-- [Structured output](https://antigravity.google/docs/sdk/structured-output/)
-- [Lifecycle](https://antigravity.google/docs/sdk/lifecycle/)
+- [Tools, subagents, and policies](https://antigravity.google/docs/sdk/policies/)
 - [Local models](https://antigravity.google/docs/sdk/local-models/)
 - [antigravity-sdk-python](https://github.com/Google-Antigravity/antigravity-sdk-python)
-- [antigravity-sdk-python skills](https://github.com/Google-Antigravity/antigravity-sdk-python/tree/main/skills)
-- [Gemini API pricing](https://aistudio.google.com/docs/pricing)
-- [PyPI releases](https://pypi.org/project/google-antigravity/)
-- [SDK changelog](https://antigravity.google/docs/changelog)
-- [python/foundation](../../../python/references/foundation/GUIDE.md)
-- [google-adk](../../../agent-frameworks/references/google-adk.md)
 - [mcp-setup](../mcp-setup.md)
-- [agent-frameworks](../../../agent-frameworks/SKILL.md)
-- [observability](../../../python/references/observability.md)

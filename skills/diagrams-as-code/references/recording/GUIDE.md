@@ -59,7 +59,7 @@ mise exec -- python3 -I ~/.agents/skills/diagrams-as-code/references/recording/s
 
 ```bash
 # Alternative when mise exec is unavailable:
-PATH="$(dirname "$(which vhs)"):$(dirname "$(which ffmpeg)"):$PATH" python3 -I ~/.agents/skills/diagrams-as-code/references/recording/scripts/record.py <font-file> demo.tape
+PATH="$(dirname "$(mise which vhs)"):$(dirname "$(mise which ffmpeg)"):$PATH" python3 -I ~/.agents/skills/diagrams-as-code/references/recording/scripts/record.py <font-file> demo.tape
 ```
 
 ### Rendering and fonts

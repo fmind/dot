@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/fmind/dot/dot/internal/testkit"
@@ -105,8 +106,8 @@ func TestThemeExternalsAndSkillReferences(t *testing.T) {
 			themeKeys = append(themeKeys, target)
 		}
 	}
-	if !slices.Equal(themeKeys, []string{".agents"}) {
-		t.Fatalf("theme targets = %v, want [.agents]", themeKeys)
+	if diff := cmp.Diff([]string{".agents"}, themeKeys); diff != "" {
+		t.Fatalf("theme targets mismatch (-want +got):\n%s", diff)
 	}
 	agents := externals[".agents"]
 	if agents["type"] != "archive" {

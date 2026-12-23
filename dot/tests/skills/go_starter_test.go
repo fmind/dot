@@ -52,6 +52,16 @@ func populateGoProfile(tb testing.TB, project string, env []string, profile stri
 	case "cli":
 		writeFile(tb, project, "cmd/starter-go/main.go", renderTemplate(tb, "skills/go/references/cli/templates/main.go.template", repl))
 		writeFile(tb, project, "cmd/starter-go/main_test.go", renderTemplate(tb, "skills/go/references/cli/templates/main_test.go.template", repl))
+	case "tui":
+		writeFile(tb, project, "internal/tui/tui.go", renderTemplate(tb, "skills/go/references/cli/templates/tui.go.template", repl))
+		writeFile(tb, project, "internal/tui/tui_test.go", renderTemplate(tb, "skills/go/references/cli/templates/tui_test.go.template", repl))
+		proxy := []string{"GOPROXY=https://proxy.golang.org"}
+		runStarterOK(tb, project, env, proxy, 0, "go", "get",
+			"charm.land/bubbletea/v2@v2.4.1",
+			"charm.land/lipgloss/v2@v2.1.1",
+			"charm.land/bubbles/v2@v2.2.2",
+			"github.com/charmbracelet/colorprofile@v0.4.3",
+		)
 	case "web":
 		writeFile(tb, project, "cmd/starter-go/main.go", renderTemplate(tb, "skills/go/references/http-api/templates/main.go.template", repl))
 		writeFile(tb, project, "server.go", renderTemplate(tb, "skills/go/references/http-api/templates/server.go.template", repl))
@@ -87,7 +97,7 @@ func TestGoStarterInstallCheckTestBuildAndEntrypoint(t *testing.T) {
 		"<holder>":      "Fixture Author",
 		"<year>":        "2026",
 	}
-	for _, profile := range []string{"library", "cli", "web", "web-ui", "mcp", "adk"} {
+	for _, profile := range []string{"library", "cli", "tui", "web", "web-ui", "mcp", "adk"} {
 		t.Run(profile, func(t *testing.T) {
 			t.Parallel()
 			testkit.AcquireHeavy(t)

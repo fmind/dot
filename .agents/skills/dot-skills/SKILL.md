@@ -64,5 +64,7 @@ rg <old-name> skills .agents/skills dot
 ## Documentation
 
 - [skill_contracts.go](../../../dot/internal/tasks/skill_contracts.go)
-- [dot/internal/tasks/](../../../dot/internal/tasks/)
-- Companion skills: [skillify](../../../skills/skillify/SKILL.md), [chezmoi](../chezmoi/SKILL.md), [project-setup](../../../skills/agent-harnesses/references/project-setup.md), [docs/repository](../../../skills/docs/references/repository/GUIDE.md).
+- [skillify](../../../skills/skillify/SKILL.md)
+- [chezmoi](../chezmoi/SKILL.md)
+- [project-setup](../../../skills/agent-harnesses/references/project-setup.md)
+- [docs/repository](../../../skills/docs/references/repository/GUIDE.md)

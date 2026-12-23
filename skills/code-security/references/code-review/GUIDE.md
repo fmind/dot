@@ -47,7 +47,7 @@ mise run vuln
 ### 5. Audit CI, containers, cloud, and AI boundaries
 
 - Enforce `arbitre` in `check` per [arbitre](../../../github/references/arbitre.md) and locked CI Python runs via `UV_LOCKED: "1"` per [ci-cd](../../../github/references/ci-cd/GUIDE.md#principles).
-- Enable [dependabot](../../../github/references/dependabot.md) and run weekly [OpenSSF Scorecard](https://securityscorecards.dev) on public or GHAS repos.
+- Enable [dependabot](../../../github/references/dependabot.md) and run opt-in [OpenSSF Scorecard](https://securityscorecards.dev) (`scorecard` is not installed globally) on public or GHAS repos.
 - Harden images per [containerize](../../../infra/references/containerize/GUIDE.md) and [cosign](../../../infra/references/cosign.md), cloud roles per [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md) and [opentofu](../../../infra/references/opentofu/GUIDE.md), and AI boundaries per [threat-model](../threat-model.md) and [ai-red-team](../ai-red-team/GUIDE.md).
 
 ```bash

@@ -1,6 +1,6 @@
 ---
 name: daily-workflows
-description: "Run workstation doctor, skill checks, repo privacy/status/pull, config sync, folder trust, and completions."
+description: "Run workstation doctor, skill checks, repo privacy/status/pull/review, config sync, folder trust, and completions."
 ---
 
 # Daily Workflows
@@ -29,23 +29,25 @@ dot doctor --headroom
 ### Inspection and privacy
 
 - **Path targeting**: Explicit paths bypass workspace discovery.
-- **`dot check skill <dir>`**: Statically audits an untrusted skill directory without executing code, flagging symlinks, `.git`, binaries, orphan `.pyc`, unsafe Unicode, hooks, and risky patterns per [skill-security-review](../../code-security/references/skill-security-review.md).
-- **`dot status`**: Inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS), setting `complete: false` and exiting `1` on failure.
-- **`dot privacy [PATH...]`**: Scans working files, paths, symlink targets, and commits (or staged index blobs and identity with `--staged`) against public domains and local workstation tokens.
-- **`dot privacy` contract**: See [contracts](contracts.md) for config loading and exit codes, and keep other repositories free of `dot` dependencies.
+- **`dot check skill <dir>`**: Statically audits an untrusted skill directory without executing code per [skill-security-review](../../code-security/references/skill-security-review.md).
+- **`dot review`**: Runs preflighted headless `agy` reviews (`code` or `factcheck`) per [headless-review](../../agent-harnesses/references/headless-review/GUIDE.md).
+- **`dot status`**: Inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS), exiting `1` on failure.
+- **`dot privacy [PATH...]`**: Scans files, symlink targets, and commits (or staged blobs with `--staged`) for private tokens.
+- **Contracts**: See [contracts](contracts.md) for JSON selectors, config loading, and exit codes.
 
 ### Pulling and syncing
 
-- **`dot pull`**: Skips dirty repos and branches without an upstream, fast-forwards only, disables credential prompts, and exits `1` on fetch failure or diverged branches.
-- **`dot sync`**: Syncs declarative specs from `configs/`, shell blocks from `configs/shell.yaml`, and skill symlinks from `skills/` offline (`--diff` previews, `--check` exits `1` on drift).
-- **Sync hooks**: Chezmoi `run_onchange_after_*` scripts rebuild the `bat` theme cache, compile global `supagents`, and reload Linux `systemd --user` units on change.
+- **`dot pull`**: Skips dirty repos and branches without an upstream, fast-forwards only, and exits `1` on divergence or fetch failure.
+- **`dot sync`**: Syncs declarative specs from `configs/`, shell blocks, and skill symlinks offline (`--diff` previews, `--check` exits `1` on drift).
+- **Chezmoi apply hooks**: `chezmoi apply` (not `dot sync`) runs `run_onchange_after_*` scripts for `bat`, `supagents`, and `systemd`.
 
 ```bash
 dot check skill <dir> --json           # static audit of an untrusted skill directory
+dot review --mode code --model <model> --effort medium
 dot status . --needs-attention
 dot status --fetch --json              # fetch-only ref refresh before counting
 dot privacy .                          # scan files and commits for private tokens
-dot privacy --staged -q                # scan staged index blobs and identity (pre-commit)
+dot privacy --staged -q                # scan staged index blobs and identity
 # authorized fast-forward of a clean repo:
 dot pull .
 ```
@@ -54,14 +56,14 @@ dot pull .
 
 ### Harness registration
 
-- **Antigravity, Copilot, and Pi**: `dot trust [PATH...]` additively trusts repo roots (refusing `$HOME` and ancestors) in installed `~/.gemini/antigravity-cli/settings.json`, `~/.copilot/config.json`, and `0600` `~/.pi/agent/trust.json`.
+- **Supported harnesses**: `dot trust [PATH...]` additively trusts repo roots (refusing `$HOME` and ancestors) across installed Antigravity, Copilot, and Pi configs.
 - **Remote Control**: Repos matching `trust.agy_projects` are also registered as `local-<slug>`.
 
 ### Scoping and checks
 
-- **`all` allowlist**: Trusts direct Git repos under `pull.directories` whose `github.com` origin matches `trust.github_owners` (default `fmind`).
+- **`all` allowlist**: Trusts direct Git repos under `pull.directories` matching `trust.github_owners` (default `fmind`).
 - **Explicit paths**: `dot trust PATH` trusts any folder or repo path.
-- **Read-only check**: `dot trust --check PATH` resolves relative CLI paths, ignores relative entries stored in harness files, verifies trust across installed harnesses, and exits `1` if missing.
+- **Read-only check**: `dot trust --check PATH` verifies trust across installed harnesses per [contracts](contracts.md).
 - **Mise trust**: Keep mise trust separate via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
 
 ```bash
@@ -72,17 +74,12 @@ dot trust all ~/.local/share/chezmoi
 
 ## Fish completions
 
-### Native and external completions
-
-- **`dot completion fish`**: Emits declarative `complete -c dot` rules directly from the Go command tree (`dot/cmd/dot/completion_fish.go`), overriding the default `urfave/cli/v3` Fish generator.
-- **`mise run completions`**: Refreshes external Fish completions, replacing regular `*.fish` files in `~/.config/fish/completions` while keeping symlinks, and uses temp dirs with `--check`.
-
-```bash
-mise run completions
-```
+- **`dot completion fish`**: Emits declarative `complete -c dot` rules directly from the Go command tree.
+- **Repo maintenance**: See [dot-development](https://github.com/fmind/dot/blob/main/.agents/skills/dot-development/SKILL.md) for `mise run completions` and completion-generator internals.
 
 ## Documentation
 
 - [contracts](contracts.md)
 - [disk-space](disk-space.md)
+- [headless-review](../../agent-harnesses/references/headless-review/GUIDE.md)
 - [dot-development](https://github.com/fmind/dot/blob/main/.agents/skills/dot-development/SKILL.md)

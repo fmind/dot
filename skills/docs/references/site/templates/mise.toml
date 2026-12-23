@@ -71,7 +71,7 @@ run = "dprint fmt --allow-no-files"
 [tasks.install]
 description = "Install documentation dependencies and git hooks, refusing known malware advisories"
 env = { UV_MALWARE_CHECK = "1" }
-run = ["uv sync --locked --preview-features malware-check", "lefthook install"]
+run = ["uv sync --locked", "lefthook install"]
 
 [tasks.serve]
 description = "Preview the documentation site (override port via PORT=8001)"
@@ -80,4 +80,4 @@ run = "uv run --locked zensical serve -a 127.0.0.1:${PORT:-8000}"
 [tasks.upgrade]
 description = "Upgrade documentation dependencies to latest compatible versions, refusing known malware"
 env = { UV_MALWARE_CHECK = "1" }
-run = "uv sync --upgrade --preview-features malware-check"
+run = "uv sync --upgrade"

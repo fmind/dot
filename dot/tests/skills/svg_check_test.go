@@ -184,6 +184,10 @@ func TestSVGRenderWithFakeChromeAndRegressions(t *testing.T) {
 	if r := runSVGCheck(t, testkit.BaseEnv(t, tmp), f1, "--width", "-1"); r.ExitCode != 2 {
 		t.Fatalf("negative --width should exit 2: %+v", r)
 	}
+	regFile := writeFile(t, tmp, "not-a-dir", "keep\n")
+	if r := runSVGCheck(t, testkit.BaseEnv(t, tmp, "CHROME="+chrome), f1, "--render", regFile); r.ExitCode != 1 || !strings.Contains(r.Stderr, "render error:") {
+		t.Fatalf("regular-file --render should report render error: %+v", r)
+	}
 }
 
 func TestSVGBrowserIsolationMatchesDirectChromeOnCleanTemplate(t *testing.T) {

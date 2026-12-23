@@ -39,9 +39,18 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
 	}
-	for _, cmd := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "status", "sync", "trust"} {
+	for _, cmd := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "review", "status", "sync", "trust"} {
 		if !strings.Contains(out, " -a "+cmd+" -d ") {
 			t.Fatalf("missing top-level command %q in:\n%s", cmd, out)
+		}
+	}
+	for _, want := range []string{
+		"complete -c dot -n '__fish_seen_subcommand_from review' -l extract -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from review' -l schema -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from review' -l effort -r -d ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
 		}
 	}
 	for _, hidden := range []string{" -a completion -d ", " -a help -d "} {
@@ -53,7 +62,7 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 	if got := strings.Count(out, "-l version"); got != 1 {
 		t.Fatalf("expected exactly 1 -l version completion line, got %d:\n%s", got, out)
 	}
-	if !strings.Contains(out, "complete -c dot -n 'not __fish_seen_subcommand_from check config context doctor login privacy pull status sync trust' -s V -l version -d ") {
+	if !strings.Contains(out, "complete -c dot -n 'not __fish_seen_subcommand_from check config context doctor login privacy pull review status sync trust' -s V -l version -d ") {
 		t.Fatalf("missing root-only -V/--version completion line:\n%s", out)
 	}
 }

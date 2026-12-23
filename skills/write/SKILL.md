@@ -1,17 +1,17 @@
 ---
 name: write
-description: "Build final Google Docs, Sheets, Slides (including editable UI mockups), Gmail drafts, and offline HTML prototypes/dashboards."
+description: "Draft and build Google Docs, Sheets, Slides (including editable UI mockups), Gmail drafts, and offline HTML prototypes/dashboards."
 ---
 
 # Write Finished Deliverables
 
-Turn an approved [draft](../draft/SKILL.md) or direct brief into a finished deliverable across Docs, Sheets, Slides, Gmail drafts (never send), or offline HTML.
+Turn an approved [draft](references/draft.md) or direct brief into a finished deliverable across Docs, Sheets, Slides, Gmail drafts (never send), or offline HTML.
 
 Follow [humanize](../humanize/SKILL.md) for alignment, voice, and pre-send gates, [calibrate](../calibrate/SKILL.md) when framing is open, and [diagrams-as-code](../diagrams-as-code/SKILL.md) for visuals, keeping this skill focused on channel plumbing ([gws](../gws/SKILL.md), `077` scratch dirs, verified uploads).
 
-## Moving from `/draft` to `/write`
+## Moving from draft to write
 
-Run [draft](../draft/SKILL.md) first and wait for approval on big decks or multi-section docs with an unlocked narrative, then finalize without expanding approved copy unless asked.
+Run [draft](references/draft.md) first and wait for approval on big decks or multi-section docs with an unlocked narrative, then finalize without expanding approved copy unless asked.
 
 ### 1. Verify claims and live Drive state
 
@@ -32,6 +32,7 @@ Run [draft](../draft/SKILL.md) first and wait for approval on big decks or multi
 <!-- guides:start -->
 
 - [doc](references/doc/GUIDE.md): Create or update Google Docs (.gdoc or native .md) via gws.
+- [draft](references/draft.md): Build a near-final, DRAFT-stamped deck or document to validate story, pacing, and layout before finalizing.
 - [html](references/html/GUIDE.md): Create self-contained offline HTML dashboards, clickable UI prototypes, and briefs in Python (htpy, daisyUI 5, Altair), then upload via gws.
 - [mail](references/mail/GUIDE.md): Draft Gmail emails and replies in the recipient's language without sending.
 - [mockups](references/mockups.md): Create 100% native editable 16:9 UI mockups and layout variants in Google Slides instead of Figma for fast team co-editing.
@@ -44,7 +45,6 @@ Run [draft](../draft/SKILL.md) first and wait for approval on big decks or multi
 
 ### Planning and voice
 
-- [draft](../draft/SKILL.md): Idea-first wireframes for big docs and decks.
 - [humanize](../humanize/SKILL.md): Simplicity rules and golden examples.
 - [proposal](../proposal/SKILL.md): Commercial proposals and pricing memos.
 - [subagent](../subagent/SKILL.md): Read-only adversarial review gates.

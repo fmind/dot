@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -162,8 +164,8 @@ func TestSecretSeedValidatesBeforeStartingWriter(t *testing.T) {
 					t.Fatal(err)
 				}
 				wantArgv := []string{"secrets", "versions", "add", "api-key", "--project=<project>", "--data-file=-"}
-				if !slices.Equal(argv, wantArgv) {
-					t.Fatalf("writer argv = %v, want %v", argv, wantArgv)
+				if diff := cmp.Diff(wantArgv, argv); diff != "" {
+					t.Fatalf("writer argv mismatch (-want +got):\n%s", diff)
 				}
 			}
 			entries, _ := os.ReadDir(work)

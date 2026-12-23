@@ -61,16 +61,6 @@ Unknown keys error, `gen-files` and `hooks` never run, and `exclude_docs`, `draf
 - **Consent and privacy**: Pair `[project.extra.analytics]` with `[project.extra.consent]`, add `<a href="#__consent">` in `copyright`, and audit assets via [privacy](#built-in-plugins).
 - **Snippets, macros, and Spark**: Use `--8<-- "path/file.py"` with `check_paths = true`, macros with `on_undefined = "strict"`, and `@if`/`@var`/`@use` for Spark.
 
-## Mounted portals
-
-Mount sub-apps under `site/` **after** `zensical build --clean --strict`, keeping generated HTML out of `docs/`.
-
-- **LikeC4 C4 explorer**: Build per [likec4](../../../../diagrams-as-code/references/likec4.md) and link via full `site_url`-rooted `nav` entries.
-
-```bash
-likec4 build --base /<slug>/architecture/ --use-hash-history --output-single-file -o site/architecture architecture
-```
-
 ## Documentation
 
 - [Basics](https://zensical.org/docs/setup/basics/)

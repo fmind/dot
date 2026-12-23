@@ -26,9 +26,9 @@ Author shared project instructions and skills once, adding host overrides only w
 mkdir -p .agents/skills
 ```
 
-### 3. Keep unused host state ignored and add overrides on demand
+### 3. Keep unused host state globally ignored and add overrides on demand
 
-- Keep `.claude/`, `.gemini/`, and `.pi/` in `.gitignore` without `.claude/skills` symlinks or `CLAUDE.md` files (Antigravity honors `.gitignore`).
+- Keep `.claude/`, `.gemini/`, and `.pi/` in global `~/.config/git/ignore` (not repo `.gitignore`), avoiding `.claude/skills` symlinks and `CLAUDE.md` files.
 - Add `.github/copilot-instructions.md` only for Copilot additions, preserve existing third-party host files on external repos, and add native custom-agent roles only when [cross-harness-agents](cross-harness-agents.md) justifies them.
 
 ### 4. Verify discovery and vet vendor skills

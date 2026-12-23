@@ -22,9 +22,10 @@ Edit ignore rules only, never deleting or untracking files ([full-review](../SKI
 ```bash
 git status --short --ignored=matching
 git check-ignore -v <paths>
-rg --no-config --no-ignore --files | sort > /tmp/all-files
-rg --no-config --files | sort > /tmp/visible-files
-comm -23 /tmp/all-files /tmp/visible-files
+all_files="$(mktemp)" && vis_files="$(mktemp)" && trap 'rm -f "$all_files" "$vis_files"' EXIT
+rg --no-config --no-ignore --files | sort > "$all_files"
+rg --no-config --files | sort > "$vis_files"
+comm -23 "$all_files" "$vis_files"
 ```
 
 ### 3. Prune stale rules and add stack caches
@@ -35,12 +36,12 @@ comm -23 /tmp/all-files /tmp/visible-files
 | Stack  | Cache paths                                                                            |
 | ------ | -------------------------------------------------------------------------------------- |
 | Python | `.venv/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.ty_cache/`, `.coverage*` |
-| Go     | `bin/`, `coverage.out`, `*.test`, `*.prof`, `*_templ.go`                               |
+| Go     | `bin/`, `coverage.out`, `*.test`, `*.prof`                                             |
 | Shared | `dist/`, `site/`, `node_modules/`                                                      |
 
 ### 4. Keep `.ignore` scoped to search noise
 
-- List only low-signal tracked files (locks, generated schemas, snapshots, minified or vendored assets), never duplicating `.gitignore` or excluding Python tests or fixtures (which Ruff and ty also skip).
+- List only low-signal tracked files (locks, generated files like `*_templ.go`, snapshots, vendored assets), never duplicating `.gitignore` or excluding Python tests or fixtures (which Ruff and ty also skip).
 - Lead comment-capable files with their doc URL ([gitignore](https://git-scm.com/docs/gitignore), [ripgrep filtering](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md#automatic-filtering)).
 
 ### 5. Verify globs and tracked files

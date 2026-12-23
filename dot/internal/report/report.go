@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,8 +14,6 @@ import (
 
 	"golang.org/x/term"
 )
-
-var ansiSGR = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 var styles = map[string]string{
 	"bold":   "1",
@@ -92,11 +89,6 @@ func Style(text, tone string, enabled bool) string {
 		return text
 	}
 	return "\x1b[" + code + "m" + text + "\x1b[0m"
-}
-
-// StripANSI removes ANSI SGR escape sequences from s.
-func StripANSI(s string) string {
-	return ansiSGR.ReplaceAllString(s, "")
 }
 
 func isInteractiveTTY(w io.Writer) bool {

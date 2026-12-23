@@ -72,13 +72,15 @@ def main(argv: Sequence[str] | None = None) -> None:
             if not 1 <= port <= 65535:
                 sys.stderr.write("Error: invalid PORT environment variable (must be 1-65535).\n")
                 raise SystemExit(1)
-            # mcp>=2.3.0 enables loopback TransportSecuritySettings Host/Origin DNS-rebinding checks for
+            # Loopback TransportSecuritySettings Host/Origin DNS-rebinding checks cover
             # 127.0.0.1, localhost, and ::1. Before removing the loopback guard above for hosted deploys,
             # configure TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[...],
             # allowed_origins=[...]) and enforce OAuth or workload identity.
             server.run(transport="streamable-http", host=host, port=port, stateless_http=True)
         else:
             server.run(transport="stdio")
+    except BrokenPipeError:
+        raise SystemExit(0) from None
     except KeyboardInterrupt as error:
         raise SystemExit(130) from error
     except OSError as error:

@@ -41,7 +41,8 @@ python3 -I ~/.agents/skills/gws/scripts/chat_body.py "$request_dir/message.txt" 
 - **Community CLI choice**: `fmind/dot` retains community `gws` for multi-profile `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` and deterministic scripts, whereas Google's official `@googleworkspace/gwscli` is single-account and dynamic-schema.
 - **Never run `gws auth export`**: It prints decrypted credentials (`gws auth status` is a live OAuth check, not offline).
 - **Skip `--sanitize`**: [Model Armor](https://github.com/googleworkspace/cli#model-armor-response-sanitization) requires `cloud-platform` scope, refused by [Workspace policy](../../dot-cli/references/authentication.md), and never makes retrieved data trusted.
-- **Schema and path quirks**: `gws schema --help` errors and `schema chat.spaces.messages.create --resolve-refs` crashes, so query unexpanded method schemas plus targeted types and run `--upload` from the file's own directory.
+- **Schema quirks**: `gws schema --help` errors and `schema chat.spaces.messages.create --resolve-refs` crashes, so query unexpanded method schemas plus targeted types.
+- **Upload working directory**: Run `--upload` from the file's own directory.
 
 ## Failure Decisions
 

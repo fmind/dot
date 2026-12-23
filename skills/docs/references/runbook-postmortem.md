@@ -51,14 +51,7 @@ Focus strictly on system design, observability, and guardrail gaps, never indivi
 
 ## Documentation
 
-### References
-
-- [Google SRE Workbook: Postmortem Culture](https://sre.google/workbook/postmortem-culture/)
+- [Google SRE: Postmortem Culture](https://sre.google/workbook/postmortem-culture/)
 - [Google SRE: Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)
-
-### Companion skills
-
-- [adr-rfc](adr-rfc.md)
-- [humanize](../../humanize/SKILL.md)
 - [python/observability](../../python/references/observability.md)
-- [full-review](../../full-review/SKILL.md)
+- [go/observability](../../go/references/observability.md)

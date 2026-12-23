@@ -13,7 +13,8 @@ Scan working trees and Git history for secrets using [betterleaks.toml](../templ
 
 - **Explicit config only**: Betterleaks resolves `--config`, `BETTERLEAKS_CONFIG`, `BETTERLEAKS_CONFIG_TOML`, or embedded defaults, ignoring target-local configs and `GITLEAKS_*` env vars.
 - **Block remote validation**: Never pass `-v`, `--validate`, `-a`, or `--analyze` in hooks or CI because v2 repurposed `-v` to send candidate secrets to external APIs.
-- **Replaced v1 syntax**: Use top-level Expr `prefilter`/`filter` instead of `[[allowlists]]`, `--max-commits` or `--revision` instead of `--log-opts`, and `-o report.json`/`report.jsonl` or `-o - --jsonl` for output.
+- **Replaced v1 syntax**: Use top-level Expr `prefilter`/`filter` instead of `[[allowlists]]`, and `--max-commits` or `--revision` instead of `--log-opts`.
+- **Output formats**: Emit structured logs with `-o report.json`/`report.jsonl` or `-o - --jsonl`.
 
 ```bash
 # validate config offline:
@@ -22,12 +23,12 @@ betterleaks config check --config .betterleaks.toml
 betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner
 # security.yml: full history in-process:
 betterleaks git --config .betterleaks.toml --redact=100 --no-banner
-# pre-commit: staged files:
-betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
-# pre-commit fallback: strict index-only diff:
+# pre-commit: strict index-only diff (matches repo lefthook.yml):
 set -o pipefail
 git -c core.quotepath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ \
   | betterleaks stdin --git-diff --config .betterleaks.toml -l warn --redact=100 --no-banner
+# pre-commit simpler option when partial staging is not used:
+betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
 # JSONL report (umask 077 to untracked 0600 path outside repo; omit --config only on unguarded fs-only configs or untrusted repos):
 betterleaks git --config .betterleaks.toml --redact=100 --no-banner --silent -o "$REPORT_PATH.jsonl"
 # outgoing text, fail closed:
@@ -43,7 +44,8 @@ betterleaks stdin --redact=100 --no-banner < <file>
 
 ### 2. Filter false positives narrowly
 
-- Prefer a narrow top-level Expr `filter` scoped by `attributes["git.sha"]`, `attributes["path"]`, `finding.rule_id`, and `finding.line`, or SHA-256 fingerprints via `--ignore-file <path>`, over inline `betterleaks:allow`.
+- **Narrow Expr filters**: Scope `filter` by `attributes["git.sha"]`, `attributes["path"]`, `finding.rule_id`, and `finding.line`.
+- **Fingerprint ignores**: Prefer SHA-256 hashes in `--ignore-file <path>` over inline `betterleaks:allow`.
 
 ```bash
 # compute SHA-256 fingerprint for --ignore-file:
@@ -61,7 +63,8 @@ printf '%s' "$SECRET" | betterleaks fingerprint
 ### Untrusted repos and suppressions
 
 - **Scan untrusted repos with `fs` only**: Never pass `--follow-symlinks`, clear `BETTERLEAKS_*` env vars, and note built-in defaults still skip `node_modules/`, `venv/lib`, and `.svg`.
-- **Audit suppressions**: Check `.betterleaks.toml`, ignore files, and `betterleaks:allow` or `gitleaks:allow` comments, noting built-in stopwords drop sequential alphabets like `abcdefghijklmnopqrstuvwxyz`.
+- **Audit suppressions**: Check `.betterleaks.toml`, ignore files, and `betterleaks:allow` or `gitleaks:allow` comments.
+- **Built-in stopwords**: Sequential alphabets like `abcdefghijklmnopqrstuvwxyz` are ignored by default.
 
 ```bash
 # untrusted repo scan (embedded defaults):

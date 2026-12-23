@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -199,8 +201,8 @@ func TestDotHarnessExitCodesAndMiseDataDir(t *testing.T) {
 	testkit.WriteExecutable(t, filepath.Join(binDir, "agy"), "#!/bin/sh\nprintf \"CHILD=%s\\n\" \"$*\"\n", 0o755)
 	script := fmt.Sprintf(`set -gx PATH %q /usr/bin /bin; source dot_config/fish/config.fish; agy --version; printf "AFTER=ok\n"`, binDir)
 	fishRes := runFishNoCfg(t, script, fishOpts{env: []string{"HOME=" + tmp, "PATH=/usr/bin:/bin"}, timeout: 10 * time.Second})
-	if !slices.Equal(splitLines(fishRes.Stdout), []string{"CHILD=--version", "AFTER=ok"}) {
-		t.Fatalf("fish wrapper failed: %+v", fishRes)
+	if diff := cmp.Diff([]string{"CHILD=--version", "AFTER=ok"}, splitLines(fishRes.Stdout)); diff != "" {
+		t.Fatalf("fish wrapper output mismatch (-want +got):\n%s\nfull result: %+v", diff, fishRes)
 	}
 }
 

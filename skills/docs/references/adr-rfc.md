@@ -7,7 +7,7 @@ description: "Write lightweight ADRs and architecture RFCs with scale bounds, al
 
 Write concise MADR-style ADRs at `docs/decisions/NNNN-<slug>.md` for single irreversible or cross-cutting choices, escalating to full RFCs only for multi-service, stateful, or high-risk designs.
 
-Pair prose with [humanize](../../humanize/SKILL.md), visuals with [diagrams-as-code](../../diagrams-as-code/SKILL.md), and styled review PDFs with [draft](../../draft/SKILL.md) and [write/doc](../../write/references/doc/GUIDE.md).
+Pair prose with [humanize](../../humanize/SKILL.md), visuals with [diagrams-as-code](../../diagrams-as-code/SKILL.md), and styled review PDFs with [write/draft](../../write/references/draft.md) and [write/doc](../../write/references/doc/GUIDE.md).
 
 ## Default Lightweight ADR (~1 to 4 Spacious Pages)
 
@@ -53,17 +53,7 @@ Add these sections only for distributed, stateful, or high-risk platform designs
 
 ## Documentation
 
-### References
-
-- [MADR (Markdown Architectural Decision Records)](https://adr.github.io/madr/)
+- [MADR](https://adr.github.io/madr/)
 - [C4 Model](https://c4model.com/)
 - [Quint](https://quint.sh/)
-
-### Companion skills
-
-- [repository](repository/GUIDE.md)
-- [humanize](../../humanize/SKILL.md)
-- [diagrams-as-code](../../diagrams-as-code/SKILL.md)
-- [mermaid](../../diagrams-as-code/references/mermaid/GUIDE.md)
-- [finops](../../finops/SKILL.md)
 - [proposal](../../proposal/SKILL.md)

@@ -1,44 +1,26 @@
 # Continuous Delivery for OCI Containers and GitHub Pages
 
-Reference for focused `v*`-tag deployment templates [cd-container.yml](../templates/cd-container.yml) and [cd-pages.yml](../templates/cd-pages.yml), each gating publication on `ci.yml` via `workflow_call`.
+Reference for `v*`-tag templates [cd-container.yml](../templates/cd-container.yml) and [cd-pages.yml](../templates/cd-pages.yml), each gated on `ci.yml` via `workflow_call`.
 
-For PyPI and Go package releases, see [cd-packages](cd-packages.md).
-
-## Setup
-
-### Copy the matching template
-
-- Copy [cd-container.yml](../templates/cd-container.yml) or [cd-pages.yml](../templates/cd-pages.yml) to `.github/workflows/cd.yml`.
-- Container prerequisites include Sigstore disclosure per [cosign](../../../../infra/references/cosign.md), a [containerize](../../../../infra/references/containerize/GUIDE.md) `Dockerfile`, `trivy.yaml`, and pinned `trivy` and `cosign` in `mise.toml`.
+For PyPI and Go packages, see [cd-packages](cd-packages.md).
 
 ## OCI Container Pipeline
 
-### Verify candidates and promote digests
-
-- **Verify before promotion**: Push `:candidate-<sha>`, validate `PLATFORMS` digests inline with `jq`, and run the [cosign release sequence](../../../../infra/references/cosign.md#release-sequence) per child before signing the index once.
-- **Promote safely**: Promote via [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/), updating `:latest` only when `$GITHUB_REF_NAME` is the highest SemVer `vX.Y.Z` tag.
-- **Trivy architecture default**: Trivy defaults to AMD64 when scanning multi-arch indexes.
-- **Lowercase only the GHCR repo path**: Cosign OIDC certificates preserve workflow filename casing.
-- **Disable CI caches on deploy**: Pass `cache: false` to `jdx/mise-action` and `cache-binary: false` on Buildx in release jobs to prevent cache poisoning.
+- Copy [cd-container.yml](../templates/cd-container.yml) to `.github/workflows/cd.yml` with a [containerize](../../../../infra/references/containerize/GUIDE.md) `Dockerfile`, `trivy.yaml`, pinned `trivy`/`cosign`, and Sigstore disclosure per [cosign](../../../../infra/references/cosign.md).
+- **Verify before promotion**: Push `:candidate-<sha>`, validate `PLATFORMS` digests with `jq`, scan and emit CycloneDX SBOMs per child, sign/verify the index once, attest/verify SBOMs per child, and attest SLSA provenance before promotion.
+- **Promote safely**: Promote via [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/), updating `:latest` only for the highest SemVer `vX.Y.Z` tag.
+- **Trivy and GHCR**: Trivy defaults to AMD64 on indexes, and lowercase only the GHCR repo path since Cosign OIDC certs preserve workflow filename casing.
+- **No deploy caches**: Pass `cache: false` to `jdx/mise-action` and `cache-binary: false` on Buildx.
 
 ## GitHub Pages Pipeline
 
-### Release-synced docs vs standalone sites
-
-- **Versioned repos**: Publish GitHub Pages from `cd.yml` on `v*` tags after package or image publication so live docs match the latest release and CI stays read-only.
-- **Standalone sites**: Keep [docs.yml](../../../../docs/references/site/templates/docs.yml) on `main` for doc sites and courses without `v*` releases.
-
-### Environment protection and downgrade guards
-
-- **Restrict `github-pages` to `v*` tags**: Set the environment policy to `v*` (`type: tag`) and delete `main` (`type: branch`) so non-release runs cannot mint Pages OIDC tokens.
-- **Serialize deploys**: Build and upload `site` in an isolated `build` job (`needs: ci`, `cache: false`) with job-level `concurrency: { group: github-pages, cancel-in-progress: false }` on `publish-pages`.
-- **Block downgrades**: Gate `actions/deploy-pages` on `$GITHUB_REF_NAME` matching the highest SemVer `vX.Y.Z` tag so older tag reruns cannot overwrite live docs.
+- **Versioned repos**: Copy [cd-pages.yml](../templates/cd-pages.yml) to publish Pages on `v*` tags after package or image release (use [docs.yml](../../../../docs/references/site/templates/docs.yml) for standalone sites on `main`).
+- **Protect `github-pages`**: Allow only `v*` tags (`type: tag`) and delete `main` (`type: branch`) so non-release runs cannot mint Pages OIDC tokens.
+- **Serialize and guard downgrades**: Build in an isolated job (`cache: false`), serialize `publish-pages` with `cancel-in-progress: false`, and gate `actions/deploy-pages` on the highest SemVer `vX.Y.Z` tag.
 
 ## Documentation
 
 - [cd-container.yml](../templates/cd-container.yml)
 - [cd-pages.yml](../templates/cd-pages.yml)
 - [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/)
-- [cd-packages](cd-packages.md)
 - [cosign](../../../../infra/references/cosign.md)
-- [containerize](../../../../infra/references/containerize/GUIDE.md)

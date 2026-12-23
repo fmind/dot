@@ -28,12 +28,13 @@ _ASSET_ATTRS: dict[str, tuple[str, ...]] = {
     "video": ("src", "poster"),
 }
 _DOCTYPE_DECL_RE = re.compile(r"^doctype\s+html(?:\s|$)", re.IGNORECASE)
-_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 _CSS_URL_START_RE = re.compile(r"\burl\(", re.IGNORECASE)
 _CSS_IMAGE_SET_START_RE = re.compile(r"(?:-webkit-)?image-set\(", re.IGNORECASE)
 _META_REFRESH_TIMEOUT_RE = re.compile(r"^\d+(?:\.\d*)?")
 _META_REFRESH_URL_PREFIX_RE = re.compile(r"^url\s*=\s*", re.IGNORECASE)
-_CSS_IMPORT_RE = re.compile(r"@import\s+(?:url\(\s*)?['\"]?([^'\"\s);]+)", re.IGNORECASE)
+_CSS_IMPORT_RE = re.compile(r"@import(?:\s+|(?=['\"]))(?:url\(\s*)?['\"]?([^'\"\s);]+)", re.IGNORECASE)
+_CSS_ESCAPE_RE = re.compile(r"\\(?:\r\n|[\r\n\f]|([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))")
+_MAX_SRCDOC_DEPTH = 8
 
 FMIND_FAVICON = (
     "data:image/svg+xml,"
@@ -50,70 +51,6 @@ NEUTRAL_FAVICON = (
     "%3Ccircle cx='16' cy='16' r='5' fill='%23ffffff'/%3E"
     "%3C/svg%3E"
 )
-
-# Fallback tokens used only when ~/.agents/themes/{tailwind,daisyui}/fmind.css is absent.
-FALLBACK_FMIND_TAILWIND = """@theme {
-  --color-canvas: #ffffff;
-  --color-panel: #f1f3f4;
-  --color-border: #9aa0a6;
-  --color-muted: #595d62;
-  --color-foreground: #202124;
-  --color-primary: #174ea6;
-  --color-focus: #4285f4;
-  --color-selection: #d2e3fc;
-  --color-error: #a50e0e;
-  --color-error-accent: #ea4335;
-  --color-error-surface: #fad2cf;
-  --color-warning: #934900;
-  --color-warning-accent: #e37400;
-  --color-highlight: #fbbc04;
-  --color-warning-surface: #feefc3;
-  --color-success: #0d652d;
-  --color-success-accent: #34a853;
-  --color-success-surface: #ceead6;
-  --color-type: #681da8;
-  --color-information: #00636d;
-  --font-display: "Google Sans";
-  --font-body-md: "Google Sans";
-  --font-code-md: "Google Sans Code";
-}
-"""
-
-FALLBACK_FMIND_DAISY = """@plugin "daisyui/theme" {
-  name: "fmind";
-  default: true;
-  prefersdark: false;
-  color-scheme: light;
-  --color-base-100: #ffffff;
-  --color-base-200: #f1f3f4;
-  --color-base-300: #9aa0a6;
-  --color-base-content: #202124;
-  --color-primary: #174ea6;
-  --color-primary-content: #ffffff;
-  --color-secondary: #681da8;
-  --color-secondary-content: #ffffff;
-  --color-accent: #174ea6;
-  --color-accent-content: #ffffff;
-  --color-neutral: #202124;
-  --color-neutral-content: #ffffff;
-  --color-info: #00636d;
-  --color-info-content: #ffffff;
-  --color-success: #0d652d;
-  --color-success-content: #ffffff;
-  --color-warning: #934900;
-  --color-warning-content: #ffffff;
-  --color-error: #a50e0e;
-  --color-error-content: #ffffff;
-  --radius-selector: 1rem;
-  --radius-field: 0.5rem;
-  --radius-box: 1rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 0;
-  --noise: 0;
-}
-"""
 
 NEUTRAL_THEME = """@theme {
   --color-canvas: #ffffff;
@@ -311,23 +248,54 @@ def _extract_meta_refresh_target(content: str) -> str | None:
     return rest.strip() or None
 
 
-def _audit_css_text(css_text: str, location: str, findings: list[str]) -> None:
-    cleaned = _CSS_COMMENT_RE.sub(" ", css_text)
-    for match in _CSS_IMPORT_RE.finditer(cleaned):
+def _decode_css_escape(match: re.Match[str]) -> str:
+    hex_digits = match.group(1)
+    if isinstance(hex_digits, str):
+        cp = int(hex_digits, 16)
+        if 1 <= cp <= 0x10FFFF and not (0xD800 <= cp <= 0xDFFF):
+            return chr(cp)
+        return "\ufffd"
+    literal = match.group(2)
+    if isinstance(literal, str):
+        return literal
+    return ""
+
+
+def _unescape_css(css_text: str) -> str:
+    return _CSS_ESCAPE_RE.sub(_decode_css_escape, css_text)
+
+
+def _scan_css_for_assets(css_text: str, location: str) -> list[str]:
+    found: list[str] = []
+    for match in _CSS_IMPORT_RE.finditer(css_text):
         target = match.group(1).strip()
         if target and not _is_inline_asset_url(target):
-            findings.append(f"{location}: disallowed CSS @import ({target})")
-    findings.extend(
+            found.append(f"{location}: disallowed CSS @import ({target})")
+    found.extend(
         f"{location}: disallowed CSS url() asset ({target})"
-        for target in _iter_css_url_targets(cleaned)
+        for target in _iter_css_url_targets(css_text)
         if target and not _is_inline_asset_url(target)
     )
-    findings.extend(
+    found.extend(
         f"{location}: disallowed CSS image-set() asset ({target.strip()})"
-        for raw_body in _iter_image_set_bodies(cleaned)
+        for raw_body in _iter_image_set_bodies(css_text)
         for target in _iter_image_set_string_urls(raw_body)
         if target.strip() and not _is_inline_asset_url(target)
     )
+    return found
+
+
+def _audit_css_text(css_text: str, location: str, findings: list[str]) -> None:
+    cleaned = strip_css_comments(css_text)
+    decoded = _unescape_css(cleaned)
+    seen = set(findings)
+    candidates = _scan_css_for_assets(cleaned, location)
+    if decoded != cleaned:
+        candidates.extend(_scan_css_for_assets(decoded, location))
+    for item in candidates:
+        if item not in seen:
+            seen.add(item)
+            findings.append(item)
 
 
 def _emit_srcset_token(token: str, urls: list[str]) -> None:
@@ -363,10 +331,11 @@ def _split_srcset_urls(raw: str) -> list[str]:
 
 
 class _OfflineAuditParser(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, *, depth: int = 0) -> None:
         super().__init__(convert_charrefs=True)
         self.findings: list[str] = []
         self.doctype_count = 0
+        self._depth = depth
         self._in_style = False
         self._style_chunks: list[str] = []
 
@@ -398,6 +367,14 @@ class _OfflineAuditParser(HTMLParser):
             value = raw_val or ""
             if key == "style" and value:
                 _audit_css_text(value, f"<{lower_tag} style>", self.findings)
+            if lower_tag == "iframe" and key == "srcdoc" and value.strip():
+                if self._depth >= _MAX_SRCDOC_DEPTH:
+                    self.findings.append("<iframe srcdoc>: exceeds max nesting depth")
+                else:
+                    nested = _OfflineAuditParser(depth=self._depth + 1)
+                    nested.feed(value)
+                    nested.close()
+                    self.findings.extend(f"<iframe srcdoc>: {item}" for item in nested.findings)
             if key in asset_attrs and (raw := value.strip()):
                 candidates = _split_srcset_urls(raw) if key in {"srcset", "imagesrcset"} else [raw]
                 for url in candidates:
@@ -437,6 +414,76 @@ def audit_html(html_text: str, *, max_bytes: int | None = DEFAULT_MAX_BYTES) -> 
     if max_bytes is not None and byte_size > max_bytes:
         findings.append(f"document: size {byte_size:,} bytes exceeds --max-bytes {max_bytes:,}")
     return findings
+
+
+def _copy_css_string(text: str, start: int, out: list[str]) -> int:
+    """Copy a quoted CSS string, stopping at closing quote or unescaped newline (CSS §4.3.4)."""
+    quote = text[start]
+    out.append(quote)
+    idx, n = start + 1, len(text)
+    while idx < n:
+        cur = text[idx]
+        out.append(cur)
+        if cur == "\\" and idx + 1 < n:
+            idx += 1
+            out.append(text[idx])
+        elif cur in (quote, "\n"):
+            return idx + 1
+        idx += 1
+    return idx
+
+
+def _copy_unquoted_url(text: str, start: int, out: list[str]) -> int:
+    """Copy `url(...)` verbatim when unquoted so `/*` inside URL tokens cannot open comments (CSS §4.3.6)."""
+    n = len(text)
+    out.append(text[start : start + 4])
+    idx = start + 4
+    while idx < n and text[idx] in " \t\n":
+        out.append(text[idx])
+        idx += 1
+    if idx >= n or text[idx] in ("'", '"'):
+        return idx
+    while idx < n:
+        cur = text[idx]
+        out.append(cur)
+        if cur == "\\" and idx + 1 < n:
+            idx += 1
+            out.append(text[idx])
+        elif cur == ")":
+            return idx + 1
+        idx += 1
+    return idx
+
+
+def strip_css_comments(css_text: str) -> str:
+    """Remove CSS block comments per CSS Syntax Level 3 preprocessing, string, escape, and url() rules."""
+    text = css_text.replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n")
+    out: list[str] = []
+    idx, n = 0, len(text)
+    while idx < n:
+        ch = text[idx]
+        if ch in ("'", '"'):
+            idx = _copy_css_string(text, idx, out)
+            continue
+        if ch == "\\" and idx + 1 < n:
+            out.append(text[idx : idx + 2])
+            idx += 2
+            continue
+        if (
+            (idx == 0 or not (text[idx - 1].isalnum() or text[idx - 1] in ("_", "-")))
+            and ch in ("u", "U")
+            and text[idx : idx + 4].lower() == "url("
+        ):
+            idx = _copy_unquoted_url(text, idx, out)
+            continue
+        if ch == "/" and idx + 1 < n and text[idx + 1] == "*":
+            end = text.find("*/", idx + 2)
+            out.append(" ")
+            idx = n if end == -1 else end + 2
+            continue
+        out.append(ch)
+        idx += 1
+    return "".join(out)
 
 
 def discover_fmind_theme_files() -> tuple[Path | None, Path | None]:

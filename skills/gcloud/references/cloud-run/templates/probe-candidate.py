@@ -114,7 +114,10 @@ def probe_endpoint(
         body = response.read(MAX_RESPONSE_BYTES + 1)
         if len(body) > MAX_RESPONSE_BYTES:
             raise RuntimeError(f"Candidate response body exceeds {MAX_RESPONSE_BYTES} bytes")
-        if isinstance(expected_length, int) and expected_length > 0:
+        remaining = getattr(response, "length", None)
+        if (isinstance(expected_length, int) and len(body) < expected_length) or (
+            isinstance(remaining, int) and remaining > 0
+        ):
             raise RuntimeError("Candidate response body was truncated before Content-Length")
         return response.status
     finally:

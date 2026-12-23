@@ -7,7 +7,7 @@ description: "Create or update native editable Google Slides via gws slides and 
 
 Build and update native editable Google Slides via [gws](../../../gws/SKILL.md) (`gws slides`) and [`drive_upload.py`](../../../gws/scripts/drive_upload.py).
 
-Follow [write](../../SKILL.md#moving-from-draft-to-write) after an approved [draft](../../../draft/SKILL.md), [humanize](../../../humanize/SKILL.md) ([slide examples](../../../humanize/references/examples/slides.md)) for narrative grammar, and [recipes.md](references/recipes.md) for payloads.
+Follow [write](../../SKILL.md#moving-from-draft-to-write) after an approved [draft](../draft.md), [humanize](../../../humanize/SKILL.md) ([slide examples](../../../humanize/references/examples/slides.md)) for narrative grammar, and [recipes.md](references/recipes.md) for payloads.
 
 ## Authoring Paths
 
@@ -69,19 +69,7 @@ gws slides presentations get --params '{"presentationId":"<ID>","fields":"presen
 
 ## Documentation
 
-### Official docs
-
 - [Google Slides API](https://developers.google.com/workspace/slides/api/guides/presentations)
 - [Slides `batchUpdate`](https://developers.google.com/workspace/slides/api/guides/batch)
 - [Drive uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads)
-
-### Related formats
-
 - [write/mockups](../mockups.md)
-- [draft](../../../draft/SKILL.md)
-
-### Prose, visuals, and auth
-
-- [humanize](../../../humanize/SKILL.md)
-- [diagrams-as-code](../../../diagrams-as-code/SKILL.md)
-- [gws](../../../gws/SKILL.md)

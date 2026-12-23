@@ -42,7 +42,7 @@ databricks bundle run <job-or-pipeline-key> -t dev -p <profile>
 - Pass `--limit` on supported `list` commands like `jobs list-runs` to avoid full scans, noting `genie list-spaces` lacks `--limit`.
 
 ```bash
-databricks catalogs|schemas|tables|clusters get <full-name-or-id> -p <profile> -o json
+databricks catalogs get <full-name-or-id> -p <profile> -o json  # or schemas, tables, clusters
 databricks jobs list-runs --job-id <job-id> --limit 10 -p <profile>
 databricks genie list-spaces -p <profile> -o json
 databricks genie ask "QUESTION" -p <profile> -o json
@@ -66,6 +66,7 @@ databricks genie ask "QUESTION" -p <profile> -o json
 - **Keyless CI first**: Use [workload identity federation](https://docs.databricks.com/aws/en/dev-tools/auth/provider-github) with `DATABRICKS_AUTH_TYPE: github-oidc` and `id-token: write`, else OAuth M2M.
 - **No committed tokens**: Never commit `DATABRICKS_TOKEN`.
 - **Preview `databricks aitools` safely**: `aitools` defaults to `--scope global`, so preview into a non-discovery `<dir>` per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md).
+- **Read-only skill lookup**: Prefer `databricks skills list`, `search`, or `read` over `databricks aitools` auto-installers.
 
 ```bash
 databricks aitools install --path <dir> --skills <name>

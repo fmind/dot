@@ -28,7 +28,7 @@ uv add --dev hypothesis
 
 ### Stateful ASGI fuzzing with Schemathesis
 
-- **In-process OpenAPI fuzzing**: Load Litestar (`"/schema/openapi.json"`) or FastAPI (`"/openapi.json"`) via `schemathesis.openapi.from_asgi(path, app)` on `schemathesis` 4.x.
+- **In-process OpenAPI fuzzing**: Load FastAPI (`"/openapi.json"`) via `schemathesis.openapi.from_asgi(path, app)` on `schemathesis` 4.x.
 - **Endpoints and CRUD flows**: Use `@schema.parametrize()` plus `case.call_and_validate()` for endpoint checks, and `schema.as_state_machine()` overriding `before_call` for auth on multi-step CRUD flows.
 
 ## Fast Hypothesis Profiles

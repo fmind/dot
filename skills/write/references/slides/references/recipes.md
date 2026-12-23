@@ -9,14 +9,15 @@ Run all `gws` commands from a private `.env`-free `$SCRATCH` directory.
 Copy the brand master into `<FOLDER_ID>` (overrides source ACLs), fetch `revisionId`, dry-run, then patch:
 
 ```bash
+set -euo pipefail
 NEW_ID="$(gws drive files copy \
   --params "$(jq -n --arg id "$TEMPLATE_ID" '{fileId:$id,supportsAllDrives:true,fields:"id"}')" \
   --json "$(jq -n --arg name "$TITLE" --arg f "$FOLDER_ID" '{name:$name,parents:[$f]}')" \
-  --format json | jq -r '.id')"
+  --format json | jq -er '.id')"
 
 REV_ID="$(gws slides presentations get \
   --params "$(jq -n --arg id "$NEW_ID" '{presentationId:$id,fields:"revisionId"}')" \
-  --format json | jq -r '.revisionId')"
+  --format json | jq -er '.revisionId')"
 
 gws slides presentations batchUpdate \
   --params "$(jq -n --arg id "$NEW_ID" '{presentationId:$id}')" \

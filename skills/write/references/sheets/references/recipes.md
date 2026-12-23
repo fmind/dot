@@ -9,16 +9,17 @@ Run all `gws` calls from a private `.env`-free `$SCRATCH` directory.
 Write untrusted or text values with `RAW` first, then write authored formulas in a separate `USER_ENTERED` call:
 
 ```bash
+set -euo pipefail
 # Safe literal data (prevents formula injection on =, +, -, @)
 gws sheets spreadsheets values batchUpdate \
   --params "$(jq -n --arg id "$SHEET_ID" '{spreadsheetId:$id}')" \
-  --json '{"valueInputOption":"RAW","data":[{"range":"'\''Raw line'\''!A1:C3","values":[["Service","Environment","Net Cost"],["Cloud Run","prod",520],["BigQuery","prod",180]]}]}' \
+  --json "$(jq -n '{valueInputOption:"RAW",data:[{range:"\u0027Raw line\u0027!A1:C3",values:[["Service","Environment","Net Cost"],["Cloud Run","prod",520],["BigQuery","prod",180]]}]}')" \
   --format json
 
 # Authored formulas only
 gws sheets spreadsheets values batchUpdate \
   --params "$(jq -n --arg id "$SHEET_ID" '{spreadsheetId:$id}')" \
-  --json '{"valueInputOption":"USER_ENTERED","data":[{"range":"Overview!B2","values":[["=SUM('\''Raw line'\''!C2:C3)"]]}]}' \
+  --json "$(jq -n '{valueInputOption:"USER_ENTERED",data:[{range:"Overview!B2",values:[["=SUM(\u0027Raw line\u0027!C2:C3)"]]}]}')" \
   --format json
 ```
 
@@ -80,9 +81,10 @@ gws sheets spreadsheets batchUpdate \
 Read back formatted values across all tabs and fail on formula error tokens before sharing:
 
 ```bash
+set -euo pipefail
 resp="$(
   gws sheets spreadsheets values batchGet \
-    --params "$(jq -n --arg id "$SHEET_ID" '{spreadsheetId:$id,ranges:["Overview!A1:H40","'\''Raw line'\''!A1:H200"],valueRenderOption:"FORMATTED_VALUE"}')" \
+    --params "$(jq -n --arg id "$SHEET_ID" '{spreadsheetId:$id,ranges:["Overview!A1:H40","\u0027Raw line\u0027!A1:H200"],valueRenderOption:"FORMATTED_VALUE"}')" \
     --format json
 )"
 printf '%s\n' "$resp" \

@@ -38,7 +38,8 @@ WantedBy=timers.target
 - **Oneshot timeout**: Bound `Type=oneshot` runtime with `TimeoutStartSec`, since `RuntimeMaxSec` ignores oneshot activation.
 - **OOM policy**: Keep default `OOMPolicy=stop` (`continue` is for long-lived daemons).
 - **Catch-up runs**: `Persistent=true` coalesces missed triggers into one catch-up run, so omit it when unwanted.
-- **Drop-in overrides**: Place overrides under `~/.config/systemd/user/<unit>.d/<name>.conf`, clear list keys like `ExecStart=` or `OnCalendar=` with an empty line before reassigning, and verify with `systemctl --user show`.
+- **Drop-in overrides**: Put overrides under `~/.config/systemd/user/<unit>.d/<name>.conf` and inspect with `systemctl --user show`.
+- **Resetting list keys**: Clear keys like `ExecStart=` or `OnCalendar=` with an empty assignment before reassigning.
 
 ## Verify and Operate
 

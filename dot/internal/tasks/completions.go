@@ -21,11 +21,9 @@ const (
 )
 
 type completionSpec struct {
-	tool   string
-	args   []string
-	envKey string
-	envVal string
-	pkg    string
+	tool string
+	args []string
+	pkg  string
 }
 
 var completionSpecs = []completionSpec{
@@ -37,6 +35,7 @@ var completionSpecs = []completionSpec{
 	{tool: "golangci-lint", args: []string{"completion", "fish"}},
 	{tool: "limactl", args: []string{"completion", "fish"}},
 	{tool: "trivy", args: []string{"completion", "fish"}},
+	{tool: "witr", args: []string{"completion", "fish"}},
 	{tool: "yq", args: []string{"completion", "fish"}},
 	{tool: "ast-grep", args: []string{"completions", "fish"}},
 	{tool: "doggo", args: []string{"completions", "fish"}},
@@ -183,9 +182,6 @@ func generateCompletionBytes(ctx context.Context, r runner.Runner, spec completi
 	}
 	cmd := append([]string{bin}, spec.args...)
 	env := map[string]string{"PATH": pathEnv}
-	if spec.envKey != "" {
-		env[spec.envKey] = spec.envVal
-	}
 	res, err := r.Run(ctx, cmd, runner.RunOptions{
 		Env:     env,
 		Timeout: completionTimeout,

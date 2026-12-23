@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -51,8 +53,8 @@ func TestCopiedThemeRegistryMatchesRepo(t *testing.T) {
 	}
 	slices.Sort(got)
 	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("copiedThemes = %v, git grep = %v", want, got)
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("copiedThemes mismatch (-want +got):\n%s", diff)
 	}
 }
 

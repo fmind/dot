@@ -42,7 +42,3 @@ Shared auth, webhook, cookie, header, SSRF, and upload rules live in [engineerin
 - [govulncheck](https://go.dev/doc/security/vuln/)
 - [go-oidc v3](https://pkg.go.dev/github.com/coreos/go-oidc/v3/oidc)
 - [golang-jwt v5](https://pkg.go.dev/github.com/golang-jwt/jwt/v5)
-- [engineering/web-security](../../engineering/references/web-security.md)
-- [engineering/api-design](../../engineering/references/api-design.md)
-- [code-security](../../code-security/SKILL.md)
-- [http-api](http-api/GUIDE.md)

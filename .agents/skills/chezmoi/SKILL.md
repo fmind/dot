@@ -73,4 +73,6 @@ chezmoi unmanaged
 
 - [source-state attributes](https://www.chezmoi.io/reference/source-state-attributes/)
 - [templating](https://www.chezmoi.io/user-guide/templating/)
-- Companion skills: [dot-skills](../dot-skills/SKILL.md), [dot-cli](../../../skills/dot-cli/SKILL.md), [mise](../../../skills/mise/SKILL.md).
+- [dot-skills](../dot-skills/SKILL.md)
+- [dot-cli](../../../skills/dot-cli/SKILL.md)
+- [mise](../../../skills/mise/SKILL.md)

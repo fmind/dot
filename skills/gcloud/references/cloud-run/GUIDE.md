@@ -64,12 +64,6 @@ Deploy Go and Python services to Cloud Run via immutable `@sha256:` digests, pri
 ## Documentation
 
 - [Cloud Run](https://docs.cloud.google.com/run/docs)
-- [Cloud Run release notes](https://docs.cloud.google.com/run/docs/release-notes)
 - [Artifact Registry](https://docs.cloud.google.com/artifact-registry/docs)
-- [Artifact Registry release notes](https://docs.cloud.google.com/artifact-registry/docs/release-notes)
 - [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation)
-- [containerize](../../../infra/references/containerize/GUIDE.md)
 - [github/ci-cd](../../../github/references/ci-cd/GUIDE.md)
-- [gcloud](../../SKILL.md)
-- [opentofu](../../../infra/references/opentofu/GUIDE.md)
-- [code-security](../../../code-security/references/code-review/GUIDE.md)

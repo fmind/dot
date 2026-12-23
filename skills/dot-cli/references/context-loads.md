@@ -30,6 +30,9 @@ dot context loads --skills ./skills
 - **Matched reads**: Counts file-read tool calls touching `SKILL.md`, `references/`, `scripts/`, `assets/`, or `templates/` under `skills/<name>/`.
 - **Audit exclusion**: Sessions loading at least `--audit` skills increment `sessions` and `audit_sessions_excluded` without incrementing per-skill `loads`.
 - **Privacy**: Prints only skill names, counts, and creation dates, never prompts or transcript paths.
+
+## Output and exit codes
+
 - **JSON fields**: Emits `schema` (`skillify.skill-loads/v2`), `days`, `sessions`, `audit_sessions_excluded`, and `skills[]` with `skill`, `loads`, `created`, and `is_new`.
 - **Creation dates**: Resolves `created` (`YYYY-MM-DD` or `null`) from Git history with frontmatter `created:` taking precedence, and sets `is_new` within `--days`.
 - **Text output**: Lists loaded skills descending, then unloaded skills (appending `(new:YYYY-MM-DD)` for recent ones).

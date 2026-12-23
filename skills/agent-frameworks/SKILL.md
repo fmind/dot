@@ -1,6 +1,6 @@
 ---
 name: agent-frameworks
-description: "AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, LangGraph, RAG, prompts, LangExtract, A2A, ACP."
+description: "AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, LangGraph, RAG, prompts, A2A, ACP."
 ---
 
 # Agent Frameworks & Model Providers
@@ -41,7 +41,6 @@ uv add <pkg>
 - [google-adk](references/google-adk.md): Build Google ADK agents, workflows, tools, and sessions.
 - [google-genai](references/google-genai.md): Call Gemini on GCP Agent Platform (ADC) or Gemini Developer API with google-genai.
 - [langchain](references/langchain.md): Use LangChain create_agent, middleware, and MCP tools in LangGraph.
-- [langextract](references/langextract.md): Source-grounded extraction with LangExtract and strict validation.
 - [langgraph](references/langgraph.md): Build durable LangGraph workflows, checkpoints, streaming, and interrupts.
 - [mcp](references/mcp/GUIDE.md): MCP tool and context clients/servers, transports, schemas, and protocol tests.
 - [openai-and-openrouter](references/openai-and-openrouter.md): Call OpenAI Responses API or route multi-vendor models via OpenRouter with scoped keys.

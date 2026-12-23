@@ -8,6 +8,12 @@ v13 configuration, plugins, CLI flags, Zensical setup, and CI hooks.
 - **Standard**: `default`, `dark`, `auto`, `neutral`, `forest`.
 - **Modern / legacy**: `neo`, `neo-dark`, `classic`, `classic-dark`, `redux-dark`, `redux-dark-color`.
 
+## Diagram compatibility (v12 vs v13)
+
+- **Classic dark-mode-safe types** (GitHub and Zensical v12 + v13 CLI): `flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`.
+- **Portable with `-beta` suffix** on GitHub/Zensical v12: `architecture-beta`, `block-beta`, `xychart-beta`, `sankey-beta` (also check target v11+ support for `kanban`, `packet`, `treemap`, `radar`).
+- **v13-only types** (pre-render to SVG/PNG beside `.mmd` sources): `swimlane`, `zenuml`, `c4-beta`, `treeView`, `usecase`, `agentflow`, `eventmodeling`, `venn`, `wardley`, `cynefin`, `ishikawa`, `railroad`, `json`, `yaml`.
+
 ## Layouts and v13 plugins
 
 `npm:mermaid` ships all 34 engines (DOM-free SVG and ASCII/Unicode). Register plugins via `--plugin <pkg>` or `@mermaid-js/mermaid-max`:
@@ -56,7 +62,7 @@ custom_fences = [
 
 - **Validate**: Pipe edited diagrams (or standalone `.mmd` files) to `mermaid render --format svg --warnings >/dev/null` and inspect stderr warnings.
 - **Preview and critique**: Use `--format ascii --color auto` and rasterize SVGs via Typst (`--format png --ppi 192`).
-- **Generate from code**: Prefer `tach show --mermaid -o -` or `likec4 gen mermaid`.
+- **Generate from code**: Prefer `tach show --mermaid -o -`.
 
 ## Themed exports and font tables
 

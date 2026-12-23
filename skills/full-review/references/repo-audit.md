@@ -17,8 +17,8 @@ Supporting checklists for [Full Review](../SKILL.md).
 
 ```bash
 # zero-install dead-code and copy-paste clone probes:
-uvx 'vulture==<version>' src tests --exclude '*/.venv/*' --ignore-decorators '@*_validator,@*.command,@*.callback'
-uvx 'pylint==<version>' --recursive=y --disable=all --enable=duplicate-code --ignore-imports=yes --ignore-signatures=yes --min-similarity-lines=8 src
+UV_MALWARE_CHECK=1 uvx 'vulture==<version>' src tests --min-confidence 60 --exclude '*/.venv/*' --ignore-decorators '@*_validator,@*.command,@*.callback'
+UV_MALWARE_CHECK=1 uvx 'pylint==<version>' --recursive=y --disable=all --enable=duplicate-code --ignore-imports=yes --ignore-signatures=yes --min-similarity-lines=8 src
 go run golang.org/x/tools/cmd/deadcode@<version> ./...
 ```
 
@@ -42,7 +42,7 @@ dot context --check
 Use `ast-grep` for syntax-aware searches and persistent invariant rules instead of brittle regexes.
 
 - **Ad-hoc queries**: Use `$A` for one node and `$$$ARGS` for variadic args, and use a YAML `has:` rule via `ast-grep scan` for position-independent keyword arguments like `shell=True`.
-- **Committed rule gates**: Declare `ruleDirs` in `sgconfig.yml`, author YAML rules under `.ast-grep/rules/*.yml` with a remediation `message:`, and run `ast-grep scan` and `ast-grep test` in CI.
+- **Committed rule gates**: Declare `ruleDirs` and `testDirs` in `sgconfig.yml`, author YAML rules under `.ast-grep/rules/*.yml` with a remediation `message:`, and run `ast-grep scan` and `ast-grep test` in CI.
 
 ```bash
 ast-grep run -l py -p 'yaml.load($$$ARGS)' src/
@@ -54,4 +54,9 @@ ast-grep test
 
 - **Load assumptions**: State expected or assumed load before evaluating scale.
 - **Concurrency risks**: Check TOCTOU races, unshared in-process state, N+1 queries, and unbounded growth, without adding layers heavier than the fix.
-- **Live incidents**: Delegate operational runbooks, cutover plans, and blameless postmortems to [runbook-postmortem](../../docs/references/runbook-postmortem.md).
+
+## Documentation
+
+- [Vulture](https://github.com/jendrikseipp/vulture)
+- [ast-grep](https://ast-grep.github.io/)
+- [runbook-postmortem](../../docs/references/runbook-postmortem.md)

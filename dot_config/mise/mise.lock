@@ -952,6 +952,29 @@ checksum_source = "mise-versions"
 url = "https://github.com/vale-cli/vale/releases/download/v3.32.0/vale_3.32.0_macOS_arm64.tar.gz"
 url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/887422966"
 
+[[tools.witr]]
+version = "0.4.0"
+backend = "aqua:pranshuparmar/witr"
+specifiers = ["latest"]
+
+[tools.witr."platforms.linux-arm64"]
+checksum = "sha256:cbe0293cbfccae2516ea246411142f59e24a6e301a391e930ebdf63bbd558ade"
+checksum_source = "mise-versions"
+url = "https://github.com/pranshuparmar/witr/releases/download/v0.4.0/witr-linux-arm64"
+url_api = "https://api.github.com/repos/pranshuparmar/witr/releases/assets/839481325"
+
+[tools.witr."platforms.linux-x64"]
+checksum = "sha256:17edcebf0382ae506caf55804fe0afa24d0e8972ebc72f8eb82c4f2ec69fb93e"
+checksum_source = "mise-versions"
+url = "https://github.com/pranshuparmar/witr/releases/download/v0.4.0/witr-linux-amd64"
+url_api = "https://api.github.com/repos/pranshuparmar/witr/releases/assets/839481322"
+
+[tools.witr."platforms.macos-arm64"]
+checksum = "sha256:362f575218e1c086cc68670c69f5434e11da635807bb7a1a675cc051a878b937"
+checksum_source = "mise-versions"
+url = "https://github.com/pranshuparmar/witr/releases/download/v0.4.0/witr-darwin-arm64"
+url_api = "https://api.github.com/repos/pranshuparmar/witr/releases/assets/839481260"
+
 [[tools.xh]]
 version = "0.26.3"
 backend = "aqua:ducaale/xh"

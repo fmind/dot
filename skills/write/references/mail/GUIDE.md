@@ -26,9 +26,12 @@ Create rich HTML Gmail drafts for user review.
 
 ```bash
 umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
-gws gmail users messages list --params '{"userId":"me","q":"from:alice@example.com newer_than:30d","maxResults":5}' --format json
-gws gmail +read --id MESSAGE_ID --headers --format json
-gws gmail users threads get --params '{"userId":"me","id":"THREAD_ID","format":"full"}' --format json
+(
+  cd "$SCRATCH"
+  gws gmail users messages list --params '{"userId":"me","q":"from:alice@example.com newer_than:30d","maxResults":5}' --format json
+  gws gmail +read --id MESSAGE_ID --headers --format json
+  gws gmail users threads get --params '{"userId":"me","id":"THREAD_ID","format":"full"}' --format json
+)
 ```
 
 ### 2. Match language and register
@@ -75,14 +78,7 @@ python3 -I ~/.agents/skills/write/references/mail/scripts/draft_email.py "$SCRAT
 
 ## Documentation
 
-### External docs
-
 - [Gmail drafts](https://developers.google.com/workspace/gmail/api/guides/drafts)
 - [Workspace CLI](https://github.com/googleworkspace/cli)
-- [Workspace CLI releases](https://github.com/googleworkspace/cli/releases)
 - [RFC 5322](https://www.rfc-editor.org/info/rfc5322/)
-
-### Companion skills
-
-- [gws](../../../gws/SKILL.md)
 - [humanize](../../../humanize/SKILL.md)

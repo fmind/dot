@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Bundle and validate self-contained offline HTML deliverables with standalone Tailwind and daisyUI 5."""
+"""Bundle and validate self-contained offline HTML deliverables with standalone Tailwind and daisyUI."""
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import html
 import json
 import os
@@ -13,7 +12,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -27,50 +25,21 @@ from _html_theme import (  # noqa: E402
     BASE_RULES_NEUTRAL,
     COMMON_CSS_RULES,
     DEFAULT_MAX_BYTES,
-    FALLBACK_FMIND_DAISY,
-    FALLBACK_FMIND_TAILWIND,
     FMIND_FAVICON,
     NEUTRAL_FAVICON,
     NEUTRAL_THEME,
     audit_html,
     discover_fmind_theme_files,
+    strip_css_comments,
 )
 
-TAILWIND_VERSION = "4.3.5"
-DAISYUI_VERSION = "5.8.3"
-MAX_PLUGIN_BYTES = 10 * 1024 * 1024
-DAISYUI_ASSETS: dict[str, tuple[str, str]] = {
-    "daisyui.mjs": (
-        f"https://github.com/saadeghi/daisyui/releases/download/v{DAISYUI_VERSION}/daisyui.mjs",
-        "b1e758e7a719ca213ec51b2ebcc58678dd5b79a845b2853cb8a7426b53680762",
-    ),
-    "daisyui-theme.mjs": (
-        f"https://github.com/saadeghi/daisyui/releases/download/v{DAISYUI_VERSION}/daisyui-theme.mjs",
-        "e3dc6a029c5e98dadb1eb108aa7559dfc6dbe35b0334677093ce044f93e3197c",
-    ),
-}
+MAX_CHECK_READ_BYTES = 50 * 1024 * 1024
+DAISYUI_PLUGIN_FILES = ("daisyui.mjs", "daisyui-theme.mjs")
 
 _CLOSE_SCRIPT_RE = re.compile(r"</(script)", re.IGNORECASE)
 _CLOSE_STYLE_RE = re.compile(r"</(style)", re.IGNORECASE)
 _DAISY_THEME_PLUGIN_RE = re.compile(r'@plugin\s+["\']daisyui/theme["\']')
 _THEME_NAME_RE = re.compile(r'\bname\s*:\s*["\']([A-Za-z0-9_-]+)["\']')
-
-
-class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(  # noqa: PLR0913 - signature fixed by urllib.request.HTTPRedirectHandler
-        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
-    ) -> urllib.request.Request | None:
-        if not newurl.startswith("https://"):
-            raise ValueError(f"Refusing non-HTTPS redirect target: {newurl}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _write_atomic(dest: Path, data: bytes, *, mode: int = 0o600) -> None:
@@ -89,106 +58,74 @@ def _write_atomic(dest: Path, data: bytes, *, mode: int = 0o600) -> None:
         raise
 
 
-def _download_verified(url: str, expected_sha256: str, dest: Path) -> None:
-    if not url.startswith("https://"):
-        raise ValueError(f"Refusing non-HTTPS plugin URL: {url}")
-    req = urllib.request.Request(url, headers={"User-Agent": "fmind-write-html/1.0"})  # noqa: S310 - HTTPS enforced above
-    opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
-    with opener.open(req, timeout=30) as response:
-        final_url = getattr(response, "geturl", lambda: url)()
-        if isinstance(final_url, str) and not final_url.startswith("https://"):
-            raise ValueError(f"Refusing non-HTTPS redirect target: {final_url}")
-        payload = response.read(MAX_PLUGIN_BYTES + 1)
-    if len(payload) > MAX_PLUGIN_BYTES:
-        raise RuntimeError(f"Downloaded asset {dest.name} exceeds {MAX_PLUGIN_BYTES} bytes limit.")
-    actual = hashlib.sha256(payload).hexdigest()
-    if actual != expected_sha256:
-        raise RuntimeError(f"SHA-256 mismatch for {dest.name}: expected {expected_sha256}, got {actual}")
-    _write_atomic(dest, payload, mode=0o600)
-
-
-def ensure_daisyui_plugins(
-    plugin_dir: Path | None = None,
-    *,
-    cache_dir: Path | None = None,
-    allow_download: bool = True,
-) -> Path:
-    """Resolve standalone daisyUI 5 .mjs plugin files, verifying SHA-256 on cached downloads."""
+def resolve_tailwind_mode(plugin_dir: Path | None) -> tuple[str, Path | None]:
+    """Return (binary_path, validated_daisyui_dir) preferring tailwindcss-extra when no plugin dir is passed."""
     if plugin_dir is not None:
         resolved = plugin_dir.resolve()
-        for name in DAISYUI_ASSETS:
+        for name in DAISYUI_PLUGIN_FILES:
             candidate = resolved / name
             if candidate.is_symlink() or not candidate.is_file() or candidate.stat().st_size == 0:
                 raise ValueError(f"Missing or invalid daisyUI plugin in {resolved}: {name}")
-        return resolved
+        tw_bin = shutil.which("tailwindcss")
+        if tw_bin is None:
+            raise RuntimeError(
+                "`tailwindcss` not found on PATH; install standalone tailwindcss or omit --daisyui-dir with tailwindcss-extra."
+            )
+        return tw_bin, resolved
 
-    target_dir = (cache_dir or (Path.home() / ".cache" / "fmind-html" / f"daisyui-{DAISYUI_VERSION}")).resolve()
-    existed = target_dir.exists()
-    target_dir.mkdir(parents=True, exist_ok=True)
-    if not existed or cache_dir is None:
-        target_dir.chmod(0o700)
-
-    for name, (url, expected_hash) in DAISYUI_ASSETS.items():
-        dest = target_dir / name
-        if dest.is_symlink():
-            raise ValueError(f"Refusing symlinked daisyUI cache file: {dest}")
-        if dest.is_file() and _sha256_file(dest) == expected_hash:
-            continue
-        if not allow_download:
-            raise RuntimeError(f"Missing verified daisyUI plugin {dest} (downloads disabled).")
-        _download_verified(url, expected_hash, dest)
-    return target_dir
+    extra_bin = shutil.which("tailwindcss-extra")
+    if extra_bin is not None:
+        return extra_bin, None
+    raise RuntimeError(
+        "`tailwindcss-extra` not found on PATH; pin github:dobicinaitis/tailwind-cli-extra in project mise.toml, "
+        "or pass --daisyui-dir with standalone `tailwindcss`."
+    )
 
 
-def resolve_theme(theme: str, daisy_theme_mjs: Path) -> tuple[str, str, str, str]:
+def resolve_theme(theme: str, daisy_theme_mjs: Path | None) -> tuple[str, str, str, str]:
     """Return (data_theme, css_block, base_font_rules, favicon_uri) for fmind, neutral, or custom CSS."""
-    plugin_ref = f"@plugin {json.dumps(daisy_theme_mjs.as_posix())}"
+    plugin_ref = f"@plugin {json.dumps(daisy_theme_mjs.as_posix())}" if daisy_theme_mjs is not None else None
 
-    def _replace_plugin(_match: re.Match[str]) -> str:
-        return plugin_ref
+    def _rewrite_plugin(css: str) -> str:
+        if plugin_ref is None:
+            return css
+        return _DAISY_THEME_PLUGIN_RE.sub(lambda _m: plugin_ref, css)
 
     if theme == "fmind":
         tw_path, daisy_path = discover_fmind_theme_files()
-        tw_css = tw_path.read_text(encoding="utf-8") if tw_path else FALLBACK_FMIND_TAILWIND
-        daisy_css = daisy_path.read_text(encoding="utf-8") if daisy_path else FALLBACK_FMIND_DAISY
-        rewritten = _DAISY_THEME_PLUGIN_RE.sub(_replace_plugin, daisy_css)
-        return "fmind", f"{tw_css}\n{rewritten}", BASE_RULES_FMIND, FMIND_FAVICON
+        if tw_path is None or daisy_path is None:
+            raise ValueError(
+                "Fmind theme CSS not found under ~/.agents/themes/{tailwind,daisyui}/fmind.css; "
+                "run `chezmoi apply` or pass `--theme neutral`."
+            )
+        tw_css = tw_path.read_text(encoding="utf-8")
+        daisy_css = _rewrite_plugin(daisy_path.read_text(encoding="utf-8"))
+        return "fmind", f"{tw_css}\n{daisy_css}", BASE_RULES_FMIND, FMIND_FAVICON
     if theme == "neutral":
-        rewritten = _DAISY_THEME_PLUGIN_RE.sub(_replace_plugin, NEUTRAL_THEME)
-        return "neutral", rewritten, BASE_RULES_NEUTRAL, NEUTRAL_FAVICON
+        return "neutral", _rewrite_plugin(NEUTRAL_THEME), BASE_RULES_NEUTRAL, NEUTRAL_FAVICON
 
     custom_path = Path(theme)
     if custom_path.is_symlink() or not custom_path.is_file():
         raise ValueError(f"--theme must be 'fmind', 'neutral', or an existing non-symlink CSS file: {theme}")
     raw = custom_path.read_text(encoding="utf-8")
-    rewritten = _DAISY_THEME_PLUGIN_RE.sub(_replace_plugin, raw)
-    match = _THEME_NAME_RE.search(raw)
+    match = _THEME_NAME_RE.search(strip_css_comments(raw))
     name = str(match.group(1)) if match else "custom"
-    return name, rewritten, BASE_RULES_NEUTRAL, NEUTRAL_FAVICON
-
-
-def run_tailwindcss(args: list[str]) -> subprocess.CompletedProcess[str]:
-    """Invoke standalone tailwindcss directly from PATH (fail closed; never bypass global mise locks)."""
-    tw_bin = shutil.which("tailwindcss")
-    if tw_bin is None:
-        raise RuntimeError(
-            f"`tailwindcss` not found on PATH; pin github:tailwindlabs/tailwindcss@{TAILWIND_VERSION} in project mise.toml."
-        )
-    return subprocess.run(
-        [tw_bin, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False
-    )
+    return name, _rewrite_plugin(raw), BASE_RULES_NEUTRAL, NEUTRAL_FAVICON
 
 
 def compile_css(
     scan_paths: list[Path],
     *,
     theme: str,
-    daisyui_dir: Path,
+    plugin_dir: Path | None,
     extra_css: str = "",
 ) -> tuple[str, str, str]:
-    """Compile minimal Tailwind + daisyUI 5 CSS and return (data_theme, minified_css, favicon_uri)."""
-    daisy_mjs = daisyui_dir / "daisyui.mjs"
-    daisy_theme_mjs = daisyui_dir / "daisyui-theme.mjs"
+    """Compile minimal Tailwind + daisyUI CSS and return (data_theme, minified_css, favicon_uri)."""
+    tw_bin, daisyui_dir = resolve_tailwind_mode(plugin_dir)
+    daisy_ref = (
+        f"@plugin {json.dumps((daisyui_dir / 'daisyui.mjs').as_posix())}" if daisyui_dir else '@plugin "daisyui"'
+    )
+    daisy_theme_mjs = (daisyui_dir / "daisyui-theme.mjs") if daisyui_dir else None
     theme_name, theme_css, font_rules, favicon = resolve_theme(theme, daisy_theme_mjs)
 
     with tempfile.TemporaryDirectory(prefix="fmind-html-css-") as tmp:
@@ -201,7 +138,7 @@ def compile_css(
                 [
                     '@import "tailwindcss" source(none);',
                     sources,
-                    f"@plugin {json.dumps(daisy_mjs.as_posix())} {{",
+                    f"{daisy_ref} {{",
                     "  themes: false;",
                     "}",
                     theme_css,
@@ -212,7 +149,14 @@ def compile_css(
             ),
             encoding="utf-8",
         )
-        proc = run_tailwindcss(["-i", str(input_css), "-o", str(output_css), "--minify"])
+        proc = subprocess.run(
+            [tw_bin, "-i", str(input_css), "-o", str(output_css), "--minify"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
         if proc.returncode != 0 or not output_css.is_file():
             detail = " ".join((proc.stderr or proc.stdout).split())[-400:]
             raise RuntimeError(f"Tailwind compilation failed: {detail}")
@@ -304,12 +248,9 @@ def _cmd_bundle(args: argparse.Namespace) -> dict[str, Any]:
     forbidden = {*scan_paths, *(p for p in (extra_css_path, custom_theme_path) if p)}
     out_path = _validate_output_path(args.output, forbidden_inputs=forbidden)
 
-    daisyui_dir = ensure_daisyui_plugins(
-        args.daisyui_dir, cache_dir=args.cache_dir, allow_download=not args.offline_plugins
-    )
     extra_css = extra_css_path.read_text(encoding="utf-8") if extra_css_path else ""
     theme_name, compiled_css, favicon = compile_css(
-        scan_paths, theme=args.theme, daisyui_dir=daisyui_dir, extra_css=extra_css
+        scan_paths, theme=args.theme, plugin_dir=args.daisyui_dir, extra_css=extra_css
     )
 
     doc = build_document(
@@ -347,13 +288,18 @@ def _cmd_bundle(args: argparse.Namespace) -> dict[str, Any]:
 
 def _cmd_check(args: argparse.Namespace) -> dict[str, Any]:
     html_path = _validate_input_file(args.source, "HTML file")
-    content = html_path.read_text(encoding="utf-8")
+    with html_path.open("rb") as handle:
+        raw = handle.read(MAX_CHECK_READ_BYTES + 1)
+    if len(raw) > MAX_CHECK_READ_BYTES:
+        msg = f"document: size exceeds {MAX_CHECK_READ_BYTES:,} bytes read limit"
+        return {"ok": False, "source": str(html_path), "bytes": len(raw), "findings": [msg], "error": msg}
+    content = raw.decode("utf-8")
     max_bytes = None if args.max_bytes <= 0 else args.max_bytes
     findings = audit_html(content, max_bytes=max_bytes)
     return {
         "ok": not findings,
         "source": str(html_path),
-        "bytes": len(content.encode("utf-8")),
+        "bytes": len(raw),
         "findings": findings,
     }
 
@@ -373,7 +319,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_bundle = sub.add_parser(
-        "bundle", help="Compile Tailwind + daisyUI 5 CSS and build one offline HTML file.", allow_abbrev=False
+        "bundle", help="Compile Tailwind + daisyUI CSS and build one offline HTML file.", allow_abbrev=False
     )
     if sys.version_info >= (3, 14):
         p_bundle.suggest_on_error = True
@@ -389,11 +335,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bundle.add_argument("--script-file", type=Path, help="Optional inline JS file appended before </body>.")
     p_bundle.add_argument("--extra-css", type=Path, help="Optional extra CSS appended after theme rules.")
     p_bundle.add_argument(
-        "--daisyui-dir", type=Path, help="Existing directory holding daisyui.mjs and daisyui-theme.mjs."
-    )
-    p_bundle.add_argument("--cache-dir", type=Path, help="Override cache directory for verified daisyUI plugins.")
-    p_bundle.add_argument(
-        "--offline-plugins", action="store_true", help="Fail instead of downloading missing daisyUI plugins."
+        "--daisyui-dir",
+        type=Path,
+        help="Directory holding daisyui.mjs and daisyui-theme.mjs when using plain tailwindcss.",
     )
     p_bundle.add_argument(
         "--max-bytes", type=int, default=DEFAULT_MAX_BYTES, help="Max output size in bytes (0 disables)."
@@ -419,14 +363,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         payload = _cmd_bundle(args) if args.command == "bundle" else _cmd_check(args)
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+    except (OSError, RuntimeError, ValueError, UnicodeDecodeError, subprocess.SubprocessError) as exc:
         err_out = json.dumps({"ok": False, "error": str(exc)}) if args.json_output else f"Error: {exc}"
         sys.stderr.write(err_out + "\n")
         return 1
 
     _emit(payload, json_output=args.json_output)
     if not payload.get("ok", False):
-        sys.stderr.write("Error: " + "; ".join(payload.get("findings", [])) + "\n")
+        if not args.json_output:
+            sys.stderr.write("Error: " + "; ".join(payload.get("findings", [])) + "\n")
         return 1
     return 0
 

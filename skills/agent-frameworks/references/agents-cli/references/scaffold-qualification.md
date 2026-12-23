@@ -9,7 +9,7 @@ Qualify `google-agents-cli==<version>` template output in an isolated temp direc
 - Never source `.env` or run code against the fixture project.
 
 ```bash
-agents-cli --version && agents-cli create --help && cd "$(mktemp -d)"
+CI=1 AGENTS_CLI_TELEMETRY=0 agents-cli --version && CI=1 AGENTS_CLI_TELEMETRY=0 agents-cli create --help && cd "$(mktemp -d)"
 ```
 
 ## Checklist
@@ -58,7 +58,7 @@ Apply [python/foundation](../../../../python/references/foundation/GUIDE.md) che
 
 - **Audit prereleases**: Inspect alpha or beta lockfile packages and warnings before shipping.
 - **Use current Vertex env var**: Keep `GOOGLE_GENAI_USE_ENTERPRISE=true`, never `GOOGLE_GENAI_USE_VERTEXAI`.
-- **Harden GitHub Actions**: Replace mutable tags (`@v4`, `@v2`) and `secrets: inherit` with 40-hex SHAs plus version comments, `persist-credentials: false`, named secrets, and [arbitre](../../../../github/SKILL.md) compliance.
+- **Harden GitHub Actions**: Replace mutable tags (`@v4`, `@v2`) and `secrets: inherit` with 40-hex SHAs plus version comments, `persist-credentials: false`, named secrets, and [arbitre](../../../../github/references/arbitre.md) compliance.
 
 ## Documentation
 

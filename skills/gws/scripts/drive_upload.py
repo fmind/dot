@@ -17,10 +17,10 @@ from pathlib import Path
 from typing import Any
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _gws as _gws  # noqa: E402, PLC0414 - re-exported for test callers
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
 from _gws import gws_session, run_gws  # noqa: E402
-from _gws import parse_gws_json as parse_gws_json  # noqa: E402, PLC0414 - re-exported for test callers
 
 GOOGLE_DOC_MIME = "application/vnd.google-apps.document"
 MAX_LIST_PAGES = 100

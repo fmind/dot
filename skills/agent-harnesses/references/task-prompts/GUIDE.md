@@ -30,7 +30,7 @@ git status --short --branch
 - Include objective, authority, constraints and rejected approaches, verified facts, current state, next step, verification, and return format.
 - For non-trivial features or autonomous runs, add a lightweight Spec Contract per [spec-prd](../../../docs/references/spec-prd.md) with explicit `Out of Scope` items, testable invariants, target [verification tier](../../../python/references/testing/references/property-tests.md#verification-ladder) (`1`-`2`), and target [proof rung](../../../full-review/SKILL.md#proof-ladder).
 - Route informal feedback bound for executable `tests/claims/` or Go claims through [spec](../../../spec/SKILL.md).
-- For high-stakes or unattended runs like `/goal`, link [acceptance specs](../../../python/references/testing/references/acceptance.md) or opt-in holdout checks stored outside the coding workspace.
+- For high-stakes or unattended runs like `/goal`, link [Python acceptance specs](../../../python/references/testing/references/acceptance.md) or [Go acceptance specs](../../../go/references/testing/references/acceptance.md) (or opt-in holdout checks outside the workspace).
 
 ### 4. Save and verify
 
@@ -51,7 +51,7 @@ git status --short --branch
 ### Hygiene and test audits
 
 - **Keep `.agents/prompts/` untracked**: Global Git ignore covers `.agents/prompts/`, and if `git check-ignore` exits `1` on an external host, append it to `.git/info/exclude` instead of tracked `.gitignore`.
-- **Audit test diffs on autonomous runs**: When an unattended run touches tests or fixtures, inspect `git diff -- tests/` for weakened assertions, added skips, or hardcoded fixtures before accepting a green exit.
+- **Audit test diffs on autonomous runs**: Inspect `git diff -- tests/ ':(glob)**/*_test.go'` for weakened assertions, added skips, or hardcoded fixtures before accepting a green exit.
 
 ```bash
 git check-ignore -q .agents/prompts/x.md

@@ -11,22 +11,31 @@ Build interactive server-rendered HTML apps as one static Go binary using templ,
 
 ### Stripped-down GOTH stack
 
-- **Templates (`a-h/templ`)**: Pin `templ` CLI in project `mise.toml` (`"aqua:a-h/templ"`) and add `github.com/a-h/templ` to `go.mod` for runtime HTML generation without polluting `go.mod` with tool dependencies.
-- **Hypermedia (HTMX vendored)**: Commit pinned HTMX under `static/vendor/htmx.min.js` and serve via `//go:embed static` with SHA-256 `?v=<hash>` immutable cache busting.
-- **Styling (Tailwind CSS v4 standalone)**: Pin `github:tailwindlabs/tailwindcss` in project `mise.toml` (no Node) and compile `assets/styles.css` into `static/app.css`. Switch to `github:dobicinaitis/tailwind-cli-extra` when Tailwind plugins (such as DaisyUI or Typography) are needed without Node.
+- **Templates (`a-h/templ`)**: Pin `templ` CLI in project `mise.toml` (`"aqua:a-h/templ"`) and add `github.com/a-h/templ` to `go.mod`.
+- **Hypermedia (HTMX vendored)**: Commit pinned HTMX under `static/vendor/htmx.min.js` and serve via `//go:embed static` with SHA-256 `?v=<hash>` cache busting.
+- **Styling (Tailwind CSS v4 standalone)**: Pin `github:tailwindlabs/tailwindcss` (or `github:dobicinaitis/tailwind-cli-extra` for DaisyUI/Typography) in `mise.toml` with zero Node.
 - **Native HTML before JS**: Prefer `<dialog>`, Popover API, `<details>`, and CSS transitions, vendoring Alpine.js only when one screen needs isolated client state.
+- **i18n and E2E**: Add `golang.org/x/text` for multi-language sites and Playwright for browser E2E checks when flows warrant it.
 
-### Opt-in additions
+### Opt-in desktop GUI (Wails v3)
 
-- **i18n and E2E**: Add `golang.org/x/text` for multi-language sites and Playwright for full browser E2E checks when flows warrant it.
+- **When to adopt**: Use `github.com/wailsapp/wails/v3` (`pkg/application`) only for native OS windows, tray icons, file dialogs, or zero open TCP ports.
+- **Zero-Node wiring**: Copy [desktop.go.template](templates/desktop.go.template) and [desktop_test.go.template](templates/desktop_test.go.template) under `cmd/<slug>/`, passing `NewUIHandler(logger)` to `application.AssetOptions{Handler: ...}` with no global `wails3`.
+- **Build tags and CGO**: Production builds need CGO, OS dev libs (`libgtk-4-dev` and `libwebkitgtk-6.0-dev` on Linux with `-tags gtk3` fallback, Xcode CLT on macOS), and native OS CI runners.
+- **Experimental and server tags**: `-tags purego` panics in `gtk_get_major_version()` without GTK shared libs, while `-tags server` exposes HTTP on `localhost:8080` with a loopback `Host` guard returning `403`.
+
+```bash
+# Test headless server and purego compilation without native GTK headers:
+go test -tags server,purego -race -count=1 ./...
+```
 
 ### Layout and safety
 
 - **Templates**: Copy [layout.templ.template](templates/layout.templ.template), [home.templ.template](templates/home.templ.template), [styles.css](templates/styles.css), [server.go.template](templates/server.go.template), and [server_test.go.template](templates/server_test.go.template).
-- **Ignore rules**: Add `*_templ.go` and `static/vendor/` to `.ignore`.
-- **Git attributes**: Add `*.templ text eol=lf` and binary rules for `*.png`, `*.jpg`, and `*.webp` to `.gitattributes`.
-- **Asset separation**: Keep authored CSS in `assets/` and only compiled or vendored output in `static/`. Use `//go:embed static` only for small static trees (a few MB). For media-heavy sites (images, fonts, videos), generate a deterministic SHA-256 manifest at build time (via an `assets-manifest` subcommand) and serve `static/` from disk via `os.OpenRoot("static")` plus `http.ServeContent` (handling `ETag`, `304`, `412`, and `Range`) to avoid bloating binaries, tests, and container cold starts.
-- **CSRF and CSP**: Wrap state-changing routes with `net/http.CrossOriginProtection`, set `includeIndicatorStyles: false` in `htmx-config`, and send strict CSP headers (`default-src 'self'`, `style-src 'self'`, `script-src 'self'`).
+- **Ignore and attributes**: Add `*_templ.go` and `static/vendor/` to `.ignore`, plus `*.templ text eol=lf` and binary image rules to `.gitattributes`.
+- **Asset separation**: Keep authored CSS in `assets/` and compiled or vendored output in `static/`.
+- **Large media**: Use `//go:embed static` only for small trees, and serve media-heavy assets from disk via `os.OpenRoot("static")`, `http.ServeContent`, and a SHA-256 manifest.
+- **CSRF and CSP**: Wrap state-changing routes with `net/http.CrossOriginProtection`, set `includeIndicatorStyles: false` in `htmx-config`, and send strict `default-src 'self'` CSP headers.
 
 ## Workflow
 
@@ -43,14 +52,15 @@ tailwindcss -i assets/styles.css -o static/app.css --minify
 
 ### 2. Test rendered HTML and HTMX fragments offline
 
-- Assert full-page renders (`GET /`), partial HTMX responses (`GET /partials/greeting`), `CrossOriginProtection` `403` refusals, and embedded `/static/` cache headers using `httptest.NewRecorder()`.
-- Run live reload locally via `mise.toml` `watch` tasks pairing `tailwindcss -i assets/styles.css -o static/app.css --watch` with `templ generate --watch --cmd="go run ./cmd/<slug>"` (add `--proxy="http://localhost:8080"` for browser auto-refresh).
+- Assert full-page renders (`GET /`), partial HTMX responses (`GET /partials/greeting`), `CrossOriginProtection` `403` refusals, and `/static/` cache headers via `httptest.NewRecorder()`.
+- Pair `tailwindcss --watch` with `templ generate --watch --cmd="go run ./cmd/<slug>"` for local reload (add `--proxy="http://localhost:8080"` for auto-refresh).
 
 ## Documentation
 
 - [templ](https://templ.guide/)
 - [HTMX](https://htmx.org/)
 - [Tailwind CSS](https://tailwindcss.com/docs/installation/tailwind-cli)
+- [Wails v3](https://wails.io/)
 - [http-api](../http-api/GUIDE.md)
 - [security-and-auth](../security-and-auth.md)
 - [cli](../cli/GUIDE.md)

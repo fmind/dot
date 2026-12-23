@@ -36,16 +36,7 @@ oha --no-tui -z 30s -c 50 -q 100 --latency-correction --output-format json -o oh
 
 ## Documentation
 
-### Tool docs
-
 - [hyperfine](https://github.com/sharkdp/hyperfine)
 - [oha](https://github.com/hatoo/oha)
 - [Locust](https://docs.locust.io/en/stable/running-without-web-ui.html)
-
-### Companion guides
-
-- [python/performance](../../python/references/performance.md)
-- [python/async](../../python/references/async.md)
 - [go/performance](../../go/references/performance.md)
-- [go/concurrency](../../go/references/concurrency.md)
-- [gcloud/cloud-run](../../gcloud/references/cloud-run/GUIDE.md)

@@ -33,7 +33,7 @@ For Mode B (human-edit diff on sent work), pair `draft.md` and `sent.md` per [ro
 ### 1. Scope and record
 
 - Resolve Step 0 and save `PROMPT.md` in `.agents/calibrations/YYYY-MM-DD_<slug>/`.
-- Validate `/draft` (`DRAFT`-stamped) before `/write` on big decks, docs, and sheets.
+- Validate [write/draft](../write/references/draft.md) (`DRAFT`-stamped) before [write](../write/SKILL.md) on big decks, docs, and sheets.
 
 ### 2. Generate 3+ distinct variants
 
@@ -46,7 +46,7 @@ For Mode B (human-edit diff on sent work), pair `draft.md` and `sent.md` per [ro
 
 ```bash
 (cd .agents/calibrations/YYYY-MM-DD_<slug> && vale --no-global --config ~/.config/vale/.vale.ini <files>)
-python3 -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YYYY-MM-DD_<slug>
+python3 -I -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YYYY-MM-DD_<slug>
 ```
 
 ### 4. Log feedback and converge (`2A`)
@@ -56,9 +56,9 @@ python3 -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YYYY-
 
 ### 5. Promote, smoke-test, and commit
 
-- Re-read target files, then promote lessons to one canonical owner (`humanize/references/examples/<channel>.md`, skill, template, or reviewer) via [lesson-learned](../skillify/references/lesson-learned.md) within context budgets.
-- Run a fresh blind subagent reading only updated files on a _different_ synthetic topic, verify renders and Vale, and run `fmind-review-human` (plus `fmind-review-visuals` on renders).
-- Apply dotfiles when editing a dotfile repo, then create one scoped Conventional Commit ([git-delivery](../git-delivery/SKILL.md)) staging only this round's paths, and never push without approval.
+- Re-read target files, then promote lessons to one canonical owner via [lesson-learned](../skillify/references/lesson-learned.md) within context budgets.
+- Run a fresh blind subagent on a _different_ synthetic topic, verify renders and Vale, and run `fmind-review-human` (`fmind-review-visuals` on renders).
+- Apply dotfiles when relevant, create one scoped Conventional Commit ([git-delivery](../git-delivery/SKILL.md)), and never push without approval.
 
 ```bash
 dot context --project .
@@ -70,11 +70,7 @@ mise run apply
 
 ## Documentation
 
-- [Round layout, Mode B diffs, and gotchas](references/round-layout.md)
+- [round-layout](references/round-layout.md)
 - [humanize](../humanize/SKILL.md)
-- [draft](../draft/SKILL.md)
-- [write](../write/SKILL.md)
 - [skillify](../skillify/SKILL.md)
-- [git-delivery](../git-delivery/SKILL.md)
-- [diagrams-as-code](../diagrams-as-code/SKILL.md)
 - [subagent](../subagent/SKILL.md)

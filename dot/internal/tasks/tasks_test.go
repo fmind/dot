@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/tasks"
 )
@@ -262,8 +264,8 @@ func TestValidateMiseLockAndCheckMiseGlobal(t *testing.T) {
 	if err := tasks.CheckMiseGlobal(t.Context(), root, r); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.calls) != 1 || !slices.Equal(r.calls[0], []string{"mise", "lock", "--global", "--check"}) {
-		t.Fatalf("unexpected mise calls: %v", r.calls)
+	if diff := cmp.Diff([][]string{{"mise", "lock", "--global", "--check"}}, r.calls); diff != "" {
+		t.Fatalf("mise calls mismatch (-want +got):\n%s", diff)
 	}
 
 	// Add orphan lock graph directory and orphan tool in mise.lock.

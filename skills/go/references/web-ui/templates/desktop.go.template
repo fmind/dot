@@ -1,0 +1,42 @@
+// Command <slug> runs an opt-in Wails v3 desktop window backed by <package>.NewUIHandler.
+package main
+
+import (
+	"log/slog"
+	"os"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"<import_path>"
+)
+
+func newDesktopApp(logger *slog.Logger) *application.App {
+	app := application.New(application.Options{
+		Name:   "<slug>",
+		Logger: logger,
+		Assets: application.AssetOptions{
+			Handler: <package>.NewUIHandler(logger),
+		},
+		Server: application.ServerOptions{
+			Host: "127.0.0.1",
+			Port: 8080,
+		},
+	})
+	app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             "main",
+		Title:            "<slug>",
+		Width:            960,
+		Height:           640,
+		URL:              "/",
+		BackgroundColour: application.NewRGB(248, 250, 252),
+	})
+	return app
+}
+
+func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := newDesktopApp(logger).Run(); err != nil {
+		logger.Error("desktop app exited", "error", err)
+		os.Exit(1)
+	}
+}

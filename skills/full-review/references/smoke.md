@@ -11,7 +11,7 @@ Exercise every exposed repo task and CLI entry point, reporting a pass/fail/skip
 
 ### 1. Discover every exposed entry point
 
-- Inspect all mise tasks ([concise output](../../mise/references/task-conventions.md#concise-output) covers `quiet = true`), Go `cmd/*` entry points or Python `[project.scripts]`, and `README.md` or CI commands before running.
+- Inspect all mise tasks ([task conventions](../../mise/references/task-conventions.md#offline-checks-hooks-and-naming) covers `quiet = true`), Go `cmd/*` entry points or Python `[project.scripts]`, and `README.md` or CI commands before running.
 
 ```bash
 mise tasks ls --no-global --json --hidden | jq -r '.[] | [.name, ((.depends // []) | map(if type == "string" then . else (.task // tostring) end) | join(",")), ((.run // []) | map(if type == "string" then . else (.task // tostring) end) | join(" && "))] | @tsv'
@@ -37,3 +37,21 @@ mise run --force --timeout 10m --report-file "$report" <task> </dev/null >"$log"
 
 - Test `--help` across subcommands, run read-only commands, validate `--json` with jq, and confirm bad args exit non-zero cleanly without tracebacks.
 - Report a matrix of entry point, exit code, warnings, and status (`passed`, `failed`, or `skipped` with reason, noting `skipped != passed`).
+
+### 5. Diagnose stuck ports and processes
+
+- Use `witr` with `--json` to trace a port, process, container, or file back to what started it instead of chaining `ps`, `lsof`, and `docker ps`.
+- Treat exit code `1` as found with warnings rather than failure (`0` clean, `2` not found, `3` permission denied, `4` ambiguous or bad input, `5` internal error, `6` cause unknown).
+
+```bash
+witr --port 8080 --json
+witr <name> --json
+witr --pid <pid> --tree
+witr --container <name-or-id> --json
+witr all --listening --json
+```
+
+## Documentation
+
+- [witr](https://github.com/pranshuparmar/witr)
+- [http-probing](http-probing.md)

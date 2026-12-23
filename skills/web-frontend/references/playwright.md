@@ -70,11 +70,6 @@ uv run playwright cli attach <session>
 ## Documentation
 
 - [Playwright for Python](https://playwright.dev/python/docs/intro)
-- [Playwright release notes](https://playwright.dev/python/docs/release-notes)
-- [Playwright GitHub releases](https://github.com/microsoft/playwright-python/releases)
-- [pytest plugin](https://playwright.dev/python/docs/test-runners)
 - [Trace Viewer](https://playwright.dev/python/docs/trace-viewer)
 - [go/web-ui](../../go/references/web-ui/GUIDE.md)
-- [python/foundation](../../python/references/foundation/GUIDE.md)
 - [chrome-devtools](chrome-devtools.md)
-- [performance](../../python/references/performance.md)

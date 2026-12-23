@@ -73,8 +73,4 @@ mutmut show <mutant>
 - [pytest craft and domain recipes](references/pytest.md)
 - [Property tests](references/property-tests.md)
 - [Black-box acceptance specs](references/acceptance.md)
-- [pytest changelog](https://docs.pytest.org/en/stable/changelog.html)
 - [mutmut](https://mutmut.readthedocs.io/en/latest/)
-- [mutmut changelog](https://github.com/boxed/mutmut/blob/main/HISTORY.rst)
-- [engineering/testing](../../../engineering/references/testing.md)
-- [mise](../../../mise/SKILL.md)

@@ -18,6 +18,7 @@ Modify Go `dot`, `with-secret`, and `dot-tasks` while preserving [CLI contracts]
 ### 2. Test with isolated state
 
 - Isolate tests with `t.TempDir()` and fake runners so suites never touch live auth or host state.
+- Compare structs, slices, and maps with `github.com/google/go-cmp/cmp` (`cmp.Diff(want, got)`) in new or touched tests, leaving simple scalars on stdlib.
 - Test provider auth with synthetic probes only, never live login.
 - Run targeted package tests and `mise run check:go`.
 
@@ -58,4 +59,7 @@ dot --version
 
 - [mise.toml](../../../mise.toml)
 - [dot/go.mod](../../../dot/go.mod)
-- Companion skills: [dot-cli](../../../skills/dot-cli/SKILL.md), [go](../../../skills/go/SKILL.md), [chezmoi](../chezmoi/SKILL.md), [dot-release](../dot-release/SKILL.md).
+- [dot-cli](../../../skills/dot-cli/SKILL.md)
+- [go](../../../skills/go/SKILL.md)
+- [chezmoi](../chezmoi/SKILL.md)
+- [dot-release](../dot-release/SKILL.md)

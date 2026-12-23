@@ -19,7 +19,7 @@ Tokens live in `~/.config/pup/` (`0600`).
 
 ```bash
 pup auth login --read-only --site <site> --org <name>
-pup auth status --site datadoghq.eu
+pup auth status --site <site>
 ```
 
 ### 2. Run bounded read-only queries
@@ -31,9 +31,9 @@ pup auth status --site datadoghq.eu
 - Redirected pipes keep JSON (`-o json`) and `--verbose` logs rate-limit headers to stderr.
 
 ```bash
-DD_SITE=datadoghq.eu pup --read-only --no-envelope logs search --query "status:error service:api" --from 1h --to now --limit 50
-DD_SITE=datadoghq.eu pup --read-only --jq '.data' metrics query --query "avg:system.cpu.user{*}" --from 1h --to now
-DD_SITE=datadoghq.eu pup --read-only monitors list --limit 25
+DD_SITE=<site> pup --read-only --no-envelope logs search --query "status:error service:api" --from 1h --to now --limit 50
+DD_SITE=<site> pup --read-only --jq '.data' metrics query --query "avg:system.cpu.user{*}" --from 1h --to now
+DD_SITE=<site> pup --read-only monitors list --limit 25
 ```
 
 ## Gotchas

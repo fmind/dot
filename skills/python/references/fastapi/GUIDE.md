@@ -7,8 +7,6 @@ description: "Build FastAPI ASGI services with Granian, RFC 9457 errors, native 
 
 Default framework for new Python web APIs, microservices, and lightweight HTMX SSR apps with `granian[uvloop]` and [foundation](../foundation/GUIDE.md) defaults.
 
-Use [django](../django/GUIDE.md) for ORM monoliths and [litestar](../litestar.md) for opt-in `msgspec` throughput or built-in HTMX/CSRF plugins.
-
 ## Workflow
 
 ### 1. Bootstrap lean and declare direct imports
@@ -47,7 +45,8 @@ Use [django](../django/GUIDE.md) for ORM monoliths and [litestar](../litestar.md
 
 - **Drop `from __future__ import annotations` on modern Python repos**: Stringized annotations break closure-scoped `Annotated[Dep, Depends(...)]` inside `create_app()` with `PydanticUserError`.
 - **Self-references and older Python**: Use `typing.Self` for self-references and keep the future import only on legacy Python targets.
-- **Templates and static assets**: Declare `jinja2` and `python-multipart` directly, configure `Jinja2Templates(env=Environment(loader=..., autoescape=True, undefined=StrictUndefined))`, and mount `StaticFiles` with `request.url_for("static", path=...)`.
+- **Templates**: Declare `jinja2` and `python-multipart` directly and enable `autoescape=True, undefined=StrictUndefined` on `Jinja2Templates`.
+- **Static assets**: Mount `StaticFiles` and reference URLs via `request.url_for("static", path=...)`.
 - **HTML CSP and Tailwind**: Replace `default-src 'none'` with per-request nonce CSP plus standalone [tailwind](../../../web-frontend/references/tailwind.md), checking its HTMX strict-CSP and `hx-swap-oob` notes.
 
 ### Scaffolds and bundled skill
@@ -56,8 +55,8 @@ Use [django](../django/GUIDE.md) for ORM monoliths and [litestar](../litestar.md
 - **Bundled wheel skill**: Inspect the version-matched upstream skill directly from the installed wheel.
 
 ```bash
-# locate bundled FastAPI wheel skill:
-uv run python -c 'from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec("fastapi").origin).with_name(".agents") / "skills/fastapi/SKILL.md")'
+# locate bundled FastAPI wheel skill via Location:
+uv pip show fastapi
 ```
 
 ## Documentation

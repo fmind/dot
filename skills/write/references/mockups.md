@@ -60,10 +60,8 @@ def make_flat(shape) -> None:
 
 ```bash
 (cd "$SCRATCH" && gws drive files export --params '{"fileId":"<FILE_ID>","mimeType":"application/pdf"}' --output slides.pdf)
-uv run --no-project --exclude-newer '2 days' \
-  --with pypdfium2 --with pillow python3 -P -c \
-  'import pathlib, sys, pypdfium2 as pdfium; d = pathlib.Path(sys.argv[1]); doc = pdfium.PdfDocument(d / "slides.pdf"); [p.render(scale=2).to_pil().save(d / f"slide_{i:02d}.png") for i, p in enumerate(doc, 1)]; doc.close()' \
-  "$SCRATCH"
+UV_MALWARE_CHECK=1 uv run --no-project --exclude-newer '2 days' \
+  --with pypdfium2 --with pillow pypdfium2 render "$SCRATCH/slides.pdf" -o "$SCRATCH" --scale 2 --format png
 ```
 
 ### 5. Polish and hand off
@@ -84,19 +82,7 @@ uv run --no-project --exclude-newer '2 days' \
 
 ## Documentation
 
-### External docs
-
 - [python-pptx docs](https://python-pptx.readthedocs.io/en/latest/)
 - [Google Slides API](https://developers.google.com/workspace/slides/api/guides/presentations)
-
-### Related deliverables
-
 - [write/html](html/GUIDE.md)
-- [write/slides](slides/GUIDE.md)
-- [web-frontend](../../web-frontend/SKILL.md)
-
-### Planning and visuals
-
-- [draft](../../draft/SKILL.md)
-- [humanize](../../humanize/SKILL.md)
-- [diagrams-as-code](../../diagrams-as-code/SKILL.md)
+- [draft](draft.md)

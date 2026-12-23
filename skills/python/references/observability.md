@@ -52,14 +52,6 @@ gcloud logging read 'trace="projects/<project>/traces/<trace_id>"' \
 ## Documentation
 
 - [OTel Python](https://opentelemetry.io/docs/languages/python/)
-- [OTLP exporter config](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/)
 - [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/tree/main/docs/gen-ai)
 - [Cloud Logging structured logs](https://docs.cloud.google.com/logging/docs/structured-logging)
 - [Google OTel Collector](https://docs.cloud.google.com/stackdriver/docs/instrumentation/google-built-otel)
-- [vendor-skills](../../agent-harnesses/references/vendor-skills.md)
-- [engineering/observability](../../engineering/references/observability.md)
-- [craft](craft/GUIDE.md)
-- [fastapi](fastapi/GUIDE.md)
-- [foundation](foundation/GUIDE.md)
-- [cloud-run](../../gcloud/references/cloud-run/GUIDE.md)
-- [performance](performance.md)

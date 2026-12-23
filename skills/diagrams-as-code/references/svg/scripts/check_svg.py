@@ -4,12 +4,8 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
-import json
 import math
-import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -18,6 +14,12 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+_SHARED_SCRIPTS = str(Path(__file__).resolve().parents[3] / "scripts")
+if _SHARED_SCRIPTS not in sys.path:
+    sys.path.insert(0, _SHARED_SCRIPTS)
+from _chrome import chrome, raise_sigterm, screenshot  # noqa: E402
 
 NS = "{http://www.w3.org/2000/svg}"
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -46,9 +48,7 @@ _UNSAFE_PI_RE = re.compile(r"<\?(?!xml(?:\s|\?>))", re.IGNORECASE)
 _UNSAFE_DTD_RE = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 # Check px, unitless (SVG user units == px), and pt (* 4/3); relative units (em, rem, %) are skipped.
 FONT_SIZE = re.compile(r"font-size\s*:\s*([0-9.]+)(px|pt)?\s*(?=[;}\s!]|$)", re.IGNORECASE)
-BRAND_FONTS = re.compile(r"""(?:["'])?Google Sans(?: Text| Code)?(?:["'])?(?:\s*,\s*|\s*(?=[;}]|$))""")
-CHROMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
-MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+BRAND_FONTS = re.compile(r"""(?:,\s*)?(?:["'])?Google Sans(?: Text| Code)?(?:["'])?(?:\s*,\s*|\s*(?=[;}]|$))""")
 
 
 def _split_tag(tag: str) -> tuple[str, str]:
@@ -72,12 +72,8 @@ def view_box(root: ET.Element) -> tuple[float, float] | None:
     return values[2], values[3]
 
 
-def _check_root_a11y(root: ET.Element, text: str, width: float) -> list[str]:
+def _check_root_a11y(root: ET.Element, width: float) -> list[str]:
     problems: list[str] = []
-    if _UNSAFE_PI_RE.search(text):
-        problems.append("XML processing instruction (such as <?xml-stylesheet?>) is forbidden in SVG files")
-    if _UNSAFE_DTD_RE.search(text):
-        problems.append("<!DOCTYPE> or <!ENTITY> declaration is forbidden in SVG files")
     size = view_box(root)
     if size is None:
         problems.append("missing or invalid viewBox")
@@ -147,28 +143,50 @@ def _check_element_styles(tag: str, element: ET.Element) -> list[str]:
     return problems
 
 
-def check(path: Path, width: float) -> list[str]:
-    """Return guide violations; an empty list means the static checks pass."""
+def _strip_brand_fonts(svg_text: str) -> str:
+    def _repl(match: re.Match[str]) -> str:
+        raw = match.group(0)
+        return ", " if raw.lstrip().startswith(",") and raw.rstrip().endswith(",") else ""
+
+    return BRAND_FONTS.sub(_repl, svg_text)
+
+
+def _read_svg_source(path: Path) -> tuple[str | None, list[str]]:
+    if path.is_symlink():
+        return None, ["refusing symlinked SVG file"]
     try:
         with path.open("rb") as handle:
             raw = handle.read(MAX_SVG_BYTES + 1)
     except OSError as error:
-        return [f"unreadable file: {error.strerror or error}"]
+        return None, [f"unreadable file: {error.strerror or error}"]
     if len(raw) > MAX_SVG_BYTES:
-        return [f"file exceeds {MAX_SVG_BYTES} bytes limit"]
+        return None, [f"file exceeds {MAX_SVG_BYTES} bytes limit"]
     try:
-        text = raw.decode("utf-8")
+        return raw.decode("utf-8"), []
     except UnicodeDecodeError:
-        return ["not valid UTF-8"]
+        return None, ["not valid UTF-8"]
+
+
+def _check_with_source(path: Path, width: float) -> tuple[list[str], tuple[float, float] | None, str]:
+    text, read_errors = _read_svg_source(path)
+    if text is None:
+        return read_errors, None, ""
+    pre_errors: list[str] = []
+    if _UNSAFE_PI_RE.search(text):
+        pre_errors.append("XML processing instruction (such as <?xml-stylesheet?>) is forbidden in SVG files")
+    if _UNSAFE_DTD_RE.search(text):
+        pre_errors.append("<!DOCTYPE> or <!ENTITY> declaration is forbidden in SVG files")
+    if pre_errors:
+        return pre_errors, None, ""
     try:
-        root = ET.fromstring(text)  # noqa: S314 - local first-party file; no entity expansion in ElementTree
+        root = ET.fromstring(text)  # noqa: S314 - DTD/ENTITY and non-XML PIs are rejected before parsing
     except ET.ParseError as error:
-        return [f"not well-formed XML: {error}"]
+        return [f"not well-formed XML: {error}"], None, ""
     root_ns, root_name = _split_tag(root.tag)
     if root_name != "svg":
-        return [f"root element is <{root_name}>, not <svg>"]
+        return [f"root element is <{root_name}>, not <svg>"], None, ""
     problems = [f'root <svg> needs xmlns="{SVG_NS}"'] if root_ns != SVG_NS else []
-    problems.extend(_check_root_a11y(root, text, width))
+    problems.extend(_check_root_a11y(root, width))
     for element in root.iter():
         ns, tag = _split_tag(element.tag)
         if ns and ns != SVG_NS:
@@ -177,105 +195,31 @@ def check(path: Path, width: float) -> list[str]:
             problems.append(f"<{tag}> is ignored or unsafe when the SVG is embedded through <img>")
         problems.extend(_check_element_attrs(tag, element))
         problems.extend(_check_element_styles(tag, element))
+    return problems, view_box(root), text
+
+
+def check(path: Path, width: float) -> list[str]:
+    """Return guide violations; an empty list means the static checks pass."""
+    problems, _, _ = _check_with_source(path, width)
     return problems
 
 
-def chrome() -> str:
-    """Locate an executable Chrome/Chromium binary, failing closed if CHROME override is invalid."""
-    raw_env = os.environ.get("CHROME", "")
-    if raw_env:
-        for candidate in (raw_env, shutil.which(raw_env) or ""):
-            if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
-                return candidate
-        raise RuntimeError(f"CHROME={raw_env!r} is not an executable file; fix or unset CHROME")
-    candidates = [*(shutil.which(name) or "" for name in CHROMES), MAC_CHROME]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
-            return candidate
-    raise RuntimeError("no Chrome or Chromium found; set CHROME or use web-frontend/playwright to screenshot")
-
-
-def screenshot(  # noqa: PLR0913 - public keyword-only helper preserved for callers
-    source: Path,
-    out: Path,
-    width: float,
-    height: float,
-    *,
-    binary: str | None = None,
-    profile: Path | None = None,
-) -> Path:
-    """Render one local file to PNG with headless Chrome and scripts/network blocked."""
-    browser = binary or chrome()
-    if profile is None:
-        with tempfile.TemporaryDirectory(prefix=".svg-preview-", dir=out.parent) as temporary:
-            staged = Path(temporary) / out.name
-            screenshot(source, staged, width, height, binary=browser, profile=Path(temporary) / "profile")
-            return staged.replace(out)
-    preferences = profile / "Default" / "Preferences"
-    if not preferences.is_file():
-        # A global Blink scriptEnabled=false also disables Chrome's headless
-        # screenshot harness. Content settings block scripts in file: documents
-        # while leaving the internal chrome: harness working. Sources:
-        # chromium.googlesource.com/chromium/src/+/HEAD/components/content_settings/core/browser/content_settings_registry.cc
-        # chromium.googlesource.com/chromium/src/+/HEAD/components/headless/command_handler/headless_command.html
-        preferences.parent.mkdir(parents=True, exist_ok=True)
-        preferences.write_text(
-            json.dumps({"profile": {"default_content_setting_values": {"javascript": 2}}}), encoding="utf-8"
-        )
-    cmd = [
-        browser,
-        "--headless=new",
-        "--password-store=basic",
-        "--hide-scrollbars",
-        "--disable-gpu",
-        # Fail all host lookups, including loopback and IP literals.
-        # Ignore system proxies, which could resolve hosts remotely.
-        "--host-resolver-rules=MAP * ^NOTFOUND",
-        "--no-proxy-server",
-        f"--user-data-dir={profile}",
-        f"--window-size={math.ceil(width)},{math.ceil(height)}",
-        f"--screenshot={out.resolve()}",
-        source.resolve().as_uri(),
-    ]
-    with subprocess.Popen(
-        cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    ) as process:
-        try:
-            _, stderr = process.communicate(timeout=60)
-        except subprocess.TimeoutExpired:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
-            raise
-        finally:
-            if process.poll() is None:
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(process.pid, signal.SIGKILL)
-        returncode = process.returncode
-    if returncode or not out.is_file() or not out.stat().st_size:
-        tail = " ".join(stderr.decode("utf-8", "replace").split())[-300:]
-        raise RuntimeError(f"{Path(browser).name} failed to render {source.name} (exit {returncode}): {tail}")
-    return out
-
-
-def render(path: Path, out: Path, *, size: tuple[float, float] | None = None) -> list[Path]:
+def render(
+    path: Path, out: Path, *, size: tuple[float, float] | None = None, svg_text: str | None = None
+) -> list[Path]:
     """Screenshot the SVG directly with scripts/network blocked, in brand and fallback fonts."""
+    if svg_text is None:
+        svg_text = path.read_text(encoding="utf-8")
     if size is None:
-        root = ET.parse(path).getroot()  # noqa: S314 - already checked local file
+        root = ET.fromstring(svg_text)  # noqa: S314 - already checked local file
         width, height = view_box(root) or (960.0, 540.0)
     else:
         width, height = size
     binary = chrome()
-    # Stage beside the output so publication can rename each file atomically. No caller-owned
-    # fallback SVG is overwritten, and old PNGs cannot masquerade as a successful new render.
     with tempfile.TemporaryDirectory(prefix=".svg-preview-", dir=out) as temporary:
         staging = Path(temporary)
         fallback = staging / f"{path.stem}.fallback.svg"
-        fallback.write_text(BRAND_FONTS.sub("", path.read_text(encoding="utf-8")), encoding="utf-8")
+        fallback.write_text(_strip_brand_fonts(svg_text), encoding="utf-8")
         shots = [
             screenshot(
                 source, staging / f"{name}.png", width, height, binary=binary, profile=staging / f"profile-{name}"
@@ -285,21 +229,17 @@ def render(path: Path, out: Path, *, size: tuple[float, float] | None = None) ->
         return [shot.replace(out / shot.name) for shot in shots]
 
 
-def _parsed_view_box_size(path: Path) -> tuple[float, float] | None:
-    try:
-        root = ET.parse(path).getroot()  # noqa: S314 - already checked local file
-    except ET.ParseError:
-        return None
-    return view_box(root)
-
-
 def _process_svg(path: Path, *, width: float, render_dir: Path | None) -> bool:
-    if path.is_dir():
+    size: tuple[float, float] | None = None
+    svg_text = ""
+    if path.is_symlink():
+        problems = ["refusing symlinked SVG file"]
+    elif path.is_dir():
         problems = ["expected a file, got a directory"]
     elif not path.is_file():
         problems = ["file not found"]
     else:
-        problems = check(path, width)
+        problems, size, svg_text = _check_with_source(path, width)
     for problem in problems:
         sys.stdout.write(f"{path}: {problem}\n")
     if problems:
@@ -307,9 +247,9 @@ def _process_svg(path: Path, *, width: float, render_dir: Path | None) -> bool:
     sys.stdout.write(f"{path}: ok\n")
     if not render_dir:
         return False
-    render_dir.mkdir(parents=True, exist_ok=True)
     try:
-        shots = render(path, render_dir, size=_parsed_view_box_size(path))
+        render_dir.mkdir(parents=True, exist_ok=True)
+        shots = render(path, render_dir, size=size, svg_text=svg_text)
     except (RuntimeError, OSError, ET.ParseError, subprocess.TimeoutExpired) as error:
         sys.stderr.write(f"{path}: render error: {error}\n")
         return True
@@ -319,6 +259,7 @@ def _process_svg(path: Path, *, width: float, render_dir: Path | None) -> bool:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments, validate SVG files, and optionally render preview PNGs."""
+    signal.signal(signal.SIGTERM, raise_sigterm)
     parser = argparse.ArgumentParser(
         description=__doc__,
         allow_abbrev=False,

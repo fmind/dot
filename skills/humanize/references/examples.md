@@ -1,6 +1,6 @@
 # Golden Examples (Progressive Disclosure)
 
-Load only the active channel pack linked in [humanize](../SKILL.md) for [draft](../../draft/SKILL.md), [write](../../write/SKILL.md), and `fmind-review-human`, imitating principles and rhythm rather than rigid templates.
+Load only the active channel pack linked in [humanize](../SKILL.md) for [write/draft](../../write/references/draft.md), [write](../../write/SKILL.md), and `fmind-review-human`, imitating principles and rhythm rather than rigid templates.
 
 ## Reader lenses
 

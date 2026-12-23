@@ -2,11 +2,12 @@ package workstation_test
 
 import (
 	"encoding/json/v2"
-	"maps"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -103,8 +104,8 @@ func TestValeCatchesMechanicalProseDefectsAndHonorsScopes(t *testing.T) {
 		badRef:      {"Fmind.MiddotStrip": "error", "Fmind.NestedParens": "error", "Fmind.ProseSemicolon": "error"},
 		badLocal:    {"Fmind.MiddotStrip": "error", "Fmind.ProseSemicolon": "error"},
 	} {
-		if got := checkSet(blocking[path]); !maps.Equal(got, want) {
-			t.Fatalf("%s checks = %v, want %v", path, got, want)
+		if diff := cmp.Diff(want, checkSet(blocking[path])); diff != "" {
+			t.Fatalf("%s checks mismatch (-want +got):\n%s", path, diff)
 		}
 	}
 
@@ -119,8 +120,8 @@ func TestValeCatchesMechanicalProseDefectsAndHonorsScopes(t *testing.T) {
 		advTyp:  {"Fmind.MiddotStrip": "warning"},
 		warnMD:  {"Fmind.ProseSemicolon": "warning"},
 	} {
-		if got := checkSet(adv[path]); !maps.Equal(got, want) {
-			t.Fatalf("%s checks = %v, want %v", path, got, want)
+		if diff := cmp.Diff(want, checkSet(adv[path])); diff != "" {
+			t.Fatalf("%s checks mismatch (-want +got):\n%s", path, diff)
 		}
 	}
 
@@ -157,8 +158,8 @@ func TestValeCatchesMechanicalProseDefectsAndHonorsScopes(t *testing.T) {
 		t.Fatalf("calibration file inside cwd expected exit 1, got %d", calRes.ExitCode)
 	}
 	wantCal := map[string]string{"Fmind.EmDash": "error", "Fmind.StatusEmoji": "error"}
-	if got := checkSet(calParsed[filepath.Base(calFile)]); !maps.Equal(got, wantCal) {
-		t.Fatalf("cal checks = %v, want %v", got, wantCal)
+	if diff := cmp.Diff(wantCal, checkSet(calParsed[filepath.Base(calFile)])); diff != "" {
+		t.Fatalf("cal checks mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -206,8 +207,8 @@ func TestRepoValeConfigEnforcesRulesAndHonorsRepoSkips(t *testing.T) {
 		for _, it := range parsed[rel] {
 			got[it.Check] = true
 		}
-		if !maps.Equal(got, want) {
-			t.Fatalf("%s checks = %v, want %v", rel, got, want)
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Fatalf("%s checks mismatch (-want +got):\n%s", rel, diff)
 		}
 	}
 	for _, rel := range skipped {

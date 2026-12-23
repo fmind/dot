@@ -61,13 +61,6 @@ Use [agents-cli](agents-cli/GUIDE.md) only for Agent Runtime, Gateway, Terraform
 ## Documentation
 
 - [ADK docs](https://adk.dev/)
-- [Session state](https://adk.dev/sessions/state/)
-- [Runtime](https://adk.dev/runtime/)
 - [Workflows](https://adk.dev/workflows/)
 - [Python SDK](https://github.com/google/adk-python)
-- [SDK releases](https://github.com/google/adk-python/releases)
-- [SDK changelog](https://github.com/google/adk-python/blob/main/CHANGELOG.md)
-- [google/agents-cli](https://github.com/google/agents-cli)
-- [agents-cli](agents-cli/GUIDE.md)
 - [evaluation](evaluation/GUIDE.md)
-- [python/foundation](../../python/references/foundation/GUIDE.md)

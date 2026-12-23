@@ -60,9 +60,5 @@ parsed = response.output_parsed
 
 - [OpenAI Python SDK](https://github.com/openai/openai-python)
 - [Responses API](https://developers.openai.com/api/reference/resources/responses)
-- [Structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
 - [OpenRouter auth](https://openrouter.ai/docs/api_reference/authentication)
-- [OpenRouter API reference](https://openrouter.ai/docs/api_reference/overview)
-- [OpenRouter models](https://openrouter.ai/models)
-- [OpenRouter provider routing](https://openrouter.ai/docs/guides/routing/provider-selection)
 - [OpenRouter Batch API](https://openrouter.ai/docs/batch-quickstart)

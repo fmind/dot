@@ -38,6 +38,7 @@ marimo check --fix notebook.py && marimo check --strict notebook.py
 ### 3. Export deliberately
 
 - Remember `marimo export html` executes cells (source and outputs may carry private data) and `marimo run` executes Python server-side.
+- Verify Pyodide package support before proposing `marimo export html-wasm`.
 
 ## Agent Pairing (`marimo pair`)
 
@@ -67,13 +68,10 @@ marimo check --strict --ignore-scripts "<edited-file>"
 ## Official Skills
 
 - Review upstream `marimo-team/skills` per [vendor-skills](../../agent-harnesses/references/vendor-skills.md) (`marimo-team/marimo-pair` is superseded by `marimo pair`).
-- Verify Pyodide package support before proposing `marimo export html-wasm`.
 
 ## Documentation
 
 - [marimo docs](https://docs.marimo.io)
 - [Agent pairing](https://docs.marimo.io/guides/generate_with_ai/marimo_pair/)
-- [marimo releases](https://github.com/marimo-team/marimo/releases)
 - [foundation](../../python/references/foundation/GUIDE.md)
-- [project-setup](../../agent-harnesses/references/project-setup.md)
 - [sql](../../sql/SKILL.md)

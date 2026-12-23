@@ -30,7 +30,7 @@ Declare only proven dependencies (empty `[]` gives instant startup), promote to 
 ### 4. Run, lock, and audit
 
 - Make executable scripts runnable via `chmod +x script.py`, or invoke directly through `uv run`.
-- Lock durable scripts with a committed sibling `script.py.lock`, run with `--locked`, and schedule audits via [scheduled-jobs](../../../dot-cli/references/scheduled-jobs/GUIDE.md).
+- Lock durable scripts with a committed sibling `script.py.lock` and run `uv audit` with preview flags from [foundation#uv](../foundation/GUIDE.md#uv).
 
 ```bash
 uv run script.py input.txt
@@ -42,12 +42,12 @@ uv audit --locked --script script.py
 
 ### 5. Lint, type-check, and test
 
-- Run Ruff, malware-checked dependency sync, and strict ty type-checking against the script's interpreter.
+- Run Ruff with `--target-version`, malware-checked sync per [foundation#uv](../foundation/GUIDE.md#uv), and strict ty type-checking.
 - Test `--help` and `--version` without inputs, exit `2` usage errors, stream separation, bracketed paths, and redacted errors.
 
 ```bash
-ruff check script.py
-uv sync --script script.py
+ruff check --target-version py<major><minor> script.py
+UV_MALWARE_CHECK=1 uv sync --script script.py
 # ty resolves PEP 723 deps natively via project-manager.script = "uv":
 ty check --config 'project-manager.script="uv"' script.py
 ```

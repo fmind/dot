@@ -35,7 +35,7 @@ Load only the active pack plus [examples](references/examples.md), [primitives](
 - **Chat, email, and posts**: [messages](references/examples/messages.md)
 - **Teammates and PRs**: [collaboration](references/examples/collaboration.md)
 - **Docs and READMEs**: [docs](references/examples/docs.md)
-- **Slides and drafts**: [slides](references/examples/slides.md) ([draft](../draft/SKILL.md) before [write](../write/SKILL.md))
+- **Slides and drafts**: [slides](references/examples/slides.md) ([write/draft](../write/references/draft.md) before [write](../write/SKILL.md))
 - **Sheets**: [sheets](references/examples/sheets.md)
 
 ### Channel boundaries
@@ -55,7 +55,7 @@ Load only the active pack plus [examples](references/examples.md), [primitives](
 ### Review and lint
 
 - **10-second check**: Confirm a cold reader grasps the verdict and ask in 10 seconds with layered detail and calm tone.
-- **Mechanical lint**: Run Vale per [vale-rules](references/vale-rules.md), omitting `--config` only when a root `.vale.ini` loads `Fmind`.
+- **Mechanical lint**: Run Vale on the draft, omitting `--config` only when a root `.vale.ini` loads `Fmind`. In `~/.config/vale/.vale.ini`, `EmDash` and `StatusEmoji` error everywhere, while `MiddotStrip`, `ProseSemicolon`, and `NestedParens` also error in skills.
 - **Editorial review**: Run `fmind-review-human` (plus `fmind-review-visuals` on visuals) at external boundaries per [subagent](../subagent/SKILL.md), inspecting renders directly.
 - **Public pre-flight**: Verify `@handles`, credits, previews, and final sign-off before posting.
 
@@ -69,11 +69,3 @@ vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>
 - [Google style guide](https://developers.google.com/style)
 - [DESIGN.md](https://github.com/fmind/theme/blob/main/DESIGN.md)
 - [WCAG 2.2](https://www.w3.org/WAI/WCAG22/quickref/)
-- [calibrate](../calibrate/SKILL.md)
-- [draft](../draft/SKILL.md)
-- [write](../write/SKILL.md)
-- [docs](../docs/SKILL.md)
-- [proposal](../proposal/SKILL.md)
-- [diagrams-as-code](../diagrams-as-code/SKILL.md)
-- [trim](../skillify/references/trim.md)
-- [subagent](../subagent/SKILL.md)

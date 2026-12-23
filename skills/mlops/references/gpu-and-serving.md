@@ -9,8 +9,8 @@ Configure reproducible PyTorch wheels with `uv` index routing and run bounded op
 
 ## PyTorch via `uv` (`[tool.uv.sources]`)
 
-- Route CUDA vs CPU wheels explicitly in `pyproject.toml` so non-Linux machines lock CPU wheels without manual `pip install` (avoid retired older CUDA indexes like `cu128`).
-- Add mutually exclusive `cpu` and `cu132` extras with `[tool.uv] conflicts` when Linux CPU CI runners must stay on CPU wheels.
+- Route CUDA vs CPU wheels explicitly in `pyproject.toml` using the current CUDA tag (`<cuda>`) from the uv PyTorch guide so non-Linux machines lock CPU wheels without manual `pip install`.
+- Add mutually exclusive `cpu` and `<cuda>` extras with `[tool.uv] conflicts` when Linux CPU CI runners must stay on CPU wheels.
 
 ```toml
 [[tool.uv.index]]
@@ -19,14 +19,14 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [[tool.uv.index]]
-name = "pytorch-cu132"
-url = "https://download.pytorch.org/whl/cu132"
+name = "pytorch-<cuda>"
+url = "https://download.pytorch.org/whl/<cuda>"
 explicit = true
 
 [tool.uv.sources]
 torch = [
   { index = "pytorch-cpu", marker = "sys_platform != 'linux'" },
-  { index = "pytorch-cu132", marker = "sys_platform == 'linux'" },
+  { index = "pytorch-<cuda>", marker = "sys_platform == 'linux'" },
 ]
 ```
 

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -76,8 +78,11 @@ with Path(%q).open("a") as f:
 		}
 		calls = append(calls, c)
 	}
-	if len(calls) != 2 || !slices.Equal(calls[0].Args, []string{"validate", tape}) || !slices.Equal(calls[1].Args, []string{tape}) {
-		t.Fatalf("unexpected vhs calls: %+v", calls)
+	if len(calls) != 2 {
+		t.Fatalf("expected 2 vhs calls, got %d: %+v", len(calls), calls)
+	}
+	if diff := cmp.Diff([][]string{{"validate", tape}, {tape}}, [][]string{calls[0].Args, calls[1].Args}); diff != "" {
+		t.Fatalf("vhs calls mismatch (-want +got):\n%s", diff)
 	}
 	wantLang := "C.UTF-8"
 	if runtime.GOOS == "darwin" {
@@ -91,8 +96,11 @@ with Path(%q).open("a") as f:
 				return k == "__CF_USER_TEXT_ENCODING"
 			})
 		}
-		if c.Leak != nil || c.Home == realHome || c.Histfile != os.DevNull || c.Lang != wantLang || !slices.Equal(gotKeys, wantKeys) {
+		if c.Leak != nil || c.Home == realHome || c.Histfile != os.DevNull || c.Lang != wantLang {
 			t.Fatalf("env not scrubbed properly: %+v", c)
+		}
+		if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
+			t.Fatalf("env keys mismatch (-want +got):\n%s", diff)
 		}
 	}
 }

@@ -12,6 +12,7 @@ from typing import Any
 
 CENT, ZERO, ONE = Decimal("0.01"), Decimal(0), Decimal(1)
 MAX_LEAF_P50, MIN_OVERHEAD_SHARE, MAX_UTILIZATION = Decimal(10), Decimal("0.20"), Decimal("0.80")
+MAX_INPUT_BYTES = 2 * 1024 * 1024
 
 SCHEMA_HELP = """\
 JSON WBS estimate schema:
@@ -186,7 +187,7 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
             "overhead_share_pct": _s2(ovh_share * 100),
             "utilization": _format_decimal_exact(p["util"]) if p["util"] != _q2(p["util"]) else f"{p['util']:.2f}",
             "effective_days_p50": _s2(eff_days),
-            "working_days_per_year": str(p["wdays"]),
+            "working_days_per_year": _format_decimal_exact(p["wdays"]),
             "fte_years_p50": f"{fte_yr:.3f}",
         },
         "phases": [
@@ -220,6 +221,21 @@ def evaluate_spec(spec: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _read_bounded_spec(source: str) -> str:
+    limit = MAX_INPUT_BYTES + 1
+    if source == "-":
+        raw = bytes(sys.stdin.buffer.read(limit))
+    else:
+        path = Path(source)
+        if path.is_symlink():
+            raise ValueError(f"Refusing symlinked spec file: {source}")
+        with path.open("rb") as handle:
+            raw = handle.read(limit)
+    if len(raw) > MAX_INPUT_BYTES:
+        raise ValueError(f"Spec input exceeds {MAX_INPUT_BYTES} bytes limit.")
+    return raw.decode("utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse CLI arguments, validate a WBS estimate spec, and print totals."""
     parser = argparse.ArgumentParser(
@@ -234,8 +250,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", dest="json_output", action="store_true", help="Emit structured JSON on stdout.")
     args = parser.parse_args(argv)
     try:
-        raw = sys.stdin.read() if args.spec == "-" else Path(args.spec).read_text(encoding="utf-8")
-        result = evaluate_spec(json.loads(raw))
+        raw = _read_bounded_spec(args.spec)
+        result = evaluate_spec(json.loads(raw, parse_float=Decimal))
     except (OSError, ValueError, ArithmeticError, json.JSONDecodeError) as exc:
         sys.stderr.write((json.dumps({"ok": False, "error": str(exc)}) if args.json_output else f"Error: {exc}") + "\n")
         return 1

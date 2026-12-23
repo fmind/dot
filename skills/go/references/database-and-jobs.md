@@ -1,6 +1,6 @@
 ---
 name: database-and-jobs
-description: "Configure Go persistence and jobs: pgx/v5, sqlc, CGO-free modernc.org/sqlite, pressly/goose/v3, river, and Cloud Tasks."
+description: "Configure Go persistence and jobs: pgx/v5, sqlc, CGO-free modernc.org/sqlite, opt-in duckdb-go/v2, pressly/goose/v3, river, and Cloud Tasks."
 ---
 
 # Go Database, Migrations & Jobs
@@ -19,6 +19,13 @@ Favor explicit SQL and pure-Go drivers (`CGO_ENABLED=0`) with permissive license
 
 - **Default driver (`modernc.org/sqlite`)**: Compiles with `CGO_ENABLED=0` for static cross-compilation without C toolchains.
 - **Production PRAGMAs**: Enable `PRAGMA journal_mode=WAL`, `PRAGMA foreign_keys=ON`, and `PRAGMA busy_timeout=5000`, keeping write concurrency capped with `SetMaxOpenConns(1)`.
+- **Bundled seed data**: Ship a small pre-seeded SQLite file via `//go:embed` and materialize it to disk on first run when distributing read-only or initial data with the binary.
+
+### DuckDB (embedded OLAP, CGO)
+
+- **Driver (`github.com/duckdb/duckdb-go/v2`)**: Use only for embedded columnar analytics or SQL over Parquet. Legacy `marcboeker/go-duckdb` is archived.
+- **Build caveat**: Requires `CGO_ENABLED=1` and a C/C++ toolchain. Default builds statically link DuckDB but still dynamically link system glibc on Linux, so build in a matching runtime environment.
+- **Pure-Go escape hatch**: Keep `CGO_ENABLED=0` cross-builds with `github.com/parquet-go/parquet-go` for Parquet read/write or by shelling out to the `duckdb` CLI ([sql](../../sql/SKILL.md)) when an in-process SQL engine is not required.
 
 ### Migrations and background jobs
 
@@ -31,9 +38,5 @@ Favor explicit SQL and pure-Go drivers (`CGO_ENABLED=0`) with permissive license
 
 - [pgx v5](https://pkg.go.dev/github.com/jackc/pgx/v5)
 - [sqlc](https://docs.sqlc.dev/)
-- [goose v3](https://pressly.github.io/goose/)
 - [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite)
-- [River](https://riverqueue.com/docs)
-- [sql](../../sql/SKILL.md)
-- [testing](testing/GUIDE.md)
-- [security-and-auth](security-and-auth.md)
+- [parquet-go](https://pkg.go.dev/github.com/parquet-go/parquet-go)

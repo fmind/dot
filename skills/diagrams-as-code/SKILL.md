@@ -1,6 +1,6 @@
 ---
 name: diagrams-as-code
-description: "Create Typst, LikeC4, Mermaid, SVG diagrams, Altair/Matplotlib charts, VHS demos, visual variants."
+description: "Create Typst, Mermaid, SVG diagrams, Altair/Matplotlib charts, VHS demos, visual variants."
 ---
 
 # Diagrams as Code
@@ -19,7 +19,7 @@ Keep visuals simple by applying client branding (never mix) or `~/.agents/DESIGN
 
 ### Guide selection and inspection
 
-- **Default tie-breaker**: Start with native [mermaid](references/mermaid/GUIDE.md) for GitHub Markdown, ADRs, and specs, [typst](references/typst.md) for branded illustrations, cards, and PDFs, and opt-in [likec4](references/likec4.md) only on demand for interactive multi-container C4 models.
+- **Default tie-breaker**: Start with native [mermaid](references/mermaid/GUIDE.md) for GitHub Markdown, ADRs, and specs, and [typst](references/typst.md) for branded illustrations, cards, and PDFs.
 - **Render and inspect**: Keep editable sources and inspect PNG or SVG renders for whitespace, >= 12px text, >= 8pt ticks, >= 4.5:1 contrast, and light/dark legibility.
 
 ## Task guides
@@ -27,7 +27,6 @@ Keep visuals simple by applying client branding (never mix) or `~/.agents/DESIGN
 <!-- guides:start -->
 
 - [charts](references/charts.md): Plot quantitative data charts with Altair/vl-convert and Matplotlib: honest scales, CVD palettes, PNG/SVG.
-- [likec4](references/likec4.md): Author opt-in LikeC4 C4 architecture models, validate in CI, and build interactive static explorers.
 - [mermaid](references/mermaid/GUIDE.md): Author and validate Mermaid diagrams across Markdown, GitHub, Zensical, and CLI renderers.
 - [recording](references/recording/GUIDE.md): Record reproducible, isolated terminal demos with VHS and FFmpeg.
 - [svg](references/svg/GUIDE.md): Author self-contained SVG logos, geometric marks, and live-text visual checks.

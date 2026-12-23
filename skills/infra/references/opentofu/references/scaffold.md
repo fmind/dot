@@ -53,7 +53,7 @@ tofu init -migrate-state -force-copy -input=false
 
 - Keep modules in `infra/` and wire `check:tofu`, `install`, and `test` in the app's `mise.toml`.
 - Run `trivy --config trivy.yaml fs --tf-vars infra/terraform.example.tfvars .` inline in weekly `security.yml`.
-- Add `*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}` to `lefthook.yml`.
+- Add `**/*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}` to `lefthook.yml`.
 
 ```bash
 tofu -chdir=infra fmt -check -recursive
@@ -64,7 +64,7 @@ trivy --config trivy.yaml config --tf-vars infra/terraform.example.tfvars infra
 
 ### Ignores and offline CI isolation
 
-- Add `*.tfstate*`, `*.tfplan`, `*.tfvars*` (negating `!*.example.tfvars` and `!*.example.tfvars.json`), and `**/.terraform` to `.gitignore` and `.dockerignore`.
+- Add `**/*.tfstate*`, `**/*.tfplan`, `**/*.tfvars*` (negating `!**/*.example.tfvars` and `!**/*.example.tfvars.json`), and `**/.terraform` to `.gitignore` and `.dockerignore` (matching [containerize/.dockerignore](../../containerize/templates/.dockerignore)).
 - In `.betterleaks.toml`, add literal `"infra/.terraform/"` to the Expr `startsWithAny` list when using `fs` (no backslash escaping, and `"tmp/"` is already excluded in the template).
 - Set `env.TF_DATA_DIR = "../tmp/tofu-check/.terraform"` across local `init`, `validate`, and `test` when isolating offline checks from an active backend so `trivy.yaml` skips it.
 

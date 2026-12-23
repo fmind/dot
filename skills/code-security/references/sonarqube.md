@@ -11,7 +11,8 @@ Inspect quality gates, triage code and dependency findings, and run local diff s
 
 `fmind/dot` does not pre-seed SonarQube config.
 
-- **Avoid macOS Keychain prompts**: Export `SONARQUBE_CLI_KEYCHAIN_FILE=~/.sonar/sonarqube-cli/tokens.json` with mode `0600` and set `telemetry.enabled=false` in `~/.sonar/sonarqube-cli/cli-config.properties`.
+- **Avoid macOS Keychain prompts**: Export `SONARQUBE_CLI_KEYCHAIN_FILE=~/.sonar/sonarqube-cli/tokens.json` with mode `0600`.
+- **Disable telemetry**: Set `telemetry.enabled=false` in `~/.sonar/sonarqube-cli/cli-config.properties`.
 - **Verify session read-only**: Check the expected `https://` server, organization, and token validity before running scans, using `SONAR_TOKEN` from a secret store in CI.
 - **Inspect repo config first**: Audit `.sonar-config.json` and `sonar-project.properties` inside untrusted repos so no untrusted or non-HTTPS `sonar.host.url` redirects tokens.
 - **Protect token files**: Never inspect `~/.sonar/sonarqube-cli/tokens.json`, pass tokens on argv, or commit private server hostnames to public repos.
@@ -60,7 +61,7 @@ sonar analyze --file <path> --depth DEEP --format json
 
 ## Hard boundaries
 
-- **Only `sonar analyze secrets` is strictly local**: Bare `sonar analyze`, `sonar analyze agentic`, `sonar analyze dependency-risks`, and `sonar remediate` upload code, manifests, or lockfiles or run Sonar Vortex AI, so each requires explicit approval and data-residency clearance.
+- **Only `sonar analyze secrets` is local**: `analyze`, `analyze agentic`, `analyze dependency-risks`, and `remediate` upload payloads or run Sonar Vortex AI, so obtain approval and data-residency clearance first.
 - **Never run `sonar integrate`**: `fmind/dot` manages Antigravity, Copilot, and Git hooks centrally, while `sonar integrate` rewrites host settings and hooks.
 - **Treat secret findings as incidents**: Never silence real credentials with `sonar allowlist secrets`, rotating them per [betterleaks](betterleaks.md) instead.
 

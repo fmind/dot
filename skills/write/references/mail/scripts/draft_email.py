@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import mimetypes
 import re
@@ -20,27 +19,23 @@ sys.dont_write_bytecode = True
 _MAIL_SCRIPTS = str(Path(__file__).resolve().parent)
 if _MAIL_SCRIPTS not in sys.path:
     sys.path.insert(0, _MAIL_SCRIPTS)
-_GWS_SCRIPTS = str(Path(__file__).resolve().parents[4] / "gws" / "scripts")
-if _GWS_SCRIPTS not in sys.path:
-    sys.path.insert(0, _GWS_SCRIPTS)
-import _gws as _gws  # noqa: E402, PLC0414 - re-exported for test callers
-from _gws import gws_session as _gws_session  # noqa: E402
+import _mail_gws  # noqa: E402
+from _mail_gws import gws_session as _gws_session  # noqa: E402
 from _mail_html import (  # noqa: E402
     _CONTROL_CHAR_RE,
     _build_quote_blocks,
     _collect_part_mime_types,
     _extract_attachment_names,
     _unwrap_outer_dir_ltr,
-    decode_b64url_bytes,
     extract_reply_context,
     html_to_text,
     validate_html_fragment,
 )
-from _mail_html import _sanitize_quoted_html as _sanitize_quoted_html  # noqa: E402, PLC0414 - re-exported for test callers
 
 GMAIL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _FORBIDDEN_ADDR_CHARS = frozenset('<>"\\,; ')
 MAX_ATTACHMENTS_BYTES = 25 * 1024 * 1024
+MAX_BODY_BYTES = 5 * 1024 * 1024
 
 
 def _split_emails(raw_values: list[str]) -> list[tuple[str, str]]:
@@ -115,10 +110,23 @@ def resolve_recipients(  # noqa: PLR0913 - public keyword-only helper preserved 
     return _format_pairs(to_pairs), _format_pairs(cc_pairs), _format_pairs(bcc_pairs)
 
 
+def _is_macos_system_symlink(parent: Path) -> bool:
+    return sys.platform == "darwin" and parent.is_symlink() and parent.resolve() == Path(f"/private{parent}")
+
+
+def _reject_symlink_chain(path: Path, label: str) -> Path:
+    candidate = path if path.is_absolute() else (Path.cwd() / path)
+    if candidate.is_symlink():
+        raise ValueError(f"{label} must not be a symlink: {path}")
+    for ancestor in candidate.parents:
+        if ancestor.is_symlink() and not _is_macos_system_symlink(ancestor):
+            raise ValueError(f"{label} must not reside under a symlinked directory: {path}")
+    return candidate.resolve()
+
+
 def _validate_attachment(path: Path) -> None:
-    if path.is_symlink():
-        raise ValueError(f"Attachment must not be a symlink: {path}")
-    if not path.is_file():
+    resolved = _reject_symlink_chain(path, "Attachment")
+    if not resolved.is_file():
         raise ValueError(f"Attachment not found: {path}")
 
 
@@ -219,11 +227,12 @@ def compose_draft_payload(  # noqa: PLR0913 - public keyword-only helper preserv
         _attach_files(msg, attachments)
 
     raw_bytes = msg.as_bytes()
-    raw_b64 = base64.urlsafe_b64encode(raw_bytes).decode("ascii").rstrip("=")
-    message_payload: dict[str, Any] = {"raw": raw_b64, **({"threadId": thread_id} if thread_id else {})}
+    raw_len = (len(raw_bytes) * 4 + 2) // 3
+    message_payload: dict[str, Any] = {"threadId": thread_id} if thread_id else {}
     return {
         "draft": {"message": message_payload},
         "raw_bytes": raw_bytes,
+        "raw_length": raw_len,
         "summary": {
             "from": from_header,
             "to": to_list,
@@ -243,7 +252,7 @@ def compose_draft_payload(  # noqa: PLR0913 - public keyword-only helper preserv
 
 def run_gws(args: list[str], context: str, *, cwd: Path) -> dict[str, Any]:
     """Run one `gws` command with bounded transient retry (never retrying drafts.create)."""
-    return _gws.run_gws(args, cwd=cwd, context=context, timeout=60, retry_transient=context != "drafts.create")
+    return _mail_gws.run_gws(args, cwd=cwd, context=context, timeout=60, retry_transient=context != "drafts.create")
 
 
 def _gmail(
@@ -308,13 +317,16 @@ def _validate_gmail_ids(args: argparse.Namespace) -> None:
 
 
 def _validate_inputs(args: argparse.Namespace) -> str:
+    limit = MAX_BODY_BYTES + 1
     if args.input == "-":
-        body_html = str(sys.stdin.read())
+        raw = bytes(sys.stdin.buffer.read(limit))
     else:
-        input_path = Path(args.input)
-        if input_path.is_symlink():
-            raise ValueError(f"Refusing symlinked input file: {args.input}")
-        body_html = input_path.read_text(encoding="utf-8")
+        resolved = _reject_symlink_chain(Path(args.input), "Input file")
+        with resolved.open("rb") as handle:
+            raw = handle.read(limit)
+    if len(raw) > MAX_BODY_BYTES:
+        raise ValueError(f"Input body exceeds {MAX_BODY_BYTES} bytes limit.")
+    body_html = raw.decode("utf-8")
     validate_html_fragment(body_html)
     _validate_gmail_ids(args)
     _validate_recipient_lists(args)
@@ -331,10 +343,9 @@ def _validate_inputs(args: argparse.Namespace) -> str:
 
 
 def _upload_and_readback(
-    gws_dir: Path, raw_message: dict[str, Any], draft_id_arg: str | None, *, raw_bytes: bytes | None = None
+    gws_dir: Path, raw_message: dict[str, Any], draft_id_arg: str | None, *, raw_bytes: bytes
 ) -> tuple[str, dict[str, Any]]:
     message = dict(raw_message)
-    raw = message.pop("raw")
     op = "update" if draft_id_arg else "create"
     params: dict[str, Any] = {"userId": "me", **({"id": draft_id_arg} if draft_id_arg else {})}
     metadata: dict[str, Any] = {
@@ -342,7 +353,7 @@ def _upload_and_readback(
         **({"id": draft_id_arg} if draft_id_arg else {}),
     }
     eml_path = gws_dir / "message.eml"
-    eml_path.write_bytes(raw_bytes if raw_bytes is not None else decode_b64url_bytes(raw))
+    eml_path.write_bytes(raw_bytes)
     extra = ["--json", json.dumps(metadata), "--upload", eml_path.name, "--upload-content-type", "message/rfc822"]
     draft_id = str(_gmail(("drafts", op), params, f"drafts.{op}", cwd=gws_dir, extra=extra).get("id") or "").strip()
     if not draft_id:
@@ -416,7 +427,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "operation": "users.drafts.update" if args.draft_id else "users.drafts.create",
                     "draftId": args.draft_id,
                     **built["summary"],
-                    "rawLength": len(built["draft"]["message"]["raw"]),
+                    "rawLength": built["raw_length"],
                 }
             else:
                 draft_id, readback = _upload_and_readback(

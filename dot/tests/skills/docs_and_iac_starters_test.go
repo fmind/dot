@@ -46,7 +46,7 @@ func TestStandaloneZensicalDocsStarterBuildsStrictly(t *testing.T) {
 	}
 	tplDir := filepath.Join(root, "skills/docs/references/site/templates")
 	ver := pythonMajorMinor(t)
-	writeFile(t, site, "pyproject.toml", "[project]\nname = \"starter-docs\"\nversion = \"0.1.0\"\nrequires-python = \">="+ver+"\"\n[dependency-groups]\ndev = [\"zensical>=0.1.7,<0.2\"]\n")
+	writeFile(t, site, "pyproject.toml", "[project]\nname = \"starter-docs\"\nversion = \"0.1.0\"\nrequires-python = \">="+ver+"\"\n[dependency-groups]\ndev = [\"zensical>=0.1.7,<0.2\"]\n[tool.uv]\npackage = false\npreview-features = [\"audit-command\", \"malware-check\"]\nexclude-newer = \"2d\"\n")
 	writeFile(t, site, ".python-version", ver+"\n")
 	writeFile(t, site, "zensical.toml", renderTemplate(t, "skills/docs/references/site/templates/zensical.toml", repl))
 	writeFile(t, site, "docs/index.md", renderTemplate(t, "skills/docs/references/site/templates/index.md", repl))

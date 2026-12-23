@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/pelletier/go-toml/v2"
 	"go.yaml.in/yaml/v4"
 
@@ -187,13 +188,8 @@ func TestFirstInstallAndRerunUseBoundedTaskSequence(t *testing.T) {
 		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
 	}
 	got := f.calls(t)
-	if len(got) != len(want) {
-		t.Fatalf("got %d calls, want %d: %+v", len(got), len(want), got)
-	}
-	for i := range want {
-		if got[i].Tool != want[i].Tool || !slices.Equal(got[i].Args, want[i].Args) {
-			t.Fatalf("call %d = %s %v, want %s %v", i, got[i].Tool, got[i].Args, want[i].Tool, want[i].Args)
-		}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("calls mismatch (-want +got):\n%s", diff)
 	}
 	if _, err := os.Stat(filepath.Join(f.home, ".config", "chezmoi", "key.txt")); err == nil {
 		t.Fatal("unexpected chezmoi key.txt created")
@@ -214,13 +210,8 @@ func TestFirstInstallAndRerunUseBoundedTaskSequence(t *testing.T) {
 		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
 	}
 	got = f.calls(t)
-	if len(got) != len(wantRerun) {
-		t.Fatalf("rerun got %d calls, want %d: %+v", len(got), len(wantRerun), got)
-	}
-	for i := range wantRerun {
-		if got[i].Tool != wantRerun[i].Tool || !slices.Equal(got[i].Args, wantRerun[i].Args) {
-			t.Fatalf("rerun call %d = %s %v, want %s %v", i, got[i].Tool, got[i].Args, wantRerun[i].Tool, wantRerun[i].Args)
-		}
+	if diff := cmp.Diff(wantRerun, got); diff != "" {
+		t.Fatalf("rerun calls mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -241,21 +232,8 @@ func TestMissingChezmoiUsesLockedRepositoryInstall(t *testing.T) {
 		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
 	}
 	got := f.calls(t)
-	if len(got) != len(want) {
-		t.Fatalf("got %d calls, want %d: %+v", len(got), len(want), got)
-	}
-	for i := range want {
-		gotIgn := ""
-		if got[i].IgnoredMise != nil {
-			gotIgn = *got[i].IgnoredMise
-		}
-		wantIgn := ""
-		if want[i].IgnoredMise != nil {
-			wantIgn = *want[i].IgnoredMise
-		}
-		if got[i].Tool != want[i].Tool || !slices.Equal(got[i].Args, want[i].Args) || gotIgn != wantIgn {
-			t.Fatalf("call %d = %+v, want %+v", i, got[i], want[i])
-		}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("calls mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -509,7 +487,13 @@ func TestBootstrapHonorsDotRepoURLOverride(t *testing.T) {
 		t.Fatalf("install failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
 	}
 	got := f.calls(t)
-	if len(got) == 0 || got[0].Tool != "git" || !slices.Equal(got[0].Args, []string{"clone", overrideURL, f.source}) {
-		t.Fatalf("first call = %+v, want git clone %s %s", got, overrideURL, f.source)
+	if len(got) == 0 {
+		t.Fatalf("expected at least one call, got none")
+	}
+	if got[0].Tool != "git" {
+		t.Fatalf("first call tool = %q, want %q", got[0].Tool, "git")
+	}
+	if diff := cmp.Diff([]string{"clone", overrideURL, f.source}, got[0].Args); diff != "" {
+		t.Fatalf("first call args mismatch (-want +got):\n%s", diff)
 	}
 }

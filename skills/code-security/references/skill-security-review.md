@@ -58,16 +58,12 @@ uvx --no-build --isolated snyk-agent-scan@<pinned-version> <root>
 
 ### Output and boundaries
 
-- **Findings and coverage**: List [`P0`-`P2`](../../full-review/SKILL.md#severity), `path:line`, evidence, impact, confidence, and minimal fix alongside counts, flows, scanner versions, and re-review triggers.
+- **Findings and coverage**: List [`P0`-`P2`](../../subagent/references/balancing.md), `path:line`, evidence, impact, confidence, and minimal fix alongside counts, flows, scanner versions, and re-review triggers.
 - **Install the exact reviewed SHA**: Reviewing a mutable branch is a proof gap.
 
 ## Documentation
 
 - [Agent Skills spec](https://agentskills.io/specification)
 - [OWASP Agentic Skills Top 10 at `d6f7d7d`](https://github.com/OWASP/www-project-agentic-skills-top-10/tree/d6f7d7d0de314f52a83a85d1828e06ab096e595c)
-- [NVIDIA SkillSpector `v2.12.0`](https://github.com/NVIDIA/SkillSpector/blob/c7958a3268d9498644b22edb75d0f051bbc8cbfc/README.md)
-- [Waza scanner `fb4e1d3`](https://github.com/tw93/Waza/blob/fb4e1d3118bb0addce65e05b43c1739aa7294cad/plugins/waza/skills/health/scripts/scan_skill_security.py)
-- [snyk-agent-scan](https://pypi.org/project/snyk-agent-scan/)
+- [NVIDIA SkillSpector at `c7958a3`](https://github.com/NVIDIA/SkillSpector/blob/c7958a3268d9498644b22edb75d0f051bbc8cbfc/README.md)
 - [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md)
-- [code-review](code-review/GUIDE.md)
-- [threat-model](threat-model.md)

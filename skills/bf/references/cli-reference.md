@@ -5,7 +5,7 @@ Command boundaries and loop controls for [bf](../SKILL.md).
 ## Read-Only vs Mutating Commands
 
 - **Strictly read-only**: `status`, `events`, `logs`, `timers list`, `intent list|show`, `state show`, `state kv get`, `review`, `read`, `query`, `check`, and `schema`.
-- **Mutating (loops or file writes)**: `init`, `build`, `ingest`, `run` (`--group`), `pause`, `resume`, `state reset|prune|kv set|kv del`, `timers cancel`, `intent propose|approve|reject|prune`, `view export`, `emit` (`--at`/`--in`/`--id`), and `watch`.
+- **Mutating**: `init`, `build`, `ingest`, `run` (`--group`), `pause`, `resume`, `state reset|prune|kv set|kv del`, `timers cancel`, `intent propose|approve|reject|prune`, `view export`, `emit`, and `watch`.
 - **Execution gate**: Preview mutating commands with `--dry-run` and execute only with authority.
 
 ## Loop Diagnostics and Controls

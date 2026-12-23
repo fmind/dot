@@ -17,7 +17,7 @@ Query and inspect BigQuery datasets safely with hard byte caps, partition prunin
 
 ```bash
 bq query --project_id=<project-id> --use_legacy_sql=false --dry_run --format=prettyjson \
-  --parameter='since:DATE:2026-11-01' \
+  --parameter='since:DATE:<YYYY-MM-DD>' \
   'SELECT event_date, count(*) AS n FROM `<project>.<dataset>.<table_id>` WHERE event_date >= @since GROUP BY 1'
 ```
 
@@ -29,7 +29,7 @@ bq query --project_id=<project-id> --use_legacy_sql=false --dry_run --format=pre
 ```bash
 bq query --project_id=<project-id> --use_legacy_sql=false --nouse_cache \
   --maximum_bytes_billed=1073741824 --format=prettyjson \
-  --parameter='since:DATE:2026-11-01' \
+  --parameter='since:DATE:<YYYY-MM-DD>' \
   'SELECT id, status FROM `<project>.<dataset>.events` WHERE event_date >= @since LIMIT 100'
 ```
 
@@ -59,7 +59,7 @@ GROUP BY 1 ORDER BY net_cost DESC LIMIT 20
 - Set `dry_run = True` first for unverified scans, enforce `maximum_bytes_billed`, and export Arrow batches into [polars](../../mlops/references/polars.md) or scan via `polars-bigquery` (`scan_table`).
 
 ```python
-params = [bigquery.ScalarQueryParameter("since", "DATE", "2026-11-01")]
+params = [bigquery.ScalarQueryParameter("since", "DATE", "<YYYY-MM-DD>")]
 dry_cfg = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False, query_parameters=params)
 dry_job = client.query(sql, job_config=dry_cfg)
 # Inspect dry_job.total_bytes_processed before executing:

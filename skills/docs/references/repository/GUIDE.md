@@ -10,8 +10,8 @@ Keep human and agent docs aligned with live code, with one canonical owner per c
 ## Documentation Ladder
 
 - **Stage 1 (`README.md` only)**: Default for simple projects, small CLIs (`--help` owns flags), Go libraries (`pkg.go.dev` owns API docs), and private repos.
-- **Stage 2 (`README.md` + plain `docs/*.md`)**: Default growth path for Go repos and medium projects once `README.md` exceeds ~250 lines. Keep flat operational files (`install.md`, `configuration.md`, `architecture.md`, `operations.md`, `decisions/`) in GitHub-flavored Markdown with native Mermaid per [plain docs guidance](references/docs.md) and zero build chain.
-- **Stage 3 (Opt-in Zensical site)**: Reserve [site](../site/GUIDE.md) for flagship multi-page products, Python libraries wanting `mkdocstrings` API docs, standalone doc sites, or courses. Discourage by default on Go repos to avoid adding a Python/`uv` toolchain.
+- **Stage 2 (`README.md` + plain `docs/*.md`)**: Default once `README.md` exceeds ~250 lines, using flat GitHub-flavored Markdown with native Mermaid ([plain docs](references/docs.md)).
+- **Stage 3 (Opt-in Zensical site)**: Reserve [site](../site/GUIDE.md) for flagship multi-page sites, Python `mkdocstrings` APIs, or courses. Avoid adding Python/`uv` to Go repos solely for docs.
 
 ## Workflow
 
@@ -31,8 +31,8 @@ Keep human and agent docs aligned with live code, with one canonical owner per c
 
 ### 4. Gate and verify
 
-- Run repo doc checks, Vale on external user-facing docs, typos, `dot context --check` after instruction or skill edits, `dprint check`, manual `mermaid render` when diagrams change, and any site build.
-- Verify links and fragments with lychee (add `--include-fragments=full` and `--include-verbatim` when code-block URLs carry claims), inspect rendered visuals, and apply risk-gated review per [subagent](../../../subagent/SKILL.md) on substantive rewrites.
+- Run repo doc checks, Vale on external docs, typos, `dot context --check`, `dprint check`, and `mermaid render` on changed diagrams.
+- Verify links with `lychee` (add `--include-fragments=full` and `--include-verbatim` for URL claims), inspect visuals, and run [subagent](../../../subagent/SKILL.md) review on major rewrites.
 
 ```bash
 dot context --check
@@ -55,22 +55,14 @@ mermaid render --format svg --warnings >/dev/null < diagram.mmd
 
 ### Markdown syntax
 
-- **Portable Markdown defaults**: Use `1.` ordered lists, language-tagged fences, one short sentence per line fitting the viewport width (soft preference, not a hard blocker), relative or `~`-relative paths in skills and `AGENTS.md`, and official docs URL comments atop configs below any schema directive.
+- **Portable Markdown**: Use `1.` lists, tagged fences, relative or `~`-relative paths, and doc URL comments atop configs below any schema directive.
+- **Short lines**: Keep one short sentence per line fitting the viewport as a soft preference.
 - **Guard `$` tokens**: `dprint-plugin-markdown` parses two bare `$` characters on one line as inline LaTeX math and mangles adjacent backticks and spaces.
 - **Code-span `$` and audit backticks**: Wrap `$` tokens in inline code or split lines, and check instruction docs for escaped, unmatched, or adjacent backticks.
 
 ## Documentation
 
-### Standards
-
-- [GitHub README guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes)
+- [GitHub READMEs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes)
 - [AGENTS.md](https://agents.md)
 - [Agent Skills](https://agentskills.io/specification)
-
-### Companion skills
-
-- [project-setup](../../../agent-harnesses/references/project-setup.md)
-- [humanize](../../../humanize/SKILL.md)
-- [skillify](../../../skillify/SKILL.md)
 - [dprint](../../../mise/references/dprint.md)
-- [diagrams-as-code](../../../diagrams-as-code/SKILL.md)

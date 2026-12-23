@@ -43,18 +43,15 @@ Shared contracts live in [engineering/web-security](../../engineering/references
 ### Cookies and CSRF wiring
 
 - **Cookies**: Follow [engineering/web-security](../../engineering/references/web-security.md#cookies-csrf-and-security-headers) for opaque cookies (`Secure`, `HttpOnly`, `SameSite=Lax`).
-- **Django**: Use built-in CSRF and CSP middleware.
-- **Litestar `CSRFConfig`**: Set `cookie_secure=config.environment == "production"`, `cookie_httponly=True`, and `cookie_samesite="lax"`.
-- **Litestar forms and HTMX**: Render `{{ csrf_input | safe }}` or `x-csrftoken` via `hx-headers` on `<body>`, setting `cookie_httponly=False` only when client JS reads the cookie.
 
 ### Response headers
 
-- **ASGI middleware**: Attach headers, CSP, and HSTS from [engineering/web-security](../../engineering/references/web-security.md#cookies-csrf-and-security-headers) via pure ASGI middleware, avoiding Litestar `after_request` closures per [litestar](litestar.md).
+- **ASGI middleware**: Attach headers, CSP, and HSTS from [engineering/web-security](../../engineering/references/web-security.md#cookies-csrf-and-security-headers) via pure ASGI middleware.
 
 ## SSRF & Upload Boundaries
 
 - **Outbound URLs**: Enforce [ssrf-egress](../../code-security/references/code-review/references/ssrf-egress.md) with `trust_env=False`, DNS checks covering `ip.ipv4_mapped`, CGNAT, and NAT64, and IP pinning or egress proxy.
-- **Body caps and uploads**: Set `FastAPI(max_body_size=...)` or Litestar `request_max_body_size`, strip paths via `Path(filename).name`, and follow [engineering/web-security](../../engineering/references/web-security.md#ssrf-limits-and-uploads).
+- **Body caps and uploads**: Set `FastAPI(max_body_size=...)`, strip paths via `Path(filename).name`, and follow [engineering/web-security](../../engineering/references/web-security.md#ssrf-limits-and-uploads).
 
 ## Opt-In Policy Verification
 

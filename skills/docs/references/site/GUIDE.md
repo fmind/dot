@@ -34,18 +34,17 @@ uv add --dev zensical
 ### 4. Wire tasks and verify locally
 
 - Add `build` and `serve` from [mise.toml](templates/mise.toml) to the repo's existing `mise.toml`, or suffix `:docs` if `build` already exists.
-- Add `site/`, `.cache/`, and `.venv/` to `.gitignore` so `lychee` and `typos` skip generated files, noting [betterleaks.toml](../../../code-security/templates/betterleaks.toml) only skips `.venv/` among those three and never skips `.cache/` or `.env*`.
+- Add `site/`, `.cache/`, and `.venv/` to `.gitignore` (`betterleaks.toml` skips `.venv/`, never `.cache/` or `.env*`).
 - Confirm strict builds exit 0.
 
 ```bash
 uv run --locked zensical build --clean --strict
 ```
 
-### 5. Publish Pages and optional portals
+### 5. Publish Pages
 
 - Versioned repos with `cd.yml` publish Pages on `v*` tags per [cd-deploy](../../../github/references/ci-cd/references/cd-deploy.md#github-pages-pipeline) so CI stays read-only.
 - Standalone doc sites or courses follow [standalone](references/standalone.md), and existing MkDocs or Hugo sites follow [migration](references/migration.md).
-- Mount opt-in [LikeC4](../../../diagrams-as-code/references/likec4.md) HTML portals under `site/` per [mounted portals](references/configuration.md#mounted-portals).
 
 ## Gotchas
 
@@ -57,24 +56,13 @@ uv run --locked zensical build --clean --strict
 ### Configuration and branding
 
 - **Set `site_url` accurately**: `llmstxt` aborts without it, and wrong prefixes break sitemaps and instant nav per [configuration](references/configuration.md).
-- **Pre-1.0 limits**: Version 0.1.x drops unsupported MkDocs Python plugins silently, rejects `docs_dir = "."`, breaks on uv symlinks, and lacks `serve --strict`.
+- **Pre-1.0 limits**: Zensical drops unsupported MkDocs Python plugins silently, rejects `docs_dir = "."`, breaks on uv symlinks, and lacks `serve --strict`.
 - **Optional Fmind theme**: `~/.agents/themes/zensical/fmind.css` defines light-mode color tokens only, while `[project.theme.font]` in [zensical.toml](templates/zensical.toml) sets Google Sans and Google Sans Code.
 - **Preserve site branding**: Keep customer branding and generate Fmind visuals via [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
 
 ## Documentation
 
-### Zensical docs
-
-- [Get started](https://zensical.org/docs/get-started/)
-- [Configuration](https://zensical.org/docs/setup/basics/)
-- [Plugins](https://zensical.org/docs/compatibility/mkdocs/plugins/)
-- [Publishing](https://zensical.org/docs/publish-your-site/)
-- [zensical/zensical](https://github.com/zensical/zensical)
-
-### Companion guides
-
-- [standalone](references/standalone.md)
-- [migration](references/migration.md)
-- [authoring](references/authoring.md)
+- [Zensical docs](https://zensical.org/docs/get-started/)
+- [Zensical plugins](https://zensical.org/docs/compatibility/mkdocs/plugins/)
 - [configuration](references/configuration.md)
 - [humanize](../../../humanize/SKILL.md)

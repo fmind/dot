@@ -5,7 +5,7 @@ description: "Review a diff, branch, or PR read-only: test strength, scope creep
 
 # Diff Review
 
-Review a diff, patch, branch, PR, or self-review in [full-review](../SKILL.md) `report` mode (read-only, no repo inventory or remote actions unless asked), ranking findings by [severity](../SKILL.md#severity) against the exact base and head.
+Review a diff, patch, branch, PR, or self-review in [full-review](../SKILL.md) `report` mode (read-only, no repo inventory or remote actions unless asked), ranking findings by [severity](../../subagent/references/balancing.md) against the exact base and head.
 
 ## Workflow
 
@@ -32,7 +32,7 @@ git -c diff.external=difft diff
 
 - Route authz, upload, deserialization, subprocess, credential, and agent-tool diffs through [code-review](../../code-security/references/code-review/GUIDE.md).
 - Run affected builds, unit and integration tests, static checks, and visual or browser renders (reusing passing checks only when inputs are unchanged, or running `mise run all` on cross-cutting changes).
-- Fan out the best-suited read-only `fmind-review-*` specialists ([supagent routing](../SKILL.md#supagent-routing), [subagent](../../subagent/SKILL.md)), and isolate write-formatters on dirty trees ([dirty-tree rule](../../mise/SKILL.md#gotchas)).
+- Fan out the best-suited read-only `fmind-review-*` specialists ([subagent](../../subagent/SKILL.md#triggering--coordinator-loop)), and isolate write-formatters on dirty trees ([dirty-tree rule](../../mise/SKILL.md#gotchas)).
 
 ## Documentation
 

@@ -79,11 +79,8 @@ git push origin "refs/tags/$tag"
 umask 077
 release_tmp=$(mktemp -d)
 trap 'rm -rf -- "$release_tmp"' EXIT
-# Write curated human-facing notes into $release_tmp/release-notes.md, then gate:
-if command -v vale >/dev/null 2>&1; then
-  if [ -f .vale.ini ]; then vale --no-global --output=JSON "$release_tmp/release-notes.md"
-  elif [ -f ~/.config/vale/.vale.ini ]; then vale --no-global --config ~/.config/vale/.vale.ini --output=JSON "$release_tmp/release-notes.md"; fi
-fi
+# Write curated human-facing notes into $release_tmp/release-notes.md, then gate per humanize:
+vale --no-global --config ~/.config/vale/.vale.ini --output=JSON "$release_tmp/release-notes.md"
 betterleaks stdin --redact=100 --no-banner < "$release_tmp/release-notes.md" >/dev/null
 gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file "$release_tmp/release-notes.md"
 ```

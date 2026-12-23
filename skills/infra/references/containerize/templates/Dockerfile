@@ -17,6 +17,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Fail closed if .python-version drifts instead of downloading an unstripped interpreter.
 ENV UV_PYTHON_DOWNLOADS=never
 RUN --mount=type=cache,target=/root/.cache/uv \
+  --mount=type=bind,source=.python-version,target=.python-version \
   --mount=type=bind,source=uv.lock,target=uv.lock \
   --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
   uv sync --locked --no-install-project --no-dev

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestPublicApplySetsEveryBaselineSetting(t *testing.T) {
@@ -28,8 +30,8 @@ func TestPublicApplySetsEveryBaselineSetting(t *testing.T) {
 		"POST " + ghBase + "/rulesets",
 		"POST " + ghBase + "/rulesets",
 	}
-	if got := ghMutations(calls); !slices.Equal(got, wantMuts) {
-		t.Fatalf("mutations:\ngot:  %v\nwant: %v", got, wantMuts)
+	if diff := cmp.Diff(wantMuts, ghMutations(calls)); diff != "" {
+		t.Fatalf("mutations mismatch (-want +got):\n%s", diff)
 	}
 	sent := ghBodies(calls)
 	posts := ghRulesetPosts(calls)
@@ -65,8 +67,11 @@ func TestPublicApplySetsEveryBaselineSetting(t *testing.T) {
 	if err := json.Unmarshal([]byte(res.Stdout), &report); err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Drift) != 0 || !slices.Equal(report.Changed["allow_merge_commit"], []any{true, false}) {
-		t.Fatalf("unexpected report: %+v", report)
+	if len(report.Drift) != 0 {
+		t.Fatalf("unexpected drift: %+v", report)
+	}
+	if diff := cmp.Diff([]any{true, false}, report.Changed["allow_merge_commit"]); diff != "" {
+		t.Fatalf("allow_merge_commit change mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -206,8 +211,8 @@ func TestPrivateProRepositoryAppliesRulesetsAndImmutableReleases(t *testing.T) {
 		"POST " + ghBase + "/rulesets",
 		"POST " + ghBase + "/rulesets",
 	}
-	if got := ghMutations(calls); !slices.Equal(got, wantMuts) {
-		t.Fatalf("mutations:\ngot:  %v\nwant: %v", got, wantMuts)
+	if diff := cmp.Diff(wantMuts, ghMutations(calls)); diff != "" {
+		t.Fatalf("mutations mismatch (-want +got):\n%s", diff)
 	}
 	posts := ghRulesetPosts(calls)
 	if len(posts) != 2 || posts[0]["name"] != "Protect default branch" || posts[1]["name"] != "Protect release tags" || posts[1]["target"] != "tag" {
@@ -621,8 +626,11 @@ func TestOwnerModeChecksAndAppliesAcrossRepositories(t *testing.T) {
 		if res.ExitCode != 0 {
 			t.Fatalf("expected exit 0, got %d: %s%s", res.ExitCode, res.Stdout, res.Stderr)
 		}
-		if len(calls) == 0 || !slices.Equal(calls[0].Args, []string{"repo", "list", "--no-archived", "--limit", "1000", "--json", "nameWithOwner", "--", "fmind"}) {
-			t.Fatalf("unexpected first gh call: %+v", calls)
+		if len(calls) == 0 {
+			t.Fatalf("expected at least one gh call")
+		}
+		if diff := cmp.Diff([]string{"repo", "list", "--no-archived", "--limit", "1000", "--json", "nameWithOwner", "--", "fmind"}, calls[0].Args); diff != "" {
+			t.Fatalf("first gh call mismatch (-want +got):\n%s", diff)
 		}
 		var summary struct {
 			Owner        string           `json:"owner"`
@@ -690,6 +698,9 @@ func TestOwnerModeChecksAndAppliesAcrossRepositories(t *testing.T) {
 		muts := ghMutations(calls)
 		if !slices.ContainsFunc(muts, func(m string) bool { return strings.HasPrefix(m, "repo edit fmind/beta ") }) {
 			t.Fatalf("expected repo edit fmind/beta in mutations: %v", muts)
+		}
+		if slices.ContainsFunc(muts, func(m string) bool { return strings.Contains(m, "fmind/alpha") }) {
+			t.Fatalf("already-compliant fmind/alpha must not be mutated: %v", muts)
 		}
 	})
 }

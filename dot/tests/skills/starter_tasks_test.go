@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/fmind/dot/dot/internal/testkit"
@@ -271,8 +272,8 @@ func TestDocsServeStarterValidatesAndHonorsPortOverride(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []string{"run", "--locked", "zensical", "serve", "-a", wantAddr}
-		if !slices.Equal(got, want) {
-			t.Fatalf("uv args = %v, want %v", got, want)
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Fatalf("uv args mismatch (-want +got):\n%s", diff)
 		}
 	}
 	checkServe(nil, "127.0.0.1:8000")
@@ -330,8 +331,8 @@ func TestStarterLefthookTemplatesShareGuardrailJobs(t *testing.T) {
 				outStrs = append(outStrs, s)
 			}
 		}
-		if !slices.Equal(outStrs, []string{"summary", "failure", "execution_out"}) {
-			t.Fatalf("%s output = %v", starter, outStrs)
+		if diff := cmp.Diff([]string{"summary", "failure", "execution_out"}, outStrs); diff != "" {
+			t.Fatalf("%s output mismatch (-want +got):\n%s", starter, diff)
 		}
 		pc, _ := cfg["pre-commit"].(map[string]any)
 		jobsRaw, _ := pc["jobs"].([]any)

@@ -14,7 +14,7 @@ Baseline: [PyRIT](https://github.com/microsoft/PyRIT) on a supported Python vers
 ```bash
 uv init
 uv add 'pyrit==<version>'
-uv run --locked python -c 'from importlib.metadata import version; print(version("pyrit"))'
+uv pip show pyrit
 uv run --locked pyrit_scan --help
 uv run --locked pyrit_scan run --help
 ```

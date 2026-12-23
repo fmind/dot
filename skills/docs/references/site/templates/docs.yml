@@ -42,7 +42,7 @@ jobs:
       - name: Sync locked environment
         env:
           UV_MALWARE_CHECK: "1"
-        run: uv sync --locked --preview-features malware-check
+        run: uv sync --locked
       - name: Validate and build site
         run: |
           mise run check

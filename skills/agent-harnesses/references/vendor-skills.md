@@ -4,7 +4,7 @@ Shared review-first policy for third-party skill bundles.
 
 Tool guides name only the upstream repo and selection.
 
-Run `skills` ephemerally via `SKILLS="DISABLE_TELEMETRY=1 npx --yes skills@<version>"` (or a project-pinned `mise.toml` entry) rather than installing globally, and never export `DISABLE_TELEMETRY=1` globally.
+Run `DISABLE_TELEMETRY=1 npx --yes skills@<version>` ephemerally (or via a project-pinned `mise.toml` entry) rather than installing globally, and never export `DISABLE_TELEMETRY=1` globally.
 
 ## Workflow
 

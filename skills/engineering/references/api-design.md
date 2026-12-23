@@ -34,16 +34,7 @@ Design predictable HTTP, REST, RPC, webhook, and SDK wire contracts across trust
 
 ## Documentation
 
-### External standards
-
 - [RFC 9457 Problem Details](https://www.rfc-editor.org/info/rfc9457/)
 - [Google API Improvement Proposals](https://google.aip.dev/)
 - [OpenAPI Specification](https://spec.openapis.org/oas/latest.html)
-
-### Companion guides
-
-- [python/fastapi](../../python/references/fastapi/GUIDE.md)
-- [python/litestar](../../python/references/litestar.md)
 - [python/api-client](../../python/references/api-client.md)
-- [go/http-api](../../go/references/http-api/GUIDE.md)
-- [go/api-client](../../go/references/api-client.md)

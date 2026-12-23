@@ -53,8 +53,10 @@ jq -r 'select(has("accessToken")) | .expiresAt' ~/.aws/sso/cache/*.json
 
 ### Secret redaction
 
-- **Never print secrets**: Forbid `print-access-token`, `gh auth token`, `gws auth export`, `databricks auth token`, `databricks auth describe --sensitive`, `hf auth token`, `kaggle auth print-access-token`, `kaggle config view`, `aws configure export-credentials`, `pup auth token`, `pup api-keys`, `pup app-keys`, and `--show-token`.
-- **Never dump secret managers or token files**: Forbid `vault print token`, unfiltered `vault token lookup` (exposes `.data.id`), `bw get`, `bw unlock --raw`, and reading `~/.sonar/sonarqube-cli/tokens.json`, `~/.config/configstore/firebase-tools.json`, `~/.config/pup/`, or Cloudflare config tokens.
+- **Never print CLI tokens**: Forbid `print-access-token`, `gh auth token`, `gws auth export`, `az account get-access-token`, `databricks auth token`, and `databricks auth describe --sensitive`.
+- **Never print API keys**: Forbid `hf auth token`, `kaggle auth print-access-token`, `kaggle config view`, `aws configure export-credentials`, `pup auth token`, `pup api-keys`, `pup app-keys`, and `--show-token`.
+- **Never dump secret managers**: Forbid `vault print token`, unfiltered `vault token lookup` (exposes `.data.id`), `bw get`, and `bw unlock --raw`.
+- **Never read token files**: Skip `~/.sonar/sonarqube-cli/tokens.json`, `~/.config/configstore/firebase-tools.json`, `~/.config/pup/`, and Cloudflare config tokens.
 
 ### Probe behavior
 
@@ -69,9 +71,3 @@ jq -r 'select(has("accessToken")) | .expiresAt' ~/.aws/sso/cache/*.json
 - [gh auth status](https://cli.github.com/manual/gh_auth_status)
 - [gcloud auth](https://docs.cloud.google.com/sdk/gcloud/reference/auth)
 - [AWS SSO](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html)
-- [dot-cli](../../SKILL.md)
-- [gcloud](../../../gcloud/SKILL.md)
-- [github](../../../github/SKILL.md)
-- [gws](../../../gws/SKILL.md)
-- [pup](../../../cloud-ops/references/pup.md)
-- [cf](../../../cloud-ops/references/cf.md)

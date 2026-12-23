@@ -6,20 +6,24 @@ from __future__ import annotations
 import argparse
 import base64
 import html
-import importlib.util
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
-from functools import cache
 from pathlib import Path
-from types import MappingProxyType, ModuleType
+from types import MappingProxyType
 
-# Reuse the sibling SVG checker's Chrome discovery and isolated screenshot.
-SVG_CHECKER = Path(__file__).resolve().parents[2] / "svg/scripts/check_svg.py"
+sys.dont_write_bytecode = True
+_SHARED_SCRIPTS = str(Path(__file__).resolve().parents[3] / "scripts")
+if _SHARED_SCRIPTS not in sys.path:
+    sys.path.insert(0, _SHARED_SCRIPTS)
+from _chrome import raise_sigterm  # noqa: E402
+from _chrome import screenshot as chrome_screenshot  # noqa: E402
+
 MIME_TYPES = MappingProxyType(
     {
         ".svg": "image/svg+xml",
@@ -61,7 +65,7 @@ def variants(folder: Path) -> list[tuple[str, Path]]:
         (
             path
             for path in folder.iterdir()
-            if path.is_file() and path.suffix.lower() in KINDS and path.stem != "gallery"  # skip our own screenshot
+            if not path.is_symlink() and path.is_file() and path.suffix.lower() in KINDS and path.stem != "gallery"
         ),
         key=_variant_sort_key,
     )
@@ -106,29 +110,10 @@ def sheet(folder: Path, title: str, items: Sequence[tuple[str, Path]] | None = N
     return page
 
 
-@cache
-def svg_checker() -> ModuleType:
-    """Load the shared diagrams-as-code SVG checker module."""
-    spec = importlib.util.spec_from_file_location("check_svg", SVG_CHECKER)
-    if spec is None or spec.loader is None or not SVG_CHECKER.is_file():
-        raise RuntimeError(f"SVG checker not found at {SVG_CHECKER}; open the HTML sheet instead")
-    module = importlib.util.module_from_spec(spec)
-    previous = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.dont_write_bytecode = previous
-    return module
-
-
 def screenshot(page: Path, count: int) -> Path:
     """Screenshot the sheet with headless Chrome, scripts and network blocked; a failed run keeps the old PNG."""
-    height = 96 + math.ceil(count / COLUMNS) * 260
-    result = svg_checker().screenshot(page, page.with_suffix(".png"), 1440, height)
-    if not isinstance(result, Path):
-        raise TypeError("SVG checker screenshot did not return a Path")
-    return result
+    height = 128 + math.ceil(count / COLUMNS) * 260
+    return chrome_screenshot(page, page.with_suffix(".png"), 1440, height)
 
 
 def _write_atomic_text(dest: Path, text: str) -> None:
@@ -148,6 +133,7 @@ def _write_atomic_text(dest: Path, text: str) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments, write gallery.html atomically, and optionally render gallery.png."""
+    signal.signal(signal.SIGTERM, raise_sigterm)
     parser = argparse.ArgumentParser(
         description=__doc__,
         allow_abbrev=False,

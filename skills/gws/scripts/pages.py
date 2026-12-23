@@ -10,6 +10,23 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+MAX_INPUT_BYTES = 50 * 1024 * 1024
+
+
+def _read_bounded_input(source: str) -> str:
+    limit = MAX_INPUT_BYTES + 1
+    if source == "-":
+        raw = bytes(sys.stdin.buffer.read(limit))
+    else:
+        path = Path(source)
+        if path.is_symlink():
+            raise ValueError("Refusing symlinked input file.")
+        with path.open("rb") as handle:
+            raw = handle.read(limit)
+    if len(raw) > MAX_INPUT_BYTES:
+        raise ValueError(f"Input exceeds {MAX_INPUT_BYTES} bytes limit.")
+    return raw.decode("utf-8")
+
 
 def _validate_page(page: object, field: str) -> dict[str, Any]:
     if not isinstance(page, dict) or "error" in page:
@@ -75,7 +92,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.items.strip():
         parser.error("--items must be a non-empty key name.")
     try:
-        text = sys.stdin.read() if args.input == "-" else Path(args.input).read_text(encoding="utf-8")
+        text = _read_bounded_input(args.input)
         result = collect(text, args.items, allow_incomplete=args.allow_incomplete)
     except UnicodeDecodeError:
         sys.stderr.write("pages: Input is not valid UTF-8; retain only UTF-8 gws stdout.\n")

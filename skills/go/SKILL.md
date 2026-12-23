@@ -30,7 +30,7 @@ Build lean, static, idiomatic Go libraries, CLIs, APIs, hypermedia web UIs, MCP 
 - [cli](references/cli/GUIDE.md): Build Go CLIs and unified server/MCP entrypoints with urfave/cli/v3, env sources, exit contracts, and optional Charm v2 TUIs.
 - [concurrency](references/concurrency.md): Build safe Go concurrency with context propagation, errgroup, signal.NotifyContext drain, testing/synctest, and leak checks.
 - [craft](references/craft/GUIDE.md): Apply maintainable Go craft, stdlib-first library floors, flat package layout, and explicit error boundaries.
-- [database-and-jobs](references/database-and-jobs.md): Configure Go persistence and jobs: pgx/v5, sqlc, CGO-free modernc.org/sqlite, pressly/goose/v3, river, and Cloud Tasks.
+- [database-and-jobs](references/database-and-jobs.md): Configure Go persistence and jobs: pgx/v5, sqlc, CGO-free modernc.org/sqlite, opt-in duckdb-go/v2, pressly/goose/v3, river, and Cloud Tasks.
 - [foundation](references/foundation/GUIDE.md): Configure Go module layout, mise tasks, golangci-lint v2, Lefthook, govulncheck, and project scaffolding.
 - [http-api](references/http-api/GUIDE.md): Build Go HTTP APIs with net/http ServeMux, huma/v2 (humago) OpenAPI 3.1/RFC 9457, root urfave/cli/v3 wiring, and graceful drain.
 - [language](references/language.md): Apply modern Go idioms: encoding/json/v2, stdlib uuid, new(expr), generic methods, os.Root, bounded exec, and go fix.

@@ -36,8 +36,9 @@ uv run --no-project --exclude-newer '2 days' \
 
 ### 2. Compile CSS and run the offline gate
 
-- Run [build_html.py](scripts/build_html.py) (`python3 -I`, stdlib only) with pinned `tailwindcss` ([tailwind](../../../web-frontend/references/tailwind.md), not globally bundled) to inline Tailwind and SHA-256-verified daisyUI.
-- Rejects external/relative assets, duplicate doctypes, and oversized files (`check file.html --json` audits existing HTML).
+- Run [build_html.py](scripts/build_html.py) (`python3 -I`, stdlib only) with `tailwindcss-extra` on `PATH` (or plain `tailwindcss` plus `--daisyui-dir`) per [tailwind](../../../web-frontend/references/tailwind.md).
+- `--theme fmind` requires `~/.agents/themes/{tailwind,daisyui}/fmind.css`, while `--theme neutral` and custom CSS files stay standalone.
+- Rejects external assets (including CSS-escaped URLs or @import and iframe srcdoc), duplicate doctypes, and oversized files (`check file.html --json` audits existing HTML).
 - Omit `--head-file` when there are no charts.
 
 ```bash
@@ -72,17 +73,7 @@ python3 -I ~/.agents/skills/write/references/html/scripts/build_html.py bundle \
 
 ## Documentation
 
-### External docs
-
 - [htpy docs](https://htpy.dev/)
 - [daisyUI standalone CLI](https://daisyui.com/docs/install/standalone/)
 - [Tailwind standalone CLI](https://tailwindcss.com/docs/installation/tailwind-cli)
-- [Altair docs](https://altair-viz.github.io/)
 - [Google Drive HTML preview](https://workspaceupdates.googleblog.com/2026/12/preview-html-files-natively-in-google-drive.html)
-
-### Companion skills
-
-- [write/mockups](../mockups.md)
-- [web-frontend](../../../web-frontend/SKILL.md)
-- [diagrams-as-code/charts](../../../diagrams-as-code/references/charts.md)
-- [gws](../../../gws/SKILL.md)

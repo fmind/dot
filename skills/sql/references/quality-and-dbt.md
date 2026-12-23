@@ -38,12 +38,12 @@ indent_unit = space
 tab_space_size = 4
 ```
 
-## `sqlfluff` & `dbt` (v2 Fusion & Legacy Core)
+## `sqlfluff` & `dbt` (Fusion & Core)
 
-- **Greenfield `dbt` v2 (Fusion Rust engine)**: Prefer `dbt` v2 (or Apache-2.0 `dbt-oss`) for static SQL analysis and a built-in DuckDB/ADBC adapter.
-- **Legacy Python `dbt-core`**: Keep `dbt-core` plus warehouse adapters (`dbt-bigquery`, `dbt-postgres`, `dbt-duckdb`) in a dedicated project env.
-- **Jinja and dbt SQL linting**: Use native `dbt lint` on `dbt` v2, `sqlfluff-templater-dbtoss` on `dbt-oss`, and reserve `sqlfluff-templater-dbt` for legacy `dbt-core` 1.x repos (it collides with `dbt-oss`).
-- **Strict gates and data contracts**: Define model `contracts` (`enforced: true` plus `data_type`) and `not_null`, `unique`, and `relationships` tests on boundary models, passing `--state <prod-manifest-dir> --defer` for slim PR builds.
+- **Greenfield `dbt` Fusion (v2 Rust engine)**: Prefer `dbt` Fusion (or Apache-2.0 `dbt-oss`) for static SQL analysis and a built-in DuckDB/ADBC adapter.
+- **Python `dbt-core`**: Keep `dbt-core` plus warehouse adapters (`dbt-bigquery`, `dbt-postgres`, `dbt-duckdb`) in a dedicated project env.
+- **SQL linting**: Use `dbt lint` on Fusion, `sqlfluff-templater-dbtoss` on `dbt-oss`, and `sqlfluff-templater-dbt` on `dbt-core` 1.x (collides with `dbt-oss`).
+- **Contracts and slim CI**: Set `contracts` (`enforced: true`, `data_type`) plus `not_null`, `unique`, and `relationships` tests, passing `--state <prod-manifest-dir> --defer`.
 
 ```bash
 uv run --locked sqlfluff lint
@@ -54,9 +54,5 @@ dbt build --warn-error
 
 - [sqruff](https://github.com/quarylabs/sqruff)
 - [SQLFluff docs](https://docs.sqlfluff.com/)
-- [dbt docs](https://docs.getdbt.com/)
 - [dbt contracts](https://docs.getdbt.com/docs/mesh/govern/model-contracts)
 - [dbt slim CI](https://docs.getdbt.com/docs/deploy/continuous-integration)
-- [postgres](postgres.md)
-- [gcloud/bigquery](../../gcloud/references/bigquery.md)
-- [mlops/polars](../../mlops/references/polars.md)

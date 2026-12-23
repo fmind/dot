@@ -1,0 +1,273 @@
+// Package tui provides an opt-in Bubble Tea v2 interactive terminal view.
+package tui
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
+)
+
+// Options configures an interactive TUI session.
+type Options struct {
+	Title string
+	// Items holds plain display labels; escape untrusted terminal text before passing it here.
+	Items     []string
+	AltScreen bool
+	Dark      bool
+	NoColor   bool
+	FPS       int
+	Input     io.Reader
+	Output    io.Writer
+	Env       []string
+}
+
+// DefaultOptions returns opinionated defaults for interactive terminal sessions.
+func DefaultOptions() Options {
+	return Options{
+		Title:     "<slug>",
+		Items:     []string{"Status", "Logs", "Settings"},
+		AltScreen: true,
+		Input:     os.Stdin,
+		Output:    os.Stdout,
+		Env:       os.Environ(),
+	}
+}
+
+// Theme groups adaptive semantic styles for light and dark terminals.
+type Theme struct {
+	Title    lipgloss.Style
+	Selected lipgloss.Style
+	Item     lipgloss.Style
+	Muted    lipgloss.Style
+	Error    lipgloss.Style
+	Frame    lipgloss.Style
+}
+
+// DefaultTheme builds an adaptive theme for light or dark terminal backgrounds.
+func DefaultTheme(isDark bool) Theme {
+	ld := lipgloss.LightDark(isDark)
+	primary := ld(lipgloss.Color("#174EA6"), lipgloss.Color("#8AB4F8"))
+	muted := ld(lipgloss.Color("#595D62"), lipgloss.Color("#9AA0A6"))
+	border := ld(lipgloss.Color("#9AA0A6"), lipgloss.Color("#5F6368"))
+	text := ld(lipgloss.Color("#202124"), lipgloss.Color("#E8EAED"))
+	selBG := ld(lipgloss.Color("#D2E3FC"), lipgloss.Color("#1F375B"))
+	errCol := ld(lipgloss.Color("#A50E0E"), lipgloss.Color("#F28B82"))
+
+	return Theme{
+		Title:    lipgloss.NewStyle().Bold(true).Foreground(primary),
+		Selected: lipgloss.NewStyle().Bold(true).Foreground(primary).Background(selBG).Padding(0, 1),
+		Item:     lipgloss.NewStyle().Foreground(text).Padding(0, 1),
+		Muted:    lipgloss.NewStyle().Foreground(muted),
+		Error:    lipgloss.NewStyle().Bold(true).Foreground(errCol),
+		Frame:    lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border).Padding(1, 2),
+	}
+}
+
+type keyMap struct {
+	Up     key.Binding
+	Down   key.Binding
+	Select key.Binding
+	Help   key.Binding
+	Quit   key.Binding
+}
+
+func defaultKeyMap() keyMap {
+	return keyMap{
+		Up: key.NewBinding(
+			key.WithKeys("up", "k"),
+			key.WithHelp("↑/k", "up"),
+		),
+		Down: key.NewBinding(
+			key.WithKeys("down", "j"),
+			key.WithHelp("↓/j", "down"),
+		),
+		Select: key.NewBinding(
+			key.WithKeys("enter"),
+			key.WithHelp("enter", "select"),
+		),
+		Help: key.NewBinding(
+			key.WithKeys("?"),
+			key.WithHelp("?", "help"),
+		),
+		Quit: key.NewBinding(
+			key.WithKeys("q", "ctrl+c"),
+			key.WithHelp("q", "quit"),
+		),
+	}
+}
+
+// ShortHelp returns bindings shown in compact footer help.
+func (k keyMap) ShortHelp() []key.Binding {
+	return []key.Binding{k.Up, k.Down, k.Select, k.Help, k.Quit}
+}
+
+// FullHelp returns grouped bindings shown when expanded help is toggled.
+func (k keyMap) FullHelp() [][]key.Binding {
+	return [][]key.Binding{
+		{k.Up, k.Down, k.Select},
+		{k.Help, k.Quit},
+	}
+}
+
+// Model holds Bubble Tea v2 state for the interactive list view.
+type Model struct {
+	opts     Options
+	keys     keyMap
+	help     help.Model
+	theme    Theme
+	cursor   int
+	selected string
+	width    int
+	height   int
+	err      error
+}
+
+// NewModel creates a Model using opts with safe fallbacks for zero fields.
+func NewModel(opts Options) Model {
+	if opts.Title == "" {
+		opts.Title = "<slug>"
+	}
+	h := help.New()
+	h.Styles = help.DefaultStyles(opts.Dark)
+	return Model{
+		opts:  opts,
+		keys:  defaultKeyMap(),
+		help:  h,
+		theme: DefaultTheme(opts.Dark),
+	}
+}
+
+// Selected returns the item confirmed with enter, or empty if quit early.
+func (m Model) Selected() string {
+	return m.selected
+}
+
+// Init requests the terminal background color so styles adapt automatically.
+func (m Model) Init() tea.Cmd {
+	return tea.RequestBackgroundColor
+}
+
+// Update handles terminal resize, background color, and keyboard events.
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		m.help.SetWidth(msg.Width)
+	case tea.BackgroundColorMsg:
+		isDark := msg.IsDark()
+		m.opts.Dark = isDark
+		m.theme = DefaultTheme(isDark)
+		m.help.Styles = help.DefaultStyles(isDark)
+	case tea.KeyPressMsg:
+		switch {
+		case key.Matches(msg, m.keys.Quit):
+			return m, tea.Quit
+		case key.Matches(msg, m.keys.Help):
+			m.help.ShowAll = !m.help.ShowAll
+		case key.Matches(msg, m.keys.Up):
+			if m.cursor > 0 {
+				m.cursor--
+			}
+		case key.Matches(msg, m.keys.Down):
+			if m.cursor < len(m.opts.Items)-1 {
+				m.cursor++
+			}
+		case key.Matches(msg, m.keys.Select):
+			if len(m.opts.Items) > 0 {
+				m.selected = m.opts.Items[m.cursor]
+			}
+			return m, tea.Quit
+		}
+	case error:
+		m.err = msg
+	}
+	return m, nil
+}
+
+// View renders the declarative Bubble Tea v2 view.
+func (m Model) View() tea.View {
+	var b strings.Builder
+	b.WriteString(m.theme.Title.Render(m.opts.Title))
+	b.WriteString("\n")
+	if m.err != nil {
+		b.WriteString(m.theme.Error.Render("error: " + m.err.Error()))
+		b.WriteString("\n\n")
+	}
+	if len(m.opts.Items) == 0 {
+		b.WriteString(m.theme.Muted.Render("No items available."))
+		b.WriteString("\n")
+	} else {
+		for i, item := range m.opts.Items {
+			if i == m.cursor {
+				b.WriteString(m.theme.Selected.Render("> " + item))
+			} else {
+				b.WriteString(m.theme.Item.Render("  " + item))
+			}
+			b.WriteString("\n")
+		}
+	}
+	b.WriteString("\n")
+	b.WriteString(m.help.View(m.keys))
+
+	body := m.theme.Frame.Render(b.String())
+	if m.width > 0 && m.height > 0 {
+		body = lipgloss.Place(m.width, m.height, lipgloss.Left, lipgloss.Top, body)
+	}
+	v := tea.NewView(body)
+	v.AltScreen = m.opts.AltScreen
+	v.WindowTitle = m.opts.Title
+	return v
+}
+
+func noColorEnv(env []string) bool {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "NO_COLOR="); ok && v != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// Run executes the TUI bound to ctx and returns the selected item if any.
+func Run(ctx context.Context, opts Options) (string, error) {
+	if opts.Input == nil {
+		opts.Input = os.Stdin
+	}
+	if opts.Output == nil {
+		opts.Output = os.Stdout
+	}
+	if opts.Env == nil {
+		opts.Env = os.Environ()
+	}
+	progOpts := []tea.ProgramOption{
+		tea.WithContext(ctx),
+		tea.WithInput(opts.Input),
+		tea.WithOutput(opts.Output),
+		tea.WithEnvironment(opts.Env),
+		tea.WithoutSignalHandler(),
+	}
+	// Force ASCII when NO_COLOR is set (colorprofile v0.4.3 lets CLICOLOR_FORCE override it on non-TTYs).
+	if opts.NoColor || noColorEnv(opts.Env) {
+		progOpts = append(progOpts, tea.WithColorProfile(colorprofile.ASCII))
+	}
+	if opts.FPS > 0 {
+		progOpts = append(progOpts, tea.WithFPS(opts.FPS))
+	}
+	finalModel, err := tea.NewProgram(NewModel(opts), progOpts...).Run()
+	if err != nil {
+		return "", fmt.Errorf("run tui: %w", err)
+	}
+	if m, ok := finalModel.(Model); ok {
+		return m.Selected(), nil
+	}
+	return "", nil
+}

@@ -53,16 +53,7 @@ dot context --project . --details
 
 ## Documentation
 
-### External references
-
 - [yq](https://mikefarah.gitbook.io/yq)
 - [Vale](https://docs.vale.sh/)
 - [Agent Skills specification](https://agentskills.io/specification)
-
-### Companion skills
-
-- [humanize](../../humanize/SKILL.md)
-- [full-review](../../full-review/SKILL.md)
-- [docs/repository](../../docs/references/repository/GUIDE.md)
-- [skillify](../SKILL.md)
 - [system-prompts](../../agent-frameworks/references/system-prompts.md)

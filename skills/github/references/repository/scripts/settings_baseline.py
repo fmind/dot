@@ -1,4 +1,5 @@
-"""Apply or check the solo-maintainer GitHub settings baseline for one repository through gh."""
+#!/usr/bin/env python3
+"""Apply or check the solo-maintainer GitHub settings baseline for one repository or an owner."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import urllib.parse
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -37,10 +39,11 @@ from _baseline_plan import (  # noqa: E402
     as_record,
     as_records,
     duplicates,
-    expectations,
     leftover_policies,
     plan,
 )
+
+_STDERR_LOCK = threading.Lock()
 
 TIMEOUT = 120
 OWNER_REPO_LIMIT = 1000
@@ -53,7 +56,12 @@ PLAN_GATED_403_MARKERS = (
     "make this repository public to enable this feature",
     "not available on your current plan",
 )
-__all__ = ["BaselineError", "NotFoundError", "apply", "expectations", "gh", "inspect", "main"]
+
+
+def _log_stderr(line: str) -> None:
+    with _STDERR_LOCK:
+        sys.stderr.write(line)
+        sys.stderr.flush()
 
 
 def gh(*args: str, body: object = None) -> str:
@@ -122,7 +130,7 @@ def enabled(path: str, *, no_content: bool = False) -> bool:
 
 def write(method: str, path: str, body: Record | None = None) -> None:
     """Log and execute one mutating GitHub API request via gh."""
-    sys.stderr.write(f"{method} {path}\n")
+    _log_stderr(f"{method} {path}\n")
     gh("api", "--method", method, *(("--input", "-") if body is not None else ()), path, body=body)
 
 
@@ -385,7 +393,7 @@ def apply(state: State, args: argparse.Namespace) -> None:
     flags = [*MERGE_FLAGS, *(f"--enable-{feature}=false" for feature in dict.fromkeys(args.disable))]
     if state.secret_scanning:
         flags += ["--enable-secret-scanning", "--enable-secret-scanning-push-protection"]
-    sys.stderr.write(shlex.join(["gh", "repo", "edit", state.repository, *flags]) + "\n")
+    _log_stderr(shlex.join(["gh", "repo", "edit", state.repository, *flags]) + "\n")
     gh("repo", "edit", state.repository, *flags)
     for method, path, body in writes:
         write(method, path, body)
@@ -437,27 +445,50 @@ def list_owner_repositories(owner: str) -> list[str]:
     return sorted(repos, key=str.lower)
 
 
-def _run_repository(repository: str, args: argparse.Namespace) -> tuple[Record, bool]:
-    before = after = inspect(repository)
-    if args.apply:
-        apply(before, args)
-        after = inspect(repository)
-    expected, notes, planned_writes = plan(after, args)
-    found = after.report
+def _drift_for(
+    state: State, args: argparse.Namespace
+) -> tuple[list[str], list[str], list[tuple[str, str, Record | None]]]:
+    expected, notes, planned_writes = plan(state, args)
+    found = state.report
     drift = [
         f"{key}: expected {json.dumps(value)}, found {json.dumps(found.get(key))}"
         for key, value in expected.items()
         if found.get(key) != value
     ]
-    problem = duplicates(after)
-    if problem:
+    if problem := duplicates(state):
         drift.append(problem)
-    drift += leftover_policies(after)
+    drift += leftover_policies(state)
+    return drift, notes, planned_writes
+
+
+def _run_repository(repository: str, args: argparse.Namespace) -> tuple[Record, bool]:
+    before = inspect(repository)
+    if problem := duplicates(before):
+        if args.apply:
+            raise BaselineError(f"{problem}; nothing was changed")
+        return {
+            "repository": repository,
+            "state": before.report,
+            "notes": [],
+            "drift": [problem],
+            "planned_writes": [],
+        }, True
+    drift, notes, planned_writes = _drift_for(before, args)
+    after = before
+    applied = False
+    if args.apply and drift:
+        apply(before, args)
+        after = inspect(repository)
+        drift, notes, planned_writes = _drift_for(after, args)
+        applied = True
+    found = after.report
     result: Record = {"repository": repository, "state": found, "notes": notes, "drift": drift}
     if args.apply:
-        result["changed"] = {
-            key: [before.report.get(key), value] for key, value in found.items() if before.report.get(key) != value
-        }
+        result["changed"] = (
+            {key: [before.report.get(key), value] for key, value in found.items() if before.report.get(key) != value}
+            if applied
+            else {}
+        )
     else:
         result["planned_writes"] = [{"method": method, "path": path} for method, path, _ in planned_writes]
     return result, bool(drift)

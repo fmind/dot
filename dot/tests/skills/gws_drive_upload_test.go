@@ -220,6 +220,8 @@ else: print(json.dumps({"id": "file_12345678", "name": "deck.pdf", "mimeType": "
 `, digest), []string{pdf, "--drive-folder", "folder_12345678"}, "size missing or mismatch"},
 		{"cross-mime-no-flag", `print(json.dumps({"id": "file_12345678", "mimeType": "text/plain", "trashed": False}))`, []string{pdf, "--file-id", "file_12345678"}, "expected 'application/pdf'"},
 		{"redact-token", `sys.stderr.write("Authorization: Bearer ya29.secret_tok token=xyz999\n"); sys.exit(1)`, []string{pdf, "--drive-folder", "folder_12345678"}, "failed"},
+		{"redact-exit0-api-error", `print(json.dumps({"error": {"message": "Bearer ya29.exit0_secret token=abc123"}}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "Google API error"},
+		{"redact-exit0-bad-stdout", `print("Authorization: Bearer ya29.bad_stdout token=zzz888")`, []string{pdf, "--drive-folder", "folder_12345678"}, "expected valid JSON"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -228,8 +230,10 @@ else: print(json.dumps({"id": "file_12345678", "name": "deck.pdf", "mimeType": "
 			if res.ExitCode != 1 || !strings.Contains(res.Stderr, tc.wantErr) {
 				t.Fatalf("%s: expected exit 1 with %q, got %+v", tc.name, tc.wantErr, res)
 			}
-			if tc.name == "redact-token" && (strings.Contains(res.Stderr, "ya29.secret_tok") || strings.Contains(res.Stderr, "xyz999")) {
-				t.Fatalf("token leaked in stderr: %q", res.Stderr)
+			for _, secret := range []string{"ya29.secret_tok", "xyz999", "ya29.exit0_secret", "abc123", "ya29.bad_stdout", "zzz888"} {
+				if strings.Contains(res.Stderr, secret) {
+					t.Fatalf("token %q leaked in stderr: %q", secret, res.Stderr)
+				}
 			}
 		})
 	}

@@ -13,6 +13,11 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import FrameType
+
+
+def _raise_sigterm(_signum: int, _frame: FrameType | None) -> None:
+    raise SystemExit(143)
 
 
 def build_clean_env(home: Path, path_env: str) -> dict[str, str]:
@@ -48,15 +53,21 @@ def record_tape(font_file: Path, tape: Path, *, validate_timeout: int = 15, reco
     """Validate and record a VHS tape with only the specified font inside a disposable HOME."""
     if validate_timeout <= 0 or record_timeout <= 0:
         raise ValueError("validate_timeout and record_timeout must be > 0")
-    if not font_file.is_file():
-        raise FileNotFoundError(f"Font file not found: {font_file}")
-    if not tape.is_file():
-        raise FileNotFoundError(f"Tape file not found: {tape}")
+    if not font_file.is_file() or font_file.is_symlink():
+        raise FileNotFoundError(f"Font file not found or is a symlink: {font_file}")
+    if not tape.is_file() or tape.is_symlink():
+        raise FileNotFoundError(f"Tape file not found or is a symlink: {tape}")
     vhs_bin = shutil.which("vhs")
     ffmpeg_bin = shutil.which("ffmpeg")
     if vhs_bin is None or ffmpeg_bin is None:
         missing = ", ".join(name for name, found in (("vhs", vhs_bin), ("ffmpeg", ffmpeg_bin)) if found is None)
         raise RuntimeError(f"Missing required tool(s) on PATH: {missing}")
+    shim_hits = [name for name, found in (("vhs", vhs_bin), ("ffmpeg", ffmpeg_bin)) if "mise/shims" in found]
+    if shim_hits:
+        joined = ", ".join(shim_hits)
+        raise RuntimeError(
+            f"Resolved mise shim(s) for {joined}; scrubbed HOME breaks shims. Run via `mise exec -- python3 -I ...`."
+        )
     existing_path = [entry for entry in os.environ.get("PATH", "").split(os.pathsep) if entry]
     path_dirs = list(dict.fromkeys([str(Path(vhs_bin).parent), str(Path(ffmpeg_bin).parent), *existing_path]))
     clean_path = os.pathsep.join(path_dirs)
@@ -72,6 +83,7 @@ def record_tape(font_file: Path, tape: Path, *, validate_timeout: int = 15, reco
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments and record a VHS tape in a clean temporary HOME."""
+    signal.signal(signal.SIGTERM, _raise_sigterm)
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     if sys.version_info >= (3, 14):
         parser.suggest_on_error = True

@@ -2,11 +2,18 @@ package report_test
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/report"
 )
+
+var ansiSGR = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+func stripANSI(s string) string {
+	return ansiSGR.ReplaceAllString(s, "")
+}
 
 type ttyBuffer struct {
 	bytes.Buffer
@@ -49,8 +56,8 @@ func TestWriteTablePlainStyledAndClipped(t *testing.T) {
 	if !strings.Contains(styled.String(), "\x1b[1;34mNAME\x1b[0m") || !strings.Contains(styled.String(), "\x1b[1;32mok\x1b[0m") {
 		t.Fatalf("missing expected ANSI styling: %q", styled.String())
 	}
-	if report.StripANSI(styled.String()) != wantPlain {
-		t.Fatalf("stripped styled != plain:\n%q\n%q", report.StripANSI(styled.String()), wantPlain)
+	if stripANSI(styled.String()) != wantPlain {
+		t.Fatalf("stripped styled != plain:\n%q\n%q", stripANSI(styled.String()), wantPlain)
 	}
 }
 

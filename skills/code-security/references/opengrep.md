@@ -69,10 +69,6 @@ macos-arm64 = { asset_pattern = "opengrep_osx_arm64" }
 ## Documentation
 
 - [Opengrep](https://www.opengrep.dev/)
-- [opengrep](https://github.com/opengrep/opengrep)
-- [opengrep releases](https://github.com/opengrep/opengrep/releases)
 - [opengrep-rules](https://github.com/opengrep/opengrep-rules)
-- [code-review](code-review/GUIDE.md)
 - [betterleaks](betterleaks.md)
-- [trivy](trivy/GUIDE.md)
 - [sonarqube](sonarqube.md)

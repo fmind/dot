@@ -71,8 +71,6 @@ if status is-interactive
     # m:mise
     abbr -a m mise
     abbr -a mr "mise run"
-    # n:npm
-    abbr -a n npm
     # o:open
     if test (uname -s) = Darwin
         abbr -a o open

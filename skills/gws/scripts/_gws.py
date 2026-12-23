@@ -47,12 +47,11 @@ def parse_gws_json(raw: str, *, context: str = "gws") -> dict[str, Any]:
                 break
             if end == len(text) and isinstance(parsed, dict):
                 if "error" in parsed:
-                    raise RuntimeError(
-                        f"{context}: Google API error: {json.dumps(parsed['error'], ensure_ascii=False)[:300]}"
-                    )
+                    detail = _redact_text(json.dumps(parsed["error"], ensure_ascii=False))[:300]
+                    raise RuntimeError(f"{context}: Google API error: {detail}")
                 return parsed
             break
-    raise RuntimeError(f"{context}: expected valid JSON object on stdout, got: {text[:200]}")
+    raise RuntimeError(f"{context}: expected valid JSON object on stdout, got: {_redact_text(text)[:200]}")
 
 
 def _extract_json_error(raw: str) -> str | None:

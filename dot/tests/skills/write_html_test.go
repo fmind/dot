@@ -106,7 +106,7 @@ func TestBundleAndCheckCLIEndToEndWithFakeTailwind(t *testing.T) {
 	plugins := writeFakePlugins(t, filepath.Join(tmp, "plugins"))
 	binDir := filepath.Join(tmp, "bin")
 	logPath := filepath.Join(tmp, "tw.jsonl")
-	installFakeTailwind(t, binDir, logPath, ".btn{background:#1f2937}")
+	installFakeTailwind(t, binDir, logPath, `.md\:grid-cols-3{display:grid}.py-2\.5{padding:.625rem}.max-w-\[1152px\]{max-width:1152px}.\32 xl\:flex{display:flex}`)
 	py := testkit.RequireNativeBinary(t, "python3")
 	env := testkit.BaseEnv(t, tmp, "PATH="+strings.Join([]string{binDir, filepath.Dir(py), "/usr/bin:/bin"}, string(os.PathListSeparator)))
 
@@ -177,6 +177,51 @@ func TestBundleAndCheckCLIEndToEndWithFakeTailwind(t *testing.T) {
 	noTWEnv := testkit.BaseEnv(t, tmp, "PATH="+noTW)
 	if r := runBuildHTML(t, noTWEnv, "bundle", body, "-o", filepath.Join(tmp, "y.html"), "--daisyui-dir", plugins); r.ExitCode != 1 || !strings.Contains(r.Stderr, "tailwindcss") {
 		t.Fatalf("missing tailwindcss should fail closed: %+v", r)
+	}
+
+	// tailwindcss-extra works natively without --daisyui-dir.
+	extraBin := filepath.Join(tmp, "extra-bin")
+	extraLog := filepath.Join(tmp, "extra.jsonl")
+	testkit.WriteExecutable(t, filepath.Join(extraBin, "tailwindcss-extra"), fmt.Sprintf("#!%s\nimport json, sys\nfrom pathlib import Path\nargs = sys.argv[1:]\nPath(%q).write_text(Path(args[args.index('-i')+1]).read_text())\nPath(args[args.index('-o')+1]).write_text('.btn{color:#000}')\n", py, extraLog), 0o755)
+	extraEnv := testkit.BaseEnv(t, tmp, "PATH="+strings.Join([]string{extraBin, filepath.Dir(py), "/usr/bin:/bin"}, string(os.PathListSeparator)))
+	extraOut := filepath.Join(tmp, "extra.html")
+	if r := runBuildHTML(t, extraEnv, "bundle", body, "-o", extraOut, "--theme", "neutral", "--json"); r.ExitCode != 0 {
+		t.Fatalf("tailwindcss-extra bundle failed: %+v", r)
+	}
+	if inCSS, _ := os.ReadFile(extraLog); !strings.Contains(string(inCSS), `@plugin "daisyui"`) {
+		t.Fatalf("expected native @plugin \"daisyui\" for tailwindcss-extra: %s", inCSS)
+	}
+
+	// Missing ~/.agents/themes fails closed for --theme fmind.
+	if r := runBuildHTML(t, extraEnv, "bundle", body, "-o", filepath.Join(tmp, "f.html"), "--theme", "fmind"); r.ExitCode != 1 || !strings.Contains(r.Stderr, "--theme neutral") {
+		t.Fatalf("missing fmind theme should fail closed: %+v", r)
+	}
+
+	// CSS-escaped URLs/@import, string-smuggled comments, zero-whitespace @import, and iframe srcdoc all fail closed.
+	bypassCases := []struct {
+		name string
+		html string
+		want string
+	}{
+		{"hex_import", `<!doctype html><html><head><style>@\69 ` + `m` + `port "https://evil.example/a.css";</style></head><body></body></html>`, "evil.example/a.css"},
+		{"hex_url", `<!doctype html><html><head><style>.a{background:\75 rl(https://evil.example/b.png)}</style></head><body></body></html>`, "evil.example/b.png"},
+		{"punct_url", `<!doctype html><html><head><style>.b{background:url(https\:\/\/evil.example/c.png)}</style></head><body></body></html>`, "evil.example/c.png"},
+		{"comment_in_string", `<!doctype html><html><head><style>.x{content:"/*";background:url(https://evil.example/d.png);content:"*/"}</style></head><body></body></html>`, "evil.example/d.png"},
+		{"tight_import", `<!doctype html><html><head><style>@import"https://evil.example/e.css";</style></head><body></body></html>`, "evil.example/e.css"},
+		{"crlf_hex_import", "<!doctype html><html><head><style>@\\69\r\n" + "m" + "port\"https://evil.example/crlf1.css\";</style></head><body></body></html>", "evil.example/crlf1.css"},
+		{"crlf_hex_url", "<!doctype html><html><head><style>.a{background:\\75\r\nrl(https://evil.example/crlf2.png)}</style></head><body></body></html>", "evil.example/crlf2.png"},
+		{"crlf_hex_imageset", "<!doctype html><html><head><style>.a{background:\\69\r\nmage-set(\"https://evil.example/crlf3.png\" 1x)}</style></head><body></body></html>", "evil.example/crlf3.png"},
+		{"unquoted_url_comment", `<!doctype html><html><head><style>.a{background:url(data:image/svg+xml,/*);background-image:url(https://evil.example/u.png);/* */}</style></head><body></body></html>`, "evil.example/u.png"},
+		{"escaped_slash_star", `<!doctype html><html><head><style>.a{content:\/*;background:url(https://evil.example/s.png);}</style></head><body></body></html>`, "evil.example/s.png"},
+		{"newline_string_desync", "<!doctype html><html><head><style>.a{content:\"\n;x:\"/*\";background:url(https://evil.example/n.png);content:\"*/\"}</style></head><body></body></html>", "evil.example/n.png"},
+		{"iframe_srcdoc", `<!doctype html><html><body><iframe srcdoc='<img src="https://evil.example/f.png">'></iframe></body></html>`, "evil.example/f.png"},
+	}
+	for _, tc := range bypassCases {
+		p := writeFile(t, tmp, tc.name+".html", tc.html)
+		r := runBuildHTML(t, env, "check", p, "--json")
+		if r.ExitCode != 1 || r.Stderr != "" || !strings.Contains(r.Stdout, tc.want) {
+			t.Fatalf("%s --json check unexpected: %+v", tc.name, r)
+		}
 	}
 }
 

@@ -20,6 +20,34 @@ import (
 	"google.golang.org/genai"
 )
 
+var (
+	errSIGINT  = errors.New("interrupted by SIGINT")
+	errSIGTERM = errors.New("terminated by SIGTERM")
+)
+
+func signalContext() (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case sig := <-sigCh:
+			// Restore default handling so a second signal terminates immediately.
+			signal.Stop(sigCh)
+			if sig == syscall.SIGTERM {
+				cancel(errSIGTERM)
+			} else {
+				cancel(errSIGINT)
+			}
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(sigCh)
+		cancel(nil)
+	}
+}
+
 // GreetArgs defines input parameters for the greet tool.
 type GreetArgs struct {
 	Name string `json:"name" jsonschema:"Name to greet"`
@@ -38,6 +66,19 @@ func greetTool(_ agent.Context, args GreetArgs) (GreetResult, error) {
 	return GreetResult{Message: "Hello, " + name + "!"}, nil
 }
 
+func exitCodeForError(ctx context.Context, err error) int {
+	if errors.Is(err, context.Canceled) {
+		switch cause := context.Cause(ctx); {
+		case errors.Is(cause, errSIGTERM):
+			return 143
+		case errors.Is(cause, errSIGINT):
+			return 130
+		}
+	}
+	_, _ = fmt.Fprintf(os.Stderr, "run agent: %v\n", err)
+	return 1
+}
+
 func run(args []string) int {
 	project := strings.TrimSpace(os.Getenv("GOOGLE_CLOUD_PROJECT"))
 	if project == "" {
@@ -53,7 +94,7 @@ func run(args []string) int {
 	if location == "" {
 		location = "global"
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signalContext()
 	defer stop()
 	model, err := gemini.NewModel(ctx, modelName, &genai.ClientConfig{
 		Backend:  genai.BackendVertexAI,
@@ -84,8 +125,7 @@ func run(args []string) int {
 	}
 	l := full.NewLauncher()
 	if err := l.Execute(ctx, &launcher.Config{AgentLoader: agent.NewSingleLoader(root)}, args); err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "run agent: %v\n", err)
-		return 1
+		return exitCodeForError(ctx, err)
 	}
 	return 0
 }

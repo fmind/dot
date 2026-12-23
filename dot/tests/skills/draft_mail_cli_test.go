@@ -2,11 +2,15 @@ package skills_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 func sampleParentMessage() map[string]any {
@@ -64,8 +68,8 @@ func TestDraftMailCLILiveWorkflowCreateAndUpdate(t *testing.T) {
 	for _, c := range calls {
 		ctxs = append(ctxs, mailCallContext(c.Args))
 	}
-	if !slices.Equal(ctxs, []string{"sendAs.list", "sendAs.get", "drafts.create", "drafts.get"}) {
-		t.Fatalf("call order = %v", ctxs)
+	if diff := cmp.Diff([]string{"sendAs.list", "sendAs.get", "drafts.create", "drafts.get"}, ctxs); diff != "" {
+		t.Fatalf("call order mismatch (-want +got):\n%s", diff)
 	}
 
 	updRes, updCalls := runDraftEmail(t, scen, bodyFile, "--draft-id", "r-draft-101", "--from", "github@fmind.dev", "--to", "alice@example.com", "--subject", "Weekly status (revised)")
@@ -76,8 +80,8 @@ func TestDraftMailCLILiveWorkflowCreateAndUpdate(t *testing.T) {
 	for _, c := range updCalls {
 		updCtxs = append(updCtxs, mailCallContext(c.Args))
 	}
-	if !slices.Equal(updCtxs, []string{"sendAs.get", "drafts.update", "drafts.get"}) {
-		t.Fatalf("update call order = %v", updCtxs)
+	if diff := cmp.Diff([]string{"sendAs.get", "drafts.update", "drafts.get"}, updCtxs); diff != "" {
+		t.Fatalf("update call order mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -94,8 +98,11 @@ func TestDraftMailCLISinglePrivateStagingDir(t *testing.T) {
 		cwds[c.Cwd] = true
 		ctxs = append(ctxs, mailCallContext(c.Args))
 	}
-	if !slices.Equal(ctxs, []string{"sendAs.list", "sendAs.get", "messages.get", "drafts.create", "drafts.get"}) || len(cwds) != 1 {
-		t.Fatalf("expected 1 staging dir and 5 calls: cwds=%v ctxs=%v", cwds, ctxs)
+	if len(cwds) != 1 {
+		t.Fatalf("expected 1 staging dir, got %v", cwds)
+	}
+	if diff := cmp.Diff([]string{"sendAs.list", "sendAs.get", "messages.get", "drafts.create", "drafts.get"}, ctxs); diff != "" {
+		t.Fatalf("call order mismatch (-want +got):\n%s", diff)
 	}
 	for dir := range cwds {
 		if _, err := os.Stat(dir); err == nil {
@@ -187,5 +194,44 @@ func TestDraftMailCLIDraftsCreateNeverRetriesTransientErrors(t *testing.T) {
 	}
 	if creates != 1 {
 		t.Fatalf("drafts.create must never retry, got %d attempts", creates)
+	}
+}
+
+func TestDraftMailCLIRetriesTransientStdoutJSONWithStderrBanner(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	py := testkit.RequireNativeBinary(t, "python3")
+	bodyFile := writeFile(t, tmp, "body.html", "<p>Retry test.</p>")
+	countPath := filepath.Join(tmp, "attempts.txt")
+	fakeGWS := fmt.Sprintf(`#!%s
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+if "sendAs" in args and "list" in args:
+    cnt_file = Path(%q)
+    n = int(cnt_file.read_text()) if cnt_file.exists() else 0
+    cnt_file.write_text(str(n + 1))
+    if n == 0:
+        sys.stderr.write("Using keyring backend: file\n")
+        sys.stdout.write(json.dumps({"error": {"message": "HTTP request failed"}}) + "\n")
+        sys.exit(1)
+    print(json.dumps({"sendAs": [{"sendAsEmail": "github@fmind.dev", "isDefault": True}]}))
+elif "sendAs" in args and "get" in args:
+    print(json.dumps({"sendAsEmail": "github@fmind.dev", "displayName": "Fmind", "isDefault": True, "signature": %q}))
+elif "drafts" in args and "create" in args:
+    print(json.dumps({"id": "r-draft-retry"}))
+elif "drafts" in args and "get" in args:
+    print(json.dumps({"id": "r-draft-retry", "message": {"id": "msg-retry", "threadId": "th-retry"}}))
+else:
+    sys.exit(2)
+`, py, countPath, sampleSigHTML)
+	testkit.WriteExecutable(t, filepath.Join(tmp, "gws"), fakeGWS, 0o755)
+	env := testkit.BaseEnv(t, tmp, "PATH="+tmp+string(os.PathListSeparator)+filepath.Dir(py)+string(os.PathListSeparator)+"/usr/bin:/bin")
+	res := testkit.RunPythonScript(t, draftEmailScript, testkit.RunOpts{Env: env}, bodyFile, "--to", "alice@example.com", "--subject", "Retry")
+	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "r-draft-retry") {
+		t.Fatalf("expected transient retry to succeed: %+v", res)
+	}
+	if b, err := os.ReadFile(countPath); err != nil || strings.TrimSpace(string(b)) != "2" {
+		t.Fatalf("expected 2 sendAs.list attempts, got %q (err=%v)", string(b), err)
 	}
 }

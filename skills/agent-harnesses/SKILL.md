@@ -24,7 +24,7 @@ dot context --check
 <!-- guides:start -->
 
 - [agy-cli](references/agy-cli/GUIDE.md): Operate agy CLI sessions, managed settings, auth, hooks, and custom agents.
-- [antigravity-sdk](references/antigravity-sdk/GUIDE.md): Python SDK orchestration, policy, subagents, and lifecycle.
+- [antigravity-sdk](references/antigravity-sdk/GUIDE.md): Orchestrate google-antigravity Python SDK agents, policies, subagents, and local/LiteRT/OpenAI models.
 - [copilot](references/copilot.md): Copilot CLI sessions, non-interactive flags, folder trust, and extensions.
 - [cross-harness-agents](references/cross-harness-agents.md): Decide when a custom agent role pays off, write per-host definitions, and verify discovery.
 - [headless-review](references/headless-review/GUIDE.md): Structured headless agy review with JSON schema and fail-closed exit checks.
@@ -45,11 +45,6 @@ dot context --check
 ## Documentation
 
 - [Antigravity CLI](https://antigravity.google/docs/cli/reference/)
-- [Python SDK](https://antigravity.google/docs/sdk/overview/)
-- [Remote Control](https://antigravity.google/docs/remote-control/)
 - [MCP](https://modelcontextprotocol.io/docs/getting-started/intro)
 - [AGENTS.md](https://agents.md)
 - [subagent](../subagent/SKILL.md)
-- [skillify](../skillify/SKILL.md)
-- [docs](../docs/SKILL.md)
-- [dot-cli](../dot-cli/SKILL.md)

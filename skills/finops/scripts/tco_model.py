@@ -297,7 +297,10 @@ def _read_bounded_scenario(source: str) -> str:
     if source == "-":
         raw = bytes(sys.stdin.buffer.read(limit))
     else:
-        with Path(source).open("rb") as handle:
+        path = Path(source)
+        if path.is_symlink():
+            raise ValueError(f"Refusing symlinked scenario file: {source}")
+        with path.open("rb") as handle:
             raw = handle.read(limit)
     if len(raw) > MAX_INPUT_BYTES:
         raise ValueError(f"Scenario input exceeds {MAX_INPUT_BYTES} bytes limit")
@@ -322,7 +325,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(f"--months must be between 1 and {MAX_MONTHS}")
     try:
         raw = _read_bounded_scenario(args.scenario)
-        report = evaluate_scenario(json.loads(raw), args.months)
+        report = evaluate_scenario(json.loads(raw, parse_float=Decimal), args.months)
     except ArithmeticError as error:
         msg = f"Decimal arithmetic overflow or invalid operation ({type(error).__name__})"
         sys.stderr.write((json.dumps({"ok": False, "error": msg}) if args.as_json else f"Error: {msg}") + "\n")

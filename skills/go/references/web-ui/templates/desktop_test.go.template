@@ -1,0 +1,16 @@
+package main
+
+import (
+	"log/slog"
+	"testing"
+)
+
+func TestNewDesktopApp(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.DiscardHandler)
+	app := newDesktopApp(logger)
+	if app == nil {
+		t.Fatal("newDesktopApp returned nil")
+	}
+}

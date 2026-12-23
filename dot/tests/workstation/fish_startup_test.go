@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -112,8 +114,8 @@ func TestPluginsRunsLiveInteractiveInit(t *testing.T) {
 		"starship init fish",
 		"zoxide init fish",
 	}
-	if got := readFileLines(t, calls); !slices.Equal(got, wantCalls) {
-		t.Fatalf("calls = %v, want %v", got, wantCalls)
+	if diff := cmp.Diff(wantCalls, readFileLines(t, calls)); diff != "" {
+		t.Fatalf("calls mismatch (-want +got):\n%s", diff)
 	}
 
 	emptyHome := filepath.Join(tmp, "empty")
@@ -207,8 +209,11 @@ func TestThemeFishLoadsFmindColorsWithoutErrors(t *testing.T) {
 	env := cleanFishEnv(t, tmp, "PATH=/usr/bin:/bin", "ZELLIJ=0", "XDG_CONFIG_HOME="+filepath.Join(tmp, ".config"))
 	cmd := "source dot_config/fish/config.fish; set_color $fish_color_command >/dev/null; or exit 1; set_color $fish_color_keyword >/dev/null; or exit 1; printf \"cmd=%s\\nkw=%s\\n\" (string join , -- $fish_color_command[1]) (string join , -- $fish_color_keyword[1..2])"
 	res := runFishNoCfg(t, cmd, fishOpts{env: env, interactive: true})
-	if res.ExitCode != 0 || res.Stderr != "" || !slices.Equal(splitLines(res.Stdout), []string{"cmd=174ea6", "kw=174ea6,--bold"}) {
+	if res.ExitCode != 0 || res.Stderr != "" {
 		t.Fatalf("theme failed: %+v", res)
+	}
+	if diff := cmp.Diff([]string{"cmd=174ea6", "kw=174ea6,--bold"}, splitLines(res.Stdout)); diff != "" {
+		t.Fatalf("theme output mismatch (-want +got):\n%s", diff)
 	}
 	if err := os.Remove(themeFile); err != nil {
 		t.Fatal(err)

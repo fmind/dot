@@ -4,10 +4,11 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -208,8 +209,8 @@ func TestDotHooksPassSourcePathLiterallyDuringApply(t *testing.T) {
 		}
 		got := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 		want := []string{"sync", "--source", source, "--quiet", "trust", "all", source}
-		if !slices.Equal(got, want) {
-			t.Fatalf("%q: got %v, want %v", name, got, want)
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Fatalf("%q mismatch (-want +got):\n%s", name, diff)
 		}
 	}
 }

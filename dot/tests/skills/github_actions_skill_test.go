@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -429,8 +431,8 @@ func TestRegistryPromotionPreservesDigestAndRejectsInvalidTags(t *testing.T) {
 				want = append(want, "--tag", "ghcr.io/example/project:latest")
 			}
 			want = append(want, image)
-			if !slices.Equal(got, want) {
-				t.Fatalf("docker args = %v, want %v", got, want)
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Fatalf("docker args mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

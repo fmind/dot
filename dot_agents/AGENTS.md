@@ -16,6 +16,7 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 ### Engineering rigor
 
 - **Use live evidence**: Inspect live files, outputs, and primary sources before acting or claiming done, and never invent facts, numbers, or URLs.
+- **Trace ports and processes**: Use `witr` with `--json` for stuck ports, processes, or containers, noting exit code `1` means warnings rather than failure.
 - **Keep changes simple**: Scope edits tightly and prefer deleting or simplifying over adding wrappers or boilerplate.
 - **Fail closed**: Never swallow errors or leave stubs behind.
 - **Verify test-first**: Follow red -> green -> refactor on behavior changes by proving assertion-level red before coding, freezing tests during implementation, and auditing test diffs before claiming green (using black-box acceptance claims on public boundaries).
@@ -43,7 +44,7 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 
 ### Deliverables and chat
 
-- **Humanize external prose**: Apply `humanize` to external prose, align before large deliverables, and validate open-ended docs or decks via `draft` before `write`.
+- **Humanize external prose**: Apply `humanize` to external prose, align before large deliverables, and validate open-ended docs or decks as a draft in `write` before finalizing.
 - **Use chat Markdown only**: Never call `ask_question` or similar interactive widgets, and never recommend `/grill-me`.
 - **Add `## Decisions` when earned**: List up to 10 granular, single-topic in-scope choices (`1.` to `10.`) as a tight list with indented sub-bullets (`- 1.1`, `- 1.2`), placing `**(Recommended)**` first with a 1-line why.
 - **Add `## Suggestions` when earned**: List up to 10 granular, single-line out-of-scope follow-ups as tight bullets (`- a.` to `- j.`), ordered `**(Strongly Recommended)**`, `**(Recommended)**`, then `**(Optional)**`.

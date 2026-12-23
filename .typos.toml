@@ -17,6 +17,7 @@ extend-ignore-re = [
 ]
 
 [default.extend-identifiers]
+BackgroundColour = "BackgroundColour" # Wails v3 application.WebviewWindowOptions field
 MITRE = "MITRE" # MITRE ATLAS framework
 PNGs = "PNGs" # plural acronym (split as PN+Gs)
 certifi = "certifi" # Python CA bundle package (built-in for .py only)

@@ -21,7 +21,7 @@ git switch -c <branch> <base>
 ### 2. Choose the right isolation mode
 
 - Use a detached worktree to inspect a commit, a branch worktree to build on a branch, or a disposable clone when uncommitted edits or independent refs and hooks are needed.
-- `invoke_subagent` with `Workspace="share"` or `"branch"` snapshots staged, unstaged, and untracked edits up to 100k entries or 4 GiB automatically per [agy features](../../agent-harnesses/references/agy-cli/references/features.md).
+- `invoke_subagent` with `Workspace="share"` or `"branch"` snapshots staged, unstaged, and untracked edits automatically per [agy features](../../agent-harnesses/references/agy-cli/references/features.md).
 
 ```bash
 # inspect a commit:

@@ -7,7 +7,7 @@ description: "Find Google developer docs and vendor skills (google/skills) acros
 
 Discover vendor skills in [google/skills](https://github.com/google/skills).
 
-Local owners stay authoritative: [gcloud](../SKILL.md), [cloud-run](cloud-run/GUIDE.md), [infra](../../infra/SKILL.md), [gws](../../gws/SKILL.md), [agent-harnesses](../../agent-harnesses/SKILL.md), [agent-frameworks](../../agent-frameworks/SKILL.md), and [orchestration-and-competitions](../../mlops/references/orchestration-and-competitions.md).
+Local owners stay authoritative: [gcloud](../SKILL.md), [cloud-run](cloud-run/GUIDE.md), [infra](../../infra/SKILL.md), [gws](../../gws/SKILL.md), [agent-harnesses](../../agent-harnesses/SKILL.md), and [agent-frameworks](../../agent-frameworks/SKILL.md).
 
 ## Workflow
 
@@ -17,7 +17,7 @@ Local owners stay authoritative: [gcloud](../SKILL.md), [cloud-run](cloud-run/GU
 
 ```bash
 curl -fsSL --max-time 10 https://raw.githubusercontent.com/google/skills/main/index.json \
-  | jq -r '.skills[] | select((.name + " " .description) | test("bigquery"; "i")) | .name'
+  | jq -r '.skills[] | select(((.name // "") + " " + (.description // "")) | test("bigquery"; "i")) | .name'
 ```
 
 ### 2. Audit before installing

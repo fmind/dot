@@ -66,7 +66,7 @@ func findEmails(text string) []emailHit {
 }
 
 type tokenMatcher struct {
-	re *regexp.Regexp
+	res []*regexp.Regexp
 }
 
 func compileTokens(tokens []string) tokenMatcher {
@@ -80,36 +80,39 @@ func compileTokens(tokens []string) tokenMatcher {
 		}
 		return strings.Compare(a, b)
 	})
-	parts := make([]string, 0, len(sorted))
+	sorted = slices.Compact(sorted)
+	res := make([]*regexp.Regexp, 0, len(sorted))
 	for _, tok := range sorted {
 		if tok != "" {
-			parts = append(parts, regexp.QuoteMeta(tok))
+			res = append(res, regexp.MustCompile(`(?i)`+regexp.QuoteMeta(tok)))
 		}
 	}
-	if len(parts) == 0 {
+	if len(res) == 0 {
 		return tokenMatcher{}
 	}
-	return tokenMatcher{re: regexp.MustCompile(`(?i)(?:` + strings.Join(parts, "|") + `)`)}
+	return tokenMatcher{res: res}
 }
 
 func (m tokenMatcher) find(text string) []string {
-	if m.re == nil || text == "" {
+	if len(m.res) == 0 || text == "" {
 		return nil
 	}
 	seen := make(map[string]struct{})
 	var found []string
-	for _, loc := range m.re.FindAllStringIndex(text, -1) {
-		start, end := loc[0], loc[1]
-		if start > 0 && isASCIIAlphaNum(text[start-1]) {
-			continue
-		}
-		if end < len(text) && isASCIIAlphaNum(text[end]) {
-			continue
-		}
-		orig := text[start:end]
-		if _, ok := seen[orig]; !ok {
-			seen[orig] = struct{}{}
-			found = append(found, orig)
+	for _, re := range m.res {
+		for _, loc := range re.FindAllStringIndex(text, -1) {
+			start, end := loc[0], loc[1]
+			if start > 0 && isASCIIAlphaNum(text[start-1]) {
+				continue
+			}
+			if end < len(text) && isASCIIAlphaNum(text[end]) {
+				continue
+			}
+			orig := text[start:end]
+			if _, ok := seen[orig]; !ok {
+				seen[orig] = struct{}{}
+				found = append(found, orig)
+			}
 		}
 	}
 	return found
@@ -146,11 +149,6 @@ func scanTextWith(rel, text string, matcher tokenMatcher) []string {
 		findings = append(findings, fmt.Sprintf("%s: contains local workstation identifier %q %s", rel, tok, hostHint))
 	}
 	return findings
-}
-
-// ScanText scans text content for unapproved emails, SSH key comments, and local identifiers.
-func ScanText(rel, text string, tokens []string) []string {
-	return scanTextWith(rel, text, compileTokens(tokens))
 }
 
 func scanBlobBytes(rel string, raw []byte, matcher tokenMatcher) []string {

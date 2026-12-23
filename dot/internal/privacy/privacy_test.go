@@ -69,54 +69,6 @@ func writePrivFile(t *testing.T, path string, data []byte) {
 	}
 }
 
-func TestScanTextEmailsSSHAndTokens(t *testing.T) {
-	t.Parallel()
-
-	badEmail := "alice@" + "corp.private"
-	goodEmail := "alice@fmind.dev"
-	sshKey := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + " alice@laptop"
-	tokens := []string{"secretcorp"}
-
-	if hits := privacy.ScanText("ok.txt", goodEmail, tokens); len(hits) != 0 {
-		t.Fatalf("unexpected hit on allowed email: %v", hits)
-	}
-	hits := privacy.ScanText("leak.txt", "mail\\n"+badEmail+"\n"+sshKey+"\nSecretCorp!\nsecretcorporation", tokens)
-	joined := strings.Join(hits, "\n")
-	if !strings.Contains(joined, "corp.private") {
-		t.Fatalf("missing unapproved email finding: %v", hits)
-	}
-	if !strings.Contains(joined, "SSH key comment") {
-		t.Fatalf("missing SSH comment finding: %v", hits)
-	}
-	if !strings.Contains(joined, "SecretCorp") {
-		t.Fatalf("missing token finding: %v", hits)
-	}
-	if strings.Contains(joined, "secretcorporation") {
-		t.Fatalf("token boundary check failed: %v", hits)
-	}
-
-	trailingEmail := "bob@" + "secret.corp"
-	trailing := privacy.ScanText("dot.txt", "contact: "+trailingEmail+".", tokens)
-	trailingJoined := strings.Join(trailing, "\n")
-	if !strings.Contains(trailingJoined, trailingEmail) || strings.Contains(trailingJoined, trailingEmail+".") {
-		t.Fatalf("trailing-dot email backtrack failed: %v", trailing)
-	}
-
-	// Case-expanding Unicode characters (İ U+0130, K U+212A) must not panic or slice tokens incorrectly.
-	unicodeHits := privacy.ScanText("uni.txt", "İİİ prefix K secretcorp suffix İ", tokens)
-	if !strings.Contains(strings.Join(unicodeHits, "\n"), "secretcorp") {
-		t.Fatalf("unicode case-fold token detection failed: %v", unicodeHits)
-	}
-}
-
-func FuzzScanText(f *testing.F) {
-	f.Add("hello@example.com")
-	f.Add("foo@" + "bar.corp ssh-ed25519 AAAA " + "user" + "@host")
-	f.Fuzz(func(_ *testing.T, input string) {
-		_ = privacy.ScanText("fuzz.txt", input, []string{"acmehost"})
-	})
-}
-
 func TestWorkstationTokensExtractionAndErrors(t *testing.T) {
 	t.Parallel()
 

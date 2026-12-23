@@ -1,0 +1,68 @@
+package privacy
+
+import (
+	"strings"
+	"testing"
+)
+
+func scanText(rel, text string, tokens []string) []string {
+	return scanTextWith(rel, text, compileTokens(tokens))
+}
+
+func TestScanTextEmailsSSHAndTokens(t *testing.T) {
+	t.Parallel()
+
+	badEmail := "alice@" + "corp.private"
+	goodEmail := "alice@fmind.dev"
+	sshKey := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + " alice@laptop"
+	tokens := []string{"secretcorp"}
+
+	if hits := scanText("ok.txt", goodEmail, tokens); len(hits) != 0 {
+		t.Fatalf("unexpected hit on allowed email: %v", hits)
+	}
+	hits := scanText("leak.txt", "mail\\n"+badEmail+"\n"+sshKey+"\nSecretCorp!\nsecretcorporation", tokens)
+	joined := strings.Join(hits, "\n")
+	if !strings.Contains(joined, "corp.private") {
+		t.Fatalf("missing unapproved email finding: %v", hits)
+	}
+	if !strings.Contains(joined, "SSH key comment") {
+		t.Fatalf("missing SSH comment finding: %v", hits)
+	}
+	if !strings.Contains(joined, "SecretCorp") {
+		t.Fatalf("missing token finding: %v", hits)
+	}
+	if strings.Contains(joined, "secretcorporation") {
+		t.Fatalf("token boundary check failed: %v", hits)
+	}
+
+	trailingEmail := "bob@" + "secret.corp"
+	trailing := scanText("dot.txt", "contact: "+trailingEmail+".", tokens)
+	trailingJoined := strings.Join(trailing, "\n")
+	if !strings.Contains(trailingJoined, trailingEmail) || strings.Contains(trailingJoined, trailingEmail+".") {
+		t.Fatalf("trailing-dot email backtrack failed: %v", trailing)
+	}
+
+	// Case-expanding Unicode characters (İ U+0130, K U+212A) must not panic or slice tokens incorrectly.
+	unicodeHits := scanText("uni.txt", "İİİ prefix K secretcorp suffix İ", tokens)
+	if !strings.Contains(strings.Join(unicodeHits, "\n"), "secretcorp") {
+		t.Fatalf("unicode case-fold token detection failed: %v", unicodeHits)
+	}
+
+	// Overlapping tokens must not let a boundary-rejected longer token shadow a valid shorter token.
+	overlap1 := strings.Join(scanText("ov1.txt", "acme.corporate", []string{"acme.corp", "acme"}), "\n")
+	if !strings.Contains(overlap1, `"acme"`) {
+		t.Fatalf("expected shorter token acme to match in acme.corporate, got: %s", overlap1)
+	}
+	overlap2 := strings.Join(scanText("ov2.txt", "xclient-acme", []string{"client-acme", "acme"}), "\n")
+	if !strings.Contains(overlap2, `"acme"`) {
+		t.Fatalf("expected shorter token acme to match in xclient-acme, got: %s", overlap2)
+	}
+}
+
+func FuzzScanText(f *testing.F) {
+	f.Add("hello@example.com")
+	f.Add("foo@" + "bar.corp ssh-ed25519 AAAA " + "user" + "@host")
+	f.Fuzz(func(_ *testing.T, input string) {
+		_ = scanText("fuzz.txt", input, []string{"acmehost"})
+	})
+}

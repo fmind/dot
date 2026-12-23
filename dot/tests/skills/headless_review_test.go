@@ -11,13 +11,11 @@ import (
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
-const headlessReviewScript = "skills/agent-harnesses/references/headless-review/scripts/run_review.py"
-
 func writeFakeAgy(tb testing.TB, binDir, logPath, outputJSON string) {
 	tb.Helper()
 	py := testkit.RequireNativeBinary(tb, "python3")
 	script := fmt.Sprintf(`#!%s
-import json, os, sys
+import json, sys
 from pathlib import Path
 with Path(%q).open("a") as f:
     f.write(json.dumps({"args": sys.argv[1:], "cwd": str(Path.cwd())}) + "\n")
@@ -28,14 +26,18 @@ print(%q)
 
 func TestHeadlessReviewRequiresExplicitModelAndPreflightsUntrustedPaths(t *testing.T) {
 	t.Parallel()
-	if res := testkit.RunPythonScript(t, headlessReviewScript, testkit.RunOpts{}, "--mode", "code"); res.ExitCode != 2 {
+	dot := testkit.DotBinary(t)
+	if res := testkit.Run(t, testkit.RunOpts{}, dot, "review", "--mode", "code"); res.ExitCode != 2 {
 		t.Fatalf("expected exit 2 without --model, got %+v", res)
+	}
+	if res := testkit.Run(t, testkit.RunOpts{}, dot, "review", "--mode", "code", "--model", "gemini-helium-medium", "--effort", "medium"); res.ExitCode != 2 {
+		t.Fatalf("expected exit 2 on effort+suffix conflict, got %+v", res)
 	}
 
 	tmp := t.TempDir()
 	binDir := filepath.Join(tmp, "bin")
 	logPath := filepath.Join(tmp, "agy.jsonl")
-	okOut := `{"status":"SUCCESS","finished_reason":null,"structured_output":{"verdict":"PASS"}}`
+	okOut := `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS"}}`
 	writeFakeAgy(t, binDir, logPath, okOut)
 	schema := writeFile(t, tmp, "schema.json", "{}")
 
@@ -53,7 +55,7 @@ func TestHeadlessReviewRequiresExplicitModelAndPreflightsUntrustedPaths(t *testi
 
 	for _, rel := range []string{".agents/hooks.json", ".agents/mcp_config.json", ".agents/plugins-local"} {
 		target := writeFile(t, repo, rel, "{}")
-		res := testkit.RunPythonScript(t, headlessReviewScript, testkit.RunOpts{Dir: sub, Env: env}, "--mode", "code", "--model", "gemini-helium-medium", "--schema", schema, "--skip-context-check")
+		res := testkit.Run(t, testkit.RunOpts{Dir: sub, Env: env}, dot, "review", "--mode", "code", "--model", "gemini-helium-medium", "--schema", schema, "--skip-context-check")
 		_ = os.Remove(target)
 		if res.ExitCode == 0 || !strings.Contains(res.Stderr, "refusing untrusted repo agent path") {
 			t.Fatalf("expected refusal for %s: %+v", rel, res)
@@ -66,12 +68,12 @@ func TestHeadlessReviewRequiresExplicitModelAndPreflightsUntrustedPaths(t *testi
 
 func TestHeadlessReviewFactcheckOutsideGitAndCodeFromSubdir(t *testing.T) {
 	t.Parallel()
+	dot := testkit.DotBinary(t)
 	tmp := t.TempDir()
 	binDir := filepath.Join(tmp, "bin")
 	logPath := filepath.Join(tmp, "agy.jsonl")
-	okOut := `{"status":"SUCCESS","finished_reason":null,"structured_output":{"verdict":"PASS"}}`
+	okOut := `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS"}}`
 	writeFakeAgy(t, binDir, logPath, okOut)
-	schema := writeFile(t, tmp, "schema.json", "{}")
 	extract := writeFile(t, tmp, "extract.md", "# Claim\n")
 	nonGit := filepath.Join(tmp, "no-git")
 	if err := os.MkdirAll(nonGit, 0o755); err != nil {
@@ -80,9 +82,26 @@ func TestHeadlessReviewFactcheckOutsideGitAndCodeFromSubdir(t *testing.T) {
 	git := testkit.RequireNativeBinary(t, "git")
 	env := testkit.BaseEnv(t, tmp, "PATH="+binDir+string(os.PathListSeparator)+filepath.Dir(git)+string(os.PathListSeparator)+"/usr/bin:/bin")
 
-	fcRes := testkit.RunPythonScript(t, headlessReviewScript, testkit.RunOpts{Dir: nonGit, Env: env}, "--mode", "factcheck", "--model", "gemini-helium-medium", "--schema", schema, "--extract", extract, "--skip-context-check")
+	// Uses embedded default review.schema.json when --schema is omitted and forwards --effort.
+	fcRes := testkit.Run(t, testkit.RunOpts{Dir: nonGit, Env: env}, dot, "review", "--mode", "factcheck", "--model", "gemini-helium", "--effort", "medium", "--extract", extract, "--skip-context-check")
 	if fcRes.ExitCode != 0 || !strings.Contains(fcRes.Stdout, `"PASS"`) {
 		t.Fatalf("factcheck failed: %+v", fcRes)
+	}
+	fcLog, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(fcLog), `"--effort"`) || !strings.Contains(string(fcLog), `review.schema.json`) {
+		t.Fatalf("expected --effort and embedded review.schema.json in agy call: %s", fcLog)
+	}
+
+	// Rejects symlinked extract file.
+	symExtract := filepath.Join(tmp, "sym.md")
+	if err := os.Symlink(extract, symExtract); err != nil {
+		t.Fatal(err)
+	}
+	if r := testkit.Run(t, testkit.RunOpts{Dir: nonGit, Env: env}, dot, "review", "--mode", "factcheck", "--model", "gemini-helium", "--extract", symExtract); r.ExitCode == 0 || !strings.Contains(r.Stderr, "symlink") {
+		t.Fatalf("expected symlink rejection, got %+v", r)
 	}
 
 	repo := filepath.Join(tmp, "repo")
@@ -91,20 +110,15 @@ func TestHeadlessReviewFactcheckOutsideGitAndCodeFromSubdir(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitEnv := testkit.CleanGitEnv(tmp, "")
-	for _, args := range [][]string{
-		{"init", "-q", repo},
-		{"-C", repo, "add", "."},
-	} {
-		if r := testkit.Run(t, testkit.RunOpts{Env: gitEnv}, git, args...); r.ExitCode != 0 {
-			t.Fatalf("git %v failed: %s", args, r.Stderr)
-		}
+	if r := testkit.Run(t, testkit.RunOpts{Env: gitEnv}, git, "init", "-q", repo); r.ExitCode != 0 {
+		t.Fatalf("git init failed: %s", r.Stderr)
 	}
 	writeFile(t, repo, "a.txt", "hello\n")
 	if r := testkit.Run(t, testkit.RunOpts{Env: gitEnv}, git, "-C", repo, "add", "a.txt"); r.ExitCode != 0 {
 		t.Fatalf("git add failed: %s", r.Stderr)
 	}
 	_ = os.Remove(logPath)
-	codeRes := testkit.RunPythonScript(t, headlessReviewScript, testkit.RunOpts{Dir: sub, Env: env}, "--mode", "code", "--model", "gemini-helium-medium", "--schema", schema, "--skip-context-check")
+	codeRes := testkit.Run(t, testkit.RunOpts{Dir: sub, Env: env}, dot, "review", "--mode", "code", "--model", "gemini-helium-medium", "--skip-context-check")
 	if codeRes.ExitCode != 0 || !strings.Contains(codeRes.Stdout, `"PASS"`) {
 		t.Fatalf("code review from subdir failed: %+v", codeRes)
 	}
@@ -130,6 +144,7 @@ func TestHeadlessReviewFactcheckOutsideGitAndCodeFromSubdir(t *testing.T) {
 
 func TestHeadlessReviewFailsClosedOnBadAgyPayloads(t *testing.T) {
 	t.Parallel()
+	dot := testkit.DotBinary(t)
 	cases := []struct {
 		name, payload, wantErr string
 	}{
@@ -137,6 +152,7 @@ func TestHeadlessReviewFailsClosedOnBadAgyPayloads(t *testing.T) {
 		{"non-object", "[]", "not a JSON object"},
 		{"bad-status", `{"status":"ERROR","structured_output":{"verdict":"PASS"}}`, "status"},
 		{"timeout-reason", `{"status":"SUCCESS","finished_reason":"print_timeout","structured_output":{"verdict":"PASS"}}`, "abnormally"},
+		{"denied-actions", `{"status":"SUCCESS","finished_reason":null,"denied_actions":["read_url"],"structured_output":{"verdict":"PASS"}}`, "denied_actions"},
 		{"bad-verdict", `{"status":"SUCCESS","structured_output":{"verdict":"MAYBE"}}`, "verdict"},
 	}
 	for _, tc := range cases {
@@ -145,10 +161,9 @@ func TestHeadlessReviewFailsClosedOnBadAgyPayloads(t *testing.T) {
 			tmp := t.TempDir()
 			binDir := filepath.Join(tmp, "bin")
 			writeFakeAgy(t, binDir, filepath.Join(tmp, "agy.jsonl"), tc.payload)
-			schema := writeFile(t, tmp, "schema.json", "{}")
 			extract := writeFile(t, tmp, "extract.md", "# Claim\n")
 			env := testkit.BaseEnv(t, tmp, "PATH="+binDir+string(os.PathListSeparator)+"/usr/bin:/bin")
-			res := testkit.RunPythonScript(t, headlessReviewScript, testkit.RunOpts{Dir: tmp, Env: env}, "--mode", "factcheck", "--model", "gemini-helium-medium", "--schema", schema, "--extract", extract, "--skip-context-check")
+			res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env}, dot, "review", "--mode", "factcheck", "--model", "gemini-helium-medium", "--extract", extract, "--skip-context-check")
 			if res.ExitCode == 0 || !strings.Contains(res.Stderr, tc.wantErr) {
 				t.Fatalf("payload %s failed wrong: %+v", tc.name, res)
 			}

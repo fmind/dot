@@ -60,7 +60,7 @@ mise run doctor
 
 ## Gotchas
 
-- **Scope Trivy suppressions narrowly**: Confirm resolved versions first, then record false positives in a path-scoped `.trivyignore.yaml` with `statement` and `expired_at` via `--ignorefile .trivyignore.yaml` in `secure`.
+- **Scope Trivy suppressions**: Confirm versions first, then log false positives in `.trivyignore.yaml` with `statement` and `expired_at` (`--ignorefile .trivyignore.yaml`).
 - **Single Trivy config source**: `secure` reads `skills/code-security/references/trivy/templates/trivy.yaml` directly, so do not add a duplicate copy under `dot_config/`.
 - **Fix upstream tool breaks at source**: Update repo configs and skills rather than deployed copies when an upgraded CLI changes flags or completions.
 
@@ -75,4 +75,7 @@ mise run doctor
 ## Documentation
 
 - [fmind/dot releases](https://github.com/fmind/dot/releases)
-- Companion skills: [release guide](../../../skills/git-delivery/references/release/GUIDE.md), [full-review](../../../skills/full-review/SKILL.md), [dot-development](../dot-development/SKILL.md), [dot-skills](../dot-skills/SKILL.md).
+- [release guide](../../../skills/git-delivery/references/release/GUIDE.md)
+- [full-review](../../../skills/full-review/SKILL.md)
+- [dot-development](../dot-development/SKILL.md)
+- [dot-skills](../dot-skills/SKILL.md)

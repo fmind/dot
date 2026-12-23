@@ -61,10 +61,6 @@ npx --yes chrome-devtools-mcp@<version> --isolated --headless --no-usage-statist
 ## Documentation
 
 - [Chrome DevTools for agents](https://github.com/ChromeDevTools/chrome-devtools-mcp)
-- [Chrome DevTools releases](https://github.com/ChromeDevTools/chrome-devtools-mcp/releases)
 - [Tool reference](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/tool-reference.md)
 - [CLI docs](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/cli.md)
 - [mcp-setup](../../agent-harnesses/references/mcp-setup.md)
-- [playwright](playwright.md)
-- [web-frontend](../SKILL.md)
-- [performance](../../python/references/performance.md)

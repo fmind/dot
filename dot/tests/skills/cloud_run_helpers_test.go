@@ -3,9 +3,10 @@ package skills_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -59,6 +60,52 @@ func TestProbeCandidateCLIValidationAndFlagGuards(t *testing.T) {
 	}
 }
 
+func TestProbeEndpointContentLengthHandling(t *testing.T) {
+	t.Parallel()
+	py := testkit.RequireNativeBinary(t, "python3")
+	script := filepath.Join(testkit.RepoRoot(t), probeCandidateScript)
+	code := `
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("probe_candidate", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+sys.dont_write_bytecode = True
+spec.loader.exec_module(mod)
+
+class FakeResp:
+    def __init__(self, body, declared_len):
+        self._body = body
+        self.length = declared_len
+        self.status = 200
+    def read(self, n=-1):
+        data = self._body if n < 0 else self._body[:n]
+        if isinstance(self.length, int):
+            self.length = max(0, self.length - len(data))
+        return data
+
+class FakeConn:
+    def __init__(self, body, declared_len):
+        self._resp = FakeResp(body, declared_len)
+    def request(self, *a, **kw): pass
+    def getresponse(self): return self._resp
+    def close(self): pass
+
+# Complete non-empty Content-Length body must pass (regression for pre-read length bug).
+assert mod.probe_endpoint("cand.a.run.app", "/health", "tok", connection_factory=lambda *a, **kw: FakeConn(b'{"ok":true}', 11)) == 200
+# Truncated Content-Length body must fail closed.
+try:
+    mod.probe_endpoint("cand.a.run.app", "/health", "tok", connection_factory=lambda *a, **kw: FakeConn(b'{"ok":', 11))
+except RuntimeError as exc:
+    assert "truncated" in str(exc), exc
+else:
+    raise AssertionError("expected truncation error")
+`
+	res := testkit.Run(t, testkit.RunOpts{}, py, "-I", "-c", code, script)
+	if res.ExitCode != 0 {
+		t.Fatalf("probe_endpoint Content-Length check failed: %+v", res)
+	}
+}
+
 func TestVerifyPrivateResolveCandidate(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
@@ -81,8 +128,11 @@ func TestVerifyPrivateResolveCandidate(t *testing.T) {
 		"url=https://candidate---svc-abc123.a.run.app",
 		"service_url=https://svc-abc123.a.run.app",
 	}
-	if res.ExitCode != 0 || !slices.Equal(splitLines(res.Stdout), want) {
+	if res.ExitCode != 0 {
 		t.Fatalf("resolve-candidate failed: %+v", res)
+	}
+	if diff := cmp.Diff(want, splitLines(res.Stdout)); diff != "" {
+		t.Fatalf("resolve-candidate output mismatch (-want +got):\n%s", diff)
 	}
 
 	longHost := strings.Repeat(strings.Repeat("a", 60)+".", 5) + "run.app"

@@ -54,7 +54,7 @@ client = httpx2.Client(base_url="https://api.example.test", transport=httpx2.Moc
 
 ### Client stack and TLS
 
-- **Prefer `httpx2` over `httpx`**: `encode/httpx` is in minimal maintenance, while OpenAI, Anthropic, MCP, FastAPI, NiceGUI, and `google-genai` adopt `httpx2` (legacy `httpx` stays in Litestar, Google ADK, `respx`, and `pytest-httpx`).
+- **Prefer `httpx2` over `httpx`**: `encode/httpx` is in minimal maintenance, while OpenAI, Anthropic, MCP, FastAPI, and `google-genai` adopt `httpx2` (legacy `httpx` stays in Google ADK, `respx`, and `pytest-httpx`).
 - **Avoid `alias_httpx()` in libraries**: Call it only in apps before any `httpx` import.
 - **OS trust store in `httpx2`**: Install CAs in host or image stores or set `SSL_CERT_FILE`, and never disable TLS verification.
 
@@ -73,14 +73,6 @@ client = httpx2.Client(base_url="https://api.example.test", transport=httpx2.Moc
 ## Documentation
 
 - [HTTPX2 clients](https://pydantic.dev/docs/httpx2/advanced/clients/)
-- [HTTPX2 timeouts](https://pydantic.dev/docs/httpx2/advanced/timeouts/)
-- [HTTPX2 transports](https://pydantic.dev/docs/httpx2/advanced/transports/)
 - [HTTPX2 mock transports](https://pydantic.dev/docs/httpx2/advanced/transports/#mock-transports)
-- [HTTPX2 changelog](https://github.com/pydantic/httpx2/blob/main/src/httpx2/CHANGELOG.md)
 - [Tenacity](https://tenacity.readthedocs.io/)
 - [HTTPX](https://www.python-httpx.org/)
-- Companion guide: [engineering/api-design](../../engineering/references/api-design.md)
-- Companion guide: [craft](craft/GUIDE.md)
-- Companion guide: [pydantic](pydantic.md)
-- Companion guide: [async](async.md)
-- Companion guide: [foundation](foundation/GUIDE.md)

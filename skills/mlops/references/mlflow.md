@@ -15,7 +15,7 @@ Local notebooks never authorize uploading data, registering models, changing pro
 
 - Install lightweight `mlflow-skinny` in training workers, agents, and remote-tracking clients.
 - Reserve full `mlflow` for local SQLite tracking, UI, or model-serving hosts, keeping locks patched via `uv audit`.
-- Use `serialization_format="skops"` (with `skops_trusted_types` when needed) to avoid pickle or cloudpickle on scikit-learn models.
+- Set `MLFLOW_ALLOW_MODEL_CODE_EXECUTION=false` and use `serialization_format="skops"` (with `skops_trusted_types` when needed) to avoid pickle or arbitrary model-load execution.
 
 ### Stores and logging hygiene
 
@@ -47,7 +47,3 @@ mlflow migrate-filestore
 - [File store migration](https://mlflow.org/docs/latest/self-hosting/migrate-from-file-store)
 - [Model registry](https://mlflow.org/docs/latest/ml/model-registry/)
 - [MLflow evaluation](https://mlflow.org/docs/latest/ml/evaluation/)
-- [MLflow releases](https://github.com/mlflow/mlflow/releases)
-- [python](../../python/SKILL.md)
-- [containerize](../../infra/references/containerize/GUIDE.md)
-- [cloud-run](../../gcloud/references/cloud-run/GUIDE.md)

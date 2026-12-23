@@ -16,9 +16,10 @@ Syntax, theming, and renderer details live in [mermaid](../../diagrams-as-code/r
 ### Anti-bloat rules
 
 - **Answer one question per diagram**: Split unrelated concerns instead of merging boundaries, flows, and schemas into one canvas.
+- **Check dark mode on `C4Context`**: Test both themes before relying on `C4Context`, defaulting to `flowchart LR` for dark-mode safety.
 - **Keep labels plain**: Use 2 to 3 plain words per box and move flags, schemas, and claim IDs into tables below.
 - **Skip `requirementDiagram`**: Generated `claims/*.md` tables already own requirement traceability without SysML boilerplate.
-- **Escalate only when earned**: Stay on inline Mermaid by default and switch to [likec4](../../diagrams-as-code/references/likec4.md) or [typst](../../diagrams-as-code/references/typst.md) only on demand for interactive C4 portals or branded diagrams.
+- **Escalate only when earned**: Stay on inline Mermaid by default and switch to [typst](../../diagrams-as-code/references/typst.md) only on demand for branded diagrams.
 
 ## Linking Diagrams to Claims
 
@@ -52,7 +53,7 @@ flowchart LR
 
 ### Local and CI checks
 
-- **Validate manually**: Pipe any changed diagram block (or `.mmd` file) to the official `mermaid render` CLI with `--warnings` to catch syntax errors and v13 warnings.
+- **Validate manually**: Pipe any changed diagram block (or `.mmd` file) to `mermaid render --warnings` to catch syntax errors and warnings.
 - **Preview in terminal**: Pass `--format ascii --color auto` when checking flow readability without a browser or SVG viewer.
 
 ```bash
@@ -66,4 +67,3 @@ mermaid render --format ascii --color auto < diagram.mmd
 - [CONTEXT.md template](../templates/CONTEXT.md)
 - [mermaid](../../diagrams-as-code/references/mermaid/GUIDE.md)
 - [diagrams-as-code](../../diagrams-as-code/SKILL.md)
-- [likec4](../../diagrams-as-code/references/likec4.md)

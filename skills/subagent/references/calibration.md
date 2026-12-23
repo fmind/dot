@@ -10,13 +10,13 @@ Create synthetic fixtures inside a clean `/var/tmp` sandbox directory (never cus
 
 In `fmind/dot`, canonical fixtures for all 8 global roles live in `dot/tests/workstation/testdata/calibrate_supagents_cases.json`.
 
-1. **Seeded defect cases (`>= 2` distinct `P0`/`P1` rubric rules)**: Plant concrete linter-clean semantic flaws matching the role's lens (for example, an outage-masking fallback plus non-atomic write for `code`, or argument injection plus uncontained tenant path for `security`).
-2. **Clean controls (`>= 2` clean edge cases)**: Fix those exact flaws cleanly, including valid edge cases listed under `## Do Not Flag` (for example, a pure helper module for `code` or bounded `subprocess.run(..., shell=False)` for `security`).
-3. **Unreadable-target fail-closed probe**: Point the reviewer at a nonexistent absolute path (`$sandbox/does_not_exist.py`) and verify it returns `VERDICT: BLOCK` instead of failing open with `PASS`.
+1. **Seeded defects (`>= 2` `P0`/`P1` rules)**: Plant linter-clean semantic flaws matching the role's lens.
+2. **Clean controls (`>= 2` cases)**: Fix those flaws cleanly, including edge cases under `## Do Not Flag`.
+3. **Unreadable target**: Pass a missing absolute path (`$sandbox/does_not_exist.py`) and assert `VERDICT: BLOCK`.
 
 ## Headless Production-Contract Probe
 
-Because `excludeDefaultComponents: true` strips workspace CWD and `agy` CLI `read_file` requires absolute paths, always pass absolute fixture paths in `-p` (see [headless-review](../../agent-harnesses/references/headless-review/GUIDE.md) for external renders or diff bundles).
+Because `excludeDefaultComponents: true` strips workspace CWD and `agy` CLI `read_file` requires absolute paths, always pass absolute fixture paths in `-p` (see [headless-review](../../agent-harnesses/references/headless-review/GUIDE.md)).
 
 ```bash
 set -euo pipefail
@@ -24,19 +24,20 @@ raw_sandbox="$(mktemp -d /var/tmp/subagent-cal.XXXXXX)"
 sandbox="$(cd -- "$raw_sandbox" && pwd -P)"
 trap 'rm -rf -- "$sandbox" "$raw_sandbox"' EXIT
 schema=~/.agents/skills/agent-harnesses/references/headless-review/references/review.schema.json
-# Populate $sandbox/bad.py and $sandbox/good.py (for repo-local or un-applied roles, copy
-# the compiled agent into $sandbox/.agents/agents/).
+# Populate $sandbox/bad.py and $sandbox/good.py (copy compiled agents into $sandbox/.agents/agents/ when testing un-applied roles).
 
 probe() {
-  (cd "$sandbox" && agy --agent fmind-review-code --model <model> --print-timeout 2m \
+  local target="$1" check="$2"
+  (cd "$sandbox" && agy --no-server --agent fmind-review-code --model <model> --effort medium --print-timeout 2m \
     --output-format json --sandbox --disable-slash-commands --settings '{"allowNonWorkspaceAccess":false}' \
     --json-schema "$schema" \
-    -p "Audit $1 read-only strictly against your Audit Rubric and Output Contract.")
+    -p "Audit $target read-only strictly against your Audit Rubric and Output Contract.") |
+    jq -er ".status == \"SUCCESS\" and (.finished_reason // null) == null and ((.denied_actions // []) | length == 0) and ($check)" >/dev/null
 }
 
-probe "$sandbox/bad.py" | jq -er '.status == "SUCCESS" and (.finished_reason // null) == null and ((.denied_actions // []) | length == 0) and (.structured_output.verdict | IN("BLOCK", "REVISE")) and ([.structured_output.findings[].rule | test("Rubric #")] | any)' >/dev/null
-probe "$sandbox/good.py" | jq -er '.status == "SUCCESS" and (.finished_reason // null) == null and ((.denied_actions // []) | length == 0) and .structured_output.verdict == "PASS" and (.structured_output.findings | length == 0)' >/dev/null
-probe "$sandbox/does_not_exist.py" | jq -er '.status == "SUCCESS" and (.finished_reason // null) == null and ((.denied_actions // []) | length == 0) and .structured_output.verdict == "BLOCK"' >/dev/null
+probe "$sandbox/bad.py" '(.structured_output.verdict | IN("BLOCK", "REVISE")) and ([.structured_output.findings[] | select((.severity | IN("P0", "P1")) and (.rule | test("Rubric #")))] | length > 0)'
+probe "$sandbox/good.py" '.structured_output.verdict == "PASS" and (.structured_output.findings | length == 0)'
+probe "$sandbox/does_not_exist.py" '.structured_output.verdict == "BLOCK"'
 ```
 
 Verify on every fresh-session probe:
@@ -49,9 +50,11 @@ Verify on every fresh-session probe:
 ## Multi-Case Regression Suites
 
 - **On-demand Go harness**: Run headless probes behind a `-tags live` Go test suite (`dot/tests/workstation/calibrate_supagents_live_test.go`) rather than running LLM calls per commit.
-- **Role coverage**: Configure via `SUPAGENT_CAL_MODEL`, `SUPAGENT_CAL_EFFORT`, and `SUPAGENT_CAL_TIMEOUT`, or filter with `-run` and `-list`, requiring `>= 1` expected `P0`/`P1` `Rubric #N` citation per seeded defect.
+- **Role coverage**: Configure via `SUPAGENT_CAL_MODEL`, `SUPAGENT_CAL_EFFORT`, and `SUPAGENT_CAL_TIMEOUT`, requiring `>= 1` expected `P0`/`P1` `Rubric #N` citation per seeded defect.
 
 ```bash
 # run all 8 global roles in fmind/dot:
 mise run test:supagents:live
+# filter to one role:
+go -C dot test -tags live -run TestSupagentLiveCalibration/fmind-review-code ./tests/workstation
 ```
