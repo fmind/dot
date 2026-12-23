@@ -23,4 +23,3 @@ gui:
   # The fmind theme lives in theme.yml, merged through LG_CONFIG_FILE (env.fish).
 os:
   editPreset: nvim
-  copyToClipboardCmd: 'printf -- "%s" {{text}} | python3 -I "$HOME/.agents/skills/clipboard/scripts/copy.py" --keep-final-newline'

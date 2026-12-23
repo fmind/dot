@@ -19,10 +19,11 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 	}
 	for _, want := range []string{
 		"complete -c dot -e",
-		"complete -c dot -f -n 'not __fish_seen_subcommand_from privacy pull status trust'",
+		"complete -c dot -f -n 'not __fish_seen_subcommand_from privacy pull skill status trust'",
 		"complete -c dot -s c -l config -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -s p -l project -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -l source -rF -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from skill' -a skill -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a gcp -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a github -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a workspace -d ",
@@ -33,7 +34,7 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
 	}
-	for _, cmd := range []string{"config", "context", "doctor", "login", "privacy", "pull", "status", "sync", "trust"} {
+	for _, cmd := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "status", "sync", "trust"} {
 		if !strings.Contains(out, " -a "+cmd+" -d ") {
 			t.Fatalf("missing top-level command %q in:\n%s", cmd, out)
 		}

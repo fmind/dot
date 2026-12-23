@@ -3,23 +3,23 @@
 lockfile_version = 4
 
 [[tools.arbitre]]
-version = "3.0.0"
+version = "3.1.0"
 backend = "packslip:github.com/jdx/arbitre"
 specifiers = ["latest"]
 
 [tools.arbitre."platforms.linux-arm64"]
-checksum = "sha256:3102ab2308012ea3c82e2ed8b7c6209be533cae444a3f49b730e9649ba96bcac"
-url = "https://github.com/jdx/arbitre/releases/download/v3.0.0/arbitre_3.0.0_linux_arm64.tar.gz"
+checksum = "sha256:e0adaa491c40591e6220c27c305124bcf9dde8d0c8dfd9264965a92e7b893156"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_arm64.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
 
 [tools.arbitre."platforms.linux-x64"]
-checksum = "sha256:044b6c032ca208eb68f1a0d2f811ccf212d9cc1b7579ea1b850db130bf358a6d"
-url = "https://github.com/jdx/arbitre/releases/download/v3.0.0/arbitre_3.0.0_linux_amd64.tar.gz"
+checksum = "sha256:158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_amd64.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
 
 [tools.arbitre."platforms.macos-arm64"]
-checksum = "sha256:85994f7c5d89817c2c06e95d809def4ef98ca921c59270331ff27552e21608f6"
-url = "https://github.com/jdx/arbitre/releases/download/v3.0.0/arbitre_3.0.0_darwin_arm64.tar.gz"
+checksum = "sha256:930459d98e3006c5d1db3758971975f080d2e49600415a48c856d95f023f52e4"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_darwin_arm64.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
 
 [[tools.betterleaks]]
@@ -136,26 +136,26 @@ url_api = "https://api.github.com/repos/cli/cli/releases/assets/892606479"
 provenance = "github-attestations"
 
 [[tools."github:fmind/supagents"]]
-version = "3.0.0"
+version = "3.0.1"
 backend = "github:fmind/supagents"
 specifiers = ["latest"]
 
 [tools."github:fmind/supagents"."platforms.linux-arm64"]
-checksum = "sha256:c8f5b516ee18fca71f1f90f1f7e7231eadfe7a59189da3843171a76cbdb2052a"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933623"
+checksum = "sha256:9b162b6fcb4b0609ea42cedce4536eac5dda18a833360a2d79e475cb01389708"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324539"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.linux-x64"]
-checksum = "sha256:2b761b6ed6afc9f759bdc2df54c1aacf73e14af526e8fa1a3cb99e9d8026267c"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933627"
+checksum = "sha256:3338a4d6c882e36d90ab68b77aa4e5c6f532a0695088c81faf17c04ae5f8f7fc"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324398"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.macos-arm64"]
-checksum = "sha256:8b896261e63262b7e9085f4dafedabc4d40a65d500014f8a8e9aec73d0caca02"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933628"
+checksum = "sha256:c7bb7e2a3d20be25626e4fe37d87679e7a66da2cb126db168072d893b6f11b77"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324538"
 provenance = "github-attestations"
 
 [[tools.go]]
@@ -311,29 +311,6 @@ checksum_source = "mise-versions"
 url = "https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-macos-arm64.tar.gz"
 url_api = "https://api.github.com/repos/neovim/neovim/releases/assets/856500099"
 
-[[tools.opentofu]]
-version = "1.13.12"
-backend = "aqua:opentofu/opentofu"
-specifiers = ["latest"]
-
-[tools.opentofu."platforms.linux-arm64"]
-checksum = "sha256:527353c62e14b9204064511e0b41edf01891e920f4ae916bf729513ac850ddc1"
-checksum_source = "mise-versions"
-url = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/896042692"
-
-[tools.opentofu."platforms.linux-x64"]
-checksum = "sha256:febcebe26ebe2929634b30af516666aa37ca41a96d327c05282180e3f135eaa7"
-checksum_source = "mise-versions"
-url = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/896042155"
-
-[tools.opentofu."platforms.macos-arm64"]
-checksum = "sha256:12f61c1179823f2026f62c98c47bbb1a877e6a0b31a895adb864ede393dab655"
-checksum_source = "mise-versions"
-url = "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/896041375"
-
 [[tools.python]]
 version = "3.15.3"
 backend = "core:python"
@@ -352,6 +329,29 @@ provenance = "github-attestations"
 [tools.python."platforms.macos-arm64"]
 checksum = "sha256:84b278fa787bc1df60ca98b94e717170ac663718e63e0babaa5777d152578646"
 url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz"
+provenance = "github-attestations"
+
+[[tools.ruff]]
+version = "0.17.8"
+backend = "aqua:astral-sh/ruff"
+specifiers = ["latest"]
+
+[tools.ruff."platforms.linux-arm64"]
+checksum = "sha256:331d7d3e4a1c2f2faf54336f796c5b77f31befd57fab370b9eeec02b29c46e19"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881366"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.linux-x64"]
+checksum = "sha256:eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881758"
+provenance = "github-attestations"
+
+[tools.ruff."platforms.macos-arm64"]
+checksum = "sha256:4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881325"
 provenance = "github-attestations"
 
 [[tools.shellcheck]]
@@ -423,52 +423,6 @@ checksum_source = "mise-versions"
 url = "https://github.com/JohnnyMorganz/StyLua/releases/download/v2.7.0/stylua-macos-aarch64.zip"
 url_api = "https://api.github.com/repos/JohnnyMorganz/StyLua/releases/assets/875066832"
 
-[[tools.terraform-docs]]
-version = "0.25.1"
-backend = "aqua:terraform-docs/terraform-docs"
-specifiers = ["latest"]
-
-[tools.terraform-docs."platforms.linux-arm64"]
-checksum = "sha256:a5b4b1ae887138fe1c617fe4e1aea272511d9a7ffc2cf98b0a2aacd87b348b56"
-checksum_source = "mise-versions"
-url = "https://github.com/terraform-docs/terraform-docs/releases/download/v0.25.1/terraform-docs-v0.25.1-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/terraform-docs/terraform-docs/releases/assets/739786875"
-
-[tools.terraform-docs."platforms.linux-x64"]
-checksum = "sha256:246f1a3211c9dbbed4c4af82b856dbd40acda78816ac8cdb5203c2869b659c76"
-checksum_source = "mise-versions"
-url = "https://github.com/terraform-docs/terraform-docs/releases/download/v0.25.1/terraform-docs-v0.25.1-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/terraform-docs/terraform-docs/releases/assets/739786994"
-
-[tools.terraform-docs."platforms.macos-arm64"]
-checksum = "sha256:b2d2c6a618f331cacb2f766102a8e917fec758bca9573e3e539a799ae4bce225"
-checksum_source = "mise-versions"
-url = "https://github.com/terraform-docs/terraform-docs/releases/download/v0.25.1/terraform-docs-v0.25.1-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/terraform-docs/terraform-docs/releases/assets/739786872"
-
-[[tools.tflint]]
-version = "0.66.0"
-backend = "aqua:terraform-linters/tflint"
-specifiers = ["latest"]
-
-[tools.tflint."platforms.linux-arm64"]
-checksum = "sha256:1105a0a5ddee7cdac7957a3475571a946b839192ea1bc0c722c6c4686001067e"
-url = "https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_arm64.zip"
-url_api = "https://api.github.com/repos/terraform-linters/tflint/releases/assets/724463994"
-provenance = "github-attestations"
-
-[tools.tflint."platforms.linux-x64"]
-checksum = "sha256:22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e"
-url = "https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip"
-url_api = "https://api.github.com/repos/terraform-linters/tflint/releases/assets/724464090"
-provenance = "github-attestations"
-
-[tools.tflint."platforms.macos-arm64"]
-checksum = "sha256:859b26af07ead7e65cee7eec9d050b2e2571dc28395b7a39191cae088cd67803"
-url = "https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_darwin_arm64.zip"
-url_api = "https://api.github.com/repos/terraform-linters/tflint/releases/assets/724463988"
-provenance = "github-attestations"
-
 [[tools.trivy]]
 version = "0.77.0"
 backend = "aqua:aquasecurity/trivy"
@@ -491,6 +445,29 @@ checksum = "sha256:83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa03378
 url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-ARM64.tar.gz"
 url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999200"
 provenance = "cosign"
+
+[[tools.ty]]
+version = "1.5.0"
+backend = "aqua:astral-sh/ty"
+specifiers = ["latest"]
+
+[tools.ty."platforms.linux-arm64"]
+checksum = "sha256:c36bc9968dcc9dd8788bd220eef0b3d988e9e160cb4326ef43fb2796466eddd2"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895251932"
+provenance = "github-attestations"
+
+[tools.ty."platforms.linux-x64"]
+checksum = "sha256:de0fbbcdecc1de7c6afc6f27719e342786113836ee1dc493c998b5a311e95e2e"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895252428"
+provenance = "github-attestations"
+
+[tools.ty."platforms.macos-arm64"]
+checksum = "sha256:96d7d389ffea673a1e5e2c4123a47eb59ea5726af0ffa120f9f7e3925afc2d0b"
+url = "https://github.com/astral-sh/ty/releases/download/1.5.0/ty-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ty/releases/assets/895251829"
+provenance = "github-attestations"
 
 [[tools.typos]]
 version = "1.53.0"

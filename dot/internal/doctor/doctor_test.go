@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/doctor"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 type fakeRunner struct {
@@ -98,7 +98,7 @@ func TestHeadroomAndFlagConflicts(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Fix: true}); errs.CodeOf(err) != errs.CodeUsage {
@@ -172,7 +172,7 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	setupConfiguredAgents(t, home)
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	s.Runner = fakeRunner{
 		whichFn: func(cmd string) (string, bool) {
@@ -280,7 +280,7 @@ func TestDoctorRejectsSymlinkedSecretAncestor(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	s.Runner = fakeRunner{whichFn: func(string) (string, bool) { return "", false }}
 
@@ -312,10 +312,10 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	t.Setenv("DISPLAY", ":0")
 
 	// Plaintext hosts.yml triggers gh warn on desktop; missing agents trigger fail.
-	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(policy.GitHubScopes, ", ") + `","tokenSource":"/tmp/hosts.yml"}]}}`
+	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(config.GitHubScopes, ", ") + `","tokenSource":"/tmp/hosts.yml"}]}}`
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	s.Runner = fakeRunner{
 		whichFn: func(cmd string) (string, bool) {
@@ -420,11 +420,11 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 func TestDoctorToolsIncludesGoAndGolangciLint(t *testing.T) {
 	t.Parallel()
 
-	if !slices.Contains(policy.DoctorTools, "go") || !slices.Contains(policy.DoctorTools, "golangci-lint") {
-		t.Fatalf("DoctorTools missing go or golangci-lint: %v", policy.DoctorTools)
+	if !slices.Contains(config.DoctorTools, "go") || !slices.Contains(config.DoctorTools, "golangci-lint") {
+		t.Fatalf("DoctorTools missing go or golangci-lint: %v", config.DoctorTools)
 	}
-	if !slices.IsSorted(policy.DoctorTools) {
-		t.Fatalf("DoctorTools must remain sorted: %v", policy.DoctorTools)
+	if !slices.IsSorted(config.DoctorTools) {
+		t.Fatalf("DoctorTools must remain sorted: %v", config.DoctorTools)
 	}
 	if got := fsx.ParseMiseBinPaths("/a/bin\n/b/bin\n"); got != "/a/bin:/b/bin" {
 		t.Fatalf("ParseMiseBinPaths = %q, want /a/bin:/b/bin", got)
@@ -452,5 +452,32 @@ func TestMemoryParsersAndUnstampedOrMissingVersion(t *testing.T) {
 	}
 	if _, ok := doctor.ParseVMStatBytes("no page size header"); ok {
 		t.Fatal("expected ParseVMStatBytes failure without header")
+	}
+}
+
+func TestDoctorExpandsGWSEnvOverrideAgainstInjectedHome(t *testing.T) {
+	realHome := t.TempDir()
+	injectedHome := t.TempDir()
+	t.Setenv("HOME", realHome)
+	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "~/custom-gws")
+	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", "")
+
+	gwsDir := filepath.Join(injectedHome, "custom-gws")
+	writeFileMode(t, filepath.Join(gwsDir, "token.json"), "{}\n", 0o644)
+
+	var out bytes.Buffer
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = injectedHome
+	s.Runner = fakeRunner{whichFn: func(string) (string, bool) { return "", false }}
+
+	_ = doctor.Run(t.Context(), s, doctor.Options{AsJSON: true})
+	var doc struct {
+		Checks []doctor.CheckResult `json:"checks"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := findCheck(doc.Checks, "secrets", gwsDir); !ok || c.Status != "fail" {
+		t.Fatalf("expected custom-gws under injectedHome to fail insecure perms, got %+v (%v) in %+v", c, ok, doc.Checks)
 	}
 }

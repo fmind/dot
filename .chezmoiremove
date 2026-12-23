@@ -1,3 +1,4 @@
+.config/fish/completions/jj.fish
 .config/fish/conf.d/bindings.fish
 .config/fish/conf.d/fzf.fish
 .config/fish/conf.d/paths.fish
@@ -12,6 +13,8 @@
 .config/fish/functions/rg.fish
 .config/fish/functions/ws.fish
 .config/fish/functions/y.fish
+.config/jj/conf.d/zz-personal.toml
+.config/jj/config.toml
 .config/nvim/lua/plugins/snacks.lua
 .config/trivy/trivy.yaml
 .gemini/antigravity-cli/statusline.py

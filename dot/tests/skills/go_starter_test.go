@@ -4,6 +4,7 @@ package skills_test
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
 	"encoding/json/v2"
 	"errors"
@@ -62,12 +63,10 @@ func populateGoProfile(tb testing.TB, project string, env []string, profile stri
 		writeFile(tb, project, "templates/home.templ", renderTemplate(tb, "skills/go/references/web-ui/templates/home.templ.template", repl))
 		writeFile(tb, project, "assets/styles.css", renderTemplate(tb, "skills/go/references/web-ui/templates/styles.css", repl))
 		writeFile(tb, project, "static/app.css", "body { margin: 0; }\n")
-		writeFile(tb, project, ".air.toml", renderTemplate(tb, "skills/go/references/web-ui/templates/air.toml", repl))
 		writeFile(tb, project, "server.go", renderTemplate(tb, "skills/go/references/web-ui/templates/server.go.template", repl))
 		writeFile(tb, project, "server_test.go", renderTemplate(tb, "skills/go/references/web-ui/templates/server_test.go.template", repl))
 		runStarterOK(tb, project, env, nil, 0, "go", "get", "github.com/a-h/templ@v0.3.1118")
-		runStarterOK(tb, project, env, nil, 0, "go", "get", "-tool", "github.com/a-h/templ/cmd/templ@v0.3.1118")
-		runStarterOK(tb, project, env, nil, 0, "go", "tool", "templ", "generate")
+		runStarterOK(tb, project, env, nil, 0, "go", "run", "github.com/a-h/templ/cmd/templ@v0.3.1118", "generate")
 	case "mcp":
 		writeFile(tb, project, "cmd/starter-go/main.go", renderTemplate(tb, "skills/agent-frameworks/references/mcp/templates/server.go.template", repl))
 		writeFile(tb, project, "cmd/starter-go/server_test.go", renderTemplate(tb, "skills/agent-frameworks/references/mcp/templates/test_protocol.go.template", repl))
@@ -119,8 +118,8 @@ func TestGoStarterInstallCheckTestBuildAndEntrypoint(t *testing.T) {
 			if profile == "cli" || profile == "web" || profile == "mcp" {
 				bin := filepath.Join(project, "bin/starter-go")
 				runStarterOK(t, project, env, []string{"CGO_ENABLED=0"}, 0, "go", "build", "-o", bin, "./cmd/starter-go")
-				if !strings.Contains(runStarterOK(t, project, env, nil, 0, bin, "--version"), "0.1.0") {
-					t.Fatal("missing version in --version")
+				if !strings.Contains(runStarterOK(t, project, env, nil, 0, bin, "--version"), "dev") {
+					t.Fatal("missing dev in --version")
 				}
 				if !strings.Contains(runStarterOK(t, project, env, nil, 0, bin, "--help"), "starter-go") {
 					t.Fatal("missing name in --help")
@@ -219,6 +218,30 @@ func TestGoReleaserStarterValidatesAndSnapshots(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(project, "dist/checksums.txt")); err != nil {
 		t.Fatalf("missing checksums.txt: %v", err)
+	}
+	zips, err := filepath.Glob(filepath.Join(project, "dist", "*.zip"))
+	if err != nil || len(zips) != 2 {
+		t.Fatalf("expected 2 windows zip archives, got %v (err=%v)", zips, err)
+	}
+	zr, err := zip.OpenReader(zips[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = zr.Close() }()
+	var foundExe, foundLicense, foundReadme bool
+	for _, zf := range zr.File {
+		base := filepath.Base(zf.Name)
+		switch {
+		case base == "starter-go.exe":
+			foundExe = true
+		case strings.HasPrefix(base, "LICENSE"):
+			foundLicense = true
+		case strings.HasPrefix(base, "README"):
+			foundReadme = true
+		}
+	}
+	if !foundExe || !foundLicense || !foundReadme {
+		t.Fatalf("zip %s missing expected entries: exe=%v license=%v readme=%v", zips[0], foundExe, foundLicense, foundReadme)
 	}
 }
 

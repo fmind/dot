@@ -23,7 +23,7 @@ Where managed hosts load the persona, global skills (`~/.agents/skills`), and wo
 - **`gh skill list`**: Preview command with `--agent`, `--scope`, and `--json` that scans host directories on disk without proving runtime loading.
 - **External and client repos**: Preserve existing third-party host layouts, keep `AGENTS.md` and `.agents/skills` primary, and remember cloud workers see only project or image-installed packages.
 - **Proof boundary**: Listings prove discovery only, captured model inputs prove prompt inclusion, and instrumented tests prove behavioral compliance.
-- **Native plugin catalogs**: Vet executable packages per [skill-security-review](../../code-security/references/skill-security-review/GUIDE.md) and [vendor-skills](vendor-skills.md) without dumping whole catalogs into `~/.agents/skills`.
+- **Native plugin catalogs**: Vet executable packages per [skill-security-review](../../code-security/references/skill-security-review.md) and [vendor-skills](vendor-skills.md) without dumping whole catalogs into `~/.agents/skills`.
 
 ## Same-name resolution
 

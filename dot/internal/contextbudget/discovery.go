@@ -1,7 +1,6 @@
 package contextbudget
 
 import (
-	"bytes"
 	"io"
 	"io/fs"
 	"maps"
@@ -43,6 +42,105 @@ type DuplicateItem struct {
 	Paths []string `json:"paths"`
 }
 
+// SkillSource represents a discovered repository skill with its raw text and parsed frontmatter.
+type SkillSource struct {
+	Name    string
+	Path    string
+	RawText string
+	Body    string
+	Meta    map[string]any
+}
+
+func relativePOSIXPath(root, p string) string {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return p
+	}
+	return filepath.ToSlash(rel)
+}
+
+func hasNonCacheFiles(dir string) bool {
+	hasFiles := false
+	_ = filepath.WalkDir(dir, func(_ string, de fs.DirEntry, err error) error {
+		if err != nil || de.IsDir() {
+			return nil //nolint:nilerr // ignore unreadable children during orphan scan
+		}
+		if de.Type()&os.ModeSymlink != 0 || (!strings.HasSuffix(de.Name(), ".pyc") && !strings.HasSuffix(de.Name(), ".pyo")) {
+			hasFiles = true
+		}
+		return nil
+	})
+	return hasFiles
+}
+
+// DiscoverSourceSkills scans skills/ and .agents/skills/ under root, rejecting symlinks and orphan directories,
+// and parses each SKILL.md UTF-8 text and YAML frontmatter once.
+func DiscoverSourceSkills(root string) ([]SkillSource, []string) {
+	var skills []SkillSource
+	var findings []string
+	byName := make(map[string]string)
+	for _, rel := range []string{"skills", ".agents/skills"} {
+		catalog := filepath.Join(root, filepath.FromSlash(rel))
+		entries, err := os.ReadDir(catalog)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			sk, f := inspectSourceSkill(root, e.Name(), filepath.Join(catalog, e.Name()))
+			findings = append(findings, f...)
+			if sk != nil {
+				if prior, dup := byName[sk.Name]; dup {
+					findings = append(findings, "duplicate skill name \""+sk.Name+"\" in "+relativePOSIXPath(root, prior)+" and "+relativePOSIXPath(root, sk.Path)+"; "+DuplicateGuidance)
+				} else {
+					byName[sk.Name] = sk.Path
+				}
+				skills = append(skills, *sk)
+			}
+		}
+	}
+	slices.SortFunc(skills, func(a, b SkillSource) int {
+		if c := strings.Compare(a.Name, b.Name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Path, b.Path)
+	})
+	return skills, findings
+}
+
+func inspectSourceSkill(root, name, dir string) (*SkillSource, []string) {
+	dirInfo, err := os.Lstat(dir)
+	if err != nil {
+		return nil, nil
+	}
+	if dirInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, []string{relativePOSIXPath(root, dir) + ": symbolic link is not allowed"}
+	}
+	if !dirInfo.IsDir() {
+		return nil, nil
+	}
+	skillPath := filepath.Join(dir, "SKILL.md")
+	skInfo, sErr := os.Lstat(skillPath)
+	if sErr == nil && skInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, []string{relativePOSIXPath(root, skillPath) + ": symbolic link is not allowed"}
+	}
+	if sErr != nil || !skInfo.Mode().IsRegular() {
+		if hasNonCacheFiles(dir) {
+			return nil, []string{relativePOSIXPath(root, dir) + ": skill root has files but no SKILL.md"}
+		}
+		return nil, nil
+	}
+	relSkill := relativePOSIXPath(root, skillPath)
+	text, err := ReadContextInput(skillPath)
+	if err != nil {
+		return &SkillSource{Name: name, Path: skillPath}, []string{relSkill + ": " + err.Error()}
+	}
+	meta, body, err := ParseFrontmatter(text, relSkill)
+	if err != nil {
+		return &SkillSource{Name: name, Path: skillPath, RawText: text}, []string{err.Error()}
+	}
+	return &SkillSource{Name: name, Path: skillPath, RawText: text, Body: body, Meta: meta}, nil
+}
+
 // EstimatedTokens estimates token count using a 4-characters-per-token ceiling.
 func EstimatedTokens(characters int) int {
 	return (characters + 3) / 4
@@ -67,7 +165,7 @@ func ReadContextInput(p string) (string, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return "", errs.New(errs.CodeRuntime, "context input is not a regular file: "+p+"; repair the file or link")
 	}
-	f, err := os.Open(p)
+	f, err := os.Open(p) //nolint:gosec // G304: reads regular context file discovered under configured agent/project roots.
 	if err != nil {
 		return "", errs.New(errs.CodeRuntime, "cannot read context input: "+p+"; check its link, permissions, and UTF-8 encoding")
 	}
@@ -108,39 +206,18 @@ func ParseFrontmatter(text, label string) (map[string]any, string, error) {
 	if exceedsNesting(raw, maxFrontmatterDepth) {
 		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
 	}
-	dec := yaml.NewDecoder(bytes.NewReader([]byte(raw)))
-	var doc yaml.Node
-	if err := dec.Decode(&doc); err != nil {
+	root, err := config.DecodeSingleYAMLDocument([]byte(raw), label)
+	if err != nil {
 		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
 	}
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+	if root == nil || root.Kind != yaml.MappingNode {
 		return nil, "", errs.New(errs.CodeRuntime, label+": frontmatter must be a string-keyed mapping")
-	}
-	root := doc.Content[0]
-	if yamlNodeDepth(root, 1) > maxFrontmatterDepth {
-		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
-	}
-	if err := config.CheckDuplicateKeys(root, nil); err != nil {
-		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
 	}
 	var meta map[string]any
 	if err := root.Decode(&meta); err != nil || meta == nil {
 		return nil, "", errs.New(errs.CodeRuntime, label+": invalid frontmatter; repair its YAML")
 	}
 	return meta, body, nil
-}
-
-func yamlNodeDepth(n *yaml.Node, depth int) int {
-	if n == nil || len(n.Content) == 0 {
-		return depth
-	}
-	maxD := depth
-	for _, child := range n.Content {
-		if d := yamlNodeDepth(child, depth+1); d > maxD {
-			maxD = d
-		}
-	}
-	return maxD
 }
 
 func exceedsNesting(s string, maxDepth int) bool {

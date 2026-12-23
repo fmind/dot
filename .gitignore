@@ -4,7 +4,7 @@
 *.test
 .cache/
 .env*
-.pytest_cache/
+!.env.example
 .ruff_cache/
 .ty_cache/
 .venv/

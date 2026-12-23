@@ -5,7 +5,9 @@ description: "Build Zensical docs, courses, and API sites, deploy Pages, or migr
 
 # Documentation Sites
 
-Use Zensical by default for Python project docs, standalone sites, and courses, keeping an existing generator only when requested.
+Use Zensical opt-in for flagship multi-page docs, Python libraries needing `mkdocstrings` API reference, standalone sites, and courses, keeping an existing generator only when requested.
+
+Keep simple projects on `README.md` only and grow Go or medium repos with plain GitHub-rendered `docs/*.md` (plus `pkg.go.dev` for Go APIs), adding Zensical to a Go repo only when a flagship product explicitly needs a hosted site.
 
 [docs/repository](../repository/GUIDE.md) owns README and `AGENTS.md` sync, and [authoring](references/authoring.md) owns progressive site structure.
 
@@ -31,7 +33,7 @@ uv add --dev zensical
 
 ### 4. Wire tasks and verify locally
 
-- Add `build:docs` and `serve:docs` from [mise.toml](templates/mise.toml) to the repo's existing `mise.toml`.
+- Add `build` and `serve` from [mise.toml](templates/mise.toml) to the repo's existing `mise.toml`, or suffix `:docs` if `build` already exists.
 - Add `site/`, `.cache/`, and `.venv/` to `.gitignore` so `lychee` and `typos` skip generated files, noting [betterleaks.toml](../../../code-security/templates/betterleaks.toml) only skips `.venv/` among those three and never skips `.cache/` or `.env*`.
 - Confirm strict builds exit 0.
 

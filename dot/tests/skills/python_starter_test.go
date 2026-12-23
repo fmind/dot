@@ -232,7 +232,7 @@ func TestPEP723ScriptStarterLockAuditAndTypecheck(t *testing.T) {
 	}
 	runStarterOK(t, tmp, env, nil, 0, "uv", "audit", "--preview-features", "audit-command", "--locked", "--script", script)
 	scriptPy := strings.TrimSpace(runStarterOK(t, tmp, env, nil, 0, "uv", "python", "find", "--script", script))
-	runStarterOK(t, tmp, env, nil, 0, testkit.VenvBinary(t, "ty"), "check", "--python", scriptPy, script)
+	runStarterOK(t, tmp, env, nil, 0, testkit.RequireNativeBinary(t, "ty"), "check", "--python", scriptPy, script)
 }
 
 func TestPEP723ThirdPartyTemplatesPassTyScriptCheck(t *testing.T) {
@@ -248,7 +248,7 @@ func TestPEP723ThirdPartyTemplatesPassTyScriptCheck(t *testing.T) {
 			tmp := t.TempDir()
 			script := filepath.Join(tmp, filepath.Base(rel))
 			copyFile(t, filepath.Join(root, rel), script)
-			runStarterOK(t, tmp, pythonStarterEnv(t, tmp), nil, 0, testkit.VenvBinary(t, "ty"), "check", "--config", `project-manager.script="uv"`, script)
+			runStarterOK(t, tmp, pythonStarterEnv(t, tmp), nil, 0, testkit.RequireNativeBinary(t, "ty"), "check", "--config", `project-manager.script="uv"`, script)
 		})
 	}
 }

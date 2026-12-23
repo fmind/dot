@@ -73,7 +73,7 @@ func DeployBinaries(root, home string) error {
 	distDir := filepath.Join(root, "dot", "dist")
 	for _, name := range shippedBinaries {
 		src := filepath.Join(distDir, name)
-		data, err := os.ReadFile(src)
+		data, err := os.ReadFile(src) //nolint:gosec // G304: reads freshly built static binary from repo dot/dist.
 		if err != nil {
 			return fmt.Errorf("read built %s: %w", name, err)
 		}

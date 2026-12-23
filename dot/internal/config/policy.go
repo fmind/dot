@@ -1,0 +1,200 @@
+package config
+
+const gwsAuth = "https://www.googleapis.com/auth/"
+
+// GitHubHost is the default GitHub hostname managed by `dot login github`.
+const GitHubHost = "github.com"
+
+// GitHubScopes lists the required GitHub CLI OAuth scopes.
+var GitHubScopes = []string{
+	"gist",
+	"notifications",
+	"project",
+	"read:audit_log",
+	"read:discussion",
+	"read:enterprise",
+	"read:gpg_key",
+	"read:org",
+	"read:packages",
+	"read:public_key",
+	"read:ssh_signing_key",
+	"read:user",
+	"repo",
+	"user:email",
+	"workflow",
+}
+
+// GitHubRemoveScopes lists GitHub scopes reconciled away on default login.
+var GitHubRemoveScopes = []string{
+	"admin:enterprise",
+	"admin:gpg_key",
+	"admin:org",
+	"admin:org_hook",
+	"admin:public_key",
+	"admin:ssh_signing_key",
+	"codespace",
+	"delete:packages",
+	"delete_repo",
+	"manage_billing:enterprise",
+	"manage_runners:enterprise",
+	"write:gpg_key",
+	"write:org",
+	"write:packages",
+	"write:public_key",
+	"write:ssh_signing_key",
+}
+
+// GitHubForbiddenScopes lists GitHub scopes blocked by security policy.
+var GitHubForbiddenScopes = map[string]struct{}{
+	"admin:enterprise":          {},
+	"manage_billing:enterprise": {},
+	"manage_runners:enterprise": {},
+}
+
+// GitHubImpliedScopes maps a GitHub OAuth scope to the scopes it implicitly grants.
+var GitHubImpliedScopes = map[string][]string{
+	"repo": {
+		"repo:status",
+		"repo_deployment",
+		"public_repo",
+		"repo:invite",
+		"security_events",
+		"admin:repo_hook",
+		"write:repo_hook",
+		"read:repo_hook",
+	},
+	"public_repo":           {"admin:repo_hook", "write:repo_hook", "read:repo_hook"},
+	"admin:repo_hook":       {"write:repo_hook", "read:repo_hook"},
+	"write:repo_hook":       {"read:repo_hook"},
+	"admin:org":             {"write:org", "read:org"},
+	"write:org":             {"read:org"},
+	"admin:public_key":      {"write:public_key", "read:public_key"},
+	"write:public_key":      {"read:public_key"},
+	"admin:gpg_key":         {"write:gpg_key", "read:gpg_key"},
+	"write:gpg_key":         {"read:gpg_key"},
+	"admin:ssh_signing_key": {"write:ssh_signing_key", "read:ssh_signing_key"},
+	"write:ssh_signing_key": {"read:ssh_signing_key"},
+	"user":                  {"read:user", "user:email", "user:follow"},
+	"project":               {"read:project"},
+	"write:packages":        {"read:packages"},
+	"write:discussion":      {"read:discussion"},
+	"admin:enterprise":      {"manage_runners:enterprise", "manage_billing:enterprise", "read:enterprise"},
+}
+
+var workspaceScopeSuffixes = []string{
+	"userinfo.email",
+	"userinfo.profile",
+	"calendar",
+	"chat.customemojis",
+	"chat.memberships",
+	"chat.memberships.app",
+	"chat.messages",
+	"chat.messages.reactions",
+	"chat.spaces",
+	"chat.spaces.create",
+	"chat.users.readstate",
+	"chat.users.spacesettings",
+	"cloudsupport",
+	"contacts",
+	"contacts.other.readonly",
+	"directory.readonly",
+	"documents",
+	"drive",
+	"drive.activity.readonly",
+	"forms.body",
+	"forms.responses.readonly",
+	"gmail.modify",
+	"gmail.settings.basic",
+	"meetings.conference.media.readonly",
+	"meetings.space.created",
+	"meetings.space.readonly",
+	"meetings.space.settings",
+	"presentations",
+	"pubsub",
+	"script.deployments",
+	"script.processes",
+	"script.projects",
+	"spreadsheets",
+	"tasks",
+}
+
+// WorkspaceScopes holds the bundled Google Workspace OAuth scopes.
+var WorkspaceScopes = buildPrefixedScopes(workspaceScopeSuffixes)
+
+// WorkspaceForbiddenScopes lists overly broad or incompatible Workspace scopes.
+var WorkspaceForbiddenScopes = map[string]struct{}{
+	"https://mail.google.com/":                               {},
+	"https://www.googleapis.com/auth/cloud-platform":         {},
+	"https://www.googleapis.com/auth/gmail.settings.sharing": {},
+}
+
+var gcpADCScopeSuffixes = []string{
+	"userinfo.email",
+	"cloud-platform",
+	"sqlservice.login",
+	"bigquery.readonly",
+	"logging.read",
+	"cloud-platform.read-only",
+}
+
+// GCPADCScopes holds the bundled GCP Application Default Credentials scopes.
+var GCPADCScopes = buildPrefixedScopes(gcpADCScopeSuffixes)
+
+// GCPLoginMarkers identifies gcloud stderr text indicating missing or expired credentials.
+var GCPLoginMarkers = []string{
+	"invalid scopes value",
+	"invalid_grant",
+	"expired or revoked",
+	"reauthenticat",
+	"to obtain new credentials",
+	"gcloud auth login",
+	"gcloud auth application-default login",
+	"not currently have an active account",
+	"no credentialed accounts",
+	"default credentials were not found",
+	"could not automatically determine credentials",
+	"credentials not found",
+}
+
+// DoctorTools lists the core workstation, agent, quality, data, and first-party CLIs probed by `dot doctor`.
+// Optional/domain cloud CLIs (acli, databricks, genie, hf) stay out of base workstation health probes.
+var DoctorTools = []string{
+	"agy",
+	"ast-grep",
+	"betterleaks",
+	"bf",
+	"chezmoi",
+	"copilot",
+	"dprint",
+	"duckdb",
+	"file",
+	"fmind",
+	"gcloud",
+	"gh",
+	"git",
+	"go",
+	"golangci-lint",
+	"gws",
+	"mise",
+	"nvim",
+	"pi",
+	"python",
+	"ruff",
+	"supagents",
+	"tree-sitter",
+	"trivy",
+	"ty",
+	"typst",
+	"typstyle",
+	"uv",
+	"vale",
+}
+
+func buildPrefixedScopes(suffixes []string) []string {
+	out := make([]string, 0, len(suffixes)+1)
+	out = append(out, "openid")
+	for _, s := range suffixes {
+		out = append(out, gwsAuth+s)
+	}
+	return out
+}

@@ -25,7 +25,6 @@ func TestPublicApplySetsEveryBaselineSetting(t *testing.T) {
 		"PUT " + ghBase + "/environments/pypi",
 		"POST " + ghBase + "/environments/pypi/deployment-branch-policies",
 		"PUT " + ghBase + "/private-vulnerability-reporting",
-		"PATCH " + ghBase + "/code-scanning/default-setup",
 		"POST " + ghBase + "/rulesets",
 		"POST " + ghBase + "/rulesets",
 	}
@@ -33,12 +32,15 @@ func TestPublicApplySetsEveryBaselineSetting(t *testing.T) {
 		t.Fatalf("mutations:\ngot:  %v\nwant: %v", got, wantMuts)
 	}
 	sent := ghBodies(calls)
-	if sent[ghBase+"/code-scanning/default-setup"]["state"] != "configured" {
-		t.Fatalf("code scanning body = %v", sent[ghBase+"/code-scanning/default-setup"])
-	}
 	posts := ghRulesetPosts(calls)
 	if len(posts) != 2 || posts[0]["name"] != "Protect default branch" || posts[1]["name"] != "Protect release tags" || posts[1]["target"] != "tag" {
 		t.Fatalf("ruleset posts = %+v", posts)
+	}
+	for _, post := range posts {
+		bypass, ok := post["bypass_actors"].([]any)
+		if !ok || len(bypass) != 0 {
+			t.Fatalf("ruleset %v must have empty bypass_actors, got %#v", post["name"], post["bypass_actors"])
+		}
 	}
 	ap := sent[ghBase+"/actions/permissions"]
 	apEnabled, _ := ap["enabled"].(bool)
@@ -128,13 +130,19 @@ func TestPrivateRepositoryWithoutSecretScanningReportsGap(t *testing.T) {
 	before := map[string]any{
 		"GET " + ghBase:                          ghRepository("private", nil),
 		"GET " + ghBase + "/actions/permissions": map[string]any{"enabled": false},
+		"GET " + ghBase + "/releases?per_page=1": []any{},
+	}
+	errors := map[string]any{
+		"GET " + ghBase + "/environments?per_page=100":                   403,
+		"GET " + ghBase + "/rulesets?includes_parents=true&per_page=100": 403,
+		"GET " + ghBase + "/rules/branches/main?per_page=100":            403,
 	}
 	after := map[string]any{
 		"GET " + ghBase: ghRepository("private", ghMerged),
 		"GET " + ghBase + "/automated-security-fixes": map[string]any{"enabled": true},
 		"GET " + ghBase + "/vulnerability-alerts":     nil,
 	}
-	res, calls := runGHBaseline(t, map[string]any{"before": before, "after": after}, "", "--apply")
+	res, calls := runGHBaseline(t, map[string]any{"before": before, "after": after, "errors": errors}, "", "--apply")
 	if res.ExitCode != 0 {
 		t.Fatalf("apply failed: %+v", res)
 	}
@@ -143,9 +151,133 @@ func TestPrivateRepositoryWithoutSecretScanningReportsGap(t *testing.T) {
 		muts[1] != "PUT "+ghBase+"/vulnerability-alerts" || muts[2] != "PUT "+ghBase+"/automated-security-fixes" {
 		t.Fatalf("unexpected mutations: %v", muts)
 	}
-	if !strings.Contains(res.Stdout, "secret scanning is unavailable") || !strings.Contains(res.Stdout, "Actions is disabled") {
-		t.Fatalf("missing expected notes in %s", res.Stdout)
+	for _, want := range []string{"secret scanning is unavailable", "Actions is disabled", "rulesets unavailable (HTTP 403)"} {
+		if !strings.Contains(res.Stdout, want) {
+			t.Fatalf("missing expected note %q in %s", want, res.Stdout)
+		}
 	}
+}
+
+func TestPrivateProRepositoryAppliesRulesetsAndImmutableReleases(t *testing.T) {
+	t.Parallel()
+	before := map[string]any{
+		"GET " + ghBase:                                                  ghRepository("private", nil),
+		"GET " + ghBase + "/actions/permissions":                         map[string]any{"enabled": false},
+		"GET " + ghBase + "/environments?per_page=100":                   []any{map[string]any{"environments": []any{}}},
+		"GET " + ghBase + "/releases?per_page=1":                         []any{map[string]any{"id": 1}},
+		"GET " + ghBase + "/rulesets?includes_parents=true&per_page=100": []any{[]any{}},
+		"GET " + ghBase + "/rules/branches/main?per_page=100":            []any{[]any{}},
+	}
+	after := map[string]any{
+		"GET " + ghBase: ghRepository("private", ghMerged),
+		"GET " + ghBase + "/automated-security-fixes": map[string]any{"enabled": true},
+		"GET " + ghBase + "/vulnerability-alerts":     nil,
+		"GET " + ghBase + "/immutable-releases":       map[string]any{"enabled": true},
+		"GET " + ghBase + "/rulesets?includes_parents=true&per_page=100": []any{
+			[]any{
+				map[string]any{"id": 3, "name": "Protect default branch", "enforcement": "active", "target": "branch"},
+				map[string]any{
+					"id":          4,
+					"name":        "Protect release tags",
+					"enforcement": "active",
+					"target":      "tag",
+					"conditions":  map[string]any{"ref_name": map[string]any{"include": []any{"refs/tags/v*"}, "exclude": []any{}}},
+					"rules":       []any{map[string]any{"type": "deletion"}, map[string]any{"type": "update"}, map[string]any{"type": "non_fast_forward"}},
+				},
+			},
+		},
+		"GET " + ghBase + "/rules/branches/main?per_page=100": []any{
+			[]any{map[string]any{"type": "deletion"}, map[string]any{"type": "non_fast_forward"}},
+		},
+	}
+	res, calls := runGHBaseline(t, map[string]any{"before": before, "after": after}, "", "--apply")
+	if res.ExitCode != 0 {
+		t.Fatalf("apply failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+	wantMuts := []string{
+		"repo edit owner/repo --delete-branch-on-merge --enable-squash-merge --squash-merge-commit-message pr-title-description --enable-merge-commit=false --enable-rebase-merge=false --allow-update-branch",
+		"PUT " + ghBase + "/vulnerability-alerts",
+		"PUT " + ghBase + "/automated-security-fixes",
+		"PUT " + ghBase + "/immutable-releases",
+		"POST " + ghBase + "/rulesets",
+		"POST " + ghBase + "/rulesets",
+	}
+	if got := ghMutations(calls); !slices.Equal(got, wantMuts) {
+		t.Fatalf("mutations:\ngot:  %v\nwant: %v", got, wantMuts)
+	}
+	posts := ghRulesetPosts(calls)
+	if len(posts) != 2 || posts[0]["name"] != "Protect default branch" || posts[1]["name"] != "Protect release tags" || posts[1]["target"] != "tag" {
+		t.Fatalf("ruleset posts = %+v", posts)
+	}
+	for _, post := range posts {
+		bypass, ok := post["bypass_actors"].([]any)
+		if !ok || len(bypass) != 0 {
+			t.Fatalf("ruleset %v must have empty bypass_actors, got %#v", post["name"], post["bypass_actors"])
+		}
+	}
+	for _, c := range calls {
+		last := c.Args[len(c.Args)-1]
+		if strings.Contains(last, "private-vulnerability-reporting") || strings.Contains(last, "fork-pr-contributor-approval") {
+			t.Fatalf("private repo must not call %s", last)
+		}
+	}
+}
+
+func TestApplyPreservesAlreadyCompliantOwnedRuleset(t *testing.T) {
+	t.Parallel()
+	t.Run("public_branch_compliant_tag_incomplete", func(t *testing.T) {
+		t.Parallel()
+		incompleteTag := map[string]any{
+			"id":          4,
+			"name":        "Protect release tags",
+			"enforcement": "active",
+			"target":      "tag",
+			"conditions":  map[string]any{"ref_name": map[string]any{"include": []any{"refs/tags/v*"}, "exclude": []any{}}},
+			"rules":       []any{map[string]any{"type": "deletion"}, map[string]any{"type": "non_fast_forward"}},
+		}
+		branchRS := map[string]any{"id": 3, "name": "Protect default branch", "enforcement": "active", "target": "branch"}
+		before := ghPublicBefore([]any{branchRS, incompleteTag})
+		before["GET "+ghBase+"/rules/branches/main?per_page=100"] = []any{
+			[]any{map[string]any{"type": "deletion"}, map[string]any{"type": "non_fast_forward"}},
+		}
+		before["GET "+ghBase+"/immutable-releases"] = map[string]any{"enabled": true}
+		before["GET "+ghBase+"/private-vulnerability-reporting"] = map[string]any{"enabled": true}
+		res, calls := runGHBaseline(t, map[string]any{"before": before, "after": ghPublicAfter()}, "", "--apply", "--disable", "wiki")
+		if res.ExitCode != 0 {
+			t.Fatalf("apply failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
+		}
+		muts := ghMutations(calls)
+		if slices.Contains(muts, "PUT "+ghBase+"/rulesets/3") {
+			t.Fatalf("must not overwrite already-compliant branch ruleset: %v", muts)
+		}
+		if !slices.Contains(muts, "PUT "+ghBase+"/rulesets/4") {
+			t.Fatalf("must repair incomplete tag ruleset id 4: %v", muts)
+		}
+	})
+	t.Run("private_branch_compliant_preserved", func(t *testing.T) {
+		t.Parallel()
+		branchRS := map[string]any{"id": 3, "name": "Protect default branch", "enforcement": "active", "target": "branch"}
+		before := map[string]any{
+			"GET " + ghBase: ghRepository("private", ghMerged),
+			"GET " + ghBase + "/vulnerability-alerts":                        nil,
+			"GET " + ghBase + "/automated-security-fixes":                    map[string]any{"enabled": true},
+			"GET " + ghBase + "/actions/permissions":                         map[string]any{"enabled": false},
+			"GET " + ghBase + "/environments?per_page=100":                   []any{map[string]any{"environments": []any{}}},
+			"GET " + ghBase + "/releases?per_page=1":                         []any{},
+			"GET " + ghBase + "/rulesets?includes_parents=true&per_page=100": []any{[]any{branchRS}},
+			"GET " + ghBase + "/rules/branches/main?per_page=100": []any{
+				[]any{map[string]any{"type": "deletion"}, map[string]any{"type": "non_fast_forward"}},
+			},
+		}
+		res, calls := runGHBaseline(t, map[string]any{"before": before}, "", "--apply")
+		if res.ExitCode != 0 {
+			t.Fatalf("apply failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
+		}
+		muts := ghMutations(calls)
+		if slices.Contains(muts, "PUT "+ghBase+"/rulesets/3") || slices.Contains(muts, "POST "+ghBase+"/rulesets") {
+			t.Fatalf("must preserve compliant private branch ruleset: %v", muts)
+		}
+	})
 }
 
 func TestDuplicateRulesetsStopBeforeAnyChange(t *testing.T) {
@@ -191,7 +323,6 @@ func TestDefaultAndCheckOnlyReadAndReportDrift(t *testing.T) {
 				"automated_security_fixes: expected true, found false",
 				"default_branch_protected: expected true, found false",
 				"release_tags_protected: expected true, found false",
-				`code_scanning_default: expected "configured", found "not-configured"`,
 			} {
 				if !slices.Contains(report.Drift, want) {
 					t.Fatalf("drift missing %q: %v", want, report.Drift)
@@ -265,38 +396,6 @@ func TestDefaultBranchWithSlashIsURLEncoded(t *testing.T) {
 	if !foundEncoded || (!strings.Contains(res.Stdout, `"default_branch_protected": true`) && !strings.Contains(res.Stdout, `"default_branch_protected":true`)) {
 		t.Fatalf("encoded branch check failed: found=%v stdout=%s", foundEncoded, res.Stdout)
 	}
-}
-
-func TestSkipCodeScanningAnd403AndAsync202(t *testing.T) {
-	t.Parallel()
-	t.Run("skip", func(t *testing.T) {
-		t.Parallel()
-		after := ghPublicAfter()
-		after["GET "+ghBase+"/code-scanning/default-setup"] = map[string]any{"state": "not-configured"}
-		res, calls := runGHBaseline(t, map[string]any{"before": ghPublicBefore(nil), "after": after}, "", "--apply", "--disable", "wiki", "--skip-code-scanning")
-		if res.ExitCode != 0 || slices.Contains(ghMutations(calls), "PATCH "+ghBase+"/code-scanning/default-setup") || !strings.Contains(res.Stdout, "--skip-code-scanning") {
-			t.Fatalf("skip code scanning failed: %+v", res)
-		}
-	})
-	t.Run("http-403", func(t *testing.T) {
-		t.Parallel()
-		before := ghPublicBefore(nil)
-		delete(before, "GET "+ghBase+"/code-scanning/default-setup")
-		errs := map[string]any{"GET " + ghBase + "/code-scanning/default-setup": 403}
-		res, calls := runGHBaseline(t, map[string]any{"before": before, "errors": errs}, "", "--apply", "--disable", "wiki")
-		if res.ExitCode != 1 || !strings.Contains(res.Stderr, "HTTP 403") || len(ghMutations(calls)) != 0 {
-			t.Fatalf("403 failed open: res=%+v muts=%v", res, ghMutations(calls))
-		}
-	})
-	t.Run("async-202", func(t *testing.T) {
-		t.Parallel()
-		after := ghPublicAfter()
-		after["GET "+ghBase+"/code-scanning/default-setup"] = map[string]any{"state": "not-configured"}
-		res, calls := runGHBaseline(t, map[string]any{"before": ghPublicBefore(nil), "after": after}, "", "--apply", "--disable", "wiki")
-		if res.ExitCode != 0 || !slices.Contains(ghMutations(calls), "PATCH "+ghBase+"/code-scanning/default-setup") || !strings.Contains(res.Stdout, "HTTP 202") {
-			t.Fatalf("async 202 failed: %+v", res)
-		}
-	})
 }
 
 func TestInvalidWaitTimerBoolFailsClosedViaCLI(t *testing.T) {

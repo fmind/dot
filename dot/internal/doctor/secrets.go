@@ -93,7 +93,7 @@ func inspectSecretEntry(dirFD int, name string, fix, skipDirs bool) (failure str
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return name + ": not a regular file", false
 	}
-	if uint64(st.Uid) != uint64(os.Getuid()) {
+	if !fsx.IsCurrentUID(st.Uid) {
 		return name + ": not owned by current user", false
 	}
 	cur := uint64(st.Mode & 0o7777)
@@ -217,7 +217,7 @@ func secretResults(home string, fix bool) []CheckResult {
 		}
 	}
 	if os.Getenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR") != "" {
-		custom := filepath.Clean(config.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", filepath.Join(cfgDir, "gws")))
+		custom := filepath.Clean(config.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", filepath.Join(cfgDir, "gws"), home))
 		if _, dup := seen[custom]; !dup && lexists(custom) {
 			results = append(results, inspectSecretDir(home, report.DisplayPath(custom), custom, fix, isGWSSecretFile, true))
 		}

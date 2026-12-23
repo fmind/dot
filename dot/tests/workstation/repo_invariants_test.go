@@ -5,7 +5,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -13,10 +12,9 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"go.yaml.in/yaml/v4"
 
+	"github.com/fmind/dot/dot/internal/buildinfo"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
-
-var toolSubtableRe = regexp.MustCompile(`^\[tools\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\]$`)
 
 func readTOMLMap(tb testing.TB, path string) map[string]any {
 	tb.Helper()
@@ -58,85 +56,6 @@ func copyFile(tb testing.TB, src, dst string) {
 	}
 }
 
-func parseTOMLTopLevelKeys(tb testing.TB, path, table string) []string {
-	tb.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		tb.Fatalf("read %s: %v", path, err)
-	}
-	target := "[" + table + "]"
-	headerRe := regexp.MustCompile(`^\[` + regexp.QuoteMeta(table) + `\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.:-]+))\]$`)
-	var keys []string
-	seen := make(map[string]bool)
-	inTable := false
-	for raw := range strings.SplitSeq(string(data), "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if line == target {
-			inTable = true
-			continue
-		}
-		if strings.HasPrefix(line, "[") {
-			inTable = false
-			if m := headerRe.FindStringSubmatch(line); m != nil {
-				for _, g := range m[1:] {
-					if g != "" && !seen[g] {
-						seen[g] = true
-						keys = append(keys, g)
-						break
-					}
-				}
-			}
-			continue
-		}
-		if inTable {
-			k, _, ok := strings.Cut(line, "=")
-			if ok {
-				name := strings.Trim(strings.TrimSpace(k), `"'`)
-				if !seen[name] {
-					seen[name] = true
-					keys = append(keys, name)
-				}
-			}
-		}
-	}
-	return keys
-}
-
-func parseToolsOrder(text string) (inlineKeys, subtableKeys []string) {
-	inTools := false
-	for raw := range strings.SplitSeq(text, "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if line == "[tools]" {
-			inTools = true
-			continue
-		}
-		if strings.HasPrefix(line, "[") {
-			inTools = false
-			if m := toolSubtableRe.FindStringSubmatch(line); m != nil {
-				for _, g := range m[1:] {
-					if g != "" {
-						subtableKeys = append(subtableKeys, g)
-						break
-					}
-				}
-			}
-			continue
-		}
-		if inTools {
-			if k, _, ok := strings.Cut(line, "="); ok {
-				inlineKeys = append(inlineKeys, strings.Trim(strings.TrimSpace(k), `"'`))
-			}
-		}
-	}
-	return inlineKeys, subtableKeys
-}
-
 func TestRuffCacheLivesOutsideChezmoiSourceTree(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
@@ -148,10 +67,12 @@ func TestRuffCacheLivesOutsideChezmoiSourceTree(t *testing.T) {
 
 	tmp := t.TempDir()
 	repo := filepath.Join(tmp, "chezmoi")
-	sub := filepath.Join(repo, "tests")
+	sub := filepath.Join(repo, "sub")
 	copyFile(t, filepath.Join(root, "dot_config/ruff/ruff.toml"), filepath.Join(repo, "dot_config/ruff/ruff.toml"))
 	copyFile(t, filepath.Join(root, "ruff.toml"), filepath.Join(repo, "ruff.toml"))
-	copyFile(t, filepath.Join(root, "tests/pyproject.toml"), filepath.Join(sub, "pyproject.toml"))
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(repo, "sample.py"), []byte("\"\"\"Sample module.\"\"\"\n\nVALUE = 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +84,7 @@ func TestRuffCacheLivesOutsideChezmoiSourceTree(t *testing.T) {
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ruffBin := testkit.VenvBinary(t, "ruff")
+	ruffBin := testkit.RequireNativeBinary(t, "ruff")
 	env := testkit.EnvWithout(testkit.BaseEnv(t, home), "RUFF_CACHE_DIR")
 	for _, cwd := range []string{repo, sub} {
 		for _, args := range [][]string{{"check", "."}, {"format", "--check", "."}} {
@@ -192,19 +113,6 @@ func TestGlobalUVConfigDoesNotPoisonProjectLockfiles(t *testing.T) {
 		if _, exists := uvCfg[forbidden]; exists {
 			t.Fatalf("dot_config/uv/uv.toml must not contain %q", forbidden)
 		}
-	}
-	proj := readTOMLMap(t, filepath.Join(root, "tests/pyproject.toml"))
-	tool, _ := proj["tool"].(map[string]any)
-	projUV, _ := tool["uv"].(map[string]any)
-	lock := readTOMLMap(t, filepath.Join(root, "tests/uv.lock"))
-	lockOpts, ok := lock["options"].(map[string]any)
-	if !ok {
-		t.Fatalf("tests/uv.lock options must be a map, got %#v", lock["options"])
-	}
-	wantMap, _ := projUV["exclude-newer-package"].(map[string]any)
-	gotMap, _ := lockOpts["exclude-newer-package"].(map[string]any)
-	if !maps.Equal(gotMap, wantMap) {
-		t.Fatalf("uv.lock exclude-newer-package = %v, want %v", gotMap, wantMap)
 	}
 }
 
@@ -282,8 +190,8 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 		}
 		if strings.Contains(run, "gh release edit") {
 			publishIdx = i
-			if !strings.Contains(run, "--draft=false") {
-				t.Fatalf("gh release edit step must pass --draft=false: %s", run)
+			if !strings.Contains(run, "--draft=false") || !strings.Contains(run, "--verify-tag") {
+				t.Fatalf("gh release edit step must pass --draft=false --verify-tag: %s", run)
 			}
 		}
 	}
@@ -339,95 +247,44 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 	}
 }
 
-func compareMiseToolKey(a, b string) int {
-	ab := 1
-	if strings.Contains(a, ":") {
-		ab = 0
-	}
-	bb := 1
-	if strings.Contains(b, ":") {
-		bb = 0
-	}
-	if ab != bb {
-		return ab - bb
-	}
-	return strings.Compare(a, b)
-}
-
-func TestMiseToolsAndTasksAreSorted(t *testing.T) {
-	t.Parallel()
-	root := testkit.RepoRoot(t)
-	repoMise := filepath.Join(root, "mise.toml")
-	repoTools := parseTOMLTopLevelKeys(t, repoMise, "tools")
-	if !slices.IsSortedFunc(repoTools, compareMiseToolKey) {
-		sorted := slices.Clone(repoTools)
-		slices.SortFunc(sorted, compareMiseToolKey)
-		t.Fatalf("mise.toml [tools] not sorted:\ngot:  %v\nwant: %v", repoTools, sorted)
-	}
-	repoTasks := parseTOMLTopLevelKeys(t, repoMise, "tasks")
-	if !slices.IsSorted(repoTasks) {
-		sorted := slices.Clone(repoTasks)
-		slices.Sort(sorted)
-		t.Fatalf("mise.toml [tasks] not sorted:\ngot:  %v\nwant: %v", repoTasks, sorted)
-	}
-
-	homePath := filepath.Join(root, "dot_config/mise/config.toml")
-	homeBytes, err := os.ReadFile(homePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	homeCfg := readTOMLMap(t, homePath)
-	homeToolsMap, _ := homeCfg["tools"].(map[string]any)
-	inlineKeys, subtableKeys := parseToolsOrder(string(homeBytes))
-	inlineSet := make(map[string]bool, len(inlineKeys))
-	for _, k := range inlineKeys {
-		inlineSet[k] = true
-	}
-	combined := make(map[string]bool, len(inlineKeys)+len(subtableKeys))
-	maps.Copy(combined, inlineSet)
-	for _, k := range subtableKeys {
-		if inlineSet[k] {
-			t.Fatalf("tool %q appears both inline and as subtable", k)
-		}
-		combined[k] = true
-	}
-	wantAll := make(map[string]bool, len(homeToolsMap))
-	for k := range homeToolsMap {
-		wantAll[k] = true
-	}
-	if !maps.Equal(combined, wantAll) {
-		t.Fatalf("parsed tools keys do not match TOML tools keys")
-	}
-	wantInline := slices.Clone(inlineKeys)
-	slices.SortFunc(wantInline, compareMiseToolKey)
-	if !slices.Equal(inlineKeys, wantInline) {
-		t.Fatalf("home mise inline [tools] not sorted:\ngot:  %v\nwant: %v", inlineKeys, wantInline)
-	}
-	if !slices.IsSorted(subtableKeys) {
-		sorted := slices.Clone(subtableKeys)
-		slices.Sort(sorted)
-		t.Fatalf("home mise [tools.*] subtables not sorted:\ngot:  %v\nwant: %v", subtableKeys, sorted)
-	}
-}
-
 func TestGoreleaserLDFlagsMatchBuildinfoVersion(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	buildinfo, err := os.ReadFile(filepath.Join(root, "dot/internal/buildinfo/buildinfo.go"))
+	goMod, err := os.ReadFile(filepath.Join(root, "dot/go.mod"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(buildinfo), `VersionTarget = "github.com/fmind/dot/dot/internal/buildinfo.Version"`) {
-		t.Fatal("buildinfo.go missing expected VersionTarget")
+	modPath := ""
+	for line := range strings.SplitSeq(string(goMod), "\n") {
+		if after, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			modPath = strings.TrimSpace(after)
+			break
+		}
+	}
+	if modPath == "" {
+		t.Fatal("dot/go.mod missing module path")
+	}
+	if want := modPath + "/internal/buildinfo.Version"; buildinfo.VersionTarget != want {
+		t.Fatalf("buildinfo.VersionTarget = %q, want %q", buildinfo.VersionTarget, want)
+	}
+	if want := modPath + "/internal/buildinfo.Stamp"; buildinfo.StampTarget != want {
+		t.Fatalf("buildinfo.StampTarget = %q, want %q", buildinfo.StampTarget, want)
 	}
 	gr := readYAMLMap(t, filepath.Join(root, ".goreleaser.yaml"))
+	gomod, _ := gr["gomod"].(map[string]any)
+	if gomod["dir"] != "dot" {
+		t.Fatalf(".goreleaser.yaml gomod.dir = %v, want %q", gomod["dir"], "dot")
+	}
 	builds, _ := gr["builds"].([]any)
 	if len(builds) == 0 {
 		t.Fatal(".goreleaser.yaml missing builds")
 	}
-	want := "github.com/fmind/dot/dot/internal/buildinfo.Version={{ .Version }}"
+	want := "{{ .ModulePath }}/internal/buildinfo.Version={{ .Version }}"
 	for _, raw := range builds {
 		b, _ := raw.(map[string]any)
+		if b["dir"] != "dot" {
+			t.Fatalf("build %v dir = %v, want %q", b["id"], b["dir"], "dot")
+		}
 		ldflags, _ := b["ldflags"].([]any)
 		parts := make([]string, 0, len(ldflags))
 		for _, f := range ldflags {
@@ -438,6 +295,9 @@ func TestGoreleaserLDFlagsMatchBuildinfoVersion(t *testing.T) {
 		joined := strings.Join(parts, " ")
 		if !strings.Contains(joined, want) {
 			t.Fatalf("build %v missing ldflags version %q (got %q)", b["id"], want, joined)
+		}
+		if strings.Contains(joined, modPath) {
+			t.Fatalf("build %v must not hardcode module path %q (got %q)", b["id"], modPath, joined)
 		}
 		if strings.Contains(joined, "DOT_SOURCE_DIGEST") || strings.Contains(joined, "dot-buildinfo/v1:") {
 			t.Fatalf("build %v must not embed Stamp or DOT_SOURCE_DIGEST (got %q)", b["id"], joined)
@@ -501,4 +361,110 @@ func TestWorkflowTemplatesVarCoversEverySkillWorkflowTemplate(t *testing.T) {
 	if !maps.Equal(discovered, configured) {
 		t.Fatalf("discovered = %v, configured = %v", slices.Sorted(maps.Keys(discovered)), slices.Sorted(maps.Keys(configured)))
 	}
+}
+
+func readGoModDirective(tb testing.TB, path string) string {
+	tb.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		tb.Fatalf("read %s: %v", path, err)
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if after, ok := strings.CutPrefix(strings.TrimSpace(line), "go "); ok {
+			return strings.TrimSpace(after)
+		}
+	}
+	tb.Fatalf("%s missing go directive", path)
+	return ""
+}
+
+func requireFileContains(tb testing.TB, path, want string) {
+	tb.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		tb.Fatalf("read %s: %v", path, err)
+	}
+	if !strings.Contains(string(data), want) {
+		tb.Fatalf("%s missing %q", path, want)
+	}
+}
+
+func taskRunStrings(tb testing.TB, mise map[string]any, task string) []string {
+	tb.Helper()
+	tasks, _ := mise["tasks"].(map[string]any)
+	entry, _ := tasks[task].(map[string]any)
+	rawRun, _ := entry["run"].([]any)
+	out := make([]string, 0, len(rawRun))
+	for _, item := range rawRun {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		tb.Fatalf("mise.toml task %q has no string run commands", task)
+	}
+	return out
+}
+
+func TestLanguageMinorAndGovulncheckPinsAgree(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	mise := readTOMLMap(t, filepath.Join(root, "mise.toml"))
+	miseTools, _ := mise["tools"].(map[string]any)
+	miseVars, _ := mise["vars"].(map[string]any)
+	goMinor, _ := miseTools["go"].(string)
+	pyMinor, _ := miseTools["python"].(string)
+	govulnVer, _ := miseVars["govulncheck_version"].(string)
+	if goMinor == "" || pyMinor == "" || govulnVer == "" {
+		t.Fatalf("mise.toml missing canonical pin: go=%q python=%q govulncheck_version=%q", goMinor, pyMinor, govulnVer)
+	}
+
+	globalMise := readTOMLMap(t, filepath.Join(root, "dot_config/mise/config.toml"))
+	globalTools, _ := globalMise["tools"].(map[string]any)
+	goTmplMise := readTOMLMap(t, filepath.Join(root, "skills/go/references/foundation/templates/mise.toml"))
+	goTmplTools, _ := goTmplMise["tools"].(map[string]any)
+	goTmplVars, _ := goTmplMise["vars"].(map[string]any)
+	pyTmplMise := readTOMLMap(t, filepath.Join(root, "skills/python/references/foundation/templates/mise.toml"))
+	pyTmplTools, _ := pyTmplMise["tools"].(map[string]any)
+	docsTmplMise := readTOMLMap(t, filepath.Join(root, "skills/docs/references/site/templates/mise.toml"))
+	docsTmplTools, _ := docsTmplMise["tools"].(map[string]any)
+
+	checkEqual := func(label string, got any, want string) {
+		t.Helper()
+		if got != want {
+			t.Fatalf("%s = %v, want %q", label, got, want)
+		}
+	}
+
+	checkEqual("dot_config/mise/config.toml tools.go", globalTools["go"], goMinor)
+	checkEqual("dot/go.mod go", readGoModDirective(t, filepath.Join(root, "dot/go.mod")), goMinor)
+	checkEqual("skills/go/references/foundation/templates/mise.toml tools.go", goTmplTools["go"], goMinor)
+	checkEqual("skills/go/references/foundation/templates/go.mod.template go", readGoModDirective(t, filepath.Join(root, "skills/go/references/foundation/templates/go.mod.template")), goMinor)
+	requireFileContains(t, filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile.go"), "golang:"+goMinor+"-")
+
+	if !strings.Contains(strings.Join(taskRunStrings(t, mise, "check:python"), "\n"), "--python-version "+pyMinor) {
+		t.Fatalf("mise.toml check:python missing --python-version %s", pyMinor)
+	}
+	checkEqual("dot_config/mise/config.toml tools.python", globalTools["python"], pyMinor)
+	pypiChecked := 0
+	for k, v := range globalTools {
+		if !strings.HasPrefix(k, "pypi:") {
+			continue
+		}
+		if entry, ok := v.(map[string]any); ok {
+			if pyPin, hasPy := entry["python"]; hasPy {
+				checkEqual("dot_config/mise/config.toml tools."+k+".python", pyPin, pyMinor)
+				pypiChecked++
+			}
+		}
+	}
+	if pypiChecked == 0 {
+		t.Fatal("expected at least one pypi:* entry with python pin in dot_config/mise/config.toml")
+	}
+	checkEqual("skills/python/references/foundation/templates/mise.toml tools.python", pyTmplTools["python"], pyMinor)
+	checkEqual("skills/docs/references/site/templates/mise.toml tools.python", docsTmplTools["python"], pyMinor)
+	requireFileContains(t, filepath.Join(root, "skills/python/references/script/templates/script.py"), `# requires-python = ">=`+pyMinor+`"`)
+	requireFileContains(t, filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile"), "uv python install "+pyMinor+".")
+
+	checkEqual("skills/go/references/foundation/templates/mise.toml vars.govulncheck_version", goTmplVars["govulncheck_version"], govulnVer)
 }

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 	"github.com/fmind/dot/dot/internal/trust"
 )
 
@@ -66,7 +66,7 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}, Check: true}); errs.CodeOf(err) != errs.CodeUsage {
@@ -133,7 +133,7 @@ func TestTrustNoHarnessesAndAgyProjects(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}}); err != nil {
@@ -166,7 +166,7 @@ func TestTrustNoHarnessesAndAgyProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	s2 := state.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s2 := cli.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s2.Home = home
 	s2.Runner = staticRunner{stdout: "https://github.com/fmind/demo.git\n", rc: 0}
 	if err := trust.Run(t.Context(), s2, trust.Options{Targets: []string{"all"}}); err != nil {
@@ -198,7 +198,7 @@ func TestPiTrustSymlinkSymmetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{linkRepo}, Check: true}); err != nil {
 		t.Fatalf("check failed for trusted symlink path: %v", err)
@@ -233,7 +233,7 @@ func TestTrustHandlesNullTrustedLists(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true})

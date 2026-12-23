@@ -96,25 +96,25 @@ func hasGitHead(ctx context.Context, r runner.Runner, root string) (bool, string
 	return false, ""
 }
 
-func checkIdentityFields(prefix, role, email, name string, tokens []string) []string {
+func checkIdentityFields(prefix, role, email, name string, matcher tokenMatcher) []string {
 	var findings []string
 	if email != "" {
 		local, dom, ok := strings.Cut(email, "@")
-		if !ok || local == "" || dom == "" || !IsAllowedEmailDomain(dom) {
+		if !ok || local == "" || dom == "" || !isAllowedEmailDomain(dom) {
 			findings = append(findings, fmt.Sprintf("%s: unapproved %s email %q; %s", prefix, role, email, emailHint))
-		} else if hits := findTokens(email, tokens); len(hits) > 0 {
+		} else if hits := matcher.find(email); len(hits) > 0 {
 			findings = append(findings, fmt.Sprintf("%s: %s email contains local workstation identifier %q", prefix, role, hits[0]))
 		}
 	}
 	if name != "" {
-		if hits := findTokens(name, tokens); len(hits) > 0 {
+		if hits := matcher.find(name); len(hits) > 0 {
 			findings = append(findings, fmt.Sprintf("%s: %s name contains local workstation identifier %q", prefix, role, hits[0]))
 		}
 	}
 	return findings
 }
 
-func scanPendingGitIdentity(ctx context.Context, r runner.Runner, root string, tokens []string, home string) []string {
+func scanPendingGitIdentity(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher, home string) []string {
 	var extra map[string]string
 	if home != "" {
 		extra = map[string]string{"HOME": home}
@@ -145,12 +145,12 @@ func scanPendingGitIdentity(ctx context.Context, r runner.Runner, root string, t
 			findings = append(findings, gitErr("var "+envVar, "unexpected git var output"))
 			continue
 		}
-		findings = append(findings, checkIdentityFields("git staged identity", role, strings.TrimSpace(email), strings.TrimSpace(name), tokens)...)
+		findings = append(findings, checkIdentityFields("git staged identity", role, strings.TrimSpace(email), strings.TrimSpace(name), matcher)...)
 	}
 	return findings
 }
 
-func scanGitCommits(ctx context.Context, r runner.Runner, root string, tokens []string) []string {
+func scanGitCommits(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher) []string {
 	hasHead, headErr := hasGitHead(ctx, r, root)
 	if headErr != "" {
 		return []string{headErr}
@@ -179,21 +179,21 @@ func scanGitCommits(ctx context.Context, r runner.Runner, root string, tokens []
 	for i := 0; i < len(fields); i += 6 {
 		sha, ae, ce, an, cn, body := fields[i], fields[i+1], fields[i+2], fields[i+3], fields[i+4], fields[i+5]
 		pre := "git commit " + sha
-		findings = append(findings, checkIdentityFields(pre, "author", ae, an, tokens)...)
-		findings = append(findings, checkIdentityFields(pre, "committer", ce, cn, tokens)...)
+		findings = append(findings, checkIdentityFields(pre, "author", ae, an, matcher)...)
+		findings = append(findings, checkIdentityFields(pre, "committer", ce, cn, matcher)...)
 		for _, hit := range findEmails(body) {
-			if !IsAllowedEmailDomain(hit.domain) {
+			if !isAllowedEmailDomain(hit.domain) {
 				findings = append(findings, fmt.Sprintf("%s: commit message contains unapproved email %q; %s", pre, hit.full, emailHint))
 			}
 		}
-		for _, tok := range findTokens(body, tokens) {
+		for _, tok := range matcher.find(body) {
 			findings = append(findings, fmt.Sprintf("%s: commit message contains local workstation identifier %q", pre, tok))
 		}
 	}
 	return findings
 }
 
-func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs [][2]string, tokens []string) []string {
+func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs [][2]string, matcher tokenMatcher) []string {
 	if len(blobs) == 0 {
 		return nil
 	}
@@ -215,7 +215,7 @@ func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs []
 	}
 	var findings []string
 	for i, sha := range shaOrder {
-		findings = append(findings, inspectStagedBlob(ctx, r, root, sha, lines[i], grouped[sha], tokens)...)
+		findings = append(findings, inspectStagedBlob(ctx, r, root, sha, lines[i], grouped[sha], matcher)...)
 	}
 	return findings
 }
@@ -239,7 +239,15 @@ func groupStagedBlobs(blobs [][2]string) ([]string, map[string][]string) {
 	return shaOrder, grouped
 }
 
-func inspectStagedBlob(ctx context.Context, r runner.Runner, root, sha, line string, rels, tokens []string) []string {
+func isStagedBlobBinary(ctx context.Context, r runner.Runner, root, rel string) bool {
+	res, err := runGit(ctx, r, root, []string{"diff", "--cached", "--numstat", "--relative", "-z", "--", rel}, nil, "")
+	if err != nil || res.ReturnCode != 0 {
+		return false
+	}
+	return strings.HasPrefix(res.Stdout, "-\t-\t")
+}
+
+func inspectStagedBlob(ctx context.Context, r runner.Runner, root, sha, line string, rels []string, matcher tokenMatcher) []string {
 	if strings.HasSuffix(line, " missing") {
 		findings := make([]string, 0, len(rels))
 		for _, rel := range rels {
@@ -259,6 +267,9 @@ func inspectStagedBlob(ctx context.Context, r runner.Runner, root, sha, line str
 		return nil
 	}
 	if sz > maxTextBlobSize {
+		if isStagedBlobBinary(ctx, r, root, rels[0]) {
+			return nil
+		}
 		findings := make([]string, 0, len(rels))
 		for _, rel := range rels {
 			findings = append(findings, rel+": staged text blob exceeds size limit")
@@ -274,12 +285,12 @@ func inspectStagedBlob(ctx context.Context, r runner.Runner, root, sha, line str
 	}
 	var findings []string
 	for _, rel := range rels {
-		findings = append(findings, ScanBlobBytes(rel, []byte(blob.Stdout), tokens)...)
+		findings = append(findings, scanBlobBytes(rel, []byte(blob.Stdout), matcher)...)
 	}
 	return findings
 }
 
-func scanStagedFiles(ctx context.Context, r runner.Runner, root string, tokens []string) []string {
+func scanStagedFiles(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher) []string {
 	diff, err := runGit(ctx, r, root, []string{"diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--relative", "--diff-filter=AMT", "-z", "--", "."}, nil, "")
 	if err != nil {
 		return []string{gitErr("diff --cached", err.Error())}
@@ -311,11 +322,11 @@ func scanStagedFiles(ctx context.Context, r runner.Runner, root string, tokens [
 		if isSkippedRel(rel) {
 			continue
 		}
-		findings = append(findings, ScanPathLabel(rel, rel, tokens, "path")...)
+		findings = append(findings, scanPathLabel(rel, rel, matcher, "path")...)
 		if fields[1] == "100644" || fields[1] == "100755" || fields[1] == "120000" {
 			blobs = append(blobs, [2]string{rel, fields[3]})
 		}
 	}
-	findings = append(findings, scanStagedBlobs(ctx, r, root, blobs, tokens)...)
+	findings = append(findings, scanStagedBlobs(ctx, r, root, blobs, matcher)...)
 	return findings
 }

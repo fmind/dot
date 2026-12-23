@@ -16,7 +16,7 @@ mise.lock
 mise.toml
 ruff.toml
 skills
-tests
+ty.toml
 
 # Machine-specific CLI configuration stays local.
 .config/dot.yaml

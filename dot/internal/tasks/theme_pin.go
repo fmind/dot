@@ -30,7 +30,7 @@ const (
 var (
 	sha40Re      = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	themeRevRe   = regexp.MustCompile(`(\{\{ \$rev := ")([0-9a-f]{40})(" \}\})`)
-	archiveEntRe = regexp.MustCompile(`(    url = "https://github\.com/fmind/theme/archive/\{\{ \$rev \}\}\.tar\.gz"\n    checksum\.sha256 = ")[0-9a-f]{64}(")`)
+	archiveEntRe = regexp.MustCompile(`(    url = "` + regexp.QuoteMeta(themeRepository) + `/archive/\{\{ \$rev \}\}\.tar\.gz"\n    checksum\.sha256 = ")[0-9a-f]{64}(")`)
 )
 
 type copiedThemeSpec struct {
@@ -167,7 +167,7 @@ func RunThemePin(ctx context.Context, root string, r runner.Runner, revision str
 		return errs.NewUsage("expected a full 40-character lowercase commit SHA")
 	}
 	extPath := filepath.Join(root, ".chezmoiexternal.toml.tmpl")
-	tmplBytes, err := os.ReadFile(extPath)
+	tmplBytes, err := os.ReadFile(extPath) //nolint:gosec // G304: reads repo .chezmoiexternal.toml.tmpl.
 	if err != nil {
 		return err
 	}
@@ -324,7 +324,7 @@ func checkCopiedThemeBlocks(ctx context.Context, root string, r runner.Runner, r
 			return nil, err
 		}
 		localPath := filepath.Join(root, filepath.FromSlash(spec.source))
-		localBytes, err := os.ReadFile(localPath)
+		localBytes, err := os.ReadFile(localPath) //nolint:gosec // G304: reads repo-relative copied theme source file.
 		if err != nil {
 			return nil, err
 		}

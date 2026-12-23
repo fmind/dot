@@ -12,7 +12,7 @@ Modify Go `dot`, `with-secret`, and `dot-tasks` while preserving [CLI contracts]
 ### 1. Respect layout and package boundaries
 
 - Locate the owning binary or package in [Layout and seams](#layout-and-seams) and inspect its Go tests before editing.
-- Route config, streams, subprocesses, and fan-out through `state.State`, `runner.Runner`, and `runner.RunParallel`.
+- Route config, streams, subprocesses, and fan-out through `cli.State`, `runner.Runner`, and `runner.RunParallel`.
 - Keep `dot/go.mod` lean, `CGO_ENABLED=0`, [CLI contracts](../../../skills/engineering/references/cli-contracts.md), and native Fish completions intact.
 
 ### 2. Test with isolated state
@@ -45,7 +45,7 @@ dot --version
 | `dot/cmd/dot/`         | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                  |
 | `dot/cmd/with-secret/` | Dedicated `with-secret` binary (`with-secret --help` owns flags and exit codes).        |
 | `dot/cmd/dot-tasks/`   | Repository maintenance tasks (`go -C dot run ./cmd/dot-tasks --help` owns subcommands). |
-| `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `state`, `runner`, and `report`).     |
+| `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `cli`, `runner`, and `report`).       |
 | `dot/tests/`           | Chezmoi, Fish, starter, and skill contract tests (`workstation/`, `skills/`).           |
 
 ## Gotchas

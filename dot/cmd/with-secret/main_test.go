@@ -11,12 +11,14 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/fmind/dot/dot/internal/buildinfo"
 )
 
 func buildWithSecret(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "with-secret")
-	build := exec.CommandContext(t.Context(), "go", "build", "-ldflags", "-X github.com/fmind/dot/dot/internal/buildinfo.Version=19.0.0", "-o", bin, ".")
+	build := exec.CommandContext(t.Context(), "go", "build", "-ldflags", "-X "+buildinfo.VersionTarget+"=19.0.0", "-o", bin, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build with-secret failed: %v\n%s", err, out)
 	}

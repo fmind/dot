@@ -55,8 +55,7 @@ var (
 	}
 )
 
-// IsAllowedEmailDomain reports whether domain matches the approved public allowlist.
-func IsAllowedEmailDomain(domain string) bool {
+func isAllowedEmailDomain(domain string) bool {
 	low := strings.Trim(strings.ToLower(domain), ".")
 	if !domainLabelRe.MatchString(low) {
 		return false
@@ -99,7 +98,7 @@ func readRegularText(p string) (string, bool, error) {
 	if !info.Mode().IsRegular() {
 		return "", false, nil
 	}
-	data, err := os.ReadFile(p)
+	data, err := os.ReadFile(p) //nolint:gosec // G304: reads local user config file for privacy token extraction.
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", false, nil
@@ -110,7 +109,7 @@ func readRegularText(p string) (string, bool, error) {
 }
 
 func loadDotYAMLMapping(p string, required bool) (map[string]any, error) {
-	data, err := os.ReadFile(p)
+	data, err := os.ReadFile(p) //nolint:gosec // G304: reads local dot YAML config for privacy token extraction.
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) && !required {
 			return nil, nil
@@ -206,7 +205,7 @@ func addPathTokens(val string, add func(string)) {
 
 func addEmailDomainTokens(text string, add func(string)) {
 	for _, hit := range findEmails(text) {
-		if !IsAllowedEmailDomain(hit.domain) {
+		if !isAllowedEmailDomain(hit.domain) {
 			add(hit.full)
 			add(hit.domain)
 			labels := strings.Split(hit.domain, ".")
@@ -234,7 +233,7 @@ func addHostTokens(rawURL string, add func(string), source string) error {
 		return nil
 	}
 	host := strings.Trim(strings.ToLower(u.Hostname()), ".")
-	if host == "" || IsAllowedEmailDomain(host) {
+	if host == "" || isAllowedEmailDomain(host) {
 		return nil
 	}
 	var labels []string
@@ -314,7 +313,7 @@ func extractAgyTokens(home string, add func(string)) error {
 func extractCloudTokens(home string, sameHome bool, add func(string)) error {
 	gcloudBase := filepath.Join(home, ".config", "gcloud")
 	if sameHome {
-		gcloudBase = config.EnvPath("CLOUDSDK_CONFIG", gcloudBase)
+		gcloudBase = config.EnvPath("CLOUDSDK_CONFIG", gcloudBase, home)
 	}
 	entries, err := listDirSorted(filepath.Join(gcloudBase, "configurations"))
 	if err != nil {

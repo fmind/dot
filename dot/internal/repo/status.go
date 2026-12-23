@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 var gitOps = []struct {
@@ -68,7 +68,7 @@ func readGitDirPointer(dir, dotGit string) string {
 	if !info.Mode().IsRegular() {
 		return ""
 	}
-	raw, err := os.ReadFile(dotGit)
+	raw, err := os.ReadFile(dotGit) //nolint:gosec // G304: reads local repository .git gitdir pointer file.
 	if err != nil {
 		return ""
 	}
@@ -87,7 +87,7 @@ func readGitDirPointer(dir, dotGit string) string {
 	return fsx.EvalReal(filepath.Join(dir, cand))
 }
 
-func resolveGitDir(ctx context.Context, s *state.State, dir string, deadline time.Time) (string, error) {
+func resolveGitDir(ctx context.Context, s *cli.State, dir string, deadline time.Time) (string, error) {
 	if gd := readGitDirPointer(dir, filepath.Join(dir, ".git")); gd != "" {
 		return gd, nil
 	}
@@ -102,39 +102,14 @@ func resolveGitDir(ctx context.Context, s *state.State, dir string, deadline tim
 	return gd, nil
 }
 
-func fillJJStatus(ctx context.Context, s *state.State, dir string, deadline time.Time, rec *StatusRecord) (StatusRecord, error) {
-	st, err := readJJStatus(ctx, s, dir, deadline)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			return StatusRecord{}, context.Canceled
-		}
-		rec.Error = err.Error()
-		rec.NeedsAttention = true
-		return *rec, nil
-	}
-	rec.Branch = st.branch.branch
-	rec.Dirty = st.branch.dirty
-	rec.Upstream = st.branch.upstream
-	rec.Ahead = st.branch.ahead
-	rec.Behind = st.branch.behind
-	rec.Operation = st.operation
-	rec.NeedsAttention = rec.computeNeedsAttention()
-	return *rec, nil
-}
-
-func inspectOne(ctx context.Context, s *state.State, dir string, fetch bool) (StatusRecord, error) {
+func inspectOne(ctx context.Context, s *cli.State, dir string, fetch bool) (StatusRecord, error) {
 	rec := StatusRecord{
 		Name:   filepath.Base(dir),
 		Parent: filepath.Base(filepath.Dir(dir)),
 		Path:   dir,
 	}
-	colocatedJJ := isJJColocated(dir)
 	if fetch {
-		fetchFn := fetchRepo
-		if colocatedJJ {
-			fetchFn = fetchJJRepo
-		}
-		if err := fetchFn(ctx, s, dir, time.Now().Add(pullTimeout)); err != nil {
+		if err := fetchRepo(ctx, s, dir, time.Now().Add(pullTimeout)); err != nil {
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return StatusRecord{}, context.Canceled
 			}
@@ -144,9 +119,6 @@ func inspectOne(ctx context.Context, s *state.State, dir string, fetch bool) (St
 		}
 	}
 	localDeadline := time.Now().Add(statusTimeout)
-	if colocatedJJ {
-		return fillJJStatus(ctx, s, dir, localDeadline, &rec)
-	}
 	bi, err := readBranchStatus(ctx, s, dir, localDeadline)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
@@ -185,7 +157,7 @@ func inspectOne(ctx context.Context, s *state.State, dir string, fetch bool) (St
 	return rec, nil
 }
 
-func writeStatusOutput(s *state.State, total int, visible []StatusRecord, failed, attn, onlyAttn bool, opts StatusOptions) error {
+func writeStatusOutput(s *cli.State, total int, visible []StatusRecord, failed, attn, onlyAttn bool, opts StatusOptions) error {
 	remoteState := "cached"
 	if opts.Fetch {
 		remoteState = "fetched"
@@ -215,7 +187,7 @@ func writeStatusOutput(s *state.State, total int, visible []StatusRecord, failed
 }
 
 // RunStatus inspects and renders repository status across configured or explicit repositories.
-func RunStatus(ctx context.Context, s *state.State, opts StatusOptions) error {
+func RunStatus(ctx context.Context, s *cli.State, opts StatusOptions) error {
 	if err := s.RequireTools([][]string{{"git"}}); err != nil {
 		return err
 	}
@@ -327,7 +299,7 @@ func statusCellStyle(rows [][]string, r, c int, cell string) string {
 	}
 }
 
-func renderStatusTable(s *state.State, visible []StatusRecord) error {
+func renderStatusTable(s *cli.State, visible []StatusRecord) error {
 	rows := make([][]string, 0, len(visible))
 	hasNotes := false
 	for _, item := range visible {

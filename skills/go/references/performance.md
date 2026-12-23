@@ -26,6 +26,7 @@ go run golang.org/x/perf/cmd/benchstat@latest old.txt new.txt
 - **Standard profiles**: Capture CPU (`-cpuprofile=cpu.prof`), heap (`-memprofile=mem.prof`), and leaked goroutines (`runtime/pprof.Lookup("goroutineleak")`).
 - **Low-overhead incident traces**: Run `runtime/trace.NewFlightRecorder` in production services to snapshot trailing execution traces when latency spikes or invariants trip.
 - **Keep `/debug/pprof` off public listeners**: Bind `net/http/pprof` strictly to loopback or behind authenticated admin ports, never on public ingress.
+- **Container memory budget (`GOMEMLIMIT`)**: Set `GOMEMLIMIT` to ~80-85% of the container memory limit (for example `420MiB` on a `512Mi` Cloud Run service) alongside container-aware `GOMAXPROCS` so GC runs before hitting OOM kills.
 
 ## Speed & Allocation Efficiency
 

@@ -1,6 +1,6 @@
 ---
 name: git-delivery
-description: "Commit, push, release (Conventional Commits, signed tags), branches, worktrees, Jujutsu (jj), conflicts, Lefthook hooks."
+description: "Commit, push, release (Conventional Commits, signed tags), branches, worktrees, conflicts, Lefthook hooks."
 ---
 
 # Git Delivery
@@ -23,7 +23,6 @@ Deliver only authorized changes while preserving the index, branch state, and en
 ### 3. Select branch, PR, or release mode
 
 - Follow [git-worktree](references/git-worktree.md) and [pull-request](../github/references/pull-request.md) when branching or opening a PR.
-- In colocated Jujutsu repos (`.jj/` present), follow [jujutsu](references/jujutsu.md) instead of mutating Git commands and run Git hooks explicitly, since Git `HEAD` is detached by design and `jj` skips hooks.
 - For releases, prefer the repository's native release task over manual steps.
 
 ### 4. Verify delivery
@@ -50,7 +49,6 @@ Deliver only authorized changes while preserving the index, branch state, and en
 
 - [git-add-commit-push](references/git-add-commit-push.md): Stage, commit, push, and recover hook failures within the authorized scope.
 - [git-worktree](references/git-worktree.md): Create Git branches, worktrees, or isolated snapshots of uncommitted work.
-- [jujutsu](references/jujutsu.md): Work safely in colocated Jujutsu (jj) repos: detached HEAD, snapshots, non-interactive commits, hooks, bookmarks.
 - [lefthook](references/lefthook.md): Configure local Lefthook Git hooks via mise tasks.
 - [release](references/release/GUIDE.md): Prepare, publish when requested, or verify versioned releases.
 - [resolve-conflicts](references/resolve-conflicts.md): Resolve Git merge or rebase conflicts by both sides' intent and verify the result.

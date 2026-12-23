@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -14,6 +15,9 @@ func TestCLIBinary(t *testing.T) {
 	t.Parallel()
 
 	bin := filepath.Join(t.TempDir(), "<slug>")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build failed: %v\n%s", err, out)
@@ -23,8 +27,10 @@ func TestCLIBinary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--version failed: %v", err)
 	}
-	if !strings.Contains(string(ver), "0.1.0") {
-		t.Fatalf("--version = %q, want 0.1.0", ver)
+	// Go 1.27 stamps clean Git commits with a VCS pseudo-version rather than (devel).
+	verToken, hasPrefix := strings.CutPrefix(strings.TrimSpace(string(ver)), "<slug> version ")
+	if !hasPrefix || verToken == "" || strings.ContainsAny(verToken, " \t\r\n") {
+		t.Fatalf("--version = %q, want %q", ver, "<slug> version <version>")
 	}
 
 	greet := exec.CommandContext(t.Context(), bin, "greet")
@@ -61,19 +67,21 @@ func TestCLIBinary(t *testing.T) {
 		}
 	}
 
-	// Broken stdout pipe (EPIPE) exits 0 without stderr noise.
-	pipeCmd := exec.CommandContext(t.Context(), bin, "--help")
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = pr.Close()
-	pipeCmd.Stdout = pw
-	var pipeErr bytes.Buffer
-	pipeCmd.Stderr = &pipeErr
-	runErr := pipeCmd.Run()
-	_ = pw.Close()
-	if runErr != nil || pipeErr.Len() != 0 {
-		t.Fatalf("EPIPE exit = %v (stderr=%q), want nil/empty", runErr, pipeErr.String())
+	if runtime.GOOS != "windows" {
+		// Broken stdout pipe (EPIPE) exits 0 without stderr noise.
+		pipeCmd := exec.CommandContext(t.Context(), bin, "--help")
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = pr.Close()
+		pipeCmd.Stdout = pw
+		var pipeErr bytes.Buffer
+		pipeCmd.Stderr = &pipeErr
+		runErr := pipeCmd.Run()
+		_ = pw.Close()
+		if runErr != nil || pipeErr.Len() != 0 {
+			t.Fatalf("EPIPE exit = %v (stderr=%q), want nil/empty", runErr, pipeErr.String())
+		}
 	}
 }

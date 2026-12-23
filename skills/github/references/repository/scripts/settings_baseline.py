@@ -29,6 +29,7 @@ from _baseline_plan import (  # noqa: E402
     RULESET_NAME,
     TAG_RULESET_NAMES,
     BaselineError,
+    ForbiddenError,
     NotFoundError,
     Record,
     State,
@@ -70,7 +71,12 @@ def gh(*args: str, body: object = None) -> str:
         raise BaselineError(f"{shown}: failed to execute gh ({type(error).__name__})") from error
     if result.returncode:
         detail = result.stderr.strip() or result.stdout.strip() or f"exit status {result.returncode}"
-        error_type = NotFoundError if "(HTTP 404)" in result.stderr else BaselineError
+        if "(HTTP 403)" in result.stderr:
+            error_type: type[BaselineError] = ForbiddenError
+        elif "(HTTP 404)" in result.stderr:
+            error_type = NotFoundError
+        else:
+            error_type = BaselineError
         raise error_type(f"{shown}: {detail}")
     return result.stdout
 
@@ -182,14 +188,6 @@ def _inspect_rulesets(base: str, report: Record) -> tuple[list[int], list[int]]:
     return owned, owned_tags
 
 
-def _inspect_code_scanning(base: str, report: Record) -> None:
-    cs_path = f"{base}/code-scanning/default-setup"
-    try:
-        report["code_scanning_default"] = as_record(api_get(cs_path), cs_path).get("state")
-    except NotFoundError:
-        report["code_scanning_default"] = None
-
-
 def _inspect_actions(base: str, *, public: bool, report: Record) -> Record:
     actions = as_record(api_get(f"{base}/actions/permissions"), f"{base}/actions/permissions")
     report |= {
@@ -209,6 +207,68 @@ def _inspect_actions(base: str, *, public: bool, report: Record) -> Record:
             )
             report["fork_pr_approval_policy"] = approval.get("approval_policy")
     return actions
+
+
+def _inspect_publishing(
+    base: str, *, public: bool, report: Record
+) -> tuple[dict[str, Record], dict[str, list[Record]], set[str], bool, bool, bool]:
+    environments: dict[str, Record] = {}
+    environments_available = True
+    try:
+        environments = {
+            str(item.get("name")): item
+            for item in api_get(f"{base}/environments?per_page=100", paginate=True, key="environments")
+            if item.get("name") in PUBLISHING_ENVIRONMENTS
+        }
+    except ForbiddenError:
+        if public:
+            raise
+        environments_available = False
+    report["releases"] = bool(as_records(api_get(f"{base}/releases?per_page=1"), "releases"))
+    # A published release or a publishing environment shows the repository ships GitHub releases.
+    publishes = report["releases"] is True or bool(environments)
+    immutable_releases_available = True
+    if public or publishes:
+        try:
+            report["immutable_releases"] = enabled(f"{base}/immutable-releases")
+        except ForbiddenError:
+            if public:
+                raise
+            immutable_releases_available = False
+    other_policies: dict[str, list[Record]] = {}
+    missing_tag_policies: set[str] = set()
+    for name, environment in environments.items():
+        policy = environment.get("deployment_branch_policy")
+        custom = isinstance(policy, dict) and policy.get("custom_branch_policies") is True
+        release_tags, other_policies[name] = deployment_policies(base, name) if custom else (False, [])
+        if not release_tags:
+            missing_tag_policies.add(name)
+        report[f"environment.{name}.release_tags_only"] = release_tags and not other_policies[name]
+    return (
+        environments,
+        other_policies,
+        missing_tag_policies,
+        publishes,
+        environments_available,
+        immutable_releases_available,
+    )
+
+
+def _inspect_protection(base: str, repo: Record, *, public: bool, report: Record) -> tuple[list[int], list[int], bool]:
+    try:
+        owned, owned_tags = _inspect_rulesets(base, report)
+        branch = repo.get("default_branch")
+        if not isinstance(branch, str) or not branch:
+            raise BaselineError(f"{base}: missing default_branch")
+        # Effective rules merge organization and repository rulesets.
+        encoded_branch = urllib.parse.quote(branch, safe="")
+        rules = api_get(f"{base}/rules/branches/{encoded_branch}?per_page=100", paginate=True)
+        report["default_branch_protected"] = {"deletion", "non_fast_forward"} <= {rule.get("type") for rule in rules}
+    except ForbiddenError:
+        if public:
+            raise
+        return [], [], False
+    return owned, owned_tags, True
 
 
 def inspect(repository: str) -> State:
@@ -234,41 +294,18 @@ def inspect(repository: str) -> State:
         "automated_security_fixes": enabled(f"{base}/automated-security-fixes"),
     }
     actions = _inspect_actions(base, public=public, report=report)
-    environments: dict[str, Record] = {}
-    other_policies: dict[str, list[Record]] = {}
-    missing_tag_policies: set[str] = set()
-    owned: list[int] = []
-    owned_tags: list[int] = []
-    publishes = False
+    (
+        environments,
+        other_policies,
+        missing_tag_policies,
+        publishes,
+        environments_available,
+        immutable_releases_available,
+    ) = _inspect_publishing(base, public=public, report=report)
     if public:
-        environments = {
-            str(item.get("name")): item
-            for item in api_get(f"{base}/environments?per_page=100", paginate=True, key="environments")
-            if item.get("name") in PUBLISHING_ENVIRONMENTS
-        }
-        report["releases"] = bool(as_records(api_get(f"{base}/releases?per_page=1"), "releases"))
-        # A published release or a publishing environment shows the repository ships GitHub releases.
-        publishes = report["releases"] is True or bool(environments)
-        report["immutable_releases"] = enabled(f"{base}/immutable-releases")
-        for name, environment in environments.items():
-            policy = environment.get("deployment_branch_policy")
-            custom = isinstance(policy, dict) and policy.get("custom_branch_policies") is True
-            release_tags, other_policies[name] = deployment_policies(base, name) if custom else (False, [])
-            if not release_tags:
-                missing_tag_policies.add(name)
-            report[f"environment.{name}.release_tags_only"] = release_tags and not other_policies[name]
         pvr_path = f"{base}/private-vulnerability-reporting"
         report["private_vulnerability_reporting"] = as_record(api_get(pvr_path), pvr_path).get("enabled")
-        if actions.get("enabled") is True:
-            _inspect_code_scanning(base, report)
-        owned, owned_tags = _inspect_rulesets(base, report)
-        branch = repo.get("default_branch")
-        if not isinstance(branch, str) or not branch:
-            raise BaselineError(f"{base}: missing default_branch")
-        # Effective rules merge organization and repository rulesets.
-        encoded_branch = urllib.parse.quote(branch, safe="")
-        rules = api_get(f"{base}/rules/branches/{encoded_branch}?per_page=100", paginate=True)
-        report["default_branch_protected"] = {"deletion", "non_fast_forward"} <= {rule.get("type") for rule in rules}
+    owned, owned_tags, rulesets_available = _inspect_protection(base, repo, public=public, report=report)
     return State(
         repository=repository,
         public=public,
@@ -281,11 +318,14 @@ def inspect(repository: str) -> State:
         owned_tag_rulesets=owned_tags,
         report=report,
         missing_tag_policies=frozenset(missing_tag_policies),
+        rulesets_available=rulesets_available,
+        environments_available=environments_available,
+        immutable_releases_available=immutable_releases_available,
     )
 
 
-def apply(state: State, args: argparse.Namespace) -> bool:
-    """Change only what the baseline owns; return True when async CodeQL default setup was queued."""
+def apply(state: State, args: argparse.Namespace) -> None:
+    """Change only what the baseline owns."""
     if problem := duplicates(state):
         raise BaselineError(f"{problem}; nothing was changed")
     _, _, writes = plan(state, args)
@@ -294,13 +334,8 @@ def apply(state: State, args: argparse.Namespace) -> bool:
         flags += ["--enable-secret-scanning", "--enable-secret-scanning-push-protection"]
     sys.stderr.write(shlex.join(["gh", "repo", "edit", state.repository, *flags]) + "\n")
     gh("repo", "edit", state.repository, *flags)
-    base = f"repos/{state.repository}"
-    code_scanning_queued = False
     for method, path, body in writes:
         write(method, path, body)
-        if method == "PATCH" and path == f"{base}/code-scanning/default-setup":
-            code_scanning_queued = True
-    return code_scanning_queued
 
 
 def repository_name(value: str) -> str:
@@ -325,30 +360,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--disable", action="append", default=[], choices=FEATURES, help="turn a sidebar feature off (repeatable)"
     )
     parser.add_argument(
-        "--skip-code-scanning",
-        action="store_true",
-        help="leave CodeQL default setup untouched (for repositories using CodeQL Advanced Setup workflows)",
-    )
-    parser.add_argument(
         "--skip-sha-pinning",
         action="store_true",
         help="leave the SHA-pin requirement as is while any uses: is unpinned",
     )
     args = parser.parse_args(argv)
-    code_scanning_queued = False
     try:
         before = after = inspect(args.repository)
         if args.apply:
-            code_scanning_queued = apply(before, args)
+            apply(before, args)
             after = inspect(args.repository)
     except BaselineError as error:
         sys.stderr.write(json.dumps({"ok": False, "error": str(error)}) + "\n")
         return 1
     expected, notes, planned_writes = plan(after, args)
     found = after.report
-    if code_scanning_queued and found.get("code_scanning_default") == "not-configured":
-        notes.append("CodeQL default setup queued asynchronously (HTTP 202); rerun --check once setup completes")
-        expected.pop("code_scanning_default", None)
     drift = [
         f"{key}: expected {json.dumps(value)}, found {json.dumps(found.get(key))}"
         for key, value in expected.items()

@@ -102,7 +102,7 @@ func TestSkillContractsAndSync(t *testing.T) {
 		"sys.dont_write_bytecode = True",
 		"no SKILL.md",
 		"symbolic link is not allowed",
-		"duplicate skill directory",
+		"duplicate skill name",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing %q in findings:\n%s", want, joined)
@@ -156,16 +156,20 @@ func TestCheckShellYAMLAndMiseAudit(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	// CheckShellYAML splits ~/.bashrc vs POSIX sh targets.
+	// CheckShellYAML splits ~/.bashrc vs POSIX sh targets and avoids collisions across OS entries sharing a target.
 	writeSkillFile(t, filepath.Join(root, "configs/shell.yaml"),
-		"- target: \"~/.profile\"\n  blocks:\n    - body: \"export A=1\\n\"\n"+
+		"- target: \"~/.profile\"\n  os: linux\n  blocks:\n    - body: \"export A=1\\n\"\n"+
+			"- target: \"~/.profile\"\n  os: darwin\n  blocks:\n    - body: \"export A=2\\n\"\n"+
 			"- target: \"~/.bashrc\"\n  blocks:\n    - body: \"export B=2\\n\"\n")
 	r := &stubRunner{}
 	if err := tasks.CheckShellYAML(t.Context(), root, r); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.calls) != 2 || !slices.Contains(r.calls[0], "--shell=sh") || slices.Contains(r.calls[1], "--shell=sh") {
+	if len(r.calls) != 3 || !slices.Contains(r.calls[0], "--shell=sh") || !slices.Contains(r.calls[1], "--shell=sh") || slices.Contains(r.calls[2], "--shell=sh") {
 		t.Fatalf("unexpected shellcheck calls: %v", r.calls)
+	}
+	if r.calls[0][len(r.calls[0])-1] == r.calls[1][len(r.calls[1])-1] {
+		t.Fatalf("OS-scoped shell.yaml entries collided on temp filename: %v", r.calls)
 	}
 
 	// CheckMiseAudit: clean, unfixed warn, fixable fail, invalid JSON, unexpected exit code.
@@ -425,6 +429,18 @@ func TestRepositorySkillFindingsValidatesSupagentSources(t *testing.T) {
 			file:    "fmind-review-code.md",
 			content: "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nBad \u202e text.\n",
 			want:    "bidirectional or invisible Unicode U+202E",
+		},
+		{
+			name:    "unicode-tag",
+			file:    "fmind-review-code.md",
+			content: "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nHidden \U000e0061 text.\n",
+			want:    "U+E0061",
+		},
+		{
+			name:    "invisible-filler",
+			file:    "fmind-review-code.md",
+			content: "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nFiller \u3164 text.\n",
+			want:    "U+3164",
 		},
 		{
 			name:    "duplicate-key",

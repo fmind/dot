@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 // Discovery budget ceilings and warning thresholds.
@@ -241,7 +241,7 @@ func BuildReport(project, globalRoot, source, home string) (Report, error) {
 	}, nil
 }
 
-func writeContextOutput(s *state.State, rep Report, opts Options) error {
+func writeContextOutput(s *cli.State, rep Report, opts Options) error {
 	if opts.AsJSON {
 		if err := report.WriteJSON(s.Stdout, rep); err != nil {
 			return err
@@ -261,7 +261,7 @@ func writeContextOutput(s *state.State, rep Report, opts Options) error {
 }
 
 // Run executes `dot context` and writes human or JSON output.
-func Run(s *state.State, opts Options) error {
+func Run(s *cli.State, opts Options) error {
 	if opts.Quiet && opts.Details {
 		return errs.NewUsage("--quiet cannot be combined with --details")
 	}
@@ -396,16 +396,40 @@ func writeDuplicateSections(w io.Writer, rep Report, color bool) error {
 	return nil
 }
 
+func startupChars(e Entry) int {
+	if e.Kind == "agents" {
+		return e.Characters
+	}
+	return e.DiscoveryCharacters
+}
+
+func startupTokens(e Entry) int {
+	if e.Kind == "agents" {
+		return e.EstimatedTokens
+	}
+	return e.DiscoveryEstimatedTokens
+}
+
+func matchesEntryKind(entryKind, filterKind string) bool {
+	if filterKind == "" {
+		return true
+	}
+	if filterKind == "context" {
+		return entryKind == "agents" || entryKind == "skill"
+	}
+	return entryKind == filterKind
+}
+
 func topDiscoveryEntries(rep Report, scope, kind string, limit int) []Entry {
 	var items []Entry
 	for _, e := range rep.Entries {
-		if (scope == "" || e.Scope == scope) && (kind == "" || e.Kind == kind) && e.DiscoveryCharacters > 0 {
+		if (scope == "" || e.Scope == scope) && matchesEntryKind(e.Kind, kind) && startupChars(e) > 0 {
 			items = append(items, e)
 		}
 	}
 	slices.SortFunc(items, func(a, b Entry) int {
-		if a.DiscoveryCharacters != b.DiscoveryCharacters {
-			return b.DiscoveryCharacters - a.DiscoveryCharacters
+		if ac, bc := startupChars(a), startupChars(b); ac != bc {
+			return bc - ac
 		}
 		if a.Scope != b.Scope {
 			return strings.Compare(a.Scope, b.Scope)
@@ -432,7 +456,7 @@ func writeTopOffenders(w io.Writer, rep Report, limit int, noColor bool) error {
 			e.Scope,
 			e.Kind,
 			e.Name,
-			report.FormatInt(e.DiscoveryEstimatedTokens),
+			report.FormatInt(startupTokens(e)),
 			report.FormatInt(e.EstimatedTokens),
 		})
 	}
@@ -459,12 +483,8 @@ func writeBudgetFailures(w io.Writer, rep Report, sc, kind, hint string, b Budge
 		capitalize(sc), kind, report.FormatInt(b.EstimatedTokens), report.FormatInt(b.LimitExclusive), hint); err != nil {
 		return err
 	}
-	entryKind := "skill"
-	if kind == "subagent" {
-		entryKind = "subagent"
-	}
-	for _, e := range topDiscoveryEntries(rep, sc, entryKind, 5) {
-		if _, err := fmt.Fprintf(w, "  top %s %s: %s discovery tokens\n", entryKind, e.Name, report.FormatInt(e.DiscoveryEstimatedTokens)); err != nil {
+	for _, e := range topDiscoveryEntries(rep, sc, kind, 5) {
+		if _, err := fmt.Fprintf(w, "  top %s %s: %s discovery tokens\n", e.Kind, e.Name, report.FormatInt(startupTokens(e))); err != nil {
 			return err
 		}
 	}

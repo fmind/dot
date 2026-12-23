@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/privacy"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 func unsetEnv(t *testing.T, key string) {
@@ -213,7 +213,7 @@ func TestRunPrivacyJSONAndQuiet(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	err = privacy.Run(t.Context(), s, privacy.Options{Paths: []string{clean, dirty}, AsJSON: true, Quiet: true})
 	if err == nil {
@@ -277,7 +277,7 @@ func TestRunPrivacyGitWorktreeCommitsSymlinksAndBinary(t *testing.T) {
 	missing := filepath.Join(home, "does-not-exist")
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo, unborn, missing}, AsJSON: false}); err == nil {
 		t.Fatal("expected failure on repo and missing dir")
@@ -334,7 +334,7 @@ func TestRunPrivacyStagedScanAndPendingIdentity(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo, nonGit}, Staged: true, AsJSON: true}); err == nil {
 		t.Fatal("expected failure on staged findings and non-git dir")
@@ -412,7 +412,7 @@ func TestRunPrivacyIgnoresInheritedGitDir(t *testing.T) {
 		t.Setenv("GIT_DIR", filepath.Join(foreign, ".git"))
 
 		var out bytes.Buffer
-		s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+		s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 		s.Home = root
 		err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{plain, cleanRepo}, AsJSON: true})
 		if err != nil {
@@ -435,7 +435,7 @@ func TestRunPrivacyIgnoresInheritedGitDir(t *testing.T) {
 		t.Setenv("GIT_WORK_TREE", foreign)
 
 		var out bytes.Buffer
-		s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+		s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 		s.Home = root
 		err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{dirtyCommitRepo}, AsJSON: true})
 		if err == nil {
@@ -445,4 +445,39 @@ func TestRunPrivacyIgnoresInheritedGitDir(t *testing.T) {
 			t.Fatalf("expected %q in findings, got:\n%s", commitLeak, out.String())
 		}
 	})
+}
+
+func TestRunPrivacyStagedSkipsOversizedBinaryBlob(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, key := range []string{"GIT_INDEX_FILE", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		unsetEnv(t, key)
+	}
+
+	repo := filepath.Join(home, "big-bin-repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, repo, home, nil, "init", "-q", "-b", "main")
+	runGit(t, repo, home, nil, "config", "user.name", "Dev")
+	runGit(t, repo, home, nil, "config", "user.email", "dev@fmind.dev")
+
+	// 33 MiB binary blob (contains NUL bytes) must be skipped just like working-tree scan.
+	bigBin := make([]byte, 33*1024*1024)
+	bigBin[0] = 0x89
+	bigBin[1] = 'P'
+	bigBin[2] = 'N'
+	bigBin[3] = 'G'
+	bigBin[4] = 0x00
+	writePrivFile(t, filepath.Join(repo, "asset.bin"), bigBin)
+	runGit(t, repo, home, nil, "add", "asset.bin")
+
+	var out bytes.Buffer
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, Staged: true, AsJSON: true}); err != nil {
+		t.Fatalf("staged scan should skip oversized binary blob, got err=%v\n%s", err, out.String())
+	}
 }

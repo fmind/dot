@@ -179,15 +179,22 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 	if err := os.WriteFile(filepath.Join(source, "dot_config/mise/config.toml"), []byte("[tools]\n"), 0o600); err != nil {
 		tb.Fatal(err)
 	}
+	themeTarget := filepath.Join(tmp, "fmind.tmTheme")
+	if err := os.WriteFile(themeTarget, []byte("fixture theme\n"), 0o600); err != nil {
+		tb.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(source, "dot_config/bat/themes"), 0o755); err != nil {
 		tb.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, "dot_config/bat/themes/fmind.tmTheme"), []byte("fixture theme\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "dot_config/bat/themes/symlink_fmind.tmTheme.tmpl"), []byte(themeTarget+"\n"), 0o600); err != nil {
 		tb.Fatal(err)
 	}
 	copyFile(tb, filepath.Join(root, "run_after_dot-sync.sh"), filepath.Join(source, "run_after_dot-sync.sh"))
 	if err := os.Chmod(filepath.Join(source, "run_after_dot-sync.sh"), 0o755); err != nil {
 		tb.Fatal(err)
+	}
+	for _, tmpl := range []string{"run_onchange_after_bat-theme.sh.tmpl", "run_onchange_after_supagents.sh.tmpl"} {
+		copyFile(tb, filepath.Join(root, tmpl), filepath.Join(source, tmpl))
 	}
 	if oldDot {
 		testkit.WriteExecutable(tb, filepath.Join(home, ".local/bin/dot"), "#!/bin/sh\necho \"old dot has no trust command\" >&2\nexit 99\n", 0o755)
@@ -252,11 +259,11 @@ func TestBootstrapFinishesTrustAndThemeInOneRun(t *testing.T) {
 					"reshim",
 					"deploy",
 					"apply",
-					"dot sync --source " + src + " --quiet",
 					"theme-cache",
+					"dot sync --source " + src + " --quiet",
+					"dot trust all " + src,
 					"supagents-build",
 					"supagents-clean",
-					"dot trust all " + src,
 					"completions",
 					"prune",
 					"reshim",
@@ -279,11 +286,6 @@ func TestBootstrapFinishesTrustAndThemeInOneRun(t *testing.T) {
 				if len(tw) != 1 || tw[0] != src {
 					t.Fatalf("trustedWorkspaces = %v, want [%s]", tw, src)
 				}
-				for _, stamp := range []string{".cache/bat/fmind-theme.stamp", ".cache/fmind-dot/supagents.stamp"} {
-					if _, err := os.Stat(filepath.Join(home, stamp)); err != nil {
-						t.Fatalf("missing stamp %s: %v", stamp, err)
-					}
-				}
 			})
 		}
 	}
@@ -294,7 +296,7 @@ func TestBootstrapFailureDoesNotRunHooksOrCompletions(t *testing.T) {
 	for _, failStep := range []string{"global-install", "deploy"} {
 		t.Run(failStep, func(t *testing.T) {
 			t.Parallel()
-			res, home, events := runTaskBootstrap(t, "full", true, failStep, false)
+			res, _, events := runTaskBootstrap(t, "full", true, failStep, false)
 			if res.ExitCode == 0 {
 				t.Fatalf("expected failure on %s", failStep)
 			}
@@ -305,13 +307,8 @@ func TestBootstrapFailureDoesNotRunHooksOrCompletions(t *testing.T) {
 				t.Fatalf("apply should not have run: %v", events)
 			}
 			for _, ev := range events {
-				if strings.HasPrefix(ev, "dot ") {
-					t.Fatalf("dot hook should not have run: %v", events)
-				}
-			}
-			for _, stamp := range []string{".cache/bat/fmind-theme.stamp", ".cache/fmind-dot/supagents.stamp"} {
-				if _, err := os.Stat(filepath.Join(home, stamp)); err == nil {
-					t.Fatalf("unexpected stamp %s after failure", stamp)
+				if strings.HasPrefix(ev, "dot ") || ev == "theme-cache" || ev == "supagents-build" {
+					t.Fatalf("hook should not have run: %v", events)
 				}
 			}
 		})
@@ -357,78 +354,36 @@ func TestFullCanBeRerunWithoutRebuildingUnchangedTheme(t *testing.T) {
 	}
 }
 
-func TestSupagentsHookRecoversAfterBareApplyUpgradeAndDeletedOutput(t *testing.T) {
+func TestSupagentsOnchangeHookCompilesPrunesStaleAndSkipsUnchanged(t *testing.T) {
 	t.Parallel()
-	dot := testkit.DotBinary(t)
+	root := testkit.RepoRoot(t)
 	py := testkit.RequireNativeBinary(t, "python3")
 	tmp := testkit.RealTempDir(t)
 	home := filepath.Join(tmp, "home with $dollar")
 	source := filepath.Join(home, "source")
-	if err := os.MkdirAll(filepath.Join(source, "configs"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(filepath.Join(source, "dot_agents/supagents"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, "dot_agents/supagents/fmind-review-code.md"), []byte("---\nname: fmind-review-code\n---\n"), 0o600); err != nil {
+	reviewerPath := filepath.Join(source, "dot_agents/supagents/fmind-review-code.md")
+	if err := os.WriteFile(reviewerPath, []byte("---\nname: fmind-review-code\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copyFile(t, filepath.Join(root, "run_onchange_after_supagents.sh.tmpl"), filepath.Join(source, "run_onchange_after_supagents.sh.tmpl"))
+	if err := os.WriteFile(filepath.Join(source, ".chezmoiignore"), []byte("dot_agents\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	chezmoiCfg := filepath.Join(tmp, "chezmoi.toml")
+	if err := os.WriteFile(chezmoiCfg, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	log := filepath.Join(tmp, "events")
 	tool := testkit.WriteExecutable(t, filepath.Join(tmp, "fixture-tool"), taskToolScript(py), 0o755)
-
-	syncRun := func(version string) []string {
-		t.Helper()
-		if err := os.WriteFile(log, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		res := testkit.Run(t, testkit.RunOpts{
-			Env: []string{
-				"HOME=" + home,
-				"CHEZMOI_SOURCE_DIR=" + source,
-				"PATH=/usr/bin:/bin",
-				"TASK_LOG=" + log,
-				"SUPAGENTS_VERSION=" + version,
-			},
-			Timeout: taskBootstrapTimeout,
-		}, dot, "sync", "--source", source, "--quiet")
-		if res.ExitCode != 0 {
-			t.Fatalf("dot sync failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
-		}
-		data, _ := os.ReadFile(log)
-		var out []string
-		for line := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
-			if line != "" {
-				out = append(out, line)
-			}
-		}
-		return out
-	}
-
-	if got := syncRun("supagents 2.0.0"); len(got) != 0 {
-		t.Fatalf("bare sync expected no events, got %v", got)
-	}
 	shim := filepath.Join(home, ".local/share/mise/shims/supagents")
 	if err := os.MkdirAll(filepath.Dir(shim), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(tool, shim); err != nil {
 		t.Fatal(err)
-	}
-	wantBuild := []string{"supagents-build", "supagents-clean"}
-	if got := syncRun("supagents 2.0.0"); !slices.Equal(got, wantBuild) {
-		t.Fatalf("initial sync got %v, want %v", got, wantBuild)
-	}
-	if got := syncRun("supagents 2.0.0"); len(got) != 0 {
-		t.Fatalf("unchanged sync got %v, want empty", got)
-	}
-	if err := os.Remove(filepath.Join(home, ".copilot/agents/fmind-review-code.agent.md")); err != nil {
-		t.Fatal(err)
-	}
-	if got := syncRun("supagents 2.0.0"); !slices.Equal(got, wantBuild) {
-		t.Fatalf("deleted output sync got %v, want %v", got, wantBuild)
-	}
-	if got := syncRun("supagents 2.1.0"); !slices.Equal(got, wantBuild) {
-		t.Fatalf("upgraded sync got %v, want %v", got, wantBuild)
 	}
 	installedDir := filepath.Join(home, ".agents/supagents")
 	if err := os.MkdirAll(installedDir, 0o755); err != nil {
@@ -442,14 +397,45 @@ func TestSupagentsHookRecoversAfterBareApplyUpgradeAndDeletedOutput(t *testing.T
 	if err := os.WriteFile(userFile, []byte("---\nname: custom-user-role\n---\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := syncRun("supagents 2.1.0"); !slices.Equal(got, wantBuild) {
-		t.Fatalf("stale cleanup sync got %v, want %v", got, wantBuild)
+
+	applyRun := func() []string {
+		t.Helper()
+		if err := os.WriteFile(log, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		testkit.RunChezmoi(t, source, chezmoiCfg, "", []string{
+			"HOME=" + home,
+			"PATH=/usr/bin:/bin",
+			"TASK_LOG=" + log,
+		}, "apply", "--force", "--destination", home, "--persistent-state", filepath.Join(tmp, "state.boltdb"))
+		data, _ := os.ReadFile(log)
+		var out []string
+		for line := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
+			if line != "" {
+				out = append(out, line)
+			}
+		}
+		return out
+	}
+
+	wantBuild := []string{"supagents-build", "supagents-clean"}
+	if got := applyRun(); !slices.Equal(got, wantBuild) {
+		t.Fatalf("initial apply got %v, want %v", got, wantBuild)
 	}
 	if _, err := os.Stat(stale); err == nil {
 		t.Fatal("stale reviewer file should have been pruned")
 	}
 	if _, err := os.Stat(userFile); err != nil {
 		t.Fatalf("custom user file should be preserved: %v", err)
+	}
+	if got := applyRun(); len(got) != 0 {
+		t.Fatalf("unchanged rerun got %v, want empty", got)
+	}
+	if err := os.WriteFile(reviewerPath, []byte("---\nname: fmind-review-code\n---\nupdated\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := applyRun(); !slices.Equal(got, wantBuild) {
+		t.Fatalf("modified source apply got %v, want %v", got, wantBuild)
 	}
 }
 

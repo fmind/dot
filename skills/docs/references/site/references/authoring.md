@@ -14,7 +14,7 @@ Organize documentation around the reader's natural progression, not rigid 4-quad
 
 ### Keep sites lean
 
-- **Target 3 to 5 pages**: Small Python CLIs, libraries, agents, and data packages need only Home, Getting Started, and Reference.
+- **Target 3 to 5 pages once a site is earned**: Keep simple repos on `README.md` or plain `docs/*.md`. When a hosted site is justified, start with Home, Getting Started, and Reference.
 - **Avoid filler folders**: Never invent thin `Tutorials/` or `Concepts/` directories, bury required setup inside reference tables, or interrupt procedures with essays.
 
 ## Page Hygiene
@@ -29,7 +29,7 @@ Keep 4-space indentation inside admonition, tab, and annotation bodies per [prim
 
 - **Callouts and tabs**: Use `!!! note|tip|warning|danger` or collapsible `???` admonitions for takeaways and `=== "Tab"` for alternatives, matching [dprint](../../../../mise/references/dprint.md#gotchas) list indentation.
 - **Include tested source**: Pull snippets via `--8<-- "src/pkg/module.py"` or `--8<-- "file.py:name"` with `[start:name]` and `[end:name]`, letting `check_paths` fail strict builds on missing files.
-- **Diagrams**: Enable opt-in [Mermaid](../../../../diagrams-as-code/references/mermaid/GUIDE.md) superfences (`zensical-ui` loads `unpkg.com/mermaid@12`, so add `"unpkg.com/mermaid@*"` to `privacy.assets_include` or preload v13 via `extra_javascript`, and validate with `mise run check:mermaid`), or commit [Typst](../../../../diagrams-as-code/references/typst.md) or [SVG](../../../../diagrams-as-code/references/svg/GUIDE.md) assets in `docs/assets/`.
+- **Diagrams**: [zensical.toml](../templates/zensical.toml) enables [Mermaid](../../../../diagrams-as-code/references/mermaid/GUIDE.md) superfences and mirrors `unpkg.com/mermaid@*` via `privacy.assets_include` by default. Zensical themes 5 classic diagram types (`flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`) for dark mode and lacks native zoom, so keep diagrams compact, preview with `zensical serve` (not `live-preview.nvim` 11.3.0), and validate diagrams manually via `mermaid render`. Commit [Typst](../../../../diagrams-as-code/references/typst.md) or [SVG](../../../../diagrams-as-code/references/svg/GUIDE.md) assets in `docs/assets/` for branded or v13-only visuals.
 - **Glossary tooltips**: Create optional `includes/abbreviations.md` with blank-line-separated `*[CLI]: Command-Line Interface` entries and enable `snippets.auto_append`.
 - **Page frontmatter**: Use `hide: [navigation, toc, footer]`, `icon: lucide/rocket`, `status: new`, or `search: {exclude: true}` per page as needed.
 

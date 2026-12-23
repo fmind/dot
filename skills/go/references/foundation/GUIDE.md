@@ -13,17 +13,19 @@ Preserve existing conventions on legacy repos and route specialists to their ded
 
 ### Toolchain and module layout
 
-- **Pin toolchain in `mise.toml` and `go.mod`**: Use minor-only `go <major>.<minor>` matching `mise.toml` in library `go.mod` files (no patch or `toolchain` line), and pin exact versions with `GOTOOLCHAIN = "local"` in [mise.toml](templates/mise.toml) ([mise](../../../mise/SKILL.md)).
+- **Pin toolchain in `mise.toml` and `go.mod`**: Use minor-only `go <major>.<minor>` matching `mise.toml` in library `go.mod` files (no patch or `toolchain` line), and pin exact versions with `GOTOOLCHAIN = "local"` in [mise.toml](templates/mise.toml) ([mise](../../../mise/SKILL.md)). Include `windows-x64` in `lockfile_platforms` for cross-OS `go`/`gotestsum` CI matrices while scoping Unix-only linters to `["linux", "macos"]`.
 - **Prefer precompiled linters**: Run golangci-lint from mise instead of `go tool golangci-lint` to keep `go.mod` clean and avoid cold recompiles.
 - **Keep `govulncheck` out of offline `check`**: Run the version pinned in [mise.toml](templates/mise.toml) via `mise run vuln` since it queries `https://vuln.go.dev` online (reused by PR CI and weekly `security.yml` in [ci-cd](../../../github/references/ci-cd/GUIDE.md)).
 - **Keep `install`, `check`, and `test` honest**: `mise run install` runs `go mod download`, `check` runs `go mod tidy -diff` and `go mod verify`, and `test` runs `-race -count=1 -shuffle=on`.
 - **Isolate tool deps on libraries**: Run `govulncheck` via `go run` or `-modfile=tools.mod` on zero-dep libraries rather than adding `tool` directives to `go.mod` (apps may use `go get -tool`).
+- **Exclude non-Go dirs with `ignore`**: Add `ignore` directives in `go.mod` (for example `static/`, `tmp/`, `claims/`) so `go list ./...` and module archives skip non-Go assets.
+- **Internal task CLIs (`cmd/<repo>-ops`)**: Replace growing Python or Bash maintenance scripts (such as diff audits or deploy checks) with a small internal Go CLI like `cmd/<repo>-ops` or `dot-tasks`.
 
 ### Formatting, linting, and static checks
 
-- **Single formatter owner**: `golangci-lint fmt` v2 runs `gofumpt` (extra rules `group-params`, `clothe-returns`, `balance-calls`) and `goimports` with `local-prefixes` from [golangci.yml](templates/golangci.yml).
-- **Curated v2 lint gate**: [golangci.yml](templates/golangci.yml) owns the full linter set, `errcheck`/`errorlint`/`misspell`/`nolintlint` settings, and `issues` config.
-- **Modernizer checks**: Keep `go fix -diff ./...` in `check` alongside golangci-lint's `modernize` analyzer.
+- **Single formatter owner**: `golangci-lint fmt` v2 runs `gofumpt` (extra rules `group-params`, `clothe-returns`, `balance-calls`), `goimports`, and `gci` (`localmodule`) from [golangci.yml](templates/golangci.yml) with no hardcoded module path.
+- **Curated v2 lint gate**: [golangci.yml](templates/golangci.yml) owns the full linter set (including `nestif`, `funcorder`, `godoclint`, `godox`, `gomoddirectives`, `paralleltest`, `perfsprint`, `prealloc`, `iface`, `interfacebloat`, `iotamixing`, `embeddedstructfieldcheck`, and `dogsled`), `errcheck`/`errorlint`/`misspell`/`nolintlint` settings, and `issues` config. SQL linters (`rowserrcheck`, `sqlclosecheck`, `unqueryvet`) stay opt-in per [database-and-jobs](../database-and-jobs.md), and `depguard`/`forbidigo` stay opt-in to avoid heavy per-repo config.
+- **Modernizer and reachability checks**: Rely on golangci-lint's `modernize` analyzer in `check` (avoiding duplicate `go fix -diff ./...` runs), run `go fix ./...` manually during Go upgrades, and run `golang.org/x/tools/cmd/deadcode` after migrations to prune unreachable functions.
 - **Single-file pre-commit safety**: `golangci-lint fmt -- {staged_files}` rewrites only staged Go files ([lefthook.yml](templates/lefthook.yml)).
 - **Shared telemetry starter**: Copy [telemetry.go.template](templates/telemetry.go.template) only when a service opts into OpenTelemetry ([observability](../observability.md)).
 

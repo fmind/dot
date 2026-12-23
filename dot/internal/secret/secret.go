@@ -161,7 +161,7 @@ func readSecretFile(home, name string) (string, error) {
 	if err := unix.Fstat(fd, &st); err != nil {
 		return "", errs.New(errs.CodePermission, name+": personal secret must be an owner-only regular file (chmod 600)")
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFREG || uint64(st.Uid) != uint64(os.Getuid()) || uint64(st.Mode&0o7777)&^0o600 != 0 {
+	if st.Mode&unix.S_IFMT != unix.S_IFREG || !fsx.IsCurrentUID(st.Uid) || uint64(st.Mode&0o7777)&^0o600 != 0 {
 		return "", errs.New(errs.CodePermission, name+": personal secret must be an owner-only regular file (chmod 600)")
 	}
 	var buf bytes.Buffer
@@ -294,7 +294,7 @@ func List(asJSON bool, d Deps) error {
 			entries = append(entries, Entry{Name: name, Status: "invalid", Mode: modeStr, Error: "not a regular file"})
 			continue
 		}
-		if uint64(st.Uid) != uint64(os.Getuid()) {
+		if !fsx.IsCurrentUID(st.Uid) {
 			passed = false
 			entries = append(entries, Entry{Name: name, Status: "insecure", Mode: modeStr, Error: "not owned by current user"})
 			continue
@@ -381,7 +381,7 @@ func Set(name string, d Deps) error {
 		if st.Mode&unix.S_IFMT != unix.S_IFREG {
 			return errs.New(errs.CodePermission, name+": secret file must be a regular file")
 		}
-		if uint64(st.Uid) != uint64(os.Getuid()) {
+		if !fsx.IsCurrentUID(st.Uid) {
 			return errs.New(errs.CodePermission, name+": personal secret must be owned by current user")
 		}
 	}

@@ -9,18 +9,20 @@ run:
   allow-parallel-runners: true
 formatters:
   enable:
+    - gci
     - gofumpt
     - goimports
   settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - localmodule
     gofumpt:
-      module-path: <import_path>
       extra:
         group-params: true
         clothe-returns: true
         balance-calls: true
-    goimports:
-      local-prefixes:
-        - <import_path>
 linters:
   default: standard
   enable:
@@ -74,16 +76,13 @@ linters:
     - reassign
     - recvcheck
     - revive
-    - rowserrcheck
     - sloglint
     - spancheck
-    - sqlclosecheck
     - testableexamples
     - thelper
     - tparallel
     - unconvert
     - unparam
-    - unqueryvet
     - usestdlibvars
     - usetesting
     - wastedassign

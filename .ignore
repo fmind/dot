@@ -3,4 +3,5 @@
 # Generated lockfiles and per-tool dependency graphs.
 *.lock
 dot_config/mise/exact_locks/
+go.sum
 lazy-lock.json

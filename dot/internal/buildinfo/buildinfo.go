@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime/debug"
 	"slices"
@@ -25,11 +26,15 @@ var (
 
 const defaultVersion = "dev"
 
+type pkgAnchor struct{}
+
+var pkgPath = reflect.TypeFor[pkgAnchor]().PkgPath()
+
 // VersionTarget is the linker variable path populated by release builds.
-const VersionTarget = "github.com/fmind/dot/dot/internal/buildinfo.Version"
+var VersionTarget = pkgPath + ".Version"
 
 // StampTarget is the linker variable path populated by local builds.
-const StampTarget = "github.com/fmind/dot/dot/internal/buildinfo.Stamp"
+var StampTarget = pkgPath + ".Stamp"
 
 // Version embeds the release version via -ldflags -X for GoReleaser builds.
 var Version = ""
@@ -189,7 +194,7 @@ func isDigestSource(rel string) bool {
 
 // ReadBinaryMeta reads stamped Version and SourceDigest from a compiled Go binary via Stamp.
 func ReadBinaryMeta(binPath string) (version, sourceDigest string, isGoBinary bool, err error) {
-	f, err := os.Open(binPath)
+	f, err := os.Open(binPath) //nolint:gosec // G304: inspects caller-specified compiled Go binary path.
 	if err != nil {
 		return "", "", false, fmt.Errorf("read build info %s: %w", binPath, err)
 	}

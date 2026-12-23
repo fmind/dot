@@ -24,19 +24,19 @@ Unknown keys error, `gen-files` and `hooks` never run, and `exclude_docs`, `draf
 
 ### Built-in plugins
 
-| Plugin              | Purpose                                                             |
-| ------------------- | ------------------------------------------------------------------- |
-| `llmstxt`           | `llms.txt` and Markdown copies for `sections` globs                 |
-| `social`            | Open Graph cards under `.cache/`                                    |
-| `privacy`           | Local font/Mermaid vendoring (scope `assets_include` or pull ~2 MB) |
-| `optimize`          | PNG (`pngquant` on `PATH`) and JPEG compression                     |
-| `minify`            | Minifies HTML, CSS, and JS                                          |
-| `meta-descriptions` | Meta description tags from page content                             |
-| `redirects`         | `redirect_maps` for pages and anchors                               |
-| `blog` / `rss`      | `docs/blog/posts/`, `.authors.yml`, `match_path` RSS                |
-| `tags`              | Indexes via `<!-- material/tags -->`                                |
-| `markdown-exec`     | Build-time fence execution (trusted repos only)                     |
-| `offline`           | `file://` search (disable instant nav, analytics, repo, comments)   |
+| Plugin              | Purpose                                                                          |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `llmstxt`           | `llms.txt` and Markdown copies for `sections` globs                              |
+| `social`            | Open Graph cards under `.cache/`                                                 |
+| `privacy`           | Local font and Mermaid vendoring (`zensical.toml` mirrors `unpkg.com/mermaid@*`) |
+| `optimize`          | PNG (`pngquant` on `PATH`) and JPEG compression                                  |
+| `minify`            | Minifies HTML, CSS, and JS                                                       |
+| `meta-descriptions` | Meta description tags from page content                                          |
+| `redirects`         | `redirect_maps` for pages and anchors                                            |
+| `blog` / `rss`      | `docs/blog/posts/`, `.authors.yml`, `match_path` RSS                             |
+| `tags`              | Indexes via `<!-- material/tags -->`                                             |
+| `markdown-exec`     | Build-time fence execution (trusted repos only)                                  |
+| `offline`           | `file://` search (disable instant nav, analytics, repo, comments)                |
 
 ### External packages and forks
 

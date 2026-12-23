@@ -4,8 +4,14 @@ if not vim.env.CC and vim.fn.executable("clang") == 1 then
   vim.env.CC = "clang"
 end
 
--- Neovim lacks built-in .tofu filetype detection required by tofu_ls and syntax highlighting.
-vim.filetype.add({ extension = { tofu = "opentofu" } })
+-- Neovim lacks built-in .tofu and Mermaid filetype detection required by LSPs and syntax highlighting.
+vim.filetype.add({
+  extension = {
+    mermaid = "mermaid",
+    mmd = "mermaid",
+    tofu = "opentofu",
+  },
+})
 vim.treesitter.language.register("terraform", "opentofu")
 
 return {
@@ -18,7 +24,7 @@ return {
         opts.ensure_installed = vim.tbl_filter(function(language)
           return not retired[language]
         end, opts.ensure_installed)
-        vim.list_extend(opts.ensure_installed, { "hcl", "kdl", "templ", "terraform" })
+        vim.list_extend(opts.ensure_installed, { "hcl", "kdl", "mermaid", "templ", "terraform" })
       end
       return opts
     end,

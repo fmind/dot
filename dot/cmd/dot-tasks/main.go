@@ -7,6 +7,7 @@
 // Commands:
 //
 //	build            Build static, stamped dot and with-secret binaries under dot/dist/
+//	completions      Generate Fish completions for installed CLI tools
 //	deploy           Atomically install built dot and with-secret binaries into ~/.local/bin
 //	mise-refresh     Refresh, upgrade, or check the source-owned workstation mise lock
 //	repo-checks      Run one static check (shell-yaml or mise-audit)
@@ -33,7 +34,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/fmind/dot/dot/internal/clirun"
+	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/tasks"
@@ -51,14 +52,30 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 		ErrWriter:       stderr,
 		ExitErrHandler:  func(context.Context, *cli.Command, error) {},
 		OnUsageError:    onUsage,
-		CommandNotFound: clirun.CaptureCommandNotFound(unknownCmd),
+		CommandNotFound: dotcli.CaptureCommandNotFound(unknownCmd),
 		Commands: []*cli.Command{
 			buildCmd(onUsage),
+			completionsCmd(onUsage, stdout),
 			deployCmd(onUsage),
 			miseRefreshCmd(onUsage),
 			repoChecksCmd(onUsage, stderr),
 			skillContractsCmd(onUsage, stdout, stderr),
 			themePinCmd(onUsage, stdout, stderr),
+		},
+	}
+}
+
+func completionsCmd(onUsage cli.OnUsageErrorFunc, stdout io.Writer) *cli.Command {
+	return &cli.Command{
+		Name:         "completions",
+		Usage:        "Generate Fish completions for installed CLI tools",
+		Flags:        []cli.Flag{&cli.BoolFlag{Name: "check", Usage: "Validate generators in a temp directory without writing ~/.config/fish/completions"}},
+		OnUsageError: onUsage,
+		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := dotcli.NoArgs(c, ""); err != nil {
+				return err
+			}
+			return tasks.RunCompletions(ctx, runner.NewOSRunner(), "", c.Bool("check"), stdout)
 		},
 	}
 }
@@ -69,7 +86,7 @@ func buildCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "Build static, stamped dot and with-secret binaries under dot/dist/",
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := clirun.NoArgs(c, ""); err != nil {
+			if err := dotcli.NoArgs(c, ""); err != nil {
 				return err
 			}
 			root, err := tasks.FindRoot()
@@ -87,7 +104,7 @@ func deployCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "Atomically install built dot and with-secret binaries into ~/.local/bin",
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
-			if err := clirun.NoArgs(c, ""); err != nil {
+			if err := dotcli.NoArgs(c, ""); err != nil {
 				return err
 			}
 			root, err := tasks.FindRoot()
@@ -164,7 +181,7 @@ func skillContractsCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *
 		Flags:        []cli.Flag{&cli.BoolFlag{Name: "sync", Usage: "Refresh marked guide indexes"}},
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
-			if err := clirun.NoArgs(c, ""); err != nil {
+			if err := dotcli.NoArgs(c, ""); err != nil {
 				return err
 			}
 			root, err := tasks.FindRoot()
@@ -183,7 +200,7 @@ func themePinCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *cli.Co
 		Flags:        []cli.Flag{&cli.StringFlag{Name: "revision", Usage: "Commit SHA to pin instead of upstream main"}},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := clirun.NoArgs(c, ""); err != nil {
+			if err := dotcli.NoArgs(c, ""); err != nil {
 				return err
 			}
 			root, err := tasks.FindRoot()
@@ -196,7 +213,7 @@ func themePinCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *cli.Co
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	ctx, stop := clirun.SignalContext()
+	ctx, stop := dotcli.SignalContext()
 	defer stop()
 
 	var unknownCmd string
@@ -211,7 +228,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if errors.Is(err, context.Canceled) {
-		if code, msg, ok := clirun.ExitCodeForSignal(ctx); ok {
+		if code, msg, ok := dotcli.ExitCodeForSignal(ctx); ok {
 			_, _ = io.WriteString(stderr, msg)
 			return code
 		}

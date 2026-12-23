@@ -175,7 +175,7 @@ func materializeStarter(tb testing.TB, root, starter, prefix string) []string {
 
 func routeUVToRuff(tb testing.TB, root string, env []string) []string {
 	tb.Helper()
-	ruff := testkit.VenvBinary(tb, "ruff")
+	ruff := testkit.RequireNativeBinary(tb, "ruff")
 	py := testkit.RequireNativeBinary(tb, "python3")
 	binDir := filepath.Join(root, "bin")
 	shim := fmt.Sprintf("#!%s\nimport os, sys\nos.execv(os.environ['RUFF_BIN'], [os.environ['RUFF_BIN'], *sys.argv[sys.argv.index('ruff') + 1:]])\n", py)

@@ -26,13 +26,11 @@ git fetch --tags origin
 
 - Align `README.md`, `AGENTS.md`, `dot_agents/AGENTS.md`, and skills with live `--help`, `mise tasks`, and JSON schemas.
 - Run formatting (which also refreshes guide indexes), the full check and test suite, completion checks, and starter tests, rerunning any gate invalidated by later fixes.
-- Run a periodic Python dead-code probe with Vulture and confirm every hit with `rg` before removing anything.
 
 ```bash
 mise run format
 mise run all
 mise run check:completions
-mise run check:deadcode
 mise run test:starters
 ```
 

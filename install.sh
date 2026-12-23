@@ -3,6 +3,7 @@ set -euo pipefail
 
 export PATH="${HOME}/.local/bin:${HOME}/.local/share/mise/shims:${PATH}"
 SOURCE_DIR="${HOME}/.local/share/chezmoi"
+DOT_REPO_URL="${DOT_REPO_URL:-https://github.com/fmind/dot.git}"
 # The mise release installed when mise is absent. mise.toml's min_version rejects
 # an older existing installation.
 MINIMUM_MISE_VERSION="2026.12.12"
@@ -71,7 +72,7 @@ command -v mise >/dev/null || {
 
 if [ ! -d "${SOURCE_DIR}" ]; then
   echo "=> Cloning dot repository..."
-  git clone https://github.com/fmind/dot.git "${SOURCE_DIR}"
+  git clone "${DOT_REPO_URL}" "${SOURCE_DIR}"
 else
   echo "=> Updating dot repository..."
   if [ "${SKIP_GIT_PULL:-}" = "true" ]; then

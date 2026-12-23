@@ -28,7 +28,7 @@ func readTrustText(p string) (string, error) {
 	if _, _, err := fsx.LstatRegular(p, "trust file"); err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(p)
+	data, err := os.ReadFile(p) //nolint:gosec // G304: reads regular non-symlink harness trust file after LstatRegular.
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", nil

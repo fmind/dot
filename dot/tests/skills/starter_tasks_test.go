@@ -46,23 +46,22 @@ func TestStarterTaskGraphValidates(t *testing.T) {
 			if aliases := shortTaskAliases(cfg); len(aliases) > 0 {
 				t.Fatalf("%s has short aliases: %v", starter, aliases)
 			}
+			toolsMap, _ := cfg["tools"].(map[string]any)
+			if _, ok := toolsMap["lychee"]; !ok {
+				t.Fatalf("%s missing lychee tool", starter)
+			}
+			if !containsStringSlice(runs, "lychee --offline --include-fragments --no-progress --extensions md .") {
+				t.Fatalf("%s missing offline lychee check: %v", starter, runs)
+			}
 			if starter == "docs" {
-				if !anyStringSlicePrefix(runs, "lychee ") || !containsStringSlice(runs, "typos") {
-					t.Fatalf("docs missing lychee/typos: %v", runs)
+				if !containsStringSlice(runs, "typos") {
+					t.Fatalf("docs missing typos: %v", runs)
 				}
-				toolsMap, _ := cfg["tools"].(map[string]any)
 				if _, ok := toolsMap["python"]; !ok {
 					t.Fatal("docs starter missing python tool")
 				}
-			} else if anyStringSlicePrefix(runs, "lychee ") || containsStringSlice(runs, "typos") {
-				t.Fatalf("%s should not run lychee/typos: %v", starter, runs)
-			}
-			if starter == "docs" || starter == "python" || starter == "go" {
-				mermaidTask, _ := tasks["check:mermaid"].(map[string]any)
-				mRun, _ := mermaidTask["run"].(string)
-				if !strings.Contains(mRun, "check_mermaid.py") || !strings.Contains(mRun, "--strict-warnings .") {
-					t.Fatalf("%s bad check:mermaid: %q", starter, mRun)
-				}
+			} else if containsStringSlice(runs, "typos") {
+				t.Fatalf("%s should not run typos: %v", starter, runs)
 			}
 			if starter == "go" {
 				envMap, _ := cfg["env"].(map[string]any)
@@ -167,7 +166,10 @@ func TestGoGolangciTemplateVerifiesAndAllowsIdiomaticStructs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, tmp, ".golangci.yml", strings.ReplaceAll(string(cfgBytes), "<import_path>", "example.com/lintprobe"))
+	if strings.Contains(string(cfgBytes), "<import_path>") {
+		t.Fatal("golangci.yml template must not contain <import_path>")
+	}
+	writeFile(t, tmp, ".golangci.yml", string(cfgBytes))
 	writeFile(t, tmp, "probe.go", `// Package lintprobe exercises the Go linter template.
 package lintprobe
 
@@ -260,8 +262,8 @@ func TestDocsServeStarterValidatesAndHonorsPortOverride(t *testing.T) {
 	}
 	checkServe := func(extra []string, wantAddr string) {
 		t.Helper()
-		if res := runStarterCmd(t, tmp, testkit.EnvWith(env, extra...), "mise", "run", "serve:docs"); res.ExitCode != 0 {
-			t.Fatalf("serve:docs failed: %s%s", res.Stdout, res.Stderr)
+		if res := runStarterCmd(t, tmp, testkit.EnvWith(env, extra...), "mise", "run", "serve"); res.ExitCode != 0 {
+			t.Fatalf("serve failed: %s%s", res.Stdout, res.Stderr)
 		}
 		data, _ := os.ReadFile(filepath.Join(tmp, "uv_args.json"))
 		var got []string
@@ -356,7 +358,7 @@ func TestStarterLefthookTemplatesShareGuardrailJobs(t *testing.T) {
 		pp1, _ := ppJobs[1].(map[string]any)
 		wantSecond := "mise run test"
 		if starter == "docs" {
-			wantSecond = "mise run build:docs"
+			wantSecond = "mise run build"
 		}
 		if pp0["name"] != "run check" || pp0["run"] != "mise run check" || pp1["run"] != wantSecond {
 			t.Fatalf("%s bad pre-push jobs: %v", starter, ppJobs)

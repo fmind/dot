@@ -13,8 +13,9 @@ Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-
 
 ### Repositories and sites
 
-- **User docs and repo sync**: Use [repository](references/repository/GUIDE.md) for `README.md`, `AGENTS.md`, and repo docs.
-- **Documentation sites**: Use [site](references/site/GUIDE.md) for Zensical sites and MkDocs or Hugo migrations.
+- **3-stage ladder**: Start with `README.md` only, split into plain GitHub-rendered `docs/*.md` once `README.md` outgrows ~250 lines, and add a Zensical site only when search, multi-page navigation, or generated Python API docs earn it.
+- **User docs and repo sync**: Use [repository](references/repository/GUIDE.md) for `README.md`, plain `docs/*.md`, and `AGENTS.md`.
+- **Documentation sites**: Use [site](references/site/GUIDE.md) for opt-in Zensical sites and MkDocs or Hugo migrations. Discourage Zensical by default on simple projects and Go repos.
 
 ### Specs, decisions, and operations
 

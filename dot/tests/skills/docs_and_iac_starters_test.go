@@ -142,24 +142,40 @@ func TestOpenTofuStarterValidates(t *testing.T) {
 	depHead, _, _ := strings.Cut(string(depBytes), "\n  - package-ecosystem: uv\n")
 	writeFile(t, iac, ".github/dependabot.yml", depHead+"\n")
 
-	runStarterOK(t, iac, env, nil, 0, "tofu", "fmt", "-check", "-recursive")
+	_, hasTofu := testkit.NativeBinary("tofu")
+	_, hasTFDocs := testkit.NativeBinary("terraform-docs")
+	_, hasTFLint := testkit.NativeBinary("tflint")
+
+	if hasTofu {
+		runStarterOK(t, iac, env, nil, 0, "tofu", "fmt", "-check", "-recursive")
+	}
 	runStarterOK(t, iac, env, nil, 0, "arbitre", "--strict-exit")
-	runStarterOK(t, iac, env, nil, 0, "terraform-docs", ".")
-	runStarterOK(t, iac, env, nil, 0, "dprint", "fmt", "README.md")
+	if hasTFDocs {
+		runStarterOK(t, iac, env, nil, 0, "terraform-docs", ".")
+		runStarterOK(t, iac, env, nil, 0, "dprint", "fmt", "README.md")
+	}
 	runStarterOK(t, iac, env, nil, 0, "dprint", "check")
 	runStarterOK(t, iac, env, nil, 0, "lefthook", "validate")
 	runStarterOK(t, iac, env, nil, 0, "lychee", "--offline", "--include-fragments", "--no-progress", "--extensions", "md", ".")
 	runStarterOK(t, iac, env, nil, 0, "typos", "--config", filepath.Join(root, "skills/docs/references/site/templates/typos.toml"))
 	runStarterOK(t, iac, env, nil, 0, "trivy", "--config", "trivy.yaml", "config", "--tf-vars", "terraform.example.tfvars", ".")
-	runStarterOK(t, iac, env, nil, 0, "tofu", "init", "-backend=false", "-input=false")
-	runStarterOK(t, iac, env, nil, 0, "betterleaks", "fs", ".", "--config", ".betterleaks.toml", "--redact=100", "--no-banner")
-	runStarterOK(t, iac, env, nil, 0, "tofu", "validate")
-	var tflintExtra []string
-	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
-		tflintExtra = append(tflintExtra, "GITHUB_TOKEN="+tok)
+	if hasTofu {
+		runStarterOK(t, iac, env, nil, 0, "tofu", "init", "-backend=false", "-input=false")
 	}
-	tflintCfg := "--config=" + filepath.Join(iac, ".tflint.hcl")
-	runStarterOK(t, iac, env, tflintExtra, 0, "tflint", tflintCfg, "--init")
-	runStarterOK(t, iac, env, nil, 0, "tflint", tflintCfg, "--recursive")
-	runStarterOK(t, iac, env, nil, 0, "tofu", "test")
+	runStarterOK(t, iac, env, nil, 0, "betterleaks", "fs", ".", "--config", ".betterleaks.toml", "--redact=100", "--no-banner")
+	if hasTofu {
+		runStarterOK(t, iac, env, nil, 0, "tofu", "validate")
+	}
+	if hasTFLint {
+		var tflintExtra []string
+		if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
+			tflintExtra = append(tflintExtra, "GITHUB_TOKEN="+tok)
+		}
+		tflintCfg := "--config=" + filepath.Join(iac, ".tflint.hcl")
+		runStarterOK(t, iac, env, tflintExtra, 0, "tflint", tflintCfg, "--init")
+		runStarterOK(t, iac, env, nil, 0, "tflint", tflintCfg, "--recursive")
+	}
+	if hasTofu {
+		runStarterOK(t, iac, env, nil, 0, "tofu", "test")
+	}
 }

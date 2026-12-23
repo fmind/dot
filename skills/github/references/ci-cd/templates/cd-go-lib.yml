@@ -38,7 +38,7 @@ jobs:
         with:
           min_version: "2026.12.12"
           minimum_release_age: 2d
-          install_args: --locked go
+          install_args: --locked -- go
           cache: false
       - name: Create release
         env:

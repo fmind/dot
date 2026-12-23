@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/repo"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 func cleanGitEnv() []string {
@@ -102,7 +102,7 @@ func TestStatusAndPullContracts(t *testing.T) {
 	initTestRepo(t, r)
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{r}, AsJSON: true}); err != nil {
@@ -164,7 +164,7 @@ func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := state.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	// Clean quiet pull prints summary.
@@ -224,7 +224,7 @@ func TestStatusFetchNeedsAttentionDetachedMergeAndGitdir(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	// NeedsAttention filters out clean repo.
@@ -311,7 +311,7 @@ func TestGitRootAndStatusIgnoreInheritedGitDir(t *testing.T) {
 	t.Setenv("GIT_WORK_TREE", foreign)
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = root
 
 	gotRoot, err := repo.GitRoot(t.Context(), s, target)

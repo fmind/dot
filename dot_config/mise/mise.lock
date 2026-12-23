@@ -413,27 +413,50 @@ checksum_source = "mise-versions"
 url = "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-arm64"
 url_api = "https://api.github.com/repos/docker/buildx/releases/assets/769871902"
 
+[[tools."github:fmind/cli"]]
+version = "5.0.0"
+backend = "github:fmind/cli"
+specifiers = ["latest"]
+
+[tools."github:fmind/cli"."platforms.linux-arm64"]
+checksum = "sha256:3f5c887f8b8477cff6fb7e7a0d5045ef9885abe96c1ab5243fb3559a33769a14"
+url = "https://github.com/fmind/cli/releases/download/v5.0.0/fmind_5.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/927348312"
+provenance = "github-attestations"
+
+[tools."github:fmind/cli"."platforms.linux-x64"]
+checksum = "sha256:e4fd3d64c5c855d9966c59bb348dfa736752008c3d31a03ea5c29c24e05e71ed"
+url = "https://github.com/fmind/cli/releases/download/v5.0.0/fmind_5.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/927348411"
+provenance = "github-attestations"
+
+[tools."github:fmind/cli"."platforms.macos-arm64"]
+checksum = "sha256:b6cd142199931054a535dba1ac0f6e1fb43b50c5f396153ac8771a6d41401485"
+url = "https://github.com/fmind/cli/releases/download/v5.0.0/fmind_5.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/927348405"
+provenance = "github-attestations"
+
 [[tools."github:fmind/supagents"]]
-version = "3.0.0"
+version = "3.0.1"
 backend = "github:fmind/supagents"
 specifiers = ["latest"]
 
 [tools."github:fmind/supagents"."platforms.linux-arm64"]
-checksum = "sha256:c8f5b516ee18fca71f1f90f1f7e7231eadfe7a59189da3843171a76cbdb2052a"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933623"
+checksum = "sha256:9b162b6fcb4b0609ea42cedce4536eac5dda18a833360a2d79e475cb01389708"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324539"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.linux-x64"]
-checksum = "sha256:2b761b6ed6afc9f759bdc2df54c1aacf73e14af526e8fa1a3cb99e9d8026267c"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933627"
+checksum = "sha256:3338a4d6c882e36d90ab68b77aa4e5c6f532a0695088c81faf17c04ae5f8f7fc"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324398"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.macos-arm64"]
-checksum = "sha256:8b896261e63262b7e9085f4dafedabc4d40a65d500014f8a8e9aec73d0caca02"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.0/supagents_3.0.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/923933628"
+checksum = "sha256:c7bb7e2a3d20be25626e4fe37d87679e7a66da2cb126db168072d893b6f11b77"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324538"
 provenance = "github-attestations"
 
 [[tools."github:googleworkspace/cli"]]
@@ -517,29 +540,6 @@ checksum = "sha256:8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5
 url = "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-darwin-arm64.tar.gz"
 url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/855358600"
 provenance = "github-attestations"
-
-[[tools.jj]]
-version = "0.48.0"
-backend = "aqua:jj-vcs/jj"
-specifiers = ["latest"]
-
-[tools.jj."platforms.linux-arm64"]
-checksum = "sha256:70e76772b37f5ef6bab8f896958b9bff9c9ace880b7219f7ca22a31887603dd9"
-checksum_source = "mise-versions"
-url = "https://github.com/jj-vcs/jj/releases/download/v0.48.0/jj-v0.48.0-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/jj-vcs/jj/releases/assets/828652801"
-
-[tools.jj."platforms.linux-x64"]
-checksum = "sha256:8b9f6a597d9c06a6e12cc4462438ce0b19c8bf493344423f8d66a099601ffd2e"
-checksum_source = "mise-versions"
-url = "https://github.com/jj-vcs/jj/releases/download/v0.48.0/jj-v0.48.0-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/jj-vcs/jj/releases/assets/828663007"
-
-[tools.jj."platforms.macos-arm64"]
-checksum = "sha256:b07c08bb399066b4997322f368a2b55c0cac904e20027a2cd8ba0dbbcca65ede"
-checksum_source = "mise-versions"
-url = "https://github.com/jj-vcs/jj/releases/download/v0.48.0/jj-v0.48.0-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/jj-vcs/jj/releases/assets/828664111"
 
 [[tools.jq]]
 version = "1.8.2"
@@ -674,25 +674,16 @@ url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/867551
 version = "40.0.0"
 backend = "pypi:brain-framework"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-brain-framework/40.0.0~1400da60", digest = "sha256:a065632da241af7e8789ca07aa977931dbddaf906ee22615a6dc019213f02746" }
+uv = { path = "locks/pypi-brain-framework/40.0.0~1400da60", digest = "sha256:370bd704888f47e52d8d6f2ce0655d8ef9e685787c9c752e529cd34238840eb9" }
 
 [tools."pypi:brain-framework".options]
-python = "3.15"
-
-[[tools."pypi:fmind"]]
-version = "4.0.2"
-backend = "pypi:fmind"
-specifiers = ["latest"]
-uv = { path = "locks/pypi-fmind/4.0.2~a26182ec", digest = "sha256:b44c0012d7342e150b6916f732ad975d7f4ca469d3dd2868296cdc547151fa40" }
-
-[tools."pypi:fmind".options]
 python = "3.15"
 
 [[tools."pypi:huggingface_hub"]]
 version = "2.8.0"
 backend = "pypi:huggingface_hub"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-huggingface-hub/2.8.0~d5993b65", digest = "sha256:ed58077603fd21b75c2d01293eddce15fcdfdc4cbf54e710575de5b1cb8528b7" }
+uv = { path = "locks/pypi-huggingface-hub/2.8.0~d5993b65", digest = "sha256:0efc9ef2813eaaeb2470363746ac13662cf45ddf342df9f1667b28b4b76ce9c4" }
 
 [tools."pypi:huggingface_hub".options]
 python = "3.15"
@@ -764,27 +755,27 @@ url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881325
 provenance = "github-attestations"
 
 [[tools.starship]]
-version = "1.28.0"
+version = "1.28.1"
 backend = "aqua:starship/starship"
 specifiers = ["latest"]
 
 [tools.starship."platforms.linux-arm64"]
-checksum = "sha256:d29296faadd11db877086492dca0a3e8bb042ddaf9c3501323102a35ea20a499"
+checksum = "sha256:d75976c3c9dc52da148657e7615ac04f7aa93ae0c87e5c67cd938e252812bdb4"
 checksum_source = "mise-versions"
-url = "https://github.com/starship/starship/releases/download/v1.28.0/starship-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/starship/starship/releases/assets/841245104"
+url = "https://github.com/starship/starship/releases/download/v1.28.1/starship-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/starship/starship/releases/assets/907013650"
 
 [tools.starship."platforms.linux-x64"]
-checksum = "sha256:354eb37cf2e7ccbaead900d07e7b2f20e3e981ad0b2e6ea1390572fc5cb1d136"
+checksum = "sha256:8bff47a7f67f38cd540eb2de91e7a9664b23653de6721484e248e86aa948a0b0"
 checksum_source = "mise-versions"
-url = "https://github.com/starship/starship/releases/download/v1.28.0/starship-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/starship/starship/releases/assets/841245351"
+url = "https://github.com/starship/starship/releases/download/v1.28.1/starship-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/starship/starship/releases/assets/907013920"
 
 [tools.starship."platforms.macos-arm64"]
-checksum = "sha256:216b41285a4e07ba8029ecc3e084f7c695186c274f4ae157d8787de25d93498e"
+checksum = "sha256:96fa6d873e164a4a426bdf4189858c6b8ccf7d29375ca2f5b2e6f8082509c8e5"
 checksum_source = "mise-versions"
-url = "https://github.com/starship/starship/releases/download/v1.28.0/starship-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/starship/starship/releases/assets/841245030"
+url = "https://github.com/starship/starship/releases/download/v1.28.1/starship-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/starship/starship/releases/assets/907013563"
 
 [[tools.tree-sitter]]
 version = "0.27.3"
@@ -902,25 +893,25 @@ url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.4/typstyl
 url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/839681445"
 
 [[tools.usage]]
-version = "7.6.1"
+version = "7.7.0"
 backend = "packslip:github.com/jdx/usage"
 specifiers = ["latest"]
 
 [tools.usage."platforms.linux-arm64"]
-checksum = "sha256:e06bc65fb2df18fe2cca37e3d5d572eb4fc233e3f32dbcb9f58e1cdcc9193f03"
-url = "https://github.com/jdx/usage/releases/download/v7.6.1/usage-aarch64-unknown-linux-gnu.tar.gz"
+checksum = "sha256:93f0e6ada569430a11e9a5a9be812968dc3ee78f00c41a2d0e8a6ae39a2b82b7"
+url = "https://github.com/jdx/usage/releases/download/v7.7.0/usage-aarch64-unknown-linux-gnu.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/usage/.github/workflows/publish-cli.yml"
 repository_ids = { repository = "677629099" }
 
 [tools.usage."platforms.linux-x64"]
-checksum = "sha256:a2d104b85ae5cfd95b544b301ed37f6e6222fa33327447c333c23af7e3a52f5d"
-url = "https://github.com/jdx/usage/releases/download/v7.6.1/usage-x86_64-unknown-linux-gnu.tar.gz"
+checksum = "sha256:0f07db353ff24d79c76826f12ab6e9e46cb87fc38788de7d3f005dd68acfe2af"
+url = "https://github.com/jdx/usage/releases/download/v7.7.0/usage-x86_64-unknown-linux-gnu.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/usage/.github/workflows/publish-cli.yml"
 repository_ids = { repository = "677629099" }
 
 [tools.usage."platforms.macos-arm64"]
-checksum = "sha256:40e56f0eaccb34d369d45dd576e0c3eccfd1a1f9aae0272403610c530df879a2"
-url = "https://github.com/jdx/usage/releases/download/v7.6.1/usage-universal-apple-darwin.tar.gz"
+checksum = "sha256:b18e2716adeae3a2ce0422fef00b5acc304ef1d963f0239548c83bce55e25147"
+url = "https://github.com/jdx/usage/releases/download/v7.7.0/usage-universal-apple-darwin.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/usage/.github/workflows/publish-cli.yml"
 repository_ids = { repository = "677629099" }
 

@@ -34,6 +34,8 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 	}{
 		{"bad schema", "schema_version: 2\n", "schema_version: must be 3"},
 		{"unknown key", "extra_field: 1\n", "extra_field: unknown setting"},
+		{"nested unknown key", "auth:\n  unknown_opt: 1\n", "auth.unknown_opt: unknown setting"},
+		{"deeply nested yaml", "a:\n" + strings.Repeat("  ", 1) + strings.Repeat("[", 70) + strings.Repeat("]", 70) + "\n", "nesting depth"},
 		{"duplicate key", "pull:\n  directories: [~/a]\n  directories: [~/b]\n", "duplicate YAML key"},
 		{"multi doc", "schema_version: 3\n---\nschema_version: 3\n", "exactly one YAML document"},
 		{"relative workspace", "pull:\n  directories: [rel/dir]\n", "pull.directories.0"},

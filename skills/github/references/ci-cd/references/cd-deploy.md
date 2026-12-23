@@ -1,6 +1,6 @@
 # Continuous Delivery for OCI Containers and GitHub Pages
 
-Reference for focused `v*`-tag deployment templates [cd-container.yml](../templates/cd-container.yml), [image-platforms.py](../templates/image-platforms.py), and [cd-pages.yml](../templates/cd-pages.yml), each gating publication on `ci.yml` via `workflow_call`.
+Reference for focused `v*`-tag deployment templates [cd-container.yml](../templates/cd-container.yml) and [cd-pages.yml](../templates/cd-pages.yml), each gating publication on `ci.yml` via `workflow_call`.
 
 For PyPI and Go package releases, see [cd-packages](cd-packages.md).
 
@@ -8,14 +8,14 @@ For PyPI and Go package releases, see [cd-packages](cd-packages.md).
 
 ### Copy the matching template
 
-- Copy [cd-container.yml](../templates/cd-container.yml), stdlib-only [image-platforms.py](../templates/image-platforms.py) to `.github/scripts/image-platforms.py`, or [cd-pages.yml](../templates/cd-pages.yml) to `.github/workflows/cd.yml`.
+- Copy [cd-container.yml](../templates/cd-container.yml) or [cd-pages.yml](../templates/cd-pages.yml) to `.github/workflows/cd.yml`.
 - Container prerequisites include Sigstore disclosure per [cosign](../../../../infra/references/cosign.md), a [containerize](../../../../infra/references/containerize/GUIDE.md) `Dockerfile`, `trivy.yaml`, and pinned `trivy` and `cosign` in `mise.toml`.
 
 ## OCI Container Pipeline
 
 ### Verify candidates and promote digests
 
-- **Verify before promotion**: Push `:candidate-<sha>`, resolve `PLATFORMS` digests via `python3 -I .github/scripts/image-platforms.py`, and run the [cosign release sequence](../../../../infra/references/cosign.md#release-sequence) per child before signing the index once.
+- **Verify before promotion**: Push `:candidate-<sha>`, validate `PLATFORMS` digests inline with `jq`, and run the [cosign release sequence](../../../../infra/references/cosign.md#release-sequence) per child before signing the index once.
 - **Promote safely**: Promote via [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/), updating `:latest` only when `$GITHUB_REF_NAME` is the highest SemVer `vX.Y.Z` tag.
 - **Trivy architecture default**: Trivy defaults to AMD64 when scanning multi-arch indexes.
 - **Lowercase only the GHCR repo path**: Cosign OIDC certificates preserve workflow filename casing.

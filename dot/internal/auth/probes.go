@@ -11,17 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 const (
 	// GitHubHost is the default GitHub hostname managed by `dot login github`.
-	GitHubHost   = policy.GitHubHost
+	GitHubHost   = config.GitHubHost
 	probeTimeout = 45 * time.Second
 )
 
@@ -44,10 +43,10 @@ type GitHubEntry struct {
 
 // ADCCmd returns the gcloud application-default command with bundled ADC scopes.
 func ADCCmd(verb string) []string {
-	return []string{"gcloud", "auth", "application-default", verb, "--scopes=" + strings.Join(policy.GCPADCScopes, ",")}
+	return []string{"gcloud", "auth", "application-default", verb, "--scopes=" + strings.Join(config.GCPADCScopes, ",")}
 }
 
-func probe(ctx context.Context, s *state.State, args []string) (runner.CommandResult, error) {
+func probe(ctx context.Context, s *cli.State, args []string) (runner.CommandResult, error) {
 	key := strings.Join(args, "\x00")
 	return s.RunProbe(ctx, key, func(c context.Context) (runner.CommandResult, error) {
 		if err := s.RequireTools([][]string{args}); err != nil {
@@ -57,7 +56,7 @@ func probe(ctx context.Context, s *state.State, args []string) (runner.CommandRe
 	})
 }
 
-func probeJSON(ctx context.Context, s *state.State, args []string) ([]byte, error) {
+func probeJSON(ctx context.Context, s *cli.State, args []string) ([]byte, error) {
 	res, err := probe(ctx, s, args)
 	if err != nil {
 		return nil, err
@@ -76,7 +75,7 @@ func unknownProvider(provider string) error {
 }
 
 // WorkspaceGranted returns granted Workspace OAuth scopes or nil when logged out.
-func WorkspaceGranted(ctx context.Context, s *state.State) (map[string]struct{}, error) {
+func WorkspaceGranted(ctx context.Context, s *cli.State) (map[string]struct{}, error) {
 	raw, err := probeJSON(ctx, s, workspaceStatusCmd)
 	if err != nil {
 		return nil, err
@@ -95,7 +94,7 @@ func WorkspaceGranted(ctx context.Context, s *state.State) (map[string]struct{},
 	if hasValid && !tokenValid {
 		return nil, nil
 	}
-	if !hasValid || !tokenValid {
+	if !hasValid {
 		return nil, unknownProvider("workspace")
 	}
 	rawScopes, ok := generic["scopes"].([]any)
@@ -118,7 +117,7 @@ func WorkspaceGranted(ctx context.Context, s *state.State) (map[string]struct{},
 }
 
 // WorkspaceReady reports whether Workspace holds all configured plus extra scopes and no forbidden scopes.
-func WorkspaceReady(ctx context.Context, s *state.State, grants []string) (bool, error) {
+func WorkspaceReady(ctx context.Context, s *cli.State, grants []string) (bool, error) {
 	granted, err := WorkspaceGranted(ctx, s)
 	if err != nil {
 		return false, err
@@ -131,7 +130,7 @@ func WorkspaceReady(ctx context.Context, s *state.State, grants []string) (bool,
 		return false, err
 	}
 	for g := range granted {
-		if _, bad := policy.WorkspaceForbiddenScopes[strings.ToLower(g)]; bad {
+		if _, bad := config.WorkspaceForbiddenScopes[strings.ToLower(g)]; bad {
 			return false, nil
 		}
 	}
@@ -203,7 +202,7 @@ func ParseGitHubEntry(raw []byte) (*GitHubEntry, error) {
 }
 
 // GitHubStatus probes and returns the active GitHub CLI host entry.
-func GitHubStatus(ctx context.Context, s *state.State) (*GitHubEntry, error) {
+func GitHubStatus(ctx context.Context, s *cli.State) (*GitHubEntry, error) {
 	raw, err := probeJSON(ctx, s, githubStatusCmd)
 	if err != nil {
 		return nil, err
@@ -228,11 +227,11 @@ func GitHubReady(entry *GitHubEntry, reconcile bool, grants []string) (bool, err
 		}
 		scopes[sc] = struct{}{}
 		granted[sc] = struct{}{}
-		for _, imp := range policy.GitHubImpliedScopes[sc] {
+		for _, imp := range config.GitHubImpliedScopes[sc] {
 			granted[imp] = struct{}{}
 		}
 	}
-	for _, req := range policy.GitHubScopes {
+	for _, req := range config.GitHubScopes {
 		if _, ok := granted[req]; !ok {
 			return false, nil
 		}
@@ -242,13 +241,13 @@ func GitHubReady(entry *GitHubEntry, reconcile bool, grants []string) (bool, err
 			return false, nil
 		}
 	}
-	for bad := range policy.GitHubForbiddenScopes {
+	for bad := range config.GitHubForbiddenScopes {
 		if _, ok := granted[bad]; ok {
 			return false, nil
 		}
 	}
 	if reconcile {
-		for _, rem := range policy.GitHubRemoveScopes {
+		for _, rem := range config.GitHubRemoveScopes {
 			if _, ok := scopes[rem]; ok {
 				return false, nil
 			}
@@ -297,7 +296,7 @@ func IsHeadlessSSH() bool {
 	return runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == ""
 }
 
-func activeGcloudIsServiceAccount(ctx context.Context, s *state.State, provider string) (bool, error) {
+func activeGcloudIsServiceAccount(ctx context.Context, s *cli.State, provider string) (bool, error) {
 	if !IsGCEVM() || os.Getenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE") != "" || os.Getenv("CLOUDSDK_AUTH_ACCESS_TOKEN") != "" {
 		return false, nil
 	}
@@ -313,7 +312,7 @@ func activeGcloudIsServiceAccount(ctx context.Context, s *state.State, provider 
 }
 
 // GcloudReady reports whether a gcloud token probe succeeded for a non-metadata user account.
-func GcloudReady(ctx context.Context, s *state.State, args []string) (bool, error) {
+func GcloudReady(ctx context.Context, s *cli.State, args []string) (bool, error) {
 	res, err := probe(ctx, s, args)
 	if err != nil {
 		return false, err
@@ -330,7 +329,7 @@ func GcloudReady(ctx context.Context, s *state.State, args []string) (bool, erro
 	}
 	if res.ReturnCode != 0 {
 		low := strings.ToLower(res.Stderr)
-		for _, marker := range policy.GCPLoginMarkers {
+		for _, marker := range config.GCPLoginMarkers {
 			if strings.Contains(low, marker) {
 				return false, nil
 			}
@@ -340,7 +339,7 @@ func GcloudReady(ctx context.Context, s *state.State, args []string) (bool, erro
 }
 
 // ADCReady reports whether Application Default Credentials satisfy bundled GCP scopes.
-func ADCReady(ctx context.Context, s *state.State) (bool, error) {
+func ADCReady(ctx context.Context, s *cli.State) (bool, error) {
 	if IsGCEVM() && os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") == "" {
 		fallback := ""
 		if os.Getenv("CLOUDSDK_CONFIG") == "" {
@@ -350,7 +349,7 @@ func ADCReady(ctx context.Context, s *state.State) (bool, error) {
 			}
 			fallback = filepath.Join(home, ".config", "gcloud")
 		}
-		gcloudDir := config.EnvPath("CLOUDSDK_CONFIG", fallback)
+		gcloudDir := config.EnvPath("CLOUDSDK_CONFIG", fallback, s.HomeDir())
 		adcFile := filepath.Join(gcloudDir, "application_default_credentials.json")
 		if info, err := os.Stat(adcFile); err != nil || !info.Mode().IsRegular() {
 			return false, nil //nolint:nilerr // missing ADC file means login needed

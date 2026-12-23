@@ -22,7 +22,7 @@ func CheckShellYAML(ctx context.Context, root string, r runner.Runner) error {
 	if !isFile(shellSpec) {
 		return nil
 	}
-	data, err := os.ReadFile(shellSpec)
+	data, err := os.ReadFile(shellSpec) //nolint:gosec // G304: reads repo configs/shell.yaml for shellcheck validation.
 	if err != nil {
 		return err
 	}
@@ -42,14 +42,14 @@ func CheckShellYAML(ctx context.Context, root string, r runner.Runner) error {
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	var bashFiles []string
-	for _, entry := range entries {
+	for idx, entry := range entries {
 		isSH := entry.Target != "~/.bashrc"
 		stem := strings.ReplaceAll(strings.TrimLeft(strings.TrimPrefix(entry.Target, "~/"), "."), "/", "_")
 		ext := ".bash"
 		if isSH {
 			ext = ".sh"
 		}
-		out := filepath.Join(tmp, stem+ext)
+		out := filepath.Join(tmp, fmt.Sprintf("%02d_%s%s", idx, stem, ext))
 		var buf strings.Builder
 		for i, b := range entry.Blocks {
 			if i > 0 {

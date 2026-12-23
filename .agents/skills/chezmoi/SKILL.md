@@ -34,7 +34,7 @@ mise run check:chezmoi
 
 ### 3. Apply and fold manual edits
 
-- Apply sources via `mise run apply`, which also runs `run_after_dot-sync.sh` (`dot sync` plus `dot trust all`).
+- Apply sources via `mise run apply`, which runs `run_after_dot-sync.sh` (`dot sync` plus `dot trust all`) and `run_onchange_after_*` hooks for `bat`, `supagents`, and `systemd`.
 - Fold manual target updates like `~/.config/nvim/lazy-lock.json` back with `chezmoi re-add`.
 - Never `re-add` `mise.lock`, which `mise run lock` owns.
 

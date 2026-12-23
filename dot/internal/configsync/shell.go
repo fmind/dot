@@ -36,21 +36,17 @@ type shellEntry struct {
 }
 
 func loadShellSpecs(specPath string) ([]shellEntry, error) {
-	data, err := os.ReadFile(specPath)
+	data, err := os.ReadFile(specPath) //nolint:gosec // G304: reads declarative shell.yaml spec from source checkout.
 	if err != nil {
 		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: invalid shell spec YAML: %v", specPath, err))
 	}
-	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
+	seq, err := config.DecodeSingleYAMLDocument(data, specPath)
+	if err != nil {
 		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: invalid shell spec YAML: %v", specPath, err))
 	}
-	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 || root.Content[0].Kind != yaml.SequenceNode {
+	if seq == nil || seq.Kind != yaml.SequenceNode {
 		return nil, errs.New(errs.CodeRuntime, specPath+": shell spec must be a YAML list")
 	}
-	if err := config.CheckDuplicateKeys(root.Content[0], nil); err != nil {
-		return nil, errs.New(errs.CodeRuntime, fmt.Sprintf("%s: invalid shell spec YAML: %v", specPath, err))
-	}
-	seq := root.Content[0]
 	entries := make([]shellEntry, 0, len(seq.Content))
 	for _, node := range seq.Content {
 		entry, err := decodeShellEntry(specPath, node)
@@ -169,7 +165,7 @@ func resolveShellMode(specMode string, exists bool, info os.FileInfo) (targetMod
 	return 0o644, 0, false, nil
 }
 
-func syncOneShellEntry(ctx context.Context, specPath string, entry shellEntry, home, activeOS string, write bool) (Result, error) {
+func syncOneShellEntry(ctx context.Context, specPath string, entry shellEntry, home, activeOS string, write, wantDiff bool) (Result, error) {
 	specID := filepath.Base(specPath) + ":" + entry.Target
 	target, err := resolveHomeRel(entry.Target, home, specPath)
 	if err != nil {
@@ -204,7 +200,10 @@ func syncOneShellEntry(ctx context.Context, specPath string, entry shellEntry, h
 	if exists && rendered == existing {
 		return reconcileShellMode(specID, target, label, info.Mode().Perm(), explicitMode, hasExplicit, write)
 	}
-	diffText := UnifiedDiff(ctx, existing, rendered, "a/"+label, "b/"+label)
+	diffText := ""
+	if wantDiff {
+		diffText = UnifiedDiff(ctx, existing, rendered, "a/"+label, "b/"+label)
+	}
 	if write {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // G301: home/parent shell dirs
 			return Result{}, err

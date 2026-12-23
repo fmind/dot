@@ -12,7 +12,7 @@ Contracts for `dot` configuration resolution, exit codes, and versioned JSON env
 ### Precedence and schema
 
 - **Lookup order**: `--config`, then `DOT_CONFIG_PATH`, then `~/.config/dot.yaml` (missing default uses built-ins, missing explicit path fails).
-- **Schema defaults**: `schema_version: 3` covers `auth`, `pull`, `trust`, and `privacy` backed by `dot/internal/policy/policy.go` and local `privacy.allowed_tokens`.
+- **Schema defaults**: `schema_version: 3` covers `auth`, `pull`, `trust`, and `privacy` backed by `dot/internal/config/policy.go` and local `privacy.allowed_tokens`.
 - **`auth` overrides**: `auth.workspace.extra_scopes` extends bundled Workspace scopes up to 50 total, while native CLIs own credentials.
 
 ### Validation and privacy config
@@ -29,17 +29,18 @@ Contracts for `dot` configuration resolution, exit codes, and versioned JSON env
 
 ## JSON Selectors
 
-| Command              | Selectors and notes                                                                                                                                  |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dot config --json`  | `.path`, `.source` (`file` or `defaults`), `.config`                                                                                                 |
-| `dot doctor --json`  | `.scope`, `.passed`, `.checks[]` (`name`, `status`, `group`, optional `condition`, `path`, `details`). `-q` keeps `fail`/`warn`.                     |
-| `dot status --json`  | `.repositories[]` (`needs_attention`), `complete`, `needs_attention`, `remote_state`. Supports `-q`.                                                 |
-| `dot context --json` | `.budgets.{global,local}`, `.subagent_budgets.{global,local}`, `.totals`, `.duplicates`, `.duplicate_subagents`, `.warnings`, `.passed`, `.entries`. |
-| `dot privacy --json` | `.targets[]` (`path`, `passed`, `findings`), `.passed`. `-q` keeps failing targets.                                                                  |
-| `with-secret --json` | With `--check` or `--list`: `.mode`, `.passed`, `.secrets[]` (`name`, `status`, optional `source`, `mode`, `error`).                                 |
+| Command                  | Selectors and notes                                                                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dot check skill --json` | `.root`, `.files_scanned`, `.skipped_binary_or_large[]`, `.finding_count`, `.findings.{symlinks,executables_outside_scripts,orphan_pyc,unsafe_chars,risky_patterns,unscanned_or_truncated}`. |
+| `dot config --json`      | `.path`, `.source` (`file` or `defaults`), `.config`                                                                                                                                         |
+| `dot doctor --json`      | `.scope`, `.passed`, `.checks[]` (`name`, `status`, `group`, optional `condition`, `path`, `details`). `-q` keeps `fail`/`warn`.                                                             |
+| `dot status --json`      | `.repositories[]` (`needs_attention`), `complete`, `needs_attention`, `remote_state`. Supports `-q`.                                                                                         |
+| `dot context --json`     | `.budgets.{global,local}`, `.subagent_budgets.{global,local}`, `.totals`, `.duplicates`, `.duplicate_subagents`, `.warnings`, `.passed`, `.entries`.                                         |
+| `dot privacy --json`     | `.targets[]` (`path`, `passed`, `findings`), `.passed`. `-q` keeps failing targets.                                                                                                          |
+| `with-secret --json`     | With `--check` or `--list`: `.mode`, `.passed`, `.secrets[]` (`name`, `status`, optional `source`, `mode`, `error`).                                                                         |
 
 ### Special check semantics
 
 - **`dot context`**: `--quiet --details` exits `2`.
 - **`dot login <provider> --check`**: Prints `provider: ready | login needed | unknown (...)` and exits `1` unless every provider is ready.
-- **`dot trust --check PATH`**: Exits `1` if any installed harness lacks trust, `PATH` is relative, or no harness is installed, and rejects `all` with exit `2`.
+- **`dot trust --check PATH`**: Resolves relative CLI paths, ignores relative entries stored inside harness files, exits `1` if any installed harness lacks trust or no harness is installed, and rejects `all` with exit `2`.

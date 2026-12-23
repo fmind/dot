@@ -113,7 +113,10 @@ func TestGoStagedFormatterPreservesUnselectedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, tmp, ".golangci.yml", strings.ReplaceAll(string(gciCfgBytes), "<import_path>", "example.com/fmttest"))
+	if strings.Contains(string(gciCfgBytes), "<import_path>") {
+		t.Fatal("golangci.yml template must not contain <import_path>")
+	}
+	writeFile(t, tmp, ".golangci.yml", string(gciCfgBytes))
 	selName := "chosen space ' ; $(touch injected).go"
 	src := "package fmttest\nimport \"fmt\"\nfunc F(a int, b int){fmt.Println(a,b)}\n"
 	selected := writeFile(t, tmp, selName, src)
@@ -165,7 +168,7 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 		kind, tool, matchKey, matchVal, relDir, selName, unrelName, src, cmdNeedle string
 	}{
 		{"go", "golangci-lint", "name", "format Go", "dot", "selected space ' ; $(touch injected).go", "unrelated.go", "package p\n\nvar x=1+2\n", "golangci-lint fmt"},
-		{"python", "", "glob", "**/*.py", "", "chosen space ' ; $(touch injected).py", "unrelated.py", "import os\nx=1\n", "ruff format"},
+		{"python", "ruff", "glob", "**/*.py", "", "chosen space ' ; $(touch injected).py", "unrelated.py", "import os\nx=1\n", "ruff format"},
 		{"lua", "stylua", "glob", "**/*.lua", "dot_config/nvim", "selected space.lua", "unrelated.lua", "local x={1,2,3}\n", "stylua "},
 		{"typst", "typstyle", "glob", "{dot_agents,skills}/**/*.typ", "dot_agents", "selected space ' ; $(touch injected).typ", "unrelated.typ", "#let  x=1+2\n", ""},
 		{"shell", "shfmt", "name", "format shell scripts", "", "run_selected space ' ; $(touch injected).sh", "run_unrelated.sh", "#!/bin/sh\nprintf   '%s\\n'   hello\n", "shfmt "},
@@ -178,11 +181,7 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 			}
 			tmp := t.TempDir()
 			env := materializeStarter(t, tmp, "mise.toml", "format")
-			if tc.tool == "" {
-				env = routeUVToRuff(t, tmp, env)
-			} else {
-				env = testkit.PrependPath(env, filepath.Dir(testkit.RequireNativeBinary(t, tc.tool)))
-			}
+			env = testkit.PrependPath(env, filepath.Dir(testkit.RequireNativeBinary(t, tc.tool)))
 			targetDir := tmp
 			if tc.relDir != "" {
 				targetDir = filepath.Join(tmp, tc.relDir)
@@ -193,6 +192,7 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 			if tc.kind == "go" {
 				copyFile(t, filepath.Join(root, "dot/.golangci.yml"), filepath.Join(targetDir, ".golangci.yml"))
 				writeFile(t, targetDir, "go.mod", "module example.com/fixture\n\ngo 1.27\n")
+				env = testkit.PrependPath(env, filepath.Dir(testkit.RequireNativeBinary(t, "go")))
 				env = testkit.EnvWith(env, append([]string{"GOTOOLCHAIN=local"}, goToolCacheEnv(t, tmp)...)...)
 			}
 			selected := writeFile(t, targetDir, tc.selName, tc.src)
@@ -220,12 +220,16 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 						t.Fatalf("shell glob = %v, want %q", hook["glob"], wantGlob)
 					}
 				}
-				relArg, err := filepath.Rel(tmp, selected)
+				hookDir := tmp
+				if hookRoot, _ := hook["root"].(string); hookRoot != "" {
+					hookDir = filepath.Join(tmp, filepath.FromSlash(hookRoot))
+				}
+				relArg, err := filepath.Rel(hookDir, selected)
 				if err != nil {
 					t.Fatal(err)
 				}
 				cmd := strings.ReplaceAll(run, "{staged_files}", shellSingleQuote(relArg))
-				if res := runStarterCmd(t, tmp, env, "sh", "-c", cmd); res.ExitCode != 0 {
+				if res := runStarterCmd(t, hookDir, env, "sh", "-c", cmd); res.ExitCode != 0 {
 					t.Fatalf("hook failed: %s%s", res.Stdout, res.Stderr)
 				}
 			}
@@ -234,8 +238,10 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 			if string(gotSel) == tc.src || string(gotUnrel) != tc.src {
 				t.Fatalf("sel changed=%v unrel unchanged=%v", string(gotSel) != tc.src, string(gotUnrel) == tc.src)
 			}
-			if _, err := os.Stat(filepath.Join(tmp, "injected")); err == nil {
-				t.Fatal("command injection succeeded")
+			for _, injected := range []string{filepath.Join(tmp, "injected"), filepath.Join(targetDir, "injected")} {
+				if _, err := os.Stat(injected); err == nil {
+					t.Fatalf("command injection succeeded at %s", injected)
+				}
 			}
 			if tc.cmdNeedle != "" {
 				if tc.kind == "shell" {

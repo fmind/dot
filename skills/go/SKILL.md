@@ -1,6 +1,6 @@
 ---
 name: go
-description: "Go packages, CLIs, Huma/Chi APIs, GOTH UIs, MCP/ADK, databases, testing, releases: golangci-lint v2, gotestsum, GoReleaser."
+description: "Go packages, CLIs, ServeMux/Huma APIs, GOTH UIs, MCP/ADK, databases, testing, releases: golangci-lint v2, gotestsum, GoReleaser."
 ---
 
 # Go Engineering
@@ -17,9 +17,10 @@ Build lean, static, idiomatic Go libraries, CLIs, APIs, hypermedia web UIs, MCP 
 ### Stack defaults
 
 - **CLI and config**: Use [cli](references/cli/GUIDE.md) with `urfave/cli/v3` and `Sources: cli.EnvVars(...)` for zero-transitive-dep entrypoints.
-- **Web and APIs**: Use [http-api](references/http-api/GUIDE.md) (`ServeMux`, or `chi/v5` + `huma/v2` for OpenAPI 3.1/RFC 9457) for JSON APIs and [web-ui](references/web-ui/GUIDE.md) (stripped-down GOTH) for server-rendered UIs.
+- **Web and APIs**: Use [http-api](references/http-api/GUIDE.md) (`ServeMux`, adding `huma/v2` via `humago` for OpenAPI 3.1/RFC 9457) for JSON APIs and [web-ui](references/web-ui/GUIDE.md) (stripped-down GOTH) for server-rendered UIs.
 - **Persistence and SQLite**: Use `pgx/v5`, `sqlc`, `goose/v3`, and `river` for Postgres, or `modernc.org/sqlite` for CGO-free SQLite.
 - **Testing and releases**: Use stdlib `testing` and `go-cmp` via `gotestsum`, and ship via [release](references/release/GUIDE.md) with GoReleaser v2 and `ko`.
+- **Docs and API reference**: Keep simple repos on `README.md` plus `pkg.go.dev` (`doc.go` and runnable `Example` tests per [craft](references/craft/GUIDE.md)), growing into plain `docs/*.md` and avoiding Zensical by default.
 
 ## Task guides
 
@@ -31,7 +32,7 @@ Build lean, static, idiomatic Go libraries, CLIs, APIs, hypermedia web UIs, MCP 
 - [craft](references/craft/GUIDE.md): Apply maintainable Go craft, stdlib-first library floors, flat package layout, and explicit error boundaries.
 - [database-and-jobs](references/database-and-jobs.md): Configure Go persistence and jobs: pgx/v5, sqlc, CGO-free modernc.org/sqlite, pressly/goose/v3, river, and Cloud Tasks.
 - [foundation](references/foundation/GUIDE.md): Configure Go module layout, mise tasks, golangci-lint v2, Lefthook, govulncheck, and project scaffolding.
-- [http-api](references/http-api/GUIDE.md): Build Go HTTP APIs with net/http ServeMux, chi/v5, huma/v2 OpenAPI 3.1/RFC 9457, root urfave/cli/v3 wiring, and graceful drain.
+- [http-api](references/http-api/GUIDE.md): Build Go HTTP APIs with net/http ServeMux, huma/v2 (humago) OpenAPI 3.1/RFC 9457, root urfave/cli/v3 wiring, and graceful drain.
 - [language](references/language.md): Apply modern Go idioms: encoding/json/v2, stdlib uuid, new(expr), generic methods, os.Root, bounded exec, and go fix.
 - [observability](references/observability.md): Instrument Go services with log/slog (text dev, JSON prod) and opt-in OpenTelemetry OTLP tracing via otelhttp.
 - [performance](references/performance.md): Profile and benchmark Go code with testing.B Loop, benchstat, pprof (including goroutineleak), FlightRecorder, and oha.

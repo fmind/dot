@@ -12,12 +12,14 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/fmind/dot/dot/internal/buildinfo"
 )
 
 func buildDot(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "dot")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-ldflags", "-X github.com/fmind/dot/dot/internal/buildinfo.Version=19.0.0", "-o", bin, ".")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-ldflags", "-X "+buildinfo.VersionTarget+"=19.0.0", "-o", bin, ".")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build dot failed: %v\n%s", err, out)
 	}
@@ -60,12 +62,12 @@ func TestDotBinaryContracts(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("--help exit %d", code)
 	}
-	for _, sub := range []string{"config", "context", "doctor", "login", "privacy", "pull", "status", "sync", "trust"} {
+	for _, sub := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "status", "sync", "trust"} {
 		if !strings.Contains(help, sub) {
 			t.Fatalf("--help missing command %q:\n%s", sub, help)
 		}
 	}
-	for _, sub := range []string{"config", "context", "doctor", "login", "privacy", "pull", "status", "sync", "trust"} {
+	for _, sub := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "status", "sync", "trust"} {
 		subHelp, _, sc := run(sub, "--help")
 		if sc != 0 || !strings.Contains(subHelp, "USAGE:") || strings.Contains(subHelp, "\x1b[") {
 			t.Fatalf("%s --help = (%d, %q)", sub, sc, subHelp)

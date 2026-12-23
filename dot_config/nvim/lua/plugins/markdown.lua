@@ -1,6 +1,7 @@
 -- Docs: https://github.com/brianhuster/live-preview.nvim
 -- Browser preview in pure Lua: live updates while typing, sync scroll, KaTeX, and Mermaid,
 -- without markdown-preview.nvim's Node build. The server binds to 127.0.0.1 only.
+-- Note: bundles Mermaid 11.3.0; use `zensical serve` or `mermaid render --format ascii` for v11.4+/v12/v13 diagrams.
 
 -- File the browser was last opened on: <leader>cp closes the preview on that file and
 -- retargets it from any other, since the browser tab cannot follow buffer switches.

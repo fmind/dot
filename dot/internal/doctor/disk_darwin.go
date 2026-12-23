@@ -13,6 +13,9 @@ func diskFreeBytes(path string) (dev, free uint64, err error) {
 	if err := unix.Stat(path, &devStat); err != nil {
 		return 0, 0, err
 	}
-	free = st.Bavail * uint64(st.Bsize)
+	if st.Bsize > 0 {
+		free = st.Bavail * uint64(st.Bsize)
+	}
+	//nolint:gosec // G115: darwin dev_t (int32) is a filesystem device identifier widened to uint64.
 	return uint64(devStat.Dev), free, nil
 }

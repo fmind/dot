@@ -10,13 +10,21 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
-	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 )
+
+// Result records evaluating or applying one config spec, shell block, or skill symlink.
+type Result struct {
+	Spec   string `json:"spec"`
+	Target string `json:"target"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+	Diff   string `json:"-"`
+}
 
 // Options configures `dot sync`.
 type Options struct {
@@ -32,8 +40,7 @@ type ConfigsOptions struct {
 	Home   string
 	OSName string
 	Write  bool
-	Stderr io.Writer
-	Runner runner.Runner
+	Diff   bool
 }
 
 func currentOS() string {
@@ -61,7 +68,7 @@ func resolveAbsReal(p string) (string, error) {
 	return abs, nil
 }
 
-func syncJSONSpecs(ctx context.Context, configDir, resolvedHome, activeOS string, write bool) ([]Result, error) {
+func syncJSONSpecs(ctx context.Context, configDir, resolvedHome, activeOS string, write, wantDiff bool) ([]Result, error) {
 	entries, err := os.ReadDir(configDir)
 	if err != nil {
 		return nil, err
@@ -75,7 +82,7 @@ func syncJSONSpecs(ctx context.Context, configDir, resolvedHome, activeOS string
 	slices.Sort(specFiles)
 	results := make([]Result, 0, len(specFiles))
 	for _, sp := range specFiles {
-		res, err := syncOneSpec(ctx, sp, resolvedHome, activeOS, write)
+		res, err := syncOneSpec(ctx, sp, resolvedHome, activeOS, write, wantDiff)
 		if err != nil {
 			return nil, err
 		}
@@ -84,7 +91,7 @@ func syncJSONSpecs(ctx context.Context, configDir, resolvedHome, activeOS string
 	return results, nil
 }
 
-func syncShellSpecFile(ctx context.Context, configDir, resolvedHome, activeOS string, write bool) ([]Result, error) {
+func syncShellSpecFile(ctx context.Context, configDir, resolvedHome, activeOS string, write, wantDiff bool) ([]Result, error) {
 	shellSpec := filepath.Join(configDir, "shell.yaml")
 	si, err := os.Stat(shellSpec)
 	if err != nil || !si.Mode().IsRegular() {
@@ -96,7 +103,7 @@ func syncShellSpecFile(ctx context.Context, configDir, resolvedHome, activeOS st
 	}
 	results := make([]Result, 0, len(shellEntries))
 	for _, se := range shellEntries {
-		res, err := syncOneShellEntry(ctx, shellSpec, se, resolvedHome, activeOS, write)
+		res, err := syncOneShellEntry(ctx, shellSpec, se, resolvedHome, activeOS, write, wantDiff)
 		if err != nil {
 			return nil, err
 		}
@@ -105,12 +112,6 @@ func syncShellSpecFile(ctx context.Context, configDir, resolvedHome, activeOS st
 	return results, nil
 }
 
-func shouldSyncHooks(resolvedSource string) bool {
-	di, err := os.Stat(filepath.Join(resolvedSource, "dot_agents"))
-	return err == nil && di.IsDir()
-}
-
-// SyncConfigs evaluates or applies every config spec, shell block spec, skill symlink, and hook under source.
 func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	home, err := fsx.ResolveHome(opts.Home)
 	if err != nil {
@@ -133,11 +134,11 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	if err != nil || !info.IsDir() {
 		return nil, errs.New(errs.CodeRuntime, "config specs directory not found: "+configDir)
 	}
-	results, err := syncJSONSpecs(ctx, configDir, resolvedHome, activeOS, opts.Write)
+	results, err := syncJSONSpecs(ctx, configDir, resolvedHome, activeOS, opts.Write, opts.Diff)
 	if err != nil {
 		return nil, err
 	}
-	shellRes, err := syncShellSpecFile(ctx, configDir, resolvedHome, activeOS, opts.Write)
+	shellRes, err := syncShellSpecFile(ctx, configDir, resolvedHome, activeOS, opts.Write, opts.Diff)
 	if err != nil {
 		return nil, err
 	}
@@ -149,24 +150,10 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 		}
 		results = append(results, linkRes...)
 	}
-	if shouldSyncHooks(resolvedSource) {
-		hookRes, err := SyncWorkstationHooks(ctx, HooksOptions{
-			Source: resolvedSource,
-			Home:   resolvedHome,
-			OSName: activeOS,
-			Write:  opts.Write,
-			Stderr: opts.Stderr,
-			Runner: opts.Runner,
-		})
-		if err != nil {
-			return nil, err
-		}
-		results = append(results, hookRes...)
-	}
 	return results, nil
 }
 
-func writeSyncOutput(s *state.State, results []Result, opts Options) error {
+func writeSyncOutput(s *cli.State, results []Result, opts Options) error {
 	if opts.Diff {
 		for _, r := range results {
 			if r.Diff == "" {
@@ -182,7 +169,7 @@ func writeSyncOutput(s *state.State, results []Result, opts Options) error {
 }
 
 // Run executes `dot sync` and prints text or diff output.
-func Run(ctx context.Context, s *state.State, opts Options) error {
+func Run(ctx context.Context, s *cli.State, opts Options) error {
 	if opts.Diff && opts.Quiet {
 		return errs.NewUsage("--diff cannot be combined with --quiet")
 	}
@@ -202,8 +189,7 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 		Source: source,
 		Home:   home,
 		Write:  !opts.Diff && !opts.Check,
-		Stderr: s.Stderr,
-		Runner: s.Runner,
+		Diff:   opts.Diff,
 	})
 	if err != nil {
 		return err

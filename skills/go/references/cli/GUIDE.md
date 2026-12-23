@@ -24,12 +24,14 @@ Follow [engineering/cli-contracts](../../../engineering/references/cli-contracts
 - **Streams and `SIGPIPE`**: Write data to `c.Root().Writer`, diagnostics to `c.Root().ErrWriter`, and call `signal.Ignore(syscall.SIGPIPE)` in `main()`.
 - **Exit mapping**: Set a no-op `ExitErrHandler`, return `cli.Exit(err, 2)` from `OnUsageError`, and map `EPIPE` to `0`, `ExitCoder` to its code, `SIGINT` to `130`, `SIGTERM` to `143`, and other errors to `1`.
 - **TTY and `NO_COLOR`**: Check stdout and stderr TTY separately via `os.File.Stat()`, honoring `NO_COLOR`, `TERM=dumb`, and `--no-color`.
+- **TTY anti-spoofing sanitization**: Escape ANSI/ESC, C0/C1, DEL, bare CR, and Unicode bidi/line-separator runes on untrusted paths, diffs, and API text before writing to a TTY.
 - **Machine-readable `--json`**: Encode with `encoding/json/v2` (`MarshalWrite`, indented on TTY, compact on pipes, trailing newline), emit `error_code` on errors, and keep stdout empty on pre-report failures.
 
 ### Config, completions, and TUIs
 
 - **Config layering and paths**: Chain `cli.EnvVars` via `cli.NewValueSourceChain`, store dirs via `os.UserConfigDir()` and `os.UserCacheDir()`, render tables via `text/tabwriter`, and offer `--dry-run`, `--yes`, and `--no-input` on destructive or interactive verbs.
-- **Injected version**: Declare `var version = "0.1.0"` for GoReleaser `-ldflags "-X main.version={{.Version}}"`, falling back to `debug.ReadBuildInfo()` when unstamped.
+- **Injected version**: Keep `const fallbackVersion = "dev"` separate from unstamped `var version string` for GoReleaser `-ldflags "-X main.version={{.Version}}"`, falling back to `debug.ReadBuildInfo()` then `fallbackVersion`.
+- **Restore default signal handling**: Call `signal.Stop(sigCh)` immediately on receiving the first `SIGINT` or `SIGTERM` so a second interrupt exits at once instead of blocking.
 - **Shell completions**: Set `EnableShellCompletion: true` on the root `cli.Command` for built-in Fish, Bash, and Zsh completions.
 - **Interactive TUIs (opt-in)**: Import Charm v2 from `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, and `charm.land/bubbles/v2` rather than legacy `github.com/charmbracelet/*`.
 

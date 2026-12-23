@@ -1,0 +1,13 @@
+{{- if eq .chezmoi.os "linux" -}}
+#!/bin/sh
+# Reload Linux systemd user units when managed unit files change (never restarts active daemon).
+# hash: {{ range (list "dot_config/systemd/user/antigravity-cli-daemon.service.d/path.conf" "dot_config/systemd/user/antigravity-cli-daemon-update.timer" "dot_config/systemd/user/antigravity-cli-daemon-update.service") }}{{ if stat (joinPath $.chezmoi.sourceDir .) }}{{ . }}:{{ include . | sha256sum }} {{ end }}{{ end }}
+set -eu
+command -v systemctl >/dev/null 2>&1 || exit 0
+systemctl --user show-environment >/dev/null 2>&1 || exit 0
+systemctl --user daemon-reload
+systemctl --user start antigravity-cli-daemon-update.timer
+if systemctl --user is-active --quiet antigravity-cli-daemon.service; then
+  printf 'systemd units reloaded; if the agy daemon drop-in changed, restart it: systemctl --user restart antigravity-cli-daemon.service\n' >&2
+fi
+{{- end }}

@@ -65,7 +65,7 @@ docker buildx build --platform linux/amd64 --push --tag "$IMAGE_REPOSITORY:$TAG"
 - **Keep `.python-version` in context**: `uv sync` checks drift under `UV_PYTHON_DOWNLOADS=never` (and unpinned `uv python install` reads it).
 - **Distroless Python default**: [Dockerfile](templates/Dockerfile) pairs `debian:trixie-slim` with `gcr.io/distroless/cc-debian13:nonroot` (UID `65532:65532`, `libgcc_s.so.1`, zero shell) and strips ~18 MiB.
 - **Unbundled trees**: Copy root-owned sources explicitly for `[tool.uv] package = false` ([Django](../../../python/references/django/references/bootstrap.md)) or `templates/` and `static/`.
-- **Go static images**: Use `ko` or [Dockerfile.go](templates/Dockerfile.go) (`CGO_ENABLED=0`, `distroless/static-debian13:nonroot`).
+- **Go static images**: Use `ko` or [Dockerfile.go](templates/Dockerfile.go) (`CGO_ENABLED=0`, `distroless/static-debian13:nonroot`). Set `GOMEMLIMIT` to ~80-85% of the container memory limit to avoid OOM kills, and add `import _ "time/tzdata"` (or `-tags timetzdata`) when calling `time.LoadLocation` on `distroless/static` (omit for UTC-only services to save ~450 KB).
 
 ```bash
 ko build ./cmd/<slug> --bare --push=false --tarball tmp/image.tar

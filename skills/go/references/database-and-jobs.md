@@ -13,12 +13,11 @@ Favor explicit SQL and pure-Go drivers (`CGO_ENABLED=0`) with permissive license
 
 - **Driver and pool**: Use `github.com/jackc/pgx/v5/pgxpool` with explicit `MaxConns`, `MinConns`, `MaxConnLifetime`, and `HealthCheckPeriod`, failing startup on `pool.Ping(ctx)`.
 - **Typed queries (`sqlc`)**: Pin sqlc per project, author parameterized `.sql` queries, commit generated Go code, and verify `sqlc diff` in CI without interpolating untrusted input.
-- **Close rows and check errors**: Always `defer rows.Close()` and inspect `rows.Err()`, enforced by `sqlclosecheck` and `rowserrcheck`.
+- **Close rows and check errors**: Always `defer rows.Close()` and inspect `rows.Err()`. When adding SQL persistence to a repo, enable `rowserrcheck`, `sqlclosecheck`, and `unqueryvet` in `.golangci.yml`.
 
 ### SQLite (pure Go, no CGO)
 
 - **Default driver (`modernc.org/sqlite`)**: Compiles with `CGO_ENABLED=0` for static cross-compilation without C toolchains.
-- **WASM sandbox option**: Use `ncruces/go-sqlite3` (wazero) only when WASM memory isolation is desired.
 - **Production PRAGMAs**: Enable `PRAGMA journal_mode=WAL`, `PRAGMA foreign_keys=ON`, and `PRAGMA busy_timeout=5000`, keeping write concurrency capped with `SetMaxOpenConns(1)`.
 
 ### Migrations and background jobs

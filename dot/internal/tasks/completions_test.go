@@ -1,0 +1,187 @@
+package tasks_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/tasks"
+)
+
+func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
+	home := t.TempDir()
+	binDir := filepath.Join(t.TempDir(), "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	yaziPkg := filepath.Join(t.TempDir(), "yazi-pkg")
+	writeSkillFile(t, filepath.Join(yaziPkg, "completions", "yazi.fish"), "complete -c yazi\n")
+	writeSkillFile(t, filepath.Join(yaziPkg, "completions", "ya.fish"), "complete -c ya\n")
+	for _, name := range []string{"bat", "hf", "yazi", "ya"} {
+		writeSkillFile(t, filepath.Join(binDir, name), "#!/bin/sh\n")
+		if err := os.Chmod(filepath.Join(binDir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", binDir)
+
+	outDir := filepath.Join(home, ".config", "fish", "completions")
+	stale := filepath.Join(outDir, "retired.fish")
+	link := filepath.Join(outDir, "custom.fish")
+	writeSkillFile(t, stale, "# old\n")
+	if err := os.Symlink("/nonexistent/custom.fish", link); err != nil {
+		t.Fatal(err)
+	}
+
+	r := &stubRunner{
+		runFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			base := filepath.Base(args[0])
+			switch base {
+			case "mise":
+				if len(args) >= 2 && args[1] == "where" {
+					return runner.CommandResult{Stdout: yaziPkg + "\n"}, nil
+				}
+				return runner.CommandResult{Stdout: ""}, nil
+			case "bat":
+				return runner.CommandResult{Stdout: "complete -c bat\n"}, nil
+			case "hf":
+				if opts.Env["_HF_COMPLETE"] != "fish_source" {
+					return runner.CommandResult{ReturnCode: 2}, nil
+				}
+				return runner.CommandResult{Stdout: "complete -c hf\n"}, nil
+			case "fish":
+				return runner.CommandResult{}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+
+	var out bytes.Buffer
+	if err := tasks.RunCompletions(t.Context(), r, home, true, &out); err != nil {
+		t.Fatalf("checkOnly failed: %v\n%s", err, out.String())
+	}
+	if _, err := os.Stat(stale); err != nil {
+		t.Fatalf("checkOnly should not prune live dir: %v", err)
+	}
+	if !strings.Contains(out.String(), "Generated completions for bat") ||
+		!strings.Contains(out.String(), "Generated completions for hf") ||
+		!strings.Contains(out.String(), "Generated completions for yazi") ||
+		!strings.Contains(out.String(), "is not installed or active, skipping") {
+		t.Fatalf("unexpected checkOnly output:\n%s", out.String())
+	}
+
+	out.Reset()
+	if err := tasks.RunCompletions(t.Context(), r, home, false, &out); err != nil {
+		t.Fatalf("apply failed: %v\n%s", err, out.String())
+	}
+	if _, err := os.Stat(stale); err == nil {
+		t.Fatal("stale regular .fish file should be pruned")
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Fatalf("symlink completion should be preserved: %v", err)
+	}
+	for _, tool := range []string{"bat", "hf", "ya", "yazi"} {
+		if _, err := os.Stat(filepath.Join(outDir, tool+".fish")); err != nil {
+			t.Fatalf("missing generated completion for %s: %v", tool, err)
+		}
+	}
+
+	// Syntax check failure fails closed.
+	rBad := &stubRunner{
+		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if filepath.Base(args[0]) == "fish" {
+				return runner.CommandResult{ReturnCode: 1}, nil
+			}
+			if slices.Contains(args, "where") {
+				return runner.CommandResult{Stdout: yaziPkg + "\n"}, nil
+			}
+			return runner.CommandResult{Stdout: "bad syntax\n"}, nil
+		},
+	}
+	out.Reset()
+	if err := tasks.RunCompletions(t.Context(), rBad, home, true, &out); err == nil {
+		t.Fatal("expected syntax error failure")
+	}
+
+	// Missing fish binary fails closed.
+	rNoFish := &stubRunner{whichFn: func(cmd string) (string, bool) {
+		if cmd == "fish" {
+			return "", false
+		}
+		return "/usr/bin/" + cmd, true
+	}}
+	if err := tasks.RunCompletions(t.Context(), rNoFish, home, true, &out); err == nil {
+		t.Fatal("expected missing fish error")
+	}
+}
+
+func TestRunCompletionsPropagatesCancelAndRejectsRelativeMiseBinPaths(t *testing.T) {
+	home := t.TempDir()
+	binDir := filepath.Join(t.TempDir(), "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bat", "fd"} {
+		writeSkillFile(t, filepath.Join(binDir, name), "#!/bin/sh\n")
+		if err := os.Chmod(filepath.Join(binDir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", binDir)
+
+	outDir := filepath.Join(home, ".config", "fish", "completions")
+	keep := filepath.Join(outDir, "stale.fish")
+	writeSkillFile(t, keep, "# keep on cancel\n")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	rCancel := &stubRunner{
+		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if filepath.Base(args[0]) == "mise" {
+				return runner.CommandResult{Stdout: "relative/unsafe/dir\n"}, nil
+			}
+			cancel()
+			return runner.CommandResult{}, context.Canceled
+		},
+	}
+	var out bytes.Buffer
+	err := tasks.RunCompletions(ctx, rCancel, home, false, &out)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("RunCompletions on cancel = %v, want context.Canceled (out=%q)", err, out.String())
+	}
+	if strings.Contains(out.String(), "Failed:") {
+		t.Fatalf("cancelled run printed generator failures:\n%s", out.String())
+	}
+	if _, statErr := os.Stat(keep); statErr != nil {
+		t.Fatalf("cancelled run must not prune existing completions: %v", statErr)
+	}
+
+	// Relative path from `mise bin-paths` must not be used for tool lookup.
+	relDir := filepath.Join(t.TempDir(), "relbin")
+	writeSkillFile(t, filepath.Join(relDir, "rg"), "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(relDir, "rg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "")
+	rRel := &stubRunner{
+		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if filepath.Base(args[0]) == "mise" {
+				return runner.CommandResult{Stdout: "relative/bin\n"}, nil
+			}
+			return runner.CommandResult{Stdout: "complete -c rg\n"}, nil
+		},
+	}
+	out.Reset()
+	if err := tasks.RunCompletions(t.Context(), rRel, home, true, &out); err != nil {
+		t.Fatalf("relative bin-paths run failed: %v", err)
+	}
+	if strings.Contains(out.String(), "Generated completions for rg") {
+		t.Fatalf("relative bin-paths should not resolve tools:\n%s", out.String())
+	}
+}

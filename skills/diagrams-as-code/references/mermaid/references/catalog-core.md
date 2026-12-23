@@ -14,7 +14,7 @@ Verified starter snippets for flow, interaction, structure, and lifecycle diagra
 | `erDiagram`          | Yes                     | Yes                       |
 | `gitGraph`           | Yes                     | Yes                       |
 | `journey`            | Yes                     | Yes                       |
-| `zenuml`             | Partial (check target)  | Yes                       |
+| `zenuml`             | No (pre-render SVG)     | Yes                       |
 | `requirementDiagram` | Yes                     | Yes                       |
 
 ## Flowchart (with v11+ node shapes)
@@ -127,7 +127,7 @@ journey
     Run tests: 5: Developer, CI
 ```
 
-## ZenUML
+## ZenUML (`v13`)
 
 Method calls must use valid call syntax (`A->B.method() { ... }`), not HTTP paths with slashes.
 

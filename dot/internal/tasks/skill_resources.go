@@ -9,18 +9,16 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
-// Token ceilings enforced by skill contract checks.
 const (
-	MarkdownTokenLimit = 1500
-	RouterTokenLimit   = 1000
-	SkillTokenLimit    = 1200
+	markdownTokenLimit = 1500
+	routerTokenLimit   = 1000
+	skillTokenLimit    = 1200
 )
 
 var (
@@ -35,8 +33,7 @@ var (
 	pyDisableBytecode = regexp.MustCompile(`^\s*sys\.dont_write_bytecode\s*=\s*True\b`)
 )
 
-// RelativePOSIX returns p relative to root using forward slashes.
-func RelativePOSIX(root, p string) string {
+func relativePOSIX(root, p string) string {
 	rel, err := filepath.Rel(root, p)
 	if err != nil {
 		return p
@@ -44,19 +41,19 @@ func RelativePOSIX(root, p string) string {
 	return filepath.ToSlash(rel)
 }
 
-func isUnsafeChar(r rune) bool {
-	if unicode.Is(unicode.Cc, r) && r != '\n' && r != '\r' && r != '\t' {
-		return true
+func checkUnsafeUnicode(text, rel string) []string {
+	if r, kind, ok := report.FindUnsafeChar(text); ok {
+		label := "bidirectional or invisible Unicode"
+		if kind == "ascii_control" || kind == "c1_control" {
+			label = "unsafe control character"
+		}
+		return []string{fmt.Sprintf("%s: %s U+%04X", rel, label, r)}
 	}
-	if unicode.Is(unicode.Cf, r) {
-		return true
-	}
-	return (r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF)
+	return nil
 }
 
-// ReadUTF8 reads a UTF-8 file and flags unsafe control or invisible/bidi Unicode characters.
-func ReadUTF8(p, rel, verb string) (string, bool, []string) {
-	data, err := os.ReadFile(p)
+func readUTF8(p, rel, verb string) (string, bool, []string) {
+	data, err := os.ReadFile(p) //nolint:gosec // G304: reads repository skill/supagent file discovered under checkout root.
 	if err != nil {
 		return "", false, []string{fmt.Sprintf("%s: %s: %v", rel, verb, err)}
 	}
@@ -64,14 +61,8 @@ func ReadUTF8(p, rel, verb string) (string, bool, []string) {
 		return "", false, []string{rel + ": is not UTF-8"}
 	}
 	text := string(data)
-	for _, r := range text {
-		if isUnsafeChar(r) {
-			kind := "bidirectional or invisible Unicode"
-			if unicode.Is(unicode.Cc, r) {
-				kind = "unsafe control character"
-			}
-			return text, true, []string{fmt.Sprintf("%s: %s U+%04X", rel, kind, r)}
-		}
+	if errsOut := checkUnsafeUnicode(text, rel); len(errsOut) > 0 {
+		return text, true, errsOut
 	}
 	return text, true, nil
 }
@@ -101,8 +92,7 @@ func stripInlineCode(line string) string {
 	return out.String()
 }
 
-// DocumentTargets extracts inline and reference-style Markdown link/image targets outside fenced and inline code.
-func DocumentTargets(content string) []string {
+func documentTargets(content string) []string {
 	var targets []string
 	var fenceChar byte
 	fenceLen := 0
@@ -192,7 +182,7 @@ func isTemplateDoc(skillDir, res string) bool {
 	if filepath.Ext(res) != ".md" {
 		return false
 	}
-	relPkg := RelativePOSIX(skillDir, res)
+	relPkg := relativePOSIX(skillDir, res)
 	parts := strings.Split(relPkg, "/")
 	return slices.Contains(parts[:max(0, len(parts)-1)], "templates")
 }
@@ -223,7 +213,7 @@ func reachableResources(skill string, texts map[string]string, resources map[str
 		docText := texts[doc]
 		targets := skillTargets
 		if doc != skill {
-			targets = DocumentTargets(docText)
+			targets = documentTargets(docText)
 		}
 		linked := resolveLinkedPaths(doc, targets)
 		for res := range resources {
@@ -323,8 +313,7 @@ func lineImportsSibling(line string, siblings map[string]struct{}) bool {
 	return false
 }
 
-// SupagentNames collects defined fmind-review-* stems in a checkout, or nil if no supagents dir exists.
-func SupagentNames(root string) map[string]struct{} {
+func supagentNames(root string) map[string]struct{} {
 	found := make(map[string]struct{})
 	hasDir := false
 	for _, rel := range []string{"dot_agents/supagents", ".agents/supagents"} {
@@ -382,14 +371,14 @@ func tokenCeilingFindings(rel, text string, limit int, label string) []string {
 
 func resourceFindings(root, skill, skillBody string, skillTargets []string, guidePaths, validSupagents map[string]struct{}) []string {
 	dir := filepath.Dir(skill)
-	relSkill := RelativePOSIX(root, skill)
+	relSkill := relativePOSIX(root, skill)
 	texts := map[string]string{skill: skillBody}
 	resources := make(map[string]struct{})
 	var findings []string
 
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			findings = append(findings, fmt.Sprintf("%s: cannot inspect resource: %v", RelativePOSIX(root, p), err))
+			findings = append(findings, fmt.Sprintf("%s: cannot inspect resource: %v", relativePOSIX(root, p), err))
 			return nil
 		}
 		if p == skill || d.Name() == "__pycache__" || strings.HasSuffix(d.Name(), ".pyc") || strings.HasSuffix(d.Name(), ".pyo") {
@@ -415,7 +404,7 @@ func resourceFindings(root, skill, skillBody string, skillTargets []string, guid
 		if filepath.Base(filepath.Dir(p)) == "scripts" && strings.HasPrefix(filepath.Base(p), "_") && filepath.Ext(p) == ".py" {
 			continue
 		}
-		unreachable = append(unreachable, RelativePOSIX(root, p))
+		unreachable = append(unreachable, relativePOSIX(root, p))
 	}
 	slices.Sort(unreachable)
 	for _, rel := range unreachable {
@@ -425,8 +414,8 @@ func resourceFindings(root, skill, skillBody string, skillTargets []string, guid
 }
 
 func validateResourceEntry(root, dir, relSkill, p string, texts map[string]string, guidePaths, validSupagents map[string]struct{}) ([]string, bool) {
-	relPkg := RelativePOSIX(dir, p)
-	rel := RelativePOSIX(root, p)
+	relPkg := relativePOSIX(dir, p)
+	rel := relativePOSIX(root, p)
 	parts := strings.Split(relPkg, "/")
 	parentParts := parts[:len(parts)-1]
 	info, lerr := os.Lstat(p)
@@ -456,7 +445,7 @@ func validateResourceEntry(root, dir, relSkill, p string, texts map[string]strin
 	if first == "assets" {
 		return findings, true
 	}
-	text, ok, readErrs := ReadUTF8(p, rel, "cannot read resource")
+	text, ok, readErrs := readUTF8(p, rel, "cannot read resource")
 	findings = append(findings, readErrs...)
 	if !ok {
 		return findings, true
@@ -473,7 +462,7 @@ func validateResourceEntry(root, dir, relSkill, p string, texts map[string]strin
 func validateMarkdownReference(rel, p, text string, guidePaths, validSupagents map[string]struct{}) []string {
 	var findings []string
 	findings = append(findings, supagentRefFindings(rel, text, validSupagents)...)
-	findings = append(findings, tokenCeilingFindings(rel, text, MarkdownTokenLimit, "file")...)
+	findings = append(findings, tokenCeilingFindings(rel, text, markdownTokenLimit, "file")...)
 	if taskGuidesHeading.MatchString(text) {
 		findings = append(findings, rel+": reserve '## Task guides' for synced SKILL.md indexes; use '## References'")
 	}

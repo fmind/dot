@@ -87,7 +87,51 @@ jobs:
       - name: Resolve platform digests
         run: |
           docker buildx imagetools inspect "$IMAGE" --raw > "$RUNNER_TEMP/index.json"
-          python3 -I .github/scripts/image-platforms.py "$RUNNER_TEMP/index.json" "$PLATFORMS" > "$RUNNER_TEMP/platforms.tsv"
+          jq -er --arg platforms "$PLATFORMS" '
+            def canon:
+              if . == "linux/arm64/v8" then "linux/arm64"
+              elif . == "linux/amd64/v1" then "linux/amd64"
+              else . end;
+            ($platforms | split(",") | map(gsub("^\\s+|\\s+$"; "") | canon)) as $req |
+            if ($req | length) == 0 or any($req[]; test("^[a-z0-9._-]+/[a-z0-9._-]+(/[a-z0-9._-]+)?$") | not) then
+              error("Malformed platforms list")
+            elif ($req | length) != ($req | unique | length) then
+              error("Duplicate platform requested")
+            elif (type != "object") or (.manifests | type != "array") then
+              error("Malformed image index")
+            else
+              reduce .manifests[] as $m ({};
+                if ($m | type != "object") or ($m.platform | type != "object") then
+                  error("Malformed manifest entry")
+                elif ($m.annotations != null and ($m.annotations | type != "object")) then
+                  error("Malformed manifest annotations")
+                elif ($m.platform == {"architecture": "unknown", "os": "unknown"}) and (($m.annotations // {})["vnd.docker.reference.type"] == "attestation-manifest") then
+                  .
+                elif ($m.platform.os | type != "string") or ($m.platform.architecture | type != "string") or ($m.digest | type != "string") or ($m.platform.variant != null and ($m.platform.variant | type != "string")) then
+                  error("Malformed platform fields")
+                else
+                  ((if ($m.platform.variant // "") != "" then "\($m.platform.os)/\($m.platform.architecture)/\($m.platform.variant)" else "\($m.platform.os)/\($m.platform.architecture)" end) | canon) as $p |
+                  if ($p | test("^[a-z0-9._-]+/[a-z0-9._-]+(/[a-z0-9._-]+)?$") | not) then
+                    error("Malformed platform descriptor: \($p)")
+                  elif ($m.digest | test("^sha256:[0-9a-f]{64}$") | not) then
+                    error("Malformed digest for platform: \($p)")
+                  elif ($req | index($p)) == null then
+                    error("Unexpected platform in image index: \($p)")
+                  elif has($p) then
+                    error("Duplicate platform in image index: \($p)")
+                  else
+                    .[$p] = $m.digest
+                  end
+                end
+              ) as $found |
+              ($req - ($found | keys)) as $missing |
+              if ($missing | length) > 0 then
+                error("Image index is missing requested platform(s): \($missing | sort | join(", "))")
+              else
+                $found | keys_unsorted | sort[] | "\(.)\t\($found[.])"
+              end
+            end
+          ' "$RUNNER_TEMP/index.json" > "$RUNNER_TEMP/platforms.tsv"
       - name: Scan every platform
         run: |
           while IFS=$'\t' read -r platform digest; do

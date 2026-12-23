@@ -41,7 +41,7 @@ type miseRootConfig struct {
 func readMiseRootConfig(tb testing.TB) miseRootConfig {
 	tb.Helper()
 	path := filepath.Join(RepoRoot(tb), "mise.toml")
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // G304: reads repository root mise.toml in test harness.
 	if err != nil {
 		tb.Fatalf("read mise.toml: %v", err)
 	}

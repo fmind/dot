@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 const (
@@ -32,7 +32,7 @@ const (
 var (
 	skipPaths = map[string]struct{}{
 		"dot_config/mise/mise.lock": {}, "dot_config/nvim/lazy-lock.json": {},
-		"mise.lock": {}, "package-lock.json": {}, "pnpm-lock.yaml": {}, "tests/uv.lock": {}, "uv.lock": {},
+		"mise.lock": {}, "package-lock.json": {}, "pnpm-lock.yaml": {}, "uv.lock": {},
 	}
 	skipPrefixes = []string{".mise/locks/", "dot_config/mise/exact_locks/"}
 )
@@ -68,7 +68,7 @@ func evalReal(p string) string {
 	return fsx.EvalReal(p)
 }
 
-func scanRegularFile(p, rel string, tokens []string) []string {
+func scanRegularFile(p, rel string, matcher tokenMatcher) []string {
 	info, err := os.Lstat(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -81,12 +81,12 @@ func scanRegularFile(p, rel string, tokens []string) []string {
 		if err != nil {
 			return []string{fmt.Sprintf("%s: unreadable symlink (%v)", rel, err)}
 		}
-		return ScanPathLabel(rel, target, tokens, "symlink target")
+		return scanPathLabel(rel, target, matcher, "symlink target")
 	}
 	if !info.Mode().IsRegular() {
 		return nil
 	}
-	f, err := os.Open(p)
+	f, err := os.Open(p) //nolint:gosec // G304: scans regular worktree file after Lstat symlink check.
 	if err != nil {
 		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}
 	}
@@ -110,7 +110,7 @@ func scanRegularFile(p, rel string, tokens []string) []string {
 	raw := make([]byte, len(head)+len(rest))
 	copy(raw, head)
 	copy(raw[len(head):], rest)
-	return ScanBlobBytes(rel, raw, tokens)
+	return scanBlobBytes(rel, raw, matcher)
 }
 
 func walkNonGitFiles(root string) (rels, errsOut []string) {
@@ -151,7 +151,7 @@ func listGitWorktreeFiles(ctx context.Context, r runner.Runner, root string) (re
 	return rels, nil
 }
 
-func scanRoot(ctx context.Context, root string, tokens, tokenErrs []string, r runner.Runner, staged bool, home string) []string {
+func scanRoot(ctx context.Context, root string, matcher tokenMatcher, tokenErrs []string, r runner.Runner, staged bool, home string) []string {
 	findings := slices.Clone(tokenErrs)
 	hasGit, gitErrMsg := detectGitWorktree(ctx, r, root)
 	if gitErrMsg != "" {
@@ -161,8 +161,8 @@ func scanRoot(ctx context.Context, root string, tokens, tokenErrs []string, r ru
 		if !hasGit {
 			return dedupeSort(append(findings, report.DisplayPath(root)+": --staged requires a Git repository"))
 		}
-		findings = append(findings, scanStagedFiles(ctx, r, root, tokens)...)
-		findings = append(findings, scanPendingGitIdentity(ctx, r, root, tokens, home)...)
+		findings = append(findings, scanStagedFiles(ctx, r, root, matcher)...)
+		findings = append(findings, scanPendingGitIdentity(ctx, r, root, matcher, home)...)
 		return dedupeSort(findings)
 	}
 	var rels, listErrs []string
@@ -177,11 +177,11 @@ func scanRoot(ctx context.Context, root string, tokens, tokenErrs []string, r ru
 		if isSkippedRel(rel) {
 			continue
 		}
-		findings = append(findings, ScanPathLabel(rel, rel, tokens, "path")...)
-		findings = append(findings, scanRegularFile(filepath.Join(root, rel), rel, tokens)...)
+		findings = append(findings, scanPathLabel(rel, rel, matcher, "path")...)
+		findings = append(findings, scanRegularFile(filepath.Join(root, rel), rel, matcher)...)
 	}
 	if hasGit {
-		findings = append(findings, scanGitCommits(ctx, r, root, tokens)...)
+		findings = append(findings, scanGitCommits(ctx, r, root, matcher)...)
 	}
 	return dedupeSort(findings)
 }
@@ -195,7 +195,7 @@ func dedupeSort(items []string) []string {
 }
 
 // Run executes `dot privacy` and writes table or JSON output.
-func Run(ctx context.Context, s *state.State, opts Options) error {
+func Run(ctx context.Context, s *cli.State, opts Options) error {
 	targets := opts.Paths
 	if len(targets) == 0 {
 		targets = []string{"."}
@@ -206,6 +206,7 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 	if err != nil {
 		tokenErrs = []string{err.Error()}
 	}
+	matcher := compileTokens(tokens)
 	results, err := runner.RunParallel(ctx, concurrency, targets, func(c context.Context, raw string) (TargetResult, error) {
 		resolved := evalReal(config.ExpandPath(raw, home))
 		info, statErr := os.Stat(resolved)
@@ -216,7 +217,7 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 				Findings: []string{report.DisplayPath(resolved) + ": directory not found"},
 			}, nil
 		}
-		findings := scanRoot(c, resolved, tokens, tokenErrs, s.Runner, opts.Staged, home)
+		findings := scanRoot(c, resolved, matcher, tokenErrs, s.Runner, opts.Staged, home)
 		if c.Err() != nil {
 			return TargetResult{}, c.Err()
 		}
@@ -256,7 +257,7 @@ func filterPrivacyResults(results []TargetResult, quiet bool) (shown []TargetRes
 	return shown, passed
 }
 
-func writePrivacyReport(s *state.State, shown []TargetResult, passed, asJSON bool) error {
+func writePrivacyReport(s *cli.State, shown []TargetResult, passed, asJSON bool) error {
 	if asJSON {
 		return report.WriteJSON(s.Stdout, struct {
 			Passed  bool           `json:"passed"`

@@ -20,7 +20,7 @@ DISABLE_TELEMETRY=1 npx --yes skills@<version> add <source> --list --json
 
 ### 2. Vet before installing
 
-- Preview `SKILL.md` and inspect the pinned commit tree directly for `scripts/`, hooks, MCP configs, symlinks, and linked files per [skill-security-review](../../code-security/references/skill-security-review/GUIDE.md).
+- Preview `SKILL.md` and inspect the pinned commit tree directly for `scripts/`, hooks, MCP configs, symlinks, and linked files per [skill-security-review](../../code-security/references/skill-security-review.md).
 
 ```bash
 DISABLE_TELEMETRY=1 npx --yes skills@<version> use <snapshot>@<name>

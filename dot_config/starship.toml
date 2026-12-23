@@ -2,7 +2,7 @@
 # Docs: https://starship.rs/config/
 
 add_newline = false
-format = "$directory$jj_bookmark$jj_change$jj_status${custom.git_branch}${custom.git_status}$cmd_duration$character"
+format = "$directory$git_branch$git_state$git_status$cmd_duration$character"
 
 palette = "fmind"
 
@@ -33,44 +33,11 @@ bright-black = "#595d62"
 style = "bold blue"
 
 [git_branch]
-disabled = true
-
-[git_state]
-disabled = true
+# Branch identity is green; red is reserved for a failed command.
+style = "bold green"
+format = "on [$symbol$branch]($style) "
 
 [git_status]
-disabled = true
-
-# Render Git branch and status only outside jj repositories so colocated repos avoid duplicate markers.
-[custom.git_branch]
-when = 'd=$PWD; while [ -n "$d" ]; do [ -d "$d/.jj" ] && exit 1; d=${d%/*}; done; [ -d /.jj ] && exit 1; git rev-parse --is-inside-work-tree >/dev/null 2>&1'
-command = "git symbolic-ref --short -q HEAD"
-format = "on [ $output]($style) "
-style = "bold green"
-
-[custom.git_status]
-when = 'd=$PWD; while [ -n "$d" ]; do [ -d "$d/.jj" ] && exit 1; d=${d%/*}; done; [ -d /.jj ] && exit 1; git rev-parse --is-inside-work-tree >/dev/null 2>&1'
-command = '''
-s=$(git --no-optional-locks status --porcelain=v2 --branch 2>/dev/null) || exit 0
-out=""
-printf '%s\n' "$s" | grep -q '^u ' && out="${out}="
-printf '%s\n' "$s" | grep -q '^[12] .D' && out="${out}✘"
-printf '%s\n' "$s" | grep -q '^2 ' && out="${out}»"
-printf '%s\n' "$s" | grep -q '^[12] .M' && out="${out}!"
-printf '%s\n' "$s" | grep -q '^[12] [MARCTD]' && out="${out}+"
-printf '%s\n' "$s" | grep -q '^\? ' && out="${out}?"
-git rev-parse --verify -q refs/stash >/dev/null 2>&1 && out="${out}$"
-ab=$(printf '%s\n' "$s" | awk '/^# branch\.ab /{a=substr($3,2)+0;b=substr($4,2)+0;if(a>0&&b>0)print "⇕";else if(a>0)print "⇡";else if(b>0)print "⇣"}')
-printf '%s%s' "$out" "$ab"
-'''
-format = '([\[$output\]]($style) )'
-style = "bold orange"
-
-[jj_change]
-prefix_style = "bold green"
-suffix_style = "gray"
-
-[jj_status]
 style = "bold orange"
 
 [cmd_duration]

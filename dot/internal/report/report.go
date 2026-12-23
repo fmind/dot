@@ -147,24 +147,41 @@ func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOption
 	if len(headers) == 0 {
 		return nil
 	}
+	tty := IsTTY(w)
+	safeHeaders := headers
+	safeRows := rows
+	if tty {
+		safeHeaders = make([]string, len(headers))
+		for i, h := range headers {
+			safeHeaders[i] = SanitizeText(h)
+		}
+		safeRows = make([][]string, len(rows))
+		for rIdx, row := range rows {
+			clean := make([]string, len(row))
+			for cIdx, cell := range row {
+				clean[cIdx] = SanitizeText(cell)
+			}
+			safeRows[rIdx] = clean
+		}
+	}
 	color := UseColor(w, opts.NoColor)
-	widths := computeColWidths(headers, rows)
-	last := len(headers) - 1
+	widths := computeColWidths(safeHeaders, safeRows)
+	last := len(safeHeaders) - 1
 	emit := func(line string) error {
 		_, err := io.WriteString(w, strings.TrimRight(line, " \t")+"\n")
 		return err
 	}
 
-	headParts := make([]string, len(headers))
-	for i, h := range headers {
+	headParts := make([]string, len(safeHeaders))
+	for i, h := range safeHeaders {
 		headParts[i] = formatCell(h, widths[i], slices.Contains(opts.RightCols, i), i == last, "header", color)
 	}
 	if err := emit(strings.Join(headParts, "  ")); err != nil {
 		return err
 	}
-	for rIdx, row := range rows {
-		parts := make([]string, len(headers))
-		for cIdx := range headers {
+	for rIdx, row := range safeRows {
+		parts := make([]string, len(safeHeaders))
+		for cIdx := range safeHeaders {
 			cell := ""
 			if cIdx < len(row) {
 				cell = row[cIdx]

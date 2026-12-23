@@ -43,7 +43,7 @@ func supagentSourceFindings(root string, validSupagents map[string]struct{}) []s
 }
 
 func inspectSupagentFile(root, p, name string, validSupagents map[string]struct{}) []string {
-	rel := RelativePOSIX(root, p)
+	rel := relativePOSIX(root, p)
 	info, err := os.Lstat(p)
 	if err != nil {
 		return []string{fmt.Sprintf("%s: cannot inspect supagent source: %v", rel, err)}
@@ -57,7 +57,7 @@ func inspectSupagentFile(root, p, name string, validSupagents map[string]struct{
 	if !info.Mode().IsRegular() {
 		return []string{rel + ": non-regular file is not allowed"}
 	}
-	text, ok, readErrs := ReadUTF8(p, rel, "cannot read")
+	text, ok, readErrs := readUTF8(p, rel, "cannot read")
 	if !ok || len(readErrs) > 0 {
 		return readErrs
 	}

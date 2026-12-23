@@ -5,8 +5,6 @@ import (
 	"path"
 	"regexp"
 	"strings"
-
-	"github.com/fmind/dot/dot/internal/policy"
 )
 
 // WorkspaceScopeLimit matches Google's consent-screen ceiling (>50 hangs after Allow).
@@ -14,19 +12,16 @@ const WorkspaceScopeLimit = 50
 
 var (
 	// ScopeRe validates OAuth scope identifiers.
-	ScopeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_:/.-]*$`)
-	// WorkspacePathRe validates ~, ~/..., or absolute paths.
-	WorkspacePathRe = regexp.MustCompile(`^(?:~|~/.+|/.*)$`)
-	// GitHubOwnerRe validates GitHub user/org names.
-	GitHubOwnerRe = regexp.MustCompile(`^[A-Za-z0-9](?:-?[A-Za-z0-9])*$`)
-	// PathPatternRe validates absolute or ~/ glob patterns.
-	PathPatternRe = regexp.MustCompile(`^(?:~/|/)\S[^\r\n]*$`)
-	multiSlashRe  = regexp.MustCompile(`/+`)
+	ScopeRe         = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_:/.-]*$`)
+	workspacePathRe = regexp.MustCompile(`^(?:~|~/.+|/.*)$`)
+	gitHubOwnerRe   = regexp.MustCompile(`^[A-Za-z0-9](?:-?[A-Za-z0-9])*$`)
+	pathPatternRe   = regexp.MustCompile(`^(?:~/|/)\S[^\r\n]*$`)
+	multiSlashRe    = regexp.MustCompile(`/+`)
 )
 
 var googleAliases = map[string]string{
-	"email":   policy.GWSAuth + "userinfo.email",
-	"profile": policy.GWSAuth + "userinfo.profile",
+	"email":   gwsAuth + "userinfo.email",
+	"profile": gwsAuth + "userinfo.profile",
 }
 
 func normalizeScopeURL(scope string) string {
@@ -84,7 +79,7 @@ func ExpandGoogleScope(scope string) string {
 	if alias, ok := googleAliases[strings.ToLower(suffix)]; ok {
 		return alias
 	}
-	return normalizeScopeURL(policy.GWSAuth + suffix)
+	return normalizeScopeURL(gwsAuth + suffix)
 }
 
 // IsValidGoogleScope reports whether an expanded Google OAuth scope is well-formed.

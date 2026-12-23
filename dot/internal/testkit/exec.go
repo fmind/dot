@@ -161,17 +161,6 @@ func RequireNativeBinary(tb testing.TB, name string) string {
 	return p
 }
 
-// VenvBinary returns an executable inside <repo>/tests/.venv/bin, failing if missing.
-func VenvBinary(tb testing.TB, name string) string {
-	tb.Helper()
-	p := filepath.Join(RepoRoot(tb), "tests", ".venv", "bin", name)
-	info, err := os.Stat(p)
-	if err != nil || !info.Mode().IsRegular() {
-		tb.Fatalf("expected %s in tests virtualenv: %s", name, p)
-	}
-	return p
-}
-
 // RunChezmoi runs chezmoi against a synthetic source and returns stdout, failing on non-zero exit or stderr.
 func RunChezmoi(tb testing.TB, source, configPath, stdin string, env []string, args ...string) string {
 	tb.Helper()

@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 // PullOptions configures `dot pull`.
@@ -33,7 +33,7 @@ type PullResult struct {
 	Skipped    string `json:"skipped"`
 }
 
-func applyPullStep(ctx context.Context, s *state.State, dir string, res *PullResult) error {
+func applyPullStep(ctx context.Context, s *cli.State, dir string, res *PullResult) error {
 	localDeadline := time.Now().Add(statusTimeout)
 	bi, err := readBranchStatus(ctx, s, dir, localDeadline)
 	if err != nil {
@@ -74,10 +74,7 @@ func applyPullStep(ctx context.Context, s *state.State, dir string, res *PullRes
 	return nil
 }
 
-func pullOne(ctx context.Context, s *state.State, dir string) (PullResult, error) {
-	if isJJColocated(dir) {
-		return pullOneJJ(ctx, s, dir)
-	}
+func pullOne(ctx context.Context, s *cli.State, dir string) (PullResult, error) {
 	res := PullResult{Path: dir}
 	bi, err := readBranchStatus(ctx, s, dir, time.Now().Add(statusTimeout))
 	if err != nil {
@@ -114,7 +111,7 @@ func pullActionable(r PullResult) bool {
 }
 
 // RunPull fetches and fast-forwards configured or explicit repositories concurrently.
-func RunPull(ctx context.Context, s *state.State, opts PullOptions) error {
+func RunPull(ctx context.Context, s *cli.State, opts PullOptions) error {
 	if err := s.RequireTools([][]string{{"git"}}); err != nil {
 		return err
 	}
@@ -203,7 +200,7 @@ func pullCellStyle(rows [][]string, r, c int, cell string) string {
 	}
 }
 
-func renderPullTable(s *state.State, results []PullResult) error {
+func renderPullTable(s *cli.State, results []PullResult) error {
 	rows := make([][]string, 0, len(results))
 	hasDetail := false
 	for _, item := range results {

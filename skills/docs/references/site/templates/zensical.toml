@@ -88,19 +88,19 @@ pymdownx.snippets.check_paths = true
 pymdownx.tabbed.alternate_style = true
 
 [project.markdown_extensions.pymdownx.superfences]
-# Opt-in Mermaid fences (also add "unpkg.com/mermaid@*" to privacy.assets_include below):
-# custom_fences = [
-#   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
-# ]
+# Native Mermaid fences (mirrored locally via privacy.assets_include below).
+custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
 
 # llms.txt index plus Markdown copies for agents; only listed pages get Copy as Markdown.
 [project.plugins.llmstxt]
 markdown_description = "<description>"
 sections = { "Documentation" = ["*.md", "**/*.md"] }
 
-# Self-host Google Fonts so built docs never leak requests to external CDNs.
+# Self-host Google Fonts and Mermaid so built docs never leak requests to external CDNs.
 [project.plugins.privacy]
-assets_include = ["fonts.googleapis.com/*", "fonts.gstatic.com/*"]
+assets_include = ["fonts.googleapis.com/*", "fonts.gstatic.com/*", "unpkg.com/mermaid@*"]
 
 # Opt-in Python API reference (add `mkdocstrings-python` to dev deps; renders without importing):
 # [project.plugins.mkdocstrings.handlers.python]

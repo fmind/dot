@@ -1,4 +1,5 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Docs: https://goreleaser.com/customization/
 version: 2
 project_name: dot
 gomod:
@@ -21,7 +22,7 @@ builds:
       - amd64
       - arm64
     ldflags:
-      - -s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version={{ .Version }}
+      - -s -w -X {{ .ModulePath }}/internal/buildinfo.Version={{ .Version }}
   - <<: *build_defaults
     id: with-secret
     main: ./cmd/with-secret

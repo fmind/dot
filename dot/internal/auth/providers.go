@@ -10,11 +10,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/policy"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 // OneOffScopes validates and deduplicates one-off --grant scopes against configured defaults.
@@ -45,25 +44,25 @@ func OneOffScopes(grants, configured []string, expand func(string) string, valid
 	return scopes, nil
 }
 
-func warnPlaintext(s *state.State, entry *GitHubEntry) {
+func warnPlaintext(s *cli.State, entry *GitHubEntry) {
 	if GitHubTokenPlaintext(entry) && !GitHubPlaintextHeadlessOK(entry) {
 		notice(s, "Warning: the GitHub token is stored in plaintext hosts.yml; unlock the system keyring, then run gh auth logout and dot login github to move it to the keyring.", "warn")
 	}
 }
 
-func tightenWorkspaceDir(s *state.State, dir string, unlinkNames []string) {
+func tightenWorkspaceDir(s *cli.State, dir string, unlinkNames []string) {
 	for _, issue := range fsx.TightenPrivateDir(dir, unlinkNames) {
 		notice(s, "Warning: could not tighten Workspace credential permissions ("+issue+").", "warn")
 	}
 }
 
-func planWorkspace(s *state.State, grants []string) (dryRunProvider, []string, error) {
+func planWorkspace(s *cli.State, grants []string) (dryRunProvider, []string, error) {
 	cfg, err := s.Config()
 	if err != nil {
 		return dryRunProvider{}, nil, err
 	}
 	configured := cfg.Auth.Workspace.Scopes()
-	extra, err := OneOffScopes(grants, configured, config.ExpandGoogleScope, config.IsValidGoogleScope, policy.WorkspaceForbiddenScopes)
+	extra, err := OneOffScopes(grants, configured, config.ExpandGoogleScope, config.IsValidGoogleScope, config.WorkspaceForbiddenScopes)
 	if err != nil {
 		return dryRunProvider{}, nil, err
 	}
@@ -83,16 +82,16 @@ func planGitHub(grants []string, reconcile bool) (dryRunProvider, []string, erro
 	var extra []string
 	var err error
 	if !reconcile {
-		extra, err = OneOffScopes(grants, policy.GitHubScopes, nil, nil, policy.GitHubForbiddenScopes)
+		extra, err = OneOffScopes(grants, config.GitHubScopes, nil, nil, config.GitHubForbiddenScopes)
 		if err != nil {
 			return dryRunProvider{}, nil, err
 		}
 	}
-	scopes := append(slices.Clone(policy.GitHubScopes), extra...)
-	removeList := slices.Clone(policy.GitHubRemoveScopes)
+	scopes := append(slices.Clone(config.GitHubScopes), extra...)
+	removeList := slices.Clone(config.GitHubRemoveScopes)
 	if !reconcile {
-		removeList = make([]string, 0, len(policy.GitHubForbiddenScopes))
-		for k := range policy.GitHubForbiddenScopes {
+		removeList = make([]string, 0, len(config.GitHubForbiddenScopes))
+		for k := range config.GitHubForbiddenScopes {
 			removeList = append(removeList, k)
 		}
 		slices.Sort(removeList)
@@ -117,12 +116,12 @@ func planGCP() dryRunProvider {
 	adc := append(ADCCmd("login"), browserFlag...)
 	return dryRunProvider{
 		Provider: "gcp",
-		Scopes:   slices.Clone(policy.GCPADCScopes),
+		Scopes:   slices.Clone(config.GCPADCScopes),
 		Commands: [][]string{cli, adc},
 	}
 }
 
-func loginWorkspace(ctx context.Context, s *state.State, force bool, grants []string) error {
+func loginWorkspace(ctx context.Context, s *cli.State, force bool, grants []string) error {
 	plan, extra, err := planWorkspace(s, grants)
 	if err != nil {
 		return err
@@ -157,7 +156,7 @@ func loginWorkspace(ctx context.Context, s *state.State, force bool, grants []st
 		}
 		fallback = filepath.Join(home, ".config", "gws")
 	}
-	configDir := config.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", fallback)
+	configDir := config.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", fallback, s.HomeDir())
 	if err := fsx.RejectSymlinkPath(configDir, s.HomeDir(), "Workspace config directory"); err != nil {
 		return err
 	}
@@ -196,7 +195,7 @@ func loginWorkspace(ctx context.Context, s *state.State, force bool, grants []st
 	return nil
 }
 
-func loginGitHub(ctx context.Context, s *state.State, force bool, grants []string, reconcile bool) error {
+func loginGitHub(ctx context.Context, s *cli.State, force bool, grants []string, reconcile bool) error {
 	plan, extra, err := planGitHub(grants, reconcile)
 	if err != nil {
 		return err
@@ -215,7 +214,7 @@ func loginGitHub(ctx context.Context, s *state.State, force bool, grants []strin
 			return err
 		}
 		if ready {
-			notice(s, "GitHub is already authenticated with the requested scope policy.", "pass")
+			notice(s, "GitHub is already authenticated with the requested scope config.", "pass")
 			warnPlaintext(s, entry)
 			return nil
 		}
@@ -256,7 +255,7 @@ func loginGitHub(ctx context.Context, s *state.State, force bool, grants []strin
 	return nil
 }
 
-func loginGCP(ctx context.Context, s *state.State, force bool) error {
+func loginGCP(ctx context.Context, s *cli.State, force bool) error {
 	plan := planGCP()
 	if err := rejectEnv([]string{"GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "CLOUDSDK_AUTH_ACCESS_TOKEN"}, "external credentials override Google Cloud or ADC; repair or unset the override before OAuth login"); err != nil {
 		return err
@@ -302,7 +301,7 @@ func loginGCP(ctx context.Context, s *state.State, force bool) error {
 }
 
 // ProviderReady reports whether one provider satisfies local authentication readiness.
-func ProviderReady(ctx context.Context, s *state.State, provider string, reconcile bool) (bool, error) {
+func ProviderReady(ctx context.Context, s *cli.State, provider string, reconcile bool) (bool, error) {
 	switch provider {
 	case "github":
 		entry, err := GitHubStatus(ctx, s)

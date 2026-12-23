@@ -1,12 +1,12 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 
-# Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
+# Fail early on a mise older than the one CI pins (keep equal to the workflow `min_version:`).
 min_version = "2026.12.12"
 
 [settings]
 lockfile = true
-lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64", "windows-x64"]
 locked_require_checksum = true
 # 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
@@ -28,15 +28,16 @@ GOTOOLCHAIN = "local"
 
 [tools]
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
-arbitre = "latest"
-betterleaks = "latest"
-dprint = "latest"
+arbitre = { version = "latest", os = ["linux", "macos"] }
+betterleaks = { version = "latest", os = ["linux", "macos"] }
+dprint = { version = "latest", os = ["linux", "macos"] }
 go = "1.27"
-golangci-lint = "latest"
+golangci-lint = { version = "latest", os = ["linux", "macos"] }
 gotestsum = "latest"
-lefthook = "latest"
+lefthook = { version = "latest", os = ["linux", "macos"] }
+lychee = { version = "latest", os = ["linux", "macos"] }
 # Used implicitly by arbitre (check) to lint workflow run: scripts.
-shellcheck = "latest"
+shellcheck = { version = "latest", os = ["linux", "macos"] }
 
 [tasks.all]
 description = "Run check, test, and build"
@@ -54,22 +55,17 @@ run = [
   "golangci-lint config verify",
   "golangci-lint fmt --diff",
   "golangci-lint run ./...",
-  "go fix -diff ./...",
   "go mod tidy -diff",
   "go mod verify",
   "mise lock --check",
   "mise tasks validate",
   "lefthook validate",
   "dprint check",
+  "lychee --offline --include-fragments --no-progress --extensions md .",
   "arbitre --strict-exit",
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
-
-[tasks."check:mermaid"]
-description = "Validate Mermaid diagrams in README.md, docs/, and .mmd files (strict v13)"
-# Uses workstation-installed check_mermaid.py and global npm:mermaid; pin node + npm:mermaid and vendor the script to gate CI.
-run = "python3 -I ~/.agents/skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --strict-warnings ."
 
 [tasks.clean]
 description = "Remove build artifacts and temporary coverage files"

@@ -134,3 +134,31 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 		t.Fatalf("FormatInt = %q, want 1,234,567", got)
 	}
 }
+
+func TestWriteTableSanitizesUntrustedCellsOnTTY(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("FORCE_COLOR", "")
+	t.Setenv("CLICOLOR_FORCE", "")
+	t.Setenv("TERM", "xterm-256color")
+
+	rows := [][]string{
+		{"bad\x1b[31mred\x1b[0m", "bidi\u202e\u009b31m\r\ntag\U000e0061fill\u3164"},
+		{"ok\u2705\ufe0f", "clean"},
+	}
+	var tty ttyBuffer
+	if err := report.WriteTable(&tty, []string{"NAME", "DETAIL"}, rows, report.TableOptions{NoColor: true}); err != nil {
+		t.Fatal(err)
+	}
+	out := tty.String()
+	for _, raw := range []string{"\x1b", "\u202e", "\u009b", "\U000e0061", "\u3164", "\r"} {
+		if strings.Contains(out, raw) {
+			t.Fatalf("TTY table output leaked raw control/unsafe rune %q:\n%q", raw, out)
+		}
+	}
+	if strings.Count(out, "\n") != 3 {
+		t.Fatalf("embedded newline broke table row count:\n%q", out)
+	}
+	if !strings.Contains(out, "ok\u2705\ufe0f") {
+		t.Fatalf("benign emoji VS16 was stripped from TTY table:\n%q", out)
+	}
+}

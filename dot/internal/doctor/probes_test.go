@@ -1,6 +1,8 @@
 package doctor
 
 import (
+	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -8,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/state"
+	"github.com/fmind/dot/dot/internal/buildinfo"
+	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/runner"
 )
 
 func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
@@ -32,7 +36,7 @@ func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build unstamped failed: %v\n%s", err, out)
 	}
-	s := state.New("", true, strings.NewReader(""), io.Discard, io.Discard)
+	s := cli.New("", true, strings.NewReader(""), io.Discard, io.Discard)
 	got, err := checkBinaryFreshness(t.Context(), s, "dot", unstamped, srcDir, "19.0.0", "abc", nil)
 	if err != nil {
 		t.Fatalf("checkBinaryFreshness error: %v", err)
@@ -49,7 +53,7 @@ func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
 		cmd := exec.CommandContext(
 			t.Context(),
 			"go", "build",
-			"-ldflags", "-X github.com/fmind/dot/dot/internal/buildinfo.Stamp="+stamp,
+			"-ldflags", "-X "+buildinfo.StampTarget+"="+stamp,
 			"-o", bin, "./cmd/dot",
 		)
 		cmd.Dir = filepath.Join("..", "..")
@@ -66,7 +70,7 @@ func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
 		t.Context(),
 		"go", "build",
 		"-trimpath",
-		"-ldflags", "-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version=19.0.0",
+		"-ldflags", "-s -w -X "+buildinfo.VersionTarget+"=19.0.0",
 		"-o", versionOnlyDot, "./cmd/dot",
 	)
 	vcmd.Dir = filepath.Join("..", "..")
@@ -147,7 +151,7 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 			t.Context(),
 			"go", "build",
 			"-trimpath",
-			"-ldflags", "-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version=19.0.0",
+			"-ldflags", "-s -w -X "+buildinfo.VersionTarget+"=19.0.0",
 			"-o", outBin, "./cmd/"+name,
 		)
 		cmd.Dir = dotModDir
@@ -184,7 +188,7 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 	runGit("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-m", "init")
 	runGit("-c", "tag.gpgsign=false", "tag", "v19.0.0")
 
-	s := state.New("", true, strings.NewReader(""), io.Discard, io.Discard)
+	s := cli.New("", true, strings.NewReader(""), io.Discard, io.Discard)
 	assertBoth := func(step, wantStat, wantCond string) {
 		t.Helper()
 		results, err := checkInstalledBinaries(t.Context(), s, home, src)
@@ -234,4 +238,33 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 
 	runGit("checkout", "--", "dot/go.mod")
 	assertBoth("restored clean against tag", "pass", "healthy")
+}
+
+type stubAuthRunner struct{}
+
+func (stubAuthRunner) Which(cmd string) (string, bool) { return "/usr/bin/" + cmd, true }
+func (stubAuthRunner) Run(context.Context, []string, runner.RunOptions) (runner.CommandResult, error) {
+	return runner.CommandResult{}, nil
+}
+
+func (stubAuthRunner) Interactive(context.Context, []string, runner.InteractiveOptions) (int, error) {
+	return 0, nil
+}
+func (stubAuthRunner) RequiresTTY() bool { return false }
+
+func TestRunAuthSpecPropagatesContextCanceledEvenWhenParentCtxActive(t *testing.T) {
+	t.Parallel()
+	s := cli.New("", true, strings.NewReader(""), io.Discard, io.Discard)
+	s.Runner = stubAuthRunner{}
+	_, err := runAuthSpec(t.Context(), s, authSpec{
+		label:   "gh",
+		tool:    "gh",
+		enabled: true,
+		fn: func(context.Context) (bool, *CheckResult, error) {
+			return false, nil, context.Canceled
+		},
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("runAuthSpec err = %v, want context.Canceled", err)
+	}
 }

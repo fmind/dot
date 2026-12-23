@@ -56,8 +56,6 @@ jobs:
           cache_key: "{{cache_key_prefix}}-{{platform}}-{{#if version}}{{version}}-{{/if}}p{{cache_period}}-${{ hashFiles('mise.lock') }}"
       - name: Download Go modules
         run: go -C dot mod download
-      - name: Sync tests environment
-        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project tests
       - name: Run canonical gate
         if: ${{ matrix.full }}
         run: mise run all
@@ -73,9 +71,6 @@ jobs:
       - name: Audit Go vulnerabilities
         if: ${{ matrix.full && github.event_name == 'pull_request' }}
         run: mise run vuln
-      - name: Audit Python dependencies
-        if: ${{ matrix.full && github.event_name == 'pull_request' }}
-        run: uv audit --project tests --locked
       - name: Verify clean tree
         run: git status --short && [ -z "$(git status --porcelain)" ]
   starters:
@@ -98,8 +93,6 @@ jobs:
           install_args: --locked
           cache: true
           cache_key: "{{cache_key_prefix}}-{{platform}}-{{#if version}}{{version}}-{{/if}}p{{cache_period}}-${{ hashFiles('mise.lock') }}"
-      - name: Sync tests environment
-        run: UV_MALWARE_CHECK=1 uv sync --all-groups --locked --project tests
       - name: Run starter contracts
         env:
           GITHUB_TOKEN: ${{ github.token }}

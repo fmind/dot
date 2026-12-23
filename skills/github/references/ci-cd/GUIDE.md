@@ -17,7 +17,6 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 ### 2. Add scheduled security scans
 
 - Copy [security.yml](templates/security.yml) or [security-go.yml](templates/security-go.yml) for weekly `betterleaks git`, dependency audits, and `arbitre --online=strict --strict-exit` (`cache: false`).
-- Copy [codeql.yml](../../../code-security/templates/codeql.yml) for CodeQL SAST (uncomment Go for manual builds).
 - Add Trivy inline per [trivy](../../../code-security/references/trivy/GUIDE.md) for containers, IaC, or non-`uv` locks.
 
 ```bash
@@ -76,6 +75,5 @@ betterleaks git --config .betterleaks.toml --redact=100 --no-banner --revision="
 - [build-push-action](https://github.com/docker/build-push-action)
 - [python/foundation](../../../python/references/foundation/GUIDE.md)
 - [arbitre](../arbitre.md)
-- [codeql.yml](../../../code-security/templates/codeql.yml)
 - [trivy](../../../code-security/references/trivy/GUIDE.md)
 - [containerize](../../../infra/references/containerize/GUIDE.md)

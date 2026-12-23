@@ -32,6 +32,11 @@ func ReadDirNamesFD(dirFD int, label string) ([]string, error) {
 
 const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
 
+// IsCurrentUID reports whether uid matches the current effective user ID.
+func IsCurrentUID(uid uint32) bool {
+	return int64(uid) == int64(os.Getuid())
+}
+
 // ErrOwnership reports a file or directory not owned by the current user.
 var ErrOwnership = errors.New("not owned by current user")
 
@@ -50,7 +55,7 @@ func OpenOwnedDir(dir string) (int, unix.Stat_t, error) {
 		_ = unix.Close(fd)
 		return -1, st, syscall.ENOTDIR
 	}
-	if uint64(st.Uid) != uint64(os.Getuid()) {
+	if !IsCurrentUID(st.Uid) {
 		_ = unix.Close(fd)
 		return -1, st, fmt.Errorf("%s: %w", dir, ErrOwnership)
 	}
@@ -137,7 +142,7 @@ func repairRegular(dirFD int, name string, currentMode os.FileMode, expectedMode
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return "not a regular file"
 	}
-	if uint64(st.Uid) != uint64(os.Getuid()) {
+	if !IsCurrentUID(st.Uid) {
 		return "not owned by current user"
 	}
 	if err := unix.Fchmod(fd, expectedMode); err != nil {
@@ -205,7 +210,7 @@ func unlinkRegularInDir(dirFD int, dir, name string) string {
 		}
 		return fmt.Sprintf("%s/%s: unable to inspect (%v)", dir, name, err)
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFREG || uint64(st.Uid) != uint64(os.Getuid()) {
+	if st.Mode&unix.S_IFMT != unix.S_IFREG || !IsCurrentUID(st.Uid) {
 		return dir + "/" + name + ": refused to remove non-regular or foreign file"
 	}
 	if err := unix.Unlinkat(dirFD, name, 0); err != nil && !errors.Is(err, syscall.ENOENT) {
@@ -229,7 +234,7 @@ func tightenEntryInDir(dirFD int, dir, name string) string {
 	if kind != unix.S_IFREG {
 		return dir + "/" + name + ": skipped non-regular entry"
 	}
-	if uint64(st.Uid) != uint64(os.Getuid()) {
+	if !IsCurrentUID(st.Uid) {
 		return dir + "/" + name + ": not owned by current user"
 	}
 	cur := uint64(st.Mode & 0o7777)
@@ -355,7 +360,7 @@ func ParseMiseBinPaths(stdout string) string {
 // IsOwnedByCurrentUser reports whether info is owned by the current effective UID.
 func IsOwnedByCurrentUser(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && uint64(st.Uid) == uint64(os.Getuid())
+	return ok && IsCurrentUID(st.Uid)
 }
 
 // LookInPath searches pathList for an executable regular file named tool.

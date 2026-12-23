@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 const (
@@ -43,7 +43,7 @@ type CheckResult struct {
 	Group     string `json:"group,omitempty"`
 }
 
-func runDoctor(ctx context.Context, s *state.State, cfg config.Config, fix, deep bool) ([]CheckResult, error) {
+func runDoctor(ctx context.Context, s *cli.State, cfg config.Config, fix, deep bool) ([]CheckResult, error) {
 	home := s.HomeDir()
 	remedy := "free disk space or verify with `dot doctor --headroom`"
 	disk := diskResults(home)
@@ -143,7 +143,7 @@ func writeDiagnosticJSON(w io.Writer, scope string, checks []CheckResult) error 
 	})
 }
 
-func writeHeadroom(s *state.State, results []CheckResult, asJSON, quiet bool) error {
+func writeHeadroom(s *cli.State, results []CheckResult, asJSON, quiet bool) error {
 	shown := filterAttention(results, quiet)
 	if asJSON {
 		for i := range shown {
@@ -210,7 +210,7 @@ func buildDoctorRows(shown []CheckResult, quiet bool) [][]string {
 	return rows
 }
 
-func writeDoctorSummary(s *state.State, results []CheckResult) error {
+func writeDoctorSummary(s *cli.State, results []CheckResult) error {
 	verdict := "PASS"
 	for _, st := range []string{"fail", "warn"} {
 		if slices.ContainsFunc(results, func(r CheckResult) bool { return r.Status == st }) {
@@ -235,7 +235,7 @@ func writeDoctorSummary(s *state.State, results []CheckResult) error {
 	return err
 }
 
-func writeWorkstationText(s *state.State, results []CheckResult, quiet bool) error {
+func writeWorkstationText(s *cli.State, results []CheckResult, quiet bool) error {
 	if shown := filterAttention(results, quiet); len(shown) > 0 {
 		rows := buildDoctorRows(shown, quiet)
 		if err := report.WriteTable(s.Stdout, []string{"GROUP", "CHECK", "STATUS", "DETAILS"}, rows, report.TableOptions{
@@ -265,7 +265,7 @@ func writeWorkstationText(s *state.State, results []CheckResult, quiet bool) err
 	return nil
 }
 
-func runWorkstationDoctor(ctx context.Context, s *state.State, opts Options) ([]CheckResult, error) {
+func runWorkstationDoctor(ctx context.Context, s *cli.State, opts Options) ([]CheckResult, error) {
 	cfg, err := s.Config()
 	if err != nil {
 		return nil, err
@@ -286,7 +286,7 @@ func runWorkstationDoctor(ctx context.Context, s *state.State, opts Options) ([]
 }
 
 // Run executes `dot doctor` and writes text or JSON output.
-func Run(ctx context.Context, s *state.State, opts Options) error {
+func Run(ctx context.Context, s *cli.State, opts Options) error {
 	var results []CheckResult
 	var err error
 	if opts.Headroom {

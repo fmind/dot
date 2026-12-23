@@ -11,7 +11,7 @@ import (
 
 func TestTyRefreshesImportsChangedOutsideEditor(t *testing.T) {
 	t.Parallel()
-	ty := testkit.VenvBinary(t, "ty")
+	ty := testkit.RequireNativeBinary(t, "ty")
 	tmp := testkit.RealTempDir(t)
 	if err := os.WriteFile(filepath.Join(tmp, "pyproject.toml"), []byte("[project]\nname = \"lsp-fixture\"\nversion = \"0.0.0\"\n"), 0o600); err != nil {
 		t.Fatal(err)

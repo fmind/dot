@@ -24,7 +24,7 @@ go run golang.org/x/tools/cmd/deadcode@latest ./...
 
 ### Consistency and security
 
-- **Repo alignment**: Align versions, [repo settings](../../github/references/repository/GUIDE.md), [bootstrap](../../github/references/bootstrap.md), CI/hooks ([mise](../../mise/SKILL.md)), and ignores ([update-ignores](update-ignores/GUIDE.md)).
+- **Repo alignment**: Align versions, [repo settings](../../github/references/repository/GUIDE.md), [bootstrap](../../github/references/bootstrap.md), CI/hooks ([mise](../../mise/SKILL.md)), and ignores ([update-ignores](update-ignores.md)).
 - **Security and docs**: Scan via [code-security](../../code-security/SKILL.md) and [sonarqube](../../code-security/references/sonarqube.md), and sync [docs](../../docs/references/repository/GUIDE.md).
 - **Performance**: Fix measured bottlenecks ([Python](../../python/references/performance.md), [Go](../../go/references/performance.md)).
 

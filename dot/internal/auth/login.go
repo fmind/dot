@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 // LoginOrder fixes authentication order across providers.
@@ -48,14 +48,14 @@ type checkProvider struct {
 	Error    string
 }
 
-func requireTTY(s *state.State, tool string) error {
+func requireTTY(s *cli.State, tool string) error {
 	if s.Runner.RequiresTTY() && (!report.IsReaderTTY(s.Stdin) || !report.IsTTY(s.Stdout)) {
 		return errs.New(errs.CodeAuth, "interactive authentication for "+tool+" requires a terminal (TTY); run in a terminal or use --check / --dry-run")
 	}
 	return nil
 }
 
-func executeInteractive(ctx context.Context, s *state.State, args []string) error {
+func executeInteractive(ctx context.Context, s *cli.State, args []string) error {
 	if err := s.RequireTools([][]string{args}); err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func executeInteractive(ctx context.Context, s *state.State, args []string) erro
 	return nil
 }
 
-func notice(s *state.State, msg, tone string) {
+func notice(s *cli.State, msg, tone string) {
 	_, _ = io.WriteString(s.Stderr, report.Style(msg, tone, report.UseColor(s.Stderr, s.NoColor))+"\n")
 }
 
@@ -99,7 +99,7 @@ func shellQuote(arg string) string {
 	return "'" + strings.ReplaceAll(arg, "'", `'"'"'`) + "'"
 }
 
-func writeDryRun(s *state.State, commands [][]string) error {
+func writeDryRun(s *cli.State, commands [][]string) error {
 	prompt := report.Style("$", "dim", report.UseColor(s.Stdout, s.NoColor))
 	for _, cmd := range commands {
 		quoted := make([]string, len(cmd))
@@ -135,7 +135,7 @@ func validateLoginOptions(opts Options) error {
 	return nil
 }
 
-func resolveLoginProviders(s *state.State, provider string) (providers []string, remedy string, err error) {
+func resolveLoginProviders(s *cli.State, provider string) (providers []string, remedy string, err error) {
 	if provider != "" {
 		return []string{provider}, "dot login " + provider, nil
 	}
@@ -151,7 +151,7 @@ func resolveLoginProviders(s *state.State, provider string) (providers []string,
 	return providers, "dot login", nil
 }
 
-func runProviderLogin(ctx context.Context, s *state.State, provider string, opts Options) error {
+func runProviderLogin(ctx context.Context, s *cli.State, provider string, opts Options) error {
 	switch provider {
 	case "github":
 		return loginGitHub(ctx, s, opts.Force, opts.Grants, len(opts.Grants) == 0)
@@ -165,7 +165,7 @@ func runProviderLogin(ctx context.Context, s *state.State, provider string, opts
 }
 
 // Run executes `dot login` or `dot login <provider>`.
-func Run(ctx context.Context, s *state.State, opts Options) error {
+func Run(ctx context.Context, s *cli.State, opts Options) error {
 	if err := validateLoginOptions(opts); err != nil {
 		return err
 	}
@@ -196,7 +196,7 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 	return nil
 }
 
-func runDryRun(s *state.State, providers []string, opts Options) error {
+func runDryRun(s *cli.State, providers []string, opts Options) error {
 	var allCmds [][]string
 	for _, p := range providers {
 		var plan dryRunProvider
@@ -219,7 +219,7 @@ func runDryRun(s *state.State, providers []string, opts Options) error {
 	return writeDryRun(s, allCmds)
 }
 
-func runCheck(ctx context.Context, s *state.State, providers []string, remedy string, opts Options) error {
+func runCheck(ctx context.Context, s *cli.State, providers []string, remedy string, opts Options) error {
 	results, err := runner.RunParallel(ctx, max(1, len(providers)), providers, func(c context.Context, p string) (checkProvider, error) {
 		ready, err := ProviderReady(c, s, p, true)
 		if err != nil {
@@ -272,7 +272,7 @@ func filterCheckProviders(results []checkProvider, quiet bool) []checkProvider {
 	return shown
 }
 
-func writeCheckText(s *state.State, shown []checkProvider, passed bool, remedy string) error {
+func writeCheckText(s *cli.State, shown []checkProvider, passed bool, remedy string) error {
 	color := report.UseColor(s.Stdout, s.NoColor)
 	for _, r := range shown {
 		verdict := "ready"

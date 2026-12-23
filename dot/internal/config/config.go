@@ -14,11 +14,14 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/errs"
-	"github.com/fmind/dot/dot/internal/policy"
 )
 
-// LoginProviders lists the supported authentication provider names.
-var LoginProviders = []string{"gcp", "github", "workspace"}
+const (
+	maxYAMLDepth = 64
+	maxYAMLNodes = 10000
+)
+
+var loginProviders = []string{"gcp", "github", "workspace"}
 
 // PullConfig holds repository workspace discovery directories.
 type PullConfig struct {
@@ -38,15 +41,15 @@ type WorkspaceConfig struct {
 
 // Scopes returns deduplicated bundled plus extra expanded Google Workspace scopes.
 func (w WorkspaceConfig) Scopes() []string {
-	seen := make(map[string]struct{}, len(policy.WorkspaceScopes)+len(w.ExtraScopes))
-	out := make([]string, 0, len(policy.WorkspaceScopes)+len(w.ExtraScopes))
+	seen := make(map[string]struct{}, len(WorkspaceScopes)+len(w.ExtraScopes))
+	out := make([]string, 0, len(WorkspaceScopes)+len(w.ExtraScopes))
 	add := func(s string) {
 		if _, ok := seen[s]; !ok {
 			seen[s] = struct{}{}
 			out = append(out, s)
 		}
 	}
-	for _, s := range policy.WorkspaceScopes {
+	for _, s := range WorkspaceScopes {
 		add(s)
 	}
 	for _, s := range w.ExtraScopes {
@@ -130,16 +133,15 @@ func ExpandPath(value, home string) string {
 	return value
 }
 
-// EnvPath resolves an environment path override, expanding ~/.
-func EnvPath(name, fallback string) string {
+// EnvPath resolves an environment path override, expanding ~ against home.
+func EnvPath(name, fallback, home string) string {
 	if raw := os.Getenv(name); raw != "" {
-		return ExpandPath(raw, "")
+		return ExpandPath(raw, home)
 	}
 	return fallback
 }
 
-// FilePathInHome resolves dot.yaml relative to home (falling back to os.UserHomeDir if empty).
-func FilePathInHome(arg, home string) (string, bool, error) {
+func filePathInHome(arg, home string) (string, bool, error) {
 	if arg == "" {
 		if home == "" {
 			resolved, err := os.UserHomeDir()
@@ -162,11 +164,11 @@ func FilePathInHome(arg, home string) (string, bool, error) {
 
 // LoadInHome reads, strictly parses, and validates dot.yaml scoped to home.
 func LoadInHome(arg, home string) (LoadResult, error) {
-	resolved, implicit, err := FilePathInHome(arg, home)
+	resolved, implicit, err := filePathInHome(arg, home)
 	if err != nil {
 		return LoadResult{}, err
 	}
-	data, err := os.ReadFile(resolved)
+	data, err := os.ReadFile(resolved) //nolint:gosec // G304: reads user/CLI-specified dot.yaml config path.
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) && implicit {
 			return LoadResult{Path: resolved, Exists: false, Config: Default()}, nil
@@ -183,7 +185,7 @@ func LoadInHome(arg, home string) (LoadResult, error) {
 	if node == nil {
 		return LoadResult{Path: resolved, Exists: true, Config: Default()}, nil
 	}
-	cfg, err := parseConfigYAML(data)
+	cfg, err := parseConfigNode(node)
 	if err != nil {
 		return LoadResult{}, errs.Wrap(errs.CodeConfig, fmt.Sprintf("invalid config file at %s (validation error): %s; fix %s", resolved, err, resolved), err)
 	}
@@ -226,37 +228,54 @@ func yamlLocation(err error) string {
 	return ""
 }
 
-// CheckDuplicateKeys rejects duplicate YAML mapping keys recursively.
+// CheckDuplicateKeys rejects duplicate YAML mapping keys, aliases, excessive nesting depth, and excessive node counts recursively.
 func CheckDuplicateKeys(node *yaml.Node, path []string) error {
+	nodes := 0
+	return checkYAMLNode(node, path, 1, &nodes)
+}
+
+func checkYAMLMapping(node *yaml.Node, path []string, depth int, nodes *int) error {
+	seen := make(map[string]struct{}, len(node.Content)/2)
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		k, v := node.Content[i], node.Content[i+1]
+		if k.Kind != yaml.ScalarNode {
+			return &ValidationError{Path: path, Reason: "keys must be strings"}
+		}
+		keyID := k.Tag + ":" + k.Value
+		if _, dup := seen[keyID]; dup {
+			return &ValidationError{Path: appendPath(path, k.Value), Reason: "duplicate YAML key"}
+		}
+		seen[keyID] = struct{}{}
+		if err := checkYAMLNode(v, appendPath(path, k.Value), depth+1, nodes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkYAMLNode(node *yaml.Node, path []string, depth int, nodes *int) error {
 	if node == nil {
 		return nil
 	}
+	if depth > maxYAMLDepth {
+		return &ValidationError{Path: path, Reason: fmt.Sprintf("exceeds maximum YAML nesting depth (%d)", maxYAMLDepth)}
+	}
+	*nodes++
+	if *nodes > maxYAMLNodes {
+		return &ValidationError{Path: path, Reason: fmt.Sprintf("exceeds maximum YAML node count (%d)", maxYAMLNodes)}
+	}
 	switch node.Kind {
 	case yaml.MappingNode:
-		seen := make(map[string]struct{}, len(node.Content)/2)
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			k, v := node.Content[i], node.Content[i+1]
-			if k.Kind != yaml.ScalarNode {
-				return &ValidationError{Path: path, Reason: "keys must be strings"}
-			}
-			keyID := k.Tag + ":" + k.Value
-			if _, dup := seen[keyID]; dup {
-				return &ValidationError{Path: appendPath(path, k.Value), Reason: "duplicate YAML key"}
-			}
-			seen[keyID] = struct{}{}
-			if err := CheckDuplicateKeys(v, appendPath(path, k.Value)); err != nil {
-				return err
-			}
-		}
+		return checkYAMLMapping(node, path, depth, nodes)
 	case yaml.SequenceNode:
 		for i, item := range node.Content {
-			if err := CheckDuplicateKeys(item, appendPath(path, strconv.Itoa(i))); err != nil {
+			if err := checkYAMLNode(item, appendPath(path, strconv.Itoa(i)), depth+1, nodes); err != nil {
 				return err
 			}
 		}
 	case yaml.DocumentNode:
 		for _, item := range node.Content {
-			if err := CheckDuplicateKeys(item, path); err != nil {
+			if err := checkYAMLNode(item, path, depth+1, nodes); err != nil {
 				return err
 			}
 		}
@@ -320,19 +339,87 @@ func toStrings(in []strictString) []string {
 	return out
 }
 
-func parseConfigYAML(data []byte) (Config, error) {
-	cfg := Default()
-	var raw rawConfig
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&raw); err != nil {
-		msg := err.Error()
-		if _, rest, ok := strings.Cut(msg, "field "); ok {
-			if field, _, ok2 := strings.Cut(rest, " not found"); ok2 {
-				return cfg, &ValidationError{Path: []string{field}, Reason: "unknown setting"}
+type schemaNode struct {
+	kind   yaml.Kind
+	fields map[string]schemaNode
+}
+
+var configSchema = map[string]schemaNode{
+	"schema_version": {kind: yaml.ScalarNode},
+	"auth": {
+		kind: yaml.MappingNode,
+		fields: map[string]schemaNode{
+			"login": {kind: yaml.SequenceNode},
+			"workspace": {
+				kind: yaml.MappingNode,
+				fields: map[string]schemaNode{
+					"extra_scopes": {kind: yaml.SequenceNode},
+				},
+			},
+		},
+	},
+	"pull": {
+		kind: yaml.MappingNode,
+		fields: map[string]schemaNode{
+			"directories": {kind: yaml.SequenceNode},
+		},
+	},
+	"trust": {
+		kind: yaml.MappingNode,
+		fields: map[string]schemaNode{
+			"github_owners": {kind: yaml.SequenceNode},
+			"agy_projects":  {kind: yaml.SequenceNode},
+		},
+	},
+	"privacy": {
+		kind: yaml.MappingNode,
+		fields: map[string]schemaNode{
+			"allowed_tokens": {kind: yaml.SequenceNode},
+		},
+	},
+}
+
+func checkAllowedKeys(node *yaml.Node, schema map[string]schemaNode, path []string) error {
+	if node.Kind != yaml.MappingNode {
+		return &ValidationError{Path: path, Reason: "must be a mapping"}
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		k, v := node.Content[i], node.Content[i+1]
+		childPath := appendPath(path, k.Value)
+		rule, ok := schema[k.Value]
+		if !ok {
+			return &ValidationError{Path: childPath, Reason: "unknown setting"}
+		}
+		if v.Kind == yaml.ScalarNode && v.Tag == "!!null" {
+			continue
+		}
+		if rule.kind != 0 && v.Kind != rule.kind {
+			switch rule.kind {
+			case yaml.MappingNode:
+				return &ValidationError{Path: childPath, Reason: "must be a mapping"}
+			case yaml.SequenceNode:
+				return &ValidationError{Path: childPath, Reason: "must be a list"}
+			default:
+				return &ValidationError{Path: childPath, Reason: "invalid value type"}
 			}
 		}
-		return cfg, &ValidationError{Reason: msg}
+		if rule.fields != nil {
+			if err := checkAllowedKeys(v, rule.fields, childPath); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func parseConfigNode(node *yaml.Node) (Config, error) {
+	cfg := Default()
+	if err := checkAllowedKeys(node, configSchema, nil); err != nil {
+		return cfg, err
+	}
+	var raw rawConfig
+	if err := node.Decode(&raw); err != nil {
+		return cfg, &ValidationError{Reason: err.Error()}
 	}
 	if raw.SchemaVersion != nil {
 		cfg.SchemaVersion = int(*raw.SchemaVersion)
@@ -383,20 +470,20 @@ func validateConfig(cfg Config) error {
 		return &ValidationError{Path: []string{"auth", "login"}, Reason: "must contain at least one provider"}
 	}
 	for i, p := range cfg.Auth.Login {
-		if !slices.Contains(LoginProviders, p) {
-			return &ValidationError{Path: []string{"auth", "login", strconv.Itoa(i)}, Reason: "must be one of " + strings.Join(LoginProviders, ", ")}
+		if !slices.Contains(loginProviders, p) {
+			return &ValidationError{Path: []string{"auth", "login", strconv.Itoa(i)}, Reason: "must be one of " + strings.Join(loginProviders, ", ")}
 		}
 	}
 	if err := validateWorkspaceScopes(cfg.Auth.Workspace); err != nil {
 		return err
 	}
-	if err := validatePatternList(cfg.Pull.Directories, []string{"pull", "directories"}, WorkspacePathRe, 0); err != nil {
+	if err := validatePatternList(cfg.Pull.Directories, []string{"pull", "directories"}, workspacePathRe, 0); err != nil {
 		return err
 	}
-	if err := validatePatternList(cfg.Trust.GitHubOwners, []string{"trust", "github_owners"}, GitHubOwnerRe, 39); err != nil {
+	if err := validatePatternList(cfg.Trust.GitHubOwners, []string{"trust", "github_owners"}, gitHubOwnerRe, 39); err != nil {
 		return err
 	}
-	return validatePatternList(cfg.Trust.AgyProjects, []string{"trust", "agy_projects"}, PathPatternRe, 0)
+	return validatePatternList(cfg.Trust.AgyProjects, []string{"trust", "agy_projects"}, pathPatternRe, 0)
 }
 
 func validateWorkspaceScopes(ws WorkspaceConfig) error {
@@ -412,9 +499,9 @@ func validateWorkspaceScopes(ws WorkspaceConfig) error {
 		if !IsValidGoogleScope(exp) {
 			return &ValidationError{Path: p, Reason: "contains an invalid Google OAuth scope"}
 		}
-		if _, forbidden := policy.WorkspaceForbiddenScopes[strings.ToLower(exp)]; forbidden {
-			names := make([]string, 0, len(policy.WorkspaceForbiddenScopes))
-			for k := range policy.WorkspaceForbiddenScopes {
+		if _, forbidden := WorkspaceForbiddenScopes[strings.ToLower(exp)]; forbidden {
+			names := make([]string, 0, len(WorkspaceForbiddenScopes))
+			for k := range WorkspaceForbiddenScopes {
 				names = append(names, k)
 			}
 			slices.Sort(names)

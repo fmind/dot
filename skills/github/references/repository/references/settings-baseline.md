@@ -10,7 +10,6 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes, pre
 
 - Pass `--disable wiki --disable projects --disable discussions` on new repos (on existing repos, pass only requested removals).
 - Pass `--skip-sha-pinning` while workflows have unpinned `uses:` per [arbitre](../../arbitre.md).
-- Pass `--skip-code-scanning` when using CodeQL Advanced Setup workflows (including Go `build-mode: manual`).
 
 ### 2. Preview or apply
 
@@ -24,27 +23,23 @@ python3 -I ~/.agents/skills/github/references/repository/scripts/settings_baseli
 
 ## Decisions
 
-| Setting                                                                             | Applied when                                 |
-| ----------------------------------------------------------------------------------- | -------------------------------------------- |
-| Squash-only (`PR_TITLE`+`PR_BODY`), auto-delete branches, branch sync               | Always                                       |
-| Secret scanning & push protection                                                   | Public or `secret_scanning` available        |
-| Dependabot alerts & security updates                                                | Always per [dependabot](../../dependabot.md) |
-| Full-SHA pins, read-only `GITHUB_TOKEN`, no Actions PR approvals                    | Actions enabled                              |
-| Outside-contributor fork PR approval                                                | Public + Actions enabled                     |
-| Immutable releases, `Protect release tags` (`v*`), and `pypi`/`release` envs        | Public + release or env                      |
-| Private vulnerability reporting, CodeQL default setup, and `Protect default branch` | Public (CodeQL when Actions enabled)         |
+| Setting                                                                      | Applied when                                 |
+| ---------------------------------------------------------------------------- | -------------------------------------------- |
+| Squash-only (`PR_TITLE`+`PR_BODY`), auto-delete branches, branch sync        | Always                                       |
+| Secret scanning & push protection                                            | Public or `secret_scanning` available        |
+| Dependabot alerts & security updates                                         | Always per [dependabot](../../dependabot.md) |
+| Full-SHA pins, read-only `GITHUB_TOKEN`, no Actions PR approvals             | Actions enabled                              |
+| Outside-contributor fork PR approval                                         | Public + Actions enabled                     |
+| Immutable releases, `Protect release tags` (`v*`), and `pypi`/`release` envs | Release or env (plan permitting)             |
+| `Protect default branch`                                                     | Always (plan permitting)                     |
+| Private vulnerability reporting                                              | Public                                       |
 
 ### Rulesets and releases
 
 - **Immutable releases & envs**: Upload assets before publishing, and rerun baseline after a repo's first release.
 - **Environment preservation**: Environment `PUT` preserves reviewers, `prevent_self_review`, and `wait_timer`, and surfaces extra policies in `drift`.
-- **Ruleset scope**: `Protect default branch` blocks deletion and force-pushes without requiring PRs, and `Protect release tags` protects `refs/tags/v*`.
-- **Overwrite semantics**: `--apply` overwrites owned rulesets via `PUT` (resetting manual edits) and aborts if duplicates exist.
-
-### CodeQL setup behavior
-
-- **Fail-closed 403s**: `GET /code-scanning/default-setup` fails closed on HTTP 403, so pass `--skip-code-scanning` when intentionally excluded.
-- **Async HTTP 202**: A `PATCH` reading back `"not-configured"` emits a note instead of false drift, so rerun once setup finishes.
+- **Ruleset scope**: `Protect default branch` blocks deletion and force-pushes without requiring PRs, `Protect release tags` protects `refs/tags/v*`, and both enforce with `bypass_actors: []` (no admin bypass).
+- **Overwrite semantics**: Already-compliant rulesets (including extra required status checks or stricter bypass settings) are preserved, while incomplete owned rulesets are repaired via `PUT` and duplicates abort.
 
 ## Gotchas
 

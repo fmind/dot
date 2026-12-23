@@ -67,7 +67,7 @@ All `fmind-review-*` roles inherit `_reviewer_base.md` plus `_reviewer.md` (air-
 ## Gotchas
 
 - **Startup snapshot**: `agy` snapshots custom agents at startup, so test edits in a fresh or headless session (`mise run test:supagents:live`).
-- **Retired global roles**: Removing a `dot_agents/supagents/fmind-review-*.md` file lets `dot sync` prune `~/.agents/supagents/` automatically.
+- **Retired global roles**: Deleting a `dot_agents/supagents/fmind-review-*.md` file prunes `~/.agents/supagents/` on `chezmoi apply`.
 
 ## Documentation
 

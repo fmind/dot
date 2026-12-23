@@ -37,7 +37,7 @@ dot doctor --headroom
 
 - **`dot pull`**: Skips dirty repos and branches without an upstream, fast-forwards only, disables credential prompts, and exits `1` on fetch failure or diverged branches.
 - **`dot sync`**: Syncs declarative specs from `configs/`, shell blocks from `configs/shell.yaml`, and skill symlinks from `skills/` offline (`--diff` previews, `--check` exits `1` on drift).
-- **Sync hooks**: Stamped hooks in `dot/internal/configsync/hooks.go` rebuild the `bat` theme cache, compile global `supagents`, and reload Linux `systemd --user` units on change.
+- **Sync hooks**: Chezmoi `run_onchange_after_*` scripts rebuild the `bat` theme cache, compile global `supagents`, and reload Linux `systemd --user` units on change.
 
 ```bash
 dot status . --needs-attention
@@ -59,7 +59,7 @@ dot pull .
 
 - **`all` allowlist**: Trusts direct Git repos under `pull.directories` whose `github.com` origin matches `trust.github_owners` (default `fmind`).
 - **Explicit paths**: `dot trust PATH` trusts any folder or repo path.
-- **Read-only check**: `dot trust --check PATH` verifies trust across installed harnesses and exits `1` if missing or relative.
+- **Read-only check**: `dot trust --check PATH` resolves relative CLI paths, ignores relative entries stored in harness files, verifies trust across installed harnesses, and exits `1` if missing.
 - **Mise trust**: Keep mise trust separate via `mise trust` or unmanaged `~/.config/mise/conf.d/trust.toml`.
 
 ```bash

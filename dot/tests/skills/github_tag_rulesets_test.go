@@ -110,58 +110,118 @@ func TestOrgParentTagRulesetSummaryFetchesDetailWithoutMutation(t *testing.T) {
 	if len(posts) != 1 || posts[0]["name"] != "Protect default branch" {
 		t.Fatalf("unexpected ruleset posts: %+v", posts)
 	}
-	if !strings.Contains(res.Stdout, "another active tag ruleset already protects release tags") {
+	if !strings.Contains(res.Stdout, "active tag ruleset already protects release tags; existing ruleset preserved") {
 		t.Fatalf("missing note in %s", res.Stdout)
 	}
 }
 
 func TestLegacyTagRulesetIsAcceptedAndUpgradedWithoutBranchCollision(t *testing.T) {
 	t.Parallel()
-	legacy := []any{
-		map[string]any{
-			"id":          21,
-			"name":        "Immutable release tags",
-			"enforcement": "active",
-			"target":      "tag",
-			"conditions":  map[string]any{"ref_name": map[string]any{"include": []any{"refs/tags/v*"}, "exclude": []any{}}},
-			"rules":       []any{map[string]any{"type": "deletion"}, map[string]any{"type": "update"}},
-		},
-		map[string]any{
-			"id":          22,
-			"name":        "Protect release tags",
-			"enforcement": "active",
-			"target":      "branch",
-			"conditions":  map[string]any{"ref_name": map[string]any{"include": []any{"~DEFAULT_BRANCH"}, "exclude": []any{}}},
-			"rules":       []any{map[string]any{"type": "deletion"}, map[string]any{"type": "non_fast_forward"}},
-		},
-	}
-	before := ghPublicBefore(legacy)
-	chk, _ := runGHBaseline(t, map[string]any{"before": before}, "", "--check")
-	var chkReport struct {
-		State         map[string]any   `json:"state"`
-		PlannedWrites []map[string]any `json:"planned_writes"`
-	}
-	if err := json.Unmarshal([]byte(chk.Stdout), &chkReport); err != nil {
-		t.Fatal(err)
-	}
-	tagsProt, _ := chkReport.State["release_tags_protected"].(bool)
-	if !tagsProt {
-		t.Fatalf("expected release_tags_protected=true: %+v", chkReport.State)
-	}
-	hasPut21 := slices.ContainsFunc(chkReport.PlannedWrites, func(w map[string]any) bool {
-		p, _ := w["path"].(string)
-		return w["method"] == "PUT" && strings.HasSuffix(p, "/rulesets/21")
-	})
-	if !hasPut21 {
-		t.Fatalf("missing PUT /rulesets/21 in planned_writes: %+v", chkReport.PlannedWrites)
+	branchWithTagName := map[string]any{
+		"id":          22,
+		"name":        "Protect release tags",
+		"enforcement": "active",
+		"target":      "branch",
+		"conditions":  map[string]any{"ref_name": map[string]any{"include": []any{"~DEFAULT_BRANCH"}, "exclude": []any{}}},
+		"rules":       []any{map[string]any{"type": "deletion"}, map[string]any{"type": "non_fast_forward"}},
 	}
 
-	applyRes, calls := runGHBaseline(t, map[string]any{"before": before, "after": ghPublicAfter()}, "", "--apply", "--disable", "wiki")
-	if applyRes.ExitCode != 0 {
-		t.Fatalf("apply failed: %+v", applyRes)
-	}
-	muts := ghMutations(calls)
-	if !slices.Contains(muts, "PUT "+ghBase+"/rulesets/21") || slices.Contains(muts, "PUT "+ghBase+"/rulesets/22") {
-		t.Fatalf("unexpected ruleset mutations: %v", muts)
-	}
+	t.Run("compliant_preserved", func(t *testing.T) {
+		t.Parallel()
+		legacy := []any{
+			map[string]any{
+				"id":          21,
+				"name":        "Immutable release tags",
+				"enforcement": "active",
+				"target":      "tag",
+				"conditions":  map[string]any{"ref_name": map[string]any{"include": []any{"refs/tags/v*"}, "exclude": []any{}}},
+				"rules":       []any{map[string]any{"type": "deletion"}, map[string]any{"type": "update"}},
+			},
+			branchWithTagName,
+		}
+		before := ghPublicBefore(legacy)
+		chk, _ := runGHBaseline(t, map[string]any{"before": before}, "", "--check")
+		var chkReport struct {
+			State         map[string]any   `json:"state"`
+			Notes         []string         `json:"notes"`
+			PlannedWrites []map[string]any `json:"planned_writes"`
+		}
+		if err := json.Unmarshal([]byte(chk.Stdout), &chkReport); err != nil {
+			t.Fatal(err)
+		}
+		tagsProt, _ := chkReport.State["release_tags_protected"].(bool)
+		if !tagsProt {
+			t.Fatalf("expected release_tags_protected=true: %+v", chkReport.State)
+		}
+		if !slices.Contains(chkReport.Notes, "active tag ruleset already protects release tags; existing ruleset preserved") {
+			t.Fatalf("missing preserve note: %v", chkReport.Notes)
+		}
+		for _, w := range chkReport.PlannedWrites {
+			p, _ := w["path"].(string)
+			if w["method"] == "PUT" && (strings.HasSuffix(p, "/rulesets/21") || strings.HasSuffix(p, "/rulesets/22")) {
+				t.Fatalf("compliant legacy tag ruleset must not be overwritten: %+v", chkReport.PlannedWrites)
+			}
+		}
+
+		applyRes, calls := runGHBaseline(t, map[string]any{"before": before, "after": ghPublicAfter()}, "", "--apply", "--disable", "wiki")
+		if applyRes.ExitCode != 0 {
+			t.Fatalf("apply failed: %+v", applyRes)
+		}
+		muts := ghMutations(calls)
+		if slices.Contains(muts, "PUT "+ghBase+"/rulesets/21") || slices.Contains(muts, "PUT "+ghBase+"/rulesets/22") {
+			t.Fatalf("unexpected ruleset mutations: %v", muts)
+		}
+		posts := ghRulesetPosts(calls)
+		if len(posts) != 1 || posts[0]["name"] != "Protect default branch" {
+			t.Fatalf("unexpected ruleset posts: %+v", posts)
+		}
+	})
+
+	t.Run("incomplete_upgraded_without_branch_collision", func(t *testing.T) {
+		t.Parallel()
+		incompleteLegacy := []any{
+			map[string]any{
+				"id":          21,
+				"name":        "Immutable release tags",
+				"enforcement": "active",
+				"target":      "tag",
+				"conditions":  map[string]any{"ref_name": map[string]any{"include": []any{"refs/tags/v*"}, "exclude": []any{}}},
+				"rules":       []any{map[string]any{"type": "deletion"}},
+			},
+			branchWithTagName,
+		}
+		before := ghPublicBefore(incompleteLegacy)
+		chk, _ := runGHBaseline(t, map[string]any{"before": before}, "", "--check")
+		var chkReport struct {
+			State         map[string]any   `json:"state"`
+			PlannedWrites []map[string]any `json:"planned_writes"`
+		}
+		if err := json.Unmarshal([]byte(chk.Stdout), &chkReport); err != nil {
+			t.Fatal(err)
+		}
+		tagsProt, _ := chkReport.State["release_tags_protected"].(bool)
+		if tagsProt {
+			t.Fatalf("expected release_tags_protected=false: %+v", chkReport.State)
+		}
+		hasPut21 := slices.ContainsFunc(chkReport.PlannedWrites, func(w map[string]any) bool {
+			p, _ := w["path"].(string)
+			return w["method"] == "PUT" && strings.HasSuffix(p, "/rulesets/21")
+		})
+		hasPut22 := slices.ContainsFunc(chkReport.PlannedWrites, func(w map[string]any) bool {
+			p, _ := w["path"].(string)
+			return w["method"] == "PUT" && strings.HasSuffix(p, "/rulesets/22")
+		})
+		if !hasPut21 || hasPut22 {
+			t.Fatalf("expected PUT /rulesets/21 only in planned_writes: %+v", chkReport.PlannedWrites)
+		}
+
+		applyRes, calls := runGHBaseline(t, map[string]any{"before": before, "after": ghPublicAfter()}, "", "--apply", "--disable", "wiki")
+		if applyRes.ExitCode != 0 {
+			t.Fatalf("apply failed: %+v", applyRes)
+		}
+		muts := ghMutations(calls)
+		if !slices.Contains(muts, "PUT "+ghBase+"/rulesets/21") || slices.Contains(muts, "PUT "+ghBase+"/rulesets/22") {
+			t.Fatalf("unexpected ruleset mutations: %v", muts)
+		}
+	})
 }

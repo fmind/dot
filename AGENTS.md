@@ -36,7 +36,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 
 ### Apply and maintain
 
-- **Preview and apply**: `mise run diff` then `mise run apply` (compiles `supagents/` and syncs configs and skills via `dot sync`).
+- **Preview and apply**: `mise run diff` then `mise run apply` (syncs configs and skills via `dot sync` and runs `run_onchange_after_*` hooks for `bat`, `supagents`, and `systemd`).
 - **Deploy CLI**: `mise run deploy` after edits under `dot/`.
 - **Refresh locks**: `mise run lock` for all lockfiles, `mise run lock:tool <name>` for one global tool, or `mise run full` to sync the workstation.
 - **Qualify and release**: Follow [dot-release](.agents/skills/dot-release/SKILL.md) (and [subagent](skills/subagent/SKILL.md) for reviewer calibration).
@@ -46,7 +46,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 ### Runtime and configs
 
 - **`configs/`**: Declarative JSON/JSONC specs and `shell.yaml` blocks synced into host-shared files by `dot sync`, which also manages `~/.agents/skills/` links.
-- **`dot/` & `tests/`**: Go `dot` CLI, `with-secret`, `dot-tasks`, and black-box repository/skill contract tests (`dot/cmd/`, `dot/internal/`, `dot/tests/`), plus the Python lint/type-check environment (`tests/pyproject.toml`).
+- **`dot/`**: Go `dot` CLI, `with-secret`, `dot-tasks`, and black-box repository/skill contract tests (`dot/cmd/`, `dot/internal/`, `dot/tests/`).
 - **`dot_config/`**: Tool configs and `vale` prose rules.
 
 ### Agent layer

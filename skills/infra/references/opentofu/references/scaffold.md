@@ -16,7 +16,7 @@ Bootstrap an OpenTofu root module from package templates under [opentofu](../GUI
 - Copy [tofu.yml](../templates/tofu.yml) to `.github/workflows/tofu.yml` for uncredentialed PR validation, WIF `plan` on `main`, and `workflow_dispatch` `apply`.
 - Set repo vars `GCP_PROJECT`, `GCP_REGION`, `GCP_WIF_PROVIDER`, `GCP_PLAN_SA` (read-only), `GCP_APPLY_SA` (write SA behind `production`), and `ENABLE_TOFU_APPLY=true`.
 - Copy [dprint.jsonc](../../../../mise/templates/dprint.jsonc), [tflint.hcl](../templates/tflint.hcl) (`.tflint.hcl`), [terraform-docs.yml](../templates/terraform-docs.yml) (`.terraform-docs.yml`), and [trivy.yaml](../../../../code-security/references/trivy/templates/trivy.yaml).
-- Copy [betterleaks.toml](../../../../code-security/templates/betterleaks.toml) (`.betterleaks.toml`), [gitignore](../templates/gitignore) (`.gitignore`), and `.ignore` per [update-ignores](../../../../full-review/references/update-ignores/GUIDE.md).
+- Copy [betterleaks.toml](../../../../code-security/templates/betterleaks.toml) (`.betterleaks.toml`), [gitignore](../templates/gitignore) (`.gitignore`), and `.ignore` per [update-ignores](../../../../full-review/references/update-ignores.md).
 
 ### 3. Create flat root-module files
 

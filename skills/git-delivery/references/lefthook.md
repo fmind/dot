@@ -18,7 +18,7 @@ Lefthook owns _when_, and [mise](../../mise/SKILL.md) owns the pinned tools and 
 ### 2. Configure thin hooks from templates
 
 - Copy `lefthook.yml` from the [Python](../../python/references/foundation/templates/lefthook.yml), [Go](../../go/references/foundation/templates/lefthook.yml), [OpenTofu](../../infra/references/opentofu/templates/lefthook.yml), or [docs](../../docs/references/site/templates/lefthook.yml) template.
-- Keep `pre-commit` fast on staged files and run offline `check` plus `test` (or `build:docs`) on `pre-push` per [task conventions](../../mise/references/task-conventions.md#conventions).
+- Keep `pre-commit` fast on staged files and run offline `check` plus `test` (or `build`) on `pre-push` per [task conventions](../../mise/references/task-conventions.md#conventions).
 
 ### 3. Activate and validate
 
@@ -33,7 +33,7 @@ lefthook validate
 ### Hook stages
 
 - **`pre-commit` (fast, staged-focused)**: Invoke formatters directly on `{staged_files}` with `stage_fixed: true`, and scan staged files via `betterleaks fs`.
-- **`pre-push` (sequential)**: Run offline `mise run check` followed by `mise run test` (or `mise run build:docs` on standalone doc sites) so workers do not starve CPU.
+- **`pre-push` (sequential)**: Run offline `mise run check` followed by `mise run test` (or `mise run build` on standalone doc sites) so workers do not starve CPU.
 - **`post-commit` (optional)**: Rebuild or reinstall local CLI packages when build inputs changed (non-blocking).
 
 ### Command style and narrow exceptions

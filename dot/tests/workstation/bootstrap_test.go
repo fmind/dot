@@ -44,7 +44,7 @@ args = sys.argv[1:]
 with Path(os.environ["BOOTSTRAP_LOG"]).open("a", encoding="utf-8") as stream:
     stream.write(json.dumps({"tool": tool, "args": args, "ignored_mise": os.environ.get("MISE_IGNORED_CONFIG_PATHS")}) + "\n")
 
-if tool == "git" and args[:2] == ["clone", "https://github.com/fmind/dot.git"]:
+if tool == "git" and len(args) >= 3 and args[0] == "clone":
     Path(args[2]).mkdir(parents=True)
 elif tool == "mise" and "which" in args and args[-1] == "chezmoi":
     print(os.environ["FAKE_CHEZMOI_BIN"])
@@ -443,9 +443,37 @@ func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
 	} {
 		cfg := readTOMLMap(t, filepath.Join(root, tmpl))
 		copies[tmpl] = fmt.Sprint(cfg["min_version"])
-		sb, _ := toml.Marshal(cfg["settings"])
+		cfgSettings, _ := cfg["settings"].(map[string]any)
+		sb, _ := toml.Marshal(cfgSettings)
+		coreCompare := coreSettingsBytes
+		if tmpl == "skills/go/references/foundation/templates/mise.toml" {
+			gotPlatforms, _ := cfgSettings["lockfile_platforms"].([]any)
+			wantPlatforms := []string{"linux-arm64", "linux-x64", "macos-arm64", "windows-x64"}
+			if len(gotPlatforms) != len(wantPlatforms) {
+				t.Fatalf("%s lockfile_platforms = %v, want %v", tmpl, gotPlatforms, wantPlatforms)
+			}
+			for i, want := range wantPlatforms {
+				if fmt.Sprint(gotPlatforms[i]) != want {
+					t.Fatalf("%s lockfile_platforms = %v, want %v", tmpl, gotPlatforms, wantPlatforms)
+				}
+			}
+			filteredCfg := make(map[string]any, len(cfgSettings))
+			for k, v := range cfgSettings {
+				if k != "lockfile_platforms" {
+					filteredCfg[k] = v
+				}
+			}
+			filteredCore := make(map[string]any, len(coreSettings))
+			for k, v := range coreSettings {
+				if k != "lockfile_platforms" {
+					filteredCore[k] = v
+				}
+			}
+			sb, _ = toml.Marshal(filteredCfg)
+			coreCompare, _ = toml.Marshal(filteredCore)
+		}
 		tb, _ := toml.Marshal(cfg["task_config"])
-		if !bytes.Equal(sb, coreSettingsBytes) {
+		if !bytes.Equal(sb, coreCompare) {
 			t.Fatalf("%s settings differ from repo-core.toml", tmpl)
 		}
 		if !bytes.Equal(tb, coreTaskBytes) {
@@ -468,5 +496,20 @@ func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
 		if ver != pinned {
 			t.Fatalf("version mismatch: %s = %q, install.sh = %q (all: %v)", src, ver, pinned, copies)
 		}
+	}
+}
+
+func TestBootstrapHonorsDotRepoURLOverride(t *testing.T) {
+	t.Parallel()
+	f := newBootstrapFixture(t, true, true)
+	overrideURL := "https://example.invalid/fork/dot.git"
+	f.env = append(f.env, "DOT_REPO_URL="+overrideURL)
+	res := f.run(t, "")
+	if res.ExitCode != 0 {
+		t.Fatalf("install failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+	got := f.calls(t)
+	if len(got) == 0 || got[0].Tool != "git" || !slices.Equal(got[0].Args, []string{"clone", overrideURL, f.source}) {
+		t.Fatalf("first call = %+v, want git clone %s %s", got, overrideURL, f.source)
 	}
 }

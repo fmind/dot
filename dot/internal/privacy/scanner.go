@@ -65,9 +65,13 @@ func findEmails(text string) []emailHit {
 	return hits
 }
 
-func findTokens(text string, tokens []string) []string {
-	if len(tokens) == 0 || text == "" {
-		return nil
+type tokenMatcher struct {
+	re *regexp.Regexp
+}
+
+func compileTokens(tokens []string) tokenMatcher {
+	if len(tokens) == 0 {
+		return tokenMatcher{}
 	}
 	sorted := slices.Clone(tokens)
 	slices.SortFunc(sorted, func(a, b string) int {
@@ -83,12 +87,18 @@ func findTokens(text string, tokens []string) []string {
 		}
 	}
 	if len(parts) == 0 {
+		return tokenMatcher{}
+	}
+	return tokenMatcher{re: regexp.MustCompile(`(?i)(?:` + strings.Join(parts, "|") + `)`)}
+}
+
+func (m tokenMatcher) find(text string) []string {
+	if m.re == nil || text == "" {
 		return nil
 	}
-	re := regexp.MustCompile(`(?i)(?:` + strings.Join(parts, "|") + `)`)
 	seen := make(map[string]struct{})
 	var found []string
-	for _, loc := range re.FindAllStringIndex(text, -1) {
+	for _, loc := range m.re.FindAllStringIndex(text, -1) {
 		start, end := loc[0], loc[1]
 		if start > 0 && isASCIIAlphaNum(text[start-1]) {
 			continue
@@ -105,43 +115,45 @@ func findTokens(text string, tokens []string) []string {
 	return found
 }
 
-// ScanPathLabel scans a file path or symlink target for unapproved email domains and local tokens.
-func ScanPathLabel(rel, label string, tokens []string, kind string) []string {
+func scanPathLabel(rel, label string, matcher tokenMatcher, kind string) []string {
 	var findings []string
 	for _, hit := range findEmails(label) {
-		if !IsAllowedEmailDomain(hit.domain) {
+		if !isAllowedEmailDomain(hit.domain) {
 			findings = append(findings, fmt.Sprintf("%s: unapproved email domain %q in %s %q; %s", rel, hit.domain, kind, label, emailHint))
 		}
 	}
-	for _, tok := range findTokens(label, tokens) {
+	for _, tok := range matcher.find(label) {
 		findings = append(findings, fmt.Sprintf("%s: %s contains local workstation identifier %q %s", rel, kind, tok, hostHint))
 	}
 	return findings
 }
 
-// ScanText scans text content for unapproved emails, SSH key comments, and local identifiers.
-func ScanText(rel, text string, tokens []string) []string {
+func scanTextWith(rel, text string, matcher tokenMatcher) []string {
 	var findings []string
 	for _, hit := range findEmails(text) {
-		if !IsAllowedEmailDomain(hit.domain) {
+		if !isAllowedEmailDomain(hit.domain) {
 			findings = append(findings, fmt.Sprintf("%s: unapproved email domain %q in %q; %s", rel, hit.domain, hit.full, emailHint))
 		}
 	}
 	for _, m := range sshKeyCommentRe.FindAllStringSubmatch(text, -1) {
 		comment := m[1]
 		at := strings.LastIndexByte(comment, '@')
-		if at <= 0 || !IsAllowedEmailDomain(comment[at+1:]) {
+		if at <= 0 || !isAllowedEmailDomain(comment[at+1:]) {
 			findings = append(findings, fmt.Sprintf("%s: SSH key comment %q %s", rel, comment, sshHint))
 		}
 	}
-	for _, tok := range findTokens(text, tokens) {
+	for _, tok := range matcher.find(text) {
 		findings = append(findings, fmt.Sprintf("%s: contains local workstation identifier %q %s", rel, tok, hostHint))
 	}
 	return findings
 }
 
-// ScanBlobBytes skips binary blobs (NUL in first 8 KiB or invalid UTF-8) and scans UTF-8 bytes.
-func ScanBlobBytes(rel string, raw []byte, tokens []string) []string {
+// ScanText scans text content for unapproved emails, SSH key comments, and local identifiers.
+func ScanText(rel, text string, tokens []string) []string {
+	return scanTextWith(rel, text, compileTokens(tokens))
+}
+
+func scanBlobBytes(rel string, raw []byte, matcher tokenMatcher) []string {
 	head := raw
 	if len(head) > 8192 {
 		head = head[:8192]
@@ -149,5 +161,5 @@ func ScanBlobBytes(rel string, raw []byte, tokens []string) []string {
 	if bytes.IndexByte(head, 0) >= 0 || !utf8.Valid(raw) {
 		return nil
 	}
-	return ScanText(rel, string(raw), tokens)
+	return scanTextWith(rel, string(raw), matcher)
 }

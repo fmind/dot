@@ -76,7 +76,6 @@ func ghPublicBefore(rulesets []any) map[string]any {
 		},
 		"GET " + ghBase + "/releases?per_page=1":                                       []any{map[string]any{"id": 1}},
 		"GET " + ghBase + "/private-vulnerability-reporting":                           map[string]any{"enabled": false},
-		"GET " + ghBase + "/code-scanning/default-setup":                               map[string]any{"state": "not-configured"},
 		"GET " + ghBase + "/rulesets?includes_parents=true&per_page=100":               []any{rulesets},
 		"GET " + ghBase + "/rules/branches/main?per_page=100":                          []any{[]any{}},
 		"GET " + ghBase + "/environments/pypi/deployment-branch-policies?per_page=100": []any{map[string]any{"branch_policies": []any{}}},
@@ -113,7 +112,6 @@ func ghPublicAfter() map[string]any {
 		"GET " + ghBase + "/environments?per_page=100":       []any{map[string]any{"environments": []any{pypi}}},
 		"GET " + ghBase + "/immutable-releases":              map[string]any{"enabled": true, "enforced_by_owner": false},
 		"GET " + ghBase + "/private-vulnerability-reporting": map[string]any{"enabled": true},
-		"GET " + ghBase + "/code-scanning/default-setup":     map[string]any{"state": "configured"},
 		"GET " + ghBase + "/rulesets?includes_parents=true&per_page=100": []any{
 			[]any{
 				map[string]any{"id": 3, "name": "Protect default branch", "enforcement": "active", "target": "branch"},

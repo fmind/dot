@@ -1,6 +1,6 @@
 # Public Portfolio & News (`fmind`)
 
-Live read-only client for Médéric Hurier's public site (`https://www.fmind.dev`), installed globally via `pypi:fmind` (`FMIND_PROFILE_URL` overrides the origin).
+Live read-only client for Médéric Hurier's public site (`https://www.fmind.dev`), installed globally via `github:fmind/cli` (`FMIND_PROFILE_URL` overrides the origin).
 
 ## Commands
 
@@ -35,5 +35,5 @@ fmind --json news --limit 3
 ## Documentation
 
 - [fmind.dev](https://www.fmind.dev/)
-- [fmind on PyPI](https://pypi.org/project/fmind/)
+- [fmind/cli](https://github.com/fmind/cli)
 - [Brain Framework](../SKILL.md)

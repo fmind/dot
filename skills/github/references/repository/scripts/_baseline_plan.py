@@ -24,7 +24,7 @@ RULESET: Mapping[str, object] = MappingProxyType(
         "enforcement": "active",
         "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
         "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
-        "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+        "bypass_actors": [],
     }
 )
 # Blocks deleting, updating, or force-pushing v* release tags before or after release publication.
@@ -35,7 +35,7 @@ TAG_RULESET: Mapping[str, object] = MappingProxyType(
         "enforcement": "active",
         "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
         "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "non_fast_forward"}],
-        "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+        "bypass_actors": [],
     }
 )
 MERGE_FLAGS = (
@@ -65,7 +65,6 @@ class BaselineOptions(Protocol):
 
     disable: list[str]
     skip_sha_pinning: bool
-    skip_code_scanning: bool
 
 
 class BaselineError(Exception):
@@ -74,6 +73,10 @@ class BaselineError(Exception):
 
 class NotFoundError(BaselineError):
     """gh answered HTTP 404."""
+
+
+class ForbiddenError(BaselineError):
+    """gh answered HTTP 403."""
 
 
 def as_record(value: object, where: str) -> Record:
@@ -105,6 +108,9 @@ class State:
     owned_tag_rulesets: list[int]
     report: Record
     missing_tag_policies: frozenset[str] = frozenset()
+    rulesets_available: bool = True
+    environments_available: bool = True
+    immutable_releases_available: bool = True
 
 
 def environment_body(name: str, environment: Record) -> Record:
@@ -210,37 +216,53 @@ def _plan_actions(state: State, base: str, draft: _PlanDraft, *, skip_sha_pinnin
         )
 
 
-def _plan_code_scanning(state: State, base: str, draft: _PlanDraft, *, skip_code_scanning: bool) -> None:
-    if skip_code_scanning:
-        draft.notes.append("CodeQL default setup skipped (--skip-code-scanning or advanced setup workflow)")
+def _plan_releases(state: State, base: str, draft: _PlanDraft) -> None:
+    if not state.environments_available:
+        draft.notes.append("private repository environments unavailable (HTTP 403); skipped")
+    if not state.publishes:
+        draft.notes.append("no GitHub release or pypi/release environment yet; immutable releases skipped")
         return
-    if state.actions.get("enabled") is not True:
-        return
-    cs_state = state.report.get("code_scanning_default")
-    if cs_state in {"not-configured", "configured"}:
-        draft.expected["code_scanning_default"] = "configured"
-        if cs_state == "not-configured":
-            draft.writes.append(("PATCH", f"{base}/code-scanning/default-setup", {"state": "configured"}))
-    elif cs_state is None:
-        draft.notes.append("CodeQL default setup is unavailable for this repository; left unchanged")
+    if state.immutable_releases_available:
+        draft.expected["immutable_releases"] = True
+        draft.writes.append(("PUT", f"{base}/immutable-releases", None))
+    else:
+        draft.notes.append("private repository immutable releases unavailable (HTTP 403); skipped")
+    for name, environment in state.environments.items():
+        draft.expected[f"environment.{name}.release_tags_only"] = True
+        draft.writes.append(("PUT", f"{base}/environments/{name}", environment_body(name, environment)))
+        if name in state.missing_tag_policies:
+            draft.writes.append(
+                (
+                    "POST",
+                    f"{base}/environments/{name}/deployment-branch-policies",
+                    {"name": RELEASE_TAGS, "type": "tag"},
+                )
+            )
 
 
-def _plan_public_security(state: State, base: str, draft: _PlanDraft, *, skip_code_scanning: bool = False) -> None:
-    draft.expected |= {"private_vulnerability_reporting": True, "default_branch_protected": True}
-    draft.writes.append(("PUT", f"{base}/private-vulnerability-reporting", None))
-    _plan_code_scanning(state, base, draft, skip_code_scanning=skip_code_scanning)
-    if state.owned_rulesets:
+def _plan_rulesets_and_releases(state: State, base: str, draft: _PlanDraft) -> None:
+    _plan_releases(state, base, draft)
+    if state.public:
+        draft.expected["private_vulnerability_reporting"] = True
+        draft.writes.append(("PUT", f"{base}/private-vulnerability-reporting", None))
+    else:
+        draft.notes.append("private repository: fork PR approval and private vulnerability reporting skipped")
+    if not state.rulesets_available:
+        draft.notes.append("private repository rulesets unavailable (HTTP 403); skipped")
+        return
+    draft.expected["default_branch_protected"] = True
+    if state.report.get("default_branch_protected") is True:
+        draft.notes.append("default branch already blocks deletion and force pushes; existing ruleset preserved")
+    elif state.owned_rulesets:
         draft.writes.append(("PUT", f"{base}/rulesets/{state.owned_rulesets[0]}", _copy_ruleset(RULESET)))
-    elif state.report.get("default_branch_protected") is True:
-        draft.notes.append("another ruleset already blocks deletion and force pushes on the default branch")
     else:
         draft.writes.append(("POST", f"{base}/rulesets", _copy_ruleset(RULESET)))
     if state.publishes:
         draft.expected["release_tags_protected"] = True
-        if state.owned_tag_rulesets:
+        if state.report.get("release_tags_protected") is True:
+            draft.notes.append("active tag ruleset already protects release tags; existing ruleset preserved")
+        elif state.owned_tag_rulesets:
             draft.writes.append(("PUT", f"{base}/rulesets/{state.owned_tag_rulesets[0]}", _copy_ruleset(TAG_RULESET)))
-        elif state.report.get("release_tags_protected") is True:
-            draft.notes.append("another active tag ruleset already protects release tags")
         else:
             draft.writes.append(("POST", f"{base}/rulesets", _copy_ruleset(TAG_RULESET)))
 
@@ -267,28 +289,7 @@ def plan(state: State, args: BaselineOptions) -> tuple[Record, list[str], list[t
         draft.notes.append("secret scanning is unavailable (no security_and_analysis.secret_scanning); left unchanged")
     # Only touch Actions when it is on: this endpoint's `enabled` field would switch it on.
     _plan_actions(state, base, draft, skip_sha_pinning=args.skip_sha_pinning)
-    if not state.public:
-        draft.notes.append(
-            "private repository: fork PR approval, releases, vulnerability reporting, and rulesets skipped"
-        )
-        return draft.expected, draft.notes, draft.writes
-    if state.publishes:
-        draft.expected["immutable_releases"] = True
-        draft.writes.append(("PUT", f"{base}/immutable-releases", None))
-        for name, environment in state.environments.items():
-            draft.expected[f"environment.{name}.release_tags_only"] = True
-            draft.writes.append(("PUT", f"{base}/environments/{name}", environment_body(name, environment)))
-            if name in state.missing_tag_policies:
-                draft.writes.append(
-                    (
-                        "POST",
-                        f"{base}/environments/{name}/deployment-branch-policies",
-                        {"name": RELEASE_TAGS, "type": "tag"},
-                    )
-                )
-    else:
-        draft.notes.append("no GitHub release or pypi/release environment yet; immutable releases skipped")
-    _plan_public_security(state, base, draft, skip_code_scanning=args.skip_code_scanning)
+    _plan_rulesets_and_releases(state, base, draft)
     return draft.expected, draft.notes, draft.writes
 
 

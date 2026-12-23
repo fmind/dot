@@ -15,7 +15,6 @@ extend-exclude = [
 # Standalone skill scripts and CI helpers may run under system python3 -I (3.10+).
 "skills/**/scripts/*.py" = "py310"
 "skills/gcloud/references/cloud-run/templates/*.py" = "py310"
-"skills/github/references/ci-cd/templates/image-platforms.py" = "py310"
 
 [lint]
 # Add stricter repo rule families beyond dot_config/ruff/ruff.toml.
@@ -52,6 +51,3 @@ max-complexity = 10
 
 [lint.pydocstyle]
 convention = "google"
-
-[lint.isort]
-known-first-party = ["skills"]

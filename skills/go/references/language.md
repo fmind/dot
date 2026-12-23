@@ -27,7 +27,7 @@ go fix -diff ./...
 
 ### Safe I/O and subprocesses
 
-- **Confine filesystem access with `os.Root`**: Open untrusted or workspace-relative trees with `os.OpenRoot(dir)` and `defer root.Close()` to block `..` traversal and symlink escapes.
+- **Confine filesystem access with `os.Root`**: Open untrusted or workspace-relative trees with `os.OpenRoot(dir)` and `defer root.Close()` to block `..` traversal and symlink escapes. Pass relative paths only inside the root, handle symlinked workspace roots explicitly, fail closed on escaping symlinks, and perform temp-file write plus rename inside the root to prevent TOCTOU races.
 - **Read-only assets via `io/fs`**: Accept `fs.FS` in libraries and embed generated assets with `//go:embed`.
 - **Atomic file writes**: Write to a temp file in the destination directory, `chmod`, `Sync()`, `Close()`, and `os.Rename()` (removing the temp file on error).
 - **Bounded subprocesses**: Always call `exec.CommandContext(ctx, bin, args...)` with separate argv elements, bound stdout/stderr size, and never leak secrets through `os.Environ()`.

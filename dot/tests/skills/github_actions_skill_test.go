@@ -113,6 +113,21 @@ func TestCITemplateSupportsReusableNonEditableReleaseGating(t *testing.T) {
 	if !foundSetup || !hasModDownload || !hasVuln {
 		t.Fatalf("ci-go.yml missing setup=%v mod=%v vuln=%v", foundSetup, hasModDownload, hasVuln)
 	}
+	goStrategy, _ := goGate["strategy"].(map[string]any)
+	goMatrix, _ := goStrategy["matrix"].(map[string]any)
+	goInclude, _ := goMatrix["include"].([]any)
+	gotOS := make(map[string]bool)
+	for _, raw := range goInclude {
+		entry, _ := raw.(map[string]any)
+		if osName, ok := entry["os"].(string); ok {
+			gotOS[osName] = true
+		}
+	}
+	for _, wantOS := range []string{"ubuntu-26.04", "macos-15", "windows-2025"} {
+		if !gotOS[wantOS] {
+			t.Fatalf("ci-go.yml matrix missing %s (got %v)", wantOS, gotOS)
+		}
+	}
 }
 
 func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
@@ -134,7 +149,7 @@ func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
 			foundSetup = true
 			w, _ := s["with"].(map[string]any)
 			cache, hasCache := w["cache"].(bool)
-			if _, hasVer := w["version"]; hasVer || w["min_version"] != canonical || w["minimum_release_age"] != "2d" || w["install_args"] != "--locked arbitre betterleaks go shellcheck" || !hasCache || cache {
+			if _, hasVer := w["version"]; hasVer || w["min_version"] != canonical || w["minimum_release_age"] != "2d" || w["install_args"] != "--locked -- arbitre betterleaks go shellcheck" || !hasCache || cache {
 				t.Fatalf("security-go.yml bad mise-action: %v", w)
 			}
 		}
@@ -162,7 +177,7 @@ func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
 		t.Fatalf("cd-goreleaser.yml bad perms: %v", perms)
 	}
 	relSteps, _ := rel["steps"].([]any)
-	uploadIdx, attestIdx, publishIdx := -1, -1, -1
+	uploadIdx, attestIdx, publishIdx, proxyIdx := -1, -1, -1, -1
 	for i, raw := range relSteps {
 		s, _ := raw.(map[string]any)
 		run, _ := s["run"].(string)
@@ -170,7 +185,7 @@ func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
 		if strings.HasPrefix(uses, "jdx/mise-action@") {
 			w, _ := s["with"].(map[string]any)
 			cache, hasCache := w["cache"].(bool)
-			if _, hasVer := w["version"]; hasVer || w["min_version"] != canonical || w["minimum_release_age"] != "2d" || w["install_args"] != "--locked go goreleaser" || !hasCache || cache {
+			if _, hasVer := w["version"]; hasVer || w["min_version"] != canonical || w["minimum_release_age"] != "2d" || w["install_args"] != "--locked -- go goreleaser" || !hasCache || cache {
 				t.Fatalf("cd-goreleaser.yml bad mise-action: %v", w)
 			}
 		}
@@ -183,12 +198,17 @@ func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
 				attestIdx = i
 			}
 		}
-		if strings.Contains(run, "gh release edit") && strings.Contains(run, "--draft=false") {
+		if strings.Contains(run, "gh release edit") && strings.Contains(run, "--draft=false") && strings.Contains(run, "--verify-tag") {
 			publishIdx = i
 		}
+		if env, ok := s["env"].(map[string]any); ok && env["GOPROXY"] == "https://proxy.golang.org" && strings.Contains(run, "go list -m") {
+			if _, hasTag := env["TAG"]; hasTag {
+				proxyIdx = i
+			}
+		}
 	}
-	if uploadIdx < 0 || attestIdx <= uploadIdx || publishIdx <= attestIdx {
-		t.Fatalf("cd-goreleaser.yml bad ordering: upload=%d attest=%d publish=%d", uploadIdx, attestIdx, publishIdx)
+	if uploadIdx < 0 || attestIdx <= uploadIdx || publishIdx <= attestIdx || proxyIdx <= publishIdx {
+		t.Fatalf("cd-goreleaser.yml bad ordering: upload=%d attest=%d publish=%d proxy=%d", uploadIdx, attestIdx, publishIdx, proxyIdx)
 	}
 
 	cdLib := readYAMLMap(t, filepath.Join(root, "skills/github/references/ci-cd/templates/cd-go-lib.yml"))
@@ -205,7 +225,7 @@ func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
 		if uses, ok := s["uses"].(string); ok && strings.HasPrefix(uses, "jdx/mise-action@") {
 			w, _ := s["with"].(map[string]any)
 			cache, hasCache := w["cache"].(bool)
-			hasLibSetup = w["install_args"] == "--locked go" && hasCache && !cache
+			hasLibSetup = w["install_args"] == "--locked -- go" && hasCache && !cache
 		}
 		if env, ok := s["env"].(map[string]any); ok {
 			if run, _ := s["run"].(string); env["GOPROXY"] == "https://proxy.golang.org" && strings.Contains(run, "go list -m") {
@@ -433,11 +453,11 @@ func TestEveryPlatformIsVerifiedBeforeIndexPromotion(t *testing.T) {
 		}
 	}
 	py := testkit.RequireNativeBinary(t, "python3")
-	helperSrc := filepath.Join(root, "skills/github/references/ci-cd/templates/image-platforms.py")
+	jq := testkit.RequireNativeBinary(t, "jq")
 
 	for _, problem := range []string{
-		"none", "missing-arm64", "missing-platform", "unexpected-platform",
-		"duplicate", "invalid-digest", "arm64-scan", "arm64-attestation", "older-release",
+		"none", "variant-canon", "missing-arm64", "missing-platform", "unexpected-platform",
+		"duplicate", "invalid-digest", "bad-platforms", "arm64-scan", "arm64-attestation", "older-release",
 	} {
 		t.Run(problem, func(t *testing.T) {
 			t.Parallel()
@@ -452,6 +472,8 @@ func TestEveryPlatformIsVerifiedBeforeIndexPromotion(t *testing.T) {
 			switch problem {
 			case "missing-arm64":
 				manifests = manifests[:1]
+			case "variant-canon":
+				manifests[1]["platform"] = map[string]any{"os": "linux", "architecture": "arm64", "variant": "v8"}
 			case "missing-platform":
 				delete(manifests[1], "platform")
 			case "unexpected-platform":
@@ -495,9 +517,12 @@ if name == "gh":
 			}
 			ghOut := writeFile(t, tmp, "github_output", "")
 			callsPath := filepath.Join(tmp, "calls.jsonl")
-			copyFile(t, helperSrc, filepath.Join(tmp, ".github/scripts/image-platforms.py"))
+			runPlatforms := platforms
+			if problem == "bad-platforms" {
+				runPlatforms = "linux/amd64;evil"
+			}
 			env := []string{
-				"PATH=" + tmp + string(os.PathListSeparator) + filepath.Dir(py) + string(os.PathListSeparator) + "/usr/bin:/bin",
+				"PATH=" + tmp + string(os.PathListSeparator) + filepath.Dir(jq) + string(os.PathListSeparator) + filepath.Dir(py) + string(os.PathListSeparator) + "/usr/bin:/bin",
 				"RUNNER_TEMP=" + tmp,
 				"GITHUB_OUTPUT=" + ghOut,
 				"GITHUB_REPOSITORY=example/project",
@@ -508,7 +533,7 @@ if name == "gh":
 				"ARM64=" + arm64,
 				"IMAGE=ghcr.io/example/project@" + index,
 				"IMAGE_REPOSITORY=ghcr.io/example/project",
-				"PLATFORMS=" + platforms,
+				"PLATFORMS=" + runPlatforms,
 				"IDENTITY=fixture",
 				"ISSUER=fixture",
 				"RELEASE_TAG=v1.2.3",
@@ -536,7 +561,7 @@ if name == "gh":
 					}
 				}
 			}
-			wantOK := problem == "none" || problem == "older-release"
+			wantOK := problem == "none" || problem == "variant-canon" || problem == "older-release"
 			if (lastCode == 0) != wantOK {
 				t.Fatalf("problem=%s code=%d wantOK=%v stderr=%s", problem, lastCode, wantOK, lastErr)
 			}
@@ -567,45 +592,5 @@ if name == "gh":
 				t.Fatalf("older release must not move latest: %v", promoted[0])
 			}
 		})
-	}
-}
-
-func TestImagePlatformsCLIAndErrors(t *testing.T) {
-	t.Parallel()
-	const script = "skills/github/references/ci-cd/templates/image-platforms.py"
-	tmp := t.TempDir()
-	amd64 := "sha256:" + strings.Repeat("1", 64)
-	arm64 := "sha256:" + strings.Repeat("2", 64)
-	p := writeFile(t, tmp, "index.json", mustJSON(t, map[string]any{
-		"manifests": []any{
-			map[string]any{"platform": map[string]any{"os": "linux", "architecture": "amd64"}, "digest": amd64},
-			map[string]any{"platform": map[string]any{"os": "linux", "architecture": "arm64", "variant": "v8"}, "digest": arm64},
-		},
-	}))
-	res := testkit.RunPythonScript(t, script, testkit.RunOpts{}, p, "linux/amd64,linux/arm64")
-	if res.ExitCode != 0 || !slices.Equal(splitLines(res.Stdout), []string{"linux/amd64\t" + amd64, "linux/arm64\t" + arm64}) {
-		t.Fatalf("canonicalization failed: %+v", res)
-	}
-
-	pOne := writeFile(t, tmp, "one.json", mustJSON(t, map[string]any{
-		"manifests": []any{
-			map[string]any{"platform": map[string]any{"os": "linux", "architecture": "amd64"}, "digest": amd64},
-		},
-	}))
-	if r := testkit.RunPythonScript(t, script, testkit.RunOpts{}, pOne, "linux/amd64;evil"); r.ExitCode != 1 || (!strings.Contains(strings.ToLower(r.Stderr), "invalid") && !strings.Contains(strings.ToLower(r.Stderr), "malformed")) {
-		t.Fatalf("bad token unexpected: %+v", r)
-	}
-	if r := testkit.RunPythonScript(t, script, testkit.RunOpts{}, pOne, "linux/amd64,linux/arm64"); r.ExitCode != 1 || !strings.Contains(r.Stderr, "linux/arm64") {
-		t.Fatalf("missing platform unexpected: %+v", r)
-	}
-
-	pExtra := writeFile(t, tmp, "extra.json", mustJSON(t, map[string]any{
-		"manifests": []any{
-			map[string]any{"platform": map[string]any{"os": "linux", "architecture": "amd64"}, "digest": amd64},
-			map[string]any{"platform": map[string]any{"os": "linux", "architecture": "s390x"}, "digest": arm64},
-		},
-	}))
-	if r := testkit.RunPythonScript(t, script, testkit.RunOpts{}, pExtra, "linux/amd64"); r.ExitCode != 1 || !strings.Contains(r.Stderr, "linux/s390x") || !strings.Contains(r.Stderr, "Error:") {
-		t.Fatalf("unexpected platform error: %+v", r)
 	}
 }

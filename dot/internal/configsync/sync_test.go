@@ -2,17 +2,15 @@ package configsync_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/errs"
-	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 func TestJSONCPreserves64BitIntegersAndStripsComments(t *testing.T) {
@@ -93,7 +91,7 @@ func TestSyncConfigsCheckDiffJSONAndSkillPruning(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := configsync.Run(t.Context(), s, configsync.Options{Source: src, Diff: true, Quiet: true}); errs.CodeOf(err) != errs.CodeUsage {
@@ -166,52 +164,22 @@ func TestUnifiedDiffContextPrefixIsSpace(t *testing.T) {
 	}
 }
 
-func TestSyncConfigsRunsHooksForExplicitNonDefaultSource(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	src := filepath.Join(home, "worktree")
+func TestShellYAMLRejectsMultiDocumentStream(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	src := filepath.Join(tmp, "src")
+	home := filepath.Join(tmp, "home")
 	if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	supDir := filepath.Join(src, "dot_agents", "supagents")
-	if err := os.MkdirAll(supDir, 0o755); err != nil {
+	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(supDir, "fmind-review-code.md"), []byte("# code\n"), 0o644); err != nil {
+	multi := "- target: \"~/.profile\"\n  blocks:\n    - name: a\n      position: bottom\n      body: \"export A=1\"\n---\n- target: \"~/.bashrc\"\n  blocks:\n    - name: b\n      position: bottom\n      body: \"export B=2\"\n"
+	if err := os.WriteFile(filepath.Join(src, "configs/shell.yaml"), []byte(multi), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fakeBin := filepath.Join(home, "bin")
-	if err := os.MkdirAll(fakeBin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(fakeBin, "supagents"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", fakeBin)
-
-	results, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{
-		Source: src,
-		Home:   home,
-		OSName: "linux",
-		Write:  false,
-		Runner: hookStubRunner{runFn: func(_ context.Context, args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-			if filepath.Base(args[0]) == "supagents" && len(args) >= 2 && args[1] == "--version" {
-				return runner.CommandResult{Stdout: "supagents 1.0.0\n"}, nil
-			}
-			return runner.CommandResult{}, nil
-		}},
-	})
-	if err != nil {
-		t.Fatalf("SyncConfigs failed: %v", err)
-	}
-	found := false
-	for _, r := range results {
-		if r.Spec == "hook:supagents" && r.Status == "changed" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("expected hook:supagents changed result for explicit non-default source, got %+v", results)
+	if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux"}); err == nil {
+		t.Fatal("expected multi-document shell.yaml rejection")
 	}
 }

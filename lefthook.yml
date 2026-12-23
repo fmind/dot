@@ -12,8 +12,9 @@ pre-commit:
       run: dprint fmt --allow-no-files -- {staged_files}
       stage_fixed: true
     - name: format Go
-      glob: "dot/**/*.go"
-      run: golangci-lint fmt -c dot/.golangci.yml -- {staged_files}
+      root: dot/
+      glob: "**/*.go"
+      run: golangci-lint fmt -- {staged_files}
       stage_fixed: true
     - name: format Lua
       glob: "**/*.lua"
@@ -21,11 +22,11 @@ pre-commit:
       stage_fixed: true
     - name: sort Python imports
       glob: "**/*.py"
-      run: uv run --locked --no-sync --project tests ruff check --select=I --fix-only -- {staged_files}
+      run: ruff check --select=I --fix-only -- {staged_files}
       stage_fixed: true
     - name: format Python
       glob: "**/*.py"
-      run: uv run --locked --no-sync --project tests ruff format -- {staged_files}
+      run: ruff format -- {staged_files}
       stage_fixed: true
     - name: format shell scripts
       glob: "{install.sh,run_*.sh,dot_local/bin/executable_*,dot_local/libexec/systemd/executable_*}"
@@ -43,15 +44,6 @@ pre-commit:
             run: betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
           - name: check privacy
             run: go -C dot run ./cmd/dot privacy --staged -q ..
-          - name: check mermaid (staged)
-            glob: "{README.md,skills/**/*.md,.agents/skills/**/*.md,dot_agents/**/*.md,**/*.mmd}"
-            exclude:
-              - ".agents/calibrations/**"
-              - "skills/diagrams-as-code/references/mermaid/references/catalog-*.md"
-            run: python3 -I skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --strict-warnings -- {staged_files}
-          - name: check mermaid catalog (staged)
-            glob: "skills/diagrams-as-code/references/mermaid/references/catalog-*.md"
-            run: python3 -I skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --strict-warnings --allow-v13-only -- {staged_files}
 pre-push:
   jobs:
     - name: run check

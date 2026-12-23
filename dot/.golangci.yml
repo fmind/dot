@@ -9,18 +9,20 @@ run:
   allow-parallel-runners: true
 formatters:
   enable:
+    - gci
     - gofumpt
     - goimports
   settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - localmodule
     gofumpt:
-      module-path: github.com/fmind/dot/dot
       extra:
         group-params: true
         clothe-returns: true
         balance-calls: true
-    goimports:
-      local-prefixes:
-        - github.com/fmind/dot/dot
 linters:
   default: standard
   enable:
@@ -74,16 +76,13 @@ linters:
     - reassign
     - recvcheck
     - revive
-    - rowserrcheck
     - sloglint
     - spancheck
-    - sqlclosecheck
     - testableexamples
     - thelper
     - tparallel
     - unconvert
     - unparam
-    - unqueryvet
     - usestdlibvars
     - usetesting
     - wastedassign
@@ -124,9 +123,6 @@ linters:
         - hugeParam
         - rangeValCopy
     gosec:
-      excludes:
-        - G115 # Local CLI syscall/fd/uid integer conversions are noisy false positives.
-        - G304 # Local dotfile/repo CLI reads caller- and config-specified paths by design.
       config:
         global:
           # Ignore native #nosec so all suppressions use //nolint:gosec audited by nolintlint.

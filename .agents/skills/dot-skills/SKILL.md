@@ -51,7 +51,7 @@ dot context --check --details
 - `dot sync` prunes broken `~/.agents/skills/<name>` symlinks pointing into this checkout while preserving foreign links and directories.
 
 ```bash
-rg <old-name> skills .agents/skills dot tests
+rg <old-name> skills .agents/skills dot
 ```
 
 ## Gotchas

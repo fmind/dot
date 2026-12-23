@@ -1,0 +1,14 @@
+# :schema https://raw.githubusercontent.com/astral-sh/ty/main/ty.schema.json
+# Docs: https://docs.astral.sh/ty/configuration/
+
+[terminal]
+output-format = "concise"
+
+[analysis]
+respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]`; reject `# type: ignore`
+return-type-inference = "always" # infer returns on unannotated helpers
+
+[rules]
+all = "error" # enable all ty rules, opting out only of noisy gradual-typing checks
+redundant-condition-strict = "ignore" # allow defensive checks on narrowed or gradual types
+truthiness-test-of-none-union = "ignore" # allow idiomatic truthiness checks on str | None

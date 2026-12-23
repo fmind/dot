@@ -55,7 +55,7 @@ func miseEnv(cfg, ws string) map[string]string {
 }
 
 func copyFile(src, dst string) error {
-	data, err := os.ReadFile(src)
+	data, err := os.ReadFile(src) //nolint:gosec // G304: copies repo mise config/lock file into temp staging dir.
 	if err != nil {
 		return err
 	}
@@ -164,7 +164,7 @@ func readIncomingSidecars(cfg string, sidecars []string) (map[string][]byte, []s
 			if isSymlink(full) || !isFile(full) {
 				continue
 			}
-			data, err := os.ReadFile(full)
+			data, err := os.ReadFile(full) //nolint:gosec // G304: reads staged non-symlink sidecar lockfile validated under locks/.
 			if err != nil {
 				return nil, nil, err
 			}
@@ -219,7 +219,7 @@ func syncBundleBack(cfg, source string, sidecars []string) error {
 			return err
 		}
 	}
-	lockData, err := os.ReadFile(filepath.Join(cfg, "mise.lock"))
+	lockData, err := os.ReadFile(filepath.Join(cfg, "mise.lock")) //nolint:gosec // G304: reads staged mise.lock from temp dir.
 	if err != nil {
 		return err
 	}
@@ -231,7 +231,7 @@ func syncBundleBack(cfg, source string, sidecars []string) error {
 }
 
 func readTOMLMap(p string) (map[string]any, error) {
-	data, err := os.ReadFile(p)
+	data, err := os.ReadFile(p) //nolint:gosec // G304: reads repo or staged mise TOML file.
 	if err != nil {
 		return nil, err
 	}

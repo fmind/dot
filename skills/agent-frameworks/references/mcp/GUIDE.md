@@ -13,8 +13,8 @@ Build typed MCP tools, resources, prompts, and clients with the official `mcp` P
 
 ### 1. Initialize and lock
 
-- Start from [python/foundation bootstrap](../../../python/references/foundation/references/bootstrap.md) and install `mcp` per [agent-frameworks](../../SKILL.md#workflow) (pulls `uvicorn`, `starlette`, `httpx2`, `pyjwt[crypto]`).
-- Copy [server.py](templates/server.py) to `src/<pkg>/server.py` and [main.py.template](../../../python/references/argparse/templates/main.py.template) to `src/<pkg>/__main__.py`, re-export `__version__, main, server` in `__init__.py`, and set `[project.scripts]` `<slug> = "<pkg>:main"`.
+- Start from [python/foundation bootstrap](../../../python/references/foundation/references/bootstrap.md) and install `mcp` per [agent-frameworks](../../SKILL.md#workflow).
+- Copy [server.py](templates/server.py) to `src/<pkg>/server.py` and [main.py.template](../../../python/references/argparse/templates/main.py.template) to `src/<pkg>/__main__.py`, export `__version__, main, server` in `__init__.py`, and set `<slug> = "<pkg>:main"`.
 
 ```bash
 uv add "mcp>=2"
@@ -24,7 +24,7 @@ uv add "mcp>=2"
 
 - Type-hint and document handlers in `mcp.server` for JSON Schemas, declaring `pydantic` directly for `BaseModel` types.
 - Prefix tools `<service>_<tool>` (no `*_mcp_*`), paginate with cursor plus total, and return actionable errors.
-- Set `ToolAnnotations` (`read_only_hint`, `destructive_hint`, `idempotent_hint`, `open_world_hint`), noting hints never replace auth.
+- Use `ToolAnnotations` (`read_only_hint`, `destructive_hint`, `idempotent_hint`, `open_world_hint`). Hints never replace auth.
 
 ### 3. Select transport
 
@@ -38,8 +38,8 @@ uv run --locked <slug> --transport streamable-http --host 127.0.0.1 --port 8000
 
 ### 4. Test in-process and over stdio
 
-- Adapt [test_protocol.py.template](templates/test_protocol.py.template) with `Client(server)` plus one unmocked `Client(StdioServerParameters(command=sys.executable, args=["-m", "<pkg>"]))` test.
-- Before release, evaluate ~10 multi-tool read-only questions per [evaluation](../evaluation/GUIDE.md).
+- Use [test_protocol.py.template](templates/test_protocol.py.template) with `Client(server)` and one `Client(StdioServerParameters(command=sys.executable, args=["-m", "<pkg>"]))` test.
+- Run ~10 multi-tool read-only evals per [evaluation](../evaluation/GUIDE.md) before release.
 
 ```bash
 uv run --locked pytest -q
@@ -47,9 +47,9 @@ uv run --locked pytest -q
 
 ### 5. Harden HTTP, build clients, and ship
 
-- Check `Origin`, bind dev to `127.0.0.1`, enforce OAuth or workload identity remotely, and authorize each call.
-- Use `async with Client(<url-or-stdio>) as client`, capping timeouts and payloads and testing unknown tools, bad args, cancellation, and errors.
-- Ship via [containerize](../../../infra/references/containerize/GUIDE.md), [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md), and [mcp-setup](../../../agent-harnesses/references/mcp-setup.md), then verify live.
+- Check `Origin`, bind dev to `127.0.0.1`, enforce remote OAuth/workload identity, and authorize each call.
+- Use `async with Client(...)`, capping timeouts/payloads and testing unknown tools, bad args, cancellation, and errors.
+- Ship via [containerize](../../../infra/references/containerize/GUIDE.md), [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md), and [mcp-setup](../../../agent-harnesses/references/mcp-setup.md).
 
 ## Gotchas
 
@@ -61,7 +61,7 @@ uv run --locked pytest -q
 
 ### Protocol extensions and auth
 
-- **Deprecations**: Sessions and `initialize` are dropped (legacy fallback), and Roots, Sampling, Logging, and DCR yield to state args, stderr/OTel logs, and Client ID Metadata Documents.
+- **Deprecations**: Sessions/`initialize` are dropped (legacy fallback). Roots, Sampling, Logging, and DCR yield to state args, stderr/OTel, and Client ID Metadata Documents.
 - **Auth and middleware**: Use `BrowserAuth`, `ClientCredentialsAuth`, `FileOAuthStore`, `MethodMiddleware`, `OutgoingMiddleware`, typed `MCPError`, and `keep_open_on_network_error=True`.
 - **Untrusted skills**: Treat SEP-2640 skills as untrusted input.
 
@@ -73,7 +73,11 @@ uv run --locked pytest -q
 
 ## Go SDK (`modelcontextprotocol/go-sdk`)
 
-- Pair [server.go.template](templates/server.go.template) and [test_protocol.go.template](templates/test_protocol.go.template) with [go/foundation](../../../go/references/foundation/GUIDE.md) for stdio and `NewInMemoryTransports()`, extending optionally with `NewStreamableHTTPHandler` at `/mcp` and stdio subprocess tests.
+- Pair [server.go.template](templates/server.go.template) and [test_protocol.go.template](templates/test_protocol.go.template) with [go/foundation](../../../go/references/foundation/GUIDE.md) for stdio, `NewInMemoryTransports()`, and optional `mcp.NewStreamableHTTPHandler` at `/mcp`.
+- **Stateless HTTP**: Set `Stateless: true` and `JSONResponse: true` on `mcp.StreamableHTTPOptions` for Cloud Run, plus `Cache-Control: no-cache, no-transform` on `/mcp`.
+- **Reject non-`POST`**: Return `405` with `Allow: POST` for `GET`/`DELETE`/other methods so idle SSE streams cannot hold slots.
+- **Strict schemas**: Set `additionalProperties: false` via `google/jsonschema-go`, reject unknown keys, and return `-32602` (`InvalidParams`) for unknown tools/prompts.
+- **Origin guards**: Validate `Host`, `Origin`, and `Sec-Fetch-Site` on `/mcp` (public origin + dev loopback) and cap bodies via `http.MaxBytesReader`.
 
 ## Official Skills
 

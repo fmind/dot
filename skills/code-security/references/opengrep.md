@@ -35,7 +35,7 @@ opengrep test .opengrep/rules && opengrep validate .opengrep/rules
 
 - **`opengrep/opengrep-rules` is archived read-only**: Its stale snapshot lacks `httpx2`, `psycopg` v3, modern FastAPI, and `joserfc` rules, carries Commons Clause v1.0, and has only one `interfile: true` Python rule.
 - **Avoid wholesale `python/` or IaC scans**: `opengrep-rules/python/` carries ~29% non-security rules, while `terraform/` and `yaml/github-actions/` duplicate Trivy and `arbitre`.
-- **Scope vendored subsets**: Pin any vendored `*/security/` subset to a commit SHA and pair it with `.opengrep/rules/` or [CodeQL](../templates/codeql.yml).
+- **Scope vendored subsets**: Pin any vendored `*/security/` subset to a commit SHA and pair it with `.opengrep/rules/`.
 
 ## Project CI / Mise task (opt-in)
 

@@ -136,6 +136,13 @@ func TestEffectiveVersionStampedAndFallback(t *testing.T) {
 	if _, err := buildinfo.FormatStamp("1.2.3", "short"); err == nil {
 		t.Fatal("FormatStamp accepted invalid digest")
 	}
+	if !strings.HasSuffix(buildinfo.VersionTarget, "/internal/buildinfo.Version") || strings.HasPrefix(buildinfo.VersionTarget, ".") {
+		t.Fatalf("unexpected VersionTarget %q", buildinfo.VersionTarget)
+	}
+	if !strings.HasSuffix(buildinfo.StampTarget, "/internal/buildinfo.Stamp") || strings.HasPrefix(buildinfo.StampTarget, ".") {
+		t.Fatalf("unexpected StampTarget %q", buildinfo.StampTarget)
+	}
+
 	gotFlags, err := buildinfo.LDFlags("1.2.3", digest64)
 	wantFlags := "-s -w -X " + buildinfo.StampTarget + "=dot-buildinfo/v1:1.2.3:" + digest64 + ";"
 	if err != nil || gotFlags != wantFlags {
@@ -148,8 +155,8 @@ func TestEffectiveVersionStampedAndFallback(t *testing.T) {
 		ldflags string
 		want    string
 	}{
-		{name: "version", ldflags: "-X github.com/fmind/dot/dot/internal/buildinfo.Version=1.2.3", want: "dot version 1.2.3\n"},
-		{name: "stamped", ldflags: "-X github.com/fmind/dot/dot/internal/buildinfo.Stamp=dot-buildinfo/v1:1.2.3:;", want: "dot version 1.2.3\n"},
+		{name: "version", ldflags: "-X " + buildinfo.VersionTarget + "=1.2.3", want: "dot version 1.2.3\n"},
+		{name: "stamped", ldflags: "-X " + buildinfo.StampTarget + "=dot-buildinfo/v1:1.2.3:;", want: "dot version 1.2.3\n"},
 		{name: "unstamped_fallback", ldflags: "", want: "dot version dev\n"},
 	}
 	for _, tc := range cases {

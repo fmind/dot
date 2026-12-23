@@ -158,7 +158,7 @@ func validateSpecRemove(specPath string, obj map[string]any) error {
 }
 
 func loadSpec(specPath string) (map[string]any, error) {
-	data, err := os.ReadFile(specPath)
+	data, err := os.ReadFile(specPath) //nolint:gosec // G304: reads declarative JSON config spec from source checkout.
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +216,7 @@ func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText,
 }
 
 func readRegularUTF8(p, label string) (string, error) {
-	data, err := os.ReadFile(p)
+	data, err := os.ReadFile(p) //nolint:gosec // G304: reads validated non-symlink target config file under home.
 	if err != nil {
 		return "", errs.New(errs.CodeRuntime, fmt.Sprintf("failed to read %s %s: %v", label, p, err))
 	}
@@ -284,7 +284,7 @@ func readExistingConfig(target, home string) (text string, info os.FileInfo, exi
 	return text, info, true, err
 }
 
-func syncOneSpec(ctx context.Context, specPath, home, activeOS string, write bool) (Result, error) {
+func syncOneSpec(ctx context.Context, specPath, home, activeOS string, write, wantDiff bool) (Result, error) {
 	spec, err := loadSpec(specPath)
 	if err != nil {
 		return Result{}, err
@@ -322,7 +322,10 @@ func syncOneSpec(ctx context.Context, specPath, home, activeOS string, write boo
 		}
 		return Result{Spec: filepath.Base(specPath), Target: target, Status: "changed", Reason: note, Diff: "# " + label + ": " + note + "\n"}, nil
 	}
-	diffText := UnifiedDiff(ctx, existing, rendered, "a/"+label, "b/"+label)
+	diffText := ""
+	if wantDiff {
+		diffText = UnifiedDiff(ctx, existing, rendered, "a/"+label, "b/"+label)
+	}
 	if write {
 		if err := ensurePrivateParents(filepath.Dir(target), home); err != nil {
 			return Result{}, err

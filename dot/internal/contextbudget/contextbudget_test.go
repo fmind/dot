@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/errs"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 func writeFile(t *testing.T, p, content string) {
@@ -51,7 +51,7 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	err = contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true, Quiet: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
@@ -94,6 +94,9 @@ func TestParseFrontmatterRejectsDuplicatesAndNesting(t *testing.T) {
 	if _, _, err := contextbudget.ParseFrontmatter("---\nname: &n alpha\ndescription: *n\n---\n", "alias.md"); err == nil {
 		t.Fatal("expected YAML alias error in frontmatter")
 	}
+	if _, _, err := contextbudget.ParseFrontmatter("---\nname: a\ndescription: ok\n...\nname: b\n---\n", "multi.md"); err == nil {
+		t.Fatal("expected multi-document YAML frontmatter error")
+	}
 }
 
 func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
@@ -108,7 +111,7 @@ func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
 	writeFile(t, filepath.Join(proj, "AGENTS.md"), "# Local\n")
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src}); err != nil {
@@ -122,8 +125,8 @@ func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
 	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Details: true}); err != nil {
 		t.Fatalf("details run failed: %v", err)
 	}
-	if !strings.Contains(out.String(), "DISC_TOK") || !strings.Contains(out.String(), "alpha") {
-		t.Fatalf("unexpected details output:\n%s", out.String())
+	if !strings.Contains(out.String(), "DISC_TOK") || !strings.Contains(out.String(), "alpha") || !strings.Contains(out.String(), "AGENTS.md") {
+		t.Fatalf("unexpected details output (must include AGENTS.md):\n%s", out.String())
 	}
 
 	out.Reset()
@@ -137,7 +140,7 @@ func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
 	// Duplicate skill triggers failing text errors under --check --quiet.
 	writeFile(t, filepath.Join(proj, ".agents/skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: Dup.\n---\n")
 	var failOut bytes.Buffer
-	sErr := state.New("", true, strings.NewReader(""), &failOut, &bytes.Buffer{})
+	sErr := cli.New("", true, strings.NewReader(""), &failOut, &bytes.Buffer{})
 	sErr.Home = home
 	err := contextbudget.Run(sErr, contextbudget.Options{Project: proj, Source: src, Check: true, Quiet: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Rebuild bat's theme cache when the pinned theme archive or theme file changes.
+# hash: {{ if stat (joinPath .chezmoi.sourceDir ".chezmoiexternal.toml.tmpl") }}{{ include ".chezmoiexternal.toml.tmpl" | sha256sum }}{{ end }} {{ if stat (joinPath .chezmoi.sourceDir "dot_config/bat/themes/symlink_fmind.tmTheme.tmpl") }}{{ include "dot_config/bat/themes/symlink_fmind.tmTheme.tmpl" | sha256sum }}{{ end }}
+set -eu
+bat="${HOME}/.local/share/mise/shims/bat"
+[ -x "${bat}" ] || bat="$(command -v bat 2>/dev/null || true)"
+[ -n "${bat}" ] && [ -f "${HOME}/.config/bat/themes/fmind.tmTheme" ] || exit 0
+"${bat}" cache --build >/dev/null

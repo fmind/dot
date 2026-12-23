@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/auth"
+	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
-	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 type stubRunner struct {
@@ -39,11 +39,11 @@ func (s *stubRunner) Interactive(_ context.Context, args []string, _ runner.Inte
 func (s *stubRunner) RequiresTTY() bool { return false }
 
 func readyGitHubJSON(tokenSource string) string {
-	return `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(policy.GitHubScopes, ", ") + `","tokenSource":"` + tokenSource + `"}]}}`
+	return `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(config.GitHubScopes, ", ") + `","tokenSource":"` + tokenSource + `"}]}}`
 }
 
 func readyWorkspaceJSON(extra ...string) string {
-	scopes := append(append([]string(nil), policy.WorkspaceScopes...), extra...)
+	scopes := append(append([]string(nil), config.WorkspaceScopes...), extra...)
 	b, err := json.Marshal(map[string]any{"auth_method": "oauth", "token_valid": true, "scopes": scopes})
 	if err != nil {
 		panic(err)
@@ -57,7 +57,7 @@ func TestDryRunTextContracts(t *testing.T) {
 	t.Setenv("SSH_TTY", "1")
 
 	var out bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Runner = &stubRunner{}
 
 	if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace", DryRun: true}); err != nil {
@@ -92,7 +92,7 @@ func TestCheckTextQuietAndFlagConflicts(t *testing.T) {
 	wsPayload := `{"auth_method":"none","token_valid":false}`
 
 	var out, errBuf bytes.Buffer
-	s := state.New("", true, strings.NewReader(""), &out, &errBuf)
+	s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
 	s.Runner = &stubRunner{runFn: func(args []string) (runner.CommandResult, error) {
 		switch args[0] {
 		case "gh":
@@ -165,7 +165,7 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 
 	t.Run("workspace_grant_and_env_reject", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		s := state.New("", true, strings.NewReader(""), &out, &errBuf)
+		s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
 		calls := 0
 		r := &stubRunner{runFn: func([]string) (runner.CommandResult, error) {
 			calls++
@@ -210,7 +210,7 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 
 	t.Run("github_login_refresh_and_plaintext_warn", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		s := state.New("", true, strings.NewReader(""), &out, &errBuf)
+		s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
 		step := 0
 		r := &stubRunner{runFn: func([]string) (runner.CommandResult, error) {
 			step++
@@ -248,7 +248,7 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 
 	t.Run("gcp_login_and_env_reject", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		s := state.New("", true, strings.NewReader(""), &out, &errBuf)
+		s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
 		probes := 0
 		r := &stubRunner{runFn: func([]string) (runner.CommandResult, error) {
 			probes++
@@ -280,10 +280,10 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 
 	scopes, err := auth.OneOffScopes(
 		[]string{"read:project", "read:project", "repo"},
-		policy.GitHubScopes,
+		config.GitHubScopes,
 		nil,
 		nil,
-		policy.GitHubForbiddenScopes,
+		config.GitHubForbiddenScopes,
 	)
 	if err != nil || len(scopes) != 1 || scopes[0] != "read:project" {
 		t.Fatalf("OneOffScopes dedup = (%v, %v)", scopes, err)
@@ -291,7 +291,7 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 	if _, err := auth.OneOffScopes([]string{"bad scope!"}, nil, nil, nil, nil); errs.CodeOf(err) != errs.CodeUsage {
 		t.Fatalf("expected invalid scope usage error, got %v", err)
 	}
-	if _, err := auth.OneOffScopes([]string{"admin:enterprise"}, nil, nil, nil, policy.GitHubForbiddenScopes); errs.CodeOf(err) != errs.CodeUsage {
+	if _, err := auth.OneOffScopes([]string{"admin:enterprise"}, nil, nil, nil, config.GitHubForbiddenScopes); errs.CodeOf(err) != errs.CodeUsage {
 		t.Fatalf("expected forbidden scope usage error, got %v", err)
 	}
 
@@ -308,7 +308,7 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 		t.Fatalf("live gh 401 entry = (%+v, %v), want nil/nil", entry, err)
 	}
 
-	s := state.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	s := cli.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 	s.Runner = &stubRunner{runFn: func([]string) (runner.CommandResult, error) {
 		return runner.CommandResult{ReturnCode: 2}, nil
 	}}

@@ -35,16 +35,16 @@ gh auth logout && dot login github
 
 ### Scope limits and policies
 
-- **50-scope hard limit**: Google's consent screen hangs above 50 scopes, so `dot login workspace` bundles the scopes in [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) and refuses more than 50 total.
+- **50-scope hard limit**: Google's consent screen hangs above 50 scopes, so `dot login workspace` bundles the scopes in [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/config/policy.go) and refuses more than 50 total.
 - **`auth.workspace.extra_scopes`**: Because `gws` replaces its grant on login, `extra_scopes` appends to the bundled scopes up to 50.
 - **Temporary `--grant`**: Pass `--grant <scope>` for one task, then revert with `dot login workspace --force` or `dot login github`.
-- **Forbidden scopes**: [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) blocks enterprise-admin GitHub scopes and overly broad Workspace scopes like `https://mail.google.com/` and `cloud-platform`.
+- **Forbidden scopes**: [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/config/policy.go) blocks enterprise-admin GitHub scopes and overly broad Workspace scopes like `https://mail.google.com/` and `cloud-platform`.
 
 ## GCP ADC
 
 ### Bundled scopes
 
-- `dot login gcp` requests `GCPADCScopes` from [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) so BigQuery, Cloud SQL, and logging scopes stay bundled.
+- `dot login gcp` requests `GCPADCScopes` from [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/config/policy.go) so BigQuery, Cloud SQL, and logging scopes stay bundled.
 - Unset `GOOGLE_APPLICATION_CREDENTIALS` before updating ADC, and rerun `dot login gcp --force` if `gcloud auth login --update-adc` overwrites scopes.
 
 ```bash
@@ -78,7 +78,7 @@ dot login github --grant write:ssh_signing_key
 gh ssh-key add ~/.ssh/id_ed25519_signing.pub --type signing --title "git signing $(date +%F)"
 dot login github
 printf '*@example.com namespaces="git" %s\n' "$(cat ~/.ssh/id_ed25519_signing.pub)" >>"$(chezmoi source-path)/dot_config/git/allowed_signers"
-chezmoi apply ~/.gitconfig ~/.config/git/allowed_signers ~/.config/git/personal.gitconfig ~/.config/jj/config.toml ~/.config/jj/conf.d/zz-personal.toml
+chezmoi apply ~/.gitconfig ~/.config/git/allowed_signers ~/.config/git/personal.gitconfig
 ```
 
 Commit [`allowed_signers`](https://github.com/fmind/dot/blob/main/dot_config/git/allowed_signers) for local verification (`git log --show-signature`), then enable [vigilant mode](https://docs.github.com/en/authentication/managing-commit-signature-verification/displaying-verification-statuses-for-all-of-your-commits) in [GitHub keys](https://github.com/settings/keys). To retire a machine while preserving historical verification, append `valid-before="YYYYMMDD"` (`namespaces="git",valid-before="YYYYMMDD"`) and delete its GitHub key.
@@ -86,7 +86,7 @@ Commit [`allowed_signers`](https://github.com/fmind/dot/blob/main/dot_config/git
 ## Documentation
 
 - [fmind/dot credentials](https://github.com/fmind/dot#credentials)
-- [dot policy.go](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go)
+- [dot policy.go](https://github.com/fmind/dot/blob/main/dot/internal/config/policy.go)
 - [auth-status](auth-status/GUIDE.md)
 - [isolation](isolation.md)
 - [contracts](contracts.md)

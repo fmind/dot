@@ -6,6 +6,7 @@
 //
 // Commands:
 //
+//	check    Run read-only static security and hygiene checks
 //	config   Show the resolved configuration file path and effective settings
 //	context  Measure AGENTS.md, skill, and subagent discovery costs and duplicates
 //	doctor   Check local workstation health (--deep probes auth and tool versions)
@@ -38,7 +39,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"slices"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -46,8 +47,8 @@ import (
 
 	"github.com/fmind/dot/dot/internal/auth"
 	"github.com/fmind/dot/dot/internal/buildinfo"
-	"github.com/fmind/dot/dot/internal/clirun"
-	"github.com/fmind/dot/dot/internal/configcmd"
+	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/doctor"
@@ -55,7 +56,7 @@ import (
 	"github.com/fmind/dot/dot/internal/privacy"
 	"github.com/fmind/dot/dot/internal/repo"
 	"github.com/fmind/dot/dot/internal/report"
-	"github.com/fmind/dot/dot/internal/state"
+	"github.com/fmind/dot/dot/internal/skillcheck"
 	"github.com/fmind/dot/dot/internal/trust"
 )
 
@@ -149,8 +150,8 @@ func effectiveBool(c *cli.Command, name string) bool {
 	return c.Root().Bool(name)
 }
 
-func stateFrom(c *cli.Command, stdin io.Reader) *state.State {
-	return state.New(effectiveString(c, "config"), effectiveBool(c, "no-color"), stdin, c.Root().Writer, c.Root().ErrWriter)
+func stateFrom(c *cli.Command, stdin io.Reader) *dotcli.State {
+	return dotcli.New(effectiveString(c, "config"), effectiveBool(c, "no-color"), stdin, c.Root().Writer, c.Root().ErrWriter)
 }
 
 var cliGlobalsOnce sync.Once
@@ -190,7 +191,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 			Flags:        flags,
 			OnUsageError: onUsage,
 			Action: func(ctx context.Context, c *cli.Command) error {
-				if err := clirun.NoArgs(c, ""); err != nil {
+				if err := dotcli.NoArgs(c, ""); err != nil {
 					return err
 				}
 				return auth.Run(ctx, stateFrom(c, stdin), auth.Options{
@@ -217,9 +218,41 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 		ConfigureShellCompletionCommand: configureFishCompletion,
 		ExitErrHandler:                  func(context.Context, *cli.Command, error) {},
 		OnUsageError:                    onUsage,
-		CommandNotFound:                 clirun.CaptureCommandNotFound(unknownCmd),
+		CommandNotFound:                 dotcli.CaptureCommandNotFound(unknownCmd),
 		Flags:                           rootFlags(),
 		Commands: []*cli.Command{
+			{
+				Name:         "check",
+				Usage:        "Run read-only static security and hygiene checks",
+				Description:  "Read-only static audits without executing untrusted code.\n\nExamples: dot check skill <dir> · dot check skill --json <dir>",
+				Flags:        sharedFlags(),
+				OnUsageError: onUsage,
+				Action: func(_ context.Context, c *cli.Command) error {
+					if c.Args().Len() > 0 {
+						return errs.NewUsage("unknown check target: " + c.Args().First() + " (expected skill)")
+					}
+					return errs.NewUsage("missing check target (expected skill)")
+				},
+				Commands: []*cli.Command{
+					{
+						Name:         "skill",
+						Usage:        "Statically audit an untrusted skill directory without executing code",
+						ArgsUsage:    "<dir>",
+						Description:  "Read-only. Flags symlinks, .git metadata, binaries, bytecode, executables outside scripts/, unsafe Unicode, hooks, and risky patterns. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check skill <dir> · dot check skill --json <dir>",
+						Flags:        append(sharedFlags(), jsonFlag()),
+						OnUsageError: onUsage,
+						Action: func(_ context.Context, c *cli.Command) error {
+							if c.Args().Len() != 1 {
+								return errs.NewUsage("expected one skill directory")
+							}
+							return skillcheck.Run(stateFrom(c, stdin), skillcheck.Options{
+								Root:   c.Args().First(),
+								AsJSON: c.Bool("json"),
+							})
+						},
+					},
+				},
+			},
 			{
 				Name:         "config",
 				Usage:        "Show the resolved configuration file path and effective settings",
@@ -227,12 +260,14 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 				Flags:        append(sharedFlags(), jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
-					if err := clirun.NoArgs(c, ""); err != nil {
+					if err := dotcli.NoArgs(c, ""); err != nil {
 						return err
 					}
-					return configcmd.Run(stateFrom(c, stdin), configcmd.Options{
-						AsJSON: c.Bool("json"),
-					})
+					res, err := stateFrom(c, stdin).LoadResult()
+					if err != nil {
+						return err
+					}
+					return config.WriteReport(res, c.Root().Writer, effectiveBool(c, "no-color"), c.Bool("json"))
 				},
 			},
 			{
@@ -249,7 +284,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 				),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
-					if err := clirun.NoArgs(c, ""); err != nil {
+					if err := dotcli.NoArgs(c, ""); err != nil {
 						return err
 					}
 					return contextbudget.Run(stateFrom(c, stdin), contextbudget.Options{
@@ -275,7 +310,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 				),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := clirun.NoArgs(c, ""); err != nil {
+					if err := dotcli.NoArgs(c, ""); err != nil {
 						return err
 					}
 					return doctor.Run(ctx, stateFrom(c, stdin), doctor.Options{
@@ -365,7 +400,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 			},
 			{
 				Name:        "sync",
-				Usage:       "Sync declarative JSON/JSONC configs, managed shell blocks, skill symlinks, and hooks",
+				Usage:       "Sync declarative JSON/JSONC configs, managed shell blocks, and skill symlinks",
 				Description: "Read-only with --diff or --check; otherwise atomically updates drifted targets while preserving host state.\n\nExamples: dot sync · dot sync --diff · dot sync --check",
 				Flags: append(sharedFlags(),
 					&cli.StringFlag{
@@ -379,7 +414,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 				),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := clirun.NoArgs(c, ""); err != nil {
+					if err := dotcli.NoArgs(c, ""); err != nil {
 						return err
 					}
 					return configsync.Run(ctx, stateFrom(c, stdin), configsync.Options{
@@ -413,12 +448,30 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 	}
 }
 
-func hasArg(args []string, target string) bool {
-	return slices.Contains(args, target)
+func hasNoColorFlag(args []string) bool {
+	found := false
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "--no-color" {
+			found = true
+			continue
+		}
+		if v, ok := strings.CutPrefix(a, "--no-color="); ok {
+			switch strings.ToLower(v) {
+			case "1", "true", "t":
+				found = true
+			case "0", "false", "f":
+				found = false
+			}
+		}
+	}
+	return found
 }
 
 func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	ctx, stop := clirun.SignalContext()
+	ctx, stop := dotcli.SignalContext()
 	defer stop()
 
 	var unknownCmd string
@@ -433,7 +486,7 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if errors.Is(err, context.Canceled) {
-		if code, msg, ok := clirun.ExitCodeForSignal(ctx); ok {
+		if code, msg, ok := dotcli.ExitCodeForSignal(ctx); ok {
 			_, _ = io.WriteString(stderr, msg)
 			return code
 		}
@@ -453,7 +506,7 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return ec.ExitCode()
 	}
-	prefix := report.Style("dot:", "fail", report.UseColor(stderr, hasArg(args[1:], "--no-color")))
+	prefix := report.Style("dot:", "fail", report.UseColor(stderr, hasNoColorFlag(args[1:])))
 	_, _ = fmt.Fprintf(stderr, "%s %s\n", prefix, err)
 	return 1
 }

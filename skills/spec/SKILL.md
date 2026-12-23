@@ -10,7 +10,7 @@ Turn informal specs or colleague feedback into a plain-English draft, translate 
 ## Core Principles
 
 - **Plain English 1-to-1 to claims**: State each rule as one falsifiable behavior with a stable ID and zero test syntax, pairing happy paths with refusals.
-- **Per-claim focus, global `CONTEXT.md`**: Put each claim's local "why" in its docstring and keep global boundaries, non-goals, and focused Mermaid maps in hand-written `claims/CONTEXT.md` per [visual-maps](references/visual-maps.md).
+- **Per-claim focus, global `CONTEXT.md`**: Put each claim's local "why" in its docstring and keep global boundaries, non-goals, and assumptions in hand-written `claims/CONTEXT.md` (without Mermaid maps).
 - **Right-size invariants and evals**: Use fast in-process property or `RuleBasedStateMachine` checks inside `@claim`, keeping stochastic AI evals outside `claims/`.
 
 ## Workflow
@@ -25,7 +25,7 @@ Turn informal specs or colleague feedback into a plain-English draft, translate 
 ### 2. Align and freeze before coding
 
 - Get colleague sign-off and update IDs, boundaries, and assumptions before coding.
-- Copy [CONTEXT.md](templates/CONTEXT.md) into `claims/CONTEXT.md` with the approved visual maps, boundaries, and non-goals (untouched by `pytest-claims` and `go-claims` pruning).
+- Copy [CONTEXT.md](templates/CONTEXT.md) into `claims/CONTEXT.md` with the approved boundaries, non-goals, and assumptions (untouched by `pytest-claims` and `go-claims` pruning).
 
 ### 3. Translate approved rules into claims
 
@@ -43,7 +43,7 @@ go tool go-claims generate -draft ./...
 
 - Write public-boundary assertions, prove assertion-level red, and freeze `tests/claims/` or `claim_*_test.go` before editing production code.
 - Implement until green, drop `status="todo"` (`claims.Todo`), refactor, and regenerate `claims/`.
-- Audit `git diff -- tests/claims/` for drift (`HYPOTHESIS_PROFILE=deep` on high-risk claims), update `claims/CONTEXT.md` and run `mise run check:mermaid` when diagrams changed, and share the `claims/` diff.
+- Audit `git diff -- tests/claims/` for drift (`HYPOTHESIS_PROFILE=deep` on high-risk claims), update `claims/CONTEXT.md` when boundaries changed, validate changed Mermaid diagrams with `mermaid render`, and share the `claims/` diff.
 
 ```bash
 TZ=UTC pytest tests/claims --claims && TZ=UTC pytest --claims-check

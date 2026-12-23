@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 # OpenTofu module baseline.
 
-# Fail early on a mise older than the one CI pins (keep equal to the workflow `version:`).
+# Fail early on a mise older than the one CI pins (keep equal to the workflow `min_version:`).
 min_version = "2026.12.12"
 
 [settings]
@@ -31,6 +31,7 @@ arbitre = "latest"
 betterleaks = "latest"
 dprint = "latest"
 lefthook = "latest"
+lychee = "latest"
 opentofu = "latest"
 # Used implicitly by arbitre (check) to lint workflow run: scripts.
 shellcheck = "latest"
@@ -62,6 +63,7 @@ run = [
   "mise tasks validate",
   "lefthook validate",
   "dprint check",
+  "lychee --offline --include-fragments --no-progress --extensions md .",
   "arbitre --strict-exit",
   "trivy --config trivy.yaml config --tf-vars terraform.example.tfvars .",
   "betterleaks config check --config .betterleaks.toml",

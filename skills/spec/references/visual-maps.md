@@ -1,17 +1,17 @@
 # Visual Spec Maps
 
-Use inline portable Mermaid diagrams in drafts and `claims/CONTEXT.md` so teammates grasp the project shape before reading generated claims.
+Use inline portable Mermaid diagrams in `[DRAFT]` briefs and `README.md` so teammates grasp the project shape before reading generated claims.
 
-Syntax, theming, and renderer details live in [mermaid](../../diagrams-as-code/references/mermaid/GUIDE.md), and the starter file lives in [CONTEXT.md](../templates/CONTEXT.md).
+Syntax, theming, and renderer details live in [mermaid](../../diagrams-as-code/references/mermaid/GUIDE.md). Keep `claims/CONTEXT.md` prose-only using [CONTEXT.md](../templates/CONTEXT.md).
 
 ## The 4-Diagram Spec Toolkit
 
-| Question                     | Mermaid type                  | When to include                                | Scope                                         |
-| ---------------------------- | ----------------------------- | ---------------------------------------------- | --------------------------------------------- |
-| System boundaries and actors | `flowchart LR` or `C4Context` | Default in every draft and `claims/CONTEXT.md` | One clear view, grouped by subgraph if needed |
-| Request flow and key refusal | `sequenceDiagram`             | Optional when cross-boundary hops matter       | Happy path plus key refusals                  |
-| Legal states and transitions | `stateDiagram-v2`             | Optional when rules depend on lifecycle state  | Core lifecycle states                         |
-| Core persisted records       | `erDiagram`                   | Optional when schema cardinality matters       | Core persisted entities                       |
+| Question                     | Mermaid type                  | When to include                                     | Scope                                         |
+| ---------------------------- | ----------------------------- | --------------------------------------------------- | --------------------------------------------- |
+| System boundaries and actors | `flowchart LR` or `C4Context` | Default in every draft (and optionally `README.md`) | One clear view, grouped by subgraph if needed |
+| Request flow and key refusal | `sequenceDiagram`             | Optional when cross-boundary hops matter            | Happy path plus key refusals                  |
+| Legal states and transitions | `stateDiagram-v2`             | Optional when rules depend on lifecycle state       | Core lifecycle states                         |
+| Core persisted records       | `erDiagram`                   | Optional when schema cardinality matters            | Core persisted entities                       |
 
 ### Anti-bloat rules
 
@@ -25,8 +25,8 @@ Syntax, theming, and renderer details live in [mermaid](../../diagrams-as-code/r
 ### Placement and ownership
 
 - **Drafts**: Open `[DRAFT]` briefs with a `flowchart LR` System Map and optional `sequenceDiagram` or `stateDiagram-v2` views as needed above `Behaviors & Boundaries`.
-- **Living context**: Move approved diagrams into `claims/CONTEXT.md` using [CONTEXT.md](../templates/CONTEXT.md) because `pytest-claims` and `go-claims` never prune it.
-- **README entry point**: Keep only the top-level System Map in `README.md` and link to `claims/CONTEXT.md` for deeper flows so diagrams never duplicate.
+- **Living context**: Keep `claims/CONTEXT.md` prose-only using [CONTEXT.md](../templates/CONTEXT.md) for boundaries, non-goals, and assumptions.
+- **README entry point**: Keep only the top-level System Map in `README.md` when helpful so diagrams never duplicate.
 
 ### Domain-to-claims table
 
@@ -52,12 +52,12 @@ flowchart LR
 
 ### Local and CI checks
 
-- **Validate strictly**: Run `mise run check:mermaid` after editing drafts, `claims/CONTEXT.md`, or `README.md` to catch syntax errors and v13 warnings.
-- **Preview in terminal**: Pass `--format ascii` when checking flow readability without a browser or SVG viewer.
+- **Validate manually**: Pipe any changed diagram block (or `.mmd` file) to the official `mermaid render` CLI with `--warnings` to catch syntax errors and v13 warnings.
+- **Preview in terminal**: Pass `--format ascii --color auto` when checking flow readability without a browser or SVG viewer.
 
 ```bash
-mise run check:mermaid
-python3 -I ~/.agents/skills/diagrams-as-code/references/mermaid/scripts/check_mermaid.py --format ascii claims/CONTEXT.md
+mermaid render --format svg --warnings >/dev/null < diagram.mmd
+mermaid render --format ascii --color auto < diagram.mmd
 ```
 
 ## Documentation

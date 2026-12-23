@@ -22,16 +22,19 @@ import (
 	"<import_path>"
 )
 
-var version = "0.1.0"
+const fallbackVersion = "dev"
+
+// version is overridden at release build time via -X main.version={{.Version}}.
+var version string
 
 func effectiveVersion() string {
-	if version != "" && version != "0.1.0" {
+	if version != "" {
 		return strings.TrimPrefix(version, "v")
 	}
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return strings.TrimPrefix(info.Main.Version, "v")
 	}
-	return strings.TrimPrefix(version, "v")
+	return fallbackVersion
 }
 
 func newLogger(env string, w io.Writer) *slog.Logger {
@@ -55,9 +58,15 @@ func newLogger(env string, w io.Writer) *slog.Logger {
 }
 
 func runServer(ctx context.Context, addr string, logger *slog.Logger, ver string) error {
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
+
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           <package>.NewHandler(logger, ver),
+		Protocols:         &protocols,
+		MaxHeaderBytes:    1 << 20,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

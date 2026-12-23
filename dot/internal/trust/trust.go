@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
-	"github.com/fmind/dot/dot/internal/state"
 )
 
 const (
@@ -36,7 +36,7 @@ type folderReport struct {
 }
 
 // Run registers or verifies folder trust and Antigravity projects across installed harnesses.
-func Run(ctx context.Context, s *state.State, opts Options) error {
+func Run(ctx context.Context, s *cli.State, opts Options) error {
 	targets := opts.Targets
 	if len(targets) == 0 {
 		targets = []string{"."}
@@ -75,7 +75,7 @@ func Run(ctx context.Context, s *state.State, opts Options) error {
 	return printTrustReport(s.Stdout, folderReports, projects, skipped, opts, color)
 }
 
-func collectTrustTargets(ctx context.Context, s *state.State, targets []string, home string, forbidden map[string]struct{}, owners []string) (folders, skipped []string, err error) {
+func collectTrustTargets(ctx context.Context, s *cli.State, targets []string, home string, forbidden map[string]struct{}, owners []string) (folders, skipped []string, err error) {
 	selected := make(map[string]struct{})
 	excluded := make(map[string]struct{})
 	for _, t := range targets {
@@ -133,7 +133,7 @@ func detectHarnesses(home string) (harnesses []string, hasAgy, hasCopilot, hasPi
 	return harnesses, hasAgy, hasCopilot, hasPi, nil
 }
 
-func writeNoHarnesses(s *state.State, opts Options, color bool) error {
+func writeNoHarnesses(s *cli.State, opts Options, color bool) error {
 	if _, err := io.WriteString(s.Stdout, report.Style("○ No agent harness state found; nothing to trust yet.", "dim", color)+"\n"); err != nil {
 		return err
 	}
@@ -286,7 +286,7 @@ func buildTrustReports(folders, harnesses []string, missingMap map[string]map[st
 	return shown, allOK
 }
 
-func writeTrustCheckText(s *state.State, harnesses []string, shown []folderReport) error {
+func writeTrustCheckText(s *cli.State, harnesses []string, shown []folderReport) error {
 	color := report.UseColor(s.Stdout, s.NoColor)
 	for _, fr := range shown {
 		var line string
@@ -302,7 +302,7 @@ func writeTrustCheckText(s *state.State, harnesses []string, shown []folderRepor
 	return nil
 }
 
-func runCheck(s *state.State, folders, harnesses []string, hasAgy, hasCopilot, hasPi bool, home string, opts Options) error {
+func runCheck(s *cli.State, folders, harnesses []string, hasAgy, hasCopilot, hasPi bool, home string, opts Options) error {
 	missingMap, err := loadMissingHarnessMap(home, folders, hasAgy, hasCopilot, hasPi)
 	if err != nil {
 		return err

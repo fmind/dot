@@ -1,6 +1,6 @@
 # Dot
 
-[![CI](https://github.com/fmind/dot/actions/workflows/ci.yml/badge.svg)](https://github.com/fmind/dot/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/fmind/dot)](https://github.com/fmind/dot/releases/latest) [![License](https://img.shields.io/github/license/fmind/dot)](LICENSE)
+[![CI](https://github.com/fmind/dot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fmind/dot/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/fmind/dot)](https://github.com/fmind/dot/releases/latest) [![License](https://img.shields.io/github/license/fmind/dot)](LICENSE)
 
 Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS.
 
@@ -108,12 +108,6 @@ Full command reference: [Dot CLI guide](skills/dot-cli/SKILL.md).
 | `mise run all`     | Check, test, and build the repository (writes `dot/dist/`, no tracked edits) |
 
 Run `mise tasks` for the full list.
-
-## Agents
-
-Antigravity (`agy`), Copilot (`copilot`), and Pi (`pi`) share [`dot_agents/AGENTS.md`](dot_agents/AGENTS.md) and [`skills/`](skills/), linked into `~/.agents/skills/` on apply.
-
-Read-only `fmind-review-*` reviewers in [`dot_agents/supagents/`](dot_agents/supagents/) compile via [supagents](https://github.com/fmind/supagents).
 
 ## Credentials
 

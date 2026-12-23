@@ -15,8 +15,11 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+const fallbackVersion = "dev"
+
 var (
-	version    = "0.1.0"
+	// version is overridden at release build time via -X main.version={{.Version}}.
+	version    string
 	errSIGINT  = errors.New("interrupted by SIGINT")
 	errSIGTERM = errors.New("terminated by SIGTERM")
 )
@@ -45,13 +48,13 @@ func signalContext() (context.Context, func()) {
 }
 
 func effectiveVersion() string {
-	if version != "" && version != "0.1.0" {
+	if version != "" {
 		return strings.TrimPrefix(version, "v")
 	}
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return strings.TrimPrefix(info.Main.Version, "v")
 	}
-	return strings.TrimPrefix(version, "v")
+	return fallbackVersion
 }
 
 // GreetArgs defines input parameters for the greet tool.

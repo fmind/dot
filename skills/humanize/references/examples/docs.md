@@ -54,22 +54,20 @@ Use on leadership briefs where readers scan impact, plan, decisions, and trust a
 
 ## 4. Repository README
 
-For `Lean / Solo`, private, and Zensical repos, default to a plain README (title, 1-sentence outcome, 1 to 2 plain paragraphs, Quickstart, and license) without logos, badges, diagrams, or `When not to use`.
+Structure, badge selection, flat heading rules, and starter template live in [repository/references/readme.md](../../../docs/references/repository/references/readme.md).
 
-For flagship OSS repos, sequence: centered SVG logo + name + 1-line outcome + 3 to 4 badges -> 2 plain paragraphs + 3 bold-led bullets -> early **Quickstart** (+ optional VHS GIF) -> **How it works** (mini C1/C2 diagram + 3 to 4 bullets) -> **When not to use** -> single-line footer links.
-
-Before (abstract filler opener + architecture ahead of Quickstart):
+Before (abstract filler opener):
 
 > Applications and AI agents often lose track of evolving state across sessions. Let us explore how our calm architecture solves this problem in 30 seconds.
 
 After (concrete plain opener + immediate value):
 
-> Most databases and note files overwrite old values the moment data changes. When an application or AI assistant needs to explain a past decision, the original context is gone.
+> Most databases and note files overwrite old values the moment data changes.
+>
+> When an application or AI assistant needs to explain a past decision, the original context is gone.
 >
 > fgraph stores knowledge as dated facts inside a single portable database file with zero servers and zero network calls.
 >
-> - **Time travel and receipts:** Rewind to any past state and see who changed it.
-> - **Safe for AI agents:** Read-only by default, with safe retries and audited undo.
-> - **One file, three languages:** Native Python, Go, and TypeScript share the same file.
-
-Never force a bottom Technical details table, a long Project Map table, or standalone uncompared Benchmarks onto a README.
+> - **Time travel and receipts**: Rewind to any past state and see who changed it.
+> - **Safe for AI agents**: Read-only by default, with safe retries and audited undo.
+> - **One file, three languages**: Native Python, Go, and TypeScript share the same file.

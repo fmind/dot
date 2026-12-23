@@ -11,7 +11,7 @@ Defer to repository-specific qualification skills (such as `dot-release`), cover
 
 ## Scope & Mode
 
-- **Scope**: Route diffs and PRs to [diff-review](references/diff-review.md), smoke checks to [smoke](references/smoke.md), ignore audits to [update-ignores](references/update-ignores/GUIDE.md), and whole-repo sweeps to [repo-audit](references/repo-audit.md) (`deep` checks all tracked files while `upkeep` skips inventory).
+- **Scope**: Route diffs and PRs to [diff-review](references/diff-review.md), smoke checks to [smoke](references/smoke.md), ignore audits to [update-ignores](references/update-ignores.md), and whole-repo sweeps to [repo-audit](references/repo-audit.md) (`deep` checks all tracked files while `upkeep` skips inventory).
 - **Mode**: Default whole-repo runs to `fix` and diff, PR, and smoke runs to `report`.
 - **Isolation and authority**: Isolate formatters in a [worktree](../git-delivery/references/git-worktree.md), and never approve PRs, comment, or deploy.
 
@@ -65,7 +65,7 @@ mise run check
 - [diff-review](references/diff-review.md): Review a diff, branch, or PR read-only: test strength, scope creep, and ranked findings.
 - [http-probing](references/http-probing.md): Probe HTTP with xh, run hurl smoke checks, query DNS with doggo.
 - [smoke](references/smoke.md): Smoke-test every repo task and CLI command, treating warnings as failures.
-- [update-ignores](references/update-ignores/GUIDE.md): Audit and fix .gitignore, .ignore, .dockerignore, and tool excludes for the stack.
+- [update-ignores](references/update-ignores.md): Audit and fix .gitignore, .ignore, .dockerignore, and tool excludes for the stack.
 
 <!-- guides:end -->
 

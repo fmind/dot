@@ -37,7 +37,9 @@ gh release delete "$GITHUB_REF_NAME" --yes
 ### Binary releases with GoReleaser
 
 - Copy [cd-goreleaser.yml](../templates/cd-goreleaser.yml) to `.github/workflows/cd.yml` so `ci.yml` gates every `v*` tag before `goreleaser release --clean --draft`.
-- The workflow attests `dist/checksums.txt` via `actions/attest` and publishes with `gh release edit "$TAG" --draft=false` (`fetch-depth: 0`, `cache: false`, `GOTOOLCHAIN: local`).
+- The workflow attests `dist/checksums.txt` via `actions/attest`, publishes with `gh release edit "$TAG" --draft=false --verify-tag`, and warms `https://proxy.golang.org` via `go list -m` (`fetch-depth: 0`, `cache: false`, `GOTOOLCHAIN: local`).
+- For public Go CLIs publishing to `fmind/homebrew-tap` and `fmind/scoop-bucket`, keep `skip_upload: true` in `.goreleaser.yaml` so GoReleaser only receives `GITHUB_TOKEN` and renders `dist/homebrew/Casks/<name>.rb` and `dist/scoop/bucket/<name>.json` locally.
+- Add `environment: release` (restricted to `v*` tags) and upload those generated manifests via the GitHub Contents API in separate post-publish steps after `gh release edit --draft=false --verify-tag`, skipping prereleases via `!contains(github.ref_name, '-')`, checking `git hash-object` for idempotent reruns, and scoping `HOMEBREW_TAP_TOKEN` and `SCOOP_BUCKET_TOKEN` to their own steps.
 - See [go/release](../../../../go/references/release/GUIDE.md) for `.goreleaser.yaml` v2 settings, `replace_existing_draft`, optional `cosign` signing, and `ko` images.
 
 ## Documentation
