@@ -31,7 +31,7 @@ copilot sessions import <path>
 - **Deny rules**: `--deny-tool` globs like `read(.env)`, `write(.env)`, and `shell(...)` override `--allow-all` and `--yolo`, and pair with `--deny-url`, `--disallow-temp-dir`, `--assisted-approval`, `--dynamic-retrieval`, or `--disable-builtin-mcps`.
 - **Secrets handling**: Pass secret names via `--secret-env-vars=KEY1,KEY2` to strip them from shell and MCP envs and mask them in `--output-format json`, noting that echoed tool values still enter model context and history.
 - **Tool approval vs folder trust**: `--allow-all-tools` and `COPILOT_ALLOW_ALL=1` approve tools only, whereas `COPILOT_ALLOW_ALL=true` also trusts cwd and loads repo skills, hooks, and MCPs.
-- **Interactive defaults**: `defaultPermissionMode: "allow-all"` elevates interactive sessions to `--allow-all` alongside `defaultMode: "autopilot"` without bypassing folder trust, so prefer `--trust-folder` per reviewed run and require approval before `--share-gist`.
+- **Interactive defaults**: `defaultPermissionMode: "allow-all"` and `defaultMode: "autopilot"` skip the autopilot permission modal only on new interactive sessions when org `permissions.defaultMode` does not override them. The Fish `copilot` wrapper injects `--allow-all` on session launches (skipping subcommands and explicit permission/help flags) without bypassing folder trust. Prefer `--trust-folder` per reviewed run and require approval before `--share-gist`.
 
 ### Settings and shell env
 

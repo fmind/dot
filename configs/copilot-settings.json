@@ -4,11 +4,17 @@
   "format": "jsonc",
   "defaults": {
     "askUser": false,
+    "autoTier": "intelligence",
     "banner": "never",
-    "commandHistoryMaxSize": 500,
+    "commandHistoryMaxSize": 1000,
+    "contextManagementTools": true,
+    "continueOnAutoMode": true,
     "copyOnCodeBlockClick": true,
     "defaultMode": "autopilot",
     "defaultPermissionMode": "allow-all",
+    "dynamicRetrieval": {
+      "skills": true
+    },
     "editorMode": "vim",
     "effortLevel": "high",
     "footer": {
@@ -17,21 +23,32 @@
       "showModelEffort": true,
       "showQuota": true,
       "showSandbox": true,
-      "showSchedules": true
+      "showSchedules": true,
+      "showYolo": true
     },
+    "fusionTier": "high",
+    "keepAlive": "busy",
     "mergeStrategy": "rebase",
+    "model": "auto",
     "notifications": true,
+    "pinnedPrompts": true,
     "planEffortLevel": "high",
     "scrollbar": false,
+    "sessionDirectoryTool": true,
     "showToolDurations": true,
     "sidebar": {
       "enabled": false
+    },
+    "subagents": {
+      "contextManagementTools": true
     },
     "tabs": {
       "enabled": false
     },
     "terminalNotifications": true,
-    "theme": "default"
+    "theme": "default",
+    "toolSearch": true,
+    "worktreeBaseRef": "head"
   },
   "managed": {
     "autoUpdate": false,
