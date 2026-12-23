@@ -1,6 +1,6 @@
 # Document, Executive Brief, ADR, and README Examples
 
-Calibrated targets for executive briefs, technical notes, ADRs, and READMEs: spacious layouts, impact before mechanics, labeled summary cards, blank lines between card sentences (5+ items switch to a table), zero Page 1 disclaimer boxes, zero emojis, and clickable sources at the end.
+Calibrated targets for executive briefs, technical notes, ADRs, and READMEs: spacious layouts, impact before mechanics, labeled summary cards, optional diagrams, blank lines between card sentences (5+ items switch to a table), clickable claim links, zero Page 1 disclaimer boxes, zero emojis, and a closing **Sources** section.
 
 ## 1. Executive brief anatomy
 
@@ -16,9 +16,10 @@ Use on leadership briefs where readers scan impact, plan, decisions, and trust a
 ### Body flow and trust anchors
 
 1. **Business impact first**: group by stakeholder domain (Checkout, Stores, Logistics) with status pills and **blank lines between sentences** inside cards.
-1. **Compact tables at scale**: switch from cards to a table at 5+ items.
-1. **Visual rhythm**: vary formats (3 to 4 stage flow, schedule table, decision bullets, and one **Main risk and safeguard** callout).
-1. **Bottom trust anchors**: close with a compact **Technical details** table (IDs, versions, controls, or a quiet scope note) plus clickable **External sources**.
+1. **Compact tables at scale**: switch from cards to a table at 5+ items, keeping one point per line (`Label: value`), bold micro-labels, and one pill badge per status cell without full-row tints.
+1. **Visual rhythm and optional diagrams**: vary formats (table, short bullets, and one **Main risk and safeguard** callout); skip diagrams on short working docs and add them only for complex flows.
+1. **External and NDA hygiene**: round asset counts (`>20k`, `~50k`, `>3k`), drop contract caps and pricing notes, list tool categories over full stacks, and frame options neutrally.
+1. **Bottom trust anchors**: close with a compact **Technical details** table (IDs, versions, controls, or a quiet scope note) plus inline claim links and a dedicated **Sources** section (`* Title: link` bullets, never `A | B | C`).
 
 ## 2. Lightweight ADR & technical note
 
@@ -44,13 +45,17 @@ Use on leadership briefs where readers scan impact, plan, decisions, and trust a
 
 ## 3. Document anti-patterns
 
-| Reject                                | Use instead                                    | Why                                  |
-| :------------------------------------ | :--------------------------------------------- | :----------------------------------- |
-| Unlabeled gray opener box             | Titled **Executive summary** or **Summary**    | Reader immediately knows its role    |
-| Opening with defense layers or flags  | Plain 2-paragraph big-picture impact first     | Empathy for non-specialist readers   |
-| Dense 2-column <= 9pt prose cards     | Single-column bullets or a clean table         | Tiny multi-column boxes feel hostile |
-| Page 1 disclaimer or scope-notice box | Quiet row inside bottom **Technical details**  | Preserves executive reading flow     |
-| Rollback section on trivial changes   | Include rollback only when reversal is complex | Cut boilerplate that adds no value   |
+| Reject                                     | Use instead                                     | Why                                  |
+| :----------------------------------------- | :---------------------------------------------- | :----------------------------------- |
+| Unlabeled gray opener box                  | Titled **Executive summary** or **Summary**     | Reader immediately knows its role    |
+| Opening with defense layers or flags       | Plain 2-paragraph big-picture impact first      | Empathy for non-specialist readers   |
+| Dense 2-column <= 9pt prose cards          | Single-column bullets or a clean table          | Tiny multi-column boxes feel hostile |
+| Full-row tints or wall-of-text table cells | Line breaks, bold labels, small status pills    | Scans fast with zero noise           |
+| Pipe-separated link strip (`A \| B \| C`)  | Dedicated **Sources** (`* Title: link` bullets) | Easy to scan and click               |
+| Uncited trend or metric claims             | Inline link or footnote on each important claim | 1-click claim verification           |
+| Diagrams forced on short working docs      | Tables or bullets; diagrams for complex flows   | Avoids overkill                      |
+| Page 1 disclaimer or scope-notice box      | Quiet row inside bottom **Technical details**   | Preserves executive reading flow     |
+| Rollback section on trivial changes        | Include rollback only when reversal is complex  | Cut boilerplate that adds no value   |
 
 ## 4. Repository README
 
@@ -58,9 +63,9 @@ Structure, badge selection, flat heading rules, and starter template live in [re
 
 Before (abstract filler opener):
 
-> Applications and AI agents often lose track of evolving state across sessions. Let us explore how our calm architecture solves this problem in 30 seconds.
+> Applications often lose track of evolving state across sessions. Let us explore our calm architecture.
 
-After (concrete plain opener + immediate value):
+After (concrete outcome):
 
 > Most databases and note files overwrite old values the moment data changes.
 >

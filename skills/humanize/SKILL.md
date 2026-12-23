@@ -22,7 +22,7 @@ Keep prose simple with opt-in depth, treating these rules and [examples](referen
 
 - **Anchor claims**: Never invent metrics, dates, or commitments, using placeholders (`[TARGET]`, `[DATE - TBC]`, `[$ TBC]`).
 - **Protect boundaries**: Pair risks with safeguards and strip private context externally.
-- **Layer depth**: Reserve monospace for literal commands, flags, or paths, moving telemetry to a thread, annex, or **Technical details** table.
+- **Layer depth**: Use **bold** for apps or services, _italics_ for UI labels, roles, or plans, plain text for short IDs, and backticks strictly for source code, literal commands, flags, or paths, moving telemetry to a thread, annex, or **Technical details** table.
 - **Keep layout airy**: Use short titles, 1 to 2 sentence paragraphs, bold leads, and clean tables (`~/.agents/DESIGN.md`).
 - **Link by human name**: Link sources on first mention (no bare `path:line`, raw URLs, or `"here"`), placing references in closing sections, `Sources` tabs, or speaker notes.
 
