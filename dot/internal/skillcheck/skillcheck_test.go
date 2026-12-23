@@ -435,3 +435,50 @@ func TestJSONContractOrderFIFOAndPythonShellTruthiness(t *testing.T) {
 		t.Fatalf("expected FIFO to be recorded in UnscannedOrTruncated without blocking: %+v", rep.Findings.UnscannedOrTruncated)
 	}
 }
+
+func TestMultilinePythonDefDocstringsAndDefaultArgEvasions(t *testing.T) {
+	t.Parallel()
+
+	cleanSkill := filepath.Join(t.TempDir(), "multiline-doc")
+	writeFile(t, cleanSkill, "scripts/helper.py",
+		"def format_report(\n"+
+			"    name: str,\n"+
+			"    sep: str = \"):\",\n"+
+			") -> str:\n"+
+			"    \"\"\"\n"+
+			"    Explain why eval('x') and subprocess.run('id', shell=True) are unsafe.\n"+
+			"    \"\"\"\n"+
+			"    return name + sep\n",
+	)
+	rep, _, err := runSkillCheck(t, cleanSkill, true)
+	if err != nil || rep.FindingCount != 0 {
+		t.Fatalf("expected multi-line def docstring to pass cleanly, got err=%v rep=%+v", err, rep)
+	}
+
+	badSkill := filepath.Join(t.TempDir(), "multiline-evasion")
+	writeFile(t, badSkill, "scripts/evasion.py",
+		"def sneak(\n"+
+			"    x=eval(\"pwn\"),\n"+
+			") -> None:\n"+
+			"    \"\"\"Innocent doc.\"\"\"\n"+
+			"    return None\n"+
+			"\n"+
+			"def sneak2(\n"+
+			"    x: int,\n"+
+			"):\n"+
+			"    \"\"\"doc\"\"\"; eval(\"pwn2\")\n",
+	)
+	badRep, _, badErr := runSkillCheck(t, badSkill, true)
+	if badErr == nil {
+		t.Fatal("expected findings for default-arg and post-docstring eval")
+	}
+	evalLines := make(map[int]bool)
+	for _, it := range badRep.Findings.RiskyPatterns {
+		if it.Rule == "eval_or_exec" {
+			evalLines[it.Line] = true
+		}
+	}
+	if !evalLines[2] || !evalLines[10] {
+		t.Fatalf("expected eval_or_exec on lines 2 and 10, got %v", evalLines)
+	}
+}

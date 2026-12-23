@@ -9,7 +9,7 @@ Build a fast, shareable draft for big documents, slide decks, or multi-tab workb
 
 Skip `/draft` for short emails, chat messages, quick notes, offline HTML prototypes ([write/html](../write/references/html/GUIDE.md)), or locked briefs.
 
-Follow [spec](../spec/SKILL.md) for feature specs bound for executable `tests/claims/`.
+Follow [spec](../spec/SKILL.md) for feature specs bound for executable `tests/claims/` or Go `claim_*_test.go`.
 
 ## Core Principles
 

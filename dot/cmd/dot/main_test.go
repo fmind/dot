@@ -2,13 +2,16 @@ package main_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -16,14 +19,45 @@ import (
 	"github.com/fmind/dot/dot/internal/buildinfo"
 )
 
+var (
+	sharedDotOnce sync.Once
+	sharedDotDir  string
+	sharedDotBin  string
+	errSharedDot  error
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if sharedDotDir != "" {
+		_ = os.RemoveAll(sharedDotDir)
+	}
+	os.Exit(code)
+}
+
 func buildDot(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "dot")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-ldflags", "-X "+buildinfo.VersionTarget+"=19.0.0", "-o", bin, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build dot failed: %v\n%s", err, out)
+	sharedDotOnce.Do(func() {
+		//nolint:usetesting // Shared across parallel tests via sync.Once; cleaned up in TestMain.
+		dir, err := os.MkdirTemp("", "dot-cmd-test-*")
+		if err != nil {
+			errSharedDot = err
+			return
+		}
+		sharedDotDir = dir
+		bin := filepath.Join(dir, "dot")
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X "+buildinfo.VersionTarget+"=19.0.0", "-o", bin, ".")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			errSharedDot = fmt.Errorf("go build dot failed: %w\n%s", err, out)
+			return
+		}
+		sharedDotBin = bin
+	})
+	if errSharedDot != nil {
+		t.Fatal(errSharedDot)
 	}
-	return bin
+	return sharedDotBin
 }
 
 func TestDotBinaryContracts(t *testing.T) {

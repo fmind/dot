@@ -3,7 +3,7 @@ package testkit
 import (
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -73,7 +73,7 @@ func WorkflowPaths(tb testing.TB) []string {
 	if err != nil {
 		tb.Fatalf("glob .github/workflows: %v", err)
 	}
-	sort.Strings(repoWorkflows)
+	slices.Sort(repoWorkflows)
 	out = append(out, repoWorkflows...)
 
 	for pattern := range strings.FieldsSeq(cfg.Vars.WorkflowTemplates) {
@@ -81,7 +81,7 @@ func WorkflowPaths(tb testing.TB) []string {
 		if err != nil {
 			tb.Fatalf("glob workflow template %q: %v", pattern, err)
 		}
-		sort.Strings(matches)
+		slices.Sort(matches)
 		out = append(out, matches...)
 	}
 	return out

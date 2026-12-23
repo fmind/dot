@@ -71,9 +71,11 @@ func setupSkillLoadsHome(tb testing.TB) string {
 
 func runSkillLoads(tb testing.TB, home string, args ...string) testkit.Result {
 	tb.Helper()
-	return testkit.RunPythonScript(tb, "skills/skillify/scripts/skill_loads.py", testkit.RunOpts{
+	dotBin := testkit.DotBinary(tb)
+	cmdArgs := append([]string{"context", "loads"}, args...)
+	return testkit.Run(tb, testkit.RunOpts{
 		Env: testkit.BaseEnv(tb, home),
-	}, args...)
+	}, dotBin, cmdArgs...)
 }
 
 type skillLoadsReport struct {

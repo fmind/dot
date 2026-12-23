@@ -10,12 +10,16 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
 
 // DefaultTimeout bounds subprocess execution inside tests so a hung tool fails fast.
-const DefaultTimeout = 30 * time.Second
+const (
+	DefaultTimeout   = 30 * time.Second
+	terminationGrace = 2 * time.Second
+)
 
 // Result captures stdout, stderr, and exit code of a completed subprocess.
 type Result struct {
@@ -44,6 +48,14 @@ func Run(tb testing.TB, opts RunOpts, name string, args ...string) Result {
 
 	//nolint:gosec // G204: test harness intentionally runs requested commands.
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+	}
+	cmd.WaitDelay = terminationGrace
 	if opts.Dir != "" {
 		cmd.Dir = opts.Dir
 	}
@@ -58,21 +70,27 @@ func Run(tb testing.TB, opts RunOpts, name string, args ...string) Result {
 	cmd.Stderr = &stderr
 
 	err := cmd.Run()
-	exitCode := 0
-	if err != nil {
-		if ctx.Err() != nil {
-			tb.Fatalf("command timed out after %s: %s %v\nstdout: %s\nstderr: %s", timeout, name, args, stdout.String(), stderr.String())
+	if err == nil {
+		return Result{
+			Stdout:   stdout.String(),
+			Stderr:   stderr.String(),
+			ExitCode: 0,
 		}
-		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
-			exitCode = ee.ExitCode()
-		} else {
-			tb.Fatalf("exec %s %v: %v", name, args, err)
+	}
+	if ctx.Err() != nil {
+		if cmd.Process != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		}
+		tb.Fatalf("command timed out after %s: %s %v\nstdout: %s\nstderr: %s", timeout, name, args, stdout.String(), stderr.String())
+	}
+	ee, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
+		tb.Fatalf("exec %s %v: %v", name, args, err)
 	}
 	return Result{
 		Stdout:   stdout.String(),
 		Stderr:   stderr.String(),
-		ExitCode: exitCode,
+		ExitCode: ee.ExitCode(),
 	}
 }
 

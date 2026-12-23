@@ -35,38 +35,38 @@ func inspectSecret(home, label, overridePath string, fix bool) CheckResult {
 		p = config.ExpandPath(label, home)
 	}
 	if err := fsx.RejectSymlinkPath(p, home, "secret file"); err != nil {
-		return CheckResult{Name: label, Status: "fail", Details: err.Error()}
+		return CheckResult{Name: label, Status: "fail", Details: err.Error(), Condition: "insecure"}
 	}
 	info, err := os.Lstat(p) //nolint:gosec // G703: inspects configured local secret paths
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return CheckResult{Name: label, Status: "warn", Details: "MISSING"}
+			return CheckResult{Name: label, Status: "warn", Details: "MISSING", Condition: "missing"}
 		}
-		return CheckResult{Name: label, Status: "fail", Details: "unable to inspect file"}
+		return CheckResult{Name: label, Status: "fail", Details: "unable to inspect file", Condition: "broken"}
 	}
 	if !info.Mode().IsRegular() {
-		return CheckResult{Name: label, Status: "fail", Details: "not a regular file"}
+		return CheckResult{Name: label, Status: "fail", Details: "not a regular file", Condition: "insecure"}
 	}
 	if !fsx.IsOwnedByCurrentUser(info) {
-		return CheckResult{Name: label, Status: "fail", Details: "not owned by current user"}
+		return CheckResult{Name: label, Status: "fail", Details: "not owned by current user", Condition: "insecure"}
 	}
 	cur := uint64(info.Mode().Perm())
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		cur = uint64(st.Mode & 0o7777)
 	}
 	if cur&^0o600 == 0 {
-		return CheckResult{Name: label, Status: "pass", Details: fmt.Sprintf("secure (permissions: %04o)", cur)}
+		return CheckResult{Name: label, Status: "pass", Details: fmt.Sprintf("secure (permissions: %04o)", cur), Condition: "healthy"}
 	}
 	if !fix {
-		return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (expected 0600)", cur)}
+		return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (expected 0600)", cur), Condition: "insecure"}
 	}
 	if msg := fsx.RepairRegularFile(p, os.FileMode(cur&0o777), 0o600); msg != "" {
 		if msg == "repair failed" {
-			return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (repair failed; expected 0600)", cur)}
+			return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (repair failed; expected 0600)", cur), Condition: "insecure"}
 		}
-		return CheckResult{Name: label, Status: "fail", Details: msg}
+		return CheckResult{Name: label, Status: "fail", Details: msg, Condition: "insecure"}
 	}
-	return CheckResult{Name: label, Status: "pass", Details: "repaired (permissions: 0600)"}
+	return CheckResult{Name: label, Status: "pass", Details: "repaired (permissions: 0600)", Condition: "healthy"}
 }
 
 func isGWSSecretFile(name string) bool {
@@ -136,17 +136,17 @@ func inspectSecretDir(home, label, overridePath string, fix bool, match func(str
 		target = config.ExpandPath(label, home)
 	}
 	if err := fsx.RejectSymlinkPath(target, home, "secret directory"); err != nil {
-		return CheckResult{Name: label, Status: "fail", Details: err.Error()}
+		return CheckResult{Name: label, Status: "fail", Details: err.Error(), Condition: "insecure"}
 	}
 	dirFD, dirSt, err := fsx.OpenOwnedDir(target)
 	if err != nil {
 		switch {
 		case errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP):
-			return CheckResult{Name: label, Status: "fail", Details: "not a directory"}
+			return CheckResult{Name: label, Status: "fail", Details: "not a directory", Condition: "insecure"}
 		case errors.Is(err, fsx.ErrOwnership):
-			return CheckResult{Name: label, Status: "fail", Details: "not owned by current user"}
+			return CheckResult{Name: label, Status: "fail", Details: "not owned by current user", Condition: "insecure"}
 		default:
-			return CheckResult{Name: label, Status: "fail", Details: "unable to inspect directory"}
+			return CheckResult{Name: label, Status: "fail", Details: "unable to inspect directory", Condition: "broken"}
 		}
 	}
 	defer func() { _ = unix.Close(dirFD) }()
@@ -167,12 +167,12 @@ func inspectSecretDir(home, label, overridePath string, fix bool, match func(str
 	failures = append(failures, entryFails...)
 	repaired = repaired || entryRepaired
 	if len(failures) > 0 {
-		return CheckResult{Name: label, Status: "fail", Details: strings.Join(failures, "; ")}
+		return CheckResult{Name: label, Status: "fail", Details: strings.Join(failures, "; "), Condition: "insecure"}
 	}
 	if repaired {
-		return CheckResult{Name: label, Status: "pass", Details: "repaired (permissions: 0700/0600)"}
+		return CheckResult{Name: label, Status: "pass", Details: "repaired (permissions: 0700/0600)", Condition: "healthy"}
 	}
-	return CheckResult{Name: label, Status: "pass", Details: fmt.Sprintf("secure (permissions: %04o)", dirMode)}
+	return CheckResult{Name: label, Status: "pass", Details: fmt.Sprintf("secure (permissions: %04o)", dirMode), Condition: "healthy"}
 }
 
 func lexists(p string) bool {
@@ -183,7 +183,7 @@ func lexists(p string) bool {
 func secretResults(home string, fix bool) []CheckResult {
 	results := []CheckResult{inspectSecret(home, signingPrivKey, "", fix)}
 	if info, err := os.Lstat(config.ExpandPath(signingPrivKey, home)); err == nil && info.Mode().IsRegular() && !lexists(config.ExpandPath(signingPubKey, home)) {
-		results = append(results, CheckResult{Name: signingPubKey, Status: "warn", Details: "MISSING"})
+		results = append(results, CheckResult{Name: signingPubKey, Status: "warn", Details: "MISSING", Condition: "missing"})
 	}
 	for _, sec := range optionalSecrets {
 		if lexists(config.ExpandPath(sec, home)) {

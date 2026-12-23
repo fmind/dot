@@ -45,7 +45,7 @@ DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@<version> legacy-scan "<path>"
 
 - [chrome-devtools](references/chrome-devtools.md): Debug Chrome via DevTools MCP/CLI: screenshots, console, network, CWV/Lighthouse, accessibility.
 - [playwright](references/playwright.md): Automate browsers/E2E tests via Playwright: screenshots, traces.
-- [tailwind](references/tailwind.md): Compile standalone Tailwind CSS in Python web apps via mise without Node.
+- [tailwind](references/tailwind.md): Compile standalone Tailwind CSS in Python and Go GOTH web apps via mise without Node.
 
 <!-- guides:end -->
 

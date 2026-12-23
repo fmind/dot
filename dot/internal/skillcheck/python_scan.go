@@ -19,6 +19,8 @@ type pyToken struct {
 type docScanner struct {
 	docLines     map[int]bool
 	expectDoc    bool
+	inHeader     bool
+	parenDepth   int
 	inDoc        bool
 	quote        string
 	docStartLine int
@@ -43,19 +45,69 @@ func (d *docScanner) finishDocLine(line string, lineNo int) {
 	d.expectDoc = false
 }
 
+func skipHeaderString(s string, start int) int {
+	q := s[start]
+	for i := start + 1; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			continue
+		}
+		if s[i] == q {
+			return i
+		}
+	}
+	return len(s) - 1
+}
+
+// scanHeaderColon advances paren/bracket/brace depth across a Python def/class header line
+// and returns the index of the closing header colon at depth 0, or -1 if the header continues.
+func scanHeaderColon(s string, depth int) (nextDepth, colonIdx int) {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '#':
+			return depth, -1
+		case '\'', '"':
+			i = skipHeaderString(s, i)
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		case ':':
+			if depth == 0 {
+				return 0, i
+			}
+		}
+	}
+	return depth, -1
+}
+
 func (d *docScanner) handleHeaderLine(trimmed string, lineNo int) {
-	d.expectDoc = true
-	idx := findInlineTripleQuote(trimmed)
-	if idx < 0 {
+	depth, colonIdx := scanHeaderColon(trimmed, d.parenDepth)
+	d.parenDepth = depth
+	if colonIdx < 0 {
+		d.inHeader = true
+		d.expectDoc = false
 		return
 	}
-	// Same-line docstring like `def f(): """doc"""; eval("1+1")` is never pure.
-	q := trimmed[idx : idx+3]
-	if !strings.Contains(trimmed[idx+3:], q) {
-		d.inDoc = true
-		d.quote = q
-		d.docStartLine = lineNo
-		d.docStartPure = false
+	d.inHeader = false
+	d.parenDepth = 0
+	after := strings.TrimSpace(trimmed[colonIdx+1:])
+	if after == "" || strings.HasPrefix(after, "#") {
+		d.expectDoc = true
+		return
+	}
+	idx := findInlineTripleQuote(after)
+	if idx >= 0 {
+		// Same-line docstring like `def f(): """doc"""; eval("1+1")` is never pure.
+		q := after[idx : idx+3]
+		if !strings.Contains(after[idx+3:], q) {
+			d.inDoc = true
+			d.quote = q
+			d.docStartLine = lineNo
+			d.docStartPure = false
+		}
 	}
 	d.expectDoc = false
 }
@@ -69,7 +121,12 @@ func (d *docScanner) stepLine(line string, lineNo int) {
 	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 		return
 	}
+	if d.inHeader {
+		d.handleHeaderLine(trimmed, lineNo)
+		return
+	}
 	if isPythonHeaderLine(trimmed) {
+		d.parenDepth = 0
 		d.handleHeaderLine(trimmed, lineNo)
 		return
 	}

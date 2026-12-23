@@ -28,6 +28,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -38,6 +39,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/fmind/dot/dot/internal/buildinfo"
+	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/secret"
@@ -116,45 +118,48 @@ func parseArgs(args []string) parsedArgs {
 	return p
 }
 
-func watchSignals(mode string, stdin io.Reader, stderr io.Writer, onExit func(int)) func() {
-	if mode == "" || onExit == nil {
-		return func() {}
-	}
-	var savedTerm *term.State
-	termFD := -1
-	if mode == "--set" {
-		if f, ok := stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-			termFD = int(f.Fd())
-			savedTerm, _ = term.GetState(termFD)
+// promptPasswordWithCancel restores terminal echo and exits only while blocked inside ReadPassword,
+// guaranteeing no async exit can fire after prompting returns during atomic file writes.
+func promptPasswordWithCancel(ctx context.Context, stdin io.Reader, stderr io.Writer, onExit func(int)) func(string) (string, error) {
+	return func(prompt string) (string, error) {
+		fd := int(os.Stdin.Fd())
+		if f, ok := stdin.(*os.File); ok {
+			fd = int(f.Fd())
 		}
-	}
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	done := make(chan struct{})
-	go func() {
-		select {
-		case sig := <-sigCh:
-			if savedTerm != nil && termFD >= 0 {
-				_ = term.Restore(termFD, savedTerm)
-				_, _ = io.WriteString(stderr, "\n")
-			}
-			if sig == syscall.SIGTERM {
-				_, _ = io.WriteString(stderr, "Terminated.\n")
-				onExit(143)
-			} else {
-				_, _ = io.WriteString(stderr, "Cancelled.\n")
-				onExit(130)
-			}
-		case <-done:
+		var savedTerm *term.State
+		if term.IsTerminal(fd) {
+			savedTerm, _ = term.GetState(fd)
 		}
-	}()
-	return func() {
-		signal.Stop(sigCh)
-		close(done)
+		promptDone := make(chan struct{})
+		watcherDone := make(chan struct{})
+		go func() {
+			defer close(watcherDone)
+			select {
+			case <-ctx.Done():
+				if savedTerm != nil {
+					_ = term.Restore(fd, savedTerm)
+					_, _ = io.WriteString(stderr, "\n")
+				}
+				if code, msg, ok := dotcli.ExitCodeForSignal(ctx); ok {
+					_, _ = io.WriteString(stderr, msg)
+					onExit(code)
+				} else {
+					_, _ = io.WriteString(stderr, "Cancelled.\n")
+					onExit(130)
+				}
+			case <-promptDone:
+			}
+		}()
+		_, _ = io.WriteString(stderr, prompt)
+		b, err := term.ReadPassword(fd)
+		close(promptDone)
+		<-watcherDone
+		_, _ = io.WriteString(stderr, "\n")
+		return string(b), err
 	}
 }
 
-func dispatch(p parsedArgs, deps secret.Deps) error {
+func dispatch(ctx context.Context, p parsedArgs, deps secret.Deps) error {
 	switch p.mode {
 	case "--check":
 		return secret.Check(p.rest, p.asJSON, deps)
@@ -170,7 +175,7 @@ func dispatch(p parsedArgs, deps secret.Deps) error {
 		if len(p.rest) != 1 {
 			return errs.NewUsage("usage: with-secret --set NAME")
 		}
-		return secret.Set(p.rest[0], deps)
+		return secret.Set(ctx, p.rest[0], deps)
 	default:
 		if p.asJSON {
 			return errs.NewUsage("--json is supported only with --check or --list")
@@ -186,11 +191,7 @@ func dispatch(p parsedArgs, deps secret.Deps) error {
 	}
 }
 
-func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return runWithExit(args, stdin, stdout, stderr, nil)
-}
-
-func runWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, onExit func(int)) int {
+func runWithContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, onExit func(int)) int {
 	p := parseArgs(args)
 	if p.help {
 		if _, err := io.WriteString(stdout, helpText); err != nil && !errors.Is(err, syscall.EPIPE) {
@@ -208,19 +209,31 @@ func runWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, onExi
 		return reportErr(stderr, p.noColor, p.parseErr)
 	}
 
-	stop := watchSignals(p.mode, stdin, stderr, onExit)
-	defer stop()
-
 	deps := secret.Deps{
 		Stdin:   stdin,
 		Stdout:  stdout,
 		Stderr:  stderr,
 		NoColor: p.noColor,
 	}
-	if err := dispatch(p, deps); err != nil && !errors.Is(err, syscall.EPIPE) {
-		return reportErr(stderr, p.noColor, err)
+	if p.mode == "--set" && onExit != nil {
+		deps.PromptFn = promptPasswordWithCancel(ctx, stdin, stderr, onExit)
 	}
-	return 0
+	err := dispatch(ctx, p, deps)
+	if err == nil && p.mode != "" && ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if err == nil || errors.Is(err, syscall.EPIPE) {
+		return 0
+	}
+	if errors.Is(err, context.Canceled) {
+		if code, msg, ok := dotcli.ExitCodeForSignal(ctx); ok {
+			_, _ = io.WriteString(stderr, msg)
+			return code
+		}
+		_, _ = io.WriteString(stderr, "Cancelled.\n")
+		return 130
+	}
+	return reportErr(stderr, p.noColor, err)
 }
 
 func reportErr(stderr io.Writer, noColor bool, err error) int {
@@ -237,7 +250,14 @@ func reportErr(stderr io.Writer, noColor bool, err error) int {
 }
 
 func main() {
-	// Convert broken stdout pipes to EPIPE errors so run exits 0 quietly.
-	signal.Ignore(syscall.SIGPIPE)
-	os.Exit(runWithExit(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Exit))
+	// Handle SIGPIPE in Go so broken pipes return EPIPE without leaking SIG_IGN to child processes.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	ctx := context.Background()
+	stop := func() {}
+	if p := parseArgs(os.Args[1:]); p.mode != "" {
+		ctx, stop = dotcli.SignalContext()
+	}
+	code := runWithContext(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Exit)
+	stop()
+	os.Exit(code)
 }

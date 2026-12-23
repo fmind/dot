@@ -10,32 +10,70 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/buildinfo"
 	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/runner"
 )
+
+const fixtureMainSrc = `package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+var (
+	version = ""
+	stamp   = ""
+)
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--version" && version != "" {
+		fmt.Printf("%s version %s\n", filepath.Base(os.Args[0]), version)
+		return
+	}
+	if stamp != "" {
+		fmt.Println(stamp)
+	}
+}
+`
+
+func writeFixtureModule(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/fake\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(fixtureMainSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func buildFixtureBinary(t *testing.T, modDir, outPath, ldflags string) string {
+	t.Helper()
+	args := []string{"build", "-trimpath"}
+	if ldflags != "" {
+		args = append(args, "-ldflags", ldflags)
+	}
+	args = append(args, "-o", outPath, ".")
+	cmd := exec.CommandContext(t.Context(), "go", args...)
+	cmd.Dir = modDir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build %s failed: %v\n%s", outPath, err, out)
+	}
+	return outPath
+}
 
 func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
 	t.Parallel()
 
 	tmp := t.TempDir()
 	srcDir := filepath.Join(tmp, "src")
-	if err := os.MkdirAll(srcDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(srcDir, "go.mod"), []byte("module example.com/fake\ngo 1.27\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(srcDir, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFixtureModule(t, srcDir)
 
-	unstamped := filepath.Join(tmp, "dot-unstamped")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", unstamped, ".")
-	cmd.Dir = srcDir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build unstamped failed: %v\n%s", err, out)
-	}
+	unstamped := buildFixtureBinary(t, srcDir, filepath.Join(tmp, "dot-unstamped"), "")
 	s := cli.New("", true, strings.NewReader(""), io.Discard, io.Discard)
 	got, err := checkBinaryFreshness(t.Context(), s, "dot", unstamped, srcDir, "19.0.0", "abc", nil)
 	if err != nil {
@@ -47,36 +85,14 @@ func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
 
 	digest := strings.Repeat("a", 64)
 	otherDigest := strings.Repeat("b", 64)
-	buildDot := func(name, stamp string) string {
+	buildStamped := func(name, stamp string) string {
 		t.Helper()
-		bin := filepath.Join(tmp, name)
-		cmd := exec.CommandContext(
-			t.Context(),
-			"go", "build",
-			"-ldflags", "-X "+buildinfo.StampTarget+"="+stamp,
-			"-o", bin, "./cmd/dot",
-		)
-		cmd.Dir = filepath.Join("..", "..")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go build %s failed: %v\n%s", name, err, out)
-		}
-		return bin
+		return buildFixtureBinary(t, srcDir, filepath.Join(tmp, name), "-X main.stamp="+stamp)
 	}
 
-	realDot := buildDot("dot-real", "dot-buildinfo/v1:19.0.0:"+digest+";")
-	releaseDot := buildDot("dot-release", "dot-buildinfo/v1:19.0.0:;")
-	versionOnlyDot := filepath.Join(tmp, "dot-version-only")
-	vcmd := exec.CommandContext(
-		t.Context(),
-		"go", "build",
-		"-trimpath",
-		"-ldflags", "-s -w -X "+buildinfo.VersionTarget+"=19.0.0",
-		"-o", versionOnlyDot, "./cmd/dot",
-	)
-	vcmd.Dir = filepath.Join("..", "..")
-	if out, err := vcmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build dot-version-only failed: %v\n%s", err, out)
-	}
+	realDot := buildStamped("dot-real", "dot-buildinfo/v1:19.0.0:"+digest+";")
+	releaseDot := buildStamped("dot-release", "dot-buildinfo/v1:19.0.0:;")
+	versionOnlyDot := buildFixtureBinary(t, srcDir, filepath.Join(tmp, "dot"), "-s -w -X main.version=19.0.0")
 	nonExecDot := filepath.Join(tmp, "dot-non-exec")
 	data, err := os.ReadFile(versionOnlyDot)
 	if err != nil {
@@ -85,8 +101,8 @@ func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
 	if err := os.WriteFile(nonExecDot, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	shallowDot := buildDot("dot-shallow", "dot-buildinfo/v1:dev:"+digest+";")
-	shallowNoDigest := buildDot("dot-shallow-nodig", "dot-buildinfo/v1:dev:;")
+	shallowDot := buildStamped("dot-shallow", "dot-buildinfo/v1:dev:"+digest+";")
+	shallowNoDigest := buildStamped("dot-shallow-nodig", "dot-buildinfo/v1:dev:;")
 	cleanTag := func() (tagTreeStatus, string, error) { return tagTreeClean, "", nil }
 	staleTag := func() (tagTreeStatus, string, error) { return tagTreeStale, "", nil }
 	unknownTag := func() (tagTreeStatus, string, error) { return tagTreeUnknown, "git diff failed (exit 128)", nil }
@@ -144,20 +160,15 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	dotModDir := filepath.Join("..", "..")
-	for _, name := range []string{"dot", "with-secret"} {
-		outBin := filepath.Join(binDir, name)
-		cmd := exec.CommandContext(
-			t.Context(),
-			"go", "build",
-			"-trimpath",
-			"-ldflags", "-s -w -X "+buildinfo.VersionTarget+"=19.0.0",
-			"-o", outBin, "./cmd/"+name,
-		)
-		cmd.Dir = dotModDir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go build %s failed: %v\n%s", name, err, out)
-		}
+	fixtureDir := filepath.Join(tmp, "fixture")
+	writeFixtureModule(t, fixtureDir)
+	dotBin := buildFixtureBinary(t, fixtureDir, filepath.Join(binDir, "dot"), "-s -w -X main.version=19.0.0")
+	binBytes, err := os.ReadFile(dotBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "with-secret"), binBytes, 0o755); err != nil {
+		t.Fatal(err)
 	}
 
 	src := filepath.Join(tmp, "src")

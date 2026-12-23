@@ -17,7 +17,7 @@ Preserve existing conventions on legacy repos and route specialists to their ded
 - **Prefer precompiled linters**: Run golangci-lint from mise instead of `go tool golangci-lint` to keep `go.mod` clean and avoid cold recompiles.
 - **Keep `govulncheck` out of offline `check`**: Run the version pinned in [mise.toml](templates/mise.toml) via `mise run vuln` since it queries `https://vuln.go.dev` online (reused by PR CI and weekly `security.yml` in [ci-cd](../../../github/references/ci-cd/GUIDE.md)).
 - **Keep `install`, `check`, and `test` honest**: `mise run install` runs `go mod download`, `check` runs `go mod tidy -diff` and `go mod verify`, and `test` runs `-race -count=1 -shuffle=on`.
-- **Isolate tool deps on libraries**: Run `govulncheck` via `go run` or `-modfile=tools.mod` on zero-dep libraries rather than adding `tool` directives to `go.mod` (apps may use `go get -tool`).
+- **Isolate tool deps on libraries**: Run `govulncheck` via `go run` or `-modfile=tools.mod` on zero-dep libraries rather than adding `tool` directives to `go.mod`. Apps and hybrid CLI-plus-library repos such as `supagents` may declare zero-dep `tool` directives like `go-claims` via `go get -tool`.
 - **Exclude non-Go dirs with `ignore`**: Add `ignore` directives in `go.mod` (for example `static/`, `tmp/`, `claims/`) so `go list ./...` and module archives skip non-Go assets.
 - **Internal task CLIs (`cmd/<repo>-ops`)**: Replace growing Python or Bash maintenance scripts (such as diff audits or deploy checks) with a small internal Go CLI like `cmd/<repo>-ops` or `dot-tasks`.
 

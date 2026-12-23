@@ -6,13 +6,13 @@ Use data and isolated behavioral probes together before adding, merging, or prun
 
 ### 1. Measure real catalog usage
 
-- Run [skill_loads.py](../scripts/skill_loads.py) across local `agy`, Copilot CLI, and Pi sessions, reading only paths and timestamps while excluding bulk catalog reviews.
+- Run `dot context loads` across local `agy`, Copilot CLI, and Pi sessions, reading only paths and timestamps while excluding bulk catalog reviews.
 - Check `--json` fields `"created"` (`YYYY-MM-DD` or `null`) and `"is_new"` (`true`/`false`) so recent skills are not pruned as unused.
 - Expect text mode to append `name(new:YYYY-MM-DD)` to unloaded recent skills.
 - Account for repo-editing reads under `skills/<name>/...` in a dotfiles checkout, not only `~/.agents/skills/`.
 
 ```bash
-python3 -I ~/.agents/skills/skillify/scripts/skill_loads.py --days 30 --json
+dot context loads --days 30 --json
 # Check startup discovery token budgets on every catalog edit:
 dot context --source . --project . --details --check
 ```

@@ -1,13 +1,13 @@
 ---
 name: tailwind
-description: "Compile standalone Tailwind CSS in Python web apps via mise without Node."
+description: "Compile standalone Tailwind CSS in Python and Go GOTH web apps via mise without Node."
 ---
 
-# Standalone Tailwind for Python Web Applications
+# Standalone Tailwind for Python & Go Web Applications
 
 Compile Tailwind via the standalone `tailwindcss` binary in `mise.toml` without adding a Node dependency graph.
 
-[web-frontend](../SKILL.md) owns CSS authoring, and FastAPI, Django, or Litestar owns static serving.
+[web-frontend](../SKILL.md) owns CSS authoring, and FastAPI, Django, Litestar, or Go [web-ui](../../go/references/web-ui/GUIDE.md) owns static serving.
 
 ## Workflow
 
@@ -46,7 +46,7 @@ tailwindcss canonicalize --css assets/styles.css <classes>
 ### 3. Wire build, watch, and backend serving
 
 - Run `build:css` inside `mise.toml` `build` before `uv build` or Docker COPY, using `--watch=always` only under a closed-stdin supervisor.
-- Mount compiled files via [fastapi](../../python/references/fastapi/GUIDE.md), [litestar](../../python/references/litestar.md), or [django](../../python/references/django/GUIDE.md).
+- Mount compiled files via [fastapi](../../python/references/fastapi/GUIDE.md), [litestar](../../python/references/litestar.md), [django](../../python/references/django/GUIDE.md), or Go [web-ui](../../go/references/web-ui/GUIDE.md).
 - Set `Cache-Control: public, max-age=31536000, immutable` only on content-hashed filenames, using short revalidated caching on unhashed `app.css`.
 - Verify `--minify` output includes classes from nested templates, conditionals, and Python strings, then inspect states via [chrome-devtools](chrome-devtools.md).
 

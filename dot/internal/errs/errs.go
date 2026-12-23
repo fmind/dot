@@ -2,7 +2,7 @@ package errs
 
 import "errors"
 
-// Stable machine-readable error codes emitted on stderr/JSON failures.
+// Stable machine-readable error codes classifying internal errors.
 const (
 	CodeUsage       = "usage_error"
 	CodeConfig      = "config_error"

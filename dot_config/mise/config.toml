@@ -66,7 +66,6 @@ TRIVY_SKIP_VERSION_CHECK = "true"
 "npm:mermaid" = "latest" # Zero-browser Mermaid CLI for validating and rendering Markdown diagrams across projects
 # Bind pypi tools to the global Python minor so project python pins do not re-hash them.
 "pypi:brain-framework" = { version = "latest", python = "3.15" }
-"pypi:huggingface_hub" = { version = "latest", python = "3.15" }
 ast-grep = "latest" # Structural code search and custom AST invariant linting across projects
 atuin = "latest"
 bat = "latest"

@@ -3,8 +3,12 @@ package testkit_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -78,4 +82,56 @@ func TestAcquireHeavy(t *testing.T) {
 	if res.ExitCode != 0 {
 		t.Fatalf("expected --help exit 0, got %d: %s", res.ExitCode, res.Stderr)
 	}
+}
+
+type captureTB struct {
+	testing.TB
+
+	failed bool
+}
+
+func (c *captureTB) Fatalf(string, ...any) {
+	c.failed = true
+	runtime.Goexit()
+}
+
+func TestRunKillsProcessGroupOnTimeout(t *testing.T) {
+	t.Parallel()
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	ftb := &captureTB{TB: t}
+	start := time.Now()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		testkit.Run(ftb, testkit.RunOpts{
+			Timeout: 150 * time.Millisecond,
+			Env:     []string{"PATH=/usr/bin:/bin", "PIDFILE=" + pidFile},
+		}, "sh", "-c", `sleep 5 & echo $! > "$PIDFILE"; wait`)
+	}()
+	<-done
+	elapsed := time.Since(start)
+	if !ftb.failed {
+		t.Fatal("expected timeout to fail test")
+	}
+	if elapsed > 2500*time.Millisecond {
+		t.Fatalf("Run waited %s for grandchild process instead of killing process group", elapsed)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("read child pid: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatalf("parse pid %q: %v", raw, err)
+	}
+	// Allow brief kernel/subreaper reaping after SIGKILL returns.
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(pid, 0); err != nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	t.Fatalf("grandchild pid %d survived Run timeout", pid)
 }

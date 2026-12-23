@@ -185,10 +185,14 @@ func writeHeadroom(s *cli.State, results []CheckResult, asJSON, quiet bool) erro
 func buildDoctorRows(shown []CheckResult, quiet bool) [][]string {
 	var rows [][]string
 	passedTools := 0
+	unhealthyTools := 0
 	for _, item := range shown {
 		if !quiet && item.Group == "tools" && item.Status == "pass" {
 			passedTools++
 			continue
+		}
+		if item.Group == "tools" && item.Status != "pass" {
+			unhealthyTools++
 		}
 		detail := item.Details
 		if item.Name == "disk" && item.Path != "" {
@@ -204,7 +208,11 @@ func buildDoctorRows(shown []CheckResult, quiet bool) [][]string {
 				break
 			}
 		}
-		summaryRow := []string{"tools", fmt.Sprintf("tools (%d)", passedTools), "PASS", "all checked tools ready"}
+		detail := "all checked tools ready"
+		if unhealthyTools > 0 {
+			detail = fmt.Sprintf("%d checked tools ready", passedTools)
+		}
+		summaryRow := []string{"tools", fmt.Sprintf("tools (%d)", passedTools), "PASS", detail}
 		rows = slices.Insert(rows, insertAt, summaryRow)
 	}
 	return rows

@@ -35,7 +35,7 @@ agy server status
 
 ### Reloads and updates
 
-- **Config reload timing**: The daemon reads `~/.gemini/config/config.json` only on start, launched on Linux via a fish drop-in through the [`agy` shell setup](agy-cli/GUIDE.md#settings-hooks--permissions) with `env.fish` included.
+- **Config reload timing**: The daemon reads `~/.gemini/config/config.json` only on start, launched on Linux via a systemd drop-in (`path.conf`) running `%h/.local/bin/dot-harness agy remote-control serve` with inline `Environment=` vars per the [`agy` shell setup](agy-cli/GUIDE.md#settings-hooks--permissions).
 - **Grace window and headless runs**: Live WebRTC sessions hold a 2-minute lost-contact grace window, and headless `-p` or `stream-json` runs stay excluded from Remote Control lists until resumed interactively.
 - **Self-update stale binaries**: Any `agy` launch can self-update `~/.local/bin/agy`, leaving a Linux daemon on a deleted `/proc/<MainPID>/exe`.
 - **Scheduled restarts**: Linux `antigravity-cli-daemon-update.timer` checks `agy server status` at `04:30` and defers restarting stale binaries when active turns are non-zero or status is unrecognized, while `chezmoi apply` reloads units without restarting.

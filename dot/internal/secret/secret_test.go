@@ -2,6 +2,7 @@ package secret_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -36,7 +37,7 @@ func TestValidateNameAndListCheckSetExec(t *testing.T) {
 
 	var out bytes.Buffer
 	var errBuf fakeTTYWriter
-	err := secret.Set("MY_TEST_KEY", secret.Deps{
+	err := secret.Set(t.Context(), "MY_TEST_KEY", secret.Deps{
 		Stdin:    fakeTTYReader{strings.NewReader("")},
 		Stdout:   &out,
 		Stderr:   &errBuf,
@@ -164,4 +165,67 @@ func TestValidateNameAndListCheckSetExec(t *testing.T) {
 	if err := secret.List(true, secret.Deps{Stdout: &out, Stderr: &errBuf, Home: "", NoColor: true}); errs.CodeOf(err) != errs.CodeConfig {
 		t.Fatalf("expected CodeConfig on empty HOME, got %v", err)
 	}
+}
+
+func TestSetCanceledLeavesNoSecretOrTempFile(t *testing.T) {
+	t.Parallel()
+
+	t.Run("pre-canceled-skips-prompt", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		prompted := false
+		var out bytes.Buffer
+		var errBuf fakeTTYWriter
+		err := secret.Set(ctx, "CANCEL_KEY", secret.Deps{
+			Stdin:   fakeTTYReader{strings.NewReader("")},
+			Stdout:  &out,
+			Stderr:  &errBuf,
+			Home:    home,
+			NoColor: true,
+			PromptFn: func(string) (string, error) {
+				prompted = true
+				return "secret-val", nil
+			},
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		if prompted {
+			t.Fatal("PromptFn should not run when context is already canceled")
+		}
+		if _, statErr := os.Stat(filepath.Join(home, ".config/dot/secrets/CANCEL_KEY")); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("secret file must not exist after cancel: err=%v", statErr)
+		}
+	})
+
+	t.Run("canceled-during-prompt-writes-nothing", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		ctx, cancel := context.WithCancel(t.Context())
+		var out bytes.Buffer
+		var errBuf fakeTTYWriter
+		err := secret.Set(ctx, "CANCEL_KEY", secret.Deps{
+			Stdin:   fakeTTYReader{strings.NewReader("")},
+			Stdout:  &out,
+			Stderr:  &errBuf,
+			Home:    home,
+			NoColor: true,
+			PromptFn: func(string) (string, error) {
+				cancel()
+				return "secret-val", nil
+			},
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		entries, readErr := os.ReadDir(filepath.Join(home, ".config/dot/secrets"))
+		if readErr != nil {
+			t.Fatalf("ReadDir secrets: %v", readErr)
+		}
+		if len(entries) != 0 {
+			t.Fatalf("expected zero secret or temp files after cancel, got %d", len(entries))
+		}
+	})
 }

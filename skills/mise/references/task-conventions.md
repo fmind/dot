@@ -31,7 +31,7 @@ Keep single-stack repos flat with direct `run = [...]` arrays and single-word to
 
 - **Keep `check` and `pre-push` offline**: Keep lint, format, type checks, `uv lock --check` or `go mod tidy -diff`, `mise lock --check`, `dprint check`, `arbitre`, and `betterleaks fs .` offline, leaving network scans (`uv audit`, `govulncheck`, `trivy`) to `security.yml` and manual runs.
 - **Match Lefthook stages**: Call fast staged checks in `pre-commit` and delegate `pre-push` to `mise run check` and `mise run test` per [lefthook](../../git-delivery/references/lefthook.md), using `wait_for` only for ordering.
-- **Disable auto-install in tasks**: Set `run_auto_install = false` under `[settings.task]` so missing tools fail fast in hooks.
+- **Disable auto-install in tasks**: Set `task.run_auto_install = false` under `[settings]` so missing tools fail fast in hooks.
 
 ### Structure and config hygiene
 
@@ -49,7 +49,7 @@ Keep single-stack repos flat with direct `run = [...]` arrays and single-word to
 
 ## Concise Output
 
-- **Hide echoes**: Set `[settings.task] quiet = true` while preserving child output (`MISE_TASK_QUIET=false` restores echoes, and `mise run -n` dry-runs).
+- **Hide echoes**: Set `task.quiet = true` under `[settings]` while preserving child output (`MISE_TASK_QUIET=false` restores echoes, and `mise run -n` dry-runs).
 - **Summarize noisy passes**: Use per-task `output = "summary"` for tools like Trivy or `mise lock --check` instead of `if ! out=...` shell wrappers.
 - **Never hide failures**: Avoid `silent`, dropped stderr, or truncators, and keep counts, warnings, and findings visible (`--no-banner --redact=100` on Betterleaks).
 - **Verify both paths**: Confirm both passing and failing runs look right.

@@ -3,7 +3,6 @@ package workstation_test
 import (
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -113,10 +112,7 @@ func TestSupagentsCompilesReadOnlyToGlobalTargets(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	tmp := t.TempDir()
-	supagentsBin, err := exec.LookPath("supagents")
-	if err != nil {
-		t.Fatalf("supagents binary not found on PATH: %v", err)
-	}
+	supagentsBin := testkit.RequireNativeBinary(t, "supagents")
 	res := testkit.Run(t, testkit.RunOpts{
 		Dir: root,
 		Env: testkit.BaseEnv(t, tmp),

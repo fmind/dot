@@ -487,7 +487,7 @@ func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
 		}
 	}
 	copies["mise.toml"] = testkit.CanonicalMiseVersion(t)
-	for _, repoWF := range []string{".github/workflows/ci.yml", ".github/workflows/security.yml"} {
+	for _, repoWF := range []string{".github/workflows/cd.yml", ".github/workflows/ci.yml", ".github/workflows/security.yml"} {
 		if !miseActionWorkflows[repoWF] {
 			t.Fatalf("%s not using jdx/mise-action: %v", repoWF, miseActionWorkflows)
 		}

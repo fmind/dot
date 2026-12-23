@@ -81,7 +81,7 @@ func diskResults(home string) []CheckResult {
 		}
 		resolved, err := filepath.EvalSymlinks(abs)
 		if err != nil {
-			results = append(results, CheckResult{Name: "disk", Status: "warn", Details: fmt.Sprintf("inaccessible path: %v", err), Path: cand})
+			results = append(results, CheckResult{Name: "disk", Status: "warn", Details: fmt.Sprintf("inaccessible path: %v", err), Path: cand, Condition: "unknown"})
 			continue
 		}
 		if _, dup := seen[resolved]; dup {
@@ -94,7 +94,7 @@ func diskResults(home string) []CheckResult {
 		seen[resolved] = struct{}{}
 		dev, free, err := diskFreeBytes(resolved)
 		if err != nil {
-			results = append(results, CheckResult{Name: "disk", Status: "warn", Details: fmt.Sprintf("disk usage unavailable: %v", err), Path: resolved})
+			results = append(results, CheckResult{Name: "disk", Status: "warn", Details: fmt.Sprintf("disk usage unavailable: %v", err), Path: resolved, Condition: "unknown"})
 			continue
 		}
 		if _, exists := members[dev]; !exists {
@@ -109,12 +109,15 @@ func diskResults(home string) []CheckResult {
 		paths := members[dev]
 		freeGiB := float64(freeByDev[dev]) / float64(giB)
 		st := "pass"
+		cond := "healthy"
 		if freeGiB < diskFailGiB {
 			st = "fail"
+			cond = "low"
 		} else if freeGiB < diskWarnGiB {
 			st = "warn"
+			cond = "low"
 		}
-		results = append(results, CheckResult{Name: "disk", Status: st, Details: fmt.Sprintf("%.1f GiB free", freeGiB), Path: strings.Join(paths, ", ")})
+		results = append(results, CheckResult{Name: "disk", Status: st, Details: fmt.Sprintf("%.1f GiB free", freeGiB), Path: strings.Join(paths, ", "), Condition: cond})
 	}
 	return results
 }
@@ -123,12 +126,14 @@ func headroomResults(ctx context.Context, home string, r runner.Runner) []CheckR
 	results := diskResults(home)
 	avail, ok := availableMemoryBytes(ctx, r)
 	if !ok {
-		return append(results, CheckResult{Name: "memory", Status: "warn", Details: "available memory unknown on this platform"})
+		return append(results, CheckResult{Name: "memory", Status: "warn", Details: "available memory unknown on this platform", Condition: "unknown"})
 	}
 	gibs := float64(avail) / float64(giB)
 	st := "pass"
+	cond := "healthy"
 	if gibs < memoryFailGiB {
 		st = "fail"
+		cond = "low"
 	}
-	return append(results, CheckResult{Name: "memory", Status: st, Details: fmt.Sprintf("%.1f GiB available", gibs)})
+	return append(results, CheckResult{Name: "memory", Status: st, Details: fmt.Sprintf("%.1f GiB available", gibs), Condition: cond})
 }

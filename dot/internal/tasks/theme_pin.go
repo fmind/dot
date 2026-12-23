@@ -44,15 +44,6 @@ var copiedThemes = []copiedThemeSpec{
 	{"dot_config/starship.toml", "themes/starship/fmind.toml", [][]string{{"palette"}, {"palettes"}}},
 }
 
-// CopiedThemeSources returns the repo-relative source files whose theme values are copied from fmind/theme.
-func CopiedThemeSources() []string {
-	out := make([]string, len(copiedThemes))
-	for i, spec := range copiedThemes {
-		out[i] = spec.source
-	}
-	return out
-}
-
 // ParseThemeConfig parses a theme or native config in the upstream file's format.
 func ParseThemeConfig(text, upstream string) (map[string]any, error) {
 	switch filepath.Ext(upstream) {

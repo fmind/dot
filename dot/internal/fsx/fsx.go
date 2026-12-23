@@ -34,7 +34,7 @@ const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_NON
 
 // IsCurrentUID reports whether uid matches the current effective user ID.
 func IsCurrentUID(uid uint32) bool {
-	return int64(uid) == int64(os.Getuid())
+	return int64(uid) == int64(os.Geteuid())
 }
 
 // ErrOwnership reports a file or directory not owned by the current user.

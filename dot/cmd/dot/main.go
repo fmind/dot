@@ -150,6 +150,61 @@ func effectiveBool(c *cli.Command, name string) bool {
 	return c.Root().Bool(name)
 }
 
+func contextCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+	return &cli.Command{
+		Name:        "context",
+		Usage:       "Measure AGENTS.md, skill, and subagent discovery costs and duplicate names",
+		Description: "Read-only. --json emits discovery counts, budgets, duplicates, and warnings. Exit 0 on report or passing --check; 1 on failed --check or invalid input; 2 on usage error (--quiet with --details).\n\nExamples: dot context --check · dot context --source . --project . --details · dot context --check --json · dot context loads --days 30 --json",
+		Flags: append(sharedFlags(),
+			&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Value: ".", Usage: "Project root to measure"},
+			&cli.StringFlag{Name: "source", Usage: "Measure a dot source checkout instead of installed global files"},
+			&cli.BoolFlag{Name: "check", Usage: "Exit 1 at 5,000 instruction+skill or 2,000 subagent tokens per scope, or on duplicates"},
+			&cli.BoolFlag{Name: "details", Usage: "Include source paths and on-demand file costs in text output"},
+			jsonFlag(),
+			quietFlag(),
+		),
+		OnUsageError: onUsage,
+		Action: func(_ context.Context, c *cli.Command) error {
+			if err := dotcli.NoArgs(c, ""); err != nil {
+				return err
+			}
+			return contextbudget.Run(stateFrom(c, stdin), contextbudget.Options{
+				Project: c.String("project"),
+				Source:  c.String("source"),
+				Check:   c.Bool("check"),
+				Details: c.Bool("details"),
+				AsJSON:  c.Bool("json"),
+				Quiet:   c.Bool("quiet"),
+			})
+		},
+		Commands: []*cli.Command{
+			{
+				Name:        "loads",
+				Usage:       "Count sessions that loaded each skill from local agy, Copilot CLI, and Pi transcripts",
+				Description: "Read-only. Counts file-read tool calls touching SKILL.md, references/, scripts/, assets/, or templates/. Prints only names and counts, never prompts or paths. Exit 0 on report, 1 on unreadable skills directory, 2 on usage error.\n\nExamples: dot context loads · dot context loads --days 30 --json · dot context loads --skills ./skills",
+				Flags: append(sharedFlags(),
+					&cli.IntFlag{Name: "days", Value: 30, Usage: "Observation window in days"},
+					&cli.StringFlag{Name: "skills", Usage: "Catalog to measure (default: ~/.agents/skills)"},
+					&cli.IntFlag{Name: "audit", Value: 8, Usage: "Exclude sessions loading N skills or more"},
+					jsonFlag(),
+				),
+				OnUsageError: onUsage,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if err := dotcli.NoArgs(c, ""); err != nil {
+						return err
+					}
+					return contextbudget.RunLoads(ctx, stateFrom(c, stdin), contextbudget.LoadOptions{
+						Days:   c.Int("days"),
+						Skills: c.String("skills"),
+						Audit:  c.Int("audit"),
+						AsJSON: c.Bool("json"),
+					})
+				},
+			},
+		},
+	}
+}
+
 func stateFrom(c *cli.Command, stdin io.Reader) *dotcli.State {
 	return dotcli.New(effectiveString(c, "config"), effectiveBool(c, "no-color"), stdin, c.Root().Writer, c.Root().ErrWriter)
 }
@@ -270,33 +325,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 					return config.WriteReport(res, c.Root().Writer, effectiveBool(c, "no-color"), c.Bool("json"))
 				},
 			},
-			{
-				Name:        "context",
-				Usage:       "Measure AGENTS.md, skill, and subagent discovery costs and duplicate names",
-				Description: "Read-only. --json emits discovery counts, budgets, duplicates, and warnings. Exit 0 on report or passing --check; 1 on failed --check or invalid input; 2 on usage error (--quiet with --details).\n\nExamples: dot context --check · dot context --source . --project . --details · dot context --check --json",
-				Flags: append(sharedFlags(),
-					&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Value: ".", Usage: "Project root to measure"},
-					&cli.StringFlag{Name: "source", Usage: "Measure a dot source checkout instead of installed global files"},
-					&cli.BoolFlag{Name: "check", Usage: "Exit 1 at 5,000 instruction+skill or 2,000 subagent tokens per scope, or on duplicates"},
-					&cli.BoolFlag{Name: "details", Usage: "Include source paths and on-demand file costs in text output"},
-					jsonFlag(),
-					quietFlag(),
-				),
-				OnUsageError: onUsage,
-				Action: func(_ context.Context, c *cli.Command) error {
-					if err := dotcli.NoArgs(c, ""); err != nil {
-						return err
-					}
-					return contextbudget.Run(stateFrom(c, stdin), contextbudget.Options{
-						Project: c.String("project"),
-						Source:  c.String("source"),
-						Check:   c.Bool("check"),
-						Details: c.Bool("details"),
-						AsJSON:  c.Bool("json"),
-						Quiet:   c.Bool("quiet"),
-					})
-				},
-			},
+			contextCmd(stdin, onUsage),
 			{
 				Name:        "doctor",
 				Usage:       "Check local workstation health; --deep also probes provider authentication",

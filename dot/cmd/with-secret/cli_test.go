@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,18 @@ import (
 type errWriter struct{ err error }
 
 func (w errWriter) Write([]byte) (int, error) { return 0, w.err }
+
+type ttyReader struct{ *strings.Reader }
+
+func (ttyReader) IsTTY() bool { return true }
+
+type ttyWriter struct{ bytes.Buffer }
+
+func (*ttyWriter) IsTTY() bool { return true }
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runWithContext(context.Background(), args, stdin, stdout, stderr, nil)
+}
 
 func TestWithSecretInProcess(t *testing.T) {
 	home := t.TempDir()
@@ -72,5 +86,20 @@ func TestWithSecretInProcess(t *testing.T) {
 
 	if rc := run([]string{"--help"}, strings.NewReader(""), errWriter{syscall.EPIPE}, &bytes.Buffer{}); rc != 0 {
 		t.Fatalf("EPIPE exit = %d, want 0", rc)
+	}
+
+	// Canceled context during --set exits 130 cleanly without writing any secret or temp file.
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var setOut bytes.Buffer
+	var setErr ttyWriter
+	if rc := runWithContext(canceledCtx, []string{"--set", "CANCELED_KEY"}, ttyReader{strings.NewReader("")}, &setOut, &setErr, nil); rc != 130 {
+		t.Fatalf("canceled --set exit = %d (stderr=%q), want 130", rc, setErr.String())
+	}
+	if !strings.Contains(setErr.String(), "Cancelled.") {
+		t.Fatalf("expected Cancelled. on stderr, got %q", setErr.String())
+	}
+	if _, err := os.Stat(filepath.Join(secDir, "CANCELED_KEY")); err == nil {
+		t.Fatal("canceled --set must not create secret file")
 	}
 }

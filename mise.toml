@@ -75,8 +75,6 @@ stylua = "latest"
 trivy = "latest"
 ty = "latest"
 typos = "latest"
-typst = "latest"
-typstyle = "latest"
 uv = "latest"
 vale = "latest"
 zellij = "latest"
@@ -155,13 +153,13 @@ dir = "{{config_root}}/dot"
 output = "summary"
 run = [
   "golangci-lint fmt --diff",
-  "golangci-lint run ./...",
+  "golangci-lint run --build-tags=starter,live ./...",
   "go mod tidy -diff",
   "go mod verify",
 ]
 
 [tasks."check:lint"]
-description = "Check formatting, workflows, Typst, spelling, mise locks, and Git hooks"
+description = "Check formatting, workflows, spelling, mise locks, and Git hooks"
 depends = ["build:tasks"]
 output = "summary"
 run = [
@@ -171,7 +169,6 @@ run = [
   "goreleaser check",
   "arbitre --strict-exit",
   "arbitre --strict-exit {{vars.workflow_templates}}",
-  "find dot_agents skills -type f -name '*.typ' -exec typstyle -l 120 --line-ending lf --check {} +",
   "typos",
   "mise tasks validate",
   "{{vars.repo_mise}} lock --check",
@@ -258,7 +255,6 @@ run = [
   "ruff check --select=I --fix-only .",
   "ruff format .",
   "shfmt -w -i 2 -s {{vars.shell_scripts}}",
-  "find dot_agents skills -type f -name '*.typ' -exec typstyle -l 120 --line-ending lf -i {} +",
 ]
 
 [tasks."format:skills"]
@@ -352,10 +348,10 @@ run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shu
 [tasks."test:supagents:live"]
 description = "Run on-demand live seeded-defect, clean-control, and fail-closed calibration probes via agy"
 dir = "{{config_root}}/dot"
-run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -tags live -timeout 5m ./tests/workstation"
+run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on -tags live -timeout 5m ./tests/workstation"
 
 [tasks.upgrade]
-description = "Upgrade Go dependencies, mise tools, the theme pin, dprint plugins, and Neovim plugins"
+description = "Upgrade Go dependencies, mise tools, Actions, the theme pin, dprint plugins, and Neovim plugins"
 run = [
   "go -C dot get -u ./...",
   "go -C dot mod tidy",
@@ -366,6 +362,7 @@ run = [
   # Advance the checksummed fmind/theme pin; several theme files execute.
   "go -C dot run ./cmd/dot-tasks theme-pin",
   { task = "full" },
+  "arbitre update --min-age=2 --freeze --apply .github/workflows/*.yml {{vars.workflow_templates}}",
   "dprint config update --minimum-dependency-age P2D --yes",
   "nvim --headless '+Lazy! update' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa",
   # Physical path avoids symlinked checkout mismatches during re-add.

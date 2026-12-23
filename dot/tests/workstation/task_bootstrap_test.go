@@ -449,8 +449,7 @@ func TestRepositoryInstallCanRepairBrokenGlobalToolConfig(t *testing.T) {
 	runtimeDir := filepath.Join(tmp, "runtime")
 	for _, d := range []string{source, globalCfg, runtimeDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
-			tb := t
-			tb.Fatal(err)
+			t.Fatal(err)
 		}
 	}
 	if err := os.WriteFile(filepath.Join(globalCfg, "config.toml"), []byte(fmt.Sprintf("[tools]\n\"pypi:fixture\" = \"path:%s\"\n", runtimeDir)), 0o600); err != nil {

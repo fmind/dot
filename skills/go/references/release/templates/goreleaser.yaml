@@ -56,3 +56,26 @@ changelog:
 release:
   prerelease: auto
   replace_existing_draft: true
+# Package-manager manifests render locally; cd.yml uploads them post-attest via the GitHub Contents API.
+homebrew_casks:
+  - name: <slug>
+    binaries:
+      - <slug>
+    repository:
+      owner: <owner>
+      name: homebrew-tap
+    directory: Casks
+    homepage: "https://github.com/<owner>/<slug>"
+    description: "<description>"
+    license: MIT
+    skip_upload: true
+scoops:
+  - name: <slug>
+    repository:
+      owner: <owner>
+      name: scoop-bucket
+    directory: bucket
+    homepage: "https://github.com/<owner>/<slug>"
+    description: "<description>"
+    license: MIT
+    skip_upload: true

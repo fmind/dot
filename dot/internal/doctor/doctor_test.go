@@ -124,6 +124,11 @@ func TestHeadroomAndFlagConflicts(t *testing.T) {
 	if doc.Scope != "headroom" || len(doc.Checks) < 2 {
 		t.Fatalf("unexpected headroom doc: %+v", doc)
 	}
+	for _, c := range doc.Checks {
+		if c.Condition == "" {
+			t.Fatalf("headroom check %s missing condition: %+v", c.Name, c)
+		}
+	}
 
 	out.Reset()
 	err = doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Quiet: true})
@@ -208,17 +213,20 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	if doc.Passed {
 		t.Fatalf("expected passed=false: %+v", doc.Checks)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing"); !ok || c.Status != "fail" {
-		t.Fatalf("expected signing key fail, got %+v (%v)", c, ok)
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing"); !ok || c.Status != "fail" || c.Condition != "insecure" {
+		t.Fatalf("expected signing key fail/insecure, got %+v (%v)", c, ok)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing.pub"); !ok || c.Status != "warn" {
-		t.Fatalf("expected missing .pub warn, got %+v (%v)", c, ok)
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing.pub"); !ok || c.Status != "warn" || c.Condition != "missing" {
+		t.Fatalf("expected missing .pub warn/missing, got %+v (%v)", c, ok)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/gws"); !ok || c.Status != "fail" {
-		t.Fatalf("expected gws fail, got %+v (%v)", c, ok)
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/gws"); !ok || c.Status != "fail" || c.Condition != "insecure" {
+		t.Fatalf("expected gws fail/insecure, got %+v (%v)", c, ok)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.sonar/sonarqube-cli"); !ok || c.Status != "pass" {
-		t.Fatalf("expected sonar pass, got %+v (%v)", c, ok)
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.sonar/sonarqube-cli"); !ok || c.Status != "pass" || c.Condition != "healthy" {
+		t.Fatalf("expected sonar pass/healthy, got %+v (%v)", c, ok)
+	}
+	if c, ok := findCheck(doc.Checks, "resources", "disk"); !ok || c.Condition == "" {
+		t.Fatalf("expected disk check with condition, got %+v (%v)", c, ok)
 	}
 	if c, ok := findCheck(doc.Checks, "docker", "docker"); !ok || c.Status != "skip" {
 		t.Fatalf("expected docker skip, got %+v (%v)", c, ok)
@@ -244,8 +252,8 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"~/.ssh/id_ed25519_signing", "~/.config/dot/secrets", "~/.config/gws"} {
-		if c, ok := findCheck(doc.Checks, "secrets", name); !ok || c.Status != "pass" {
-			t.Fatalf("expected %s repaired pass, got %+v (%v)", name, c, ok)
+		if c, ok := findCheck(doc.Checks, "secrets", name); !ok || c.Status != "pass" || c.Condition != "healthy" {
+			t.Fatalf("expected %s repaired pass/healthy, got %+v (%v)", name, c, ok)
 		}
 	}
 	if info, err := os.Stat(sshKey); err != nil {
@@ -293,8 +301,8 @@ func TestDoctorRejectsSymlinkedSecretAncestor(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/dot/secrets"); !ok || c.Status != "fail" || !strings.Contains(strings.ToLower(c.Details), "symlink") {
-		t.Fatalf("expected symlink fail for ~/.config/dot/secrets, got %+v (%v)", c, ok)
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/dot/secrets"); !ok || c.Status != "fail" || c.Condition != "insecure" || !strings.Contains(strings.ToLower(c.Details), "symlink") {
+		t.Fatalf("expected symlink fail/insecure for ~/.config/dot/secrets, got %+v (%v)", c, ok)
 	}
 	if info, err := os.Stat(outsideSecrets); err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("doctor --fix mutated external dir through symlink ancestor: mode=%v err=%v", info.Mode().Perm(), err)
@@ -409,6 +417,21 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	_ = doctor.Run(t.Context(), s, doctor.Options{Deep: false, Quiet: false})
 	if !strings.Contains(out.String(), "GROUP") || !strings.Contains(out.String(), "tools (") {
 		t.Fatalf("expected workstation table with collapsed tools, got:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "all checked tools ready") {
+		t.Fatalf("mixed tools output must not claim all checked tools ready:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "checked tools ready") {
+		t.Fatalf("expected partial tools ready summary, got:\n%s", out.String())
+	}
+	// When every tool passes, the collapsed row says "all checked tools ready".
+	sAll := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	sAll.Home = home
+	sAll.Runner = fakeRunner{}
+	out.Reset()
+	_ = doctor.Run(t.Context(), sAll, doctor.Options{Deep: false, Quiet: false})
+	if !strings.Contains(out.String(), "all checked tools ready") {
+		t.Fatalf("expected all checked tools ready when 0 tools fail, got:\n%s", out.String())
 	}
 	out.Reset()
 	_ = doctor.Run(t.Context(), s, doctor.Options{Deep: false, Quiet: true})

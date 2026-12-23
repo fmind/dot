@@ -441,3 +441,30 @@ func TestApplyRejectsFormerWholeCatalogLinkAndExistingHostSkillDir(t *testing.T)
 		}
 	})
 }
+
+func TestSyncSkillLinksFailsClosedOnCatalogLstatError(t *testing.T) {
+	t.Parallel()
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "source")
+	home := filepath.Join(root, "home")
+	if err := os.MkdirAll(filepath.Join(source, "configs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(source, "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Making ~/.agents a regular file forces os.Lstat(~/.agents/skills) to fail with ENOTDIR.
+	if err := os.WriteFile(filepath.Join(home, ".agents"), []byte("not-a-dir\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runSync(t, source, home, false); err == nil {
+		t.Fatal("expected syncSkillLinks to fail closed on non-ENOENT catalog Lstat error")
+	}
+}

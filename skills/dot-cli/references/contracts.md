@@ -18,7 +18,7 @@ Contracts for `dot` configuration resolution, exit codes, and versioned JSON env
 ### Validation and privacy config
 
 - **Strict validation**: Unknown or retired keys fail closed with their key path.
-- **Commands ignoring `dot.yaml`**: `--help`, `context`, `doctor --headroom`, and `sync` ignore `dot.yaml`.
+- **Commands ignoring `dot.yaml`**: `--help`, `check`, `context`, `doctor --headroom`, and `sync` ignore `dot.yaml`.
 - **`dot privacy` loading**: Reads `~/.config/dot.yaml` (or explicit `--config`), `~/.config/dot.*.yaml`, and `~/.config/git/config.*` without strict schema checks, failing closed with exit `1` on malformed YAML or a missing explicit `--config`.
 
 ## Streams and Exit Codes
@@ -29,15 +29,16 @@ Contracts for `dot` configuration resolution, exit codes, and versioned JSON env
 
 ## JSON Selectors
 
-| Command                  | Selectors and notes                                                                                                                                                                          |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dot check skill --json` | `.root`, `.files_scanned`, `.skipped_binary_or_large[]`, `.finding_count`, `.findings.{symlinks,executables_outside_scripts,orphan_pyc,unsafe_chars,risky_patterns,unscanned_or_truncated}`. |
-| `dot config --json`      | `.path`, `.source` (`file` or `defaults`), `.config`                                                                                                                                         |
-| `dot doctor --json`      | `.scope`, `.passed`, `.checks[]` (`name`, `status`, `group`, optional `condition`, `path`, `details`). `-q` keeps `fail`/`warn`.                                                             |
-| `dot status --json`      | `.repositories[]` (`needs_attention`), `complete`, `needs_attention`, `remote_state`. Supports `-q`.                                                                                         |
-| `dot context --json`     | `.budgets.{global,local}`, `.subagent_budgets.{global,local}`, `.totals`, `.duplicates`, `.duplicate_subagents`, `.warnings`, `.passed`, `.entries`.                                         |
-| `dot privacy --json`     | `.targets[]` (`path`, `passed`, `findings`), `.passed`. `-q` keeps failing targets.                                                                                                          |
-| `with-secret --json`     | With `--check` or `--list`: `.mode`, `.passed`, `.secrets[]` (`name`, `status`, optional `source`, `mode`, `error`).                                                                         |
+| Command                    | Selectors and notes                                                                                                                                                                          |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dot check skill --json`   | `.root`, `.files_scanned`, `.skipped_binary_or_large[]`, `.finding_count`, `.findings.{symlinks,executables_outside_scripts,orphan_pyc,unsafe_chars,risky_patterns,unscanned_or_truncated}`. |
+| `dot config --json`        | `.path`, `.source` (`file` or `defaults`), `.config`                                                                                                                                         |
+| `dot doctor --json`        | `.scope`, `.passed`, `.checks[]` (`name`, `status`, `group`, optional `condition`, `path`, `details`). `-q` keeps `fail`/`warn`.                                                             |
+| `dot status --json`        | `.repositories[]` (`needs_attention`), `complete`, `needs_attention`, `remote_state`. Supports `-q`.                                                                                         |
+| `dot context --json`       | `.budgets.{global,local}`, `.subagent_budgets.{global,local}`, `.totals`, `.duplicates`, `.duplicate_subagents`, `.warnings`, `.passed`, `.entries`.                                         |
+| `dot context loads --json` | `.schema` (`skillify.skill-loads/v2`), `.days`, `.sessions`, `.audit_sessions_excluded`, `.skills[]` (`skill`, `loads`, `created`, `is_new`).                                                |
+| `dot privacy --json`       | `.targets[]` (`path`, `passed`, `findings`), `.passed`. `-q` keeps failing targets.                                                                                                          |
+| `with-secret --json`       | With `--check` or `--list`: `.mode`, `.passed`, `.secrets[]` (`name`, `status`, optional `source`, `mode`, `error`).                                                                         |
 
 ### Special check semantics
 

@@ -360,6 +360,9 @@ func (s *scanner) scanRiskyBytes(rel string, raw []byte, extra []lineRule, unkno
 	rules := slices.Concat(baseRules, extra)
 	lines := lineSplitRE.Split(text, -1)
 	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
 		lineNo := i + 1
 		if unknownLine {
 			lineNo = 0

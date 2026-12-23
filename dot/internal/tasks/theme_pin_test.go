@@ -29,16 +29,26 @@ func TestCopiedThemeRegistryMatchesRepo(t *testing.T) {
 
 	root, err := FindRoot()
 	if err != nil {
-		t.Skipf("not inside repo: %v", err)
+		t.Fatalf("FindRoot: %v", err)
 	}
 	cmd := exec.CommandContext(t.Context(), "git", "grep", "--untracked", "-l", "fmind/theme/blob/main/themes/", "--", ":!dot/")
 	cmd.Dir = root
+	unset := runner.LocalGitEnvVars()
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(unset, k) {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("git grep failed: %v", err)
 	}
 	got := strings.Fields(string(out))
-	want := CopiedThemeSources()
+	want := make([]string, len(copiedThemes))
+	for i, spec := range copiedThemes {
+		want[i] = spec.source
+	}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

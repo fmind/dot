@@ -1,6 +1,6 @@
 ---
 name: daily-workflows
-description: "Run workstation doctor, repo privacy/status/pull, config sync, folder trust, and completions."
+description: "Run workstation doctor, skill checks, repo privacy/status/pull, config sync, folder trust, and completions."
 ---
 
 # Daily Workflows
@@ -29,6 +29,7 @@ dot doctor --headroom
 ### Inspection and privacy
 
 - **Path targeting**: Explicit paths bypass workspace discovery.
+- **`dot check skill <dir>`**: Statically audits an untrusted skill directory without executing code, flagging symlinks, `.git`, binaries, orphan `.pyc`, unsafe Unicode, hooks, and risky patterns per [skill-security-review](../../code-security/references/skill-security-review.md).
 - **`dot status`**: Inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS), setting `complete: false` and exiting `1` on failure.
 - **`dot privacy [PATH...]`**: Scans working files, paths, symlink targets, and commits (or staged index blobs and identity with `--staged`) against public domains and local workstation tokens.
 - **`dot privacy` contract**: See [contracts](contracts.md) for config loading and exit codes, and keep other repositories free of `dot` dependencies.
@@ -40,6 +41,7 @@ dot doctor --headroom
 - **Sync hooks**: Chezmoi `run_onchange_after_*` scripts rebuild the `bat` theme cache, compile global `supagents`, and reload Linux `systemd --user` units on change.
 
 ```bash
+dot check skill <dir> --json           # static audit of an untrusted skill directory
 dot status . --needs-attention
 dot status --fetch --json              # fetch-only ref refresh before counting
 dot privacy .                          # scan files and commits for private tokens

@@ -8,7 +8,6 @@ prefilter = '''
   startsWithAny(trimPrefix(attributes["path"], "./"), [
     ".cache/dot-tasks",
     ".git/",
-    ".pytest_cache/",
     ".ruff_cache/",
     ".ty_cache/",
     ".venv/",

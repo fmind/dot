@@ -43,13 +43,13 @@ go tool go-claims generate -draft ./...
 
 - Write public-boundary assertions, prove assertion-level red, and freeze `tests/claims/` or `claim_*_test.go` before editing production code.
 - Implement until green, drop `status="todo"` (`claims.Todo`), refactor, and regenerate `claims/`.
-- Audit `git diff -- tests/claims/` for drift (`HYPOTHESIS_PROFILE=deep` on high-risk claims), update `claims/CONTEXT.md` when boundaries changed, validate changed Mermaid diagrams with `mermaid render`, and share the `claims/` diff.
+- Audit `git diff -- tests/claims/` or `claim_*_test.go` for drift (`HYPOTHESIS_PROFILE=deep` on high-risk claims), update `claims/CONTEXT.md` when boundaries changed, validate changed Mermaid diagrams with `mermaid render`, and share the `claims/` diff.
 
 ```bash
 TZ=UTC pytest tests/claims --claims && TZ=UTC pytest --claims-check
 # Go:
 TZ=UTC go tool go-claims generate ./... && TZ=UTC go tool go-claims check ./...
-git diff -- tests/claims/
+git diff -- tests/claims/ ':(glob)**/claim_*_test.go'
 git diff main -- claims/
 ```
 

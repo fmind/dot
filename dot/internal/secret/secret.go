@@ -2,6 +2,7 @@ package secret
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -352,7 +353,7 @@ func emitList(d Deps, entries []Entry, passed, asJSON bool) error {
 }
 
 // Set stores one validated secret in ~/.config/dot/secrets/NAME (0600) via hidden TTY input.
-func Set(name string, d Deps) error {
+func Set(ctx context.Context, name string, d Deps) error {
 	if err := resolveHome(&d); err != nil {
 		return err
 	}
@@ -362,6 +363,9 @@ func Set(name string, d Deps) error {
 	}
 	if !report.IsReaderTTY(d.Stdin) || !report.IsTTY(d.Stderr) {
 		return errs.New(errs.CodePermission, name+": interactive terminal required; run 'with-secret --set "+name+"' in your terminal")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	dirFD, err := openSecretsDir(d.Home, name, true)
 	if err != nil {
@@ -391,6 +395,9 @@ func Set(name string, d Deps) error {
 	}
 	_, _ = fmt.Fprintf(d.Stderr, "Target: ~/.config/dot/secrets/%s (chmod 0600, hidden input; %s)\n", name, note)
 	raw, err := d.PromptFn("Enter value for " + name + ": ")
+	if cerr := ctx.Err(); cerr != nil {
+		return cerr
+	}
 	if err != nil || raw == "" {
 		return errs.New(errs.CodeRuntime, name+": cancelled")
 	}
@@ -398,7 +405,10 @@ func Set(name string, d Deps) error {
 	if err != nil {
 		return err
 	}
-	if err := writeSecretAt(dirFD, name, []byte(val+"\n")); err != nil {
+	if err := writeSecretAt(ctx, dirFD, name, []byte(val+"\n")); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return err
+		}
 		return errs.New(errs.CodeRuntime, fmt.Sprintf("%s: failed to write secret: %v", name, err))
 	}
 	color := report.UseColor(d.Stdout, d.NoColor)
@@ -406,7 +416,7 @@ func Set(name string, d Deps) error {
 	return err
 }
 
-func writeSecretAt(dirFD int, name string, content []byte) error {
+func writeSecretAt(ctx context.Context, dirFD int, name string, content []byte) error {
 	var nonce [8]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return err
@@ -436,6 +446,9 @@ func writeSecretAt(dirFD int, name string, content []byte) error {
 		return err
 	}
 	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := unix.Renameat(dirFD, tmpName, dirFD, name); err != nil {

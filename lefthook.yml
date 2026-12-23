@@ -32,10 +32,6 @@ pre-commit:
       glob: "{install.sh,run_*.sh,dot_local/bin/executable_*,dot_local/libexec/systemd/executable_*}"
       run: shfmt -w -i 2 -s -- {staged_files}
       stage_fixed: true
-    - name: format Typst
-      glob: "{dot_agents,skills}/**/*.typ"
-      run: typstyle -l 120 --line-ending lf -i -- {staged_files}
-      stage_fixed: true
     - name: safety checks
       group:
         parallel: true

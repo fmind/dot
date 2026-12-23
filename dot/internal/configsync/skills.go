@@ -55,6 +55,9 @@ func syncSkillLinks(source, home string, write bool) ([]Result, error) {
 		return nil, err
 	}
 	catalogInfo, err := os.Lstat(catalog)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	catalogExists := err == nil
 	if catalogExists && (catalogInfo.Mode()&os.ModeSymlink != 0 || !catalogInfo.IsDir()) {
 		return nil, errs.New(errs.CodeRuntime, "global skills catalog must be a real directory; resolve its owner before applying")

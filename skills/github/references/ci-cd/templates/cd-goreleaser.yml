@@ -26,6 +26,7 @@ jobs:
     needs: ci
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    environment: release
     permissions:
       contents: write # publish GitHub Release artifacts and checksums
       id-token: write # GitHub artifact provenance attestation (actions/attest)
@@ -38,7 +39,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install toolchain
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           min_version: "2026.12.12"
           minimum_release_age: 2d
@@ -57,6 +58,42 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: gh release edit "$TAG" --draft=false --verify-tag
+      - name: Publish Homebrew cask
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: <owner>/homebrew-tap
+          TARGET: Casks/<slug>.rb
+          FILE: dist/homebrew/Casks/<slug>.rb
+        run: |
+          set -euo pipefail
+          content="$(base64 -w 0 "$FILE")"
+          local_sha="$(git hash-object "$FILE")"
+          args=(-X PUT -f "message=chore(<slug>): update to ${TAG}" -f "content=${content}")
+          if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>/dev/null)"; then
+            if [ "$sha" = "$local_sha" ]; then exit 0; fi
+            args+=(-f "sha=${sha}")
+          fi
+          gh api "repos/${REPO}/contents/${TARGET}" "${args[@]}" --jq '.commit.sha'
+      - name: Publish Scoop manifest
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: <owner>/scoop-bucket
+          TARGET: bucket/<slug>.json
+          FILE: dist/scoop/bucket/<slug>.json
+        run: |
+          set -euo pipefail
+          content="$(base64 -w 0 "$FILE")"
+          local_sha="$(git hash-object "$FILE")"
+          args=(-X PUT -f "message=chore(<slug>): update to ${TAG}" -f "content=${content}")
+          if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>/dev/null)"; then
+            if [ "$sha" = "$local_sha" ]; then exit 0; fi
+            args+=(-f "sha=${sha}")
+          fi
+          gh api "repos/${REPO}/contents/${TARGET}" "${args[@]}" --jq '.commit.sha'
       - name: Warm Go module proxy
         env:
           GOPROXY: https://proxy.golang.org

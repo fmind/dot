@@ -80,6 +80,7 @@ Ghostty and Zellij launch Fish without changing your login shell. Run `wa main` 
 
 ```bash
 dot --help                # List commands
+dot check skill <dir>     # Statically audit an untrusted skill directory
 dot config                # Show resolved dot.yaml and effective settings
 dot doctor                # Check workstation health (--headroom for disk/memory)
 dot context --check       # Check global and project context budgets

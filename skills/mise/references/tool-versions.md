@@ -64,6 +64,7 @@ Run `mise lock --global --local` to maintain a separate `~/.config/mise/mise.loc
 # databricks-cli = "latest"
 # "github:DataDog/pup" = "latest"
 # "npm:cf" = "latest"
+# "pypi:huggingface_hub" = { version = "latest", python = "3.15" }
 
 # [tools."github:databricks/genie-code-cli"]
 # version = "latest"

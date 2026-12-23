@@ -170,7 +170,6 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 		{"go", "golangci-lint", "name", "format Go", "dot", "selected space ' ; $(touch injected).go", "unrelated.go", "package p\n\nvar x=1+2\n", "golangci-lint fmt"},
 		{"python", "ruff", "glob", "**/*.py", "", "chosen space ' ; $(touch injected).py", "unrelated.py", "import os\nx=1\n", "ruff format"},
 		{"lua", "stylua", "glob", "**/*.lua", "dot_config/nvim", "selected space.lua", "unrelated.lua", "local x={1,2,3}\n", "stylua "},
-		{"typst", "typstyle", "glob", "{dot_agents,skills}/**/*.typ", "dot_agents", "selected space ' ; $(touch injected).typ", "unrelated.typ", "#let  x=1+2\n", ""},
 		{"shell", "shfmt", "name", "format shell scripts", "", "run_selected space ' ; $(touch injected).sh", "run_unrelated.sh", "#!/bin/sh\nprintf   '%s\\n'   hello\n", "shfmt "},
 	}
 	for _, tc := range cases {
