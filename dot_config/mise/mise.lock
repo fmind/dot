@@ -414,49 +414,49 @@ url = "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1
 url_api = "https://api.github.com/repos/docker/buildx/releases/assets/769871902"
 
 [[tools."github:fmind/cli"]]
-version = "5.0.0"
+version = "5.0.1"
 backend = "github:fmind/cli"
 specifiers = ["latest"]
 
 [tools."github:fmind/cli"."platforms.linux-arm64"]
-checksum = "sha256:3f5c887f8b8477cff6fb7e7a0d5045ef9885abe96c1ab5243fb3559a33769a14"
-url = "https://github.com/fmind/cli/releases/download/v5.0.0/fmind_5.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/cli/releases/assets/927348312"
+checksum = "sha256:ba2b22d6c04a287f66489fa94bf33047077b978b471ee696c2c933890c1c0ea3"
+url = "https://github.com/fmind/cli/releases/download/v5.0.1/fmind_5.0.1_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/928345875"
 provenance = "github-attestations"
 
 [tools."github:fmind/cli"."platforms.linux-x64"]
-checksum = "sha256:e4fd3d64c5c855d9966c59bb348dfa736752008c3d31a03ea5c29c24e05e71ed"
-url = "https://github.com/fmind/cli/releases/download/v5.0.0/fmind_5.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/cli/releases/assets/927348411"
+checksum = "sha256:c9d9e198cbf30b218b7886bb6fb7389f56c0081452e8351b4fe29b7e73203edb"
+url = "https://github.com/fmind/cli/releases/download/v5.0.1/fmind_5.0.1_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/928345772"
 provenance = "github-attestations"
 
 [tools."github:fmind/cli"."platforms.macos-arm64"]
-checksum = "sha256:b6cd142199931054a535dba1ac0f6e1fb43b50c5f396153ac8771a6d41401485"
-url = "https://github.com/fmind/cli/releases/download/v5.0.0/fmind_5.0.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/cli/releases/assets/927348405"
+checksum = "sha256:c9275f8ab841e1ccd697b818508ebdadefe548218030e71cc3c7f9377b265f8e"
+url = "https://github.com/fmind/cli/releases/download/v5.0.1/fmind_5.0.1_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/928345778"
 provenance = "github-attestations"
 
 [[tools."github:fmind/supagents"]]
-version = "3.0.1"
+version = "3.0.2"
 backend = "github:fmind/supagents"
 specifiers = ["latest"]
 
 [tools."github:fmind/supagents"."platforms.linux-arm64"]
-checksum = "sha256:9b162b6fcb4b0609ea42cedce4536eac5dda18a833360a2d79e475cb01389708"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324539"
+checksum = "sha256:b0f7f486c49643af166dfe532fd4b39e638ca2d59ba38aefa390a88370bcf4c4"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.2/supagents_3.0.2_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/928342662"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.linux-x64"]
-checksum = "sha256:3338a4d6c882e36d90ab68b77aa4e5c6f532a0695088c81faf17c04ae5f8f7fc"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324398"
+checksum = "sha256:ffce1bc42facf8f5dfc4937b892d5d332753619c581385e63467b883895ec225"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.2/supagents_3.0.2_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/928342775"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.macos-arm64"]
-checksum = "sha256:c7bb7e2a3d20be25626e4fe37d87679e7a66da2cb126db168072d893b6f11b77"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324538"
+checksum = "sha256:b548ffe4f23adcc20e2fce33add0db79e49c39b4d9a2a2b494d73fdeac4e45b8"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.2/supagents_3.0.2_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/928342667"
 provenance = "github-attestations"
 
 [[tools."github:googleworkspace/cli"]]

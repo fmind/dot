@@ -136,26 +136,26 @@ url_api = "https://api.github.com/repos/cli/cli/releases/assets/892606479"
 provenance = "github-attestations"
 
 [[tools."github:fmind/supagents"]]
-version = "3.0.1"
+version = "3.0.2"
 backend = "github:fmind/supagents"
 specifiers = ["latest"]
 
 [tools."github:fmind/supagents"."platforms.linux-arm64"]
-checksum = "sha256:9b162b6fcb4b0609ea42cedce4536eac5dda18a833360a2d79e475cb01389708"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324539"
+checksum = "sha256:b0f7f486c49643af166dfe532fd4b39e638ca2d59ba38aefa390a88370bcf4c4"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.2/supagents_3.0.2_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/928342662"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.linux-x64"]
-checksum = "sha256:3338a4d6c882e36d90ab68b77aa4e5c6f532a0695088c81faf17c04ae5f8f7fc"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324398"
+checksum = "sha256:ffce1bc42facf8f5dfc4937b892d5d332753619c581385e63467b883895ec225"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.2/supagents_3.0.2_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/928342775"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.macos-arm64"]
-checksum = "sha256:c7bb7e2a3d20be25626e4fe37d87679e7a66da2cb126db168072d893b6f11b77"
-url = "https://github.com/fmind/supagents/releases/download/v3.0.1/supagents_3.0.1_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/927324538"
+checksum = "sha256:b548ffe4f23adcc20e2fce33add0db79e49c39b4d9a2a2b494d73fdeac4e45b8"
+url = "https://github.com/fmind/supagents/releases/download/v3.0.2/supagents_3.0.2_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/928342667"
 provenance = "github-attestations"
 
 [[tools.go]]
