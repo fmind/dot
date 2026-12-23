@@ -30,7 +30,7 @@ Follow a strict priority order for new work: Go first, Python second when Go doe
 
 ### Shared baseline
 
-- **Inherit `fmind/.github`**: Reuse `fmind/.github` community health defaults and `setup-mise` on public repositories instead of duplicating boilerplate.
+- **Inherit `fmind/.github`**: Reuse `fmind/.github` community health defaults on public repositories instead of duplicating boilerplate.
 - **Apply standard CI and security**: Pin GitHub Actions to full commit SHAs checked by `arbitre`, scan with one `.betterleaks.toml`, and keep Dependabot security-only plus monthly Actions bumps.
 - **Deliver cleanly**: Sign commits and tags, allow squash merges only, keep release tags immutable, and publish via OIDC Trusted Publishing or GoReleaser.
 

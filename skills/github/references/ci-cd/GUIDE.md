@@ -11,7 +11,7 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 
 ### 1. Add CI
 
-- Copy [ci.yml](templates/ci.yml) for Python or [ci-go.yml](templates/ci-go.yml) for Go (swap `jdx/mise-action` for `fmind/.github/actions/setup-mise` on `fmind/*`).
+- Copy [ci.yml](templates/ci.yml) for Python or [ci-go.yml](templates/ci-go.yml) for Go (both use `jdx/mise-action` directly with `min_version`, `minimum_release_age: 2d`, and lockfile-only caching).
 - Keep a literal `ci-...` concurrency group with `cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}` so `cd.yml` tag runs never collide.
 
 ### 2. Add scheduled security scans

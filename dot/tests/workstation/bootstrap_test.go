@@ -376,7 +376,7 @@ func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
 	root := testkit.RepoRoot(t)
 	pinned := pinnedMiseVersion(t)
 	copies := map[string]string{"install.sh": pinned}
-	setupMiseWorkflows := make(map[string]bool)
+	miseActionWorkflows := make(map[string]bool)
 	miseActionSHAs := make(map[string]string)
 	shaRe := regexp.MustCompile(`^[0-9a-f]{40}$`)
 
@@ -414,11 +414,7 @@ func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
 						t.Fatalf("%s:%s:%d minimum_release_age = %v, want 2d", rel, name, i, withCfg["minimum_release_age"])
 					}
 					copies[fmt.Sprintf("%s:%s:%d", rel, name, i)] = fmt.Sprint(withCfg["min_version"])
-				} else if strings.HasPrefix(uses, "fmind/.github/actions/setup-mise@") {
-					setupMiseWorkflows[rel] = true
-					if v, hasVer := withCfg["version"]; hasVer {
-						copies[fmt.Sprintf("%s:%s:%d", rel, name, i)] = fmt.Sprint(v)
-					}
+					miseActionWorkflows[rel] = true
 				}
 			}
 		}
@@ -464,8 +460,8 @@ func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
 	}
 	copies["mise.toml"] = testkit.CanonicalMiseVersion(t)
 	for _, repoWF := range []string{".github/workflows/ci.yml", ".github/workflows/security.yml"} {
-		if !setupMiseWorkflows[repoWF] {
-			t.Fatalf("%s not using setup-mise: %v", repoWF, setupMiseWorkflows)
+		if !miseActionWorkflows[repoWF] {
+			t.Fatalf("%s not using jdx/mise-action: %v", repoWF, miseActionWorkflows)
 		}
 	}
 	for src, ver := range copies {

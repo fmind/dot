@@ -66,7 +66,7 @@ trivy --config trivy.yaml image --scanners vuln,secret --skip-dirs '' --input <i
 
 - Resolve release tags to 40-hex commit SHAs (`owner/action@<sha> # vN.N.N`) and run `arbitre` per [ci-cd](../../../github/references/ci-cd/GUIDE.md).
 - [dependabot](../../../github/references/dependabot.md) refreshes Actions monthly with a 7-day cooldown, while `arbitre update` handles on-demand bumps.
-- Raising the tested `mise` floor in `fmind/dot` requires updating `install.sh`, `mise.toml`, and skill templates together (verified by `dot/tests/workstation/bootstrap_test.go`). `setup-mise` reads `min_version` automatically.
+- Raising the tested `mise` floor in `fmind/dot` requires updating `install.sh`, `mise.toml`, workflows, and skill templates together (verified by `dot/tests/workstation/bootstrap_test.go`).
 - Managed workstations enable `self_update.auto = true` (weekly, 48h cooldown, signature-verified) and `disable_update_warning = true`. Only raise `min_version` for required features or CVEs, and run `mise self-update <version>` for an exact target.
 
 ```bash

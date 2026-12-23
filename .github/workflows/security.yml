@@ -35,9 +35,11 @@ jobs:
           persist-credentials: false
       - name: Set up security tools
         id: setup
-        uses: fmind/.github/actions/setup-mise@7f13ef18ebeff1e3c8213218a8a1851fce11a2f5 # v2.2.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          tools: arbitre betterleaks go lychee python shellcheck trivy uv
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
+          install_args: --locked -- arbitre betterleaks go lychee python shellcheck trivy uv
           cache: false
       - name: Scan complete Git history
         run: betterleaks git --config .betterleaks.toml --redact=100 --no-banner

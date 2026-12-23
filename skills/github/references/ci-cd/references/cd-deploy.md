@@ -19,7 +19,7 @@ For PyPI and Go package releases, see [cd-packages](cd-packages.md).
 - **Promote safely**: Promote via [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/), updating `:latest` only when `$GITHUB_REF_NAME` is the highest SemVer `vX.Y.Z` tag.
 - **Trivy architecture default**: Trivy defaults to AMD64 when scanning multi-arch indexes.
 - **Lowercase only the GHCR repo path**: Cosign OIDC certificates preserve workflow filename casing.
-- **Disable CI caches on deploy**: Pass `cache: false` to `jdx/mise-action` (or `setup-mise`) and `cache-binary: false` on Buildx in release jobs to prevent cache poisoning.
+- **Disable CI caches on deploy**: Pass `cache: false` to `jdx/mise-action` and `cache-binary: false` on Buildx in release jobs to prevent cache poisoning.
 
 ## GitHub Pages Pipeline
 

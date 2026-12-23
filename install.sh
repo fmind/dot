@@ -4,7 +4,7 @@ set -euo pipefail
 export PATH="${HOME}/.local/bin:${HOME}/.local/share/mise/shims:${PATH}"
 SOURCE_DIR="${HOME}/.local/share/chezmoi"
 # The mise release installed when mise is absent. mise.toml's min_version rejects
-# an older existing installation and serves as the floor for setup-mise.
+# an older existing installation.
 MINIMUM_MISE_VERSION="2026.12.12"
 
 verify_sha256() {

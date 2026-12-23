@@ -1,7 +1,7 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 
-# Keep equal to install.sh and templates (bootstrap_test.go enforces it); setup-mise reads this floor. Raise only for required features or CVEs.
+# Keep equal to install.sh, workflows, and templates (bootstrap_test.go enforces it). Raise only for required features or CVEs.
 min_version = "2026.12.12"
 
 [settings]

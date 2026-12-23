@@ -34,7 +34,7 @@ jobs:
       matrix:
         include:
           # Go 1.27+ repos (until runners ship Go 1.27): add `- { language: go, build-mode: manual }`
-          # and uncomment the setup-mise + go build steps below (adjust `cd` if go.mod is nested).
+          # and uncomment the jdx/mise-action + go build steps below (adjust `cd` if go.mod is nested).
           - language: actions
             build-mode: none
           - language: python
@@ -46,7 +46,6 @@ jobs:
           persist-credentials: false
       # - name: Install Go toolchain
       #   if: ${{ matrix.language == 'go' }}
-      #   # Swap for fmind/.github/actions/setup-mise on fmind/* repos.
       #   uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       #   with:
       #     min_version: "2026.12.12"

@@ -265,7 +265,7 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 		s, _ := raw.(map[string]any)
 		uses, _ := s["uses"].(string)
 		run, _ := s["run"].(string)
-		if strings.HasPrefix(uses, "fmind/.github/actions/setup-mise@") {
+		if strings.HasPrefix(uses, "jdx/mise-action@") {
 			setup = s
 		}
 		if strings.Contains(run, "source-digest") || strings.Contains(run, "DOT_SOURCE_DIGEST") {
@@ -288,14 +288,17 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 		}
 	}
 	if setup == nil {
-		t.Fatal("cd.yml missing setup-mise step")
+		t.Fatal("cd.yml missing jdx/mise-action step")
 	}
 	withCfg, _ := setup["with"].(map[string]any)
-	if withCfg["tools"] != "gh go goreleaser" {
-		t.Fatalf("setup-mise tools = %v, want %q", withCfg["tools"], "gh go goreleaser")
+	if withCfg["install_args"] != "--locked -- gh go goreleaser" {
+		t.Fatalf("jdx/mise-action install_args = %v, want %q", withCfg["install_args"], "--locked -- gh go goreleaser")
+	}
+	if withCfg["cache"] != false {
+		t.Fatalf("jdx/mise-action cache = %v, want false", withCfg["cache"])
 	}
 	if _, hasVersion := withCfg["version"]; hasVersion {
-		t.Fatal("setup-mise must not pin version in cd.yml")
+		t.Fatal("jdx/mise-action must not pin version in cd.yml")
 	}
 	if uploadIdx < 0 || attestIdx < 0 || publishIdx < 0 || uploadIdx >= attestIdx || attestIdx >= publishIdx {
 		t.Fatalf("expected upload (%d) < attest (%d) < publish (%d)", uploadIdx, attestIdx, publishIdx)

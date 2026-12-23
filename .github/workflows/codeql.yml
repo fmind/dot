@@ -41,9 +41,11 @@ jobs:
           persist-credentials: false
       - name: Install Go toolchain
         if: ${{ matrix.language == 'go' }}
-        uses: fmind/.github/actions/setup-mise@7f13ef18ebeff1e3c8213218a8a1851fce11a2f5 # v2.2.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          tools: go
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
+          install_args: --locked -- go
           cache: false
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
