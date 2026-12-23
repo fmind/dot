@@ -22,7 +22,7 @@ Keep prose simple with opt-in depth, treating these rules and [examples](referen
 
 - **Anchor claims**: Never invent metrics, dates, or commitments, using placeholders (`[TARGET]`, `[DATE - TBC]`, `[$ TBC]`).
 - **Protect boundaries**: Pair risks with safeguards and strip private context externally.
-- **Layer depth**: Use **bold** for apps or services, _italics_ for UI labels, roles, or plans, plain text for short IDs, and backticks strictly for source code, literal commands, flags, or paths, moving telemetry to a thread, annex, or **Technical details** table.
+- **Layer depth**: Use **bold** for apps, _italics_ for UI/roles, plain text for IDs, backticks for code/commands/flags/paths, and move telemetry to **Technical details**.
 - **Keep layout airy**: Use short titles, 1 to 2 sentence paragraphs, bold leads, and clean tables (`~/.agents/DESIGN.md`).
 - **Link by human name**: Link sources on first mention (no bare `path:line`, raw URLs, or `"here"`), placing references in closing sections, `Sources` tabs, or speaker notes.
 
@@ -56,7 +56,7 @@ Load only the active pack plus [examples](references/examples.md), [primitives](
 
 - **10-second check**: Confirm a cold reader grasps the verdict and ask in 10 seconds with layered detail and calm tone.
 - **Mechanical lint**: Run Vale on high-stakes copy (`SKILL.md`, `GUIDE.md`, `.md`, `.mdx`, `.txt`, `.html`, `.htm`, `.typ`), omitting `--config` only when a root `.vale.ini` loads `Fmind`.
-- **Rule severities**: `Fmind.MiddotStrip`, `Fmind.ProseSemicolon`, and `Fmind.NestedParens` error on non-template `skills/**/*.md`, `.agents/skills/**/*.md`, and `**/{SKILL,GUIDE}.md`. On general `.md` prose, `Fmind.ProseSemicolon` and `Fmind.NestedParens` warn and `Fmind.MiddotStrip` stays disabled (only `Fmind.MiddotStrip` warns on `.html`, `.htm`, and `.typ`).
+- **Rule severities**: `Fmind.MiddotStrip`, `Fmind.ProseSemicolon`, and `Fmind.NestedParens` error on `skills/**/*.md`, `.agents/skills/**/*.md`, and `**/{SKILL,GUIDE}.md`. On `.md`, `ProseSemicolon` and `NestedParens` warn (`MiddotStrip` warns only on `.html`, `.htm`, and `.typ`).
 - **Editorial review**: Run `fmind-review-human` (and `fmind-review-visuals` on visuals) when asked or at external boundaries per [subagent](../subagent/SKILL.md), inspecting exported renders directly.
 - **Public pre-flight**: Verify `@handles`, credits, previews, and final sign-off before posting.
 

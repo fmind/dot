@@ -17,7 +17,7 @@ Use on leadership briefs where readers scan impact, plan, decisions, and trust a
 
 1. **Business impact first**: group by stakeholder domain (Checkout, Stores, Logistics) with status pills and **blank lines between sentences** inside cards.
 1. **Compact tables at scale**: switch from cards to a table at 5+ items, keeping one point per line (`Label: value`), bold micro-labels, and one pill badge per status cell without full-row tints.
-1. **Visual rhythm and optional diagrams**: vary formats (table, short bullets, and one **Main risk and safeguard** callout); skip diagrams on short working docs and add them only for complex flows.
+1. **Visual rhythm and optional diagrams**: vary formats (table, short bullets, and one **Main risk and safeguard** callout). Skip diagrams on short working docs and add them only for complex flows.
 1. **External and NDA hygiene**: round asset counts (`>20k`, `~50k`, `>3k`), drop contract caps and pricing notes, list tool categories over full stacks, and frame options neutrally.
 1. **Bottom trust anchors**: close with a compact **Technical details** table (IDs, versions, controls, or a quiet scope note) plus inline claim links and a dedicated **Sources** section (`* Title: link` bullets, never `A | B | C`).
 
@@ -53,7 +53,7 @@ Use on leadership briefs where readers scan impact, plan, decisions, and trust a
 | Full-row tints or wall-of-text table cells | Line breaks, bold labels, small status pills    | Scans fast with zero noise           |
 | Pipe-separated link strip (`A \| B \| C`)  | Dedicated **Sources** (`* Title: link` bullets) | Easy to scan and click               |
 | Uncited trend or metric claims             | Inline link or footnote on each important claim | 1-click claim verification           |
-| Diagrams forced on short working docs      | Tables or bullets; diagrams for complex flows   | Avoids overkill                      |
+| Diagrams forced on short working docs      | Tables or bullets, diagrams for complex flows   | Avoids overkill                      |
 | Page 1 disclaimer or scope-notice box      | Quiet row inside bottom **Technical details**   | Preserves executive reading flow     |
 | Rollback section on trivial changes        | Include rollback only when reversal is complex  | Cut boilerplate that adds no value   |
 
