@@ -81,11 +81,12 @@ func TestValeCatchesMechanicalProseDefectsAndHonorsScopes(t *testing.T) {
 	badSkill := writeFixture(t, filepath.Join(tmp, "skills/demo/SKILL.md"), "Use separate sentences — keep diffs small.\n\n- A · B\n\nKeep crisp; avoid bloat.\n\nAvoid (outer (inner)) notes.\n")
 	badRef := writeFixture(t, filepath.Join(tmp, "skills/demo/references/topic.md"), "- One · Two\n\nAvoid clause; another clause.\n\nDrop (one (two)) nesting.\n")
 	badLocal := writeFixture(t, filepath.Join(tmp, ".agents/skills/local/SKILL.md"), "- One · Two\n\nAvoid clause; another clause.\n")
+	badBulletSkill := writeFixture(t, filepath.Join(tmp, "skills/demo/bullet.md"), "- One • Two\n")
 	badSkillFR := writeFixture(t, filepath.Join(tmp, "skills/demo/french.md"), "Garder simple ; éviter la surcharge.\n")
 	warnMD := writeFixture(t, filepath.Join(tmp, "notes.md"), "First clause; second clause.\n")
 	warnFR := writeFixture(t, filepath.Join(tmp, "notes_fr.md"), "Premier point ; second point.\n\nTroisième point\u202f; quatrième point.\n")
 
-	res, blocking := runVale(t, vale, config, "", bad, badReadme, badIdentity, badHTML, badHTM, badTyp, badSkill, badRef, badLocal, badSkillFR)
+	res, blocking := runVale(t, vale, config, "", bad, badReadme, badIdentity, badHTML, badHTM, badTyp, badSkill, badRef, badLocal, badBulletSkill, badSkillFR)
 	if res.ExitCode != 1 {
 		t.Fatalf("expected exit 1, got %d: %s%s", res.ExitCode, res.Stdout, res.Stderr)
 	}
@@ -96,16 +97,17 @@ func TestValeCatchesMechanicalProseDefectsAndHonorsScopes(t *testing.T) {
 		t.Fatalf("bad.html items = %+v", blocking[badHTML])
 	}
 	for path, want := range map[string]map[string]string{
-		bad:         {"Fmind.EmDash": "error", "Fmind.StatusEmoji": "error"},
-		badReadme:   {"Fmind.StatusEmoji": "error"},
-		badIdentity: {"Fmind.EmDash": "error"},
-		badHTML:     {"Fmind.EmDash": "error"},
-		badHTM:      {"Fmind.StatusEmoji": "error"},
-		badTyp:      {"Fmind.EmDash": "error", "Fmind.StatusEmoji": "error"},
-		badSkill:    {"Fmind.EmDash": "error", "Fmind.MiddotStrip": "error", "Fmind.NestedParens": "error", "Fmind.ProseSemicolon": "error"},
-		badRef:      {"Fmind.MiddotStrip": "error", "Fmind.NestedParens": "error", "Fmind.ProseSemicolon": "error"},
-		badLocal:    {"Fmind.MiddotStrip": "error", "Fmind.ProseSemicolon": "error"},
-		badSkillFR:  {"Fmind.ProseSemicolon": "error"},
+		bad:            {"Fmind.EmDash": "error", "Fmind.StatusEmoji": "error"},
+		badReadme:      {"Fmind.StatusEmoji": "error"},
+		badIdentity:    {"Fmind.EmDash": "error"},
+		badHTML:        {"Fmind.EmDash": "error"},
+		badHTM:         {"Fmind.StatusEmoji": "error"},
+		badTyp:         {"Fmind.EmDash": "error", "Fmind.StatusEmoji": "error"},
+		badSkill:       {"Fmind.EmDash": "error", "Fmind.MiddotStrip": "error", "Fmind.NestedParens": "error", "Fmind.ProseSemicolon": "error"},
+		badRef:         {"Fmind.MiddotStrip": "error", "Fmind.NestedParens": "error", "Fmind.ProseSemicolon": "error"},
+		badLocal:       {"Fmind.MiddotStrip": "error", "Fmind.ProseSemicolon": "error"},
+		badBulletSkill: {"Fmind.MiddotStrip": "error"},
+		badSkillFR:     {"Fmind.ProseSemicolon": "error"},
 	} {
 		if diff := cmp.Diff(want, checkSet(blocking[path])); diff != "" {
 			t.Fatalf("%s checks mismatch (-want +got):\n%s", path, diff)
@@ -113,8 +115,9 @@ func TestValeCatchesMechanicalProseDefectsAndHonorsScopes(t *testing.T) {
 	}
 
 	advHTML := writeFixture(t, filepath.Join(tmp, "advisory.html"), "<p>Owner · Date · Status; note.</p>\n")
+	advBulletHTML := writeFixture(t, filepath.Join(tmp, "advisory_bullet.html"), "<p>Owner • Date</p>\n")
 	advTyp := writeFixture(t, filepath.Join(tmp, "advisory.typ"), "Owner · Date · Status; note.\n")
-	advRes, adv := runVale(t, vale, config, "", advHTML, advTyp, warnMD, warnFR)
+	advRes, adv := runVale(t, vale, config, "", advHTML, advBulletHTML, advTyp, warnMD, warnFR)
 	if advRes.ExitCode != 0 {
 		t.Fatalf("advisory expected exit 0, got %d: %s%s", advRes.ExitCode, advRes.Stdout, advRes.Stderr)
 	}
@@ -122,10 +125,11 @@ func TestValeCatchesMechanicalProseDefectsAndHonorsScopes(t *testing.T) {
 		t.Fatalf("notes_fr.md items = %+v", adv[warnFR])
 	}
 	for path, want := range map[string]map[string]string{
-		advHTML: {"Fmind.MiddotStrip": "warning"},
-		advTyp:  {"Fmind.MiddotStrip": "warning"},
-		warnMD:  {"Fmind.ProseSemicolon": "warning"},
-		warnFR:  {"Fmind.ProseSemicolon": "warning"},
+		advHTML:       {"Fmind.MiddotStrip": "warning"},
+		advBulletHTML: {"Fmind.MiddotStrip": "warning"},
+		advTyp:        {"Fmind.MiddotStrip": "warning"},
+		warnMD:        {"Fmind.ProseSemicolon": "warning"},
+		warnFR:        {"Fmind.ProseSemicolon": "warning"},
 	} {
 		if diff := cmp.Diff(want, checkSet(adv[path])); diff != "" {
 			t.Fatalf("%s checks mismatch (-want +got):\n%s", path, diff)
@@ -136,6 +140,7 @@ func TestValeCatchesMechanicalProseDefectsAndHonorsScopes(t *testing.T) {
 		"clean.md":                         "**Batch imports are healthy again: approve PR 418 before 17:00 UTC.**\n\n| Metric | Value |\n| --- | --- |\n| Latency | — |\n| Semicolon | ; |\n\nL'équipe d'ingénierie valide l'architecture aujourd'hui.\n", // typos: ignore-line
 		"skills/demo/SKILL.md":             "Use plain text (one level) and [wiki](https://example.com/a_(b)) links (separate).\n\nEscape `outer (inner)` inside inline code.\n",
 		"sub/README.md":                    "Owner · Date · Status.\n",
+		"sub/PROFILE.md":                   "Owner • Date • Status.\n",
 		"docs/guide.md":                    "Owner · Date · Status.\n",
 		"AGENTS.md":                        "Avoid `—`, `a; b`, `a ; b`, &amp; entities, and `🚀` in prose.\n",
 		"LICENSE.md":                       "Granted — test 🚀.\n",
