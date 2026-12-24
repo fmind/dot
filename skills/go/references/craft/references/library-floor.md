@@ -17,20 +17,22 @@ Shared Tier A/B criteria live in [engineering/craft](../../../../engineering/ref
 
 ## Stdlib-First Decision Matrix
 
-| Concern              | Default (Stdlib First)                       | Proven External (When Earned)                                           | Avoid / Watch Out                        |
-| :------------------- | :------------------------------------------- | :---------------------------------------------------------------------- | :--------------------------------------- |
-| **CLI / Env**        | `os.Args` / `flag`                           | `urfave/cli/v3` (0 deps, `cli.EnvVars`)                                 | Mixing `flag` + `caarlos0/env` + `cobra` |
-| **Interactive TUI**  | `text/tabwriter` / line I/O                  | `charm.land/bubbletea/v2`, `lipgloss/v2`, `bubbles/v2`                  | v1 `charmbracelet/*`, unguarded TTY      |
-| **HTTP / API**       | `net/http` `ServeMux`                        | `danielgtaylor/huma/v2` (OpenAPI 3.1, RFC 9457)                         | `gin`, `echo`, `http.DefaultClient`      |
-| **Web UI**           | `html/template`                              | `a-h/templ` + HTMX + Tailwind v4 (`embed.FS`)                           | `esbuild`/Node when hypermedia suffices  |
-| **Desktop GUI**      | Local browser via GOTH                       | `wailsapp/wails/v3` (CGO, `AssetOptions.Handler`)                       | Global `wails3`, Node/Vite               |
-| **JSON / UUID**      | `encoding/json/v2`, `uuid`                   | `google/jsonschema-go`, `santhosh-tekuri/jsonschema/v6`                 | `github.com/google/uuid` on greenfield   |
-| **YAML / TOML / MD** | Stdlib text/bufio                            | `go.yaml.in/yaml/v4`, `pelletier/go-toml/v2`, `yuin/goldmark`           | `gopkg.in/yaml.v2`, `blackfriday`        |
-| **Syntax / HTML**    | `html/template` escaping                     | `alecthomas/chroma/v2`, `microcosm-cc/bluemonday`                       | Unescaped raw HTML                       |
-| **Compression**      | `compress/gzip`                              | `andybalholm/brotli`, `klauspost/compress`                              | Reads without `io.LimitReader`           |
-| **CLI / Media / RL** | `os`, `image`, `time`                        | `golang.org/x/term`, `x/image`, `x/time/rate`                           | Heavy UI/image toolchains                |
-| **SQL / Jobs**       | `database/sql` + explicit SQL                | `pgx/v5` + `sqlc`, `modernc.org/sqlite`, `goose/v3`, `river`            | `mattn/go-sqlite3`, `gorm`, open-core    |
-| **Embedded OLAP**    | `duckdb` CLI, `parquet-go`                   | `duckdb/duckdb-go/v2` (CGO, Parquet/OLAP)                               | Archived `marcboeker/go-duckdb`          |
-| **Logs / OTel**      | `log/slog`                                   | `go.opentelemetry.io/otel` + `otelhttp`                                 | Global `zap.L()`, noisy PII              |
-| **Auth / Crypto**    | `crypto/*`, `mldsa`, `CrossOriginProtection` | `go-oidc/v3`, `golang-jwt/jwt/v5`, `x/crypto/argon2`                    | Hand-rolled crypto/JWT, static CSRF      |
-| **Testing**          | `testing`, `synctest`, `httptest`, fuzzing   | `google/go-cmp`, `pgregory.net/rapid`, `gotestsum`, `testcontainers-go` | `stretchr/testify` in public libraries   |
+| Concern                  | Default (Stdlib First)                       | Proven External (When Earned)                                                                         | Avoid / Watch Out                        |
+| :----------------------- | :------------------------------------------- | :---------------------------------------------------------------------------------------------------- | :--------------------------------------- |
+| **CLI / Env**            | `os.Args` / `flag`                           | `urfave/cli/v3` (0 deps, `cli.EnvVars`)                                                               | Mixing `flag` + `caarlos0/env` + `cobra` |
+| **Interactive TUI**      | `text/tabwriter` / line I/O                  | `charm.land/bubbletea/v2`, `lipgloss/v2`, `bubbles/v2`                                                | v1 `charmbracelet/*`, unguarded TTY      |
+| **HTTP / API**           | `net/http` `ServeMux`                        | `danielgtaylor/huma/v2` (OpenAPI 3.1, RFC 9457)                                                       | `gin`, `echo`, `http.DefaultClient`      |
+| **Web UI**               | `html/template`                              | `a-h/templ` + HTMX + Tailwind v4 (`embed.FS`)                                                         | `esbuild`/Node when hypermedia suffices  |
+| **Desktop GUI**          | Local browser via GOTH                       | `wailsapp/wails/v3` (CGO, `AssetOptions.Handler`)                                                     | Global `wails3`, Node/Vite               |
+| **JSON / JSONC / UUID**  | `encoding/json/v2`, `uuid`                   | `tailscale/hujson`, `google/jsonschema-go`, `jsonschema/v6`                                           | `github.com/google/uuid` on greenfield   |
+| **YAML / TOML / MD**     | Stdlib text/bufio                            | `go.yaml.in/yaml/v4`, `pelletier/go-toml/v2`, `yuin/goldmark`                                         | `gopkg.in/yaml.v2`, `blackfriday`        |
+| **Syntax / HTML**        | `html/template` escaping                     | `alecthomas/chroma/v2`, `golang.org/x/net/html`, `PuerkitoBio/goquery`                                | Unescaped raw HTML, stale `bluemonday`   |
+| **Compression**          | `compress/gzip`                              | `andybalholm/brotli`, `klauspost/compress`                                                            | Reads without `io.LimitReader`           |
+| **Sync / Retry / Cache** | `sync`, `time`                               | `x/sync/errgroup`, `x/time/rate`, `golang-lru/v2`, `cenkalti/backoff/v7`                              | Unbounded maps, linear no-jitter loops   |
+| **CLI / Media**          | `os`, `image`, `time`                        | `golang.org/x/term`, `x/image`                                                                        | Heavy UI/image toolchains                |
+| **SQL / Jobs**           | `database/sql` + explicit SQL                | `pgx/v5` + `sqlc`, `modernc.org/sqlite`, `goose/v3`, `river`                                          | `mattn/go-sqlite3`, `gorm`, open-core    |
+| **Embedded OLAP**        | `duckdb` CLI, `parquet-go`                   | `duckdb/duckdb-go/v2` (CGO, Parquet/OLAP)                                                             | Archived `marcboeker/go-duckdb`          |
+| **Logs / OTel**          | `log/slog`                                   | `go.opentelemetry.io/otel` + `otelhttp`                                                               | Global `zap.L()`, noisy PII              |
+| **Policy / Rules**       | Stdlib Go predicates                         | `google/cel-go` (non-Turing-complete RBAC or guardrail expressions)                                   | `eval` or scripting runtimes on inputs   |
+| **Auth / Crypto**        | `crypto/*`, `mldsa`, `CrossOriginProtection` | `go-oidc/v3`, `golang-jwt/jwt/v5`, `x/crypto/argon2`, `tink-crypto/tink-go` (KMS envelope encryption) | Hand-rolled crypto/JWT, static CSRF      |
+| **Testing**              | `testing`, `synctest`, `httptest`, fuzzing   | `google/go-cmp`, `pgregory.net/rapid`, `gotestsum`, `testcontainers-go`                               | `stretchr/testify` in public libraries   |

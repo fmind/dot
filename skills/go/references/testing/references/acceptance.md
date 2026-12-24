@@ -4,8 +4,9 @@ Verify public contracts across real process, HTTP, or protocol boundaries in `pa
 
 ## Patterns by Surface
 
-- **CLIs**: Build the binary into `t.TempDir()` (adding `-cover` with `GOCOVERDIR` and `go tool covdata` when tracking black-box coverage), run via `exec.CommandContext` with clean `cmd.Env`, and assert stdout, stderr, exit code, and filesystem effects without `init()` globals.
-- **HTTP APIs and Web UIs**: Mount `NewHandler(...)` behind `httptest.NewServer` or `httptest.NewRecorder` to verify status codes, RFC 9457 bodies, `CrossOriginProtection` refusals, HTML fragments, and `/static/` headers.
+- **CLIs**: Build the binary into `t.TempDir()` (adding `-cover` with `GOCOVERDIR` and `go tool covdata` when tracking black-box coverage).
+- **CLI assertions**: Run via `exec.CommandContext` with clean `cmd.Env`, and assert stdout, stderr, exit code, and filesystem effects without `init()` globals.
+- **HTTP APIs and Web UIs**: Mount `NewHandler(...)` behind `httptest.NewServer` or `httptest.NewRecorder`. Verify status codes, RFC 9457 bodies, `CrossOriginProtection` refusals, HTML fragments, and `/static/` headers.
 - **MCP servers**: Test both in-process via `mcp.NewInMemoryTransports()` and over a real stdio child process via `mcp.CommandTransport`.
 - **Databases**: Test real `modernc.org/sqlite` temp files (including reopen and WAL contention) and gate Docker Postgres tests behind `//go:build integration` with `testcontainers-go`.
 

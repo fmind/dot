@@ -23,7 +23,7 @@ git -c diff.external=difft diff
 
 ### 2. Test the tests and classify scope
 
-- Audit `git diff <base> -- tests/` to confirm frozen assertions stayed intact, claim docstrings match assertions, and assertions fail without the fix.
+- Run `dot check diff --base <base>` and audit `git diff <base> -- tests/` to confirm frozen assertions stayed intact, claim docstrings match assertions, and assertions fail without the fix.
 - Optionally run a scoped scratch mutation probe on security, money, or data-loss boundaries per [mutation tests](../../python/references/testing/GUIDE.md#mutation-tests).
 - Tag changed dependencies, gates, tool configs, public APIs, artifacts, and suspect hunks as **keep**, **split**, or **justify** without reverting or restaging hunks automatically.
 - Flag any weakened gate or broadened ignore.

@@ -3,7 +3,9 @@ package <package>
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
+	"strconv"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -12,7 +14,91 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
+	"go.opentelemetry.io/otel/trace"
 )
+
+type cloudTraceHandler struct {
+	base      slog.Handler
+	projectID string
+	groups    []string
+	attrs     []slog.Attr
+}
+
+// NewCloudTraceHandler wraps base to attach OpenTelemetry and Cloud Logging trace correlation fields at the top level.
+func NewCloudTraceHandler(base slog.Handler, projectID string) slog.Handler {
+	return &cloudTraceHandler{base: base, projectID: projectID}
+}
+
+func (h *cloudTraceHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return h.base.Enabled(ctx, level)
+}
+
+func nestAttrs(groups []string, attrs []slog.Attr) []slog.Attr {
+	if len(groups) == 0 || len(attrs) == 0 {
+		return attrs
+	}
+	anyAttrs := make([]any, len(attrs))
+	for i, a := range attrs {
+		anyAttrs[i] = a
+	}
+	var wrapped slog.Attr
+	for i := len(groups) - 1; i >= 0; i-- {
+		if i == len(groups)-1 {
+			wrapped = slog.Group(groups[i], anyAttrs...)
+		} else {
+			wrapped = slog.Group(groups[i], wrapped)
+		}
+	}
+	return []slog.Attr{wrapped}
+}
+
+func (h *cloudTraceHandler) Handle(ctx context.Context, rec slog.Record) error {
+	out := slog.NewRecord(rec.Time, rec.Level, rec.Message, rec.PC)
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		traceID := sc.TraceID().String()
+		spanID := sc.SpanID().String()
+		out.AddAttrs(
+			slog.String("trace_id", traceID),
+			slog.String("span_id", spanID),
+			slog.String("logging.googleapis.com/spanId", spanID),
+			slog.Bool("logging.googleapis.com/trace_sampled", sc.IsSampled()),
+		)
+		if h.projectID != "" {
+			out.AddAttrs(slog.String("logging.googleapis.com/trace", "projects/"+h.projectID+"/traces/"+traceID))
+		}
+	}
+	if len(h.attrs) > 0 {
+		out.AddAttrs(h.attrs...)
+	}
+	var recAttrs []slog.Attr
+	rec.Attrs(func(a slog.Attr) bool {
+		recAttrs = append(recAttrs, a)
+		return true
+	})
+	out.AddAttrs(nestAttrs(h.groups, recAttrs)...)
+	return h.base.Handle(ctx, out)
+}
+
+func (h *cloudTraceHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	if len(attrs) == 0 {
+		return h
+	}
+	nested := nestAttrs(h.groups, attrs)
+	merged := make([]slog.Attr, len(h.attrs)+len(nested))
+	copy(merged, h.attrs)
+	copy(merged[len(h.attrs):], nested)
+	return &cloudTraceHandler{base: h.base, projectID: h.projectID, groups: h.groups, attrs: merged}
+}
+
+func (h *cloudTraceHandler) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return h
+	}
+	nextGroups := make([]string, len(h.groups)+1)
+	copy(nextGroups, h.groups)
+	nextGroups[len(h.groups)] = name
+	return &cloudTraceHandler{base: h.base, projectID: h.projectID, groups: nextGroups, attrs: h.attrs}
+}
 
 // SetupOTel configures OTLP HTTP tracing when OTEL_EXPORTER_OTLP_ENDPOINT is set.
 // It returns a shutdown function that flushes buffered spans.
@@ -33,7 +119,16 @@ func SetupOTel(ctx context.Context, serviceName, version string) (func(context.C
 		semconv.ServiceName(serviceName),
 		semconv.ServiceVersion(version),
 	)
+	ratio := 0.1
+	if raw := os.Getenv("OTEL_TRACES_SAMPLER_ARG"); raw != "" {
+		parsed, err := strconv.ParseFloat(raw, 64)
+		if err != nil || !(parsed > 0 && parsed <= 1) {
+			return nil, fmt.Errorf("invalid OTEL_TRACES_SAMPLER_ARG %q: want (0, 1]", raw)
+		}
+		ratio = parsed
+	}
 	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(ratio))),
 		sdktrace.WithBatcher(exporter),
 		sdktrace.WithResource(res),
 	)

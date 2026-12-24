@@ -13,7 +13,8 @@ Follow [write](../../SKILL.md#moving-from-draft-to-write) after an approved [dra
 
 - **Template copy + `replaceAllText` (preferred with a brand master)**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then patch placeholders via `batchUpdate` ([recipes.md](references/recipes.md)).
 - **Native Slides API**: Create via `presentations.create`, move to `<FOLDER_ID>`, delete the default slide, apply `batchUpdate` requests, and read back slide count ([recipes.md](references/recipes.md)).
-- **Private local images (`python-pptx` -> Slides)**: Build an editable `.pptx` locally and convert via `dot tool gws drive-upload` (`--target-mime application/vnd.google-apps.presentation`), avoiding public HTTPS URLs for `createImage` ([recipes.md](references/recipes.md)).
+- **Private local images (`python-pptx` -> Slides)**: Build an editable `.pptx` locally and convert via `dot tool gws drive-upload` (`--target-mime application/vnd.google-apps.presentation`).
+- Avoid public HTTPS URLs for `createImage` ([recipes.md](references/recipes.md)).
 
 ```bash
 uv run --no-project \

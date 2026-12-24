@@ -5,7 +5,7 @@ description: "Run local Genie Code CLI (genie) workflows safely with profiles, s
 
 # Genie Code CLI
 
-`genie` uses Databricks CLI (`>= 1.0.0`) `~/.databrickscfg` profiles, Unity Catalog, Partner-powered AI, and Unity Gateway (`GENIE_CODE_CLI` in `system.billing.usage`).
+`genie` uses modern Databricks CLI `~/.databrickscfg` profiles, Unity Catalog, Partner-powered AI, and Unity Gateway (`GENIE_CODE_CLI` in `system.billing.usage`).
 
 It loads repo `AGENTS.md`, `.agents/skills/`, `.genie/`, `~/.agents/skills/`, and `$GENIE_HOME/skills/` (default `~/.genie`, bundled skills in `.system/`).
 

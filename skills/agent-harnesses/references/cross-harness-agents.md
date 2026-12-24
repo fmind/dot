@@ -28,9 +28,12 @@ For headless `agy`, pass `--model <model> --effort medium` (or `high`, reserving
 ### Antigravity
 
 - **Paths**: `read_file(...)` matches exact paths and recursive absolute dirs (canonicalizing symlinks and `file:///` URIs), never wildcards, and relative names match workspace root only.
-- **Flags**: Set `subagent: true`, `mainAgent: false` if subagent-only, `model: flash` by default (overridden to `inherit` on `fmind-review-{code,design,security}`), `excludeDefaultComponents: true`, `inheritCustomizations: false`, `inheritMcp: false`, and `commandExecutionPolicy: "off"`.
-- **Models**: Frontmatter `model:` accepts only `inherit`, `flash`, `flash_lite`, or `pro` (verify live mappings via `agy models`), drops literal IDs and `effort:`, and blocks `Model=`, while `agy --agent` requires `--model`.
-- **Tools**: Explicit `tools` replaces `init.tools` defaults (`list_dir`, `find_by_name`, `grep_search`, and `read_url_content` are deprecated no-ops), binding `view_file` to `read_file`, `finish`, `manage_task`, `send_message`, and `search_web` on `_reviewer_web`.
+- **Flags**: Set `subagent: true`, `mainAgent: false` if subagent-only, and `model: flash` by default (overridden to `inherit` on `fmind-review-{code,design,security}`).
+- Also set `excludeDefaultComponents: true`, `inheritCustomizations: false`, `inheritMcp: false`, and `commandExecutionPolicy: "off"`.
+- **Models**: Frontmatter `model:` accepts only `inherit`, `flash`, `flash_lite`, or `pro` (verify live mappings via `agy models`).
+- It drops literal IDs and `effort:`, blocks `Model=`, and `agy --agent` requires `--model`.
+- **Tools**: Explicit `tools` replaces `init.tools` defaults (`list_dir`, `find_by_name`, `grep_search`, and `read_url_content` are deprecated no-ops).
+- It binds `view_file` to `read_file`, `finish`, `manage_task`, `send_message`, and `search_web` on `_reviewer_web`.
 - **Stripped defaults**: With `excludeDefaultComponents: true`, pass absolute paths, diffs, bounded manifests, gate logs, and renders.
 
 ### Copilot
@@ -48,7 +51,8 @@ For headless `agy`, pass `--model <model> --effort medium` (or `high`, reserving
 ### Shadowing and isolation
 
 - **Shadowing**: Project `.agents/agents/`, `.github/agents/`, or `.pi/agents/` shadows globals, so run `dot context --check` and [headless-review](headless-review/GUIDE.md) preflight on untrusted repos.
-- **Fact-checks**: Pair `--sandbox --settings '{"allowNonWorkspaceAccess":false}'` with `--disable-slash-commands`, running `fmind-review-factcheck` in `/var/tmp/<sandbox>` with sanitized extracts and loopback `read_url` denies.
+- **Fact-checks**: Pair `--sandbox --settings '{"allowNonWorkspaceAccess":false}'` with `--disable-slash-commands`.
+- Run `fmind-review-factcheck` in `/var/tmp/<sandbox>` with sanitized extracts and loopback `read_url` denies.
 
 ## Documentation
 

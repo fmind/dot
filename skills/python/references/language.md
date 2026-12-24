@@ -48,7 +48,8 @@ Default `requires-python` to the current Python minor in `mise.toml`, using `n -
 - **Simple subprocesses**: Call `subprocess.run([...], check=True, timeout=..., stdin=subprocess.DEVNULL)` with list argv and never `shell=True` on untrusted input.
 - **Process groups**: Use `Popen(..., start_new_session=True)` with `os.killpg` `SIGTERM` then `SIGKILL` on timeout or `BaseException`.
 - **Pipe safety**: Cap `stderr` reads, close `stdout` on early return, and signal the group instead of closing pipes from timers.
-- **Bounded HTTP reads**: After `len(body) > limit` on `HTTPResponse.read(limit + 1)`, check `isinstance(rem := getattr(resp, "length", None), int) and rem > 0`, bypassing raw `HTTPSConnection` when `getproxies()` is non-empty.
+- **Bounded HTTP reads**: After `len(body) > limit` on `HTTPResponse.read(limit + 1)`, check `isinstance(rem := getattr(resp, "length", None), int) and rem > 0`.
+- Bypass raw `HTTPSConnection` when `getproxies()` is non-empty.
 - **Atomic writes**: Refuse `path.is_symlink()`, write via `0600` same-dir `mkstemp`, `fchmod`, `fsync`, `os.replace`, parent fsync, and unlink on `BaseException`.
 - **Path trust**: Verify `resolved.is_relative_to(allowed_root)` and `resolved != allowed_root`, walking symlink hops and re-statting the leaf.
 

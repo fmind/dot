@@ -10,7 +10,9 @@ For Chat investigation rewrites, see [collaboration](examples/collaboration.md#4
 
 Before:
 
-> At 09:12 UTC `checkout-api` returned `502` for `eu-west1` (`pg_pool_max=20`, `read_replica_enabled=false`). Scaled instances `2`->`6`, set `pg_pool_max=60`, enabled replica at 09:27 UTC. 15 min impact (`~1.8%` failed checkouts).
+> At 09:12 UTC `checkout-api` returned `502` for `eu-west1` (`pg_pool_max=20`, `read_replica_enabled=false`).
+>
+> Scaled instances `2`->`6`, set `pg_pool_max=60`, enabled replica at 09:27 UTC. 15 min impact (`~1.8%` failed checkouts).
 
 After:
 

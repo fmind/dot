@@ -6,7 +6,8 @@ New packages only (`uv init` skipped to avoid overwrites). [github/bootstrap](..
 
 Follow [github/bootstrap](../../../../github/references/bootstrap.md#repository-tiers-canonical-model):
 
-- **Lean / Solo** (internal tools, prototypes): Keep `python`, `uv`, and `betterleaks` in [mise.toml](../templates/mise.toml) with `ruff`, `ty`, locks, `mise tasks validate`, and `betterleaks`. Drop `dprint`, `lefthook`, `arbitre`, and `lychee`.
+- **Lean / Solo** (internal tools, prototypes): Keep `python`, `uv`, and `betterleaks` in [mise.toml](../templates/mise.toml) with `ruff`, `ty`, locks, `mise tasks validate`, and `betterleaks`.
+- Drop `dprint`, `lefthook`, `arbitre`, and `lychee` for Lean / Solo repos.
 - **Standard / Complex** (published packages, services, CI): Keep full [mise.toml](../templates/mise.toml) mirroring [repo-core.toml](../../../../mise/templates/repo-core.toml) with `dprint`, `lefthook`, `arbitre`, `shellcheck`, and `lychee`.
 - **Docs repos**: Add `typos` and [typos.toml](../../../../docs/references/site/templates/typos.toml) per [docs site mise.toml](../../../../docs/references/site/templates/mise.toml).
 
@@ -51,7 +52,8 @@ mise trust && mise lock && uv lock
 ### 4. Layer profiles and extensions
 
 - **Profiles**: [argparse](../../argparse/GUIDE.md#1-bootstrap-the-package-or-script), [fastapi](../../fastapi/references/bootstrap.md), [mlops](../../../../mlops/SKILL.md), or [agent-frameworks](../../../../agent-frameworks/SKILL.md).
-- **Releases, claims, docs**: Use GitHub Releases (`.agents/skills/release/SKILL.md` per [library-maintenance](../../craft/references/library-maintenance.md)), `pytest-claims` ([acceptance](../../testing/references/acceptance.md)), [docs/site](../../../../docs/references/site/GUIDE.md) when earned, and `[tasks."test:integration"]` only once marked tests exist.
+- **Releases, claims, docs**: Use GitHub Releases (`.agents/skills/release/SKILL.md` per [library-maintenance](../../craft/references/library-maintenance.md)) and `pytest-claims` ([acceptance](../../testing/references/acceptance.md)).
+- Add [docs/site](../../../../docs/references/site/GUIDE.md) when earned, and `[tasks."test:integration"]` only once marked tests exist.
 
 ### 5. Qualify offline
 

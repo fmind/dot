@@ -37,7 +37,8 @@ kubectl --context <context> get events -n <namespace>
 
 ## Manifest Defaults & Gotchas
 
-- **Pod Security `restricted`**: Set `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `seccompProfile.type: RuntimeDefault`, `readOnlyRootFilesystem: true`, and `automountServiceAccountToken: false`.
+- **Pod Security `restricted`**: Set `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, and `capabilities.drop: ["ALL"]`.
+- **Container hardening**: Also set `seccompProfile.type: RuntimeDefault`, `readOnlyRootFilesystem: true`, and `automountServiceAccountToken: false`.
 - **Secrets and RBAC**: Keep plaintext `Secret` YAML out of Git ([SOPS](../state-encryption.md#sops-for-yamljson-secrets-iac--kubernetes)), use namespace `RoleBinding`, and inspect metadata via `kubectl describe secret` (never `-o yaml`).
 - **Probes and resources**: Separate readiness, liveness, and startup probes with `preStop` drain delays, setting CPU/memory requests plus memory/ephemeral-storage limits.
 

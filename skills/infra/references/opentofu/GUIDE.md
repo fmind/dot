@@ -43,10 +43,11 @@ tofu plan -input=false -detailed-exitcode
 
 ## HCL, State & Gotchas
 
-- **Use `for_each` over `count`**: Avoid cascading recreates, refactor with `moved`/`import`/`removed`, keep child `modules/` free of providers and backends, and guard stateful prod resources with `prevent_destroy = true`.
+- **Use `for_each` over `count`**: Avoid cascading recreates and refactor with `moved`/`import`/`removed`.
+- **Module and state guards**: Keep child `modules/` free of providers and backends, and guard stateful prod resources with `prevent_destroy = true`.
 - **State and secrets**: Keep versioned GCS state encrypted per [state-encryption](../state-encryption.md), gitignore `*.tfvars`, and use `ephemeral = true` with `secret_data_wo`.
 - **CI `tflint`**: Pass `GITHUB_TOKEN` to `tflint --init` ([tflint.hcl](templates/tflint.hcl)) before `mise run all`.
-- **Docs and SLOs**: Update `README.md` via [terraform-docs.yml](templates/terraform-docs.yml), review provider majors in [versions.tf](templates/versions.tf), and alert on `select_slo_burn_rate`.
+- **Docs and SLOs**: Update `README.md` via [terraform-docs.yml](templates/terraform-docs.yml), review provider majors in [versions.tf](templates/versions.tf), alert on `select_slo_burn_rate`, and configure **Artifact Registry** cleanup policies.
 
 ## Documentation
 
@@ -54,4 +55,7 @@ tofu plan -input=false -detailed-exitcode
 - [tflint](https://github.com/terraform-linters/tflint)
 - [Trivy config](https://trivy.dev/docs/latest/scanner/misconfiguration/)
 - [state-encryption](../state-encryption.md)
+- [monitoring.tf](../../../gcloud/references/observability-sre/templates/monitoring.tf)
+- [data-resilience.tf](../../../gcloud/references/data-resilience/templates/data-resilience.tf)
+- [edge-lb.tf](../../../gcloud/references/networking-edge/templates/edge-lb.tf)
 - [github/ci-cd](../../../github/references/ci-cd/GUIDE.md)

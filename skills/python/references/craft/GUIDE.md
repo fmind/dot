@@ -7,15 +7,19 @@ description: "Apply maintainable Python craft, disciplined privacy, token-effici
 
 Write maintainable, 80-20 fast, strictly typed (`ruff` + `ty`) Python that humans and agents navigate easily.
 
-Default new apps, CLIs, services, and scripts to the current Python minor in `mise.toml` (`n - 1` only for public PyPI libraries), applying [engineering/craft](../../../engineering/references/craft.md) for shared readability, token-efficiency, Tier A/B floors, and library maintenance standards.
+Default new apps, CLIs, services, and scripts to the current Python minor in `mise.toml` (`n - 1` only for public PyPI libraries).
+
+Apply [engineering/craft](../../../engineering/references/craft.md) for shared readability, token-efficiency, Tier A/B floors, and library maintenance standards.
 
 ## Core Principles
 
 ### Structure and boundaries
 
-- **Python domain layout**: Group flat modules (`models.py`, `signing.py`, `store.py`, `cli.py`) mirrored in `tests/test_<module>.py`, declare `__all__` on public modules, require keyword-only booleans, and skip `dishka`-style DI containers.
+- **Python domain layout**: Group flat modules (`models.py`, `signing.py`, `store.py`, `cli.py`) mirrored in `tests/test_<module>.py`.
+- Declare `__all__` on public modules, require keyword-only booleans, and skip `dishka`-style DI containers.
 - **Python complexity bounds**: Keep modules around `~500` LOC with Ruff `C901 <= 10`, and keep `< 150` LOC scripts flat without custom frameworks or XDG boilerplate.
-- **Immutable core values**: Model pure state with `@dataclass(slots=True, frozen=True)` and built-in `frozendict`, injecting clocks via `Callable[[], datetime]` or `time.monotonic` behind narrow `Protocol` boundaries when earned.
+- **Immutable core values**: Model pure state with `@dataclass(slots=True, frozen=True)` and built-in `frozendict`.
+- Inject clocks via `Callable[[], datetime]` or `time.monotonic` behind narrow `Protocol` boundaries when earned.
 
 ### Naming, docs, and comments
 

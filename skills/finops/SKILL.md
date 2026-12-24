@@ -19,14 +19,15 @@ Delegate human effort and SOW pricing to [proposal](../proposal/SKILL.md).
 ### 2. Pair alert budgets with hard ceilings
 
 - Treat billing budgets (50%, 80%, 100% actual and forecast plus anomaly alerts) as notifications only, since they never stop spend.
-- Pair budgets with hard service quotas, Cloud Billing spend caps (service-scoped and non-instantaneous), and per-tenant circuit breakers.
-- Require labels (`env`, `service`, `owner`, `cost-center`) and `infracost` plan cost diffs in [infra/opentofu](../infra/references/opentofu/GUIDE.md).
+- Pair budgets with hard service quotas, **Service Usage** API quota overrides, Cloud Billing spend caps (non-instantaneous), and per-tenant circuit breakers.
+- Require labels (`env`, `service`, `owner`, `cost-center`), `infracost` plan diffs in [opentofu](../infra/references/opentofu/GUIDE.md), and the [monitoring.tf](../gcloud/references/observability-sre/templates/monitoring.tf) baseline.
 
 ### 3. Cap compute, storage, and observability burn
 
 - Keep `min-instances = 0` on [Cloud Run](../gcloud/references/cloud-run/GUIDE.md) and preview stacks unless a latency SLO justifies idle spend, setting `max-instances`, concurrency, preview TTLs, and spot or preemptible batch pools.
-- Enforce `maximum_bytes_billed` and partition or cluster pruning per [bigquery](../gcloud/references/bigquery.md), adding lifecycle, archive, abort-multipart, TTL, and image retention rules.
-- Prefer private endpoints over NAT gateways and CDN for public assets, block prod `DEBUG` payload logs, and ban high-cardinality metric labels (`user_id`, `request_id`, raw URLs).
+- Evaluate **Cloud Run** and **Cloud SQL** Committed Use Discounts (CUDs) only after measuring steady-state baselines.
+- Enforce `maximum_bytes_billed` and partition pruning per [bigquery](../gcloud/references/bigquery.md), adding lifecycle, archive, TTL, and **Artifact Registry** cleanup policies.
+- Prefer private endpoints over NAT gateways and CDN for public assets, exclude healthy `/health` probe logs, block prod `DEBUG` payloads, and ban high-cardinality metric labels (`user_id`, `request_id`, raw URLs).
 - Cap trace sampling and retention, cache CI layers, and skip heavy runners on doc-only diffs.
 
 ### 4. Model cloud and AI TCO deterministically

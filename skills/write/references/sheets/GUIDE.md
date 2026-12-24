@@ -13,7 +13,8 @@ See [recipes.md](references/recipes.md) for schema-verified `batchUpdate` payloa
 
 ## Authoring Paths
 
-- **Native Sheets API**: Create with `gws sheets spreadsheets create`, move to `<FOLDER_ID>`, write `RAW` data plus `USER_ENTERED` formulas, and apply native Tables (`addTable`), `gradientRule` scales, and explicit column widths ([recipes.md](references/recipes.md)).
+- **Native Sheets API**: Create with `gws sheets spreadsheets create`, move to `<FOLDER_ID>`, and write `RAW` data plus `USER_ENTERED` formulas.
+- Apply native Tables (`addTable`), `gradientRule` scales, and explicit column widths ([recipes.md](references/recipes.md)).
 - **CSV or `.xlsx` import via Drive**: Upload an existing workbook via `dot tool gws drive-upload` (`--dry-run --json` first).
 - **Client template copy**: Copy via `gws drive files copy` with explicit `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then update input ranges via `values.batchUpdate`.
 

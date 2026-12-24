@@ -39,7 +39,8 @@ dot tool github baseline OWNER/REPO --apply --disable wiki --disable projects --
 
 - **Immutable releases & envs**: Upload assets before publishing, and rerun baseline after a repo's first release or new publishing environment.
 - **Environment preservation**: Environment `PUT` preserves reviewers, `prevent_self_review`, and `wait_timer`, and surfaces extra policies in `drift`.
-- **Ruleset scope**: `Protect default branch` blocks deletion, force-pushes, and merge commits (`required_linear_history`) without requiring PRs, `Protect release tags` protects `refs/tags/v*`, and both enforce with `bypass_actors: []` (no admin bypass).
+- **Ruleset scope**: `Protect default branch` blocks deletion, force-pushes, and merge commits (`required_linear_history`) without requiring PRs.
+- **Tag protection and bypass**: `Protect release tags` protects `refs/tags/v*`, and both enforce with `bypass_actors: []` (no admin bypass).
 - **Overwrite semantics**: Already-compliant rulesets (including extra required status checks or stricter bypass settings) are preserved, while incomplete owned rulesets are repaired via `PUT` and duplicates abort.
 
 ## Gotchas

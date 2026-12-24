@@ -7,7 +7,9 @@ description: "Write and lint portable POSIX sh, Bash, and Fish scripts (shellche
 
 Keep shell scripts short, strict, and auditable.
 
-Past `~100` lines, or once logic needs retries, structured JSON/YAML parsing, or branching, graduate to an internal Go CLI (`cmd/<repo>-ops`) per [go/foundation](../go/references/foundation/GUIDE.md) for compiled repo tools, or a PEP 723 Python script per [python/script](../python/references/script/GUIDE.md) for portable standalone scripts.
+Past `~100` lines, or once logic needs retries, structured JSON/YAML parsing, or branching, graduate out of shell.
+
+Use an internal Go CLI (`cmd/<repo>-ops`) per [go/foundation](../go/references/foundation/GUIDE.md) for compiled repo tools, or a PEP 723 Python script per [python/script](../python/references/script/GUIDE.md) for portable scripts.
 
 ## Workflow
 
@@ -40,7 +42,7 @@ fish_indent --check -- <script.fish>
 
 ### Shell dialects and userland
 
-- **ShellCheck `0.11+`/`0.12` vs `dash`**: ShellCheck permits POSIX.1-2024 `$'...'` ANSI quoting (`dash 0.5.12` silently misparses it as literal `$` rather than rejecting) and `SC3040` allows `pipefail` still rejected by older `/bin/sh`.
+- **ShellCheck vs `dash`**: Newer ShellCheck releases permit POSIX.1-2024 `$'...'` ANSI quoting and `pipefail`, while older `dash` and `/bin/sh` builds silently misparse `$'...'` as literal `$` or reject `pipefail`.
 - **macOS Bash 3.2 empty arrays**: Under `set -u`, `"${arr[@]}"` fails when empty on Bash 3.2, so expand via `${arr[@]+"${arr[@]}"}`.
 - **GNU vs BSD userland drift**: `sed -i`, `mktemp`, `date`, `readlink -f`, and `xargs -r` diverge between macOS and Linux, so stick to POSIX flags or graduate to Python.
 

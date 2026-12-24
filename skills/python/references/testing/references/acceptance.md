@@ -13,7 +13,7 @@ Use `tests/claims/` for black-box acceptance specs on apps, CLIs, APIs, and agen
 ### Test boundary split
 
 - **Unit selection**: Keep fast unit, boundary, and property tests in `tests/test_<module>.py`, selecting them with `pytest -m "not claims"`.
-- **Public-only claims**: Drive CLI, loopback, `TestClient`, or public APIs against temp stores, setting `claims_forbid_fixtures = ["monkeypatch"]` and shadowing any root autouse `monkeypatch` in `tests/claims/conftest.py`.
+- **Public-only claims**: Drive CLI, loopback, `TestClient`, or public APIs against temp stores. Set `claims_forbid_fixtures = ["monkeypatch"]` and shadow any root autouse `monkeypatch` in `tests/claims/conftest.py`.
 - **Async claims**: Use `anyio_mode = "auto"` with a non-parametrized `anyio_backend` fixture returning `"asyncio"` so tables omit an `anyio_backend` column.
 
 ## Authoring Clear, Deterministic Specs

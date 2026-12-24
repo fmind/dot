@@ -16,7 +16,8 @@ umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
 
 - **Supported subset**: Maps `h1` to `h6`, `p`, `ul`, `ol`, `table`, `blockquote`, `hr`, `mark`, `strong`, `em`, `a`, and `img` with inline `style` (ignores Grid, Flexbox, `var(...)`, `<style>`).
 - **No remote images**: Never upload unapproved `<img src="https://...">`.
-- **Layout defaults**: Top blue bar, soft blue left-accent summary box, short bullets, tinted table with right-aligned numbers, no top KPI tile strip. Use client tokens or `~/.agents/DESIGN.md` inline, prefix drafts with `[DRAFT] `, and use muted italic links with `Sources`.
+- **Layout defaults**: Top blue bar, soft blue left-accent summary box, short bullets, tinted table with right-aligned numbers, no top KPI tile strip.
+- Use client tokens or `~/.agents/DESIGN.md` inline, prefix drafts with `[DRAFT] `, and use muted italic links with `Sources`.
 - **Figures at 2x**: Render `.typ` (`<= 440 pt`) or `.svg` (`600 px`) on `#FFFFFF` ([diagrams-as-code](../../../../diagrams-as-code/SKILL.md)) inside the `468 pt` (`624 px`) column as Base64 `<img width="..." height="..." alt="...">`.
 - **Import traps**: Never put `border-bottom` on `<h2>`, and avoid `~$` after an earlier `$` in the same paragraph or cell.
 - **Upload safely**: Lint with `vale` and upload via `dot tool gws drive-upload` with `--target-mime application/vnd.google-apps.document`.

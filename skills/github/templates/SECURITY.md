@@ -6,7 +6,11 @@ Only the [latest release](https://github.com/<owner>/<slug>/releases/latest) is 
 
 ## Reporting a vulnerability
 
-Report privately through [GitHub private vulnerability reporting](https://github.com/<owner>/<slug>/security/advisories/new) or contact the maintainers privately. Include the affected version, impact, and a minimal reproduction with sensitive data removed. Do not open a public issue for an undisclosed vulnerability, and never include secrets or tokens in a report.
+Report privately through [GitHub private vulnerability reporting](https://github.com/<owner>/<slug>/security/advisories/new) or contact the maintainers privately.
+
+Include the affected version, impact, and a minimal reproduction with sensitive data removed.
+
+Do not open a public issue for an undisclosed vulnerability, and never include secrets or tokens in a report.
 
 ## Scope
 

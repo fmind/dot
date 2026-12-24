@@ -35,7 +35,8 @@ Hand-write `StateGraph` topology only beyond a tool loop (pre-routing classifica
 
 - **Older `langsmith` `pytest -W error` crash**: Older pins call deprecated `asyncio.iscoroutinefunction` and crash pytest at startup under `filterwarnings = ["error"]` (even with `-p no:langsmith_plugin`).
 - **Scope the `langsmith` filter**: Add `"ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:langsmith\\._internal\\._beta_decorator"` after `"error"` in `pyproject.toml` on affected pins.
-- **`ty` state and handler workarounds**: Use Pydantic `BaseModel` or `@dataclass` for `StateGraph` state (`TypedDict` fails `ty` against `StateLike`), and mark `add_node(..., error_handler=...)` with `# ty: ignore[invalid-argument-type]`.
+- **`ty` state and handler workarounds**: Use Pydantic `BaseModel` or `@dataclass` for `StateGraph` state (`TypedDict` fails `ty` against `StateLike`).
+- Mark `add_node(..., error_handler=...)` with `# ty: ignore[invalid-argument-type]`.
 - **Linux `aarch64` builds**: Avoid `--only-binary :all:`, which skips `zstandard` sdist builds and backtracks `langsmith`.
 
 ### Interrupts and checkpoints

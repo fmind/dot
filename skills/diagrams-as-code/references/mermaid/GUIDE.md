@@ -17,22 +17,27 @@ Format selection and brand rules live in [diagrams as code](../../SKILL.md).
 - **Concrete, bare labels**: Use 1 short line of 2 to 3 factual words per node, avoiding empty placeholders (`Stack`, `Tooling`), parenthetical subtitles, slogans, or separators (`·`, `+`).
 - **Directed verbs, honest topology**: Label only non-obvious edges with short verbs (`read logs`), skip self-evident echoes, and keep real dependencies and failure tiers distinct.
 - **Widescreen first**: Use `flowchart LR` up to 4 horizontal ranks. Switch to `flowchart TB` or two stacked `direction LR` stages at 5+ ranks or past ~3.5x width/height.
-- **Renderer tiers**: Stick to the 5 classic dark-safe types (`flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`). Check Zensical dark mode on portable types, and pre-render v13-only types to SVG/PNG (see [features and rendering](references/features-and-rendering.md#diagram-compatibility-v12-vs-v13)).
+- **Renderer tiers**: Stick to the 5 classic dark-safe types (`flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`).
+- Check Zensical dark mode on portable types, and pre-render v13-only types to SVG/PNG (see [features and rendering](references/features-and-rendering.md#diagram-compatibility-v12-vs-v13)).
 
 ### 2. Patterns by diagram type
 
 - **Mindmap**: One 1 to 2 word item per leaf (no comma lists), 4 to 5 balanced branches, 2 levels past root (~18 to 24 nodes). Never set `layout: dagre`.
 - **Architecture (C1/C2/C3)**: One zoom level (~7 to 11 nodes), `flowchart LR` (actors left, core center, dashed externals right), `([...])` actors, `[(...)]` stores, `-.->` secondary/secret calls, zero crossings.
-- **Sequence**: Continuous bare flow (skip `Note over` banners and `autonumber` on short flows or `alt`), distinct failure tiers (`API` vs `Database`), adjacent frequent pairs, messages `< 35` chars, close fault loops, `Note right of` over self-arrows.
+- **Sequence**: Keep continuous bare flow (skip `Note over` banners and `autonumber` on short flows or `alt`), distinct failure tiers (`API` vs `Database`), and adjacent frequent pairs.
+- Keep messages `< 35` chars, close fault loops, and use `Note right of` over self-arrows.
 - **Quadrant**: Cold-readable orthogonal axes placing the best trade-off in Q1, consistent title frame, zero empty quadrants, honest pairwise order, uniform double quotes, zero faked coordinates.
-- **Doc / ADR intro**: Start with a 6 to 8 node `flowchart LR` overview (or two stacked `direction LR` stages in `flowchart TB`). Wire gates to `subgraph` IDs, reserve `{...}` for binary checks, and prefer `flowchart` over `stateDiagram-v2`.
+- **Doc / ADR intro**: Start with a 6 to 8 node `flowchart LR` overview (or two stacked `direction LR` stages in `flowchart TB`).
+- Wire gates to `subgraph` IDs, reserve `{...}` for binary checks, and prefer `flowchart` over `stateDiagram-v2`.
 - **ER diagram**: Start conceptual (`direction LR`, entities and cardinalities). When keys matter, show 3 to 4 columns (`PK`/`FK` plus key business fields, no audit timestamps) with short verbs and crow's-foot notation.
-- **XY chart (`xychart-beta`)**: Pair `bar` with a target `line` on one zero-based Y-axis with explicit units and decode both series in `title`. Use bare `bar` only without a threshold, and prefer Altair/Matplotlib for multi-unit axes.
+- **XY chart (`xychart-beta`)**: Pair `bar` with a target `line` on one zero-based Y-axis with explicit units and decode both series in `title`.
+- Use bare `bar` only without a threshold, and prefer Altair/Matplotlib for multi-unit axes.
 - **Timeline (`timeline`)**: Group periods into balanced `section` phases with 2 to 3 single-line milestones (2 to 3 words, no extra colons). Reserve 1-item strips for sparse executive headers.
 
 ### 3. Configure via YAML frontmatter
 
-- Omit `theme`, `themeVariables`, and hardcoded `fill`/`color` hex in Markdown `.mmd` so GitHub and Zensical auto-theme light/dark. Allow stroke-only `style external fill:none,stroke-dasharray:5 3` for out-of-scope boundaries.
+- Omit `theme`, `themeVariables`, and hardcoded `fill`/`color` hex in Markdown `.mmd` so GitHub and Zensical auto-theme light/dark.
+- Allow stroke-only `style external fill:none,stroke-dasharray:5 3` for out-of-scope boundaries.
 - Never use `%%{init: ...}%%`, `look`, or `htmlLabels`. Use `theme: base` only for standalone `.mmd` SVG exports.
 
 ```mermaid

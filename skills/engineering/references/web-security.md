@@ -24,23 +24,31 @@ Apply fail-closed security contracts across HTTP APIs, browser apps, webhooks, a
 
 - **Opaque session cookies**: Store only opaque session IDs or minimal HMAC-signed claims with zero PII or secrets, setting `Secure` in production, `HttpOnly`, and `SameSite=Lax`.
 - **CSRF defense**: Protect every browser-facing state-changing route using framework CSRF tokens or fetch-metadata origin checks.
-- **Baseline response headers**: Set `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
-- **Strict CSP by response type**: Use the JSON or HTML policy below, and set `Strict-Transport-Security: max-age=31536000; includeSubDomains` over production HTTPS.
+- **Baseline response headers**: Set `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `X-Frame-Options: DENY`.
+- **Cross-origin headers**: Set `Cross-Origin-Opener-Policy: same-origin` (or `same-origin-allow-popups` for OAuth popups) and `Cross-Origin-Resource-Policy: same-origin`.
+- **Permissions header**: Set `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+- **Strict CSP by response type**: Use the JSON or HTML policy below, preferring per-request `'nonce-<rand>' 'strict-dynamic'` over `'self'` on server-rendered HTML.
+- **Trusted Types and HSTS**: Add `require-trusted-types-for 'script'` whenever custom JS writes DOM sinks, and set `Strict-Transport-Security: max-age=31536000; includeSubDomains` over production HTTPS.
 
-| Surface   | Header value                                                                                                                                |
-| :-------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| JSON APIs | `default-src 'none'; frame-ancestors 'none'; base-uri 'none'`                                                                               |
-| HTML apps | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'` |
+| Surface   | Header value                                                                                                                                                         |
+| :-------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JSON APIs | `default-src 'none'; frame-ancestors 'none'; base-uri 'none'`                                                                                                        |
+| HTML apps | `default-src 'self'; script-src 'nonce-<rand>' 'strict-dynamic'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'` |
+
+Static hosts without per-request headers fall back to `script-src 'self'` with Subresource Integrity.
 
 ## SSRF, Limits, and Uploads
 
 - **Outbound SSRF defense**: Enforce connect-time IP checks and manual redirect validation on user-influenced URLs per [ssrf-egress](../../code-security/references/code-review/references/ssrf-egress.md).
 - **Body caps and rate limits**: Enforce request body limits before buffering and bound abusive callers with `429` plus `Retry-After`.
-- **Safe file uploads**: Cap `max_upload_bytes`, strip directory paths, generate server-owned storage keys, validate magic bytes plus extension allowlists, and serve downloads with `Content-Disposition: attachment` from a separate origin or bucket when possible.
+- **Safe file uploads**: Cap `max_upload_bytes`, strip directory paths, generate server-owned storage keys, and validate magic bytes plus extension allowlists.
+- **Download isolation**: Serve downloads with `Content-Disposition: attachment` from a separate origin or bucket when possible.
 
 ## Documentation
 
 - [OWASP Cheat Sheets](https://cheatsheetseries.owasp.org/)
+- [Google Strict CSP](https://csp.withgoogle.com/)
+- [Building Secure and Reliable Systems](https://sre.google/books/building-secure-reliable-systems/)
 - [python/security-and-auth](../../python/references/security-and-auth.md)
 - [go/security-and-auth](../../go/references/security-and-auth.md)
 - [code-security/code-review](../../code-security/references/code-review/GUIDE.md)

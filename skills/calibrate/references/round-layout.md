@@ -19,7 +19,8 @@ Archive layout and edge-case rules for [calibrate](../SKILL.md).
 ## Gotchas
 
 - **Git ignore vs dprint**: `.agents/calibrations/` is in `~/.config/git/ignore`, and `DPRINT_GLOBAL_GITIGNORE=1` (managed by `dot`) makes dprint skip local calibration folders without per-repo excludes.
-- **Vale inside `.agents/calibrations/`**: `~/.config/vale/.vale.ini` skips `**/.agents/{calibrations,prompts,tmp}/**` during repo scans, so run Vale from inside the round folder or via `--ext=.<ext> < <file>` so relative paths are linted.
+- **Vale inside `.agents/calibrations/`**: `~/.config/vale/.vale.ini` skips `**/.agents/{calibrations,prompts,tmp}/**` during repo scans.
+- Run Vale from inside the round folder or via `--ext=.<ext> < <file>` so relative paths are linted.
 - **UTF-8 HTML previews**: `http.server` omits `charset=utf-8` and mangles accents, so wrap preview `.html` in `<!doctype html><meta charset="utf-8">` and keep bare Gmail fragments in `sources/`.
 - **Parallel isolation (`//`)**: Touch only your dated folder, delete only your tagged drafts, never send mail or post to Chat, and keep client data out of public repos.
 

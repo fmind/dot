@@ -17,6 +17,7 @@ Deliver only authorized changes while preserving the index, branch state, and en
 
 ### 2. Match the requested boundary
 
+- Keep commits and PRs as **Small CLs** per [Google Engineering Practices](https://google.github.io/eng-practices/review/developer/small-cls.html), scoping each to one cohesive change and separating mechanical refactors from behavior edits.
 - For commit-only requests, keep the staged selection and stop at `git commit`.
 - For delivery requests, stage and push only intended changes without publishing a release.
 
@@ -34,7 +35,8 @@ Deliver only authorized changes while preserving the index, branch state, and en
 
 ### Message format
 
-- **Use Conventional Commits with _why_ context**: Format headers as `<type>(<scope>): <description>` using `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `style`, or `revert` (imperative, `<72` chars, `!` before `:` for breaking changes).
+- **Use Conventional Commits with _why_ context**: Format headers as `<type>(<scope>): <description>` (imperative, `<72` chars, `!` before `:` for breaking changes).
+- **Allowed types**: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `style`, or `revert`.
 - **Add concise rationale on non-trivial changes**: Explain root cause, trade-offs, or migration notes in the body, with zero AI attribution or `Co-authored-by` trailers.
 
 ### Staging, LFS, and tags

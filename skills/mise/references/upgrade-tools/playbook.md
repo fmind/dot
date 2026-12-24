@@ -4,16 +4,16 @@ Per-ecosystem commands for [upgrade-tools](GUIDE.md): bump, re-lock, pass `mise 
 
 ## mise (`mise.toml`, `mise.lock`)
 
-- In `fmind/dot`, run `mise run upgrade`, keeping `--no-prune` on project upgrades to retain prior installs past the 24h default.
-- Pass `--exclude <tool>` for holds and align `.python-version` and CI pins with `mise.toml`.
+- In `fmind/dot`, run `mise run upgrade`. Under `[tool_config] locked = true`, lock bumped `tool@version` specs before `mise install` with `dot tool mise upgrade` (retaining prior installs past the 24h default).
+- Pass `--exclude <tool>` for holds, `--dry-run` to preview, and align `.python-version` and CI pins with `mise.toml`.
 - Managed workstations use `self_update.auto = true` (weekly, 48h cooldown), raising `min_version` only for required features or CVEs (`install.sh`, `mise.toml`, workflows, and templates together in `fmind/dot`).
 
 ```bash
-mise outdated --bump --no-global
-mise upgrade --bump --pin --no-global --no-prune && mise lock
+dot tool mise upgrade --dry-run
+dot tool mise upgrade --exclude <tool>
 # CVEs (add --minimum-release-age 0d briefly only for urgent CVEs):
-mise audit --no-global
-mise upgrade --vulnerable --bump --pin --no-global --no-prune && mise lock
+dot tool mise audit
+mise lock --yes <tool>@<version> && mise install
 mise prune --dry-run
 ```
 

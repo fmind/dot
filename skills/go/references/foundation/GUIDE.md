@@ -46,8 +46,9 @@ Preserve existing conventions on existing repos and route specialists to their d
 ```bash
 mise run format
 mise run all
-# network vulnerability check (mirrors uv audit):
+# network vulnerability and capability checks (mirrors uv audit):
 mise run vuln
+mise run caps
 # preview local HTML package docs:
 go doc -http
 ```

@@ -10,7 +10,7 @@ templ Layout(title, cssHref, htmxHref string, content templ.Component) {
 			<title>{ title }</title>
 			<link rel="stylesheet" href={ cssHref }/>
 			if htmxHref != "" {
-				<script defer src={ htmxHref }></script>
+				<script defer nonce={ templ.GetNonce(ctx) } src={ htmxHref }></script>
 			}
 		</head>
 		<body class="bg-slate-50 text-slate-900 antialiased">

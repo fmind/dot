@@ -5,7 +5,7 @@ description: "Manage Cloudflare DNS, zones, Workers, Pages, R2, D1, Zero Trust: 
 
 # Cloudflare (`cf`)
 
-Manage Cloudflare accounts, DNS, Workers, Pages, R2, D1, and Zero Trust via `cf` (v1.0+ GA).
+Manage Cloudflare accounts, DNS, Workers, Pages, R2, D1, and Zero Trust via `cf`.
 
 Pin `npm:cf` per project with `mise use --pin npm:cf` (bare `cf` resolves to Cloud Foundry) or run `npx --yes cf@<version>`.
 

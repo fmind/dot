@@ -7,7 +7,8 @@ For PyPI and Go packages, see [cd-packages](cd-packages.md).
 ## OCI Container Pipeline
 
 - Copy [cd-container.yml](../templates/cd-container.yml) to `.github/workflows/cd.yml` with a [containerize](../../../../infra/references/containerize/GUIDE.md) `Dockerfile`, `trivy.yaml`, pinned `trivy`/`cosign`, and Sigstore disclosure per [cosign](../../../../infra/references/cosign.md).
-- **Verify before promotion**: Push `:candidate-<sha>`, validate `PLATFORMS` digests with `jq`, scan and emit CycloneDX SBOMs per child, sign/verify the index once, attest/verify SBOMs per child, and attest SLSA provenance before promotion.
+- **Verify before promotion**: Push `:candidate-<sha>`, validate `PLATFORMS` digests with `jq`, and scan and emit CycloneDX SBOMs per child.
+- **Sign and attest**: Sign/verify the index once, attest/verify SBOMs per child, and attest SLSA provenance before promotion.
 - **Promote safely**: Promote via [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/), updating `:latest` only for the highest SemVer `vX.Y.Z` tag.
 - **Trivy and GHCR**: Trivy defaults to AMD64 on indexes, and lowercase only the GHCR repo path since Cosign OIDC certs preserve workflow filename casing.
 - **No deploy caches**: Pass `cache: false` to `jdx/mise-action` and `cache-binary: false` on Buildx.

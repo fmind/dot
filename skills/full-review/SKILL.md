@@ -25,6 +25,7 @@ Defer to repository-specific qualification skills (such as `dot-release`), cover
 ### 2. Audit, review, and fix
 
 - Run [repo-audit](references/repo-audit.md) on whole-repo runs and follow [subagent](../subagent/SKILL.md) (`Tier 1` to `Tier 3` based on scope and risk) with pre-captured diffs, file manifests, and present root docs.
+- On deployable services, verify [Launch Readiness (Solo PRR)](../docs/references/runbook-postmortem.md#launch-readiness-solo-prr) covering SLOs, alerts, notification routing, cost ceilings, private IAM, probes, backups, and rollback.
 - Fix verified `P0`-`P1` findings with tests per [balancing](../subagent/references/balancing.md), rerun gates, and run a fresh Round-2 reviewer on blocking fix diffs.
 
 ### 3. Report and ratchet

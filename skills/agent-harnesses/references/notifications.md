@@ -34,6 +34,8 @@ Restart open harnesses after config changes.
 
 ## Brain Session Context Hooks
 
-- **Hook lifecycle**: A brain setup can install an `agy` `SessionStart` hook in `~/.gemini/config/hooks.json` injecting a persistent `systemMessage`, whereas `PreInvocation` fires on every model call per the [Brain Framework operations guide](https://fmind.github.io/brain-framework/operations/).
+- **Hook lifecycle**: A brain setup can install an `agy` `SessionStart` hook in `~/.gemini/config/hooks.json` injecting a persistent `systemMessage`.
+- `PreInvocation` fires on every model call per the [Brain Framework operations guide](https://fmind.github.io/brain-framework/operations/).
 - **Permissions**: Keep `~/.gemini/config/hooks.json` at `0600` without touching host or brain hooks.
-- **Multi-tenant isolation**: Gate brain hook output on canonicalized `realpath` containment under a trusted tenant root directory (with repo owner only as an extra AND-condition), and keep client skills project-local per [project-setup](project-setup.md).
+- **Multi-tenant isolation**: Gate brain hook output on canonicalized `realpath` containment under a trusted tenant root directory (with repo owner only as an extra AND-condition).
+- Keep client skills project-local per [project-setup](project-setup.md).

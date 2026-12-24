@@ -22,7 +22,8 @@ CI=1 AGENTS_CLI_TELEMETRY=0 agents-cli --version && CI=1 AGENTS_CLI_TELEMETRY=0 
 
 ### Check runtime and import effects
 
-- **Session selection**: `--session-type` does not apply to `agent_runtime` (warns and records `session_type: none`), while `services.py` selects `VertexAiSessionService` under injected runtime identity, in-memory locally, or `SESSION_SERVICE_URI`.
+- **Session selection**: `--session-type` does not apply to `agent_runtime` (warns and records `session_type: none`).
+- `services.py` selects `VertexAiSessionService` under injected runtime identity, in-memory locally, or `SESSION_SERVICE_URI`.
 - **Import side effects**: `app/agent.py` calls `bigquery.Client` and `create_dataset(..., exists_ok=True)` at import when a project is set, so verify offline via static inspection and mocks.
 - **Install and lint**: Unset `UV_PROJECT`, `VIRTUAL_ENV`, and `COVERAGE_FILE`, record the Terraform pin, and verify `ty` lint output against the scaffold.
 

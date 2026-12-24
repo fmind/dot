@@ -13,7 +13,8 @@ Follow [request contracts](request-contracts.md) for cross-provider rules.
 
 ### 1. Choose auth and async client
 
-- On GCP, use `AsyncAnthropicVertex(project_id=project, region="global")` for Google-managed Vertex AI or `AsyncAnthropicGoogleCloud(project=project, location="global", workspace_id=...)` for Anthropic-managed Marketplace billing with first-party model IDs.
+- On GCP, use `AsyncAnthropicVertex(project_id=project, region="global")` for Google-managed Vertex AI.
+- For Anthropic-managed Marketplace billing with first-party model IDs, use `AsyncAnthropicGoogleCloud(project=project, location="global", workspace_id=...)`.
 - Handle `APIConnectionError` on GCP credential-refresh failures.
 - For direct Anthropic API calls, inject `ANTHROPIC_API_KEY` via secret store or `dot secret` with `AsyncAnthropic(timeout=60.0, max_retries=2)` on built-in `httpx2`.
 - Note the default silent SSE stream timeout is 5m, which can raise `APITimeoutError` on long high/max-effort thinking streams.

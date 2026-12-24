@@ -1,6 +1,8 @@
 # Slide Deck Examples (draft and write)
 
-Targets for 16:9 Google Slides decks: short 2 to 5 word bold titles + 1-line lead, varied soft-pastel layouts, zero prose paragraphs, zero emojis, zero invented metrics, top-right `DRAFT` pill while drafting, clickable italic _Source:_ above minimal footers, and speaker-note traceability.
+Targets for 16:9 Google Slides decks: short 2 to 5 word bold titles + 1-line lead, varied soft-pastel layouts, zero prose paragraphs, zero emojis, and zero invented metrics.
+
+Include a top-right `DRAFT` pill while drafting, clickable italic _Source:_ above minimal footers, and speaker-note traceability.
 
 ## 1. Story deck arc
 

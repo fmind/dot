@@ -53,7 +53,8 @@ dot --version
 
 - **Output and styling**: Follow [dot CLI contracts](../../../skills/dot-cli/references/contracts.md) for table/line formats and versioned JSON schemas.
 - **Color handling**: Follow [engineering CLI contracts](../../../skills/engineering/references/cli-contracts.md) for TTY detection and color flags/env vars.
-- **Fish completions**: `dot completion fish` emits declarative `complete -c dot` rules directly from the Go command tree (`dot/cmd/dot/completion_fish.go`), and `mise run completions` installs both `dot.fish` and external CLI completions.
+- **Fish completions**: `dot completion fish` emits declarative `complete -c dot` rules from the Go command tree (`dot/cmd/dot/completion_fish.go`).
+- **Install completions**: `mise run completions` installs both `dot.fish` and external CLI completions.
 
 ## Documentation
 

@@ -21,7 +21,9 @@ Use by default unless asked for a full RFC or adding distributed or multi-tenant
 ### 2. Options (2 to 3) & Key Trade-Off
 
 - Compare against **Do nothing** or a simpler single-process baseline in a clean table highlighting the recommended option on the 2 to 3 dimensions that matter most.
-- Include one native inline [Mermaid](../../diagrams-as-code/references/mermaid/GUIDE.md) diagram without hardcoded colors, defaulting to the five classic types (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, or `classDiagram`) and keeping `C4Context` or `architecture-beta` opt-in so GitHub and Zensical render cleanly in light and dark modes.
+- Include one native inline [Mermaid](../../diagrams-as-code/references/mermaid/GUIDE.md) diagram without hardcoded colors.
+- Default to the five classic types (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, or `classDiagram`).
+- Keep `C4Context` or `architecture-beta` opt-in so GitHub and Zensical render cleanly in light and dark modes.
 
 ### 3. Main Risks & Technical Details
 
@@ -42,6 +44,7 @@ Add these sections only for distributed, stateful, or high-risk platform designs
 
 - **Expand-contract migration and minute-scale rollback**: Specify N-1 compatibility, pre-migration snapshots, verification gates, and an exact rollback procedure before mutating state.
 - **Cross-cutting sign-off**: Include concise checks for **Security and privacy**, **Observability and SLOs**, and **FinOps** run-rate TCO and hard spend caps.
+- Align GCP and AI RFCs with the **Google Cloud Well-Architected Framework** (AI/ML perspective) and **Google SAIF** without importing hyperscale ceremony onto solo services.
 - **Sources and review**: Cite primary benchmarks and docs with dates, applying risk-gated review per [subagent](../../subagent/SKILL.md) on substantive ADRs and RFCs.
 
 ## Gotchas
@@ -53,6 +56,8 @@ Add these sections only for distributed, stateful, or high-risk platform designs
 
 ## Documentation
 
+- [Google Cloud Architecture Center](https://cloud.google.com/architecture)
+- [Google SAIF](https://saif.google/)
 - [MADR](https://adr.github.io/madr/)
 - [C4 Model](https://c4model.com/)
 - [Quint](https://quint.sh/)

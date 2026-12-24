@@ -29,7 +29,9 @@ Keep 4-space indentation inside admonition, tab, and annotation bodies per [prim
 
 - **Callouts and tabs**: Use `!!! note|tip|warning|danger` or collapsible `???` admonitions for takeaways and `=== "Tab"` for alternatives, matching [dprint](../../../../mise/references/dprint.md#gotchas) list indentation.
 - **Include tested source**: Pull snippets via `--8<-- "src/pkg/module.py"` or `--8<-- "file.py:name"` with `[start:name]` and `[end:name]`, letting `check_paths` fail strict builds on missing files.
-- **Diagrams**: [zensical.toml](../templates/zensical.toml) enables Mermaid superfences and mirrors `unpkg.com/mermaid@*` via `privacy.assets_include`. Keep diagrams compact and theme-safe per [mermaid](../../../../diagrams-as-code/references/mermaid/GUIDE.md), preview via `zensical serve`, and commit [Typst](../../../../diagrams-as-code/references/typst.md) or [SVG](../../../../diagrams-as-code/references/svg/GUIDE.md) assets in `docs/assets/` when branded.
+- **Diagrams**: [zensical.toml](../templates/zensical.toml) enables Mermaid superfences and mirrors `unpkg.com/mermaid@*` via `privacy.assets_include`.
+- Keep diagrams compact and theme-safe per [mermaid](../../../../diagrams-as-code/references/mermaid/GUIDE.md) and preview via `zensical serve`.
+- Commit [Typst](../../../../diagrams-as-code/references/typst.md) or [SVG](../../../../diagrams-as-code/references/svg/GUIDE.md) assets in `docs/assets/` when branded.
 - **Glossary tooltips**: Create optional `includes/abbreviations.md` with blank-line-separated `*[CLI]: Command-Line Interface` entries and enable `snippets.auto_append`.
 - **Page frontmatter**: Use `hide: [navigation, toc, footer]`, `icon: lucide/rocket`, `status: new`, or `search: {exclude: true}` per page as needed.
 

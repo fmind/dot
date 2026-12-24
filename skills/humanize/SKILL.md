@@ -55,7 +55,8 @@ Load only the active pack plus [examples](references/examples.md), [primitives](
 ### Review and lint
 
 - **10-second check**: Confirm a cold reader grasps the verdict and ask in 10 seconds with layered detail and calm tone.
-- **Mechanical lint**: Run Vale on the draft, omitting `--config` only when a root `.vale.ini` loads `Fmind`. In `~/.config/vale/.vale.ini`, `EmDash` and `StatusEmoji` error everywhere, while `MiddotStrip`, `ProseSemicolon`, and `NestedParens` also error in skills.
+- **Mechanical lint**: Run Vale on the draft, omitting `--config` only when a root `.vale.ini` loads `Fmind`.
+- **Active Vale rules (`~/.config/vale/.vale.ini`)**: `EmDash` and `StatusEmoji` error everywhere, while `MiddotStrip`, `ProseSemicolon`, and `NestedParens` also error in skills.
 - **Editorial review**: Run `fmind-review-human` (plus `fmind-review-visuals` on visuals) at external boundaries per [subagent](../subagent/SKILL.md), inspecting renders directly.
 - **Public pre-flight**: Verify `@handles`, credits, previews, and final sign-off before posting.
 

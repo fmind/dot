@@ -13,7 +13,8 @@ Keep reads bounded as JSON, use secret-safe auth, and require approval before mu
 
 ### Tool installation
 
-- **Host-local or project-pinned tools**: None of these CLIs install globally in `fmind/dot`. Pin `acli`, `awscli`, `azure-cli`, `npm:cf`, `databricks-cli`, `github:databricks/genie-code-cli`, `pypi:huggingface_hub`, and `github:DataDog/pup` per project (`mise use --pin`).
+- **Host-local or project-pinned tools**: None of these CLIs install globally in `fmind/dot`.
+- **Pin per project (`mise use --pin`)**: `acli`, `awscli`, `azure-cli`, `npm:cf`, `databricks-cli`, `github:databricks/genie-code-cli`, `pypi:huggingface_hub`, and `github:DataDog/pup`.
 - **Cloud Foundry collision**: Always install `npm:cf` because bare `cf` installs Cloud Foundry.
 - **Host-local config**: Put per-host installs in unmanaged `~/.config/mise/config.local.toml` per [tool-versions](../mise/references/tool-versions.md#host-local-tools).
 

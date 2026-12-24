@@ -13,7 +13,8 @@ Use [external CLI frameworks](references/cli-frameworks.md) only when deeply nes
 
 Apply [engineering/cli-contracts](../../../engineering/references/cli-contracts.md) for help, streams, exits, `NO_COLOR`/TTY, machine JSON, secrets, config precedence, and safety.
 
-- **Python specifics**: Exit cleanly on `BrokenPipeError`, route bad input through `parser.error(...)` for exit `2`, catch `TimeoutError` before `OSError` to emit `error_code` `timeout` under `--json`, and set `NO_COLOR=1` in tests because modern Python colors TTY help and errors.
+- **Python specifics**: Exit cleanly on `BrokenPipeError` and route bad input through `parser.error(...)` for exit `2`.
+- Catch `TimeoutError` before `OSError` to emit `error_code` `timeout` under `--json`, and set `NO_COLOR=1` in tests because modern Python colors TTY help and errors.
 - **Keep CLI modules lean**: Use `argparse` with `allow_abbrev=False` for standard CLIs and preserve side-effect-free help and version.
 
 ## Workflow
@@ -43,7 +44,8 @@ uv run <slug> greet
 
 ### 4. Test streams and snapshot `--help`
 
-- Test `main([...])` in-process with `capsys` across exits `0`, `1`, `2`, and `130`, help and version, piped/`NO_COLOR`/`CLICOLOR=0`, `--json` including structured stderr error envelopes, and error redaction, plus one `python -m <package>` smoke test.
+- Test `main([...])` in-process with `capsys` across exits `0`, `1`, `2`, and `130`, help and version, and piped/`NO_COLOR`/`CLICOLOR=0`.
+- Cover `--json` including structured stderr error envelopes, error redaction, and one `python -m <package>` smoke test.
 - Snapshot multi-command `--help` under `NO_COLOR=1` and `COLUMNS=80`.
 
 ## Gotchas

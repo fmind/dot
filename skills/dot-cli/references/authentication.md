@@ -36,8 +36,9 @@ gcloud services enable drive.googleapis.com docs.googleapis.com sheets.googleapi
 
 Use `dot secret` for scoped runtime secrets:
 
-- **Isolated injection**: `dot secret NAME [--] COMMAND` reads `NAME` from env first or a non-symlink `0600`/`0400` file under `0700` `~/.config/dot/secrets/` (`<= 64 KiB`), passing it only to the child.
-- **Flags and codes**: See [contracts](contracts.md) for `--check`, `--list`, `--set`, `-j`/`--json`, and exit codes (`dot secret` rejects `UV_PUBLISH_TOKEN`).
+- **Isolated injection**: `dot secret NAME [NAME...] -- COMMAND` (or single `NAME COMMAND`) reads each secret from env first or a non-symlink `0600`/`0400` file under `0700` `~/.config/dot/secrets/` (`<= 64 KiB`).
+- **Child-only scope**: Secret values are passed only to the child process.
+- **Flags and codes**: See [contracts](contracts.md) for `--check`, `--delete`, `--list`, `--set`, `-j`/`--json`, and exit codes (`dot secret` rejects `UV_PUBLISH_TOKEN`).
 - **Vault, Bitwarden, and `bf`**: Pass `vault login -` and `bw` secrets via stdin or `dot secret`, never `argv`. [bf](../../bf/SKILL.md) credentials live in `0600` files under `0700` `~/.config/bf/credentials/`.
 
 ## Commit Signing

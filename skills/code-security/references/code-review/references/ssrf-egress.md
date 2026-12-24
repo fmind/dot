@@ -1,6 +1,8 @@
 # SSRF-Safe Outbound HTTP Egress
 
-URL parsing with `urllib.parse.urlsplit` never prevents Server-Side Request Forgery because attackers bypass string checks via DNS rebinding, redirects, mapped or translated IPv6, `%zone` literals, decimal or octal IPs, or ambient `HTTP_PROXY`.
+URL parsing with `urllib.parse.urlsplit` never prevents Server-Side Request Forgery.
+
+Attackers bypass string checks via DNS rebinding, redirects, mapped or translated IPv6, `%zone` literals, decimal or octal IPs, or ambient `HTTP_PROXY`.
 
 ## Controls for untrusted URLs
 
@@ -14,7 +16,8 @@ URL parsing with `urllib.parse.urlsplit` never prevents Server-Side Request Forg
 ### IP validation and DNS pinning
 
 - **Do not trust `ip.is_global`**: Python marks `::/96`, `::ffff:0:0:0/96`, `fec0::/10`, and global-prefix `%zone` addresses as `is_global=True`.
-- **Reject non-empty `scope_id`**: Unwrap `ip.ipv4_mapped`, then block `%zone` and RFC 6890 special ranges (RFC 1918, loopback, link-local, CGNAT `100.64.0.0/10`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4, Teredo, metadata `169.254.169.254` and `fd00:ec2::254`).
+- **Reject non-empty `scope_id`**: Unwrap `ip.ipv4_mapped`, then block `%zone` and RFC 6890 special ranges.
+- Include RFC 1918, loopback, link-local, CGNAT `100.64.0.0/10`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4, Teredo, and metadata `169.254.169.254` and `fd00:ec2::254`.
 - **Pin DNS in the dialer**: Validate resolved IPs in a custom `httpcore2` `connect_tcp` dialer on `transport._pool._network_backend` with `TLSv1_2` minimum so SNI and cert checks stay intact.
 - **Test fail-closed**: Assert private, loopback, and IPv6-mapped targets are rejected.
 

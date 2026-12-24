@@ -13,7 +13,8 @@ Edit ignore rules only, never deleting or untracking files ([full-review](../SKI
 
 ### 1. Inventory ignore files and manifests
 
-- Check `git status --short --ignored`, existing ignore and exclude configs (`.gitignore`, `.ignore`, `.dockerignore`, `dprint.jsonc`, `ruff.toml`, pytest and coverage), and manifests (`pyproject.toml`, `mise.toml`, `Dockerfile`, `*.tf`).
+- Check `git status --short --ignored` and existing ignore and exclude configs (`.gitignore`, `.ignore`, `.dockerignore`, `dprint.jsonc`, `ruff.toml`, pytest and coverage).
+- Also check manifests (`pyproject.toml`, `mise.toml`, `Dockerfile`, `*.tf`).
 
 ### 2. Audit gitignore-syntax files
 

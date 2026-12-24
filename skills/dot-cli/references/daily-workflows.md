@@ -11,17 +11,20 @@ Installed `--help` owns exact flags, and examples below are local reads or previ
 
 ### `dot doctor` flags
 
-`dot doctor` checks secret permissions (`0600`/`0700`), Docker, disk headroom, core CLI tools, install freshness, and shared agent discovery (`dot/internal/doctor/doctor.go` owns the exact list).
+`dot doctor` checks secret permissions (`0600`/`0700`), failed `systemd --user` units (Linux), Docker, disk headroom, core CLI tools, install freshness, and shared agent discovery.
+
+`dot/internal/doctor/doctor.go` owns the exact list.
 
 - `--fix`: Repair local secret file and directory permissions (`0600`/`0700`).
 - `-q`/`--quiet`: Show only `fail` and `warn` items plus a verdict (`--json -q` filters `.checks[]`).
 - `--deep`: Probe `auth.login` providers and run `--version` capability probes on core CLI tools.
 - `--headroom`: Check disk and memory headroom in one line (cannot combine with `--fix` or `--deep`).
+- `--details`: Add Go, `uv`, `mise`, `agy`, and Docker cache sizes to `--headroom` (cannot combine with `--quiet`).
 - **Workspace wrapper**: In `fmind/dot`, `mise run doctor` chains `dot doctor`, `chezmoi doctor`, and `mise doctor`.
 
 ```bash
 dot doctor --json
-dot doctor --headroom
+dot doctor --headroom --details
 ```
 
 ## Repositories
@@ -29,6 +32,8 @@ dot doctor --headroom
 ### Inspection and privacy
 
 - **Path targeting**: Explicit paths bypass workspace discovery.
+- **`dot check diff [PATH]`**: Read-only scan of diffs and untracked tests for Go/Python skips, suppressions, assertion drops, and weakened lint/security configs.
+- **`dot check repo [PATH...]`**: Parallel alignment audit against canonical `fmind/dot` pins, baseline configs, and local context budgets.
 - **`dot check skill <dir>`**: Statically audits an untrusted skill directory without executing code per [skill-security-review](../../code-security/references/skill-security-review.md).
 - **`dot review`**: Runs preflighted headless `agy` reviews (`code` or `factcheck`) per [headless-review](../../agent-harnesses/references/headless-review/GUIDE.md).
 - **`dot status`**: Inspects cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS), exiting `1` on failure.
@@ -42,8 +47,10 @@ dot doctor --headroom
 - **Chezmoi apply hooks**: `chezmoi apply` (not `dot sync`) runs `run_onchange_after_*` scripts for `bat`, `supagents`, and `systemd`.
 
 ```bash
+dot check repo -q                      # repositories drifting from dot baseline
+dot check diff --base origin/main -q   # test skips, suppressions, and gate weakenings
 dot check skill <dir> --json           # static audit of an untrusted skill directory
-dot review --mode code --model <model> --effort medium
+dot review --base origin/main --agent code --agent security
 dot status . -q                        # only repositories needing attention
 dot status --fetch --json              # fetch-only ref refresh before counting
 dot privacy .                          # scan files and commits for private tokens
@@ -74,7 +81,8 @@ dot trust all ~/.local/share/chezmoi
 
 ## Skill helpers
 
-- **`dot tool <domain> <action>`**: Runs compiled first-party skill helpers across `diagrams`, `finops`, `github`, `gws`, `html`, `mail`, and `proposal` (check `--help` per action for schemas).
+- **`dot tool <domain> <action>`**: Runs compiled first-party skill helpers across `diagrams`, `finops`, `github` (`baseline`, `verify-release`), `gws`, `html`, `mail`, `mise` (`audit`, `upgrade`), and `proposal`.
+- **Tool schemas**: Check `--help` per action for schemas.
 
 ## Fish completions
 

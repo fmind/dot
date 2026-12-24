@@ -28,7 +28,8 @@ dot tool gws drive-upload report.html \
 - Choose `.gdoc` vs `.md` per [write/doc](../../write/references/doc/GUIDE.md#format-choice).
 - Legacy `body` covers only tab 1, so keep `document.json`, inspect `SUGGESTIONS_INLINE`, and count Docs indices in UTF-16 code units (non-BMP = 2).
 - `dot tool gws docs-text` extracts text across nested tabs, tables, headers, footers, and footnotes, not an edit offset map.
-- Create styled `.gdoc` files via HTML upload (`text/html` to `application/vnd.google-apps.document`), or patch with `documents.batchUpdate`, explicit tab IDs, `writeControl.requiredRevisionId`, and reverse-order indices.
+- Create styled `.gdoc` files via HTML upload (`text/html` to `application/vnd.google-apps.document`).
+- Patch docs with `documents.batchUpdate`, explicit tab IDs, `writeControl.requiredRevisionId`, and reverse-order indices.
 
 ```bash
 gws docs documents get --params '{"documentId":"DOC_ID","includeTabsContent":true}' > document.json
@@ -40,7 +41,8 @@ gws docs +write --document DOC_ID --text "Note"
 ## Sheets
 
 - Read bounded A1 ranges with `spreadsheets.values.get` (quote sheet names, pick `FORMATTED_VALUE`, `UNFORMATTED_VALUE`, or `FORMULA`, and expect ragged rows).
-- Update via `values.update` (`spreadsheetId`, `range`, and `valueInputOption` in `--params`, rectangular `values` in `--json`, defaulting to `RAW`), `values.batchUpdate`, or `spreadsheets.batchUpdate` per [write/sheets](../../write/references/sheets/GUIDE.md).
+- Update via `values.update` (`spreadsheetId`, `range`, and `valueInputOption` in `--params`, rectangular `values` in `--json`, defaulting to `RAW`).
+- Also use `values.batchUpdate` or `spreadsheets.batchUpdate` per [write/sheets](../../write/references/sheets/GUIDE.md).
 - Read back the updated range, and never blind-retry `append`.
 
 ## Gmail

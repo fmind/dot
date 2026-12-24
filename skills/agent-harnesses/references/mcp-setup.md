@@ -54,8 +54,10 @@ pi mcp add <name> --url <url>
 
 - **Transport and permissions**: Remote servers require Streamable HTTP (`serverUrl` or `url`, no legacy SSE or `httpUrl`), cross-origin redirects strip custom `headers`, and `mcp_config.json` requires mode `0600`.
 - **Precedence**: Avoid duplicate server names across global and workspace MCP config files.
-- **OAuth and ADC**: OAuth 2.0 PKCE supports RFC 9728, RFC 8707 `resource`, CIMD, DCR, manual `oauth`, and `authProviderType: "google_credentials"` for GCP ADC, storing `offline_access` refresh tokens in `~/.gemini/antigravity/mcp_oauth_tokens.json`.
-- **Tool loading and timeouts**: Tools lazy-load into `~/.gemini/antigravity-cli/mcp/<server>/` (including `agy acp` client MCPs), with `tools.<name>.eager: true`, `background: "always"|"off"`, `enabledTools`, `disabledTools`, and `timeoutSeconds` (180s call, 300s connect, `-1` disables).
+- **OAuth and ADC**: OAuth 2.0 PKCE supports RFC 9728, RFC 8707 `resource`, CIMD, DCR, manual `oauth`, and `authProviderType: "google_credentials"` for GCP ADC.
+- It stores `offline_access` refresh tokens in `~/.gemini/antigravity/mcp_oauth_tokens.json`.
+- **Tool loading and timeouts**: Tools lazy-load into `~/.gemini/antigravity-cli/mcp/<server>/` (including `agy acp` client MCPs).
+- Configure `tools.<name>.eager: true`, `background: "always"|"off"`, `enabledTools`, `disabledTools`, and `timeoutSeconds` (180s call, 300s connect, `-1` disables).
 
 ## Gotchas
 

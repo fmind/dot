@@ -16,10 +16,15 @@ Apply [engineering/craft](../../../engineering/references/craft.md) for shared r
 - **Flat domain layout**: Put core types and domain logic in the root package (or `internal/<domain>` once it grows), and keep entry points thin under `cmd/<slug>/main.go`.
 - **No speculative layering**: Skip `pkg/`, empty `interfaces/`, and DI containers, accepting small consumer-side interfaces at real I/O boundaries and returning concrete structs.
 - **Zero-value usability**: Design structs so the zero value works sensibly where possible (`sync.Mutex`, `bytes.Buffer`).
+- **Options structs before functional options**: Prefer plain `Config` or `Options` structs with usable zero values over variadic functional options unless extensible hooks earn them.
+- **Secure by Construction**: Favor typed safe primitives (`os.Root`, `templ`, `sqlc`, domain types) over raw string interpolation instead of adopting heavy frameworks like `go-safeweb`.
 - **Cohesive files**: Keep files around 750 LOC or split by responsibility, mirror `<file>.go` with `<file>_test.go`, and keep receiver types consistent across a type.
 
 ### Errors, naming, and docs
 
+- **No stutter in naming**: Omit package, receiver, and type names from identifiers (`yamlconfig.Parse`, not `ParseYAMLConfig`).
+- **Context first**: Pass `ctx context.Context` as parameter one (never in structs).
+- **Clean error strings**: Keep error strings lowercase without trailing punctuation, and never assert on exact error strings across package boundaries.
 - **Explicit error wrapping**: Return `fmt.Errorf("doing x: %w", err)` or `errors.New(...)` without panic control flow, and inspect via `errors.Is` and `errors.AsType[T](err)`.
 - **Two-boundary logging**: Return safe redacted errors externally (RFC 9457 on HTTP or crisp stderr hints on CLIs), and log structured `log/slog` records internally with zero secrets or PII.
 - **Token-efficient Go**: Keep packages flat, write crisp one-line Godocs, prefer compact table tests, and return errors directly without ceremonial wrappers.

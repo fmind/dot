@@ -34,7 +34,8 @@ uv run --locked granian --interface asgi --factory --reload <package>:create_def
 - **Dependencies**: Add `'sqlalchemy[postgresql-asyncpg]'` or `'sqlalchemy[asyncio,postgresql-psycopgbinary]'` behind PgBouncer, plus `--dev testcontainers`.
 - **App and local Postgres**: Place [init.py.template](../templates/init.py.template) at `src/<package>/__init__.py`, [env.example](../templates/env.example) at `.env.example` with an ignored `.env`, and [compose.yaml](../../../../infra/references/containerize/templates/compose.yaml).
 - **Startup defaults**: `Settings()` requires `DATABASE_URL` and closes CORS by default while keeping `--help` and `--version` side-effect-free.
-- **Unit and integration templates**: Add `markers = ["integration: requires local Docker and disposable external services"]` to `[tool.pytest]` and copy [test_web.py.template](../templates/test_web.py.template), [test_integration.py.template](../templates/test_integration.py.template), and [conftest.py](../templates/conftest.py) under `tests/`.
+- **Unit and integration templates**: Add `markers = ["integration: requires local Docker and disposable external services"]` to `[tool.pytest]`.
+- Copy [test_web.py.template](../templates/test_web.py.template), [test_integration.py.template](../templates/test_integration.py.template), and [conftest.py](../templates/conftest.py) under `tests/`.
 - **Acceptance specs**: Add default `pytest-claims` HTTP boundary specs under `tests/claims/` per [testing/acceptance](../../testing/references/acceptance.md).
 
 ```toml
@@ -55,6 +56,8 @@ run = "uv run --locked pytest -m integration --force-enable-socket --timeout=600
 
 - **DI and pools**: Inject SQLAlchemy 2 async sessions via `Depends` with lifespan disposal, `pool_pre_ping=True`, `pool_size=5`, `max_overflow=10`, `pool_recycle=1800`, and driver `statement_timeout`.
 - **Persistence and auth**: Wire Alembic, SQLite WAL, and queues per [database](../../database.md) and OIDC, JWT, HMAC, CSRF, and headers per [security-and-auth](../../security-and-auth.md).
-- **Health and readiness**: Keep `/health` dependency-free, bound `/ready` pool plus `SELECT 1` under one `5s` deadline returning `503` while preserving cancellation, and use a non-listening loopback port in offline tests.
-- **Errors and logs**: Return RFC 9457 `application/problem+json` with safe `422` field errors and redacted `500` bodies, log `error_type` and locals-free `error_frames` via [telemetry.py](../../foundation/templates/telemetry.py), and propagate `_granian` in `log_dictconfig` per [observability](../../observability.md).
+- **Health and readiness**: Keep `/health` dependency-free and bound `/ready` pool plus `SELECT 1` under one `5s` deadline returning `503` while preserving cancellation.
+- Use a non-listening loopback port in offline tests.
+- **Errors and logs**: Return RFC 9457 `application/problem+json` with safe `422` field errors and redacted `500` bodies.
+- Log `error_type` and locals-free `error_frames` via [telemetry.py](../../foundation/templates/telemetry.py), and propagate `_granian` in `log_dictconfig` per [observability](../../observability.md).
 - **Security middleware**: Attach baseline security headers via pure ASGI middleware and set `max_body_size=1_048_576`.

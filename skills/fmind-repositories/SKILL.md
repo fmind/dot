@@ -35,6 +35,11 @@ Follow this priority order: Go first, Python second when Go does not fit, POSIX 
 - **Sign and push cleanly**: Push signed commits directly to `main` after `mise run all` on solo repos (allowing squash merges only for PRs) with immutable release tags.
 - **Publish binaries via taps**: Ship public Go CLIs via GoReleaser to `fmind/homebrew-tap` and `fmind/scoop-bucket` (dotfiles repos like `fmind/dot` ship via `install.sh` and GitHub Releases).
 
+### Solo scale compass
+
+- **Adopt at solo scale**: SRE simplicity, typed safe primitives (`os.Root`, `templ`, `sqlc`, nonces, `capslock`), fakes over mocks, Small CLs, and Cloud Run scale-to-zero with IAP and WIF.
+- **Skip hyperscale tax**: Avoid Bazel, monorepos, Protobuf/gRPC everywhere, `go-safeweb`, GKE, Spanner, Apigee, and heavy DORA dashboards by default.
+
 ## Routing
 
 - **New repo and settings**: Follow [bootstrap](../github/references/bootstrap.md), [repository](../github/references/repository/GUIDE.md), and [project-license](../github/references/project-license/GUIDE.md).

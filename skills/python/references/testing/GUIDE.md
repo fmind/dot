@@ -12,7 +12,8 @@ Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
 ## Test Layers
 
 - **Unit and contract tests (`tests/test_<module>.py`)**: Mirror `src/<pkg>/` with plain pytest unit, boundary, error-path, and property tests per [pytest craft](references/pytest.md) and [property tests](references/property-tests.md).
-- **Black-box acceptance tests (`tests/claims/`)**: Prove public CLI, loopback, or `TestClient` boundaries with `pytest-claims` and zero internal `monkeypatch`, emitting `claims/*.md` and `claims/json/*.json` per [acceptance](references/acceptance.md).
+- **Black-box acceptance tests (`tests/claims/`)**: Prove public CLI, loopback, or `TestClient` boundaries with `pytest-claims` and zero internal `monkeypatch`.
+- Emit `claims/*.md` and `claims/json/*.json` per [acceptance](references/acceptance.md).
 - **Tiny utilities**: Omit `tests/claims/` on small single-purpose utilities.
 
 ## Workflow

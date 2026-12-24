@@ -8,7 +8,9 @@ Run `1` paired probe for routine prompt edits, and reserve `>= 3` paired trials 
 
 Create synthetic fixtures inside a clean `/var/tmp` sandbox directory (never customer data in public repos) so files stay inside the active workspace under `allowNonWorkspaceAccess: false`.
 
-In `fmind/dot`, canonical fixtures for all 8 global roles live in `dot/tests/workstation/testdata/calibrate_supagents_cases.json` (covering fail-closed unreadable targets across all 8 roles, rendered PNG vision fixtures for `visuals` and `uiux`, and an anti-guessing clean control).
+In `fmind/dot`, canonical fixtures for all 8 global roles live in `dot/tests/workstation/testdata/calibrate_supagents_cases.json`.
+
+They cover fail-closed unreadable targets across all 8 roles, rendered PNG vision fixtures for `visuals` and `uiux`, and an anti-guessing clean control.
 
 1. **Seeded defects (`>= 2` `P0`/`P1` rules)**: Plant linter-clean semantic flaws matching the role's lens.
 2. **Clean controls (`>= 2` cases)**: Fix those flaws cleanly, including edge cases under `## Do Not Flag`.

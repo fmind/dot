@@ -41,7 +41,8 @@ parsed = response.output_parsed
 ### 1. Scope `OPENROUTER_API_KEY` and query targeted metadata
 
 - Load `OPENROUTER_API_KEY` per process from a secret manager into `Authorization: Bearer $OPENROUTER_API_KEY` (never global env, config literals, CLI args, logs, or examples).
-- Query `GET /api/v1/model/<vendor>/<model>` (or `/models/<vendor>/<model>/endpoints`) for `supported_parameters` instead of the large `/api/v1/models` dump, passing direct slugs (`<vendor>/<model>`, not `openrouter/<vendor>/<model>`).
+- Query `GET /api/v1/model/<vendor>/<model>` (or `/models/<vendor>/<model>/endpoints`) for `supported_parameters` instead of the large `/api/v1/models` dump.
+- Pass direct slugs (`<vendor>/<model>`, not `openrouter/<vendor>/<model>`).
 
 ### 2. Probe read-only, configure client, and handle batches
 

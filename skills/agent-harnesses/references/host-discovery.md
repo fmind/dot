@@ -16,7 +16,9 @@ Where managed hosts load the persona, global skills (`~/.agents/skills`), and wo
 - **Extra global paths**: The CLI also loads `~/.gemini/antigravity-cli/skills/` and `~/.gemini/skills/`, which override workspace and personal skills and ignore manifest `exclude`.
 - **Workspace scans**: Scans run one level deep from CWD (plus `--add-dir`) up to the repo root, never downward into subfolders.
 - **Cumulative rules and namespacing**: Rules are cumulative, plugin skills namespace `<plugin>:<skill>`, and a `SKILL.md` without `name` defaults to its folder.
-- **Manifests**: `skills.json`, `rules.json`, `agents.json`, `plugins.json`, and `workflows.json` register paths via `entries`, `inherits`, and `exclude` (supporting leading `~/`, exact names without `/`, and suffix matches unless anchored with leading `/`), and `.gemini/config.json` `personal_customization_dir` enables per-user repo folders.
+- **Manifests**: `skills.json`, `rules.json`, `agents.json`, `plugins.json`, and `workflows.json` register paths via `entries`, `inherits`, and `exclude`.
+- They support leading `~/`, exact names without `/`, and suffix matches unless anchored with leading `/`.
+- `.gemini/config.json` `personal_customization_dir` enables per-user repo folders.
 
 ### Cross-host verification limits
 

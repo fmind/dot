@@ -4,9 +4,12 @@ Workstation policy for `agy`. Check live behavior via `agy --help`, `agy changel
 
 ## Modes, Sandboxing & Cost
 
-- **Credits and modes**: `/credits` and `useG1Credits` are opt-in (check quota before `/boost`, `/teamwork`, `/swarm`). Default is `Auto` (`"agentMode": ""` restores `Default`, and `toolPermission: "strict"` overrides `Auto`/`accept-edits`).
-- **Prefix bypasses and `always-proceed`**: Shell expansions (`$(...)`, backticks, `<(...)`, `{a,b}`, `git -c`) bypass prefix matching. Seeded `toolPermission: "always-proceed"` and Remote Control `TURBO` override `Auto` and disable OS sandboxing.
-- **`--sandbox`**: Confines shell commands, blocks `~/.config` and `~/.git-credentials`, and enforces `permissions.deny` at mount level ([sandbox](https://antigravity.google/docs/sandbox/)). `/config` flags AppArmor/userns gaps, and `sandboxProxy.http` enforces `read_url`.
+- **Credits and modes**: `/credits` and `useG1Credits` are opt-in (check quota before `/boost`, `/teamwork`, `/swarm`).
+- Default is `Auto` (`"agentMode": ""` restores `Default`, and `toolPermission: "strict"` overrides `Auto`/`accept-edits`).
+- **Prefix bypasses and `always-proceed`**: Shell expansions (`$(...)`, backticks, `<(...)`, `{a,b}`, `git -c`) bypass prefix matching.
+- Seeded `toolPermission: "always-proceed"` and Remote Control `TURBO` override `Auto` and disable OS sandboxing.
+- **`--sandbox`**: Confines shell commands, blocks `~/.config` and `~/.git-credentials`, and enforces `permissions.deny` at mount level ([sandbox](https://antigravity.google/docs/sandbox/)).
+- `/config` flags AppArmor/userns gaps, and `sandboxProxy.http` enforces `read_url`.
 - **`--remote-agent`**: Runs off-machine using `/projects` and OAuth plugins (exits `2` under `GEMINI_API_KEY`). Drops `-p`, `/diff`, `/fork`, `/rewind`, `/btw`, `/voice`, `!`, `@`, and local MCP, plugins, or skills.
 
 ```bash
@@ -16,7 +19,9 @@ agy --sandbox --settings '{"allowNonWorkspaceAccess":false}'
 ## Models, Display, Voice & ACP
 
 - **Models**: Run `agy models` and use the efficiency default or Orchestrator (`/model` sets Planner, Executor, Effort). Step up to higher reasoning and `xhigh` only for hard architecture or debugging.
-- **Display, voice, ACP**: `/thinking [on|off]` toggles `showThinking`, `altScreenMode` switches copy mode, and `Ctrl+K` approves subagents. `/voice` tunnels `agy mic-serve` on `127.0.0.1:4713` via `ANTIGRAVITY_MIC` ([voice](https://antigravity.google/docs/cli/commands/voice/)), and `agy acp` exposes ACP ([acp](../../../../agent-frameworks/references/acp.md)).
+- **Display, voice, ACP**: `/thinking [on|off]` toggles `showThinking`, `altScreenMode` switches copy mode, and `Ctrl+K` approves subagents.
+- `/voice` tunnels `agy mic-serve` on `127.0.0.1:4713` via `ANTIGRAVITY_MIC` ([voice](https://antigravity.google/docs/cli/commands/voice/)).
+- `agy acp` exposes ACP ([acp](../../../../agent-frameworks/references/acp.md)).
 
 ## Multi-Agent, Automation & Budgets
 

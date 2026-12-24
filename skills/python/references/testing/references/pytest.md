@@ -34,7 +34,8 @@ uv run --locked pytest -q --tb=short --maxfail=3 <path>::<test>
 
 ### Snapshots and failure inspection
 
-- **Snapshots**: Run `inline-snapshot` (`--inline-snapshot=create` or `fix`) serially outside `xdist`, set `format-command = "ruff format --stdin-filename {filename}"`, and use `dirty-equals` (`IsUUID()`, `IsDatetime()`, `IsStr(regex=...)`).
+- **Snapshots**: Run `inline-snapshot` (`--inline-snapshot=create` or `fix`) serially outside `xdist`.
+- Set `format-command = "ruff format --stdin-filename {filename}"` and use `dirty-equals` (`IsUUID()`, `IsDatetime()`, `IsStr(regex=...)`).
 - **Headless debugging**: Inspect failing locals with pytest `-x -l --lf` or non-interactive `pdb`, noting `pdb` exits `0` after exceptions.
 
 ```bash

@@ -23,13 +23,15 @@ uv run orchestrator.py <workspace>
 
 ### Subagents
 
-- **Static roles over self-cloning**: Prefer named `types.SubagentConfig` roles because `CapabilitiesConfig(enable_subagents=True)` clones the parent's full toolset (`BuiltinTools.START_SUBAGENT` is deprecated for `INVOKE_SUBAGENT`).
+- **Static roles over self-cloning**: Prefer named `types.SubagentConfig` roles because `CapabilitiesConfig(enable_subagents=True)` clones the parent's full toolset.
+- `BuiltinTools.START_SUBAGENT` is deprecated for `INVOKE_SUBAGENT`.
 - **Scoped tools**: Functions in `SubagentConfig(tools=[...])` expose only to that subagent without registering on the root, and duplicate names across callables raise `ValueError`.
-- **Media and defaults**: Custom tools can return SDK media (`Image`, `Audio`, `Video`, `Document`) or Pydantic models directly, `SubagentConfig.capabilities` defaults to read-only built-ins, and `model=` overrides the model.
+- **Media and defaults**: Custom tools can return SDK media (`Image`, `Audio`, `Video`, `Document`) or Pydantic models directly.
+- `SubagentConfig.capabilities` defaults to read-only built-ins, and `model=` overrides the model.
 
 ### Results, resume, and cancellation
 
-- **Typed results**: Drain `raw = await response.structured_output()` before checking `response.stop_reason`, then validate via `Model.model_validate(raw)` because the SDK snapshots per turn and returns `None` when missing.
+- **Typed results**: Drain `raw = await response.structured_output()` before checking `response.stop_reason`. Validate via `Model.model_validate(raw)` because the SDK snapshots per turn and returns `None` when missing.
 - **Resume**: Set `conversation_id` with at least 32 alphanumeric or hyphen chars and no underscores, `session_continuation_mode` (`CREATE_ONLY`, `CREATE_OR_RESUME`, or `RESUME`), and `save_dir`.
 - **Cancellation**: `asyncio.CancelledError` reaps subprocesses and transports, surfacing non-zero teardown exits as `AntigravityExecutionError`.
 
@@ -43,7 +45,8 @@ uv run orchestrator.py <workspace>
 
 ### Budgets
 
-- **Token and call caps**: Set `types.BudgetConfig` with `max_model_calls`, `max_tool_calls`, `max_input_tokens`, `max_output_tokens`, and `max_total_tokens` alongside an `asyncio.timeout` deadline (`BudgetScope.FORWARD_LOOKING` counts post-resume spend only).
+- **Token and call caps**: Set `types.BudgetConfig` with `max_model_calls`, `max_tool_calls`, `max_input_tokens`, `max_output_tokens`, and `max_total_tokens` alongside an `asyncio.timeout` deadline.
+- `BudgetScope.FORWARD_LOOKING` counts post-resume spend only.
 - **Early stops**: Treat any `response.stop_reason` besides `UNSPECIFIED` as early termination.
 
 ### Side effects and telemetry

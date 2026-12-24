@@ -59,4 +59,21 @@ func TestUIHandlerRoutes(t *testing.T) {
 	if csrfRec.Code != http.StatusForbidden {
 		t.Fatalf("cross-site POST / = %d, want 403", csrfRec.Code)
 	}
+
+	page2 := httptest.NewRecorder()
+	h.ServeHTTP(page2, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+	csp1 := page.Header().Get("Content-Security-Policy")
+	csp2 := page2.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp1, "'nonce-") || !strings.Contains(csp1, "'strict-dynamic'") {
+		t.Fatalf("expected strict nonce CSP header, got %q", csp1)
+	}
+	if csp1 == csp2 {
+		t.Fatalf("expected unique CSP nonce per request, both were %q", csp1)
+	}
+	if got := page.Header().Get("Cross-Origin-Opener-Policy"); got != "same-origin" {
+		t.Fatalf("Cross-Origin-Opener-Policy = %q, want same-origin", got)
+	}
+	if got := page.Header().Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
+		t.Fatalf("Cross-Origin-Resource-Policy = %q, want same-origin", got)
+	}
 }

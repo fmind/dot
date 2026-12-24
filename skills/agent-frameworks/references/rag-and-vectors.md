@@ -20,13 +20,15 @@ Add Postgres `pgvector` or local DuckDB hybrid search when corpora exceed prompt
 
 - **Bind typed vector codecs**: Install PyPI `pgvector` and map ORM columns with `pgvector.sqlalchemy.Vector(dim)` rather than raw string casts.
 - **Register pool codecs**: Call `await register_vector(conn)` on asyncpg pools, `await register_vector_async(conn)` on async psycopg pools, or sync `register_vector(conn)`.
-- **Index and re-index atomically**: Add `CREATE INDEX ... USING hnsw (embedding vector_cosine_ops)` plus `GIN` on generated `tsvector`, tracking content hashes, tombstoning revoked ACL chunks, and returning `(source_id, updated_at)` on every hit.
+- **Index and re-index atomically**: Add `CREATE INDEX ... USING hnsw (embedding vector_cosine_ops)` plus `GIN` on generated `tsvector`.
+- Track content hashes, tombstone revoked ACL chunks, and return `(source_id, updated_at)` on every hit.
 
 ### ACL filtering, recall, and safety
 
 - **Push ACL filters inside both CTEs**: Enforce `WHERE tenant_id = $1 AND ...` in both vector and lexical arms before RRF scoring.
-- **Keep recall intact under selective filters**: Set `SET LOCAL hnsw.iterative_scan = strict_order;` inside the transaction (or partition/partial-index per tenant on older `pgvector`) so filters do not truncate recall at `hnsw.ef_search`.
-- **Delimit untrusted chunks and evaluate recall**: Wrap passages in `<retrieved_chunk source_id="...">...</retrieved_chunk>` treated as untrusted data, and score retrieval recall separately from generation ([evaluation](evaluation/GUIDE.md)).
+- **Keep recall intact under selective filters**: Set `SET LOCAL hnsw.iterative_scan = strict_order;` inside the transaction.
+- On older `pgvector`, partition or partial-index per tenant so filters do not truncate recall at `hnsw.ef_search`.
+- **Delimit untrusted chunks and evaluate recall**: Wrap passages in `<retrieved_chunk source_id="...">...</retrieved_chunk>` treated as untrusted data. Score retrieval recall separately from generation ([evaluation](evaluation/GUIDE.md)).
 
 ```sql
 SET LOCAL hnsw.iterative_scan = strict_order;

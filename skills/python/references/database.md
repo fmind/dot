@@ -17,7 +17,8 @@ Durable relational persistence and schema migrations on PostgreSQL and SQLite.
 - **Async ORM extras**: Add `sqlalchemy[postgresql-asyncpg]` for pure async services, or `sqlalchemy[asyncio,postgresql-psycopgbinary]` with `prepare_threshold=None` behind PgBouncer transaction pooling.
 - **Pool bounds**: Set `pool_pre_ping=True`, `pool_size=5`, `max_overflow=10`, and `pool_recycle=1800`, keeping `replicas * (pool_size + max_overflow)` under DB `max_connections`.
 - **Statement timeouts**: Bound stalled queries with `statement_timeout: "10000"` in `server_settings` for `asyncpg` or `options: "-c statement_timeout=10000"` for `psycopg`.
-- **SQLAlchemy 2 and Psycopg 3**: Set `lazy="raise"` with explicit eager loading, keep `expire_on_commit=False` inside `async with session.begin():`, and use PEP 750 `t"..."` parameterized fragments when composing dynamic SQL.
+- **SQLAlchemy 2 and Psycopg 3**: Set `lazy="raise"` with explicit eager loading and keep `expire_on_commit=False` inside `async with session.begin():`.
+- Use PEP 750 `t"..."` parameterized fragments when composing dynamic SQL.
 
 ### Local dev and tests
 

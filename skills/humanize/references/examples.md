@@ -16,7 +16,9 @@ Load only the active channel pack linked in [humanize](../SKILL.md) for [write/d
 
 ## Out-of-Place and Prompt-Leak Examples (All Surfaces)
 
-Treat private instructions, audience briefs, scope constraints, research logs, and drafting chats as silent steering: never echo who a deliverable was prompted for, how you searched for the answer, why a detail was left out, style words, tool names, or variant tags.
+Treat private instructions, audience briefs, scope constraints, research logs, and drafting chats as silent steering.
+
+Never echo who a deliverable was prompted for, how you searched for the answer, why a detail was left out, style words, tool names, or variant tags.
 
 | Out-of-place draft                                      | Better replacement                                         | Why                                 |
 | :------------------------------------------------------ | :--------------------------------------------------------- | :---------------------------------- |

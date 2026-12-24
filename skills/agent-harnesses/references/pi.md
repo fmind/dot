@@ -18,7 +18,8 @@ Operate Pi (`pi`) sessions. See [host-discovery](host-discovery.md), [cross-harn
 | `pi config`                                   | Inspect active Pi config                                                                                                                    |
 
 - **Shell and version pin**: [dot-harness](https://github.com/fmind/dot/blob/main/dot_local/bin/executable_dot-harness) wraps `pi` (shims, strips `mise/installs/*` and `__MISE_*`, disables prompts/pagers), and `PI_SKIP_VERSION_CHECK=1` locks it to mise.
-- **Managed settings**: [configs/pi-settings.json](https://github.com/fmind/dot/blob/main/configs/pi-settings.json) manages cache warming, trust, analytics opt-out, and theme, and seeds UI, compaction, tools, vim, and `terminal.showTerminalProgress: true` in `~/.pi/agent/settings.json` (`0600`).
+- **Managed settings**: [configs/pi-settings.json](https://github.com/fmind/dot/blob/main/configs/pi-settings.json) manages cache warming, trust, analytics opt-out, and theme.
+- It seeds UI, compaction, tools, vim, and `terminal.showTerminalProgress: true` in `~/.pi/agent/settings.json` (`0600`).
 
 ## Local Models (`muse-inference`)
 

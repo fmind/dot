@@ -29,12 +29,16 @@ Shared auth, webhook, cookie, header, SSRF, and upload rules live in [engineerin
 - **JWT (`github.com/golang-jwt/jwt/v5`)**: Pin allowed algorithms with `jwt.WithValidMethods([]string{"RS256"})` (or `EdDSA`) and validate issuer, audience, and clock skew.
 - **Passwords (`golang.org/x/crypto/argon2`)**: Hash with Argon2id, random `crypto/rand` salt, and compare with `crypto/subtle.ConstantTimeCompare`.
 - **Webhooks**: Verify HMAC-SHA256 signatures over raw bounded bytes with `hmac.Equal` and enforce a tight timestamp replay window.
-- **YAML hardening (`go.yaml.in/yaml/v4`)**: Pair `yaml.NewLoader` with `plugin/loaderlimits` and `plugin/aliasdata` (`WithDisable(true)`) for parse-time depth and alias bounds, then validate the decoded `yaml.Node` for multi-document streams, duplicate mapping keys (`WithUniqueKeys` skips `*yaml.Node`), and total node count before binding structs.
+- **YAML hardening (`go.yaml.in/yaml/v4`)**: Pair `yaml.NewLoader` with `plugin/loaderlimits` and `plugin/aliasdata` (`WithDisable(true)`) for parse-time depth and alias bounds.
+- **YAML node validation**: Validate the decoded `yaml.Node` for multi-document streams, duplicate mapping keys (`WithUniqueKeys` skips `*yaml.Node`), and total node count before binding structs.
 
 ### Continuous scanning
 
 - **Static linting**: Keep `gosec` enabled in `.golangci.yml` with exclusions scoped to `_test.go` only.
-- **Dependency and secret scans**: Run `govulncheck` (`mise run vuln`, `-format sarif` in CI) and betterleaks ([code-security](../../code-security/SKILL.md)), plus optional `github.com/google/capslock` to audit transitive dependency capabilities (network, filesystem, `unsafe`).
+- **Dependency and secret scans**: Run `govulncheck` (`mise run vuln`, `-format sarif` in CI) and betterleaks ([code-security](../../code-security/SKILL.md)).
+- **Capability audit**: Add [Google Capslock](https://github.com/google/capslock) (`mise run caps`) to audit transitive dependency capabilities (network, filesystem, `unsafe`).
+- **Capability diff on upgrades**: Record JSON baselines with `-output=json` and compare via `-output=compare <baseline.json>`.
+- **Git diff check**: Run `go run github.com/google/capslock/cmd/capslock-git-diff@<ver> main .` before merging Go dependency bumps.
 
 ## Documentation
 

@@ -6,7 +6,8 @@ Use the [README starter](../templates/README.md) with a framed SVG header banner
 
 ## Structure
 
-1. **Banner SVG**: Centered `v01-framed-card` pure-vector SVG (`logo`, name, tagline, outlined `Google Sans`, transparent outside `#174EA6` border) at `docs/assets/banner.svg` (or `.github/assets/banner.svg` in chezmoi repos).
+1. **Banner SVG**: Centered `v01-framed-card` pure-vector SVG (`logo`, name, tagline, outlined `Google Sans`, transparent outside `#174EA6` border).
+   - Place it at `docs/assets/banner.svg` (or `.github/assets/banner.svg` in chezmoi repos).
 1. **`# Title` and badges**: Project name plus 3 to 5 evidence-backed badges (skip third-party badges on private repos).
 1. **Description**: 1 to 3 short plain sentences, one per paragraph.
 1. **Mindmap**: One compact inline [Mermaid](../../../../diagrams-as-code/references/mermaid/GUIDE.md) `mindmap` (or `flowchart LR`) with zero hardcoded colors.

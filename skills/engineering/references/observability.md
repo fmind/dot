@@ -10,13 +10,16 @@ Emit lean, vendor-neutral structured JSON logs and correlated traces without lea
 ## Two-Boundary Logging and Cloud Logging
 
 - **Redacted external errors**: Return RFC 9457 `500` responses with `instance` and `trace_id` on HTTP, or safe recovery hints on CLIs, with zero tracebacks, SQL, or secrets.
-- **Cloud Logging JSON schema**: Emit one JSON object per event using `severity`, `message`, and `time` so Cloud Logging promotes levels, messages, and timestamps natively.
+- **Cloud Logging JSON schema**: Emit one JSON object per event using `severity`, `message`, and `time` on `stdout` or `stderr`.
+- **Native severity promotion**: Cloud Logging promotes levels natively, since unstructured `stderr` lines default to `ERROR`.
+- **Error Reporting grouping**: Emit `severity: ERROR` with stack frames or `@type: type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent` so Cloud Error Reporting groups crashes cleanly.
 - **Safe diagnostic fields**: Record `error_type`, `request_id`, `status`, `duration_ms`, and locals-free frames while never logging raw headers, tokens, prompts, request bodies, DSNs, or local variables.
 - **Library boundary**: Reusable libraries never configure global loggers, root handlers, or telemetry SDKs.
 
 ## Tracing, OTLP, and GenAI Spans
 
-- **Trace correlation fields**: Inject `trace_id`, `span_id`, and Cloud Logging's `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and `logging.googleapis.com/trace_sampled` so logs join directly with traces.
+- **Trace correlation fields**: Inject `trace_id`, `span_id`, and Cloud Logging's `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and `logging.googleapis.com/trace_sampled`.
+- **Trace joins**: These fields let logs join directly with traces.
 - **Opt-in OTLP HTTP**: Enable OpenTelemetry OTLP export over `http/protobuf` port `4318` only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 - **Bounded export and shutdown**: Cap exporter timeouts at roughly `5s`, bound queues so collector outages never block requests, and flush spans gracefully on shutdown.
 - **GenAI privacy**: Emit `gen_ai.operation.name`, model, tokens, and tool names while setting `ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS=false` and unsetting `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`.

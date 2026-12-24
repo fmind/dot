@@ -24,7 +24,8 @@ Shared red-green-refactor, characterization, diff-audit, operational-edge, and v
 ### 2. Run with `-race` and deterministic clocks
 
 - Use `t.Parallel()`, `t.TempDir()`, `t.Chdir()`, `t.Setenv()`, `t.Cleanup()`, `t.Context()`, `t.Output()`, and `t.ArtifactDir()`, running the full suite via `mise run test`.
-- Prefer `t.Chdir()` over manual `os.Chdir` cleanup (incompatible with `t.Parallel()`), `t.Output()` for streaming test-scoped `slog` or command diagnostics, and `t.ArtifactDir()` for preserving failure artifacts under `go test -artifacts`.
+- Prefer `t.Chdir()` over manual `os.Chdir` cleanup (incompatible with `t.Parallel()`).
+- Use `t.Output()` for streaming test-scoped `slog` or command diagnostics, and `t.ArtifactDir()` for preserving failure artifacts under `go test -artifacts`.
 - Use focused `-run` loops during iteration, and stress new concurrent or DB tests with `-count=5 -shuffle=on`.
 - Run `testing/synctest` for timers, retries, and concurrent cancellation instead of `time.Sleep()`, and assert deterministic work counters or `testing.B` benchmarks instead of wall-clock budgets under `-race`.
 
@@ -41,7 +42,9 @@ go test -fuzz=FuzzParse -fuzztime=30s ./...
 
 ### Assertions and dependencies
 
-- **Stdlib `testing` + `google/go-cmp` default**: Use `t.Fatalf`/`t.Errorf` and `cmp.Diff(want, got)` for deep comparisons without bloated mocking frameworks.
+- **Stdlib `testing` + `google/go-cmp` default**: Use `t.Fatalf`/`t.Errorf` and Google's canonical `cmp.Diff(want, got)` format without bloated mocking frameworks.
+- **Canonical diff output**: `t.Errorf("Func(%v) mismatch (-want +got):\n%s", in, diff)`.
+- **Fakes over mocks**: Prefer lightweight working fakes over expectation mocks. Apply the Beyoncé Rule so every behavior or migration that matters is protected by automated CI tests per [Software Engineering at Google](https://abseil.io/resources/swe-book).
 - **Keep `stretchr/testify` opt-in on apps only**: Avoid adding `testify` to public libraries so downstream `go.mod` graphs stay minimal.
 - **Real collaborators**: Use real `os.Root`, temp SQLite DBs, `httptest.NewServer`, and `testcontainers-go` (behind `//go:build integration`) instead of mocking internals.
 
@@ -50,7 +53,8 @@ go test -fuzz=FuzzParse -fuzztime=30s ./...
 - **Table-driven tests**: Name cases clearly, use `t.Run(tc.name, ...)`, and include happy-path, boundary, and error-path rows.
 - **Permanent fuzz regressions**: Commit any crash inputs discovered under `testdata/fuzz/` so future `go test` runs replay them automatically.
 - **Acceptance specs (`go-claims`)**: Pair stdlib `-fuzz` with `pgregory.net/rapid` for typed property invariants (round-trips, diffs, parsers) and `github.com/fmind/go-claims` on `package <pkg>_test` ([acceptance](references/acceptance.md)).
-- **Black-box binary coverage (`GOCOVERDIR`)**: Compile acceptance binaries with `go build -cover`, run suites with `GOCOVERDIR=<dir>`, and merge reports via `go tool covdata` to measure real CLI coverage without importing internals.
+- **Black-box binary coverage (`GOCOVERDIR`)**: Compile acceptance binaries with `go build -cover` and run suites with `GOCOVERDIR=<dir>`.
+- **Merge coverage data**: Merge reports via `go tool covdata` to measure real CLI coverage without importing internals.
 - **Optional JUnit and flake replay**: Pass `--junitfile tmp/junit.xml` in CI when needed, and never silence flakes with retries or sleeps.
 
 ## Documentation

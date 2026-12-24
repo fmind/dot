@@ -17,7 +17,8 @@ Keep discovery compact and load procedures on demand.
 
 ## Naming and boundary seams
 
-- **Indexed guides**: Put `name` and double-quoted `description` (`1-180` chars, no parent prefix) in `references/<name>.md` or `references/<name>/GUIDE.md`, synced between `<!-- guides:start -->` and `<!-- guides:end -->`.
+- **Indexed guides**: Put `name` and double-quoted `description` (`1-180` chars, no parent prefix) in `references/<name>.md` or `references/<name>/GUIDE.md`.
+- **Guide index sync**: Keep indexed guides synced between `<!-- guides:start -->` and `<!-- guides:end -->`.
 - **Plain references**: Keep supporting `references/*.md` free of YAML frontmatter.
 - **Prose vs channel**: [humanize](../../humanize/SKILL.md) owns voice and craft, [write/draft](../../write/references/draft.md) validates story/layout, and [write](../../write/SKILL.md) produces final deliverables.
 - **Code vs review**: [engineering](../../engineering/SKILL.md) owns cross-language contracts, [full-review](../../full-review/SKILL.md) runs gates, and [subagent](../../subagent/SKILL.md) owns adversarial reviewer roles.

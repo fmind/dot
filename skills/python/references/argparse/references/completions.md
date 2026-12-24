@@ -5,7 +5,8 @@ Generate live tab completions from `argparse` without `argcomplete`, private-att
 ## Dynamic Fish Completions (`CommandTree` Composition)
 
 - **Record public command metadata**: Store subcommands and `argparse.Action` objects in `CommandNode(parser, summary, actions, children)` instead of touching private `parser._actions` so strict `ty` stays green.
-- **Walk completion state**: Implement `complete(tree: CommandNode, argv: Sequence[str]) -> list[tuple[str, str]]` to handle pending option values, `--` stops, `--flag=prefix`, flags with normalized help, and positional `choices`.
+- **Walk completion state**: Implement `complete(tree: CommandNode, argv: Sequence[str]) -> list[tuple[str, str]]`.
+- Handle pending option values, `--` stops, `--flag=prefix`, flags with normalized help, and positional `choices`.
 
 ### Wire Into `main()` & Fish
 

@@ -37,7 +37,8 @@ Require every third-party dependency to clear its tier bar below unless justifie
 - **Zero import or init side effects**: Importing a library must never read config, hit the network, create files, install signal handlers, or configure global loggers.
 - **Zero process-wide I/O**: Never write to stdout, stderr, or process-wide default loggers inside reusable library packages.
 - **Minimal runtime deps**: Prefer stdlib inside libraries and isolate optional integrations behind extras or separate packages.
-- **SemVer and clean retirements**: Evolve additively in minors, mark deprecations statically (`@warnings.deprecated` or `// Deprecated:`), and publish release notes on GitHub Releases instead of duplicating a `CHANGELOG.md`.
+- **SemVer and clean retirements**: Evolve additively in minors and mark deprecations statically (`@warnings.deprecated` or `// Deprecated:`).
+- **Release notes**: Publish release notes on GitHub Releases instead of duplicating a `CHANGELOG.md`.
 
 ## Documentation
 

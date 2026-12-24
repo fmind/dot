@@ -12,7 +12,8 @@ v13 configuration, plugins, CLI flags, Zensical setup, and CI hooks.
 
 - **Classic dark-mode-safe types** (GitHub and Zensical v12 + v13 CLI): `flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`.
 - **Portable with `-beta` suffix** on GitHub/Zensical v12: `architecture-beta`, `block-beta`, `xychart-beta`, `sankey-beta` (also check target v11+ support for `kanban`, `packet`, `treemap`, `radar`).
-- **v13-only types** (pre-render to SVG/PNG beside `.mmd` sources): `swimlane`, `zenuml`, `c4-beta`, `treeView`, `usecase`, `agentflow`, `eventmodeling`, `venn`, `wardley`, `cynefin`, `ishikawa`, `railroad`, `json`, `yaml`.
+- **v13-only types** (pre-render to SVG/PNG beside `.mmd` sources): `swimlane`, `zenuml`, `c4-beta`, `treeView`, `usecase`, `agentflow`, `eventmodeling`.
+- Also `venn`, `wardley`, `cynefin`, `ishikawa`, `railroad`, `json`, `yaml`.
 
 ## Layouts and v13 plugins
 
@@ -39,7 +40,9 @@ mermaid render diagram.mmd --format svg --plugin @mermaid-js/layout-elk
 mermaid font-table path/to/font.woff2 > font-table.json
 ```
 
-`--warnings` codes to inspect: `CONFIG_UNKNOWN_KEY`, `CONFIG_REMOVED_KEY` (`htmlLabels`), `CONFIG_SECURE_KEY`, `LOOK_REMOVED`, `MARKDOWN_NOT_READ`, `HTML_NOT_RENDERED`, `ELK_NOT_INSTALLED`, `GRID_NOT_INSTALLED`, `TIDY_TREE_NOT_INSTALLED`.
+`--warnings` codes to inspect: `CONFIG_UNKNOWN_KEY`, `CONFIG_REMOVED_KEY` (`htmlLabels`), `CONFIG_SECURE_KEY`, `LOOK_REMOVED`, `MARKDOWN_NOT_READ`.
+
+Also inspect `HTML_NOT_RENDERED`, `ELK_NOT_INSTALLED`, `GRID_NOT_INSTALLED`, `TIDY_TREE_NOT_INSTALLED`.
 
 ## Zensical integration
 
@@ -53,8 +56,10 @@ custom_fences = [
 ```
 
 - **Privacy**: `zensical-ui` loads `unpkg.com/mermaid@12/dist/mermaid.min.js` (~5.5 MB), and `privacy.assets_include` mirrors `"unpkg.com/mermaid@*"`.
-- **Dark mode**: Only 5 classic types (`flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`) read `--md-mermaid-*`. `fmind.css` themes light mode automatically. Inspect newer types in `slate` dark mode.
-- **Zoom and preview**: No native zoom (`zensical/ui#353` closed), so keep diagrams compact. `live-preview.nvim` bundles Mermaid 11.3.0. Prefer `zensical serve` or CLI `--format ascii --color auto`.
+- **Dark mode**: Only 5 classic types (`flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`) read `--md-mermaid-*`.
+- `fmind.css` themes light mode automatically.
+- Inspect newer types in `slate` dark mode.
+- **Zoom and preview**: No native zoom (`zensical/ui#353` closed), so keep diagrams compact. `live-preview.nvim` bundles an older Mermaid release. Prefer `zensical serve` or CLI `--format ascii --color auto`.
 - **v13 preload (experimental)**: `extra_javascript = ["https://unpkg.com/mermaid@13/dist/mermaid.min.js"]` (~2.6 MB) breaks arrow/label contrast in `slate` dark mode and mirrors both v12 and v13 under `privacy`.
 - **Safety**: Omit `theme` in Markdown. Scope `zensical.extensions.preview` away from Mermaid blocks, and pre-render v13-only types (including `zenuml`) beside `.mmd` sources (`<img>` or `<picture>`).
 
@@ -66,5 +71,8 @@ custom_fences = [
 
 ## Themed exports and font tables
 
-- **Themed exports**: Put theme settings from `~/.agents/themes/mermaid/fmind.json` in standalone `.mmd` frontmatter (no `mmdc`, no `look`, no `layout: dagre`, `xyChart` nested in `themeVariables`) before running `mermaid render`. Because Mermaid v13 removed `themeCSS`, host pages can include `~/.agents/themes/mermaid/fmind.css` for borderless flowchart/state edge labels, sequence text halos, and calm dark-mode subgraphs, notes, lifelines, and mindmap branches.
+- **Themed exports**: Put theme settings from `~/.agents/themes/mermaid/fmind.json` in standalone `.mmd` frontmatter before running `mermaid render`.
+- Keep out `mmdc`, `look`, and `layout: dagre`, and nest `xyChart` in `themeVariables`.
+- Because Mermaid v13 removed `themeCSS`, host pages can include `~/.agents/themes/mermaid/fmind.css` for borderless flowchart/state edge labels and sequence text halos.
+- It also themes calm dark-mode subgraphs, notes, lifelines, and mindmap branches.
 - **Font tables**: `mermaid font-table` builds JSON width tables, but `fontTables` is JS-API-only (`initialize({ fontTables })`), requiring a Node wrapper if standalone Google Sans SVGs clip labels.

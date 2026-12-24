@@ -21,6 +21,7 @@ task.run_auto_install = false
 dir = "{{config_root}}"
 
 [vars]
+capslock_version = "v0.3.4"
 govulncheck_version = "v1.11.0"
 
 [env]
@@ -47,6 +48,10 @@ run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 description = "Compile all Go packages"
 env = { CGO_ENABLED = "0" }
 run = "go build -trimpath ./..."
+
+[tasks.caps]
+description = "Audit Go dependency capabilities with Google Capslock (requires network on first run)"
+run = "go run github.com/google/capslock/cmd/capslock@{{vars.capslock_version}} -packages=./..."
 
 [tasks.check]
 description = "Run all offline static checks"

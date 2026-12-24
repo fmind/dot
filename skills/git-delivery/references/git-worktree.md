@@ -33,7 +33,8 @@ git worktree add -b <branch> <dest> <base>
 ### 3. Snapshot a dirty tree
 
 - Clone without hardlinks or checkout and detach at the recorded `HEAD`.
-- Copy tracked and untracked bytes, modes, unfollowed symlinks, and deletions from `git ls-files --cached --others --exclude-standard -z` (excluding ignored caches, `.venv`, and secrets), then diff against `<source>` before running checks.
+- Copy tracked and untracked bytes, modes, unfollowed symlinks, and deletions from `git ls-files --cached --others --exclude-standard -z` (excluding ignored caches, `.venv`, and secrets).
+- Diff against `<source>` before running checks.
 
 ```bash
 git clone --no-hardlinks --no-checkout <source> <dest>
@@ -53,7 +54,8 @@ git clone --no-hardlinks --no-checkout <source> <dest>
 
 1. Save unrelated staged hunks with `git diff --cached -- <unrelated>` and capture `snap=$(git stash create)`, guarding `[ -n "$snap" ]` when only untracked files changed.
 1. Open a detached worktree at `HEAD` with hooks active, apply tracked edits via `git checkout "$snap" -- <paths>` or context patches (never `git apply --unidiff-zero`), and copy intended untracked files.
-1. Commit sequentially to `<tip>`, diff `<tip>` against `"$snap"` to confirm only unrelated tracked edits remain, run `git reset <tip>` in the source checkout, and restore unrelated staged hunks with `git apply --cached`.
+1. Commit sequentially to `<tip>`, and diff `<tip>` against `"$snap"` to confirm only unrelated tracked edits remain.
+1. Run `git reset <tip>` in the source checkout, and restore unrelated staged hunks with `git apply --cached`.
 
 ## Gotchas
 

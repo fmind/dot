@@ -7,7 +7,9 @@ description: "Build Zensical docs, courses, and API sites, deploy Pages, or migr
 
 Use Zensical opt-in for flagship multi-page docs, Python libraries needing `mkdocstrings` API reference, standalone sites, and courses, keeping an existing generator only when requested.
 
-Keep simple projects on `README.md` only and grow Go or medium repos with plain GitHub-rendered `docs/*.md` (plus `pkg.go.dev` for Go APIs), adding Zensical to a Go repo only when a flagship product explicitly needs a hosted site.
+Keep simple projects on `README.md` only and grow Go or medium repos with plain GitHub-rendered `docs/*.md` (plus `pkg.go.dev` for Go APIs).
+
+Add Zensical to a Go repo only when a flagship product explicitly needs a hosted site.
 
 [docs/repository](../repository/GUIDE.md) owns README and `AGENTS.md` sync, and [authoring](references/authoring.md) owns progressive site structure.
 

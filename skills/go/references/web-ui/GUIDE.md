@@ -35,7 +35,9 @@ go test -tags server,purego -race -count=1 ./...
 - **Ignore and attributes**: Add `*_templ.go` and `static/vendor/` to `.ignore`, plus `*.templ text eol=lf` and binary image rules to `.gitattributes`.
 - **Asset separation**: Keep authored CSS in `assets/` and compiled or vendored output in `static/`.
 - **Large media**: Use `//go:embed static` only for small trees, and serve media-heavy assets from disk via `os.OpenRoot("static")`, `http.ServeContent`, and a SHA-256 manifest.
-- **CSRF and CSP**: Wrap state-changing routes with `net/http.CrossOriginProtection`, set `includeIndicatorStyles: false` in `htmx-config`, and send strict `default-src 'self'` CSP headers.
+- **CSRF and Strict CSP**: Wrap state-changing routes with `net/http.CrossOriginProtection`, and set `includeIndicatorStyles: false` in `htmx-config`.
+- **Origin isolation**: Send `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` as `same-origin`.
+- **Nonce-based CSP**: Issue per-request nonces with `templ.WithNonce` / `templ.GetNonce` plus `'strict-dynamic'` (add `require-trusted-types-for 'script'` when custom JS touches DOM sinks).
 
 ## Workflow
 

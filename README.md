@@ -42,7 +42,7 @@ mindmap
 - **Editor**: Neovim (LazyVim) styled consistently with [fmind/theme](https://github.com/fmind/theme).
 - **Terminal**: Ghostty, Zellij, and Fish tuned for keyboard speed and ultrawide layouts.
 - **Agents**: **Antigravity** (`agy`), **Copilot** (`copilot`), and **Pi** (`pi`) share one persona, [skill catalog](skills/), and reviewer suite.
-- **Automation**: `dot` handles health checks, multi-repo sync, provider logins, trust, privacy scans, headless reviews, and context budgets.
+- **Automation**: `dot` handles health checks, multi-repo sync, provider logins, trust, privacy scans, and context budgets.
 - **Development**: Python (`uv`, Ruff, `ty`) and Go (`golangci-lint`) plus cloud CLIs, while projects pin their own stack tools.
 
 ## Prerequisites

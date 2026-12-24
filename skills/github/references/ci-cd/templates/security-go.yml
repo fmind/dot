@@ -42,6 +42,9 @@ jobs:
       - name: Audit Go vulnerabilities
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
         run: mise run vuln
+      - name: Audit Go dependency capabilities
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
+        run: mise run caps
       - name: Audit workflows online
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
         env:

@@ -34,7 +34,8 @@ Keep `docs/architecture.md` to 1 or 2 pages describing stable shape using the [a
 
 ## Mermaid and Plain Markdown Hygiene
 
-- **Five classic types by default**: Default to `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, and `classDiagram` per [mermaid](../../../../diagrams-as-code/references/mermaid/GUIDE.md) so GitHub and Zensical dark modes theme cleanly. `mindmap` is also allowed as a compact top-level `README.md` overview once dark-mode rendering is checked.
+- **Five classic types by default**: Default to `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, and `classDiagram` per [mermaid](../../../../diagrams-as-code/references/mermaid/GUIDE.md) so GitHub and Zensical dark modes theme cleanly.
+- `mindmap` is also allowed as a compact top-level `README.md` overview once dark-mode rendering is checked.
 - **Small, semantic diagrams**: Answer one question in roughly 10 to 12 nodes with meaningful node IDs, and move flags, schemas, and claim IDs to tables below.
 - **Skip diagrams for linear procedures**: Use numbered steps and copyable commands in `docs/install.md`, `docs/configuration.md`, and troubleshooting checklists.
 - **Portable GitHub Markdown**: Use plain bold callouts or standard GitHub alerts, avoid Zensical-only syntax, and link siblings with relative `.md` paths.

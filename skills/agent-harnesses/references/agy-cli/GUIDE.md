@@ -31,7 +31,8 @@ Never hand-edit `antigravity_state.pbtxt`.
 
 ### Config and shell
 
-- **Managed settings**: [configs/antigravity-settings.json](https://github.com/fmind/dot/blob/main/configs/antigravity-settings.json) owns `editorMode`, `artifactReviewPolicy`, `sharedServer`, and `usageIndicators`, and seeds `model`, `orchestrator`, `allowNonWorkspaceAccess`, and `toolPermission: "always-proceed"` under `defaults`.
+- **Managed settings**: [configs/antigravity-settings.json](https://github.com/fmind/dot/blob/main/configs/antigravity-settings.json) owns `editorMode`, `artifactReviewPolicy`, `sharedServer`, and `usageIndicators`.
+- It also seeds `model`, `orchestrator`, `allowNonWorkspaceAccess`, and `toolPermission: "always-proceed"` under `defaults`.
 - **Other configs**: [antigravity-keybindings.json](https://github.com/fmind/dot/blob/main/configs/antigravity-keybindings.json) and [antigravity-remote.json](https://github.com/fmind/dot/blob/main/configs/antigravity-remote.json) sync via `dot sync`.
 - **Shell wrapper**: [dot-harness](https://github.com/fmind/dot/blob/main/dot_local/bin/executable_dot-harness) prepends mise shims, unsets `MISE_SHELL`, `__MISE_*`, and gws overrides, strips `mise/installs/*`, and disables prompts and pagers.
 

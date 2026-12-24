@@ -25,7 +25,8 @@ agy conversations clean --dry-run --older-than <dur> --keep-recent <n>
 
 - **Compact long sessions**: `/compact [message]` summarizes context and answers `message`, while `/context` shows usage.
 - **Re-anchor wave runs**: On multi-session `/teamwork` or wave resumes, inspect `git status --short --branch`, `.agents/prompts/TODO.md`, and active `/teamwork` artifacts before starting the next slice.
-- **Fork cleanly**: `/fork [project_id]` clones history (canceling active `/goal` and linking large `scratch/` or artifact folders whose originals delete with the source thread), best paired with [git-worktree](../../../../git-delivery/references/git-worktree.md) for parallel edits.
+- **Fork cleanly**: `/fork [project_id]` clones history (canceling active `/goal` and linking large `scratch/` or artifact folders whose originals delete with the source thread).
+- Pair it with [git-worktree](../../../../git-delivery/references/git-worktree.md) for parallel edits.
 - **Fresh start**: Save and copy a handoff below, run `/clear`, and paste the prompt or pointer line.
 
 ## Handoff workflow

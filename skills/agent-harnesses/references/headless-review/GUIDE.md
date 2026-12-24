@@ -5,7 +5,9 @@ description: "Structured headless agy review with JSON schema and fail-closed ex
 
 # Structured Headless Reviews
 
-Run structured `agy` reviews from the target repository via `dot review` against [review.schema.json](references/review.schema.json), which mirrors `_reviewer_base.md`'s Output Contract (`verdict`, `summary`, `P0`-`P2` `findings`, `deletions`, `unverified`).
+Run structured `agy` reviews from the target repository via `dot review` against [review.schema.json](references/review.schema.json).
+
+It mirrors `_reviewer_base.md`'s Output Contract (`verdict`, `summary`, `P0`-`P2` `findings`, `deletions`, `unverified`).
 
 Host tool allowlists and permission boundaries live in [cross-harness-agents](../cross-harness-agents.md#permission-limits).
 
@@ -13,12 +15,17 @@ Host tool allowlists and permission boundaries live in [cross-harness-agents](..
 
 ### 1. Run preflight checks and capture frozen evidence
 
-- `dot review` runs the in-process context budget check and walks `$PWD` to the git root.
+- `dot review` defaults to `gemini-helium` at `medium` effort and accepts short role aliases (`code`, `design`, `security`, `factcheck`, `human`, `project`, `uiux`, `visuals`).
+- It supports repeatable `--agent` for parallel fan-out on one frozen diff and accepts `--base <ref>` in code mode.
 - It refuses any local `.agents/{agents,agents.json,hooks.json,mcp_config.json,plugins*}` or sibling harness config.
-- It captures `git diff --no-ext-diff --no-textconv HEAD` (falling back to `--cached`), `git status --short`, and a bounded `manifest.txt` (`git ls-files`, capped at `2000` entries), writes `0600` evidence files, declares present root docs (`AGENTS.md`, `DESIGN.md`, `SECURITY.md`, or `none`), passes `--no-server`, and emits validated `structured_output` JSON.
+- Pass `--allow-repo-mcp` to opt in to a valid root `.agents/mcp_config.json` with built-in `fmind-review-*` agents (`inheritMcp: false`).
+- It captures `git diff --no-ext-diff --no-textconv HEAD` (or `--base <ref>`, falling back to `--cached`) and `git status --short` (or `--name-status` with `--base`).
+- It also writes a bounded `manifest.txt` (`git ls-files`, capped at `2000` entries).
+- It writes `0600` evidence files, declares present root docs (`AGENTS.md`, `DESIGN.md`, `SECURITY.md`, or `none`), and passes `--no-server`.
+- It emits validated JSON (single verdict or `{"verdict","agents":[...]}` on multi-agent runs).
 
 ```bash
-dot review --mode code --agent fmind-review-code --model <model> --effort medium --timeout 20m
+dot review --base origin/main --agent code --agent security --timeout 20m
 ```
 
 ### 2. Isolate `fmind-review-factcheck` on secret-bearing repos
@@ -34,7 +41,8 @@ dot review --mode factcheck --extract /path/to/sanitized-extract.md --model <mod
 
 ### Flags and timeouts
 
-- **Model and effort flags**: Top-level `agy --agent` ignores frontmatter `model:`, so pass `--model <model> --effort medium` or an effort-suffixed ID (never both). Use `--model <fast-model> --effort medium` for fast Round 2 and routine diff checks, reserving step-up models or `high`/`xhigh` for release gates.
+- **Model and effort flags**: Top-level `agy --agent` ignores frontmatter `model:`, so pass `--model <model> --effort medium` or an effort-suffixed ID (never both).
+- Use `--model <fast-model> --effort medium` for fast Round 2 and routine diff checks, reserving step-up models or `high`/`xhigh` for release gates.
 - **Bound timeouts**: Always pass `--print-timeout` on raw `agy` calls because the `0s` default waits unboundedly and large repo reviews take ~15m.
 - **Outputs and streaming**: Keep output files distinct, retain stderr, and track `usage` separately per [headless docs](https://antigravity.google/docs/cli/headless/).
 - **Multi-turn pipes**: Pair `--input-format stream-json --output-format stream-json` without `-p` (`--json-schema` persists across resumed `--conversation` turns).

@@ -32,6 +32,7 @@ mise use --pin npm:promptfoo
 ### 1. Record the boundary
 
 - Fill [assessment.md](templates/assessment.md) with app revision, model, weight, and prompt hashes, retrieval, actors, tools, and granted authority.
+- On GCP or enterprise engagements, map findings to **OWASP Agentic Top 10**, **MITRE ATLAS**, and the **Google SAIF 2.0** Agent Risk Map.
 - Stay within authorized targets, data, and budget, keeping customer evidence strictly in-project.
 
 ### 2. Select attack and control cases
@@ -72,6 +73,7 @@ mise use --pin npm:promptfoo
 
 ## Documentation
 
+- [Google SAIF](https://saif.google/)
 - [PyRIT](https://microsoft.github.io/PyRIT/latest/)
 - [Garak](https://github.com/NVIDIA/garak)
 - [Promptfoo](https://www.promptfoo.dev/docs/red-team/)

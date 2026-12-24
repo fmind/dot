@@ -15,7 +15,7 @@ Run an on-demand live headroom audit without deleting shared state or historical
 - Defer large optional builds or downloads unless projected peak usage leaves >= 20 GiB available (check available bytes, never summed directory sizes, and ignore full read-only auxiliary mounts).
 
 ```bash
-dot doctor --headroom
+dot doctor --headroom --details
 ```
 
 ### 2. Locate growth and inspect native caches

@@ -28,6 +28,6 @@ config = LocalOpenAIAgentConfig(
 
 ## Authentication and limits
 
-- **No auth header**: Through `0.1.24`, `LocalOpenAIAgentConfig` has no `api_key` field and omits `Authorization` headers even when `OPENAI_API_KEY` is set.
+- **No auth header**: Verify whether the installed `LocalOpenAIAgentConfig` exposes an `api_key` field, since releases without it omit `Authorization` headers even when `OPENAI_API_KEY` is set.
 - **Authenticated endpoints**: Front remote endpoints with a loopback proxy like LiteLLM that injects credentials via `dot secret` or a secret manager.
 - **Scratch validation**: Test tool calls and `response_schema` in a scratch workspace before production use.

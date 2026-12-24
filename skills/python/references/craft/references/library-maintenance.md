@@ -13,7 +13,8 @@ Standards for reusable Python packages under `src/<package>/`, paired with [foun
 ### Logging, dependencies, and errors
 
 - **Library logging rule**: Attach a single `logging.NullHandler()` to `logging.getLogger(__name__)` at package root without forcing `structlog`, `rich`, or OpenTelemetry SDK on consumers.
-- **Minimal lower-bounded dependencies**: Prefer stdlib in libraries, declare lower bounds only like `"<pkg>>=<min>"` without upper major caps except pre-1.0 packages, and isolate optional integrations in `[project.optional-dependencies]`.
+- **Minimal lower-bounded dependencies**: Prefer stdlib in libraries and declare lower bounds only like `"<pkg>>=<min>"` without upper major caps except pre-1.0 packages.
+- Isolate optional integrations in `[project.optional-dependencies]`.
 - **Exception hierarchy**: Expose one base `MyLibError(Exception)` class with narrow subclasses and chain internal causes via `raise MyLibError(...) from err`.
 
 ## Versioning & Safe Deprecations

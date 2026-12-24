@@ -22,7 +22,8 @@ Design predictable HTTP, REST, RPC, webhook, and SDK wire contracts across trust
 - **RFC 9457 status codes**: Emit `application/problem+json` with accurate codes (`400`, `401`, `403`, `404`, `409`, `422`, and `429` with `Retry-After`).
 - **Bounded lists and async jobs**: Cap `List` endpoints with `max_page_size` and opaque cursors, bound batch arrays, and return `202 Accepted` with a status URL or webhook for slow work.
 - **Idempotency and concurrency**: Require `Idempotency-Key` on state-creating or charging `POST` calls and `ETag`/`If-Match` for optimistic concurrency.
-- **Additive evolution**: Treat renames, removals, tighter validation, or type shifts as breaking, gate diffs, and send `Deprecation` and `Sunset` headers before removal.
+- **Additive evolution and Hyrum's Law**: Treat every observable wire detail (status codes, field shapes, ordering) as a de facto contract once external callers exist.
+- **Breaking changes**: Treat renames, removals, tighter validation, or type shifts as breaking, gate diffs, and send `Deprecation` and `Sunset` headers before removal.
 
 ## Client Resilience and Egress
 

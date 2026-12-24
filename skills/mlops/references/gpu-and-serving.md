@@ -32,7 +32,8 @@ torch = [
 
 ## Safe Weight Loading & Reproducibility
 
-- **Safetensors and `weights_only=True`**: Load weights from verified `.safetensors` revisions (`hf` pinned SHA, never `main`), pass `weights_only=True` on any `torch.load(...)` fallback, and audit `trust_remote_code=True` in place.
+- **Safetensors and `weights_only=True`**: Load weights from verified `.safetensors` revisions (`hf` pinned SHA, never `main`).
+- **Safe fallback loading**: Pass `weights_only=True` on any `torch.load(...)` fallback, and audit `trust_remote_code=True` in place.
 - **Inference-mode parity**: Wrap PyTorch inference in `model.eval()` and `with torch.inference_mode():` to prevent dropout, BatchNorm skew, or autograd leaks.
 - **Determinism and mixed precision**: Pass explicit `torch.Generator` seeds for sampling and dataloaders, and use `torch.amp.autocast("cuda", dtype=torch.bfloat16)` on Ampere+ GPUs.
 - **Headroom before pulls**: Check disk headroom before downloading multi-GB checkpoints per [hf](../../cloud-ops/references/hf.md).
