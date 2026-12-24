@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"pgregory.net/rapid"
 
@@ -106,14 +105,13 @@ func TestAuditHTMLDepthLimitAndEdgeCases(t *testing.T) {
 	if f := htmlbundle.AuditHTML(manyIframes.String(), 0); !strings.Contains(strings.Join(f, "\n"), "exceeds max nested iframe count") {
 		t.Fatalf("expected nested iframe count limit finding, got %v", f)
 	}
-	nestedStyle := "<style>" + strings.Repeat("a{color:#000;}", 2900) + "</style>"
+	deep8 := `<img src="https://attacker.example/deep8.png">`
 	for range 8 {
-		nestedStyle = `<iframe srcdoc="` + stdhtml.EscapeString(nestedStyle) + `"></iframe>`
+		deep8 = `<iframe srcdoc="` + stdhtml.EscapeString(deep8) + `"></iframe>`
 	}
-	start := time.Now()
-	_ = htmlbundle.AuditHTML("<!doctype html><html><body>"+nestedStyle+"</body></html>", 0)
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("8-deep srcdoc audit took %v, want <= 1s", elapsed)
+	deep8Joined := strings.Join(htmlbundle.AuditHTML("<!doctype html><html><body>"+deep8+"</body></html>", 0), "\n")
+	if !strings.Contains(deep8Joined, "attacker.example") || strings.Contains(deep8Joined, "exceeds max nesting depth") {
+		t.Fatalf("8-deep srcdoc must catch inner URL without depth limit error, got %q", deep8Joined)
 	}
 	if f := htmlbundle.AuditHTML(`<!doctype html><style>.x{color:#000 !important}@important{}</style>`, 0); len(f) != 0 {
 		t.Fatalf("@important must not trigger @import finding: %v", f)

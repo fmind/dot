@@ -300,6 +300,7 @@ type auditState struct {
 	findings     []string
 	seen         map[string]struct{}
 	seenSrcdoc   map[string]struct{}
+	seenStyle    map[string]struct{}
 	srcdocCount  *int
 	doctypeCount int
 	depth        int
@@ -314,6 +315,7 @@ func newAuditState(depth int, srcdocCount *int) *auditState {
 	return &auditState{
 		seen:        make(map[string]struct{}),
 		seenSrcdoc:  make(map[string]struct{}),
+		seenStyle:   make(map[string]struct{}),
 		srcdocCount: srcdocCount,
 		depth:       depth,
 	}
@@ -452,6 +454,10 @@ func (a *auditState) auditElementAttrs(lowerTag string, attrs []html.Attribute) 
 }
 
 func (a *auditState) auditStyleText(rawCSS string) {
+	if _, exists := a.seenStyle[rawCSS]; exists {
+		return
+	}
+	a.seenStyle[rawCSS] = struct{}{}
 	auditCSSText(rawCSS, "<style>", a.seen, &a.findings)
 	// Foreign-content <style> inside <svg>/<math> decodes HTML character references in browsers.
 	decodedCSS := stdhtml.UnescapeString(rawCSS)
