@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"pgregory.net/rapid"
 
@@ -66,18 +67,53 @@ func TestAuditHTMLDepthLimitAndEdgeCases(t *testing.T) {
 	}
 	// Release-gate P0 regressions: self-closing <style/>, <svg><style|title>, @import leading space, srcset parens.
 	for name, doc := range map[string]string{
-		"self_closing_style":    `<!doctype html><html><head><style/>body{background:url(https://attacker.example/beacon)}</style></head><body></body></html>`,
-		"svg_style_comment":     `<!doctype html><svg><style><!--</style>-->body{background:url(https://attacker.example/beacon)}</style></svg>`,
-		"svg_title_script":      `<!doctype html><svg><title><script src="https://attacker.example/x.js"></script></title></svg>`,
-		"svg_title_img":         `<!doctype html><svg><title><img src="https://attacker.example/x.png"></title></svg>`,
-		"import_leading_space":  `<!doctype html><style>@import " https://attacker.example/exfil.css";</style>`,
-		"srcset_paren_comma":    `<!doctype html><img srcset="data:image/gif;base64,R0lGODlhAQABAAAAACw= (,data:),https://attacker.example/beacon.png">`,
-		"imageset_link_parens":  `<!doctype html><link rel="icon" imagesrcset="data:image/png;base64,AA== (,data:image/),https://attacker.example/beacon.png">`,
-		"noscript_external_img": `<!doctype html><noscript><img src="https://attacker.example/noscript.png"></noscript>`,
+		"self_closing_style":           `<!doctype html><html><head><style/>body{background:url(https://attacker.example/beacon)}</style></head><body></body></html>`,
+		"svg_style_comment":            `<!doctype html><svg><style><!--</style>-->body{background:url(https://attacker.example/beacon)}</style></svg>`,
+		"svg_title_script":             `<!doctype html><svg><title><script src="https://attacker.example/x.js"></script></title></svg>`,
+		"svg_title_img":                `<!doctype html><svg><title><img src="https://attacker.example/x.png"></title></svg>`,
+		"import_leading_space":         `<!doctype html><style>@import " https://attacker.example/exfil.css";</style>`,
+		"srcset_paren_comma":           `<!doctype html><img srcset="data:image/gif;base64,R0lGODlhAQABAAAAACw= (,data:),https://attacker.example/beacon.png">`,
+		"imageset_link_parens":         `<!doctype html><link rel="icon" imagesrcset="data:image/png;base64,AA== (,data:image/),https://attacker.example/beacon.png">`,
+		"noscript_external_img":        `<!doctype html><noscript><img src="https://attacker.example/noscript.png"></noscript>`,
+		"srcset_nested_parens":         `<!doctype html><img srcset="data:image/gif;base64,R0lGODlhAQABAAAAACw= ((x),https://attacker.example/beacon.png">`,
+		"imagesrcset_nested_parens":    `<!doctype html><link rel="icon" imagesrcset="data:image/png;base64,AA== ((),https://attacker.example/beacon.png">`,
+		"css_comment_hex_import":       `<!doctype html><style>@impor\74/*x*/\75 rl(https://attacker.example/exfil.css);</style>`,
+		"css_comment_hex_url":          `<!doctype html><div style="background:re\64/*x*/\75 rl(https://attacker.example/beacon.png)">x</div>`,
+		"inline_svg_mask_url":          `<!doctype html><svg><rect width="10" height="10" mask="url(https://attacker.example/beacon.png)"/></svg>`,
+		"inline_svg_mask_escape":       `<!doctype html><svg><rect width="10" height="10" mask="\75 rl(https://attacker.example/beacon.png)"/></svg>`,
+		"inline_svg_smil_set":          `<!doctype html><svg><image width="10" height="10"><set attributeName="href" to="https://attacker.example/beacon.png"/></image></svg>`,
+		"inline_svg_smil_animate_vals": `<!doctype html><svg><image width="10" height="10"><animate attributeName="xlink:href" values="#ok;https://attacker.example/beacon.png"/></image></svg>`,
+		"inline_svg_smil_mask_css":     `<!doctype html><svg><rect width="10" height="10"><set attributeName="mask" to="\75 rl(https://attacker.example/beacon.png)"/></rect></svg>`,
+		"inline_svg_gradient_href":     `<!doctype html><svg><linearGradient href="https://attacker.example/evil.svg#g1"/></svg>`,
 	} {
 		if f := htmlbundle.AuditHTML(doc, 0); !strings.Contains(strings.Join(f, "\n"), "attacker.example") {
 			t.Fatalf("%s bypassed AuditHTML: %v", name, f)
 		}
+	}
+	if f := htmlbundle.AuditHTML(`<!doctype html><svg><defs><linearGradient id="g1"/><linearGradient id="g2" href="#g1"/></defs><rect width="10" height="10" fill="url(#g1)" mask="url(#m1)"><animate attributeName="opacity" from="0" to="1"/></rect></svg>`, 0); len(f) != 0 {
+		t.Fatalf("clean inline SVG must pass AuditHTML, got %v", f)
+	}
+	var manyIframes strings.Builder
+	manyIframes.WriteString("<!doctype html><html><body>")
+	for i := range 70 {
+		manyIframes.WriteString(`<iframe srcdoc="<p>`)
+		manyIframes.WriteString(strings.Repeat("x", i%5+1))
+		manyIframes.WriteRune(rune('a' + (i % 26)))
+		manyIframes.WriteRune(rune('0' + (i / 26)))
+		manyIframes.WriteString(`</p>"></iframe>`)
+	}
+	manyIframes.WriteString("</body></html>")
+	if f := htmlbundle.AuditHTML(manyIframes.String(), 0); !strings.Contains(strings.Join(f, "\n"), "exceeds max nested iframe count") {
+		t.Fatalf("expected nested iframe count limit finding, got %v", f)
+	}
+	nestedStyle := "<style>" + strings.Repeat("a{color:#000;}", 2900) + "</style>"
+	for range 8 {
+		nestedStyle = `<iframe srcdoc="` + stdhtml.EscapeString(nestedStyle) + `"></iframe>`
+	}
+	start := time.Now()
+	_ = htmlbundle.AuditHTML("<!doctype html><html><body>"+nestedStyle+"</body></html>", 0)
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("8-deep srcdoc audit took %v, want <= 1s", elapsed)
 	}
 	if f := htmlbundle.AuditHTML(`<!doctype html><style>.x{color:#000 !important}@important{}</style>`, 0); len(f) != 0 {
 		t.Fatalf("@important must not trigger @import finding: %v", f)

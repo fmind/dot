@@ -20,7 +20,7 @@ import (
 
 var (
 	bearerRE  = regexp.MustCompile(`(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+`)
-	tokenKVRE = regexp.MustCompile(`(?i)\b(access_token|refresh_token|id_token|token|client_secret)((?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)[^\s"',;&}\\]+`)
+	tokenKVRE = regexp.MustCompile(`(?i)\b(access_token|refresh_token|id_token|token|client_secret)((?:\\*["'])?\s*[:=]\s*(?:\\*["'])?)(?:\\+[^"'\\\s]|[^\s"',;&}\\])+`)
 )
 
 // RedactText masks bearer and OAuth token fields before printing error diagnostics.

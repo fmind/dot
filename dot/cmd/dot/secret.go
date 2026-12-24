@@ -182,15 +182,15 @@ func parseSecretArgs(args []string) secretArgs {
 
 func dispatchSecret(ctx context.Context, c *cli.Command, stdin io.Reader, onExit func(int), flags *runFlags) error {
 	p := parseSecretArgs(c.Args().Slice())
-	if flags != nil {
-		flags.asJSON = p.asJSON
-		flags.noColor = p.noColor || effectiveBool(c, "no-color")
-	}
 	if p.help {
 		return cli.ShowSubcommandHelp(c)
 	}
 	if p.parseErr != nil {
 		return p.parseErr
+	}
+	if flags != nil {
+		flags.asJSON = p.asJSON
+		flags.noColor = p.noColor || effectiveBool(c, "no-color")
 	}
 	deps := secret.Deps{
 		Stdin:   stdin,

@@ -32,6 +32,18 @@ func TestCheckSVGAndGalleryAndRecord(t *testing.T) {
 	if sProbs, _, _, _ := diagrams.CheckSVGText(shadowSVG, 960); !strings.Contains(strings.Join(sProbs, "\n"), "style attribute") {
 		t.Fatalf("namespaced x:style shadowed real style attribute: %v", sProbs)
 	}
+	escMaskSVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="t d"><title id="t">T</title><desc id="d">D</desc><rect width="10" height="10" mask="\75 rl(https://attacker.example/beacon.png)"/></svg>`
+	if eProbs, _, _, _ := diagrams.CheckSVGText(escMaskSVG, 960); len(eProbs) == 0 {
+		t.Fatal("expected CSS-escaped presentation attribute mask to fail CheckSVGText")
+	}
+	imgSetMaskSVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="t d"><title id="t">T</title><desc id="d">D</desc><rect width="10" height="10" mask="image-set('https://attacker.example/beacon.png' 1x)"/></svg>`
+	if iProbs, _, _, _ := diagrams.CheckSVGText(imgSetMaskSVG, 960); len(iProbs) == 0 {
+		t.Fatal("expected image-set presentation attribute mask to fail CheckSVGText")
+	}
+	cleanPresSVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="t d"><title id="t">T</title><desc id="d">D</desc><rect width="10" height="10" mask="url(#m1)" fill="#174ea6" marker-end="url(#arrow)"/></svg>`
+	if cProbs, _, _, _ := diagrams.CheckSVGText(cleanPresSVG, 960); len(cProbs) != 0 {
+		t.Fatalf("clean presentation attributes must pass CheckSVGText, got %v", cProbs)
+	}
 
 	dir := t.TempDir()
 	svgFile := filepath.Join(dir, "v1.svg")

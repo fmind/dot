@@ -33,16 +33,26 @@ func TestSessionParseAndRedact(t *testing.T) {
 		t.Fatal("session dir not cleaned up")
 	}
 
-	for _, raw := range []string{
-		"Bearer ya29.secret token=abc123",
-		`{"access_token":"tok_json_1","refresh_token":"ref_json_2","client_secret":"sec_json_3"}`,
-		`{\"id_token\":\"id_esc_4\",\"client_secret\":\"sec_esc_5\"}`,
+	for _, tc := range []struct {
+		raw      string
+		leaks    []string
+		preserve string
+	}{
+		{raw: "Bearer ya29.secret token=abc123", leaks: []string{"ya29.secret", "abc123"}},
+		{raw: `{"access_token":"tok_json_1","refresh_token":"ref_json_2","client_secret":"sec_json_3"}`, leaks: []string{"tok_json_1", "ref_json_2", "sec_json_3"}},
+		{raw: `{\"id_token\":\"id_esc_4\",\"client_secret\":\"sec_esc_5\"}`, leaks: []string{"id_esc_4", "sec_esc_5"}},
+		{raw: `{\\\"access_token\\\":\\\"ya29.dbl_secret\\\",\\\"ok\\\":true}`, leaks: []string{"ya29.dbl_secret"}, preserve: `\\\"ok\\\":true`},
+		{raw: `{"refresh_token":"1\/\/0gSlashSecret","ok":true}`, leaks: []string{"0gSlashSecret"}, preserve: `"ok":true`},
+		{raw: `{\"refresh_token\":\"1\\/\\/0gEscSlash\",\"ok\":true}`, leaks: []string{"0gEscSlash"}, preserve: `\"ok\":true`},
 	} {
-		got := gwstool.RedactText(raw)
-		for _, leak := range []string{"ya29.secret", "abc123", "tok_json_1", "ref_json_2", "sec_json_3", "id_esc_4", "sec_esc_5"} {
+		got := gwstool.RedactText(tc.raw)
+		for _, leak := range tc.leaks {
 			if strings.Contains(got, leak) {
 				t.Fatalf("secret %q leaked in %q", leak, got)
 			}
+		}
+		if tc.preserve != "" && !strings.Contains(got, tc.preserve) {
+			t.Fatalf("expected %q preserved in %q", tc.preserve, got)
 		}
 	}
 	frTimeout := &testkit.FakeRunner{
@@ -62,6 +72,9 @@ func TestSessionParseAndRedact(t *testing.T) {
 	}
 	if _, err := gwstool.ParseGWSJSON("{\"error\":{\"message\":\"Bearer ya29.leak\"}}", "test"); err == nil || strings.Contains(err.Error(), "ya29.leak") {
 		t.Fatalf("API error failed wrong: %v", err)
+	}
+	if _, err := gwstool.ParseGWSJSON(`{"error":{"message":"{\"access_token\":\"ya29.nested_secret\",\"refresh_token\":\"1\\/\\/0gNested\"}"}}`, "test"); err == nil || strings.Contains(err.Error(), "ya29.nested_secret") || strings.Contains(err.Error(), "0gNested") {
+		t.Fatalf("nested API error leaked secret: %v", err)
 	}
 }
 

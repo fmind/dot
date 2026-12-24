@@ -33,6 +33,12 @@ var (
 		"script": true, "foreignobject": true, "iframe": true, "object": true, "embed": true,
 		"handler": true, "animate": true, "set": true, "animatemotion": true, "animatetransform": true,
 	}
+	svgCSSPresentationAttrs = map[string]bool{
+		"background": true, "background-image": true, "clip-path": true, "color-profile": true,
+		"content": true, "cursor": true, "fill": true, "filter": true, "marker": true,
+		"marker-end": true, "marker-mid": true, "marker-start": true, "mask": true,
+		"mask-image": true, "offset-path": true, "shape-outside": true, "stroke": true,
+	}
 	unsafeDTDRE     = regexp.MustCompile(`(?i)<!(?:DOCTYPE|ENTITY)\b`)
 	cssURLPrefixRE  = regexp.MustCompile(`(?i)url\(\s*['"]?\s*`)
 	cssUnsafeWordRE = regexp.MustCompile(`(?i)\\|@import|@font-face|(?:(?:-webkit-)?image-set|src)\s*\(`)
@@ -250,38 +256,47 @@ func stripCtrlAndSpaces(s string) string {
 	return strings.ToLower(b.String())
 }
 
-func checkElementAttrs(tag string, node *svgNode) []string {
+func checkSingleAttr(tag string, a xml.Attr) []string {
 	var problems []string
+	name := a.Name.Local
+	lowName := strings.ToLower(name)
+	val := a.Value
+	if strings.HasPrefix(lowName, "on") {
+		problems = append(problems, fmt.Sprintf("<%s> has event-handler attribute '%s'; remove executable content", tag, name))
+	}
+	compact := stripCtrlAndSpaces(val)
+	schemes := []string{"javascript", "vbscript"}
+	if lowName == "href" {
+		schemes = append(schemes, "data", "file")
+	}
+	badScheme := ""
+	for _, s := range schemes {
+		if strings.HasPrefix(compact, s+":") {
+			badScheme = s
+			break
+		}
+	}
+	switch {
+	case badScheme != "":
+		problems = append(problems, fmt.Sprintf("<%s> has a %s: URL in '%s'; remove executable or data URI content", tag, badScheme, name))
+	case lowName == "href" && !strings.EqualFold(tag, "a") && strings.TrimSpace(val) != "" && !strings.HasPrefix(strings.TrimSpace(val), "#"):
+		trimmed := strings.TrimSpace(val)
+		if len(trimmed) > 60 {
+			trimmed = trimmed[:60]
+		}
+		problems = append(problems, fmt.Sprintf("<%s> loads '%s'; inline the shape instead of external or raster content", tag, trimmed))
+	case (a.Name.Space != "" || lowName != "style") && hasUnsafeNonFragmentURL(val):
+		problems = append(problems, fmt.Sprintf("<%s> attribute '%s' loads a non-fragment URL; use local #id references only", tag, name))
+	case svgCSSPresentationAttrs[lowName] && hasUnsafeCSS(val):
+		problems = append(problems, fmt.Sprintf("<%s> attribute '%s' uses unsafe CSS escapes or image-set; use local #id references only", tag, name))
+	}
+	return problems
+}
+
+func checkElementAttrs(tag string, node *svgNode) []string {
+	problems := make([]string, 0, len(node.attrs))
 	for _, a := range node.attrs {
-		name := a.Name.Local
-		lowName := strings.ToLower(name)
-		val := a.Value
-		if strings.HasPrefix(lowName, "on") {
-			problems = append(problems, fmt.Sprintf("<%s> has event-handler attribute '%s'; remove executable content", tag, name))
-		}
-		compact := stripCtrlAndSpaces(val)
-		schemes := []string{"javascript", "vbscript"}
-		if lowName == "href" {
-			schemes = append(schemes, "data", "file")
-		}
-		badScheme := ""
-		for _, s := range schemes {
-			if strings.HasPrefix(compact, s+":") {
-				badScheme = s
-				break
-			}
-		}
-		if badScheme != "" {
-			problems = append(problems, fmt.Sprintf("<%s> has a %s: URL in '%s'; remove executable or data URI content", tag, badScheme, name))
-		} else if lowName == "href" && !strings.EqualFold(tag, "a") && strings.TrimSpace(val) != "" && !strings.HasPrefix(strings.TrimSpace(val), "#") {
-			trimmed := strings.TrimSpace(val)
-			if len(trimmed) > 60 {
-				trimmed = trimmed[:60]
-			}
-			problems = append(problems, fmt.Sprintf("<%s> loads '%s'; inline the shape instead of external or raster content", tag, trimmed))
-		} else if (a.Name.Space != "" || lowName != "style") && hasUnsafeNonFragmentURL(val) {
-			problems = append(problems, fmt.Sprintf("<%s> attribute '%s' loads a non-fragment URL; use local #id references only", tag, name))
-		}
+		problems = append(problems, checkSingleAttr(tag, a)...)
 	}
 	return problems
 }

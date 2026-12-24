@@ -91,6 +91,23 @@ func TestDotSecretInProcess(t *testing.T) {
 	if err := json.Unmarshal([]byte(ufErr), &ufEnv); err != nil || ufEnv.ErrorCode != "usage_error" {
 		t.Fatalf("dot secret unknown flag JSON envelope = %v %+v (%q)", err, ufEnv, ufErr)
 	}
+	for _, args := range [][]string{
+		{"--check", "--bogus", "--json", "SAMPLE_KEY"},
+		{"--check", "--list", "--json"},
+	} {
+		out, errOut, rc := execSecret(args...)
+		if rc != 2 || out != "" {
+			t.Fatalf("dot secret %v = (%q, %q, %d), want empty/2", args, out, errOut, rc)
+		}
+		var env report.ErrorEnvelope
+		if err := json.Unmarshal([]byte(errOut), &env); err != nil || env.ErrorCode != "usage_error" {
+			t.Fatalf("dot secret %v JSON envelope = %v %+v (%q)", args, err, env, errOut)
+		}
+	}
+	plainOut, plainErr, plainRC := execSecret("--check", "--json", "--bogus", "--json=false", "SAMPLE_KEY")
+	if plainRC != 2 || plainOut != "" || !strings.HasPrefix(plainErr, "dot: ") || strings.HasPrefix(strings.TrimSpace(plainErr), "{") {
+		t.Fatalf("--json=false after parse error = (%q, %q, %d), want plain-text exit 2", plainOut, plainErr, plainRC)
+	}
 
 	// Child flags after positional NAME must NOT enable dot JSON error mode or trigger unknown-flag/help handling.
 	childOut, childErr, childRC := execSecret("SAMPLE_KEY", "/definitely-missing-binary-for-test", "--json")

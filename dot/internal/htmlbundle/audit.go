@@ -12,37 +12,82 @@ import (
 	"golang.org/x/net/html"
 )
 
-const maxSrcdocDepth = 8
+const (
+	maxSrcdocDepth      = 8
+	maxSrcdocExpansions = 64
+)
 
 var (
 	assetAttrs = map[string][]string{
-		"a":       {"ping"},
-		"area":    {"ping"},
-		"audio":   {"src"},
-		"base":    {"href"},
-		"body":    {"background"},
-		"button":  {"formaction"},
-		"embed":   {"src"},
-		"feimage": {"href", "xlink:href"},
-		"form":    {"action"},
-		"iframe":  {"src"},
-		"image":   {"href", "xlink:href"},
-		"img":     {"src", "srcset"},
-		"input":   {"src", "formaction"},
-		"link":    {"href", "imagesrcset"},
-		"object":  {"data"},
-		"script":  {"src", "href", "xlink:href"},
-		"source":  {"src", "srcset"},
-		"table":   {"background"},
-		"tbody":   {"background"},
-		"td":      {"background"},
-		"tfoot":   {"background"},
-		"th":      {"background"},
-		"thead":   {"background"},
-		"tr":      {"background"},
-		"track":   {"src"},
-		"use":     {"href", "xlink:href"},
-		"video":   {"src", "poster"},
+		"a":              {"ping"},
+		"area":           {"ping"},
+		"audio":          {"src"},
+		"base":           {"href"},
+		"body":           {"background"},
+		"button":         {"formaction"},
+		"cursor":         {"href", "xlink:href"},
+		"embed":          {"src"},
+		"feimage":        {"href", "xlink:href"},
+		"filter":         {"href", "xlink:href"},
+		"font-face-uri":  {"href", "xlink:href"},
+		"form":           {"action"},
+		"iframe":         {"src"},
+		"image":          {"href", "xlink:href"},
+		"img":            {"src", "srcset"},
+		"input":          {"src", "formaction"},
+		"lineargradient": {"href", "xlink:href"},
+		"link":           {"href", "imagesrcset"},
+		"mpath":          {"href", "xlink:href"},
+		"object":         {"data"},
+		"pattern":        {"href", "xlink:href"},
+		"radialgradient": {"href", "xlink:href"},
+		"script":         {"src", "href", "xlink:href"},
+		"source":         {"src", "srcset"},
+		"table":          {"background"},
+		"tbody":          {"background"},
+		"td":             {"background"},
+		"textpath":       {"href", "xlink:href"},
+		"tfoot":          {"background"},
+		"th":             {"background"},
+		"thead":          {"background"},
+		"tr":             {"background"},
+		"track":          {"src"},
+		"use":            {"href", "xlink:href"},
+		"video":          {"src", "poster"},
+	}
+
+	svgPresentationAttrs = map[string]bool{
+		"background":       true,
+		"background-image": true,
+		"clip-path":        true,
+		"color-profile":    true,
+		"content":          true,
+		"cursor":           true,
+		"fill":             true,
+		"filter":           true,
+		"marker":           true,
+		"marker-end":       true,
+		"marker-mid":       true,
+		"marker-start":     true,
+		"mask":             true,
+		"mask-image":       true,
+		"offset-path":      true,
+		"shape-outside":    true,
+		"stroke":           true,
+	}
+
+	smilURLTargetAttrs = map[string]bool{
+		"action":      true,
+		"background":  true,
+		"data":        true,
+		"formaction":  true,
+		"href":        true,
+		"imagesrcset": true,
+		"ping":        true,
+		"poster":      true,
+		"src":         true,
+		"srcdoc":      true,
+		"srcset":      true,
 	}
 
 	noDataAttrs = map[string]map[string]bool{
@@ -175,17 +220,15 @@ func splitSrcsetURLs(raw string) []string {
 }
 
 func skipSrcsetDescriptor(raw string, start int) int {
-	parenDepth := 0
+	inParens := false
 	for i := start; i < len(raw); i++ {
 		switch raw[i] {
 		case '(':
-			parenDepth++
+			inParens = true
 		case ')':
-			if parenDepth > 0 {
-				parenDepth--
-			}
+			inParens = false
 		case ',':
-			if parenDepth == 0 {
+			if !inParens {
 				return i + 1
 			}
 		}
@@ -256,14 +299,74 @@ func formatIntCommas(n int) string {
 type auditState struct {
 	findings     []string
 	seen         map[string]struct{}
+	seenSrcdoc   map[string]struct{}
+	srcdocCount  *int
 	doctypeCount int
 	depth        int
 	inStyle      bool
 	styleChunks  strings.Builder
 }
 
-func newAuditState(depth int) *auditState {
-	return &auditState{seen: make(map[string]struct{}), depth: depth}
+func newAuditState(depth int, srcdocCount *int) *auditState {
+	if srcdocCount == nil {
+		srcdocCount = new(int)
+	}
+	return &auditState{
+		seen:        make(map[string]struct{}),
+		seenSrcdoc:  make(map[string]struct{}),
+		srcdocCount: srcdocCount,
+		depth:       depth,
+	}
+}
+
+func isSMILURLTarget(attrName string) bool {
+	t := strings.ToLower(strings.TrimSpace(attrName))
+	return smilURLTargetAttrs[t] || strings.HasSuffix(t, ":href")
+}
+
+func (a *auditState) auditSMILURLTargets(lowerTag, key, val string, targetAttrs []string) {
+	parts := []string{val}
+	if key == "values" {
+		parts = strings.Split(val, ";")
+	}
+	for _, part := range parts {
+		raw := strings.TrimSpace(part)
+		if raw == "" {
+			continue
+		}
+		for _, target := range targetAttrs {
+			for _, u := range assetCandidates(target, raw) {
+				if !isFragmentOrEmpty(u) {
+					a.addFinding(fmt.Sprintf("<%s %s>: non-inlined SMIL target (%s)", lowerTag, key, u))
+				}
+			}
+		}
+	}
+}
+
+func (a *auditState) auditSMILTag(lowerTag string, attrs []html.Attribute) {
+	if lowerTag != "set" && lowerTag != "animate" {
+		return
+	}
+	var targetAttrs []string
+	for _, attr := range attrs {
+		if attrKey(attr) == "attributename" && isSMILURLTarget(attr.Val) {
+			targetAttrs = append(targetAttrs, strings.ToLower(strings.TrimSpace(attr.Val)))
+		}
+	}
+	for _, attr := range attrs {
+		key := attrKey(attr)
+		if key != "from" && key != "to" && key != "by" && key != "values" {
+			continue
+		}
+		if strings.TrimSpace(attr.Val) == "" {
+			continue
+		}
+		auditCSSText(attr.Val, "<"+lowerTag+" "+key+">", a.seen, &a.findings)
+		if len(targetAttrs) > 0 {
+			a.auditSMILURLTargets(lowerTag, key, attr.Val, targetAttrs)
+		}
+	}
 }
 
 func (a *auditState) addFinding(msg string) {
@@ -300,11 +403,20 @@ func (a *auditState) auditNavigationTag(lowerTag string, attrs []html.Attribute)
 }
 
 func (a *auditState) auditSrcdoc(value string) {
+	if _, exists := a.seenSrcdoc[value]; exists {
+		return
+	}
+	a.seenSrcdoc[value] = struct{}{}
 	if a.depth >= maxSrcdocDepth {
 		a.addFinding("<iframe srcdoc>: exceeds max nesting depth")
 		return
 	}
-	nested := newAuditState(a.depth + 1)
+	if *a.srcdocCount >= maxSrcdocExpansions {
+		a.addFinding("<iframe srcdoc>: exceeds max nested iframe count")
+		return
+	}
+	*a.srcdocCount++
+	nested := newAuditState(a.depth+1, a.srcdocCount)
 	nested.audit(value)
 	for _, item := range nested.findings {
 		a.addFinding("<iframe srcdoc>: " + item)
@@ -314,11 +426,12 @@ func (a *auditState) auditSrcdoc(value string) {
 func (a *auditState) auditElementAttrs(lowerTag string, attrs []html.Attribute) {
 	allowedAttrs := assetAttrs[lowerTag]
 	a.auditNavigationTag(lowerTag, attrs)
+	a.auditSMILTag(lowerTag, attrs)
 	for _, attr := range attrs {
 		key := attrKey(attr)
 		value := attr.Val
-		if key == "style" && value != "" {
-			auditCSSText(value, "<"+lowerTag+" style>", a.seen, &a.findings)
+		if (key == "style" || svgPresentationAttrs[key]) && value != "" {
+			auditCSSText(value, "<"+lowerTag+" "+key+">", a.seen, &a.findings)
 		}
 		if lowerTag == "iframe" && key == "srcdoc" && strings.TrimSpace(value) != "" {
 			a.auditSrcdoc(value)
@@ -437,7 +550,7 @@ func (a *auditState) audit(htmlText string) {
 // AuditHTML returns offline self-containment and document hygiene violations for an HTML document.
 func AuditHTML(htmlText string, maxBytes int) []string {
 	var findings []string
-	state := newAuditState(0)
+	state := newAuditState(0, new(int))
 	state.audit(htmlText)
 	switch state.doctypeCount {
 	case 0:

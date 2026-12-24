@@ -355,7 +355,8 @@ func scanCSSForAssets(cssText, location string) []string {
 }
 
 func auditCSSText(cssText, location string, seen map[string]struct{}, findings *[]string) {
-	cleaned := StripCSSComments(cssText)
+	// Use two spaces so a preceding CSS hex escape consumes at most one space and preserves token boundaries.
+	cleaned := stripCSSComments(cssText, "  ")
 	decoded := unescapeCSS(cleaned)
 	candidates := scanCSSForAssets(cleaned, location)
 	if decoded != cleaned {
@@ -489,6 +490,10 @@ func copyUnquotedURL(runes []rune, start, prefixEnd int, out *strings.Builder) i
 
 // StripCSSComments removes CSS block comments per CSS Syntax Level 3 string, escape, and url() rules.
 func StripCSSComments(cssText string) string {
+	return stripCSSComments(cssText, " ")
+}
+
+func stripCSSComments(cssText, replacement string) string {
 	norm := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\f", "\n").Replace(cssText)
 	runes := []rune(norm)
 	var out strings.Builder
@@ -516,7 +521,7 @@ func StripCSSComments(cssText string) string {
 			out.WriteRune(runes[idx+1])
 			idx += 2
 		case r == '/' && idx+1 < n && runes[idx+1] == '*':
-			out.WriteByte(' ')
+			out.WriteString(replacement)
 			idx = skipBlockComment(runes, idx+2)
 		default:
 			out.WriteRune(r)
