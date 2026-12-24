@@ -13,6 +13,7 @@ import (
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/report"
 )
 
 // RecordOptions configures `dot tool diagrams record`.
@@ -21,6 +22,7 @@ type RecordOptions struct {
 	Tape            string
 	ValidateTimeout int
 	Timeout         int
+	AsJSON          bool
 }
 
 func buildCleanEnv(home, pathEnv string) map[string]string {
@@ -135,6 +137,19 @@ func RunRecord(ctx context.Context, state *dotcli.State, opts RecordOptions) err
 	}
 	if _, err := state.Runner.Run(ctx, []string{vhsBin, tape}, runnerOpts(env, opts.Timeout)); err != nil {
 		return err
+	}
+	if opts.AsJSON {
+		return report.WriteJSON(state.Stdout, struct {
+			Font      string `json:"font"`
+			Tape      string `json:"tape"`
+			Validated bool   `json:"validated"`
+			Recorded  bool   `json:"recorded"`
+		}{
+			Font:      opts.Font,
+			Tape:      tape,
+			Validated: true,
+			Recorded:  true,
+		})
 	}
 	return nil
 }

@@ -36,6 +36,18 @@ func TestJSONCPreserves64BitIntegersAndStripsComments(t *testing.T) {
 	if _, err := jsonc.ParseJSONObject(`{"a": 1/*comment*/2}`, "paste.jsonc", "jsonc"); err == nil {
 		t.Fatal("expected block-comment token pasting syntax error")
 	}
+	nested := "{\n  // outer\n  /* line1\n   * line2\n   */\n  \"items\": [\n    \"x\", // trailing item\n  ],\n  \"obj\": {\n    \"k\": \"v\", // trailing prop\n  },\n}\n"
+	parsedNested, err := jsonc.ParseJSONObject(nested, "nested.jsonc", "jsonc")
+	if err != nil {
+		t.Fatalf("nested JSONC failed: %v", err)
+	}
+	if _, ok := parsedNested["items"].([]any); !ok {
+		t.Fatalf("nested items type = %T", parsedNested["items"])
+	}
+	emptyComments, err := jsonc.ParseJSONObject("// just a comment\n/* block */\n", "empty.jsonc", "jsonc")
+	if err != nil || len(emptyComments) != 0 {
+		t.Fatalf("comments-only JSONC = (%v, %v), want empty map", emptyComments, err)
+	}
 }
 
 func FuzzJSONC(f *testing.F) {

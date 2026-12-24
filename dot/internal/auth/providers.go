@@ -294,11 +294,7 @@ func ProviderReady(ctx context.Context, s *cli.State, provider string, reconcile
 		}
 		return GitHubReady(entry, reconcile, nil)
 	case "gcp":
-		cliOK, err := GcloudReady(ctx, s, gcloudCLIToken)
-		if err != nil || !cliOK {
-			return false, err
-		}
-		return ADCReady(ctx, s)
+		return gcpReadyParallel(ctx, s)
 	case "workspace":
 		return WorkspaceReady(ctx, s, nil)
 	default:

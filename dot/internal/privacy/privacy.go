@@ -9,10 +9,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
@@ -24,10 +27,13 @@ import (
 
 const (
 	gitTimeout      = 30 * time.Second
-	concurrency     = 8
 	maxTextBlobSize = 32 * 1024 * 1024
 	notAGitRepoMsg  = "not a git repository (or any"
 )
+
+func scanConcurrency() int {
+	return min(max(runtime.NumCPU()*2, 8), 16)
+}
 
 var (
 	skipPaths = map[string]struct{}{
@@ -147,7 +153,7 @@ func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher 
 		return []string{fmt.Sprintf("%s: unreadable directory (%v)", root, err)}, nil
 	}
 	defer func() { _ = rootFS.Close() }()
-	perFile, err := runner.RunParallel(ctx, concurrency, active, func(c context.Context, rel string) ([]string, error) {
+	perFile, err := runner.RunParallel(ctx, scanConcurrency(), active, func(c context.Context, rel string) ([]string, error) {
 		if cerr := c.Err(); cerr != nil {
 			return nil, cerr
 		}
@@ -204,18 +210,30 @@ func scanRoot(ctx context.Context, root string, matcher tokenMatcher, tokenErrs 
 	}
 	findings = append(findings, listErrs...)
 	slices.Sort(rels)
-	fileHits, err := scanWorktreeFiles(ctx, root, rels, matcher)
-	if err != nil {
-		return nil, err
-	}
-	findings = append(findings, fileHits...)
-	if hasGit {
-		commitHits, err := scanGitCommits(ctx, r, root, matcher)
+	if !hasGit {
+		fileHits, err := scanWorktreeFiles(ctx, root, rels, matcher)
 		if err != nil {
 			return nil, err
 		}
-		findings = append(findings, commitHits...)
+		return dedupeSort(append(findings, fileHits...)), nil
 	}
+	var fileHits, commitHits []string
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var err error
+		fileHits, err = scanWorktreeFiles(gctx, root, rels, matcher)
+		return err
+	})
+	g.Go(func() error {
+		var err error
+		commitHits, err = scanGitCommits(gctx, r, root, matcher)
+		return err
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	findings = append(findings, fileHits...)
+	findings = append(findings, commitHits...)
 	return dedupeSort(findings), nil
 }
 
@@ -266,7 +284,7 @@ func Run(ctx context.Context, s *cli.State, opts Options) error {
 		tokenErrs = []string{err.Error()}
 	}
 	matcher := compileTokens(tokens)
-	results, err := runner.RunParallel(ctx, concurrency, targets, func(c context.Context, raw string) (TargetResult, error) {
+	results, err := runner.RunParallel(ctx, scanConcurrency(), targets, func(c context.Context, raw string) (TargetResult, error) {
 		resolved := fsx.EvalReal(config.ExpandPath(raw, home))
 		info, statErr := os.Stat(resolved)
 		if statErr != nil || !info.IsDir() {

@@ -105,9 +105,9 @@ func TestRunKillsProcessGroupOnTimeout(t *testing.T) {
 	go func() {
 		defer close(done)
 		testkit.Run(ftb, testkit.RunOpts{
-			Timeout: 150 * time.Millisecond,
+			Timeout: 500 * time.Millisecond,
 			Env:     []string{"PATH=/usr/bin:/bin", "PIDFILE=" + pidFile},
-		}, "sh", "-c", `sleep 5 & echo $! > "$PIDFILE"; wait`)
+		}, "sh", "-c", `sleep 5 & echo $! > "$PIDFILE.tmp" && mv "$PIDFILE.tmp" "$PIDFILE"; wait`)
 	}()
 	<-done
 	elapsed := time.Since(start)

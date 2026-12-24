@@ -2,6 +2,7 @@ package doctor_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -82,6 +83,44 @@ func TestHeadroomAndFlagConflicts(t *testing.T) {
 	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Deep: true})); !ok {
 		t.Fatal("expected usage error for --headroom --deep")
 	}
+	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Details: true})); !ok {
+		t.Fatal("expected usage error for --details without --headroom")
+	}
+	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, Quiet: true})); !ok {
+		t.Fatal("expected usage error for --details with --quiet")
+	}
+
+	out.Reset()
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/usr/bin/" + name, name == "docker" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "docker" {
+				return runner.CommandResult{Stdout: "Images\t1.2GB\t500MB\n"}, nil
+			}
+			return runner.CommandResult{ReturnCode: 1}, nil
+		},
+	}
+	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true}); err != nil {
+		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+			t.Fatalf("unexpected headroom details error: %v", err)
+		}
+	}
+	var detDoc struct {
+		Caches []doctor.CacheUsage `json:"caches"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &detDoc); err != nil || len(detDoc.Caches) == 0 {
+		t.Fatalf("unexpected headroom details json: %v %s", err, out.String())
+	}
+	out.Reset()
+	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true}); err != nil {
+		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+			t.Fatalf("unexpected headroom details text error: %v", err)
+		}
+	}
+	if !strings.Contains(out.String(), "CACHE") {
+		t.Fatalf("expected CACHE table in headroom --details text: %q", out.String())
+	}
+	out.Reset()
 
 	err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, AsJSON: true})
 	if err != nil {
@@ -493,5 +532,83 @@ func TestDoctorExpandsGWSEnvOverrideAgainstInjectedHome(t *testing.T) {
 	}
 	if c, ok := findCheck(doc.Checks, "secrets", "~/custom-gws"); !ok || c.Status != "fail" {
 		t.Fatalf("expected custom-gws under injectedHome to fail insecure perms, got %+v (%v) in %+v", c, ok, doc.Checks)
+	}
+}
+
+func TestDoctorHeadroomDetailsDockerAndTimeout(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	var out bytes.Buffer
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "docker" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if len(args) >= 3 && args[1] == "system" && args[2] == "df" {
+				return runner.CommandResult{Stdout: "Images\t2.0GB\t1.0GB (50%)\nBuild Cache\t9.5GB\t9.5GB\n"}, nil
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true}); err != nil {
+		// Disk headroom in sandbox may fail; inspect JSON caches directly if SilentExitError.
+		if _, ok := errors.AsType[*errs.SilentExitError](err); !ok {
+			t.Fatalf("unexpected headroom details error: %v", err)
+		}
+	}
+	var doc struct {
+		Caches []doctor.CacheUsage `json:"caches"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var sawImages, sawBuildCache bool
+	for _, c := range doc.Caches {
+		if c.Name == "docker-images" && c.Human == "2.0GB" && c.Details == "reclaimable 1.0GB (50%)" {
+			sawImages = true
+		}
+		if c.Name == "docker-build-cache" && c.Human == "9.5GB" && c.Details == "reclaimable 9.5GB" {
+			sawBuildCache = true
+		}
+	}
+	if !sawImages || !sawBuildCache {
+		t.Fatalf("expected docker-images and docker-build-cache in %+v", doc.Caches)
+	}
+
+	out.Reset()
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "docker" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if len(args) >= 3 && args[1] == "system" && args[2] == "df" {
+				return runner.CommandResult{}, &errs.TimeoutError{Command: "docker"}
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true}); err != nil {
+		if _, ok := errors.AsType[*errs.SilentExitError](err); !ok {
+			t.Fatalf("unexpected timeout headroom error: %v", err)
+		}
+	}
+	doc.Caches = nil
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	sawTimeout := false
+	for _, c := range doc.Caches {
+		if c.Name == "docker" && c.Human == "?" && c.Details == "timed out" {
+			sawTimeout = true
+		}
+	}
+	if !sawTimeout {
+		t.Fatalf("expected docker timeout cache entry in %+v", doc.Caches)
+	}
+
+	// Canceled context propagates context.Canceled without emitting output.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	out.Reset()
+	if err := doctor.Run(ctx, s, doctor.Options{Headroom: true, Details: true, AsJSON: true}); !errors.Is(err, context.Canceled) || out.Len() != 0 {
+		t.Fatalf("canceled headroom = (err=%v, out=%q), want (context.Canceled, empty)", err, out.String())
 	}
 }

@@ -78,4 +78,39 @@ func TestAgyProjectHelpersAndPiTrustEdges(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "true") {
 		t.Fatalf("expected updated true in %q (err=%v)", data, err)
 	}
+
+	// agyProjectFolders empty/missing fields and invalid resource shapes.
+	if got, err := agyProjectFolders(projFile, ""); err != nil || len(got) != 0 {
+		t.Fatalf("empty agyProjectFolders = (%v, %v)", got, err)
+	}
+	if got, err := agyProjectFolders(projFile, `{}`); err != nil || len(got) != 0 {
+		t.Fatalf("missing projectResources = (%v, %v)", got, err)
+	}
+	if _, err := agyProjectFolders(projFile, `{"projectResources":{"resources":"nope"}}`); err == nil {
+		t.Fatal("expected non-array resources error")
+	}
+	if _, err := agyProjectFolders(projFile, `{"projectResources":{"resources":["bad"]}}`); err == nil {
+		t.Fatal("expected non-object resource item error")
+	}
+
+	// syncTrustedList rejects non-array value.
+	badList := filepath.Join(home, "bad-list.json")
+	if err := os.WriteFile(badList, []byte(`{"trustedWorkspaces":"nope"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := syncTrustedList(badList, "trustedWorkspaces", []string{folder}, home, false, false); err == nil {
+		t.Fatal("expected non-array trustedWorkspaces error")
+	}
+
+	// readTrustText returns empty for missing file and rejects invalid UTF-8.
+	if txt, err := readTrustText(filepath.Join(home, "does-not-exist.json")); err != nil || txt != "" {
+		t.Fatalf("missing readTrustText = (%q, %v)", txt, err)
+	}
+	badUTF8 := filepath.Join(home, "bad-utf8.json")
+	if err := os.WriteFile(badUTF8, []byte{0xff, 0xfe}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readTrustText(badUTF8); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("expected invalid UTF-8 error, got %v", err)
+	}
 }

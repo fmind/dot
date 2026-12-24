@@ -9,6 +9,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/tailscale/hujson"
 )
 
 // JSONNumber stores a raw JSON numeric token so 64-bit integers never lose float64 precision.
@@ -115,91 +117,21 @@ func DeepMerge(base, override map[string]any) map[string]any {
 	return merged
 }
 
-// StripJSONC strips // and /* */ comments and trailing commas while failing closed on unclosed block comments.
+// StripJSONC strips // and /* */ comments and trailing commas while failing closed on malformed JSONC.
 func StripJSONC(text, label string) (string, error) {
-	noComments, err := stripJSONCComments(text, label)
+	if strings.TrimSpace(text) == "" {
+		return "", nil
+	}
+	out, err := hujson.Standardize([]byte(text))
 	if err != nil {
-		return "", err
+		// hujson rejects documents containing only whitespace and valid comments;
+		// preserve empty-object compatibility when appending a synthetic value parses cleanly.
+		if patched, pErr := hujson.Standardize([]byte(text + "\n{}")); pErr == nil && strings.TrimSpace(string(patched)) == "{}" {
+			return "", nil
+		}
+		return "", fmt.Errorf("%s: invalid JSONC: %w", label, err)
 	}
-	return stripJSONCTrailingCommas(noComments), nil
-}
-
-func copyJSONString(b *strings.Builder, s string, start int) int {
-	b.WriteByte(s[start])
-	i := start + 1
-	for i < len(s) {
-		ch := s[i]
-		b.WriteByte(ch)
-		i++
-		if ch == '\\' && i < len(s) {
-			b.WriteByte(s[i])
-			i++
-			continue
-		}
-		if ch == '"' {
-			break
-		}
-	}
-	return i
-}
-
-func stripJSONCComments(text, label string) (string, error) {
-	var out strings.Builder
-	out.Grow(len(text))
-	i := 0
-	for i < len(text) {
-		c := text[i]
-		if c == '"' {
-			i = copyJSONString(&out, text, i)
-			continue
-		}
-		if c == '/' && i+1 < len(text) && text[i+1] == '/' {
-			i += 2
-			for i < len(text) && text[i] != '\n' && text[i] != '\r' {
-				i++
-			}
-			continue
-		}
-		if c == '/' && i+1 < len(text) && text[i+1] == '*' {
-			end := strings.Index(text[i+2:], "*/")
-			if end < 0 {
-				return "", errors.New(label + ": unterminated block comment in JSONC")
-			}
-			out.WriteByte(' ')
-			i += 2 + end + 2
-			continue
-		}
-		out.WriteByte(c)
-		i++
-	}
-	return out.String(), nil
-}
-
-func stripJSONCTrailingCommas(s string) string {
-	var out strings.Builder
-	out.Grow(len(s))
-	i := 0
-	for i < len(s) {
-		c := s[i]
-		if c == '"' {
-			i = copyJSONString(&out, s, i)
-			continue
-		}
-		if c == ',' && isTrailingComma(s, i+1) {
-			i++
-			continue
-		}
-		out.WriteByte(c)
-		i++
-	}
-	return out.String()
-}
-
-func isTrailingComma(s string, j int) bool {
-	for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r') {
-		j++
-	}
-	return j < len(s) && (s[j] == '}' || s[j] == ']')
+	return string(out), nil
 }
 
 // ParseJSONObject parses a JSON or JSONC document and requires a top-level object.

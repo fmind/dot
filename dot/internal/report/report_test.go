@@ -133,15 +133,15 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 
 	var jsonPipe bytes.Buffer
 	var jsonTTY testkit.TTYBuffer
-	payload := map[string]int{"a": 1, "b": 2}
+	payload := map[string]int{"z": 2, "a": 1}
 	if err := report.WriteJSON(&jsonPipe, payload); err != nil {
 		t.Fatal(err)
 	}
 	if err := report.WriteJSON(&jsonTTY, payload); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(strings.TrimSpace(jsonPipe.String()), "\n") {
-		t.Fatalf("pipe JSON must be compact: %q", jsonPipe.String())
+	if jsonPipe.String() != "{\"a\":1,\"z\":2}\n" {
+		t.Fatalf("pipe JSON must be compact and deterministic: %q", jsonPipe.String())
 	}
 	if !strings.Contains(strings.TrimSpace(jsonTTY.String()), "\n  ") {
 		t.Fatalf("TTY JSON must be indented: %q", jsonTTY.String())

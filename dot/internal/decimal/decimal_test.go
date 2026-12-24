@@ -100,6 +100,12 @@ func TestFloorSqrtAndGrowthSum(t *testing.T) {
 	if _, err := decimal.GrowthSum(decimal.Zero(), 0, "g"); err == nil {
 		t.Fatal("expected months < 1 error")
 	}
+	// 1e26 + 1e26 fits in 28 digits on the final iteration when the unused trailing multiply is skipped.
+	if g, err := decimal.GrowthSum(decimal.MustParse("1e26"), 2, "g"); err != nil {
+		t.Fatalf("GrowthSum final-iteration boundary overflowed unexpectedly: %v", err)
+	} else if want := "100000000000000000000000002"; g.FormatExact() != want {
+		t.Fatalf("GrowthSum(1e26, 2) = %s, want %s", g.FormatExact(), want)
+	}
 }
 
 func TestDecimalProperties(t *testing.T) {

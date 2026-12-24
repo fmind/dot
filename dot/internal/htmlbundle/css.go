@@ -7,8 +7,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/tdewolff/parse/v2"
+	"github.com/tdewolff/parse/v2/css"
 
 	"github.com/fmind/dot/dot/internal/fsx"
 )
@@ -123,140 +124,9 @@ code, pre, .font-mono {
 )
 
 var (
-	cssURLStartRE      = regexp.MustCompile(`(?i)\burl\(`)
-	cssImageSetStartRE = regexp.MustCompile(`(?i)(?:-webkit-)?image-set\(`)
-	cssImportKeywordRE = regexp.MustCompile(`(?i)@import`)
-	cssEscapeRE        = regexp.MustCompile(`\\(?:\r\n|[\r\n\f]|([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))`)
+	cssEscapeRE  = regexp.MustCompile(`\\(?:\r\n|[\r\n\f]|([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))`)
+	cssNormLines = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\f", "\n")
 )
-
-func readCSSString(text string, start int) (value string, next int) {
-	quote := text[start]
-	idx := start + 1
-	var out strings.Builder
-	for idx < len(text) {
-		ch := text[idx]
-		if ch == '\\' && idx+1 < len(text) {
-			r, size := utf8.DecodeRuneInString(text[idx+1:])
-			out.WriteRune(r)
-			idx += 1 + size
-			continue
-		}
-		if ch == quote {
-			return out.String(), idx + 1
-		}
-		r, size := utf8.DecodeRuneInString(text[idx:])
-		out.WriteRune(r)
-		idx += size
-	}
-	return out.String(), idx
-}
-
-func consumeCSSBalanced(text string, start int) (body string, next int) {
-	depth := 1
-	idx := start
-	var quote byte
-	escaped := false
-	for idx < len(text) && depth > 0 {
-		ch := text[idx]
-		switch {
-		case escaped:
-			escaped = false
-		case ch == '\\':
-			escaped = true
-		case quote != 0:
-			if ch == quote {
-				quote = 0
-			}
-		case ch == '\'' || ch == '"':
-			quote = ch
-		case ch == '(':
-			depth++
-		case ch == ')':
-			depth--
-			if depth == 0 {
-				return text[start:idx], idx + 1
-			}
-		}
-		idx++
-	}
-	return text[start:], idx
-}
-
-func iterImageSetBodies(cssText string) []string {
-	matches := cssImageSetStartRE.FindAllStringSubmatchIndex(cssText, -1)
-	bodies := make([]string, 0, len(matches))
-	for _, m := range matches {
-		body, _ := consumeCSSBalanced(cssText, m[1])
-		bodies = append(bodies, body)
-	}
-	return bodies
-}
-
-func iterCSSURLTargets(cssText string) []string {
-	matches := cssURLStartRE.FindAllStringSubmatchIndex(cssText, -1)
-	targets := make([]string, 0, len(matches))
-	for _, m := range matches {
-		raw, _ := consumeCSSBalanced(cssText, m[1])
-		stripped := strings.TrimSpace(raw)
-		if stripped == "" {
-			continue
-		}
-		target := stripped
-		if stripped[0] == '\'' || stripped[0] == '"' {
-			target, _ = readCSSString(stripped, 0)
-		}
-		if t := strings.TrimSpace(target); t != "" {
-			targets = append(targets, t)
-		}
-	}
-	return targets
-}
-
-func isASCIIAlphaOrIdent(r rune) bool {
-	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_' || r == '-'
-}
-
-func isASCIIAlnumOrIdent(r rune) bool {
-	return isASCIIAlphaOrIdent(r) || (r >= '0' && r <= '9')
-}
-
-func iterImageSetStringURLs(body string) []string {
-	var urls []string
-	idx, n := 0, len(body)
-	for idx < n {
-		ch := body[idx]
-		if ch == '\'' || ch == '"' {
-			val, next := readCSSString(body, idx)
-			urls = append(urls, val)
-			idx = next
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(body[idx:])
-		if unicode.IsLetter(r) || r == '_' || r == '-' {
-			start := idx
-			idx += size
-			for idx < n {
-				nr, nsize := utf8.DecodeRuneInString(body[idx:])
-				if unicode.IsLetter(nr) || unicode.IsDigit(nr) || nr == '_' || nr == '-' {
-					idx += nsize
-					continue
-				}
-				break
-			}
-			if idx < n && body[idx] == '(' {
-				name := strings.ToLower(body[start:idx])
-				inner, next := consumeCSSBalanced(body, idx+1)
-				if name != "type" && name != "url" {
-					urls = append(urls, iterImageSetStringURLs(inner)...)
-				}
-				idx = next
-			}
-			continue
-		}
-		idx += size
-	}
-	return urls
-}
 
 func decodeCSSCodePoint(hexDigits string) rune {
 	cp, err := strconv.ParseUint(hexDigits, 16, 32)
@@ -288,103 +158,56 @@ func unescapeCSS(cssText string) string {
 	return out.String()
 }
 
-func isCSSIdentByte(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+func unquoteCSSString(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	if raw[0] == '\'' || raw[0] == '"' {
+		quote := raw[0]
+		body := raw[1:]
+		if len(body) > 0 && body[len(body)-1] == quote && !hasOddTrailingBackslashes(body[:len(body)-1]) {
+			body = body[:len(body)-1]
+		}
+		return unescapeCSS(body)
+	}
+	return unescapeCSS(raw)
 }
 
-func iterCSSImportTargets(cssText string) []string {
-	var targets []string
-	for _, loc := range cssImportKeywordRE.FindAllStringIndex(cssText, -1) {
-		idx := loc[1]
-		if idx < len(cssText) && isCSSIdentByte(cssText[idx]) {
+func hasOddTrailingBackslashes(s string) bool {
+	count := 0
+	for i := len(s) - 1; i >= 0 && s[i] == '\\'; i-- {
+		count++
+	}
+	return count%2 == 1
+}
+
+func extractURLTarget(raw string) string {
+	_, inner, ok := strings.Cut(raw, "(")
+	if !ok {
+		return ""
+	}
+	if len(inner) > 0 && inner[len(inner)-1] == ')' && !hasOddTrailingBackslashes(inner[:len(inner)-1]) {
+		inner = inner[:len(inner)-1]
+	}
+	trimmed := strings.TrimSpace(inner)
+	if trimmed == "" {
+		return ""
+	}
+	if trimmed[0] == '\'' || trimmed[0] == '"' {
+		return strings.TrimSpace(unquoteCSSString(trimmed))
+	}
+	return strings.TrimSpace(unescapeCSS(trimmed))
+}
+
+func consumeUnquotedURLTail(src string, start int) int {
+	idx := start
+	for idx < len(src) {
+		ch := src[idx]
+		if ch == '\\' && idx+1 < len(src) {
+			idx += 2
 			continue
 		}
-		for idx < len(cssText) && isASCIIWhitespace(cssText[idx]) {
-			idx++
-		}
-		if idx >= len(cssText) {
-			continue
-		}
-		var target string
-		switch {
-		case cssText[idx] == '\'' || cssText[idx] == '"':
-			target, _ = readCSSString(cssText, idx)
-		case idx+4 <= len(cssText) && strings.EqualFold(cssText[idx:idx+4], "url("):
-			inner, _ := consumeCSSBalanced(cssText, idx+4)
-			trimmed := strings.TrimSpace(inner)
-			if trimmed != "" && (trimmed[0] == '\'' || trimmed[0] == '"') {
-				target, _ = readCSSString(trimmed, 0)
-			} else {
-				target = trimmed
-			}
-		default:
-			end := idx
-			for end < len(cssText) && cssText[end] != ';' && cssText[end] != '}' && cssText[end] != '\n' && cssText[end] != '\r' && cssText[end] != '\f' {
-				end++
-			}
-			target = cssText[idx:end]
-		}
-		if t := strings.TrimSpace(target); t != "" {
-			targets = append(targets, t)
-		}
-	}
-	return targets
-}
-
-func scanCSSForAssets(cssText, location string) []string {
-	var found []string
-	for _, target := range iterCSSImportTargets(cssText) {
-		if !isFragmentOrEmpty(target) {
-			found = append(found, location+": disallowed CSS @import ("+target+")")
-		}
-	}
-	for _, target := range iterCSSURLTargets(cssText) {
-		if target != "" && !isInlineAssetURL(target) {
-			found = append(found, location+": disallowed CSS url() asset ("+target+")")
-		}
-	}
-	for _, rawBody := range iterImageSetBodies(cssText) {
-		for _, target := range iterImageSetStringURLs(rawBody) {
-			t := strings.TrimSpace(target)
-			if t != "" && !isInlineAssetURL(t) {
-				found = append(found, location+": disallowed CSS image-set() asset ("+t+")")
-			}
-		}
-	}
-	return found
-}
-
-func auditCSSText(cssText, location string, seen map[string]struct{}, findings *[]string) {
-	// Use two spaces so a preceding CSS hex escape consumes at most one space and preserves token boundaries.
-	cleaned := stripCSSComments(cssText, "  ")
-	decoded := unescapeCSS(cleaned)
-	candidates := scanCSSForAssets(cleaned, location)
-	if decoded != cleaned {
-		candidates = append(candidates, scanCSSForAssets(decoded, location)...)
-	}
-	for _, item := range candidates {
-		if _, exists := seen[item]; !exists {
-			seen[item] = struct{}{}
-			*findings = append(*findings, item)
-		}
-	}
-}
-
-func isHexDigit(r rune) bool {
-	return (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')
-}
-
-func copyCSSStringRunes(runes []rune, start int, out *strings.Builder) int {
-	quote := runes[start]
-	out.WriteRune(quote)
-	idx, n := start+1, len(runes)
-	for idx < n {
-		cur := runes[idx]
-		out.WriteRune(cur)
-		if cur == '\\' && idx+1 < n {
-			idx++
-			out.WriteRune(runes[idx])
-		} else if cur == quote || cur == '\n' {
+		if ch == ')' {
 			return idx + 1
 		}
 		idx++
@@ -392,152 +215,230 @@ func copyCSSStringRunes(runes []rune, start int, out *strings.Builder) int {
 	return idx
 }
 
-func isCSSIdentStart(runes []rune, idx int) bool {
-	r := runes[idx]
-	if isASCIIAlphaOrIdent(r) || unicode.IsLetter(r) || r >= 0x80 {
-		return true
-	}
-	return r == '\\' && idx+1 < len(runes) && runes[idx+1] != '\n'
+type cssStream struct {
+	src string
+	pos int
+	lex *css.Lexer
 }
 
-func readCSSIdentLower(runes []rune, start int) (ident string, next int) {
-	n := len(runes)
-	idx := start
-	var decoded strings.Builder
-	for idx < n {
-		r := runes[idx]
-		if r == '\\' && idx+1 < n && runes[idx+1] != '\n' {
-			idx++
-			hexStart := idx
-			for idx < n && idx-hexStart < 6 && isHexDigit(runes[idx]) {
-				idx++
-			}
-			if idx > hexStart {
-				decoded.WriteRune(decodeCSSCodePoint(string(runes[hexStart:idx])))
-				if idx < n && (runes[idx] == ' ' || runes[idx] == '\t' || runes[idx] == '\n') {
-					idx++
-				}
-			} else {
-				decoded.WriteRune(runes[idx])
-				idx++
-			}
-			continue
-		}
-		if isASCIIAlnumOrIdent(r) || unicode.IsLetter(r) || unicode.IsDigit(r) || r >= 0x80 {
-			decoded.WriteRune(r)
-			idx++
-			continue
-		}
-		break
-	}
-	return strings.ToLower(decoded.String()), idx
+func newCSSStream(raw string) *cssStream {
+	norm := cssNormLines.Replace(raw)
+	return &cssStream{src: norm, lex: css.NewLexer(parse.NewInputString(norm))}
 }
 
-func consumeCSSNumber(runes []rune, start int) int {
-	n := len(runes)
-	idx := start
-	for idx < n && runes[idx] >= '0' && runes[idx] <= '9' {
-		idx++
+func (s *cssStream) next() (tt css.TokenType, raw string) {
+	tt, data := s.lex.Next()
+	if tt == css.ErrorToken {
+		return tt, ""
 	}
-	if idx+1 < n && runes[idx] == '.' && runes[idx+1] >= '0' && runes[idx+1] <= '9' {
-		idx++
-		for idx < n && runes[idx] >= '0' && runes[idx] <= '9' {
-			idx++
+	tokStart := s.pos
+	raw = string(data)
+	s.pos = min(s.pos+len(raw), len(s.src))
+	// parse/v2/css misclassifies escaped forms (e.g. u\72 l( as FunctionToken and \\url( as URLToken)
+	// because consumeIdentlike strips backslashes literally instead of decoding CSS escapes.
+	if tt == css.FunctionToken && strings.ToLower(unescapeCSS(raw)) == "url(" {
+		peek := s.pos
+		for peek < len(s.src) && isASCIIWhitespace(s.src[peek]) {
+			peek++
+		}
+		if peek < len(s.src) && s.src[peek] != '\'' && s.src[peek] != '"' {
+			end := consumeUnquotedURLTail(s.src, peek)
+			s.pos = end
+			s.lex = css.NewLexer(parse.NewInputString(s.src[end:]))
+			return css.URLToken, s.src[tokStart:end]
 		}
 	}
-	if idx < n && (runes[idx] == 'e' || runes[idx] == 'E') {
-		exp := idx + 1
-		if exp < n && (runes[exp] == '+' || runes[exp] == '-') {
-			exp++
-		}
-		if exp < n && runes[exp] >= '0' && runes[exp] <= '9' {
-			idx = exp
-			for idx < n && runes[idx] >= '0' && runes[idx] <= '9' {
-				idx++
-			}
+	if tt == css.URLToken || tt == css.BadURLToken {
+		if prefix, _, ok := strings.Cut(raw, "("); ok && strings.ToLower(unescapeCSS(prefix)) != "url" {
+			end := tokStart + len(prefix) + 1
+			s.pos = end
+			s.lex = css.NewLexer(parse.NewInputString(s.src[end:]))
+			return css.FunctionToken, s.src[tokStart:end]
 		}
 	}
-	if idx < n && isCSSIdentStart(runes, idx) {
-		_, idx = readCSSIdentLower(runes, idx)
-	}
-	return idx
-}
-
-func copyUnquotedURL(runes []rune, start, prefixEnd int, out *strings.Builder) int {
-	n := len(runes)
-	out.WriteString(string(runes[start:prefixEnd]))
-	idx := prefixEnd
-	for idx < n && (runes[idx] == ' ' || runes[idx] == '\t' || runes[idx] == '\n') {
-		out.WriteRune(runes[idx])
-		idx++
-	}
-	if idx >= n || runes[idx] == '\'' || runes[idx] == '"' {
-		return idx
-	}
-	for idx < n {
-		cur := runes[idx]
-		out.WriteRune(cur)
-		if cur == '\\' && idx+1 < n {
-			idx++
-			out.WriteRune(runes[idx])
-		} else if cur == ')' {
-			return idx + 1
-		}
-		idx++
-	}
-	return idx
+	return tt, raw
 }
 
 // StripCSSComments removes CSS block comments per CSS Syntax Level 3 string, escape, and url() rules.
 func StripCSSComments(cssText string) string {
-	return stripCSSComments(cssText, " ")
-}
-
-func stripCSSComments(cssText, replacement string) string {
-	norm := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\f", "\n").Replace(cssText)
-	runes := []rune(norm)
+	s := newCSSStream(cssText)
 	var out strings.Builder
-	out.Grow(len(norm))
-	idx, n := 0, len(runes)
-	for idx < n {
-		r := runes[idx]
-		switch {
-		case r == '\'' || r == '"':
-			idx = copyCSSStringRunes(runes, idx, &out)
-		case (r >= '0' && r <= '9') || (r == '.' && idx+1 < n && runes[idx+1] >= '0' && runes[idx+1] <= '9'):
-			end := consumeCSSNumber(runes, idx)
-			out.WriteString(string(runes[idx:end]))
-			idx = end
-		case isCSSIdentStart(runes, idx):
-			ident, end := readCSSIdentLower(runes, idx)
-			if ident == "url" && end < n && runes[end] == '(' {
-				idx = copyUnquotedURL(runes, idx, end+1, &out)
-			} else {
-				out.WriteString(string(runes[idx:end]))
-				idx = end
-			}
-		case r == '\\' && idx+1 < n:
-			out.WriteRune(r)
-			out.WriteRune(runes[idx+1])
-			idx += 2
-		case r == '/' && idx+1 < n && runes[idx+1] == '*':
-			out.WriteString(replacement)
-			idx = skipBlockComment(runes, idx+2)
-		default:
-			out.WriteRune(r)
-			idx++
+	out.Grow(len(s.src))
+	for {
+		tt, raw := s.next()
+		if tt == css.ErrorToken {
+			return out.String()
 		}
+		if tt == css.CommentToken {
+			out.WriteByte(' ')
+			continue
+		}
+		out.WriteString(raw)
 	}
-	return out.String()
 }
 
-func skipBlockComment(runes []rune, start int) int {
-	for i := start; i+1 < len(runes); i++ {
-		if runes[i] == '*' && runes[i+1] == '/' {
-			return i + 2
+func addUniqueFinding(item string, seen map[string]struct{}, findings *[]string) {
+	if _, exists := seen[item]; !exists {
+		seen[item] = struct{}{}
+		*findings = append(*findings, item)
+	}
+}
+
+func readFunctionURLTarget(s *cssStream) string {
+	depth := 1
+	var buf strings.Builder
+	var quoted string
+	var hasQuoted bool
+	for depth > 0 {
+		tt, raw := s.next()
+		switch tt {
+		case css.ErrorToken:
+			if hasQuoted {
+				return quoted
+			}
+			return strings.TrimSpace(unescapeCSS(buf.String()))
+		case css.CommentToken:
+			continue
+		case css.FunctionToken, css.LeftParenthesisToken:
+			depth++
+			buf.WriteString(raw)
+		case css.RightParenthesisToken:
+			depth--
+			if depth > 0 {
+				buf.WriteString(raw)
+			}
+		case css.StringToken, css.BadStringToken:
+			if depth == 1 && !hasQuoted && strings.TrimSpace(buf.String()) == "" {
+				quoted = strings.TrimSpace(unquoteCSSString(raw))
+				hasQuoted = true
+				continue
+			}
+			buf.WriteString(raw)
+		default:
+			buf.WriteString(raw)
 		}
 	}
-	return len(runes)
+	if hasQuoted {
+		return quoted
+	}
+	return strings.TrimSpace(unescapeCSS(buf.String()))
+}
+
+func scanImportTarget(s *cssStream) string {
+	for {
+		tt, raw := s.next()
+		switch tt {
+		case css.ErrorToken:
+			return ""
+		case css.WhitespaceToken, css.CommentToken:
+			continue
+		case css.StringToken, css.BadStringToken:
+			return strings.TrimSpace(unquoteCSSString(raw))
+		case css.URLToken, css.BadURLToken:
+			return extractURLTarget(raw)
+		case css.FunctionToken:
+			if strings.ToLower(unescapeCSS(raw)) == "url(" {
+				return readFunctionURLTarget(s)
+			}
+			return scanMalformedImport(s, raw)
+		default:
+			return scanMalformedImport(s, raw)
+		}
+	}
+}
+
+func scanMalformedImport(s *cssStream, first string) string {
+	if first == ";" || first == "}" {
+		return ""
+	}
+	var buf strings.Builder
+	buf.WriteString(first)
+	for {
+		tt, raw := s.next()
+		if tt == css.ErrorToken || tt == css.SemicolonToken || tt == css.RightBraceToken {
+			break
+		}
+		if tt == css.CommentToken {
+			continue
+		}
+		if strings.ContainsRune(raw, '\n') {
+			head, _, _ := strings.Cut(raw, "\n")
+			buf.WriteString(head)
+			break
+		}
+		buf.WriteString(raw)
+	}
+	return strings.TrimSpace(unescapeCSS(buf.String()))
+}
+
+func auditImageSet(s *cssStream, location string, seen map[string]struct{}, findings *[]string) {
+	stack := []string{"image-set("}
+	for len(stack) > 0 {
+		tt, raw := s.next()
+		switch tt {
+		case css.ErrorToken:
+			return
+		case css.CommentToken, css.WhitespaceToken:
+			continue
+		case css.FunctionToken:
+			name := strings.ToLower(unescapeCSS(raw))
+			if name == "url(" {
+				if target := readFunctionURLTarget(s); target != "" && !isInlineAssetURL(target) {
+					addUniqueFinding(location+": disallowed CSS url() asset ("+target+")", seen, findings)
+				}
+				continue
+			}
+			stack = append(stack, name)
+		case css.LeftParenthesisToken:
+			stack = append(stack, "(")
+		case css.RightParenthesisToken:
+			stack = stack[:len(stack)-1]
+		case css.URLToken, css.BadURLToken:
+			if target := extractURLTarget(raw); target != "" && !isInlineAssetURL(target) {
+				addUniqueFinding(location+": disallowed CSS url() asset ("+target+")", seen, findings)
+			}
+		case css.StringToken, css.BadStringToken:
+			if stack[len(stack)-1] == "type(" {
+				continue
+			}
+			if target := strings.TrimSpace(unquoteCSSString(raw)); target != "" && !isInlineAssetURL(target) {
+				addUniqueFinding(location+": disallowed CSS image-set() asset ("+target+")", seen, findings)
+			}
+		default:
+		}
+	}
+}
+
+func auditCSSText(cssText, location string, seen map[string]struct{}, findings *[]string) {
+	s := newCSSStream(cssText)
+	for {
+		tt, raw := s.next()
+		switch tt {
+		case css.ErrorToken:
+			return
+		case css.AtKeywordToken:
+			if strings.ToLower(unescapeCSS(raw)) == "@import" {
+				if target := scanImportTarget(s); target != "" && !isFragmentOrEmpty(target) {
+					addUniqueFinding(location+": disallowed CSS @import ("+target+")", seen, findings)
+				}
+			}
+		case css.URLToken, css.BadURLToken:
+			if target := extractURLTarget(raw); target != "" && !isInlineAssetURL(target) {
+				addUniqueFinding(location+": disallowed CSS url() asset ("+target+")", seen, findings)
+			}
+		case css.FunctionToken:
+			name := strings.ToLower(unescapeCSS(raw))
+			switch name {
+			case "url(":
+				if target := readFunctionURLTarget(s); target != "" && !isInlineAssetURL(target) {
+					addUniqueFinding(location+": disallowed CSS url() asset ("+target+")", seen, findings)
+				}
+			case "image-set(", "-webkit-image-set(":
+				auditImageSet(s, location, seen, findings)
+			}
+		default:
+		}
+	}
 }
 
 func discoverFmindThemeFiles() (tailwindPath, daisyPath string, ok bool) {

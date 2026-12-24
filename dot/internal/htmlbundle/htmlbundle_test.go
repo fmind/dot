@@ -6,6 +6,7 @@ import (
 	stdhtml "html"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -213,6 +214,216 @@ func TestRunBundleAndCheckUnit(t *testing.T) {
 	}
 }
 
+func TestAuditHTMLCSSImportFunctionURLAndEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bypass_regression_escaped_url_in_image_set", func(t *testing.T) {
+		t.Parallel()
+		doc := `<!doctype html><style>.a{background-image:image-set(u\72 l("data:image/png;base64,AA==") 1x, "https://attacker.example/evil.png" 2x)}</style>`
+		findings := htmlbundle.AuditHTML(doc, 0)
+		if !strings.Contains(strings.Join(findings, "\n"), "attacker.example/evil.png") {
+			t.Fatalf("expected attacker.example/evil.png finding, got %v", findings)
+		}
+	})
+
+	t.Run("read_function_url_and_image_set", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			name string
+			doc  string
+			want []string
+		}{
+			{
+				name: "import_quoted",
+				doc:  `<!doctype html><style>@import u\72 l("https://attacker.example/quoted.css");</style>`,
+				want: []string{"attacker.example/quoted.css"},
+			},
+			{
+				name: "import_comment_and_layer",
+				doc:  `<!doctype html><style>@import u\72 l(/* c */ "https://attacker.example/comment.css" layer(base));</style>`,
+				want: []string{"attacker.example/comment.css"},
+			},
+			{
+				name: "import_nested_parens",
+				doc:  `<!doctype html><style>@import u\72 l(https://attacker.example/nested(1).css);</style>`,
+				want: []string{"attacker.example/nested(1)"},
+			},
+			{
+				name: "import_quoted_nested_parens",
+				doc:  `<!doctype html><style>@import u\72 l("https://attacker.example/nested(1).css");</style>`,
+				want: []string{"attacker.example/nested(1).css"},
+			},
+			{
+				name: "import_unterminated_unquoted",
+				doc:  `<!doctype html><style>@import u\72 l(https://attacker.example/eof`,
+				want: []string{"attacker.example/eof"},
+			},
+			{
+				name: "background_unterminated_quoted",
+				doc:  `<!doctype html><style>.a{background:u\72 l("https://attacker.example/q-eof"`,
+				want: []string{"attacker.example/q-eof"},
+			},
+			{
+				name: "background_mixed_prefix_before_string",
+				doc:  `<!doctype html><style>.a{background:u\72 l(prefix "https://attacker.example/mixed.png")}</style>`,
+				want: []string{"attacker.example/mixed.png"},
+			},
+			{
+				name: "image_set_fn_and_url",
+				doc:  `<!doctype html><style>.a{background-image:image-set(u\72 l("https://attacker.example/is-fn.png") 1x, url(https://attacker.example/is-url.png) 2x)}</style>`,
+				want: []string{"attacker.example/is-fn.png", "attacker.example/is-url.png"},
+			},
+			{
+				name: "image_set_nested_parens",
+				doc:  `<!doctype html><style>.a{background-image:image-set((x) "https://attacker.example/is-paren.png" 1x)}</style>`,
+				want: []string{"attacker.example/is-paren.png"},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				joined := strings.Join(htmlbundle.AuditHTML(tc.doc, 0), "\n")
+				for _, want := range tc.want {
+					if !strings.Contains(joined, want) {
+						t.Fatalf("missing %q in findings: %q", want, joined)
+					}
+				}
+			})
+		}
+		if f := htmlbundle.AuditHTML(`<!doctype html><style>.a{background-image:image-set(`, 0); len(f) != 0 {
+			t.Fatalf("unterminated image-set( should not emit findings or panic, got %v", f)
+		}
+	})
+
+	t.Run("malformed_imports", func(t *testing.T) {
+		t.Parallel()
+		for name, tc := range map[string]struct {
+			doc  string
+			want string
+		}{
+			"bare":    {`<!doctype html><style>@import https://attacker.example/bare.css;</style>`, "attacker.example/bare.css"},
+			"comment": {`<!doctype html><style>@import https://attacker.example/c/*skip*/.css}</style>`, "attacker.example/c.css"},
+			"newline": {`<!doctype html><style>@import https://attacker.example/eol` + "\nbody{color:#000}</style>", "attacker.example/eol"},
+			"func":    {`<!doctype html><style>@import foo(https://attacker.example/fn.css);</style>`, "foo(https://attacker.example/fn.css)"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				joined := strings.Join(htmlbundle.AuditHTML(tc.doc, 0), "\n")
+				if !strings.Contains(joined, tc.want) {
+					t.Fatalf("missing %q in findings: %q", tc.want, joined)
+				}
+			})
+		}
+		for name, doc := range map[string]string{
+			"semicolon": `<!doctype html><style>@import ;</style>`,
+			"brace":     `<!doctype html><style>@import }</style>`,
+			"eof":       `<!doctype html><style>@import`,
+		} {
+			t.Run("clean_"+name, func(t *testing.T) {
+				t.Parallel()
+				if f := htmlbundle.AuditHTML(doc, 0); len(f) != 0 {
+					t.Fatalf("expected 0 findings for %s, got %v", name, f)
+				}
+			})
+		}
+	})
+
+	t.Run("meta_refresh_srcset_and_size_commas", func(t *testing.T) {
+		t.Parallel()
+		metaCases := []struct {
+			name string
+			doc  string
+			want string
+		}{
+			{"single_quoted", `<!doctype html><meta http-equiv="refresh" content="0; url='https://attacker.example/sq'">`, "attacker.example/sq"},
+			{"double_quoted", `<!doctype html><meta http-equiv="refresh" content='0; url="https://attacker.example/dq"'>`, "attacker.example/dq"},
+			{"bare_no_timeout", `<!doctype html><meta http-equiv="refresh" content="https://attacker.example/bare">`, "attacker.example/bare"},
+		}
+		for _, tc := range metaCases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				joined := strings.Join(htmlbundle.AuditHTML(tc.doc, 0), "\n")
+				if !strings.Contains(joined, tc.want) {
+					t.Fatalf("missing %q in findings: %q", tc.want, joined)
+				}
+			})
+		}
+		if f := htmlbundle.AuditHTML(`<!doctype html><meta http-equiv="refresh" content="">`, 0); len(f) != 0 {
+			t.Fatalf("empty meta refresh should be clean, got %v", f)
+		}
+
+		srcsetJoined := strings.Join(htmlbundle.AuditHTML(`<!doctype html><img srcset="https://attacker.example/a.png,https://attacker.example/b.png">`, 0), "\n")
+		if !strings.Contains(srcsetJoined, "attacker.example/a.png") || !strings.Contains(srcsetJoined, "attacker.example/b.png") {
+			t.Fatalf("expected both srcset URLs flagged, got %q", srcsetJoined)
+		}
+
+		doc1k := "<!doctype html><p>" + strings.Repeat("a", 1024) + "</p>"
+		if joined := strings.Join(htmlbundle.AuditHTML(doc1k, 1000), "\n"); !strings.Contains(joined, "1,000") {
+			t.Fatalf("expected formatted 1,000 limit in findings, got %q", joined)
+		}
+		doc100k := "<!doctype html><p>" + strings.Repeat("a", 100024) + "</p>"
+		if joined := strings.Join(htmlbundle.AuditHTML(doc100k, 100000), "\n"); !strings.Contains(joined, "100,000") {
+			t.Fatalf("expected formatted 100,000 limit in findings, got %q", joined)
+		}
+	})
+}
+
+func TestRunBundleTextOutput(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	cleanBody := filepath.Join(tmp, "clean.html")
+	if err := os.WriteFile(cleanBody, []byte("<p>Hello</p>\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badBody := filepath.Join(tmp, "bad.html")
+	if err := os.WriteFile(badBody, []byte(`<img src="https://attacker.example/x.png">`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fr := &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) {
+			return "/fake/" + name, name == "tailwindcss-extra"
+		},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			for i := range len(args) - 1 {
+				if args[i] == "-o" {
+					_ = os.WriteFile(args[i+1], []byte(".p{margin:0}"), 0o600)
+				}
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+
+	var out, errBuf bytes.Buffer
+	st := dotcli.New("", true, strings.NewReader(""), &out, &errBuf)
+	st.Runner = fr
+	if err := htmlbundle.RunBundle(t.Context(), st, htmlbundle.BundleOptions{
+		Body:   cleanBody,
+		Output: filepath.Join(tmp, "clean-out.html"),
+		Theme:  "neutral",
+	}); err != nil {
+		t.Fatalf("clean text RunBundle failed: %v", err)
+	}
+	for _, want := range []string{"ok: true", "bytes:", "findings: []"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in clean RunBundle text output:\n%s", want, out.String())
+		}
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	err := htmlbundle.RunBundle(t.Context(), st, htmlbundle.BundleOptions{
+		Body:   badBody,
+		Output: filepath.Join(tmp, "bad-out.html"),
+		Theme:  "neutral",
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	if !strings.Contains(out.String(), "findings:") || !strings.Contains(out.String(), "error:") || !strings.Contains(errBuf.String(), "Error:") {
+		t.Fatalf("unexpected failing RunBundle text output: stdout=%q stderr=%q", out.String(), errBuf.String())
+	}
+}
+
 func TestStripCSSCommentsPropertyNoPanicAndCatchesExternalURL(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(rt *rapid.T) {
@@ -231,4 +442,17 @@ func FuzzAuditHTML(f *testing.F) {
 	f.Fuzz(func(_ *testing.T, input string) {
 		_ = htmlbundle.AuditHTML(input, htmlbundle.DefaultMaxBytes)
 	})
+}
+
+func TestAuditHTMLRejectsFrameSrc(t *testing.T) {
+	t.Parallel()
+	for _, snippet := range []string{
+		`<!doctype html><html><frameset><frame src="https://example.com/a.html"></frameset></html>`,
+		`<!doctype html><html><frameset><frame src="data:text/html,hi"></frameset></html>`,
+	} {
+		findings := htmlbundle.AuditHTML(snippet, 0)
+		if !slices.ContainsFunc(findings, func(s string) bool { return strings.Contains(s, "<frame src>") }) {
+			t.Fatalf("expected <frame src> finding for %s, got %v", snippet, findings)
+		}
+	}
 }

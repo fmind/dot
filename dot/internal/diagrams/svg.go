@@ -17,6 +17,7 @@ import (
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -52,6 +53,14 @@ type SVGOptions struct {
 	Files     []string
 	Width     float64
 	RenderDir string
+	AsJSON    bool
+}
+
+type svgFileReport struct {
+	Path     string   `json:"path"`
+	Passed   bool     `json:"passed"`
+	Findings []string `json:"findings"`
+	Rendered []string `json:"rendered,omitempty"`
 }
 
 func hasUnsafePI(text string) bool {
@@ -524,6 +533,52 @@ func checkDuplicateStems(files []string) error {
 	return fmt.Errorf("render error: duplicate SVG stem(s) would overwrite PNG output: %s", strings.Join(dupes, ", "))
 }
 
+func checkOneSVGFile(ctx context.Context, state *dotcli.State, p string, opts SVGOptions) (svgFileReport, error) {
+	text, readErrs := readSVGSource(p)
+	var problems []string
+	var w, h float64
+	var hasSize bool
+	if len(readErrs) > 0 {
+		problems = readErrs
+	} else {
+		problems, w, h, hasSize = CheckSVGText(text, opts.Width)
+	}
+	if len(problems) > 0 {
+		if !opts.AsJSON {
+			for _, prob := range problems {
+				_, _ = fmt.Fprintf(state.Stdout, "%s: %s\n", p, prob)
+			}
+		}
+		return svgFileReport{Path: p, Passed: false, Findings: problems}, nil
+	}
+	rec := svgFileReport{Path: p, Passed: true, Findings: []string{}}
+	if !opts.AsJSON {
+		_, _ = fmt.Fprintf(state.Stdout, "%s: ok\n", p)
+	}
+	if opts.RenderDir == "" {
+		return rec, nil
+	}
+	shots, err := renderSVG(ctx, state.Runner, p, opts.RenderDir, text, w, h, hasSize)
+	if err != nil {
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return rec, cerr
+		}
+		rec.Passed = false
+		rec.Findings = []string{"render error: " + err.Error()}
+		if !opts.AsJSON {
+			_, _ = fmt.Fprintf(state.Stderr, "%s: render error: %v\n", p, err)
+		}
+		return rec, nil
+	}
+	rec.Rendered = shots
+	if !opts.AsJSON {
+		for _, shot := range shots {
+			_, _ = fmt.Fprintf(state.Stdout, "%s: rendered %s\n", p, shot)
+		}
+	}
+	return rec, nil
+}
+
 // RunCheckSVG executes `dot tool diagrams check-svg`.
 func RunCheckSVG(ctx context.Context, state *dotcli.State, opts SVGOptions) error {
 	if math.IsNaN(opts.Width) || math.IsInf(opts.Width, 0) || opts.Width < 0 {
@@ -538,38 +593,26 @@ func RunCheckSVG(ctx context.Context, state *dotcli.State, opts SVGOptions) erro
 		}
 	}
 	failed := false
+	reports := make([]svgFileReport, 0, len(opts.Files))
 	for _, p := range opts.Files {
-		text, readErrs := readSVGSource(p)
-		var problems []string
-		var w, h float64
-		var hasSize bool
-		if len(readErrs) > 0 {
-			problems = readErrs
-		} else {
-			problems, w, h, hasSize = CheckSVGText(text, opts.Width)
-		}
-		if len(problems) > 0 {
-			failed = true
-			for _, prob := range problems {
-				_, _ = fmt.Fprintf(state.Stdout, "%s: %s\n", p, prob)
-			}
-			continue
-		}
-		_, _ = fmt.Fprintf(state.Stdout, "%s: ok\n", p)
-		if opts.RenderDir == "" {
-			continue
-		}
-		shots, err := renderSVG(ctx, state.Runner, p, opts.RenderDir, text, w, h, hasSize)
+		rec, err := checkOneSVGFile(ctx, state, p, opts)
 		if err != nil {
-			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
-				return cerr
-			}
-			failed = true
-			_, _ = fmt.Fprintf(state.Stderr, "%s: render error: %v\n", p, err)
-			continue
+			return err
 		}
-		for _, shot := range shots {
-			_, _ = fmt.Fprintf(state.Stdout, "%s: rendered %s\n", p, shot)
+		if !rec.Passed {
+			failed = true
+		}
+		reports = append(reports, rec)
+	}
+	if opts.AsJSON {
+		if err := report.WriteJSON(state.Stdout, struct {
+			Passed bool            `json:"passed"`
+			Files  []svgFileReport `json:"files"`
+		}{
+			Passed: !failed,
+			Files:  reports,
+		}); err != nil {
+			return err
 		}
 	}
 	if failed {

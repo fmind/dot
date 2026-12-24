@@ -9,7 +9,10 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -36,14 +39,20 @@ type Options struct {
 }
 
 type checkProvider struct {
-	Provider string `json:"provider"`
-	Status   string `json:"status"`
-	Error    string `json:"error,omitempty"`
+	Provider        string   `json:"provider"`
+	Status          string   `json:"status"`
+	Error           string   `json:"error,omitempty"`
+	MissingScopes   []string `json:"missing_scopes,omitempty"`
+	ExcessScopes    []string `json:"excess_scopes,omitempty"`
+	ForbiddenScopes []string `json:"forbidden_scopes,omitempty"`
+	Remedy          string   `json:"remedy,omitempty"`
 }
 
 type dryRunProvider struct {
-	Provider string     `json:"provider"`
-	Commands [][]string `json:"commands"`
+	Provider     string     `json:"provider"`
+	Commands     [][]string `json:"commands"`
+	Scopes       []string   `json:"scopes,omitempty"`
+	RemoveScopes []string   `json:"remove_scopes,omitempty"`
 }
 
 func requireTTY(s *cli.State, tool string) error {
@@ -196,30 +205,50 @@ func Run(ctx context.Context, s *cli.State, opts Options) error {
 	return nil
 }
 
+func planProviderDryRun(s *cli.State, p string, grants []string) (dryRunProvider, error) {
+	switch p {
+	case "github":
+		cmds, extra, err := planGitHub(grants, len(grants) == 0)
+		if err != nil {
+			return dryRunProvider{}, err
+		}
+		scopes := append(slices.Clone(config.GitHubScopes), extra...)
+		var rem []string
+		if len(grants) == 0 {
+			rem = slices.Clone(config.GitHubRemoveScopes)
+		}
+		return dryRunProvider{Provider: p, Commands: cmds, Scopes: scopes, RemoveScopes: rem}, nil
+	case "workspace":
+		cmds, extra, err := planWorkspace(s, grants)
+		if err != nil {
+			return dryRunProvider{}, err
+		}
+		cfg, err := s.Config()
+		if err != nil {
+			return dryRunProvider{}, err
+		}
+		scopes := append(slices.Clone(cfg.Auth.Workspace.Scopes()), extra...)
+		return dryRunProvider{Provider: p, Commands: cmds, Scopes: scopes}, nil
+	case "gcp":
+		return dryRunProvider{Provider: p, Commands: planGCP(), Scopes: slices.Clone(config.GCPADCScopes)}, nil
+	default:
+		return dryRunProvider{}, errs.NewUsage("unknown provider: " + p)
+	}
+}
+
 func runDryRun(s *cli.State, providers []string, opts Options) error {
 	var allCmds [][]string
 	planned := make([]dryRunProvider, 0, len(providers))
 	for _, p := range providers {
-		var cmds [][]string
-		var err error
-		switch p {
-		case "github":
-			cmds, _, err = planGitHub(opts.Grants, len(opts.Grants) == 0)
-		case "workspace":
-			cmds, _, err = planWorkspace(s, opts.Grants)
-		case "gcp":
-			cmds = planGCP()
-		default:
-			return errs.NewUsage("unknown provider: " + p)
-		}
+		dp, err := planProviderDryRun(s, p, opts.Grants)
 		if err != nil {
 			return err
 		}
-		if cmds == nil {
-			cmds = [][]string{}
+		if dp.Commands == nil {
+			dp.Commands = [][]string{}
 		}
-		planned = append(planned, dryRunProvider{Provider: p, Commands: cmds})
-		allCmds = append(allCmds, cmds...)
+		planned = append(planned, dp)
+		allCmds = append(allCmds, dp.Commands...)
 	}
 	if opts.AsJSON {
 		return report.WriteJSON(s.Stdout, struct {
@@ -233,19 +262,99 @@ func runDryRun(s *cli.State, providers []string, opts Options) error {
 	return writeDryRun(s, allCmds)
 }
 
-func runCheck(ctx context.Context, s *cli.State, providers []string, remedy string, opts Options) error {
-	results, err := runner.RunParallel(ctx, max(1, len(providers)), providers, func(c context.Context, p string) (checkProvider, error) {
-		ready, err := ProviderReady(c, s, p, true)
+func inspectCheckProvider(ctx context.Context, s *cli.State, p string) (checkProvider, error) {
+	remedy := "dot login " + p
+	switch p {
+	case "github":
+		entry, _, err := GitHubStatus(ctx, s)
 		if err != nil {
-			if cerr := runner.CanceledErr(c, err); cerr != nil {
-				return checkProvider{}, cerr
-			}
-			return checkProvider{Provider: p, Status: "unknown", Error: err.Error()}, nil
+			return checkProvider{}, err
+		}
+		if entry == nil {
+			return checkProvider{Provider: p, Status: "login_needed", Remedy: remedy}, nil
+		}
+		diff, err := GitHubScopeDiff(entry, true, nil)
+		if err != nil {
+			return checkProvider{}, err
+		}
+		if !diff.HasGap() {
+			return checkProvider{Provider: p, Status: "ready"}, nil
+		}
+		return checkProvider{
+			Provider:        p,
+			Status:          "login_needed",
+			MissingScopes:   diff.Missing,
+			ExcessScopes:    diff.Excess,
+			ForbiddenScopes: diff.Forbidden,
+			Remedy:          remedy,
+		}, nil
+	case "workspace":
+		granted, ok, err := WorkspaceGranted(ctx, s)
+		if err != nil {
+			return checkProvider{}, err
+		}
+		if !ok {
+			return checkProvider{Provider: p, Status: "login_needed", Remedy: remedy}, nil
+		}
+		cfg, err := s.Config()
+		if err != nil {
+			return checkProvider{}, err
+		}
+		diff := WorkspaceScopeDiff(granted, cfg.Auth.Workspace.Scopes(), nil)
+		if len(diff.Missing) == 0 && len(diff.Forbidden) == 0 {
+			return checkProvider{Provider: p, Status: "ready"}, nil
+		}
+		return checkProvider{
+			Provider:        p,
+			Status:          "login_needed",
+			MissingScopes:   diff.Missing,
+			ExcessScopes:    diff.Excess,
+			ForbiddenScopes: diff.Forbidden,
+			Remedy:          remedy,
+		}, nil
+	case "gcp":
+		ready, err := gcpReadyParallel(ctx, s)
+		if err != nil {
+			return checkProvider{}, err
 		}
 		if ready {
 			return checkProvider{Provider: p, Status: "ready"}, nil
 		}
-		return checkProvider{Provider: p, Status: "login_needed"}, nil
+		return checkProvider{Provider: p, Status: "login_needed", Remedy: remedy}, nil
+	default:
+		return checkProvider{}, errs.NewUsage("unknown provider: " + p)
+	}
+}
+
+func gcpReadyParallel(ctx context.Context, s *cli.State) (bool, error) {
+	var cliOK, adcOK bool
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var err error
+		cliOK, err = GcloudReady(gctx, s, gcloudCLIToken)
+		return err
+	})
+	g.Go(func() error {
+		var err error
+		adcOK, err = ADCReady(gctx, s)
+		return err
+	})
+	if err := g.Wait(); err != nil {
+		return false, err
+	}
+	return cliOK && adcOK, nil
+}
+
+func runCheck(ctx context.Context, s *cli.State, providers []string, remedy string, opts Options) error {
+	results, err := runner.RunParallel(ctx, max(1, len(providers)), providers, func(c context.Context, p string) (checkProvider, error) {
+		res, err := inspectCheckProvider(c, s, p)
+		if err != nil {
+			if cerr := runner.CanceledErr(c, err); cerr != nil {
+				return checkProvider{}, cerr
+			}
+			return checkProvider{Provider: p, Status: "unknown", Error: err.Error(), Remedy: "dot login " + p + " --force"}, nil
+		}
+		return res, nil
 	})
 	if err != nil {
 		return err
@@ -295,6 +404,23 @@ func filterCheckProviders(results []checkProvider, quiet bool) []checkProvider {
 	return shown
 }
 
+func formatScopeSummary(r checkProvider) string {
+	var parts []string
+	if n := len(r.MissingScopes); n > 0 {
+		parts = append(parts, fmt.Sprintf("missing %d", n))
+	}
+	if n := len(r.ExcessScopes); n > 0 {
+		parts = append(parts, fmt.Sprintf("excess %d", n))
+	}
+	if n := len(r.ForbiddenScopes); n > 0 {
+		parts = append(parts, fmt.Sprintf("forbidden %d", n))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(parts, ", ") + " scopes)"
+}
+
 func writeCheckText(s *cli.State, shown []checkProvider, passed bool, remedy string) error {
 	color := report.UseColor(s.Stdout, s.NoColor)
 	for _, r := range shown {
@@ -302,7 +428,7 @@ func writeCheckText(s *cli.State, shown []checkProvider, passed bool, remedy str
 		tone := "pass"
 		switch r.Status {
 		case "login_needed":
-			verdict = "login needed"
+			verdict = "login needed" + formatScopeSummary(r)
 			tone = "warn"
 		case "unknown":
 			verdict = "unknown (" + r.Error + ")"

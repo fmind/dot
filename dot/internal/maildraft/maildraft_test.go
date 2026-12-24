@@ -3,14 +3,18 @@ package maildraft_test
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
+	"net/mail"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/maildraft"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
@@ -80,6 +84,36 @@ func TestComposeAndDryRunUnit(t *testing.T) {
 		t.Fatalf("unexpected MIME/summary: %+v\n%s", built.Summary, string(built.RawBytes))
 	}
 
+	attPath := filepath.Join(tmp, "data.bin.gz")
+	if err := os.WriteFile(attPath, []byte("\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	withBcc, err := maildraft.ComposeDraftPayload(maildraft.ComposeInput{
+		BodyHTML:    "<p>Bonjour.</p>",
+		SendAs:      map[string]any{"sendAsEmail": "me@example.com", "displayName": "Médéric"},
+		To:          []string{"alice@example.com"},
+		Cc:          []string{"bob@example.com"},
+		Bcc:         []string{"hidden@example.com"},
+		Subject:     "Résumé",
+		Attachments: []string{attPath},
+	})
+	if err != nil {
+		t.Fatalf("ComposeDraftPayload with Bcc+attachment failed: %v", err)
+	}
+	if !utf8.Valid(withBcc.RawBytes) {
+		t.Fatalf("expected valid UTF-8 MIME bytes for binary attachment")
+	}
+	parsedMsg, err := mail.ReadMessage(bytes.NewReader(withBcc.RawBytes))
+	if err != nil {
+		t.Fatalf("ReadMessage failed: %v\nraw:\n%s", err, string(withBcc.RawBytes))
+	}
+	if got := parsedMsg.Header.Get("Bcc"); got != "hidden@example.com" {
+		t.Fatalf("Bcc header = %q, want %q", got, "hidden@example.com")
+	}
+	if ct := parsedMsg.Header.Get("Content-Type"); !strings.HasPrefix(ct, "multipart/mixed") {
+		t.Fatalf("Content-Type = %q, want multipart/mixed", ct)
+	}
+
 	fr := &testkit.FakeRunner{
 		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -105,6 +139,136 @@ func TestComposeAndDryRunUnit(t *testing.T) {
 	if !strings.Contains(out.String(), `"dry_run":true`) || !strings.Contains(out.String(), `"operation":"users.drafts.create"`) {
 		t.Fatalf("unexpected dry run output: %s", out.String())
 	}
+}
+
+func TestSanitizeQuotedHTMLTablesSelfClosingAndReplyEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	t.Run("tables_digits_and_control_char_href", func(t *testing.T) {
+		t.Parallel()
+		got := maildraft.SanitizeQuotedHTML(`<table><tr><th colspan="2" rowspan="10">H</th><td dir="rtl" colspan="3">D</td><td colspan="" rowspan="2px" dir="bogus">X</td></tr></table><a href="https://example.com/a` + "\x07" + `">bad</a>`)
+		for _, want := range []string{`colspan="2"`, `rowspan="10"`, `dir="rtl"`, `colspan="3"`} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %s in %q", want, got)
+			}
+		}
+		for _, banned := range []string{`colspan=""`, `rowspan="2px"`, `dir="bogus"`, `href="`} {
+			if strings.Contains(got, banned) {
+				t.Fatalf("leaked %s in %q", banned, got)
+			}
+		}
+	})
+
+	t.Run("self_closing_tags", func(t *testing.T) {
+		t.Parallel()
+		voidGot := maildraft.SanitizeQuotedHTML(`<p>a<br />b<hr /></p>`)
+		if !strings.Contains(voidGot, "<br>") || !strings.Contains(voidGot, "<hr>") || strings.Contains(voidGot, "</br>") || strings.Contains(voidGot, "</hr>") {
+			t.Fatalf("unexpected void self-closing output: %q", voidGot)
+		}
+		nonVoidGot := maildraft.SanitizeQuotedHTML(`<p /><td colspan="2" /><img src="https://attacker.example/x.png" /><script><br /></script><p>ok</p>`)
+		for _, want := range []string{"<p></p>", `<td colspan="2"></td>`, "<p>ok</p>"} {
+			if !strings.Contains(nonVoidGot, want) {
+				t.Fatalf("missing %q in %q", want, nonVoidGot)
+			}
+		}
+		for _, banned := range []string{"<img", "attacker.example", "<script", "<br>"} {
+			if strings.Contains(nonVoidGot, banned) {
+				t.Fatalf("leaked %q in %q", banned, nonVoidGot)
+			}
+		}
+	})
+
+	t.Run("extract_reply_context_and_quote_blocks", func(t *testing.T) {
+		t.Parallel()
+		if _, err := maildraft.ExtractReplyContext(map[string]any{"payload": map[string]any{}}); err == nil {
+			t.Fatal("expected error for missing threadId")
+		}
+		if _, err := maildraft.ExtractReplyContext(map[string]any{
+			"threadId": "th-2",
+			"payload": map[string]any{
+				"headers": []any{map[string]any{"name": "From", "value": "alice@example.com"}},
+			},
+		}); err == nil {
+			t.Fatal("expected error for missing Message-ID")
+		}
+		ctxBare, err := maildraft.ExtractReplyContext(map[string]any{
+			"threadId": "th-3",
+			"snippet":  "Line one\n\nLine two",
+			"payload": map[string]any{
+				"headers": []any{
+					map[string]any{"name": "From", "value": "alice@example.com"},
+					map[string]any{"name": "Message-ID", "value": "<m2@example.com>"},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("ExtractReplyContext snippet fallback failed: %v", err)
+		}
+		qHTML, qText := maildraft.BuildQuoteBlocks(ctxBare)
+		if !strings.Contains(qHTML, `href="mailto:alice@example.com"`) || !strings.Contains(qText, "\n>\n") {
+			t.Fatalf("unexpected quote blocks: html=%q text=%q", qHTML, qText)
+		}
+		qEmpty, _ := maildraft.BuildQuoteBlocks(maildraft.ReplyContext{
+			QuotedHTML: "<p>Hi</p>",
+			QuotedText: "Hi\n\nBye",
+		})
+		if !strings.Contains(qEmpty, "sender wrote:") {
+			t.Fatalf("expected sender fallback in %q", qEmpty)
+		}
+	})
+
+	t.Run("run_stdin_and_validation_edges", func(t *testing.T) {
+		t.Parallel()
+		fr := &testkit.FakeRunner{
+			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
+			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+				if strings.Contains(strings.Join(args, " "), "sendAs list") {
+					return runner.CommandResult{Stdout: `{"sendAs":[{"sendAsEmail":"me@example.com","isDefault":true}]}`}, nil
+				}
+				return runner.CommandResult{Stdout: `{"sendAsEmail":"me@example.com","displayName":"Me"}`}, nil
+			},
+		}
+		var out, errBuf bytes.Buffer
+		st := dotcli.New("", true, strings.NewReader("<p>From stdin.</p>"), &out, &errBuf)
+		st.Runner = fr
+		if err := maildraft.Run(t.Context(), st, maildraft.Options{
+			Input:      "-",
+			To:         []string{"alice@example.com"},
+			Subject:    "Stdin draft",
+			HasSubject: true,
+			DryRun:     true,
+		}); err != nil {
+			t.Fatalf("stdin dry run failed: %v", err)
+		}
+		if !strings.Contains(out.String(), `"dry_run":true`) {
+			t.Fatalf("expected dry_run output, got %s", out.String())
+		}
+
+		stBadUTF8 := dotcli.New("", true, strings.NewReader("\xff\xfe<p>bad</p>"), &bytes.Buffer{}, &bytes.Buffer{})
+		stBadUTF8.Runner = fr
+		if err := maildraft.Run(t.Context(), stBadUTF8, maildraft.Options{
+			Input:      "-",
+			To:         []string{"alice@example.com"},
+			Subject:    "Bad UTF-8",
+			HasSubject: true,
+			DryRun:     true,
+		}); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+			t.Fatalf("expected invalid UTF-8 error, got %v", err)
+		}
+
+		stCtrl := dotcli.New("", true, strings.NewReader("<p>Ok</p>"), &bytes.Buffer{}, &bytes.Buffer{})
+		stCtrl.Runner = fr
+		err := maildraft.Run(t.Context(), stCtrl, maildraft.Options{
+			Input:      "-",
+			To:         []string{"alice@example.com"},
+			Subject:    "Bad\nSubject",
+			HasSubject: true,
+			DryRun:     true,
+		})
+		if _, ok := errors.AsType[*errs.UsageError](err); !ok {
+			t.Fatalf("expected UsageError for control char in subject, got %T (%v)", err, err)
+		}
+	})
 }
 
 func FuzzSanitizeQuotedHTML(f *testing.F) {

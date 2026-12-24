@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/buildinfo"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 func TestComputeSourceDigestStableAndIgnoresTestsAndDist(t *testing.T) {
@@ -109,6 +110,7 @@ func TestReadBinaryMetaReadsStampOnTrimpathBinaries(t *testing.T) {
 	for _, tc := range stampCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			testkit.AcquireHeavy(t)
 			tbin := filepath.Join(tmp, "probe-"+tc.name)
 			tflags := "-s -w"
 			if tc.stamp != "" {
@@ -174,6 +176,7 @@ func TestEffectiveVersionStampedAndFallback(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			testkit.AcquireHeavy(t)
 			bin := filepath.Join(tmp, "dot-"+tc.name)
 			args := []string{"build", "-trimpath"}
 			if tc.ldflags != "" {

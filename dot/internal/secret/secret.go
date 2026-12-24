@@ -459,14 +459,155 @@ func writeSecretAt(ctx context.Context, dirFD int, name string, content []byte) 
 	return nil
 }
 
-// RunExec injects NAME into the child environment only and replaces the process.
-func RunExec(name string, cmd []string, d Deps) error {
+func handleDeleteDirError(names []string, dirErr error, asJSON bool, d Deps) error {
+	isMissing := strings.Contains(dirErr.Error(), "cannot read personal secret")
+	entries := make([]Entry, 0, len(names))
+	for _, n := range names {
+		if !asJSON {
+			if isMissing {
+				return errs.NewNotFound(n+": secret not found", "List stored secrets with `dot secret --list`.")
+			}
+			return dirErr
+		}
+		status, msg := "error", dirErr.Error()
+		if isMissing {
+			status, msg = "not_found", n+": secret not found"
+		}
+		entries = append(entries, Entry{Name: n, Status: status, Error: msg})
+	}
+	return emitDelete(d, entries, false, asJSON)
+}
+
+// Delete removes stored secret files in ~/.config/dot/secrets without reading values.
+func Delete(names []string, asJSON bool, d Deps) error {
 	if err := resolveHome(&d); err != nil {
 		return err
 	}
 	defaultDeps(&d)
-	if err := ValidateName(name); err != nil {
+	if len(names) == 0 {
+		return errs.NewUsage("usage: dot secret --delete [-j|--json] NAME [NAME...]")
+	}
+	for _, n := range names {
+		if err := ValidateName(n); err != nil {
+			return err
+		}
+	}
+	dirFD, dirErr := openSecretsDir(d.Home, names[0], false)
+	if dirErr != nil {
+		return handleDeleteDirError(names, dirErr, asJSON, d)
+	}
+	defer func() { _ = unix.Close(dirFD) }()
+	if !asJSON {
+		if err := validateAllDeletes(dirFD, names); err != nil {
+			return err
+		}
+	}
+	entries := make([]Entry, 0, len(names))
+	passed := true
+	for _, n := range names {
+		entry := deleteOneAt(dirFD, n)
+		if entry.Status != "deleted" {
+			passed = false
+			if !asJSON {
+				return deleteEntryError(entry)
+			}
+		}
+		entries = append(entries, entry)
+	}
+	return emitDelete(d, entries, passed, asJSON)
+}
+
+func deleteEntryError(entry Entry) error {
+	if entry.Status == "not_found" {
+		return errs.NewNotFound(entry.Error, "List stored secrets with `dot secret --list`.")
+	}
+	return errors.New(entry.Error)
+}
+
+func validateAllDeletes(dirFD int, names []string) error {
+	for _, n := range names {
+		if entry := validateDeleteAt(dirFD, n); entry != nil {
+			return deleteEntryError(*entry)
+		}
+	}
+	return nil
+}
+
+func validateDeleteAt(dirFD int, name string) *Entry {
+	var st unix.Stat_t
+	if err := unix.Fstatat(dirFD, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return &Entry{Name: name, Status: "not_found", Error: name + ": secret not found"}
+		}
+		return &Entry{Name: name, Status: "error", Error: name + ": unable to inspect secret file"}
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return &Entry{Name: name, Status: "invalid", Error: name + ": secret file must be a regular file"}
+	}
+	if !fsx.IsCurrentUID(st.Uid) {
+		return &Entry{Name: name, Status: "insecure", Error: name + ": personal secret must be owned by current user"}
+	}
+	return nil
+}
+
+func deleteOneAt(dirFD int, name string) Entry {
+	if errEntry := validateDeleteAt(dirFD, name); errEntry != nil {
+		return *errEntry
+	}
+	if err := unix.Unlinkat(dirFD, name, 0); err != nil {
+		return Entry{Name: name, Status: "error", Error: name + ": failed to delete secret: " + err.Error()}
+	}
+	_ = unix.Fsync(dirFD)
+	return Entry{Name: name, Status: "deleted"}
+}
+
+func emitDelete(d Deps, entries []Entry, passed, asJSON bool) error {
+	if asJSON {
+		if err := report.WriteJSON(d.Stdout, struct {
+			Mode    string  `json:"mode"`
+			Passed  bool    `json:"passed"`
+			Secrets []Entry `json:"secrets"`
+		}{Mode: "delete", Passed: passed, Secrets: entries}); err != nil {
+			return err
+		}
+		if !passed {
+			return &errs.SilentExitError{Code: 1}
+		}
+		return nil
+	}
+	color := report.UseColor(d.Stdout, d.NoColor)
+	for _, e := range entries {
+		if _, err := fmt.Fprintf(d.Stdout, "%s: %s\n", report.Style(e.Name, "bold", color), report.Style("deleted", "pass", color)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RunExec injects NAME into the child environment only and replaces the process.
+func RunExec(name string, cmd []string, d Deps) error {
+	return RunExecMany([]string{name}, cmd, d)
+}
+
+// RunExecMany injects one or more secrets into the child environment only and replaces the process.
+func RunExecMany(names, cmd []string, d Deps) error {
+	if err := resolveHome(&d); err != nil {
 		return err
+	}
+	defaultDeps(&d)
+	if len(names) == 0 {
+		return errs.NewUsage("usage: dot secret NAME [NAME...] -- COMMAND [ARGS...]")
+	}
+	deduped := make([]string, 0, len(names))
+	seen := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		if err := ValidateName(n); err != nil {
+			return err
+		}
+		if _, ok := seen[n]; !ok {
+			seen[n] = struct{}{}
+			deduped = append(deduped, n)
+		}
 	}
 	if len(cmd) == 0 {
 		return errs.NewUsage("missing COMMAND after --")
@@ -475,19 +616,28 @@ func RunExec(name string, cmd []string, d Deps) error {
 	if err != nil {
 		return errors.New("required tools are missing: " + cmd[0])
 	}
-	val, _, err := resolveSecret(d.Home, name)
-	if err != nil {
-		return err
+	resolved := make(map[string]string, len(deduped))
+	for _, n := range deduped {
+		val, _, err := resolveSecret(d.Home, n)
+		if err != nil {
+			return err
+		}
+		resolved[n] = val
 	}
 	env := os.Environ()
-	merged := make([]string, 0, len(env)+1)
-	prefix := name + "="
+	merged := make([]string, 0, len(env)+len(deduped))
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, prefix) {
-			merged = append(merged, kv)
+		key, _, ok := strings.Cut(kv, "=")
+		if ok {
+			if _, replace := resolved[key]; replace {
+				continue
+			}
 		}
+		merged = append(merged, kv)
 	}
-	merged = append(merged, prefix+val)
+	for _, n := range deduped {
+		merged = append(merged, n+"="+resolved[n])
+	}
 	// Restore default signal dispositions so child processes never inherit caught or ignored signals.
 	signal.Reset(syscall.SIGPIPE, os.Interrupt, syscall.SIGTERM)
 	if err := d.ExecFn(executable, cmd, merged); err != nil {

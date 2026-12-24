@@ -493,7 +493,7 @@ func RunCheck(state *dotcli.State, opts CheckOptions) error {
 		return err
 	}
 	if len(raw) > MaxCheckReadBytes {
-		msg := fmt.Sprintf("document: size exceeds %s bytes read limit", formatIntCommas(MaxCheckReadBytes))
+		msg := fmt.Sprintf("document: size exceeds %s bytes read limit", report.FormatInt(MaxCheckReadBytes))
 		return emitCheckReport(state, CheckReport{
 			OK:       false,
 			Source:   htmlPath,

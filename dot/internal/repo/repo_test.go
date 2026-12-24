@@ -2,6 +2,7 @@ package repo_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/repo"
+	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -451,4 +453,268 @@ func TestRepoEdgeCasesNonGitUpstreamGoneAndEmptyWorkspace(t *testing.T) {
 	if !strings.Contains(out.String(), "upstream gone") {
 		t.Fatalf("expected upstream gone skip in pull output:\n%s", out.String())
 	}
+}
+
+func TestRepoRelativeGitDirBrokenRemoteAndDiscovery(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	// Repo with relative gitdir: pointer.
+	relRepo := filepath.Join(home, "rel-repo")
+	initTestRepo(t, relRepo)
+	realGit := filepath.Join(home, "real.git")
+	if err := os.Rename(filepath.Join(relRepo, ".git"), realGit); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(relRepo, ".git"), []byte("gitdir: ../real.git\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Repo with broken remote for pullOne fetch error and text RunStatus --fetch.
+	broken, _ := initTrackedClone(t, home, "broken")
+	runGitCmd(t, broken, "remote", "set-url", "origin", "file:///nonexistent-dot-test-bare-repo")
+
+	// Dirty and ahead-only repos exercise statusRow/statusCellStyle branches.
+	dirty, _ := initTrackedClone(t, home, "dirty")
+	if err := os.WriteFile(filepath.Join(dirty, "WIP.txt"), []byte("wip\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ahead, _ := initTrackedClone(t, home, "ahead")
+	commitFile(t, ahead, "A.md", "local\n", "ahead")
+
+	// Workspace directory with non-git file and child directory alongside a direct repo root.
+	ws := filepath.Join(home, "mixed-ws")
+	if err := os.MkdirAll(filepath.Join(ws, "plain-dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "notes.txt"), []byte("ignore\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wsRepo := filepath.Join(ws, "actual-repo")
+	initTestRepo(t, wsRepo)
+
+	cfgPath := filepath.Join(home, "dot.yaml")
+	cfgBody := "pull:\n  directories:\n    - " + relRepo + "\n    - " + ws + "\n"
+	if err := os.WriteFile(cfgPath, []byte(cfgBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	s := cli.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+
+	found, err := repo.FindGitRepositories(t.Context(), s, nil)
+	if err != nil {
+		t.Fatalf("FindGitRepositories failed: %v", err)
+	}
+	if len(found) != 2 {
+		t.Fatalf("expected 2 discovered repos (rel-repo + actual-repo), got %v", found)
+	}
+
+	// Relative gitdir resolves cleanly.
+	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{relRepo}, AsJSON: true}); err != nil {
+		t.Fatalf("RunStatus on relative gitdir failed: %v", err)
+	}
+
+	// RunPull records fetch error on broken remote.
+	out.Reset()
+	if err := repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{broken}, AsJSON: true}); err == nil {
+		t.Fatal("expected error pulling broken remote")
+	}
+	if !strings.Contains(out.String(), `"error":`) {
+		t.Fatalf("expected error field in pull json:\n%s", out.String())
+	}
+
+	// Text RunStatus --fetch returns incomplete error and renders error, dirty, and ahead cells.
+	out.Reset()
+	err = repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{broken, dirty, ahead}, Fetch: true})
+	if err == nil || !strings.Contains(err.Error(), "incomplete") {
+		t.Fatalf("expected incomplete error, got %v", err)
+	}
+	for _, want := range []string{"REPO", "error", "dirty"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in status table:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestRepoPullStatusAndDiscoveryEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	t.Run("fake_runner_protocol_and_cancellation_edges", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		r := filepath.Join(home, "r")
+		if err := os.MkdirAll(r, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// Write invalid (non-gitdir:) .git file so resolveGitDir falls back to rev-parse.
+		if err := os.WriteFile(filepath.Join(r, ".git"), []byte("invalid pointer\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		newState := func(fn func([]string, runner.RunOptions) (runner.CommandResult, error)) (*cli.State, *bytes.Buffer) {
+			var out bytes.Buffer
+			s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+			s.Home = home
+			s.Runner = &testkit.FakeRunner{
+				WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },
+				RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+					if strings.Contains(strings.Join(args, " "), "rev-parse --show-toplevel") {
+						return runner.CommandResult{Stdout: r + "\n"}, nil
+					}
+					return fn(args, opts)
+				},
+			}
+			return s, &out
+		}
+
+		// applyPullStep: merge failure, post-fetch dirty, post-fetch no upstream.
+		for name, tc := range map[string]struct {
+			fn   func(calls *int, args []string) (runner.CommandResult, error)
+			want string
+		}{
+			"merge_fail": {
+				fn: func(_ *int, args []string) (runner.CommandResult, error) {
+					joined := strings.Join(args, " ")
+					switch {
+					case strings.Contains(joined, "status"):
+						return runner.CommandResult{Stdout: "# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -2\n"}, nil
+					case strings.Contains(joined, "merge"):
+						return runner.CommandResult{ReturnCode: 128, Stderr: "ff failed"}, nil
+					default:
+						return runner.CommandResult{}, nil
+					}
+				},
+				want: "ff failed",
+			},
+			"post_fetch_dirty": {
+				fn: func(calls *int, args []string) (runner.CommandResult, error) {
+					if strings.Contains(strings.Join(args, " "), "status") {
+						*calls++
+						if *calls == 1 {
+							return runner.CommandResult{Stdout: "# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n"}, nil
+						}
+						return runner.CommandResult{Stdout: "# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n? dirty.txt\n"}, nil
+					}
+					return runner.CommandResult{}, nil
+				},
+				want: "dirty worktree",
+			},
+			"post_fetch_no_upstream": {
+				fn: func(calls *int, args []string) (runner.CommandResult, error) {
+					if strings.Contains(strings.Join(args, " "), "status") {
+						*calls++
+						if *calls == 1 {
+							return runner.CommandResult{Stdout: "# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n"}, nil
+						}
+						return runner.CommandResult{Stdout: "# branch.head main\n"}, nil
+					}
+					return runner.CommandResult{}, nil
+				},
+				want: `"no_upstream":true`,
+			},
+		} {
+			t.Run("pull_"+name, func(t *testing.T) {
+				t.Parallel()
+				calls := 0
+				s, out := newState(func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+					return tc.fn(&calls, args)
+				})
+				_ = repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{r}, AsJSON: true})
+				if !strings.Contains(out.String(), tc.want) {
+					t.Fatalf("pull %s: missing %q in %s", name, tc.want, out.String())
+				}
+			})
+		}
+
+		// readBranchStatus and resolveGitDir edges.
+		for name, tc := range map[string]struct {
+			fn   func(args []string) (runner.CommandResult, error)
+			want string
+		}{
+			"detached_initial_oid_and_empty_gitdir": {
+				fn: func(args []string) (runner.CommandResult, error) {
+					joined := strings.Join(args, " ")
+					switch {
+					case strings.Contains(joined, "status"):
+						return runner.CommandResult{Stdout: "# branch.oid (initial)\n# branch.head (detached)\n"}, nil
+					case strings.Contains(joined, "rev-parse --short"):
+						return runner.CommandResult{Stdout: "abc1234\n"}, nil
+					case strings.Contains(joined, "rev-parse --absolute-git-dir"):
+						return runner.CommandResult{Stdout: ""}, nil
+					default:
+						return runner.CommandResult{}, nil
+					}
+				},
+				want: "empty metadata directory",
+			},
+			"detached_initial_oid_valid_gitdir": {
+				fn: func(args []string) (runner.CommandResult, error) {
+					joined := strings.Join(args, " ")
+					switch {
+					case strings.Contains(joined, "status"):
+						return runner.CommandResult{Stdout: "# branch.oid (initial)\n# branch.head (detached)\n"}, nil
+					case strings.Contains(joined, "rev-parse --short"):
+						return runner.CommandResult{Stdout: "abc1234\n"}, nil
+					case strings.Contains(joined, "rev-parse --absolute-git-dir"):
+						return runner.CommandResult{Stdout: r + "/.gitdir\n"}, nil
+					default:
+						return runner.CommandResult{}, nil
+					}
+				},
+				want: `"branch":"abc1234"`,
+			},
+			"missing_branch_head": {
+				fn: func(args []string) (runner.CommandResult, error) {
+					if strings.Contains(strings.Join(args, " "), "status") {
+						return runner.CommandResult{Stdout: "# branch.oid abcdef1\n"}, nil
+					}
+					return runner.CommandResult{}, nil
+				},
+				want: "failed to parse branch status",
+			},
+			"malformed_upstream_counts": {
+				fn: func(args []string) (runner.CommandResult, error) {
+					if strings.Contains(strings.Join(args, " "), "status") {
+						return runner.CommandResult{Stdout: "# branch.head main\n# branch.ab +x -y\n"}, nil
+					}
+					return runner.CommandResult{}, nil
+				},
+				want: "failed to parse upstream count",
+			},
+		} {
+			t.Run("status_"+name, func(t *testing.T) {
+				t.Parallel()
+				s, out := newState(func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+					return tc.fn(args)
+				})
+				_ = repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{r}, AsJSON: true})
+				if !strings.Contains(out.String(), tc.want) {
+					t.Fatalf("status %s: missing %q in %s", name, tc.want, out.String())
+				}
+			})
+		}
+
+		// Canceled context propagates from GitRoot, RunStatus, and RunPull.
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		sCancel := cli.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+		sCancel.Home = home
+		sCancel.Runner = &testkit.FakeRunner{
+			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },
+			RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+				return runner.CommandResult{}, context.Canceled
+			},
+		}
+		if _, err := repo.GitRoot(ctx, sCancel, r); !errors.Is(err, context.Canceled) {
+			t.Fatalf("GitRoot expected context.Canceled, got %v", err)
+		}
+		if err := repo.RunStatus(ctx, sCancel, repo.StatusOptions{Paths: []string{r}}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("RunStatus expected context.Canceled, got %v", err)
+		}
+		if err := repo.RunPull(ctx, sCancel, repo.PullOptions{Paths: []string{r}}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("RunPull expected context.Canceled, got %v", err)
+		}
+	})
 }

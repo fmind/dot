@@ -15,6 +15,7 @@ import (
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/report"
 )
 
 const (
@@ -53,6 +54,7 @@ type GalleryOptions struct {
 	Folder string
 	Title  string
 	PNG    bool
+	AsJSON bool
 }
 
 type variantItem struct {
@@ -173,18 +175,38 @@ func RunGallery(ctx context.Context, state *dotcli.State, opts GalleryOptions) e
 	if err := fsx.WriteAtomicFile(pagePath, []byte(page), 0o600); err != nil {
 		return fmt.Errorf("gallery error: %w", err)
 	}
+	var pngOut string
+	if opts.PNG {
+		height := float64(128 + int(math.Ceil(float64(len(items))/float64(galleryColumns)))*260)
+		pngPath := strings.TrimSuffix(pagePath, filepath.Ext(pagePath)) + ".png"
+		pngOut, err = chromeScreenshot(ctx, state.Runner, pagePath, pngPath, 1440, height, "", "")
+		if err != nil {
+			return fmt.Errorf("gallery error: %w", err)
+		}
+	}
+	if opts.AsJSON {
+		names := make([]string, len(items))
+		for i, it := range items {
+			names[i] = it.name
+		}
+		return report.WriteJSON(state.Stdout, struct {
+			Folder   string   `json:"folder"`
+			HTML     string   `json:"html"`
+			PNG      string   `json:"png,omitempty"`
+			Variants []string `json:"variants"`
+		}{
+			Folder:   opts.Folder,
+			HTML:     pagePath,
+			PNG:      pngOut,
+			Variants: names,
+		})
+	}
 	if _, err := fmt.Fprintf(state.Stdout, "Wrote %s with %d variants.\n", pagePath, len(items)); err != nil {
 		return err
 	}
-	if !opts.PNG {
-		return nil
+	if pngOut != "" {
+		_, err = fmt.Fprintf(state.Stdout, "Wrote %s.\n", pngOut)
+		return err
 	}
-	height := float64(128 + int(math.Ceil(float64(len(items))/float64(galleryColumns)))*260)
-	pngPath := strings.TrimSuffix(pagePath, filepath.Ext(pagePath)) + ".png"
-	out, err := chromeScreenshot(ctx, state.Runner, pagePath, pngPath, 1440, height, "", "")
-	if err != nil {
-		return fmt.Errorf("gallery error: %w", err)
-	}
-	_, err = fmt.Fprintf(state.Stdout, "Wrote %s.\n", out)
-	return err
+	return nil
 }

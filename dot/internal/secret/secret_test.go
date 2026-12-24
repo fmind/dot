@@ -386,4 +386,70 @@ func TestSecretValidationDecodeListTextCheckEnvAndExecErrors(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("REPLACE_KEY count = %d, want 1", count)
 	}
+
+	// RunExecMany injects multiple secrets atomically and deduplicates names.
+	t.Setenv("MULTI_A", "val-a")
+	t.Setenv("MULTI_B", "val-b")
+	var multiEnv []string
+	dMulti := deps
+	dMulti.ExecFn = func(_ string, _, envv []string) error {
+		multiEnv = envv
+		return nil
+	}
+	if err := secret.RunExecMany([]string{"MULTI_A", "MULTI_B", "MULTI_A"}, []string{"sh"}, dMulti); err != nil {
+		t.Fatalf("RunExecMany err = %v", err)
+	}
+	var gotA, gotB int
+	for _, kv := range multiEnv {
+		if kv == "MULTI_A=val-a" {
+			gotA++
+		}
+		if kv == "MULTI_B=val-b" {
+			gotB++
+		}
+	}
+	if gotA != 1 || gotB != 1 {
+		t.Fatalf("RunExecMany counts = (%d, %d), want (1, 1)", gotA, gotB)
+	}
+	if err := secret.RunExecMany([]string{"MULTI_A", "NO_SUCH_KEY_XYZ"}, []string{"sh"}, dMulti); err == nil {
+		t.Fatal("expected RunExecMany to fail closed when any secret is missing")
+	}
+
+	// Delete removes regular files, reports missing entries, and refuses symlinks/dirs.
+	delFile := filepath.Join(secDir, "DEL_OK")
+	if err := os.WriteFile(delFile, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := secret.Delete([]string{"DEL_OK"}, true, deps); err != nil || !strings.Contains(out.String(), `"status":"deleted"`) {
+		t.Fatalf("Delete json = (%q, %v)", out.String(), err)
+	}
+	if _, statErr := os.Stat(delFile); !os.IsNotExist(statErr) {
+		t.Fatalf("DEL_OK still exists after Delete: %v", statErr)
+	}
+	out.Reset()
+	if err := secret.Delete([]string{"DEL_OK"}, true, deps); err == nil || !strings.Contains(out.String(), `"status":"not_found"`) {
+		t.Fatalf("Delete missing json = (%q, %v)", out.String(), err)
+	}
+	if err := secret.Delete([]string{"DISK_SYM"}, false, deps); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("Delete symlink = %v", err)
+	}
+	if err := secret.Delete([]string{"SUBDIR"}, false, deps); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("Delete dir = %v", err)
+	}
+	if err := secret.Delete(nil, false, deps); err == nil {
+		t.Fatal("expected usage error for empty Delete names")
+	}
+
+	// Non-JSON Delete validates all requested names before unlinking any file.
+	keepFile := filepath.Join(secDir, "KEEP_OK")
+	if err := os.WriteFile(keepFile, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := secret.Delete([]string{"KEEP_OK", "MISSING_KEY"}, false, deps); err == nil {
+		t.Fatal("expected error when deleting missing key alongside valid key")
+	}
+	if _, statErr := os.Stat(keepFile); statErr != nil {
+		t.Fatalf("KEEP_OK was partially deleted before failing on MISSING_KEY: %v", statErr)
+	}
 }

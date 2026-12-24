@@ -100,6 +100,20 @@ func TestCheckSVGAndGalleryAndRecord(t *testing.T) {
 	if err := diagrams.RunRecord(t.Context(), st, diagrams.RecordOptions{Font: font, Tape: tape, ValidateTimeout: 0, Timeout: 10}); err == nil {
 		t.Fatal("expected timeout usage error")
 	}
+
+	// JSON output modes across check-svg, gallery, and record.
+	out.Reset()
+	if err := diagrams.RunCheckSVG(t.Context(), st, diagrams.SVGOptions{Files: []string{svgFile}, Width: 960, AsJSON: true}); err != nil || !strings.Contains(out.String(), `"passed":true`) {
+		t.Fatalf("check-svg json = (%q, %v)", out.String(), err)
+	}
+	out.Reset()
+	if err := diagrams.RunGallery(t.Context(), st, diagrams.GalleryOptions{Folder: dir, Title: "JSON", AsJSON: true}); err != nil || !strings.Contains(out.String(), `"variants":["v1.svg"]`) {
+		t.Fatalf("gallery json = (%q, %v)", out.String(), err)
+	}
+	out.Reset()
+	if err := diagrams.RunRecord(t.Context(), st, diagrams.RecordOptions{Font: font, Tape: tape, ValidateTimeout: 5, Timeout: 10, AsJSON: true}); err != nil || !strings.Contains(out.String(), `"recorded":true`) {
+		t.Fatalf("record json = (%q, %v)", out.String(), err)
+	}
 }
 
 func FuzzCheckSVG(f *testing.F) {

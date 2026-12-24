@@ -5,11 +5,12 @@ import (
 	stdhtml "html"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
 	"golang.org/x/net/html"
+
+	"github.com/fmind/dot/dot/internal/report"
 )
 
 const (
@@ -31,6 +32,7 @@ var (
 		"filter":         {"href", "xlink:href"},
 		"font-face-uri":  {"href", "xlink:href"},
 		"form":           {"action"},
+		"frame":          {"src"},
 		"iframe":         {"src"},
 		"image":          {"href", "xlink:href"},
 		"img":            {"src", "srcset"},
@@ -95,6 +97,7 @@ var (
 		"button": {"formaction": true},
 		"embed":  {"src": true},
 		"form":   {"action": true},
+		"frame":  {"src": true},
 		"iframe": {"src": true},
 		"input":  {"formaction": true},
 		"object": {"data": true},
@@ -272,28 +275,6 @@ func extractMetaRefreshTarget(content string) string {
 		}
 	}
 	return strings.TrimSpace(rest)
-}
-
-func formatIntCommas(n int) string {
-	s := strconv.Itoa(n)
-	if len(s) <= 3 {
-		return s
-	}
-	var out strings.Builder
-	rem := len(s) % 3
-	if rem > 0 {
-		out.WriteString(s[:rem])
-		if len(s) > rem {
-			out.WriteByte(',')
-		}
-	}
-	for i := rem; i < len(s); i += 3 {
-		if i > rem {
-			out.WriteByte(',')
-		}
-		out.WriteString(s[i : i+3])
-	}
-	return out.String()
 }
 
 type auditState struct {
@@ -567,7 +548,7 @@ func AuditHTML(htmlText string, maxBytes int) []string {
 	}
 	findings = append(findings, state.findings...)
 	if byteSize := len(htmlText); maxBytes > 0 && byteSize > maxBytes {
-		findings = append(findings, fmt.Sprintf("document: size %s bytes exceeds --max-bytes %s", formatIntCommas(byteSize), formatIntCommas(maxBytes)))
+		findings = append(findings, fmt.Sprintf("document: size %s bytes exceeds --max-bytes %s", report.FormatInt(byteSize), report.FormatInt(maxBytes)))
 	}
 	return findings
 }

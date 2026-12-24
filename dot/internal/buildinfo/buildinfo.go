@@ -71,6 +71,11 @@ func LDFlags(version, sourceDigest string) (string, error) {
 	return "-s -w -X " + StampTarget + "=" + stamp, nil
 }
 
+// ParseStamp parses a dot-buildinfo/v1:<version>:<digest>; stamp string.
+func ParseStamp(raw string) (version, sourceDigest string, ok bool) {
+	return parseStamp(raw)
+}
+
 func parseStamp(raw string) (version, sourceDigest string, ok bool) {
 	rest, found := strings.CutPrefix(raw, stampPrefix())
 	if !found {

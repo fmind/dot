@@ -2,6 +2,7 @@ package trust_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -297,5 +298,110 @@ func TestTrustHandlesNullTrustedLists(t *testing.T) {
 	}
 	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true}); err != nil {
 		t.Fatalf("expected check pass after repairing null lists, got %v", err)
+	}
+}
+
+func TestTrustAgyRegistryOriginsAndRefusals(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	projRoot := filepath.Join(home, "fmind")
+	repoA := filepath.Join(projRoot, "repo-a")
+	repoB := filepath.Join(projRoot, "repo-b")
+	repoOther := filepath.Join(projRoot, "repo-other")
+	repoNoOrigin := filepath.Join(projRoot, "repo-noorigin")
+	registry := filepath.Join(home, ".gemini", "config", "projects")
+	for _, d := range []string{
+		filepath.Join(repoA, ".git"),
+		filepath.Join(repoB, ".git"),
+		filepath.Join(repoOther, ".git"),
+		filepath.Join(repoNoOrigin, ".git"),
+		filepath.Join(home, ".gemini", "antigravity-cli"),
+		registry,
+	} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(registry, "README.txt"), []byte("ignore\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	existingJSON := `{"projectResources":{"resources":[{"gitFolder":{"folderUri":"file://` + repoA + `"}}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(registry, "local-existing.json"), []byte(existingJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(home, "dot.yaml")
+	cfgBody := "pull:\n  directories:\n    - ~/fmind\ntrust:\n  github_owners:\n    - fmind\n  agy_projects:\n    - ~/fmind/*\n"
+	if err := os.WriteFile(cfgPath, []byte(cfgBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	s := cli.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	s.Runner = &testkit.FakeRunner{
+		Bins: map[string]string{},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			switch opts.Dir {
+			case repoA:
+				return runner.CommandResult{Stdout: "https://github.com/fmind/repo-a.git\n"}, nil
+			case repoB:
+				return runner.CommandResult{Stdout: "https://github.com/fmind/repo-b.git\n"}, nil
+			case repoOther:
+				return runner.CommandResult{Stdout: "https://github.com/other/repo.git\n"}, nil
+			default:
+				return runner.CommandResult{ReturnCode: 128, Stderr: "no origin"}, nil
+			}
+		},
+	}
+
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}}); err != nil {
+		t.Fatalf("trust all failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "skipped (origin is not a github.com repository of trust.github_owners)") {
+		t.Fatalf("expected skipped origin notice in output:\n%s", out.String())
+	}
+	entries, err := os.ReadDir(registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jsonCount int
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".json") {
+			jsonCount++
+		}
+	}
+	if jsonCount != 2 {
+		t.Fatalf("expected 2 json project files (existing repoA + new repoB), got %d (%v)", jsonCount, entries)
+	}
+
+	// Malformed JSON in registry fails closed.
+	if err := os.WriteFile(filepath.Join(registry, "broken.json"), []byte("{bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}}); err == nil {
+		t.Fatal("expected error for malformed registry JSON")
+	}
+
+	// --check combined with --dry-run returns UsageError.
+	if _, ok := errors.AsType[*errs.UsageError](trust.Run(t.Context(), s, trust.Options{Check: true, DryRun: true})); !ok {
+		t.Fatal("expected UsageError for --check --dry-run")
+	}
+
+	// Trusting parent of $HOME fails closed.
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{filepath.Dir(home)}}); err == nil || !strings.Contains(err.Error(), "home directory") {
+		t.Fatalf("expected refusal trusting parent of HOME, got %v", err)
+	}
+
+	// Canceled context during allowedOrigin propagates context.Canceled.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	s.Runner = &testkit.FakeRunner{
+		Bins: map[string]string{},
+		RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{}, context.Canceled
+		},
+	}
+	if err := trust.Run(ctx, s, trust.Options{Targets: []string{"all"}}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }

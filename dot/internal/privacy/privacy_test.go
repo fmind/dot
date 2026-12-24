@@ -14,6 +14,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/privacy"
+	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -435,4 +436,256 @@ func TestRunPrivacyStagedSkipsOversizedBinaryBlob(t *testing.T) {
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, Staged: true, AsJSON: true}); err != nil {
 		t.Fatalf("staged scan should skip oversized binary blob, got err=%v\n%s", err, out.String())
 	}
+}
+
+func TestRunPrivacyRealGitEmptyBlobCorruptHead(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, key := range []string{"GIT_INDEX_FILE", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"} {
+		unsetEnv(t, key)
+	}
+
+	emptyRepo := filepath.Join(home, "empty-staged")
+	if err := os.MkdirAll(emptyRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, emptyRepo, home, nil, "init", "-q", "-b", "main")
+	writePrivFile(t, filepath.Join(emptyRepo, "empty.txt"), nil)
+	runGit(t, emptyRepo, home, nil, "add", "empty.txt")
+
+	var out bytes.Buffer
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{emptyRepo}, Staged: true, AsJSON: true}); err != nil {
+		t.Fatalf("empty staged file with unknown identity should pass, got err=%v\n%s", err, out.String())
+	}
+
+	corruptRepo := filepath.Join(home, "corrupt-head")
+	if err := os.MkdirAll(corruptRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, corruptRepo, home, nil, "init", "-q", "-b", "main")
+	writePrivFile(t, filepath.Join(corruptRepo, ".git/refs/heads/main"), []byte("not-a-valid-sha\n"))
+	out.Reset()
+	err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{corruptRepo}, AsJSON: true})
+	if err == nil || !strings.Contains(out.String(), "rev-parse HEAD") {
+		t.Fatalf("expected corrupt HEAD finding, got err=%v out=%s", err, out.String())
+	}
+}
+
+func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	t.Run("fake_runner_protocol_errors", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		repo := filepath.Join(home, "fake-repo")
+		if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		// inspectStagedBlob: missing, malformed headers, oversized text, cat-file error and nonzero exit.
+		stagedCases := []struct {
+			name    string
+			batch   runner.CommandResult
+			numstat runner.CommandResult
+			blob    runner.CommandResult
+			blobErr error
+			want    string
+		}{
+			{
+				name:  "missing_blob",
+				batch: runner.CommandResult{Stdout: "1111111111111111111111111111111111111111 missing\n"},
+				want:  "unreadable staged blob (missing)",
+			},
+			{
+				name:  "bad_header_fields",
+				batch: runner.CommandResult{Stdout: "bad header\n"},
+				want:  "unexpected git cat-file header",
+			},
+			{
+				name:  "bad_header_size",
+				batch: runner.CommandResult{Stdout: "1111111111111111111111111111111111111111 blob nope\n"},
+				want:  "unexpected git cat-file header",
+			},
+			{
+				name:    "oversized_text_blob",
+				batch:   runner.CommandResult{Stdout: "1111111111111111111111111111111111111111 blob 40000000\n"},
+				numstat: runner.CommandResult{Stdout: "10\t0\tbig.txt\x00"},
+				want:    "staged text blob exceeds size limit",
+			},
+			{
+				name:    "cat_file_blob_runner_error",
+				batch:   runner.CommandResult{Stdout: "1111111111111111111111111111111111111111 blob 5\n"},
+				blobErr: errors.New("boom"),
+				want:    "cat-file blob",
+			},
+			{
+				name:  "cat_file_blob_nonzero",
+				batch: runner.CommandResult{Stdout: "1111111111111111111111111111111111111111 blob 5\n"},
+				blob:  runner.CommandResult{ReturnCode: 128, Stderr: "corrupt object"},
+				want:  "corrupt object",
+			},
+		}
+		for _, tc := range stagedCases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var out bytes.Buffer
+				s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+				s.Home = home
+				s.Runner = &testkit.FakeRunner{
+					RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+						joined := strings.Join(args, " ")
+						switch {
+						case strings.Contains(joined, "rev-parse --is-inside-work-tree"):
+							return runner.CommandResult{Stdout: "true\n"}, nil
+						case strings.Contains(joined, " var "):
+							return runner.CommandResult{ReturnCode: 128, Stderr: "identity unknown"}, nil
+						case strings.Contains(joined, "diff --cached --raw"):
+							return runner.CommandResult{Stdout: ":000000 100644 0000000000000000000000000000000000000000 1111111111111111111111111111111111111111 A\x00big.txt\x00"}, nil
+						case strings.Contains(joined, "cat-file --batch-check"):
+							return tc.batch, nil
+						case strings.Contains(joined, "diff --cached --numstat"):
+							return tc.numstat, nil
+						case strings.Contains(joined, "cat-file blob"):
+							return tc.blob, tc.blobErr
+						default:
+							return runner.CommandResult{}, nil
+						}
+					},
+				}
+				err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, Staged: true, AsJSON: true})
+				if err == nil || !strings.Contains(out.String(), tc.want) {
+					t.Fatalf("case %s: expected %q, got err=%v out=%s", tc.name, tc.want, err, out.String())
+				}
+			})
+		}
+
+		// scanPendingGitIdentity malformed output and non-128 failure.
+		for name, varRes := range map[string]struct {
+			res  runner.CommandResult
+			want string
+		}{
+			"missing_gt":   {runner.CommandResult{Stdout: "Dev <dev@fmind.dev\n"}, "unexpected git var output"},
+			"missing_lt":   {runner.CommandResult{Stdout: "Dev dev@fmind.dev>\n"}, "unexpected git var output"},
+			"nonzero_fail": {runner.CommandResult{ReturnCode: 2, Stderr: "bad config"}, "bad config"},
+		} {
+			t.Run("git_var_"+name, func(t *testing.T) {
+				t.Parallel()
+				var out bytes.Buffer
+				s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+				s.Home = home
+				s.Runner = &testkit.FakeRunner{
+					RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+						joined := strings.Join(args, " ")
+						switch {
+						case strings.Contains(joined, "rev-parse --is-inside-work-tree"):
+							return runner.CommandResult{Stdout: "true\n"}, nil
+						case strings.Contains(joined, "var GIT_AUTHOR_IDENT"):
+							return varRes.res, nil
+						case strings.Contains(joined, "var GIT_COMMITTER_IDENT"):
+							return runner.CommandResult{ReturnCode: 128, Stderr: "unable to auto-detect"}, nil
+						default:
+							return runner.CommandResult{}, nil
+						}
+					},
+				}
+				err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, Staged: true, AsJSON: true})
+				if err == nil || !strings.Contains(out.String(), varRes.want) {
+					t.Fatalf("git_var %s: expected %q, got err=%v out=%s", name, varRes.want, err, out.String())
+				}
+			})
+		}
+
+		// hasGitHead corrupt ref and rev-parse error paths.
+		for name, fn := range map[string]struct {
+			run  func(args []string, _ runner.RunOptions) (runner.CommandResult, error)
+			want string
+		}{
+			"corrupt_ref_exit_zero": {
+				run: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+					joined := strings.Join(args, " ")
+					switch {
+					case strings.Contains(joined, "rev-parse --is-inside-work-tree"):
+						return runner.CommandResult{Stdout: "true\n"}, nil
+					case strings.Contains(joined, "rev-parse --verify"):
+						return runner.CommandResult{ReturnCode: 1}, nil
+					case strings.Contains(joined, "symbolic-ref"):
+						return runner.CommandResult{Stdout: "refs/heads/main\n"}, nil
+					case strings.Contains(joined, "show-ref"):
+						return runner.CommandResult{ReturnCode: 0}, nil
+					default:
+						return runner.CommandResult{}, nil
+					}
+				},
+				want: "corrupt ref",
+			},
+			"rev_parse_head_error": {
+				run: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+					joined := strings.Join(args, " ")
+					switch {
+					case strings.Contains(joined, "rev-parse --is-inside-work-tree"):
+						return runner.CommandResult{Stdout: "true\n"}, nil
+					case strings.Contains(joined, "rev-parse --verify"):
+						return runner.CommandResult{ReturnCode: 128, Stderr: "fatal: bad repo"}, nil
+					default:
+						return runner.CommandResult{}, nil
+					}
+				},
+				want: "fatal: bad repo",
+			},
+			"symbolic_ref_error": {
+				run: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+					joined := strings.Join(args, " ")
+					switch {
+					case strings.Contains(joined, "rev-parse --is-inside-work-tree"):
+						return runner.CommandResult{Stdout: "true\n"}, nil
+					case strings.Contains(joined, "rev-parse --verify"):
+						return runner.CommandResult{ReturnCode: 1}, nil
+					case strings.Contains(joined, "symbolic-ref"):
+						return runner.CommandResult{ReturnCode: 128, Stderr: "bad symref"}, nil
+					default:
+						return runner.CommandResult{}, nil
+					}
+				},
+				want: "bad symref",
+			},
+		} {
+			t.Run("head_"+name, func(t *testing.T) {
+				t.Parallel()
+				var out bytes.Buffer
+				s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+				s.Home = home
+				s.Runner = &testkit.FakeRunner{RunFn: fn.run}
+				err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, AsJSON: true})
+				if err == nil || !strings.Contains(out.String(), fn.want) {
+					t.Fatalf("head %s: expected %q, got err=%v out=%s", name, fn.want, err, out.String())
+				}
+			})
+		}
+	})
+
+	t.Run("workstation_tokens_config_edges", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		missingCfg := filepath.Join(home, "missing.yaml")
+		if _, err := privacy.WorkstationTokens(home, false, missingCfg); err == nil || !strings.Contains(err.Error(), "file not found") {
+			t.Fatalf("expected file not found error, got %v", err)
+		}
+
+		seqHome := t.TempDir()
+		seqCfg := filepath.Join(seqHome, "dot.yaml")
+		writePrivFile(t, seqCfg, []byte("- a\n- b\n"))
+		if _, err := privacy.WorkstationTokens(seqHome, false, seqCfg); err == nil || !strings.Contains(err.Error(), "expected a YAML mapping") {
+			t.Fatalf("expected YAML mapping error, got %v", err)
+		}
+
+		dbHome := t.TempDir()
+		writePrivFile(t, filepath.Join(dbHome, ".databrickscfg"), []byte("[bad]\nhost = http://[::1\n"))
+		if _, err := privacy.WorkstationTokens(dbHome, false, ""); err == nil || !strings.Contains(err.Error(), "invalid host URL") {
+			t.Fatalf("expected invalid host URL error, got %v", err)
+		}
+	})
 }

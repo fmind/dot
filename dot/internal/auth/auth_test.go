@@ -196,15 +196,31 @@ func TestCheckTextQuietAndFlagConflicts(t *testing.T) {
 	var dryDoc struct {
 		Mode      string `json:"mode"`
 		Providers []struct {
-			Provider string     `json:"provider"`
-			Commands [][]string `json:"commands"`
+			Provider     string     `json:"provider"`
+			Commands     [][]string `json:"commands"`
+			Scopes       []string   `json:"scopes"`
+			RemoveScopes []string   `json:"remove_scopes"`
 		} `json:"providers"`
 	}
 	if uerr := json.Unmarshal(out.Bytes(), &dryDoc); uerr != nil {
 		t.Fatalf("decode dry-run json: %v\n%s", uerr, out.String())
 	}
-	if dryDoc.Mode != "dry_run" || len(dryDoc.Providers) != 1 || dryDoc.Providers[0].Provider != "gcp" || len(dryDoc.Providers[0].Commands) == 0 {
+	if dryDoc.Mode != "dry_run" || len(dryDoc.Providers) != 1 || dryDoc.Providers[0].Provider != "gcp" || len(dryDoc.Providers[0].Commands) == 0 || len(dryDoc.Providers[0].Scopes) == 0 {
 		t.Fatalf("unexpected dry-run json: %+v", dryDoc)
+	}
+
+	// Scope diff helpers detect missing, excess, and forbidden scopes deterministically.
+	wsDiff := auth.WorkspaceScopeDiff(
+		map[string]struct{}{"https://www.googleapis.com/auth/drive": {}, "https://www.googleapis.com/auth/drive.readonly": {}},
+		[]string{"drive", "calendar"},
+		nil,
+	)
+	if len(wsDiff.Missing) != 1 || len(wsDiff.Excess) != 1 || !wsDiff.HasGap() {
+		t.Fatalf("unexpected WorkspaceScopeDiff: %+v", wsDiff)
+	}
+	ghDiff, derr := auth.GitHubScopeDiff(&auth.GitHubEntry{Scopes: "repo, delete_repo"}, true, nil)
+	if derr != nil || len(ghDiff.Missing) == 0 || len(ghDiff.Excess) != 1 {
+		t.Fatalf("unexpected GitHubScopeDiff: %+v err=%v", ghDiff, derr)
 	}
 }
 

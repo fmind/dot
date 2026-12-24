@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/fmind/dot/dot/internal/auth"
 	"github.com/fmind/dot/dot/internal/buildinfo"
 	"github.com/fmind/dot/dot/internal/cli"
@@ -134,7 +136,7 @@ func toolResults(ctx context.Context, s *cli.State, deep bool) ([]CheckResult, e
 	if miseBin != "" {
 		resolvedMiseBin, _ = filepath.EvalSymlinks(miseBin)
 	}
-	return runner.RunParallel(ctx, probeConcurrency, config.DoctorTools, func(c context.Context, tool string) (CheckResult, error) {
+	return runner.RunParallel(ctx, probeConcurrency(), config.DoctorTools, func(c context.Context, tool string) (CheckResult, error) {
 		return checkSingleTool(c, s, tool, resolvedMiseBin, misePath, true)
 	})
 }
@@ -215,7 +217,7 @@ func authResults(ctx context.Context, s *cli.State, cfg config.Config) ([]CheckR
 			},
 		},
 	}
-	return runner.RunParallel(ctx, probeConcurrency, specs, func(c context.Context, sp authSpec) (CheckResult, error) {
+	return runner.RunParallel(ctx, probeConcurrency(), specs, func(c context.Context, sp authSpec) (CheckResult, error) {
 		return runAuthSpec(c, s, sp)
 	})
 }
@@ -345,11 +347,22 @@ func verifyReleaseTagFreshness(name, binPath string, tagCheck func() (tagTreeSta
 	}
 }
 
+func readEffectiveBinaryMeta(binPath string) (ver, dig string, isGo bool, err error) {
+	if buildinfo.Stamp != "" {
+		if exe, exeErr := os.Executable(); exeErr == nil && sameFile(exe, binPath) {
+			if sv, sd, ok := buildinfo.ParseStamp(buildinfo.Stamp); ok {
+				return sv, sd, true, nil
+			}
+		}
+	}
+	return buildinfo.ReadBinaryMeta(binPath)
+}
+
 func checkBinaryFreshness(ctx context.Context, s *cli.State, name, binPath, sourceDotDir, sourceVersion, sourceDigest string, tagCheck func() (tagTreeStatus, string, error)) (CheckResult, error) {
 	if _, err := os.Stat(binPath); err != nil {
 		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary is missing; run mise run deploy", Path: binPath, Condition: "stale"}, nil //nolint:nilerr // report missing binary as a doctor check result
 	}
-	ver, dig, isGo, err := buildinfo.ReadBinaryMeta(binPath)
+	ver, dig, isGo, err := readEffectiveBinaryMeta(binPath)
 	if err != nil {
 		return CheckResult{Name: name, Status: "fail", Details: "could not verify installed Go binary", Path: binPath, Condition: "broken"}, nil //nolint:nilerr // report unreadable binary as a doctor check result
 	}
@@ -392,8 +405,7 @@ func isRegularFile(p string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func binaryFreshnessChecks(ctx context.Context, s *cli.State, home, src, dotDir, sourceVer string) ([]CheckResult, error) {
-	sourceDig, digErr := buildinfo.ComputeSourceDigest(dotDir)
+func binaryFreshnessChecks(ctx context.Context, s *cli.State, home, src, dotDir, sourceVer, sourceDig string, digErr error) ([]CheckResult, error) {
 	if digErr != nil {
 		return []CheckResult{{Name: "dot", Status: "fail", Details: "could not hash Go source tree", Condition: "broken"}}, nil //nolint:nilerr // report digest error as a doctor check result
 	}
@@ -417,17 +429,30 @@ func binaryFreshnessChecks(ctx context.Context, s *cli.State, home, src, dotDir,
 
 func checkInstalledBinaries(ctx context.Context, s *cli.State, home, src string) ([]CheckResult, error) {
 	dotDir := filepath.Join(src, "dot")
-	sourceVer := ""
-	if _, ok := s.Runner.Which("git"); ok {
-		tagRes, tagErrMsg, tagCerr := probeCmd(ctx, s, []string{"git", "-C", src, "describe", "--tags", "--abbrev=0", "--match", "v*"}, probeTimeout)
+	var sourceVer, sourceDig string
+	var digErr error
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		if _, ok := s.Runner.Which("git"); !ok {
+			return nil
+		}
+		tagRes, tagErrMsg, tagCerr := probeCmd(gctx, s, []string{"git", "-C", src, "describe", "--tags", "--abbrev=0", "--match", "v*"}, probeTimeout)
 		if tagCerr != nil {
-			return nil, tagCerr
+			return tagCerr
 		}
 		if tagErrMsg == "" && tagRes.ReturnCode == 0 {
 			sourceVer = strings.TrimPrefix(strings.TrimSpace(tagRes.Stdout), "v")
 		}
+		return nil
+	})
+	g.Go(func() error {
+		sourceDig, digErr = buildinfo.ComputeSourceDigest(dotDir)
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
-	return binaryFreshnessChecks(ctx, s, home, src, dotDir, sourceVer)
+	return binaryFreshnessChecks(ctx, s, home, src, dotDir, sourceVer, sourceDig, digErr)
 }
 
 func installedBinaryResults(ctx context.Context, s *cli.State, home, src string) ([]CheckResult, error) {
@@ -460,13 +485,22 @@ func installResults(ctx context.Context, s *cli.State) ([]CheckResult, error) {
 	if src == "" || strings.Contains(src, "\n") {
 		return []CheckResult{{Name: "dot", Status: "warn", Details: "could not resolve chezmoi source", Condition: "unknown"}}, nil
 	}
-	results, err := installedBinaryResults(ctx, s, home, src)
-	if err != nil {
+	var results []CheckResult
+	var czCfg CheckResult
+	var hasCzCfg bool
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var rerr error
+		results, rerr = installedBinaryResults(gctx, s, home, src)
+		return rerr
+	})
+	g.Go(func() error {
+		var rerr error
+		czCfg, hasCzCfg, rerr = chezmoiConfigResult(gctx, s, home, src)
+		return rerr
+	})
+	if err := g.Wait(); err != nil {
 		return nil, err
-	}
-	czCfg, hasCzCfg, cerr := chezmoiConfigResult(ctx, s, home, src)
-	if cerr != nil {
-		return nil, cerr
 	}
 	if hasCzCfg {
 		results = append(results, czCfg)

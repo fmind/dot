@@ -31,6 +31,48 @@ func (e *NotGitWorkTreeError) Error() string {
 	return e.Path + " is not inside a git work tree"
 }
 
+// CodedError attaches a stable snake_case error_code and optional recovery hint.
+type CodedError struct {
+	Code    string
+	Message string
+	Hint    string
+	Err     error
+}
+
+// NewCoded constructs a CodedError.
+func NewCoded(code, msg, hint string) *CodedError {
+	return &CodedError{Code: code, Message: msg, Hint: hint}
+}
+
+// NewNotFound constructs a CodedError with error_code "not_found".
+func NewNotFound(msg, hint string) *CodedError {
+	return NewCoded("not_found", msg, hint)
+}
+
+// NewAuthRequired constructs a CodedError with error_code "auth_required".
+func NewAuthRequired(msg, hint string) *CodedError {
+	return NewCoded("auth_required", msg, hint)
+}
+
+// NewConflict constructs a CodedError with error_code "conflict".
+func NewConflict(msg, hint string) *CodedError {
+	return NewCoded("conflict", msg, hint)
+}
+
+// Error returns the error message.
+func (e *CodedError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Err != nil {
+		return e.Err.Error()
+	}
+	return e.Code
+}
+
+// Unwrap returns the wrapped error, if any.
+func (e *CodedError) Unwrap() error { return e.Err }
+
 // SilentExitError carries an exit code without printing an extra error line.
 type SilentExitError struct {
 	Code int

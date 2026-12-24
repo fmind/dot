@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -145,4 +146,37 @@ func TestChatDocsPagesAndDriveUpload(t *testing.T) {
 	if !strings.Contains(out.String(), `"action":"created"`) {
 		t.Fatalf("unexpected drive upload output: %s", out.String())
 	}
+}
+
+func TestRunGWSRetryTransientAndPermanent(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		fr := &testkit.FakeRunner{
+			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
+			RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+				calls++
+				if calls == 1 {
+					return runner.CommandResult{ReturnCode: 1, Stderr: "HTTP request failed: reset"}, nil
+				}
+				return runner.CommandResult{Stdout: `{"ok":true}`}, nil
+			},
+		}
+		got, err := gwstool.RunGWS(t.Context(), fr, []string{"drive", "files", "list"}, gwstool.RunOptions{Dir: t.TempDir(), RetryTransient: true})
+		if err != nil || got["ok"] != true || calls != 2 { //nolint:revive // explicit JSON boolean check
+			t.Fatalf("transient retry = (%v, %v, calls=%d)", got, err, calls)
+		}
+
+		permCalls := 0
+		frPerm := &testkit.FakeRunner{
+			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
+			RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+				permCalls++
+				return runner.CommandResult{ReturnCode: 1, Stderr: "permission denied"}, nil
+			},
+		}
+		if _, err := gwstool.RunGWS(t.Context(), frPerm, []string{"drive", "files", "list"}, gwstool.RunOptions{Dir: t.TempDir(), RetryTransient: true}); err == nil || permCalls != 1 {
+			t.Fatalf("permanent failure retried: err=%v calls=%d", err, permCalls)
+		}
+	})
 }

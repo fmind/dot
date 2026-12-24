@@ -204,17 +204,58 @@ func GitHubStatus(ctx context.Context, s *cli.State) (*GitHubEntry, bool, error)
 	return ParseGitHubEntry(raw)
 }
 
-// GitHubReady reports whether the GitHub CLI entry satisfies policy defaults and optional grants.
-func GitHubReady(entry *GitHubEntry, reconcile bool, grants []string) (bool, error) {
-	if entry == nil {
-		return false, nil
+// ScopeDiff summarizes missing, excess, and forbidden OAuth scopes without exposing credentials.
+type ScopeDiff struct {
+	Missing   []string
+	Excess    []string
+	Forbidden []string
+}
+
+// HasGap reports whether any required scope is missing, any forbidden scope is present, or any removable scope remains.
+func (d ScopeDiff) HasGap() bool {
+	return len(d.Missing) > 0 || len(d.Excess) > 0 || len(d.Forbidden) > 0
+}
+
+// WorkspaceScopeDiff computes missing, excess, and forbidden scopes against configured Workspace defaults.
+func WorkspaceScopeDiff(granted map[string]struct{}, configured, grants []string) ScopeDiff {
+	reqSet := make(map[string]struct{}, len(configured)+len(grants))
+	var d ScopeDiff
+	for _, s := range configured {
+		exp := config.ExpandGoogleScope(s)
+		reqSet[exp] = struct{}{}
+		if _, ok := granted[exp]; !ok {
+			d.Missing = append(d.Missing, exp)
+		}
 	}
-	if strings.TrimSpace(entry.Scopes) == "" {
-		return false, errors.New("GitHub did not report OAuth scopes; inspect gh auth status before changing authentication")
+	for _, s := range grants {
+		exp := config.ExpandGoogleScope(s)
+		if _, dup := reqSet[exp]; dup {
+			continue
+		}
+		reqSet[exp] = struct{}{}
+		if _, ok := granted[exp]; !ok {
+			d.Missing = append(d.Missing, exp)
+		}
 	}
-	scopes := make(map[string]struct{})
-	granted := make(map[string]struct{})
-	for raw := range strings.SplitSeq(entry.Scopes, ",") {
+	for g := range granted {
+		if _, bad := config.WorkspaceForbiddenScopes[strings.ToLower(g)]; bad {
+			d.Forbidden = append(d.Forbidden, g)
+			continue
+		}
+		if _, want := reqSet[g]; !want {
+			d.Excess = append(d.Excess, g)
+		}
+	}
+	slices.Sort(d.Missing)
+	slices.Sort(d.Excess)
+	slices.Sort(d.Forbidden)
+	return d
+}
+
+func parseGitHubScopeSets(rawList string) (scopes, granted map[string]struct{}) {
+	scopes = make(map[string]struct{})
+	granted = make(map[string]struct{})
+	for raw := range strings.SplitSeq(rawList, ",") {
 		sc := strings.TrimSpace(raw)
 		if sc == "" {
 			continue
@@ -225,29 +266,61 @@ func GitHubReady(entry *GitHubEntry, reconcile bool, grants []string) (bool, err
 			granted[imp] = struct{}{}
 		}
 	}
-	for _, req := range config.GitHubScopes {
-		if _, ok := granted[req]; !ok {
-			return false, nil
+	return scopes, granted
+}
+
+// GitHubScopeDiff computes missing, removable (excess), and forbidden scopes for a GitHub CLI token entry.
+func GitHubScopeDiff(entry *GitHubEntry, reconcile bool, grants []string) (ScopeDiff, error) {
+	if entry == nil {
+		return ScopeDiff{}, nil
+	}
+	if strings.TrimSpace(entry.Scopes) == "" {
+		return ScopeDiff{}, errors.New("GitHub did not report OAuth scopes; inspect gh auth status before changing authentication")
+	}
+	scopes, granted := parseGitHubScopeSets(entry.Scopes)
+	var d ScopeDiff
+	seenMissing := make(map[string]struct{})
+	addMissing := func(items []string) {
+		for _, req := range items {
+			if _, ok := granted[req]; ok {
+				continue
+			}
+			if _, dup := seenMissing[req]; !dup {
+				seenMissing[req] = struct{}{}
+				d.Missing = append(d.Missing, req)
+			}
 		}
 	}
-	for _, req := range grants {
-		if _, ok := granted[req]; !ok {
-			return false, nil
-		}
-	}
+	addMissing(config.GitHubScopes)
+	addMissing(grants)
 	for bad := range config.GitHubForbiddenScopes {
 		if _, ok := granted[bad]; ok {
-			return false, nil
+			d.Forbidden = append(d.Forbidden, bad)
 		}
 	}
 	if reconcile {
 		for _, rem := range config.GitHubRemoveScopes {
 			if _, ok := scopes[rem]; ok {
-				return false, nil
+				d.Excess = append(d.Excess, rem)
 			}
 		}
 	}
-	return true, nil
+	slices.Sort(d.Missing)
+	slices.Sort(d.Excess)
+	slices.Sort(d.Forbidden)
+	return d, nil
+}
+
+// GitHubReady reports whether the GitHub CLI entry satisfies policy defaults and optional grants.
+func GitHubReady(entry *GitHubEntry, reconcile bool, grants []string) (bool, error) {
+	if entry == nil {
+		return false, nil
+	}
+	diff, err := GitHubScopeDiff(entry, reconcile, grants)
+	if err != nil {
+		return false, err
+	}
+	return !diff.HasGap(), nil
 }
 
 // GitHubTokenPlaintext reports whether `gh` stores its active token in plaintext hosts.yml.

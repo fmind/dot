@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -16,19 +17,23 @@ import (
 )
 
 const (
-	giB              = 1024 * 1024 * 1024
-	diskFailGiB      = 10
-	diskWarnGiB      = 20
-	memoryFailGiB    = 1
-	probeConcurrency = 4
-	probeTimeout     = 45 * time.Second
+	giB           = 1024 * 1024 * 1024
+	diskFailGiB   = 10
+	diskWarnGiB   = 20
+	memoryFailGiB = 1
+	probeTimeout  = 45 * time.Second
 )
+
+func probeConcurrency() int {
+	return min(max(runtime.NumCPU()*2, 8), 16)
+}
 
 // Options configures `dot doctor`.
 type Options struct {
 	Fix      bool
 	Deep     bool
 	Headroom bool
+	Details  bool
 	AsJSON   bool
 	Quiet    bool
 }
@@ -56,7 +61,10 @@ func runDoctor(ctx context.Context, s *cli.State, cfg config.Config, home string
 		fn    func(context.Context) ([]CheckResult, error)
 	}
 	tasks := []task{
+		{"secrets", func(_ context.Context) ([]CheckResult, error) { return secretResults(home, fix), nil }},
+		{"systemd", func(c context.Context) ([]CheckResult, error) { return systemdResults(c, s) }},
 		{"docker", func(c context.Context) ([]CheckResult, error) { return dockerResults(c, s) }},
+		{"resources", func(_ context.Context) ([]CheckResult, error) { return disk, nil }},
 		{"tools", func(c context.Context) ([]CheckResult, error) { return toolResults(c, s, deep) }},
 		{"install", func(c context.Context) ([]CheckResult, error) { return installResults(c, s) }},
 		{"agents", func(_ context.Context) ([]CheckResult, error) {
@@ -90,9 +98,10 @@ func runDoctor(ctx context.Context, s *cli.State, cfg config.Config, home string
 		items []CheckResult
 	}{
 		{"auth", authGroup},
-		{"secrets", secretResults(home, fix)},
+		{"secrets", probed["secrets"]},
+		{"systemd", probed["systemd"]},
 		{"docker", probed["docker"]},
-		{"resources", disk},
+		{"resources", probed["resources"]},
 		{"tools", probed["tools"]},
 		{"install", probed["install"]},
 		{"agents", probed["agents"]},
@@ -120,7 +129,7 @@ func filterAttention(results []CheckResult, quiet bool) []CheckResult {
 	return out
 }
 
-func writeDiagnosticJSON(w io.Writer, scope string, checks []CheckResult) error {
+func writeDiagnosticJSON(w io.Writer, scope string, checks []CheckResult, caches []CacheUsage) error {
 	passed := true
 	for _, c := range checks {
 		if c.Status == "fail" {
@@ -135,20 +144,22 @@ func writeDiagnosticJSON(w io.Writer, scope string, checks []CheckResult) error 
 		Scope  string        `json:"scope"`
 		Passed bool          `json:"passed"`
 		Checks []CheckResult `json:"checks"`
+		Caches []CacheUsage  `json:"caches,omitempty"`
 	}{
 		Scope:  scope,
 		Passed: passed,
 		Checks: checks,
+		Caches: caches,
 	})
 }
 
-func writeHeadroom(s *cli.State, results []CheckResult, asJSON, quiet bool) error {
+func writeHeadroom(s *cli.State, results []CheckResult, caches []CacheUsage, asJSON, quiet bool) error {
 	shown := filterAttention(results, quiet)
 	if asJSON {
 		for i := range shown {
 			shown[i].Group = "resources"
 		}
-		return writeDiagnosticJSON(s.Stdout, "headroom", shown)
+		return writeDiagnosticJSON(s.Stdout, "headroom", shown, caches)
 	}
 	verdict := "PASS"
 	for _, st := range []string{"fail", "warn"} {
@@ -177,8 +188,41 @@ func writeHeadroom(s *cli.State, results []CheckResult, asJSON, quiet bool) erro
 		lim = fmt.Sprintf(" (limits: disk %d GiB, warn %d GiB; memory %d GiB)", diskFailGiB, diskWarnGiB, memoryFailGiB)
 	}
 	badge := report.Style(verdict, strings.ToLower(verdict), report.UseColor(s.Stdout, s.NoColor))
-	_, err := fmt.Fprintf(s.Stdout, "%s headroom: %s%s\n", badge, summary, lim)
-	return err
+	if _, err := fmt.Fprintf(s.Stdout, "%s headroom: %s%s\n", badge, summary, lim); err != nil {
+		return err
+	}
+	if len(caches) == 0 {
+		return nil
+	}
+	rows := make([][]string, len(caches))
+	for i, c := range caches {
+		loc := c.Path
+		if c.Details != "" {
+			if loc != "" {
+				loc += " (" + c.Details + ")"
+			} else {
+				loc = c.Details
+			}
+		}
+		rows[i] = []string{c.Name, c.Human, loc}
+	}
+	if _, err := io.WriteString(s.Stdout, "\n"); err != nil {
+		return err
+	}
+	return report.WriteTable(s.Stdout, []string{"CACHE", "SIZE", "PATH"}, rows, report.TableOptions{
+		RightCols: []int{1},
+		NoColor:   s.NoColor,
+		CellStyle: func(_, c int, _ string) string {
+			switch c {
+			case 0:
+				return "bold"
+			case 2:
+				return "dim"
+			default:
+				return ""
+			}
+		},
+	})
 }
 
 func buildDoctorRows(shown []CheckResult, quiet bool) [][]string {
@@ -287,9 +331,27 @@ func runWorkstationDoctor(ctx context.Context, s *cli.State, home string, opts O
 		return nil, err
 	}
 	if opts.AsJSON {
-		return results, writeDiagnosticJSON(s.Stdout, "workstation", filterAttention(results, opts.Quiet))
+		return results, writeDiagnosticJSON(s.Stdout, "workstation", filterAttention(results, opts.Quiet), nil)
 	}
 	return results, writeWorkstationText(s, results, opts.Quiet)
+}
+
+func runHeadroomDoctor(ctx context.Context, s *cli.State, home string, opts Options) ([]CheckResult, error) {
+	if opts.Fix || opts.Deep {
+		return nil, errs.NewUsage("--headroom cannot be combined with --fix or --deep")
+	}
+	results, err := headroomResults(ctx, home, s.Runner)
+	if err != nil {
+		return nil, err
+	}
+	var caches []CacheUsage
+	if opts.Details {
+		caches, err = cacheDetails(ctx, home, s.Runner)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return results, writeHeadroom(s, results, caches, opts.AsJSON, opts.Quiet)
 }
 
 // Run executes `dot doctor` and writes text or JSON output.
@@ -298,13 +360,15 @@ func Run(ctx context.Context, s *cli.State, opts Options) error {
 	if err != nil {
 		return err
 	}
+	if opts.Details && !opts.Headroom {
+		return errs.NewUsage("--details requires --headroom")
+	}
+	if opts.Details && opts.Quiet {
+		return errs.NewUsage("--details cannot be combined with --quiet")
+	}
 	var results []CheckResult
 	if opts.Headroom {
-		if opts.Fix || opts.Deep {
-			return errs.NewUsage("--headroom cannot be combined with --fix or --deep")
-		}
-		results = headroomResults(ctx, home, s.Runner)
-		err = writeHeadroom(s, results, opts.AsJSON, opts.Quiet)
+		results, err = runHeadroomDoctor(ctx, s, home, opts)
 	} else {
 		results, err = runWorkstationDoctor(ctx, s, home, opts)
 	}

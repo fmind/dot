@@ -226,13 +226,13 @@ func relWithin(base, target string) (string, bool) {
 	return rel, true
 }
 
-// WriteJSON emits one UTF-8 JSON document (indented on interactive TTYs, compact on pipes and dumb terminals) followed by a newline.
+// WriteJSON emits one deterministic UTF-8 JSON document (indented on interactive TTYs, compact on pipes and dumb terminals) followed by a newline.
 func WriteJSON(w io.Writer, v any) error {
 	var err error
 	if isInteractiveTTY(w) {
-		err = json.MarshalWrite(w, v, jsontext.WithIndent("  "), jsontext.EscapeForHTML(false))
+		err = json.MarshalWrite(w, v, json.Deterministic(true), jsontext.WithIndent("  "), jsontext.EscapeForHTML(false))
 	} else {
-		err = json.MarshalWrite(w, v, jsontext.EscapeForHTML(false))
+		err = json.MarshalWrite(w, v, json.Deterministic(true), jsontext.EscapeForHTML(false))
 	}
 	if err != nil {
 		return fmt.Errorf("marshal json: %w", err)

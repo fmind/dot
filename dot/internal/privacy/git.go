@@ -246,7 +246,7 @@ func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs []
 	for i, sha := range shaOrder {
 		jobs[i] = blobJob{sha: sha, line: lines[i]}
 	}
-	perBlob, err := runner.RunParallel(ctx, concurrency, jobs, func(c context.Context, job blobJob) ([]string, error) {
+	perBlob, err := runner.RunParallel(ctx, scanConcurrency(), jobs, func(c context.Context, job blobJob) ([]string, error) {
 		return inspectStagedBlob(c, r, root, job.sha, job.line, grouped[job.sha], matcher)
 	})
 	if err != nil {

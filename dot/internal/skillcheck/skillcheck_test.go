@@ -988,3 +988,153 @@ func TestSkillcheckSecurityAuditRegressions(t *testing.T) {
 		})
 	}
 }
+
+func TestPythonFStringFormatSpecAndLexerEdges(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		code      string
+		wantLines []int
+	}{
+		{
+			name:      "triple_quoted_multiline_escaped_braces",
+			code:      "_ = f\"\"\"line1\n{{escaped}}\nline3\"\"\"\neval(\"pwn\")\n",
+			wantLines: []int{4},
+		},
+		{
+			name:      "dict_literal_and_conversion_flag",
+			code:      "_ = f\"{ {'a': 1}['a'] } {x!r}\"\neval(\"pwn\")\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "triple_format_spec_multiline_and_nested",
+			code:      "_ = f\"\"\"{x:\n>10}\"\"\"\n_ = f\"{x:{{10}\"\n_ = f\"{x:{width}}\"\neval(\"pwn\")\n",
+			wantLines: []int{5},
+		},
+		{
+			name:      "nested_multiline_shell_true_in_format_spec",
+			code:      "import subprocess\n_ = f\"\"\"{x:{\n    subprocess.run(\n        'id',\n        shell=True,\n    )\n}}\"\"\"\n",
+			wantLines: []int{3},
+		},
+		{
+			name:      "unclosed_single_line_fstring",
+			code:      "_ = f\"abc\neval(\"pwn\")\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "unclosed_single_line_format_spec",
+			code:      "_ = f\"{x:10\neval(\"pwn\")\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "unclosed_format_spec_quote",
+			code:      "_ = f\"{x:\"\neval(\"pwn\")\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "unclosed_nested_expr_in_format_spec",
+			code:      "_ = f\"{x:{y\"\neval(\"pwn\")\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "unclosed_expr_at_eof",
+			code:      "_ = f\"{x\neval(\"pwn\")",
+			wantLines: []int{2},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			skill := filepath.Join(t.TempDir(), tc.name)
+			writeFile(t, skill, "scripts/p.py", tc.code)
+			rep, _, err := runSkillCheck(t, skill, true)
+			if err == nil {
+				t.Fatalf("expected finding for %s, got clean pass", tc.name)
+			}
+			var gotLines []int
+			for _, it := range rep.Findings.RiskyPatterns {
+				if it.Rule == "eval_or_exec" {
+					gotLines = append(gotLines, it.Line)
+				}
+			}
+			if len(gotLines) != len(tc.wantLines) {
+				t.Fatalf("eval_or_exec lines = %v, want %v (findings: %+v)", gotLines, tc.wantLines, rep.Findings.RiskyPatterns)
+			}
+			for i := range tc.wantLines {
+				if gotLines[i] != tc.wantLines[i] {
+					t.Fatalf("eval_or_exec lines = %v, want %v", gotLines, tc.wantLines)
+				}
+			}
+		})
+	}
+}
+
+func TestShebangPythonDetectionAndTextReportFormat(t *testing.T) {
+	t.Parallel()
+	payload := "import subprocess\nsubprocess.run(\n    'id',\n    shell=True,\n)\n"
+	cases := []struct {
+		name    string
+		shebang string
+		wantHit bool
+	}{
+		{"env_flags_python313t", "#!/usr/bin/env -S -u FOO -- python3.13t", true},
+		{"uv_dir_run_with_python", "#!/usr/bin/env -S uv --directory /tmp run --with requests python3.14", true},
+		{"uv_run_double_dash_python", "#!/usr/bin/env -S uv run -- python3.12", true},
+		{"uv_run_node", "#!/usr/bin/env -S uv run -- node", false},
+		{"invalid_python_suffix", "#!/usr/bin/env python3.bad", false},
+		{"uv_run_empty_after_dash", "#!/usr/bin/env -S uv run --", false},
+		{"uv_non_run_subcmd", "#!/usr/bin/env -S uv sync", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			skill := filepath.Join(t.TempDir(), tc.name)
+			p := writeFile(t, skill, "scripts/helper", tc.shebang+"\n"+payload)
+			if err := os.Chmod(p, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			rep, _, _ := runSkillCheck(t, skill, true)
+			found := false
+			for _, it := range rep.Findings.RiskyPatterns {
+				if it.Rule == "eval_or_exec" {
+					found = true
+				}
+			}
+			if found != tc.wantHit {
+				t.Fatalf("shebang %q eval_or_exec found=%v, want %v (findings=%+v)", tc.shebang, found, tc.wantHit, rep.Findings.RiskyPatterns)
+			}
+		})
+	}
+
+	t.Run("text_report_includes_all_sections", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		outside := writeFile(t, tmp, "outside.txt", "x\n")
+		skill := filepath.Join(tmp, "fmt")
+		writeFile(t, skill, "SKILL.md", "bidi \u202e\neval(user_input)\n")
+		if err := os.Symlink(outside, filepath.Join(skill, "escape.link")); err != nil {
+			t.Fatal(err)
+		}
+		execPath := writeFile(t, skill, "references/tool.sh", "#!/bin/sh\necho hi\n")
+		if err := os.Chmod(execPath, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, skill, "blob.bin", "\xff\xfe\x00data\n")
+
+		_, text, err := runSkillCheck(t, skill, false)
+		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+			t.Fatalf("expected SilentExitError(1), got %v", err)
+		}
+		for _, section := range []string{
+			"[symlinks]",
+			"[executables_outside_scripts]",
+			"[unsafe_chars]",
+			"[risky_patterns]",
+			"[unscanned_or_truncated]",
+		} {
+			if !strings.Contains(text, section) {
+				t.Fatalf("missing section %q in text report:\n%s", section, text)
+			}
+		}
+	})
+}
