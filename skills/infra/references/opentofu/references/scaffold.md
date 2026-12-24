@@ -59,7 +59,7 @@ tofu init -migrate-state -force-copy -input=false
 tofu -chdir=infra fmt -check -recursive
 tofu -chdir=infra validate
 tflint --config="$PWD/infra/.tflint.hcl" --chdir=infra --recursive
-trivy --config trivy.yaml config --tf-vars infra/terraform.example.tfvars infra
+trivy --quiet --config trivy.yaml config --skip-check-update --tf-vars infra/terraform.example.tfvars infra
 ```
 
 ### Ignores and offline CI isolation
