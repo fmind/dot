@@ -59,20 +59,30 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"check"},
 		{"check", "bogus"},
 		{"check", "skill"},
+		{"check", "diff", "--base", "-bad"},
+		{"check", "diff", "a", "b"},
 		{"login", "bogus"},
 		{"context", "--quiet", "--details"},
 		{"doctor", "--headroom", "--fix"},
+		{"doctor", "--details"},
+		{"doctor", "--headroom", "--details", "--quiet"},
 		{"config", "unexpected"},
-		{"review"},
 		{"review", "--mode", "bogus", "--model", "gemini-helium"},
 		{"review", "--model", "gemini-helium", "--effort", "bogus"},
 		{"review", "--model", "gemini-helium-medium", "--effort", "medium"},
+		{"review", "--base", "-bad"},
+		{"review", "--mode", "factcheck", "--base", "main", "--extract", "/tmp/x.md"},
 		{"status", "--needs-attention"},
 		{"sync", "--diff", "--quiet"},
 		{"tool"},
 		{"tool", "bogus"},
+		{"tool", "github", "verify-release"},
 		{"tool", "gws"},
 		{"tool", "gws", "bogus"},
+		{"tool", "mise"},
+		{"tool", "mise", "bogus"},
+		{"tool", "mise", "audit", "extra"},
+		{"tool", "mise", "upgrade", "extra"},
 	}
 	for _, args := range usageCases {
 		out, _, rc := execCLI(args...)
@@ -209,7 +219,7 @@ func TestRunCLIInProcess(t *testing.T) {
 	}
 
 	// dot review always emits structured JSON error envelopes on stderr failures.
-	for _, args := range [][]string{{"review"}, {"review", "--mode", "bogus", "--model", "gemini-helium"}} {
+	for _, args := range [][]string{{"review", "--base", "-bad"}, {"review", "--mode", "bogus", "--model", "gemini-helium"}} {
 		rOut, rErr, rRC := execCLI(args...)
 		if rRC != 2 || rOut != "" {
 			t.Fatalf("dot %v = (%q, %q, %d), want empty/2", args, rOut, rErr, rRC)
@@ -287,7 +297,34 @@ func TestRunCLIInProcess(t *testing.T) {
 		t.Fatalf("html check missing --json = (%q, %q, %d), want empty/1", hOut, hErr, hRC)
 	}
 	var hEnv report.ErrorEnvelope
-	if err := json.Unmarshal([]byte(hErr), &hEnv); err != nil || hEnv.ErrorCode != "runtime_error" {
+	if err := json.Unmarshal([]byte(hErr), &hEnv); err != nil || hEnv.ErrorCode != "not_found" {
 		t.Fatalf("html check error envelope = %v %+v (%q)", err, hEnv, hErr)
+	}
+
+	// dot tool mise upgrade extra --json emits structured JSON error envelopes on usage errors.
+	mOut, mErr, mRC := execCLI("tool", "mise", "upgrade", "extra", "--json")
+	if mRC != 2 || mOut != "" {
+		t.Fatalf("mise upgrade extra --json = (%q, %q, %d), want empty/2", mOut, mErr, mRC)
+	}
+	var mEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(mErr), &mEnv); err != nil || mEnv.ErrorCode != "usage_error" {
+		t.Fatalf("mise upgrade error envelope = %v %+v (%q)", err, mEnv, mErr)
+	}
+
+	// Always-JSON tool subcommands emit JSON error envelopes even without -j/--json.
+	for _, args := range [][]string{
+		{"tool", "gws", "chat-body"},
+		{"tool", "gws", "docs-text"},
+		{"tool", "gws", "pages", "--items", "files"},
+		{"tool", "mail", "draft"},
+	} {
+		aOut, aErr, aRC := execCLI(args...)
+		if aRC != 2 || aOut != "" {
+			t.Fatalf("dot %v = (%q, %q, %d), want empty/2", args, aOut, aErr, aRC)
+		}
+		var aEnv report.ErrorEnvelope
+		if err := json.Unmarshal([]byte(aErr), &aEnv); err != nil || aEnv.ErrorCode != "usage_error" {
+			t.Fatalf("dot %v error envelope = %v %+v (%q)", args, err, aEnv, aErr)
+		}
 	}
 }

@@ -11,8 +11,9 @@
 //	coverage         Run the Go test suite with merged GOCOVERDIR coverage thresholds
 //	deploy           Atomically install the built dot binary into ~/.local/bin
 //	mise-refresh     Refresh, upgrade, or check the source-owned workstation mise lock
-//	repo-checks      Run one static check (chezmoi-render, fish, shell, shell-yaml, or mise-audit)
+//	repo-checks      Run one static check (chezmoi-render, fish, shell, shell-yaml, mise-audit, or tofu-validate)
 //	skill-contracts  Validate first-party skill contracts or sync guide indexes
+//	template-pins    Verify or sync template versions against canonical repo pins
 //	theme-pin        Advance the fmind/theme pin in .chezmoiexternal.toml.tmpl
 //
 // Exit codes:
@@ -62,6 +63,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 			miseRefreshCmd(onUsage),
 			repoChecksCmd(onUsage, stderr),
 			skillContractsCmd(onUsage, stdout, stderr),
+			templatePinsCmd(onUsage, stdout, stderr),
 			themePinCmd(onUsage, stdout, stderr),
 		},
 	}
@@ -178,11 +180,11 @@ func miseRefreshCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 func repoChecksCmd(onUsage cli.OnUsageErrorFunc, stderr io.Writer) *cli.Command {
 	return &cli.Command{
 		Name:         "repo-checks",
-		Usage:        "Run one static repository check (chezmoi-render, fish, shell, shell-yaml, or mise-audit)",
+		Usage:        "Run one static repository check (chezmoi-render, fish, shell, shell-yaml, mise-audit, or tofu-validate)",
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() != 1 {
-				return errs.NewUsage("usage: dot-tasks repo-checks <chezmoi-render|fish|shell|shell-yaml|mise-audit>")
+				return errs.NewUsage("usage: dot-tasks repo-checks <chezmoi-render|fish|shell|shell-yaml|mise-audit|tofu-validate>")
 			}
 			root, err := tasks.FindRoot()
 			if err != nil {
@@ -200,6 +202,8 @@ func repoChecksCmd(onUsage cli.OnUsageErrorFunc, stderr io.Writer) *cli.Command 
 				return tasks.CheckShellYAML(ctx, root, r)
 			case "mise-audit":
 				return tasks.CheckMiseAudit(ctx, root, r, stderr)
+			case "tofu-validate":
+				return tasks.CheckTofuValidate(ctx, root, r)
 			default:
 				return errs.NewUsage("unknown check target: " + c.Args().First())
 			}
@@ -226,11 +230,36 @@ func skillContractsCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *
 	}
 }
 
+func templatePinsCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *cli.Command {
+	return &cli.Command{
+		Name:  "template-pins",
+		Usage: "Verify or sync template versions against canonical repo pins",
+		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: "check", Usage: "Fail if template pins drift from canonical repo pins (default)"},
+			&cli.BoolFlag{Name: "sync", Usage: "Rewrite non-digest template pins to match canonical repo pins"},
+		},
+		OnUsageError: onUsage,
+		Action: func(_ context.Context, c *cli.Command) error {
+			if err := dotcli.NoArgs(c, ""); err != nil {
+				return err
+			}
+			if c.Bool("check") && c.Bool("sync") {
+				return errs.NewUsage("--check cannot be combined with --sync")
+			}
+			root, err := tasks.FindRoot()
+			if err != nil {
+				return err
+			}
+			return tasks.RunTemplatePins(root, c.Bool("sync"), stdout, stderr)
+		},
+	}
+}
+
 func themePinCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *cli.Command {
 	return &cli.Command{
 		Name:         "theme-pin",
 		Usage:        "Advance the fmind/theme pin in .chezmoiexternal.toml.tmpl",
-		Flags:        []cli.Flag{&cli.StringFlag{Name: "revision", Usage: "Commit SHA to pin instead of upstream main"}},
+		Flags:        []cli.Flag{&cli.StringFlag{Name: "revision", Usage: "Commit SHA or release tag to pin instead of the latest vX.Y.Z tag"}},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if err := dotcli.NoArgs(c, ""); err != nil {

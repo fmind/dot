@@ -20,15 +20,21 @@ const (
 	markdownTokenLimit = 1500
 	routerTokenLimit   = 1000
 	skillTokenLimit    = 1200
+	maxProseLineChars  = 220
 )
 
 var (
-	resourceDirs      = map[string]struct{}{"assets": {}, "references": {}, "scripts": {}, "templates": {}}
-	supagentRefRe     = regexp.MustCompile(`\bfmind-review-[a-z0-9-]+\b`)
-	taskGuidesHeading = regexp.MustCompile(`(?m)^## Task guides\b`)
-	fenceRe           = regexp.MustCompile(`^\s*(` + "`{3,}" + `|~{3,})`)
-	mdLinkRe          = regexp.MustCompile(`!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))`)
-	mdRefDefRe        = regexp.MustCompile(`^\s{0,3}\[([^\]\n]+)\]:\s*(?:<([^>\n]+)>|([^\s]+))`)
+	resourceDirs              = map[string]struct{}{"assets": {}, "references": {}, "scripts": {}, "templates": {}}
+	supagentRefRe             = regexp.MustCompile(`\bfmind-review-[a-z0-9-]+\b`)
+	taskGuidesHeading         = regexp.MustCompile(`(?m)^## Task guides\b`)
+	fenceRe                   = regexp.MustCompile(`^\s*(` + "`{3,}" + `|~{3,})`)
+	mdLinkRe                  = regexp.MustCompile(`!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))`)
+	mdRefDefRe                = regexp.MustCompile(`^\s{0,3}\[([^\]\n]+)\]:\s*(?:<([^>\n]+)>|([^\s]+))`)
+	mdLinkTargetStripRe       = regexp.MustCompile(`\]\((?:<[^>\n]+>|[^)\n]*)\)`)
+	bareURLRe                 = regexp.MustCompile(`https?://\S+`)
+	ipv4Re                    = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b`)
+	volatileBodyVersionRe     = regexp.MustCompile(`(?i)(?:==\s*\d+\.\d+(?:\.\d+)?|@\d+\.\d+(?:\.\d+)?|\b(?:gemini|claude|gpt)-\d[\w.-]*|\$\d+(?:\.\d+)?\s*/\s*(?:1?[km]|gb|mo|hr|month|hour|token)\b|\bv?\d+\.\d+\.\d+\b)`)
+	allowedSemverConventionRe = regexp.MustCompile(`^v(?:0\.1\.0|[1-9]\d*\.0\.0)$`)
 )
 
 func relativePOSIX(root, p string) string {
@@ -368,9 +374,93 @@ func validateResourceEntry(root, dir, relSkill, p string, texts map[string]strin
 	return findings, true
 }
 
+func volatileBodyVersionFindings(rel, content string) []string {
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	start := 0
+	if len(lines) > 0 && lines[0] == "---" {
+		for i := 1; i < len(lines); i++ {
+			if lines[i] == "---" {
+				start = i + 1
+				break
+			}
+		}
+	}
+	var findings []string
+	var fenceChar byte
+	fenceLen := 0
+	for idx := start; idx < len(lines); idx++ {
+		line := lines[idx]
+		if m := fenceRe.FindStringSubmatchIndex(line); m != nil {
+			marker := line[m[2]:m[3]]
+			if fenceLen == 0 {
+				fenceChar, fenceLen = marker[0], len(marker)
+				continue
+			}
+			if marker[0] == fenceChar && len(marker) >= fenceLen && strings.TrimSpace(line[m[1]:]) == "" {
+				fenceLen = 0
+				continue
+			}
+		}
+		if fenceLen > 0 {
+			continue
+		}
+		cleaned := mdLinkTargetStripRe.ReplaceAllString(line, "]()")
+		cleaned = bareURLRe.ReplaceAllString(cleaned, "")
+		cleaned = ipv4Re.ReplaceAllString(cleaned, "")
+		for _, match := range volatileBodyVersionRe.FindAllString(cleaned, -1) {
+			if allowedSemverConventionRe.MatchString(match) {
+				continue
+			}
+			findings = append(findings, fmt.Sprintf("%s: line %d: avoid volatile version, model ID, or price pin %q in skill prose", rel, idx+1, match))
+		}
+	}
+	return findings
+}
+
+func lineDensityFindings(rel, rawText string) []string {
+	var findings []string
+	var fenceChar byte
+	fenceLen := 0
+	inFrontmatter := false
+	for idx, line := range strings.Split(strings.ReplaceAll(rawText, "\r\n", "\n"), "\n") {
+		if idx == 0 && line == "---" {
+			inFrontmatter = true
+			continue
+		}
+		if inFrontmatter {
+			if line == "---" {
+				inFrontmatter = false
+			}
+			continue
+		}
+		if m := fenceRe.FindStringSubmatchIndex(line); m != nil {
+			marker := line[m[2]:m[3]]
+			if fenceLen == 0 {
+				fenceChar, fenceLen = marker[0], len(marker)
+				continue
+			}
+			if marker[0] == fenceChar && len(marker) >= fenceLen && strings.TrimSpace(line[m[1]:]) == "" {
+				fenceLen = 0
+				continue
+			}
+		}
+		trimmed := strings.TrimSpace(line)
+		if fenceLen > 0 || strings.HasPrefix(trimmed, "|") || strings.HasPrefix(trimmed, "<!--") {
+			continue
+		}
+		visible := mdLinkTargetStripRe.ReplaceAllString(line, "]")
+		if n := utf8.RuneCountInString(visible); n > maxProseLineChars {
+			findings = append(findings, fmt.Sprintf("%s: line %d: prose line exceeds %d characters (%d visible); split into shorter single-sentence lines", rel, idx+1, maxProseLineChars, n))
+		}
+	}
+	return findings
+}
+
 func validateMarkdownReference(rel, p, text string, guidePaths, validSupagents map[string]struct{}) []string {
 	var findings []string
 	findings = append(findings, supagentRefFindings(rel, text, validSupagents)...)
+	findings = append(findings, lineDensityFindings(rel, text)...)
+	findings = append(findings, volatileBodyVersionFindings(rel, text)...)
 	findings = append(findings, tokenCeilingFindings(rel, text, markdownTokenLimit, "file")...)
 	if taskGuidesHeading.MatchString(text) {
 		findings = append(findings, rel+": reserve '## Task guides' for synced SKILL.md indexes; use '## References'")

@@ -7,6 +7,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/diagrams"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/finops"
@@ -14,6 +15,7 @@ import (
 	"github.com/fmind/dot/dot/internal/gwstool"
 	"github.com/fmind/dot/dot/internal/htmlbundle"
 	"github.com/fmind/dot/dot/internal/maildraft"
+	"github.com/fmind/dot/dot/internal/misetool"
 	"github.com/fmind/dot/dot/internal/proposal"
 )
 
@@ -60,7 +62,7 @@ func diagramsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 				Name:         "check-svg",
 				Usage:        "Check hand-authored SVGs and optionally render isolated Chrome previews",
 				ArgsUsage:    "<svg>...",
-				Flags:        append(sharedFlags(), &cli.Float64Flag{Name: "width", Value: 960, Usage: "Expected viewBox width; 0 skips the check"}, &cli.StringFlag{Name: "render", Usage: "Also write brand and fallback-font PNGs to DIR"}),
+				Flags:        append(sharedFlags(), &cli.Float64Flag{Name: "width", Value: 960, Usage: "Expected viewBox width; 0 skips the check"}, &cli.StringFlag{Name: "render", Usage: "Also write brand and fallback-font PNGs to DIR"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
 					if c.Args().Len() == 0 {
@@ -70,6 +72,7 @@ func diagramsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 						Files:     c.Args().Slice(),
 						Width:     c.Float64("width"),
 						RenderDir: c.String("render"),
+						AsJSON:    c.Bool("json"),
 					})
 				},
 			},
@@ -77,7 +80,7 @@ func diagramsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 				Name:         "gallery",
 				Usage:        "Build a numbered light/dark HTML contact sheet of visual variants",
 				ArgsUsage:    "<folder>",
-				Flags:        append(sharedFlags(), &cli.StringFlag{Name: "title", Value: "Variants", Usage: "Sheet heading"}, &cli.BoolFlag{Name: "png", Usage: "Also screenshot gallery.html with Chrome or Chromium"}),
+				Flags:        append(sharedFlags(), &cli.StringFlag{Name: "title", Value: "Variants", Usage: "Sheet heading"}, &cli.BoolFlag{Name: "png", Usage: "Also screenshot gallery.html with Chrome or Chromium"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -87,6 +90,7 @@ func diagramsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 						Folder: c.Args().First(),
 						Title:  c.String("title"),
 						PNG:    c.Bool("png"),
+						AsJSON: c.Bool("json"),
 					})
 				},
 			},
@@ -94,7 +98,7 @@ func diagramsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 				Name:         "record",
 				Usage:        "Validate and record a VHS tape in a clean temporary HOME",
 				ArgsUsage:    "<font> [tape]",
-				Flags:        append(sharedFlags(), &cli.IntFlag{Name: "validate-timeout", Value: 15, Usage: "Validation timeout in seconds"}, &cli.IntFlag{Name: "timeout", Value: 120, Usage: "Recording timeout in seconds"}),
+				Flags:        append(sharedFlags(), &cli.IntFlag{Name: "validate-timeout", Value: 15, Usage: "Validation timeout in seconds"}, &cli.IntFlag{Name: "timeout", Value: 120, Usage: "Recording timeout in seconds"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
 					if c.Args().Len() < 1 || c.Args().Len() > 2 {
@@ -109,6 +113,7 @@ func diagramsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 						Tape:            tape,
 						ValidateTimeout: c.Int("validate-timeout"),
 						Timeout:         c.Int("timeout"),
+						AsJSON:          c.Bool("json"),
 					})
 				},
 			},
@@ -149,10 +154,10 @@ func finopsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
 		Name:         "github",
-		Usage:        "GitHub repository governance helpers",
+		Usage:        "GitHub repository governance and release verification helpers",
 		Flags:        sharedFlags(),
 		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("github", []string{"baseline"}),
+		Action:       missingSubcommandAction("github", []string{"baseline", "verify-release"}),
 		Commands: []*cli.Command{
 			{
 				Name:                      "baseline",
@@ -167,6 +172,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.BoolFlag{Name: "check", Usage: "Only read back and compare (default; GET requests only)"},
 					&cli.StringSliceFlag{Name: "disable", Usage: "Turn a sidebar feature off (repeatable: issues, wiki, projects, discussions)"},
 					&cli.BoolFlag{Name: "skip-sha-pinning", Usage: "Leave the SHA-pin requirement unchanged"},
+					jsonFlag(),
 				),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -181,6 +187,34 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 						Check:          c.Bool("check"),
 						Disable:        c.StringSlice("disable"),
 						SkipSHAPinning: c.Bool("skip-sha-pinning"),
+					})
+				},
+			},
+			{
+				Name:        "verify-release",
+				Usage:       "Read-only audit of a published GitHub release tag, commit CI, and optional assets",
+				ArgsUsage:   "<OWNER/REPO> <TAG>",
+				Description: "Read-only. Peels TAG to its commit SHA, checks exact-commit workflow conclusions, verifies release metadata, and optionally checks downloaded asset checksums and attestations.",
+				Flags: append(sharedFlags(),
+					&cli.StringFlag{Name: "sha", Usage: "Expected 40-character lowercase commit SHA"},
+					&cli.StringFlag{Name: "workflow", Value: ".github/workflows/cd.yml", Usage: "Expected signer workflow path"},
+					&cli.BoolFlag{Name: "skip-assets", Usage: "Skip asset download, checksum, and attestation checks"},
+					jsonFlag(),
+					quietFlag(),
+				),
+				OnUsageError: onUsage,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.Args().Len() != 2 {
+						return errs.NewUsage("usage: dot tool github verify-release <OWNER/REPO> <TAG>")
+					}
+					return ghbaseline.RunVerifyRelease(ctx, stateFrom(c, stdin), ghbaseline.ReleaseVerifyOptions{
+						Repository: c.Args().Get(0),
+						Tag:        c.Args().Get(1),
+						SHA:        c.String("sha"),
+						Workflow:   c.String("workflow"),
+						SkipAssets: c.Bool("skip-assets"),
+						AsJSON:     c.Bool("json"),
+						Quiet:      c.Bool("quiet"),
 					})
 				},
 			},
@@ -200,7 +234,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "chat-body",
 				Usage:        "Prepare a validated Google Chat text request JSON payload without sending",
 				ArgsUsage:    "<input>",
-				Flags:        append(sharedFlags(), &cli.StringFlag{Name: "syntax", Value: "chat", Usage: "Markup mode: chat or markdown"}, &cli.StringFlag{Name: "thread", Usage: "Existing spaces/SPACE/threads/THREAD resource name"}),
+				Flags:        append(sharedFlags(), &cli.StringFlag{Name: "syntax", Value: "chat", Usage: "Markup mode: chat or markdown"}, &cli.StringFlag{Name: "thread", Usage: "Existing spaces/SPACE/threads/THREAD resource name"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -218,7 +252,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "docs-text",
 				Usage:        "Extract labeled text sections from saved Google Docs JSON",
 				ArgsUsage:    "<input>",
-				Flags:        sharedFlags(),
+				Flags:        append(sharedFlags(), jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -238,7 +272,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.StringFlag{Name: "content-type", Usage: "Source MIME type override"},
 					&cli.StringFlag{Name: "target-mime", Usage: "Target Drive MIME type"},
 					&cli.BoolFlag{Name: "protect-copy", Usage: "Set copyRequiresWriterPermission=true"},
-					&cli.BoolFlag{Name: "dry-run", Usage: "Validate inputs and print upload plan without writing"},
+					dryRunFlag("Validate inputs and print upload plan without writing"),
 					jsonFlag(),
 				),
 				OnUsageError: onUsage,
@@ -268,7 +302,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "pages",
 				Usage:        "Combine saved gws JSON/NDJSON pages while retaining completeness checks",
 				ArgsUsage:    "<input>",
-				Flags:        append(sharedFlags(), &cli.StringFlag{Name: "items", Required: true, Usage: "Top-level array key, e.g. files, messages, spaces, items"}, &cli.BoolFlag{Name: "allow-incomplete", Usage: "Emit partial data with complete=false"}),
+				Flags:        append(sharedFlags(), &cli.StringFlag{Name: "items", Required: true, Usage: "Top-level array key, e.g. files, messages, spaces, items"}, &cli.BoolFlag{Name: "allow-incomplete", Usage: "Emit partial data with complete=false"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -377,7 +411,8 @@ func mailToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.BoolFlag{Name: "reply-all", Usage: "Include original To/CC recipients on reply"},
 					&cli.StringFlag{Name: "draft-id", Usage: "Update an existing Gmail draft ID in place"},
 					&cli.StringSliceFlag{Name: "attach", Aliases: []string{"a"}, Usage: "Attach a file (repeatable)"},
-					&cli.BoolFlag{Name: "dry-run", Usage: "Validate and preview draft payload without writing"},
+					dryRunFlag("Validate and preview draft payload without writing"),
+					jsonFlag(),
 				),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -401,6 +436,64 @@ func mailToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 						HasDraftID: c.IsSet("draft-id"),
 						Attach:     c.StringSlice("attach"),
 						DryRun:     c.Bool("dry-run"),
+					})
+				},
+			},
+		},
+	}
+}
+
+func miseToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+	return &cli.Command{
+		Name:         "mise",
+		Usage:        "Project mise lockfile, audit, and upgrade helpers",
+		Flags:        sharedFlags(),
+		OnUsageError: onUsage,
+		Action:       missingSubcommandAction("mise", []string{"audit", "upgrade"}),
+		Commands: []*cli.Command{
+			{
+				Name:                      "audit",
+				Usage:                     "Audit mise lockfiles, warning on unfixed advisories and failing on fixable ones",
+				DisableSliceFlagSeparator: true,
+				Flags: append(sharedFlags(),
+					&cli.StringSliceFlag{Name: "dir", Usage: "Project directory containing mise.lock (repeatable; defaults to current directory)"},
+					&cli.BoolFlag{Name: "global", Usage: "Also audit the global workstation mise lock"},
+					jsonFlag(),
+					quietFlag(),
+				),
+				OnUsageError: onUsage,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if err := dotcli.NoArgs(c, "usage: dot tool mise audit [--dir DIR]... [--global] [--json] [--quiet]"); err != nil {
+						return err
+					}
+					return misetool.RunAudit(ctx, stateFrom(c, stdin), misetool.AuditOptions{
+						Dirs:   c.StringSlice("dir"),
+						Global: c.Bool("global"),
+						AsJSON: c.Bool("json"),
+						Quiet:  c.Bool("quiet"),
+					})
+				},
+			},
+			{
+				Name:                      "upgrade",
+				Usage:                     "Lock bumped project mise tools before installing them under locked mode",
+				DisableSliceFlagSeparator: true,
+				Flags: append(sharedFlags(),
+					&cli.StringSliceFlag{Name: "exclude", Usage: "Tool name to hold back from upgrading (repeatable)"},
+					&cli.StringFlag{Name: "dir", Usage: "Project directory containing mise.toml (defaults to current directory)"},
+					dryRunFlag("Preview lockable tool upgrades without modifying files"),
+					jsonFlag(),
+				),
+				OnUsageError: onUsage,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if err := dotcli.NoArgs(c, "usage: dot tool mise upgrade [--exclude TOOL]... [--dir DIR] [--dry-run] [--json]"); err != nil {
+						return err
+					}
+					return misetool.RunUpgrade(ctx, stateFrom(c, stdin), misetool.UpgradeOptions{
+						Dir:     c.String("dir"),
+						Exclude: c.StringSlice("exclude"),
+						DryRun:  c.Bool("dry-run"),
+						AsJSON:  c.Bool("json"),
 					})
 				},
 			},
@@ -444,7 +537,7 @@ func toolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Description:  "Ignores dot.yaml. Run dot tool <domain> <action> --help for contracts and schemas.",
 		Flags:        sharedFlags(),
 		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("tool", []string{"diagrams", "finops", "github", "gws", "html", "mail", "proposal"}),
+		Action:       missingSubcommandAction("tool", []string{"diagrams", "finops", "github", "gws", "html", "mail", "mise", "proposal"}),
 		Commands: []*cli.Command{
 			diagramsToolCmd(stdin, onUsage),
 			finopsToolCmd(stdin, onUsage),
@@ -452,6 +545,7 @@ func toolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 			gwsToolCmd(stdin, onUsage),
 			htmlToolCmd(stdin, onUsage),
 			mailToolCmd(stdin, onUsage),
+			miseToolCmd(stdin, onUsage),
 			proposalToolCmd(stdin, onUsage),
 		},
 	}

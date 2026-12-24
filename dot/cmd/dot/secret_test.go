@@ -55,13 +55,18 @@ func TestDotSecretInProcess(t *testing.T) {
 
 	usageCases := [][]string{
 		{"--check", "--list"},
+		{"--check", "--delete"},
+		{"--delete"},
 		{"--list", "EXTRA"},
 		{"--set", "--json", "SAMPLE_KEY"},
 		{"--set"},
 		{"--json", "SAMPLE_KEY", "echo"},
+		{"--delete", "UV_PUBLISH_TOKEN"},
 		{"SAMPLE_KEY"},
 		{"--check", "UV_PUBLISH_TOKEN"},
 		{"--version"},
+		{"--", "echo", "hi"},
+		{"SAMPLE_KEY", "--"},
 	}
 	for _, args := range usageCases {
 		out, errOut, rc := execSecret(args...)
@@ -162,6 +167,19 @@ func TestDotSecretInProcess(t *testing.T) {
 	jfOut, jfErr, jfRC := execSecret("--check", "--json", "MISSING_KEY", "--json=false")
 	if jfRC != 1 || jfOut != "" || !strings.HasPrefix(jfErr, "dot: ") || strings.HasPrefix(strings.TrimSpace(jfErr), "{") {
 		t.Fatalf("--json=false override = (%q, %q, %d), want plain-text exit 1", jfOut, jfErr, jfRC)
+	}
+
+	// --delete removes secret and returns JSON status.
+	if err := os.WriteFile(filepath.Join(secDir, "TEMP_DEL"), []byte("gone\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	delOut, delErr, delCode := execSecret("--delete", "--json", "TEMP_DEL")
+	if delCode != 0 || delErr != "" || !strings.Contains(delOut, `"mode":"delete"`) || !strings.Contains(delOut, `"status":"deleted"`) {
+		t.Fatalf("--delete --json = (%q, %q, %d)", delOut, delErr, delCode)
+	}
+	delMissOut, delMissErr, delMissCode := execSecret("--delete", "TEMP_DEL")
+	if delMissCode != 1 || delMissOut != "" || !strings.Contains(delMissErr, "not found") {
+		t.Fatalf("--delete missing = (%q, %q, %d)", delMissOut, delMissErr, delMissCode)
 	}
 
 	// Plain-text --list and --check, plus error paths.

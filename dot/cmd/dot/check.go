@@ -1,0 +1,97 @@
+package main
+
+import (
+	"context"
+	"io"
+
+	"github.com/urfave/cli/v3"
+
+	"github.com/fmind/dot/dot/internal/diffcheck"
+	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/repocheck"
+	"github.com/fmind/dot/dot/internal/skillcheck"
+)
+
+func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+	return &cli.Command{
+		Name:         "check",
+		Usage:        "Run read-only static security, diff, and repository alignment checks",
+		Description:  "Read-only static audits without executing untrusted code.\n\nExamples: dot check repo -q · dot check diff --base origin/main · dot check skill <dir> --json",
+		Flags:        sharedFlags(),
+		OnUsageError: onUsage,
+		Action: func(_ context.Context, c *cli.Command) error {
+			if c.Args().Len() > 0 {
+				return errs.NewUsage("unknown check target: " + c.Args().First() + " (expected diff, repo, or skill)")
+			}
+			return errs.NewUsage("missing check target (expected diff, repo, or skill)")
+		},
+		Commands: []*cli.Command{
+			{
+				Name:        "diff",
+				Usage:       "Audit Git diffs and untracked tests for skipped tests, suppressions, and weakened gates",
+				ArgsUsage:   "[PATH]",
+				Description: "Read-only. Flags Go/Python test skips, nolint/noqa suppressions, net assertion drops, and relaxed lint/security configs. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check diff · dot check diff --base origin/main --json · dot check diff -q ~/fmind/cli",
+				Flags: append(sharedFlags(),
+					&cli.StringFlag{Name: "base", Usage: "Base Git ref to diff against (defaults to origin/$GITHUB_BASE_REF, origin/main, or HEAD)"},
+					jsonFlag(),
+					quietFlag(),
+				),
+				OnUsageError: onUsage,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.Args().Len() > 1 {
+						return errs.NewUsage("specify at most one repository path")
+					}
+					return diffcheck.Run(ctx, stateFrom(c, stdin), diffcheck.Options{
+						Path:   c.Args().First(),
+						Base:   c.String("base"),
+						AsJSON: c.Bool("json"),
+						Quiet:  c.Bool("quiet"),
+					})
+				},
+			},
+			{
+				Name:        "repo",
+				Usage:       "Audit repositories for drift against canonical dot pins, baseline files, and context budgets",
+				ArgsUsage:   "[PATH...]",
+				Description: "Read-only. Compares mise.toml/mise.lock pins, required baseline configs, and local context budgets in parallel against a dot source checkout. Exit 0 clean, 1 drift, 2 usage error.\n\nExamples: dot check repo -q · dot check repo --json · dot check repo --skip-context ~/fmind/cli",
+				Flags: append(sharedFlags(),
+					&cli.StringFlag{
+						Name:    "source",
+						Sources: cli.EnvVars("CHEZMOI_SOURCE_DIR"),
+						Usage:   "dot source checkout containing mise.toml and mise.lock",
+					},
+					&cli.BoolFlag{Name: "skip-context", Usage: "Skip in-process local context budget checks"},
+					jsonFlag(),
+					quietFlag(),
+				),
+				OnUsageError: onUsage,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					return repocheck.Run(ctx, stateFrom(c, stdin), repocheck.Options{
+						Paths:       c.Args().Slice(),
+						Source:      c.String("source"),
+						SkipContext: c.Bool("skip-context"),
+						AsJSON:      c.Bool("json"),
+						Quiet:       c.Bool("quiet"),
+					})
+				},
+			},
+			{
+				Name:         "skill",
+				Usage:        "Statically audit an untrusted skill directory without executing code",
+				ArgsUsage:    "<dir>",
+				Description:  "Read-only. Flags symlinks, .git metadata, binaries, bytecode, executables outside scripts/, unsafe Unicode, hooks, and risky patterns. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check skill <dir> · dot check skill --json <dir>",
+				Flags:        append(sharedFlags(), jsonFlag()),
+				OnUsageError: onUsage,
+				Action: func(_ context.Context, c *cli.Command) error {
+					if c.Args().Len() != 1 {
+						return errs.NewUsage("expected one skill directory")
+					}
+					return skillcheck.Run(stateFrom(c, stdin), skillcheck.Options{
+						Root:   c.Args().First(),
+						AsJSON: c.Bool("json"),
+					})
+				},
+			},
+		},
+	}
+}

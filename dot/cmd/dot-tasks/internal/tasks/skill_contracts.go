@@ -322,6 +322,8 @@ func skillFindings(root string, sk skillSource, validSupagents map[string]struct
 		findings = append(findings, rel+": avoid volatile version pins in frontmatter description")
 	}
 	findings = append(findings, tokenCeilingFindings(rel, rawText, skillTokenLimit, "SKILL.md")...)
+	findings = append(findings, lineDensityFindings(rel, rawText)...)
+	findings = append(findings, volatileBodyVersionFindings(rel, rawText)...)
 	if strings.Contains(body, guideStart) && strings.Contains(body, guideEnd) && !badMarkers(body) {
 		before, _, _ := strings.Cut(rawText, guideStart)
 		_, after, _ := strings.Cut(rawText, guideEnd)

@@ -30,9 +30,108 @@ const (
 
 var (
 	sha40Re      = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	semverTagRe  = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 	themeRevRe   = regexp.MustCompile(`(\{\{ \$rev := ")([0-9a-f]{40})(" \}\})`)
 	archiveEntRe = regexp.MustCompile(`(    url = "` + regexp.QuoteMeta(themeRepository) + `/archive/\{\{ \$rev \}\}\.tar\.gz"\n    checksum\.sha256 = ")[0-9a-f]{64}(")`)
 )
+
+type semverTag struct {
+	tag   string
+	sha   string
+	major int
+	minor int
+	patch int
+}
+
+func parseSemverTag(name string) (major, minor, patch int, ok bool) {
+	sm := semverTagRe.FindStringSubmatch(name)
+	if sm == nil {
+		return 0, 0, 0, false
+	}
+	var err error
+	if major, err = strconv.Atoi(sm[1]); err != nil {
+		return 0, 0, 0, false
+	}
+	if minor, err = strconv.Atoi(sm[2]); err != nil {
+		return 0, 0, 0, false
+	}
+	if patch, err = strconv.Atoi(sm[3]); err != nil {
+		return 0, 0, 0, false
+	}
+	return major, minor, patch, true
+}
+
+func resolveThemeTag(runGit func(string, ...string) (string, error), wanted string) (semverTag, error) {
+	out, err := runGit("", "ls-remote", "--tags", themeRepository)
+	if err != nil {
+		return semverTag{}, err
+	}
+	return selectThemeTag(out, wanted)
+}
+
+func selectThemeTag(lsRemoteOut, wanted string) (semverTag, error) {
+	type tagEntry struct {
+		sha    string
+		peeled bool
+		major  int
+		minor  int
+		patch  int
+	}
+	tags := make(map[string]tagEntry)
+	for raw := range strings.SplitSeq(lsRemoteOut, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		sha, ref, ok := strings.Cut(line, "\t")
+		if !ok || !sha40Re.MatchString(sha) {
+			continue
+		}
+		name, ok := strings.CutPrefix(ref, "refs/tags/")
+		if !ok {
+			continue
+		}
+		peeled := strings.HasSuffix(name, "^{}")
+		name = strings.TrimSuffix(name, "^{}")
+		major, minor, patch, ok := parseSemverTag(name)
+		if !ok {
+			continue
+		}
+		prev, exists := tags[name]
+		if !exists || peeled || !prev.peeled {
+			tags[name] = tagEntry{sha: sha, peeled: peeled, major: major, minor: minor, patch: patch}
+		}
+	}
+	if wanted != "" {
+		entry, ok := tags[wanted]
+		if !ok {
+			return semverTag{}, fmt.Errorf("release tag %s not found in %s", wanted, themeRepository)
+		}
+		return semverTag{tag: wanted, sha: entry.sha, major: entry.major, minor: entry.minor, patch: entry.patch}, nil
+	}
+	var best semverTag
+	found := false
+	for name, entry := range tags {
+		if !found || compareSemver(entry.major, entry.minor, entry.patch, best.major, best.minor, best.patch) > 0 {
+			best = semverTag{tag: name, sha: entry.sha, major: entry.major, minor: entry.minor, patch: entry.patch}
+			found = true
+		}
+	}
+	if !found {
+		return semverTag{}, errors.New("no vX.Y.Z release tags found in " + themeRepository)
+	}
+	return best, nil
+}
+
+func compareSemver(aMaj, aMin, aPat, bMaj, bMin, bPat int) int {
+	if aMaj != bMaj {
+		return aMaj - bMaj
+	}
+	if aMin != bMin {
+		return aMin - bMin
+	}
+	return aPat - bPat
+}
 
 type copiedThemeSpec struct {
 	source   string
@@ -157,7 +256,7 @@ func PinTheme(tmpl, revision string, archiveDigestFn func(string) (string, error
 	return pinned, nil
 }
 
-// RunThemePin advances .chezmoiexternal.toml.tmpl to upstream main (or an explicit 40-char SHA).
+// RunThemePin advances .chezmoiexternal.toml.tmpl to the latest vX.Y.Z release tag (or an explicit SHA or tag).
 func RunThemePin(ctx context.Context, root string, r runner.Runner, revision string, stdout, stderr io.Writer) error {
 	return runThemePinWithFetcher(ctx, root, r, revision, func(rev string) (string, error) {
 		return FetchThemeArchiveSHA256(ctx, rev)
@@ -165,8 +264,8 @@ func RunThemePin(ctx context.Context, root string, r runner.Runner, revision str
 }
 
 func runThemePinWithFetcher(ctx context.Context, root string, r runner.Runner, revision string, fetchDigest func(string) (string, error), stdout, stderr io.Writer) error {
-	if revision != "" && !sha40Re.MatchString(revision) {
-		return errs.NewUsage("expected a full 40-character lowercase commit SHA")
+	if revision != "" && !sha40Re.MatchString(revision) && !semverTagRe.MatchString(revision) {
+		return errs.NewUsage("expected a full 40-character lowercase commit SHA or vX.Y.Z release tag")
 	}
 	repoRoot, err := os.OpenRoot(root)
 	if err != nil {
@@ -190,9 +289,22 @@ func runThemePinWithFetcher(ctx context.Context, root string, r runner.Runner, r
 		res, err := r.Run(ctx, append([]string{"git"}, args...), runner.RunOptions{Dir: cwd, Env: gitEnv, UnsetEnv: runner.LocalGitEnvVars(), Timeout: 60 * time.Second, Check: true})
 		return strings.TrimSpace(res.Stdout), err
 	}
-	sha, err := checkoutThemeRepo(runGit, repoDir, revision)
+	targetRev := revision
+	label := revision
+	if revision == "" || semverTagRe.MatchString(revision) {
+		resolved, err := resolveThemeTag(runGit, revision)
+		if err != nil {
+			return err
+		}
+		targetRev = resolved.sha
+		label = fmt.Sprintf("%s (%s)", resolved.tag, resolved.sha)
+	}
+	sha, err := checkoutThemeRepo(runGit, repoDir, targetRev)
 	if err != nil {
 		return err
+	}
+	if label == "" {
+		label = sha
 	}
 	openRoot, err := os.OpenRoot(repoDir)
 	if err != nil {
@@ -229,7 +341,7 @@ func runThemePinWithFetcher(ctx context.Context, root string, r runner.Runner, r
 			return err
 		}
 	}
-	_, _ = fmt.Fprintf(stdout, "fmind/theme pinned to %s\n", sha)
+	_, _ = fmt.Fprintf(stdout, "fmind/theme pinned to %s\n", label)
 	return nil
 }
 

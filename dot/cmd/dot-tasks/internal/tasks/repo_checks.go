@@ -2,7 +2,6 @@ package tasks
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +15,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/misetool"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -204,90 +204,6 @@ func CheckShellYAML(ctx context.Context, root string, r runner.Runner) error {
 	return nil
 }
 
-type fixedVersions []string
-
-func (f *fixedVersions) UnmarshalJSON(data []byte) error {
-	trimmed := strings.TrimSpace(string(data))
-	if trimmed == "" || trimmed == "null" {
-		*f = nil
-		return nil
-	}
-	if strings.HasPrefix(trimmed, "[") {
-		var list []string
-		if err := json.Unmarshal(data, &list); err != nil {
-			return err
-		}
-		*f = list
-		return nil
-	}
-	var single string
-	if err := json.Unmarshal(data, &single); err != nil {
-		return err
-	}
-	if single != "" {
-		*f = []string{single}
-	}
-	return nil
-}
-
-type miseAuditTarget struct {
-	label string
-	dir   string
-	cmd   []string
-	env   map[string]string
-}
-
-func runMiseAuditTarget(ctx context.Context, r runner.Runner, t miseAuditTarget, stderr io.Writer) ([]string, error) {
-	res, err := r.Run(ctx, t.cmd, runner.RunOptions{Dir: t.dir, Env: t.env, ExactEnv: true, Timeout: 120 * time.Second, Check: false})
-	if err != nil {
-		return nil, err
-	}
-	if res.ReturnCode != 0 && res.ReturnCode != 1 {
-		detail := runner.DiagnosticLine(res.Stderr, 200)
-		if detail == "" {
-			detail = runner.DiagnosticLine(res.Stdout, 200)
-		}
-		return nil, fmt.Errorf("mise audit (%s): exit %d: %s", t.label, res.ReturnCode, detail)
-	}
-	var payload struct {
-		Vulnerabilities []struct {
-			Tool    string        `json:"tool"`
-			Version string        `json:"version"`
-			ID      string        `json:"id"`
-			Fixed   fixedVersions `json:"fixed"`
-		} `json:"vulnerabilities"`
-	}
-	if err := json.Unmarshal([]byte(res.Stdout), &payload); err != nil {
-		detail := runner.DiagnosticLine(res.Stderr, 200)
-		if res.ReturnCode != 0 && detail != "" {
-			return nil, fmt.Errorf("mise audit (%s): exit %d: %s", t.label, res.ReturnCode, detail)
-		}
-		if detail != "" {
-			return nil, fmt.Errorf("mise audit (%s): invalid JSON: %w (%s)", t.label, err, detail)
-		}
-		return nil, fmt.Errorf("mise audit (%s): invalid JSON: %w", t.label, err)
-	}
-	if payload.Vulnerabilities == nil {
-		return nil, fmt.Errorf("mise audit (%s): missing vulnerabilities list", t.label)
-	}
-	var fixed []string
-	for _, v := range payload.Vulnerabilities {
-		desc := fmt.Sprintf("%s: %s %s %s", t.label, v.Tool, v.Version, v.ID)
-		var nonEmpty []string
-		for _, fv := range v.Fixed {
-			if strings.TrimSpace(fv) != "" {
-				nonEmpty = append(nonEmpty, strings.TrimSpace(fv))
-			}
-		}
-		if len(nonEmpty) > 0 {
-			fixed = append(fixed, desc+" fixed in "+strings.Join(nonEmpty, ", "))
-		} else if stderr != nil {
-			_, _ = fmt.Fprintf(stderr, "warn: %s (unfixed)\n", desc)
-		}
-	}
-	return fixed, nil
-}
-
 // CheckMiseAudit audits repo and global mise locks, warning on unfixed advisories and failing on fixable ones.
 func CheckMiseAudit(ctx context.Context, root string, r runner.Runner, stderr io.Writer) error {
 	tmp, err := os.MkdirTemp("", "dot-mise-audit-*")
@@ -305,25 +221,122 @@ func CheckMiseAudit(ctx context.Context, root string, r runner.Runner, stderr io
 	}
 	globalEnv := miseEnv(cfg, ws)
 	globalEnv["MISE_LOCKED"] = "1"
-	targets := []miseAuditTarget{
-		{label: "repo", dir: root, cmd: []string{"mise", "audit", "--no-global", "--json"}, env: scrubbedMiseEnv()},
-		{label: "global", dir: cfg, cmd: []string{"mise", "audit", "--json"}, env: globalEnv},
+	targets := []misetool.AuditTarget{
+		{Label: "repo", Dir: root, Cmd: []string{"mise", "audit", "--no-global", "--json"}, Env: scrubbedMiseEnv()},
+		{Label: "global", Dir: cfg, Cmd: []string{"mise", "audit", "--json"}, Env: globalEnv},
 	}
-	var fixed []string
-	for _, t := range targets {
-		found, err := runMiseAuditTarget(ctx, r, t, stderr)
-		if err != nil {
+	res, err := misetool.RunAuditTargets(ctx, r, targets)
+	if err != nil {
+		return err
+	}
+	if stderr != nil {
+		for _, f := range res.Unfixed {
+			_, _ = fmt.Fprintf(stderr, "warn: %s\n", misetool.FormatFinding(f))
+		}
+		for _, f := range res.Fixable {
+			_, _ = fmt.Fprintf(stderr, "fail: %s\n", misetool.FormatFinding(f))
+		}
+	}
+	if !res.Passed {
+		return errors.New("fixable vulnerabilities found in mise audit")
+	}
+	return nil
+}
+
+func resolveTofuPluginCache(tmp string) (string, error) {
+	if cacheDir := strings.TrimSpace(os.Getenv("TF_PLUGIN_CACHE_DIR")); cacheDir != "" {
+		return cacheDir, nil
+	}
+	if home, herr := os.UserHomeDir(); herr == nil {
+		cand := filepath.Join(home, ".terraform.d", "plugin-cache")
+		if isDir(cand) {
+			return cand, nil
+		}
+	}
+	cacheDir := filepath.Join(tmp, "plugin-cache")
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		return "", err
+	}
+	return cacheDir, nil
+}
+
+func stageTofuDir(srcDir, stage, rel string) error {
+	if err := os.MkdirAll(stage, 0o700); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return fmt.Errorf("%s: %w", rel, err)
+	}
+	hasVersions := false
+	for _, e := range entries {
+		name := filepath.Base(e.Name())
+		if e.IsDir() || !strings.HasSuffix(name, ".tf") {
+			continue
+		}
+		if name == "versions.tf" {
+			hasVersions = true
+		}
+		data, rerr := os.ReadFile(filepath.Join(srcDir, name)) //nolint:gosec // G304: bounded repo template files
+		if rerr != nil {
+			return fmt.Errorf("%s/%s: %w", rel, name, rerr)
+		}
+		dst := filepath.Join(stage, name)
+		if werr := os.WriteFile(dst, data, 0o600); werr != nil { //nolint:gosec // G703: name sanitized with filepath.Base inside temp stage dir
+			return werr
+		}
+	}
+	if !hasVersions {
+		stub := "terraform {\n  required_providers {\n    google = {\n      source = \"hashicorp/google\"\n    }\n  }\n}\n"
+		if werr := os.WriteFile(filepath.Join(stage, "providers.tf"), []byte(stub), 0o600); werr != nil {
+			return werr
+		}
+	}
+	return nil
+}
+
+// CheckTofuValidate stages each OpenTofu template directory and runs `tofu init -backend=false` and `tofu validate`.
+func CheckTofuValidate(ctx context.Context, root string, r runner.Runner) error {
+	templateDirs := []string{
+		"skills/infra/references/opentofu/templates",
+		"skills/gcloud/references/observability-sre/templates",
+		"skills/gcloud/references/data-resilience/templates",
+		"skills/gcloud/references/networking-edge/templates",
+	}
+	tmp, err := os.MkdirTemp("", "dot-tofu-validate-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	cacheDir, err := resolveTofuPluginCache(tmp)
+	if err != nil {
+		return err
+	}
+	env := map[string]string{
+		"TF_PLUGIN_CACHE_DIR": cacheDir,
+		"TF_IN_AUTOMATION":    "1",
+	}
+	for i, rel := range templateDirs {
+		stage := filepath.Join(tmp, fmt.Sprintf("t%d", i))
+		if err := stageTofuDir(filepath.Join(root, filepath.FromSlash(rel)), stage, rel); err != nil {
 			return err
 		}
-		fixed = append(fixed, found...)
-	}
-	if len(fixed) > 0 {
-		for _, item := range fixed {
-			if stderr != nil {
-				_, _ = fmt.Fprintf(stderr, "fail: %s\n", item)
-			}
+		if _, err := r.Run(ctx, []string{"tofu", "init", "-backend=false", "-input=false", "-no-color"}, runner.RunOptions{
+			Dir:     stage,
+			Env:     env,
+			Timeout: 180 * time.Second,
+			Check:   true,
+		}); err != nil {
+			return fmt.Errorf("%s: tofu init failed: %w", rel, err)
 		}
-		return errors.New("fixable vulnerabilities found in mise audit")
+		if _, err := r.Run(ctx, []string{"tofu", "validate", "-no-color"}, runner.RunOptions{
+			Dir:     stage,
+			Env:     env,
+			Timeout: 60 * time.Second,
+			Check:   true,
+		}); err != nil {
+			return fmt.Errorf("%s: tofu validate failed: %w", rel, err)
+		}
 	}
 	return nil
 }

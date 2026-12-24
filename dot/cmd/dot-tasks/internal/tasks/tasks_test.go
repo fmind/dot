@@ -82,6 +82,38 @@ func TestSkillContractsAndSync(t *testing.T) {
 	}
 }
 
+func TestSkillLineDensity(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeSkillFile(t, filepath.Join(root, "dot_agents/AGENTS.md"), "# Persona\n")
+	longProse := strings.Repeat("word ", 46)
+	longCode := strings.Repeat("x", 260)
+	longTable := "| " + strings.Repeat("col ", 60) + " |"
+	longLink := "- See [short label](https://example.com/" + strings.Repeat("path/", 45) + ") for details."
+	writeSkillFile(t, filepath.Join(root, "skills/dense/SKILL.md"),
+		"---\nname: dense\ndescription: Check prose density.\n---\n\n# Dense\n\n"+longProse+"\n")
+	writeSkillFile(t, filepath.Join(root, "skills/clean/SKILL.md"),
+		"---\nname: clean\ndescription: Allow code, tables, and long link targets.\n---\n\n# Clean\n\n"+
+			longLink+"\n\n"+longTable+"\n\n```sh\n"+longCode+"\n```\n\nSee [dense ref](references/dense.md).\n")
+	writeSkillFile(t, filepath.Join(root, "skills/clean/references/dense.md"),
+		"# Dense Ref\n\n"+longProse+"\n")
+
+	findings, _ := tasks.RepositorySkillFindings(root)
+	joined := strings.Join(findings, "\n")
+	for _, want := range []string{
+		"skills/dense/SKILL.md: line 8: prose line exceeds 220 characters",
+		"skills/clean/references/dense.md: line 3: prose line exceeds 220 characters",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("expected %q in findings, got:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "skills/clean/SKILL.md:") {
+		t.Fatalf("unexpected finding for clean SKILL.md:\n%s", joined)
+	}
+}
+
 func TestMiseRefreshAndSidecarsAndThemePin(t *testing.T) {
 	t.Parallel()
 
@@ -479,5 +511,180 @@ func TestSingleFileGuideDirectoryAndVolatileFrontmatter(t *testing.T) {
 		if strings.Contains(strings.Join(f, "\n"), "volatile version pins") {
 			t.Fatalf("unexpected volatile version finding for %q:\n%s", desc, strings.Join(f, "\n"))
 		}
+	}
+}
+
+func TestVolatileBodyVersionFindings(t *testing.T) {
+	t.Parallel()
+
+	badCases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"pip-pin", "Install `google-antigravity==0.1.24` first.\n", "==0.1.24"},
+		{"npm-pin", "Run `skills@1.2.3` in CI.\n", "@1.2.3"},
+		{"patch-semver", "Older `dash 0.5.12` breaks silently.\n", "0.5.12"},
+		{"calver", "Matches `2026.12.12` baseline.\n", "2026.12.12"},
+		{"gemini-model", "Default to `gemini-2.5-pro` here.\n", "gemini-2.5-pro"},
+		{"claude-model", "Route to `claude-3.7-sonnet` for drafts.\n", "claude-3.7-sonnet"},
+		{"gpt-model", "Compare with `gpt-4o` latency.\n", "gpt-4o"},
+		{"dollar-price", "Costs roughly $0.075/1M tokens.\n", "$0.075/1M"},
+	}
+	for _, tc := range badCases {
+		t.Run("reject-"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := t.TempDir()
+			writeSkillFile(t, filepath.Join(r, "dot_agents/AGENTS.md"), "# Persona\n")
+			writeSkillFile(t, filepath.Join(r, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: \"Demo skill.\"\n---\n\n# Demo\n\n"+tc.body)
+			writeSkillFile(t, filepath.Join(r, "skills/demo/references/notes.md"), "# Notes\n\n"+tc.body)
+			f, _ := tasks.RepositorySkillFindings(r)
+			joined := strings.Join(f, "\n")
+			if !strings.Contains(joined, "SKILL.md") || !strings.Contains(joined, "references/notes.md") || !strings.Contains(joined, tc.want) {
+				t.Fatalf("expected volatile body finding for %q in SKILL.md and references/notes.md, got:\n%s", tc.want, joined)
+			}
+		})
+	}
+
+	goodBody := strings.Join([]string{
+		"Start untagged repos at `v0.1.0` and major bumps at `v2.0.0`.",
+		"Bind dev servers to `127.0.0.1` on port `8080`.",
+		"Read [docs](https://example.com/releases/v1.2.3/notes) or https://example.com/pkg@2.3.4.",
+		"```bash",
+		"npx --yes tool@1.2.3 --model gemini-2.5-pro # $0.50/1M",
+		"pip install pkg==0.1.24",
+		"```",
+	}, "\n") + "\n"
+	r := t.TempDir()
+	writeSkillFile(t, filepath.Join(r, "dot_agents/AGENTS.md"), "# Persona\n")
+	writeSkillFile(t, filepath.Join(r, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: \"Demo skill.\"\n---\n\n# Demo\n\n"+goodBody+"See [notes](references/notes.md).\n")
+	writeSkillFile(t, filepath.Join(r, "skills/demo/references/notes.md"), "# Notes\n\n"+goodBody)
+	f, _ := tasks.RepositorySkillFindings(r)
+	if strings.Contains(strings.Join(f, "\n"), "avoid volatile version") {
+		t.Fatalf("unexpected volatile body finding on allowed content:\n%s", strings.Join(f, "\n"))
+	}
+}
+
+func TestSkillRelativePathReferencesAndResourceValidation(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeSkillFile(t, filepath.Join(root, "dot_agents/AGENTS.md"), "# Persona\n")
+	skillBody := strings.Join([]string{
+		"---",
+		"name: demo",
+		`description: "Demo skill."`,
+		"---",
+		"",
+		"# Demo",
+		"",
+		"Run `scripts/helper.py` now.",
+		"Run `./scripts/dotrel.py` now.",
+		"Ignore myscripts/orphan.py and scripts/orphan.py2.",
+		"See [ref-a] and [ref-b].",
+		"",
+		"[ref-a]: references/a.md",
+		"[ref-b]: <references/b.md>",
+		"",
+		"Ignore foo/scripts/retry.py then run scripts/retry.py",
+	}, "\n")
+	writeSkillFile(t, filepath.Join(root, "skills/demo/SKILL.md"), skillBody)
+	for _, rel := range []string{
+		"scripts/helper.py",
+		"scripts/dotrel.py",
+		"scripts/retry.py",
+		"scripts/orphan.py",
+		"references/a.md",
+		"references/b.md",
+		"misc/extra.txt",
+		"references/sub/SKILL.md",
+	} {
+		writeSkillFile(t, filepath.Join(root, "skills/demo", rel), "# content\n")
+	}
+	execFile := filepath.Join(root, "skills/demo/references/tool.sh")
+	writeSkillFile(t, execFile, "#!/bin/sh\necho hi\n")
+	if err := os.Chmod(execFile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "dot_agents/AGENTS.md"), filepath.Join(root, "skills/demo/references/link.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	findings, _ := tasks.RepositorySkillFindings(root)
+	joined := strings.Join(findings, "\n")
+
+	for _, want := range []string{
+		"scripts/orphan.py",
+		"symbolic link",
+		"unsupported package path",
+		"nested SKILL.md enters host discovery",
+		"executable outside scripts/",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in findings:\n%s", want, joined)
+		}
+	}
+	for _, reachable := range []string{
+		"scripts/helper.py",
+		"scripts/dotrel.py",
+		"scripts/retry.py",
+		"references/a.md",
+		"references/b.md",
+	} {
+		if strings.Contains(joined, reachable) {
+			t.Fatalf("expected %s to be reachable, got findings:\n%s", reachable, joined)
+		}
+	}
+}
+
+func TestCheckTofuValidate(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dirs := []string{
+		"skills/infra/references/opentofu/templates",
+		"skills/gcloud/references/observability-sre/templates",
+		"skills/gcloud/references/data-resilience/templates",
+		"skills/gcloud/references/networking-edge/templates",
+	}
+	for i, rel := range dirs {
+		writeSkillFile(t, filepath.Join(root, rel, "main.tf"), "# template\n")
+		if i == 0 {
+			writeSkillFile(t, filepath.Join(root, rel, "versions.tf"), "terraform {}\n")
+		}
+	}
+
+	var seenInit, seenValidate int
+	var generatedStubs int
+	fr := &testkit.FakeRunner{
+		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			if slices.Equal(args, []string{"tofu", "init", "-backend=false", "-input=false", "-no-color"}) {
+				seenInit++
+				if _, err := os.Stat(filepath.Join(opts.Dir, "providers.tf")); err == nil {
+					generatedStubs++
+				}
+			} else if slices.Equal(args, []string{"tofu", "validate", "-no-color"}) {
+				seenValidate++
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+	if err := tasks.CheckTofuValidate(t.Context(), root, fr); err != nil {
+		t.Fatalf("CheckTofuValidate failed: %v", err)
+	}
+	if seenInit != 4 || seenValidate != 4 || generatedStubs != 3 {
+		t.Fatalf("unexpected tofu invocations: init=%d validate=%d stubs=%d (want 4, 4, 3)", seenInit, seenValidate, generatedStubs)
+	}
+
+	// Failure on validate propagates error.
+	frFail := &testkit.FakeRunner{
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if slices.Contains(args, "validate") {
+				return runner.CommandResult{ReturnCode: 1}, errors.New("exit status 1")
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+	if err := tasks.CheckTofuValidate(t.Context(), root, frFail); err == nil || !strings.Contains(err.Error(), "tofu validate failed") {
+		t.Fatalf("expected validate failure, got %v", err)
 	}
 }

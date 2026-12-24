@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	fishPathCommands = []string{"bundle", "chat-body", "check-estimate", "check-svg", "docs-text", "draft", "drive-upload", "gallery", "pages", "privacy", "pull", "record", "skill", "status", "tco", "trust"}
-	fishPathFlags    = map[string]bool{"attach": true, "config": true, "daisyui-dir": true, "extra-css": true, "extract": true, "head-file": true, "output": true, "project": true, "render": true, "scan": true, "schema": true, "script-file": true, "source": true}
+	fishPathCommands = []string{"bundle", "chat-body", "check-estimate", "check-svg", "diff", "docs-text", "draft", "drive-upload", "gallery", "pages", "privacy", "pull", "record", "repo", "skill", "status", "tco", "trust"}
+	fishPathFlags    = map[string]bool{"attach": true, "config": true, "daisyui-dir": true, "dir": true, "extra-css": true, "extract": true, "head-file": true, "output": true, "project": true, "render": true, "scan": true, "schema": true, "script-file": true, "source": true}
 	fishGlobalFlags  = map[string]bool{"config": true, "no-color": true}
 )
 

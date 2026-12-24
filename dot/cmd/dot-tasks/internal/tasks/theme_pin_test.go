@@ -293,3 +293,39 @@ func TestFetchThemeArchiveSHA256AndRunThemePin(t *testing.T) {
 		t.Fatalf("stdout missing pinned rev: %q", out.String())
 	}
 }
+
+func TestSelectThemeTag(t *testing.T) {
+	t.Parallel()
+
+	v9 := strings.Repeat("1", 40)
+	v12Tag := strings.Repeat("2", 40)
+	v12Commit := strings.Repeat("3", 40)
+	v13RC := strings.Repeat("4", 40)
+	lsOut := strings.Join([]string{
+		v9 + "\trefs/tags/v9.0.0",
+		v12Tag + "\trefs/tags/v12.0.0",
+		v12Commit + "\trefs/tags/v12.0.0^{}",
+		v13RC + "\trefs/tags/v13.0.0-rc.1",
+		strings.Repeat("5", 40) + "\trefs/tags/not-a-tag",
+	}, "\n")
+
+	got, err := selectThemeTag(lsOut, "")
+	if err != nil {
+		t.Fatalf("selectThemeTag latest: %v", err)
+	}
+	if got.tag != "v12.0.0" || got.sha != v12Commit {
+		t.Fatalf("selectThemeTag latest = (%q, %q), want (v12.0.0, %q)", got.tag, got.sha, v12Commit)
+	}
+
+	gotV9, err := selectThemeTag(lsOut, "v9.0.0")
+	if err != nil || gotV9.sha != v9 {
+		t.Fatalf("selectThemeTag explicit v9.0.0 = (%+v, %v), want %q", gotV9, err, v9)
+	}
+
+	if _, err := selectThemeTag(lsOut, "v99.0.0"); err == nil {
+		t.Fatal("expected error for missing explicit release tag")
+	}
+	if _, err := selectThemeTag(v13RC+"\trefs/tags/v13.0.0-rc.1\n", ""); err == nil {
+		t.Fatal("expected error when only prerelease tags exist")
+	}
+}

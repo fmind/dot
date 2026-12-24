@@ -23,7 +23,7 @@ func TestDotTasksInProcess(t *testing.T) {
 		return out.String(), errBuf.String(), code
 	}
 
-	if out, _, code := execTasks("--help"); code != 0 || strings.Contains(out, "source-digest") || !strings.Contains(out, "build") || !strings.Contains(out, "coverage") || !strings.Contains(out, "deploy") || !strings.Contains(out, "repo-checks") {
+	if out, _, code := execTasks("--help"); code != 0 || strings.Contains(out, "source-digest") || !strings.Contains(out, "build") || !strings.Contains(out, "coverage") || !strings.Contains(out, "deploy") || !strings.Contains(out, "repo-checks") || !strings.Contains(out, "template-pins") {
 		t.Fatalf("--help = (%q, %d)", out, code)
 	}
 
@@ -37,6 +37,8 @@ func TestDotTasksInProcess(t *testing.T) {
 		{"coverage", "--min-pkg", "101"},
 		{"deploy", "extra"},
 		{"skill-contracts", "extra"},
+		{"template-pins", "extra"},
+		{"template-pins", "--check", "--sync"},
 		{"theme-pin", "extra"},
 		{"theme-pin", "--revision", "not-a-sha"},
 		{"mise-refresh", "--check", "--bump"},
@@ -63,7 +65,7 @@ func TestDotTasksSyntheticRepoDispatchAndRootMissing(t *testing.T) {
 	// Outside any repo root, subcommands requiring FindRoot fail with exit 1.
 	empty := t.TempDir()
 	t.Chdir(empty)
-	for _, cmd := range []string{"build", "deploy", "skill-contracts", "theme-pin"} {
+	for _, cmd := range []string{"build", "deploy", "skill-contracts", "template-pins", "theme-pin"} {
 		var out, errBuf bytes.Buffer
 		if rc := run([]string{"dot-tasks", cmd}, strings.NewReader(""), &out, &errBuf); rc != 1 || !strings.Contains(errBuf.String(), "repository root") {
 			t.Fatalf("outside-repo %s = (rc=%d, stderr=%q), want 1/repository root", cmd, rc, errBuf.String())
@@ -100,6 +102,11 @@ func TestDotTasksSyntheticRepoDispatchAndRootMissing(t *testing.T) {
 	errBuf.Reset()
 	if rc := run([]string{"dot-tasks", "skill-contracts", "--sync"}, strings.NewReader(""), &out, &errBuf); rc != 0 {
 		t.Fatalf("skill-contracts --sync = (rc=%d, err=%q)", rc, errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if rc := run([]string{"dot-tasks", "template-pins", "--check"}, strings.NewReader(""), &out, &errBuf); rc != 1 || errBuf.String() == "" {
+		t.Fatalf("template-pins --check on minimal repo = (rc=%d, err=%q), want 1", rc, errBuf.String())
 	}
 	out.Reset()
 	errBuf.Reset()

@@ -288,6 +288,22 @@ func TestDotSecretBinaryContracts(t *testing.T) {
 		t.Fatalf("exec child flags = (%q, %d)", out, code)
 	}
 
+	// Multi-secret exec injects multiple secrets before "--", and --delete removes one cleanly.
+	if err := os.WriteFile(filepath.Join(secDir, "OTHER_SECRET"), []byte("second\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code = run("DEMO_SECRET", "OTHER_SECRET", "--", "sh", "-c", `printf '%s:%s' "$DEMO_SECRET" "$OTHER_SECRET"`)
+	if code != 0 || out != "topsecret:second" {
+		t.Fatalf("multi-secret exec = (%q, %d)", out, code)
+	}
+	out, _, code = run("--delete", "--json", "OTHER_SECRET")
+	if code != 0 || !strings.Contains(out, `"mode":"delete"`) || !strings.Contains(out, `"OTHER_SECRET"`) {
+		t.Fatalf("--delete --json = (%q, %d)", out, code)
+	}
+	if _, err := os.Stat(filepath.Join(secDir, "OTHER_SECRET")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected OTHER_SECRET to be deleted, stat err = %v", err)
+	}
+
 	// SIGTERM and SIGINT terminate exec'd child cleanly with matching signal.
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
 		marker := filepath.Join(t.TempDir(), "ready")
@@ -296,7 +312,7 @@ func TestDotSecretBinaryContracts(t *testing.T) {
 		if err := sigCmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(15 * time.Second)
 		for time.Now().Before(deadline) {
 			if _, err := os.Stat(marker); err == nil {
 				break

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -203,8 +204,10 @@ func RunCoverage(ctx context.Context, root string, r runner.Runner, opts Coverag
 	if err := os.MkdirAll(blackboxDir, 0o700); err != nil {
 		return err
 	}
+	pkgParallel := strconv.Itoa(min(max(runtime.NumCPU()/2, 2), 4))
 	code, err := r.Interactive(ctx, []string{
 		"gotestsum", "--format", "pkgname", "--format-hide-empty-pkg", "--",
+		"-p", pkgParallel,
 		"-race", "-count=1", "-shuffle=on",
 		"-cover", "-covermode=atomic", "-coverpkg=./cmd/...,./internal/...",
 		"./...", "-args", "-test.gocoverdir=" + unitDir,

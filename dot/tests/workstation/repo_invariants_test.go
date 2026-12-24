@@ -415,8 +415,9 @@ func TestLanguageMinorAndGovulncheckPinsAgree(t *testing.T) {
 	goMinor, _ := miseTools["go"].(string)
 	pyMinor, _ := miseTools["python"].(string)
 	govulnVer, _ := miseVars["govulncheck_version"].(string)
-	if goMinor == "" || pyMinor == "" || govulnVer == "" {
-		t.Fatalf("mise.toml missing canonical pin: go=%q python=%q govulncheck_version=%q", goMinor, pyMinor, govulnVer)
+	capslockVer, _ := miseVars["capslock_version"].(string)
+	if goMinor == "" || pyMinor == "" || govulnVer == "" || capslockVer == "" {
+		t.Fatalf("mise.toml missing canonical pin: go=%q python=%q govulncheck_version=%q capslock_version=%q", goMinor, pyMinor, govulnVer, capslockVer)
 	}
 
 	globalMise := readTOMLMap(t, filepath.Join(root, "dot_config/mise/config.toml"))
@@ -467,6 +468,7 @@ func TestLanguageMinorAndGovulncheckPinsAgree(t *testing.T) {
 	requireFileContains(t, filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile"), "uv python install "+pyMinor+".")
 
 	checkEqual("skills/go/references/foundation/templates/mise.toml vars.govulncheck_version", goTmplVars["govulncheck_version"], govulnVer)
+	checkEqual("skills/go/references/foundation/templates/mise.toml vars.capslock_version", goTmplVars["capslock_version"], capslockVer)
 }
 
 func TestEmbeddedReviewSchemaMatchesSkillSchema(t *testing.T) {

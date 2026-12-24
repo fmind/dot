@@ -6,7 +6,7 @@
 //
 // Commands:
 //
-//	check    Run read-only static security and hygiene checks
+//	check    Run read-only static security, diff, and repository alignment checks
 //	config   Show the resolved configuration file path and effective settings
 //	context  Measure AGENTS.md, skill, and subagent discovery costs and duplicates
 //	doctor   Check local workstation health (--deep probes auth and tool versions)
@@ -14,7 +14,7 @@
 //	privacy  Scan directories and Git history for private identifiers
 //	pull     Fast-forward configured repositories without merging or rebasing
 //	review   Run a structured headless agy review with fail-closed validation
-//	secret   Inject a stored secret into a child process, or list, check, and store secrets
+//	secret   Inject stored secret(s) into a child process, or list, check, store, and delete secrets
 //	status   Show repository status using cached upstream refs
 //	sync     Sync declarative JSON/JSONC configs, shell blocks, and skill links
 //	tool     Run compiled first-party skill helper commands
@@ -40,11 +40,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/signal"
-	"slices"
-	"strings"
 	"syscall"
 
 	"github.com/urfave/cli/v3"
@@ -61,67 +58,14 @@ import (
 	"github.com/fmind/dot/dot/internal/repo"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/review"
-	"github.com/fmind/dot/dot/internal/skillcheck"
 	"github.com/fmind/dot/dot/internal/trust"
 )
 
 const rootDescription = `Exit codes: 0 success or broken pipe; 1 failure or unhealthy result; 2 usage error; 130 SIGINT; 143 SIGTERM.
 Reports go to stdout; prompts and errors go to stderr.
 
-Commands supporting --json (-j) emit one JSON object on stdout and JSON error envelopes on stderr.
+-j/--json emits one deterministic JSON object on stdout and structured JSON error envelopes on stderr.
 Run dot COMMAND --help for contract details and examples.`
-
-func rootFlags() []cli.Flag {
-	return []cli.Flag{
-		&cli.StringFlag{
-			Name:    "config",
-			Aliases: []string{"c"},
-			Sources: cli.EnvVars("DOT_CONFIG_PATH"),
-			Usage:   "Path to the configuration file",
-		},
-		&cli.BoolFlag{
-			Name:  "no-color",
-			Usage: "Disable ANSI color output",
-		},
-		&cli.BoolFlag{
-			Name:    "version",
-			Aliases: []string{"V"},
-			Local:   true,
-			Usage:   "print the version",
-		},
-	}
-}
-
-// Subcommand copies omit Sources so an explicit root --config always beats DOT_CONFIG_PATH.
-func sharedFlags() []cli.Flag {
-	return []cli.Flag{
-		&cli.StringFlag{
-			Name:    "config",
-			Aliases: []string{"c"},
-			Usage:   "Path to the configuration file",
-		},
-		&cli.BoolFlag{
-			Name:  "no-color",
-			Usage: "Disable ANSI color output",
-		},
-	}
-}
-
-func jsonFlag() cli.Flag {
-	return &cli.BoolFlag{
-		Name:    "json",
-		Aliases: []string{"j"},
-		Usage:   "Emit structured JSON",
-	}
-}
-
-func quietFlag() cli.Flag {
-	return &cli.BoolFlag{
-		Name:    "quiet",
-		Aliases: []string{"q"},
-		Usage:   "Emit concise output (also filters or trims --json payloads)",
-	}
-}
 
 func loginFlags() []cli.Flag {
 	return append(sharedFlags(),
@@ -130,11 +74,7 @@ func loginFlags() []cli.Flag {
 			Aliases: []string{"f"},
 			Usage:   "Run authentication even when already ready or state is unknown",
 		},
-		&cli.BoolFlag{
-			Name:    "dry-run",
-			Aliases: []string{"n"},
-			Usage:   "Show planned commands without running probes or making changes",
-		},
+		dryRunFlag("Show planned commands without running probes or making changes"),
 		&cli.BoolFlag{
 			Name:  "check",
 			Usage: "Only probe readiness and exit 1 when a login is needed; never opens a login flow",
@@ -142,24 +82,6 @@ func loginFlags() []cli.Flag {
 		jsonFlag(),
 		quietFlag(),
 	)
-}
-
-func effectiveString(c *cli.Command, name string) string {
-	for _, cmd := range c.Lineage() {
-		if cmd.IsSet(name) {
-			return cmd.String(name)
-		}
-	}
-	return c.Root().String(name)
-}
-
-func effectiveBool(c *cli.Command, name string) bool {
-	for _, cmd := range c.Lineage() {
-		if cmd.IsSet(name) {
-			return cmd.Bool(name)
-		}
-	}
-	return c.Root().Bool(name)
 }
 
 func contextCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
@@ -177,7 +99,7 @@ func contextCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		),
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
-			if err := dotcli.NoArgs(c, ""); err != nil {
+			if err := checkNoArgs(c); err != nil {
 				return err
 			}
 			return contextbudget.Run(stateFrom(c, stdin), contextbudget.Options{
@@ -217,7 +139,7 @@ func configCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Flags:        append(sharedFlags(), jsonFlag()),
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
-			if err := dotcli.NoArgs(c, ""); err != nil {
+			if err := checkNoArgs(c); err != nil {
 				return err
 			}
 			st := stateFrom(c, stdin)
@@ -256,7 +178,7 @@ func loginCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 			Flags:        flags,
 			OnUsageError: onUsage,
 			Action: func(ctx context.Context, c *cli.Command) error {
-				if err := dotcli.NoArgs(c, ""); err != nil {
+				if err := checkNoArgs(c); err != nil {
 					return err
 				}
 				return auth.Run(ctx, stateFrom(c, stdin), auth.Options{
@@ -315,7 +237,7 @@ func syncCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		),
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := dotcli.NoArgs(c, ""); err != nil {
+			if err := checkNoArgs(c); err != nil {
 				return err
 			}
 			return configsync.Run(ctx, stateFrom(c, stdin), configsync.Options{
@@ -336,7 +258,7 @@ func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Description: "Read-only with --check or --dry-run; otherwise updates local Antigravity, Copilot, and Pi trust settings. --json emits check, dry-run, or apply outcomes. 'all' cannot be combined with --check.\n\nExamples: dot trust . · dot trust --check --json . · dot trust --dry-run all",
 		Flags: append(sharedFlags(),
 			&cli.BoolFlag{Name: "check", Usage: "Exit 1 unless every target is trusted across all installed harnesses"},
-			&cli.BoolFlag{Name: "dry-run", Aliases: []string{"n"}, Usage: "Preview trust updates without writing"},
+			dryRunFlag("Preview trust updates without writing"),
 			jsonFlag(),
 			quietFlag(),
 		),
@@ -350,153 +272,6 @@ func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Quiet:   c.Bool("quiet"),
 			})
 		},
-	}
-}
-
-type runFlags struct {
-	asJSON  bool
-	noColor bool
-}
-
-func attachFlagCapture(cmd *cli.Command, capture func(*cli.Command)) {
-	prevBefore := cmd.Before
-	cmd.Before = func(ctx context.Context, c *cli.Command) (context.Context, error) {
-		capture(c)
-		if prevBefore != nil {
-			return prevBefore(ctx, c)
-		}
-		return ctx, nil
-	}
-	for _, sub := range cmd.Commands {
-		attachFlagCapture(sub, capture)
-	}
-}
-
-func commandFlagSpecs(cmd *cli.Command) (valueFlags map[string]bool, hasJSON bool) {
-	valueFlags = make(map[string]bool)
-	for _, f := range cmd.Flags {
-		takesVal := false
-		if doc, ok := f.(cli.DocGenerationFlag); ok {
-			takesVal = doc.TakesValue()
-		}
-		for _, n := range f.Names() {
-			if n == "json" {
-				hasJSON = true
-			}
-			if !takesVal {
-				continue
-			}
-			if len(n) == 1 {
-				valueFlags["-"+n] = true
-			} else {
-				valueFlags["--"+n] = true
-			}
-		}
-	}
-	return valueFlags, hasJSON
-}
-
-func findSubcommand(cmd *cli.Command, name string) *cli.Command {
-	for _, sub := range cmd.Commands {
-		if sub.Name == name || slices.Contains(sub.Aliases, name) {
-			return sub
-		}
-	}
-	return nil
-}
-
-func parseBoolToken(v string) (val, ok bool) {
-	switch strings.ToLower(v) {
-	case "1", "true", "t":
-		return true, true
-	case "0", "false", "f":
-		return false, true
-	default:
-		return false, false
-	}
-}
-
-func applyPrescanFlag(a string, seenJSON, noColor *bool) {
-	switch {
-	case a == "--json" || a == "-j":
-		*seenJSON = true
-	case strings.HasPrefix(a, "--json="):
-		if b, ok := parseBoolToken(strings.TrimPrefix(a, "--json=")); ok {
-			*seenJSON = b
-		}
-	case a == "--no-color":
-		*noColor = true
-	case strings.HasPrefix(a, "--no-color="):
-		if b, ok := parseBoolToken(strings.TrimPrefix(a, "--no-color=")); ok {
-			*noColor = b
-		}
-	}
-}
-
-func isAlwaysJSONPath(path []string) bool {
-	if len(path) == 1 && path[0] == "review" {
-		return true
-	}
-	return len(path) == 3 && path[0] == "tool" && path[1] == "github" && path[2] == "baseline"
-}
-
-func isAlwaysJSONCommand(cmd *cli.Command) bool {
-	if cmd == nil {
-		return false
-	}
-	lin := cmd.Lineage()
-	if len(lin) < 2 {
-		return false
-	}
-	path := make([]string, 0, len(lin)-1)
-	for i := len(lin) - 2; i >= 0; i-- {
-		path = append(path, lin[i].Name)
-	}
-	return isAlwaysJSONPath(path)
-}
-
-func isSecretModeFlag(cur *cli.Command, a string) bool {
-	return cur.Name == "secret" && (a == "--check" || a == "--list" || a == "--set")
-}
-
-func prescanRunFlags(root *cli.Command, args []string) runFlags {
-	cur := root
-	var path []string
-	valueFlags, hasJSON := commandFlagSpecs(cur)
-	seenJSON := false
-	noColor := false
-	secretModeSeen := false
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "--" {
-			break
-		}
-		if valueFlags[a] {
-			i++
-			continue
-		}
-		if strings.HasPrefix(a, "-") && len(a) > 1 {
-			if cur == root && (a == "--version" || a == "-V") {
-				return runFlags{asJSON: false, noColor: noColor}
-			}
-			secretModeSeen = secretModeSeen || isSecretModeFlag(cur, a)
-			applyPrescanFlag(a, &seenJSON, &noColor)
-			continue
-		}
-		if cur.Name == "secret" && !secretModeSeen {
-			break
-		}
-		if sub := findSubcommand(cur, a); sub != nil {
-			cur = sub
-			path = append(path, sub.Name)
-			subVal, subJSON := commandFlagSpecs(cur)
-			maps.Copy(valueFlags, subVal)
-			hasJSON = hasJSON || subJSON
-		}
-	}
-	return runFlags{
-		asJSON:  isAlwaysJSONPath(path) || (hasJSON && seenJSON),
-		noColor: noColor,
 	}
 }
 
@@ -537,60 +312,31 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 		Flags:                           rootFlags(),
 		Before:                          handleRootVersion,
 		Commands: []*cli.Command{
-			{
-				Name:         "check",
-				Usage:        "Run read-only static security and hygiene checks",
-				Description:  "Read-only static audits without executing untrusted code.\n\nExamples: dot check skill <dir> · dot check skill --json <dir>",
-				Flags:        sharedFlags(),
-				OnUsageError: onUsage,
-				Action: func(_ context.Context, c *cli.Command) error {
-					if c.Args().Len() > 0 {
-						return errs.NewUsage("unknown check target: " + c.Args().First() + " (expected skill)")
-					}
-					return errs.NewUsage("missing check target (expected skill)")
-				},
-				Commands: []*cli.Command{
-					{
-						Name:         "skill",
-						Usage:        "Statically audit an untrusted skill directory without executing code",
-						ArgsUsage:    "<dir>",
-						Description:  "Read-only. Flags symlinks, .git metadata, binaries, bytecode, executables outside scripts/, unsafe Unicode, hooks, and risky patterns. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check skill <dir> · dot check skill --json <dir>",
-						Flags:        append(sharedFlags(), jsonFlag()),
-						OnUsageError: onUsage,
-						Action: func(_ context.Context, c *cli.Command) error {
-							if c.Args().Len() != 1 {
-								return errs.NewUsage("expected one skill directory")
-							}
-							return skillcheck.Run(stateFrom(c, stdin), skillcheck.Options{
-								Root:   c.Args().First(),
-								AsJSON: c.Bool("json"),
-							})
-						},
-					},
-				},
-			},
+			checkCmd(stdin, onUsage),
 			configCmd(stdin, onUsage),
 			contextCmd(stdin, onUsage),
 			{
 				Name:        "doctor",
 				Usage:       "Check local workstation health; --deep also probes provider authentication",
-				Description: "Read-only unless --fix is set. --json emits check outcomes and pass status. Exit 1 on any failed check (disk <10 GiB free, warns <20; --headroom also fails <1 GiB memory).\n\nExamples: dot doctor --deep · dot doctor --headroom · dot doctor -q --json",
+				Description: "Read-only unless --fix is set. --json emits check outcomes and pass status. Exit 1 on any failed check (disk <10 GiB free, warns <20; --headroom also fails <1 GiB memory).\n\nExamples: dot doctor --deep · dot doctor --headroom --details · dot doctor -q --json",
 				Flags: append(sharedFlags(),
 					jsonFlag(),
 					quietFlag(),
 					&cli.BoolFlag{Name: "fix", Usage: "Repair local secret-file permissions"},
 					&cli.BoolFlag{Name: "deep", Usage: "Also probe provider authentication and tool versions"},
 					&cli.BoolFlag{Name: "headroom", Usage: "Only check disk (>=10 GiB) and memory (>=1 GiB) headroom"},
+					&cli.BoolFlag{Name: "details", Usage: "Include cache sizes with --headroom"},
 				),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := dotcli.NoArgs(c, ""); err != nil {
+					if err := checkNoArgs(c); err != nil {
 						return err
 					}
 					return doctor.Run(ctx, stateFrom(c, stdin), doctor.Options{
 						Fix:      c.Bool("fix"),
 						Deep:     c.Bool("deep"),
 						Headroom: c.Bool("headroom"),
+						Details:  c.Bool("details"),
 						AsJSON:   c.Bool("json"),
 						Quiet:    c.Bool("quiet"),
 					})
@@ -634,28 +380,33 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 				},
 			},
 			{
-				Name:        "review",
-				Usage:       "Run a structured headless agy review with preflight checks and fail-closed validation",
-				Description: "Read-only against target files (captures frozen diff in temp dir). Emits validated structured_output JSON. Exit 0 valid verdict, 1 operational/preflight/verdict failure, 2 usage error.\n\nExamples: dot review --mode code --model gemini-helium --effort medium · dot review --mode factcheck --extract /path/to/extract.md --model gemini-helium --effort medium",
+				Name:                      "review",
+				Usage:                     "Run structured headless agy review(s) with preflight checks and fail-closed validation",
+				Description:               "Read-only against target files (captures frozen diff in temp dir). Always emits validated JSON (single verdict or aggregated multi-agent report). Defaults to gemini-helium at medium effort.\n\nExamples: dot review · dot review --base origin/main --agent code --agent security · dot review --mode factcheck --extract /path/to/extract.md",
+				DisableSliceFlagSeparator: true,
 				Flags: append(sharedFlags(),
 					&cli.StringFlag{Name: "mode", Value: "code", Usage: "Review mode: code or factcheck"},
-					&cli.StringFlag{Name: "agent", Usage: "Reviewer agent name (defaults by mode)"},
-					&cli.StringFlag{Name: "model", Usage: "Model alias for agy --model (required)"},
-					&cli.StringFlag{Name: "effort", Usage: "Reasoning effort for agy --effort (none, low, medium, high, xhigh, max)"},
+					&cli.StringSliceFlag{Name: "agent", Usage: "Reviewer agent name or short role alias (repeatable for parallel fan-out)"},
+					&cli.StringFlag{Name: "base", Usage: "Base Git ref to diff against in code mode"},
+					&cli.StringFlag{Name: "model", Usage: "Model alias for agy --model (defaults to gemini-helium)"},
+					&cli.StringFlag{Name: "effort", Usage: "Reasoning effort for agy --effort (defaults to medium when model lacks suffix)"},
 					&cli.StringFlag{Name: "timeout", Value: "20m", Usage: "Value for agy --print-timeout (e.g. 15m, 20m, 120s)"},
 					&cli.StringFlag{Name: "schema", Usage: "Path to custom JSON schema file (defaults to embedded review.schema.json)"},
 					&cli.StringFlag{Name: "extract", Usage: "Sanitized extract file for --mode factcheck"},
 					&cli.StringFlag{Name: "prompt", Usage: "Override default review prompt"},
 					&cli.BoolFlag{Name: "skip-context-check", Usage: "Skip in-process context budget check in code mode"},
+					&cli.BoolFlag{Name: "allow-repo-mcp", Usage: "Allow root .agents/mcp_config.json when running built-in fmind-review-* agents (inheritMcp: false)"},
+					jsonFlag(),
 				),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := dotcli.NoArgs(c, ""); err != nil {
+					if err := checkNoArgs(c); err != nil {
 						return err
 					}
 					return review.Run(ctx, stateFrom(c, stdin), review.Options{
 						Mode:             c.String("mode"),
-						Agent:            c.String("agent"),
+						Agents:           c.StringSlice("agent"),
+						Base:             c.String("base"),
 						Model:            c.String("model"),
 						Effort:           c.String("effort"),
 						Timeout:          c.String("timeout"),
@@ -663,6 +414,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 						Extract:          c.String("extract"),
 						Prompt:           c.String("prompt"),
 						SkipContextCheck: c.Bool("skip-context-check"),
+						AllowRepoMCP:     c.Bool("allow-repo-mcp"),
 					})
 				},
 			},
@@ -695,25 +447,6 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 	return root
 }
 
-func errorCodeFor(err error, exitCode int) string {
-	if _, ok := errors.AsType[*errs.UsageError](err); ok {
-		return "usage_error"
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return "timeout"
-	}
-	if _, ok := errors.AsType[*errs.TimeoutError](err); ok {
-		return "timeout"
-	}
-	if _, ok := errors.AsType[*errs.NotGitWorkTreeError](err); ok {
-		return "not_git_work_tree"
-	}
-	if exitCode == 2 {
-		return "usage_error"
-	}
-	return "runtime_error"
-}
-
 func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runCLIWithExit(args, stdin, stdout, stderr, nil)
 }
@@ -735,7 +468,8 @@ func runCLIWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, on
 	}
 	if usageErr, ok := errors.AsType[*errs.UsageError](err); ok {
 		if flags.asJSON {
-			_ = report.WriteJSONError(stderr, "usage_error", usageErr.Error(), "Run with --help for usage.")
+			_, hint := errorEnvelopeFor(usageErr, 2)
+			_ = report.WriteJSONError(stderr, "usage_error", usageErr.Error(), hint)
 		} else {
 			_, _ = fmt.Fprintf(stderr, "dot: %s\n", usageErr.Error())
 		}
@@ -744,7 +478,8 @@ func runCLIWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, on
 	if ec, ok := errors.AsType[cli.ExitCoder](err); ok {
 		if msg := err.Error(); msg != "" {
 			if flags.asJSON {
-				_ = report.WriteJSONError(stderr, errorCodeFor(err, ec.ExitCode()), msg, "")
+				code, hint := errorEnvelopeFor(err, ec.ExitCode())
+				_ = report.WriteJSONError(stderr, code, msg, hint)
 			} else {
 				_, _ = fmt.Fprintf(stderr, "dot: %s\n", msg)
 			}
@@ -752,7 +487,8 @@ func runCLIWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, on
 		return ec.ExitCode()
 	}
 	if flags.asJSON {
-		_ = report.WriteJSONError(stderr, errorCodeFor(err, 1), err.Error(), "")
+		code, hint := errorEnvelopeFor(err, 1)
+		_ = report.WriteJSONError(stderr, code, err.Error(), hint)
 	} else {
 		prefix := report.Style("dot:", "fail", report.UseColor(stderr, flags.noColor))
 		_, _ = fmt.Fprintf(stderr, "%s %s\n", prefix, err)
