@@ -11,6 +11,10 @@ metadata:
     run.googleapis.com/invoker-iam-disabled: "false"
   labels:
     cloud.googleapis.com/location: <region>
+    env: production
+    service: <slug>
+    owner: <owner>
+    cost-center: <cost-center>
 spec:
   template:
     metadata:
@@ -22,14 +26,22 @@ spec:
       # Dedicated least-privilege runtime identity (never the default compute SA).
       serviceAccountName: <slug>-runtime@<project>.iam.gserviceaccount.com
       containerConcurrency: 80
+      # Cloud Run sends SIGTERM and waits 10s before SIGKILL: drain HTTP and flush OTel within 10s.
       timeoutSeconds: 30
       containers:
         # Digest, not tag: deploys stay immutable and rollbacks exact.
         - image: <region>-docker.pkg.dev/<project>/<slug>/<slug>@sha256:<digest>
           ports:
             - containerPort: 8080
-          # Stop routing to an instance while /ready (database) fails; the default TCP
-          # startup probe stays. Keep timeoutSeconds above /ready's five-second deadline.
+          # Gate traffic on /health during cold starts so slow boot fails cleanly.
+          startupProbe:
+            httpGet:
+              path: /health
+            timeoutSeconds: 3
+            periodSeconds: 5
+            failureThreshold: 6
+          # Stop routing to an instance while /ready (database) fails.
+          # Keep timeoutSeconds above /ready's five-second deadline.
           readinessProbe:
             httpGet:
               path: /ready
@@ -39,8 +51,10 @@ spec:
               value: "0.0.0.0"
             - name: ENVIRONMENT
               value: production
-            # Required by the Python database-backed starter; adapt to the app.
-            # Pin each secret version (key); rotation adds a version and redeploys.
+            # Go services: set GOMEMLIMIT to ~80% of container memory limit.
+            # - name: GOMEMLIMIT
+            #   value: 400MiB
+            # Database-backed apps: pin each secret version (key); rotation adds a version and redeploys.
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

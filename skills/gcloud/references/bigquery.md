@@ -51,6 +51,14 @@ WHERE _PARTITIONDATE >= @since
 GROUP BY 1 ORDER BY net_cost DESC LIMIT 20
 ```
 
+```sql
+-- Google Trends public dataset for content and demand research (dry-run first, prune by refresh_date):
+SELECT term, rank, refresh_date
+FROM `bigquery-public-data.google_trends.international_top_terms`
+WHERE refresh_date >= @since AND country_code = 'FR'
+ORDER BY refresh_date DESC, rank ASC LIMIT 25
+```
+
 ## Python, Polars & Gotchas
 
 ### Python and Polars Storage Read

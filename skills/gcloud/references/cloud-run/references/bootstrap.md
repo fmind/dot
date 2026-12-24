@@ -21,8 +21,11 @@ Pin numeric GitHub `repository_owner_id` and `repository_id` in federation condi
 gcloud services enable --project=<project> run.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com \
   iam.googleapis.com iamcredentials.googleapis.com cloudresourcemanager.googleapis.com sts.googleapis.com
 gcloud artifacts repositories create <slug> --project=<project> --repository-format=docker --location=<region>
+gcloud artifacts repositories set-cleanup-policies <slug> --project=<project> --location=<region> --policy=<cleanup-policy.json>
 gcloud iam service-accounts create <slug>-runtime --project=<project>
 ```
+
+Keep a cleanup policy JSON pruning untagged or `candidate-*` images older than `7d` and retaining the latest tagged release digests so registry storage stays bounded.
 
 ### 3. Configure keyless GitHub Actions WIF
 

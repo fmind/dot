@@ -7,8 +7,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
+
+func assertJSONRuntimeError(t *testing.T, res testkit.Result, wantMsg string) {
+	t.Helper()
+	if res.ExitCode != 1 || res.Stdout != "" {
+		t.Fatalf("expected exit 1 and empty stdout, got %+v", res)
+	}
+	var env report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(res.Stderr), &env); err != nil {
+		t.Fatalf("stderr is not valid JSON error envelope: %v (%q)", err, res.Stderr)
+	}
+	if env.ErrorCode != "runtime_error" || env.Message != wantMsg {
+		t.Fatalf("error envelope = %+v, want (runtime_error, %q)", env, wantMsg)
+	}
+}
 
 func runGWSHelper(tb testing.TB, name, content string, stdin bool, args ...string) testkit.Result {
 	tb.Helper()
@@ -166,9 +181,7 @@ func TestPagesCombineRejectPartialAndHandleErrors(t *testing.T) {
 
 	badUTF8 := writeFile(t, t.TempDir(), "pages.json", "{\"files\":[{\"name\":\"PRIVATE \xe9\"}]}")
 	uRes := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, testkit.DotBinary(t), "tool", "gws", "pages", badUTF8, "--items", "files")
-	if uRes.ExitCode != 1 || uRes.Stderr != "dot: input is not valid UTF-8; retain only UTF-8 gws stdout\n" {
-		t.Fatalf("invalid UTF-8 pages failed: %+v", uRes)
-	}
+	assertJSONRuntimeError(t, uRes, "input is not valid UTF-8; retain only UTF-8 gws stdout")
 }
 
 func docsPara(text string) map[string]any {
@@ -292,26 +305,25 @@ func TestDocsTextExtractionChipsDropdownsSuggestionsAndErrors(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ text, recovery string }{
-		{"[]", "dot: expected a successful documents.get object\n"},
-		{`{"error":{"message":"PRIVATE"}}`, "dot: expected a successful documents.get object\n"},
-		{`{"title":"PRIVATE"}`, "dot: no body or tabs; fetch documents.get with includeTabsContent=true\n"},
-		{`{"tabs":[{"tabProperties":{"tabId":"t1","title":"PRIVATE"},"documentTab":{}}]}`, "dot: body missing; fetch document content without a metadata-only field mask\n"},
-		{`{"title":"PRIVATE"`, "dot: invalid JSON near character 18\n"},
-		{`{"tabs":[{"title":"PRIVATE"}]}`, "dot: invalid or unreadable Docs input (KeyError); fetch full tab content\n"},
+		{"[]", "expected a successful documents.get object"},
+		{`{"error":{"message":"PRIVATE"}}`, "expected a successful documents.get object"},
+		{`{"title":"PRIVATE"}`, "no body or tabs; fetch documents.get with includeTabsContent=true"},
+		{`{"tabs":[{"tabProperties":{"tabId":"t1","title":"PRIVATE"},"documentTab":{}}]}`, "body missing; fetch document content without a metadata-only field mask"},
+		{`{"title":"PRIVATE"`, "invalid JSON near character 18"},
+		{`{"tabs":[{"title":"PRIVATE"}]}`, "invalid or unreadable Docs input (KeyError); fetch full tab content"},
 	} {
 		r := runGWSHelper(t, "docs_text", tc.text, false)
-		if r.ExitCode != 1 || r.Stdout != "" || strings.Contains(r.Stderr, "PRIVATE") || r.Stderr != tc.recovery {
-			t.Fatalf("recovery %q failed: %+v", tc.text, r)
+		if strings.Contains(r.Stderr, "PRIVATE") {
+			t.Fatalf("recovery %q leaked PRIVATE: %+v", tc.text, r)
 		}
+		assertJSONRuntimeError(t, r, tc.recovery)
 	}
 
 	badPath := filepath.Join(t.TempDir(), "document.json")
 	if err := os.WriteFile(badPath, []byte("{\"title\":\"PRIVATE \xe9\"}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if r := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, testkit.DotBinary(t), "tool", "gws", "docs-text", badPath); r.ExitCode != 1 || r.Stderr != "dot: invalid or unreadable Docs input (UnicodeDecodeError); fetch full tab content\n" {
-		t.Fatalf("invalid UTF-8 docs failed: %+v", r)
-	}
+	assertJSONRuntimeError(t, testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, testkit.DotBinary(t), "tool", "gws", "docs-text", badPath), "invalid or unreadable Docs input (UnicodeDecodeError); fetch full tab content")
 
 	miss := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, testkit.DotBinary(t), "tool", "gws", "docs-text", filepath.Join(t.TempDir(), "nonexistent.json"))
 	lowErr := strings.ToLower(miss.Stderr)

@@ -1,0 +1,189 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+# Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+# Cloud Run continuous deployment for Go services. Authentication uses Workload Identity
+# Federation; the workflow stores no service-account key.
+name: CD
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: cloud-run-${{ vars.GCP_REGION }}-${{ vars.CLOUDRUN_SERVICE }}
+  cancel-in-progress: false
+env:
+  # Each deploy moves this traffic tag to the new no-traffic candidate revision.
+  CANDIDATE_TAG: candidate
+  GOTOOLCHAIN: local
+  MISE_LOCKED: "1"
+jobs:
+  ci:
+    name: Validate tagged revision
+    if: ${{ vars.ENABLE_DEPLOY_CLOUDRUN == 'true' }}
+    uses: $/.github/workflows/ci.yml
+    permissions:
+      contents: read
+  deploy-cloud-run:
+    name: Deploy private Cloud Run Go service
+    if: ${{ vars.ENABLE_DEPLOY_CLOUDRUN == 'true' }}
+    needs: ci
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    environment: production
+    env:
+      CLOUDRUN_SERVICE: ${{ vars.CLOUDRUN_SERVICE }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      IDENTITY: ${{ github.server_url }}/${{ github.repository }}/.github/workflows/cd.yml@${{ github.ref }}
+      ISSUER: https://token.actions.githubusercontent.com
+    permissions:
+      contents: read
+      id-token: write # Authenticate to Google Cloud and sign the image through OIDC.
+      attestations: write # Publish SLSA build provenance for the verified digest.
+      artifact-metadata: write # Associate provenance with repository artifacts.
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the project toolchain and image tools
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          min_version: "2026.12.12"
+          minimum_release_age: 2d
+          install_args: --locked
+          cache: false
+          # The project's mise.toml and mise.lock own the exact cosign, go, and Trivy versions.
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: auth
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - name: Install the pinned Cloud SDK
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          # The action installs latest otherwise; keep it equal to gcloud_version below.
+          version: 596.0.1
+      - name: Configure Artifact Registry
+        env:
+          GCP_PROJECT: ${{ steps.auth.outputs.project_id }}
+        run: |
+          : "${GCP_PROJECT:?Missing deployment project}"
+          [[ "$GCP_PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || { echo "Invalid GCP project ID" >&2; exit 1; }
+          [[ "$GCP_REGION" =~ ^[a-z0-9-]+$ ]] || { echo "Invalid Artifact Registry region" >&2; exit 1; }
+          printf 'GCP_PROJECT=%s\n' "$GCP_PROJECT" >> "$GITHUB_ENV"
+          gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+      - name: Validate deployment inputs
+        env:
+          GCP_RUNTIME_SA: ${{ vars.GCP_RUNTIME_SA }}
+          IMAGE_REPOSITORY: ${{ vars.GCP_ARTIFACT_IMAGE }}
+        run: |
+          [[ "$GCP_RUNTIME_SA" =~ ^[a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$ ]] || { echo "Invalid Cloud Run runtime service account" >&2; exit 1; }
+          [[ "$IMAGE_REPOSITORY" =~ ^[^[:space:]@]+$ ]] || { echo "Invalid Artifact Registry image repository" >&2; exit 1; }
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+      - name: Build and push the Go image
+        # Uses ./Dockerfile copied from Dockerfile.go (or replace with ko build --bare for Dockerfile-free static builds).
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          # Candidate tags never replace a consumer's release or latest image before scan and signing.
+          tags: ${{ vars.GCP_ARTIFACT_IMAGE }}:candidate-${{ github.sha }}
+      - name: Validate image digest
+        id: image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_REPOSITORY: ${{ vars.GCP_ARTIFACT_IMAGE }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Build did not return one valid sha256 image digest" >&2; exit 1; }
+          printf 'ref=%s@%s\n' "$IMAGE_REPOSITORY" "$DIGEST" >> "$GITHUB_OUTPUT"
+          printf 'IMAGE=%s@%s\n' "$IMAGE_REPOSITORY" "$DIGEST" >> "$GITHUB_ENV"
+          printf 'SBOM=%s/sbom.cdx.json\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Scan image and generate SBOM
+        run: |
+          trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --platform linux/amd64 "$IMAGE"
+          trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform linux/amd64 --format cyclonedx --output "$SBOM" "$IMAGE"
+      - name: Sign, attest, and verify image
+        run: |
+          cosign sign --yes "$IMAGE"
+          cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+          cosign attest --yes --type cyclonedx --predicate "$SBOM" "$IMAGE"
+          cosign verify-attestation --type cyclonedx --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ vars.GCP_ARTIFACT_IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+      - name: Deploy the candidate revision without traffic
+        id: deploy
+        uses: google-github-actions/deploy-cloudrun@2028e2d7d30a78c6910e0632e48dd561b064884d # v3.0.1
+        with:
+          gcloud_version: 596.0.1
+          project_id: ${{ steps.auth.outputs.project_id }}
+          service: ${{ vars.CLOUDRUN_SERVICE }}
+          region: ${{ vars.GCP_REGION }}
+          image: ${{ steps.image.outputs.ref }}
+          env_vars: |
+            HOST=0.0.0.0
+            ENVIRONMENT=production
+            GOMEMLIMIT=400MiB
+          # Uncomment for database-backed services (pin the Secret Manager version, never latest):
+          # secrets: |
+          #   DATABASE_URL=database-url:<version>
+          # Serving traffic stays on the current revision; the candidate is reachable only on its tag URL.
+          # --no-traffic fails on a service that does not exist yet: create it once by hand first.
+          no_traffic: true
+          tag: ${{ env.CANDIDATE_TAG }}
+          flags: --service-account=${{ vars.GCP_RUNTIME_SA }} --invoker-iam-check --no-allow-unauthenticated
+      - name: Verify private invocation
+        run: |
+          : "${GCP_PROJECT:?Missing deployment project}"
+          gcloud run services describe "$CLOUDRUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION" --format=json > "$RUNNER_TEMP/service.json"
+          gcloud run services get-iam-policy "$CLOUDRUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION" --format=json > "$RUNNER_TEMP/service-iam.json"
+          gcloud projects get-iam-policy "$GCP_PROJECT" --format=json > "$RUNNER_TEMP/project-iam.json"
+          go run ./.github/scripts/verify-private "$RUNNER_TEMP" "$CLOUDRUN_SERVICE"
+      - name: Resolve the candidate revision
+        id: candidate
+        run: |
+          go run ./.github/scripts/verify-private --resolve-candidate "$CANDIDATE_TAG" "$RUNNER_TEMP" > "$RUNNER_TEMP/candidate.env"
+          revision="$(sed -n 's/^revision=//p' "$RUNNER_TEMP/candidate.env")"
+          image="$(gcloud run revisions describe "$revision" --project "$GCP_PROJECT" --region "$GCP_REGION" --format='value(spec.containers[0].image)')"
+          [[ "$image" == "$IMAGE" ]] || { echo "Candidate revision does not run the verified digest" >&2; exit 1; }
+          cat "$RUNNER_TEMP/candidate.env" >> "$GITHUB_OUTPUT"
+      - name: Mint invoker ID token for candidate probe
+        id: probe_auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          token_format: id_token
+          id_token_audience: ${{ steps.candidate.outputs.service_url }}
+          create_credentials_file: false
+      - name: Verify the candidate on its tag URL
+        env:
+          CANDIDATE_URL: ${{ steps.candidate.outputs.url }}
+          SERVICE_URL: ${{ steps.candidate.outputs.service_url }}
+          ID_TOKEN: ${{ steps.probe_auth.outputs.id_token }}
+        # Assert unauthenticated /health and /ready fail (401/403), then verify both with an invoker ID token.
+        run: printf '%s' "$ID_TOKEN" | go run ./.github/scripts/probe-candidate --check-unauth --audience "$SERVICE_URL" --token-stdin "$CANDIDATE_URL"
+      - name: Promote the verified revision
+        id: promote
+        env:
+          REVISION: ${{ steps.candidate.outputs.revision }}
+        # Route traffic to the exact verified revision, never LATEST, and drop the candidate tag.
+        run: >-
+          gcloud run services update-traffic "$CLOUDRUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION"
+          --to-revisions "$REVISION=100" --remove-tags "$CANDIDATE_TAG" --quiet
+      - name: Remove the candidate tag after a failed or cancelled rollout
+        if: ${{ (failure() || cancelled()) && steps.deploy.outcome != 'skipped' && steps.promote.outcome != 'success' }}
+        run: >-
+          gcloud run services update-traffic "$CLOUDRUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION"
+          --remove-tags "$CANDIDATE_TAG" --quiet

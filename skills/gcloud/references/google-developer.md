@@ -25,13 +25,13 @@ curl -fsSL --max-time 10 https://raw.githubusercontent.com/google/skills/main/in
 - Review an immutable snapshot and install project-scoped skills only per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md).
 - Preview its colliding `gcloud` guardrail skill without installing it per [name collisions](../../agent-harnesses/references/vendor-skills.md#name-collisions), then cross-check official docs.
 
-| Task                                         | Catalog group and selection                              |
-| -------------------------------------------- | -------------------------------------------------------- |
-| Compute, data, AI, GKE, operations, security | `cloud`: pair product skill with CLI/auth guardrails.    |
-| Advertising APIs and SDKs                    | `ads`: Ads API, Data Manager, Mobile Ads, IMA.           |
-| Analytics reporting or configuration         | `analytics`: Data API (reports) vs Admin API (settings). |
-| Sign in with Google or token binding         | `identity`: web Sign-In and DPoP.                        |
-| Other Google products or docs lookup         | `developers`: `retrieving-developer-knowledge`.          |
+| Task                                         | Catalog group and selection                                                                                      |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Compute, data, AI, GKE, operations, security | `cloud`: pair product skill with CLI/auth guardrails.                                                            |
+| Advertising APIs and SDKs                    | `ads`: Ads API, Data Manager, Mobile Ads, IMA (local owner [google-marketing](../../google-marketing/SKILL.md)). |
+| Analytics reporting or configuration         | `analytics`: Data API vs Admin API (local owner [google-marketing](../../google-marketing/SKILL.md)).            |
+| Sign in with Google or token binding         | `identity`: web Sign-In and DPoP.                                                                                |
+| Other Google products or docs lookup         | `developers`: `retrieving-developer-knowledge`.                                                                  |
 
 ## Gotchas
 
@@ -39,8 +39,13 @@ curl -fsSL --max-time 10 https://raw.githubusercontent.com/google/skills/main/in
 - **Analytics IDs and quotas**: API numeric property IDs differ from `G-...` measurement IDs, so bound queries and keep sensitive exports out of Git.
 - **Install individual skills, never full host plugins**: Keep hooks, MCP servers, and permissions separate.
 
+## Managed Cloud MCP
+
+Configure **Developer Knowledge**, **BigQuery**, **Cloud Observability**, **Cloud Run**, and **IAM** managed MCP servers strictly project-scoped via [managed-mcp](managed-mcp.md).
+
 ## Documentation
 
 - [google/skills](https://github.com/google/skills)
 - [google/skills commits](https://github.com/google/skills/commits/main)
+- [Google Cloud MCP supported products](https://docs.cloud.google.com/mcp/supported-products)
 - [Google for Developers](https://developers.google.com)

@@ -1,6 +1,6 @@
 ---
 name: gcloud
-description: "Operate gcloud, Cloud Run, BigQuery (bq), and Firebase. Search Google dev docs and google/skills."
+description: "Operate gcloud, Cloud Run, BigQuery, Cloud Monitoring/SRE, networking, data resilience, Firebase, and Google Cloud MCP."
 ---
 
 # Google Cloud CLI
@@ -61,7 +61,11 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 
 - [bigquery](references/bigquery.md): Run FinOps-bounded BigQuery dry runs, parameterized SQL, partition pruning, and Polars Storage Read exports.
 - [cloud-run](references/cloud-run/GUIDE.md): Deploy private Go and Python services to Cloud Run via Artifact Registry and OIDC.
+- [data-resilience](references/data-resilience/GUIDE.md): Harden Cloud SQL backups and PITR, GCS versioning, regional Secret Manager rotation, and Pub/Sub dead-letter delivery.
 - [google-developer](references/google-developer.md): Find Google developer docs and vendor skills (google/skills) across Cloud, Ads, Analytics, and Identity.
+- [managed-mcp](references/managed-mcp.md): Configure project-scoped Google Cloud managed MCP servers for Developer Knowledge, BigQuery, Observability, Cloud Run, and IAM.
+- [networking-edge](references/networking-edge/GUIDE.md): Front private Cloud Run with Global External Load Balancer, managed TLS, Cloud Armor WAF, IAP, Cloud DNS, and VPC egress.
+- [observability-sre](references/observability-sre/GUIDE.md): Configure Cloud Monitoring SLOs, burn-rate alerts, Google Chat and Pub/Sub notifications, uptime checks, Error Reporting, audit logs, and billing budgets.
 
 <!-- guides:end -->
 

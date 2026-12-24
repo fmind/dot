@@ -13,6 +13,9 @@ mise use --pin cosign trivy && mise lock && mise install --locked cosign trivy
 ### 2. Validate locally (`linux/amd64`)
 
 ```bash
+# Go services:
+go mod download && mise run all && mise run check:image
+# Python services:
 uv sync --locked && mise run all && mise run check:image
 ```
 
@@ -28,6 +31,8 @@ mkdir -p tmp
 docker buildx build --platform linux/amd64 --push --tag "$IMAGE_REPOSITORY:$TAG" --metadata-file tmp/image-metadata.json .
 DIGEST="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' tmp/image-metadata.json)"
 IMAGE="$IMAGE_REPOSITORY@$DIGEST"
+# Optional Dockerfile-free Go static build (set KO_DOCKER_REPO="$IMAGE_REPOSITORY"):
+# ko build --bare --platform=linux/amd64 --tags="$TAG" ./cmd/<slug>
 ```
 
 ### 4. Scan, emit SBOM, and sign ([cosign](../../../../infra/references/cosign.md#release-sequence))
@@ -40,7 +45,7 @@ trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform linux/am
 ### 5. Deploy privately and verify
 
 - Pin [secret versions](https://docs.cloud.google.com/run/docs/configuring/services/secrets) (never `latest`). Cloud Run injects `PORT`.
-- Verify via [verify-private.py](../templates/verify-private.py) and [probe-candidate.py](../templates/probe-candidate.py) (`401`/`403` unauth, `200` auth).
+- Verify via [verify-private](../templates/verify-private/main.go) and [probe-candidate](../templates/probe-candidate/main.go) on Go, or [verify-private.py](../templates/verify-private.py) and [probe-candidate.py](../templates/probe-candidate.py) on Python (`401`/`403` unauth, `200` auth).
 
 ```bash
 PROJECT="<project>" REGION="<region>" SERVICE="<slug>"
@@ -52,15 +57,16 @@ gcloud run deploy "$SERVICE" --project="$PROJECT" --image="$IMAGE" --region="$RE
 gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format=json > tmp/service.json
 gcloud run services get-iam-policy "$SERVICE" --project "$PROJECT" --region "$REGION" --format=json > tmp/service-iam.json
 gcloud projects get-iam-policy "$PROJECT" --format=json > tmp/project-iam.json
-python3 -I .github/scripts/verify-private.py tmp "$SERVICE"
-python3 -I .github/scripts/verify-private.py --resolve-candidate candidate tmp > tmp/candidate.env
+# Python: replace `go run` with `python3 -I` and `verify-private.py` / `probe-candidate.py`.
+go run ./.github/scripts/verify-private tmp "$SERVICE"
+go run ./.github/scripts/verify-private --resolve-candidate candidate tmp > tmp/candidate.env
 while IFS='=' read -r key val; do
   case "$key" in
     url) CANDIDATE_URL="$val" ;;
     service_url) SERVICE_URL="$val" ;;
   esac
 done < tmp/candidate.env
-python3 -I .github/scripts/probe-candidate.py --check-unauth --audience "$SERVICE_URL" --impersonate-service-account "$DEPLOY_SA" "$CANDIDATE_URL"
+go run ./.github/scripts/probe-candidate --check-unauth --audience "$SERVICE_URL" --impersonate-service-account "$DEPLOY_SA" "$CANDIDATE_URL"
 ```
 
 ### 6. Seed a runtime secret when authorized
@@ -78,9 +84,20 @@ python3 -I .github/scripts/probe-candidate.py --check-unauth --audience "$SERVIC
 ### 7. Wire on-demand deploy and CD
 
 - Validate `IMAGE_REF` matches `@sha256:[0-9a-f]{64}$` and keep `deploy` out of hooks.
-- Copy [deploy.yml](../templates/deploy.yml) to `.github/workflows/cd.yml` (or merge with [cd-container.yml](../../../../github/references/ci-cd/templates/cd-container.yml)), plus both scripts into `.github/scripts/`.
+- Copy [deploy-go.yml](../templates/deploy-go.yml) (plus `verify-private/main.go` and `probe-candidate/main.go`) on Go repos into `.github/workflows/cd.yml` and `.github/scripts/`.
+- On Python repos, copy [deploy.yml](../templates/deploy.yml) (plus `verify-private.py` and `probe-candidate.py`) instead.
 - Create the service once manually (`--no-traffic` fails on new services).
 - Set `GCP_*`, `CLOUDRUN_SERVICE`, and `ENABLE_DEPLOY_CLOUDRUN=true`, align `gcloud_version`, and keep `ci` on `permissions: contents: read` ([github/ci-cd](../../../../github/references/ci-cd/GUIDE.md)).
+
+## Canary Promotion & Instant Rollback
+
+```bash
+# Optional canary split (verify SLOs and 5xx before shifting to 100):
+gcloud run services update-traffic "$SERVICE" --project "$PROJECT" --region "$REGION" --to-revisions "$REVISION=10,<prev>=90" --quiet
+# Promote or roll back:
+gcloud run services update-traffic "$SERVICE" --project "$PROJECT" --region "$REGION" --to-revisions "$REVISION=100" --remove-tags candidate --quiet
+gcloud run services update-traffic "$SERVICE" --project "$PROJECT" --region "$REGION" --to-revisions "<prev>=100" --quiet
+```
 
 ## Batch Jobs and Schedules
 
@@ -91,4 +108,13 @@ gcloud run jobs deploy <job> --project=<project> --region=<region> \
   --image=<registry>/<slug>@sha256:<digest> --service-account=<runtime-sa> \
   --max-retries=1 --task-timeout=15m --command=alembic --args=upgrade,head
 gcloud run jobs execute <job> --project=<project> --region=<region> --wait
+```
+
+## Worker Pools
+
+Use **Worker Pools** for continuous non-HTTP queue consumers or background Go/AI agents.
+
+```bash
+gcloud run worker-pools deploy <worker> --project=<project> --region=<region> \
+  --image=<registry>/<slug>@sha256:<digest> --service-account=<runtime-sa>
 ```

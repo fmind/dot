@@ -24,8 +24,10 @@ Deploy Go and Python services to Cloud Run via immutable `@sha256:` digests, pri
 ### 3. Publish, sign, and deploy privately
 
 - Once authorized, build and push one `@sha256:` digest and run the [cosign release sequence](../../../infra/references/cosign.md#release-sequence).
-- Deploy with `--service-account` plus `--invoker-iam-check --no-allow-unauthenticated` (or [service.yaml](templates/service.yaml)).
-- Wire [deploy.yml](templates/deploy.yml) with both [verify-private.py](templates/verify-private.py) and [probe-candidate.py](templates/probe-candidate.py) under `.github/scripts/`.
+- Deploy with `--service-account` plus `--invoker-iam-check --no-allow-unauthenticated` (or [service.yaml](templates/service.yaml), setting `GOMEMLIMIT` to ~80% of memory for Go).
+- Go services wire [deploy-go.yml](templates/deploy-go.yml) with [verify-private](templates/verify-private/main.go) and [probe-candidate](templates/probe-candidate/main.go) under `.github/scripts/`.
+- Python services wire [deploy.yml](templates/deploy.yml) with [verify-private.py](templates/verify-private.py) and [probe-candidate.py](templates/probe-candidate.py) under `.github/scripts/`.
+- Use **Cloud Run Worker Pools** for non-HTTP queue-driven background or AI agents instead of idle services.
 
 ### 4. Verify and report
 
@@ -63,6 +65,9 @@ Deploy Go and Python services to Cloud Run via immutable `@sha256:` digests, pri
 
 ## Documentation
 
+- [observability-sre](../observability-sre/GUIDE.md)
+- [networking-edge](../networking-edge/GUIDE.md)
+- [data-resilience](../data-resilience/GUIDE.md)
 - [Cloud Run](https://docs.cloud.google.com/run/docs)
 - [Artifact Registry](https://docs.cloud.google.com/artifact-registry/docs)
 - [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation)

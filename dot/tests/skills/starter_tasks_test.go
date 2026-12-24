@@ -91,6 +91,11 @@ func TestStarterTaskGraphValidates(t *testing.T) {
 				if s, _ := vulnTask["run"].(string); strings.Contains(s, "@latest") {
 					t.Fatalf("go starter vuln must not use @latest: %q", s)
 				}
+				capsTask, _ := tasks["caps"].(map[string]any)
+				capsRun, _ := capsTask["run"].(string)
+				if !strings.Contains(capsRun, "capslock") || strings.Contains(capsRun, "@latest") {
+					t.Fatalf("go starter caps must pin capslock without @latest: %q", capsRun)
+				}
 			}
 			tmp := t.TempDir()
 			copyFile(t, starterPath, filepath.Join(tmp, "mise.toml"))

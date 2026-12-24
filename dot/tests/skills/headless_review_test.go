@@ -27,8 +27,8 @@ print(%q)
 func TestHeadlessReviewRequiresExplicitModelAndPreflightsUntrustedPaths(t *testing.T) {
 	t.Parallel()
 	dot := testkit.DotBinary(t)
-	if res := testkit.Run(t, testkit.RunOpts{}, dot, "review", "--mode", "code"); res.ExitCode != 2 {
-		t.Fatalf("expected exit 2 without --model, got %+v", res)
+	if res := testkit.Run(t, testkit.RunOpts{}, dot, "review", "--mode", "code", "--base", "-bad"); res.ExitCode != 2 {
+		t.Fatalf("expected exit 2 on invalid --base, got %+v", res)
 	}
 	if res := testkit.Run(t, testkit.RunOpts{}, dot, "review", "--mode", "code", "--model", "gemini-helium-medium", "--effort", "medium"); res.ExitCode != 2 {
 		t.Fatalf("expected exit 2 on effort+suffix conflict, got %+v", res)
@@ -139,6 +139,40 @@ func TestHeadlessReviewFactcheckOutsideGitAndCodeFromSubdir(t *testing.T) {
 	}
 	if call.Cwd != resolvedRepo || !strings.Contains(call.Args[len(call.Args)-1], resolvedRepo) {
 		t.Fatalf("expected agy cwd=%s, got %+v", resolvedRepo, call)
+	}
+
+	// Bare code mode defaults to gemini-helium at medium effort, and repeatable --agent fans out in parallel.
+	_ = os.Remove(logPath)
+	defaultRes := testkit.Run(t, testkit.RunOpts{Dir: sub, Env: env}, dot, "review", "--mode", "code", "--skip-context-check")
+	if defaultRes.ExitCode != 0 || !strings.Contains(defaultRes.Stdout, `"PASS"`) {
+		t.Fatalf("default code review failed: %+v", defaultRes)
+	}
+	defaultLog, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(defaultLog), `"gemini-helium"`) || !strings.Contains(string(defaultLog), `"--effort"`) || !strings.Contains(string(defaultLog), `"medium"`) {
+		t.Fatalf("expected default gemini-helium/medium in agy call: %s", defaultLog)
+	}
+
+	_ = os.Remove(logPath)
+	multiRes := testkit.Run(t, testkit.RunOpts{Dir: sub, Env: env}, dot, "review", "--mode", "code", "--agent", "code", "--agent", "security", "--skip-context-check")
+	if multiRes.ExitCode != 0 {
+		t.Fatalf("parallel multi-agent review failed: %+v", multiRes)
+	}
+	var multiRep struct {
+		Verdict string           `json:"verdict"`
+		Agents  []map[string]any `json:"agents"`
+	}
+	if err := json.Unmarshal([]byte(multiRes.Stdout), &multiRep); err != nil || multiRep.Verdict != "PASS" || len(multiRep.Agents) != 2 {
+		t.Fatalf("unexpected multi-agent output: %v %+v (%s)", err, multiRep, multiRes.Stdout)
+	}
+	multiLog, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(multiLog), `"fmind-review-code"`) || !strings.Contains(string(multiLog), `"fmind-review-security"`) {
+		t.Fatalf("expected both reviewer agents in agy calls: %s", multiLog)
 	}
 }
 

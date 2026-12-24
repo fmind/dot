@@ -190,3 +190,65 @@ func TestPythonCLIAndLibraryStarterTemplatesPassTestsOffline(t *testing.T) {
 		})
 	}
 }
+
+func TestGoWebUIAndObservabilityTemplatesContracts(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	read := func(rel string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		return string(data)
+	}
+
+	server := read("skills/go/references/web-ui/templates/server.go.template")
+	for _, want := range []string{
+		"templ.WithNonce",
+		"crypto/rand",
+		"'strict-dynamic'",
+		"Cross-Origin-Opener-Policy",
+		"Cross-Origin-Resource-Policy",
+	} {
+		if !strings.Contains(server, want) {
+			t.Errorf("web-ui server.go.template missing %q", want)
+		}
+	}
+
+	layout := read("skills/go/references/web-ui/templates/layout.templ.template")
+	if !strings.Contains(layout, "nonce={ templ.GetNonce(ctx) }") {
+		t.Errorf("web-ui layout.templ.template missing nonce={ templ.GetNonce(ctx) }")
+	}
+
+	serverTest := read("skills/go/references/web-ui/templates/server_test.go.template")
+	for _, want := range []string{
+		"'nonce-",
+		"'strict-dynamic'",
+		"Cross-Origin-Opener-Policy",
+		"Cross-Origin-Resource-Policy",
+	} {
+		if !strings.Contains(serverTest, want) {
+			t.Errorf("web-ui server_test.go.template missing %q", want)
+		}
+	}
+
+	httpMain := read("skills/go/references/http-api/templates/main.go.template")
+	if !strings.Contains(httpMain, "slog.LevelWarn") || !strings.Contains(httpMain, `"WARNING"`) {
+		t.Errorf("http-api main.go.template must map slog.LevelWarn to WARNING for Cloud Logging")
+	}
+
+	telemetry := read("skills/go/references/foundation/templates/telemetry.go.template")
+	for _, want := range []string{
+		"NewCloudTraceHandler",
+		`"trace_id"`,
+		`"span_id"`,
+		`"logging.googleapis.com/trace"`,
+		`"logging.googleapis.com/spanId"`,
+		`"logging.googleapis.com/trace_sampled"`,
+	} {
+		if !strings.Contains(telemetry, want) {
+			t.Errorf("foundation telemetry.go.template missing %q", want)
+		}
+	}
+}
