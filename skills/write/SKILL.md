@@ -34,7 +34,7 @@ Run [draft](references/draft.md) first and wait for approval on big decks or mul
 - [doc](references/doc/GUIDE.md): Create or update Google Docs (.gdoc or native .md) via gws.
 - [draft](references/draft.md): Build a near-final, DRAFT-stamped deck or document to validate story, pacing, and layout before finalizing.
 - [html](references/html/GUIDE.md): Create self-contained offline HTML dashboards, clickable UI prototypes, and briefs in Python (htpy, daisyUI 5, Altair), then upload via gws.
-- [mail](references/mail/GUIDE.md): Draft Gmail emails and replies in the recipient's language without sending.
+- [mail](references/mail.md): Draft Gmail emails and replies in the recipient's language without sending.
 - [mockups](references/mockups.md): Create 100% native editable 16:9 UI mockups and layout variants in Google Slides instead of Figma for fast team co-editing.
 - [sheets](references/sheets/GUIDE.md): Create or update Google Sheets (and optional .xlsx export) via gws sheets and Drive upload.
 - [slides](references/slides/GUIDE.md): Create or update native editable Google Slides via gws slides and Drive upload.

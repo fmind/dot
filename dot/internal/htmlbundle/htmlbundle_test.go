@@ -1,0 +1,172 @@
+package htmlbundle_test
+
+import (
+	"bytes"
+	"errors"
+	stdhtml "html"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"pgregory.net/rapid"
+
+	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/htmlbundle"
+	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/testkit"
+)
+
+func TestStripCSSCommentsAndBuildDocument(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"plain comment", "a{/*x*/}b", "a{ }b"},
+		{"string comment", `a{content:"/*";background:url(x);content:"*/"}`, `a{content:"/*";background:url(x);content:"*/"}`},
+		{"unquoted url comment", "a{background:url(data:,/*);b:1/* */}", "a{background:url(data:,/*);b:1 }"},
+		{"escaped url", `a{background:u\72 l(data:,/*);b:url(x)}`, `a{background:u\72 l(data:,/*);b:url(x)}`},
+		{"dimension token", `a{--x:1\20 url(a" ) /* ");b:url(x)}`, `a{--x:1\20 url(a" ) /* ");b:url(x)}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := htmlbundle.StripCSSComments(tc.in); got != tc.want {
+				t.Fatalf("StripCSSComments(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+	doc := htmlbundle.BuildDocument("<p>Hi</p>", "T <1>", "en", "neutral", "</style>.a{}", htmlbundle.NeutralFavicon, "", "x = '</script><!--'")
+	if !strings.Contains(doc, "&lt;1&gt;") || !strings.Contains(doc, `<\/style>`) || !strings.Contains(doc, `<\/script>`) || !strings.Contains(doc, `<\!--`) {
+		t.Fatalf("BuildDocument escaping failed:\n%s", doc)
+	}
+}
+
+func TestAuditHTMLDepthLimitAndEdgeCases(t *testing.T) {
+	t.Parallel()
+	deep := `<img src="https://evil.example/deep.png">`
+	for range 10 {
+		deep = `<iframe srcdoc="` + stdhtml.EscapeString(deep) + `"></iframe>`
+	}
+	findings := htmlbundle.AuditHTML("<!doctype html><html><body>"+deep+"</body></html>", htmlbundle.DefaultMaxBytes)
+	if !strings.Contains(strings.Join(findings, "\n"), "exceeds max nesting depth") {
+		t.Fatalf("expected nesting depth finding, got %v", findings)
+	}
+	if f := htmlbundle.AuditHTML(`<!doctype html><html><head><link rel="icon" href="data:image/svg+xml,x"></head><body></body></html>`, 0); len(f) != 0 {
+		t.Fatalf("expected clean doc, got %v", f)
+	}
+	if f := htmlbundle.AuditHTML(`<!doctype html><html><head><link rel="stylesheet" href="data:text/css,a{}"></head><body></body></html>`, 0); len(f) == 0 {
+		t.Fatal("expected stylesheet data URI finding")
+	}
+	if f := htmlbundle.AuditHTML("<!doctype html><html><body><!-- <!doctype html> --><script>const x='<!doctype html>';</script></body></html>", 0); len(f) != 0 {
+		t.Fatalf("comment/script doctype must not count, got %v", f)
+	}
+}
+
+func TestRunBundleAndCheckUnit(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	body := filepath.Join(tmp, "body.html")
+	if err := os.WriteFile(body, []byte("<p>Hello</p>\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	customTheme := filepath.Join(tmp, "custom.css")
+	if err := os.WriteFile(customTheme, []byte(`@plugin "daisyui/theme" { name: "acme"; }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outPath := filepath.Join(tmp, "out", "index.html")
+	fr := &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) {
+			return "/fake/" + name, name == "tailwindcss-extra"
+		},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			for i := range len(args) - 1 {
+				if args[i] == "-o" {
+					_ = os.WriteFile(args[i+1], []byte(".p{margin:0}"), 0o600)
+				}
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+	var out, errBuf bytes.Buffer
+	st := dotcli.New("", true, strings.NewReader(""), &out, &errBuf)
+	st.Runner = fr
+	if err := htmlbundle.RunBundle(t.Context(), st, htmlbundle.BundleOptions{
+		Body:   body,
+		Output: outPath,
+		Theme:  customTheme,
+		AsJSON: true,
+	}); err != nil {
+		t.Fatalf("RunBundle custom theme failed: %v", err)
+	}
+	if !strings.Contains(out.String(), `"theme":"acme"`) {
+		t.Fatalf("expected acme theme, got %s", out.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if err := htmlbundle.RunCheck(st, htmlbundle.CheckOptions{Source: outPath, AsJSON: false}); err != nil {
+		t.Fatalf("RunCheck clean failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "ok: true") {
+		t.Fatalf("expected ok: true, got %s", out.String())
+	}
+
+	// Failing RunCheck with non-JSON writes stderr and returns SilentExitError(1).
+	badFile := filepath.Join(tmp, "bad.html")
+	if err := os.WriteFile(badFile, []byte("<html><body><a ping=\"https://evil.example/p\">x</a></body></html>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	err := htmlbundle.RunCheck(st, htmlbundle.CheckOptions{Source: badFile, AsJSON: false})
+	se, ok := errors.AsType[*errs.SilentExitError](err)
+	if !ok || se.ExitCode() != 1 || !strings.Contains(errBuf.String(), "Error:") {
+		t.Fatalf("expected SilentExitError(1) with stderr, got err=%v stderr=%q", err, errBuf.String())
+	}
+
+	// Tailwind failure returns error without writing output.
+	fr.RunFn = func([]string, runner.RunOptions) (runner.CommandResult, error) {
+		return runner.CommandResult{Stderr: "boom", ReturnCode: 1}, nil
+	}
+	if err := htmlbundle.RunBundle(t.Context(), st, htmlbundle.BundleOptions{
+		Body:   body,
+		Output: filepath.Join(tmp, "fail.html"),
+		Theme:  "neutral",
+	}); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("expected tailwind failure error, got %v", err)
+	}
+
+	// Custom theme pointing at symlink fails closed.
+	symTheme := filepath.Join(tmp, "sym.css")
+	_ = os.Symlink(customTheme, symTheme)
+	if err := htmlbundle.RunBundle(t.Context(), st, htmlbundle.BundleOptions{
+		Body:   body,
+		Output: filepath.Join(tmp, "symout.html"),
+		Theme:  symTheme,
+	}); err == nil || !strings.Contains(strings.ToLower(err.Error()), "symlink") {
+		t.Fatalf("expected symlink theme error, got %v", err)
+	}
+}
+
+func TestStripCSSCommentsPropertyNoPanicAndCatchesExternalURL(t *testing.T) {
+	t.Parallel()
+	rapid.Check(t, func(rt *rapid.T) {
+		s := rapid.StringOf(rapid.RuneFrom([]rune("abcurl/*'\"\\()\n\r\f;:,0123456789abcdefABCDEF{}@ "))).Draw(rt, "css")
+		_ = htmlbundle.StripCSSComments(s)
+		slug := rapid.StringMatching(`[a-z0-9]{2,8}`).Draw(rt, "slug")
+		doc := `<!doctype html><html><head><style>` + s + `; .z{background:url(https://evil.example/` + slug + `.png)}</style></head><body></body></html>`
+		_ = htmlbundle.AuditHTML(doc, 0)
+	})
+}
+
+func FuzzAuditHTML(f *testing.F) {
+	f.Add("<!doctype html><html><body><p>ok</p></body></html>")
+	f.Add(`<!doctype html><html><head><style>@\69 ` + `m` + `port "https://evil.example/a.css";</style></head><body></body></html>`)
+	f.Add(`<!doctype html><html><body><iframe srcdoc='<img src="https://evil.example/f.png">'></iframe></body></html>`)
+	f.Fuzz(func(_ *testing.T, input string) {
+		_ = htmlbundle.AuditHTML(input, htmlbundle.DefaultMaxBytes)
+	})
+}

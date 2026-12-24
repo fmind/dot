@@ -19,10 +19,7 @@ import (
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
-const (
-	draftEmailScript = "skills/write/references/mail/scripts/draft_email.py"
-	sampleSigHTML    = `<div dir="ltr"><b>Médéric HURIER (Fmind)</b><br>AI Architect - Fmind</div>`
-)
+const sampleSigHTML = `<div dir="ltr"><b>Médéric HURIER (Fmind)</b><br>AI Architect - Fmind</div>`
 
 func b64url(s string) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(s))
@@ -80,7 +77,8 @@ else:
 `, py, logPath, scenPath, sampleSigHTML)
 	testkit.WriteExecutable(tb, filepath.Join(tmp, "gws"), fakeGWS, 0o755)
 	env := testkit.BaseEnv(tb, tmp, "PATH="+tmp+string(os.PathListSeparator)+filepath.Dir(py)+string(os.PathListSeparator)+"/usr/bin:/bin")
-	res := testkit.RunPythonScript(tb, draftEmailScript, testkit.RunOpts{Env: env}, args...)
+	fullArgs := append([]string{"tool", "mail", "draft"}, args...)
+	res := testkit.Run(tb, testkit.RunOpts{Env: env}, testkit.DotBinary(tb), fullArgs...)
 	var calls []fakeMailCall
 	if data, err := os.ReadFile(logPath); err == nil {
 		for _, line := range splitLines(string(data)) {

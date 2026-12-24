@@ -77,7 +77,7 @@ func TestAcquireHeavy(t *testing.T) {
 	for range 6 {
 		testkit.AcquireHeavy(t)
 	}
-	res := testkit.RunPythonScript(t, "skills/finops/scripts/tco_model.py", testkit.RunOpts{
+	res := testkit.RunPythonScript(t, "skills/gcloud/references/cloud-run/templates/verify-private.py", testkit.RunOpts{
 		Env: testkit.BaseEnv(t, t.TempDir()),
 	}, "--help")
 	if res.ExitCode != 0 {

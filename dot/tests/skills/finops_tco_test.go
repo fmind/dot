@@ -10,10 +10,11 @@ import (
 
 func runTCO(tb testing.TB, stdin string, args ...string) testkit.Result {
 	tb.Helper()
-	return testkit.RunPythonScript(tb, "skills/finops/scripts/tco_model.py", testkit.RunOpts{
+	fullArgs := append([]string{"tool", "finops", "tco"}, args...)
+	return testkit.Run(tb, testkit.RunOpts{
 		Env:   testkit.BaseEnv(tb, tb.TempDir()),
 		Stdin: stdin,
-	}, args...)
+	}, testkit.DotBinary(tb), fullArgs...)
 }
 
 func TestEvaluatesCloudLLMCompactionAndCacheBreakeven(t *testing.T) {
@@ -125,7 +126,7 @@ func TestTCOHelpAndInvalidInputsFailClosed(t *testing.T) {
 	if res := runTCO(t, `{"cloud_items": [{"name": null, "unit_price": 1, "units": 1}]}`, "-"); res.ExitCode != 1 || !strings.Contains(res.Stderr, "non-empty string") {
 		t.Fatalf("null name unexpected: %+v", res)
 	}
-	if res := runTCO(t, `{"cloud_items": [{"name": "overflow", "unit_price": "1e30", "units": 1}]}`, "-"); res.ExitCode != 1 || !strings.Contains(res.Stderr, "Error:") {
+	if res := runTCO(t, `{"cloud_items": [{"name": "overflow", "unit_price": "1e30", "units": 1}]}`, "-"); res.ExitCode != 1 || !strings.Contains(res.Stderr, "overflow") {
 		t.Fatalf("overflow unexpected: %+v", res)
 	}
 }

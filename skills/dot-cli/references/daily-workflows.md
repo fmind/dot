@@ -72,6 +72,10 @@ dot trust
 dot trust all ~/.local/share/chezmoi
 ```
 
+## Skill helpers
+
+- **`dot tool <domain> <action>`**: Runs compiled first-party skill helpers across `diagrams`, `finops`, `github`, `gws`, `html`, `mail`, and `proposal` (check `--help` per action for schemas).
+
 ## Fish completions
 
 - **`dot completion fish`**: Emits declarative `complete -c dot` rules directly from the Go command tree.

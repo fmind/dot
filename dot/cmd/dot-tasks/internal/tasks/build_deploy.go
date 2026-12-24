@@ -13,9 +13,9 @@ import (
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
-var shippedBinaries = []string{"dot", "with-secret"}
+var shippedBinaries = []string{"dot"}
 
-// BuildBinaries compiles static, stamped dot and with-secret binaries under dot/dist/.
+// BuildBinaries compiles the static, stamped dot binary under dot/dist/.
 func BuildBinaries(ctx context.Context, root string, r runner.Runner) error {
 	dotDir := filepath.Join(root, "dot")
 	ver := "dev"
@@ -60,7 +60,7 @@ func BuildBinaries(ctx context.Context, root string, r runner.Runner) error {
 	return nil
 }
 
-// DeployBinaries atomically installs built dot and with-secret binaries into ~/.local/bin.
+// DeployBinaries atomically installs the built dot binary into ~/.local/bin.
 func DeployBinaries(root, home string) error {
 	resolvedHome, err := fsx.ResolveHome(home)
 	if err != nil {

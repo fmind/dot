@@ -37,10 +37,10 @@ Delegate wireframes to [write/draft](../write/references/draft.md), prose to [hu
 
 ### 5. Verify math deterministically
 
-- Run [check_estimate.py](scripts/check_estimate.py) whenever tables or estimates exist, and rerun after any scope, rate, or discount edit.
+- Run `dot tool proposal check-estimate` whenever tables or estimates exist, and rerun after any scope, rate, or discount edit.
 
 ```bash
-python3 -I ~/.agents/skills/proposal/scripts/check_estimate.py estimate.json --json
+dot tool proposal check-estimate estimate.json --json
 ```
 
 ### 6. Pre-send check

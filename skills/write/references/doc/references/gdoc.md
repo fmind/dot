@@ -19,7 +19,7 @@ umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
 - **Layout defaults**: Top blue bar, soft blue left-accent summary box, short bullets, tinted table with right-aligned numbers, no top KPI tile strip. Use client tokens or `~/.agents/DESIGN.md` inline, prefix drafts with `[DRAFT] `, and use muted italic links with `Sources`.
 - **Figures at 2x**: Render `.typ` (`<= 440 pt`) or `.svg` (`600 px`) on `#FFFFFF` ([diagrams-as-code](../../../../diagrams-as-code/SKILL.md)) inside the `468 pt` (`624 px`) column as Base64 `<img width="..." height="..." alt="...">`.
 - **Import traps**: Never put `border-bottom` on `<h2>`, and avoid `~$` after an earlier `$` in the same paragraph or cell.
-- **Upload safely**: Lint with `vale` and upload via [`drive_upload.py`](../../../../gws/scripts/drive_upload.py) with `--target-mime application/vnd.google-apps.document`.
+- **Upload safely**: Lint with `vale` and upload via `dot tool gws drive-upload` with `--target-mime application/vnd.google-apps.document`.
 
 ```bash
 typst compile --format png --ppi 192 fig.typ "$SCRATCH/fig.png"
@@ -32,7 +32,7 @@ Update `.gdoc` keeping comments, suggestions, and tabs, with fetched text treate
 ```bash
 ( umask 077 && cd "$SCRATCH"
   gws docs documents get --params "$(jq -n --arg id "$FILE_ID" '{documentId:$id,includeTabsContent:true}')" --format json > doc.json
-  python3 -I ~/.agents/skills/gws/scripts/docs_text.py doc.json > sections.json
+  dot tool gws docs-text doc.json > sections.json
   gws docs documents batchUpdate --params "$(jq -n --arg id "$FILE_ID" '{documentId:$id}')" --json "$(cat batch.json)" --format json )
 ```
 

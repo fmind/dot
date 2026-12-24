@@ -49,7 +49,7 @@ def make_flat(shape) -> None:
 
 ### 3. Upload privately as native Google Slides
 
-- Upload via [`drive_upload.py`](../../gws/scripts/drive_upload.py) per [write/slides](slides/GUIDE.md) using `--target-mime application/vnd.google-apps.presentation` and `--dry-run --json` first.
+- Upload via `dot tool gws drive-upload` per [write/slides](slides/GUIDE.md) using `--target-mime application/vnd.google-apps.presentation` and `--dry-run --json` first.
 - Check live `modifiedTime` via `gws drive files get` (`supportsAllDrives: true`) before updating an existing deck.
 - Patch surgically via `gws slides presentations batchUpdate` after teammates edit in Slides instead of re-uploading a full `.pptx`.
 

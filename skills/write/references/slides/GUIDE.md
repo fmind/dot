@@ -5,7 +5,7 @@ description: "Create or update native editable Google Slides via gws slides and 
 
 # Write Google Slides
 
-Build and update native editable Google Slides via [gws](../../../gws/SKILL.md) (`gws slides`) and [`drive_upload.py`](../../../gws/scripts/drive_upload.py).
+Build and update native editable Google Slides via [gws](../../../gws/SKILL.md) (`gws slides`) and `dot tool gws drive-upload`.
 
 Follow [write](../../SKILL.md#moving-from-draft-to-write) after an approved [draft](../draft.md), [humanize](../../../humanize/SKILL.md) ([slide examples](../../../humanize/references/examples/slides.md)) for narrative grammar, and [recipes.md](references/recipes.md) for payloads.
 
@@ -13,7 +13,7 @@ Follow [write](../../SKILL.md#moving-from-draft-to-write) after an approved [dra
 
 - **Template copy + `replaceAllText` (preferred with a brand master)**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then patch placeholders via `batchUpdate` ([recipes.md](references/recipes.md)).
 - **Native Slides API**: Create via `presentations.create`, move to `<FOLDER_ID>`, delete the default slide, apply `batchUpdate` requests, and read back slide count ([recipes.md](references/recipes.md)).
-- **Private local images (`python-pptx` -> Slides)**: Build an editable `.pptx` locally and convert via [`drive_upload.py`](../../../gws/scripts/drive_upload.py) (`--target-mime application/vnd.google-apps.presentation`), avoiding public HTTPS URLs for `createImage` ([recipes.md](references/recipes.md)).
+- **Private local images (`python-pptx` -> Slides)**: Build an editable `.pptx` locally and convert via `dot tool gws drive-upload` (`--target-mime application/vnd.google-apps.presentation`), avoiding public HTTPS URLs for `createImage` ([recipes.md](references/recipes.md)).
 
 ```bash
 uv run --no-project \
@@ -53,7 +53,7 @@ gws slides presentations get --params '{"presentationId":"<ID>","fields":"presen
 
 ### Privacy and access control
 
-- **No public URLs for `createImage`**: Never publish Drive images for `createImage`, importing via `.pptx` and `drive_upload.py` instead.
+- **No public URLs for `createImage`**: Never publish Drive images for `createImage`, importing via `.pptx` and `dot tool gws drive-upload` instead.
 - **Template ACLs**: `drive.files.copy` inherits destination `parents` ACLs, so verify with `gws drive permissions list`.
 
 ### API geometry and IDs

@@ -14,8 +14,7 @@ import (
 )
 
 const (
-	ghBaselineScript = "skills/github/references/repository/scripts/settings_baseline.py"
-	ghBase           = "repos/owner/repo"
+	ghBase = "repos/owner/repo"
 )
 
 var ghMerged = map[string]any{
@@ -218,7 +217,8 @@ print(json.dumps(responses[key]))
 `, py, logPath, scenPath)
 	testkit.WriteExecutable(tb, filepath.Join(tmp, "gh"), fakeGH, 0o700)
 	env := testkit.BaseEnv(tb, tmp, "PATH="+tmp+string(os.PathListSeparator)+filepath.Dir(py)+string(os.PathListSeparator)+"/usr/bin:/bin")
-	res := testkit.RunPythonScript(tb, ghBaselineScript, testkit.RunOpts{Env: env, Timeout: 120 * time.Second}, fullArgs...)
+	cmdArgs := append([]string{"tool", "github", "baseline"}, fullArgs...)
+	res := testkit.Run(tb, testkit.RunOpts{Env: env, Timeout: 120 * time.Second}, testkit.DotBinary(tb), cmdArgs...)
 	var calls []ghCall
 	if data, err := os.ReadFile(logPath); err == nil {
 		for _, line := range splitLines(string(data)) {

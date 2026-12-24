@@ -2,7 +2,7 @@
 
 Apply to new solo-maintained `github.com` repos or explicit settings passes, preserving team policies unless removal is requested.
 
-[settings_baseline.py](../scripts/settings_baseline.py) defaults to a GET-only check and writes idempotently only with `--apply`.
+`dot tool github baseline` defaults to a GET-only check and writes idempotently only with `--apply`.
 
 ## Workflow
 
@@ -17,9 +17,9 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes, pre
 - Check `state`, `changed`, `notes`, and `drift` in the JSON output.
 
 ```bash
-python3 -I ~/.agents/skills/github/references/repository/scripts/settings_baseline.py OWNER/REPO
-python3 -I ~/.agents/skills/github/references/repository/scripts/settings_baseline.py --owner OWNER --check
-python3 -I ~/.agents/skills/github/references/repository/scripts/settings_baseline.py OWNER/REPO --apply --disable wiki --disable projects --disable discussions
+dot tool github baseline OWNER/REPO
+dot tool github baseline --owner OWNER --check
+dot tool github baseline OWNER/REPO --apply --disable wiki --disable projects --disable discussions
 ```
 
 ## Decisions

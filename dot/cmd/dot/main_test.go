@@ -66,12 +66,12 @@ func TestDotBinaryContracts(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("--help exit %d", code)
 	}
-	for _, sub := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "review", "status", "sync", "trust"} {
+	for _, sub := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "review", "secret", "status", "sync", "tool", "trust"} {
 		if !strings.Contains(help, sub) {
 			t.Fatalf("--help missing command %q:\n%s", sub, help)
 		}
 	}
-	for _, sub := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "review", "status", "sync", "trust"} {
+	for _, sub := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "review", "secret", "status", "sync", "tool", "trust"} {
 		subHelp, _, sc := run(sub, "--help")
 		if sc != 0 || !strings.Contains(subHelp, "USAGE:") || strings.Contains(subHelp, "\x1b[") {
 			t.Fatalf("%s --help = (%d, %q)", sub, sc, subHelp)
@@ -212,5 +212,108 @@ func TestDotDoesNotLeakSIGPIPEIgnoreToSubprocesses(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("dot leaked SIGPIPE=SIG_IGN to child git subprocess (err=%v)", err)
+	}
+}
+
+func TestDotSecretBinaryContracts(t *testing.T) {
+	t.Parallel()
+
+	bin := buildDot(t)
+	home := t.TempDir()
+	secDir := filepath.Join(home, ".config/dot/secrets")
+	if err := os.MkdirAll(secDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(secDir, "DEMO_SECRET"), []byte("topsecret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
+	if coverDir := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")); coverDir != "" {
+		env = append(env, "GOCOVERDIR="+coverDir)
+	}
+
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), bin, append([]string{"secret"}, args...)...)
+		cmd.Env = env
+		var out, errBuf bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errBuf
+		err := cmd.Run()
+		code := 0
+		if err != nil {
+			if ee, ok := errors.AsType[*exec.ExitError](err); ok {
+				code = ee.ExitCode()
+			} else {
+				t.Fatal(err)
+			}
+		}
+		return out.String(), errBuf.String(), code
+	}
+
+	out, _, code := run("--list", "--json")
+	if code != 0 {
+		t.Fatalf("--list --json exit %d", code)
+	}
+	var listDoc struct {
+		Mode   string `json:"mode"`
+		Passed bool   `json:"passed"`
+	}
+	if err := json.Unmarshal([]byte(out), &listDoc); err != nil || listDoc.Mode != "list" || !listDoc.Passed {
+		t.Fatalf("unexpected --list --json: %v %s", err, out)
+	}
+
+	out, _, code = run("--check", "--json", "DEMO_SECRET")
+	if code != 0 || !strings.Contains(out, `"source":"file"`) {
+		t.Fatalf("--check --json = (%q, %d)", out, code)
+	}
+	out, _, code = run("--check", "--", "DEMO_SECRET")
+	if code != 0 || !strings.Contains(out, "DEMO_SECRET") {
+		t.Fatalf("--check -- DEMO_SECRET = (%q, %d)", out, code)
+	}
+
+	_, errOut, code := run("--check", "UV_PUBLISH_TOKEN")
+	if code != 2 || !strings.Contains(errOut, "Trusted Publishing") {
+		t.Fatalf("UV_PUBLISH_TOKEN = (%q, %d)", errOut, code)
+	}
+
+	out, _, code = run("DEMO_SECRET", "--", "sh", "-c", `printf '%s' "$DEMO_SECRET"`)
+	if code != 0 || out != "topsecret" {
+		t.Fatalf("exec = (%q, %d)", out, code)
+	}
+
+	// Child flags pass through cleanly without triggering dot flag parsing.
+	out, _, code = run("DEMO_SECRET", "sh", "-c", `printf '%s' "$1"`, "--", "-n")
+	if code != 0 || out != "-n" {
+		t.Fatalf("exec child flags = (%q, %d)", out, code)
+	}
+
+	// SIGTERM and SIGINT terminate exec'd child cleanly with matching signal.
+	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+		marker := filepath.Join(t.TempDir(), "ready")
+		sigCmd := exec.CommandContext(t.Context(), bin, "secret", "DEMO_SECRET", "--", "sh", "-c", "echo ok > "+marker+"; exec sleep 10")
+		sigCmd.Env = env
+		if err := sigCmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(marker); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			_ = sigCmd.Process.Kill()
+			t.Fatalf("exec child never started for %v", sig)
+		}
+		if err := sigCmd.Process.Signal(sig); err != nil {
+			t.Fatal(err)
+		}
+		_ = sigCmd.Wait()
+		ws, ok := sigCmd.ProcessState.Sys().(syscall.WaitStatus)
+		if !ok || !ws.Signaled() || ws.Signal() != sig {
+			t.Fatalf("signal %v: wait status = %v, want signaled(%v)", sig, sigCmd.ProcessState, sig)
+		}
 	}
 }

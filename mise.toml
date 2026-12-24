@@ -90,7 +90,7 @@ description = "Apply the chezmoi source tree"
 run = "chezmoi apply --force"
 
 [tasks.build]
-description = "Build static dot and with-secret Go binaries"
+description = "Build static dot Go binary"
 depends = ["build:tasks"]
 wait_for = ["check:security"]
 run = "{{vars.dot_tasks}} build"
@@ -166,7 +166,6 @@ output = "summary"
 run = [
   "ruff check .",
   "ruff format --check .",
-  "ty check --project . --python-version 3.10 --ignore missing-override-decorator skills",
   "ty check --project . --python-version 3.10 --ignore missing-override-decorator skills/gcloud/references/cloud-run/templates/probe-candidate.py skills/gcloud/references/cloud-run/templates/verify-private.py",
   "ty check --project . --python-version 3.15 skills/python/references/argparse/templates/init-cli.py skills/python/references/foundation/templates/init-library.py skills/python/references/script/templates/script.py",
 ]
@@ -205,7 +204,7 @@ depends = ["build:tasks"]
 run = "{{vars.dot_tasks}} completions"
 
 [tasks.deploy]
-description = "Install static dot and with-secret Go binaries from this checkout"
+description = "Install static dot Go binary from this checkout"
 depends = ["build"]
 run = "{{vars.dot_tasks}} deploy"
 
@@ -306,7 +305,7 @@ description = "Run the Go CLI, workstation, and skill contract tests"
 depends = ["test:go"]
 
 [tasks."test:go"]
-description = "Run the Go CLI, with-secret, dot-tasks, workstation, and skill contract tests with the race detector and coverage gate"
+description = "Run the Go CLI, dot-tasks, workstation, and skill contract tests with the race detector and coverage gate"
 depends = ["build:tasks"]
 wait_for = ["check:security"]
 run = "{{vars.dot_tasks}} coverage"

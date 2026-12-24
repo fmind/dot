@@ -5,8 +5,7 @@ project_name: dot
 gomod:
   dir: dot
 builds:
-  - &build_defaults
-    id: dot
+  - id: dot
     dir: dot
     main: ./cmd/dot
     binary: dot
@@ -23,10 +22,6 @@ builds:
       - arm64
     ldflags:
       - -s -w -X {{ .ModulePath }}/internal/buildinfo.Version={{ .Version }}
-  - <<: *build_defaults
-    id: with-secret
-    main: ./cmd/with-secret
-    binary: with-secret
 archives:
   - formats:
       - tar.gz

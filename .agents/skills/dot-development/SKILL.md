@@ -1,11 +1,11 @@
 ---
 name: dot-development
-description: "Develop Go dot CLI, with-secret, dot-tasks, and contract tests."
+description: "Develop Go dot CLI, dot-tasks, and contract tests."
 ---
 
 # Develop Dot
 
-Modify Go `dot`, `with-secret`, and `dot-tasks` while preserving [CLI contracts](../../../skills/dot-cli/references/contracts.md), Fish completions, and install behavior.
+Modify Go `dot` and `dot-tasks` while preserving [CLI contracts](../../../skills/dot-cli/references/contracts.md), Fish completions, and install behavior.
 
 ## Workflow
 
@@ -44,7 +44,7 @@ dot --version
 | Path or seam           | Owns                                                                                                          |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `dot/cmd/dot/`         | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                                        |
-| `dot/cmd/with-secret/` | Dedicated `with-secret` binary (`with-secret --help` owns flags and exit codes).                              |
+| `dot/internal/secret/` | Secret injection, check, list, and set behind `dot secret` (`dot secret --help` owns flags and exit codes).   |
 | `dot/cmd/dot-tasks/`   | Repository maintenance tasks and `internal/tasks/` (`go -C dot run ./cmd/dot-tasks --help` owns subcommands). |
 | `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `cli`, `runner`, and `report`).                             |
 | `dot/tests/`           | Chezmoi, Fish, starter, and skill contract tests (`workstation/`, `skills/`).                                 |

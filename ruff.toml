@@ -12,8 +12,7 @@ extend-exclude = [
 ]
 
 [per-file-target-version]
-# Standalone skill scripts and CI helpers may run under system python3 -I (3.10+).
-"skills/**/scripts/*.py" = "py310"
+# Cloud Run template scripts may run under older system Python environments (3.10+).
 "skills/gcloud/references/cloud-run/templates/*.py" = "py310"
 
 [lint]

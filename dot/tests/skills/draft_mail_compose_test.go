@@ -83,12 +83,12 @@ func TestComposeRejectsPlainTextAndRawMarkdown(t *testing.T) {
 		name, body, wantErr string
 	}{
 		{"empty", "   ", "empty"},
-		{"plain", "Bonjour Alice,\n\nPlain text without HTML tags.", "Plain-text body rejected"},
-		{"heading", "<p>Bonjour</p>\n# Markdown Heading\n<p>Text</p>", "Raw Markdown heading"},
-		{"bold", "<p>Bonjour **Alice**,</p>", "Raw Markdown **bold**"},
-		{"link", "<p>See [PR #42](https://example.com/pr/42) for details.</p>", "Raw Markdown [text](url)"},
-		{"fence", "<p>Snippet:</p>\n```python\npass\n```", "Raw Markdown code fence"},
-		{"code", "<p>Checked `loader.py` in staging.</p>", "Raw Markdown `inline code`"},
+		{"plain", "Bonjour Alice,\n\nPlain text without HTML tags.", "plain-text body rejected"},
+		{"heading", "<p>Bonjour</p>\n# Markdown Heading\n<p>Text</p>", "raw Markdown heading"},
+		{"bold", "<p>Bonjour **Alice**,</p>", "raw Markdown **bold**"},
+		{"link", "<p>See [PR #42](https://example.com/pr/42) for details.</p>", "raw Markdown [text](url)"},
+		{"fence", "<p>Snippet:</p>\n```python\npass\n```", "raw Markdown code fence"},
+		{"code", "<p>Checked `loader.py` in staging.</p>", "raw Markdown `inline code`"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

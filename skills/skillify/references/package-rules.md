@@ -38,5 +38,6 @@ Keep discovery compact and load procedures on demand.
 
 ## Promotion and portability
 
-- **Portable assets**: Use self-contained templates, stdlib `python3 -I` scripts (`3.10+`), or PEP 723 `uv` scripts.
+- **First-party helpers**: Put reusable helpers for `fmind/dot` skills under `dot tool <domain> <action>` as compiled Go packages.
+- **Portable exports**: For non-`fmind/` projects and standalone exports, copy self-contained templates, stdlib `python3 -I` scripts (`3.10+`), or PEP 723 `uv` scripts without depending on `dot`.
 - **Verify**: Relocate cleanly, update links, wire symlinks via `dot-skills`, and run `mise run check:skills`.

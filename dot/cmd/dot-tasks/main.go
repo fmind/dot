@@ -6,10 +6,10 @@
 //
 // Commands:
 //
-//	build            Build static, stamped dot and with-secret binaries under dot/dist/
+//	build            Build static, stamped dot binary under dot/dist/
 //	completions      Generate Fish completions for installed CLI tools
 //	coverage         Run the Go test suite with merged GOCOVERDIR coverage thresholds
-//	deploy           Atomically install built dot and with-secret binaries into ~/.local/bin
+//	deploy           Atomically install the built dot binary into ~/.local/bin
 //	mise-refresh     Refresh, upgrade, or check the source-owned workstation mise lock
 //	repo-checks      Run one static check (chezmoi-render, fish, shell, shell-yaml, or mise-audit)
 //	skill-contracts  Validate first-party skill contracts or sync guide indexes
@@ -85,7 +85,7 @@ func completionsCmd(onUsage cli.OnUsageErrorFunc, stdout io.Writer) *cli.Command
 func buildCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
 		Name:         "build",
-		Usage:        "Build static, stamped dot and with-secret binaries under dot/dist/",
+		Usage:        "Build static, stamped dot binary under dot/dist/",
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if err := dotcli.NoArgs(c, ""); err != nil {
@@ -128,7 +128,7 @@ func coverageCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *cli.Co
 func deployCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
 		Name:         "deploy",
-		Usage:        "Atomically install built dot and with-secret binaries into ~/.local/bin",
+		Usage:        "Atomically install the built dot binary into ~/.local/bin",
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
 			if err := dotcli.NoArgs(c, ""); err != nil {

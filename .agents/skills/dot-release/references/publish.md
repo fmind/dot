@@ -23,7 +23,7 @@ mise run release:snapshot
 ### 2. Push `main` and signed tag
 
 - Push `origin main` (never force-push), create a signed annotated tag on that exact commit, and push the tag without `--force`.
-- Watch [cd.yml](../../../../.github/workflows/cd.yml) gate Linux and macOS CI on the tagged commit, upload draft archives (`dot` + `with-secret`), attest `dist/checksums.txt`, and publish the release.
+- Watch [cd.yml](../../../../.github/workflows/cd.yml) gate Linux and macOS CI on the tagged commit, upload draft archives (`dot`), attest `dist/checksums.txt`, and publish the release.
 
 ```bash
 git push origin main
@@ -43,7 +43,7 @@ git ls-remote --exit-code --tags origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"
 gh release view vX.Y.Z
 mise run deploy
 ~/.local/bin/dot --version
-~/.local/bin/with-secret --version
+~/.local/bin/dot secret --list --json
 ```
 
 ## Recovery

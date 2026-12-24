@@ -32,10 +32,10 @@ Delegate human effort and SOW pricing to [proposal](../proposal/SKILL.md).
 ### 4. Model cloud and AI TCO deterministically
 
 - Fetch current pricing from primary documentation rather than memory.
-- Compute `Decimal` monthly and annual totals, `$/1k requests`, P50/P90, and one-time vs run-rate splits with [tco_model.py](scripts/tco_model.py).
+- Compute exact decimal monthly and annual totals, `$/1k requests`, P50/P90, and one-time vs run-rate splits with `dot tool finops tco`.
 
 ```bash
-python3 -I ~/.agents/skills/finops/scripts/tco_model.py scenario.json --json
+dot tool finops tco scenario.json --json
 ```
 
 ### 5. Apply AI cost levers before scaling

@@ -1,0 +1,113 @@
+package gwstool_test
+
+import (
+	"bytes"
+	"crypto/md5"
+	"encoding/hex"
+	"encoding/json/v2"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/gwstool"
+	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/testkit"
+)
+
+func TestSessionParseAndRedact(t *testing.T) {
+	t.Parallel()
+	sess, err := gwstool.NewSession("test-gws-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(sess.Dir, ".env"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 .env sentinel, info=%v err=%v", info, err)
+	}
+	sess.Close()
+	if _, err := os.Stat(sess.Dir); err == nil {
+		t.Fatal("session dir not cleaned up")
+	}
+
+	if got := gwstool.RedactText("Bearer ya29.secret token=abc123"); strings.Contains(got, "ya29.secret") || strings.Contains(got, "abc123") {
+		t.Fatalf("secrets leaked in %q", got)
+	}
+	obj, err := gwstool.ParseGWSJSON("keyring note\n{\"ok\":true}\n", "test")
+	if err != nil || obj["ok"] != true { //nolint:revive // explicit JSON boolean check
+		t.Fatalf("ParseGWSJSON = (%v, %v)", obj, err)
+	}
+	if _, err := gwstool.ParseGWSJSON("{\"error\":{\"message\":\"Bearer ya29.leak\"}}", "test"); err == nil || strings.Contains(err.Error(), "ya29.leak") {
+		t.Fatalf("API error failed wrong: %v", err)
+	}
+}
+
+func TestChatDocsPagesAndDriveUpload(t *testing.T) {
+	t.Parallel()
+	var out, errBuf bytes.Buffer
+	st := dotcli.New("", true, strings.NewReader("*Hi* `**ok**`\n"), &out, &errBuf)
+	if err := gwstool.RunChatBody(st, gwstool.ChatOptions{Input: "-", Syntax: "chat", Thread: "spaces/a/threads/b", HasThread: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "MARKUP_SYNTAX_CHAT") {
+		t.Fatalf("unexpected chat output: %s", out.String())
+	}
+
+	out.Reset()
+	st = dotcli.New("", true, strings.NewReader(`{"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":"hello"}}]}}]},"documentId":"d1"}`), &out, &errBuf)
+	if err := gwstool.RunDocsText(st, "-"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"text":"hello"`) {
+		t.Fatalf("unexpected docs output: %s", out.String())
+	}
+
+	out.Reset()
+	st = dotcli.New("", true, strings.NewReader("{\"files\":[{\"id\":\"1\"}]}\n"), &out, &errBuf)
+	if err := gwstool.RunPages(st, gwstool.PagesOptions{Input: "-", Items: "files"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"complete":true`) {
+		t.Fatalf("unexpected pages output: %s", out.String())
+	}
+
+	// Drive upload via FakeRunner.
+	tmp := t.TempDir()
+	pdf := filepath.Join(tmp, "doc.pdf")
+	data := []byte("%PDF-1.7\n")
+	if err := os.WriteFile(pdf, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := md5.Sum(data)
+	sumHex := hex.EncodeToString(sum[:])
+	out.Reset()
+	st = dotcli.New("", true, strings.NewReader(""), &out, &errBuf)
+	st.Runner = &testkit.FakeRunner{
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			switch args[3] {
+			case "list":
+				return runner.CommandResult{Stdout: `{"files":[]}`}, nil
+			case "create":
+				return runner.CommandResult{Stdout: `{"id":"file_12345678"}`}, nil
+			default:
+				b, merr := json.Marshal(map[string]any{
+					"id": "file_12345678", "name": "doc.pdf", "mimeType": "application/pdf",
+					"trashed": false, "md5Checksum": sumHex, "size": len(data),
+				})
+				if merr != nil {
+					t.Fatal(merr)
+				}
+				return runner.CommandResult{Stdout: string(b)}, nil
+			}
+		},
+	}
+	if err := gwstool.RunDriveUpload(t.Context(), st, gwstool.DriveUploadOptions{
+		Source: pdf, DriveFolder: "folder_12345678", HasDriveFolder: true, AsJSON: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"action":"created"`) {
+		t.Fatalf("unexpected drive upload output: %s", out.String())
+	}
+}

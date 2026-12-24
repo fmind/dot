@@ -44,7 +44,7 @@ type Deps struct {
 	PromptFn func(prompt string) (string, error)
 }
 
-// Entry describes one secret checked or listed by `with-secret`.
+// Entry describes one secret checked or listed by `dot secret`.
 type Entry struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
@@ -209,7 +209,7 @@ func Check(names []string, asJSON bool, d Deps) error {
 	}
 	defaultDeps(&d)
 	if len(names) == 0 {
-		return errs.NewUsage("usage: with-secret --check [-j|--json] NAME [NAME...]")
+		return errs.NewUsage("usage: dot secret --check [-j|--json] NAME [NAME...]")
 	}
 	for _, n := range names {
 		if err := ValidateName(n); err != nil {
@@ -362,7 +362,7 @@ func Set(ctx context.Context, name string, d Deps) error {
 		return err
 	}
 	if !report.IsReaderTTY(d.Stdin) || !report.IsTTY(d.Stderr) {
-		return errors.New(name + ": interactive terminal required; run 'with-secret --set " + name + "' in your terminal")
+		return errors.New(name + ": interactive terminal required; run 'dot secret --set " + name + "' in your terminal")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -488,8 +488,8 @@ func RunExec(name string, cmd []string, d Deps) error {
 		}
 	}
 	merged = append(merged, prefix+val)
-	// Restore default signal dispositions so child processes never inherit SIG_IGN.
-	signal.Reset(syscall.SIGPIPE)
+	// Restore default signal dispositions so child processes never inherit caught or ignored signals.
+	signal.Reset(syscall.SIGPIPE, os.Interrupt, syscall.SIGTERM)
 	if err := d.ExecFn(executable, cmd, merged); err != nil {
 		return fmt.Errorf("failed to execute %s: %w", cmd[0], err)
 	}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -386,4 +387,79 @@ func LookInPath(tool, pathList string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func isMacOSSystemSymlink(p string) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	if !isSymlink(p) {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(p)
+	return err == nil && resolved == "/private"+p
+}
+
+// RejectSymlinkChain rejects path or any ancestor symlink (except macOS system symlinks) and returns its resolved path.
+func RejectSymlinkChain(path, label string) (string, error) {
+	candidate := path
+	if !filepath.IsAbs(candidate) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", fmt.Errorf("resolve working directory: %w", err)
+		}
+		candidate = filepath.Join(cwd, candidate)
+	}
+	candidate = filepath.Clean(candidate)
+	if isSymlink(candidate) {
+		return "", errors.New("refusing symlinked " + label + ": " + path)
+	}
+	for cur := filepath.Dir(candidate); ; cur = filepath.Dir(cur) {
+		if isSymlink(cur) && !isMacOSSystemSymlink(cur) {
+			return "", errors.New("refusing " + label + " under symlinked directory: " + path)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+	}
+	resolved, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		return "", err
+	}
+	return resolved, nil
+}
+
+// RejectSymlinkOutputPath validates a target output file path against symlink chains, existing directories, and forbidden inputs.
+func RejectSymlinkOutputPath(raw string, forbidden map[string]struct{}) (string, error) {
+	candidate := raw
+	if !filepath.IsAbs(candidate) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", fmt.Errorf("resolve working directory: %w", err)
+		}
+		candidate = filepath.Join(cwd, candidate)
+	}
+	candidate = filepath.Clean(candidate)
+	if isSymlink(candidate) {
+		return "", errors.New("refusing symlinked output path: " + raw)
+	}
+	for cur := filepath.Dir(candidate); ; cur = filepath.Dir(cur) {
+		if isSymlink(cur) && !isMacOSSystemSymlink(cur) {
+			return "", errors.New("refusing output path under symlinked directory: " + raw)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+	}
+	parentResolved := EvalRealAncestor(filepath.Dir(candidate))
+	resolved := filepath.Join(parentResolved, filepath.Base(candidate))
+	if info, statErr := os.Stat(resolved); statErr == nil && info.IsDir() {
+		return "", errors.New("output path must not be an existing directory: " + raw)
+	}
+	if _, hit := forbidden[resolved]; hit {
+		return "", errors.New("output path must differ from input files: " + raw)
+	}
+	return resolved, nil
 }

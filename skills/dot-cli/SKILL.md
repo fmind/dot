@@ -1,11 +1,11 @@
 ---
 name: dot-cli
-description: "Run dot/with-secret (check, config, context, doctor, login, privacy, pull, review, status, sync, trust), auth/disk checks, timers."
+description: "Run dot (check, config, context, doctor, login, privacy, pull, review, secret, status, sync, tool, trust), auth/disk checks, timers."
 ---
 
 # Dot CLI
 
-Use `dot` for bounded repository checks, workstation diagnostics, provider login, folder trust, headless reviews, context budgets, and scheduled local jobs.
+Use `dot` for bounded repository checks, workstation diagnostics, provider login, folder trust, headless reviews, context budgets, compiled skill helpers (`dot tool`), and scheduled local jobs.
 
 Installed `--help` owns exact flags, and native CLIs own stored credentials.
 

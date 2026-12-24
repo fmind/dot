@@ -19,7 +19,7 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 	}
 	for _, want := range []string{
 		"complete -c dot -e",
-		"complete -c dot -f -n 'not __fish_seen_subcommand_from privacy pull skill status trust'",
+		"complete -c dot -f -n 'not __fish_seen_subcommand_from bundle chat-body check check-estimate check-svg docs-text draft drive-upload gallery pages privacy pull record skill status tco trust'",
 		"complete -c dot -s c -l config -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -s p -l project -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -l source -rF -d ",
@@ -42,12 +42,29 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
 	}
-	for _, cmd := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "review", "status", "sync", "trust"} {
+	for _, cmd := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "review", "secret", "status", "sync", "tool", "trust"} {
 		if !strings.Contains(out, " -a "+cmd+" -d ") {
 			t.Fatalf("missing top-level command %q in:\n%s", cmd, out)
 		}
 	}
 	for _, want := range []string{
+		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and not __fish_seen_subcommand_from diagrams finops github gws html mail proposal' -a diagrams -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and not __fish_seen_subcommand_from chat-body docs-text drive-upload pages' -a drive-upload -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from html; and not __fish_seen_subcommand_from bundle check' -a bundle -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from html; and __fish_seen_subcommand_from bundle' -s o -l output -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from html; and __fish_seen_subcommand_from bundle' -l scan -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mail; and __fish_seen_subcommand_from draft' -s a -l attach -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from diagrams; and __fish_seen_subcommand_from check-svg' -l render -rF -d ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	for _, want := range []string{
+		"complete -c dot -n '__fish_seen_subcommand_from secret' -l check -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from secret' -l list -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from secret' -l set -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from secret' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from review' -l extract -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from review' -l schema -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from review' -l effort -r -d ",
@@ -65,7 +82,7 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 	if got := strings.Count(out, "-l version"); got != 1 {
 		t.Fatalf("expected exactly 1 -l version completion line, got %d:\n%s", got, out)
 	}
-	if !strings.Contains(out, "complete -c dot -n 'not __fish_seen_subcommand_from check config context doctor login privacy pull review status sync trust' -s V -l version -d ") {
+	if !strings.Contains(out, "complete -c dot -n 'not __fish_seen_subcommand_from check config context doctor login privacy pull review secret status sync tool trust' -s V -l version -d ") {
 		t.Fatalf("missing root-only -V/--version completion line:\n%s", out)
 	}
 }

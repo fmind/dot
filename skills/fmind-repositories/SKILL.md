@@ -11,12 +11,12 @@ Work on `github.com/fmind/*` repositories under `~/fmind/<repo>` as a solo maint
 
 Follow this priority order: Go first, Python second when Go does not fit, POSIX `sh` or Bash third for short OS glue, and avoid JavaScript or `npm` outside native browser UIs.
 
-| Priority            | Default                 | When to use                                                                              | Why                                                                                            |
-| :------------------ | :---------------------- | :--------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
-| 1. Compiled tools   | Go                      | CLIs, tools, APIs, services, repo tasks, tests                                           | Static `CGO_ENABLED=0` binaries, stdlib first, fast, low upkeep                                |
-| 2. Scripts and data | Python                  | Portable skill scripts (`python3 -I` stdlib), ML, data, notebooks, existing Python repos | Cleaner than Bash, stdlib first, `uv`-locked PEP 723 or projects only when deps are needed     |
-| 3. Short glue       | POSIX `sh` / Bash       | Thin bootstrap, hooks, and command wrappers under ~100 lines                             | Minimal boilerplate, graduating to an internal Go CLI or portable Python script as logic grows |
-| Web UI exception    | HTML / CSS / vanilla JS | Browser UIs without `npm` (plus standalone Tailwind if needed)                           | Zero JS build chain, using JS/TS toolchains only when a runtime strictly requires them         |
+| Priority            | Default                 | When to use                                                                             | Why                                                                                            |
+| :------------------ | :---------------------- | :-------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| 1. Compiled tools   | Go                      | CLIs, tools, APIs, services, repo tasks, tests, `fmind/dot` `dot tool` helpers          | Static `CGO_ENABLED=0` binaries, stdlib first, fast, low upkeep                                |
+| 2. Scripts and data | Python                  | ML, data, notebooks, existing Python repos, portable non-`fmind/` scripts and templates | Cleaner than Bash, stdlib first, `uv`-locked PEP 723 or projects without depending on `dot`    |
+| 3. Short glue       | POSIX `sh` / Bash       | Thin bootstrap, hooks, and command wrappers under ~100 lines                            | Minimal boilerplate, graduating to an internal Go CLI or portable Python script as logic grows |
+| Web UI exception    | HTML / CSS / vanilla JS | Browser UIs without `npm` (plus standalone Tailwind if needed)                          | Zero JS build chain, using JS/TS toolchains only when a runtime strictly requires them         |
 
 ## Solo Defaults
 

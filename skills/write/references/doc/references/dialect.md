@@ -33,7 +33,7 @@ _Figure 1. Automatic retries keep reclaimed spot machines within the 07:00 windo
 [fig-1]: <data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA...>
 ```
 
-Keep `.typ`/`.svg`/`.mmd` sources in the repo or upload alongside the doc via [`drive_upload.py`](../../../../gws/scripts/drive_upload.py).
+Keep `.typ`/`.svg`/`.mmd` sources in the repo or upload alongside the doc via `dot tool gws drive-upload`.
 
 ## Documentation
 

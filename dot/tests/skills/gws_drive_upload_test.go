@@ -14,8 +14,7 @@ import (
 )
 
 const (
-	driveUploadScript = "skills/gws/scripts/drive_upload.py"
-	googleDocMIME     = "application/vnd.google-apps.document"
+	googleDocMIME = "application/vnd.google-apps.document"
 )
 
 type fakeGWSCall struct {
@@ -43,7 +42,8 @@ with Path(%q).open("a") as f:
 `, py, logPath, pyHandler)
 	testkit.WriteExecutable(tb, filepath.Join(tmp, "gws"), script, 0o755)
 	env := testkit.BaseEnv(tb, tmp, "PATH="+tmp+string(os.PathListSeparator)+filepath.Dir(py)+string(os.PathListSeparator)+"/usr/bin:/bin")
-	res := testkit.RunPythonScript(tb, driveUploadScript, testkit.RunOpts{Env: env}, args...)
+	cmdArgs := append([]string{"tool", "gws", "drive-upload"}, args...)
+	res := testkit.Run(tb, testkit.RunOpts{Env: env}, testkit.DotBinary(tb), cmdArgs...)
 	var calls []fakeGWSCall
 	if data, err := os.ReadFile(logPath); err == nil {
 		for _, line := range splitLines(string(data)) {
@@ -82,7 +82,7 @@ func TestDriveUploadDryRunAndValidation(t *testing.T) {
 		t.Fatalf("unexpected plan: %v", plan)
 	}
 	bad, _ := runDriveUpload(t, "sys.exit(99)", report, "--drive-folder", "bad/id", "--dry-run")
-	if bad.ExitCode != 1 || !strings.Contains(bad.Stderr, "Invalid --drive-folder") {
+	if bad.ExitCode != 1 || !strings.Contains(bad.Stderr, "invalid --drive-folder") {
 		t.Fatalf("bad folder unexpected: %+v", bad)
 	}
 }
@@ -189,9 +189,9 @@ func TestDriveUploadSafetyRejectionsAndErrors(t *testing.T) {
 		{"missing-mime", `print(json.dumps({"id": "nomime_1234", "trashed": False}))`, []string{html, "--file-id", "nomime_1234"}, "missing mimeType"},
 		{"google-native", `print(json.dumps({"id": "slides_1234", "mimeType": "application/vnd.google-apps.presentation", "trashed": False}))`, []string{html, "--file-id", "slides_1234"}, "Google-native"},
 		{"folder-gdoc-conflict", `print(json.dumps({"files": [{"id": "gdoc_12345678", "name": "memo"}]}))`, []string{html, "--drive-folder", "folder_12345678", "--target-mime", googleDocMIME}, "documents.batchUpdate"},
-		{"duplicate-files", `print(json.dumps({"files": [{"id": "a_12345678", "name": "deck.pdf"}, {"id": "b_12345678", "name": "deck.pdf"}]}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "Multiple Drive files"},
+		{"duplicate-files", `print(json.dumps({"files": [{"id": "a_12345678", "name": "deck.pdf"}, {"id": "b_12345678", "name": "deck.pdf"}]}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "multiple Drive files"},
 		{"empty-file", "sys.exit(99)", []string{empty, "--drive-folder", "folder_12345678"}, "non-empty"},
-		{"invalid-content-type", "sys.exit(99)", []string{pdf, "--drive-folder", "folder_12345678", "--content-type", "not a mime", "--dry-run"}, "Invalid --content-type"},
+		{"invalid-content-type", "sys.exit(99)", []string{pdf, "--drive-folder", "folder_12345678", "--content-type", "not a mime", "--dry-run"}, "invalid --content-type"},
 		{"incomplete-search", `print(json.dumps({"files": [], "incompleteSearch": True}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "incomplete"},
 		{"pagination-cycle", `print(json.dumps({"files": [], "nextPageToken": "loop"}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "pagination"},
 		{"empty-file-id", `print(json.dumps({"files": [{"id": "", "name": "deck.pdf"}]}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "missing a valid file id"},
@@ -200,7 +200,7 @@ func TestDriveUploadSafetyRejectionsAndErrors(t *testing.T) {
 		{"empty-target-mime-flag", "sys.exit(99)", []string{pdf, "--drive-folder", "folder_12345678", "--target-mime", ""}, "--target-mime"},
 		{"symlink-file", "sys.exit(99)", []string{symPDF, "--drive-folder", "folder_12345678"}, "symlink"},
 		{"symlink-dir", "sys.exit(99)", []string{filepath.Join(symDir, "deck.pdf"), "--drive-folder", "folder_12345678"}, "symlink"},
-		{"missing-source-json", "sys.exit(99)", []string{filepath.Join(tmp, "missing.pdf"), "--drive-folder", "folder_12345678", "--json"}, `"ok"`},
+		{"missing-source-json", "sys.exit(99)", []string{filepath.Join(tmp, "missing.pdf"), "--drive-folder", "folder_12345678", "--json"}, `"error_code"`},
 		{"pretty-error-stdout", `print(json.dumps({"error": {"code": 403, "message": "Quota exceeded"}}, indent=2)); sys.stderr.write("  \n"); sys.exit(1)`, []string{pdf, "--drive-folder", "folder_12345678"}, "Quota exceeded"},
 		{"exit0-api-error", `print(json.dumps({"error": {"code": 403, "message": "Forbidden"}}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "Google API error"},
 		{"missing-md5", fmt.Sprintf(`

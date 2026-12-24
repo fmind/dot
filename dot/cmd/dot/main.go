@@ -14,8 +14,10 @@
 //	privacy  Scan directories and Git history for private identifiers
 //	pull     Fast-forward configured repositories without merging or rebasing
 //	review   Run a structured headless agy review with fail-closed validation
+//	secret   Inject a stored secret into a child process, or list, check, and store secrets
 //	status   Show repository status using cached upstream refs
 //	sync     Sync declarative JSON/JSONC configs, shell blocks, and skill links
+//	tool     Run compiled first-party skill helper commands
 //	trust    Pre-accept folder trust in agy, copilot, and pi
 //
 // Global flags:
@@ -431,8 +433,31 @@ func applyPrescanFlag(a string, seenJSON, noColor *bool) {
 	}
 }
 
+func isAlwaysJSONPath(path []string) bool {
+	if len(path) == 1 && path[0] == "review" {
+		return true
+	}
+	return len(path) == 3 && path[0] == "tool" && path[1] == "github" && path[2] == "baseline"
+}
+
+func isAlwaysJSONCommand(cmd *cli.Command) bool {
+	if cmd == nil {
+		return false
+	}
+	lin := cmd.Lineage()
+	if len(lin) < 2 {
+		return false
+	}
+	path := make([]string, 0, len(lin)-1)
+	for i := len(lin) - 2; i >= 0; i-- {
+		path = append(path, lin[i].Name)
+	}
+	return isAlwaysJSONPath(path)
+}
+
 func prescanRunFlags(root *cli.Command, args []string) runFlags {
 	cur := root
+	var path []string
 	valueFlags, hasJSON := commandFlagSpecs(cur)
 	seenJSON := false
 	noColor := false
@@ -452,26 +477,38 @@ func prescanRunFlags(root *cli.Command, args []string) runFlags {
 			applyPrescanFlag(a, &seenJSON, &noColor)
 			continue
 		}
+		if cur.Name == "secret" {
+			break
+		}
 		if sub := findSubcommand(cur, a); sub != nil {
 			cur = sub
+			path = append(path, sub.Name)
 			subVal, subJSON := commandFlagSpecs(cur)
 			maps.Copy(valueFlags, subVal)
 			hasJSON = hasJSON || subJSON
 		}
 	}
 	return runFlags{
-		asJSON:  cur.Name == "review" || (hasJSON && seenJSON),
+		asJSON:  isAlwaysJSONPath(path) || (hasJSON && seenJSON),
 		noColor: noColor,
 	}
 }
 
 func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, flags *runFlags) *cli.Command {
+	return newCommandWithExit(stdin, stdout, stderr, unknownCmd, flags, nil)
+}
+
+func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, flags *runFlags, onExit func(int)) *cli.Command {
 	capture := func(c *cli.Command) {
-		if c == nil || flags == nil {
+		if c == nil || flags == nil || c.SkipFlagParsing {
+			return
+		}
+		if c.Root() == c {
+			flags.noColor = c.Bool("no-color")
 			return
 		}
 		flags.noColor = effectiveBool(c, "no-color")
-		flags.asJSON = effectiveBool(c, "json") || c.Name == "review"
+		flags.asJSON = effectiveBool(c, "json") || isAlwaysJSONCommand(c)
 	}
 	onUsage := func(_ context.Context, _ *cli.Command, err error, _ bool) error {
 		return cli.Exit(errs.NewUsage(err.Error()), 2)
@@ -623,6 +660,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, f
 					})
 				},
 			},
+			secretCmd(stdin, onUsage, onExit),
 			{
 				Name:        "status",
 				Usage:       "Show repository status using cached upstream refs (--fetch refreshes them)",
@@ -643,6 +681,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, f
 				},
 			},
 			syncCmd(stdin, onUsage),
+			toolCmd(stdin, onUsage),
 			trustCmd(stdin, onUsage),
 		},
 	}
@@ -670,12 +709,16 @@ func errorCodeFor(err error, exitCode int) string {
 }
 
 func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runCLIWithExit(args, stdin, stdout, stderr, nil)
+}
+
+func runCLIWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, onExit func(int)) int {
 	ctx, stop := dotcli.SignalContext()
 	defer stop()
 
 	var unknownCmd string
 	var flags runFlags
-	rootCmd := newCommand(stdin, stdout, stderr, &unknownCmd, &flags)
+	rootCmd := newCommandWithExit(stdin, stdout, stderr, &unknownCmd, &flags, onExit)
 	flags = prescanRunFlags(rootCmd, args[1:])
 	err := rootCmd.Run(ctx, args)
 	if err == nil && unknownCmd != "" {
@@ -714,5 +757,5 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func main() {
 	// Handle SIGPIPE in Go so broken pipes return EPIPE without leaking SIG_IGN to child processes.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
-	os.Exit(runCLI(os.Args, os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(runCLIWithExit(os.Args, os.Stdin, os.Stdout, os.Stderr, os.Exit))
 }

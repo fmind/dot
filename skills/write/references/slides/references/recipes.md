@@ -66,7 +66,7 @@ Use deterministic `objectId` values (`5` to `50` chars, starting with `[a-zA-Z0-
 
 Never expose local PNGs on public URLs for `createImage`.
 
-Build an editable 16:9 `.pptx` locally with `python-pptx` and import privately via [`drive_upload.py`](../../../../gws/scripts/drive_upload.py):
+Build an editable 16:9 `.pptx` locally with `python-pptx` and import privately via `dot tool gws drive-upload`:
 
 ```bash
 uv run --no-project \
@@ -96,7 +96,7 @@ prs.save("deck.pptx")
 Upload with `--dry-run` first, then omit `--dry-run`:
 
 ```bash
-python3 -I ~/.agents/skills/gws/scripts/drive_upload.py "$SCRATCH/deck.pptx" \
+dot tool gws drive-upload "$SCRATCH/deck.pptx" \
   --drive-folder "<FOLDER_ID>" --name "<Title>" \
   --target-mime application/vnd.google-apps.presentation --dry-run --json
 ```

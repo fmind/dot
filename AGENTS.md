@@ -10,7 +10,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 
 - **Edit sources, never `$HOME`**: `chezmoi apply --force` overwrites deployed targets ([chezmoi](.agents/skills/chezmoi/SKILL.md)).
 - **Exclude local config**: Keep `~/.config/dot.yaml`, `~/.config/git/config.*`, and private IDs out of this public repo.
-- **Zero secrets in Git**: Never commit secrets or `*.age` files, and scope runtime keys via `with-secret`.
+- **Zero secrets in Git**: Never commit secrets or `*.age` files, and scope runtime keys via `dot secret`.
 
 ### Tools and locks
 
@@ -46,7 +46,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 ### Runtime and configs
 
 - **`configs/`**: Declarative JSON/JSONC specs and `shell.yaml` blocks synced into host-shared files by `dot sync`, which also manages `~/.agents/skills/` links.
-- **`dot/`**: Go `dot` CLI, `with-secret`, repo-only `dot-tasks`, shared packages, and black-box contract tests (`dot/cmd/`, `dot/cmd/dot-tasks/internal/tasks/`, `dot/internal/`, `dot/tests/`).
+- **`dot/`**: Go `dot` CLI, repo-only `dot-tasks`, shared packages, and black-box contract tests (`dot/cmd/`, `dot/cmd/dot-tasks/internal/tasks/`, `dot/internal/`, `dot/tests/`).
 - **`dot_config/`**: Tool configs and `vale` prose rules.
 
 ### Agent layer

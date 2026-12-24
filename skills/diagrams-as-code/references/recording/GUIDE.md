@@ -36,10 +36,10 @@ cp ~/.agents/themes/vhs/fmind.tape theme.tape
 
 ### 3. Supervise in a clean HOME
 
-- Confirm the `fc-match` font family before accepting fallbacks, then run [record.py](scripts/record.py) through `mise exec` so resolved tool paths run without personal shell config or credentials.
+- Confirm the `fc-match` font family before accepting fallbacks, then run `dot tool diagrams record` through `mise exec` so resolved tool paths run without personal shell config or credentials.
 
 ```bash
-mise exec -- python3 -I ~/.agents/skills/diagrams-as-code/references/recording/scripts/record.py <font-file> demo.tape
+mise exec -- dot tool diagrams record <font-file> demo.tape
 ```
 
 ### 4. Inspect frames and retain sources
@@ -54,12 +54,12 @@ mise exec -- python3 -I ~/.agents/skills/diagrams-as-code/references/recording/s
 
 - **Tapes execute code**: Audit `Type`, `Source`, `Env`, and `Output` in external tapes (`Hide` suppresses frames, not side effects).
 - **Scrub inherited env**: Pass an explicit `env` dict so `BASH_ENV`, prompt hooks, and secrets stay out.
-- **Pre-resolve mise binaries**: Overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims, so wrap `record.py` with `mise exec -- ...` or prepend real tool directories to `PATH`.
+- **Pre-resolve mise binaries**: Overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims, so wrap `dot tool diagrams record` with `mise exec -- ...` or prepend real tool directories to `PATH`.
 - **Never publish implicitly**: `vhs publish`, `--publish`, and `vhs serve` expose assets or ports and require separate authorization.
 
 ```bash
 # Alternative when mise exec is unavailable:
-PATH="$(dirname "$(mise which vhs)"):$(dirname "$(mise which ffmpeg)"):$PATH" python3 -I ~/.agents/skills/diagrams-as-code/references/recording/scripts/record.py <font-file> demo.tape
+PATH="$(dirname "$(mise which vhs)"):$(dirname "$(mise which ffmpeg)"):$PATH" dot tool diagrams record <font-file> demo.tape
 ```
 
 ### Rendering and fonts

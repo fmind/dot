@@ -28,7 +28,9 @@ func runGWSHelper(tb testing.TB, name, content string, stdin bool, args ...strin
 	if stdin {
 		opts.Stdin = content
 	}
-	return testkit.RunPythonScript(tb, "skills/gws/scripts/"+name+".py", opts, fullArgs...)
+	sub := strings.ReplaceAll(name, "_", "-")
+	cmdArgs := append([]string{"tool", "gws", sub}, fullArgs...)
+	return testkit.Run(tb, opts, testkit.DotBinary(tb), cmdArgs...)
 }
 
 func TestChatPreservesUnicodeNewlinesShellTextAndCode(t *testing.T) {
@@ -87,13 +89,13 @@ func TestChatRejectsBrokenRequests(t *testing.T) {
 		{"lang-fence", "```python\npass\n```", "language label", nil},
 		{"trailing-fence", "```\npass\n```extra", "fence", nil},
 		{"tilde-fence", "~~~python\npass\n~~~", "fence", nil},
-		{"unclosed-fence", "```\nmissing end", "Close", nil},
+		{"unclosed-fence", "```\nmissing end", "close", nil},
 		{"oversized", strings.Repeat("😀", 7501), "30000-byte", nil},
-		{"empty-thread", "Ready", "Thread", []string{"--thread", ""}},
-		{"wrong-thread", "Ready", "Thread", []string{"--thread", "spaces/example/messages/wrong"}},
-		{"query-thread", "Ready", "Thread", []string{"--thread", "spaces/a/threads/b?x=1"}},
-		{"dot-thread", "Hello", "Thread", []string{"--thread", "spaces/a/threads/."}},
-		{"dotdot-thread", "Hello", "Thread", []string{"--thread", "spaces/a/threads/.."}},
+		{"empty-thread", "Ready", "thread", []string{"--thread", ""}},
+		{"wrong-thread", "Ready", "thread", []string{"--thread", "spaces/example/messages/wrong"}},
+		{"query-thread", "Ready", "thread", []string{"--thread", "spaces/a/threads/b?x=1"}},
+		{"dot-thread", "Hello", "thread", []string{"--thread", "spaces/a/threads/."}},
+		{"dotdot-thread", "Hello", "thread", []string{"--thread", "spaces/a/threads/.."}},
 		{"oversized-bytes", strings.Repeat("x", 35000), "30000-byte", nil},
 	}
 	for _, tc := range cases {
@@ -162,8 +164,8 @@ func TestPagesCombineRejectPartialAndHandleErrors(t *testing.T) {
 	}
 
 	badUTF8 := writeFile(t, t.TempDir(), "pages.json", "{\"files\":[{\"name\":\"PRIVATE \xe9\"}]}")
-	uRes := testkit.RunPythonScript(t, "skills/gws/scripts/pages.py", testkit.RunOpts{}, badUTF8, "--items", "files")
-	if uRes.ExitCode != 1 || uRes.Stderr != "pages: Input is not valid UTF-8; retain only UTF-8 gws stdout.\n" {
+	uRes := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, testkit.DotBinary(t), "tool", "gws", "pages", badUTF8, "--items", "files")
+	if uRes.ExitCode != 1 || uRes.Stderr != "dot: input is not valid UTF-8; retain only UTF-8 gws stdout\n" {
 		t.Fatalf("invalid UTF-8 pages failed: %+v", uRes)
 	}
 }
@@ -289,12 +291,12 @@ func TestDocsTextExtractionChipsDropdownsSuggestionsAndErrors(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ text, recovery string }{
-		{"[]", "docs_text: Expected a successful documents.get object.\n"},
-		{`{"error":{"message":"PRIVATE"}}`, "docs_text: Expected a successful documents.get object.\n"},
-		{`{"title":"PRIVATE"}`, "docs_text: No body or tabs; fetch documents.get with includeTabsContent=true.\n"},
-		{`{"tabs":[{"tabProperties":{"tabId":"t1","title":"PRIVATE"},"documentTab":{}}]}`, "docs_text: Body missing; fetch document content without a metadata-only field mask.\n"},
-		{`{"title":"PRIVATE"`, "docs_text: Invalid JSON near character 18.\n"},
-		{`{"tabs":[{"title":"PRIVATE"}]}`, "docs_text: Invalid or unreadable Docs input (KeyError); fetch full tab content.\n"},
+		{"[]", "dot: expected a successful documents.get object\n"},
+		{`{"error":{"message":"PRIVATE"}}`, "dot: expected a successful documents.get object\n"},
+		{`{"title":"PRIVATE"}`, "dot: no body or tabs; fetch documents.get with includeTabsContent=true\n"},
+		{`{"tabs":[{"tabProperties":{"tabId":"t1","title":"PRIVATE"},"documentTab":{}}]}`, "dot: body missing; fetch document content without a metadata-only field mask\n"},
+		{`{"title":"PRIVATE"`, "dot: invalid JSON near character 18\n"},
+		{`{"tabs":[{"title":"PRIVATE"}]}`, "dot: invalid or unreadable Docs input (KeyError); fetch full tab content\n"},
 	} {
 		r := runGWSHelper(t, "docs_text", tc.text, false)
 		if r.ExitCode != 1 || r.Stdout != "" || strings.Contains(r.Stderr, "PRIVATE") || r.Stderr != tc.recovery {
@@ -306,11 +308,11 @@ func TestDocsTextExtractionChipsDropdownsSuggestionsAndErrors(t *testing.T) {
 	if err := os.WriteFile(badPath, []byte("{\"title\":\"PRIVATE \xe9\"}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if r := testkit.RunPythonScript(t, "skills/gws/scripts/docs_text.py", testkit.RunOpts{}, badPath); r.ExitCode != 1 || r.Stderr != "docs_text: Invalid or unreadable Docs input (UnicodeDecodeError); fetch full tab content.\n" {
+	if r := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, testkit.DotBinary(t), "tool", "gws", "docs-text", badPath); r.ExitCode != 1 || r.Stderr != "dot: invalid or unreadable Docs input (UnicodeDecodeError); fetch full tab content\n" {
 		t.Fatalf("invalid UTF-8 docs failed: %+v", r)
 	}
 
-	miss := testkit.RunPythonScript(t, "skills/gws/scripts/docs_text.py", testkit.RunOpts{}, filepath.Join(t.TempDir(), "nonexistent.json"))
+	miss := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, testkit.DotBinary(t), "tool", "gws", "docs-text", filepath.Join(t.TempDir(), "nonexistent.json"))
 	lowErr := strings.ToLower(miss.Stderr)
 	if miss.ExitCode != 1 || strings.Contains(miss.Stderr, "fetch full tab content") || (!strings.Contains(lowErr, "nonexistent") && !strings.Contains(lowErr, "not found") && !strings.Contains(lowErr, "read")) {
 		t.Fatalf("missing docs file failed: %+v", miss)

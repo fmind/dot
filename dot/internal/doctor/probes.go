@@ -412,11 +412,7 @@ func binaryFreshnessChecks(ctx context.Context, s *cli.State, home, src, dotDir,
 	if err != nil {
 		return nil, err
 	}
-	wsRes, err := checkBinaryFreshness(ctx, s, "with-secret", filepath.Join(home, ".local", "bin", "with-secret"), dotDir, sourceVer, sourceDig, tagCheck)
-	if err != nil {
-		return nil, err
-	}
-	return []CheckResult{dotRes, wsRes}, nil
+	return []CheckResult{dotRes}, nil
 }
 
 func checkInstalledBinaries(ctx context.Context, s *cli.State, home, src string) ([]CheckResult, error) {

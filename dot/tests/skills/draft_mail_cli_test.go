@@ -154,11 +154,11 @@ func TestDraftMailCLIRejectsInvalidInputsBeforeGWS(t *testing.T) {
 		args    []string
 		wantErr string
 	}{
-		{[]string{plain, "--to", "alice@example.com", "--subject", "Hi"}, "Plain-text body rejected"},
+		{[]string{plain, "--to", "alice@example.com", "--subject", "Hi"}, "plain-text body rejected"},
 		{[]string{symHTML, "--to", "alice@example.com", "--subject", "Hi"}, "symlink"},
 		{[]string{html, "--to", "alice@example.com"}, "--subject is required"},
 		{[]string{html, "--subject", "Hi"}, "--to is required"},
-		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--attach", filepath.Join(tmp, "none.pdf")}, "Attachment not found"},
+		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--attach", filepath.Join(tmp, "none.pdf")}, "attachment not found"},
 		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--attach", symAtt}, "symlink"},
 		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "   "}, "--draft-id"},
 		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "bad?id=1"}, "--draft-id"},
@@ -227,7 +227,7 @@ else:
 `, py, countPath, sampleSigHTML)
 	testkit.WriteExecutable(t, filepath.Join(tmp, "gws"), fakeGWS, 0o755)
 	env := testkit.BaseEnv(t, tmp, "PATH="+tmp+string(os.PathListSeparator)+filepath.Dir(py)+string(os.PathListSeparator)+"/usr/bin:/bin")
-	res := testkit.RunPythonScript(t, draftEmailScript, testkit.RunOpts{Env: env}, bodyFile, "--to", "alice@example.com", "--subject", "Retry")
+	res := testkit.Run(t, testkit.RunOpts{Env: env}, testkit.DotBinary(t), "tool", "mail", "draft", bodyFile, "--to", "alice@example.com", "--subject", "Retry")
 	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "r-draft-retry") {
 		t.Fatalf("expected transient retry to succeed: %+v", res)
 	}

@@ -4,10 +4,6 @@
 [terminal]
 output-format = "concise"
 
-[environment]
-# Shared helper imported by sibling skill script directories.
-extra-paths = ["skills/diagrams-as-code/scripts"]
-
 [src]
 exclude = [
   "skills/*/templates",

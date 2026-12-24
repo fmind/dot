@@ -27,7 +27,7 @@ genie review --uncommitted
 ### Profiles, MCP secrets, and sandboxing
 
 - **Profile flag**: `genie -p <name>` layers `$GENIE_HOME/<name>.config.toml` rather than `~/.databrickscfg`, so set `DATABRICKS_CONFIG_PROFILE` for Databricks profiles.
-- **MCP secrets**: `--env KEY=VAL` writes literals to `config.toml`, so forward stdio secrets via `env_vars = ["ENV_VAR"]` or `with-secret` and HTTP secrets via `--bearer-token-env-var ENV_VAR`.
+- **MCP secrets**: `--env KEY=VAL` writes literals to `config.toml`, so forward stdio secrets via `env_vars = ["ENV_VAR"]` or `dot secret` and HTTP secrets via `--bearer-token-env-var ENV_VAR`.
 - **Sandboxing**: Never pass `-s danger-full-access`, `--dangerously-bypass-approvals-and-sandbox`, or `--dangerously-bypass-hook-trust` on untrusted repos (`genie review` omits `-s`).
 - **Layout and compliance**: Keep the mise package intact so `bin/genie` resolves `genie-package.json`, and note `--search` is unavailable on compliance-security-profile workspaces.
 

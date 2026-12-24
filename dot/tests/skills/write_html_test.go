@@ -11,8 +11,6 @@ import (
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
-const buildHTMLScript = "skills/write/references/html/scripts/build_html.py"
-
 func writeFakePlugins(tb testing.TB, dir string) string {
 	tb.Helper()
 	writeFile(tb, dir, "daisyui.mjs", "export default {};\n")
@@ -38,7 +36,8 @@ sys.stderr.write("Done in 12ms\n")
 
 func runBuildHTML(tb testing.TB, env []string, args ...string) testkit.Result {
 	tb.Helper()
-	return testkit.RunPythonScript(tb, buildHTMLScript, testkit.RunOpts{Env: env}, args...)
+	fullArgs := append([]string{"tool", "html"}, args...)
+	return testkit.Run(tb, testkit.RunOpts{Env: env}, testkit.DotBinary(tb), fullArgs...)
 }
 
 func TestAuditHTMLCleanAndViolationsViaCLI(t *testing.T) {
@@ -93,7 +92,7 @@ func TestAuditHTMLCleanAndViolationsViaCLI(t *testing.T) {
 		t.Fatalf("valid probe failed: %+v", r)
 	}
 
-	if r := runBuildHTML(t, env, "check", filepath.Join(tmp, "missing.html"), "--json"); r.ExitCode != 1 || r.Stdout != "" || !strings.Contains(r.Stderr, `"ok"`) {
+	if r := runBuildHTML(t, env, "check", filepath.Join(tmp, "missing.html"), "--json"); r.ExitCode != 1 || r.Stdout != "" || !strings.Contains(r.Stderr, `"error_code"`) {
 		t.Fatalf("missing html --json error unexpected: %+v", r)
 	}
 }
@@ -167,7 +166,7 @@ func TestBundleAndCheckCLIEndToEndWithFakeTailwind(t *testing.T) {
 	realMJS := writeFile(t, tmp, "real.mjs", "export default {};\n")
 	_ = os.Symlink(realMJS, filepath.Join(symPlug, "daisyui.mjs"))
 	writeFile(t, symPlug, "daisyui-theme.mjs", "export default {};\n")
-	if r := runBuildHTML(t, env, "bundle", body, "-o", filepath.Join(tmp, "x.html"), "--daisyui-dir", symPlug); r.ExitCode != 1 || !strings.Contains(r.Stderr, "Missing or invalid") {
+	if r := runBuildHTML(t, env, "bundle", body, "-o", filepath.Join(tmp, "x.html"), "--daisyui-dir", symPlug); r.ExitCode != 1 || !strings.Contains(r.Stderr, "missing or invalid") {
 		t.Fatalf("symlink plugin should fail: %+v", r)
 	}
 

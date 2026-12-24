@@ -33,15 +33,15 @@ betterleaks stdin --redact < message.txt
 - Resolve user IDs explicitly (`<users/ID>` in native Chat, `chat-user` in Markdown) and never mention `@all` unasked.
 
 ```bash
-python3 -I ~/.agents/skills/gws/scripts/chat_body.py message.txt > body.json
-python3 -I ~/.agents/skills/gws/scripts/chat_body.py message.md --syntax markdown > body.json
+dot tool gws chat-body message.txt > body.json
+dot tool gws chat-body message.md --syntax markdown > body.json
 ```
 
 ## Reply to an existing thread
 
 ### Target and verify replies
 
-- Pass `thread.name` (`spaces/SPACE/threads/THREAD`, distinct from `message.name`) to `chat_body.py --thread`.
+- Pass `thread.name` (`spaces/SPACE/threads/THREAD`, distinct from `message.name`) to `dot tool gws chat-body --thread`.
 - Set `parent` and `messageReplyOption: "REPLY_MESSAGE_OR_FAIL"` in `--params` so bad references fail closed instead of opening a new thread.
 - Preview with `--dry-run`, reuse a stable `requestId` for retries, and never send test messages without explicit approval.
 - Verify authorized sends by reading back `text`, `formattedText`, `thread`, and `markupSyntax`.

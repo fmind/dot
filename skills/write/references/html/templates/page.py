@@ -7,7 +7,7 @@
 #   "vl-convert-python>=1.7.0",
 # ]
 # ///
-"""Generate body, chart bundle, and inline JS fragments for build_html.py."""
+"""Generate body, chart bundle, and inline JS fragments for dot tool html bundle."""
 
 import argparse
 import json

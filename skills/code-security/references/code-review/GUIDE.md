@@ -18,7 +18,7 @@ Audit code and delivery controls across Python (`uv`) and Go repos while preserv
 ### 2. Scan leaks and remove plaintext secrets
 
 - Run working-tree and full-history scans per [betterleaks](../betterleaks.md), treating confirmed leaks as incidents.
-- Inject runtime secrets via Secret Manager, `with-secret`, or encrypted stores instead of plaintext config.
+- Inject runtime secrets via Secret Manager, `dot secret`, or encrypted stores instead of plaintext config.
 - Avoid `/usr/bin/security -w` on third-party macOS Keychain items because ACL prompts block automation.
 
 ### 3. Audit locks and new packages

@@ -13,7 +13,7 @@ Follow [write](../../SKILL.md#moving-from-draft-to-write) and [humanize](../../.
 
 ### Authoring and bundling
 
-- **Zero raw HTML boilerplate**: Write components in Python via [page.py](templates/page.py) (`htpy` + daisyUI) and let [build_html.py](scripts/build_html.py) inline CSS.
+- **Zero raw HTML boilerplate**: Write components in Python via [page.py](templates/page.py) (`htpy` + daisyUI) and let `dot tool html bundle` inline CSS.
 - **Single-file offline bundle**: Inline all CSS, JS, `data:` URIs, and pre-aggregated data with zero CDNs for Drive preview.
 
 ### Brand and data boundaries
@@ -36,14 +36,13 @@ uv run --no-project --exclude-newer '2 days' \
 
 ### 2. Compile CSS and run the offline gate
 
-- Run [build_html.py](scripts/build_html.py) (`python3 -I`, stdlib only) with `tailwindcss-extra` on `PATH` (or plain `tailwindcss` plus `--daisyui-dir`) per [tailwind](../../../web-frontend/references/tailwind.md).
+- Run `dot tool html bundle` with `tailwindcss-extra` on `PATH` (or plain `tailwindcss` plus `--daisyui-dir`) per [tailwind](../../../web-frontend/references/tailwind.md).
 - `--theme fmind` requires `~/.agents/themes/{tailwind,daisyui}/fmind.css`, while `--theme neutral` and custom CSS files stay standalone.
-- Rejects external assets (including CSS-escaped URLs or @import and iframe srcdoc), duplicate doctypes, and oversized files (`check file.html --json` audits existing HTML).
+- Rejects external assets (including CSS-escaped URLs or @import and iframe srcdoc), duplicate doctypes, and oversized files (`dot tool html check file.html --json` audits existing HTML).
 - Omit `--head-file` when there are no charts.
 
 ```bash
-python3 -I ~/.agents/skills/write/references/html/scripts/build_html.py bundle \
-  "$SCRATCH/body.html" -o "$SCRATCH/artifact.html" \
+dot tool html bundle "$SCRATCH/body.html" -o "$SCRATCH/artifact.html" \
   --title "<Title>" --theme fmind \
   --scan "$SCRATCH/page.py" --head-file "$SCRATCH/head.html" --script-file "$SCRATCH/app.js" --json
 ```
@@ -56,7 +55,7 @@ python3 -I ~/.agents/skills/write/references/html/scripts/build_html.py bundle \
 
 ### 4. Upload privately to Google Drive
 
-- After explicit approval, upload via [`drive_upload.py`](../../../gws/scripts/drive_upload.py) (`--dry-run --json` first) omitting `--target-mime` to keep `text/html`.
+- After explicit approval, upload via `dot tool gws drive-upload` (`--dry-run --json` first) omitting `--target-mime` to keep `text/html`.
 
 ## Gotchas
 

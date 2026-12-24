@@ -277,7 +277,7 @@ func TestValidateMiseLockAndCheckMiseGlobal(t *testing.T) {
 func TestBuildAndDeployBinaries(t *testing.T) {
 	t.Parallel()
 
-	// BuildBinaries derives version from git describe (falling back to dev), stamps ldflags, and builds both binaries.
+	// BuildBinaries derives version from git describe (falling back to dev), stamps ldflags, and builds dot.
 	root := t.TempDir()
 	writeSkillFile(t, filepath.Join(root, "dot/go.mod"), "module github.com/fmind/dot/dot\n\ngo 1.27\n")
 	writeSkillFile(t, filepath.Join(root, "dot/main.go"), "package main\nfunc main() {}\n")
@@ -293,13 +293,13 @@ func TestBuildAndDeployBinaries(t *testing.T) {
 		t.Fatalf("BuildBinaries: %v", err)
 	}
 	buildCalls := rBuild.Calls()
-	if len(buildCalls) != 3 {
-		t.Fatalf("expected git describe + 2 go builds, got %v", buildCalls)
+	if len(buildCalls) != 2 {
+		t.Fatalf("expected git describe + 1 go build, got %v", buildCalls)
 	}
 	if !slices.Contains(buildOpts[0].UnsetEnv, "GIT_DIR") {
 		t.Fatalf("BuildBinaries git describe must scrub LocalGitEnvVars, got %v", buildOpts[0].UnsetEnv)
 	}
-	if !slices.Contains(buildCalls[1].Args, "dist/dot") || !slices.Contains(buildCalls[2].Args, "dist/with-secret") {
+	if !slices.Contains(buildCalls[1].Args, "dist/dot") {
 		t.Fatalf("unexpected build outputs: %v", buildCalls[1:])
 	}
 	if buildOpts[1].Env["CGO_ENABLED"] != "0" || !slices.Contains(buildCalls[1].Args, "-trimpath") {
@@ -324,23 +324,20 @@ func TestBuildAndDeployBinaries(t *testing.T) {
 		t.Fatalf("expected dev fallback stamp, got %v", rNoTag.Calls()[1].Args)
 	}
 
-	// DeployBinaries installs both dist binaries atomically as 0755 and refuses overwriting symlinks.
+	// DeployBinaries installs the dist dot binary atomically as 0755 and refuses overwriting symlinks.
 	home := t.TempDir()
 	writeSkillFile(t, filepath.Join(root, "dot/dist/dot"), "dot-bin")
-	writeSkillFile(t, filepath.Join(root, "dot/dist/with-secret"), "ws-bin")
 	if err := tasks.DeployBinaries(root, home); err != nil {
 		t.Fatalf("DeployBinaries: %v", err)
 	}
-	for name, want := range map[string]string{"dot": "dot-bin", "with-secret": "ws-bin"} {
-		dst := filepath.Join(home, ".local/bin", name)
-		got, err := os.ReadFile(dst)
-		if err != nil || string(got) != want {
-			t.Fatalf("deployed %s = (%q, %v), want %q", name, got, err, want)
-		}
-		info, err := os.Stat(dst)
-		if err != nil || info.Mode().Perm() != 0o755 {
-			t.Fatalf("deployed %s mode = %v, want 0755", name, info.Mode().Perm())
-		}
+	dst := filepath.Join(home, ".local/bin/dot")
+	got, err := os.ReadFile(dst)
+	if err != nil || string(got) != "dot-bin" {
+		t.Fatalf("deployed dot = (%q, %v), want %q", got, err, "dot-bin")
+	}
+	info, err := os.Stat(dst)
+	if err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("deployed dot mode = %v, want 0755", info.Mode().Perm())
 	}
 	symHome := t.TempDir()
 	symBin := filepath.Join(symHome, ".local/bin/dot")

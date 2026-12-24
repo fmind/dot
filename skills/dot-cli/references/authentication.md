@@ -34,11 +34,11 @@ gcloud services enable drive.googleapis.com docs.googleapis.com sheets.googleapi
 
 ## Scoped Credentials
 
-Use `with-secret` for scoped runtime secrets:
+Use `dot secret` for scoped runtime secrets:
 
-- **Isolated injection**: `with-secret NAME [--] COMMAND` reads `NAME` from env first or a non-symlink `0600`/`0400` file under `0700` `~/.config/dot/secrets/` (`<= 64 KiB`), passing it only to the child.
-- **Flags and codes**: See [contracts](contracts.md) for `--check`, `--list`, `--set`, `-j`/`--json`, and exit codes (`with-secret` rejects `UV_PUBLISH_TOKEN`).
-- **Vault, Bitwarden, and `bf`**: Pass `vault login -` and `bw` secrets via stdin or `with-secret`, never `argv`. [bf](../../bf/SKILL.md) credentials live in `0600` files under `0700` `~/.config/bf/credentials/`.
+- **Isolated injection**: `dot secret NAME [--] COMMAND` reads `NAME` from env first or a non-symlink `0600`/`0400` file under `0700` `~/.config/dot/secrets/` (`<= 64 KiB`), passing it only to the child.
+- **Flags and codes**: See [contracts](contracts.md) for `--check`, `--list`, `--set`, `-j`/`--json`, and exit codes (`dot secret` rejects `UV_PUBLISH_TOKEN`).
+- **Vault, Bitwarden, and `bf`**: Pass `vault login -` and `bw` secrets via stdin or `dot secret`, never `argv`. [bf](../../bf/SKILL.md) credentials live in `0600` files under `0700` `~/.config/bf/credentials/`.
 
 ## Commit Signing
 

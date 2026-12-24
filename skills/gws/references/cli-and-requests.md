@@ -1,19 +1,19 @@
 # CLI Details, Helpers, and Request Recovery
 
-Local stdlib helpers, file-based request construction, and failure recovery for `gws`.
+Local `dot tool gws` helpers, file-based request construction, and failure recovery for `gws`.
 
 ## Local Helpers
 
 ### Offline stdin/file to JSON helpers
 
-- Run via `python3 -I ~/.agents/skills/gws/scripts/<script>.py --help` with no auth or network I/O.
-- [chat_body.py](../scripts/chat_body.py): builds a Chat text payload with explicit `markupSyntax` (`chat` or `markdown`), rejecting tilde fences, >30 KB bodies, and unsupported headings per mode.
-- [pages.py](../scripts/pages.py): merges JSON or NDJSON pages and checks `nextPageToken` or `incompleteSearch`, erroring on incomplete sets unless `--allow-incomplete` is passed.
-- [docs_text.py](../scripts/docs_text.py): extracts body, table, header, footer, and footnote text across nested tabs as readable placeholders (keep raw JSON for index-based edits).
+- Run via `dot tool gws <action> --help` with no auth or network I/O.
+- `dot tool gws chat-body`: builds a Chat text payload with explicit `markupSyntax` (`chat` or `markdown`), rejecting tilde fences, >30 KB bodies, and unsupported headings per mode.
+- `dot tool gws pages`: merges JSON or NDJSON pages and checks `nextPageToken` or `incompleteSearch`, erroring on incomplete sets unless `--allow-incomplete` is passed.
+- `dot tool gws docs-text`: extracts body, table, header, footer, and footnote text across nested tabs as readable placeholders (keep raw JSON for index-based edits).
 
 ### Authenticated Drive upload helper
 
-- [drive_upload.py](../scripts/drive_upload.py): runs `gws` inside a private `.env`-sentinel temp dir for Drive uploads or upserts with `--dry-run --json`, `--protect-copy`, and MD5, size, and MIME read-back checks.
+- `dot tool gws drive-upload`: runs `gws` inside a private `.env`-sentinel temp dir for Drive uploads or upserts with `--dry-run --json`, `--protect-copy`, and MD5, size, and MIME read-back checks.
 
 ## File-Based Requests
 
@@ -27,7 +27,7 @@ Local stdlib helpers, file-based request construction, and failure recovery for 
 umask 077
 request_dir=$(mktemp -d)
 jq -n --arg parent "$SPACE" '{parent: $parent}' > "$request_dir/params.json"
-python3 -I ~/.agents/skills/gws/scripts/chat_body.py "$request_dir/message.txt" > "$request_dir/body.json"
+dot tool gws chat-body "$request_dir/message.txt" > "$request_dir/body.json"
 (
   cd "$request_dir"
   gws chat spaces messages create --params "$(cat params.json)" --json "$(cat body.json)" --dry-run

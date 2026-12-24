@@ -15,7 +15,7 @@ Follow [OpenAI Responses API invariants](request-contracts.md#openai-responses-a
 
 ### 1. Authenticate safely and use `client.responses`
 
-- Prefer `AsyncOpenAI(..., workload_identity=...)` where federated OIDC applies, or inject a scoped `OPENAI_API_KEY` per process via `with-secret` or secret manager.
+- Prefer `AsyncOpenAI(..., workload_identity=...)` where federated OIDC applies, or inject a scoped `OPENAI_API_KEY` per process via `dot secret` or secret manager.
 - Set explicit timeouts and retries using `http_client=httpx2.AsyncClient(...)` or SDK defaults.
 - Call `await client.responses.parse(...)` rather than legacy `chat.completions` for structured outputs and reasoning models.
 

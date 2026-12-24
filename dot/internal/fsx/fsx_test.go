@@ -261,3 +261,47 @@ func TestRepairRegularModeLessAndErrorDetail(t *testing.T) {
 		t.Fatalf("expected detailed repair failure, got %q", msg)
 	}
 }
+
+func TestRejectSymlinkChainAndOutputPath(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	realFile := filepath.Join(dir, "data.txt")
+	if err := os.WriteFile(realFile, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := fsx.RejectSymlinkChain(realFile, "source file")
+	if err != nil || resolved != fsx.EvalReal(realFile) {
+		t.Fatalf("RejectSymlinkChain(realFile) = (%q, %v)", resolved, err)
+	}
+	symFile := filepath.Join(dir, "sym.txt")
+	if err := os.Symlink(realFile, symFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsx.RejectSymlinkChain(symFile, "source file"); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("expected symlink file error, got %v", err)
+	}
+	symDir := filepath.Join(dir, "symdir")
+	if err := os.Symlink(dir, symDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsx.RejectSymlinkChain(filepath.Join(symDir, "data.txt"), "source file"); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("expected symlink dir error, got %v", err)
+	}
+
+	outOK := filepath.Join(dir, "out.html")
+	if got, err := fsx.RejectSymlinkOutputPath(outOK, map[string]struct{}{resolved: {}}); err != nil || got != filepath.Join(fsx.EvalReal(dir), "out.html") {
+		t.Fatalf("RejectSymlinkOutputPath(ok) = (%q, %v)", got, err)
+	}
+	if _, err := fsx.RejectSymlinkOutputPath(symFile, nil); err == nil {
+		t.Fatal("expected symlink output rejection")
+	}
+	if _, err := fsx.RejectSymlinkOutputPath(filepath.Join(symDir, "out.html"), nil); err == nil {
+		t.Fatal("expected symlink parent dir output rejection")
+	}
+	if _, err := fsx.RejectSymlinkOutputPath(dir, nil); err == nil {
+		t.Fatal("expected directory output rejection")
+	}
+	if _, err := fsx.RejectSymlinkOutputPath(realFile, map[string]struct{}{resolved: {}}); err == nil || !strings.Contains(err.Error(), "differ") {
+		t.Fatalf("expected forbidden input rejection, got %v", err)
+	}
+}

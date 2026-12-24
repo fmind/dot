@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -11,8 +12,8 @@ import (
 )
 
 var (
-	fishPathCommands = []string{"privacy", "pull", "skill", "status", "trust"}
-	fishPathFlags    = map[string]bool{"config": true, "extract": true, "project": true, "schema": true, "source": true}
+	fishPathCommands = []string{"bundle", "chat-body", "check", "check-estimate", "check-svg", "docs-text", "draft", "drive-upload", "gallery", "pages", "privacy", "pull", "record", "skill", "status", "tco", "trust"}
+	fishPathFlags    = map[string]bool{"attach": true, "config": true, "daisyui-dir": true, "extra-css": true, "extract": true, "head-file": true, "output": true, "project": true, "render": true, "scan": true, "schema": true, "script-file": true, "source": true}
 	fishGlobalFlags  = map[string]bool{"config": true, "no-color": true}
 )
 
@@ -113,14 +114,20 @@ func isLocalFlag(f cli.Flag) bool {
 	return ok && lf.IsLocal()
 }
 
-func writeCommandCompletions(b *strings.Builder, cmd *cli.Command) {
-	seenCond := "__fish_seen_subcommand_from " + cmd.Name
+func writeCommandCompletions(b *strings.Builder, cmd *cli.Command, ancestors []string, inheritedFlags map[string]bool) {
+	chain := append(slices.Clone(ancestors), cmd.Name)
+	seenParts := make([]string, len(chain))
+	for i, name := range chain {
+		seenParts[i] = "__fish_seen_subcommand_from " + name
+	}
+	seenCond := strings.Join(seenParts, "; and ")
 	children := visibleSubcommands(cmd.Commands)
 	childCond := ""
 	if len(children) > 0 {
 		childCond = fmt.Sprintf("%s; and not __fish_seen_subcommand_from %s", seenCond, strings.Join(commandNames(children), " "))
 	}
-	parentFlags := make(map[string]bool)
+	parentFlags := make(map[string]bool, len(inheritedFlags)+len(cmd.Flags))
+	maps.Copy(parentFlags, inheritedFlags)
 	for _, f := range cmd.Flags {
 		cond := seenCond
 		localOnly := len(children) > 0 && isLocalFlag(f)
@@ -128,7 +135,7 @@ func writeCommandCompletions(b *strings.Builder, cmd *cli.Command) {
 			cond = childCond
 		}
 		line, key, ok := formatFishFlagLine(cond, f)
-		if !ok || fishGlobalFlags[key] {
+		if !ok || fishGlobalFlags[key] || inheritedFlags[key] {
 			continue
 		}
 		if !localOnly {
@@ -142,14 +149,7 @@ func writeCommandCompletions(b *strings.Builder, cmd *cli.Command) {
 	}
 	for _, child := range children {
 		fmt.Fprintf(b, "complete -c dot -f -n '%s' -a %s -d '%s'\n", childCond, child.Name, escapeFishSingleQuote(strings.TrimSpace(child.Usage)))
-		childSeenCond := fmt.Sprintf("%s; and __fish_seen_subcommand_from %s", seenCond, child.Name)
-		for _, f := range child.Flags {
-			line, key, ok := formatFishFlagLine(childSeenCond, f)
-			if !ok || fishGlobalFlags[key] || parentFlags[key] {
-				continue
-			}
-			b.WriteString(line + "\n")
-		}
+		writeCommandCompletions(b, child, chain, parentFlags)
 	}
 }
 
@@ -181,7 +181,7 @@ func renderFishCompletion(root *cli.Command) string {
 		fmt.Fprintf(&b, "complete -c dot -f -n '%s' -a %s -d '%s'\n", noTopCond, cmd.Name, escapeFishSingleQuote(strings.TrimSpace(cmd.Usage)))
 	}
 	for _, cmd := range topCmds {
-		writeCommandCompletions(&b, cmd)
+		writeCommandCompletions(&b, cmd, nil, nil)
 	}
 	return b.String()
 }

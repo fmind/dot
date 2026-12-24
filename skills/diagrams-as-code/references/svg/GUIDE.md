@@ -40,16 +40,16 @@ Default to [Typst](../typst.md) for new multi-column composed illustrations at ~
 
 ### 5. Validate and visually inspect
 
-- Run [check_svg.py](scripts/check_svg.py) to verify XML, a11y, the 12px floor, and `<img>`-sandbox safety (`CHROME` overrides the browser, or fall back to [playwright](../../../web-frontend/references/playwright.md) with JS and network off).
-- Override `--width` for non-960px assets because `check_svg.py` defaults to `--width 960`: pass `--width 600` for Google Docs SVGs and `--width 0` for 96 to 128px logos or marks.
+- Run `dot tool diagrams check-svg` to verify XML, a11y, the 12px floor, and `<img>`-sandbox safety (`CHROME` overrides the browser, or fall back to [playwright](../../../web-frontend/references/playwright.md) with JS and network off).
+- Override `--width` for non-960px assets because `check-svg` defaults to `--width 960`: pass `--width 600` for Google Docs SVGs and `--width 0` for 96 to 128px logos or marks.
 - Visually inspect both brand-font and fallback-font renders for overflow, collisions, contrast, and typos.
 
 ```bash
-python3 -I ~/.agents/skills/diagrams-as-code/references/svg/scripts/check_svg.py docs/assets/*.svg --render "$(mktemp -d)"
+dot tool diagrams check-svg docs/assets/*.svg --render "$(mktemp -d)"
 # Google Docs SVGs (600px viewBox):
-python3 -I ~/.agents/skills/diagrams-as-code/references/svg/scripts/check_svg.py docs/assets/doc.svg --width 600 --render "$(mktemp -d)"
+dot tool diagrams check-svg docs/assets/doc.svg --width 600 --render "$(mktemp -d)"
 # Logos and geometric marks (skip 960px width check):
-python3 -I ~/.agents/skills/diagrams-as-code/references/svg/scripts/check_svg.py docs/assets/logo.svg --width 0 --render "$(mktemp -d)"
+dot tool diagrams check-svg docs/assets/logo.svg --width 0 --render "$(mktemp -d)"
 ```
 
 ## Gotchas
@@ -58,7 +58,7 @@ python3 -I ~/.agents/skills/diagrams-as-code/references/svg/scripts/check_svg.py
 
 - **Design for `<img>` sandboxing**: GitHub and docs strip scripts, external fonts and stylesheets, internal SVG `<a href>` links, and remote images.
 - **Avoid unsafe SVG embeds**: Never use `<foreignObject>`, raster embeds, or base64 fonts (wrap `<img>` in an outer HTML `<a href>` for clickable zoom).
-- **Preview isolation is not sanitization**: `check_svg.py` blocks scripts and network in Chrome previews, not OS egress, so keep its Chrome flags paired.
+- **Preview isolation is not sanitization**: `check-svg` blocks scripts and network in Chrome previews, not OS egress, so keep its Chrome flags paired.
 
 ### Layout and legibility
 
@@ -70,6 +70,6 @@ python3 -I ~/.agents/skills/diagrams-as-code/references/svg/scripts/check_svg.py
 
 - [MDN SVG reference](https://developer.mozilla.org/en-US/docs/Web/SVG)
 - [Complex images](https://www.w3.org/WAI/tutorials/images/complex/)
-- [variants](../variants/GUIDE.md) (exploration rounds)
+- [variants](../variants.md) (exploration rounds)
 - [docs/repository](../../../docs/references/repository/GUIDE.md) (README journey)
 - [mermaid](../mermaid/GUIDE.md) (technical diagrams)

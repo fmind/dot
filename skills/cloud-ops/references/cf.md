@@ -45,7 +45,7 @@ cf -q schema workers secrets update
 
 ### Secret handling
 
-- **Keep secrets out of argv**: Avoid `--text ...`, write a `0600` temp JSON file (or use `with-secret`), and remove the temp file right after applying.
+- **Keep secrets out of argv**: Avoid `--text ...`, write a `0600` temp JSON file (or use `dot secret`), and remove the temp file right after applying.
 - **Prefer JSON over `.env`**: Dotenv parsing in `cf deploy --secrets-file` expands ambient `$VAR` references.
 
 ```bash

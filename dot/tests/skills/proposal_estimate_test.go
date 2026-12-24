@@ -30,10 +30,11 @@ func validEstimateSpec() map[string]any {
 
 func runEstimate(tb testing.TB, stdin string, args ...string) testkit.Result {
 	tb.Helper()
-	return testkit.RunPythonScript(tb, "skills/proposal/scripts/check_estimate.py", testkit.RunOpts{
+	fullArgs := append([]string{"tool", "proposal", "check-estimate"}, args...)
+	return testkit.Run(tb, testkit.RunOpts{
 		Env:   testkit.BaseEnv(tb, tb.TempDir()),
 		Stdin: stdin,
-	}, args...)
+	}, testkit.DotBinary(tb), fullArgs...)
 }
 
 func mustFloat(tb testing.TB, s string) float64 {
@@ -161,7 +162,7 @@ func TestEstimateHelpAndMalformedJSONFailCleanly(t *testing.T) {
 	if help.ExitCode != 0 || !strings.Contains(help.Stdout, "discount_pct") || !strings.Contains(help.Stdout, "0..100") {
 		t.Fatalf("unexpected help: %+v", help)
 	}
-	if bad := runEstimate(t, "{not-json", "-", "--json"); bad.ExitCode != 1 || !strings.Contains(bad.Stderr, `"ok": false`) && !strings.Contains(bad.Stderr, `"ok":false`) {
+	if bad := runEstimate(t, "{not-json", "-", "--json"); bad.ExitCode != 1 || !strings.Contains(bad.Stderr, `"error_code"`) {
 		t.Fatalf("unexpected bad JSON result: %+v", bad)
 	}
 	typo := validEstimateSpec()
@@ -188,7 +189,7 @@ func TestEstimateHelpAndMalformedJSONFailCleanly(t *testing.T) {
 		t.Fatal("pricing fixture is not a map")
 	}
 	badHugePricing["rate"] = "1e30"
-	if res := runEstimate(t, mustJSON(t, badHuge), "-", "--json"); res.ExitCode != 1 || !strings.Contains(res.Stderr, `"ok"`) {
+	if res := runEstimate(t, mustJSON(t, badHuge), "-", "--json"); res.ExitCode != 1 || !strings.Contains(res.Stderr, `"error_code"`) {
 		t.Fatalf("unexpected huge rate result: %+v", res)
 	}
 }

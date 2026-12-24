@@ -17,7 +17,7 @@ uv run orchestrator.py <workspace>
 
 - **Never bills subscription**: SDK runs bill GCP or the Gemini API, never the Antigravity subscription.
 - **Default to ADC**: Authenticate via `dot login gcp` per [google-genai](../../../../agent-frameworks/references/google-genai.md) using `LocalAgentConfig(vertex=True, project=..., location=...)` with `VertexEndpoint` so exported keys cannot switch backends.
-- **Explicit Developer API**: Pass a scoped key via `with-secret` per [dot-cli](../../../../dot-cli/references/authentication.md#scoped-credentials) to `LocalAgentConfig(vertex=False, api_key=...)`, and never export keys globally, commit them, or fall back from ADC errors.
+- **Explicit Developer API**: Pass a scoped key via `dot secret` per [dot-cli](../../../../dot-cli/references/authentication.md#scoped-credentials) to `LocalAgentConfig(vertex=False, api_key=...)`, and never export keys globally, commit them, or fall back from ADC errors.
 
 ## 2. Orchestrate
 

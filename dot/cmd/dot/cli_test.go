@@ -250,4 +250,40 @@ func TestRunCLIInProcess(t *testing.T) {
 	if err := json.Unmarshal([]byte(pullOut), &pullDoc); err != nil || !pullDoc.Passed {
 		t.Fatalf("unexpected pull --json payload: err=%v raw=%q", err, pullOut)
 	}
+
+	// dot tool github baseline always emits structured JSON error envelopes on stderr failures.
+	for _, args := range [][]string{
+		{"tool", "github", "baseline"},
+		{"tool", "github", "baseline", "../escape", "--check"},
+		{"tool", "github", "baseline", "--owner", "fmind", "--workers", "0"},
+	} {
+		bOut, bErr, bRC := execCLI(args...)
+		if bRC != 2 || bOut != "" {
+			t.Fatalf("dot %v = (%q, %q, %d), want empty/2", args, bOut, bErr, bRC)
+		}
+		var env report.ErrorEnvelope
+		if err := json.Unmarshal([]byte(bErr), &env); err != nil || env.ErrorCode != "usage_error" {
+			t.Fatalf("dot %v baseline error envelope = %v %+v (%q)", args, err, env, bErr)
+		}
+	}
+
+	// dot tool finops tco --json emits structured JSON error envelopes on usage errors.
+	tOut, tErr, tRC := execCLI("tool", "finops", "tco", "-", "--months", "0", "--json")
+	if tRC != 2 || tOut != "" {
+		t.Fatalf("finops tco --months 0 --json = (%q, %q, %d), want empty/2", tOut, tErr, tRC)
+	}
+	var tEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(tErr), &tEnv); err != nil || tEnv.ErrorCode != "usage_error" {
+		t.Fatalf("finops tco error envelope = %v %+v (%q)", err, tEnv, tErr)
+	}
+
+	// dot tool html check --json emits structured JSON error envelopes on missing files.
+	hOut, hErr, hRC := execCLI("tool", "html", "check", filepath.Join(t.TempDir(), "missing.html"), "--json")
+	if hRC != 1 || hOut != "" {
+		t.Fatalf("html check missing --json = (%q, %q, %d), want empty/1", hOut, hErr, hRC)
+	}
+	var hEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(hErr), &hEnv); err != nil || hEnv.ErrorCode != "runtime_error" {
+		t.Fatalf("html check error envelope = %v %+v (%q)", err, hEnv, hErr)
+	}
 }

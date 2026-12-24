@@ -5,7 +5,7 @@ description: "Create or update Google Sheets (and optional .xlsx export) via gws
 
 # Write Google Sheets
 
-Create and update Google Sheets via [gws](../../../gws/SKILL.md) (`gws sheets`) and [`drive_upload.py`](../../../gws/scripts/drive_upload.py).
+Create and update Google Sheets via [gws](../../../gws/SKILL.md) (`gws sheets`) and `dot tool gws drive-upload`.
 
 Follow [humanize](../../../humanize/SKILL.md), [sheets examples](../../../humanize/references/examples/sheets.md), and customer brand or `~/.agents/DESIGN.md` for workbook hierarchy.
 
@@ -14,12 +14,12 @@ See [recipes.md](references/recipes.md) for schema-verified `batchUpdate` payloa
 ## Authoring Paths
 
 - **Native Sheets API**: Create with `gws sheets spreadsheets create`, move to `<FOLDER_ID>`, write `RAW` data plus `USER_ENTERED` formulas, and apply native Tables (`addTable`), `gradientRule` scales, and explicit column widths ([recipes.md](references/recipes.md)).
-- **CSV or `.xlsx` import via Drive**: Upload an existing workbook via [`drive_upload.py`](../../../gws/scripts/drive_upload.py) (`--dry-run --json` first).
+- **CSV or `.xlsx` import via Drive**: Upload an existing workbook via `dot tool gws drive-upload` (`--dry-run --json` first).
 - **Client template copy**: Copy via `gws drive files copy` with explicit `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then update input ranges via `values.batchUpdate`.
 
 ```bash
 # import local .xlsx or .csv to Google Sheets:
-python3 -I ~/.agents/skills/gws/scripts/drive_upload.py "$SCRATCH/model.xlsx" \
+dot tool gws drive-upload "$SCRATCH/model.xlsx" \
   --drive-folder "<FOLDER_ID>" --name "<Title>" \
   --target-mime application/vnd.google-apps.spreadsheet --dry-run --json
 ```

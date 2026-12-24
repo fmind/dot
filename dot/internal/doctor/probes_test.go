@@ -162,14 +162,7 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 	}
 	fixtureDir := filepath.Join(tmp, "fixture")
 	writeFixtureModule(t, fixtureDir)
-	dotBin := buildFixtureBinary(t, fixtureDir, filepath.Join(binDir, "dot"), "-s -w -X main.version=19.0.0")
-	binBytes, err := os.ReadFile(dotBin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(binDir, "with-secret"), binBytes, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	_ = buildFixtureBinary(t, fixtureDir, filepath.Join(binDir, "dot"), "-s -w -X main.version=19.0.0")
 
 	src := filepath.Join(tmp, "src")
 	if err := os.MkdirAll(filepath.Join(src, "dot"), 0o755); err != nil {
@@ -204,14 +197,14 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 	runGit("-c", "tag.gpgsign=false", "tag", "v19.0.0")
 
 	s := cli.New("", true, strings.NewReader(""), io.Discard, io.Discard)
-	assertBoth := func(step, wantStat, wantCond string) {
+	assertDot := func(step, wantStat, wantCond string) {
 		t.Helper()
 		results, err := checkInstalledBinaries(t.Context(), s, home, src)
 		if err != nil {
 			t.Fatalf("%s: checkInstalledBinaries error: %v", step, err)
 		}
-		if len(results) != 2 {
-			t.Fatalf("%s: got %d results (%+v), want 2", step, len(results), results)
+		if len(results) != 1 {
+			t.Fatalf("%s: got %d results (%+v), want 1", step, len(results), results)
 		}
 		for _, r := range results {
 			if r.Status != wantStat || r.Condition != wantCond {
@@ -220,46 +213,46 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 		}
 	}
 
-	assertBoth("at tag", "pass", "healthy")
+	assertDot("at tag", "pass", "healthy")
 
 	write("README.md", "# updated docs\n")
 	runGit("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-am", "docs only")
-	assertBoth("docs commit past tag", "pass", "healthy")
+	assertDot("docs commit past tag", "pass", "healthy")
 
 	write("dot/main.go", "package main\nfunc main() { println(1) }\n")
-	assertBoth("dirty dot/main.go", "fail", "stale")
+	assertDot("dirty dot/main.go", "fail", "stale")
 
 	runGit("checkout", "--", "dot/main.go")
 	write("dot/extra.go", "package main\nfunc helper() {}\n")
-	assertBoth("untracked dot/extra.go", "fail", "stale")
+	assertDot("untracked dot/extra.go", "fail", "stale")
 
 	if err := os.Remove(filepath.Join(src, "dot/extra.go")); err != nil {
 		t.Fatal(err)
 	}
 	write("dot/extra_test.go", "package main\n")
-	assertBoth("untracked dot/extra_test.go", "pass", "healthy")
+	assertDot("untracked dot/extra_test.go", "pass", "healthy")
 
 	if err := os.MkdirAll(filepath.Join(src, "dot/internal"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	write("dot/internal/extra.go", "package internal\n")
-	assertBoth("untracked nested dot/internal/extra.go", "fail", "stale")
+	assertDot("untracked nested dot/internal/extra.go", "fail", "stale")
 
 	if err := os.Remove(filepath.Join(src, "dot/internal/extra.go")); err != nil {
 		t.Fatal(err)
 	}
 	write("dot/go.mod", "module example.com/fake\ngo 1.27\n// changed\n")
-	assertBoth("modified dot/go.mod", "fail", "stale")
+	assertDot("modified dot/go.mod", "fail", "stale")
 
 	runGit("checkout", "--", "dot/go.mod")
-	assertBoth("restored clean against tag", "pass", "healthy")
+	assertDot("restored clean against tag", "pass", "healthy")
 
 	write("dot/internal/review/review.schema.json", `{"type":"object","title":"changed"}`)
-	assertBoth("modified embedded schema json", "fail", "stale")
+	assertDot("modified embedded schema json", "fail", "stale")
 
 	runGit("checkout", "--", "dot/internal/review/review.schema.json")
 	write("dot/internal/foo.json", `{"untracked":true}`)
-	assertBoth("untracked internal json", "fail", "stale")
+	assertDot("untracked internal json", "fail", "stale")
 
 	if err := os.Remove(filepath.Join(src, "dot/internal/foo.json")); err != nil {
 		t.Fatal(err)
@@ -268,7 +261,7 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("dot/internal/testdata/fixture.json", `{"fixture":true}`)
-	assertBoth("untracked testdata json", "pass", "healthy")
+	assertDot("untracked testdata json", "pass", "healthy")
 }
 
 func TestRunAuthSpecPropagatesContextCanceledEvenWhenParentCtxActive(t *testing.T) {

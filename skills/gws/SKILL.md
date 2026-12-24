@@ -16,7 +16,7 @@ Use [write/draft](../write/references/draft.md) for wireframes, [write](../write
 - Inspect `gws auth status` without printing secrets.
 - Isolate profiles with `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` because `GOOGLE_WORKSPACE_CLI_TOKEN` and `GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE` override stored logins.
 - Run `gws` from a `.env`-free temp directory because it auto-loads ancestor `.env` files.
-- Confirm `user` before writing (`drive_upload.py` and `write`'s `draft_email.py` isolate `gws` automatically).
+- Confirm `user` before writing (`dot tool gws drive-upload` and `dot tool mail draft` isolate `gws` automatically).
 
 ```bash
 gws auth status

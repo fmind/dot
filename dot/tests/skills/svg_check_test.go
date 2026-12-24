@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	svgCheckScript = "skills/diagrams-as-code/references/svg/scripts/check_svg.py"
 	svgTemplateRel = "skills/diagrams-as-code/references/svg/templates/illustration.svg"
 )
 
@@ -31,7 +30,8 @@ func svgVariant(tb testing.TB, dir, old, repl string) string {
 
 func runSVGCheck(tb testing.TB, env []string, args ...string) testkit.Result {
 	tb.Helper()
-	return testkit.RunPythonScript(tb, svgCheckScript, testkit.RunOpts{Env: env, Timeout: 90 * time.Second}, args...)
+	cmdArgs := append([]string{"tool", "diagrams", "check-svg"}, args...)
+	return testkit.Run(tb, testkit.RunOpts{Env: env, Timeout: 90 * time.Second}, testkit.DotBinary(tb), cmdArgs...)
 }
 
 func TestSVGTemplatePasses(t *testing.T) {

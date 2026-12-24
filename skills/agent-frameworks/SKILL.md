@@ -21,7 +21,7 @@ Never auto-fallback to ambient keys, and selecting a framework never authorizes 
 
 ### Install and scope keys
 
-- Scope credentials via secret manager or `with-secret`, follow [request-contracts](references/request-contracts.md), and load `system-prompts`, `evaluation`, or `rag-and-vectors` as needed.
+- Scope credentials via secret manager or `dot secret`, follow [request-contracts](references/request-contracts.md), and load `system-prompts`, `evaluation`, or `rag-and-vectors` as needed.
 
 ```bash
 go get <module>@<version>

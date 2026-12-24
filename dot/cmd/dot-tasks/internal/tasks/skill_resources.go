@@ -315,9 +315,6 @@ func resourceFindings(root, skill, skillBody string, skillTargets []string, guid
 		if _, ok := reached[p]; ok {
 			continue
 		}
-		if filepath.Base(filepath.Dir(p)) == "scripts" && strings.HasPrefix(filepath.Base(p), "_") && filepath.Ext(p) == ".py" {
-			continue
-		}
 		unreachable = append(unreachable, relativePOSIX(root, p))
 	}
 	slices.Sort(unreachable)

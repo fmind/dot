@@ -10,13 +10,13 @@ import (
 )
 
 const (
-	galleryScript = "skills/diagrams-as-code/references/variants/scripts/gallery.py"
-	gallerySVG    = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`
+	gallerySVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`
 )
 
 func runGallery(tb testing.TB, env []string, args ...string) testkit.Result {
 	tb.Helper()
-	return testkit.RunPythonScript(tb, galleryScript, testkit.RunOpts{Env: env}, args...)
+	cmdArgs := append([]string{"tool", "diagrams", "gallery"}, args...)
+	return testkit.Run(tb, testkit.RunOpts{Env: env}, testkit.DotBinary(tb), cmdArgs...)
 }
 
 func TestGalleryLabelsEscapingSortingAndSelfContainedSheet(t *testing.T) {

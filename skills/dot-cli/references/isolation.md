@@ -7,7 +7,7 @@ description: "Isolate customer accounts, Git identity, local Fish overrides, and
 
 Keep client identities, tokens, CA certificates, and workspace trust boundaries separate from personal defaults.
 
-[authentication](authentication.md) owns provider logins, OAuth scopes, and `with-secret`.
+[authentication](authentication.md) owns provider logins, OAuth scopes, and `dot secret`.
 
 ## Identity and Tokens
 
