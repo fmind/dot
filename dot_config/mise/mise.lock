@@ -464,26 +464,26 @@ url = "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1
 url_api = "https://api.github.com/repos/docker/buildx/releases/assets/769871902"
 
 [[tools."github:fmind/cli"]]
-version = "5.0.1"
+version = "6.0.0"
 backend = "github:fmind/cli"
 specifiers = ["latest"]
 
 [tools."github:fmind/cli"."platforms.linux-arm64"]
-checksum = "sha256:ba2b22d6c04a287f66489fa94bf33047077b978b471ee696c2c933890c1c0ea3"
-url = "https://github.com/fmind/cli/releases/download/v5.0.1/fmind_5.0.1_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/cli/releases/assets/928345875"
+checksum = "sha256:fe23023afb8ca8a9a5f0807a201985ec462b4a5d4ffaeec81c3344bf7363f0e5"
+url = "https://github.com/fmind/cli/releases/download/v6.0.0/fmind_6.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/934154424"
 provenance = "github-attestations"
 
 [tools."github:fmind/cli"."platforms.linux-x64"]
-checksum = "sha256:c9d9e198cbf30b218b7886bb6fb7389f56c0081452e8351b4fe29b7e73203edb"
-url = "https://github.com/fmind/cli/releases/download/v5.0.1/fmind_5.0.1_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/cli/releases/assets/928345772"
+checksum = "sha256:775f103c4be7431469a6fad9266d7b244a76b26e83e38e0e4c1aded9dd924437"
+url = "https://github.com/fmind/cli/releases/download/v6.0.0/fmind_6.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/934154401"
 provenance = "github-attestations"
 
 [tools."github:fmind/cli"."platforms.macos-arm64"]
-checksum = "sha256:c9275f8ab841e1ccd697b818508ebdadefe548218030e71cc3c7f9377b265f8e"
-url = "https://github.com/fmind/cli/releases/download/v5.0.1/fmind_5.0.1_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/cli/releases/assets/928345778"
+checksum = "sha256:c81352ac5a5a05acece15ca68da872c6a330f53a61f06220d4e05ce1ed7a1b60"
+url = "https://github.com/fmind/cli/releases/download/v6.0.0/fmind_6.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/934154413"
 provenance = "github-attestations"
 
 [[tools."github:fmind/supagents"]]
@@ -721,10 +721,10 @@ url = "https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-darwin-
 url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/918081515"
 
 [[tools."pypi:brain-framework"]]
-version = "40.0.0"
+version = "40.1.0"
 backend = "pypi:brain-framework"
 specifiers = ["latest"]
-uv = { path = "locks/pypi-brain-framework/40.0.0~1400da60", digest = "sha256:370bd704888f47e52d8d6f2ce0655d8ef9e685787c9c752e529cd34238840eb9" }
+uv = { path = "locks/pypi-brain-framework/40.1.0~1400da60", digest = "sha256:4ab867354ad8b91c5f8c471b7533973a7da2c247193eb1a1826d945d914d17ab" }
 
 [tools."pypi:brain-framework".options]
 python = "3.15"

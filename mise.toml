@@ -25,10 +25,11 @@ dir = "{{config_root}}"
 shell = "sh -c"
 
 [vars]
-# Keep govulncheck as a var: mise's go: backend writes no lockfile checksums; go run verifies via sum.golang.org (repo_invariants_test.go syncs templates).
+# Keep Go audit CLIs as vars: mise's go: backend writes no lockfile checksums, while go run verifies via sum.golang.org (repo_invariants_test.go syncs templates).
+capslock_version = "v0.3.4"
 govulncheck_version = "v1.11.0"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
-workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml"
+workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy*.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml"
 # Static Go binary installed by `mise run deploy`; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
 dot_tasks = ".cache/dot-tasks"
@@ -65,6 +66,7 @@ gotestsum = "latest"
 lefthook = "latest"
 lychee = "latest"
 neovim = "latest"
+opentofu = "latest"
 # Run rendered Python starter template tests hermetically offline without host cache probes.
 "pypi:pytest" = { version = "latest", python = "3.15" }
 python = "3.15"
@@ -101,6 +103,10 @@ hide = true
 sources = ["dot/cmd/dot-tasks/**/*.go", "dot/internal/**/*.go", "dot/go.mod", "dot/go.sum"]
 outputs = [".cache/dot-tasks"]
 run = "mkdir -p .cache && go -C dot build -o ../.cache/dot-tasks ./cmd/dot-tasks"
+
+[tasks.caps]
+description = "Audit Go dependency capabilities in dot with Google Capslock (requires network on first run)"
+run = "go -C dot run github.com/google/capslock/cmd/capslock@{{vars.capslock_version}} -packages=./cmd/dot"
 
 [tasks.check]
 description = "Run all offline static checks in parallel"
@@ -140,6 +146,7 @@ run = [
   "golangci-lint run --build-tags=live ./...",
   "go mod tidy -diff",
   "go mod verify",
+  "test -z \"$(gofmt -l ../skills/gcloud/references/cloud-run/templates)\"",
 ]
 
 [tasks."check:lint"]
@@ -148,6 +155,7 @@ depends = ["build:tasks"]
 output = "summary"
 run = [
   "dprint check",
+  "tofu fmt -check -recursive skills/infra/references/opentofu/templates skills/gcloud/references",
   "golangci-lint config verify -c dot/.golangci.yml",
   "golangci-lint config verify -c skills/go/references/foundation/templates/golangci.yml",
   "goreleaser check",
@@ -157,6 +165,7 @@ run = [
   "mise tasks validate",
   "{{vars.repo_mise}} lock --check",
   "{{vars.dot_tasks}} mise-refresh --check",
+  "{{vars.dot_tasks}} template-pins --check",
   "lefthook validate",
 ]
 
@@ -227,6 +236,8 @@ description = "Format all active sources and documents"
 run = [
   { task = "format:skills" },
   "cd dot && golangci-lint fmt",
+  "gofmt -w skills/gcloud/references/cloud-run/templates",
+  "tofu fmt -recursive skills/infra/references/opentofu/templates skills/gcloud/references",
   "dprint fmt --allow-no-files",
   "stylua dot_config/nvim",
   "ruff check --select=I --fix-only .",
@@ -295,6 +306,7 @@ run = [
   "trivy --quiet --config skills/code-security/references/trivy/templates/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
   { task = "vuln" },
   "{{vars.dot_tasks}} repo-checks mise-audit",
+  "{{vars.dot_tasks}} repo-checks tofu-validate",
   "arbitre --online=strict --strict-exit",
   "arbitre --online=strict --strict-exit {{vars.workflow_templates}}",
   "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}",
@@ -324,6 +336,7 @@ run = [
   { task = "test:go" },
   "{{vars.repo_mise}} lock --bump --yes",
   "go -C dot run ./cmd/dot-tasks mise-refresh --bump",
+  "go -C dot run ./cmd/dot-tasks template-pins --sync",
   # Advance the checksummed fmind/theme pin; several theme files execute.
   "go -C dot run ./cmd/dot-tasks theme-pin",
   { task = "full" },
