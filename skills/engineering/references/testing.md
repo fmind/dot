@@ -26,6 +26,7 @@ Prove behavior changes with fast, hermetic, honest tests that catch real regress
 - **Order independence**: Run suites with shuffled ordering via `pytest-randomly` or `go test -shuffle=on` to expose hidden shared state.
 - **Multi-seed stress**: Re-run new concurrent, async, database, or browser tests across 5 fresh seeds before claiming green.
 - **Hermetic sync and permissions**: Set temp directory permissions explicitly instead of assuming umask, and synchronize concurrent tests with barriers, events, or virtual clocks rather than sleeps.
+- **No wall-clock complexity gates**: Prove algorithmic or amplification bounds with deterministic work counters or benchmarks instead of fixed duration thresholds that flake under sanitizers or busy CI runners.
 - **Compact fast loops**: Iterate on a targeted test file or filter with concise failure output before running the full gate.
 
 ## Verification Ladder and Coverage

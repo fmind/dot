@@ -26,7 +26,7 @@ Shared red-green-refactor, characterization, diff-audit, operational-edge, and v
 - Use `t.Parallel()`, `t.TempDir()`, `t.Chdir()`, `t.Setenv()`, `t.Cleanup()`, `t.Context()`, `t.Output()`, and `t.ArtifactDir()`, running the full suite via `mise run test`.
 - Prefer `t.Chdir()` over manual `os.Chdir` cleanup (incompatible with `t.Parallel()`), `t.Output()` for streaming test-scoped `slog` or command diagnostics, and `t.ArtifactDir()` for preserving failure artifacts under `go test -artifacts`.
 - Use focused `-run` loops during iteration, and stress new concurrent or DB tests with `-count=5 -shuffle=on`.
-- Run `testing/synctest` for timers, retries, and concurrent cancellation instead of `time.Sleep()`.
+- Run `testing/synctest` for timers, retries, and concurrent cancellation instead of `time.Sleep()`, and assert deterministic work counters or `testing.B` benchmarks instead of wall-clock budgets under `-race`.
 
 ```bash
 gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on ./...
