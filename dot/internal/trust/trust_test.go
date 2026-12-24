@@ -12,6 +12,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 	"github.com/fmind/dot/dot/internal/trust"
@@ -302,7 +303,7 @@ func TestTrustHandlesNullTrustedLists(t *testing.T) {
 }
 
 func TestTrustAgyRegistryOriginsAndRefusals(t *testing.T) {
-	home := t.TempDir()
+	home := fsx.EvalReal(t.TempDir())
 	t.Setenv("HOME", home)
 	projRoot := filepath.Join(home, "fmind")
 	repoA := filepath.Join(projRoot, "repo-a")

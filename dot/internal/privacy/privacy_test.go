@@ -462,6 +462,7 @@ func TestRunPrivacyRealGitEmptyBlobCorruptHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	runGit(t, emptyRepo, home, nil, "init", "-q", "-b", "main")
+	runGit(t, emptyRepo, home, nil, "config", "user.useConfigOnly", "true")
 	writePrivFile(t, filepath.Join(emptyRepo, "empty.txt"), nil)
 	runGit(t, emptyRepo, home, nil, "add", "empty.txt")
 
