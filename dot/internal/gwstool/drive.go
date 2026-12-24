@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 )
@@ -81,7 +82,7 @@ type DriveUploadReport struct {
 func validateDriveID(val, label string) (string, error) {
 	cleaned := strings.TrimSpace(val)
 	if !driveIDRE.MatchString(cleaned) {
-		return "", fmt.Errorf("invalid %s: expected 8-128 characters from [A-Za-z0-9_-]", label)
+		return "", errs.NewUsage(fmt.Sprintf("invalid %s: expected 8-128 characters from [A-Za-z0-9_-]", label))
 	}
 	return cleaned, nil
 }
@@ -89,7 +90,7 @@ func validateDriveID(val, label string) (string, error) {
 func validateMIMEType(val, label string) (string, error) {
 	cleaned := strings.TrimSpace(val)
 	if !mimeTypeRE.MatchString(cleaned) {
-		return "", fmt.Errorf("invalid %s: expected a valid RFC 6838 type/subtype", label)
+		return "", errs.NewUsage(fmt.Sprintf("invalid %s: expected a valid RFC 6838 type/subtype", label))
 	}
 	return cleaned, nil
 }
@@ -97,7 +98,7 @@ func validateMIMEType(val, label string) (string, error) {
 func validateDriveName(val, label string) (string, error) {
 	cleaned := strings.TrimSpace(val)
 	if cleaned == "" || cleaned == "." || cleaned == ".." || strings.ContainsAny(cleaned, `/\`) || controlCharRE.MatchString(cleaned) {
-		return "", fmt.Errorf("invalid %s: must be a single filename without slashes or control characters", label)
+		return "", errs.NewUsage(fmt.Sprintf("invalid %s: must be a single filename without slashes or control characters", label))
 	}
 	return cleaned, nil
 }
@@ -331,7 +332,7 @@ func buildUploadPlan(opts DriveUploadOptions) (uploadPlan, error) {
 		return uploadPlan{}, fmt.Errorf("source file must exist and be non-empty: %s", opts.Source)
 	}
 	if opts.HasDriveFolder == opts.HasFileID {
-		return uploadPlan{}, errors.New("provide exactly one of --drive-folder or --file-id")
+		return uploadPlan{}, errs.NewUsage("provide exactly one of --drive-folder or --file-id")
 	}
 	p := uploadPlan{src: src, size: info.Size()}
 	if p.folderID, err = validateOptFlag(opts.HasDriveFolder, opts.DriveFolder, "--drive-folder", validateDriveID); err != nil {

@@ -141,7 +141,7 @@ func BuildChatBody(text, syntax, thread string, hasThread bool) (ChatBody, error
 	if hasThread {
 		last := thread[strings.LastIndex(thread, "/")+1:]
 		if !chatThreadRE.MatchString(thread) || last == "." || last == ".." {
-			return ChatBody{}, errors.New("thread must be an observed spaces/SPACE/threads/THREAD resource name")
+			return ChatBody{}, errs.NewUsage("thread must be an observed spaces/SPACE/threads/THREAD resource name")
 		}
 		body.Thread = &ChatThread{Name: thread}
 	}

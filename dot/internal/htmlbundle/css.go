@@ -125,7 +125,7 @@ code, pre, .font-mono {
 var (
 	cssURLStartRE      = regexp.MustCompile(`(?i)\burl\(`)
 	cssImageSetStartRE = regexp.MustCompile(`(?i)(?:-webkit-)?image-set\(`)
-	cssImportRE        = regexp.MustCompile(`(?i)@import(?:\s+(?:url\(\s*)?['"]?|['"])([^'"\s);]+)`)
+	cssImportKeywordRE = regexp.MustCompile(`(?i)@import`)
 	cssEscapeRE        = regexp.MustCompile(`\\(?:\r\n|[\r\n\f]|([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))`)
 )
 
@@ -288,11 +288,53 @@ func unescapeCSS(cssText string) string {
 	return out.String()
 }
 
+func isCSSIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
+
+func iterCSSImportTargets(cssText string) []string {
+	var targets []string
+	for _, loc := range cssImportKeywordRE.FindAllStringIndex(cssText, -1) {
+		idx := loc[1]
+		if idx < len(cssText) && isCSSIdentByte(cssText[idx]) {
+			continue
+		}
+		for idx < len(cssText) && isASCIIWhitespace(cssText[idx]) {
+			idx++
+		}
+		if idx >= len(cssText) {
+			continue
+		}
+		var target string
+		switch {
+		case cssText[idx] == '\'' || cssText[idx] == '"':
+			target, _ = readCSSString(cssText, idx)
+		case idx+4 <= len(cssText) && strings.EqualFold(cssText[idx:idx+4], "url("):
+			inner, _ := consumeCSSBalanced(cssText, idx+4)
+			trimmed := strings.TrimSpace(inner)
+			if trimmed != "" && (trimmed[0] == '\'' || trimmed[0] == '"') {
+				target, _ = readCSSString(trimmed, 0)
+			} else {
+				target = trimmed
+			}
+		default:
+			end := idx
+			for end < len(cssText) && cssText[end] != ';' && cssText[end] != '}' && cssText[end] != '\n' && cssText[end] != '\r' && cssText[end] != '\f' {
+				end++
+			}
+			target = cssText[idx:end]
+		}
+		if t := strings.TrimSpace(target); t != "" {
+			targets = append(targets, t)
+		}
+	}
+	return targets
+}
+
 func scanCSSForAssets(cssText, location string) []string {
 	var found []string
-	for _, m := range cssImportRE.FindAllStringSubmatch(cssText, -1) {
-		target := strings.TrimSpace(m[1])
-		if target != "" && !isFragmentOrEmpty(target) {
+	for _, target := range iterCSSImportTargets(cssText) {
+		if !isFragmentOrEmpty(target) {
 			found = append(found, location+": disallowed CSS @import ("+target+")")
 		}
 	}

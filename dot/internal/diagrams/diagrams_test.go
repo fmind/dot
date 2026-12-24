@@ -2,6 +2,7 @@ package diagrams_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -27,6 +28,10 @@ func TestCheckSVGAndGalleryAndRecord(t *testing.T) {
 	if len(badProbs) == 0 || bOK || bw != 0 || bh != 0 {
 		t.Fatal("expected unsafe PI rejected")
 	}
+	shadowSVG := `<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="urn:x" viewBox="0 0 960 540" role="img" aria-labelledby="t d"><title id="t">T</title><desc id="d">D</desc><rect width="10" height="10" x:style="" style="background:url(https://attacker.example/beacon)"/></svg>`
+	if sProbs, _, _, _ := diagrams.CheckSVGText(shadowSVG, 960); !strings.Contains(strings.Join(sProbs, "\n"), "style attribute") {
+		t.Fatalf("namespaced x:style shadowed real style attribute: %v", sProbs)
+	}
 
 	dir := t.TempDir()
 	svgFile := filepath.Join(dir, "v1.svg")
@@ -45,6 +50,17 @@ func TestCheckSVGAndGalleryAndRecord(t *testing.T) {
 		t.Fatal("expected negative width usage error")
 	} else if _, ok := errors.AsType[*errs.UsageError](err); !ok {
 		t.Fatalf("expected *errs.UsageError, got %T", err)
+	}
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	st.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "google-chrome" },
+		RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{}, context.Canceled
+		},
+	}
+	if err := diagrams.RunCheckSVG(canceledCtx, st, diagrams.SVGOptions{Files: []string{svgFile}, Width: 960, RenderDir: filepath.Join(dir, "shots")}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected RunCheckSVG to abort with context.Canceled, got %v", err)
 	}
 
 	out.Reset()

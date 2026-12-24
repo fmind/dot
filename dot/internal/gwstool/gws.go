@@ -14,12 +14,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
 var (
 	bearerRE  = regexp.MustCompile(`(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+`)
-	tokenKVRE = regexp.MustCompile(`(?i)\b(access_token|refresh_token|id_token|token|client_secret)(\s*[:=]\s*["']?)[^\s"',;&}]+`)
+	tokenKVRE = regexp.MustCompile(`(?i)\b(access_token|refresh_token|id_token|token|client_secret)((?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)[^\s"',;&}\\]+`)
 )
 
 // RedactText masks bearer and OAuth token fields before printing error diagnostics.
@@ -67,7 +68,7 @@ func truncateRunes(s string, limit int) string {
 func marshalRedacted(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return fmt.Sprintf("%v", v)
+		return truncateRunes(RedactText(fmt.Sprintf("%v", v)), 300)
 	}
 	return truncateRunes(RedactText(string(b)), 300)
 }
@@ -187,8 +188,9 @@ func RunGWS(ctx context.Context, r runner.Runner, args []string, opts RunOptions
 	for attempt := range attempts {
 		res, err := r.Run(ctx, cmd, runner.RunOptions{Dir: opts.Dir, Timeout: timeout, Check: false})
 		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				return nil, fmt.Errorf("%s timed out after %d s; check its state before rerunning", label, int(timeout.Seconds()))
+			_, isTimeout := errors.AsType[*errs.TimeoutError](err)
+			if isTimeout || errors.Is(err, context.DeadlineExceeded) {
+				return nil, fmt.Errorf("%s timed out after %d s; check its state before rerunning: %w", label, int(timeout.Seconds()), err)
 			}
 			return nil, fmt.Errorf("%s failed: %w", label, err)
 		}

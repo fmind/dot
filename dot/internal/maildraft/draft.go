@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/gwstool"
 	"github.com/fmind/dot/dot/internal/report"
@@ -102,16 +103,16 @@ func validateInputs(state *dotcli.State, opts *Options) (string, error) {
 		return "", err
 	}
 	if opts.HasSubject && controlCharRE.MatchString(opts.Subject) {
-		return "", errors.New("--subject must not contain control characters")
+		return "", errs.NewUsage("--subject must not contain control characters")
 	}
 	if opts.ReplyTo == "" {
 		if strings.TrimSpace(opts.Subject) == "" {
-			return "", errors.New("--subject is required when creating a new thread")
+			return "", errs.NewUsage("--subject is required when creating a new thread")
 		}
 		toPairs := parseAddrValuesLenient(opts.To)
 		removed := toLowerSet(parseAddrValuesLenient(opts.Remove))
 		if len(dedupePairs(toPairs, removed)) == 0 {
-			return "", errors.New("--to is required when creating a new thread")
+			return "", errs.NewUsage("--to is required when creating a new thread")
 		}
 	}
 	for _, p := range opts.Attach {
@@ -126,21 +127,21 @@ func validateIDsAndRecipients(opts *Options) error {
 	if opts.HasDraftID {
 		cleaned := strings.TrimSpace(opts.DraftID)
 		if !gmailIDRE.MatchString(cleaned) {
-			return errors.New("--draft-id must be a valid Gmail draft ID")
+			return errs.NewUsage("--draft-id must be a valid Gmail draft ID")
 		}
 		opts.DraftID = cleaned
 	}
 	if opts.HasReplyTo {
 		cleaned := strings.TrimSpace(opts.ReplyTo)
 		if !gmailIDRE.MatchString(cleaned) {
-			return errors.New("--reply-to must be a valid Gmail message ID")
+			return errs.NewUsage("--reply-to must be a valid Gmail message ID")
 		}
 		opts.ReplyTo = cleaned
 	}
 	if opts.HasFrom {
 		cleaned := strings.TrimSpace(opts.From)
 		if !isValidEmailAddr(cleaned) {
-			return errors.New("--from must be a valid email address")
+			return errs.NewUsage("--from must be a valid email address")
 		}
 		opts.From = cleaned
 	}
@@ -155,7 +156,7 @@ func validateIDsAndRecipients(opts *Options) error {
 	} {
 		if len(pair.values) > 0 {
 			if _, err := parseAddrValuesStrict(pair.values, pair.flag); err != nil {
-				return err
+				return errs.NewUsage(err.Error())
 			}
 		}
 	}

@@ -82,7 +82,7 @@ func TestDriveUploadDryRunAndValidation(t *testing.T) {
 		t.Fatalf("unexpected plan: %v", plan)
 	}
 	bad, _ := runDriveUpload(t, "sys.exit(99)", report, "--drive-folder", "bad/id", "--dry-run")
-	if bad.ExitCode != 1 || !strings.Contains(bad.Stderr, "invalid --drive-folder") {
+	if bad.ExitCode != 2 || !strings.Contains(bad.Stderr, "invalid --drive-folder") {
 		t.Fatalf("bad folder unexpected: %+v", bad)
 	}
 }
@@ -177,58 +177,59 @@ func TestDriveUploadSafetyRejectionsAndErrors(t *testing.T) {
 	}
 
 	cases := []struct {
-		name    string
-		handler string
-		args    []string
-		wantErr string
+		name     string
+		handler  string
+		args     []string
+		wantErr  string
+		wantExit int
 	}{
-		{"gdoc-file-id-target", "sys.exit(99)", []string{html, "--file-id", "existing_12345678", "--target-mime", googleDocMIME}, "documents.batchUpdate"},
-		{"gdoc-existing-mime", fmt.Sprintf(`print(json.dumps({"id": "gdoc_12345678", "mimeType": %q, "trashed": False}))`, googleDocMIME), []string{html, "--file-id", "gdoc_12345678"}, "documents.batchUpdate"},
-		{"trashed-target", `print(json.dumps({"id": "trash_12345678", "mimeType": "text/markdown", "trashed": True}))`, []string{html, "--file-id", "trash_12345678"}, "trashed"},
-		{"mime-mismatch", `print(json.dumps({"id": "pdf_12345678", "mimeType": "application/pdf", "trashed": False}))`, []string{html, "--file-id", "pdf_12345678", "--target-mime", "text/markdown"}, "expected 'text/markdown'"},
-		{"missing-mime", `print(json.dumps({"id": "nomime_1234", "trashed": False}))`, []string{html, "--file-id", "nomime_1234"}, "missing mimeType"},
-		{"google-native", `print(json.dumps({"id": "slides_1234", "mimeType": "application/vnd.google-apps.presentation", "trashed": False}))`, []string{html, "--file-id", "slides_1234"}, "Google-native"},
-		{"folder-gdoc-conflict", `print(json.dumps({"files": [{"id": "gdoc_12345678", "name": "memo"}]}))`, []string{html, "--drive-folder", "folder_12345678", "--target-mime", googleDocMIME}, "documents.batchUpdate"},
-		{"duplicate-files", `print(json.dumps({"files": [{"id": "a_12345678", "name": "deck.pdf"}, {"id": "b_12345678", "name": "deck.pdf"}]}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "multiple Drive files"},
-		{"empty-file", "sys.exit(99)", []string{empty, "--drive-folder", "folder_12345678"}, "non-empty"},
-		{"invalid-content-type", "sys.exit(99)", []string{pdf, "--drive-folder", "folder_12345678", "--content-type", "not a mime", "--dry-run"}, "invalid --content-type"},
-		{"incomplete-search", `print(json.dumps({"files": [], "incompleteSearch": True}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "incomplete"},
-		{"pagination-cycle", `print(json.dumps({"files": [], "nextPageToken": "loop"}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "pagination"},
-		{"empty-file-id", `print(json.dumps({"files": [{"id": "", "name": "deck.pdf"}]}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "missing a valid file id"},
-		{"empty-folder-flag", "sys.exit(99)", []string{pdf, "--drive-folder", "", "--file-id", "file_12345678"}, "--drive-folder"},
-		{"empty-content-type-flag", "sys.exit(99)", []string{pdf, "--drive-folder", "folder_12345678", "--content-type", ""}, "--content-type"},
-		{"empty-target-mime-flag", "sys.exit(99)", []string{pdf, "--drive-folder", "folder_12345678", "--target-mime", ""}, "--target-mime"},
-		{"symlink-file", "sys.exit(99)", []string{symPDF, "--drive-folder", "folder_12345678"}, "symlink"},
-		{"symlink-dir", "sys.exit(99)", []string{filepath.Join(symDir, "deck.pdf"), "--drive-folder", "folder_12345678"}, "symlink"},
-		{"missing-source-json", "sys.exit(99)", []string{filepath.Join(tmp, "missing.pdf"), "--drive-folder", "folder_12345678", "--json"}, `"error_code"`},
-		{"pretty-error-stdout", `print(json.dumps({"error": {"code": 403, "message": "Quota exceeded"}}, indent=2)); sys.stderr.write("  \n"); sys.exit(1)`, []string{pdf, "--drive-folder", "folder_12345678"}, "Quota exceeded"},
-		{"exit0-api-error", `print(json.dumps({"error": {"code": 403, "message": "Forbidden"}}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "Google API error"},
+		{"gdoc-file-id-target", "sys.exit(99)", []string{html, "--file-id", "existing_12345678", "--target-mime", googleDocMIME}, "documents.batchUpdate", 1},
+		{"gdoc-existing-mime", fmt.Sprintf(`print(json.dumps({"id": "gdoc_12345678", "mimeType": %q, "trashed": False}))`, googleDocMIME), []string{html, "--file-id", "gdoc_12345678"}, "documents.batchUpdate", 1},
+		{"trashed-target", `print(json.dumps({"id": "trash_12345678", "mimeType": "text/markdown", "trashed": True}))`, []string{html, "--file-id", "trash_12345678"}, "trashed", 1},
+		{"mime-mismatch", `print(json.dumps({"id": "pdf_12345678", "mimeType": "application/pdf", "trashed": False}))`, []string{html, "--file-id", "pdf_12345678", "--target-mime", "text/markdown"}, "expected 'text/markdown'", 1},
+		{"missing-mime", `print(json.dumps({"id": "nomime_1234", "trashed": False}))`, []string{html, "--file-id", "nomime_1234"}, "missing mimeType", 1},
+		{"google-native", `print(json.dumps({"id": "slides_1234", "mimeType": "application/vnd.google-apps.presentation", "trashed": False}))`, []string{html, "--file-id", "slides_1234"}, "Google-native", 1},
+		{"folder-gdoc-conflict", `print(json.dumps({"files": [{"id": "gdoc_12345678", "name": "memo"}]}))`, []string{html, "--drive-folder", "folder_12345678", "--target-mime", googleDocMIME}, "documents.batchUpdate", 1},
+		{"duplicate-files", `print(json.dumps({"files": [{"id": "a_12345678", "name": "deck.pdf"}, {"id": "b_12345678", "name": "deck.pdf"}]}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "multiple Drive files", 1},
+		{"empty-file", "sys.exit(99)", []string{empty, "--drive-folder", "folder_12345678"}, "non-empty", 1},
+		{"invalid-content-type", "sys.exit(99)", []string{pdf, "--drive-folder", "folder_12345678", "--content-type", "not a mime", "--dry-run"}, "invalid --content-type", 2},
+		{"incomplete-search", `print(json.dumps({"files": [], "incompleteSearch": True}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "incomplete", 1},
+		{"pagination-cycle", `print(json.dumps({"files": [], "nextPageToken": "loop"}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "pagination", 1},
+		{"empty-file-id", `print(json.dumps({"files": [{"id": "", "name": "deck.pdf"}]}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "missing a valid file id", 1},
+		{"empty-folder-flag", "sys.exit(99)", []string{pdf, "--drive-folder", "", "--file-id", "file_12345678"}, "--drive-folder", 2},
+		{"empty-content-type-flag", "sys.exit(99)", []string{pdf, "--drive-folder", "folder_12345678", "--content-type", ""}, "--content-type", 2},
+		{"empty-target-mime-flag", "sys.exit(99)", []string{pdf, "--drive-folder", "folder_12345678", "--target-mime", ""}, "--target-mime", 2},
+		{"symlink-file", "sys.exit(99)", []string{symPDF, "--drive-folder", "folder_12345678"}, "symlink", 1},
+		{"symlink-dir", "sys.exit(99)", []string{filepath.Join(symDir, "deck.pdf"), "--drive-folder", "folder_12345678"}, "symlink", 1},
+		{"missing-source-json", "sys.exit(99)", []string{filepath.Join(tmp, "missing.pdf"), "--drive-folder", "folder_12345678", "--json"}, `"error_code"`, 1},
+		{"pretty-error-stdout", `print(json.dumps({"error": {"code": 403, "message": "Quota exceeded"}}, indent=2)); sys.stderr.write("  \n"); sys.exit(1)`, []string{pdf, "--drive-folder", "folder_12345678"}, "Quota exceeded", 1},
+		{"exit0-api-error", `print(json.dumps({"error": {"code": 403, "message": "Forbidden"}}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "Google API error", 1},
 		{"missing-md5", fmt.Sprintf(`
 if args[:3] == ["drive", "files", "list"]: print(json.dumps({"files": []}))
 elif args[:3] == ["drive", "files", "create"]: print(json.dumps({"id": "file_12345678"}))
 else: print(json.dumps({"id": "file_12345678", "name": "deck.pdf", "mimeType": "application/pdf", "trashed": False, "size": str(%d)}))
-`, len(pdfBytes)), []string{pdf, "--drive-folder", "folder_12345678"}, "MD5 missing or mismatch"},
+`, len(pdfBytes)), []string{pdf, "--drive-folder", "folder_12345678"}, "MD5 missing or mismatch", 1},
 		{"bad-md5", fmt.Sprintf(`
 if args[:3] == ["drive", "files", "list"]: print(json.dumps({"files": []}))
 elif args[:3] == ["drive", "files", "create"]: print(json.dumps({"id": "file_12345678"}))
 else: print(json.dumps({"id": "file_12345678", "name": "deck.pdf", "mimeType": "application/pdf", "trashed": False, "md5Checksum": "0"*32, "size": str(%d)}))
-`, len(pdfBytes)), []string{pdf, "--drive-folder", "folder_12345678"}, "MD5 missing or mismatch"},
+`, len(pdfBytes)), []string{pdf, "--drive-folder", "folder_12345678"}, "MD5 missing or mismatch", 1},
 		{"non-numeric-size", fmt.Sprintf(`
 if args[:3] == ["drive", "files", "list"]: print(json.dumps({"files": []}))
 elif args[:3] == ["drive", "files", "create"]: print(json.dumps({"id": "file_12345678"}))
 else: print(json.dumps({"id": "file_12345678", "name": "deck.pdf", "mimeType": "application/pdf", "trashed": False, "md5Checksum": %q, "size": "not-a-number"}))
-`, digest), []string{pdf, "--drive-folder", "folder_12345678"}, "size missing or mismatch"},
-		{"cross-mime-no-flag", `print(json.dumps({"id": "file_12345678", "mimeType": "text/plain", "trashed": False}))`, []string{pdf, "--file-id", "file_12345678"}, "expected 'application/pdf'"},
-		{"redact-token", `sys.stderr.write("Authorization: Bearer ya29.secret_tok token=xyz999\n"); sys.exit(1)`, []string{pdf, "--drive-folder", "folder_12345678"}, "failed"},
-		{"redact-exit0-api-error", `print(json.dumps({"error": {"message": "Bearer ya29.exit0_secret token=abc123"}}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "Google API error"},
-		{"redact-exit0-bad-stdout", `print("Authorization: Bearer ya29.bad_stdout token=zzz888")`, []string{pdf, "--drive-folder", "folder_12345678"}, "expected valid JSON"},
+`, digest), []string{pdf, "--drive-folder", "folder_12345678"}, "size missing or mismatch", 1},
+		{"cross-mime-no-flag", `print(json.dumps({"id": "file_12345678", "mimeType": "text/plain", "trashed": False}))`, []string{pdf, "--file-id", "file_12345678"}, "expected 'application/pdf'", 1},
+		{"redact-token", `sys.stderr.write("Authorization: Bearer ya29.secret_tok token=xyz999\n"); sys.exit(1)`, []string{pdf, "--drive-folder", "folder_12345678"}, "failed", 1},
+		{"redact-exit0-api-error", `print(json.dumps({"error": {"message": "Bearer ya29.exit0_secret token=abc123"}}))`, []string{pdf, "--drive-folder", "folder_12345678"}, "Google API error", 1},
+		{"redact-exit0-bad-stdout", `print("Authorization: Bearer ya29.bad_stdout token=zzz888")`, []string{pdf, "--drive-folder", "folder_12345678"}, "expected valid JSON", 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			res, _ := runDriveUpload(t, tc.handler, tc.args...)
-			if res.ExitCode != 1 || !strings.Contains(res.Stderr, tc.wantErr) {
-				t.Fatalf("%s: expected exit 1 with %q, got %+v", tc.name, tc.wantErr, res)
+			if res.ExitCode != tc.wantExit || !strings.Contains(res.Stderr, tc.wantErr) {
+				t.Fatalf("%s: expected exit %d with %q, got %+v", tc.name, tc.wantExit, tc.wantErr, res)
 			}
 			for _, secret := range []string{"ya29.secret_tok", "xyz999", "ya29.exit0_secret", "abc123", "ya29.bad_stdout", "zzz888"} {
 				if strings.Contains(res.Stderr, secret) {

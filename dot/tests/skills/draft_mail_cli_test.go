@@ -151,30 +151,31 @@ func TestDraftMailCLIRejectsInvalidInputsBeforeGWS(t *testing.T) {
 	_ = os.Symlink(realAtt, symAtt)
 
 	cases := []struct {
-		args    []string
-		wantErr string
+		args     []string
+		wantErr  string
+		wantExit int
 	}{
-		{[]string{plain, "--to", "alice@example.com", "--subject", "Hi"}, "plain-text body rejected"},
-		{[]string{symHTML, "--to", "alice@example.com", "--subject", "Hi"}, "symlink"},
-		{[]string{html, "--to", "alice@example.com"}, "--subject is required"},
-		{[]string{html, "--subject", "Hi"}, "--to is required"},
-		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--attach", filepath.Join(tmp, "none.pdf")}, "attachment not found"},
-		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--attach", symAtt}, "symlink"},
-		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "   "}, "--draft-id"},
-		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "bad?id=1"}, "--draft-id"},
-		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "../x"}, "--draft-id"},
-		{[]string{html, "--reply-to", "   "}, "--reply-to"},
-		{[]string{html, "--reply-to", "msg#frag"}, "--reply-to"},
-		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--from", "   "}, "--from"},
-		{[]string{html, "--to", "not-an-email", "--subject", "Hi"}, "valid email address"},
-		{[]string{html, "--to", "alice@example.com", "--cc", "Bob <>", "--subject", "Hi"}, "valid email address"},
-		{[]string{html, "--to", "a@b@c", "--subject", "Hi"}, "valid email address"},
-		{[]string{html, "--to", "alice@example.com", "--from", "@", "--subject", "Hi"}, "valid email address"},
+		{[]string{plain, "--to", "alice@example.com", "--subject", "Hi"}, "plain-text body rejected", 1},
+		{[]string{symHTML, "--to", "alice@example.com", "--subject", "Hi"}, "symlink", 1},
+		{[]string{html, "--to", "alice@example.com"}, "--subject is required", 2},
+		{[]string{html, "--subject", "Hi"}, "--to is required", 2},
+		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--attach", filepath.Join(tmp, "none.pdf")}, "attachment not found", 1},
+		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--attach", symAtt}, "symlink", 1},
+		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "   "}, "--draft-id", 2},
+		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "bad?id=1"}, "--draft-id", 2},
+		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--draft-id", "../x"}, "--draft-id", 2},
+		{[]string{html, "--reply-to", "   "}, "--reply-to", 2},
+		{[]string{html, "--reply-to", "msg#frag"}, "--reply-to", 2},
+		{[]string{html, "--to", "alice@example.com", "--subject", "Hi", "--from", "   "}, "--from", 2},
+		{[]string{html, "--to", "not-an-email", "--subject", "Hi"}, "valid email address", 2},
+		{[]string{html, "--to", "alice@example.com", "--cc", "Bob <>", "--subject", "Hi"}, "valid email address", 2},
+		{[]string{html, "--to", "a@b@c", "--subject", "Hi"}, "valid email address", 2},
+		{[]string{html, "--to", "alice@example.com", "--from", "@", "--subject", "Hi"}, "valid email address", 2},
 	}
 	for _, tc := range cases {
 		res, calls := runDraftEmail(t, map[string]any{}, tc.args...)
-		if res.ExitCode != 1 || !strings.Contains(res.Stderr, tc.wantErr) || len(calls) != 0 {
-			t.Fatalf("args %v: exit=%d err=%q calls=%d want=%q", tc.args, res.ExitCode, res.Stderr, len(calls), tc.wantErr)
+		if res.ExitCode != tc.wantExit || !strings.Contains(res.Stderr, tc.wantErr) || len(calls) != 0 {
+			t.Fatalf("args %v: exit=%d err=%q calls=%d want=%q (exit %d)", tc.args, res.ExitCode, res.Stderr, len(calls), tc.wantErr, tc.wantExit)
 		}
 	}
 }

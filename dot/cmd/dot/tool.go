@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 
@@ -37,12 +38,23 @@ JSON scenario schema (requests_per_month = sessions/month for multi-turn workloa
      "cache_write_mult"?: "1.25", "cache_read_mult"?: "0.10",
      "input_per_1m", "output_per_1m", "requests_per_month", "monthly_growth"?: "0"}]}`
 
+func missingSubcommandAction(group string, valid []string) cli.ActionFunc {
+	expected := strings.Join(valid, ", ")
+	return func(_ context.Context, c *cli.Command) error {
+		if c.Args().Len() > 0 {
+			return errs.NewUsage("unknown " + group + " command: " + c.Args().First() + " (expected " + expected + ")")
+		}
+		return errs.NewUsage("missing " + group + " command (expected " + expected + ")")
+	}
+}
+
 func diagramsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
 		Name:         "diagrams",
 		Usage:        "SVG checks, variant contact sheets, and sandboxed VHS recordings",
 		Flags:        sharedFlags(),
 		OnUsageError: onUsage,
+		Action:       missingSubcommandAction("diagrams", []string{"check-svg", "gallery", "record"}),
 		Commands: []*cli.Command{
 			{
 				Name:         "check-svg",
@@ -110,6 +122,7 @@ func finopsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "Cloud and LLM unit-economics helpers",
 		Flags:        sharedFlags(),
 		OnUsageError: onUsage,
+		Action:       missingSubcommandAction("finops", []string{"tco"}),
 		Commands: []*cli.Command{
 			{
 				Name:         "tco",
@@ -139,6 +152,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "GitHub repository governance helpers",
 		Flags:        sharedFlags(),
 		OnUsageError: onUsage,
+		Action:       missingSubcommandAction("github", []string{"baseline"}),
 		Commands: []*cli.Command{
 			{
 				Name:                      "baseline",
@@ -180,6 +194,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "Google Workspace payload, extraction, pagination, and Drive upload helpers",
 		Flags:        sharedFlags(),
 		OnUsageError: onUsage,
+		Action:       missingSubcommandAction("gws", []string{"chat-body", "docs-text", "drive-upload", "pages"}),
 		Commands: []*cli.Command{
 			{
 				Name:         "chat-body",
@@ -276,6 +291,7 @@ func htmlToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "Offline HTML bundling and self-containment checks",
 		Flags:        sharedFlags(),
 		OnUsageError: onUsage,
+		Action:       missingSubcommandAction("html", []string{"bundle", "check"}),
 		Commands: []*cli.Command{
 			{
 				Name:                      "bundle",
@@ -343,6 +359,7 @@ func mailToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "Rich HTML Gmail draft composition helpers",
 		Flags:        sharedFlags(),
 		OnUsageError: onUsage,
+		Action:       missingSubcommandAction("mail", []string{"draft"}),
 		Commands: []*cli.Command{
 			{
 				Name:                      "draft",
@@ -397,6 +414,7 @@ func proposalToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 		Usage:        "Commercial proposal estimation helpers",
 		Flags:        sharedFlags(),
 		OnUsageError: onUsage,
+		Action:       missingSubcommandAction("proposal", []string{"check-estimate"}),
 		Commands: []*cli.Command{
 			{
 				Name:         "check-estimate",
@@ -426,6 +444,7 @@ func toolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Description:  "Ignores dot.yaml. Run dot tool <domain> <action> --help for contracts and schemas.",
 		Flags:        sharedFlags(),
 		OnUsageError: onUsage,
+		Action:       missingSubcommandAction("tool", []string{"diagrams", "finops", "github", "gws", "html", "mail", "proposal"}),
 		Commands: []*cli.Command{
 			diagramsToolCmd(stdin, onUsage),
 			finopsToolCmd(stdin, onUsage),

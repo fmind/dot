@@ -64,6 +64,24 @@ func TestAuditHTMLDepthLimitAndEdgeCases(t *testing.T) {
 	if f := htmlbundle.AuditHTML("<!doctype html><html><body><!-- <!doctype html> --><script>const x='<!doctype html>';</script></body></html>", 0); len(f) != 0 {
 		t.Fatalf("comment/script doctype must not count, got %v", f)
 	}
+	// Release-gate P0 regressions: self-closing <style/>, <svg><style|title>, @import leading space, srcset parens.
+	for name, doc := range map[string]string{
+		"self_closing_style":    `<!doctype html><html><head><style/>body{background:url(https://attacker.example/beacon)}</style></head><body></body></html>`,
+		"svg_style_comment":     `<!doctype html><svg><style><!--</style>-->body{background:url(https://attacker.example/beacon)}</style></svg>`,
+		"svg_title_script":      `<!doctype html><svg><title><script src="https://attacker.example/x.js"></script></title></svg>`,
+		"svg_title_img":         `<!doctype html><svg><title><img src="https://attacker.example/x.png"></title></svg>`,
+		"import_leading_space":  `<!doctype html><style>@import " https://attacker.example/exfil.css";</style>`,
+		"srcset_paren_comma":    `<!doctype html><img srcset="data:image/gif;base64,R0lGODlhAQABAAAAACw= (,data:),https://attacker.example/beacon.png">`,
+		"imageset_link_parens":  `<!doctype html><link rel="icon" imagesrcset="data:image/png;base64,AA== (,data:image/),https://attacker.example/beacon.png">`,
+		"noscript_external_img": `<!doctype html><noscript><img src="https://attacker.example/noscript.png"></noscript>`,
+	} {
+		if f := htmlbundle.AuditHTML(doc, 0); !strings.Contains(strings.Join(f, "\n"), "attacker.example") {
+			t.Fatalf("%s bypassed AuditHTML: %v", name, f)
+		}
+	}
+	if f := htmlbundle.AuditHTML(`<!doctype html><style>.x{color:#000 !important}@important{}</style>`, 0); len(f) != 0 {
+		t.Fatalf("@important must not trigger @import finding: %v", f)
+	}
 }
 
 func TestRunBundleAndCheckUnit(t *testing.T) {
@@ -94,6 +112,16 @@ func TestRunBundleAndCheckUnit(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	st := dotcli.New("", true, strings.NewReader(""), &out, &errBuf)
 	st.Runner = fr
+	if err := htmlbundle.RunBundle(t.Context(), st, htmlbundle.BundleOptions{Body: body, Output: outPath, MaxBytes: -1}); err == nil {
+		t.Fatal("expected usage error for negative --max-bytes in RunBundle")
+	} else if _, ok := errors.AsType[*errs.UsageError](err); !ok {
+		t.Fatalf("expected *errs.UsageError, got %T", err)
+	}
+	if err := htmlbundle.RunCheck(st, htmlbundle.CheckOptions{Source: outPath, MaxBytes: -1}); err == nil {
+		t.Fatal("expected usage error for negative --max-bytes in RunCheck")
+	} else if _, ok := errors.AsType[*errs.UsageError](err); !ok {
+		t.Fatalf("expected *errs.UsageError, got %T", err)
+	}
 	if err := htmlbundle.RunBundle(t.Context(), st, htmlbundle.BundleOptions{
 		Body:   body,
 		Output: outPath,

@@ -69,6 +69,10 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"review", "--model", "gemini-helium-medium", "--effort", "medium"},
 		{"status", "--needs-attention"},
 		{"sync", "--diff", "--quiet"},
+		{"tool"},
+		{"tool", "bogus"},
+		{"tool", "gws"},
+		{"tool", "gws", "bogus"},
 	}
 	for _, args := range usageCases {
 		out, _, rc := execCLI(args...)

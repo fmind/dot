@@ -455,12 +455,17 @@ func isAlwaysJSONCommand(cmd *cli.Command) bool {
 	return isAlwaysJSONPath(path)
 }
 
+func isSecretModeFlag(cur *cli.Command, a string) bool {
+	return cur.Name == "secret" && (a == "--check" || a == "--list" || a == "--set")
+}
+
 func prescanRunFlags(root *cli.Command, args []string) runFlags {
 	cur := root
 	var path []string
 	valueFlags, hasJSON := commandFlagSpecs(cur)
 	seenJSON := false
 	noColor := false
+	secretModeSeen := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -474,10 +479,11 @@ func prescanRunFlags(root *cli.Command, args []string) runFlags {
 			if cur == root && (a == "--version" || a == "-V") {
 				return runFlags{asJSON: false, noColor: noColor}
 			}
+			secretModeSeen = secretModeSeen || isSecretModeFlag(cur, a)
 			applyPrescanFlag(a, &seenJSON, &noColor)
 			continue
 		}
-		if cur.Name == "secret" {
+		if cur.Name == "secret" && !secretModeSeen {
 			break
 		}
 		if sub := findSubcommand(cur, a); sub != nil {
@@ -660,7 +666,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 					})
 				},
 			},
-			secretCmd(stdin, onUsage, onExit),
+			secretCmd(stdin, onUsage, onExit, flags),
 			{
 				Name:        "status",
 				Usage:       "Show repository status using cached upstream refs (--fetch refreshes them)",

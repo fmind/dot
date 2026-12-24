@@ -409,6 +409,9 @@ func readOptionalUTF8(path string) (string, error) {
 
 // RunBundle compiles Tailwind + daisyUI CSS, audits the assembled document, and writes it atomically.
 func RunBundle(ctx context.Context, state *dotcli.State, opts BundleOptions) error {
+	if opts.MaxBytes < 0 {
+		return errs.NewUsage("--max-bytes must be >= 0")
+	}
 	if opts.Title == "" {
 		opts.Title = "Interactive Brief"
 	}
@@ -472,6 +475,9 @@ func RunBundle(ctx context.Context, state *dotcli.State, opts BundleOptions) err
 
 // RunCheck audits an existing standalone HTML file for strict offline self-containment.
 func RunCheck(state *dotcli.State, opts CheckOptions) error {
+	if opts.MaxBytes < 0 {
+		return errs.NewUsage("--max-bytes must be >= 0")
+	}
 	htmlPath, err := validateInputFile(opts.Source, "HTML file")
 	if err != nil {
 		return err

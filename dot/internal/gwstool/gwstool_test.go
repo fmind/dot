@@ -5,12 +5,14 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/gwstool"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
@@ -31,8 +33,28 @@ func TestSessionParseAndRedact(t *testing.T) {
 		t.Fatal("session dir not cleaned up")
 	}
 
-	if got := gwstool.RedactText("Bearer ya29.secret token=abc123"); strings.Contains(got, "ya29.secret") || strings.Contains(got, "abc123") {
-		t.Fatalf("secrets leaked in %q", got)
+	for _, raw := range []string{
+		"Bearer ya29.secret token=abc123",
+		`{"access_token":"tok_json_1","refresh_token":"ref_json_2","client_secret":"sec_json_3"}`,
+		`{\"id_token\":\"id_esc_4\",\"client_secret\":\"sec_esc_5\"}`,
+	} {
+		got := gwstool.RedactText(raw)
+		for _, leak := range []string{"ya29.secret", "abc123", "tok_json_1", "ref_json_2", "sec_json_3", "id_esc_4", "sec_esc_5"} {
+			if strings.Contains(got, leak) {
+				t.Fatalf("secret %q leaked in %q", leak, got)
+			}
+		}
+	}
+	frTimeout := &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
+		RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{}, &errs.TimeoutError{Command: "gws"}
+		},
+	}
+	if _, err := gwstool.RunGWS(t.Context(), frTimeout, []string{"drive", "files", "list"}, gwstool.RunOptions{Dir: t.TempDir()}); err == nil {
+		t.Fatal("expected timeout error")
+	} else if _, ok := errors.AsType[*errs.TimeoutError](err); !ok {
+		t.Fatalf("expected *errs.TimeoutError preserved in chain, got %T: %v", err, err)
 	}
 	obj, err := gwstool.ParseGWSJSON("keyring note\n{\"ok\":true}\n", "test")
 	if err != nil || obj["ok"] != true { //nolint:revive // explicit JSON boolean check

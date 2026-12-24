@@ -276,8 +276,10 @@ func runOwner(ctx context.Context, state *dotcli.State, c *client, opts Options)
 	outcomes, err := runner.RunParallel(ctx, opts.Workers, repos, func(gctx context.Context, repo string) (outcome, error) {
 		rep, drifted, rerr := runRepository(gctx, c, repo, opts)
 		if rerr != nil {
+			if cerr := runner.CanceledErr(gctx, rerr); cerr != nil {
+				return outcome{}, cerr
+			}
 			okFalse := false
-			//nolint:nilerr // record per-repo failure so sibling repos finish
 			return outcome{
 				rep:    RepoReport{Repository: repo, OK: &okFalse, Error: rerr.Error()},
 				failed: true,

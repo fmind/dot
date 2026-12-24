@@ -308,8 +308,13 @@ func leftoverPolicies(st repoState) []string {
 		for _, item := range policies {
 			t, _ := decodeString(item["type"])
 			n, _ := decodeString(item["name"])
-			id := rawValueOrNil(item["id"])
-			found = append(found, fmt.Sprintf("%s '%s' id %v", t, n, id))
+			var idStr string
+			if idInt, ok := decodeStrictInt(item["id"]); ok {
+				idStr = strconv.FormatInt(idInt, 10)
+			} else {
+				idStr = fmt.Sprintf("%v", rawValueOrNil(item["id"]))
+			}
+			found = append(found, fmt.Sprintf("%s '%s' id %s", t, n, idStr))
 		}
 		path := fmt.Sprintf("repos/%s/environments/%s/deployment-branch-policies/ID", st.repository, name)
 		problems = append(problems, fmt.Sprintf(

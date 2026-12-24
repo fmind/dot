@@ -19,7 +19,7 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 	}
 	for _, want := range []string{
 		"complete -c dot -e",
-		"complete -c dot -f -n 'not __fish_seen_subcommand_from bundle chat-body check check-estimate check-svg docs-text draft drive-upload gallery pages privacy pull record skill status tco trust'",
+		"complete -c dot -f -n 'not __fish_seen_subcommand_from bundle chat-body check-estimate check-svg docs-text draft drive-upload gallery pages privacy pull record skill status tco trust; and not begin; __fish_seen_subcommand_from tool; and __fish_seen_subcommand_from html; and __fish_seen_subcommand_from check; end'",
 		"complete -c dot -s c -l config -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -s p -l project -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -l source -rF -d ",
@@ -27,7 +27,7 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		"complete -c dot -n '__fish_seen_subcommand_from context' -l details -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -s q -l quiet -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -s j -l json -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from skill' -a skill -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from tool; and not __fish_seen_subcommand_from skill' -a skill -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a gcp -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a github -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a workspace -d ",

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -108,8 +109,9 @@ func (c *client) gh(ctx context.Context, body any, args ...string) (string, erro
 	})
 	shown := formatCommand(args)
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return "", fmt.Errorf("%s: timed out after %d s", shown, int(ghTimeout.Seconds()))
+		_, isTimeout := errors.AsType[*errs.TimeoutError](err)
+		if isTimeout || errors.Is(err, context.DeadlineExceeded) {
+			return "", fmt.Errorf("%s: timed out after %d s: %w", shown, int(ghTimeout.Seconds()), err)
 		}
 		return "", fmt.Errorf("%s: failed to execute gh (%w)", shown, err)
 	}

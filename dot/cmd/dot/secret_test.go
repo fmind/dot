@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 
+	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -109,7 +111,7 @@ func TestDotSecretInProcess(t *testing.T) {
 		t.Fatalf("EPIPE exit = %d, want 0", rc)
 	}
 
-	// Canceled context during --set exits 130 cleanly without writing any secret or temp file.
+	// Canceled context during --set returns context.Canceled and exits 130 via production dotcli.HandleEarlyExit.
 	canceledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var setOut bytes.Buffer
@@ -118,14 +120,31 @@ func TestDotSecretInProcess(t *testing.T) {
 	var flags runFlags
 	cmd := newCommandWithExit(testkit.NewTTYReader(""), &setOut, &setErr, &unknownCmd, &flags, os.Exit)
 	err := cmd.Run(canceledCtx, []string{"dot", "secret", "--set", "CANCELED_KEY"})
-	if code, handled := handleCancelTest(canceledCtx, err, &setErr); !handled || code != 130 {
-		t.Fatalf("canceled --set = (%d, %v, stderr=%q), want 130", code, handled, setErr.String())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled --set err = %v, want context.Canceled", err)
+	}
+	if code, handled := dotcli.HandleEarlyExit(canceledCtx, err, &setErr); !handled || code != 130 {
+		t.Fatalf("HandleEarlyExit canceled --set = (%d, %v, stderr=%q), want (130, true)", code, handled, setErr.String())
 	}
 	if !strings.Contains(setErr.String(), "Cancelled.") {
 		t.Fatalf("expected Cancelled. on stderr, got %q", setErr.String())
 	}
 	if _, statErr := os.Stat(filepath.Join(secDir, "CANCELED_KEY")); statErr == nil {
 		t.Fatal("canceled --set must not create secret file")
+	}
+
+	// Trailing --json and --json=false stay synchronized between parseSecretArgs and stderr error formatting.
+	trOut, trErr, trRC := execSecret("--check", "BAD-NAME", "--json")
+	if trRC != 2 || trOut != "" {
+		t.Fatalf("trailing --json = (%q, %q, %d), want empty/2", trOut, trErr, trRC)
+	}
+	var trEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(trErr), &trEnv); err != nil || trEnv.ErrorCode != "usage_error" {
+		t.Fatalf("trailing --json error envelope = %v %+v (%q)", err, trEnv, trErr)
+	}
+	jfOut, jfErr, jfRC := execSecret("--check", "--json", "MISSING_KEY", "--json=false")
+	if jfRC != 1 || jfOut != "" || !strings.HasPrefix(jfErr, "dot: ") || strings.HasPrefix(strings.TrimSpace(jfErr), "{") {
+		t.Fatalf("--json=false override = (%q, %q, %d), want plain-text exit 1", jfOut, jfErr, jfRC)
 	}
 
 	// Plain-text --list and --check, plus error paths.
@@ -152,20 +171,6 @@ func TestDotSecretInProcess(t *testing.T) {
 			t.Fatalf("dot secret %v unexpected error envelope: %v %+v (%q)", args, err, env, jErr)
 		}
 	}
-}
-
-func handleCancelTest(ctx context.Context, err error, stderr *testkit.TTYBuffer) (int, bool) {
-	if err == nil && ctx.Err() != nil {
-		err = ctx.Err()
-	}
-	if err == nil {
-		return 0, false
-	}
-	if strings.Contains(err.Error(), "context canceled") {
-		_, _ = stderr.WriteString("Cancelled.\n")
-		return 130, true
-	}
-	return 1, false
 }
 
 func TestPromptPasswordWithCancelReader(t *testing.T) {

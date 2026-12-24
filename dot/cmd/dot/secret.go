@@ -180,8 +180,12 @@ func parseSecretArgs(args []string) secretArgs {
 	return p
 }
 
-func dispatchSecret(ctx context.Context, c *cli.Command, stdin io.Reader, onExit func(int)) error {
+func dispatchSecret(ctx context.Context, c *cli.Command, stdin io.Reader, onExit func(int), flags *runFlags) error {
 	p := parseSecretArgs(c.Args().Slice())
+	if flags != nil {
+		flags.asJSON = p.asJSON
+		flags.noColor = p.noColor || effectiveBool(c, "no-color")
+	}
 	if p.help {
 		return cli.ShowSubcommandHelp(c)
 	}
@@ -232,7 +236,7 @@ func dispatchSecret(ctx context.Context, c *cli.Command, stdin io.Reader, onExit
 	}
 }
 
-func secretCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, onExit func(int)) *cli.Command {
+func secretCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, onExit func(int), flags *runFlags) *cli.Command {
 	return &cli.Command{
 		Name:            "secret",
 		Usage:           "Inject a stored secret into a child process, or list, check, and store secrets",
@@ -247,7 +251,7 @@ func secretCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, onExit func(int)) 
 			&cli.BoolFlag{Name: "set", Usage: "Store one secret in ~/.config/dot/secrets/NAME (0600) without echoing"},
 		),
 		Action: func(ctx context.Context, c *cli.Command) error {
-			return dispatchSecret(ctx, c, stdin, onExit)
+			return dispatchSecret(ctx, c, stdin, onExit, flags)
 		},
 	}
 }

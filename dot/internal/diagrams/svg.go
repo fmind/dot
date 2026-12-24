@@ -56,7 +56,7 @@ func hasUnsafePI(text string) bool {
 			return false
 		}
 		after := text[idx+pos+2:]
-		low := strings.ToLower(after)
+		low := strings.ToLower(after[:min(len(after), 5)])
 		isXML := strings.HasPrefix(low, "xml") && len(low) > 3 &&
 			(low[3] == ' ' || low[3] == '\t' || low[3] == '\r' || low[3] == '\n' || strings.HasPrefix(low[3:], "?>"))
 		if !isXML {
@@ -147,7 +147,7 @@ func parseSVGTree(text string) (*svgNode, error) {
 
 func attrVal(node *svgNode, name string) (string, bool) {
 	for _, a := range node.attrs {
-		if a.Name.Local == name {
+		if a.Name.Space == "" && a.Name.Local == name {
 			return a.Value, true
 		}
 	}
@@ -279,7 +279,7 @@ func checkElementAttrs(tag string, node *svgNode) []string {
 				trimmed = trimmed[:60]
 			}
 			problems = append(problems, fmt.Sprintf("<%s> loads '%s'; inline the shape instead of external or raster content", tag, trimmed))
-		} else if lowName != "style" && hasUnsafeNonFragmentURL(val) {
+		} else if (a.Name.Space != "" || lowName != "style") && hasUnsafeNonFragmentURL(val) {
 			problems = append(problems, fmt.Sprintf("<%s> attribute '%s' loads a non-fragment URL; use local #id references only", tag, name))
 		}
 	}
@@ -308,32 +308,38 @@ func extractCSSFontSizes(css string) [][2]string {
 	return out
 }
 
-func checkElementStyles(tag string, node *svgNode) []string {
-	var problems []string
-	styleText := ""
+func collectElementCSSAndSizes(tag string, node *svgNode) (css string, sizes [][2]string, problems []string) {
 	if strings.EqualFold(tag, "style") {
-		styleText = iterText(node)
-	}
-	inlineStyle, _ := attrVal(node, "style")
-	if styleText != "" && hasUnsafeCSS(styleText) {
-		problems = append(problems, "<style> imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them")
-	}
-	if inlineStyle != "" && hasUnsafeCSS(inlineStyle) {
-		problems = append(problems, fmt.Sprintf("<%s> style attribute imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them", tag))
-	}
-	css := styleText
-	if inlineStyle != "" {
-		if css != "" {
-			css += "\n"
+		styleText := iterText(node)
+		if styleText != "" && hasUnsafeCSS(styleText) {
+			problems = append(problems, "<style> imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them")
 		}
-		css += inlineStyle
+		css = styleText
 	}
-	sizes := extractCSSFontSizes(css)
-	if fsAttr, ok := attrVal(node, "font-size"); ok {
-		if m := fontSizeAttrRE.FindStringSubmatch(fsAttr); m != nil {
-			sizes = append(sizes, [2]string{m[1], m[2]})
+	for _, a := range node.attrs {
+		if a.Name.Space != "" {
+			continue
+		}
+		if strings.EqualFold(a.Name.Local, "style") && a.Value != "" {
+			if hasUnsafeCSS(a.Value) {
+				problems = append(problems, fmt.Sprintf("<%s> style attribute imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them", tag))
+			}
+			if css != "" {
+				css += "\n"
+			}
+			css += a.Value
+		}
+		if strings.EqualFold(a.Name.Local, "font-size") {
+			if m := fontSizeAttrRE.FindStringSubmatch(a.Value); m != nil {
+				sizes = append(sizes, [2]string{m[1], m[2]})
+			}
 		}
 	}
+	return css, append(extractCSSFontSizes(css), sizes...), problems
+}
+
+func checkElementStyles(tag string, node *svgNode) []string {
+	_, sizes, problems := collectElementCSSAndSizes(tag, node)
 	for _, sz := range sizes {
 		num, err := strconv.ParseFloat(sz[0], 64)
 		if err != nil {
@@ -540,6 +546,9 @@ func RunCheckSVG(ctx context.Context, state *dotcli.State, opts SVGOptions) erro
 		}
 		shots, err := renderSVG(ctx, state.Runner, p, opts.RenderDir, text, w, h, hasSize)
 		if err != nil {
+			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+				return cerr
+			}
 			failed = true
 			_, _ = fmt.Fprintf(state.Stderr, "%s: render error: %v\n", p, err)
 			continue

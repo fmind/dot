@@ -79,31 +79,32 @@ func TestChatRejectsBrokenRequests(t *testing.T) {
 	cases := []struct {
 		name, text, diag string
 		args             []string
+		wantExit         int
 	}{
-		{"empty", " \n", "empty", nil},
-		{"heading", "# Heading\n", "bold label", nil},
-		{"deep-heading", "#### Deep heading\n", "3 heading levels", []string{"--syntax", "markdown"}},
-		{"table", "| A | B |\n| --- | --- |\n", "table", nil},
-		{"bold", "**bold**", "--syntax markdown", nil},
-		{"link", "[link](https://example.com)", "--syntax markdown", nil},
-		{"lang-fence", "```python\npass\n```", "language label", nil},
-		{"trailing-fence", "```\npass\n```extra", "fence", nil},
-		{"tilde-fence", "~~~python\npass\n~~~", "fence", nil},
-		{"unclosed-fence", "```\nmissing end", "close", nil},
-		{"oversized", strings.Repeat("😀", 7501), "30000-byte", nil},
-		{"empty-thread", "Ready", "thread", []string{"--thread", ""}},
-		{"wrong-thread", "Ready", "thread", []string{"--thread", "spaces/example/messages/wrong"}},
-		{"query-thread", "Ready", "thread", []string{"--thread", "spaces/a/threads/b?x=1"}},
-		{"dot-thread", "Hello", "thread", []string{"--thread", "spaces/a/threads/."}},
-		{"dotdot-thread", "Hello", "thread", []string{"--thread", "spaces/a/threads/.."}},
-		{"oversized-bytes", strings.Repeat("x", 35000), "30000-byte", nil},
+		{"empty", " \n", "empty", nil, 1},
+		{"heading", "# Heading\n", "bold label", nil, 1},
+		{"deep-heading", "#### Deep heading\n", "3 heading levels", []string{"--syntax", "markdown"}, 1},
+		{"table", "| A | B |\n| --- | --- |\n", "table", nil, 1},
+		{"bold", "**bold**", "--syntax markdown", nil, 1},
+		{"link", "[link](https://example.com)", "--syntax markdown", nil, 1},
+		{"lang-fence", "```python\npass\n```", "language label", nil, 1},
+		{"trailing-fence", "```\npass\n```extra", "fence", nil, 1},
+		{"tilde-fence", "~~~python\npass\n~~~", "fence", nil, 1},
+		{"unclosed-fence", "```\nmissing end", "close", nil, 1},
+		{"oversized", strings.Repeat("😀", 7501), "30000-byte", nil, 1},
+		{"empty-thread", "Ready", "thread", []string{"--thread", ""}, 2},
+		{"wrong-thread", "Ready", "thread", []string{"--thread", "spaces/example/messages/wrong"}, 2},
+		{"query-thread", "Ready", "thread", []string{"--thread", "spaces/a/threads/b?x=1"}, 2},
+		{"dot-thread", "Hello", "thread", []string{"--thread", "spaces/a/threads/."}, 2},
+		{"dotdot-thread", "Hello", "thread", []string{"--thread", "spaces/a/threads/.."}, 2},
+		{"oversized-bytes", strings.Repeat("x", 35000), "30000-byte", nil, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			res := runGWSHelper(t, "chat_body", tc.text, false, tc.args...)
-			if res.ExitCode != 1 || res.Stdout != "" || !strings.Contains(res.Stderr, tc.diag) {
-				t.Fatalf("expected exit 1 with %q, got %+v", tc.diag, res)
+			if res.ExitCode != tc.wantExit || res.Stdout != "" || !strings.Contains(res.Stderr, tc.diag) {
+				t.Fatalf("expected exit %d with %q, got %+v", tc.wantExit, tc.diag, res)
 			}
 		})
 	}

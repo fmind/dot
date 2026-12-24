@@ -1,10 +1,8 @@
 package htmlbundle
 
 import (
-	"errors"
 	"fmt"
 	stdhtml "html"
-	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -146,33 +144,53 @@ func emitSrcsetToken(token string, urls *[]string) {
 	*urls = append(*urls, token)
 }
 
+func isASCIIWhitespace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\f' || b == '\r'
+}
+
+// splitSrcsetURLs extracts candidate URLs per WHATWG HTML5 srcset parsing without breaking on commas inside (...) descriptors.
 func splitSrcsetURLs(raw string) []string {
 	var urls []string
 	i, n := 0, len(raw)
 	for i < n {
-		for i < n && (unicode.IsSpace(rune(raw[i])) || raw[i] == ',') {
+		for i < n && (isASCIIWhitespace(raw[i]) || raw[i] == ',') {
 			i++
 		}
 		if i >= n {
 			break
 		}
 		start := i
-		for i < n && !unicode.IsSpace(rune(raw[i])) {
+		for i < n && !isASCIIWhitespace(raw[i]) {
 			i++
 		}
 		token := raw[start:i]
 		trailingComma := strings.HasSuffix(token, ",")
 		emitSrcsetToken(strings.TrimRight(token, ","), &urls)
-		if !trailingComma {
-			for i < n && raw[i] != ',' {
-				i++
+		if trailingComma {
+			continue
+		}
+		i = skipSrcsetDescriptor(raw, i)
+	}
+	return urls
+}
+
+func skipSrcsetDescriptor(raw string, start int) int {
+	parenDepth := 0
+	for i := start; i < len(raw); i++ {
+		switch raw[i] {
+		case '(':
+			parenDepth++
+		case ')':
+			if parenDepth > 0 {
+				parenDepth--
 			}
-			if i < n && raw[i] == ',' {
-				i++
+		case ',':
+			if parenDepth == 0 {
+				return i + 1
 			}
 		}
 	}
-	return urls
+	return len(raw)
 }
 
 func assetCandidates(key, raw string) []string {
@@ -237,11 +255,23 @@ func formatIntCommas(n int) string {
 
 type auditState struct {
 	findings     []string
-	seenCSS      map[string]struct{}
+	seen         map[string]struct{}
 	doctypeCount int
 	depth        int
 	inStyle      bool
 	styleChunks  strings.Builder
+}
+
+func newAuditState(depth int) *auditState {
+	return &auditState{seen: make(map[string]struct{}), depth: depth}
+}
+
+func (a *auditState) addFinding(msg string) {
+	if _, exists := a.seen[msg]; exists {
+		return
+	}
+	a.seen[msg] = struct{}{}
+	a.findings = append(a.findings, msg)
 }
 
 func (a *auditState) auditNavigationTag(lowerTag string, attrs []html.Attribute) {
@@ -264,76 +294,72 @@ func (a *auditState) auditNavigationTag(lowerTag string, attrs []html.Attribute)
 		}
 		target := extractMetaRefreshTarget(attr.Val)
 		if target != "" && !isFragmentOrEmpty(target) {
-			a.findings = append(a.findings, fmt.Sprintf("<meta refresh>: non-inlined redirect (%s)", target))
+			a.addFinding(fmt.Sprintf("<meta refresh>: non-inlined redirect (%s)", target))
 		}
 	}
 }
 
 func (a *auditState) auditSrcdoc(value string) {
 	if a.depth >= maxSrcdocDepth {
-		a.findings = append(a.findings, "<iframe srcdoc>: exceeds max nesting depth")
+		a.addFinding("<iframe srcdoc>: exceeds max nesting depth")
 		return
 	}
-	nested := &auditState{seenCSS: make(map[string]struct{}), depth: a.depth + 1}
-	nested.scan(value)
+	nested := newAuditState(a.depth + 1)
+	nested.audit(value)
 	for _, item := range nested.findings {
-		a.findings = append(a.findings, "<iframe srcdoc>: "+item)
+		a.addFinding("<iframe srcdoc>: " + item)
 	}
 }
 
-func (a *auditState) handleStartTag(lowerTag string, attrs []html.Attribute, isSelfClosing bool) {
-	if lowerTag == "style" && !isSelfClosing {
-		a.inStyle = true
-		a.styleChunks.Reset()
-	}
+func (a *auditState) auditElementAttrs(lowerTag string, attrs []html.Attribute) {
 	allowedAttrs := assetAttrs[lowerTag]
 	a.auditNavigationTag(lowerTag, attrs)
 	for _, attr := range attrs {
 		key := attrKey(attr)
 		value := attr.Val
 		if key == "style" && value != "" {
-			auditCSSText(value, "<"+lowerTag+" style>", a.seenCSS, &a.findings)
+			auditCSSText(value, "<"+lowerTag+" style>", a.seen, &a.findings)
 		}
 		if lowerTag == "iframe" && key == "srcdoc" && strings.TrimSpace(value) != "" {
 			a.auditSrcdoc(value)
 		}
-		if slices.Contains(allowedAttrs, key) {
-			raw := strings.TrimSpace(value)
-			if raw == "" {
-				continue
-			}
-			for _, u := range assetCandidates(key, raw) {
-				if !isAllowedAssetURL(lowerTag, key, u, attrs) {
-					a.findings = append(a.findings, fmt.Sprintf("<%s %s>: non-inlined asset (%s)", lowerTag, key, u))
-				}
+		if !slices.Contains(allowedAttrs, key) {
+			continue
+		}
+		raw := strings.TrimSpace(value)
+		if raw == "" {
+			continue
+		}
+		for _, u := range assetCandidates(key, raw) {
+			if !isAllowedAssetURL(lowerTag, key, u, attrs) {
+				a.addFinding(fmt.Sprintf("<%s %s>: non-inlined asset (%s)", lowerTag, key, u))
 			}
 		}
 	}
 }
 
-func (a *auditState) flushStyle() {
-	rawCSS := a.styleChunks.String()
-	auditCSSText(rawCSS, "<style>", a.seenCSS, &a.findings)
+func (a *auditState) auditStyleText(rawCSS string) {
+	auditCSSText(rawCSS, "<style>", a.seen, &a.findings)
 	// Foreign-content <style> inside <svg>/<math> decodes HTML character references in browsers.
 	decodedCSS := stdhtml.UnescapeString(rawCSS)
 	if decodedCSS != rawCSS {
-		auditCSSText(decodedCSS, "<style>", a.seenCSS, &a.findings)
+		auditCSSText(decodedCSS, "<style>", a.seen, &a.findings)
 	}
+}
+
+func (a *auditState) flushStyle() {
+	a.auditStyleText(a.styleChunks.String())
 	a.inStyle = false
 	a.styleChunks.Reset()
 }
 
-func (a *auditState) scan(htmlText string) {
+func (a *auditState) scanTokens(htmlText string) {
 	z := html.NewTokenizer(strings.NewReader(htmlText))
 	for {
-		tt := z.Next()
-		switch tt {
+		switch z.Next() {
 		case html.ErrorToken:
 			if a.inStyle {
 				a.flushStyle()
-			}
-			if errors.Is(z.Err(), io.EOF) {
-				return
 			}
 			return
 		case html.DoctypeToken:
@@ -343,10 +369,15 @@ func (a *auditState) scan(htmlText string) {
 			}
 		case html.StartTagToken:
 			tok := z.Token()
-			a.handleStartTag(strings.ToLower(tok.Data), tok.Attr, false)
+			lowerTag := strings.ToLower(tok.Data)
+			if lowerTag == "style" {
+				a.inStyle = true
+				a.styleChunks.Reset()
+			}
+			a.auditElementAttrs(lowerTag, tok.Attr)
 		case html.SelfClosingTagToken:
 			tok := z.Token()
-			a.handleStartTag(strings.ToLower(tok.Data), tok.Attr, true)
+			a.auditElementAttrs(strings.ToLower(tok.Data), tok.Attr)
 		case html.EndTagToken:
 			if a.inStyle && strings.EqualFold(z.Token().Data, "style") {
 				a.flushStyle()
@@ -361,11 +392,53 @@ func (a *auditState) scan(htmlText string) {
 	}
 }
 
+func collectNodeText(n *html.Node, b *strings.Builder) {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.TextNode {
+			b.WriteString(c.Data)
+		} else {
+			collectNodeText(c, b)
+		}
+	}
+}
+
+func (a *auditState) walkDOM(n *html.Node) {
+	if n.Type == html.ElementNode {
+		lowerTag := strings.ToLower(n.Data)
+		a.auditElementAttrs(lowerTag, n.Attr)
+		if lowerTag == "style" {
+			var b strings.Builder
+			collectNodeText(n, &b)
+			a.auditStyleText(b.String())
+		}
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		a.walkDOM(c)
+	}
+}
+
+func (a *auditState) scanDOM(htmlText string, scripting bool) {
+	doc, err := html.ParseWithOptions(strings.NewReader(htmlText), html.ParseOptionEnableScripting(scripting))
+	if err != nil {
+		a.addFinding("document: HTML5 parser failed: " + err.Error())
+		return
+	}
+	a.walkDOM(doc)
+}
+
+func (a *auditState) audit(htmlText string) {
+	// Token pass retains exact doctype counts, duplicate attributes, and unclosed <style> text.
+	a.scanTokens(htmlText)
+	// Dual HTML5 tree-builder passes close tokenizer differentials for <style/>, <svg><style|title>, and <noscript>.
+	a.scanDOM(htmlText, false)
+	a.scanDOM(htmlText, true)
+}
+
 // AuditHTML returns offline self-containment and document hygiene violations for an HTML document.
 func AuditHTML(htmlText string, maxBytes int) []string {
 	var findings []string
-	state := &auditState{seenCSS: make(map[string]struct{})}
-	state.scan(htmlText)
+	state := newAuditState(0)
+	state.audit(htmlText)
 	switch state.doctypeCount {
 	case 0:
 		findings = append(findings, "document: missing <!doctype html> declaration")
