@@ -203,8 +203,7 @@ func fileMD5AndSize(path string) (string, int64, error) {
 }
 
 func copyFile(src, dst string) error {
-	//nolint:gosec // G304: src was validated by fsx.RejectSymlinkChain.
-	in, err := os.Open(src)
+	in, err := fsx.OpenRegularNoFollow(src, "source")
 	if err != nil {
 		return err
 	}

@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -286,20 +286,14 @@ func readBoundedDocsInput(stdin io.Reader, source string) ([]byte, error) {
 	if source == "-" {
 		data, err = io.ReadAll(io.LimitReader(stdin, limit))
 	} else {
-		info, lerr := os.Lstat(source)
-		if lerr != nil {
+		var rerr error
+		data, rerr = fsx.ReadRegularSafe(source, "input file", maxDocsInputBytes)
+		if rerr != nil {
+			if errors.Is(rerr, fsx.ErrSymlink) {
+				return nil, rerr
+			}
 			return nil, fmt.Errorf("unreadable input file (OSError): %s", source)
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return nil, errors.New("refusing symlinked input file")
-		}
-		//nolint:gosec // G304: source is a user-supplied JSON file checked against symlinks.
-		f, oerr := os.Open(source)
-		if oerr != nil {
-			return nil, fmt.Errorf("unreadable input file (OSError): %s", source)
-		}
-		defer func() { _ = f.Close() }()
-		data, err = io.ReadAll(io.LimitReader(f, limit))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("unreadable input file (OSError): %s", source)

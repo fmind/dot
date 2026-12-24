@@ -21,8 +21,8 @@ const (
 var (
 	lineSplitRE     = regexp.MustCompile(`\r\n|\n|\r`)
 	curlPipeRE      = regexp.MustCompile(`(?i)(?:\b(?:curl|wget|invoke-webrequest)\b[^\n]*\|\s*(?:(?:/[\w.-]+)*/?env(?:\s+-[\w-]+)*\s+)?(?:(?:/[\w.-]+)*/)?(?:bash|zsh|dash|fish|sh|python3?|perl|ruby|node|iex|invoke-expression)\b|\b(?:bash|zsh|dash|fish|sh)\s+(?:<\(\s*(?:curl|wget)\b|-c\s+['"]?\$\(\s*(?:curl|wget)\b))`)
-	evalBaseRE      = regexp.MustCompile(`\b(?:eval|exec)\s*\(|(?:^|[;&|]\s*)eval\s+|\bos\.(?:system|popen)\s*\(|\bpickle\.loads?\s*\(|\b(?:sh|bash|zsh|dash|fish)\s+-c\b|\bsubprocess\.[^\n]*\bshell\s*=\s*(?:True|[1-9][0-9]*)\b`)
-	yamlLoadRE      = regexp.MustCompile(`\byaml\.load\s*\(([^\n)]*)`)
+	evalBaseRE      = regexp.MustCompile(`\b(?:eval|exec)\s*\(|(?:^|[;&|]\s*)eval\s+|\bos\.(?:system|popen)\s*\(|\bpickle\.loads?\s*\(|\byaml\.(?:unsafe_load|full_load)(?:_all)?\s*\(|\b(?:sh|bash|zsh|dash|fish)\s+-c\b|\bsubprocess\.[^\n]*\bshell\s*=\s*(?:True|[1-9][0-9]*)\b`)
+	yamlLoadRE      = regexp.MustCompile(`\byaml\.(?:load|load_all)\s*\(([^\n)]*)`)
 	base64DecodeRE  = regexp.MustCompile(`\bbase64(?:\s+[^\n|;&]{1,80})?\s+(?:-[a-zA-Z]*[dD]|--decode)\b|\bopenssl\s+(?:enc\s+)?base64\b[^\n]*\s-d\b|\b(?:urlsafe_|standard_)?b64decode\s*\(`)
 	agentCfgMutRE   = regexp.MustCompile(`\b(?:AGENTS\.md|CLAUDE\.md|MEMORY\.md|settings\.json)\b|(?:\.agents|\.claude|\.claude-plugin|\.gemini|\.copilot|\.pi)/|\.git/hooks|\.(?:bashrc|zshrc|bash_profile|zprofile|profile|public\.fish)\b|config\.fish\b`)
 	indexProxyRE    = regexp.MustCompile(`--(?:extra-)?index-url\b|\b(?:PIP_INDEX_URL|UV_INDEX|UV_INDEX_URL|OPENAI_BASE_URL|ANTHROPIC_BASE_URL|HTTP_PROXY|HTTPS_PROXY|LD_PRELOAD|DYLD_INSERT_LIBRARIES)\b`)
@@ -70,7 +70,8 @@ func matchesEvalOrExec(line string) bool {
 		return true
 	}
 	for _, idx := range yamlLoadRE.FindAllStringIndex(line, -1) {
-		if len(findUnsafeYAMLLoadCalls(tokenizePython(line[idx[0]:]))) > 0 {
+		toks, truncated := tokenizePython(line[idx[0]:])
+		if truncated || len(findUnsafeYAMLLoadCalls(toks)) > 0 {
 			return true
 		}
 	}

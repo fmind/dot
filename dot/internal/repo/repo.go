@@ -67,7 +67,7 @@ func gitFailure(args []string, res runner.CommandResult) string {
 func runGit(ctx context.Context, s *cli.State, dir string, args []string, deadline time.Time) (string, error) {
 	rem := time.Until(deadline)
 	if rem <= 0 {
-		return "", errors.New("repository operation timed out")
+		return "", &errs.TimeoutError{Command: "git"}
 	}
 	res, err := s.Runner.Run(ctx, append([]string{"git"}, args...), runner.RunOptions{
 		Dir:      dir,

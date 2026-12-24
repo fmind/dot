@@ -238,7 +238,7 @@ func buildDoctorRows(shown []CheckResult, quiet bool) [][]string {
 			unhealthyTools++
 		}
 		detail := item.Details
-		if item.Name == "disk" && item.Path != "" {
+		if item.Path != "" && item.Path != item.Name && !strings.Contains(detail, item.Path) {
 			detail = item.Details + " (" + item.Path + ")"
 		}
 		rows = append(rows, []string{item.Group, item.Name, strings.ToUpper(item.Status), detail})
@@ -337,9 +337,6 @@ func runWorkstationDoctor(ctx context.Context, s *cli.State, home string, opts O
 }
 
 func runHeadroomDoctor(ctx context.Context, s *cli.State, home string, opts Options) ([]CheckResult, error) {
-	if opts.Fix || opts.Deep {
-		return nil, errs.NewUsage("--headroom cannot be combined with --fix or --deep")
-	}
 	results, err := headroomResults(ctx, home, s.Runner)
 	if err != nil {
 		return nil, err
@@ -356,15 +353,18 @@ func runHeadroomDoctor(ctx context.Context, s *cli.State, home string, opts Opti
 
 // Run executes `dot doctor` and writes text or JSON output.
 func Run(ctx context.Context, s *cli.State, opts Options) error {
-	home, err := s.ResolveHome()
-	if err != nil {
-		return err
-	}
 	if opts.Details && !opts.Headroom {
 		return errs.NewUsage("--details requires --headroom")
 	}
 	if opts.Details && opts.Quiet {
 		return errs.NewUsage("--details cannot be combined with --quiet")
+	}
+	if opts.Headroom && (opts.Fix || opts.Deep) {
+		return errs.NewUsage("--headroom cannot be combined with --fix or --deep")
+	}
+	home, err := s.ResolveHome()
+	if err != nil {
+		return err
 	}
 	var results []CheckResult
 	if opts.Headroom {

@@ -11,11 +11,41 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-var (
-	fishPathCommands = []string{"bundle", "chat-body", "check-estimate", "check-svg", "diff", "docs-text", "draft", "drive-upload", "gallery", "pages", "privacy", "pull", "record", "repo", "skill", "status", "tco", "trust"}
-	fishPathFlags    = map[string]bool{"attach": true, "config": true, "daisyui-dir": true, "dir": true, "extra-css": true, "extract": true, "head-file": true, "output": true, "project": true, "render": true, "scan": true, "schema": true, "script-file": true, "source": true}
-	fishGlobalFlags  = map[string]bool{"config": true, "no-color": true}
+const (
+	metaFishPathArgs  = "fish_path_args"
+	metaFishPathFlags = "fish_path_flags"
 )
+
+func fishMeta(pathArgs bool, pathFlags ...string) map[string]any {
+	m := make(map[string]any, 2)
+	if pathArgs {
+		m[metaFishPathArgs] = true
+	}
+	if len(pathFlags) > 0 {
+		set := make(map[string]bool, len(pathFlags))
+		for _, name := range pathFlags {
+			set[name] = true
+		}
+		m[metaFishPathFlags] = set
+	}
+	return m
+}
+
+func hasPathArgs(cmd *cli.Command) bool {
+	if cmd.Metadata == nil {
+		return false
+	}
+	v, _ := cmd.Metadata[metaFishPathArgs].(bool)
+	return v
+}
+
+func pathFlagsFor(cmd *cli.Command) map[string]bool {
+	if cmd.Metadata == nil {
+		return nil
+	}
+	m, _ := cmd.Metadata[metaFishPathFlags].(map[string]bool)
+	return m
+}
 
 func escapeFishSingleQuote(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
@@ -23,7 +53,7 @@ func escapeFishSingleQuote(s string) string {
 	return s
 }
 
-func fishFlagParts(f cli.Flag) (short, long, usage string, takesValue, isPath, ok bool) {
+func fishFlagParts(f cli.Flag, pathFlags map[string]bool) (short, long, usage string, takesValue, isPath, ok bool) {
 	names := f.Names()
 	if len(names) == 0 {
 		return "", "", "", false, false, false
@@ -39,12 +69,12 @@ func fishFlagParts(f cli.Flag) (short, long, usage string, takesValue, isPath, o
 		usage = strings.TrimSpace(doc.GetUsage())
 		takesValue = doc.TakesValue()
 	}
-	isPath = fishPathFlags[long]
+	isPath = pathFlags[long]
 	return short, long, usage, takesValue, isPath, true
 }
 
-func formatFishFlagLine(condition string, f cli.Flag) (line, key string, ok bool) {
-	short, long, usage, takesValue, isPath, valid := fishFlagParts(f)
+func formatFishFlagLine(condition string, f cli.Flag, pathFlags map[string]bool) (line, key string, ok bool) {
+	short, long, usage, takesValue, isPath, valid := fishFlagParts(f, pathFlags)
 	if !valid {
 		return "", "", false
 	}
@@ -114,16 +144,82 @@ func isLocalFlag(f cli.Flag) bool {
 	return ok && lf.IsLocal()
 }
 
-func writeCommandCompletions(b *strings.Builder, cmd *cli.Command, ancestors []string, inheritedFlags map[string]bool) {
-	chain := append(slices.Clone(ancestors), cmd.Name)
-	seenParts := make([]string, len(chain))
+type fishTreeIndex struct {
+	nameCounts map[string]int
+	ancestors  map[string][][]string
+	pathChains [][]string
+}
+
+func indexFishTree(root *cli.Command) fishTreeIndex {
+	idx := fishTreeIndex{
+		nameCounts: make(map[string]int),
+		ancestors:  make(map[string][][]string),
+	}
+	var walk func(cmd *cli.Command, chain []string)
+	walk = func(cmd *cli.Command, chain []string) {
+		for _, child := range visibleSubcommands(cmd.Commands) {
+			next := append(slices.Clone(chain), child.Name)
+			idx.nameCounts[child.Name]++
+			idx.ancestors[child.Name] = append(idx.ancestors[child.Name], slices.Clone(chain))
+			if hasPathArgs(child) {
+				idx.pathChains = append(idx.pathChains, next)
+			}
+			walk(child, next)
+		}
+	}
+	walk(root, nil)
+	return idx
+}
+
+func fishSeenCondition(chain []string, idx fishTreeIndex) string {
+	var b strings.Builder
 	for i, name := range chain {
-		seenParts[i] = "__fish_seen_subcommand_from " + name
+		if i > 0 {
+			b.WriteString("; and ")
+		}
+		b.WriteString("__fish_seen_subcommand_from ")
+		b.WriteString(name)
 	}
-	seenCond := strings.Join(seenParts, "; and ")
-	if len(ancestors) == 0 && cmd.Name == "check" {
-		seenCond = "__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from tool"
+	if len(chain) == 1 && idx.nameCounts[chain[0]] > 1 {
+		seen := make(map[string]bool)
+		for _, otherChain := range idx.ancestors[chain[0]] {
+			if len(otherChain) > 0 && !seen[otherChain[0]] {
+				seen[otherChain[0]] = true
+				b.WriteString("; and not __fish_seen_subcommand_from ")
+				b.WriteString(otherChain[0])
+			}
+		}
 	}
+	return b.String()
+}
+
+func fishNoPathCondition(idx fishTreeIndex) string {
+	var simple []string
+	var collided [][]string
+	for _, chain := range idx.pathChains {
+		leaf := chain[len(chain)-1]
+		if idx.nameCounts[leaf] == 1 {
+			simple = append(simple, leaf)
+		} else {
+			collided = append(collided, chain)
+		}
+	}
+	slices.Sort(simple)
+	parts := make([]string, 0, 1+len(collided))
+	parts = append(parts, "not __fish_seen_subcommand_from "+strings.Join(simple, " "))
+	for _, chain := range collided {
+		checks := make([]string, len(chain))
+		for i, name := range chain {
+			checks[i] = "__fish_seen_subcommand_from " + name
+		}
+		parts = append(parts, "not begin; "+strings.Join(checks, "; and ")+"; end")
+	}
+	return strings.Join(parts, "; and ")
+}
+
+func writeCommandCompletions(b *strings.Builder, cmd *cli.Command, ancestors []string, inheritedFlags, globalFlags map[string]bool, idx fishTreeIndex) {
+	chain := append(slices.Clone(ancestors), cmd.Name)
+	seenCond := fishSeenCondition(chain, idx)
 	children := visibleSubcommands(cmd.Commands)
 	childCond := ""
 	if len(children) > 0 {
@@ -131,14 +227,15 @@ func writeCommandCompletions(b *strings.Builder, cmd *cli.Command, ancestors []s
 	}
 	parentFlags := make(map[string]bool, len(inheritedFlags)+len(cmd.Flags))
 	maps.Copy(parentFlags, inheritedFlags)
+	cmdPathFlags := pathFlagsFor(cmd)
 	for _, f := range cmd.Flags {
 		cond := seenCond
 		localOnly := len(children) > 0 && isLocalFlag(f)
 		if localOnly {
 			cond = childCond
 		}
-		line, key, ok := formatFishFlagLine(cond, f)
-		if !ok || fishGlobalFlags[key] || inheritedFlags[key] {
+		line, key, ok := formatFishFlagLine(cond, f, cmdPathFlags)
+		if !ok || globalFlags[key] || inheritedFlags[key] {
 			continue
 		}
 		if !localOnly {
@@ -152,30 +249,36 @@ func writeCommandCompletions(b *strings.Builder, cmd *cli.Command, ancestors []s
 	}
 	for _, child := range children {
 		fmt.Fprintf(b, "complete -c dot -f -n '%s' -a %s -d '%s'\n", childCond, child.Name, escapeFishSingleQuote(strings.TrimSpace(child.Usage)))
-		writeCommandCompletions(b, child, chain, parentFlags)
+		writeCommandCompletions(b, child, chain, parentFlags, globalFlags, idx)
 	}
 }
 
 func renderFishCompletion(root *cli.Command) string {
+	idx := indexFishTree(root)
 	var b strings.Builder
 	b.WriteString("# Generated by dot completion fish\n")
 	b.WriteString("complete -c dot -e\n")
-	fmt.Fprintf(&b, "complete -c dot -f -n 'not __fish_seen_subcommand_from %s; and not begin; __fish_seen_subcommand_from tool; and __fish_seen_subcommand_from html; and __fish_seen_subcommand_from check; end'\n", strings.Join(fishPathCommands, " "))
+	if len(idx.pathChains) > 0 {
+		fmt.Fprintf(&b, "complete -c dot -f -n '%s'\n", fishNoPathCondition(idx))
+	}
 
 	topCmds := visibleSubcommands(root.Commands)
 	noTopCond := "not __fish_seen_subcommand_from " + strings.Join(commandNames(topCmds), " ")
+	rootPathFlags := pathFlagsFor(root)
+	globalFlags := make(map[string]bool)
 
 	for _, f := range root.Flags {
-		line, key, ok := formatFishFlagLine("", f)
+		line, key, ok := formatFishFlagLine("", f, rootPathFlags)
 		if !ok {
 			continue
 		}
-		if fishGlobalFlags[key] {
+		if !isLocalFlag(f) {
+			globalFlags[key] = true
 			b.WriteString(line + "\n")
 			continue
 		}
 		// Root-only flags such as -V/--version apply only before any subcommand.
-		if line, _, ok := formatFishFlagLine(noTopCond, f); ok {
+		if line, _, ok := formatFishFlagLine(noTopCond, f, rootPathFlags); ok {
 			b.WriteString(line + "\n")
 		}
 	}
@@ -184,7 +287,7 @@ func renderFishCompletion(root *cli.Command) string {
 		fmt.Fprintf(&b, "complete -c dot -f -n '%s' -a %s -d '%s'\n", noTopCond, cmd.Name, escapeFishSingleQuote(strings.TrimSpace(cmd.Usage)))
 	}
 	for _, cmd := range topCmds {
-		writeCommandCompletions(&b, cmd, nil, nil)
+		writeCommandCompletions(&b, cmd, nil, nil, globalFlags, idx)
 	}
 	return b.String()
 }

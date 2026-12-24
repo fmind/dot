@@ -62,6 +62,7 @@ func diagramsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 				Name:         "check-svg",
 				Usage:        "Check hand-authored SVGs and optionally render isolated Chrome previews",
 				ArgsUsage:    "<svg>...",
+				Metadata:     fishMeta(true, "render"),
 				Flags:        append(sharedFlags(), &cli.Float64Flag{Name: "width", Value: 960, Usage: "Expected viewBox width; 0 skips the check"}, &cli.StringFlag{Name: "render", Usage: "Also write brand and fallback-font PNGs to DIR"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -80,6 +81,7 @@ func diagramsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 				Name:         "gallery",
 				Usage:        "Build a numbered light/dark HTML contact sheet of visual variants",
 				ArgsUsage:    "<folder>",
+				Metadata:     fishMeta(true),
 				Flags:        append(sharedFlags(), &cli.StringFlag{Name: "title", Value: "Variants", Usage: "Sheet heading"}, &cli.BoolFlag{Name: "png", Usage: "Also screenshot gallery.html with Chrome or Chromium"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -98,6 +100,7 @@ func diagramsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 				Name:         "record",
 				Usage:        "Validate and record a VHS tape in a clean temporary HOME",
 				ArgsUsage:    "<font> [tape]",
+				Metadata:     fishMeta(true),
 				Flags:        append(sharedFlags(), &cli.IntFlag{Name: "validate-timeout", Value: 15, Usage: "Validation timeout in seconds"}, &cli.IntFlag{Name: "timeout", Value: 120, Usage: "Recording timeout in seconds"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -134,6 +137,7 @@ func finopsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Usage:        "Compute deterministic Decimal cloud + LLM TCO, compaction, P90 spikes, and cache breakeven",
 				ArgsUsage:    "<scenario>",
 				Description:  finopsSchemaDesc,
+				Metadata:     fishMeta(true),
 				Flags:        append(sharedFlags(), &cli.IntFlag{Name: "months", Value: 12, Usage: "Horizon length in months (1-1200)"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
@@ -234,6 +238,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "chat-body",
 				Usage:        "Prepare a validated Google Chat text request JSON payload without sending",
 				ArgsUsage:    "<input>",
+				Metadata:     fishMeta(true),
 				Flags:        append(sharedFlags(), &cli.StringFlag{Name: "syntax", Value: "chat", Usage: "Markup mode: chat or markdown"}, &cli.StringFlag{Name: "thread", Usage: "Existing spaces/SPACE/threads/THREAD resource name"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
@@ -252,6 +257,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "docs-text",
 				Usage:        "Extract labeled text sections from saved Google Docs JSON",
 				ArgsUsage:    "<input>",
+				Metadata:     fishMeta(true),
 				Flags:        append(sharedFlags(), jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
@@ -265,6 +271,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:      "drive-upload",
 				Usage:     "Upload or upsert a local file to Google Drive via isolated gws with read-back checks",
 				ArgsUsage: "<source>",
+				Metadata:  fishMeta(true),
 				Flags: append(sharedFlags(),
 					&cli.StringFlag{Name: "drive-folder", Usage: "Target Drive folder ID"},
 					&cli.StringFlag{Name: "file-id", Usage: "Existing Drive file ID to update in place"},
@@ -302,6 +309,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "pages",
 				Usage:        "Combine saved gws JSON/NDJSON pages while retaining completeness checks",
 				ArgsUsage:    "<input>",
+				Metadata:     fishMeta(true),
 				Flags:        append(sharedFlags(), &cli.StringFlag{Name: "items", Required: true, Usage: "Top-level array key, e.g. files, messages, spaces, items"}, &cli.BoolFlag{Name: "allow-incomplete", Usage: "Emit partial data with complete=false"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
@@ -332,6 +340,7 @@ func htmlToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Usage:                     "Compile Tailwind + daisyUI CSS and build one offline HTML file",
 				ArgsUsage:                 "<body>",
 				DisableSliceFlagSeparator: true,
+				Metadata:                  fishMeta(true, "output", "scan", "head-file", "script-file", "extra-css", "daisyui-dir"),
 				Flags: append(sharedFlags(),
 					&cli.StringFlag{Name: "output", Aliases: []string{"o"}, Required: true, Usage: "Output self-contained .html path"},
 					&cli.StringFlag{Name: "title", Value: "Interactive Brief", Usage: "HTML document <title>"},
@@ -370,6 +379,7 @@ func htmlToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "check",
 				Usage:        "Validate an existing .html file for strict offline self-containment",
 				ArgsUsage:    "<source>",
+				Metadata:     fishMeta(true),
 				Flags:        append(sharedFlags(), &cli.IntFlag{Name: "max-bytes", Value: htmlbundle.DefaultMaxBytes, Usage: "Max file size in bytes (0 disables)"}, jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
@@ -400,6 +410,7 @@ func mailToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Usage:                     "Create or update a rich HTML multipart Gmail draft without sending",
 				ArgsUsage:                 "<input>",
 				DisableSliceFlagSeparator: true,
+				Metadata:                  fishMeta(true, "attach"),
 				Flags: append(sharedFlags(),
 					&cli.StringSliceFlag{Name: "to", Usage: "To recipient(s), comma-separated"},
 					&cli.StringSliceFlag{Name: "cc", Usage: "CC recipient(s), comma-separated"},
@@ -455,6 +466,7 @@ func miseToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:                      "audit",
 				Usage:                     "Audit mise lockfiles, warning on unfixed advisories and failing on fixable ones",
 				DisableSliceFlagSeparator: true,
+				Metadata:                  fishMeta(false, "dir"),
 				Flags: append(sharedFlags(),
 					&cli.StringSliceFlag{Name: "dir", Usage: "Project directory containing mise.lock (repeatable; defaults to current directory)"},
 					&cli.BoolFlag{Name: "global", Usage: "Also audit the global workstation mise lock"},
@@ -478,6 +490,7 @@ func miseToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:                      "upgrade",
 				Usage:                     "Lock bumped project mise tools before installing them under locked mode",
 				DisableSliceFlagSeparator: true,
+				Metadata:                  fishMeta(false, "dir"),
 				Flags: append(sharedFlags(),
 					&cli.StringSliceFlag{Name: "exclude", Usage: "Tool name to hold back from upgrading (repeatable)"},
 					&cli.StringFlag{Name: "dir", Usage: "Project directory containing mise.toml (defaults to current directory)"},
@@ -514,6 +527,7 @@ func proposalToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 				Usage:        "Validate WBS P10/P50/P90 effort estimates and compute exact Decimal totals",
 				ArgsUsage:    "<spec>",
 				Description:  proposalSchemaDesc,
+				Metadata:     fishMeta(true),
 				Flags:        append(sharedFlags(), jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {

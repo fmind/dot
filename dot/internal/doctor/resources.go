@@ -76,24 +76,40 @@ func dirSizeBytes(ctx context.Context, root string) (int64, error) {
 	return total, err
 }
 
-func resolveEnvPathOrFallback(ctx context.Context, r runner.Runner, cmd []string, envVar, fallback string) string {
-	if v := strings.TrimSpace(os.Getenv(envVar)); v != "" {
-		return v
+func queryGoCacheDirs(ctx context.Context, r runner.Runner) (modCache, buildCache string) {
+	if _, ok := r.Which("go"); !ok {
+		return "", ""
 	}
-	if len(cmd) == 0 {
-		return fallback
-	}
-	if _, ok := r.Which(cmd[0]); !ok {
-		return fallback
-	}
-	res, err := r.Run(ctx, cmd, runner.RunOptions{Timeout: cacheProbeTimeout, Check: false})
+	res, err := r.Run(ctx, []string{"go", "env", "GOMODCACHE", "GOCACHE"}, runner.RunOptions{Timeout: cacheProbeTimeout, Check: false})
 	if err != nil || res.ReturnCode != 0 {
-		return fallback
+		return "", ""
 	}
-	if out := strings.TrimSpace(res.Stdout); out != "" {
-		return out
+	lines := strings.Split(strings.TrimRight(res.Stdout, "\r\n"), "\n")
+	if len(lines) != 2 {
+		return "", ""
 	}
-	return fallback
+	return strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1])
+}
+
+func resolveGoCacheDirs(ctx context.Context, r runner.Runner, home string) (modCache, buildCache string) {
+	modCache = strings.TrimSpace(os.Getenv("GOMODCACHE"))
+	buildCache = strings.TrimSpace(os.Getenv("GOCACHE"))
+	if modCache == "" || buildCache == "" {
+		qMod, qBuild := queryGoCacheDirs(ctx, r)
+		if modCache == "" {
+			modCache = qMod
+		}
+		if buildCache == "" {
+			buildCache = qBuild
+		}
+	}
+	if modCache == "" {
+		modCache = filepath.Join(home, "go", "pkg", "mod")
+	}
+	if buildCache == "" {
+		buildCache = filepath.Join(home, ".cache", "go-build")
+	}
+	return modCache, buildCache
 }
 
 func inspectDirCache(ctx context.Context, name, home, p string) ([]CacheUsage, error) {
@@ -163,12 +179,13 @@ func dockerCacheUsage(ctx context.Context, r runner.Runner) ([]CacheUsage, error
 }
 
 func cacheDetails(ctx context.Context, home string, r runner.Runner) ([]CacheUsage, error) {
+	modCache, buildCache := resolveGoCacheDirs(ctx, r, home)
 	probes := []func(context.Context) ([]CacheUsage, error){
 		func(c context.Context) ([]CacheUsage, error) {
-			return inspectDirCache(c, "go-mod-cache", home, resolveEnvPathOrFallback(c, r, []string{"go", "env", "GOMODCACHE"}, "GOMODCACHE", filepath.Join(home, "go", "pkg", "mod")))
+			return inspectDirCache(c, "go-mod-cache", home, modCache)
 		},
 		func(c context.Context) ([]CacheUsage, error) {
-			return inspectDirCache(c, "go-build-cache", home, resolveEnvPathOrFallback(c, r, []string{"go", "env", "GOCACHE"}, "GOCACHE", filepath.Join(home, ".cache", "go-build")))
+			return inspectDirCache(c, "go-build-cache", home, buildCache)
 		},
 		func(c context.Context) ([]CacheUsage, error) {
 			return inspectDirCache(c, "uv-cache", home, config.EnvPath("UV_CACHE_DIR", filepath.Join(home, ".cache", "uv"), home))

@@ -4,6 +4,7 @@ package diffcheck
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -156,28 +157,53 @@ func (s *diffScanner) recordAddedLine(path string, line int) {
 	lines[line] = true
 }
 
+func unquoteGitPath(raw string) string {
+	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+		if unquoted, err := strconv.Unquote(raw); err == nil {
+			return unquoted
+		}
+	}
+	return raw
+}
+
+func stripDiffPrefix(raw, prefix string) string {
+	return strings.TrimPrefix(unquoteGitPath(raw), prefix)
+}
+
+func (s *diffScanner) feedHeaderPlus(raw string) {
+	if raw == "/dev/null" {
+		s.cur = s.curOld
+		if isGateConfig(s.cur) != "" {
+			s.findings = append(s.findings, Finding{
+				Path:   s.cur,
+				Kind:   "gate_weakening",
+				Detail: "deleted gate config: " + s.cur,
+			})
+		}
+		return
+	}
+	s.cur = stripDiffPrefix(raw, "b/")
+	if isGateConfig(s.cur) == "golangci" {
+		s.changedConfigs[s.cur] = true
+	}
+	if isGoFile(s.cur) {
+		s.changedGoFiles[s.cur] = true
+	}
+}
+
 func (s *diffScanner) feed(line string) {
 	switch {
 	case strings.HasPrefix(line, "diff --git "):
 		s.curOld, s.cur, s.inHunk, s.newLine = "", "", false, 0
 	case !s.inHunk && strings.HasPrefix(line, "--- "):
-		if strings.HasPrefix(line, "--- a/") {
-			s.curOld = strings.TrimPrefix(line[4:], "a/")
-		} else {
+		p := stripDiffPrefix(line[4:], "a/")
+		if p == "/dev/null" {
 			s.curOld = ""
+		} else {
+			s.curOld = p
 		}
 	case !s.inHunk && strings.HasPrefix(line, "+++ "):
-		if line == "+++ /dev/null" {
-			s.cur = s.curOld
-		} else {
-			s.cur = strings.TrimPrefix(line[4:], "b/")
-			if isGateConfig(s.cur) == "golangci" {
-				s.changedConfigs[s.cur] = true
-			}
-			if isGoFile(s.cur) {
-				s.changedGoFiles[s.cur] = true
-			}
-		}
+		s.feedHeaderPlus(line[4:])
 	case strings.HasPrefix(line, "@@ "):
 		s.inHunk = true
 		if m := hunkHeaderRe.FindStringSubmatch(line); m != nil {
@@ -185,7 +211,7 @@ func (s *diffScanner) feed(line string) {
 		}
 	case s.inHunk && strings.HasPrefix(line, "-"):
 		body := line[1:]
-		if (isGoTestFile(s.cur) && goAssertRe.MatchString(body)) || (isPyTestFile(s.cur) && pyAssertRe.MatchString(body)) {
+		if (isGoTestFile(s.cur) && goAssertRe.MatchString(stripGoCodeOnly(body))) || (isPyTestFile(s.cur) && pyAssertRe.MatchString(stripPyCodeOnly(body))) {
 			s.bump(s.cur, false)
 		}
 	case s.inHunk && strings.HasPrefix(line, "+"):
@@ -208,12 +234,14 @@ func skipQuoted(s string, start int, quote byte, allowEscape bool) int {
 	return len(s)
 }
 
-func stripGoLine(line string) string {
+func stripGoLineMode(line string, keepComment bool) string {
 	var b strings.Builder
 	b.Grow(len(line))
 	for i := 0; i < len(line); {
 		if strings.HasPrefix(line[i:], "//") {
-			b.WriteString(line[i:])
+			if keepComment {
+				b.WriteString(line[i:])
+			}
 			return b.String()
 		}
 		if q := line[i]; q == '"' || q == '\'' || q == '`' {
@@ -228,7 +256,15 @@ func stripGoLine(line string) string {
 	return b.String()
 }
 
-func stripPyLineStateful(line, openDelim string) (stripped, nextDelim string) {
+func stripGoLine(line string) string {
+	return stripGoLineMode(line, true)
+}
+
+func stripGoCodeOnly(line string) string {
+	return stripGoLineMode(line, false)
+}
+
+func stripPyLineStatefulMode(line, openDelim string, keepComment bool) (stripped, nextDelim string) {
 	var b strings.Builder
 	b.Grow(len(line))
 	i := 0
@@ -241,7 +277,9 @@ func stripPyLineStateful(line, openDelim string) (stripped, nextDelim string) {
 	}
 	for i < len(line) {
 		if line[i] == '#' {
-			b.WriteString(line[i:])
+			if keepComment {
+				b.WriteString(line[i:])
+			}
 			return b.String(), ""
 		}
 		if strings.HasPrefix(line[i:], `"""`) || strings.HasPrefix(line[i:], "'''") {
@@ -265,8 +303,17 @@ func stripPyLineStateful(line, openDelim string) (stripped, nextDelim string) {
 	return b.String(), ""
 }
 
+func stripPyLineStateful(line, openDelim string) (stripped, nextDelim string) {
+	return stripPyLineStatefulMode(line, openDelim, true)
+}
+
 func stripPyLine(line string) string {
-	stripped, _ := stripPyLineStateful(line, "")
+	stripped, _ := stripPyLineStatefulMode(line, "", true)
+	return stripped
+}
+
+func stripPyCodeOnly(line string) string {
+	stripped, _ := stripPyLineStatefulMode(line, "", false)
 	return stripped
 }
 
@@ -274,7 +321,7 @@ func (s *diffScanner) inspectAdded(body string) {
 	trimmed := strings.TrimSpace(body)
 	if isGoFile(s.cur) {
 		isTest := isGoTestFile(s.cur)
-		if isTest && goAssertRe.MatchString(body) {
+		if isTest && goAssertRe.MatchString(stripGoCodeOnly(body)) {
 			s.bump(s.cur, true)
 		}
 		if s.skipGoLine {
@@ -290,7 +337,7 @@ func (s *diffScanner) inspectAdded(body string) {
 	}
 	if isPyFile(s.cur) {
 		isTest := isPyTestFile(s.cur)
-		if isTest && pyAssertRe.MatchString(body) {
+		if isTest && pyAssertRe.MatchString(stripPyCodeOnly(body)) {
 			s.bump(s.cur, true)
 		}
 		stripped := stripPyLine(body)
@@ -480,8 +527,15 @@ func scanUntracked(ctx context.Context, r runner.Runner, rootFS *os.Root, root s
 		if !isGoFile(rel) && !isPyFile(rel) {
 			continue
 		}
+		info, lerr := rootFS.Lstat(rel)
+		if lerr != nil || !info.Mode().IsRegular() {
+			continue
+		}
 		data, rerr := rootFS.ReadFile(rel)
 		if rerr != nil {
+			if errors.Is(rerr, os.ErrNotExist) {
+				continue
+			}
 			return nil, fmt.Errorf("read untracked file %s: %w", rel, rerr)
 		}
 		findings = append(findings, ScanUntrackedTest(rel, string(data))...)
@@ -536,6 +590,7 @@ func Run(ctx context.Context, st *dotcli.State, opts Options) error {
 	}
 	base, resolved := resolveBase(ctx, st.Runner, root, opts.Base)
 	diffRes, err := runGit(ctx, st.Runner, root,
+		"-c", "core.quotepath=false",
 		"-c", "diff.mnemonicprefix=false",
 		"-c", "diff.noprefix=false",
 		"diff", "-U0", "--no-ext-diff", "--no-textconv", resolved,

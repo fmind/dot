@@ -216,6 +216,17 @@ func TestRunUpgradeRollsBackOnInstallFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	locksDir := filepath.Join(dir, ".mise", "locks", "pkg")
+	if err := os.MkdirAll(locksDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	origSidecar := filepath.Join(locksDir, "uv.lock")
+	origSidecarContent := "version = 1\n"
+	if err := os.WriteFile(origSidecar, []byte(origSidecarContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	extraSidecar := filepath.Join(dir, ".mise", "locks", "newpkg", "uv.lock")
+
 	var out, errBuf bytes.Buffer
 	fr := &testkit.FakeRunner{
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -225,6 +236,9 @@ func TestRunUpgradeRollsBackOnInstallFailure(t *testing.T) {
 			case "lock":
 				_ = os.WriteFile(tomlPath, []byte("[tools]\ndprint = \"0.67.2\"\n"), 0o600)
 				_ = os.WriteFile(lockPath, []byte("[[tools.dprint]]\nversion = \"0.67.2\"\n"), 0o600)
+				_ = os.WriteFile(origSidecar, []byte("version = 2\n"), 0o600)
+				_ = os.MkdirAll(filepath.Dir(extraSidecar), 0o755)
+				_ = os.WriteFile(extraSidecar, []byte("added\n"), 0o600)
 				return runner.CommandResult{}, nil
 			case "install":
 				return runner.CommandResult{ReturnCode: 1, Stderr: "checksum mismatch"}, nil
@@ -241,7 +255,94 @@ func TestRunUpgradeRollsBackOnInstallFailure(t *testing.T) {
 	}
 	gotToml, _ := os.ReadFile(tomlPath)
 	gotLock, _ := os.ReadFile(lockPath)
+	gotSidecar, _ := os.ReadFile(origSidecar)
 	if string(gotToml) != origToml || string(gotLock) != origLock {
 		t.Fatalf("expected rollback of mise.toml/mise.lock, got toml=%q lock=%q", gotToml, gotLock)
+	}
+	if string(gotSidecar) != origSidecarContent {
+		t.Fatalf("expected rollback of .mise/locks/pkg/uv.lock, got %q", gotSidecar)
+	}
+	if _, statErr := os.Stat(extraSidecar); !os.IsNotExist(statErr) {
+		t.Fatalf("expected added sidecar removed on rollback, statErr=%v", statErr)
+	}
+}
+
+func TestRunUpgradeLockDirSymlinkAndLinkedRepo(t *testing.T) {
+	t.Parallel()
+	// (a) Symlink inside .mise/locks fails closed before invoking mise lock and stays untouched.
+	base := t.TempDir()
+	realTarget := filepath.Join(base, "outside.lock")
+	if err := os.WriteFile(realTarget, []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repoSym := filepath.Join(base, "repo-sym")
+	locksSymDir := filepath.Join(repoSym, ".mise", "locks", "pkg")
+	if err := os.MkdirAll(locksSymDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(locksSymDir, "uv.lock")
+	if err := os.Symlink(realTarget, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	var out, errBuf bytes.Buffer
+	fr := &testkit.FakeRunner{
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if args[1] == "outdated" {
+				return runner.CommandResult{Stdout: `{"dprint":{"bump":"0.67.2"}}`}, nil
+			}
+			t.Fatalf("unexpected command after symlink failure: %v", args)
+			return runner.CommandResult{}, nil
+		},
+	}
+	st := dotcli.New("", true, strings.NewReader(""), &out, &errBuf)
+	st.Runner = fr
+	if err := misetool.RunUpgrade(t.Context(), st, misetool.UpgradeOptions{Dir: repoSym}); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("expected symlink error for .mise/locks entry, got %v", err)
+	}
+	if _, lerr := os.Lstat(linkPath); lerr != nil {
+		t.Fatalf("expected symlink untouched, got %v", lerr)
+	}
+
+	// (b) Symlinked repo --dir with regular .mise/locks entries succeeds and rolls back cleanly.
+	realRepo := filepath.Join(base, "real-repo")
+	realLocks := filepath.Join(realRepo, ".mise", "locks", "pkg")
+	if err := os.MkdirAll(realLocks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	origToml := "[tools]\ndprint = \"0.67.1\"\n"
+	origSidecar := "version = 1\n"
+	if err := os.WriteFile(filepath.Join(realRepo, "mise.toml"), []byte(origToml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realLocks, "uv.lock"), []byte(origSidecar), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkedRepo := filepath.Join(base, "linked-repo")
+	if err := os.Symlink(realRepo, linkedRepo); err != nil {
+		t.Fatal(err)
+	}
+	frLink := &testkit.FakeRunner{
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			switch args[1] {
+			case "outdated":
+				return runner.CommandResult{Stdout: `{"dprint":{"bump":"0.67.2"}}`}, nil
+			case "lock":
+				_ = os.WriteFile(filepath.Join(realLocks, "uv.lock"), []byte("version = 2\n"), 0o600)
+				return runner.CommandResult{}, nil
+			case "install":
+				return runner.CommandResult{ReturnCode: 1, Stderr: "boom"}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+	st.Runner = frLink
+	err := misetool.RunUpgrade(t.Context(), st, misetool.UpgradeOptions{Dir: linkedRepo})
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("expected install failure through linked repo, got %v", err)
+	}
+	gotSidecar, _ := os.ReadFile(filepath.Join(realLocks, "uv.lock"))
+	if string(gotSidecar) != origSidecar {
+		t.Fatalf("expected sidecar rolled back through linked repo, got %q", gotSidecar)
 	}
 }

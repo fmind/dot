@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -18,15 +17,9 @@ import (
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
-var (
-	bearerRE  = regexp.MustCompile(`(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+`)
-	tokenKVRE = regexp.MustCompile(`(?i)\b(access_token|refresh_token|id_token|token|client_secret)((?:\\*["'])?\s*[:=]\s*(?:\\*["'])?)(?:\\+[^"'\\\s]|[^\s"',;&}\\])+`)
-)
-
-// RedactText masks bearer and OAuth token fields before printing error diagnostics.
+// RedactText masks PEM keys, credential headers, bearer/basic tokens, URL credentials, and OAuth token fields.
 func RedactText(text string) string {
-	masked := bearerRE.ReplaceAllString(text, "${1} [REDACTED]")
-	return tokenKVRE.ReplaceAllString(masked, "${1}${2}[REDACTED]")
+	return runner.RedactText(text)
 }
 
 // Session owns a temporary directory containing an empty 0600 .env sentinel so gws never reads project .env files.

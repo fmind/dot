@@ -131,8 +131,8 @@ func TestRunCLIInProcess(t *testing.T) {
 		t.Fatalf("config missing --json = (%q, %q, %d), want empty/1", opOut, opErr, opRC)
 	}
 	var opEnv report.ErrorEnvelope
-	if err := json.Unmarshal([]byte(opErr), &opEnv); err != nil || opEnv.ErrorCode != "runtime_error" || opEnv.Message == "" {
-		t.Fatalf("unexpected runtime error envelope: %v %+v (%q)", err, opEnv, opErr)
+	if err := json.Unmarshal([]byte(opErr), &opEnv); err != nil || opEnv.ErrorCode != "not_found" || opEnv.Message == "" {
+		t.Fatalf("unexpected not_found error envelope: %v %+v (%q)", err, opEnv, opErr)
 	}
 
 	// Combined short flags -q -j emit structured JSON error envelope on stderr.

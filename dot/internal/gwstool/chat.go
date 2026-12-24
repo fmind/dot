@@ -4,13 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -155,13 +155,7 @@ func readBoundedUTF8Chat(stdin io.Reader, source string) (string, error) {
 	if source == "-" {
 		data, err = io.ReadAll(io.LimitReader(stdin, limit))
 	} else {
-		//nolint:gosec // G304: source is a user-supplied message text file.
-		f, oerr := os.Open(source)
-		if oerr != nil {
-			return "", oerr
-		}
-		defer func() { _ = f.Close() }()
-		data, err = io.ReadAll(io.LimitReader(f, limit))
+		data, err = fsx.ReadRegularSafe(source, "input file", maxChatBytes)
 	}
 	if err != nil {
 		return "", err

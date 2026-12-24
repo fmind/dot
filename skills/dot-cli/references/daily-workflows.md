@@ -42,7 +42,7 @@ dot doctor --headroom --details
 
 ### Pulling and syncing
 
-- **`dot pull`**: Skips dirty repos and branches without an upstream, fast-forwards only, and exits `1` on divergence or fetch failure.
+- **`dot pull`**: Skips dirty repos and branches without an upstream, fast-forwards only, and exits `1` on divergence or fetch failure (`-n`/`--dry-run` previews using cached refs without fetching or merging).
 - **`dot sync`**: Syncs declarative specs from `configs/`, shell blocks, and skill symlinks offline (`--diff` previews, `--check` exits `1` on drift).
 - **Chezmoi apply hooks**: `chezmoi apply` (not `dot sync`) runs `run_onchange_after_*` scripts for `bat`, `supagents`, and `systemd`.
 
@@ -55,6 +55,7 @@ dot status . -q                        # only repositories needing attention
 dot status --fetch --json              # fetch-only ref refresh before counting
 dot privacy .                          # scan files and commits for private tokens
 dot privacy --staged -q                # scan staged index blobs and identity
+dot pull --dry-run -q                  # preview pending fast-forwards from cached refs
 # authorized fast-forward of a clean repo:
 dot pull .
 ```

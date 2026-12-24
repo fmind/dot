@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,6 +39,12 @@ func IsCurrentUID(uid uint32) bool {
 
 // ErrOwnership reports a file or directory not owned by the current user.
 var ErrOwnership = errors.New("not owned by current user")
+
+// ErrSymlink reports a rejected symlink leaf or symlinked ancestor directory.
+var ErrSymlink = errors.New("symlink rejected")
+
+// ErrNotRegular reports a non-regular filesystem entry where a regular file is required.
+var ErrNotRegular = errors.New("not a regular file")
 
 // OpenOwnedDir opens an existing directory owned by the current user without following symlinks.
 func OpenOwnedDir(dir string) (int, unix.Stat_t, error) {
@@ -412,11 +419,11 @@ func RejectSymlinkChain(path, label string) (string, error) {
 	}
 	candidate = filepath.Clean(candidate)
 	if isSymlink(candidate) {
-		return "", errors.New("refusing symlinked " + label + ": " + path)
+		return "", fmt.Errorf("refusing symlinked %s: %s (%w)", label, path, ErrSymlink)
 	}
 	for cur := filepath.Dir(candidate); ; cur = filepath.Dir(cur) {
 		if isSymlink(cur) && !isMacOSSystemSymlink(cur) {
-			return "", errors.New("refusing " + label + " under symlinked directory: " + path)
+			return "", fmt.Errorf("refusing %s under symlinked directory: %s (%w)", label, path, ErrSymlink)
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
@@ -428,6 +435,48 @@ func RejectSymlinkChain(path, label string) (string, error) {
 		return "", err
 	}
 	return resolved, nil
+}
+
+// OpenRegularNoFollow opens path without following a leaf symlink or blocking on FIFOs,
+// verifying via fstat that the opened descriptor refers to a regular file.
+func OpenRegularNoFollow(path, label string) (*os.File, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		if errors.Is(err, unix.ELOOP) {
+			return nil, fmt.Errorf("refusing symlinked %s: %s (%w)", label, path, ErrSymlink)
+		}
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, fmt.Errorf("%s must be a regular file: %s (%w)", label, path, ErrNotRegular)
+	}
+	return f, nil
+}
+
+// ReadRegularSafe rejects symlink chains, opens path with O_NOFOLLOW|O_NONBLOCK, checks regular file mode,
+// and reads up to maxBytes+1 bytes so callers can detect oversized inputs explicitly.
+func ReadRegularSafe(path, label string, maxBytes int64) ([]byte, error) {
+	resolved, err := RejectSymlinkChain(path, label)
+	if err != nil {
+		return nil, err
+	}
+	f, err := OpenRegularNoFollow(resolved, label)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	limit := maxBytes
+	if maxBytes >= 0 && maxBytes < math.MaxInt64 {
+		limit = maxBytes + 1
+	}
+	return io.ReadAll(io.LimitReader(f, limit))
 }
 
 // RejectSymlinkOutputPath validates a target output file path against symlink chains, existing directories, and forbidden inputs.

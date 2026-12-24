@@ -72,6 +72,10 @@ func findCheck(checks []doctor.CheckResult, group, name string) (doctor.CheckRes
 func TestHeadroomAndFlagConflicts(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("GOMODCACHE", filepath.Join(home, "go", "pkg", "mod"))
+	t.Setenv("GOCACHE", filepath.Join(home, ".cache", "go-build"))
+	t.Setenv("UV_CACHE_DIR", filepath.Join(home, ".cache", "uv"))
+	t.Setenv("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"))
 
 	var out bytes.Buffer
 	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
@@ -536,8 +540,11 @@ func TestDoctorExpandsGWSEnvOverrideAgainstInjectedHome(t *testing.T) {
 }
 
 func TestDoctorHeadroomDetailsDockerAndTimeout(t *testing.T) {
-	t.Parallel()
 	home := t.TempDir()
+	t.Setenv("GOMODCACHE", filepath.Join(home, "go", "pkg", "mod"))
+	t.Setenv("GOCACHE", filepath.Join(home, ".cache", "go-build"))
+	t.Setenv("UV_CACHE_DIR", filepath.Join(home, ".cache", "uv"))
+	t.Setenv("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"))
 	var out bytes.Buffer
 	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home

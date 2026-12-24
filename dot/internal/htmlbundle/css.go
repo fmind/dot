@@ -4,12 +4,8 @@ package htmlbundle
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/tdewolff/parse/v2"
-	"github.com/tdewolff/parse/v2/css"
 
 	"github.com/fmind/dot/dot/internal/fsx"
 )
@@ -123,10 +119,7 @@ code, pre, .font-mono {
 `
 )
 
-var (
-	cssEscapeRE  = regexp.MustCompile(`\\(?:\r\n|[\r\n\f]|([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))`)
-	cssNormLines = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\f", "\n")
-)
+var cssNormLines = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\f", "\n")
 
 func decodeCSSCodePoint(hexDigits string) rune {
 	cp, err := strconv.ParseUint(hexDigits, 16, 32)
@@ -137,24 +130,24 @@ func decodeCSSCodePoint(hexDigits string) rune {
 }
 
 func unescapeCSS(cssText string) string {
-	idxs := cssEscapeRE.FindAllStringSubmatchIndex(cssText, -1)
-	if len(idxs) == 0 {
+	if !strings.ContainsRune(cssText, '\\') {
 		return cssText
 	}
+	lex := newCSSLexer(cssText)
 	var out strings.Builder
-	out.Grow(len(cssText))
-	last := 0
-	for _, m := range idxs {
-		out.WriteString(cssText[last:m[0]])
-		switch {
-		case m[2] >= 0:
-			out.WriteRune(decodeCSSCodePoint(cssText[m[2]:m[3]]))
-		case m[4] >= 0:
-			out.WriteString(cssText[m[4]:m[5]])
+	out.Grow(len(lex.src))
+	for lex.pos < len(lex.src) {
+		if lex.src[lex.pos] != '\\' {
+			out.WriteByte(lex.src[lex.pos])
+			lex.pos++
+			continue
 		}
-		last = m[1]
+		if lex.pos+1 < len(lex.src) && lex.src[lex.pos+1] == '\n' {
+			lex.pos += 2
+			continue
+		}
+		out.WriteRune(lex.consumeEscapeRune())
 	}
-	out.WriteString(cssText[last:])
 	return out.String()
 }
 
@@ -199,77 +192,17 @@ func extractURLTarget(raw string) string {
 	return strings.TrimSpace(unescapeCSS(trimmed))
 }
 
-func consumeUnquotedURLTail(src string, start int) int {
-	idx := start
-	for idx < len(src) {
-		ch := src[idx]
-		if ch == '\\' && idx+1 < len(src) {
-			idx += 2
-			continue
-		}
-		if ch == ')' {
-			return idx + 1
-		}
-		idx++
-	}
-	return idx
-}
-
-type cssStream struct {
-	src string
-	pos int
-	lex *css.Lexer
-}
-
-func newCSSStream(raw string) *cssStream {
-	norm := cssNormLines.Replace(raw)
-	return &cssStream{src: norm, lex: css.NewLexer(parse.NewInputString(norm))}
-}
-
-func (s *cssStream) next() (tt css.TokenType, raw string) {
-	tt, data := s.lex.Next()
-	if tt == css.ErrorToken {
-		return tt, ""
-	}
-	tokStart := s.pos
-	raw = string(data)
-	s.pos = min(s.pos+len(raw), len(s.src))
-	// parse/v2/css misclassifies escaped forms (e.g. u\72 l( as FunctionToken and \\url( as URLToken)
-	// because consumeIdentlike strips backslashes literally instead of decoding CSS escapes.
-	if tt == css.FunctionToken && strings.ToLower(unescapeCSS(raw)) == "url(" {
-		peek := s.pos
-		for peek < len(s.src) && isASCIIWhitespace(s.src[peek]) {
-			peek++
-		}
-		if peek < len(s.src) && s.src[peek] != '\'' && s.src[peek] != '"' {
-			end := consumeUnquotedURLTail(s.src, peek)
-			s.pos = end
-			s.lex = css.NewLexer(parse.NewInputString(s.src[end:]))
-			return css.URLToken, s.src[tokStart:end]
-		}
-	}
-	if tt == css.URLToken || tt == css.BadURLToken {
-		if prefix, _, ok := strings.Cut(raw, "("); ok && strings.ToLower(unescapeCSS(prefix)) != "url" {
-			end := tokStart + len(prefix) + 1
-			s.pos = end
-			s.lex = css.NewLexer(parse.NewInputString(s.src[end:]))
-			return css.FunctionToken, s.src[tokStart:end]
-		}
-	}
-	return tt, raw
-}
-
 // StripCSSComments removes CSS block comments per CSS Syntax Level 3 string, escape, and url() rules.
 func StripCSSComments(cssText string) string {
-	s := newCSSStream(cssText)
+	s := newCSSLexer(cssText)
 	var out strings.Builder
 	out.Grow(len(s.src))
 	for {
 		tt, raw := s.next()
-		if tt == css.ErrorToken {
+		if tt == cssEOF {
 			return out.String()
 		}
-		if tt == css.CommentToken {
+		if tt == cssComment {
 			out.WriteByte(' ')
 			continue
 		}
@@ -284,7 +217,7 @@ func addUniqueFinding(item string, seen map[string]struct{}, findings *[]string)
 	}
 }
 
-func readFunctionURLTarget(s *cssStream) string {
+func readFunctionURLTarget(s *cssLexer) string {
 	depth := 1
 	var buf strings.Builder
 	var quoted string
@@ -292,22 +225,22 @@ func readFunctionURLTarget(s *cssStream) string {
 	for depth > 0 {
 		tt, raw := s.next()
 		switch tt {
-		case css.ErrorToken:
+		case cssEOF:
 			if hasQuoted {
 				return quoted
 			}
 			return strings.TrimSpace(unescapeCSS(buf.String()))
-		case css.CommentToken:
+		case cssComment:
 			continue
-		case css.FunctionToken, css.LeftParenthesisToken:
+		case cssFunction, cssLParen:
 			depth++
 			buf.WriteString(raw)
-		case css.RightParenthesisToken:
+		case cssRParen:
 			depth--
 			if depth > 0 {
 				buf.WriteString(raw)
 			}
-		case css.StringToken, css.BadStringToken:
+		case cssString, cssBadString:
 			if depth == 1 && !hasQuoted && strings.TrimSpace(buf.String()) == "" {
 				quoted = strings.TrimSpace(unquoteCSSString(raw))
 				hasQuoted = true
@@ -324,42 +257,77 @@ func readFunctionURLTarget(s *cssStream) string {
 	return strings.TrimSpace(unescapeCSS(buf.String()))
 }
 
-func scanImportTarget(s *cssStream) string {
+func isSelfConsumedCSSFunc(name string) bool {
+	return name == "url(" || name == "image-set(" || name == "-webkit-image-set("
+}
+
+func scanImportTarget(s *cssLexer, location string, seen map[string]struct{}, findings *[]string) (target string, allowFragment bool) {
 	for {
 		tt, raw := s.next()
 		switch tt {
-		case css.ErrorToken:
-			return ""
-		case css.WhitespaceToken, css.CommentToken:
+		case cssEOF:
+			return "", true
+		case cssWhitespace, cssComment:
 			continue
-		case css.StringToken, css.BadStringToken:
-			return strings.TrimSpace(unquoteCSSString(raw))
-		case css.URLToken, css.BadURLToken:
-			return extractURLTarget(raw)
-		case css.FunctionToken:
-			if strings.ToLower(unescapeCSS(raw)) == "url(" {
-				return readFunctionURLTarget(s)
+		case cssString, cssBadString:
+			return strings.TrimSpace(unquoteCSSString(raw)), true
+		case cssURL, cssBadURL:
+			return extractURLTarget(raw), true
+		case cssFunction:
+			name := strings.ToLower(unescapeCSS(raw))
+			if name == "url(" {
+				return readFunctionURLTarget(s), true
 			}
-			return scanMalformedImport(s, raw)
+			if name == "image-set(" || name == "-webkit-image-set(" {
+				auditImageSet(s, location, seen, findings)
+				return "", true
+			}
+			return scanMalformedImport(s, tt, raw, location, seen, findings), false
 		default:
-			return scanMalformedImport(s, raw)
+			return scanMalformedImport(s, tt, raw, location, seen, findings), false
 		}
 	}
 }
 
-func scanMalformedImport(s *cssStream, first string) string {
-	if first == ";" || first == "}" {
+func scanMalformedImport(s *cssLexer, firstType cssTokenType, first, location string, seen map[string]struct{}, findings *[]string) string {
+	if first == ";" || first == "}" || first == "{" || first == ")" {
 		return ""
+	}
+	parenDepth := 0
+	if firstType == cssFunction || firstType == cssLParen {
+		parenDepth = 1
 	}
 	var buf strings.Builder
 	buf.WriteString(first)
 	for {
 		tt, raw := s.next()
-		if tt == css.ErrorToken || tt == css.SemicolonToken || tt == css.RightBraceToken {
+		if tt == cssEOF || tt == cssSemicolon || tt == cssRBrace || raw == "{" {
 			break
 		}
-		if tt == css.CommentToken {
+		if tt == cssComment {
 			continue
+		}
+		if tt == cssRParen && parenDepth == 0 {
+			break
+		}
+		switch tt {
+		case cssAtKeyword:
+			// Push back so auditCSSText's flat loop processes nested/adjacent @import without recursion.
+			s.unread(tt, raw)
+			return strings.TrimSpace(unescapeCSS(buf.String()))
+		case cssFunction:
+			if isSelfConsumedCSSFunc(strings.ToLower(unescapeCSS(raw))) {
+				auditCSSToken(s, tt, raw, location, seen, findings)
+			} else {
+				parenDepth++
+			}
+		case cssLParen:
+			parenDepth++
+		case cssRParen:
+			parenDepth--
+		case cssURL, cssBadURL:
+			auditCSSToken(s, tt, raw, location, seen, findings)
+		default:
 		}
 		if strings.ContainsRune(raw, '\n') {
 			head, _, _ := strings.Cut(raw, "\n")
@@ -371,16 +339,16 @@ func scanMalformedImport(s *cssStream, first string) string {
 	return strings.TrimSpace(unescapeCSS(buf.String()))
 }
 
-func auditImageSet(s *cssStream, location string, seen map[string]struct{}, findings *[]string) {
+func auditImageSet(s *cssLexer, location string, seen map[string]struct{}, findings *[]string) {
 	stack := []string{"image-set("}
 	for len(stack) > 0 {
 		tt, raw := s.next()
 		switch tt {
-		case css.ErrorToken:
+		case cssEOF:
 			return
-		case css.CommentToken, css.WhitespaceToken:
+		case cssComment, cssWhitespace:
 			continue
-		case css.FunctionToken:
+		case cssFunction:
 			name := strings.ToLower(unescapeCSS(raw))
 			if name == "url(" {
 				if target := readFunctionURLTarget(s); target != "" && !isInlineAssetURL(target) {
@@ -389,15 +357,15 @@ func auditImageSet(s *cssStream, location string, seen map[string]struct{}, find
 				continue
 			}
 			stack = append(stack, name)
-		case css.LeftParenthesisToken:
+		case cssLParen:
 			stack = append(stack, "(")
-		case css.RightParenthesisToken:
+		case cssRParen:
 			stack = stack[:len(stack)-1]
-		case css.URLToken, css.BadURLToken:
+		case cssURL, cssBadURL:
 			if target := extractURLTarget(raw); target != "" && !isInlineAssetURL(target) {
 				addUniqueFinding(location+": disallowed CSS url() asset ("+target+")", seen, findings)
 			}
-		case css.StringToken, css.BadStringToken:
+		case cssString, cssBadString:
 			if stack[len(stack)-1] == "type(" {
 				continue
 			}
@@ -409,35 +377,41 @@ func auditImageSet(s *cssStream, location string, seen map[string]struct{}, find
 	}
 }
 
-func auditCSSText(cssText, location string, seen map[string]struct{}, findings *[]string) {
-	s := newCSSStream(cssText)
-	for {
-		tt, raw := s.next()
-		switch tt {
-		case css.ErrorToken:
-			return
-		case css.AtKeywordToken:
-			if strings.ToLower(unescapeCSS(raw)) == "@import" {
-				if target := scanImportTarget(s); target != "" && !isFragmentOrEmpty(target) {
-					addUniqueFinding(location+": disallowed CSS @import ("+target+")", seen, findings)
-				}
+func auditCSSToken(s *cssLexer, tt cssTokenType, raw, location string, seen map[string]struct{}, findings *[]string) {
+	switch tt {
+	case cssAtKeyword:
+		if strings.ToLower(unescapeCSS(raw)) == "@import" {
+			target, allowFragment := scanImportTarget(s, location, seen, findings)
+			if target != "" && (!allowFragment || !isFragmentOrEmpty(target)) {
+				addUniqueFinding(location+": disallowed CSS @import ("+target+")", seen, findings)
 			}
-		case css.URLToken, css.BadURLToken:
-			if target := extractURLTarget(raw); target != "" && !isInlineAssetURL(target) {
+		}
+	case cssURL, cssBadURL:
+		if target := extractURLTarget(raw); target != "" && !isInlineAssetURL(target) {
+			addUniqueFinding(location+": disallowed CSS url() asset ("+target+")", seen, findings)
+		}
+	case cssFunction:
+		name := strings.ToLower(unescapeCSS(raw))
+		switch name {
+		case "url(":
+			if target := readFunctionURLTarget(s); target != "" && !isInlineAssetURL(target) {
 				addUniqueFinding(location+": disallowed CSS url() asset ("+target+")", seen, findings)
 			}
-		case css.FunctionToken:
-			name := strings.ToLower(unescapeCSS(raw))
-			switch name {
-			case "url(":
-				if target := readFunctionURLTarget(s); target != "" && !isInlineAssetURL(target) {
-					addUniqueFinding(location+": disallowed CSS url() asset ("+target+")", seen, findings)
-				}
-			case "image-set(", "-webkit-image-set(":
-				auditImageSet(s, location, seen, findings)
-			}
-		default:
+		case "image-set(", "-webkit-image-set(":
+			auditImageSet(s, location, seen, findings)
 		}
+	default:
+	}
+}
+
+func auditCSSText(cssText, location string, seen map[string]struct{}, findings *[]string) {
+	s := newCSSLexer(cssText)
+	for {
+		tt, raw := s.next()
+		if tt == cssEOF {
+			return
+		}
+		auditCSSToken(s, tt, raw, location, seen, findings)
 	}
 }
 

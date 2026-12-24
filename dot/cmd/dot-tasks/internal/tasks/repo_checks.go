@@ -14,8 +14,10 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/misetool"
+	"github.com/fmind/dot/dot/internal/privacy"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -339,6 +341,13 @@ func CheckTofuValidate(ctx context.Context, root string, r runner.Runner) error 
 		}
 	}
 	return nil
+}
+
+// CheckPrivacy scans the repository working tree for privacy regressions using the shared privacy checker.
+func CheckPrivacy(ctx context.Context, root string, r runner.Runner, stdin io.Reader, stdout, stderr io.Writer) error {
+	s := cli.New("", false, stdin, stdout, stderr)
+	s.Runner = r
+	return privacy.Run(ctx, s, privacy.Options{Paths: []string{root}, Quiet: true})
 }
 
 // FindRoot returns the repository root (walking up from cwd until dot/go.mod and mise.toml exist).

@@ -116,10 +116,11 @@ func (c *client) gh(ctx context.Context, body any, args ...string) (string, erro
 		return "", fmt.Errorf("%s: failed to execute gh (%w)", shown, err)
 	}
 	if res.ReturnCode != 0 {
-		detail := strings.TrimSpace(res.Stderr)
-		if detail == "" {
-			detail = strings.TrimSpace(res.Stdout)
+		rawDetail := res.Stderr
+		if strings.TrimSpace(rawDetail) == "" {
+			rawDetail = res.Stdout
 		}
+		detail := runner.DiagnosticTail(rawDetail, 300)
 		if detail == "" {
 			detail = fmt.Sprintf("exit status %d", res.ReturnCode)
 		}

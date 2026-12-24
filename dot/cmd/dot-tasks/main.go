@@ -11,7 +11,7 @@
 //	coverage         Run the Go test suite with merged GOCOVERDIR coverage thresholds
 //	deploy           Atomically install the built dot binary into ~/.local/bin
 //	mise-refresh     Refresh, upgrade, or check the source-owned workstation mise lock
-//	repo-checks      Run one static check (chezmoi-render, fish, shell, shell-yaml, mise-audit, or tofu-validate)
+//	repo-checks      Run one static check (chezmoi-render, fish, privacy, shell, shell-yaml, mise-audit, or tofu-validate)
 //	skill-contracts  Validate first-party skill contracts or sync guide indexes
 //	template-pins    Verify or sync template versions against canonical repo pins
 //	theme-pin        Advance the fmind/theme pin in .chezmoiexternal.toml.tmpl
@@ -61,7 +61,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 			coverageCmd(onUsage, stdout, stderr),
 			deployCmd(onUsage),
 			miseRefreshCmd(onUsage),
-			repoChecksCmd(onUsage, stderr),
+			repoChecksCmd(onUsage, stdin, stdout, stderr),
 			skillContractsCmd(onUsage, stdout, stderr),
 			templatePinsCmd(onUsage, stdout, stderr),
 			themePinCmd(onUsage, stdout, stderr),
@@ -177,14 +177,14 @@ func miseRefreshCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 	}
 }
 
-func repoChecksCmd(onUsage cli.OnUsageErrorFunc, stderr io.Writer) *cli.Command {
+func repoChecksCmd(onUsage cli.OnUsageErrorFunc, stdin io.Reader, stdout, stderr io.Writer) *cli.Command {
 	return &cli.Command{
 		Name:         "repo-checks",
-		Usage:        "Run one static repository check (chezmoi-render, fish, shell, shell-yaml, mise-audit, or tofu-validate)",
+		Usage:        "Run one static repository check (chezmoi-render, fish, privacy, shell, shell-yaml, mise-audit, or tofu-validate)",
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() != 1 {
-				return errs.NewUsage("usage: dot-tasks repo-checks <chezmoi-render|fish|shell|shell-yaml|mise-audit|tofu-validate>")
+				return errs.NewUsage("usage: dot-tasks repo-checks <chezmoi-render|fish|privacy|shell|shell-yaml|mise-audit|tofu-validate>")
 			}
 			root, err := tasks.FindRoot()
 			if err != nil {
@@ -196,6 +196,8 @@ func repoChecksCmd(onUsage cli.OnUsageErrorFunc, stderr io.Writer) *cli.Command 
 				return tasks.CheckChezmoiRender(ctx, root, r)
 			case "fish":
 				return tasks.CheckFish(ctx, root, r)
+			case "privacy":
+				return tasks.CheckPrivacy(ctx, root, r, stdin, stdout, stderr)
 			case "shell":
 				return tasks.CheckShell(ctx, root, r)
 			case "shell-yaml":
@@ -286,7 +288,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if code, handled := dotcli.HandleEarlyExit(ctx, err, stderr); handled {
 		return code
 	}
-	_, _ = fmt.Fprintf(stderr, "dot-tasks: %s\n", err)
+	if msg := err.Error(); msg != "" {
+		_, _ = fmt.Fprintf(stderr, "dot-tasks: %s\n", msg)
+	}
 	if _, ok := errors.AsType[*errs.UsageError](err); ok {
 		return 2
 	}

@@ -114,6 +114,74 @@ func TestCheckSVGAndGalleryAndRecord(t *testing.T) {
 	if err := diagrams.RunRecord(t.Context(), st, diagrams.RecordOptions{Font: font, Tape: tape, ValidateTimeout: 5, Timeout: 10, AsJSON: true}); err != nil || !strings.Contains(out.String(), `"recorded":true`) {
 		t.Fatalf("record json = (%q, %v)", out.String(), err)
 	}
+
+	// Oversized viewBox must be rejected before Chrome allocation.
+	hugeSVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100000 100000" role="img" aria-labelledby="t d"><title id="t">T</title><desc id="d">D</desc></svg>`
+	if _, _, _, ok := diagrams.CheckSVGText(hugeSVG, 0); ok {
+		t.Fatal("expected oversized viewBox rejected")
+	}
+
+	// Multiline Chrome stderr keeps trailing root cause while redacting secrets.
+	fakeChrome := testkit.WriteExecutable(t, filepath.Join(dir, "google-chrome"), "#!/bin/sh\n", 0o755)
+	st.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return fakeChrome, name == "google-chrome" },
+		RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{
+				ReturnCode: 1,
+				Stderr:     "[ERROR:dbus] noise warning\nFATAL: crash with Authorization: Bearer secretTok99\n",
+			}, nil
+		},
+	}
+	errBuf.Reset()
+	err := diagrams.RunCheckSVG(t.Context(), st, diagrams.SVGOptions{Files: []string{svgFile}, Width: 960, RenderDir: filepath.Join(dir, "shots-fail")})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || !strings.Contains(errBuf.String(), "FATAL: crash") || strings.Contains(errBuf.String(), "secretTok99") {
+		t.Fatalf("expected trailing redacted Chrome stderr, got err=%v stderr=%q", err, errBuf.String())
+	}
+
+	// A real directory whose name contains "symlink" must report directory error, not symlink rejection.
+	symNamedDir := filepath.Join(dir, "symlink-docs")
+	if err := os.Mkdir(symNamedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	err = diagrams.RunCheckSVG(t.Context(), st, diagrams.SVGOptions{Files: []string{symNamedDir}, Width: 960})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || !strings.Contains(out.String(), "expected a file, got a directory") || strings.Contains(out.String(), "refusing symlinked SVG file") {
+		t.Fatalf("directory named symlink-docs misclassified: err=%v out=%q", err, out.String())
+	}
+}
+
+func TestRunRecordNormalizesDashTape(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	font := filepath.Join(dir, "Mono.ttf")
+	if err := os.WriteFile(font, []byte("font"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dashTape := "-output.tape"
+	if err := os.WriteFile(dashTape, []byte("Output out.gif\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var seenArgs [][]string
+	st := dotcli.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	st.Runner = &testkit.FakeRunner{
+		Bins: map[string]string{"vhs": "/usr/local/bin/vhs", "ffmpeg": "/usr/local/bin/ffmpeg"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			seenArgs = append(seenArgs, append([]string(nil), args...))
+			return runner.CommandResult{}, nil
+		},
+	}
+	if err := diagrams.RunRecord(t.Context(), st, diagrams.RecordOptions{Font: font, Tape: dashTape, ValidateTimeout: 5, Timeout: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seenArgs) != 2 {
+		t.Fatalf("expected 2 vhs invocations (validate + record), got %d: %v", len(seenArgs), seenArgs)
+	}
+	for _, call := range seenArgs {
+		last := call[len(call)-1]
+		if strings.HasPrefix(last, "-") {
+			t.Fatalf("vhs invoked with leading-'-' tape argument: %v", call)
+		}
+	}
 }
 
 func FuzzCheckSVG(f *testing.F) {

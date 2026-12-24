@@ -82,7 +82,7 @@ Rerun `install.sh` to resume (`SKIP_GIT_PULL=true` skips upstream fetch), or run
 
 Ghostty and Zellij launch Fish without changing your login shell.
 
-Run `wa main` (or `zellij attach --create main`) for Zellij.
+Run `ea main` (or `zellij attach --create main`) for Zellij.
 
 ## Usage
 
@@ -126,7 +126,7 @@ See [authentication](skills/dot-cli/references/authentication.md), [commit signi
 
 | Task               | Purpose                                                                     |
 | :----------------- | :-------------------------------------------------------------------------- |
-| `mise run diff`    | Preview pending chezmoi and managed config diffs                            |
+| `mise run diff`    | Preview pending chezmoi diffs                                               |
 | `mise run apply`   | Apply files and eligible hooks                                              |
 | `mise run doctor`  | Check workstation health (`dot`, chezmoi, and mise)                         |
 | `mise run full`    | Install locked tools, apply dotfiles, deploy `dot`, and refresh completions |

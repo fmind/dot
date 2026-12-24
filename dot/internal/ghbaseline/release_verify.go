@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 )
@@ -95,10 +97,18 @@ type ghReleasePayload struct {
 	URL             string `json:"url"`
 	Assets          []struct {
 		Name string `json:"name"`
+		Size int64  `json:"size"`
 	} `json:"assets"`
 }
 
+const (
+	maxReleaseAssets    = 64
+	maxReleaseBytes     = 512 << 20
+	maxChecksumsFileLen = 1 << 20
+)
+
 type ghActionsRunsResponse struct {
+	TotalCount   int            `json:"total_count"`
 	WorkflowRuns []ghRunPayload `json:"workflow_runs"`
 }
 
@@ -273,8 +283,7 @@ func summarizeWorkflows(runs []ghRunPayload, wantWorkflow string) (summaries []W
 }
 
 func sha256File(path string) (string, error) {
-	//nolint:gosec // G304: path is strictly confined inside our 0700 temp release dir.
-	f, err := os.Open(path)
+	f, err := fsx.OpenRegularNoFollow(path, "release asset")
 	if err != nil {
 		return "", err
 	}
@@ -286,20 +295,30 @@ func sha256File(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func verifyChecksumsFile(dir string) ([]AssetSummary, error) {
+func verifyChecksumsFile(dir string, expectedAssets []string) ([]AssetSummary, error) {
 	chkPath := filepath.Join(dir, "checksums.txt")
-	//nolint:gosec // G304: reads downloaded checksums.txt inside 0700 temp dir.
-	f, err := os.Open(chkPath)
+	f, err := fsx.OpenRegularNoFollow(chkPath, "checksums.txt")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, maxChecksumsFileLen+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxChecksumsFileLen {
+		return nil, errors.New("checksums.txt exceeds size limit")
+	}
 	var out []AssetSummary
-	scanner := bufio.NewScanner(f)
+	seen := make(map[string]bool)
+	scanner := bufio.NewScanner(strings.NewReader(string(raw)))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
+		}
+		if len(out) >= maxReleaseAssets {
+			return nil, errors.New("checksums.txt exceeds asset count limit")
 		}
 		fields := strings.Fields(line)
 		if len(fields) != 2 {
@@ -307,6 +326,10 @@ func verifyChecksumsFile(dir string) ([]AssetSummary, error) {
 		}
 		want := strings.ToLower(fields[0])
 		name := filepath.Base(strings.TrimPrefix(fields[1], "*"))
+		if seen[name] {
+			return nil, fmt.Errorf("duplicate checksum entry: %s", name)
+		}
+		seen[name] = true
 		got, err := sha256File(filepath.Join(dir, name))
 		if err != nil {
 			return nil, fmt.Errorf("checksum %s: %w", name, err)
@@ -319,6 +342,11 @@ func verifyChecksumsFile(dir string) ([]AssetSummary, error) {
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
+	}
+	for _, assetName := range expectedAssets {
+		if assetName != "checksums.txt" && !seen[filepath.Base(assetName)] {
+			return nil, fmt.Errorf("checksums.txt missing entry for asset: %s", assetName)
+		}
 	}
 	return out, nil
 }
@@ -356,7 +384,33 @@ func verifyAssetAttestations(ctx context.Context, r runner.Runner, dir string, a
 	return nil
 }
 
-func verifyReleaseAssets(ctx context.Context, r runner.Runner, opts ReleaseVerifyOptions, rep *ReleaseReport) error {
+func checkReleaseAssetLimits(rel ghReleasePayload, rep *ReleaseReport) ([]string, bool) {
+	if len(rel.Assets) > maxReleaseAssets {
+		addCheck(rep, "assets-download", "fail", fmt.Sprintf("release has %d assets (limit %d)", len(rel.Assets), maxReleaseAssets))
+		return nil, false
+	}
+	var totalBytes int64
+	expectedNames := make([]string, 0, len(rel.Assets))
+	for _, a := range rel.Assets {
+		if a.Size < 0 {
+			addCheck(rep, "assets-download", "fail", fmt.Sprintf("release asset %s has negative size", a.Name))
+			return nil, false
+		}
+		totalBytes += a.Size
+		if totalBytes > maxReleaseBytes {
+			addCheck(rep, "assets-download", "fail", fmt.Sprintf("release assets exceed %d MiB download limit", maxReleaseBytes>>20))
+			return nil, false
+		}
+		expectedNames = append(expectedNames, a.Name)
+	}
+	return expectedNames, true
+}
+
+func verifyReleaseAssets(ctx context.Context, r runner.Runner, opts ReleaseVerifyOptions, rel ghReleasePayload, rep *ReleaseReport) error {
+	expectedNames, ok := checkReleaseAssetLimits(rel, rep)
+	if !ok {
+		return nil
+	}
 	tmp, err := os.MkdirTemp("", "dot-release-verify-*")
 	if err != nil {
 		addCheck(rep, "assets", "fail", "cannot create temp dir: "+err.Error())
@@ -395,10 +449,14 @@ func verifyReleaseAssets(ctx context.Context, r runner.Runner, opts ReleaseVerif
 
 	chkPath := filepath.Join(tmp, "checksums.txt")
 	if _, statErr := os.Stat(chkPath); statErr != nil {
-		addCheck(rep, "checksums", "skip", "no checksums.txt asset")
+		if errors.Is(statErr, os.ErrNotExist) {
+			addCheck(rep, "checksums", "fail", "missing checksums.txt asset")
+		} else {
+			addCheck(rep, "checksums", "fail", "cannot inspect checksums.txt: "+statErr.Error())
+		}
 		return nil
 	}
-	assets, chkErr := verifyChecksumsFile(tmp)
+	assets, chkErr := verifyChecksumsFile(tmp, expectedNames)
 	if chkErr != nil {
 		addCheck(rep, "checksums", "fail", chkErr.Error())
 		return nil
@@ -450,7 +508,7 @@ func fetchReleaseAndRuns(ctx context.Context, r runner.Runner, repo, tag, commit
 	})
 	g.Go(func() error {
 		res, rerr := runGH(gctx, r, []string{
-			"api", "repos/" + repo + "/actions/runs?head_sha=" + commitSHA + "&per_page=100",
+			"api", "--paginate", "--slurp", "repos/" + repo + "/actions/runs?head_sha=" + commitSHA + "&per_page=100",
 		}, 30*time.Second)
 		if rerr != nil {
 			return rerr
@@ -458,15 +516,43 @@ func fetchReleaseAndRuns(ctx context.Context, r runner.Runner, repo, tag, commit
 		if res.ReturnCode != 0 {
 			return fmt.Errorf("%s", ghFailureDetail(res, "gh api actions/runs failed"))
 		}
-		var payload ghActionsRunsResponse
-		if uerr := json.Unmarshal([]byte(res.Stdout), &payload); uerr != nil {
-			return fmt.Errorf("parse actions/runs JSON: %w", uerr)
+		parsed, perr := parseActionsRunsPages([]byte(res.Stdout))
+		if perr != nil {
+			return perr
 		}
-		runs = payload.WorkflowRuns
+		runs = parsed
 		return nil
 	})
 	err = g.Wait()
 	return rel, runs, err
+}
+
+func parseActionsRunsPages(raw []byte) ([]ghRunPayload, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	var pages []ghActionsRunsResponse
+	if strings.HasPrefix(trimmed, "[") {
+		if err := json.Unmarshal([]byte(trimmed), &pages); err != nil {
+			return nil, fmt.Errorf("parse actions/runs JSON pages: %w", err)
+		}
+	} else {
+		var single ghActionsRunsResponse
+		if err := json.Unmarshal([]byte(trimmed), &single); err != nil {
+			return nil, fmt.Errorf("parse actions/runs JSON: %w", err)
+		}
+		pages = []ghActionsRunsResponse{single}
+	}
+	var all []ghRunPayload
+	total := 0
+	for _, p := range pages {
+		if p.TotalCount > total {
+			total = p.TotalCount
+		}
+		all = append(all, p.WorkflowRuns...)
+	}
+	if total > 0 && len(all) < total {
+		return nil, fmt.Errorf("incomplete actions/runs pagination: got %d of %d runs", len(all), total)
+	}
+	return all, nil
 }
 
 func writeReleaseText(st *dotcli.State, rep ReleaseReport, quiet bool) error {
@@ -584,7 +670,7 @@ func RunVerifyRelease(ctx context.Context, st *dotcli.State, opts ReleaseVerifyO
 		addCheck(&rep, "signer-workflow", "fail", opts.Workflow+" did not succeed on "+commitSHA[:12])
 	}
 	if !opts.SkipAssets && len(rel.Assets) > 0 {
-		if err := verifyReleaseAssets(ctx, st.Runner, opts, &rep); err != nil {
+		if err := verifyReleaseAssets(ctx, st.Runner, opts, rel, &rep); err != nil {
 			return err
 		}
 	} else if opts.SkipAssets {

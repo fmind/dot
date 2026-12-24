@@ -2,6 +2,7 @@
 # Search-only exclusions for ripgrep/fd; Git tracking is unaffected.
 # Generated lockfiles and per-tool dependency graphs.
 *.lock
+.mise/locks/
 dot_config/mise/exact_locks/
 go.sum
 lazy-lock.json

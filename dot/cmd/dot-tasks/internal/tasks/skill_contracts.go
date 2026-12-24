@@ -280,7 +280,7 @@ func guideFindings(root, skill, body string, targets []string, entries []guideEn
 		if !strings.Contains(body, renderGuideIndex(filepath.Dir(skill), entries)) {
 			hint := fmt.Sprintf("add %s and %s markers for the guide index", guideStart, guideEnd)
 			if hasStart && hasEnd {
-				hint = "stale guide index; run mise run format:skills"
+				hint = "stale guide index; run mise run format"
 			}
 			findings = append(findings, relSkill+": "+hint)
 		}

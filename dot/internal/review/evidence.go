@@ -42,8 +42,8 @@ var (
 )
 
 func runGit(ctx context.Context, r runner.Runner, cwd string, args ...string) (runner.CommandResult, error) {
-	cmd := make([]string, 0, len(args)+3)
-	cmd = append(cmd, "git", "-C", cwd)
+	cmd := make([]string, 0, len(args)+9)
+	cmd = append(cmd, "git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat", "-C", cwd)
 	cmd = append(cmd, args...)
 	return r.Run(ctx, cmd, runner.RunOptions{
 		UnsetEnv: runner.LocalGitEnvVars(),
@@ -195,7 +195,7 @@ func extractSettingsDeny(data []byte, settingsPath string) ([]string, error) {
 	return deny, nil
 }
 
-func buildFactcheckSettings(home string) (string, error) {
+func buildSettingsWithDeny(home string, extraDeny []string) (string, error) {
 	settingsPath := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 	var baseDeny []string
 	data, err := os.ReadFile(settingsPath) //nolint:gosec // G304: fixed path under effective home dir
@@ -208,19 +208,24 @@ func buildFactcheckSettings(home string) (string, error) {
 			return "", err
 		}
 	}
-	merged := make([]string, 0, len(baseDeny)+len(factcheckDenyRules))
-	merged = append(merged, baseDeny...)
-	merged = append(merged, factcheckDenyRules...)
-	slices.Sort(merged)
-	merged = slices.Compact(merged)
-	out, err := json.Marshal(map[string]any{
-		"allowNonWorkspaceAccess": false,
-		"permissions":             map[string]any{"deny": merged},
-	})
+	outMap := map[string]any{"allowNonWorkspaceAccess": false}
+	if len(baseDeny)+len(extraDeny) > 0 {
+		merged := make([]string, 0, len(baseDeny)+len(extraDeny))
+		merged = append(merged, baseDeny...)
+		merged = append(merged, extraDeny...)
+		slices.Sort(merged)
+		merged = slices.Compact(merged)
+		outMap["permissions"] = map[string]any{"deny": merged}
+	}
+	out, err := json.Marshal(outMap)
 	if err != nil {
 		return "", err
 	}
 	return string(out), nil
+}
+
+func buildFactcheckSettings(home string) (string, error) {
+	return buildSettingsWithDeny(home, factcheckDenyRules)
 }
 
 func resolveSchemaPath(customSchema, workDir string) (string, error) {

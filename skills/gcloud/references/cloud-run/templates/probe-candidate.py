@@ -15,6 +15,7 @@ import subprocess
 import sys
 import urllib.request
 from collections.abc import Callable, Sequence
+from typing import override
 from urllib.parse import urlsplit
 
 _DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -160,6 +161,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self._tls_context = context
         self._source_address = source_address
 
+    @override
     def connect(self) -> None:
         raw_sock = socket.create_connection((self._connect_host, self.port), self.timeout, self._source_address)
         try:
@@ -261,9 +263,7 @@ def probe_candidate(  # noqa: PLR0913 - public keyword-only probe API
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments and run authenticated Cloud Run candidate probes."""
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    if sys.version_info >= (3, 14):
-        parser.suggest_on_error = True
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, suggest_on_error=True)
     parser.add_argument("url", help="Candidate Cloud Run tag URL (https://<tag>---<service>-<hash>.a.run.app)")
     parser.add_argument("--audience", default=None, help="Canonical Cloud Run service URL used as ID-token audience")
     auth_group = parser.add_mutually_exclusive_group()

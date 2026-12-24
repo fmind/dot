@@ -17,6 +17,7 @@ import (
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 )
@@ -95,6 +96,8 @@ func hasUnsafeCSS(block string) bool {
 	return cssUnsafeWordRE.MatchString(block) || hasUnsafeNonFragmentURL(block)
 }
 
+const maxViewBoxDim = 16384
+
 func parseViewBox(raw string) (width, height float64, ok bool) {
 	parts := strings.Fields(strings.ReplaceAll(raw, ",", " "))
 	if len(parts) != 4 {
@@ -108,7 +111,7 @@ func parseViewBox(raw string) (width, height float64, ok bool) {
 		}
 		vals[i] = v
 	}
-	if vals[2] <= 0 || vals[3] <= 0 {
+	if vals[2] <= 0 || vals[3] <= 0 || vals[2] > maxViewBoxDim || vals[3] > maxViewBoxDim {
 		return 0, 0, false
 	}
 	return vals[2], vals[3], true
@@ -434,28 +437,21 @@ func CheckSVGText(text string, expectedWidth float64) (problems []string, width,
 }
 
 func readSVGSource(path string) (string, []string) {
-	info, err := os.Lstat(path)
+	raw, err := fsx.ReadRegularSafe(path, "SVG file", maxSVGBytes)
 	if err != nil {
-		return "", []string{"file not found"}
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return "", []string{"refusing symlinked SVG file"}
-	}
-	if info.IsDir() {
-		return "", []string{"expected a file, got a directory"}
-	}
-	if !info.Mode().IsRegular() {
-		return "", []string{"file not found"}
-	}
-	//nolint:gosec // G304: path is a user-supplied SVG file checked for symlink/regular/size limits.
-	f, err := os.Open(path)
-	if err != nil {
-		return "", []string{fmt.Sprintf("unreadable file: %v", err)}
-	}
-	defer func() { _ = f.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(f, maxSVGBytes+1))
-	if err != nil {
-		return "", []string{fmt.Sprintf("unreadable file: %v", err)}
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return "", []string{"file not found"}
+		case errors.Is(err, fsx.ErrSymlink):
+			return "", []string{"refusing symlinked SVG file"}
+		case errors.Is(err, fsx.ErrNotRegular):
+			if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+				return "", []string{"expected a file, got a directory"}
+			}
+			return "", []string{"file not found"}
+		default:
+			return "", []string{fmt.Sprintf("unreadable file: %v", err)}
+		}
 	}
 	if len(raw) > maxSVGBytes {
 		return "", []string{fmt.Sprintf("file exceeds %d bytes limit", maxSVGBytes)}
@@ -488,6 +484,10 @@ func renderSVG(ctx context.Context, r runner.Runner, path, outDir, svgText strin
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 	stem := svgStem(path)
+	brandPath := filepath.Join(tmpDir, stem+".brand.svg")
+	if err := os.WriteFile(brandPath, []byte(svgText), 0o600); err != nil {
+		return nil, err
+	}
 	fallbackPath := filepath.Join(tmpDir, stem+".fallback.svg")
 	if err := os.WriteFile(fallbackPath, []byte(stripBrandFonts(svgText)), 0o600); err != nil {
 		return nil, err
@@ -496,7 +496,7 @@ func renderSVG(ctx context.Context, r runner.Runner, path, outDir, svgText strin
 		src  string
 		name string
 	}
-	jobs := []job{{path, stem}, {fallbackPath, stem + ".fallback"}}
+	jobs := []job{{brandPath, stem}, {fallbackPath, stem + ".fallback"}}
 	var finalPaths []string
 	for _, j := range jobs {
 		staged := filepath.Join(tmpDir, j.name+".png")

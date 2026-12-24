@@ -542,9 +542,13 @@ func (s *scanner) scanTextFile(rel, text string, extra []lineRule) {
 	}
 	isPython := isPythonSource(rel, lines)
 	var pyTokens []pyToken
+	var pyTruncated bool
 	var docLines map[int]bool
 	if isPython {
-		pyTokens = tokenizePython(strings.Join(normLines, "\n"))
+		pyTokens, pyTruncated = tokenizePython(strings.Join(normLines, "\n"))
+		if pyTruncated {
+			s.addUnscanned(rel, "python f-string nesting depth exceeded")
+		}
 		docLines = pythonDocstringLines(pyTokens)
 	}
 	highHits, vsHits := 0, 0
@@ -562,8 +566,8 @@ func (s *scanner) scanTextFile(rel, text string, extra []lineRule) {
 				continue
 			}
 			matcher := r.match
-			if isPython && r.name == "eval_or_exec" {
-				// Token-level findUnsafeYAMLLoadCalls owns Python yaml.load inspection.
+			if isPython && !pyTruncated && r.name == "eval_or_exec" {
+				// Token-level findUnsafeYAMLLoadCalls owns Python yaml.load inspection when tokenization completes.
 				matcher = evalBaseRE.MatchString
 			}
 			if matcher(normLine) || (normLine != line && matcher(line)) {

@@ -8,11 +8,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 
 	"github.com/fmind/dot/dot/internal/contextbudget"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -72,15 +72,11 @@ func validateRepoMCPConfig(agentsDir, mcpPath string) error {
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return errors.New("refusing untrusted repo agent path: " + mcpPath)
 	}
-	f, err := os.OpenFile(mcpPath, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: root .agents/mcp_config.json validated non-symlink above
+	f, err := fsx.OpenRegularNoFollow(mcpPath, "repo agent path")
 	if err != nil {
 		return fmt.Errorf("refusing unreadable repo agent path %s: %w", mcpPath, err)
 	}
 	defer func() { _ = f.Close() }()
-	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() {
-		return errors.New("refusing untrusted repo agent path: " + mcpPath)
-	}
 	data, err := io.ReadAll(io.LimitReader(f, maxMCPConfigBytes+1))
 	if err != nil {
 		return fmt.Errorf("refusing unreadable repo agent path %s: %w", mcpPath, err)
@@ -114,6 +110,8 @@ func checkSuspectDir(dir string, allowRootMCP bool) error {
 		suspect := filepath.Join(dir, filepath.FromSlash(rel))
 		if _, err := os.Lstat(suspect); err == nil {
 			return errors.New("refusing untrusted repo agent path: " + suspect)
+		} else if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+			return fmt.Errorf("refusing unreadable repo agent path %s: %w", suspect, err)
 		}
 	}
 	for _, root := range customizationRoots {
@@ -201,52 +199,12 @@ func checkContextBudget(repoRoot, home string) error {
 	return errors.New("dot context --check failed: " + strings.Join(reasons, ", "))
 }
 
-func isMacSystemSymlink(p string) bool {
-	if runtime.GOOS != "darwin" {
-		return false
-	}
-	resolved, err := filepath.EvalSymlinks(p)
-	return err == nil && resolved == "/private"+p
-}
-
 func readSafeExtract(rawPath string) ([]byte, error) {
-	abs, err := filepath.Abs(rawPath)
+	data, err := fsx.ReadRegularSafe(rawPath, "--extract", maxExtractBytes)
 	if err != nil {
-		return nil, err
-	}
-	info, err := os.Lstat(abs)
-	if err != nil {
-		return nil, fmt.Errorf("cannot inspect --extract %s: %w", rawPath, err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, errors.New("refusing symlinked --extract file: " + rawPath)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("--extract must be a regular file: " + rawPath)
-	}
-	for dir := filepath.Dir(abs); ; dir = filepath.Dir(dir) {
-		di, derr := os.Lstat(dir)
-		if derr != nil {
-			return nil, fmt.Errorf("cannot inspect --extract ancestor %s: %w", dir, derr)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("cannot inspect --extract %s: %w", rawPath, err)
 		}
-		if di.Mode()&os.ModeSymlink != 0 && !isMacSystemSymlink(dir) {
-			return nil, errors.New("refusing --extract under symlinked directory: " + rawPath)
-		}
-		if filepath.Dir(dir) == dir {
-			break
-		}
-	}
-	f, err := os.OpenFile(abs, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: user-supplied --extract path validated against symlinks above
-	if err != nil {
-		return nil, fmt.Errorf("cannot open --extract %s: %w", rawPath, err)
-	}
-	defer func() { _ = f.Close() }()
-	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() {
-		return nil, errors.New("--extract must be a regular file: " + rawPath)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxExtractBytes+1))
-	if err != nil {
 		return nil, err
 	}
 	if len(data) > maxExtractBytes {

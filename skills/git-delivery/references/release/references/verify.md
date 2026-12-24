@@ -2,7 +2,9 @@
 
 Read-only post-publication audit via [github](../../../../github/SKILL.md) that never edits releases, moves tags, or re-uploads assets.
 
-For a single-command read-only check of peeled tag, exact-commit workflows, release metadata, and optional asset checksums/attestations, run the command below.
+For a single-command read-only check of peeled tag, exact-commit workflows, release metadata, and optional asset checks, run the command below.
+
+Releases with assets require `checksums.txt` covering every non-checksum asset unless `--skip-assets` is passed.
 
 `dot tool github verify-release <OWNER/REPO> <TAG> [--sha <SHA>] [--skip-assets] --json`.
 

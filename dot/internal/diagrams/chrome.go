@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/fmind/dot/dot/internal/runner"
@@ -104,6 +103,8 @@ func chromeScreenshot(ctx context.Context, r runner.Runner, source, out string, 
 	if err != nil {
 		return "", err
 	}
+	winW := max(1, min(int(math.Ceil(width)), maxViewBoxDim))
+	winH := max(1, min(int(math.Ceil(height)), maxViewBoxDim))
 	args := []string{
 		binary,
 		"--headless=new",
@@ -113,7 +114,7 @@ func chromeScreenshot(ctx context.Context, r runner.Runner, source, out string, 
 		"--host-resolver-rules=MAP * ~NOTFOUND",
 		"--no-proxy-server",
 		"--user-data-dir=" + profile,
-		fmt.Sprintf("--window-size=%d,%d", int(math.Ceil(width)), int(math.Ceil(height))),
+		fmt.Sprintf("--window-size=%d,%d", winW, winH),
 		"--screenshot=" + absOut,
 		uri,
 	}
@@ -123,10 +124,7 @@ func chromeScreenshot(ctx context.Context, r runner.Runner, source, out string, 
 	}
 	info, statErr := os.Stat(out)
 	if res.ReturnCode != 0 || statErr != nil || info.Size() == 0 {
-		tail := strings.Join(strings.Fields(res.Stderr), " ")
-		if len(tail) > 300 {
-			tail = tail[len(tail)-300:]
-		}
+		tail := runner.DiagnosticTail(res.Stderr, 300)
 		return "", fmt.Errorf("%s failed to render %s (exit %d): %s", filepath.Base(binary), filepath.Base(source), res.ReturnCode, tail)
 	}
 	return out, nil

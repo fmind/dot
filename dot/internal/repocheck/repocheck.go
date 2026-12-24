@@ -3,6 +3,7 @@ package repocheck
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -138,16 +139,19 @@ func compareSemver(a, b string) int {
 	return cmp.Compare(len(pa), len(pb))
 }
 
-func loadRepoLock(dir string) (map[string]any, bool) {
+func loadRepoLock(dir string) (map[string]any, bool, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "mise.lock")) //nolint:gosec // G304: scans user-selected repo mise.lock
 	if err != nil {
-		return nil, false
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, errors.New("mise.lock: unreadable")
 	}
 	var lockDoc map[string]any
 	if err := toml.Unmarshal(raw, &lockDoc); err != nil {
-		return nil, false
+		return nil, false, errors.New("mise.lock: invalid TOML")
 	}
-	return lockDoc, true
+	return lockDoc, true, nil
 }
 
 func resolveEffectiveVersion(name, specVer string, lockDoc map[string]any, hasLock bool, res *RepoResult) string {
@@ -215,8 +219,10 @@ func checkMiseFile(dir string, pins CanonicalPins, res *RepoResult) {
 	if !hasTC || !locked {
 		res.Drifts = append(res.Drifts, "mise.toml: missing [tool_config] locked = true")
 	}
-	lockDoc, hasLock := loadRepoLock(dir)
-	if !hasFile(dir, "mise.lock") {
+	lockDoc, hasLock, lockErr := loadRepoLock(dir)
+	if lockErr != nil {
+		res.Drifts = append(res.Drifts, lockErr.Error())
+	} else if !hasLock {
 		res.Drifts = append(res.Drifts, "missing mise.lock")
 	}
 	checkMiseTools(doc, lockDoc, hasLock, pins, res)

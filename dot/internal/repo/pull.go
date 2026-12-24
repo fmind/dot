@@ -17,6 +17,7 @@ import (
 // PullOptions configures `dot pull`.
 type PullOptions struct {
 	Paths  []string
+	DryRun bool
 	AsJSON bool
 	Quiet  bool
 }
@@ -33,7 +34,7 @@ type PullResult struct {
 	Skipped    string `json:"skipped"`
 }
 
-func applyPullStep(ctx context.Context, s *cli.State, dir string, res *PullResult) error {
+func applyPullStep(ctx context.Context, s *cli.State, dir string, dryRun bool, res *PullResult) error {
 	localDeadline := time.Now().Add(statusTimeout)
 	bi, err := readBranchStatus(ctx, s, dir, localDeadline)
 	if err != nil {
@@ -61,6 +62,13 @@ func applyPullStep(ctx context.Context, s *cli.State, dir string, res *PullResul
 		res.Error = fmt.Sprintf("diverged from upstream (%d ahead, %d behind); merge or rebase it yourself", bi.ahead, bi.behind)
 		return nil
 	}
+	if dryRun {
+		res.Ahead = bi.ahead
+		if bi.behind > 0 {
+			res.Skipped = fmt.Sprintf("dry-run (would pull %d)", bi.behind)
+		}
+		return nil
+	}
 	if bi.behind > 0 {
 		if _, err := runGit(ctx, s, dir, []string{"merge", "--ff-only", "@{u}"}, localDeadline); err != nil {
 			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
@@ -74,8 +82,14 @@ func applyPullStep(ctx context.Context, s *cli.State, dir string, res *PullResul
 	return nil
 }
 
-func pullOne(ctx context.Context, s *cli.State, dir string) (PullResult, error) {
+func pullOne(ctx context.Context, s *cli.State, dir string, dryRun bool) (PullResult, error) {
 	res := PullResult{Path: dir}
+	if dryRun {
+		if err := applyPullStep(ctx, s, dir, true, &res); err != nil {
+			return PullResult{}, err
+		}
+		return res, nil
+	}
 	bi, err := readBranchStatus(ctx, s, dir, time.Now().Add(statusTimeout))
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
@@ -100,7 +114,7 @@ func pullOne(ctx context.Context, s *cli.State, dir string) (PullResult, error) 
 		res.Error = err.Error()
 		return res, nil
 	}
-	if err := applyPullStep(ctx, s, dir, &res); err != nil {
+	if err := applyPullStep(ctx, s, dir, false, &res); err != nil {
 		return PullResult{}, err
 	}
 	return res, nil
@@ -108,6 +122,13 @@ func pullOne(ctx context.Context, s *cli.State, dir string) (PullResult, error) 
 
 func pullActionable(r PullResult) bool {
 	return r.Error != "" || r.Skipped != "" || r.NoUpstream || r.Commits > 0 || r.Ahead > 0
+}
+
+func pullStatusMessage(count int, dryRun bool) string {
+	if dryRun {
+		return fmt.Sprintf("Previewing %d repositories...", count)
+	}
+	return fmt.Sprintf("Pulling %d repositories...", count)
 }
 
 // RunPull fetches and fast-forwards configured or explicit repositories concurrently.
@@ -121,10 +142,10 @@ func RunPull(ctx context.Context, s *cli.State, opts PullOptions) error {
 	}
 	cleanup := func() {}
 	if len(repos) > 0 && !opts.AsJSON {
-		cleanup = report.StatusLine(s.Stderr, fmt.Sprintf("Pulling %d repositories...", len(repos)), s.NoColor)
+		cleanup = report.StatusLine(s.Stderr, pullStatusMessage(len(repos), opts.DryRun), s.NoColor)
 	}
 	results, err := runner.RunParallel(ctx, concurrency, repos, func(c context.Context, dir string) (PullResult, error) {
-		return pullOne(c, s, dir)
+		return pullOne(c, s, dir, opts.DryRun)
 	})
 	cleanup()
 	if err != nil {

@@ -31,6 +31,7 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Usage:       "Audit Git diffs and untracked tests for skipped tests, suppressions, and weakened gates",
 				ArgsUsage:   "[PATH]",
 				Description: "Read-only. Flags Go/Python test skips, nolint/noqa suppressions, net assertion drops, and relaxed lint/security configs. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check diff · dot check diff --base origin/main --json · dot check diff -q ~/fmind/cli",
+				Metadata:    fishMeta(true),
 				Flags: append(sharedFlags(),
 					&cli.StringFlag{Name: "base", Usage: "Base Git ref to diff against (defaults to origin/$GITHUB_BASE_REF, origin/main, or HEAD)"},
 					jsonFlag(),
@@ -54,6 +55,7 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Usage:       "Audit repositories for drift against canonical dot pins, baseline files, and context budgets",
 				ArgsUsage:   "[PATH...]",
 				Description: "Read-only. Compares mise.toml/mise.lock pins, required baseline configs, and local context budgets in parallel against a dot source checkout. Exit 0 clean, 1 drift, 2 usage error.\n\nExamples: dot check repo -q · dot check repo --json · dot check repo --skip-context ~/fmind/cli",
+				Metadata:    fishMeta(true, "source"),
 				Flags: append(sharedFlags(),
 					&cli.StringFlag{
 						Name:    "source",
@@ -80,6 +82,7 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Usage:        "Statically audit an untrusted skill directory without executing code",
 				ArgsUsage:    "<dir>",
 				Description:  "Read-only. Flags symlinks, .git metadata, binaries, bytecode, executables outside scripts/, unsafe Unicode, hooks, and risky patterns. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check skill <dir> · dot check skill --json <dir>",
+				Metadata:     fishMeta(true),
 				Flags:        append(sharedFlags(), jsonFlag()),
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {

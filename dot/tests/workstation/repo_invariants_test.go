@@ -218,7 +218,7 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 	secRuns, _ := checkSec["run"].([]any)
 	if !slices.ContainsFunc(secRuns, func(v any) bool {
 		s, _ := v.(string)
-		return s == "go -C dot run ./cmd/dot privacy -q .."
+		return s == "{{vars.dot_tasks}} repo-checks privacy"
 	}) {
 		t.Fatalf("check:security missing privacy check: %v", secRuns)
 	}
@@ -415,9 +415,8 @@ func TestLanguageMinorAndGovulncheckPinsAgree(t *testing.T) {
 	goMinor, _ := miseTools["go"].(string)
 	pyMinor, _ := miseTools["python"].(string)
 	govulnVer, _ := miseVars["govulncheck_version"].(string)
-	capslockVer, _ := miseVars["capslock_version"].(string)
-	if goMinor == "" || pyMinor == "" || govulnVer == "" || capslockVer == "" {
-		t.Fatalf("mise.toml missing canonical pin: go=%q python=%q govulncheck_version=%q capslock_version=%q", goMinor, pyMinor, govulnVer, capslockVer)
+	if goMinor == "" || pyMinor == "" || govulnVer == "" {
+		t.Fatalf("mise.toml missing canonical pin: go=%q python=%q govulncheck_version=%q", goMinor, pyMinor, govulnVer)
 	}
 
 	globalMise := readTOMLMap(t, filepath.Join(root, "dot_config/mise/config.toml"))
@@ -468,7 +467,9 @@ func TestLanguageMinorAndGovulncheckPinsAgree(t *testing.T) {
 	requireFileContains(t, filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile"), "uv python install "+pyMinor+".")
 
 	checkEqual("skills/go/references/foundation/templates/mise.toml vars.govulncheck_version", goTmplVars["govulncheck_version"], govulnVer)
-	checkEqual("skills/go/references/foundation/templates/mise.toml vars.capslock_version", goTmplVars["capslock_version"], capslockVer)
+	if capslockVer, _ := goTmplVars["capslock_version"].(string); capslockVer == "" {
+		t.Fatal("skills/go/references/foundation/templates/mise.toml missing vars.capslock_version")
+	}
 }
 
 func TestEmbeddedReviewSchemaMatchesSkillSchema(t *testing.T) {

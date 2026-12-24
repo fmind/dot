@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	stdhtml "html"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -85,10 +84,12 @@ func validateInputFile(path, label string) (string, error) {
 }
 
 func readUTF8File(path string) (string, error) {
-	//nolint:gosec // G304: path validated by validateInputFile against symlinks.
-	data, err := os.ReadFile(path)
+	data, err := fsx.ReadRegularSafe(path, "input file", MaxCheckReadBytes)
 	if err != nil {
 		return "", err
+	}
+	if len(data) > MaxCheckReadBytes {
+		return "", fmt.Errorf("file exceeds %s bytes read limit: %s", report.FormatInt(MaxCheckReadBytes), path)
 	}
 	if !utf8.Valid(data) {
 		return "", fmt.Errorf("file is not valid UTF-8: %s", path)
@@ -241,10 +242,7 @@ func compileCSS(ctx context.Context, r runner.Runner, scanPaths []string, theme,
 	//nolint:gosec // G304: outputCSS is inside our freshly created temp dir.
 	compiled, readErr := os.ReadFile(outputCSS)
 	if res.ReturnCode != 0 || readErr != nil {
-		detail := strings.Join(strings.Fields(firstNonEmpty(res.Stderr, res.Stdout)), " ")
-		if len(detail) > 400 {
-			detail = detail[len(detail)-400:]
-		}
+		detail := runner.DiagnosticTail(firstNonEmpty(res.Stderr, res.Stdout), 400)
 		return "", "", "", fmt.Errorf("tailwind compilation failed: %s", detail)
 	}
 	return themeName, string(compiled), favicon, nil
@@ -482,13 +480,7 @@ func RunCheck(state *dotcli.State, opts CheckOptions) error {
 	if err != nil {
 		return err
 	}
-	//nolint:gosec // G304: htmlPath validated by validateInputFile against symlinks.
-	f, err := os.Open(htmlPath)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(f, MaxCheckReadBytes+1))
+	raw, err := fsx.ReadRegularSafe(htmlPath, "HTML file", MaxCheckReadBytes)
 	if err != nil {
 		return err
 	}

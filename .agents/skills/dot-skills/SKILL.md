@@ -27,7 +27,7 @@ dot context --source . --project .
 - Run skill contract checks locally, plus install-link tests when skill link syncing changes.
 
 ```bash
-mise run format:skills
+mise run format
 mise run check:skills
 # when changing skill link sync behavior:
 go -C dot test ./internal/configsync

@@ -17,7 +17,7 @@ Run only on `/dot-release` or an explicit release request after [Qualification](
 ```bash
 git fetch --tags origin
 mise run all
-mise run release:snapshot
+goreleaser release --snapshot --clean
 ```
 
 ### 2. Push `main` and signed tag
@@ -36,7 +36,7 @@ gh run watch <run-id> --exit-status
 
 ### 3. Verify and deploy
 
-- Confirm the peeled remote tag matches `release_sha`, inspect the GitHub Release, and deploy the installed binaries.
+- Confirm the peeled remote tag matches `release_sha`, inspect the GitHub Release, and deploy the installed binary.
 
 ```bash
 git ls-remote --exit-code --tags origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"

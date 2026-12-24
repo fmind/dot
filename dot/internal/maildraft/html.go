@@ -4,6 +4,7 @@ package maildraft
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	stdhtml "html"
 	"io"
 	"net/mail"
@@ -315,6 +316,92 @@ func SanitizeQuotedHTML(fragment string) string {
 	}
 }
 
+var forbiddenDraftTags = map[string]bool{
+	"script": true, "style": true, "iframe": true, "object": true,
+	"embed": true, "svg": true, "math": true, "form": true,
+	"meta": true, "link": true, "base": true,
+	"noscript": true, "template": true,
+}
+
+var draftSingleURLAttrs = map[string]bool{
+	"href": true, "src": true, "formaction": true, "action": true,
+	"poster": true, "background": true, "xlink:href": true,
+}
+
+func isAllowedDraftURL(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.HasPrefix(s, "#") {
+		return true
+	}
+	lower := strings.ToLower(s)
+	for _, p := range []string{"https://", "http://", "mailto:"} {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateDraftAttr(attr html.Attribute) error {
+	key := strings.ToLower(attr.Key)
+	if attr.Namespace != "" {
+		key = strings.ToLower(attr.Namespace) + ":" + key
+	}
+	if strings.HasPrefix(key, "on") {
+		return fmt.Errorf("disallowed event handler attribute %q in HTML body", attr.Key)
+	}
+	if draftSingleURLAttrs[key] && !isAllowedDraftURL(attr.Val) {
+		return fmt.Errorf("disallowed URL scheme in %s attribute", attr.Key)
+	}
+	if key == "ping" {
+		for u := range strings.FieldsSeq(attr.Val) {
+			if !isAllowedDraftURL(u) {
+				return fmt.Errorf("disallowed URL scheme in %s attribute", attr.Key)
+			}
+		}
+	}
+	if key == "srcset" {
+		for cand := range strings.SplitSeq(attr.Val, ",") {
+			fields := strings.Fields(cand)
+			if len(fields) == 0 || !isAllowedDraftURL(fields[0]) {
+				return fmt.Errorf("disallowed URL scheme in %s attribute", attr.Key)
+			}
+		}
+	}
+	return nil
+}
+
+func validateDraftHTMLSafety(fragment string) error {
+	doc, err := html.ParseWithOptions(
+		strings.NewReader("<html><body>"+fragment+"</body></html>"),
+		html.ParseOptionEnableScripting(false),
+	)
+	if err != nil {
+		return fmt.Errorf("invalid HTML fragment: %w", err)
+	}
+	var check func(*html.Node) error
+	check = func(n *html.Node) error {
+		if n.Type == html.ElementNode {
+			tag := strings.ToLower(n.Data)
+			if forbiddenDraftTags[tag] {
+				return fmt.Errorf("unsupported <%s> tag found in HTML body", tag)
+			}
+			for _, attr := range n.Attr {
+				if err := validateDraftAttr(attr); err != nil {
+					return err
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if err := check(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return check(doc)
+}
+
 // ValidateHTMLFragment checks that the authored email body is rich HTML without raw Markdown syntax.
 func ValidateHTMLFragment(fragment string) (string, error) {
 	cleaned := strings.TrimSpace(fragment)
@@ -326,6 +413,9 @@ func ValidateHTMLFragment(fragment string) (string, error) {
 	}
 	if scriptStyleRE.MatchString(cleaned) {
 		return "", errors.New("unsupported <script> or <style> tag found in HTML body; use inline styles only")
+	}
+	if err := validateDraftHTMLSafety(cleaned); err != nil {
+		return "", err
 	}
 	if !htmlTagRE.MatchString(cleaned) {
 		return "", errors.New(`plain-text body rejected: write an HTML fragment (<p>, <ul><li>, <strong>, <a href="...">)`)
@@ -469,6 +559,9 @@ func ExtractReplyContext(parentMsg map[string]any) (ReplyContext, error) {
 		return ReplyContext{}, errors.New("parent message is missing a valid Message-ID header")
 	}
 	existingRefs := strings.Join(strings.Fields(headers["references"]), " ")
+	if controlCharRE.MatchString(existingRefs) {
+		return ReplyContext{}, errors.New("parent message contains control characters in References header")
+	}
 	references := existingRefs
 	if !containsWord(existingRefs, messageID) {
 		references = strings.TrimSpace(existingRefs + " " + messageID)

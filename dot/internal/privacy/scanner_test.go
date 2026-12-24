@@ -64,6 +64,14 @@ func TestScanTextEmailsSSHAndTokens(t *testing.T) {
 			t.Fatalf("unexpected empty-local email finding for %q: %v", sample, got)
 		}
 	}
+
+	// Escaped spaces (\x20, \u0020) and literal backslash (\\) must not hide private emails.
+	privateEmail := "alice@" + "corp.internal"
+	for _, sample := range []string{`\x20` + privateEmail, `\u0020` + privateEmail, `\\` + privateEmail} {
+		if got := scanText("esc_email.txt", sample, nil); !strings.Contains(strings.Join(got, "\n"), privateEmail) {
+			t.Fatalf("expected private email hit for %q, got %v", sample, got)
+		}
+	}
 }
 
 func FuzzScanText(f *testing.F) {

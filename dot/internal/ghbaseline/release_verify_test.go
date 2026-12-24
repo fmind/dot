@@ -252,3 +252,59 @@ func TestRunVerifyReleaseSignerWorkflowNewerRunAndCancel(t *testing.T) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
+
+func TestRunVerifyReleaseChecksumsRequiredAndPaginationChecked(t *testing.T) {
+	t.Parallel()
+	const commit = "5555555555555555555555555555555555555555"
+
+	// Missing checksums.txt on a release with assets must fail closed.
+	rNoChk := &testkit.FakeRunner{
+		Bins: map[string]string{"gh": "/usr/bin/gh"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			joined := strings.Join(args, " ")
+			switch {
+			case strings.Contains(joined, "git/ref/tags/v3.0.0"):
+				return runner.CommandResult{Stdout: `{"object":{"type":"commit","sha":"` + commit + `"}}`}, nil
+			case strings.HasPrefix(joined, "gh release view"):
+				return runner.CommandResult{Stdout: `{"tagName":"v3.0.0","isDraft":false,"isImmutable":true,"assets":[{"name":"app.tar.gz","size":12}]}`}, nil
+			case strings.Contains(joined, "actions/runs?head_sha="+commit):
+				return runner.CommandResult{Stdout: `[{"total_count":1,"workflow_runs":[{"id":1,"name":"CD","path":".github/workflows/cd.yml","run_attempt":1,"status":"completed","conclusion":"success","event":"push"}]}]`}, nil
+			case strings.HasPrefix(joined, "gh release download"):
+				dir := args[len(args)-1]
+				return runner.CommandResult{}, os.WriteFile(filepath.Join(dir, "app.tar.gz"), []byte("hello-binary"), 0o600)
+			case strings.HasPrefix(joined, "gh release verify"):
+				return runner.CommandResult{}, nil
+			default:
+				return runner.CommandResult{ReturnCode: 1, Stderr: "unexpected: " + joined}, nil
+			}
+		},
+	}
+	var out bytes.Buffer
+	st := &dotcli.State{Home: t.TempDir(), Runner: rNoChk, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	err := ghbaseline.RunVerifyRelease(t.Context(), st, ghbaseline.ReleaseVerifyOptions{Repository: "fmind/dot", Tag: "v3.0.0", AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || !strings.Contains(out.String(), "missing checksums.txt") {
+		t.Fatalf("expected missing checksums.txt failure, got err=%v out=%s", err, out.String())
+	}
+
+	// Incomplete paginated actions/runs must fail closed.
+	rTrunc := &testkit.FakeRunner{
+		Bins: map[string]string{"gh": "/usr/bin/gh"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			joined := strings.Join(args, " ")
+			switch {
+			case strings.Contains(joined, "git/ref/tags/v3.0.0"):
+				return runner.CommandResult{Stdout: `{"object":{"type":"commit","sha":"` + commit + `"}}`}, nil
+			case strings.HasPrefix(joined, "gh release view"):
+				return runner.CommandResult{Stdout: `{"tagName":"v3.0.0","isDraft":false,"isImmutable":true,"assets":[]}`}, nil
+			case strings.Contains(joined, "actions/runs?head_sha="+commit):
+				return runner.CommandResult{Stdout: `[{"total_count":2,"workflow_runs":[{"id":1,"name":"CD","path":".github/workflows/cd.yml","run_attempt":1,"status":"completed","conclusion":"success","event":"push"}]}]`}, nil
+			default:
+				return runner.CommandResult{ReturnCode: 1}, nil
+			}
+		},
+	}
+	stTrunc := &dotcli.State{Home: t.TempDir(), Runner: rTrunc, Stdin: strings.NewReader(""), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
+	if err := ghbaseline.RunVerifyRelease(t.Context(), stTrunc, ghbaseline.ReleaseVerifyOptions{Repository: "fmind/dot", Tag: "v3.0.0"}); err == nil || !strings.Contains(err.Error(), "incomplete actions/runs") {
+		t.Fatalf("expected incomplete pagination error, got %v", err)
+	}
+}

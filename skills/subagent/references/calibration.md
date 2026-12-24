@@ -56,7 +56,7 @@ Verify on every fresh-session probe:
 
 ```bash
 # run all 8 global roles in fmind/dot:
-mise run test:supagents:live
+go -C dot test -race -count=1 -shuffle=on -tags live -timeout 5m ./tests/workstation
 # filter to one role:
 go -C dot test -tags live -run TestSupagentLiveCalibration/fmind-review-code ./tests/workstation
 ```

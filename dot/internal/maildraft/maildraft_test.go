@@ -303,3 +303,36 @@ func FuzzSanitizeQuotedHTML(f *testing.F) {
 		}
 	})
 }
+
+func TestValidateHTMLFragmentAndReferencesControlChars(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{
+		`<p>hi</p><iframe srcdoc="x"></iframe>`,
+		`<p onclick="alert(1)">hi</p>`,
+		`<p><a href="javascript:alert(1)">click</a></p>`,
+		`<p><img src="data:image/svg+xml,x"></p>`,
+		`<p>hi</p><noscript><iframe src="https://attacker.example/x"></iframe></noscript>`,
+		`<p>hi</p><template><script>alert(1)</script></template>`,
+		`<p><button formaction="javascript:alert(1)">Go</button></p>`,
+		`<p><img srcset="javascript:alert(1) 1x"></p>`,
+		`<p><a ping="javascript:alert(1)" href="https://example.com">Go</a></p>`,
+	} {
+		if _, err := maildraft.ValidateHTMLFragment(bad); err == nil {
+			t.Fatalf("expected unsafe HTML rejected: %s", bad)
+		}
+	}
+	if _, err := maildraft.ValidateHTMLFragment(`<p><a href="https://example.com">Site</a> <a href="mailto:alice@example.com">Mail</a></p>`); err != nil {
+		t.Fatalf("valid draft links rejected: %v", err)
+	}
+	if _, err := maildraft.ExtractReplyContext(map[string]any{
+		"threadId": "t1",
+		"payload": map[string]any{
+			"headers": []any{
+				map[string]any{"name": "Message-ID", "value": "<a@example.com>"},
+				map[string]any{"name": "References", "value": "<ok@example.com> \x1bbad"},
+			},
+		},
+	}); err == nil {
+		t.Fatal("expected control character in References rejected")
+	}
+}

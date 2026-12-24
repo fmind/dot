@@ -34,9 +34,10 @@ type pyToken struct {
 const maxFStringDepth = 32
 
 type pyLexer struct {
-	runes  []rune
-	tokens []pyToken
-	depth  int
+	runes         []rune
+	tokens        []pyToken
+	depth         int
+	depthExceeded bool
 }
 
 var shellCallNames = map[string]bool{
@@ -167,13 +168,13 @@ func pythonDocstringLines(tokens []pyToken) map[int]bool {
 	return docLines
 }
 
-func tokenizePython(text string) []pyToken {
+func tokenizePython(text string) (tokens []pyToken, depthExceeded bool) {
 	l := &pyLexer{runes: []rune(text)}
 	line := 1
 	for i := 0; i < len(l.runes); {
 		i, line = l.scanNext(i, line)
 	}
-	return l.tokens
+	return l.tokens, l.depthExceeded
 }
 
 func advanceNewline(runes []rune, i, line int) (nextIdx, newLine int) {
@@ -314,6 +315,7 @@ func (l *pyLexer) skipFStringBackslash(i, line int) (nextIdx, newLine int) {
 
 func (l *pyLexer) scanFormattedString(qStart, line int) (nextIdx, newLine int, isTriple, nonEmpty, closed bool) {
 	if l.depth >= maxFStringDepth {
+		l.depthExceeded = true
 		return len(l.runes), line, false, true, false
 	}
 	l.depth++
@@ -364,6 +366,12 @@ func (l *pyLexer) scanFormattedString(qStart, line int) (nextIdx, newLine int, i
 }
 
 func (l *pyLexer) skipFStringExpr(start, line int, q rune, isTriple bool) (nextIdx, newLine int, closed bool) {
+	if l.depth >= maxFStringDepth {
+		l.depthExceeded = true
+		return len(l.runes), line, false
+	}
+	l.depth++
+	defer func() { l.depth-- }()
 	exprDepth := 0
 	for i := start; i < len(l.runes); {
 		r := l.runes[i]
@@ -691,6 +699,7 @@ func isSafeYAMLLoaderExpr(expr []pyToken) bool {
 	}
 	return len(expr) == 3 &&
 		expr[0].kind == tokIdent &&
+		expr[0].text == "yaml" &&
 		expr[1].text == "." &&
 		expr[2].kind == tokIdent &&
 		safeYAMLLoaders[expr[2].text]
@@ -725,20 +734,27 @@ func yamlLoadCallIsUnsafe(tokens []pyToken, openIdx int) (end int, unsafe bool) 
 	return scan, depth != 0 || loaderCount != 1 || !allSafe
 }
 
-// findUnsafeYAMLLoadCalls inspects comment- and string-stripped Python tokens for yaml.load calls
-// lacking a single explicit Loader=SafeLoader|CSafeLoader|BaseLoader argument.
+// findUnsafeYAMLLoadCalls inspects comment- and string-stripped Python tokens for yaml.unsafe_load(_all),
+// yaml.full_load(_all), and yaml.load/load_all calls lacking a single explicit Loader=SafeLoader|CSafeLoader|BaseLoader argument.
 func findUnsafeYAMLLoadCalls(tokens []pyToken) []multilineHit {
 	var hits []multilineHit
 	for i := 0; i+3 < len(tokens); i++ {
 		if tokens[i].kind != tokIdent || tokens[i].text != "yaml" ||
 			tokens[i+1].text != "." ||
-			tokens[i+2].kind != tokIdent || tokens[i+2].text != "load" ||
+			tokens[i+2].kind != tokIdent ||
 			tokens[i+3].text != "(" {
 			continue
 		}
-		end, unsafe := yamlLoadCallIsUnsafe(tokens, i+3)
-		if unsafe {
+		fn := tokens[i+2].text
+		switch fn {
+		case "unsafe_load", "full_load", "unsafe_load_all", "full_load_all":
+			end, _ := yamlLoadCallIsUnsafe(tokens, i+3)
 			hits = append(hits, multilineHit{line: tokens[i].line, snippet: collectCallSnippet(tokens, i, end)})
+		case "load", "load_all":
+			end, unsafe := yamlLoadCallIsUnsafe(tokens, i+3)
+			if unsafe {
+				hits = append(hits, multilineHit{line: tokens[i].line, snippet: collectCallSnippet(tokens, i, end)})
+			}
 		}
 	}
 	return hits

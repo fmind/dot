@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,8 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 	explicitMissing := filepath.Join(home, "missing.yaml")
 	if _, err := config.LoadInHome(explicitMissing, home); err == nil {
 		t.Fatal("expected error on missing explicit config")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing explicit config err = %v, want wrapped os.ErrNotExist", err)
 	}
 
 	cases := []struct {
@@ -33,6 +36,7 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 		want string
 	}{
 		{"bad schema", "schema_version: 2\n", "schema_version: must be 3"},
+		{"null schema", "schema_version: null\n", "schema_version: must be an integer"},
 		{"unknown key", "extra_field: 1\n", "extra_field: unknown setting"},
 		{"nested unknown key", "auth:\n  unknown_opt: 1\n", "auth.unknown_opt: unknown setting"},
 		{"deeply nested yaml", "a:\n" + strings.Repeat("  ", 1) + strings.Repeat("[", 70) + strings.Repeat("]", 70) + "\n", "nesting depth"},

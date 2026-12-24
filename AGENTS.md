@@ -31,14 +31,14 @@ It provides reproducible, user-space developer environments and shared agent wor
 - **Full CI gate**: `mise run all` (runs `check`, `test`, and `build`). List every task via `mise tasks`.
 - **Format sources**: `mise run format` (formats code, configs, docs, and skill guide indexes).
 - **Focused checks**: `mise run check:<area>` (combine with `:::` or list tasks via `mise tasks`).
-- **Focused tests**: `go -C dot test ./tests/workstation`, `go -C dot test ./tests/skills`, or `go -C dot test ./internal/<pkg>` (`mise run test:go` runs the full suite with coverage).
+- **Focused tests**: `go -C dot test ./tests/workstation`, `go -C dot test ./tests/skills`, or `go -C dot test ./internal/<pkg>` (`mise run test` runs the full suite with coverage).
 - **Context budget**: `dot context --source . --project .` ([dot-skills](.agents/skills/dot-skills/SKILL.md)).
 
 ### Apply and maintain
 
-- **Preview and apply**: `mise run diff` then `mise run apply` (syncs configs and skills via `dot sync` and runs `run_onchange_after_*` hooks for `bat`, `supagents`, and `systemd`).
+- **Preview and apply**: `mise run diff` (chezmoi) and `dot sync --source . --diff` (configs and skills), then `mise run apply` (runs `dot sync` and `run_onchange_after_*` hooks).
 - **Deploy CLI**: `mise run deploy` after edits under `dot/`.
-- **Refresh locks**: `mise run lock` for all lockfiles, `mise run lock:tool <name>` for one global tool, or `mise run full` to sync the workstation.
+- **Refresh locks**: `mise run lock` for all lockfiles, `go -C dot run ./cmd/dot-tasks mise-refresh --tool <name>` for one global tool, or `mise run full` to sync the workstation.
 - **Qualify and release**: Follow [dot-release](.agents/skills/dot-release/SKILL.md) (and [subagent](skills/subagent/SKILL.md) for reviewer calibration).
 
 ## Layout

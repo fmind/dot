@@ -6,6 +6,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -119,8 +121,120 @@ func ParseOutdated(raw []byte, exclude []string) ([]string, error) {
 	return specs, nil
 }
 
+type dirSnapshot struct {
+	dir    string
+	root   string
+	exists bool
+	files  []fileSnapshot
+}
+
+func rejectMiseLockDirSymlinks(dir string) error {
+	for _, rel := range []string{".mise", filepath.Join(".mise", "locks")} {
+		p := filepath.Join(dir, rel)
+		info, err := os.Lstat(p)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("refusing symlinked %s directory: %s", rel, p)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s is not a directory: %s", rel, p)
+		}
+	}
+	return nil
+}
+
+func readMiseLockFile(p string) ([]byte, os.FileMode, error) {
+	f, err := fsx.OpenRegularNoFollow(p, "lock file")
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	const maxLockBytes = 16 << 20
+	data, err := io.ReadAll(io.LimitReader(f, maxLockBytes+1))
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(data) > maxLockBytes {
+		return nil, 0, fmt.Errorf("lock file exceeds 16 MiB limit: %s", p)
+	}
+	return data, fi.Mode().Perm(), nil
+}
+
+func captureDirSnapshot(dir string) (dirSnapshot, error) {
+	if err := rejectMiseLockDirSymlinks(dir); err != nil {
+		return dirSnapshot{}, err
+	}
+	root := filepath.Join(dir, ".mise", "locks")
+	if _, err := os.Lstat(root); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return dirSnapshot{dir: dir, root: root, exists: false}, nil
+		}
+		return dirSnapshot{}, err
+	}
+	snap := dirSnapshot{dir: dir, root: root, exists: true}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("refusing symlink inside .mise/locks: %s", p)
+		}
+		if d.IsDir() {
+			return nil
+		}
+		data, mode, rerr := readMiseLockFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		snap.files = append(snap.files, fileSnapshot{path: p, exists: true, data: data, mode: mode})
+		return nil
+	})
+	if err != nil {
+		return dirSnapshot{}, err
+	}
+	return snap, nil
+}
+
+func restoreDirSnapshot(snap dirSnapshot) error {
+	if snap.root == "" {
+		return nil
+	}
+	if err := rejectMiseLockDirSymlinks(snap.dir); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(snap.root); err != nil {
+		return fmt.Errorf("clear %s: %w", snap.root, err)
+	}
+	if !snap.exists {
+		return nil
+	}
+	if err := os.MkdirAll(snap.root, 0o755); err != nil { //nolint:gosec // G301: mise lock directory matches standard repo perms
+		return fmt.Errorf("recreate %s: %w", snap.root, err)
+	}
+	var restoreErrs []error
+	for _, f := range snap.files {
+		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil { //nolint:gosec // G301: mise lock subdirectory
+			restoreErrs = append(restoreErrs, err)
+			continue
+		}
+		if err := fsx.WriteAtomicFile(f.path, f.data, f.mode); err != nil {
+			restoreErrs = append(restoreErrs, fmt.Errorf("restore %s: %w", f.path, err))
+		}
+	}
+	return errors.Join(restoreErrs...)
+}
+
 func formatStepError(step string, res runner.CommandResult) error {
-	msg := strings.TrimSpace(res.Stderr)
+	msg := runner.DiagnosticTail(res.Stderr, 300)
 	if msg != "" {
 		return fmt.Errorf("mise %s failed (exit %d): %s", step, res.ReturnCode, msg)
 	}
@@ -135,9 +249,16 @@ func emitUpgradeReport(st *dotcli.State, opts UpgradeOptions, rep UpgradeReport,
 	return err
 }
 
-func withRollback(origErr error, snaps []fileSnapshot) error {
+func withRollback(origErr error, snaps []fileSnapshot, lockDirSnap dirSnapshot) error {
+	var rerrs []error
 	if rerr := restoreSnapshots(snaps); rerr != nil {
-		return fmt.Errorf("%w (rollback failed: %w)", origErr, rerr)
+		rerrs = append(rerrs, rerr)
+	}
+	if rerr := restoreDirSnapshot(lockDirSnap); rerr != nil {
+		rerrs = append(rerrs, rerr)
+	}
+	if len(rerrs) > 0 {
+		return fmt.Errorf("%w (rollback failed: %w)", origErr, errors.Join(rerrs...))
 	}
 	return origErr
 }
@@ -191,26 +312,30 @@ func RunUpgrade(ctx context.Context, st *dotcli.State, opts UpgradeOptions) erro
 			snaps = append(snaps, snap)
 		}
 	}
+	lockDirSnap, serr := captureDirSnapshot(dir)
+	if serr != nil {
+		return fmt.Errorf("snapshot .mise/locks before upgrade: %w", serr)
+	}
 	lockArgs := append([]string{"mise", "lock", "--yes"}, specs...)
 	lockRes, err := st.Runner.Run(ctx, lockArgs, runner.RunOptions{
 		Dir:     dir,
 		Timeout: lockInstallTimeout,
 	})
 	if err != nil {
-		return withRollback(fmt.Errorf("lock upgraded mise tools: %w", err), snaps)
+		return withRollback(fmt.Errorf("lock upgraded mise tools: %w", err), snaps, lockDirSnap)
 	}
 	if lockRes.ReturnCode != 0 {
-		return withRollback(formatStepError("lock", lockRes), snaps)
+		return withRollback(formatStepError("lock", lockRes), snaps, lockDirSnap)
 	}
 	installRes, err := st.Runner.Run(ctx, []string{"mise", "install"}, runner.RunOptions{
 		Dir:     dir,
 		Timeout: lockInstallTimeout,
 	})
 	if err != nil {
-		return withRollback(fmt.Errorf("install upgraded mise tools: %w", err), snaps)
+		return withRollback(fmt.Errorf("install upgraded mise tools: %w", err), snaps, lockDirSnap)
 	}
 	if installRes.ReturnCode != 0 {
-		return withRollback(formatStepError("install", installRes), snaps)
+		return withRollback(formatStepError("install", installRes), snaps, lockDirSnap)
 	}
 	return emitUpgradeReport(st, opts, UpgradeReport{
 		Dir:      dir,

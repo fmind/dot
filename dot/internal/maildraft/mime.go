@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/mail"
 	"os"
@@ -284,10 +285,16 @@ func loadAttachments(paths []string) ([]attachmentData, error) {
 		if encodedTotal+int(((info.Size()+2)/3)*4) > MaxAttachmentsBytes {
 			return nil, errors.New(limitMsg)
 		}
-		//nolint:gosec // G304: resolved path passed fsx.RejectSymlinkChain.
-		data, err := os.ReadFile(resolved)
+		f, err := fsx.OpenRegularNoFollow(resolved, "attachment")
 		if err != nil {
 			return nil, err
+		}
+		remaining := MaxAttachmentsBytes - encodedTotal
+		rawLimit := int64((remaining/4)*3) + 4
+		data, rerr := io.ReadAll(io.LimitReader(f, rawLimit+1))
+		_ = f.Close()
+		if rerr != nil {
+			return nil, rerr
 		}
 		encodedTotal += ((len(data) + 2) / 3) * 4
 		if encodedTotal > MaxAttachmentsBytes {
@@ -399,8 +406,8 @@ type threadFields struct {
 
 func resolveThreadFields(in ComposeInput) (threadFields, error) {
 	sendAsEmail := strings.TrimSpace(asString(in.SendAs["sendAsEmail"]))
-	if sendAsEmail == "" {
-		return threadFields{}, errors.New("sendAs profile is missing sendAsEmail")
+	if sendAsEmail == "" || !isValidEmailAddr(sendAsEmail) {
+		return threadFields{}, errors.New("sendAs profile is missing a valid sendAsEmail")
 	}
 	tf := threadFields{
 		sendAsEmail: sendAsEmail,

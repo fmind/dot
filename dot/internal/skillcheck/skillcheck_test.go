@@ -1138,3 +1138,63 @@ func TestShebangPythonDetectionAndTextReportFormat(t *testing.T) {
 		}
 	})
 }
+
+func TestSkillCheckFStringDepthAndYAMLLoaderBypasses(t *testing.T) {
+	t.Parallel()
+	// Deeply nested f-string in an isolated skill dir must fail closed on its own.
+	deepSkill := filepath.Join(t.TempDir(), "deep-only")
+	deepFStr := `x = f"{a` + strings.Repeat(":{a", 200) + strings.Repeat("}", 201) + "\"\n"
+	writeFile(t, deepSkill, "scripts/deep.py", deepFStr+"yaml.load(d)\n")
+	deepRep, _, deepErr := runSkillCheck(t, deepSkill, true)
+	if deepErr == nil {
+		t.Fatal("expected findings for deep f-string skill")
+	}
+	var deepTruncated bool
+	for _, u := range deepRep.Findings.UnscannedOrTruncated {
+		if u.Path == "scripts/deep.py" && strings.Contains(u.Reason, "f-string") {
+			deepTruncated = true
+		}
+	}
+	if !deepTruncated {
+		t.Fatalf("expected unscanned_or_truncated finding for scripts/deep.py, got %+v", deepRep.Findings.UnscannedOrTruncated)
+	}
+	var deepYAML bool
+	for _, it := range deepRep.Findings.RiskyPatterns {
+		if it.Path == "scripts/deep.py" && it.Rule == "eval_or_exec" && it.Line == 2 {
+			deepYAML = true
+		}
+	}
+	if !deepYAML {
+		t.Fatalf("missing yaml.load finding on line 2 after deep f-string: %+v", deepRep.Findings.RiskyPatterns)
+	}
+
+	skill := filepath.Join(t.TempDir(), "yaml-fstring")
+	writeFile(t, skill, "scripts/bad_yaml.py",
+		"import yaml\n"+
+			"yaml.load(d, Loader=evil.SafeLoader)\n"+
+			"yaml.unsafe_load(d)\n"+
+			"yaml.full_load(d)\n"+
+			"yaml.load_all(d)\n"+
+			"yaml.load(d, Loader=yaml.SafeLoader)\n"+
+			"yaml.unsafe_load_all(d)\n"+
+			"yaml.full_load_all(d)\n",
+	)
+	rep, _, err := runSkillCheck(t, skill, true)
+	if err == nil {
+		t.Fatal("expected findings for unsafe yaml calls")
+	}
+	lines := make(map[int]bool)
+	for _, it := range rep.Findings.RiskyPatterns {
+		if it.Path == "scripts/bad_yaml.py" && it.Rule == "eval_or_exec" {
+			lines[it.Line] = true
+		}
+	}
+	for _, want := range []int{2, 3, 4, 5, 7, 8} {
+		if !lines[want] {
+			t.Fatalf("missing unsafe yaml finding on line %d: %v", want, lines)
+		}
+	}
+	if lines[6] {
+		t.Fatalf("safe yaml.load(d, Loader=yaml.SafeLoader) falsely flagged: %v", lines)
+	}
+}

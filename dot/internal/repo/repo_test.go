@@ -203,6 +203,22 @@ func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
 		t.Fatalf("unexpected quiet clean pull json: err=%v doc=%+v raw=%q", err, pullDoc, out.String())
 	}
 
+	// Dry-run previews pending fast-forwards using cached refs without fetching or merging.
+	dryBehind, dryPeer := initTrackedClone(t, home, "dry-behind")
+	commitFile(t, dryPeer, "DRY.md", "new\n", "upstream")
+	runGitCmd(t, dryPeer, "push", "-q", "origin", "main")
+	runGitCmd(t, dryBehind, "fetch", "-q", "origin")
+	out.Reset()
+	if err := repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{clean, dryBehind}, DryRun: true, Quiet: true, AsJSON: true}); err != nil {
+		t.Fatalf("dry-run pull failed: %v", err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &pullDoc); err != nil || !pullDoc.Passed || len(pullDoc.Repositories) != 1 || pullDoc.Repositories[0].Commits != 0 || !strings.Contains(pullDoc.Repositories[0].Skipped, "dry-run (would pull 1)") {
+		t.Fatalf("unexpected dry-run pull json: err=%v doc=%+v raw=%q", err, pullDoc, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(dryBehind, "DRY.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dry-run pull must not merge DRY.md: %v", err)
+	}
+
 	out.Reset()
 	err = repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{clean, diverged}, Quiet: true, AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {

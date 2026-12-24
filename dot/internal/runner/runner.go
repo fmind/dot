@@ -57,14 +57,15 @@ type CommandResult struct {
 
 // RunOptions configures a non-interactive subprocess execution.
 type RunOptions struct {
-	Dir            string
-	Input          string
-	Env            map[string]string
-	UnsetEnv       []string
-	ExactEnv       bool
-	Timeout        time.Duration
-	Check          bool
-	MaxOutputBytes int
+	Dir                  string
+	Input                string
+	Env                  map[string]string
+	UnsetEnv             []string
+	ExactEnv             bool
+	Timeout              time.Duration
+	Check                bool
+	MaxOutputBytes       int
+	StopAfterStdoutBytes int
 }
 
 // LocalGitDirEnvVars returns Git repository-locator environment variables that
@@ -150,11 +151,11 @@ func buildEnv(env map[string]string, unset []string, exact bool) []string {
 	return out
 }
 
-func killProcessGroup(cmd *exec.Cmd, sig syscall.Signal) {
+func killProcessGroup(cmd *exec.Cmd) {
 	if cmd.Process == nil {
 		return
 	}
-	_ = syscall.Kill(-cmd.Process.Pid, sig)
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 }
 
 // Run executes an argv-only command in its own process group with timeout and cleanup.
@@ -189,38 +190,75 @@ func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comman
 		stdoutLimit = opts.MaxOutputBytes
 		stderrLimit = opts.MaxOutputBytes
 	}
-	stdout := &limitedBuffer{limit: stdoutLimit}
 	stderr := &limitedBuffer{limit: stderrLimit}
-	cmd.Stdout = stdout
 	cmd.Stderr = stderr
+	if opts.StopAfterStdoutBytes > 0 {
+		return runWithStdoutPrefix(ctx, runCtx, cmd, args[0], stderr, opts)
+	}
+	stdout := &limitedBuffer{limit: stdoutLimit}
+	cmd.Stdout = stdout
 
 	err := cmd.Run()
-	res := CommandResult{Stdout: stdout.buf.String(), Stderr: stderr.buf.String()}
+	return finalizeRunResult(ctx, runCtx, cmd, args[0], stdout.buf.String(), stderr.buf.String(), stdout.exceeded || stderr.exceeded, err, opts.Check)
+}
+
+func runWithStdoutPrefix(ctx, runCtx context.Context, cmd *exec.Cmd, name string, stderr *limitedBuffer, opts RunOptions) (CommandResult, error) {
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return CommandResult{}, fmt.Errorf("failed to open stdout pipe for %s: %w", name, err)
+	}
+	if err := cmd.Start(); err != nil {
+		return CommandResult{}, fmt.Errorf("failed to run %s: %w", name, err)
+	}
+	buf := make([]byte, opts.StopAfterStdoutBytes)
+	n, readErr := io.ReadFull(pipe, buf)
+	if readErr == nil {
+		killProcessGroup(cmd)
+		_ = cmd.Wait()
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			return CommandResult{}, &errs.TimeoutError{Command: name}
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return CommandResult{}, context.Canceled
+		}
+		return CommandResult{Stdout: string(buf[:n]), Stderr: stderr.buf.String()}, nil
+	}
+	if !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
+		killProcessGroup(cmd)
+		_ = cmd.Wait()
+		return CommandResult{}, fmt.Errorf("failed to read stdout from %s: %w", name, readErr)
+	}
+	waitErr := cmd.Wait()
+	return finalizeRunResult(ctx, runCtx, cmd, name, string(buf[:n]), stderr.buf.String(), stderr.exceeded, waitErr, opts.Check)
+}
+
+func finalizeRunResult(ctx, runCtx context.Context, cmd *exec.Cmd, name, stdoutStr, stderrStr string, exceeded bool, err error, check bool) (CommandResult, error) {
+	res := CommandResult{Stdout: stdoutStr, Stderr: stderrStr}
 	if err == nil {
-		if stdout.exceeded || stderr.exceeded {
-			return CommandResult{}, errors.New(args[0] + ": output exceeded size limit")
+		if exceeded {
+			return CommandResult{}, errors.New(name + ": output exceeded size limit")
 		}
 		return res, nil
 	}
 	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		killProcessGroup(cmd, syscall.SIGKILL)
-		return CommandResult{}, &errs.TimeoutError{Command: args[0]}
+		killProcessGroup(cmd)
+		return CommandResult{}, &errs.TimeoutError{Command: name}
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
-		killProcessGroup(cmd, syscall.SIGKILL)
+		killProcessGroup(cmd)
 		return CommandResult{}, context.Canceled
 	}
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		res.ReturnCode = exitErr.ExitCode()
-		if opts.Check {
-			return res, errors.New(formatExitFailure(args[0], res))
+		if check {
+			return res, errors.New(formatExitFailure(name, res))
 		}
-		if stdout.exceeded || stderr.exceeded {
-			return CommandResult{}, errors.New(args[0] + ": output exceeded size limit")
+		if exceeded {
+			return CommandResult{}, errors.New(name + ": output exceeded size limit")
 		}
 		return res, nil
 	}
-	return CommandResult{}, fmt.Errorf("failed to run %s: %w", args[0], err)
+	return CommandResult{}, fmt.Errorf("failed to run %s: %w", name, err)
 }
 
 func formatExitFailure(name string, res CommandResult) string {
@@ -281,7 +319,7 @@ func (OSRunner) Interactive(ctx context.Context, args []string, opts Interactive
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		if detached {
-			killProcessGroup(cmd, syscall.SIGKILL)
+			killProcessGroup(cmd)
 		}
 		return 130, context.Canceled
 	}

@@ -19,6 +19,7 @@ var criticalLinters = []string{
 
 type golangciConfig struct {
 	Run struct {
+		Tests     *bool    `yaml:"tests"`
 		SkipDirs  []string `yaml:"skip-dirs"`
 		SkipFiles []string `yaml:"skip-files"`
 	} `yaml:"run"`
@@ -31,7 +32,12 @@ type golangciConfig struct {
 		Enable     []string `yaml:"enable"`
 		Disable    []string `yaml:"disable"`
 		Exclusions struct {
-			Rules []any `yaml:"rules"`
+			Generated   string   `yaml:"generated"`
+			WarnUnused  *bool    `yaml:"warn-unused"`
+			Paths       []string `yaml:"paths"`
+			PathsExcept []string `yaml:"paths-except"`
+			Presets     []string `yaml:"presets"`
+			Rules       []any    `yaml:"rules"`
 		} `yaml:"exclusions"`
 		Settings struct {
 			Nolintlint struct {
@@ -61,6 +67,98 @@ func boolVal(p *bool, def bool) bool {
 	return *p
 }
 
+func generatedRank(mode string) int {
+	switch mode {
+	case "disable":
+		return 3
+	case "strict":
+		return 2
+	default:
+		// Omitted generated defaults to "lax" in golangci-lint v2.
+		return 1
+	}
+}
+
+func generatedLabel(mode string) string {
+	if mode == "" {
+		return "lax"
+	}
+	return mode
+}
+
+func rulesModified(base, cur []any) bool {
+	counts := make(map[string]int, len(base))
+	for _, item := range base {
+		raw, err := yaml.Marshal(item)
+		if err != nil {
+			return true
+		}
+		counts[string(raw)]++
+	}
+	for _, item := range cur {
+		raw, err := yaml.Marshal(item)
+		if err != nil {
+			return true
+		}
+		k := string(raw)
+		if counts[k] == 0 {
+			return true
+		}
+		counts[k]--
+	}
+	return false
+}
+
+func compareRulesField(label string, base, cur []any, add func(string)) {
+	if len(cur) > len(base) {
+		add(fmt.Sprintf("added %s (%d -> %d)", label, len(base), len(cur)))
+		return
+	}
+	if rulesModified(base, cur) {
+		add("modified " + label)
+	}
+}
+
+func compareAddedStrings(label string, base, cur []string, add func(string)) {
+	for _, item := range cur {
+		if !slices.Contains(base, item) {
+			add(fmt.Sprintf("added %s: %s", label, item))
+		}
+	}
+}
+
+func checkExclusions(base, cur golangciConfig, add func(string)) {
+	compareAddedStrings("linters.exclusions.paths", base.Linters.Exclusions.Paths, cur.Linters.Exclusions.Paths, add)
+	for _, item := range base.Linters.Exclusions.PathsExcept {
+		if !slices.Contains(cur.Linters.Exclusions.PathsExcept, item) {
+			add("removed linters.exclusions.paths-except: " + item)
+		}
+	}
+	compareAddedStrings("linters.exclusions.presets", base.Linters.Exclusions.Presets, cur.Linters.Exclusions.Presets, add)
+	if base.Linters.Exclusions.Generated != "" && generatedRank(cur.Linters.Exclusions.Generated) < generatedRank(base.Linters.Exclusions.Generated) {
+		add(fmt.Sprintf("linters.exclusions.generated weakened (%s -> %s)", generatedLabel(base.Linters.Exclusions.Generated), generatedLabel(cur.Linters.Exclusions.Generated)))
+	}
+	if !boolVal(cur.Linters.Exclusions.WarnUnused, false) && boolVal(base.Linters.Exclusions.WarnUnused, false) {
+		add("linters.exclusions.warn-unused set to false")
+	}
+	compareRulesField("linters.exclusions.rules", base.Linters.Exclusions.Rules, cur.Linters.Exclusions.Rules, add)
+	compareRulesField("issues.exclude-rules", base.Issues.ExcludeRules, cur.Issues.ExcludeRules, add)
+}
+
+func checkNolintlint(base, cur golangciConfig, add func(string)) {
+	bn := base.Linters.Settings.Nolintlint
+	cn := cur.Linters.Settings.Nolintlint
+	if boolVal(cn.AllowUnused, false) && !boolVal(bn.AllowUnused, false) {
+		add("nolintlint.allow-unused set to true")
+	}
+	if cn.RequireExplanation != nil && !*cn.RequireExplanation && boolVal(bn.RequireExplanation, true) {
+		add("nolintlint.require-explanation set to false")
+	}
+	if cn.RequireSpecific != nil && !*cn.RequireSpecific && boolVal(bn.RequireSpecific, true) {
+		add("nolintlint.require-specific set to false")
+	}
+}
+
 // CompareGolangciYAML structurally compares base and working-tree golangci-lint configs for gate weakening.
 func CompareGolangciYAML(path string, baseBytes, curBytes []byte) []Finding {
 	cur, err := parseGolangciYAML(curBytes)
@@ -74,6 +172,9 @@ func CompareGolangciYAML(path string, baseBytes, curBytes []byte) []Finding {
 	var out []Finding
 	add := func(detail string) {
 		out = append(out, Finding{Path: path, Kind: "gate_weakening", Detail: detail})
+	}
+	if !boolVal(cur.Run.Tests, true) && boolVal(base.Run.Tests, true) {
+		add("run.tests set to false")
 	}
 	if (cur.Linters.Default == "none" || cur.Linters.Default == "fast") && cur.Linters.Default != base.Linters.Default {
 		add("linters.default set to " + cur.Linters.Default)
@@ -89,28 +190,13 @@ func CompareGolangciYAML(path string, baseBytes, curBytes []byte) []Finding {
 			add("added critical linter to linters.disable: " + name)
 		}
 	}
-	if len(cur.Linters.Exclusions.Rules) > len(base.Linters.Exclusions.Rules) {
-		add(fmt.Sprintf("added linters.exclusions.rules (%d -> %d)", len(base.Linters.Exclusions.Rules), len(cur.Linters.Exclusions.Rules)))
-	}
-	if len(cur.Issues.ExcludeRules) > len(base.Issues.ExcludeRules) {
-		add(fmt.Sprintf("added issues.exclude-rules (%d -> %d)", len(base.Issues.ExcludeRules), len(cur.Issues.ExcludeRules)))
-	}
+	checkExclusions(base, cur, add)
 	if len(cur.Run.SkipDirs) > len(base.Run.SkipDirs) {
 		add("added run.skip-dirs")
 	}
 	if len(cur.Run.SkipFiles) > len(base.Run.SkipFiles) {
 		add("added run.skip-files")
 	}
-	bn := base.Linters.Settings.Nolintlint
-	cn := cur.Linters.Settings.Nolintlint
-	if boolVal(cn.AllowUnused, false) && !boolVal(bn.AllowUnused, false) {
-		add("nolintlint.allow-unused set to true")
-	}
-	if cn.RequireExplanation != nil && !*cn.RequireExplanation && boolVal(bn.RequireExplanation, true) {
-		add("nolintlint.require-explanation set to false")
-	}
-	if cn.RequireSpecific != nil && !*cn.RequireSpecific && boolVal(bn.RequireSpecific, true) {
-		add("nolintlint.require-specific set to false")
-	}
+	checkNolintlint(base, cur, add)
 	return out
 }

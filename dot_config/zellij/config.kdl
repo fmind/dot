@@ -9,7 +9,6 @@ theme "fmind"
 scroll_buffer_size 50000
 nested_session_handling "descend"
 show_startup_tips false
-mouse_hover_tips false
 
 session_suggestions {
     match "directory" "git_branch"

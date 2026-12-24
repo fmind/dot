@@ -7,12 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 func TestDotTasksBinary(t *testing.T) {
 	t.Parallel()
 
-	coverDir := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR"))
+	coverDir, flushCover := testkit.PrepareCoverDir()
+	t.Cleanup(flushCover)
 	bin := filepath.Join(t.TempDir(), "dot-tasks")
 	buildArgs := []string{"build"}
 	if coverDir != "" {

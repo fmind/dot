@@ -9,18 +9,24 @@ import (
 
 var (
 	ansiRe          = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[\x20-\x2f]*[\x40-\x7e]`)
+	pemBlockRe      = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`)
+	pemTruncRe      = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[^"]*`)
+	jsonKVSecretRe  = regexp.MustCompile(`(?i)("(?:(?:[a-z0-9]+_)?(?:access_token|refresh_token|id_token|token|client_secret|api_key|apikey|x-api-key|private_key|authorization|proxy[-_]authorization|cookie|set-cookie)|key)"\s*:\s*")((?:\\.|[^"\\\r\n])*)(")`)
+	headerSecretRe  = regexp.MustCompile(`(?im)(^|[^A-Za-z0-9_"'])((?:[a-z0-9]+_)?(?:authorization|proxy[-_]authorization|cookie|set-cookie))(\s*:\s*)([^\r\n]+)`)
+	bearerRe        = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+`)
 	credentialURLRe = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s?#]+@`)
+	tokenKVRe       = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:[a-z0-9]+_)?(?:access_token|refresh_token|id_token|token|client_secret|api_key|apikey|x-api-key|private_key|authorization|proxy[-_]authorization|cookie|set-cookie)|key)((?:\\*["'])?\s*[:=]\s*(?:\\*["'])?)(?:\\+[^"'\\\s]|[^\s"',;&}\\])*[^\s"',;&}\\:]`)
 	prefixedTokenRe = regexp.MustCompile(
-		`(?:\b(?:gh[opsur]_|github_pat_|glpat-|sk-|xai-|pypi-|hf_|npm_)[A-Za-z0-9_+/=-]{20,}` +
-			`|\bxox[abprs]-[A-Za-z0-9_+/=-]{10,}|\bAIza[A-Za-z0-9_+/=-]{35,}|\bya29\.[A-Za-z0-9._-]{20,}` +
-			`|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b` +
-			`|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+` +
-			`|(?:\A|[^A-Za-z0-9])1//0[A-Za-z0-9_+/=-]{20,})`,
+		`(^|[^A-Za-z0-9])(?:(?:gh[opsur]_|github_pat_|glpat-|sk-|xai-|pypi-|hf_|npm_)[A-Za-z0-9_+/=-]{20,}` +
+			`|xox[abprs]-[A-Za-z0-9_+/=-]{10,}|AIza[A-Za-z0-9_+/=-]{35,}|ya29\.[A-Za-z0-9._-]{20,}` +
+			`|(?:AKIA|ASIA)[0-9A-Z]{16}\b` +
+			`|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+` +
+			`|1//0[A-Za-z0-9_+/=-]{20,})`,
 	)
 	hex40Re      = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	upperSnakeRe = regexp.MustCompile(`^[A-Z][A-Z0-9]*_[A-Z0-9_]*$`)
 	tokenSpanRe  = regexp.MustCompile(`[A-Za-z0-9_+/=-]{20,}`)
-	pathSegRe    = regexp.MustCompile(`(?:^|[ \t'"(=])([~/][^\s'"]*)`)
+	pathSegRe    = regexp.MustCompile(`(?:^|[ \t'"(=])((?:[a-zA-Z][a-zA-Z0-9+.-]*://|[~/])[^\s'"]*)`)
 )
 
 func hasClasses(s string, needUpperLower bool) bool {
@@ -49,12 +55,7 @@ func isSecretSegment(seg string, minLen int, needUpperLower bool) bool {
 }
 
 func redactPrefixed(s string) string {
-	return prefixedTokenRe.ReplaceAllStringFunc(s, func(m string) string {
-		if idx := strings.Index(m, "1//0"); idx > 0 {
-			return m[:idx] + "<redacted>"
-		}
-		return "<redacted>"
-	})
+	return prefixedTokenRe.ReplaceAllString(s, "${1}<redacted>")
 }
 
 var commonPathPrefixRe = regexp.MustCompile(`^(?:/(?:home|Users|usr|var|tmp|etc|opt|private|proc|sys|dev|run|bin|lib)/|~/)`)
@@ -70,7 +71,7 @@ func redactPathLike(p string) string {
 	parts := strings.Split(p, "/")
 	for i, part := range parts {
 		t := strings.TrimRight(part, ":.,;)")
-		if isSecretSegment(t, 20, true) {
+		if isSecretSegment(t, 20, true) || isSecretSegment(t, 32, false) {
 			parts[i] = "<redacted>" + part[len(t):]
 		}
 	}
@@ -103,6 +104,31 @@ func redact(text string) string {
 	return out.String()
 }
 
+// RedactText masks PEM private keys, credential headers, bearer/basic tokens, URL credentials,
+// key-value secrets, prefixed tokens, and opaque high-entropy segments.
+func RedactText(text string) string {
+	s := pemBlockRe.ReplaceAllString(text, "<redacted>")
+	s = pemTruncRe.ReplaceAllString(s, "<redacted>")
+	s = jsonKVSecretRe.ReplaceAllString(s, "${1}<redacted>${3}")
+	s = headerSecretRe.ReplaceAllString(s, "${1}${2}${3}<redacted>")
+	s = bearerRe.ReplaceAllString(s, "${1} <redacted>")
+	s = credentialURLRe.ReplaceAllString(s, "${1}<redacted>@")
+	s = tokenKVRe.ReplaceAllString(s, "${1}${2}${3}<redacted>")
+	return redact(s)
+}
+
+func stripANSIAndControls(text string, keepNewline bool) string {
+	stripped := ansiRe.ReplaceAllString(text, "")
+	var clean strings.Builder
+	clean.Grow(len(stripped))
+	for _, r := range stripped {
+		if unicode.IsPrint(r) || (keepNewline && (r == '\n' || r == '\t')) {
+			clean.WriteRune(r)
+		}
+	}
+	return clean.String()
+}
+
 // DiagnosticLine returns the first non-empty line stripped of control chars, redacted, and clamped to limit runes.
 func DiagnosticLine(text string, limit int) string {
 	if limit <= 0 {
@@ -115,17 +141,25 @@ func DiagnosticLine(text string, limit int) string {
 			break
 		}
 	}
-	stripped := ansiRe.ReplaceAllString(first, "")
-	var clean strings.Builder
-	for _, r := range stripped {
-		if unicode.IsPrint(r) {
-			clean.WriteRune(r)
-		}
-	}
-	redacted := redact(credentialURLRe.ReplaceAllString(clean.String(), "${1}<redacted>@"))
+	redacted := RedactText(stripANSIAndControls(first, false))
 	if utf8.RuneCountInString(redacted) <= limit {
 		return redacted
 	}
 	runes := []rune(redacted)
 	return strings.TrimRightFunc(string(runes[:limit-1]), unicode.IsSpace) + "…"
+}
+
+// DiagnosticTail redacts text line-by-line, strips ANSI/controls, collapses whitespace, and keeps the trailing limit runes.
+func DiagnosticTail(text string, limit int) string {
+	if limit <= 0 {
+		limit = 300
+	}
+	// Redact before collapsing newlines so line-scoped header patterns never swallow subsequent error lines.
+	redacted := RedactText(stripANSIAndControls(text, true))
+	collapsed := strings.Join(strings.Fields(redacted), " ")
+	if utf8.RuneCountInString(collapsed) <= limit {
+		return collapsed
+	}
+	runes := []rune(collapsed)
+	return "…" + strings.TrimLeftFunc(string(runes[len(runes)-(limit-1):]), unicode.IsSpace)
 }

@@ -21,7 +21,7 @@ func runGit(ctx context.Context, r runner.Runner, root string, args []string, ex
 	if len(args) >= 2 && args[0] == "diff" && args[1] == "--cached" {
 		unset = runner.LocalGitDirEnvVars()
 	}
-	cmd := append([]string{"git", "-C", root}, args...)
+	cmd := append([]string{"git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat", "-C", root}, args...)
 	return r.Run(ctx, cmd, runner.RunOptions{Env: env, UnsetEnv: unset, Input: input, Timeout: gitTimeout, Check: false})
 }
 
@@ -278,12 +278,28 @@ func groupStagedBlobs(blobs [][2]string) ([]string, map[string][]string) {
 	return shaOrder, grouped
 }
 
-func isStagedBlobBinary(ctx context.Context, r runner.Runner, root, rel string) bool {
-	res, err := runGit(ctx, r, root, []string{"diff", "--cached", "--numstat", "--relative", "-z", "--", rel}, nil, "")
+// isStagedBlobBinary sniffs the first 8 KiB of the actual Git blob object for NUL bytes,
+// avoiding `.gitattributes` `-diff`/`binary` spoofing of `git diff --numstat`.
+func isStagedBlobBinary(ctx context.Context, r runner.Runner, root, sha string) bool {
+	cmd := []string{
+		"git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat",
+		"-C", root, "cat-file", "blob", sha,
+	}
+	res, err := r.Run(ctx, cmd, runner.RunOptions{
+		Env:                  map[string]string{"LC_ALL": "C"},
+		UnsetEnv:             runner.LocalGitEnvVars(),
+		Timeout:              gitTimeout,
+		StopAfterStdoutBytes: 8192,
+		Check:                false,
+	})
 	if err != nil || res.ReturnCode != 0 {
 		return false
 	}
-	return strings.HasPrefix(res.Stdout, "-\t-\t")
+	head := res.Stdout
+	if len(head) > 8192 {
+		head = head[:8192]
+	}
+	return strings.IndexByte(head, 0) >= 0
 }
 
 func inspectStagedBlob(ctx context.Context, r runner.Runner, root, sha, line string, rels []string, matcher tokenMatcher) ([]string, error) {
@@ -306,7 +322,7 @@ func inspectStagedBlob(ctx context.Context, r runner.Runner, root, sha, line str
 		return nil, nil
 	}
 	if sz > maxTextBlobSize {
-		if isStagedBlobBinary(ctx, r, root, rels[0]) {
+		if isStagedBlobBinary(ctx, r, root, sha) {
 			return nil, nil
 		}
 		if cerr := ctx.Err(); cerr != nil {

@@ -179,4 +179,51 @@ func TestRunGWSRetryTransientAndPermanent(t *testing.T) {
 			t.Fatalf("permanent failure retried: err=%v calls=%d", err, permCalls)
 		}
 	})
+
+	t.Run("redact_extended_and_chat_symlink_ancestor", func(t *testing.T) {
+		t.Parallel()
+		for _, sample := range []string{
+			"api_key=secret123",
+			"oauth_token=secret123",
+			"authorization: Basic secret123",
+			"Authorization: CustomScheme secret123",
+			"authorization=secret123",
+			"proxy-authorization=secret123",
+			"http_authorization: secret123",
+			`Set-Cookie: sid="secret123"; HttpOnly`,
+			`Authorization: Digest username="u", response="secret123"`,
+			`{"Cookie":"a=\"secret123\"","ok":true}`,
+			`{"access_token":"p\"secret123","ok":true}`,
+			"Cookie: a=1; sid=secret123",
+			"Set-Cookie: sid=secret123; HttpOnly",
+			`{"private_key":"-----BEGIN PRIVATE KEY-----\nMIIEsecret123\n-----END PRIVATE KEY-----","ok":true}`,
+			"invalid credential ya29.a0AfH6SMsecret1234567890",
+			"cookie=secret123",
+			"https://example.com/a?key=secret123",
+		} {
+			got := gwstool.RedactText(sample)
+			if strings.Contains(got, "secret123") {
+				t.Fatalf("RedactText(%q) leaked value: %q", sample, got)
+			}
+			if strings.Contains(sample, `"ok":true`) && !strings.Contains(got, `"ok":true`) {
+				t.Fatalf("RedactText(%q) damaged adjacent JSON: %q", sample, got)
+			}
+		}
+		tmp := t.TempDir()
+		realDir := filepath.Join(tmp, "real")
+		if err := os.MkdirAll(realDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(realDir, "msg.txt"), []byte("hello"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		linkDir := filepath.Join(tmp, "linkdir")
+		if err := os.Symlink(realDir, linkDir); err != nil {
+			t.Fatal(err)
+		}
+		st := dotcli.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+		if err := gwstool.RunChatBody(st, gwstool.ChatOptions{Input: filepath.Join(linkDir, "msg.txt"), Syntax: "chat"}); err == nil {
+			t.Fatal("expected symlink ancestor rejected by RunChatBody")
+		}
+	})
 }

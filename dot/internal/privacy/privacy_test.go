@@ -436,6 +436,16 @@ func TestRunPrivacyStagedSkipsOversizedBinaryBlob(t *testing.T) {
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, Staged: true, AsJSON: true}); err != nil {
 		t.Fatalf("staged scan should skip oversized binary blob, got err=%v\n%s", err, out.String())
 	}
+
+	// 33 MiB plaintext blob marked `-diff` via .gitattributes must still be flagged (cannot spoof binary).
+	writePrivFile(t, filepath.Join(repo, ".gitattributes"), []byte("*.txt -diff binary\n"))
+	bigText := bytes.Repeat([]byte("a"), 33*1024*1024)
+	writePrivFile(t, filepath.Join(repo, "spoofed.txt"), bigText)
+	runGit(t, repo, home, nil, "add", ".gitattributes", "spoofed.txt")
+	out.Reset()
+	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, Staged: true, AsJSON: true}); err == nil || !strings.Contains(out.String(), "staged text blob exceeds size limit") {
+		t.Fatalf("expected oversized -diff plaintext blob flagged, got err=%v\n%s", err, out.String())
+	}
 }
 
 func TestRunPrivacyRealGitEmptyBlobCorruptHead(t *testing.T) {
@@ -490,7 +500,6 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 		stagedCases := []struct {
 			name    string
 			batch   runner.CommandResult
-			numstat runner.CommandResult
 			blob    runner.CommandResult
 			blobErr error
 			want    string
@@ -511,10 +520,10 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 				want:  "unexpected git cat-file header",
 			},
 			{
-				name:    "oversized_text_blob",
-				batch:   runner.CommandResult{Stdout: "1111111111111111111111111111111111111111 blob 40000000\n"},
-				numstat: runner.CommandResult{Stdout: "10\t0\tbig.txt\x00"},
-				want:    "staged text blob exceeds size limit",
+				name:  "oversized_text_blob",
+				batch: runner.CommandResult{Stdout: "1111111111111111111111111111111111111111 blob 40000000\n"},
+				blob:  runner.CommandResult{Stdout: "plaintext header without nul"},
+				want:  "staged text blob exceeds size limit",
 			},
 			{
 				name:    "cat_file_blob_runner_error",
@@ -547,8 +556,6 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 							return runner.CommandResult{Stdout: ":000000 100644 0000000000000000000000000000000000000000 1111111111111111111111111111111111111111 A\x00big.txt\x00"}, nil
 						case strings.Contains(joined, "cat-file --batch-check"):
 							return tc.batch, nil
-						case strings.Contains(joined, "diff --cached --numstat"):
-							return tc.numstat, nil
 						case strings.Contains(joined, "cat-file blob"):
 							return tc.blob, tc.blobErr
 						default:

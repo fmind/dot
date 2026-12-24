@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"unicode/utf8"
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -141,20 +141,7 @@ func readBoundedPagesInput(stdin io.Reader, source string) (string, error) {
 	if source == "-" {
 		data, err = io.ReadAll(io.LimitReader(stdin, limit))
 	} else {
-		info, lerr := os.Lstat(source)
-		if lerr != nil {
-			return "", lerr
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return "", errors.New("refusing symlinked input file")
-		}
-		//nolint:gosec // G304: source is a user-supplied JSON/NDJSON file checked against symlinks.
-		f, oerr := os.Open(source)
-		if oerr != nil {
-			return "", oerr
-		}
-		defer func() { _ = f.Close() }()
-		data, err = io.ReadAll(io.LimitReader(f, limit))
+		data, err = fsx.ReadRegularSafe(source, "input file", maxPagesInputBytes)
 	}
 	if err != nil {
 		return "", err

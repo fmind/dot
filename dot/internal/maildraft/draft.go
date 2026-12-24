@@ -72,19 +72,7 @@ func validateInputs(state *dotcli.State, opts *Options) (string, error) {
 	if opts.Input == "-" {
 		raw, err = io.ReadAll(io.LimitReader(state.Stdin, limit))
 	} else {
-		var resolved string
-		resolved, err = fsx.RejectSymlinkChain(opts.Input, "input file")
-		if err != nil {
-			return "", err
-		}
-		var f *os.File
-		//nolint:gosec // G304: resolved path passed fsx.RejectSymlinkChain.
-		f, err = os.Open(resolved)
-		if err != nil {
-			return "", err
-		}
-		raw, err = io.ReadAll(io.LimitReader(f, limit))
-		_ = f.Close()
+		raw, err = fsx.ReadRegularSafe(opts.Input, "input file", MaxBodyBytes)
 	}
 	if err != nil {
 		return "", err

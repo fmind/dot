@@ -47,16 +47,47 @@ func hasEnvKey(env []string, key string) bool {
 	return false
 }
 
-// Run executes name with args using exec.CommandContext and returns captured output and exit code.
-func Run(tb testing.TB, opts RunOpts, name string, args ...string) Result {
-	tb.Helper()
-	timeout := opts.Timeout
-	if timeout <= 0 {
-		timeout = DefaultTimeout
+// PrepareCoverDir isolates one subprocess invocation in a private subdir under DOT_TEST_GOCOVERDIR
+// so parallel instrumented binaries never race Go's PID-less tmp.covmeta.<hash><UnixNano> path.
+// Call the returned flush function after the subprocess exits to promote covmeta/covcounters files.
+func PrepareCoverDir() (string, func()) {
+	root := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR"))
+	if root == "" {
+		return "", func() {}
 	}
-	ctx, cancel := context.WithTimeout(tb.Context(), timeout)
-	defer cancel()
+	//nolint:gosec // G703: DOT_TEST_GOCOVERDIR is controlled by the test harness.
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return root, func() {}
+	}
+	subDir, err := os.MkdirTemp(root, ".run-*")
+	if err != nil {
+		return root, func() {}
+	}
+	var once sync.Once
+	flush := func() {
+		once.Do(func() {
+			//nolint:gosec // G703: subDir is created via os.MkdirTemp under the harness cover dir.
+			defer func() { _ = os.RemoveAll(subDir) }()
+			entries, err := os.ReadDir(subDir)
+			if err != nil {
+				return
+			}
+			for _, e := range entries {
+				if e.IsDir() {
+					continue
+				}
+				name := e.Name()
+				if strings.HasPrefix(name, "covmeta.") || strings.HasPrefix(name, "covcounters.") {
+					//nolint:gosec // G703: promotes Go covmeta/covcounters files within the harness cover dir.
+					_ = os.Rename(filepath.Join(subDir, name), filepath.Join(root, name))
+				}
+			}
+		})
+	}
+	return subDir, flush
+}
 
+func newSubprocessCmd(ctx context.Context, name string, args []string, opts RunOpts, coverDir string, stdout, stderr *bytes.Buffer) *exec.Cmd {
 	//nolint:gosec // G204: test harness intentionally runs requested commands.
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -73,7 +104,7 @@ func Run(tb testing.TB, opts RunOpts, name string, args ...string) Result {
 	if opts.Env != nil {
 		cmd.Env = opts.Env
 	}
-	if coverDir := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")); coverDir != "" {
+	if coverDir != "" {
 		if opts.Env == nil {
 			cmd.Env = EnvWith(os.Environ(), "GOCOVERDIR="+coverDir)
 		} else if !hasEnvKey(opts.Env, "GOCOVERDIR") {
@@ -83,23 +114,51 @@ func Run(tb testing.TB, opts RunOpts, name string, args ...string) Result {
 	if opts.Stdin != "" {
 		cmd.Stdin = strings.NewReader(opts.Stdin)
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	stdout.Reset()
+	stderr.Reset()
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	return cmd
+}
 
-	err := cmd.Run()
-	if err == nil {
-		return Result{
-			Stdout:   stdout.String(),
-			Stderr:   stderr.String(),
-			ExitCode: 0,
-		}
+// Run executes name with args using exec.CommandContext and returns captured output and exit code.
+func Run(tb testing.TB, opts RunOpts, name string, args ...string) Result {
+	tb.Helper()
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
 	}
-	if ctx.Err() != nil {
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	ctx, cancel := context.WithTimeout(tb.Context(), timeout)
+	defer cancel()
+
+	var coverDir string
+	if !hasEnvKey(opts.Env, "GOCOVERDIR") {
+		var flushCover func()
+		coverDir, flushCover = PrepareCoverDir()
+		defer flushCover()
+	}
+
+	var stdout, stderr bytes.Buffer
+	var err error
+	for attempt := range 5 {
+		cmd := newSubprocessCmd(ctx, name, args, opts, coverDir, &stdout, &stderr)
+		err = cmd.Run()
+		if err == nil {
+			return Result{Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: 0}
 		}
-		tb.Fatalf("command timed out after %s: %s %v\nstdout: %s\nstderr: %s", timeout, name, args, stdout.String(), stderr.String())
+		if ctx.Err() != nil {
+			if cmd.Process != nil {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			}
+			tb.Fatalf("command timed out after %s: %s %v\nstdout: %s\nstderr: %s", timeout, name, args, stdout.String(), stderr.String())
+		}
+		// Retry transient Linux ETXTBSY caused by concurrent fork() in t.Parallel() tests,
+		// including when a shell wrapper fails to exec a freshly written stub.
+		if attempt < 4 && (errors.Is(err, syscall.ETXTBSY) || (filepath.Base(name) == "sh" && strings.Contains(stderr.String(), ": Text file busy"))) {
+			time.Sleep(time.Duration(attempt+1) * 10 * time.Millisecond)
+			continue
+		}
+		break
 	}
 	ee, ok := errors.AsType[*exec.ExitError](err)
 	if !ok {

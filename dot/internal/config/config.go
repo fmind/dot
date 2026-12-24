@@ -176,9 +176,6 @@ func LoadInHome(arg, home string) (LoadResult, error) {
 		if errors.Is(err, os.ErrNotExist) && implicit {
 			return LoadResult{Path: resolved, Exists: false, Config: Default()}, nil
 		}
-		if errors.Is(err, os.ErrNotExist) {
-			return LoadResult{}, errors.New("failed to read config file at " + resolved)
-		}
 		return LoadResult{}, fmt.Errorf("failed to read config file at %s: %w", resolved, err)
 	}
 	node, ok, err := DecodeSingleYAMLDocument(data, resolved)
@@ -443,7 +440,7 @@ func parseConfigNode(node *yaml.Node) (Config, error) {
 		switch k.Value {
 		case "schema_version":
 			if isYAMLNull(v) {
-				return nil
+				return &ValidationError{Path: childPath, Reason: "must be an integer"}
 			}
 			n, err := decodeStrictInt(v, childPath)
 			if err != nil {

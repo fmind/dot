@@ -190,16 +190,19 @@ func TestRunBundleAndCheckUnit(t *testing.T) {
 		t.Fatalf("expected SilentExitError(1) with stderr, got err=%v stderr=%q", err, errBuf.String())
 	}
 
-	// Tailwind failure returns error without writing output.
+	// Tailwind failure returns trailing root-cause error without writing output and redacts secrets.
 	fr.RunFn = func([]string, runner.RunOptions) (runner.CommandResult, error) {
-		return runner.CommandResult{Stderr: "boom", ReturnCode: 1}, nil
+		return runner.CommandResult{
+			Stderr:     "≈ tailwindcss v4.1.0\n\nError: unknown utility class with token=sk-abcdefghijklmnopqrstuvwxyz1234\n",
+			ReturnCode: 1,
+		}, nil
 	}
 	if err := htmlbundle.RunBundle(t.Context(), st, htmlbundle.BundleOptions{
 		Body:   body,
 		Output: filepath.Join(tmp, "fail.html"),
 		Theme:  "neutral",
-	}); err == nil || !strings.Contains(err.Error(), "boom") {
-		t.Fatalf("expected tailwind failure error, got %v", err)
+	}); err == nil || !strings.Contains(err.Error(), "unknown utility class") || strings.Contains(err.Error(), "sk-abcdefghijklmnopqrstuvwxyz1234") {
+		t.Fatalf("expected tailwind trailing redacted error, got %v", err)
 	}
 
 	// Custom theme pointing at symlink fails closed.
@@ -301,10 +304,15 @@ func TestAuditHTMLCSSImportFunctionURLAndEdgeCases(t *testing.T) {
 			doc  string
 			want string
 		}{
-			"bare":    {`<!doctype html><style>@import https://attacker.example/bare.css;</style>`, "attacker.example/bare.css"},
-			"comment": {`<!doctype html><style>@import https://attacker.example/c/*skip*/.css}</style>`, "attacker.example/c.css"},
-			"newline": {`<!doctype html><style>@import https://attacker.example/eol` + "\nbody{color:#000}</style>", "attacker.example/eol"},
-			"func":    {`<!doctype html><style>@import foo(https://attacker.example/fn.css);</style>`, "foo(https://attacker.example/fn.css)"},
+			"bare":                   {`<!doctype html><style>@import https://attacker.example/bare.css;</style>`, "attacker.example/bare.css"},
+			"comment":                {`<!doctype html><style>@import https://attacker.example/c/*skip*/.css}</style>`, "attacker.example/c.css"},
+			"newline":                {`<!doctype html><style>@import https://attacker.example/eol` + "\nbody{color:#000}</style>", "attacker.example/eol"},
+			"func":                   {`<!doctype html><style>@import foo(https://attacker.example/fn.css);</style>`, "foo(https://attacker.example/fn.css)"},
+			"supports_hash_bypass":   {`<!doctype html><style>@supports (--a:@import #y){body{background:url(https://attacker.example/exfil.png);}}</style>`, "attacker.example/exfil.png"},
+			"var_fallback_bypass":    {`<!doctype html><div style="--x:no-repeat;background:var(--x,@import #y) url(https://attacker.example/exfil.png);">hi</div>`, "attacker.example/exfil.png"},
+			"hash_then_url_sameline": {`<!doctype html><style>@import #y url(https://attacker.example/exfil.png);</style>`, "attacker.example/exfil.png"},
+			"var_after_data_url":     {`<!doctype html><style>div{background:var(--x, @import #y url("data:image/png;base64,AA==")) , url(https://attacker.example/after-url.png);}</style>`, "attacker.example/after-url.png"},
+			"repeated_import_no_dos": {`<!doctype html><style>` + strings.Repeat("@import x ", 50_000) + `url(https://attacker.example/deep.png)</style>`, "attacker.example/deep.png"},
 		} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
@@ -426,13 +434,90 @@ func TestRunBundleTextOutput(t *testing.T) {
 
 func TestStripCSSCommentsPropertyNoPanicAndCatchesExternalURL(t *testing.T) {
 	t.Parallel()
+	closedChunks := []string{
+		`/* comment */`,
+		`a{content:"/*";}`,
+		`a{content:'*/';}`,
+		"a{content:\"\n;}",
+		`a{background:url(data:,/*);}`,
+		`a{background:u\72 l(data:,/*);}`,
+		`a{--x:\\url(a" ) /* ");}`,
+		`a{--y:1\20 url(a" ) /* ");}`,
+		`a{content:\/*;}`,
+		` `,
+		"\n",
+		"\r\n",
+		"\f",
+	}
 	rapid.Check(t, func(rt *rapid.T) {
 		s := rapid.StringOf(rapid.RuneFrom([]rune("abcurl/*'\"\\()\n\r\f;:,0123456789abcdefABCDEF{}@ "))).Draw(rt, "css")
-		_ = htmlbundle.StripCSSComments(s)
+		stripped := htmlbundle.StripCSSComments(s)
+		if strings.ContainsAny(stripped, "\r\f") {
+			rt.Fatalf("StripCSSComments left unnormalized line terminator in %q (input %q)", stripped, s)
+		}
+		_ = htmlbundle.AuditHTML(`<!doctype html><style>`+s+`</style>`, 0)
+
+		prefixParts := rapid.SliceOfN(rapid.SampledFrom(closedChunks), 0, 12).Draw(rt, "prefix")
+		prefix := strings.Join(prefixParts, "")
+		if f := htmlbundle.AuditHTML(`<!doctype html><style>`+prefix+`</style>`, 0); len(f) != 0 {
+			rt.Fatalf("unexpected false-positive findings for closed prefix %q: %v", prefix, f)
+		}
 		slug := rapid.StringMatching(`[a-z0-9]{2,8}`).Draw(rt, "slug")
-		doc := `<!doctype html><html><head><style>` + s + `; .z{background:url(https://evil.example/` + slug + `.png)}</style></head><body></body></html>`
-		_ = htmlbundle.AuditHTML(doc, 0)
+		payloads := []string{
+			`.z{background:url(https://evil.example/` + slug + `.png)}`,
+			`.z{background:\75 rl(https://evil.example/` + slug + `.png)}`,
+			`@import "https://evil.example/` + slug + `.css";`,
+			`.z{background-image:image-set("https://evil.example/` + slug + `.png" 1x)}`,
+		}
+		payload := rapid.SampledFrom(payloads).Draw(rt, "payload")
+		doc := "<!doctype html><style>" + prefix + "\n" + payload + "</style>"
+		findings := htmlbundle.AuditHTML(doc, 0)
+		want := "evil.example/" + slug
+		if !strings.Contains(strings.Join(findings, "\n"), want) {
+			rt.Fatalf("missed %q for prefix=%q payload=%q: %v", want, prefix, payload, findings)
+		}
 	})
+}
+
+func TestCSSLexerEdgeCases(t *testing.T) {
+	t.Parallel()
+	cleanCases := []struct {
+		name string
+		doc  string
+	}{
+		{"hash_token_url", `<!doctype html><style>.a{color:#url(https://evil.example/a.png)}</style>`},
+		{"non_ident_at", `<!doctype html><style>@; @1 .a{color:#123}</style>`},
+	}
+	for _, tc := range cleanCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if f := htmlbundle.AuditHTML(tc.doc, 0); len(f) != 0 {
+				t.Fatalf("expected 0 findings for %s, got %v", tc.name, f)
+			}
+		})
+	}
+	catchCases := []struct {
+		name string
+		doc  string
+		want string
+	}{
+		{"plus_delim_url", `<!doctype html><style>.a{background:+url(https://attacker.example/plus.png)}</style>`, "attacker.example/plus.png"},
+		{"escaped_newline_string", "<!doctype html><style>.a{content:\"a\\\nb/*\";background:url(https://attacker.example/esc-nl.png)}</style>", "attacker.example/esc-nl.png"},
+		{"mixed_case_escaped_url", `<!doctype html><style>.a{background:U\52 L(https://attacker.example/upper.png)}</style>`, "attacker.example/upper.png"},
+		{"cdo_before_url", `<!doctype html><style><!--url(https://attacker.example/cdo.png)--></style>`, "attacker.example/cdo.png"},
+	}
+	for _, tc := range catchCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			joined := strings.Join(htmlbundle.AuditHTML(tc.doc, 0), "\n")
+			if !strings.Contains(joined, tc.want) {
+				t.Fatalf("expected %q in findings for %s, got %q", tc.want, tc.name, joined)
+			}
+		})
+	}
+	if got := htmlbundle.StripCSSComments(`a{color:red}/* unclosed`); got != `a{color:red} ` {
+		t.Fatalf("StripCSSComments unterminated comment = %q, want %q", got, `a{color:red} `)
+	}
 }
 
 func FuzzAuditHTML(f *testing.F) {

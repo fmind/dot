@@ -324,3 +324,48 @@ version = "2.3.3"
 		t.Fatalf("unexpected locked result (expected dprint drift and zero warnings): %+v", lk)
 	}
 }
+
+func TestRunRepoCheckReportsCorruptMiseLock(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	makeDotSource(t, src)
+
+	corruptRepo := filepath.Join(home, "corrupt")
+	writeFile(t, filepath.Join(corruptRepo, "mise.toml"), `
+min_version = "2026.12.12"
+[tool_config]
+locked = true
+[tools]
+dprint = "latest"
+`)
+	writeFile(t, filepath.Join(corruptRepo, "mise.lock"), "not = [valid toml")
+	writeFile(t, filepath.Join(corruptRepo, "lefthook.yml"), "")
+	writeFile(t, filepath.Join(corruptRepo, "dprint.jsonc"), "{}")
+	writeFile(t, filepath.Join(corruptRepo, ".betterleaks.toml"), "")
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &dotcli.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{corruptRepo},
+		Source:      src,
+		SkipContext: true,
+		AsJSON:      true,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) on corrupt mise.lock, got %v", err)
+	}
+	var rep repocheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil {
+		t.Fatal(uerr)
+	}
+	if len(rep.Repositories) != 1 || !strings.Contains(strings.Join(rep.Repositories[0].Drifts, ";"), "mise.lock: invalid TOML") {
+		t.Fatalf("expected corrupt mise.lock drift, got %+v", rep.Repositories)
+	}
+}

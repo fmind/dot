@@ -140,7 +140,15 @@ func prepareCodeRun(ctx context.Context, state *dotcli.State, opts Options, cwd,
 			presentRootDocs(repoRoot),
 		)
 	}
-	return `{"allowNonWorkspaceAccess":false}`, prompt, repoRoot, nil
+	home, err := state.ResolveHome()
+	if err != nil {
+		return "", "", "", err
+	}
+	settingsJSON, err = buildSettingsWithDeny(home, nil)
+	if err != nil {
+		return "", "", "", err
+	}
+	return settingsJSON, prompt, repoRoot, nil
 }
 
 func prepareFactcheckRun(state *dotcli.State, opts Options, workDir string) (settingsJSON, prompt, runCwd string, err error) {

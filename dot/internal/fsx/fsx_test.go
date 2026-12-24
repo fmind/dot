@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/fmind/dot/dot/internal/fsx"
 )
 
@@ -303,5 +305,47 @@ func TestRejectSymlinkChainAndOutputPath(t *testing.T) {
 	}
 	if _, err := fsx.RejectSymlinkOutputPath(realFile, map[string]struct{}{resolved: {}}); err == nil || !strings.Contains(err.Error(), "differ") {
 		t.Fatalf("expected forbidden input rejection, got %v", err)
+	}
+}
+
+func TestOpenRegularNoFollowAndReadRegularSafe(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	realFile := filepath.Join(dir, "sample.txt")
+	if err := os.WriteFile(realFile, []byte("abcdef"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := fsx.ReadRegularSafe(realFile, "input", 10)
+	if err != nil || string(data) != "abcdef" {
+		t.Fatalf("ReadRegularSafe(ok) = (%q, %v)", data, err)
+	}
+	bounded, err := fsx.ReadRegularSafe(realFile, "input", 4)
+	if err != nil || string(bounded) != "abcde" {
+		t.Fatalf("ReadRegularSafe(bounded) = (%q, %v), want abcde (max+1)", bounded, err)
+	}
+
+	symFile := filepath.Join(dir, "sym.txt")
+	if err := os.Symlink(realFile, symFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsx.OpenRegularNoFollow(symFile, "input"); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("expected symlink error from OpenRegularNoFollow, got %v", err)
+	}
+	symDir := filepath.Join(dir, "symdir")
+	if err := os.Symlink(dir, symDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsx.ReadRegularSafe(filepath.Join(symDir, "sample.txt"), "input", 10); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("expected ancestor symlink error from ReadRegularSafe, got %v", err)
+	}
+	if _, err := fsx.OpenRegularNoFollow(dir, "input"); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("expected regular file error on directory, got %v", err)
+	}
+	fifo := filepath.Join(dir, "pipe")
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsx.ReadRegularSafe(fifo, "input", 10); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("expected non-blocking regular file error on FIFO, got %v", err)
 	}
 }

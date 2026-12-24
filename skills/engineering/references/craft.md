@@ -25,12 +25,12 @@ Write simple, readable, fast code that humans and agents navigate cheaply, prefe
 
 Require every third-party dependency to clear its tier bar below unless justified in the manifest (`pyproject.toml` or `go.mod`).
 
-| Criterion                | Tier A: Production Runtime                             | Tier B: Dev / Test Only                               |
-| :----------------------- | :----------------------------------------------------- | :---------------------------------------------------- |
-| **Maintenance**          | Release or commit `<= 12` mo                           | Active `<= 18` mo on current stack versions           |
-| **Bus factor**           | Multi-maintainer org with no `> 90%` solo prod risk    | Solo maintainer allowed if tiny and replaceable       |
-| **Footprint**            | Minimal transitive deps and fast cold start            | Keep heavy CLIs and codegen out of runtime deps       |
-| **License and security** | Permissive OSI license, clean vuln audit, 48h cooldown | Permissive OSI license, clean vuln audit and cooldown |
+| Criterion                | Tier A: Production Runtime                             | Tier B: Dev / Test Only                                        |
+| :----------------------- | :----------------------------------------------------- | :------------------------------------------------------------- |
+| **Maintenance**          | Release or commit `<= 12` mo                           | Active `<= 18` mo on current stack versions                    |
+| **Bus factor**           | Multi-maintainer org with no `> 90%` solo prod risk    | Solo maintainer allowed if tiny and replaceable                |
+| **Footprint**            | Minimal transitive deps and fast cold start            | Keep heavy CLIs and codegen out of runtime deps                |
+| **License and security** | Permissive OSI license, clean vuln audit, 48h cooldown | Permissive OSI or unmodified MPL-2.0, clean audit and cooldown |
 
 ## Library Maintenance
 

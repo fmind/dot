@@ -89,6 +89,7 @@ func contextCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Name:        "context",
 		Usage:       "Measure AGENTS.md, skill, and subagent discovery costs and duplicate names",
 		Description: "Read-only. --json emits discovery counts, budgets, duplicates, and warnings (-q trims entries). Exit 0 on report or passing --check; 1 on failed --check or invalid input; 2 on usage error (--quiet with --details).\n\nExamples: dot context --check · dot context --source . --project . --details · dot context --check --json",
+		Metadata:    fishMeta(false, "project", "source"),
 		Flags: append(sharedFlags(),
 			&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Value: ".", Usage: "Project root to measure"},
 			&cli.StringFlag{Name: "source", Usage: "Measure a dot source checkout instead of installed global files"},
@@ -168,7 +169,7 @@ func loginCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 			if name == "workspace" {
 				desc += "\n\nA --grant scope lasts until dot login workspace --force restores defaults."
 			} else {
-				desc += "\n\nA --grant scope skips --remove-scopes removal for that run; dot login github reconciles defaults again."
+				desc += "\n\nA --grant scope keeps an extra scope for that run instead of removing it with gh auth refresh; dot login github reconciles defaults again."
 			}
 		}
 		return &cli.Command{
@@ -224,6 +225,7 @@ func syncCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Name:        "sync",
 		Usage:       "Sync declarative JSON/JSONC configs, managed shell blocks, and skill symlinks",
 		Description: "Read-only with --diff or --check; otherwise atomically updates drifted targets while preserving host state. --json reports apply or --check outcomes (cannot combine with --diff).\n\nExamples: dot sync · dot sync --diff · dot sync --check --json",
+		Metadata:    fishMeta(false, "source"),
 		Flags: append(sharedFlags(),
 			&cli.StringFlag{
 				Name:    "source",
@@ -256,6 +258,7 @@ func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Name:        "trust",
 		Usage:       "Pre-accept folder trust in agy, copilot, and pi and add agy Remote Control projects",
 		Description: "Read-only with --check or --dry-run; otherwise updates local Antigravity, Copilot, and Pi trust settings. --json emits check, dry-run, or apply outcomes. 'all' cannot be combined with --check.\n\nExamples: dot trust . · dot trust --check --json . · dot trust --dry-run all",
+		Metadata:    fishMeta(true),
 		Flags: append(sharedFlags(),
 			&cli.BoolFlag{Name: "check", Usage: "Exit 1 unless every target is trusted across all installed harnesses"},
 			dryRunFlag("Preview trust updates without writing"),
@@ -309,6 +312,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 		ExitErrHandler:                  func(context.Context, *cli.Command, error) {},
 		OnUsageError:                    onUsage,
 		CommandNotFound:                 dotcli.CaptureCommandNotFound(unknownCmd),
+		Metadata:                        fishMeta(false, "config"),
 		Flags:                           rootFlags(),
 		Before:                          handleRootVersion,
 		Commands: []*cli.Command{
@@ -318,7 +322,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 			{
 				Name:        "doctor",
 				Usage:       "Check local workstation health; --deep also probes provider authentication",
-				Description: "Read-only unless --fix is set. --json emits check outcomes and pass status. Exit 1 on any failed check (disk <10 GiB free, warns <20; --headroom also fails <1 GiB memory).\n\nExamples: dot doctor --deep · dot doctor --headroom --details · dot doctor -q --json",
+				Description: "Read-only unless --fix is set. --json emits check outcomes and pass status. --details requires --headroom and rejects --quiet. Exit 1 on any failed check (disk <10 GiB free, warns <20; --headroom also fails <1 GiB memory).\n\nExamples: dot doctor --deep · dot doctor --headroom --details · dot doctor -q --json",
 				Flags: append(sharedFlags(),
 					jsonFlag(),
 					quietFlag(),
@@ -347,6 +351,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 				Name:        "privacy",
 				Usage:       "Scan directories and Git history for unapproved emails, SSH comments, and local tokens",
 				Description: "Read-only. --json emits scanned targets and findings. Reads untracked ~/.config/dot.yaml, ~/.config/dot.*.yaml, and ~/.config/git/config.* to catch private identifiers.\n\nExamples: dot privacy · dot privacy --staged -q · dot privacy ~/fmind/www --json",
+				Metadata:    fishMeta(true),
 				Flags: append(sharedFlags(),
 					&cli.BoolFlag{Name: "staged", Usage: "Scan staged Git index blobs instead of working-tree files"},
 					jsonFlag(),
@@ -365,8 +370,10 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 			{
 				Name:        "pull",
 				Usage:       "Fast-forward configured repositories; never merges, rebases, or touches dirty checkouts",
-				Description: "Mutating (fast-forward only). Skips dirty worktrees and branches without an upstream; exits 1 on failure or divergence. --json emits pull outcomes (-q keeps actionable repositories).\n\nExamples: dot pull · dot pull -q · dot pull --json ~/fmind/dot",
+				Description: "Mutating (fast-forward only) unless --dry-run is set. Skips dirty worktrees and branches without an upstream; exits 1 on failure or divergence. --json emits pull outcomes (-q keeps actionable repositories).\n\nExamples: dot pull · dot pull --dry-run -q · dot pull --json ~/fmind/dot",
+				Metadata:    fishMeta(true),
 				Flags: append(sharedFlags(),
+					dryRunFlag("Preview pending fast-forwards using cached refs without fetching or merging"),
 					jsonFlag(),
 					quietFlag(),
 				),
@@ -374,6 +381,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 				Action: func(ctx context.Context, c *cli.Command) error {
 					return repo.RunPull(ctx, stateFrom(c, stdin), repo.PullOptions{
 						Paths:  c.Args().Slice(),
+						DryRun: c.Bool("dry-run"),
 						AsJSON: c.Bool("json"),
 						Quiet:  c.Bool("quiet"),
 					})
@@ -384,6 +392,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 				Usage:                     "Run structured headless agy review(s) with preflight checks and fail-closed validation",
 				Description:               "Read-only against target files (captures frozen diff in temp dir). Always emits validated JSON (single verdict or aggregated multi-agent report). Defaults to gemini-helium at medium effort.\n\nExamples: dot review · dot review --base origin/main --agent code --agent security · dot review --mode factcheck --extract /path/to/extract.md",
 				DisableSliceFlagSeparator: true,
+				Metadata:                  fishMeta(false, "extract", "schema"),
 				Flags: append(sharedFlags(),
 					&cli.StringFlag{Name: "mode", Value: "code", Usage: "Review mode: code or factcheck"},
 					&cli.StringSliceFlag{Name: "agent", Usage: "Reviewer agent name or short role alias (repeatable for parallel fan-out)"},
@@ -423,6 +432,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 				Name:        "status",
 				Usage:       "Show repository status using cached upstream refs (--fetch refreshes them)",
 				Description: "Read-only (cached refs unless --fetch refreshes remotes). --json emits repository status records. Exits 1 when any repository cannot be inspected.\n\nExamples: dot status -q · dot status --fetch --json",
+				Metadata:    fishMeta(true),
 				Flags: append(sharedFlags(),
 					jsonFlag(),
 					quietFlag(),

@@ -25,14 +25,15 @@ dir = "{{config_root}}"
 shell = "sh -c"
 
 [vars]
-# Keep Go audit CLIs as vars: mise's go: backend writes no lockfile checksums, while go run verifies via sum.golang.org (repo_invariants_test.go syncs templates).
-capslock_version = "v0.3.4"
+# Keep govulncheck as a var: mise's go: backend writes no lockfile checksums, while go run verifies via sum.golang.org (repo_invariants_test.go syncs templates).
 govulncheck_version = "v1.11.0"
+# Python skill templates checked by `ty` without third-party dependencies.
+py_templates = "skills/gcloud/references/cloud-run/templates/probe-candidate.py skills/gcloud/references/cloud-run/templates/verify-private.py skills/python/references/argparse/templates/init-cli.py skills/python/references/foundation/templates/init-library.py skills/python/references/script/templates/script.py"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy*.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml"
 # Static Go binary installed by `mise run deploy`; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
-dot_tasks = ".cache/dot-tasks"
+dot_tasks = "{{config_root}}/.cache/dot-tasks"
 # Documentation and skill Markdown checked by both offline and weekly online link audits.
 # Generated-project templates link relative to their future repository.
 link_targets = "--exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
@@ -93,20 +94,15 @@ run = "chezmoi apply --force"
 
 [tasks.build]
 description = "Build static dot Go binary"
-depends = ["build:tasks"]
-wait_for = ["check:security"]
+depends = ["build-tasks"]
 run = "{{vars.dot_tasks}} build"
 
-[tasks."build:tasks"]
+[tasks.build-tasks]
 description = "Build cached dot-tasks helper binary for repository tasks"
 hide = true
 sources = ["dot/cmd/dot-tasks/**/*.go", "dot/internal/**/*.go", "dot/go.mod", "dot/go.sum"]
 outputs = [".cache/dot-tasks"]
 run = "mkdir -p .cache && go -C dot build -o ../.cache/dot-tasks ./cmd/dot-tasks"
-
-[tasks.caps]
-description = "Audit Go dependency capabilities in dot with Google Capslock (requires network on first run)"
-run = "go -C dot run github.com/google/capslock/cmd/capslock@{{vars.capslock_version}} -packages=./cmd/dot"
 
 [tasks.check]
 description = "Run all offline static checks in parallel"
@@ -121,7 +117,7 @@ depends = [
 
 [tasks."check:chezmoi"]
 description = "Validate rendered chezmoi source, Fish scripts, shell scripts, and Neovim Lua formatting"
-depends = ["build:tasks"]
+depends = ["build-tasks"]
 output = "summary"
 run = [
   "{{vars.dot_tasks}} repo-checks chezmoi-render",
@@ -134,7 +130,7 @@ run = [
 [tasks."check:completions"]
 description = "Validate active Fish completion generators without changing installed scripts"
 # Kept outside check and CI because it probes live workstation tool installs (gated locally by release).
-depends = ["build:tasks"]
+depends = ["build-tasks"]
 run = "{{vars.dot_tasks}} completions --check"
 
 [tasks."check:go"]
@@ -151,7 +147,7 @@ run = [
 
 [tasks."check:lint"]
 description = "Check formatting, workflows, spelling, mise locks, and Git hooks"
-depends = ["build:tasks"]
+depends = ["build-tasks"]
 output = "summary"
 run = [
   "dprint check",
@@ -162,7 +158,7 @@ run = [
   "arbitre --strict-exit",
   "arbitre --strict-exit {{vars.workflow_templates}}",
   "typos",
-  "mise tasks validate",
+  "{{vars.repo_mise}} tasks validate",
   "{{vars.repo_mise}} lock --check",
   "{{vars.dot_tasks}} mise-refresh --check",
   "{{vars.dot_tasks}} template-pins --check",
@@ -175,23 +171,23 @@ output = "summary"
 run = [
   "ruff check .",
   "ruff format --check .",
-  "ty check --project . --python-version 3.10 --ignore missing-override-decorator skills/gcloud/references/cloud-run/templates/probe-candidate.py skills/gcloud/references/cloud-run/templates/verify-private.py",
-  "ty check --project . --python-version 3.15 skills/python/references/argparse/templates/init-cli.py skills/python/references/foundation/templates/init-library.py skills/python/references/script/templates/script.py",
+  "ty check --project . --python-version 3.15 {{vars.py_templates}}",
 ]
 
 [tasks."check:security"]
 description = "Scan working-tree files for leaked secrets and privacy regressions"
+depends = ["build-tasks"]
 output = "summary"
 run = [
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks config check --config skills/code-security/templates/betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
-  "go -C dot run ./cmd/dot privacy -q ..",
+  "{{vars.dot_tasks}} repo-checks privacy",
 ]
 
 [tasks."check:skills"]
 description = "Validate skills, offline documentation links, supagents, and mechanical prose rules"
-depends = ["build:tasks"]
+depends = ["build-tasks"]
 output = "summary"
 run = [
   "{{vars.dot_tasks}} skill-contracts",
@@ -203,13 +199,13 @@ run = [
 [tasks.clean]
 description = "Remove build artifacts and caches"
 run = [
-  "rm -rf .cache .ty_cache dist dot/dist dot/coverage.out",
+  "rm -rf .cache .ty_cache dist dot/dist",
   "find skills -type d -name __pycache__ -exec rm -rf {} +",
 ]
 
 [tasks.completions]
 description = "Generate Fish completions for installed CLI tools"
-depends = ["build:tasks"]
+depends = ["build-tasks"]
 run = "{{vars.dot_tasks}} completions"
 
 [tasks.deploy]
@@ -218,13 +214,8 @@ depends = ["build"]
 run = "{{vars.dot_tasks}} deploy"
 
 [tasks.diff]
-description = "Show pending chezmoi and managed config diffs"
-run = '''
-chezmoi diff --force --no-pager "$@"
-if [ "$#" -eq 0 ] && [ -x "{{vars.dot_bin}}" ]; then
-  "{{vars.dot_bin}}" sync --source . --diff
-fi
-'''
+description = "Show pending chezmoi diffs"
+run = "chezmoi diff --force --no-pager"
 
 [tasks.doctor]
 description = "Run the dot, chezmoi, and mise workstation health checks"
@@ -233,8 +224,9 @@ run = ['"{{vars.dot_bin}}" doctor', 'TMPDIR="$(chezmoi source-path)" chezmoi doc
 
 [tasks.format]
 description = "Format all active sources and documents"
+depends = ["build-tasks"]
 run = [
-  { task = "format:skills" },
+  "{{vars.dot_tasks}} skill-contracts --sync",
   "cd dot && golangci-lint fmt",
   "gofmt -w skills/gcloud/references/cloud-run/templates",
   "tofu fmt -recursive skills/infra/references/opentofu/templates skills/gcloud/references",
@@ -244,11 +236,6 @@ run = [
   "ruff format .",
   "shfmt -w -i 2 -s .",
 ]
-
-[tasks."format:skills"]
-description = "Sync parent guide indexes"
-depends = ["build:tasks"]
-run = "{{vars.dot_tasks}} skill-contracts --sync"
 
 [tasks.full]
 description = "Install locked repository and global tools, apply dotfiles, deploy dot, and regenerate completions"
@@ -271,13 +258,13 @@ description = "Bootstrap a freshly initialized checkout"
 run = [
   { task = "full" },
   "lefthook install",
-  { task = "vim" },
+  "nvim --headless '+Lazy! restore' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa",
   "echo '✓ First-time bootstrap complete.'",
 ]
 
 [tasks.lock]
 description = "Refresh repo and home mise lockfiles"
-depends = ["build:tasks"]
+depends = ["build-tasks"]
 # The Neovim lockfile is captured only by upgrade, after it applies and updates plugins:
 # re-adding here would copy an older deployed lock over a newer pulled source.
 run = [
@@ -286,19 +273,9 @@ run = [
   "{{vars.dot_tasks}} mise-refresh",
 ]
 
-[tasks."lock:tool"]
-description = "Lock the latest release of only the named global tools; keep every other entry"
-depends = ["build:tasks"]
-# Right after an upstream release, `mise cache clear` first if `mise latest TOOL` is stale.
-run = "{{vars.dot_tasks}} mise-refresh --tool"
-
-[tasks."release:snapshot"]
-description = "Build a local GoReleaser snapshot"
-run = "goreleaser release --snapshot --clean"
-
 [tasks.secure]
 description = "Audit locked dependencies, IaC, workflows, and documentation URLs online (weekly in security.yml)"
-depends = ["build:tasks"]
+depends = ["build-tasks"]
 output = "summary"
 env.TRIVY_NO_PROGRESS = "true"
 run = [
@@ -313,19 +290,9 @@ run = [
 ]
 
 [tasks.test]
-description = "Run the Go CLI, workstation, and skill contract tests"
-depends = ["test:go"]
-
-[tasks."test:go"]
 description = "Run the Go CLI, dot-tasks, workstation, and skill contract tests with the race detector and coverage gate"
-depends = ["build:tasks"]
-wait_for = ["check:security"]
+depends = ["build-tasks"]
 run = "{{vars.dot_tasks}} coverage"
-
-[tasks."test:supagents:live"]
-description = "Run on-demand live seeded-defect, clean-control, and fail-closed calibration probes via agy"
-dir = "{{config_root}}/dot"
-run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on -tags live -timeout 5m ./tests/workstation"
 
 [tasks.upgrade]
 description = "Upgrade Go dependencies, mise tools, Actions, the theme pin, dprint plugins, and Neovim plugins"
@@ -333,12 +300,13 @@ run = [
   "go -C dot get -u ./...",
   "go -C dot mod tidy",
   { task = "check:go" },
-  { task = "test:go" },
+  { task = "test" },
   "{{vars.repo_mise}} lock --bump --yes",
-  "go -C dot run ./cmd/dot-tasks mise-refresh --bump",
-  "go -C dot run ./cmd/dot-tasks template-pins --sync",
+  # test depends on build-tasks, so {{vars.dot_tasks}} already reflects the updated Go deps.
+  "{{vars.dot_tasks}} mise-refresh --bump",
+  "{{vars.dot_tasks}} template-pins --sync",
   # Advance the checksummed fmind/theme pin; several theme files execute.
-  "go -C dot run ./cmd/dot-tasks theme-pin",
+  "{{vars.dot_tasks}} theme-pin",
   { task = "full" },
   "arbitre update --apply .github/workflows/*.yml {{vars.workflow_templates}}",
   "dprint config update --minimum-dependency-age P2D --yes",
@@ -347,10 +315,7 @@ run = [
   'chezmoi re-add --source "$(pwd -P)" ~/.config/nvim/lazy-lock.json',
 ]
 
-[tasks.vim]
-description = "Synchronize Neovim plugins headlessly"
-run = "nvim --headless '+Lazy! restore' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa"
-
 [tasks.vuln]
 description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
-run = "go -C dot run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./..."
+dir = "{{config_root}}/dot"
+run = "go run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./..."

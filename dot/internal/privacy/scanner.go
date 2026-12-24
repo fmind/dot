@@ -34,14 +34,28 @@ func isEmailLocalChar(b byte) bool {
 }
 
 func isEscapedWhitespace(text string, idx int) bool {
-	return idx >= 2 && text[idx-2] == '\\' && (text[idx-1] == 'n' || text[idx-1] == 'r' || text[idx-1] == 't')
+	if idx >= 2 && text[idx-2] == '\\' && (text[idx-1] == 'n' || text[idx-1] == 'r' || text[idx-1] == 't') {
+		return true
+	}
+	return strings.HasSuffix(text[:idx], `\x20`) || strings.HasSuffix(text[:idx], `\u0020`)
+}
+
+func isBlockedEmailPrefix(text string, start int) bool {
+	if start == 0 || isEscapedWhitespace(text, start) {
+		return false
+	}
+	prev := text[start-1]
+	if isEmailLocalChar(prev) {
+		return true
+	}
+	return prev == '\\' && (start < 2 || text[start-2] != '\\')
 }
 
 func findEmails(text string) []emailHit {
 	var hits []emailHit
 	for _, loc := range emailRe.FindAllStringIndex(text, -1) {
 		start, end := loc[0], loc[1]
-		// Trim past escaped \n, \r, or \t prefixes like "mail\\nalice@example.com".
+		// Trim past escaped whitespace prefixes like "mail\\nalice@example.com" or "\\x20alice@example.com".
 		for i := start; i < end; i++ {
 			if text[i] == '@' {
 				break
@@ -50,7 +64,7 @@ func findEmails(text string) []emailHit {
 				start = i + 1
 			}
 		}
-		if start > 0 && (isEmailLocalChar(text[start-1]) || text[start-1] == '\\') && !isEscapedWhitespace(text, start) {
+		if isBlockedEmailPrefix(text, start) {
 			continue
 		}
 		if end < len(text) && (isASCIIAlphaNum(text[end]) || text[end] == '_') {

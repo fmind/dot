@@ -14,6 +14,7 @@ import (
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
+	"github.com/fmind/dot/dot/internal/runner"
 )
 
 // RecordOptions configures `dot tool diagrams record`.
@@ -132,10 +133,7 @@ func RunRecord(ctx context.Context, state *dotcli.State, opts RecordOptions) err
 		return err
 	}
 	env := buildCleanEnv(tmpHome, cleanPath)
-	if _, err := state.Runner.Run(ctx, []string{vhsBin, "validate", tape}, runnerOpts(env, opts.ValidateTimeout)); err != nil {
-		return err
-	}
-	if _, err := state.Runner.Run(ctx, []string{vhsBin, tape}, runnerOpts(env, opts.Timeout)); err != nil {
+	if err := runVHSTape(ctx, state.Runner, vhsBin, tape, env, opts.ValidateTimeout, opts.Timeout); err != nil {
 		return err
 	}
 	if opts.AsJSON {
@@ -152,6 +150,18 @@ func RunRecord(ctx context.Context, state *dotcli.State, opts RecordOptions) err
 		})
 	}
 	return nil
+}
+
+func runVHSTape(ctx context.Context, r runner.Runner, vhsBin, tape string, env map[string]string, validateTimeout, timeout int) error {
+	absTape, err := filepath.Abs(tape)
+	if err != nil {
+		return err
+	}
+	if _, err := r.Run(ctx, []string{vhsBin, "validate", absTape}, runnerOpts(env, validateTimeout)); err != nil {
+		return err
+	}
+	_, err = r.Run(ctx, []string{vhsBin, absTape}, runnerOpts(env, timeout))
+	return err
 }
 
 func runnerOpts(env map[string]string, timeoutSec int) runnerOptions {

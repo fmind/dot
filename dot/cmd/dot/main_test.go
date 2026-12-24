@@ -34,7 +34,8 @@ func TestDotBinaryContracts(t *testing.T) {
 	home := t.TempDir()
 	env := make([]string, 0, 6)
 	env = append(env, "HOME="+home, "PATH="+os.Getenv("PATH"), "NO_COLOR=1", "COLUMNS=80")
-	if coverDir := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")); coverDir != "" {
+	if coverDir, flushCover := testkit.PrepareCoverDir(); coverDir != "" {
+		t.Cleanup(flushCover)
 		env = append(env, "GOCOVERDIR="+coverDir)
 	}
 
@@ -203,7 +204,8 @@ func TestDotDoesNotLeakSIGPIPEIgnoreToSubprocesses(t *testing.T) {
 		"RAN_MARKER=" + ran,
 		"SIG_MARKER=" + marker,
 	}
-	if coverDir := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")); coverDir != "" {
+	if coverDir, flushCover := testkit.PrepareCoverDir(); coverDir != "" {
+		t.Cleanup(flushCover)
 		cmd.Env = append(cmd.Env, "GOCOVERDIR="+coverDir)
 	}
 	_ = cmd.Run()
@@ -228,7 +230,8 @@ func TestDotSecretBinaryContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
-	if coverDir := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")); coverDir != "" {
+	if coverDir, flushCover := testkit.PrepareCoverDir(); coverDir != "" {
+		t.Cleanup(flushCover)
 		env = append(env, "GOCOVERDIR="+coverDir)
 	}
 

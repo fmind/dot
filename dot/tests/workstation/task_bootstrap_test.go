@@ -93,6 +93,8 @@ elif tool == "dot":
     os.execv(os.environ["DOT_BINARY"], ["dot", *args])
 elif tool == "lefthook":
     record("hooks")
+elif tool == "nvim":
+    record("vim")
 elif args == ["deploy"]:
     record("deploy")
     if os.environ.get("FAIL_STEP") == "deploy":
@@ -122,7 +124,7 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 		tb.Fatal(err)
 	}
 	tool := testkit.WriteExecutable(tb, filepath.Join(binDir, "fixture-tool"), taskToolScript(py), 0o755)
-	for _, name := range []string{"mise", "chezmoi", "go", "lefthook"} {
+	for _, name := range []string{"mise", "chezmoi", "go", "lefthook", "nvim"} {
 		if err := os.Symlink(tool, filepath.Join(binDir, name)); err != nil {
 			tb.Fatal(err)
 		}
@@ -141,7 +143,7 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 	for _, name := range []string{"full", "install", "apply"} {
 		tasksOut[name] = srcTasks[name]
 	}
-	for _, name := range []string{"completions", "deploy", "vim"} {
+	for _, name := range []string{"completions", "deploy"} {
 		tasksOut[name] = map[string]any{"run": "fixture-tool " + name}
 	}
 	subset["tasks"] = tasksOut

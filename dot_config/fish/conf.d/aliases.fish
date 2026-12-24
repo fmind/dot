@@ -25,6 +25,11 @@ if status is-interactive
     abbr -a clog "dot login gcp"
     # d:docker
     abbr -a d docker
+    # e:zellij
+    abbr -a e zellij
+    abbr -a ea "zellij a -c"
+    abbr -a ed "zellij d"
+    abbr -a ek "zellij k"
     # f:bf
     abbr -a f bf
     abbr -a fs "bf status"
@@ -72,6 +77,8 @@ if status is-interactive
     # m:mise
     abbr -a m mise
     abbr -a mr "mise run"
+    # n:npm
+    abbr -a n npm
     # o:open
     if test (uname -s) = Darwin
         abbr -a o open
@@ -99,11 +106,8 @@ if status is-interactive
     abbr -a v nvim
     abbr -a vd "nvim -d"
     abbr -a vi nvim
-    # w:zellij
-    abbr -a w zellij
-    abbr -a wa "zellij a -c"
-    abbr -a wd "zellij d"
-    abbr -a wk "zellij k"
+    # w:witr
+    abbr -a w witr
     # x:xh
     abbr -a x xh
     # y:yazi

@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/decimal"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -520,20 +520,7 @@ func readBounded(stdin io.Reader, source string) ([]byte, error) {
 	if source == "-" {
 		data, err = io.ReadAll(io.LimitReader(stdin, limit))
 	} else {
-		info, lerr := os.Lstat(source)
-		if lerr != nil {
-			return nil, lerr
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return nil, errors.New("refusing symlinked spec file: " + source)
-		}
-		//nolint:gosec // G304: source is a user-supplied spec file checked against symlinks.
-		f, oerr := os.Open(source)
-		if oerr != nil {
-			return nil, oerr
-		}
-		defer func() { _ = f.Close() }()
-		data, err = io.ReadAll(io.LimitReader(f, limit))
+		data, err = fsx.ReadRegularSafe(source, "spec file", maxInputBytes)
 	}
 	if err != nil {
 		return nil, err

@@ -88,13 +88,11 @@ def resolve_candidate(root: Path, tag: str) -> dict[str, str]:
 
 def main() -> None:
     """Check saved JSON responses without making cloud requests."""
-    # Enable suggest_on_error=True on Python 3.14+ while keeping Python 3.10+ compatibility.
     parser = argparse.ArgumentParser(
         description=__doc__,
         allow_abbrev=False,
+        suggest_on_error=True,
     )
-    if sys.version_info >= (3, 14):
-        parser.suggest_on_error = True
     parser.add_argument(
         "--resolve-candidate",
         metavar="TAG",

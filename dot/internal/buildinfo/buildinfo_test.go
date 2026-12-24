@@ -132,9 +132,8 @@ func TestReadBinaryMetaReadsStampOnTrimpathBinaries(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // mutates buildinfo.Version and buildinfo.Stamp to test EffectiveVersion branches
 func TestEffectiveVersionStampedAndFallback(t *testing.T) {
-	t.Parallel()
-
 	if got := buildinfo.EffectiveVersion(); got == "" {
 		t.Fatal("EffectiveVersion() returned empty string")
 	}
@@ -163,37 +162,34 @@ func TestEffectiveVersionStampedAndFallback(t *testing.T) {
 		t.Fatalf("LDFlags = (%q, %v), want %q", gotFlags, err, wantFlags)
 	}
 
-	tmp := t.TempDir()
-	cases := []struct {
-		name    string
-		ldflags string
-		want    string
-	}{
-		{name: "version", ldflags: "-X " + buildinfo.VersionTarget + "=1.2.3", want: "dot version 1.2.3\n"},
-		{name: "stamped", ldflags: "-X " + buildinfo.StampTarget + "=dot-buildinfo/v1:1.2.3:;", want: "dot version 1.2.3\n"},
-		{name: "unstamped_fallback", ldflags: "", want: "dot version dev\n"},
+	// Test EffectiveVersion's Version/Stamp/fallback branches in-process and verify the real
+	// linker seam on cmd/dot with a single stamped build instead of three compiles.
+	origVer, origStamp := buildinfo.Version, buildinfo.Stamp
+	t.Cleanup(func() { buildinfo.Version, buildinfo.Stamp = origVer, origStamp })
+	buildinfo.Version, buildinfo.Stamp = "9.9.9", ""
+	if got := buildinfo.EffectiveVersion(); got != "9.9.9" {
+		t.Fatalf("EffectiveVersion(version) = %q, want 9.9.9", got)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			testkit.AcquireHeavy(t)
-			bin := filepath.Join(tmp, "dot-"+tc.name)
-			args := []string{"build", "-trimpath"}
-			if tc.ldflags != "" {
-				args = append(args, "-ldflags", tc.ldflags)
-			}
-			args = append(args, "-o", bin, "../../cmd/dot")
-			cmd := exec.CommandContext(t.Context(), "go", args...)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("go build %s failed: %v\n%s", tc.name, err, out)
-			}
-			out, err := exec.CommandContext(t.Context(), bin, "--version").Output()
-			if err != nil {
-				t.Fatalf("run %s failed: %v", tc.name, err)
-			}
-			if string(out) != tc.want {
-				t.Fatalf("dot --version (%s) = %q, want %q", tc.name, string(out), tc.want)
-			}
-		})
+	buildinfo.Version, buildinfo.Stamp = "", "dot-buildinfo/v1:8.8.8:;"
+	if got := buildinfo.EffectiveVersion(); got != "8.8.8" {
+		t.Fatalf("EffectiveVersion(stamp) = %q, want 8.8.8", got)
+	}
+	buildinfo.Version, buildinfo.Stamp = "", ""
+	if got := buildinfo.EffectiveVersion(); got != "dev" {
+		t.Fatalf("EffectiveVersion(empty) = %q, want dev", got)
+	}
+	buildinfo.Version, buildinfo.Stamp = origVer, origStamp
+
+	tmp := t.TempDir()
+	testkit.AcquireHeavy(t)
+	stampedBin := filepath.Join(tmp, "dot-stamped")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", "-X "+buildinfo.StampTarget+"=dot-buildinfo/v1:1.2.3:;", "-o", stampedBin, "../../cmd/dot")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build stamped failed: %v\n%s", err, out)
+	}
+	if out, err := exec.CommandContext(t.Context(), stampedBin, "--version").Output(); err != nil {
+		t.Fatalf("run stamped failed: %v", err)
+	} else if string(out) != "dot version 1.2.3\n" {
+		t.Fatalf("stamped dot --version = %q, want %q", string(out), "dot version 1.2.3\n")
 	}
 }

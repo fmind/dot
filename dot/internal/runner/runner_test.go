@@ -124,6 +124,68 @@ func TestDiagnosticLineRedactsSecretsURLsAndControls(t *testing.T) {
 			limit: 160,
 			want:  "open /workspace/api-v2/services/authentication/handler: not found",
 		},
+		{
+			name:  "redacts lowercase alphanumeric opaque secret in url path",
+			input: "GET https://api.example.com/v1/0123456789abcdefghij0123456789kl/info failed",
+			limit: 160,
+			want:  "GET https://api.example.com/v1/<redacted>/info failed",
+			deny:  "0123456789abcdefghij0123456789kl",
+		},
+		{
+			name:  "redacts prefixed token preceded by underscore",
+			input: "TOKEN_" + ghTok,
+			limit: 160,
+			want:  "TOKEN_<redacted>",
+			deny:  ghTok,
+		},
+		{
+			name:  "redacts basic authorization header",
+			input: "Authorization: Basic dXNlcjpwYXNzd29yZA==",
+			limit: 160,
+			want:  "Authorization: <redacted>",
+			deny:  "dXNlcjpwYXNzd29yZA==",
+		},
+		{
+			name:  "redacts short api_key kv",
+			input: "error: api_key=shortSecret1",
+			limit: 160,
+			want:  "error: api_key=<redacted>",
+			deny:  "shortSecret1",
+		},
+		{
+			name:  "redacts quoted cookie header",
+			input: `Set-Cookie: sid="secret123"; HttpOnly`,
+			limit: 160,
+			want:  `Set-Cookie: <redacted>`,
+			deny:  "secret123",
+		},
+		{
+			name:  "redacts digest authorization header",
+			input: `Authorization: Digest username="u", response="deadbeef1234"`,
+			limit: 160,
+			want:  `Authorization: <redacted>`,
+			deny:  "deadbeef1234",
+		},
+		{
+			name:  "redacts escaped-quote JSON cookie preserving sibling",
+			input: `{"Cookie":"a=\"secret123\"","ok":true}`,
+			limit: 160,
+			want:  `{"Cookie":"<redacted>","ok":true}`,
+			deny:  "secret123",
+		},
+		{
+			name:  "redacts escaped-quote JSON access_token preserving sibling",
+			input: `{"access_token":"p\"secret123","ok":true}`,
+			limit: 160,
+			want:  `{"access_token":"<redacted>","ok":true}`,
+			deny:  "secret123",
+		},
+		{
+			name:  "redacts authorization equals and prefixed header",
+			input: "authorization=secret123 proxy-authorization=secret456 http_authorization: secret789",
+			limit: 160,
+			deny:  "secret",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -329,5 +391,33 @@ func TestOSRunnerInteractiveWhichGitEnvAndParallelEdges(t *testing.T) {
 		return n, nil
 	}); !errors.Is(err, boom) {
 		t.Fatalf("RunParallel error = %v, want boom", err)
+	}
+}
+
+func TestDiagnosticTailAndStopAfterStdoutBytes(t *testing.T) {
+	t.Parallel()
+	tail := runner.DiagnosticTail("banner line\nAuthorization: Bearer secretTok99\nFATAL: bad CSS token=abc123\n", 80)
+	if !strings.Contains(tail, "FATAL: bad CSS") || strings.Contains(tail, "secretTok99") || strings.Contains(tail, "abc123") {
+		t.Fatalf("unexpected DiagnosticTail: %q", tail)
+	}
+	if short := runner.DiagnosticTail("prefix text followed by root cause", 12); utf8.RuneCountInString(short) > 12 || !strings.HasPrefix(short, "…") || !strings.HasSuffix(short, "root cause") {
+		t.Fatalf("unexpected clamped DiagnosticTail: %q", short)
+	}
+
+	r := runner.NewOSRunner()
+	// StopAfterStdoutBytes must read exact prefix and terminate producer cleanly without hitting size error.
+	res, err := r.Run(t.Context(), []string{"sh", "-c", "printf 'ABCDEFGH'; yes X"}, runner.RunOptions{
+		StopAfterStdoutBytes: 8,
+		Timeout:              5 * time.Second,
+	})
+	if err != nil || res.ReturnCode != 0 || res.Stdout != "ABCDEFGH" {
+		t.Fatalf("StopAfterStdoutBytes = (%+v, %v), want ABCDEFGH", res, err)
+	}
+	shortRes, err := r.Run(t.Context(), []string{"sh", "-c", "printf 'hi'"}, runner.RunOptions{
+		StopAfterStdoutBytes: 64,
+		Timeout:              5 * time.Second,
+	})
+	if err != nil || shortRes.Stdout != "hi" {
+		t.Fatalf("short StopAfterStdoutBytes = (%+v, %v), want hi", shortRes, err)
 	}
 }

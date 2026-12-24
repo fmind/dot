@@ -18,7 +18,7 @@ import (
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
-// Default coverage thresholds enforced by `dot-tasks coverage` and `mise run test:go`.
+// Default coverage thresholds enforced by `dot-tasks coverage` and `mise run test`.
 const (
 	DefaultMinTotalCoverage   = 80.0
 	DefaultMinPackageCoverage = 70.0

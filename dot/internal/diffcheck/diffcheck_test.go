@@ -150,6 +150,85 @@ func TestCompareGolangciYAML(t *testing.T) {
 	if bad := diffcheck.CompareGolangciYAML(".golangci.yml", base, []byte(":\t[bad")); len(bad) != 1 {
 		t.Fatalf("expected invalid YAML finding, got %+v", bad)
 	}
+
+	v2Base := []byte(`version: "2"
+run:
+  tests: true
+linters:
+  default: standard
+  exclusions:
+    generated: strict
+    warn-unused: true
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+`)
+	v2Weak := []byte(`version: "2"
+run:
+  tests: false
+linters:
+  default: standard
+  exclusions:
+    generated: lax
+    warn-unused: false
+    paths:
+      - ".*"
+    presets:
+      - comments
+    rules:
+      - path: .*
+        linters:
+          - gosec
+          - errcheck
+`)
+	v2Got := diffcheck.CompareGolangciYAML(".golangci.yml", v2Base, v2Weak)
+	v2Want := []diffcheck.Finding{
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "run.tests set to false"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added linters.exclusions.paths: .*"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added linters.exclusions.presets: comments"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "linters.exclusions.generated weakened (strict -> lax)"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "linters.exclusions.warn-unused set to false"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "modified linters.exclusions.rules"},
+	}
+	if diffOut := cmp.Diff(v2Want, v2Got); diffOut != "" {
+		t.Fatalf("CompareGolangciYAML v2 mismatch (-want +got):\n%s", diffOut)
+	}
+
+	// Deleting warn-unused: true or generated: strict, or removing paths-except, must flag weakening;
+	// strict -> disable must not flag because disable is stricter than strict.
+	v2ExceptBase := []byte(`version: "2"
+linters:
+  exclusions:
+    generated: strict
+    warn-unused: true
+    paths-except:
+      - "security/"
+`)
+	v2Omitted := []byte(`version: "2"
+linters:
+  exclusions: {}
+`)
+	v2OmitGot := diffcheck.CompareGolangciYAML(".golangci.yml", v2ExceptBase, v2Omitted)
+	v2OmitWant := []diffcheck.Finding{
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed linters.exclusions.paths-except: security/"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "linters.exclusions.generated weakened (strict -> lax)"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "linters.exclusions.warn-unused set to false"},
+	}
+	if diffOut := cmp.Diff(v2OmitWant, v2OmitGot); diffOut != "" {
+		t.Fatalf("CompareGolangciYAML v2 omission mismatch (-want +got):\n%s", diffOut)
+	}
+	v2StrictDisable := []byte(`version: "2"
+linters:
+  exclusions:
+    generated: disable
+    warn-unused: true
+    paths-except:
+      - "security/"
+`)
+	if got := diffcheck.CompareGolangciYAML(".golangci.yml", v2ExceptBase, v2StrictDisable); len(got) != 0 {
+		t.Fatalf("generated strict -> disable must not flag weakening, got %+v", got)
+	}
 }
 
 func TestRunDiffCheckEndToEnd(t *testing.T) {
@@ -221,5 +300,63 @@ func TestRunDiffCheckEndToEnd(t *testing.T) {
 	}
 	if err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Base: "HEAD"}); err != nil || !strings.Contains(out.String(), "PASS") {
 		t.Fatalf("clean text diff = (err=%v, out=%q)", err, out.String())
+	}
+}
+
+func TestDiffCheckQuotedPathsDeletedConfigMaskedAssertsAndBrokenSymlink(t *testing.T) {
+	t.Parallel()
+	diff := strings.Join([]string{
+		`diff --git "a/pkg/my app_test.go" "b/pkg/my app_test.go"`,
+		`--- "a/pkg/my app_test.go"`,
+		`+++ "b/pkg/my app_test.go"`,
+		"@@ -1,1 +1,1 @@",
+		`-t.Fatalf("expected 404")`,
+		`+// TODO: restore t.Fatalf("expected 404")`,
+		`+t.Skip("quoted path")`,
+		`diff --git a/tests/test_py.py b/tests/test_py.py`,
+		`--- a/tests/test_py.py`,
+		`+++ b/tests/test_py.py`,
+		"@@ -1,1 +1,1 @@",
+		`-    assert x == 1`,
+		`+    # assert x == 1`,
+		`diff --git a/.golangci.yml b/.golangci.yml`,
+		`--- a/.golangci.yml`,
+		`+++ /dev/null`,
+		"@@ -1,1 +0,0 @@",
+		`-version: "2"`,
+	}, "\n")
+	findings := diffcheck.AnalyzeDiff(diff)
+	want := []diffcheck.Finding{
+		{Path: "pkg/my app_test.go", Kind: "test_suppression", Detail: `+t.Skip("quoted path")`},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "deleted gate config: .golangci.yml"},
+		{Path: "pkg/my app_test.go", Kind: "assertion_drop", Detail: "net assertion drop (1 removed, 0 added)"},
+		{Path: "tests/test_py.py", Kind: "assertion_drop", Detail: "net assertion drop (1 removed, 0 added)"},
+	}
+	if diffOut := cmp.Diff(want, findings); diffOut != "" {
+		t.Fatalf("AnalyzeDiff regression mismatch (-want +got):\n%s", diffOut)
+	}
+
+	// Untracked broken symlink must not abort diffcheck.Run.
+	repo := t.TempDir()
+	if err := os.Symlink(filepath.Join(repo, "nonexistent.go"), filepath.Join(repo, "broken_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			switch {
+			case slices.Contains(args, "--show-toplevel"):
+				return runner.CommandResult{Stdout: repo + "\n"}, nil
+			case slices.Contains(args, "ls-files"):
+				return runner.CommandResult{Stdout: "broken_test.go\x00"}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+	var out bytes.Buffer
+	st := &dotcli.State{Home: t.TempDir(), Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	if err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Base: "HEAD"}); err != nil {
+		t.Fatalf("broken untracked symlink aborted Run: %v", err)
 	}
 }
