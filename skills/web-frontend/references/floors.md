@@ -17,10 +17,14 @@ DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@<version> legacy-scan "<path>"
 
 ## Security, SEO, and Accessibility Floors
 
-- **Security**: Block DOM XSS (`innerHTML`, `dangerouslySetInnerHTML`, `document.write`, `javascript:`), and ship nonce or hash `CSP`, `nosniff`, `frame-ancestors`, `Referrer-Policy`, `HttpOnly`, `Secure`, `SameSite` cookies, and `SRI`.
+- **Security**: Block DOM XSS (`innerHTML`, `dangerouslySetInnerHTML`, `document.write`, `javascript:`).
+- Ship nonce or hash `CSP`, `nosniff`, `frame-ancestors`, `Referrer-Policy`, `HttpOnly`, `Secure`, `SameSite` cookies, and `SRI`.
 - **Public SEO**: Set `<title>`, `description`, `canonical`, `robots.txt`, and `sitemap.xml`, gating Lighthouse SEO `>= 95` on public routes only.
+- **Structured data (JSON-LD)**: Emit `<script type="application/ld+json">` (`Person`, `Organization`, `Article`, or `FAQPage`) matching visible page copy on public routes.
+- Attach the per-request CSP nonce when strict script policies apply.
 - **Private HTTP hygiene**: Send `noindex` plus `Cache-Control: private, no-store` on private routes, and never return soft-`200` errors.
-- **A11y and forms**: Set `<meta name="color-scheme">`, honor `prefers-reduced-motion`, enforce `>= 24x24px` targets plus `:focus-visible` (`>= 44x44px` skip links), and preserve user input on error without leaking stack traces.
+- **A11y and forms**: Set `<meta name="color-scheme">`, honor `prefers-reduced-motion`, and enforce `>= 24x24px` targets plus `:focus-visible` (`>= 44x44px` skip links).
+- Preserve user input on error without leaking stack traces.
 
 ## Copy, Numbers, and Browser Baselines
 
