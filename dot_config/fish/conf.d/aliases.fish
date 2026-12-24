@@ -4,14 +4,15 @@ if status is-interactive
     abbr -a a agy
     abbr -a ac "agy --continue"
     abbr -a acl "agy conversations clean --dry-run --older-than 14d"
-    for pair in h:gemini-helium n:gemini-4-neon
-        set -l spec (string split : -- $pair)
-        for effort in l:low m:medium h:high x:xhigh
-            set -l lvl (string split : -- $effort)
-            abbr -a "a$spec[1]$lvl[1]" "agy --model $spec[2] --effort $lvl[2]"
-        end
-    end
+    abbr -a ahh "agy --model gemini-helium --effort high"
+    abbr -a ahl "agy --model gemini-helium --effort low"
+    abbr -a ahm "agy --model gemini-helium --effort medium"
+    abbr -a ahx "agy --model gemini-helium --effort xhigh"
     abbr -a ai "agy --prompt-interactive"
+    abbr -a anh "agy --model gemini-4-neon --effort high"
+    abbr -a anl "agy --model gemini-4-neon --effort low"
+    abbr -a anm "agy --model gemini-4-neon --effort medium"
+    abbr -a anx "agy --model gemini-4-neon --effort xhigh"
     abbr -a ao "agy --model gemini-pro-orchestrator-neon"
     abbr -a ap "agy --print"
     abbr -a apl "agy --mode=plan"
@@ -46,7 +47,7 @@ if status is-interactive
     abbr -a hh "dot doctor --headroom"
     abbr -a hl "dot login"
     abbr -a hp "dot pull"
-    abbr -a hs "dot status --fetch --needs-attention"
+    abbr -a hs "dot status --fetch --quiet"
     abbr -a ht "dot trust"
     # i:pi, copilot
     abbr -a i pi

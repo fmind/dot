@@ -4,6 +4,16 @@
 [terminal]
 output-format = "concise"
 
+[environment]
+# Shared helper imported by sibling skill script directories.
+extra-paths = ["skills/diagrams-as-code/scripts"]
+
+[src]
+exclude = [
+  "skills/*/templates",
+  "skills/*/references/*/templates",
+]
+
 [analysis]
 respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]`; reject `# type: ignore`
 return-type-inference = "always" # infer returns on unannotated helpers

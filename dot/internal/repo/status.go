@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -30,11 +31,10 @@ var gitOps = []struct {
 
 // StatusOptions configures `dot status`.
 type StatusOptions struct {
-	Paths          []string
-	AsJSON         bool
-	Quiet          bool
-	NeedsAttention bool
-	Fetch          bool
+	Paths  []string
+	AsJSON bool
+	Quiet  bool
+	Fetch  bool
 }
 
 // StatusRecord captures branch, upstream, cleanliness, and in-progress git operation for one repository.
@@ -109,8 +109,8 @@ func inspectOne(ctx context.Context, s *cli.State, dir string, fetch bool) (Stat
 	}
 	if fetch {
 		if err := fetchRepo(ctx, s, dir, time.Now().Add(pullTimeout)); err != nil {
-			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-				return StatusRecord{}, context.Canceled
+			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+				return StatusRecord{}, cerr
 			}
 			rec.Error = err.Error()
 			rec.NeedsAttention = true
@@ -120,8 +120,8 @@ func inspectOne(ctx context.Context, s *cli.State, dir string, fetch bool) (Stat
 	localDeadline := time.Now().Add(statusTimeout)
 	bi, err := readBranchStatus(ctx, s, dir, localDeadline)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			return StatusRecord{}, context.Canceled
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return StatusRecord{}, cerr
 		}
 		rec.Error = err.Error()
 		rec.NeedsAttention = true
@@ -129,8 +129,8 @@ func inspectOne(ctx context.Context, s *cli.State, dir string, fetch bool) (Stat
 	}
 	gd, err := resolveGitDir(ctx, s, dir, localDeadline)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			return StatusRecord{}, context.Canceled
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return StatusRecord{}, cerr
 		}
 		rec.Error = err.Error()
 		rec.NeedsAttention = true
@@ -211,7 +211,7 @@ func RunStatus(ctx context.Context, s *cli.State, opts StatusOptions) error {
 		failed = failed || r.Error != ""
 		attn = attn || r.NeedsAttention
 	}
-	onlyAttn := opts.NeedsAttention || opts.Quiet
+	onlyAttn := opts.Quiet
 	visible := results
 	if onlyAttn {
 		visible = make([]StatusRecord, 0)
@@ -225,6 +225,9 @@ func RunStatus(ctx context.Context, s *cli.State, opts StatusOptions) error {
 		return err
 	}
 	if failed {
+		if opts.AsJSON {
+			return &errs.SilentExitError{Code: 1}
+		}
 		return errors.New("repository inspection is incomplete")
 	}
 	return nil

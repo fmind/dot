@@ -29,9 +29,6 @@ var (
 	fenceRe           = regexp.MustCompile(`^\s*(` + "`{3,}" + `|~{3,})`)
 	mdLinkRe          = regexp.MustCompile(`!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))`)
 	mdRefDefRe        = regexp.MustCompile(`^\s{0,3}\[([^\]\n]+)\]:\s*(?:<([^>\n]+)>|([^\s]+))`)
-	pyImportRe        = regexp.MustCompile(`^\s*import\s+([A-Za-z0-9_.,\s]+?)(?:\s+#.*)?$`)
-	pyFromImportRe    = regexp.MustCompile(`^\s*from\s+([A-Za-z0-9_.]+)\s+import\b`)
-	pyDisableBytecode = regexp.MustCompile(`^\s*sys\.dont_write_bytecode\s*=\s*True\b`)
 )
 
 func relativePOSIX(root, p string) string {
@@ -230,90 +227,6 @@ func reachableResources(skill string, texts map[string]string, resources map[str
 	return reached
 }
 
-func scriptBytecodeFindings(rel, p, text string) []string {
-	siblings := listSiblingModules(p)
-	if len(siblings) == 0 {
-		return nil
-	}
-	firstSiblingLine, disabledLine := scanBytecodeImports(text, siblings)
-	if firstSiblingLine == 0 {
-		return nil
-	}
-	if disabledLine == 0 || disabledLine > firstSiblingLine {
-		return []string{rel + ": set sys.dont_write_bytecode = True before importing sibling scripts"}
-	}
-	return nil
-}
-
-func listSiblingModules(p string) map[string]struct{} {
-	entries, err := os.ReadDir(filepath.Dir(p))
-	if err != nil {
-		return nil
-	}
-	siblings := make(map[string]struct{})
-	self := filepath.Base(p)
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasSuffix(name, ".py") || name == self || name == "__init__.py" {
-			continue
-		}
-		siblings[strings.TrimSuffix(name, ".py")] = struct{}{}
-	}
-	return siblings
-}
-
-func scanBytecodeImports(text string, siblings map[string]struct{}) (firstSiblingLine, disabledLine int) {
-	inTriple := byte(0)
-	for idx, line := range strings.Split(text, "\n") {
-		lineNo := idx + 1
-		trimmed := strings.TrimSpace(line)
-		// Skip simple docstrings/triple-quoted blocks.
-		if inTriple != 0 {
-			if strings.Contains(trimmed, strings.Repeat(string(inTriple), 3)) {
-				inTriple = 0
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, `"""`) || strings.HasPrefix(trimmed, `'''`) {
-			if strings.Count(trimmed, trimmed[:3]) == 1 {
-				inTriple = trimmed[0]
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "#") || trimmed == "" {
-			continue
-		}
-		if disabledLine == 0 && pyDisableBytecode.MatchString(line) {
-			disabledLine = lineNo
-		}
-		if firstSiblingLine == 0 && lineImportsSibling(line, siblings) {
-			firstSiblingLine = lineNo
-		}
-	}
-	return firstSiblingLine, disabledLine
-}
-
-func lineImportsSibling(line string, siblings map[string]struct{}) bool {
-	if m := pyFromImportRe.FindStringSubmatch(line); m != nil {
-		mod, _, _ := strings.Cut(m[1], ".")
-		_, ok := siblings[mod]
-		return ok
-	}
-	if m := pyImportRe.FindStringSubmatch(line); m != nil {
-		for part := range strings.SplitSeq(m[1], ",") {
-			mod := strings.Fields(strings.TrimSpace(part))
-			if len(mod) == 0 {
-				continue
-			}
-			base, _, _ := strings.Cut(mod[0], ".")
-			if _, ok := siblings[base]; ok {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func supagentNames(root string) map[string]struct{} {
 	found := make(map[string]struct{})
 	hasDir := false
@@ -454,8 +367,6 @@ func validateResourceEntry(root, dir, relSkill, p string, texts map[string]strin
 	texts[p] = text
 	if first == "references" && filepath.Ext(p) == ".md" && !slices.Contains(parentParts, "templates") {
 		findings = append(findings, validateMarkdownReference(rel, p, text, guidePaths, validSupagents)...)
-	} else if slices.Contains(parentParts, "scripts") && !slices.Contains(parentParts, "templates") && filepath.Ext(p) == ".py" {
-		findings = append(findings, scriptBytecodeFindings(rel, p, text)...)
 	}
 	return findings, true
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -119,18 +120,20 @@ func Default() Config {
 
 // ExpandPath expands a leading ~ against home (or the current user's home directory).
 func ExpandPath(value, home string) string {
+	if value != "~" && !strings.HasPrefix(value, "~/") {
+		return value
+	}
 	if home == "" {
-		if h, err := os.UserHomeDir(); err == nil {
-			home = h
+		h, err := os.UserHomeDir()
+		if err != nil || h == "" {
+			return value
 		}
+		home = h
 	}
 	if value == "~" {
 		return home
 	}
-	if strings.HasPrefix(value, "~/") {
-		return filepath.Join(home, strings.TrimLeft(value[2:], "/"))
-	}
-	return value
+	return filepath.Join(home, strings.TrimLeft(value[2:], "/"))
 }
 
 // EnvPath resolves an environment path override, expanding ~ against home.
@@ -310,164 +313,170 @@ func checkYAMLNode(node *yaml.Node, path []string, depth int, nodes *int) error 
 	return nil
 }
 
-type strictString string
-
-func (s *strictString) UnmarshalYAML(node *yaml.Node) error {
-	if node == nil || node.Kind != yaml.ScalarNode || node.Tag != "!!str" {
-		return errors.New("must be a string")
-	}
-	*s = strictString(node.Value)
-	return nil
+func isYAMLNull(v *yaml.Node) bool {
+	return v.Kind == yaml.ScalarNode && v.Tag == "!!null"
 }
 
-type strictInt int
-
-func (n *strictInt) UnmarshalYAML(node *yaml.Node) error {
-	if node == nil || node.Kind != yaml.ScalarNode || node.Tag != "!!int" {
-		return errors.New("must be an integer")
-	}
-	v, err := strconv.Atoi(node.Value)
-	if err != nil {
-		return errors.New("must be an integer")
-	}
-	*n = strictInt(v)
-	return nil
-}
-
-type rawConfig struct {
-	SchemaVersion *strictInt `yaml:"schema_version"`
-	Auth          *struct {
-		Login     *[]strictString `yaml:"login"`
-		Workspace *struct {
-			ExtraScopes *[]strictString `yaml:"extra_scopes"`
-		} `yaml:"workspace"`
-	} `yaml:"auth"`
-	Pull *struct {
-		Directories *[]strictString `yaml:"directories"`
-	} `yaml:"pull"`
-	Trust *struct {
-		GitHubOwners *[]strictString `yaml:"github_owners"`
-		AgyProjects  *[]strictString `yaml:"agy_projects"`
-	} `yaml:"trust"`
-	Privacy *struct {
-		AllowedTokens *[]strictString `yaml:"allowed_tokens"`
-	} `yaml:"privacy"`
-}
-
-func toStrings(in []strictString) []string {
-	out := make([]string, len(in))
-	for i, s := range in {
-		out[i] = string(s)
-	}
-	return out
-}
-
-type schemaNode struct {
-	kind   yaml.Kind
-	fields map[string]schemaNode
-}
-
-var configSchema = map[string]schemaNode{
-	"schema_version": {kind: yaml.ScalarNode},
-	"auth": {
-		kind: yaml.MappingNode,
-		fields: map[string]schemaNode{
-			"login": {kind: yaml.SequenceNode},
-			"workspace": {
-				kind: yaml.MappingNode,
-				fields: map[string]schemaNode{
-					"extra_scopes": {kind: yaml.SequenceNode},
-				},
-			},
-		},
-	},
-	"pull": {
-		kind: yaml.MappingNode,
-		fields: map[string]schemaNode{
-			"directories": {kind: yaml.SequenceNode},
-		},
-	},
-	"trust": {
-		kind: yaml.MappingNode,
-		fields: map[string]schemaNode{
-			"github_owners": {kind: yaml.SequenceNode},
-			"agy_projects":  {kind: yaml.SequenceNode},
-		},
-	},
-	"privacy": {
-		kind: yaml.MappingNode,
-		fields: map[string]schemaNode{
-			"allowed_tokens": {kind: yaml.SequenceNode},
-		},
-	},
-}
-
-func checkAllowedKeys(node *yaml.Node, schema map[string]schemaNode, path []string) error {
+func forEachMappingEntry(node *yaml.Node, path []string, fn func(k, v *yaml.Node, childPath []string) error) error {
 	if node.Kind != yaml.MappingNode {
 		return &ValidationError{Path: path, Reason: "must be a mapping"}
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		k, v := node.Content[i], node.Content[i+1]
-		childPath := appendPath(path, k.Value)
-		rule, ok := schema[k.Value]
-		if !ok {
-			return &ValidationError{Path: childPath, Reason: "unknown setting"}
-		}
-		if v.Kind == yaml.ScalarNode && v.Tag == "!!null" {
-			continue
-		}
-		if rule.kind != 0 && v.Kind != rule.kind {
-			switch rule.kind {
-			case yaml.MappingNode:
-				return &ValidationError{Path: childPath, Reason: "must be a mapping"}
-			case yaml.SequenceNode:
-				return &ValidationError{Path: childPath, Reason: "must be a list"}
-			default:
-				return &ValidationError{Path: childPath, Reason: "invalid value type"}
-			}
-		}
-		if rule.fields != nil {
-			if err := checkAllowedKeys(v, rule.fields, childPath); err != nil {
-				return err
-			}
+		if err := fn(k, v, appendPath(path, k.Value)); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
+func decodeStrictInt(v *yaml.Node, path []string) (int, error) {
+	if v.Kind != yaml.ScalarNode || v.Tag != "!!int" {
+		return 0, &ValidationError{Path: path, Reason: "must be an integer"}
+	}
+	n, err := strconv.Atoi(v.Value)
+	if err != nil {
+		return 0, &ValidationError{Path: path, Reason: "must be an integer"}
+	}
+	return n, nil
+}
+
+func decodeStrictStringList(v *yaml.Node, path []string) ([]string, error) {
+	if v.Kind != yaml.SequenceNode {
+		return nil, &ValidationError{Path: path, Reason: "must be a list"}
+	}
+	out := make([]string, len(v.Content))
+	for i, item := range v.Content {
+		if item.Kind != yaml.ScalarNode || item.Tag != "!!str" {
+			return nil, &ValidationError{Path: appendPath(path, strconv.Itoa(i)), Reason: "must be a string"}
+		}
+		out[i] = item.Value
+	}
+	return out, nil
+}
+
+func parseAuthNode(node *yaml.Node, path []string, dst *AuthConfig) error {
+	return forEachMappingEntry(node, path, func(k, v *yaml.Node, childPath []string) error {
+		switch k.Value {
+		case "login":
+			if isYAMLNull(v) {
+				return nil
+			}
+			items, err := decodeStrictStringList(v, childPath)
+			if err != nil {
+				return err
+			}
+			dst.Login = items
+		case "workspace":
+			if isYAMLNull(v) {
+				return nil
+			}
+			return forEachMappingEntry(v, childPath, func(wk, wv *yaml.Node, wPath []string) error {
+				if wk.Value != "extra_scopes" {
+					return &ValidationError{Path: wPath, Reason: "unknown setting"}
+				}
+				if isYAMLNull(wv) {
+					return nil
+				}
+				items, err := decodeStrictStringList(wv, wPath)
+				if err != nil {
+					return err
+				}
+				dst.Workspace.ExtraScopes = items
+				return nil
+			})
+		default:
+			return &ValidationError{Path: childPath, Reason: "unknown setting"}
+		}
+		return nil
+	})
+}
+
+func parseSingleListSection(node *yaml.Node, path []string, key string, dst *[]string) error {
+	return forEachMappingEntry(node, path, func(k, v *yaml.Node, childPath []string) error {
+		if k.Value != key {
+			return &ValidationError{Path: childPath, Reason: "unknown setting"}
+		}
+		if isYAMLNull(v) {
+			return nil
+		}
+		items, err := decodeStrictStringList(v, childPath)
+		if err != nil {
+			return err
+		}
+		*dst = items
+		return nil
+	})
+}
+
+func parseTrustNode(node *yaml.Node, path []string, dst *TrustConfig) error {
+	return forEachMappingEntry(node, path, func(k, v *yaml.Node, childPath []string) error {
+		switch k.Value {
+		case "github_owners":
+			if isYAMLNull(v) {
+				return nil
+			}
+			items, err := decodeStrictStringList(v, childPath)
+			if err != nil {
+				return err
+			}
+			dst.GitHubOwners = items
+		case "agy_projects":
+			if isYAMLNull(v) {
+				return nil
+			}
+			items, err := decodeStrictStringList(v, childPath)
+			if err != nil {
+				return err
+			}
+			dst.AgyProjects = items
+		default:
+			return &ValidationError{Path: childPath, Reason: "unknown setting"}
+		}
+		return nil
+	})
+}
+
 func parseConfigNode(node *yaml.Node) (Config, error) {
 	cfg := Default()
-	if err := checkAllowedKeys(node, configSchema, nil); err != nil {
+	err := forEachMappingEntry(node, nil, func(k, v *yaml.Node, childPath []string) error {
+		switch k.Value {
+		case "schema_version":
+			if isYAMLNull(v) {
+				return nil
+			}
+			n, err := decodeStrictInt(v, childPath)
+			if err != nil {
+				return err
+			}
+			cfg.SchemaVersion = n
+		case "auth":
+			if isYAMLNull(v) {
+				return nil
+			}
+			return parseAuthNode(v, childPath, &cfg.Auth)
+		case "pull":
+			if isYAMLNull(v) {
+				return nil
+			}
+			return parseSingleListSection(v, childPath, "directories", &cfg.Pull.Directories)
+		case "trust":
+			if isYAMLNull(v) {
+				return nil
+			}
+			return parseTrustNode(v, childPath, &cfg.Trust)
+		case "privacy":
+			if isYAMLNull(v) {
+				return nil
+			}
+			return parseSingleListSection(v, childPath, "allowed_tokens", &cfg.Privacy.AllowedTokens)
+		default:
+			return &ValidationError{Path: childPath, Reason: "unknown setting"}
+		}
+		return nil
+	})
+	if err != nil {
 		return cfg, err
-	}
-	var raw rawConfig
-	if err := node.Decode(&raw); err != nil {
-		return cfg, &ValidationError{Reason: err.Error()}
-	}
-	if raw.SchemaVersion != nil {
-		cfg.SchemaVersion = int(*raw.SchemaVersion)
-	}
-	if raw.Auth != nil {
-		if raw.Auth.Login != nil {
-			cfg.Auth.Login = toStrings(*raw.Auth.Login)
-		}
-		if raw.Auth.Workspace != nil && raw.Auth.Workspace.ExtraScopes != nil {
-			cfg.Auth.Workspace.ExtraScopes = toStrings(*raw.Auth.Workspace.ExtraScopes)
-		}
-	}
-	if raw.Pull != nil && raw.Pull.Directories != nil {
-		cfg.Pull.Directories = toStrings(*raw.Pull.Directories)
-	}
-	if raw.Trust != nil {
-		if raw.Trust.GitHubOwners != nil {
-			cfg.Trust.GitHubOwners = toStrings(*raw.Trust.GitHubOwners)
-		}
-		if raw.Trust.AgyProjects != nil {
-			cfg.Trust.AgyProjects = toStrings(*raw.Trust.AgyProjects)
-		}
-	}
-	if raw.Privacy != nil && raw.Privacy.AllowedTokens != nil {
-		cfg.Privacy.AllowedTokens = toStrings(*raw.Privacy.AllowedTokens)
 	}
 	return cfg, validateConfig(cfg)
 }
@@ -523,11 +532,7 @@ func validateWorkspaceScopes(ws WorkspaceConfig) error {
 			return &ValidationError{Path: p, Reason: "contains an invalid Google OAuth scope"}
 		}
 		if _, forbidden := WorkspaceForbiddenScopes[strings.ToLower(exp)]; forbidden {
-			names := make([]string, 0, len(WorkspaceForbiddenScopes))
-			for k := range WorkspaceForbiddenScopes {
-				names = append(names, k)
-			}
-			slices.Sort(names)
+			names := slices.Sorted(maps.Keys(WorkspaceForbiddenScopes))
 			return &ValidationError{
 				Path:   p,
 				Reason: "contains a forbidden high-risk scope (" + strings.Join(names, ", ") + ")",

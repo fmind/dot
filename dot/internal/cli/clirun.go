@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -63,6 +64,25 @@ func NoArgs(c *cli.Command, hint string) error {
 		return errs.NewUsage(hint)
 	}
 	return errs.NewUsage("unexpected argument: " + c.Args().First())
+}
+
+// HandleEarlyExit maps nil, EPIPE, context cancellation, and SilentExitError to process exit codes.
+func HandleEarlyExit(ctx context.Context, err error, stderr io.Writer) (int, bool) {
+	if err == nil || errors.Is(err, syscall.EPIPE) {
+		return 0, true
+	}
+	if errors.Is(err, context.Canceled) {
+		if code, msg, ok := ExitCodeForSignal(ctx); ok {
+			_, _ = io.WriteString(stderr, msg)
+			return code, true
+		}
+		_, _ = io.WriteString(stderr, "Cancelled.\n")
+		return 130, true
+	}
+	if se, ok := errors.AsType[*errs.SilentExitError](err); ok {
+		return se.ExitCode(), true
+	}
+	return 0, false
 }
 
 // CaptureCommandNotFound records an unknown subcommand name so callers can return exit 2.

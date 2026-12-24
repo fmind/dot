@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"io"
 	"os"
@@ -10,15 +9,11 @@ import (
 	"sync"
 
 	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
-type cachedProbe struct {
-	res runner.CommandResult
-	err error
-}
-
-// State carries lazy config loading, streams, subprocess execution, and per-invocation probe caching.
+// State carries lazy config loading, streams, and subprocess execution.
 type State struct {
 	ConfigArg string
 	NoColor   bool
@@ -31,7 +26,6 @@ type State struct {
 	mu     sync.Mutex
 	loaded bool
 	cfg    config.LoadResult
-	probes map[string]cachedProbe
 }
 
 // New returns a State wired to standard streams and OSRunner.
@@ -73,44 +67,9 @@ func (s *State) Config() (config.Config, error) {
 	return res.Config, nil
 }
 
-// HomeDir returns the effective home directory for this invocation.
-func (s *State) HomeDir() string {
-	if s.Home != "" {
-		return s.Home
-	}
-	h, _ := os.UserHomeDir()
-	return h
-}
-
-// RunProbe caches readiness probe outcomes within one invocation; ClearProbes invalidates them.
-func (s *State) RunProbe(ctx context.Context, key string, fn func(context.Context) (runner.CommandResult, error)) (runner.CommandResult, error) {
-	s.mu.Lock()
-	if s.probes != nil {
-		if hit, ok := s.probes[key]; ok {
-			s.mu.Unlock()
-			return hit.res, hit.err
-		}
-	}
-	s.mu.Unlock()
-
-	res, err := fn(ctx)
-	if errors.Is(err, context.Canceled) {
-		return res, err
-	}
-	s.mu.Lock()
-	if s.probes == nil {
-		s.probes = make(map[string]cachedProbe)
-	}
-	s.probes[key] = cachedProbe{res: res, err: err}
-	s.mu.Unlock()
-	return res, err
-}
-
-// ClearProbes discards cached readiness probe outcomes after an authentication change.
-func (s *State) ClearProbes() {
-	s.mu.Lock()
-	clear(s.probes)
-	s.mu.Unlock()
+// ResolveHome returns the effective home directory or fails closed if unset or empty.
+func (s *State) ResolveHome() (string, error) {
+	return fsx.ResolveHome(s.Home)
 }
 
 // RequireTools fails closed listing every missing executable in sorted order.

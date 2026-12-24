@@ -20,6 +20,11 @@ if vim.fn.has("linux") ~= 1 or has_wayland_socket() then
   return
 end
 
+-- Unset dangling WAYLAND_DISPLAY so Neovim and child tools fall back to tmux or OSC 52 instead of wl-copy.
+if (vim.env.WAYLAND_DISPLAY or "") ~= "" then
+  vim.env.WAYLAND_DISPLAY = nil
+end
+
 local android_vm = vim.uv.os_uname().release:find("android", 1, true) ~= nil
 if not android_vm and (vim.env.DISPLAY or "") ~= "" and vim.fn.executable("xclip") == 1 then
   -- Wrap xclip paste so empty/non-text selections return `{}` instead of an error; `keepempty=1` preserves linewise yanks.

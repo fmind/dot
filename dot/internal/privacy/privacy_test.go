@@ -2,7 +2,9 @@ package privacy_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/privacy"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 func unsetEnv(t *testing.T, key string) {
@@ -22,38 +25,11 @@ func unsetEnv(t *testing.T, key string) {
 	}
 }
 
-func cleanGitEnv(home string) []string {
-	drop := map[string]bool{
-		"GIT_DIR":              true,
-		"GIT_WORK_TREE":        true,
-		"GIT_INDEX_FILE":       true,
-		"GIT_COMMON_DIR":       true,
-		"GIT_OBJECT_DIRECTORY": true,
-		"GIT_AUTHOR_NAME":      true,
-		"GIT_AUTHOR_EMAIL":     true,
-		"GIT_COMMITTER_NAME":   true,
-		"GIT_COMMITTER_EMAIL":  true,
-	}
-	var env []string
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		if drop[k] || k == "HOME" {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return append(env,
-		"HOME="+home,
-		"GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_CONFIG_NOSYSTEM=1",
-	)
-}
-
 func runGit(t *testing.T, dir, home string, extraEnv []string, args ...string) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
-	cmd.Env = slices.Concat(cleanGitEnv(home), extraEnv)
+	cmd.Env = testkit.EnvWith(testkit.CleanGitEnv(home, ""), extraEnv...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v failed: %v\n%s", args, err, out)
 	}
@@ -141,6 +117,33 @@ func TestWorkstationTokensExtractionAndErrors(t *testing.T) {
 	writePrivFile(t, badDotCfg, []byte("pull: [unterminated\n"))
 	if _, err := privacy.WorkstationTokens(badDotHome, false, badDotCfg); err == nil {
 		t.Fatal("expected error for invalid dot.yaml")
+	}
+
+	// YAML aliases and excessive nesting in dot.yaml fail closed.
+	aliasHome := t.TempDir()
+	aliasCfg := filepath.Join(aliasHome, ".config/dot.yaml")
+	writePrivFile(t, aliasCfg, []byte("pull: &p\n  directories: [~/a]\nother: *p\n"))
+	if _, err := privacy.WorkstationTokens(aliasHome, false, aliasCfg); err == nil {
+		t.Fatal("expected error for YAML alias in dot.yaml")
+	}
+	nestHome := t.TempDir()
+	nestCfg := filepath.Join(nestHome, ".config/dot.yaml")
+	writePrivFile(t, nestCfg, []byte("a: "+strings.Repeat("[", 70)+strings.Repeat("]", 70)+"\n"))
+	if _, err := privacy.WorkstationTokens(nestHome, false, nestCfg); err == nil {
+		t.Fatal("expected error for deeply nested dot.yaml")
+	}
+}
+
+func TestRunPrivacyPropagatesCanceledContext(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var out bytes.Buffer
+	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	if err := privacy.Run(ctx, s, privacy.Options{Paths: []string{home}}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
 

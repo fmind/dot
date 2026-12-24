@@ -78,23 +78,32 @@ func TestLinuxWithoutWaylandUsesXclipOnX11ElseOSC52(t *testing.T) {
 		{"x11-desktop", ":0", linuxKernel, "", "", "", "xclip"},
 		{"x11-missing-wayland", ":0", linuxKernel, "wayland-missing", "", "", "xclip"},
 		{"ssh", "", linuxKernel, "", "10.0.0.1 1 10.0.0.2 22", "", "none"},
+		{"ssh-missing-wayland", "", linuxKernel, "wayland-missing", "10.0.0.1 1 10.0.0.2 22", "", "none"},
 		{"tmux", "", linuxKernel, "", "", "tmux-socket,1,0", "none"},
+		{"tmux-missing-wayland", "", linuxKernel, "wayland-missing", "", "tmux-socket,1,0", "none"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tmp := t.TempDir()
 			binDir := filepath.Join(tmp, "bin")
-			testkit.WriteExecutable(t, filepath.Join(binDir, "xclip"), "#!/bin/sh\nexit 0\n", 0o755)
+			for _, tool := range []string{"xclip", "wl-copy", "wl-paste"} {
+				testkit.WriteExecutable(t, filepath.Join(binDir, tool), "#!/bin/sh\nexit 0\n", 0o755)
+			}
 			runLua(t, tmp, `
 vim.fn.has = function(feature) return feature == "linux" and 1 or 0 end
 local sent
 package.preload["vim.ui.clipboard.osc52"] = function()
   return { copy = function(reg) return function(lines, regtype) sent = { reg, lines, regtype } end end }
 end
+local had_wayland = (vim.env.WAYLAND_DISPLAY or "") ~= ""
 dofile(vim.env.OPTIONS_CONFIG)
+if had_wayland then
+  assert(vim.env.WAYLAND_DISPLAY == nil, "stale WAYLAND_DISPLAY was not cleared")
+end
 if vim.env.EXPECTED == "none" then
   assert(vim.g.clipboard == nil, "SSH and tmux must keep Neovim's own clipboard providers")
+  assert(vim.fn["provider#clipboard#Executable"]() ~= "wl-copy", "stale Wayland display caused wl-copy fallback")
   return
 end
 if vim.env.EXPECTED == "xclip" then
@@ -119,37 +128,6 @@ assert(vim.deep_equal(vim.g.clipboard.paste["*"](), { {}, "v" }), "primary selec
 			)
 		})
 	}
-}
-
-func TestEnterContinuesListsInProseBuffers(t *testing.T) {
-	t.Parallel()
-	tmp := t.TempDir()
-	runLua(t, tmp, `
-vim.cmd("filetype plugin indent on")
-vim.o.formatoptions = "jcroqlnt"
-vim.g.markdown_recommended_style = 0
-vim.o.expandtab, vim.o.shiftwidth = true, 2
-dofile(vim.env.AUTOCMD_CONFIG)
-local function expect(keys, want)
-  vim.api.nvim_buf_set_lines(0, 0, -1, false, {})
-  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("i" .. keys .. "<Esc>", true, false, true), "xt", false)
-  local got = vim.api.nvim_buf_get_lines(0, 0, -1, false)
-  assert(vim.deep_equal(got, want), vim.bo.filetype .. ": " .. keys .. " produced " .. vim.inspect(got))
-end
-vim.filetype.add({ extension = { mdx = "markdown.mdx", typ = "typst" } })
-for _, open in ipairs({ "", "edit list.md", "edit doc.mdx", "edit notes.txt", "edit notes.typ", "edit COMMIT_EDITMSG" }) do
-  if open ~= "" then vim.cmd(open) end
-  expect("- top<CR>second<CR><C-t>nested<CR>deeper<CR><CR>back<CR><CR>after",
-    { "- top", "- second", "  - nested", "  - deeper", "- back", "after" })
-  expect("9. nine<CR>ten", { "9. nine", "10. ten" })
-  expect("- [x] done<CR>todo", { "- [x] done", "- [ ] todo" })
-  expect("- [ ]<CR>after", { "after" })
-  expect("plain<CR>line", { "plain", "line" })
-  expect("- split<Left><Left><CR>", { "- spl", "- it" })
-  expect("- x<Home><CR>", { "", "- x" })
-  vim.bo.modified = false
-end
-`, 30*time.Second, "AUTOCMD_CONFIG="+filepath.Join(testkit.RepoRoot(t), "dot_config/nvim/lua/config/autocmds.lua"))
 }
 
 func TestSecretBufferAutocmdDisablesPersistenceForSecretsOnly(t *testing.T) {
@@ -208,18 +186,23 @@ func TestLazyBootstrapPinsExactCommitAndFailsClosed(t *testing.T) {
 	copyFile(t, filepath.Join(root, "dot_config/nvim/lazy-lock.json"), filepath.Join(tmp, "config/nvim/lazy-lock.json"))
 	runLua(t, tmp, `
 local calls = {}
+local setup_opts
 local orig_system = vim.fn.system
 vim.fn.system = function(cmd)
   table.insert(calls, cmd)
   return ""
 end
-package.preload.lazy = function() return { setup = function() end } end
+package.preload.lazy = function() return { setup = function(opts) setup_opts = opts end } end
 dofile(vim.env.LAZY_CONFIG)
 vim.fn.system = orig_system
 assert(#calls == 2, "expected clone + detached checkout, got " .. tostring(#calls))
 assert(calls[1][1] == "git" and calls[1][2] == "clone" and calls[1][4] == "--no-checkout")
 assert(calls[2][1] == "git" and calls[2][4] == "checkout" and calls[2][5] == "--detach")
 assert(calls[2][6]:match("^[0-9a-f]+$") and #calls[2][6] == 40, "expected 40-char commit SHA")
+local disabled = setup_opts and setup_opts.performance and setup_opts.performance.rtp and setup_opts.performance.rtp.disabled_plugins or {}
+assert(vim.list_contains(disabled, "zip"), "disabled_plugins must disable Neovim 0.13 zip plugin: " .. vim.inspect(disabled))
+assert(not vim.list_contains(disabled, "zipPlugin"), "disabled_plugins must not keep obsolete zipPlugin: " .. vim.inspect(disabled))
+assert(not vim.list_contains(disabled, "tohtml"), "disabled_plugins must not keep removed tohtml: " .. vim.inspect(disabled))
 `, 30*time.Second, "LAZY_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/config/lazy.lua"))
 
 	testkit.AcquireHeavy(t)
@@ -344,6 +327,82 @@ vim.treesitter.get_parser = orig_get_parser
 	)
 }
 
+func TestDiffModeLoadsBuiltinDifftoolAndDisablesSnacksHijack(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	optionsCfg := filepath.Join(root, "dot_config/nvim/lua/config/options.lua")
+	editorCfg := filepath.Join(root, "dot_config/nvim/lua/plugins/editor.lua")
+
+	t.Run("normal-mode", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		runLua(t, tmp, `
+dofile(vim.env.OPTIONS_CONFIG)
+assert(vim.g.loaded_difftool == nil, "normal mode must not load nvim.difftool")
+local specs = dofile(vim.env.EDITOR_CONFIG)
+local snacks_spec
+for _, spec in ipairs(specs) do
+  if spec[1] == "folke/snacks.nvim" then snacks_spec = spec; break end
+end
+assert(snacks_spec and snacks_spec.opts.explorer and snacks_spec.opts.explorer.replace_netrw == true, "normal mode must keep snacks explorer replace_netrw enabled")
+`, 30*time.Second, "OPTIONS_CONFIG="+optionsCfg, "EDITOR_CONFIG="+editorCfg)
+	})
+
+	t.Run("diff-mode", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		runLua(t, tmp, `
+vim.o.diff = true
+dofile(vim.env.OPTIONS_CONFIG)
+assert(vim.g.loaded_difftool == true, "diff mode must load built-in nvim.difftool")
+local specs = dofile(vim.env.EDITOR_CONFIG)
+local snacks_spec
+for _, spec in ipairs(specs) do
+  if spec[1] == "folke/snacks.nvim" then snacks_spec = spec; break end
+end
+assert(snacks_spec and snacks_spec.opts.explorer and snacks_spec.opts.explorer.replace_netrw == false, "diff mode must disable snacks explorer replace_netrw")
+`, 30*time.Second, "OPTIONS_CONFIG="+optionsCfg, "EDITOR_CONFIG="+editorCfg)
+	})
+
+	t.Run("git-nvimdiff-dirs", func(t *testing.T) {
+		t.Parallel()
+		testkit.AcquireHeavy(t)
+		tmp := t.TempDir()
+		d1 := filepath.Join(tmp, "d1")
+		d2 := filepath.Join(tmp, "d2")
+		for _, dir := range []string{d1, d2} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(d1, "a.txt"), []byte("old\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d2, "a.txt"), []byte("new\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		nvim := testkit.RequireNativeBinary(t, "nvim")
+		res := testkit.Run(t, testkit.RunOpts{
+			Dir:     tmp,
+			Timeout: 30 * time.Second,
+			Env: testkit.BaseEnv(t, tmp,
+				"XDG_CONFIG_HOME="+filepath.Join(tmp, "config"),
+				"XDG_DATA_HOME="+filepath.Join(tmp, "data"),
+				"XDG_STATE_HOME="+filepath.Join(tmp, "state"),
+				"XDG_CACHE_HOME="+filepath.Join(tmp, "cache"),
+				"LUA_DIR="+filepath.Join(root, "dot_config/nvim/lua"),
+				"OPTIONS_CONFIG="+optionsCfg,
+			),
+		}, nvim, "--headless", "-u", "NONE", "-i", "NONE", "-R", "-f", "-d",
+			"--cmd", `lua package.path = vim.env.LUA_DIR .. "/?.lua;" .. package.path; dofile(vim.env.OPTIONS_CONFIG)`,
+			"-c", `lua vim.api.nvim_create_autocmd("VimEnter", { callback = function() local ok, err = pcall(function() vim.wait(2000, function() return #vim.fn.getqflist() > 0 end, 20); assert(vim.g.loaded_difftool == true, "loaded_difftool=" .. tostring(vim.g.loaded_difftool)); assert(#vim.api.nvim_list_wins() == 3, "wins=" .. tostring(#vim.api.nvim_list_wins())); assert(#vim.fn.getqflist() == 1, "qf=" .. tostring(#vim.fn.getqflist())) end); if not ok then io.stderr:write(tostring(err) .. "\n"); vim.cmd.cquit() end; vim.cmd.qa({ bang = true }) end })`,
+			d1, d2)
+		if res.ExitCode != 0 {
+			t.Fatalf("nvim -R -f -d failed (exit %d):\nstdout=%s\nstderr=%s", res.ExitCode, res.Stdout, res.Stderr)
+		}
+	})
+}
+
 func TestLivePreviewGuardsUnnamedBuffer(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
@@ -355,8 +414,198 @@ package.preload["livepreview"] = function() return { is_running = function() ret
 local warned = nil
 vim.notify = function(msg, level) warned = { msg = msg, level = level } end
 local specs = dofile(vim.env.MARKDOWN_CONFIG)
+local fts = specs[2].keys[1].ft
+for _, ft in ipairs({ "markdown", "markdown.mdx", "asciidoc", "html", "svg" }) do
+  assert(vim.list_contains(fts, ft), "live-preview <leader>cp missing ft: " .. ft)
+end
 specs[2].keys[1][2]()
 assert(started == false, "LivePreview started on an unnamed buffer")
 assert(warned and warned.level == vim.log.levels.WARN, "expected warning for unnamed buffer")
 `, 30*time.Second, "MARKDOWN_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/plugins/markdown.lua"))
+}
+
+func TestKeymapsAndAutocmdsCleanups(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	tmp := t.TempDir()
+	runLua(t, tmp, `
+dofile(vim.env.KEYMAPS_CONFIG)
+assert(vim.fn.maparg("gj", "n") == "j", "gj must map to j in normal mode")
+assert(vim.fn.maparg("gj", "x") == "j", "gj must map to j in visual mode")
+assert(vim.fn.maparg("gk", "n") == "k", "gk must map to k in normal mode")
+assert(vim.fn.maparg("gk", "x") == "k", "gk must map to k in visual mode")
+assert(vim.fn.maparg("gj", "s") == "", "gj must not map in select mode")
+assert(vim.fn.maparg("gk", "s") == "", "gk must not map in select mode")
+
+dofile(vim.env.AUTOCMD_CONFIG)
+assert(vim.fn.exists("#checktime_idle") == 0, "redundant checktime_idle augroup must be removed")
+`, 30*time.Second,
+		"KEYMAPS_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/config/keymaps.lua"),
+		"AUTOCMD_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/config/autocmds.lua"),
+	)
+}
+
+func TestSyncParsersFailsFastOnErrors(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	syncScript := filepath.Join(root, "dot_config/nvim/lua/config/sync-parsers.lua")
+
+	runProbe := func(t *testing.T, lua string, wantExit int, wantErr string) time.Duration {
+		t.Helper()
+		testkit.AcquireHeavy(t)
+		tmp := t.TempDir()
+		infoDir := filepath.Join(tmp, "parser-info")
+		if err := os.MkdirAll(infoDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		probe := filepath.Join(tmp, "probe.lua")
+		if err := os.WriteFile(probe, []byte(lua), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		nvim := testkit.RequireNativeBinary(t, "nvim")
+		start := time.Now()
+		res := testkit.Run(t, testkit.RunOpts{
+			Dir:     tmp,
+			Timeout: 10 * time.Second,
+			Env: testkit.BaseEnv(t, tmp,
+				"XDG_CONFIG_HOME="+filepath.Join(tmp, "config"),
+				"XDG_DATA_HOME="+filepath.Join(tmp, "data"),
+				"XDG_STATE_HOME="+filepath.Join(tmp, "state"),
+				"XDG_CACHE_HOME="+filepath.Join(tmp, "cache"),
+				"SYNC_SCRIPT="+syncScript,
+				"INFO_DIR="+infoDir,
+			),
+		}, nvim, "--headless", "-u", "NONE", "-i", "NONE", "-l", probe)
+		elapsed := time.Since(start)
+		if res.ExitCode != wantExit {
+			t.Fatalf("exit=%d (want %d) in %s\nstdout=%s\nstderr=%s", res.ExitCode, wantExit, elapsed, res.Stdout, res.Stderr)
+		}
+		if wantErr != "" && !strings.Contains(res.Stderr, wantErr) {
+			t.Fatalf("stderr %q missing %q", res.Stderr, wantErr)
+		}
+		return elapsed
+	}
+
+	t.Run("missing-build-prereqs", func(t *testing.T) {
+		t.Parallel()
+		elapsed := runProbe(t, `
+_G.LazyVim = {
+  opts = function() return { ensure_installed = { "lua" } } end,
+  treesitter = {
+    check = function() return false, { ["C compiler"] = false, tar = true } end,
+  },
+}
+package.preload["nvim-treesitter"] = function()
+  return {
+    get_installed = function() return {} end,
+    update = function() error("must not call update") end,
+  }
+end
+package.preload["nvim-treesitter.config"] = function()
+  return { get_install_dir = function() return vim.env.INFO_DIR end }
+end
+package.preload["nvim-treesitter.log"] = function()
+  return { Logger = { error = function(_, msg) return msg end } }
+end
+dofile(vim.env.SYNC_SCRIPT)
+`, 1, "Missing Tree-sitter build tools")
+		if elapsed >= 5*time.Second {
+			t.Fatalf("took %s, expected fail-fast under 5s", elapsed)
+		}
+	})
+
+	t.Run("async-logger-error", func(t *testing.T) {
+		t.Parallel()
+		elapsed := runProbe(t, `
+local logger = {
+  error = function(_, fmt, ...) return string.format(fmt, ...) end,
+}
+_G.LazyVim = {
+  opts = function() return { ensure_installed = { "lua" } } end,
+  treesitter = { check = function() return true, {} end },
+}
+package.preload["nvim-treesitter"] = function()
+  return {
+    get_installed = function() return {} end,
+    update = function() error("must not call update") end,
+  }
+end
+package.preload["nvim-treesitter.config"] = function()
+  return { get_install_dir = function() return vim.env.INFO_DIR end }
+end
+package.preload["nvim-treesitter.log"] = function()
+  return { Logger = logger }
+end
+vim.defer_fn(function()
+  logger:error("install failed for %s", "lua")
+end, 50)
+dofile(vim.env.SYNC_SCRIPT)
+`, 1, "install failed for lua")
+		if elapsed >= 5*time.Second {
+			t.Fatalf("took %s, expected fail-fast under 5s", elapsed)
+		}
+	})
+
+	t.Run("preexisting-message-error", func(t *testing.T) {
+		t.Parallel()
+		elapsed := runProbe(t, `
+_G.LazyVim = {
+  opts = function() return { ensure_installed = { "lua" } } end,
+  treesitter = { check = function() return true, {} end },
+}
+package.preload["nvim-treesitter"] = function()
+  return {
+    get_installed = function() return {} end,
+    update = function() error("must not call update") end,
+  }
+end
+package.preload["nvim-treesitter.config"] = function()
+  return { get_install_dir = function() return vim.env.INFO_DIR end }
+end
+package.preload["nvim-treesitter.log"] = function()
+  return { Logger = { error = function(_, msg) return msg end } }
+end
+vim.api.nvim_echo({ { "[nvim-treesitter/install] error: boom", "ErrorMsg" } }, true, {})
+dofile(vim.env.SYNC_SCRIPT)
+`, 1, "boom")
+		if elapsed >= 5*time.Second {
+			t.Fatalf("took %s, expected fail-fast under 5s", elapsed)
+		}
+	})
+
+	t.Run("deduplicates-and-succeeds", func(t *testing.T) {
+		t.Parallel()
+		runProbe(t, `
+local orig_error = function(_, msg) return msg end
+local logger = { error = orig_error }
+local updated_langs
+_G.LazyVim = {
+  opts = function() return { ensure_installed = { "git_config", "lua", "git_config" } } end,
+  treesitter = { check = function() return true, {} end },
+}
+package.preload["nvim-treesitter"] = function()
+  return {
+    get_installed = function() return { "git_config", "lua" } end,
+    update = function(langs)
+      updated_langs = langs
+      return { wait = function() return true end }
+    end,
+  }
+end
+package.preload["nvim-treesitter.config"] = function()
+  return { get_install_dir = function() return vim.env.INFO_DIR end }
+end
+package.preload["nvim-treesitter.log"] = function()
+  return { Logger = logger }
+end
+for _, lang in ipairs({ "git_config", "lua" }) do
+  local f = assert(io.open(vim.fs.joinpath(vim.env.INFO_DIR, lang .. ".revision"), "w"))
+  f:write("rev")
+  f:close()
+end
+dofile(vim.env.SYNC_SCRIPT)
+assert(vim.deep_equal(updated_langs, { "git_config", "lua" }), "expected deduplicated langs: " .. vim.inspect(updated_langs))
+assert(logger.error == orig_error, "sync-parsers.lua must restore Logger.error")
+`, 0, "")
+	})
 }

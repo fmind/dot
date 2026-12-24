@@ -468,7 +468,11 @@ func RefreshMiseLock(ctx context.Context, root string, r runner.Runner, bump boo
 		return errs.NewUsage(problem)
 	}
 	source := filepath.Join(root, "dot_config", "mise")
-	tmp, err := os.MkdirTemp("/var/tmp", "dot-mise-refresh-*")
+	tmpBase := ""
+	if info, err := os.Stat("/var/tmp"); err == nil && info.IsDir() {
+		tmpBase = "/var/tmp"
+	}
+	tmp, err := os.MkdirTemp(tmpBase, "dot-mise-refresh-*")
 	if err != nil {
 		return err
 	}

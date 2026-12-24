@@ -4,8 +4,8 @@ local map = vim.keymap.set
 -- Access literal (physical) line movement via gj/gk.
 -- Plain j/k are left to LazyVim's count-aware default (v:count == 0 ? 'gj' : 'j'),
 -- so {count}j/{count}k keep jumping real lines with relativenumber.
-map({ "n", "v" }, "gj", "j", { silent = true })
-map({ "n", "v" }, "gk", "k", { silent = true })
+map({ "n", "x" }, "gj", "j", { silent = true })
+map({ "n", "x" }, "gk", "k", { silent = true })
 
 -- Keep forward buffer order while Snacks preserves splits and prompts before deletion.
 local function bdelete_next()

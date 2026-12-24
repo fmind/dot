@@ -2,6 +2,30 @@
 
 lockfile_version = 5
 
+[conda-packages.linux-arm64."_openmp_mutex-4.5-20_gnu@c0a10c7ebd82c33a94bf80669094e8e6"]
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda"
+checksum = "sha256:a2527b1d81792a0ccd2c05850960df119c2b6d8f5fdec97f2db7d25dc23b1068"
+
+[conda-packages.linux-arm64."libgcc-16.2.0-h205dda4_9@c0a10c7ebd82c33a94bf80669094e8e6"]
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_9.conda"
+checksum = "sha256:e1e1e2bc30285429bf9b21b39168d6e9680d60af7d578d057ea521c94b4ccddb"
+
+[conda-packages.linux-arm64."libgomp-16.2.0-h8acb6b2_9@c0a10c7ebd82c33a94bf80669094e8e6"]
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/libgomp-16.2.0-h8acb6b2_9.conda"
+checksum = "sha256:787e064731d56b8894e04c22bf07e33f80700910ddc9ffba0edcd17b3cd09867"
+
+[conda-packages.linux-x64."_openmp_mutex-4.5-20_gnu@5ccb58a007fe5626d5765256a0c18b6f"]
+url = "https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda"
+checksum = "sha256:1dd3fffd892081df9726d7eb7e0dea6198962ba775bd88842135a4ddb4deb3c9"
+
+[conda-packages.linux-x64."libgcc-16.2.0-ha9f2e26_9@5ccb58a007fe5626d5765256a0c18b6f"]
+url = "https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_9.conda"
+checksum = "sha256:3f721811420284f9e13064296a63f5e0125b13773fe1bd4414f4b439e36e4743"
+
+[conda-packages.linux-x64."libgomp-16.2.0-he0feb66_9@5ccb58a007fe5626d5765256a0c18b6f"]
+url = "https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_9.conda"
+checksum = "sha256:c8d4953ae0ee912dc315af0452a1554dde8d2c3ae41a08c1991da633f68784be"
+
 [[tools.ast-grep]]
 version = "0.51.4"
 backend = "aqua:ast-grep/ast-grep"
@@ -140,6 +164,32 @@ channel = "conda-forge"
 checksum = "sha256:cf859337a6bf16a78d31668d0f641a0e61c58f04c4ff0919c6e054ac06e5cbf1"
 url = "https://conda.anaconda.org/conda-forge/osx-arm64/eza-0.23.5-hc2d82ec_1.conda"
 conda_deps = []
+
+[[tools."conda:unzip"]]
+version = "6.0"
+backend = "conda:unzip"
+specifiers = ["latest"]
+
+[tools."conda:unzip".options]
+channel = "conda-forge"
+
+[tools."conda:unzip"."platforms.linux-arm64"]
+checksum = "sha256:7619fcfc6db110e3afb165c0d95884b380fddd03460a34b839b1a137fdec66a6"
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/unzip-6.0-h29ee22c_6.conda"
+conda_deps = [
+    "libgcc-16.2.0-h205dda4_9@c0a10c7ebd82c33a94bf80669094e8e6",
+    "_openmp_mutex-4.5-20_gnu@c0a10c7ebd82c33a94bf80669094e8e6",
+    "libgomp-16.2.0-h8acb6b2_9@c0a10c7ebd82c33a94bf80669094e8e6",
+]
+
+[tools."conda:unzip"."platforms.linux-x64"]
+checksum = "sha256:6c48205dbf868ba31504952c1e3c75b232cb4365cceb0e635895a8829f83dbd5"
+url = "https://conda.anaconda.org/conda-forge/linux-64/unzip-6.0-hebe6cf0_6.conda"
+conda_deps = [
+    "libgcc-16.2.0-ha9f2e26_9@5ccb58a007fe5626d5765256a0c18b6f",
+    "_openmp_mutex-4.5-20_gnu@5ccb58a007fe5626d5765256a0c18b6f",
+    "libgomp-16.2.0-he0feb66_9@5ccb58a007fe5626d5765256a0c18b6f",
+]
 
 [[tools.copilot]]
 version = "1.0.129"

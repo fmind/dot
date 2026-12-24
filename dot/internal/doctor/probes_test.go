@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/cli"
-	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 const fixtureMainSrc = `package main
@@ -190,9 +190,13 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 			t.Fatalf("git %v failed: %v\n%s", args, err, out)
 		}
 	}
+	if err := os.MkdirAll(filepath.Join(src, "dot/internal/review"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	write("dot/go.mod", "module example.com/fake\ngo 1.27\n")
 	write("dot/go.sum", "")
 	write("dot/main.go", "package main\nfunc main() {}\n")
+	write("dot/internal/review/review.schema.json", `{"type":"object"}`)
 	write("README.md", "# demo\n")
 	runGit("init", "-b", "main")
 	runGit("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "add", ".")
@@ -249,24 +253,28 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 
 	runGit("checkout", "--", "dot/go.mod")
 	assertBoth("restored clean against tag", "pass", "healthy")
-}
 
-type stubAuthRunner struct{}
+	write("dot/internal/review/review.schema.json", `{"type":"object","title":"changed"}`)
+	assertBoth("modified embedded schema json", "fail", "stale")
 
-func (stubAuthRunner) Which(cmd string) (string, bool) { return "/usr/bin/" + cmd, true }
-func (stubAuthRunner) Run(context.Context, []string, runner.RunOptions) (runner.CommandResult, error) {
-	return runner.CommandResult{}, nil
-}
+	runGit("checkout", "--", "dot/internal/review/review.schema.json")
+	write("dot/internal/foo.json", `{"untracked":true}`)
+	assertBoth("untracked internal json", "fail", "stale")
 
-func (stubAuthRunner) Interactive(context.Context, []string, runner.InteractiveOptions) (int, error) {
-	return 0, nil
+	if err := os.Remove(filepath.Join(src, "dot/internal/foo.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(src, "dot/internal/testdata"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write("dot/internal/testdata/fixture.json", `{"fixture":true}`)
+	assertBoth("untracked testdata json", "pass", "healthy")
 }
-func (stubAuthRunner) RequiresTTY() bool { return false }
 
 func TestRunAuthSpecPropagatesContextCanceledEvenWhenParentCtxActive(t *testing.T) {
 	t.Parallel()
 	s := cli.New("", true, strings.NewReader(""), io.Discard, io.Discard)
-	s.Runner = stubAuthRunner{}
+	s.Runner = &testkit.FakeRunner{}
 	_, err := runAuthSpec(t.Context(), s, authSpec{
 		label:   "gh",
 		tool:    "gh",

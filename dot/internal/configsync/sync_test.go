@@ -2,6 +2,7 @@ package configsync_test
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,43 +13,6 @@ import (
 	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/errs"
 )
-
-func TestJSONCPreserves64BitIntegersAndStripsComments(t *testing.T) {
-	t.Parallel()
-
-	raw := "// header comment\n{\n  /* block */\n  \"big\": 9007199254740993,\n  \"flag\": true,\n  \"url\": \"https://example.com//keep/*keep*/\",\n}\n"
-	obj, err := configsync.ParseJSONObject(raw, "spec.jsonc", "jsonc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if obj["big"] != configsync.JSONNumber("9007199254740993") {
-		t.Fatalf("big = %#v, want exact JSONNumber", obj["big"])
-	}
-	if obj["url"] != "https://example.com//keep/*keep*/" {
-		t.Fatalf("url corrupted: %q", obj["url"])
-	}
-	rendered := configsync.FormatJSONObject(obj)
-	if !strings.Contains(rendered, "9007199254740993") {
-		t.Fatalf("rendered lost precision:\n%s", rendered)
-	}
-	if _, err := configsync.ParseJSONObject(`{"bad": /* unclosed`, "bad.jsonc", "jsonc"); err == nil {
-		t.Fatal("expected unterminated block comment error")
-	}
-	if _, err := configsync.ParseJSONObject(`{"a": 1, "a": 2}`, "dup.json", "json"); err == nil {
-		t.Fatal("expected duplicate JSON key error")
-	}
-	if _, err := configsync.ParseJSONObject(`{"a": 1/*comment*/2}`, "paste.jsonc", "jsonc"); err == nil {
-		t.Fatal("expected block-comment token pasting syntax error")
-	}
-}
-
-func FuzzJSONC(f *testing.F) {
-	f.Add(`{"a": 1, "b": "/*"}`)
-	f.Add("// c\n{\"x\": [1, 2,],}")
-	f.Fuzz(func(_ *testing.T, input string) {
-		_, _ = configsync.ParseJSONObject(input, "fuzz.jsonc", "jsonc")
-	})
-}
 
 func TestSyncConfigsCheckDiffJSONAndSkillPruning(t *testing.T) {
 	home := t.TempDir()
@@ -96,12 +60,15 @@ func TestSyncConfigsCheckDiffJSONAndSkillPruning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	var out, errBuf bytes.Buffer
+	s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
 	s.Home = home
 
 	if _, ok := errors.AsType[*errs.UsageError](configsync.Run(t.Context(), s, configsync.Options{Source: src, Diff: true, Quiet: true})); !ok {
 		t.Fatalf("expected usage error for --diff --quiet")
+	}
+	if _, ok := errors.AsType[*errs.UsageError](configsync.Run(t.Context(), s, configsync.Options{Source: src, Diff: true, AsJSON: true})); !ok {
+		t.Fatalf("expected usage error for --diff --json")
 	}
 
 	out.Reset()
@@ -130,9 +97,53 @@ func TestSyncConfigsCheckDiffJSONAndSkillPruning(t *testing.T) {
 		t.Fatalf("unexpected sync check output:\n%s", out.String())
 	}
 
+	// JSON check (drifted + quiet filter), then JSON apply (changed then clean).
 	out.Reset()
-	if err := configsync.Run(t.Context(), s, configsync.Options{Source: src}); err != nil {
-		t.Fatal(err)
+	errBuf.Reset()
+	err = configsync.Run(t.Context(), s, configsync.Options{Source: src, Check: true, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || errBuf.Len() != 0 {
+		t.Fatalf("sync --check --json = (err=%v, stderr=%q), want SilentExitError(1)/empty stderr", err, errBuf.String())
+	}
+	var syncDoc struct {
+		Mode    string              `json:"mode"`
+		Changed bool                `json:"changed"`
+		Passed  bool                `json:"passed"`
+		Results []configsync.Result `json:"results"`
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &syncDoc); uerr != nil {
+		t.Fatalf("decode sync check json: %v\n%s", uerr, out.String())
+	}
+	if syncDoc.Mode != "check" || !syncDoc.Changed || syncDoc.Passed || len(syncDoc.Results) == 0 {
+		t.Fatalf("unexpected sync check json: %+v", syncDoc)
+	}
+
+	out.Reset()
+	err = configsync.Run(t.Context(), s, configsync.Options{Source: src, Check: true, AsJSON: true, Quiet: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("sync --check --json -q = %v", err)
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &syncDoc); uerr != nil {
+		t.Fatal(uerr)
+	}
+	for _, r := range syncDoc.Results {
+		if r.Status != "changed" {
+			t.Fatalf("quiet sync check --json included non-changed result: %+v", r)
+		}
+	}
+
+	out.Reset()
+	if err := configsync.Run(t.Context(), s, configsync.Options{Source: src, AsJSON: true}); err != nil {
+		t.Fatalf("sync apply --json failed: %v", err)
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &syncDoc); uerr != nil || syncDoc.Mode != "apply" || !syncDoc.Changed || !syncDoc.Passed {
+		t.Fatalf("unexpected sync apply json: %v %+v", uerr, syncDoc)
+	}
+	out.Reset()
+	if err := configsync.Run(t.Context(), s, configsync.Options{Source: src, AsJSON: true}); err != nil {
+		t.Fatalf("sync clean apply --json failed: %v", err)
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &syncDoc); uerr != nil || syncDoc.Mode != "apply" || syncDoc.Changed || !syncDoc.Passed {
+		t.Fatalf("unexpected sync clean apply json: %v %+v", uerr, syncDoc)
 	}
 	data, err := os.ReadFile(target)
 	if err != nil {
@@ -188,4 +199,184 @@ func TestShellYAMLRejectsMultiDocumentStream(t *testing.T) {
 	if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux"}); err == nil {
 		t.Fatal("expected multi-document shell.yaml rejection")
 	}
+}
+
+func TestModeValidationAndSpecShellSkillEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	// Reject 4-digit non-zero-prefixed octal modes (e.g. "1600", "4755", "04755") on both JSON specs and shell.yaml.
+	for _, badMode := range []string{"1600", "4755", "04755"} {
+		t.Run("json_bad_mode_"+badMode, func(t *testing.T) {
+			t.Parallel()
+			tmp := t.TempDir()
+			src := filepath.Join(tmp, "src")
+			home := filepath.Join(tmp, "home")
+			if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(home, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			spec := `{"target":"~/.app/settings.json","mode":"` + badMode + `","defaults":{"a":1}}`
+			if err := os.WriteFile(filepath.Join(src, "configs/app.json"), []byte(spec), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux", Write: true}); err == nil {
+				t.Fatalf("expected JSON spec mode %q to be rejected", badMode)
+			}
+		})
+		t.Run("shell_bad_mode_"+badMode, func(t *testing.T) {
+			t.Parallel()
+			tmp := t.TempDir()
+			src := filepath.Join(tmp, "src")
+			home := filepath.Join(tmp, "home")
+			if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(home, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			shellYAML := "- target: \"~/.profile\"\n  mode: \"" + badMode + "\"\n  blocks:\n    - name: a\n      position: bottom\n      body: \"export A=1\"\n"
+			if err := os.WriteFile(filepath.Join(src, "configs/shell.yaml"), []byte(shellYAML), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux", Write: true}); err == nil {
+				t.Fatalf("expected shell.yaml mode %q to be rejected", badMode)
+			}
+		})
+	}
+
+	// Valid modes ("0600", "600", "0644"), ${path:~/...} expansion, OS filter skip, and mode repair.
+	t.Run("expand_os_skip_and_mode_repair", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		home := filepath.Join(tmp, "home")
+		if resolved, err := filepath.EvalSymlinks(tmp); err == nil {
+			home = filepath.Join(resolved, "home")
+		}
+		src := filepath.Join(tmp, "src")
+		if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(home, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		spec := `{"target":"~/.app/cfg.json","mode":"600","managed":{"bin":"${path:~/.local/bin/tool}"}}`
+		if err := os.WriteFile(filepath.Join(src, "configs/app.json"), []byte(spec), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		shellYAML := "- target: \"~/.profile\"\n  mode: \"0600\"\n  blocks:\n    - name: a\n      position: bottom\n      body: \"export A=1\"\n" +
+			"- target: \"~/.zprofile\"\n  os: darwin\n  blocks:\n    - name: b\n      position: bottom\n      body: \"export B=1\"\n"
+		if err := os.WriteFile(filepath.Join(src, "configs/shell.yaml"), []byte(shellYAML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		res, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux", Write: true})
+		if err != nil {
+			t.Fatalf("SyncConfigs failed: %v", err)
+		}
+		data, err := os.ReadFile(filepath.Join(home, ".app/cfg.json"))
+		if err != nil || !strings.Contains(string(data), filepath.Join(home, ".local/bin/tool")) {
+			t.Fatalf("expanded path missing: %q (err=%v)", data, err)
+		}
+		var sawSkip bool
+		for _, r := range res {
+			if r.Status == "skipped" && strings.Contains(r.Reason, "darwin") {
+				sawSkip = true
+			}
+		}
+		if !sawSkip {
+			t.Fatalf("expected darwin shell entry skipped on linux: %+v", res)
+		}
+		// Loosen mode on existing profile and cfg.json, verify mode repair brings both back to 0600.
+		for _, rel := range []string{".profile", ".app/cfg.json"} {
+			p := filepath.Join(home, rel)
+			if err := os.Chmod(p, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res2, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux", Write: true})
+		if err != nil {
+			t.Fatalf("mode repair failed: %v", err)
+		}
+		for _, r := range res2 {
+			if r.Status == "skipped" {
+				continue
+			}
+			if !strings.Contains(r.Reason, "mode 0644 -> 0600") {
+				t.Fatalf("expected mode repair reason for %+v", r)
+			}
+		}
+		for _, rel := range []string{".profile", ".app/cfg.json"} {
+			info, err := os.Stat(filepath.Join(home, rel))
+			if err != nil || info.Mode().Perm() != 0o600 {
+				t.Fatalf("%s mode = %v (err=%v), want 0600", rel, info.Mode().Perm(), err)
+			}
+		}
+	})
+
+	// Unknown placeholder, traversal, and schema validation errors.
+	t.Run("spec_errors", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			spec string
+			want string
+		}{
+			{"unknown_key", `{"target":"~/.a.json","bogus":1}`, "unknown spec keys"},
+			{"unknown_placeholder", `{"target":"~/.a.json","managed":{"x":"${env:HOME}"}}`, "unknown placeholder"},
+			{"path_traversal", `{"target":"~/.a.json","managed":{"x":"${path:~/../etc/passwd}"}}`, "escapes home"},
+			{"target_home_root", `{"target":"~/."}`, "home directory root"},
+			{"bad_remove", `{"target":"~/.a.json","remove":[1]}`, "remove must be a list of strings"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				tmp := t.TempDir()
+				src := filepath.Join(tmp, "src")
+				home := filepath.Join(tmp, "home")
+				if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(home, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(src, "configs/bad.json"), []byte(tc.spec), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux"}); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("%s: err = %v, want %q", tc.name, err, tc.want)
+				}
+			})
+		}
+	})
+
+	// Skill symlink conflict (non-symlink existing file and foreign symlink) fail closed.
+	t.Run("skill_link_conflicts", func(t *testing.T) {
+		t.Parallel()
+		for _, foreign := range []bool{false, true} {
+			tmp := t.TempDir()
+			src := filepath.Join(tmp, "src")
+			home := filepath.Join(tmp, "home")
+			for _, d := range []string{filepath.Join(src, "configs"), filepath.Join(src, "skills/demo"), filepath.Join(home, ".agents/skills")} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(src, "skills/demo/SKILL.md"), []byte("# Demo\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			dst := filepath.Join(home, ".agents/skills/demo")
+			if foreign {
+				if err := os.Symlink(filepath.Join(tmp, "other"), dst); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := os.WriteFile(dst, []byte("conflict"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux"}); err == nil {
+				t.Fatalf("foreign=%v: expected skill conflict error", foreign)
+			}
+		}
+	})
 }

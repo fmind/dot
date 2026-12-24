@@ -19,6 +19,6 @@ Audit this repository cold as a skeptical solo maintainer fighting context bloat
 ## Do Not Flag
 
 - Mechanical link-check or token-count guesses when clean static-gate logs are supplied, repo-specific `SECURITY.md`, short justified inline task glue, or rich operational workspaces when budgets pass.
-- Architecture/YAGNI (`fmind-review-design`), reader prose (`fmind-review-human`), live URL/math (`fmind-review-factcheck`), or code/security/visual/UI-UX lenses.
+- Architectural cutovers or YAGNI (`fmind-review-design`), line-level code or test parity (`fmind-review-code`), reader prose (`fmind-review-human`), live URL/math (`fmind-review-factcheck`), or security/visual/UI-UX lenses.
 
 **Calibration**: Include `hygiene: lean | justified | bloated` in `SUMMARY`. `P0`: broken or contradictory safety/authority rules in `AGENTS.md`, or local agents shadowing global reviewer names. `P1`: bloated `AGENTS.md` (over budget, file maps, or inline specs/how-tos), missing canonical verification command or critical footgun, duplicate host files, disproportionate governance or CI sprawl, mixed artifact lanes, drifted commands/docs, or duplicate/linter-only local reviewer. `P2`: borderline budget, wordy bullets, over-complex inline glue, or stale secondary refs.

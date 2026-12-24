@@ -50,12 +50,15 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 		t.Fatalf("expected skill and subagent duplicates: %+v", rep)
 	}
 
-	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	var out, errBuf bytes.Buffer
+	s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
 	s.Home = home
 	err = contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true, Quiet: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected empty stderr on failing --check --json, got %q", errBuf.String())
 	}
 	var doc map[string]any
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
@@ -63,6 +66,22 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 	}
 	if passed, _ := doc["passed"].(bool); passed {
 		t.Fatal("expected passed=false in JSON report")
+	}
+	if entries, ok := doc["entries"].([]any); !ok || len(entries) != 0 {
+		t.Fatalf("expected quiet JSON report to trim entries to [], got %#v", doc["entries"])
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	err = contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || errBuf.Len() != 0 {
+		t.Fatalf("non-quiet check --json = (err=%v, stderr=%q)", err, errBuf.String())
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if entries, ok := doc["entries"].([]any); !ok || len(entries) == 0 {
+		t.Fatalf("expected non-quiet JSON report to keep entries, got %#v", doc["entries"])
 	}
 
 	if _, ok := errors.AsType[*errs.UsageError](contextbudget.Run(s, contextbudget.Options{Project: proj, Quiet: true, Details: true})); !ok {
@@ -96,6 +115,11 @@ func TestParseFrontmatterRejectsDuplicatesAndNesting(t *testing.T) {
 	}
 	if _, _, err := contextbudget.ParseFrontmatter("---\nname: a\ndescription: ok\n...\nname: b\n---\n", "multi.md"); err == nil {
 		t.Fatal("expected multi-document YAML frontmatter error")
+	}
+	// Quoted scalar containing many '[' characters is valid YAML and must not trip heuristic bracket counting.
+	quoted := "---\nname: alpha\ndescription: \"" + strings.Repeat("[", 70) + "\"\n---\n"
+	if meta, _, err := contextbudget.ParseFrontmatter(quoted, "quoted.md"); err != nil || meta["name"] != "alpha" {
+		t.Fatalf("expected quoted brackets frontmatter to pass, got meta=%v err=%v", meta, err)
 	}
 }
 

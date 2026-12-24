@@ -25,21 +25,25 @@ Contracts for `dot` configuration resolution, exit codes, and versioned JSON env
 
 - **Streams**: Stdout carries requested data, and stderr carries progress, prompts, and errors.
 - **Exit codes**: `0` success or `EPIPE`, `1` operational failure or incomplete result, `2` usage error, `130` `SIGINT`, `143` `SIGTERM`.
-- **JSON output**: Read-only probes accept `-j`/`--json` (indented on TTY, compact when piped) and never mask pre-report failures.
+- **JSON output**: Commands accepting `-j`/`--json` (both read-only probes and mutating `pull`, `sync`, and `trust`) emit one JSON object on stdout (indented on TTY, compact when piped) and never mask pre-report failures.
+- **JSON error envelope**: When `--json` is active (always on `dot review`), pre-report and usage failures leave stdout empty and emit `{"error_code","message","hint"?}` on stderr using `usage_error`, `timeout`, `not_git_work_tree`, or `runtime_error`.
 
 ## JSON Selectors
 
-| Command                    | Selectors and notes                                                                                                                                                                          |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dot check skill --json`   | `.root`, `.files_scanned`, `.skipped_binary_or_large[]`, `.finding_count`, `.findings.{symlinks,executables_outside_scripts,orphan_pyc,unsafe_chars,risky_patterns,unscanned_or_truncated}`. |
-| `dot config --json`        | `.path`, `.source` (`file` or `defaults`), `.config`                                                                                                                                         |
-| `dot doctor --json`        | `.scope`, `.passed`, `.checks[]` (`name`, `status`, `group`, optional `condition`, `path`, `details`). `-q` keeps `fail`/`warn`.                                                             |
-| `dot review`               | Emits validated `structured_output` JSON (`verdict`, `summary`, `findings`, `deletions`, `unverified`) from `agy --json-schema`.                                                             |
-| `dot status --json`        | `.repositories[]` (`needs_attention`), `complete`, `needs_attention`, `remote_state`. Supports `-q`.                                                                                         |
-| `dot context --json`       | `.budgets.{global,local}`, `.subagent_budgets.{global,local}`, `.totals`, `.duplicates`, `.duplicate_subagents`, `.warnings`, `.passed`, `.entries`.                                         |
-| `dot context loads --json` | `.schema` (`skillify.skill-loads/v2`), `.days`, `.sessions`, `.audit_sessions_excluded`, `.skills[]` (`skill`, `loads`, `created`, `is_new`).                                                |
-| `dot privacy --json`       | `.targets[]` (`path`, `passed`, `findings`), `.passed`. `-q` keeps failing targets.                                                                                                          |
-| `with-secret --json`       | With `--check` or `--list`: `.mode`, `.passed`, `.secrets[]` (`name`, `status`, optional `source`, `mode`, `error`).                                                                         |
+| Command                  | Selectors and notes                                                                                                                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dot check skill --json` | `.root`, `.files_scanned`, `.skipped_binary_or_large[]`, `.finding_count`, `.findings.{symlinks,executables_outside_scripts,orphan_pyc,unsafe_chars,risky_patterns,unscanned_or_truncated}`.   |
+| `dot config --json`      | `.path`, `.source` (`file` or `defaults`), `.config`                                                                                                                                           |
+| `dot doctor --json`      | `.scope`, `.passed`, `.checks[]` (`name`, `status`, `group`, optional `condition`, `path`, `details`). `-q` keeps `fail`/`warn`.                                                               |
+| `dot login --json`       | With `--check` or `--dry-run`: `.mode` (`check` or `dry_run`), `.passed` (on `check`), `.providers[]` (`provider`, `status`/`error` or `commands`). `-q` keeps non-ready providers on `check`. |
+| `dot pull --json`        | `.passed`, `.repositories[]` (`path`, `branch`, `commits`, `ahead`, `dirty`, `no_upstream`, `error`, `skipped`). `-q` keeps actionable repositories.                                           |
+| `dot review`             | Emits validated `structured_output` JSON (`verdict`, `summary`, `findings`, `deletions`, `unverified`) from `agy --json-schema`, and JSON error envelopes on stderr.                           |
+| `dot status --json`      | `.repositories[]` (`needs_attention`), `complete`, `needs_attention`, `remote_state`. Supports `-q`.                                                                                           |
+| `dot sync --json`        | Apply or `--check` (rejects `--diff --json`): `.mode` (`apply` or `check`), `.changed`, `.passed`, `.results[]`. `-q` keeps `changed` results.                                                 |
+| `dot trust --json`       | Check, dry-run, or apply: `.mode` (`check`, `dry_run`, or `apply`), `.passed`, `.harnesses[]`, `.folders[]`, optional `.projects[]` and `.skipped[]`. `-q` omits `already_trusted`/`skipped`.  |
+| `dot context --json`     | `.budgets.{global,local}`, `.subagent_budgets.{global,local}`, `.totals`, `.duplicates`, `.duplicate_subagents`, `.warnings`, `.passed`, `.entries` (`-q` trims `.entries` to `[]`).           |
+| `dot privacy --json`     | `.targets[]` (`path`, `passed`, `findings`), `.passed`. `-q` keeps failing targets.                                                                                                            |
+| `with-secret --json`     | With `--check` or `--list`: `.mode`, `.passed`, `.secrets[]` (`name`, `status`, optional `source`, `mode`, `error`).                                                                           |
 
 ### Special check semantics
 

@@ -30,7 +30,7 @@ dot context --source . --project .
 mise run format:skills
 mise run check:skills
 # when changing skill link sync behavior:
-mise run test:go -- ./internal/configsync
+go -C dot test ./internal/configsync
 ```
 
 ### 3. Check live links, installed state, and behavior
@@ -63,7 +63,7 @@ rg <old-name> skills .agents/skills dot
 
 ## Documentation
 
-- [skill_contracts.go](../../../dot/internal/tasks/skill_contracts.go)
+- [skill_contracts.go](../../../dot/cmd/dot-tasks/internal/tasks/skill_contracts.go)
 - [skillify](../../../skills/skillify/SKILL.md)
 - [chezmoi](../chezmoi/SKILL.md)
 - [project-setup](../../../skills/agent-harnesses/references/project-setup.md)

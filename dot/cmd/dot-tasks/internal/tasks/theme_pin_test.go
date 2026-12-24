@@ -1,8 +1,11 @@
 package tasks
 
 import (
-	"context"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -14,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 func writeThemeFile(t *testing.T, p, content string) {
@@ -141,25 +145,6 @@ func TestValidateArchiveRedirect(t *testing.T) {
 	}
 }
 
-type echoTemplateRunner struct {
-	calls int
-}
-
-func (*echoTemplateRunner) Which(cmd string) (string, bool) { return "/usr/bin/" + cmd, true }
-func (e *echoTemplateRunner) Run(_ context.Context, args []string, opts runner.RunOptions) (runner.CommandResult, error) {
-	if len(args) >= 4 && args[0] == "chezmoi" && args[3] == "execute-template" {
-		e.calls++
-		rendered := strings.ReplaceAll(opts.Input, "{{ .rgColor }}", "blue")
-		return runner.CommandResult{Stdout: rendered}, nil
-	}
-	return runner.CommandResult{}, nil
-}
-
-func (*echoTemplateRunner) Interactive(context.Context, []string, runner.InteractiveOptions) (int, error) {
-	return 0, nil
-}
-func (*echoTemplateRunner) RequiresTTY() bool { return false }
-
 func TestCheckCopiedThemeBlocks(t *testing.T) {
 	t.Parallel()
 
@@ -179,13 +164,23 @@ func TestCheckCopiedThemeBlocks(t *testing.T) {
 	writeThemeFile(t, rgPath, "--smart-case\n--colors=path:fg:{{ .rgColor }}\n")
 	writeThemeFile(t, starshipPath, upStarship)
 
-	tmplRunner := &echoTemplateRunner{}
+	tmplCalls := 0
+	tmplRunner := &testkit.FakeRunner{
+		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			if len(args) >= 4 && args[0] == "chezmoi" && args[3] == "execute-template" {
+				tmplCalls++
+				rendered := strings.ReplaceAll(opts.Input, "{{ .rgColor }}", "blue")
+				return runner.CommandResult{Stdout: rendered}, nil
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
 	stale, err := checkCopiedThemeBlocks(t.Context(), root, tmplRunner, readUpstream)
 	if err != nil || len(stale) != 0 {
 		t.Fatalf("matching blocks = (%v, %v), want empty", stale, err)
 	}
-	if tmplRunner.calls != 1 {
-		t.Fatalf("expected chezmoi execute-template to run once for .tmpl, got %d", tmplRunner.calls)
+	if tmplCalls != 1 {
+		t.Fatalf("expected chezmoi execute-template to run once for .tmpl, got %d", tmplCalls)
 	}
 
 	writeThemeFile(t, rgPath, "--colors=path:fg:red\n")
@@ -194,11 +189,107 @@ func TestCheckCopiedThemeBlocks(t *testing.T) {
 	if err != nil || len(stale) != 2 {
 		t.Fatalf("drifted blocks = (%v, %v), want 2 stale findings", stale, err)
 	}
-	if tmplRunner.calls != 2 {
-		t.Fatalf("expected chezmoi execute-template to run for drifted .tmpl, got %d", tmplRunner.calls)
+	if tmplCalls != 2 {
+		t.Fatalf("expected chezmoi execute-template to run for drifted .tmpl, got %d", tmplCalls)
 	}
 	joined := strings.Join(stale, "\n")
 	if !strings.Contains(joined, "dot_config/ripgrep/config.tmpl") || !strings.Contains(joined, "dot_config/starship.toml") {
 		t.Fatalf("missing drifted file names in %q", joined)
+	}
+}
+
+func TestFetchThemeArchiveSHA256AndRunThemePin(t *testing.T) {
+	t.Parallel()
+
+	payload := []byte("fake-theme-tarball-content")
+	sum := sha256.Sum256(payload)
+	wantDigest := hex.EncodeToString(sum[:])
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok":
+			_, _ = w.Write(payload)
+		case "/notfound":
+			http.Error(w, "missing", http.StatusNotFound)
+		default:
+			_, _ = w.Write(bytes.Repeat([]byte("z"), 1024))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	got, err := fetchThemeArchiveSHA256(t.Context(), srv.Client(), srv.URL+"/ok", 4096)
+	if err != nil || got != wantDigest {
+		t.Fatalf("fetchThemeArchiveSHA256 ok = (%q, %v), want %q", got, err, wantDigest)
+	}
+	if _, err := fetchThemeArchiveSHA256(t.Context(), srv.Client(), srv.URL+"/notfound", 4096); err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+		t.Fatalf("expected HTTP 404 error, got %v", err)
+	}
+	if _, err := fetchThemeArchiveSHA256(t.Context(), srv.Client(), srv.URL+"/big", 128); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected oversize error, got %v", err)
+	}
+	if _, err := FetchThemeArchiveSHA256(t.Context(), "not-a-sha"); err == nil {
+		t.Fatal("expected invalid revision error")
+	}
+
+	// End-to-end runThemePinWithFetcher updates .chezmoiexternal.toml.tmpl cleanly.
+	root := t.TempDir()
+	revOld := strings.Repeat("a", 40)
+	revNew := strings.Repeat("b", 40)
+	tmpl := strings.Join([]string{
+		`{{ $rev := "` + revOld + `" }}`,
+		`[".agents"]`,
+		`    url = "https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz"`,
+		`    checksum.sha256 = "` + strings.Repeat("1", 64) + `"`,
+		`    include = [`,
+		`        "*/DESIGN.md",`,
+		`    ]`,
+	}, "\n") + "\n"
+	writeThemeFile(t, filepath.Join(root, ".chezmoiexternal.toml.tmpl"), tmpl)
+	writeThemeFile(t, filepath.Join(root, "dot_config/ripgrep/config.tmpl"), "--colors=path:fg:blue\n")
+	writeThemeFile(t, filepath.Join(root, "dot_config/starship.toml"), "palette = \"fmind\"\n[palettes.fmind]\nblue = \"#0055ff\"\n")
+
+	rStub := &testkit.FakeRunner{
+		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "chezmoi" {
+				return runner.CommandResult{Stdout: opts.Input}, nil
+			}
+			if slices.Contains(args, "rev-parse") {
+				return runner.CommandResult{Stdout: revNew + "\n"}, nil
+			}
+			if slices.Contains(args, "fetch") {
+				files := map[string]string{
+					"DESIGN.md":                      "# Design\n",
+					"themes/ripgrep/fmind.ripgreprc": "--colors=path:fg:blue\n",
+					"themes/starship/fmind.toml":     "palette = \"fmind\"\n[palettes.fmind]\nblue = \"#0055ff\"\n",
+				}
+				for rel, content := range files {
+					full := filepath.Join(opts.Dir, rel)
+					if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+						return runner.CommandResult{}, err
+					}
+					if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+						return runner.CommandResult{}, err
+					}
+				}
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+	var out, errBuf bytes.Buffer
+	err = runThemePinWithFetcher(t.Context(), root, rStub, revNew, func(string) (string, error) {
+		return wantDigest, nil
+	}, &out, &errBuf)
+	if err != nil {
+		t.Fatalf("runThemePinWithFetcher failed: %v (stderr=%s)", err, errBuf.String())
+	}
+	updated, err := os.ReadFile(filepath.Join(root, ".chezmoiexternal.toml.tmpl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(updated), revNew) || !strings.Contains(string(updated), wantDigest) {
+		t.Fatalf("updated template missing new rev/digest:\n%s", updated)
+	}
+	if !strings.Contains(out.String(), revNew) {
+		t.Fatalf("stdout missing pinned rev: %q", out.String())
 	}
 }

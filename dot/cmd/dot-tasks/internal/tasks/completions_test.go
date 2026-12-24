@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fmind/dot/dot/cmd/dot-tasks/internal/tasks"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/tasks"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
@@ -43,8 +44,8 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := &stubRunner{
-		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+	r := &testkit.FakeRunner{
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			base := filepath.Base(args[0])
 			switch base {
 			case "mise":
@@ -94,8 +95,8 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 	}
 
 	// Syntax check failure fails closed.
-	rBad := &stubRunner{
-		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+	rBad := &testkit.FakeRunner{
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if filepath.Base(args[0]) == "fish" {
 				return runner.CommandResult{ReturnCode: 1}, nil
 			}
@@ -111,7 +112,7 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 	}
 
 	// Missing fish binary fails closed.
-	rNoFish := &stubRunner{whichFn: func(cmd string) (string, bool) {
+	rNoFish := &testkit.FakeRunner{WhichFn: func(cmd string) (string, bool) {
 		if cmd == "fish" {
 			return "", false
 		}
@@ -141,8 +142,8 @@ func TestRunCompletionsPropagatesCancelAndRejectsRelativeMiseBinPaths(t *testing
 	writeSkillFile(t, keep, "# keep on cancel\n")
 
 	ctx, cancel := context.WithCancel(t.Context())
-	rCancel := &stubRunner{
-		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+	rCancel := &testkit.FakeRunner{
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if filepath.Base(args[0]) == "mise" {
 				return runner.CommandResult{Stdout: "relative/unsafe/dir\n"}, nil
 			}
@@ -169,8 +170,8 @@ func TestRunCompletionsPropagatesCancelAndRejectsRelativeMiseBinPaths(t *testing
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", "")
-	rRel := &stubRunner{
-		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+	rRel := &testkit.FakeRunner{
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if filepath.Base(args[0]) == "mise" {
 				return runner.CommandResult{Stdout: "relative/bin\n"}, nil
 			}
@@ -216,14 +217,14 @@ func TestRunCompletionsSkipsInactiveMiseShims(t *testing.T) {
 	t.Setenv("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"))
 	t.Setenv("PATH", shimsDir+string(os.PathListSeparator)+miseDir)
 
-	r := &stubRunner{
-		whichFn: func(cmd string) (string, bool) {
+	r := &testkit.FakeRunner{
+		WhichFn: func(cmd string) (string, bool) {
 			if cmd == "mise" {
 				return miseBin, true
 			}
 			return "/usr/bin/" + cmd, true
 		},
-		runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			base := filepath.Base(args[0])
 			switch base {
 			case "mise":

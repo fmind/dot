@@ -47,13 +47,10 @@ func ADCCmd(verb string) []string {
 }
 
 func probe(ctx context.Context, s *cli.State, args []string) (runner.CommandResult, error) {
-	key := strings.Join(args, "\x00")
-	return s.RunProbe(ctx, key, func(c context.Context) (runner.CommandResult, error) {
-		if err := s.RequireTools([][]string{args}); err != nil {
-			return runner.CommandResult{}, err
-		}
-		return s.Runner.Run(c, args, runner.RunOptions{Timeout: probeTimeout, Check: false})
-	})
+	if err := s.RequireTools([][]string{args}); err != nil {
+		return runner.CommandResult{}, err
+	}
+	return s.Runner.Run(ctx, args, runner.RunOptions{Timeout: probeTimeout, Check: false})
 }
 
 func probeJSON(ctx context.Context, s *cli.State, args []string) ([]byte, error) {
@@ -338,15 +335,15 @@ func GcloudReady(ctx context.Context, s *cli.State, args []string) (bool, error)
 // ADCReady reports whether Application Default Credentials satisfy bundled GCP scopes.
 func ADCReady(ctx context.Context, s *cli.State) (bool, error) {
 	if IsGCEVM() && os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") == "" {
+		home, err := s.ResolveHome()
+		if err != nil {
+			return false, err
+		}
 		fallback := ""
 		if os.Getenv("CLOUDSDK_CONFIG") == "" {
-			home, err := fsx.ResolveHome(s.HomeDir())
-			if err != nil {
-				return false, err
-			}
 			fallback = filepath.Join(home, ".config", "gcloud")
 		}
-		gcloudDir := config.EnvPath("CLOUDSDK_CONFIG", fallback, s.HomeDir())
+		gcloudDir := config.EnvPath("CLOUDSDK_CONFIG", fallback, home)
 		adcFile := filepath.Join(gcloudDir, "application_default_credentials.json")
 		if info, err := os.Stat(adcFile); err != nil || !info.Mode().IsRegular() {
 			return false, nil //nolint:nilerr // missing ADC file means login needed

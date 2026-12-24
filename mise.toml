@@ -29,8 +29,6 @@ shell = "sh -c"
 govulncheck_version = "v1.11.0"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml"
-# Plain shell scripts that shfmt formats; chezmoi shell templates are rendered and linted only.
-shell_scripts = "install.sh run_*.sh dot_local/bin/executable_* dot_local/libexec/systemd/executable_*"
 # Static Go binary installed by `mise run deploy`; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
 dot_tasks = ".cache/dot-tasks"
@@ -67,6 +65,8 @@ gotestsum = "latest"
 lefthook = "latest"
 lychee = "latest"
 neovim = "latest"
+# Run rendered Python starter template tests hermetically offline without host cache probes.
+"pypi:pytest" = { version = "latest", python = "3.15" }
 python = "3.15"
 ruff = "latest"
 shellcheck = "latest"
@@ -114,29 +114,13 @@ depends = [
 ]
 
 [tasks."check:chezmoi"]
-description = "Validate rendered chezmoi source, Fish scripts, shell blocks, and Neovim Lua formatting"
+description = "Validate rendered chezmoi source, Fish scripts, shell scripts, and Neovim Lua formatting"
 depends = ["build:tasks"]
 output = "summary"
 run = [
-  '''
-d="$(mktemp -d)"
-trap 'rm -rf "$d"' EXIT
-mkdir -p "$d/dest"
-chezmoi init --source . --config-path "$d/chezmoi.toml" --persistent-state "$d/state.boltdb" --promptDefaults
-chezmoi apply --dry-run --force --source . --destination "$d/dest" --config "$d/chezmoi.toml" --persistent-state "$d/state.boltdb"
-''',
-  "find dot_config/fish -type f -name '*.fish' -exec fish --no-config --no-execute -- {} +",
-  "shellcheck --rcfile dot_config/shellcheckrc {{vars.shell_scripts}}",
-  '''
-for tmpl in run_*.sh.tmpl; do
-  [ -f "$tmpl" ] || continue
-  rendered="$(chezmoi --source . execute-template <"$tmpl")"
-  if [ -n "$(printf '%s' "$rendered" | tr -d '[:space:]')" ]; then
-    printf '%s\n' "$rendered" | shellcheck --rcfile dot_config/shellcheckrc --shell=sh -
-  fi
-done
-''',
-  "shfmt -d -i 2 -s {{vars.shell_scripts}}",
+  "{{vars.dot_tasks}} repo-checks chezmoi-render",
+  "{{vars.dot_tasks}} repo-checks fish",
+  "{{vars.dot_tasks}} repo-checks shell",
   "{{vars.dot_tasks}} repo-checks shell-yaml",
   "stylua --check dot_config/nvim",
 ]
@@ -153,7 +137,7 @@ dir = "{{config_root}}/dot"
 output = "summary"
 run = [
   "golangci-lint fmt --diff",
-  "golangci-lint run --build-tags=starter,live ./...",
+  "golangci-lint run --build-tags=live ./...",
   "go mod tidy -diff",
   "go mod verify",
 ]
@@ -182,13 +166,7 @@ output = "summary"
 run = [
   "ruff check .",
   "ruff format --check .",
-  '''
-set --
-for d in skills/*/scripts skills/*/references/*/scripts; do
-  [ -d "$d" ] && set -- "$@" --extra-search-path "$d"
-done
-ty check --project . --python-version 3.10 --ignore missing-override-decorator "$@" skills --exclude 'skills/*/templates' --exclude 'skills/*/references/*/templates'
-''',
+  "ty check --project . --python-version 3.10 --ignore missing-override-decorator skills",
   "ty check --project . --python-version 3.10 --ignore missing-override-decorator skills/gcloud/references/cloud-run/templates/probe-candidate.py skills/gcloud/references/cloud-run/templates/verify-private.py",
   "ty check --project . --python-version 3.15 skills/python/references/argparse/templates/init-cli.py skills/python/references/foundation/templates/init-library.py skills/python/references/script/templates/script.py",
 ]
@@ -254,7 +232,7 @@ run = [
   "stylua dot_config/nvim",
   "ruff check --select=I --fix-only .",
   "ruff format .",
-  "shfmt -w -i 2 -s {{vars.shell_scripts}}",
+  "shfmt -w -i 2 -s .",
 ]
 
 [tasks."format:skills"]
@@ -328,22 +306,10 @@ description = "Run the Go CLI, workstation, and skill contract tests"
 depends = ["test:go"]
 
 [tasks."test:go"]
-description = "Run the Go CLI, with-secret, dot-tasks, workstation, and skill contract tests with the race detector"
-dir = "{{config_root}}/dot"
+description = "Run the Go CLI, with-secret, dot-tasks, workstation, and skill contract tests with the race detector and coverage gate"
+depends = ["build:tasks"]
 wait_for = ["check:security"]
-env.TZ = "UTC"
-usage = 'arg "[packages]..." help="Optional Go package patterns (defaults to ./...)"'
-run = '''
-eval "set -- ${usage_packages:-}"
-[ "$#" -gt 0 ] || set -- ./...
-exec gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on "$@"
-'''
-
-[tasks."test:starters"]
-description = "Materialize and execute Python, Go, MCP, ML, script, docs, and OpenTofu starter contracts"
-dir = "{{config_root}}/dot"
-env.TZ = "UTC"
-run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on -tags starter -timeout 10m ./tests/skills"
+run = "{{vars.dot_tasks}} coverage"
 
 [tasks."test:supagents:live"]
 description = "Run on-demand live seeded-defect, clean-control, and fail-closed calibration probes via agy"
@@ -362,7 +328,7 @@ run = [
   # Advance the checksummed fmind/theme pin; several theme files execute.
   "go -C dot run ./cmd/dot-tasks theme-pin",
   { task = "full" },
-  "arbitre update --min-age=2 --freeze --apply .github/workflows/*.yml {{vars.workflow_templates}}",
+  "arbitre update --apply .github/workflows/*.yml {{vars.workflow_templates}}",
   "dprint config update --minimum-dependency-age P2D --yes",
   "nvim --headless '+Lazy! update' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa",
   # Physical path avoids symlinked checkout mismatches during re-add.

@@ -97,17 +97,8 @@ func validateArchiveRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// FetchThemeArchiveSHA256 downloads the GitHub tarball over HTTPS and returns its SHA-256 hex digest.
-func FetchThemeArchiveSHA256(ctx context.Context, revision string) (string, error) {
-	if !sha40Re.MatchString(revision) {
-		return "", errors.New("invalid theme revision: " + revision)
-	}
-	u := themeRepository + "/archive/" + revision + ".tar.gz"
-	client := &http.Client{
-		Timeout:       60 * time.Second,
-		CheckRedirect: validateArchiveRedirect,
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+func fetchThemeArchiveSHA256(ctx context.Context, client *http.Client, rawURL string, maxBytes int64) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return "", err
 	}
@@ -120,14 +111,27 @@ func FetchThemeArchiveSHA256(ctx context.Context, revision string) (string, erro
 		return "", fmt.Errorf("theme archive HTTP %d", resp.StatusCode)
 	}
 	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(resp.Body, maxArchiveBytes+1))
+	n, err := io.Copy(h, io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
 		return "", err
 	}
-	if n > maxArchiveBytes {
-		return "", fmt.Errorf("theme archive exceeds %d bytes", maxArchiveBytes)
+	if n > maxBytes {
+		return "", fmt.Errorf("theme archive exceeds %d bytes", maxBytes)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// FetchThemeArchiveSHA256 downloads the GitHub tarball over HTTPS and returns its SHA-256 hex digest.
+func FetchThemeArchiveSHA256(ctx context.Context, revision string) (string, error) {
+	if !sha40Re.MatchString(revision) {
+		return "", errors.New("invalid theme revision: " + revision)
+	}
+	u := themeRepository + "/archive/" + revision + ".tar.gz"
+	client := &http.Client{
+		Timeout:       60 * time.Second,
+		CheckRedirect: validateArchiveRedirect,
+	}
+	return fetchThemeArchiveSHA256(ctx, client, u, maxArchiveBytes)
 }
 
 // PinTheme rewrites the revision and archive checksum in .chezmoiexternal.toml.tmpl.
@@ -155,6 +159,12 @@ func PinTheme(tmpl, revision string, archiveDigestFn func(string) (string, error
 
 // RunThemePin advances .chezmoiexternal.toml.tmpl to upstream main (or an explicit 40-char SHA).
 func RunThemePin(ctx context.Context, root string, r runner.Runner, revision string, stdout, stderr io.Writer) error {
+	return runThemePinWithFetcher(ctx, root, r, revision, func(rev string) (string, error) {
+		return FetchThemeArchiveSHA256(ctx, rev)
+	}, stdout, stderr)
+}
+
+func runThemePinWithFetcher(ctx context.Context, root string, r runner.Runner, revision string, fetchDigest func(string) (string, error), stdout, stderr io.Writer) error {
 	if revision != "" && !sha40Re.MatchString(revision) {
 		return errs.NewUsage("expected a full 40-character lowercase commit SHA")
 	}
@@ -210,9 +220,7 @@ func RunThemePin(ctx context.Context, root string, r runner.Runner, revision str
 		_, _ = fmt.Fprintf(stderr, "Copy the upstream blocks from %s, then rerun.\n", sha)
 		return errors.New("stale copied theme blocks")
 	}
-	updated, err := PinTheme(tmpl, sha, func(rev string) (string, error) {
-		return FetchThemeArchiveSHA256(ctx, rev)
-	})
+	updated, err := PinTheme(tmpl, sha, fetchDigest)
 	if err != nil {
 		return err
 	}

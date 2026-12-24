@@ -455,6 +455,7 @@ func writeSecretAt(ctx context.Context, dirFD int, name string, content []byte) 
 		return err
 	}
 	cleanup = false
+	_ = unix.Fsync(dirFD)
 	return nil
 }
 

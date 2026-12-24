@@ -21,19 +21,22 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		"complete -c dot -e",
 		"complete -c dot -f -n 'not __fish_seen_subcommand_from privacy pull skill status trust'",
 		"complete -c dot -s c -l config -rF -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from loads' -s p -l project -rF -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from loads' -l source -rF -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from loads' -l check -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from loads' -l details -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from context; and not __fish_seen_subcommand_from loads' -s q -l quiet -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from loads' -l skills -rF -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from context; and __fish_seen_subcommand_from loads' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context' -s p -l project -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context' -l source -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context' -l check -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context' -l details -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context' -s q -l quiet -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from context' -s j -l json -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from skill' -a skill -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a gcp -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a github -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a workspace -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from login; and __fish_seen_subcommand_from github' -l grant -r -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from login; and __fish_seen_subcommand_from workspace' -l grant -r -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from login' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from pull' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from sync' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from trust' -s j -l json -d ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
@@ -53,9 +56,9 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
 	}
-	for _, hidden := range []string{" -a completion -d ", " -a help -d "} {
+	for _, hidden := range []string{" -a completion -d ", " -a help -d ", "needs-attention"} {
 		if strings.Contains(out, hidden) {
-			t.Fatalf("hidden command %q leaked into completions:\n%s", hidden, out)
+			t.Fatalf("hidden command or retired flag %q leaked into completions:\n%s", hidden, out)
 		}
 	}
 	// Root-only -V/--version must appear exactly once, guarded by `not __fish_seen_subcommand_from`.

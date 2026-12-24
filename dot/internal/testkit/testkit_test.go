@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -134,4 +135,82 @@ func TestRunKillsProcessGroupOnTimeout(t *testing.T) {
 	}
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 	t.Fatalf("grandchild pid %d survived Run timeout", pid)
+}
+
+func TestFakeRunnerAndTTYHelpers(t *testing.T) {
+	t.Parallel()
+
+	fr := &testkit.FakeRunner{
+		NeedTTY: true,
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: strings.Join(args, " ")}, nil
+		},
+		InteractiveFn: func(args []string, _ runner.InteractiveOptions) (int, error) {
+			return len(args), nil
+		},
+	}
+	if p, ok := fr.Which("git"); !ok || p != "/usr/bin/git" {
+		t.Fatalf("default Which(git) = (%q, %v)", p, ok)
+	}
+	if !fr.RequiresTTY() {
+		t.Fatal("expected RequiresTTY=true")
+	}
+	res, err := fr.Run(t.Context(), []string{"git", "status"}, runner.RunOptions{Dir: "/tmp"})
+	if err != nil || res.Stdout != "git status" {
+		t.Fatalf("Run = (%+v, %v)", res, err)
+	}
+	if code, ierr := fr.Interactive(t.Context(), []string{"gh", "auth"}, runner.InteractiveOptions{}); ierr != nil || code != 2 {
+		t.Fatalf("Interactive = (%d, %v)", code, ierr)
+	}
+	if len(fr.Calls()) != 1 || len(fr.InteractiveCalls()) != 1 {
+		t.Fatalf("unexpected recorded calls: run=%v interactive=%v", fr.Calls(), fr.InteractiveCalls())
+	}
+	fr.ResetCalls()
+	if len(fr.Calls()) != 0 || len(fr.InteractiveCalls()) != 0 {
+		t.Fatalf("expected ResetCalls to clear slices")
+	}
+
+	frBins := &testkit.FakeRunner{Bins: map[string]string{"git": "/custom/git"}}
+	if p, ok := frBins.Which("git"); !ok || p != "/custom/git" {
+		t.Fatalf("Bins Which(git) = (%q, %v)", p, ok)
+	}
+	if _, ok := frBins.Which("missing"); ok {
+		t.Fatal("expected missing bin not found when Bins is set")
+	}
+
+	var tw testkit.TTYBuffer
+	if !tw.IsTTY() {
+		t.Fatal("expected TTYBuffer.IsTTY() == true")
+	}
+	tr := testkit.NewTTYReader("hi")
+	if !tr.IsTTY() || tr.Len() != 2 {
+		t.Fatalf("unexpected TTYReader: tty=%v len=%d", tr.IsTTY(), tr.Len())
+	}
+}
+
+func TestDotBinaryAndRunPropagateGOCOVERDIR(t *testing.T) {
+	coverDir := t.TempDir()
+	t.Setenv("DOT_TEST_GOCOVERDIR", coverDir)
+
+	dot := testkit.DotBinary(t)
+	res := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, dot, "--version")
+	if res.ExitCode != 0 || res.Stderr != "" {
+		t.Fatalf("instrumented dot --version = (exit=%d, stdout=%q, stderr=%q), want 0/empty stderr", res.ExitCode, res.Stdout, res.Stderr)
+	}
+	entries, err := os.ReadDir(coverDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hasMeta, hasCounters bool
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "covmeta.") {
+			hasMeta = true
+		}
+		if strings.HasPrefix(e.Name(), "covcounters.") {
+			hasCounters = true
+		}
+	}
+	if !hasMeta || !hasCounters {
+		t.Fatalf("expected covmeta and covcounters files in %s, got %v", coverDir, entries)
+	}
 }

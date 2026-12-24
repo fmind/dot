@@ -12,15 +12,8 @@ import (
 
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/secret"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
-
-type fakeTTYReader struct{ *strings.Reader }
-
-func (fakeTTYReader) IsTTY() bool { return true }
-
-type fakeTTYWriter struct{ bytes.Buffer }
-
-func (*fakeTTYWriter) IsTTY() bool { return true }
 
 func TestValidateNameAndListCheckSetExec(t *testing.T) {
 	home := t.TempDir()
@@ -36,9 +29,9 @@ func TestValidateNameAndListCheckSetExec(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	var errBuf fakeTTYWriter
+	var errBuf testkit.TTYBuffer
 	err := secret.Set(t.Context(), "MY_TEST_KEY", secret.Deps{
-		Stdin:    fakeTTYReader{strings.NewReader("")},
+		Stdin:    testkit.NewTTYReader(""),
 		Stdout:   &out,
 		Stderr:   &errBuf,
 		Home:     home,
@@ -177,9 +170,9 @@ func TestSetCanceledLeavesNoSecretOrTempFile(t *testing.T) {
 		cancel()
 		prompted := false
 		var out bytes.Buffer
-		var errBuf fakeTTYWriter
+		var errBuf testkit.TTYBuffer
 		err := secret.Set(ctx, "CANCEL_KEY", secret.Deps{
-			Stdin:   fakeTTYReader{strings.NewReader("")},
+			Stdin:   testkit.NewTTYReader(""),
 			Stdout:  &out,
 			Stderr:  &errBuf,
 			Home:    home,
@@ -205,9 +198,9 @@ func TestSetCanceledLeavesNoSecretOrTempFile(t *testing.T) {
 		home := t.TempDir()
 		ctx, cancel := context.WithCancel(t.Context())
 		var out bytes.Buffer
-		var errBuf fakeTTYWriter
+		var errBuf testkit.TTYBuffer
 		err := secret.Set(ctx, "CANCEL_KEY", secret.Deps{
-			Stdin:   fakeTTYReader{strings.NewReader("")},
+			Stdin:   testkit.NewTTYReader(""),
 			Stdout:  &out,
 			Stderr:  &errBuf,
 			Home:    home,
@@ -234,9 +227,9 @@ func TestSecretValidationDecodeListTextCheckEnvAndExecErrors(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	var out bytes.Buffer
-	var errBuf fakeTTYWriter
+	var errBuf testkit.TTYBuffer
 	deps := secret.Deps{
-		Stdin:   fakeTTYReader{strings.NewReader("")},
+		Stdin:   testkit.NewTTYReader(""),
 		Stdout:  &out,
 		Stderr:  &errBuf,
 		Home:    home,
@@ -332,5 +325,65 @@ func TestSecretValidationDecodeListTextCheckEnvAndExecErrors(t *testing.T) {
 	dExecErr.ExecFn = func(string, []string, []string) error { return errors.New("exec boom") }
 	if err := secret.RunExec("GOOD_KEY", []string{"sh"}, dExecErr); err == nil || !strings.Contains(err.Error(), "exec boom") {
 		t.Fatalf("RunExec ExecFn error = %v", err)
+	}
+
+	// readSecretFile rejects oversized, NUL, invalid UTF-8, and symlink files on disk.
+	secDir := filepath.Join(home, ".config/dot/secrets")
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"DISK_BIG", bytes.Repeat([]byte("x"), 65537), "exceeds 64 KiB"},
+		{"DISK_NUL", []byte("a\x00b\n"), "NUL byte"},
+		{"DISK_UTF8", []byte{0xff, 0xfe, '\n'}, "valid UTF-8"},
+	} {
+		if err := os.WriteFile(filepath.Join(secDir, tc.name), tc.data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := secret.Check([]string{tc.name}, false, deps); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("Check(%s) err = %v, want %q", tc.name, err, tc.want)
+		}
+	}
+	symPath := filepath.Join(secDir, "DISK_SYM")
+	if err := os.Symlink(filepath.Join(secDir, "GOOD_KEY"), symPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := secret.Check([]string{"DISK_SYM"}, false, deps); err == nil {
+		t.Fatal("expected Check to reject symlink secret file")
+	}
+
+	// Set refuses symlink and directory targets.
+	dSet := deps
+	dSet.PromptFn = func(string) (string, error) { return "val", nil }
+	if err := secret.Set(t.Context(), "DISK_SYM", dSet); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("Set symlink err = %v", err)
+	}
+	if err := secret.Set(t.Context(), "SUBDIR", dSet); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("Set subdir err = %v", err)
+	}
+
+	// RunExec replaces an existing env var without duplicating it.
+	t.Setenv("REPLACE_KEY", "new-value")
+	var envSeen []string
+	dReplace := deps
+	dReplace.ExecFn = func(_ string, _, envv []string) error {
+		envSeen = envv
+		return nil
+	}
+	if err := secret.RunExec("REPLACE_KEY", []string{"sh"}, dReplace); err != nil {
+		t.Fatalf("RunExec replace err = %v", err)
+	}
+	count := 0
+	for _, kv := range envSeen {
+		if strings.HasPrefix(kv, "REPLACE_KEY=") {
+			count++
+			if kv != "REPLACE_KEY=new-value" {
+				t.Fatalf("unexpected REPLACE_KEY entry: %q", kv)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("REPLACE_KEY count = %d, want 1", count)
 	}
 }

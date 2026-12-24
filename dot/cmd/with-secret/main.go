@@ -34,6 +34,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -109,6 +110,10 @@ func parseArgs(args []string) parsedArgs {
 		case "--":
 			parsingFlags = false
 		default:
+			if strings.HasPrefix(arg, "-") && arg != "-" {
+				p.parseErr = errs.NewUsage("unknown flag: " + arg)
+				return p
+			}
 			p.rest = append(p.rest, arg)
 			if p.mode == "" {
 				parsingFlags = false
@@ -225,7 +230,7 @@ func runWithContext(ctx context.Context, args []string, stdin io.Reader, stdout,
 	}
 	if p.version {
 		if p.parseErr != nil || p.mode != "" || p.asJSON || len(p.rest) > 0 {
-			return reportErr(stderr, p.noColor, errs.NewUsage("usage: with-secret [-V|--version]"))
+			return reportErr(stderr, p.noColor, p.asJSON, errs.NewUsage("usage: with-secret [-V|--version]"))
 		}
 		if _, err := fmt.Fprintf(stdout, "with-secret version %s\n", buildinfo.EffectiveVersion()); err != nil && !errors.Is(err, syscall.EPIPE) {
 			return 1
@@ -233,7 +238,7 @@ func runWithContext(ctx context.Context, args []string, stdin io.Reader, stdout,
 		return 0
 	}
 	if p.parseErr != nil {
-		return reportErr(stderr, p.noColor, p.parseErr)
+		return reportErr(stderr, p.noColor, p.asJSON, p.parseErr)
 	}
 
 	deps := secret.Deps{
@@ -249,27 +254,24 @@ func runWithContext(ctx context.Context, args []string, stdin io.Reader, stdout,
 	if err == nil && p.mode != "" && ctx.Err() != nil {
 		err = ctx.Err()
 	}
-	if err == nil || errors.Is(err, syscall.EPIPE) {
-		return 0
+	if code, handled := dotcli.HandleEarlyExit(ctx, err, stderr); handled {
+		return code
 	}
-	if errors.Is(err, context.Canceled) {
-		if code, msg, ok := dotcli.ExitCodeForSignal(ctx); ok {
-			_, _ = io.WriteString(stderr, msg)
-			return code
-		}
-		_, _ = io.WriteString(stderr, "Cancelled.\n")
-		return 130
-	}
-	return reportErr(stderr, p.noColor, err)
+	return reportErr(stderr, p.noColor, p.asJSON, err)
 }
 
-func reportErr(stderr io.Writer, noColor bool, err error) int {
-	if se, ok := errors.AsType[*errs.SilentExitError](err); ok {
-		return se.ExitCode()
-	}
+func reportErr(stderr io.Writer, noColor, asJSON bool, err error) int {
 	code := 1
+	errCode := "runtime_error"
+	hint := ""
 	if _, ok := errors.AsType[*errs.UsageError](err); ok {
 		code = 2
+		errCode = "usage_error"
+		hint = "Run with-secret --help for usage."
+	}
+	if asJSON {
+		_ = report.WriteJSONError(stderr, errCode, err.Error(), hint)
+		return code
 	}
 	prefix := report.Style("with-secret: error:", "fail", report.UseColor(stderr, noColor))
 	_, _ = fmt.Fprintf(stderr, "%s %s\n", prefix, err)

@@ -2,58 +2,19 @@ package tasks_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/fmind/dot/dot/cmd/dot-tasks/internal/tasks"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/tasks"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
-
-type stubRunner struct {
-	mu          sync.Mutex
-	whichFn     func(cmd string) (string, bool)
-	runFn       func(args []string, opts runner.RunOptions) (runner.CommandResult, error)
-	interFn     func(args []string, opts runner.InteractiveOptions) (int, error)
-	calls       [][]string
-	interactive [][]string
-}
-
-func (s *stubRunner) Which(cmd string) (string, bool) {
-	if s.whichFn != nil {
-		return s.whichFn(cmd)
-	}
-	return "/usr/bin/" + cmd, true
-}
-
-func (s *stubRunner) Run(_ context.Context, args []string, opts runner.RunOptions) (runner.CommandResult, error) {
-	s.mu.Lock()
-	s.calls = append(s.calls, args)
-	s.mu.Unlock()
-	if s.runFn != nil {
-		return s.runFn(args, opts)
-	}
-	return runner.CommandResult{}, nil
-}
-
-func (s *stubRunner) Interactive(_ context.Context, args []string, opts runner.InteractiveOptions) (int, error) {
-	s.mu.Lock()
-	s.interactive = append(s.interactive, args)
-	s.mu.Unlock()
-	if s.interFn != nil {
-		return s.interFn(args, opts)
-	}
-	return 0, nil
-}
-
-func (s *stubRunner) RequiresTTY() bool { return false }
 
 func writeSkillFile(t *testing.T, p, content string) {
 	t.Helper()
@@ -82,13 +43,8 @@ func TestSkillContractsAndSync(t *testing.T) {
 		t.Fatalf("count=%d findings=%v", count, findings)
 	}
 
-	// Unreachable file and bad bytecode order fail closed.
+	// Unreachable file fails closed.
 	writeSkillFile(t, filepath.Join(root, "skills/fixture/references/orphan.md"), "# Orphan\n")
-	writeSkillFile(t, filepath.Join(root, "skills/fixture/scripts/_h.py"), "X = 1\n")
-	writeSkillFile(t, filepath.Join(root, "skills/fixture/scripts/tool.py"), "import _h\nprint(_h.X)\n")
-	skPath := filepath.Join(root, "skills/fixture/SKILL.md")
-	b, _ := os.ReadFile(skPath)
-	writeSkillFile(t, skPath, string(b)+"\n[tool](scripts/tool.py)\n")
 
 	// Orphan dir without SKILL.md, symlink skill, and duplicate skill name across catalogs.
 	writeSkillFile(t, filepath.Join(root, "skills/orphan/notes.md"), "stray\n")
@@ -101,7 +57,6 @@ func TestSkillContractsAndSync(t *testing.T) {
 	joined := strings.Join(bad, "\n")
 	for _, want := range []string{
 		"not reachable",
-		"sys.dont_write_bytecode = True",
 		"no SKILL.md",
 		"symbolic link is not allowed",
 		"duplicate skill name",
@@ -163,27 +118,28 @@ func TestCheckShellYAMLAndMiseAudit(t *testing.T) {
 		"- target: \"~/.profile\"\n  os: linux\n  blocks:\n    - body: \"export A=1\\n\"\n"+
 			"- target: \"~/.profile\"\n  os: darwin\n  blocks:\n    - body: \"export A=2\\n\"\n"+
 			"- target: \"~/.bashrc\"\n  blocks:\n    - body: \"export B=2\\n\"\n")
-	r := &stubRunner{}
+	r := &testkit.FakeRunner{}
 	if err := tasks.CheckShellYAML(t.Context(), root, r); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.calls) != 3 || !slices.Contains(r.calls[0], "--shell=sh") || !slices.Contains(r.calls[1], "--shell=sh") || slices.Contains(r.calls[2], "--shell=sh") {
-		t.Fatalf("unexpected shellcheck calls: %v", r.calls)
+	calls := r.Calls()
+	if len(calls) != 3 || !slices.Contains(calls[0].Args, "--shell=sh") || !slices.Contains(calls[1].Args, "--shell=sh") || slices.Contains(calls[2].Args, "--shell=sh") {
+		t.Fatalf("unexpected shellcheck calls: %v", calls)
 	}
-	if r.calls[0][len(r.calls[0])-1] == r.calls[1][len(r.calls[1])-1] {
-		t.Fatalf("OS-scoped shell.yaml entries collided on temp filename: %v", r.calls)
+	if calls[0].Args[len(calls[0].Args)-1] == calls[1].Args[len(calls[1].Args)-1] {
+		t.Fatalf("OS-scoped shell.yaml entries collided on temp filename: %v", calls)
 	}
 
 	// CheckMiseAudit: clean, unfixed warn, fixable fail, invalid JSON, unexpected exit code.
 	var errBuf bytes.Buffer
-	rClean := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+	rClean := &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{Stdout: `{"vulnerabilities":[]}`}, nil
 	}}
 	if err := tasks.CheckMiseAudit(t.Context(), root, rClean, &errBuf); err != nil {
 		t.Fatal(err)
 	}
 
-	rUnfixed := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+	rUnfixed := &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{ReturnCode: 1, Stdout: `{"vulnerabilities":[{"tool":"foo","version":"1.0","id":"CVE-1","fixed":[]}]}`}, nil
 	}}
 	if err := tasks.CheckMiseAudit(t.Context(), root, rUnfixed, &errBuf); err != nil {
@@ -194,7 +150,7 @@ func TestCheckShellYAMLAndMiseAudit(t *testing.T) {
 	}
 
 	errBuf.Reset()
-	rFixed := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+	rFixed := &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{ReturnCode: 1, Stdout: `{"vulnerabilities":[{"tool":"foo","version":"1.0","id":"CVE-2","fixed":["1.1"]}]}`}, nil
 	}}
 	if err := tasks.CheckMiseAudit(t.Context(), root, rFixed, &errBuf); err == nil || !strings.Contains(errBuf.String(), "fail:") {
@@ -202,7 +158,7 @@ func TestCheckShellYAMLAndMiseAudit(t *testing.T) {
 	}
 
 	errBuf.Reset()
-	rFixedStr := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+	rFixedStr := &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{ReturnCode: 1, Stdout: `{"vulnerabilities":[{"tool":"foo","version":"1.0","id":"CVE-3","fixed":"1.2.3"}]}`}, nil
 	}}
 	if err := tasks.CheckMiseAudit(t.Context(), root, rFixedStr, &errBuf); err == nil || !strings.Contains(errBuf.String(), "fail:") {
@@ -213,7 +169,7 @@ func TestCheckShellYAMLAndMiseAudit(t *testing.T) {
 	writeSkillFile(t, filepath.Join(root, "dot_config/mise/config.toml"), "[tools]\n")
 	writeSkillFile(t, filepath.Join(root, "dot_config/mise/mise.lock"), "[tools]\n")
 	var globalOpts []runner.RunOptions
-	rGlobal := &stubRunner{runFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+	rGlobal := &testkit.FakeRunner{RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
 		globalOpts = append(globalOpts, opts)
 		return runner.CommandResult{Stdout: `{"vulnerabilities":[]}`}, nil
 	}}
@@ -224,14 +180,14 @@ func TestCheckShellYAMLAndMiseAudit(t *testing.T) {
 		t.Fatalf("global mise audit lacked isolation: %+v", globalOpts)
 	}
 
-	rBadJSON := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+	rBadJSON := &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{Stdout: "{bad"}, nil
 	}}
 	if err := tasks.CheckMiseAudit(t.Context(), root, rBadJSON, &errBuf); err == nil {
 		t.Fatal("expected invalid JSON failure")
 	}
 
-	rExit1Err := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+	rExit1Err := &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{ReturnCode: 1, Stderr: "Error: OSV API rate limited\n"}, nil
 	}}
 	if err := tasks.CheckMiseAudit(t.Context(), root, rExit1Err, &errBuf); err == nil ||
@@ -241,7 +197,7 @@ func TestCheckShellYAMLAndMiseAudit(t *testing.T) {
 		t.Fatalf("expected exit 1 failure preserving stderr without invalid JSON, got %v", err)
 	}
 
-	rExit2 := &stubRunner{runFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+	rExit2 := &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{ReturnCode: 2, Stderr: "broken"}, nil
 	}}
 	if err := tasks.CheckMiseAudit(t.Context(), root, rExit2, &errBuf); err == nil || !strings.Contains(err.Error(), "broken") {
@@ -260,11 +216,11 @@ func TestValidateMiseLockAndCheckMiseGlobal(t *testing.T) {
 		"[tools]\npython = [{ version = \"3.15.0\" }]\n\"pypi:demo\" = [{ version = \"1.0\", options = { python = \"3.15\" }, uv = { path = \"locks/py/keep\" } }]\n")
 	writeSkillFile(t, filepath.Join(miseDir, "exact_locks/py/keep/uv.lock"), "ok\n")
 
-	r := &stubRunner{}
+	r := &testkit.FakeRunner{}
 	if err := tasks.CheckMiseGlobal(t.Context(), root, r); err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff([][]string{{"mise", "lock", "--global", "--check"}}, r.calls); diff != "" {
+	if diff := cmp.Diff([][]string{{"mise", "lock", "--global", "--check"}}, [][]string{r.Calls()[0].Args}); diff != "" {
 		t.Fatalf("mise calls mismatch (-want +got):\n%s", diff)
 	}
 
@@ -288,7 +244,7 @@ func TestValidateMiseLockAndCheckMiseGlobal(t *testing.T) {
 	}
 
 	// End-to-end RefreshMiseLock stages source, syncs sidecars back, and prunes stale sidecars.
-	rPublish := &stubRunner{runFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+	rPublish := &testkit.FakeRunner{RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
 		if slices.Contains(args, "--sidecars") {
 			newSidecar := filepath.Join(opts.Dir, "locks/py/new/uv.lock")
 			writeSkillFile(t, newSidecar, "new-lock\n")
@@ -326,7 +282,7 @@ func TestBuildAndDeployBinaries(t *testing.T) {
 	writeSkillFile(t, filepath.Join(root, "dot/go.mod"), "module github.com/fmind/dot/dot\n\ngo 1.27\n")
 	writeSkillFile(t, filepath.Join(root, "dot/main.go"), "package main\nfunc main() {}\n")
 	var buildOpts []runner.RunOptions
-	rBuild := &stubRunner{runFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+	rBuild := &testkit.FakeRunner{RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
 		buildOpts = append(buildOpts, opts)
 		if args[0] == "git" {
 			return runner.CommandResult{Stdout: "v1.4.2\n"}, nil
@@ -336,25 +292,26 @@ func TestBuildAndDeployBinaries(t *testing.T) {
 	if err := tasks.BuildBinaries(t.Context(), root, rBuild); err != nil {
 		t.Fatalf("BuildBinaries: %v", err)
 	}
-	if len(rBuild.calls) != 3 {
-		t.Fatalf("expected git describe + 2 go builds, got %v", rBuild.calls)
+	buildCalls := rBuild.Calls()
+	if len(buildCalls) != 3 {
+		t.Fatalf("expected git describe + 2 go builds, got %v", buildCalls)
 	}
 	if !slices.Contains(buildOpts[0].UnsetEnv, "GIT_DIR") {
 		t.Fatalf("BuildBinaries git describe must scrub LocalGitEnvVars, got %v", buildOpts[0].UnsetEnv)
 	}
-	if !slices.Contains(rBuild.calls[1], "dist/dot") || !slices.Contains(rBuild.calls[2], "dist/with-secret") {
-		t.Fatalf("unexpected build outputs: %v", rBuild.calls[1:])
+	if !slices.Contains(buildCalls[1].Args, "dist/dot") || !slices.Contains(buildCalls[2].Args, "dist/with-secret") {
+		t.Fatalf("unexpected build outputs: %v", buildCalls[1:])
 	}
-	if buildOpts[1].Env["CGO_ENABLED"] != "0" || !slices.Contains(rBuild.calls[1], "-trimpath") {
-		t.Fatalf("expected CGO_ENABLED=0 and -trimpath, got %v / %+v", rBuild.calls[1], buildOpts[1])
+	if buildOpts[1].Env["CGO_ENABLED"] != "0" || !slices.Contains(buildCalls[1].Args, "-trimpath") {
+		t.Fatalf("expected CGO_ENABLED=0 and -trimpath, got %v / %+v", buildCalls[1].Args, buildOpts[1])
 	}
-	joinedFlags := strings.Join(rBuild.calls[1], " ")
+	joinedFlags := strings.Join(buildCalls[1].Args, " ")
 	if !strings.Contains(joinedFlags, "dot-buildinfo/v1:1.4.2:") {
 		t.Fatalf("missing version stamp in build args: %s", joinedFlags)
 	}
 
 	// BuildBinaries falls back to dev when git describe exits non-zero.
-	rNoTag := &stubRunner{runFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+	rNoTag := &testkit.FakeRunner{RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 		if args[0] == "git" {
 			return runner.CommandResult{ReturnCode: 128, Stderr: "no tags"}, nil
 		}
@@ -363,8 +320,8 @@ func TestBuildAndDeployBinaries(t *testing.T) {
 	if err := tasks.BuildBinaries(t.Context(), root, rNoTag); err != nil {
 		t.Fatalf("BuildBinaries fallback: %v", err)
 	}
-	if !strings.Contains(strings.Join(rNoTag.calls[1], " "), "dot-buildinfo/v1:dev:") {
-		t.Fatalf("expected dev fallback stamp, got %v", rNoTag.calls[1])
+	if !strings.Contains(strings.Join(rNoTag.Calls()[1].Args, " "), "dot-buildinfo/v1:dev:") {
+		t.Fatalf("expected dev fallback stamp, got %v", rNoTag.Calls()[1].Args)
 	}
 
 	// DeployBinaries installs both dist binaries atomically as 0755 and refuses overwriting symlinks.

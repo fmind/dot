@@ -4,6 +4,7 @@ package workstation_test
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json/v2"
 	"io/fs"
@@ -23,6 +24,7 @@ type calCase struct {
 	Kind          string   `json:"kind"`
 	Filename      string   `json:"filename"`
 	Content       *string  `json:"content"`
+	ContentBase64 string   `json:"content_base64,omitempty"`
 	ExpectedRules []string `json:"expected_rules"`
 	PromptNote    string   `json:"prompt_note"`
 }
@@ -118,7 +120,16 @@ func TestSupagentLiveCalibration(t *testing.T) {
 			t.Cleanup(func() { _ = os.RemoveAll(sandbox) })
 			copyFile(t, compiled, filepath.Join(sandbox, ".agents/agents", filepath.Base(compiled)))
 			target := filepath.Join(sandbox, c.Filename)
-			if c.Content != nil {
+			switch {
+			case c.ContentBase64 != "":
+				raw, err := base64.StdEncoding.DecodeString(c.ContentBase64)
+				if err != nil {
+					t.Fatalf("decode content_base64 for %s: %v", c.Filename, err)
+				}
+				if err := os.WriteFile(target, raw, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case c.Content != nil:
 				if err := os.WriteFile(target, []byte(*c.Content), 0o600); err != nil {
 					t.Fatal(err)
 				}

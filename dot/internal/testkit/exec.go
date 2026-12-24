@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -36,6 +37,16 @@ type RunOpts struct {
 	Timeout time.Duration
 }
 
+func hasEnvKey(env []string, key string) bool {
+	prefix := key + "="
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // Run executes name with args using exec.CommandContext and returns captured output and exit code.
 func Run(tb testing.TB, opts RunOpts, name string, args ...string) Result {
 	tb.Helper()
@@ -61,6 +72,13 @@ func Run(tb testing.TB, opts RunOpts, name string, args ...string) Result {
 	}
 	if opts.Env != nil {
 		cmd.Env = opts.Env
+	}
+	if coverDir := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")); coverDir != "" {
+		if opts.Env == nil {
+			cmd.Env = EnvWith(os.Environ(), "GOCOVERDIR="+coverDir)
+		} else if !hasEnvKey(opts.Env, "GOCOVERDIR") {
+			cmd.Env = append(slices.Clone(opts.Env), "GOCOVERDIR="+coverDir)
+		}
 	}
 	if opts.Stdin != "" {
 		cmd.Stdin = strings.NewReader(opts.Stdin)

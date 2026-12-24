@@ -83,11 +83,8 @@ func resolveCompletionPath(ctx context.Context, r runner.Runner, home string) (p
 	}
 	res, err := r.Run(ctx, []string{miseBin, "bin-paths"}, runner.RunOptions{Timeout: completionTimeout, Check: false})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			if ctx.Err() != nil {
-				return "", "", ctx.Err()
-			}
-			return "", "", err
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return "", "", cerr
 		}
 		return cur, miseBin, nil
 	}
@@ -134,11 +131,8 @@ func readPkgCompletion(ctx context.Context, r runner.Runner, spec completionSpec
 		Check:   false,
 	})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			if ctx.Err() != nil {
-				return nil, false, ctx.Err()
-			}
-			return nil, false, err
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return nil, false, cerr
 		}
 		return nil, false, nil
 	}
@@ -188,11 +182,8 @@ func generateCompletionBytes(ctx context.Context, r runner.Runner, spec completi
 		Check:   false,
 	})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			if ctx.Err() != nil {
-				return nil, false, ctx.Err()
-			}
-			return nil, false, err
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return nil, false, cerr
 		}
 		return nil, false, nil
 	}
@@ -230,11 +221,8 @@ func runOneCompletion(ctx context.Context, r runner.Runner, spec completionSpec,
 		Check:   false,
 	})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			if ctx.Err() != nil {
-				return completionOutcome{}, ctx.Err()
-			}
-			return completionOutcome{}, err
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return completionOutcome{}, cerr
 		}
 		return completionOutcome{tool: spec.tool, failed: true}, nil
 	}

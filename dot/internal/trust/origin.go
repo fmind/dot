@@ -104,8 +104,8 @@ func allowedOrigin(ctx context.Context, s *cli.State, repository string, owners 
 		Check:    false,
 	})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			return false, context.Canceled
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return false, cerr
 		}
 		return false, nil
 	}

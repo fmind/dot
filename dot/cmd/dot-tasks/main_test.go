@@ -12,12 +12,24 @@ import (
 func TestDotTasksBinary(t *testing.T) {
 	t.Parallel()
 
+	coverDir := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR"))
 	bin := filepath.Join(t.TempDir(), "dot-tasks")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".")
+	buildArgs := []string{"build"}
+	if coverDir != "" {
+		buildArgs = append(buildArgs, "-cover", "-covermode=atomic", "-coverpkg=./cmd/...,./internal/...")
+	}
+	buildArgs = append(buildArgs, "-o", bin, ".")
+	build := exec.CommandContext(t.Context(), "go", buildArgs...)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build dot-tasks failed: %v\n%s", err, out)
 	}
-	out, err := exec.CommandContext(t.Context(), bin, "--help").Output()
+	childEnv := os.Environ()
+	if coverDir != "" {
+		childEnv = append(childEnv, "GOCOVERDIR="+coverDir)
+	}
+	helpCmd := exec.CommandContext(t.Context(), bin, "--help")
+	helpCmd.Env = childEnv
+	out, err := helpCmd.Output()
 	if err != nil {
 		t.Fatalf("--help failed: %v", err)
 	}
@@ -32,6 +44,7 @@ func TestDotTasksBinary(t *testing.T) {
 		{"mise-refresh", "unexpected"},
 	} {
 		cmd := exec.CommandContext(t.Context(), bin, args...)
+		cmd.Env = childEnv
 		var errBuf bytes.Buffer
 		cmd.Stderr = &errBuf
 		err := cmd.Run()
@@ -42,6 +55,7 @@ func TestDotTasksBinary(t *testing.T) {
 
 	// Broken stdout pipe (EPIPE) exits 0 without stderr noise.
 	cmd := exec.CommandContext(t.Context(), bin, "--help")
+	cmd.Env = childEnv
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

@@ -1,4 +1,4 @@
-package configsync
+package jsonc
 
 import (
 	"encoding/json/jsontext"

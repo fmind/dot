@@ -1,9 +1,7 @@
 package workstation_test
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -12,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -50,22 +47,14 @@ if tool == "git" and len(args) >= 3 and args[0] == "clone":
 elif tool == "mise" and "which" in args and args[-1] == "chezmoi":
     print(os.environ["FAKE_CHEZMOI_BIN"])
 elif tool == "curl" and "FAKE_MISE_STOCK" in os.environ:
-    import io, tarfile
     dest = args[args.index("-o") + 1]
     url = args[-1]
     Path(f"{os.environ['BOOTSTRAP_LOG']}.requested").write_text(url, encoding="utf-8")
     if os.environ.get("FAKE_MISE_TRUNCATED"):
-        Path(dest).write_bytes(b"partial-tar")
+        Path(dest).write_bytes(b"#!/bin/sh\n# partial")
         raise SystemExit(18)
-    buf = io.BytesIO()
-    stock_path = Path(os.environ["FAKE_MISE_STOCK"])
-    payload = b"tampered" if os.environ.get("FAKE_MISE_TAMPERED") else stock_path.read_bytes()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        info = tarfile.TarInfo("mise/bin/mise")
-        info.size = len(payload)
-        info.mode = 0o755
-        tf.addfile(info, io.BytesIO(payload))
-    Path(dest).write_bytes(buf.getvalue())
+    payload = b"echo tampered\n" if os.environ.get("FAKE_MISE_TAMPERED") else b"#!/bin/sh\nexit 0\n"
+    Path(dest).write_bytes(payload)
 elif tool == "curl":
     raise SystemExit(99)
 `, py)
@@ -252,73 +241,69 @@ func TestMissingMiseIsInstalledAtTestedVersion(t *testing.T) {
 	f.env = testkit.EnvWithout(f.env, "FAKE_MISE_TAMPERED")
 	_ = os.Remove(f.log)
 
-	payload, err := os.ReadFile(filepath.Join(f.stock, "mise"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var buf bytes.Buffer
-	gw := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gw)
-	if err := tw.WriteHeader(&tar.Header{Name: "mise/bin/mise", Size: int64(len(payload)), Mode: 0o755}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tw.Write(payload); err != nil {
-		t.Fatal(err)
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	tarBytes := buf.Bytes()
-	sum := sha256.Sum256(tarBytes)
+	ver := pinnedMiseVersion(t)
+	metaFile := filepath.Join(t.TempDir(), "installer.env")
+	installerPayload := fmt.Appendf(nil,
+		"#!/bin/sh\nset -eu\nprintf '%%s\\n%%s\\n' \"${MISE_VERSION:-}\" \"${MISE_INSTALL_PATH:-}\" > %q\nmkdir -p \"$(dirname \"$MISE_INSTALL_PATH\")\"\ncp %q \"$MISE_INSTALL_PATH\"\nchmod 0755 \"$MISE_INSTALL_PATH\"\n",
+		metaFile,
+		filepath.Join(f.stock, "mise"),
+	)
+	sum := sha256.Sum256(installerPayload)
 	expectedSHA := hex.EncodeToString(sum[:])
-
-	plat := "linux-x64"
-	switch runtime.GOOS {
-	case "darwin":
-		plat = "macos-arm64"
-	default:
-		if runtime.GOARCH == "arm64" {
-			plat = "linux-arm64"
-		}
-	}
 
 	installerBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "install.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	shaRe := regexp.MustCompile(`(mise_platform="` + regexp.QuoteMeta(plat) + `"\s+mise_sha256=")[0-9a-f]{64}"`)
+	shaRe := regexp.MustCompile(`(?m)^(MISE_INSTALLER_SHA256=")[0-9a-f]{64}"$`)
+	if !shaRe.Match(installerBytes) {
+		t.Fatal("MISE_INSTALLER_SHA256 not found in install.sh")
+	}
 	patched := filepath.Join(t.TempDir(), "install.sh")
 	patchedContent := shaRe.ReplaceAllString(string(installerBytes), `${1}`+expectedSHA+`"`)
 	if err := os.WriteFile(patched, []byte(patchedContent), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	tarFile := filepath.Join(t.TempDir(), "mise.tar.gz")
-	if err := os.WriteFile(tarFile, tarBytes, 0o600); err != nil {
+	installerFile := filepath.Join(t.TempDir(), "mise-install.sh")
+	if err := os.WriteFile(installerFile, installerPayload, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	py := testkit.RequireNativeBinary(t, "python3")
-	curlScript := fmt.Sprintf("#!%s\nimport os, sys\nfrom pathlib import Path\nargs = sys.argv[1:]\nPath(os.environ['BOOTSTRAP_LOG'] + '.requested').write_text(args[-1])\nPath(args[args.index('-o') + 1]).write_bytes(Path(%q).read_bytes())\n", py, tarFile)
+	curlScript := fmt.Sprintf("#!%s\nimport json, os, sys\nfrom pathlib import Path\nargs = sys.argv[1:]\nwith Path(os.environ['BOOTSTRAP_LOG']).open('a', encoding='utf-8') as stream:\n    stream.write(json.dumps({'tool': 'curl', 'args': args, 'ignored_mise': None}) + '\\n')\nPath(os.environ['BOOTSTRAP_LOG'] + '.requested').write_text(args[-1])\nPath(args[args.index('-o') + 1]).write_bytes(Path(%q).read_bytes())\n", py, installerFile)
 	testkit.WriteExecutable(t, filepath.Join(f.binDir, "curl"), curlScript, 0o755)
 
 	res := f.run(t, patched)
 	if res.ExitCode != 0 {
-		t.Fatalf("install with valid tarball failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
+		t.Fatalf("install with valid installer failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
 	}
 	reqBytes, err := os.ReadFile(f.log + ".requested")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ver := pinnedMiseVersion(t)
-	wantSubstr := fmt.Sprintf("v%s/mise-v%s-%s.tar.gz", ver, ver, plat)
-	if !strings.Contains(string(reqBytes), wantSubstr) {
-		t.Fatalf("requested URL %q missing %q", string(reqBytes), wantSubstr)
+	wantURL := fmt.Sprintf("https://github.com/jdx/mise/releases/download/v%s/install.sh", ver)
+	if strings.TrimSpace(string(reqBytes)) != wantURL {
+		t.Fatalf("requested URL = %q, want %q", strings.TrimSpace(string(reqBytes)), wantURL)
+	}
+	metaBytes, err := os.ReadFile(metaFile)
+	if err != nil {
+		t.Fatalf("installer did not record invocation: %v", err)
+	}
+	wantMeta := fmt.Sprintf("v%s\n%s\n", ver, filepath.Join(f.home, ".local/bin/mise"))
+	if string(metaBytes) != wantMeta {
+		t.Fatalf("installer env mismatch: got %q, want %q", string(metaBytes), wantMeta)
 	}
 	if info, err := os.Stat(filepath.Join(f.home, ".local/bin/mise")); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("expected installed mise binary: %v", err)
+	}
+	calls := f.calls(t)
+	if len(calls) == 0 || calls[0].Tool != "curl" {
+		t.Fatalf("expected curl call first, got %+v", calls)
+	}
+	if idx := slices.Index(calls[0].Args, "-o"); idx >= 0 && idx+1 < len(calls[0].Args) {
+		if _, err := os.Stat(calls[0].Args[idx+1]); err == nil {
+			t.Fatalf("temporary installer was not cleaned up: %s", calls[0].Args[idx+1])
+		}
 	}
 }
 

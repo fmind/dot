@@ -28,6 +28,8 @@ func TestComputeSourceDigestStableAndIgnoresTestsAndDist(t *testing.T) {
 	mustWrite("go.mod", "module example.com/test\n\ngo 1.27\n")
 	mustWrite("internal/a/a.go", "package a\n")
 	mustWrite("internal/a/a_test.go", "package a_test\n")
+	mustWrite("internal/review/review.schema.json", `{"type":"object"}`)
+	mustWrite("internal/review/testdata/fixture.json", `{"fixture":1}`)
 	mustWrite("dist/out", "ignored")
 
 	d1, err := buildinfo.ComputeSourceDigest(dir)
@@ -39,13 +41,14 @@ func TestComputeSourceDigestStableAndIgnoresTestsAndDist(t *testing.T) {
 	}
 
 	mustWrite("internal/a/a_test.go", "package a_test // modified\n")
+	mustWrite("internal/review/testdata/fixture.json", `{"fixture":2}`)
 	mustWrite("dist/out", "changed")
 	d2, err := buildinfo.ComputeSourceDigest(dir)
 	if err != nil {
 		t.Fatalf("ComputeSourceDigest: %v", err)
 	}
 	if d1 != d2 {
-		t.Fatalf("digest changed on test/dist edit: %s != %s", d1, d2)
+		t.Fatalf("digest changed on test/testdata/dist edit: %s != %s", d1, d2)
 	}
 
 	mustWrite("internal/a/a.go", "package a // modified\n")
@@ -55,6 +58,15 @@ func TestComputeSourceDigestStableAndIgnoresTestsAndDist(t *testing.T) {
 	}
 	if d1 == d3 {
 		t.Fatal("digest did not change on source edit")
+	}
+
+	mustWrite("internal/review/review.schema.json", `{"type":"object","additionalProperties":false}`)
+	d4, err := buildinfo.ComputeSourceDigest(dir)
+	if err != nil {
+		t.Fatalf("ComputeSourceDigest: %v", err)
+	}
+	if d3 == d4 {
+		t.Fatal("digest did not change on embedded JSON asset edit")
 	}
 }
 

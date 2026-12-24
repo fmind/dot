@@ -10,19 +10,14 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/fmind/dot/dot/internal/report"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 type errWriter struct{ err error }
 
 func (w errWriter) Write([]byte) (int, error) { return 0, w.err }
-
-type ttyReader struct{ *strings.Reader }
-
-func (ttyReader) IsTTY() bool { return true }
-
-type ttyWriter struct{ bytes.Buffer }
-
-func (*ttyWriter) IsTTY() bool { return true }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runWithContext(context.Background(), args, stdin, stdout, stderr, nil)
@@ -88,6 +83,38 @@ func TestWithSecretInProcess(t *testing.T) {
 		}
 	}
 
+	unknownFlagCases := [][]string{
+		{"--bogus", "SAMPLE_KEY", "echo", "hi"},
+		{"-x", "SAMPLE_KEY", "echo", "hi"},
+		{"--check", "-x", "SAMPLE_KEY"},
+		{"--list", "--bogus"},
+		{"--set", "-x", "SAMPLE_KEY"},
+	}
+	for _, args := range unknownFlagCases {
+		out, errOut, rc := execWS(args...)
+		want := "unknown flag: "
+		if args[0] == "--check" || args[0] == "--list" || args[0] == "--set" {
+			want += args[1]
+		} else {
+			want += args[0]
+		}
+		if rc != 2 || out != "" || !strings.Contains(errOut, want) {
+			t.Fatalf("with-secret %v = (stdout=%q, stderr=%q, rc=%d), want empty/%q/2", args, out, errOut, rc, want)
+		}
+	}
+	ufOut, ufErr, ufRC := execWS("--check", "--json", "--bogus", "SAMPLE_KEY")
+	if ufRC != 2 || ufOut != "" {
+		t.Fatalf("with-secret --check --json --bogus = (%q, %q, %d), want empty/2", ufOut, ufErr, ufRC)
+	}
+	var ufEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(ufErr), &ufEnv); err != nil || ufEnv.ErrorCode != "usage_error" || !strings.Contains(ufEnv.Message, "unknown flag: --bogus") {
+		t.Fatalf("with-secret unknown flag JSON envelope = %v %+v (%q)", err, ufEnv, ufErr)
+	}
+	parsedChild := parseArgs([]string{"SAMPLE_KEY", "echo", "-n", "hi"})
+	if parsedChild.parseErr != nil || strings.Join(parsedChild.rest, "|") != "SAMPLE_KEY|echo|-n|hi" {
+		t.Fatalf("parseArgs child flags = %+v, want passthrough without error", parsedChild)
+	}
+
 	if rc := run([]string{"--help"}, strings.NewReader(""), errWriter{syscall.EPIPE}, &bytes.Buffer{}); rc != 0 {
 		t.Fatalf("EPIPE exit = %d, want 0", rc)
 	}
@@ -96,8 +123,8 @@ func TestWithSecretInProcess(t *testing.T) {
 	canceledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var setOut bytes.Buffer
-	var setErr ttyWriter
-	if rc := runWithContext(canceledCtx, []string{"--set", "CANCELED_KEY"}, ttyReader{strings.NewReader("")}, &setOut, &setErr, nil); rc != 130 {
+	var setErr testkit.TTYBuffer
+	if rc := runWithContext(canceledCtx, []string{"--set", "CANCELED_KEY"}, testkit.NewTTYReader(""), &setOut, &setErr, nil); rc != 130 {
 		t.Fatalf("canceled --set exit = %d (stderr=%q), want 130", rc, setErr.String())
 	}
 	if !strings.Contains(setErr.String(), "Cancelled.") {
@@ -116,6 +143,20 @@ func TestWithSecretInProcess(t *testing.T) {
 	}
 	if _, _, code := execWS("--check", "MISSING_KEY"); code != 1 {
 		t.Fatalf("--check MISSING_KEY exit = %d, want 1", code)
+	}
+	missOut, missErr, missCode := execWS("--check", "--json", "MISSING_KEY")
+	if missCode != 1 || missOut == "" || missErr != "" {
+		t.Fatalf("--check --json MISSING_KEY = (%q, %q, %d), want JSON stdout / empty stderr / exit 1", missOut, missErr, missCode)
+	}
+	for _, args := range [][]string{{"--list", "--json", "EXTRA"}, {"--set", "--json", "SAMPLE_KEY"}} {
+		jOut, jErr, jCode := execWS(args...)
+		if jCode != 2 || jOut != "" {
+			t.Fatalf("with-secret %v = (%q, %q, %d), want empty/2", args, jOut, jErr, jCode)
+		}
+		var env report.ErrorEnvelope
+		if err := json.Unmarshal([]byte(jErr), &env); err != nil || env.ErrorCode != "usage_error" || env.Message == "" || env.Hint == "" {
+			t.Fatalf("with-secret %v unexpected error envelope: %v %+v (%q)", args, err, env, jErr)
+		}
 	}
 	if _, errOut, code := execWS("SAMPLE_KEY", "--", "/definitely-missing-binary-for-test"); code != 1 || !strings.Contains(errOut, "with-secret: error:") {
 		t.Fatalf("exec missing binary = (stderr=%q, code=%d), want 1", errOut, code)

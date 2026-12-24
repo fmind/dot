@@ -7,8 +7,6 @@ description: "Measure instruction, skill, and subagent discovery budgets in sour
 
 Measure global and local startup discovery costs for `AGENTS.md`, skills, and subagents (`ceil(characters / 4)` tokens).
 
-Observed transcript load counts live in [context-loads](context-loads.md).
-
 ## Commands & flags
 
 | Flag / option             | Effect                                                                                                                                                                                                                                            |

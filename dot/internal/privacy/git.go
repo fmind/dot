@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -35,18 +36,21 @@ func gitDetail(res runner.CommandResult) string {
 	return fmt.Sprintf("exit %d", res.ReturnCode)
 }
 
-func detectGitWorktree(ctx context.Context, r runner.Runner, root string) (bool, string) {
+func detectGitWorktree(ctx context.Context, r runner.Runner, root string) (hasGit bool, errMsg string, cancelErr error) {
 	res, err := runGit(ctx, r, root, []string{"rev-parse", "--is-inside-work-tree"}, nil, "")
 	if err != nil {
-		return false, gitErr("rev-parse", err.Error())
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return false, "", cerr
+		}
+		return false, gitErr("rev-parse", err.Error()), nil
 	}
 	if res.ReturnCode == 0 {
-		return strings.TrimSpace(res.Stdout) == "true", ""
+		return strings.TrimSpace(res.Stdout) == "true", "", nil
 	}
-	if res.ReturnCode == 128 && strings.Contains(strings.ToLower(res.Stderr), notAGitRepoMsg) && !hasAncestorGit(evalReal(root)) {
-		return false, ""
+	if res.ReturnCode == 128 && strings.Contains(strings.ToLower(res.Stderr), notAGitRepoMsg) && !hasAncestorGit(fsx.EvalReal(root)) {
+		return false, "", nil
 	}
-	return false, gitErr("rev-parse", gitDetail(res))
+	return false, gitErr("rev-parse", gitDetail(res)), nil
 }
 
 func hasAncestorGit(dir string) bool {
@@ -63,37 +67,46 @@ func hasAncestorGit(dir string) bool {
 	}
 }
 
-func hasGitHead(ctx context.Context, r runner.Runner, root string) (bool, string) {
+func hasGitHead(ctx context.Context, r runner.Runner, root string) (hasHead bool, errMsg string, cancelErr error) {
 	res, err := runGit(ctx, r, root, []string{"rev-parse", "--verify", "--quiet", "HEAD^{commit}"}, nil, "")
 	if err != nil {
-		return false, gitErr("rev-parse HEAD", err.Error())
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return false, "", cerr
+		}
+		return false, gitErr("rev-parse HEAD", err.Error()), nil
 	}
 	if res.ReturnCode == 0 {
-		return true, ""
+		return true, "", nil
 	}
 	if res.ReturnCode != 1 || strings.TrimSpace(res.Stderr) != "" {
-		return false, gitErr("rev-parse HEAD", gitDetail(res))
+		return false, gitErr("rev-parse HEAD", gitDetail(res)), nil
 	}
 	sym, err := runGit(ctx, r, root, []string{"symbolic-ref", "--quiet", "HEAD"}, nil, "")
 	if err != nil {
-		return false, gitErr("rev-parse HEAD", err.Error())
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return false, "", cerr
+		}
+		return false, gitErr("rev-parse HEAD", err.Error()), nil
 	}
 	if sym.ReturnCode != 0 || strings.TrimSpace(sym.Stdout) == "" {
-		return false, gitErr("rev-parse HEAD", gitDetail(sym))
+		return false, gitErr("rev-parse HEAD", gitDetail(sym)), nil
 	}
 	ref := strings.TrimSpace(sym.Stdout)
 	show, err := runGit(ctx, r, root, []string{"show-ref", "--verify", "--quiet", ref}, nil, "")
 	if err != nil {
-		return false, gitErr("rev-parse HEAD", err.Error())
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return false, "", cerr
+		}
+		return false, gitErr("rev-parse HEAD", err.Error()), nil
 	}
 	if show.ReturnCode != 1 || strings.TrimSpace(show.Stderr) != "" {
 		detail := gitDetail(show)
 		if show.ReturnCode == 0 && strings.TrimSpace(show.Stderr) == "" {
 			detail = "corrupt ref"
 		}
-		return false, gitErr("rev-parse HEAD", detail)
+		return false, gitErr("rev-parse HEAD", detail), nil
 	}
-	return false, ""
+	return false, "", nil
 }
 
 func checkIdentityFields(prefix, role, email, name string, matcher tokenMatcher) []string {
@@ -114,7 +127,7 @@ func checkIdentityFields(prefix, role, email, name string, matcher tokenMatcher)
 	return findings
 }
 
-func scanPendingGitIdentity(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher, home string) []string {
+func scanPendingGitIdentity(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher, home string) ([]string, error) {
 	var extra map[string]string
 	if home != "" {
 		extra = map[string]string{"HOME": home}
@@ -124,6 +137,9 @@ func scanPendingGitIdentity(ctx context.Context, r runner.Runner, root string, m
 		role, envVar := spec[0], spec[1]
 		res, err := runGit(ctx, r, root, []string{"var", envVar}, extra, "")
 		if err != nil {
+			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+				return nil, cerr
+			}
 			findings = append(findings, gitErr("var "+envVar, err.Error()))
 			continue
 		}
@@ -147,33 +163,39 @@ func scanPendingGitIdentity(ctx context.Context, r runner.Runner, root string, m
 		}
 		findings = append(findings, checkIdentityFields("git staged identity", role, strings.TrimSpace(email), strings.TrimSpace(name), matcher)...)
 	}
-	return findings
+	return findings, nil
 }
 
-func scanGitCommits(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher) []string {
-	hasHead, headErr := hasGitHead(ctx, r, root)
+func scanGitCommits(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher) ([]string, error) {
+	hasHead, headErr, cerr := hasGitHead(ctx, r, root)
+	if cerr != nil {
+		return nil, cerr
+	}
 	if headErr != "" {
-		return []string{headErr}
+		return []string{headErr}, nil
 	}
 	if !hasHead {
-		return nil
+		return nil, nil
 	}
 	res, err := runGit(ctx, r, root, []string{"log", "-z", "HEAD", "--format=tformat:%h%x00%ae%x00%ce%x00%an%x00%cn%x00%B"}, nil, "")
 	if err != nil {
-		return []string{gitErr("log", err.Error())}
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return nil, cerr
+		}
+		return []string{gitErr("log", err.Error())}, nil
 	}
 	if res.ReturnCode != 0 {
-		return []string{gitErr("log", gitDetail(res))}
+		return []string{gitErr("log", gitDetail(res))}, nil
 	}
 	if res.Stdout == "" {
-		return nil
+		return nil, nil
 	}
 	if !strings.HasSuffix(res.Stdout, "\x00") {
-		return []string{gitErr("log", "unexpected git log output")}
+		return []string{gitErr("log", "unexpected git log output")}, nil
 	}
 	fields := strings.Split(res.Stdout[:len(res.Stdout)-1], "\x00")
 	if len(fields)%6 != 0 {
-		return []string{gitErr("log", "unexpected git log output")}
+		return []string{gitErr("log", "unexpected git log output")}, nil
 	}
 	var findings []string
 	for i := 0; i < len(fields); i += 6 {
@@ -190,12 +212,12 @@ func scanGitCommits(ctx context.Context, r runner.Runner, root string, matcher t
 			findings = append(findings, fmt.Sprintf("%s: commit message contains local workstation identifier %q", pre, tok))
 		}
 	}
-	return findings
+	return findings, nil
 }
 
-func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs [][2]string, matcher tokenMatcher) []string {
+func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs [][2]string, matcher tokenMatcher) ([]string, error) {
 	if len(blobs) == 0 {
-		return nil
+		return nil, nil
 	}
 	shaOrder, grouped := groupStagedBlobs(blobs)
 	var stdinBuf strings.Builder
@@ -204,20 +226,37 @@ func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs []
 	}
 	meta, err := runGit(ctx, r, root, []string{"cat-file", "--batch-check"}, nil, stdinBuf.String())
 	if err != nil {
-		return []string{gitErr("cat-file --batch-check", err.Error())}
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return nil, cerr
+		}
+		return []string{gitErr("cat-file --batch-check", err.Error())}, nil
 	}
 	if meta.ReturnCode != 0 {
-		return []string{gitErr("cat-file --batch-check", gitDetail(meta))}
+		return []string{gitErr("cat-file --batch-check", gitDetail(meta))}, nil
 	}
 	lines := strings.Split(strings.TrimSuffix(meta.Stdout, "\n"), "\n")
 	if len(lines) != len(shaOrder) {
-		return []string{gitErr("cat-file --batch-check", "unexpected output line count")}
+		return []string{gitErr("cat-file --batch-check", "unexpected output line count")}, nil
+	}
+	type blobJob struct {
+		sha  string
+		line string
+	}
+	jobs := make([]blobJob, len(shaOrder))
+	for i, sha := range shaOrder {
+		jobs[i] = blobJob{sha: sha, line: lines[i]}
+	}
+	perBlob, err := runner.RunParallel(ctx, concurrency, jobs, func(c context.Context, job blobJob) ([]string, error) {
+		return inspectStagedBlob(c, r, root, job.sha, job.line, grouped[job.sha], matcher)
+	})
+	if err != nil {
+		return nil, err
 	}
 	var findings []string
-	for i, sha := range shaOrder {
-		findings = append(findings, inspectStagedBlob(ctx, r, root, sha, lines[i], grouped[sha], matcher)...)
+	for _, hits := range perBlob {
+		findings = append(findings, hits...)
 	}
-	return findings
+	return findings, nil
 }
 
 func groupStagedBlobs(blobs [][2]string) ([]string, map[string][]string) {
@@ -247,77 +286,86 @@ func isStagedBlobBinary(ctx context.Context, r runner.Runner, root, rel string) 
 	return strings.HasPrefix(res.Stdout, "-\t-\t")
 }
 
-func inspectStagedBlob(ctx context.Context, r runner.Runner, root, sha, line string, rels []string, matcher tokenMatcher) []string {
+func inspectStagedBlob(ctx context.Context, r runner.Runner, root, sha, line string, rels []string, matcher tokenMatcher) ([]string, error) {
 	if strings.HasSuffix(line, " missing") {
 		findings := make([]string, 0, len(rels))
 		for _, rel := range rels {
 			findings = append(findings, rel+": unreadable staged blob (missing)")
 		}
-		return findings
+		return findings, nil
 	}
 	parts := strings.Fields(line)
 	if len(parts) != 3 || parts[1] != "blob" {
-		return []string{rels[0] + ": unreadable staged blob (unexpected git cat-file header)"}
+		return []string{rels[0] + ": unreadable staged blob (unexpected git cat-file header)"}, nil
 	}
 	sz, err := strconv.Atoi(parts[2])
 	if err != nil {
-		return []string{rels[0] + ": unreadable staged blob (unexpected git cat-file header)"}
+		return []string{rels[0] + ": unreadable staged blob (unexpected git cat-file header)"}, nil //nolint:nilerr // malformed header reported as a scan finding
 	}
 	if sz == 0 {
-		return nil
+		return nil, nil
 	}
 	if sz > maxTextBlobSize {
 		if isStagedBlobBinary(ctx, r, root, rels[0]) {
-			return nil
+			return nil, nil
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
 		}
 		findings := make([]string, 0, len(rels))
 		for _, rel := range rels {
 			findings = append(findings, rel+": staged text blob exceeds size limit")
 		}
-		return findings
+		return findings, nil
 	}
 	blob, err := runGit(ctx, r, root, []string{"cat-file", "blob", sha}, nil, "")
 	if err != nil {
-		return []string{gitErr("cat-file blob", err.Error())}
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return nil, cerr
+		}
+		return []string{gitErr("cat-file blob", err.Error())}, nil
 	}
 	if blob.ReturnCode != 0 {
-		return []string{gitErr("cat-file blob", gitDetail(blob))}
+		return []string{gitErr("cat-file blob", gitDetail(blob))}, nil
 	}
 	var findings []string
 	for _, rel := range rels {
 		findings = append(findings, scanBlobBytes(rel, []byte(blob.Stdout), matcher)...)
 	}
-	return findings
+	return findings, nil
 }
 
-func scanStagedFiles(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher) []string {
+func scanStagedFiles(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher) ([]string, error) {
 	diff, err := runGit(ctx, r, root, []string{"diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--relative", "--diff-filter=AMT", "-z", "--", "."}, nil, "")
 	if err != nil {
-		return []string{gitErr("diff --cached", err.Error())}
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return nil, cerr
+		}
+		return []string{gitErr("diff --cached", err.Error())}, nil
 	}
 	if diff.ReturnCode != 0 {
-		return []string{gitErr("diff --cached", gitDetail(diff))}
+		return []string{gitErr("diff --cached", gitDetail(diff))}, nil
 	}
 	if diff.Stdout == "" {
-		return nil
+		return nil, nil
 	}
 	if !strings.HasSuffix(diff.Stdout, "\x00") {
-		return []string{gitErr("diff --cached", "unexpected raw diff output")}
+		return []string{gitErr("diff --cached", "unexpected raw diff output")}, nil
 	}
 	toks := strings.Split(diff.Stdout, "\x00")
 	if len(toks)%2 != 1 {
-		return []string{gitErr("diff --cached", "unexpected raw diff output")}
+		return []string{gitErr("diff --cached", "unexpected raw diff output")}, nil
 	}
 	var findings []string
 	var blobs [][2]string
 	for i := 0; i < len(toks)-1; i += 2 {
 		meta, rel := toks[i], toks[i+1]
 		if !strings.HasPrefix(meta, ":") || rel == "" {
-			return []string{gitErr("diff --cached", "unexpected raw diff output")}
+			return []string{gitErr("diff --cached", "unexpected raw diff output")}, nil
 		}
 		fields := strings.Fields(meta[1:])
 		if len(fields) != 5 || (fields[4] != "A" && fields[4] != "M" && fields[4] != "T") {
-			return []string{gitErr("diff --cached", "unexpected raw diff output")}
+			return []string{gitErr("diff --cached", "unexpected raw diff output")}, nil
 		}
 		if isSkippedRel(rel) {
 			continue
@@ -327,6 +375,10 @@ func scanStagedFiles(ctx context.Context, r runner.Runner, root string, matcher 
 			blobs = append(blobs, [2]string{rel, fields[3]})
 		}
 	}
-	findings = append(findings, scanStagedBlobs(ctx, r, root, blobs, matcher)...)
-	return findings
+	blobHits, err := scanStagedBlobs(ctx, r, root, blobs, matcher)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, blobHits...)
+	return findings, nil
 }

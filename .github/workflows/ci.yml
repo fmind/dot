@@ -70,29 +70,3 @@ jobs:
         run: mise run test
       - name: Verify clean tree
         run: git status --short && [ -z "$(git status --porcelain)" ]
-  starters:
-    # Run network-resolving starter contracts in parallel with the canonical Linux gate.
-    name: Starter contracts
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install toolchain
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          min_version: "2026.12.12"
-          minimum_release_age: 2d
-          install_args: --locked
-          cache: true
-          cache_key: "{{cache_key_prefix}}-{{platform}}-{{#if version}}{{version}}-{{/if}}p{{cache_period}}-${{ hashFiles('mise.lock') }}"
-      - name: Run starter contracts
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: mise run test:starters
-      - name: Verify clean tree
-        run: git status --short && [ -z "$(git status --porcelain)" ]

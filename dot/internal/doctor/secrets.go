@@ -61,8 +61,8 @@ func inspectSecret(home, label, overridePath string, fix bool) CheckResult {
 		return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (expected 0600)", cur), Condition: "insecure"}
 	}
 	if msg := fsx.RepairRegularFile(p, os.FileMode(cur&0o777), 0o600); msg != "" {
-		if msg == "repair failed" {
-			return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (repair failed; expected 0600)", cur), Condition: "insecure"}
+		if strings.HasPrefix(msg, "repair failed") {
+			return CheckResult{Name: label, Status: "fail", Details: fmt.Sprintf("INSECURE permissions: %04o (%s; expected 0600)", cur, msg), Condition: "insecure"}
 		}
 		return CheckResult{Name: label, Status: "fail", Details: msg, Condition: "insecure"}
 	}
@@ -202,7 +202,7 @@ func secretResults(home string, fix bool) []CheckResult {
 		defSonar := filepath.Clean(filepath.Join(sonarDir, "tokens.json"))
 		customSonar := filepath.Clean(config.ExpandPath(customEnv, home))
 		if customSonar != defSonar && lexists(customSonar) {
-			results = append(results, inspectSecret(home, report.DisplayPath(customSonar), customSonar, fix))
+			results = append(results, inspectSecret(home, report.DisplayPathInHome(customSonar, home), customSonar, fix))
 		}
 	}
 	cfgDir := config.ExpandPath("~/.config", home)
@@ -219,7 +219,7 @@ func secretResults(home string, fix bool) []CheckResult {
 	if os.Getenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR") != "" {
 		custom := filepath.Clean(config.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", filepath.Join(cfgDir, "gws"), home))
 		if _, dup := seen[custom]; !dup && lexists(custom) {
-			results = append(results, inspectSecretDir(home, report.DisplayPath(custom), custom, fix, isGWSSecretFile, true))
+			results = append(results, inspectSecretDir(home, report.DisplayPathInHome(custom, home), custom, fix, isGWSSecretFile, true))
 		}
 	}
 	return results

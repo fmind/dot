@@ -69,19 +69,19 @@ def _extract_json_error(raw: str) -> str | None:
 
 def summarize_gws_error(stderr: str, stdout: str, returncode: int) -> tuple[str, str]:
     """Return raw and redacted single-line summaries for a failed `gws` invocation."""
-    raw = stderr.strip() or stdout.strip()
-    if not raw:
+    combined = "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)
+    if not combined:
         return "", f"exit code {returncode}"
     for candidate in (stdout, stderr):
         if structured := _extract_json_error(candidate):
-            return raw, structured
+            return combined, structured
     try:
-        parsed = json.loads(raw)
+        parsed = json.loads(combined)
     except json.JSONDecodeError:
-        collapsed = " ".join(line.strip() for line in raw.splitlines() if line.strip())
-        return raw, _redact_text(collapsed)[:300]
+        collapsed = " ".join(line.strip() for line in combined.splitlines() if line.strip())
+        return combined, _redact_text(collapsed)[:300]
     payload = parsed.get("error", parsed) if isinstance(parsed, dict) else parsed
-    return raw, _redact_text(json.dumps(payload, ensure_ascii=False))[:300]
+    return combined, _redact_text(json.dumps(payload, ensure_ascii=False))[:300]
 
 
 def run_gws(

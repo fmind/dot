@@ -1,7 +1,6 @@
 #!/bin/sh
-# Editor for $EDITOR, $VISUAL, and chezmoi edit/merge: agent shells have no terminal, where
-# nvim would wait forever, so fail fast instead. Git keeps its own editor function, which
-# preserves prepared messages without a terminal.
+# Editor for $EDITOR, $VISUAL, git, and chezmoi edit/merge: agent shells have no terminal,
+# where nvim would wait forever, so fail fast instead.
 if [ -t 0 ] && [ -t 1 ]; then
   exec nvim "$@"
 fi

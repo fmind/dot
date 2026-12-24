@@ -10,4 +10,8 @@ opt.wrap = true
 opt.scrolloff = 15
 opt.timeoutlen = 400
 
+if vim.o.diff then
+  vim.cmd.packadd("nvim.difftool")
+end
+
 require("config.clipboard")

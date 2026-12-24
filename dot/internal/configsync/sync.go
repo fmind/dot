@@ -32,6 +32,7 @@ type Options struct {
 	Source string
 	Diff   bool
 	Check  bool
+	AsJSON bool
 	Quiet  bool
 }
 
@@ -63,10 +64,7 @@ func resolveAbsReal(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if res, err := filepath.EvalSymlinks(abs); err == nil {
-		return res, nil
-	}
-	return abs, nil
+	return fsx.EvalReal(abs), nil
 }
 
 func syncJSONSpecs(configDir, resolvedHome, activeOS string, write, wantDiff bool) ([]Result, error) {
@@ -157,7 +155,31 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	return results, nil
 }
 
-func writeSyncOutput(s *cli.State, results []Result, opts Options) error {
+func writeSyncOutput(s *cli.State, results []Result, home string, opts Options, changed bool) error {
+	if opts.AsJSON {
+		shown := make([]Result, 0, len(results))
+		for _, r := range results {
+			if opts.Quiet && r.Status != "changed" {
+				continue
+			}
+			shown = append(shown, r)
+		}
+		mode := "apply"
+		if opts.Check {
+			mode = "check"
+		}
+		return report.WriteJSON(s.Stdout, struct {
+			Mode    string   `json:"mode"`
+			Changed bool     `json:"changed"`
+			Passed  bool     `json:"passed"`
+			Results []Result `json:"results"`
+		}{
+			Mode:    mode,
+			Changed: changed,
+			Passed:  !opts.Check || !changed,
+			Results: shown,
+		})
+	}
 	if opts.Diff {
 		for _, r := range results {
 			if r.Diff == "" {
@@ -169,15 +191,21 @@ func writeSyncOutput(s *cli.State, results []Result, opts Options) error {
 		}
 		return nil
 	}
-	return writeSyncText(s.Stdout, results, opts, report.UseColor(s.Stdout, s.NoColor))
+	return writeSyncText(s.Stdout, results, home, opts, report.UseColor(s.Stdout, s.NoColor))
 }
 
-// Run executes `dot sync` and prints text or diff output.
+// Run executes `dot sync` and prints text, diff, or JSON output.
 func Run(ctx context.Context, s *cli.State, opts Options) error {
 	if opts.Diff && opts.Quiet {
 		return errs.NewUsage("--diff cannot be combined with --quiet")
 	}
-	home := s.HomeDir()
+	if opts.Diff && opts.AsJSON {
+		return errs.NewUsage("--diff cannot be combined with --json")
+	}
+	home, err := s.ResolveHome()
+	if err != nil {
+		return err
+	}
 	rawSource := opts.Source
 	if rawSource == "" {
 		rawSource = defaultSource(home)
@@ -199,7 +227,7 @@ func Run(ctx context.Context, s *cli.State, opts Options) error {
 		return err
 	}
 	changed := slices.ContainsFunc(results, func(r Result) bool { return r.Status == "changed" })
-	if err := writeSyncOutput(s, results, opts); err != nil {
+	if err := writeSyncOutput(s, results, home, opts, changed); err != nil {
 		return err
 	}
 	if opts.Check && changed {
@@ -208,7 +236,7 @@ func Run(ctx context.Context, s *cli.State, opts Options) error {
 	return nil
 }
 
-func writeSyncText(w io.Writer, results []Result, opts Options, color bool) error {
+func writeSyncText(w io.Writer, results []Result, home string, opts Options, color bool) error {
 	verb := "updated"
 	if opts.Check {
 		verb = "would update"
@@ -217,7 +245,7 @@ func writeSyncText(w io.Writer, results []Result, opts Options, color bool) erro
 		if opts.Quiet && r.Status != "changed" {
 			continue
 		}
-		shown := report.DisplayPath(r.Target)
+		shown := report.DisplayPathInHome(r.Target, home)
 		var line string
 		switch r.Status {
 		case "changed":

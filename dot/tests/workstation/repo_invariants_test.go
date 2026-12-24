@@ -484,3 +484,13 @@ func TestEmbeddedReviewSchemaMatchesSkillSchema(t *testing.T) {
 		t.Fatalf("review.schema.json drifted (-skill +embedded):\n%s", diff)
 	}
 }
+
+func TestMiseCheckChezmoiDelegatesFishCheckToDotTasks(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	mise := readTOMLMap(t, filepath.Join(root, "mise.toml"))
+	runs := taskRunStrings(t, mise, "check:chezmoi")
+	if !slices.Contains(runs, "{{vars.dot_tasks}} repo-checks fish") {
+		t.Fatalf("mise.toml check:chezmoi missing dot-tasks repo-checks fish: %v", runs)
+	}
+}

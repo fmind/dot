@@ -1,8 +1,10 @@
 package cli_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"syscall"
 	"testing"
 
 	"github.com/urfave/cli/v3"
@@ -66,5 +68,33 @@ func TestCaptureCommandNotFound(t *testing.T) {
 	cb(t.Context(), &cli.Command{Name: "demo"}, "missing")
 	if unknown != "missing" {
 		t.Fatalf("unknown = %q, want %q", unknown, "missing")
+	}
+}
+
+func TestHandleEarlyExit(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		err         error
+		wantCode    int
+		wantHandled bool
+		wantStderr  string
+	}{
+		{"nil", nil, 0, true, ""},
+		{"epipe", syscall.EPIPE, 0, true, ""},
+		{"canceled", context.Canceled, 130, true, "Cancelled.\n"},
+		{"silent_exit", &errs.SilentExitError{Code: 1}, 1, true, ""},
+		{"regular_error", errors.New("boom"), 0, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var errBuf bytes.Buffer
+			code, handled := dotcli.HandleEarlyExit(t.Context(), tc.err, &errBuf)
+			if code != tc.wantCode || handled != tc.wantHandled || errBuf.String() != tc.wantStderr {
+				t.Fatalf("HandleEarlyExit(%v) = (%d, %v, %q), want (%d, %v, %q)",
+					tc.err, code, handled, errBuf.String(), tc.wantCode, tc.wantHandled, tc.wantStderr)
+			}
+		})
 	}
 }

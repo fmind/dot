@@ -13,13 +13,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/jsonc"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
 var (
 	allowedSpecKeys = []string{"target", "mode", "format", "os", "defaults", "managed", "remove"}
 	tokenRe         = regexp.MustCompile(`\$\{([^{}]+)\}`)
-	modeRe          = regexp.MustCompile(`^0?[0-7]{3,4}$`)
+	modeRe          = regexp.MustCompile(`^0?[0-7]{3}$`)
 )
 
 func resolveHomeRel(raw, home, specPath string) (string, error) {
@@ -161,7 +162,7 @@ func loadSpec(specPath string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	obj, err := ParseJSONObject(string(data), specPath, "json")
+	obj, err := jsonc.ParseJSONObject(string(data), specPath, "json")
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +177,7 @@ func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText,
 	if fv, ok := spec["format"].(string); ok {
 		format = fv
 	}
-	current, err := ParseJSONObject(existingText, target, format)
+	current, err := jsonc.ParseJSONObject(existingText, target, format)
 	if err != nil {
 		return "", "", err
 	}
@@ -200,7 +201,7 @@ func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText,
 			managed = obj
 		}
 	}
-	desired := DeepMerge(DeepMerge(defaults, current), managed)
+	desired := jsonc.DeepMerge(jsonc.DeepMerge(defaults, current), managed)
 	if rv, ok := spec["remove"].([]any); ok {
 		for _, item := range rv {
 			if k, ok := item.(string); ok {
@@ -211,7 +212,7 @@ func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText,
 	if strings.TrimSpace(existingText) != "" && reflect.DeepEqual(current, desired) {
 		return "", "ok", nil
 	}
-	return FormatJSONObject(desired), "changed", nil
+	return jsonc.FormatJSONObject(desired), "changed", nil
 }
 
 func readRegularUTF8(p, label string) (string, error) {
@@ -307,16 +308,10 @@ func syncOneSpec(specPath, home, activeOS string, write, wantDiff bool) (Result,
 	}
 	label := displayTargetLabel(target, home)
 	if status == "ok" {
-		if !exists || info.Mode().Perm() == mode {
+		if !exists {
 			return Result{Spec: filepath.Base(specPath), Target: target, Status: "ok"}, nil
 		}
-		note := fmt.Sprintf("mode %04o -> %04o", info.Mode().Perm(), mode)
-		if write {
-			if msg := fsx.RepairRegularFile(target, info.Mode().Perm(), mode); msg != "" {
-				return Result{}, errors.New(msg + ": " + target)
-			}
-		}
-		return Result{Spec: filepath.Base(specPath), Target: target, Status: "changed", Reason: note, Diff: "# " + label + ": " + note + "\n"}, nil
+		return reconcileFileMode(filepath.Base(specPath), target, label, info.Mode().Perm(), mode, write)
 	}
 	diffText := ""
 	if wantDiff {

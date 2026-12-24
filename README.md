@@ -10,8 +10,6 @@ Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS.
 
 Managed with [chezmoi](https://www.chezmoi.io/) and [mise](https://mise.jdx.dev/) so you can rebuild a consistent workstation from one declarative repo.
 
-Read, borrow, or fork it to build your own setup.
-
 ```mermaid
 mindmap
   root((dot))
@@ -51,7 +49,7 @@ mindmap
 
 | Platform            | Requirements                            | CI coverage                                  |
 | :------------------ | :-------------------------------------- | :------------------------------------------- |
-| Linux x86-64        | glibc 2.39+ (Debian 13 / Ubuntu 24.04+) | Full CI gate, starter tests, and builds      |
+| Linux x86-64        | glibc 2.39+ (Debian 13 / Ubuntu 24.04+) | Full CI gate and builds                      |
 | Linux arm64         | glibc 2.39+ (Debian 13 / Ubuntu 24.04+) | Tool locks verified in CI, exercised locally |
 | macOS Apple Silicon | macOS 15+, Xcode Command Line Tools     | Chezmoi checks and test suite                |
 

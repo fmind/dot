@@ -62,7 +62,7 @@ func IsReaderTTY(r io.Reader) bool {
 	return term.IsTerminal(int(f.Fd()))
 }
 
-// UseColor enables ANSI styling for interactive terminals, honoring --no-color, NO_COLOR, FORCE_COLOR, and TERM=dumb.
+// UseColor enables ANSI styling for interactive terminals, honoring --no-color, NO_COLOR, FORCE_COLOR, CLICOLOR_FORCE, CLICOLOR=0, and TERM=dumb.
 func UseColor(w io.Writer, noColor bool) bool {
 	if noColor || os.Getenv("NO_COLOR") != "" {
 		return false
@@ -73,7 +73,7 @@ func UseColor(w io.Writer, noColor bool) bool {
 	if v := os.Getenv("CLICOLOR_FORCE"); v != "" && v != "0" {
 		return true
 	}
-	if os.Getenv("TERM") == "dumb" {
+	if os.Getenv("CLICOLOR") == "0" || os.Getenv("TERM") == "dumb" {
 		return false
 	}
 	return IsTTY(w)
@@ -191,15 +191,6 @@ func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOption
 	return nil
 }
 
-// DisplayPath abbreviates a path under the home directory with ~ for human output.
-func DisplayPath(p string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return p
-	}
-	return DisplayPathInHome(p, home)
-}
-
 // DisplayPathInHome abbreviates a path under home with ~ for human output.
 func DisplayPathInHome(p, home string) string {
 	if home == "" {
@@ -248,6 +239,22 @@ func WriteJSON(w io.Writer, v any) error {
 	}
 	_, err = io.WriteString(w, "\n")
 	return err
+}
+
+// ErrorEnvelope is the structured JSON error payload emitted on stderr when --json is active.
+type ErrorEnvelope struct {
+	ErrorCode string `json:"error_code"`
+	Message   string `json:"message"`
+	Hint      string `json:"hint,omitempty"`
+}
+
+// WriteJSONError writes a structured JSON error envelope to w (pretty on interactive TTYs, compact on pipes and dumb terminals).
+func WriteJSONError(w io.Writer, code, message, hint string) error {
+	return WriteJSON(w, ErrorEnvelope{
+		ErrorCode: code,
+		Message:   message,
+		Hint:      hint,
+	})
 }
 
 // FormatInt formats an integer with comma thousands separators for human output.

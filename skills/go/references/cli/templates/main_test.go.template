@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"os/exec"
@@ -10,6 +11,23 @@ import (
 	"strings"
 	"testing"
 )
+
+func cleanColorEnv(extra ...string) []string {
+	skip := map[string]bool{
+		"NO_COLOR":       true,
+		"FORCE_COLOR":    true,
+		"CLICOLOR_FORCE": true,
+		"CLICOLOR":       true,
+	}
+	env := make([]string, 0, len(os.Environ())+len(extra))
+	for _, entry := range os.Environ() {
+		k, _, _ := strings.Cut(entry, "=")
+		if !skip[k] {
+			env = append(env, entry)
+		}
+	}
+	return append(env, extra...)
+}
 
 func TestCLIBinary(t *testing.T) {
 	t.Parallel()
@@ -34,7 +52,7 @@ func TestCLIBinary(t *testing.T) {
 	}
 
 	greet := exec.CommandContext(t.Context(), bin, "greet")
-	greet.Env = append(os.Environ(), "GREET_NAME=Ada")
+	greet.Env = cleanColorEnv("GREET_NAME=Ada")
 	out, err := greet.Output()
 	if err != nil {
 		t.Fatalf("greet failed: %v", err)
@@ -43,14 +61,97 @@ func TestCLIBinary(t *testing.T) {
 		t.Fatalf("greet = %q, want %q", out, "Hello, Ada!\n")
 	}
 
+	forceColor := exec.CommandContext(t.Context(), bin, "greet")
+	forceColor.Env = cleanColorEnv("GREET_NAME=Ada", "FORCE_COLOR=1", "CLICOLOR=0")
+	coloredOut, err := forceColor.Output()
+	if err != nil {
+		t.Fatalf("greet FORCE_COLOR=1 failed: %v", err)
+	}
+	if string(coloredOut) != "\x1b[1mHello, Ada!\x1b[0m\n" {
+		t.Fatalf("greet FORCE_COLOR=1 = %q, want bold ANSI output", coloredOut)
+	}
+
+	for _, args := range [][]string{{"--no-color", "greet"}, {"greet", "--no-color"}} {
+		plain := exec.CommandContext(t.Context(), bin, args...)
+		plain.Env = cleanColorEnv("GREET_NAME=Ada", "FORCE_COLOR=1")
+		plainOut, err := plain.Output()
+		if err != nil {
+			t.Fatalf("%v failed: %v", args, err)
+		}
+		if string(plainOut) != "Hello, Ada!\n" {
+			t.Fatalf("%v = %q, want %q", args, plainOut, "Hello, Ada!\n")
+		}
+	}
+
+	noColorEnv := exec.CommandContext(t.Context(), bin, "greet")
+	noColorEnv.Env = cleanColorEnv("GREET_NAME=Ada", "NO_COLOR=1", "FORCE_COLOR=1")
+	noColorOut, err := noColorEnv.Output()
+	if err != nil || string(noColorOut) != "Hello, Ada!\n" {
+		t.Fatalf("NO_COLOR=1 = (%q, %v), want plain output", noColorOut, err)
+	}
+
+	clicolorOff := exec.CommandContext(t.Context(), bin, "greet")
+	clicolorOff.Env = cleanColorEnv("GREET_NAME=Ada", "CLICOLOR=0")
+	clicolorOut, err := clicolorOff.Output()
+	if err != nil || string(clicolorOut) != "Hello, Ada!\n" {
+		t.Fatalf("CLICOLOR=0 = (%q, %v), want plain output", clicolorOut, err)
+	}
+
+	for _, args := range [][]string{{"--color=always", "greet"}, {"greet", "--color", "always"}} {
+		always := exec.CommandContext(t.Context(), bin, args...)
+		always.Env = cleanColorEnv("GREET_NAME=Ada", "NO_COLOR=1")
+		alwaysOut, err := always.Output()
+		if err != nil || string(alwaysOut) != "\x1b[1mHello, Ada!\x1b[0m\n" {
+			t.Fatalf("%v under NO_COLOR=1 = (%q, %v), want bold ANSI output", args, alwaysOut, err)
+		}
+	}
+
+	neverColor := exec.CommandContext(t.Context(), bin, "greet", "--color=never")
+	neverColor.Env = cleanColorEnv("GREET_NAME=Ada", "FORCE_COLOR=1")
+	neverOut, err := neverColor.Output()
+	if err != nil || string(neverOut) != "Hello, Ada!\n" {
+		t.Fatalf("--color=never = (%q, %v), want plain output", neverOut, err)
+	}
+
+	noColorBeatsAlways := exec.CommandContext(t.Context(), bin, "greet", "--color=always", "--no-color")
+	noColorBeatsAlways.Env = cleanColorEnv("GREET_NAME=Ada")
+	noColorAlwaysOut, err := noColorBeatsAlways.Output()
+	if err != nil || string(noColorAlwaysOut) != "Hello, Ada!\n" {
+		t.Fatalf("--color=always --no-color = (%q, %v), want plain output", noColorAlwaysOut, err)
+	}
+
 	greetJSON := exec.CommandContext(t.Context(), bin, "greet", "--json")
-	greetJSON.Env = append(os.Environ(), "GREET_NAME=Ada")
+	greetJSON.Env = cleanColorEnv("GREET_NAME=Ada")
 	jsonOut, err := greetJSON.Output()
 	if err != nil {
 		t.Fatalf("greet --json failed: %v", err)
 	}
 	if string(jsonOut) != "{\"message\":\"Hello, Ada!\"}\n" {
 		t.Fatalf("greet --json = %q, want %q", jsonOut, "{\"message\":\"Hello, Ada!\"}\n")
+	}
+
+	nameJSONVal := exec.CommandContext(t.Context(), bin, "greet", "--name", "--json")
+	nameJSONVal.Env = cleanColorEnv()
+	nameValOut, err := nameJSONVal.Output()
+	if err != nil || string(nameValOut) != "Hello, --json!\n" {
+		t.Fatalf("greet --name --json = (%q, %v), want %q", nameValOut, err, "Hello, --json!\n")
+	}
+
+	for _, args := range [][]string{
+		{"greet", "--name", "--json", "unexpected-arg"},
+		{"--version", "--json"},
+		{"--version", "greet", "--json"},
+	} {
+		plainJSON := exec.CommandContext(t.Context(), bin, args...)
+		plainJSON.Env = cleanColorEnv()
+		var pOut, pErr bytes.Buffer
+		plainJSON.Stdout = &pOut
+		plainJSON.Stderr = &pErr
+		pRunErr := plainJSON.Run()
+		if exitErr, ok := errors.AsType[*exec.ExitError](pRunErr); !ok || exitErr.ExitCode() != 2 || pOut.Len() != 0 ||
+			!strings.HasPrefix(pErr.String(), "error: ") || strings.HasPrefix(strings.TrimSpace(pErr.String()), "{") {
+			t.Fatalf("%v = (stdout=%q, stderr=%q, err=%v), want plain-text exit 2", args, pOut.String(), pErr.String(), pRunErr)
+		}
 	}
 
 	greetHelp, err := exec.CommandContext(t.Context(), bin, "greet", "--help").Output()
@@ -61,6 +162,48 @@ func TestCLIBinary(t *testing.T) {
 		t.Fatalf("greet --help must not advertise root --version:\n%s", greetHelp)
 	}
 
+	for _, tc := range []struct {
+		args     []string
+		wantExit int
+		wantCode string
+		wantMsg  string
+		wantHint bool
+	}{
+		{[]string{"greet", "--json", "unexpected-arg"}, 2, "usage_error", "", true},
+		{[]string{"greet", "--json", "--unknown-flag"}, 2, "usage_error", "", true},
+		{[]string{"greet", "--unknown-flag", "--json"}, 2, "usage_error", "", true},
+		{[]string{"greet", "--json", "--color=bogus"}, 2, "usage_error", "", true},
+		{[]string{"greet", "--name", "", "--json"}, 1, "runtime_error", "greet: empty name", false},
+	} {
+		cmd := exec.CommandContext(t.Context(), bin, tc.args...)
+		cmd.Env = cleanColorEnv()
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		exitErr, ok := errors.AsType[*exec.ExitError](err)
+		if !ok || exitErr.ExitCode() != tc.wantExit || stdout.Len() != 0 {
+			t.Fatalf("%v = (stdout=%q, stderr=%q, err=%v), want exit %d and empty stdout", tc.args, stdout.String(), stderr.String(), err, tc.wantExit)
+		}
+		if strings.Contains(strings.TrimSpace(stderr.String()), "\n") {
+			t.Fatalf("%v stderr JSON must be compact: %q", tc.args, stderr.String())
+		}
+		var env struct {
+			ErrorCode string `json:"error_code"`
+			Message   string `json:"message"`
+			Hint      string `json:"hint"`
+		}
+		if uerr := json.Unmarshal(stderr.Bytes(), &env); uerr != nil || env.ErrorCode != tc.wantCode || env.Message == "" {
+			t.Fatalf("%v unexpected JSON error envelope: %v %+v (%q)", tc.args, uerr, env, stderr.String())
+		}
+		if tc.wantMsg != "" && env.Message != tc.wantMsg {
+			t.Fatalf("%v message = %q, want %q", tc.args, env.Message, tc.wantMsg)
+		}
+		if tc.wantHint && env.Hint == "" {
+			t.Fatalf("%v expected non-empty hint: %+v", tc.args, env)
+		}
+	}
+
 	for _, tc := range [][]string{
 		{"--unknown-flag"},
 		{"--version", "unexpected-arg"},
@@ -68,6 +211,7 @@ func TestCLIBinary(t *testing.T) {
 		{"unknown-subcommand"},
 		{"greet", "--version"},
 		{"greet", "--unknown-flag"},
+		{"greet", "--color=bogus"},
 		{"greet", "unexpected-arg"},
 	} {
 		bad := exec.CommandContext(t.Context(), bin, tc...)

@@ -117,8 +117,11 @@ func LstatRegular(path, label string) (os.FileInfo, bool, error) {
 }
 
 func repairRegular(dirFD int, name string, currentMode os.FileMode, expectedMode uint32) string {
+	if currentMode&0o600 == 0 {
+		return repairModeLessFile(dirFD, name, expectedMode)
+	}
 	openMode := unix.O_RDONLY
-	if currentMode&0o400 == 0 && currentMode&0o200 != 0 {
+	if currentMode&0o400 == 0 {
 		openMode = unix.O_WRONLY
 	}
 	var fd int
@@ -129,13 +132,13 @@ func repairRegular(dirFD int, name string, currentMode os.FileMode, expectedMode
 		fd, err = unix.Open(name, openMode|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	}
 	if err != nil {
-		return "repair failed"
+		return "repair failed: " + err.Error()
 	}
 	defer func() { _ = unix.Close(fd) }()
 
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil {
-		return "repair failed"
+		return "repair failed: " + err.Error()
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return "not a regular file"
@@ -144,7 +147,7 @@ func repairRegular(dirFD int, name string, currentMode os.FileMode, expectedMode
 		return "not owned by current user"
 	}
 	if err := unix.Fchmod(fd, expectedMode); err != nil {
-		return "repair failed"
+		return "repair failed: " + err.Error()
 	}
 	return ""
 }

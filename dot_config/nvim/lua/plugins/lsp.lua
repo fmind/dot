@@ -1,5 +1,4 @@
 -- Docs: https://www.lazyvim.org/plugins/lsp · https://mise.jdx.dev/ide-integration.html
-local go = require("config.go")
 
 local gopls_upstream_root_dir
 local function upstream_gopls_root_dir()
@@ -47,25 +46,6 @@ return {
           init_options = { formatting = false, hover = false, completion = false },
         },
         ruff = { mason = false },
-        -- Attach templ LSP only when templ is declared in a trusted `go.mod` or installed on PATH.
-        templ = {
-          mason = false,
-          root_dir = function(bufnr, on_dir)
-            local fname = vim.api.nvim_buf_get_name(bufnr)
-            local root = go.find_tool_root(fname, go.TEMPL_TOOL)
-            if root then
-              on_dir(root)
-            elseif vim.fn.executable("templ") == 1 then
-              on_dir(vim.fs.root(fname, { "go.work", "go.mod", ".git" }))
-            end
-          end,
-          cmd = function(dispatchers, config)
-            local cwd = (config and config.root_dir) or vim.fn.getcwd()
-            local use_tool = go.dir_has_tool(cwd, go.TEMPL_TOOL)
-            local command = use_tool and { "go", "tool", go.TEMPL_TOOL, "lsp" } or { "templ", "lsp" }
-            return vim.lsp.rpc.start(command, dispatchers, { cwd = cwd })
-          end,
-        },
         -- OpenTofu language server (configured directly without the terraform extra).
         tofu_ls = {},
         ty = {

@@ -4,23 +4,19 @@ Use data and isolated behavioral probes together before adding, merging, or prun
 
 ## Workflow
 
-### 1. Measure real catalog usage
+### 1. Check startup context budgets
 
-- Run `dot context loads` per [context-loads](../../dot-cli/references/context-loads.md) across local `agy`, Copilot CLI, and Pi sessions, reading only paths and timestamps while excluding bulk catalog reviews.
-- Check `--json` fields `"created"` (`YYYY-MM-DD` or `null`) and `"is_new"` (`true`/`false`) so recent skills are not pruned as unused.
-- Expect text mode to append `name(new:YYYY-MM-DD)` to unloaded recent skills.
-- Account for repo-editing reads under `skills/<name>/...` in a dotfiles checkout, not only `~/.agents/skills/`.
+- Run `dot context` with `--details --check` to inspect global and local discovery token budgets, duplicate names, and on-demand file sizes.
+- Review each skill's `description` trigger against real prompts and neighboring skills so discovery tokens earn their cost.
 
 ```bash
-dot context loads --days 30 --json
-# Check startup discovery token budgets on every catalog edit:
 dot context --source . --project . --details --check
 ```
 
 ### 2. Decide whether to trim, merge, or retire
 
-- **Top-quartile loaded skills**: Trim model-known basics aggressively, tighten visual or security defaults, and match current tool versions.
-- **Zero-load mature skills (`>30` days)**: Inspect description triggers and overlap with neighboring owners per [package-rules.md](package-rules.md).
+- **High-token or frequently edited skills**: Trim model-known basics aggressively, tighten visual or security defaults, and match current tool versions.
+- **Overlapping or low-value skills**: Inspect description triggers and overlap with neighboring owners per [package-rules.md](package-rules.md).
 - **Thin unused siblings**: Merge them or demote to `.agents/skills/` or a plain `references/` note to cut discovery overhead.
 - **Over-budget files**: Move deep edge cases into `references/` to meet the token ceilings in [package-rules.md](package-rules.md#structure-budgets-and-authoring).
 

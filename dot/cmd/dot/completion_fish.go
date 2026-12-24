@@ -12,7 +12,7 @@ import (
 
 var (
 	fishPathCommands = []string{"privacy", "pull", "skill", "status", "trust"}
-	fishPathFlags    = map[string]bool{"config": true, "extract": true, "project": true, "schema": true, "skills": true, "source": true}
+	fishPathFlags    = map[string]bool{"config": true, "extract": true, "project": true, "schema": true, "source": true}
 	fishGlobalFlags  = map[string]bool{"config": true, "no-color": true}
 )
 

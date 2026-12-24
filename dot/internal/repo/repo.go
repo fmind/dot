@@ -151,9 +151,13 @@ func sortRepos(paths []string) []string {
 
 // FindGitRepositories resolves explicit paths or direct Git children of configured pull.directories.
 func FindGitRepositories(ctx context.Context, s *cli.State, paths []string) ([]string, error) {
+	home, err := s.ResolveHome()
+	if err != nil {
+		return nil, err
+	}
 	if len(paths) > 0 {
 		resolved, err := runner.RunParallel(ctx, concurrency, paths, func(c context.Context, p string) (string, error) {
-			root, err := GitRoot(c, s, config.ExpandPath(p, s.HomeDir()))
+			root, err := GitRoot(c, s, config.ExpandPath(p, home))
 			if err != nil {
 				return "", err
 			}
@@ -170,7 +174,7 @@ func FindGitRepositories(ctx context.Context, s *cli.State, paths []string) ([]s
 	}
 	var found []string
 	for _, configured := range cfg.Pull.Directories {
-		root := fsx.EvalReal(config.ExpandPath(configured, s.HomeDir()))
+		root := fsx.EvalReal(config.ExpandPath(configured, home))
 		repos, err := discoverWorkspaceRepos(root)
 		if err != nil {
 			return nil, err

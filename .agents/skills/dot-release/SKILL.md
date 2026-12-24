@@ -25,13 +25,12 @@ git fetch --tags origin
 ### 2. Sync docs and run quality gates
 
 - Align `README.md`, `AGENTS.md`, `dot_agents/AGENTS.md`, and skills with live `--help`, `mise tasks`, and JSON schemas.
-- Run formatting (which also refreshes guide indexes), the full check and test suite, completion checks, and starter tests, rerunning any gate invalidated by later fixes.
+- Run formatting (which also refreshes guide indexes), the full check and test suite, and completion checks, rerunning any gate invalidated by later fixes.
 
 ```bash
 mise run format
 mise run all
 mise run check:completions
-mise run test:starters
 ```
 
 ### 3. Smoke-test checkout `dot`

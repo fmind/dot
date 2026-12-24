@@ -45,8 +45,8 @@ func probeCmd(ctx context.Context, s *cli.State, args []string, timeout time.Dur
 	}
 	res, err := s.Runner.Run(ctx, args, runner.RunOptions{UnsetEnv: unset, Timeout: timeout, Check: false})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			return res, "", context.Canceled
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return res, "", cerr
 		}
 		if _, isTimeout := errors.AsType[*errs.TimeoutError](err); isTimeout {
 			return res, fmt.Sprintf("timed out (%gs)", timeout.Seconds()), nil
@@ -81,15 +81,14 @@ func toolVersionArgs(tool string) []string {
 	return []string{"--version"}
 }
 
-func checkSingleTool(ctx context.Context, s *cli.State, tool, miseBin, misePath string, deep bool) (CheckResult, error) {
+func checkSingleTool(ctx context.Context, s *cli.State, tool, resolvedMiseBin, misePath string, deep bool) (CheckResult, error) {
 	p, ok := s.Runner.Which(tool)
 	if !ok {
 		return CheckResult{Name: tool, Status: "fail", Details: "command not found", Condition: "missing"}, nil
 	}
-	if deep && tool != "mise" && miseBin != "" && misePath != "" {
+	if deep && tool != "mise" && resolvedMiseBin != "" && misePath != "" {
 		rp, _ := filepath.EvalSymlinks(p)
-		rm, _ := filepath.EvalSymlinks(miseBin)
-		if rp != "" && rp == rm {
+		if rp != "" && rp == resolvedMiseBin {
 			if direct, found := fsx.LookInPath(tool, misePath); found {
 				p = direct
 			}
@@ -131,8 +130,12 @@ func toolResults(ctx context.Context, s *cli.State, deep bool) ([]CheckResult, e
 	if err != nil {
 		return nil, err
 	}
+	resolvedMiseBin := ""
+	if miseBin != "" {
+		resolvedMiseBin, _ = filepath.EvalSymlinks(miseBin)
+	}
 	return runner.RunParallel(ctx, probeConcurrency, config.DoctorTools, func(c context.Context, tool string) (CheckResult, error) {
-		return checkSingleTool(c, s, tool, miseBin, misePath, true)
+		return checkSingleTool(c, s, tool, resolvedMiseBin, misePath, true)
 	})
 }
 
@@ -153,11 +156,8 @@ func runAuthSpec(ctx context.Context, s *cli.State, sp authSpec) (CheckResult, e
 	}
 	ready, custom, err := sp.fn(ctx)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			if ctx.Err() != nil {
-				return CheckResult{}, ctx.Err()
-			}
-			return CheckResult{}, err
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return CheckResult{}, cerr
 		}
 		if _, isTimeout := errors.AsType[*errs.TimeoutError](err); isTimeout {
 			return CheckResult{Name: sp.label, Status: "fail", Details: "auth check timed out; state unknown", Path: toolPath, Condition: "broken"}, nil
@@ -251,6 +251,9 @@ var dotSourcePathspecs = []string{
 	"dot/go.sum",
 	":(glob)dot/**/*.go",
 	":(exclude,glob)dot/**/*_test.go",
+	":(glob)dot/cmd/**/*.json",
+	":(glob)dot/internal/**/*.json",
+	":(exclude,glob)dot/**/testdata/**",
 }
 
 func formatProbeFailure(label, errMsg string, res runner.CommandResult) string {
@@ -443,7 +446,10 @@ func installedBinaryResults(ctx context.Context, s *cli.State, home, src string)
 }
 
 func installResults(ctx context.Context, s *cli.State) ([]CheckResult, error) {
-	home := s.HomeDir()
+	home, err := s.ResolveHome()
+	if err != nil {
+		return nil, err
+	}
 	if _, ok := s.Runner.Which("chezmoi"); !ok {
 		return []CheckResult{{Name: "dot", Status: "skip", Details: "chezmoi not installed", Condition: "skipped"}}, nil
 	}

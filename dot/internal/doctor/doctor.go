@@ -43,8 +43,7 @@ type CheckResult struct {
 	Group     string `json:"group,omitempty"`
 }
 
-func runDoctor(ctx context.Context, s *cli.State, cfg config.Config, fix, deep bool) ([]CheckResult, error) {
-	home := s.HomeDir()
+func runDoctor(ctx context.Context, s *cli.State, cfg config.Config, home string, fix, deep bool) ([]CheckResult, error) {
 	remedy := "free disk space or verify with `dot doctor --headroom`"
 	disk := diskResults(home)
 	for i := range disk {
@@ -273,7 +272,7 @@ func writeWorkstationText(s *cli.State, results []CheckResult, quiet bool) error
 	return nil
 }
 
-func runWorkstationDoctor(ctx context.Context, s *cli.State, opts Options) ([]CheckResult, error) {
+func runWorkstationDoctor(ctx context.Context, s *cli.State, home string, opts Options) ([]CheckResult, error) {
 	cfg, err := s.Config()
 	if err != nil {
 		return nil, err
@@ -282,7 +281,7 @@ func runWorkstationDoctor(ctx context.Context, s *cli.State, opts Options) ([]Ch
 	if opts.Deep && !opts.AsJSON {
 		cleanup = report.StatusLine(s.Stderr, "Running workstation & auth diagnostics...", s.NoColor)
 	}
-	results, err := runDoctor(ctx, s, cfg, opts.Fix, opts.Deep)
+	results, err := runDoctor(ctx, s, cfg, home, opts.Fix, opts.Deep)
 	cleanup()
 	if err != nil {
 		return nil, err
@@ -295,16 +294,19 @@ func runWorkstationDoctor(ctx context.Context, s *cli.State, opts Options) ([]Ch
 
 // Run executes `dot doctor` and writes text or JSON output.
 func Run(ctx context.Context, s *cli.State, opts Options) error {
+	home, err := s.ResolveHome()
+	if err != nil {
+		return err
+	}
 	var results []CheckResult
-	var err error
 	if opts.Headroom {
 		if opts.Fix || opts.Deep {
 			return errs.NewUsage("--headroom cannot be combined with --fix or --deep")
 		}
-		results = headroomResults(ctx, s.HomeDir(), s.Runner)
+		results = headroomResults(ctx, home, s.Runner)
 		err = writeHeadroom(s, results, opts.AsJSON, opts.Quiet)
 	} else {
-		results, err = runWorkstationDoctor(ctx, s, opts)
+		results, err = runWorkstationDoctor(ctx, s, home, opts)
 	}
 	if err != nil {
 		return err

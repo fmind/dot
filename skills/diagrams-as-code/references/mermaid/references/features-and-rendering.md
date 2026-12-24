@@ -66,5 +66,5 @@ custom_fences = [
 
 ## Themed exports and font tables
 
-- **Themed exports**: Put theme settings from `~/.agents/themes/mermaid/fmind.json` in standalone `.mmd` frontmatter (no `mmdc`, no `look`, `xyChart` nested in `themeVariables`) before running `mermaid render`.
+- **Themed exports**: Put theme settings from `~/.agents/themes/mermaid/fmind.json` in standalone `.mmd` frontmatter (no `mmdc`, no `look`, no `layout: dagre`, `xyChart` nested in `themeVariables`) before running `mermaid render`. Because Mermaid v13 removed `themeCSS`, host pages can include `~/.agents/themes/mermaid/fmind.css` for borderless flowchart/state edge labels, sequence text halos, and calm dark-mode subgraphs, notes, lifelines, and mindmap branches.
 - **Font tables**: `mermaid font-table` builds JSON width tables, but `fontTables` is JS-API-only (`initialize({ fontTables })`), requiring a Node wrapper if standalone Google Sans SVGs clip labels.

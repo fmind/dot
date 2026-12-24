@@ -2,7 +2,6 @@ package repo
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -10,14 +9,16 @@ import (
 	"time"
 
 	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
 // PullOptions configures `dot pull`.
 type PullOptions struct {
-	Paths []string
-	Quiet bool
+	Paths  []string
+	AsJSON bool
+	Quiet  bool
 }
 
 // PullResult records the outcome of fast-forward pulling one Git repository.
@@ -36,8 +37,8 @@ func applyPullStep(ctx context.Context, s *cli.State, dir string, res *PullResul
 	localDeadline := time.Now().Add(statusTimeout)
 	bi, err := readBranchStatus(ctx, s, dir, localDeadline)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			return context.Canceled
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return cerr
 		}
 		res.Error = err.Error()
 		return nil
@@ -62,8 +63,8 @@ func applyPullStep(ctx context.Context, s *cli.State, dir string, res *PullResul
 	}
 	if bi.behind > 0 {
 		if _, err := runGit(ctx, s, dir, []string{"merge", "--ff-only", "@{u}"}, localDeadline); err != nil {
-			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-				return context.Canceled
+			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+				return cerr
 			}
 			res.Error = err.Error()
 			return nil
@@ -77,8 +78,8 @@ func pullOne(ctx context.Context, s *cli.State, dir string) (PullResult, error) 
 	res := PullResult{Path: dir}
 	bi, err := readBranchStatus(ctx, s, dir, time.Now().Add(statusTimeout))
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			return PullResult{}, context.Canceled
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return PullResult{}, cerr
 		}
 		res.Error = err.Error()
 		return res, nil
@@ -93,8 +94,8 @@ func pullOne(ctx context.Context, s *cli.State, dir string) (PullResult, error) 
 		return res, nil
 	}
 	if err := fetchRepo(ctx, s, dir, time.Now().Add(pullTimeout)); err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			return PullResult{}, context.Canceled
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return PullResult{}, cerr
 		}
 		res.Error = err.Error()
 		return res, nil
@@ -119,7 +120,7 @@ func RunPull(ctx context.Context, s *cli.State, opts PullOptions) error {
 		return err
 	}
 	cleanup := func() {}
-	if len(repos) > 0 {
+	if len(repos) > 0 && !opts.AsJSON {
 		cleanup = report.StatusLine(s.Stderr, fmt.Sprintf("Pulling %d repositories...", len(repos)), s.NoColor)
 	}
 	results, err := runner.RunParallel(ctx, concurrency, repos, func(c context.Context, dir string) (PullResult, error) {
@@ -136,6 +137,9 @@ func RunPull(ctx context.Context, s *cli.State, opts PullOptions) error {
 		}
 	}
 	visible := results
+	if visible == nil {
+		visible = make([]PullResult, 0)
+	}
 	if opts.Quiet {
 		visible = make([]PullResult, 0)
 		for _, r := range results {
@@ -143,6 +147,21 @@ func RunPull(ctx context.Context, s *cli.State, opts PullOptions) error {
 				visible = append(visible, r)
 			}
 		}
+	}
+	if opts.AsJSON {
+		if err := report.WriteJSON(s.Stdout, struct {
+			Passed       bool         `json:"passed"`
+			Repositories []PullResult `json:"repositories"`
+		}{
+			Passed:       failures == 0,
+			Repositories: visible,
+		}); err != nil {
+			return err
+		}
+		if failures > 0 {
+			return &errs.SilentExitError{Code: 1}
+		}
+		return nil
 	}
 	if len(results) == 0 {
 		_, err := io.WriteString(s.Stdout, "No git repositories found in configured pull directories.\n")

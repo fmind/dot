@@ -2,11 +2,13 @@ package report_test
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/report"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 var ansiSGR = regexp.MustCompile(`\x1b\[[0-9;]*m`)
@@ -15,16 +17,11 @@ func stripANSI(s string) string {
 	return ansiSGR.ReplaceAllString(s, "")
 }
 
-type ttyBuffer struct {
-	bytes.Buffer
-}
-
-func (t *ttyBuffer) IsTTY() bool { return true }
-
 func TestWriteTablePlainStyledAndClipped(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("FORCE_COLOR", "")
 	t.Setenv("CLICOLOR_FORCE", "")
+	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "xterm-256color")
 
 	rows := [][]string{{"alpha", "10", ""}, {"b", "2", "ok"}}
@@ -37,7 +34,7 @@ func TestWriteTablePlainStyledAndClipped(t *testing.T) {
 		t.Fatalf("plain =\n%q\nwant\n%q", plain.String(), wantPlain)
 	}
 
-	var styled ttyBuffer
+	var styled testkit.TTYBuffer
 	err := report.WriteTable(&styled, []string{"NAME", "COUNT", "NOTE"}, rows, report.TableOptions{
 		RightCols: []int{1},
 		CellStyle: func(_, col int, val string) string {
@@ -65,16 +62,35 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("FORCE_COLOR", "")
 	t.Setenv("CLICOLOR_FORCE", "")
+	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "xterm-256color")
 
 	if report.UseColor(&bytes.Buffer{}, false) {
 		t.Fatal("pipe should not use color")
 	}
-	if !report.UseColor(&ttyBuffer{}, false) {
+	if !report.UseColor(&testkit.TTYBuffer{}, false) {
 		t.Fatal("tty should use color")
 	}
+	t.Setenv("CLICOLOR", "0")
+	if report.UseColor(&testkit.TTYBuffer{}, false) {
+		t.Fatal("CLICOLOR=0 should disable color on tty")
+	}
+	t.Setenv("FORCE_COLOR", "1")
+	if !report.UseColor(&testkit.TTYBuffer{}, false) {
+		t.Fatal("FORCE_COLOR=1 should override CLICOLOR=0")
+	}
+	t.Setenv("FORCE_COLOR", "")
+	t.Setenv("CLICOLOR_FORCE", "1")
+	if !report.UseColor(&testkit.TTYBuffer{}, false) {
+		t.Fatal("CLICOLOR_FORCE=1 should override CLICOLOR=0")
+	}
+	t.Setenv("CLICOLOR_FORCE", "")
+	if report.UseColor(&testkit.TTYBuffer{}, true) {
+		t.Fatal("--no-color should disable color")
+	}
+	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "dumb")
-	if report.UseColor(&ttyBuffer{}, false) {
+	if report.UseColor(&testkit.TTYBuffer{}, false) {
 		t.Fatal("TERM=dumb should disable color")
 	}
 	t.Setenv("FORCE_COLOR", "1")
@@ -85,7 +101,7 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 		t.Fatal("--no-color should override FORCE_COLOR")
 	}
 	t.Setenv("NO_COLOR", "1")
-	if report.UseColor(&ttyBuffer{}, false) {
+	if report.UseColor(&testkit.TTYBuffer{}, false) {
 		t.Fatal("NO_COLOR should disable color")
 	}
 
@@ -96,7 +112,7 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 	if pipeErr.Len() != 0 {
 		t.Fatalf("pipe status line wrote %q", pipeErr.String())
 	}
-	var ttyErr ttyBuffer
+	var ttyErr testkit.TTYBuffer
 	done := report.StatusLine(&ttyErr, "Working...", false)
 	done()
 	if !strings.Contains(ttyErr.String(), "\r\x1b[2mWorking...\x1b[0m") || !strings.HasSuffix(ttyErr.String(), "\r\x1b[K") {
@@ -105,12 +121,6 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	if got := report.DisplayPath(home + "/sub/file"); got != "~/sub/file" {
-		t.Fatalf("DisplayPath = %q, want ~/sub/file", got)
-	}
-	if got := report.DisplayPath("/var/other"); got != "/var/other" {
-		t.Fatalf("DisplayPath = %q, want /var/other", got)
-	}
 	if got := report.DisplayPathInHome(home+"/nested/cfg.json", home); got != "~/nested/cfg.json" {
 		t.Fatalf("DisplayPathInHome = %q, want ~/nested/cfg.json", got)
 	}
@@ -122,7 +132,7 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 	}
 
 	var jsonPipe bytes.Buffer
-	var jsonTTY ttyBuffer
+	var jsonTTY testkit.TTYBuffer
 	payload := map[string]int{"a": 1, "b": 2}
 	if err := report.WriteJSON(&jsonPipe, payload); err != nil {
 		t.Fatal(err)
@@ -138,7 +148,7 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 	}
 
 	t.Setenv("TERM", "dumb")
-	var jsonDumbTTY ttyBuffer
+	var jsonDumbTTY testkit.TTYBuffer
 	if err := report.WriteJSON(&jsonDumbTTY, payload); err != nil {
 		t.Fatal(err)
 	}
@@ -149,19 +159,57 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 	if got := report.FormatInt(1234567); got != "1,234,567" {
 		t.Fatalf("FormatInt = %q, want 1,234,567", got)
 	}
+
+	t.Setenv("TERM", "xterm-256color")
+	var errPipe bytes.Buffer
+	if err := report.WriteJSONError(&errPipe, "usage_error", "bad flag", ""); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.TrimSpace(errPipe.String()), "\n") {
+		t.Fatalf("pipe JSON error must be compact: %q", errPipe.String())
+	}
+	if strings.Contains(errPipe.String(), `"hint"`) {
+		t.Fatalf("empty hint must be omitted: %q", errPipe.String())
+	}
+	var envNoHint report.ErrorEnvelope
+	if err := json.Unmarshal(errPipe.Bytes(), &envNoHint); err != nil || envNoHint.ErrorCode != "usage_error" || envNoHint.Message != "bad flag" || envNoHint.Hint != "" {
+		t.Fatalf("unexpected error envelope without hint: %v %+v (%q)", err, envNoHint, errPipe.String())
+	}
+
+	var errTTY testkit.TTYBuffer
+	if err := report.WriteJSONError(&errTTY, "runtime_error", "boom", "Retry later."); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.TrimSpace(errTTY.String()), "\n  ") {
+		t.Fatalf("TTY JSON error must be indented: %q", errTTY.String())
+	}
+	var envWithHint report.ErrorEnvelope
+	if err := json.Unmarshal(errTTY.Bytes(), &envWithHint); err != nil || envWithHint.ErrorCode != "runtime_error" || envWithHint.Message != "boom" || envWithHint.Hint != "Retry later." {
+		t.Fatalf("unexpected error envelope with hint: %v %+v (%q)", err, envWithHint, errTTY.String())
+	}
+
+	t.Setenv("TERM", "dumb")
+	var errDumbTTY testkit.TTYBuffer
+	if err := report.WriteJSONError(&errDumbTTY, "runtime_error", "boom", ""); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.TrimSpace(errDumbTTY.String()), "\n") {
+		t.Fatalf("TERM=dumb TTY JSON error must be compact: %q", errDumbTTY.String())
+	}
 }
 
 func TestWriteTableSanitizesUntrustedCellsOnTTY(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("FORCE_COLOR", "")
 	t.Setenv("CLICOLOR_FORCE", "")
+	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "xterm-256color")
 
 	rows := [][]string{
 		{"bad\x1b[31mred\x1b[0m", "bidi\u202e\u009b31m\r\ntag\U000e0061fill\u3164"},
 		{"ok\u2705\ufe0f", "clean"},
 	}
-	var tty ttyBuffer
+	var tty testkit.TTYBuffer
 	if err := report.WriteTable(&tty, []string{"NAME", "DETAIL"}, rows, report.TableOptions{NoColor: true}); err != nil {
 		t.Fatal(err)
 	}

@@ -34,8 +34,11 @@ const (
 	defaultTimeout        = "20m"
 	maxTimeoutSeconds     = 24 * 60 * 60
 	maxExtractBytes       = 20 * 1024 * 1024
+	maxManifestLines      = 2000
 	gitTimeout            = 30 * time.Second
 )
+
+var rootDocCandidates = []string{"AGENTS.md", "DESIGN.md", "SECURITY.md"}
 
 var (
 	timeoutSpecRE = regexp.MustCompile(`^\s*(\d+)\s*([smh]?)\s*$`)
@@ -195,6 +198,17 @@ func runGit(ctx context.Context, r runner.Runner, cwd string, args ...string) (r
 	})
 }
 
+func gitErrorDetail(res runner.CommandResult) string {
+	detail := runner.DiagnosticLine(res.Stderr, 160)
+	if detail == "" {
+		detail = runner.DiagnosticLine(res.Stdout, 160)
+	}
+	if detail == "" {
+		return fmt.Sprintf("exit %d", res.ReturnCode)
+	}
+	return detail
+}
+
 func findRepoRoot(ctx context.Context, r runner.Runner, start string) (string, error) {
 	res, err := runGit(ctx, r, start, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -202,14 +216,7 @@ func findRepoRoot(ctx context.Context, r runner.Runner, start string) (string, e
 	}
 	top := strings.TrimRight(res.Stdout, "\r\n")
 	if res.ReturnCode != 0 || strings.TrimSpace(top) == "" {
-		detail := strings.TrimSpace(res.Stderr)
-		if detail == "" {
-			detail = strings.TrimSpace(res.Stdout)
-		}
-		if detail == "" {
-			detail = fmt.Sprintf("exit %d", res.ReturnCode)
-		}
-		return "", errors.New("git rev-parse --show-toplevel failed: " + detail)
+		return "", errors.New("git rev-parse --show-toplevel failed: " + gitErrorDetail(res))
 	}
 	resolved, err := filepath.EvalSymlinks(top)
 	if err != nil {
@@ -235,7 +242,10 @@ func checkSuspectDir(dir string) error {
 		}
 		entries, err := os.ReadDir(rootDir)
 		if err != nil {
-			continue // missing or unreadable customization root has no plugin entries to flag
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+				continue
+			}
+			return fmt.Errorf("refusing unreadable repo agent path %s: %w", rootDir, err)
 		}
 		for _, e := range entries {
 			if strings.HasPrefix(strings.ToLower(e.Name()), "plugins") {
@@ -308,6 +318,32 @@ func checkContextBudget(repoRoot, home string) error {
 	return errors.New("dot context --check failed: " + strings.Join(reasons, ", "))
 }
 
+func truncateManifest(raw string) string {
+	trimmed := strings.TrimRight(raw, "\n")
+	if trimmed == "" {
+		return ""
+	}
+	lines := strings.Split(trimmed, "\n")
+	if len(lines) <= maxManifestLines {
+		return strings.Join(lines, "\n") + "\n"
+	}
+	return fmt.Sprintf("%s\n# ... truncated after %d tracked files\n", strings.Join(lines[:maxManifestLines], "\n"), maxManifestLines)
+}
+
+func presentRootDocs(repoRoot string) string {
+	var found []string
+	for _, name := range rootDocCandidates {
+		info, err := os.Stat(filepath.Join(repoRoot, name))
+		if err == nil && info.Mode().IsRegular() {
+			found = append(found, name)
+		}
+	}
+	if len(found) == 0 {
+		return "none"
+	}
+	return strings.Join(found, ", ")
+}
+
 func captureEvidence(ctx context.Context, r runner.Runner, repoRoot, workDir string) error {
 	diff, err := runGit(ctx, r, repoRoot, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "HEAD")
 	if err != nil {
@@ -320,33 +356,29 @@ func captureEvidence(ctx context.Context, r runner.Runner, repoRoot, workDir str
 		}
 	}
 	if diff.ReturnCode != 0 {
-		detail := strings.TrimSpace(diff.Stderr)
-		if detail == "" {
-			detail = strings.TrimSpace(diff.Stdout)
-		}
-		if detail == "" {
-			detail = fmt.Sprintf("exit %d", diff.ReturnCode)
-		}
-		return errors.New("git diff failed: " + detail)
+		return errors.New("git diff failed: " + gitErrorDetail(diff))
 	}
 	status, err := runGit(ctx, r, repoRoot, "-c", "core.quotepath=false", "status", "--short")
 	if err != nil {
 		return fmt.Errorf("git status failed: %w", err)
 	}
 	if status.ReturnCode != 0 {
-		detail := strings.TrimSpace(status.Stderr)
-		if detail == "" {
-			detail = strings.TrimSpace(status.Stdout)
-		}
-		if detail == "" {
-			detail = fmt.Sprintf("exit %d", status.ReturnCode)
-		}
-		return errors.New("git status failed: " + detail)
+		return errors.New("git status failed: " + gitErrorDetail(status))
+	}
+	manifest, err := runGit(ctx, r, repoRoot, "-c", "core.quotepath=false", "ls-files")
+	if err != nil {
+		return fmt.Errorf("git ls-files failed: %w", err)
+	}
+	if manifest.ReturnCode != 0 {
+		return errors.New("git ls-files failed: " + gitErrorDetail(manifest))
 	}
 	if err := os.WriteFile(filepath.Join(workDir, "working.diff"), []byte(diff.Stdout), 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(workDir, "files.txt"), []byte(status.Stdout), 0o600)
+	if err := os.WriteFile(filepath.Join(workDir, "files.txt"), []byte(status.Stdout), 0o600); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(workDir, "manifest.txt"), []byte(truncateManifest(manifest.Stdout)), 0o600)
 }
 
 func isMacSystemSymlink(p string) bool {
@@ -576,7 +608,11 @@ func prepareCodeRun(ctx context.Context, state *dotcli.State, opts Options, cwd,
 		return "", "", "", err
 	}
 	if !opts.SkipContextCheck {
-		if err := checkContextBudget(repoRoot, state.HomeDir()); err != nil {
+		home, err := state.ResolveHome()
+		if err != nil {
+			return "", "", "", err
+		}
+		if err := checkContextBudget(repoRoot, home); err != nil {
 			return "", "", "", err
 		}
 	}
@@ -586,10 +622,12 @@ func prepareCodeRun(ctx context.Context, state *dotcli.State, opts Options, cwd,
 	prompt = opts.Prompt
 	if prompt == "" {
 		prompt = fmt.Sprintf(
-			"Read %s, %s, and referenced files under %s using absolute paths against your Audit Rubric.",
+			"Read %s (diff), %s (status), %s (tracked files), and referenced files under %s using absolute paths against your Audit Rubric. Root docs present: %s.",
 			filepath.Join(workDir, "working.diff"),
 			filepath.Join(workDir, "files.txt"),
+			filepath.Join(workDir, "manifest.txt"),
 			repoRoot,
+			presentRootDocs(repoRoot),
 		)
 	}
 	return `{"allowNonWorkspaceAccess":false}`, prompt, repoRoot, nil
@@ -604,7 +642,11 @@ func prepareFactcheckRun(state *dotcli.State, opts Options, workDir string) (set
 	if err := os.WriteFile(target, extractBytes, 0o600); err != nil {
 		return "", "", "", err
 	}
-	settingsJSON, err = buildFactcheckSettings(state.HomeDir())
+	home, err := state.ResolveHome()
+	if err != nil {
+		return "", "", "", err
+	}
+	settingsJSON, err = buildFactcheckSettings(home)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -616,12 +658,9 @@ func prepareFactcheckRun(state *dotcli.State, opts Options, workDir string) (set
 }
 
 func formatAgyFailure(returnCode int, stdout, stderr string) error {
-	detail := strings.TrimSpace(stderr)
+	detail := runner.DiagnosticLine(stderr, 400)
 	if detail == "" {
-		detail = strings.TrimSpace(stdout)
-	}
-	if len(detail) > 400 {
-		detail = detail[:400]
+		detail = runner.DiagnosticLine(stdout, 400)
 	}
 	return fmt.Errorf("agy exited with status %d: %s", returnCode, detail)
 }

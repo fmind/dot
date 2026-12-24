@@ -30,22 +30,20 @@ type Options struct {
 	Force    bool
 	DryRun   bool
 	Check    bool
+	AsJSON   bool
 	Quiet    bool
 	Grants   []string
 }
 
-type dryRunProvider struct {
-	Provider     string     `json:"provider"`
-	Host         string     `json:"host,omitempty"`
-	Scopes       []string   `json:"scopes,omitempty"`
-	RemoveScopes []string   `json:"remove_scopes,omitempty"`
-	Commands     [][]string `json:"commands"`
+type checkProvider struct {
+	Provider string `json:"provider"`
+	Status   string `json:"status"`
+	Error    string `json:"error,omitempty"`
 }
 
-type checkProvider struct {
-	Provider string
-	Status   string
-	Error    string
+type dryRunProvider struct {
+	Provider string     `json:"provider"`
+	Commands [][]string `json:"commands"`
 }
 
 func requireTTY(s *cli.State, tool string) error {
@@ -62,7 +60,6 @@ func executeInteractive(ctx context.Context, s *cli.State, args []string) error 
 	if err := requireTTY(s, args[0]); err != nil {
 		return err
 	}
-	defer s.ClearProbes()
 	code, err := s.Runner.Interactive(ctx, args, runner.InteractiveOptions{
 		Stdin:  s.Stdin,
 		Stdout: s.Stdout,
@@ -128,6 +125,9 @@ func validateLoginOptions(opts Options) error {
 	}
 	if opts.Check && len(opts.Grants) > 0 {
 		return errs.NewUsage("--check cannot be combined with --grant")
+	}
+	if opts.AsJSON && !opts.Check && !opts.DryRun {
+		return errs.NewUsage("--json is supported only with --check or --dry-run")
 	}
 	if len(opts.Grants) > 0 && opts.Provider != "github" && opts.Provider != "workspace" {
 		return errs.NewUsage("--grant is supported only on github and workspace")
@@ -198,23 +198,37 @@ func Run(ctx context.Context, s *cli.State, opts Options) error {
 
 func runDryRun(s *cli.State, providers []string, opts Options) error {
 	var allCmds [][]string
+	planned := make([]dryRunProvider, 0, len(providers))
 	for _, p := range providers {
-		var plan dryRunProvider
+		var cmds [][]string
 		var err error
 		switch p {
 		case "github":
-			plan, _, err = planGitHub(opts.Grants, len(opts.Grants) == 0)
+			cmds, _, err = planGitHub(opts.Grants, len(opts.Grants) == 0)
 		case "workspace":
-			plan, _, err = planWorkspace(s, opts.Grants)
+			cmds, _, err = planWorkspace(s, opts.Grants)
 		case "gcp":
-			plan = planGCP()
+			cmds = planGCP()
 		default:
 			return errs.NewUsage("unknown provider: " + p)
 		}
 		if err != nil {
 			return err
 		}
-		allCmds = append(allCmds, plan.Commands...)
+		if cmds == nil {
+			cmds = [][]string{}
+		}
+		planned = append(planned, dryRunProvider{Provider: p, Commands: cmds})
+		allCmds = append(allCmds, cmds...)
+	}
+	if opts.AsJSON {
+		return report.WriteJSON(s.Stdout, struct {
+			Mode      string           `json:"mode"`
+			Providers []dryRunProvider `json:"providers"`
+		}{
+			Mode:      "dry_run",
+			Providers: planned,
+		})
 	}
 	return writeDryRun(s, allCmds)
 }
@@ -223,11 +237,8 @@ func runCheck(ctx context.Context, s *cli.State, providers []string, remedy stri
 	results, err := runner.RunParallel(ctx, max(1, len(providers)), providers, func(c context.Context, p string) (checkProvider, error) {
 		ready, err := ProviderReady(c, s, p, true)
 		if err != nil {
-			if errors.Is(err, context.Canceled) || c.Err() != nil {
-				if c.Err() != nil {
-					return checkProvider{}, c.Err()
-				}
-				return checkProvider{}, err
+			if cerr := runner.CanceledErr(c, err); cerr != nil {
+				return checkProvider{}, cerr
 			}
 			return checkProvider{Provider: p, Status: "unknown", Error: err.Error()}, nil
 		}
@@ -241,7 +252,19 @@ func runCheck(ctx context.Context, s *cli.State, providers []string, remedy stri
 	}
 	passed := allProvidersReady(results)
 	shown := filterCheckProviders(results, opts.Quiet)
-	if err := writeCheckText(s, shown, passed, remedy); err != nil {
+	if opts.AsJSON {
+		if err := report.WriteJSON(s.Stdout, struct {
+			Mode      string          `json:"mode"`
+			Passed    bool            `json:"passed"`
+			Providers []checkProvider `json:"providers"`
+		}{
+			Mode:      "check",
+			Passed:    passed,
+			Providers: shown,
+		}); err != nil {
+			return err
+		}
+	} else if err := writeCheckText(s, shown, passed, remedy); err != nil {
 		return err
 	}
 	if !passed {

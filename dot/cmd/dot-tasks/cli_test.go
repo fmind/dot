@@ -23,7 +23,7 @@ func TestDotTasksInProcess(t *testing.T) {
 		return out.String(), errBuf.String(), code
 	}
 
-	if out, _, code := execTasks("--help"); code != 0 || strings.Contains(out, "source-digest") || !strings.Contains(out, "build") || !strings.Contains(out, "deploy") || !strings.Contains(out, "repo-checks") {
+	if out, _, code := execTasks("--help"); code != 0 || strings.Contains(out, "source-digest") || !strings.Contains(out, "build") || !strings.Contains(out, "coverage") || !strings.Contains(out, "deploy") || !strings.Contains(out, "repo-checks") {
 		t.Fatalf("--help = (%q, %d)", out, code)
 	}
 
@@ -32,6 +32,9 @@ func TestDotTasksInProcess(t *testing.T) {
 		{"source-digest"},
 		{"build", "extra"},
 		{"completions", "extra"},
+		{"coverage", "extra"},
+		{"coverage", "--min", "-1"},
+		{"coverage", "--min-pkg", "101"},
 		{"deploy", "extra"},
 		{"skill-contracts", "extra"},
 		{"theme-pin", "extra"},

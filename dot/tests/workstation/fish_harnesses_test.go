@@ -40,6 +40,7 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 				`printf "PATH=%s\n" "$PATH"` + "\n" +
 				`printf "MISE_SHELL=%s\n" "${MISE_SHELL:-unset}"` + "\n" +
 				`printf "__MISE_DIFF=%s\n" "${__MISE_DIFF:-unset}"` + "\n" +
+				`printf "GIT_EDITOR=%s\n" "${GIT_EDITOR:-unset}"` + "\n" +
 				`printf "GIT_TERMINAL_PROMPT=%s\n" "${GIT_TERMINAL_PROMPT:-unset}"` + "\n" +
 				`printf "GH_PROMPT_DISABLED=%s\n" "${GH_PROMPT_DISABLED:-unset}"` + "\n" +
 				`printf "CLOUDSDK_CORE_DISABLE_PROMPTS=%s\n" "${CLOUDSDK_CORE_DISABLE_PROMPTS:-unset}"` + "\n" +
@@ -101,6 +102,7 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 			for k, want := range map[string]string{
 				"MISE_SHELL":                      "unset",
 				"__MISE_DIFF":                     "unset",
+				"GIT_EDITOR":                      "false",
 				"GIT_TERMINAL_PROMPT":             "0",
 				"GH_PROMPT_DISABLED":              "1",
 				"CLOUDSDK_CORE_DISABLE_PROMPTS":   "1",
@@ -204,6 +206,19 @@ func TestDotHarnessExitCodesAndMiseDataDir(t *testing.T) {
 	if diff := cmp.Diff([]string{"CHILD=--version", "AFTER=ok"}, splitLines(fishRes.Stdout)); diff != "" {
 		t.Fatalf("fish wrapper output mismatch (-want +got):\n%s\nfull result: %+v", diff, fishRes)
 	}
+
+	t.Run("executable_path_with_equals", func(t *testing.T) {
+		t.Parallel()
+		eqDir := filepath.Join(tmp, "dir=1")
+		testkit.WriteExecutable(t, filepath.Join(eqDir, "eq-harness"), "#!/bin/sh\nprintf \"OK=%s\\n\" \"$*\"\n", 0o755)
+		eqRes := testkit.Run(t, testkit.RunOpts{
+			Env:     []string{"HOME=" + tmp, "PATH=" + eqDir + ":/usr/bin:/bin"},
+			Timeout: 10 * time.Second,
+		}, dotHarness, "eq-harness", "arg1")
+		if eqRes.ExitCode != 0 || eqRes.Stdout != "OK=arg1\n" {
+			t.Fatalf("dot-harness failed with '=' in binary path: %+v", eqRes)
+		}
+	})
 }
 
 func TestShellSecretExportsAreRetired(t *testing.T) {

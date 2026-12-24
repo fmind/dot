@@ -10,15 +10,15 @@ git:
     - name: delta unified
       command: delta --paging=never --side-by-side=false
 gui:
-  sidePanelWidth: 0.3
-  expandFocusedSidePanel: true
   commitAuthorLongLength: 22
   commitHashLength: 7
+  expandFocusedSidePanel: true
   filterMode: fuzzy
-  showDivergenceFromBaseBranch: arrowAndNumber
   scrollHeight: 5
   scrollPastBottom: false
   showCommandLog: false
+  showDivergenceFromBaseBranch: arrowAndNumber
+  sidePanelWidth: 0.3
   nerdFontsVersion: "3"
   # The fmind theme lives in theme.yml, merged through LG_CONFIG_FILE (env.fish).
 os:

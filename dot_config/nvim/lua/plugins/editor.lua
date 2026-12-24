@@ -29,6 +29,8 @@ return {
   {
     "folke/snacks.nvim",
     opts = {
+      -- Keep directory diff mode (`nvim -d`, `git dt`) free for built-in nvim.difftool.
+      explorer = { replace_netrw = not vim.o.diff },
       scroll = { enabled = false },
       -- Force Kitty graphics inside Zellij (0.45+ supports it).
       image = { force = vim.env.ZELLIJ ~= nil },

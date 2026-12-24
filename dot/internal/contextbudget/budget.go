@@ -241,15 +241,12 @@ func BuildReport(project, globalRoot, source, home string) (Report, error) {
 	}, nil
 }
 
-func writeContextOutput(s *cli.State, rep Report, opts Options) error {
+func writeContextOutput(s *cli.State, rep Report, home string, opts Options) error {
 	if opts.AsJSON {
-		if err := report.WriteJSON(s.Stdout, rep); err != nil {
-			return err
+		if opts.Quiet {
+			rep.Entries = []Entry{}
 		}
-		if opts.Check && !rep.Passed {
-			_ = writeCheckErrors(s.Stderr, rep)
-		}
-		return nil
+		return report.WriteJSON(s.Stdout, rep)
 	}
 	if (opts.Check || opts.Quiet) && rep.Passed && !opts.Details {
 		return writePassLine(s.Stdout, rep, opts.Quiet, s.NoColor)
@@ -257,7 +254,7 @@ func writeContextOutput(s *cli.State, rep Report, opts Options) error {
 	if opts.Quiet && !rep.Passed {
 		return writeCheckErrors(s.Stdout, rep)
 	}
-	return printReport(s.Stdout, rep, opts.Details, s.NoColor)
+	return printReport(s.Stdout, rep, home, opts.Details, s.NoColor)
 }
 
 // Run executes `dot context` and writes human or JSON output.
@@ -265,11 +262,15 @@ func Run(s *cli.State, opts Options) error {
 	if opts.Quiet && opts.Details {
 		return errs.NewUsage("--quiet cannot be combined with --details")
 	}
-	rep, err := BuildReport(opts.Project, "", opts.Source, s.HomeDir())
+	home, err := s.ResolveHome()
 	if err != nil {
 		return err
 	}
-	if err := writeContextOutput(s, rep, opts); err != nil {
+	rep, err := BuildReport(opts.Project, "", opts.Source, home)
+	if err != nil {
+		return err
+	}
+	if err := writeContextOutput(s, rep, home, opts); err != nil {
 		return err
 	}
 	if opts.Check && !rep.Passed {
@@ -278,12 +279,12 @@ func Run(s *cli.State, opts Options) error {
 	return nil
 }
 
-func printReport(w io.Writer, rep Report, details, noColor bool) error {
+func printReport(w io.Writer, rep Report, home string, details, noColor bool) error {
 	scopes := []string{"global", "local", "combined"}
 	if err := writeBudgetSummaryTable(w, rep, scopes, noColor); err != nil {
 		return err
 	}
-	if err := writeDuplicateSections(w, rep, report.UseColor(w, noColor)); err != nil {
+	if err := writeDuplicateSections(w, rep, home, report.UseColor(w, noColor)); err != nil {
 		return err
 	}
 	if details {
@@ -354,7 +355,7 @@ func summaryCellStyle(rep Report, scope string, col int, cell string) string {
 	return ""
 }
 
-func writeDuplicateList(w io.Writer, title string, items []DuplicateItem, guidance string, color bool) error {
+func writeDuplicateList(w io.Writer, title string, items []DuplicateItem, guidance, home string, color bool) error {
 	if len(items) == 0 {
 		return nil
 	}
@@ -366,7 +367,7 @@ func writeDuplicateList(w io.Writer, title string, items []DuplicateItem, guidan
 			return err
 		}
 		for _, p := range item.Paths {
-			if _, err := io.WriteString(w, "    "+report.DisplayPath(p)+"\n"); err != nil {
+			if _, err := io.WriteString(w, "    "+report.DisplayPathInHome(p, home)+"\n"); err != nil {
 				return err
 			}
 		}
@@ -375,11 +376,11 @@ func writeDuplicateList(w io.Writer, title string, items []DuplicateItem, guidan
 	return err
 }
 
-func writeDuplicateSections(w io.Writer, rep Report, color bool) error {
-	if err := writeDuplicateList(w, "Duplicate skill names (FAIL)", rep.Duplicates, DuplicateGuidance, color); err != nil {
+func writeDuplicateSections(w io.Writer, rep Report, home string, color bool) error {
+	if err := writeDuplicateList(w, "Duplicate skill names (FAIL)", rep.Duplicates, DuplicateGuidance, home, color); err != nil {
 		return err
 	}
-	if err := writeDuplicateList(w, "Duplicate subagent names (FAIL)", rep.DuplicateSubagents, DuplicateSubagentGuidance, color); err != nil {
+	if err := writeDuplicateList(w, "Duplicate subagent names (FAIL)", rep.DuplicateSubagents, DuplicateSubagentGuidance, home, color); err != nil {
 		return err
 	}
 	if len(rep.Warnings) == 0 {

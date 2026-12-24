@@ -21,14 +21,19 @@ Apply the full contract below to published multi-command CLIs, keep small standa
 - **Safe verbosity**: Never let `-v` or debug flags dump raw tracebacks, auth headers, or secrets on external streams.
 - **Standard exit codes**: Exit `0` on success, `1` on runtime failure, `2` on usage errors, `130` on `SIGINT`, and `143` on `SIGTERM`, closing cleanly on broken pipes.
 - **Pipe conventions**: Support `-` for stdin and stdout when streaming files or payloads.
-- **Machine JSON contract**: Emit one schema-stable JSON object on stdout, pretty on TTY and compact on pipes, with `error_code` on structured errors and empty stdout on pre-report failures.
+- **Machine JSON contract**: Keep plain text as the default everywhere and require explicit `--json`, never auto-flipping format on non-TTY pipes or ambient agent env vars. Emit one schema-stable JSON object on stdout, pretty on interactive TTYs and compact on pipes or `TERM=dumb`, keeping stdout empty on pre-report failures and emitting a JSON error envelope (`error_code`, `message`, optional `hint`) on stderr when `--json` is active.
+- **Streaming NDJSON**: Reserve single-object `--json` for bounded probes and expose `--jsonl` with one compact JSON object per line for streaming, log, or large list commands so callers can pipe to `head` and stop cleanly on `SIGPIPE`.
+- **Deterministic additive JSON**: Sort list and map outputs stably and wrap JSON payloads in top-level objects rather than bare arrays so fields like `truncated` or `warnings` can be added without breaking callers.
+- **Bounded output**: Cap list, search, and log commands by default with `--limit`, emitting `truncated` and `total` metadata in JSON and a one-line footer in text so large outputs never flood agent context windows.
+- **Structured error taxonomy**: Standardize snake_case `error_code` values including `usage_error`, `auth_required`, `not_found`, `conflict`, `timeout`, `io_error`, and `runtime_error` so agents branch on failure cause without parsing prose.
 
 ## Secrets, Config, and TTY Safety
 
 - **Secret input**: Accept secrets from secret stores, protected files, hidden TTY prompts, or stdin, never CLI flags or argv.
 - **Config precedence and XDG**: Resolve flags over `<APP>_*` env over project config over user config over defaults with lazy validation, storing user state under XDG directories.
-- **Separate TTY and color checks**: Detect stdout and stderr TTY independently, honor `NO_COLOR`, `TERM=dumb`, and `--no-color`, and disable spinners and pagers on pipes.
-- **Safe interactivity**: Escape untrusted markup, expose flags for required inputs, never prompt on non-TTY stdin with `--no-input` support, and require `-n`/`--dry-run` plus confirmation or `--yes` on destructive actions.
+- **Separate TTY and color checks**: Detect stdout and stderr TTY independently, honor optional `--color=auto|always|never` where explicit `always` overrides `NO_COLOR` and non-TTY while `--no-color` aliases `never`, respect `NO_COLOR`, `FORCE_COLOR` or `CLICOLOR_FORCE`, `CLICOLOR=0`, and `TERM=dumb`, and disable decoration, spinners, pagers, and prompts on non-TTY streams without silently flipping text output to JSON.
+- **Safe interactivity**: Escape untrusted markup, expose flags for required inputs, never prompt on non-TTY stdin with `--no-input` support, and require `-n`/`--dry-run` emitting structured planned actions under `--json` plus confirmation or `--yes` on destructive or mutating actions.
+- **Bounded timeouts**: Expose `--timeout` with a safe default and propagate cancellation on network or subprocess CLIs, failing closed with `error_code` `timeout` instead of hanging headless callers.
 - **Help contract snapshots**: Snapshot multi-command `--help` output under `NO_COLOR=1` and `COLUMNS=80` to catch accidental UX drift.
 
 ## Documentation

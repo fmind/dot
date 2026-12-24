@@ -31,7 +31,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 - **Full CI gate**: `mise run all` (runs `check`, `test`, and `build`). List every task via `mise tasks`.
 - **Format sources**: `mise run format` (formats code, configs, docs, and skill guide indexes).
 - **Focused checks**: `mise run check:<area>` (combine with `:::` or list tasks via `mise tasks`).
-- **Focused tests**: `mise run test:go -- ./tests/workstation`, `mise run test:go -- ./tests/skills`, or `mise run test:go -- ./internal/<pkg>`.
+- **Focused tests**: `go -C dot test ./tests/workstation`, `go -C dot test ./tests/skills`, or `go -C dot test ./internal/<pkg>` (`mise run test:go` runs the full suite with coverage).
 - **Context budget**: `dot context --source . --project .` ([dot-skills](.agents/skills/dot-skills/SKILL.md)).
 
 ### Apply and maintain
@@ -46,7 +46,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 ### Runtime and configs
 
 - **`configs/`**: Declarative JSON/JSONC specs and `shell.yaml` blocks synced into host-shared files by `dot sync`, which also manages `~/.agents/skills/` links.
-- **`dot/`**: Go `dot` CLI, `with-secret`, `dot-tasks`, and black-box repository/skill contract tests (`dot/cmd/`, `dot/internal/`, `dot/tests/`).
+- **`dot/`**: Go `dot` CLI, `with-secret`, repo-only `dot-tasks`, shared packages, and black-box contract tests (`dot/cmd/`, `dot/cmd/dot-tasks/internal/tasks/`, `dot/internal/`, `dot/tests/`).
 - **`dot_config/`**: Tool configs and `vale` prose rules.
 
 ### Agent layer

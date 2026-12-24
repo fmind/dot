@@ -53,7 +53,7 @@ return {
       {
         "<leader>cp",
         toggle,
-        ft = { "markdown", "asciidoc", "html", "svg" },
+        ft = { "markdown", "markdown.mdx", "asciidoc", "html", "svg" },
         desc = "Live Preview (toggle or switch file)",
       },
     },

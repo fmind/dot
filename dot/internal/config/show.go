@@ -87,14 +87,14 @@ func buildReport(res LoadResult) reportDoc {
 }
 
 // WriteReport prints the effective merged configuration in read-only mode.
-func WriteReport(res LoadResult, w io.Writer, noColor, asJSON bool) error {
+func WriteReport(res LoadResult, w io.Writer, home string, noColor, asJSON bool) error {
 	doc := buildReport(res)
 	if asJSON {
 		return report.WriteJSON(w, doc)
 	}
 	srcLabel := "built-in defaults"
 	if res.Exists {
-		srcLabel = report.DisplayPath(res.Path)
+		srcLabel = report.DisplayPathInHome(res.Path, home)
 	}
 	rows := [][]string{
 		{"source", srcLabel},

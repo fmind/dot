@@ -8,9 +8,10 @@
 //
 //	build            Build static, stamped dot and with-secret binaries under dot/dist/
 //	completions      Generate Fish completions for installed CLI tools
+//	coverage         Run the Go test suite with merged GOCOVERDIR coverage thresholds
 //	deploy           Atomically install built dot and with-secret binaries into ~/.local/bin
 //	mise-refresh     Refresh, upgrade, or check the source-owned workstation mise lock
-//	repo-checks      Run one static check (shell-yaml or mise-audit)
+//	repo-checks      Run one static check (chezmoi-render, fish, shell, shell-yaml, or mise-audit)
 //	skill-contracts  Validate first-party skill contracts or sync guide indexes
 //	theme-pin        Advance the fmind/theme pin in .chezmoiexternal.toml.tmpl
 //
@@ -34,10 +35,10 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/fmind/dot/dot/cmd/dot-tasks/internal/tasks"
 	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/tasks"
 )
 
 func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *cli.Command {
@@ -56,6 +57,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 		Commands: []*cli.Command{
 			buildCmd(onUsage),
 			completionsCmd(onUsage, stdout),
+			coverageCmd(onUsage, stdout, stderr),
 			deployCmd(onUsage),
 			miseRefreshCmd(onUsage),
 			repoChecksCmd(onUsage, stderr),
@@ -94,6 +96,31 @@ func buildCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 				return err
 			}
 			return tasks.BuildBinaries(ctx, root, runner.NewOSRunner())
+		},
+	}
+}
+
+func coverageCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *cli.Command {
+	return &cli.Command{
+		Name:  "coverage",
+		Usage: "Run the Go test suite with merged unit and GOCOVERDIR black-box coverage thresholds",
+		Flags: []cli.Flag{
+			&cli.Float64Flag{Name: "min", Value: tasks.DefaultMinTotalCoverage, Usage: "Minimum total statement coverage percentage"},
+			&cli.Float64Flag{Name: "min-pkg", Value: tasks.DefaultMinPackageCoverage, Usage: "Minimum per-package statement coverage percentage"},
+		},
+		OnUsageError: onUsage,
+		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := dotcli.NoArgs(c, ""); err != nil {
+				return err
+			}
+			root, err := tasks.FindRoot()
+			if err != nil {
+				return err
+			}
+			return tasks.RunCoverage(ctx, root, runner.NewOSRunner(), tasks.CoverageOptions{
+				MinTotal:   c.Float64("min"),
+				MinPackage: c.Float64("min-pkg"),
+			}, stdout, stderr)
 		},
 	}
 }
@@ -151,11 +178,11 @@ func miseRefreshCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 func repoChecksCmd(onUsage cli.OnUsageErrorFunc, stderr io.Writer) *cli.Command {
 	return &cli.Command{
 		Name:         "repo-checks",
-		Usage:        "Run one static repository check (shell-yaml or mise-audit)",
+		Usage:        "Run one static repository check (chezmoi-render, fish, shell, shell-yaml, or mise-audit)",
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() != 1 {
-				return errs.NewUsage("usage: dot-tasks repo-checks <shell-yaml|mise-audit>")
+				return errs.NewUsage("usage: dot-tasks repo-checks <chezmoi-render|fish|shell|shell-yaml|mise-audit>")
 			}
 			root, err := tasks.FindRoot()
 			if err != nil {
@@ -163,6 +190,12 @@ func repoChecksCmd(onUsage cli.OnUsageErrorFunc, stderr io.Writer) *cli.Command 
 			}
 			r := runner.NewOSRunner()
 			switch c.Args().First() {
+			case "chezmoi-render":
+				return tasks.CheckChezmoiRender(ctx, root, r)
+			case "fish":
+				return tasks.CheckFish(ctx, root, r)
+			case "shell":
+				return tasks.CheckShell(ctx, root, r)
 			case "shell-yaml":
 				return tasks.CheckShellYAML(ctx, root, r)
 			case "mise-audit":
@@ -221,18 +254,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err == nil && unknownCmd != "" {
 		err = errs.NewUsage("unknown command: " + unknownCmd)
 	}
-	if err == nil {
-		return 0
-	}
-	if errors.Is(err, syscall.EPIPE) {
-		return 0
-	}
-	if errors.Is(err, context.Canceled) {
-		if code, msg, ok := dotcli.ExitCodeForSignal(ctx); ok {
-			_, _ = io.WriteString(stderr, msg)
-			return code
-		}
-		return 130
+	if code, handled := dotcli.HandleEarlyExit(ctx, err, stderr); handled {
+		return code
 	}
 	_, _ = fmt.Fprintf(stderr, "dot-tasks: %s\n", err)
 	if _, ok := errors.AsType[*errs.UsageError](err); ok {

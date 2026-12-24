@@ -15,7 +15,6 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-sys.dont_write_bytecode = True
 _SHARED_SCRIPTS = str(Path(__file__).resolve().parents[3] / "scripts")
 if _SHARED_SCRIPTS not in sys.path:
     sys.path.insert(0, _SHARED_SCRIPTS)

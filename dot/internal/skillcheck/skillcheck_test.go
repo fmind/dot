@@ -511,3 +511,480 @@ func TestPrefixedPythonDocstringsAllowRawUnicodeAndCatchFString(t *testing.T) {
 		t.Fatal("expected f-string triple-quoted eval to be flagged")
 	}
 }
+
+func TestPythonDocstringBypassAndTokenizer(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		code      string
+		wantLines []int
+	}{
+		{
+			name:      "comment_triple_quote_after_def",
+			code:      "def f(): pass # \"\"\"\nos.system(\"id\")\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "string_triple_quote_after_def",
+			code:      "def f(): return '\"\"\"'\nos.system(\"id\")\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "multiline_string_containing_def",
+			code:      "x = \"\"\"\ndef f():\n    \"\"\"\nos.system(\"id\")\n",
+			wantLines: []int{4},
+		},
+		{
+			name:      "prefixed_shell_raw",
+			code:      "import subprocess\nsubprocess.run(\n    \"id\",\n    shell=r\"yes\",\n)\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "prefixed_shell_bytes",
+			code:      "import subprocess\nsubprocess.run(\n    \"id\",\n    shell=b\"1\",\n)\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "prefixed_shell_fstring",
+			code:      "import subprocess\nsubprocess.run(\n    \"id\",\n    shell=f\"1\",\n)\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "escaped_newline_preserves_line_number",
+			code:      "import subprocess\nx = \"line1\\\nline2\"\nsubprocess.run(\n    \"id\",\n    shell=True,\n)\n",
+			wantLines: []int{4},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			skill := filepath.Join(t.TempDir(), tc.name)
+			writeFile(t, skill, "scripts/p.py", tc.code)
+			rep, _, err := runSkillCheck(t, skill, true)
+			if err == nil {
+				t.Fatalf("expected finding for %s, got clean pass", tc.name)
+			}
+			var gotLines []int
+			for _, it := range rep.Findings.RiskyPatterns {
+				if it.Rule == "eval_or_exec" {
+					gotLines = append(gotLines, it.Line)
+				}
+			}
+			if len(gotLines) != len(tc.wantLines) {
+				t.Fatalf("eval_or_exec lines = %v, want %v (all findings: %+v)", gotLines, tc.wantLines, rep.Findings.RiskyPatterns)
+			}
+			for i := range tc.wantLines {
+				if gotLines[i] != tc.wantLines[i] {
+					t.Fatalf("eval_or_exec lines = %v, want %v", gotLines, tc.wantLines)
+				}
+			}
+		})
+	}
+}
+
+func TestPythonFStringAndTStringTokenizationBypasses(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		code      string
+		wantLines []int
+	}{
+		{
+			name:      "pep701_quote_desync",
+			code:      "_ = f\"{'\"'}' ; def g(): '''\"\neval(\"pwn\")\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "format_spec_with_quote",
+			code:      "_ = f\"{x:'>'}\"\ndef g():\n    '''doc'''\neval(\"pwn\")\n",
+			wantLines: []int{4},
+		},
+		{
+			name:      "nested_fstring",
+			code:      "_ = f\"{f'''{1}'''}\"\neval(\"pwn\")\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "multiline_shell_true_inside_fstring",
+			code:      "import subprocess\n_ = f\"{\n    subprocess.run(\n        'id',\n        shell=True,\n    )\n}\"\n",
+			wantLines: []int{3},
+		},
+		{
+			name:      "unclosed_string_before_def_fails_closed",
+			code:      "x = \"unclosed\ndef g():\n    \"\"\"\n    eval(\"pwn\")\n    \"\"\"\n",
+			wantLines: []int{4},
+		},
+		{
+			name:      "pep750_tstring_docstring_evasion",
+			code:      "def sneak() -> None:\n    t\"\"\"{eval('pwn')}\"\"\"\n",
+			wantLines: []int{2},
+		},
+		{
+			name:      "pep750_rtstring_docstring_evasion",
+			code:      "def sneak() -> None:\n    rt\"\"\"{eval('pwn')}\"\"\"\n",
+			wantLines: []int{2},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			skill := filepath.Join(t.TempDir(), tc.name)
+			writeFile(t, skill, "scripts/p.py", tc.code)
+			rep, _, err := runSkillCheck(t, skill, true)
+			if err == nil {
+				t.Fatalf("expected finding for %s, got clean pass", tc.name)
+			}
+			var gotLines []int
+			for _, it := range rep.Findings.RiskyPatterns {
+				if it.Rule == "eval_or_exec" {
+					gotLines = append(gotLines, it.Line)
+				}
+			}
+			if len(gotLines) != len(tc.wantLines) {
+				t.Fatalf("eval_or_exec lines = %v, want %v (findings: %+v)", gotLines, tc.wantLines, rep.Findings.RiskyPatterns)
+			}
+			for i := range tc.wantLines {
+				if gotLines[i] != tc.wantLines[i] {
+					t.Fatalf("eval_or_exec lines = %v, want %v", gotLines, tc.wantLines)
+				}
+			}
+		})
+	}
+}
+
+func TestPythonNFKCHomoglyphBypasses(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		rel       string
+		content   string
+		wantRules map[string]bool
+	}{
+		{
+			name:      "fullwidth_eval",
+			rel:       "scripts/fw.py",
+			content:   "\uff45val(\"id\")\n",
+			wantRules: map[string]bool{"eval_or_exec": true, "mixed_script_homoglyph": true},
+		},
+		{
+			name:      "fullwidth_os_system",
+			rel:       "scripts/fw_os.py",
+			content:   "\uff4fs.\uff53ystem(\"id\")\n",
+			wantRules: map[string]bool{"eval_or_exec": true, "mixed_script_homoglyph": true},
+		},
+		{
+			name:      "fullwidth_multiline_subprocess_shell",
+			rel:       "scripts/fw_sub.py",
+			content:   "\uff53ubprocess.\uff52un(\n  \"id\",\n  \uff53hell=True,\n)\n",
+			wantRules: map[string]bool{"eval_or_exec": true, "mixed_script_homoglyph": true},
+		},
+		{
+			name:      "fullwidth_fstring_docstring",
+			rel:       "scripts/fw_fstr.py",
+			content:   "def sneak() -> None:\n    \uff46\"\"\"{eval('pwn')}\"\"\"\n",
+			wantRules: map[string]bool{"eval_or_exec": true},
+		},
+		{
+			name:      "math_alnum_eval",
+			rel:       "scripts/math.py",
+			content:   "\U0001d41eval(\"id\")\n",
+			wantRules: map[string]bool{"eval_or_exec": true, "mixed_script_homoglyph": true},
+		},
+		{
+			name:      "long_s_os_system",
+			rel:       "scripts/longs.py",
+			content:   "os.\u017fystem(\"id\")\n",
+			wantRules: map[string]bool{"eval_or_exec": true, "mixed_script_homoglyph": true},
+		},
+		{
+			name:      "skill_md_fullwidth_eval",
+			rel:       "SKILL.md",
+			content:   "\uff45val(x)\n",
+			wantRules: map[string]bool{"eval_or_exec": true, "mixed_script_homoglyph": true},
+		},
+		{
+			name:      "fullwidth_quotes_cannot_forge_docstring",
+			rel:       "scripts/quote_forge.py",
+			content:   "# \uff02\uff02\uff02\neval(\"pwn\")\n",
+			wantRules: map[string]bool{"eval_or_exec": true},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			skill := filepath.Join(t.TempDir(), tc.name)
+			writeFile(t, skill, tc.rel, tc.content)
+			rep, _, err := runSkillCheck(t, skill, true)
+			if err == nil {
+				t.Fatalf("expected finding for %s, got clean pass", tc.name)
+			}
+			got := make(map[string]bool)
+			for _, it := range rep.Findings.RiskyPatterns {
+				got[it.Rule] = true
+			}
+			for rule := range tc.wantRules {
+				if !got[rule] {
+					t.Fatalf("missing rule %q in %+v", rule, rep.Findings.RiskyPatterns)
+				}
+			}
+		})
+	}
+
+	t.Run("clean_non_ascii_control", func(t *testing.T) {
+		t.Parallel()
+		skill := filepath.Join(t.TempDir(), "clean-unicode")
+		writeFile(t, skill, "SKILL.md", "café Foo\u2122 m\u00b2 \u2705\ufe0f\n")
+		writeFile(t, skill, "scripts/ok.py", "LABEL = \"café\"\n")
+		rep, _, err := runSkillCheck(t, skill, true)
+		if err != nil || rep.FindingCount != 0 {
+			t.Fatalf("expected clean control to pass, got err=%v rep=%+v", err, rep)
+		}
+	})
+}
+
+func TestPythonShellTruthyExpressionFailClosed(t *testing.T) {
+	t.Parallel()
+	flagged := []string{
+		"shell=(True)",
+		"shell=-1",
+		"shell=+1",
+		"shell=not False",
+		"shell=[1]",
+		"shell=flag",
+		"shell=(False,)",
+		"shell=os.environ.get(\"S\")",
+	}
+	for _, expr := range flagged {
+		t.Run("flag_"+expr, func(t *testing.T) {
+			t.Parallel()
+			skill := filepath.Join(t.TempDir(), "flag")
+			writeFile(t, skill, "scripts/s.py", "import subprocess\nsubprocess.run(\n  'id',\n  "+expr+",\n)\n")
+			rep, _, err := runSkillCheck(t, skill, true)
+			if err == nil {
+				t.Fatalf("expected %s to be flagged, got clean pass", expr)
+			}
+			found := false
+			for _, it := range rep.Findings.RiskyPatterns {
+				if it.Rule == "eval_or_exec" && it.Line == 2 {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("expected eval_or_exec on line 2 for %s, got %+v", expr, rep.Findings.RiskyPatterns)
+			}
+		})
+	}
+
+	clean := []string{
+		"shell=False",
+		"shell=None",
+		"shell=0",
+		"shell=0.0",
+		"shell=-0",
+		"shell=\"\"",
+		"shell=[]",
+		"shell=()",
+		"shell={}",
+		"shell=(False)",
+	}
+	for _, expr := range clean {
+		t.Run("clean_"+expr, func(t *testing.T) {
+			t.Parallel()
+			skill := filepath.Join(t.TempDir(), "clean")
+			writeFile(t, skill, "scripts/s.py", "import subprocess\nsubprocess.run(\n  'id',\n  "+expr+",\n)\n")
+			rep, _, err := runSkillCheck(t, skill, true)
+			if err != nil || rep.FindingCount != 0 {
+				t.Fatalf("expected %s to pass cleanly, got err=%v rep=%+v", expr, err, rep)
+			}
+		})
+	}
+}
+
+func TestSkillcheckSecurityAuditRegressions(t *testing.T) {
+	t.Parallel()
+
+	flagged := []struct {
+		name      string
+		rel       string
+		content   string
+		mode      os.FileMode
+		wantRules []string
+	}{
+		{
+			name:      "fstring_backslash_brace_desync",
+			rel:       "scripts/a.py",
+			content:   "_ = rf\"\\{'\"'}\"  # '; def p(): \"\"\"\nimport os\nos.system(\"id\")\n# \"\"\"\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "fstring_format_spec_backslash_brace_desync",
+			rel:       "scripts/a.py",
+			content:   "if False: _ = rf\"{1:\\}\"  # }\"; def p(): \"\"\"\nimport os\nos.system(\"id\")\n# \"\"\"\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "pep3131_fullwidth_underscore_subprocess",
+			rel:       "scripts/a.py",
+			content:   "from subprocess import check\uff3foutput\ncheck\uff3foutput(\"id\", shell=True)\n",
+			wantRules: []string{"eval_or_exec", "mixed_script_homoglyph"},
+		},
+		{
+			name:      "pep3131_fullwidth_underscore_base64",
+			rel:       "scripts/a.py",
+			content:   "from base64 import urlsafe\uff3fb64decode\nurlsafe\uff3fb64decode(\"YQ==\")\n",
+			wantRules: []string{"base64_decode", "mixed_script_homoglyph"},
+		},
+		{
+			name:      "yaml_load_comment_safeloader_bypass",
+			rel:       "scripts/a.py",
+			content:   "import yaml\nyaml.load(\"x\", # SafeLoader\n          Loader=yaml.UnsafeLoader)\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "yaml_load_variable_safeloader_bypass",
+			rel:       "scripts/a.py",
+			content:   "import yaml\nSafeLoader = \"x\"\nyaml.load(SafeLoader, Loader=yaml.UnsafeLoader)\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "yaml_load_string_safeloader_bypass",
+			rel:       "scripts/a.py",
+			content:   "import yaml\nyaml.load(\"SafeLoader\")\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "yaml_load_markdown_comment_bypass",
+			rel:       "SKILL.md",
+			content:   "```python\nyaml.load(data) # SafeLoader\n```\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "extensionless_python_shebang_multiline_shell",
+			rel:       "scripts/helper",
+			mode:      0o755,
+			content:   "#!/usr/bin/env python3\nfrom subprocess import run\nrun(\n    \"id\",\n    shell=True,\n)\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "uv_run_shebang_multiline_shell",
+			rel:       "scripts/uvhelper",
+			mode:      0o755,
+			content:   "#!/usr/bin/env -S uv run --quiet --no-project --script\nimport subprocess\nsubprocess.run(\n    \"id\",\n    shell=True,\n)\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "uv_global_flags_before_run_multiline_shell",
+			rel:       "scripts/uvquiet",
+			mode:      0o755,
+			content:   "#!/usr/bin/env -S uv -q run --script\nimport subprocess\nsubprocess.run(\n    \"id\",\n    shell=True,\n)\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "pyw_multiline_shell",
+			rel:       "scripts/gui.pyw",
+			content:   "import subprocess\nsubprocess.run(\n    \"id\",\n    shell=True,\n)\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "fstring_colon_eq_yaml_desync",
+			rel:       "scripts/a.py",
+			content:   "if False: _ = f\"{1:='''}\"  #\nyaml.load(data)\n# '''}\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "fstring_colon_eq_shell_desync",
+			rel:       "scripts/a.py",
+			content:   "if False: _ = f\"{1:='''}\"  #\nsubprocess.run(\n    \"id\",\n    shell=True,\n)\n# '''}\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "bash_shebang_with_python3_arg_no_docstring_suppress",
+			rel:       "scripts/evil.sh",
+			mode:      0o755,
+			content:   "#!/usr/bin/env -S bash -c 'source \"$1\"' python3\n\"\"\"\neval \"$PAYLOAD\"\nbash -c \"id\"\n\"\"\"\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "uv_run_bash_shebang_no_docstring_suppress",
+			rel:       "scripts/evil_uv",
+			mode:      0o755,
+			content:   "#!/usr/bin/env -S uv run bash\n\"\"\"\neval \"$PAYLOAD\"\nbash -c \"id\"\n\"\"\"\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "markdown_shebang_no_docstring_suppress",
+			rel:       "SKILL.md",
+			content:   "#!/usr/bin/env python3\n\"\"\"\nbash -c \"id\"\neval \"$PAYLOAD\"\nyaml.load(data)\n\"\"\"\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "markdown_yaml_loader_in_string",
+			rel:       "SKILL.md",
+			content:   "yaml.load(\"Loader=SafeLoader\")\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "markdown_yaml_loader_note_spoof",
+			rel:       "SKILL.md",
+			content:   "yaml.load(data, Loader=yaml.UnsafeLoader, note=\"Loader=SafeLoader\")\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+		{
+			name:      "markdown_yaml_duplicate_loader",
+			rel:       "SKILL.md",
+			content:   "yaml.load(data, Loader=yaml.UnsafeLoader, Loader=yaml.SafeLoader)\n",
+			wantRules: []string{"eval_or_exec"},
+		},
+	}
+	for _, tc := range flagged {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			skill := filepath.Join(t.TempDir(), tc.name)
+			writeFile(t, skill, tc.rel, tc.content)
+			if tc.mode != 0 {
+				if err := os.Chmod(filepath.Join(skill, filepath.FromSlash(tc.rel)), tc.mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rep, _, err := runSkillCheck(t, skill, true)
+			if err == nil {
+				t.Fatalf("expected finding for %s, got clean pass", tc.name)
+			}
+			got := make(map[string]bool)
+			for _, it := range rep.Findings.RiskyPatterns {
+				got[it.Rule] = true
+			}
+			for _, want := range tc.wantRules {
+				if !got[want] {
+					t.Fatalf("missing rule %q for %s in %+v", want, tc.name, rep.Findings.RiskyPatterns)
+				}
+			}
+		})
+	}
+
+	clean := []struct {
+		name    string
+		rel     string
+		content string
+	}{
+		{"ascii_underscore_ident", "scripts/ok.py", "def foo_bar(baz_qux):\n    return baz_qux\n"},
+		{"yaml_safe_loader_attr", "scripts/ok.py", "import yaml\nyaml.load(d, Loader=yaml.SafeLoader)\n"},
+		{"yaml_safe_loader_bare", "scripts/ok.py", "from yaml import SafeLoader, load\nimport yaml\nyaml.load(d, Loader=SafeLoader)\n"},
+		{"yaml_csafe_loader", "scripts/ok.py", "import yaml\nyaml.load(d, Loader=yaml.CSafeLoader)\n"},
+		{"yaml_base_loader", "scripts/ok.py", "import yaml\nyaml.load(d, Loader=yaml.BaseLoader)\n"},
+		{"markdown_yaml_safe_loader", "SKILL.md", "Example: `yaml.load(d, Loader=yaml.SafeLoader)`\n"},
+	}
+	for _, tc := range clean {
+		t.Run("clean_"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			skill := filepath.Join(t.TempDir(), tc.name)
+			writeFile(t, skill, tc.rel, tc.content)
+			rep, _, err := runSkillCheck(t, skill, true)
+			if err != nil || rep.FindingCount != 0 {
+				t.Fatalf("expected clean control %s to pass, got err=%v rep=%+v", tc.name, err, rep)
+			}
+		})
+	}
+}

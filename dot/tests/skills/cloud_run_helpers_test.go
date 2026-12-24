@@ -106,6 +106,98 @@ else:
 	}
 }
 
+func TestProbeCandidateCustomDomainSSRFPinning(t *testing.T) {
+	t.Parallel()
+	py := testkit.RequireNativeBinary(t, "python3")
+	script := filepath.Join(testkit.RepoRoot(t), probeCandidateScript)
+	code := `
+import importlib.util, socket, ssl, sys
+spec = importlib.util.spec_from_file_location("probe_candidate", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+sys.dont_write_bytecode = True
+spec.loader.exec_module(mod)
+
+bad_cases = [
+    ["fe80::1%eth0"],
+    ["2606:4700:4700::1111%eth0"],
+    ["64:ff9b::169.254.169.254"],
+    ["64:ff9b:1::1"],
+    ["fec0::1"],
+    ["100.64.0.1"],
+    ["2002:a9fe:a9fe::1"],
+    ["2001:0:4136:e378::1"],
+    ["::ffff:169.254.169.254"],
+    ["127.0.0.1"],
+    ["93.184.216.34", "10.0.0.1"],
+]
+orig_getaddrinfo = socket.getaddrinfo
+orig_create_conn = socket.create_connection
+orig_ssl_ctx = ssl.create_default_context
+
+for ips in bad_cases:
+    socket.getaddrinfo = lambda h, p, type=0, _ips=ips: [
+        (socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, p)) for ip in _ips
+    ]
+    try:
+        mod._validate_global_addresses("api.example.com")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"expected rejection for {ips}")
+
+resolve_calls = 0
+def fake_getaddrinfo(host, port, type=0):
+    global resolve_calls
+    resolve_calls += 1
+    ip = "93.184.216.34" if resolve_calls == 1 else "169.254.169.254"
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))]
+
+dialed = []
+wrapped = []
+statuses = iter([401, 403, 200, 200])
+
+class FakeRawSock:
+    def close(self): pass
+
+class FakeTLSSock:
+    def makefile(self, mode="r"):
+        import io
+        st = next(statuses)
+        return io.BytesIO(f"HTTP/1.1 {st} OK\r\nContent-Length: 2\r\n\r\n{{}}".encode())
+    def sendall(self, data): pass
+    def close(self): pass
+
+class FakeCtx:
+    def __init__(self):
+        self.minimum_version = None
+    def wrap_socket(self, sock, server_hostname=None):
+        wrapped.append((server_hostname, self.minimum_version))
+        return FakeTLSSock()
+
+def fake_create_conn(addr, timeout=None, source_address=None):
+    dialed.append(addr)
+    return FakeRawSock()
+
+socket.getaddrinfo = fake_getaddrinfo
+socket.create_connection = fake_create_conn
+ssl.create_default_context = FakeCtx
+try:
+    mod.probe_candidate("https://api.example.com", token="tok", check_unauth=True, allow_custom_domain=True)
+finally:
+    socket.getaddrinfo = orig_getaddrinfo
+    socket.create_connection = orig_create_conn
+    ssl.create_default_context = orig_ssl_ctx
+
+assert resolve_calls == 1, f"expected 1 DNS resolution, got {resolve_calls}"
+assert len(dialed) == 4 and all(addr == ("93.184.216.34", 443) for addr in dialed), f"unexpected dialed addrs: {dialed}"
+assert len(wrapped) == 4 and all(h == "api.example.com" and v >= ssl.TLSVersion.TLSv1_2 for h, v in wrapped), f"unexpected TLS wrap: {wrapped}"
+`
+	res := testkit.Run(t, testkit.RunOpts{}, py, "-I", "-c", code, script)
+	if res.ExitCode != 0 {
+		t.Fatalf("custom domain SSRF pinning check failed: %+v", res)
+	}
+}
+
 func TestVerifyPrivateResolveCandidate(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()

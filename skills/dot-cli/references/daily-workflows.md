@@ -44,7 +44,7 @@ dot doctor --headroom
 ```bash
 dot check skill <dir> --json           # static audit of an untrusted skill directory
 dot review --mode code --model <model> --effort medium
-dot status . --needs-attention
+dot status . -q                        # only repositories needing attention
 dot status --fetch --json              # fetch-only ref refresh before counting
 dot privacy .                          # scan files and commits for private tokens
 dot privacy --staged -q                # scan staged index blobs and identity

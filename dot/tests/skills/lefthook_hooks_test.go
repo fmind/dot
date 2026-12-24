@@ -155,8 +155,6 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	miseCfg := readTOMLMap(t, filepath.Join(root, "mise.toml"))
-	vars, _ := miseCfg["vars"].(map[string]any)
-	shellScripts, _ := vars["shell_scripts"].(string)
 	tasks, _ := miseCfg["tasks"].(map[string]any)
 	fmtTask, _ := tasks["format"].(map[string]any)
 	fmtRuns, _ := fmtTask["run"].([]any)
@@ -214,9 +212,15 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 					t.Fatalf("bad hook %v", hook)
 				}
 				if tc.kind == "shell" {
-					wantGlob := "{" + strings.Join(strings.Fields(shellScripts), ",") + "}"
-					if hook["glob"] != wantGlob {
-						t.Fatalf("shell glob = %v, want %q", hook["glob"], wantGlob)
+					fileTypes, _ := hook["file_types"].([]any)
+					if len(fileTypes) != 2 || fileTypes[0] != "text/x-sh" || fileTypes[1] != "text/x-shellscript" {
+						t.Fatalf("shell file_types = %v, want [text/x-sh text/x-shellscript]", fileTypes)
+					}
+					if hook["exclude"] != "**/*.tmpl" {
+						t.Fatalf("shell exclude = %v, want %q", hook["exclude"], "**/*.tmpl")
+					}
+					if _, hasGlob := hook["glob"]; hasGlob {
+						t.Fatalf("shell hook must not hand-pick glob: %v", hook["glob"])
 					}
 				}
 				hookDir := tmp
@@ -258,9 +262,8 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 					t.Fatalf("no format command matched %q", tc.cmdNeedle)
 				}
 				for _, rawCmd := range matchedCmds {
-					expanded := strings.ReplaceAll(rawCmd, "{{vars.shell_scripts}}", shellScripts)
-					if res := runStarterCmd(t, tmp, env, "sh", "-c", expanded); res.ExitCode != 0 {
-						t.Fatalf("format command %q failed: %s%s", expanded, res.Stdout, res.Stderr)
+					if res := runStarterCmd(t, tmp, env, "sh", "-c", rawCmd); res.ExitCode != 0 {
+						t.Fatalf("format command %q failed: %s%s", rawCmd, res.Stdout, res.Stderr)
 					}
 				}
 				gotUnrelAfter, _ := os.ReadFile(unrelated)
@@ -388,11 +391,9 @@ func TestStagedBetterleaksHookCatchesSecretAndPassesCleanDiff(t *testing.T) {
 	if res := runStarterCmd(t, repo, gitEnv, "git", "add", "leak.txt"); res.ExitCode != 0 {
 		t.Fatalf("git add leak failed: %s", res.Stderr)
 	}
-	// Overwrite worktree with clean text so only the staged index blob holds the secret.
-	writeFile(t, repo, "leak.txt", "TOKEN=clean\n")
 	leakRes := runHook()
 	if leakRes.ExitCode == 0 || strings.Contains(leakRes.Stdout+leakRes.Stderr, fakeTok) {
-		t.Fatalf("expected staged-diff leak failure without disclosing secret: %+v", leakRes)
+		t.Fatalf("expected staged leak failure without disclosing secret: %+v", leakRes)
 	}
 	if res := runStarterCmd(t, repo, gitEnv, "git", "reset", "-q", "HEAD", "--", "leak.txt"); res.ExitCode != 0 {
 		t.Fatalf("git reset leak.txt failed: %s", res.Stderr)

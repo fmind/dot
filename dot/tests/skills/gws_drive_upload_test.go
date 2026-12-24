@@ -238,3 +238,37 @@ else: print(json.dumps({"id": "file_12345678", "name": "deck.pdf", "mimeType": "
 		})
 	}
 }
+
+func TestDriveUploadRetriesTransientStdoutErrorWithStderrWarning(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	pdfBytes := []byte("%PDF-1.7\nretry\n")
+	pdf := writeFile(t, tmp, "retry.pdf", string(pdfBytes))
+	digest := md5Hex(pdfBytes)
+	statePath := filepath.Join(tmp, "attempt.count")
+	handler := fmt.Sprintf(`
+state = Path(%q)
+count = int(state.read_text()) if state.exists() else 0
+count += 1
+state.write_text(str(count))
+if args[:3] == ["drive", "files", "list"]:
+    if count == 1:
+        sys.stderr.write("warning: retrying connection\n")
+        print(json.dumps({"error": {"message": "HTTP request failed"}}))
+        sys.exit(1)
+    print(json.dumps({"files": []}))
+elif args[:3] == ["drive", "files", "create"]:
+    print(json.dumps({"id": "file_12345678"}))
+elif args[:3] == ["drive", "files", "get"]:
+    print(json.dumps({
+        "id": "file_12345678", "name": "retry.pdf", "mimeType": "application/pdf",
+        "trashed": False, "md5Checksum": %q, "size": str(%d),
+    }))
+else:
+    sys.exit(2)
+`, statePath, digest, len(pdfBytes))
+	res, calls := runDriveUpload(t, handler, pdf, "--drive-folder", "folder_12345678", "--json")
+	if res.ExitCode != 0 || len(calls) != 4 {
+		t.Fatalf("expected transient retry to succeed in 4 calls, got res=%+v calls=%+v", res, calls)
+	}
+}

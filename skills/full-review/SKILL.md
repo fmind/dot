@@ -24,7 +24,7 @@ Defer to repository-specific qualification skills (such as `dot-release`), cover
 
 ### 2. Audit, review, and fix
 
-- Run [repo-audit](references/repo-audit.md) on whole-repo runs and follow [subagent](../subagent/SKILL.md) (`1` role on diffs, `2` on whole-repo sweeps) with pre-captured diffs.
+- Run [repo-audit](references/repo-audit.md) on whole-repo runs and follow [subagent](../subagent/SKILL.md) (`Tier 1` to `Tier 3` based on scope and risk) with pre-captured diffs, file manifests, and present root docs.
 - Fix verified `P0`-`P1` findings with tests per [balancing](../subagent/references/balancing.md), rerun gates, and run a fresh Round-2 reviewer on blocking fix diffs.
 
 ### 3. Report and ratchet

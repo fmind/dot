@@ -29,5 +29,6 @@
 ### Structure and interactive quirks
 
 - **Keep configs tidy**: Sort `[tools]` and `[tasks.*]` alphabetically, omit 1-2 letter aliases, declare `sources`/`outputs` on builds, and pass `--all-extras` when optional extras are tested by default.
+- **Keep tasks flat and shell-light**: Use direct commands and `run` arrays, avoiding inline loops, `eval`, `mktemp`/`trap`, or hand-picked file lists. Prefer tool discovery (`shfmt -f .`, `file_types`), config files (`ty.toml`), or a Go/Python helper (`dot-tasks` / `cmd/<repo>-ops`).
 - **No `conf.d` symlinks**: Never symlink project `mise.toml` into `~/.config/mise/conf.d/` (breaks `mise lock`).
 - **Redacted `.env` in interactive tasks**: Set `raw = true`, because `_.file = { path = ".env", redact = true }` pipes output and nulls `stdin` once `.env` exists.

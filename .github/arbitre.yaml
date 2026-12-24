@@ -1,6 +1,14 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jdx/arbitre/main/schema/arbitre-config.json
 # Docs: https://arbitre.jdx.dev/config
 profile: pedantic
+strict-exit: true
+update:
+  cooldown-days: 7
+  exclude-prereleases: true
+  freeze: true
 rules:
+  action-release-cooldown:
+    days: 7
+    level: warn
   # GitHub Actions pins stay synchronized across .github/workflows/ and skills/**/templates/ via `mise run upgrade` (`arbitre update`).
   dependabot-missing-actions-update: off

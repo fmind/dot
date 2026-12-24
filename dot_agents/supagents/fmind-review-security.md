@@ -20,7 +20,7 @@ Think like an attacker reading this change cold, not a builder assuming cooperat
 
 ## Do Not Flag
 
-- Mechanical SAST/scanner/lock trivia already cleared by supplied static-gate logs, unreachable threats, or risks accepted in `SECURITY.md`.
+- Mechanical SAST/scanner/lock trivia already cleared by supplied static-gate logs, unreachable threats, or risks accepted in a supplied `SECURITY.md`.
 - Enterprise KMS/mTLS/GDPR ceremony or incompatible-license blocks on private personal scripts with zero third-party data, server-grade hardening on single-user local seatbelt scripts (keep SSRF checks whenever a script fetches untrusted URLs), or permissive licenses (`MIT`/`Apache-2.0`/`BSD`/`ISC`).
 - Non-security logic bugs (`fmind-review-code`), repo hygiene (`fmind-review-project`), or architecture/prose/visual/UI-UX/fact-check lenses.
 

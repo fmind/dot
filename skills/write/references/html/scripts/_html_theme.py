@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from html.parser import HTMLParser
 from pathlib import Path
@@ -9,8 +10,11 @@ from pathlib import Path
 DEFAULT_MAX_BYTES = 5_000_000
 
 _ASSET_ATTRS: dict[str, tuple[str, ...]] = {
+    "a": ("ping",),
+    "area": ("ping",),
     "audio": ("src",),
     "base": ("href",),
+    "body": ("background",),
     "button": ("formaction",),
     "embed": ("src",),
     "feimage": ("href", "xlink:href"),
@@ -21,12 +25,30 @@ _ASSET_ATTRS: dict[str, tuple[str, ...]] = {
     "input": ("src", "formaction"),
     "link": ("href", "imagesrcset"),
     "object": ("data",),
-    "script": ("src",),
+    "script": ("src", "href", "xlink:href"),
     "source": ("src", "srcset"),
+    "table": ("background",),
+    "tbody": ("background",),
+    "td": ("background",),
+    "tfoot": ("background",),
+    "th": ("background",),
+    "thead": ("background",),
+    "tr": ("background",),
     "track": ("src",),
     "use": ("href", "xlink:href"),
     "video": ("src", "poster"),
 }
+_NO_DATA_ATTRS: dict[str, frozenset[str]] = {
+    "base": frozenset({"href"}),
+    "button": frozenset({"formaction"}),
+    "embed": frozenset({"src"}),
+    "form": frozenset({"action"}),
+    "iframe": frozenset({"src"}),
+    "input": frozenset({"formaction"}),
+    "object": frozenset({"data"}),
+    "script": frozenset({"src", "href", "xlink:href"}),
+}
+_ICON_REL_TOKENS = frozenset({"icon", "shortcut", "apple-touch-icon", "mask-icon"})
 _DOCTYPE_DECL_RE = re.compile(r"^doctype\s+html(?:\s|$)", re.IGNORECASE)
 _CSS_URL_START_RE = re.compile(r"\burl\(", re.IGNORECASE)
 _CSS_IMAGE_SET_START_RE = re.compile(r"(?:-webkit-)?image-set\(", re.IGNORECASE)
@@ -136,9 +158,45 @@ COMMON_CSS_RULES = """
 """
 
 
+def _is_fragment_or_empty(value: str) -> bool:
+    cleaned = value.strip()
+    return not cleaned or cleaned.startswith("#")
+
+
 def _is_inline_asset_url(value: str) -> bool:
     cleaned = value.strip()
     return not cleaned or cleaned.lower().startswith(("data:", "#"))
+
+
+def _is_allowed_link_data(url: str, attrs: list[tuple[str, str | None]]) -> bool:
+    rel_values = [v or "" for k, v in attrs if k.lower() == "rel"]
+    if not rel_values:
+        return False
+    tokens = {tok.lower() for rel in rel_values for tok in rel.split()}
+    return bool(tokens) and tokens <= _ICON_REL_TOKENS and url.strip().lower().startswith("data:image/")
+
+
+def _is_allowed_asset_url(lower_tag: str, key: str, url: str, attrs: list[tuple[str, str | None]]) -> bool:
+    cleaned = url.strip()
+    if not cleaned:
+        return True
+    if key == "ping":
+        return False
+    if cleaned.startswith("#"):
+        return True
+    if not cleaned.lower().startswith("data:") or key in _NO_DATA_ATTRS.get(lower_tag, ()):
+        return False
+    if lower_tag == "link" and key in {"href", "imagesrcset"}:
+        return _is_allowed_link_data(cleaned, attrs)
+    return True
+
+
+def _asset_candidates(key: str, raw: str) -> list[str]:
+    if key == "ping":
+        return raw.split()
+    if key in {"srcset", "imagesrcset"}:
+        return _split_srcset_urls(raw)
+    return [raw]
 
 
 def _read_css_string(text: str, start: int) -> tuple[str, int]:
@@ -269,7 +327,7 @@ def _scan_css_for_assets(css_text: str, location: str) -> list[str]:
     found: list[str] = []
     for match in _CSS_IMPORT_RE.finditer(css_text):
         target = match.group(1).strip()
-        if target and not _is_inline_asset_url(target):
+        if target and not _is_fragment_or_empty(target):
             found.append(f"{location}: disallowed CSS @import ({target})")
     found.extend(
         f"{location}: disallowed CSS url() asset ({target})"
@@ -352,7 +410,7 @@ class _OfflineAuditParser(HTMLParser):
             if k.lower() != "content":
                 continue
             target = _extract_meta_refresh_target(v or "")
-            if target and not _is_inline_asset_url(target):
+            if target and not _is_fragment_or_empty(target):
                 self.findings.append(f"<meta refresh>: non-inlined redirect ({target})")
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -376,27 +434,32 @@ class _OfflineAuditParser(HTMLParser):
                     nested.close()
                     self.findings.extend(f"<iframe srcdoc>: {item}" for item in nested.findings)
             if key in asset_attrs and (raw := value.strip()):
-                candidates = _split_srcset_urls(raw) if key in {"srcset", "imagesrcset"} else [raw]
-                for url in candidates:
-                    if not _is_inline_asset_url(url):
+                for url in _asset_candidates(key, raw):
+                    if not _is_allowed_asset_url(lower_tag, key, url, attrs):
                         self.findings.append(f"<{lower_tag} {key}>: non-inlined asset ({url})")
 
     def handle_data(self, data: str) -> None:
         if self._in_style:
             self._style_chunks.append(data)
 
+    def _flush_style(self) -> None:
+        raw_css = "".join(self._style_chunks)
+        _audit_css_text(raw_css, "<style>", self.findings)
+        # Foreign-content <style> (inside <svg>/<math>) decodes HTML character references in browsers.
+        decoded_css = html.unescape(raw_css)
+        if decoded_css != raw_css:
+            _audit_css_text(decoded_css, "<style>", self.findings)
+        self._in_style = False
+        self._style_chunks = []
+
     def handle_endtag(self, tag: str) -> None:
         if tag.lower() == "style" and self._in_style:
-            _audit_css_text("".join(self._style_chunks), "<style>", self.findings)
-            self._in_style = False
-            self._style_chunks = []
+            self._flush_style()
 
     def close(self) -> None:
         super().close()
         if self._in_style:
-            _audit_css_text("".join(self._style_chunks), "<style>", self.findings)
-            self._in_style = False
-            self._style_chunks = []
+            self._flush_style()
 
 
 def audit_html(html_text: str, *, max_bytes: int | None = DEFAULT_MAX_BYTES) -> list[str]:
@@ -433,11 +496,70 @@ def _copy_css_string(text: str, start: int, out: list[str]) -> int:
     return idx
 
 
-def _copy_unquoted_url(text: str, start: int, out: list[str]) -> int:
+def _is_css_ident_start(text: str, idx: int) -> bool:
+    ch = text[idx]
+    if ch.isalpha() or ch in ("_", "-") or ord(ch) >= 0x80:
+        return True
+    return ch == "\\" and idx + 1 < len(text) and text[idx + 1] != "\n"
+
+
+def _read_css_ident_lower(text: str, start: int) -> tuple[str, int]:
+    """Read a CSS identifier token decoding hex and literal escapes (CSS §4.3.7)."""
+    n = len(text)
+    idx = start
+    decoded: list[str] = []
+    while idx < n:
+        ch = text[idx]
+        if ch == "\\" and idx + 1 < n and text[idx + 1] != "\n":
+            idx += 1
+            hex_start = idx
+            while idx < n and idx - hex_start < 6 and text[idx] in "0123456789abcdefABCDEF":
+                idx += 1
+            if idx > hex_start:
+                cp = int(text[hex_start:idx], 16)
+                decoded.append(chr(cp) if 1 <= cp <= 0x10FFFF and not (0xD800 <= cp <= 0xDFFF) else "\ufffd")
+                if idx < n and text[idx] in " \t\n":
+                    idx += 1
+            else:
+                decoded.append(text[idx])
+                idx += 1
+            continue
+        if ch.isalnum() or ch in ("_", "-") or ord(ch) >= 0x80:
+            decoded.append(ch)
+            idx += 1
+            continue
+        break
+    return "".join(decoded).lower(), idx
+
+
+def _consume_css_number(text: str, start: int) -> int:
+    """Consume a CSS numeric token including optional decimal, exponent, and dimension identifier."""
+    n = len(text)
+    idx = start
+    while idx < n and text[idx].isdigit():
+        idx += 1
+    if idx + 1 < n and text[idx] == "." and text[idx + 1].isdigit():
+        idx += 1
+        while idx < n and text[idx].isdigit():
+            idx += 1
+    if idx < n and text[idx] in ("e", "E"):
+        exp = idx + 1
+        if exp < n and text[exp] in ("+", "-"):
+            exp += 1
+        if exp < n and text[exp].isdigit():
+            idx = exp
+            while idx < n and text[idx].isdigit():
+                idx += 1
+    if idx < n and _is_css_ident_start(text, idx):
+        _, idx = _read_css_ident_lower(text, idx)
+    return idx
+
+
+def _copy_unquoted_url(text: str, start: int, prefix_end: int, out: list[str]) -> int:
     """Copy `url(...)` verbatim when unquoted so `/*` inside URL tokens cannot open comments (CSS §4.3.6)."""
     n = len(text)
-    out.append(text[start : start + 4])
-    idx = start + 4
+    out.append(text[start:prefix_end])
+    idx = prefix_end
     while idx < n and text[idx] in " \t\n":
         out.append(text[idx])
         idx += 1
@@ -465,16 +587,22 @@ def strip_css_comments(css_text: str) -> str:
         if ch in ("'", '"'):
             idx = _copy_css_string(text, idx, out)
             continue
+        if ch.isdigit() or (ch == "." and idx + 1 < n and text[idx + 1].isdigit()):
+            end = _consume_css_number(text, idx)
+            out.append(text[idx:end])
+            idx = end
+            continue
+        if _is_css_ident_start(text, idx):
+            ident, end = _read_css_ident_lower(text, idx)
+            if ident == "url" and end < n and text[end] == "(":
+                idx = _copy_unquoted_url(text, idx, end + 1, out)
+            else:
+                out.append(text[idx:end])
+                idx = end
+            continue
         if ch == "\\" and idx + 1 < n:
             out.append(text[idx : idx + 2])
             idx += 2
-            continue
-        if (
-            (idx == 0 or not (text[idx - 1].isalnum() or text[idx - 1] in ("_", "-")))
-            and ch in ("u", "U")
-            and text[idx : idx + 4].lower() == "url("
-        ):
-            idx = _copy_unquoted_url(text, idx, out)
             continue
         if ch == "/" and idx + 1 < n and text[idx + 1] == "*":
             end = text.find("*/", idx + 2)

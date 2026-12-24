@@ -32,8 +32,11 @@ func TestDotBinaryContracts(t *testing.T) {
 
 	bin := buildDot(t)
 	home := t.TempDir()
-	env := make([]string, 0, 5)
+	env := make([]string, 0, 6)
 	env = append(env, "HOME="+home, "PATH="+os.Getenv("PATH"), "NO_COLOR=1", "COLUMNS=80")
+	if coverDir := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")); coverDir != "" {
+		env = append(env, "GOCOVERDIR="+coverDir)
+	}
 
 	run := func(args ...string) (string, string, int) {
 		t.Helper()
@@ -199,6 +202,9 @@ func TestDotDoesNotLeakSIGPIPEIgnoreToSubprocesses(t *testing.T) {
 		"NO_COLOR=1",
 		"RAN_MARKER=" + ran,
 		"SIG_MARKER=" + marker,
+	}
+	if coverDir := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")); coverDir != "" {
+		cmd.Env = append(cmd.Env, "GOCOVERDIR="+coverDir)
 	}
 	_ = cmd.Run()
 	if _, err := os.Stat(ran); err != nil {

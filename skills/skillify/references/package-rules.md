@@ -27,7 +27,7 @@ Keep discovery compact and load procedures on demand.
 ### Layout and token ceilings
 
 - **Minimal root**: Single root `SKILL.md` with only `name` and `description` (no `allowed-tools`, `compatibility`, or `disable-model-invocation`).
-- **Hard ceilings (`dot/internal/tasks/skill_contracts.go`)**: Routers target `~200-500T` (`< 1,000T` excl. index), `SKILL.md < 1,200T`, non-template `references/**/*.md < 1,500T`.
+- **Hard ceilings (`dot/cmd/dot-tasks/internal/tasks/skill_contracts.go`)**: Routers target `~200-500T` (`< 1,000T` excl. index), `SKILL.md < 1,200T`, non-template `references/**/*.md < 1,500T`.
 - **Discovery ceilings**: Keep `AGENTS.md` + discovery `< 5,000T` per scope and `supagents < 2,000T` per [context](../../dot-cli/references/context.md).
 
 ### Authoring deltas and readability

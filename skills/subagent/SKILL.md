@@ -19,13 +19,14 @@ Pass active skill paths at invocation (Skill-as-Rubric). Project `AGENTS.md`, `D
 ### 2. Preflight and bundle evidence
 
 - Run `dot context --check`, linters, tests, scanners, and renders first.
-- Pass a pre-generated `git diff` (or numbered excerpts since `read_file` omits line numbers), manifest, logs, and skills, using `dot review` for headless runs ([headless-review](../agent-harnesses/references/headless-review/GUIDE.md)).
+- Pass a pre-generated `git diff` (or numbered excerpts since `read_file` omits line numbers), a compact tracked file manifest (`git ls-files` or targeted directory listing), explicit present root docs (`AGENTS.md`, `DESIGN.md`, `SECURITY.md`, or `none`), logs, and skills, using `dot review` for headless runs ([headless-review](../agent-harnesses/references/headless-review/GUIDE.md)).
 
-### 3. Invoke reviewers (`Tier 1` to `Tier 2`)
+### 3. Invoke reviewers (`Tier 1` to `Tier 3`)
 
-- **Tier 1 (`1` role)**: Run one matching role from the table below with target paths and skills.
-- **Tier 2 (`2` roles cap)**: Pair 2 roles (`code` + `security`, `code` + `design` for refactors, or `human` + `factcheck` for external claims).
-- **Follow-ups**: Keep follow-ups diff-only, checking [permission limits](../agent-harnesses/references/cross-harness-agents.md#permission-limits) for headless `--model` flags.
+- **Tier 1 (`1` role)**: Run one matching role from the table below on focused diffs with target paths and skills.
+- **Tier 2 (`2` roles)**: Pair two roles on higher-risk diffs or PRs (`code` + `security`, `code` + `design` for refactors, or `human` + `factcheck` for external claims).
+- **Tier 3 (`3` to `4` roles)**: Run `code` + `security` + `design` and/or `project` on whole-repo sweeps and release gates.
+- **Follow-ups and fast Round 2**: Keep `AGY.model: inherit` on `code`, `design`, and `security` for deep Round 1 and release gates. For fast Round 2 verification, pass narrow fix-diff-only prompts or use `dot review --agent <role> --model <fast-model> --effort medium` (headless `agy --agent` overrides frontmatter `model:`). Check [permission limits](../agent-harnesses/references/cross-harness-agents.md#permission-limits) for headless `--model` flags.
 
 ### 4. Triage and ratchet
 

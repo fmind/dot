@@ -20,7 +20,7 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := config.WriteReport(res, &out, true, true); err != nil {
+	if err := config.WriteReport(res, &out, home, true, true); err != nil {
 		t.Fatal(err)
 	}
 	var doc map[string]any
@@ -40,7 +40,7 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := config.WriteReport(res2, &out, true, false); err != nil {
+	if err := config.WriteReport(res2, &out, home, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "~/code") || !strings.Contains(out.String(), "publicname") {

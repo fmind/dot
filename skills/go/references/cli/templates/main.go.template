@@ -3,14 +3,17 @@ package main
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -27,6 +30,201 @@ var (
 	errSIGINT  = errors.New("interrupted by SIGINT")
 	errSIGTERM = errors.New("terminated by SIGTERM")
 )
+
+type errorEnvelope struct {
+	ErrorCode string `json:"error_code"`
+	Message   string `json:"message"`
+	Hint      string `json:"hint,omitempty"`
+}
+
+func isTTY(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
+}
+
+func validateColorMode(v string) error {
+	switch v {
+	case "", "auto", "always", "never":
+		return nil
+	default:
+		return cli.Exit(fmt.Errorf("invalid --color value %q (expected auto, always, or never)", v), 2)
+	}
+}
+
+func useColor(w io.Writer, colorMode string, noColor bool) bool {
+	if noColor || colorMode == "never" {
+		return false
+	}
+	if colorMode == "always" {
+		return true
+	}
+	if os.Getenv("NO_COLOR") != "" {
+		return false
+	}
+	if v := os.Getenv("FORCE_COLOR"); v != "" && v != "0" {
+		return true
+	}
+	if v := os.Getenv("CLICOLOR_FORCE"); v != "" && v != "0" {
+		return true
+	}
+	if os.Getenv("CLICOLOR") == "0" || os.Getenv("TERM") == "dumb" {
+		return false
+	}
+	return isTTY(w)
+}
+
+func style(text, code string, enabled bool) string {
+	if !enabled || text == "" || code == "" {
+		return text
+	}
+	return "\x1b[" + code + "m" + text + "\x1b[0m"
+}
+
+func writeJSON(w io.Writer, v any) error {
+	var err error
+	if isTTY(w) && os.Getenv("TERM") != "dumb" {
+		err = json.MarshalWrite(w, v, jsontext.WithIndent("  "), jsontext.EscapeForHTML(false))
+	} else {
+		err = json.MarshalWrite(w, v, jsontext.EscapeForHTML(false))
+	}
+	if err != nil {
+		return fmt.Errorf("marshal json: %w", err)
+	}
+	_, err = io.WriteString(w, "\n")
+	return err
+}
+
+func writeJSONError(w io.Writer, code, message, hint string) error {
+	return writeJSON(w, errorEnvelope{
+		ErrorCode: code,
+		Message:   message,
+		Hint:      hint,
+	})
+}
+
+func commandFlagSpecs(cmd *cli.Command) (valueFlags map[string]bool, hasJSON bool) {
+	valueFlags = make(map[string]bool)
+	for _, f := range cmd.Flags {
+		takesVal := false
+		if doc, ok := f.(cli.DocGenerationFlag); ok {
+			takesVal = doc.TakesValue()
+		}
+		for _, n := range f.Names() {
+			if n == "json" {
+				hasJSON = true
+			}
+			if !takesVal {
+				continue
+			}
+			if len(n) == 1 {
+				valueFlags["-"+n] = true
+			} else {
+				valueFlags["--"+n] = true
+			}
+		}
+	}
+	return valueFlags, hasJSON
+}
+
+func findSubcommand(cmd *cli.Command, name string) *cli.Command {
+	for _, sub := range cmd.Commands {
+		if sub.Name == name || slices.Contains(sub.Aliases, name) {
+			return sub
+		}
+	}
+	return nil
+}
+
+func parseBoolToken(v string) (val, ok bool) {
+	switch strings.ToLower(v) {
+	case "1", "true", "t":
+		return true, true
+	case "0", "false", "f":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func prescanFlags(root *cli.Command, args []string) (asJSON bool, colorMode string, noColor bool) {
+	cur := root
+	valueFlags, hasJSON := commandFlagSpecs(cur)
+	seenJSON := false
+	colorMode = "auto"
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			break
+		}
+		if valueFlags[a] {
+			if a == "--color" && i+1 < len(args) {
+				switch args[i+1] {
+				case "auto", "always", "never":
+					colorMode = args[i+1]
+				}
+			}
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "-") && len(a) > 1 {
+			if cur == root && (a == "--version" || a == "-v") {
+				return false, colorMode, noColor
+			}
+			switch {
+			case a == "--json":
+				seenJSON = true
+			case strings.HasPrefix(a, "--json="):
+				if b, ok := parseBoolToken(strings.TrimPrefix(a, "--json=")); ok {
+					seenJSON = b
+				}
+			case a == "--no-color":
+				noColor = true
+			case strings.HasPrefix(a, "--no-color="):
+				if b, ok := parseBoolToken(strings.TrimPrefix(a, "--no-color=")); ok {
+					noColor = b
+				}
+			case strings.HasPrefix(a, "--color="):
+				switch v := strings.TrimPrefix(a, "--color="); v {
+				case "auto", "always", "never":
+					colorMode = v
+				}
+			}
+			continue
+		}
+		if sub := findSubcommand(cur, a); sub != nil {
+			cur = sub
+			subVal, subJSON := commandFlagSpecs(cur)
+			maps.Copy(valueFlags, subVal)
+			hasJSON = hasJSON || subJSON
+		}
+	}
+	return hasJSON && seenJSON, colorMode, noColor
+}
+
+func effectiveString(c *cli.Command, name string) string {
+	for _, cmd := range c.Lineage() {
+		if cmd.IsSet(name) {
+			return cmd.String(name)
+		}
+	}
+	return c.Root().String(name)
+}
+
+func effectiveBool(c *cli.Command, name string) bool {
+	for _, cmd := range c.Lineage() {
+		if cmd.IsSet(name) {
+			return cmd.Bool(name)
+		}
+	}
+	return c.Root().Bool(name)
+}
 
 func signalContext() (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(context.Background())
@@ -76,6 +274,16 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 		ExitErrHandler:        func(_ context.Context, _ *cli.Command, _ error) {},
 		OnUsageError:          onUsage,
 		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:      "color",
+				Value:     "auto",
+				Usage:     "control ANSI color output (auto, always, never)",
+				Validator: validateColorMode,
+			},
+			&cli.BoolFlag{
+				Name:  "no-color",
+				Usage: "disable ANSI color output",
+			},
 			&cli.BoolFlag{
 				Name:    "version",
 				Aliases: []string{"v"},
@@ -115,6 +323,15 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 						Name:  "json",
 						Usage: "output JSON",
 					},
+					&cli.StringFlag{
+						Name:      "color",
+						Usage:     "control ANSI color output (auto, always, never)",
+						Validator: validateColorMode,
+					},
+					&cli.BoolFlag{
+						Name:  "no-color",
+						Usage: "disable ANSI color output",
+					},
 				},
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() > 0 {
@@ -129,13 +346,10 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 						payload := struct {
 							Message string `json:"message"`
 						}{Message: msg}
-						if err := json.MarshalWrite(w, payload); err != nil {
-							return err
-						}
-						_, err = fmt.Fprintln(w)
-						return err
+						return writeJSON(w, payload)
 					}
-					_, err = fmt.Fprintln(w, msg)
+					color := useColor(w, effectiveString(c, "color"), effectiveBool(c, "no-color"))
+					_, err = fmt.Fprintln(w, style(msg, "1", color))
 					return err
 				},
 			},
@@ -150,7 +364,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signalContext()
 	defer stop()
 
-	err := newCommand(stdout, stderr).Run(ctx, args)
+	rootCmd := newCommand(stdout, stderr)
+	asJSON, colorMode, noColor := prescanFlags(rootCmd, args[1:])
+	err := rootCmd.Run(ctx, args)
 	if err == nil || errors.Is(err, syscall.EPIPE) {
 		return 0
 	}
@@ -164,15 +380,35 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
-		_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
-		return exitErr.ExitCode()
+		code := exitErr.ExitCode()
+		if asJSON {
+			errCode := "runtime_error"
+			hint := ""
+			if code == 2 {
+				errCode = "usage_error"
+				hint = "Run with --help for usage."
+			}
+			_ = writeJSONError(stderr, errCode, err.Error(), hint)
+			return code
+		}
+		prefix := style("error:", "1;31", useColor(stderr, colorMode, noColor))
+		_, _ = fmt.Fprintf(stderr, "%s %v\n", prefix, err)
+		return code
+	}
+	if asJSON {
+		errCode := "runtime_error"
+		if errors.Is(err, context.DeadlineExceeded) {
+			errCode = "timeout"
+		}
+		_ = writeJSONError(stderr, errCode, err.Error(), "")
+		return 1
 	}
 	logger.ErrorContext(ctx, "command failed", "error", err)
 	return 1
 }
 
 func main() {
-	// Convert broken stdout pipes to EPIPE errors so run exits 0 quietly.
-	signal.Ignore(syscall.SIGPIPE)
+	// Handle SIGPIPE in Go so broken stdout pipes return EPIPE without leaking SIG_IGN to children.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	os.Exit(run(os.Args, os.Stdout, os.Stderr))
 }

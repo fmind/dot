@@ -6,7 +6,7 @@ from typing import override
 import pytest
 
 import <package> as pkg
-from <package> import CLIError, __version__, greet, main, style, use_color, write_json
+from <package> import CLIError, __version__, greet, main, style, use_color, write_json, write_json_error
 
 
 class FakeTTY(io.StringIO):
@@ -19,7 +19,7 @@ class FakeTTY(io.StringIO):
 def plain_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     # argparse colors help and errors whenever a terminal or CI forces color.
     monkeypatch.setenv("NO_COLOR", "1")
-    for key in ("FORCE_COLOR", "CLICOLOR_FORCE", "PYTHON_COLORS"):
+    for key in ("FORCE_COLOR", "CLICOLOR_FORCE", "CLICOLOR", "PYTHON_COLORS"):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -45,6 +45,20 @@ def test_greet_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert err == ""
 
 
+def test_value_flag_does_not_trigger_json_prescan(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(capsys, "greet", "--name=--json") == (0, "Hello, --json!\n", "")
+    for argv in (
+        ("greet", "--name", "--json"),
+        ("greet", "--name", "--json", "--unknown-option"),
+        ("--json", "--unknown-option"),
+        ("--unknown-option", "--json"),
+    ):
+        code, out, err = run(capsys, *argv)
+        assert code == 2
+        assert out == ""
+        assert err.startswith("usage: <slug>")
+
+
 def test_color_json_and_no_color_flag(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
@@ -52,6 +66,17 @@ def test_color_json_and_no_color_flag(capsys: pytest.CaptureFixture[str], monkey
     assert use_color(io.StringIO()) is False
     assert use_color(FakeTTY()) is True
     assert use_color(FakeTTY(), no_color=True) is False
+    assert use_color(io.StringIO(), color="always") is True
+    assert use_color(io.StringIO(), no_color=True, color="always") is False
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert use_color(io.StringIO(), color="always") is True
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("CLICOLOR", "0")
+    assert use_color(FakeTTY()) is False
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert use_color(FakeTTY()) is True
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.delenv("CLICOLOR", raising=False)
     monkeypatch.setenv("TERM", "dumb")
     assert use_color(FakeTTY()) is False
     monkeypatch.setenv("FORCE_COLOR", "1")
@@ -72,12 +97,29 @@ def test_color_json_and_no_color_flag(capsys: pytest.CaptureFixture[str], monkey
     assert "\x1b[1mAda\x1b[0m" in colored
     for argv in (("--no-color", "greet", "--name", "Ada"), ("greet", "--no-color", "--name", "Ada")):
         assert run(capsys, *argv) == (0, "Hello, Ada!\n", "")
+    assert run(capsys, "greet", "--color=never", "--name", "Ada") == (0, "Hello, Ada!\n", "")
+    monkeypatch.setenv("NO_COLOR", "1")
+    for argv in (("--color", "always", "greet", "--name", "Ada"), ("greet", "--color=always", "--name", "Ada")):
+        code, forced, err = run(capsys, *argv)
+        assert (code, err) == (0, "")
+        assert "\x1b[1mAda\x1b[0m" in forced
+    monkeypatch.delenv("NO_COLOR", raising=False)
 
     pipe_json, tty_json = io.StringIO(), FakeTTY()
     write_json(pipe_json, {"a": 1, "b": 2})
+    monkeypatch.setenv("TERM", "xterm-256color")
     write_json(tty_json, {"a": 1, "b": 2})
     assert pipe_json.getvalue() == '{"a":1,"b":2}\n'
     assert "\n" in tty_json.getvalue().strip()
+
+    monkeypatch.setenv("TERM", "dumb")
+    dumb_tty_json = FakeTTY()
+    write_json(dumb_tty_json, {"a": 1, "b": 2})
+    assert dumb_tty_json.getvalue() == '{"a":1,"b":2}\n'
+
+    err_json = io.StringIO()
+    write_json_error(err_json, "usage_error", "bad flag")
+    assert err_json.getvalue() == '{"error_code":"usage_error","message":"bad flag"}\n'
 
 
 def test_operational_failure_boundary(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -98,6 +140,42 @@ def test_operational_failure_boundary(monkeypatch: pytest.MonkeyPatch, capsys: p
     assert err == "Error: OSError. Check permissions or paths and retry.\n"
     assert "SYNTHETIC_INTERNAL_PATH" not in err
     assert "Traceback" not in err
+
+    def raise_coded_cli_error(*_args: object, **_kwargs: object) -> None:
+        raise CLIError("target unavailable.", error_code="service_unavailable", hint="Retry later.")
+
+    monkeypatch.setattr("<package>.greet", raise_coded_cli_error)
+    code, out, err = run(capsys, "greet", "--name", "Ada", "--json")
+    assert code == 1
+    assert out == ""
+    assert json.loads(err) == {
+        "error_code": "service_unavailable",
+        "message": "target unavailable.",
+        "hint": "Retry later.",
+    }
+
+    monkeypatch.setattr("<package>.greet", raise_os_error)
+    code, out, err = run(capsys, "greet", "--name", "Ada", "--json")
+    assert code == 1
+    assert out == ""
+    assert json.loads(err) == {
+        "error_code": "io_error",
+        "message": "OSError. Check permissions or paths and retry.",
+    }
+    assert "SYNTHETIC_INTERNAL_PATH" not in err
+
+    def raise_timeout_error(*_args: object, **_kwargs: object) -> None:
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr("<package>.greet", raise_timeout_error)
+    assert run(capsys, "greet", "--name", "Ada") == (1, "", "Error: Command timed out. Increase --timeout or retry.\n")
+    code, out, err = run(capsys, "greet", "--name", "Ada", "--json")
+    assert code == 1
+    assert out == ""
+    assert json.loads(err) == {
+        "error_code": "timeout",
+        "message": "Command timed out. Increase --timeout or retry.",
+    }
 
 
 def test_greet_rejects_blank_direct_call() -> None:
@@ -129,6 +207,7 @@ def test_version_and_unknown_attr(capsys: pytest.CaptureFixture[str]) -> None:
         ["greet", "--name"],
         ["greet", "--name", " "],
         ["greet", "--name", ""],
+        ["greet", "--color=bogus"],
         ["greetx"],
         ["greet", "--na", "Ada"],
     ],
@@ -139,6 +218,25 @@ def test_usage_errors(capsys: pytest.CaptureFixture[str], args: list[str]) -> No
     assert out == ""
     assert err.startswith("usage: <slug>")
     assert "Traceback" not in err
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["greet", "--json", "--name", " "],
+        ["greet", "--json", "--unknown-option"],
+        ["greet", "--unknown-option", "--json"],
+        ["greet", "--json", "--color=bogus"],
+    ],
+)
+def test_usage_errors_json(capsys: pytest.CaptureFixture[str], args: list[str]) -> None:
+    code, out, err = run(capsys, *args)
+    assert code == 2
+    assert out == ""
+    payload = json.loads(err)
+    assert payload["error_code"] == "usage_error"
+    assert payload["message"]
+    assert payload["hint"]
 
 
 def test_signal_and_pipe_exits(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

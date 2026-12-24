@@ -57,6 +57,13 @@ func TestScanTextEmailsSSHAndTokens(t *testing.T) {
 	if !strings.Contains(overlap2, `"acme"`) {
 		t.Fatalf("expected shorter token acme to match in xclient-acme, got: %s", overlap2)
 	}
+
+	// Escaped whitespace immediately before @ must not produce bogus empty-local email hits.
+	for _, sample := range []string{`foo\n@corp.example`, `bar\t@secret.corp`, `baz\r@corp.private`} {
+		if got := scanText("esc.txt", sample, nil); len(got) != 0 {
+			t.Fatalf("unexpected empty-local email finding for %q: %v", sample, got)
+		}
+	}
 }
 
 func FuzzScanText(f *testing.F) {

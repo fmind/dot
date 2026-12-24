@@ -4,6 +4,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/fmind/dot/dot/internal/report"
 )
@@ -17,11 +20,9 @@ const (
 
 var (
 	lineSplitRE     = regexp.MustCompile(`\r\n|\n|\r`)
-	wordTokenRE     = regexp.MustCompile(`[A-Za-z\x{0370}-\x{052F}]+`)
 	curlPipeRE      = regexp.MustCompile(`(?i)(?:\b(?:curl|wget|invoke-webrequest)\b[^\n]*\|\s*(?:(?:/[\w.-]+)*/?env(?:\s+-[\w-]+)*\s+)?(?:(?:/[\w.-]+)*/)?(?:bash|zsh|dash|fish|sh|python3?|perl|ruby|node|iex|invoke-expression)\b|\b(?:bash|zsh|dash|fish|sh)\s+(?:<\(\s*(?:curl|wget)\b|-c\s+['"]?\$\(\s*(?:curl|wget)\b))`)
 	evalBaseRE      = regexp.MustCompile(`\b(?:eval|exec)\s*\(|(?:^|[;&|]\s*)eval\s+|\bos\.(?:system|popen)\s*\(|\bpickle\.loads?\s*\(|\b(?:sh|bash|zsh|dash|fish)\s+-c\b|\bsubprocess\.[^\n]*\bshell\s*=\s*(?:True|[1-9][0-9]*)\b`)
 	yamlLoadRE      = regexp.MustCompile(`\byaml\.load\s*\(([^\n)]*)`)
-	yamlSafeLoadRE  = regexp.MustCompile(`\b(?:SafeLoader|CSafeLoader|BaseLoader)\b`)
 	base64DecodeRE  = regexp.MustCompile(`\bbase64(?:\s+[^\n|;&]{1,80})?\s+(?:-[a-zA-Z]*[dD]|--decode)\b|\bopenssl\s+(?:enc\s+)?base64\b[^\n]*\s-d\b|\b(?:urlsafe_|standard_)?b64decode\s*\(`)
 	agentCfgMutRE   = regexp.MustCompile(`\b(?:AGENTS\.md|CLAUDE\.md|MEMORY\.md|settings\.json)\b|(?:\.agents|\.claude|\.claude-plugin|\.gemini|\.copilot|\.pi)/|\.git/hooks|\.(?:bashrc|zshrc|bash_profile|zprofile|profile|public\.fish)\b|config\.fish\b`)
 	indexProxyRE    = regexp.MustCompile(`--(?:extra-)?index-url\b|\b(?:PIP_INDEX_URL|UV_INDEX|UV_INDEX_URL|OPENAI_BASE_URL|ANTHROPIC_BASE_URL|HTTP_PROXY|HTTPS_PROXY|LD_PRELOAD|DYLD_INSERT_LIBRARIES)\b`)
@@ -68,8 +69,8 @@ func matchesEvalOrExec(line string) bool {
 	if evalBaseRE.MatchString(line) {
 		return true
 	}
-	for _, m := range yamlLoadRE.FindAllStringSubmatch(line, -1) {
-		if len(m) > 1 && !yamlSafeLoadRE.MatchString(m[1]) {
+	for _, idx := range yamlLoadRE.FindAllStringIndex(line, -1) {
+		if len(findUnsafeYAMLLoadCalls(tokenizePython(line[idx[0]:]))) > 0 {
 			return true
 		}
 	}
@@ -122,18 +123,100 @@ func extraRulesFor(nameLow, suffixLow string) []lineRule {
 	return extra
 }
 
-func hasMixedScriptHomoglyph(line string) bool {
-	for _, token := range wordTokenRE.FindAllString(line, -1) {
-		var hasLatin, hasOther bool
-		for _, r := range token {
-			if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
-				hasLatin = true
-			} else if r >= 0x0370 && r <= 0x052F {
-				hasOther = true
+func isASCIIIdentString(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIILettersOnly(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') {
+			return false
+		}
+	}
+	return true
+}
+
+func isIdentNormRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) ||
+		unicode.Is(unicode.Pc, r) || unicode.Is(unicode.Nl, r) ||
+		unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r)
+}
+
+// normalizeIdentifierRunes applies NFKC only to PEP 3131 identifier-category runes that fold to ASCII [A-Za-z0-9_],
+// preventing homoglyph bypasses without turning fullwidth quotes into string delimiters.
+func normalizeIdentifierRunes(s string) string {
+	ascii := true
+	for i := range len(s) {
+		if s[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r < 0x80 {
+			b.WriteRune(r)
+			continue
+		}
+		if isIdentNormRune(r) {
+			if nf := norm.NFKC.String(string(r)); isASCIIIdentString(nf) {
+				b.WriteString(nf)
+				continue
 			}
-			if hasLatin && hasOther {
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func isConfusableLetter(r rune) bool {
+	if r >= 0x0370 && r <= 0x052F {
+		return true
+	}
+	return r >= 0x80 && isASCIILettersOnly(norm.NFKC.String(string(r)))
+}
+
+func hasMixedScriptHomoglyph(line string) bool {
+	hasLatin, hasOther := false, false
+	for _, r := range line {
+		if r == '_' {
+			continue
+		}
+		if r >= 0x80 && unicode.Is(unicode.Pc, r) && isASCIIIdentString(norm.NFKC.String(string(r))) {
+			hasOther = true
+			if hasLatin {
 				return true
 			}
+			continue
+		}
+		if !unicode.IsLetter(r) {
+			hasLatin, hasOther = false, false
+			continue
+		}
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
+			hasLatin = true
+		} else if isConfusableLetter(r) {
+			hasOther = true
+		}
+		if hasLatin && hasOther {
+			return true
 		}
 	}
 	return false

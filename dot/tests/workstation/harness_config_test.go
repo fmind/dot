@@ -169,6 +169,45 @@ func TestGitIdentityAndPersonalOverridePrecedence(t *testing.T) {
 	}
 }
 
+func TestGitConfigDefaultsAndTooling(t *testing.T) {
+	t.Parallel()
+	h := newHarnessEnv(t)
+	if err := os.WriteFile(h.config, []byte("[data]\ngit_name = \"Ada\"\ngit_email = \"ada@example.com\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rendered := filepath.Join(h.home, "gitconfig")
+	if err := os.WriteFile(rendered, []byte(h.render(t, "dot_gitconfig.tmpl")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git := testkit.RequireNativeBinary(t, "git")
+	opts := testkit.RunOpts{Timeout: 10 * time.Second}
+
+	for key, want := range map[string]string{
+		"core.editor": "nvim-tty",
+		"diff.tool":   "nvimdiff",
+	} {
+		res := testkit.Run(t, opts, git, "config", "--file", rendered, "--get", key)
+		if res.ExitCode != 0 || strings.TrimSuffix(res.Stdout, "\n") != want {
+			t.Fatalf("git config %s = %q (exit %d), want %q", key, res.Stdout, res.ExitCode, want)
+		}
+	}
+
+	if res := testkit.Run(t, opts, git, "config", "--file", rendered, "--get", "difftool.nvim.cmd"); res.ExitCode != 1 {
+		t.Fatalf("difftool.nvim.cmd = %q (exit %d), want unset (exit 1)", res.Stdout, res.ExitCode)
+	}
+
+	ghCred := testkit.Run(t, opts, git, "config", "--file", rendered, "--get-all", "credential.https://github.com.helper")
+	gotHelpers := strings.Split(strings.TrimSuffix(ghCred.Stdout, "\n"), "\n")
+	wantHelpers := []string{"", "!gh auth git-credential"}
+	if ghCred.ExitCode != 0 || cmp.Diff(wantHelpers, gotHelpers) != "" {
+		t.Fatalf("credential.https://github.com.helper exit=%d diff (-want +got):\n%s", ghCred.ExitCode, cmp.Diff(wantHelpers, gotHelpers))
+	}
+
+	if res := testkit.Run(t, opts, git, "config", "--file", rendered, "--get-all", "credential.https://gist.github.com.helper"); res.ExitCode != 1 {
+		t.Fatalf("credential.https://gist.github.com.helper = %q (exit %d), want unset (exit 1)", res.Stdout, res.ExitCode)
+	}
+}
+
 func TestChezmoiTOMLPreservesHostLocalDataOverrides(t *testing.T) {
 	t.Parallel()
 	h := newHarnessEnv(t)

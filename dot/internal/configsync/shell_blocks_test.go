@@ -126,7 +126,7 @@ func TestShellBlocksRewriteStaleBlockInPlace(t *testing.T) {
 	}
 }
 
-func TestShellBlocksIgnorePrefixAndOrphanAndLegacyMarkers(t *testing.T) {
+func TestShellBlocksPrefixOrphanAndUnclosedMarkers(t *testing.T) {
 	t.Parallel()
 
 	t.Run("prefix-and-orphan", func(t *testing.T) {
@@ -144,13 +144,58 @@ func TestShellBlocksIgnorePrefixAndOrphanAndLegacyMarkers(t *testing.T) {
 		}
 	})
 
-	t.Run("legacy-begin-only", func(t *testing.T) {
-		t.Parallel()
+	runUnclosed := func(t *testing.T, content string) {
+		t.Helper()
 		root := t.TempDir()
-		legacy := "# chezmoi: mise-bash-integration\nexport LEGACY=1\n"
-		if got := renderShellTarget(t, root, ".profile", legacy, "linux"); got != legacy {
-			t.Fatalf("legacy marker mutated: got %q, want %q", got, legacy)
+		repoRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
+		if err != nil {
+			t.Fatal(err)
 		}
+		shellYAML, err := os.ReadFile(filepath.Join(repoRoot, "configs", "shell.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := filepath.Join(root, "source")
+		home := filepath.Join(root, "home")
+		if err := os.MkdirAll(filepath.Join(source, "configs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(home, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(source, "configs", "shell.yaml"), shellYAML, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(home, ".profile")
+		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err = configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{
+			Source: source,
+			Home:   home,
+			OSName: "linux",
+			Write:  true,
+		})
+		if err == nil || !strings.Contains(err.Error(), "unclosed managed shell block") || !strings.Contains(err.Error(), "# chezmoi: end mise-bash-integration") {
+			t.Fatalf("expected unclosed managed shell block error, got %v", err)
+		}
+		got, rerr := os.ReadFile(target)
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		if string(got) != content {
+			t.Fatalf("file mutated on error: got %q, want %q", string(got), content)
+		}
+	}
+
+	t.Run("unclosed-begin-fails-closed", func(t *testing.T) {
+		t.Parallel()
+		runUnclosed(t, "# chezmoi: mise-bash-integration\nexport LEGACY=1\n")
+	})
+
+	t.Run("closed-plus-unclosed-begin-fails-closed", func(t *testing.T) {
+		t.Parallel()
+		runUnclosed(t, "# chezmoi: mise-bash-integration\nexport A=1\n# chezmoi: end mise-bash-integration\n# chezmoi: mise-bash-integration\nexport B=2\n")
 	})
 }
 

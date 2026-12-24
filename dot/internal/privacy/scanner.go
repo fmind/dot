@@ -57,8 +57,8 @@ func findEmails(text string) []emailHit {
 			continue
 		}
 		full := text[start:end]
-		_, dom, ok := strings.Cut(full, "@")
-		if ok && dom != "" {
+		local, dom, ok := strings.Cut(full, "@")
+		if ok && local != "" && dom != "" {
 			hits = append(hits, emailHit{full: full, domain: dom})
 		}
 	}
@@ -66,7 +66,8 @@ func findEmails(text string) []emailHit {
 }
 
 type tokenMatcher struct {
-	res []*regexp.Regexp
+	anyRe *regexp.Regexp
+	res   []*regexp.Regexp
 }
 
 func compileTokens(tokens []string) tokenMatcher {
@@ -82,19 +83,25 @@ func compileTokens(tokens []string) tokenMatcher {
 	})
 	sorted = slices.Compact(sorted)
 	res := make([]*regexp.Regexp, 0, len(sorted))
+	quoted := make([]string, 0, len(sorted))
 	for _, tok := range sorted {
 		if tok != "" {
-			res = append(res, regexp.MustCompile(`(?i)`+regexp.QuoteMeta(tok)))
+			q := regexp.QuoteMeta(tok)
+			quoted = append(quoted, q)
+			res = append(res, regexp.MustCompile(`(?i)`+q))
 		}
 	}
 	if len(res) == 0 {
 		return tokenMatcher{}
 	}
-	return tokenMatcher{res: res}
+	return tokenMatcher{
+		anyRe: regexp.MustCompile(`(?i)(?:` + strings.Join(quoted, "|") + `)`),
+		res:   res,
+	}
 }
 
 func (m tokenMatcher) find(text string) []string {
-	if len(m.res) == 0 || text == "" {
+	if len(m.res) == 0 || text == "" || !m.anyRe.MatchString(text) {
 		return nil
 	}
 	seen := make(map[string]struct{})

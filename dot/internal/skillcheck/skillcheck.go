@@ -2,6 +2,7 @@
 package skillcheck
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -284,7 +285,7 @@ func (s *scanner) auditBytecode(rel string) {
 }
 
 func (s *scanner) openRegularNoFollow(rel string) (*os.File, os.FileInfo, error) {
-	f, err := s.rootFS.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := s.rootFS.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -338,7 +339,7 @@ func (s *scanner) inspectRegularFile(rel string, extra []lineRule) bool {
 func (s *scanner) scanOversizedFile(f *os.File, rel string, size int64, extra []lineRule) string {
 	head := make([]byte, headTailBytes)
 	hn, herr := io.ReadFull(f, head)
-	if herr != nil && herr != io.EOF && herr != io.ErrUnexpectedEOF {
+	if herr != nil && !errors.Is(herr, io.EOF) && !errors.Is(herr, io.ErrUnexpectedEOF) {
 		return "failed reading oversized file head (" + herr.Error() + ")"
 	}
 	tailOffset := max(0, size-headTailBytes)
@@ -347,7 +348,7 @@ func (s *scanner) scanOversizedFile(f *os.File, rel string, size int64, extra []
 	}
 	tail := make([]byte, headTailBytes)
 	tn, terr := io.ReadFull(f, tail)
-	if terr != nil && terr != io.EOF && terr != io.ErrUnexpectedEOF {
+	if terr != nil && !errors.Is(terr, io.EOF) && !errors.Is(terr, io.ErrUnexpectedEOF) {
 		return "failed reading oversized file tail (" + terr.Error() + ")"
 	}
 	s.scanRiskyBytes(rel, head[:hn], extra, false)
@@ -357,7 +358,10 @@ func (s *scanner) scanOversizedFile(f *os.File, rel string, size int64, extra []
 
 func (s *scanner) scanRiskyBytes(rel string, raw []byte, extra []lineRule, unknownLine bool) {
 	text := string(bytesToASCII(raw))
-	rules := slices.Concat(baseRules, extra)
+	rules := baseRules
+	if len(extra) > 0 {
+		rules = slices.Concat(baseRules, extra)
+	}
 	lines := lineSplitRE.Split(text, -1)
 	for i, line := range lines {
 		if strings.TrimSpace(line) == "" {
@@ -419,18 +423,134 @@ func (s *scanner) scanLineUnsafeChars(rel string, lineNo int, line string, highH
 	return highHits, vsHits
 }
 
+func isPythonInterpreterName(base string) bool {
+	if base == "python" || base == "python3" || base == "python3t" {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(base, "python3."); ok && rest != "" {
+		for _, r := range rest {
+			if (r < '0' || r > '9') && r != 't' {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func skipEnvPrefix(fields []string) int {
+	i := 0
+	if i >= len(fields) || strings.ToLower(filepath.Base(fields[i])) != "env" {
+		return i
+	}
+	i++
+	for i < len(fields) {
+		tok := fields[i]
+		if tok == "--" {
+			return i + 1
+		}
+		if tok == "-u" || tok == "-C" || tok == "--unset" || tok == "--chdir" {
+			i += 2
+			continue
+		}
+		if strings.HasPrefix(tok, "-") || strings.Contains(tok, "=") {
+			i++
+			continue
+		}
+		break
+	}
+	return i
+}
+
+func uvRunTargetsPython(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		tok := args[i]
+		if tok == "--script" {
+			return true
+		}
+		if tok == "--" {
+			i++
+			if i >= len(args) {
+				return false
+			}
+			cmd := strings.ToLower(filepath.Base(args[i]))
+			return isPythonInterpreterName(cmd) || strings.HasSuffix(cmd, ".py") || strings.HasSuffix(cmd, ".pyw")
+		}
+		if strings.HasPrefix(tok, "-") {
+			if (tok == "--with" || tok == "--python" || tok == "-p" || tok == "--directory" || tok == "--project" || tok == "--from" || tok == "--index") && i+1 < len(args) {
+				i++
+			}
+			continue
+		}
+		cmd := strings.ToLower(filepath.Base(tok))
+		return isPythonInterpreterName(cmd) || strings.HasSuffix(cmd, ".py") || strings.HasSuffix(cmd, ".pyw")
+	}
+	return false
+}
+
+func shebangTargetsPython(firstLine string) bool {
+	rest, ok := strings.CutPrefix(firstLine, "#!")
+	if !ok {
+		return false
+	}
+	fields := strings.Fields(rest)
+	i := skipEnvPrefix(fields)
+	if i >= len(fields) {
+		return false
+	}
+	base := strings.ToLower(filepath.Base(fields[i]))
+	if isPythonInterpreterName(base) {
+		return true
+	}
+	if base != "uv" {
+		return false
+	}
+	for j := i + 1; j < len(fields); j++ {
+		tok := fields[j]
+		if tok == "run" {
+			return uvRunTargetsPython(fields[j+1:])
+		}
+		if strings.HasPrefix(tok, "-") {
+			if (tok == "--directory" || tok == "--project" || tok == "--config-file" || tok == "--cache-dir" || tok == "--color") && j+1 < len(fields) {
+				j++
+			}
+			continue
+		}
+		return false
+	}
+	return false
+}
+
+func isPythonSource(rel string, lines []string) bool {
+	ext := strings.ToLower(filepath.Ext(rel))
+	if ext == ".py" || ext == ".pyw" {
+		return true
+	}
+	return ext == "" && len(lines) > 0 && shebangTargetsPython(lines[0])
+}
+
 func (s *scanner) scanTextFile(rel, text string, extra []lineRule) {
-	rules := slices.Concat(baseRules, extra)
+	rules := baseRules
+	if len(extra) > 0 {
+		rules = slices.Concat(baseRules, extra)
+	}
 	seen := make(map[ruleKey]bool)
-	isPython := strings.HasSuffix(strings.ToLower(rel), ".py")
+	lines := lineSplitRE.Split(text, -1)
+	normLines := make([]string, len(lines))
+	for i, line := range lines {
+		normLines[i] = normalizeIdentifierRunes(line)
+	}
+	isPython := isPythonSource(rel, lines)
+	var pyTokens []pyToken
 	var docLines map[int]bool
 	if isPython {
-		docLines = pythonDocstringLines(text)
+		pyTokens = tokenizePython(strings.Join(normLines, "\n"))
+		docLines = pythonDocstringLines(pyTokens)
 	}
-	lines := lineSplitRE.Split(text, -1)
 	highHits, vsHits := 0, 0
 	for i, line := range lines {
 		lineNo := i + 1
+		normLine := normLines[i]
 		highHits, vsHits = s.scanLineUnsafeChars(rel, lineNo, line, highHits, vsHits)
 		if hasMixedScriptHomoglyph(line) {
 			seen[ruleKey{lineNo, "mixed_script_homoglyph"}] = true
@@ -441,16 +561,21 @@ func (s *scanner) scanTextFile(rel, text string, extra []lineRule) {
 			if inDoc && r.name == "eval_or_exec" {
 				continue
 			}
-			if r.match(line) {
+			matcher := r.match
+			if isPython && r.name == "eval_or_exec" {
+				// Token-level findUnsafeYAMLLoadCalls owns Python yaml.load inspection.
+				matcher = evalBaseRE.MatchString
+			}
+			if matcher(normLine) || (normLine != line && matcher(line)) {
 				seen[ruleKey{lineNo, r.name}] = true
 				s.addRisky(rel, lineNo, r.name, line)
 			}
 		}
 	}
-	s.scanMultilineRisks(rel, text, lines, isPython, rules, seen)
+	s.scanMultilineRisks(rel, normLines, isPython, pyTokens, rules, seen)
 }
 
-func (s *scanner) scanMultilineRisks(rel, text string, lines []string, isPython bool, rules []lineRule, seen map[ruleKey]bool) {
+func (s *scanner) scanMultilineRisks(rel string, lines []string, isPython bool, pyTokens []pyToken, rules []lineRule, seen map[ruleKey]bool) {
 	for i := 0; i < len(lines); i++ {
 		startLine := i + 1
 		parts := []string{lines[i]}
@@ -482,7 +607,7 @@ func (s *scanner) scanMultilineRisks(rel, text string, lines []string, isPython 
 	if !isPython {
 		return
 	}
-	for _, hit := range findMultilineShellTrueCalls(text) {
+	for _, hit := range slices.Concat(findMultilineShellTrueCalls(pyTokens), findUnsafeYAMLLoadCalls(pyTokens)) {
 		k := ruleKey{hit.line, "eval_or_exec"}
 		if !seen[k] {
 			seen[k] = true

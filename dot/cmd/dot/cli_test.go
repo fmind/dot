@@ -2,10 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
+	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/report"
 )
 
 type errWriter struct{ err error }
@@ -31,15 +37,6 @@ func TestRunCLIInProcess(t *testing.T) {
 	if out, _, code := execCLI("--help"); code != 0 || !strings.Contains(out, "config") {
 		t.Fatalf("--help = (%q, %d)", out, code)
 	}
-	if out, _, code := execCLI("context", "loads", "--help"); code != 0 {
-		t.Fatalf("context loads --help = (%q, %d)", out, code)
-	} else {
-		for _, ignored := range []string{"--project", "--source", "--check", "--details", "--quiet"} {
-			if strings.Contains(out, ignored) {
-				t.Fatalf("context loads --help leaked ignored parent flag %s:\n%s", ignored, out)
-			}
-		}
-	}
 
 	cfgOut, _, code := execCLI("config", "--no-color", "--json")
 	if code != 0 {
@@ -56,7 +53,6 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"-V", "extra"},
 		{"context", "--version"},
 		{"context", "-V"},
-		{"context", "loads", "--version"},
 		{"doctor", "--version"},
 		{"sync", "--version"},
 		{"nonexistent"},
@@ -71,6 +67,7 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"review", "--mode", "bogus", "--model", "gemini-helium"},
 		{"review", "--model", "gemini-helium", "--effort", "bogus"},
 		{"review", "--model", "gemini-helium-medium", "--effort", "medium"},
+		{"status", "--needs-attention"},
 		{"sync", "--diff", "--quiet"},
 	}
 	for _, args := range usageCases {
@@ -93,19 +90,164 @@ func TestRunCLIInProcess(t *testing.T) {
 		t.Fatalf("check skill clean = (%q, %d), want compact JSON with finding_count:0 / exit 0", skillOut, skillRC)
 	}
 
-	// hasNoColorFlag handles --no-color=true/false and stops at --.
-	if !hasNoColorFlag([]string{"--no-color=true", "config"}) {
-		t.Fatal("expected --no-color=true to disable color")
+	// Skill directory with a symlink finding still reports JSON on stdout and empty stderr (SilentExitError).
+	findingDir := t.TempDir()
+	if err := os.Symlink(filepath.Join(findingDir, "missing"), filepath.Join(findingDir, "link")); err != nil {
+		t.Fatal(err)
 	}
-	if hasNoColorFlag([]string{"--no-color", "--no-color=false", "config"}) {
-		t.Fatal("expected later --no-color=false to override earlier --no-color")
+	findOut, findErr, findRC := execCLI("check", "skill", "--json", findingDir)
+	if findRC != 1 || findOut == "" || findErr != "" {
+		t.Fatalf("check skill finding = (%q, %q, %d), want stdout JSON / empty stderr / exit 1", findOut, findErr, findRC)
 	}
-	if hasNoColorFlag([]string{"privacy", "--", "--no-color"}) {
-		t.Fatal("expected --no-color after -- to be ignored")
+
+	// Usage error with --json exits 2 with empty stdout and structured JSON error envelope on stderr.
+	usageOut, usageErr, usageRC := execCLI("config", "--json", "unexpected")
+	if usageRC != 2 || usageOut != "" {
+		t.Fatalf("config --json unexpected = (%q, %q, %d), want empty/2", usageOut, usageErr, usageRC)
+	}
+	var usageEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(usageErr), &usageEnv); err != nil || usageEnv.ErrorCode != "usage_error" || usageEnv.Message == "" || usageEnv.Hint == "" {
+		t.Fatalf("unexpected usage error envelope: %v %+v (%q)", err, usageEnv, usageErr)
+	}
+
+	// Pre-report operational error with --json exits 1 with empty stdout and structured JSON error envelope on stderr.
+	missingCfg := filepath.Join(t.TempDir(), "missing.yaml")
+	opOut, opErr, opRC := execCLI("config", "--config", missingCfg, "--json")
+	if opRC != 1 || opOut != "" {
+		t.Fatalf("config missing --json = (%q, %q, %d), want empty/1", opOut, opErr, opRC)
+	}
+	var opEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(opErr), &opEnv); err != nil || opEnv.ErrorCode != "runtime_error" || opEnv.Message == "" {
+		t.Fatalf("unexpected runtime error envelope: %v %+v (%q)", err, opEnv, opErr)
+	}
+
+	// Combined short flags -q -j emit structured JSON error envelope on stderr.
+	qjOut, qjErr, qjRC := execCLI("doctor", "-q", "-j", "unexpected")
+	if qjRC != 2 || qjOut != "" {
+		t.Fatalf("doctor -q -j unexpected = (%q, %q, %d), want empty/2", qjOut, qjErr, qjRC)
+	}
+	var qjEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(qjErr), &qjEnv); err != nil || qjEnv.ErrorCode != "usage_error" {
+		t.Fatalf("doctor -q -j unexpected error envelope = %v %+v (%q)", err, qjEnv, qjErr)
+	}
+
+	// Later --json=false overrides earlier --json and emits plain-text usage error.
+	jfOut, jfErr, jfRC := execCLI("config", "--json", "--json=false", "unexpected")
+	if jfRC != 2 || jfOut != "" || !strings.HasPrefix(jfErr, "dot: ") || strings.HasPrefix(strings.TrimSpace(jfErr), "{") {
+		t.Fatalf("config --json --json=false unexpected = (%q, %q, %d), want plain-text exit 2", jfOut, jfErr, jfRC)
+	}
+
+	// Unrecognized single-dash flag containing 'j' must emit plain-text usage error, not JSON.
+	fjOut, fjErr, fjRC := execCLI("context", "-foojet")
+	if fjRC != 2 || fjOut != "" || !strings.HasPrefix(fjErr, "dot: ") || strings.HasPrefix(strings.TrimSpace(fjErr), "{") {
+		t.Fatalf("context -foojet = (stdout=%q, stderr=%q, rc=%d), want plain-text exit 2", fjOut, fjErr, fjRC)
+	}
+
+	// status --json on a non-git directory emits structured JSON error envelope on stderr with empty stdout.
+	plainDir := t.TempDir()
+	stOut, stErr, stRC := execCLI("status", "--json", plainDir)
+	if stRC != 1 || stOut != "" {
+		t.Fatalf("status --json non-git = (%q, %q, %d), want empty/1", stOut, stErr, stRC)
+	}
+	var stEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(stErr), &stEnv); err != nil || stEnv.ErrorCode != "not_git_work_tree" {
+		t.Fatalf("status --json non-git error envelope = %v %+v (%q)", err, stEnv, stErr)
+	}
+
+	// errorCodeFor maps typed errors and context deadlines to stable snake_case error codes.
+	for _, tc := range []struct {
+		err      error
+		exitCode int
+		want     string
+	}{
+		{context.DeadlineExceeded, 1, "timeout"},
+		{&errs.TimeoutError{Command: "git"}, 1, "timeout"},
+		{&errs.NotGitWorkTreeError{Path: "/tmp"}, 1, "not_git_work_tree"},
+		{errs.NewUsage("bad"), 2, "usage_error"},
+	} {
+		if got := errorCodeFor(tc.err, tc.exitCode); got != tc.want {
+			t.Fatalf("errorCodeFor(%v, %d) = %q, want %q", tc.err, tc.exitCode, got, tc.want)
+		}
 	}
 
 	// Broken stdout pipe (EPIPE) maps to exit 0.
 	if rc := runCLI([]string{"dot", "config", "--no-color"}, strings.NewReader(""), errWriter{syscall.EPIPE}, &bytes.Buffer{}); rc != 0 {
 		t.Fatalf("EPIPE exit = %d, want 0", rc)
+	}
+
+	// Uniform --json flag conflicts and end-to-end JSON paths.
+	for _, args := range [][]string{{"login", "--json"}, {"sync", "--diff", "--json"}} {
+		jOut, jErr, jRC := execCLI(args...)
+		if jRC != 2 || jOut != "" {
+			t.Fatalf("dot %v = (%q, %q, %d), want empty/2", args, jOut, jErr, jRC)
+		}
+		var env report.ErrorEnvelope
+		if err := json.Unmarshal([]byte(jErr), &env); err != nil || env.ErrorCode != "usage_error" {
+			t.Fatalf("dot %v error envelope = %v %+v (%q)", args, err, env, jErr)
+		}
+	}
+	loginDryOut, loginDryErr, loginDryRC := execCLI("login", "gcp", "--dry-run", "--json")
+	if loginDryRC != 0 || loginDryErr != "" || !strings.Contains(loginDryOut, `"mode":"dry_run"`) {
+		t.Fatalf("login gcp --dry-run --json = (%q, %q, %d)", loginDryOut, loginDryErr, loginDryRC)
+	}
+	syncSrc := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(syncSrc, "configs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	syncOut, syncErr, syncRC := execCLI("sync", "--check", "--json", "--source", syncSrc)
+	if syncRC != 0 || syncErr != "" || !strings.Contains(syncOut, `"mode":"check"`) {
+		t.Fatalf("sync --check --json = (%q, %q, %d)", syncOut, syncErr, syncRC)
+	}
+	trustDir := t.TempDir()
+	trustOut, trustErr, trustRC := execCLI("trust", "--check", "--json", trustDir)
+	if trustRC != 1 || trustErr != "" || !strings.Contains(trustOut, `"mode":"check"`) {
+		t.Fatalf("trust --check --json = (%q, %q, %d)", trustOut, trustErr, trustRC)
+	}
+
+	// dot review always emits structured JSON error envelopes on stderr failures.
+	for _, args := range [][]string{{"review"}, {"review", "--mode", "bogus", "--model", "gemini-helium"}} {
+		rOut, rErr, rRC := execCLI(args...)
+		if rRC != 2 || rOut != "" {
+			t.Fatalf("dot %v = (%q, %q, %d), want empty/2", args, rOut, rErr, rRC)
+		}
+		var env report.ErrorEnvelope
+		if err := json.Unmarshal([]byte(rErr), &env); err != nil || env.ErrorCode != "usage_error" || env.Message == "" {
+			t.Fatalf("dot %v review error envelope = %v %+v (%q)", args, err, env, rErr)
+		}
+	}
+
+	// Unknown flag followed by --json still emits structured JSON error envelope on stderr.
+	ordOut, ordErr, ordRC := execCLI("doctor", "--unknown-flag", "--json")
+	if ordRC != 2 || ordOut != "" {
+		t.Fatalf("doctor --unknown-flag --json = (%q, %q, %d), want empty/2", ordOut, ordErr, ordRC)
+	}
+	var ordEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(ordErr), &ordEnv); err != nil || ordEnv.ErrorCode != "usage_error" {
+		t.Fatalf("doctor --unknown-flag --json error envelope = %v %+v (%q)", err, ordEnv, ordErr)
+	}
+
+	// --json consumed as value of --config or on root --version must emit plain-text usage error.
+	for _, args := range [][]string{
+		{"--config", "--json", "--unknown-flag"},
+		{"--version", "--json"},
+		{"--version", "doctor", "--json"},
+		{"--version", "review"},
+	} {
+		pOut, pErr, pRC := execCLI(args...)
+		if pRC != 2 || pOut != "" || !strings.HasPrefix(pErr, "dot: ") || strings.HasPrefix(strings.TrimSpace(pErr), "{") {
+			t.Fatalf("dot %v = (stdout=%q, stderr=%q, rc=%d), want plain-text exit 2", args, pOut, pErr, pRC)
+		}
+	}
+
+	// dot pull --json emits structured JSON envelope on stdout.
+	pullOut, pullErr, pullRC := execCLI("pull", "--json")
+	if pullRC != 0 || pullErr != "" {
+		t.Fatalf("pull --json = (%q, %q, %d)", pullOut, pullErr, pullRC)
+	}
+	var pullDoc struct {
+		Passed bool `json:"passed"`
+	}
+	if err := json.Unmarshal([]byte(pullOut), &pullDoc); err != nil || !pullDoc.Passed {
+		t.Fatalf("unexpected pull --json payload: err=%v raw=%q", err, pullOut)
 	}
 }

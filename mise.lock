@@ -311,6 +311,15 @@ checksum_source = "mise-versions"
 url = "https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-macos-arm64.tar.gz"
 url_api = "https://api.github.com/repos/neovim/neovim/releases/assets/856500099"
 
+[[tools."pypi:pytest"]]
+version = "9.2.0"
+backend = "pypi:pytest"
+specifiers = ["latest"]
+uv = { path = ".mise/locks/pypi-pytest/9.2.0~cc1341b6", digest = "sha256:06e7230a0b784b0129c2ebbc775829c08ed4958aa67f7529f22d4a836d9df7ef" }
+
+[tools."pypi:pytest".options]
+python = "3.15"
+
 [[tools.python]]
 version = "3.15.3"
 backend = "core:python"

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +18,131 @@ import (
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
+
+func initTempChezmoiConfig(ctx context.Context, root string, r runner.Runner) (tmp, dest, cfg, state string, err error) {
+	tmp, err = os.MkdirTemp("", "dot-chezmoi-*")
+	if err != nil {
+		return "", "", "", "", err
+	}
+	dest = filepath.Join(tmp, "dest")
+	if err = os.MkdirAll(dest, 0o700); err != nil {
+		_ = os.RemoveAll(tmp)
+		return "", "", "", "", err
+	}
+	cfg = filepath.Join(tmp, "chezmoi.toml")
+	state = filepath.Join(tmp, "state.boltdb")
+	initArgs := []string{"chezmoi", "init", "--source", ".", "--config-path", cfg, "--persistent-state", state, "--promptDefaults"}
+	if _, err = r.Run(ctx, initArgs, runner.RunOptions{Dir: root, Timeout: 60 * time.Second, Check: true}); err != nil {
+		_ = os.RemoveAll(tmp)
+		return "", "", "", "", err
+	}
+	return tmp, dest, cfg, state, nil
+}
+
+// CheckChezmoiRender validates chezmoi init and dry-run apply in an isolated temp directory.
+func CheckChezmoiRender(ctx context.Context, root string, r runner.Runner) error {
+	tmp, dest, cfg, state, err := initTempChezmoiConfig(ctx, root, r)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	applyArgs := []string{"chezmoi", "apply", "--dry-run", "--force", "--source", ".", "--destination", dest, "--config", cfg, "--persistent-state", state}
+	_, err = r.Run(ctx, applyArgs, runner.RunOptions{Dir: root, Timeout: 60 * time.Second, Check: true})
+	return err
+}
+
+// CheckFish syntax-checks every *.fish file under dot_config/fish individually.
+// fish --no-execute only inspects its first positional argument, so each file needs its own call.
+func CheckFish(ctx context.Context, root string, r runner.Runner) error {
+	fishRoot := filepath.Join(root, "dot_config", "fish")
+	if !isDir(fishRoot) {
+		return nil
+	}
+	var files []string
+	err := filepath.WalkDir(fishRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !d.IsDir() && strings.HasSuffix(d.Name(), ".fish") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	slices.Sort(files)
+	for _, f := range files {
+		if _, err := r.Run(ctx, []string{"fish", "--no-config", "--no-execute", "--", f}, runner.RunOptions{Timeout: 30 * time.Second, Check: true}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckShell discovers plain shell scripts via shfmt -f, lints and format-checks them,
+// and renders run_*.sh.tmpl templates before linting non-empty output with shellcheck.
+func CheckShell(ctx context.Context, root string, r runner.Runner) error {
+	rcfile := filepath.Join(root, "dot_config", "shellcheckrc")
+	res, err := r.Run(ctx, []string{"shfmt", "-f", "."}, runner.RunOptions{Dir: root, Timeout: 30 * time.Second, Check: true})
+	if err != nil {
+		return err
+	}
+	var scripts []string
+	for line := range strings.SplitSeq(res.Stdout, "\n") {
+		if p := strings.TrimSpace(line); p != "" {
+			scripts = append(scripts, p)
+		}
+	}
+	slices.Sort(scripts)
+	if len(scripts) > 0 {
+		scArgs := append([]string{"shellcheck", "--rcfile", rcfile}, scripts...)
+		if _, err := r.Run(ctx, scArgs, runner.RunOptions{Dir: root, Timeout: 60 * time.Second, Check: true}); err != nil {
+			return err
+		}
+		fmtArgs := append([]string{"shfmt", "-d", "-i", "2", "-s"}, scripts...)
+		if _, err := r.Run(ctx, fmtArgs, runner.RunOptions{Dir: root, Timeout: 30 * time.Second, Check: true}); err != nil {
+			return err
+		}
+	}
+	tmpls, err := filepath.Glob(filepath.Join(root, "run_*.sh.tmpl"))
+	if err != nil {
+		return err
+	}
+	slices.Sort(tmpls)
+	if len(tmpls) == 0 {
+		return nil
+	}
+	tmp, _, cfg, state, err := initTempChezmoiConfig(ctx, root, r)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	for _, tmpl := range tmpls {
+		if !isFile(tmpl) {
+			continue
+		}
+		rel, err := filepath.Rel(root, tmpl)
+		if err != nil {
+			return err
+		}
+		data, err := fsx.ReadRootFile(root, rel)
+		if err != nil {
+			return err
+		}
+		rendered, err := r.Run(ctx, []string{"chezmoi", "--source", ".", "--config", cfg, "--persistent-state", state, "execute-template"}, runner.RunOptions{Dir: root, Input: string(data), Timeout: 30 * time.Second, Check: true})
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(rendered.Stdout) == "" {
+			continue
+		}
+		if _, err := r.Run(ctx, []string{"shellcheck", "--rcfile", rcfile, "--shell=sh", "-"}, runner.RunOptions{Dir: root, Input: rendered.Stdout, Timeout: 30 * time.Second, Check: true}); err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
+	}
+	return nil
+}
 
 // CheckShellYAML lints managed shell blocks from configs/shell.yaml with shellcheck.
 func CheckShellYAML(ctx context.Context, root string, r runner.Runner) error {

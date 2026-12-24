@@ -176,9 +176,9 @@ def cli(argv: Sequence[str] | None = None) -> int:
     except OrchestratorError as error:
         sys.stderr.write(f"Error: {error}\n")
         return 1
-    except TimeoutError as error:
+    except TimeoutError:
         sys.stderr.write("Error: Orchestration timed out before completion.\n")
-        raise SystemExit(1) from error
+        return 1
     except (
         OSError,
         ValueError,
@@ -192,7 +192,7 @@ def cli(argv: Sequence[str] | None = None) -> int:
             f"Error ({type(error).__name__}): Orchestration failed."
             " Check workspace access, credentials, and model configuration.\n"
         )
-        raise SystemExit(1) from error
+        return 1
     return 0
 
 

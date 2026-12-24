@@ -51,5 +51,5 @@ gh skill publish --dry-run .agents/skills
 
 - [Agent Skills specification](https://agentskills.io/specification)
 - [gh skill](https://cli.github.com/manual/gh_skill)
-- [Evaluation and load metrics](references/evaluation.md)
+- [Evaluation](references/evaluation.md)
 - [humanize](../humanize/SKILL.md)

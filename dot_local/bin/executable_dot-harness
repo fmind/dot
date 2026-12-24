@@ -47,37 +47,30 @@ while [ -n "${rest}" ]; do
   fi
 done
 
-bin="$(PATH="${clean_path}" command -v "${tool}")" || {
+bin="$(PATH="${clean_path}" command -v -- "${tool}")" || {
   printf 'dot-harness: %s: command not found\n' "${tool}" >&2
   exit 127
 }
 
-if [ -f "${xdg_config}/bat/agent.conf" ]; then
-  set -- "BAT_CONFIG_PATH=${xdg_config}/bat/agent.conf" "${bin}" "$@"
-else
-  set -- "${bin}" "$@"
-fi
+unset MISE_SHELL __MISE_DIFF __MISE_ORIG_PATH __MISE_SESSION __MISE_SHIM __MISE_ENV_CACHE_KEY GOOGLE_WORKSPACE_CLI_CONFIG_DIR BRAIN_GWS_READONLY
 
-# Inside Zellij, let OSC 7501 own Copilot desktop alerts.
-if [ "${tool}" = "copilot" ] && [ -n "${ZELLIJ+x}" ]; then
-  set -- "COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=1" "$@"
-fi
-
-exec env \
-  -u MISE_SHELL \
-  -u __MISE_DIFF \
-  -u __MISE_ORIG_PATH \
-  -u __MISE_SESSION \
-  -u __MISE_SHIM \
-  -u __MISE_ENV_CACHE_KEY \
-  -u GOOGLE_WORKSPACE_CLI_CONFIG_DIR \
-  -u BRAIN_GWS_READONLY \
-  "PATH=${clean_path}" \
+export "PATH=${clean_path}" \
+  GIT_EDITOR=false \
   GIT_TERMINAL_PROMPT=0 \
   GH_PROMPT_DISABLED=1 \
   CLOUDSDK_CORE_DISABLE_PROMPTS=1 \
   PAGER=cat \
   GIT_PAGER=cat \
   GH_PAGER=cat \
-  BAT_PAGING=never \
-  "$@"
+  BAT_PAGING=never
+
+if [ -f "${xdg_config}/bat/agent.conf" ]; then
+  export "BAT_CONFIG_PATH=${xdg_config}/bat/agent.conf"
+fi
+
+# Inside Zellij, let OSC 7501 own Copilot desktop alerts.
+if [ "${tool}" = "copilot" ] && [ -n "${ZELLIJ+x}" ]; then
+  export COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=1
+fi
+
+exec "${bin}" "$@"

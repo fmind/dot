@@ -1,6 +1,7 @@
 # Docs: https://git-scm.com/docs/git-config
-# Sections and keys sort alphabetically. Git keeps the last value it reads, so the
-# order-dependent blocks (signing, theme, local overrides, personal profile) close the file.
+# Sections and keys sort alphabetically. Git keeps the last value it reads, so
+# theme, local overrides, and personal profile includes close the file.
+{{- $hasSigningKey := stat (joinPath .chezmoi.homeDir ".ssh/id_ed25519_signing") }}
 [advice]
     detachedHead = false
     statusHints = false
@@ -30,25 +31,23 @@
     ui = auto
 
 [commit]
+{{- if $hasSigningKey }}
+    gpgSign = true
+{{- end }}
     verbose = true
 
 [core]
     autocrlf = input
-    # Open nvim only on a terminal so non-interactive agent commits never hang (exits 0 unlike nvim-tty so merge/revert keep prepared messages).
-    editor = "f() { if [ -t 0 ] && [ -t 1 ]; then exec nvim \"$@\"; fi; }; f"
+    editor = nvim-tty
     pager = delta --paging=never
-
-[credential "https://gist.github.com"]
-    helper =
-    helper = "!\"$HOME/.local/share/mise/shims/gh\" auth git-credential"
 
 [credential "https://github.com"]
     helper =
-    helper = "!\"$HOME/.local/share/mise/shims/gh\" auth git-credential"
+    helper = !gh auth git-credential
 
 [delta]
-    features = side-by-side
     line-numbers = true
+    side-by-side = 120
     wrap-max-lines = unlimited
 
 [diff]
@@ -56,19 +55,20 @@
     colorMoved = zebra
     colorMovedWS = allow-indentation-change
     mnemonicPrefix = true
-    tool = nvim
+    tool = nvimdiff
 
 [difftool]
     prompt = false
 
-# Open side-by-side directory diffs in Neovim's built-in difftool (TTY only).
-[difftool "nvim"]
-    cmd = "LOCAL=\"$LOCAL\" REMOTE=\"$REMOTE\" \"$HOME/.local/bin/nvim-tty\" -c \"packadd nvim.difftool\" -c \"lua require('difftool').open(vim.env.LOCAL, vim.env.REMOTE)\""
-
 [fetch]
-    all = true
     parallel = 0
     prune = true
+{{- if $hasSigningKey }}
+
+# Sign commits and annotated tags with this host's passphraseless SSH key when present.
+[gpg]
+    format = ssh
+{{- end }}
 
 # allowed_signers lists every machine's public key, so any machine verifies signatures locally.
 [gpg "ssh"]
@@ -88,7 +88,7 @@
 
 [push]
     autoSetupRemote = true
-    default = current
+    default = simple
     # Refuse --force-with-lease when the remote tip was never integrated locally.
     useForceIfIncludes = true
 
@@ -104,6 +104,9 @@
     enabled = true
 
 [tag]
+{{- if $hasSigningKey }}
+    forceSignAnnotated = true
+{{- end }}
     sort = version:refname
 
 [transfer]
@@ -117,19 +120,7 @@
 [user]
     email = {{ .git_email | quote }}
     name = {{ .git_name | quote }}
-{{- if stat (joinPath .chezmoi.homeDir ".ssh/id_ed25519_signing") }}
-
-# Sign commits and annotated tags with this host's passphraseless SSH key when present.
-[commit]
-    gpgSign = true
-
-[gpg]
-    format = ssh
-
-[tag]
-    forceSignAnnotated = true
-
-[user]
+{{- if $hasSigningKey }}
     signingKey = ~/.ssh/id_ed25519_signing
 {{- end }}
 

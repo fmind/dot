@@ -13,7 +13,7 @@ Use [external CLI frameworks](references/cli-frameworks.md) only when deeply nes
 
 Apply [engineering/cli-contracts](../../../engineering/references/cli-contracts.md) for help, streams, exits, `NO_COLOR`/TTY, machine JSON, secrets, config precedence, and safety.
 
-- **Python specifics**: Exit cleanly on `BrokenPipeError`, route bad input through `parser.error(...)` for exit `2`, and set `NO_COLOR=1` in tests because modern Python colors TTY help and errors.
+- **Python specifics**: Exit cleanly on `BrokenPipeError`, route bad input through `parser.error(...)` for exit `2`, catch `TimeoutError` before `OSError` to emit `error_code` `timeout` under `--json`, and set `NO_COLOR=1` in tests because modern Python colors TTY help and errors.
 - **Keep CLI modules lean**: Use `argparse` with `allow_abbrev=False` for standard CLIs and preserve side-effect-free help and version.
 
 ## Workflow
@@ -22,7 +22,7 @@ Apply [engineering/cli-contracts](../../../engineering/references/cli-contracts.
 
 - **Single-file scripts**: Use [script](../script/GUIDE.md).
 - **Starter code**: Layer onto [foundation](../foundation/GUIDE.md) using [init-cli.py](templates/init-cli.py) at `src/<package>/__init__.py` and [main.py.template](templates/main.py.template) at `src/<package>/__main__.py`.
-- **Default shape**: Keep lazy `--version` via `importlib.metadata`, `--no-color`, `use_color`/`style`/`write_json`, `-h`/`--help`, and exit `2` on bare `<slug>`.
+- **Default shape**: Keep lazy `--version` via `importlib.metadata`, `--color` (`auto`, `always`, `never`), `--no-color`, `use_color`/`style`/`write_json`/`write_json_error`, `-h`/`--help`, and exit `2` on bare `<slug>`.
 - **Optional helpers**: Drop subparsers for single-command tools, add [completions](references/completions.md) only when needed, and split `formatting.py` past ~200 lines.
 - **Entry point and tests**: Wire `<slug> = "<package>:main"` under `[project.scripts]`, add `patch = ["subprocess"]` only with `pytest-cov`, and copy [test_smoke.py.template](templates/test_smoke.py.template) and [test_cli.py.template](templates/test_cli.py.template).
 - **Acceptance specs**: Add `pytest-claims` specs under `tests/claims/` per [testing/acceptance](../testing/references/acceptance.md) past tiny utilities.
@@ -43,7 +43,7 @@ uv run <slug> greet
 
 ### 4. Test streams and snapshot `--help`
 
-- Test `main([...])` in-process with `capsys` across exits `0`, `1`, `2`, and `130`, help and version, piped/`NO_COLOR`, `--json`, and error redaction, plus one `python -m <package>` smoke test.
+- Test `main([...])` in-process with `capsys` across exits `0`, `1`, `2`, and `130`, help and version, piped/`NO_COLOR`/`CLICOLOR=0`, `--json` including structured stderr error envelopes, and error redaction, plus one `python -m <package>` smoke test.
 - Snapshot multi-command `--help` under `NO_COLOR=1` and `COLUMNS=80`.
 
 ## Gotchas
@@ -56,7 +56,7 @@ uv run <slug> greet
 
 ### Output and startup
 
-- **TTY colors in tests**: Set `NO_COLOR=1` and strip `FORCE_COLOR` and `PYTHON_COLORS` in tests.
+- **TTY colors in tests**: Set `NO_COLOR=1` and strip `FORCE_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`, and `PYTHON_COLORS` in tests.
 - **Tables and completions**: Use [formatting & Fish completions](references/completions.md) without `argcomplete` or `rich`, reserving Rich or Textual with markup disabled on untrusted text for interactive human TUIs.
 - **Startup latency**: Defer heavy SDKs or cold subcommands with PEP 810 `lazy import`, or `__lazy_modules__` on older minors.
 

@@ -325,3 +325,14 @@ func RunParallel[T, R any](ctx context.Context, limit int, items []T, fn func(co
 	}
 	return results, nil
 }
+
+// CanceledErr returns ctx.Err() or context.Canceled when cancellation caused failure, or nil otherwise.
+func CanceledErr(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	return nil
+}

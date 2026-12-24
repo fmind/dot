@@ -14,36 +14,14 @@ import (
 	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/repo"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
-
-func cleanGitEnv() []string {
-	drop := map[string]bool{
-		"GIT_DIR":              true,
-		"GIT_WORK_TREE":        true,
-		"GIT_INDEX_FILE":       true,
-		"GIT_COMMON_DIR":       true,
-		"GIT_OBJECT_DIRECTORY": true,
-	}
-	var env []string
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		if drop[k] {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return append(env,
-		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
-		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
-	)
-}
 
 func runGitCmd(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
-	cmd.Env = cleanGitEnv()
+	cmd.Env = testkit.CleanGitEnv(os.Getenv("HOME"), "")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v (dir=%s) failed: %v\n%s", args, dir, err, out)
@@ -198,6 +176,39 @@ func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
 	if !strings.Contains(out.String(), "REPO") || !strings.Contains(out.String(), "diverged") {
 		t.Fatalf("unexpected pull table:\n%s", out.String())
 	}
+
+	// JSON pull output: empty workspace, quiet clean, and failure returning SilentExitError(1).
+	emptyHome := t.TempDir()
+	out.Reset()
+	sEmpty := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	sEmpty.Home = emptyHome
+	if err := repo.RunPull(t.Context(), sEmpty, repo.PullOptions{AsJSON: true}); err != nil {
+		t.Fatalf("empty RunPull --json failed: %v", err)
+	}
+	var pullDoc struct {
+		Passed       bool              `json:"passed"`
+		Repositories []repo.PullResult `json:"repositories"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &pullDoc); err != nil || !pullDoc.Passed || pullDoc.Repositories == nil || len(pullDoc.Repositories) != 0 {
+		t.Fatalf("unexpected empty pull json: err=%v doc=%+v raw=%q", err, pullDoc, out.String())
+	}
+
+	out.Reset()
+	if err := repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{clean}, Quiet: true, AsJSON: true}); err != nil {
+		t.Fatalf("quiet clean RunPull --json failed: %v", err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &pullDoc); err != nil || !pullDoc.Passed || pullDoc.Repositories == nil || len(pullDoc.Repositories) != 0 {
+		t.Fatalf("unexpected quiet clean pull json: err=%v doc=%+v raw=%q", err, pullDoc, out.String())
+	}
+
+	out.Reset()
+	err = repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{clean, diverged}, Quiet: true, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) for diverged --json pull, got %v", err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &pullDoc); err != nil || pullDoc.Passed || len(pullDoc.Repositories) != 1 || pullDoc.Repositories[0].Error == "" {
+		t.Fatalf("unexpected diverged quiet pull json: err=%v doc=%+v raw=%q", err, pullDoc, out.String())
+	}
 }
 
 func TestStatusFetchNeedsAttentionDetachedMergeAndGitdir(t *testing.T) {
@@ -228,15 +239,35 @@ func TestStatusFetchNeedsAttentionDetachedMergeAndGitdir(t *testing.T) {
 	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	// NeedsAttention filters out clean repo.
+	// Quiet filters out clean repo.
 	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{
-		Paths:          []string{clean},
-		NeedsAttention: true,
+		Paths: []string{clean},
+		Quiet: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "All 1 repositories are clean and in sync.") {
 		t.Fatalf("expected clean summary, got %q", out.String())
+	}
+
+	// Quiet + AsJSON filters .repositories[] while keeping top-level needs_attention true.
+	out.Reset()
+	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{
+		Paths:  []string{clean, detached},
+		Quiet:  true,
+		AsJSON: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var quietDoc struct {
+		NeedsAttention bool                `json:"needs_attention"`
+		Repositories   []repo.StatusRecord `json:"repositories"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &quietDoc); err != nil {
+		t.Fatal(err)
+	}
+	if !quietDoc.NeedsAttention || len(quietDoc.Repositories) != 1 || quietDoc.Repositories[0].Name != "detached" {
+		t.Fatalf("unexpected quiet JSON status doc: %+v", quietDoc)
 	}
 
 	// --fetch refreshes behind count, detached reports short SHA, worktree reports merge op.
@@ -379,8 +410,8 @@ func TestRepoEdgeCasesNonGitUpstreamGoneAndEmptyWorkspace(t *testing.T) {
 	runGitCmd(t, broken, "remote", "set-url", "origin", "file:///nonexistent-dot-test-bare-repo")
 	out.Reset()
 	err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{broken}, Fetch: true, AsJSON: true})
-	if err == nil {
-		t.Fatal("expected incomplete status error on unreachable fetch remote")
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) on unreachable fetch remote with --json, got %v", err)
 	}
 	var doc struct {
 		Complete     bool                `json:"complete"`
@@ -391,5 +422,33 @@ func TestRepoEdgeCasesNonGitUpstreamGoneAndEmptyWorkspace(t *testing.T) {
 	}
 	if doc.Complete || len(doc.Repositories) != 1 || doc.Repositories[0].Error == "" {
 		t.Fatalf("expected Complete=false with repo error, got %+v", doc)
+	}
+
+	// Upstream gone: delete remote branch and fetch --prune so status reports "upstream gone" and pull skips.
+	gone, gonePeer := initTrackedClone(t, home, "gone")
+	runGitCmd(t, gone, "checkout", "-q", "-b", "temp-branch")
+	runGitCmd(t, gone, "push", "-q", "-u", "origin", "temp-branch")
+	runGitCmd(t, gonePeer, "push", "-q", "origin", "--delete", "temp-branch")
+	runGitCmd(t, gone, "fetch", "-q", "--prune")
+
+	out.Reset()
+	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{gone}, AsJSON: true}); err != nil {
+		t.Fatalf("RunStatus upstream gone failed: %v", err)
+	}
+	var goneDoc struct {
+		Repositories []repo.StatusRecord `json:"repositories"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &goneDoc); err != nil {
+		t.Fatal(err)
+	}
+	if len(goneDoc.Repositories) != 1 || goneDoc.Repositories[0].Operation != "upstream gone" {
+		t.Fatalf("expected upstream gone operation, got %+v", goneDoc.Repositories)
+	}
+	out.Reset()
+	if err := repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{gone}}); err != nil {
+		t.Fatalf("RunPull upstream gone failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "upstream gone") {
+		t.Fatalf("expected upstream gone skip in pull output:\n%s", out.String())
 	}
 }

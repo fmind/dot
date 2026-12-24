@@ -189,7 +189,12 @@ func isDigestSource(rel string) bool {
 	if rel == "go.mod" || rel == "go.sum" {
 		return true
 	}
-	return strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go")
+	if strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go") {
+		return true
+	}
+	return (strings.HasPrefix(rel, "cmd/") || strings.HasPrefix(rel, "internal/")) &&
+		!strings.Contains("/"+rel, "/testdata/") &&
+		strings.HasSuffix(rel, ".json")
 }
 
 // ReadBinaryMeta reads stamped Version and SourceDigest from a compiled Go binary via Stamp.

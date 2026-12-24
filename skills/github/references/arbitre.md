@@ -14,7 +14,7 @@ Wired into `check` and weekly `security.yml` by [ci-cd](ci-cd/GUIDE.md).
 ```bash
 arbitre --strict-exit                       # offline gate in check
 arbitre --online=strict --strict-exit       # scheduled audit (needs GH_TOKEN)
-arbitre update --min-age=7 --freeze --diff  # inspect SHA updates past 7d cooldown
+arbitre update --diff                       # inspect SHA updates using arbitre.yaml defaults
 arbitre --fix                               # mechanical fixes (review diff)
 ```
 
@@ -34,7 +34,7 @@ arbitre --fix                               # mechanical fixes (review diff)
 
 ### Profiles and rules
 
-- **Copy `arbitre.yaml`**: Copy [arbitre.yaml](../templates/arbitre.yaml) (`profile: pedantic`), passing `--strict-exit` (or adding `strict-exit: true`) to fail on warnings.
+- **Copy `arbitre.yaml`**: Copy [arbitre.yaml](../templates/arbitre.yaml) (`profile: pedantic`, `strict-exit: true`, 7-day `update` and `action-release-cooldown` defaults).
 - **Profile split**: `dependabot-cooldown` and `gate-job-skipped-on-failure` live in `default`, `dependabot-missing-actions-update` lives in `pedantic`, and `action-release-cooldown` and `unreachable-required-check` are opt-in.
 - **Narrow ignores**: Use `ignores:` (`rule`, `file`, `reason`) or `# arbitre ignore=RULE`, never disabling `unpinned-uses` globally.
 

@@ -2,7 +2,7 @@ package trust_test
 
 import (
 	"bytes"
-	"context"
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,6 +12,7 @@ import (
 	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/testkit"
 	"github.com/fmind/dot/dot/internal/trust"
 )
 
@@ -79,6 +80,37 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	}
 
 	out.Reset()
+	err = trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) for check --json, got %v", err)
+	}
+	var trustDoc struct {
+		Mode      string   `json:"mode"`
+		Passed    bool     `json:"passed"`
+		Harnesses []string `json:"harnesses"`
+		Folders   []struct {
+			Path      string   `json:"path"`
+			Status    string   `json:"status"`
+			Harnesses []string `json:"harnesses"`
+			Missing   []string `json:"missing"`
+		} `json:"folders"`
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &trustDoc); uerr != nil {
+		t.Fatalf("decode trust check json: %v\n%s", uerr, out.String())
+	}
+	if trustDoc.Mode != "check" || trustDoc.Passed || len(trustDoc.Harnesses) != 3 || len(trustDoc.Folders) != 1 || len(trustDoc.Folders[0].Missing) != 3 {
+		t.Fatalf("unexpected trust check json: %+v", trustDoc)
+	}
+
+	out.Reset()
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, DryRun: true, AsJSON: true}); err != nil {
+		t.Fatal(err)
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &trustDoc); uerr != nil || trustDoc.Mode != "dry_run" || !trustDoc.Passed || len(trustDoc.Folders) != 1 || trustDoc.Folders[0].Status != "would_trust" {
+		t.Fatalf("unexpected trust dry-run json: %v %+v", uerr, trustDoc)
+	}
+
+	out.Reset()
 	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, DryRun: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +119,18 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}}); err != nil {
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, AsJSON: true}); err != nil {
 		t.Fatal(err)
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &trustDoc); uerr != nil || trustDoc.Mode != "apply" || !trustDoc.Passed || trustDoc.Folders[0].Status != "trusted" {
+		t.Fatalf("unexpected trust apply json: %v %+v", uerr, trustDoc)
+	}
+	out.Reset()
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, AsJSON: true, Quiet: true}); err != nil {
+		t.Fatal(err)
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &trustDoc); uerr != nil || len(trustDoc.Folders) != 0 {
+		t.Fatalf("expected quiet trust apply json to omit already_trusted: %v %+v", uerr, trustDoc)
 	}
 	copilotData, _ := os.ReadFile(filepath.Join(home, ".copilot/config.json"))
 	if !strings.HasPrefix(string(copilotData), "// header\n") {
@@ -107,22 +149,6 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 		t.Fatalf("expected runtime refusal trusting $HOME, got %v", err)
 	}
 }
-
-type staticRunner struct {
-	stdout string
-	rc     int
-}
-
-func (r staticRunner) Run(context.Context, []string, runner.RunOptions) (runner.CommandResult, error) {
-	return runner.CommandResult{Stdout: r.stdout, ReturnCode: r.rc}, nil
-}
-
-func (staticRunner) Interactive(context.Context, []string, runner.InteractiveOptions) (int, error) {
-	return 0, nil
-}
-
-func (staticRunner) Which(string) (string, bool) { return "", false }
-func (staticRunner) RequiresTTY() bool           { return false }
 
 func TestTrustNoHarnessesAndAgyProjects(t *testing.T) {
 	home := t.TempDir()
@@ -146,6 +172,27 @@ func TestTrustNoHarnessesAndAgyProjects(t *testing.T) {
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected check exit 1 with no harnesses, got %v", err)
 	}
+	out.Reset()
+	err = trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected check --json exit 1 with no harnesses, got %v", err)
+	}
+	var noHarnessDoc struct {
+		Mode      string   `json:"mode"`
+		Passed    bool     `json:"passed"`
+		Harnesses []string `json:"harnesses"`
+		Folders   []any    `json:"folders"`
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &noHarnessDoc); uerr != nil || noHarnessDoc.Passed || noHarnessDoc.Mode != "check" || noHarnessDoc.Harnesses == nil || noHarnessDoc.Folders == nil {
+		t.Fatalf("unexpected no-harness check json: %v %+v (%s)", uerr, noHarnessDoc, out.String())
+	}
+	out.Reset()
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, AsJSON: true}); err != nil {
+		t.Fatalf("apply --json with no harnesses failed: %v", err)
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &noHarnessDoc); uerr != nil || !noHarnessDoc.Passed || noHarnessDoc.Mode != "apply" {
+		t.Fatalf("unexpected no-harness apply json: %v %+v", uerr, noHarnessDoc)
+	}
 
 	// Register an allowlisted Git repo in agy project registry.
 	projRoot := filepath.Join(home, "fmind")
@@ -168,7 +215,12 @@ func TestTrustNoHarnessesAndAgyProjects(t *testing.T) {
 	out.Reset()
 	s2 := cli.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s2.Home = home
-	s2.Runner = staticRunner{stdout: "https://github.com/fmind/demo.git\n", rc: 0}
+	s2.Runner = &testkit.FakeRunner{
+		Bins: map[string]string{},
+		RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: "https://github.com/fmind/demo.git\n", ReturnCode: 0}, nil
+		},
+	}
 	if err := trust.Run(t.Context(), s2, trust.Options{Targets: []string{"all"}}); err != nil {
 		t.Fatalf("trust all failed: %v", err)
 	}

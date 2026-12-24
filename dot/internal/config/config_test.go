@@ -57,6 +57,13 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 		{"bad yaml", "pull: [\n", "invalid YAML"},
 		{"yaml alias", "pull: &p\n  directories: [~/a]\nother: *p\n", "YAML aliases are not supported"},
 		{"secret not echoed", "trust:\n  github_owners: [bad$secretvalue!]\n", "does not match required format"},
+		{"null unknown root key", "retired_key: null\n", "retired_key: unknown setting"},
+		{"empty unknown root key", "unknown_empty:\n", "unknown_empty: unknown setting"},
+		{"null unknown auth key", "auth:\n  legacy_opt: null\n", "auth.legacy_opt: unknown setting"},
+		{"null unknown workspace key", "auth:\n  workspace:\n    unknown_ws: ~\n", "auth.workspace.unknown_ws: unknown setting"},
+		{"null unknown pull key", "pull:\n  legacy_pull: null\n", "pull.legacy_pull: unknown setting"},
+		{"null unknown trust key", "trust:\n  old_setting: null\n", "trust.old_setting: unknown setting"},
+		{"null unknown privacy key", "privacy:\n  unknown_priv: null\n", "privacy.unknown_priv: unknown setting"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -73,6 +80,19 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 				t.Fatalf("error leaked invalid value: %v", err)
 			}
 		})
+	}
+
+	// Known empty/null sections keep defaults without relaxing unknown-key checks.
+	nullSections := filepath.Join(home, "null_sections.yaml")
+	if err := os.WriteFile(nullSections, []byte("auth:\npull: null\ntrust:\nprivacy: null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nullRes, err := config.LoadInHome(nullSections, home)
+	if err != nil {
+		t.Fatalf("known null sections failed: %v", err)
+	}
+	if nullRes.Config.SchemaVersion != 3 || len(nullRes.Config.Auth.Login) != 3 {
+		t.Fatalf("unexpected defaults for known null sections: %+v", nullRes.Config)
 	}
 }
 

@@ -26,14 +26,41 @@ type Options struct {
 	Targets []string
 	Check   bool
 	DryRun  bool
+	AsJSON  bool
 	Quiet   bool
 }
 
 type folderReport struct {
-	Path      string
-	Status    string
-	Harnesses []string
-	Missing   []string
+	Path      string   `json:"path"`
+	Status    string   `json:"status"`
+	Harnesses []string `json:"harnesses,omitempty"`
+	Missing   []string `json:"missing,omitempty"`
+}
+
+type trustJSONReport struct {
+	Mode      string         `json:"mode"`
+	Passed    bool           `json:"passed"`
+	Harnesses []string       `json:"harnesses"`
+	Folders   []folderReport `json:"folders"`
+	Projects  []string       `json:"projects,omitempty"`
+	Skipped   []string       `json:"skipped,omitempty"`
+}
+
+func trustMode(opts Options) string {
+	if opts.Check {
+		return "check"
+	}
+	if opts.DryRun {
+		return "dry_run"
+	}
+	return "apply"
+}
+
+type detectedHarnesses struct {
+	names   []string
+	agy     bool
+	copilot bool
+	pi      bool
 }
 
 // Run registers or verifies folder trust and Antigravity projects across installed harnesses.
@@ -52,27 +79,34 @@ func Run(ctx context.Context, s *cli.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	home := fsx.EvalReal(s.HomeDir())
+	rawHome, err := s.ResolveHome()
+	if err != nil {
+		return err
+	}
+	home := fsx.EvalReal(rawHome)
 	folders, skipped, err := collectTrustTargets(ctx, s, targets, home, forbiddenSet(home), cfg.Trust.GitHubOwners)
 	if err != nil {
 		return err
 	}
-	harnesses, hasAgy, hasCopilot, hasPi, err := detectHarnesses(home)
+	detected, err := detectHarnesses(home)
 	if err != nil {
 		return err
 	}
 	color := report.UseColor(s.Stdout, s.NoColor)
-	if len(harnesses) == 0 {
-		return writeNoHarnesses(s, opts, color)
+	if len(detected.names) == 0 {
+		return writeNoHarnesses(s, skipped, opts, color)
 	}
 	if opts.Check {
-		return runCheck(s, folders, harnesses, hasAgy, hasCopilot, hasPi, home, opts)
+		return runCheck(s, folders, detected, home, opts)
 	}
-	addedByHarness, projects, err := applyHarnessTrust(home, folders, cfg.Trust.AgyProjects, hasAgy, hasCopilot, hasPi, !opts.DryRun)
+	addedByHarness, projects, err := applyHarnessTrust(home, folders, cfg.Trust.AgyProjects, detected, !opts.DryRun)
 	if err != nil {
 		return err
 	}
-	folderReports := buildFolderReports(folders, harnesses, addedByHarness, opts.DryRun)
+	folderReports := buildFolderReports(folders, detected.names, addedByHarness, opts.DryRun)
+	if opts.AsJSON {
+		return writeTrustApplyJSON(s.Stdout, detected.names, folderReports, projects, skipped, opts)
+	}
 	return printTrustReport(s.Stdout, folderReports, projects, skipped, opts, color)
 }
 
@@ -109,33 +143,46 @@ func collectTrustTargets(ctx context.Context, s *cli.State, targets []string, ho
 	return folders, skipped, nil
 }
 
-func detectHarnesses(home string) (harnesses []string, hasAgy, hasCopilot, hasPi bool, err error) {
-	hasAgy, err = harnessInstalled(agySettingsRel, home)
-	if err != nil {
-		return nil, false, false, false, err
+func detectHarnesses(home string) (detectedHarnesses, error) {
+	var d detectedHarnesses
+	var err error
+	if d.agy, err = harnessInstalled(agySettingsRel, home); err != nil {
+		return d, err
 	}
-	hasCopilot, err = harnessInstalled(copilotConfigRel, home)
-	if err != nil {
-		return nil, false, false, false, err
+	if d.copilot, err = harnessInstalled(copilotConfigRel, home); err != nil {
+		return d, err
 	}
-	hasPi, err = harnessInstalled(piTrustRel, home)
-	if err != nil {
-		return nil, false, false, false, err
+	if d.pi, err = harnessInstalled(piTrustRel, home); err != nil {
+		return d, err
 	}
-	if hasAgy {
-		harnesses = append(harnesses, "agy")
+	if d.agy {
+		d.names = append(d.names, "agy")
 	}
-	if hasCopilot {
-		harnesses = append(harnesses, "copilot")
+	if d.copilot {
+		d.names = append(d.names, "copilot")
 	}
-	if hasPi {
-		harnesses = append(harnesses, "pi")
+	if d.pi {
+		d.names = append(d.names, "pi")
 	}
-	return harnesses, hasAgy, hasCopilot, hasPi, nil
+	return d, nil
 }
 
-func writeNoHarnesses(s *cli.State, opts Options, color bool) error {
-	if _, err := io.WriteString(s.Stdout, report.Style("○ No agent harness state found; nothing to trust yet.", "dim", color)+"\n"); err != nil {
+func writeNoHarnesses(s *cli.State, skipped []string, opts Options, color bool) error {
+	if opts.AsJSON {
+		var shownSkipped []string
+		if !opts.Quiet {
+			shownSkipped = skipped
+		}
+		if err := report.WriteJSON(s.Stdout, trustJSONReport{
+			Mode:      trustMode(opts),
+			Passed:    !opts.Check,
+			Harnesses: []string{},
+			Folders:   []folderReport{},
+			Skipped:   shownSkipped,
+		}); err != nil {
+			return err
+		}
+	} else if _, err := io.WriteString(s.Stdout, report.Style("○ No agent harness state found; nothing to trust yet.", "dim", color)+"\n"); err != nil {
 		return err
 	}
 	if opts.Check {
@@ -144,23 +191,45 @@ func writeNoHarnesses(s *cli.State, opts Options, color bool) error {
 	return nil
 }
 
-func applyHarnessTrust(home string, folders, agyProjects []string, hasAgy, hasCopilot, hasPi, write bool) (map[string]map[string]struct{}, []string, error) {
+func writeTrustApplyJSON(w io.Writer, harnesses []string, folderReports []folderReport, projects, skipped []string, opts Options) error {
+	shown := make([]folderReport, 0, len(folderReports))
+	for _, fr := range folderReports {
+		if opts.Quiet && fr.Status == "already_trusted" {
+			continue
+		}
+		shown = append(shown, fr)
+	}
+	var shownSkipped []string
+	if !opts.Quiet {
+		shownSkipped = skipped
+	}
+	return report.WriteJSON(w, trustJSONReport{
+		Mode:      trustMode(opts),
+		Passed:    true,
+		Harnesses: harnesses,
+		Folders:   shown,
+		Projects:  projects,
+		Skipped:   shownSkipped,
+	})
+}
+
+func applyHarnessTrust(home string, folders, agyProjects []string, d detectedHarnesses, write bool) (map[string]map[string]struct{}, []string, error) {
 	addedByHarness := make(map[string]map[string]struct{})
-	if hasAgy {
+	if d.agy {
 		changed, err := syncTrustedList(filepath.Join(home, agySettingsRel), "trustedWorkspaces", folders, home, false, write)
 		if err != nil {
 			return nil, nil, err
 		}
 		addedByHarness["agy"] = toSet(changed)
 	}
-	if hasCopilot {
+	if d.copilot {
 		changed, err := syncTrustedList(filepath.Join(home, copilotConfigRel), "trustedFolders", folders, home, true, write)
 		if err != nil {
 			return nil, nil, err
 		}
 		addedByHarness["copilot"] = toSet(changed)
 	}
-	if hasPi {
+	if d.pi {
 		changed, err := syncPiTrust(filepath.Join(home, piTrustRel), folders, home, write)
 		if err != nil {
 			return nil, nil, err
@@ -168,7 +237,7 @@ func applyHarnessTrust(home string, folders, agyProjects []string, hasAgy, hasCo
 		addedByHarness["pi"] = toSet(changed)
 	}
 	var projects []string
-	if hasAgy {
+	if d.agy {
 		var err error
 		projects, err = registerAgyProjects(folders, agyProjects, home, write)
 		if err != nil {
@@ -237,10 +306,10 @@ func printTrustReport(w io.Writer, folderReports []folderReport, projects, skipp
 	return nil
 }
 
-func loadMissingHarnessMap(home string, folders []string, hasAgy, hasCopilot, hasPi bool) (map[string]map[string]struct{}, error) {
+func loadMissingHarnessMap(home string, folders []string, d detectedHarnesses) (map[string]map[string]struct{}, error) {
 	missingMap := make(map[string]map[string]struct{})
 	var err error
-	if hasAgy {
+	if d.agy {
 		var missing []string
 		missing, err = syncTrustedList(filepath.Join(home, agySettingsRel), "trustedWorkspaces", folders, home, false, false)
 		if err != nil {
@@ -248,7 +317,7 @@ func loadMissingHarnessMap(home string, folders []string, hasAgy, hasCopilot, ha
 		}
 		missingMap["agy"] = toSet(missing)
 	}
-	if hasCopilot {
+	if d.copilot {
 		var missing []string
 		missing, err = syncTrustedList(filepath.Join(home, copilotConfigRel), "trustedFolders", folders, home, true, false)
 		if err != nil {
@@ -256,7 +325,7 @@ func loadMissingHarnessMap(home string, folders []string, hasAgy, hasCopilot, ha
 		}
 		missingMap["copilot"] = toSet(missing)
 	}
-	if hasPi {
+	if d.pi {
 		var missing []string
 		missing, err = syncPiTrust(filepath.Join(home, piTrustRel), folders, home, false)
 		if err != nil {
@@ -303,13 +372,22 @@ func writeTrustCheckText(s *cli.State, harnesses []string, shown []folderReport)
 	return nil
 }
 
-func runCheck(s *cli.State, folders, harnesses []string, hasAgy, hasCopilot, hasPi bool, home string, opts Options) error {
-	missingMap, err := loadMissingHarnessMap(home, folders, hasAgy, hasCopilot, hasPi)
+func runCheck(s *cli.State, folders []string, d detectedHarnesses, home string, opts Options) error {
+	missingMap, err := loadMissingHarnessMap(home, folders, d)
 	if err != nil {
 		return err
 	}
-	shown, allOK := buildTrustReports(folders, harnesses, missingMap, opts.Quiet)
-	if err := writeTrustCheckText(s, harnesses, shown); err != nil {
+	shown, allOK := buildTrustReports(folders, d.names, missingMap, opts.Quiet)
+	if opts.AsJSON {
+		if err := report.WriteJSON(s.Stdout, trustJSONReport{
+			Mode:      "check",
+			Passed:    allOK,
+			Harnesses: d.names,
+			Folders:   shown,
+		}); err != nil {
+			return err
+		}
+	} else if err := writeTrustCheckText(s, d.names, shown); err != nil {
 		return err
 	}
 	if !allOK {

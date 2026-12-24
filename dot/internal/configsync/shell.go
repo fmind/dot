@@ -127,26 +127,28 @@ func validateShellBlocks(specPath string, blocks []shellBlock) error {
 	return nil
 }
 
-func applyManagedBlock(text, name, body, position string) string {
+func applyManagedBlock(text, name, body, position string) (string, error) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	begin := "# chezmoi: " + name
 	end := "# chezmoi: end " + name
 	block := begin + "\n" + strings.TrimSuffix(body, "\n") + "\n" + end
 	spanRe := regexp.MustCompile(`(?ms)^` + regexp.QuoteMeta(begin) + `\n.*?^` + regexp.QuoteMeta(end) + `$`)
-	if spanRe.MatchString(text) {
-		return spanRe.ReplaceAllStringFunc(text, func(string) string { return block })
-	}
 	beginRe := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(begin) + `$`)
-	if beginRe.MatchString(text) {
-		return text
+	beginCount := len(beginRe.FindAllStringIndex(text, -1))
+	spanCount := len(spanRe.FindAllStringIndex(text, -1))
+	if beginCount > spanCount {
+		return "", fmt.Errorf("unclosed managed shell block %q: missing %q", name, end)
+	}
+	if spanCount > 0 {
+		return spanRe.ReplaceAllStringFunc(text, func(string) string { return block }), nil
 	}
 	if strings.TrimSpace(text) == "" {
-		return block + "\n"
+		return block + "\n", nil
 	}
 	if position == "top" {
-		return block + "\n\n" + text
+		return block + "\n\n" + text, nil
 	}
-	return text + "\n" + block + "\n"
+	return text + "\n" + block + "\n", nil
 }
 
 func resolveShellMode(specMode string, exists bool, info os.FileInfo) (targetMode, explicitMode os.FileMode, hasExplicit bool, err error) {
@@ -188,16 +190,23 @@ func syncOneShellEntry(specPath string, entry shellEntry, home, activeOS string,
 		}
 	}
 	rendered := existing
+	label := displayTargetLabel(target, home)
 	for _, b := range entry.Blocks {
-		rendered = applyManagedBlock(rendered, b.Name, b.Body, b.Position)
+		var applyErr error
+		rendered, applyErr = applyManagedBlock(rendered, b.Name, b.Body, b.Position)
+		if applyErr != nil {
+			return Result{}, fmt.Errorf("%s: %w", label, applyErr)
+		}
 	}
 	targetMode, explicitMode, hasExplicit, err := resolveShellMode(entry.Mode, exists, info)
 	if err != nil {
 		return Result{}, err
 	}
-	label := displayTargetLabel(target, home)
 	if exists && rendered == existing {
-		return reconcileShellMode(specID, target, label, info.Mode().Perm(), explicitMode, hasExplicit, write)
+		if !hasExplicit {
+			return Result{Spec: specID, Target: target, Status: "ok"}, nil
+		}
+		return reconcileFileMode(specID, target, label, info.Mode().Perm(), explicitMode, write)
 	}
 	diffText := ""
 	if wantDiff {
@@ -214,13 +223,13 @@ func syncOneShellEntry(specPath string, entry shellEntry, home, activeOS string,
 	return Result{Spec: specID, Target: target, Status: "changed", Diff: diffText}, nil
 }
 
-func reconcileShellMode(specID, target, label string, curMode, explicitMode os.FileMode, hasExplicit, write bool) (Result, error) {
-	if !hasExplicit || curMode == explicitMode {
+func reconcileFileMode(specID, target, label string, curMode, wantMode os.FileMode, write bool) (Result, error) {
+	if curMode == wantMode {
 		return Result{Spec: specID, Target: target, Status: "ok"}, nil
 	}
-	note := fmt.Sprintf("mode %04o -> %04o", curMode, explicitMode)
+	note := fmt.Sprintf("mode %04o -> %04o", curMode, wantMode)
 	if write {
-		if msg := fsx.RepairRegularFile(target, curMode, explicitMode); msg != "" {
+		if msg := fsx.RepairRegularFile(target, curMode, wantMode); msg != "" {
 			return Result{}, errors.New(msg + ": " + target)
 		}
 	}

@@ -2,7 +2,6 @@ package doctor_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -19,32 +18,8 @@ import (
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
-
-type fakeRunner struct {
-	whichFn func(cmd string) (string, bool)
-	runFn   func(args []string) (runner.CommandResult, error)
-}
-
-func (f fakeRunner) Which(cmd string) (string, bool) {
-	if f.whichFn != nil {
-		return f.whichFn(cmd)
-	}
-	return "/usr/bin/" + cmd, true
-}
-
-func (f fakeRunner) Run(_ context.Context, args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-	if f.runFn != nil {
-		return f.runFn(args)
-	}
-	return runner.CommandResult{}, nil
-}
-
-func (f fakeRunner) Interactive(_ context.Context, _ []string, _ runner.InteractiveOptions) (int, error) {
-	return 0, nil
-}
-
-func (f fakeRunner) RequiresTTY() bool { return false }
 
 func writeFileMode(t *testing.T, p, content string, mode os.FileMode) {
 	t.Helper()
@@ -179,14 +154,14 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	var out bytes.Buffer
 	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
-	s.Runner = fakeRunner{
-		whichFn: func(cmd string) (string, bool) {
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(cmd string) (string, bool) {
 			if cmd == "docker" {
 				return "", false
 			}
 			return "/usr/bin/" + cmd, true
 		},
-		runFn: func(args []string) (runner.CommandResult, error) {
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			switch args[0] {
 			case "chezmoi":
 				return runner.CommandResult{Stdout: src + "\n"}, nil
@@ -298,7 +273,7 @@ func TestDoctorRejectsSymlinkedSecretAncestor(t *testing.T) {
 	var out bytes.Buffer
 	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
-	s.Runner = fakeRunner{whichFn: func(string) (string, bool) { return "", false }}
+	s.Runner = &testkit.FakeRunner{WhichFn: func(string) (string, bool) { return "", false }}
 
 	if err := doctor.Run(t.Context(), s, doctor.Options{Fix: true, AsJSON: true}); err == nil {
 		t.Fatal("expected failure on symlinked ~/.config/dot ancestor")
@@ -333,14 +308,14 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	var out bytes.Buffer
 	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
-	s.Runner = fakeRunner{
-		whichFn: func(cmd string) (string, bool) {
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(cmd string) (string, bool) {
 			if cmd == "ast-grep" || cmd == "chezmoi" {
 				return "", false
 			}
 			return "/usr/bin/" + cmd, true
 		},
-		runFn: func(args []string) (runner.CommandResult, error) {
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			base := filepath.Base(args[0])
 			switch base {
 			case "mise":
@@ -443,7 +418,7 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	// When every tool passes, the collapsed row says "all checked tools ready".
 	sAll := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	sAll.Home = home
-	sAll.Runner = fakeRunner{}
+	sAll.Runner = &testkit.FakeRunner{}
 	out.Reset()
 	_ = doctor.Run(t.Context(), sAll, doctor.Options{Deep: false, Quiet: false})
 	if !strings.Contains(out.String(), "all checked tools ready") {
@@ -459,8 +434,8 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 func TestDoctorToolsIncludesGoAndGolangciLint(t *testing.T) {
 	t.Parallel()
 
-	if !slices.Contains(config.DoctorTools, "go") || !slices.Contains(config.DoctorTools, "golangci-lint") {
-		t.Fatalf("DoctorTools missing go or golangci-lint: %v", config.DoctorTools)
+	if !slices.Contains(config.DoctorTools, "go") || !slices.Contains(config.DoctorTools, "golangci-lint") || !slices.Contains(config.DoctorTools, "witr") {
+		t.Fatalf("DoctorTools missing go, golangci-lint, or witr: %v", config.DoctorTools)
 	}
 	if !slices.IsSorted(config.DoctorTools) {
 		t.Fatalf("DoctorTools must remain sorted: %v", config.DoctorTools)
@@ -507,7 +482,7 @@ func TestDoctorExpandsGWSEnvOverrideAgainstInjectedHome(t *testing.T) {
 	var out bytes.Buffer
 	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = injectedHome
-	s.Runner = fakeRunner{whichFn: func(string) (string, bool) { return "", false }}
+	s.Runner = &testkit.FakeRunner{WhichFn: func(string) (string, bool) { return "", false }}
 
 	_ = doctor.Run(t.Context(), s, doctor.Options{AsJSON: true})
 	var doc struct {
@@ -516,7 +491,7 @@ func TestDoctorExpandsGWSEnvOverrideAgainstInjectedHome(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", gwsDir); !ok || c.Status != "fail" {
+	if c, ok := findCheck(doc.Checks, "secrets", "~/custom-gws"); !ok || c.Status != "fail" {
 		t.Fatalf("expected custom-gws under injectedHome to fail insecure perms, got %+v (%v) in %+v", c, ok, doc.Checks)
 	}
 }

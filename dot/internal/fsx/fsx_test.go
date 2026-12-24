@@ -222,3 +222,42 @@ func TestLstatRegularAndTightenEdgeCases(t *testing.T) {
 		t.Fatalf("RejectSymlinkPath(normal outside home) = %v", err)
 	}
 }
+
+func TestRepairRegularModeLessAndErrorDetail(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{"world_readable_0044", 0o044},
+		{"zero_mode_0000", 0o000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := filepath.Join(dir, tc.name)
+			if err := os.WriteFile(p, []byte("secret"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(p, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(p, 0o600) })
+
+			if msg := fsx.RepairRegularFile(p, tc.mode, 0o600); msg != "" {
+				t.Fatalf("RepairRegularFile(%04o) failed: %s", tc.mode, msg)
+			}
+			info, err := os.Stat(p)
+			if err != nil || info.Mode().Perm() != 0o600 {
+				t.Fatalf("after repair mode = %v (err=%v), want 0600", info.Mode().Perm(), err)
+			}
+		})
+	}
+
+	// Missing file returns an error message preserving underlying OS error detail.
+	msg := fsx.RepairRegularFile(filepath.Join(dir, "nonexistent"), 0o644, 0o600)
+	if !strings.HasPrefix(msg, "repair failed: ") {
+		t.Fatalf("expected detailed repair failure, got %q", msg)
+	}
+}

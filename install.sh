@@ -5,8 +5,10 @@ export PATH="${HOME}/.local/bin:${HOME}/.local/share/mise/shims:${PATH}"
 SOURCE_DIR="${HOME}/.local/share/chezmoi"
 DOT_REPO_URL="${DOT_REPO_URL:-https://github.com/fmind/dot.git}"
 # The mise release installed when mise is absent. mise.toml's min_version rejects
-# an older existing installation.
+# an older existing installation. The versioned installer embeds static SHA-256
+# checksums for every platform release archive when MISE_VERSION matches it.
 MINIMUM_MISE_VERSION="2026.12.12"
+MISE_INSTALLER_SHA256="90df4f5381bab3253734e4839429e021e0b581df9facb9225aab117e80c3ce0c"
 
 verify_sha256() {
   local file="$1" expected="$2" actual=""
@@ -24,51 +26,30 @@ verify_sha256() {
   fi
 }
 
-command -v mise >/dev/null || {
+mise_installer=""
+cleanup_mise() {
+  if [ -n "${mise_installer}" ]; then rm -f -- "${mise_installer}"; fi
+}
+
+install_mise() {
   echo "=> Installing mise ${MINIMUM_MISE_VERSION}..."
-  mise_os="$(uname -s)"
-  mise_arch="$(uname -m)"
-  case "${mise_os}:${mise_arch}" in
-  Linux:x86_64)
-    mise_platform="linux-x64"
-    mise_sha256="e589421648b4b5eaa805c4695141834577e6f71b353e8187711eb47257789fc2"
-    ;;
-  Linux:aarch64 | Linux:arm64)
-    mise_platform="linux-arm64"
-    mise_sha256="f01a98231de5a95604a3efd42b44151abef0017308a4da1caa513ed7551389dd"
-    ;;
-  Darwin:arm64)
-    mise_platform="macos-arm64"
-    mise_sha256="18c6c6064fad8fb9c5c76f9c03f76c78e57aecbfd35d58cf1115bc5b69177188"
-    ;;
-  *)
-    printf 'Unsupported platform for mise bootstrap: %s %s\n' "${mise_os}" "${mise_arch}" >&2
-    exit 1
-    ;;
-  esac
-  mise_tmp=""
-  mise_stage=""
-  cleanup_mise() {
-    if [ -n "${mise_tmp}" ]; then rm -rf -- "${mise_tmp}"; fi
-    if [ -n "${mise_stage}" ]; then rm -f -- "${mise_stage}"; fi
-  }
   trap cleanup_mise EXIT
   trap 'trap - EXIT; cleanup_mise; trap - INT; kill -INT $$' INT
   trap 'trap - EXIT; cleanup_mise; trap - TERM; kill -TERM $$' TERM
-  mise_tmp="$(mktemp -d)"
-  mise_archive="${mise_tmp}/mise.tar.gz"
+  mise_installer="$(mktemp)"
   curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
-    -o "${mise_archive}" \
-    "https://github.com/jdx/mise/releases/download/v${MINIMUM_MISE_VERSION}/mise-v${MINIMUM_MISE_VERSION}-${mise_platform}.tar.gz"
-  verify_sha256 "${mise_archive}" "${mise_sha256}"
-  tar -xzf "${mise_archive}" -C "${mise_tmp}" mise/bin/mise
-  mkdir -p "${HOME}/.local/bin"
-  mise_stage="$(mktemp "${HOME}/.local/bin/.mise.XXXXXX")"
-  cp -- "${mise_tmp}/mise/bin/mise" "${mise_stage}"
-  chmod 0755 "${mise_stage}"
-  mv -f -- "${mise_stage}" "${HOME}/.local/bin/mise"
-  mise_stage=""
+    -o "${mise_installer}" \
+    "https://github.com/jdx/mise/releases/download/v${MINIMUM_MISE_VERSION}/install.sh"
+  verify_sha256 "${mise_installer}" "${MISE_INSTALLER_SHA256}"
+  MISE_VERSION="v${MINIMUM_MISE_VERSION}" \
+    MISE_INSTALL_PATH="${HOME}/.local/bin/mise" \
+    sh "${mise_installer}"
+  cleanup_mise
+  mise_installer=""
+  trap - EXIT INT TERM
 }
+
+command -v mise >/dev/null || install_mise
 
 if [ ! -d "${SOURCE_DIR}" ]; then
   echo "=> Cloning dot repository..."

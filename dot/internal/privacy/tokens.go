@@ -13,9 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"go.yaml.in/yaml/v4"
-
 	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/fsx"
 )
 
 var (
@@ -122,13 +121,16 @@ func loadDotYAMLMapping(p string, required bool) (map[string]any, bool, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, false, nil
 	}
+	root, ok, err := config.DecodeSingleYAMLDocument(data, p)
+	if err != nil {
+		return nil, false, privacyErr(p, "fix or remove the file ("+err.Error()+")")
+	}
+	if !ok {
+		return nil, false, nil
+	}
 	var doc any
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		loc := "invalid YAML"
-		if le, ok := errors.AsType[*yaml.LoadError](err); ok && le.Mark.Line > 0 {
-			loc = fmt.Sprintf("line %d, column %d", le.Mark.Line, le.Mark.Column)
-		}
-		return nil, false, privacyErr(p, "fix or remove the file ("+loc+")")
+	if err := root.Decode(&doc); err != nil {
+		return nil, false, privacyErr(p, "fix or remove the file ("+err.Error()+")")
 	}
 	if doc == nil {
 		return nil, false, nil
@@ -159,7 +161,7 @@ func collectDotConfigs(home, configPath string) ([]map[string]any, error) {
 	}
 	explicit := configPath
 	realHome, _ := os.UserHomeDir()
-	if explicit == "" && evalReal(home) == evalReal(realHome) {
+	if explicit == "" && fsx.EvalReal(home) == fsx.EvalReal(realHome) {
 		explicit = strings.TrimSpace(os.Getenv("DOT_CONFIG_PATH"))
 	}
 	if explicit != "" {
@@ -420,7 +422,7 @@ func WorkstationTokens(home string, includeHostname bool, configPath string) ([]
 	add(filepath.Base(home))
 	extractDotTokens(configs, add)
 	realHome, _ := os.UserHomeDir()
-	sameHome := evalReal(home) == evalReal(realHome)
+	sameHome := fsx.EvalReal(home) == fsx.EvalReal(realHome)
 	if sameHome {
 		extractEnvTokens(add)
 	}
@@ -479,15 +481,10 @@ func extractHostnameTokens(add func(string)) {
 }
 
 func sortTokensByLengthDesc(seen map[string]struct{}) []string {
-	out := make([]string, 0, len(seen))
-	for tok := range seen {
-		out = append(out, tok)
-	}
-	slices.SortFunc(out, func(a, b string) int {
+	return slices.SortedFunc(maps.Keys(seen), func(a, b string) int {
 		if len(a) != len(b) {
 			return len(b) - len(a)
 		}
 		return strings.Compare(a, b)
 	})
-	return out
 }

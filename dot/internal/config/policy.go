@@ -188,6 +188,7 @@ var DoctorTools = []string{
 	"typstyle",
 	"uv",
 	"vale",
+	"witr",
 }
 
 func buildPrefixedScopes(suffixes []string) []string {

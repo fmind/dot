@@ -21,11 +21,11 @@ Follow [engineering/cli-contracts](../../../engineering/references/cli-contracts
 
 ### Streams, exits, and JSON
 
-- **Streams and `SIGPIPE`**: Write data to `c.Root().Writer`, diagnostics to `c.Root().ErrWriter`, and call `signal.Ignore(syscall.SIGPIPE)` in `main()`.
+- **Streams and `SIGPIPE`**: Write data to `c.Root().Writer`, diagnostics to `c.Root().ErrWriter`, and call `signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)` in `main()`.
 - **Exit mapping**: Set a no-op `ExitErrHandler`, return `cli.Exit(err, 2)` from `OnUsageError`, and map `EPIPE` to `0`, `SIGINT` to `130`, `SIGTERM` to `143`, and other errors to `1`.
-- **TTY and `NO_COLOR`**: Check stdout and stderr TTY separately via `os.File.Stat()`, honoring `NO_COLOR`, `TERM=dumb`, and `--no-color`.
+- **TTY and `NO_COLOR`**: Check stdout and stderr TTY separately via `os.File.Stat()`, honoring `--color=auto|always|never` validated via `Validator` for exit `2` alongside `--no-color`, `NO_COLOR`, `FORCE_COLOR` or `CLICOLOR_FORCE`, `CLICOLOR=0`, and `TERM=dumb`, stripping decoration on non-TTY streams without switching text output to JSON.
 - **TTY anti-spoofing**: Escape ANSI/ESC, C0/C1, DEL, bare CR, and Unicode bidi/line-separator runes on untrusted text before writing to a TTY.
-- **Machine-readable `--json`**: Encode with `encoding/json/v2` (indented on TTY, compact on pipes), emit `error_code` on errors, and keep stdout empty on pre-report failures.
+- **Machine-readable `--json`**: Encode with `encoding/json/v2` (indented on interactive TTYs, compact on pipes and `TERM=dumb`), keep stdout empty on pre-report failures, emit a structured JSON error envelope (`error_code`, `message`, optional `hint`) on stderr when `--json` is active, and map `context.DeadlineExceeded` to `error_code` `timeout` alongside `cli.DurationFlag` `--timeout` and `context.WithTimeout` for network or subprocess CLIs.
 
 ### Config, version, and completions
 

@@ -23,7 +23,7 @@ Modify Go `dot`, `with-secret`, and `dot-tasks` while preserving [CLI contracts]
 - Run targeted package tests and `mise run check:go`.
 
 ```bash
-mise run test:go -- ./internal/<pkg>
+go -C dot test ./internal/<pkg>
 mise run check:go
 ```
 
@@ -41,13 +41,13 @@ dot --version
 
 ## Layout and seams
 
-| Path or seam           | Owns                                                                                    |
-| ---------------------- | --------------------------------------------------------------------------------------- |
-| `dot/cmd/dot/`         | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                  |
-| `dot/cmd/with-secret/` | Dedicated `with-secret` binary (`with-secret --help` owns flags and exit codes).        |
-| `dot/cmd/dot-tasks/`   | Repository maintenance tasks (`go -C dot run ./cmd/dot-tasks --help` owns subcommands). |
-| `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `cli`, `runner`, and `report`).       |
-| `dot/tests/`           | Chezmoi, Fish, starter, and skill contract tests (`workstation/`, `skills/`).           |
+| Path or seam           | Owns                                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `dot/cmd/dot/`         | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                                        |
+| `dot/cmd/with-secret/` | Dedicated `with-secret` binary (`with-secret --help` owns flags and exit codes).                              |
+| `dot/cmd/dot-tasks/`   | Repository maintenance tasks and `internal/tasks/` (`go -C dot run ./cmd/dot-tasks --help` owns subcommands). |
+| `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `cli`, `runner`, and `report`).                             |
+| `dot/tests/`           | Chezmoi, Fish, starter, and skill contract tests (`workstation/`, `skills/`).                                 |
 
 ## Gotchas
 

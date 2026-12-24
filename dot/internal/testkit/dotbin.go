@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,10 +20,15 @@ type cachedDotBin struct {
 	err  error
 }
 
+type dotBinKey struct {
+	version string
+	cover   bool
+}
+
 var (
 	dotBinMu  sync.Mutex
 	dotBinDir string
-	dotBinByV = map[string]cachedDotBin{}
+	dotBinByV = map[dotBinKey]cachedDotBin{}
 	dotBinSeq int
 )
 
@@ -39,17 +45,19 @@ func DotBinaryWithVersion(tb testing.TB, version string) string {
 	tb.Helper()
 	root := RepoRoot(tb)
 	env := RealHomeEnv(tb, "GOTOOLCHAIN=local")
+	cover := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")) != ""
+	key := dotBinKey{version: version, cover: cover}
 
 	dotBinMu.Lock()
-	if cached, ok := dotBinByV[version]; ok {
+	if cached, ok := dotBinByV[key]; ok {
 		dotBinMu.Unlock()
 		if cached.err != nil {
 			tb.Fatalf("build dot binary: %v", cached.err)
 		}
 		return cached.path
 	}
-	cached := buildDotBinary(root, env, version)
-	dotBinByV[version] = cached
+	cached := buildDotBinary(root, env, version, cover)
+	dotBinByV[key] = cached
 	dotBinMu.Unlock()
 
 	if cached.err != nil {
@@ -58,7 +66,7 @@ func DotBinaryWithVersion(tb testing.TB, version string) string {
 	return cached.path
 }
 
-func buildDotBinary(root string, env []string, version string) cachedDotBin {
+func buildDotBinary(root string, env []string, version string, cover bool) cachedDotBin {
 	goBin, ok := NativeBinary("go")
 	if !ok {
 		return cachedDotBin{err: os.ErrNotExist}
@@ -77,6 +85,9 @@ func buildDotBinary(root string, env []string, version string) cachedDotBin {
 	}
 	out := filepath.Join(subDir, "dot")
 	args := []string{"-C", filepath.Join(root, "dot"), "build"}
+	if cover {
+		args = append(args, "-cover", "-covermode=atomic", "-coverpkg=./cmd/...,./internal/...")
+	}
 	if version != "" {
 		args = append(args, "-ldflags", "-X "+buildinfo.VersionTarget+"="+version)
 	}

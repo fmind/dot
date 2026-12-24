@@ -15,7 +15,6 @@ from email.utils import getaddresses
 from pathlib import Path
 from typing import Any
 
-sys.dont_write_bytecode = True
 _MAIL_SCRIPTS = str(Path(__file__).resolve().parent)
 if _MAIL_SCRIPTS not in sys.path:
     sys.path.insert(0, _MAIL_SCRIPTS)

@@ -49,6 +49,8 @@ HF_HUB_DISABLE_TELEMETRY = "1"
 HF_HUB_DISABLE_UPDATE_CHECK = "1"
 # Pin Pi to the mise-locked build instead of startup version checks.
 PI_SKIP_VERSION_CHECK = "1"
+# Avoid transient .pyc files from skill scripts outside project virtualenvs.
+PYTHONDONTWRITEBYTECODE = "1"
 RIPGREP_CONFIG_PATH = "{{env.HOME}}/.config/ripgrep/config"
 # Disable Trivy telemetry globally without exporting TRIVY_CONFIG, which would silently apply repo skip-dirs to `trivy image`.
 TRIVY_DISABLE_TELEMETRY = "true"
@@ -58,6 +60,8 @@ TRIVY_SKIP_VERSION_CHECK = "true"
 [tools]
 # eza ships no macOS release archives on GitHub; conda-forge binary has zero transitive deps.
 "conda:eza" = { version = "latest", os = ["macos"] }
+# Neovim's Mason invokes unzip for .zip packages (stylua, tofu-ls); macOS ships /usr/bin/unzip.
+"conda:unzip" = { version = "latest", os = ["linux"] }
 # github, not aqua: aqua names the binary docker-cli-plugin-docker-buildx, which Docker does not
 # discover; Docker plugins must be named docker-<name>. See colima below.
 "github:docker/buildx" = { version = "latest", os = ["macos"], bin = "docker-buildx" }

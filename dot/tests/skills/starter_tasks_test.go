@@ -353,7 +353,7 @@ func TestStarterLefthookTemplatesShareGuardrailJobs(t *testing.T) {
 			t.Fatalf("%s bad format docs job: %v", starter, fmtDocs)
 		}
 		leaks := jobs["check leaks (staged)"]
-		wantLeaks := "bash -euo pipefail -c 'git -c core.quotepath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --config .betterleaks.toml -l warn --redact=100 --no-banner'"
+		wantLeaks := "betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}"
 		if leaks["run"] != wantLeaks {
 			t.Fatalf("%s bad leaks job: %v", starter, leaks)
 		}
@@ -368,5 +368,29 @@ func TestStarterLefthookTemplatesShareGuardrailJobs(t *testing.T) {
 		if pp0["name"] != "run check" || pp0["run"] != "mise run check" || pp1["run"] != wantSecond {
 			t.Fatalf("%s bad pre-push jobs: %v", starter, ppJobs)
 		}
+	}
+}
+
+func TestGoDockerfileStarterPassesTrivyConfig(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	tmp := t.TempDir()
+	raw, err := os.ReadFile(filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	df := writeFile(t, tmp, "Dockerfile", strings.ReplaceAll(string(raw), "<slug>", "starter-go"))
+	trivy := testkit.RequireNativeBinary(t, "trivy")
+	env := testkit.BaseEnv(t, tmp, "TRIVY_CACHE_DIR="+filepath.Join(tmp, "trivy-cache"))
+	res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env}, trivy,
+		"--quiet",
+		"--config", filepath.Join(root, "skills/code-security/references/trivy/templates/trivy.yaml"),
+		"config",
+		"--skip-check-update",
+		"--severity", "MEDIUM,HIGH,CRITICAL",
+		df,
+	)
+	if res.ExitCode != 0 {
+		t.Fatalf("trivy config failed (exit %d):\nstdout:\n%s\nstderr:\n%s", res.ExitCode, res.Stdout, res.Stderr)
 	}
 }
