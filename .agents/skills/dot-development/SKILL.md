@@ -14,6 +14,7 @@ Modify Go `dot` and `dot-tasks` while preserving [CLI contracts](../../../skills
 - Locate the owning binary or package in [Layout and seams](#layout-and-seams) and inspect its Go tests before editing.
 - Route config, streams, subprocesses, and fan-out through `cli.State`, `runner.Runner`, and `runner.RunParallel`.
 - Keep `dot/go.mod` lean, `CGO_ENABLED=0`, [CLI contracts](../../../skills/engineering/references/cli-contracts.md), and native Fish completions intact.
+- Admit a new `dot tool` subcommand only for deterministic cross-project helpers using stdlib or lean pure-Go deps. Keep heavy or client-specific tools standalone.
 
 ### 2. Test with isolated state
 
