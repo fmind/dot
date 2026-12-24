@@ -71,7 +71,7 @@ elif tool == "bat":
         raise SystemExit(43)
 elif tool == "supagents":
     if args == ["--version"]:
-        print(os.environ.get("SUPAGENTS_VERSION", "supagents 2.0.0"))
+        print(os.environ.get("SUPAGENTS_VERSION", "supagents version 4.0.0"))
     elif args[:1] == ["build"]:
         for rel in (
             ".gemini/config/agents/fmind-review-code.md",
