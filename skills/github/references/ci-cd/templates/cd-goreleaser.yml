@@ -26,7 +26,6 @@ jobs:
     needs: ci
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    environment: release
     permissions:
       contents: write # publish GitHub Release artifacts and checksums
       id-token: write # GitHub artifact provenance attestation (actions/attest)
@@ -49,6 +48,32 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: goreleaser release --clean --draft
+      - name: Validate and stage package manifests
+        run: |
+          set -euo pipefail
+          cask="dist/homebrew/Casks/<slug>.rb"
+          ruby -c "$cask"
+          mapfile -t members < <(
+            sed -nE 's/^[[:space:]]*(binary|bash_completion|zsh_completion|fish_completion)[[:space:]]+"([^"]+)".*/\2/p' "$cask"
+          )
+          test "${#members[@]}" -gt 0
+          shopt -s nullglob
+          tarballs=(dist/*.tar.gz)
+          test "${#tarballs[@]}" -gt 0
+          for archive in "${tarballs[@]}"; do
+            listing="$(tar -tzf "$archive")"
+            for member in "${members[@]}"; do
+              if ! grep -Fxq "$member" <<<"$listing"; then
+                echo "missing $member in $archive" >&2
+                exit 1
+              fi
+            done
+          done
+          scoop="dist/scoop/bucket/<slug>.json"
+          jq -e '.version and .architecture["64bit"].hash and .architecture.arm64.hash' "$scoop" >/dev/null
+          mkdir -p dist/manifests
+          cp "$cask" "dist/manifests/<slug>.rb"
+          cp "$scoop" "dist/manifests/<slug>.json"
       - name: Attest release checksums
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -58,65 +83,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: gh release edit "$TAG" --draft=false --verify-tag
-      - name: Check latest release tag
-        id: latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          latest="$(
-            gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' \
-              | sed 's|^refs/tags/||' \
-              | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' \
-              | LC_ALL=C sort -V \
-              | tail -n 1
-          )"
-          echo "tag=$latest" >> "$GITHUB_OUTPUT"
-      - name: Publish Homebrew cask
-        if: ${{ !contains(github.ref_name, '-') && steps.latest.outputs.tag == github.ref_name }}
-        env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          TAG: ${{ github.ref_name }}
-          REPO: <owner>/homebrew-tap
-          TARGET: Casks/<slug>.rb
-          FILE: dist/homebrew/Casks/<slug>.rb
-        run: |
-          set -euo pipefail
-          content="$(base64 -w 0 "$FILE")"
-          local_sha="$(git hash-object "$FILE")"
-          args=(-X PUT -f "message=chore(<slug>): update to ${TAG}" -f "content=${content}")
-          err_file="$(mktemp)"
-          trap 'rm -f "$err_file"' EXIT
-          if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>"$err_file")"; then
-            if [ "$sha" = "$local_sha" ]; then exit 0; fi
-            args+=(-f "sha=${sha}")
-          elif ! grep -q "HTTP 404" "$err_file"; then
-            cat "$err_file" >&2
-            exit 1
-          fi
-          gh api "repos/${REPO}/contents/${TARGET}" "${args[@]}" --jq '.commit.sha'
-      - name: Publish Scoop manifest
-        if: ${{ !contains(github.ref_name, '-') && steps.latest.outputs.tag == github.ref_name }}
-        env:
-          GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
-          TAG: ${{ github.ref_name }}
-          REPO: <owner>/scoop-bucket
-          TARGET: bucket/<slug>.json
-          FILE: dist/scoop/bucket/<slug>.json
-        run: |
-          set -euo pipefail
-          content="$(base64 -w 0 "$FILE")"
-          local_sha="$(git hash-object "$FILE")"
-          args=(-X PUT -f "message=chore(<slug>): update to ${TAG}" -f "content=${content}")
-          err_file="$(mktemp)"
-          trap 'rm -f "$err_file"' EXIT
-          if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>"$err_file")"; then
-            if [ "$sha" = "$local_sha" ]; then exit 0; fi
-            args+=(-f "sha=${sha}")
-          elif ! grep -q "HTTP 404" "$err_file"; then
-            cat "$err_file" >&2
-            exit 1
-          fi
-          gh api "repos/${REPO}/contents/${TARGET}" "${args[@]}" --jq '.commit.sha'
+      - name: Upload package manifests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-manifests
+          path: dist/manifests
+          if-no-files-found: error
+          retention-days: 7
       - name: Warm Go module proxy
         env:
           GOPROXY: https://proxy.golang.org
@@ -124,3 +97,112 @@ jobs:
         run: |
           module="$(go list -m)"
           go list -m "${module}@${TAG}"
+  publish-taps:
+    name: Publish package manifests
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read # list repository tags to verify highest SemVer release
+    steps:
+      - name: Check latest release tag
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          refs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref')"
+          latest="$(
+            printf '%s\n' "$refs" \
+              | sed 's|^refs/tags/||' \
+              | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' \
+              | LC_ALL=C sort -V \
+              | tail -n 1
+          )"
+          if [ -z "$latest" ]; then
+            echo "failed to resolve latest release tag" >&2
+            exit 1
+          fi
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
+      - name: Download package manifests
+        if: ${{ steps.latest.outputs.tag == github.ref_name }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-manifests
+          path: dist-manifests
+      - name: Publish Homebrew cask
+        if: ${{ steps.latest.outputs.tag == github.ref_name }}
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: <owner>/homebrew-tap
+          TARGET: Casks/<slug>.rb
+          FILE: dist-manifests/<slug>.rb
+        run: |
+          set -euo pipefail
+          content="$(base64 -w 0 "$FILE")"
+          local_sha="$(git hash-object "$FILE")"
+          err_file="$(mktemp)"
+          trap 'rm -f "$err_file"' EXIT
+          for attempt in 1 2 3; do
+            args=(-X PUT -f "message=chore(<slug>): update to ${TAG}" -f "content=${content}")
+            if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>"$err_file")"; then
+              if [ "$sha" = "$local_sha" ]; then exit 0; fi
+              args+=(-f "sha=${sha}")
+            elif ! grep -q "HTTP 404" "$err_file"; then
+              cat "$err_file" >&2
+              if [ "$attempt" -lt 3 ] && grep -Eq "HTTP (409|5[0-9]{2})" "$err_file"; then
+                sleep $((attempt * 2))
+                continue
+              fi
+              exit 1
+            fi
+            if gh api "repos/${REPO}/contents/${TARGET}" "${args[@]}" --jq '.commit.sha' 2>"$err_file"; then
+              exit 0
+            fi
+            cat "$err_file" >&2
+            if [ "$attempt" -lt 3 ] && grep -Eq "HTTP (409|5[0-9]{2})" "$err_file"; then
+              sleep $((attempt * 2))
+              continue
+            fi
+            exit 1
+          done
+      - name: Publish Scoop manifest
+        if: ${{ steps.latest.outputs.tag == github.ref_name }}
+        env:
+          GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: <owner>/scoop-bucket
+          TARGET: bucket/<slug>.json
+          FILE: dist-manifests/<slug>.json
+        run: |
+          set -euo pipefail
+          content="$(base64 -w 0 "$FILE")"
+          local_sha="$(git hash-object "$FILE")"
+          err_file="$(mktemp)"
+          trap 'rm -f "$err_file"' EXIT
+          for attempt in 1 2 3; do
+            args=(-X PUT -f "message=chore(<slug>): update to ${TAG}" -f "content=${content}")
+            if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>"$err_file")"; then
+              if [ "$sha" = "$local_sha" ]; then exit 0; fi
+              args+=(-f "sha=${sha}")
+            elif ! grep -q "HTTP 404" "$err_file"; then
+              cat "$err_file" >&2
+              if [ "$attempt" -lt 3 ] && grep -Eq "HTTP (409|5[0-9]{2})" "$err_file"; then
+                sleep $((attempt * 2))
+                continue
+              fi
+              exit 1
+            fi
+            if gh api "repos/${REPO}/contents/${TARGET}" "${args[@]}" --jq '.commit.sha' 2>"$err_file"; then
+              exit 0
+            fi
+            cat "$err_file" >&2
+            if [ "$attempt" -lt 3 ] && grep -Eq "HTTP (409|5[0-9]{2})" "$err_file"; then
+              sleep $((attempt * 2))
+              continue
+            fi
+            exit 1
+          done

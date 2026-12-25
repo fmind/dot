@@ -21,7 +21,8 @@ gh release delete "$GITHUB_REF_NAME" --yes
 - **Pure Go libraries**: Copy [cd-go-lib.yml](../templates/cd-go-lib.yml) to publish the release via `--verify-tag --notes-from-tag` and warm `proxy.golang.org`.
 - **GoReleaser binaries**: Copy [cd-goreleaser.yml](../templates/cd-goreleaser.yml) to gate `v*` tags on `ci.yml` and run `goreleaser release --clean --draft`.
 - **Publish and warm**: Attest `dist/checksums.txt`, publish via `gh release edit --draft=false --verify-tag`, and warm `proxy.golang.org`.
-- **Pre-wired tap steps**: `cd-goreleaser.yml` includes `environment: release` and highest-SemVer-gated Homebrew cask and Scoop manifest upload steps (`HOMEBREW_TAP_TOKEN`, `SCOOP_BUCKET_TOKEN`).
+- **Pre-wired tap job**: `release` validates rendered manifests against tarballs and uploads `package-manifests` (`retention-days: 7`).
+- **Retryable tap upload**: `publish-taps` (`environment: release`) checks the highest SemVer tag with `pipefail` and retries HTTP 409 or 5xx uploads (`HOMEBREW_TAP_TOKEN`, `SCOOP_BUCKET_TOKEN`).
 - **Customize taps**: Replace `<owner>` and `<slug>` for public CLIs, or remove those two upload steps if the repo does not publish to taps.
 - **GoReleaser config**: See [go/release](../../../../go/references/release/GUIDE.md) for `.goreleaser.yaml` v2 settings, `skip_upload: true`, `cosign`, and `ko`.
 
