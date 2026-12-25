@@ -30,7 +30,7 @@ Turn informal specs or feedback into a plain-English draft, translate approved r
 
 - Map IDs 1-to-1 to `@claim(id=..., status="todo", reason="...")` in `tests/claims/` ([pytest-claims](../../../python/references/testing/references/acceptance.md)) or `claims.Spec{Status: claims.Todo}` in `claim_<domain>_test.go` ([go-claims](../../../go/references/testing/references/acceptance.md)).
 - Batch negative cases via `@pytest.mark.parametrize` or Go `c.Case`, reserving cold subprocesses for CLI proofs.
-- Add Hypothesis `@given` / `RuleBasedStateMachine` ([Python property tests](../../../python/references/testing/references/property-tests.md)) or Go `rapid` / `-fuzz` for high-risk invariants.
+- Add Hypothesis `@given` / `RuleBasedStateMachine` ([Python property tests](../../../python/references/testing/references/property-tests.md)) or Go `testing.F` (`go test -fuzz`) for high-risk invariants.
 
 ```bash
 pytest tests/claims --claims --claims-draft

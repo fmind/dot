@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
-	"pgregory.net/rapid"
 
 	"github.com/fmind/dot/dot/internal/configsync"
 )
@@ -187,24 +186,30 @@ func applyHunks(src string, hunks []parsedHunk, reverse bool) (string, error) {
 	return strings.Join(out, ""), nil
 }
 
-func drawDoc(t *rapid.T, label string) string {
-	// Small alphabet maximizes repeated lines and stresses Myers backtracking and hunk grouping.
-	alphabet := []string{
-		"a",
-		"b",
-		"c",
-		"d",
-		"",
-		"+plus",
-		"-minus",
-		"@@ -1 +1 @@",
-		`\ No newline at end of file`,
-	}
-	lines := rapid.SliceOfN(rapid.SampledFrom(alphabet), 0, 40).Draw(t, label+".lines")
-	if len(lines) == 0 {
+var diffAlphabet = []string{
+	"a",
+	"b",
+	"c",
+	"d",
+	"",
+	"+plus",
+	"-minus",
+	"@@ -1 +1 @@",
+	`\ No newline at end of file`,
+}
+
+// decodeDiffDoc maps arbitrary bytes into repeated stress lines so fuzzing exercises
+// Myers backtracking, hunk grouping, marker lines, and trailing-newline transitions.
+func decodeDiffDoc(raw []byte, trailingNL bool) string {
+	if len(raw) == 0 {
 		return ""
 	}
-	trailingNL := rapid.Bool().Draw(t, label+".trailingNL")
+	const maxLines = 40
+	n := min(len(raw), maxLines)
+	lines := make([]string, n)
+	for i := range n {
+		lines[i] = diffAlphabet[int(raw[i])%len(diffAlphabet)]
+	}
 	doc := strings.Join(lines, "\n")
 	if trailingNL {
 		doc += "\n"
@@ -212,67 +217,73 @@ func drawDoc(t *rapid.T, label string) string {
 	return doc
 }
 
-func TestUnifiedDiffRoundTripRapid(t *testing.T) {
-	t.Parallel()
+func assertUnifiedDiffRoundTrip(t *testing.T, oldText, newText string) {
+	t.Helper()
+	diff := configsync.UnifiedDiff(oldText, newText, "a/f", "b/f")
+	if oldText == newText {
+		if diff != "" {
+			t.Fatalf("expected empty diff for identical input, got %q", diff)
+		}
+		return
+	}
+	if diff == "" {
+		t.Fatalf("expected non-empty diff for different inputs %q vs %q", oldText, newText)
+	}
 
-	rapid.Check(t, func(t *rapid.T) {
-		oldText := drawDoc(t, "old")
-		newText := drawDoc(t, "new")
-		if rapid.Bool().Draw(t, "same") {
-			newText = oldText
-		}
+	hunks, err := parseUnifiedDiff(diff, "a/f", "b/f")
+	if err != nil {
+		t.Fatalf("parse diff failed: %v\ndiff:\n%s", err, diff)
+	}
+	if len(hunks) == 0 {
+		t.Fatalf("expected at least one hunk:\n%s", diff)
+	}
 
-		diff := configsync.UnifiedDiff(oldText, newText, "a/f", "b/f")
-		if oldText == newText {
-			if diff != "" {
-				t.Fatalf("expected empty diff for identical input, got %q", diff)
-			}
-			return
-		}
-		if diff == "" {
-			t.Fatalf("expected non-empty diff for different inputs %q vs %q", oldText, newText)
-		}
+	gotNew, err := applyHunks(oldText, hunks, false)
+	if err != nil {
+		t.Fatalf("forward apply failed: %v\ndiff:\n%s", err, diff)
+	}
+	if d := cmp.Diff(newText, gotNew); d != "" {
+		t.Fatalf("forward apply mismatch (-want +got):\n%s\ndiff:\n%s", d, diff)
+	}
 
-		hunks, err := parseUnifiedDiff(diff, "a/f", "b/f")
-		if err != nil {
-			t.Fatalf("parse diff failed: %v\ndiff:\n%s", err, diff)
-		}
-		if len(hunks) == 0 {
-			t.Fatalf("expected at least one hunk:\n%s", diff)
-		}
+	gotOld, err := applyHunks(newText, hunks, true)
+	if err != nil {
+		t.Fatalf("reverse apply failed: %v\ndiff:\n%s", err, diff)
+	}
+	if d := cmp.Diff(oldText, gotOld); d != "" {
+		t.Fatalf("reverse apply mismatch (-want +got):\n%s\ndiff:\n%s", d, diff)
+	}
 
-		gotNew, err := applyHunks(oldText, hunks, false)
-		if err != nil {
-			t.Fatalf("forward apply failed: %v\ndiff:\n%s", err, diff)
+	// Verify hunk headers stay strictly non-overlapping in both old and new coordinates.
+	prevOldEnd, prevNewEnd := -1, -1
+	for i, h := range hunks {
+		oldPos := h.oldStart
+		if h.oldCount > 0 {
+			oldPos = h.oldStart - 1
 		}
-		if d := cmp.Diff(newText, gotNew); d != "" {
-			t.Fatalf("forward apply mismatch (-want +got):\n%s\ndiff:\n%s", d, diff)
+		newPos := h.newStart
+		if h.newCount > 0 {
+			newPos = h.newStart - 1
 		}
+		if oldPos < prevOldEnd || newPos < prevNewEnd {
+			t.Fatalf("hunk %d overlaps previous hunk:\n%s", i, diff)
+		}
+		prevOldEnd = oldPos + h.oldCount
+		prevNewEnd = newPos + h.newCount
+	}
+}
 
-		gotOld, err := applyHunks(newText, hunks, true)
-		if err != nil {
-			t.Fatalf("reverse apply failed: %v\ndiff:\n%s", err, diff)
-		}
-		if d := cmp.Diff(oldText, gotOld); d != "" {
-			t.Fatalf("reverse apply mismatch (-want +got):\n%s\ndiff:\n%s", d, diff)
-		}
+func FuzzUnifiedDiffRoundTrip(f *testing.F) {
+	f.Add([]byte{}, []byte{}, false, false)
+	f.Add([]byte{0, 1, 2}, []byte{0, 1, 2}, true, true)
+	f.Add([]byte{0, 1, 2}, []byte{0, 1, 2}, false, true)
+	f.Add([]byte{0, 4, 5, 6, 7, 8}, []byte{1, 4, 5, 8, 2}, true, false)
+	f.Add([]byte{0, 0, 0, 0, 0, 0, 0, 0}, []byte{0, 1, 0, 2, 0, 3, 0}, true, true)
+	f.Add([]byte{8}, []byte{8, 8}, false, true)
 
-		// Verify hunk headers stay strictly non-overlapping in both old and new coordinates.
-		prevOldEnd, prevNewEnd := -1, -1
-		for i, h := range hunks {
-			oldPos := h.oldStart
-			if h.oldCount > 0 {
-				oldPos = h.oldStart - 1
-			}
-			newPos := h.newStart
-			if h.newCount > 0 {
-				newPos = h.newStart - 1
-			}
-			if oldPos < prevOldEnd || newPos < prevNewEnd {
-				t.Fatalf("hunk %d overlaps previous hunk:\n%s", i, diff)
-			}
-			prevOldEnd = oldPos + h.oldCount
-			prevNewEnd = newPos + h.newCount
-		}
+	f.Fuzz(func(t *testing.T, oldRaw, newRaw []byte, oldNL, newNL bool) {
+		oldText := decodeDiffDoc(oldRaw, oldNL)
+		newText := decodeDiffDoc(newRaw, newNL)
+		assertUnifiedDiffRoundTrip(t, oldText, newText)
 	})
 }
