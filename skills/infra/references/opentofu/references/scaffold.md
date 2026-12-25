@@ -27,7 +27,7 @@ Bootstrap an OpenTofu root module from package templates under [opentofu](../GUI
 ### 4. Validate offline and commit provider lock
 
 - Commented backend plus `mock_provider` require zero cloud access.
-- OpenTofu records cross-platform registry hashes on `tofu init`.
+- OpenTofu records cross-platform registry hashes in [.terraform.lock.hcl](../templates/.terraform.lock.hcl) on `tofu init`.
 - Run `tofu providers lock` only for mirrors or non-OpenTofu registries.
 
 ```bash

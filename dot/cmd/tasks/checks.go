@@ -290,8 +290,20 @@ func resolveTofuPluginCache(tmp string) (string, error) {
 	return cacheDir, nil
 }
 
-func stageTofuDir(srcDir, stage, rel string) error {
+func stageTofuDir(srcDir, lockPath, stage, rel string) error {
 	if err := os.MkdirAll(stage, 0o700); err != nil {
+		return err
+	}
+	lockData, err := os.ReadFile(lockPath) //nolint:gosec // G304: canonical repo OpenTofu lockfile
+	if err != nil {
+		return fmt.Errorf("%s: read .terraform.lock.hcl: %w", rel, err)
+	}
+	stageRoot, err := os.OpenRoot(stage)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = stageRoot.Close() }()
+	if err := stageRoot.WriteFile(".terraform.lock.hcl", lockData, 0o600); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(srcDir)
@@ -299,6 +311,7 @@ func stageTofuDir(srcDir, stage, rel string) error {
 		return fmt.Errorf("%s: %w", rel, err)
 	}
 	hasVersions := false
+	hasProviders := false
 	for _, e := range entries {
 		name := filepath.Base(e.Name())
 		if e.IsDir() || !strings.HasSuffix(name, ".tf") {
@@ -307,25 +320,28 @@ func stageTofuDir(srcDir, stage, rel string) error {
 		if name == "versions.tf" {
 			hasVersions = true
 		}
+		if name == "providers.tf" {
+			hasProviders = true
+		}
 		data, rerr := os.ReadFile(filepath.Join(srcDir, name)) //nolint:gosec // G304: bounded repo template files
 		if rerr != nil {
 			return fmt.Errorf("%s/%s: %w", rel, name, rerr)
 		}
-		dst := filepath.Join(stage, name)
-		if werr := os.WriteFile(dst, data, 0o600); werr != nil { //nolint:gosec // G703: name sanitized with filepath.Base inside temp stage dir
+		if werr := stageRoot.WriteFile(name, data, 0o600); werr != nil {
 			return werr
 		}
 	}
-	if !hasVersions {
-		stub := "terraform {\n  required_providers {\n    google = {\n      source = \"hashicorp/google\"\n    }\n  }\n}\n"
-		if werr := os.WriteFile(filepath.Join(stage, "providers.tf"), []byte(stub), 0o600); werr != nil {
+	if !hasVersions && !hasProviders {
+		stub := "terraform {\n  required_providers {\n    google = {\n      source  = \"hashicorp/google\"\n      version = \"~> 8.0\"\n    }\n  }\n}\n"
+		if werr := stageRoot.WriteFile("providers.tf", []byte(stub), 0o600); werr != nil {
 			return werr
 		}
 	}
 	return nil
 }
 
-// checkTofuValidate stages each OpenTofu template directory and runs `tofu init -backend=false` and `tofu validate`.
+// checkTofuValidate stages each OpenTofu template directory with the canonical hash-locked provider file
+// and runs `tofu init -backend=false -lockfile=readonly` and `tofu validate`.
 func checkTofuValidate(ctx context.Context, root string, r runner.Runner) error {
 	templateDirs := []string{
 		"skills/infra/references/opentofu/templates",
@@ -333,6 +349,7 @@ func checkTofuValidate(ctx context.Context, root string, r runner.Runner) error 
 		"skills/gcloud/references/data-resilience/templates",
 		"skills/gcloud/references/networking-edge/templates",
 	}
+	lockPath := filepath.Join(root, "skills", "infra", "references", "opentofu", "templates", ".terraform.lock.hcl")
 	tmp, err := os.MkdirTemp("", "dot-tofu-validate-*")
 	if err != nil {
 		return err
@@ -348,10 +365,10 @@ func checkTofuValidate(ctx context.Context, root string, r runner.Runner) error 
 	}
 	for i, rel := range templateDirs {
 		stage := filepath.Join(tmp, fmt.Sprintf("t%d", i))
-		if err := stageTofuDir(filepath.Join(root, filepath.FromSlash(rel)), stage, rel); err != nil {
+		if err := stageTofuDir(filepath.Join(root, filepath.FromSlash(rel)), lockPath, stage, rel); err != nil {
 			return err
 		}
-		if _, err := runCheckedTask(ctx, r, []string{"tofu", "init", "-backend=false", "-input=false", "-no-color"}, runner.RunOptions{
+		if _, err := runCheckedTask(ctx, r, []string{"tofu", "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color"}, runner.RunOptions{
 			Dir:     stage,
 			Env:     env,
 			Timeout: 180 * time.Second,

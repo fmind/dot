@@ -649,15 +649,19 @@ func TestCheckTofuValidate(t *testing.T) {
 		writeSkillFile(t, filepath.Join(root, rel, "main.tf"), "# template\n")
 		if i == 0 {
 			writeSkillFile(t, filepath.Join(root, rel, "versions.tf"), "terraform {}\n")
+			writeSkillFile(t, filepath.Join(root, rel, ".terraform.lock.hcl"), "# lock\n")
 		}
 	}
 
-	var seenInit, seenValidate int
+	var seenInit, seenValidate, stagedLocks int
 	var generatedStubs int
 	fr := &testkit.FakeRunner{
 		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
-			if slices.Equal(args, []string{"tofu", "init", "-backend=false", "-input=false", "-no-color"}) {
+			if slices.Equal(args, []string{"tofu", "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color"}) {
 				seenInit++
+				if _, err := os.Stat(filepath.Join(opts.Dir, ".terraform.lock.hcl")); err == nil {
+					stagedLocks++
+				}
 				if _, err := os.Stat(filepath.Join(opts.Dir, "providers.tf")); err == nil {
 					generatedStubs++
 				}
@@ -670,8 +674,15 @@ func TestCheckTofuValidate(t *testing.T) {
 	if err := checkTofuValidate(t.Context(), root, fr); err != nil {
 		t.Fatalf("checkTofuValidate failed: %v", err)
 	}
-	if seenInit != 4 || seenValidate != 4 || generatedStubs != 3 {
-		t.Fatalf("unexpected tofu invocations: init=%d validate=%d stubs=%d (want 4, 4, 3)", seenInit, seenValidate, generatedStubs)
+	if seenInit != 4 || seenValidate != 4 || stagedLocks != 4 || generatedStubs != 3 {
+		t.Fatalf("unexpected tofu invocations: init=%d validate=%d locks=%d stubs=%d (want 4, 4, 4, 3)", seenInit, seenValidate, stagedLocks, generatedStubs)
+	}
+
+	// Missing .terraform.lock.hcl fails closed.
+	missingLockRoot := t.TempDir()
+	writeSkillFile(t, filepath.Join(missingLockRoot, dirs[0], "main.tf"), "# template\n")
+	if err := checkTofuValidate(t.Context(), missingLockRoot, fr); err == nil || !strings.Contains(err.Error(), ".terraform.lock.hcl") {
+		t.Fatalf("expected missing lockfile error, got %v", err)
 	}
 
 	// Failure on validate propagates error.
