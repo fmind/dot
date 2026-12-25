@@ -5,7 +5,7 @@ description: "Apply readable, token-efficient code and docs, Tier A/B library ad
 
 # Craft, Token Efficiency & Library Floors
 
-Write simple, readable, fast code that humans and agents navigate cheaply, preferring the standard library whenever it solves the problem cleanly in `<= 30` lines without crypto, parser, or protocol risk.
+Write simple, readable, fast code that humans and agents navigate cheaply. Prefer stdlib over heavy or stale modules when `<= 50-80` tested lines suffice. Adopt maintained libraries when parsers, crypto, protocols, or algorithms earn their keep.
 
 ## Structure and Readability
 
@@ -23,7 +23,7 @@ Write simple, readable, fast code that humans and agents navigate cheaply, prefe
 
 ## Library Adoption Floor
 
-Require every third-party dependency to clear its tier bar below unless justified in the manifest (`pyproject.toml` or `go.mod`).
+Require every third-party dependency to clear its tier bar below unless justified in the manifest (`pyproject.toml` or `go.mod`). Reject heavy SDKs or stale wrappers when only 1 to 2 functions or endpoints are used.
 
 | Criterion                | Tier A: Production Runtime                             | Tier B: Dev / Test Only                                        |
 | :----------------------- | :----------------------------------------------------- | :------------------------------------------------------------- |
@@ -36,7 +36,8 @@ Require every third-party dependency to clear its tier bar below unless justifie
 
 - **Zero import or init side effects**: Importing a library must never read config, hit the network, create files, install signal handlers, or configure global loggers.
 - **Zero process-wide I/O**: Never write to stdout, stderr, or process-wide default loggers inside reusable library packages.
-- **Minimal runtime deps**: Prefer stdlib inside libraries and isolate optional integrations behind extras or separate packages.
+- **Minimal runtime deps**: Prefer stdlib in libraries and isolate optional integrations behind extras or separate packages.
+- **Zero test deps when easy**: Use stdlib assertions (`slices`/`maps`) in public libraries when they keep downstream graphs clean.
 - **SemVer and clean retirements**: Evolve additively in minors and mark deprecations statically (`@warnings.deprecated` or `// Deprecated:`).
 - **Release notes**: Publish release notes on GitHub Releases instead of duplicating a `CHANGELOG.md`.
 

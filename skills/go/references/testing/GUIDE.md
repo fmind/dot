@@ -42,7 +42,8 @@ go test -fuzz=FuzzParse -fuzztime=30s ./...
 
 ### Assertions and dependencies
 
-- **Stdlib `testing` + `google/go-cmp` default**: Use `t.Fatalf`/`t.Errorf` and Google's canonical `cmp.Diff(want, got)` format without bloated mocking frameworks.
+- **Stdlib `testing` + `google/go-cmp` default**: Use `t.Fatalf`/`t.Errorf` and Google's canonical `cmp.Diff(want, got)` format in apps and CLIs without bloated mocking frameworks.
+- **Zero-dep public libraries**: Prefer stdlib assertions (`slices.Equal`, `maps.Equal`, `reflect.DeepEqual`) over `google/go-cmp` whenever it keeps a reusable library's `go.mod` completely dependency-free.
 - **Canonical diff output**: `t.Errorf("Func(%v) mismatch (-want +got):\n%s", in, diff)`.
 - **Fakes over mocks**: Prefer lightweight working fakes over expectation mocks. Apply the Beyoncé Rule so every behavior or migration that matters is protected by automated CI tests per [Software Engineering at Google](https://abseil.io/resources/swe-book).
 - **Keep `stretchr/testify` opt-in on apps only**: Avoid adding `testify` to public libraries so downstream `go.mod` graphs stay minimal.

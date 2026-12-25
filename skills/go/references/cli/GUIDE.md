@@ -14,7 +14,7 @@ Follow [engineering/cli-contracts](../../../engineering/references/cli-contracts
 ### Surface unification
 
 - **Zero-dep entrypoint**: Prefer `github.com/urfave/cli/v3` with `Sources: cli.EnvVars(...)` instead of mixing `flag` and `caarlos0/env/v11`.
-- **Opt-in `caarlos0/env/v11`**: Use it only when a library or worker loads a large env-only struct with no CLI flags.
+- **Explicit `os.LookupEnv` loader**: Prefer stdlib env loading for env-only services, keeping `caarlos0/env/v11` opt-in for huge tag-driven structs.
 - **ADK agent exception**: Keep `google.golang.org/adk/v2` launchers (`full.NewLauncher()`) separate from `urfave/cli/v3`.
 - **Zero-dep library exception**: Use stdlib `flag` in a companion `cmd/<slug>` so downstream `go.mod` graphs stay dependency-free.
 - **Thin `cmd/<slug>/main.go`**: Keep domain logic in the root package or `internal/`, copying [main.go.template](templates/main.go.template) and [main_test.go.template](templates/main_test.go.template).
