@@ -264,6 +264,11 @@ run = [
   "{{vars.tasks_bin}} mise-refresh",
 ]
 
+[tasks."release:secrets"]
+description = "Sync GitHub release environment secrets and v* tag policies from dot secret"
+depends = ["build-tasks"]
+run = "{{vars.tasks_bin}} release-secrets"
+
 [tasks.secure]
 description = "Audit locked dependencies, IaC, workflows, and documentation URLs online (weekly in security.yml)"
 depends = ["build-tasks"]

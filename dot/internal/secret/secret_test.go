@@ -465,3 +465,33 @@ func TestSecretValidationDecodeListTextCheckEnvAndExecErrors(t *testing.T) {
 		t.Fatalf("unexpected atomic JSON delete output: %s", out.String())
 	}
 }
+
+func TestResolve(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	secDir := filepath.Join(home, ".config/dot/secrets")
+	if err := os.MkdirAll(secDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(secDir, "FILE_KEY"), []byte("file-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := secret.Resolve(home, "bad-name"); err == nil {
+		t.Fatal("expected error for invalid secret name")
+	}
+	if _, _, err := secret.Resolve(home, "MISSING_KEY"); err == nil {
+		t.Fatal("expected error for missing secret file")
+	}
+
+	val, src, err := secret.Resolve("", "FILE_KEY")
+	if err != nil || val != "file-secret" || src != "file" {
+		t.Fatalf("Resolve(FILE_KEY) = (%q, %q, %v), want (file-secret, file, nil)", val, src, err)
+	}
+
+	t.Setenv("FILE_KEY", "env-secret")
+	val, src, err = secret.Resolve(home, "FILE_KEY")
+	if err != nil || val != "env-secret" || src != "env" {
+		t.Fatalf("Resolve(env FILE_KEY) = (%q, %q, %v), want (env-secret, env, nil)", val, src, err)
+	}
+}

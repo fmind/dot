@@ -214,6 +214,18 @@ func resolveSecret(home, name string) (val, source string, err error) {
 	return val, "file", nil
 }
 
+// Resolve validates name and returns its value and source ("env" or "file") without printing it.
+func Resolve(home, name string) (val, source string, err error) {
+	if err := ValidateName(name); err != nil {
+		return "", "", err
+	}
+	resolvedHome, err := fsx.ResolveHome(home)
+	if err != nil {
+		return "", "", err
+	}
+	return resolveSecret(resolvedHome, name)
+}
+
 // Check validates presence and permissions for names without ever printing values.
 func Check(names []string, asJSON bool, d Deps) error {
 	if err := resolveHome(&d); err != nil {
