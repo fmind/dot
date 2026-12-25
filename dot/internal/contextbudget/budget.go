@@ -1,3 +1,4 @@
+// Package contextbudget measures startup token budgets and duplicate names for AGENTS.md, skills, and subagents.
 package contextbudget
 
 import (
@@ -87,7 +88,7 @@ type Report struct {
 	Duplicates         []DuplicateItem         `json:"duplicates"`
 	DuplicateSubagents []DuplicateItem         `json:"duplicate_subagents"`
 	Warnings           []string                `json:"warnings"`
-	Entries            []Entry                 `json:"entries"`
+	Entries            []Entry                 `json:"entries,omitempty"`
 }
 
 func computeTotals(entries []Entry) ScopeTotals {
@@ -241,20 +242,64 @@ func BuildReport(project, globalRoot, source, home string) (Report, error) {
 	}, nil
 }
 
+// BuildGlobalReport computes discovery token budgets and duplicates for global ~/.agents roots only.
+func BuildGlobalReport(home string) (Report, error) {
+	globalAgents, globalSkills, globalSubagents, err := resolveGlobalRoots("", "", home)
+	if err != nil {
+		return Report{}, err
+	}
+	globalEntries, err := scopeEntries(globalAgents, globalSkills, globalSubagents, "global")
+	if err != nil {
+		return Report{}, err
+	}
+	dups := duplicateEntries(globalEntries, "skill")
+	dupSubs := duplicateEntries(globalEntries, "subagent")
+	totals := map[string]ScopeTotals{
+		"global": computeTotals(globalEntries),
+	}
+	budgets := map[string]BudgetStatus{
+		"global": makeBudget(totals["global"].ContextEstimatedTokens, ContextTokenLimit),
+	}
+	subBudgets := map[string]BudgetStatus{
+		"global": makeBudget(totals["global"].SubagentIndexEstimatedTokens, SubagentTokenLimit),
+	}
+	warnings := []string{}
+	if g := totals["global"].AgentsEstimatedTokens; g > GlobalAgentsWarnTokens {
+		warnings = append(warnings, fmt.Sprintf("Global AGENTS.md is %s estimated tokens (> %s target); move channel craft or tool workflows into skills/.", report.FormatInt(g), report.FormatInt(GlobalAgentsWarnTokens)))
+	}
+	passed := budgets["global"].Passed && subBudgets["global"].Passed && len(dups) == 0 && len(dupSubs) == 0
+	return Report{
+		Measurement: "ceil(characters / 4); portable estimate, not host tokenization or billing",
+		Coverage:    "Global shared roots only (~/.agents).",
+		Roots: map[string]RootPaths{
+			"global": {Agents: globalAgents, Skills: globalSkills, Subagents: globalSubagents},
+		},
+		Totals:             totals,
+		Budgets:            budgets,
+		SubagentBudgets:    subBudgets,
+		Passed:             passed,
+		Duplicates:         dups,
+		DuplicateSubagents: dupSubs,
+		Warnings:           warnings,
+		Entries:            globalEntries,
+	}, nil
+}
+
 func writeContextOutput(s *app.State, rep Report, home string, opts Options) error {
 	if opts.AsJSON {
-		if opts.Quiet {
-			rep.Entries = []Entry{}
+		if !opts.Details {
+			rep.Entries = nil
 		}
 		return report.WriteJSON(s.Stdout, rep)
 	}
+	colorMode := s.EffectiveColorMode()
 	if (opts.Check || opts.Quiet) && rep.Passed && !opts.Details {
-		return writePassLine(s.Stdout, rep, opts.Quiet, s.NoColor)
+		return writePassLine(s.Stdout, rep, opts.Quiet, colorMode)
 	}
 	if opts.Quiet && !rep.Passed {
 		return writeCheckErrors(s.Stdout, rep)
 	}
-	return printReport(s.Stdout, rep, home, opts.Details, s.NoColor)
+	return printReport(s.Stdout, rep, home, opts.Details, colorMode)
 }
 
 // Run executes `dot context` and writes human or JSON output.
@@ -279,21 +324,21 @@ func Run(s *app.State, opts Options) error {
 	return nil
 }
 
-func printReport(w io.Writer, rep Report, home string, details, noColor bool) error {
+func printReport(w io.Writer, rep Report, home string, details bool, colorMode report.ColorMode) error {
 	scopes := []string{"global", "local", "combined"}
-	if err := writeBudgetSummaryTable(w, rep, scopes, noColor); err != nil {
+	if err := writeBudgetSummaryTable(w, rep, scopes, colorMode); err != nil {
 		return err
 	}
-	if err := writeDuplicateSections(w, rep, home, report.UseColor(w, noColor)); err != nil {
+	if err := writeDuplicateSections(w, rep, home, report.UseColorMode(w, colorMode)); err != nil {
 		return err
 	}
 	if details {
-		return writeTopOffenders(w, rep, 0, noColor)
+		return writeTopOffenders(w, rep, 0, colorMode)
 	}
 	return nil
 }
 
-func writeBudgetSummaryTable(w io.Writer, rep Report, scopes []string, noColor bool) error {
+func writeBudgetSummaryTable(w io.Writer, rep Report, scopes []string, colorMode report.ColorMode) error {
 	rows := make([][]string, 0, len(scopes))
 	for _, sc := range scopes {
 		t := rep.Totals[sc]
@@ -321,7 +366,7 @@ func writeBudgetSummaryTable(w io.Writer, rep Report, scopes []string, noColor b
 	}
 	return report.WriteTable(w, []string{"SCOPE", "AGENTS", "SKILLS", "CONTEXT", "LEFT", "SUBAGENTS", "SUBLEFT", "STARTUP", "STATUS"}, rows, report.TableOptions{
 		RightCols: []int{1, 2, 3, 4, 5, 6, 7},
-		NoColor:   noColor,
+		ColorMode: colorMode,
 		CellStyle: func(r, c int, cell string) string {
 			return summaryCellStyle(rep, rows[r][0], c, cell)
 		},
@@ -443,7 +488,7 @@ func topDiscoveryEntries(rep Report, scope, kind string, limit int) []Entry {
 	return items
 }
 
-func writeTopOffenders(w io.Writer, rep Report, limit int, noColor bool) error {
+func writeTopOffenders(w io.Writer, rep Report, limit int, colorMode report.ColorMode) error {
 	items := topDiscoveryEntries(rep, "", "", limit)
 	if len(items) == 0 {
 		return nil
@@ -463,7 +508,7 @@ func writeTopOffenders(w io.Writer, rep Report, limit int, noColor bool) error {
 	}
 	return report.WriteTable(w, []string{"SCOPE", "KIND", "NAME", "DISC_TOK", "BODY_TOK"}, rows, report.TableOptions{
 		RightCols: []int{3, 4},
-		NoColor:   noColor,
+		ColorMode: colorMode,
 		CellStyle: func(_, c int, _ string) string {
 			if c == 2 {
 				return "bold"
@@ -532,7 +577,7 @@ func capitalize(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-func writePassLine(w io.Writer, rep Report, quiet, noColor bool) error {
+func writePassLine(w io.Writer, rep Report, quiet bool, colorMode report.ColorMode) error {
 	ctxParts := []string{
 		"global " + report.FormatInt(rep.Budgets["global"].EstimatedTokens),
 		"local " + report.FormatInt(rep.Budgets["local"].EstimatedTokens),
@@ -541,7 +586,7 @@ func writePassLine(w io.Writer, rep Report, quiet, noColor bool) error {
 		"global " + report.FormatInt(rep.SubagentBudgets["global"].EstimatedTokens),
 		"local " + report.FormatInt(rep.SubagentBudgets["local"].EstimatedTokens),
 	}
-	color := report.UseColor(w, noColor)
+	color := report.UseColorMode(w, colorMode)
 	warnSuffix := ""
 	if len(rep.Warnings) > 0 && !quiet {
 		var parts []string

@@ -4,8 +4,11 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/configsync"
 )
@@ -133,7 +136,12 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 	t.Run("antigravity-settings", func(t *testing.T) {
 		t.Parallel()
 		orig := `{"allowNonWorkspaceAccess":false,"model":"Gemini Neon (High)","orchestrator":{"executor":"custom-exec","planner":"custom-plan"},"toolPermission":"proceed-in-sandbox","permissions":{"allow":["command(git)"]},"statusLine":{"command":"~/.gemini/antigravity-cli/statusline.py","enabled":true,"type":"command"}}`
-		out, err := mergeRepoSpec(t, t.TempDir(), "antigravity-settings.json", orig, "linux")
+		root := t.TempDir()
+		if resolved, err := filepath.EvalSymlinks(root); err == nil {
+			root = resolved
+		}
+		home := filepath.Join(root, "home")
+		out, err := mergeRepoSpec(t, root, "antigravity-settings.json", orig, "linux")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,6 +154,37 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 			doc["toolPermission"] != "proceed-in-sandbox" || doc["statusLine"] != nil || doc["title"] != nil {
 			t.Fatalf("unexpected antigravity settings overrides: %s", out)
 		}
+		if doc["agentViewOnStart"] != nil {
+			t.Fatalf("agentViewOnStart should not be set: %s", out)
+		}
+		wantTitle := []string{"status", "session", "project"}
+		if gotTitle := toStringSlice(t, doc["terminalTitle"], "terminalTitle"); !slices.Equal(gotTitle, wantTitle) {
+			t.Fatalf("terminalTitle = %v, want %v", gotTitle, wantTitle)
+		}
+		perms, okPerms := doc["permissions"].(map[string]any)
+		if !okPerms {
+			t.Fatalf("missing permissions object: %s", out)
+		}
+		if gotAllow := toStringSlice(t, perms["allow"], "permissions.allow"); !slices.Equal(gotAllow, []string{"command(git)"}) {
+			t.Fatalf("host permissions.allow lost: %v", gotAllow)
+		}
+		deny := toStringSlice(t, perms["deny"], "permissions.deny")
+		for _, want := range []string{
+			"read_file(" + filepath.Join(home, ".ssh") + ")",
+			"read_file(" + filepath.Join(home, ".config/dot/secrets") + ")",
+			"read_file(" + filepath.Join(home, ".gemini/antigravity-cli/antigravity-oauth-token") + ")",
+			"read_file(" + filepath.Join(home, ".pi/agent/mcp-auth.json") + ")",
+			"read_file(.env)",
+		} {
+			if !slices.Contains(deny, want) {
+				t.Fatalf("permissions.deny missing %q: %v", want, deny)
+			}
+		}
+		for _, rule := range deny {
+			if strings.HasPrefix(rule, "command(") {
+				t.Fatalf("permissions.deny must not contain command() rule %q: %v", rule, deny)
+			}
+		}
 		orch, okOrch := doc["orchestrator"].(map[string]any)
 		if !okOrch || orch["executor"] != "custom-exec" || orch["planner"] != "custom-plan" {
 			t.Fatalf("host orchestrator override lost: %s", out)
@@ -157,6 +196,9 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 		var defDoc map[string]any
 		if err := json.Unmarshal([]byte(defOut), &defDoc); err != nil {
 			t.Fatal(err)
+		}
+		if defDoc["model"] != "Gemini Helium (High)" {
+			t.Fatalf("expected seeded default model Gemini Helium (High), got %v", defDoc["model"])
 		}
 		if _, ok := defDoc["orchestrator"].(map[string]any); !ok {
 			t.Fatalf("expected seeded orchestrator default in empty config: %s", defOut)
@@ -174,7 +216,12 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 	t.Run("antigravity-remote", func(t *testing.T) {
 		t.Parallel()
 		orig := `{"userSettings":{"cliRemoteControlHostname":"fixture-host","allowAgentAccessNonWorkspaceFiles":false,"permissionPreset":"AGENT_PERMISSION_PRESET_AUTO","autoExecutionPolicy":"CASCADE_COMMANDS_AUTO_EXECUTION_OFF"}}`
-		out, err := mergeRepoSpec(t, t.TempDir(), "antigravity-remote.json", orig, "linux")
+		root := t.TempDir()
+		if resolved, err := filepath.EvalSymlinks(root); err == nil {
+			root = resolved
+		}
+		home := filepath.Join(root, "home")
+		out, err := mergeRepoSpec(t, root, "antigravity-remote.json", orig, "linux")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,8 +236,46 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 		if us["cliRemoteControlHostname"] != "fixture-host" || !okAllow || allowNonWS ||
 			us["permissionPreset"] != "AGENT_PERMISSION_PRESET_AUTO" ||
 			us["autoExecutionPolicy"] != "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" ||
-			us["artifactReviewMode"] != "ARTIFACT_REVIEW_MODE_TURBO" || us["globalPermissionGrants"] != nil {
+			us["artifactReviewMode"] != "ARTIFACT_REVIEW_MODE_TURBO" {
 			t.Fatalf("unexpected remote settings: %s", out)
+		}
+		grants, okGrants := us["globalPermissionGrants"].(map[string]any)
+		if !okGrants {
+			t.Fatalf("missing globalPermissionGrants object: %s", out)
+		}
+		if grants["allow"] != nil {
+			t.Fatalf("expected nil globalPermissionGrants.allow when absent, got %v", grants["allow"])
+		}
+		deny := toStringSlice(t, grants["deny"], "globalPermissionGrants.deny")
+		for _, want := range []string{
+			"read_file(" + filepath.Join(home, ".ssh") + ")",
+			"read_file(" + filepath.Join(home, ".config/dot/secrets") + ")",
+			"read_file(" + filepath.Join(home, ".pi/agent/mcp-auth.json") + ")",
+			"read_file(.env)",
+		} {
+			if !slices.Contains(deny, want) {
+				t.Fatalf("globalPermissionGrants.deny missing %q: %v", want, deny)
+			}
+		}
+		for _, rule := range deny {
+			if strings.HasPrefix(rule, "command(") {
+				t.Fatalf("globalPermissionGrants.deny must not contain command() rule %q: %v", rule, deny)
+			}
+		}
+		withAllow := `{"userSettings":{"globalPermissionGrants":{"allow":["mcp(demo/read)"]}}}`
+		allowOut, err := mergeRepoSpec(t, t.TempDir(), "antigravity-remote.json", withAllow, "linux")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(allowOut), &doc); err != nil {
+			t.Fatal(err)
+		}
+		allowGrants, okAllowGrants := doc.UserSettings["globalPermissionGrants"].(map[string]any)
+		if !okAllowGrants {
+			t.Fatalf("missing globalPermissionGrants with host allow: %s", allowOut)
+		}
+		if got := toStringSlice(t, allowGrants["allow"], "globalPermissionGrants.allow"); !slices.Equal(got, []string{"mcp(demo/read)"}) {
+			t.Fatalf("host globalPermissionGrants.allow lost: %v", got)
 		}
 		defOut, err := mergeRepoSpec(t, t.TempDir(), "antigravity-remote.json", `{"userSettings":{}}`, "linux")
 		if err != nil {
@@ -272,4 +357,62 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 			t.Fatalf("unexpected docker config: %s (want %s)", dockerOut, wantPluginDir)
 		}
 	})
+
+	t.Run("antigravity-deny-parity", func(t *testing.T) {
+		t.Parallel()
+		repoRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var settings struct {
+			Managed struct {
+				Permissions struct {
+					Deny []string `json:"deny"`
+				} `json:"permissions"`
+			} `json:"managed"`
+		}
+		var remote struct {
+			Managed struct {
+				UserSettings struct {
+					GlobalPermissionGrants struct {
+						Deny []string `json:"deny"`
+					} `json:"globalPermissionGrants"`
+				} `json:"userSettings"`
+			} `json:"managed"`
+		}
+		sb, err := os.ReadFile(filepath.Join(repoRoot, "configs", "antigravity-settings.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(sb, &settings); err != nil {
+			t.Fatal(err)
+		}
+		rb, err := os.ReadFile(filepath.Join(repoRoot, "configs", "antigravity-remote.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(rb, &remote); err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(settings.Managed.Permissions.Deny, remote.Managed.UserSettings.GlobalPermissionGrants.Deny); diff != "" {
+			t.Fatalf("antigravity deny list mismatch (-settings +remote):\n%s", diff)
+		}
+	})
+}
+
+func toStringSlice(t *testing.T, v any, label string) []string {
+	t.Helper()
+	raw, ok := v.([]any)
+	if !ok {
+		t.Fatalf("%s = %T (%v), want []any", label, v, v)
+	}
+	out := make([]string, len(raw))
+	for i, item := range raw {
+		s, ok := item.(string)
+		if !ok {
+			t.Fatalf("%s[%d] = %T (%v), want string", label, i, item, item)
+		}
+		out[i] = s
+	}
+	return out
 }

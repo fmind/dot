@@ -67,8 +67,8 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 	if passed, _ := doc["passed"].(bool); passed {
 		t.Fatal("expected passed=false in JSON report")
 	}
-	if entries, ok := doc["entries"].([]any); !ok || len(entries) != 0 {
-		t.Fatalf("expected quiet JSON report to trim entries to [], got %#v", doc["entries"])
+	if _, hasEntries := doc["entries"]; hasEntries {
+		t.Fatalf("expected quiet JSON report to omit entries, got %#v", doc["entries"])
 	}
 
 	out.Reset()
@@ -80,12 +80,57 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
+	if _, hasEntries := doc["entries"]; hasEntries {
+		t.Fatalf("expected default --json report without --details to omit entries, got %#v", doc["entries"])
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	err = contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true, Details: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || errBuf.Len() != 0 {
+		t.Fatalf("check --json --details = (err=%v, stderr=%q)", err, errBuf.String())
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
 	if entries, ok := doc["entries"].([]any); !ok || len(entries) == 0 {
-		t.Fatalf("expected non-quiet JSON report to keep entries, got %#v", doc["entries"])
+		t.Fatalf("expected --json --details report to include entries, got %#v", doc["entries"])
 	}
 
 	if _, ok := errors.AsType[*errs.UsageError](contextbudget.Run(s, contextbudget.Options{Project: proj, Quiet: true, Details: true})); !ok {
 		t.Fatalf("expected usage error for --quiet --details")
+	}
+}
+
+func TestBuildGlobalReportIgnoresProjectAndHandlesAbsentRoots(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	// Missing global roots produce zeroed passing report.
+	emptyRep, err := contextbudget.BuildGlobalReport(home)
+	if err != nil {
+		t.Fatalf("BuildGlobalReport empty: %v", err)
+	}
+	if !emptyRep.Passed || emptyRep.Totals["global"].AgentsFiles != 0 || emptyRep.Totals["global"].Skills != 0 || emptyRep.Totals["global"].Subagents != 0 {
+		t.Fatalf("unexpected empty global report: %+v", emptyRep)
+	}
+
+	// Put a huge AGENTS.md in cwd to prove BuildGlobalReport never inspects local cwd.
+	cwd := t.TempDir()
+	writeFile(t, filepath.Join(cwd, "AGENTS.md"), strings.Repeat("x", 25000))
+	t.Chdir(cwd)
+
+	writeFile(t, filepath.Join(home, ".agents/AGENTS.md"), "# Global\n")
+	writeFile(t, filepath.Join(home, ".agents/skills/demo/SKILL.md"), "---\nname: demo\ndescription: Demo skill.\n---\n# Demo\n")
+	rep, err := contextbudget.BuildGlobalReport(home)
+	if err != nil {
+		t.Fatalf("BuildGlobalReport populated: %v", err)
+	}
+	if !rep.Passed || rep.Totals["global"].AgentsFiles != 1 || rep.Totals["global"].Skills != 1 {
+		t.Fatalf("unexpected global report: %+v", rep)
+	}
+	if _, hasLocal := rep.Totals["local"]; hasLocal {
+		t.Fatalf("BuildGlobalReport must not populate local totals: %+v", rep.Totals)
 	}
 }
 

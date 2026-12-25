@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/fmind/dot/dot/internal/contextbudget"
+	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
@@ -48,7 +49,11 @@ func findRepoRoot(ctx context.Context, r runner.Runner, start string) (string, e
 	}
 	top := strings.TrimRight(res.Stdout, "\r\n")
 	if res.ReturnCode != 0 || strings.TrimSpace(top) == "" {
-		return "", errors.New("git rev-parse --show-toplevel failed: " + gitErrorDetail(res))
+		detail := gitErrorDetail(res)
+		if strings.Contains(strings.ToLower(detail), "not a git repository") {
+			return "", &errs.NotGitWorkTreeError{Path: start}
+		}
+		return "", errors.New("git rev-parse --show-toplevel failed: " + detail)
 	}
 	resolved, err := filepath.EvalSymlinks(top)
 	if err != nil {
@@ -99,8 +104,11 @@ func checkCustomizationEntry(root, rootDir, entry string, allowRootMCP bool) err
 		}
 		return fmt.Errorf("refusing unreadable repo agent path %s: %w", suspect, err)
 	}
-	if allowRootMCP && root == ".agents" && entry == "mcp_config.json" {
-		return validateRepoMCPConfig(rootDir, suspect)
+	if root == ".agents" && entry == "mcp_config.json" {
+		if allowRootMCP {
+			return validateRepoMCPConfig(rootDir, suspect)
+		}
+		return errs.NewConflict("refusing untrusted repo agent path: "+suspect, "Re-run with --allow-repo-mcp only if you trust .agents/mcp_config.json.")
 	}
 	return errors.New("refusing untrusted repo agent path: " + suspect)
 }

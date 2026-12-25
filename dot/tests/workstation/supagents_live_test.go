@@ -87,7 +87,7 @@ func TestSupagentLiveCalibration(t *testing.T) {
 	if err := json.Unmarshal(casesBytes, &cases); err != nil {
 		t.Fatal(err)
 	}
-	schemaPath := filepath.Join(root, "skills/agent-harnesses/references/headless-review/references/review.schema.json")
+	schemaPath := filepath.Join(root, "dot/internal/review/review.schema.json")
 	agyBin := testkit.RequireNativeBinary(t, "agy")
 	realEnv := testkit.EnvMap(testkit.RealHomeEnv(t))
 	home := realEnv["HOME"]

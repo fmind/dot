@@ -460,6 +460,34 @@ func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
 			t.Fatalf("version mismatch: %s = %q, install.sh = %q (all: %v)", src, ver, pinned, copies)
 		}
 	}
+
+	// Verify .agents/environment.json matches install.sh MINIMUM_MISE_VERSION and MISE_INSTALLER_SHA256.
+	installRaw, err := os.ReadFile(filepath.Join(root, "install.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shaMatch := regexp.MustCompile(`(?m)^MISE_INSTALLER_SHA256="([0-9a-f]{64})"$`).FindStringSubmatch(string(installRaw))
+	if len(shaMatch) < 2 {
+		t.Fatal("MISE_INSTALLER_SHA256 not found in install.sh")
+	}
+	envRaw, err := os.ReadFile(filepath.Join(root, ".agents", "environment.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envDoc struct {
+		Install string `json:"install"`
+	}
+	if err := json.Unmarshal(envRaw, &envDoc); err != nil {
+		t.Fatalf("parse .agents/environment.json: %v", err)
+	}
+	verMatch := regexp.MustCompile(`MISE_VERSION=v([0-9.]+)`).FindStringSubmatch(envDoc.Install)
+	if len(verMatch) < 2 || verMatch[1] != pinned {
+		t.Fatalf(".agents/environment.json MISE_VERSION = %v, want %q", verMatch, pinned)
+	}
+	envSHAMatch := regexp.MustCompile(`\b([0-9a-f]{64})\b`).FindStringSubmatch(envDoc.Install)
+	if len(envSHAMatch) < 2 || envSHAMatch[1] != shaMatch[1] {
+		t.Fatalf(".agents/environment.json sha256 = %v, want %q", envSHAMatch, shaMatch[1])
+	}
 }
 
 func TestBootstrapHonorsDotRepoURLOverride(t *testing.T) {

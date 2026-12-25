@@ -41,6 +41,8 @@ type Options struct {
 type checkProvider struct {
 	Provider        string   `json:"provider"`
 	Status          string   `json:"status"`
+	Account         string   `json:"account,omitempty"`
+	Project         string   `json:"project,omitempty"`
 	Error           string   `json:"error,omitempty"`
 	MissingScopes   []string `json:"missing_scopes,omitempty"`
 	ExcessScopes    []string `json:"excess_scopes,omitempty"`
@@ -84,7 +86,7 @@ func executeInteractive(ctx context.Context, s *app.State, args []string) error 
 }
 
 func notice(s *app.State, msg, tone string) {
-	_, _ = io.WriteString(s.Stderr, report.Style(msg, tone, report.UseColor(s.Stderr, s.NoColor))+"\n")
+	_, _ = io.WriteString(s.Stderr, report.Style(msg, tone, s.UseColor(s.Stderr))+"\n")
 }
 
 func shellQuote(arg string) string {
@@ -105,14 +107,18 @@ func shellQuote(arg string) string {
 	return "'" + strings.ReplaceAll(arg, "'", `'"'"'`) + "'"
 }
 
-func writeDryRun(s *app.State, commands [][]string) error {
-	prompt := report.Style("$", "dim", report.UseColor(s.Stdout, s.NoColor))
+func writeDryRun(s *app.State, commands [][]string, quiet bool) error {
+	prompt := report.Style("$", "dim", s.UseColor(s.Stdout))
 	for _, cmd := range commands {
 		quoted := make([]string, len(cmd))
 		for i, a := range cmd {
 			quoted[i] = shellQuote(a)
 		}
-		if _, err := io.WriteString(s.Stdout, prompt+" "+strings.Join(quoted, " ")+"\n"); err != nil {
+		line := strings.Join(quoted, " ") + "\n"
+		if !quiet {
+			line = prompt + " " + line
+		}
+		if _, err := io.WriteString(s.Stdout, line); err != nil {
 			return err
 		}
 	}
@@ -247,6 +253,10 @@ func runDryRun(s *app.State, providers []string, opts Options) error {
 		if dp.Commands == nil {
 			dp.Commands = [][]string{}
 		}
+		if opts.Quiet {
+			dp.Scopes = nil
+			dp.RemoveScopes = nil
+		}
 		planned = append(planned, dp)
 		allCmds = append(allCmds, dp.Commands...)
 	}
@@ -259,7 +269,7 @@ func runDryRun(s *app.State, providers []string, opts Options) error {
 			Providers: planned,
 		})
 	}
-	return writeDryRun(s, allCmds)
+	return writeDryRun(s, allCmds, opts.Quiet)
 }
 
 func inspectCheckProvider(ctx context.Context, s *app.State, p string) (checkProvider, error) {
@@ -278,23 +288,24 @@ func inspectCheckProvider(ctx context.Context, s *app.State, p string) (checkPro
 			return checkProvider{}, err
 		}
 		if !diff.HasGap() {
-			return checkProvider{Provider: p, Status: "ready"}, nil
+			return checkProvider{Provider: p, Status: "ready", Account: entry.Login}, nil
 		}
 		return checkProvider{
 			Provider:        p,
 			Status:          "login_needed",
+			Account:         entry.Login,
 			MissingScopes:   diff.Missing,
 			ExcessScopes:    diff.Excess,
 			ForbiddenScopes: diff.Forbidden,
 			Remedy:          remedy,
 		}, nil
 	case "workspace":
-		granted, ok, err := WorkspaceGranted(ctx, s)
+		granted, user, ok, err := WorkspaceStatus(ctx, s)
 		if err != nil {
 			return checkProvider{}, err
 		}
 		if !ok {
-			return checkProvider{Provider: p, Status: "login_needed", Remedy: remedy}, nil
+			return checkProvider{Provider: p, Status: "login_needed", Account: user, Remedy: remedy}, nil
 		}
 		cfg, err := s.Config()
 		if err != nil {
@@ -302,25 +313,37 @@ func inspectCheckProvider(ctx context.Context, s *app.State, p string) (checkPro
 		}
 		diff := WorkspaceScopeDiff(granted, cfg.Auth.Workspace.Scopes(), nil)
 		if len(diff.Missing) == 0 && len(diff.Forbidden) == 0 {
-			return checkProvider{Provider: p, Status: "ready"}, nil
+			return checkProvider{Provider: p, Status: "ready", Account: user}, nil
 		}
 		return checkProvider{
 			Provider:        p,
 			Status:          "login_needed",
+			Account:         user,
 			MissingScopes:   diff.Missing,
 			ExcessScopes:    diff.Excess,
 			ForbiddenScopes: diff.Forbidden,
 			Remedy:          remedy,
 		}, nil
 	case "gcp":
-		ready, err := gcpReadyParallel(ctx, s)
-		if err != nil {
+		var account, project string
+		var ready bool
+		g, gctx := errgroup.WithContext(ctx)
+		g.Go(func() error {
+			var err error
+			ready, err = gcpReadyParallel(gctx, s)
+			return err
+		})
+		g.Go(func() error {
+			account, project = GcloudIdentity(gctx, s)
+			return nil
+		})
+		if err := g.Wait(); err != nil {
 			return checkProvider{}, err
 		}
 		if ready {
-			return checkProvider{Provider: p, Status: "ready"}, nil
+			return checkProvider{Provider: p, Status: "ready", Account: account, Project: project}, nil
 		}
-		return checkProvider{Provider: p, Status: "login_needed", Remedy: remedy}, nil
+		return checkProvider{Provider: p, Status: "login_needed", Account: account, Project: project, Remedy: remedy}, nil
 	default:
 		return checkProvider{}, errs.NewUsage("unknown provider: " + p)
 	}
@@ -418,17 +441,38 @@ func formatScopeSummary(r checkProvider) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return " (" + strings.Join(parts, ", ") + " scopes)"
+	return strings.Join(parts, ", ") + " scopes"
+}
+
+func formatProviderDetail(r checkProvider, scopeSummary string) string {
+	var parts []string
+	if r.Account != "" {
+		parts = append(parts, r.Account)
+	}
+	if r.Project != "" {
+		parts = append(parts, "project: "+r.Project)
+	}
+	idPart := strings.Join(parts, ", ")
+	if idPart != "" && scopeSummary != "" {
+		return " (" + idPart + "; " + scopeSummary + ")"
+	}
+	if idPart != "" {
+		return " (" + idPart + ")"
+	}
+	if scopeSummary != "" {
+		return " (" + scopeSummary + ")"
+	}
+	return ""
 }
 
 func writeCheckText(s *app.State, shown []checkProvider, passed bool, remedy string) error {
-	color := report.UseColor(s.Stdout, s.NoColor)
+	color := s.UseColor(s.Stdout)
 	for _, r := range shown {
-		verdict := "ready"
+		verdict := "ready" + formatProviderDetail(r, "")
 		tone := "pass"
 		switch r.Status {
 		case "login_needed":
-			verdict = "login needed" + formatScopeSummary(r)
+			verdict = "login needed" + formatProviderDetail(r, formatScopeSummary(r))
 			tone = "warn"
 		case "unknown":
 			verdict = "unknown (" + r.Error + ")"

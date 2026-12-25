@@ -12,12 +12,12 @@ import (
 	"github.com/fmind/dot/dot/internal/skillcheck"
 )
 
-func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cli.Command {
 	return &cli.Command{
 		Name:         "check",
 		Usage:        "Run read-only static security, diff, and repository alignment checks",
 		Description:  "Read-only static audits without executing untrusted code.\n\nExamples: dot check repo -q · dot check diff --base origin/main · dot check skill <dir> --json",
-		Flags:        sharedFlags(),
+		Flags:        nil,
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
 			if c.Args().Len() > 0 {
@@ -30,21 +30,23 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:        "diff",
 				Usage:       "Audit Git diffs and untracked tests for skipped tests, suppressions, and weakened gates",
 				ArgsUsage:   "[PATH]",
-				Description: "Read-only. Flags Go/Python test skips, nolint/noqa suppressions, net assertion drops, and relaxed lint/security configs. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check diff · dot check diff --base origin/main --json · dot check diff -q ~/fmind/cli",
+				Description: "Read-only. Flags Go/Python test skips, nolint/noqa/shellcheck/trivy suppressions, net assertion drops, and relaxed lint/security/mise/lefthook configs. --staged audits only staged index changes. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check diff · dot check diff --staged · dot check diff --base origin/main --json · dot check diff -q ~/fmind/cli",
 				Metadata:    fishMeta(true),
-				Flags: append(sharedFlags(),
+				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "base", Usage: "Base Git ref to diff against (defaults to origin/$GITHUB_BASE_REF, origin/main, or HEAD)"},
+					&cli.BoolFlag{Name: "staged", Usage: "Audit only staged Git index changes (cannot combine with --base)"},
 					jsonFlag(),
 					quietFlag(),
-				),
+				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
 					if c.Args().Len() > 1 {
 						return errs.NewUsage("specify at most one repository path")
 					}
-					return diffcheck.Run(ctx, stateFrom(c, stdin), diffcheck.Options{
+					return diffcheck.Run(ctx, stateFrom(c, stdin, flags), diffcheck.Options{
 						Path:   c.Args().First(),
 						Base:   c.String("base"),
+						Staged: c.Bool("staged"),
 						AsJSON: c.Bool("json"),
 						Quiet:  c.Bool("quiet"),
 					})
@@ -56,7 +58,8 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				ArgsUsage:   "[PATH...]",
 				Description: "Read-only. Compares mise.toml/mise.lock pins, required baseline configs, and local context budgets in parallel against a dot source checkout. Exit 0 clean, 1 drift, 2 usage error.\n\nExamples: dot check repo -q · dot check repo --json · dot check repo --skip-context ~/fmind/cli",
 				Metadata:    fishMeta(true, "source"),
-				Flags: append(sharedFlags(),
+				Flags: []cli.Flag{
+					configFlag(),
 					&cli.StringFlag{
 						Name:    "source",
 						Sources: cli.EnvVars("CHEZMOI_SOURCE_DIR"),
@@ -65,10 +68,10 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.BoolFlag{Name: "skip-context", Usage: "Skip in-process local context budget checks"},
 					jsonFlag(),
 					quietFlag(),
-				),
+				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					return repocheck.Run(ctx, stateFrom(c, stdin), repocheck.Options{
+					return repocheck.Run(ctx, stateFrom(c, stdin, flags), repocheck.Options{
 						Paths:       c.Args().Slice(),
 						Source:      c.String("source"),
 						SkipContext: c.Bool("skip-context"),
@@ -83,13 +86,13 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				ArgsUsage:    "<dir>",
 				Description:  "Read-only. Flags symlinks, .git metadata, binaries, bytecode, executables outside scripts/, unsafe Unicode, hooks, and risky patterns. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check skill <dir> · dot check skill --json <dir>",
 				Metadata:     fishMeta(true),
-				Flags:        append(sharedFlags(), jsonFlag()),
+				Flags:        []cli.Flag{jsonFlag()},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
 						return errs.NewUsage("expected one skill directory")
 					}
-					return skillcheck.Run(stateFrom(c, stdin), skillcheck.Options{
+					return skillcheck.Run(stateFrom(c, stdin, flags), skillcheck.Options{
 						Root:   c.Args().First(),
 						AsJSON: c.Bool("json"),
 					})

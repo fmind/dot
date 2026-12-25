@@ -178,6 +178,38 @@ func dockerCacheUsage(ctx context.Context, r runner.Runner) ([]CacheUsage, error
 	return out, nil
 }
 
+func countPrunableMiseTools(ctx context.Context, r runner.Runner) int {
+	p, ok := r.Which("mise")
+	if !ok {
+		return 0
+	}
+	res, err := r.Run(ctx, []string{p, "ls", "--prunable"}, runner.RunOptions{Timeout: cacheProbeTimeout, Check: false})
+	if err != nil || res.ReturnCode != 0 {
+		return 0
+	}
+	count := 0
+	for line := range strings.SplitSeq(res.Stdout, "\n") {
+		if strings.TrimSpace(line) != "" {
+			count++
+		}
+	}
+	return count
+}
+
+func countAgySessions(home string) int {
+	entries, err := os.ReadDir(filepath.Join(home, ".gemini", "antigravity-cli", "brain"))
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, e := range entries {
+		if e.IsDir() {
+			count++
+		}
+	}
+	return count
+}
+
 func cacheDetails(ctx context.Context, home string, r runner.Runner) ([]CacheUsage, error) {
 	modCache, buildCache := resolveGoCacheDirs(ctx, r, home)
 	probes := []func(context.Context) ([]CacheUsage, error){
@@ -192,10 +224,24 @@ func cacheDetails(ctx context.Context, home string, r runner.Runner) ([]CacheUsa
 		},
 		func(c context.Context) ([]CacheUsage, error) {
 			base := config.EnvPath("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"), home)
-			return inspectDirCache(c, "mise-installs", home, filepath.Join(base, "installs"))
+			items, err := inspectDirCache(c, "mise-installs", home, filepath.Join(base, "installs"))
+			if err != nil || len(items) == 0 {
+				return items, err
+			}
+			if n := countPrunableMiseTools(c, r); n > 0 && items[0].Details == "" {
+				items[0].Details = fmt.Sprintf("%d prunable", n)
+			}
+			return items, nil
 		},
 		func(c context.Context) ([]CacheUsage, error) {
-			return inspectDirCache(c, "agy-data", home, filepath.Join(home, ".gemini", "antigravity-cli"))
+			items, err := inspectDirCache(c, "agy-data", home, filepath.Join(home, ".gemini", "antigravity-cli"))
+			if err != nil || len(items) == 0 {
+				return items, err
+			}
+			if n := countAgySessions(home); n > 0 && items[0].Details == "" {
+				items[0].Details = fmt.Sprintf("%d sessions", n)
+			}
+			return items, nil
 		},
 		func(c context.Context) ([]CacheUsage, error) { return dockerCacheUsage(c, r) },
 	}

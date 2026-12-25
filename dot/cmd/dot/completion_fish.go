@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/urfave/cli/v3"
+
+	"github.com/fmind/dot/dot/internal/errs"
 )
 
 const (
@@ -53,53 +55,62 @@ func escapeFishSingleQuote(s string) string {
 	return s
 }
 
-func fishFlagParts(f cli.Flag, pathFlags map[string]bool) (short, long, usage string, takesValue, isPath, ok bool) {
+type fishFlagInfo struct {
+	short      string
+	long       string
+	usage      string
+	takesValue bool
+	isPath     bool
+}
+
+func fishFlagParts(f cli.Flag, pathFlags map[string]bool) (fishFlagInfo, bool) {
 	names := f.Names()
 	if len(names) == 0 {
-		return "", "", "", false, false, false
+		return fishFlagInfo{}, false
 	}
+	var info fishFlagInfo
 	for _, n := range names {
-		if len(n) == 1 && short == "" {
-			short = n
-		} else if len(n) > 1 && long == "" {
-			long = n
+		if len(n) == 1 && info.short == "" {
+			info.short = n
+		} else if len(n) > 1 && info.long == "" {
+			info.long = n
 		}
 	}
 	if doc, isDoc := f.(cli.DocGenerationFlag); isDoc {
-		usage = strings.TrimSpace(doc.GetUsage())
-		takesValue = doc.TakesValue()
+		info.usage = strings.TrimSpace(doc.GetUsage())
+		info.takesValue = doc.TakesValue()
 	}
-	isPath = pathFlags[long]
-	return short, long, usage, takesValue, isPath, true
+	info.isPath = pathFlags[info.long] || info.long == "config"
+	return info, true
 }
 
 func formatFishFlagLine(condition string, f cli.Flag, pathFlags map[string]bool) (line, key string, ok bool) {
-	short, long, usage, takesValue, isPath, valid := fishFlagParts(f, pathFlags)
+	info, valid := fishFlagParts(f, pathFlags)
 	if !valid {
 		return "", "", false
 	}
-	key = long
+	key = info.long
 	if key == "" {
-		key = short
+		key = info.short
 	}
 	var b strings.Builder
 	b.WriteString("complete -c dot")
 	if condition != "" {
 		fmt.Fprintf(&b, " -n '%s'", condition)
 	}
-	if short != "" {
-		fmt.Fprintf(&b, " -s %s", short)
+	if info.short != "" {
+		fmt.Fprintf(&b, " -s %s", info.short)
 	}
-	if long != "" {
-		fmt.Fprintf(&b, " -l %s", long)
+	if info.long != "" {
+		fmt.Fprintf(&b, " -l %s", info.long)
 	}
-	if isPath {
+	if info.isPath {
 		b.WriteString(" -rF")
-	} else if takesValue {
+	} else if info.takesValue {
 		b.WriteString(" -r")
 	}
-	if usage != "" {
-		fmt.Fprintf(&b, " -d '%s'", escapeFishSingleQuote(usage))
+	if info.usage != "" {
+		fmt.Fprintf(&b, " -d '%s'", escapeFishSingleQuote(info.usage))
 	}
 	return b.String(), key, true
 }
@@ -124,7 +135,17 @@ func commandNames(cmds []*cli.Command) []string {
 	return names
 }
 
-func configureFishCompletion(completionCmd *cli.Command) {
+func configureFishCompletionWithFlags(completionCmd *cli.Command, flags *runFlags) {
+	prevBefore := completionCmd.Before
+	completionCmd.Before = func(ctx context.Context, c *cli.Command) (context.Context, error) {
+		if flags != nil && flags.explicitConfig {
+			return ctx, errs.NewUsage("flag --config is not supported by completion")
+		}
+		if prevBefore != nil {
+			return prevBefore(ctx, c)
+		}
+		return ctx, nil
+	}
 	for _, sub := range completionCmd.Commands {
 		if sub.Name != "fish" {
 			continue

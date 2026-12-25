@@ -17,9 +17,8 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	code := m.Run()
-	testkit.Cleanup()
-	os.Exit(code)
+	defer testkit.Cleanup()
+	m.Run()
 }
 
 func buildDot(t *testing.T) string {

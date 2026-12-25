@@ -6,11 +6,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
@@ -27,6 +30,8 @@ const (
 var (
 	gcloudCLIToken      = []string{"gcloud", "auth", "print-access-token"}
 	gcloudActiveAccount = []string{"gcloud", "auth", "list", "--filter=status:ACTIVE", "--format=value(account)"}
+	gcloudActiveProject = []string{"gcloud", "config", "get-value", "project"}
+	gcpProjectIDRe      = regexp.MustCompile(`^[a-z][a-z0-9:.-]{2,62}$`)
 	gceDMIProductPath   = "/sys/class/dmi/id/product_name"
 	githubStatusCmd     = []string{"gh", "auth", "status", "--active", "--hostname", GitHubHost, "--json", "hosts"}
 	workspaceStatusCmd  = []string{"gws", "auth", "status"}
@@ -37,8 +42,16 @@ type GitHubEntry struct {
 	Active      bool   `json:"active"`
 	State       string `json:"state"`
 	Error       string `json:"error"`
+	Login       string `json:"login"`
 	Scopes      string `json:"scopes"`
 	TokenSource string `json:"tokenSource"`
+}
+
+func probeTimeoutFor(s *app.State) time.Duration {
+	if s != nil && s.Timeout > 0 {
+		return s.Timeout
+	}
+	return probeTimeout
 }
 
 // ADCCmd returns the gcloud application-default command with bundled ADC scopes.
@@ -50,7 +63,7 @@ func probe(ctx context.Context, s *app.State, args []string) (runner.CommandResu
 	if err := s.RequireTools([][]string{args}); err != nil {
 		return runner.CommandResult{}, err
 	}
-	return s.Runner.Run(ctx, args, runner.RunOptions{Timeout: probeTimeout, Check: false})
+	return s.Runner.Run(ctx, args, runner.RunOptions{Timeout: probeTimeoutFor(s), Check: false})
 }
 
 func probeJSON(ctx context.Context, s *app.State, args []string) ([]byte, error) {
@@ -71,46 +84,54 @@ func unknownProvider(provider string) error {
 	return errors.New(provider + " authentication state is unknown; inspect native auth status or use dot login " + provider + " --force")
 }
 
-// WorkspaceGranted returns granted Workspace OAuth scopes and whether a valid session exists.
-func WorkspaceGranted(ctx context.Context, s *app.State) (map[string]struct{}, bool, error) {
+// WorkspaceStatus returns granted Workspace OAuth scopes, active user email, and whether a valid session exists.
+func WorkspaceStatus(ctx context.Context, s *app.State) (scopes map[string]struct{}, user string, ok bool, err error) {
 	raw, err := probeJSON(ctx, s, workspaceStatusCmd)
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	var generic map[string]any
 	if err := json.Unmarshal(raw, &generic); err != nil || generic == nil {
 		if err != nil {
-			return nil, false, errors.New("gws returned invalid status JSON; inspect the provider directly and retry")
+			return nil, "", false, errors.New("gws returned invalid status JSON; inspect the provider directly and retry")
 		}
-		return nil, false, unknownProvider("workspace")
+		return nil, "", false, unknownProvider("workspace")
 	}
+	user, _ = generic["user"].(string)
+	user = strings.TrimSpace(user)
 	if authMethod, ok := generic["auth_method"].(string); ok && authMethod == "none" {
-		return nil, false, nil
+		return nil, "", false, nil
 	}
 	tokenValid, hasValid := generic["token_valid"].(bool)
 	if hasValid && !tokenValid {
-		return nil, false, nil
+		return nil, user, false, nil
 	}
 	if !hasValid {
-		return nil, false, unknownProvider("workspace")
+		return nil, "", false, unknownProvider("workspace")
 	}
 	rawScopes, ok := generic["scopes"].([]any)
 	if !ok {
-		return nil, false, unknownProvider("workspace")
+		return nil, "", false, unknownProvider("workspace")
 	}
 	out := make(map[string]struct{}, len(rawScopes))
 	for _, item := range rawScopes {
 		sc, ok := item.(string)
 		if !ok || !config.ScopeRe.MatchString(sc) {
-			return nil, false, unknownProvider("workspace")
+			return nil, "", false, unknownProvider("workspace")
 		}
 		expanded := config.ExpandGoogleScope(sc)
 		if !config.IsValidGoogleScope(expanded) {
-			return nil, false, unknownProvider("workspace")
+			return nil, "", false, unknownProvider("workspace")
 		}
 		out[expanded] = struct{}{}
 	}
-	return out, true, nil
+	return out, user, true, nil
+}
+
+// WorkspaceGranted returns granted Workspace OAuth scopes and whether a valid session exists.
+func WorkspaceGranted(ctx context.Context, s *app.State) (map[string]struct{}, bool, error) {
+	scopes, _, ok, err := WorkspaceStatus(ctx, s)
+	return scopes, ok, err
 }
 
 // WorkspaceReady reports whether Workspace holds all configured plus extra scopes and no forbidden scopes.
@@ -169,12 +190,14 @@ func ParseGitHubEntry(raw []byte) (*GitHubEntry, bool, error) {
 		}
 		stateStr, _ := item["state"].(string)
 		errStr, _ := item["error"].(string)
+		loginStr, _ := item["login"].(string)
 		scopesStr, _ := item["scopes"].(string)
 		tokenSrc, _ := item["tokenSource"].(string)
 		active = append(active, GitHubEntry{
 			Active:      true,
 			State:       stateStr,
 			Error:       errStr,
+			Login:       strings.TrimSpace(loginStr),
 			Scopes:      scopesStr,
 			TokenSource: tokenSrc,
 		})
@@ -428,4 +451,41 @@ func ADCReady(ctx context.Context, s *app.State) (bool, error) {
 // GcloudCLITokenCmd returns the gcloud CLI access token probe argv.
 func GcloudCLITokenCmd() []string {
 	return slices.Clone(gcloudCLIToken)
+}
+
+func validGcloudAccount(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.ContainsAny(s, " \t\r\n") || !strings.Contains(s, "@") {
+		return ""
+	}
+	return s
+}
+
+func validGcloudProject(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "(unset)" || strings.HasPrefix(s, "ya29.") || !gcpProjectIDRe.MatchString(s) {
+		return ""
+	}
+	return s
+}
+
+// GcloudIdentity returns the validated active gcloud account email and default project ID (empty when unavailable).
+func GcloudIdentity(ctx context.Context, s *app.State) (account, project string) {
+	var g errgroup.Group
+	g.Go(func() error {
+		res, err := probe(ctx, s, gcloudActiveAccount)
+		if err == nil && res.ReturnCode == 0 {
+			account = validGcloudAccount(res.Stdout)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		res, err := probe(ctx, s, gcloudActiveProject)
+		if err == nil && res.ReturnCode == 0 {
+			project = validGcloudProject(res.Stdout)
+		}
+		return nil
+	})
+	_ = g.Wait()
+	return account, project
 }

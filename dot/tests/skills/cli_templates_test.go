@@ -97,16 +97,16 @@ assert not extra, f'third-party imports: {extra}'
 		}
 	}
 	jsonRej := invokeCLITemplate(t, script, extraEnv, "greet", "--json", "--name", " ")
-	if jsonRej.ExitCode != 2 || jsonRej.Stdout != "" || !strings.Contains(jsonRej.Stderr, `"error_code":"usage_error"`) {
-		t.Fatalf("expected exit 2 JSON usage error, got %+v", jsonRej)
+	if jsonRej.ExitCode != 2 || jsonRej.Stdout != "" || !strings.HasPrefix(jsonRej.Stderr, "usage:") {
+		t.Fatalf("expected exit 2 usage error, got %+v", jsonRej)
 	}
 	forcedColor := invokeCLITemplate(t, script, extraEnv, "greet", "--color=always", "--name", "Ada")
 	if forcedColor.ExitCode != 0 || !strings.Contains(forcedColor.Stdout, "\x1b[1mAda\x1b[0m") {
 		t.Fatalf("expected --color=always ANSI output under NO_COLOR=1, got %+v", forcedColor)
 	}
 	badColor := invokeCLITemplate(t, script, extraEnv, "greet", "--json", "--color=bogus")
-	if badColor.ExitCode != 2 || badColor.Stdout != "" || !strings.Contains(badColor.Stderr, `"error_code":"usage_error"`) {
-		t.Fatalf("expected exit 2 JSON usage error for --color=bogus, got %+v", badColor)
+	if badColor.ExitCode != 2 || badColor.Stdout != "" || !strings.HasPrefix(badColor.Stderr, "usage:") {
+		t.Fatalf("expected exit 2 usage error for --color=bogus, got %+v", badColor)
 	}
 }
 

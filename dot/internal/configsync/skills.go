@@ -47,27 +47,34 @@ type pendingLink struct {
 	privateParents bool
 }
 
-func syncSkillLinks(source, home string, write bool) ([]Result, error) {
+type plannedSkills struct {
+	results  []Result
+	pending  []pendingLink
+	removals []string
+	catalog  string
+}
+
+func planSkillLinks(source, home string) (plannedSkills, error) {
 	skillsRoot := filepath.Join(source, "skills")
 	catalog := filepath.Join(home, ".agents", "skills")
 	if err := fsx.RejectSymlinkPath(filepath.Dir(catalog), home, "skills catalog"); err != nil {
-		return nil, err
+		return plannedSkills{}, err
 	}
 	catalogInfo, err := os.Lstat(catalog)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return plannedSkills{}, err
 	}
 	catalogExists := err == nil
 	if catalogExists && (catalogInfo.Mode()&os.ModeSymlink != 0 || !catalogInfo.IsDir()) {
-		return nil, errors.New("global skills catalog must be a real directory; resolve its owner before applying")
+		return plannedSkills{}, errors.New("global skills catalog must be a real directory; resolve its owner before applying")
 	}
 	skillNames, activeNames, err := discoverActiveSkills(skillsRoot)
 	if err != nil {
-		return nil, err
+		return plannedSkills{}, err
 	}
 
-	var results []Result
-	var pending []pendingLink
+	var plan plannedSkills
+	plan.catalog = catalog
 	for _, name := range skillNames {
 		expected := filepath.Join(skillsRoot, name)
 		link := filepath.Join(catalog, name)
@@ -80,27 +87,26 @@ func syncSkillLinks(source, home string, write bool) ([]Result, error) {
 			"skill "+name+" belongs to another source; resolve the name collision before applying",
 		)
 		if err != nil {
-			return nil, err
+			return plannedSkills{}, err
 		}
-		results = append(results, res)
+		plan.results = append(plan.results, res)
 		if create {
-			pending = append(pending, pendingLink{link: link, target: expected})
+			plan.pending = append(plan.pending, pendingLink{link: link, target: expected})
 		}
 	}
 
-	var removals []string
 	if catalogExists {
 		remResults, remPaths, err := planSkillRemovals(catalog, skillsRoot, activeNames)
 		if err != nil {
-			return nil, err
+			return plannedSkills{}, err
 		}
-		results = append(results, remResults...)
-		removals = remPaths
+		plan.results = append(plan.results, remResults...)
+		plan.removals = remPaths
 	}
 
 	hostLink := filepath.Join(home, hostSkillLink)
 	if err := fsx.RejectSymlinkPath(filepath.Dir(hostLink), home, "host skills directory"); err != nil {
-		return nil, err
+		return plannedSkills{}, err
 	}
 	hostRes, createHost, err := planSymlink(
 		"skills/.gemini",
@@ -111,19 +117,13 @@ func syncSkillLinks(source, home string, write bool) ([]Result, error) {
 		"~/"+hostSkillLink+" belongs to another source; resolve the collision before applying",
 	)
 	if err != nil {
-		return nil, err
+		return plannedSkills{}, err
 	}
-	results = append(results, hostRes)
+	plan.results = append(plan.results, hostRes)
 	if createHost {
-		pending = append(pending, pendingLink{link: hostLink, target: hostSkillTarget, privateParents: true})
+		plan.pending = append(plan.pending, pendingLink{link: hostLink, target: hostSkillTarget, privateParents: true})
 	}
-
-	if write {
-		if err := applySkillChanges(home, pending, removals); err != nil {
-			return nil, err
-		}
-	}
-	return results, nil
+	return plan, nil
 }
 
 func discoverActiveSkills(skillsRoot string) ([]string, map[string]struct{}, error) {
@@ -135,11 +135,26 @@ func discoverActiveSkills(skillsRoot string) ([]string, map[string]struct{}, err
 	var skillNames []string
 	for _, e := range entries {
 		full := filepath.Join(skillsRoot, e.Name())
-		if info, err := os.Stat(full); err == nil && info.IsDir() {
-			if sm, err := os.Stat(filepath.Join(full, "SKILL.md")); err == nil && sm.Mode().IsRegular() {
-				skillNames = append(skillNames, e.Name())
-				activeNames[e.Name()] = struct{}{}
+		info, err := os.Stat(full)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
 			}
+			return nil, nil, err
+		}
+		if !info.IsDir() {
+			continue
+		}
+		sm, err := os.Stat(filepath.Join(full, "SKILL.md"))
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return nil, nil, err
+		}
+		if sm.Mode().IsRegular() {
+			skillNames = append(skillNames, e.Name())
+			activeNames[e.Name()] = struct{}{}
 		}
 	}
 	slices.Sort(skillNames)
@@ -167,7 +182,7 @@ func planSkillRemovals(catalog, skillsRoot string, activeNames map[string]struct
 		if err != nil || target != filepath.Join(skillsRoot, name) {
 			continue
 		}
-		if _, err := os.Stat(target); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(target, "SKILL.md")); errors.Is(err, os.ErrNotExist) {
 			results = append(results, Result{
 				Spec:   "skills/" + name,
 				Target: full,
@@ -181,9 +196,13 @@ func planSkillRemovals(catalog, skillsRoot string, activeNames map[string]struct
 	return results, removals, nil
 }
 
-func applySkillChanges(home string, pending []pendingLink, removals []string) error {
-	for _, p := range pending {
+func applySkillChanges(home string, plan plannedSkills) error {
+	for _, p := range plan.pending {
 		if p.privateParents {
+			// Ensure ~/.agents/skills exists before linking ~/.gemini/config/skills to it.
+			if err := os.MkdirAll(plan.catalog, 0o755); err != nil { //nolint:gosec // G301: skills catalog dir
+				return err
+			}
 			if err := ensurePrivateParents(filepath.Dir(p.link), home); err != nil {
 				return err
 			}
@@ -194,7 +213,7 @@ func applySkillChanges(home string, pending []pendingLink, removals []string) er
 			return err
 		}
 	}
-	for _, rem := range removals {
+	for _, rem := range plan.removals {
 		if err := os.Remove(rem); err != nil {
 			return err
 		}

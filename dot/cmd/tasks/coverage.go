@@ -153,7 +153,88 @@ func checkMissingPackages(prodPkgs []string, pkgs []packageCoverage, stderr io.W
 	return true
 }
 
-func checkCoverageFloors(prodPkgs []string, pkgs []packageCoverage, total float64, opts coverageOptions, stdout, stderr io.Writer) error {
+// funcCoverage stores merged statement coverage for one function from `go tool covdata func`.
+type funcCoverage struct {
+	Location string
+	Func     string
+	Package  string
+	Percent  float64
+}
+
+func parseCovdataFuncs(raw string) []funcCoverage {
+	var out []funcCoverage
+	for line := range strings.SplitSeq(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[0] == "total" {
+			continue
+		}
+		pctStr, ok := strings.CutSuffix(fields[len(fields)-1], "%")
+		if !ok {
+			continue
+		}
+		pct, err := strconv.ParseFloat(pctStr, 64)
+		if err != nil {
+			continue
+		}
+		loc := strings.TrimSuffix(fields[0], ":")
+		shortLoc := strings.TrimPrefix(loc, dotModulePrefix)
+		pkg := shortLoc
+		if filePart, _, hasLine := strings.Cut(shortLoc, ":"); hasLine {
+			pkg = filepath.ToSlash(filepath.Dir(filePart))
+		}
+		out = append(out, funcCoverage{
+			Location: shortLoc,
+			Func:     fields[1],
+			Package:  pkg,
+			Percent:  pct,
+		})
+	}
+	return out
+}
+
+func printLowestFuncs(stderr io.Writer, funcs []funcCoverage, pkgName string, limit int) {
+	var items []funcCoverage
+	for _, fc := range funcs {
+		if fc.Percent >= 100.0 {
+			continue
+		}
+		if pkgName != "" && fc.Package != pkgName {
+			continue
+		}
+		items = append(items, fc)
+	}
+	slices.SortFunc(items, func(a, b funcCoverage) int {
+		if a.Percent < b.Percent {
+			return -1
+		}
+		if a.Percent > b.Percent {
+			return 1
+		}
+		return strings.Compare(a.Location, b.Location)
+	})
+	for _, fc := range items[:min(len(items), limit)] {
+		_, _ = fmt.Fprintf(stderr, "  uncovered: %s %s (%.1f%%)\n", fc.Location, fc.Func, fc.Percent)
+	}
+}
+
+func writeUncoveredFuncs(stderr io.Writer, belowPkg []packageCoverage, rawFuncs string, totalFailed bool) {
+	if len(belowPkg) == 0 && !totalFailed {
+		return
+	}
+	funcs := parseCovdataFuncs(rawFuncs)
+	if len(funcs) == 0 {
+		return
+	}
+	if len(belowPkg) > 0 {
+		for _, pc := range belowPkg {
+			printLowestFuncs(stderr, funcs, shortPackageName(pc.Package), 10)
+		}
+		return
+	}
+	printLowestFuncs(stderr, funcs, "", 15)
+}
+
+func checkCoverageFloors(prodPkgs []string, pkgs []packageCoverage, total float64, rawFuncs string, opts coverageOptions, stdout, stderr io.Writer) error {
 	missingAny := checkMissingPackages(prodPkgs, pkgs, stderr)
 	lowest := pkgs[0]
 	var belowPkg []packageCoverage
@@ -178,6 +259,7 @@ func checkCoverageFloors(prodPkgs []string, pkgs []packageCoverage, total float6
 	if total < opts.MinTotal {
 		_, _ = fmt.Fprintf(stderr, "coverage below floor: total is %.1f%% (< %.1f%%)\n", total, opts.MinTotal)
 	}
+	writeUncoveredFuncs(stderr, belowPkg, rawFuncs, total < opts.MinTotal)
 	return errors.New("coverage gate failed")
 }
 
@@ -264,5 +346,5 @@ func runCoverage(ctx context.Context, root string, r runner.Runner, opts coverag
 	if err != nil {
 		return err
 	}
-	return checkCoverageFloors(prodPkgs, pkgs, total, opts, stdout, stderr)
+	return checkCoverageFloors(prodPkgs, pkgs, total, funcRes.Stdout, opts, stdout, stderr)
 }

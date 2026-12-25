@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/fmind/dot/dot/internal/config"
 )
 
@@ -23,16 +25,81 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 	if err := config.WriteReport(res, &out, home, true, true); err != nil {
 		t.Fatal(err)
 	}
-	var doc map[string]any
+	var doc struct {
+		Path      string   `json:"path"`
+		Source    string   `json:"source"`
+		Overrides []string `json:"overrides"`
+		Config    struct {
+			Auth struct {
+				Login     []string `json:"login"`
+				Workspace struct {
+					ExtraScopes []string `json:"extra_scopes"`
+				} `json:"workspace"`
+				GitHub any `json:"github"`
+				GCP    any `json:"gcp"`
+			} `json:"auth"`
+			Pull struct {
+				Directories []string `json:"directories"`
+			} `json:"pull"`
+			Trust struct {
+				GitHubOwners []string `json:"github_owners"`
+				AgyProjects  []string `json:"agy_projects"`
+			} `json:"trust"`
+			Privacy struct {
+				AllowedTokens []string `json:"allowed_tokens"`
+			} `json:"privacy"`
+			Review config.ReviewConfig `json:"review"`
+		} `json:"config"`
+		Policy struct {
+			Auth struct {
+				Workspace struct {
+					BundledScopes   []string `json:"bundled_scopes"`
+					EffectiveScopes []string `json:"effective_scopes"`
+				} `json:"workspace"`
+				GitHub struct {
+					Host         string   `json:"host"`
+					Scopes       []string `json:"scopes"`
+					RemoveScopes []string `json:"remove_scopes"`
+				} `json:"github"`
+				GCP struct {
+					ADCScopes []string `json:"adc_scopes"`
+				} `json:"gcp"`
+			} `json:"auth"`
+		} `json:"policy"`
+	}
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatalf("invalid json: %v\n%s", err, out.String())
 	}
-	if doc["source"] != "defaults" || doc["path"] == "" {
+	if doc.Source != "defaults" || doc.Path == "" {
 		t.Fatalf("unexpected doc header: %+v", doc)
+	}
+	if doc.Overrides == nil || len(doc.Overrides) != 0 {
+		t.Fatalf("expected empty non-nil overrides, got %#v", doc.Overrides)
+	}
+	if doc.Config.Auth.GitHub != nil || doc.Config.Auth.GCP != nil {
+		t.Fatalf("read-only policy leaked into config.auth: %s", out.String())
+	}
+	if diff := cmp.Diff([]string{"github", "gcp", "workspace"}, doc.Config.Auth.Login); diff != "" {
+		t.Fatalf("config.auth.login diff:\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"~/fmind"}, doc.Config.Pull.Directories); diff != "" {
+		t.Fatalf("config.pull.directories diff:\n%s", diff)
+	}
+	if diff := cmp.Diff(config.ReviewConfig{Model: "gemini-helium", Effort: "medium", Timeout: "20m"}, doc.Config.Review); diff != "" {
+		t.Fatalf("config.review diff:\n%s", diff)
+	}
+	if doc.Policy.Auth.GitHub.Host != config.GitHubHost || len(doc.Policy.Auth.GitHub.Scopes) != len(config.GitHubScopes) {
+		t.Fatalf("unexpected policy.auth.github: %+v", doc.Policy.Auth.GitHub)
+	}
+	if len(doc.Policy.Auth.GCP.ADCScopes) != len(config.GCPADCScopes) {
+		t.Fatalf("unexpected policy.auth.gcp: %+v", doc.Policy.Auth.GCP)
+	}
+	if len(doc.Policy.Auth.Workspace.BundledScopes) != len(config.WorkspaceScopes) || len(doc.Policy.Auth.Workspace.EffectiveScopes) != len(config.WorkspaceScopes) {
+		t.Fatalf("unexpected policy.auth.workspace: %+v", doc.Policy.Auth.Workspace)
 	}
 
 	cfgPath := filepath.Join(home, "custom.yaml")
-	if err := os.WriteFile(cfgPath, []byte("schema_version: 3\npull:\n  directories: [~/code]\nprivacy:\n  allowed_tokens: [publicname]\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("auth:\n  workspace:\n    extra_scopes: [analytics.readonly]\npull:\n  directories: [~/code]\nprivacy:\n  allowed_tokens: [publicname]\nreview:\n  model: gemini-neon-high\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	res2, err := config.LoadInHome(cfgPath, home)
@@ -40,10 +107,50 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := config.WriteReport(res2, &out, home, true, false); err != nil {
+	if err := config.WriteReport(res2, &out, home, true, true); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "~/code") || !strings.Contains(out.String(), "publicname") {
-		t.Fatalf("unexpected text output:\n%s", out.String())
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Source != "file" || doc.Path != cfgPath {
+		t.Fatalf("unexpected file doc header: %+v", doc)
+	}
+	if diff := cmp.Diff([]string{"auth.workspace.extra_scopes", "privacy.allowed_tokens", "pull.directories", "review.model"}, doc.Overrides); diff != "" {
+		t.Fatalf("overrides diff:\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"analytics.readonly"}, doc.Config.Auth.Workspace.ExtraScopes); diff != "" {
+		t.Fatalf("extra_scopes diff:\n%s", diff)
+	}
+	if doc.Config.Review.Model != "gemini-neon-high" || doc.Config.Review.Effort != "" {
+		t.Fatalf("unexpected review override: %+v", doc.Config.Review)
+	}
+	if len(doc.Policy.Auth.Workspace.EffectiveScopes) != len(config.WorkspaceScopes)+1 {
+		t.Fatalf("expected effective_scopes to include extra scope, got %d", len(doc.Policy.Auth.Workspace.EffectiveScopes))
+	}
+
+	out.Reset()
+	if err := config.WriteReport(res2, &out, "", true, false); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		cfgPath,
+		"SETTING",
+		"SOURCE",
+		"POLICY (READ-ONLY)",
+		"auth.workspace.extra_scopes",
+		"analytics.readonly",
+		"~/code",
+		"publicname",
+		"review.model",
+		"gemini-neon-high",
+		"none (from model)",
+		"file",
+		"default",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text output missing %q:\n%s", want, text)
+		}
 	}
 }

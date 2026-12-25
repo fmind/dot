@@ -33,17 +33,26 @@ var (
 	pyProdBadRe = regexp.MustCompile(`#\s*(?:noqa|type:\s*ignore|pragma:\s*no\s*cover)\b`)
 	pyAssertRe  = regexp.MustCompile(`^\s*assert\s+`)
 
-	goLintCfgBadRe  = regexp.MustCompile(`(?:\b(?:disable-all|exclude-rules|skip-dirs|skip-files|path-except)\b|\bdefault:\s*(?:none|fast)\b|\ballow-unused:\s*true\b|\brequire-(?:explanation|specific):\s*false\b)`)
 	pyLintCfgBadRe  = regexp.MustCompile(`\b(?:ignore|per-file-ignores)\s*=`)
 	secCfgBadRe     = regexp.MustCompile(`^\s*(?:-\s*(?:id|regex|path|cve|GHSA-)|allowlist\b|ignore\b|disable\b)`)
 	betterleaksBadR = regexp.MustCompile(`\b(?:prefilter|filter|regexes|paths|stopwords|commits)\s*=|\buseDefault\s*=\s*false\b`)
 	arbitreBadRe    = regexp.MustCompile(`:\s*off\b`)
+	lefthookBadRe   = regexp.MustCompile(`\bskip:\s*true\b|--no-verify\b|\|\|\s*true\b`)
+	miseBadRe       = regexp.MustCompile(`\blocked\s*=\s*false\b|\blocked_require_checksum\s*=\s*false\b|\bminimum_release_age\s*=\s*"0[a-z]*"|\b(?:minimum_release_age_excludes|trust_policy_excludes)\s*=`)
+	miseLockTrueRe  = regexp.MustCompile(`^\s*locked\s*=\s*true(?:\s|$|#)`)
+	miseSumTrueRe   = regexp.MustCompile(`^\s*locked_require_checksum\s*=\s*true(?:\s|$|#)`)
+	miseAgeKeyRe    = regexp.MustCompile(`^\s*minimum_release_age\s*=\s*"`)
+	blDefaultTrueRe = regexp.MustCompile(`^\s*useDefault\s*=\s*true(?:\s|$|#)`)
+	tyBadRe         = regexp.MustCompile(`=\s*"ignore"(?:\s|$|#)`)
+	shellcheckBadRe = regexp.MustCompile(`#\s*shellcheck\s+disable=`)
+	trivyIgnoreRe   = regexp.MustCompile(`#\s*trivy:ignore\b`)
 )
 
 // Options configures `dot check diff`.
 type Options struct {
 	Path   string
 	Base   string
+	Staged bool
 	AsJSON bool
 	Quiet  bool
 }
@@ -62,7 +71,7 @@ type Report struct {
 	ResolvedRef  string    `json:"resolved_ref"`
 	Passed       bool      `json:"passed"`
 	FindingCount int       `json:"finding_count"`
-	Findings     []Finding `json:"findings"`
+	Findings     []Finding `json:"findings,omitempty"`
 }
 
 func isGoFile(p string) bool {
@@ -85,6 +94,33 @@ func isPyTestFile(p string) bool {
 	return strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py") || strings.Contains("/"+filepath.ToSlash(p), "/tests/")
 }
 
+func isShellFile(p string) bool {
+	base := filepath.Base(p)
+	slash := filepath.ToSlash(p)
+	for _, ext := range []string{".sh", ".bash", ".zsh", ".ksh"} {
+		if strings.HasSuffix(base, ext) {
+			return true
+		}
+	}
+	if strings.HasPrefix(base, "run_") && strings.HasSuffix(base, ".sh.tmpl") {
+		return true
+	}
+	return slash == "configs/shell.yaml" || strings.HasSuffix(slash, "/configs/shell.yaml")
+}
+
+func isTrivyScanFile(p string) bool {
+	base := filepath.Base(p)
+	if base == "Dockerfile" || strings.HasPrefix(base, "Dockerfile.") {
+		return true
+	}
+	for _, ext := range []string{".tf", ".yml", ".yaml"} {
+		if strings.HasSuffix(base, ext) {
+			return true
+		}
+	}
+	return false
+}
+
 func isGateConfig(p string) string {
 	base := filepath.Base(p)
 	slash := filepath.ToSlash(p)
@@ -97,7 +133,15 @@ func isGateConfig(p string) string {
 		return "betterleaks"
 	case slash == ".github/arbitre.yaml" || strings.HasSuffix(slash, "/.github/arbitre.yaml"):
 		return "arbitre"
-	case base == ".trivyignore" || base == ".trivyignore.yaml":
+	case base == "lefthook.yml" || base == "lefthook.yaml" || base == ".lefthook.yml" || base == ".lefthook.yaml":
+		return "lefthook"
+	case base == "mise.toml" || base == ".mise.toml":
+		return "mise"
+	case base == "ty.toml":
+		return "ty"
+	case base == ".trivyignore":
+		return "trivyignore"
+	case base == ".trivyignore.yaml":
 		return "security"
 	default:
 		return ""
@@ -110,28 +154,28 @@ type assertCount struct {
 }
 
 type diffScanner struct {
-	curOld         string
-	cur            string
-	inHunk         bool
-	newLine        int
-	skipGoLine     bool
-	skipGolangci   bool
-	findings       []Finding
-	counts         map[string]*assertCount
-	addedLines     map[string]map[int]bool
-	changedGoFiles map[string]bool
-	changedConfigs map[string]bool
+	curOld           string
+	cur              string
+	inHunk           bool
+	newLine          int
+	findings         []Finding
+	counts           map[string]*assertCount
+	removedHardening map[string]map[string]string
+	addedLines       map[string]map[int]bool
+	changedGoFiles   map[string]bool
+	changedPyFiles   map[string]bool
+	changedConfigs   map[string]bool
 }
 
-func newDiffScanner(skipGoLine, skipGolangci bool) diffScanner {
+func newDiffScanner() diffScanner {
 	return diffScanner{
-		skipGoLine:     skipGoLine,
-		skipGolangci:   skipGolangci,
-		findings:       []Finding{},
-		counts:         map[string]*assertCount{},
-		addedLines:     map[string]map[int]bool{},
-		changedGoFiles: map[string]bool{},
-		changedConfigs: map[string]bool{},
+		findings:         []Finding{},
+		counts:           map[string]*assertCount{},
+		removedHardening: map[string]map[string]string{},
+		addedLines:       map[string]map[int]bool{},
+		changedGoFiles:   map[string]bool{},
+		changedPyFiles:   map[string]bool{},
+		changedConfigs:   map[string]bool{},
 	}
 }
 
@@ -167,7 +211,7 @@ func unquoteGitPath(raw string) string {
 }
 
 func stripDiffPrefix(raw, prefix string) string {
-	return strings.TrimPrefix(unquoteGitPath(raw), prefix)
+	return strings.TrimPrefix(unquoteGitPath(strings.TrimSuffix(raw, "\t")), prefix)
 }
 
 func (s *diffScanner) feedHeaderPlus(raw string) {
@@ -188,6 +232,55 @@ func (s *diffScanner) feedHeaderPlus(raw string) {
 	}
 	if isGoFile(s.cur) {
 		s.changedGoFiles[s.cur] = true
+	}
+	if isPyFile(s.cur) {
+		s.changedPyFiles[s.cur] = true
+	}
+}
+
+func hardeningKey(cfgKind, body string) string {
+	trimmed := strings.TrimSpace(body)
+	if strings.HasPrefix(trimmed, "#") {
+		return ""
+	}
+	switch cfgKind {
+	case "mise":
+		switch {
+		case miseLockTrueRe.MatchString(body):
+			return "locked"
+		case miseSumTrueRe.MatchString(body):
+			return "locked_require_checksum"
+		case miseAgeKeyRe.MatchString(body) && !miseBadRe.MatchString(body):
+			return "minimum_release_age"
+		}
+	case "betterleaks":
+		if blDefaultTrueRe.MatchString(body) {
+			return "useDefault"
+		}
+	}
+	return ""
+}
+
+func (s *diffScanner) recordRemovedHardening(body string) {
+	key := hardeningKey(isGateConfig(s.cur), body)
+	if key == "" {
+		return
+	}
+	byKey := s.removedHardening[s.cur]
+	if byKey == nil {
+		byKey = map[string]string{}
+		s.removedHardening[s.cur] = byKey
+	}
+	byKey[key] = strings.TrimSpace(body)
+}
+
+func (s *diffScanner) clearRestoredHardening(cfgKind, body string) {
+	key := hardeningKey(cfgKind, body)
+	if key == "" {
+		return
+	}
+	if byKey := s.removedHardening[s.cur]; byKey != nil {
+		delete(byKey, key)
 	}
 }
 
@@ -214,6 +307,7 @@ func (s *diffScanner) feed(line string) {
 		if (isGoTestFile(s.cur) && goAssertRe.MatchString(stripGoCodeOnly(body))) || (isPyTestFile(s.cur) && pyAssertRe.MatchString(stripPyCodeOnly(body))) {
 			s.bump(s.cur, false)
 		}
+		s.recordRemovedHardening(body)
 	case s.inHunk && strings.HasPrefix(line, "+"):
 		s.recordAddedLine(s.cur, s.newLine)
 		s.inspectAdded(line[1:])
@@ -307,45 +401,51 @@ func stripPyLineStateful(line, openDelim string) (stripped, nextDelim string) {
 	return stripPyLineStatefulMode(line, openDelim, true)
 }
 
-func stripPyLine(line string) string {
-	stripped, _ := stripPyLineStatefulMode(line, "", true)
-	return stripped
-}
-
 func stripPyCodeOnly(line string) string {
 	stripped, _ := stripPyLineStatefulMode(line, "", false)
 	return stripped
 }
 
+func stripShellLine(line string) string {
+	var b strings.Builder
+	b.Grow(len(line))
+	for i := 0; i < len(line); {
+		if line[i] == '#' {
+			b.WriteString(line[i:])
+			return b.String()
+		}
+		if q := line[i]; q == '"' || q == '\'' {
+			b.WriteByte(q)
+			b.WriteByte(q)
+			i = skipQuoted(line, i, q, q == '"')
+			continue
+		}
+		b.WriteByte(line[i])
+		i++
+	}
+	return b.String()
+}
+
 func (s *diffScanner) inspectAdded(body string) {
 	trimmed := strings.TrimSpace(body)
 	if isGoFile(s.cur) {
-		isTest := isGoTestFile(s.cur)
-		if isTest && goAssertRe.MatchString(stripGoCodeOnly(body)) {
+		if isGoTestFile(s.cur) && goAssertRe.MatchString(stripGoCodeOnly(body)) {
 			s.bump(s.cur, true)
-		}
-		if s.skipGoLine {
-			return
-		}
-		stripped := stripGoLine(body)
-		if isTest && goTestBadRe.MatchString(stripped) {
-			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "test_suppression", Detail: "+" + trimmed})
-		} else if !isTest && goNolintRe.MatchString(stripped) {
-			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "lint_suppression", Detail: "+" + trimmed})
 		}
 		return
 	}
 	if isPyFile(s.cur) {
-		isTest := isPyTestFile(s.cur)
-		if isTest && pyAssertRe.MatchString(stripPyCodeOnly(body)) {
+		if isPyTestFile(s.cur) && pyAssertRe.MatchString(stripPyCodeOnly(body)) {
 			s.bump(s.cur, true)
 		}
-		stripped := stripPyLine(body)
-		if isTest && pyTestBadRe.MatchString(stripped) {
-			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "test_suppression", Detail: "+" + trimmed})
-		} else if !isTest && pyProdBadRe.MatchString(stripped) {
-			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "lint_suppression", Detail: "+" + trimmed})
-		}
+		return
+	}
+	if isShellFile(s.cur) && shellcheckBadRe.MatchString(stripShellLine(body)) {
+		s.findings = append(s.findings, Finding{Path: s.cur, Kind: "lint_suppression", Detail: "+" + trimmed})
+		return
+	}
+	if isTrivyScanFile(s.cur) && trivyIgnoreRe.MatchString(stripShellLine(body)) {
+		s.findings = append(s.findings, Finding{Path: s.cur, Kind: "lint_suppression", Detail: "+" + trimmed})
 		return
 	}
 	s.inspectGateConfigLine(body, trimmed)
@@ -355,11 +455,9 @@ func (s *diffScanner) inspectGateConfigLine(body, trimmed string) {
 	if strings.HasPrefix(trimmed, "#") {
 		return
 	}
-	switch isGateConfig(s.cur) {
-	case "golangci":
-		if !s.skipGolangci && goLintCfgBadRe.MatchString(body) {
-			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "gate_weakening", Detail: "+" + trimmed})
-		}
+	cfgKind := isGateConfig(s.cur)
+	s.clearRestoredHardening(cfgKind, body)
+	switch cfgKind {
 	case "ruff":
 		if pyLintCfgBadRe.MatchString(body) {
 			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "gate_weakening", Detail: "+" + trimmed})
@@ -370,6 +468,22 @@ func (s *diffScanner) inspectGateConfigLine(body, trimmed string) {
 		}
 	case "arbitre":
 		if secCfgBadRe.MatchString(body) || arbitreBadRe.MatchString(body) {
+			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "gate_weakening", Detail: "+" + trimmed})
+		}
+	case "lefthook":
+		if lefthookBadRe.MatchString(body) {
+			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "gate_weakening", Detail: "+" + trimmed})
+		}
+	case "mise":
+		if miseBadRe.MatchString(body) {
+			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "gate_weakening", Detail: "+" + trimmed})
+		}
+	case "ty":
+		if tyBadRe.MatchString(body) {
+			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "gate_weakening", Detail: "+" + trimmed})
+		}
+	case "trivyignore":
+		if trimmed != "" {
 			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "gate_weakening", Detail: "+" + trimmed})
 		}
 	case "security":
@@ -397,28 +511,42 @@ func (s *diffScanner) finalizeAssertions() {
 	}
 }
 
-func scanDiff(diffText string, skipGoLine, skipGolangci bool) diffScanner {
-	s := newDiffScanner(skipGoLine, skipGolangci)
+func (s *diffScanner) finalizeRemovedHardening() {
+	paths := make([]string, 0, len(s.removedHardening))
+	for p := range s.removedHardening {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		byKey := s.removedHardening[p]
+		keys := make([]string, 0, len(byKey))
+		for k := range byKey {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			s.findings = append(s.findings, Finding{
+				Path:   p,
+				Kind:   "gate_weakening",
+				Detail: "-" + byKey[k],
+			})
+		}
+	}
+}
+
+func scanDiff(diffText string) diffScanner {
+	s := newDiffScanner()
 	for line := range strings.SplitSeq(diffText, "\n") {
 		s.feed(strings.TrimSuffix(line, "\r"))
 	}
+	s.finalizeRemovedHardening()
 	s.finalizeAssertions()
 	return s
 }
 
-// AnalyzeDiff scans a unified git diff for skipped tests, suppressions, relaxed configs, and net assertion drops.
-func AnalyzeDiff(diffText string) []Finding {
-	return scanDiff(diffText, false, false).findings
-}
-
-// ScanUntrackedTest scans one untracked Go or Python file for skips or lint suppressions.
-func ScanUntrackedTest(rel, content string) []Finding {
-	if isGoFile(rel) {
-		return InspectGoSource(rel, content, nil)
-	}
-	if !isPyFile(rel) {
-		return nil
-	}
+// InspectPySource inspects Python source with stateful triple-quoted string tracking.
+// When addedLines is nil, all lines in the file are inspected (for untracked files).
+func InspectPySource(rel, content string, addedLines map[int]bool) []Finding {
 	isTest := isPyTestFile(rel)
 	re := pyProdBadRe
 	kind := "lint_suppression"
@@ -429,13 +557,45 @@ func ScanUntrackedTest(rel, content string) []Finding {
 	var out []Finding
 	openDelim := ""
 	for i, line := range strings.Split(content, "\n") {
+		lineNo := i + 1
 		line = strings.TrimSuffix(line, "\r")
 		var stripped string
 		stripped, openDelim = stripPyLineStateful(line, openDelim)
-		if re.MatchString(stripped) {
+		if shouldInspectLine(lineNo, addedLines) && re.MatchString(stripped) {
 			out = append(out, Finding{
 				Path:   rel,
 				Kind:   kind,
+				Detail: fmt.Sprintf("L%d: %s", lineNo, strings.TrimSpace(line)),
+			})
+		}
+	}
+	return out
+}
+
+func scanUntrackedGateLines(rel, content string) []Finding {
+	cfgKind := isGateConfig(rel)
+	if cfgKind == "" {
+		return nil
+	}
+	if cfgKind == "golangci" {
+		return CompareGolangciYAML(rel, nil, []byte(content))
+	}
+	tmp := diffScanner{cur: rel, findings: []Finding{}}
+	for line := range strings.SplitSeq(content, "\n") {
+		body := strings.TrimSuffix(line, "\r")
+		tmp.inspectGateConfigLine(body, strings.TrimSpace(body))
+	}
+	return tmp.findings
+}
+
+func scanUntrackedPattern(rel, content string, re *regexp.Regexp) []Finding {
+	var out []Finding
+	for i, line := range strings.Split(content, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if re.MatchString(stripShellLine(line)) {
+			out = append(out, Finding{
+				Path:   rel,
+				Kind:   "lint_suppression",
 				Detail: fmt.Sprintf("L%d: %s", i+1, strings.TrimSpace(line)),
 			})
 		}
@@ -443,8 +603,32 @@ func ScanUntrackedTest(rel, content string) []Finding {
 	return out
 }
 
+// ScanUntrackedTest scans one untracked Go, Python, shell, Trivy-scanned, or gate-config file.
+func ScanUntrackedTest(rel, content string) []Finding {
+	if isGoFile(rel) {
+		return InspectGoSource(rel, content, nil)
+	}
+	if isPyFile(rel) {
+		return InspectPySource(rel, content, nil)
+	}
+	var out []Finding
+	if isShellFile(rel) {
+		out = append(out, scanUntrackedPattern(rel, content, shellcheckBadRe)...)
+	}
+	if isTrivyScanFile(rel) {
+		out = append(out, scanUntrackedPattern(rel, content, trivyIgnoreRe)...)
+	}
+	if isGateConfig(rel) != "" {
+		out = append(out, scanUntrackedGateLines(rel, content)...)
+	}
+	return out
+}
+
 func runGit(ctx context.Context, r runner.Runner, root string, args ...string) (runner.CommandResult, error) {
-	return r.Run(ctx, append([]string{"git", "-C", root}, args...), runner.RunOptions{
+	cmd := make([]string, 0, len(args)+9)
+	cmd = append(cmd, "git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat", "-C", root)
+	cmd = append(cmd, args...)
+	return r.Run(ctx, cmd, runner.RunOptions{
 		UnsetEnv: runner.LocalGitEnvVars(),
 		Timeout:  gitTimeout,
 		Check:    false,
@@ -473,7 +657,21 @@ func resolveBase(ctx context.Context, r runner.Runner, root, explicit string) (b
 	return base, base
 }
 
-func inspectChangedReposFiles(ctx context.Context, r runner.Runner, root, resolved string, rootFS *os.Root, s diffScanner) []Finding {
+func readChangedFile(ctx context.Context, r runner.Runner, root string, rootFS *os.Root, rel string, staged bool) ([]byte, error) {
+	if staged {
+		res, err := runGit(ctx, r, root, "show", ":"+rel)
+		if err != nil {
+			return nil, err
+		}
+		if res.ReturnCode != 0 {
+			return nil, os.ErrNotExist
+		}
+		return []byte(res.Stdout), nil
+	}
+	return rootFS.ReadFile(rel)
+}
+
+func inspectChangedReposFiles(ctx context.Context, r runner.Runner, root, resolved string, rootFS *os.Root, s diffScanner, staged bool) []Finding {
 	var out []Finding
 	goPaths := make([]string, 0, len(s.changedGoFiles))
 	for p := range s.changedGoFiles {
@@ -481,7 +679,7 @@ func inspectChangedReposFiles(ctx context.Context, r runner.Runner, root, resolv
 	}
 	slices.Sort(goPaths)
 	for _, rel := range goPaths {
-		data, err := rootFS.ReadFile(rel)
+		data, err := readChangedFile(ctx, r, root, rootFS, rel, staged)
 		if err != nil {
 			continue
 		}
@@ -491,19 +689,37 @@ func inspectChangedReposFiles(ctx context.Context, r runner.Runner, root, resolv
 		}
 		out = append(out, InspectGoSource(rel, string(data), lines)...)
 	}
+	pyPaths := make([]string, 0, len(s.changedPyFiles))
+	for p := range s.changedPyFiles {
+		pyPaths = append(pyPaths, p)
+	}
+	slices.Sort(pyPaths)
+	for _, rel := range pyPaths {
+		data, err := readChangedFile(ctx, r, root, rootFS, rel, staged)
+		if err != nil {
+			continue
+		}
+		lines := s.addedLines[rel]
+		if len(lines) == 0 {
+			continue
+		}
+		out = append(out, InspectPySource(rel, string(data), lines)...)
+	}
 	cfgPaths := make([]string, 0, len(s.changedConfigs))
 	for p := range s.changedConfigs {
 		cfgPaths = append(cfgPaths, p)
 	}
 	slices.Sort(cfgPaths)
 	for _, rel := range cfgPaths {
-		curBytes, err := rootFS.ReadFile(rel)
+		curBytes, err := readChangedFile(ctx, r, root, rootFS, rel, staged)
 		if err != nil {
 			continue
 		}
 		var baseBytes []byte
-		if baseRes, gerr := runGit(ctx, r, root, "show", resolved+":"+rel); gerr == nil && baseRes.ReturnCode == 0 {
-			baseBytes = []byte(baseRes.Stdout)
+		if resolved != "" {
+			if baseRes, gerr := runGit(ctx, r, root, "show", resolved+":"+rel); gerr == nil && baseRes.ReturnCode == 0 {
+				baseBytes = []byte(baseRes.Stdout)
+			}
 		}
 		out = append(out, CompareGolangciYAML(rel, baseBytes, curBytes)...)
 	}
@@ -524,7 +740,7 @@ func scanUntracked(ctx context.Context, r runner.Runner, rootFS *os.Root, root s
 			continue
 		}
 		rel := string(raw)
-		if !isGoFile(rel) && !isPyFile(rel) {
+		if !isGoFile(rel) && !isPyFile(rel) && !isShellFile(rel) && !isTrivyScanFile(rel) && isGateConfig(rel) == "" {
 			continue
 		}
 		info, lerr := rootFS.Lstat(rel)
@@ -545,7 +761,10 @@ func scanUntracked(ctx context.Context, r runner.Runner, rootFS *os.Root, root s
 
 func writeText(st *app.State, rep Report, quiet bool) error {
 	if rep.Passed {
-		_, err := fmt.Fprintf(st.Stdout, "%s diff check clean (%s)\n", report.Style("PASS", "pass", report.UseColor(st.Stdout, st.NoColor)), rep.Base)
+		if quiet {
+			return nil
+		}
+		_, err := fmt.Fprintf(st.Stdout, "%s diff check clean (%s)\n", report.Style("PASS", "pass", st.UseColor(st.Stdout)), rep.Base)
 		return err
 	}
 	if quiet {
@@ -561,7 +780,7 @@ func writeText(st *app.State, rep Report, quiet bool) error {
 		rows[i] = []string{f.Path, f.Kind, f.Detail}
 	}
 	return report.WriteTable(st.Stdout, []string{"PATH", "KIND", "DETAIL"}, rows, report.TableOptions{
-		NoColor: st.NoColor,
+		ColorMode: st.EffectiveColorMode(),
 		CellStyle: func(_, c int, _ string) string {
 			switch c {
 			case 0:
@@ -577,6 +796,9 @@ func writeText(st *app.State, rep Report, quiet bool) error {
 
 // Run executes `dot check diff` against a repository root without running tests.
 func Run(ctx context.Context, st *app.State, opts Options) error {
+	if opts.Staged && strings.TrimSpace(opts.Base) != "" {
+		return errs.NewUsage("cannot combine --staged with --base")
+	}
 	if strings.HasPrefix(strings.TrimSpace(opts.Base), "-") {
 		return errs.NewUsage("invalid --base ref: must not start with '-'")
 	}
@@ -588,13 +810,29 @@ func Run(ctx context.Context, st *app.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	base, resolved := resolveBase(ctx, st.Runner, root, opts.Base)
-	diffRes, err := runGit(ctx, st.Runner, root,
-		"-c", "core.quotepath=false",
-		"-c", "diff.mnemonicprefix=false",
-		"-c", "diff.noprefix=false",
-		"diff", "-U0", "--no-ext-diff", "--no-textconv", resolved,
-	)
+	var base, resolved string
+	var diffArgs []string
+	if opts.Staged {
+		base = "staged"
+		if headRes, herr := runGit(ctx, st.Runner, root, "rev-parse", "--verify", "--quiet", "HEAD"); herr == nil && headRes.ReturnCode == 0 {
+			resolved = "HEAD"
+		}
+		diffArgs = []string{
+			"-c", "core.quotepath=false",
+			"-c", "diff.mnemonicprefix=false",
+			"-c", "diff.noprefix=false",
+			"diff", "--cached", "-U0", "--no-ext-diff", "--no-textconv",
+		}
+	} else {
+		base, resolved = resolveBase(ctx, st.Runner, root, opts.Base)
+		diffArgs = []string{
+			"-c", "core.quotepath=false",
+			"-c", "diff.mnemonicprefix=false",
+			"-c", "diff.noprefix=false",
+			"diff", "-U0", "--no-ext-diff", "--no-textconv", resolved,
+		}
+	}
+	diffRes, err := runGit(ctx, st.Runner, root, diffArgs...)
 	if err != nil {
 		return err
 	}
@@ -606,14 +844,16 @@ func Run(ctx context.Context, st *app.State, opts Options) error {
 		return err
 	}
 	defer func() { _ = rootFS.Close() }()
-	scanner := scanDiff(diffRes.Stdout, true, true)
+	scanner := scanDiff(diffRes.Stdout)
 	findings := scanner.findings
-	findings = append(findings, inspectChangedReposFiles(ctx, st.Runner, root, resolved, rootFS, scanner)...)
-	untracked, err := scanUntracked(ctx, st.Runner, rootFS, root)
-	if err != nil {
-		return err
+	findings = append(findings, inspectChangedReposFiles(ctx, st.Runner, root, resolved, rootFS, scanner, opts.Staged)...)
+	if !opts.Staged {
+		untracked, err := scanUntracked(ctx, st.Runner, rootFS, root)
+		if err != nil {
+			return err
+		}
+		findings = append(findings, untracked...)
 	}
-	findings = append(findings, untracked...)
 	rep := Report{
 		Root:         root,
 		Base:         base,

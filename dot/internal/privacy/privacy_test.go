@@ -679,15 +679,46 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		missingCfg := filepath.Join(home, "missing.yaml")
-		if _, err := privacy.WorkstationTokens(home, false, missingCfg); err == nil || !strings.Contains(err.Error(), "file not found") {
-			t.Fatalf("expected file not found error, got %v", err)
+		if _, err := privacy.WorkstationTokens(home, false, missingCfg); err == nil || !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected wrapped os.ErrNotExist error, got %v", err)
 		}
 
 		seqHome := t.TempDir()
 		seqCfg := filepath.Join(seqHome, "dot.yaml")
 		writePrivFile(t, seqCfg, []byte("- a\n- b\n"))
-		if _, err := privacy.WorkstationTokens(seqHome, false, seqCfg); err == nil || !strings.Contains(err.Error(), "expected a YAML mapping") {
-			t.Fatalf("expected YAML mapping error, got %v", err)
+		if _, err := privacy.WorkstationTokens(seqHome, false, seqCfg); err == nil || !strings.Contains(err.Error(), "must be a mapping") {
+			t.Fatalf("expected mapping validation error, got %v", err)
+		}
+
+		// Mistyped field or unknown key in sibling dot.*.yaml fails closed instead of silently dropping tokens.
+		for name, body := range map[string]string{
+			"scalar_dirs": "pull:\n  directories: ~/acme-corp\n",
+			"unknown_key": "pull:\n  dirs: [~/acme-corp]\n",
+		} {
+			pHome := t.TempDir()
+			writePrivFile(t, filepath.Join(pHome, ".config/dot.work.yaml"), []byte(body))
+			if _, err := privacy.WorkstationTokens(pHome, false, ""); err == nil || !strings.Contains(err.Error(), "validation error") {
+				t.Fatalf("profile %s: expected validation error, got %v", name, err)
+			}
+		}
+
+		// Dangling symlinks in dot.yaml, dot.*.yaml, and git config fail closed.
+		for name, rel := range map[string]string{
+			"dot_yaml": ".config/dot.yaml",
+			"dot_work": ".config/dot.work.yaml",
+			"git_work": ".config/git/config.work",
+		} {
+			sHome := t.TempDir()
+			link := filepath.Join(sHome, rel)
+			if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(sHome, "missing"), link); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := privacy.WorkstationTokens(sHome, false, ""); err == nil || !strings.Contains(err.Error(), "broken symlink") {
+				t.Fatalf("dangling %s: expected broken symlink error, got %v", name, err)
+			}
 		}
 
 		dbHome := t.TempDir()
@@ -696,4 +727,36 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 			t.Fatalf("expected invalid host URL error, got %v", err)
 		}
 	})
+
+	t.Run("run_fails_fast_on_broken_config_without_stdout", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		writePrivFile(t, filepath.Join(home, ".config/dot.work.yaml"), []byte("pull:\n  dirs: [~/acme]\n"))
+		target := filepath.Join(home, "repo")
+		writePrivFile(t, filepath.Join(target, "a.txt"), []byte("clean\n"))
+		var out bytes.Buffer
+		s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+		s.Home = home
+		if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{target}, AsJSON: true}); err == nil {
+			t.Fatal("expected privacy.Run to fail fast on invalid dot.work.yaml")
+		}
+		if out.Len() != 0 {
+			t.Fatalf("expected empty stdout on fail-fast config error, got %q", out.String())
+		}
+	})
+}
+
+func TestRunPrivacyExplicitEmptyConfigIgnoresEnv(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("DOT_CONFIG_PATH", filepath.Join(home, "missing.yaml"))
+	target := filepath.Join(home, "clean")
+	writePrivFile(t, filepath.Join(target, "a.txt"), []byte("ok@example.com\n"))
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	s.ConfigExplicit = true
+	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{target}, AsJSON: true}); err != nil {
+		t.Fatalf("expected explicit empty --config to ignore DOT_CONFIG_PATH, got %v", err)
+	}
 }

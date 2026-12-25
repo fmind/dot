@@ -66,11 +66,14 @@ func resolveMiseBinPaths(ctx context.Context, s *app.State) (miseBin, misePath s
 	if !ok {
 		return "", "", nil
 	}
-	res, errMsg, cerr := probeCmd(ctx, s, []string{p, "bin-paths"}, 15*time.Second)
-	if cerr != nil {
-		return "", "", cerr
+	res, err := s.Runner.Run(ctx, []string{p, "bin-paths"}, runner.RunOptions{Timeout: min(probeTimeoutFor(s), 15*time.Second), Check: false})
+	if err != nil {
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return "", "", cerr
+		}
+		return "", "", nil
 	}
-	if errMsg == "" && res.ReturnCode == 0 {
+	if res.ReturnCode == 0 {
 		misePath = fsx.ParseMiseBinPaths(res.Stdout)
 	}
 	return p, misePath, nil
@@ -99,7 +102,7 @@ func checkSingleTool(ctx context.Context, s *app.State, tool, resolvedMiseBin, m
 	if !deep {
 		return CheckResult{Name: tool, Status: "pass", Details: "installed", Path: p, Condition: "healthy"}, nil
 	}
-	res, errMsg, cerr := probeCmd(ctx, s, append([]string{p}, toolVersionArgs(tool)...), probeTimeout)
+	res, errMsg, cerr := probeCmd(ctx, s, append([]string{p}, toolVersionArgs(tool)...), probeTimeoutFor(s))
 	if cerr != nil {
 		return CheckResult{}, cerr
 	}
@@ -227,7 +230,7 @@ func dockerResults(ctx context.Context, s *app.State) ([]CheckResult, error) {
 	if !ok {
 		return []CheckResult{{Name: "docker", Status: "skip", Details: "not installed (optional)", Condition: "skipped"}}, nil
 	}
-	res, errMsg, cerr := probeCmd(ctx, s, []string{p, "info"}, probeTimeout)
+	res, errMsg, cerr := probeCmd(ctx, s, []string{p, "info"}, probeTimeoutFor(s))
 	if cerr != nil {
 		return nil, cerr
 	}
@@ -253,6 +256,8 @@ var dotSourcePathspecs = []string{
 	"dot/go.sum",
 	":(glob)dot/**/*.go",
 	":(exclude,glob)dot/**/*_test.go",
+	":(exclude,glob)dot/cmd/tasks/**",
+	":(exclude,glob)dot/internal/testkit/**",
 	":(glob)dot/cmd/**/*.json",
 	":(glob)dot/internal/**/*.json",
 	":(exclude,glob)dot/**/testdata/**",
@@ -273,7 +278,7 @@ func formatProbeFailure(label, errMsg string, res runner.CommandResult) string {
 }
 
 func probeBinaryVersion(ctx context.Context, s *app.State, name, binPath string) (ver, errDetail string, err error) {
-	res, errMsg, cerr := probeCmd(ctx, s, []string{binPath, "--version"}, probeTimeout)
+	res, errMsg, cerr := probeCmd(ctx, s, []string{binPath, "--version"}, probeTimeoutFor(s))
 	if cerr != nil {
 		return "", "", cerr
 	}
@@ -288,15 +293,15 @@ func probeBinaryVersion(ctx context.Context, s *app.State, name, binPath string)
 	return parsed, "", nil
 }
 
-func checkDotSourceAgainstTag(ctx context.Context, s *app.State, src, sourceVer string) (tagTreeStatus, string, error) {
-	if src == "" || sourceVer == "" {
+func checkDotSourceAgainstRef(ctx context.Context, s *app.State, src, ref string) (tagTreeStatus, string, error) {
+	if src == "" || ref == "" {
 		return tagTreeUnknown, "", nil
 	}
 	if _, ok := s.Runner.Which("git"); !ok {
 		return tagTreeUnknown, "git not installed", nil
 	}
-	diffArgs := append([]string{"git", "-C", src, "diff", "--quiet", "v" + sourceVer, "--"}, dotSourcePathspecs...)
-	diffRes, errMsg, cerr := probeCmd(ctx, s, diffArgs, probeTimeout)
+	diffArgs := append([]string{"git", "-C", src, "diff", "--quiet", ref, "--"}, dotSourcePathspecs...)
+	diffRes, errMsg, cerr := probeCmd(ctx, s, diffArgs, probeTimeoutFor(s))
 	if cerr != nil {
 		return tagTreeUnknown, "", cerr
 	}
@@ -310,7 +315,7 @@ func checkDotSourceAgainstTag(ctx context.Context, s *app.State, src, sourceVer 
 		return tagTreeUnknown, formatProbeFailure("git diff", "", diffRes), nil
 	}
 	lsArgs := append([]string{"git", "-C", src, "ls-files", "--others", "--exclude-standard", "--"}, dotSourcePathspecs...)
-	lsRes, errMsg, cerr := probeCmd(ctx, s, lsArgs, probeTimeout)
+	lsRes, errMsg, cerr := probeCmd(ctx, s, lsArgs, probeTimeoutFor(s))
 	if cerr != nil {
 		return tagTreeUnknown, "", cerr
 	}
@@ -323,81 +328,152 @@ func checkDotSourceAgainstTag(ctx context.Context, s *app.State, src, sourceVer 
 	return tagTreeClean, "", nil
 }
 
-func verifyReleaseTagFreshness(name, binPath string, tagCheck func() (tagTreeStatus, string, error)) (CheckResult, error) {
-	tagStatus := tagTreeUnknown
-	tagDetail := ""
-	if tagCheck != nil {
+func checkDotCommittedDrift(ctx context.Context, s *app.State, src, rev string) (tagTreeStatus, string, error) {
+	if src == "" || rev == "" {
+		return tagTreeUnknown, "", nil
+	}
+	if _, ok := s.Runner.Which("git"); !ok {
+		return tagTreeUnknown, "git not installed", nil
+	}
+	diffArgs := append([]string{"git", "-C", src, "diff", "--quiet", rev, "HEAD", "--"}, dotSourcePathspecs...)
+	diffRes, errMsg, cerr := probeCmd(ctx, s, diffArgs, probeTimeoutFor(s))
+	if cerr != nil {
+		return tagTreeUnknown, "", cerr
+	}
+	if errMsg != "" {
+		return tagTreeUnknown, formatProbeFailure("git diff", errMsg, diffRes), nil
+	}
+	if diffRes.ReturnCode == 1 {
+		return tagTreeStale, "", nil
+	}
+	if diffRes.ReturnCode != 0 {
+		return tagTreeUnknown, formatProbeFailure("git diff", "", diffRes), nil
+	}
+	return tagTreeClean, "", nil
+}
+
+func verifyRefFreshness(name, binPath, cleanMsg string, refCheck func() (tagTreeStatus, string, error)) (CheckResult, error) {
+	status := tagTreeUnknown
+	detail := ""
+	if refCheck != nil {
 		var err error
-		tagStatus, tagDetail, err = tagCheck()
+		status, detail, err = refCheck()
 		if err != nil {
 			return CheckResult{}, err
 		}
 	}
-	switch tagStatus {
+	switch status {
 	case tagTreeClean:
-		return CheckResult{Name: name, Status: "pass", Details: "installed release binary matches git tag", Path: binPath, Condition: "healthy"}, nil
+		return CheckResult{Name: name, Status: "pass", Details: cleanMsg, Path: binPath, Condition: "healthy"}, nil
 	case tagTreeStale:
-		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed release binary differs from source; run mise run deploy", Path: binPath, Condition: "stale"}, nil
+		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary differs from source; run mise run deploy", Path: binPath, Condition: "stale"}, nil
 	default:
-		details := "could not verify source tree against git tag"
-		if tagDetail != "" {
-			details += ": " + tagDetail
+		details := "could not verify source tree against git ref"
+		if detail != "" {
+			details += ": " + detail
 		}
 		return CheckResult{Name: name, Status: "fail", Details: details, Path: binPath, Condition: "broken"}, nil
 	}
 }
 
-func readEffectiveBinaryMeta(binPath string) (ver, dig string, isGo bool, err error) {
-	if buildinfo.Stamp != "" {
+func readBinaryVersion(ctx context.Context, s *app.State, name, binPath string, meta buildinfo.BinaryMeta) (ver, errDetail string, err error) {
+	if buildinfo.Version != "" {
 		if exe, exeErr := os.Executable(); exeErr == nil && sameFile(exe, binPath) {
-			if sv, sd, ok := buildinfo.ParseStamp(buildinfo.Stamp); ok {
-				return sv, sd, true, nil
-			}
+			return strings.TrimPrefix(strings.TrimSpace(buildinfo.Version), "v"), "", nil
 		}
 	}
-	return buildinfo.ReadBinaryMeta(binPath)
+	if meta.VCSRevision == "" && meta.ModuleVersion != "" {
+		return meta.ModuleVersion, "", nil
+	}
+	return probeBinaryVersion(ctx, s, name, binPath)
 }
 
-func checkBinaryFreshness(ctx context.Context, s *app.State, name, binPath, sourceDotDir, sourceVersion, sourceDigest string, tagCheck func() (tagTreeStatus, string, error)) (CheckResult, error) {
+func checkBinaryFreshness(
+	ctx context.Context,
+	s *app.State,
+	name, binPath, src, sourceVer string,
+	refCheck func(ref string) (tagTreeStatus, string, error),
+	committedCheck func(rev string) (tagTreeStatus, string, error),
+) (CheckResult, error) {
 	if _, err := os.Stat(binPath); err != nil {
 		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary is missing; run mise run deploy", Path: binPath, Condition: "stale"}, nil //nolint:nilerr // report missing binary as a doctor check result
 	}
-	ver, dig, isGo, err := readEffectiveBinaryMeta(binPath)
+	meta, err := buildinfo.ReadBinaryMeta(binPath)
 	if err != nil {
 		return CheckResult{Name: name, Status: "fail", Details: "could not verify installed Go binary", Path: binPath, Condition: "broken"}, nil //nolint:nilerr // report unreadable binary as a doctor check result
 	}
-	if !isGo {
+	if !meta.IsGoBinary {
 		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary is not a Go build; run mise run deploy", Path: binPath, Condition: "stale"}, nil
 	}
-	if ver == "" && dig == "" {
-		var errDetail string
-		ver, errDetail, err = probeBinaryVersion(ctx, s, name, binPath)
-		if err != nil {
-			return CheckResult{}, err
-		}
-		if errDetail != "" {
-			return CheckResult{Name: name, Status: "fail", Details: "could not verify installed Go binary: " + errDetail, Path: binPath, Condition: "broken"}, nil
-		}
+	ver, errDetail, err := readBinaryVersion(ctx, s, name, binPath, meta)
+	if err != nil {
+		return CheckResult{}, err
 	}
-	if ver == "" || (ver == "dev" && dig == "") {
+	if errDetail != "" {
+		return CheckResult{Name: name, Status: "fail", Details: "could not verify installed Go binary: " + errDetail, Path: binPath, Condition: "broken"}, nil
+	}
+	if ver == "" || (ver == "dev" && meta.VCSRevision == "") {
 		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary is missing build metadata; run mise run deploy", Path: binPath, Condition: "stale"}, nil
 	}
-	if sourceDotDir != "" && sourceVersion == "" && sourceDigest == "" {
-		return CheckResult{Name: name, Status: "fail", Details: "could not determine source version or digest to verify installed binary", Path: binPath, Condition: "broken"}, nil
-	}
-	if sourceDigest != "" && dig != "" && dig != sourceDigest {
-		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary differs from source; run mise run deploy", Path: binPath, Condition: "stale"}, nil
-	}
-	if sourceVersion != "" && ver != sourceVersion {
+	if sourceVer != "" && ver != sourceVer {
 		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed version differs from source", Path: binPath, Condition: "stale"}, nil
 	}
-	if sourceDotDir != "" && dig == "" {
-		if sourceVersion == "" {
-			return CheckResult{Name: name, Status: "fail", Details: "could not read git tag to verify installed release binary", Path: binPath, Condition: "broken"}, nil
-		}
-		return verifyReleaseTagFreshness(name, binPath, tagCheck)
+	if meta.VCSRevision != "" {
+		return checkVCSBinaryFreshness(name, binPath, meta, refCheck, committedCheck)
 	}
-	return CheckResult{Name: name, Status: "pass", Details: "installed Go binary matches source", Path: binPath, Condition: "healthy"}, nil
+	if src != "" && sourceVer == "" {
+		return CheckResult{Name: name, Status: "fail", Details: "could not read git tag to verify installed release binary", Path: binPath, Condition: "broken"}, nil
+	}
+	var check func() (tagTreeStatus, string, error)
+	if refCheck != nil {
+		check = func() (tagTreeStatus, string, error) { return refCheck("v" + sourceVer) }
+	}
+	return verifyRefFreshness(name, binPath, "installed release binary matches git tag", check)
+}
+
+func checkVCSBinaryFreshness(
+	name, binPath string,
+	meta buildinfo.BinaryMeta,
+	refCheck func(ref string) (tagTreeStatus, string, error),
+	committedCheck func(rev string) (tagTreeStatus, string, error),
+) (CheckResult, error) {
+	if meta.VCSModified {
+		return checkDirtyBinaryFreshness(name, binPath, meta.VCSRevision, committedCheck)
+	}
+	var check func() (tagTreeStatus, string, error)
+	if refCheck != nil {
+		check = func() (tagTreeStatus, string, error) { return refCheck(meta.VCSRevision) }
+	}
+	return verifyRefFreshness(name, binPath, "installed Go binary matches source", check)
+}
+
+func checkDirtyBinaryFreshness(name, binPath, rev string, committedCheck func(rev string) (tagTreeStatus, string, error)) (CheckResult, error) {
+	dirtyWarn := CheckResult{
+		Name:      name,
+		Status:    "warn",
+		Details:   "installed binary was built from uncommitted changes; commit and run mise run deploy to verify freshness",
+		Path:      binPath,
+		Condition: "dirty",
+	}
+	if committedCheck == nil {
+		return dirtyWarn, nil
+	}
+	status, detail, cerr := committedCheck(rev)
+	if cerr != nil {
+		return CheckResult{}, cerr
+	}
+	switch status {
+	case tagTreeStale:
+		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary differs from committed source; run mise run deploy", Path: binPath, Condition: "stale"}, nil
+	case tagTreeUnknown:
+		details := "could not verify committed source drift"
+		if detail != "" {
+			details += ": " + detail
+		}
+		return CheckResult{Name: name, Status: "fail", Details: details, Path: binPath, Condition: "broken"}, nil
+	default:
+		return dirtyWarn, nil
+	}
 }
 
 func isRegularFile(p string) bool {
@@ -405,54 +481,28 @@ func isRegularFile(p string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func binaryFreshnessChecks(ctx context.Context, s *app.State, home, src, dotDir, sourceVer, sourceDig string, digErr error) ([]CheckResult, error) {
-	if digErr != nil {
-		return []CheckResult{{Name: "dot", Status: "fail", Details: "could not hash Go source tree", Condition: "broken"}}, nil //nolint:nilerr // report digest error as a doctor check result
-	}
-	tagChecked := false
-	var tagStatus tagTreeStatus
-	var tagDetail string
-	var tagErr error
-	tagCheck := func() (tagTreeStatus, string, error) {
-		if !tagChecked {
-			tagChecked = true
-			tagStatus, tagDetail, tagErr = checkDotSourceAgainstTag(ctx, s, src, sourceVer)
-		}
-		return tagStatus, tagDetail, tagErr
-	}
-	dotRes, err := checkBinaryFreshness(ctx, s, "dot", filepath.Join(home, ".local", "bin", "dot"), dotDir, sourceVer, sourceDig, tagCheck)
-	if err != nil {
-		return nil, err
-	}
-	return []CheckResult{dotRes}, nil
-}
-
 func checkInstalledBinaries(ctx context.Context, s *app.State, home, src string) ([]CheckResult, error) {
-	dotDir := filepath.Join(src, "dot")
-	var sourceVer, sourceDig string
-	var digErr error
-	g, gctx := errgroup.WithContext(ctx)
-	g.Go(func() error {
-		if _, ok := s.Runner.Which("git"); !ok {
-			return nil
-		}
-		tagRes, tagErrMsg, tagCerr := probeCmd(gctx, s, []string{"git", "-C", src, "describe", "--tags", "--abbrev=0", "--match", "v*"}, probeTimeout)
+	sourceVer := ""
+	if _, ok := s.Runner.Which("git"); ok {
+		tagRes, tagErrMsg, tagCerr := probeCmd(ctx, s, []string{"git", "-C", src, "describe", "--tags", "--abbrev=0", "--match", "v*"}, probeTimeoutFor(s))
 		if tagCerr != nil {
-			return tagCerr
+			return nil, tagCerr
 		}
 		if tagErrMsg == "" && tagRes.ReturnCode == 0 {
 			sourceVer = strings.TrimPrefix(strings.TrimSpace(tagRes.Stdout), "v")
 		}
-		return nil
-	})
-	g.Go(func() error {
-		sourceDig, digErr = buildinfo.ComputeSourceDigest(dotDir)
-		return nil
-	})
-	if err := g.Wait(); err != nil {
+	}
+	refCheck := func(ref string) (tagTreeStatus, string, error) {
+		return checkDotSourceAgainstRef(ctx, s, src, ref)
+	}
+	committedCheck := func(rev string) (tagTreeStatus, string, error) {
+		return checkDotCommittedDrift(ctx, s, src, rev)
+	}
+	dotRes, err := checkBinaryFreshness(ctx, s, "dot", filepath.Join(home, ".local", "bin", "dot"), src, sourceVer, refCheck, committedCheck)
+	if err != nil {
 		return nil, err
 	}
-	return binaryFreshnessChecks(ctx, s, home, src, dotDir, sourceVer, sourceDig, digErr)
+	return []CheckResult{dotRes}, nil
 }
 
 func installedBinaryResults(ctx context.Context, s *app.State, home, src string) ([]CheckResult, error) {
@@ -460,7 +510,8 @@ func installedBinaryResults(ctx context.Context, s *app.State, home, src string)
 	if !isRegularFile(filepath.Join(dotDir, "go.mod")) {
 		return []CheckResult{{Name: "dot", Status: "skip", Details: "chezmoi source is not a Go dot checkout", Condition: "skipped"}}, nil
 	}
-	if buildinfo.Stamp == "" && buildinfo.EffectiveVersion() == "dev" {
+	rev, _ := buildinfo.CurrentVCS()
+	if rev == "" && buildinfo.EffectiveVersion() == "dev" {
 		return []CheckResult{{Name: "dot", Status: "skip", Details: "running from a source checkout; check the deployed dot instead", Condition: "skipped"}}, nil
 	}
 	return checkInstalledBinaries(ctx, s, home, src)
@@ -474,7 +525,7 @@ func installResults(ctx context.Context, s *app.State) ([]CheckResult, error) {
 	if _, ok := s.Runner.Which("chezmoi"); !ok {
 		return []CheckResult{{Name: "dot", Status: "skip", Details: "chezmoi not installed", Condition: "skipped"}}, nil
 	}
-	srcRes, errMsg, cerr := probeCmd(ctx, s, []string{"chezmoi", "source-path"}, probeTimeout)
+	srcRes, errMsg, cerr := probeCmd(ctx, s, []string{"chezmoi", "source-path"}, probeTimeoutFor(s))
 	if cerr != nil {
 		return nil, cerr
 	}
@@ -520,7 +571,7 @@ func chezmoiConfigResult(ctx context.Context, s *app.State, home, source string)
 	if _, ok := s.Runner.Which("git"); !ok {
 		return CheckResult{}, false, nil
 	}
-	res, errMsg, cerr := probeCmd(ctx, s, []string{"git", "-C", source, "log", "-1", "--format=%ct", "--", ".chezmoi.toml.tmpl"}, probeTimeout)
+	res, errMsg, cerr := probeCmd(ctx, s, []string{"git", "-C", source, "log", "-1", "--format=%ct", "--", ".chezmoi.toml.tmpl"}, probeTimeoutFor(s))
 	if cerr != nil {
 		return CheckResult{}, false, cerr
 	}

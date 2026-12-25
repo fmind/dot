@@ -267,9 +267,6 @@ func TestGoreleaserLDFlagsMatchBuildinfoVersion(t *testing.T) {
 	if want := modPath + "/internal/buildinfo.Version"; buildinfo.VersionTarget != want {
 		t.Fatalf("buildinfo.VersionTarget = %q, want %q", buildinfo.VersionTarget, want)
 	}
-	if want := modPath + "/internal/buildinfo.Stamp"; buildinfo.StampTarget != want {
-		t.Fatalf("buildinfo.StampTarget = %q, want %q", buildinfo.StampTarget, want)
-	}
 	gr := readYAMLMap(t, filepath.Join(root, ".goreleaser.yaml"))
 	gomod, _ := gr["gomod"].(map[string]any)
 	if gomod["dir"] != "dot" {
@@ -480,19 +477,20 @@ func TestLanguageMinorAndGovulncheckPinsAgree(t *testing.T) {
 	}
 }
 
-func TestEmbeddedReviewSchemaMatchesSkillSchema(t *testing.T) {
+func TestEmbeddedReviewSchemaIsSingleSourced(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	embedded, err := os.ReadFile(filepath.Join(root, "dot/internal/review/review.schema.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	skill, err := os.ReadFile(filepath.Join(root, "skills/agent-harnesses/references/headless-review/references/review.schema.json"))
-	if err != nil {
-		t.Fatal(err)
+	var doc map[string]any
+	if err := yaml.Unmarshal(embedded, &doc); err != nil {
+		t.Fatalf("embedded review.schema.json is invalid JSON: %v", err)
 	}
-	if diff := cmp.Diff(string(skill), string(embedded)); diff != "" {
-		t.Fatalf("review.schema.json drifted (-skill +embedded):\n%s", diff)
+	dup := filepath.Join(root, "skills/agent-harnesses/references/headless-review/references/review.schema.json")
+	if _, err := os.Stat(dup); err == nil {
+		t.Fatalf("duplicate schema must remain removed: %s", dup)
 	}
 }
 

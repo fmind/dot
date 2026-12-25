@@ -185,7 +185,6 @@ var DoctorTools = []string{
 	"trivy",
 	"ty",
 	"typst",
-	"typstyle",
 	"uv",
 	"vale",
 	"witr",

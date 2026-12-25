@@ -1,0 +1,246 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/report"
+)
+
+// StarterYAML is the annotated default configuration written by `dot config init`.
+const StarterYAML = `# Local workstation configuration for dot (~/.config/dot.yaml).
+# All keys are optional. Lists replace built-in defaults except auth.workspace.extra_scopes.
+# Inspect effective settings with: dot config
+# Validate this file and any dot.*.yaml profiles with: dot config --check
+
+auth:
+  login:
+    - github
+    - gcp
+    - workspace
+  workspace:
+    extra_scopes: []
+
+pull:
+  directories:
+    - ~/fmind
+
+trust:
+  github_owners:
+    - fmind
+  agy_projects:
+    - ~/.local/share/chezmoi
+
+privacy:
+  allowed_tokens: []
+
+review:
+  model: gemini-helium
+  effort: medium
+  timeout: 20m
+`
+
+// CheckOptions configures `dot config --check`.
+type CheckOptions struct {
+	Home      string
+	ConfigArg string
+	Explicit  bool
+	Stdout    io.Writer
+	ColorMode report.ColorMode
+	AsJSON    bool
+	Quiet     bool
+}
+
+// CheckFileResult records the validation status of one config file or defaults fallback.
+type CheckFileResult struct {
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+// InitOptions configures `dot config init`.
+type InitOptions struct {
+	Home      string
+	ConfigArg string
+	Stdout    io.Writer
+	ColorMode report.ColorMode
+	DryRun    bool
+	Force     bool
+	AsJSON    bool
+}
+
+// DiscoverProfilePaths returns sorted ~/.config/dot.<name>.yaml profile paths under home.
+func DiscoverProfilePaths(home string) ([]string, error) {
+	cfgDir := filepath.Join(home, ".config")
+	entries, err := os.ReadDir(cfgDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read %s: %w", cfgDir, err)
+	}
+	var out []string
+	for _, de := range entries {
+		name := de.Name()
+		if strings.HasPrefix(name, "dot.") && strings.HasSuffix(name, ".yaml") && name != "dot.yaml" {
+			out = append(out, filepath.Join(cfgDir, name))
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func checkOneConfig(arg, home string) CheckFileResult {
+	res, err := LoadInHome(arg, home)
+	if err != nil {
+		path := arg
+		if path == "" {
+			path = filepath.Join(home, ".config", "dot.yaml")
+		}
+		return CheckFileResult{Path: path, Status: "error", Error: err.Error()}
+	}
+	if !res.Exists {
+		return CheckFileResult{Path: res.Path, Status: "defaults"}
+	}
+	return CheckFileResult{Path: res.Path, Status: "ok"}
+}
+
+// RunCheck validates either one explicit config path or the default dot.yaml plus all dot.*.yaml profiles.
+func RunCheck(opts CheckOptions) error {
+	var results []CheckFileResult
+	if opts.Explicit || opts.ConfigArg != "" {
+		results = []CheckFileResult{checkOneConfig(opts.ConfigArg, opts.Home)}
+	} else {
+		results = append(results, checkOneConfig("", opts.Home))
+		profiles, err := DiscoverProfilePaths(opts.Home)
+		if err != nil {
+			return err
+		}
+		for _, p := range profiles {
+			results = append(results, checkOneConfig(p, opts.Home))
+		}
+	}
+	passed := true
+	shown := make([]CheckFileResult, 0, len(results))
+	for _, r := range results {
+		if r.Status == "error" {
+			passed = false
+		}
+		if !opts.Quiet || r.Status == "error" {
+			shown = append(shown, r)
+		}
+	}
+	if opts.AsJSON {
+		if err := report.WriteJSON(opts.Stdout, struct {
+			Mode   string            `json:"mode"`
+			Passed bool              `json:"passed"`
+			Files  []CheckFileResult `json:"files"`
+		}{
+			Mode:   "check",
+			Passed: passed,
+			Files:  shown,
+		}); err != nil {
+			return err
+		}
+	} else if err := writeCheckText(opts.Stdout, shown, opts.Home, opts.ColorMode); err != nil {
+		return err
+	}
+	if !passed {
+		return &errs.SilentExitError{Code: 1}
+	}
+	return nil
+}
+
+func writeCheckText(w io.Writer, shown []CheckFileResult, home string, colorMode report.ColorMode) error {
+	color := report.UseColorMode(w, colorMode)
+	for _, r := range shown {
+		disp := report.DisplayPathInHome(r.Path, home)
+		var line string
+		switch r.Status {
+		case "error":
+			line = report.Style("✗", "fail", color) + " " + report.Style(disp, "bold", color) + ": " + r.Error + "\n"
+		case "defaults":
+			line = report.Style("✓", "dim", color) + " built-in defaults (no " + disp + ")\n"
+		default:
+			line = report.Style("✓", "pass", color) + " " + report.Style(disp, "bold", color) + ": ok\n"
+		}
+		if _, err := io.WriteString(w, line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RunInit writes the annotated starter configuration file unless it already exists (without --force).
+func RunInit(opts InitOptions) error {
+	target, _, err := filePathInHome(opts.ConfigArg, opts.Home)
+	if err != nil {
+		return err
+	}
+	parent := filepath.Dir(target)
+	if _, err := fsx.RejectSymlinkOutputPath(target, nil); err != nil {
+		return err
+	}
+	_, statErr := os.Lstat(target)
+	existed := statErr == nil
+	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return fmt.Errorf("inspect %s: %w", target, statErr)
+	}
+	if existed && !opts.Force {
+		return errs.NewConflict(
+			"config file already exists: "+report.DisplayPathInHome(target, opts.Home),
+			"Pass --force to overwrite or inspect with `dot config`.",
+		)
+	}
+	if opts.DryRun {
+		if opts.AsJSON {
+			return report.WriteJSON(opts.Stdout, struct {
+				Mode        string `json:"mode"`
+				Path        string `json:"path"`
+				Created     bool   `json:"created"`
+				Overwritten bool   `json:"overwritten"`
+				Content     string `json:"content"`
+			}{
+				Mode:    "dry_run",
+				Path:    target,
+				Content: StarterYAML,
+			})
+		}
+		_, err := io.WriteString(opts.Stdout, StarterYAML)
+		return err
+	}
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", parent, err)
+	}
+	if err := fsx.WriteAtomicFile(target, []byte(StarterYAML), 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", target, err)
+	}
+	if opts.AsJSON {
+		return report.WriteJSON(opts.Stdout, struct {
+			Mode        string `json:"mode"`
+			Path        string `json:"path"`
+			Created     bool   `json:"created"`
+			Overwritten bool   `json:"overwritten"`
+		}{
+			Mode:        "apply",
+			Path:        target,
+			Created:     !existed,
+			Overwritten: existed,
+		})
+	}
+	verb := "created"
+	if existed {
+		verb = "overwritten"
+	}
+	color := report.UseColorMode(opts.Stdout, opts.ColorMode)
+	disp := report.DisplayPathInHome(target, opts.Home)
+	_, err = fmt.Fprintf(opts.Stdout, "%s %s: %s\n", report.Style("+", "pass", color), report.Style(disp, "bold", color), verb)
+	return err
+}

@@ -1,7 +1,9 @@
 package skills_test
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/testkit"
@@ -15,23 +17,6 @@ func runASTCheck(tb testing.TB, relPath, pyCheck string) {
 	if res.ExitCode != 0 {
 		tb.Fatalf("AST check failed for %s:\n%s%s", relPath, res.Stdout, res.Stderr)
 	}
-}
-
-func TestOrchestratorTemplateContracts(t *testing.T) {
-	t.Parallel()
-	runASTCheck(t, "skills/agent-harnesses/references/antigravity-sdk/templates/orchestrator.py", `
-import ast, pathlib, sys
-tree = ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-classes = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
-funcs = {n.name: n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
-names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-assert "OrchestratorError" in classes
-assert "READ_TOOLS" in names
-assert {"BrokenPipeError", "KeyboardInterrupt"} <= names
-cli_fn = funcs["cli"]
-assert len(cli_fn.args.args) == 1 and cli_fn.args.args[0].arg == "argv"
-assert cli_fn.returns is not None and ast.unparse(cli_fn.returns) == "int"
-`)
 }
 
 func TestTelemetryTemplateContracts(t *testing.T) {
@@ -68,7 +53,7 @@ assert kw.get("extra") == "'forbid'" and kw.get("frozen") == "True" and kw.get("
 `)
 }
 
-func TestInitLibraryAndInitCLIAndMCPServerContracts(t *testing.T) {
+func TestInitLibraryAndInitCLIContracts(t *testing.T) {
 	t.Parallel()
 	runASTCheck(t, "skills/python/references/foundation/templates/init-library.py", `
 import ast, pathlib, sys
@@ -83,14 +68,25 @@ all_names = [e.value for n in tree.body if isinstance(n, ast.Assign) for t in n.
 assert all_names
 assert any((isinstance(n, ast.Attribute) and n.attr == "suppress") or (isinstance(n, ast.Name) and n.id == "suppress") for n in ast.walk(tree))
 `)
-	runASTCheck(t, "skills/agent-frameworks/references/mcp/templates/server.py", `
-import ast, pathlib, sys
-tree = ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-all_names = [e.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name) and t.id == "__all__" and isinstance(n.value, (ast.List, ast.Tuple)) for e in n.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
-assert all_names
-names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-assert {"KeyboardInterrupt", "OSError"} <= names
-calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "error"]
-assert any(c.args and isinstance(c.args[0], ast.Constant) and "--host" in str(c.args[0].value) for c in calls)
-`)
+}
+
+func TestHTMLPageTemplateSourceContracts(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/write/references/html/templates/page.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	lines := splitLines(src)
+	if len(lines) == 0 || lines[0] != "#!/usr/bin/env -S uv run --quiet --no-project --script" {
+		t.Fatalf("bad shebang: %q", lines)
+	}
+	if strings.Contains(src, "from __future__ import annotations") {
+		t.Fatal("page.py must not use from __future__ import annotations")
+	}
+	for _, req := range []string{"dataclass(slots=True, frozen=True)", "<!--", "is_symlink", "argv: Sequence[str] | None = None", "tailwindcss-extra"} {
+		if !strings.Contains(src, req) {
+			t.Fatalf("page.py missing %q", req)
+		}
+	}
 }

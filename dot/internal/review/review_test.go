@@ -85,6 +85,7 @@ func TestCodeModeSafeGitFlagsAndEffort(t *testing.T) {
 		Effort:           "medium",
 		Timeout:          "5m",
 		SkipContextCheck: true,
+		AsJSON:           true,
 		Cwd:              repo,
 	})
 	if err != nil {
@@ -153,6 +154,7 @@ func TestCodeModeDefaultsBaseAndParallelMultiAgent(t *testing.T) {
 		Agents:           []string{"code", "security", "code"},
 		Base:             "origin/main",
 		SkipContextCheck: true,
+		AsJSON:           true,
 		Cwd:              repo,
 	})
 	if err != nil {
@@ -1015,4 +1017,445 @@ func TestAllowRepoMCPContract(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestPreflightErrorsAndLockfileDiffExclusion(t *testing.T) {
+	t.Parallel()
+
+	// Non-git directory returns NotGitWorkTreeError with recovery hint.
+	nonGit := t.TempDir()
+	rNonGit := &testkit.FakeRunner{
+		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		RunFn: func(_ []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{ReturnCode: 128, Stderr: "fatal: not a git repository (or any of the parent directories): .git"}, nil
+		},
+	}
+	err := review.Run(t.Context(), newState(t.TempDir(), rNonGit, &bytes.Buffer{}), review.Options{
+		Mode:             "code",
+		Agents:           []string{"code"},
+		SkipContextCheck: true,
+		Cwd:              nonGit,
+	})
+	if _, ok := errors.AsType[*errs.NotGitWorkTreeError](err); !ok {
+		t.Fatalf("expected NotGitWorkTreeError outside git repo, got %T: %v", err, err)
+	}
+
+	// .agents/mcp_config.json without --allow-repo-mcp returns conflict CodedError mentioning --allow-repo-mcp.
+	repo := t.TempDir()
+	mcp := filepath.Join(repo, ".agents", "mcp_config.json")
+	if err := os.MkdirAll(filepath.Dir(mcp), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mcp, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = review.Run(t.Context(), newState(t.TempDir(), &testkit.FakeRunner{
+		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if slices.Contains(args, "rev-parse") {
+				return runner.CommandResult{Stdout: repo + "\n"}, nil
+			}
+			return runner.CommandResult{}, nil
+		},
+	}, &bytes.Buffer{}), review.Options{
+		Mode:             "code",
+		Agents:           []string{"code"},
+		SkipContextCheck: true,
+		Cwd:              repo,
+	})
+	if ce, ok := errors.AsType[*errs.CodedError](err); !ok || ce.Code != "conflict" || !strings.Contains(ce.Hint, "--allow-repo-mcp") {
+		t.Fatalf("expected conflict CodedError with --allow-repo-mcp hint, got %T: %v", err, err)
+	}
+
+	// Real git repo: modified mise.lock is excluded from working.diff while main.go is kept, and files.txt lists both.
+	gitRepo := t.TempDir()
+	gitBin := testkit.RequireNativeBinary(t, "git")
+	home := t.TempDir()
+	gitEnv := testkit.CleanGitEnv(home, "")
+	runGit := func(args ...string) {
+		t.Helper()
+		res := testkit.Run(t, testkit.RunOpts{Dir: gitRepo, Env: gitEnv}, gitBin, args...)
+		if res.ExitCode != 0 {
+			t.Fatalf("git %v failed (%d): %s%s", args, res.ExitCode, res.Stdout, res.Stderr)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(gitRepo, "main.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitRepo, "mise.lock"), []byte("old-lock-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("init", "-b", "main")
+	runGit("-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "add", ".")
+	runGit("-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-m", "init")
+	if err := os.WriteFile(filepath.Join(gitRepo, "main.go"), []byte("package main\nfunc ok() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitRepo, "mise.lock"), []byte("new-lock-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var diffBody, filesBody string
+	realRunner := runner.NewOSRunner()
+	wrapped := &testkit.FakeRunner{
+		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "git" {
+				return realRunner.Run(t.Context(), args, opts)
+			}
+			for i, a := range args {
+				if a == "--add-dir" && i+1 < len(args) {
+					db, _ := os.ReadFile(filepath.Join(args[i+1], "working.diff"))
+					fb, _ := os.ReadFile(filepath.Join(args[i+1], "files.txt"))
+					diffBody, filesBody = string(db), string(fb)
+				}
+			}
+			return runner.CommandResult{Stdout: `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS"}}`}, nil
+		},
+	}
+	if err := review.Run(t.Context(), newState(home, wrapped, &bytes.Buffer{}), review.Options{
+		Mode:             "code",
+		Agents:           []string{"code"},
+		SkipContextCheck: true,
+		Cwd:              gitRepo,
+	}); err != nil {
+		t.Fatalf("review.Run on real repo failed: %v", err)
+	}
+	if !strings.Contains(diffBody, "func ok()") || strings.Contains(diffBody, "new-lock-token") {
+		t.Fatalf("working.diff should keep main.go and exclude mise.lock:\n%s", diffBody)
+	}
+	if !strings.Contains(filesBody, "mise.lock") || !strings.Contains(filesBody, "main.go") {
+		t.Fatalf("files.txt should still list both files:\n%s", filesBody)
+	}
+}
+
+func TestReviewConfigDefaultsAndOverrides(t *testing.T) {
+	t.Parallel()
+
+	runWith := func(t *testing.T, yamlBody string, opts review.Options) ([]string, error) {
+		t.Helper()
+		home := t.TempDir()
+		repo := t.TempDir()
+		cfgDir := filepath.Join(home, ".config")
+		if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if yamlBody != "" {
+			if err := os.WriteFile(filepath.Join(cfgDir, "dot.yaml"), []byte(yamlBody), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var agyArgs []string
+		r := &testkit.FakeRunner{
+			Bins: map[string]string{"agy": "/usr/bin/agy"},
+			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+				if args[0] == "git" {
+					if slices.Contains(args, "rev-parse") {
+						return runner.CommandResult{Stdout: repo + "\n"}, nil
+					}
+					return runner.CommandResult{Stdout: ""}, nil
+				}
+				agyArgs = args
+				return runner.CommandResult{Stdout: `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS"}}`}, nil
+			},
+		}
+		opts.Mode = "code"
+		opts.SkipContextCheck = true
+		opts.Cwd = repo
+		var out bytes.Buffer
+		err := review.Run(t.Context(), newState(home, r, &out), opts)
+		return agyArgs, err
+	}
+
+	argVal := func(args []string, flag string) (string, bool) {
+		for i := range len(args) - 1 {
+			if args[i] == flag {
+				return args[i+1], true
+			}
+		}
+		return "", false
+	}
+
+	t.Run("dot_yaml_defaults_apply", func(t *testing.T) {
+		t.Parallel()
+		args, err := runWith(t, "review:\n  model: gemini-neon\n  effort: high\n  timeout: 12m\n", review.Options{})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if m, _ := argVal(args, "--model"); m != "gemini-neon" {
+			t.Fatalf("model = %q, want gemini-neon (args=%v)", m, args)
+		}
+		if e, _ := argVal(args, "--effort"); e != "high" {
+			t.Fatalf("effort = %q, want high (args=%v)", e, args)
+		}
+		if to, _ := argVal(args, "--print-timeout"); to != "12m" {
+			t.Fatalf("timeout = %q, want 12m (args=%v)", to, args)
+		}
+	})
+
+	t.Run("cli_flags_override_dot_yaml", func(t *testing.T) {
+		t.Parallel()
+		args, err := runWith(t, "review:\n  model: gemini-neon\n  effort: high\n  timeout: 12m\n", review.Options{
+			Model:   "gemini-hydrogen",
+			Effort:  "low",
+			Timeout: "5m",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if m, _ := argVal(args, "--model"); m != "gemini-hydrogen" {
+			t.Fatalf("model = %q, want gemini-hydrogen", m)
+		}
+		if e, _ := argVal(args, "--effort"); e != "low" {
+			t.Fatalf("effort = %q, want low", e)
+		}
+		if to, _ := argVal(args, "--print-timeout"); to != "5m" {
+			t.Fatalf("timeout = %q, want 5m", to)
+		}
+	})
+
+	t.Run("cli_suffixed_model_with_config_effort_omits_effort", func(t *testing.T) {
+		t.Parallel()
+		args, err := runWith(t, "review:\n  effort: high\n", review.Options{Model: "gemini-helium-low"})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if m, _ := argVal(args, "--model"); m != "gemini-helium-low" {
+			t.Fatalf("model = %q, want gemini-helium-low", m)
+		}
+		if _, hasEffort := argVal(args, "--effort"); hasEffort {
+			t.Fatalf("expected --effort omitted for suffixed CLI model, got %v", args)
+		}
+	})
+
+	t.Run("cli_unsuffixed_model_with_config_suffixed_model_defaults_effort", func(t *testing.T) {
+		t.Parallel()
+		args, err := runWith(t, "review:\n  model: gemini-neon-high\n", review.Options{Model: "gemini-helium"})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if e, _ := argVal(args, "--effort"); e != "medium" {
+			t.Fatalf("effort = %q, want medium (args=%v)", e, args)
+		}
+	})
+
+	t.Run("cli_effort_conflicts_with_config_suffixed_model", func(t *testing.T) {
+		t.Parallel()
+		_, err := runWith(t, "review:\n  model: gemini-neon-high\n", review.Options{Effort: "low"})
+		if _, ok := errors.AsType[*errs.UsageError](err); !ok {
+			t.Fatalf("expected UsageError, got %T: %v", err, err)
+		}
+	})
+
+	t.Run("invalid_dot_yaml_fails_closed", func(t *testing.T) {
+		t.Parallel()
+		_, err := runWith(t, "review:\n  effort: invalid\n", review.Options{})
+		if err == nil || !strings.Contains(err.Error(), "validation error") {
+			t.Fatalf("expected validation error, got %v", err)
+		}
+	})
+}
+
+func TestPrintSchema(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	st := &app.State{
+		Home:   t.TempDir(),
+		Runner: &testkit.FakeRunner{},
+		Stdin:  strings.NewReader(""),
+		Stdout: &out,
+		Stderr: &bytes.Buffer{},
+	}
+	if err := review.Run(t.Context(), st, review.Options{PrintSchema: true}); err != nil {
+		t.Fatalf("PrintSchema failed: %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatalf("PrintSchema emitted invalid JSON: %v\n%s", err, out.String())
+	}
+	if _, ok := doc["properties"]; !ok {
+		t.Fatalf("PrintSchema missing schema properties: %s", out.String())
+	}
+	if _, ok := errors.AsType[*errs.UsageError](review.Run(t.Context(), st, review.Options{PrintSchema: true, Base: "main"})); !ok {
+		t.Fatal("expected UsageError when combining PrintSchema with Base")
+	}
+}
+
+func TestDefaultSchemaPathForwardedToAgy(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	extract := filepath.Join(tmp, "extract.md")
+	if err := os.WriteFile(extract, []byte("# Claim\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var seenArgs []string
+	st := &app.State{
+		Home:   tmp,
+		Stdin:  strings.NewReader(""),
+		Stdout: &bytes.Buffer{},
+		Stderr: &bytes.Buffer{},
+		Runner: &testkit.FakeRunner{
+			Bins: map[string]string{"agy": "/usr/bin/agy"},
+			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+				seenArgs = append([]string(nil), args...)
+				return runner.CommandResult{Stdout: `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS"}}`}, nil
+			},
+		},
+	}
+	if err := review.Run(t.Context(), st, review.Options{Mode: "factcheck", Extract: extract, SkipContextCheck: true}); err != nil {
+		t.Fatal(err)
+	}
+	idx := slices.Index(seenArgs, "--json-schema")
+	if idx < 0 || idx+1 >= len(seenArgs) || !strings.HasSuffix(seenArgs[idx+1], "review.schema.json") {
+		t.Fatalf("expected embedded review.schema.json in agy args, got %v", seenArgs)
+	}
+}
+
+func TestTextSummaryFailOnAndDryRun(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	home := t.TempDir()
+
+	// Usage errors for invalid --fail-on and --print-schema conflicts.
+	for _, tc := range []review.Options{
+		{Mode: "code", FailOn: "warn"},
+		{PrintSchema: true, DryRun: true},
+		{PrintSchema: true, FailOn: "block"},
+	} {
+		var out bytes.Buffer
+		if _, ok := errors.AsType[*errs.UsageError](review.Run(t.Context(), newState(home, &testkit.FakeRunner{Bins: map[string]string{"agy": "/usr/bin/agy"}}, &out), tc)); !ok {
+			t.Fatalf("expected UsageError for %+v", tc)
+		}
+	}
+
+	// Single-agent default text summary with findings, deletions, unverified, and --fail-on gating.
+	singlePayload := `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"REVISE","summary":"needs cleanup","findings":[{"severity":"P1","id":"F-1","rule":"R1","loc":"a.go:10","conf":"high","issue":"unchecked err","evidence":"line 10","fix":"handle err"}],"deletions":["old.go"],"unverified":["live api"]}}`
+	rSingle := &testkit.FakeRunner{
+		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "git" {
+				if slices.Contains(args, "rev-parse") {
+					return runner.CommandResult{Stdout: repo + "\n"}, nil
+				}
+				return runner.CommandResult{Stdout: ""}, nil
+			}
+			return runner.CommandResult{Stdout: singlePayload}, nil
+		},
+	}
+
+	var out bytes.Buffer
+	// Default (no --fail-on) exits 0 and emits readable text summary.
+	if err := review.Run(t.Context(), newState(home, rSingle, &out), review.Options{
+		Mode: "code", SkipContextCheck: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("single text review failed: %v", err)
+	}
+	for _, want := range []string{"REVISE review (fmind-review-code): needs cleanup", "SEVERITY", "F-1", "a.go:10", "unchecked err", "fix: handle err", "old.go", "live api"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in text summary:\n%s", want, out.String())
+		}
+	}
+
+	// Quiet omits fix/deletions/unverified details.
+	out.Reset()
+	if err := review.Run(t.Context(), newState(home, rSingle, &out), review.Options{
+		Mode: "code", SkipContextCheck: true, Quiet: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("quiet text review failed: %v", err)
+	}
+	if strings.Contains(out.String(), "fix:") || strings.Contains(out.String(), "old.go") || strings.Contains(out.String(), "live api") {
+		t.Fatalf("quiet summary leaked verbose sections:\n%s", out.String())
+	}
+
+	// --fail-on block passes on REVISE; --fail-on revise exits 1 (SilentExitError).
+	out.Reset()
+	if err := review.Run(t.Context(), newState(home, rSingle, &out), review.Options{
+		Mode: "code", SkipContextCheck: true, FailOn: "block", Cwd: repo,
+	}); err != nil {
+		t.Fatalf("--fail-on block should pass on REVISE, got %v", err)
+	}
+	out.Reset()
+	err := review.Run(t.Context(), newState(home, rSingle, &out), review.Options{
+		Mode: "code", SkipContextCheck: true, FailOn: "revise", AsJSON: true, Cwd: repo,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || !strings.Contains(out.String(), `"verdict":"REVISE"`) {
+		t.Fatalf("--fail-on revise json = (err=%v, out=%q), want SilentExitError(1) with JSON verdict", err, out.String())
+	}
+
+	// Multi-agent text summary + combined findings table + --fail-on block exits 1 on BLOCK.
+	rMulti := &testkit.FakeRunner{
+		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "git" {
+				if slices.Contains(args, "rev-parse") {
+					return runner.CommandResult{Stdout: repo + "\n"}, nil
+				}
+				return runner.CommandResult{Stdout: ""}, nil
+			}
+			for i, a := range args {
+				if a == "--agent" && i+1 < len(args) && args[i+1] == "fmind-review-security" {
+					return runner.CommandResult{Stdout: `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"BLOCK","summary":"critical vuln","findings":[{"severity":"P0","id":"S-1","rule":"SEC1","loc":"auth.go:5","conf":"high","issue":"bypass","evidence":"e","fix":"f"}]}}`}, nil
+				}
+			}
+			return runner.CommandResult{Stdout: `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS","summary":"clean","findings":[]}}`}, nil
+		},
+	}
+	out.Reset()
+	err = review.Run(t.Context(), newState(home, rMulti, &out), review.Options{
+		Mode: "code", Agents: []string{"code", "security"}, SkipContextCheck: true, FailOn: "block", Cwd: repo,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("multi-agent --fail-on block expected SilentExitError(1), got %v", err)
+	}
+	for _, want := range []string{"BLOCK review (2 agents)", "AGENT", "fmind-review-code", "fmind-review-security", "S-1", "bypass"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in multi-agent text summary:\n%s", want, out.String())
+		}
+	}
+
+	// --dry-run (code and factcheck, text and JSON) never executes agy.
+	rDry := &testkit.FakeRunner{
+		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "git" {
+				if slices.Contains(args, "rev-parse") {
+					return runner.CommandResult{Stdout: repo + "\n"}, nil
+				}
+				if slices.Contains(args, "diff") {
+					return runner.CommandResult{Stdout: "diff --git a/x b/x\n"}, nil
+				}
+				return runner.CommandResult{Stdout: ""}, nil
+			}
+			t.Fatalf("agy must not run during --dry-run: %v", args)
+			return runner.CommandResult{}, nil
+		},
+	}
+	out.Reset()
+	if err := review.Run(t.Context(), newState(home, rDry, &out), review.Options{
+		Mode: "code", Agents: []string{"code", "security"}, SkipContextCheck: true, DryRun: true, AsJSON: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("code dry-run json failed: %v", err)
+	}
+	var dryDoc struct {
+		Mode          string     `json:"mode"`
+		ReviewMode    string     `json:"review_mode"`
+		EvidenceBytes int        `json:"evidence_bytes"`
+		Commands      [][]string `json:"commands"`
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &dryDoc); uerr != nil || dryDoc.Mode != "dry_run" || dryDoc.ReviewMode != "code" || dryDoc.EvidenceBytes == 0 || len(dryDoc.Commands) != 2 {
+		t.Fatalf("unexpected code dry-run json: err=%v doc=%+v raw=%s", uerr, dryDoc, out.String())
+	}
+
+	extract := filepath.Join(t.TempDir(), "extract.md")
+	if err := os.WriteFile(extract, []byte("# Facts\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := review.Run(t.Context(), newState(home, rDry, &out), review.Options{
+		Mode: "factcheck", Extract: extract, DryRun: true,
+	}); err != nil {
+		t.Fatalf("factcheck dry-run text failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "dry-run review (factcheck)") || !strings.Contains(out.String(), "fmind-review-factcheck") {
+		t.Fatalf("unexpected factcheck dry-run text:\n%s", out.String())
+	}
 }

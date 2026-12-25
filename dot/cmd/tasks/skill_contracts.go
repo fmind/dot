@@ -312,7 +312,7 @@ func skillFindings(root string, sk skillSource, validSupagents map[string]struct
 	if meta["name"] != sk.name {
 		findings = append(findings, fmt.Sprintf("%s: frontmatter name %v must match its directory %q", rel, meta["name"], sk.name))
 	}
-	if len(declared) == 0 || len(declared) > maxName || !namePattern.MatchString(declared) {
+	if declared == "" || len(declared) > maxName || !namePattern.MatchString(declared) {
 		findings = append(findings, fmt.Sprintf("%s: name must be a lowercase hyphenated identifier of at most %d characters", rel, maxName))
 	}
 	desc, descOK := meta["description"].(string)

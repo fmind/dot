@@ -12,6 +12,8 @@ import (
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 func TestSyncConfigsCheckDiffJSONAndSkillPruning(t *testing.T) {
@@ -379,4 +381,187 @@ func TestModeValidationAndSpecShellSkillEdgeCases(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("two_phase_prevents_partial_writes", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		src := filepath.Join(tmp, "src")
+		home := filepath.Join(tmp, "home")
+		if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(home, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, "configs/a.json"), []byte(`{"target":"~/.a.json","managed":{"x":1}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, "configs/b.json"), []byte(`{"target":"~/.b.json","unknown":1}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux", Write: true}); err == nil {
+			t.Fatal("expected error from invalid b.json")
+		}
+		if _, err := os.Stat(filepath.Join(home, ".a.json")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("a.json must not be written when b.json fails validation: err=%v", err)
+		}
+	})
+
+	t.Run("duplicate_targets_and_duplicate_block_names_rejected", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		src := filepath.Join(tmp, "src")
+		home := filepath.Join(tmp, "home")
+		if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(home, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, "configs/a.json"), []byte(`{"target":"~/.same.json","managed":{"x":1}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, "configs/b.json"), []byte(`{"target":"~/.same.json","managed":{"y":2}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux", Write: true}); err == nil || !strings.Contains(err.Error(), "duplicate target") {
+			t.Fatalf("expected duplicate target error, got %v", err)
+		}
+
+		_ = os.Remove(filepath.Join(src, "configs/b.json"))
+		dupBlock := "- target: \"~/.profile\"\n  blocks:\n    - name: dup\n      position: bottom\n      body: \"export A=1\"\n    - name: dup\n      position: bottom\n      body: \"export B=2\"\n"
+		if err := os.WriteFile(filepath.Join(src, "configs/shell.yaml"), []byte(dupBlock), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux", Write: true}); err == nil || !strings.Contains(err.Error(), "duplicate block") {
+			t.Fatalf("expected duplicate block error, got %v", err)
+		}
+	})
+
+	t.Run("broken_shell_yaml_and_skills_dir_fail_closed", func(t *testing.T) {
+		t.Parallel()
+		for _, kind := range []string{"shell_symlink", "shell_dir", "skills_file", "skills_symlink"} {
+			t.Run(kind, func(t *testing.T) {
+				t.Parallel()
+				tmp := t.TempDir()
+				src := filepath.Join(tmp, "src")
+				home := filepath.Join(tmp, "home")
+				if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(home, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				switch kind {
+				case "shell_symlink":
+					if err := os.Symlink(filepath.Join(tmp, "missing.yaml"), filepath.Join(src, "configs/shell.yaml")); err != nil {
+						t.Fatal(err)
+					}
+				case "shell_dir":
+					if err := os.MkdirAll(filepath.Join(src, "configs/shell.yaml"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				case "skills_file":
+					if err := os.WriteFile(filepath.Join(src, "skills"), []byte("nope"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				case "skills_symlink":
+					if err := os.Symlink(filepath.Join(tmp, "missing-skills"), filepath.Join(src, "skills")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux", Write: true}); err == nil {
+					t.Fatalf("%s: expected fail-closed error", kind)
+				}
+			})
+		}
+	})
+
+	t.Run("retired_skill_without_skill_md_pruned_and_empty_skills_safe", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		home := filepath.Join(tmp, "home")
+		if resolved, err := filepath.EvalSymlinks(tmp); err == nil {
+			home = filepath.Join(resolved, "home")
+		}
+		src := filepath.Join(tmp, "src")
+		leftover := filepath.Join(src, "skills/retired")
+		if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(leftover, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(leftover, ".DS_Store"), []byte("junk"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		catalog := filepath.Join(home, ".agents/skills")
+		if err := os.MkdirAll(catalog, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(catalog, "retired")
+		if err := os.Symlink(leftover, link); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src, Home: home, OSName: "linux", Write: true}); err != nil {
+			t.Fatalf("SyncConfigs leftover skill failed: %v", err)
+		}
+		if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected retired symlink pruned when SKILL.md removed, err=%v", err)
+		}
+
+		// Empty skills dir with no ~/.agents/skills yet must not leave a dangling ~/.gemini/config/skills link.
+		home2 := filepath.Join(tmp, "home2")
+		src2 := filepath.Join(tmp, "src2")
+		for _, d := range []string{home2, filepath.Join(src2, "configs"), filepath.Join(src2, "skills")} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: src2, Home: home2, OSName: "linux", Write: true}); err != nil {
+			t.Fatalf("SyncConfigs empty skills failed: %v", err)
+		}
+		hostLink := filepath.Join(home2, ".gemini/config/skills")
+		if _, err := os.Stat(hostLink); err != nil {
+			t.Fatalf("expected ~/.gemini/config/skills target to exist (not dangling), err=%v", err)
+		}
+	})
+}
+
+func TestSyncRunUsesChezmoiSourcePath(t *testing.T) {
+	home := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		home = resolved
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("CHEZMOI_SOURCE_DIR", "")
+	customSrc := filepath.Join(home, "custom-dot")
+	if err := os.MkdirAll(filepath.Join(customSrc, "configs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(customSrc, "configs/app.json"), []byte(`{"target":"~/.custom.json","managed":{"ok":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	s.Runner = &testkit.FakeRunner{
+		Bins: map[string]string{"chezmoi": "/usr/bin/chezmoi"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if len(args) == 2 && args[0] == "chezmoi" && args[1] == "source-path" {
+				return runner.CommandResult{Stdout: customSrc + "\n"}, nil
+			}
+			return runner.CommandResult{ReturnCode: 1}, nil
+		},
+	}
+	if err := configsync.Run(t.Context(), s, configsync.Options{Check: true, AsJSON: true}); err != nil {
+		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+			t.Fatalf("expected SilentExitError(1) from custom chezmoi source, got %v", err)
+		}
+	} else {
+		t.Fatal("expected drift from custom chezmoi source-path")
+	}
+	if !strings.Contains(out.String(), ".custom.json") {
+		t.Fatalf("expected .custom.json in sync output, got %s", out.String())
+	}
 }

@@ -50,7 +50,7 @@ func TestCheckChezmoiRenderRunsInitAndDryRunApply(t *testing.T) {
 	}
 }
 
-func TestCheckFishCatchesSecondBrokenFile(t *testing.T) {
+func TestCheckFishCatchesAllBrokenFiles(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("fish"); err != nil {
 		t.Skip("fish not installed")
@@ -66,8 +66,51 @@ func TestCheckFishCatchesSecondBrokenFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(fishDir, "b_bad.fish"), []byte("if true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkFish(t.Context(), root, runner.NewOSRunner()); err == nil {
-		t.Fatal("expected checkFish to fail on second broken file")
+	if err := os.WriteFile(filepath.Join(fishDir, "c_bad.fish"), []byte("for x in a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := checkFish(t.Context(), root, runner.NewOSRunner())
+	if err == nil {
+		t.Fatal("expected checkFish to fail on broken files")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "b_bad.fish") || !strings.Contains(msg, "c_bad.fish") {
+		t.Fatalf("expected checkFish to report both broken files, got:\n%s", msg)
+	}
+}
+
+func TestFormatTaskFailurePreservesMultilineAndRemapsShellYAML(t *testing.T) {
+	t.Parallel()
+	rec := &recordingRunner{
+		fn: func(_ []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{
+				ReturnCode: 1,
+				Stderr:     "# github.com/fmind/dot/dot/internal/foo\ninternal/foo/a.go:10:2: undefined: bar\ninternal/foo/a.go:12:4: syntax error\n",
+			}, nil
+		},
+	}
+	_, err := runCheckedTask(t.Context(), rec, []string{"go", "build"}, runner.RunOptions{}, "go build")
+	if err == nil || !strings.Contains(err.Error(), "undefined: bar") || !strings.Contains(err.Error(), "syntax error") {
+		t.Fatalf("expected multi-line stderr preserved, got: %v", err)
+	}
+
+	root := t.TempDir()
+	writeSkillFile(t, filepath.Join(root, "configs/shell.yaml"), "- target: \"~/.profile\"\n  blocks:\n    - body: \"echo $A\\n\"\n")
+	yamlRec := &recordingRunner{
+		fn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			tmpPath := args[len(args)-1]
+			return runner.CommandResult{
+				ReturnCode: 1,
+				Stdout:     tmpPath + ":1:6: note: Double quote to prevent globbing [SC2086]\n",
+			}, nil
+		},
+	}
+	yamlErr := checkShellYAML(t.Context(), root, yamlRec)
+	if yamlErr == nil || !strings.Contains(yamlErr.Error(), "configs/shell.yaml (~/.profile):1:6:") || !strings.Contains(yamlErr.Error(), "SC2086") {
+		t.Fatalf("expected remapped shell.yaml path and SC2086, got: %v", yamlErr)
+	}
+	if strings.Contains(yamlErr.Error(), "dot-shell-yaml-") {
+		t.Fatalf("temp path leaked in shell.yaml error: %v", yamlErr)
 	}
 }
 

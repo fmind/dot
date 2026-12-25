@@ -403,25 +403,31 @@ assert(snacks_spec and snacks_spec.opts.explorer and snacks_spec.opts.explorer.r
 	})
 }
 
-func TestLivePreviewGuardsUnnamedBuffer(t *testing.T) {
+func TestEditorDisablesLazydevAndMarkdownPreview(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	tmp := t.TempDir()
 	runLua(t, tmp, `
-local started = false
-vim.api.nvim_create_user_command("LivePreview", function() started = true end, { nargs = 1 })
-package.preload["livepreview"] = function() return { is_running = function() return false end } end
-local warned = nil
-vim.notify = function(msg, level) warned = { msg = msg, level = level } end
-local specs = dofile(vim.env.MARKDOWN_CONFIG)
-local fts = specs[2].keys[1].ft
-for _, ft in ipairs({ "markdown", "markdown.mdx", "asciidoc", "html", "svg" }) do
-  assert(vim.list_contains(fts, ft), "live-preview <leader>cp missing ft: " .. ft)
+local specs = dofile(vim.env.EDITOR_CONFIG)
+local by_name = {}
+for _, spec in ipairs(specs) do
+  by_name[spec[1]] = spec
 end
-specs[2].keys[1][2]()
-assert(started == false, "LivePreview started on an unnamed buffer")
-assert(warned and warned.level == vim.log.levels.WARN, "expected warning for unnamed buffer")
-`, 30*time.Second, "MARKDOWN_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/plugins/markdown.lua"))
+assert(by_name["folke/lazydev.nvim"] and by_name["folke/lazydev.nvim"].enabled == false, "lazydev.nvim must stay disabled")
+assert(by_name["iamcco/markdown-preview.nvim"] and by_name["iamcco/markdown-preview.nvim"].enabled == false, "markdown-preview.nvim must stay disabled")
+local blink = by_name["saghen/blink.cmp"]
+assert(type(blink) == "table" and type(blink.opts) == "function", "blink.cmp opts must be a function")
+local blink_opts = blink.opts({}, {
+  sources = {
+    per_filetype = { lua = { inherit_defaults = true, "lazydev" } },
+    providers = { lazydev = { module = "lazydev.integrations.blink" }, lsp = {} },
+  },
+})
+assert(blink_opts.keymap and blink_opts.keymap.preset == "super-tab", "blink.cmp must keep super-tab preset")
+assert(not vim.list_contains(blink_opts.sources.per_filetype.lua, "lazydev"), "blink.cmp must drop lazydev from lua sources")
+assert(blink_opts.sources.providers.lazydev == nil, "blink.cmp must clear lazydev provider")
+assert(blink_opts.sources.providers.lsp ~= nil, "blink.cmp must keep other providers")
+`, 30*time.Second, "EDITOR_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/plugins/editor.lua"))
 }
 
 func TestKeymapsAndAutocmdsCleanups(t *testing.T) {

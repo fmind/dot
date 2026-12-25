@@ -34,7 +34,7 @@ func initTempChezmoiConfig(ctx context.Context, root string, r runner.Runner) (t
 	cfg = filepath.Join(tmp, "chezmoi.toml")
 	state = filepath.Join(tmp, "state.boltdb")
 	initArgs := []string{"chezmoi", "init", "--source", ".", "--config-path", cfg, "--persistent-state", state, "--promptDefaults"}
-	if _, err = r.Run(ctx, initArgs, runner.RunOptions{Dir: root, Timeout: 60 * time.Second, Check: true}); err != nil {
+	if _, err = runCheckedTask(ctx, r, initArgs, runner.RunOptions{Dir: root, Timeout: 60 * time.Second}, "chezmoi init"); err != nil {
 		_ = os.RemoveAll(tmp)
 		return "", "", "", "", err
 	}
@@ -49,11 +49,11 @@ func checkChezmoiRender(ctx context.Context, root string, r runner.Runner) error
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	applyArgs := []string{"chezmoi", "apply", "--dry-run", "--force", "--source", ".", "--destination", dest, "--config", cfg, "--persistent-state", state}
-	_, err = r.Run(ctx, applyArgs, runner.RunOptions{Dir: root, Timeout: 60 * time.Second, Check: true})
+	_, err = runCheckedTask(ctx, r, applyArgs, runner.RunOptions{Dir: root, Timeout: 60 * time.Second}, "chezmoi apply --dry-run")
 	return err
 }
 
-// checkFish syntax-checks every *.fish file under dot_config/fish individually.
+// checkFish syntax-checks every *.fish file under dot_config/fish individually, collecting all failures.
 // fish --no-execute only inspects its first positional argument, so each file needs its own call.
 func checkFish(ctx context.Context, root string, r runner.Runner) error {
 	fishRoot := filepath.Join(root, "dot_config", "fish")
@@ -74,19 +74,27 @@ func checkFish(ctx context.Context, root string, r runner.Runner) error {
 		return err
 	}
 	slices.Sort(files)
+	var errsList []error
 	for _, f := range files {
-		if _, err := r.Run(ctx, []string{"fish", "--no-config", "--no-execute", "--", f}, runner.RunOptions{Timeout: 30 * time.Second, Check: true}); err != nil {
-			return err
+		rel, rerr := filepath.Rel(root, f)
+		if rerr != nil {
+			rel = f
+		}
+		if _, err := runCheckedTask(ctx, r, []string{"fish", "--no-config", "--no-execute", "--", f}, runner.RunOptions{Timeout: 30 * time.Second}, "fish "+filepath.ToSlash(rel)); err != nil {
+			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+				return cerr
+			}
+			errsList = append(errsList, err)
 		}
 	}
-	return nil
+	return errors.Join(errsList...)
 }
 
 // checkShell discovers plain shell scripts via shfmt -f, lints and format-checks them,
 // and renders run_*.sh.tmpl templates before linting non-empty output with shellcheck.
 func checkShell(ctx context.Context, root string, r runner.Runner) error {
 	rcfile := filepath.Join(root, "dot_config", "shellcheckrc")
-	res, err := r.Run(ctx, []string{"shfmt", "-f", "."}, runner.RunOptions{Dir: root, Timeout: 30 * time.Second, Check: true})
+	res, err := runCheckedTask(ctx, r, []string{"shfmt", "-f", "."}, runner.RunOptions{Dir: root, Timeout: 30 * time.Second}, "shfmt -f")
 	if err != nil {
 		return err
 	}
@@ -98,12 +106,12 @@ func checkShell(ctx context.Context, root string, r runner.Runner) error {
 	}
 	slices.Sort(scripts)
 	if len(scripts) > 0 {
-		scArgs := append([]string{"shellcheck", "--rcfile", rcfile}, scripts...)
-		if _, err := r.Run(ctx, scArgs, runner.RunOptions{Dir: root, Timeout: 60 * time.Second, Check: true}); err != nil {
+		scArgs := append([]string{"shellcheck", "--format=gcc", "--rcfile", rcfile}, scripts...)
+		if _, err := runCheckedTask(ctx, r, scArgs, runner.RunOptions{Dir: root, Timeout: 60 * time.Second}, "shellcheck"); err != nil {
 			return err
 		}
 		fmtArgs := append([]string{"shfmt", "-d", "-i", "2", "-s"}, scripts...)
-		if _, err := r.Run(ctx, fmtArgs, runner.RunOptions{Dir: root, Timeout: 30 * time.Second, Check: true}); err != nil {
+		if _, err := runCheckedTask(ctx, r, fmtArgs, runner.RunOptions{Dir: root, Timeout: 30 * time.Second}, "shfmt -d"); err != nil {
 			return err
 		}
 	}
@@ -132,16 +140,35 @@ func checkShell(ctx context.Context, root string, r runner.Runner) error {
 		if err != nil {
 			return err
 		}
-		rendered, err := r.Run(ctx, []string{"chezmoi", "--source", ".", "--config", cfg, "--persistent-state", state, "execute-template"}, runner.RunOptions{Dir: root, Input: string(data), Timeout: 30 * time.Second, Check: true})
+		rendered, err := runCheckedTask(ctx, r, []string{"chezmoi", "--source", ".", "--config", cfg, "--persistent-state", state, "execute-template"}, runner.RunOptions{Dir: root, Input: string(data), Timeout: 30 * time.Second}, "chezmoi execute-template "+rel)
 		if err != nil {
 			return err
 		}
 		if strings.TrimSpace(rendered.Stdout) == "" {
 			continue
 		}
-		if _, err := r.Run(ctx, []string{"shellcheck", "--rcfile", rcfile, "--shell=sh", "-"}, runner.RunOptions{Dir: root, Input: rendered.Stdout, Timeout: 30 * time.Second, Check: true}); err != nil {
+		if _, err := runCheckedTask(ctx, r, []string{"shellcheck", "--format=gcc", "--rcfile", rcfile, "--shell=sh", "-"}, runner.RunOptions{Dir: root, Input: rendered.Stdout, Timeout: 30 * time.Second}, "shellcheck "+rel); err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
+	}
+	return nil
+}
+
+func remapShellYAMLResult(res runner.CommandResult, replacements map[string]string) runner.CommandResult {
+	for tmpPath, label := range replacements {
+		res.Stdout = strings.ReplaceAll(res.Stdout, tmpPath, label)
+		res.Stderr = strings.ReplaceAll(res.Stderr, tmpPath, label)
+	}
+	return res
+}
+
+func runShellYAMLCheck(ctx context.Context, r runner.Runner, args []string, label string, labels map[string]string) error {
+	res, err := r.Run(ctx, args, runner.RunOptions{Timeout: 30 * time.Second, Check: false})
+	if err != nil {
+		return err
+	}
+	if res.ReturnCode != 0 {
+		return formatTaskFailure(label, remapShellYAMLResult(res, labels))
 	}
 	return nil
 }
@@ -171,6 +198,7 @@ func checkShellYAML(ctx context.Context, root string, r runner.Runner) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
+	labels := make(map[string]string, len(entries))
 	var bashFiles []string
 	for idx, entry := range entries {
 		isSH := entry.Target != "~/.bashrc"
@@ -180,6 +208,7 @@ func checkShellYAML(ctx context.Context, root string, r runner.Runner) error {
 			ext = ".sh"
 		}
 		out := filepath.Join(tmp, fmt.Sprintf("%02d_%s%s", idx, stem, ext))
+		labels[out] = "configs/shell.yaml (" + entry.Target + ")"
 		var buf strings.Builder
 		for i, b := range entry.Blocks {
 			if i > 0 {
@@ -191,7 +220,7 @@ func checkShellYAML(ctx context.Context, root string, r runner.Runner) error {
 			return err
 		}
 		if isSH {
-			if _, err := r.Run(ctx, []string{"shellcheck", "--rcfile", rcfile, "--shell=sh", out}, runner.RunOptions{Timeout: 30 * time.Second, Check: true}); err != nil {
+			if err := runShellYAMLCheck(ctx, r, []string{"shellcheck", "--format=gcc", "--rcfile", rcfile, "--shell=sh", out}, "shellcheck "+labels[out], labels); err != nil {
 				return err
 			}
 		} else {
@@ -199,9 +228,8 @@ func checkShellYAML(ctx context.Context, root string, r runner.Runner) error {
 		}
 	}
 	if len(bashFiles) > 0 {
-		args := append([]string{"shellcheck", "--rcfile", rcfile}, bashFiles...)
-		_, err := r.Run(ctx, args, runner.RunOptions{Timeout: 30 * time.Second, Check: true})
-		return err
+		args := append([]string{"shellcheck", "--format=gcc", "--rcfile", rcfile}, bashFiles...)
+		return runShellYAMLCheck(ctx, r, args, "shellcheck configs/shell.yaml", labels)
 	}
 	return nil
 }
@@ -323,21 +351,19 @@ func checkTofuValidate(ctx context.Context, root string, r runner.Runner) error 
 		if err := stageTofuDir(filepath.Join(root, filepath.FromSlash(rel)), stage, rel); err != nil {
 			return err
 		}
-		if _, err := r.Run(ctx, []string{"tofu", "init", "-backend=false", "-input=false", "-no-color"}, runner.RunOptions{
+		if _, err := runCheckedTask(ctx, r, []string{"tofu", "init", "-backend=false", "-input=false", "-no-color"}, runner.RunOptions{
 			Dir:     stage,
 			Env:     env,
 			Timeout: 180 * time.Second,
-			Check:   true,
-		}); err != nil {
-			return fmt.Errorf("%s: tofu init failed: %w", rel, err)
+		}, rel+": tofu init"); err != nil {
+			return err
 		}
-		if _, err := r.Run(ctx, []string{"tofu", "validate", "-no-color"}, runner.RunOptions{
+		if _, err := runCheckedTask(ctx, r, []string{"tofu", "validate", "-no-color"}, runner.RunOptions{
 			Dir:     stage,
 			Env:     env,
 			Timeout: 60 * time.Second,
-			Check:   true,
-		}); err != nil {
-			return fmt.Errorf("%s: tofu validate failed: %w", rel, err)
+		}, rel+": tofu validate"); err != nil {
+			return err
 		}
 	}
 	return nil

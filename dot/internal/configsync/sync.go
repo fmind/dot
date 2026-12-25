@@ -1,9 +1,9 @@
+// Package configsync merges declarative JSON/JSONC configs, managed shell blocks, and skill symlinks.
 package configsync
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
@@ -52,11 +51,9 @@ func currentOS() string {
 	return "linux"
 }
 
-func defaultSource(home string) string {
-	if raw := strings.TrimSpace(os.Getenv("CHEZMOI_SOURCE_DIR")); raw != "" {
-		return config.ExpandPath(raw, home)
-	}
-	return filepath.Join(home, ".local", "share", "chezmoi")
+func isValidSyncSource(dir string) bool {
+	info, err := os.Stat(filepath.Join(dir, "configs"))
+	return err == nil && info.IsDir()
 }
 
 func resolveAbsReal(p string) (string, error) {
@@ -67,10 +64,21 @@ func resolveAbsReal(p string) (string, error) {
 	return fsx.EvalReal(abs), nil
 }
 
-func syncJSONSpecs(configDir, resolvedHome, activeOS string, write, wantDiff bool) ([]Result, error) {
+func recordTarget(seen map[string]string, res Result) error {
+	if res.Status == "skipped" {
+		return nil
+	}
+	if prev, dup := seen[res.Target]; dup {
+		return errors.New("duplicate target " + res.Target + " declared by " + prev + " and " + res.Spec)
+	}
+	seen[res.Target] = res.Spec
+	return nil
+}
+
+func planJSONSpecs(configDir, resolvedHome, activeOS string, wantDiff bool, seen map[string]string) ([]Result, []plannedWrite, error) {
 	entries, err := os.ReadDir(configDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var specFiles []string
 	for _, e := range entries {
@@ -80,37 +88,72 @@ func syncJSONSpecs(configDir, resolvedHome, activeOS string, write, wantDiff boo
 	}
 	slices.Sort(specFiles)
 	results := make([]Result, 0, len(specFiles))
+	var writes []plannedWrite
 	for _, sp := range specFiles {
-		res, err := syncOneSpec(sp, resolvedHome, activeOS, write, wantDiff)
+		res, pw, err := planOneSpec(sp, resolvedHome, activeOS, wantDiff)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		if err := recordTarget(seen, res); err != nil {
+			return nil, nil, err
 		}
 		results = append(results, res)
+		if pw.writeContent || pw.repairMode {
+			writes = append(writes, pw)
+		}
 	}
-	return results, nil
+	return results, writes, nil
 }
 
-func syncShellSpecFile(configDir, resolvedHome, activeOS string, write, wantDiff bool) ([]Result, error) {
+func planShellSpecFile(configDir, resolvedHome, activeOS string, wantDiff bool, seen map[string]string) ([]Result, []plannedWrite, error) {
 	shellSpec := filepath.Join(configDir, "shell.yaml")
-	si, err := os.Stat(shellSpec)
-	if err != nil || !si.Mode().IsRegular() {
-		return nil, nil //nolint:nilerr // shell.yaml is optional
+	_, exists, err := fsx.LstatRegular(shellSpec, "shell spec")
+	if err != nil {
+		return nil, nil, err
+	}
+	if !exists {
+		return nil, nil, nil
 	}
 	shellEntries, err := loadShellSpecs(shellSpec)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	results := make([]Result, 0, len(shellEntries))
+	var writes []plannedWrite
 	for _, se := range shellEntries {
-		res, err := syncOneShellEntry(shellSpec, se, resolvedHome, activeOS, write, wantDiff)
+		res, pw, err := planOneShellEntry(shellSpec, se, resolvedHome, activeOS, wantDiff)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		if err := recordTarget(seen, res); err != nil {
+			return nil, nil, err
 		}
 		results = append(results, res)
+		if pw.writeContent || pw.repairMode {
+			writes = append(writes, pw)
+		}
 	}
-	return results, nil
+	return results, writes, nil
 }
 
+func checkSkillsDir(skillsRoot string) (bool, error) {
+	info, err := os.Lstat(skillsRoot)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return false, errors.New("refusing symlinked skills directory: " + skillsRoot)
+	}
+	if !info.IsDir() {
+		return false, errors.New("skills path must be a directory: " + skillsRoot)
+	}
+	return true, nil
+}
+
+// SyncConfigs validates and plans all JSON/JSONC specs, shell blocks, and skill links before applying any write.
 func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -136,21 +179,45 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	if err != nil || !info.IsDir() {
 		return nil, errors.New("config specs directory not found: " + configDir)
 	}
-	results, err := syncJSONSpecs(configDir, resolvedHome, activeOS, opts.Write, opts.Diff)
+
+	// Phase 1: load, validate, and plan every target before touching disk.
+	seenTargets := make(map[string]string)
+	results, writes, err := planJSONSpecs(configDir, resolvedHome, activeOS, opts.Diff, seenTargets)
 	if err != nil {
 		return nil, err
 	}
-	shellRes, err := syncShellSpecFile(configDir, resolvedHome, activeOS, opts.Write, opts.Diff)
+	shellRes, shellWrites, err := planShellSpecFile(configDir, resolvedHome, activeOS, opts.Diff, seenTargets)
 	if err != nil {
 		return nil, err
 	}
 	results = append(results, shellRes...)
-	if si, err := os.Stat(filepath.Join(resolvedSource, "skills")); err == nil && si.IsDir() {
-		linkRes, err := syncSkillLinks(resolvedSource, resolvedHome, opts.Write)
+	writes = append(writes, shellWrites...)
+
+	hasSkills, err := checkSkillsDir(filepath.Join(resolvedSource, "skills"))
+	if err != nil {
+		return nil, err
+	}
+	var skillPlan plannedSkills
+	if hasSkills {
+		skillPlan, err = planSkillLinks(resolvedSource, resolvedHome)
 		if err != nil {
 			return nil, err
 		}
-		results = append(results, linkRes...)
+		results = append(results, skillPlan.results...)
+	}
+
+	// Phase 2: apply only after every spec, shell entry, and skill link validates cleanly.
+	if opts.Write {
+		for _, pw := range writes {
+			if err := pw.apply(resolvedHome); err != nil {
+				return nil, err
+			}
+		}
+		if hasSkills {
+			if err := applySkillChanges(resolvedHome, skillPlan); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return results, nil
 }
@@ -191,7 +258,7 @@ func writeSyncOutput(s *app.State, results []Result, home string, opts Options, 
 		}
 		return nil
 	}
-	return writeSyncText(s.Stdout, results, home, opts, report.UseColor(s.Stdout, s.NoColor))
+	return writeSyncText(s.Stdout, results, home, opts, s.UseColor(s.Stdout))
 }
 
 // Run executes `dot sync` and prints text, diff, or JSON output.
@@ -206,16 +273,12 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	rawSource := opts.Source
-	if rawSource == "" {
-		rawSource = defaultSource(home)
-	}
-	source, err := resolveAbsReal(config.ExpandPath(rawSource, home))
+	source, err := s.ResolveChezmoiSource(ctx, opts.Source, isValidSyncSource)
 	if err != nil {
 		if opts.Source != "" {
-			return errs.NewUsage(fmt.Sprintf("invalid --source path %s: %v", rawSource, err))
+			return errs.NewUsage("invalid --source path " + opts.Source + ": " + err.Error())
 		}
-		return fmt.Errorf("invalid CHEZMOI_SOURCE_DIR %s: %w", rawSource, err)
+		return err
 	}
 	results, err := SyncConfigs(ctx, ConfigsOptions{
 		Source: source,

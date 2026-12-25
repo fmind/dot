@@ -28,7 +28,7 @@ func TestStarterTaskGraphValidates(t *testing.T) {
 			tasks, _ := cfg["tasks"].(map[string]any)
 			chk, _ := tasks["check"].(map[string]any)
 			runs, _ := chk["run"].([]any)
-			for _, req := range []string{"mise lock --check", "mise tasks validate", "lefthook validate", "arbitre --strict-exit", "betterleaks config check --config .betterleaks.toml"} {
+			for _, req := range []string{"mise lock --check", "mise tasks validate", "lefthook validate", "arbitre", "betterleaks config check --config .betterleaks.toml"} {
 				if !containsStringSlice(runs, req) {
 					t.Fatalf("%s missing check command %q", starter, req)
 				}

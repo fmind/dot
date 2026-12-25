@@ -2,14 +2,13 @@ package configsync
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 )
 
 const (
 	diffContextLines = 3
-	maxMyersD        = 1024
+	maxLCSCells      = 250_000
 )
 
 type diffOp struct {
@@ -63,7 +62,7 @@ func computeEditOps(a, b []string) []diffOp {
 		suffix++
 	}
 
-	midOps := myersDiff(a[prefix:len(a)-suffix], b[prefix:len(b)-suffix], prefix, prefix)
+	midOps := lcsDiff(a[prefix:len(a)-suffix], b[prefix:len(b)-suffix], prefix, prefix)
 	ops := make([]diffOp, 0, prefix+len(midOps)+suffix)
 	for i := range prefix {
 		ops = append(ops, diffOp{kind: ' ', line: a[i], oldI: i, newI: i})
@@ -77,50 +76,6 @@ func computeEditOps(a, b []string) []diffOp {
 	return ops
 }
 
-func myersStepChoice(prev []int, d, k, n, m int) (prevK, x int) {
-	prevOff := d - 1
-	downX := -1
-	if k != d {
-		if px := prev[prevOff+k+1]; px >= 0 && px-k <= m {
-			downX = px
-		}
-	}
-	rightX := -1
-	if k != -d {
-		if px := prev[prevOff+k-1]; px >= 0 && px+1 <= n {
-			rightX = px + 1
-		}
-	}
-	if downX >= rightX {
-		return k + 1, downX
-	}
-	return k - 1, rightX
-}
-
-func myersStep(a, b []string, prev []int, d int) (cur []int, found bool) {
-	n, m := len(a), len(b)
-	cur = make([]int, 2*d+1)
-	for i := range cur {
-		cur[i] = -1
-	}
-	for k := -d; k <= d; k += 2 {
-		_, x := myersStepChoice(prev, d, k, n, m)
-		if x < 0 {
-			continue
-		}
-		y := x - k
-		for x < n && y < m && a[x] == b[y] {
-			x++
-			y++
-		}
-		cur[d+k] = x
-		if x == n && y == m {
-			return cur, true
-		}
-	}
-	return cur, false
-}
-
 func coarseDiff(a, b []string, oldBase, newBase int) []diffOp {
 	ops := make([]diffOp, 0, len(a)+len(b))
 	for i, line := range a {
@@ -132,69 +87,40 @@ func coarseDiff(a, b []string, oldBase, newBase int) []diffOp {
 	return ops
 }
 
-func myersDiff(a, b []string, oldBase, newBase int) []diffOp {
+// lcsDiff uses suffix DP with delete-first tie-breaking to match GNU diff -u on small configs.
+func lcsDiff(a, b []string, oldBase, newBase int) []diffOp {
 	n, m := len(a), len(b)
-	if n == 0 || m == 0 {
+	if n == 0 || m == 0 || int64(n)*int64(m) > maxLCSCells {
 		return coarseDiff(a, b, oldBase, newBase)
 	}
-
-	maxD := n + m
-	limit := min(maxD, maxMyersD)
-	trace := make([][]int, 0, min(limit+1, 64))
-	x0, y0 := 0, 0
-	for x0 < n && y0 < m && a[x0] == b[y0] {
-		x0++
-		y0++
-	}
-	trace = append(trace, []int{x0})
-	if x0 == n && y0 == m {
-		return backtrackMyers(a, b, trace, oldBase, newBase)
-	}
-
-	found := false
-	for d := 1; d <= limit; d++ {
-		var cur []int
-		cur, found = myersStep(a, b, trace[d-1], d)
-		trace = append(trace, cur)
-		if found {
-			break
+	stride := m + 1
+	dp := make([]int32, (n+1)*stride)
+	for i := n - 1; i >= 0; i-- {
+		row, next := i*stride, (i+1)*stride
+		for j := m - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				dp[row+j] = dp[next+j+1] + 1
+			} else {
+				dp[row+j] = max(dp[next+j], dp[row+j+1])
+			}
 		}
 	}
-	if !found {
-		return coarseDiff(a, b, oldBase, newBase)
-	}
-	return backtrackMyers(a, b, trace, oldBase, newBase)
-}
-
-func backtrackMyers(a, b []string, trace [][]int, oldBase, newBase int) []diffOp {
-	x, y := len(a), len(b)
-	var rev []diffOp
-	for d := len(trace) - 1; d > 0; d-- {
-		k := x - y
-		prev := trace[d-1]
-		prevK, _ := myersStepChoice(prev, d, k, len(a), len(b))
-		prevX := prev[d-1+prevK]
-		prevY := prevX - prevK
-		for x > prevX && y > prevY {
-			x--
-			y--
-			rev = append(rev, diffOp{kind: ' ', line: a[x], oldI: oldBase + x, newI: newBase + y})
-		}
-		if x == prevX {
-			y--
-			rev = append(rev, diffOp{kind: '+', line: b[y], oldI: oldBase + x, newI: newBase + y})
-		} else {
-			x--
-			rev = append(rev, diffOp{kind: '-', line: a[x], oldI: oldBase + x, newI: newBase + y})
+	ops := make([]diffOp, 0, n+m)
+	for i, j := 0, 0; i < n || j < m; {
+		switch {
+		case i < n && j < m && a[i] == b[j]:
+			ops = append(ops, diffOp{kind: ' ', line: a[i], oldI: oldBase + i, newI: newBase + j})
+			i++
+			j++
+		case i < n && (j == m || dp[(i+1)*stride+j] >= dp[i*stride+j+1]):
+			ops = append(ops, diffOp{kind: '-', line: a[i], oldI: oldBase + i, newI: newBase + j})
+			i++
+		default:
+			ops = append(ops, diffOp{kind: '+', line: b[j], oldI: oldBase + i, newI: newBase + j})
+			j++
 		}
 	}
-	for x > 0 && y > 0 {
-		x--
-		y--
-		rev = append(rev, diffOp{kind: ' ', line: a[x], oldI: oldBase + x, newI: newBase + y})
-	}
-	slices.Reverse(rev)
-	return rev
+	return ops
 }
 
 type hunkSpan struct {

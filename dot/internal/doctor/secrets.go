@@ -17,14 +17,34 @@ import (
 )
 
 const (
-	signingPrivKey  = "~/.ssh/id_ed25519_signing"
-	signingPubKey   = "~/.ssh/id_ed25519_signing.pub"
-	dotSecretsDir   = "~/.config/dot/secrets"  //nolint:gosec // G101: directory path, not a credential
-	sonarSecretsDir = "~/.sonar/sonarqube-cli" //nolint:gosec // G101: directory path, not a credential
+	signingPrivKey   = "~/.ssh/id_ed25519_signing"
+	signingPubKey    = "~/.ssh/id_ed25519_signing.pub"
+	dotSecretsDir    = "~/.config/dot/secrets"    //nolint:gosec // G101: directory path, not a credential
+	bfCredentialsDir = "~/.config/bf/credentials" //nolint:gosec // G101: directory path, not a credential
+	sonarSecretsDir  = "~/.sonar/sonarqube-cli"   //nolint:gosec // G101: directory path, not a credential
 )
 
 var (
-	optionalSecrets   = []string{"~/.private.fish", "~/.pi/agent/auth.json", "~/.pi/agent/mcp-auth.json"}
+	optionalSecrets = []string{
+		"~/.private.fish",
+		"~/.pi/agent/auth.json",
+		"~/.pi/agent/mcp-auth.json",
+		"~/.config/chezmoi/key.txt",
+		"~/.config/gh/hosts.yml",
+		"~/.config/antigravity/plugin-secrets.json",
+		"~/.gemini/antigravity-cli/antigravity-oauth-token",
+		"~/.gemini/oauth_creds.json",
+		"~/.aws/credentials",
+		"~/.databrickscfg",
+		"~/.git-credentials",
+		"~/.netrc",
+		"~/.npmrc",
+		"~/.pgpass",
+		"~/.pypirc",
+		"~/.terraform.d/credentials.tfrc.json",
+		"~/.vault-token",
+		"~/.kube/config",
+	}
 	gwsSecretSuffixes = map[string]struct{}{".enc": {}, ".json": {}, ".key": {}, ".pem": {}}
 	gwsSecretKeywords = []string{"cred", "key", "secret", "token"}
 )
@@ -180,11 +200,40 @@ func lexists(p string) bool {
 	return err == nil
 }
 
-func secretResults(home string, fix bool) []CheckResult {
-	results := []CheckResult{inspectSecret(home, signingPrivKey, "", fix)}
-	if info, err := os.Lstat(config.ExpandPath(signingPrivKey, home)); err == nil && info.Mode().IsRegular() && !lexists(config.ExpandPath(signingPubKey, home)) {
-		results = append(results, CheckResult{Name: signingPubKey, Status: "warn", Details: "MISSING", Condition: "missing"})
+func appendSigningKeyChecks(results []CheckResult, home, label, overridePath string, fix bool) []CheckResult {
+	priv := overridePath
+	if priv == "" {
+		priv = config.ExpandPath(label, home)
 	}
+	results = append(results, inspectSecret(home, label, overridePath, fix))
+	if info, err := os.Lstat(priv); err == nil && info.Mode().IsRegular() && !lexists(priv+".pub") {
+		results = append(results, CheckResult{Name: label + ".pub", Status: "warn", Details: "MISSING", Condition: "missing"})
+	}
+	return results
+}
+
+func appendExtraSigningKeys(results []CheckResult, home string, fix bool) []CheckResult {
+	sshDir := config.ExpandPath("~/.ssh", home)
+	entries, err := os.ReadDir(sshDir)
+	if err != nil {
+		return results
+	}
+	var extra []string
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, "id_ed25519_signing_") && !strings.HasSuffix(name, ".pub") {
+			extra = append(extra, name)
+		}
+	}
+	slices.Sort(extra)
+	for _, name := range extra {
+		results = appendSigningKeyChecks(results, home, "~/.ssh/"+name, filepath.Join(sshDir, name), fix)
+	}
+	return results
+}
+
+func secretResults(home string, fix bool) []CheckResult {
+	results := appendExtraSigningKeys(appendSigningKeyChecks(nil, home, signingPrivKey, "", fix), home, fix)
 	for _, sec := range optionalSecrets {
 		if lexists(config.ExpandPath(sec, home)) {
 			results = append(results, inspectSecret(home, sec, "", fix))
@@ -193,6 +242,10 @@ func secretResults(home string, fix bool) []CheckResult {
 	dotSec := config.ExpandPath(dotSecretsDir, home)
 	if lexists(dotSec) {
 		results = append(results, inspectSecretDir(home, dotSecretsDir, dotSec, fix, func(string) bool { return true }, false))
+	}
+	bfDir := config.ExpandPath(bfCredentialsDir, home)
+	if lexists(bfDir) {
+		results = append(results, inspectSecretDir(home, bfCredentialsDir, bfDir, fix, func(string) bool { return true }, true))
 	}
 	sonarDir := config.ExpandPath(sonarSecretsDir, home)
 	if lexists(sonarDir) {

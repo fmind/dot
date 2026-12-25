@@ -9,14 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 const (
 	goProbeCandidateScript = "skills/gcloud/references/cloud-run/templates/probe-candidate/main.go"
-	goVerifyPrivateScript  = "skills/gcloud/references/cloud-run/templates/verify-private/main.go"
 	goCloudRunWorkflow     = "skills/gcloud/references/cloud-run/templates/deploy-go.yml"
 )
 
@@ -64,11 +61,10 @@ func TestGoCloudRunHelpersCompileAndLintOffline(t *testing.T) {
 	gciBin := testkit.RequireNativeBinary(t, "golangci-lint")
 	lintCfg := filepath.Join(root, "skills/go/references/foundation/templates/golangci.yml")
 
-	// Copy both helpers into one consumer module under .github/scripts/<name>/main.go to catch package main collisions.
+	// Copy probe-candidate into a consumer module under .github/scripts/probe-candidate/main.go.
 	workDir := t.TempDir()
 	cacheDir := t.TempDir()
 	writeFile(t, workDir, "go.mod", "module example.com/helper\n\ngo 1.27\n")
-	copyFile(t, filepath.Join(root, goVerifyPrivateScript), filepath.Join(workDir, ".github/scripts/verify-private/main.go"))
 	copyFile(t, filepath.Join(root, goProbeCandidateScript), filepath.Join(workDir, ".github/scripts/probe-candidate/main.go"))
 	copyFile(t, lintCfg, filepath.Join(workDir, ".golangci.yml"))
 
@@ -84,152 +80,6 @@ func TestGoCloudRunHelpersCompileAndLintOffline(t *testing.T) {
 	}
 	if res := testkit.Run(t, testkit.RunOpts{Dir: workDir, Env: env, Timeout: 120 * time.Second}, gciBin, "run", "./.github/scripts/..."); res.ExitCode != 0 {
 		t.Fatalf("golangci-lint run failed (%d):\n%s\n%s", res.ExitCode, res.Stdout, res.Stderr)
-	}
-}
-
-func TestGoVerifyPrivateResolveCandidateAndHardening(t *testing.T) {
-	t.Parallel()
-	bin := buildGoHelper(t, goVerifyPrivateScript, "verify_private")
-	env := testkit.BaseEnv(t, t.TempDir(), "PATH=/usr/bin:/bin")
-
-	tmp := t.TempDir()
-	okPayload := map[string]any{
-		"status": map[string]any{
-			"url": "https://svc-abc123.a.run.app",
-			"traffic": []any{
-				map[string]any{
-					"tag":          "candidate",
-					"revisionName": "svc-00002-xyz",
-					"url":          "https://candidate---svc-abc123.a.run.app",
-				},
-			},
-		},
-	}
-	writeFile(t, tmp, "service.json", mustJSON(t, okPayload))
-	res := testkit.Run(t, testkit.RunOpts{Env: env}, bin, "--resolve-candidate", "candidate", tmp)
-	want := []string{
-		"revision=svc-00002-xyz",
-		"url=https://candidate---svc-abc123.a.run.app",
-		"service_url=https://svc-abc123.a.run.app",
-	}
-	if res.ExitCode != 0 {
-		t.Fatalf("resolve-candidate failed: %+v", res)
-	}
-	if diff := cmp.Diff(want, splitLines(res.Stdout)); diff != "" {
-		t.Fatalf("resolve-candidate output mismatch (-want +got):\n%s", diff)
-	}
-
-	longHost := strings.Repeat(strings.Repeat("a", 60)+".", 5) + "run.app"
-	for _, tc := range []struct {
-		tag     string
-		payload map[string]any
-	}{
-		{"candidate", map[string]any{"status": map[string]any{"url": "https://svc-abc123.a.run.app", "traffic": []any{}}}},
-		{"candidate", map[string]any{"status": map[string]any{"url": "https://svc-abc123.a.run.app", "traffic": []any{
-			map[string]any{"tag": "candidate", "revisionName": "svc-1", "url": "https://a.run.app"},
-			map[string]any{"tag": "candidate", "revisionName": "svc-2", "url": "https://b.run.app"},
-		}}}},
-		{"candidate", map[string]any{"status": map[string]any{"url": "https://svc-abc123.a.run.app", "traffic": []any{
-			map[string]any{"tag": "candidate", "revisionName": "bad_rev", "url": "https://a.run.app"},
-		}}}},
-		{"candidate", map[string]any{"status": map[string]any{"url": "https://svc-abc123.a.run.app", "traffic": []any{
-			map[string]any{"tag": "candidate", "revisionName": "svc-1", "url": "https://evil.example.com"},
-		}}}},
-		{"", map[string]any{"status": map[string]any{"url": "https://s.a.run.app", "traffic": []any{}}}},
-		{"cand", map[string]any{"error": map[string]any{"code": 500}, "status": map[string]any{"url": "https://s.a.run.app", "traffic": []any{}}}},
-		{"cand", map[string]any{"kind": "Job", "status": map[string]any{"url": "https://s.a.run.app", "traffic": []any{}}}},
-		{"cand", map[string]any{"status": map[string]any{"url": "https://" + longHost, "traffic": []any{
-			map[string]any{"tag": "cand", "revisionName": "r-1", "url": "https://c.a.run.app"},
-		}}}},
-	} {
-		writeFile(t, tmp, "service.json", mustJSON(t, tc.payload))
-		bad := testkit.Run(t, testkit.RunOpts{Env: env}, bin, "--resolve-candidate", tc.tag, tmp)
-		if bad.ExitCode == 0 {
-			t.Fatalf("expected failure for tag=%q payload=%v", tc.tag, tc.payload)
-		}
-	}
-
-	writeFile(t, tmp, "service-iam.json", `{"bindings": []}`)
-	writeFile(t, tmp, "project-iam.json", `{"bindings": []}`)
-
-	writeFile(t, tmp, "service.json", `{"metadata": {"name": "svc"}, "invokerIamDisabled": "false"}`)
-	if r := testkit.Run(t, testkit.RunOpts{Env: env}, bin, tmp, "svc"); r.ExitCode == 0 {
-		t.Fatalf("non-bool invokerIamDisabled should fail: %+v", r)
-	}
-	writeFile(t, tmp, "service.json", `{"metadata": {"name": "other"}}`)
-	mismatch := testkit.Run(t, testkit.RunOpts{Env: env}, bin, tmp, "svc")
-	if mismatch.ExitCode == 0 || !strings.Contains(strings.ToLower(mismatch.Stderr), "name") {
-		t.Fatalf("service name mismatch unexpected: %+v", mismatch)
-	}
-
-	problems := []string{
-		"none", "implicit-default", "etag-only-empty-policy", "disabled", "v2-disabled",
-		"unknown-setting", "wrong-service", "service-public", "project-public",
-		"empty-policy-object", "malformed-policy", "conditional-custom-role", "error-policy",
-	}
-	for _, problem := range problems {
-		t.Run(problem, func(t *testing.T) {
-			t.Parallel()
-			caseDir := t.TempDir()
-			meta := map[string]any{
-				"name":        "fixture",
-				"annotations": map[string]any{"run.googleapis.com/invoker-iam-disabled": "false"},
-			}
-			service := map[string]any{"metadata": meta}
-			policies := map[string]any{
-				"service": map[string]any{"bindings": []any{}},
-				"project": map[string]any{"bindings": []any{}},
-			}
-			switch problem {
-			case "implicit-default":
-				delete(meta, "annotations")
-			case "etag-only-empty-policy":
-				policies["service"] = map[string]any{"etag": "ACAB"}
-			case "v2-disabled":
-				service["invokerIamDisabled"] = true
-			case "disabled":
-				meta["annotations"] = map[string]any{"run.googleapis.com/invoker-iam-disabled": "true"}
-			case "unknown-setting":
-				meta["annotations"] = map[string]any{"run.googleapis.com/invoker-iam-disabled": "unknown"}
-			case "wrong-service":
-				meta["name"] = "other"
-			case "service-public", "project-public", "conditional-custom-role":
-				role := "roles/run.invoker"
-				if problem == "conditional-custom-role" {
-					role = "projects/fixture/roles/customInvoker"
-				}
-				member := "allUsers"
-				key := "service"
-				if problem == "project-public" {
-					member = "allAuthenticatedUsers"
-					key = "project"
-				}
-				policies[key] = map[string]any{
-					"bindings": []any{
-						map[string]any{
-							"role":      role,
-							"members":   []string{member},
-							"condition": map[string]any{"expression": "false"},
-						},
-					},
-				}
-			case "empty-policy-object":
-				policies["service"] = map[string]any{}
-			case "malformed-policy":
-				policies["service"] = map[string]any{"bindings": "unknown"}
-			case "error-policy":
-				policies["project"] = map[string]any{"error": map[string]any{"code": 403}, "bindings": []any{}}
-			}
-			writeFile(t, caseDir, "service.json", mustJSON(t, service))
-			writeFile(t, caseDir, "service-iam.json", mustJSON(t, policies["service"]))
-			writeFile(t, caseDir, "project-iam.json", mustJSON(t, policies["project"]))
-
-			r := testkit.Run(t, testkit.RunOpts{Env: env}, bin, caseDir, "fixture")
-			wantOK := problem == "none" || problem == "implicit-default" || problem == "etag-only-empty-policy"
-			if (r.ExitCode == 0) != wantOK {
-				t.Fatalf("problem=%s exit=%d wantOK=%v stdout=%q stderr=%q", problem, r.ExitCode, wantOK, r.Stdout, r.Stderr)
-			}
-		})
 	}
 }
 
@@ -585,22 +435,21 @@ func TestCloudRunGoWorkflowContract(t *testing.T) {
 		t.Fatalf("deploy step missing private flags: %s", dw)
 	}
 	verifyRun, _ := steps[verifyIdx]["run"].(string)
-	if !strings.Contains(verifyRun, "go run ./.github/scripts/verify-private") {
-		t.Fatalf("verify step missing go run verify-private: %s", verifyRun)
+	if !strings.Contains(verifyRun, "verify-private.jq") || !strings.Contains(verifyRun, "--arg mode verify") {
+		t.Fatalf("verify step missing verify-private.jq verify mode: %s", verifyRun)
 	}
 	resolveRun, _ := steps[resolveIdx]["run"].(string)
-	if !strings.Contains(resolveRun, "go run ./.github/scripts/verify-private --resolve-candidate") {
-		t.Fatalf("resolve step missing go run verify-private --resolve-candidate: %s", resolveRun)
+	if !strings.Contains(resolveRun, "verify-private.jq") || !strings.Contains(resolveRun, "--arg mode resolve") {
+		t.Fatalf("resolve step missing verify-private.jq resolve mode: %s", resolveRun)
 	}
 	probeRun, _ := steps[probeIdx]["run"].(string)
 	if !strings.Contains(probeRun, "go run ./.github/scripts/probe-candidate") {
 		t.Fatalf("probe step missing go run probe-candidate: %s", probeRun)
 	}
 
-	// Execute Verify private invocation step end-to-end with fake gcloud and real verify_private.go.
-	goBin := testkit.RequireNativeBinary(t, "go")
-	helperPath := filepath.Join(root, goVerifyPrivateScript)
-	cacheDir := t.TempDir()
+	// Execute Verify private invocation step end-to-end with fake gcloud and shared verify-private.jq.
+	jqBin := testkit.RequireNativeBinary(t, "jq")
+	helperPath := filepath.Join(root, verifyPrivateJQ)
 	for _, tc := range []struct {
 		name   string
 		svc    map[string]any
@@ -623,8 +472,7 @@ func TestCloudRunGoWorkflowContract(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tmp := t.TempDir()
-			writeFile(t, tmp, "go.mod", "module example.com/wfverify\n\ngo 1.27\n")
-			copyFile(t, helperPath, filepath.Join(tmp, ".github/scripts/verify-private/main.go"))
+			copyFile(t, helperPath, filepath.Join(tmp, ".github/scripts/verify-private.jq"))
 			svcJSON := mustJSON(t, tc.svc)
 			svcIAMJSON := mustJSON(t, tc.svcIAM)
 			projIAMJSON := `{"bindings":[]}`
@@ -636,18 +484,12 @@ case "$*" in
 esac
 `, svcJSON, projIAMJSON, svcIAMJSON)
 			testkit.WriteExecutable(t, filepath.Join(tmp, "gcloud"), gcloud, 0o755)
-			env := testkit.EnvWith(
-				testkit.BaseEnv(t, tmp,
-					"PATH="+strings.Join([]string{tmp, filepath.Dir(goBin), "/usr/bin:/bin"}, string(os.PathListSeparator)),
-					"RUNNER_TEMP="+tmp,
-					"GCP_PROJECT=fixture-project",
-					"GCP_REGION=europe-west1",
-					"CLOUDRUN_SERVICE=fixture",
-					"GOPROXY=off",
-					"GOSUMDB=off",
-					"GOTOOLCHAIN=local",
-				),
-				goToolCacheEnv(t, cacheDir)...,
+			env := testkit.BaseEnv(t, tmp,
+				"PATH="+strings.Join([]string{tmp, filepath.Dir(jqBin), "/usr/bin:/bin"}, string(os.PathListSeparator)),
+				"RUNNER_TEMP="+tmp,
+				"GCP_PROJECT=fixture-project",
+				"GCP_REGION=europe-west1",
+				"CLOUDRUN_SERVICE=fixture",
 			)
 			res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env, Timeout: 60 * time.Second}, "bash", "-e", "-o", "pipefail", "-c", verifyRun)
 			if (res.ExitCode == 0) != tc.wantOK {

@@ -1,3 +1,4 @@
+// Package privacy scans files, staged Git blobs, and history for private identifiers and tokens.
 package privacy
 
 import (
@@ -170,11 +171,11 @@ func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher 
 	return out, nil
 }
 
-func scanRoot(ctx context.Context, root string, matcher tokenMatcher, tokenErrs []string, r runner.Runner, staged bool, home string) ([]string, error) {
+func scanRoot(ctx context.Context, root string, matcher tokenMatcher, r runner.Runner, staged bool, home string) ([]string, error) {
 	if cerr := ctx.Err(); cerr != nil {
 		return nil, cerr
 	}
-	findings := slices.Clone(tokenErrs)
+	var findings []string
 	hasGit, gitErrMsg, cerr := detectGitWorktree(ctx, r, root)
 	if cerr != nil {
 		return nil, cerr
@@ -278,10 +279,9 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 		return err
 	}
 	home := fsx.EvalReal(rawHome)
-	tokens, err := WorkstationTokens(home, true, s.ConfigArg)
-	var tokenErrs []string
+	tokens, err := loadWorkstationTokens(home, true, s.ConfigArg, !s.ConfigExplicit)
 	if err != nil {
-		tokenErrs = []string{err.Error()}
+		return err
 	}
 	matcher := compileTokens(tokens)
 	results, err := runner.RunParallel(ctx, scanConcurrency(), targets, func(c context.Context, raw string) (TargetResult, error) {
@@ -294,7 +294,7 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 				Findings: []string{report.DisplayPathInHome(resolved, home) + ": directory not found"},
 			}, nil
 		}
-		findings, scanErr := scanRoot(c, resolved, matcher, tokenErrs, s.Runner, opts.Staged, home)
+		findings, scanErr := scanRoot(c, resolved, matcher, s.Runner, opts.Staged, home)
 		if scanErr != nil {
 			return TargetResult{}, scanErr
 		}
@@ -357,7 +357,7 @@ func writePrivacyReport(s *app.State, home string, shown []TargetResult, passed,
 	}
 	if err := report.WriteTable(s.Stdout, []string{"TARGET", "STATUS", "FINDINGS"}, rows, report.TableOptions{
 		RightCols: []int{2},
-		NoColor:   s.NoColor,
+		ColorMode: s.EffectiveColorMode(),
 		CellStyle: func(_, c int, cell string) string {
 			switch c {
 			case 0:
@@ -377,7 +377,7 @@ func writePrivacyReport(s *app.State, home string, shown []TargetResult, passed,
 	}); err != nil {
 		return err
 	}
-	color := report.UseColor(s.Stdout, s.NoColor)
+	color := s.UseColor(s.Stdout)
 	for _, e := range shown {
 		if e.Passed {
 			continue

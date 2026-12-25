@@ -1,7 +1,6 @@
 package privacy
 
 import (
-	"bytes"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -90,6 +89,9 @@ func readRegularText(p string) (string, bool, error) {
 	info, err := os.Stat(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if _, lerr := os.Lstat(p); lerr == nil {
+				return "", false, privacyErr(p, "broken symlink")
+			}
 			return "", false, nil
 		}
 		return "", false, privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
@@ -107,62 +109,25 @@ func readRegularText(p string) (string, bool, error) {
 	return string(data), true, nil
 }
 
-func loadDotYAMLMapping(p string, required bool) (map[string]any, bool, error) {
-	data, err := os.ReadFile(p) //nolint:gosec // G304: reads local dot YAML config for privacy token extraction.
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) && !required {
-			return nil, false, nil
-		}
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, privacyErr(p, "file not found")
-		}
-		return nil, false, privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
-	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		return nil, false, nil
-	}
-	root, ok, err := config.DecodeSingleYAMLDocument(data, p)
-	if err != nil {
-		return nil, false, privacyErr(p, "fix or remove the file ("+err.Error()+")")
-	}
-	if !ok {
-		return nil, false, nil
-	}
-	var doc any
-	if err := root.Decode(&doc); err != nil {
-		return nil, false, privacyErr(p, "fix or remove the file ("+err.Error()+")")
-	}
-	if doc == nil {
-		return nil, false, nil
-	}
-	m, ok := doc.(map[string]any)
-	if !ok {
-		return nil, false, privacyErr(p, "expected a YAML mapping")
-	}
-	return m, true, nil
-}
-
-func collectDotConfigs(home, configPath string) ([]map[string]any, error) {
+func collectDotConfigs(home, configPath string, allowEnvFallback bool) ([]config.Config, error) {
 	cfgDir := filepath.Join(home, ".config")
+	defaultCfg := filepath.Join(cfgDir, "dot.yaml")
 	type entry struct {
 		path string
 		req  bool
 	}
-	list := []entry{{path: filepath.Join(cfgDir, "dot.yaml"), req: false}}
-	dirEntries, err := listDirSorted(cfgDir)
+	list := []entry{{path: defaultCfg, req: false}}
+	profiles, err := config.DiscoverProfilePaths(home)
 	if err != nil {
-		return nil, err
+		return nil, privacyErr(cfgDir, fmt.Sprintf("fix permissions (%v)", err))
 	}
-	for _, de := range dirEntries {
-		name := de.Name()
-		if strings.HasPrefix(name, "dot.") && strings.HasSuffix(name, ".yaml") && name != "dot.yaml" {
-			list = append(list, entry{path: filepath.Join(cfgDir, name), req: false})
-		}
+	for _, p := range profiles {
+		list = append(list, entry{path: p, req: true})
 	}
 	explicit := configPath
 	realHome, _ := os.UserHomeDir()
-	if explicit == "" && fsx.EvalReal(home) == fsx.EvalReal(realHome) {
-		explicit = strings.TrimSpace(os.Getenv("DOT_CONFIG_PATH"))
+	if explicit == "" && allowEnvFallback && fsx.EvalReal(home) == fsx.EvalReal(realHome) {
+		explicit = os.Getenv("DOT_CONFIG_PATH")
 	}
 	if explicit != "" {
 		list = append(list, entry{path: config.ExpandPath(explicit, home), req: true})
@@ -175,14 +140,18 @@ func collectDotConfigs(home, configPath string) ([]map[string]any, error) {
 		}
 		reqByPath[e.path] = reqByPath[e.path] || e.req
 	}
-	var out []map[string]any
+	var out []config.Config
 	for _, p := range order {
-		m, ok, err := loadDotYAMLMapping(p, reqByPath[p])
-		if err != nil {
-			return nil, err
+		arg := p
+		if !reqByPath[p] && p == defaultCfg {
+			arg = ""
 		}
-		if ok {
-			out = append(out, m)
+		res, err := config.LoadInHome(arg, home)
+		if err != nil {
+			return nil, fmt.Errorf("%s: cannot load local privacy tokens; %w", p, err)
+		}
+		if res.Exists {
+			out = append(out, res.Config)
 		}
 	}
 	return out, nil
@@ -253,29 +222,16 @@ func addHostTokens(rawURL string, add func(string), source string) error {
 	return nil
 }
 
-func extractDotTokens(configs []map[string]any, add func(string)) {
-	pairs := [][2]string{{"pull", "directories"}, {"trust", "github_owners"}, {"trust", "agy_projects"}}
+func extractDotTokens(configs []config.Config, add func(string)) {
 	for _, cfg := range configs {
-		for _, pair := range pairs {
-			sec, ok := cfg[pair[0]].(map[string]any)
-			if !ok {
-				continue
-			}
-			vals, ok := sec[pair[1]].([]any)
-			if !ok {
-				continue
-			}
-			for _, raw := range vals {
-				s, ok := raw.(string)
-				if !ok {
-					continue
-				}
-				if pair[1] == "github_owners" {
-					add(s)
-				} else {
-					addPathTokens(s, add)
-				}
-			}
+		for _, s := range cfg.Pull.Directories {
+			addPathTokens(s, add)
+		}
+		for _, s := range cfg.Trust.GitHubOwners {
+			add(s)
+		}
+		for _, s := range cfg.Trust.AgyProjects {
+			addPathTokens(s, add)
 		}
 	}
 }
@@ -403,7 +359,11 @@ func extractGitAndConfigTokens(home string, add func(string)) error {
 
 // WorkstationTokens extracts non-public local workstation identifiers from untracked config files.
 func WorkstationTokens(home string, includeHostname bool, configPath string) ([]string, error) {
-	configs, err := collectDotConfigs(home, configPath)
+	return loadWorkstationTokens(home, includeHostname, configPath, true)
+}
+
+func loadWorkstationTokens(home string, includeHostname bool, configPath string, allowEnvFallback bool) ([]string, error) {
+	configs, err := collectDotConfigs(home, configPath, allowEnvFallback)
 	if err != nil {
 		return nil, err
 	}
@@ -441,21 +401,11 @@ func WorkstationTokens(home string, includeHostname bool, configPath string) ([]
 	return sortTokensByLengthDesc(seen), nil
 }
 
-func allowedWorkstationTokens(configs []map[string]any) map[string]struct{} {
+func allowedWorkstationTokens(configs []config.Config) map[string]struct{} {
 	safe := maps.Clone(safeHostTokens)
 	for _, cfg := range configs {
-		priv, ok := cfg["privacy"].(map[string]any)
-		if !ok {
-			continue
-		}
-		al, ok := priv["allowed_tokens"].([]any)
-		if !ok {
-			continue
-		}
-		for _, raw := range al {
-			if s, ok := raw.(string); ok {
-				safe[strings.ToLower(strings.TrimSpace(s))] = struct{}{}
-			}
+		for _, tok := range cfg.Privacy.AllowedTokens {
+			safe[strings.ToLower(strings.TrimSpace(tok))] = struct{}{}
 		}
 	}
 	return safe

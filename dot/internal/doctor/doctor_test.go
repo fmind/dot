@@ -166,9 +166,11 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "")
 	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", "")
 
-	// Insecure signing key without .pub, insecure dot/secrets, gws, and sonar dirs.
+	// Insecure signing key without .pub, insecure dual signing key, insecure dot/secrets, gws, and sonar dirs.
 	sshKey := filepath.Join(home, ".ssh/id_ed25519_signing")
 	writeFileMode(t, sshKey, "key\n", 0o644)
+	dualKey := filepath.Join(home, ".ssh/id_ed25519_signing_personal")
+	writeFileMode(t, dualKey, "dual-key\n", 0o644)
 	dotSecDir := filepath.Join(home, ".config/dot/secrets")
 	writeFileMode(t, filepath.Join(dotSecDir, "API_KEY"), "val\n", 0o644)
 	if err := os.Chmod(dotSecDir, 0o755); err != nil {
@@ -245,6 +247,12 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing.pub"); !ok || c.Status != "warn" || c.Condition != "missing" {
 		t.Fatalf("expected missing .pub warn/missing, got %+v (%v)", c, ok)
 	}
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing_personal"); !ok || c.Status != "fail" || c.Condition != "insecure" {
+		t.Fatalf("expected dual signing key fail/insecure, got %+v (%v)", c, ok)
+	}
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing_personal.pub"); !ok || c.Status != "warn" || c.Condition != "missing" {
+		t.Fatalf("expected missing dual .pub warn/missing, got %+v (%v)", c, ok)
+	}
 	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/gws"); !ok || c.Status != "fail" || c.Condition != "insecure" {
 		t.Fatalf("expected gws fail/insecure, got %+v (%v)", c, ok)
 	}
@@ -277,7 +285,7 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"~/.ssh/id_ed25519_signing", "~/.config/dot/secrets", "~/.config/gws"} {
+	for _, name := range []string{"~/.ssh/id_ed25519_signing", "~/.ssh/id_ed25519_signing_personal", "~/.config/dot/secrets", "~/.config/gws"} {
 		if c, ok := findCheck(doc.Checks, "secrets", name); !ok || c.Status != "pass" || c.Condition != "healthy" {
 			t.Fatalf("expected %s repaired pass/healthy, got %+v (%v)", name, c, ok)
 		}

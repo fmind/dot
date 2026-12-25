@@ -130,9 +130,14 @@ func TestThemeExternalsAndSkillReferences(t *testing.T) {
 	}
 
 	deployedThemes := make(map[string]bool)
+	deployedThemeDirs := make(map[string]bool)
 	for pat := range includes {
 		if strings.HasPrefix(pat, "*/themes/") && !strings.Contains(pat, "{") && strings.Count(pat, "/") >= 3 {
-			deployedThemes[".agents/"+strings.TrimPrefix(pat, "*/")] = true
+			rel := ".agents/" + strings.TrimPrefix(pat, "*/")
+			deployedThemes[rel] = true
+			if dir := filepath.ToSlash(filepath.Dir(rel)); dir != ".agents/themes" {
+				deployedThemeDirs[dir] = true
+			}
 		}
 	}
 
@@ -176,7 +181,7 @@ func TestThemeExternalsAndSkillReferences(t *testing.T) {
 		}
 		_, tail, _ := strings.Cut(rendered, "/.agents/themes/")
 		target := ".agents/themes/" + tail
-		if !deployedThemes[target] {
+		if !deployedThemes[target] && !deployedThemeDirs[target] {
 			t.Fatalf("%s -> %q not in deployedThemes", p, target)
 		}
 	}

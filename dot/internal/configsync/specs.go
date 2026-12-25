@@ -281,49 +281,111 @@ func readExistingConfig(target, home string) (text string, info os.FileInfo, exi
 	return text, info, true, err
 }
 
-func syncOneSpec(specPath, home, activeOS string, write, wantDiff bool) (Result, error) {
+type plannedWrite struct {
+	specID         string
+	target         string
+	label          string
+	rendered       string
+	mode           os.FileMode
+	curMode        os.FileMode
+	privateParents bool
+	writeContent   bool
+	repairMode     bool
+}
+
+func (p plannedWrite) ensureParentDir(home string) error {
+	if p.privateParents {
+		return ensurePrivateParents(filepath.Dir(p.target), home)
+	}
+	return os.MkdirAll(filepath.Dir(p.target), 0o755) //nolint:gosec // G301: home/parent shell dirs
+}
+
+func (p plannedWrite) apply(home string) error {
+	if !p.writeContent {
+		if !p.repairMode {
+			return nil
+		}
+		if msg := fsx.RepairRegularFile(p.target, p.curMode, p.mode); msg != "" {
+			return errors.New(msg + ": " + p.target)
+		}
+		return nil
+	}
+	if err := p.ensureParentDir(home); err != nil {
+		return err
+	}
+	if err := fsx.WriteAtomicFile(p.target, []byte(p.rendered), p.mode); err != nil {
+		kind := "config"
+		if !p.privateParents {
+			kind = "shell config"
+		}
+		return fmt.Errorf("failed to write %s file %s: %w", kind, p.target, err)
+	}
+	return nil
+}
+
+func planModeRepair(specID, target, label string, curMode, wantMode os.FileMode) (Result, plannedWrite) {
+	if curMode == wantMode {
+		return Result{Spec: specID, Target: target, Status: "ok"}, plannedWrite{}
+	}
+	note := fmt.Sprintf("mode %04o -> %04o", curMode, wantMode)
+	return Result{
+		Spec:   specID,
+		Target: target,
+		Status: "changed",
+		Reason: note,
+		Diff:   "# " + label + ": " + note + "\n",
+	}, plannedWrite{
+		specID:     specID,
+		target:     target,
+		label:      label,
+		mode:       wantMode,
+		curMode:    curMode,
+		repairMode: true,
+	}
+}
+
+func planOneSpec(specPath, home, activeOS string, wantDiff bool) (Result, plannedWrite, error) {
 	spec, err := loadSpec(specPath)
 	if err != nil {
-		return Result{}, err
+		return Result{}, plannedWrite{}, err
 	}
 	rawTarget, _ := spec["target"].(string)
 	target, err := resolveHomeRel(rawTarget, home, specPath)
 	if err != nil {
-		return Result{}, err
+		return Result{}, plannedWrite{}, err
 	}
 	mode, err := parseSpecMode(specPath, spec)
 	if err != nil {
-		return Result{}, err
+		return Result{}, plannedWrite{}, err
 	}
 	if osVal, ok := spec["os"].(string); ok && osVal != activeOS {
-		return Result{Spec: filepath.Base(specPath), Target: target, Status: "skipped", Reason: osVal + " only"}, nil
+		return Result{Spec: filepath.Base(specPath), Target: target, Status: "skipped", Reason: osVal + " only"}, plannedWrite{}, nil
 	}
-	existing, info, exists, err := readExistingConfig(target, home)
+	existing, info, _, err := readExistingConfig(target, home)
 	if err != nil {
-		return Result{}, err
+		return Result{}, plannedWrite{}, err
 	}
 	rendered, status, err := mergeLoadedSpec(specPath, target, spec, existing, home)
 	if err != nil {
-		return Result{}, err
+		return Result{}, plannedWrite{}, err
 	}
 	label := displayTargetLabel(target, home)
 	if status == "ok" {
-		if !exists {
-			return Result{Spec: filepath.Base(specPath), Target: target, Status: "ok"}, nil
-		}
-		return reconcileFileMode(filepath.Base(specPath), target, label, info.Mode().Perm(), mode, write)
+		res, pw := planModeRepair(filepath.Base(specPath), target, label, info.Mode().Perm(), mode)
+		return res, pw, nil
 	}
 	diffText := ""
 	if wantDiff {
 		diffText = UnifiedDiff(existing, rendered, "a/"+label, "b/"+label)
 	}
-	if write {
-		if err := ensurePrivateParents(filepath.Dir(target), home); err != nil {
-			return Result{}, err
-		}
-		if err := fsx.WriteAtomicFile(target, []byte(rendered), mode); err != nil {
-			return Result{}, fmt.Errorf("failed to write config file %s: %w", target, err)
-		}
+	pw := plannedWrite{
+		specID:         filepath.Base(specPath),
+		target:         target,
+		label:          label,
+		rendered:       rendered,
+		mode:           mode,
+		privateParents: true,
+		writeContent:   true,
 	}
-	return Result{Spec: filepath.Base(specPath), Target: target, Status: "changed", Diff: diffText}, nil
+	return Result{Spec: filepath.Base(specPath), Target: target, Status: "changed", Diff: diffText}, pw, nil
 }

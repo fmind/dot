@@ -1,22 +1,16 @@
 package review
 
 import (
-	"fmt"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 )
 
 const (
 	defaultCodeAgent      = "fmind-review-code"
 	defaultFactcheckAgent = "fmind-review-factcheck"
-	defaultModel          = "gemini-helium"
-	defaultEffort         = "medium"
-	defaultTimeout        = "20m"
-	maxTimeoutSeconds     = 24 * 60 * 60
 )
 
 var agentAliases = map[string]string{
@@ -38,19 +32,6 @@ var builtinReviewerAgents = func() map[string]bool {
 	return m
 }()
 
-var (
-	timeoutSpecRE = regexp.MustCompile(`^\s*(\d+)\s*([smh]?)\s*$`)
-	validEfforts  = map[string]bool{
-		"none":   true,
-		"low":    true,
-		"medium": true,
-		"high":   true,
-		"xhigh":  true,
-		"max":    true,
-	}
-	effortSuffixes = []string{"-none", "-low", "-medium", "-high", "-xhigh", "-max"}
-)
-
 // Options configures `dot review`.
 type Options struct {
 	Mode             string
@@ -61,8 +42,13 @@ type Options struct {
 	Effort           string
 	Timeout          string
 	Schema           string
+	PrintSchema      bool
 	Extract          string
 	Prompt           string
+	FailOn           string
+	DryRun           bool
+	AsJSON           bool
+	Quiet            bool
 	SkipContextCheck bool
 	AllowRepoMCP     bool
 	Cwd              string
@@ -112,6 +98,113 @@ func resolveAgentList(opts Options) []string {
 	return out
 }
 
+func validateFailOn(raw string) (string, error) {
+	failOn := strings.ToLower(strings.TrimSpace(raw))
+	switch failOn {
+	case "", "block", "revise":
+		return failOn, nil
+	default:
+		return "", errs.NewUsage("invalid --fail-on: " + raw + " (expected block or revise)")
+	}
+}
+
+func validatePrintSchemaFlags(opts Options) error {
+	if opts.Schema != "" || opts.Extract != "" || opts.Prompt != "" || strings.TrimSpace(opts.Base) != "" || len(opts.Agents) > 0 || strings.TrimSpace(opts.Agent) != "" || opts.DryRun || strings.TrimSpace(opts.FailOn) != "" {
+		return errs.NewUsage("--print-schema cannot be combined with --schema, --extract, --prompt, --base, --agent, --dry-run, or --fail-on")
+	}
+	return nil
+}
+
+func validateModeFlags(mode, base, extract string, allowRepoMCP bool) error {
+	if base != "" {
+		if mode == "factcheck" {
+			return errs.NewUsage("--base is only valid with --mode code")
+		}
+		if strings.HasPrefix(base, "-") {
+			return errs.NewUsage("invalid --base ref: must not start with '-'")
+		}
+	}
+	if mode == "code" && extract != "" {
+		return errs.NewUsage("--extract is only valid with --mode factcheck")
+	}
+	if mode == "factcheck" && strings.TrimSpace(extract) == "" {
+		return errs.NewUsage("--extract <sanitized-file> is required in factcheck mode")
+	}
+	if allowRepoMCP && mode == "factcheck" {
+		return errs.NewUsage("--allow-repo-mcp is only valid with --mode code")
+	}
+	return nil
+}
+
+func validateCLIFlags(opts Options) error {
+	if opts.PrintSchema {
+		return validatePrintSchemaFlags(opts)
+	}
+	if _, err := validateFailOn(opts.FailOn); err != nil {
+		return err
+	}
+	mode := opts.Mode
+	if mode == "" {
+		mode = "code"
+	}
+	if mode != "code" && mode != "factcheck" {
+		return errs.NewUsage("invalid --mode: " + mode + " (expected code or factcheck)")
+	}
+	cliModel := strings.TrimSpace(opts.Model)
+	cliEffort := strings.TrimSpace(opts.Effort)
+	if cliModel != "" && !config.IsValidReviewModel(cliModel) {
+		return errs.NewUsage("invalid --model value: must be non-empty without leading '-' or control characters")
+	}
+	if cliEffort != "" {
+		if !config.IsValidReviewEffort(cliEffort) {
+			return errs.NewUsage("invalid --effort: " + cliEffort + " (expected none, low, medium, high, xhigh, or max)")
+		}
+		if cliModel != "" && config.HasModelEffortSuffix(cliModel) {
+			return errs.NewUsage("cannot combine --effort with effort-suffixed --model " + cliModel)
+		}
+	}
+	if rawTimeout := strings.TrimSpace(opts.Timeout); rawTimeout != "" {
+		if _, _, err := config.ParseReviewTimeout(rawTimeout); err != nil {
+			return errs.NewUsage(err.Error())
+		}
+	}
+	if err := validateModeFlags(mode, strings.TrimSpace(opts.Base), opts.Extract, opts.AllowRepoMCP); err != nil {
+		return err
+	}
+	opts.Mode = mode
+	opts.Agents = resolveAgentList(opts)
+	return validateRepoMCPAgents(opts)
+}
+
+func applyReviewConfig(opts Options, cfg config.ReviewConfig) Options {
+	cliModel := strings.TrimSpace(opts.Model)
+	cliEffort := strings.TrimSpace(opts.Effort)
+	if strings.TrimSpace(opts.Timeout) == "" {
+		opts.Timeout = cfg.Timeout
+	}
+	if cliModel == "" {
+		opts.Model = cfg.Model
+		if cliEffort == "" {
+			opts.Effort = cfg.Effort
+		}
+		return opts
+	}
+	opts.Model = cliModel
+	if cliEffort != "" {
+		return opts
+	}
+	if config.HasModelEffortSuffix(opts.Model) {
+		opts.Effort = ""
+		return opts
+	}
+	if cfg.Effort != "" {
+		opts.Effort = cfg.Effort
+		return opts
+	}
+	opts.Effort = config.DefaultReviewEffort
+	return opts
+}
+
 func normalizeOptions(opts Options) (Options, time.Duration, error) {
 	if opts.Mode == "" {
 		opts.Mode = "code"
@@ -121,44 +214,34 @@ func normalizeOptions(opts Options) (Options, time.Duration, error) {
 	}
 	opts.Model = strings.TrimSpace(opts.Model)
 	if opts.Model == "" {
-		opts.Model = defaultModel
+		opts.Model = config.DefaultReviewModel
 	}
 	opts.Effort = strings.TrimSpace(opts.Effort)
 	if opts.Effort != "" {
-		if !validEfforts[opts.Effort] {
+		if !config.IsValidReviewEffort(opts.Effort) {
 			return opts, 0, errs.NewUsage("invalid --effort: " + opts.Effort + " (expected none, low, medium, high, xhigh, or max)")
 		}
-		if hasEffortSuffix(opts.Model) {
+		if config.HasModelEffortSuffix(opts.Model) {
 			return opts, 0, errs.NewUsage("cannot combine --effort with effort-suffixed --model " + opts.Model)
 		}
-	} else if !hasEffortSuffix(opts.Model) {
-		opts.Effort = defaultEffort
+	} else if !config.HasModelEffortSuffix(opts.Model) {
+		opts.Effort = config.DefaultReviewEffort
 	}
-	if opts.Timeout == "" {
-		opts.Timeout = defaultTimeout
+	if strings.TrimSpace(opts.Timeout) == "" {
+		opts.Timeout = config.DefaultReviewTimeout
 	}
-	canonicalTimeout, timeout, err := parseTimeout(opts.Timeout)
+	canonicalTimeout, timeout, err := config.ParseReviewTimeout(opts.Timeout)
 	if err != nil {
 		return opts, 0, errs.NewUsage(err.Error())
 	}
 	opts.Timeout = canonicalTimeout
 	opts.Base = strings.TrimSpace(opts.Base)
-	if opts.Base != "" {
-		if opts.Mode == "factcheck" {
-			return opts, 0, errs.NewUsage("--base is only valid with --mode code")
-		}
-		if strings.HasPrefix(opts.Base, "-") {
-			return opts, 0, errs.NewUsage("invalid --base ref: must not start with '-'")
-		}
+	if err := validateModeFlags(opts.Mode, opts.Base, opts.Extract, opts.AllowRepoMCP); err != nil {
+		return opts, 0, err
 	}
-	if opts.Mode == "code" && opts.Extract != "" {
-		return opts, 0, errs.NewUsage("--extract is only valid with --mode factcheck")
-	}
-	if opts.Mode == "factcheck" && strings.TrimSpace(opts.Extract) == "" {
-		return opts, 0, errs.NewUsage("--extract <sanitized-file> is required in factcheck mode")
-	}
-	if opts.AllowRepoMCP && opts.Mode == "factcheck" {
-		return opts, 0, errs.NewUsage("--allow-repo-mcp is only valid with --mode code")
+	opts.FailOn, err = validateFailOn(opts.FailOn)
+	if err != nil {
+		return opts, 0, err
 	}
 	opts.Agents = resolveAgentList(opts)
 	opts.Agent = opts.Agents[0]
@@ -178,44 +261,4 @@ func validateRepoMCPAgents(opts Options) error {
 		}
 	}
 	return nil
-}
-
-func hasEffortSuffix(model string) bool {
-	lower := strings.ToLower(model)
-	for _, s := range effortSuffixes {
-		if strings.HasSuffix(lower, s) {
-			return true
-		}
-	}
-	return false
-}
-
-func parseTimeout(spec string) (string, time.Duration, error) {
-	m := timeoutSpecRE.FindStringSubmatch(strings.ToLower(spec))
-	if m == nil {
-		return "", 0, fmt.Errorf("invalid --timeout value: %q", spec)
-	}
-	n, err := strconv.Atoi(m[1])
-	if err != nil || n < 1 {
-		return "", 0, fmt.Errorf("--timeout must be >= 1s, got: %q", spec)
-	}
-	unit := m[2]
-	if unit == "" {
-		unit = "s"
-	}
-	var mult int
-	switch unit {
-	case "s":
-		mult = 1
-	case "m":
-		mult = 60
-	case "h":
-		mult = 3600
-	default:
-		return "", 0, fmt.Errorf("invalid --timeout unit: %q", spec)
-	}
-	if n > maxTimeoutSeconds/mult {
-		return "", 0, fmt.Errorf("--timeout must be <= 24h, got: %q", spec)
-	}
-	return fmt.Sprintf("%d%s", n, unit), time.Duration(n*mult) * time.Second, nil
 }

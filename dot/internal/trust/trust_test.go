@@ -406,3 +406,44 @@ func TestTrustAgyRegistryOriginsAndRefusals(t *testing.T) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
+
+func TestTrustCheckReportsMissingAgyProjects(t *testing.T) {
+	home := fsx.EvalReal(t.TempDir())
+	t.Setenv("HOME", home)
+	repoDir := filepath.Join(home, "fmind", "demo")
+	registry := filepath.Join(home, ".gemini", "config", "projects")
+	agyDir := filepath.Join(home, ".gemini", "antigravity-cli")
+	for _, d := range []string{filepath.Join(repoDir, ".git"), registry, agyDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settings := `{"trustedWorkspaces":["` + repoDir + `"]}` + "\n"
+	if err := os.WriteFile(filepath.Join(agyDir, "settings.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(home, "dot.yaml")
+	if err := os.WriteFile(cfgPath, []byte("trust:\n  agy_projects:\n    - ~/fmind/*\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	s := app.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	err := trust.Run(t.Context(), s, trust.Options{Targets: []string{repoDir}, Check: true, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected check exit 1 for unregistered agy project, got %v (out=%s)", err, out.String())
+	}
+	if !strings.Contains(out.String(), `"missing_projects"`) || !strings.Contains(out.String(), repoDir) {
+		t.Fatalf("expected missing_projects containing %s, got %s", repoDir, out.String())
+	}
+
+	out.Reset()
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{repoDir}}); err != nil {
+		t.Fatalf("trust apply failed: %v", err)
+	}
+	out.Reset()
+	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{repoDir}, Check: true, AsJSON: true}); err != nil {
+		t.Fatalf("expected check pass after apply, got %v (out=%s)", err, out.String())
+	}
+}

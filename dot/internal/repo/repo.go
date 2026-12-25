@@ -1,3 +1,4 @@
+// Package repo discovers configured Git repositories and implements status and fast-forward pull.
 package repo
 
 import (
@@ -25,13 +26,27 @@ const (
 )
 
 var (
-	statusBranchArgs = []string{"--no-optional-locks", "status", "--porcelain=v2", "--branch"}
+	statusBranchArgs = []string{"--no-optional-locks", "status", "--porcelain=v2", "--branch", "--show-stash"}
 	gitEnv           = map[string]string{
 		"GIT_TERMINAL_PROMPT": "0",
 		"GIT_ASKPASS":         "",
 		"SSH_ASKPASS_REQUIRE": "never",
 	}
 )
+
+func fetchTimeoutFor(s *app.State) time.Duration {
+	if s != nil && s.Timeout > 0 {
+		return s.Timeout
+	}
+	return pullTimeout
+}
+
+func statusTimeoutFor(s *app.State) time.Duration {
+	if s != nil && s.Timeout > 0 {
+		return s.Timeout
+	}
+	return statusTimeout
+}
 
 func gitFailure(args []string, res runner.CommandResult) string {
 	sub := "command"
@@ -104,10 +119,10 @@ func GitRoot(ctx context.Context, s *app.State, cwd string) (string, error) {
 	if loc == "" {
 		loc = "current directory"
 	}
-	res, err := s.Runner.Run(ctx, []string{"git", "rev-parse", "--show-toplevel"}, runner.RunOptions{
+	res, err := s.Runner.Run(ctx, []string{"git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat", "rev-parse", "--show-toplevel"}, runner.RunOptions{
 		Dir:      cwd,
 		UnsetEnv: runner.LocalGitEnvVars(),
-		Timeout:  statusTimeout,
+		Timeout:  statusTimeoutFor(s),
 		Check:    false,
 	})
 	if err != nil {
@@ -154,6 +169,11 @@ func FindGitRepositories(ctx context.Context, s *app.State, paths []string) ([]s
 	home, err := s.ResolveHome()
 	if err != nil {
 		return nil, err
+	}
+	if s.ConfigExplicit {
+		if _, err := s.Config(); err != nil {
+			return nil, err
+		}
 	}
 	if len(paths) > 0 {
 		resolved, err := runner.RunParallel(ctx, concurrency, paths, func(c context.Context, p string) (string, error) {
@@ -237,6 +257,28 @@ type branchInfo struct {
 	hasAB    bool
 	ahead    int
 	behind   int
+	stashes  int
+}
+
+func parseBranchHeader(info *branchInfo, line string, oid *string, counts *[]string) error {
+	k, v, _ := strings.Cut(line[2:], " ")
+	switch k {
+	case "branch.oid":
+		*oid = strings.TrimSpace(v)
+	case "branch.head":
+		info.branch = strings.TrimSpace(v)
+	case "branch.upstream":
+		info.upstream = strings.TrimSpace(v)
+	case "branch.ab":
+		*counts = strings.Fields(v)
+	case "stash":
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || n < 0 {
+			return errors.New("failed to parse stash count")
+		}
+		info.stashes = n
+	}
+	return nil
 }
 
 func readBranchStatus(ctx context.Context, s *app.State, dir string, deadline time.Time) (branchInfo, error) {
@@ -254,16 +296,8 @@ func readBranchStatus(ctx context.Context, s *app.State, dir string, deadline ti
 			}
 			continue
 		}
-		k, v, _ := strings.Cut(line[2:], " ")
-		switch k {
-		case "branch.oid":
-			oid = strings.TrimSpace(v)
-		case "branch.head":
-			info.branch = strings.TrimSpace(v)
-		case "branch.upstream":
-			info.upstream = strings.TrimSpace(v)
-		case "branch.ab":
-			counts = strings.Fields(v)
+		if err := parseBranchHeader(&info, line, &oid, &counts); err != nil {
+			return info, err
 		}
 	}
 	if info.branch == "" {

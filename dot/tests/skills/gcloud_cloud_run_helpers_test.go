@@ -13,8 +13,16 @@ import (
 
 const (
 	probeCandidateScript = "skills/gcloud/references/cloud-run/templates/probe-candidate.py"
-	verifyPrivateScript  = "skills/gcloud/references/cloud-run/templates/verify-private.py"
+	verifyPrivateJQ      = "skills/gcloud/references/cloud-run/templates/verify-private.jq"
 )
+
+func runVerifyPrivateJQ(tb testing.TB, args ...string) testkit.Result {
+	tb.Helper()
+	jqBin := testkit.RequireNativeBinary(tb, "jq")
+	script := filepath.Join(testkit.RepoRoot(tb), verifyPrivateJQ)
+	fullArgs := append([]string{"-ern", "-f", script}, args...)
+	return testkit.Run(tb, testkit.RunOpts{Env: testkit.BaseEnv(tb, tb.TempDir(), "PATH=/usr/bin:/bin")}, jqBin, fullArgs...)
+}
 
 func TestProbeCandidateCLIValidationAndFlagGuards(t *testing.T) {
 	t.Parallel()
@@ -216,8 +224,8 @@ func TestVerifyPrivateResolveCandidate(t *testing.T) {
 			},
 		},
 	}
-	writeFile(t, tmp, "service.json", mustJSON(t, okPayload))
-	res := testkit.RunPythonScript(t, verifyPrivateScript, testkit.RunOpts{}, "--resolve-candidate", "candidate", tmp)
+	svcPath := writeFile(t, tmp, "service.json", mustJSON(t, okPayload))
+	res := runVerifyPrivateJQ(t, "--arg", "mode", "resolve", "--arg", "tag", "candidate", "--slurpfile", "svc", svcPath)
 	want := []string{
 		"revision=svc-00002-xyz",
 		"url=https://candidate---svc-abc123.a.run.app",
@@ -228,6 +236,10 @@ func TestVerifyPrivateResolveCandidate(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, splitLines(res.Stdout)); diff != "" {
 		t.Fatalf("resolve-candidate output mismatch (-want +got):\n%s", diff)
+	}
+
+	if badMode := runVerifyPrivateJQ(t, "--arg", "mode", "invalid", "--slurpfile", "svc", svcPath); badMode.ExitCode == 0 || !strings.Contains(badMode.Stderr, "mode") {
+		t.Fatalf("expected invalid mode failure, got %+v", badMode)
 	}
 
 	longHost := strings.Repeat(strings.Repeat("a", 60)+".", 5) + "run.app"
@@ -244,6 +256,12 @@ func TestVerifyPrivateResolveCandidate(t *testing.T) {
 			map[string]any{"tag": "candidate", "revisionName": "bad_rev", "url": "https://a.run.app"},
 		}}}},
 		{"candidate", map[string]any{"status": map[string]any{"url": "https://svc-abc123.a.run.app", "traffic": []any{
+			map[string]any{"tag": "candidate", "revisionName": "svc-1\n", "url": "https://a.run.app"},
+		}}}},
+		{"candidate", map[string]any{"status": map[string]any{"url": "https://svc-abc123.a.run.app", "traffic": []any{
+			map[string]any{"tag": "candidate", "revisionName": "svc-1", "url": "https://a.run.app\n"},
+		}}}},
+		{"candidate", map[string]any{"status": map[string]any{"url": "https://svc-abc123.a.run.app", "traffic": []any{
 			map[string]any{"tag": "candidate", "revisionName": "svc-1", "url": "https://evil.example.com"},
 		}}}},
 		{"", map[string]any{"status": map[string]any{"url": "https://s.a.run.app", "traffic": []any{}}}},
@@ -254,7 +272,7 @@ func TestVerifyPrivateResolveCandidate(t *testing.T) {
 		}}}},
 	} {
 		writeFile(t, tmp, "service.json", mustJSON(t, tc.payload))
-		bad := testkit.RunPythonScript(t, verifyPrivateScript, testkit.RunOpts{}, "--resolve-candidate", tc.tag, tmp)
+		bad := runVerifyPrivateJQ(t, "--arg", "mode", "resolve", "--arg", "tag", tc.tag, "--slurpfile", "svc", svcPath)
 		if bad.ExitCode == 0 {
 			t.Fatalf("expected failure for tag=%q payload=%v", tc.tag, tc.payload)
 		}
@@ -264,16 +282,86 @@ func TestVerifyPrivateResolveCandidate(t *testing.T) {
 func TestVerifyPrivateHardeningRegressions(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
-	writeFile(t, tmp, "service-iam.json", `{"bindings": []}`)
-	writeFile(t, tmp, "project-iam.json", `{"bindings": []}`)
+	svcIAMPath := writeFile(t, tmp, "service-iam.json", `{"bindings": []}`)
+	projIAMPath := writeFile(t, tmp, "project-iam.json", `{"bindings": []}`)
 
-	writeFile(t, tmp, "service.json", `{"metadata": {"name": "svc"}, "invokerIamDisabled": "false"}`)
-	if r := testkit.RunPythonScript(t, verifyPrivateScript, testkit.RunOpts{}, tmp, "svc"); r.ExitCode == 0 {
+	svcPath := writeFile(t, tmp, "service.json", `{"metadata": {"name": "svc"}, "invokerIamDisabled": "false"}`)
+	if r := runVerifyPrivateJQ(t, "--arg", "mode", "verify", "--arg", "service", "svc", "--slurpfile", "svc", svcPath, "--slurpfile", "svc_iam", svcIAMPath, "--slurpfile", "proj_iam", projIAMPath); r.ExitCode == 0 {
 		t.Fatalf("unknown invokerIamDisabled should fail: %+v", r)
 	}
 	writeFile(t, tmp, "service.json", `{"metadata": {"name": "other"}}`)
-	mismatch := testkit.RunPythonScript(t, verifyPrivateScript, testkit.RunOpts{}, tmp, "svc")
+	mismatch := runVerifyPrivateJQ(t, "--arg", "mode", "verify", "--arg", "service", "svc", "--slurpfile", "svc", svcPath, "--slurpfile", "svc_iam", svcIAMPath, "--slurpfile", "proj_iam", projIAMPath)
 	if mismatch.ExitCode == 0 || !strings.Contains(strings.ToLower(mismatch.Stderr), "name") {
 		t.Fatalf("service name mismatch unexpected: %+v", mismatch)
+	}
+
+	problems := []string{
+		"none", "implicit-default", "etag-only-empty-policy", "disabled", "v2-disabled",
+		"unknown-setting", "wrong-service", "service-public", "project-public",
+		"empty-policy-object", "malformed-policy", "conditional-custom-role", "error-policy",
+	}
+	for _, problem := range problems {
+		t.Run(problem, func(t *testing.T) {
+			t.Parallel()
+			caseDir := t.TempDir()
+			meta := map[string]any{
+				"name":        "fixture",
+				"annotations": map[string]any{"run.googleapis.com/invoker-iam-disabled": "false"},
+			}
+			service := map[string]any{"metadata": meta}
+			policies := map[string]any{
+				"service": map[string]any{"bindings": []any{}},
+				"project": map[string]any{"bindings": []any{}},
+			}
+			switch problem {
+			case "implicit-default":
+				delete(meta, "annotations")
+			case "etag-only-empty-policy":
+				policies["service"] = map[string]any{"etag": "ACAB"}
+			case "v2-disabled":
+				service["invokerIamDisabled"] = true
+			case "disabled":
+				meta["annotations"] = map[string]any{"run.googleapis.com/invoker-iam-disabled": "true"}
+			case "unknown-setting":
+				meta["annotations"] = map[string]any{"run.googleapis.com/invoker-iam-disabled": "unknown"}
+			case "wrong-service":
+				meta["name"] = "other"
+			case "service-public", "project-public", "conditional-custom-role":
+				role := "roles/run.invoker"
+				if problem == "conditional-custom-role" {
+					role = "projects/fixture/roles/customInvoker"
+				}
+				member := "allUsers"
+				key := "service"
+				if problem == "project-public" {
+					member = "allAuthenticatedUsers"
+					key = "project"
+				}
+				policies[key] = map[string]any{
+					"bindings": []any{
+						map[string]any{
+							"role":      role,
+							"members":   []string{member},
+							"condition": map[string]any{"expression": "false"},
+						},
+					},
+				}
+			case "empty-policy-object":
+				policies["service"] = map[string]any{}
+			case "malformed-policy":
+				policies["service"] = map[string]any{"bindings": "unknown"}
+			case "error-policy":
+				policies["project"] = map[string]any{"error": map[string]any{"code": 403}, "bindings": []any{}}
+			}
+			cSvc := writeFile(t, caseDir, "service.json", mustJSON(t, service))
+			cSvcIAM := writeFile(t, caseDir, "service-iam.json", mustJSON(t, policies["service"]))
+			cProjIAM := writeFile(t, caseDir, "project-iam.json", mustJSON(t, policies["project"]))
+
+			r := runVerifyPrivateJQ(t, "--arg", "mode", "verify", "--arg", "service", "fixture", "--slurpfile", "svc", cSvc, "--slurpfile", "svc_iam", cSvcIAM, "--slurpfile", "proj_iam", cProjIAM)
+			wantOK := problem == "none" || problem == "implicit-default" || problem == "etag-only-empty-policy"
+			if (r.ExitCode == 0) != wantOK {
+				t.Fatalf("problem=%s exit=%d wantOK=%v stdout=%q stderr=%q", problem, r.ExitCode, wantOK, r.Stdout, r.Stderr)
+			}
+		})
 	}
 }

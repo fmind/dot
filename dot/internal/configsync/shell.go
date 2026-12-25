@@ -113,10 +113,15 @@ func validateBlockNodes(specPath string, node *yaml.Node) error {
 }
 
 func validateShellBlocks(specPath string, blocks []shellBlock) error {
+	seen := make(map[string]struct{}, len(blocks))
 	for _, b := range blocks {
 		if strings.TrimSpace(b.Name) == "" || strings.ContainsAny(b.Name, "\r\n") {
 			return errors.New(specPath + ": block name must be a single non-empty line")
 		}
+		if _, dup := seen[b.Name]; dup {
+			return fmt.Errorf("%s: duplicate block name %q", specPath, b.Name)
+		}
+		seen[b.Name] = struct{}{}
 		if b.Position != "top" && b.Position != "bottom" {
 			return fmt.Errorf("%s: block position must be 'top' or 'bottom', got %q", specPath, b.Position)
 		}
@@ -166,27 +171,27 @@ func resolveShellMode(specMode string, exists bool, info os.FileInfo) (targetMod
 	return 0o644, 0, false, nil
 }
 
-func syncOneShellEntry(specPath string, entry shellEntry, home, activeOS string, write, wantDiff bool) (Result, error) {
+func planOneShellEntry(specPath string, entry shellEntry, home, activeOS string, wantDiff bool) (Result, plannedWrite, error) {
 	specID := filepath.Base(specPath) + ":" + entry.Target
 	target, err := resolveHomeRel(entry.Target, home, specPath)
 	if err != nil {
-		return Result{}, err
+		return Result{}, plannedWrite{}, err
 	}
 	if entry.OS != "" && entry.OS != activeOS {
-		return Result{Spec: specID, Target: target, Status: "skipped", Reason: entry.OS + " only"}, nil
+		return Result{Spec: specID, Target: target, Status: "skipped", Reason: entry.OS + " only"}, plannedWrite{}, nil
 	}
 	if err := fsx.RejectSymlinkPath(filepath.Dir(target), home, "shell config directory"); err != nil {
-		return Result{}, err
+		return Result{}, plannedWrite{}, err
 	}
 	info, exists, err := fsx.LstatRegular(target, "shell config file")
 	if err != nil {
-		return Result{}, err
+		return Result{}, plannedWrite{}, err
 	}
 	existing := ""
 	if exists {
 		existing, err = readRegularUTF8(target, "shell config file")
 		if err != nil {
-			return Result{}, err
+			return Result{}, plannedWrite{}, err
 		}
 	}
 	rendered := existing
@@ -195,43 +200,31 @@ func syncOneShellEntry(specPath string, entry shellEntry, home, activeOS string,
 		var applyErr error
 		rendered, applyErr = applyManagedBlock(rendered, b.Name, b.Body, b.Position)
 		if applyErr != nil {
-			return Result{}, fmt.Errorf("%s: %w", label, applyErr)
+			return Result{}, plannedWrite{}, fmt.Errorf("%s: %w", label, applyErr)
 		}
 	}
 	targetMode, explicitMode, hasExplicit, err := resolveShellMode(entry.Mode, exists, info)
 	if err != nil {
-		return Result{}, err
+		return Result{}, plannedWrite{}, err
 	}
 	if exists && rendered == existing {
 		if !hasExplicit {
-			return Result{Spec: specID, Target: target, Status: "ok"}, nil
+			return Result{Spec: specID, Target: target, Status: "ok"}, plannedWrite{}, nil
 		}
-		return reconcileFileMode(specID, target, label, info.Mode().Perm(), explicitMode, write)
+		res, pw := planModeRepair(specID, target, label, info.Mode().Perm(), explicitMode)
+		return res, pw, nil
 	}
 	diffText := ""
 	if wantDiff {
 		diffText = UnifiedDiff(existing, rendered, "a/"+label, "b/"+label)
 	}
-	if write {
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // G301: home/parent shell dirs
-			return Result{}, err
-		}
-		if err := fsx.WriteAtomicFile(target, []byte(rendered), targetMode); err != nil {
-			return Result{}, fmt.Errorf("failed to write shell config file %s: %w", target, err)
-		}
+	pw := plannedWrite{
+		specID:       specID,
+		target:       target,
+		label:        label,
+		rendered:     rendered,
+		mode:         targetMode,
+		writeContent: true,
 	}
-	return Result{Spec: specID, Target: target, Status: "changed", Diff: diffText}, nil
-}
-
-func reconcileFileMode(specID, target, label string, curMode, wantMode os.FileMode, write bool) (Result, error) {
-	if curMode == wantMode {
-		return Result{Spec: specID, Target: target, Status: "ok"}, nil
-	}
-	note := fmt.Sprintf("mode %04o -> %04o", curMode, wantMode)
-	if write {
-		if msg := fsx.RepairRegularFile(target, curMode, wantMode); msg != "" {
-			return Result{}, errors.New(msg + ": " + target)
-		}
-	}
-	return Result{Spec: specID, Target: target, Status: "changed", Reason: note, Diff: "# " + label + ": " + note + "\n"}, nil
+	return Result{Spec: specID, Target: target, Status: "changed", Diff: diffText}, pw, nil
 }

@@ -1,6 +1,7 @@
 package skills_test
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,6 +32,15 @@ var lefthookStarters = map[string]string{
 }
 
 var starterNames = []string{"docs", "go", "python", "terraform"}
+
+func mustJSON(tb testing.TB, v any) string {
+	tb.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return string(b)
+}
 
 func readTOMLMap(tb testing.TB, path string) map[string]any {
 	tb.Helper()

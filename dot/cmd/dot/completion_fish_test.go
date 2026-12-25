@@ -19,17 +19,34 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 	}
 	for _, want := range []string{
 		"complete -c dot -e",
-		"complete -c dot -f -n 'not __fish_seen_subcommand_from bundle chat-body check-estimate check-svg diff docs-text draft drive-upload gallery pages privacy pull record repo skill status tco trust; and not begin; __fish_seen_subcommand_from tool; and __fish_seen_subcommand_from html; and __fish_seen_subcommand_from check; end'",
-		"complete -c dot -s c -l config -rF -d ",
+		"complete -c dot -l color -r -d ",
+		"complete -c dot -f -n 'not __fish_seen_subcommand_from chat-body diff docs-text draft drive-upload privacy pull repo skill status trust'",
+		"complete -c dot -n 'not __fish_seen_subcommand_from check config context doctor login privacy pull review secret status sync tool trust' -s c -l config -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from config' -s c -l config -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from init' -l check -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from init' -s q -l quiet -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from init' -a init -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from check; and __fish_seen_subcommand_from diff' -l staged -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from doctor' -s c -l config -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from doctor' -l only -r -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from doctor' -l timeout -r -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from login' -l timeout -r -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from status' -l timeout -r -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from pull' -l timeout -r -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from review' -s c -l config -rF -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from review' -l fail-on -r -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from review' -s n -l dry-run -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from review' -s q -l quiet -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from check; and __fish_seen_subcommand_from repo' -s c -l config -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -s p -l project -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -l source -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -l check -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -l details -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -s q -l quiet -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -s j -l json -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from tool; and not __fish_seen_subcommand_from diff repo skill' -a skill -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from tool; and not __fish_seen_subcommand_from diff repo skill' -a diff -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from tool; and not __fish_seen_subcommand_from diff repo skill' -a repo -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from diff repo skill' -a skill -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from diff repo skill' -a diff -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from diff repo skill' -a repo -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a gcp -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a github -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a workspace -d ",
@@ -39,6 +56,8 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		"complete -c dot -n '__fish_seen_subcommand_from pull' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from sync' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from trust' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from trust' -l list -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from trust' -l prune -d ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
@@ -50,17 +69,11 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and not __fish_seen_subcommand_from diagrams finops github gws html mail mise proposal' -a diagrams -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mise; and not __fish_seen_subcommand_from audit upgrade' -a audit -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mise; and not __fish_seen_subcommand_from audit upgrade' -a upgrade -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mise; and __fish_seen_subcommand_from upgrade' -l dir -rF -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from github; and not __fish_seen_subcommand_from baseline verify-release' -a verify-release -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and not __fish_seen_subcommand_from chat-body docs-text drive-upload pages' -a drive-upload -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from html; and not __fish_seen_subcommand_from bundle check' -a bundle -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from html; and __fish_seen_subcommand_from bundle' -s o -l output -rF -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from html; and __fish_seen_subcommand_from bundle' -l scan -rF -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and not __fish_seen_subcommand_from github gws mail mise' -a github -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from github; and not __fish_seen_subcommand_from baseline' -a baseline -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and not __fish_seen_subcommand_from chat-body docs-text drive-upload' -a drive-upload -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mail; and __fish_seen_subcommand_from draft' -s a -l attach -rF -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from diagrams; and __fish_seen_subcommand_from check-svg' -l render -rF -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mise; and not __fish_seen_subcommand_from audit' -a audit -d ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
@@ -84,6 +97,20 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 	for _, hidden := range []string{" -a completion -d ", " -a help -d ", "needs-attention"} {
 		if strings.Contains(out, hidden) {
 			t.Fatalf("hidden command or retired flag %q leaked into completions:\n%s", hidden, out)
+		}
+	}
+	for _, noCfg := range []string{
+		"__fish_seen_subcommand_from context' -s c -l config",
+		"__fish_seen_subcommand_from secret' -s c -l config",
+		"__fish_seen_subcommand_from sync' -s c -l config",
+		"__fish_seen_subcommand_from tool' -s c -l config",
+		"__fish_seen_subcommand_from diff' -s c -l config",
+		"__fish_seen_subcommand_from skill' -s c -l config",
+		"config; and __fish_seen_subcommand_from init' -l check",
+		"config; and __fish_seen_subcommand_from init' -s q -l quiet",
+	} {
+		if strings.Contains(out, noCfg) {
+			t.Fatalf("config-free command leaked -c/--config completion %q:\n%s", noCfg, out)
 		}
 	}
 	// Root-only -V/--version must appear exactly once, guarded by `not __fish_seen_subcommand_from`.

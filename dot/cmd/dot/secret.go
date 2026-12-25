@@ -12,6 +12,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/secret"
 )
 
@@ -96,12 +97,15 @@ func promptPasswordWithCancelReader(
 }
 
 type secretArgs struct {
-	mode     string
-	rest     []string
-	noColor  bool
-	asJSON   bool
-	help     bool
-	parseErr error
+	mode       string
+	rest       []string
+	noColor    bool
+	noColorSet bool
+	colorMode  report.ColorMode
+	colorSet   bool
+	asJSON     bool
+	help       bool
+	parseErr   error
 }
 
 func applySecretBoolFlag(raw, name string, dst *bool) error {
@@ -121,11 +125,34 @@ func parseSecretFlag(args []string, i *int, p *secretArgs) (done bool) {
 		return true
 	case arg == "--no-color":
 		p.noColor = true
+		p.noColorSet = true
 	case strings.HasPrefix(arg, "--no-color="):
 		if err := applySecretBoolFlag(strings.TrimPrefix(arg, "--no-color="), "--no-color", &p.noColor); err != nil {
 			p.parseErr = err
 			return true
 		}
+		p.noColorSet = true
+	case arg == "--color":
+		if *i+1 >= len(args) {
+			p.parseErr = errs.NewUsage("--color requires a value (auto, always, or never)")
+			return true
+		}
+		*i++
+		m, err := report.ParseColorMode(args[*i])
+		if err != nil {
+			p.parseErr = errs.NewUsage(err.Error())
+			return true
+		}
+		p.colorMode = m
+		p.colorSet = true
+	case strings.HasPrefix(arg, "--color="):
+		m, err := report.ParseColorMode(strings.TrimPrefix(arg, "--color="))
+		if err != nil {
+			p.parseErr = errs.NewUsage(err.Error())
+			return true
+		}
+		p.colorMode = m
+		p.colorSet = true
 	case arg == "-j" || arg == "--json":
 		p.asJSON = true
 	case strings.HasPrefix(arg, "--json="):
@@ -133,14 +160,6 @@ func parseSecretFlag(args []string, i *int, p *secretArgs) (done bool) {
 			p.parseErr = err
 			return true
 		}
-	case arg == "-c" || arg == "--config":
-		if *i+1 >= len(args) {
-			p.parseErr = errs.NewUsage("flag needs an argument: " + arg)
-			return true
-		}
-		*i++
-	case strings.HasPrefix(arg, "--config=") || strings.HasPrefix(arg, "-c="):
-		// dot secret ignores dot.yaml.
 	case arg == "--check" || arg == "--delete" || arg == "--list" || arg == "--set":
 		if p.mode != "" {
 			p.parseErr = errs.NewUsage("cannot combine --check, --delete, --list, and --set")
@@ -228,18 +247,39 @@ func dispatchSecret(ctx context.Context, c *cli.Command, stdin io.Reader, onExit
 	if p.help {
 		return cli.ShowSubcommandHelp(c)
 	}
+	if flags != nil && flags.explicitConfig {
+		return errs.NewUsage("flag --config is not supported by secret")
+	}
 	if p.parseErr != nil {
 		return p.parseErr
 	}
+	effectiveNoColor := c.Bool("no-color")
+	if p.noColorSet {
+		effectiveNoColor = p.noColor
+	}
+	effectiveColor := report.ColorAuto
+	if p.colorSet {
+		effectiveColor = p.colorMode
+	} else if m, err := report.ParseColorMode(effectiveString(c, "color")); err == nil {
+		effectiveColor = m
+	}
+	if effectiveNoColor && effectiveColor == report.ColorAlways {
+		return errs.NewUsage("cannot combine --color=always with --no-color")
+	}
+	if effectiveNoColor {
+		effectiveColor = report.ColorNever
+	}
 	if flags != nil {
 		flags.asJSON = p.asJSON
-		flags.noColor = p.noColor || effectiveBool(c, "no-color")
+		flags.noColor = effectiveNoColor
+		flags.colorMode = effectiveColor
 	}
 	deps := secret.Deps{
-		Stdin:   stdin,
-		Stdout:  c.Root().Writer,
-		Stderr:  c.Root().ErrWriter,
-		NoColor: p.noColor || effectiveBool(c, "no-color"),
+		Stdin:     stdin,
+		Stdout:    c.Root().Writer,
+		Stderr:    c.Root().ErrWriter,
+		NoColor:   effectiveNoColor,
+		ColorMode: effectiveColor,
 	}
 	switch p.mode {
 	case "--check":
@@ -279,13 +319,13 @@ func secretCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, onExit func(int), 
 		Description:     secretDesc,
 		SkipFlagParsing: true,
 		OnUsageError:    onUsage,
-		Flags: append(sharedFlags(),
+		Flags: []cli.Flag{
 			jsonFlag(),
 			&cli.BoolFlag{Name: "check", Usage: "Verify secret presence and permissions without executing a command"},
 			&cli.BoolFlag{Name: "delete", Usage: "Delete stored secret file(s) from ~/.config/dot/secrets"},
 			&cli.BoolFlag{Name: "list", Usage: "List stored secret names and permissions without reading values"},
 			&cli.BoolFlag{Name: "set", Usage: "Store one secret in ~/.config/dot/secrets/NAME (0600) without echoing"},
-		),
+		},
 		Action: func(ctx context.Context, c *cli.Command) error {
 			return dispatchSecret(ctx, c, stdin, onExit, flags)
 		},

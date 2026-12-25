@@ -197,7 +197,7 @@ func validateArchiveRedirect(req *http.Request, via []*http.Request) error {
 }
 
 func fetchArchiveSHA256(ctx context.Context, client *http.Client, rawURL string, maxBytes int64) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, http.NoBody)
 	if err != nil {
 		return "", err
 	}

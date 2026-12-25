@@ -114,6 +114,32 @@ func TestDotSecretInProcess(t *testing.T) {
 		t.Fatalf("--json=false after parse error = (%q, %q, %d), want plain-text exit 2", plainOut, plainErr, plainRC)
 	}
 
+	// --color=always overrides NO_COLOR; invalid and conflicting color flags fail closed; child args pass through.
+	cOut, cErr, cRC := execSecret("--color=always", "--list")
+	if cRC != 0 || cErr != "" || !strings.Contains(cOut, "\x1b[") {
+		t.Fatalf("secret --color=always --list = (%q, %q, %d), want ANSI escapes and exit 0", cOut, cErr, cRC)
+	}
+	for _, args := range [][]string{
+		{"--color=bogus", "--list"},
+		{"--color", "bogus", "--list"},
+		{"--color"},
+		{"--color=always", "--no-color", "--list"},
+		{"--no-color", "--color=always", "--list"},
+	} {
+		out, errOut, rc := execSecret(args...)
+		if rc != 2 || out != "" || errOut == "" {
+			t.Fatalf("dot secret %v = (%q, %q, %d), want empty/non-empty/2", args, out, errOut, rc)
+		}
+	}
+	var rootConflictOut, rootConflictErr bytes.Buffer
+	if rc := runCLI([]string{"dot", "--no-color", "secret", "--color=always", "--list"}, strings.NewReader(""), &rootConflictOut, &rootConflictErr); rc != 2 || rootConflictOut.Len() != 0 {
+		t.Fatalf("dot --no-color secret --color=always --list = (%q, %q, %d), want empty/2", rootConflictOut.String(), rootConflictErr.String(), rc)
+	}
+	passOut, passErr, passRC := execSecret("SAMPLE_KEY", "/definitely-missing-binary-for-test", "--color=bogus")
+	if passRC != 1 || passOut != "" || !strings.Contains(passErr, "required tools are missing") {
+		t.Fatalf("child --color=bogus must pass through untouched: (%q, %q, %d)", passOut, passErr, passRC)
+	}
+
 	// Child flags after positional NAME must NOT enable dot JSON error mode or trigger unknown-flag/help handling.
 	childOut, childErr, childRC := execSecret("SAMPLE_KEY", "/definitely-missing-binary-for-test", "--json")
 	if childRC != 1 || childOut != "" || !strings.HasPrefix(childErr, "dot:") || strings.HasPrefix(strings.TrimSpace(childErr), "{") {

@@ -12,6 +12,7 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -185,12 +186,12 @@ func resolveReplyRecipients(sendAsEmail string, toFlagPairs, ccFlagPairs []addrP
 	origTo := parseAddrValuesLenient([]string{replyCtx.To})
 	replyRemoved := hasOverlap(replyPairs, removed) || hasOverlap(origTo, removed)
 
-	toPairs = dedupePairs(append(append([]addrPair{}, replyPairs...), toFlagPairs...), excluded)
+	toPairs = dedupePairs(slices.Concat(replyPairs, toFlagPairs), excluded)
 	if len(toPairs) == 0 {
-		toPairs = dedupePairs(append(append([]addrPair{}, origTo...), toFlagPairs...), excluded)
+		toPairs = dedupePairs(slices.Concat(origTo, toFlagPairs), excluded)
 	}
 	if len(toPairs) == 0 && !replyRemoved {
-		all := append(append(append([]addrPair{}, replyPairs...), origTo...), toFlagPairs...)
+		all := slices.Concat(replyPairs, origTo, toFlagPairs)
 		toPairs = dedupePairs(all, removed)
 	}
 	if len(toPairs) == 0 {

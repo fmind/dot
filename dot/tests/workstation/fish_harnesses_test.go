@@ -47,6 +47,8 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 				`printf "PAGER=%s\n" "${PAGER:-unset}"` + "\n" +
 				`printf "GIT_PAGER=%s\n" "${GIT_PAGER:-unset}"` + "\n" +
 				`printf "GH_PAGER=%s\n" "${GH_PAGER:-unset}"` + "\n" +
+				`printf "MANPAGER=%s\n" "${MANPAGER:-unset}"` + "\n" +
+				`printf "AWS_PAGER=%s\n" "${AWS_PAGER-unset}"` + "\n" +
 				`printf "BAT_PAGING=%s\n" "${BAT_PAGING:-unset}"` + "\n" +
 				`printf "BAT_CONFIG_PATH=%s\n" "${BAT_CONFIG_PATH:-unset}"` + "\n" +
 				`printf "GOOGLE_WORKSPACE_CLI_CONFIG_DIR=%s\n" "${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-unset}"` + "\n" +
@@ -109,6 +111,8 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 				"PAGER":                           "cat",
 				"GIT_PAGER":                       "cat",
 				"GH_PAGER":                        "cat",
+				"MANPAGER":                        "cat",
+				"AWS_PAGER":                       "",
 				"BAT_PAGING":                      "never",
 				"BAT_CONFIG_PATH":                 "unset",
 				"GOOGLE_WORKSPACE_CLI_CONFIG_DIR": "unset",
@@ -266,10 +270,16 @@ func TestDotFishCompletionsAreDeclarativeAndCompletePaths(t *testing.T) {
 	if prefixRes.ExitCode != 0 || !strings.Contains(prefixRes.Stdout, "--json") {
 		t.Fatalf("partial flag completion failed: %+v", prefixRes)
 	}
-	for _, flag := range []string{"-c", "--config", "-p", "--project", "--source"} {
+	for _, flag := range []string{"-p", "--project", "--source"} {
 		res := runFishNoCfg(t, fmt.Sprintf(`dot completion fish | source; complete -C "dot context %s "`, flag), fishOpts{env: env, timeout: 10 * time.Second})
 		if res.ExitCode != 0 || !strings.Contains(res.Stdout, "README.md") {
 			t.Fatalf("flag %s completion failed: %+v", flag, res)
+		}
+	}
+	for _, prefix := range []string{"dot -c ", "dot --config ", "dot config -c ", "dot config --config "} {
+		res := runFishNoCfg(t, fmt.Sprintf(`dot completion fish | source; complete -C %q`, prefix), fishOpts{env: env, timeout: 10 * time.Second})
+		if res.ExitCode != 0 || !strings.Contains(res.Stdout, "README.md") {
+			t.Fatalf("prefix %q completion failed: %+v", prefix, res)
 		}
 	}
 	for _, cmd := range []string{"trust", "pull", "status", "privacy"} {

@@ -1,3 +1,4 @@
+// Package doctor runs local workstation health, permission, freshness, and headroom checks.
 package doctor
 
 import (
@@ -34,6 +35,7 @@ type Options struct {
 	Deep     bool
 	Headroom bool
 	Details  bool
+	Only     []string
 	AsJSON   bool
 	Quiet    bool
 }
@@ -48,38 +50,62 @@ type CheckResult struct {
 	Group     string `json:"group,omitempty"`
 }
 
-func runDoctor(ctx context.Context, s *app.State, cfg config.Config, home string, fix, deep bool) ([]CheckResult, error) {
-	remedy := "free disk space or verify with `dot doctor --headroom`"
-	disk := diskResults(home)
-	for i := range disk {
-		if disk[i].Status != "pass" {
-			disk[i].Details += "; " + remedy
+func wantGroup(only map[string]bool, group string) bool {
+	return len(only) == 0 || only[group]
+}
+
+type doctorTask struct {
+	group string
+	fn    func(context.Context) ([]CheckResult, error)
+}
+
+func buildDoctorTasks(s *app.State, cfg config.Config, home string, fix, deep bool, only map[string]bool) []doctorTask {
+	var tasks []doctorTask
+	add := func(group string, fn func(context.Context) ([]CheckResult, error)) {
+		if wantGroup(only, group) {
+			tasks = append(tasks, doctorTask{group: group, fn: fn})
 		}
 	}
-	type task struct {
-		group string
-		fn    func(context.Context) ([]CheckResult, error)
-	}
-	tasks := []task{
-		{"secrets", func(_ context.Context) ([]CheckResult, error) { return secretResults(home, fix), nil }},
-		{"systemd", func(c context.Context) ([]CheckResult, error) { return systemdResults(c, s) }},
-		{"docker", func(c context.Context) ([]CheckResult, error) { return dockerResults(c, s) }},
-		{"resources", func(_ context.Context) ([]CheckResult, error) { return disk, nil }},
-		{"tools", func(c context.Context) ([]CheckResult, error) { return toolResults(c, s, deep) }},
-		{"install", func(c context.Context) ([]CheckResult, error) { return installResults(c, s) }},
-		{"agents", func(_ context.Context) ([]CheckResult, error) {
-			names := []string{"agy", "copilot", "pi"}
-			out := make([]CheckResult, len(names))
-			for i, n := range names {
-				out[i] = inspectAgent(home, n)
-			}
-			return out, nil
-		}},
-	}
 	if deep {
-		tasks = append([]task{{"auth", func(c context.Context) ([]CheckResult, error) { return authResults(c, s, cfg) }}}, tasks...)
+		add("auth", func(c context.Context) ([]CheckResult, error) { return authResults(c, s, cfg) })
 	}
-	probedList, err := runner.RunParallel(ctx, len(tasks), tasks, func(c context.Context, t task) ([]CheckResult, error) {
+	add("secrets", func(c context.Context) ([]CheckResult, error) {
+		out := secretResults(home, fix)
+		gs, err := gitSigningResult(c, s, home)
+		if err != nil {
+			return nil, err
+		}
+		return append(out, gs), nil
+	})
+	add("sync", func(c context.Context) ([]CheckResult, error) { return syncResults(c, s, home) })
+	add("systemd", func(c context.Context) ([]CheckResult, error) { return systemdResults(c, s) })
+	add("docker", func(c context.Context) ([]CheckResult, error) { return dockerResults(c, s) })
+	if wantGroup(only, "resources") {
+		remedy := "free disk space or verify with `dot doctor --headroom`"
+		disk := diskResults(home)
+		for i := range disk {
+			if disk[i].Status != "pass" {
+				disk[i].Details += "; " + remedy
+			}
+		}
+		tasks = append(tasks, doctorTask{group: "resources", fn: func(_ context.Context) ([]CheckResult, error) { return disk, nil }})
+	}
+	add("tools", func(c context.Context) ([]CheckResult, error) { return toolResults(c, s, deep) })
+	add("install", func(c context.Context) ([]CheckResult, error) { return installResults(c, s) })
+	add("agents", func(_ context.Context) ([]CheckResult, error) {
+		names := []string{"agy", "copilot", "pi"}
+		out := make([]CheckResult, 0, len(names)+2)
+		for _, n := range names {
+			out = append(out, inspectAgent(home, n))
+		}
+		return append(out, contextBudgetResult(home), trustHygieneResult(home)), nil
+	})
+	return tasks
+}
+
+func runDoctor(ctx context.Context, s *app.State, cfg config.Config, home string, fix, deep bool, only map[string]bool) ([]CheckResult, error) {
+	tasks := buildDoctorTasks(s, cfg, home, fix, deep, only)
+	probedList, err := runner.RunParallel(ctx, len(tasks), tasks, func(c context.Context, t doctorTask) ([]CheckResult, error) {
 		return t.fn(c)
 	})
 	if err != nil {
@@ -89,27 +115,16 @@ func runDoctor(ctx context.Context, s *app.State, cfg config.Config, home string
 	for i, t := range tasks {
 		probed[t.group] = probedList[i]
 	}
-	authGroup := probed["auth"]
-	if len(authGroup) == 0 {
-		authGroup = []CheckResult{{Name: "authentication", Status: "skip", Details: "use --deep to probe providers", Condition: "skipped"}}
-	}
-	ordered := []struct {
-		group string
-		items []CheckResult
-	}{
-		{"auth", authGroup},
-		{"secrets", probed["secrets"]},
-		{"systemd", probed["systemd"]},
-		{"docker", probed["docker"]},
-		{"resources", probed["resources"]},
-		{"tools", probed["tools"]},
-		{"install", probed["install"]},
-		{"agents", probed["agents"]},
+	if wantGroup(only, "auth") && len(probed["auth"]) == 0 {
+		probed["auth"] = []CheckResult{{Name: "authentication", Status: "skip", Details: "use --deep to probe providers", Condition: "skipped"}}
 	}
 	var out []CheckResult
-	for _, sec := range ordered {
-		for _, item := range sec.items {
-			item.Group = sec.group
+	for _, group := range validDoctorGroups {
+		if !wantGroup(only, group) {
+			continue
+		}
+		for _, item := range probed[group] {
+			item.Group = group
 			out = append(out, item)
 		}
 	}
@@ -187,7 +202,7 @@ func writeHeadroom(s *app.State, results []CheckResult, caches []CacheUsage, asJ
 	if verdict != "PASS" {
 		lim = fmt.Sprintf(" (limits: disk %d GiB, warn %d GiB; memory %d GiB)", diskFailGiB, diskWarnGiB, memoryFailGiB)
 	}
-	badge := report.Style(verdict, strings.ToLower(verdict), report.UseColor(s.Stdout, s.NoColor))
+	badge := report.Style(verdict, strings.ToLower(verdict), s.UseColor(s.Stdout))
 	if _, err := fmt.Fprintf(s.Stdout, "%s headroom: %s%s\n", badge, summary, lim); err != nil {
 		return err
 	}
@@ -211,7 +226,7 @@ func writeHeadroom(s *app.State, results []CheckResult, caches []CacheUsage, asJ
 	}
 	return report.WriteTable(s.Stdout, []string{"CACHE", "SIZE", "PATH"}, rows, report.TableOptions{
 		RightCols: []int{1},
-		NoColor:   s.NoColor,
+		ColorMode: s.EffectiveColorMode(),
 		CellStyle: func(_, c int, _ string) string {
 			switch c {
 			case 0:
@@ -281,7 +296,7 @@ func writeDoctorSummary(s *app.State, results []CheckResult) error {
 			parts = append(parts, fmt.Sprintf("%d %s", n, pair[1]))
 		}
 	}
-	badge := report.Style(verdict, strings.ToLower(verdict), report.UseColor(s.Stdout, s.NoColor))
+	badge := report.Style(verdict, strings.ToLower(verdict), s.UseColor(s.Stdout))
 	_, err := fmt.Fprintf(s.Stdout, "%s doctor: %s\n", badge, strings.Join(parts, ", "))
 	return err
 }
@@ -290,7 +305,7 @@ func writeWorkstationText(s *app.State, results []CheckResult, quiet bool) error
 	if shown := filterAttention(results, quiet); len(shown) > 0 {
 		rows := buildDoctorRows(shown, quiet)
 		if err := report.WriteTable(s.Stdout, []string{"GROUP", "CHECK", "STATUS", "DETAILS"}, rows, report.TableOptions{
-			NoColor: s.NoColor,
+			ColorMode: s.EffectiveColorMode(),
 			CellStyle: func(r, c int, cell string) string {
 				switch c {
 				case 0:
@@ -316,16 +331,16 @@ func writeWorkstationText(s *app.State, results []CheckResult, quiet bool) error
 	return nil
 }
 
-func runWorkstationDoctor(ctx context.Context, s *app.State, home string, opts Options) ([]CheckResult, error) {
+func runWorkstationDoctor(ctx context.Context, s *app.State, home string, opts Options, only map[string]bool) ([]CheckResult, error) {
 	cfg, err := s.Config()
 	if err != nil {
 		return nil, err
 	}
 	cleanup := func() {}
 	if opts.Deep && !opts.AsJSON {
-		cleanup = report.StatusLine(s.Stderr, "Running workstation & auth diagnostics...", s.NoColor)
+		cleanup = report.StatusLineMode(s.Stderr, "Running workstation & auth diagnostics...", s.EffectiveColorMode())
 	}
-	results, err := runDoctor(ctx, s, cfg, home, opts.Fix, opts.Deep)
+	results, err := runDoctor(ctx, s, cfg, home, opts.Fix, opts.Deep, only)
 	cleanup()
 	if err != nil {
 		return nil, err
@@ -362,15 +377,27 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 	if opts.Headroom && (opts.Fix || opts.Deep) {
 		return errs.NewUsage("--headroom cannot be combined with --fix or --deep")
 	}
+	if opts.Headroom && len(opts.Only) > 0 {
+		return errs.NewUsage("--only cannot be combined with --headroom")
+	}
+	only, err := parseOnlyGroups(opts.Only)
+	if err != nil {
+		return err
+	}
 	home, err := s.ResolveHome()
 	if err != nil {
 		return err
 	}
 	var results []CheckResult
 	if opts.Headroom {
+		if s.ConfigExplicit {
+			if _, err := s.Config(); err != nil {
+				return err
+			}
+		}
 		results, err = runHeadroomDoctor(ctx, s, home, opts)
 	} else {
-		results, err = runWorkstationDoctor(ctx, s, home, opts)
+		results, err = runWorkstationDoctor(ctx, s, home, opts, only)
 	}
 	if err != nil {
 		return err

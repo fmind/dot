@@ -70,21 +70,22 @@ func marshalRedacted(v any) string {
 func ParseJSON(raw, label string) (map[string]any, error) {
 	text := strings.TrimSpace(raw)
 	for pos := range len(text) {
-		if (pos == 0 || text[pos-1] == '\n') && text[pos] == '{' {
-			dec := jsontext.NewDecoder(strings.NewReader(text[pos:]))
-			var obj map[string]any
-			if err := json.UnmarshalDecode(dec, &obj); err != nil {
-				// Fail closed on the first line-leading `{` so truncated envelopes never parse an inner object.
-				break
-			}
-			if strings.TrimSpace(text[pos+int(dec.InputOffset()):]) == "" && obj != nil {
-				if apiErr, hasErr := obj["error"]; hasErr {
-					return nil, fmt.Errorf("%s: Google API error: %s", label, marshalRedacted(apiErr))
-				}
-				return obj, nil
-			}
+		if (pos != 0 && text[pos-1] != '\n') || text[pos] != '{' {
+			continue
+		}
+		dec := jsontext.NewDecoder(strings.NewReader(text[pos:]))
+		var obj map[string]any
+		if err := json.UnmarshalDecode(dec, &obj); err != nil {
+			// Fail closed on the first line-leading `{` so truncated envelopes never parse an inner object.
 			break
 		}
+		if strings.TrimSpace(text[pos+int(dec.InputOffset()):]) == "" && obj != nil {
+			if apiErr, hasErr := obj["error"]; hasErr {
+				return nil, fmt.Errorf("%s: Google API error: %s", label, marshalRedacted(apiErr))
+			}
+			return obj, nil
+		}
+		break
 	}
 	return nil, fmt.Errorf("%s: expected valid JSON object on stdout, got: %s", label, truncateRunes(RedactText(text), 200))
 }

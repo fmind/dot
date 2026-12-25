@@ -1,3 +1,4 @@
+// Package fsx provides symlink-safe file reads, atomic writes, and path lookup helpers.
 package fsx
 
 import (

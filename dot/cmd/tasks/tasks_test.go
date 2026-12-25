@@ -337,8 +337,8 @@ func TestBuildAndDeployBinary(t *testing.T) {
 		t.Fatalf("expected CGO_ENABLED=0 and -trimpath, got %v / %+v", buildCalls[1].Args, buildOpts[1])
 	}
 	joinedFlags := strings.Join(buildCalls[1].Args, " ")
-	if !strings.Contains(joinedFlags, "dot-buildinfo/v1:1.4.2:") {
-		t.Fatalf("missing version stamp in build args: %s", joinedFlags)
+	if !strings.Contains(joinedFlags, "internal/buildinfo.Version=1.4.2") {
+		t.Fatalf("missing version flag in build args: %s", joinedFlags)
 	}
 
 	// buildBinary falls back to dev when git describe exits non-zero.
@@ -351,8 +351,8 @@ func TestBuildAndDeployBinary(t *testing.T) {
 	if err := buildBinary(t.Context(), root, rNoTag); err != nil {
 		t.Fatalf("buildBinary fallback: %v", err)
 	}
-	if !strings.Contains(strings.Join(rNoTag.Calls()[1].Args, " "), "dot-buildinfo/v1:dev:") {
-		t.Fatalf("expected dev fallback stamp, got %v", rNoTag.Calls()[1].Args)
+	if !strings.Contains(strings.Join(rNoTag.Calls()[1].Args, " "), "internal/buildinfo.Version=dev") {
+		t.Fatalf("expected dev fallback flag, got %v", rNoTag.Calls()[1].Args)
 	}
 
 	// deployBinary installs the dist dot binary atomically as 0755 and refuses overwriting symlinks.
@@ -685,5 +685,21 @@ func TestCheckTofuValidate(t *testing.T) {
 	}
 	if err := checkTofuValidate(t.Context(), root, frFail); err == nil || !strings.Contains(err.Error(), "tofu validate failed") {
 		t.Fatalf("expected validate failure, got %v", err)
+	}
+}
+
+func TestSupagentCompiledSizeAndHostToolLeak(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeSkillFile(t, filepath.Join(root, "dot_agents/supagents/_base.md"), "---\nAGY:\n  model: flash\n---\n{{BODY}}\n\n## Output Contract\n"+strings.Repeat("x", 6500)+"\n")
+	writeSkillFile(t, filepath.Join(root, "dot_agents/supagents/fmind-review-big.md"), "---\nextends: _base\nname: fmind-review-big\ndescription: Test oversized compiled body.\n---\n"+strings.Repeat("y", 600)+"\n")
+	writeSkillFile(t, filepath.Join(root, "dot_agents/supagents/fmind-review-leak.md"), "---\nname: fmind-review-leak\ndescription: Test host tool leak.\n---\nNever call send_input directly.\n")
+	findings := supagentSourceFindings(root, map[string]struct{}{"fmind-review-big": {}, "fmind-review-leak": {}})
+	joined := strings.Join(findings, "\n")
+	if !strings.Contains(joined, "compiled body is") || !strings.Contains(joined, "must be below 7000") {
+		t.Fatalf("expected compiled body size finding, got:\n%s", joined)
+	}
+	if !strings.Contains(joined, "host-specific tool name \"send_input\"") {
+		t.Fatalf("expected host tool leak finding, got:\n%s", joined)
 	}
 }

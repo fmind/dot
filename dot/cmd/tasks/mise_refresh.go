@@ -447,13 +447,12 @@ func checkMiseGlobal(ctx context.Context, root string, r runner.Runner) error {
 	if err := stageMiseSource(source, cfg); err != nil {
 		return err
 	}
-	_, err = r.Run(ctx, []string{"mise", "lock", "--global", "--check"}, runner.RunOptions{
+	_, err = runCheckedTask(ctx, r, []string{"mise", "lock", "--global", "--check"}, runner.RunOptions{
 		Dir:      cfg,
 		Env:      miseEnv(cfg, ws),
 		ExactEnv: true,
 		Timeout:  120 * time.Second,
-		Check:    true,
-	})
+	}, "mise lock --global --check")
 	return err
 }
 
@@ -491,13 +490,13 @@ func refreshMiseLock(ctx context.Context, root string, r runner.Runner, bump boo
 		cmd = append(cmd, "--bump")
 	}
 	cmd = append(cmd, tools...)
-	if _, err := r.Run(ctx, cmd, runner.RunOptions{Dir: cfg, Env: env, ExactEnv: true, Timeout: 1800 * time.Second, Check: true}); err != nil {
+	if _, err := runCheckedTask(ctx, r, cmd, runner.RunOptions{Dir: cfg, Env: env, ExactEnv: true, Timeout: 1800 * time.Second}, "mise lock --global"); err != nil {
 		return err
 	}
-	if _, err := r.Run(ctx, []string{"mise", "lock", "--global", "--check"}, runner.RunOptions{Dir: cfg, Env: env, ExactEnv: true, Timeout: 120 * time.Second, Check: true}); err != nil {
+	if _, err := runCheckedTask(ctx, r, []string{"mise", "lock", "--global", "--check"}, runner.RunOptions{Dir: cfg, Env: env, ExactEnv: true, Timeout: 120 * time.Second}, "mise lock --global --check"); err != nil {
 		return err
 	}
-	sideRes, err := r.Run(ctx, []string{"mise", "lock", "--global", "--sidecars", "--json"}, runner.RunOptions{Dir: cfg, Env: env, ExactEnv: true, Timeout: 120 * time.Second, Check: true})
+	sideRes, err := runCheckedTask(ctx, r, []string{"mise", "lock", "--global", "--sidecars", "--json"}, runner.RunOptions{Dir: cfg, Env: env, ExactEnv: true, Timeout: 120 * time.Second}, "mise lock --global --sidecars")
 	if err != nil {
 		return err
 	}

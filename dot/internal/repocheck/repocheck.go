@@ -12,12 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
@@ -31,6 +29,8 @@ const concurrency = 16
 var (
 	exactVerRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 	minorVerRe = regexp.MustCompile(`^\d+\.\d+$`)
+	goModVerRe = regexp.MustCompile(`(?m)^go\s+(\d+\.\d+)(?:\.\d+)?\s*$`)
+	pySpecRe   = regexp.MustCompile(`^(<=|>=|==|<)\s*(\d+\.\d+)(?:\.(?:\d+|\*))?$`)
 )
 
 // Options configures `dot check repo`.
@@ -59,22 +59,6 @@ type Report struct {
 	Total        int          `json:"total"`
 	Drifted      int          `json:"drifted"`
 	Repositories []RepoResult `json:"repositories"`
-}
-
-func resolveSource(ctx context.Context, st *app.State, raw, home string) string {
-	if strings.TrimSpace(raw) != "" {
-		return fsx.EvalReal(config.ExpandPath(raw, home))
-	}
-	if _, ok := st.Runner.Which("chezmoi"); ok {
-		res, err := st.Runner.Run(ctx, []string{"chezmoi", "source-path"}, runner.RunOptions{Timeout: 10 * time.Second, Check: false})
-		if err == nil && res.ReturnCode == 0 {
-			cand := strings.TrimSpace(res.Stdout)
-			if cand != "" && !strings.Contains(cand, "\n") && isValidDotSource(cand) {
-				return fsx.EvalReal(cand)
-			}
-		}
-	}
-	return fsx.EvalReal(filepath.Join(home, ".local", "share", "chezmoi"))
 }
 
 func hasFile(dir, rel string) bool {
@@ -258,6 +242,122 @@ func checkRepoContext(dir, source, home string, res *RepoResult) {
 	}
 }
 
+func hasWorkflowFiles(dir string) bool {
+	entries, err := os.ReadDir(filepath.Join(dir, ".github", "workflows"))
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml") {
+			return true
+		}
+	}
+	return false
+}
+
+func checkEnvironmentJSON(dir string, pins CanonicalPins, res *RepoResult) {
+	if pins.EnvironmentMiseVersion == "" {
+		return
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ".agents", "environment.json")) //nolint:gosec // G304: scans user-selected repo .agents/environment.json
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		res.Drifts = append(res.Drifts, ".agents/environment.json: unreadable")
+		return
+	}
+	ver, sha, ok := parseEnvironmentJSON(raw)
+	if !ok {
+		res.Drifts = append(res.Drifts, ".agents/environment.json: invalid JSON or missing MISE_VERSION")
+		return
+	}
+	if ver != pins.EnvironmentMiseVersion {
+		res.Drifts = append(res.Drifts, fmt.Sprintf(".agents/environment.json MISE_VERSION: got %s != canonical %s", ver, pins.EnvironmentMiseVersion))
+	}
+	if pins.EnvironmentMiseSHA256 != "" && sha != pins.EnvironmentMiseSHA256 {
+		res.Drifts = append(res.Drifts, ".agents/environment.json sha256 != canonical pin")
+	}
+}
+
+func checkGoFloor(dir string, pins CanonicalPins, res *RepoResult) {
+	if pins.CanonicalGoMinor == "" || !hasFile(dir, "go.mod") {
+		return
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "go.mod")) //nolint:gosec // G304: scans user-selected repo go.mod
+	if err != nil {
+		return
+	}
+	m := goModVerRe.FindStringSubmatch(string(raw))
+	if m == nil {
+		return
+	}
+	got := m[1]
+	switch compareSemver(got, pins.CanonicalGoMinor) {
+	case -1:
+		res.Drifts = append(res.Drifts, fmt.Sprintf("go.mod go %s < canonical %s", got, pins.CanonicalGoMinor))
+	case 1:
+		res.Warnings = append(res.Warnings, fmt.Sprintf("go.mod go %s > canonical %s (ahead of dot)", got, pins.CanonicalGoMinor))
+	}
+}
+
+func checkPySpec(spec, canonical string, res *RepoResult) {
+	m := pySpecRe.FindStringSubmatch(strings.TrimSpace(spec))
+	if m == nil {
+		return
+	}
+	op, ver := m[1], m[2]
+	c := compareSemver(canonical, ver)
+	switch op {
+	case "<":
+		if c >= 0 {
+			res.Drifts = append(res.Drifts, fmt.Sprintf("pyproject.toml requires-python %s excludes canonical %s", spec, canonical))
+		}
+	case "<=":
+		if c > 0 {
+			res.Drifts = append(res.Drifts, fmt.Sprintf("pyproject.toml requires-python %s excludes canonical %s", spec, canonical))
+		}
+	case "==":
+		if c != 0 {
+			res.Drifts = append(res.Drifts, fmt.Sprintf("pyproject.toml requires-python %s excludes canonical %s", spec, canonical))
+		}
+	case ">=":
+		if c < 0 {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("pyproject.toml requires-python %s > canonical %s (ahead of dot)", spec, canonical))
+		}
+	}
+}
+
+func checkPythonFloor(dir string, pins CanonicalPins, res *RepoResult) {
+	if pins.CanonicalPythonMinor == "" || !hasFile(dir, "pyproject.toml") {
+		return
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "pyproject.toml")) //nolint:gosec // G304: scans user-selected repo pyproject.toml
+	if err != nil {
+		return
+	}
+	var doc map[string]any
+	if err := toml.Unmarshal(raw, &doc); err != nil {
+		return
+	}
+	proj, ok := doc["project"].(map[string]any)
+	if !ok {
+		return
+	}
+	reqPy, _ := proj["requires-python"].(string)
+	if strings.TrimSpace(reqPy) == "" {
+		res.Drifts = append(res.Drifts, "pyproject.toml: missing project.requires-python")
+		return
+	}
+	for spec := range strings.SplitSeq(reqPy, ",") {
+		checkPySpec(spec, pins.CanonicalPythonMinor, res)
+	}
+}
+
 func inspectRepo(dir, source, home string, pins CanonicalPins, skipContext bool) RepoResult {
 	res := RepoResult{
 		Name:     filepath.Base(dir),
@@ -291,6 +391,12 @@ func inspectRepo(dir, source, home string, pins CanonicalPins, skipContext bool)
 	if hasFile(dir, "go.mod") && !hasFile(dir, ".golangci.yml") {
 		res.Drifts = append(res.Drifts, "missing .golangci.yml")
 	}
+	if hasWorkflowFiles(dir) && !hasFile(dir, ".github/arbitre.yaml") {
+		res.Drifts = append(res.Drifts, "missing .github/arbitre.yaml")
+	}
+	checkEnvironmentJSON(dir, pins, &res)
+	checkGoFloor(dir, pins, &res)
+	checkPythonFloor(dir, pins, &res)
 	if !skipContext {
 		checkRepoContext(dir, source, home, &res)
 	}
@@ -299,7 +405,7 @@ func inspectRepo(dir, source, home string, pins CanonicalPins, skipContext bool)
 }
 
 func writeRepoDetails(st *app.State, shown []RepoResult) error {
-	color := report.UseColor(st.Stdout, st.NoColor)
+	color := report.UseColorMode(st.Stdout, st.EffectiveColorMode())
 	for _, r := range shown {
 		if len(r.Drifts) == 0 && len(r.Warnings) == 0 {
 			continue
@@ -362,7 +468,7 @@ func writeRepoReportText(st *app.State, rep Report, shown []RepoResult, quiet bo
 	}
 	if err := report.WriteTable(st.Stdout, []string{"REPO", "STACK", "STATUS", "DRIFTS", "WARNINGS"}, rows, report.TableOptions{
 		RightCols: []int{3, 4},
-		NoColor:   st.NoColor,
+		ColorMode: st.EffectiveColorMode(),
 		CellStyle: repoStatusStyle,
 	}); err != nil {
 		return err
@@ -376,7 +482,10 @@ func Run(ctx context.Context, st *app.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	source := resolveSource(ctx, st, opts.Source, home)
+	source, err := st.ResolveChezmoiSource(ctx, opts.Source, isValidDotSource)
+	if err != nil {
+		return err
+	}
 	pins, err := LoadCanonicalPins(source)
 	if err != nil {
 		return err

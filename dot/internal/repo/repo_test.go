@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -733,4 +734,161 @@ func TestRepoPullStatusAndDiscoveryEdgeCases(t *testing.T) {
 			t.Fatalf("RunPull expected context.Canceled, got %v", err)
 		}
 	})
+}
+
+func TestFindGitRepositoriesValidatesExplicitConfig(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	r := filepath.Join(home, "repo")
+	initTestRepo(t, r)
+	missingCfg := filepath.Join(home, "missing.yaml")
+
+	// Without explicit flag, explicit paths ignore dot.yaml even if ConfigArg points at a missing file.
+	sImplicit := app.New(missingCfg, true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	sImplicit.Home = home
+	if _, err := repo.FindGitRepositories(t.Context(), sImplicit, []string{r}); err != nil {
+		t.Fatalf("expected implicit explicit-path lookup to ignore dot.yaml, got %v", err)
+	}
+
+	// With ConfigExplicit, missing --config fails closed even on explicit paths.
+	sExplicit := app.New(missingCfg, true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	sExplicit.Home = home
+	sExplicit.ConfigExplicit = true
+	if _, err := repo.FindGitRepositories(t.Context(), sExplicit, []string{r}); err == nil || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected wrapped os.ErrNotExist for explicit --config, got %v", err)
+	}
+}
+
+func TestStatusStashesAndTimeouts(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	clean, _ := initTrackedClone(t, home, "clean")
+	stashed, _ := initTrackedClone(t, home, "stashed")
+
+	// Add 1 stash and verify JSON, quiet filtering, and singular note.
+	if err := os.WriteFile(filepath.Join(stashed, "README.md"), []byte("stash-1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitCmd(t, stashed, "stash", "push", "-q", "-m", "one")
+
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+
+	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{clean, stashed}, Quiet: true, AsJSON: true}); err != nil {
+		t.Fatalf("RunStatus stash 1 json failed: %v", err)
+	}
+	if !strings.Contains(out.String(), `"stashes":1`) {
+		t.Fatalf("expected stashes:1 in JSON, got %s", out.String())
+	}
+	var doc struct {
+		NeedsAttention bool                `json:"needs_attention"`
+		Repositories   []repo.StatusRecord `json:"repositories"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !doc.NeedsAttention || len(doc.Repositories) != 1 || doc.Repositories[0].Name != "stashed" || doc.Repositories[0].Stashes != 1 {
+		t.Fatalf("unexpected stash 1 doc: %+v", doc)
+	}
+
+	out.Reset()
+	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{clean}, AsJSON: true}); err != nil {
+		t.Fatalf("RunStatus clean json failed: %v", err)
+	}
+	if strings.Contains(out.String(), `"stashes"`) {
+		t.Fatalf("expected stashes omitted when 0, got %s", out.String())
+	}
+
+	out.Reset()
+	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{stashed}}); err != nil {
+		t.Fatalf("RunStatus stash 1 text failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "NOTES") || !strings.Contains(out.String(), "1 stash") {
+		t.Fatalf("expected '1 stash' in NOTES table:\n%s", out.String())
+	}
+
+	// Add a second stash and verify plural note.
+	if err := os.WriteFile(filepath.Join(stashed, "README.md"), []byte("stash-2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitCmd(t, stashed, "stash", "push", "-q", "-m", "two")
+
+	out.Reset()
+	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{stashed}, AsJSON: true}); err != nil {
+		t.Fatalf("RunStatus stash 2 json failed: %v", err)
+	}
+	if !strings.Contains(out.String(), `"stashes":2`) {
+		t.Fatalf("expected stashes:2 in JSON, got %s", out.String())
+	}
+	out.Reset()
+	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{stashed}}); err != nil {
+		t.Fatalf("RunStatus stash 2 text failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "2 stashes") {
+		t.Fatalf("expected '2 stashes' in NOTES table:\n%s", out.String())
+	}
+
+	// Malformed stash header fails cleanly.
+	r := filepath.Join(home, "bad-stash")
+	if err := os.MkdirAll(r, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	sBad := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	sBad.Home = home
+	sBad.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			joined := strings.Join(args, " ")
+			if strings.Contains(joined, "rev-parse --show-toplevel") {
+				return runner.CommandResult{Stdout: r + "\n"}, nil
+			}
+			return runner.CommandResult{Stdout: "# branch.head main\n# stash bad\n"}, nil
+		},
+	}
+	_ = repo.RunStatus(t.Context(), sBad, repo.StatusOptions{Paths: []string{r}, AsJSON: true})
+	if !strings.Contains(out.String(), "failed to parse stash count") {
+		t.Fatalf("expected stash parse error, got %s", out.String())
+	}
+
+	// Custom s.Timeout propagates to GitRoot, RunStatus --fetch, and RunPull.
+	var timeouts []time.Duration
+	sTO := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	sTO.Home = home
+	sTO.Timeout = 5 * time.Second
+	sTO.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },
+		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			timeouts = append(timeouts, opts.Timeout)
+			joined := strings.Join(args, " ")
+			switch {
+			case strings.Contains(joined, "rev-parse --show-toplevel"):
+				return runner.CommandResult{Stdout: r + "\n"}, nil
+			case strings.Contains(joined, "rev-parse --absolute-git-dir"):
+				return runner.CommandResult{Stdout: r + "/.git\n"}, nil
+			case strings.Contains(joined, "status"):
+				return runner.CommandResult{Stdout: "# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n"}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+	if _, err := repo.GitRoot(t.Context(), sTO, r); err != nil {
+		t.Fatalf("GitRoot failed: %v", err)
+	}
+	if err := repo.RunStatus(t.Context(), sTO, repo.StatusOptions{Paths: []string{r}, Fetch: true}); err != nil {
+		t.Fatalf("RunStatus --fetch failed: %v", err)
+	}
+	if err := repo.RunPull(t.Context(), sTO, repo.PullOptions{Paths: []string{r}}); err != nil {
+		t.Fatalf("RunPull failed: %v", err)
+	}
+	if len(timeouts) == 0 {
+		t.Fatal("expected recorded timeouts")
+	}
+	for _, d := range timeouts {
+		if d <= 0 || d > 5*time.Second {
+			t.Fatalf("timeout %v exceeded custom 5s limit", d)
+		}
+	}
 }

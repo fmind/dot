@@ -64,6 +64,22 @@ func TestDryRunTextContracts(t *testing.T) {
 	if !strings.Contains(out.String(), "--no-launch-browser") {
 		t.Fatalf("expected headless SSH flag in GCP dry-run:\n%s", out.String())
 	}
+
+	out.Reset()
+	if err := auth.Run(t.Context(), s, auth.Options{Provider: "github", DryRun: true, Quiet: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "gh auth login ") {
+		t.Fatalf("expected quiet dry-run text without '$ ' prompt:\n%s", out.String())
+	}
+
+	out.Reset()
+	if err := auth.Run(t.Context(), s, auth.Options{Provider: "github", DryRun: true, Quiet: true, AsJSON: true}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), `"scopes"`) || strings.Contains(out.String(), `"remove_scopes"`) {
+		t.Fatalf("expected quiet dry-run JSON to omit scopes:\n%s", out.String())
+	}
 }
 
 func TestCheckTextQuietAndFlagConflicts(t *testing.T) {

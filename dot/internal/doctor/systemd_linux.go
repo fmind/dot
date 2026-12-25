@@ -32,7 +32,7 @@ func systemdResults(ctx context.Context, s *app.State) ([]CheckResult, error) {
 	if !ok {
 		return []CheckResult{{Name: "systemd-user", Status: "skip", Details: "systemctl not installed", Condition: "skipped"}}, nil
 	}
-	res, errMsg, cerr := probeCmd(ctx, s, []string{p, "--user", "--failed", "--no-legend", "--plain", "--full", "--type=service,timer,socket,path"}, systemdTimeout)
+	res, errMsg, cerr := probeCmd(ctx, s, []string{p, "--user", "--failed", "--no-legend", "--plain", "--full", "--type=service,timer,socket,path"}, min(probeTimeoutFor(s), systemdTimeout))
 	if cerr != nil {
 		return nil, cerr
 	}

@@ -79,7 +79,7 @@ func TestSessionParseAndRedact(t *testing.T) {
 	}
 }
 
-func TestChatDocsPagesAndDriveUpload(t *testing.T) {
+func TestChatDocsAndDriveUpload(t *testing.T) {
 	t.Parallel()
 	var out, errBuf bytes.Buffer
 	st := app.New("", true, strings.NewReader("*Hi* `**ok**`\n"), &out, &errBuf)
@@ -97,15 +97,6 @@ func TestChatDocsPagesAndDriveUpload(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"text":"hello"`) {
 		t.Fatalf("unexpected docs output: %s", out.String())
-	}
-
-	out.Reset()
-	st = app.New("", true, strings.NewReader("{\"files\":[{\"id\":\"1\"}]}\n"), &out, &errBuf)
-	if err := gws.RunPages(st, gws.PagesOptions{Input: "-", Items: "files"}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), `"complete":true`) {
-		t.Fatalf("unexpected pages output: %s", out.String())
 	}
 
 	// Drive upload via FakeRunner.

@@ -1,3 +1,4 @@
+// Package secret manages scoped secret storage, checks, listings, atomic deletion, and child execution.
 package secret
 
 import (
@@ -35,13 +36,24 @@ var nameRe = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 
 // Deps supplies injectable IO, exec, and prompt boundaries for unit testing.
 type Deps struct {
-	Stdin    io.Reader
-	Stdout   io.Writer
-	Stderr   io.Writer
-	Home     string
-	NoColor  bool
-	ExecFn   func(argv0 string, argv, envv []string) error
-	PromptFn func(prompt string) (string, error)
+	Stdin     io.Reader
+	Stdout    io.Writer
+	Stderr    io.Writer
+	Home      string
+	NoColor   bool
+	ColorMode report.ColorMode
+	ExecFn    func(argv0 string, argv, envv []string) error
+	PromptFn  func(prompt string) (string, error)
+}
+
+func (d Deps) effectiveColorMode() report.ColorMode {
+	if d.NoColor {
+		return report.ColorNever
+	}
+	if d.ColorMode != "" {
+		return d.ColorMode
+	}
+	return report.ColorAuto
 }
 
 // Entry describes one secret checked or listed by `dot secret`.
@@ -243,7 +255,7 @@ func Check(names []string, asJSON bool, d Deps) error {
 		}
 		return nil
 	}
-	color := report.UseColor(d.Stdout, d.NoColor)
+	color := report.UseColorMode(d.Stdout, d.effectiveColorMode())
 	for _, e := range entries {
 		line := report.Style(e.Name, "bold", color) + ": " + report.Style("ok", "pass", color) + " (" + e.Source + ")\n"
 		if _, err := io.WriteString(d.Stdout, line); err != nil {
@@ -328,7 +340,7 @@ func emitList(d Deps, entries []Entry, passed, asJSON bool) error {
 			rows[i] = []string{e.Name, strings.ToUpper(e.Status), e.Mode, e.Error}
 		}
 		if err := report.WriteTable(d.Stdout, []string{"NAME", "STATUS", "MODE", "DETAIL"}, rows, report.TableOptions{
-			NoColor: d.NoColor,
+			ColorMode: d.effectiveColorMode(),
 			CellStyle: func(_, c int, cell string) string {
 				switch c {
 				case 0:
@@ -411,7 +423,7 @@ func Set(ctx context.Context, name string, d Deps) error {
 		}
 		return fmt.Errorf("%s: failed to write secret: %w", name, err)
 	}
-	color := report.UseColor(d.Stdout, d.NoColor)
+	color := report.UseColorMode(d.Stdout, d.effectiveColorMode())
 	_, err = fmt.Fprintf(d.Stdout, "%s: %s\n", report.Style(name, "bold", color), report.Style("saved (0600)", "pass", color))
 	return err
 }
@@ -478,6 +490,25 @@ func handleDeleteDirError(names []string, dirErr error, asJSON bool, d Deps) err
 	return emitDelete(d, entries, false, asJSON)
 }
 
+func handleDeleteValidationFailure(valEntries []Entry, asJSON bool, d Deps) error {
+	if !asJSON {
+		for _, e := range valEntries {
+			if e.Status != "ok" {
+				return deleteEntryError(e)
+			}
+		}
+	}
+	out := make([]Entry, len(valEntries))
+	for i, e := range valEntries {
+		if e.Status == "ok" {
+			out[i] = Entry{Name: e.Name, Status: "skipped", Error: "aborted because another requested secret failed validation"}
+			continue
+		}
+		out[i] = e
+	}
+	return emitDelete(d, out, false, true)
+}
+
 // Delete removes stored secret files in ~/.config/dot/secrets without reading values.
 func Delete(names []string, asJSON bool, d Deps) error {
 	if err := resolveHome(&d); err != nil {
@@ -497,10 +528,9 @@ func Delete(names []string, asJSON bool, d Deps) error {
 		return handleDeleteDirError(names, dirErr, asJSON, d)
 	}
 	defer func() { _ = unix.Close(dirFD) }()
-	if !asJSON {
-		if err := validateAllDeletes(dirFD, names); err != nil {
-			return err
-		}
+	valEntries, allValid := validateAllDeleteEntries(dirFD, names)
+	if !allValid {
+		return handleDeleteValidationFailure(valEntries, asJSON, d)
 	}
 	entries := make([]Entry, 0, len(names))
 	passed := true
@@ -524,13 +554,18 @@ func deleteEntryError(entry Entry) error {
 	return errors.New(entry.Error)
 }
 
-func validateAllDeletes(dirFD int, names []string) error {
-	for _, n := range names {
+func validateAllDeleteEntries(dirFD int, names []string) ([]Entry, bool) {
+	entries := make([]Entry, len(names))
+	allValid := true
+	for i, n := range names {
 		if entry := validateDeleteAt(dirFD, n); entry != nil {
-			return deleteEntryError(*entry)
+			entries[i] = *entry
+			allValid = false
+		} else {
+			entries[i] = Entry{Name: n, Status: "ok"}
 		}
 	}
-	return nil
+	return entries, allValid
 }
 
 func validateDeleteAt(dirFD int, name string) *Entry {
@@ -575,7 +610,7 @@ func emitDelete(d Deps, entries []Entry, passed, asJSON bool) error {
 		}
 		return nil
 	}
-	color := report.UseColor(d.Stdout, d.NoColor)
+	color := report.UseColorMode(d.Stdout, d.effectiveColorMode())
 	for _, e := range entries {
 		if _, err := fmt.Fprintf(d.Stdout, "%s: %s\n", report.Style(e.Name, "bold", color), report.Style("deleted", "pass", color)); err != nil {
 			return err

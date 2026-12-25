@@ -101,14 +101,21 @@ func TestRunCoverageMergesAndEnforcesFloors(t *testing.T) {
 	t.Run("fails-below-total-and-package-floors", func(t *testing.T) {
 		t.Parallel()
 		lowPct := "\tgithub.com/fmind/dot/dot/cmd/dot\t\tcoverage: 64.5% of statements\n\tgithub.com/fmind/dot/dot/internal/errs\t\tcoverage: 100.0% of statements\n"
-		lowFunc := "total\t(statements)\t75.0%\n"
+		lowFunc := "github.com/fmind/dot/dot/cmd/dot/main.go:42:\trunLow\t0.0%\ngithub.com/fmind/dot/dot/cmd/dot/main.go:80:\trunPartial\t50.0%\ngithub.com/fmind/dot/dot/internal/errs/errs.go:1:\tNew\t100.0%\ntotal\t(statements)\t75.0%\n"
 		var out, errBuf bytes.Buffer
 		err := runCoverage(t.Context(), root, makeRunner(lowPct, lowFunc, 0, true, true), coverageOptions{MinTotal: 80, MinPackage: 70}, &out, &errBuf)
 		if err == nil {
 			t.Fatal("expected coverage gate failure")
 		}
-		if !strings.Contains(errBuf.String(), "cmd/dot is 64.5% (< 70.0%)") || !strings.Contains(errBuf.String(), "total is 75.0% (< 80.0%)") {
-			t.Fatalf("unexpected stderr: %q", errBuf.String())
+		stderr := errBuf.String()
+		if !strings.Contains(stderr, "cmd/dot is 64.5% (< 70.0%)") || !strings.Contains(stderr, "total is 75.0% (< 80.0%)") {
+			t.Fatalf("unexpected stderr: %q", stderr)
+		}
+		if !strings.Contains(stderr, "uncovered: cmd/dot/main.go:42 runLow (0.0%)") || !strings.Contains(stderr, "uncovered: cmd/dot/main.go:80 runPartial (50.0%)") {
+			t.Fatalf("expected uncovered functions in failing package, got:\n%s", stderr)
+		}
+		if strings.Contains(stderr, "internal/errs/errs.go") {
+			t.Fatalf("fully covered package leaked into uncovered list:\n%s", stderr)
 		}
 	})
 

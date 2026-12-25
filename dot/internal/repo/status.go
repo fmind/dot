@@ -48,12 +48,13 @@ type StatusRecord struct {
 	Upstream       string `json:"upstream"`
 	Ahead          int    `json:"ahead"`
 	Behind         int    `json:"behind"`
+	Stashes        int    `json:"stashes,omitzero"`
 	Operation      string `json:"operation"`
 	NeedsAttention bool   `json:"needs_attention"`
 }
 
 func (r StatusRecord) computeNeedsAttention() bool {
-	return r.Error != "" || r.Dirty || r.Upstream == "" || r.Ahead > 0 || r.Behind > 0 || r.Operation != ""
+	return r.Error != "" || r.Dirty || r.Upstream == "" || r.Ahead > 0 || r.Behind > 0 || r.Stashes > 0 || r.Operation != ""
 }
 
 func readGitDirPointer(dir, dotGit string) string {
@@ -108,7 +109,7 @@ func inspectOne(ctx context.Context, s *app.State, dir string, fetch bool) (Stat
 		Path:   dir,
 	}
 	if fetch {
-		if err := fetchRepo(ctx, s, dir, time.Now().Add(pullTimeout)); err != nil {
+		if err := fetchRepo(ctx, s, dir, time.Now().Add(fetchTimeoutFor(s))); err != nil {
 			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 				return StatusRecord{}, cerr
 			}
@@ -117,7 +118,7 @@ func inspectOne(ctx context.Context, s *app.State, dir string, fetch bool) (Stat
 			return rec, nil
 		}
 	}
-	localDeadline := time.Now().Add(statusTimeout)
+	localDeadline := time.Now().Add(statusTimeoutFor(s))
 	bi, err := readBranchStatus(ctx, s, dir, localDeadline)
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
@@ -151,6 +152,7 @@ func inspectOne(ctx context.Context, s *app.State, dir string, fetch bool) (Stat
 	rec.Upstream = bi.upstream
 	rec.Ahead = bi.ahead
 	rec.Behind = bi.behind
+	rec.Stashes = bi.stashes
 	rec.Operation = op
 	rec.NeedsAttention = rec.computeNeedsAttention()
 	return rec, nil
@@ -192,7 +194,7 @@ func RunStatus(ctx context.Context, s *app.State, opts StatusOptions) error {
 	}
 	cleanup := func() {}
 	if opts.Fetch && !opts.AsJSON {
-		cleanup = report.StatusLine(s.Stderr, "Fetching repositories...", s.NoColor)
+		cleanup = report.StatusLineMode(s.Stderr, "Fetching repositories...", s.EffectiveColorMode())
 	}
 	repos, err := FindGitRepositories(ctx, s, opts.Paths)
 	if err != nil {
@@ -233,6 +235,25 @@ func RunStatus(ctx context.Context, s *app.State, opts StatusOptions) error {
 	return nil
 }
 
+func statusNotes(item StatusRecord) string {
+	if item.Error != "" {
+		return item.Error
+	}
+	var notes []string
+	if item.Upstream == "" {
+		notes = append(notes, "no upstream")
+	}
+	if item.Stashes == 1 {
+		notes = append(notes, "1 stash")
+	} else if item.Stashes > 1 {
+		notes = append(notes, fmt.Sprintf("%d stashes", item.Stashes))
+	}
+	if item.Operation != "" {
+		notes = append(notes, item.Operation)
+	}
+	return strings.Join(notes, "; ")
+}
+
 func statusRow(item StatusRecord) (row []string, hasNote bool) {
 	branch := item.Branch
 	if branch == "" {
@@ -248,18 +269,7 @@ func statusRow(item StatusRecord) (row []string, hasNote bool) {
 	if item.Error != "" || item.Upstream == "" || item.Operation == "upstream gone" {
 		ahead, behind = "-", "-"
 	}
-	var notes []string
-	if item.Error != "" {
-		notes = []string{item.Error}
-	} else {
-		if item.Upstream == "" {
-			notes = append(notes, "no upstream")
-		}
-		if item.Operation != "" {
-			notes = append(notes, item.Operation)
-		}
-	}
-	noteStr := strings.Join(notes, "; ")
+	noteStr := statusNotes(item)
 	return []string{item.Parent + "/" + item.Name, branch, stateLbl, ahead, behind, noteStr}, noteStr != ""
 }
 
@@ -321,7 +331,7 @@ func renderStatusTable(s *app.State, visible []StatusRecord) error {
 	}
 	return report.WriteTable(s.Stdout, headers, rows, report.TableOptions{
 		RightCols: []int{3, 4},
-		NoColor:   s.NoColor,
+		ColorMode: s.EffectiveColorMode(),
 		CellStyle: func(r, c int, cell string) string {
 			return statusCellStyle(rows, r, c, cell)
 		},

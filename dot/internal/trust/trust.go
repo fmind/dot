@@ -1,3 +1,4 @@
+// Package trust manages additive folder trust across Antigravity, Copilot, and Pi configurations.
 package trust
 
 import (
@@ -26,6 +27,8 @@ type Options struct {
 	Targets []string
 	Check   bool
 	DryRun  bool
+	List    bool
+	Prune   bool
 	AsJSON  bool
 	Quiet   bool
 }
@@ -38,12 +41,13 @@ type folderReport struct {
 }
 
 type trustJSONReport struct {
-	Mode      string         `json:"mode"`
-	Passed    bool           `json:"passed"`
-	Harnesses []string       `json:"harnesses"`
-	Folders   []folderReport `json:"folders"`
-	Projects  []string       `json:"projects,omitempty"`
-	Skipped   []string       `json:"skipped,omitempty"`
+	Mode            string         `json:"mode"`
+	Passed          bool           `json:"passed"`
+	Harnesses       []string       `json:"harnesses"`
+	Folders         []folderReport `json:"folders"`
+	Projects        []string       `json:"projects,omitempty"`
+	MissingProjects []string       `json:"missing_projects,omitempty"`
+	Skipped         []string       `json:"skipped,omitempty"`
 }
 
 func trustMode(opts Options) string {
@@ -63,17 +67,34 @@ type detectedHarnesses struct {
 	pi      bool
 }
 
-// Run registers or verifies folder trust and Antigravity projects across installed harnesses.
+func runListOrPrune(s *app.State, opts Options) error {
+	if s.ConfigExplicit {
+		if _, err := s.Config(); err != nil {
+			return err
+		}
+	}
+	rawHome, err := s.ResolveHome()
+	if err != nil {
+		return err
+	}
+	home := fsx.EvalReal(rawHome)
+	if opts.List {
+		return runList(s, home, opts)
+	}
+	return runPrune(s, home, opts)
+}
+
+// Run registers, lists, prunes, or verifies folder trust and Antigravity projects across installed harnesses.
 func Run(ctx context.Context, s *app.State, opts Options) error {
+	if err := validateTrustOptions(opts); err != nil {
+		return err
+	}
+	if opts.List || opts.Prune {
+		return runListOrPrune(s, opts)
+	}
 	targets := opts.Targets
 	if len(targets) == 0 {
 		targets = []string{"."}
-	}
-	if opts.Check && opts.DryRun {
-		return errs.NewUsage("cannot combine --check with --dry-run")
-	}
-	if opts.Check && slices.Contains(targets, "all") {
-		return errs.NewUsage("cannot combine --check with 'all'")
 	}
 	cfg, err := s.Config()
 	if err != nil {
@@ -92,12 +113,12 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	color := report.UseColor(s.Stdout, s.NoColor)
+	color := s.UseColor(s.Stdout)
 	if len(detected.names) == 0 {
 		return writeNoHarnesses(s, skipped, opts, color)
 	}
 	if opts.Check {
-		return runCheck(s, folders, detected, home, opts)
+		return runCheck(s, folders, cfg.Trust.AgyProjects, detected, home, opts)
 	}
 	addedByHarness, projects, err := applyHarnessTrust(home, folders, cfg.Trust.AgyProjects, detected, !opts.DryRun)
 	if err != nil {
@@ -108,6 +129,32 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 		return writeTrustApplyJSON(s.Stdout, detected.names, folderReports, projects, skipped, opts)
 	}
 	return printTrustReport(s.Stdout, folderReports, projects, skipped, opts, color)
+}
+
+func validateTrustOptions(opts Options) error {
+	if opts.List {
+		if opts.Check || opts.Prune || opts.DryRun {
+			return errs.NewUsage("cannot combine --list with --check, --prune, or --dry-run")
+		}
+		if len(opts.Targets) > 0 {
+			return errs.NewUsage("--list does not accept target paths")
+		}
+	}
+	if opts.Prune {
+		if opts.Check || opts.List {
+			return errs.NewUsage("cannot combine --prune with --check or --list")
+		}
+		if len(opts.Targets) > 0 {
+			return errs.NewUsage("--prune does not accept target paths")
+		}
+	}
+	if opts.Check && opts.DryRun {
+		return errs.NewUsage("cannot combine --check with --dry-run")
+	}
+	if opts.Check && slices.Contains(opts.Targets, "all") {
+		return errs.NewUsage("cannot combine --check with 'all'")
+	}
+	return nil
 }
 
 func collectTrustTargets(ctx context.Context, s *app.State, targets []string, home string, forbidden map[string]struct{}, owners []string) (folders, skipped []string, err error) {
@@ -356,8 +403,8 @@ func buildTrustReports(folders, harnesses []string, missingMap map[string]map[st
 	return shown, allOK
 }
 
-func writeTrustCheckText(s *app.State, harnesses []string, shown []folderReport) error {
-	color := report.UseColor(s.Stdout, s.NoColor)
+func writeTrustCheckText(s *app.State, harnesses []string, shown []folderReport, missingProjects []string) error {
+	color := s.UseColor(s.Stdout)
 	for _, fr := range shown {
 		var line string
 		if fr.Status == "missing" {
@@ -369,25 +416,42 @@ func writeTrustCheckText(s *app.State, harnesses []string, shown []folderReport)
 			return err
 		}
 	}
+	for _, p := range missingProjects {
+		line := report.Style("-", "warn", color) + " " + report.Style(p, "bold", color) + ": not registered in agy Remote Control projects\n"
+		if _, err := io.WriteString(s.Stdout, line); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-func runCheck(s *app.State, folders []string, d detectedHarnesses, home string, opts Options) error {
+func runCheck(s *app.State, folders, agyProjects []string, d detectedHarnesses, home string, opts Options) error {
 	missingMap, err := loadMissingHarnessMap(home, folders, d)
 	if err != nil {
 		return err
 	}
+	var missingProjects []string
+	if d.agy {
+		missingProjects, err = registerAgyProjects(folders, agyProjects, home, false)
+		if err != nil {
+			return err
+		}
+	}
 	shown, allOK := buildTrustReports(folders, d.names, missingMap, opts.Quiet)
+	if len(missingProjects) > 0 {
+		allOK = false
+	}
 	if opts.AsJSON {
 		if err := report.WriteJSON(s.Stdout, trustJSONReport{
-			Mode:      "check",
-			Passed:    allOK,
-			Harnesses: d.names,
-			Folders:   shown,
+			Mode:            "check",
+			Passed:          allOK,
+			Harnesses:       d.names,
+			Folders:         shown,
+			MissingProjects: missingProjects,
 		}); err != nil {
 			return err
 		}
-	} else if err := writeTrustCheckText(s, d.names, shown); err != nil {
+	} else if err := writeTrustCheckText(s, d.names, shown, missingProjects); err != nil {
 		return err
 	}
 	if !allOK {

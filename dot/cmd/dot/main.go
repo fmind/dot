@@ -23,6 +23,7 @@
 // Global flags:
 //
 //	-c, --config string  path to configuration file (env: DOT_CONFIG_PATH)
+//	--color string       color output mode: auto, always, or never
 //	--no-color           disable ANSI color output
 //	-V, --version        print the version
 //
@@ -67,8 +68,32 @@ Reports go to stdout; prompts and errors go to stderr.
 -j/--json emits one deterministic JSON object on stdout and structured JSON error envelopes on stderr.
 Run dot COMMAND --help for contract details and examples.`
 
+const configDescription = `Read-only unless running init. Shows editable settings (with file vs default origin) separately from read-only policy catalogs, validates dot.yaml/profiles with --check, or initializes a starter file with init. Falls back to built-in defaults when ~/.config/dot.yaml is absent.
+
+Annotated ~/.config/dot.yaml schema (all keys optional; lists replace defaults except auth.workspace.extra_scopes; schema_version is deprecated and tolerated at 3):
+  auth:
+    login: [github, gcp, workspace]       # providers reconciled by dot login and dot doctor --deep
+    workspace:
+      extra_scopes: []                    # added to bundled Workspace scopes (max 50 total)
+  pull:
+    directories: [~/fmind]                # roots for dot pull, status, trust all, and check repo
+  trust:
+    github_owners: [fmind]                # GitHub owners allowed by dot trust all
+    agy_projects: [~/.local/share/chezmoi]
+  privacy:
+    allowed_tokens: []                    # already-public names exempted by dot privacy
+  review:
+    model: gemini-helium                  # defaults for dot review (effort clears if suffixed)
+    effort: medium
+    timeout: 20m
+
+Client or host profiles named ~/.config/dot.<name>.yaml are selected with -c/--config or DOT_CONFIG_PATH and scanned automatically by dot privacy.
+
+Examples: dot config · dot config --json · dot config -c ~/.config/dot.yaml`
+
 func loginFlags() []cli.Flag {
-	return append(sharedFlags(),
+	return []cli.Flag{
+		configFlag(),
 		&cli.BoolFlag{
 			Name:    "force",
 			Aliases: []string{"f"},
@@ -79,31 +104,35 @@ func loginFlags() []cli.Flag {
 			Name:  "check",
 			Usage: "Only probe readiness and exit 1 when a login is needed; never opens a login flow",
 		},
+		&cli.DurationFlag{
+			Name:  "timeout",
+			Usage: "Per-probe timeout override (e.g. 15s, 1m)",
+		},
 		jsonFlag(),
 		quietFlag(),
-	)
+	}
 }
 
-func contextCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+func contextCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cli.Command {
 	return &cli.Command{
 		Name:        "context",
 		Usage:       "Measure AGENTS.md, skill, and subagent discovery costs and duplicate names",
-		Description: "Read-only. --json emits discovery counts, budgets, duplicates, and warnings (-q trims entries). Exit 0 on report or passing --check; 1 on failed --check or invalid input; 2 on usage error (--quiet with --details).\n\nExamples: dot context --check · dot context --source . --project . --details · dot context --check --json",
+		Description: "Read-only. --json emits discovery counts, budgets, duplicates, and warnings (omits entries unless --details is set). Exit 0 on report or passing --check; 1 on failed --check or invalid input; 2 on usage error (--quiet with --details).\n\nExamples: dot context --check · dot context --source . --project . --details · dot context --check --json",
 		Metadata:    fishMeta(false, "project", "source"),
-		Flags: append(sharedFlags(),
+		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Value: ".", Usage: "Project root to measure"},
 			&cli.StringFlag{Name: "source", Usage: "Measure a dot source checkout instead of installed global files"},
 			&cli.BoolFlag{Name: "check", Usage: "Exit 1 at 5,000 instruction+skill or 2,000 subagent tokens per scope, or on duplicates"},
-			&cli.BoolFlag{Name: "details", Usage: "Include source paths and on-demand file costs in text output"},
+			&cli.BoolFlag{Name: "details", Usage: "Include per-file discovery and on-demand costs in text and --json output"},
 			jsonFlag(),
 			quietFlag(),
-		),
+		},
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
-			if err := checkNoArgs(c); err != nil {
+			if err := app.NoArgs(c, ""); err != nil {
 				return err
 			}
-			return contextbudget.Run(stateFrom(c, stdin), contextbudget.Options{
+			return contextbudget.Run(stateFrom(c, stdin, flags), contextbudget.Options{
 				Project: c.String("project"),
 				Source:  c.String("source"),
 				Check:   c.Bool("check"),
@@ -115,13 +144,23 @@ func contextCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	}
 }
 
-func stateFrom(c *cli.Command, stdin io.Reader) *app.State {
-	return app.New(effectiveString(c, "config"), effectiveBool(c, "no-color"), stdin, c.Root().Writer, c.Root().ErrWriter)
+func stateFrom(c *cli.Command, stdin io.Reader, flags *runFlags) *app.State {
+	st := app.New(effectiveString(c, "config"), c.Bool("no-color"), stdin, c.Root().Writer, c.Root().ErrWriter)
+	if mode, err := report.ParseColorMode(effectiveString(c, "color")); err == nil {
+		st.ColorMode = mode
+	}
+	if flags != nil {
+		st.ConfigExplicit = flags.explicitConfig
+	}
+	return st
 }
 
-func handleRootVersion(ctx context.Context, c *cli.Command) (context.Context, error) {
+func handleRootVersion(ctx context.Context, c *cli.Command, flags *runFlags) (context.Context, error) {
 	if !c.Bool("version") {
 		return ctx, nil
+	}
+	if flags != nil && flags.explicitConfig {
+		return ctx, errs.NewUsage("flag --config is not supported with --version")
 	}
 	if c.Args().Len() > 0 {
 		return ctx, errs.NewUsage("unexpected argument with --version: " + c.Args().First())
@@ -132,40 +171,100 @@ func handleRootVersion(ctx context.Context, c *cli.Command) (context.Context, er
 	return ctx, &errs.SilentExitError{Code: 0}
 }
 
-func configCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+func configCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cli.Command {
 	return &cli.Command{
-		Name:         "config",
-		Usage:        "Show the resolved configuration file path and effective settings",
-		Description:  "Read-only. --json emits effective settings with bundled and extra scope catalogs. Falls back to built-in defaults when ~/.config/dot.yaml is absent.\n\nExamples: dot config · dot config --json · dot config -c ~/.config/dot.yaml",
-		Flags:        append(sharedFlags(), jsonFlag()),
+		Name:        "config",
+		Usage:       "Show, validate, or initialize workstation configuration",
+		Description: configDescription,
+		Flags: []cli.Flag{
+			configFlag(),
+			&cli.BoolFlag{Name: "check", Local: true, Usage: "Validate ~/.config/dot.yaml and ~/.config/dot.*.yaml profiles (or explicit -c)"},
+			jsonFlag(),
+			&cli.BoolFlag{Name: "quiet", Aliases: []string{"q"}, Local: true, Usage: "With --check, show only failing configuration files"},
+		},
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
-			if err := checkNoArgs(c); err != nil {
+			if err := app.NoArgs(c, ""); err != nil {
 				return err
 			}
-			st := stateFrom(c, stdin)
+			if c.Bool("quiet") && !c.Bool("check") {
+				return errs.NewUsage("--quiet requires --check")
+			}
+			st := stateFrom(c, stdin, flags)
+			if c.Bool("check") {
+				home := st.Home
+				if home == "" {
+					if resolved, err := st.ResolveHome(); err == nil {
+						home = resolved
+					} else if st.ConfigArg == "" {
+						return err
+					}
+				}
+				return config.RunCheck(config.CheckOptions{
+					Home:      home,
+					ConfigArg: st.ConfigArg,
+					Explicit:  st.ConfigExplicit,
+					Stdout:    c.Root().Writer,
+					ColorMode: st.EffectiveColorMode(),
+					AsJSON:    c.Bool("json"),
+					Quiet:     c.Bool("quiet"),
+				})
+			}
 			res, err := st.LoadResult()
 			if err != nil {
 				return err
 			}
-			home, err := st.ResolveHome()
-			if err != nil {
-				return err
-			}
-			return config.WriteReport(res, c.Root().Writer, home, effectiveBool(c, "no-color"), c.Bool("json"))
+			return config.WriteReportWithColor(res, c.Root().Writer, st.Home, st.EffectiveColorMode(), c.Bool("json"))
+		},
+		Commands: []*cli.Command{
+			{
+				Name:        "init",
+				Usage:       "Write an annotated starter ~/.config/dot.yaml (0600) if absent",
+				Description: "Creates ~/.config/dot.yaml (or -c path) with 0600 permissions. Fails with conflict if the file already exists unless --force is passed. --dry-run prints the starter YAML without writing; --json emits structured status.\n\nExamples: dot config init --dry-run · dot config init --json · dot config init --force",
+				Flags: []cli.Flag{
+					configFlag(),
+					dryRunFlag("Preview starter YAML without writing"),
+					&cli.BoolFlag{Name: "force", Aliases: []string{"f"}, Usage: "Overwrite an existing configuration file"},
+					jsonFlag(),
+				},
+				OnUsageError: onUsage,
+				Action: func(_ context.Context, c *cli.Command) error {
+					if err := app.NoArgs(c, ""); err != nil {
+						return err
+					}
+					st := stateFrom(c, stdin, flags)
+					home := st.Home
+					if home == "" {
+						if resolved, err := st.ResolveHome(); err == nil {
+							home = resolved
+						} else if st.ConfigArg == "" {
+							return err
+						}
+					}
+					return config.RunInit(config.InitOptions{
+						Home:      home,
+						ConfigArg: st.ConfigArg,
+						Stdout:    c.Root().Writer,
+						ColorMode: st.EffectiveColorMode(),
+						DryRun:    c.Bool("dry-run"),
+						Force:     c.Bool("force"),
+						AsJSON:    c.Bool("json"),
+					})
+				},
+			},
 		},
 	}
 }
 
-func loginCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+func loginCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cli.Command {
 	providerCmd := func(name, usage string, withGrant bool) *cli.Command {
-		flags := loginFlags()
+		var pFlags []cli.Flag
 		desc := "Read-only with --check or --dry-run (--json supported); otherwise runs interactive provider authentication."
 		if withGrant {
-			flags = append(flags, &cli.StringSliceFlag{
+			pFlags = []cli.Flag{&cli.StringSliceFlag{
 				Name:  "grant",
 				Usage: "Also request this one-off scope; repeat for several",
-			})
+			}}
 			if name == "workspace" {
 				desc += "\n\nA --grant scope lasts until dot login workspace --force restores defaults."
 			} else {
@@ -176,19 +275,23 @@ func loginCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 			Name:         name,
 			Usage:        usage,
 			Description:  desc,
-			Flags:        flags,
+			Flags:        pFlags,
 			OnUsageError: onUsage,
 			Action: func(ctx context.Context, c *cli.Command) error {
-				if err := checkNoArgs(c); err != nil {
+				if err := app.NoArgs(c, ""); err != nil {
 					return err
 				}
-				return auth.Run(ctx, stateFrom(c, stdin), auth.Options{
+				st := stateFrom(c, stdin, flags)
+				if err := applyTimeout(c, st); err != nil {
+					return err
+				}
+				return auth.Run(ctx, st, auth.Options{
 					Provider: name,
-					Force:    effectiveBool(c, "force"),
-					DryRun:   effectiveBool(c, "dry-run"),
-					Check:    effectiveBool(c, "check"),
-					AsJSON:   effectiveBool(c, "json"),
-					Quiet:    effectiveBool(c, "quiet"),
+					Force:    c.Bool("force"),
+					DryRun:   c.Bool("dry-run"),
+					Check:    c.Bool("check"),
+					AsJSON:   c.Bool("json"),
+					Quiet:    c.Bool("quiet"),
 					Grants:   c.StringSlice("grant"),
 				})
 			},
@@ -204,12 +307,16 @@ func loginCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 			if c.Args().Len() > 0 {
 				return errs.NewUsage("unknown provider: " + c.Args().First() + " (expected github, gcp, or workspace)")
 			}
-			return auth.Run(ctx, stateFrom(c, stdin), auth.Options{
-				Force:  effectiveBool(c, "force"),
-				DryRun: effectiveBool(c, "dry-run"),
-				Check:  effectiveBool(c, "check"),
-				AsJSON: effectiveBool(c, "json"),
-				Quiet:  effectiveBool(c, "quiet"),
+			st := stateFrom(c, stdin, flags)
+			if err := applyTimeout(c, st); err != nil {
+				return err
+			}
+			return auth.Run(ctx, st, auth.Options{
+				Force:  c.Bool("force"),
+				DryRun: c.Bool("dry-run"),
+				Check:  c.Bool("check"),
+				AsJSON: c.Bool("json"),
+				Quiet:  c.Bool("quiet"),
 			})
 		},
 		Commands: []*cli.Command{
@@ -220,13 +327,13 @@ func loginCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	}
 }
 
-func syncCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+func syncCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cli.Command {
 	return &cli.Command{
 		Name:        "sync",
 		Usage:       "Sync declarative JSON/JSONC configs, managed shell blocks, and skill symlinks",
 		Description: "Read-only with --diff or --check; otherwise atomically updates drifted targets while preserving host state. --json reports apply or --check outcomes (cannot combine with --diff).\n\nExamples: dot sync · dot sync --diff · dot sync --check --json",
 		Metadata:    fishMeta(false, "source"),
-		Flags: append(sharedFlags(),
+		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:    "source",
 				Sources: cli.EnvVars("CHEZMOI_SOURCE_DIR"),
@@ -236,13 +343,13 @@ func syncCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 			&cli.BoolFlag{Name: "check", Usage: "Exit 1 if any managed configuration file would change"},
 			jsonFlag(),
 			quietFlag(),
-		),
+		},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := checkNoArgs(c); err != nil {
+			if err := app.NoArgs(c, ""); err != nil {
 				return err
 			}
-			return configsync.Run(ctx, stateFrom(c, stdin), configsync.Options{
+			return configsync.Run(ctx, stateFrom(c, stdin, flags), configsync.Options{
 				Source: c.String("source"),
 				Diff:   c.Bool("diff"),
 				Check:  c.Bool("check"),
@@ -253,23 +360,28 @@ func syncCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	}
 }
 
-func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cli.Command {
 	return &cli.Command{
 		Name:        "trust",
-		Usage:       "Pre-accept folder trust in agy, copilot, and pi and add agy Remote Control projects",
-		Description: "Read-only with --check or --dry-run; otherwise updates local Antigravity, Copilot, and Pi trust settings. --json emits check, dry-run, or apply outcomes. 'all' cannot be combined with --check.\n\nExamples: dot trust . · dot trust --check --json . · dot trust --dry-run all",
+		Usage:       "Pre-accept, list, or prune folder trust in agy, copilot, and pi",
+		Description: "Read-only with --check, --list, or --dry-run; otherwise updates local Antigravity, Copilot, and Pi trust settings. --prune removes stale and temp entries (--dry-run previews). --json emits check, list, prune, dry-run, or apply outcomes. 'all' cannot be combined with --check.\n\nExamples: dot trust . · dot trust --list · dot trust --prune --dry-run · dot trust --check --json . · dot trust --dry-run all",
 		Metadata:    fishMeta(true),
-		Flags: append(sharedFlags(),
+		Flags: []cli.Flag{
+			configFlag(),
 			&cli.BoolFlag{Name: "check", Usage: "Exit 1 unless every target is trusted across all installed harnesses"},
+			&cli.BoolFlag{Name: "list", Usage: "List existing harness trust entries and agy Remote Control projects (stale/temp)"},
+			&cli.BoolFlag{Name: "prune", Usage: "Remove stale and temp trust entries across harnesses (--dry-run previews)"},
 			dryRunFlag("Preview trust updates without writing"),
 			jsonFlag(),
 			quietFlag(),
-		),
+		},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			return trust.Run(ctx, stateFrom(c, stdin), trust.Options{
+			return trust.Run(ctx, stateFrom(c, stdin, flags), trust.Options{
 				Targets: c.Args().Slice(),
 				Check:   c.Bool("check"),
+				List:    c.Bool("list"),
+				Prune:   c.Bool("prune"),
 				DryRun:  c.Bool("dry-run"),
 				AsJSON:  c.Bool("json"),
 				Quiet:   c.Bool("quiet"),
@@ -283,16 +395,23 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, f
 }
 
 func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, flags *runFlags, onExit func(int)) *cli.Command {
-	capture := func(c *cli.Command) {
+	capture := func(c *cli.Command) error {
 		if c == nil || flags == nil || c.SkipFlagParsing {
-			return
+			return nil
 		}
-		if c.Root() == c {
-			flags.noColor = c.Bool("no-color")
-			return
+		mode, err := resolveColorMode(c)
+		if err != nil {
+			return err
 		}
-		flags.noColor = effectiveBool(c, "no-color")
-		flags.asJSON = effectiveBool(c, "json") || isAlwaysJSONCommand(c)
+		flags.noColor = c.Bool("no-color")
+		flags.colorMode = mode
+		if c.Root() != c {
+			flags.asJSON = c.Bool("json") || isAlwaysJSONCommand(c)
+			if flags.explicitConfig && (len(visibleSubcommands(c.Commands)) == 0 || c.Name == "tool") && !commandAcceptsConfig(c) {
+				return errs.NewUsage("flag --config is not supported by " + c.FullName())
+			}
+		}
+		return nil
 	}
 	onUsage := func(_ context.Context, _ *cli.Command, err error, _ bool) error {
 		return cli.Exit(errs.NewUsage(err.Error()), 2)
@@ -308,58 +427,69 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 		Writer:                          stdout,
 		ErrWriter:                       stderr,
 		EnableShellCompletion:           true,
-		ConfigureShellCompletionCommand: configureFishCompletion,
+		ConfigureShellCompletionCommand: func(c *cli.Command) { configureFishCompletionWithFlags(c, flags) },
 		ExitErrHandler:                  func(context.Context, *cli.Command, error) {},
 		OnUsageError:                    onUsage,
 		CommandNotFound:                 app.CaptureCommandNotFound(unknownCmd),
 		Metadata:                        fishMeta(false, "config"),
 		Flags:                           rootFlags(),
-		Before:                          handleRootVersion,
+		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
+			return handleRootVersion(ctx, c, flags)
+		},
 		Commands: []*cli.Command{
-			checkCmd(stdin, onUsage),
-			configCmd(stdin, onUsage),
-			contextCmd(stdin, onUsage),
+			checkCmd(stdin, onUsage, flags),
+			configCmd(stdin, onUsage, flags),
+			contextCmd(stdin, onUsage, flags),
 			{
 				Name:        "doctor",
 				Usage:       "Check local workstation health; --deep also probes provider authentication",
-				Description: "Read-only unless --fix is set. --json emits check outcomes and pass status. --details requires --headroom and rejects --quiet. Exit 1 on any failed check (disk <10 GiB free, warns <20; --headroom also fails <1 GiB memory).\n\nExamples: dot doctor --deep · dot doctor --headroom --details · dot doctor -q --json",
-				Flags: append(sharedFlags(),
+				Description: "Read-only unless --fix is set. Runs auth (with --deep), secrets, sync, systemd, docker, resources, tools, install, and agents groups. --only filters groups. --json emits check outcomes and pass status. --details requires --headroom and rejects --quiet. Exit 1 on any failed check (disk <10 GiB free, warns <20; --headroom also fails <1 GiB memory).\n\nExamples: dot doctor --deep · dot doctor --only sync,agents,secrets · dot doctor --headroom --details · dot doctor -q --json",
+				Flags: []cli.Flag{
+					configFlag(),
 					jsonFlag(),
 					quietFlag(),
 					&cli.BoolFlag{Name: "fix", Usage: "Repair local secret-file permissions"},
 					&cli.BoolFlag{Name: "deep", Usage: "Also probe provider authentication and tool versions"},
 					&cli.BoolFlag{Name: "headroom", Usage: "Only check disk (>=10 GiB) and memory (>=1 GiB) headroom"},
 					&cli.BoolFlag{Name: "details", Usage: "Include cache sizes with --headroom"},
-				),
+					&cli.StringSliceFlag{Name: "only", Usage: "Limit checks to comma-separated or repeated groups (auth, secrets, sync, systemd, docker, resources, tools, install, agents)"},
+					&cli.DurationFlag{Name: "timeout", Usage: "Per-probe timeout override (e.g. 15s, 1m)"},
+				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := checkNoArgs(c); err != nil {
+					if err := app.NoArgs(c, ""); err != nil {
 						return err
 					}
-					return doctor.Run(ctx, stateFrom(c, stdin), doctor.Options{
+					st := stateFrom(c, stdin, flags)
+					if err := applyTimeout(c, st); err != nil {
+						return err
+					}
+					return doctor.Run(ctx, st, doctor.Options{
 						Fix:      c.Bool("fix"),
 						Deep:     c.Bool("deep"),
 						Headroom: c.Bool("headroom"),
 						Details:  c.Bool("details"),
+						Only:     c.StringSlice("only"),
 						AsJSON:   c.Bool("json"),
 						Quiet:    c.Bool("quiet"),
 					})
 				},
 			},
-			loginCmd(stdin, onUsage),
+			loginCmd(stdin, onUsage, flags),
 			{
 				Name:        "privacy",
 				Usage:       "Scan directories and Git history for unapproved emails, SSH comments, and local tokens",
 				Description: "Read-only. --json emits scanned targets and findings. Reads untracked ~/.config/dot.yaml, ~/.config/dot.*.yaml, and ~/.config/git/config.* to catch private identifiers.\n\nExamples: dot privacy · dot privacy --staged -q · dot privacy ~/fmind/www --json",
 				Metadata:    fishMeta(true),
-				Flags: append(sharedFlags(),
+				Flags: []cli.Flag{
+					configFlag(),
 					&cli.BoolFlag{Name: "staged", Usage: "Scan staged Git index blobs instead of working-tree files"},
 					jsonFlag(),
 					quietFlag(),
-				),
+				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					return privacy.Run(ctx, stateFrom(c, stdin), privacy.Options{
+					return privacy.Run(ctx, stateFrom(c, stdin, flags), privacy.Options{
 						Paths:  c.Args().Slice(),
 						Staged: c.Bool("staged"),
 						AsJSON: c.Bool("json"),
@@ -372,14 +502,20 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 				Usage:       "Fast-forward configured repositories; never merges, rebases, or touches dirty checkouts",
 				Description: "Mutating (fast-forward only) unless --dry-run is set. Skips dirty worktrees and branches without an upstream; exits 1 on failure or divergence. --json emits pull outcomes (-q keeps actionable repositories).\n\nExamples: dot pull · dot pull --dry-run -q · dot pull --json ~/fmind/dot",
 				Metadata:    fishMeta(true),
-				Flags: append(sharedFlags(),
+				Flags: []cli.Flag{
+					configFlag(),
 					dryRunFlag("Preview pending fast-forwards using cached refs without fetching or merging"),
+					&cli.DurationFlag{Name: "timeout", Usage: "Per-repository Git timeout override (e.g. 30s, 2m)"},
 					jsonFlag(),
 					quietFlag(),
-				),
+				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					return repo.RunPull(ctx, stateFrom(c, stdin), repo.PullOptions{
+					st := stateFrom(c, stdin, flags)
+					if err := applyTimeout(c, st); err != nil {
+						return err
+					}
+					return repo.RunPull(ctx, st, repo.PullOptions{
 						Paths:  c.Args().Slice(),
 						DryRun: c.Bool("dry-run"),
 						AsJSON: c.Bool("json"),
@@ -390,29 +526,34 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 			{
 				Name:                      "review",
 				Usage:                     "Run structured headless agy review(s) with preflight checks and fail-closed validation",
-				Description:               "Read-only against target files (captures frozen diff in temp dir). Always emits validated JSON (single verdict or aggregated multi-agent report). Defaults to gemini-helium at medium effort.\n\nExamples: dot review · dot review --base origin/main --agent code --agent security · dot review --mode factcheck --extract /path/to/extract.md",
+				Description:               "Read-only against target files (captures frozen diff in temp dir). Prints a human-readable summary by default; pass -j/--json for validated JSON (single verdict or aggregated multi-agent report). --fail-on exits 1 when the verdict meets block or revise; --dry-run runs preflight and captures evidence without invoking agy; -q/--quiet trims output. Uses dot.yaml review.{model,effort,timeout} defaults (falling back to gemini-helium, medium, 20m).\n\nExamples: dot review · dot review --dry-run · dot review --fail-on block --json · dot review --base origin/main --agent code --agent security · dot review --mode factcheck --extract /path/to/extract.md",
 				DisableSliceFlagSeparator: true,
 				Metadata:                  fishMeta(false, "extract", "schema"),
-				Flags: append(sharedFlags(),
+				Flags: []cli.Flag{
+					configFlag(),
 					&cli.StringFlag{Name: "mode", Value: "code", Usage: "Review mode: code or factcheck"},
 					&cli.StringSliceFlag{Name: "agent", Usage: "Reviewer agent name or short role alias (repeatable for parallel fan-out)"},
 					&cli.StringFlag{Name: "base", Usage: "Base Git ref to diff against in code mode"},
-					&cli.StringFlag{Name: "model", Usage: "Model alias for agy --model (defaults to gemini-helium)"},
-					&cli.StringFlag{Name: "effort", Usage: "Reasoning effort for agy --effort (defaults to medium when model lacks suffix)"},
-					&cli.StringFlag{Name: "timeout", Value: "20m", Usage: "Value for agy --print-timeout (e.g. 15m, 20m, 120s)"},
+					&cli.StringFlag{Name: "model", Usage: "Model alias for agy --model (defaults to dot.yaml review.model or gemini-helium)"},
+					&cli.StringFlag{Name: "effort", Usage: "Reasoning effort for agy --effort (defaults to dot.yaml review.effort or medium when model lacks suffix)"},
+					&cli.StringFlag{Name: "timeout", Usage: "Value for agy --print-timeout (defaults to dot.yaml review.timeout or 20m)"},
 					&cli.StringFlag{Name: "schema", Usage: "Path to custom JSON schema file (defaults to embedded review.schema.json)"},
+					&cli.BoolFlag{Name: "print-schema", Usage: "Print the embedded review.schema.json and exit"},
 					&cli.StringFlag{Name: "extract", Usage: "Sanitized extract file for --mode factcheck"},
 					&cli.StringFlag{Name: "prompt", Usage: "Override default review prompt"},
+					&cli.StringFlag{Name: "fail-on", Usage: "Exit 1 when verdict meets or exceeds severity: block or revise"},
+					dryRunFlag("Run preflight, capture evidence, and show review plan without invoking agy"),
 					&cli.BoolFlag{Name: "skip-context-check", Usage: "Skip in-process context budget check in code mode"},
 					&cli.BoolFlag{Name: "allow-repo-mcp", Usage: "Allow root .agents/mcp_config.json when running built-in fmind-review-* agents (inheritMcp: false)"},
 					jsonFlag(),
-				),
+					quietFlag(),
+				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := checkNoArgs(c); err != nil {
+					if err := app.NoArgs(c, ""); err != nil {
 						return err
 					}
-					return review.Run(ctx, stateFrom(c, stdin), review.Options{
+					return review.Run(ctx, stateFrom(c, stdin, flags), review.Options{
 						Mode:             c.String("mode"),
 						Agents:           c.StringSlice("agent"),
 						Base:             c.String("base"),
@@ -420,8 +561,13 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 						Effort:           c.String("effort"),
 						Timeout:          c.String("timeout"),
 						Schema:           c.String("schema"),
+						PrintSchema:      c.Bool("print-schema"),
 						Extract:          c.String("extract"),
 						Prompt:           c.String("prompt"),
+						FailOn:           c.String("fail-on"),
+						DryRun:           c.Bool("dry-run"),
+						AsJSON:           c.Bool("json"),
+						Quiet:            c.Bool("quiet"),
 						SkipContextCheck: c.Bool("skip-context-check"),
 						AllowRepoMCP:     c.Bool("allow-repo-mcp"),
 					})
@@ -433,14 +579,20 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 				Usage:       "Show repository status using cached upstream refs (--fetch refreshes them)",
 				Description: "Read-only (cached refs unless --fetch refreshes remotes). --json emits repository status records. Exits 1 when any repository cannot be inspected.\n\nExamples: dot status -q · dot status --fetch --json",
 				Metadata:    fishMeta(true),
-				Flags: append(sharedFlags(),
+				Flags: []cli.Flag{
+					configFlag(),
 					jsonFlag(),
 					quietFlag(),
 					&cli.BoolFlag{Name: "fetch", Aliases: []string{"f"}, Usage: "Fetch remotes first so ahead/behind are current"},
-				),
+					&cli.DurationFlag{Name: "timeout", Usage: "Per-repository Git timeout override (e.g. 15s, 1m)"},
+				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					return repo.RunStatus(ctx, stateFrom(c, stdin), repo.StatusOptions{
+					st := stateFrom(c, stdin, flags)
+					if err := applyTimeout(c, st); err != nil {
+						return err
+					}
+					return repo.RunStatus(ctx, st, repo.StatusOptions{
 						Paths:  c.Args().Slice(),
 						AsJSON: c.Bool("json"),
 						Quiet:  c.Bool("quiet"),
@@ -448,9 +600,9 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 					})
 				},
 			},
-			syncCmd(stdin, onUsage),
+			syncCmd(stdin, onUsage, flags),
 			toolCmd(stdin, onUsage),
-			trustCmd(stdin, onUsage),
+			trustCmd(stdin, onUsage, flags),
 		},
 	}
 	attachFlagCapture(root, capture)
@@ -500,8 +652,15 @@ func runCLIWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, on
 		code, hint := errorEnvelopeFor(err, 1)
 		_ = report.WriteJSONError(stderr, code, err.Error(), hint)
 	} else {
-		prefix := report.Style("dot:", "fail", report.UseColor(stderr, flags.noColor))
+		colorMode := flags.colorMode
+		if flags.noColor {
+			colorMode = report.ColorNever
+		}
+		prefix := report.Style("dot:", "fail", report.UseColorMode(stderr, colorMode))
 		_, _ = fmt.Fprintf(stderr, "%s %s\n", prefix, err)
+		if hint := textHintFor(err); hint != "" {
+			_, _ = fmt.Fprintf(stderr, "hint: %s\n", hint)
+		}
 	}
 	return 1
 }

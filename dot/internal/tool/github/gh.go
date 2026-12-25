@@ -559,28 +559,36 @@ func (c *client) inspectPublishing(ctx context.Context, base string, public bool
 	return info, nil
 }
 
-func (c *client) inspectProtection(ctx context.Context, base string, repo rawRecord, public bool, report record) (owned, ownedTags []int64, available bool, ownedDetail, ownedTagDetail rawRecord, err error) {
+type protectionInfo struct {
+	owned          []int64
+	ownedTags      []int64
+	available      bool
+	ownedDetail    rawRecord
+	ownedTagDetail rawRecord
+}
+
+func (c *client) inspectProtection(ctx context.Context, base string, repo rawRecord, public bool, report record) (protectionInfo, error) {
 	owned, ownedTags, byID, cache, err := c.inspectRulesets(ctx, base, report)
 	if err != nil {
 		if errors.Is(err, errForbidden) && !public {
-			return nil, nil, false, nil, nil, nil
+			return protectionInfo{}, nil
 		}
-		return nil, nil, false, nil, nil, err
+		return protectionInfo{}, err
 	}
 	branch, ok := decodeString(repo["default_branch"])
 	if !ok || branch == "" {
-		return nil, nil, false, nil, nil, fmt.Errorf("%s: missing default_branch", base)
+		return protectionInfo{}, fmt.Errorf("%s: missing default_branch", base)
 	}
 	rawRules, err := c.apiGet(ctx, base+"/rules/branches/"+url.PathEscape(branch)+"?per_page=100", true, "")
 	if err != nil {
 		if errors.Is(err, errForbidden) && !public {
-			return nil, nil, false, nil, nil, nil
+			return protectionInfo{}, nil
 		}
-		return nil, nil, false, nil, nil, err
+		return protectionInfo{}, err
 	}
 	rules, err := decodeRecords(rawRules, base+"/rules/branches/"+branch)
 	if err != nil {
-		return nil, nil, false, nil, nil, err
+		return protectionInfo{}, err
 	}
 	present := make(map[string]bool)
 	for _, r := range rules {
@@ -596,20 +604,21 @@ func (c *client) inspectProtection(ctx context.Context, base string, repo rawRec
 		}
 	}
 	report["default_branch_protected"] = branchProtected
+	info := protectionInfo{owned: owned, ownedTags: ownedTags, available: true}
 	if len(owned) == 1 && !branchProtected {
-		ownedDetail, err = c.ownedDetail(ctx, base, byID, cache, owned[0])
+		info.ownedDetail, err = c.ownedDetail(ctx, base, byID, cache, owned[0])
 		if err != nil {
-			return nil, nil, false, nil, nil, err
+			return protectionInfo{}, err
 		}
 	}
 	tagsProtected, _ := report["release_tags_protected"].(bool)
 	if len(ownedTags) == 1 && !tagsProtected {
-		ownedTagDetail, err = c.ownedDetail(ctx, base, byID, cache, ownedTags[0])
+		info.ownedTagDetail, err = c.ownedDetail(ctx, base, byID, cache, ownedTags[0])
 		if err != nil {
-			return nil, nil, false, nil, nil, err
+			return protectionInfo{}, err
 		}
 	}
-	return owned, ownedTags, true, ownedDetail, ownedTagDetail, nil
+	return info, nil
 }
 
 func (c *client) inspect(ctx context.Context, repository string) (repoState, error) {
@@ -674,7 +683,7 @@ func (c *client) inspect(ctx context.Context, repository string) (repoState, err
 		}
 		report["private_vulnerability_reporting"] = rawValueOrNil(pvr["enabled"])
 	}
-	owned, ownedTags, rulesetsAvail, ownedDetail, ownedTagDetail, err := c.inspectProtection(ctx, base, repo, public, report)
+	prot, err := c.inspectProtection(ctx, base, repo, public, report)
 	if err != nil {
 		return repoState{}, err
 	}
@@ -691,14 +700,14 @@ func (c *client) inspect(ctx context.Context, repository string) (repoState, err
 		environments:               pub.environments,
 		publishes:                  pub.publishes,
 		otherPolicies:              pub.otherPolicies,
-		ownedRulesets:              owned,
-		ownedTagRulesets:           ownedTags,
+		ownedRulesets:              prot.owned,
+		ownedTagRulesets:           prot.ownedTags,
 		report:                     report,
 		missingTagPolicies:         pub.missingTagPolicies,
-		rulesetsAvailable:          rulesetsAvail,
+		rulesetsAvailable:          prot.available,
 		environmentsAvailable:      pub.environmentsAvailable,
 		immutableReleasesAvailable: pub.immutableReleasesAvailable,
-		ownedRulesetDetail:         ownedDetail,
-		ownedTagRulesetDetail:      ownedTagDetail,
+		ownedRulesetDetail:         prot.ownedDetail,
+		ownedTagRulesetDetail:      prot.ownedTagDetail,
 	}, nil
 }

@@ -226,3 +226,60 @@ func TestWriteTableSanitizesUntrustedCellsOnTTY(t *testing.T) {
 		t.Fatalf("benign emoji VS16 was stripped from TTY table:\n%q", out)
 	}
 }
+
+func TestColorModeParsingAndResolution(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("FORCE_COLOR", "")
+	t.Setenv("CLICOLOR_FORCE", "")
+	t.Setenv("CLICOLOR", "0")
+	t.Setenv("TERM", "dumb")
+
+	for _, tc := range []struct {
+		raw  string
+		want report.ColorMode
+	}{
+		{"", report.ColorAuto},
+		{"auto", report.ColorAuto},
+		{"always", report.ColorAlways},
+		{"never", report.ColorNever},
+	} {
+		got, err := report.ParseColorMode(tc.raw)
+		if err != nil || got != tc.want {
+			t.Fatalf("ParseColorMode(%q) = (%q, %v), want (%q, nil)", tc.raw, got, err, tc.want)
+		}
+	}
+	if _, err := report.ParseColorMode("rainbow"); err == nil {
+		t.Fatal("expected error for invalid color mode")
+	}
+
+	// ColorAlways overrides NO_COLOR, CLICOLOR=0, TERM=dumb, and non-TTY streams.
+	if !report.UseColorMode(&bytes.Buffer{}, report.ColorAlways) {
+		t.Fatal("ColorAlways must enable color on pipe even with NO_COLOR=1")
+	}
+	// ColorNever overrides FORCE_COLOR and TTY.
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("FORCE_COLOR", "1")
+	if report.UseColorMode(&testkit.TTYBuffer{}, report.ColorNever) {
+		t.Fatal("ColorNever must disable color even with FORCE_COLOR=1 on TTY")
+	}
+
+	// WriteTable honors ColorMode: ColorAlways emits ANSI on pipe.
+	var pipe bytes.Buffer
+	if err := report.WriteTable(&pipe, []string{"K", "V"}, [][]string{{"a", "b"}}, report.TableOptions{
+		ColorMode: report.ColorAlways,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(pipe.String(), "\x1b[1;34mK\x1b[0m") {
+		t.Fatalf("expected ANSI header with ColorAlways on pipe, got %q", pipe.String())
+	}
+
+	// StatusLineMode honors ColorAlways on interactive TTY even with NO_COLOR=1.
+	t.Setenv("NO_COLOR", "1")
+	var ttyErr testkit.TTYBuffer
+	report.StatusLineMode(&ttyErr, "Working...", report.ColorAlways)()
+	if !strings.Contains(ttyErr.String(), "\x1b[2mWorking...\x1b[0m") {
+		t.Fatalf("expected ANSI status line with ColorAlways, got %q", ttyErr.String())
+	}
+}

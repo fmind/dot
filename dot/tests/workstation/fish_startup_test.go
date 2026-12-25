@@ -279,9 +279,12 @@ func TestFishEnvExportsShellDefaultsAndTelemetryOptOuts(t *testing.T) {
 	if _, ok := baseEnv["GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND"]; ok {
 		t.Fatal("GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND must live only in macos.toml")
 	}
+	if _, ok := baseEnv["EZA_CONFIG_DIR"]; ok {
+		t.Fatal("EZA_CONFIG_DIR must live only in macos.toml")
+	}
 	macMise := readTOMLMap(t, filepath.Join(root, "dot_config/mise/conf.d/macos.toml"))
 	macEnv, _ := macMise["env"].(map[string]any)
-	if len(macEnv) != 1 || macEnv["GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND"] != "file" {
+	if len(macEnv) != 2 || macEnv["EZA_CONFIG_DIR"] != "{{env.HOME}}/.config/eza" || macEnv["GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND"] != "file" {
 		t.Fatalf("unexpected macos env: %v", macEnv)
 	}
 	ignoreBytes, err := os.ReadFile(filepath.Join(root, ".chezmoiignore"))

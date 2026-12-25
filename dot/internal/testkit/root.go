@@ -1,3 +1,4 @@
+// Package testkit provides isolated test binaries, fake runners, temp environments, and repo-root helpers.
 package testkit
 
 import (

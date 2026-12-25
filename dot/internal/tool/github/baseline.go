@@ -31,6 +31,7 @@ type BaselineOptions struct {
 	Check          bool
 	Disable        []string
 	SkipSHAPinning bool
+	Quiet          bool
 }
 
 // PlannedWriteSummary describes a single planned GitHub API write.
@@ -42,7 +43,7 @@ type PlannedWriteSummary struct {
 // RepoReport is the JSON output for one repository check or apply run.
 type RepoReport struct {
 	Repository    string                `json:"repository"`
-	State         record                `json:"state"`
+	State         record                `json:"state,omitempty"`
 	Notes         []string              `json:"notes"`
 	Drift         []string              `json:"drift"`
 	Changed       map[string][2]any     `json:"changed,omitempty"`
@@ -158,26 +159,34 @@ func applyState(ctx context.Context, c *client, st repoState, opts BaselineOptio
 	return nil
 }
 
-func applyOrCheckRepo(ctx context.Context, c *client, before repoState, repository string, opts BaselineOptions) (after repoState, applied bool, drift, notes []string, writes []plannedWrite, err error) {
-	drift, notes, writes, err = driftFor(before, opts)
+type repoCheckResult struct {
+	after   repoState
+	applied bool
+	drift   []string
+	notes   []string
+	writes  []plannedWrite
+}
+
+func applyOrCheckRepo(ctx context.Context, c *client, before repoState, repository string, opts BaselineOptions) (repoCheckResult, error) {
+	drift, notes, writes, err := driftFor(before, opts)
 	if err != nil {
-		return repoState{}, false, nil, nil, nil, err
+		return repoCheckResult{}, err
 	}
 	if !opts.Apply || len(drift) == 0 {
-		return before, false, drift, notes, writes, nil
+		return repoCheckResult{after: before, drift: drift, notes: notes, writes: writes}, nil
 	}
 	if err := applyState(ctx, c, before, opts); err != nil {
-		return repoState{}, false, nil, nil, nil, err
+		return repoCheckResult{}, err
 	}
-	after, err = c.inspect(ctx, repository)
+	after, err := c.inspect(ctx, repository)
 	if err != nil {
-		return repoState{}, false, nil, nil, nil, err
+		return repoCheckResult{}, err
 	}
 	drift, notes, writes, err = driftFor(after, opts)
 	if err != nil {
-		return repoState{}, false, nil, nil, nil, err
+		return repoCheckResult{}, err
 	}
-	return after, true, drift, notes, writes, nil
+	return repoCheckResult{after: after, applied: true, drift: drift, notes: notes, writes: writes}, nil
 }
 
 func runRepository(ctx context.Context, c *client, repository string, opts BaselineOptions) (RepoReport, bool, error) {
@@ -197,10 +206,11 @@ func runRepository(ctx context.Context, c *client, repository string, opts Basel
 			PlannedWrites: []PlannedWriteSummary{},
 		}, true, nil
 	}
-	after, applied, drift, notes, writes, err := applyOrCheckRepo(ctx, c, before, repository, opts)
+	res, err := applyOrCheckRepo(ctx, c, before, repository, opts)
 	if err != nil {
 		return RepoReport{}, false, err
 	}
+	after, applied, drift, notes, writes := res.after, res.applied, res.drift, res.notes, res.writes
 	if notes == nil {
 		notes = []string{}
 	}
@@ -301,6 +311,9 @@ func runOwner(ctx context.Context, state *app.State, c *client, opts BaselineOpt
 		} else if o.drifted {
 			drifted++
 		}
+		if opts.Quiet && !o.failed && !o.drifted {
+			continue
+		}
 		reps = append(reps, o.rep)
 	}
 	summary := OwnerReport{
@@ -332,6 +345,9 @@ func RunBaseline(ctx context.Context, state *app.State, opts BaselineOptions) er
 	rep, drifted, err := runRepository(ctx, c, opts.Repository, opts)
 	if err != nil {
 		return err
+	}
+	if opts.Quiet && !drifted {
+		rep.State = nil
 	}
 	if err := report.WriteJSON(state.Stdout, rep); err != nil {
 		return err

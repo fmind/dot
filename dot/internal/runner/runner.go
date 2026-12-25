@@ -1,3 +1,4 @@
+// Package runner executes bounded subprocesses with parallel fan-out and secret redaction.
 package runner
 
 import (

@@ -103,26 +103,26 @@ func resolveCwd(raw string) (string, error) {
 	return cwd, nil
 }
 
-func prepareCodeRun(ctx context.Context, state *app.State, opts Options, cwd, workDir string) (settingsJSON, prompt, runCwd string, err error) {
+func prepareCodeRun(ctx context.Context, state *app.State, opts Options, cwd, workDir string) (settingsJSON, prompt, runCwd, resolvedBase string, err error) {
 	repoRoot, err := findRepoRoot(ctx, state.Runner, cwd)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	if err := preflightCheck(cwd, repoRoot, opts.AllowRepoMCP); err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	if !opts.SkipContextCheck {
 		home, err := state.ResolveHome()
 		if err != nil {
-			return "", "", "", err
+			return "", "", "", "", err
 		}
 		if err := checkContextBudget(repoRoot, home); err != nil {
-			return "", "", "", err
+			return "", "", "", "", err
 		}
 	}
-	resolvedBase, err := captureEvidence(ctx, state.Runner, repoRoot, workDir, opts.Base)
+	resolvedBase, err = captureEvidence(ctx, state.Runner, repoRoot, workDir, opts.Base)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	prompt = opts.Prompt
 	if prompt == "" {
@@ -142,13 +142,13 @@ func prepareCodeRun(ctx context.Context, state *app.State, opts Options, cwd, wo
 	}
 	home, err := state.ResolveHome()
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	settingsJSON, err = buildSettingsWithDeny(home, nil)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
-	return settingsJSON, prompt, repoRoot, nil
+	return settingsJSON, prompt, repoRoot, resolvedBase, nil
 }
 
 func prepareFactcheckRun(state *app.State, opts Options, workDir string) (settingsJSON, prompt, runCwd string, err error) {
@@ -212,8 +212,119 @@ func worstVerdict(results []map[string]any) string {
 	return overall
 }
 
-// Run executes a structured headless agy review (single or parallel multi-agent) and writes the validated verdict JSON to stdout.
+func evidenceSizeBytes(mode, workDir string) int64 {
+	name := "working.diff"
+	if mode == "factcheck" {
+		name = "extract.md"
+	}
+	if info, err := os.Stat(filepath.Join(workDir, name)); err == nil {
+		return info.Size()
+	}
+	return 0
+}
+
+func runDryRun(state *app.State, opts Options, settingsJSON, schemaPath, prompt, workDir, runCwd, resolvedBase string) error {
+	cmds := make([][]string, len(opts.Agents))
+	for i, agent := range opts.Agents {
+		agentOpts := opts
+		agentOpts.Agent = agent
+		cmds[i] = buildAgyArgs(agentOpts, settingsJSON, schemaPath, prompt, workDir)
+	}
+	return writeDryRunOutput(state, opts, dryRunReport{
+		Mode:          "dry_run",
+		ReviewMode:    opts.Mode,
+		Cwd:           runCwd,
+		Model:         opts.Model,
+		Effort:        opts.Effort,
+		Timeout:       opts.Timeout,
+		Agents:        opts.Agents,
+		Base:          opts.Base,
+		ResolvedBase:  resolvedBase,
+		EvidenceBytes: evidenceSizeBytes(opts.Mode, workDir),
+		Commands:      cmds,
+	})
+}
+
+func checkFailOn(failOn, overall string) error {
+	threshold := 0
+	switch failOn {
+	case "revise":
+		threshold = verdictRank["REVISE"]
+	case "block":
+		threshold = verdictRank["BLOCK"]
+	}
+	if threshold > 0 && verdictRank[overall] >= threshold {
+		return &errs.SilentExitError{Code: 1}
+	}
+	return nil
+}
+
+func executeSingleAndRender(ctx context.Context, state *app.State, opts Options, settingsJSON, schemaPath, prompt, workDir, runCwd string, timeout time.Duration) error {
+	verdict, err := runSingleAgent(ctx, state, opts, opts.Agents[0], settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
+	if err != nil {
+		return err
+	}
+	if opts.AsJSON {
+		if err := report.WriteJSON(state.Stdout, verdict); err != nil {
+			return err
+		}
+	} else if err := writeSingleReviewText(state, opts.Agents[0], verdict, opts.Quiet); err != nil {
+		return err
+	}
+	overall, _ := verdict["verdict"].(string)
+	return checkFailOn(opts.FailOn, overall)
+}
+
+func executeAndRender(ctx context.Context, state *app.State, opts Options, settingsJSON, schemaPath, prompt, workDir, runCwd string, timeout time.Duration) error {
+	if len(opts.Agents) == 1 {
+		return executeSingleAndRender(ctx, state, opts, settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
+	}
+
+	results, err := runner.RunParallel(ctx, len(opts.Agents), opts.Agents, func(c context.Context, agent string) (map[string]any, error) {
+		out, aerr := runSingleAgent(c, state, opts, agent, settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
+		if aerr != nil {
+			return nil, fmt.Errorf("%s: %w", agent, aerr)
+		}
+		return out, nil
+	})
+	if err != nil {
+		return err
+	}
+	agentReports := make([]map[string]any, len(opts.Agents))
+	for i, agent := range opts.Agents {
+		entry := make(map[string]any, len(results[i])+1)
+		entry["agent"] = agent
+		maps.Copy(entry, results[i])
+		agentReports[i] = entry
+	}
+	overall := worstVerdict(results)
+	if opts.AsJSON {
+		if err := report.WriteJSON(state.Stdout, map[string]any{
+			"verdict": overall,
+			"agents":  agentReports,
+		}); err != nil {
+			return err
+		}
+	} else if err := writeMultiReviewText(state, overall, agentReports, opts.Quiet); err != nil {
+		return err
+	}
+	return checkFailOn(opts.FailOn, overall)
+}
+
+// Run executes a structured headless agy review (single or parallel multi-agent) and writes a text summary or JSON verdict to stdout.
 func Run(ctx context.Context, state *app.State, opts Options) error {
+	if err := validateCLIFlags(opts); err != nil {
+		return err
+	}
+	if opts.PrintSchema {
+		_, err := state.Stdout.Write(defaultSchema)
+		return err
+	}
+	cfg, err := state.Config()
+	if err != nil {
+		return err
+	}
+	opts = applyReviewConfig(opts, cfg.Review)
 	opts, timeout, err := normalizeOptions(opts)
 	if err != nil {
 		return err
@@ -236,43 +347,17 @@ func Run(ctx context.Context, state *app.State, opts Options) error {
 		return err
 	}
 
-	var settingsJSON, prompt, runCwd string
+	var settingsJSON, prompt, runCwd, resolvedBase string
 	if opts.Mode == "code" {
-		settingsJSON, prompt, runCwd, err = prepareCodeRun(ctx, state, opts, cwd, workDir)
+		settingsJSON, prompt, runCwd, resolvedBase, err = prepareCodeRun(ctx, state, opts, cwd, workDir)
 	} else {
 		settingsJSON, prompt, runCwd, err = prepareFactcheckRun(state, opts, workDir)
 	}
 	if err != nil {
 		return err
 	}
-
-	if len(opts.Agents) == 1 {
-		verdict, err := runSingleAgent(ctx, state, opts, opts.Agents[0], settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
-		if err != nil {
-			return err
-		}
-		return report.WriteJSON(state.Stdout, verdict)
+	if opts.DryRun {
+		return runDryRun(state, opts, settingsJSON, schemaPath, prompt, workDir, runCwd, resolvedBase)
 	}
-
-	results, err := runner.RunParallel(ctx, len(opts.Agents), opts.Agents, func(c context.Context, agent string) (map[string]any, error) {
-		out, aerr := runSingleAgent(c, state, opts, agent, settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
-		if aerr != nil {
-			return nil, fmt.Errorf("%s: %w", agent, aerr)
-		}
-		return out, nil
-	})
-	if err != nil {
-		return err
-	}
-	agentReports := make([]map[string]any, len(opts.Agents))
-	for i, agent := range opts.Agents {
-		entry := make(map[string]any, len(results[i])+1)
-		entry["agent"] = agent
-		maps.Copy(entry, results[i])
-		agentReports[i] = entry
-	}
-	return report.WriteJSON(state.Stdout, map[string]any{
-		"verdict": worstVerdict(results),
-		"agents":  agentReports,
-	})
+	return executeAndRender(ctx, state, opts, settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
 }

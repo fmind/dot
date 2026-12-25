@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
 	"go.yaml.in/yaml/v4"
@@ -170,6 +171,12 @@ func TestSupagentsCompilesReadOnlyToGlobalTargets(t *testing.T) {
 				}
 			}
 			assertSafeBody(t, host+"/"+entry.Name(), body, reviewers)
+			if n := utf8.RuneCountInString(body); n >= 7000 {
+				t.Fatalf("%s/%s compiled body is %d chars; must be below 7000", host, entry.Name(), n)
+			}
+			if strings.Contains(body, "send_input") {
+				t.Fatalf("%s/%s leaked host tool name send_input", host, entry.Name())
+			}
 		}
 		if diff := cmp.Diff(reviewers, found); diff != "" {
 			t.Fatalf("%s compiled reviewers mismatch (-want +got):\n%s", host, diff)

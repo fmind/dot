@@ -1,3 +1,4 @@
+// Package jsonc parses JSON and JSONC objects with deterministic deep merging and formatting.
 package jsonc
 
 import (

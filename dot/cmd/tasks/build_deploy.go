@@ -33,11 +33,7 @@ func buildBinary(ctx context.Context, root string, r runner.Runner) error {
 			ver = trimmed
 		}
 	}
-	digest, err := buildinfo.ComputeSourceDigest(dotDir)
-	if err != nil {
-		return err
-	}
-	ldflags, err := buildinfo.LDFlags(ver, digest)
+	ldflags, err := buildinfo.LDFlags(ver)
 	if err != nil {
 		return err
 	}
@@ -45,14 +41,14 @@ func buildBinary(ctx context.Context, root string, r runner.Runner) error {
 	if err := os.MkdirAll(distDir, 0o750); err != nil {
 		return err
 	}
-	if _, err := r.Run(ctx, []string{
+	if _, err := runCheckedTask(ctx, r, []string{
 		"go", "build", "-trimpath", "-ldflags", ldflags, "-o", filepath.Join("dist", shippedBinary), "./cmd/" + shippedBinary,
 	}, runner.RunOptions{
-		Dir:     dotDir,
-		Env:     map[string]string{"CGO_ENABLED": "0"},
-		Timeout: 180 * time.Second,
-		Check:   true,
-	}); err != nil {
+		Dir:      dotDir,
+		UnsetEnv: runner.LocalGitEnvVars(),
+		Env:      map[string]string{"CGO_ENABLED": "0"},
+		Timeout:  180 * time.Second,
+	}, "go build"); err != nil {
 		return err
 	}
 	return nil

@@ -1,7 +1,6 @@
 package errs_test
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/errs"
@@ -23,18 +22,9 @@ func TestErrorTypes(t *testing.T) {
 	if nf.Code != "not_found" || nf.Error() != "missing file" || nf.Hint != "Check the path." {
 		t.Fatalf("NewNotFound = %+v", nf)
 	}
-	ar := errs.NewAuthRequired("login needed", "Run dot login.")
-	if ar.Code != "auth_required" || ar.Error() != "login needed" {
-		t.Fatalf("NewAuthRequired = %+v", ar)
-	}
 	cf := errs.NewConflict("drift detected", "Re-run sync.")
 	if cf.Code != "conflict" || cf.Error() != "drift detected" {
 		t.Fatalf("NewConflict = %+v", cf)
-	}
-	base := errors.New("boom")
-	wrapped := &errs.CodedError{Code: "io_error", Err: base}
-	if wrapped.Error() != "boom" || !errors.Is(wrapped, base) {
-		t.Fatalf("wrapped CodedError = (%q, %v)", wrapped.Error(), wrapped.Unwrap())
 	}
 	codeOnly := &errs.CodedError{Code: "io_error"}
 	if codeOnly.Error() != "io_error" {

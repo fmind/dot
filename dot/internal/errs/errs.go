@@ -1,3 +1,4 @@
+// Package errs defines typed CLI exit, usage, timeout, git, and coded error values.
 package errs
 
 // UsageError marks invalid CLI arguments or flag combinations (exit code 2).
@@ -36,7 +37,6 @@ type CodedError struct {
 	Code    string
 	Message string
 	Hint    string
-	Err     error
 }
 
 // NewCoded constructs a CodedError.
@@ -49,11 +49,6 @@ func NewNotFound(msg, hint string) *CodedError {
 	return NewCoded("not_found", msg, hint)
 }
 
-// NewAuthRequired constructs a CodedError with error_code "auth_required".
-func NewAuthRequired(msg, hint string) *CodedError {
-	return NewCoded("auth_required", msg, hint)
-}
-
 // NewConflict constructs a CodedError with error_code "conflict".
 func NewConflict(msg, hint string) *CodedError {
 	return NewCoded("conflict", msg, hint)
@@ -64,14 +59,8 @@ func (e *CodedError) Error() string {
 	if e.Message != "" {
 		return e.Message
 	}
-	if e.Err != nil {
-		return e.Err.Error()
-	}
 	return e.Code
 }
-
-// Unwrap returns the wrapped error, if any.
-func (e *CodedError) Unwrap() error { return e.Err }
 
 // SilentExitError carries an exit code without printing an extra error line.
 type SilentExitError struct {

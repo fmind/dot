@@ -163,3 +163,62 @@ func DiagnosticTail(text string, limit int) string {
 	runes := []rune(collapsed)
 	return "…" + strings.TrimLeftFunc(string(runes[len(runes)-(limit-1):]), unicode.IsSpace)
 }
+
+// DiagnosticBlock redacts text, strips ANSI/control chars, trims outer blank lines, and caps output to maxLines and maxBytes.
+func DiagnosticBlock(text string, maxLines, maxBytes int) string {
+	if maxLines <= 0 {
+		maxLines = 40
+	}
+	if maxBytes <= 0 {
+		maxBytes = 4000
+	}
+	cleaned := strings.ReplaceAll(stripANSIAndControls(text, true), "\r\n", "\n")
+	redacted := strings.Trim(RedactText(cleaned), "\n")
+	if strings.TrimSpace(redacted) == "" {
+		return ""
+	}
+	lines := strings.Split(redacted, "\n")
+	var kept []string
+	usedBytes := 0
+	truncated := 0
+	for i, line := range lines {
+		if len(kept) >= maxLines {
+			truncated = len(lines) - i
+			break
+		}
+		lineBytes := len(line) + 1
+		if len(kept) > 0 && usedBytes+lineBytes > maxBytes {
+			truncated = len(lines) - i
+			break
+		}
+		if len(kept) == 0 && len(line) > maxBytes {
+			runes := []rune(line)
+			for len(string(runes)) > maxBytes-1 {
+				runes = runes[:len(runes)-1]
+			}
+			kept = append(kept, string(runes)+"…")
+			truncated = len(lines) - 1
+			break
+		}
+		kept = append(kept, line)
+		usedBytes += lineBytes
+	}
+	if truncated > 0 {
+		kept = append(kept, "... (truncated "+strconvItoa(truncated)+" more lines)")
+	}
+	return strings.Join(kept, "\n")
+}
+
+func strconvItoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}

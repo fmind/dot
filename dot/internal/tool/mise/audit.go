@@ -199,8 +199,8 @@ func FormatFinding(f AuditFinding) string {
 	return base + " (unfixed)"
 }
 
-func writeAuditText(stdout io.Writer, noColor bool, res AuditResult, quiet bool) error {
-	color := report.UseColor(stdout, noColor)
+func writeAuditText(stdout io.Writer, colorMode report.ColorMode, res AuditResult, quiet bool) error {
+	color := report.UseColorMode(stdout, colorMode)
 	if !quiet {
 		for _, f := range res.Unfixed {
 			if _, err := fmt.Fprintf(stdout, "%s %s\n", report.Style("warn:", "warn", color), FormatFinding(f)); err != nil {
@@ -269,7 +269,7 @@ func RunAudit(ctx context.Context, st *app.State, opts AuditOptions) error {
 		}
 		return nil
 	}
-	if err := writeAuditText(st.Stdout, st.NoColor, res, opts.Quiet); err != nil {
+	if err := writeAuditText(st.Stdout, st.EffectiveColorMode(), res, opts.Quiet); err != nil {
 		return err
 	}
 	if !res.Passed {

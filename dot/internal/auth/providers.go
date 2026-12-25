@@ -1,3 +1,4 @@
+// Package auth reconciles and probes configured CLI provider logins and OAuth scopes.
 package auth
 
 import (
@@ -282,22 +283,4 @@ func loginGCP(ctx context.Context, s *app.State, force bool) error {
 		return errors.New("gcloud login did not provide usable CLI and ADC credentials; inspect gcloud auth and retry")
 	}
 	return nil
-}
-
-// ProviderReady reports whether one provider satisfies local authentication readiness.
-func ProviderReady(ctx context.Context, s *app.State, provider string, reconcile bool) (bool, error) {
-	switch provider {
-	case "github":
-		entry, _, err := GitHubStatus(ctx, s)
-		if err != nil {
-			return false, err
-		}
-		return GitHubReady(entry, reconcile, nil)
-	case "gcp":
-		return gcpReadyParallel(ctx, s)
-	case "workspace":
-		return WorkspaceReady(ctx, s, nil)
-	default:
-		return false, errs.NewUsage("unknown provider: " + provider)
-	}
 }

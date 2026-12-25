@@ -120,10 +120,10 @@ func lookupCompletionTool(tool, home, pathEnv, miseBin string) (string, bool) {
 	return cand, true
 }
 
-func readPkgCompletion(ctx context.Context, r runner.Runner, spec completionSpec, pathEnv string) ([]byte, bool, error) {
+func readPkgCompletion(ctx context.Context, r runner.Runner, spec completionSpec, pathEnv string) ([]byte, string, error) {
 	miseBin, ok := r.Which("mise")
 	if !ok {
-		return nil, false, nil
+		return nil, "mise not found on PATH", nil
 	}
 	res, err := r.Run(ctx, []string{miseBin, "where", spec.pkg}, runner.RunOptions{
 		Env:     map[string]string{"PATH": pathEnv},
@@ -132,20 +132,20 @@ func readPkgCompletion(ctx context.Context, r runner.Runner, spec completionSpec
 	})
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
-			return nil, false, cerr
+			return nil, "", cerr
 		}
-		return nil, false, nil
+		return nil, err.Error(), nil
 	}
 	if res.ReturnCode != 0 {
-		return nil, false, nil
+		return nil, completionDetail("mise where "+spec.pkg, res), nil
 	}
 	pkgDir := strings.TrimSpace(res.Stdout)
 	if pkgDir == "" {
-		return nil, false, nil
+		return nil, "empty mise where output for " + spec.pkg, nil
 	}
 	pkgRoot, err := os.OpenRoot(pkgDir)
 	if err != nil {
-		return nil, false, nil
+		return nil, err.Error(), nil
 	}
 	defer func() { _ = pkgRoot.Close() }()
 	want := spec.tool + ".fish"
@@ -161,16 +161,24 @@ func readPkgCompletion(ctx context.Context, r runner.Runner, spec completionSpec
 		return nil
 	})
 	if foundRel == "" {
-		return nil, false, nil
+		return nil, "missing " + want + " in package " + spec.pkg, nil
 	}
 	data, err := pkgRoot.ReadFile(filepath.FromSlash(foundRel))
 	if err != nil {
-		return nil, false, nil
+		return nil, err.Error(), nil
 	}
-	return data, true, nil
+	return data, "", nil
 }
 
-func generateCompletionBytes(ctx context.Context, r runner.Runner, spec completionSpec, bin, pathEnv string) ([]byte, bool, error) {
+func completionDetail(label string, res runner.CommandResult) string {
+	detail := runner.DiagnosticBlock(combineTaskOutput(res), 6, 400)
+	if detail == "" {
+		return fmt.Sprintf("%s exited %d", label, res.ReturnCode)
+	}
+	return fmt.Sprintf("%s exited %d: %s", label, res.ReturnCode, strings.ReplaceAll(detail, "\n", " | "))
+}
+
+func generateCompletionBytes(ctx context.Context, r runner.Runner, spec completionSpec, bin, pathEnv string) ([]byte, string, error) {
 	if spec.pkg != "" {
 		return readPkgCompletion(ctx, r, spec, pathEnv)
 	}
@@ -183,20 +191,21 @@ func generateCompletionBytes(ctx context.Context, r runner.Runner, spec completi
 	})
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
-			return nil, false, cerr
+			return nil, "", cerr
 		}
-		return nil, false, nil
+		return nil, err.Error(), nil
 	}
 	if res.ReturnCode != 0 {
-		return nil, false, nil
+		return nil, completionDetail("generator", res), nil
 	}
-	return []byte(res.Stdout), true, nil
+	return []byte(res.Stdout), "", nil
 }
 
 type completionOutcome struct {
 	tool    string
 	skipped bool
 	failed  bool
+	detail  string
 	data    []byte
 }
 
@@ -205,12 +214,15 @@ func runOneCompletion(ctx context.Context, r runner.Runner, spec completionSpec,
 	if !ok {
 		return completionOutcome{tool: spec.tool, skipped: true}, nil
 	}
-	data, genOK, err := generateCompletionBytes(ctx, r, spec, bin, pathEnv)
+	data, genErr, err := generateCompletionBytes(ctx, r, spec, bin, pathEnv)
 	if err != nil {
 		return completionOutcome{}, err
 	}
-	if !genOK || len(data) == 0 {
-		return completionOutcome{tool: spec.tool, failed: true}, nil
+	if genErr != "" {
+		return completionOutcome{tool: spec.tool, failed: true, detail: genErr}, nil
+	}
+	if len(data) == 0 {
+		return completionOutcome{tool: spec.tool, failed: true, detail: "empty completion output"}, nil
 	}
 	stage := filepath.Join(tmpDir, spec.tool+".fish")
 	if err := os.WriteFile(stage, data, 0o644); err != nil { //nolint:gosec // G306: public completion script
@@ -224,10 +236,10 @@ func runOneCompletion(ctx context.Context, r runner.Runner, spec completionSpec,
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 			return completionOutcome{}, cerr
 		}
-		return completionOutcome{tool: spec.tool, failed: true}, nil
+		return completionOutcome{tool: spec.tool, failed: true, detail: err.Error()}, nil
 	}
 	if chk.ReturnCode != 0 {
-		return completionOutcome{tool: spec.tool, failed: true}, nil
+		return completionOutcome{tool: spec.tool, failed: true, detail: completionDetail("fish syntax check", chk)}, nil
 	}
 	return completionOutcome{tool: spec.tool, data: data}, nil
 }
@@ -296,7 +308,11 @@ func runCompletions(ctx context.Context, r runner.Runner, home string, checkOnly
 		}
 		keep[res.tool+".fish"] = struct{}{}
 		if res.failed {
-			_, _ = fmt.Fprintf(stdout, "  ✗ Failed: %s\n", res.tool)
+			if res.detail != "" {
+				_, _ = fmt.Fprintf(stdout, "  ✗ Failed: %s: %s\n", res.tool, res.detail)
+			} else {
+				_, _ = fmt.Fprintf(stdout, "  ✗ Failed: %s\n", res.tool)
+			}
 			failed = true
 			continue
 		}

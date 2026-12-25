@@ -81,8 +81,8 @@ func TestCloudRunInstallsExactImageToolsBeforePush(t *testing.T) {
 	if run, _ := sbomStep["run"].(string); !strings.Contains(run, "--scanners ''") {
 		t.Fatalf("SBOM step missing --scanners '': %s", run)
 	}
-	if run, _ := resolveStep["run"].(string); !strings.Contains(run, "verify-private.py --resolve-candidate") {
-		t.Fatalf("candidate step missing verify-private.py --resolve-candidate: %s", run)
+	if run, _ := resolveStep["run"].(string); !strings.Contains(run, "verify-private.jq") || !strings.Contains(run, "--arg mode resolve") {
+		t.Fatalf("candidate step missing verify-private.jq resolve mode: %s", run)
 	}
 	diBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/infra/references/containerize/templates/.dockerignore"))
 	if err != nil {
@@ -315,7 +315,8 @@ func TestPrivateDeploymentRequiresBothAccessPostconditions(t *testing.T) {
 	}
 	verifyRun, _ := steps[verifyIdx]["run"].(string)
 	py := testkit.RequireNativeBinary(t, "python3")
-	helperPath := filepath.Join(testkit.RepoRoot(t), "skills/gcloud/references/cloud-run/templates/verify-private.py")
+	jq := testkit.RequireNativeBinary(t, "jq")
+	helperPath := filepath.Join(testkit.RepoRoot(t), "skills/gcloud/references/cloud-run/templates/verify-private.jq")
 
 	problems := []string{
 		"none", "implicit-default", "etag-only-empty-policy", "disabled", "v2-disabled",
@@ -394,9 +395,9 @@ else:
     print(json.dumps(fixture["policies"]["project" if "projects" in sys.argv else "service"]))
 `, py)
 			testkit.WriteExecutable(t, filepath.Join(tmp, "gcloud"), gcloud, 0o755)
-			copyFile(t, helperPath, filepath.Join(tmp, ".github/scripts/verify-private.py"))
+			copyFile(t, helperPath, filepath.Join(tmp, ".github/scripts/verify-private.jq"))
 			env := []string{
-				"PATH=" + tmp + string(os.PathListSeparator) + filepath.Dir(py) + string(os.PathListSeparator) + "/usr/bin:/bin",
+				"PATH=" + tmp + string(os.PathListSeparator) + filepath.Dir(jq) + string(os.PathListSeparator) + filepath.Dir(py) + string(os.PathListSeparator) + "/usr/bin:/bin",
 				"RUNNER_TEMP=" + tmp,
 				"FIXTURE=" + fixturePath,
 				"GCP_PROJECT=fixture-project",

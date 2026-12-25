@@ -282,18 +282,84 @@ func TestAgentPTYPagerAndSearchHygiene(t *testing.T) {
 			t.Fatalf("bat/agent.conf missing %s", flag)
 		}
 	}
+	fdIgnoreBytes, err := os.ReadFile(filepath.Join(root, "dot_config/fd/ignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pat := range []string{"*.map", "*.min.css", "*.min.js", "*.lock", "lazy-lock.json"} {
+		if !strings.Contains(string(fdIgnoreBytes), pat) {
+			t.Fatalf("fd/ignore missing %s", pat)
+		}
+	}
 	rgRendered := h.render(t, "dot_config/ripgrep/config.tmpl")
 	for _, line := range []string{
-		"--glob=!*.map",
-		"--glob=!*.min.css",
-		"--glob=!*.min.js",
-		"--glob=!flake.lock",
-		"--glob=!lazy-lock.json",
+		"--ignore-file=" + filepath.Join(h.home, ".config/fd/ignore"),
 		"--max-columns=500",
 		"--max-columns-preview",
 	} {
 		if !strings.Contains(rgRendered, line) {
 			t.Fatalf("ripgrep config missing %s", line)
+		}
+	}
+	if strings.Contains(rgRendered, "--glob=!*.lock") || strings.Contains(rgRendered, "--glob=!mise.lock") {
+		t.Fatalf("ripgrep config must delegate lockfile skips to fd/ignore:\n%s", rgRendered)
+	}
+	if rgBin, ok := testkit.NativeBinary("rg"); ok {
+		if err := os.MkdirAll(filepath.Join(h.home, ".config/fd"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(h.home, ".config/fd/ignore"), fdIgnoreBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		rgCfg := filepath.Join(h.home, "ripgreprc")
+		if err := os.WriteFile(rgCfg, []byte(rgRendered), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		scanDir := filepath.Join(h.home, "scan")
+		if err := os.MkdirAll(scanDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(scanDir, "mise.lock"), []byte("needle_lock_token\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		env := testkit.BaseEnv(t, h.home, "RIPGREP_CONFIG_PATH="+rgCfg)
+		defaultRes := testkit.Run(t, testkit.RunOpts{Dir: scanDir, Env: env}, rgBin, "needle_lock_token", ".")
+		if defaultRes.ExitCode == 0 {
+			t.Fatalf("expected rg with config to skip mise.lock by default, got: %s", defaultRes.Stdout)
+		}
+		unrestrictedRes := testkit.Run(t, testkit.RunOpts{Dir: scanDir, Env: env}, rgBin, "--no-ignore-files", "needle_lock_token", ".")
+		if unrestrictedRes.ExitCode != 0 || !strings.Contains(unrestrictedRes.Stdout, "mise.lock") {
+			t.Fatalf("expected rg --no-ignore-files to find mise.lock, got exit=%d out=%q err=%q", unrestrictedRes.ExitCode, unrestrictedRes.Stdout, unrestrictedRes.Stderr)
+		}
+	}
+
+	copyFile(t, filepath.Join(root, ".chezmoi.toml.tmpl"), filepath.Join(h.source, ".chezmoi.toml.tmpl"))
+	testkit.RunChezmoi(t, h.source, h.config, "", testkit.BaseEnv(t, h.home), "init", "--promptDefaults", "--config-path", h.config, "--persistent-state", filepath.Join(h.home, "state.boltdb"))
+	cfgBytes, err := os.ReadFile(h.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPager := filepath.Join(h.home, ".local/bin/delta-tty")
+	if !strings.Contains(string(cfgBytes), wantPager) {
+		t.Fatalf(".chezmoi.toml.tmpl did not render diff.pager=%q:\n%s", wantPager, string(cfgBytes))
+	}
+
+	nvimTTY := filepath.Join(root, "dot_local/bin/executable_nvim-tty")
+	nvimRes := testkit.Run(t, testkit.RunOpts{Env: []string{"HOME=" + h.home, "PATH=/usr/bin:/bin", "TERM=dumb"}}, "sh", nvimTTY, "file.txt")
+	if nvimRes.ExitCode != 1 || !strings.Contains(nvimRes.Stderr, "no interactive terminal") {
+		t.Fatalf("nvim-tty with TERM=dumb = %+v, want exit 1", nvimRes)
+	}
+
+	deltaTTY := filepath.Join(root, "dot_local/bin/executable_delta-tty")
+	sampleDiff := "--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old\n+new\n"
+	for _, extraEnv := range [][]string{
+		{"TERM=dumb"},
+		{"TERM=xterm-256color", "PAGER=cat"},
+	} {
+		env := append([]string{"HOME=" + h.home, "PATH=/usr/bin:/bin"}, extraEnv...)
+		res := testkit.Run(t, testkit.RunOpts{Env: env, Stdin: sampleDiff}, "sh", deltaTTY)
+		if res.ExitCode != 0 || res.Stdout != sampleDiff {
+			t.Fatalf("delta-tty %v = (exit=%d out=%q err=%q), want verbatim stdin", extraEnv, res.ExitCode, res.Stdout, res.Stderr)
 		}
 	}
 }

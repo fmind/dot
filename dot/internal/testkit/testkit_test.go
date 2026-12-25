@@ -16,9 +16,8 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	code := m.Run()
-	testkit.Cleanup()
-	os.Exit(code)
+	defer testkit.Cleanup()
+	m.Run()
 }
 
 func TestRepoRootAndWorkflows(t *testing.T) {
@@ -78,7 +77,7 @@ func TestAcquireHeavy(t *testing.T) {
 	for range 6 {
 		testkit.AcquireHeavy(t)
 	}
-	res := testkit.RunPythonScript(t, "skills/gcloud/references/cloud-run/templates/verify-private.py", testkit.RunOpts{
+	res := testkit.RunPythonScript(t, "skills/gcloud/references/cloud-run/templates/probe-candidate.py", testkit.RunOpts{
 		Env: testkit.BaseEnv(t, t.TempDir()),
 	}, "--help")
 	if res.ExitCode != 0 {

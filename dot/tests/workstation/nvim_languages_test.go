@@ -80,7 +80,7 @@ func TestGoMasonLSPFormattingAndLintingGuards(t *testing.T) {
 	runLua(t, tmp, `
 local mason_specs = dofile(vim.env.MASON_CONFIG)
 local mason_opts = mason_specs[1].opts({}, {
-  ensure_installed = { "gopls", "delve", "stylua", "shfmt", "shellcheck", "gofumpt", "goimports", "gomodifytags", "impl", "golangci-lint" },
+  ensure_installed = { "gopls", "delve", "stylua", "shfmt", "shellcheck", "gofumpt", "goimports", "golangci-lint" },
 })
 assert(
   vim.deep_equal(mason_opts.ensure_installed, { "gopls", "delve", "stylua", "shfmt", "shellcheck" }),
@@ -179,10 +179,10 @@ func TestLintingRootGuardsAndOpenTofuTreesitter(t *testing.T) {
 	root := testkit.RepoRoot(t)
 	tmp := testkit.RealTempDir(t)
 	binDir := filepath.Join(tmp, "bin")
-	for _, exe := range []string{"vale", "sqlfluff", "sqruff"} {
+	for _, exe := range []string{"vale"} {
 		testkit.WriteExecutable(t, filepath.Join(binDir, exe), "#!/bin/sh\nexit 0\n", 0o755)
 	}
-	for _, dir := range []string{"bare", "vale_proj/docs", "sql_proj/queries", "sqruff_proj/queries"} {
+	for _, dir := range []string{"bare", "vale_proj/docs"} {
 		if err := os.MkdirAll(filepath.Join(tmp, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -190,22 +190,18 @@ func TestLintingRootGuardsAndOpenTofuTreesitter(t *testing.T) {
 	for rel, content := range map[string]string{
 		"bare/doc.md":         "hello\n",
 		"vale_proj/.vale.ini": "",
-		"sql_proj/.sqlfluff":  "",
-		"sqruff_proj/.sqruff": "",
 	} {
 		if err := os.WriteFile(filepath.Join(tmp, rel), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	runLua(t, tmp, `
-local raw = { vale = {}, sqlfluff = {}, sqruff = {} }
+local raw = { vale = {} }
 package.preload["lint"] = function() return { linters = raw } end
 local specs = dofile(vim.env.LINTING_CONFIG)
 local opts = specs[1].opts({}, {})
 local cases = {
   { name = "vale", inside = vim.env.WORK_DIR .. "/vale_proj/docs/a.md", root = vim.env.WORK_DIR .. "/vale_proj" },
-  { name = "sqlfluff", inside = vim.env.WORK_DIR .. "/sql_proj/queries/a.sql", root = vim.env.WORK_DIR .. "/sql_proj" },
-  { name = "sqruff", inside = vim.env.WORK_DIR .. "/sqruff_proj/queries/a.sql", root = vim.env.WORK_DIR .. "/sqruff_proj" },
 }
 for _, case in ipairs(cases) do
   local linter = opts.linters[case.name]
@@ -277,11 +273,11 @@ func TestMiseShimAwareToolDetection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, bin := range []string{"vale", "dprint", "sqlfluff", "sqruff", "golangci-lint", "tofu"} {
+	for _, bin := range []string{"vale", "dprint", "golangci-lint", "tofu"} {
 		testkit.WriteExecutable(t, filepath.Join(shimDir, bin), "#!/bin/sh\nexit 1\n", 0o755)
 	}
 	testkit.WriteExecutable(t, filepath.Join(fallbackDir, "vale"), "#!/bin/sh\nexit 0\n", 0o755)
-	for _, bin := range []string{"dprint", "sqlfluff", "sqruff", "golangci-lint", "tofu"} {
+	for _, bin := range []string{"dprint", "golangci-lint", "tofu"} {
 		testkit.WriteExecutable(t, filepath.Join(shadowDir, bin), "#!/bin/sh\nexit 0\n", 0o755)
 	}
 	testkit.WriteExecutable(t, filepath.Join(realBinDir, "vale"), "#!/bin/sh\nexit 0\n", 0o755)
@@ -318,8 +314,6 @@ assert(raw_linters.vale.cmd == vim.fs.normalize(vim.env.FALLBACK_DIR .. "/vale")
 vim.env.PATH = vim.env.SHIM_DIR
 for _, spec in ipairs({
   { "dprint", "dprint" },
-  { "sqlfluff", "sqlfluff" },
-  { "sqruff", "sqruff" },
   { "golangci-lint", "golangci-lint" },
   { "tofu_fmt", "tofu" },
 }) do
@@ -331,8 +325,6 @@ end
 vim.env.PATH = vim.env.SHIM_DIR .. sep .. vim.env.SHADOW_DIR
 for _, spec in ipairs({
   { "dprint", "dprint" },
-  { "sqlfluff", "sqlfluff" },
-  { "sqruff", "sqruff" },
   { "golangci-lint", "golangci-lint" },
   { "tofu_fmt", "tofu" },
 }) do

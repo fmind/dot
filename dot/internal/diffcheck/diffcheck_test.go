@@ -21,18 +21,19 @@ import (
 
 func TestAnalyzeDiffAndUntracked(t *testing.T) {
 	t.Parallel()
+	repo := t.TempDir()
 	diff := strings.Join([]string{
 		"diff --git a/foo_test.go b/foo_test.go",
 		"--- a/foo_test.go",
 		"+++ b/foo_test.go",
-		"@@ -1,2 +1,2 @@",
+		"@@ -1,1 +2,2 @@",
 		"-t.Fatalf(\"boom\")",
 		"+t.Skip(\"flaky\")",
 		"+//nolint:gosec // skip",
 		"diff --git a/prod.go b/prod.go",
 		"--- a/prod.go",
 		"+++ b/prod.go",
-		"@@ -1,0 +1,1 @@",
+		"@@ -1,0 +2,1 @@",
 		"+x := f() //nolint:errcheck",
 		"diff --git a/app.py b/app.py",
 		"--- a/app.py",
@@ -45,11 +46,6 @@ func TestAnalyzeDiffAndUntracked(t *testing.T) {
 		"@@ -1,1 +1,1 @@",
 		"-    assert x == 1",
 		"+    pytest.mark.skip(reason=\"x\")",
-		"diff --git a/.golangci.yml b/.golangci.yml",
-		"--- a/.golangci.yml",
-		"+++ b/.golangci.yml",
-		"@@ -1,0 +1,1 @@",
-		"+  allow-unused: true",
 		"diff --git a/ruff.toml b/ruff.toml",
 		"--- a/ruff.toml",
 		"+++ b/ruff.toml",
@@ -72,13 +68,45 @@ func TestAnalyzeDiffAndUntracked(t *testing.T) {
 		"@@ -1,0 +1,1 @@",
 		"+  - id: CVE-2026-0001",
 	}, "\n")
+	if err := os.WriteFile(filepath.Join(repo, "foo_test.go"), []byte("package p\nt.Skip(\"flaky\")\n//nolint:gosec // skip\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "prod.go"), []byte("package p\nx := f() //nolint:errcheck\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "app.py"), []byte("assert ok  # noqa: S101\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "tests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "tests/test_app.py"), []byte("    pytest.mark.skip(reason=\"x\")\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			switch {
+			case slices.Contains(args, "--show-toplevel"):
+				return runner.CommandResult{Stdout: repo + "\n"}, nil
+			case slices.Contains(args, "diff"):
+				return runner.CommandResult{Stdout: diff}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: t.TempDir(), Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Base: "HEAD", AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	var rep diffcheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil {
+		t.Fatal(uerr)
+	}
 	want := []diffcheck.Finding{
-		{Path: "foo_test.go", Kind: "test_suppression", Detail: `+t.Skip("flaky")`},
-		{Path: "foo_test.go", Kind: "test_suppression", Detail: "+//nolint:gosec // skip"},
-		{Path: "prod.go", Kind: "lint_suppression", Detail: "+x := f() //nolint:errcheck"},
-		{Path: "app.py", Kind: "lint_suppression", Detail: "+assert ok  # noqa: S101"},
-		{Path: "tests/test_app.py", Kind: "test_suppression", Detail: `+pytest.mark.skip(reason="x")`},
-		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "+allow-unused: true"},
 		{Path: "ruff.toml", Kind: "gate_weakening", Detail: `+ignore = ["S101"]`},
 		{Path: ".betterleaks.toml", Kind: "gate_weakening", Detail: "+useDefault = false"},
 		{Path: ".betterleaks.toml", Kind: "gate_weakening", Detail: `+prefilter = "foo"`},
@@ -86,9 +114,14 @@ func TestAnalyzeDiffAndUntracked(t *testing.T) {
 		{Path: ".trivyignore.yaml", Kind: "gate_weakening", Detail: "+- id: CVE-2026-0001"},
 		{Path: "foo_test.go", Kind: "assertion_drop", Detail: "net assertion drop (1 removed, 0 added)"},
 		{Path: "tests/test_app.py", Kind: "assertion_drop", Detail: "net assertion drop (1 removed, 0 added)"},
+		{Path: "foo_test.go", Kind: "test_suppression", Detail: "L2: t.Skip(\"flaky\")"},
+		{Path: "foo_test.go", Kind: "test_suppression", Detail: "L3: //nolint:gosec // skip"},
+		{Path: "prod.go", Kind: "lint_suppression", Detail: "L2: x := f() //nolint:errcheck"},
+		{Path: "app.py", Kind: "lint_suppression", Detail: "L1: assert ok  # noqa: S101"},
+		{Path: "tests/test_app.py", Kind: "test_suppression", Detail: `L1: pytest.mark.skip(reason="x")`},
 	}
-	if diffOut := cmp.Diff(want, diffcheck.AnalyzeDiff(diff)); diffOut != "" {
-		t.Fatalf("AnalyzeDiff findings mismatch (-want +got):\n%s", diffOut)
+	if diffOut := cmp.Diff(want, rep.Findings); diffOut != "" {
+		t.Fatalf("Run findings mismatch (-want +got):\n%s", diffOut)
 	}
 
 	wantUntrackedGo := []diffcheck.Finding{
@@ -287,7 +320,7 @@ func TestRunDiffCheckEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected diff report: %v %+v (%s)", uerr, rep, out.String())
 	}
 
-	// Clean diff text output.
+	// Clean diff text output (normal and quiet).
 	out.Reset()
 	st.Runner = &testkit.FakeRunner{
 		Bins: map[string]string{"git": "/usr/bin/git"},
@@ -301,15 +334,31 @@ func TestRunDiffCheckEndToEnd(t *testing.T) {
 	if err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Base: "HEAD"}); err != nil || !strings.Contains(out.String(), "PASS") {
 		t.Fatalf("clean text diff = (err=%v, out=%q)", err, out.String())
 	}
+	out.Reset()
+	if err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Base: "HEAD", Quiet: true}); err != nil || out.Len() != 0 {
+		t.Fatalf("clean quiet text diff = (err=%v, out=%q), want empty", err, out.String())
+	}
+	out.Reset()
+	if err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Base: "HEAD", AsJSON: true, Quiet: true}); err != nil || strings.Contains(out.String(), `"findings"`) {
+		t.Fatalf("clean quiet json diff = (err=%v, out=%q), want omitted findings", err, out.String())
+	}
 }
 
 func TestDiffCheckQuotedPathsDeletedConfigMaskedAssertsAndBrokenSymlink(t *testing.T) {
 	t.Parallel()
+	repo := t.TempDir()
+	quotedPath := filepath.Join(repo, "pkg/my app_test.go")
+	if err := os.MkdirAll(filepath.Dir(quotedPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(quotedPath, []byte("package pkg\n// TODO: restore t.Fatalf(\"expected 404\")\nt.Skip(\"quoted path\")\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	diff := strings.Join([]string{
 		`diff --git "a/pkg/my app_test.go" "b/pkg/my app_test.go"`,
 		`--- "a/pkg/my app_test.go"`,
 		`+++ "b/pkg/my app_test.go"`,
-		"@@ -1,1 +1,1 @@",
+		"@@ -1,1 +2,2 @@",
 		`-t.Fatalf("expected 404")`,
 		`+// TODO: restore t.Fatalf("expected 404")`,
 		`+t.Skip("quoted path")`,
@@ -325,30 +374,14 @@ func TestDiffCheckQuotedPathsDeletedConfigMaskedAssertsAndBrokenSymlink(t *testi
 		"@@ -1,1 +0,0 @@",
 		`-version: "2"`,
 	}, "\n")
-	findings := diffcheck.AnalyzeDiff(diff)
-	want := []diffcheck.Finding{
-		{Path: "pkg/my app_test.go", Kind: "test_suppression", Detail: `+t.Skip("quoted path")`},
-		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "deleted gate config: .golangci.yml"},
-		{Path: "pkg/my app_test.go", Kind: "assertion_drop", Detail: "net assertion drop (1 removed, 0 added)"},
-		{Path: "tests/test_py.py", Kind: "assertion_drop", Detail: "net assertion drop (1 removed, 0 added)"},
-	}
-	if diffOut := cmp.Diff(want, findings); diffOut != "" {
-		t.Fatalf("AnalyzeDiff regression mismatch (-want +got):\n%s", diffOut)
-	}
-
-	// Untracked broken symlink must not abort diffcheck.Run.
-	repo := t.TempDir()
-	if err := os.Symlink(filepath.Join(repo, "nonexistent.go"), filepath.Join(repo, "broken_test.go")); err != nil {
-		t.Fatal(err)
-	}
 	r := &testkit.FakeRunner{
 		Bins: map[string]string{"git": "/usr/bin/git"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			switch {
 			case slices.Contains(args, "--show-toplevel"):
 				return runner.CommandResult{Stdout: repo + "\n"}, nil
-			case slices.Contains(args, "ls-files"):
-				return runner.CommandResult{Stdout: "broken_test.go\x00"}, nil
+			case slices.Contains(args, "diff"):
+				return runner.CommandResult{Stdout: diff}, nil
 			default:
 				return runner.CommandResult{}, nil
 			}
@@ -356,7 +389,265 @@ func TestDiffCheckQuotedPathsDeletedConfigMaskedAssertsAndBrokenSymlink(t *testi
 	}
 	var out bytes.Buffer
 	st := &app.State{Home: t.TempDir(), Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
-	if err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Base: "HEAD"}); err != nil {
+	err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Base: "HEAD", AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	var rep diffcheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil {
+		t.Fatal(uerr)
+	}
+	want := []diffcheck.Finding{
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "deleted gate config: .golangci.yml"},
+		{Path: "pkg/my app_test.go", Kind: "assertion_drop", Detail: "net assertion drop (1 removed, 0 added)"},
+		{Path: "tests/test_py.py", Kind: "assertion_drop", Detail: "net assertion drop (1 removed, 0 added)"},
+		{Path: "pkg/my app_test.go", Kind: "test_suppression", Detail: `L3: t.Skip("quoted path")`},
+	}
+	if diffOut := cmp.Diff(want, rep.Findings); diffOut != "" {
+		t.Fatalf("Run regression mismatch (-want +got):\n%s", diffOut)
+	}
+
+	// Untracked broken symlink must not abort diffcheck.Run.
+	brokenRepo := t.TempDir()
+	if err := os.Symlink(filepath.Join(brokenRepo, "nonexistent.go"), filepath.Join(brokenRepo, "broken_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	r2 := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			switch {
+			case slices.Contains(args, "--show-toplevel"):
+				return runner.CommandResult{Stdout: brokenRepo + "\n"}, nil
+			case slices.Contains(args, "ls-files"):
+				return runner.CommandResult{Stdout: "broken_test.go\x00"}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+	out.Reset()
+	st.Runner = r2
+	if err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: brokenRepo, Base: "HEAD"}); err != nil {
 		t.Fatalf("broken untracked symlink aborted Run: %v", err)
+	}
+}
+
+func TestStagedAndExtendedGatesAndSuppressions(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	var out bytes.Buffer
+	st := &app.State{Home: t.TempDir(), Runner: &testkit.FakeRunner{Bins: map[string]string{"git": "/usr/bin/git"}}, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+
+	if _, ok := errors.AsType[*errs.UsageError](diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Staged: true, Base: "main"})); !ok {
+		t.Fatal("expected UsageError for --staged with --base")
+	}
+
+	diff := strings.Join([]string{
+		"diff --git a/lefthook.yml b/lefthook.yml",
+		"--- a/lefthook.yml",
+		"+++ b/lefthook.yml",
+		"@@ -1,0 +1,4 @@",
+		"+      skip: [merge, rebase]",
+		"+      skip: true",
+		"+      run: git commit --no-verify",
+		"+      run: lint || true",
+		"diff --git a/mise.toml b/mise.toml",
+		"--- a/mise.toml",
+		"+++ b/mise.toml",
+		"@@ -1,0 +1,5 @@",
+		"+locked = false",
+		"+locked_require_checksum = false",
+		`+minimum_release_age = "0d"`,
+		`+minimum_release_age_excludes = ["foo"]`,
+		`+trust_policy_excludes = ["bar"]`,
+		"diff --git a/ty.toml b/ty.toml",
+		"--- a/ty.toml",
+		"+++ b/ty.toml",
+		"@@ -1,0 +1,1 @@",
+		`+unresolved-import = "ignore"`,
+		"diff --git a/install.sh b/install.sh",
+		"--- a/install.sh",
+		"+++ b/install.sh",
+		"@@ -1,0 +1,2 @@",
+		`+echo "# shellcheck disable=SC2086"`,
+		"+# shellcheck disable=SC2086",
+		"diff --git a/infra/main.tf b/infra/main.tf",
+		"--- a/infra/main.tf",
+		"+++ b/infra/main.tf",
+		"@@ -1,0 +1,1 @@",
+		"+# trivy:ignore:AVD-GCP-0001",
+		"diff --git a/staged_test.go b/staged_test.go",
+		"--- a/staged_test.go",
+		"+++ b/staged_test.go",
+		"@@ -1,0 +1,2 @@",
+		"+package p",
+		`+func TestS(t *testing.T) { t.Skip("staged") }`,
+	}, "\n")
+
+	// Put a clean working-tree file to prove --staged reads the index via `git show :staged_test.go`.
+	if err := os.WriteFile(filepath.Join(repo, "staged_test.go"), []byte("package p\nfunc TestS(t *testing.T) {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sawLsFiles := false
+	st.Runner = &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			switch {
+			case slices.Contains(args, "--show-toplevel"):
+				return runner.CommandResult{Stdout: repo + "\n"}, nil
+			case slices.Contains(args, "rev-parse"):
+				// Simulate unborn HEAD.
+				return runner.CommandResult{ReturnCode: 128}, nil
+			case slices.Contains(args, "diff"):
+				if !slices.Contains(args, "--cached") {
+					t.Fatalf("expected --cached for --staged diff, got %v", args)
+				}
+				return runner.CommandResult{Stdout: diff}, nil
+			case slices.Contains(args, "show"):
+				if slices.Contains(args, ":staged_test.go") {
+					return runner.CommandResult{Stdout: "package p\nfunc TestS(t *testing.T) { t.Skip(\"staged\") }\n"}, nil
+				}
+				return runner.CommandResult{ReturnCode: 128}, nil
+			case slices.Contains(args, "ls-files"):
+				sawLsFiles = true
+				return runner.CommandResult{}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+
+	err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Staged: true, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	if sawLsFiles {
+		t.Fatal("--staged must not scan untracked files via git ls-files")
+	}
+	var rep diffcheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil {
+		t.Fatal(uerr)
+	}
+	if rep.Base != "staged" || rep.ResolvedRef != "" {
+		t.Fatalf("unexpected staged report metadata: base=%q resolved=%q", rep.Base, rep.ResolvedRef)
+	}
+	want := []diffcheck.Finding{
+		{Path: "lefthook.yml", Kind: "gate_weakening", Detail: "+skip: true"},
+		{Path: "lefthook.yml", Kind: "gate_weakening", Detail: "+run: git commit --no-verify"},
+		{Path: "lefthook.yml", Kind: "gate_weakening", Detail: "+run: lint || true"},
+		{Path: "mise.toml", Kind: "gate_weakening", Detail: "+locked = false"},
+		{Path: "mise.toml", Kind: "gate_weakening", Detail: "+locked_require_checksum = false"},
+		{Path: "mise.toml", Kind: "gate_weakening", Detail: `+minimum_release_age = "0d"`},
+		{Path: "mise.toml", Kind: "gate_weakening", Detail: `+minimum_release_age_excludes = ["foo"]`},
+		{Path: "mise.toml", Kind: "gate_weakening", Detail: `+trust_policy_excludes = ["bar"]`},
+		{Path: "ty.toml", Kind: "gate_weakening", Detail: `+unresolved-import = "ignore"`},
+		{Path: "install.sh", Kind: "lint_suppression", Detail: "+# shellcheck disable=SC2086"},
+		{Path: "infra/main.tf", Kind: "lint_suppression", Detail: "+# trivy:ignore:AVD-GCP-0001"},
+		{Path: "staged_test.go", Kind: "test_suppression", Detail: `L2: t.Skip()`},
+	}
+	if diffOut := cmp.Diff(want, rep.Findings); diffOut != "" {
+		t.Fatalf("staged findings mismatch (-want +got):\n%s", diffOut)
+	}
+
+	// Untracked shell file flags shellcheck disable directive.
+	gotSh := diffcheck.ScanUntrackedTest("scripts/run.sh", "#!/bin/sh\n# shellcheck disable=SC2086\necho ok\n")
+	wantSh := []diffcheck.Finding{{Path: "scripts/run.sh", Kind: "lint_suppression", Detail: "L2: # shellcheck disable=SC2086"}}
+	if diffOut := cmp.Diff(wantSh, gotSh); diffOut != "" {
+		t.Fatalf("untracked shell mismatch (-want +got):\n%s", diffOut)
+	}
+}
+
+func TestDiffCheckHardeningRemovalsSpacePathsAndStatefulPy(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	spaceTest := filepath.Join(repo, "my dir/foo_test.go")
+	if err := os.MkdirAll(filepath.Dir(spaceTest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(spaceTest, []byte("package p\nfunc TestX(t *testing.T) { t.Skip() }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pyContent := "x = \"\"\"\nline inside # noqa: S101\nend\"\"\"  # noqa: F401\n"
+	if err := os.WriteFile(filepath.Join(repo, "mod.py"), []byte(pyContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".trivyignore"), []byte("CVE-2026-9999\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "Dockerfile"), []byte("FROM scratch\n# trivy:ignore:DS002\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	diff := strings.Join([]string{
+		"diff --git a/my dir/foo_test.go b/my dir/foo_test.go",
+		"--- a/my dir/foo_test.go\t",
+		"+++ b/my dir/foo_test.go\t",
+		"@@ -1,0 +1,2 @@",
+		"+package p",
+		"+func TestX(t *testing.T) { t.Skip() }",
+		"diff --git a/.trivyignore b/.trivyignore",
+		"--- a/.trivyignore",
+		"+++ b/.trivyignore",
+		"@@ -1,0 +1,1 @@",
+		"+CVE-2026-1234",
+		"diff --git a/mise.toml b/mise.toml",
+		"--- a/mise.toml",
+		"+++ b/mise.toml",
+		"@@ -1,2 +1,1 @@",
+		"-locked = true",
+		`-minimum_release_age = "2d"`,
+		`+minimum_release_age = "7d"`,
+		"diff --git a/mod.py b/mod.py",
+		"--- a/mod.py",
+		"+++ b/mod.py",
+		"@@ -1,0 +1,3 @@",
+		`+x = """`,
+		"+line inside # noqa: S101",
+		`+end"""  # noqa: F401`,
+	}, "\n")
+
+	var seenFSMonitor bool
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if slices.Contains(args, "core.fsmonitor=false") {
+				seenFSMonitor = true
+			}
+			switch {
+			case slices.Contains(args, "--show-toplevel"):
+				return runner.CommandResult{Stdout: repo + "\n"}, nil
+			case slices.Contains(args, "diff"):
+				return runner.CommandResult{Stdout: diff}, nil
+			case slices.Contains(args, "ls-files"):
+				return runner.CommandResult{Stdout: ".trivyignore\x00Dockerfile\x00"}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+
+	var out bytes.Buffer
+	st := &app.State{Home: t.TempDir(), Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Base: "HEAD", AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	if !seenFSMonitor {
+		t.Fatal("expected diffcheck git invocations to set core.fsmonitor=false")
+	}
+	var rep diffcheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil {
+		t.Fatal(uerr)
+	}
+	want := []diffcheck.Finding{
+		{Path: ".trivyignore", Kind: "gate_weakening", Detail: "+CVE-2026-1234"},
+		{Path: "mise.toml", Kind: "gate_weakening", Detail: "-locked = true"},
+		{Path: "my dir/foo_test.go", Kind: "test_suppression", Detail: "L2: t.Skip()"},
+		{Path: "mod.py", Kind: "lint_suppression", Detail: `L3: end"""  # noqa: F401`},
+		{Path: ".trivyignore", Kind: "gate_weakening", Detail: "+CVE-2026-9999"},
+		{Path: "Dockerfile", Kind: "lint_suppression", Detail: "L2: # trivy:ignore:DS002"},
+	}
+	if diffOut := cmp.Diff(want, rep.Findings); diffOut != "" {
+		t.Fatalf("hardening/space/py findings mismatch (-want +got):\n%s", diffOut)
 	}
 }

@@ -201,6 +201,18 @@ func TestDiagnosticLineRedactsSecretsURLsAndControls(t *testing.T) {
 	}
 }
 
+func TestDiagnosticBlock(t *testing.T) {
+	t.Parallel()
+	raw := "\x1b[31mline1\x1b[0m\nline2 sk-abcdefghijklmnopqrstuvwxyz123456\nline3\nline4\n"
+	got := runner.DiagnosticBlock(raw, 2, 4000)
+	if !strings.Contains(got, "line1\nline2 <redacted>") || !strings.Contains(got, "truncated 2 more lines") {
+		t.Fatalf("unexpected DiagnosticBlock: %q", got)
+	}
+	if strings.Contains(got, "\x1b[") || strings.Contains(got, "sk-") {
+		t.Fatalf("DiagnosticBlock leaked ANSI or secret: %q", got)
+	}
+}
+
 func FuzzDiagnosticLine(f *testing.F) {
 	f.Add("fatal: https://u:p@example.com/r", 80)
 	f.Add("sk-abcdefghijklmnopqrstuvwxyz123456", 40)

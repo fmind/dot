@@ -60,7 +60,7 @@ govulncheck_version = "v1.11.0"
 [tools]
 dprint = "0.67.1"
 [tasks.upgrade]
-run = ["dot tool mise upgrade"]
+run = ["mise lock --bump --yes"]
 `)
 	writeFile(t, filepath.Join(cleanRepo, "mise.lock"), "")
 	writeFile(t, filepath.Join(cleanRepo, "lefthook.yml"), "")
@@ -149,7 +149,7 @@ locked = true
 [tools]
 dprint = "0.67.1"
 [tasks.upgrade]
-run = ["dot tool mise upgrade"]
+run = ["mise lock --bump --yes"]
 `)
 	writeFile(t, filepath.Join(cleanRepo, "mise.lock"), "")
 	writeFile(t, filepath.Join(cleanRepo, "lefthook.yml"), "")
@@ -367,5 +367,113 @@ dprint = "latest"
 	}
 	if len(rep.Repositories) != 1 || !strings.Contains(strings.Join(rep.Repositories[0].Drifts, ";"), "mise.lock: invalid TOML") {
 		t.Fatalf("expected corrupt mise.lock drift, got %+v", rep.Repositories)
+	}
+}
+
+func TestRunRepoCheckEnvJSONRuntimeFloorsAndArbitre(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	makeDotSource(t, src)
+	writeFile(t, filepath.Join(src, "mise.lock"), `
+[[tools.dprint]]
+version = "0.67.1"
+[[tools.go]]
+version = "1.27.5"
+[[tools.python]]
+version = "3.15.2"
+`)
+	wantSHA := strings.Repeat("a", 64)
+	badSHA := strings.Repeat("b", 64)
+	writeFile(t, filepath.Join(src, ".agents/environment.json"), `{"install":"MISE_VERSION=v2026.12.12 sha=`+wantSHA+`"}`)
+
+	makeBase := func(name string) string {
+		d := filepath.Join(home, name)
+		writeFile(t, filepath.Join(d, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[tools]\ndprint = \"0.67.1\"\n")
+		writeFile(t, filepath.Join(d, "mise.lock"), "")
+		writeFile(t, filepath.Join(d, "lefthook.yml"), "")
+		writeFile(t, filepath.Join(d, "dprint.jsonc"), "{}")
+		writeFile(t, filepath.Join(d, ".betterleaks.toml"), "")
+		return d
+	}
+
+	// Clean Go + Python library (>=3.12) + workflows + .github/arbitre.yaml + matching environment.json.
+	clean := makeBase("clean")
+	writeFile(t, filepath.Join(clean, ".agents/environment.json"), `{"install":"MISE_VERSION=v2026.12.12 sha=`+wantSHA+`"}`)
+	writeFile(t, filepath.Join(clean, "go.mod"), "module example.com/clean\n\ngo 1.27\n")
+	writeFile(t, filepath.Join(clean, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(clean, "pyproject.toml"), "[project]\nname = \"clean\"\nrequires-python = \">=3.12\"\n")
+	writeFile(t, filepath.Join(clean, ".github/workflows/ci.yml"), "name: ci\n")
+	writeFile(t, filepath.Join(clean, ".github/arbitre.yaml"), "{}\n")
+
+	// Drifted repo: wrong env SHA, stale go.mod, excluding requires-python, missing .github/arbitre.yaml.
+	drifted := makeBase("drifted")
+	writeFile(t, filepath.Join(drifted, ".agents/environment.json"), `{"install":"MISE_VERSION=v2026.12.10 sha=`+badSHA+`"}`)
+	writeFile(t, filepath.Join(drifted, "go.mod"), "module example.com/drifted\n\ngo 1.26.3\n")
+	writeFile(t, filepath.Join(drifted, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(drifted, "pyproject.toml"), "[project]\nname = \"old\"\nrequires-python = \">=3.13,<3.15\"\n")
+	writeFile(t, filepath.Join(drifted, ".github/workflows/ci.yml"), "name: ci\n")
+
+	// Ahead repo: warning-only Go 1.28 and Python >=3.16, missing environment.json.
+	ahead := makeBase("ahead")
+	writeFile(t, filepath.Join(ahead, "go.mod"), "module example.com/ahead\n\ngo 1.28\n")
+	writeFile(t, filepath.Join(ahead, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(ahead, "pyproject.toml"), "[project]\nname = \"future\"\nrequires-python = \">=3.16\"\n")
+
+	// Python repo missing requires-python and matching pinned >=3.15,<3.16.
+	noReq := makeBase("noreq")
+	writeFile(t, filepath.Join(noReq, ".agents/environment.json"), `{"install":"MISE_VERSION=v2026.12.12 sha=`+wantSHA+`"}`)
+	writeFile(t, filepath.Join(noReq, "pyproject.toml"), "[project]\nname = \"noreq\"\n")
+
+	pinnedPy := makeBase("pinnedpy")
+	writeFile(t, filepath.Join(pinnedPy, ".agents/environment.json"), `{"install":"MISE_VERSION=v2026.12.12 sha=`+wantSHA+`"}`)
+	writeFile(t, filepath.Join(pinnedPy, "pyproject.toml"), "[project]\nname = \"pinnedpy\"\nrequires-python = \">=3.15,<3.16\"\n")
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{clean, drifted, ahead, noReq, pinnedPy},
+		Source:      src,
+		SkipContext: true,
+		AsJSON:      true,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	var rep repocheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil {
+		t.Fatal(uerr)
+	}
+	byName := make(map[string]repocheck.RepoResult, len(rep.Repositories))
+	for _, item := range rep.Repositories {
+		byName[item.Name] = item
+	}
+	if !byName["clean"].Passed || len(byName["clean"].Warnings) != 0 {
+		t.Fatalf("expected clean repo pass/no warnings, got %+v", byName["clean"])
+	}
+	if !byName["pinnedpy"].Passed || len(byName["pinnedpy"].Warnings) != 0 {
+		t.Fatalf("expected pinnedpy pass/no warnings, got %+v", byName["pinnedpy"])
+	}
+	drJoined := strings.Join(byName["drifted"].Drifts, "; ")
+	for _, want := range []string{"environment.json", "2026.12.10", "go.mod go 1.26 < canonical 1.27", "requires-python", ".github/arbitre.yaml"} {
+		if !strings.Contains(drJoined, want) {
+			t.Fatalf("drifted missing %q in %+v", want, byName["drifted"].Drifts)
+		}
+	}
+	if !byName["ahead"].Passed || len(byName["ahead"].Drifts) != 0 {
+		t.Fatalf("ahead repo without environment.json should pass with warnings only: %+v", byName["ahead"])
+	}
+	ahWarn := strings.Join(byName["ahead"].Warnings, "; ")
+	if !strings.Contains(ahWarn, "go.mod go 1.28 > canonical 1.27") || !strings.Contains(ahWarn, "requires-python") {
+		t.Fatalf("ahead missing floor warnings: %+v", byName["ahead"].Warnings)
+	}
+	if !strings.Contains(strings.Join(byName["noreq"].Drifts, "; "), "missing project.requires-python") {
+		t.Fatalf("noreq missing requires-python drift: %+v", byName["noreq"].Drifts)
 	}
 }

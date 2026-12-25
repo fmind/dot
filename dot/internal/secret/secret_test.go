@@ -452,4 +452,16 @@ func TestSecretValidationDecodeListTextCheckEnvAndExecErrors(t *testing.T) {
 	if _, statErr := os.Stat(keepFile); statErr != nil {
 		t.Fatalf("KEEP_OK was partially deleted before failing on MISSING_KEY: %v", statErr)
 	}
+
+	// JSON Delete is also atomic: it must not unlink KEEP_OK when MISSING_KEY fails validation.
+	out.Reset()
+	if err := secret.Delete([]string{"KEEP_OK", "MISSING_KEY"}, true, deps); err == nil {
+		t.Fatal("expected error on JSON delete with missing key")
+	}
+	if _, statErr := os.Stat(keepFile); statErr != nil {
+		t.Fatalf("KEEP_OK was partially deleted under --json before failing on MISSING_KEY: %v", statErr)
+	}
+	if !strings.Contains(out.String(), `"status":"skipped"`) || !strings.Contains(out.String(), `"status":"not_found"`) || !strings.Contains(out.String(), `"passed":false`) {
+		t.Fatalf("unexpected atomic JSON delete output: %s", out.String())
+	}
 }

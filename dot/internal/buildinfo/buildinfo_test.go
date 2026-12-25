@@ -11,67 +11,7 @@ import (
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
-func TestComputeSourceDigestStableAndIgnoresTestsAndDist(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	mustWrite := func(rel, content string) {
-		t.Helper()
-		full := filepath.Join(dir, rel)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	mustWrite("go.mod", "module example.com/test\n\ngo 1.27\n")
-	mustWrite("internal/a/a.go", "package a\n")
-	mustWrite("internal/a/a_test.go", "package a_test\n")
-	mustWrite("internal/review/review.schema.json", `{"type":"object"}`)
-	mustWrite("internal/review/testdata/fixture.json", `{"fixture":1}`)
-	mustWrite("dist/out", "ignored")
-
-	d1, err := buildinfo.ComputeSourceDigest(dir)
-	if err != nil {
-		t.Fatalf("ComputeSourceDigest: %v", err)
-	}
-	if len(d1) != 64 {
-		t.Fatalf("digest len = %d, want 64", len(d1))
-	}
-
-	mustWrite("internal/a/a_test.go", "package a_test // modified\n")
-	mustWrite("internal/review/testdata/fixture.json", `{"fixture":2}`)
-	mustWrite("dist/out", "changed")
-	d2, err := buildinfo.ComputeSourceDigest(dir)
-	if err != nil {
-		t.Fatalf("ComputeSourceDigest: %v", err)
-	}
-	if d1 != d2 {
-		t.Fatalf("digest changed on test/testdata/dist edit: %s != %s", d1, d2)
-	}
-
-	mustWrite("internal/a/a.go", "package a // modified\n")
-	d3, err := buildinfo.ComputeSourceDigest(dir)
-	if err != nil {
-		t.Fatalf("ComputeSourceDigest: %v", err)
-	}
-	if d1 == d3 {
-		t.Fatal("digest did not change on source edit")
-	}
-
-	mustWrite("internal/review/review.schema.json", `{"type":"object","additionalProperties":false}`)
-	d4, err := buildinfo.ComputeSourceDigest(dir)
-	if err != nil {
-		t.Fatalf("ComputeSourceDigest: %v", err)
-	}
-	if d3 == d4 {
-		t.Fatal("digest did not change on embedded JSON asset edit")
-	}
-}
-
-func TestReadBinaryMetaReadsStampOnTrimpathBinaries(t *testing.T) {
+func TestReadBinaryMetaReadsVCSAndHandlesNonGo(t *testing.T) {
 	t.Parallel()
 
 	tmp := t.TempDir()
@@ -79,9 +19,9 @@ func TestReadBinaryMetaReadsStampOnTrimpathBinaries(t *testing.T) {
 	if err := os.WriteFile(nonGo, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, _, isGo, err := buildinfo.ReadBinaryMeta(nonGo)
-	if err != nil || isGo {
-		t.Fatalf("non-Go binary = (isGo=%v, err=%v), want (false, nil)", isGo, err)
+	meta, err := buildinfo.ReadBinaryMeta(nonGo)
+	if err != nil || meta.IsGoBinary {
+		t.Fatalf("non-Go binary = (%+v, %v), want (IsGoBinary:false, nil)", meta, err)
 	}
 
 	modDir := filepath.Join(tmp, "mod")
@@ -91,105 +31,101 @@ func TestReadBinaryMetaReadsStampOnTrimpathBinaries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(modDir, "go.mod"), []byte("module example.com/probe\n\ngo 1.27\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	stampSrc := "package main\nimport \"fmt\"\nvar stamp string\nfunc main() { fmt.Println(stamp) }\n"
-	if err := os.WriteFile(filepath.Join(modDir, "main.go"), []byte(stampSrc), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(modDir, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	digest64 := strings.Repeat("a", 64)
-	stampCases := []struct {
-		name    string
-		stamp   string
-		wantVer string
-		wantDig string
-	}{
-		{"local", "dot-buildinfo/v1:1.2.3:" + digest64 + ";", "1.2.3", digest64},
-		{"release", "dot-buildinfo/v1:1.2.3:;", "1.2.3", ""},
-		{"unstamped", "", "", ""},
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = modDir
+		cmd.Env = testkit.CleanGitEnv(tmp, "")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
 	}
-	for _, tc := range stampCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			testkit.AcquireHeavy(t)
-			tbin := filepath.Join(tmp, "probe-"+tc.name)
-			tflags := "-s -w"
-			if tc.stamp != "" {
-				tflags += " -X main.stamp=" + tc.stamp
-			}
-			tcmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", tflags, "-o", tbin, ".")
-			tcmd.Dir = modDir
-			if out, err := tcmd.CombinedOutput(); err != nil {
-				t.Fatalf("go build %s failed: %v\n%s", tc.name, err, out)
-			}
-			gotVer, gotDig, gotGo, err := buildinfo.ReadBinaryMeta(tbin)
-			if err != nil {
-				t.Fatalf("ReadBinaryMeta(%s): %v", tc.name, err)
-			}
-			if !gotGo || gotVer != tc.wantVer || gotDig != tc.wantDig {
-				t.Fatalf("ReadBinaryMeta(%s) = (%q, %q, %v), want (%q, %q, true)", tc.name, gotVer, gotDig, gotGo, tc.wantVer, tc.wantDig)
-			}
-		})
+	runGit("init", "-b", "main")
+	runGit("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "add", ".")
+	runGit("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-m", "init")
+	revCmd := exec.CommandContext(t.Context(), "git", "rev-parse", "HEAD")
+	revCmd.Dir = modDir
+	revOut, err := revCmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRev := strings.TrimSpace(string(revOut))
+
+	testkit.AcquireHeavy(t)
+	cleanBin := filepath.Join(tmp, "probe-clean")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", cleanBin, ".")
+	cmd.Dir = modDir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build clean failed: %v\n%s", err, out)
+	}
+	cleanMeta, err := buildinfo.ReadBinaryMeta(cleanBin)
+	if err != nil {
+		t.Fatalf("ReadBinaryMeta(clean): %v", err)
+	}
+	if !cleanMeta.IsGoBinary || cleanMeta.VCSRevision != wantRev || cleanMeta.VCSModified {
+		t.Fatalf("ReadBinaryMeta(clean) = %+v, want rev=%s modified=false", cleanMeta, wantRev)
+	}
+
+	if err := os.WriteFile(filepath.Join(modDir, "main.go"), []byte("package main\nfunc main() { println(1) }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dirtyBin := filepath.Join(tmp, "probe-dirty")
+	dcmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", dirtyBin, ".")
+	dcmd.Dir = modDir
+	if out, err := dcmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build dirty failed: %v\n%s", err, out)
+	}
+	dirtyMeta, err := buildinfo.ReadBinaryMeta(dirtyBin)
+	if err != nil {
+		t.Fatalf("ReadBinaryMeta(dirty): %v", err)
+	}
+	if !dirtyMeta.IsGoBinary || dirtyMeta.VCSRevision != wantRev || !dirtyMeta.VCSModified {
+		t.Fatalf("ReadBinaryMeta(dirty) = %+v, want rev=%s modified=true", dirtyMeta, wantRev)
 	}
 }
 
-//nolint:paralleltest // mutates buildinfo.Version and buildinfo.Stamp to test EffectiveVersion branches
-func TestEffectiveVersionStampedAndFallback(t *testing.T) {
+//nolint:paralleltest // mutates buildinfo.Version to test EffectiveVersion branches
+func TestEffectiveVersionAndLDFlags(t *testing.T) {
 	if got := buildinfo.EffectiveVersion(); got == "" {
 		t.Fatal("EffectiveVersion() returned empty string")
-	}
-
-	digest64 := strings.Repeat("b", 64)
-	gotStamp, err := buildinfo.FormatStamp("1.2.3", digest64)
-	if err != nil || gotStamp != "dot-buildinfo/v1:1.2.3:"+digest64+";" {
-		t.Fatalf("FormatStamp = (%q, %v)", gotStamp, err)
-	}
-	if _, err := buildinfo.FormatStamp("bad ver", digest64); err == nil {
-		t.Fatal("FormatStamp accepted invalid version")
-	}
-	if _, err := buildinfo.FormatStamp("1.2.3", "short"); err == nil {
-		t.Fatal("FormatStamp accepted invalid digest")
 	}
 	if !strings.HasSuffix(buildinfo.VersionTarget, "/internal/buildinfo.Version") || strings.HasPrefix(buildinfo.VersionTarget, ".") {
 		t.Fatalf("unexpected VersionTarget %q", buildinfo.VersionTarget)
 	}
-	if !strings.HasSuffix(buildinfo.StampTarget, "/internal/buildinfo.Stamp") || strings.HasPrefix(buildinfo.StampTarget, ".") {
-		t.Fatalf("unexpected StampTarget %q", buildinfo.StampTarget)
+	if _, err := buildinfo.LDFlags("bad ver"); err == nil {
+		t.Fatal("LDFlags accepted invalid version")
 	}
-
-	gotFlags, err := buildinfo.LDFlags("1.2.3", digest64)
-	wantFlags := "-s -w -X " + buildinfo.StampTarget + "=dot-buildinfo/v1:1.2.3:" + digest64 + ";"
+	gotFlags, err := buildinfo.LDFlags("1.2.3")
+	wantFlags := "-s -w -X " + buildinfo.VersionTarget + "=1.2.3"
 	if err != nil || gotFlags != wantFlags {
 		t.Fatalf("LDFlags = (%q, %v), want %q", gotFlags, err, wantFlags)
 	}
 
-	// Test EffectiveVersion's Version/Stamp/fallback branches in-process and verify the real
-	// linker seam on cmd/dot with a single stamped build instead of three compiles.
-	origVer, origStamp := buildinfo.Version, buildinfo.Stamp
-	t.Cleanup(func() { buildinfo.Version, buildinfo.Stamp = origVer, origStamp })
-	buildinfo.Version, buildinfo.Stamp = "9.9.9", ""
+	origVer := buildinfo.Version
+	t.Cleanup(func() { buildinfo.Version = origVer })
+	buildinfo.Version = "v9.9.9"
 	if got := buildinfo.EffectiveVersion(); got != "9.9.9" {
 		t.Fatalf("EffectiveVersion(version) = %q, want 9.9.9", got)
 	}
-	buildinfo.Version, buildinfo.Stamp = "", "dot-buildinfo/v1:8.8.8:;"
-	if got := buildinfo.EffectiveVersion(); got != "8.8.8" {
-		t.Fatalf("EffectiveVersion(stamp) = %q, want 8.8.8", got)
-	}
-	buildinfo.Version, buildinfo.Stamp = "", ""
+	buildinfo.Version = ""
 	if got := buildinfo.EffectiveVersion(); got != "dev" {
 		t.Fatalf("EffectiveVersion(empty) = %q, want dev", got)
 	}
-	buildinfo.Version, buildinfo.Stamp = origVer, origStamp
+	buildinfo.Version = origVer
 
 	tmp := t.TempDir()
 	testkit.AcquireHeavy(t)
-	stampedBin := filepath.Join(tmp, "dot-stamped")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", "-X "+buildinfo.StampTarget+"=dot-buildinfo/v1:1.2.3:;", "-o", stampedBin, "../../cmd/dot")
+	builtBin := filepath.Join(tmp, "dot-versioned")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", gotFlags, "-o", builtBin, "../../cmd/dot")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build stamped failed: %v\n%s", err, out)
+		t.Fatalf("go build versioned failed: %v\n%s", err, out)
 	}
-	if out, err := exec.CommandContext(t.Context(), stampedBin, "--version").Output(); err != nil {
-		t.Fatalf("run stamped failed: %v", err)
+	if out, err := exec.CommandContext(t.Context(), builtBin, "--version").Output(); err != nil {
+		t.Fatalf("run versioned failed: %v", err)
 	} else if string(out) != "dot version 1.2.3\n" {
-		t.Fatalf("stamped dot --version = %q, want %q", string(out), "dot version 1.2.3\n")
+		t.Fatalf("dot --version = %q, want %q", string(out), "dot version 1.2.3\n")
 	}
 }

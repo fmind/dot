@@ -24,7 +24,22 @@ const (
 )
 
 var (
-	rootDocCandidates  = []string{"AGENTS.md", "DESIGN.md", "SECURITY.md"}
+	rootDocCandidates = []string{"AGENTS.md", "DESIGN.md", "SECURITY.md"}
+	// Exclude lockfiles from diff bodies while keeping files.txt unfiltered for awareness.
+	reviewDiffPathspecs = []string{
+		".",
+		":(exclude,glob)**/Cargo.lock",
+		":(exclude,glob)**/aube-lock.yaml",
+		":(exclude,glob)**/bun.lock",
+		":(exclude,glob)**/flake.lock",
+		":(exclude,glob)**/go.sum",
+		":(exclude,glob)**/lazy-lock.json",
+		":(exclude,glob)**/mise.lock",
+		":(exclude,glob)**/package-lock.json",
+		":(exclude,glob)**/pnpm-lock.yaml",
+		":(exclude,glob)**/uv.lock",
+		":(exclude,glob)**/yarn.lock",
+	}
 	factcheckDenyRules = []string{
 		"read_url(localhost)",
 		"execute_url(localhost)",
@@ -101,7 +116,8 @@ func resolveBaseDiffRef(ctx context.Context, r runner.Runner, repoRoot, base str
 
 func captureBaseDiff(ctx context.Context, r runner.Runner, repoRoot, base string) (diff, status runner.CommandResult, resolvedBase string, err error) {
 	resolvedBase = resolveBaseDiffRef(ctx, r, repoRoot, base)
-	diff, err = runGit(ctx, r, repoRoot, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", resolvedBase)
+	diffArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", resolvedBase, "--"}, reviewDiffPathspecs...)
+	diff, err = runGit(ctx, r, repoRoot, diffArgs...)
 	if err != nil {
 		return diff, status, "", fmt.Errorf("git diff failed: %w", err)
 	}
@@ -119,12 +135,14 @@ func captureBaseDiff(ctx context.Context, r runner.Runner, repoRoot, base string
 }
 
 func captureHeadDiff(ctx context.Context, r runner.Runner, repoRoot string) (diff, status runner.CommandResult, err error) {
-	diff, err = runGit(ctx, r, repoRoot, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "HEAD")
+	headArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--"}, reviewDiffPathspecs...)
+	diff, err = runGit(ctx, r, repoRoot, headArgs...)
 	if err != nil {
 		return diff, status, fmt.Errorf("git diff failed: %w", err)
 	}
 	if diff.ReturnCode != 0 {
-		diff, err = runGit(ctx, r, repoRoot, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--cached")
+		cachedArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--cached", "--"}, reviewDiffPathspecs...)
+		diff, err = runGit(ctx, r, repoRoot, cachedArgs...)
 		if err != nil {
 			return diff, status, fmt.Errorf("git diff --cached failed: %w", err)
 		}

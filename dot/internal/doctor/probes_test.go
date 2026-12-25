@@ -22,18 +22,11 @@ import (
 	"path/filepath"
 )
 
-var (
-	version = ""
-	stamp   = ""
-)
+var version = ""
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--version" && version != "" {
 		fmt.Printf("%s version %s\n", filepath.Base(os.Args[0]), version)
-		return
-	}
-	if stamp != "" {
-		fmt.Println(stamp)
 	}
 }
 `
@@ -66,7 +59,7 @@ func buildFixtureBinary(t *testing.T, modDir, outPath, ldflags string) string {
 	return outPath
 }
 
-func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
+func TestCheckBinaryFreshnessMatrix(t *testing.T) {
 	t.Parallel()
 
 	tmp := t.TempDir()
@@ -74,25 +67,11 @@ func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
 	writeFixtureModule(t, srcDir)
 
 	unstamped := buildFixtureBinary(t, srcDir, filepath.Join(tmp, "dot-unstamped"), "")
-	s := app.New("", true, strings.NewReader(""), io.Discard, io.Discard)
-	got, err := checkBinaryFreshness(t.Context(), s, "dot", unstamped, srcDir, "19.0.0", "abc", nil)
-	if err != nil {
-		t.Fatalf("checkBinaryFreshness error: %v", err)
-	}
-	if got.Status != "fail" || got.Condition != "stale" {
-		t.Fatalf("unstamped binary = %+v, want fail/stale", got)
-	}
-
-	digest := strings.Repeat("a", 64)
-	otherDigest := strings.Repeat("b", 64)
-	buildStamped := func(name, stamp string) string {
-		t.Helper()
-		return buildFixtureBinary(t, srcDir, filepath.Join(tmp, name), "-X main.stamp="+stamp)
-	}
-
-	realDot := buildStamped("dot-real", "dot-buildinfo/v1:19.0.0:"+digest+";")
-	releaseDot := buildStamped("dot-release", "dot-buildinfo/v1:19.0.0:;")
 	versionOnlyDot := buildFixtureBinary(t, srcDir, filepath.Join(tmp, "dot"), "-s -w -X main.version=19.0.0")
+	nonGo := filepath.Join(tmp, "dot-script")
+	if err := os.WriteFile(nonGo, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	nonExecDot := filepath.Join(tmp, "dot-non-exec")
 	data, err := os.ReadFile(versionOnlyDot)
 	if err != nil {
@@ -101,43 +80,68 @@ func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
 	if err := os.WriteFile(nonExecDot, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	shallowDot := buildStamped("dot-shallow", "dot-buildinfo/v1:dev:"+digest+";")
-	shallowNoDigest := buildStamped("dot-shallow-nodig", "dot-buildinfo/v1:dev:;")
-	cleanTag := func() (tagTreeStatus, string, error) { return tagTreeClean, "", nil }
-	staleTag := func() (tagTreeStatus, string, error) { return tagTreeStale, "", nil }
-	unknownTag := func() (tagTreeStatus, string, error) { return tagTreeUnknown, "git diff failed (exit 128)", nil }
+
+	vcsDir := filepath.Join(tmp, "vcs")
+	writeFixtureModule(t, vcsDir)
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = vcsDir
+		cmd.Env = testkit.CleanGitEnv(tmp, "")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init", "-b", "main")
+	runGit("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "add", ".")
+	runGit("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-m", "init")
+	for _, sub := range []string{"clean", "dirty"} {
+		if err := os.MkdirAll(filepath.Join(tmp, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vcsClean := buildFixtureBinary(t, vcsDir, filepath.Join(tmp, "clean", "dot"), "-s -w -X main.version=19.0.0")
+	if err := os.WriteFile(filepath.Join(vcsDir, "main.go"), []byte(fixtureMainSrc+"\n// dirty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	vcsDirty := buildFixtureBinary(t, vcsDir, filepath.Join(tmp, "dirty", "dot"), "-s -w -X main.version=19.0.0")
+
+	cleanRef := func(string) (tagTreeStatus, string, error) { return tagTreeClean, "", nil }
+	staleRef := func(string) (tagTreeStatus, string, error) { return tagTreeStale, "", nil }
+	unknownRef := func(string) (tagTreeStatus, string, error) { return tagTreeUnknown, "git diff failed (exit 128)", nil }
+	s := app.New("", true, strings.NewReader(""), io.Discard, io.Discard)
 
 	cases := []struct {
-		name      string
-		bin       string
-		sourceVer string
-		sourceDig string
-		tagCheck  func() (tagTreeStatus, string, error)
-		wantStat  string
-		wantCond  string
-		wantSub   string
+		name           string
+		bin            string
+		sourceVer      string
+		refCheck       func(string) (tagTreeStatus, string, error)
+		committedCheck func(string) (tagTreeStatus, string, error)
+		wantStat       string
+		wantCond       string
+		wantSub        string
 	}{
-		{name: "missing binary", bin: filepath.Join(tmp, "missing"), sourceVer: "", sourceDig: digest, wantStat: "fail", wantCond: "stale"},
-		{name: "missing source version and digest", bin: realDot, sourceVer: "", sourceDig: "", wantStat: "fail", wantCond: "broken"},
-		{name: "matching version and digest", bin: realDot, sourceVer: "19.0.0", sourceDig: digest, wantStat: "pass", wantCond: "healthy"},
-		{name: "mismatched digest", bin: realDot, sourceVer: "19.0.0", sourceDig: otherDigest, wantStat: "fail", wantCond: "stale"},
-		{name: "matching digest with mismatched version", bin: realDot, sourceVer: "19.1.0", sourceDig: digest, wantStat: "fail", wantCond: "stale"},
-		{name: "release binary matching tag", bin: releaseDot, sourceVer: "19.0.0", sourceDig: digest, tagCheck: cleanTag, wantStat: "pass", wantCond: "healthy"},
-		{name: "version-only release binary matching tag", bin: versionOnlyDot, sourceVer: "19.0.0", sourceDig: digest, tagCheck: cleanTag, wantStat: "pass", wantCond: "healthy"},
-		{name: "version-only release binary with stale source tree", bin: versionOnlyDot, sourceVer: "19.0.0", sourceDig: digest, tagCheck: staleTag, wantStat: "fail", wantCond: "stale"},
-		{name: "version-only release binary with unverified source tree", bin: versionOnlyDot, sourceVer: "19.0.0", sourceDig: digest, tagCheck: unknownTag, wantStat: "fail", wantCond: "broken", wantSub: "git diff failed"},
-		{name: "version-only release binary mismatched tag", bin: versionOnlyDot, sourceVer: "19.1.0", sourceDig: digest, tagCheck: cleanTag, wantStat: "fail", wantCond: "stale"},
-		{name: "version-only non-executable binary", bin: nonExecDot, sourceVer: "19.0.0", sourceDig: digest, tagCheck: cleanTag, wantStat: "fail", wantCond: "broken", wantSub: "version probe"},
-		{name: "release binary mismatched tag", bin: releaseDot, sourceVer: "19.1.0", sourceDig: digest, tagCheck: cleanTag, wantStat: "fail", wantCond: "stale"},
-		{name: "release binary missing tag", bin: releaseDot, sourceVer: "", sourceDig: digest, wantStat: "fail", wantCond: "broken"},
-		{name: "shallow dev stamp matching digest", bin: shallowDot, sourceVer: "", sourceDig: digest, wantStat: "pass", wantCond: "healthy"},
-		{name: "shallow dev stamp mismatched digest", bin: shallowDot, sourceVer: "", sourceDig: otherDigest, wantStat: "fail", wantCond: "stale"},
-		{name: "dev stamp without digest", bin: shallowNoDigest, sourceVer: "19.0.0", sourceDig: digest, wantStat: "fail", wantCond: "stale"},
+		{name: "missing binary", bin: filepath.Join(tmp, "missing"), sourceVer: "19.0.0", wantStat: "fail", wantCond: "stale"},
+		{name: "non-Go binary", bin: nonGo, sourceVer: "19.0.0", wantStat: "fail", wantCond: "stale"},
+		{name: "unstamped binary", bin: unstamped, sourceVer: "19.0.0", wantStat: "fail", wantCond: "stale"},
+		{name: "version-only release matching tag", bin: versionOnlyDot, sourceVer: "19.0.0", refCheck: cleanRef, wantStat: "pass", wantCond: "healthy"},
+		{name: "version-only release stale tree", bin: versionOnlyDot, sourceVer: "19.0.0", refCheck: staleRef, wantStat: "fail", wantCond: "stale"},
+		{name: "version-only release unverified tree", bin: versionOnlyDot, sourceVer: "19.0.0", refCheck: unknownRef, wantStat: "fail", wantCond: "broken", wantSub: "git diff failed"},
+		{name: "version-only release mismatched tag", bin: versionOnlyDot, sourceVer: "19.1.0", refCheck: cleanRef, wantStat: "fail", wantCond: "stale"},
+		{name: "version-only release missing tag", bin: versionOnlyDot, sourceVer: "", refCheck: cleanRef, wantStat: "fail", wantCond: "broken"},
+		{name: "version-only non-executable binary", bin: nonExecDot, sourceVer: "19.0.0", refCheck: cleanRef, wantStat: "fail", wantCond: "broken", wantSub: "version probe"},
+		{name: "clean vcs matching source", bin: vcsClean, sourceVer: "19.0.0", refCheck: cleanRef, wantStat: "pass", wantCond: "healthy"},
+		{name: "clean vcs stale source", bin: vcsClean, sourceVer: "19.0.0", refCheck: staleRef, wantStat: "fail", wantCond: "stale"},
+		{name: "clean vcs mismatched version", bin: vcsClean, sourceVer: "19.1.0", refCheck: cleanRef, wantStat: "fail", wantCond: "stale"},
+		{name: "clean vcs shallow no tag", bin: vcsClean, sourceVer: "", refCheck: cleanRef, wantStat: "pass", wantCond: "healthy"},
+		{name: "dirty vcs warns when committed tree matches", bin: vcsDirty, sourceVer: "19.0.0", committedCheck: cleanRef, wantStat: "warn", wantCond: "dirty"},
+		{name: "dirty vcs fails when committed tree drifted", bin: vcsDirty, sourceVer: "19.0.0", committedCheck: staleRef, wantStat: "fail", wantCond: "stale"},
+		{name: "dirty vcs broken when committed check fails", bin: vcsDirty, sourceVer: "19.0.0", committedCheck: unknownRef, wantStat: "fail", wantCond: "broken", wantSub: "git diff failed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := checkBinaryFreshness(t.Context(), s, "dot", tc.bin, srcDir, tc.sourceVer, tc.sourceDig, tc.tagCheck)
+			got, err := checkBinaryFreshness(t.Context(), s, "dot", tc.bin, srcDir, tc.sourceVer, tc.refCheck, tc.committedCheck)
 			if err != nil {
 				t.Fatalf("checkBinaryFreshness(%s) error: %v", tc.name, err)
 			}
@@ -262,6 +266,14 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 	}
 	write("dot/internal/testdata/fixture.json", `{"fixture":true}`)
 	assertDot("untracked testdata json", "pass", "healthy")
+
+	for _, rel := range []string{"dot/cmd/tasks/tasks.go", "dot/internal/testkit/helper.go"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(src, rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(rel, "package ignored\n")
+	}
+	assertDot("untracked tasks and testkit sources", "pass", "healthy")
 }
 
 func TestRunAuthSpecPropagatesContextCanceledEvenWhenParentCtxActive(t *testing.T) {

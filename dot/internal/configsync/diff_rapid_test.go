@@ -107,7 +107,7 @@ func parseUnifiedDiff(diff, fromFile, toFile string) ([]parsedHunk, error) {
 			}
 			last := &cur.ops[len(cur.ops)-1]
 			last.text = strings.TrimSuffix(last.text, "\n")
-		case cur == nil || len(line) == 0:
+		case cur == nil || line == "":
 			return nil, fmt.Errorf("unexpected diff body line: %q", raw)
 		case line[0] == ' ' || line[0] == '-' || line[0] == '+':
 			cur.ops = append(cur.ops, parsedOp{kind: line[0], text: raw[1:]})

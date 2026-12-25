@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -74,15 +75,21 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"review", "--mode", "factcheck", "--base", "main", "--extract", "/tmp/x.md"},
 		{"status", "--needs-attention"},
 		{"sync", "--diff", "--quiet"},
+		{"sync", "-c", "/tmp/x.yaml"},
+		{"context", "-c", "/tmp/x.yaml"},
+		{"secret", "-c", "/tmp/x.yaml", "--list"},
+		{"tool", "mise", "audit", "-c", "/tmp/x.yaml"},
+		{"check", "diff", "-c", "/tmp/x.yaml"},
+		{"check", "skill", "-c", "/tmp/x.yaml", "."},
 		{"tool"},
 		{"tool", "bogus"},
-		{"tool", "github", "verify-release"},
+		{"tool", "github"},
+		{"tool", "github", "bogus"},
 		{"tool", "gws"},
 		{"tool", "gws", "bogus"},
 		{"tool", "mise"},
 		{"tool", "mise", "bogus"},
 		{"tool", "mise", "audit", "extra"},
-		{"tool", "mise", "upgrade", "extra"},
 	}
 	for _, args := range usageCases {
 		out, _, rc := execCLI(args...)
@@ -168,7 +175,16 @@ func TestRunCLIInProcess(t *testing.T) {
 		t.Fatalf("status --json non-git error envelope = %v %+v (%q)", err, stEnv, stErr)
 	}
 
-	// errorCodeFor maps typed errors and context deadlines to stable snake_case error codes.
+	// Text mode also prints recovery hints for NotGitWorkTreeError and CodedError.
+	txOut, txErr, txRC := execCLI("status", plainDir)
+	if txRC != 1 || txOut != "" || !strings.Contains(txErr, "hint: Run inside a Git repository") {
+		t.Fatalf("status text non-git = (%q, %q, %d), want hint on stderr", txOut, txErr, txRC)
+	}
+	if got := textHintFor(errs.NewNotFound("missing", "Try again.")); got != "Try again." {
+		t.Fatalf("textHintFor(CodedError) = %q, want %q", got, "Try again.")
+	}
+
+	// errorEnvelopeFor maps typed errors and context deadlines to stable snake_case error codes.
 	for _, tc := range []struct {
 		err      error
 		exitCode int
@@ -179,8 +195,8 @@ func TestRunCLIInProcess(t *testing.T) {
 		{&errs.NotGitWorkTreeError{Path: "/tmp"}, 1, "not_git_work_tree"},
 		{errs.NewUsage("bad"), 2, "usage_error"},
 	} {
-		if got := errorCodeFor(tc.err, tc.exitCode); got != tc.want {
-			t.Fatalf("errorCodeFor(%v, %d) = %q, want %q", tc.err, tc.exitCode, got, tc.want)
+		if got, _ := errorEnvelopeFor(tc.err, tc.exitCode); got != tc.want {
+			t.Fatalf("errorEnvelopeFor(%v, %d) = %q, want %q", tc.err, tc.exitCode, got, tc.want)
 		}
 	}
 
@@ -218,16 +234,29 @@ func TestRunCLIInProcess(t *testing.T) {
 		t.Fatalf("trust --check --json = (%q, %q, %d)", trustOut, trustErr, trustRC)
 	}
 
-	// dot review always emits structured JSON error envelopes on stderr failures.
+	// dot review defaults to text errors; --json/-j emits structured JSON error envelopes.
 	for _, args := range [][]string{{"review", "--base", "-bad"}, {"review", "--mode", "bogus", "--model", "gemini-helium"}} {
 		rOut, rErr, rRC := execCLI(args...)
-		if rRC != 2 || rOut != "" {
-			t.Fatalf("dot %v = (%q, %q, %d), want empty/2", args, rOut, rErr, rRC)
+		if rRC != 2 || rOut != "" || !strings.HasPrefix(rErr, "dot: ") || strings.HasPrefix(strings.TrimSpace(rErr), "{") {
+			t.Fatalf("dot %v = (%q, %q, %d), want plain-text exit 2", args, rOut, rErr, rRC)
+		}
+		jrOut, jrErr, jrRC := execCLI(append(slices.Clone(args), "--json")...)
+		if jrRC != 2 || jrOut != "" {
+			t.Fatalf("dot %v --json = (%q, %q, %d), want empty/2", args, jrOut, jrErr, jrRC)
 		}
 		var env report.ErrorEnvelope
-		if err := json.Unmarshal([]byte(rErr), &env); err != nil || env.ErrorCode != "usage_error" || env.Message == "" {
-			t.Fatalf("dot %v review error envelope = %v %+v (%q)", args, err, env, rErr)
+		if err := json.Unmarshal([]byte(jrErr), &env); err != nil || env.ErrorCode != "usage_error" || env.Message == "" {
+			t.Fatalf("dot %v --json review error envelope = %v %+v (%q)", args, err, env, jrErr)
 		}
+	}
+	// Short -j flag also enables JSON error envelopes on dot review.
+	rjOut, rjErr, rjRC := execCLI("review", "-j", "--fail-on", "bogus")
+	if rjRC != 2 || rjOut != "" {
+		t.Fatalf("review -j --fail-on bogus = (%q, %q, %d), want empty/2", rjOut, rjErr, rjRC)
+	}
+	var rjEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(rjErr), &rjEnv); err != nil || rjEnv.ErrorCode != "usage_error" {
+		t.Fatalf("review -j --fail-on bogus envelope = %v %+v (%q)", err, rjEnv, rjErr)
 	}
 
 	// Unknown flag followed by --json still emits structured JSON error envelope on stderr.
@@ -265,6 +294,33 @@ func TestRunCLIInProcess(t *testing.T) {
 		t.Fatalf("unexpected pull --json payload: err=%v raw=%q", err, pullOut)
 	}
 
+	// Explicit --config on explicit-path pull fails closed when missing.
+	pRepo := t.TempDir()
+	if pOut, pErr, pRC := execCLI("pull", "-c", missingCfg, pRepo); pRC != 1 || pOut != "" || !strings.Contains(pErr, "missing.yaml") {
+		t.Fatalf("pull -c missing <repo> = (%q, %q, %d), want exit 1 mentioning missing.yaml", pOut, pErr, pRC)
+	}
+
+	// DOT_CONFIG_PATH pointing at missing file does not break config-free sync.
+	t.Setenv("DOT_CONFIG_PATH", missingCfg)
+	if sOut, sErr, sRC := execCLI("sync", "--check", "--json", "--source", syncSrc); sRC != 0 || sErr != "" || !strings.Contains(sOut, `"mode":"check"`) {
+		t.Fatalf("DOT_CONFIG_PATH=missing sync = (%q, %q, %d), want exit 0", sOut, sErr, sRC)
+	}
+	t.Setenv("DOT_CONFIG_PATH", "")
+
+	// dot config --config /abs/dot.yaml works when HOME is unset (text and --json).
+	absCfg := filepath.Join(t.TempDir(), "abs.yaml")
+	if err := os.WriteFile(absCfg, []byte("pull:\n  directories: [~/code]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", "")
+	if cOut, cErr, cRC := execCLI("config", "--config", absCfg); cRC != 0 || cErr != "" || !strings.Contains(cOut, absCfg) {
+		t.Fatalf("config --config abs without HOME = (%q, %q, %d)", cOut, cErr, cRC)
+	}
+	if cOut, cErr, cRC := execCLI("config", "--config", absCfg, "--json"); cRC != 0 || cErr != "" || !strings.Contains(cOut, `"overrides"`) {
+		t.Fatalf("config --config abs --json without HOME = (%q, %q, %d)", cOut, cErr, cRC)
+	}
+	t.Setenv("HOME", home)
+
 	// dot tool github baseline always emits structured JSON error envelopes on stderr failures.
 	for _, args := range [][]string{
 		{"tool", "github", "baseline"},
@@ -281,41 +337,10 @@ func TestRunCLIInProcess(t *testing.T) {
 		}
 	}
 
-	// dot tool finops tco --json emits structured JSON error envelopes on usage errors.
-	tOut, tErr, tRC := execCLI("tool", "finops", "tco", "-", "--months", "0", "--json")
-	if tRC != 2 || tOut != "" {
-		t.Fatalf("finops tco --months 0 --json = (%q, %q, %d), want empty/2", tOut, tErr, tRC)
-	}
-	var tEnv report.ErrorEnvelope
-	if err := json.Unmarshal([]byte(tErr), &tEnv); err != nil || tEnv.ErrorCode != "usage_error" {
-		t.Fatalf("finops tco error envelope = %v %+v (%q)", err, tEnv, tErr)
-	}
-
-	// dot tool html check --json emits structured JSON error envelopes on missing files.
-	hOut, hErr, hRC := execCLI("tool", "html", "check", filepath.Join(t.TempDir(), "missing.html"), "--json")
-	if hRC != 1 || hOut != "" {
-		t.Fatalf("html check missing --json = (%q, %q, %d), want empty/1", hOut, hErr, hRC)
-	}
-	var hEnv report.ErrorEnvelope
-	if err := json.Unmarshal([]byte(hErr), &hEnv); err != nil || hEnv.ErrorCode != "not_found" {
-		t.Fatalf("html check error envelope = %v %+v (%q)", err, hEnv, hErr)
-	}
-
-	// dot tool mise upgrade extra --json emits structured JSON error envelopes on usage errors.
-	mOut, mErr, mRC := execCLI("tool", "mise", "upgrade", "extra", "--json")
-	if mRC != 2 || mOut != "" {
-		t.Fatalf("mise upgrade extra --json = (%q, %q, %d), want empty/2", mOut, mErr, mRC)
-	}
-	var mEnv report.ErrorEnvelope
-	if err := json.Unmarshal([]byte(mErr), &mEnv); err != nil || mEnv.ErrorCode != "usage_error" {
-		t.Fatalf("mise upgrade error envelope = %v %+v (%q)", err, mEnv, mErr)
-	}
-
 	// Always-JSON tool subcommands emit JSON error envelopes even without -j/--json.
 	for _, args := range [][]string{
 		{"tool", "gws", "chat-body"},
 		{"tool", "gws", "docs-text"},
-		{"tool", "gws", "pages", "--items", "files"},
 		{"tool", "mail", "draft"},
 	} {
 		aOut, aErr, aRC := execCLI(args...)
@@ -325,6 +350,222 @@ func TestRunCLIInProcess(t *testing.T) {
 		var aEnv report.ErrorEnvelope
 		if err := json.Unmarshal([]byte(aErr), &aEnv); err != nil || aEnv.ErrorCode != "usage_error" {
 			t.Fatalf("dot %v error envelope = %v %+v (%q)", args, err, aEnv, aErr)
+		}
+	}
+}
+
+func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("DOT_CONFIG_PATH", "")
+
+	execCLI := func(args ...string) (string, string, int) {
+		t.Helper()
+		var out, errBuf bytes.Buffer
+		code := runCLI(append([]string{"dot"}, args...), strings.NewReader(""), &out, &errBuf)
+		return out.String(), errBuf.String(), code
+	}
+
+	// Global --color=always overrides NO_COLOR=1; invalid/conflicting combinations fail with exit 2.
+	colorOut, colorErr, colorRC := execCLI("--color=always", "config")
+	if colorRC != 0 || colorErr != "" || !strings.Contains(colorOut, "\x1b[") {
+		t.Fatalf("--color=always config = (%q, %q, %d), want ANSI escapes and exit 0", colorOut, colorErr, colorRC)
+	}
+	for _, args := range [][]string{
+		{"--color=bogus", "config"},
+		{"--color=always", "--no-color", "config"},
+		{"--no-color", "config", "--color=always"},
+	} {
+		out, errOut, rc := execCLI(args...)
+		if rc != 2 || out != "" || errOut == "" {
+			t.Fatalf("dot %v = (%q, %q, %d), want empty/non-empty/2", args, out, errOut, rc)
+		}
+	}
+	badColorOut, badColorErr, badColorRC := execCLI("--color=bogus", "config", "--json")
+	if badColorRC != 2 || badColorOut != "" {
+		t.Fatalf("--color=bogus config --json = (%q, %q, %d), want empty/2", badColorOut, badColorErr, badColorRC)
+	}
+	var badColorEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(badColorErr), &badColorEnv); err != nil || badColorEnv.ErrorCode != "usage_error" {
+		t.Fatalf("--color=bogus json envelope = %v %+v (%q)", err, badColorEnv, badColorErr)
+	}
+
+	// Non-positive --timeout fails with exit 2 on doctor, login, login gcp, status, and pull.
+	for _, base := range [][]string{{"doctor"}, {"login"}, {"login", "gcp"}, {"status"}, {"pull"}} {
+		for _, bad := range []string{"0s", "-5s"} {
+			args := append(slices.Clone(base), "--timeout", bad)
+			out, errOut, rc := execCLI(args...)
+			if rc != 2 || out != "" || !strings.Contains(errOut, "--timeout must be positive") {
+				t.Fatalf("dot %v = (%q, %q, %d), want --timeout usage error", args, out, errOut, rc)
+			}
+		}
+	}
+
+	// config --check and config init workflows.
+	if out, _, rc := execCLI("config", "--quiet"); rc != 2 || out != "" {
+		t.Fatalf("config --quiet without --check = (%q, %d), want empty/2", out, rc)
+	}
+	chkOut, chkErr, chkRC := execCLI("config", "--check", "--json")
+	if chkRC != 0 || chkErr != "" || !strings.Contains(chkOut, `"status":"defaults"`) {
+		t.Fatalf("config --check --json (defaults) = (%q, %q, %d)", chkOut, chkErr, chkRC)
+	}
+	cfgDir := filepath.Join(home, ".config")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "dot.bad.yaml"), []byte("unknown_key: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badChkOut, badChkErr, badChkRC := execCLI("config", "--check", "-q", "--json")
+	if badChkRC != 1 || badChkErr != "" || !strings.Contains(badChkOut, `"status":"error"`) || strings.Contains(badChkOut, `"defaults"`) {
+		t.Fatalf("config --check -q --json (bad profile) = (%q, %q, %d)", badChkOut, badChkErr, badChkRC)
+	}
+
+	dryInitOut, dryInitErr, dryInitRC := execCLI("config", "init", "--dry-run")
+	if dryInitRC != 0 || dryInitErr != "" || !strings.Contains(dryInitOut, "auth:") {
+		t.Fatalf("config init --dry-run = (%q, %q, %d)", dryInitOut, dryInitErr, dryInitRC)
+	}
+	dryJSONOut, dryJSONErr, dryJSONRC := execCLI("config", "init", "--dry-run", "--json")
+	if dryJSONRC != 0 || dryJSONErr != "" || !strings.Contains(dryJSONOut, `"mode":"dry_run"`) {
+		t.Fatalf("config init --dry-run --json = (%q, %q, %d)", dryJSONOut, dryJSONErr, dryJSONRC)
+	}
+
+	targetA := filepath.Join(t.TempDir(), "a.yaml")
+	targetB := filepath.Join(t.TempDir(), "b.yaml")
+	if out, errOut, rc := execCLI("config", "-c", targetA, "init"); rc != 0 || errOut != "" || !strings.Contains(out, "created") {
+		t.Fatalf("config -c <a> init = (%q, %q, %d)", out, errOut, rc)
+	}
+	if info, err := os.Stat(targetA); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("targetA stat = (%v, %v), want 0600", info, err)
+	}
+	if out, errOut, rc := execCLI("config", "init", "-c", targetB); rc != 0 || errOut != "" || !strings.Contains(out, "created") {
+		t.Fatalf("config init -c <b> = (%q, %q, %d)", out, errOut, rc)
+	}
+	confOut, confErr, confRC := execCLI("config", "init", "-c", targetA, "--json")
+	if confRC != 1 || confOut != "" {
+		t.Fatalf("config init conflict = (%q, %q, %d), want empty/1", confOut, confErr, confRC)
+	}
+	var confEnv report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(confErr), &confEnv); err != nil || confEnv.ErrorCode != "conflict" {
+		t.Fatalf("config init conflict envelope = %v %+v (%q)", err, confEnv, confErr)
+	}
+	if out, errOut, rc := execCLI("config", "init", "-c", targetA, "--force", "--json"); rc != 0 || errOut != "" || !strings.Contains(out, `"overwritten":true`) {
+		t.Fatalf("config init --force --json = (%q, %q, %d)", out, errOut, rc)
+	}
+	for _, args := range [][]string{{"config", "init", "extra"}, {"config", "init", "--check"}} {
+		if out, _, rc := execCLI(args...); rc != 2 || out != "" {
+			t.Fatalf("dot %v = (%q, %d), want empty/2", args, out, rc)
+		}
+	}
+
+	// trust --list, --prune --dry-run, and invalid combo.
+	tlOut, tlErr, tlRC := execCLI("trust", "--list", "--json")
+	if tlRC != 0 || tlErr != "" || !strings.Contains(tlOut, `"mode":"list"`) {
+		t.Fatalf("trust --list --json = (%q, %q, %d)", tlOut, tlErr, tlRC)
+	}
+	tpOut, tpErr, tpRC := execCLI("trust", "--prune", "--dry-run", "--json")
+	if tpRC != 0 || tpErr != "" || !strings.Contains(tpOut, `"mode":"dry_run"`) || !strings.Contains(tpOut, `"pruned":[]`) {
+		t.Fatalf("trust --prune --dry-run --json = (%q, %q, %d)", tpOut, tpErr, tpRC)
+	}
+	if out, _, rc := execCLI("trust", "--list", "--prune"); rc != 2 || out != "" {
+		t.Fatalf("trust --list --prune = (%q, %d), want empty/2", out, rc)
+	}
+
+	// check diff --staged --base HEAD, doctor --only, review --fail-on.
+	if out, _, rc := execCLI("check", "diff", "--staged", "--base", "HEAD"); rc != 2 || out != "" {
+		t.Fatalf("check diff --staged --base HEAD = (%q, %d), want empty/2", out, rc)
+	}
+	if out, _, rc := execCLI("doctor", "--only", "bogus"); rc != 2 || out != "" {
+		t.Fatalf("doctor --only bogus = (%q, %d), want empty/2", out, rc)
+	}
+	docOut, docErr, docRC := execCLI("doctor", "--only", "sync", "--json")
+	if docRC != 0 || docErr != "" || !strings.Contains(docOut, `"checks"`) {
+		t.Fatalf("doctor --only sync --json = (%q, %q, %d)", docOut, docErr, docRC)
+	}
+	if out, _, rc := execCLI("review", "--fail-on", "bogus"); rc != 2 || out != "" {
+		t.Fatalf("review --fail-on bogus = (%q, %d), want empty/2", out, rc)
+	}
+
+	// Root -c/--config is rejected on configless commands (exit 2), while DOT_CONFIG_PATH stays ignored.
+	absentCfg := filepath.Join(home, "absent.yaml")
+	for _, args := range [][]string{
+		{"-c", absentCfg, "--version"},
+		{"-c", absentCfg, "sync", "--check"},
+		{"-c", absentCfg, "context"},
+		{"-c", absentCfg, "secret", "--list"},
+		{"-c", absentCfg, "check", "diff"},
+		{"-c", absentCfg, "completion", "fish"},
+		{"-c", absentCfg, "tool", "mise", "audit"},
+	} {
+		if out, errOut, rc := execCLI(args...); rc != 2 || out != "" || !strings.Contains(errOut, "--config is not supported") {
+			t.Fatalf("dot %v = (%q, %q, %d), want --config usage error (exit 2)", args, out, errOut, rc)
+		}
+	}
+	t.Setenv("DOT_CONFIG_PATH", absentCfg)
+	for _, args := range [][]string{{"--version"}, {"secret", "--list"}, {"completion", "fish"}} {
+		if _, errOut, rc := execCLI(args...); rc != 0 {
+			t.Fatalf("DOT_CONFIG_PATH ignored check dot %v failed: rc=%d err=%q", args, rc, errOut)
+		}
+	}
+}
+
+func TestToolSubcommandDispatch(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("DOT_CONFIG_PATH", "")
+	tmp := t.TempDir()
+	t.Setenv("PATH", tmp)
+
+	writeFile := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(tmp, name)
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	bodyFile := writeFile("body.html", `<p>ok</p>`)
+	docJSON := writeFile("doc.json", `{"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":"hi"}}]}}]}}`)
+	mailHTML := writeFile("mail.html", `<p>Hello.</p>`)
+
+	execCLI := func(args ...string) (string, string, int) {
+		t.Helper()
+		var out, errBuf bytes.Buffer
+		code := runCLI(append([]string{"dot", "tool"}, args...), strings.NewReader("hi"), &out, &errBuf)
+		return out.String(), errBuf.String(), code
+	}
+
+	// Usage paths across all remaining tool groups and leaf commands.
+	for _, args := range [][]string{
+		{"github"},
+		{"gws", "drive-upload"},
+		{"mail"},
+		{"mise"},
+		{"mise", "audit", "extra"},
+	} {
+		if out, _, rc := execCLI(args...); rc != 2 || out != "" {
+			t.Fatalf("dot tool %v = (%q, %d), want empty/2", args, out, rc)
+		}
+	}
+
+	// Dispatch paths for all 6 remaining leaf actions (offline, no live tools required).
+	cases := []struct {
+		args   []string
+		wantRC int
+	}{
+		{[]string{"github", "baseline", "owner/repo", "--check"}, 1},
+		{[]string{"gws", "chat-body", "-"}, 0},
+		{[]string{"gws", "docs-text", docJSON}, 0},
+		{[]string{"gws", "drive-upload", bodyFile, "--drive-folder", "folder_12345678", "--dry-run", "--json"}, 0},
+		{[]string{"mail", "draft", mailHTML, "--to", "alice@example.com", "--subject", "Hi", "--dry-run"}, 1},
+		{[]string{"mise", "audit", "--dir", tmp}, 1},
+	}
+	for _, tc := range cases {
+		out, errOut, rc := execCLI(tc.args...)
+		if rc != tc.wantRC {
+			t.Fatalf("dot tool %v exit = %d (want %d), stdout=%q stderr=%q", tc.args, rc, tc.wantRC, out, errOut)
 		}
 	}
 }

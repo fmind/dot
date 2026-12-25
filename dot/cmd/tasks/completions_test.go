@@ -54,8 +54,6 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 				return runner.CommandResult{Stdout: ""}, nil
 			case "bat":
 				return runner.CommandResult{Stdout: "complete -c bat\n"}, nil
-			case "fish":
-				return runner.CommandResult{}, nil
 			default:
 				return runner.CommandResult{}, nil
 			}
@@ -93,11 +91,11 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 		}
 	}
 
-	// Syntax check failure fails closed.
+	// Syntax check failure fails closed and preserves redacted stderr detail.
 	rBad := &testkit.FakeRunner{
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if filepath.Base(args[0]) == "fish" {
-				return runner.CommandResult{ReturnCode: 1}, nil
+				return runner.CommandResult{ReturnCode: 1, Stderr: "fish: Unexpected end of string"}, nil
 			}
 			if slices.Contains(args, "where") {
 				return runner.CommandResult{Stdout: yaziPkg + "\n"}, nil
@@ -108,6 +106,9 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 	out.Reset()
 	if err := runCompletions(t.Context(), rBad, home, true, &out); err == nil {
 		t.Fatal("expected syntax error failure")
+	}
+	if !strings.Contains(out.String(), "Failed: bat: fish syntax check exited 1: fish: Unexpected end of string") {
+		t.Fatalf("expected failure detail in output, got:\n%s", out.String())
 	}
 
 	// Missing fish binary fails closed.
