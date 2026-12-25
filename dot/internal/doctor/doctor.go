@@ -66,7 +66,7 @@ func buildDoctorTasks(s *app.State, cfg config.Config, home, src string, hasChez
 			tasks = append(tasks, doctorTask{group: group, fn: fn})
 		}
 	}
-	if deep {
+	if deep || only["auth"] {
 		add("auth", func(c context.Context) ([]CheckResult, error) { return authResults(c, s, cfg) })
 	}
 	add("secrets", func(c context.Context) ([]CheckResult, error) {
@@ -348,7 +348,7 @@ func runWorkstationDoctor(ctx context.Context, s *app.State, home string, opts O
 		return nil, err
 	}
 	cleanup := func() {}
-	if opts.Deep && !opts.AsJSON {
+	if (opts.Deep || only["auth"]) && !opts.AsJSON {
 		cleanup = report.StatusLineMode(s.Stderr, "Running workstation & auth diagnostics...", s.EffectiveColorMode())
 	}
 	results, err := runDoctor(ctx, s, cfg, home, opts.Fix, opts.Deep, only)

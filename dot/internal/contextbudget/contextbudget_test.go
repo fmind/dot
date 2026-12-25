@@ -243,3 +243,20 @@ func TestWalkCatalogRejectsSymlinkDAGBomb(t *testing.T) {
 		t.Fatalf("expected traversal limit error for symlink DAG bomb, got %v", err)
 	}
 }
+
+func TestBuildReportInvalidSourceHintForDotSubdir(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	sub := filepath.Join(root, "dot")
+	for _, d := range []string{sub, filepath.Join(root, "skills")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(root, "dot_agents/AGENTS.md"), "# Global\n")
+	_, err := contextbudget.BuildReport(root, "", sub, root)
+	coded, ok := errors.AsType[*errs.CodedError](err)
+	if !ok || coded.Code != "not_found" || coded.Hint != "Pass --source .. when running with go -C dot." {
+		t.Fatalf("got err=%v, want CodedError(not_found) with go -C dot hint", err)
+	}
+}

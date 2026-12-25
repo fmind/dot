@@ -142,7 +142,7 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	out.Reset()
 	err = trust.Run(t.Context(), s, trust.Options{List: true, AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
-		t.Fatalf("trust --list --json expected SilentExitError(1), got %v", err)
+		t.Fatalf("trust list --json expected SilentExitError(1), got %v", err)
 	}
 	var listDoc struct {
 		Mode     string               `json:"mode"`
@@ -160,7 +160,7 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	// --prune --dry-run reports planned removals without touching files.
 	out.Reset()
 	if err := trust.Run(t.Context(), s, trust.Options{Prune: true, DryRun: true, AsJSON: true}); err != nil {
-		t.Fatalf("trust --prune --dry-run: %v", err)
+		t.Fatalf("trust prune --dry-run: %v", err)
 	}
 	if _, err := os.Stat(localDeadFile); err != nil {
 		t.Fatalf("dry-run deleted %s: %v", localDeadFile, err)
@@ -181,7 +181,7 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	// Real --prune removes forbidden/missing/temp entries and dead local project, keeps valid dir, copilot header, and cloud project.
 	out.Reset()
 	if err := trust.Run(t.Context(), s, trust.Options{Prune: true, AsJSON: true}); err != nil {
-		t.Fatalf("trust --prune: %v", err)
+		t.Fatalf("trust prune: %v", err)
 	}
 	if _, err := os.Stat(localDeadFile); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected dead local project removed, stat err=%v", err)

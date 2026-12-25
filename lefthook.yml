@@ -5,10 +5,6 @@ glob_matcher: doublestar
 output: [summary, failure, execution_out]
 pre-commit:
   jobs:
-    - name: sync skill guide indexes
-      glob: "{skills,.agents/skills}/**/*.md"
-      run: go -C dot run ./cmd/tasks skill-contracts --sync
-      stage_fixed: true
     - name: format docs and configs
       glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
       run: dprint fmt --allow-no-files -- {staged_files}
@@ -23,7 +19,7 @@ pre-commit:
       run: gofmt -w -- {staged_files}
       stage_fixed: true
     - name: format OpenTofu
-      glob: "**/*.{tf,tfvars}"
+      glob: "**/*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}"
       run: tofu fmt -- {staged_files}
       stage_fixed: true
     - name: format Lua
@@ -43,6 +39,9 @@ pre-commit:
       exclude: "**/*.tmpl"
       run: shfmt -w -i 2 -s -- {staged_files}
       stage_fixed: true
+    - name: check skill contracts
+      glob: "{skills,.agents/skills}/**/*.md"
+      run: go -C dot run ./cmd/tasks skill-contracts
     - name: safety checks
       group:
         parallel: true

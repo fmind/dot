@@ -72,6 +72,36 @@ func TestSyncConfigsCheckDiffJSONAndSkillPruning(t *testing.T) {
 	if _, ok := errors.AsType[*errs.UsageError](configsync.Run(t.Context(), s, configsync.Options{Source: src, Diff: true, AsJSON: true})); !ok {
 		t.Fatalf("expected usage error for --diff --json")
 	}
+	if _, ok := errors.AsType[*errs.UsageError](configsync.Run(t.Context(), s, configsync.Options{Source: src, Diff: true, DryRun: true})); !ok {
+		t.Fatalf("expected usage error for --diff --dry-run")
+	}
+	if _, ok := errors.AsType[*errs.UsageError](configsync.Run(t.Context(), s, configsync.Options{Source: src, Check: true, DryRun: true})); !ok {
+		t.Fatalf("expected usage error for --check --dry-run")
+	}
+
+	// --dry-run previews changes with exit 0 in both text and JSON without mutating target.
+	out.Reset()
+	if err := configsync.Run(t.Context(), s, configsync.Options{Source: src, DryRun: true}); err != nil {
+		t.Fatalf("dry-run text failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "would update") {
+		t.Fatalf("unexpected dry-run text output:\n%s", out.String())
+	}
+	out.Reset()
+	if err := configsync.Run(t.Context(), s, configsync.Options{Source: src, DryRun: true, AsJSON: true}); err != nil {
+		t.Fatalf("dry-run json failed: %v", err)
+	}
+	var dryDoc struct {
+		Mode    string `json:"mode"`
+		Changed bool   `json:"changed"`
+		Passed  bool   `json:"passed"`
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &dryDoc); uerr != nil || dryDoc.Mode != "dry_run" || !dryDoc.Changed || !dryDoc.Passed {
+		t.Fatalf("unexpected dry-run json: err=%v doc=%+v raw=%s", uerr, dryDoc, out.String())
+	}
+	if rawTarget, rerr := os.ReadFile(target); rerr != nil || !strings.Contains(string(rawTarget), `"old"`) {
+		t.Fatalf("dry-run mutated target: %q (err=%v)", string(rawTarget), rerr)
+	}
 
 	out.Reset()
 	if err := configsync.Run(t.Context(), s, configsync.Options{Source: src, Diff: true}); err != nil {
@@ -563,5 +593,22 @@ func TestSyncRunUsesChezmoiSourcePath(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), ".custom.json") {
 		t.Fatalf("expected .custom.json in sync output, got %s", out.String())
+	}
+}
+
+func TestSyncMissingConfigsHintForDotSubdir(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	sub := filepath.Join(root, "dot")
+	for _, d := range []string{home, sub, filepath.Join(root, "configs")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{Source: sub, Home: home, OSName: "linux"})
+	coded, ok := errors.AsType[*errs.CodedError](err)
+	if !ok || coded.Code != "not_found" || coded.Hint != "Pass --source .. when running with go -C dot." {
+		t.Fatalf("got err=%v, want CodedError(not_found) with go -C dot hint", err)
 	}
 }

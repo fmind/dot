@@ -184,19 +184,20 @@ func indexFishTree(root *cli.Command) fishTreeIndex {
 		nameCounts: make(map[string]int),
 		ancestors:  make(map[string][][]string),
 	}
-	var walk func(cmd *cli.Command, chain []string)
-	walk = func(cmd *cli.Command, chain []string) {
+	var walk func(cmd *cli.Command, chain []string, ancestorHasPath bool)
+	walk = func(cmd *cli.Command, chain []string, ancestorHasPath bool) {
 		for _, child := range visibleSubcommands(cmd.Commands) {
 			next := append(slices.Clone(chain), child.Name)
 			idx.nameCounts[child.Name]++
 			idx.ancestors[child.Name] = append(idx.ancestors[child.Name], slices.Clone(chain))
-			if hasPathArgs(child) {
+			childHasPath := hasPathArgs(child)
+			if childHasPath && !ancestorHasPath {
 				idx.pathChains = append(idx.pathChains, next)
 			}
-			walk(child, next)
+			walk(child, next, ancestorHasPath || childHasPath)
 		}
 	}
-	walk(root, nil)
+	walk(root, nil, false)
 	return idx
 }
 
@@ -276,8 +277,12 @@ func writeCommandCompletions(b *strings.Builder, cmd *cli.Command, ancestors []s
 	if len(children) == 0 {
 		return
 	}
+	subNoFiles := " -f"
+	if hasPathArgs(cmd) {
+		subNoFiles = ""
+	}
 	for _, child := range children {
-		fmt.Fprintf(b, "complete -c dot -f -n '%s' -a %s -d '%s'\n", childCond, child.Name, escapeFishSingleQuote(strings.TrimSpace(child.Usage)))
+		fmt.Fprintf(b, "complete -c dot%s -n '%s' -a %s -d '%s'\n", subNoFiles, childCond, child.Name, escapeFishSingleQuote(strings.TrimSpace(child.Usage)))
 		writeCommandCompletions(b, child, chain, parentFlags, globalFlags, idx)
 	}
 }

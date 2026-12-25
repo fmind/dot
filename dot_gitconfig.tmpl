@@ -13,7 +13,7 @@
     co = checkout
     cp = cherry-pick
     d = diff
-    dt = difftool --dir-diff
+    dt = difftool
     f = fetch
     l = log --oneline --graph --all
     m = merge
@@ -39,7 +39,7 @@
 [core]
     autocrlf = input
     editor = nvim-tty
-    pager = delta --paging=never
+    pager = delta-tty
 
 [credential "https://github.com"]
     helper =
@@ -47,8 +47,8 @@
 
 [delta]
     line-numbers = true
-    side-by-side = 120
-    wrap-max-lines = unlimited
+    side-by-side = hunk,120
+    wrap-max-lines = 4
 
 [diff]
     algorithm = histogram
@@ -63,6 +63,7 @@
 [fetch]
     parallel = 0
     prune = true
+    pruneTags = true
 {{- if $hasSigningKey }}
 
 # Sign commits and annotated tags with this host's passphraseless SSH key when present.

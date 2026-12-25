@@ -14,7 +14,7 @@ specs=$(mise outdated --bump --no-global --json | jq -r 'to_entries[] | select(.
 [ -z "$specs" ] || { mise lock --yes $specs && mise install; }
 # roll back on install failure: git checkout -- mise.toml mise.lock
 # CVEs (add --minimum-release-age 0d briefly only for urgent CVEs):
-dot tool mise audit
+dot check mise
 mise lock --yes <tool>@<version> && mise install
 mise prune --dry-run
 ```

@@ -252,16 +252,16 @@ func trustHygieneResult(home string) CheckResult {
 		var detail string
 		switch {
 		case prunableForbidden > 0 && manualForbidden > 0:
-			detail = fmt.Sprintf("%d forbidden trust entry(s); run dot trust --prune and fix non-local project files in ~/.gemini/config/projects", prunableForbidden+manualForbidden)
+			detail = fmt.Sprintf("%d forbidden trust entry(s); run dot trust prune and fix non-local project files in ~/.gemini/config/projects", prunableForbidden+manualForbidden)
 		case manualForbidden > 0:
 			detail = fmt.Sprintf("%d forbidden non-local agy project(s); edit or remove in ~/.gemini/config/projects", manualForbidden)
 		default:
-			detail = fmt.Sprintf("%d forbidden trust entry(s); run dot trust --prune", prunableForbidden)
+			detail = fmt.Sprintf("%d forbidden trust entry(s); run dot trust prune", prunableForbidden)
 		}
 		return CheckResult{Name: "trust-hygiene", Status: "fail", Details: detail, Condition: "insecure"}
 	}
 	if stale > 0 {
-		return CheckResult{Name: "trust-hygiene", Status: "warn", Details: fmt.Sprintf("%d stale/temp trust entry(s); run dot trust --prune", stale), Condition: "stale"}
+		return CheckResult{Name: "trust-hygiene", Status: "warn", Details: fmt.Sprintf("%d stale/temp trust entry(s); run dot trust prune", stale), Condition: "stale"}
 	}
 	return CheckResult{Name: "trust-hygiene", Status: "pass", Details: fmt.Sprintf("%d trusted folder(s) clean across %s", len(audit.Entries), strings.Join(audit.Harnesses, ", ")), Condition: "healthy"}
 }

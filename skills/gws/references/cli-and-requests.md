@@ -15,9 +15,10 @@ Local `dot tool gws` helpers, file-based request construction, and failure recov
 - `dot tool gws chat-body`: builds a Chat text payload with explicit `markupSyntax` (`chat` or `markdown`), rejecting tilde fences, >30 KB bodies, and unsupported headings per mode.
 - `dot tool gws docs-text`: extracts body, table, header, footer, and footnote text across nested tabs as readable placeholders (keep raw JSON for index-based edits).
 
-### Authenticated Drive upload helper
+### Authenticated Drive and Gmail helpers
 
 - `dot tool gws drive-upload`: runs `gws` inside a private `.env`-sentinel temp dir for Drive uploads or upserts with `--dry-run --json`, `--protect-copy`, and MD5, size, and MIME read-back checks.
+- `dot tool gws mail-draft`: creates or updates rich HTML multipart Gmail drafts without sending ([write/mail](../../write/references/mail.md)).
 
 ## File-Based Requests
 

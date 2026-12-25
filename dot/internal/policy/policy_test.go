@@ -95,17 +95,27 @@ func TestExpandAntigravityDenyRulesEnvOverrides(t *testing.T) {
 		"read_file(" + filepath.Join(xdg, "gws") + ")",
 		"read_file(" + filepath.Join(xdg, "gws-work") + ")",
 		"read_file(" + filepath.Join(xdg, "dot/secrets") + ")",
-		"read_file(" + filepath.Join(xdg, "gh/hosts.yml") + ")",
 		"read_file(" + filepath.Join(xdg, "chezmoi/key.txt") + ")",
 		"read_file(" + filepath.Join(xdg, "bf/credentials") + ")",
-		"read_file(" + filepath.Join(xdg, "gcloud") + ")",
-		"read_file(" + filepath.Join(xdg, "pup") + ")",
+		"read_file(" + filepath.Join(xdg, "gcloud/application_default_credentials.json") + ")",
 		"read_file(" + filepath.Join(home, "custom-gws") + ")",
 		"read_file(" + filepath.Join(home, "custom-creds.json") + ")",
 		"read_file(" + filepath.Join(home, "custom-sonar.json") + ")",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("real home rules missing %q:\n%s", want, joined)
+		}
+	}
+	for _, excluded := range []string{
+		"read_file(" + filepath.Join(xdg, "gh/hosts.yml") + ")",
+		"read_file(" + filepath.Join(xdg, "gcloud") + ")",
+		"read_file(" + filepath.Join(xdg, "pup") + ")",
+		"read_file(" + filepath.Join(home, ".databrickscfg") + ")",
+		"read_file(" + filepath.Join(home, ".kube/config") + ")",
+		"read_file(" + filepath.Join(home, ".docker/config.json") + ")",
+	} {
+		if strings.Contains(joined, excluded) {
+			t.Fatalf("real home rules unexpectedly included mixed path %q:\n%s", excluded, joined)
 		}
 	}
 
@@ -129,7 +139,7 @@ func TestExpandAntigravityDenyRulesEnvOverrides(t *testing.T) {
 	linkJoined := strings.Join(policy.ExpandAntigravityDenyRules(homeLink), "\n")
 	for _, want := range []string{
 		"read_file(" + filepath.Join(xdg, "gws-work") + ")",
-		"read_file(" + filepath.Join(xdg, "gh/hosts.yml") + ")",
+		"read_file(" + filepath.Join(xdg, "gcloud/application_default_credentials.json") + ")",
 		"read_file(" + filepath.Join(home, "custom-sonar.json") + ")",
 	} {
 		if !strings.Contains(linkJoined, want) {

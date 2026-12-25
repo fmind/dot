@@ -166,11 +166,12 @@ var GCPLoginMarkers = []string{
 	"credentials not found",
 }
 
-// AntigravityDenyPaths lists the canonical secret-path deny floor shared across
+// AntigravityDenyPaths lists the canonical pure-secret deny floor shared across
 // Antigravity settings, Remote Control, and headless `dot review`.
+// Mixed config/metadata files stay readable; directory entries are narrowed to
+// known pure-secret files or private-key directories.
 var AntigravityDenyPaths = []string{
-	"~/.aws",
-	"~/.azure",
+	"~/.aws/credentials",
 	"~/.cache/huggingface/stored_tokens",
 	"~/.cache/huggingface/token",
 	"~/.config/antigravity/plugin-secrets.json",
@@ -178,28 +179,25 @@ var AntigravityDenyPaths = []string{
 	"~/.config/chezmoi/key.txt",
 	"~/.config/configstore/firebase-tools.json",
 	"~/.config/dot/secrets",
-	"~/.config/gcloud",
-	"~/.config/gh/hosts.yml",
+	"~/.config/gcloud/access_tokens.db",
+	"~/.config/gcloud/application_default_credentials.json",
+	"~/.config/gcloud/credentials.db",
 	"~/.config/gws",
-	"~/.config/pup",
-	"~/.databrickscfg",
-	"~/.docker/config.json",
 	"~/.gemini/antigravity-cli/antigravity-oauth-token",
 	"~/.gemini/antigravity/mcp_oauth_tokens.json",
 	"~/.gemini/oauth_creds.json",
 	"~/.git-credentials",
-	"~/.gnupg",
-	"~/.kube/config",
-	"~/.my.cnf",
+	"~/.gnupg/private-keys-v1.d",
 	"~/.netrc",
-	"~/.npmrc",
 	"~/.pgpass",
 	"~/.pi/agent/auth.json",
 	"~/.pi/agent/mcp-auth.json",
 	"~/.private.fish",
-	"~/.pypirc",
 	"~/.sonar/sonarqube-cli/tokens.json",
-	"~/.ssh",
+	"~/.ssh/id_ecdsa",
+	"~/.ssh/id_ed25519",
+	"~/.ssh/id_ed25519_signing",
+	"~/.ssh/id_rsa",
 	"~/.terraform.d/credentials.tfrc.json",
 	"~/.vault-token",
 	".env",

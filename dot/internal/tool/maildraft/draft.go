@@ -23,7 +23,7 @@ import (
 
 var gmailIDRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-// Options configures `dot tool mail draft`.
+// Options configures `dot tool gws mail-draft`.
 type Options struct {
 	Input      string
 	To         []string

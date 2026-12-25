@@ -31,6 +31,7 @@ type Options struct {
 	Source string
 	Diff   bool
 	Check  bool
+	DryRun bool
 	AsJSON bool
 	Quiet  bool
 }
@@ -153,6 +154,14 @@ func checkSkillsDir(skillsRoot string) (bool, error) {
 	return true, nil
 }
 
+func missingConfigsErr(resolvedSource, configDir string) error {
+	hint := "Pass --source <dir> pointing to the fmind/dot repository root."
+	if filepath.Base(resolvedSource) == "dot" && isValidSyncSource(filepath.Dir(resolvedSource)) {
+		hint = "Pass --source .. when running with go -C dot."
+	}
+	return errs.NewNotFound("config specs directory not found: "+configDir, hint)
+}
+
 // SyncConfigs validates and plans all JSON/JSONC specs, shell blocks, and skill links before applying any write.
 func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	if err := ctx.Err(); err != nil {
@@ -177,7 +186,7 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	configDir := filepath.Join(resolvedSource, "configs")
 	info, err := os.Stat(configDir)
 	if err != nil || !info.IsDir() {
-		return nil, errors.New("config specs directory not found: " + configDir)
+		return nil, missingConfigsErr(resolvedSource, configDir)
 	}
 
 	// Phase 1: load, validate, and plan every target before touching disk.
@@ -234,6 +243,8 @@ func writeSyncOutput(s *app.State, results []Result, home string, opts Options, 
 		mode := "apply"
 		if opts.Check {
 			mode = "check"
+		} else if opts.DryRun {
+			mode = "dry_run"
 		}
 		return report.WriteJSON(s.Stdout, struct {
 			Mode    string   `json:"mode"`
@@ -269,6 +280,12 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 	if opts.Diff && opts.AsJSON {
 		return errs.NewUsage("--diff cannot be combined with --json")
 	}
+	if opts.Diff && opts.DryRun {
+		return errs.NewUsage("--diff cannot be combined with --dry-run")
+	}
+	if opts.Check && opts.DryRun {
+		return errs.NewUsage("--check cannot be combined with --dry-run")
+	}
 	home, err := s.ResolveHome()
 	if err != nil {
 		return err
@@ -283,7 +300,7 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 	results, err := SyncConfigs(ctx, ConfigsOptions{
 		Source: source,
 		Home:   home,
-		Write:  !opts.Diff && !opts.Check,
+		Write:  !opts.Diff && !opts.Check && !opts.DryRun,
 		Diff:   opts.Diff,
 	})
 	if err != nil {
@@ -301,7 +318,7 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 
 func writeSyncText(w io.Writer, results []Result, home string, opts Options, color bool) error {
 	verb := "updated"
-	if opts.Check {
+	if opts.Check || opts.DryRun {
 		verb = "would update"
 	}
 	for _, r := range results {

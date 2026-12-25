@@ -625,4 +625,18 @@ func TestRunRepoCheckTiersAndInvalidTier(t *testing.T) {
 	} else if _, ok := errors.AsType[*errs.UsageError](err); !ok {
 		t.Fatalf("expected *errs.UsageError, got %T", err)
 	}
+
+	// Source pointing at repo/dot returns not_found with go -C dot hint.
+	rootWithDot := t.TempDir()
+	subDot := filepath.Join(rootWithDot, "dot")
+	if err := os.MkdirAll(subDot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(rootWithDot, "mise.toml"), "")
+	writeFile(t, filepath.Join(rootWithDot, "mise.lock"), "")
+	_, err = repocheck.LoadCanonicalPins(subDot)
+	coded, ok := errors.AsType[*errs.CodedError](err)
+	if !ok || coded.Code != "not_found" || coded.Hint != "Pass --source .. when running with go -C dot." {
+		t.Fatalf("LoadCanonicalPins(dot/) = %v, want CodedError(not_found) with go -C dot hint", err)
+	}
 }

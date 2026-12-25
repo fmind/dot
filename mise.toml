@@ -6,6 +6,8 @@ min_version = "2026.12.12"
 
 [settings]
 # Signature and provenance verification keep mise defaults here and in the workstation config.
+# asdf plugins lack lockfile checksums.
+disable_backends = ["asdf"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 locked_require_checksum = true
@@ -23,8 +25,6 @@ locked = true
 [vars]
 # Keep govulncheck as a var: mise's go: backend writes no lockfile checksums, while go run verifies via sum.golang.org (tasks template-pins syncs templates).
 govulncheck_version = "v1.11.0"
-# Python skill templates checked by `ty` without third-party dependencies.
-py_templates = "skills/diagrams-as-code/scripts/check_svg.py skills/gcloud/references/cloud-run/templates/probe-candidate.py skills/proposal/scripts/check_estimate.py skills/proposal/scripts/tco.py skills/python/references/argparse/templates/init-cli.py skills/python/references/foundation/templates/init-library.py skills/python/references/script/templates/script.py"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy*.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml"
 # Static Go binary installed by `mise run deploy`; the absolute path avoids Graphviz's dot on PATH.
@@ -35,7 +35,7 @@ tasks_bin = "{{config_root}}/.cache/tasks"
 link_targets = "--exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
 # Run mise on repository tools without the workstation's home config, like CI, so a stale
 # home config cannot block the repository tools that repair it.
-repo_mise = 'MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}" mise'
+repo_mise = 'env -u MISE_GLOBAL_CONFIG_FILE -u MISE_SYSTEM_CONFIG_FILE MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}" mise'
 
 [env]
 # Export only repo-neutral values (agent shells snapshot env across directories): never UV_PROJECT.
@@ -166,7 +166,7 @@ output = "summary"
 run = [
   "ruff check .",
   "ruff format --check .",
-  "ty check --project . --python-version 3.15 {{vars.py_templates}}",
+  "ty check --project . --python-version 3.15",
 ]
 
 [tasks."check:security"]
@@ -251,7 +251,7 @@ run = [
 ]
 
 [tasks.lock]
-description = "Refresh repo and home mise lockfiles"
+description = "Refresh repo and source workstation mise lockfiles"
 depends = ["build-tasks"]
 # The Neovim lockfile is captured only by upgrade, after it applies and updates plugins:
 # re-adding here would copy an older deployed lock over a newer pulled source.
@@ -292,19 +292,22 @@ run = [
   "go -C dot mod tidy",
   { task = "build-tasks" },
   "{{vars.tasks_bin}} mise-refresh --bump",
-  "{{vars.tasks_bin}} template-pins --sync",
-  # Re-lock dot_config/mise/mise.lock if template-pins --sync advanced go/python minors.
-  "{{vars.tasks_bin}} mise-refresh",
+  # Re-lock dot_config/mise/mise.lock only if template-pins --sync changed dot_config/mise/config.toml.
+  'before="$(cksum dot_config/mise/config.toml)" && {{vars.tasks_bin}} template-pins --sync && { [ "$before" = "$(cksum dot_config/mise/config.toml)" ] || {{vars.tasks_bin}} mise-refresh; }',
   # Advance the checksummed fmind/theme pin; several theme files execute.
   "{{vars.tasks_bin}} theme-pin",
   "arbitre update --apply .github/workflows/*.yml {{vars.workflow_templates}}",
   "dprint config update --minimum-dependency-age P2D --yes",
+  # Verify repo changes before mutating live ~/.config/nvim plugins and parsers.
+  { task = "all" },
   # Apply only ~/.config/nvim before updating plugins so lazy-lock.json matches the repo config.
   "chezmoi apply --force ~/.config/nvim",
   "nvim --headless '+Lazy! update' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa",
   # Physical path avoids symlinked checkout mismatches during re-add.
   'chezmoi re-add --source "$(pwd -P)" ~/.config/nvim/lazy-lock.json',
-  { task = "all" },
+  { task = "check:chezmoi" },
+  { task = "check:security" },
+  "go -C dot test -run TestLazyBootstrapPinsExactCommitAndFailsClosed ./tests/workstation",
   "printf 'Upgrade verified. Review git diff, then run: mise run full\\n'",
 ]
 

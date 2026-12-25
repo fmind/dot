@@ -16,9 +16,9 @@ import (
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/misecheck"
 	"github.com/fmind/dot/dot/internal/privacy"
 	"github.com/fmind/dot/dot/internal/runner"
-	"github.com/fmind/dot/dot/internal/tool/mise"
 )
 
 func initTempChezmoiConfig(ctx context.Context, root string, r runner.Runner) (tmp, dest, cfg, state string, err error) {
@@ -251,20 +251,20 @@ func checkMiseAudit(ctx context.Context, root string, r runner.Runner, stderr io
 	}
 	globalEnv := miseEnv(cfg, ws)
 	globalEnv["MISE_LOCKED"] = "1"
-	targets := []mise.AuditTarget{
+	targets := []misecheck.AuditTarget{
 		{Label: "repo", Dir: root, Cmd: []string{"mise", "audit", "--no-global", "--json"}, Env: scrubbedMiseEnv()},
 		{Label: "global", Dir: cfg, Cmd: []string{"mise", "audit", "--json"}, Env: globalEnv},
 	}
-	res, err := mise.RunAuditTargets(ctx, r, targets)
+	res, err := misecheck.RunAuditTargets(ctx, r, targets)
 	if err != nil {
 		return err
 	}
 	if stderr != nil {
 		for _, f := range res.Unfixed {
-			_, _ = fmt.Fprintf(stderr, "warn: %s\n", mise.FormatFinding(f))
+			_, _ = fmt.Fprintf(stderr, "warn: %s\n", misecheck.FormatFinding(f))
 		}
 		for _, f := range res.Fixable {
-			_, _ = fmt.Fprintf(stderr, "fail: %s\n", mise.FormatFinding(f))
+			_, _ = fmt.Fprintf(stderr, "fail: %s\n", misecheck.FormatFinding(f))
 		}
 	}
 	if !res.Passed {

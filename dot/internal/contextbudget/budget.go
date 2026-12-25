@@ -144,15 +144,23 @@ func resolveRoot(raw, home string) (string, error) {
 	return resolved, nil
 }
 
+func isValidContextSource(dir string) bool {
+	info, aErr := os.Stat(filepath.Join(dir, "dot_agents", "AGENTS.md"))
+	return isDirFollowing(filepath.Join(dir, "skills")) && aErr == nil && info.Mode().IsRegular()
+}
+
 func resolveGlobalRoots(globalRoot, source, home string) (agents, skills, subagents string, err error) {
 	if source != "" {
 		src, err := resolveRoot(source, home)
 		if err != nil {
 			return "", "", "", err
 		}
-		info, aErr := os.Stat(filepath.Join(src, "dot_agents", "AGENTS.md"))
-		if !isDirFollowing(filepath.Join(src, "skills")) || aErr != nil || !info.Mode().IsRegular() {
-			return "", "", "", errors.New("invalid dot source: " + src + "; expected skills/ and dot_agents/AGENTS.md")
+		if !isValidContextSource(src) {
+			hint := "Pass --source <dir> pointing to the fmind/dot repository root."
+			if filepath.Base(src) == "dot" && isValidContextSource(filepath.Dir(src)) {
+				hint = "Pass --source .. when running with go -C dot."
+			}
+			return "", "", "", errs.NewNotFound("invalid dot source: "+src+"; expected skills/ and dot_agents/AGENTS.md", hint)
 		}
 		return filepath.Join(src, "dot_agents", "AGENTS.md"), filepath.Join(src, "skills"), filepath.Join(src, "dot_agents", "supagents"), nil
 	}

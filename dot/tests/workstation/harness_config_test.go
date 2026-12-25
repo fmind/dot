@@ -183,8 +183,13 @@ func TestGitConfigDefaultsAndTooling(t *testing.T) {
 	opts := testkit.RunOpts{Timeout: 10 * time.Second}
 
 	for key, want := range map[string]string{
-		"core.editor": "nvim-tty",
-		"diff.tool":   "nvimdiff",
+		"alias.dt":             "difftool",
+		"core.editor":          "nvim-tty",
+		"core.pager":           "delta-tty",
+		"delta.side-by-side":   "hunk,120",
+		"delta.wrap-max-lines": "4",
+		"diff.tool":            "nvimdiff",
+		"fetch.pruneTags":      "true",
 	} {
 		res := testkit.Run(t, opts, git, "config", "--file", rendered, "--get", key)
 		if res.ExitCode != 0 || strings.TrimSuffix(res.Stdout, "\n") != want {

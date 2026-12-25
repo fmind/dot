@@ -1511,7 +1511,7 @@ func TestCodeReviewBaselineDenyFloorAndSymlinkRejection(t *testing.T) {
 	if settings.AllowNonWorkspaceAccess {
 		t.Fatal("allowNonWorkspaceAccess must be false")
 	}
-	for _, want := range []string{"read_file(.env)", "read_file(.env.local)", "read_file(" + filepath.Join(home, ".ssh") + ")"} {
+	for _, want := range []string{"read_file(.env)", "read_file(.env.local)", "read_file(" + filepath.Join(home, ".ssh/id_ed25519") + ")"} {
 		if !slices.Contains(settings.Permissions.Deny, want) {
 			t.Fatalf("baseline deny missing %q: %v", want, settings.Permissions.Deny)
 		}

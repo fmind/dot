@@ -211,6 +211,25 @@ func TestDotSecretInProcess(t *testing.T) {
 		t.Fatalf("--json=false override = (%q, %q, %d), want plain-text exit 1", jfOut, jfErr, jfRC)
 	}
 
+	// ls alias lists stored secrets; rm alias deletes stored secret cleanly.
+	lsOut, lsErr, lsCode := execSecret("ls", "--json")
+	if lsCode != 0 || lsErr != "" || !strings.Contains(lsOut, `"mode":"list"`) || !strings.Contains(lsOut, `"SAMPLE_KEY"`) {
+		t.Fatalf("ls --json = (%q, %q, %d)", lsOut, lsErr, lsCode)
+	}
+	if err := os.WriteFile(filepath.Join(secDir, "TEMP_RM"), []byte("gone\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rmOut, rmErr, rmCode := execSecret("rm", "--json", "TEMP_RM")
+	if rmCode != 0 || rmErr != "" || !strings.Contains(rmOut, `"mode":"delete"`) || !strings.Contains(rmOut, `"status":"deleted"`) {
+		t.Fatalf("rm --json = (%q, %q, %d)", rmOut, rmErr, rmCode)
+	}
+	for _, sub := range []string{"check", "delete", "exec", "list", "set"} {
+		hOut, _, hCode := execSecret(sub, "--help")
+		if hCode != 0 || !strings.Contains(hOut, "Examples:") {
+			t.Fatalf("secret %s --help missing Examples: (%d, %q)", sub, hCode, hOut)
+		}
+	}
+
 	// delete removes secret and returns JSON status.
 	if err := os.WriteFile(filepath.Join(secDir, "TEMP_DEL"), []byte("gone\n"), 0o600); err != nil {
 		t.Fatal(err)

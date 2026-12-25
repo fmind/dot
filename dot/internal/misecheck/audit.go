@@ -1,4 +1,4 @@
-package mise
+package misecheck
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 
 const auditTimeout = 120 * time.Second
 
-// AuditOptions configures `dot tool mise audit`.
+// AuditOptions configures `dot check mise`.
 type AuditOptions struct {
 	Dirs   []string
 	Global bool
@@ -225,7 +225,7 @@ func writeAuditText(stdout io.Writer, colorMode report.ColorMode, res AuditResul
 	return nil
 }
 
-// RunAudit executes `dot tool mise audit` across requested project directories and optionally the global lock.
+// RunAudit executes `dot check mise` across requested project directories and optionally the global lock.
 func RunAudit(ctx context.Context, st *app.State, opts AuditOptions) error {
 	if err := st.RequireTools([][]string{{"mise"}}); err != nil {
 		return err

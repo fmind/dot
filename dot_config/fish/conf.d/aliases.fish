@@ -2,13 +2,16 @@
 if status is-interactive
     # a:agy
     abbr -a a agy
+    abbr -a aag "agy agents"
     abbr -a ac "agy --continue"
     abbr -a acl "agy conversations clean --dry-run --older-than 14d"
+    abbr -a ag "agy --resume"
     abbr -a ahh "agy --model gemini-helium --effort high"
     abbr -a ahl "agy --model gemini-helium --effort low"
     abbr -a ahm "agy --model gemini-helium --effort medium"
     abbr -a ahx "agy --model gemini-helium --effort xhigh"
     abbr -a ai "agy --prompt-interactive"
+    abbr -a am "agy models"
     abbr -a anh "agy --model gemini-4-neon --effort high"
     abbr -a anl "agy --model gemini-4-neon --effort low"
     abbr -a anm "agy --model gemini-4-neon --effort medium"
@@ -16,8 +19,8 @@ if status is-interactive
     abbr -a ao "agy --model gemini-pro-orchestrator-neon"
     abbr -a ap "agy --print"
     abbr -a apl "agy --mode=plan"
-    abbr -a ar "agy --resume"
     abbr -a au "agy usage"
+    abbr -a av "agy agentview"
     # b:bat
     abbr -a b bat
     # c:gcloud
@@ -39,6 +42,7 @@ if status is-interactive
     abbr -a gl lazygit
     # go:go
     abbr -a gob "go build"
+    abbr -a gof "go fix ./..."
     abbr -a gom "go mod tidy"
     abbr -a gor "go run"
     abbr -a gos "go test ./..."
@@ -48,11 +52,20 @@ if status is-interactive
     # h:dot
     abbr -a h dot
     abbr -a hc "dot context"
-    abbr -a hd "dot doctor"
-    abbr -a hh "dot doctor --headroom"
+    abbr -a hck "dot check"
+    abbr -a hdc "dot doctor"
+    abbr -a hdd "dot doctor --deep"
+    abbr -a hdh "dot doctor --headroom"
     abbr -a hl "dot login"
+    abbr -a hlg "dot login github"
+    abbr -a hlw "dot login workspace"
     abbr -a hp "dot pull"
-    abbr -a hs "dot status --fetch --quiet"
+    abbr -a hpr "dot privacy"
+    abbr -a hr "dot review"
+    abbr -a hs "dot status"
+    abbr -a hse "dot secret"
+    abbr -a hsf "dot status --fetch --quiet"
+    abbr -a hsy "dot sync"
     abbr -a ht "dot trust"
     # i:pi, copilot
     abbr -a i pi
@@ -82,7 +95,7 @@ if status is-interactive
     # o:open
     if test (uname -s) = Darwin
         abbr -a o open
-    else
+    else if command -q xdg-open
         alias open=xdg-open
         abbr -a o xdg-open
     end
@@ -99,15 +112,15 @@ if status is-interactive
     # u:uv
     abbr -a u uv
     abbr -a uf "uv run --frozen"
-    abbr -a ul "uv run --locked"
     abbr -a ur "uv run"
+    abbr -a uvl "uv run --locked"
     abbr -a ux uvx
     # v:nvim
     abbr -a v nvim
     abbr -a vd "nvim -d"
     abbr -a vi nvim
     # w:witr
-    abbr -a w witr
+    abbr -a wt witr
     # x:xh
     abbr -a x xh
     # y:yazi

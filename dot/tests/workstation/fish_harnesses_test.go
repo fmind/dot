@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -53,9 +54,13 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 				`printf "BAT_CONFIG_PATH=%s\n" "${BAT_CONFIG_PATH:-unset}"` + "\n" +
 				`printf "GOOGLE_WORKSPACE_CLI_CONFIG_DIR=%s\n" "${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-unset}"` + "\n" +
 				`printf "BRAIN_GWS_READONLY=%s\n" "${BRAIN_GWS_READONLY:-unset}"` + "\n" +
+				`printf "COPILOT_DISABLE_LOGIN_SHELL_ENV=%s\n" "${COPILOT_DISABLE_LOGIN_SHELL_ENV:-unset}"` + "\n" +
+				`printf "COPILOT_TELEMETRY_DISABLED=%s\n" "${COPILOT_TELEMETRY_DISABLED:-unset}"` + "\n" +
 				`printf "COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=%s\n" "${COPILOT_DISABLE_DESKTOP_NOTIFICATIONS:-unset}"` + "\n" +
+				`printf "PI_SKIP_VERSION_CHECK=%s\n" "${PI_SKIP_VERSION_CHECK:-unset}"` + "\n" +
 				`printf "ARGS=%s\n" "$*"` + "\n"
 			testkit.WriteExecutable(t, filepath.Join(other, wrapper), stub, 0o755)
+			testkit.WriteExecutable(t, filepath.Join(other, "mise"), "#!/bin/sh\n[ \"$1\" = \"deactivate\" ] && exit 0\nexit 1\n", 0o755)
 
 			script := fmt.Sprintf(
 				`set -gx PATH %q %q %q %q /usr/bin /bin; `+
@@ -67,7 +72,9 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 					`printf "AFTER_MISE_SHELL=%%s\n" "$MISE_SHELL"; `+
 					`printf "AFTER_GWS_DIR=%%s\n" "$GOOGLE_WORKSPACE_CLI_CONFIG_DIR"; `+
 					`printf "AFTER_GWS_RO=%%s\n" "$BRAIN_GWS_READONLY"; `+
-					`printf "AFTER_COPILOT_NOTIFY=%%s\n" "$COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"`+"\n",
+					`printf "AFTER_COPILOT_NOTIFY=%%s\n" "$COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"; `+
+					`printf "AFTER_COPILOT_LOGIN=%%s\n" "$COPILOT_DISABLE_LOGIN_SHELL_ENV"; `+
+					`printf "AFTER_PI_SKIP=%%s\n" "$PI_SKIP_VERSION_CHECK"`+"\n",
 				installs, binDir, other, shims, filepath.Join(tmp, "gws-personal"), wrapper,
 			)
 			parseKV := func(out string) map[string]string {
@@ -115,13 +122,15 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 				"AWS_PAGER":                       "",
 				"BAT_PAGING":                      "never",
 				"BAT_CONFIG_PATH":                 "unset",
-				"GOOGLE_WORKSPACE_CLI_CONFIG_DIR": "unset",
-				"BRAIN_GWS_READONLY":              "unset",
+				"GOOGLE_WORKSPACE_CLI_CONFIG_DIR": filepath.Join(tmp, "gws-personal"),
+				"BRAIN_GWS_READONLY":              "require",
 				"ARGS":                            "--version",
 				"AFTER_MISE_SHELL":                "fish",
 				"AFTER_GWS_DIR":                   filepath.Join(tmp, "gws-personal"),
 				"AFTER_GWS_RO":                    "require",
 				"AFTER_COPILOT_NOTIFY":            "",
+				"AFTER_COPILOT_LOGIN":             "",
+				"AFTER_PI_SKIP":                   "",
 			} {
 				if lines[k] != want {
 					t.Fatalf("%s = %q, want %q", k, lines[k], want)
@@ -130,8 +139,22 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 			if !slices.Contains(strings.Split(lines["AFTER_PATH"], ":"), installs) {
 				t.Fatalf("parent PATH lost installs dir: %q", lines["AFTER_PATH"])
 			}
-			if wrapper == "copilot" && lines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] != "unset" {
-				t.Fatalf("unexpected copilot notifications default: %q", lines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"])
+			switch wrapper {
+			case "copilot":
+				if lines["COPILOT_DISABLE_LOGIN_SHELL_ENV"] != "1" || lines["COPILOT_TELEMETRY_DISABLED"] != "true" {
+					t.Fatalf("missing copilot env defaults: %v", lines)
+				}
+				if lines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] != "unset" || lines["PI_SKIP_VERSION_CHECK"] != "unset" {
+					t.Fatalf("unexpected copilot env flags: %v", lines)
+				}
+			case "pi":
+				if lines["PI_SKIP_VERSION_CHECK"] != "1" || lines["COPILOT_DISABLE_LOGIN_SHELL_ENV"] != "unset" {
+					t.Fatalf("unexpected pi env flags: %v", lines)
+				}
+			default:
+				if lines["PI_SKIP_VERSION_CHECK"] != "unset" || lines["COPILOT_DISABLE_LOGIN_SHELL_ENV"] != "unset" {
+					t.Fatalf("unexpected harness env flags for %s: %v", wrapper, lines)
+				}
 			}
 
 			agentBat := filepath.Join(tmp, ".config/bat/agent.conf")
@@ -231,12 +254,70 @@ func TestDotHarnessExitCodesAndMiseDataDir(t *testing.T) {
 		}
 	})
 
-	t.Run("preserves_explicit_gws_env_without_mise_shell", func(t *testing.T) {
+	t.Run("xdg_data_home_shims", func(t *testing.T) {
+		t.Parallel()
+		xdgData := filepath.Join(tmp, "xdg-data")
+		xdgShims := filepath.Join(xdgData, "mise/shims")
+		xdgInstalls := filepath.Join(xdgData, "mise/installs/tool/1.0/bin")
+		testkit.WriteExecutable(t, filepath.Join(xdgShims, "xdg-harness"), "#!/bin/sh\nprintf \"%s\\n\" \"$PATH\"\n", 0o755)
+		xdgRes := testkit.Run(t, testkit.RunOpts{
+			Env:     []string{"HOME=" + tmp, "XDG_DATA_HOME=" + xdgData, "PATH=" + xdgInstalls + ":/usr/bin:/bin"},
+			Timeout: 10 * time.Second,
+		}, dotHarness, "xdg-harness")
+		if xdgRes.ExitCode != 0 {
+			t.Fatalf("XDG_DATA_HOME shim resolution failed: %+v", xdgRes)
+		}
+		got := strings.Split(strings.TrimSpace(xdgRes.Stdout), ":")
+		if got[0] != xdgShims || slices.Contains(got, xdgInstalls) {
+			t.Fatalf("bad XDG_DATA_HOME PATH: %v", got)
+		}
+	})
+
+	t.Run("bypasses_mise_shim_via_mise_which", func(t *testing.T) {
+		t.Parallel()
+		shimData := filepath.Join(tmp, "shim-mise")
+		shimDir := filepath.Join(shimData, "shims")
+		realDir := filepath.Join(shimData, "installs/copilot/1.0")
+		installsLeak := filepath.Join(shimData, "installs/node/22/bin")
+		fakeMise := filepath.Join(tmp, "mise-bin/mise")
+		realBin := filepath.Join(realDir, "copilot")
+		if err := os.MkdirAll(shimDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		testkit.WriteExecutable(t, realBin, "#!/bin/sh\nprintf \"BIN=real\\nPATH=%s\\nLOGIN=%s\\nTELEM=%s\\nARGS=%s\\n\" \"$PATH\" \"${COPILOT_DISABLE_LOGIN_SHELL_ENV:-unset}\" \"${COPILOT_TELEMETRY_DISABLED:-unset}\" \"$*\"\n", 0o755)
+		miseStub := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"-C\" ] && [ \"$2\" = %q ] && [ \"$3\" = \"which\" ] && [ \"$4\" = \"--\" ] && [ \"$5\" = \"copilot\" ]; then\n  printf '%%s\\n' %q\n  exit 0\nfi\necho \"unexpected mise invocation: $*\" >&2\nexit 1\n", tmp, realBin)
+		testkit.WriteExecutable(t, fakeMise, miseStub, 0o755)
+		if err := os.Symlink(fakeMise, filepath.Join(shimDir, "copilot")); err != nil {
+			t.Fatal(err)
+		}
+		shimRes := testkit.Run(t, testkit.RunOpts{
+			Env:     []string{"HOME=" + tmp, "MISE_DATA_DIR=" + shimData, "PATH=" + installsLeak + ":" + shimDir + ":/usr/bin:/bin"},
+			Timeout: 10 * time.Second,
+		}, dotHarness, "copilot", "--version")
+		if shimRes.ExitCode != 0 {
+			t.Fatalf("dot-harness failed to bypass mise shim: %+v", shimRes)
+		}
+		out := make(map[string]string)
+		for _, line := range splitLines(shimRes.Stdout) {
+			if k, v, ok := strings.Cut(line, "="); ok {
+				out[k] = v
+			}
+		}
+		if out["BIN"] != "real" || out["LOGIN"] != "1" || out["TELEM"] != "true" || out["ARGS"] != "--version" {
+			t.Fatalf("unexpected shim bypass output: %v", out)
+		}
+		gotPath := strings.Split(out["PATH"], ":")
+		if gotPath[0] != shimDir || slices.Contains(gotPath, installsLeak) {
+			t.Fatalf("shim bypass leaked installs or lost shims-first PATH: %v", gotPath)
+		}
+	})
+
+	t.Run("preserves_explicit_env_and_deactivates_mise_diff", func(t *testing.T) {
 		t.Parallel()
 		explicitDir := filepath.Join(tmp, "explicit-bin")
 		testkit.WriteExecutable(t, filepath.Join(explicitDir, "env-harness"), "#!/bin/sh\nprintf \"%s|%s|%s|%s|%s\\n\" \"${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-unset}\" \"${GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE:-unset}\" \"${GOOGLE_WORKSPACE_CLI_TOKEN:-unset}\" \"${GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND:-unset}\" \"${BRAIN_GWS_READONLY:-unset}\"\n", 0o755)
-		envRes := testkit.Run(t, testkit.RunOpts{
-			Env: []string{
+		for _, extra := range [][]string{nil, {"__MISE_SHIM=1"}, {"__MISE_ENV_CACHE_KEY=abc"}} {
+			env := append([]string{
 				"HOME=" + tmp,
 				"PATH=" + explicitDir + ":/usr/bin:/bin",
 				"GOOGLE_WORKSPACE_CLI_CONFIG_DIR=" + filepath.Join(tmp, "gws-explicit"),
@@ -244,31 +325,60 @@ func TestDotHarnessExitCodesAndMiseDataDir(t *testing.T) {
 				"GOOGLE_WORKSPACE_CLI_TOKEN=tok-explicit",
 				"GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file",
 				"BRAIN_GWS_READONLY=require",
+			}, extra...)
+			envRes := testkit.Run(t, testkit.RunOpts{Env: env, Timeout: 10 * time.Second}, dotHarness, "env-harness")
+			want := filepath.Join(tmp, "gws-explicit") + "|/tmp/creds.json|tok-explicit|file|require\n"
+			if envRes.ExitCode != 0 || envRes.Stdout != want {
+				t.Fatalf("dot-harness dropped explicit env (%v): got=%q want=%q res=%+v", extra, envRes.Stdout, want, envRes)
+			}
+		}
+
+		miseBin, err := exec.LookPath("mise")
+		if err != nil {
+			t.Skip("mise not on PATH")
+		}
+		isoHome := t.TempDir()
+		repoDir := filepath.Join(isoHome, "repo")
+		if err := os.MkdirAll(repoDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		repoMise := "[env]\nREPO_CUSTOM = \"from-repo\"\nGOOGLE_WORKSPACE_CLI_CONFIG_DIR = \"/tmp/repo-gws\"\nBRAIN_GWS_READONLY = \"require\"\n"
+		if err := os.WriteFile(filepath.Join(repoDir, "mise.toml"), []byte(repoMise), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		isoEnv := []string{
+			"HOME=" + isoHome,
+			"MISE_CONFIG_DIR=" + filepath.Join(isoHome, "mise-cfg"),
+			"MISE_DATA_DIR=" + filepath.Join(isoHome, "mise-data"),
+			"MISE_CACHE_DIR=" + filepath.Join(isoHome, "mise-cache"),
+			"MISE_STATE_DIR=" + filepath.Join(isoHome, "mise-state"),
+			"PATH=" + explicitDir + ":" + filepath.Dir(miseBin) + ":/usr/bin:/bin",
+		}
+		trustRes := testkit.Run(t, testkit.RunOpts{Env: isoEnv, Timeout: 10 * time.Second}, miseBin, "trust", filepath.Join(repoDir, "mise.toml"))
+		if trustRes.ExitCode != 0 {
+			t.Fatalf("mise trust failed: %+v", trustRes)
+		}
+		probe := filepath.Join(explicitDir, "deact-probe")
+		testkit.WriteExecutable(t, probe, "#!/bin/sh\nprintf \"%s|%s|%s|%s|%s\\n\" \"${REPO_CUSTOM:-unset}\" \"${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-unset}\" \"${BRAIN_GWS_READONLY:-unset}\" \"${EXPLICIT_KEEP:-unset}\" \"${__MISE_DIFF:-unset}\"\n", 0o755)
+		fishScript := fmt.Sprintf(
+			`set -gx EXPLICIT_KEEP stay; mise activate fish | source; cd %q; __mise_env_eval; %q deact-probe`,
+			repoDir, dotHarness,
+		)
+		deactRes := runFishNoCfg(t, fishScript, fishOpts{env: isoEnv, timeout: 15 * time.Second})
+		if deactRes.ExitCode != 0 || deactRes.Stdout != "unset|unset|unset|stay|unset\n" {
+			t.Fatalf("mise deactivate did not clear repo env cleanly: %+v", deactRes)
+		}
+
+		noMiseRes := testkit.Run(t, testkit.RunOpts{
+			Env: []string{
+				"HOME=" + tmp,
+				"PATH=" + explicitDir + ":/usr/bin:/bin",
+				"__MISE_DIFF=eJyr",
 			},
 			Timeout: 10 * time.Second,
 		}, dotHarness, "env-harness")
-		want := filepath.Join(tmp, "gws-explicit") + "|/tmp/creds.json|tok-explicit|file|require\n"
-		if envRes.ExitCode != 0 || envRes.Stdout != want {
-			t.Fatalf("dot-harness dropped explicit gws env: got=%q want=%q res=%+v", envRes.Stdout, want, envRes)
-		}
-
-		for _, marker := range []string{"__MISE_SHIM=1", "__MISE_ENV_CACHE_KEY=abc"} {
-			strippedRes := testkit.Run(t, testkit.RunOpts{
-				Env: []string{
-					"HOME=" + tmp,
-					"PATH=" + explicitDir + ":/usr/bin:/bin",
-					marker,
-					"GOOGLE_WORKSPACE_CLI_CONFIG_DIR=" + filepath.Join(tmp, "gws-repo-a"),
-					"GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE=/tmp/repo-a.json",
-					"GOOGLE_WORKSPACE_CLI_TOKEN=tok-repo-a",
-					"GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file",
-					"BRAIN_GWS_READONLY=require",
-				},
-				Timeout: 10 * time.Second,
-			}, dotHarness, "env-harness")
-			if strippedRes.ExitCode != 0 || strippedRes.Stdout != "unset|unset|unset|unset|unset\n" {
-				t.Fatalf("dot-harness failed to strip all gws env under %s: got=%q res=%+v", marker, strippedRes.Stdout, strippedRes)
-			}
+		if noMiseRes.ExitCode != 127 || !strings.Contains(noMiseRes.Stderr, "mise is required to deactivate mise environment") {
+			t.Fatalf("expected fail-closed exit 127 when __MISE_DIFF set without mise: %+v", noMiseRes)
 		}
 	})
 }

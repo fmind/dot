@@ -170,7 +170,7 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 		}
 		deny := toStringSlice(t, perms["deny"], "permissions.deny")
 		for _, want := range []string{
-			"read_file(" + filepath.Join(home, ".ssh") + ")",
+			"read_file(" + filepath.Join(home, ".ssh/id_ed25519") + ")",
 			"read_file(" + filepath.Join(home, ".config/dot/secrets") + ")",
 			"read_file(" + filepath.Join(home, ".gemini/antigravity-cli/antigravity-oauth-token") + ")",
 			"read_file(" + filepath.Join(home, ".pi/agent/mcp-auth.json") + ")",
@@ -248,7 +248,7 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 		}
 		deny := toStringSlice(t, grants["deny"], "globalPermissionGrants.deny")
 		for _, want := range []string{
-			"read_file(" + filepath.Join(home, ".ssh") + ")",
+			"read_file(" + filepath.Join(home, ".ssh/id_ed25519") + ")",
 			"read_file(" + filepath.Join(home, ".config/dot/secrets") + ")",
 			"read_file(" + filepath.Join(home, ".pi/agent/mcp-auth.json") + ")",
 			"read_file(.env)",
@@ -366,8 +366,7 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 		}
 		home := filepath.Join(root, "home")
 		wantDeny := []string{
-			"read_file(" + filepath.Join(home, ".aws") + ")",
-			"read_file(" + filepath.Join(home, ".azure") + ")",
+			"read_file(" + filepath.Join(home, ".aws/credentials") + ")",
 			"read_file(" + filepath.Join(home, ".cache/huggingface/stored_tokens") + ")",
 			"read_file(" + filepath.Join(home, ".cache/huggingface/token") + ")",
 			"read_file(" + filepath.Join(home, ".config/antigravity/plugin-secrets.json") + ")",
@@ -375,28 +374,25 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 			"read_file(" + filepath.Join(home, ".config/chezmoi/key.txt") + ")",
 			"read_file(" + filepath.Join(home, ".config/configstore/firebase-tools.json") + ")",
 			"read_file(" + filepath.Join(home, ".config/dot/secrets") + ")",
-			"read_file(" + filepath.Join(home, ".config/gcloud") + ")",
-			"read_file(" + filepath.Join(home, ".config/gh/hosts.yml") + ")",
+			"read_file(" + filepath.Join(home, ".config/gcloud/access_tokens.db") + ")",
+			"read_file(" + filepath.Join(home, ".config/gcloud/application_default_credentials.json") + ")",
+			"read_file(" + filepath.Join(home, ".config/gcloud/credentials.db") + ")",
 			"read_file(" + filepath.Join(home, ".config/gws") + ")",
-			"read_file(" + filepath.Join(home, ".config/pup") + ")",
-			"read_file(" + filepath.Join(home, ".databrickscfg") + ")",
-			"read_file(" + filepath.Join(home, ".docker/config.json") + ")",
 			"read_file(" + filepath.Join(home, ".gemini/antigravity-cli/antigravity-oauth-token") + ")",
 			"read_file(" + filepath.Join(home, ".gemini/antigravity/mcp_oauth_tokens.json") + ")",
 			"read_file(" + filepath.Join(home, ".gemini/oauth_creds.json") + ")",
 			"read_file(" + filepath.Join(home, ".git-credentials") + ")",
-			"read_file(" + filepath.Join(home, ".gnupg") + ")",
-			"read_file(" + filepath.Join(home, ".kube/config") + ")",
-			"read_file(" + filepath.Join(home, ".my.cnf") + ")",
+			"read_file(" + filepath.Join(home, ".gnupg/private-keys-v1.d") + ")",
 			"read_file(" + filepath.Join(home, ".netrc") + ")",
-			"read_file(" + filepath.Join(home, ".npmrc") + ")",
 			"read_file(" + filepath.Join(home, ".pgpass") + ")",
 			"read_file(" + filepath.Join(home, ".pi/agent/auth.json") + ")",
 			"read_file(" + filepath.Join(home, ".pi/agent/mcp-auth.json") + ")",
 			"read_file(" + filepath.Join(home, ".private.fish") + ")",
-			"read_file(" + filepath.Join(home, ".pypirc") + ")",
 			"read_file(" + filepath.Join(home, ".sonar/sonarqube-cli/tokens.json") + ")",
-			"read_file(" + filepath.Join(home, ".ssh") + ")",
+			"read_file(" + filepath.Join(home, ".ssh/id_ecdsa") + ")",
+			"read_file(" + filepath.Join(home, ".ssh/id_ed25519") + ")",
+			"read_file(" + filepath.Join(home, ".ssh/id_ed25519_signing") + ")",
+			"read_file(" + filepath.Join(home, ".ssh/id_rsa") + ")",
 			"read_file(" + filepath.Join(home, ".terraform.d/credentials.tfrc.json") + ")",
 			"read_file(" + filepath.Join(home, ".vault-token") + ")",
 			"read_file(.env)",

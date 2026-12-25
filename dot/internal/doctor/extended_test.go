@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/app"
@@ -134,7 +135,7 @@ func TestDoctorTrustHygieneNonLocalForbiddenProjectHint(t *testing.T) {
 		t.Fatal(uerr)
 	}
 	c, ok := findCheck(doc.Checks, "agents", "trust-hygiene")
-	if !ok || c.Status != "fail" || strings.Contains(c.Details, "dot trust --prune") || !strings.Contains(c.Details, "non-local") {
+	if !ok || c.Status != "fail" || strings.Contains(c.Details, "dot trust prune") || !strings.Contains(c.Details, "non-local") {
 		t.Fatalf("unexpected non-local forbidden trust-hygiene result: %+v (%v)", c, ok)
 	}
 }
@@ -276,31 +277,62 @@ func TestDoctorBFCredentialsDir(t *testing.T) {
 	}
 }
 
-func TestDoctorOnlyAuthWithoutDeepSkipsCleanly(t *testing.T) {
-	t.Parallel()
+func TestDoctorOnlyAuthProbesWithoutDeep(t *testing.T) {
 	home := t.TempDir()
-	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	t.Setenv("HOME", home)
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+	t.Setenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "")
+	t.Setenv("CLOUDSDK_AUTH_ACCESS_TOKEN", "")
+	var out, errBuf bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	s.Home = home
-	if err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"auth"}, AsJSON: true}); err != nil {
-		t.Fatalf("doctor --only auth --json failed: %v", err)
+	var mu sync.Mutex
+	var probed []string
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) {
+			return "/usr/bin/" + name, name == "gh" || name == "gcloud" || name == "gws"
+		},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			base := filepath.Base(args[0])
+			mu.Lock()
+			probed = append(probed, base)
+			mu.Unlock()
+			switch base {
+			case "gh":
+				return runner.CommandResult{Stdout: `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"repo"}]}}`}, nil
+			case "gcloud":
+				return runner.CommandResult{Stdout: "ya29.token\n"}, nil
+			case "gws":
+				return runner.CommandResult{Stdout: `{"auth_method":"none","token_valid":false}`}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+	err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"auth"}, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("doctor --only auth --json expected SilentExitError(1), got %v", err)
 	}
 	var doc struct {
 		Passed bool                 `json:"passed"`
 		Checks []doctor.CheckResult `json:"checks"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatalf("decode doctor json: %v\n%s", err, out.String())
+	if uerr := json.Unmarshal(out.Bytes(), &doc); uerr != nil {
+		t.Fatalf("decode doctor json: %v\n%s", uerr, out.String())
 	}
-	if !doc.Passed || len(doc.Checks) != 1 || doc.Checks[0].Group != "auth" || doc.Checks[0].Name != "authentication" || doc.Checks[0].Status != "skip" {
-		t.Fatalf("unexpected doctor --only auth json: %+v", doc)
+	if doc.Passed || len(doc.Checks) == 0 || len(probed) == 0 {
+		t.Fatalf("expected live auth probes with passed=false, got probed=%v doc=%+v", probed, doc)
+	}
+	for _, c := range doc.Checks {
+		if c.Group != "auth" || c.Name == "authentication" || c.Status == "skip" {
+			t.Fatalf("unexpected skipped/non-auth check for --only auth: %+v", c)
+		}
 	}
 
 	out.Reset()
-	if err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"auth"}}); err != nil {
-		t.Fatalf("doctor --only auth text failed: %v", err)
-	}
-	if !strings.Contains(out.String(), "authentication") || !strings.Contains(out.String(), "SKIP") {
+	errBuf.Reset()
+	_ = doctor.Run(t.Context(), s, doctor.Options{Only: []string{"auth"}})
+	if !strings.Contains(out.String(), "auth") || strings.Contains(out.String(), "use --deep to probe providers") {
 		t.Fatalf("unexpected doctor --only auth text: %q", out.String())
 	}
 }

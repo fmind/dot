@@ -1,4 +1,4 @@
-package mise_test
+package misecheck_test
 
 import (
 	"bytes"
@@ -12,9 +12,9 @@ import (
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/misecheck"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
-	"github.com/fmind/dot/dot/internal/tool/mise"
 )
 
 func TestRunAuditFixableUnfixedAndDedupe(t *testing.T) {
@@ -39,11 +39,11 @@ func TestRunAuditFixableUnfixedAndDedupe(t *testing.T) {
 
 	var out, errBuf bytes.Buffer
 	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errBuf}
-	err := mise.RunAudit(t.Context(), st, mise.AuditOptions{Dirs: []string{"/proj"}, Global: true, AsJSON: true})
+	err := misecheck.RunAudit(t.Context(), st, misecheck.AuditOptions{Dirs: []string{"/proj"}, Global: true, AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1), got %v", err)
 	}
-	var got mise.AuditResult
+	var got misecheck.AuditResult
 	if uerr := json.Unmarshal(out.Bytes(), &got); uerr != nil {
 		t.Fatalf("unmarshal audit json: %v (%s)", uerr, out.String())
 	}
@@ -57,7 +57,7 @@ func TestRunAuditFixableUnfixedAndDedupe(t *testing.T) {
 	// Quiet JSON omits unfixed warnings.
 	out.Reset()
 	errBuf.Reset()
-	err = mise.RunAudit(t.Context(), st, mise.AuditOptions{Dirs: []string{"/proj"}, AsJSON: true, Quiet: true})
+	err = misecheck.RunAudit(t.Context(), st, misecheck.AuditOptions{Dirs: []string{"/proj"}, AsJSON: true, Quiet: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1) quiet, got %v", err)
 	}
@@ -71,7 +71,7 @@ func TestRunAuditFixableUnfixedAndDedupe(t *testing.T) {
 	// Text failure and clean pass.
 	out.Reset()
 	errBuf.Reset()
-	err = mise.RunAudit(t.Context(), st, mise.AuditOptions{Dirs: []string{"/proj"}})
+	err = misecheck.RunAudit(t.Context(), st, misecheck.AuditOptions{Dirs: []string{"/proj"}})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || !strings.Contains(out.String(), "fail:") || !strings.Contains(out.String(), "warn:") {
 		t.Fatalf("text fail = (err=%v, stdout=%q, stderr=%q)", err, out.String(), errBuf.String())
 	}
@@ -83,7 +83,7 @@ func TestRunAuditFixableUnfixedAndDedupe(t *testing.T) {
 			return runner.CommandResult{Stdout: cleanJSON}, nil
 		},
 	}
-	if err := mise.RunAudit(t.Context(), st, mise.AuditOptions{Dirs: []string{"."}}); err != nil || !strings.Contains(out.String(), "PASS mise audit") {
+	if err := misecheck.RunAudit(t.Context(), st, misecheck.AuditOptions{Dirs: []string{"."}}); err != nil || !strings.Contains(out.String(), "PASS mise audit") {
 		t.Fatalf("text pass = (err=%v, stdout=%q)", err, out.String())
 	}
 
@@ -96,7 +96,7 @@ func TestRunAuditFixableUnfixedAndDedupe(t *testing.T) {
 			return runner.CommandResult{ReturnCode: 1, Stdout: `{"vulnerabilities":[{"tool":"jq","version":"1.7.0","id":"GHSA-9","fixed":null}]}`}, nil
 		},
 	}
-	if err := mise.RunAudit(t.Context(), st, mise.AuditOptions{}); err != nil || !strings.Contains(out.String(), "1 unfixed advisory") {
+	if err := misecheck.RunAudit(t.Context(), st, misecheck.AuditOptions{}); err != nil || !strings.Contains(out.String(), "1 unfixed advisory") {
 		t.Fatalf("unfixed text = (err=%v, stdout=%q)", err, out.String())
 	}
 }
@@ -116,7 +116,7 @@ func TestParseAuditOutputErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := mise.ParseAuditOutput("proj", tc.res); err == nil {
+			if _, err := misecheck.ParseAuditOutput("proj", tc.res); err == nil {
 				t.Fatalf("expected error for %s", tc.name)
 			}
 		})

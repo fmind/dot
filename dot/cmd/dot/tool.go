@@ -7,12 +7,10 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/tool/github"
 	"github.com/fmind/dot/dot/internal/tool/gws"
 	"github.com/fmind/dot/dot/internal/tool/maildraft"
-	"github.com/fmind/dot/dot/internal/tool/mise"
 )
 
 func missingSubcommandAction(group string, valid []string) cli.ActionFunc {
@@ -37,7 +35,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:                      "baseline",
 				Usage:                     "Check or apply the solo-maintainer GitHub settings baseline",
 				ArgsUsage:                 "[OWNER/REPO]",
-				Description:               "Defaults to a GET-only check; writes idempotently only with --apply. Always emits JSON on stdout and JSON error envelopes on stderr.",
+				Description:               "Defaults to a GET-only check; writes idempotently only with --apply. Always emits JSON on stdout and JSON error envelopes on stderr.\n\nExamples: dot tool github baseline owner/repo · dot tool github baseline --owner fmind --apply · dot tool github baseline owner/repo --secret HOMEBREW_TAP_TOKEN",
 				DisableSliceFlagSeparator: true,
 				Metadata:                  alwaysJSONMeta(false),
 				Flags: []cli.Flag{
@@ -48,7 +46,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.StringSliceFlag{Name: "disable", Usage: "Turn a sidebar feature off (repeatable: issues, wiki, projects, discussions)"},
 					&cli.StringSliceFlag{Name: "secret", Usage: "Ensure GitHub 'release' environment secret NAME exists (sync from dot secret on --apply; repeatable)"},
 					&cli.BoolFlag{Name: "skip-sha-pinning", Usage: "Leave the SHA-pin requirement unchanged"},
-					jsonFlag(),
+					alwaysJSONFlag(),
 					quietFlag(),
 				},
 				OnUsageError: onUsage,
@@ -76,18 +74,18 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
 		Name:         "gws",
-		Usage:        "Google Workspace payload, extraction, and Drive upload helpers",
+		Usage:        "Google Workspace payload, Docs extraction, Drive upload, and Gmail draft helpers",
 		Flags:        nil,
 		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("gws", []string{"chat-body", "docs-text", "drive-upload"}),
+		Action:       missingSubcommandAction("gws", []string{"chat-body", "docs-text", "drive-upload", "mail-draft"}),
 		Commands: []*cli.Command{
 			{
 				Name:         "chat-body",
 				Usage:        "Prepare a validated Google Chat text request JSON payload without sending",
 				ArgsUsage:    "<input>",
-				Description:  "Always emits JSON on stdout and JSON error envelopes on stderr.",
+				Description:  "Always emits JSON on stdout and JSON error envelopes on stderr. Pass '-' to read stdin.\n\nExamples: dot tool gws chat-body message.txt · dot tool gws chat-body message.md --syntax markdown",
 				Metadata:     alwaysJSONMeta(true),
-				Flags:        []cli.Flag{&cli.StringFlag{Name: "syntax", Value: "chat", Usage: "Markup mode: chat or markdown"}, &cli.StringFlag{Name: "thread", Usage: "Existing spaces/SPACE/threads/THREAD resource name"}, jsonFlag()},
+				Flags:        []cli.Flag{&cli.StringFlag{Name: "syntax", Value: "chat", Usage: "Markup mode: chat or markdown"}, &cli.StringFlag{Name: "thread", Usage: "Existing spaces/SPACE/threads/THREAD resource name"}, alwaysJSONFlag()},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -105,9 +103,9 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "docs-text",
 				Usage:        "Extract labeled text sections from saved Google Docs JSON",
 				ArgsUsage:    "<input>",
-				Description:  "Always emits JSON on stdout and JSON error envelopes on stderr.",
+				Description:  "Always emits JSON on stdout and JSON error envelopes on stderr. Pass '-' to read stdin.\n\nExamples: dot tool gws docs-text document.json · dot tool gws docs-text - < document.json",
 				Metadata:     alwaysJSONMeta(true),
-				Flags:        []cli.Flag{jsonFlag()},
+				Flags:        []cli.Flag{alwaysJSONFlag()},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -117,10 +115,11 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				},
 			},
 			{
-				Name:      "drive-upload",
-				Usage:     "Upload or upsert a local file to Google Drive via isolated gws with read-back checks",
-				ArgsUsage: "<source>",
-				Metadata:  fishMeta(true),
+				Name:        "drive-upload",
+				Usage:       "Upload or upsert a local file to Google Drive via isolated gws with read-back checks",
+				ArgsUsage:   "<source>",
+				Description: "Runs gws inside a private .env-free temp directory with MD5, size, and MIME read-back verification.\n\nExamples: dot tool gws drive-upload report.html --drive-folder FOLDER_ID --dry-run --json",
+				Metadata:    fishMeta(true),
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "drive-folder", Usage: "Target Drive folder ID"},
 					&cli.StringFlag{Name: "file-id", Usage: "Existing Drive file ID to update in place"},
@@ -154,23 +153,11 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					})
 				},
 			},
-		},
-	}
-}
-
-func mailToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
-	return &cli.Command{
-		Name:         "mail",
-		Usage:        "Rich HTML Gmail draft composition helpers",
-		Flags:        nil,
-		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("mail", []string{"draft"}),
-		Commands: []*cli.Command{
 			{
-				Name:                      "draft",
+				Name:                      "mail-draft",
 				Usage:                     "Create or update a rich HTML multipart Gmail draft without sending",
 				ArgsUsage:                 "<input>",
-				Description:               "Always emits JSON on stdout and JSON error envelopes on stderr.",
+				Description:               "Always emits JSON on stdout and JSON error envelopes on stderr. Never sends mail.\n\nExamples: dot tool gws mail-draft body.html --reply-to MESSAGE_ID --dry-run · dot tool gws mail-draft body.html --to alice@example.com --subject 'Subject'",
 				DisableSliceFlagSeparator: true,
 				Metadata:                  alwaysJSONMeta(true, "attach"),
 				Flags: []cli.Flag{
@@ -185,7 +172,7 @@ func mailToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.StringFlag{Name: "draft-id", Usage: "Update an existing Gmail draft ID in place"},
 					&cli.StringSliceFlag{Name: "attach", Aliases: []string{"a"}, Usage: "Attach a file (repeatable)"},
 					dryRunFlag("Validate and preview draft payload without writing"),
-					jsonFlag(),
+					alwaysJSONFlag(),
 				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -216,55 +203,17 @@ func mailToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	}
 }
 
-func miseToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
-	return &cli.Command{
-		Name:         "mise",
-		Usage:        "Project mise lockfile audit helpers",
-		Flags:        nil,
-		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("mise", []string{"audit"}),
-		Commands: []*cli.Command{
-			{
-				Name:                      "audit",
-				Usage:                     "Audit mise lockfiles, warning on unfixed advisories and failing on fixable ones",
-				DisableSliceFlagSeparator: true,
-				Metadata:                  fishMeta(false, "dir"),
-				Flags: []cli.Flag{
-					&cli.StringSliceFlag{Name: "dir", Usage: "Project directory containing mise.lock (repeatable; defaults to current directory)"},
-					&cli.BoolFlag{Name: "global", Usage: "Also audit the global workstation mise lock"},
-					jsonFlag(),
-					quietFlag(),
-				},
-				OnUsageError: onUsage,
-				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := app.NoArgs(c, "usage: dot tool mise audit [--dir DIR]... [--global] [--json] [--quiet]"); err != nil {
-						return err
-					}
-					return mise.RunAudit(ctx, stateFrom(c, stdin, nil), mise.AuditOptions{
-						Dirs:   c.StringSlice("dir"),
-						Global: c.Bool("global"),
-						AsJSON: c.Bool("json"),
-						Quiet:  c.Bool("quiet"),
-					})
-				},
-			},
-		},
-	}
-}
-
 func toolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
 		Name:         "tool",
-		Usage:        "Run compiled first-party skill helper commands",
+		Usage:        "Run compiled first-party skill helpers (github, gws)",
 		Description:  "Ignores dot.yaml. Run dot tool <domain> <action> --help for contracts and schemas.",
 		Flags:        nil,
 		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("tool", []string{"github", "gws", "mail", "mise"}),
+		Action:       missingSubcommandAction("tool", []string{"github", "gws"}),
 		Commands: []*cli.Command{
 			githubToolCmd(stdin, onUsage),
 			gwsToolCmd(stdin, onUsage),
-			mailToolCmd(stdin, onUsage),
-			miseToolCmd(stdin, onUsage),
 		},
 	}
 }

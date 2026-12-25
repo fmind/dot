@@ -50,7 +50,7 @@ func rootFlags() []cli.Flag {
 			Name:    "version",
 			Aliases: []string{"V"},
 			Local:   true,
-			Usage:   "print the version",
+			Usage:   "Print the version",
 		},
 	}
 }
@@ -73,6 +73,14 @@ func jsonFlag() cli.Flag {
 	}
 }
 
+func alwaysJSONFlag() cli.Flag {
+	return &cli.BoolFlag{
+		Name:    "json",
+		Aliases: []string{"j"},
+		Usage:   "Emit deterministic structured JSON (default; no-op)",
+	}
+}
+
 func quietFlag() cli.Flag {
 	return &cli.BoolFlag{
 		Name:    "quiet",
@@ -85,6 +93,15 @@ func dryRunFlag(usage string) cli.Flag {
 	return &cli.BoolFlag{
 		Name:    "dry-run",
 		Aliases: []string{"n"},
+		Usage:   usage,
+	}
+}
+
+func localDryRunFlag(usage string) cli.Flag {
+	return &cli.BoolFlag{
+		Name:    "dry-run",
+		Aliases: []string{"n"},
+		Local:   true,
 		Usage:   usage,
 	}
 }

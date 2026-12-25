@@ -1,6 +1,5 @@
 # Docs: https://mise.jdx.dev/shell-setup.html
 # Managed marker blocks merged into login and interactive shell profiles by `dot sync`.
-
 - target: ~/.bashrc
   blocks:
     - name: mise-bash-path

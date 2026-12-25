@@ -1,12 +1,11 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jesseduffield/lazygit/master/schema/config.json
 # Docs: https://github.com/jesseduffield/lazygit/blob/master/docs/Config.md
-
 disableStartupPopups: true
 git:
   diffContextSize: 7
   diffRenderers:
     - name: delta
-      command: delta --paging=never --side-by-side=120
+      command: delta --paging=never --side-by-side=hunk,120
     - name: delta unified
       command: delta --paging=never --side-by-side=false
 gui:

@@ -1,12 +1,11 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Shared launcher for coding-agent harnesses: puts mise shims first, strips mise
-# installs/* entries and hook state, clears mise-inherited GOOGLE_WORKSPACE_CLI_*
-# and BRAIN_GWS_READONLY when launched from a mise-activated shell (because agy
-# sharedServer spans repos so each subshell/CLI re-resolves per-repo mise.toml),
-# preserves explicit non-mise overrides, and disables prompts and pagers.
-set -eu
+# installs/* entries, bypasses mise shims via `mise which` (so shims stay first
+# and repo pins do not leak), deactivates mise-inherited env via `mise deactivate`,
+# preserves explicit user overrides, and disables prompts and pagers.
+set -euo pipefail
 
-if [ "$#" -lt 1 ]; then
+if [[ $# -lt 1 ]]; then
   echo "usage: dot-harness <tool> [args...]" >&2
   exit 2
 fi
@@ -14,39 +13,27 @@ fi
 tool="$1"
 shift
 
-mise_data="${MISE_DATA_DIR:-${HOME}/.local/share/mise}"
+mise_data="${MISE_DATA_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mise}"
 xdg_config="${XDG_CONFIG_HOME:-${HOME}/.config}"
 shims="${mise_data}/shims"
 
 clean_path=""
-if [ -d "${shims}" ]; then
+if [[ -d ${shims} ]]; then
   clean_path="${shims}"
 fi
 
 rest="${PATH:-}"
-while [ -n "${rest}" ]; do
-  case "${rest}" in
-  *:*)
-    entry="${rest%%:*}"
+while [[ -n ${rest} ]]; do
+  entry="${rest%%:*}"
+  if [[ ${rest} == *:* ]]; then
     rest="${rest#*:}"
-    ;;
-  *)
-    entry="${rest}"
+  else
     rest=""
-    ;;
-  esac
-  if [ -z "${entry}" ] || [ "${entry}" = "${shims}" ]; then
+  fi
+  if [[ -z ${entry} || ${entry} == "${shims}" || ${entry} == "${mise_data}/installs/"* ]]; then
     continue
   fi
-  case "${entry}" in
-  "${mise_data}/installs/"*) continue ;;
-  *) ;;
-  esac
-  if [ -z "${clean_path}" ]; then
-    clean_path="${entry}"
-  else
-    clean_path="${clean_path}:${entry}"
-  fi
+  clean_path="${clean_path:+${clean_path}:}${entry}"
 done
 
 bin="$(PATH="${clean_path}" command -v -- "${tool}")" || {
@@ -54,18 +41,48 @@ bin="$(PATH="${clean_path}" command -v -- "${tool}")" || {
   exit 127
 }
 
-if [ -n "${MISE_SHELL:-}${__MISE_DIFF:-}${__MISE_ORIG_PATH:-}${__MISE_SESSION:-}${__MISE_SHIM:-}${__MISE_ENV_CACHE_KEY:-}" ]; then
-  if PATH="${clean_path}" command -v awk >/dev/null 2>&1; then
-    gws_vars="$(PATH="${clean_path}" awk 'BEGIN { for (k in ENVIRON) if (k ~ /^GOOGLE_WORKSPACE_CLI_[A-Za-z0-9_]*$/) printf "%s:", k }')"
-    while [ -n "${gws_vars}" ]; do
-      var="${gws_vars%%:*}"
-      gws_vars="${gws_vars#*:}"
-      if [ -n "${var}" ]; then
-        unset "${var}"
-      fi
-    done
+mise_bin=""
+if [[ ${bin} == "${shims}/"* && -L ${bin} ]]; then
+  target="$(readlink "${bin}")"
+  if [[ ${target} == "mise" || ${target} == */mise ]]; then
+    if [[ ${target} == /* && -x ${target} ]]; then
+      mise_bin="${target}"
+    else
+      mise_bin="$(PATH="${clean_path}" command -v -- mise || true)"
+    fi
+    if [[ -z ${mise_bin} ]]; then
+      printf 'dot-harness: %s: mise is required to bypass shim %s\n' "${tool}" "${bin}" >&2
+      exit 127
+    fi
+    # Resolve from HOME so launching inside an untrusted repo neither fails nor auto-trusts it.
+    resolved="$(PATH="${clean_path}" "${mise_bin}" -C "${HOME}" which -- "${tool}" </dev/null)" || {
+      printf 'dot-harness: %s: failed to resolve mise shim\n' "${tool}" >&2
+      exit 127
+    }
+    if [[ -z ${resolved} || ! -x ${resolved} ]]; then
+      printf 'dot-harness: %s: resolved binary is not executable: %s\n' "${tool}" "${resolved}" >&2
+      exit 127
+    fi
+    bin="${resolved}"
   fi
-  unset GOOGLE_WORKSPACE_CLI_CONFIG_DIR GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE GOOGLE_WORKSPACE_CLI_TOKEN BRAIN_GWS_READONLY
+fi
+
+if [[ -n ${__MISE_DIFF:-} ]]; then
+  if [[ -z ${mise_bin} ]]; then
+    mise_bin="$(PATH="${clean_path}" command -v -- mise || true)"
+  fi
+  if [[ -z ${mise_bin} ]]; then
+    printf 'dot-harness: %s: mise is required to deactivate mise environment\n' "${tool}" >&2
+    exit 127
+  fi
+  deact="$(MISE_SHELL=bash "${mise_bin}" deactivate </dev/null)" || {
+    printf 'dot-harness: failed to deactivate mise environment\n' >&2
+    exit 1
+  }
+  # mise deactivate's PROMPT_COMMAND array loop references _mise_pc when empty under set -u.
+  set +u
+  eval "${deact}"
+  set -u
 fi
 unset MISE_SHELL __MISE_DIFF __MISE_ORIG_PATH __MISE_SESSION __MISE_SHIM __MISE_ENV_CACHE_KEY
 
@@ -81,13 +98,23 @@ export "PATH=${clean_path}" \
   AWS_PAGER="" \
   BAT_PAGING=never
 
-if [ -f "${xdg_config}/bat/agent.conf" ]; then
+if [[ -f "${xdg_config}/bat/agent.conf" ]]; then
   export "BAT_CONFIG_PATH=${xdg_config}/bat/agent.conf"
 fi
 
-# Inside Zellij, let OSC 7501 own Copilot desktop alerts.
-if [ "${tool}" = "copilot" ] && [ -n "${ZELLIJ+x}" ]; then
-  export COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=1
-fi
+case "${tool}" in
+copilot)
+  export COPILOT_DISABLE_LOGIN_SHELL_ENV=1 \
+    COPILOT_TELEMETRY_DISABLED=true
+  # Inside Zellij, let OSC 7501 own Copilot desktop alerts.
+  if [[ -n ${ZELLIJ+x} ]]; then
+    export COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=1
+  fi
+  ;;
+pi)
+  export PI_SKIP_VERSION_CHECK=1
+  ;;
+*) ;;
+esac
 
 exec "${bin}" "$@"

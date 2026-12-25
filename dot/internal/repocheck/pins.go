@@ -75,9 +75,13 @@ func ReadSingleLockedVersion(lock map[string]any, name string) string {
 // LoadCanonicalPins reads min_version, vars.govulncheck_version, and canonical tool pins from a dot source directory.
 func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if !isValidDotSource(source) {
+		hint := "Pass --source <dir> or set CHEZMOI_SOURCE_DIR to your fmind/dot checkout."
+		if filepath.Base(source) == "dot" && isValidDotSource(filepath.Dir(source)) {
+			hint = "Pass --source .. when running with go -C dot."
+		}
 		return CanonicalPins{}, errs.NewNotFound(
 			"dot source checkout not found at "+source,
-			"Pass --source <dir> or set CHEZMOI_SOURCE_DIR to your fmind/dot checkout.",
+			hint,
 		)
 	}
 	rootFS, err := os.OpenRoot(source)

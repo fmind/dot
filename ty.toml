@@ -5,9 +5,13 @@
 output-format = "concise"
 
 [src]
+# Exclude templates that import third-party packages; all other Python scripts and templates are checked without deps.
 exclude = [
-  "skills/*/templates",
-  "skills/*/references/*/templates",
+  "skills/mlops/templates/pipeline.py",
+  "skills/mlops/templates/settings.py",
+  "skills/python/references/fastapi/templates/conftest.py",
+  "skills/python/references/foundation/templates/telemetry.py",
+  "skills/write/references/html/templates/page.py",
 ]
 
 [analysis]

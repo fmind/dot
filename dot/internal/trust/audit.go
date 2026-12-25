@@ -39,7 +39,7 @@ type AuditReport struct {
 	Projects  []AuditProject `json:"projects"`
 }
 
-// PrunedEntry describes one trust entry removed (or planned for removal) by `dot trust --prune`.
+// PrunedEntry describes one trust entry removed (or planned for removal) by `dot trust prune`.
 type PrunedEntry struct {
 	Path      string   `json:"path"`
 	Reason    string   `json:"reason"`

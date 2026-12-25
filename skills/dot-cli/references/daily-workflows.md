@@ -30,20 +30,23 @@ dot doctor --headroom --details
 
 - **Explicit paths**: Bypass workspace discovery.
 - **`dot check diff`**: Scans diffs (`--staged` for index) and untracked tests for skips, suppressions, and weakened gates.
-- **`dot check repo`**: Audits `fmind/dot` pins, baseline configs, and context budgets.
+- **`dot check mise`**: Audits `mise.lock` files (`--dir`, `--global`), warning on unfixed advisories and failing on fixable ones.
+- **`dot check repo`**: Audits `fmind/dot` pins, baseline configs, and local context budgets (use `dot context [PATH]` for global + local).
 - **`dot check skill <dir>`**: Static skill audit per [skill-security-review](../../code-security/references/skill-security-review.md).
-- **`dot config`**: Shows settings (`--check` validates `dot.yaml` and `dot.*.yaml`, `init` writes `0600` starter YAML).
+- **`dot config`**: Shows settings (`show` alias, `--check` validates `dot.yaml` and `dot.*.yaml`, `init` writes `0600` starter YAML).
 - **`dot review`**: Headless `agy` review per [headless-review](../../agent-harnesses/references/headless-review.md) (text default, `-j`, `--fail-on`, `--dry-run`, `-q`).
 - **`dot status`**: Cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS).
 - **`dot privacy`**: Scans files, symlinks, and commits (or `--staged`) for private tokens.
 - **`dot pull`**: Fast-forwards clean repos only (`-n`/`--dry-run` previews from cached refs).
-- **`dot sync`**: Syncs `configs/`, shell blocks, and skill links offline (`--diff`, `--check`).
+- **`dot sync`**: Syncs `configs/`, shell blocks, and skill links offline (`--dry-run`, `--diff`, `--check`).
 - **Hooks**: `chezmoi apply` (not `dot sync`) runs `run_onchange_after_*` scripts.
 
 ```bash
 dot check repo -q
 dot check diff --staged -q
 dot check diff --base origin/main -q
+dot check mise --global
+dot config show
 dot config --check -q
 dot config init --dry-run
 dot review --dry-run
@@ -51,6 +54,7 @@ dot review --base origin/main --agent code --agent security --fail-on block --js
 dot status --fetch --json
 dot privacy --staged -q
 dot pull --dry-run -q
+dot sync --dry-run --json
 # authorized fast-forward:
 dot pull .
 ```
@@ -60,19 +64,19 @@ dot pull .
 - **Harnesses**: `dot trust [PATH...]` updates Antigravity, Copilot, and Pi configs (refusing `$HOME` and ancestors).
 - **Remote Control**: Registers `trust.agy_projects` matches as `local-<slug>`.
 - **Scoping**: `all` trusts `trust.github_owners` repos under `pull.directories`. Explicit paths trust any folder.
-- **Audit and checks**: `--check PATH` verifies trust, `--list` flags stale/temp entries, and `--prune` removes them (`--dry-run` previews).
+- **Audit and checks**: `dot trust check [PATH...]` verifies trust, `dot trust list` (`ls`) flags stale/temp entries, and `dot trust prune` removes them (`--dry-run` previews).
 - **Mise trust**: Separate via `mise trust` or `~/.config/mise/conf.d/trust.toml`.
 
 ```bash
-dot trust --list
-dot trust --prune --dry-run
+dot trust list
+dot trust prune --dry-run
 # authorized folder trust:
 dot trust all ~/.local/share/chezmoi
 ```
 
 ## Skill helpers and completions
 
-- **`dot tool <domain> <action>`**: Helpers for `github` (`baseline`), `gws` (`chat-body`, `docs-text`, `drive-upload`), `mail` (`draft`), and `mise` (`audit`).
+- **`dot tool <domain> <action>`**: Helpers for `github` (`baseline`) and `gws` (`chat-body`, `docs-text`, `drive-upload`, `mail-draft`).
 - **`dot completion fish`**: Emits declarative `complete -c dot` rules per [dot-development](https://github.com/fmind/dot/blob/main/.agents/skills/dot-development/SKILL.md).
 
 ## Documentation

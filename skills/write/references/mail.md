@@ -9,13 +9,13 @@ Create rich HTML Gmail drafts for user review.
 
 **Never send**: even a "send" request yields only a draft and handoff.
 
-[gws](../../gws/SKILL.md) owns auth, and `dot tool mail draft` enforces multipart MIME, HTML, signatures, quoting, and read-back.
+[gws](../../gws/SKILL.md) owns auth, and `dot tool gws mail-draft` enforces multipart MIME, HTML, signatures, quoting, and read-back.
 
 ## Standards
 
-- **Rich HTML multipart only**: Let `dot tool mail draft` wrap `text/plain` and `<div dir="ltr">` `text/html` (`gws gmail +send` and `+reply` omit multipart and `sendAs` signatures).
-- **Signature injection**: `dot tool mail draft` fetches `users.settings.sendAs` for `<sender_email>` and injects `.gmail_signature`.
-- **Reply continuity**: `dot tool mail draft` sets `threadId`, `Subject` (`Re: ...`), `In-Reply-To`, `References`, and `.gmail_quote_container`.
+- **Rich HTML multipart only**: Let `dot tool gws mail-draft` wrap `text/plain` and `<div dir="ltr">` `text/html` (`gws gmail +send` and `+reply` omit multipart and `sendAs` signatures).
+- **Signature injection**: `dot tool gws mail-draft` fetches `users.settings.sendAs` for `<sender_email>` and injects `.gmail_signature`.
+- **Reply continuity**: `dot tool gws mail-draft` sets `threadId`, `Subject` (`Re: ...`), `In-Reply-To`, `References`, and `.gmail_quote_container`.
 
 ## Workflow
 
@@ -46,15 +46,15 @@ umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
 
 ### 4. Lint, dry-run, and create the draft
 
-- Write `$SCRATCH/body.html`, lint with Vale per [humanize](../../humanize/SKILL.md#pre-send-gate), and dry-run `dot tool mail draft` before creating or updating.
+- Write `$SCRATCH/body.html`, lint with Vale per [humanize](../../humanize/SKILL.md#pre-send-gate), and dry-run `dot tool gws mail-draft` before creating or updating.
 
 ```bash
 vale --no-global --config ~/.config/vale/.vale.ini --output=JSON "$SCRATCH/body.html"
 # reply (optional: --reply-all, --remove bob@example.com, --cc carol@example.com, -a report.pdf):
-dot tool mail draft "$SCRATCH/body.html" --reply-to MESSAGE_ID --dry-run
-dot tool mail draft "$SCRATCH/body.html" --reply-to MESSAGE_ID
+dot tool gws mail-draft "$SCRATCH/body.html" --reply-to MESSAGE_ID --dry-run
+dot tool gws mail-draft "$SCRATCH/body.html" --reply-to MESSAGE_ID
 # new thread (or --draft-id DRAFT_ID to update in place):
-dot tool mail draft "$SCRATCH/body.html" --to alice@example.com --subject 'Subject'
+dot tool gws mail-draft "$SCRATCH/body.html" --to alice@example.com --subject 'Subject'
 ```
 
 ### 5. Verify and hand off
@@ -66,7 +66,7 @@ dot tool mail draft "$SCRATCH/body.html" --to alice@example.com --subject 'Subje
 
 ### Draft lifecycle and attachments
 
-- **Draft-only boundary**: `dot tool mail draft` calls only `users.drafts.create` and `update`, never `messages.send` or `drafts.send`.
+- **Draft-only boundary**: `dot tool gws mail-draft` calls only `users.drafts.create` and `update`, never `messages.send` or `drafts.send`.
 - **Uncertain create recovery**: On uncertain create or read-back failure, check `gws gmail users drafts list` and rerun with `--draft-id`.
 - **Updates replace attachments**: `users.drafts.update` replaces the full MIME payload, so re-pass every `-a` file, `--reply-to`, and `--reply-all` with `--draft-id` and verify `readbackAttachments`.
 
