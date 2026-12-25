@@ -743,15 +743,6 @@ specifiers = ["latest"]
 [tools."npm:mermaid".provenance]
 repository = "github.com/mermaid-js/mermaid"
 
-[[tools."npm:playwright"]]
-version = "1.66.1"
-aube = { path = "locks/npm-playwright/1.66.1", digest = "sha256:9cf75116cebb7d938385103ceb8b306261ed1db0ad74c180476b061eaa335cad" }
-backend = "npm:playwright"
-specifiers = ["latest"]
-
-[tools."npm:playwright".provenance]
-repository = "github.com/microsoft/playwright"
-
 [[tools.pi]]
 version = "1.11.0"
 backend = "aqua:earendil-works/pi"
