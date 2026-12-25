@@ -23,7 +23,7 @@
     apply = true
 
 [diff]
-    pager = "delta --paging=never"
+    pager = {{ joinPath .chezmoi.homeDir ".local/bin/delta-tty" | quote }}
 
 [merge]
     command = {{ joinPath .chezmoi.homeDir ".local/bin/nvim-tty" | quote }}

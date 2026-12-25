@@ -1,0 +1,7 @@
+#!/bin/sh
+# Diff pager for chezmoi: use delta on interactive terminals, and pass plain
+# unified diffs through in pipes, TERM=dumb PTYs, or PAGER=cat agent shells.
+if [ -t 1 ] && [ "${TERM:-dumb}" != "dumb" ] && [ "${PAGER:-}" != "cat" ] && [ "${GIT_PAGER:-}" != "cat" ] && command -v delta >/dev/null 2>&1; then
+  exec delta --paging=never "$@"
+fi
+exec cat

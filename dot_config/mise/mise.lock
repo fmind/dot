@@ -574,6 +574,29 @@ url = "https://github.com/googleworkspace/cli/releases/download/v0.22.5/google-w
 url_api = "https://api.github.com/repos/googleworkspace/cli/releases/assets/385726972"
 provenance = "github-attestations"
 
+[[tools."github:resend/resend-cli"]]
+version = "2.36.0"
+backend = "github:resend/resend-cli"
+specifiers = ["latest"]
+
+[tools."github:resend/resend-cli"."platforms.linux-arm64"]
+checksum = "sha256:6c05df4d04022068384ace276314fa86798442f64d516135b46eb3b256ebe03d"
+url = "https://github.com/resend/resend-cli/releases/download/v2.36.0/resend-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/resend/resend-cli/releases/assets/922394818"
+provenance = "github-attestations"
+
+[tools."github:resend/resend-cli"."platforms.linux-x64"]
+checksum = "sha256:02a43ac7bf6d8cda2d99be67276112a8ea0fce9a145b41c81a6ee50b46d40b5d"
+url = "https://github.com/resend/resend-cli/releases/download/v2.36.0/resend-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/resend/resend-cli/releases/assets/922394813"
+provenance = "github-attestations"
+
+[tools."github:resend/resend-cli"."platforms.macos-arm64"]
+checksum = "sha256:32b3ec5f96de252f3269299cf4e8cd2140f685ff21ab58e28ec24ecad6fcfd73"
+url = "https://github.com/resend/resend-cli/releases/download/v2.36.0/resend-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/resend/resend-cli/releases/assets/922394812"
+provenance = "github-attestations"
+
 [[tools.go]]
 version = "1.27.5"
 backend = "core:go"
@@ -809,6 +832,52 @@ url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-a
 url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881325"
 provenance = "github-attestations"
 
+[[tools.shellcheck]]
+version = "0.12.0"
+backend = "aqua:koalaman/shellcheck"
+specifiers = ["latest"]
+
+[tools.shellcheck."platforms.linux-arm64"]
+checksum = "sha256:ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491"
+checksum_source = "mise-versions"
+url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.xz"
+url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569078"
+
+[tools.shellcheck."platforms.linux-x64"]
+checksum = "sha256:28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754"
+checksum_source = "mise-versions"
+url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz"
+url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569156"
+
+[tools.shellcheck."platforms.macos-arm64"]
+checksum = "sha256:4ea9ce683eb2a3350fb87940161b0c2c15e5d98dff3f410860401c9c9664c11a"
+checksum_source = "mise-versions"
+url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.aarch64.tar.xz"
+url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569010"
+
+[[tools.shfmt]]
+version = "3.15.0"
+backend = "aqua:mvdan/sh"
+specifiers = ["latest"]
+
+[tools.shfmt."platforms.linux-arm64"]
+checksum = "sha256:80d76b688845a088c186a33842ab92678de473535e8c4a52a8777d0c69bd435a"
+checksum_source = "mise-versions"
+url = "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_arm64"
+url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/817761931"
+
+[tools.shfmt."platforms.linux-x64"]
+checksum = "sha256:f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41"
+checksum_source = "mise-versions"
+url = "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64"
+url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/817762022"
+
+[tools.shfmt."platforms.macos-arm64"]
+checksum = "sha256:f47c095e05b61181986ae2043ff5025b6b7232ac194a75f519ab3f8e364653a9"
+checksum_source = "mise-versions"
+url = "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_darwin_arm64"
+url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/817762072"
+
 [[tools.starship]]
 version = "1.28.1"
 backend = "aqua:starship/starship"
@@ -923,29 +992,6 @@ checksum = "sha256:48f62ed034aa3a7978309579ac6ca00045e2ef0da73114e8af27cfd8e74dc
 checksum_source = "mise-versions"
 url = "https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-apple-darwin.tar.xz"
 url_api = "https://api.github.com/repos/typst/typst/releases/assets/480299147"
-
-[[tools.typstyle]]
-version = "0.15.4"
-backend = "aqua:typstyle-rs/typstyle"
-specifiers = ["latest"]
-
-[tools.typstyle."platforms.linux-arm64"]
-checksum = "sha256:c46356b416adacba3d5860f2bd17858204bf62e26ba52fbdb81e811079871f4e"
-checksum_source = "mise-versions"
-url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.4/typstyle-aarch64-unknown-linux-gnu"
-url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/839681172"
-
-[tools.typstyle."platforms.linux-x64"]
-checksum = "sha256:ac2069671cb114aa23fa922f7aca3344b5e982cdf97b78d8b577afc47ebe23c1"
-checksum_source = "mise-versions"
-url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.4/typstyle-x86_64-unknown-linux-gnu"
-url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/839680687"
-
-[tools.typstyle."platforms.macos-arm64"]
-checksum = "sha256:e9f38e51a2572e0c967038d5fe656278730e8233f6dce06b6c45792decbcb381"
-checksum_source = "mise-versions"
-url = "https://github.com/typstyle-rs/typstyle/releases/download/v0.15.4/typstyle-aarch64-apple-darwin"
-url_api = "https://api.github.com/repos/typstyle-rs/typstyle/releases/assets/839681445"
 
 [[tools.usage]]
 version = "7.7.0"

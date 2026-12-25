@@ -88,10 +88,6 @@ return {
       -- Gate Vale on an explicit project config so code-only repos stay quiet; this also overrides markdownlint-cli2.
       root_gated("vale", "vale", { ".vale.ini", "_vale.ini" })
       assign_ft({ "markdown", "markdown.mdx", "typst" }, { "vale" })
-      -- Only lint SQL when a repo declares .sqlfluff or .sqruff so project dialects stay explicit.
-      root_gated("sqlfluff", "sqlfluff", { ".sqlfluff" })
-      root_gated("sqruff", "sqruff", { ".sqruff" })
-      assign_ft({ "mysql", "plsql", "sql" }, { "sqlfluff", "sqruff" })
       -- Define golangci-lint v2 directly so nvim-lint's lazy __index never spawns
       -- `golangci-lint version` and `go env GOMOD` during LazyFile startup.
       local golangcilint = {

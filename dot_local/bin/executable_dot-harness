@@ -62,6 +62,8 @@ export "PATH=${clean_path}" \
   PAGER=cat \
   GIT_PAGER=cat \
   GH_PAGER=cat \
+  MANPAGER=cat \
+  AWS_PAGER="" \
   BAT_PAGING=never
 
 if [ -f "${xdg_config}/bat/agent.conf" ]; then

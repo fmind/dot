@@ -47,4 +47,3 @@ style = "bold gray"
 [character]
 vimcmd_replace_one_symbol = "[❮](bold bright-green)"
 vimcmd_replace_symbol = "[❮](bold bright-green)"
-vimcmd_visual_symbol = "[❮](bold orange)"

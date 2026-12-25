@@ -1,21 +1,7 @@
 # Docs: https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md#configuration-file
 
-# Share fd's global ignore list; keep only ripgrep-specific exclusions here.
+# Share fd's global ignore list so lockfile/minified skips honor `rg --no-ignore-files`.
 --ignore-file={{ joinPath .chezmoi.homeDir ".config/fd/ignore" }}
---glob=!*.map
---glob=!*.min.css
---glob=!*.min.js
---glob=!Cargo.lock
---glob=!aube-lock.yaml
---glob=!bun.lock
---glob=!flake.lock
---glob=!go.sum
---glob=!lazy-lock.json
---glob=!mise.lock
---glob=!package-lock.json
---glob=!pnpm-lock.yaml
---glob=!uv.lock
---glob=!yarn.lock
 --hidden
 --max-columns=500
 --max-columns-preview

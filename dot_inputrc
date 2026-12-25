@@ -19,13 +19,11 @@ set keymap vi-insert
 "\C-a": beginning-of-line
 "\C-e": end-of-line
 "\C-l": clear-screen
-"\C-r": reverse-search-history
 "\C-w": backward-kill-word
 "\e[A": history-search-backward
 "\e[B": history-search-forward
 
 set keymap vi-command
-"\C-l": clear-screen
 "\e[A": history-search-backward
 "\e[B": history-search-forward
 $endif

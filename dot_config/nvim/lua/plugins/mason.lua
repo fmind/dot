@@ -11,8 +11,6 @@ return {
           ["gofumpt"] = true,
           ["goimports"] = true,
           ["golangci-lint"] = true,
-          ["gomodifytags"] = true,
-          ["impl"] = true,
           ["markdown-toc"] = true,
           ["markdownlint-cli2"] = true,
         }

@@ -33,7 +33,7 @@ if status is-interactive
     # f:bf
     abbr -a f bf
     abbr -a fs "bf status"
-    abbr -a fw "bf status --watch"
+    abbr -a fw "bf watch"
     # g:git
     abbr -a g git
     abbr -a gl lazygit

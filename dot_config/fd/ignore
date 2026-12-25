@@ -1,5 +1,8 @@
 # Docs: https://github.com/sharkdp/fd#excluding-specific-files-or-directories
 
+*.map
+*.min.css
+*.min.js
 .DS_Store
 .cache/
 .git/
@@ -9,5 +12,11 @@
 .terraform/
 .ty_cache/
 .venv/
+*.lock
 __pycache__/
+aube-lock.yaml
+go.sum
+lazy-lock.json
 node_modules/
+package-lock.json
+pnpm-lock.yaml

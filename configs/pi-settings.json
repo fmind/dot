@@ -33,7 +33,6 @@
   },
   "managed": {
     "$schema": "https://pi.dev/schemas/settings.schema.json",
-    "cacheWarming": "idle",
     "defaultProjectTrust": "ask",
     "enableAnalytics": false,
     "theme": "fmind"
