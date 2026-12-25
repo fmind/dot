@@ -252,10 +252,10 @@ func TestModeValidationAndSpecShellSkillEdgeCases(t *testing.T) {
 	t.Run("expand_os_skip_and_mode_repair", func(t *testing.T) {
 		t.Parallel()
 		tmp := t.TempDir()
-		home := filepath.Join(tmp, "home")
 		if resolved, err := filepath.EvalSymlinks(tmp); err == nil {
-			home = filepath.Join(resolved, "home")
+			tmp = resolved
 		}
+		home := filepath.Join(tmp, "home")
 		src := filepath.Join(tmp, "src")
 		if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
 			t.Fatal(err)
@@ -480,10 +480,10 @@ func TestModeValidationAndSpecShellSkillEdgeCases(t *testing.T) {
 	t.Run("retired_skill_without_skill_md_pruned_and_empty_skills_safe", func(t *testing.T) {
 		t.Parallel()
 		tmp := t.TempDir()
-		home := filepath.Join(tmp, "home")
 		if resolved, err := filepath.EvalSymlinks(tmp); err == nil {
-			home = filepath.Join(resolved, "home")
+			tmp = resolved
 		}
+		home := filepath.Join(tmp, "home")
 		src := filepath.Join(tmp, "src")
 		leftover := filepath.Join(src, "skills/retired")
 		if err := os.MkdirAll(filepath.Join(src, "configs"), 0o755); err != nil {
