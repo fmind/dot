@@ -145,7 +145,7 @@ func resolveEffectiveVersion(name, specVer string, lockDoc map[string]any, hasLo
 	if !hasLock || (specVer != "latest" && !minorVerRe.MatchString(specVer)) {
 		return ""
 	}
-	if locked := readSingleLockedVersion(lockDoc, name); locked != "" {
+	if locked := ReadSingleLockedVersion(lockDoc, name); locked != "" {
 		return locked
 	}
 	if specVer == "latest" {

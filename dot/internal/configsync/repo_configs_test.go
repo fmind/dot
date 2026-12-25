@@ -360,42 +360,78 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 
 	t.Run("antigravity-deny-parity", func(t *testing.T) {
 		t.Parallel()
-		repoRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
+		root := t.TempDir()
+		if resolved, err := filepath.EvalSymlinks(root); err == nil {
+			root = resolved
+		}
+		home := filepath.Join(root, "home")
+		wantDeny := []string{
+			"read_file(" + filepath.Join(home, ".aws") + ")",
+			"read_file(" + filepath.Join(home, ".azure") + ")",
+			"read_file(" + filepath.Join(home, ".cache/huggingface/stored_tokens") + ")",
+			"read_file(" + filepath.Join(home, ".cache/huggingface/token") + ")",
+			"read_file(" + filepath.Join(home, ".config/antigravity/plugin-secrets.json") + ")",
+			"read_file(" + filepath.Join(home, ".config/bf/credentials") + ")",
+			"read_file(" + filepath.Join(home, ".config/chezmoi/key.txt") + ")",
+			"read_file(" + filepath.Join(home, ".config/dot/secrets") + ")",
+			"read_file(" + filepath.Join(home, ".config/gcloud") + ")",
+			"read_file(" + filepath.Join(home, ".config/gh/hosts.yml") + ")",
+			"read_file(" + filepath.Join(home, ".config/gws") + ")",
+			"read_file(" + filepath.Join(home, ".databrickscfg") + ")",
+			"read_file(" + filepath.Join(home, ".docker/config.json") + ")",
+			"read_file(" + filepath.Join(home, ".gemini/antigravity-cli/antigravity-oauth-token") + ")",
+			"read_file(" + filepath.Join(home, ".gemini/oauth_creds.json") + ")",
+			"read_file(" + filepath.Join(home, ".git-credentials") + ")",
+			"read_file(" + filepath.Join(home, ".gnupg") + ")",
+			"read_file(" + filepath.Join(home, ".kube/config") + ")",
+			"read_file(" + filepath.Join(home, ".my.cnf") + ")",
+			"read_file(" + filepath.Join(home, ".netrc") + ")",
+			"read_file(" + filepath.Join(home, ".npmrc") + ")",
+			"read_file(" + filepath.Join(home, ".pgpass") + ")",
+			"read_file(" + filepath.Join(home, ".pi/agent/auth.json") + ")",
+			"read_file(" + filepath.Join(home, ".pi/agent/mcp-auth.json") + ")",
+			"read_file(" + filepath.Join(home, ".private.fish") + ")",
+			"read_file(" + filepath.Join(home, ".pypirc") + ")",
+			"read_file(" + filepath.Join(home, ".sonar/sonarqube-cli/tokens.json") + ")",
+			"read_file(" + filepath.Join(home, ".ssh") + ")",
+			"read_file(" + filepath.Join(home, ".terraform.d/credentials.tfrc.json") + ")",
+			"read_file(" + filepath.Join(home, ".vault-token") + ")",
+			"read_file(.env)",
+			"read_file(.env.local)",
+			"read_file(.env.production)",
+			"read_file(.env.production.local)",
+		}
+		settingsOut, err := mergeRepoSpec(t, root, "antigravity-settings.json", `{}`, "linux")
+		if err != nil {
+			t.Fatal(err)
+		}
+		remoteOut, err := mergeRepoSpec(t, root, "antigravity-remote.json", `{"userSettings":{}}`, "linux")
 		if err != nil {
 			t.Fatal(err)
 		}
 		var settings struct {
-			Managed struct {
-				Permissions struct {
-					Deny []string `json:"deny"`
-				} `json:"permissions"`
-			} `json:"managed"`
+			Permissions struct {
+				Deny []string `json:"deny"`
+			} `json:"permissions"`
 		}
 		var remote struct {
-			Managed struct {
-				UserSettings struct {
-					GlobalPermissionGrants struct {
-						Deny []string `json:"deny"`
-					} `json:"globalPermissionGrants"`
-				} `json:"userSettings"`
-			} `json:"managed"`
+			UserSettings struct {
+				GlobalPermissionGrants struct {
+					Deny []string `json:"deny"`
+				} `json:"globalPermissionGrants"`
+			} `json:"userSettings"`
 		}
-		sb, err := os.ReadFile(filepath.Join(repoRoot, "configs", "antigravity-settings.json"))
-		if err != nil {
+		if err := json.Unmarshal([]byte(settingsOut), &settings); err != nil {
 			t.Fatal(err)
 		}
-		if err := json.Unmarshal(sb, &settings); err != nil {
+		if err := json.Unmarshal([]byte(remoteOut), &remote); err != nil {
 			t.Fatal(err)
 		}
-		rb, err := os.ReadFile(filepath.Join(repoRoot, "configs", "antigravity-remote.json"))
-		if err != nil {
-			t.Fatal(err)
+		if diff := cmp.Diff(wantDeny, settings.Permissions.Deny); diff != "" {
+			t.Fatalf("antigravity settings deny mismatch (-want +got):\n%s", diff)
 		}
-		if err := json.Unmarshal(rb, &remote); err != nil {
-			t.Fatal(err)
-		}
-		if diff := cmp.Diff(settings.Managed.Permissions.Deny, remote.Managed.UserSettings.GlobalPermissionGrants.Deny); diff != "" {
-			t.Fatalf("antigravity deny list mismatch (-settings +remote):\n%s", diff)
+		if diff := cmp.Diff(wantDeny, remote.UserSettings.GlobalPermissionGrants.Deny); diff != "" {
+			t.Fatalf("antigravity remote deny mismatch (-want +got):\n%s", diff)
 		}
 	})
 }

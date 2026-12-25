@@ -14,6 +14,7 @@ import (
 	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/trust"
@@ -105,35 +106,38 @@ func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResu
 	return CheckResult{Name: "git-signing", Status: "pass", Details: "ssh signing enabled (" + report.DisplayPathInHome(expanded, home) + ")", Condition: "healthy"}, nil
 }
 
-func resolveDoctorChezmoiSource(ctx context.Context, s *app.State) (string, bool, error) {
+func resolveDoctorChezmoiSource(ctx context.Context, s *app.State, home string) (src string, hasChezmoi bool, err error) {
+	if raw := strings.TrimSpace(os.Getenv("CHEZMOI_SOURCE_DIR")); raw != "" {
+		abs, aerr := filepath.Abs(config.ExpandPath(raw, home))
+		if aerr != nil {
+			return "", true, aerr
+		}
+		return fsx.EvalReal(abs), true, nil
+	}
 	if _, ok := s.Runner.Which("chezmoi"); !ok {
 		return "", false, nil
 	}
 	srcRes, errMsg, cerr := probeCmd(ctx, s, []string{"chezmoi", "source-path"}, probeTimeoutFor(s))
 	if cerr != nil {
-		return "", false, cerr
+		return "", true, cerr
 	}
 	if errMsg != "" || srcRes.ReturnCode != 0 {
-		return "", false, nil
+		return "", true, nil
 	}
-	src := strings.TrimSpace(srcRes.Stdout)
-	if src == "" || strings.Contains(src, "\n") {
-		return "", false, nil
+	cand := strings.TrimSpace(srcRes.Stdout)
+	if cand == "" || strings.Contains(cand, "\n") {
+		return "", true, nil
+	}
+	return cand, true, nil
+}
+
+func syncResults(ctx context.Context, home, src string) ([]CheckResult, error) {
+	if src == "" {
+		return []CheckResult{{Name: "config-sync", Status: "skip", Details: "chezmoi source has no configs/ directory", Condition: "skipped"}}, nil
 	}
 	info, err := os.Stat(filepath.Join(src, "configs"))
 	if err != nil || !info.IsDir() {
-		return "", false, nil //nolint:nilerr // source without configs/ skips config-sync check
-	}
-	return src, true, nil
-}
-
-func syncResults(ctx context.Context, s *app.State, home string) ([]CheckResult, error) {
-	src, ok, err := resolveDoctorChezmoiSource(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return []CheckResult{{Name: "config-sync", Status: "skip", Details: "chezmoi source has no configs/ directory", Condition: "skipped"}}, nil
+		return []CheckResult{{Name: "config-sync", Status: "skip", Details: "chezmoi source has no configs/ directory", Condition: "skipped"}}, nil //nolint:nilerr // source without configs/ skips config-sync check
 	}
 	results, err := configsync.SyncConfigs(ctx, configsync.ConfigsOptions{
 		Source: src,

@@ -517,23 +517,11 @@ func installedBinaryResults(ctx context.Context, s *app.State, home, src string)
 	return checkInstalledBinaries(ctx, s, home, src)
 }
 
-func installResults(ctx context.Context, s *app.State) ([]CheckResult, error) {
-	home, err := s.ResolveHome()
-	if err != nil {
-		return nil, err
-	}
-	if _, ok := s.Runner.Which("chezmoi"); !ok {
+func installResults(ctx context.Context, s *app.State, home, src string, hasChezmoi bool) ([]CheckResult, error) {
+	if !hasChezmoi {
 		return []CheckResult{{Name: "dot", Status: "skip", Details: "chezmoi not installed", Condition: "skipped"}}, nil
 	}
-	srcRes, errMsg, cerr := probeCmd(ctx, s, []string{"chezmoi", "source-path"}, probeTimeoutFor(s))
-	if cerr != nil {
-		return nil, cerr
-	}
-	src := ""
-	if errMsg == "" && srcRes.ReturnCode == 0 {
-		src = strings.TrimSpace(srcRes.Stdout)
-	}
-	if src == "" || strings.Contains(src, "\n") {
+	if src == "" {
 		return []CheckResult{{Name: "dot", Status: "warn", Details: "could not resolve chezmoi source", Condition: "unknown"}}, nil
 	}
 	var results []CheckResult

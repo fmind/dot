@@ -207,37 +207,20 @@ func applyPrescanFlag(a string, seenJSON, noColor *bool, colorMode *report.Color
 	}
 }
 
-func isAlwaysJSONPath(path []string) bool {
-	if len(path) == 3 && path[0] == "tool" {
-		switch path[1] {
-		case "github":
-			return path[2] == "baseline"
-		case "gws":
-			return path[2] == "chat-body" || path[2] == "docs-text"
-		case "mail":
-			return path[2] == "draft"
-		}
-	}
-	return false
-}
-
 func isAlwaysJSONCommand(cmd *cli.Command) bool {
-	if cmd == nil {
+	if cmd == nil || cmd.Metadata == nil {
 		return false
 	}
-	lin := cmd.Lineage()
-	if len(lin) < 2 {
-		return false
-	}
-	path := make([]string, 0, len(lin)-1)
-	for i := len(lin) - 2; i >= 0; i-- {
-		path = append(path, lin[i].Name)
-	}
-	return isAlwaysJSONPath(path)
+	v, _ := cmd.Metadata[metaAlwaysJSON].(bool)
+	return v
 }
 
-func isSecretModeFlag(cur *cli.Command, a string) bool {
-	return cur.Name == "secret" && (a == "--check" || a == "--list" || a == "--set" || a == "--delete")
+func stopsPrescanAtPositional(cmd *cli.Command) bool {
+	if cmd == nil || cmd.Metadata == nil {
+		return false
+	}
+	v, _ := cmd.Metadata[metaStopPrescanAtPositional].(bool)
+	return v
 }
 
 func isExplicitConfigFlag(a string) bool {
@@ -280,12 +263,11 @@ func finalizePrescanColor(noColor bool, colorMode report.ColorMode) report.Color
 	return colorMode
 }
 
-func descendPrescanSubcommand(cur *cli.Command, a string, path *[]string, valueFlags map[string]bool, hasJSON *bool) *cli.Command {
+func descendPrescanSubcommand(cur *cli.Command, a string, valueFlags map[string]bool, hasJSON *bool) *cli.Command {
 	sub := findSubcommand(cur, a)
 	if sub == nil {
 		return cur
 	}
-	*path = append(*path, sub.Name)
 	subVal, subJSON := commandFlagSpecs(sub)
 	maps.Copy(valueFlags, subVal)
 	*hasJSON = *hasJSON || subJSON
@@ -294,13 +276,11 @@ func descendPrescanSubcommand(cur *cli.Command, a string, path *[]string, valueF
 
 func prescanRunFlags(root *cli.Command, args []string) runFlags {
 	cur := root
-	var path []string
 	valueFlags, hasJSON := commandFlagSpecs(cur)
 	seenJSON := false
 	noColor := false
 	colorMode := report.ColorAuto
 	explicitConfig := false
-	secretModeSeen := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -320,17 +300,19 @@ func prescanRunFlags(root *cli.Command, args []string) runFlags {
 			if cur == root && (a == "--version" || a == "-V") {
 				return runFlags{asJSON: false, noColor: noColor, colorMode: finalizePrescanColor(noColor, colorMode), explicitConfig: explicitConfig}
 			}
-			secretModeSeen = secretModeSeen || isSecretModeFlag(cur, a)
 			applyPrescanFlag(a, &seenJSON, &noColor, &colorMode)
 			continue
 		}
-		if cur.Name == "secret" && !secretModeSeen {
+		if stopsPrescanAtPositional(cur) {
 			break
 		}
-		cur = descendPrescanSubcommand(cur, a, &path, valueFlags, &hasJSON)
+		cur = descendPrescanSubcommand(cur, a, valueFlags, &hasJSON)
+		if stopsPrescanAtPositional(cur) {
+			break
+		}
 	}
 	return runFlags{
-		asJSON:         isAlwaysJSONPath(path) || (hasJSON && seenJSON),
+		asJSON:         isAlwaysJSONCommand(cur) || (hasJSON && seenJSON),
 		noColor:        noColor,
 		colorMode:      finalizePrescanColor(noColor, colorMode),
 		explicitConfig: explicitConfig,

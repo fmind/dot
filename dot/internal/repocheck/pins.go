@@ -86,7 +86,8 @@ func isValidDotSource(dir string) bool {
 	return true
 }
 
-func readSingleLockedVersion(lock map[string]any, name string) string {
+// ReadSingleLockedVersion returns the locked version string when lock contains exactly one entry for name.
+func ReadSingleLockedVersion(lock map[string]any, name string) string {
 	tools, _ := lock["tools"].(map[string]any)
 	entries, ok := tools[name].([]any)
 	if !ok || len(entries) != 1 {
@@ -141,7 +142,7 @@ func LoadCanonicalPins(source string) (CanonicalPins, error) {
 		return CanonicalPins{}, fmt.Errorf("parse %s/mise.lock: %w", source, err)
 	}
 	for _, tool := range canonicalTools {
-		if ver := readSingleLockedVersion(lockDoc, tool); ver != "" {
+		if ver := ReadSingleLockedVersion(lockDoc, tool); ver != "" {
 			pins.Tools[tool] = ver
 		}
 	}

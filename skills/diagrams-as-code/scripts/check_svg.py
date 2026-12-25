@@ -21,6 +21,7 @@ from xml.parsers import expat
 
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
+XML_NS = "http://www.w3.org/XML/1998/namespace"
 NS_SEP = "\x01"
 MIN_FONT_PX = 12.0
 MAX_SVG_BYTES = 5 * 1024 * 1024
@@ -177,6 +178,8 @@ def _format_attr(raw_name: str, val: str, *, strip_brand: bool) -> str:
     ns, local = _split_expat_name(raw_name)
     if ns == XLINK_NS:
         attr_name = f"xlink:{local}"
+    elif ns == XML_NS and local in {"space", "lang"}:
+        attr_name = f"xml:{local}"
     elif ns:
         raise ValueError(f"unsupported namespace '{ns}'")
     else:

@@ -36,7 +36,7 @@ copilot sessions import <path>
 - **Scopes and hooks**: Separate CLI, IDE, and cloud configs, keep HTTP hooks on loopback or verified HTTPS, and vet repo hooks before trust.
 - **Tool approval vs trust**: `--allow-all-tools` and `COPILOT_ALLOW_ALL=1` approve tools only, while `COPILOT_ALLOW_ALL=true` also trusts cwd.
 - **Autopilot modal**: `defaultPermissionMode: "allow-all"` and `defaultMode: "autopilot"` skip the modal only when org `permissions.defaultMode` allows it.
-- **Fish wrapper**: The Fish `copilot` wrapper injects `--allow-all` on session launches without bypassing folder trust.
+- **Fish wrapper**: The Fish `copilot` wrapper delegates to `dot-harness copilot` without injecting flags, relying on `configs/copilot-settings.json` defaults and explicit CLI flags.
 - **Explicit consent**: Prefer `--trust-folder` per reviewed run and require approval before `--share-gist`.
 
 ### Settings and shell env

@@ -14,6 +14,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/repocheck"
 )
 
 var (
@@ -47,38 +48,25 @@ type canonicalPins struct {
 	uv     string
 }
 
-func readSingleLockedToolVersion(lock map[string]any, name string) (string, error) {
-	tools, _ := lock["tools"].(map[string]any)
-	entries, ok := tools[name].([]any)
-	if !ok || len(entries) != 1 {
-		return "", fmt.Errorf("dot_config/mise/mise.lock: expected exactly 1 entry for tool %q", name)
-	}
-	entry, ok := entries[0].(map[string]any)
-	if !ok {
-		return "", fmt.Errorf("dot_config/mise/mise.lock: invalid entry for tool %q", name)
-	}
-	ver, ok := entry["version"].(string)
-	if !ok || strings.TrimSpace(ver) == "" {
-		return "", fmt.Errorf("dot_config/mise/mise.lock: missing version for tool %q", name)
-	}
-	return ver, nil
-}
-
-func loadCanonicalPins(repoRoot *os.Root) (canonicalPins, error) {
-	var pins canonicalPins
-	miseBytes, err := repoRoot.ReadFile("mise.toml")
+func loadCanonicalPins(root string, repoRoot *os.Root) (canonicalPins, error) {
+	repoPins, err := repocheck.LoadCanonicalPins(root)
 	if err != nil {
-		return pins, fmt.Errorf("read mise.toml: %w", err)
+		return canonicalPins{}, err
 	}
-	var miseCfg map[string]any
-	if err := toml.Unmarshal(miseBytes, &miseCfg); err != nil {
-		return pins, fmt.Errorf("parse mise.toml: %w", err)
+	if repoPins.MinMiseVersion == "" {
+		return canonicalPins{}, errors.New("mise.toml: missing min_version")
 	}
-	miseVer, ok := miseCfg["min_version"].(string)
-	if !ok || strings.TrimSpace(miseVer) == "" {
-		return pins, errors.New("mise.toml: missing min_version")
+	pins := canonicalPins{
+		mise:   repoPins.MinMiseVersion,
+		python: repoPins.Tools["python"],
+		uv:     repoPins.Tools["uv"],
 	}
-	pins.mise = miseVer
+	if pins.python == "" {
+		return canonicalPins{}, errors.New("mise.lock: expected exactly 1 entry for tool \"python\"")
+	}
+	if pins.uv == "" {
+		return canonicalPins{}, errors.New("mise.lock: expected exactly 1 entry for tool \"uv\"")
+	}
 
 	installBytes, err := repoRoot.ReadFile("install.sh")
 	if err != nil {
@@ -100,14 +88,9 @@ func loadCanonicalPins(repoRoot *os.Root) (canonicalPins, error) {
 	if err := toml.Unmarshal(lockBytes, &lock); err != nil {
 		return pins, fmt.Errorf("parse dot_config/mise/mise.lock: %w", err)
 	}
-	if pins.gcloud, err = readSingleLockedToolVersion(lock, "gcloud"); err != nil {
-		return pins, err
-	}
-	if pins.python, err = readSingleLockedToolVersion(lock, "python"); err != nil {
-		return pins, err
-	}
-	if pins.uv, err = readSingleLockedToolVersion(lock, "uv"); err != nil {
-		return pins, err
+	pins.gcloud = repocheck.ReadSingleLockedVersion(lock, "gcloud")
+	if pins.gcloud == "" {
+		return pins, errors.New("dot_config/mise/mise.lock: expected exactly 1 entry for tool \"gcloud\"")
 	}
 	return pins, nil
 }
@@ -331,7 +314,7 @@ func runTemplatePins(root string, sync bool, stdout, stderr io.Writer) error {
 	}
 	defer func() { _ = repoRoot.Close() }()
 
-	pins, err := loadCanonicalPins(repoRoot)
+	pins, err := loadCanonicalPins(root, repoRoot)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "error: %s\n", err)
 		return err

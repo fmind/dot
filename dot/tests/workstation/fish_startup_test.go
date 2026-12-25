@@ -192,6 +192,10 @@ func TestConfigFishSkipsUnsafeLocalFishFilesWithoutErrors(t *testing.T) {
 	if resOK.ExitCode != 0 || resOK.Stderr != "" || strings.TrimSpace(resOK.Stdout) != "PUB=loaded PRIV=loaded ORDER=private" {
 		t.Fatalf("valid local fish failed: %+v", resOK)
 	}
+	resNonInt := runFishNoCfg(t, baseCmd+`; printf "PUB=%s PRIV=%s\n" "$PUBLIC_OK" "$PRIVATE_OK"`, fishOpts{env: env, interactive: false})
+	if resNonInt.ExitCode != 0 || resNonInt.Stderr != "" || strings.TrimSpace(resNonInt.Stdout) != "PUB=loaded PRIV=" {
+		t.Fatalf("non-interactive fish must load ~/.public.fish only: %+v", resNonInt)
+	}
 }
 
 func TestThemeFishLoadsFmindColorsWithoutErrors(t *testing.T) {

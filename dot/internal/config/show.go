@@ -104,17 +104,8 @@ func formatReviewEffort(effort string) string {
 	return effort
 }
 
-// WriteReport prints the effective editable configuration and read-only policy catalogs.
-func WriteReport(res LoadResult, w io.Writer, home string, noColor, asJSON bool) error {
-	mode := report.ColorAuto
-	if noColor {
-		mode = report.ColorNever
-	}
-	return WriteReportWithColor(res, w, home, mode, asJSON)
-}
-
-// WriteReportWithColor prints the effective editable configuration and read-only policy catalogs with an explicit color mode.
-func WriteReportWithColor(res LoadResult, w io.Writer, home string, colorMode report.ColorMode, asJSON bool) error {
+// WriteReport prints the effective editable configuration and read-only policy catalogs with an explicit color mode.
+func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.ColorMode, asJSON bool) error {
 	doc := buildReport(res)
 	if asJSON {
 		return report.WriteJSON(w, doc)

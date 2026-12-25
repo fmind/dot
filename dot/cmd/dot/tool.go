@@ -39,6 +39,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				ArgsUsage:                 "[OWNER/REPO]",
 				Description:               "Defaults to a GET-only check; writes idempotently only with --apply. Always emits JSON on stdout and JSON error envelopes on stderr.",
 				DisableSliceFlagSeparator: true,
+				Metadata:                  alwaysJSONMeta(false),
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "owner", Usage: "Check or apply all unarchived repos for OWNER"},
 					&cli.IntFlag{Name: "workers", Value: 8, Usage: "Concurrent workers for --owner mode (1-16)"},
@@ -46,7 +47,6 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.BoolFlag{Name: "check", Usage: "Only read back and compare (default; GET requests only)"},
 					&cli.StringSliceFlag{Name: "disable", Usage: "Turn a sidebar feature off (repeatable: issues, wiki, projects, discussions)"},
 					&cli.BoolFlag{Name: "skip-sha-pinning", Usage: "Leave the SHA-pin requirement unchanged"},
-					jsonFlag(),
 					quietFlag(),
 				},
 				OnUsageError: onUsage,
@@ -82,8 +82,9 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "chat-body",
 				Usage:        "Prepare a validated Google Chat text request JSON payload without sending",
 				ArgsUsage:    "<input>",
-				Metadata:     fishMeta(true),
-				Flags:        []cli.Flag{&cli.StringFlag{Name: "syntax", Value: "chat", Usage: "Markup mode: chat or markdown"}, &cli.StringFlag{Name: "thread", Usage: "Existing spaces/SPACE/threads/THREAD resource name"}, jsonFlag()},
+				Description:  "Always emits JSON on stdout and JSON error envelopes on stderr.",
+				Metadata:     alwaysJSONMeta(true),
+				Flags:        []cli.Flag{&cli.StringFlag{Name: "syntax", Value: "chat", Usage: "Markup mode: chat or markdown"}, &cli.StringFlag{Name: "thread", Usage: "Existing spaces/SPACE/threads/THREAD resource name"}},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -101,8 +102,9 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "docs-text",
 				Usage:        "Extract labeled text sections from saved Google Docs JSON",
 				ArgsUsage:    "<input>",
-				Metadata:     fishMeta(true),
-				Flags:        []cli.Flag{jsonFlag()},
+				Description:  "Always emits JSON on stdout and JSON error envelopes on stderr.",
+				Metadata:     alwaysJSONMeta(true),
+				Flags:        nil,
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -165,8 +167,9 @@ func mailToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:                      "draft",
 				Usage:                     "Create or update a rich HTML multipart Gmail draft without sending",
 				ArgsUsage:                 "<input>",
+				Description:               "Always emits JSON on stdout and JSON error envelopes on stderr.",
 				DisableSliceFlagSeparator: true,
-				Metadata:                  fishMeta(true, "attach"),
+				Metadata:                  alwaysJSONMeta(true, "attach"),
 				Flags: []cli.Flag{
 					&cli.StringSliceFlag{Name: "to", Usage: "To recipient(s), comma-separated"},
 					&cli.StringSliceFlag{Name: "cc", Usage: "CC recipient(s), comma-separated"},
@@ -179,7 +182,6 @@ func mailToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.StringFlag{Name: "draft-id", Usage: "Update an existing Gmail draft ID in place"},
 					&cli.StringSliceFlag{Name: "attach", Aliases: []string{"a"}, Usage: "Attach a file (repeatable)"},
 					dryRunFlag("Validate and preview draft payload without writing"),
-					jsonFlag(),
 				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {

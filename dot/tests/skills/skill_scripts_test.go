@@ -283,6 +283,22 @@ func TestDiagramsCheckSVGScript(t *testing.T) {
 		t.Fatalf("oversized SVG unexpected: %+v", r)
 	}
 
+	// xml:space and xml:lang attributes survive --render re-serialization without namespace errors.
+	xmlAttrSVG := strings.Replace(string(raw), "</svg>", `<text x="10" y="20" font-size="14" xml:space="preserve" xml:lang="en">hi</text></svg>`, 1)
+	xmlAttrPath := writeFile(t, tmp, "xmlattr.svg", xmlAttrSVG)
+	if r := runPyScript(t, rel, env, "", xmlAttrPath, "--render", outDir); r.ExitCode != 0 {
+		t.Fatalf("xml attribute render failed: %+v", r)
+	}
+	xmlAttrFB, _ := os.ReadFile(filepath.Join(outDir, "xmlattr.fallback.png"))
+	if !strings.Contains(string(xmlAttrFB), `xml:space="preserve"`) || !strings.Contains(string(xmlAttrFB), `xml:lang="en"`) {
+		t.Fatalf("xml attributes lost in fallback SVG: %s", string(xmlAttrFB))
+	}
+	xmlBaseSVG := strings.Replace(string(raw), "</svg>", `<g xml:base="https://evil.example/"><text x="10" y="20" font-size="14">hi</text></g></svg>`, 1)
+	xmlBasePath := writeFile(t, tmp, "xmlbase.svg", xmlBaseSVG)
+	if r := runPyScript(t, rel, env, "", xmlBasePath, "--render", outDir); r.ExitCode == 0 || !strings.Contains(r.Stderr+r.Stdout, "unsupported namespace") {
+		t.Fatalf("xml:base should be rejected during render: %+v", r)
+	}
+
 	// Symlinked --render directory is refused.
 	targetDir := t.TempDir()
 	symlinkDir := filepath.Join(tmp, "render-link")

@@ -6,12 +6,15 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -19,8 +22,9 @@ import (
 var defaultSchema []byte
 
 const (
-	maxManifestLines = 2000
-	gitTimeout       = 30 * time.Second
+	maxManifestLines    = 2000
+	maxAgySettingsBytes = 1024 * 1024
+	gitTimeout          = 30 * time.Second
 )
 
 var (
@@ -213,27 +217,44 @@ func extractSettingsDeny(data []byte, settingsPath string) ([]string, error) {
 	return deny, nil
 }
 
-func buildSettingsWithDeny(home string, extraDeny []string) (string, error) {
+func readAgySettingsDeny(home string) ([]string, error) {
 	settingsPath := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
-	var baseDeny []string
-	data, err := os.ReadFile(settingsPath) //nolint:gosec // G304: fixed path under effective home dir
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("cannot read %s: %w", settingsPath, err)
+	if err := fsx.RejectSymlinkPath(settingsPath, home, "antigravity settings"); err != nil {
+		return nil, err
 	}
-	if err == nil {
-		baseDeny, err = extractSettingsDeny(data, settingsPath)
-		if err != nil {
-			return "", err
+	f, err := fsx.OpenRegularNoFollow(settingsPath, "antigravity settings")
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
 		}
+		return nil, fmt.Errorf("cannot read %s: %w", settingsPath, err)
 	}
-	outMap := map[string]any{"allowNonWorkspaceAccess": false}
-	if len(baseDeny)+len(extraDeny) > 0 {
-		merged := make([]string, 0, len(baseDeny)+len(extraDeny))
-		merged = append(merged, baseDeny...)
-		merged = append(merged, extraDeny...)
-		slices.Sort(merged)
-		merged = slices.Compact(merged)
-		outMap["permissions"] = map[string]any{"deny": merged}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxAgySettingsBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s: %w", settingsPath, err)
+	}
+	if len(data) > maxAgySettingsBytes {
+		return nil, fmt.Errorf("cannot read %s: exceeds 1 MiB limit", settingsPath)
+	}
+	return extractSettingsDeny(data, settingsPath)
+}
+
+func buildSettingsWithDeny(home string, extraDeny []string) (string, error) {
+	baseDeny, err := readAgySettingsDeny(home)
+	if err != nil {
+		return "", err
+	}
+	floor := config.ExpandAntigravityDenyRules(home)
+	merged := make([]string, 0, len(floor)+len(baseDeny)+len(extraDeny))
+	merged = append(merged, floor...)
+	merged = append(merged, baseDeny...)
+	merged = append(merged, extraDeny...)
+	slices.Sort(merged)
+	merged = slices.Compact(merged)
+	outMap := map[string]any{
+		"allowNonWorkspaceAccess": false,
+		"permissions":             map[string]any{"deny": merged},
 	}
 	out, err := json.Marshal(outMap)
 	if err != nil {

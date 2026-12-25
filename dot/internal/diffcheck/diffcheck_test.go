@@ -651,3 +651,48 @@ func TestDiffCheckHardeningRemovalsSpacePathsAndStatefulPy(t *testing.T) {
 		t.Fatalf("hardening/space/py findings mismatch (-want +got):\n%s", diffOut)
 	}
 }
+
+func TestRunDiffCheckStagedPreservesGitIndexFile(t *testing.T) {
+	gitBin := testkit.RequireNativeBinary(t, "git")
+	repo := t.TempDir()
+	runRealGit := func(env []string, args ...string) {
+		t.Helper()
+		fullArgs := append([]string{"-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.com"}, args...)
+		res := testkit.Run(t, testkit.RunOpts{Env: env}, gitBin, fullArgs...)
+		if res.ExitCode != 0 {
+			t.Fatalf("git %v failed (%d): %s\n%s", args, res.ExitCode, res.Stdout, res.Stderr)
+		}
+	}
+	baseEnv := testkit.BaseEnv(t, t.TempDir(), "PATH="+filepath.Dir(gitBin)+":/usr/bin:/bin")
+	runRealGit(baseEnv, "init", "-b", "main")
+	testFile := filepath.Join(repo, "sample_test.go")
+	if err := os.WriteFile(testFile, []byte("package p\n\nimport \"testing\"\n\nfunc TestOK(t *testing.T) {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runRealGit(baseEnv, "add", "sample_test.go")
+	runRealGit(baseEnv, "commit", "-m", "initial")
+
+	// Stage a skipped test in a temporary GIT_INDEX_FILE while keeping .git/index clean.
+	tmpIndex := filepath.Join(t.TempDir(), "alt.index")
+	altEnv := testkit.EnvWith(baseEnv, "GIT_INDEX_FILE="+tmpIndex)
+	runRealGit(altEnv, "read-tree", "HEAD")
+	if err := os.WriteFile(testFile, []byte("package p\n\nimport \"testing\"\n\nfunc TestOK(t *testing.T) { t.Skip(\"x\") }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runRealGit(altEnv, "add", "sample_test.go")
+
+	t.Setenv("GIT_INDEX_FILE", tmpIndex)
+	var out bytes.Buffer
+	st := &app.State{Home: t.TempDir(), Runner: runner.NewOSRunner(), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Staged: true, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) for staged skip in GIT_INDEX_FILE, got %v (out=%s)", err, out.String())
+	}
+	var rep diffcheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil || rep.Passed || rep.FindingCount == 0 {
+		t.Fatalf("unexpected staged report: err=%v rep=%+v", uerr, rep)
+	}
+	if !slices.ContainsFunc(rep.Findings, func(f diffcheck.Finding) bool { return f.Kind == "test_suppression" }) {
+		t.Fatalf("expected test_suppression finding, got %+v", rep.Findings)
+	}
+}

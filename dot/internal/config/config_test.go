@@ -37,10 +37,8 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 		yaml string
 		want string
 	}{
-		{"bad schema 2", "schema_version: 2\n", "must be 3"},
-		{"bad schema 4", "schema_version: 4\n", "must be 3"},
-		{"null schema", "schema_version: null\n", "schema_version: must be an integer"},
-		{"string schema", "schema_version: \"3\"\n", "schema_version: must be an integer"},
+		{"retired schema_version", "schema_version: 3\n", "schema_version: unknown setting"},
+		{"null schema_version", "schema_version: null\n", "schema_version: unknown setting"},
 		{"unknown key", "extra_field: 1\n", "extra_field: unknown setting"},
 		{"nested unknown key", "auth:\n  unknown_opt: 1\n", "auth.unknown_opt: unknown setting"},
 		{"deeply nested yaml", "a:\n" + strings.Repeat("  ", 1) + strings.Repeat("[", 70) + strings.Repeat("]", 70) + "\n", "nesting depth"},
@@ -58,7 +56,7 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 		{"duplicate key", "pull:\n  directories: [~/a]\n  directories: [~/b]\n", "duplicate YAML key"},
 		{"tagged duplicate key", "pull:\n  directories: [~/a]\n!dup pull:\n  directories: [~/b]\n", "keys must be strings"},
 		{"non-string scalar key", "123: foo\n", "keys must be strings"},
-		{"multi doc", "schema_version: 3\n---\nschema_version: 3\n", "exactly one YAML document"},
+		{"multi doc", "pull: {}\n---\npull: {}\n", "exactly one YAML document"},
 		{"relative workspace", "pull:\n  directories: [rel/dir]\n", "pull.directories.0"},
 		{"whitespace workspace", "pull:\n  directories: [\"~/   \"]\n", "pull.directories.0"},
 		{"cr workspace", "pull:\n  directories: [\"~/foo\\rbar\"]\n", "pull.directories.0"},
@@ -127,11 +125,10 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 		t.Fatalf("unexpected defaults for known null sections: %+v", nullRes.Config)
 	}
 
-	// Empty file and deprecated schema_version: 3 both load cleanly.
+	// Empty file and null document both load cleanly.
 	for name, body := range map[string]string{
 		"empty.yaml":    "",
 		"null_doc.yaml": "null\n",
-		"v3.yaml":       "schema_version: 3\n",
 	} {
 		p := filepath.Join(home, name)
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
@@ -353,7 +350,7 @@ func TestReviewConfigValidationAndEffortSuffixSemantics(t *testing.T) {
 }
 
 func FuzzCheckDuplicateKeys(f *testing.F) {
-	f.Add([]byte("schema_version: 3\n"))
+	f.Add([]byte("pull:\n  directories: [~/a]\n"))
 	f.Add([]byte("a: &a\n  b: *a\n"))
 	f.Add([]byte("a: &a [1, 2]\nb: [*a, *a]\n"))
 	f.Fuzz(func(_ *testing.T, data []byte) {

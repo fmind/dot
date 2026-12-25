@@ -358,8 +358,7 @@ func checkoutThemeRepo(runGit func(string, ...string) (string, error), repoDir, 
 
 func fetchThemeCheckout(runGit func(string, ...string) (string, error), repoDir, revision string) error {
 	if revision == "" {
-		_, err := runGit("", "clone", "--quiet", "--depth", "1", "--branch", "main", themeRepository, repoDir)
-		return err
+		return errors.New("missing theme revision")
 	}
 	if err := os.MkdirAll(repoDir, 0o755); err != nil { //nolint:gosec // G301: temp clone dir
 		return err

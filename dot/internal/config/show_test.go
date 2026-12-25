@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/report"
 )
 
 func TestWriteReportDefaultsAndFile(t *testing.T) {
@@ -22,7 +23,7 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := config.WriteReport(res, &out, home, true, true); err != nil {
+	if err := config.WriteReport(res, &out, home, report.ColorNever, true); err != nil {
 		t.Fatal(err)
 	}
 	var doc struct {
@@ -107,7 +108,7 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := config.WriteReport(res2, &out, home, true, true); err != nil {
+	if err := config.WriteReport(res2, &out, home, report.ColorNever, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
@@ -130,7 +131,7 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := config.WriteReport(res2, &out, "", true, false); err != nil {
+	if err := config.WriteReport(res2, &out, "", report.ColorNever, false); err != nil {
 		t.Fatal(err)
 	}
 	text := out.String()

@@ -156,6 +156,59 @@ var GCPLoginMarkers = []string{
 	"credentials not found",
 }
 
+// AntigravityDenyPaths lists the canonical secret-path deny floor shared across
+// Antigravity settings, Remote Control, and headless `dot review`.
+var AntigravityDenyPaths = []string{
+	"~/.aws",
+	"~/.azure",
+	"~/.cache/huggingface/stored_tokens",
+	"~/.cache/huggingface/token",
+	"~/.config/antigravity/plugin-secrets.json",
+	"~/.config/bf/credentials",
+	"~/.config/chezmoi/key.txt",
+	"~/.config/dot/secrets",
+	"~/.config/gcloud",
+	"~/.config/gh/hosts.yml",
+	"~/.config/gws",
+	"~/.databrickscfg",
+	"~/.docker/config.json",
+	"~/.gemini/antigravity-cli/antigravity-oauth-token",
+	"~/.gemini/oauth_creds.json",
+	"~/.git-credentials",
+	"~/.gnupg",
+	"~/.kube/config",
+	"~/.my.cnf",
+	"~/.netrc",
+	"~/.npmrc",
+	"~/.pgpass",
+	"~/.pi/agent/auth.json",
+	"~/.pi/agent/mcp-auth.json",
+	"~/.private.fish",
+	"~/.pypirc",
+	"~/.sonar/sonarqube-cli/tokens.json",
+	"~/.ssh",
+	"~/.terraform.d/credentials.tfrc.json",
+	"~/.vault-token",
+	".env",
+	".env.local",
+	".env.production",
+	".env.production.local",
+}
+
+// ExpandAntigravityDenyRules formats AntigravityDenyPaths as read_file(...) deny rules,
+// expanding leading ~/ paths against home.
+func ExpandAntigravityDenyRules(home string) []string {
+	rules := make([]string, len(AntigravityDenyPaths))
+	for i, p := range AntigravityDenyPaths {
+		target := p
+		if p == "~" || len(p) >= 2 && p[:2] == "~/" {
+			target = ExpandPath(p, home)
+		}
+		rules[i] = "read_file(" + target + ")"
+	}
+	return rules
+}
+
 // DoctorTools lists the core workstation, agent, quality, data, and first-party CLIs probed by `dot doctor`.
 // Optional/domain cloud CLIs (acli, databricks, genie, hf) stay out of base workstation health probes.
 var DoctorTools = []string{

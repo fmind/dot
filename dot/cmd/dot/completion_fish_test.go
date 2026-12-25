@@ -44,9 +44,9 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		"complete -c dot -n '__fish_seen_subcommand_from context' -l details -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -s q -l quiet -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from context' -s j -l json -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from diff repo skill' -a skill -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from diff repo skill' -a diff -d ",
-		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from diff repo skill' -a repo -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from secret; and not __fish_seen_subcommand_from diff repo skill' -a skill -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from secret; and not __fish_seen_subcommand_from diff repo skill' -a diff -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from check; and not __fish_seen_subcommand_from secret; and not __fish_seen_subcommand_from diff repo skill' -a repo -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a gcp -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a github -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from login; and not __fish_seen_subcommand_from gcp github workspace' -a workspace -d ",
@@ -80,11 +80,16 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"complete -c dot -n '__fish_seen_subcommand_from secret' -l check -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from secret' -l delete -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from secret' -l list -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from secret' -l set -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from secret' -s j -l json -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from secret; and not __fish_seen_subcommand_from check delete exec list set' -a check -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from secret; and not __fish_seen_subcommand_from check delete exec list set' -a delete -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from secret; and not __fish_seen_subcommand_from check delete exec list set' -a exec -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from secret; and not __fish_seen_subcommand_from check delete exec list set' -a list -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from secret; and not __fish_seen_subcommand_from check delete exec list set' -a set -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from secret; and __fish_seen_subcommand_from check' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from secret; and __fish_seen_subcommand_from delete' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from secret; and __fish_seen_subcommand_from list' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and __fish_seen_subcommand_from drive-upload' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mise; and __fish_seen_subcommand_from audit' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from doctor' -l details -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from review' -l extract -rF -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from review' -l schema -rF -d ",
@@ -92,6 +97,18 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	for _, retired := range []string{
+		"__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from github; and __fish_seen_subcommand_from baseline' -s j -l json",
+		"__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and __fish_seen_subcommand_from chat-body' -s j -l json",
+		"__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and __fish_seen_subcommand_from docs-text' -s j -l json",
+		"__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mail; and __fish_seen_subcommand_from draft' -s j -l json",
+		"__fish_seen_subcommand_from secret; and __fish_seen_subcommand_from exec' -s j -l json",
+		"__fish_seen_subcommand_from secret; and __fish_seen_subcommand_from set' -s j -l json",
+	} {
+		if strings.Contains(out, retired) {
+			t.Fatalf("unexpected -j/--json completion %q in:\n%s", retired, out)
 		}
 	}
 	for _, hidden := range []string{" -a completion -d ", " -a help -d ", "needs-attention"} {

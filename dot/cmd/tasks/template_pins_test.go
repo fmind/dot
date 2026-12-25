@@ -12,12 +12,15 @@ func buildTemplatePinFixture(t *testing.T, miseVer, installVer, gcloudVer, pyVer
 	t.Helper()
 	root := t.TempDir()
 	writeSkillFile(t, filepath.Join(root, "mise.toml"), "min_version = \""+miseVer+"\"\n")
-	writeSkillFile(t, filepath.Join(root, "install.sh"), "#!/usr/bin/env bash\nMINIMUM_MISE_VERSION=\""+installVer+"\"\n")
-	writeSkillFile(t, filepath.Join(root, "dot_config/mise/mise.lock"),
+	writeSkillFile(t, filepath.Join(root, "install.sh"),
+		"#!/usr/bin/env bash\nMINIMUM_MISE_VERSION=\""+installVer+"\"\n")
+	writeSkillFile(t, filepath.Join(root, "mise.lock"),
 		"[tools]\n"+
-			"[[tools.gcloud]]\nversion = \""+gcloudVer+"\"\n"+
 			"[[tools.python]]\nversion = \""+pyVer+"\"\n"+
 			"[[tools.uv]]\nversion = \""+uvVer+"\"\n")
+	writeSkillFile(t, filepath.Join(root, "dot_config/mise/mise.lock"),
+		"[tools]\n"+
+			"[[tools.gcloud]]\nversion = \""+gcloudVer+"\"\n")
 	for _, rel := range []string{
 		"skills/mise/templates/repo-core.toml",
 		"skills/python/references/foundation/templates/mise.toml",
@@ -129,7 +132,7 @@ func TestTemplatePinsCheckAndSync(t *testing.T) {
 
 	// Missing lock entry fails closed.
 	missingLock := buildTemplatePinFixture(t, "2026.12.12", "2026.12.12", "596.0.1", "3.15.3", "0.14.0", "2026.12.12", "596.0.1", "3.15.3")
-	writeSkillFile(t, filepath.Join(missingLock, "dot_config/mise/mise.lock"), "[tools]\n")
+	writeSkillFile(t, filepath.Join(missingLock, "mise.lock"), "[tools]\n")
 	if err := runTemplatePins(missingLock, false, &out, &errBuf); err == nil {
 		t.Fatal("expected error for missing lock entries")
 	}

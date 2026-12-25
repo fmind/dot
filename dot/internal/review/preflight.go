@@ -162,11 +162,8 @@ func preflightCheck(start, repoRoot string, allowRepoMCP bool) error {
 	if err != nil {
 		root = filepath.Clean(repoRoot)
 	}
-	if err := checkSuspectDir(root, allowRepoMCP); err != nil {
-		return err
-	}
 	if !isWithin(walk, root) {
-		return nil
+		return checkSuspectDir(root, allowRepoMCP)
 	}
 	for {
 		if err := checkSuspectDir(walk, allowRepoMCP && walk == root); err != nil {

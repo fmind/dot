@@ -42,14 +42,14 @@ dot --version
 
 ## Layout and seams
 
-| Path or seam           | Owns                                                                                                        |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `dot/cmd/dot/`         | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                                      |
-| `dot/internal/secret/` | Secret injection, check, list, and set behind `dot secret` (`dot secret --help` owns flags and exit codes). |
-| `dot/cmd/tasks/`       | Repository maintenance tasks (`go -C dot run ./cmd/tasks --help` owns subcommands).                         |
-| `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `app`, `runner`, and `report`).                           |
-| `dot/internal/tool/`   | Standalone `dot.yaml`-free helper packages behind `dot tool <domain>`.                                      |
-| `dot/tests/`           | Chezmoi, Fish, starter, and skill contract tests (`workstation/`, `skills/`).                               |
+| Path or seam           | Owns                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `dot/cmd/dot/`         | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                                                         |
+| `dot/internal/secret/` | Secret `exec`, `check`, `delete`, `list`, and `set` behind `dot secret` (`dot secret --help` owns subcommands and exit codes). |
+| `dot/cmd/tasks/`       | Repository maintenance tasks (`go -C dot run ./cmd/tasks --help` owns subcommands).                                            |
+| `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `app`, `runner`, and `report`).                                              |
+| `dot/internal/tool/`   | Standalone `dot.yaml`-free helper packages behind `dot tool <domain>`.                                                         |
+| `dot/tests/`           | Chezmoi, Fish, starter, and skill contract tests (`workstation/`, `skills/`).                                                  |
 
 ## Gotchas
 

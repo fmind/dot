@@ -55,7 +55,7 @@ RIPGREP_CONFIG_PATH = "{{env.HOME}}/.config/ripgrep/config"
 TRIVY_DISABLE_TELEMETRY = "true"
 TRIVY_SKIP_VERSION_CHECK = "true"
 
-# Selection rule: see AGENTS.md; comment project tools kept global and non-obvious picks.
+# Global baseline: cross-project CLIs, harnesses, and core tools only; comment project tools kept global and non-obvious picks.
 [tools]
 # eza ships no macOS release archives on GitHub; conda-forge binary has zero transitive deps.
 "conda:eza" = { version = "latest", os = ["macos"] }

@@ -84,7 +84,10 @@ func runGit(ctx context.Context, s *app.State, dir string, args []string, deadli
 	if rem <= 0 {
 		return "", &errs.TimeoutError{Command: "git"}
 	}
-	res, err := s.Runner.Run(ctx, append([]string{"git"}, args...), runner.RunOptions{
+	cmd := make([]string, 0, len(args)+7)
+	cmd = append(cmd, "git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat")
+	cmd = append(cmd, args...)
+	res, err := s.Runner.Run(ctx, cmd, runner.RunOptions{
 		Dir:      dir,
 		Env:      gitEnv,
 		UnsetEnv: runner.LocalGitEnvVars(),

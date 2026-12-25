@@ -7,7 +7,7 @@
 // Commands:
 //
 //	check    Run read-only static security, diff, and repository alignment checks
-//	config   Show the resolved configuration file path and effective settings
+//	config   Show, validate, or initialize workstation configuration
 //	context  Measure AGENTS.md, skill, and subagent discovery costs and duplicates
 //	doctor   Check local workstation health (--deep probes auth and tool versions)
 //	login    Authenticate configured providers (gcp, github, workspace)
@@ -70,26 +70,11 @@ Run dot COMMAND --help for contract details and examples.`
 
 const configDescription = `Read-only unless running init. Shows editable settings (with file vs default origin) separately from read-only policy catalogs, validates dot.yaml/profiles with --check, or initializes a starter file with init. Falls back to built-in defaults when ~/.config/dot.yaml is absent.
 
-Annotated ~/.config/dot.yaml schema (all keys optional; lists replace defaults except auth.workspace.extra_scopes; schema_version is deprecated and tolerated at 3):
-  auth:
-    login: [github, gcp, workspace]       # providers reconciled by dot login and dot doctor --deep
-    workspace:
-      extra_scopes: []                    # added to bundled Workspace scopes (max 50 total)
-  pull:
-    directories: [~/fmind]                # roots for dot pull, status, trust all, and check repo
-  trust:
-    github_owners: [fmind]                # GitHub owners allowed by dot trust all
-    agy_projects: [~/.local/share/chezmoi]
-  privacy:
-    allowed_tokens: []                    # already-public names exempted by dot privacy
-  review:
-    model: gemini-helium                  # defaults for dot review (effort clears if suffixed)
-    effort: medium
-    timeout: 20m
+Run dot config init --dry-run for the annotated ~/.config/dot.yaml schema and built-in defaults (top-level sections: auth, pull, trust, privacy, review; lists replace defaults except auth.workspace.extra_scopes).
 
 Client or host profiles named ~/.config/dot.<name>.yaml are selected with -c/--config or DOT_CONFIG_PATH and scanned automatically by dot privacy.
 
-Examples: dot config · dot config --json · dot config -c ~/.config/dot.yaml`
+Examples: dot config · dot config --json · dot config init --dry-run · dot config -c ~/.config/dot.yaml`
 
 func loginFlags() []cli.Flag {
 	return []cli.Flag{
@@ -214,7 +199,7 @@ func configCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *
 			if err != nil {
 				return err
 			}
-			return config.WriteReportWithColor(res, c.Root().Writer, st.Home, st.EffectiveColorMode(), c.Bool("json"))
+			return config.WriteReport(res, c.Root().Writer, st.Home, st.EffectiveColorMode(), c.Bool("json"))
 		},
 		Commands: []*cli.Command{
 			{
@@ -407,7 +392,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 		flags.colorMode = mode
 		if c.Root() != c {
 			flags.asJSON = c.Bool("json") || isAlwaysJSONCommand(c)
-			if flags.explicitConfig && (len(visibleSubcommands(c.Commands)) == 0 || c.Name == "tool") && !commandAcceptsConfig(c) {
+			if flags.explicitConfig && (len(visibleSubcommands(c.Commands)) == 0 || c.Name == "tool" || c.Name == "secret") && !commandAcceptsConfig(c) {
 				return errs.NewUsage("flag --config is not supported by " + c.FullName())
 			}
 		}
@@ -573,7 +558,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 					})
 				},
 			},
-			secretCmd(stdin, onUsage, onExit, flags),
+			secretCmd(stdin, onUsage, onExit),
 			{
 				Name:        "status",
 				Usage:       "Show repository status using cached upstream refs (--fetch refreshes them)",

@@ -40,7 +40,8 @@ uv run --isolated --locked --python <min-version> pytest -q
 
 ```bash
 # see python/foundation#uv for preview flags if [tool.uv] omits them
-UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --resolution lowest-direct --no-dev --with pytest pytest -c /dev/null --ignore=tests/claims -q
+pytest_ini=$(mktemp) && trap 'rm -f "$pytest_ini"' EXIT
+UV_LOCKED=0 UV_MALWARE_CHECK=1 uv run --isolated --no-build --resolution lowest-direct --no-dev --with pytest pytest -c "$pytest_ini" --rootdir=. --ignore=tests/claims -q
 ```
 
 ### 3. Verify wheel contents and non-editable runs

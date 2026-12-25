@@ -24,28 +24,28 @@ Contracts for `dot` configuration, exit codes, and JSON envelopes.
 - **Color**: Global `--color=auto|always|never` (`--color=always` rejects `--no-color`).
 - **Timeouts**: `--timeout` overrides probe/repo limits on `doctor`, `login`, `status`, and `pull`.
 - **JSON errors**: Empty stdout and stderr `{"error_code","message","hint"?}`.
-- **Always-JSON errors**: `tool github baseline`, `tool gws {chat-body,docs-text}`, and `tool mail draft`.
+- **Always-JSON errors**: `tool github baseline`, `tool gws {chat-body,docs-text}`, and `tool mail draft` emit JSON without `-j`/`--json` (`drive-upload` and `mise audit` accept `-j`/`--json`).
 - **Error codes**: `usage_error`, `not_found`, `conflict`, `timeout`, `not_git_work_tree`, `io_error`, `runtime_error`.
 
 ## JSON Selectors
 
-| Command       | Key selectors (`-q` filters actionable items)                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------ |
-| `check diff`  | `.root`, `.base`, `.resolved_ref`, `.passed`, `.finding_count`, `.findings[]` (`--staged`).                  |
-| `check repo`  | `.source`, `.passed`, `.total`, `.drifted`, `.repositories[]` (`stack`, `drifts[]`, `warnings[]`).           |
-| `check skill` | `.root`, `.files_scanned`, `.skipped_binary_or_large[]`, `.finding_count`, `.findings`.                      |
-| `config`      | Show: `.overrides[]`, `.config`, `.policy`. `--check`: `.files[]`. `init`: `.created`, `.overwritten`.       |
-| `context`     | `.budgets`, `.subagent_budgets`, `.totals`, `.duplicates`, `.warnings`, `.entries?` (`--details`).           |
-| `doctor`      | `.scope`, `.passed`, `.checks[]` (`name`, `status`, `group`, `details?`), `.caches[]?` (`--only`).           |
-| `login`       | `.mode`, `.passed?`, `.providers[]` (`provider`, `status`/`error?`, `account?`, `project?`, `scopes`).       |
-| `privacy`     | `.targets[]` (`path`, `passed`, `findings`), `.passed`.                                                      |
-| `pull`        | `.passed`, `.repositories[]` (`path`, `branch`, `commits`, `ahead`, `dirty`, `error`, `skipped`).            |
-| `review`      | Text default. `-j`: verdict JSON (or `{"verdict","agents":[...]}`), `--fail-on`, `--dry-run`, `-q`.          |
-| `secret`      | `.mode`, `.passed`, `.secrets[]` (`name`, `status`, `source?`, `mode?`, `error?`).                           |
-| `status`      | `.repositories[]` (`needs_attention`, `stashes?`), `.complete`, `.needs_attention`, `.remote_state`.         |
-| `sync`        | `.mode`, `.changed`, `.passed`, `.results[]` (rejects `--diff --json`).                                      |
-| `tool`        | `github` (`baseline`), `gws` (`chat-body`, `docs-text`, `drive-upload`), `mail` (`draft`), `mise` (`audit`). |
-| `trust`       | `.mode`, `.passed`, `.harnesses[]`, `.folders[]` (or `--list`/`.entries[]`, `--prune`/`.pruned[]`).          |
+| Command       | Key selectors (`-q` filters actionable items)                                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check diff`  | `.root`, `.base`, `.resolved_ref`, `.passed`, `.finding_count`, `.findings[]` (`--staged`).                                                     |
+| `check repo`  | `.source`, `.passed`, `.total`, `.drifted`, `.repositories[]` (`stack`, `drifts[]`, `warnings[]`).                                              |
+| `check skill` | `.root`, `.files_scanned`, `.skipped_binary_or_large[]`, `.finding_count`, `.findings`.                                                         |
+| `config`      | Show: `.overrides[]`, `.config`, `.policy`. `--check`: `.files[]`. `init`: `.created`, `.overwritten`.                                          |
+| `context`     | `.budgets`, `.subagent_budgets`, `.totals`, `.duplicates`, `.warnings`, `.entries?` (`--details`).                                              |
+| `doctor`      | `.scope`, `.passed`, `.checks[]` (`name`, `status`, `group`, `details?`), `.caches[]?` (`--only`).                                              |
+| `login`       | `.mode`, `.passed?`, `.providers[]` (`provider`, `status`/`error?`, `account?`, `project?`, `scopes`).                                          |
+| `privacy`     | `.targets[]` (`path`, `passed`, `findings`), `.passed`.                                                                                         |
+| `pull`        | `.passed`, `.repositories[]` (`path`, `branch`, `commits`, `ahead`, `dirty`, `error`, `skipped`).                                               |
+| `review`      | Text default. `-j`: verdict JSON (or `{"verdict","agents":[...]}`), `--fail-on`, `--dry-run`, `-q`.                                             |
+| `secret`      | Subcommands: `check`, `delete`, `exec`, `list`, `set`. JSON: `.mode`, `.passed`, `.secrets[]` (`name`, `status`, `source?`, `mode?`, `error?`). |
+| `status`      | `.repositories[]` (`needs_attention`, `stashes?`), `.complete`, `.needs_attention`, `.remote_state`.                                            |
+| `sync`        | `.mode`, `.changed`, `.passed`, `.results[]` (rejects `--diff --json`).                                                                         |
+| `tool`        | `github` (`baseline`), `gws` (`chat-body`, `docs-text`, `drive-upload`), `mail` (`draft`), `mise` (`audit`).                                    |
+| `trust`       | `.mode`, `.passed`, `.harnesses[]`, `.folders[]` (or `--list`/`.entries[]`, `--prune`/`.pruned[]`).                                             |
 
 ## Special Semantics
 

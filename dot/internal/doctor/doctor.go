@@ -59,7 +59,7 @@ type doctorTask struct {
 	fn    func(context.Context) ([]CheckResult, error)
 }
 
-func buildDoctorTasks(s *app.State, cfg config.Config, home string, fix, deep bool, only map[string]bool) []doctorTask {
+func buildDoctorTasks(s *app.State, cfg config.Config, home, src string, hasChezmoi, fix, deep bool, only map[string]bool) []doctorTask {
 	var tasks []doctorTask
 	add := func(group string, fn func(context.Context) ([]CheckResult, error)) {
 		if wantGroup(only, group) {
@@ -77,7 +77,7 @@ func buildDoctorTasks(s *app.State, cfg config.Config, home string, fix, deep bo
 		}
 		return append(out, gs), nil
 	})
-	add("sync", func(c context.Context) ([]CheckResult, error) { return syncResults(c, s, home) })
+	add("sync", func(c context.Context) ([]CheckResult, error) { return syncResults(c, home, src) })
 	add("systemd", func(c context.Context) ([]CheckResult, error) { return systemdResults(c, s) })
 	add("docker", func(c context.Context) ([]CheckResult, error) { return dockerResults(c, s) })
 	if wantGroup(only, "resources") {
@@ -91,7 +91,7 @@ func buildDoctorTasks(s *app.State, cfg config.Config, home string, fix, deep bo
 		tasks = append(tasks, doctorTask{group: "resources", fn: func(_ context.Context) ([]CheckResult, error) { return disk, nil }})
 	}
 	add("tools", func(c context.Context) ([]CheckResult, error) { return toolResults(c, s, deep) })
-	add("install", func(c context.Context) ([]CheckResult, error) { return installResults(c, s) })
+	add("install", func(c context.Context) ([]CheckResult, error) { return installResults(c, s, home, src, hasChezmoi) })
 	add("agents", func(_ context.Context) ([]CheckResult, error) {
 		names := []string{"agy", "copilot", "pi"}
 		out := make([]CheckResult, 0, len(names)+2)
@@ -104,16 +104,27 @@ func buildDoctorTasks(s *app.State, cfg config.Config, home string, fix, deep bo
 }
 
 func runDoctor(ctx context.Context, s *app.State, cfg config.Config, home string, fix, deep bool, only map[string]bool) ([]CheckResult, error) {
-	tasks := buildDoctorTasks(s, cfg, home, fix, deep, only)
-	probedList, err := runner.RunParallel(ctx, len(tasks), tasks, func(c context.Context, t doctorTask) ([]CheckResult, error) {
-		return t.fn(c)
-	})
-	if err != nil {
-		return nil, err
+	var src string
+	var hasChezmoi bool
+	if wantGroup(only, "sync") || wantGroup(only, "install") {
+		var err error
+		src, hasChezmoi, err = resolveDoctorChezmoiSource(ctx, s, home)
+		if err != nil {
+			return nil, err
+		}
 	}
+	tasks := buildDoctorTasks(s, cfg, home, src, hasChezmoi, fix, deep, only)
 	probed := make(map[string][]CheckResult, len(tasks))
-	for i, t := range tasks {
-		probed[t.group] = probedList[i]
+	if len(tasks) > 0 {
+		probedList, err := runner.RunParallel(ctx, len(tasks), tasks, func(c context.Context, t doctorTask) ([]CheckResult, error) {
+			return t.fn(c)
+		})
+		if err != nil {
+			return nil, err
+		}
+		for i, t := range tasks {
+			probed[t.group] = probedList[i]
+		}
 	}
 	if wantGroup(only, "auth") && len(probed["auth"]) == 0 {
 		probed["auth"] = []CheckResult{{Name: "authentication", Status: "skip", Details: "use --deep to probe providers", Condition: "skipped"}}

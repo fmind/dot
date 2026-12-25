@@ -108,12 +108,12 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("NO_COLOR", "")
 	var pipeErr bytes.Buffer
-	report.StatusLine(&pipeErr, "Working...", false)()
+	report.StatusLineMode(&pipeErr, "Working...", report.ColorAuto)()
 	if pipeErr.Len() != 0 {
 		t.Fatalf("pipe status line wrote %q", pipeErr.String())
 	}
 	var ttyErr testkit.TTYBuffer
-	done := report.StatusLine(&ttyErr, "Working...", false)
+	done := report.StatusLineMode(&ttyErr, "Working...", report.ColorAuto)
 	done()
 	if !strings.Contains(ttyErr.String(), "\r\x1b[2mWorking...\x1b[0m") || !strings.HasSuffix(ttyErr.String(), "\r\x1b[K") {
 		t.Fatalf("unexpected tty status line: %q", ttyErr.String())

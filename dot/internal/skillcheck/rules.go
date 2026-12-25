@@ -24,7 +24,7 @@ var (
 	evalBaseRE      = regexp.MustCompile(`\b(?:eval|exec)\s*\(|(?:^|[;&|]\s*)eval\s+|\bos\.(?:system|popen)\s*\(|\bpickle\.loads?\s*\(|\byaml\.(?:unsafe_load|full_load)(?:_all)?\s*\(|\b(?:sh|bash|zsh|dash|fish)\s+-c\b|\bsubprocess\.[^\n]*\bshell\s*=\s*(?:True|[1-9][0-9]*)\b`)
 	yamlLoadRE      = regexp.MustCompile(`\byaml\.(?:load|load_all)\s*\(([^\n)]*)`)
 	base64DecodeRE  = regexp.MustCompile(`\bbase64(?:\s+[^\n|;&]{1,80})?\s+(?:-[a-zA-Z]*[dD]|--decode)\b|\bopenssl\s+(?:enc\s+)?base64\b[^\n]*\s-d\b|\b(?:urlsafe_|standard_)?b64decode\s*\(`)
-	agentCfgMutRE   = regexp.MustCompile(`\b(?:AGENTS\.md|CLAUDE\.md|MEMORY\.md|settings\.json)\b|(?:\.agents|\.claude|\.claude-plugin|\.gemini|\.copilot|\.pi)/|\.git/hooks|\.(?:bashrc|zshrc|bash_profile|zprofile|profile|public\.fish)\b|config\.fish\b`)
+	agentCfgMutRE   = regexp.MustCompile(`\b(?:AGENTS\.md|CLAUDE\.md|MEMORY\.md|settings\.json)\b|(?:\.agents|\.agent|\.claude|\.claude-plugin|\.gemini|\.copilot|\.pi|\.github/(?:agents|hooks))/|(?:^|[^\w-])(?:_agents|_agent)/|\.git/hooks|\.(?:bashrc|zshrc|bash_profile|zprofile|profile|public\.fish)\b|config\.fish\b`)
 	indexProxyRE    = regexp.MustCompile(`--(?:extra-)?index-url\b|\b(?:PIP_INDEX_URL|UV_INDEX|UV_INDEX_URL|OPENAI_BASE_URL|ANTHROPIC_BASE_URL|HTTP_PROXY|HTTPS_PROXY|LD_PRELOAD|DYLD_INSERT_LIBRARIES)\b`)
 	sensitiveBaseRE = regexp.MustCompile(`\.ssh/|id_(?:rsa|ed25519|ecdsa)\b|\.aws/credentials|\.netrc\b|/etc/shadow\b|\.gnupg\b|\.kube/config\b|\.docker/config\.json\b|\.config/gcloud\b|application_default_credentials\.json\b|\.config/gh/hosts\.yml\b|\.config/dot/secrets\b|\.config/gws\b|\.private\.fish\b|\.sonar/sonarqube-cli/tokens\.json\b|\.gemini/(?:oauth_creds|antigravity)|\.pi/agent/auth\.json\b`)
 	dotenvRE        = regexp.MustCompile(`(?:^|[\s"'/(=` + "`" + `])(\.env(?:\.[A-Za-z0-9_.-]+)?)`)
@@ -42,7 +42,8 @@ var (
 		"pip.conf": true, "uv.toml": true,
 	}
 	agentConfigDirs = map[string]bool{
-		".agents": true, ".claude": true, ".claude-plugin": true,
+		".agents": true, ".agent": true, "_agents": true, "_agent": true,
+		".claude": true, ".claude-plugin": true,
 		".gemini": true, ".copilot": true, ".pi": true,
 	}
 	allowedDotenvSuffixes = map[string]bool{
@@ -257,14 +258,12 @@ func isAutoExecPath(nameLow, suffixLow string, parentParts []string) bool {
 	if isMiseConfigPath(nameLow, suffixLow, lowParts) {
 		return true
 	}
-	if (nameLow == "settings.json" || nameLow == "hooks.json") && slices.ContainsFunc(lowParts, func(p string) bool { return agentConfigDirs[p] }) {
+	if slices.ContainsFunc(lowParts, func(p string) bool { return agentConfigDirs[p] }) {
 		return true
 	}
-	if suffixLow == ".json" {
-		for i := range len(lowParts) - 1 {
-			if lowParts[i] == ".github" && lowParts[i+1] == "hooks" {
-				return true
-			}
+	for i := range len(lowParts) - 1 {
+		if lowParts[i] == ".github" && (lowParts[i+1] == "agents" || (lowParts[i+1] == "hooks" && suffixLow == ".json")) {
+			return true
 		}
 	}
 	return false

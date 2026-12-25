@@ -253,54 +253,54 @@ func TestDotSecretBinaryContracts(t *testing.T) {
 		return out.String(), errBuf.String(), code
 	}
 
-	out, _, code := run("--list", "--json")
+	out, _, code := run("list", "--json")
 	if code != 0 {
-		t.Fatalf("--list --json exit %d", code)
+		t.Fatalf("list --json exit %d", code)
 	}
 	var listDoc struct {
 		Mode   string `json:"mode"`
 		Passed bool   `json:"passed"`
 	}
 	if err := json.Unmarshal([]byte(out), &listDoc); err != nil || listDoc.Mode != "list" || !listDoc.Passed {
-		t.Fatalf("unexpected --list --json: %v %s", err, out)
+		t.Fatalf("unexpected list --json: %v %s", err, out)
 	}
 
-	out, _, code = run("--check", "--json", "DEMO_SECRET")
+	out, _, code = run("check", "--json", "DEMO_SECRET")
 	if code != 0 || !strings.Contains(out, `"source":"file"`) {
-		t.Fatalf("--check --json = (%q, %d)", out, code)
+		t.Fatalf("check --json = (%q, %d)", out, code)
 	}
-	out, _, code = run("--check", "--", "DEMO_SECRET")
+	out, _, code = run("check", "--", "DEMO_SECRET")
 	if code != 0 || !strings.Contains(out, "DEMO_SECRET") {
-		t.Fatalf("--check -- DEMO_SECRET = (%q, %d)", out, code)
+		t.Fatalf("check -- DEMO_SECRET = (%q, %d)", out, code)
 	}
 
-	_, errOut, code := run("--check", "UV_PUBLISH_TOKEN")
+	_, errOut, code := run("check", "UV_PUBLISH_TOKEN")
 	if code != 2 || !strings.Contains(errOut, "Trusted Publishing") {
 		t.Fatalf("UV_PUBLISH_TOKEN = (%q, %d)", errOut, code)
 	}
 
-	out, _, code = run("DEMO_SECRET", "--", "sh", "-c", `printf '%s' "$DEMO_SECRET"`)
+	out, _, code = run("exec", "DEMO_SECRET", "--", "sh", "-c", `printf '%s' "$DEMO_SECRET"`)
 	if code != 0 || out != "topsecret" {
 		t.Fatalf("exec = (%q, %d)", out, code)
 	}
 
-	// Child flags pass through cleanly without triggering dot flag parsing.
-	out, _, code = run("DEMO_SECRET", "sh", "-c", `printf '%s' "$1"`, "--", "-n")
+	// Child flags (including -c) pass through cleanly without triggering dot flag parsing.
+	out, _, code = run("exec", "DEMO_SECRET", "sh", "-c", `printf '%s' "$1"`, "--", "-n")
 	if code != 0 || out != "-n" {
 		t.Fatalf("exec child flags = (%q, %d)", out, code)
 	}
 
-	// Multi-secret exec injects multiple secrets before "--", and --delete removes one cleanly.
+	// Multi-secret exec injects multiple secrets before "--", and delete removes one cleanly.
 	if err := os.WriteFile(filepath.Join(secDir, "OTHER_SECRET"), []byte("second\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, _, code = run("DEMO_SECRET", "OTHER_SECRET", "--", "sh", "-c", `printf '%s:%s' "$DEMO_SECRET" "$OTHER_SECRET"`)
+	out, _, code = run("exec", "DEMO_SECRET", "OTHER_SECRET", "--", "sh", "-c", `printf '%s:%s' "$DEMO_SECRET" "$OTHER_SECRET"`)
 	if code != 0 || out != "topsecret:second" {
 		t.Fatalf("multi-secret exec = (%q, %d)", out, code)
 	}
-	out, _, code = run("--delete", "--json", "OTHER_SECRET")
+	out, _, code = run("delete", "--json", "OTHER_SECRET")
 	if code != 0 || !strings.Contains(out, `"mode":"delete"`) || !strings.Contains(out, `"OTHER_SECRET"`) {
-		t.Fatalf("--delete --json = (%q, %d)", out, code)
+		t.Fatalf("delete --json = (%q, %d)", out, code)
 	}
 	if _, err := os.Stat(filepath.Join(secDir, "OTHER_SECRET")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected OTHER_SECRET to be deleted, stat err = %v", err)
@@ -309,7 +309,7 @@ func TestDotSecretBinaryContracts(t *testing.T) {
 	// SIGTERM and SIGINT terminate exec'd child cleanly with matching signal.
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
 		marker := filepath.Join(t.TempDir(), "ready")
-		sigCmd := exec.CommandContext(t.Context(), bin, "secret", "DEMO_SECRET", "--", "sh", "-c", "echo ok > "+marker+"; exec sleep 10")
+		sigCmd := exec.CommandContext(t.Context(), bin, "secret", "exec", "DEMO_SECRET", "--", "sh", "-c", "echo ok > "+marker+"; exec sleep 10")
 		sigCmd.Env = env
 		if err := sigCmd.Start(); err != nil {
 			t.Fatal(err)

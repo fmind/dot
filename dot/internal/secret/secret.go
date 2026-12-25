@@ -233,7 +233,7 @@ func Check(names []string, asJSON bool, d Deps) error {
 	}
 	defaultDeps(&d)
 	if len(names) == 0 {
-		return errs.NewUsage("usage: dot secret --check [-j|--json] NAME [NAME...]")
+		return errs.NewUsage("usage: dot secret check [-j|--json] NAME [NAME...]")
 	}
 	for _, n := range names {
 		if err := ValidateName(n); err != nil {
@@ -386,7 +386,7 @@ func Set(ctx context.Context, name string, d Deps) error {
 		return err
 	}
 	if !report.IsReaderTTY(d.Stdin) || !report.IsTTY(d.Stderr) {
-		return errors.New(name + ": interactive terminal required; run 'dot secret --set " + name + "' in your terminal")
+		return errors.New(name + ": interactive terminal required; run 'dot secret set " + name + "' in your terminal")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -489,7 +489,7 @@ func handleDeleteDirError(names []string, dirErr error, asJSON bool, d Deps) err
 	for _, n := range names {
 		if !asJSON {
 			if isMissing {
-				return errs.NewNotFound(n+": secret not found", "List stored secrets with `dot secret --list`.")
+				return errs.NewNotFound(n+": secret not found", "List stored secrets with `dot secret list`.")
 			}
 			return dirErr
 		}
@@ -528,25 +528,31 @@ func Delete(names []string, asJSON bool, d Deps) error {
 	}
 	defaultDeps(&d)
 	if len(names) == 0 {
-		return errs.NewUsage("usage: dot secret --delete [-j|--json] NAME [NAME...]")
+		return errs.NewUsage("usage: dot secret delete [-j|--json] NAME [NAME...]")
 	}
+	deduped := make([]string, 0, len(names))
+	seen := make(map[string]struct{}, len(names))
 	for _, n := range names {
 		if err := ValidateName(n); err != nil {
 			return err
 		}
+		if _, ok := seen[n]; !ok {
+			seen[n] = struct{}{}
+			deduped = append(deduped, n)
+		}
 	}
-	dirFD, dirErr := openSecretsDir(d.Home, names[0], false)
+	dirFD, dirErr := openSecretsDir(d.Home, deduped[0], false)
 	if dirErr != nil {
-		return handleDeleteDirError(names, dirErr, asJSON, d)
+		return handleDeleteDirError(deduped, dirErr, asJSON, d)
 	}
 	defer func() { _ = unix.Close(dirFD) }()
-	valEntries, allValid := validateAllDeleteEntries(dirFD, names)
+	valEntries, allValid := validateAllDeleteEntries(dirFD, deduped)
 	if !allValid {
 		return handleDeleteValidationFailure(valEntries, asJSON, d)
 	}
-	entries := make([]Entry, 0, len(names))
+	entries := make([]Entry, 0, len(deduped))
 	passed := true
-	for _, n := range names {
+	for _, n := range deduped {
 		entry := deleteOneAt(dirFD, n)
 		if entry.Status != "deleted" {
 			passed = false
@@ -561,7 +567,7 @@ func Delete(names []string, asJSON bool, d Deps) error {
 
 func deleteEntryError(entry Entry) error {
 	if entry.Status == "not_found" {
-		return errs.NewNotFound(entry.Error, "List stored secrets with `dot secret --list`.")
+		return errs.NewNotFound(entry.Error, "List stored secrets with `dot secret list`.")
 	}
 	return errors.New(entry.Error)
 }
@@ -643,7 +649,7 @@ func RunExecMany(names, cmd []string, d Deps) error {
 	}
 	defaultDeps(&d)
 	if len(names) == 0 {
-		return errs.NewUsage("usage: dot secret NAME [NAME...] -- COMMAND [ARGS...]")
+		return errs.NewUsage("usage: dot secret exec NAME [NAME...] -- COMMAND [ARGS...]")
 	}
 	deduped := make([]string, 0, len(names))
 	seen := make(map[string]struct{}, len(names))

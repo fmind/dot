@@ -18,7 +18,6 @@ import (
 
 const (
 	signingPrivKey   = "~/.ssh/id_ed25519_signing"
-	signingPubKey    = "~/.ssh/id_ed25519_signing.pub"
 	dotSecretsDir    = "~/.config/dot/secrets"    //nolint:gosec // G101: directory path, not a credential
 	bfCredentialsDir = "~/.config/bf/credentials" //nolint:gosec // G101: directory path, not a credential
 	sonarSecretsDir  = "~/.sonar/sonarqube-cli"   //nolint:gosec // G101: directory path, not a credential

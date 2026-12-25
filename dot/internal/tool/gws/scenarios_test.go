@@ -208,8 +208,33 @@ func TestDriveUploadCreateUpdateAndVerify(t *testing.T) {
 		DriveFolder:    "folder_12345678",
 		HasDriveFolder: true,
 		ProtectCopy:    true,
-	}); err == nil || !strings.Contains(err.Error(), "copyRequiresWriterPermission") {
-		t.Fatalf("protect-copy should fail, got %v", err)
+	}); err == nil || !strings.Contains(err.Error(), "copyRequiresWriterPermission") || !strings.Contains(err.Error(), "file_12345678") || !strings.Contains(err.Error(), "created") {
+		t.Fatalf("protect-copy should fail with committed ID/action, got %v", err)
+	}
+
+	// Read-back failure preserves committed file ID and action.
+	st.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			switch args[3] {
+			case "list":
+				return runner.CommandResult{Stdout: `{"files":[]}`}, nil
+			case "create":
+				return runner.CommandResult{Stdout: `{"id":"committed_1234"}`}, nil
+			case "get":
+				return runner.CommandResult{ReturnCode: 1, Stderr: "backend unavailable"}, nil
+			default:
+				t.Fatalf("unexpected gws args: %v", args)
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+	if err := gws.RunDriveUpload(t.Context(), st, gws.DriveUploadOptions{
+		Source:         pdf,
+		DriveFolder:    "folder_12345678",
+		HasDriveFolder: true,
+	}); err == nil || !strings.Contains(err.Error(), "committed_1234") || !strings.Contains(err.Error(), "created") {
+		t.Fatalf("read-back failure lost committed ID/action: %v", err)
 	}
 }
 

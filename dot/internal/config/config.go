@@ -388,17 +388,6 @@ func isYAMLNull(v *yaml.Node) bool {
 	return v.Kind == yaml.ScalarNode && v.Tag == "!!null"
 }
 
-func decodeStrictInt(v *yaml.Node, path []string) (int, error) {
-	if v.Kind != yaml.ScalarNode || v.Tag != "!!int" {
-		return 0, &ValidationError{Path: path, Reason: "must be an integer"}
-	}
-	n, err := strconv.Atoi(v.Value)
-	if err != nil {
-		return 0, &ValidationError{Path: path, Reason: "must be an integer"}
-	}
-	return n, nil
-}
-
 func decodeStrictString(v *yaml.Node, path []string) (string, error) {
 	if v.Kind != yaml.ScalarNode || v.Tag != "!!str" {
 		return "", &ValidationError{Path: path, Reason: "must be a string"}
@@ -434,12 +423,6 @@ func applySchema(node *yaml.Node, path []string, schema map[string]fieldSpec, ov
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		k, v := node.Content[i], node.Content[i+1]
 		childPath := appendPath(path, k.Value)
-		if len(path) == 0 && k.Value == "schema_version" {
-			if err := parseSchemaVersion(v, childPath); err != nil {
-				return err
-			}
-			continue
-		}
 		spec, ok := schema[k.Value]
 		if !ok {
 			return &ValidationError{Path: childPath, Reason: "unknown setting"}
@@ -467,21 +450,6 @@ func applySchema(node *yaml.Node, path []string, schema map[string]fieldSpec, ov
 			*spec.str = strings.TrimSpace(s)
 			overrides[strings.Join(childPath, ".")] = true
 		}
-	}
-	return nil
-}
-
-func parseSchemaVersion(v *yaml.Node, childPath []string) error {
-	// Deprecated no-op during transition; tolerate 3 and fail closed on other values.
-	if isYAMLNull(v) {
-		return &ValidationError{Path: childPath, Reason: "must be an integer"}
-	}
-	n, err := decodeStrictInt(v, childPath)
-	if err != nil {
-		return err
-	}
-	if n != 3 {
-		return &ValidationError{Path: childPath, Reason: "must be 3 (schema_version is deprecated and may be omitted)"}
 	}
 	return nil
 }

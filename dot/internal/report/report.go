@@ -148,14 +148,6 @@ func StatusLineMode(w io.Writer, msg string, mode ColorMode) func() {
 	}
 }
 
-// StatusLine displays a transient dim status line on an interactive stderr and returns its cleanup function.
-func StatusLine(w io.Writer, msg string, noColor bool) func() {
-	if noColor {
-		return StatusLineMode(w, msg, ColorNever)
-	}
-	return StatusLineMode(w, msg, ColorAuto)
-}
-
 func formatCell(cell string, width int, right, last bool, tone string, color bool) string {
 	styled := Style(cell, tone, color)
 	if last && !right {

@@ -1459,3 +1459,80 @@ func TestTextSummaryFailOnAndDryRun(t *testing.T) {
 		t.Fatalf("unexpected factcheck dry-run text:\n%s", out.String())
 	}
 }
+
+func TestCodeReviewBaselineDenyFloorAndSymlinkRejection(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		home = resolved
+	}
+	repo := t.TempDir()
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if slices.Contains(args, "rev-parse") {
+				return runner.CommandResult{Stdout: repo + "\n"}, nil
+			}
+			if slices.Contains(args, "diff") {
+				return runner.CommandResult{Stdout: "diff --git a/a b/a\n"}, nil
+			}
+			return runner.CommandResult{Stdout: ""}, nil
+		},
+	}
+
+	// Absent ~/.gemini/antigravity-cli/settings.json still emits the full baseline deny floor.
+	var out bytes.Buffer
+	if err := review.Run(t.Context(), newState(home, r, &out), review.Options{
+		Mode: "code", Agents: []string{"code"}, SkipContextCheck: true, DryRun: true, AsJSON: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("code dry-run without settings.json failed: %v", err)
+	}
+	var dryDoc struct {
+		Commands [][]string `json:"commands"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &dryDoc); err != nil || len(dryDoc.Commands) != 1 {
+		t.Fatalf("unexpected dry-run json: err=%v raw=%s", err, out.String())
+	}
+	var settingsJSON string
+	for i := range len(dryDoc.Commands[0]) - 1 {
+		if dryDoc.Commands[0][i] == "--settings" {
+			settingsJSON = dryDoc.Commands[0][i+1]
+		}
+	}
+	var settings struct {
+		AllowNonWorkspaceAccess bool `json:"allowNonWorkspaceAccess"`
+		Permissions             struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal([]byte(settingsJSON), &settings); err != nil {
+		t.Fatalf("invalid --settings json: %v (%s)", err, settingsJSON)
+	}
+	if settings.AllowNonWorkspaceAccess {
+		t.Fatal("allowNonWorkspaceAccess must be false")
+	}
+	for _, want := range []string{"read_file(.env)", "read_file(.env.local)", "read_file(" + filepath.Join(home, ".ssh") + ")"} {
+		if !slices.Contains(settings.Permissions.Deny, want) {
+			t.Fatalf("baseline deny missing %q: %v", want, settings.Permissions.Deny)
+		}
+	}
+
+	// Symlinked settings.json fails closed.
+	settingsPath := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "real-settings.json")
+	if err := os.WriteFile(target, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, settingsPath); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := review.Run(t.Context(), newState(home, r, &out), review.Options{
+		Mode: "code", Agents: []string{"code"}, SkipContextCheck: true, DryRun: true, Cwd: repo,
+	}); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("expected symlink rejection for settings.json, got %v", err)
+	}
+}

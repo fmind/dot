@@ -464,6 +464,36 @@ func TestSecretValidationDecodeListTextCheckEnvAndExecErrors(t *testing.T) {
 	if !strings.Contains(out.String(), `"status":"skipped"`) || !strings.Contains(out.String(), `"status":"not_found"`) || !strings.Contains(out.String(), `"passed":false`) {
 		t.Fatalf("unexpected atomic JSON delete output: %s", out.String())
 	}
+
+	// Duplicate names in Delete are deduplicated in both text and JSON modes.
+	dupText := filepath.Join(secDir, "DUP_TEXT")
+	if err := os.WriteFile(dupText, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := secret.Delete([]string{"DUP_TEXT", "DUP_TEXT"}, false, deps); err != nil {
+		t.Fatalf("Delete duplicate text failed: %v (out=%s)", err, out.String())
+	}
+	if strings.Count(out.String(), "DUP_TEXT") != 1 {
+		t.Fatalf("Delete duplicate text printed DUP_TEXT more than once: %q", out.String())
+	}
+	if _, statErr := os.Stat(dupText); !os.IsNotExist(statErr) {
+		t.Fatalf("DUP_TEXT still exists after duplicate Delete: %v", statErr)
+	}
+	dupJSON := filepath.Join(secDir, "DUP_JSON")
+	if err := os.WriteFile(dupJSON, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := secret.Delete([]string{"DUP_JSON", "DUP_JSON"}, true, deps); err != nil {
+		t.Fatalf("Delete duplicate json failed: %v (out=%s)", err, out.String())
+	}
+	if !strings.Contains(out.String(), `"passed":true`) || strings.Count(out.String(), `"DUP_JSON"`) != 1 || !strings.Contains(out.String(), `"status":"deleted"`) {
+		t.Fatalf("unexpected duplicate JSON delete output: %s", out.String())
+	}
+	if _, statErr := os.Stat(dupJSON); !os.IsNotExist(statErr) {
+		t.Fatalf("DUP_JSON still exists after duplicate JSON Delete: %v", statErr)
+	}
 }
 
 func TestResolve(t *testing.T) {

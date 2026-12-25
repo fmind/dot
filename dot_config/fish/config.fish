@@ -3,32 +3,14 @@
 set -g fish_greeting ''
 
 # Wrap coding-agent harnesses in all shells so `fish -c 'agy ...'` also uses dot-harness.
-for harness in agy pi
+for harness in agy copilot pi
     function $harness --wraps $harness --inherit-variable harness
         dot-harness $harness $argv
     end
 end
 
-function copilot --wraps copilot
-    set -l inject_allow_all 1
-    if set -q argv[1]
-        switch $argv[1]
-            case app login help init config update version workflow sessions memories plugin mcp skill instruction lsp sandbox completion -h --help -v --version
-                set inject_allow_all 0
-        end
-    end
-    for arg in $argv
-        switch $arg
-            case --allow-all --yolo --assisted-approval -h --help -v --version
-                set inject_allow_all 0
-                break
-        end
-    end
-    if test $inject_allow_all -eq 1
-        dot-harness copilot --allow-all $argv
-    else
-        dot-harness copilot $argv
-    end
+if test -f ~/.public.fish -a ! -L ~/.public.fish -a -O ~/.public.fish -a -r ~/.public.fish
+    source ~/.public.fish
 end
 
 if status is-interactive
@@ -44,10 +26,8 @@ if status is-interactive
     command -q atuin; and atuin init fish | source
     command -q starship; and starship init fish | source
     command -q zoxide; and zoxide init fish | source
-end
 
-for file in ~/.public.fish ~/.private.fish
-    if test -f $file -a ! -L $file -a -O $file -a -r $file
-        source $file
+    if test -f ~/.private.fish -a ! -L ~/.private.fish -a -O ~/.private.fish -a -r ~/.private.fish
+        source ~/.private.fish
     end
 end

@@ -499,20 +499,20 @@ func executeAndVerifyUpload(ctx context.Context, state *app.State, cwd, staged, 
 	if uploadedID == "" {
 		return DriveUploadReport{}, errors.New("drive upload response missing file id")
 	}
+	action := "created"
+	if targetID != "" {
+		action = "updated"
+	}
 	getParams, err := mustParamsJSON(map[string]any{"fileId": uploadedID, "supportsAllDrives": true, "fields": fields})
 	if err != nil {
 		return DriveUploadReport{}, err
 	}
 	verified, err := Run(ctx, state.Runner, []string{"drive", "files", "get", "--params", getParams}, RunOptions{Dir: cwd, RetryTransient: true})
 	if err != nil {
-		return DriveUploadReport{}, err
+		return DriveUploadReport{}, fmt.Errorf("drive file %s was %s, but read-back failed: %w", uploadedID, action, err)
 	}
 	if err := verifyUploadedReadback(verified, uploadedID, localMD5, localSize, p, opts.ProtectCopy); err != nil {
-		return DriveUploadReport{}, err
-	}
-	action := "created"
-	if targetID != "" {
-		action = "updated"
+		return DriveUploadReport{}, fmt.Errorf("drive file %s was %s, but read-back verification failed: %w", uploadedID, action, err)
 	}
 	return DriveUploadReport{
 		OK:          true,

@@ -183,7 +183,8 @@ func TestPythonCLIAndLibraryStarterTemplatesPassTestsOffline(t *testing.T) {
 				"PYTHONPATH="+filepath.Join(tc.dir, "src"),
 				"PYTHONDONTWRITEBYTECODE=1",
 			)
-			args := append([]string{"-q", "-c", os.DevNull}, tc.tests...)
+			pytestIni := writeFile(t, tc.dir, "pytest-offline.ini", "[pytest]\n")
+			args := append([]string{"-q", "-c", pytestIni, "--rootdir", tc.dir}, tc.tests...)
 			if res := testkit.Run(t, testkit.RunOpts{Dir: tc.dir, Env: env, Timeout: 30 * time.Second}, pytestBin, args...); res.ExitCode != 0 {
 				t.Fatalf("pytest failed for %s:\n%s\n%s", tc.name, res.Stdout, res.Stderr)
 			}

@@ -275,3 +275,87 @@ func TestDoctorBFCredentialsDir(t *testing.T) {
 		t.Fatalf("expected bf/credentials repaired pass, got %+v (%v)", c, ok)
 	}
 }
+
+func TestDoctorOnlyAuthWithoutDeepSkipsCleanly(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	if err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"auth"}, AsJSON: true}); err != nil {
+		t.Fatalf("doctor --only auth --json failed: %v", err)
+	}
+	var doc struct {
+		Passed bool                 `json:"passed"`
+		Checks []doctor.CheckResult `json:"checks"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatalf("decode doctor json: %v\n%s", err, out.String())
+	}
+	if !doc.Passed || len(doc.Checks) != 1 || doc.Checks[0].Group != "auth" || doc.Checks[0].Name != "authentication" || doc.Checks[0].Status != "skip" {
+		t.Fatalf("unexpected doctor --only auth json: %+v", doc)
+	}
+
+	out.Reset()
+	if err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"auth"}}); err != nil {
+		t.Fatalf("doctor --only auth text failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "authentication") || !strings.Contains(out.String(), "SKIP") {
+		t.Fatalf("unexpected doctor --only auth text: %q", out.String())
+	}
+}
+
+func TestDoctorChezmoiSourceSingleProbeAndEnvOverride(t *testing.T) {
+	home := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		home = resolved
+	}
+	src := filepath.Join(home, "chezmoi-src")
+	writeFileMode(t, filepath.Join(src, "configs/pi-settings.json"), `{"target":"~/.pi/agent/settings.json","mode":"0600","managed":{"theme":"fmind"}}`, 0o600)
+	writeFileMode(t, filepath.Join(home, ".pi/agent/settings.json"), `{"theme":"fmind"}`, 0o600)
+
+	// Unset CHEZMOI_SOURCE_DIR: sync + install together invoke `chezmoi source-path` exactly once.
+	t.Setenv("CHEZMOI_SOURCE_DIR", "")
+	probes := 0
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/usr/bin/" + name, name == "chezmoi" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if len(args) == 2 && args[0] == "chezmoi" && args[1] == "source-path" {
+				probes++
+				return runner.CommandResult{Stdout: src + "\n"}, nil
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+	if err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"sync", "install"}, AsJSON: true}); err != nil {
+		t.Fatalf("doctor --only sync,install failed: %v", err)
+	}
+	if probes != 1 {
+		t.Fatalf("expected 1 chezmoi source-path probe, got %d", probes)
+	}
+
+	// CHEZMOI_SOURCE_DIR overrides chezmoi source-path without invoking chezmoi.
+	envSrc := filepath.Join(home, "env-src")
+	writeFileMode(t, filepath.Join(envSrc, "configs/pi-settings.json"), `{"target":"~/.pi/agent/settings.json","mode":"0600","managed":{"theme":"other"}}`, 0o600)
+	t.Setenv("CHEZMOI_SOURCE_DIR", envSrc)
+	probes = 0
+	out.Reset()
+	if err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"sync", "install"}, AsJSON: true}); err != nil {
+		t.Fatalf("doctor with CHEZMOI_SOURCE_DIR failed: %v", err)
+	}
+	if probes != 0 {
+		t.Fatalf("expected 0 chezmoi source-path probes with CHEZMOI_SOURCE_DIR set, got %d", probes)
+	}
+	var doc struct {
+		Checks []doctor.CheckResult `json:"checks"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := findCheck(doc.Checks, "sync", "config-sync"); !ok || c.Status != "warn" || c.Condition != "drifted" {
+		t.Fatalf("expected config-sync warn/drifted from CHEZMOI_SOURCE_DIR, got %+v (%v)", c, ok)
+	}
+}

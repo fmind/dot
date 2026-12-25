@@ -113,7 +113,7 @@ Full command reference: [Dot CLI guide](skills/dot-cli/SKILL.md).
 ```bash
 dot login                 # Reconcile configured providers (auth.login)
 dot login --check         # Exit 1 if any configured provider needs login
-dot secret MY_KEY -- cmd # Inject one env or ~/.config/dot/secrets/ key
+dot secret exec MY_KEY -- cmd # Inject one env or ~/.config/dot/secrets/ key
 ```
 
 Secrets are **never** exported at shell startup or committed to Git.

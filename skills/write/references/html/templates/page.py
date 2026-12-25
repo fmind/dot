@@ -271,7 +271,7 @@ def _resolve_theme(theme: str, plugin_ref: str) -> tuple[str, str, str, str]:
         raise ValueError(f"--theme must be 'fmind', 'neutral', or a regular CSS file: {theme}")
     raw = custom.read_text(encoding="utf-8")
     match = _THEME_NAME_RE.search(raw)
-    name = match.group(1) if match else "custom"
+    name = str(match.group(1)) if match else "custom"
     return name, (_THEME_PLUGIN_RE.sub(plugin_ref, raw) if plugin_ref else raw), BASE_RULES_NEUTRAL, NEUTRAL_FAVICON
 
 

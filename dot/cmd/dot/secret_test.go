@@ -39,34 +39,37 @@ func TestDotSecretInProcess(t *testing.T) {
 		t.Fatalf("secret --help = (%q, %d)", out, code)
 	}
 
-	listOut, _, code := execSecret("--list", "--json")
+	listOut, _, code := execSecret("list", "--json")
 	if code != 0 {
-		t.Fatalf("--list --json exit %d", code)
+		t.Fatalf("list --json exit %d", code)
 	}
 	var doc map[string]any
 	if err := json.Unmarshal([]byte(listOut), &doc); err != nil || doc["mode"] != "list" {
-		t.Fatalf("unexpected --list --json: %v %s", err, listOut)
+		t.Fatalf("unexpected list --json: %v %s", err, listOut)
 	}
 
-	checkOut, _, code := execSecret("--check", "--json", "SAMPLE_KEY")
+	checkOut, _, code := execSecret("check", "--json", "SAMPLE_KEY")
 	if code != 0 || !strings.Contains(checkOut, `"SAMPLE_KEY"`) {
-		t.Fatalf("--check --json = (%q, %d)", checkOut, code)
+		t.Fatalf("check --json = (%q, %d)", checkOut, code)
 	}
 
 	usageCases := [][]string{
-		{"--check", "--list"},
-		{"--check", "--delete"},
-		{"--delete"},
-		{"--list", "EXTRA"},
-		{"--set", "--json", "SAMPLE_KEY"},
-		{"--set"},
-		{"--json", "SAMPLE_KEY", "echo"},
-		{"--delete", "UV_PUBLISH_TOKEN"},
-		{"SAMPLE_KEY"},
-		{"--check", "UV_PUBLISH_TOKEN"},
+		{},
+		{"--list"},
+		{"SAMPLE_KEY", "echo"},
+		{"check", "--list"},
+		{"check", "--delete"},
+		{"delete"},
+		{"list", "EXTRA"},
+		{"set", "--json", "SAMPLE_KEY"},
+		{"set"},
+		{"exec", "--json", "SAMPLE_KEY", "echo"},
+		{"delete", "UV_PUBLISH_TOKEN"},
+		{"exec", "SAMPLE_KEY"},
+		{"check", "UV_PUBLISH_TOKEN"},
 		{"--version"},
-		{"--", "echo", "hi"},
-		{"SAMPLE_KEY", "--"},
+		{"exec", "--", "echo", "hi"},
+		{"exec", "SAMPLE_KEY", "--"},
 	}
 	for _, args := range usageCases {
 		out, errOut, rc := execSecret(args...)
@@ -76,11 +79,12 @@ func TestDotSecretInProcess(t *testing.T) {
 	}
 
 	unknownFlagCases := [][]string{
-		{"--bogus", "SAMPLE_KEY", "echo", "hi"},
-		{"-x", "SAMPLE_KEY", "echo", "hi"},
-		{"--check", "-x", "SAMPLE_KEY"},
-		{"--list", "--bogus"},
-		{"--set", "-x", "SAMPLE_KEY"},
+		{"--bogus"},
+		{"exec", "--bogus", "SAMPLE_KEY", "echo", "hi"},
+		{"exec", "-x", "SAMPLE_KEY", "echo", "hi"},
+		{"check", "-x", "SAMPLE_KEY"},
+		{"list", "--bogus"},
+		{"set", "-x", "SAMPLE_KEY"},
 	}
 	for _, args := range unknownFlagCases {
 		out, errOut, rc := execSecret(args...)
@@ -88,17 +92,17 @@ func TestDotSecretInProcess(t *testing.T) {
 			t.Fatalf("dot secret %v = (stdout=%q, stderr=%q, rc=%d), want empty/non-empty/2", args, out, errOut, rc)
 		}
 	}
-	ufOut, ufErr, ufRC := execSecret("--check", "--json", "--bogus", "SAMPLE_KEY")
+	ufOut, ufErr, ufRC := execSecret("check", "--json", "--bogus", "SAMPLE_KEY")
 	if ufRC != 2 || ufOut != "" {
-		t.Fatalf("dot secret --check --json --bogus = (%q, %q, %d), want empty/2", ufOut, ufErr, ufRC)
+		t.Fatalf("dot secret check --json --bogus = (%q, %q, %d), want empty/2", ufOut, ufErr, ufRC)
 	}
 	var ufEnv report.ErrorEnvelope
 	if err := json.Unmarshal([]byte(ufErr), &ufEnv); err != nil || ufEnv.ErrorCode != "usage_error" {
 		t.Fatalf("dot secret unknown flag JSON envelope = %v %+v (%q)", err, ufEnv, ufErr)
 	}
 	for _, args := range [][]string{
-		{"--check", "--bogus", "--json", "SAMPLE_KEY"},
-		{"--check", "--list", "--json"},
+		{"check", "--bogus", "--json", "SAMPLE_KEY"},
+		{"check", "--list", "--json"},
 	} {
 		out, errOut, rc := execSecret(args...)
 		if rc != 2 || out != "" {
@@ -109,22 +113,22 @@ func TestDotSecretInProcess(t *testing.T) {
 			t.Fatalf("dot secret %v JSON envelope = %v %+v (%q)", args, err, env, errOut)
 		}
 	}
-	plainOut, plainErr, plainRC := execSecret("--check", "--json", "--bogus", "--json=false", "SAMPLE_KEY")
+	plainOut, plainErr, plainRC := execSecret("check", "--json", "--bogus", "--json=false", "SAMPLE_KEY")
 	if plainRC != 2 || plainOut != "" || !strings.HasPrefix(plainErr, "dot: ") || strings.HasPrefix(strings.TrimSpace(plainErr), "{") {
 		t.Fatalf("--json=false after parse error = (%q, %q, %d), want plain-text exit 2", plainOut, plainErr, plainRC)
 	}
 
 	// --color=always overrides NO_COLOR; invalid and conflicting color flags fail closed; child args pass through.
-	cOut, cErr, cRC := execSecret("--color=always", "--list")
+	cOut, cErr, cRC := execSecret("--color=always", "list")
 	if cRC != 0 || cErr != "" || !strings.Contains(cOut, "\x1b[") {
-		t.Fatalf("secret --color=always --list = (%q, %q, %d), want ANSI escapes and exit 0", cOut, cErr, cRC)
+		t.Fatalf("secret --color=always list = (%q, %q, %d), want ANSI escapes and exit 0", cOut, cErr, cRC)
 	}
 	for _, args := range [][]string{
-		{"--color=bogus", "--list"},
-		{"--color", "bogus", "--list"},
+		{"--color=bogus", "list"},
+		{"--color", "bogus", "list"},
 		{"--color"},
-		{"--color=always", "--no-color", "--list"},
-		{"--no-color", "--color=always", "--list"},
+		{"--color=always", "--no-color", "list"},
+		{"--no-color", "--color=always", "list"},
 	} {
 		out, errOut, rc := execSecret(args...)
 		if rc != 2 || out != "" || errOut == "" {
@@ -132,34 +136,46 @@ func TestDotSecretInProcess(t *testing.T) {
 		}
 	}
 	var rootConflictOut, rootConflictErr bytes.Buffer
-	if rc := runCLI([]string{"dot", "--no-color", "secret", "--color=always", "--list"}, strings.NewReader(""), &rootConflictOut, &rootConflictErr); rc != 2 || rootConflictOut.Len() != 0 {
-		t.Fatalf("dot --no-color secret --color=always --list = (%q, %q, %d), want empty/2", rootConflictOut.String(), rootConflictErr.String(), rc)
+	if rc := runCLI([]string{"dot", "--no-color", "secret", "--color=always", "list"}, strings.NewReader(""), &rootConflictOut, &rootConflictErr); rc != 2 || rootConflictOut.Len() != 0 {
+		t.Fatalf("dot --no-color secret --color=always list = (%q, %q, %d), want empty/2", rootConflictOut.String(), rootConflictErr.String(), rc)
 	}
-	passOut, passErr, passRC := execSecret("SAMPLE_KEY", "/definitely-missing-binary-for-test", "--color=bogus")
+	// Root -c/--config is rejected on secret subcommands including exec.
+	var cfgExecOut, cfgExecErr bytes.Buffer
+	if rc := runCLI([]string{"dot", "-c", "/tmp/x.yaml", "secret", "exec", "SAMPLE_KEY", "echo", "hi"}, strings.NewReader(""), &cfgExecOut, &cfgExecErr); rc != 2 || cfgExecOut.Len() != 0 || !strings.Contains(cfgExecErr.String(), "--config is not supported") {
+		t.Fatalf("dot -c /tmp/x.yaml secret exec = (%q, %q, %d), want --config usage error (exit 2)", cfgExecOut.String(), cfgExecErr.String(), rc)
+	}
+	passOut, passErr, passRC := execSecret("exec", "SAMPLE_KEY", "/definitely-missing-binary-for-test", "--color=bogus")
 	if passRC != 1 || passOut != "" || !strings.Contains(passErr, "required tools are missing") {
 		t.Fatalf("child --color=bogus must pass through untouched: (%q, %q, %d)", passOut, passErr, passRC)
 	}
 
-	// Child flags after positional NAME must NOT enable dot JSON error mode or trigger unknown-flag/help handling.
-	childOut, childErr, childRC := execSecret("SAMPLE_KEY", "/definitely-missing-binary-for-test", "--json")
+	// Child flags (-c, --json, --help) after positional NAME must pass through verbatim.
+	cFlagOut, cFlagErr, cFlagRC := execSecret("exec", "SAMPLE_KEY", "/definitely-missing-binary-for-test", "-c", "printf ok")
+	if cFlagRC != 1 || cFlagOut != "" || !strings.Contains(cFlagErr, "required tools are missing") {
+		t.Fatalf("child -c must pass through untouched: (%q, %q, %d)", cFlagOut, cFlagErr, cFlagRC)
+	}
+	childOut, childErr, childRC := execSecret("exec", "SAMPLE_KEY", "/definitely-missing-binary-for-test", "--json")
 	if childRC != 1 || childOut != "" || !strings.HasPrefix(childErr, "dot:") || strings.HasPrefix(strings.TrimSpace(childErr), "{") {
 		t.Fatalf("child --json must not trigger dot JSON error envelope: (%q, %q, %d)", childOut, childErr, childRC)
 	}
-	helpOut, helpErr, helpRC := execSecret("SAMPLE_KEY", "/definitely-missing-binary-for-test", "--help")
+	helpOut, helpErr, helpRC := execSecret("exec", "SAMPLE_KEY", "/definitely-missing-binary-for-test", "--help")
 	if helpRC != 1 || helpOut != "" || !strings.Contains(helpErr, "required tools are missing") {
 		t.Fatalf("child --help must pass through untouched: (%q, %q, %d)", helpOut, helpErr, helpRC)
 	}
-	// Verify prescanRunFlags stops at positional NAME for dot secret.
+	// Verify prescanRunFlags stops at positional argument for dot secret exec.
 	rootCmd := newCommand(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{}, new(string), new(runFlags))
-	if pf := prescanRunFlags(rootCmd, []string{"secret", "SAMPLE_KEY", "echo", "--json"}); pf.asJSON {
-		t.Fatal("prescanRunFlags must stop at positional argument for dot secret")
+	if pf := prescanRunFlags(rootCmd, []string{"secret", "exec", "SAMPLE_KEY", "sh", "-c", "echo hi", "--json"}); pf.asJSON || pf.explicitConfig {
+		t.Fatalf("prescanRunFlags must stop at positional argument for dot secret exec: %+v", pf)
 	}
 
 	if rc := runCLI([]string{"dot", "secret", "--help"}, strings.NewReader(""), errWriter{syscall.EPIPE}, &bytes.Buffer{}); rc != 0 {
 		t.Fatalf("EPIPE exit = %d, want 0", rc)
 	}
+	if execHelp, _, execHelpRC := execSecret("exec", "--help"); execHelpRC != 0 || !strings.Contains(execHelp, "exec") {
+		t.Fatalf("secret exec --help = (%q, %d)", execHelp, execHelpRC)
+	}
 
-	// Canceled context during --set returns context.Canceled and exits 130 via production app.HandleEarlyExit.
+	// Canceled context during set returns context.Canceled and exits 130 via production app.HandleEarlyExit.
 	canceledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var setOut bytes.Buffer
@@ -167,22 +183,22 @@ func TestDotSecretInProcess(t *testing.T) {
 	var unknownCmd string
 	var flags runFlags
 	cmd := newCommandWithExit(testkit.NewTTYReader(""), &setOut, &setErr, &unknownCmd, &flags, os.Exit)
-	err := cmd.Run(canceledCtx, []string{"dot", "secret", "--set", "CANCELED_KEY"})
+	err := cmd.Run(canceledCtx, []string{"dot", "secret", "set", "CANCELED_KEY"})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled --set err = %v, want context.Canceled", err)
+		t.Fatalf("canceled set err = %v, want context.Canceled", err)
 	}
 	if code, handled := app.HandleEarlyExit(canceledCtx, err, &setErr); !handled || code != 130 {
-		t.Fatalf("HandleEarlyExit canceled --set = (%d, %v, stderr=%q), want (130, true)", code, handled, setErr.String())
+		t.Fatalf("HandleEarlyExit canceled set = (%d, %v, stderr=%q), want (130, true)", code, handled, setErr.String())
 	}
 	if !strings.Contains(setErr.String(), "Cancelled.") {
 		t.Fatalf("expected Cancelled. on stderr, got %q", setErr.String())
 	}
 	if _, statErr := os.Stat(filepath.Join(secDir, "CANCELED_KEY")); statErr == nil {
-		t.Fatal("canceled --set must not create secret file")
+		t.Fatal("canceled set must not create secret file")
 	}
 
-	// Trailing --json and --json=false stay synchronized between parseSecretArgs and stderr error formatting.
-	trOut, trErr, trRC := execSecret("--check", "BAD-NAME", "--json")
+	// Trailing --json and --json=false stay synchronized with stderr error formatting.
+	trOut, trErr, trRC := execSecret("check", "BAD-NAME", "--json")
 	if trRC != 2 || trOut != "" {
 		t.Fatalf("trailing --json = (%q, %q, %d), want empty/2", trOut, trErr, trRC)
 	}
@@ -190,47 +206,49 @@ func TestDotSecretInProcess(t *testing.T) {
 	if err := json.Unmarshal([]byte(trErr), &trEnv); err != nil || trEnv.ErrorCode != "usage_error" {
 		t.Fatalf("trailing --json error envelope = %v %+v (%q)", err, trEnv, trErr)
 	}
-	jfOut, jfErr, jfRC := execSecret("--check", "--json", "MISSING_KEY", "--json=false")
+	jfOut, jfErr, jfRC := execSecret("check", "--json", "MISSING_KEY", "--json=false")
 	if jfRC != 1 || jfOut != "" || !strings.HasPrefix(jfErr, "dot: ") || strings.HasPrefix(strings.TrimSpace(jfErr), "{") {
 		t.Fatalf("--json=false override = (%q, %q, %d), want plain-text exit 1", jfOut, jfErr, jfRC)
 	}
 
-	// --delete removes secret and returns JSON status.
+	// delete removes secret and returns JSON status.
 	if err := os.WriteFile(filepath.Join(secDir, "TEMP_DEL"), []byte("gone\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	delOut, delErr, delCode := execSecret("--delete", "--json", "TEMP_DEL")
+	delOut, delErr, delCode := execSecret("delete", "--json", "TEMP_DEL")
 	if delCode != 0 || delErr != "" || !strings.Contains(delOut, `"mode":"delete"`) || !strings.Contains(delOut, `"status":"deleted"`) {
-		t.Fatalf("--delete --json = (%q, %q, %d)", delOut, delErr, delCode)
+		t.Fatalf("delete --json = (%q, %q, %d)", delOut, delErr, delCode)
 	}
-	delMissOut, delMissErr, delMissCode := execSecret("--delete", "TEMP_DEL")
+	delMissOut, delMissErr, delMissCode := execSecret("delete", "TEMP_DEL")
 	if delMissCode != 1 || delMissOut != "" || !strings.Contains(delMissErr, "not found") {
-		t.Fatalf("--delete missing = (%q, %q, %d)", delMissOut, delMissErr, delMissCode)
+		t.Fatalf("delete missing = (%q, %q, %d)", delMissOut, delMissErr, delMissCode)
 	}
 
-	// Plain-text --list and --check, plus error paths.
-	if out, _, code := execSecret("--list"); code != 0 || !strings.Contains(out, "SAMPLE_KEY") {
-		t.Fatalf("--list = (%q, %d)", out, code)
+	// Plain-text list and check, plus error paths.
+	if out, _, code := execSecret("list"); code != 0 || !strings.Contains(out, "SAMPLE_KEY") {
+		t.Fatalf("list = (%q, %d)", out, code)
 	}
-	if out, _, code := execSecret("--check", "SAMPLE_KEY"); code != 0 || !strings.Contains(out, "SAMPLE_KEY") {
-		t.Fatalf("--check = (%q, %d)", out, code)
+	if out, _, code := execSecret("check", "SAMPLE_KEY"); code != 0 || !strings.Contains(out, "SAMPLE_KEY") {
+		t.Fatalf("check = (%q, %d)", out, code)
 	}
-	if _, _, code := execSecret("--check", "MISSING_KEY"); code != 1 {
-		t.Fatalf("--check MISSING_KEY exit = %d, want 1", code)
+	if _, _, code := execSecret("check", "MISSING_KEY"); code != 1 {
+		t.Fatalf("check MISSING_KEY exit = %d, want 1", code)
 	}
-	missOut, missErr, missCode := execSecret("--check", "--json", "MISSING_KEY")
+	missOut, missErr, missCode := execSecret("check", "--json", "MISSING_KEY")
 	if missCode != 1 || missOut == "" || missErr != "" {
-		t.Fatalf("--check --json MISSING_KEY = (%q, %q, %d), want JSON stdout / empty stderr / exit 1", missOut, missErr, missCode)
+		t.Fatalf("check --json MISSING_KEY = (%q, %q, %d), want JSON stdout / empty stderr / exit 1", missOut, missErr, missCode)
 	}
-	for _, args := range [][]string{{"--list", "--json", "EXTRA"}, {"--set", "--json", "SAMPLE_KEY"}} {
-		jOut, jErr, jCode := execSecret(args...)
-		if jCode != 2 || jOut != "" {
-			t.Fatalf("dot secret %v = (%q, %q, %d), want empty/2", args, jOut, jErr, jCode)
-		}
-		var env report.ErrorEnvelope
-		if err := json.Unmarshal([]byte(jErr), &env); err != nil || env.ErrorCode != "usage_error" || env.Message == "" || env.Hint == "" {
-			t.Fatalf("dot secret %v unexpected error envelope: %v %+v (%q)", args, err, env, jErr)
-		}
+	jOut, jErr, jCode := execSecret("list", "--json", "EXTRA")
+	if jCode != 2 || jOut != "" {
+		t.Fatalf("dot secret list --json EXTRA = (%q, %q, %d), want empty/2", jOut, jErr, jCode)
+	}
+	var env report.ErrorEnvelope
+	if err := json.Unmarshal([]byte(jErr), &env); err != nil || env.ErrorCode != "usage_error" || env.Message == "" || env.Hint == "" {
+		t.Fatalf("dot secret list --json EXTRA unexpected error envelope: %v %+v (%q)", err, env, jErr)
+	}
+	setJOut, setErrText, setCode := execSecret("set", "--json", "SAMPLE_KEY")
+	if setCode != 2 || setJOut != "" || !strings.HasPrefix(setErrText, "dot: ") || strings.HasPrefix(strings.TrimSpace(setErrText), "{") || !strings.Contains(setErrText, "-json") {
+		t.Fatalf("dot secret set --json SAMPLE_KEY = (%q, %q, %d), want plain-text exit 2 rejecting -json", setJOut, setErrText, setCode)
 	}
 }
 

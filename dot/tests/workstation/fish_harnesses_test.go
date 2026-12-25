@@ -159,6 +159,13 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 				if zLines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] != "1" || zLines["AFTER_COPILOT_NOTIFY"] != "" {
 					t.Fatalf("copilot zellij notification toggle failed: %v", zLines)
 				}
+				noInject := runFishNoCfg(t, strings.Replace(script, "copilot --version;", "copilot -p hi;", 1), fishOpts{
+					env:     []string{"HOME=" + tmp, "PATH=/usr/bin:/bin"},
+					timeout: 10 * time.Second,
+				})
+				if gotArgs := parseKV(noInject.Stdout)["ARGS"]; gotArgs != "-p hi" {
+					t.Fatalf("copilot wrapper injected unexpected flags: ARGS=%q, want %q", gotArgs, "-p hi")
+				}
 			}
 		})
 	}

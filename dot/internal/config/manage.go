@@ -14,38 +14,59 @@ import (
 	"github.com/fmind/dot/dot/internal/report"
 )
 
-// StarterYAML is the annotated default configuration written by `dot config init`.
-const StarterYAML = `# Local workstation configuration for dot (~/.config/dot.yaml).
+// StarterYAML is the annotated default configuration written by `dot config init`,
+// derived directly from Default() so defaults have one owner.
+var StarterYAML = buildStarterYAML(Default())
+
+func formatYAMLList(items []string) string {
+	if len(items) == 0 {
+		return " []"
+	}
+	var b strings.Builder
+	for _, item := range items {
+		b.WriteString("\n    - ")
+		b.WriteString(item)
+	}
+	return b.String()
+}
+
+func buildStarterYAML(cfg Config) string {
+	return fmt.Sprintf(`# Local workstation configuration for dot (~/.config/dot.yaml).
 # All keys are optional. Lists replace built-in defaults except auth.workspace.extra_scopes.
 # Inspect effective settings with: dot config
 # Validate this file and any dot.*.yaml profiles with: dot config --check
 
 auth:
-  login:
-    - github
-    - gcp
-    - workspace
+  login:%s
   workspace:
-    extra_scopes: []
+    extra_scopes:%s
 
 pull:
-  directories:
-    - ~/fmind
+  directories:%s
 
 trust:
-  github_owners:
-    - fmind
-  agy_projects:
-    - ~/.local/share/chezmoi
+  github_owners:%s
+  agy_projects:%s
 
 privacy:
-  allowed_tokens: []
+  allowed_tokens:%s
 
 review:
-  model: gemini-helium
-  effort: medium
-  timeout: 20m
-`
+  model: %s
+  effort: %s
+  timeout: %s
+`,
+		formatYAMLList(cfg.Auth.Login),
+		formatYAMLList(cfg.Auth.Workspace.ExtraScopes),
+		formatYAMLList(cfg.Pull.Directories),
+		formatYAMLList(cfg.Trust.GitHubOwners),
+		formatYAMLList(cfg.Trust.AgyProjects),
+		formatYAMLList(cfg.Privacy.AllowedTokens),
+		cfg.Review.Model,
+		cfg.Review.Effort,
+		cfg.Review.Timeout,
+	)
+}
 
 // CheckOptions configures `dot config --check`.
 type CheckOptions struct {

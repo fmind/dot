@@ -77,7 +77,7 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"sync", "--diff", "--quiet"},
 		{"sync", "-c", "/tmp/x.yaml"},
 		{"context", "-c", "/tmp/x.yaml"},
-		{"secret", "-c", "/tmp/x.yaml", "--list"},
+		{"secret", "-c", "/tmp/x.yaml", "list"},
 		{"tool", "mise", "audit", "-c", "/tmp/x.yaml"},
 		{"check", "diff", "-c", "/tmp/x.yaml"},
 		{"check", "skill", "-c", "/tmp/x.yaml", "."},
@@ -337,11 +337,15 @@ func TestRunCLIInProcess(t *testing.T) {
 		}
 	}
 
-	// Always-JSON tool subcommands emit JSON error envelopes even without -j/--json.
+	// Always-JSON tool subcommands emit JSON error envelopes even without -j/--json, and reject --json as unknown.
 	for _, args := range [][]string{
 		{"tool", "gws", "chat-body"},
 		{"tool", "gws", "docs-text"},
 		{"tool", "mail", "draft"},
+		{"tool", "github", "baseline", "--json"},
+		{"tool", "gws", "chat-body", "--json"},
+		{"tool", "gws", "docs-text", "--json"},
+		{"tool", "mail", "draft", "--json"},
 	} {
 		aOut, aErr, aRC := execCLI(args...)
 		if aRC != 2 || aOut != "" {
@@ -493,7 +497,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		{"-c", absentCfg, "--version"},
 		{"-c", absentCfg, "sync", "--check"},
 		{"-c", absentCfg, "context"},
-		{"-c", absentCfg, "secret", "--list"},
+		{"-c", absentCfg, "secret", "list"},
 		{"-c", absentCfg, "check", "diff"},
 		{"-c", absentCfg, "completion", "fish"},
 		{"-c", absentCfg, "tool", "mise", "audit"},
@@ -503,7 +507,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		}
 	}
 	t.Setenv("DOT_CONFIG_PATH", absentCfg)
-	for _, args := range [][]string{{"--version"}, {"secret", "--list"}, {"completion", "fish"}} {
+	for _, args := range [][]string{{"--version"}, {"secret", "list"}, {"completion", "fish"}} {
 		if _, errOut, rc := execCLI(args...); rc != 0 {
 			t.Fatalf("DOT_CONFIG_PATH ignored check dot %v failed: rc=%d err=%q", args, rc, errOut)
 		}

@@ -43,7 +43,7 @@ git ls-remote --exit-code --tags origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"
 gh release view vX.Y.Z
 mise run deploy
 ~/.local/bin/dot --version
-~/.local/bin/dot secret --list --json
+~/.local/bin/dot secret list --json
 ```
 
 ## Recovery

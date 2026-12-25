@@ -14,8 +14,10 @@ import (
 )
 
 const (
-	metaFishPathArgs  = "fish_path_args"
-	metaFishPathFlags = "fish_path_flags"
+	metaFishPathArgs            = "fish_path_args"
+	metaFishPathFlags           = "fish_path_flags"
+	metaAlwaysJSON              = "always_json"
+	metaStopPrescanAtPositional = "stop_prescan_at_positional"
 )
 
 func fishMeta(pathArgs bool, pathFlags ...string) map[string]any {
@@ -30,6 +32,12 @@ func fishMeta(pathArgs bool, pathFlags ...string) map[string]any {
 		}
 		m[metaFishPathFlags] = set
 	}
+	return m
+}
+
+func alwaysJSONMeta(pathArgs bool, pathFlags ...string) map[string]any {
+	m := fishMeta(pathArgs, pathFlags...)
+	m[metaAlwaysJSON] = true
 	return m
 }
 

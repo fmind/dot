@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/jsonc"
 	"github.com/fmind/dot/dot/internal/report"
@@ -44,27 +45,39 @@ func resolveHomeRel(raw, home, specPath string) (string, error) {
 	return target, nil
 }
 
+func expandString(s, home, specPath string) (any, error) {
+	if s == "${builtin:antigravity-deny}" {
+		rules := config.ExpandAntigravityDenyRules(home)
+		out := make([]any, len(rules))
+		for i, r := range rules {
+			out[i] = r
+		}
+		return out, nil
+	}
+	var expandErr error
+	out := tokenRe.ReplaceAllStringFunc(s, func(m string) string {
+		if expandErr != nil {
+			return m
+		}
+		expr := m[2 : len(m)-1]
+		if rel, ok := strings.CutPrefix(expr, "path:"); ok {
+			p, err := resolveHomeRel(rel, home, specPath)
+			if err != nil {
+				expandErr = err
+				return m
+			}
+			return p
+		}
+		expandErr = fmt.Errorf("%s: unknown placeholder ${%s}", specPath, expr)
+		return m
+	})
+	return out, expandErr
+}
+
 func expandValue(val any, home, specPath string) (any, error) {
 	switch x := val.(type) {
 	case string:
-		var expandErr error
-		out := tokenRe.ReplaceAllStringFunc(x, func(m string) string {
-			if expandErr != nil {
-				return m
-			}
-			expr := m[2 : len(m)-1]
-			if rel, ok := strings.CutPrefix(expr, "path:"); ok {
-				p, err := resolveHomeRel(rel, home, specPath)
-				if err != nil {
-					expandErr = err
-					return m
-				}
-				return p
-			}
-			expandErr = fmt.Errorf("%s: unknown placeholder ${%s}", specPath, expr)
-			return m
-		})
-		return out, expandErr
+		return expandString(x, home, specPath)
 	case []any:
 		out := make([]any, len(x))
 		for i, item := range x {
