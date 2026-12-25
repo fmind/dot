@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/errs"
 )
@@ -51,7 +51,7 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 	}
 
 	var out, errBuf bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
+	s := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	s.Home = home
 	err = contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true, Quiet: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
@@ -135,7 +135,7 @@ func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
 	writeFile(t, filepath.Join(proj, "AGENTS.md"), "# Local\n")
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src}); err != nil {
@@ -164,7 +164,7 @@ func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
 	// Duplicate skill triggers failing text errors under --check --quiet.
 	writeFile(t, filepath.Join(proj, ".agents/skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: Dup.\n---\n")
 	var failOut bytes.Buffer
-	sErr := cli.New("", true, strings.NewReader(""), &failOut, &bytes.Buffer{})
+	sErr := app.New("", true, strings.NewReader(""), &failOut, &bytes.Buffer{})
 	sErr.Home = home
 	err := contextbudget.Run(sErr, contextbudget.Options{Project: proj, Source: src, Check: true, Quiet: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {

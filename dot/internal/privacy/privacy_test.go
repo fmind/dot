@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/privacy"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
@@ -141,7 +141,7 @@ func TestRunPrivacyPropagatesCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(ctx, s, privacy.Options{Paths: []string{home}}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
@@ -169,7 +169,7 @@ func TestRunPrivacyJSONAndQuiet(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	err = privacy.Run(t.Context(), s, privacy.Options{Paths: []string{clean, dirty}, AsJSON: true, Quiet: true})
 	if err == nil {
@@ -233,7 +233,7 @@ func TestRunPrivacyGitWorktreeCommitsSymlinksAndBinary(t *testing.T) {
 	missing := filepath.Join(home, "does-not-exist")
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo, unborn, missing}, AsJSON: false}); err == nil {
 		t.Fatal("expected failure on repo and missing dir")
@@ -290,7 +290,7 @@ func TestRunPrivacyStagedScanAndPendingIdentity(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo, nonGit}, Staged: true, AsJSON: true}); err == nil {
 		t.Fatal("expected failure on staged findings and non-git dir")
@@ -368,7 +368,7 @@ func TestRunPrivacyIgnoresInheritedGitDir(t *testing.T) {
 		t.Setenv("GIT_DIR", filepath.Join(foreign, ".git"))
 
 		var out bytes.Buffer
-		s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+		s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 		s.Home = root
 		err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{plain, cleanRepo}, AsJSON: true})
 		if err != nil {
@@ -391,7 +391,7 @@ func TestRunPrivacyIgnoresInheritedGitDir(t *testing.T) {
 		t.Setenv("GIT_WORK_TREE", foreign)
 
 		var out bytes.Buffer
-		s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+		s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 		s.Home = root
 		err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{dirtyCommitRepo}, AsJSON: true})
 		if err == nil {
@@ -431,7 +431,7 @@ func TestRunPrivacyStagedSkipsOversizedBinaryBlob(t *testing.T) {
 	runGit(t, repo, home, nil, "add", "asset.bin")
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, Staged: true, AsJSON: true}); err != nil {
 		t.Fatalf("staged scan should skip oversized binary blob, got err=%v\n%s", err, out.String())
@@ -467,7 +467,7 @@ func TestRunPrivacyRealGitEmptyBlobCorruptHead(t *testing.T) {
 	runGit(t, emptyRepo, home, nil, "add", "empty.txt")
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{emptyRepo}, Staged: true, AsJSON: true}); err != nil {
 		t.Fatalf("empty staged file with unknown identity should pass, got err=%v\n%s", err, out.String())
@@ -543,7 +543,7 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				var out bytes.Buffer
-				s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+				s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 				s.Home = home
 				s.Runner = &testkit.FakeRunner{
 					RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -583,7 +583,7 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 			t.Run("git_var_"+name, func(t *testing.T) {
 				t.Parallel()
 				var out bytes.Buffer
-				s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+				s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 				s.Home = home
 				s.Runner = &testkit.FakeRunner{
 					RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -664,7 +664,7 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 			t.Run("head_"+name, func(t *testing.T) {
 				t.Parallel()
 				var out bytes.Buffer
-				s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+				s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 				s.Home = home
 				s.Runner = &testkit.FakeRunner{RunFn: fn.run}
 				err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, AsJSON: true})

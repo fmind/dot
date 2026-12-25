@@ -7,7 +7,7 @@ description: "Open, update, verify, comment on, and merge GitHub pull requests."
 
 Open, update, review, or merge pull requests via [gh](../SKILL.md).
 
-[git-worktree](../../git-delivery/references/git-worktree.md) owns branching, and [git-add-commit-push](../../git-delivery/references/git-add-commit-push.md) owns commits and pushes.
+[worktree](../../git-delivery/references/worktree.md) owns branching, and [commit-and-push](../../git-delivery/references/commit-and-push.md) owns commits and pushes.
 
 ## Workflow
 
@@ -72,6 +72,6 @@ git fetch && git log -1 --format='%an <%ae>' origin/<base>
 
 - [gh pr manual](https://cli.github.com/manual/gh_pr)
 - [GitHub CLI releases](https://github.com/cli/cli/releases)
-- [git-worktree](../../git-delivery/references/git-worktree.md)
+- [worktree](../../git-delivery/references/worktree.md)
 - [commit messages](../../git-delivery/SKILL.md#commit-messages)
 - [issues](issues/GUIDE.md)

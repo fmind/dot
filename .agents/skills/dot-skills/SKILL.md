@@ -63,7 +63,7 @@ rg <old-name> skills .agents/skills dot
 
 ## Documentation
 
-- [skill_contracts.go](../../../dot/cmd/dot-tasks/internal/tasks/skill_contracts.go)
+- [skill_contracts.go](../../../dot/cmd/tasks/skill_contracts.go)
 - [skillify](../../../skills/skillify/SKILL.md)
 - [chezmoi](../chezmoi/SKILL.md)
 - [project-setup](../../../skills/agent-harnesses/references/project-setup.md)

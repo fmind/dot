@@ -218,7 +218,7 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 	secRuns, _ := checkSec["run"].([]any)
 	if !slices.ContainsFunc(secRuns, func(v any) bool {
 		s, _ := v.(string)
-		return s == "{{vars.dot_tasks}} repo-checks privacy"
+		return s == "{{vars.tasks_bin}} check privacy"
 	}) {
 		t.Fatalf("check:security missing privacy check: %v", secRuns)
 	}
@@ -447,19 +447,27 @@ func TestLanguageMinorAndGovulncheckPinsAgree(t *testing.T) {
 	}
 	checkEqual("dot_config/mise/config.toml tools.python", globalTools["python"], pyMinor)
 	pypiChecked := 0
-	for k, v := range globalTools {
-		if !strings.HasPrefix(k, "pypi:") {
-			continue
-		}
-		if entry, ok := v.(map[string]any); ok {
-			if pyPin, hasPy := entry["python"]; hasPy {
-				checkEqual("dot_config/mise/config.toml tools."+k+".python", pyPin, pyMinor)
-				pypiChecked++
+	for _, cfg := range []struct {
+		label string
+		tools map[string]any
+	}{
+		{label: "mise.toml", tools: miseTools},
+		{label: "dot_config/mise/config.toml", tools: globalTools},
+	} {
+		for k, v := range cfg.tools {
+			if !strings.HasPrefix(k, "pypi:") {
+				continue
+			}
+			if entry, ok := v.(map[string]any); ok {
+				if pyPin, hasPy := entry["python"]; hasPy {
+					checkEqual(cfg.label+" tools."+k+".python", pyPin, pyMinor)
+					pypiChecked++
+				}
 			}
 		}
 	}
 	if pypiChecked == 0 {
-		t.Fatal("expected at least one pypi:* entry with python pin in dot_config/mise/config.toml")
+		t.Fatal("expected at least one pypi:* entry with python pin in mise.toml or dot_config/mise/config.toml")
 	}
 	checkEqual("skills/python/references/foundation/templates/mise.toml tools.python", pyTmplTools["python"], pyMinor)
 	checkEqual("skills/docs/references/site/templates/mise.toml tools.python", docsTmplTools["python"], pyMinor)
@@ -488,12 +496,12 @@ func TestEmbeddedReviewSchemaMatchesSkillSchema(t *testing.T) {
 	}
 }
 
-func TestMiseCheckChezmoiDelegatesFishCheckToDotTasks(t *testing.T) {
+func TestMiseCheckChezmoiDelegatesFishCheckToTasks(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	mise := readTOMLMap(t, filepath.Join(root, "mise.toml"))
 	runs := taskRunStrings(t, mise, "check:chezmoi")
-	if !slices.Contains(runs, "{{vars.dot_tasks}} repo-checks fish") {
-		t.Fatalf("mise.toml check:chezmoi missing dot-tasks repo-checks fish: %v", runs)
+	if !slices.Contains(runs, "{{vars.tasks_bin}} check fish") {
+		t.Fatalf("mise.toml check:chezmoi missing tasks check fish: %v", runs)
 	}
 }

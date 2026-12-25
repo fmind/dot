@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -27,7 +27,7 @@ func ParseSystemdFailedUnits(stdout string) []string {
 	return units
 }
 
-func systemdResults(ctx context.Context, s *cli.State) ([]CheckResult, error) {
+func systemdResults(ctx context.Context, s *app.State) ([]CheckResult, error) {
 	p, ok := s.Runner.Which("systemctl")
 	if !ok {
 		return []CheckResult{{Name: "systemd-user", Status: "skip", Details: "systemctl not installed", Condition: "skipped"}}, nil

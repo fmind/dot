@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -103,7 +103,7 @@ func resolveCwd(raw string) (string, error) {
 	return cwd, nil
 }
 
-func prepareCodeRun(ctx context.Context, state *dotcli.State, opts Options, cwd, workDir string) (settingsJSON, prompt, runCwd string, err error) {
+func prepareCodeRun(ctx context.Context, state *app.State, opts Options, cwd, workDir string) (settingsJSON, prompt, runCwd string, err error) {
 	repoRoot, err := findRepoRoot(ctx, state.Runner, cwd)
 	if err != nil {
 		return "", "", "", err
@@ -151,7 +151,7 @@ func prepareCodeRun(ctx context.Context, state *dotcli.State, opts Options, cwd,
 	return settingsJSON, prompt, repoRoot, nil
 }
 
-func prepareFactcheckRun(state *dotcli.State, opts Options, workDir string) (settingsJSON, prompt, runCwd string, err error) {
+func prepareFactcheckRun(state *app.State, opts Options, workDir string) (settingsJSON, prompt, runCwd string, err error) {
 	extractBytes, err := readSafeExtract(opts.Extract)
 	if err != nil {
 		return "", "", "", err
@@ -183,7 +183,7 @@ func formatAgyFailure(returnCode int, stdout, stderr string) error {
 	return fmt.Errorf("agy exited with status %d: %s", returnCode, detail)
 }
 
-func runSingleAgent(ctx context.Context, state *dotcli.State, opts Options, agent, settingsJSON, schemaPath, prompt, workDir, runCwd string, timeout time.Duration) (map[string]any, error) {
+func runSingleAgent(ctx context.Context, state *app.State, opts Options, agent, settingsJSON, schemaPath, prompt, workDir, runCwd string, timeout time.Duration) (map[string]any, error) {
 	agentOpts := opts
 	agentOpts.Agent = agent
 	args := buildAgyArgs(agentOpts, settingsJSON, schemaPath, prompt, workDir)
@@ -213,7 +213,7 @@ func worstVerdict(results []map[string]any) string {
 }
 
 // Run executes a structured headless agy review (single or parallel multi-agent) and writes the validated verdict JSON to stdout.
-func Run(ctx context.Context, state *dotcli.State, opts Options) error {
+func Run(ctx context.Context, state *app.State, opts Options) error {
 	opts, timeout, err := normalizeOptions(opts)
 	if err != nil {
 		return err

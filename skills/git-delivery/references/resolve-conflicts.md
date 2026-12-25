@@ -43,5 +43,5 @@ GIT_EDITOR=true git merge --continue
 
 - [git merge](https://git-scm.com/docs/git-merge)
 - [git rebase](https://git-scm.com/docs/git-rebase)
-- [git-add-commit-push](git-add-commit-push.md)
+- [commit-and-push](commit-and-push.md)
 - [mise](../../mise/SKILL.md)

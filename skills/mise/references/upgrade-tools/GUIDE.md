@@ -14,7 +14,7 @@ Upgrade one repository's tools and dependencies to latest stable releases in dep
 ### 1. Scope and confirm green baseline
 
 - Default to `.`, keep disk and drift audits read-only, and stop if `mise run check && mise run test` is red.
-- Isolate dirty trees via [git-worktree](../../../git-delivery/references/git-worktree.md).
+- Isolate dirty trees via [worktree](../../../git-delivery/references/worktree.md).
 
 ### 2. Upgrade in layer order
 

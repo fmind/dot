@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/errs"
 )
@@ -61,7 +61,7 @@ func TestSyncConfigsCheckDiffJSONAndSkillPruning(t *testing.T) {
 	}
 
 	var out, errBuf bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
+	s := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	s.Home = home
 
 	if _, ok := errors.AsType[*errs.UsageError](configsync.Run(t.Context(), s, configsync.Options{Source: src, Diff: true, Quiet: true})); !ok {

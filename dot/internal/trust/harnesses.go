@@ -103,7 +103,7 @@ func syncTrustedList(p, key string, folders []string, home string, allowComments
 		header = splitCopilotHeader(raw)
 		format = "jsonc"
 	}
-	data, err := jsonc.ParseJSONObject(raw, p, format)
+	data, err := jsonc.ParseObject(raw, p, format)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func syncTrustedList(p, key string, folders []string, home string, allowComments
 			trusted = append(trusted, f)
 		}
 		data[key] = trusted
-		if err := writeTrustText(p, header+jsonc.FormatJSONObject(data), home, 0, false); err != nil {
+		if err := writeTrustText(p, header+jsonc.FormatObject(data), home, 0, false); err != nil {
 			return nil, err
 		}
 	}
@@ -139,7 +139,7 @@ func syncPiTrust(p string, folders []string, home string, write bool) ([]string,
 	if err != nil {
 		return nil, err
 	}
-	data, err := jsonc.ParseJSONObject(raw, p, "json")
+	data, err := jsonc.ParseObject(raw, p, "json")
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +163,7 @@ func syncPiTrust(p string, folders []string, home string, write bool) ([]string,
 		for _, f := range changed {
 			data[f] = true
 		}
-		if err := writeTrustText(p, jsonc.FormatJSONObject(data), home, 0o600, true); err != nil {
+		if err := writeTrustText(p, jsonc.FormatObject(data), home, 0o600, true); err != nil {
 			return nil, err
 		}
 	}
@@ -180,7 +180,7 @@ func harnessInstalled(rel, home string) (bool, error) {
 }
 
 func agyProjectFolders(p, text string) (map[string]struct{}, error) {
-	data, err := jsonc.ParseJSONObject(text, p, "json")
+	data, err := jsonc.ParseObject(text, p, "json")
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +339,7 @@ func registerAgyProjects(folders, include []string, home string, write bool) ([]
 					"resources": []any{map[string]any{"folderUri": u.String()}},
 				},
 			}
-			if err := writeTrustText(target, jsonc.FormatJSONObject(payload), home, 0, false); err != nil {
+			if err := writeTrustText(target, jsonc.FormatObject(payload), home, 0, false); err != nil {
 				return nil, err
 			}
 		}

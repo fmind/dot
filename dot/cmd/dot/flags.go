@@ -10,7 +10,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 )
 
@@ -280,5 +280,5 @@ func errorCodeFor(err error, exitCode int) string {
 }
 
 func checkNoArgs(c *cli.Command) error {
-	return dotcli.NoArgs(c, "")
+	return app.NoArgs(c, "")
 }

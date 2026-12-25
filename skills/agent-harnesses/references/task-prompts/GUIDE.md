@@ -62,4 +62,4 @@ git check-ignore -q .agents/prompts/x.md
 - [Antigravity conversations](https://antigravity.google/docs/cli/conversations/)
 - [AGENTS.md](https://agents.md)
 - [spec](../../../spec/SKILL.md)
-- [git-worktree](../../../git-delivery/references/git-worktree.md)
+- [worktree](../../../git-delivery/references/worktree.md)

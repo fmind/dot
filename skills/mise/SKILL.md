@@ -39,7 +39,7 @@ mise run <task>
 
 - **`.env` shadows callers**: Keep overridable defaults like `PORT` in `${PORT:-8000}`, not `[env]` or `_.file = ".env"`.
 - **Side-effect-free gates**: Keep `check`, `test`, `build`, and `all` read-only and offline.
-- **Dirty trees**: Run `mise run all` in a [git-worktree](../git-delivery/references/git-worktree.md) snapshot when unrelated edits exist.
+- **Dirty trees**: Run `mise run all` in a [worktree](../git-delivery/references/worktree.md) snapshot when unrelated edits exist.
 - **Never set `MISE_LOCKED=0`**: Pin missing tools in the project `mise.toml` rather than bypassing global lock mode.
 
 ## Documentation

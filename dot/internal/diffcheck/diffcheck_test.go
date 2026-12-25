@@ -12,7 +12,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/diffcheck"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -273,7 +273,7 @@ func TestRunDiffCheckEndToEnd(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	st := &dotcli.State{Home: t.TempDir(), Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	st := &app.State{Home: t.TempDir(), Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
 	if _, ok := errors.AsType[*errs.UsageError](diffcheck.Run(t.Context(), st, diffcheck.Options{Base: "-bad"})); !ok {
 		t.Fatal("expected UsageError for flag-like --base")
 	}
@@ -355,7 +355,7 @@ func TestDiffCheckQuotedPathsDeletedConfigMaskedAssertsAndBrokenSymlink(t *testi
 		},
 	}
 	var out bytes.Buffer
-	st := &dotcli.State{Home: t.TempDir(), Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	st := &app.State{Home: t.TempDir(), Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
 	if err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Base: "HEAD"}); err != nil {
 		t.Fatalf("broken untracked symlink aborted Run: %v", err)
 	}

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/auth"
-	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -39,7 +39,7 @@ func TestDryRunTextContracts(t *testing.T) {
 	t.Setenv("SSH_TTY", "1")
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Runner = &testkit.FakeRunner{}
 
 	if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace", DryRun: true}); err != nil {
@@ -74,7 +74,7 @@ func TestCheckTextQuietAndFlagConflicts(t *testing.T) {
 	wsPayload := `{"auth_method":"none","token_valid":false}`
 
 	var out, errBuf bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
+	s := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	s.Runner = &testkit.FakeRunner{RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 		switch args[0] {
 		case "gh":
@@ -238,7 +238,7 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 
 	t.Run("workspace_grant_and_env_reject", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
+		s := app.New("", true, strings.NewReader(""), &out, &errBuf)
 		calls := 0
 		r := &testkit.FakeRunner{RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] != "gws" {
@@ -286,7 +286,7 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 
 	t.Run("github_login_refresh_and_plaintext_warn", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
+		s := app.New("", true, strings.NewReader(""), &out, &errBuf)
 		step := 0
 		r := &testkit.FakeRunner{RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] != "gh" {
@@ -327,7 +327,7 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 
 	t.Run("gcp_login_and_env_reject", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
-		s := cli.New("", true, strings.NewReader(""), &out, &errBuf)
+		s := app.New("", true, strings.NewReader(""), &out, &errBuf)
 		probes := 0
 		r := &testkit.FakeRunner{RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] != "gcloud" {
@@ -390,7 +390,7 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 		t.Fatalf("live gh 401 entry = (%+v, %v, %v), want nil/false/nil", entry, ok, err)
 	}
 
-	s := cli.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 	s.Runner = &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{ReturnCode: 2}, nil
 	}}
@@ -412,7 +412,7 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 
 	// requireTTY fails closed on non-TTY streams when Runner.RequiresTTY is true.
 	var out, errBuf bytes.Buffer
-	sTTY := cli.New("", true, strings.NewReader(""), &out, &errBuf)
+	sTTY := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	sTTY.Runner = &testkit.FakeRunner{NeedTTY: true, RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{Stdout: `{"auth_method":"none","token_valid":false}`}, nil
 	}}
@@ -441,7 +441,7 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 	}
 
 	// WorkspaceReady rejects forbidden scope and >50-scope grant overflow.
-	sWS := cli.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	sWS := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 	sWS.Runner = &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{Stdout: readyWorkspaceJSON("https://mail.google.com/")}, nil
 	}}

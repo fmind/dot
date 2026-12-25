@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -74,7 +74,7 @@ func TestCheckBinaryFreshnessUnstampedAndMissingVersion(t *testing.T) {
 	writeFixtureModule(t, srcDir)
 
 	unstamped := buildFixtureBinary(t, srcDir, filepath.Join(tmp, "dot-unstamped"), "")
-	s := cli.New("", true, strings.NewReader(""), io.Discard, io.Discard)
+	s := app.New("", true, strings.NewReader(""), io.Discard, io.Discard)
 	got, err := checkBinaryFreshness(t.Context(), s, "dot", unstamped, srcDir, "19.0.0", "abc", nil)
 	if err != nil {
 		t.Fatalf("checkBinaryFreshness error: %v", err)
@@ -196,7 +196,7 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 	runGit("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-m", "init")
 	runGit("-c", "tag.gpgsign=false", "tag", "v19.0.0")
 
-	s := cli.New("", true, strings.NewReader(""), io.Discard, io.Discard)
+	s := app.New("", true, strings.NewReader(""), io.Discard, io.Discard)
 	assertDot := func(step, wantStat, wantCond string) {
 		t.Helper()
 		results, err := checkInstalledBinaries(t.Context(), s, home, src)
@@ -266,7 +266,7 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 
 func TestRunAuthSpecPropagatesContextCanceledEvenWhenParentCtxActive(t *testing.T) {
 	t.Parallel()
-	s := cli.New("", true, strings.NewReader(""), io.Discard, io.Discard)
+	s := app.New("", true, strings.NewReader(""), io.Discard, io.Discard)
 	s.Runner = &testkit.FakeRunner{}
 	_, err := runAuthSpec(t.Context(), s, authSpec{
 		label:   "gh",

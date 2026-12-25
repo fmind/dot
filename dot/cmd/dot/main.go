@@ -46,9 +46,9 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/auth"
 	"github.com/fmind/dot/dot/internal/buildinfo"
-	dotcli "github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/contextbudget"
@@ -115,8 +115,8 @@ func contextCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	}
 }
 
-func stateFrom(c *cli.Command, stdin io.Reader) *dotcli.State {
-	return dotcli.New(effectiveString(c, "config"), effectiveBool(c, "no-color"), stdin, c.Root().Writer, c.Root().ErrWriter)
+func stateFrom(c *cli.Command, stdin io.Reader) *app.State {
+	return app.New(effectiveString(c, "config"), effectiveBool(c, "no-color"), stdin, c.Root().Writer, c.Root().ErrWriter)
 }
 
 func handleRootVersion(ctx context.Context, c *cli.Command) (context.Context, error) {
@@ -311,7 +311,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 		ConfigureShellCompletionCommand: configureFishCompletion,
 		ExitErrHandler:                  func(context.Context, *cli.Command, error) {},
 		OnUsageError:                    onUsage,
-		CommandNotFound:                 dotcli.CaptureCommandNotFound(unknownCmd),
+		CommandNotFound:                 app.CaptureCommandNotFound(unknownCmd),
 		Metadata:                        fishMeta(false, "config"),
 		Flags:                           rootFlags(),
 		Before:                          handleRootVersion,
@@ -462,7 +462,7 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func runCLIWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, onExit func(int)) int {
-	ctx, stop := dotcli.SignalContext()
+	ctx, stop := app.SignalContext()
 	defer stop()
 
 	var unknownCmd string
@@ -473,7 +473,7 @@ func runCLIWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, on
 	if err == nil && unknownCmd != "" {
 		err = errs.NewUsage("unknown command: " + unknownCmd)
 	}
-	if code, handled := dotcli.HandleEarlyExit(ctx, err, stderr); handled {
+	if code, handled := app.HandleEarlyExit(ctx, err, stderr); handled {
 		return code
 	}
 	if usageErr, ok := errors.AsType[*errs.UsageError](err); ok {

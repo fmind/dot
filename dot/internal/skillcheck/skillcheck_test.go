@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"testing"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/skillcheck"
 )
@@ -30,7 +30,7 @@ func writeFile(tb testing.TB, root, rel, content string) string {
 func runSkillCheck(tb testing.TB, root string, asJSON bool) (skillcheck.Report, string, error) {
 	tb.Helper()
 	var out, errBuf bytes.Buffer
-	st := dotcli.New("", true, strings.NewReader(""), &out, &errBuf)
+	st := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	err := skillcheck.Run(st, skillcheck.Options{Root: root, AsJSON: asJSON})
 	var rep skillcheck.Report
 	if asJSON && out.Len() > 0 {
@@ -401,7 +401,7 @@ func TestJSONContractOrderFIFOAndPythonShellTruthiness(t *testing.T) {
 
 	// TTY output must be indented JSON.
 	var ttyOut ttyBuf
-	st := dotcli.New("", true, strings.NewReader(""), &ttyOut, &bytes.Buffer{})
+	st := app.New("", true, strings.NewReader(""), &ttyOut, &bytes.Buffer{})
 	_ = skillcheck.Run(st, skillcheck.Options{Root: skill, AsJSON: true})
 	if !strings.Contains(ttyOut.String(), "\n  \"root\":") {
 		t.Fatalf("TTY JSON must be indented, got:\n%s", ttyOut.String())

@@ -55,7 +55,7 @@ Run scoped `mutmut` probes on security, money, or data-loss boundaries rather th
 
 ### 1. Isolate and run `mutmut`
 
-- Run inside a disposable [git worktree](../../../git-delivery/references/git-worktree.md) or scratch copy because `mutmut` writes `mutants/`.
+- Run inside a disposable [git worktree](../../../git-delivery/references/worktree.md) or scratch copy because `mutmut` writes `mutants/`.
 - Configure `[tool.mutmut]` with `source_paths = ["src/"]`, `only_mutate = ["src/<package>/<module>.py"]`, and `pytest_add_cli_args_test_selection = ["tests/test_<module>.py"]`.
 
 ```bash

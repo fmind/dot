@@ -13,11 +13,11 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-// JSONNumber stores a raw JSON numeric token so 64-bit integers never lose float64 precision.
-type JSONNumber string
+// Number stores a raw JSON numeric token so 64-bit integers never lose float64 precision.
+type Number string
 
 // MarshalJSONTo emits the raw JSON numeric token verbatim.
-func (n JSONNumber) MarshalJSONTo(enc *jsontext.Encoder) error {
+func (n Number) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return enc.WriteValue(jsontext.Value(n))
 }
 
@@ -70,7 +70,7 @@ func decodeAny(dec *jsontext.Decoder) (any, error) {
 	case 'n':
 		return nil, nil //nolint:nilnil // JSON null decodes to nil value.
 	case '0':
-		return JSONNumber(tok.Clone().String()), nil
+		return Number(tok.Clone().String()), nil
 	default:
 		return nil, fmt.Errorf("unexpected JSON token %q", tok.Kind())
 	}
@@ -117,8 +117,8 @@ func DeepMerge(base, override map[string]any) map[string]any {
 	return merged
 }
 
-// StripJSONC strips // and /* */ comments and trailing commas while failing closed on malformed JSONC.
-func StripJSONC(text, label string) (string, error) {
+// Strip removes // and /* */ comments and trailing commas while failing closed on malformed JSONC.
+func Strip(text, label string) (string, error) {
 	if strings.TrimSpace(text) == "" {
 		return "", nil
 	}
@@ -134,12 +134,12 @@ func StripJSONC(text, label string) (string, error) {
 	return string(out), nil
 }
 
-// ParseJSONObject parses a JSON or JSONC document and requires a top-level object.
-func ParseJSONObject(text, label, format string) (map[string]any, error) {
+// ParseObject parses a JSON or JSONC document and requires a top-level object.
+func ParseObject(text, label, format string) (map[string]any, error) {
 	payload := text
 	if format == "jsonc" {
 		var err error
-		payload, err = StripJSONC(text, label)
+		payload, err = Strip(text, label)
 		if err != nil {
 			return nil, err
 		}
@@ -162,14 +162,14 @@ func ParseJSONObject(text, label, format string) (map[string]any, error) {
 	return obj, nil
 }
 
-// FormatJSONObject renders obj deterministically with sorted keys and 2-space indentation, ending in newline.
-func FormatJSONObject(obj map[string]any) string {
+// FormatObject renders obj deterministically with sorted keys and 2-space indentation, ending in newline.
+func FormatObject(obj map[string]any) string {
 	if obj == nil {
 		obj = map[string]any{}
 	}
 	data, err := json.Marshal(obj, jsontext.WithIndent("  "), jsontext.EscapeForHTML(false), json.Deterministic(true))
 	if err != nil {
-		// Parsed JSON values contain only JSON-serializable primitives, slices, maps, and JSONNumber.
+		// Parsed JSON values contain only JSON-serializable primitives, slices, maps, and Number.
 		keys := slices.Sorted(maps.Keys(obj))
 		panic(fmt.Sprintf("format json object (%v): %v", keys, err))
 	}

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
@@ -64,7 +64,7 @@ type detectedHarnesses struct {
 }
 
 // Run registers or verifies folder trust and Antigravity projects across installed harnesses.
-func Run(ctx context.Context, s *cli.State, opts Options) error {
+func Run(ctx context.Context, s *app.State, opts Options) error {
 	targets := opts.Targets
 	if len(targets) == 0 {
 		targets = []string{"."}
@@ -110,7 +110,7 @@ func Run(ctx context.Context, s *cli.State, opts Options) error {
 	return printTrustReport(s.Stdout, folderReports, projects, skipped, opts, color)
 }
 
-func collectTrustTargets(ctx context.Context, s *cli.State, targets []string, home string, forbidden map[string]struct{}, owners []string) (folders, skipped []string, err error) {
+func collectTrustTargets(ctx context.Context, s *app.State, targets []string, home string, forbidden map[string]struct{}, owners []string) (folders, skipped []string, err error) {
 	selected := make(map[string]struct{})
 	excluded := make(map[string]struct{})
 	for _, t := range targets {
@@ -167,7 +167,7 @@ func detectHarnesses(home string) (detectedHarnesses, error) {
 	return d, nil
 }
 
-func writeNoHarnesses(s *cli.State, skipped []string, opts Options, color bool) error {
+func writeNoHarnesses(s *app.State, skipped []string, opts Options, color bool) error {
 	if opts.AsJSON {
 		var shownSkipped []string
 		if !opts.Quiet {
@@ -356,7 +356,7 @@ func buildTrustReports(folders, harnesses []string, missingMap map[string]map[st
 	return shown, allOK
 }
 
-func writeTrustCheckText(s *cli.State, harnesses []string, shown []folderReport) error {
+func writeTrustCheckText(s *app.State, harnesses []string, shown []folderReport) error {
 	color := report.UseColor(s.Stdout, s.NoColor)
 	for _, fr := range shown {
 		var line string
@@ -372,7 +372,7 @@ func writeTrustCheckText(s *cli.State, harnesses []string, shown []folderReport)
 	return nil
 }
 
-func runCheck(s *cli.State, folders []string, d detectedHarnesses, home string, opts Options) error {
+func runCheck(s *app.State, folders []string, d detectedHarnesses, home string, opts Options) error {
 	missingMap, err := loadMissingHarnessMap(home, folders, d)
 	if err != nil {
 		return err

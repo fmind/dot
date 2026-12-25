@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
@@ -55,14 +55,14 @@ type dryRunProvider struct {
 	RemoveScopes []string   `json:"remove_scopes,omitempty"`
 }
 
-func requireTTY(s *cli.State, tool string) error {
+func requireTTY(s *app.State, tool string) error {
 	if s.Runner.RequiresTTY() && (!report.IsReaderTTY(s.Stdin) || !report.IsTTY(s.Stdout)) {
 		return errors.New("interactive authentication for " + tool + " requires a terminal (TTY); run in a terminal or use --check / --dry-run")
 	}
 	return nil
 }
 
-func executeInteractive(ctx context.Context, s *cli.State, args []string) error {
+func executeInteractive(ctx context.Context, s *app.State, args []string) error {
 	if err := s.RequireTools([][]string{args}); err != nil {
 		return err
 	}
@@ -83,7 +83,7 @@ func executeInteractive(ctx context.Context, s *cli.State, args []string) error 
 	return nil
 }
 
-func notice(s *cli.State, msg, tone string) {
+func notice(s *app.State, msg, tone string) {
 	_, _ = io.WriteString(s.Stderr, report.Style(msg, tone, report.UseColor(s.Stderr, s.NoColor))+"\n")
 }
 
@@ -105,7 +105,7 @@ func shellQuote(arg string) string {
 	return "'" + strings.ReplaceAll(arg, "'", `'"'"'`) + "'"
 }
 
-func writeDryRun(s *cli.State, commands [][]string) error {
+func writeDryRun(s *app.State, commands [][]string) error {
 	prompt := report.Style("$", "dim", report.UseColor(s.Stdout, s.NoColor))
 	for _, cmd := range commands {
 		quoted := make([]string, len(cmd))
@@ -144,7 +144,7 @@ func validateLoginOptions(opts Options) error {
 	return nil
 }
 
-func resolveLoginProviders(s *cli.State, provider string) (providers []string, remedy string, err error) {
+func resolveLoginProviders(s *app.State, provider string) (providers []string, remedy string, err error) {
 	if provider != "" {
 		return []string{provider}, "dot login " + provider, nil
 	}
@@ -160,7 +160,7 @@ func resolveLoginProviders(s *cli.State, provider string) (providers []string, r
 	return providers, "dot login", nil
 }
 
-func runProviderLogin(ctx context.Context, s *cli.State, provider string, opts Options) error {
+func runProviderLogin(ctx context.Context, s *app.State, provider string, opts Options) error {
 	switch provider {
 	case "github":
 		return loginGitHub(ctx, s, opts.Force, opts.Grants, len(opts.Grants) == 0)
@@ -174,7 +174,7 @@ func runProviderLogin(ctx context.Context, s *cli.State, provider string, opts O
 }
 
 // Run executes `dot login` or `dot login <provider>`.
-func Run(ctx context.Context, s *cli.State, opts Options) error {
+func Run(ctx context.Context, s *app.State, opts Options) error {
 	if err := validateLoginOptions(opts); err != nil {
 		return err
 	}
@@ -205,7 +205,7 @@ func Run(ctx context.Context, s *cli.State, opts Options) error {
 	return nil
 }
 
-func planProviderDryRun(s *cli.State, p string, grants []string) (dryRunProvider, error) {
+func planProviderDryRun(s *app.State, p string, grants []string) (dryRunProvider, error) {
 	switch p {
 	case "github":
 		cmds, extra, err := planGitHub(grants, len(grants) == 0)
@@ -236,7 +236,7 @@ func planProviderDryRun(s *cli.State, p string, grants []string) (dryRunProvider
 	}
 }
 
-func runDryRun(s *cli.State, providers []string, opts Options) error {
+func runDryRun(s *app.State, providers []string, opts Options) error {
 	var allCmds [][]string
 	planned := make([]dryRunProvider, 0, len(providers))
 	for _, p := range providers {
@@ -262,7 +262,7 @@ func runDryRun(s *cli.State, providers []string, opts Options) error {
 	return writeDryRun(s, allCmds)
 }
 
-func inspectCheckProvider(ctx context.Context, s *cli.State, p string) (checkProvider, error) {
+func inspectCheckProvider(ctx context.Context, s *app.State, p string) (checkProvider, error) {
 	remedy := "dot login " + p
 	switch p {
 	case "github":
@@ -326,7 +326,7 @@ func inspectCheckProvider(ctx context.Context, s *cli.State, p string) (checkPro
 	}
 }
 
-func gcpReadyParallel(ctx context.Context, s *cli.State) (bool, error) {
+func gcpReadyParallel(ctx context.Context, s *app.State) (bool, error) {
 	var cliOK, adcOK bool
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
@@ -345,7 +345,7 @@ func gcpReadyParallel(ctx context.Context, s *cli.State) (bool, error) {
 	return cliOK && adcOK, nil
 }
 
-func runCheck(ctx context.Context, s *cli.State, providers []string, remedy string, opts Options) error {
+func runCheck(ctx context.Context, s *app.State, providers []string, remedy string, opts Options) error {
 	results, err := runner.RunParallel(ctx, max(1, len(providers)), providers, func(c context.Context, p string) (checkProvider, error) {
 		res, err := inspectCheckProvider(c, s, p)
 		if err != nil {
@@ -421,7 +421,7 @@ func formatScopeSummary(r checkProvider) string {
 	return " (" + strings.Join(parts, ", ") + " scopes)"
 }
 
-func writeCheckText(s *cli.State, shown []checkProvider, passed bool, remedy string) error {
+func writeCheckText(s *app.State, shown []checkProvider, passed bool, remedy string) error {
 	color := report.UseColor(s.Stdout, s.NoColor)
 	for _, r := range shown {
 		verdict := "ready"

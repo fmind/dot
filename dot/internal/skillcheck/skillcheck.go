@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 )
@@ -667,7 +667,7 @@ func FormatText(r Report) string {
 }
 
 // Run executes `dot check skill`, writing text or JSON output and returning SilentExitError(1) on findings.
-func Run(state *dotcli.State, opts Options) error {
+func Run(state *app.State, opts Options) error {
 	info, err := os.Stat(opts.Root)
 	if err != nil || !info.IsDir() {
 		return errs.NewUsage("not a directory: " + opts.Root)

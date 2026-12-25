@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
@@ -46,19 +46,19 @@ func OneOffScopes(grants, configured []string, expand func(string) string, valid
 	return scopes, nil
 }
 
-func warnPlaintext(s *cli.State, entry *GitHubEntry) {
+func warnPlaintext(s *app.State, entry *GitHubEntry) {
 	if GitHubTokenPlaintext(entry) && !GitHubPlaintextHeadlessOK(entry) {
 		notice(s, "Warning: the GitHub token is stored in plaintext hosts.yml; unlock the system keyring, then run gh auth logout and dot login github to move it to the keyring.", "warn")
 	}
 }
 
-func tightenWorkspaceDir(s *cli.State, dir string, unlinkNames []string) {
+func tightenWorkspaceDir(s *app.State, dir string, unlinkNames []string) {
 	for _, issue := range fsx.TightenPrivateDir(dir, unlinkNames) {
 		notice(s, "Warning: could not tighten Workspace credential permissions ("+issue+").", "warn")
 	}
 }
 
-func planWorkspace(s *cli.State, grants []string) ([][]string, []string, error) {
+func planWorkspace(s *app.State, grants []string) ([][]string, []string, error) {
 	cfg, err := s.Config()
 	if err != nil {
 		return nil, nil, err
@@ -105,7 +105,7 @@ func planGCP() [][]string {
 	return [][]string{cliCmd, adc}
 }
 
-func loginWorkspace(ctx context.Context, s *cli.State, force bool, grants []string) error {
+func loginWorkspace(ctx context.Context, s *app.State, force bool, grants []string) error {
 	cmds, extra, err := planWorkspace(s, grants)
 	if err != nil {
 		return err
@@ -179,7 +179,7 @@ func loginWorkspace(ctx context.Context, s *cli.State, force bool, grants []stri
 	return nil
 }
 
-func loginGitHub(ctx context.Context, s *cli.State, force bool, grants []string, reconcile bool) error {
+func loginGitHub(ctx context.Context, s *app.State, force bool, grants []string, reconcile bool) error {
 	cmds, extra, err := planGitHub(grants, reconcile)
 	if err != nil {
 		return err
@@ -239,7 +239,7 @@ func loginGitHub(ctx context.Context, s *cli.State, force bool, grants []string,
 	return nil
 }
 
-func loginGCP(ctx context.Context, s *cli.State, force bool) error {
+func loginGCP(ctx context.Context, s *app.State, force bool) error {
 	cmds := planGCP()
 	if err := rejectEnv([]string{"GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "CLOUDSDK_AUTH_ACCESS_TOKEN"}, "external credentials override Google Cloud or ADC; repair or unset the override before OAuth login"); err != nil {
 		return err
@@ -285,7 +285,7 @@ func loginGCP(ctx context.Context, s *cli.State, force bool) error {
 }
 
 // ProviderReady reports whether one provider satisfies local authentication readiness.
-func ProviderReady(ctx context.Context, s *cli.State, provider string, reconcile bool) (bool, error) {
+func ProviderReady(ctx context.Context, s *app.State, provider string, reconcile bool) (bool, error) {
 	switch provider {
 	case "github":
 		entry, _, err := GitHubStatus(ctx, s)

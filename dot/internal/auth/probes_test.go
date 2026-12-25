@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -51,7 +51,7 @@ func TestGCEVMPaths(t *testing.T) {
 	}
 
 	// activeGcloudIsServiceAccount identifies .gserviceaccount.com and allows normal user accounts.
-	s := cli.New("", true, strings.NewReader(""), nil, nil)
+	s := app.New("", true, strings.NewReader(""), nil, nil)
 	s.Home = home
 	s.Runner = &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{Stdout: "123-compute@example.iam.gserviceaccount.com\n"}, nil

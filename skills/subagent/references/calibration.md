@@ -51,7 +51,7 @@ Verify on every fresh-session probe:
 
 ## Multi-Case Regression Suites
 
-- **On-demand Go harness**: Run headless probes behind a `-tags live` Go test suite (`dot/tests/workstation/calibrate_supagents_live_test.go`) rather than running LLM calls per commit.
+- **On-demand Go harness**: Run headless probes behind a `-tags live` Go test suite (`dot/tests/workstation/supagents_live_test.go`) rather than running LLM calls per commit.
 - **Role coverage**: Configure via `SUPAGENT_CAL_MODEL`, `SUPAGENT_CAL_EFFORT`, and `SUPAGENT_CAL_TIMEOUT`, requiring `>= 1` expected `P0`/`P1` `Rubric #N` citation per seeded defect.
 
 ```bash

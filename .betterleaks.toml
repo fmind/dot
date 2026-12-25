@@ -6,7 +6,7 @@ minVersion = "2.0.0"
 prefilter = '''
 !("git.sha" in attributes) && (
   startsWithAny(trimPrefix(attributes["path"], "./"), [
-    ".cache/dot-tasks",
+    ".cache/tasks",
     ".git/",
     ".ruff_cache/",
     ".ty_cache/",

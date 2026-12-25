@@ -13,7 +13,7 @@ Defer to repository-specific qualification skills (such as `dot-release`), cover
 
 - **Scope**: Route diffs and PRs to [diff-review](references/diff-review.md), whole-repo sweeps to [repo-audit](references/repo-audit.md), and smoke or ignore checks to the guides below.
 - **Mode**: Default whole-repo runs to `fix` and diff, PR, and smoke runs to `report` (never approve PRs, comment, or deploy).
-- **Isolation**: Isolate formatters in a [worktree](../git-delivery/references/git-worktree.md) when unrelated edits exist.
+- **Isolation**: Isolate formatters in a [worktree](../git-delivery/references/worktree.md) when unrelated edits exist.
 
 ## Workflow
 

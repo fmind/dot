@@ -23,7 +23,7 @@ Deliver only authorized changes while preserving the index, branch state, and en
 
 ### 3. Select branch, PR, or release mode
 
-- Follow [git-worktree](references/git-worktree.md) and [pull-request](../github/references/pull-request.md) when branching or opening a PR.
+- Follow [worktree](references/worktree.md) and [pull-request](../github/references/pull-request.md) when branching or opening a PR.
 - For releases, prefer the repository's native release task over manual steps.
 
 ### 4. Verify delivery
@@ -49,11 +49,11 @@ Deliver only authorized changes while preserving the index, branch state, and en
 
 <!-- guides:start -->
 
-- [git-add-commit-push](references/git-add-commit-push.md): Stage, commit, push, and recover hook failures within the authorized scope.
-- [git-worktree](references/git-worktree.md): Create Git branches, worktrees, or isolated snapshots of uncommitted work.
+- [commit-and-push](references/commit-and-push.md): Stage, commit, push, and recover hook failures within the authorized scope.
 - [lefthook](references/lefthook.md): Configure local Lefthook Git hooks via mise tasks.
 - [release](references/release/GUIDE.md): Prepare, publish when requested, or verify versioned releases.
 - [resolve-conflicts](references/resolve-conflicts.md): Resolve Git merge or rebase conflicts by both sides' intent and verify the result.
+- [worktree](references/worktree.md): Create Git branches, worktrees, or isolated snapshots of uncommitted work.
 
 <!-- guides:end -->
 

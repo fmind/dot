@@ -14,15 +14,15 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/review"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
-func newState(home string, r runner.Runner, stdout *bytes.Buffer) *dotcli.State {
-	return &dotcli.State{
+func newState(home string, r runner.Runner, stdout *bytes.Buffer) *app.State {
+	return &app.State{
 		Home:   home,
 		Runner: r,
 		Stdin:  strings.NewReader(""),

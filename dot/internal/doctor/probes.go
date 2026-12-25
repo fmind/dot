@@ -13,9 +13,9 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/auth"
 	"github.com/fmind/dot/dot/internal/buildinfo"
-	"github.com/fmind/dot/dot/internal/cli"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
@@ -40,7 +40,7 @@ var (
 	}
 )
 
-func probeCmd(ctx context.Context, s *cli.State, args []string, timeout time.Duration) (runner.CommandResult, string, error) {
+func probeCmd(ctx context.Context, s *app.State, args []string, timeout time.Duration) (runner.CommandResult, string, error) {
 	var unset []string
 	if len(args) > 0 && args[0] == "git" {
 		unset = runner.LocalGitEnvVars()
@@ -61,7 +61,7 @@ func probeCmd(ctx context.Context, s *cli.State, args []string, timeout time.Dur
 	return res, "", nil
 }
 
-func resolveMiseBinPaths(ctx context.Context, s *cli.State) (miseBin, misePath string, err error) {
+func resolveMiseBinPaths(ctx context.Context, s *app.State) (miseBin, misePath string, err error) {
 	p, ok := s.Runner.Which("mise")
 	if !ok {
 		return "", "", nil
@@ -83,7 +83,7 @@ func toolVersionArgs(tool string) []string {
 	return []string{"--version"}
 }
 
-func checkSingleTool(ctx context.Context, s *cli.State, tool, resolvedMiseBin, misePath string, deep bool) (CheckResult, error) {
+func checkSingleTool(ctx context.Context, s *app.State, tool, resolvedMiseBin, misePath string, deep bool) (CheckResult, error) {
 	p, ok := s.Runner.Which(tool)
 	if !ok {
 		return CheckResult{Name: tool, Status: "fail", Details: "command not found", Condition: "missing"}, nil
@@ -120,7 +120,7 @@ func checkSingleTool(ctx context.Context, s *cli.State, tool, resolvedMiseBin, m
 	return CheckResult{Name: tool, Status: "fail", Details: "capability probe failed" + suffix, Path: p, Condition: "broken"}, nil
 }
 
-func toolResults(ctx context.Context, s *cli.State, deep bool) ([]CheckResult, error) {
+func toolResults(ctx context.Context, s *app.State, deep bool) ([]CheckResult, error) {
 	if !deep {
 		out := make([]CheckResult, len(config.DoctorTools))
 		for i, tool := range config.DoctorTools {
@@ -148,7 +148,7 @@ type authSpec struct {
 	fn      func(context.Context) (bool, *CheckResult, error)
 }
 
-func runAuthSpec(ctx context.Context, s *cli.State, sp authSpec) (CheckResult, error) {
+func runAuthSpec(ctx context.Context, s *app.State, sp authSpec) (CheckResult, error) {
 	if !sp.enabled {
 		return CheckResult{Name: sp.label, Status: "skip", Details: "not configured in auth.login", Condition: "skipped"}, nil
 	}
@@ -176,7 +176,7 @@ func runAuthSpec(ctx context.Context, s *cli.State, sp authSpec) (CheckResult, e
 	return CheckResult{Name: sp.label, Status: "fail", Details: "NOT authenticated", Path: toolPath, Condition: "unauthenticated"}, nil
 }
 
-func authResults(ctx context.Context, s *cli.State, cfg config.Config) ([]CheckResult, error) {
+func authResults(ctx context.Context, s *app.State, cfg config.Config) ([]CheckResult, error) {
 	specs := []authSpec{
 		{
 			label: "gh", tool: "gh", enabled: slices.Contains(cfg.Auth.Login, "github"),
@@ -222,7 +222,7 @@ func authResults(ctx context.Context, s *cli.State, cfg config.Config) ([]CheckR
 	})
 }
 
-func dockerResults(ctx context.Context, s *cli.State) ([]CheckResult, error) {
+func dockerResults(ctx context.Context, s *app.State) ([]CheckResult, error) {
 	p, ok := s.Runner.Which("docker")
 	if !ok {
 		return []CheckResult{{Name: "docker", Status: "skip", Details: "not installed (optional)", Condition: "skipped"}}, nil
@@ -272,7 +272,7 @@ func formatProbeFailure(label, errMsg string, res runner.CommandResult) string {
 	return fmt.Sprintf("%s failed (exit %d)", label, res.ReturnCode)
 }
 
-func probeBinaryVersion(ctx context.Context, s *cli.State, name, binPath string) (ver, errDetail string, err error) {
+func probeBinaryVersion(ctx context.Context, s *app.State, name, binPath string) (ver, errDetail string, err error) {
 	res, errMsg, cerr := probeCmd(ctx, s, []string{binPath, "--version"}, probeTimeout)
 	if cerr != nil {
 		return "", "", cerr
@@ -288,7 +288,7 @@ func probeBinaryVersion(ctx context.Context, s *cli.State, name, binPath string)
 	return parsed, "", nil
 }
 
-func checkDotSourceAgainstTag(ctx context.Context, s *cli.State, src, sourceVer string) (tagTreeStatus, string, error) {
+func checkDotSourceAgainstTag(ctx context.Context, s *app.State, src, sourceVer string) (tagTreeStatus, string, error) {
 	if src == "" || sourceVer == "" {
 		return tagTreeUnknown, "", nil
 	}
@@ -358,7 +358,7 @@ func readEffectiveBinaryMeta(binPath string) (ver, dig string, isGo bool, err er
 	return buildinfo.ReadBinaryMeta(binPath)
 }
 
-func checkBinaryFreshness(ctx context.Context, s *cli.State, name, binPath, sourceDotDir, sourceVersion, sourceDigest string, tagCheck func() (tagTreeStatus, string, error)) (CheckResult, error) {
+func checkBinaryFreshness(ctx context.Context, s *app.State, name, binPath, sourceDotDir, sourceVersion, sourceDigest string, tagCheck func() (tagTreeStatus, string, error)) (CheckResult, error) {
 	if _, err := os.Stat(binPath); err != nil {
 		return CheckResult{Name: name, Status: "fail", Details: "STALE: installed binary is missing; run mise run deploy", Path: binPath, Condition: "stale"}, nil //nolint:nilerr // report missing binary as a doctor check result
 	}
@@ -405,7 +405,7 @@ func isRegularFile(p string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func binaryFreshnessChecks(ctx context.Context, s *cli.State, home, src, dotDir, sourceVer, sourceDig string, digErr error) ([]CheckResult, error) {
+func binaryFreshnessChecks(ctx context.Context, s *app.State, home, src, dotDir, sourceVer, sourceDig string, digErr error) ([]CheckResult, error) {
 	if digErr != nil {
 		return []CheckResult{{Name: "dot", Status: "fail", Details: "could not hash Go source tree", Condition: "broken"}}, nil //nolint:nilerr // report digest error as a doctor check result
 	}
@@ -427,7 +427,7 @@ func binaryFreshnessChecks(ctx context.Context, s *cli.State, home, src, dotDir,
 	return []CheckResult{dotRes}, nil
 }
 
-func checkInstalledBinaries(ctx context.Context, s *cli.State, home, src string) ([]CheckResult, error) {
+func checkInstalledBinaries(ctx context.Context, s *app.State, home, src string) ([]CheckResult, error) {
 	dotDir := filepath.Join(src, "dot")
 	var sourceVer, sourceDig string
 	var digErr error
@@ -455,7 +455,7 @@ func checkInstalledBinaries(ctx context.Context, s *cli.State, home, src string)
 	return binaryFreshnessChecks(ctx, s, home, src, dotDir, sourceVer, sourceDig, digErr)
 }
 
-func installedBinaryResults(ctx context.Context, s *cli.State, home, src string) ([]CheckResult, error) {
+func installedBinaryResults(ctx context.Context, s *app.State, home, src string) ([]CheckResult, error) {
 	dotDir := filepath.Join(src, "dot")
 	if !isRegularFile(filepath.Join(dotDir, "go.mod")) {
 		return []CheckResult{{Name: "dot", Status: "skip", Details: "chezmoi source is not a Go dot checkout", Condition: "skipped"}}, nil
@@ -466,7 +466,7 @@ func installedBinaryResults(ctx context.Context, s *cli.State, home, src string)
 	return checkInstalledBinaries(ctx, s, home, src)
 }
 
-func installResults(ctx context.Context, s *cli.State) ([]CheckResult, error) {
+func installResults(ctx context.Context, s *app.State) ([]CheckResult, error) {
 	home, err := s.ResolveHome()
 	if err != nil {
 		return nil, err
@@ -508,7 +508,7 @@ func installResults(ctx context.Context, s *cli.State) ([]CheckResult, error) {
 	return results, nil
 }
 
-func chezmoiConfigResult(ctx context.Context, s *cli.State, home, source string) (CheckResult, bool, error) {
+func chezmoiConfigResult(ctx context.Context, s *app.State, home, source string) (CheckResult, bool, error) {
 	if !lexists(filepath.Join(source, ".chezmoi.toml.tmpl")) {
 		return CheckResult{}, false, nil
 	}

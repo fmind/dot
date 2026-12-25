@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
@@ -241,7 +241,7 @@ func BuildReport(project, globalRoot, source, home string) (Report, error) {
 	}, nil
 }
 
-func writeContextOutput(s *cli.State, rep Report, home string, opts Options) error {
+func writeContextOutput(s *app.State, rep Report, home string, opts Options) error {
 	if opts.AsJSON {
 		if opts.Quiet {
 			rep.Entries = []Entry{}
@@ -258,7 +258,7 @@ func writeContextOutput(s *cli.State, rep Report, home string, opts Options) err
 }
 
 // Run executes `dot context` and writes human or JSON output.
-func Run(s *cli.State, opts Options) error {
+func Run(s *app.State, opts Options) error {
 	if opts.Quiet && opts.Details {
 		return errs.NewUsage("--quiet cannot be combined with --details")
 	}

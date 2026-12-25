@@ -16,7 +16,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -61,7 +61,7 @@ type Report struct {
 	Repositories []RepoResult `json:"repositories"`
 }
 
-func resolveSource(ctx context.Context, st *dotcli.State, raw, home string) string {
+func resolveSource(ctx context.Context, st *app.State, raw, home string) string {
 	if strings.TrimSpace(raw) != "" {
 		return fsx.EvalReal(config.ExpandPath(raw, home))
 	}
@@ -298,7 +298,7 @@ func inspectRepo(dir, source, home string, pins CanonicalPins, skipContext bool)
 	return res
 }
 
-func writeRepoDetails(st *dotcli.State, shown []RepoResult) error {
+func writeRepoDetails(st *app.State, shown []RepoResult) error {
 	color := report.UseColor(st.Stdout, st.NoColor)
 	for _, r := range shown {
 		if len(r.Drifts) == 0 && len(r.Warnings) == 0 {
@@ -341,7 +341,7 @@ func repoStatusStyle(_, c int, cell string) string {
 	}
 }
 
-func writeRepoReportText(st *dotcli.State, rep Report, shown []RepoResult, quiet bool) error {
+func writeRepoReportText(st *app.State, rep Report, shown []RepoResult, quiet bool) error {
 	if quiet && len(shown) == 0 {
 		_, err := fmt.Fprintf(st.Stdout, "All %d repositories match baseline.\n", rep.Total)
 		return err
@@ -371,7 +371,7 @@ func writeRepoReportText(st *dotcli.State, rep Report, shown []RepoResult, quiet
 }
 
 // Run audits one or more repositories in parallel against canonical pins and hygiene baselines from a dot source checkout.
-func Run(ctx context.Context, st *dotcli.State, opts Options) error {
+func Run(ctx context.Context, st *app.State, opts Options) error {
 	home, err := st.ResolveHome()
 	if err != nil {
 		return err

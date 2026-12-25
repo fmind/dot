@@ -23,7 +23,7 @@ Preserve existing conventions on existing repos and route specialists to their d
 - **Keep `install`, `check`, and `test` honest**: `mise run install` runs `go mod download`, `check` runs `go mod tidy -diff` and `go mod verify`, and `test` runs `-race -count=1 -shuffle=on`.
 - **Isolate tool deps on libraries**: Run `govulncheck` via `go run` or `-modfile=tools.mod` on zero-dep libraries rather than adding `tool` directives to `go.mod`.
 - **Exclude non-Go dirs with `ignore`**: Add `ignore` directives in `go.mod` (`static/`, `tmp/`, `claims/`) so `go list ./...` and module archives skip non-Go assets.
-- **Internal task CLIs (`cmd/<repo>-ops`)**: Replace growing Python or Bash maintenance scripts with a small internal Go CLI such as `cmd/<repo>-ops` or `dot-tasks`.
+- **Internal task CLIs (`cmd/<repo>-ops`)**: Replace growing Python or Bash maintenance scripts with a small internal Go CLI such as `cmd/<repo>-ops` or `cmd/tasks`.
 
 ### Formatting, linting, and static checks
 

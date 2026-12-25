@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -46,14 +46,14 @@ func ADCCmd(verb string) []string {
 	return []string{"gcloud", "auth", "application-default", verb, "--scopes=" + strings.Join(config.GCPADCScopes, ",")}
 }
 
-func probe(ctx context.Context, s *cli.State, args []string) (runner.CommandResult, error) {
+func probe(ctx context.Context, s *app.State, args []string) (runner.CommandResult, error) {
 	if err := s.RequireTools([][]string{args}); err != nil {
 		return runner.CommandResult{}, err
 	}
 	return s.Runner.Run(ctx, args, runner.RunOptions{Timeout: probeTimeout, Check: false})
 }
 
-func probeJSON(ctx context.Context, s *cli.State, args []string) ([]byte, error) {
+func probeJSON(ctx context.Context, s *app.State, args []string) ([]byte, error) {
 	res, err := probe(ctx, s, args)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func unknownProvider(provider string) error {
 }
 
 // WorkspaceGranted returns granted Workspace OAuth scopes and whether a valid session exists.
-func WorkspaceGranted(ctx context.Context, s *cli.State) (map[string]struct{}, bool, error) {
+func WorkspaceGranted(ctx context.Context, s *app.State) (map[string]struct{}, bool, error) {
 	raw, err := probeJSON(ctx, s, workspaceStatusCmd)
 	if err != nil {
 		return nil, false, err
@@ -114,7 +114,7 @@ func WorkspaceGranted(ctx context.Context, s *cli.State) (map[string]struct{}, b
 }
 
 // WorkspaceReady reports whether Workspace holds all configured plus extra scopes and no forbidden scopes.
-func WorkspaceReady(ctx context.Context, s *cli.State, grants []string) (bool, error) {
+func WorkspaceReady(ctx context.Context, s *app.State, grants []string) (bool, error) {
 	granted, ok, err := WorkspaceGranted(ctx, s)
 	if err != nil || !ok {
 		return false, err
@@ -196,7 +196,7 @@ func ParseGitHubEntry(raw []byte) (*GitHubEntry, bool, error) {
 }
 
 // GitHubStatus probes and returns the active GitHub CLI host entry.
-func GitHubStatus(ctx context.Context, s *cli.State) (*GitHubEntry, bool, error) {
+func GitHubStatus(ctx context.Context, s *app.State) (*GitHubEntry, bool, error) {
 	raw, err := probeJSON(ctx, s, githubStatusCmd)
 	if err != nil {
 		return nil, false, err
@@ -363,7 +363,7 @@ func IsHeadlessSSH() bool {
 	return runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == ""
 }
 
-func activeGcloudIsServiceAccount(ctx context.Context, s *cli.State, provider string) (bool, error) {
+func activeGcloudIsServiceAccount(ctx context.Context, s *app.State, provider string) (bool, error) {
 	if !IsGCEVM() || os.Getenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE") != "" || os.Getenv("CLOUDSDK_AUTH_ACCESS_TOKEN") != "" {
 		return false, nil
 	}
@@ -379,7 +379,7 @@ func activeGcloudIsServiceAccount(ctx context.Context, s *cli.State, provider st
 }
 
 // GcloudReady reports whether a gcloud token probe succeeded for a non-metadata user account.
-func GcloudReady(ctx context.Context, s *cli.State, args []string) (bool, error) {
+func GcloudReady(ctx context.Context, s *app.State, args []string) (bool, error) {
 	res, err := probe(ctx, s, args)
 	if err != nil {
 		return false, err
@@ -406,7 +406,7 @@ func GcloudReady(ctx context.Context, s *cli.State, args []string) (bool, error)
 }
 
 // ADCReady reports whether Application Default Credentials satisfy bundled GCP scopes.
-func ADCReady(ctx context.Context, s *cli.State) (bool, error) {
+func ADCReady(ctx context.Context, s *app.State) (bool, error) {
 	if IsGCEVM() && os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") == "" {
 		home, err := s.ResolveHome()
 		if err != nil {

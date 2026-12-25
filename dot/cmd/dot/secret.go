@@ -10,7 +10,7 @@ import (
 	"github.com/urfave/cli/v3"
 	"golang.org/x/term"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/secret"
 )
@@ -71,7 +71,7 @@ func promptPasswordWithCancelReader(
 					_ = term.Restore(fd, savedTerm)
 					_, _ = io.WriteString(stderr, "\n")
 				}
-				if code, msg, ok := dotcli.ExitCodeForSignal(ctx); ok {
+				if code, msg, ok := app.ExitCodeForSignal(ctx); ok {
 					_, _ = io.WriteString(stderr, msg)
 					mu.Unlock()
 					onExit(code)

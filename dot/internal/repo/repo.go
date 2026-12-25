@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
@@ -64,7 +64,7 @@ func gitFailure(args []string, res runner.CommandResult) string {
 	return msg
 }
 
-func runGit(ctx context.Context, s *cli.State, dir string, args []string, deadline time.Time) (string, error) {
+func runGit(ctx context.Context, s *app.State, dir string, args []string, deadline time.Time) (string, error) {
 	rem := time.Until(deadline)
 	if rem <= 0 {
 		return "", &errs.TimeoutError{Command: "git"}
@@ -85,7 +85,7 @@ func runGit(ctx context.Context, s *cli.State, dir string, args []string, deadli
 	return res.Stdout, nil
 }
 
-func fetchRepo(ctx context.Context, s *cli.State, dir string, deadline time.Time) error {
+func fetchRepo(ctx context.Context, s *app.State, dir string, deadline time.Time) error {
 	if _, err := runGit(ctx, s, dir, []string{"fetch", "--prune"}, deadline); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return err
@@ -96,7 +96,7 @@ func fetchRepo(ctx context.Context, s *cli.State, dir string, deadline time.Time
 }
 
 // GitRoot resolves the top-level Git work tree root for cwd.
-func GitRoot(ctx context.Context, s *cli.State, cwd string) (string, error) {
+func GitRoot(ctx context.Context, s *app.State, cwd string) (string, error) {
 	if err := s.RequireTools([][]string{{"git"}}); err != nil {
 		return "", err
 	}
@@ -150,7 +150,7 @@ func sortRepos(paths []string) []string {
 }
 
 // FindGitRepositories resolves explicit paths or direct Git children of configured pull.directories.
-func FindGitRepositories(ctx context.Context, s *cli.State, paths []string) ([]string, error) {
+func FindGitRepositories(ctx context.Context, s *app.State, paths []string) ([]string, error) {
 	home, err := s.ResolveHome()
 	if err != nil {
 		return nil, err
@@ -239,7 +239,7 @@ type branchInfo struct {
 	behind   int
 }
 
-func readBranchStatus(ctx context.Context, s *cli.State, dir string, deadline time.Time) (branchInfo, error) {
+func readBranchStatus(ctx context.Context, s *app.State, dir string, deadline time.Time) (branchInfo, error) {
 	out, err := runGit(ctx, s, dir, statusBranchArgs, deadline)
 	if err != nil {
 		return branchInfo{}, err

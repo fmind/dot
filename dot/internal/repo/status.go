@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
@@ -86,7 +86,7 @@ func readGitDirPointer(dir, dotGit string) string {
 	return fsx.EvalReal(filepath.Join(dir, cand))
 }
 
-func resolveGitDir(ctx context.Context, s *cli.State, dir string, deadline time.Time) (string, error) {
+func resolveGitDir(ctx context.Context, s *app.State, dir string, deadline time.Time) (string, error) {
 	if gd := readGitDirPointer(dir, filepath.Join(dir, ".git")); gd != "" {
 		return gd, nil
 	}
@@ -101,7 +101,7 @@ func resolveGitDir(ctx context.Context, s *cli.State, dir string, deadline time.
 	return gd, nil
 }
 
-func inspectOne(ctx context.Context, s *cli.State, dir string, fetch bool) (StatusRecord, error) {
+func inspectOne(ctx context.Context, s *app.State, dir string, fetch bool) (StatusRecord, error) {
 	rec := StatusRecord{
 		Name:   filepath.Base(dir),
 		Parent: filepath.Base(filepath.Dir(dir)),
@@ -156,7 +156,7 @@ func inspectOne(ctx context.Context, s *cli.State, dir string, fetch bool) (Stat
 	return rec, nil
 }
 
-func writeStatusOutput(s *cli.State, total int, visible []StatusRecord, failed, attn, onlyAttn bool, opts StatusOptions) error {
+func writeStatusOutput(s *app.State, total int, visible []StatusRecord, failed, attn, onlyAttn bool, opts StatusOptions) error {
 	remoteState := "cached"
 	if opts.Fetch {
 		remoteState = "fetched"
@@ -186,7 +186,7 @@ func writeStatusOutput(s *cli.State, total int, visible []StatusRecord, failed, 
 }
 
 // RunStatus inspects and renders repository status across configured or explicit repositories.
-func RunStatus(ctx context.Context, s *cli.State, opts StatusOptions) error {
+func RunStatus(ctx context.Context, s *app.State, opts StatusOptions) error {
 	if err := s.RequireTools([][]string{{"git"}}); err != nil {
 		return err
 	}
@@ -301,7 +301,7 @@ func statusCellStyle(rows [][]string, r, c int, cell string) string {
 	}
 }
 
-func renderStatusTable(s *cli.State, visible []StatusRecord) error {
+func renderStatusTable(s *app.State, visible []StatusRecord) error {
 	rows := make([][]string, 0, len(visible))
 	hasNotes := false
 	for _, item := range visible {

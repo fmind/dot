@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/repo"
 	"github.com/fmind/dot/dot/internal/report"
@@ -543,7 +543,7 @@ func scanUntracked(ctx context.Context, r runner.Runner, rootFS *os.Root, root s
 	return findings, nil
 }
 
-func writeText(st *dotcli.State, rep Report, quiet bool) error {
+func writeText(st *app.State, rep Report, quiet bool) error {
 	if rep.Passed {
 		_, err := fmt.Fprintf(st.Stdout, "%s diff check clean (%s)\n", report.Style("PASS", "pass", report.UseColor(st.Stdout, st.NoColor)), rep.Base)
 		return err
@@ -576,7 +576,7 @@ func writeText(st *dotcli.State, rep Report, quiet bool) error {
 }
 
 // Run executes `dot check diff` against a repository root without running tests.
-func Run(ctx context.Context, st *dotcli.State, opts Options) error {
+func Run(ctx context.Context, st *app.State, opts Options) error {
 	if strings.HasPrefix(strings.TrimSpace(opts.Base), "-") {
 		return errs.NewUsage("invalid --base ref: must not start with '-'")
 	}

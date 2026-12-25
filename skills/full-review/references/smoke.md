@@ -20,7 +20,7 @@ mise tasks ls --no-global --json --hidden | jq -r '.[] | [.name, ((.depends // [
 ### 2. Gate side effects
 
 - Run external tasks (deploy, release, publish, push, upgrade, login, prune) only with approval and `--dry-run`, otherwise mark them skipped with a reason.
-- Run mutating tasks (format, fix, lock, generate) [in an isolated snapshot](../../git-delivery/references/git-worktree.md).
+- Run mutating tasks (format, fix, lock, generate) [in an isolated snapshot](../../git-delivery/references/worktree.md).
 - Probe service tasks (serve, dev, watch) under a short timeout with `xh` or project-pinned `hurl --test` ([http-probing](http-probing.md)) and kill only processes you spawned.
 
 ### 3. Run tasks with closed stdin and scan warnings

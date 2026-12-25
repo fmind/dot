@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/repocheck"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -96,7 +96,7 @@ run = ["go get -u ./..."]
 	}
 
 	var out bytes.Buffer
-	st := &dotcli.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
 	err := repocheck.Run(t.Context(), st, repocheck.Options{
 		Paths:  []string{cleanRepo, driftedRepo, minimalRepo},
 		Source: src,
@@ -208,7 +208,7 @@ run = ["echo manual"]
 	}
 
 	var out bytes.Buffer
-	st := &dotcli.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
 	err := repocheck.Run(t.Context(), st, repocheck.Options{
 		Paths: []string{cleanRepo, warnRepo, driftRepo, badTomlRepo},
 	})
@@ -232,7 +232,7 @@ run = ["echo manual"]
 		},
 	}
 	out.Reset()
-	stFallback := &dotcli.State{Home: home, Runner: rNoChezmoi, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	stFallback := &app.State{Home: home, Runner: rNoChezmoi, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
 	if err := repocheck.Run(t.Context(), stFallback, repocheck.Options{Paths: []string{cleanRepo}}); err != nil {
 		t.Fatalf("fallback source run failed: %v\n%s", err, out.String())
 	}
@@ -249,7 +249,7 @@ run = ["echo manual"]
 			return runner.CommandResult{ReturnCode: 128}, nil
 		},
 	}
-	stEmpty := &dotcli.State{Home: home, Runner: rEmpty, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	stEmpty := &app.State{Home: home, Runner: rEmpty, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
 	if err := repocheck.Run(t.Context(), stEmpty, repocheck.Options{Source: src}); err != nil {
 		t.Fatalf("empty repos run failed: %v", err)
 	}
@@ -297,7 +297,7 @@ version = "2.3.3"
 		},
 	}
 	var out bytes.Buffer
-	st := &dotcli.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
 	err := repocheck.Run(t.Context(), st, repocheck.Options{
 		Paths:  []string{noMiseGo, lockedRepo},
 		Source: src,
@@ -351,7 +351,7 @@ dprint = "latest"
 		},
 	}
 	var out bytes.Buffer
-	st := &dotcli.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
 	err := repocheck.Run(t.Context(), st, repocheck.Options{
 		Paths:       []string{corruptRepo},
 		Source:      src,

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
@@ -155,7 +155,7 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	return results, nil
 }
 
-func writeSyncOutput(s *cli.State, results []Result, home string, opts Options, changed bool) error {
+func writeSyncOutput(s *app.State, results []Result, home string, opts Options, changed bool) error {
 	if opts.AsJSON {
 		shown := make([]Result, 0, len(results))
 		for _, r := range results {
@@ -195,7 +195,7 @@ func writeSyncOutput(s *cli.State, results []Result, home string, opts Options, 
 }
 
 // Run executes `dot sync` and prints text, diff, or JSON output.
-func Run(ctx context.Context, s *cli.State, opts Options) error {
+func Run(ctx context.Context, s *app.State, opts Options) error {
 	if opts.Diff && opts.Quiet {
 		return errs.NewUsage("--diff cannot be combined with --quiet")
 	}

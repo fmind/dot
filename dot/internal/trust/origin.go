@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
@@ -96,7 +96,7 @@ func GitHubOwner(origin string) (string, bool) {
 	return m[1], true
 }
 
-func allowedOrigin(ctx context.Context, s *cli.State, repository string, owners []string) (bool, error) {
+func allowedOrigin(ctx context.Context, s *app.State, repository string, owners []string) (bool, error) {
 	res, err := s.Runner.Run(ctx, []string{"git", "remote", "get-url", "origin"}, runner.RunOptions{
 		Dir:      repository,
 		UnsetEnv: runner.LocalGitEnvVars(),
@@ -138,7 +138,7 @@ func forbiddenSet(home string) map[string]struct{} {
 	return out
 }
 
-func targetFolders(ctx context.Context, s *cli.State, target, home string, forbidden map[string]struct{}, owners []string) (folders, skipped []string, err error) {
+func targetFolders(ctx context.Context, s *app.State, target, home string, forbidden map[string]struct{}, owners []string) (folders, skipped []string, err error) {
 	if target == "all" {
 		return collectAllAllowedRepos(ctx, s, owners)
 	}
@@ -160,7 +160,7 @@ func targetFolders(ctx context.Context, s *cli.State, target, home string, forbi
 	return repos, nil, nil
 }
 
-func collectAllAllowedRepos(ctx context.Context, s *cli.State, owners []string) (trusted, skipped []string, err error) {
+func collectAllAllowedRepos(ctx context.Context, s *app.State, owners []string) (trusted, skipped []string, err error) {
 	candidates, err := repo.FindGitRepositories(ctx, s, nil)
 	if err != nil {
 		return nil, nil, err

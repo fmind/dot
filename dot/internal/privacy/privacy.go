@@ -17,7 +17,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
@@ -265,7 +265,7 @@ func dedupeSort(items []string) []string {
 }
 
 // Run executes `dot privacy` and writes table or JSON output.
-func Run(ctx context.Context, s *cli.State, opts Options) error {
+func Run(ctx context.Context, s *app.State, opts Options) error {
 	if cerr := ctx.Err(); cerr != nil {
 		return cerr
 	}
@@ -334,7 +334,7 @@ func filterPrivacyResults(results []TargetResult, quiet bool) (shown []TargetRes
 	return shown, passed
 }
 
-func writePrivacyReport(s *cli.State, home string, shown []TargetResult, passed, asJSON bool) error {
+func writePrivacyReport(s *app.State, home string, shown []TargetResult, passed, asJSON bool) error {
 	if asJSON {
 		return report.WriteJSON(s.Stdout, struct {
 			Passed  bool           `json:"passed"`

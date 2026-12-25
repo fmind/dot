@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/doctor"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -78,7 +78,7 @@ func TestHeadroomAndFlagConflicts(t *testing.T) {
 	t.Setenv("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"))
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Fix: true})); !ok {
@@ -195,7 +195,7 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	setupConfiguredAgents(t, home)
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	s.Runner = &testkit.FakeRunner{
 		WhichFn: func(cmd string) (string, bool) {
@@ -314,7 +314,7 @@ func TestDoctorRejectsSymlinkedSecretAncestor(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	s.Runner = &testkit.FakeRunner{WhichFn: func(string) (string, bool) { return "", false }}
 
@@ -349,7 +349,7 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(config.GitHubScopes, ", ") + `","tokenSource":"/tmp/hosts.yml"}]}}`
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	s.Runner = &testkit.FakeRunner{
 		WhichFn: func(cmd string) (string, bool) {
@@ -459,7 +459,7 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 		t.Fatalf("expected partial tools ready summary, got:\n%s", out.String())
 	}
 	// When every tool passes, the collapsed row says "all checked tools ready".
-	sAll := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	sAll := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	sAll.Home = home
 	sAll.Runner = &testkit.FakeRunner{}
 	out.Reset()
@@ -523,7 +523,7 @@ func TestDoctorExpandsGWSEnvOverrideAgainstInjectedHome(t *testing.T) {
 	writeFileMode(t, filepath.Join(gwsDir, "token.json"), "{}\n", 0o644)
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = injectedHome
 	s.Runner = &testkit.FakeRunner{WhichFn: func(string) (string, bool) { return "", false }}
 
@@ -546,7 +546,7 @@ func TestDoctorHeadroomDetailsDockerAndTimeout(t *testing.T) {
 	t.Setenv("UV_CACHE_DIR", filepath.Join(home, ".cache", "uv"))
 	t.Setenv("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"))
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	s.Runner = &testkit.FakeRunner{
 		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "docker" },

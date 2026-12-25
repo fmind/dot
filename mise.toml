@@ -33,7 +33,7 @@ py_templates = "skills/gcloud/references/cloud-run/templates/probe-candidate.py 
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy*.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml"
 # Static Go binary installed by `mise run deploy`; the absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
-dot_tasks = "{{config_root}}/.cache/dot-tasks"
+tasks_bin = "{{config_root}}/.cache/tasks"
 # Documentation and skill Markdown checked by both offline and weekly online link audits.
 # Generated-project templates link relative to their future repository.
 link_targets = "--exclude-path 'skills/.*/templates' README.md AGENTS.md dot_agents/AGENTS.md 'skills/**/*.md' '.agents/skills/**/*.md' 'dot_agents/supagents/*.md'"
@@ -95,14 +95,14 @@ run = "chezmoi apply --force"
 [tasks.build]
 description = "Build static dot Go binary"
 depends = ["build-tasks"]
-run = "{{vars.dot_tasks}} build"
+run = "{{vars.tasks_bin}} build"
 
 [tasks.build-tasks]
-description = "Build cached dot-tasks helper binary for repository tasks"
+description = "Build cached tasks helper binary for repository tasks"
 hide = true
-sources = ["dot/cmd/dot-tasks/**/*.go", "dot/internal/**/*.go", "dot/go.mod", "dot/go.sum"]
-outputs = [".cache/dot-tasks"]
-run = "mkdir -p .cache && go -C dot build -o ../.cache/dot-tasks ./cmd/dot-tasks"
+sources = ["dot/cmd/tasks/**/*.go", "dot/internal/**/*.go", "dot/go.mod", "dot/go.sum"]
+outputs = [".cache/tasks"]
+run = "mkdir -p .cache && go -C dot build -o ../.cache/tasks ./cmd/tasks"
 
 [tasks.check]
 description = "Run all offline static checks in parallel"
@@ -120,10 +120,10 @@ description = "Validate rendered chezmoi source, Fish scripts, shell scripts, an
 depends = ["build-tasks"]
 output = "summary"
 run = [
-  "{{vars.dot_tasks}} repo-checks chezmoi-render",
-  "{{vars.dot_tasks}} repo-checks fish",
-  "{{vars.dot_tasks}} repo-checks shell",
-  "{{vars.dot_tasks}} repo-checks shell-yaml",
+  "{{vars.tasks_bin}} check chezmoi-render",
+  "{{vars.tasks_bin}} check fish",
+  "{{vars.tasks_bin}} check shell",
+  "{{vars.tasks_bin}} check shell-yaml",
   "stylua --check dot_config/nvim",
 ]
 
@@ -131,7 +131,7 @@ run = [
 description = "Validate active Fish completion generators without changing installed scripts"
 # Kept outside check and CI because it probes live workstation tool installs (gated locally by release).
 depends = ["build-tasks"]
-run = "{{vars.dot_tasks}} completions --check"
+run = "{{vars.tasks_bin}} completions --check"
 
 [tasks."check:go"]
 description = "Format-check, lint, and verify Go module files in dot/"
@@ -160,8 +160,8 @@ run = [
   "typos",
   "{{vars.repo_mise}} tasks validate",
   "{{vars.repo_mise}} lock --check",
-  "{{vars.dot_tasks}} mise-refresh --check",
-  "{{vars.dot_tasks}} template-pins --check",
+  "{{vars.tasks_bin}} mise-refresh --check",
+  "{{vars.tasks_bin}} template-pins --check",
   "lefthook validate",
 ]
 
@@ -182,7 +182,7 @@ run = [
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks config check --config skills/code-security/templates/betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
-  "{{vars.dot_tasks}} repo-checks privacy",
+  "{{vars.tasks_bin}} check privacy",
 ]
 
 [tasks."check:skills"]
@@ -190,7 +190,7 @@ description = "Validate skills, offline documentation links, supagents, and mech
 depends = ["build-tasks"]
 output = "summary"
 run = [
-  "{{vars.dot_tasks}} skill-contracts",
+  "{{vars.tasks_bin}} skill-contracts",
   "lychee --offline --include-fragments --no-progress {{vars.link_targets}}",
   "supagents build --strict --dry-run --global --source-dir dot_agents/supagents",
   "vale --no-global --config dot_config/vale/dot_vale.ini --output=line .",
@@ -206,12 +206,12 @@ run = [
 [tasks.completions]
 description = "Generate Fish completions for installed CLI tools"
 depends = ["build-tasks"]
-run = "{{vars.dot_tasks}} completions"
+run = "{{vars.tasks_bin}} completions"
 
 [tasks.deploy]
 description = "Install static dot Go binary from this checkout"
 depends = ["build"]
-run = "{{vars.dot_tasks}} deploy"
+run = "{{vars.tasks_bin}} deploy"
 
 [tasks.diff]
 description = "Show pending chezmoi diffs"
@@ -226,7 +226,7 @@ run = ['"{{vars.dot_bin}}" doctor', 'TMPDIR="$(chezmoi source-path)" chezmoi doc
 description = "Format all active sources and documents"
 depends = ["build-tasks"]
 run = [
-  "{{vars.dot_tasks}} skill-contracts --sync",
+  "{{vars.tasks_bin}} skill-contracts --sync",
   "cd dot && golangci-lint fmt",
   "gofmt -w skills/gcloud/references/cloud-run/templates",
   "tofu fmt -recursive skills/infra/references/opentofu/templates skills/gcloud/references",
@@ -270,7 +270,7 @@ depends = ["build-tasks"]
 run = [
   "{{vars.repo_mise}} lock --yes",
   # Resolve the portable source baseline, without machine-local tool overrides.
-  "{{vars.dot_tasks}} mise-refresh",
+  "{{vars.tasks_bin}} mise-refresh",
 ]
 
 [tasks.secure]
@@ -282,17 +282,17 @@ run = [
   # Pass the repository's Trivy template config explicitly so checkouts share one source.
   "trivy --quiet --config skills/code-security/references/trivy/templates/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
   { task = "vuln" },
-  "{{vars.dot_tasks}} repo-checks mise-audit",
-  "{{vars.dot_tasks}} repo-checks tofu-validate",
+  "{{vars.tasks_bin}} check mise-audit",
+  "{{vars.tasks_bin}} check tofu-validate",
   "arbitre --online=strict --strict-exit",
   "arbitre --online=strict --strict-exit {{vars.workflow_templates}}",
   "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}",
 ]
 
 [tasks.test]
-description = "Run the Go CLI, dot-tasks, workstation, and skill contract tests with the race detector and coverage gate"
+description = "Run the Go CLI, tasks, workstation, and skill contract tests with the race detector and coverage gate"
 depends = ["build-tasks"]
-run = "{{vars.dot_tasks}} coverage"
+run = "{{vars.tasks_bin}} coverage"
 
 [tasks.upgrade]
 description = "Upgrade Go dependencies, mise tools, Actions, the theme pin, dprint plugins, and Neovim plugins"
@@ -302,11 +302,11 @@ run = [
   { task = "check:go" },
   { task = "test" },
   "{{vars.repo_mise}} lock --bump --yes",
-  # test depends on build-tasks, so {{vars.dot_tasks}} already reflects the updated Go deps.
-  "{{vars.dot_tasks}} mise-refresh --bump",
-  "{{vars.dot_tasks}} template-pins --sync",
+  # test depends on build-tasks, so {{vars.tasks_bin}} already reflects the updated Go deps.
+  "{{vars.tasks_bin}} mise-refresh --bump",
+  "{{vars.tasks_bin}} template-pins --sync",
   # Advance the checksummed fmind/theme pin; several theme files execute.
-  "{{vars.dot_tasks}} theme-pin",
+  "{{vars.tasks_bin}} theme-pin",
   { task = "full" },
   "arbitre update --apply .github/workflows/*.yml {{vars.workflow_templates}}",
   "dprint config update --minimum-dependency-age P2D --yes",

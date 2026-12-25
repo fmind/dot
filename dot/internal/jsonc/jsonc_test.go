@@ -13,38 +13,38 @@ func TestJSONCPreserves64BitIntegersAndStripsComments(t *testing.T) {
 	t.Parallel()
 
 	raw := "// header comment\n{\n  /* block */\n  \"big\": 9007199254740993,\n  \"flag\": true,\n  \"url\": \"https://example.com//keep/*keep*/\",\n}\n"
-	obj, err := jsonc.ParseJSONObject(raw, "spec.jsonc", "jsonc")
+	obj, err := jsonc.ParseObject(raw, "spec.jsonc", "jsonc")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if obj["big"] != jsonc.JSONNumber("9007199254740993") {
-		t.Fatalf("big = %#v, want exact JSONNumber", obj["big"])
+	if obj["big"] != jsonc.Number("9007199254740993") {
+		t.Fatalf("big = %#v, want exact Number", obj["big"])
 	}
 	if obj["url"] != "https://example.com//keep/*keep*/" {
 		t.Fatalf("url corrupted: %q", obj["url"])
 	}
-	rendered := jsonc.FormatJSONObject(obj)
+	rendered := jsonc.FormatObject(obj)
 	if !strings.Contains(rendered, "9007199254740993") {
 		t.Fatalf("rendered lost precision:\n%s", rendered)
 	}
-	if _, err := jsonc.ParseJSONObject(`{"bad": /* unclosed`, "bad.jsonc", "jsonc"); err == nil {
+	if _, err := jsonc.ParseObject(`{"bad": /* unclosed`, "bad.jsonc", "jsonc"); err == nil {
 		t.Fatal("expected unterminated block comment error")
 	}
-	if _, err := jsonc.ParseJSONObject(`{"a": 1, "a": 2}`, "dup.json", "json"); err == nil {
+	if _, err := jsonc.ParseObject(`{"a": 1, "a": 2}`, "dup.json", "json"); err == nil {
 		t.Fatal("expected duplicate JSON key error")
 	}
-	if _, err := jsonc.ParseJSONObject(`{"a": 1/*comment*/2}`, "paste.jsonc", "jsonc"); err == nil {
+	if _, err := jsonc.ParseObject(`{"a": 1/*comment*/2}`, "paste.jsonc", "jsonc"); err == nil {
 		t.Fatal("expected block-comment token pasting syntax error")
 	}
 	nested := "{\n  // outer\n  /* line1\n   * line2\n   */\n  \"items\": [\n    \"x\", // trailing item\n  ],\n  \"obj\": {\n    \"k\": \"v\", // trailing prop\n  },\n}\n"
-	parsedNested, err := jsonc.ParseJSONObject(nested, "nested.jsonc", "jsonc")
+	parsedNested, err := jsonc.ParseObject(nested, "nested.jsonc", "jsonc")
 	if err != nil {
 		t.Fatalf("nested JSONC failed: %v", err)
 	}
 	if _, ok := parsedNested["items"].([]any); !ok {
 		t.Fatalf("nested items type = %T", parsedNested["items"])
 	}
-	emptyComments, err := jsonc.ParseJSONObject("// just a comment\n/* block */\n", "empty.jsonc", "jsonc")
+	emptyComments, err := jsonc.ParseObject("// just a comment\n/* block */\n", "empty.jsonc", "jsonc")
 	if err != nil || len(emptyComments) != 0 {
 		t.Fatalf("comments-only JSONC = (%v, %v), want empty map", emptyComments, err)
 	}
@@ -54,7 +54,7 @@ func FuzzJSONC(f *testing.F) {
 	f.Add(`{"a": 1, "b": "/*"}`)
 	f.Add("// c\n{\"x\": [1, 2,],}")
 	f.Fuzz(func(_ *testing.T, input string) {
-		_, _ = jsonc.ParseJSONObject(input, "fuzz.jsonc", "jsonc")
+		_, _ = jsonc.ParseObject(input, "fuzz.jsonc", "jsonc")
 	})
 }
 
@@ -68,7 +68,7 @@ func TestCloneValue(t *testing.T) {
 
 	orig := map[string]any{
 		"nested": map[string]any{"k": "v"},
-		"list":   []any{map[string]any{"n": jsonc.JSONNumber("1")}, "two"},
+		"list":   []any{map[string]any{"n": jsonc.Number("1")}, "two"},
 	}
 	cloned, ok := jsonc.CloneValue(orig).(map[string]any)
 	if !ok {
@@ -92,7 +92,7 @@ func TestCloneValue(t *testing.T) {
 	if !ok {
 		t.Fatalf("cloned.list[0] type = %T", clonedList[0])
 	}
-	clonedItem["n"] = jsonc.JSONNumber("2")
+	clonedItem["n"] = jsonc.Number("2")
 	origNested, ok := orig["nested"].(map[string]any)
 	if !ok || origNested["k"] != "v" {
 		t.Fatalf("CloneValue aliased nested map: %#v", orig)
@@ -102,7 +102,7 @@ func TestCloneValue(t *testing.T) {
 		t.Fatalf("orig.list type = %T", orig["list"])
 	}
 	origItem, ok := origList[0].(map[string]any)
-	if !ok || origItem["n"] != jsonc.JSONNumber("1") {
+	if !ok || origItem["n"] != jsonc.Number("1") {
 		t.Fatalf("CloneValue aliased nested slice item: %#v", orig)
 	}
 }

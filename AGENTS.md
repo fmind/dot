@@ -38,7 +38,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 
 - **Preview and apply**: `mise run diff` (chezmoi) and `dot sync --source . --diff` (configs and skills), then `mise run apply` (runs `dot sync` and `run_onchange_after_*` hooks).
 - **Deploy CLI**: `mise run deploy` after edits under `dot/`.
-- **Refresh locks**: `mise run lock` for all lockfiles, `go -C dot run ./cmd/dot-tasks mise-refresh --tool <name>` for one global tool, or `mise run full` to sync the workstation.
+- **Refresh locks**: `mise run lock` for all lockfiles, `go -C dot run ./cmd/tasks mise-refresh --tool <name>` for one global tool, or `mise run full` to sync the workstation.
 - **Qualify and release**: Follow [dot-release](.agents/skills/dot-release/SKILL.md) (and [subagent](skills/subagent/SKILL.md) for reviewer calibration).
 
 ## Layout
@@ -46,7 +46,7 @@ It provides reproducible, user-space developer environments and shared agent wor
 ### Runtime and configs
 
 - **`configs/`**: Declarative JSON/JSONC specs and `shell.yaml` blocks synced into host-shared files by `dot sync`, which also manages `~/.agents/skills/` links.
-- **`dot/`**: Go `dot` CLI, repo-only `dot-tasks`, shared packages, and black-box contract tests (`dot/cmd/`, `dot/cmd/dot-tasks/internal/tasks/`, `dot/internal/`, `dot/tests/`).
+- **`dot/`**: Go `dot` CLI, repo-only `tasks`, shared packages, and black-box contract tests (`dot/cmd/`, `dot/internal/`, `dot/tests/`).
 - **`dot_config/`**: Tool configs and `vale` prose rules.
 
 ### Agent layer

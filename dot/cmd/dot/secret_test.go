@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -133,7 +133,7 @@ func TestDotSecretInProcess(t *testing.T) {
 		t.Fatalf("EPIPE exit = %d, want 0", rc)
 	}
 
-	// Canceled context during --set returns context.Canceled and exits 130 via production dotcli.HandleEarlyExit.
+	// Canceled context during --set returns context.Canceled and exits 130 via production app.HandleEarlyExit.
 	canceledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var setOut bytes.Buffer
@@ -145,7 +145,7 @@ func TestDotSecretInProcess(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled --set err = %v, want context.Canceled", err)
 	}
-	if code, handled := dotcli.HandleEarlyExit(canceledCtx, err, &setErr); !handled || code != 130 {
+	if code, handled := app.HandleEarlyExit(canceledCtx, err, &setErr); !handled || code != 130 {
 		t.Fatalf("HandleEarlyExit canceled --set = (%d, %v, stderr=%q), want (130, true)", code, handled, setErr.String())
 	}
 	if !strings.Contains(setErr.String(), "Cancelled.") {

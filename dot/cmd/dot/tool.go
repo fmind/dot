@@ -7,16 +7,16 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	dotcli "github.com/fmind/dot/dot/internal/cli"
-	"github.com/fmind/dot/dot/internal/diagrams"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
-	"github.com/fmind/dot/dot/internal/finops"
-	"github.com/fmind/dot/dot/internal/ghbaseline"
-	"github.com/fmind/dot/dot/internal/gwstool"
-	"github.com/fmind/dot/dot/internal/htmlbundle"
-	"github.com/fmind/dot/dot/internal/maildraft"
-	"github.com/fmind/dot/dot/internal/misetool"
-	"github.com/fmind/dot/dot/internal/proposal"
+	"github.com/fmind/dot/dot/internal/tool/diagrams"
+	"github.com/fmind/dot/dot/internal/tool/finops"
+	"github.com/fmind/dot/dot/internal/tool/github"
+	"github.com/fmind/dot/dot/internal/tool/gws"
+	"github.com/fmind/dot/dot/internal/tool/htmlbundle"
+	"github.com/fmind/dot/dot/internal/tool/maildraft"
+	"github.com/fmind/dot/dot/internal/tool/mise"
+	"github.com/fmind/dot/dot/internal/tool/proposal"
 )
 
 const proposalSchemaDesc = `Read-only. Validates WBS P10/P50/P90 effort estimates and computes exact Decimal commercial totals.
@@ -183,7 +183,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					if c.Args().Len() > 1 {
 						return errs.NewUsage("specify at most one OWNER/REPO argument")
 					}
-					return ghbaseline.Run(ctx, stateFrom(c, stdin), ghbaseline.Options{
+					return github.RunBaseline(ctx, stateFrom(c, stdin), github.BaselineOptions{
 						Repository:     c.Args().First(),
 						Owner:          c.String("owner"),
 						Workers:        c.Int("workers"),
@@ -211,7 +211,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					if c.Args().Len() != 2 {
 						return errs.NewUsage("usage: dot tool github verify-release <OWNER/REPO> <TAG>")
 					}
-					return ghbaseline.RunVerifyRelease(ctx, stateFrom(c, stdin), ghbaseline.ReleaseVerifyOptions{
+					return github.RunVerifyRelease(ctx, stateFrom(c, stdin), github.VerifyReleaseOptions{
 						Repository: c.Args().Get(0),
 						Tag:        c.Args().Get(1),
 						SHA:        c.String("sha"),
@@ -245,7 +245,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					if c.Args().Len() != 1 {
 						return errs.NewUsage("expected one input file path or '-'")
 					}
-					return gwstool.RunChatBody(stateFrom(c, stdin), gwstool.ChatOptions{
+					return gws.RunChatBody(stateFrom(c, stdin), gws.ChatOptions{
 						Input:     c.Args().First(),
 						Syntax:    c.String("syntax"),
 						Thread:    c.String("thread"),
@@ -264,7 +264,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					if c.Args().Len() != 1 {
 						return errs.NewUsage("expected one saved documents.get JSON path or '-'")
 					}
-					return gwstool.RunDocsText(stateFrom(c, stdin), c.Args().First())
+					return gws.RunDocsText(stateFrom(c, stdin), c.Args().First())
 				},
 			},
 			{
@@ -287,7 +287,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					if c.Args().Len() != 1 {
 						return errs.NewUsage("expected one local file path")
 					}
-					return gwstool.RunDriveUpload(ctx, stateFrom(c, stdin), gwstool.DriveUploadOptions{
+					return gws.RunDriveUpload(ctx, stateFrom(c, stdin), gws.DriveUploadOptions{
 						Source:         c.Args().First(),
 						DriveFolder:    c.String("drive-folder"),
 						HasDriveFolder: c.IsSet("drive-folder"),
@@ -316,7 +316,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					if c.Args().Len() != 1 {
 						return errs.NewUsage("expected one saved JSON/NDJSON path or '-'")
 					}
-					return gwstool.RunPages(stateFrom(c, stdin), gwstool.PagesOptions{
+					return gws.RunPages(stateFrom(c, stdin), gws.PagesOptions{
 						Input:           c.Args().First(),
 						Items:           c.String("items"),
 						AllowIncomplete: c.Bool("allow-incomplete"),
@@ -475,10 +475,10 @@ func miseToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := dotcli.NoArgs(c, "usage: dot tool mise audit [--dir DIR]... [--global] [--json] [--quiet]"); err != nil {
+					if err := app.NoArgs(c, "usage: dot tool mise audit [--dir DIR]... [--global] [--json] [--quiet]"); err != nil {
 						return err
 					}
-					return misetool.RunAudit(ctx, stateFrom(c, stdin), misetool.AuditOptions{
+					return mise.RunAudit(ctx, stateFrom(c, stdin), mise.AuditOptions{
 						Dirs:   c.StringSlice("dir"),
 						Global: c.Bool("global"),
 						AsJSON: c.Bool("json"),
@@ -499,10 +499,10 @@ func miseToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				),
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := dotcli.NoArgs(c, "usage: dot tool mise upgrade [--exclude TOOL]... [--dir DIR] [--dry-run] [--json]"); err != nil {
+					if err := app.NoArgs(c, "usage: dot tool mise upgrade [--exclude TOOL]... [--dir DIR] [--dry-run] [--json]"); err != nil {
 						return err
 					}
-					return misetool.RunUpgrade(ctx, stateFrom(c, stdin), misetool.UpgradeOptions{
+					return mise.RunUpgrade(ctx, stateFrom(c, stdin), mise.UpgradeOptions{
 						Dir:     c.String("dir"),
 						Exclude: c.StringSlice("exclude"),
 						DryRun:  c.Bool("dry-run"),

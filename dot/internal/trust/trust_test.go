@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -69,7 +69,7 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if _, ok := errors.AsType[*errs.UsageError](trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}, Check: true})); !ok {
@@ -161,7 +161,7 @@ func TestTrustNoHarnessesAndAgyProjects(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}}); err != nil {
@@ -215,7 +215,7 @@ func TestTrustNoHarnessesAndAgyProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	s2 := cli.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s2 := app.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s2.Home = home
 	s2.Runner = &testkit.FakeRunner{
 		Bins: map[string]string{},
@@ -252,7 +252,7 @@ func TestPiTrustSymlinkSymmetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{linkRepo}, Check: true}); err != nil {
 		t.Fatalf("check failed for trusted symlink path: %v", err)
@@ -287,7 +287,7 @@ func TestTrustHandlesNullTrustedLists(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true})
@@ -337,7 +337,7 @@ func TestTrustAgyRegistryOriginsAndRefusals(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := cli.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 	s.Runner = &testkit.FakeRunner{
 		Bins: map[string]string{},

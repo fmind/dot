@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/cli"
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/repo"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -83,7 +83,7 @@ func TestStatusAndPullContracts(t *testing.T) {
 	initTestRepo(t, r)
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{r}, AsJSON: true}); err != nil {
@@ -145,7 +145,7 @@ func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := cli.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	// Clean quiet pull prints summary.
@@ -182,7 +182,7 @@ func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
 	// JSON pull output: empty workspace, quiet clean, and failure returning SilentExitError(1).
 	emptyHome := t.TempDir()
 	out.Reset()
-	sEmpty := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	sEmpty := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	sEmpty.Home = emptyHome
 	if err := repo.RunPull(t.Context(), sEmpty, repo.PullOptions{AsJSON: true}); err != nil {
 		t.Fatalf("empty RunPull --json failed: %v", err)
@@ -254,7 +254,7 @@ func TestStatusFetchNeedsAttentionDetachedMergeAndGitdir(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	// Quiet filters out clean repo.
@@ -361,7 +361,7 @@ func TestGitRootAndStatusIgnoreInheritedGitDir(t *testing.T) {
 	t.Setenv("GIT_WORK_TREE", foreign)
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = root
 
 	gotRoot, err := repo.GitRoot(t.Context(), s, target)
@@ -394,7 +394,7 @@ func TestRepoEdgeCasesNonGitUpstreamGoneAndEmptyWorkspace(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	var out bytes.Buffer
-	s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	// Non-git directory returns NotGitWorkTreeError.
@@ -516,7 +516,7 @@ func TestRepoRelativeGitDirBrokenRemoteAndDiscovery(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := cli.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
 	found, err := repo.FindGitRepositories(t.Context(), s, nil)
@@ -569,9 +569,9 @@ func TestRepoPullStatusAndDiscoveryEdgeCases(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		newState := func(fn func([]string, runner.RunOptions) (runner.CommandResult, error)) (*cli.State, *bytes.Buffer) {
+		newState := func(fn func([]string, runner.RunOptions) (runner.CommandResult, error)) (*app.State, *bytes.Buffer) {
 			var out bytes.Buffer
-			s := cli.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+			s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 			s.Home = home
 			s.Runner = &testkit.FakeRunner{
 				WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },
@@ -715,7 +715,7 @@ func TestRepoPullStatusAndDiscoveryEdgeCases(t *testing.T) {
 		// Canceled context propagates from GitRoot, RunStatus, and RunPull.
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		sCancel := cli.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+		sCancel := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 		sCancel.Home = home
 		sCancel.Runner = &testkit.FakeRunner{
 			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },

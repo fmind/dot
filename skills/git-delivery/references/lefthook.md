@@ -28,7 +28,7 @@ Thin Git hooks run fast staged checks on commit and delegate push verification t
 - **Partial staging**: Lefthook stashes unstaged hunks during `pre-commit` when `stage_fixed: true` jobs run and restores them afterward.
 - **Extra staged scan**: Pair with `betterleaks stdin --git-diff` if `stage_fixed` is unused or force-staged files under `prefilter`-skipped paths (such as `dist/`) must be scanned pre-commit.
 - **Scrub Git hook env vars**: Unset repo-targeting `GIT_*` env vars in `pre-push` when tests create temp Git repos.
-- **Never pass `--no-verify`**: Fix hook failures per [git-add-commit-push](git-add-commit-push.md).
+- **Never pass `--no-verify`**: Fix hook failures per [commit-and-push](commit-and-push.md).
 
 ```bash
 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY mise run test

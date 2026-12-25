@@ -66,7 +66,7 @@ chezmoi unmanaged
 
 - **Hooks (`run_*`)**: Plain scripts run every apply, while `once_` and `onchange_` rerun only on content hash changes.
 - **Systemd daemon safety**: Never restart `antigravity-cli-daemon.service` on apply because active Remote Control sessions may run inside it.
-- **External SHA pins**: Checksum mismatches fail apply, so advance `fmind/theme` via `mise run upgrade` (`dot-tasks theme-pin`) and update font archives manually.
+- **External SHA pins**: Checksum mismatches fail apply, so advance `fmind/theme` via `mise run upgrade` (`tasks theme-pin`) and update font archives manually.
 - **Headless-safe defaults**: `dot_local/bin/executable_nvim-tty` exits `1` without a TTY, and `dot_config/zellij/config.kdl` forces `TERM "xterm-256color"` ([notifications](../../../skills/agent-harnesses/references/notifications.md)).
 
 ## Documentation

@@ -162,7 +162,7 @@ func loadSpec(specPath string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	obj, err := jsonc.ParseJSONObject(string(data), specPath, "json")
+	obj, err := jsonc.ParseObject(string(data), specPath, "json")
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText,
 	if fv, ok := spec["format"].(string); ok {
 		format = fv
 	}
-	current, err := jsonc.ParseJSONObject(existingText, target, format)
+	current, err := jsonc.ParseObject(existingText, target, format)
 	if err != nil {
 		return "", "", err
 	}
@@ -212,7 +212,7 @@ func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText,
 	if strings.TrimSpace(existingText) != "" && reflect.DeepEqual(current, desired) {
 		return "", "ok", nil
 	}
-	return jsonc.FormatJSONObject(desired), "changed", nil
+	return jsonc.FormatObject(desired), "changed", nil
 }
 
 func readRegularUTF8(p, label string) (string, error) {
