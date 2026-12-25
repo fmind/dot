@@ -463,6 +463,29 @@ checksum_source = "mise-versions"
 url = "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-arm64"
 url_api = "https://api.github.com/repos/docker/buildx/releases/assets/769871902"
 
+[[tools."github:fmind/brain-framework"]]
+version = "41.0.0"
+backend = "github:fmind/brain-framework"
+specifiers = ["latest"]
+
+[tools."github:fmind/brain-framework"."platforms.linux-arm64"]
+checksum = "sha256:9cd0130e6fa670fe8252f6f776fa3fc7c62760c1ec59223f97922cb8cea0de5c"
+url = "https://github.com/fmind/brain-framework/releases/download/v41.0.0/bf_41.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/938860175"
+provenance = "github-attestations"
+
+[tools."github:fmind/brain-framework"."platforms.linux-x64"]
+checksum = "sha256:7c3e1319b289c96bbb2c59803560725d58a0ecbe84d3429e9cead6e6aa8ffcc1"
+url = "https://github.com/fmind/brain-framework/releases/download/v41.0.0/bf_41.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/938860176"
+provenance = "github-attestations"
+
+[tools."github:fmind/brain-framework"."platforms.macos-arm64"]
+checksum = "sha256:ceaaf60aca273c99f8686275d21830cfe8b5fe803977f60e364a6f8bad8f3cca"
+url = "https://github.com/fmind/brain-framework/releases/download/v41.0.0/bf_41.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/938860172"
+provenance = "github-attestations"
+
 [[tools."github:fmind/cli"]]
 version = "6.0.0"
 backend = "github:fmind/cli"
@@ -719,15 +742,6 @@ checksum = "sha256:44628583b354ea6ed3652befc8fbedffdea637086cd845d2e10e8347f2436
 checksum_source = "mise-versions"
 url = "https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-darwin-arm64.tar.gz"
 url_api = "https://api.github.com/repos/earendil-works/pi/releases/assets/918081515"
-
-[[tools."pypi:brain-framework"]]
-version = "40.1.0"
-backend = "pypi:brain-framework"
-specifiers = ["latest"]
-uv = { path = "locks/pypi-brain-framework/40.1.0~1400da60", digest = "sha256:4ab867354ad8b91c5f8c471b7533973a7da2c247193eb1a1826d945d914d17ab" }
-
-[tools."pypi:brain-framework".options]
-python = "3.15"
 
 [[tools.python]]
 version = "3.15.3"

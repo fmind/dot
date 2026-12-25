@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 [settings]
-# Locked installs verify lockfile checksums; provenance is verified at lock time (dot-tasks mise-refresh enforces lockfile digests).
+# Locked installs verify lockfile checksums; provenance is verified at lock time (tasks mise-refresh enforces lockfile digests).
 # asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
 disable_update_warning = true
@@ -17,7 +17,7 @@ lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 locked_require_checksum = true
 # 48h supply-chain cooldown for third-party upgrades; exempt first-party fmind tools.
 minimum_release_age = "2d"
-minimum_release_age_excludes = ["github:fmind/cli", "github:fmind/supagents", "pypi:brain-framework"]
+minimum_release_age_excludes = ["github:fmind/brain-framework", "github:fmind/cli", "github:fmind/supagents"]
 # Auto-update mise weekly after the 48h minimum_release_age cooldown with signature verification (skipped in CI/non-interactive).
 self_update.auto = true
 # Skip untrusted repo configs when invoking global shims instead of aborting commands.
@@ -65,11 +65,10 @@ TRIVY_SKIP_VERSION_CHECK = "true"
 # github, not aqua: aqua names the binary docker-cli-plugin-docker-buildx, which Docker does not
 # discover; Docker plugins must be named docker-<name>. See colima below.
 "github:docker/buildx" = { version = "latest", os = ["macos"], bin = "docker-buildx" }
+"github:fmind/brain-framework" = "latest" # Plain-file second brain CLI (bf)
 "github:fmind/cli" = "latest" # Public portfolio and daily tech news CLI (fmind)
 "github:fmind/supagents" = "latest" # Cross-harness subagent compiler across projects
 "npm:mermaid" = "latest" # Zero-browser Mermaid CLI for validating and rendering Markdown diagrams across projects
-# Bind pypi tools to the global Python minor so project python pins do not re-hash them.
-"pypi:brain-framework" = { version = "latest", python = "3.15" }
 ast-grep = "latest" # Structural code search and custom AST invariant linting across projects
 atuin = "latest"
 bat = "latest"
