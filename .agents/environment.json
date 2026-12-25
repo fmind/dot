@@ -1,3 +1,0 @@
-{
-  "install": "export PATH=\"$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH\"; command -v mise >/dev/null || { tmp=$(mktemp) && curl -fsSL --proto '=https' --tlsv1.2 -o \"$tmp\" https://github.com/jdx/mise/releases/download/v2026.12.12/install.sh && printf '%s  %s\\n' 90df4f5381bab3253734e4839429e021e0b581df9facb9225aab117e80c3ce0c \"$tmp\" | sha256sum -c - && MISE_VERSION=v2026.12.12 MISE_INSTALL_PATH=\"$HOME/.local/bin/mise\" sh \"$tmp\" && rm -f \"$tmp\"; }; mise trust -y && mise install --locked -y && go -C dot mod download"
-}

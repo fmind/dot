@@ -259,31 +259,6 @@ func hasWorkflowFiles(dir string) bool {
 	return false
 }
 
-func checkEnvironmentJSON(dir string, pins CanonicalPins, res *RepoResult) {
-	if pins.EnvironmentMiseVersion == "" {
-		return
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, ".agents", "environment.json")) //nolint:gosec // G304: scans user-selected repo .agents/environment.json
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return
-		}
-		res.Drifts = append(res.Drifts, ".agents/environment.json: unreadable")
-		return
-	}
-	ver, sha, ok := parseEnvironmentJSON(raw)
-	if !ok {
-		res.Drifts = append(res.Drifts, ".agents/environment.json: invalid JSON or missing MISE_VERSION")
-		return
-	}
-	if ver != pins.EnvironmentMiseVersion {
-		res.Drifts = append(res.Drifts, fmt.Sprintf(".agents/environment.json MISE_VERSION: got %s != canonical %s", ver, pins.EnvironmentMiseVersion))
-	}
-	if pins.EnvironmentMiseSHA256 != "" && sha != pins.EnvironmentMiseSHA256 {
-		res.Drifts = append(res.Drifts, ".agents/environment.json sha256 != canonical pin")
-	}
-}
-
 func checkGoFloor(dir string, pins CanonicalPins, res *RepoResult) {
 	if pins.CanonicalGoMinor == "" || !hasFile(dir, "go.mod") {
 		return
@@ -394,7 +369,6 @@ func inspectRepo(dir, source, home string, pins CanonicalPins, skipContext bool)
 	if hasWorkflowFiles(dir) && !hasFile(dir, ".github/arbitre.yaml") {
 		res.Drifts = append(res.Drifts, "missing .github/arbitre.yaml")
 	}
-	checkEnvironmentJSON(dir, pins, &res)
 	checkGoFloor(dir, pins, &res)
 	checkPythonFloor(dir, pins, &res)
 	if !skipContext {

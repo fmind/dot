@@ -383,9 +383,6 @@ version = "1.27.5"
 [[tools.python]]
 version = "3.15.2"
 `)
-	wantSHA := strings.Repeat("a", 64)
-	badSHA := strings.Repeat("b", 64)
-	writeFile(t, filepath.Join(src, ".agents/environment.json"), `{"install":"MISE_VERSION=v2026.12.12 sha=`+wantSHA+`"}`)
 
 	makeBase := func(name string) string {
 		d := filepath.Join(home, name)
@@ -397,24 +394,22 @@ version = "3.15.2"
 		return d
 	}
 
-	// Clean Go + Python library (>=3.12) + workflows + .github/arbitre.yaml + matching environment.json.
+	// Clean Go + Python library (>=3.12) + workflows + .github/arbitre.yaml.
 	clean := makeBase("clean")
-	writeFile(t, filepath.Join(clean, ".agents/environment.json"), `{"install":"MISE_VERSION=v2026.12.12 sha=`+wantSHA+`"}`)
 	writeFile(t, filepath.Join(clean, "go.mod"), "module example.com/clean\n\ngo 1.27\n")
 	writeFile(t, filepath.Join(clean, ".golangci.yml"), "")
 	writeFile(t, filepath.Join(clean, "pyproject.toml"), "[project]\nname = \"clean\"\nrequires-python = \">=3.12\"\n")
 	writeFile(t, filepath.Join(clean, ".github/workflows/ci.yml"), "name: ci\n")
 	writeFile(t, filepath.Join(clean, ".github/arbitre.yaml"), "{}\n")
 
-	// Drifted repo: wrong env SHA, stale go.mod, excluding requires-python, missing .github/arbitre.yaml.
+	// Drifted repo: stale go.mod, excluding requires-python, missing .github/arbitre.yaml.
 	drifted := makeBase("drifted")
-	writeFile(t, filepath.Join(drifted, ".agents/environment.json"), `{"install":"MISE_VERSION=v2026.12.10 sha=`+badSHA+`"}`)
 	writeFile(t, filepath.Join(drifted, "go.mod"), "module example.com/drifted\n\ngo 1.26.3\n")
 	writeFile(t, filepath.Join(drifted, ".golangci.yml"), "")
 	writeFile(t, filepath.Join(drifted, "pyproject.toml"), "[project]\nname = \"old\"\nrequires-python = \">=3.13,<3.15\"\n")
 	writeFile(t, filepath.Join(drifted, ".github/workflows/ci.yml"), "name: ci\n")
 
-	// Ahead repo: warning-only Go 1.28 and Python >=3.16, missing environment.json.
+	// Ahead repo: warning-only Go 1.28 and Python >=3.16.
 	ahead := makeBase("ahead")
 	writeFile(t, filepath.Join(ahead, "go.mod"), "module example.com/ahead\n\ngo 1.28\n")
 	writeFile(t, filepath.Join(ahead, ".golangci.yml"), "")
@@ -422,11 +417,9 @@ version = "3.15.2"
 
 	// Python repo missing requires-python and matching pinned >=3.15,<3.16.
 	noReq := makeBase("noreq")
-	writeFile(t, filepath.Join(noReq, ".agents/environment.json"), `{"install":"MISE_VERSION=v2026.12.12 sha=`+wantSHA+`"}`)
 	writeFile(t, filepath.Join(noReq, "pyproject.toml"), "[project]\nname = \"noreq\"\n")
 
 	pinnedPy := makeBase("pinnedpy")
-	writeFile(t, filepath.Join(pinnedPy, ".agents/environment.json"), `{"install":"MISE_VERSION=v2026.12.12 sha=`+wantSHA+`"}`)
 	writeFile(t, filepath.Join(pinnedPy, "pyproject.toml"), "[project]\nname = \"pinnedpy\"\nrequires-python = \">=3.15,<3.16\"\n")
 
 	r := &testkit.FakeRunner{
@@ -461,13 +454,13 @@ version = "3.15.2"
 		t.Fatalf("expected pinnedpy pass/no warnings, got %+v", byName["pinnedpy"])
 	}
 	drJoined := strings.Join(byName["drifted"].Drifts, "; ")
-	for _, want := range []string{"environment.json", "2026.12.10", "go.mod go 1.26 < canonical 1.27", "requires-python", ".github/arbitre.yaml"} {
+	for _, want := range []string{"go.mod go 1.26 < canonical 1.27", "requires-python", ".github/arbitre.yaml"} {
 		if !strings.Contains(drJoined, want) {
 			t.Fatalf("drifted missing %q in %+v", want, byName["drifted"].Drifts)
 		}
 	}
 	if !byName["ahead"].Passed || len(byName["ahead"].Drifts) != 0 {
-		t.Fatalf("ahead repo without environment.json should pass with warnings only: %+v", byName["ahead"])
+		t.Fatalf("ahead repo should pass with warnings only: %+v", byName["ahead"])
 	}
 	ahWarn := strings.Join(byName["ahead"].Warnings, "; ")
 	if !strings.Contains(ahWarn, "go.mod go 1.28 > canonical 1.27") || !strings.Contains(ahWarn, "requires-python") {
