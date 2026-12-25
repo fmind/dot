@@ -1,4 +1,4 @@
-# :schema https://json.schemastore.org/ruff.json
+# :schema https://www.schemastore.org/ruff.json
 # Docs: https://docs.astral.sh/ruff/configuration/
 # Fallback for scratch scripts outside projects with their own Ruff configuration.
 # Projects retain their own rules; this subset allows prints, asserts, and one-off scripts,

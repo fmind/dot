@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://json.schemastore.org/dependabot-2.0.json
+# yaml-language-server: $schema=https://www.schemastore.org/dependabot-2.0.json
 # Docs: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
 # Hybrid policy: grouped monthly version updates with a 7-day cooldown for SHA-pinned
 # GitHub Actions (Dependabot alerts ignore commit SHAs), and security-only

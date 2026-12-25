@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://json.schemastore.org/dependabot-2.0.json
+# yaml-language-server: $schema=https://www.schemastore.org/dependabot-2.0.json
 # Docs: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
 # Security-only grouped PRs for `gomod` (/dot). GitHub Actions pins stay synchronized across
 # .github/workflows/ and skills/**/templates/ via `mise run upgrade` (`arbitre update`).

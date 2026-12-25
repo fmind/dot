@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
 # Docs: https://zensical.org/docs/publish-your-site/#github-pages
 # Save as .github/workflows/docs.yml for standalone doc sites or repos without v* tag CD.
 # Requires Settings > Pages > Source: GitHub Actions. Pull requests build strictly but never deploy.

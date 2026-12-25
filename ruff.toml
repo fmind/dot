@@ -1,4 +1,4 @@
-# :schema https://json.schemastore.org/ruff.json
+# :schema https://www.schemastore.org/ruff.json
 # Docs: https://docs.astral.sh/ruff/configuration/
 # Inherit the workstation fallback baseline and layer stricter repository rules on top.
 extend = "dot_config/ruff/ruff.toml"
