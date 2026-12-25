@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
 # Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 name: CD
 on:
@@ -70,10 +70,33 @@ jobs:
             done
           done
           scoop="dist/scoop/bucket/<slug>.json"
-          jq -e '.version and .architecture["64bit"].hash and .architecture.arm64.hash' "$scoop" >/dev/null
+          jq -e '
+            . as $root
+            | (keys_unsorted | sort) == ["architecture", "description", "homepage", "license", "version"]
+            and (.version | type == "string" and test("\\A[0-9]+\\.[0-9]+\\.[0-9]+\\z"))
+            and (.homepage | type == "string" and test("\\Ahttps://"))
+            and (.license == "MIT")
+            and (.description | type == "string" and length > 0)
+            and (.architecture | type == "object" and (keys_unsorted | sort) == ["64bit", "arm64"])
+            and ([
+              {key: "64bit", arch: "amd64"},
+              {key: "arm64", arch: "arm64"}
+            ] | all(
+              . as $a
+              | $root.architecture[$a.key] as $entry
+              | ($entry | type == "object" and (keys_unsorted | sort) == ["bin", "hash", "url"])
+              and ($entry.bin == ["<slug>.exe"])
+              and ($entry.hash | type == "string" and test("\\A[0-9a-f]{64}\\z"))
+              and ($entry.url == ("https://github.com/<owner>/<repo>/releases/download/v" + $root.version + "/<slug>_" + $root.version + "_windows_" + $a.arch + ".zip"))
+            ))
+          ' "$scoop" >/dev/null
+          zips=(dist/*_windows_*.zip)
+          test "${#zips[@]}" -gt 0
+          for archive in "${zips[@]}"; do
+            python3 -c 'import sys, zipfile; zf = zipfile.ZipFile(sys.argv[1]); names = zf.namelist(); zf.close(); sys.exit(0 if sys.argv[2] in names else f"missing {sys.argv[2]} in {sys.argv[1]}")' "$archive" "<slug>.exe"
+          done
           mkdir -p dist/manifests
           cp "$cask" "dist/manifests/<slug>.rb"
-          cp "$scoop" "dist/manifests/<slug>.json"
       - name: Attest release checksums
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -169,38 +192,27 @@ jobs:
             fi
             exit 1
           done
-      - name: Publish Scoop manifest
+      - name: Trigger Scoop bucket update
         if: ${{ steps.latest.outputs.tag == github.ref_name }}
         env:
           GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
           TAG: ${{ github.ref_name }}
           REPO: <owner>/scoop-bucket
-          TARGET: bucket/<slug>.json
-          FILE: dist-manifests/<slug>.json
+          WORKFLOW: update.yml
+          TOOL: <slug>
         run: |
           set -euo pipefail
-          content="$(base64 -w 0 "$FILE")"
-          local_sha="$(git hash-object "$FILE")"
           err_file="$(mktemp)"
           trap 'rm -f "$err_file"' EXIT
           for attempt in 1 2 3; do
-            args=(-X PUT -f "message=chore(<slug>): update to ${TAG}" -f "content=${content}")
-            if sha="$(gh api "repos/${REPO}/contents/${TARGET}" --jq '.sha' 2>"$err_file")"; then
-              if [ "$sha" = "$local_sha" ]; then exit 0; fi
-              args+=(-f "sha=${sha}")
-            elif ! grep -q "HTTP 404" "$err_file"; then
-              cat "$err_file" >&2
-              if [ "$attempt" -lt 3 ] && grep -Eq "HTTP (409|5[0-9]{2})" "$err_file"; then
-                sleep $((attempt * 2))
-                continue
-              fi
-              exit 1
-            fi
-            if gh api "repos/${REPO}/contents/${TARGET}" "${args[@]}" --jq '.commit.sha' 2>"$err_file"; then
+            if gh api -X POST "repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches" \
+              -f "ref=main" \
+              -f "inputs[tool]=${TOOL}" \
+              -f "inputs[tag]=${TAG}" 2>"$err_file"; then
               exit 0
             fi
             cat "$err_file" >&2
-            if [ "$attempt" -lt 3 ] && grep -Eq "HTTP (409|5[0-9]{2})" "$err_file"; then
+            if [ "$attempt" -lt 3 ] && grep -Eq "HTTP 5[0-9]{2}" "$err_file"; then
               sleep $((attempt * 2))
               continue
             fi
