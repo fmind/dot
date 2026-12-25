@@ -1,6 +1,6 @@
 # Calibration Round Layout, Mode B Diffs, and Gotchas
 
-Archive layout and edge-case rules for [calibrate](../SKILL.md).
+Archive layout and edge-case rules for [calibrate](../GUIDE.md).
 
 ## Round Archive Layout
 

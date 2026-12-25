@@ -57,7 +57,7 @@ mise trust && mise lock && uv lock
 
 ### 5. Qualify offline
 
-- Add `.github/workflows/` ([github/ci-cd](../../../../github/references/ci-cd/GUIDE.md)) before `arbitre --strict-exit`. CI sets `UV_NO_EDITABLE: "1"` ([library-maintenance](../../craft/references/library-maintenance.md#compatibility--release-verification)).
+- Add `.github/workflows/` ([github/ci-cd](../../../../github/references/ci-cd/GUIDE.md)) before `arbitre`. CI sets `UV_NO_EDITABLE: "1"` ([library-maintenance](../../craft/references/library-maintenance.md#compatibility--release-verification)).
 
 ```bash
 mise run install && mise run all

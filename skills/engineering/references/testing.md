@@ -38,4 +38,4 @@ Prove behavior changes with fast, hermetic, honest tests that catch real regress
 
 - [python/testing](../../python/references/testing/GUIDE.md)
 - [go/testing](../../go/references/testing/GUIDE.md)
-- [spec](../../spec/SKILL.md)
+- [spec](../../docs/references/spec/GUIDE.md)

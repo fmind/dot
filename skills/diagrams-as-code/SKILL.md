@@ -31,7 +31,7 @@ Keep visuals simple by applying client branding (never mix) or `~/.agents/DESIGN
 - [recording](references/recording/GUIDE.md): Record reproducible, isolated terminal demos with VHS and FFmpeg.
 - [svg](references/svg/GUIDE.md): Author self-contained SVG logos, geometric marks, and live-text visual checks.
 - [typst](references/typst.md): Compose branded illustrations, concept diagrams, and cards in Typst stdlib with 2x PNG/SVG exports.
-- [variants](references/variants.md): Generate numbered logo, cover, or illustration variants with light/dark contact sheets.
+- [variants](references/variants.md): Generate numbered logo, cover, or illustration variants and compare them across rounds.
 
 <!-- guides:end -->
 

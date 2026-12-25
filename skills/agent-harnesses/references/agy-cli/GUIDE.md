@@ -7,7 +7,7 @@ description: "Operate agy CLI sessions, managed settings, auth, hooks, and custo
 
 Operate the Antigravity CLI.
 
-Route SDK runs to [antigravity-sdk](../antigravity-sdk/GUIDE.md), tunnels to [remote-control](../remote-control.md), and reviews to [headless-review](../headless-review/GUIDE.md).
+Route SDK runs to [antigravity-sdk](../antigravity-sdk.md), tunnels to [remote-control](../remote-control.md), and reviews to [headless-review](../headless-review.md).
 
 ## Workflow
 
@@ -31,7 +31,7 @@ Never hand-edit `antigravity_state.pbtxt`.
 
 ### Config and shell
 
-- **Managed settings**: [configs/antigravity-settings.json](https://github.com/fmind/dot/blob/main/configs/antigravity-settings.json) owns `editorMode`, `artifactReviewPolicy`, `sharedServer`, and `usageIndicators`.
+- **Managed settings**: [configs/antigravity-settings.json](https://github.com/fmind/dot/blob/main/configs/antigravity-settings.json) owns `editorMode`, `artifactReviewPolicy`, `sharedServer`, `terminalTitle`, `usageIndicators`, and secret-path `permissions.deny`.
 - It also seeds `model`, `orchestrator`, `allowNonWorkspaceAccess`, and `toolPermission: "always-proceed"` under `defaults`.
 - **Other configs**: [antigravity-keybindings.json](https://github.com/fmind/dot/blob/main/configs/antigravity-keybindings.json) and [antigravity-remote.json](https://github.com/fmind/dot/blob/main/configs/antigravity-remote.json) sync via `dot sync`.
 - **Shell wrapper**: [dot-harness](https://github.com/fmind/dot/blob/main/dot_local/bin/executable_dot-harness) prepends mise shims, unsets `MISE_SHELL`, `__MISE_*`, and gws overrides, strips `mise/installs/*`, and disables prompts and pagers.
@@ -52,7 +52,8 @@ agy conversations clean --older-than 14d --dry-run
 
 ### Permissions, hooks, auth, and plugins
 
-- **Permissions**: Host `ask` and `deny` override Always Proceed. `fmind/dot` relies on built-in guards or `--sandbox` on untrusted repos (`unsandboxed(...)` is business/enterprise only).
+- **Permissions**: Host `ask` and `deny` override Always Proceed, and `fmind/dot` manages secret-path `deny` rules while keeping `sudo` and normal commands allowed.
+- Keep secrets human-only and pass `--sandbox` on untrusted repos (`unsandboxed(...)` is business/enterprise only).
 - **Hooks**: `~/.gemini/config/hooks.json` and `.agents/hooks.json` block until exit and fail open on crash ([notifications](../notifications.md)).
 - **Auth and plugins**: Keep subscription sign-in (`agy login --status`), avoid `"modelProvider": "gemini"` unless GCP billing is intended, and run `agy plugin validate --strict --json`.
 

@@ -1,3 +1,8 @@
+---
+name: fmind
+description: "Query Médéric Hurier's public portfolio, articles, and daily tech news via fmind."
+---
+
 # Public Portfolio & News (`fmind`)
 
 Live read-only client for Médéric Hurier's public site (`https://www.fmind.dev`), installed globally via `github:fmind/cli` (`FMIND_PROFILE_URL` overrides the origin).

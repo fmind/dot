@@ -1,3 +1,8 @@
+---
+name: balancing
+description: "Severity scale, tenet balancing, and coordinator arbitration rules."
+---
+
 # Severity and Priority Balancing
 
 `P0` to `P2` measures defect severity within one reviewer lens.

@@ -7,7 +7,7 @@ description: "Draft and build Google Docs, Sheets, Slides (including editable UI
 
 Turn an approved [draft](references/draft.md) or direct brief into a finished deliverable across Docs, Sheets, Slides, Gmail drafts (never send), or offline HTML.
 
-Follow [humanize](../humanize/SKILL.md) for alignment, voice, and pre-send gates, [calibrate](../calibrate/SKILL.md) when framing is open, and [diagrams-as-code](../diagrams-as-code/SKILL.md) for visuals.
+Follow [humanize](../humanize/SKILL.md) for alignment, voice, and pre-send gates, [calibrate](../humanize/references/calibrate/GUIDE.md) when framing is open, and [diagrams-as-code](../diagrams-as-code/SKILL.md) for visuals.
 
 Keep this skill focused on channel plumbing ([gws](../gws/SKILL.md), `077` scratch dirs, verified uploads).
 

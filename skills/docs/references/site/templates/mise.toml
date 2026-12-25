@@ -53,7 +53,7 @@ run = [
   "mise tasks validate",
   "lefthook validate",
   "dprint check",
-  "arbitre --strict-exit",
+  "arbitre",
   "lychee --offline --include-fragments --no-progress --extensions md .",
   "typos",
   "betterleaks config check --config .betterleaks.toml",

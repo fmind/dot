@@ -45,7 +45,7 @@ dot context --check
 
 - **One rule body**: Never create project `CLAUDE.md` or `CLAUDE.local.md`, because Claude Code loads either instead of `AGENTS.md`.
 - **Vet repo configs before enabling**: Review repository hooks, MCP servers, skills, plugins, and custom agents first.
-- **Keep client skills project-local**: On multi-tenant machines, store org or client skills, plugins, agents, and rules in repo `.agents/` rather than global `~/.gemini/config/{skills,plugins,agents,rules}.json`.
+- **Keep client skills project-local**: On multi-tenant machines, store org or client skills, plugins, agents, and rules in repo `.agents/` rather than global `~/.gemini/config/{skills,plugins,agents}` or `~/.agents/`.
 - **Support mixed-audience teams**: Include an explicit `Interaction Mode: Discovery | Expert` setting in shared starter `AGENTS.md` templates serving both non-technical teammates and engineers.
 
 ## Documentation

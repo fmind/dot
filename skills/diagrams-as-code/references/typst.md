@@ -58,9 +58,7 @@ Use [diagrams as code](../SKILL.md) for format selection and [write/slides](../.
 ```bash
 # Copy the upstream theme beside your source once (omit fmind.typ from Vale/typstyle in that repo):
 cp ~/.agents/themes/typst/fmind.typ docs/assets/fmind.typ
-# Typst and typstyle are global in fmind/dot; pin per project when needed:
-# mise use --pin typst && mise lock
-typstyle -l 120 --line-ending lf -i docs/assets/concept.typ
+# Typst is global in fmind/dot; Neovim tinymist embeds typstyle formatting (or run: mise x typstyle -- typstyle -l 120 --line-ending lf -i docs/assets/concept.typ).
 typst compile --format png --ppi 192 docs/assets/concept.typ docs/assets/concept.png
 ```
 

@@ -29,7 +29,7 @@ git status --short --branch
 
 - Include objective, authority, constraints and rejected approaches, verified facts, current state, next step, verification, and return format.
 - For non-trivial features or autonomous runs, add a lightweight Spec Contract per [spec-prd](../../../docs/references/spec-prd.md) with explicit `Out of Scope` items, testable invariants, target [verification tier](../../../python/references/testing/references/property-tests.md#verification-ladder) (`1`-`2`), and target [proof rung](../../../full-review/SKILL.md#proof-ladder).
-- Route informal feedback bound for executable `tests/claims/` or Go claims through [spec](../../../spec/SKILL.md).
+- Route informal feedback bound for executable `tests/claims/` or Go claims through [spec](../../../docs/references/spec/GUIDE.md).
 - For high-stakes or unattended runs like `/goal`, link [Python acceptance specs](../../../python/references/testing/references/acceptance.md) or [Go acceptance specs](../../../go/references/testing/references/acceptance.md) (or opt-in holdout checks outside the workspace).
 
 ### 4. Save and verify
@@ -61,5 +61,5 @@ git check-ignore -q .agents/prompts/x.md
 
 - [Antigravity conversations](https://antigravity.google/docs/cli/conversations/)
 - [AGENTS.md](https://agents.md)
-- [spec](../../../spec/SKILL.md)
+- [spec](../../../docs/references/spec/GUIDE.md)
 - [worktree](../../../git-delivery/references/worktree.md)

@@ -45,7 +45,7 @@ LIMIT 25
 
 - Convert `cost_micros` by dividing by `1_000_000` and state currency explicitly.
 - Enforce consistent UTM parameters (`utm_source`, `utm_medium`, `utm_campaign`) and pair **Enhanced Conversions** or offline CRM conversion imports with **Consent Mode v2** per [tagging-consent](tagging-consent.md).
-- Judge ROAS, CAC, and experiment lift with confidence intervals and holdouts per [mlops/analytics](../../mlops/references/analytics.md) and exact decimal math per [finops](../../finops/SKILL.md).
+- Judge ROAS, CAC, and experiment lift with confidence intervals and holdouts per [mlops/analytics](../../mlops/references/analytics.md) and exact decimal math per [finops](../../proposal/references/finops.md).
 
 ## Gotchas
 
@@ -58,4 +58,4 @@ LIMIT 25
 - [google-ads-mcp](https://github.com/googleads/google-ads-mcp)
 - [Google Ads API](https://developers.google.com/google-ads/api/docs/start)
 - [tagging-consent](tagging-consent.md)
-- [finops](../../finops/SKILL.md)
+- [finops](../../proposal/references/finops.md)

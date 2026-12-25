@@ -1,3 +1,8 @@
+---
+name: calibration
+description: "Seeded-defect calibration matrix and headless probes for reviewer supagents."
+---
+
 # Seeded-Defect Reviewer Calibration
 
 Verify in a fresh session that a reviewer supagent catches target defects with `rule: <Rubric #N | doc:line>`, passes clean controls, and fails closed (`VERDICT: BLOCK`) on unreadable primary targets.
@@ -18,14 +23,15 @@ They cover fail-closed unreadable targets across all 8 roles, rendered PNG visio
 
 ## Headless Production-Contract Probe
 
-Because `excludeDefaultComponents: true` strips workspace CWD and `agy` CLI `read_file` requires absolute paths, always pass absolute fixture paths in `-p` (see [headless-review](../../agent-harnesses/references/headless-review/GUIDE.md)).
+Because `excludeDefaultComponents: true` strips workspace CWD and `agy` CLI `read_file` requires absolute paths, always pass absolute fixture paths in `-p` (see [headless-review](../../agent-harnesses/references/headless-review.md)).
 
 ```bash
 set -euo pipefail
 raw_sandbox="$(mktemp -d /var/tmp/subagent-cal.XXXXXX)"
 sandbox="$(cd -- "$raw_sandbox" && pwd -P)"
 trap 'rm -rf -- "$sandbox" "$raw_sandbox"' EXIT
-schema=~/.agents/skills/agent-harnesses/references/headless-review/references/review.schema.json
+schema="$sandbox/review.schema.json"
+dot review --print-schema > "$schema"
 # Populate $sandbox/bad.py and $sandbox/good.py (copy compiled agents into $sandbox/.agents/agents/ when testing un-applied roles).
 
 probe() {

@@ -3,51 +3,22 @@ name: pup
 description: "Query Datadog logs, metrics, traces, monitors, incidents, LLM: pup."
 ---
 
-# Datadog (`pup`)
+# Datadog CLI (`pup`) Guardrails
 
-Query Datadog logs, metrics, traces, monitors, incidents, and LLM observability via `pup`.
+Pin `github:DataDog/pup` per project (not installed globally in `fmind/dot`). Tokens live in `~/.config/pup/` (`0600`).
 
-`pup` is not globally installed in `fmind/dot`, so pin it per project with `mise use --pin github:DataDog/pup` or verify `command -v pup`.
+## Auth and Scoping
 
-Tokens live in `~/.config/pup/` (`0600`).
-
-## Workflow
-
-### 1. Authenticate with OAuth2 PKCE
-
-- Prefer OAuth2 PKCE over long-lived `DD_API_KEY` or `DD_APP_KEY` env vars unless CI requires service-account keys.
-
-```bash
-pup auth login --read-only --site <site> --org <name>
-pup auth status --site <site>
-```
-
-### 2. Run bounded read-only queries
-
-- Pass `--read-only` on investigative and triage runs to block writes client-side.
-- Pin `DD_SITE=<site>` plus `--org <name>` explicitly on query commands because `--site` is accepted only on `pup auth` subcommands.
-- Use `--no-envelope` (`PUP_NO_ENVELOPE=1`) and `--jq '<expr>'` to unwrap `{status, data, metadata}`.
-- Keep the envelope or narrow `--from` and `--to` when results hit `--limit` because `--no-envelope` strips pagination `metadata`.
-- Redirected pipes keep JSON (`-o json`) and `--verbose` logs rate-limit headers to stderr.
-
-```bash
-DD_SITE=<site> pup --read-only --no-envelope logs search --query "status:error service:api" --from 1h --to now --limit 50
-DD_SITE=<site> pup --read-only --jq '.data' metrics query --query "avg:system.cpu.user{*}" --from 1h --to now
-DD_SITE=<site> pup --read-only monitors list --limit 25
-```
+- **Prefer OAuth2 PKCE**: Use `pup auth login --read-only --site <site> --org <name>` instead of long-lived API/app keys unless CI requires service accounts.
+- **Bound read-only queries**: Pass `--read-only`, `DD_SITE=<site>` (`--site` works only on `pup auth`), `--org <name>`, `--from`, `--to`, and `--limit`, keeping the response envelope when checking pagination.
 
 ## Gotchas
 
-- **Always bound windows and counts**: Specify `--from`, `--to`, and `--limit` on `logs`, `traces`, `rum`, and `pup llm-obs spans search` (and SQL `LIMIT` inside `ddsql`).
-- **Never auto-trust unknown gateways**: Pass `--trust-site` only after the user explicitly verifies a non-Datadog gateway host.
-- **Never dump credentials**: Never inspect `~/.config/pup/` or print secrets from `pup auth token`, `pup api-keys`, or `pup app-keys`.
-- **Gate vendor-skill installs**: Never run `pup skills install` or `pup setup` unapproved, and audit upstream skills statically per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md).
-- **Ask before writes or external AI routing**: Require approval before `-y`, mutating `monitors`, `downtime`, `incidents`, `dashboards`, `workflows`, `data-deletion`, or calling `pup bits` or `pup acp`.
+- **Never auto-trust or dump secrets**: Pass `--trust-site` only after verifying non-Datadog gateways, and never read `~/.config/pup/` or run `pup auth token`, `pup api-keys`, or `pup app-keys`.
+- **Gate mutations and AI routing**: Require approval before `-y`, writes, `pup bits`, or `pup acp`, and never run `pup skills install` or `pup setup` unapproved per [vendor-skills](../../agent-harnesses/references/vendor-skills.md).
 
 ## Documentation
 
 - [Datadog CLI (`pup`)](https://github.com/DataDog/pup)
-- [Datadog CLI releases](https://github.com/DataDog/pup/releases)
 - [Datadog API](https://docs.datadoghq.com/api/latest/)
 - [auth-status](../../dot-cli/references/auth-status/GUIDE.md)
-- [observability](../../python/references/observability.md)

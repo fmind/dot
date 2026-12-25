@@ -23,7 +23,7 @@ Upgrade one repository's tools and dependencies to latest stable releases in dep
 
 ### 3. Verify and commit per ecosystem
 
-- Pass `mise run all`, run `uv audit --locked` (Python) and `arbitre --online=strict --strict-exit` (if Actions changed), plus `--version`/`--help` smoke checks.
+- Pass `mise run all`, run `uv audit --locked` (Python) and `arbitre --online=strict` (if Actions changed), plus `--version`/`--help` smoke checks.
 - Commit each ecosystem separately as `chore(deps): upgrade <ecosystem> to latest` with its lockfile per [commit messages](../../../git-delivery/SKILL.md#commit-messages).
 - Report old-to-new versions, holds, and dry-run prune previews without deleting installs unasked.
 

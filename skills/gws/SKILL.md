@@ -42,11 +42,15 @@ gws drive files list --params '{"pageSize":10,"q":"trashed = false","fields":"ne
 - Reuse authority for requested edits, keeping mutations minimal and idempotent via `requestId` or read-before-write.
 - Ask before sending mail or Chat messages, destructive writes, permission changes, or scope grants ([dot-cli authentication](../dot-cli/references/authentication.md)).
 
-## References
+## Task guides
 
-- [services.md](references/services.md): Drive, Docs, Sheets, Gmail, Calendar, and Slides recipes.
-- [cli-and-requests.md](references/cli-and-requests.md): Local Workspace helpers, CLI diagnostics, file-based requests, and failure decisions.
-- [chat.md](references/chat.md): Google Chat markup modes, thread replies, and verification.
+<!-- guides:start -->
+
+- [chat](references/chat.md): Google Chat markup modes, payload checks, thread replies, and verification.
+- [cli-and-requests](references/cli-and-requests.md): Local dot tool gws helpers, file-based request construction, and failure recovery.
+- [services](references/services.md): Drive, Docs, Sheets, Gmail, Calendar, and Slides content recipes and pagination.
+
+<!-- guides:end -->
 
 ## Official Skills
 

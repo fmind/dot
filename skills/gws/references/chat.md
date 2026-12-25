@@ -1,3 +1,8 @@
+---
+name: chat
+description: "Google Chat markup modes, payload checks, thread replies, and verification."
+---
+
 # Google Chat content and threads
 
 Delegate voice, brevity, and pre-send gates to [humanize](../../humanize/SKILL.md) ([chat examples](../../humanize/references/examples/messages.md#1-chat-message-plus-thread-reply) and [pushback example](../../humanize/references/examples/collaboration.md#1-team-chat-pushback-plus-thread-reply)).

@@ -29,7 +29,7 @@ Keep tracking minimal, auditable, and compliant with **GDPR** and **CNIL** rules
 ## Server-Side GTM on Cloud Run
 
 - Run tagging and preview servers from official **GTM** container images pinned by digest, behind a **Load Balancer** with custom first-party subdomain and **Cloud Armor** per [networking-edge](../../gcloud/references/networking-edge/GUIDE.md).
-- Keep `minScale` sized to traffic SLOs (start at `0` for low-volume tests, raise if cold starts drop events) and cap `maxScale` and billing budgets per [finops](../../finops/SKILL.md).
+- Keep `minScale` sized to traffic SLOs (start at `0` for low-volume tests, raise if cold starts drop events) and cap `maxScale` and billing budgets per [finops](../../proposal/references/finops.md).
 
 ## Gotchas
 

@@ -25,6 +25,7 @@ Keep client identities, tokens, CA certificates, and workspace trust boundaries 
 
 - **Dot workspace lists**: Set host `pull.directories` and `trust.github_owners` in unmanaged `~/.config/dot.yaml`.
 - **Antigravity tightening**: Tightened keys in `~/.gemini/antigravity-cli/settings.json` (`allowNonWorkspaceAccess`, `toolPermission`, `model`) and `~/.gemini/config/config.json` (`userSettings.*`) survive `apply`.
+- **Secret-path denies**: Managed Antigravity `deny` rules keep credential files human-only while leaving commands unobstructed.
 - **Non-secret Fish overrides**: Put local aliases, functions, corporate CA vars (`SSL_CERT_FILE`, `UV_NATIVE_TLS=true`, `NODE_EXTRA_CA_CERTS`), and proxy vars in `~/.public.fish`.
 - **Secret Fish overrides**: Keep personal secrets or PATs in `0600` `~/.private.fish`, sourced after `~/.public.fish`.
 

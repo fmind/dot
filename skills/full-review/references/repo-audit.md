@@ -1,3 +1,8 @@
+---
+name: repo-audit
+description: "Whole-repo audit dimensions for dead code, clones, sizing, and security."
+---
+
 # Whole-Repo Audit Dimensions and Rules
 
 Supporting checklists for [Full Review](../SKILL.md).

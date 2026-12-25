@@ -37,6 +37,6 @@ Shared engineering contracts applied across Python, Go, and polyglot projects wi
 ### Workflow skills
 
 - [docs](../docs/SKILL.md)
-- [spec](../spec/SKILL.md)
+- [spec](../docs/references/spec/GUIDE.md)
 - [mise](../mise/SKILL.md)
 - [full-review](../full-review/SKILL.md)

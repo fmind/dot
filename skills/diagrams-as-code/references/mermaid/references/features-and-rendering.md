@@ -59,7 +59,7 @@ custom_fences = [
 - **Dark mode**: Only 5 classic types (`flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`) read `--md-mermaid-*`.
 - `fmind.css` themes light mode automatically.
 - Inspect newer types in `slate` dark mode.
-- **Zoom and preview**: No native zoom (`zensical/ui#353` closed), so keep diagrams compact. `live-preview.nvim` bundles an older Mermaid release. Prefer `zensical serve` or CLI `--format ascii --color auto`.
+- **Zoom and preview**: No native zoom (`zensical/ui#353` closed), so keep diagrams compact. Prefer `zensical serve` or CLI `--format ascii --color auto`.
 - **v13 preload (experimental)**: `extra_javascript = ["https://unpkg.com/mermaid@13/dist/mermaid.min.js"]` (~2.6 MB) breaks arrow/label contrast in `slate` dark mode and mirrors both v12 and v13 under `privacy`.
 - **Safety**: Omit `theme` in Markdown. Scope `zensical.extensions.preview` away from Mermaid blocks, and pre-render v13-only types (including `zenuml`) beside `.mmd` sources (`<img>` or `<picture>`).
 

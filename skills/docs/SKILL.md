@@ -1,6 +1,6 @@
 ---
 name: docs
-description: "Sync README, AGENTS.md, and docs. Write PRDs, ADRs/RFCs, runbooks, and postmortems. Build Zensical sites and migrate MkDocs/Hugo."
+description: "Sync README, AGENTS.md, and docs. Write PRDs, ADRs/RFCs, runbooks, postmortems, and executable claim specs. Build Zensical sites and migrate MkDocs/Hugo."
 ---
 
 # Documentation
@@ -22,7 +22,7 @@ Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-
 
 - **Specs and decisions**: Use [spec-prd](references/spec-prd.md) for concise PRDs, [adr-rfc](references/adr-rfc.md) for durable ADRs and RFCs, and [api-design](../engineering/references/api-design.md) for HTTP/RPC wire contracts.
 - **Operations**: Use [runbook-postmortem](references/runbook-postmortem.md) for operational runbooks and postmortems.
-- **Executable behavior specs**: Use [spec](../spec/SKILL.md) to turn informal specs into drafts, visual maps, and `pytest-claims` or `go-claims` suites.
+- **Executable behavior specs**: Use [spec](references/spec/GUIDE.md) to turn informal specs into drafts, visual maps, and `pytest-claims` or `go-claims` suites.
 
 ## Task guides
 
@@ -33,6 +33,7 @@ Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-
 - [runbook-postmortem](references/runbook-postmortem.md): Write Day-2 operational runbooks, safe cutover plans, SLO alerts, and blameless incident postmortems.
 - [site](references/site/GUIDE.md): Build Zensical docs, courses, and API sites, deploy Pages, or migrate MkDocs/Hugo.
 - [spec-prd](references/spec-prd.md): Write evidence-backed PRDs and feature specs with falsifiable metrics, non-goals, edge states, and acceptance criteria.
+- [spec](references/spec/GUIDE.md): Turn informal specs into drafts, Mermaid maps, executable claims (pytest-claims/go-claims), and diffs.
 
 <!-- guides:end -->
 

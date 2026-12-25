@@ -8,6 +8,9 @@ Workstation policy for `agy`. Check live behavior via `agy --help`, `agy changel
 - Default is `Auto` (`"agentMode": ""` restores `Default`, and `toolPermission: "strict"` overrides `Auto`/`accept-edits`).
 - **Prefix bypasses and `always-proceed`**: Shell expansions (`$(...)`, backticks, `<(...)`, `{a,b}`, `git -c`) bypass prefix matching.
 - Seeded `toolPermission: "always-proceed"` and Remote Control `TURBO` override `Auto` and disable OS sandboxing.
+- **Secret-path deny floor**: Managed `deny` lists in `antigravity-settings.json` and `antigravity-remote.json` focus strictly on secret and credential paths (human-only read/edit, `sudo` allowed).
+- **Desktop App toggles**: Enable _Prevent sleep_, _Keep in menu bar_, _Software Engineering_ layout, _Send Immediately_, and _Context and quota indicator_.
+- **Desktop Workspace Trust**: Trust parent roots like `~/fmind` in _Settings > Projects_ (never `$HOME`) so repo hooks and MCP servers load.
 - **`--sandbox`**: Confines shell commands, blocks `~/.config` and `~/.git-credentials`, and enforces `permissions.deny` at mount level ([sandbox](https://antigravity.google/docs/sandbox/)).
 - `/config` flags AppArmor/userns gaps, and `sandboxProxy.http` enforces `read_url`.
 - **`--remote-agent`**: Runs off-machine using `/projects` and OAuth plugins (exits `2` under `GEMINI_API_KEY`). Drops `-p`, `/diff`, `/fork`, `/rewind`, `/btw`, `/voice`, `!`, `@`, and local MCP, plugins, or skills.

@@ -1,3 +1,8 @@
+---
+name: messages
+description: "Chat message, email, and status update prose examples."
+---
+
 # Message, Email, and Status Examples
 
 Targets: 1 to 2 sentence paragraphs, warm voice, zero em dashes, emojis, middots, or prose backticks (see [collaboration](collaboration.md) for pushback and PRs).

@@ -81,4 +81,4 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 - [Firebase CLI](https://firebase.google.com/docs/cli)
 - [Release notes](https://docs.cloud.google.com/sdk/docs/release-notes)
 - [infra](../infra/SKILL.md)
-- [finops](../finops/SKILL.md)
+- [finops](../proposal/references/finops.md)

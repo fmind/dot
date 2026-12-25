@@ -309,7 +309,7 @@ func probeEndpoint(ctx context.Context, client *http.Client, host, route, token 
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://"+host+route, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://"+host+route, http.NoBody)
 	if err != nil {
 		return 0, err
 	}

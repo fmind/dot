@@ -1,6 +1,6 @@
 ---
 name: humanize
-description: "Write/simplify non-code prose for colleagues, leaders, email, chat, briefs, docs, PRs, slides (Vale)."
+description: "Write, simplify, or calibrate non-code prose with slice variants and edit diffs across email, chat, briefs, docs, PRs, and slides (Vale)."
 ---
 
 # Humanize
@@ -28,35 +28,37 @@ Keep prose simple with opt-in depth, treating these rules and [examples](referen
 
 ## Channel packs & templates
 
-### Active pack
-
-Load only the active pack plus [examples](references/examples.md), [primitives](references/primitives.md), or [report.md](templates/report.md):
-
-- **Chat, email, and posts**: [messages](references/examples/messages.md)
-- **Teammates and PRs**: [collaboration](references/examples/collaboration.md)
-- **Docs and READMEs**: [docs](references/examples/docs.md)
-- **Slides and drafts**: [slides](references/examples/slides.md) ([write/draft](../write/references/draft.md) before [write](../write/SKILL.md))
-- **Sheets**: [sheets](references/examples/sheets.md)
-
-### Channel boundaries
+Load only the active guide below alongside [examples](references/examples.md), [primitives](references/primitives.md), or [report.md](templates/report.md) (`write/draft` before `write` for slides).
 
 - Never copy one channel's habits onto another (exec tables on emails, Executive Summaries on story decks, or Page 1 disclaimers).
 - Report cuts in chat, never inside the deliverable.
+
+## Task guides
+
+<!-- guides:start -->
+
+- [calibrate](references/calibrate/GUIDE.md): Calibrate voice, layout, and tone with slice variants, edit diffs, and promote lessons.
+- [collaboration](references/examples/collaboration.md): Teammate updates, humble pushback, and GitHub PR prose examples.
+- [docs](references/examples/docs.md): Document, executive brief, ADR, and README layout and voice examples.
+- [messages](references/examples/messages.md): Chat message, email, and status update prose examples.
+- [sheets](references/examples/sheets.md): Multi-tab executive and operational Google Sheets presentation examples.
+- [slides](references/examples/slides.md): 16:9 Google Slides story deck and visual layout examples.
+
+<!-- guides:end -->
 
 ## Align first & offer variants
 
 - **Every message**: Resolve reader, takeaway, and exclusions silently when clear, asking first only when ambiguous.
 - **Ownership and medium**: Confirm deliverable ownership before creating a Doc or Deck, picking chat or a lean Sheet when lighter.
 - **Working drafts**: Default new big deliverables to **Working Draft** unless formal delivery is asked.
-- **Outlines and variants**: Share a short outline, separate facts from estimates, and offer 3+ variants via [calibrate](../calibrate/SKILL.md) when framing is open.
+- **Outlines and variants**: Share a short outline, separate facts from estimates, and offer 3+ variants via [calibrate](references/calibrate/GUIDE.md) when framing is open.
 
 ## Pre-send gate
 
 ### Review and lint
 
 - **10-second check**: Confirm a cold reader grasps the verdict and ask in 10 seconds with layered detail and calm tone.
-- **Mechanical lint**: Run Vale on the draft, omitting `--config` only when a root `.vale.ini` loads `Fmind`.
-- **Active Vale rules (`~/.config/vale/.vale.ini`)**: `EmDash` and `StatusEmoji` error everywhere, while `MiddotStrip`, `ProseSemicolon`, and `NestedParens` also error in skills.
+- **Mechanical lint**: Run Vale on the draft using `~/.config/vale/.vale.ini` (omit `--config` only when a root `.vale.ini` loads `Fmind`).
 - **Editorial review**: Run `fmind-review-human` (plus `fmind-review-visuals` on visuals) at external boundaries per [subagent](../subagent/SKILL.md), inspecting renders directly.
 - **Public pre-flight**: Verify `@handles`, credits, previews, and final sign-off before posting.
 

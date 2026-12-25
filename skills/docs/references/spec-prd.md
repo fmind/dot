@@ -7,7 +7,7 @@ description: "Write evidence-backed PRDs and feature specs with falsifiable metr
 
 Author concise standalone feature briefs and PRDs that prove user pain, lock scope and non-goals, and define testable acceptance criteria before writing code.
 
-Run the [spec](../../spec/SKILL.md) draft-to-claims loop for informal feedback headed into Python `tests/claims/` per [python/testing](../../python/references/testing/references/acceptance.md) or Go `claim_<domain>_test.go` per [go/testing](../../go/references/testing/references/acceptance.md), escalating to [write/draft](../../write/references/draft.md) for formatted deliverables.
+Run the [spec](spec/GUIDE.md) draft-to-claims loop for informal feedback headed into Python `tests/claims/` per [python/testing](../../python/references/testing/references/acceptance.md) or Go `claim_<domain>_test.go` per [go/testing](../../go/references/testing/references/acceptance.md), escalating to [write/draft](../../write/references/draft.md) for formatted deliverables.
 
 ## Default Feature Brief (~1 Page)
 
@@ -34,7 +34,7 @@ Add these sections only for new products, cross-team initiatives, or when formal
 
 ### Spec and design
 
-- [spec](../../spec/SKILL.md)
+- [spec](spec/GUIDE.md)
 - [adr-rfc](adr-rfc.md)
 - [humanize](../../humanize/SKILL.md)
 

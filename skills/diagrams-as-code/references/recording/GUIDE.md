@@ -36,10 +36,35 @@ cp ~/.agents/themes/vhs/fmind.tape theme.tape
 
 ### 3. Supervise in a clean HOME
 
-- Confirm the `fc-match` font family before accepting fallbacks, then run `dot tool diagrams record` through `mise exec` so resolved tool paths run without personal shell config or credentials.
+- Confirm the `fc-match` font family before accepting fallbacks, then copy the font into a clean temporary `HOME` and run `vhs` with `env -i` and bounded `timeout` via `mise exec`.
 
 ```bash
-mise exec -- dot tool diagrams record <font-file> demo.tape
+mise exec -- sh -eu -c '
+  font="$1"; tape="$2"
+  vhs_bin="$(command -v vhs)"; ffmpeg_bin="$(command -v ffmpeg)"
+  timeout_bin="$(command -v timeout || command -v gtimeout || true)"
+  py_bin="$(command -v python3)"
+  run_bounded() {
+    secs="$1"; shift
+    if [ -n "$timeout_bin" ]; then
+      "$timeout_bin" "$secs" "$@"
+    else
+      "$py_bin" -I -c "import subprocess, sys; raise SystemExit(subprocess.run(sys.argv[2:], timeout=int(sys.argv[1])).returncode)" "$secs" "$@"
+    fi
+  }
+  tmp_home="$(mktemp -d)"; trap "rm -rf -- \"$tmp_home\"" EXIT
+  font_dir="$tmp_home/.local/share/fonts"
+  [ "$(uname -s)" = "Darwin" ] && font_dir="$tmp_home/Library/Fonts"
+  mkdir -p "$font_dir" && cp "$font" "$font_dir/"
+  clean_path="$(dirname "$vhs_bin"):$(dirname "$ffmpeg_bin"):/usr/bin:/bin"
+  lang="C.UTF-8"; [ "$(uname -s)" = "Darwin" ] && lang="en_US.UTF-8"
+  run_bounded 15 env -i HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_CACHE_HOME="$tmp_home/.cache" \
+    PATH="$clean_path" TERM="xterm-256color" LANG="$lang" TZ="UTC" PS1="$ " HISTFILE=/dev/null \
+    "$vhs_bin" validate "$tape"
+  run_bounded 120 env -i HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_CACHE_HOME="$tmp_home/.cache" \
+    PATH="$clean_path" TERM="xterm-256color" LANG="$lang" TZ="UTC" PS1="$ " HISTFILE=/dev/null \
+    "$vhs_bin" "$tape"
+' _ <font-file> demo.tape
 ```
 
 ### 4. Inspect frames and retain sources
@@ -54,13 +79,8 @@ mise exec -- dot tool diagrams record <font-file> demo.tape
 
 - **Tapes execute code**: Audit `Type`, `Source`, `Env`, and `Output` in external tapes (`Hide` suppresses frames, not side effects).
 - **Scrub inherited env**: Pass an explicit `env` dict so `BASH_ENV`, prompt hooks, and secrets stay out.
-- **Pre-resolve mise binaries**: Overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims, so wrap `dot tool diagrams record` with `mise exec -- ...` or prepend real tool directories to `PATH`.
+- **Pre-resolve mise binaries**: Overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims, so resolve real binary paths inside `mise exec -- ...` or prepend `mise which` directories to `PATH`.
 - **Never publish implicitly**: `vhs publish`, `--publish`, and `vhs serve` expose assets or ports and require separate authorization.
-
-```bash
-# Alternative when mise exec is unavailable:
-PATH="$(dirname "$(mise which vhs)"):$(dirname "$(mise which ffmpeg)"):$PATH" dot tool diagrams record <font-file> demo.tape
-```
 
 ### Rendering and fonts
 

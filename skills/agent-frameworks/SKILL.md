@@ -36,14 +36,13 @@ uv add <pkg>
 
 - [a2a](references/a2a.md): A2A clients, servers, Agent Cards, task lifecycle, and official guidance.
 - [acp](references/acp.md): ACP editor-agent sessions, capability negotiation, streaming, and permission handling.
-- [agents-cli](references/agents-cli/GUIDE.md): Scaffold, test, eval, and deploy enterprise ADK agents with agents-cli.
+- [agents-cli](references/agents-cli.md): Guardrails for opt-in google-agents-cli scaffolds, telemetry, auth, and official skills.
 - [anthropic-sdk](references/anthropic-sdk.md): Async Claude calls via Vertex ADC or API key, caching, and parsed outputs.
 - [evaluation](references/evaluation/GUIDE.md): Evaluate prompts, retrieval, and agents with graded multi-trial runs.
 - [genkit-go](references/genkit-go.md): Build typed Go generative AI flows, tools, and HTTP endpoints with Firebase Genkit Go and Vertex AI.
 - [google-adk](references/google-adk.md): Build Google ADK agents, workflows, tools, and sessions.
 - [google-genai](references/google-genai.md): Call Gemini on GCP Agent Platform (ADC) or Gemini Developer API with google-genai.
-- [langchain](references/langchain.md): Use LangChain create_agent, middleware, and MCP tools in LangGraph.
-- [langgraph](references/langgraph.md): Build durable LangGraph workflows, checkpoints, streaming, and interrupts.
+- [langgraph](references/langgraph.md): Guardrails for LangGraph and LangChain checkpoints, interrupts, middleware, and official skills.
 - [mcp](references/mcp/GUIDE.md): MCP tool and context clients/servers, transports, schemas, and protocol tests.
 - [openai-and-openrouter](references/openai-and-openrouter.md): Call OpenAI Responses API or route multi-vendor models via OpenRouter with scoped keys.
 - [rag-and-vectors](references/rag-and-vectors.md): Build pgvector/DuckDB hybrid RAG, tenant ACLs, and Gemini embeddings.
@@ -56,6 +55,6 @@ uv add <pkg>
 - [go](../go/SKILL.md)
 - [python](../python/SKILL.md)
 - [gcloud](../gcloud/SKILL.md)
-- [finops](../finops/SKILL.md)
+- [finops](../proposal/references/finops.md)
 - [code-security](../code-security/SKILL.md)
 - [dot-cli](../dot-cli/SKILL.md)

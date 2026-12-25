@@ -39,18 +39,18 @@ For headless `agy`, pass `--model <model> --effort medium` (or `high`, reserving
 ### Copilot
 
 - **Deny and sandbox**: `--deny-tool` globs (`read(path?)`, `write(path?)`, `shell(...)`) override `--allow-all` and `--yolo`, paired with `--deny-url`, `--disallow-temp-dir`, and `--sandbox`.
-- **Allowlist**: Limit `tools` to `[read, search]` on `_reviewer` and `_reviewer_web` (no `web`, `execute`, `edit`, `agent`, or MCP) because `web` plus `COPILOT_ALLOW_ALL=1` permits local reads and egress.
+- **Allowlist**: Limit `tools` to `[read, search]` in `_reviewer_base` (no `web`, `execute`, `edit`, `agent`, or MCP) because `web` plus `COPILOT_ALLOW_ALL=1` permits local reads and egress.
 - **External links**: Log unverified live URLs under `UNVERIFIED`.
 
 ### Pi
 
-- **Allowlist**: Limit reviewers to `tools: [read, grep, find, ls]` on `_reviewer` and `_reviewer_web`, keeping `research` without `web_fetch`.
+- **Allowlist**: Limit reviewers to `tools: [read, grep, find, ls]` in `_reviewer_base`, keeping `research` without `web_fetch`.
 - **Isolation**: Optional `subagent` runs `pi --mode json -p --no-session --no-approve --exclude-tools subagent --no-mcp` with `--tools <list>`, `--append-system-prompt <file>`, and `--no-context-files` when untrusted.
 - **Trust**: Defaults to `agentScope: "user"`, treats project agents without `tools:` as read-only, and requires SHA-256-cached interactive approval for `.pi/agents/`.
 
 ### Shadowing and isolation
 
-- **Shadowing**: Project `.agents/agents/`, `.github/agents/`, or `.pi/agents/` shadows globals, so run `dot context --check` and [headless-review](headless-review/GUIDE.md) preflight on untrusted repos.
+- **Shadowing**: Project `.agents/agents/`, `.github/agents/`, or `.pi/agents/` shadows globals, so run `dot context --check` and [headless-review](headless-review.md) preflight on untrusted repos.
 - **Fact-checks**: Pair `--sandbox --settings '{"allowNonWorkspaceAccess":false}'` with `--disable-slash-commands`.
 - Run `fmind-review-factcheck` in `/var/tmp/<sandbox>` with sanitized extracts and loopback `read_url` denies.
 
@@ -60,4 +60,4 @@ For headless `agy`, pass `--model <model> --effort medium` (or `high`, reserving
 - [Anthropic multi-agent research](https://www.anthropic.com/research/multi-agent-research-system)
 - [Cognition multi-agent notes](https://cognition.com/blog/multi-agents-working)
 - [subagent](../../subagent/SKILL.md)
-- [headless-review](headless-review/GUIDE.md)
+- [headless-review](headless-review.md)

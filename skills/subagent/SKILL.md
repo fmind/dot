@@ -20,7 +20,7 @@ Pass active skill paths at invocation (Skill-as-Rubric). Project `AGENTS.md`, `D
 
 - Run `dot context --check`, linters, tests, scanners, and renders first.
 - Pass a pre-generated `git diff` (or numbered excerpts since `read_file` omits line numbers) and a compact tracked file manifest (`git ls-files` or targeted listing).
-- Name explicit present root docs (`AGENTS.md`, `DESIGN.md`, `SECURITY.md`, or `none`), logs, and skills, using `dot review` for headless runs ([headless-review](../agent-harnesses/references/headless-review/GUIDE.md)).
+- Name explicit present root docs (`AGENTS.md`, `DESIGN.md`, `SECURITY.md`, or `none`), logs, and skills, using `dot review` for headless runs ([headless-review](../agent-harnesses/references/headless-review.md)).
 
 ### 3. Invoke reviewers (`Tier 1` to `Tier 3`)
 
@@ -47,18 +47,20 @@ supagents build --strict --project && supagents clean --project --no-input && su
 
 ## Core Roles
 
-Global `fmind-review-*` roles inherit `_reviewer_base.md` plus `_reviewer.md` (air-gapped) or `_reviewer_web.md` (public web).
+Global `fmind-review-*` roles inherit `_reviewer_base.md` plus `_reviewer.md` (air-gapped) or `_reviewer_web.md` (public web). Startup discovery owns each role's full description.
 
-| Role                          | Model     | Lens                                                    |
-| ----------------------------- | --------- | ------------------------------------------------------- |
-| `code`                        | `inherit` | Logic, crash/re-run safety, callers, test theater       |
-| `design`                      | `inherit` | State ownership, rollback, compatibility, YAGNI, scope  |
-| `security`                    | `inherit` | Dataflow, authz/state bypasses, AI/CI bounds, privacy   |
-| `human`                       | `flash`   | Stakes, signal, proof, flow, voice, audience safety     |
-| `visuals`                     | `flash`   | Rendered decks, docs, charts, diagrams (CVD/legibility) |
-| `uiux`                        | `flash`   | Web UI/UX (clarity, flows, craft, WCAG 2.2 AA)          |
-| `project`                     | `flash`   | Lean `AGENTS.md`, governance, skills, local supagents   |
-| `factcheck` (`_reviewer_web`) | `flash`   | Live URL/version checks and FinOps math                 |
+- **`inherit` model**: `code`, `design`, `security`
+- **`flash` model**: `human`, `visuals`, `uiux`, `project`, `factcheck` (`_reviewer_web`)
+
+## Task guides
+
+<!-- guides:start -->
+
+- [authoring](references/authoring.md): Design rules, privilege bounds, and 4-block blueprint for reviewer supagents.
+- [balancing](references/balancing.md): Severity scale, tenet balancing, and coordinator arbitration rules.
+- [calibration](references/calibration.md): Seeded-defect calibration matrix and headless probes for reviewer supagents.
+
+<!-- guides:end -->
 
 ## Gotchas
 
@@ -70,4 +72,4 @@ Global `fmind-review-*` roles inherit `_reviewer_base.md` plus `_reviewer.md` (a
 - [supagents](https://github.com/fmind/supagents)
 - [full-review](../full-review/SKILL.md)
 - [humanize](../humanize/SKILL.md)
-- [headless-review](../agent-harnesses/references/headless-review/GUIDE.md)
+- [headless-review](../agent-harnesses/references/headless-review.md)

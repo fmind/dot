@@ -16,13 +16,7 @@ Enforce strict spend safety, **BigQuery** raw exports, and **GDPR**/**CNIL** pri
 - Enforce **Consent Mode v2** and keep personal data out of URLs, page titles, and event parameters.
 - Register official **GA4** and **Google Ads** MCP servers strictly project-scoped in `.agents/mcp_config.json` per [mcp-setup](../agent-harnesses/references/mcp-setup.md), keeping secrets in `dot secret` and never in argv, logs, or Git.
 - Skip GUI scripting for **Looker Studio** and **Google Business Profile**: publish versioned **BigQuery** SQL views for dashboards and handle rare profile updates manually.
-
-## Routing
-
-- **Measurement and SEO**: Use [analytics-gsc](references/analytics-gsc.md) for **GA4**, **Search Console**, and **BigQuery** raw exports.
-- **Paid acquisition**: Use [ads](references/ads.md) for **GAQL**, `validate_only`, and sandbox-first **Google Ads** workflows.
-- **Tagging and consent**: Use [tagging-consent](references/tagging-consent.md) for **GTM**, server-side tagging on **Cloud Run**, and **Consent Mode v2**.
-- **Experiments and SQL**: Pair with [mlops/analytics](../mlops/references/analytics.md) for causal rigor and [bigquery](../gcloud/references/bigquery.md) for **Google Trends** and billing-bounded SQL.
+- Pair with [mlops/analytics](../mlops/references/analytics.md) for causal rigor and [bigquery](../gcloud/references/bigquery.md) for **Google Trends** and billing-bounded SQL.
 
 ## Task guides
 

@@ -24,16 +24,17 @@ dot context --check
 <!-- guides:start -->
 
 - [agy-cli](references/agy-cli/GUIDE.md): Operate agy CLI sessions, managed settings, auth, hooks, and custom agents.
-- [antigravity-sdk](references/antigravity-sdk/GUIDE.md): Orchestrate google-antigravity Python SDK agents, policies, subagents, and local/LiteRT/OpenAI models.
+- [antigravity-sdk](references/antigravity-sdk.md): Guardrails for google-antigravity Python SDK auth, policies, local models, and official skills.
 - [copilot](references/copilot.md): Copilot CLI sessions, non-interactive flags, folder trust, and extensions.
 - [cross-harness-agents](references/cross-harness-agents.md): Decide when a custom agent role pays off, write per-host definitions, and verify discovery.
-- [headless-review](references/headless-review/GUIDE.md): Structured headless agy review with JSON schema and fail-closed exit checks.
+- [headless-review](references/headless-review.md): Structured headless agy review with JSON schema and fail-closed exit checks.
 - [mcp-setup](references/mcp-setup.md): Add, vet, or fix MCP servers across coding hosts and verify live access.
 - [notifications](references/notifications.md): Zellij OSC 7501 turn attention, push alerts, brain context hooks.
 - [pi](references/pi.md): Operate Pi CLI fallback sessions, managed settings, and local models.
 - [project-setup](references/project-setup.md): Set up repo AGENTS.md, shared skills, discovery, host overrides, and vendor skills.
 - [remote-control](references/remote-control.md): Headless agy Remote Control: session tunnels, daemon, and project registry.
 - [task-prompts](references/task-prompts/GUIDE.md): Write task, delegation, and handoff prompts, or resume, compact, and fork agy sessions.
+- [vendor-skills](references/vendor-skills.md): Search, pin, vet, and install third-party skill bundles without global installs.
 
 <!-- guides:end -->
 

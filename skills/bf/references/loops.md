@@ -1,3 +1,8 @@
+---
+name: loops
+description: "Author, run, debug, and recover Brain Framework loops, daemons, groups, and views."
+---
+
 # Loops, Daemons, and Recovery
 
 Reference for authoring, running, debugging, and recovering Brain Framework loops (run `bf schema` for live `bf.yaml` keys).

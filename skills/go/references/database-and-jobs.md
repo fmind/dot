@@ -13,7 +13,7 @@ Favor explicit SQL and pure-Go drivers (`CGO_ENABLED=0`) with permissive license
 
 - **Driver and pool**: Use `github.com/jackc/pgx/v5/pgxpool` with explicit `MaxConns`, `MinConns`, `MaxConnLifetime`, and `HealthCheckPeriod`, failing startup on `pool.Ping(ctx)`.
 - **Typed queries (`sqlc`)**: Pin sqlc per project, author parameterized `.sql` queries, commit generated Go code, and verify `sqlc diff` in CI without interpolating untrusted input.
-- **Close rows and check errors**: Always `defer rows.Close()` and inspect `rows.Err()`. When adding SQL persistence to a repo, enable `rowserrcheck`, `sqlclosecheck`, and `unqueryvet` in `.golangci.yml`.
+- **Close rows and check errors**: Always `defer rows.Close()` and inspect `rows.Err()`. The shared `.golangci.yml` template already enables `rowserrcheck`, `sqlclosecheck`, and `unqueryvet`.
 
 ### SQLite (pure Go, no CGO)
 

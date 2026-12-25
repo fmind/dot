@@ -28,7 +28,7 @@ Keep discovery compact and load procedures on demand.
 ### Layout and token ceilings
 
 - **Minimal root**: Single root `SKILL.md` with only `name` and `description` (no `allowed-tools`, `compatibility`, or `disable-model-invocation`).
-- **Hard ceilings (`dot/cmd/tasks/skill_contracts.go`)**: Routers target `~200-500T` (`< 1,000T` excl. index), `SKILL.md < 1,200T`, non-template `references/**/*.md < 1,500T`.
+- **Hard ceilings (`dot/cmd/tasks/skill_resources.go`)**: Routers target `~200-500T` (`< 1,000T` excl. index), `SKILL.md < 1,200T`, non-template `references/**/*.md < 1,500T`.
 - **Discovery ceilings**: Keep `AGENTS.md` + discovery `< 5,000T` per scope and `supagents < 2,000T` per [context](../../dot-cli/references/context.md).
 
 ### Authoring deltas and readability
@@ -39,6 +39,6 @@ Keep discovery compact and load procedures on demand.
 
 ## Promotion and portability
 
-- **First-party helpers**: Put reusable helpers for `fmind/dot` skills under `dot tool <domain> <action>` as compiled Go packages.
-- **Portable exports**: For non-`fmind/` projects and standalone exports, copy self-contained templates, stdlib `python3 -I` scripts (`3.10+`), or PEP 723 `uv` scripts without depending on `dot`.
+- **First-party helpers**: Put reusable stateful helpers with retries, MIME, or read-back checks under `dot tool <domain> <action>` (`github`, `gws`, `mail`, `mise`).
+- **Portable scripts**: Keep deterministic math, SVG, and bundling helpers as self-contained `python3 -I` scripts (`3.10+`) or PEP 723 `uv` scripts under `scripts/` or `templates/` without depending on `dot`.
 - **Verify**: Relocate cleanly, update links, wire symlinks via `dot-skills`, and run `mise run check:skills`.

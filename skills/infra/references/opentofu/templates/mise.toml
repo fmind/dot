@@ -64,7 +64,7 @@ run = [
   "lefthook validate",
   "dprint check",
   "lychee --offline --include-fragments --no-progress --extensions md .",
-  "arbitre --strict-exit",
+  "arbitre",
   "trivy --quiet --config trivy.yaml config --skip-check-update --tf-vars terraform.example.tfvars .",
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",

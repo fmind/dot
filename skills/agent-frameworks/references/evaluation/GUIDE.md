@@ -72,7 +72,7 @@ Use an autonomous experiment loop only with a fast, deterministic metric (prompt
 
 - [Anthropic agent evaluation](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)
 - [mlflow/skills](https://github.com/mlflow/skills) (`mlflow-evaluation`, vetted per [vendor-skill policy](../../../agent-harnesses/references/vendor-skills.md))
-- [agents-cli](../agents-cli/GUIDE.md)
+- [agents-cli](../agents-cli.md)
 - [observability](../../../python/references/observability.md)
 - [skillify](../../../skillify/SKILL.md)
 - [AI red team](../../../code-security/references/ai-red-team/GUIDE.md)

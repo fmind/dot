@@ -3,64 +3,26 @@ name: aws
 description: "Operate AWS accounts, SSO, IAM, S3, and ECS via aws."
 ---
 
-# Amazon Web Services CLI
+# AWS CLI Guardrails
 
-Operate AWS accounts, IAM, S3, ECS, and CloudWatch with `aws`.
+Pin `awscli` per project via `mise use --pin awscli` (not installed globally in `fmind/dot`).
 
-`awscli` is not globally installed in `fmind/dot`, so pin it per project with `mise use --pin awscli` or verify `command -v aws`.
+## Auth and Scoping
 
-## Workflow
-
-### 1. Verify profile and identity
-
-- Never assume roles or run under ambiguous profiles.
-- Sign in via IAM Identity Center or interactive login (`--remote` headless) rather than static keys.
-
-```bash
-aws sso login --profile <profile>
-# or interactive browser login:
-aws login --profile <profile>
-aws sts get-caller-identity --profile <profile> --output json --no-cli-pager
-aws configure list-profiles
-```
-
-### 2. Pin `--profile` and `--region` on bounded reads
-
-- Pass `--profile` and `--region` on every call so env vars cannot redirect targets.
-- Pair server filters, `--max-items`, and JMESPath `--query` before mutating.
-
-```bash
-aws ecs list-clusters --profile <profile> --region <region> --max-items 20 --output json --no-cli-pager
-```
-
-### 3. Authorize mutations
-
-- Require explicit approval before resource creation, security group edits, IAM changes, or deletions.
+- **SSO or interactive login**: Use `aws sso login` or `aws login` (`--remote` headless) instead of static keys, and verify `aws sts get-caller-identity` first.
+- **Pin `--profile` and `--region`**: Pass both on every call so ambient env vars cannot redirect targets, and request approval before mutations, security group edits, IAM changes, or deletes.
 
 ## Gotchas
 
-- **`--query` filters client-side**: Pair it with `--max-items` (`--page-size` sets HTTP pages), keep `NextToken`, and flag capped results partial.
-- **Structured errors without `--debug`**: Pass `--no-cli-pager --cli-error-format json` for `Code` and `Message` errors.
-- **Failures are findings**: Report `AccessDeniedException` or missing roles directly instead of escalating IAM.
+- **`--query` filters client-side**: Pair with `--max-items`, keep `NextToken`, pass `--no-cli-pager --cli-error-format json` for structured errors, and report `AccessDeniedException` without escalating IAM.
+- **Disable toolkit hints**: `fmind/dot` exports `AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED=true`, so set it on unconfigured hosts and never run `aws configure agent-toolkit --yes`.
 
 ## Official Skills
 
-- **Inspect before installing**: Follow [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md) for the [AWS Agent Toolkit](https://docs.aws.amazon.com/agent-toolkit/latest/userguide/).
-- **Disable toolkit hints**: `fmind/dot` sets `AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED=true` globally in `dot_config/mise/config.toml` and `dot_config/fish/conf.d/env.fish`, so export it on unconfigured hosts.
-- **Never auto-configure**: Never run `aws configure agent-toolkit --yes`.
-
-```bash
-aws agent-toolkit list-available-skills
-# search or inspect a specific skill:
-aws agent-toolkit search-skills <query>
-aws agent-toolkit get-skill-metadata <skill>
-aws agent-toolkit get-skill-file <skill> <path>
-```
+- Inspect [AWS Agent Toolkit](https://docs.aws.amazon.com/agent-toolkit/latest/userguide/) via `aws agent-toolkit list-available-skills` and vet per [vendor-skills](../../agent-harnesses/references/vendor-skills.md).
 
 ## Documentation
 
 - [AWS CLI User Guide](https://docs.aws.amazon.com/cli/latest/userguide/)
 - [AWS CLI Command Reference](https://docs.aws.amazon.com/cli/latest/)
-- [AWS CLI releases](https://github.com/aws/aws-cli/releases)
 - [infra/opentofu](../../infra/references/opentofu/GUIDE.md)
-- [code-security](../../code-security/SKILL.md)

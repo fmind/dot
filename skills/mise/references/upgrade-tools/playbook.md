@@ -4,13 +4,15 @@ Per-ecosystem commands for [upgrade-tools](GUIDE.md): bump, re-lock, pass `mise 
 
 ## mise (`mise.toml`, `mise.lock`)
 
-- In `fmind/dot`, run `mise run upgrade`. Under `[tool_config] locked = true`, lock bumped `tool@version` specs before `mise install` with `dot tool mise upgrade` (retaining prior installs past the 24h default).
-- Pass `--exclude <tool>` for holds, `--dry-run` to preview, and align `.python-version` and CI pins with `mise.toml`.
+- In `fmind/dot`, run `mise run upgrade`. Under `[tool_config] locked = true`, lock bumped `tool@version` specs before `mise install` (retaining prior installs past the 24h default).
+- Roll back failed installs with `git checkout -- mise.toml mise.lock`, and align `.python-version` and CI pins with `mise.toml`.
 - Managed workstations use `self_update.auto = true` (weekly, 48h cooldown), raising `min_version` only for required features or CVEs (`install.sh`, `mise.toml`, workflows, and templates together in `fmind/dot`).
 
 ```bash
-dot tool mise upgrade --dry-run
-dot tool mise upgrade --exclude <tool>
+specs=$(mise outdated --bump --no-global --json | jq -r 'to_entries[] | select(.key != "<exclude-tool>") | "\(.key)@\(.value.bump // .value.latest)"')
+# shellcheck disable=SC2086
+[ -z "$specs" ] || { mise lock --yes $specs && mise install; }
+# roll back on install failure: git checkout -- mise.toml mise.lock
 # CVEs (add --minimum-release-age 0d briefly only for urgent CVEs):
 dot tool mise audit
 mise lock --yes <tool>@<version> && mise install

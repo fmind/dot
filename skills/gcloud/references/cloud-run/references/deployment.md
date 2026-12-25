@@ -45,7 +45,7 @@ trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform linux/am
 ### 5. Deploy privately and verify
 
 - Pin [secret versions](https://docs.cloud.google.com/run/docs/configuring/services/secrets) (never `latest`). Cloud Run injects `PORT`.
-- Verify via [verify-private](../templates/verify-private/main.go) and [probe-candidate](../templates/probe-candidate/main.go) on Go, or [verify-private.py](../templates/verify-private.py) and [probe-candidate.py](../templates/probe-candidate.py) on Python (`401`/`403` unauth, `200` auth).
+- Verify IAM and resolve tags with shared [verify-private.jq](../templates/verify-private.jq), and probe with [probe-candidate](../templates/probe-candidate/main.go) (Go) or [probe-candidate.py](../templates/probe-candidate.py) (Python) for `401`/`403` unauth and `200` auth.
 
 ```bash
 PROJECT="<project>" REGION="<region>" SERVICE="<slug>"
@@ -57,9 +57,15 @@ gcloud run deploy "$SERVICE" --project="$PROJECT" --image="$IMAGE" --region="$RE
 gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format=json > tmp/service.json
 gcloud run services get-iam-policy "$SERVICE" --project "$PROJECT" --region "$REGION" --format=json > tmp/service-iam.json
 gcloud projects get-iam-policy "$PROJECT" --format=json > tmp/project-iam.json
-# Python: replace `go run` with `python3 -I` and `verify-private.py` / `probe-candidate.py`.
-go run ./.github/scripts/verify-private tmp "$SERVICE"
-go run ./.github/scripts/verify-private --resolve-candidate candidate tmp > tmp/candidate.env
+jq -ern -f .github/scripts/verify-private.jq \
+  --arg mode verify --arg service "$SERVICE" \
+  --slurpfile svc tmp/service.json \
+  --slurpfile svc_iam tmp/service-iam.json \
+  --slurpfile proj_iam tmp/project-iam.json
+jq -ern -f .github/scripts/verify-private.jq \
+  --arg mode resolve --arg tag candidate \
+  --slurpfile svc tmp/service.json > tmp/candidate.env
+# Python: replace `go run ./.github/scripts/probe-candidate` with `python3 -I .github/scripts/probe-candidate.py`.
 while IFS='=' read -r key val; do
   case "$key" in
     url) CANDIDATE_URL="$val" ;;
@@ -84,8 +90,8 @@ go run ./.github/scripts/probe-candidate --check-unauth --audience "$SERVICE_URL
 ### 7. Wire on-demand deploy and CD
 
 - Validate `IMAGE_REF` matches `@sha256:[0-9a-f]{64}$` and keep `deploy` out of hooks.
-- Copy [deploy-go.yml](../templates/deploy-go.yml) (plus `verify-private/main.go` and `probe-candidate/main.go`) on Go repos into `.github/workflows/cd.yml` and `.github/scripts/`.
-- On Python repos, copy [deploy.yml](../templates/deploy.yml) (plus `verify-private.py` and `probe-candidate.py`) instead.
+- Copy [deploy-go.yml](../templates/deploy-go.yml) (plus `verify-private.jq` and `probe-candidate/main.go`) on Go repos into `.github/workflows/cd.yml` and `.github/scripts/`.
+- On Python repos, copy [deploy.yml](../templates/deploy.yml) (plus `verify-private.jq` and `probe-candidate.py`) instead.
 - Create the service once manually (`--no-traffic` fails on new services).
 - Set `GCP_*`, `CLOUDRUN_SERVICE`, and `ENABLE_DEPLOY_CLOUDRUN=true`, align `gcloud_version`, and keep `ci` on `permissions: contents: read` ([github/ci-cd](../../../../github/references/ci-cd/GUIDE.md)).
 

@@ -43,6 +43,7 @@ Defer to repository-specific qualification skills (such as `dot-release`), cover
 
 - [diff-review](references/diff-review.md): Review a diff, branch, or PR read-only: test strength, scope creep, and ranked findings.
 - [http-probing](references/http-probing.md): Probe HTTP with xh, run hurl smoke checks, query DNS with doggo.
+- [repo-audit](references/repo-audit.md): Whole-repo audit dimensions for dead code, clones, sizing, and security.
 - [smoke](references/smoke.md): Smoke-test every repo task and CLI command, treating warnings as failures.
 - [update-ignores](references/update-ignores.md): Audit and fix .gitignore, .ignore, .dockerignore, and tool excludes for the stack.
 

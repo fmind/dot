@@ -1,3 +1,8 @@
+---
+name: authoring
+description: "Design rules, privilege bounds, and 4-block blueprint for reviewer supagents."
+---
+
 # Authoring Zero-Hallucination Reviewer Supagents
 
 Static reviewer `supagents` load with clean context (`excludeDefaultComponents: true`, `inheritCustomizations: false`) and no progressive disclosure.

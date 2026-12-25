@@ -12,7 +12,7 @@ Verify public contracts across real process, HTTP, or protocol boundaries in `pa
 
 ## Living Context and `go-claims`
 
-- Record agreed system boundaries, non-goals, and cross-test assumptions in a hand-written `claims/CONTEXT.md` matching [spec](../../../../spec/SKILL.md).
+- Record agreed system boundaries, non-goals, and cross-test assumptions in a hand-written `claims/CONTEXT.md` matching [spec](../../../../docs/references/spec/GUIDE.md).
 - Pair every happy-path test with a refusal, malformed-input, or fail-closed boundary test using literal expected values.
 - Layer `github.com/fmind/go-claims` on `package <pkg>_test` for deterministic Markdown (`claims/*.md`) and JSON (`claims/json/*.json`) reporting without changing test isolation.
 - Put claim tests in `claim_<domain>_test.go` using `claims.Module`, `claims.Spec`, `claims.Todo`, and `claims.Mask`, calling `c.*` rather than outer `t.*` for `Todo` isolation and `<tmp>/` scrubbing.

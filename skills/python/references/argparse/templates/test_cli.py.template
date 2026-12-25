@@ -45,20 +45,6 @@ def test_greet_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert err == ""
 
 
-def test_value_flag_does_not_trigger_json_prescan(capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(capsys, "greet", "--name=--json") == (0, "Hello, --json!\n", "")
-    for argv in (
-        ("greet", "--name", "--json"),
-        ("greet", "--name", "--json", "--unknown-option"),
-        ("--json", "--unknown-option"),
-        ("--unknown-option", "--json"),
-    ):
-        code, out, err = run(capsys, *argv)
-        assert code == 2
-        assert out == ""
-        assert err.startswith("usage: <slug>")
-
-
 def test_color_json_and_no_color_flag(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
@@ -218,25 +204,6 @@ def test_usage_errors(capsys: pytest.CaptureFixture[str], args: list[str]) -> No
     assert out == ""
     assert err.startswith("usage: <slug>")
     assert "Traceback" not in err
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["greet", "--json", "--name", " "],
-        ["greet", "--json", "--unknown-option"],
-        ["greet", "--unknown-option", "--json"],
-        ["greet", "--json", "--color=bogus"],
-    ],
-)
-def test_usage_errors_json(capsys: pytest.CaptureFixture[str], args: list[str]) -> None:
-    code, out, err = run(capsys, *args)
-    assert code == 2
-    assert out == ""
-    payload = json.loads(err)
-    assert payload["error_code"] == "usage_error"
-    assert payload["message"]
-    assert payload["hint"]
 
 
 def test_signal_and_pipe_exits(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

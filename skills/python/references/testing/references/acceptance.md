@@ -6,7 +6,7 @@ Use `tests/claims/` for black-box acceptance specs on apps, CLIs, APIs, and agen
 
 ### Documentation ownership
 
-- **Design docs**: `README.md` owns setup, [spec](../../../../spec/SKILL.md) owns drafts, and [spec-prd](../../../../docs/references/spec-prd.md) plus [adr-rfc](../../../../docs/references/adr-rfc.md) own PRDs and decisions.
+- **Design docs**: `README.md` owns setup, [spec](../../../../docs/references/spec/GUIDE.md) owns drafts, and [spec-prd](../../../../docs/references/spec-prd.md) plus [adr-rfc](../../../../docs/references/adr-rfc.md) own PRDs and decisions.
 - **Global context**: Keep boundaries, data flow, non-goals, and cross-claim rationale in a hand-written `claims/CONTEXT.md` untouched by pruning.
 - **No duplicates**: Skip hand-written Markdown scenario trees and `.feature` files.
 

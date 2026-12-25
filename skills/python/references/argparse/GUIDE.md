@@ -23,7 +23,8 @@ Apply [engineering/cli-contracts](../../../engineering/references/cli-contracts.
 
 - **Single-file scripts**: Use [script](../script/GUIDE.md).
 - **Starter code**: Layer onto [foundation](../foundation/GUIDE.md) using [init-cli.py](templates/init-cli.py) at `src/<package>/__init__.py` and [main.py.template](templates/main.py.template) at `src/<package>/__main__.py`.
-- **Default shape**: Keep lazy `--version` via `importlib.metadata`, `--color` (`auto`, `always`, `never`), `--no-color`, `use_color`/`style`/`write_json`/`write_json_error`, `-h`/`--help`, and exit `2` on bare `<slug>`.
+- **Default shape**: Keep [init-cli.py](templates/init-cli.py) lean with lazy `--version`, `--color`, `--no-color`, `use_color`/`style`/`write_json`/`write_json_error`, and exit `2` on bare `<slug>`.
+- **No pre-parse scanning**: Stdlib `argparse` owns exit `2` usage errors while `--json` envelopes cover post-parse failures.
 - **Optional helpers**: Drop subparsers for single-command tools, add [completions](references/completions.md) only when needed, and split `formatting.py` past ~200 lines.
 - **Entry point and tests**: Wire `<slug> = "<package>:main"` under `[project.scripts]`, add `patch = ["subprocess"]` only with `pytest-cov`, and copy [test_smoke.py.template](templates/test_smoke.py.template) and [test_cli.py.template](templates/test_cli.py.template).
 - **Acceptance specs**: Add `pytest-claims` specs under `tests/claims/` per [testing/acceptance](../testing/references/acceptance.md) past tiny utilities.
@@ -45,7 +46,7 @@ uv run <slug> greet
 ### 4. Test streams and snapshot `--help`
 
 - Test `main([...])` in-process with `capsys` across exits `0`, `1`, `2`, and `130`, help and version, and piped/`NO_COLOR`/`CLICOLOR=0`.
-- Cover `--json` including structured stderr error envelopes, error redaction, and one `python -m <package>` smoke test.
+- Cover `--json` including structured stderr error envelopes for post-parse failures, error redaction, and one `python -m <package>` smoke test.
 - Snapshot multi-command `--help` under `NO_COLOR=1` and `COLUMNS=80`.
 
 ## Gotchas

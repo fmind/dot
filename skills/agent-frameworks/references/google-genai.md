@@ -20,7 +20,7 @@ See [request contracts](request-contracts.md#gemini) for tiers, limits, `continu
 
 ### 2. Authenticate via ADC
 
-- Run `dot login gcp` to preserve ADC scopes (never `agents-cli login` per [agents-cli](agents-cli/GUIDE.md#gotchas)).
+- Run `dot login gcp` to preserve ADC scopes (never `agents-cli login` per [agents-cli](agents-cli.md#gotchas)).
 - Use attached SAs or impersonation in deploys and [gcloud](../../gcloud/SKILL.md) for IAM and APIs.
 - Only when ADC is impossible and requested, inject an `aiplatform.googleapis.com`-restricted key via `dot secret` or `x-goog-api-key`.
 

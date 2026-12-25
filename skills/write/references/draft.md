@@ -9,13 +9,13 @@ Build a fast, shareable draft for big documents, slide decks, or multi-tab workb
 
 Skip drafting for short emails, chat messages, quick notes, offline HTML prototypes ([write/html](html/GUIDE.md)), or locked briefs.
 
-Follow [spec](../../spec/SKILL.md) for feature specs bound for executable `tests/claims/` or Go `claim_*_test.go`.
+Follow [spec](../../docs/references/spec/GUIDE.md) for feature specs bound for executable `tests/claims/` or Go `claim_*_test.go`.
 
 ## Core Principles
 
 ### Alignment and medium
 
-- **Align first**: Follow [humanize](../../humanize/SKILL.md#align-first--offer-variants) when audience, goal, facts, or register are unclear, or test variants via [calibrate](../../calibrate/SKILL.md).
+- **Align first**: Follow [humanize](../../humanize/SKILL.md#align-first--offer-variants) when audience, goal, facts, or register are unclear, or test variants via [calibrate](../../humanize/references/calibrate/GUIDE.md).
 - **Draft Workspace files natively**: Use [write/doc](doc/GUIDE.md), [write/slides](slides/GUIDE.md), or [write/sheets](sheets/GUIDE.md) with a `[DRAFT] ` title prefix.
 
 ### Stamps, proof, and visuals
@@ -56,7 +56,7 @@ umask 077 && SCRATCH="$(mktemp -d)"
 
 ## Documentation
 
-- [calibrate](../../calibrate/SKILL.md)
-- [spec](../../spec/SKILL.md)
+- [calibrate](../../humanize/references/calibrate/GUIDE.md)
+- [spec](../../docs/references/spec/GUIDE.md)
 - [write](../SKILL.md)
 - [proposal](../../proposal/SKILL.md)

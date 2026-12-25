@@ -1,6 +1,6 @@
 ---
 name: calibrate
-description: "Calibrate voice, layout, and tone with slice variants, edit diffs, and promote lessons (/calibrate)."
+description: "Calibrate voice, layout, and tone with slice variants, edit diffs, and promote lessons."
 ---
 
 # Calibrate Style, Voice, and Visuals
@@ -9,19 +9,19 @@ Calibrate slides, docs, sheets, emails, chat, READMEs, PRs, and proposals to the
 
 Distill critiques into single-owner principles, gotchas, and examples (never rigid templates), archive rounds locally, and run a blind smoke test.
 
-Baseline rules live in [humanize](../humanize/SKILL.md).
+Baseline rules live in [humanize](../../SKILL.md).
 
 ## Core Principles
 
 ### Alignment and slices
 
-- **Align first (Step 0)**: Confirm audience, goal, provable facts, and register per [humanize](../humanize/SKILL.md#align-first--offer-variants) before generating variants.
+- **Align first (Step 0)**: Confirm audience, goal, provable facts, and register per [humanize](../../SKILL.md#align-first--offer-variants) before generating variants.
 - **Calibrate slices first**: On large deliverables, calibrate a vertical slice first (3 hardest slides, doc Page 1, or `Overview` tab), then expand the winner to `2A`.
 - **Offer distinct choices**: Offer 3+ variants (`1A`/`1B`/`1C`) or Mode B (human-edit diff) on sent work to reduce review fatigue.
 
 ### Generalization and isolation
 
-- **Generalize without overfitting**: Capture the _why_ as single-owner principles, gotchas, or examples in [humanize](../humanize/SKILL.md), and never duplicate rules or word lists.
+- **Generalize without overfitting**: Capture the _why_ as single-owner principles, gotchas, or examples in [humanize](../../SKILL.md), and never duplicate rules or word lists.
 - **Keep rounds clean and isolated (`//`)**: Follow [round-layout](references/round-layout.md) for `.agents/calibrations/YYYY-MM-DD_<slug>/`, plain `127.0.0.1` directory listings (no `index.html`), UTF-8 HTML previews, and parallel isolation.
 
 ## Workflow
@@ -33,7 +33,7 @@ For Mode B (human-edit diff on sent work), pair `draft.md` and `sent.md` per [ro
 ### 1. Scope and record
 
 - Resolve Step 0 and save `PROMPT.md` in `.agents/calibrations/YYYY-MM-DD_<slug>/`.
-- Validate [write/draft](../write/references/draft.md) (`DRAFT`-stamped) before [write](../write/SKILL.md) on big decks, docs, and sheets.
+- Validate [write/draft](../../../write/references/draft.md) (`DRAFT`-stamped) before [write](../../../write/SKILL.md) on big decks, docs, and sheets.
 
 ### 2. Generate 3+ distinct variants
 
@@ -56,9 +56,9 @@ python3 -I -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YY
 
 ### 5. Promote, smoke-test, and commit
 
-- Re-read target files, then promote lessons to one canonical owner via [lesson-learned](../skillify/references/lesson-learned.md) within context budgets.
+- Re-read target files, then promote lessons to one canonical owner via [lesson-learned](../../../skillify/references/lesson-learned.md) within context budgets.
 - Run a fresh blind subagent on a _different_ synthetic topic, verify renders and Vale, and run `fmind-review-human` (`fmind-review-visuals` on renders).
-- Apply dotfiles when relevant, create one scoped Conventional Commit ([git-delivery](../git-delivery/SKILL.md)), and never push without approval.
+- Apply dotfiles when relevant, create one scoped Conventional Commit ([git-delivery](../../../git-delivery/SKILL.md)), and never push without approval.
 
 ```bash
 dot context --project .
@@ -71,6 +71,6 @@ mise run apply
 ## Documentation
 
 - [round-layout](references/round-layout.md)
-- [humanize](../humanize/SKILL.md)
-- [skillify](../skillify/SKILL.md)
-- [subagent](../subagent/SKILL.md)
+- [humanize](../../SKILL.md)
+- [skillify](../../../skillify/SKILL.md)
+- [subagent](../../../subagent/SKILL.md)

@@ -34,7 +34,7 @@ Pair with [monitoring.tf](templates/monitoring.tf) for declarative resources, [e
 
 ### 4. Pair Billing Budgets with hard ceilings
 
-- Configure `google_billing_budget` alerts at 50%, 80%, and 100% actual plus 100% forecast spend, wired to both notification channels and **Pub/Sub** per [finops](../../../finops/SKILL.md).
+- Configure `google_billing_budget` alerts at 50%, 80%, and 100% actual plus 100% forecast spend, wired to both notification channels and **Pub/Sub** per [finops](../../../proposal/references/finops.md).
 - Remember budgets notify only and never stop spend, so pair them with Cloud Billing spend caps, Cloud Run `maxScale`, and **Service Usage** API consumer quota overrides for Vertex AI and compute.
 
 ## Bounded Diagnostics

@@ -23,7 +23,7 @@ Keep each runbook scannable in under 2 minutes with verified, copy-pasteable com
 Run a brief Go/No-Go check before first production traffic or a major cutover.
 
 - **SLOs and alerts**: Confirm availability and latency SLOs wire to burn-rate alerts and trace-correlated JSON logs.
-- **Cost ceilings**: Pair 50%, 80%, and 100% billing alerts with hard quotas and caps, such as `max-instances` on GCP, per [finops](../../finops/SKILL.md).
+- **Cost ceilings**: Pair 50%, 80%, and 100% billing alerts with hard quotas and caps, such as `max-instances` on GCP, per [finops](../../proposal/references/finops.md).
 - **Access and secrets**: Keep services private by default with least-privilege runtime identities and version-pinned secrets, such as IAP and Secret Manager on GCP.
 - **Probes and rollbacks**: Verify `/health` and `/ready` on the candidate digest, backup restores, and a rehearsed rollback command.
 

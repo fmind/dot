@@ -1,3 +1,8 @@
+---
+name: sheets
+description: "Multi-tab executive and operational Google Sheets presentation examples."
+---
+
 # Google Sheets Examples (`write/sheets`)
 
 Calibrated presentation grammar for multi-tab executive and operational workbooks, leaving Sheets API mechanics (`addTable`, filter-safe widths, `RAW` vs `USER_ENTERED`, locale, and error checks) to [write/sheets](../../../write/references/sheets/GUIDE.md).

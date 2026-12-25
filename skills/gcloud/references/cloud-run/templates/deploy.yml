@@ -147,11 +147,17 @@ jobs:
           gcloud run services describe "$CLOUDRUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION" --format=json > "$RUNNER_TEMP/service.json"
           gcloud run services get-iam-policy "$CLOUDRUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION" --format=json > "$RUNNER_TEMP/service-iam.json"
           gcloud projects get-iam-policy "$GCP_PROJECT" --format=json > "$RUNNER_TEMP/project-iam.json"
-          python3 -I .github/scripts/verify-private.py "$RUNNER_TEMP" "$CLOUDRUN_SERVICE"
+          jq -ern -f .github/scripts/verify-private.jq \
+            --arg mode verify --arg service "$CLOUDRUN_SERVICE" \
+            --slurpfile svc "$RUNNER_TEMP/service.json" \
+            --slurpfile svc_iam "$RUNNER_TEMP/service-iam.json" \
+            --slurpfile proj_iam "$RUNNER_TEMP/project-iam.json"
       - name: Resolve the candidate revision
         id: candidate
         run: |
-          python3 -I .github/scripts/verify-private.py --resolve-candidate "$CANDIDATE_TAG" "$RUNNER_TEMP" > "$RUNNER_TEMP/candidate.env"
+          jq -ern -f .github/scripts/verify-private.jq \
+            --arg mode resolve --arg tag "$CANDIDATE_TAG" \
+            --slurpfile svc "$RUNNER_TEMP/service.json" > "$RUNNER_TEMP/candidate.env"
           revision="$(sed -n 's/^revision=//p' "$RUNNER_TEMP/candidate.env")"
           image="$(gcloud run revisions describe "$revision" --project "$GCP_PROJECT" --region "$GCP_REGION" --format='value(spec.containers[0].image)')"
           [[ "$image" == "$IMAGE" ]] || { echo "Candidate revision does not run the verified digest" >&2; exit 1; }

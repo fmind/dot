@@ -2,7 +2,7 @@
 
 Use inline portable Mermaid diagrams in `[DRAFT]` briefs and `README.md` so teammates grasp the project shape before reading generated claims.
 
-Syntax, theming, and renderer details live in [mermaid](../../diagrams-as-code/references/mermaid/GUIDE.md). Keep `claims/CONTEXT.md` prose-only using [CONTEXT.md](../templates/CONTEXT.md).
+Syntax, theming, and renderer details live in [mermaid](../../../../diagrams-as-code/references/mermaid/GUIDE.md). Keep `claims/CONTEXT.md` prose-only using [CONTEXT.md](../templates/CONTEXT.md).
 
 ## The 4-Diagram Spec Toolkit
 
@@ -19,7 +19,7 @@ Syntax, theming, and renderer details live in [mermaid](../../diagrams-as-code/r
 - **Check dark mode on `C4Context`**: Test both themes before relying on `C4Context`, defaulting to `flowchart LR` for dark-mode safety.
 - **Keep labels plain**: Use 2 to 3 plain words per box and move flags, schemas, and claim IDs into tables below.
 - **Skip `requirementDiagram`**: Generated `claims/*.md` tables already own requirement traceability without SysML boilerplate.
-- **Escalate only when earned**: Stay on inline Mermaid by default and switch to [typst](../../diagrams-as-code/references/typst.md) only on demand for branded diagrams.
+- **Escalate only when earned**: Stay on inline Mermaid by default and switch to [typst](../../../../diagrams-as-code/references/typst.md) only on demand for branded diagrams.
 
 ## Linking Diagrams to Claims
 
@@ -63,7 +63,7 @@ mermaid render --format ascii --color auto < diagram.mmd
 
 ## Documentation
 
-- [spec](../SKILL.md)
+- [spec](../GUIDE.md)
 - [CONTEXT.md template](../templates/CONTEXT.md)
-- [mermaid](../../diagrams-as-code/references/mermaid/GUIDE.md)
-- [diagrams-as-code](../../diagrams-as-code/SKILL.md)
+- [mermaid](../../../../diagrams-as-code/references/mermaid/GUIDE.md)
+- [diagrams-as-code](../../../../diagrams-as-code/SKILL.md)

@@ -1,3 +1,8 @@
+---
+name: slides
+description: "16:9 Google Slides story deck and visual layout examples."
+---
+
 # Slide Deck Examples (draft and write)
 
 Targets for 16:9 Google Slides decks: short 2 to 5 word bold titles + 1-line lead, varied soft-pastel layouts, zero prose paragraphs, zero emojis, and zero invented metrics.

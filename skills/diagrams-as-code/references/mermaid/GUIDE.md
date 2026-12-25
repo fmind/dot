@@ -60,7 +60,7 @@ mermaid render diagram.mmd --format svg --warnings > diagram.svg
 ### 5. Render in GitHub and Zensical
 
 - **GitHub and Zensical**: Ship inline portable fences. For v13-only types, pair light/dark SVGs via `<picture>` or frame on `#FFFFFF`. Details live in [features and rendering](references/features-and-rendering.md).
-- **Preview and rasterize**: Use `zensical serve` or CLI ASCII over Neovim `live-preview.nvim`, and rasterize SVGs with Typst (`--format png --ppi 192`).
+- **Preview and rasterize**: Use `zensical serve` or CLI ASCII, and rasterize SVGs with Typst (`--format png --ppi 192`).
 
 ## Gotchas
 

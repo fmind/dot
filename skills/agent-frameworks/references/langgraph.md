@@ -1,56 +1,29 @@
 ---
 name: langgraph
-description: "Build durable LangGraph workflows, checkpoints, streaming, and interrupts."
+description: "Guardrails for LangGraph and LangChain checkpoints, interrupts, middleware, and official skills."
 ---
 
-# LangGraph
+# LangGraph & LangChain Guardrails
 
-Hand-write `StateGraph` topology only beyond a tool loop (pre-routing classification, parallel fan-out, deterministic steps between LLM calls).
+Secondary Python framework tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs.
 
-[langchain](langchain.md)'s `create_agent` compiles a graph usable as a `StateGraph` node with middleware intact.
+Prefer `langchain`'s `create_agent` with built-in middleware over custom wrappers, and use `langchain.mcp` (never `langchain-mcp-adapters`) per [mcp](mcp/GUIDE.md).
 
-## Workflow
+## Guardrails
 
-### 1. Choose persistence and durability
-
-- Keep `InMemorySaver` strictly to tests, installing `langgraph` plus `langgraph-checkpoint-sqlite`, `-postgres` (call `.setup()` and keep `thread_id` < 255 chars), or `-mongodb`.
-- Isolate threads per user and test resume across a process restart.
-- Set durability per run: `durability="sync"` for critical writes, `"async"` by default, and `"exit"` only when crash loss of intermediate steps is acceptable.
-
-### 2. Interrupt safely and declare node policies
-
-- Pair `interrupt()` with `Command(resume=...)` (`langgraph.types`) on the same thread, keeping prior side effects idempotent because resuming replays the node from start.
-- Declare `retry_policy=RetryPolicy(...)` and `timeout=TimeoutPolicy(run_timeout=..., idle_timeout=...)` on async `add_node` calls (sync raises `ValueError`, timeout raises retriable `NodeTimeoutError`).
-- Avoid deprecated `step_timeout` on `invoke()`/`stream()`, and handle failures with `error_handler=` (parameter typed `NodeError` with `.error`, returning a `Command`) instead of per-node `try/except`.
-
-### 3. Drain cleanly on shutdown and stream events
-
-- Pass `control=RunControl()` (`langgraph.runtime`), call `request_drain()` on SIGTERM (stops after the superstep with `GraphDrained`), and resume via `invoke(None, config)`.
-- Prefer `stream()` or `astream()` with `stream_mode` (works on local `Pregel` and `RemoteGraph`) or local `astream_events(..., version="v2")`.
-- Skip `version="v3"`, since `langchain-core` deprecated it in docs and `astream_events(..., version="v3")` returns `Awaitable[AsyncGraphRunStream]` rather than an async iterator.
-
-## Gotchas
-
-### Tooling and builds
-
-- **Older `langsmith` `pytest -W error` crash**: Older pins call deprecated `asyncio.iscoroutinefunction` and crash pytest at startup under `filterwarnings = ["error"]` (even with `-p no:langsmith_plugin`).
-- **Scope the `langsmith` filter**: Add `"ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:langsmith\\._internal\\._beta_decorator"` after `"error"` in `pyproject.toml` on affected pins.
-- **`ty` state and handler workarounds**: Use Pydantic `BaseModel` or `@dataclass` for `StateGraph` state (`TypedDict` fails `ty` against `StateLike`).
-- Mark `add_node(..., error_handler=...)` with `# ty: ignore[invalid-argument-type]`.
-- **Linux `aarch64` builds**: Avoid `--only-binary :all:`, which skips `zstandard` sdist builds and backtracks `langsmith`.
-
-### Interrupts and checkpoints
-
-- **Interrupt handling**: Never catch `interrupt()` broadly with bare `except`, and keep `interrupt()` call order fixed inside a node because resume answers match by call index.
-- **Checkpoints are durable data**: Prompts, outputs, and state persist across deploys, so keep secrets out of state, enforce access and retention, and rehearse schema migrations on copies.
+- **No in-memory persistence in prod**: Keep `InMemorySaver` strictly to tests, isolate `thread_id` per user, and keep secrets out of durable checkpoints.
+- **Idempotent interrupts**: Pair `interrupt()` with `Command(resume=...)` in fixed call order and make prior side effects idempotent because resume replays nodes from start.
+- **Shutdown and streaming**: Drain cleanly with `RunControl()`, prefer `stream()`/`astream()` with `stream_mode` or `astream_events(..., version="v2")`, and merge streamed `tool_calls` chunks before validating.
+- **Legacy and strict checks**: Replace pre-v1 `create_react_agent`, validate string MCP targets as `http(s)`, and use Pydantic or `@dataclass` state for `ty`.
+- **Test filters**: Under `filterwarnings = ["error"]`, scope `langsmith`'s deprecated `asyncio.iscoroutinefunction` filter narrowly and avoid `--only-binary :all:` on Linux `aarch64`.
 
 ## Official Skills
 
-- [langchain-ai/langchain-skills](https://github.com/langchain-ai/langchain-skills) (`langgraph-fundamentals`, `langgraph-persistence`, `langgraph-human-in-the-loop`, optional `langgraph-cli`), vetted per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md).
+- Vet project-scoped [langchain-ai/langchain-skills](https://github.com/langchain-ai/langchain-skills) (`langgraph-fundamentals`, `langgraph-persistence`, `langgraph-human-in-the-loop`, optional `langgraph-cli`) per [vendor-skills](../../agent-harnesses/references/vendor-skills.md).
 
 ## Documentation
 
-- [Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api)
+- [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api)
 - [Checkpointers](https://docs.langchain.com/oss/python/langgraph/checkpointers)
-- [Interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
-- [Fault tolerance](https://docs.langchain.com/oss/python/langgraph/fault-tolerance)
+- [LangChain Agents](https://docs.langchain.com/oss/python/langchain/agents)
+- [LangChain MCP](https://docs.langchain.com/oss/python/langchain/mcp)

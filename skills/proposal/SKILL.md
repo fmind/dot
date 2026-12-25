@@ -1,13 +1,13 @@
 ---
 name: proposal
-description: "Draft commercial proposals, ROI memos, SOWs, RFP pricing, roadmaps, and WBS/P10-P90 effort estimates."
+description: "Draft proposals, ROI memos, SOWs, RFP pricing, roadmaps, WBS/P10-P90 estimates, and cloud/AI FinOps TCO models, budgets, and spend audits."
 ---
 
 # Proposals, SOWs & Effort Sizing
 
 Deliver executive-ready proposals, SOWs, RFP pricing, roadmaps, and effort estimates without optimism bias, missing overhead, or arithmetic drift.
 
-Delegate wireframes to [write/draft](../write/references/draft.md), prose to [humanize](../humanize/SKILL.md), architecture to [adr-rfc](../docs/references/adr-rfc.md), channel plumbing to [write](../write/SKILL.md), and cloud/AI TCO to [finops](../finops/SKILL.md).
+Delegate wireframes to [write/draft](../write/references/draft.md), prose to [humanize](../humanize/SKILL.md), architecture to [adr-rfc](../docs/references/adr-rfc.md), channel plumbing to [write](../write/SKILL.md), and cloud/AI TCO to [finops](references/finops.md).
 
 ## Workflow
 
@@ -37,10 +37,10 @@ Delegate wireframes to [write/draft](../write/references/draft.md), prose to [hu
 
 ### 5. Verify math deterministically
 
-- Run `dot tool proposal check-estimate` whenever tables or estimates exist, and rerun after any scope, rate, or discount edit.
+- Run [check_estimate.py](scripts/check_estimate.py) whenever tables or estimates exist, and rerun after any scope, rate, or discount edit.
 
 ```bash
-dot tool proposal check-estimate estimate.json --json
+python3 -I ~/.agents/skills/proposal/scripts/check_estimate.py estimate.json --json
 ```
 
 ### 6. Pre-send check
@@ -55,8 +55,16 @@ dot tool proposal check-estimate estimate.json --json
 - **Fixed-price R&D trap**: Gate unverified data or uncurated AI evals with a time-boxed discovery or pilot phase.
 - **Headcount division fallacy**: Derive calendar weeks from the critical path, not person-days divided by headcount.
 
+## Task guides
+
+<!-- guides:start -->
+
+- [finops](references/finops.md): Model cloud/AI TCO and token unit economics, set billing budgets/quotas, and audit non-human spend.
+
+<!-- guides:end -->
+
 ## Documentation
 
 - [NASA Systems Engineering Handbook](https://www.nasa.gov/reference/systems-engineering-handbook/)
-- [finops](../finops/SKILL.md)
+- [finops](references/finops.md)
 - [extract](../extract/SKILL.md)

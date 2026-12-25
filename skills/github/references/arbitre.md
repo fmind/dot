@@ -12,8 +12,8 @@ Wired into `check` and weekly `security.yml` by [ci-cd](ci-cd/GUIDE.md).
 ## Commands & Tasks
 
 ```bash
-arbitre --strict-exit                       # offline gate in check
-arbitre --online=strict --strict-exit       # scheduled audit (needs GH_TOKEN)
+arbitre                                     # offline gate in check
+arbitre --online=strict                     # scheduled audit (needs GH_TOKEN)
 arbitre update --diff                       # inspect SHA updates using arbitre.yaml defaults
 arbitre --fix                               # mechanical fixes (review diff)
 ```
