@@ -2,10 +2,7 @@
 # Docs: https://golangci-lint.run/docs/configuration/file/
 version: "2"
 run:
-  tests: true
   timeout: 10m
-  issues-exit-code: 1
-  relative-path-mode: cfg
   allow-parallel-runners: true
 formatters:
   enable:
@@ -24,7 +21,6 @@ formatters:
         clothe-returns: true
         balance-calls: true
 linters:
-  default: standard
   enable:
     - asasalint
     - asciicheck
@@ -34,6 +30,7 @@ linters:
     - containedctx
     - contextcheck
     - dogsled
+    - dupl
     - dupword
     - durationcheck
     - embeddedstructfieldcheck
@@ -43,9 +40,11 @@ linters:
     - exhaustive
     - exptostd
     - fatcontext
+    - forbidigo
     - funcorder
     - gocheckcompilerdirectives
     - gochecknoinits
+    - gochecksumtype
     - gocognit
     - gocritic
     - godoclint
@@ -54,9 +53,9 @@ linters:
     - goprintffuncname
     - gosec
     - iface
+    - inamedparam
     - interfacebloat
     - iotamixing
-    - loggercheck
     - makezero
     - mirror
     - misspell
@@ -77,8 +76,6 @@ linters:
     - reassign
     - recvcheck
     - revive
-    - sloglint
-    - spancheck
     - testableexamples
     - thelper
     - tparallel
@@ -94,35 +91,53 @@ linters:
     rules:
       - path: _test\.go
         linters:
+          - dupl
           - dupword
           - gocognit
           - gosec
           - nestif
-      - path: (^|/)internal/
-        text: "^(exported|package-comments):"
-        linters:
-          - revive
   settings:
     errcheck:
       check-type-assertions: true
-      check-blank: false
-    errorlint:
-      errorf: true
     exhaustive:
       default-signifies-exhaustive: true
       ignore-types:
         - ^reflect\.Kind$
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^http\.Default(Client|Transport|ServeMux)$
+          pkg: ^net/http$
+          msg: "Avoid net/http globals; construct an explicit client, transport, or mux with timeouts."
+        - pattern: ^log\.(Print|Fatal|Panic)(f|ln)?$
+          pkg: ^log$
+          msg: "Use log/slog instead of the legacy global log package."
+        - pattern: ^rand\.
+          pkg: ^math/rand$
+          msg: "Use math/rand/v2 (or crypto/rand for security) instead of legacy math/rand."
     gocognit:
       min-complexity: 25
     gocritic:
       enabled-tags:
         - diagnostic
         - performance
+        - style
+      # Skip noisy or opinionated checks that conflict with idiomatic Go.
       disabled-checks:
         - filepathJoin
-        - ifElseChain
         - hugeParam
+        - ifElseChain
         - rangeValCopy
+        - regexpSimplify
+        - unnamedResult
+    godoclint:
+      enable:
+        - no-unused-link
+    gomoddirectives:
+      check-module-path: true
+      exclude-forbidden: true
+      go-debug-forbidden: true
+      toolchain-forbidden: true
     gosec:
       config:
         global:
@@ -130,43 +145,84 @@ linters:
           nosec: true
     govet:
       enable-all: true
+      # Skip struct packing churn (fieldalignment) and idiomatic `if err := ...` re-binding (shadow).
       disable:
         - fieldalignment
         - shadow
+    iface:
+      # Skip package-local unused/unusedmethod because shared internal interfaces are consumed across packages.
+      enable:
+        - identical
+        - opaque
+        - unexported
+    interfacebloat:
+      max: 6
     misspell:
       locale: US
       mode: restricted
     nakedret:
       max-func-lines: 0
-    nestif:
-      min-complexity: 5
     nolintlint:
-      allow-unused: false
       require-explanation: true
       require-specific: true
+    recvcheck:
+      # Align with revive marshal-receiver, which requires value receivers on Marshal* methods.
+      exclusions:
+        - "*.MarshalJSON"
+        - "*.MarshalText"
+        - "*.MarshalYAML"
     revive:
       enable-default-rules: true
       rules:
+        # Require doc comments on public packages while keeping internal packages concise.
+        - name: exported
+          exclude:
+            - "**/internal/**"
+        - name: package-comments
+          exclude:
+            - "**/internal/**"
         - name: bool-literal-in-expr
+        - name: comment-spacings
+        - name: confusing-naming
         - name: confusing-results
+        - name: constant-logical-expr
         - name: datarace
         - name: deep-exit
         - name: defer
+        - name: duplicated-imports
         - name: early-return
+        - name: forbidden-call-in-wg-go
         - name: get-return
         - name: identical-branches
+        - name: identical-ifelseif-branches
+        - name: identical-ifelseif-conditions
+        - name: identical-switch-branches
+        - name: identical-switch-conditions
+        - name: import-shadowing
+        - name: inefficient-map-lookup
+        - name: marshal-receiver
+        - name: modifies-value-receiver
         - name: optimize-operands-order
+        - name: redundant-build-tag
         - name: redundant-import-alias
+        - name: redundant-test-main-exit
+        - name: time-date
         - name: time-equal
+        - name: unconditional-recursion
+        - name: unnecessary-if
         - name: use-errors-new
+        - name: use-slices-concat
         - name: useless-break
-    sloglint:
-      context: scope
+        - name: useless-fallthrough
     staticcheck:
+      # Keep -ST1000 so revive package-comments stays the single owner with internal/ exclusion.
       checks:
         - all
         - -ST1000
-        - -ST1003
+    usetesting:
+      context-background: true
+      context-todo: true
+      os-temp-dir: true
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

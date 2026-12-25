@@ -5,6 +5,10 @@ glob_matcher: doublestar
 output: [summary, failure, execution_out]
 pre-commit:
   jobs:
+    - name: sync skill guide indexes
+      glob: "{skills,.agents/skills}/**/*.md"
+      run: go -C dot run ./cmd/tasks skill-contracts --sync
+      stage_fixed: true
     - name: format docs and configs
       glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
       run: dprint fmt --allow-no-files -- {staged_files}
@@ -13,6 +17,14 @@ pre-commit:
       root: dot/
       glob: "**/*.go"
       run: golangci-lint fmt -- {staged_files}
+      stage_fixed: true
+    - name: format Go templates
+      glob: "skills/gcloud/references/cloud-run/templates/**/*.go"
+      run: gofmt -w -- {staged_files}
+      stage_fixed: true
+    - name: format OpenTofu
+      glob: "**/*.{tf,tfvars}"
+      run: tofu fmt -- {staged_files}
       stage_fixed: true
     - name: format Lua
       glob: "**/*.lua"

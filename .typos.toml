@@ -21,11 +21,7 @@ BackgroundColour = "BackgroundColour" # Wails v3 application.WebviewWindowOption
 MITRE = "MITRE" # MITRE ATLAS framework
 PNGs = "PNGs" # plural acronym (split as PN+Gs)
 RTO = "RTO" # Recovery Time Objective
-certifi = "certifi" # Python CA bundle package (built-in for .py only)
 
 [default.extend-words]
 aks = "aks" # Azure Kubernetes Service
 arbitre = "arbitre" # GitHub Actions linter (jdx/arbitre)
-
-[type.py.extend-identifiers]
-settings_customise_sources = "settings_customise_sources" # pydantic-settings BaseSettings API override

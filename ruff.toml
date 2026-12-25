@@ -41,8 +41,5 @@ extend-ignore = [
   "ANN401", # allow explicit Any at dynamic and wire boundaries
 ]
 
-[lint.mccabe]
-max-complexity = 10
-
 [lint.pydocstyle]
 convention = "google"

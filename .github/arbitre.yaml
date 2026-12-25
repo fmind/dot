@@ -7,8 +7,6 @@ update:
   exclude-prereleases: true
   freeze: true
 rules:
-  action-release-cooldown:
-    days: 7
-    level: warn
+  action-release-cooldown: warn
   # GitHub Actions pins stay synchronized across .github/workflows/ and skills/**/templates/ via `mise run upgrade` (`arbitre update`).
   dependabot-missing-actions-update: off

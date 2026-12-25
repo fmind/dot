@@ -5,9 +5,5 @@
 .cache/
 .env*
 !.env.example
-.ruff_cache/
-.ty_cache/
-.venv/
-__pycache__/
 coverage.out
 dist/

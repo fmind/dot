@@ -5,10 +5,8 @@ project_name: dot
 gomod:
   dir: dot
 builds:
-  - id: dot
-    dir: dot
+  - dir: dot
     main: ./cmd/dot
-    binary: dot
     env:
       - CGO_ENABLED=0
     flags:
@@ -23,10 +21,7 @@ builds:
     ldflags:
       - -s -w -X {{ .ModulePath }}/internal/buildinfo.Version={{ .Version }}
 archives:
-  - formats:
-      - tar.gz
-    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    builds_info:
+  - builds_info:
       owner: root
       group: root
       mode: 0o755

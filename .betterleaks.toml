@@ -4,18 +4,12 @@
 minVersion = "2.0.0"
 
 prefilter = '''
-!("git.sha" in attributes) && (
-  startsWithAny(trimPrefix(attributes["path"], "./"), [
-    ".cache/tasks",
-    ".git/",
-    ".ruff_cache/",
-    ".ty_cache/",
-    ".venv/",
-    "dist/",
-    "dot/dist/",
-  ])
-  || attributes["path"] matches `(?:^|/)__pycache__/`
-)
+!("git.sha" in attributes) && startsWithAny(trimPrefix(attributes["path"], "./"), [
+  ".cache/tasks",
+  ".git/",
+  "dist/",
+  "dot/dist/",
+])
 '''
 
 # Historical Git false positives from `betterleaks git` (never weakens working-tree `fs` scans).

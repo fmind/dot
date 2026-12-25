@@ -34,7 +34,7 @@ mindmap
       chezmoi
       mise
       dot
-      dot secret
+      git
 ```
 
 ## Features
