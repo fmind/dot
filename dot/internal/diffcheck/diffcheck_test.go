@@ -262,6 +262,38 @@ linters:
 	if got := diffcheck.CompareGolangciYAML(".golangci.yml", v2ExceptBase, v2StrictDisable); len(got) != 0 {
 		t.Fatalf("generated strict -> disable must not flag weakening, got %+v", got)
 	}
+	nlBase := []byte(`version: "2"
+linters:
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+`)
+	nlDeleted := []byte(`version: "2"
+linters:
+  settings:
+    nolintlint: {}
+`)
+	nlFalse := []byte(`version: "2"
+linters:
+  settings:
+    nolintlint:
+      require-explanation: false
+      require-specific: false
+`)
+	nlWant := []diffcheck.Finding{
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "nolintlint.require-explanation set to false"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "nolintlint.require-specific set to false"},
+	}
+	if diffOut := cmp.Diff(nlWant, diffcheck.CompareGolangciYAML(".golangci.yml", nlBase, nlDeleted)); diffOut != "" {
+		t.Fatalf("nolintlint deletion mismatch (-want +got):\n%s", diffOut)
+	}
+	if diffOut := cmp.Diff(nlWant, diffcheck.CompareGolangciYAML(".golangci.yml", nlBase, nlFalse)); diffOut != "" {
+		t.Fatalf("nolintlint false mismatch (-want +got):\n%s", diffOut)
+	}
+	if got := diffcheck.CompareGolangciYAML(".golangci.yml", nlDeleted, nlFalse); len(got) != 0 {
+		t.Fatalf("adding explicit false when base omitted should not flag, got %+v", got)
+	}
 }
 
 func TestRunDiffCheckEndToEnd(t *testing.T) {

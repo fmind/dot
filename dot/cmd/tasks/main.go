@@ -12,7 +12,6 @@
 //	coverage         Run the Go test suite with merged GOCOVERDIR coverage thresholds
 //	deploy           Atomically install the built dot binary into ~/.local/bin
 //	mise-refresh     Refresh, upgrade, or check the source-owned workstation mise lock
-//	release-secrets  Verify or sync GitHub release environment secrets and v* tag policies
 //	skill-contracts  Validate first-party skill contracts or sync guide indexes
 //	template-pins    Verify or sync template versions against canonical repo pins
 //	theme-pin        Advance the fmind/theme pin in .chezmoiexternal.toml.tmpl
@@ -62,7 +61,6 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 			coverageCmd(onUsage, stdout, stderr),
 			deployCmd(onUsage),
 			miseRefreshCmd(onUsage),
-			releaseSecretsCmd(onUsage, stdout, stderr),
 			skillContractsCmd(onUsage, stdout, stderr),
 			templatePinsCmd(onUsage, stdout, stderr),
 			themePinCmd(onUsage, stdout, stderr),
@@ -219,27 +217,6 @@ func miseRefreshCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 				return checkMiseGlobal(ctx, root, runner.NewOSRunner())
 			}
 			return refreshMiseLock(ctx, root, runner.NewOSRunner(), c.Bool("bump"), tools)
-		},
-	}
-}
-
-func releaseSecretsCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *cli.Command {
-	return &cli.Command{
-		Name:  "release-secrets",
-		Usage: "Verify or sync GitHub release environment secrets and v* tag policies",
-		Flags: []cli.Flag{
-			&cli.BoolFlag{Name: "check", Usage: "Verify remote environments, v* tag policies, and secret names without writing"},
-			&cli.StringSliceFlag{Name: "repo", Usage: "Limit to named repository (repeatable)"},
-		},
-		OnUsageError: onUsage,
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := app.NoArgs(c, ""); err != nil {
-				return err
-			}
-			return runReleaseSecrets(ctx, runner.NewOSRunner(), "", releaseSecretsOptions{
-				Check: c.Bool("check"),
-				Repos: c.StringSlice("repo"),
-			}, stdout, stderr)
 		},
 	}
 }

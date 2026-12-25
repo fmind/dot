@@ -229,6 +229,64 @@ func (c *client) write(ctx context.Context, method, path string, body record) er
 	return err
 }
 
+func redactSecretValue(text, value string) string {
+	if value == "" {
+		return text
+	}
+	text = strings.ReplaceAll(text, value, "[REDACTED]")
+	if trimmed := strings.TrimSpace(value); trimmed != "" && trimmed != value {
+		text = strings.ReplaceAll(text, trimmed, "[REDACTED]")
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		for line := range strings.SplitSeq(value, "\n") {
+			line = strings.TrimSpace(line)
+			if len(line) >= 8 {
+				text = strings.ReplaceAll(text, line, "[REDACTED]")
+			}
+		}
+	}
+	return text
+}
+
+func (c *client) setEnvSecret(ctx context.Context, repository, envName, name, value string) error {
+	ghBin, ok := c.r.Which("gh")
+	if !ok {
+		return errors.New("gh is not on PATH; install it and run `gh auth login`")
+	}
+	args := []string{"secret", "set", name, "--repo", repository, "--env", envName}
+	shown := formatCommand(args)
+	c.logLine(shown)
+	argv := make([]string, 0, len(args)+1)
+	argv = append(argv, ghBin)
+	argv = append(argv, args...)
+	res, err := c.r.Run(ctx, argv, runner.RunOptions{
+		Input:   value,
+		Env:     map[string]string{"GH_PROMPT_DISABLED": "1"},
+		Timeout: ghTimeout,
+		Check:   false,
+	})
+	if err != nil {
+		_, isTimeout := errors.AsType[*errs.TimeoutError](err)
+		if isTimeout || errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("%s: timed out after %d s: %w", shown, int(ghTimeout.Seconds()), err)
+		}
+		return fmt.Errorf("%s: failed to execute gh (%w)", shown, err)
+	}
+	if res.ReturnCode != 0 {
+		rawDetail := res.Stderr
+		if strings.TrimSpace(rawDetail) == "" {
+			rawDetail = res.Stdout
+		}
+		// Redact before truncating so secrets crossing the tail boundary cannot leak a suffix.
+		detail := runner.DiagnosticTail(redactSecretValue(rawDetail, value), 300)
+		if detail == "" {
+			detail = fmt.Sprintf("exit status %d", res.ReturnCode)
+		}
+		return errors.New(shown + ": " + detail)
+	}
+	return nil
+}
+
 func (c *client) deploymentPolicies(ctx context.Context, base, envName string) (matched bool, others []rawRecord, err error) {
 	encoded := url.PathEscape(envName)
 	raw, err := c.apiGet(ctx, base+"/environments/"+encoded+"/deployment-branch-policies?per_page=100", true, "branch_policies")
@@ -493,8 +551,12 @@ func (c *client) fetchPublishingEnvs(ctx context.Context, base string, public bo
 	}
 	for _, item := range items {
 		name, _ := decodeString(item["name"])
-		if slices.Contains(publishingEnvironments, name) {
-			envs[name] = item
+		lower := strings.ToLower(name)
+		if slices.Contains(publishingEnvironments, lower) {
+			if _, dup := envs[lower]; dup {
+				return nil, false, fmt.Errorf("%s/environments: duplicate environment matching %q", base, lower)
+			}
+			envs[lower] = item
 		}
 	}
 	return envs, true, nil
@@ -512,7 +574,26 @@ func (c *client) inspectEnvPolicies(ctx context.Context, base, name string, env 
 	return c.deploymentPolicies(ctx, base, name)
 }
 
-func (c *client) inspectPublishing(ctx context.Context, base string, public bool, report record) (publishingInfo, error) {
+func (c *client) inspectEnvSecrets(ctx context.Context, base, envName string) (map[string]bool, error) {
+	path := base + "/environments/" + url.PathEscape(envName) + "/secrets?per_page=100"
+	raw, err := c.apiGet(ctx, path, true, "secrets")
+	if err != nil {
+		return nil, err
+	}
+	items, err := decodeRecords(raw, path)
+	if err != nil {
+		return nil, err
+	}
+	present := make(map[string]bool, len(items))
+	for _, item := range items {
+		if name, ok := decodeString(item["name"]); ok && name != "" {
+			present[name] = true
+		}
+	}
+	return present, nil
+}
+
+func (c *client) inspectPublishing(ctx context.Context, base string, public bool, secrets []string, report record) (publishingInfo, error) {
 	info := publishingInfo{
 		otherPolicies:              make(map[string][]rawRecord),
 		missingTagPolicies:         make(map[string]struct{}),
@@ -533,7 +614,7 @@ func (c *client) inspectPublishing(ctx context.Context, base string, public bool
 	}
 	hasReleases := len(rels) > 0
 	report["releases"] = hasReleases
-	info.publishes = hasReleases || len(info.environments) > 0
+	info.publishes = hasReleases || len(info.environments) > 0 || len(secrets) > 0
 	if public || info.publishes {
 		imm, ierr := c.enabled(ctx, base+"/immutable-releases", false)
 		switch {
@@ -555,6 +636,21 @@ func (c *client) inspectPublishing(ctx context.Context, base string, public bool
 			info.missingTagPolicies[name] = struct{}{}
 		}
 		report["environment."+name+".release_tags_only"] = relTags && len(others) == 0
+	}
+	if len(secrets) > 0 && info.environmentsAvailable {
+		present := make(map[string]bool)
+		if _, hasRel := info.environments[releaseEnvName]; hasRel {
+			present, err = c.inspectEnvSecrets(ctx, base, releaseEnvName)
+			if err != nil {
+				return info, err
+			}
+		} else {
+			info.missingTagPolicies[releaseEnvName] = struct{}{}
+			report["environment."+releaseEnvName+".release_tags_only"] = false
+		}
+		for _, name := range secrets {
+			report["environment."+releaseEnvName+".secret."+name] = present[name]
+		}
 	}
 	return info, nil
 }
@@ -621,7 +717,7 @@ func (c *client) inspectProtection(ctx context.Context, base string, repo rawRec
 	return info, nil
 }
 
-func (c *client) inspect(ctx context.Context, repository string) (repoState, error) {
+func (c *client) inspect(ctx context.Context, repository string, secrets []string) (repoState, error) {
 	base := "repos/" + repository
 	rawRepo, err := c.apiGet(ctx, base, false, "")
 	if err != nil {
@@ -667,7 +763,7 @@ func (c *client) inspect(ctx context.Context, repository string) (repoState, err
 	if err != nil {
 		return repoState{}, err
 	}
-	pub, err := c.inspectPublishing(ctx, base, public, report)
+	pub, err := c.inspectPublishing(ctx, base, public, secrets, report)
 	if err != nil {
 		return repoState{}, err
 	}

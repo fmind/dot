@@ -268,8 +268,6 @@ func TestBootstrapFinishesTrustAndThemeInOneRun(t *testing.T) {
 					"supagents-build",
 					"supagents-clean",
 					"completions",
-					"prune",
-					"reshim",
 				}
 				if task == "install" {
 					want = append(want, "hooks", "vim")

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -245,7 +245,7 @@ func buildSettingsWithDeny(home string, extraDeny []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	floor := config.ExpandAntigravityDenyRules(home)
+	floor := policy.ExpandAntigravityDenyRules(home)
 	merged := make([]string, 0, len(floor)+len(baseDeny)+len(extraDeny))
 	merged = append(merged, floor...)
 	merged = append(merged, baseDeny...)

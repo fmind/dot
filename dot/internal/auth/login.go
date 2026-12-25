@@ -12,8 +12,8 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 )
@@ -218,10 +218,10 @@ func planProviderDryRun(s *app.State, p string, grants []string) (dryRunProvider
 		if err != nil {
 			return dryRunProvider{}, err
 		}
-		scopes := append(slices.Clone(config.GitHubScopes), extra...)
+		scopes := append(slices.Clone(policy.GitHubScopes), extra...)
 		var rem []string
 		if len(grants) == 0 {
-			rem = slices.Clone(config.GitHubRemoveScopes)
+			rem = slices.Clone(policy.GitHubRemoveScopes)
 		}
 		return dryRunProvider{Provider: p, Commands: cmds, Scopes: scopes, RemoveScopes: rem}, nil
 	case "workspace":
@@ -236,7 +236,7 @@ func planProviderDryRun(s *app.State, p string, grants []string) (dryRunProvider
 		scopes := append(slices.Clone(cfg.Auth.Workspace.Scopes()), extra...)
 		return dryRunProvider{Provider: p, Commands: cmds, Scopes: scopes}, nil
 	case "gcp":
-		return dryRunProvider{Provider: p, Commands: planGCP(), Scopes: slices.Clone(config.GCPADCScopes)}, nil
+		return dryRunProvider{Provider: p, Commands: planGCP(), Scopes: slices.Clone(policy.GCPADCScopes)}, nil
 	default:
 		return dryRunProvider{}, errs.NewUsage("unknown provider: " + p)
 	}

@@ -368,15 +368,15 @@ func checkTofuValidate(ctx context.Context, root string, r runner.Runner) error 
 		if err := stageTofuDir(filepath.Join(root, filepath.FromSlash(rel)), lockPath, stage, rel); err != nil {
 			return err
 		}
-		if _, err := runCheckedTask(ctx, r, []string{"tofu", "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color"}, runner.RunOptions{
-			Dir:     stage,
+		if _, err := runCheckedTask(ctx, r, []string{"tofu", "-chdir=" + stage, "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color"}, runner.RunOptions{
+			Dir:     root,
 			Env:     env,
 			Timeout: 180 * time.Second,
 		}, rel+": tofu init"); err != nil {
 			return err
 		}
-		if _, err := runCheckedTask(ctx, r, []string{"tofu", "validate", "-no-color"}, runner.RunOptions{
-			Dir:     stage,
+		if _, err := runCheckedTask(ctx, r, []string{"tofu", "-chdir=" + stage, "validate", "-no-color"}, runner.RunOptions{
+			Dir:     root,
 			Env:     env,
 			Timeout: 60 * time.Second,
 		}, rel+": tofu validate"); err != nil {

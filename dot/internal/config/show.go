@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -74,16 +75,16 @@ func buildReport(res LoadResult) reportDoc {
 		Policy: policyView{
 			Auth: authPolicyView{
 				Workspace: workspacePolicyView{
-					BundledScopes:   nonNilStrings(WorkspaceScopes),
+					BundledScopes:   nonNilStrings(policy.WorkspaceScopes),
 					EffectiveScopes: cfg.Auth.Workspace.Scopes(),
 				},
 				GitHub: githubView{
-					Host:         GitHubHost,
-					Scopes:       nonNilStrings(GitHubScopes),
-					RemoveScopes: nonNilStrings(GitHubRemoveScopes),
+					Host:         policy.GitHubHost,
+					Scopes:       nonNilStrings(policy.GitHubScopes),
+					RemoveScopes: nonNilStrings(policy.GitHubRemoveScopes),
 				},
 				GCP: gcpView{
-					ADCScopes: nonNilStrings(GCPADCScopes),
+					ADCScopes: nonNilStrings(policy.GCPADCScopes),
 				},
 			},
 		},

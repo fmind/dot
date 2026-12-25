@@ -792,7 +792,7 @@ func TestDocsTextExtractionChipsDropdownsSuggestionsAndErrors(t *testing.T) {
 		{`{"title":"PRIVATE"}`, "no body or tabs; fetch documents.get with includeTabsContent=true"},
 		{`{"tabs":[{"tabProperties":{"tabId":"t1","title":"PRIVATE"},"documentTab":{}}]}`, "body missing; fetch document content without a metadata-only field mask"},
 		{`{"title":"PRIVATE"`, "invalid JSON near character 18"},
-		{`{"tabs":[{"title":"PRIVATE"}]}`, "invalid or unreadable Docs input (KeyError); fetch full tab content"},
+		{`{"tabs":[{"title":"PRIVATE"}]}`, `missing required Docs field "tabProperties"; fetch full tab content`},
 	} {
 		_, err := runDocs(tc.text)
 		if err == nil || strings.Contains(err.Error(), "PRIVATE") || err.Error() != tc.recovery {
@@ -805,7 +805,7 @@ func TestDocsTextExtractionChipsDropdownsSuggestionsAndErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
-	if err := gws.RunDocsText(st, badPath); err == nil || err.Error() != "invalid or unreadable Docs input (UnicodeDecodeError); fetch full tab content" {
+	if err := gws.RunDocsText(st, badPath); err == nil || err.Error() != "invalid UTF-8 in Docs input; fetch full tab content" {
 		t.Fatalf("bad UTF-8 docs error = %v", err)
 	}
 	if err := gws.RunDocsText(st, filepath.Join(t.TempDir(), "nonexistent.json")); err == nil || strings.Contains(err.Error(), "fetch full tab content") {

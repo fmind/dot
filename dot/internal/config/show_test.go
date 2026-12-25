@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -89,13 +90,13 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 	if diff := cmp.Diff(config.ReviewConfig{Model: "gemini-helium", Effort: "medium", Timeout: "20m"}, doc.Config.Review); diff != "" {
 		t.Fatalf("config.review diff:\n%s", diff)
 	}
-	if doc.Policy.Auth.GitHub.Host != config.GitHubHost || len(doc.Policy.Auth.GitHub.Scopes) != len(config.GitHubScopes) {
+	if doc.Policy.Auth.GitHub.Host != policy.GitHubHost || len(doc.Policy.Auth.GitHub.Scopes) != len(policy.GitHubScopes) {
 		t.Fatalf("unexpected policy.auth.github: %+v", doc.Policy.Auth.GitHub)
 	}
-	if len(doc.Policy.Auth.GCP.ADCScopes) != len(config.GCPADCScopes) {
+	if len(doc.Policy.Auth.GCP.ADCScopes) != len(policy.GCPADCScopes) {
 		t.Fatalf("unexpected policy.auth.gcp: %+v", doc.Policy.Auth.GCP)
 	}
-	if len(doc.Policy.Auth.Workspace.BundledScopes) != len(config.WorkspaceScopes) || len(doc.Policy.Auth.Workspace.EffectiveScopes) != len(config.WorkspaceScopes) {
+	if len(doc.Policy.Auth.Workspace.BundledScopes) != len(policy.WorkspaceScopes) || len(doc.Policy.Auth.Workspace.EffectiveScopes) != len(policy.WorkspaceScopes) {
 		t.Fatalf("unexpected policy.auth.workspace: %+v", doc.Policy.Auth.Workspace)
 	}
 
@@ -126,7 +127,7 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 	if doc.Config.Review.Model != "gemini-neon-high" || doc.Config.Review.Effort != "" {
 		t.Fatalf("unexpected review override: %+v", doc.Config.Review)
 	}
-	if len(doc.Policy.Auth.Workspace.EffectiveScopes) != len(config.WorkspaceScopes)+1 {
+	if len(doc.Policy.Auth.Workspace.EffectiveScopes) != len(policy.WorkspaceScopes)+1 {
 		t.Fatalf("expected effective_scopes to include extra scope, got %d", len(doc.Policy.Auth.Workspace.EffectiveScopes))
 	}
 

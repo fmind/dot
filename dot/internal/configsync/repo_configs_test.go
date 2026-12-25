@@ -373,13 +373,16 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 			"read_file(" + filepath.Join(home, ".config/antigravity/plugin-secrets.json") + ")",
 			"read_file(" + filepath.Join(home, ".config/bf/credentials") + ")",
 			"read_file(" + filepath.Join(home, ".config/chezmoi/key.txt") + ")",
+			"read_file(" + filepath.Join(home, ".config/configstore/firebase-tools.json") + ")",
 			"read_file(" + filepath.Join(home, ".config/dot/secrets") + ")",
 			"read_file(" + filepath.Join(home, ".config/gcloud") + ")",
 			"read_file(" + filepath.Join(home, ".config/gh/hosts.yml") + ")",
 			"read_file(" + filepath.Join(home, ".config/gws") + ")",
+			"read_file(" + filepath.Join(home, ".config/pup") + ")",
 			"read_file(" + filepath.Join(home, ".databrickscfg") + ")",
 			"read_file(" + filepath.Join(home, ".docker/config.json") + ")",
 			"read_file(" + filepath.Join(home, ".gemini/antigravity-cli/antigravity-oauth-token") + ")",
+			"read_file(" + filepath.Join(home, ".gemini/antigravity/mcp_oauth_tokens.json") + ")",
 			"read_file(" + filepath.Join(home, ".gemini/oauth_creds.json") + ")",
 			"read_file(" + filepath.Join(home, ".git-credentials") + ")",
 			"read_file(" + filepath.Join(home, ".gnupg") + ")",
@@ -432,6 +435,27 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 		}
 		if diff := cmp.Diff(wantDeny, remote.UserSettings.GlobalPermissionGrants.Deny); diff != "" {
 			t.Fatalf("antigravity remote deny mismatch (-want +got):\n%s", diff)
+		}
+
+		if err := os.MkdirAll(filepath.Join(home, ".config/gws-client"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		clientOut, err := mergeRepoSpec(t, root, "antigravity-settings.json", `{}`, "linux")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var clientSettings struct {
+			Permissions struct {
+				Deny []string `json:"deny"`
+			} `json:"permissions"`
+		}
+		if err := json.Unmarshal([]byte(clientOut), &clientSettings); err != nil {
+			t.Fatal(err)
+		}
+		gwsIdx := slices.Index(clientSettings.Permissions.Deny, "read_file("+filepath.Join(home, ".config/gws")+")")
+		clientRule := "read_file(" + filepath.Join(home, ".config/gws-client") + ")"
+		if gwsIdx < 0 || gwsIdx+1 >= len(clientSettings.Permissions.Deny) || clientSettings.Permissions.Deny[gwsIdx+1] != clientRule {
+			t.Fatalf("expected %s immediately after .config/gws in %v", clientRule, clientSettings.Permissions.Deny)
 		}
 	})
 }

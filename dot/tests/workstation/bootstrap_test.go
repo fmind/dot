@@ -17,7 +17,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/pelletier/go-toml/v2"
-	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -334,61 +333,9 @@ func TestInterruptedMiseDownloadIsNeverExecuted(t *testing.T) {
 	}
 }
 
-func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
+func TestStarterMiseTemplatesMatchRepoCore(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	pinned := pinnedMiseVersion(t)
-	copies := map[string]string{"install.sh": pinned}
-	miseActionWorkflows := make(map[string]bool)
-	miseActionSHAs := make(map[string]string)
-	shaRe := regexp.MustCompile(`^[0-9a-f]{40}$`)
-
-	for _, wf := range testkit.WorkflowPaths(t) {
-		rel, err := filepath.Rel(root, wf)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rel = filepath.ToSlash(rel)
-		data, err := os.ReadFile(wf)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var doc map[string]any
-		if err := yaml.Unmarshal(data, &doc); err != nil {
-			t.Fatalf("parse %s: %v", rel, err)
-		}
-		jobs, _ := doc["jobs"].(map[string]any)
-		for name, rawJob := range jobs {
-			job, _ := rawJob.(map[string]any)
-			steps, _ := job["steps"].([]any)
-			for i, rawStep := range steps {
-				step, _ := rawStep.(map[string]any)
-				uses, _ := step["uses"].(string)
-				withCfg, _ := step["with"].(map[string]any)
-				if after, ok := strings.CutPrefix(uses, "jdx/mise-action@"); ok {
-					if !shaRe.MatchString(after) {
-						t.Fatalf("%s:%s:%d invalid SHA: %s", rel, name, i, uses)
-					}
-					miseActionSHAs[fmt.Sprintf("%s:%s:%d", rel, name, i)] = after
-					if _, hasVer := withCfg["version"]; hasVer {
-						t.Fatalf("%s:%s:%d unexpected exact version pin", rel, name, i)
-					}
-					if withCfg["minimum_release_age"] != "2d" {
-						t.Fatalf("%s:%s:%d minimum_release_age = %v, want 2d", rel, name, i, withCfg["minimum_release_age"])
-					}
-					copies[fmt.Sprintf("%s:%s:%d", rel, name, i)] = fmt.Sprint(withCfg["min_version"])
-					miseActionWorkflows[rel] = true
-				}
-			}
-		}
-	}
-	uniqueSHAs := make(map[string]bool)
-	for _, sha := range miseActionSHAs {
-		uniqueSHAs[sha] = true
-	}
-	if len(uniqueSHAs) != 1 {
-		t.Fatalf("expected single jdx/mise-action SHA, got %v", miseActionSHAs)
-	}
 
 	core := readTOMLMap(t, filepath.Join(root, "skills/mise/templates/repo-core.toml"))
 	coreSettings, _ := core["settings"].(map[string]any)
@@ -405,7 +352,6 @@ func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
 		"skills/docs/references/site/templates/mise.toml",
 	} {
 		cfg := readTOMLMap(t, filepath.Join(root, tmpl))
-		copies[tmpl] = fmt.Sprint(cfg["min_version"])
 		cfgSettings, _ := cfg["settings"].(map[string]any)
 		sb, _ := toml.Marshal(cfgSettings)
 		coreCompare := coreSettingsBytes
@@ -447,17 +393,6 @@ func TestEveryCopyOfMiseVersionAgrees(t *testing.T) {
 			if _, ok := tools[k]; !ok {
 				t.Fatalf("%s missing core tool %q", tmpl, k)
 			}
-		}
-	}
-	copies["mise.toml"] = testkit.CanonicalMiseVersion(t)
-	for _, repoWF := range []string{".github/workflows/cd.yml", ".github/workflows/ci.yml", ".github/workflows/security.yml"} {
-		if !miseActionWorkflows[repoWF] {
-			t.Fatalf("%s not using jdx/mise-action: %v", repoWF, miseActionWorkflows)
-		}
-	}
-	for src, ver := range copies {
-		if ver != pinned {
-			t.Fatalf("version mismatch: %s = %q, install.sh = %q (all: %v)", src, ver, pinned, copies)
 		}
 	}
 }

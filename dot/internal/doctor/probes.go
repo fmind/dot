@@ -19,6 +19,7 @@ import (
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -125,8 +126,8 @@ func checkSingleTool(ctx context.Context, s *app.State, tool, resolvedMiseBin, m
 
 func toolResults(ctx context.Context, s *app.State, deep bool) ([]CheckResult, error) {
 	if !deep {
-		out := make([]CheckResult, len(config.DoctorTools))
-		for i, tool := range config.DoctorTools {
+		out := make([]CheckResult, len(policy.DoctorTools))
+		for i, tool := range policy.DoctorTools {
 			out[i], _ = checkSingleTool(ctx, s, tool, "", "", false)
 		}
 		return out, nil
@@ -139,7 +140,7 @@ func toolResults(ctx context.Context, s *app.State, deep bool) ([]CheckResult, e
 	if miseBin != "" {
 		resolvedMiseBin, _ = filepath.EvalSymlinks(miseBin)
 	}
-	return runner.RunParallel(ctx, probeConcurrency(), config.DoctorTools, func(c context.Context, tool string) (CheckResult, error) {
+	return runner.RunParallel(ctx, probeConcurrency(), policy.DoctorTools, func(c context.Context, tool string) (CheckResult, error) {
 		return checkSingleTool(c, s, tool, resolvedMiseBin, misePath, true)
 	})
 }
@@ -551,7 +552,7 @@ func chezmoiConfigResult(ctx context.Context, s *app.State, home, source string)
 	if !lexists(filepath.Join(source, ".chezmoi.toml.tmpl")) {
 		return CheckResult{}, false, nil
 	}
-	cfg := config.ExpandPath("~/.config/chezmoi/chezmoi.toml", home)
+	cfg := fsx.ExpandPath("~/.config/chezmoi/chezmoi.toml", home)
 	info, err := os.Stat(cfg)
 	if err != nil || !info.Mode().IsRegular() {
 		return CheckResult{}, false, nil //nolint:nilerr // optional chezmoi config may not exist yet
@@ -610,13 +611,13 @@ func hasSkillDir(skillsDir string) bool {
 
 func inspectAgent(home, name string) CheckResult {
 	spec := agentHosts[name]
-	shared := config.ExpandPath(sharedSkills, home)
-	personaOK := sameFile(config.ExpandPath(spec[0], home), config.ExpandPath(sharedPersona, home))
+	shared := fsx.ExpandPath(sharedSkills, home)
+	personaOK := sameFile(fsx.ExpandPath(spec[0], home), fsx.ExpandPath(sharedPersona, home))
 	skillsTarget := spec[1]
 	if skillsTarget == "" {
 		skillsTarget = sharedSkills
 	}
-	skillsOK := sameFile(config.ExpandPath(skillsTarget, home), shared) && hasSkillDir(shared)
+	skillsOK := sameFile(fsx.ExpandPath(skillsTarget, home), shared) && hasSkillDir(shared)
 	var problems []string
 	if !personaOK {
 		problems = append(problems, "persona")
@@ -625,7 +626,7 @@ func inspectAgent(home, name string) CheckResult {
 		problems = append(problems, "skills")
 	}
 	if rev, ok := agentReviewers[name]; ok {
-		if !hasGlobMatch(config.ExpandPath(rev[0], home), rev[1]) {
+		if !hasGlobMatch(fsx.ExpandPath(rev[0], home), rev[1]) {
 			problems = append(problems, "reviewers")
 		}
 	}

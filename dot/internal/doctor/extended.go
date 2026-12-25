@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -99,7 +98,7 @@ func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResu
 	if len(missing) > 0 {
 		return CheckResult{Name: "git-signing", Status: "warn", Details: "incomplete SSH signing config (" + strings.Join(missing, ", ") + ")", Condition: "unconfigured"}, nil
 	}
-	expanded := config.ExpandPath(keyPath, home)
+	expanded := fsx.ExpandPath(keyPath, home)
 	if _, err := os.Stat(expanded); err != nil {
 		return CheckResult{Name: "git-signing", Status: "fail", Details: "configured signing key missing", Path: report.DisplayPathInHome(expanded, home), Condition: "missing"}, nil //nolint:nilerr // report missing key as doctor check result
 	}
@@ -108,7 +107,7 @@ func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResu
 
 func resolveDoctorChezmoiSource(ctx context.Context, s *app.State, home string) (src string, hasChezmoi bool, err error) {
 	if raw := strings.TrimSpace(os.Getenv("CHEZMOI_SOURCE_DIR")); raw != "" {
-		abs, aerr := filepath.Abs(config.ExpandPath(raw, home))
+		abs, aerr := filepath.Abs(fsx.ExpandPath(raw, home))
 		if aerr != nil {
 			return "", true, aerr
 		}

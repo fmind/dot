@@ -230,6 +230,47 @@ func TestDotHarnessExitCodesAndMiseDataDir(t *testing.T) {
 			t.Fatalf("dot-harness failed with '=' in binary path: %+v", eqRes)
 		}
 	})
+
+	t.Run("preserves_explicit_gws_env_without_mise_shell", func(t *testing.T) {
+		t.Parallel()
+		explicitDir := filepath.Join(tmp, "explicit-bin")
+		testkit.WriteExecutable(t, filepath.Join(explicitDir, "env-harness"), "#!/bin/sh\nprintf \"%s|%s|%s|%s|%s\\n\" \"${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-unset}\" \"${GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE:-unset}\" \"${GOOGLE_WORKSPACE_CLI_TOKEN:-unset}\" \"${GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND:-unset}\" \"${BRAIN_GWS_READONLY:-unset}\"\n", 0o755)
+		envRes := testkit.Run(t, testkit.RunOpts{
+			Env: []string{
+				"HOME=" + tmp,
+				"PATH=" + explicitDir + ":/usr/bin:/bin",
+				"GOOGLE_WORKSPACE_CLI_CONFIG_DIR=" + filepath.Join(tmp, "gws-explicit"),
+				"GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE=/tmp/creds.json",
+				"GOOGLE_WORKSPACE_CLI_TOKEN=tok-explicit",
+				"GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file",
+				"BRAIN_GWS_READONLY=require",
+			},
+			Timeout: 10 * time.Second,
+		}, dotHarness, "env-harness")
+		want := filepath.Join(tmp, "gws-explicit") + "|/tmp/creds.json|tok-explicit|file|require\n"
+		if envRes.ExitCode != 0 || envRes.Stdout != want {
+			t.Fatalf("dot-harness dropped explicit gws env: got=%q want=%q res=%+v", envRes.Stdout, want, envRes)
+		}
+
+		for _, marker := range []string{"__MISE_SHIM=1", "__MISE_ENV_CACHE_KEY=abc"} {
+			strippedRes := testkit.Run(t, testkit.RunOpts{
+				Env: []string{
+					"HOME=" + tmp,
+					"PATH=" + explicitDir + ":/usr/bin:/bin",
+					marker,
+					"GOOGLE_WORKSPACE_CLI_CONFIG_DIR=" + filepath.Join(tmp, "gws-repo-a"),
+					"GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE=/tmp/repo-a.json",
+					"GOOGLE_WORKSPACE_CLI_TOKEN=tok-repo-a",
+					"GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file",
+					"BRAIN_GWS_READONLY=require",
+				},
+				Timeout: 10 * time.Second,
+			}, dotHarness, "env-harness")
+			if strippedRes.ExitCode != 0 || strippedRes.Stdout != "unset|unset|unset|unset|unset\n" {
+				t.Fatalf("dot-harness failed to strip all gws env under %s: got=%q res=%+v", marker, strippedRes.Stdout, strippedRes)
+			}
+		}
+	})
 }
 
 func TestShellSecretExportsAreRetired(t *testing.T) {

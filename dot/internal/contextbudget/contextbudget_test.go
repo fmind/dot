@@ -219,3 +219,27 @@ func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
 		t.Fatalf("expected check error details on stdout, got %q", failOut.String())
 	}
 }
+
+func TestWalkCatalogRejectsSymlinkDAGBomb(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const levels = 15
+	for i := range levels {
+		dir := filepath.Join(root, "l"+string(rune('a'+i)))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range levels - 1 {
+		cur := filepath.Join(root, "l"+string(rune('a'+i)))
+		next := filepath.Join(root, "l"+string(rune('a'+i+1)))
+		for _, link := range []string{"x", "y"} {
+			if err := os.Symlink(next, filepath.Join(cur, link)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := contextbudget.WalkCatalog(filepath.Join(root, "la"), "skill", nil, false, false); err == nil || !strings.Contains(err.Error(), "traversal limit") {
+		t.Fatalf("expected traversal limit error for symlink DAG bomb, got %v", err)
+	}
+}

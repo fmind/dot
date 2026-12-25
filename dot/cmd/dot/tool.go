@@ -46,7 +46,9 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.BoolFlag{Name: "apply", Usage: "Apply baseline settings before reading back"},
 					&cli.BoolFlag{Name: "check", Usage: "Only read back and compare (default; GET requests only)"},
 					&cli.StringSliceFlag{Name: "disable", Usage: "Turn a sidebar feature off (repeatable: issues, wiki, projects, discussions)"},
+					&cli.StringSliceFlag{Name: "secret", Usage: "Ensure GitHub 'release' environment secret NAME exists (sync from dot secret on --apply; repeatable)"},
 					&cli.BoolFlag{Name: "skip-sha-pinning", Usage: "Leave the SHA-pin requirement unchanged"},
+					jsonFlag(),
 					quietFlag(),
 				},
 				OnUsageError: onUsage,
@@ -61,6 +63,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 						Apply:          c.Bool("apply"),
 						Check:          c.Bool("check"),
 						Disable:        c.StringSlice("disable"),
+						Secrets:        c.StringSlice("secret"),
 						SkipSHAPinning: c.Bool("skip-sha-pinning"),
 						Quiet:          c.Bool("quiet"),
 					})
@@ -84,7 +87,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				ArgsUsage:    "<input>",
 				Description:  "Always emits JSON on stdout and JSON error envelopes on stderr.",
 				Metadata:     alwaysJSONMeta(true),
-				Flags:        []cli.Flag{&cli.StringFlag{Name: "syntax", Value: "chat", Usage: "Markup mode: chat or markdown"}, &cli.StringFlag{Name: "thread", Usage: "Existing spaces/SPACE/threads/THREAD resource name"}},
+				Flags:        []cli.Flag{&cli.StringFlag{Name: "syntax", Value: "chat", Usage: "Markup mode: chat or markdown"}, &cli.StringFlag{Name: "thread", Usage: "Existing spaces/SPACE/threads/THREAD resource name"}, jsonFlag()},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -104,7 +107,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				ArgsUsage:    "<input>",
 				Description:  "Always emits JSON on stdout and JSON error envelopes on stderr.",
 				Metadata:     alwaysJSONMeta(true),
-				Flags:        nil,
+				Flags:        []cli.Flag{jsonFlag()},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -182,6 +185,7 @@ func mailToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.StringFlag{Name: "draft-id", Usage: "Update an existing Gmail draft ID in place"},
 					&cli.StringSliceFlag{Name: "attach", Aliases: []string{"a"}, Usage: "Attach a file (repeatable)"},
 					dryRunFlag("Validate and preview draft payload without writing"),
+					jsonFlag(),
 				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {

@@ -151,7 +151,7 @@ func validateIDsAndRecipients(opts *Options) error {
 	return nil
 }
 
-func runGmail(ctx context.Context, r runner.Runner, dir string, endpoint []string, params map[string]any, label string, extra ...string) (map[string]any, error) {
+func runGmail(ctx context.Context, r runner.Runner, dir string, env map[string]string, endpoint []string, params map[string]any, label string, extra ...string) (map[string]any, error) {
 	paramsBytes, err := json.Marshal(params)
 	if err != nil {
 		return nil, err
@@ -164,6 +164,7 @@ func runGmail(ctx context.Context, r runner.Runner, dir string, endpoint []strin
 	args = append(args, "--format", "json")
 	return gws.Run(ctx, r, args, gws.RunOptions{
 		Dir:            dir,
+		Env:            env,
 		Context:        label,
 		Timeout:        60 * time.Second,
 		RetryTransient: label != "drafts.create",
@@ -188,10 +189,10 @@ func pickDefaultSendAs(entries []any) string {
 	return fallback
 }
 
-func resolveSendAs(ctx context.Context, r runner.Runner, dir, fromEmail string) (map[string]any, error) {
+func resolveSendAs(ctx context.Context, r runner.Runner, dir string, env map[string]string, fromEmail string) (map[string]any, error) {
 	sender := strings.TrimSpace(fromEmail)
 	if sender == "" {
-		listing, err := runGmail(ctx, r, dir, []string{"settings", "sendAs", "list"}, map[string]any{"userId": "me"}, "sendAs.list")
+		listing, err := runGmail(ctx, r, dir, env, []string{"settings", "sendAs", "list"}, map[string]any{"userId": "me"}, "sendAs.list")
 		if err != nil {
 			return nil, err
 		}
@@ -201,10 +202,10 @@ func resolveSendAs(ctx context.Context, r runner.Runner, dir, fromEmail string) 
 			return nil, errors.New("could not resolve a default sendAs address for userId=me")
 		}
 	}
-	return runGmail(ctx, r, dir, []string{"settings", "sendAs", "get"}, map[string]any{"userId": "me", "sendAsEmail": sender}, "sendAs.get")
+	return runGmail(ctx, r, dir, env, []string{"settings", "sendAs", "get"}, map[string]any{"userId": "me", "sendAsEmail": sender}, "sendAs.get")
 }
 
-func uploadAndReadback(ctx context.Context, r runner.Runner, gwsDir, threadID, draftIDArg string, rawBytes []byte) (string, map[string]any, error) {
+func uploadAndReadback(ctx context.Context, r runner.Runner, gwsDir string, env map[string]string, threadID, draftIDArg string, rawBytes []byte) (string, map[string]any, error) {
 	op := "create"
 	params := map[string]any{"userId": "me"}
 	metadata := map[string]any{}
@@ -224,7 +225,7 @@ func uploadAndReadback(ctx context.Context, r runner.Runner, gwsDir, threadID, d
 	if err := os.WriteFile(emlPath, rawBytes, 0o600); err != nil {
 		return "", nil, err
 	}
-	created, err := runGmail(ctx, r, gwsDir, []string{"drafts", op}, params, "drafts."+op,
+	created, err := runGmail(ctx, r, gwsDir, env, []string{"drafts", op}, params, "drafts."+op,
 		"--json", string(metaBytes), "--upload", "message.eml", "--upload-content-type", "message/rfc822")
 	if err != nil {
 		return "", nil, err
@@ -233,7 +234,7 @@ func uploadAndReadback(ctx context.Context, r runner.Runner, gwsDir, threadID, d
 	if draftID == "" {
 		return "", nil, fmt.Errorf("drafts.%s returned no draft id; do not create the draft again: find it with `gws gmail users drafts list` and rerun with --draft-id <id>", op)
 	}
-	readback, err := runGmail(ctx, r, gwsDir, []string{"drafts", "get"}, map[string]any{"userId": "me", "id": draftID, "format": "full"}, "drafts.get")
+	readback, err := runGmail(ctx, r, gwsDir, env, []string{"drafts", "get"}, map[string]any{"userId": "me", "id": draftID, "format": "full"}, "drafts.get")
 	if err != nil {
 		return "", nil, fmt.Errorf("draft %s was saved, but its read-back failed (%w); do not create it again: rerun with --draft-id %s to update and verify it in place", draftID, err, draftID)
 	}
@@ -251,14 +252,18 @@ func Run(ctx context.Context, state *app.State, opts Options) error {
 		return err
 	}
 	defer sess.Close()
+	sessEnv, err := sess.ResolveEnv(ctx, state.Runner)
+	if err != nil {
+		return err
+	}
 
-	sendAs, err := resolveSendAs(ctx, state.Runner, sess.Dir, opts.From)
+	sendAs, err := resolveSendAs(ctx, state.Runner, sess.Dir, sessEnv, opts.From)
 	if err != nil {
 		return err
 	}
 	var parentMsg map[string]any
 	if opts.ReplyTo != "" {
-		parentMsg, err = runGmail(ctx, state.Runner, sess.Dir, []string{"messages", "get"}, map[string]any{"userId": "me", "id": opts.ReplyTo, "format": "full"}, "messages.get")
+		parentMsg, err = runGmail(ctx, state.Runner, sess.Dir, sessEnv, []string{"messages", "get"}, map[string]any{"userId": "me", "id": opts.ReplyTo, "format": "full"}, "messages.get")
 		if err != nil {
 			return err
 		}
@@ -303,7 +308,7 @@ func Run(ctx context.Context, state *app.State, opts Options) error {
 		out.RawLength = built.RawLength
 		return report.WriteJSON(state.Stdout, out)
 	}
-	draftID, readback, err := uploadAndReadback(ctx, state.Runner, sess.Dir, built.ThreadID, opts.DraftID, built.RawBytes)
+	draftID, readback, err := uploadAndReadback(ctx, state.Runner, sess.Dir, sessEnv, built.ThreadID, opts.DraftID, built.RawBytes)
 	if err != nil {
 		return err
 	}

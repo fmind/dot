@@ -113,7 +113,7 @@ func (s *State) ResolveChezmoiSource(ctx context.Context, explicit string, valid
 		raw = strings.TrimSpace(os.Getenv("CHEZMOI_SOURCE_DIR"))
 	}
 	if raw != "" {
-		abs, err := filepath.Abs(config.ExpandPath(raw, home))
+		abs, err := filepath.Abs(fsx.ExpandPath(raw, home))
 		if err != nil {
 			return "", err
 		}

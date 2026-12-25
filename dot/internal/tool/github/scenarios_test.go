@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -255,7 +257,7 @@ func ghMutations(calls []ghCall) []string {
 	for _, c := range calls {
 		if len(c.args) >= 2 && c.args[0] == "repo" && c.args[1] == "edit" {
 			out = append(out, "repo edit "+strings.Join(c.args[2:], " "))
-		} else if len(c.args) >= 3 && c.args[2] != "GET" {
+		} else if len(c.args) >= 3 && c.args[0] == "api" && c.args[2] != "GET" {
 			out = append(out, c.args[2]+" "+c.args[len(c.args)-1])
 		}
 	}
@@ -1050,6 +1052,322 @@ func TestTagRulesetProtectionScenarios(t *testing.T) {
 		incMuts := ghMutations(incCalls)
 		if !slices.Contains(incMuts, "PUT "+ghBase+"/rulesets/21") || slices.Contains(incMuts, "PUT "+ghBase+"/rulesets/22") {
 			t.Fatalf("incomplete legacy muts = %v", incMuts)
+		}
+	})
+}
+
+func runGHBaselineWithHome(tb testing.TB, home string, scen ghScenario, opts github.BaselineOptions) (stdout, stderr string, calls []ghCall, secretInputs map[string]string, err error) {
+	tb.Helper()
+	if opts.Repository == "" && opts.Owner == "" {
+		opts.Repository = "owner/repo"
+	}
+	if opts.Workers == 0 {
+		opts.Workers = 8
+	}
+	var (
+		mu      sync.Mutex
+		mutated = make(map[string]bool)
+		aftered = make(map[string]bool)
+	)
+	secretInputs = make(map[string]string)
+	var outBuf, errBuf bytes.Buffer
+	st := app.New("", true, strings.NewReader(""), &outBuf, &errBuf)
+	st.Home = home
+	st.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gh" },
+		RunFn: func(fullArgs []string, ro runner.RunOptions) (runner.CommandResult, error) {
+			args := append([]string(nil), fullArgs[1:]...)
+			var body map[string]any
+			if ro.Input != "" && slices.Contains(args, "--input") {
+				if uerr := json.Unmarshal([]byte(ro.Input), &body); uerr != nil {
+					tb.Fatalf("unmarshal gh --input: %v (%s)", uerr, ro.Input)
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			calls = append(calls, ghCall{args: args, body: body})
+			if len(args) >= 3 && args[0] == "secret" && args[1] == "set" {
+				secretInputs[args[2]] = ro.Input
+				mutated["repos/owner/repo"] = true
+				return runner.CommandResult{}, nil
+			}
+			if len(args) < 3 || args[0] != "api" || args[2] != "GET" {
+				mutated["repos/owner/repo"] = true
+				return runner.CommandResult{}, nil
+			}
+			if mutated["repos/owner/repo"] && args[len(args)-1] == ghBase {
+				aftered["repos/owner/repo"] = true
+			}
+			key := "GET " + args[len(args)-1]
+			if errVal, ok := scen.errors[key]; ok && errVal == 403 {
+				return runner.CommandResult{ReturnCode: 1, Stderr: "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n"}, nil
+			}
+			val, ok := scen.before[key]
+			if aftered["repos/owner/repo"] {
+				if av, aok := scen.after[key]; aok {
+					val, ok = av, true
+				}
+			}
+			if !ok {
+				return runner.CommandResult{ReturnCode: 1, Stderr: "gh: Not Found (HTTP 404)\n"}, nil
+			}
+			b, merr := json.Marshal(val)
+			if merr != nil {
+				tb.Fatal(merr)
+			}
+			return runner.CommandResult{Stdout: string(b)}, nil
+		},
+	}
+	err = github.RunBaseline(tb.Context(), st, opts)
+	return outBuf.String(), errBuf.String(), calls, secretInputs, err
+}
+
+func writeTestSecret(tb testing.TB, home, name, val string) {
+	tb.Helper()
+	dir := filepath.Join(home, ".config", "dot", "secrets")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		tb.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(val+"\n"), 0o600); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+func TestBaselineReleaseSecretsCheckApplyRotateAndFailClosed(t *testing.T) {
+	t.Parallel()
+	const secretVal = "ghp_supersecretvalue_123456"
+
+	t.Run("check_missing_env_and_secret_without_local_secret", func(t *testing.T) {
+		t.Parallel()
+		before := ghPublicBefore(nil)
+		before["GET "+ghBase+"/environments?per_page=100"] = []any{map[string]any{"environments": []any{}}}
+		stdout, stderr, calls, _, err := runGHBaselineWithHome(t, t.TempDir(), ghScenario{before: before}, github.BaselineOptions{
+			Check:   true,
+			Secrets: []string{"HOMEBREW_TAP_TOKEN", "HOMEBREW_TAP_TOKEN"},
+		})
+		assertSilentExit1(t, err)
+		if len(ghMutations(calls)) != 0 || strings.Contains(stdout+stderr, secretVal) {
+			t.Fatalf("check mutated or leaked: muts=%v", ghMutations(calls))
+		}
+		var rep github.RepoReport
+		if uerr := json.Unmarshal([]byte(stdout), &rep); uerr != nil {
+			t.Fatal(uerr)
+		}
+		if got, _ := rep.State["environment.release.secret.HOMEBREW_TAP_TOKEN"].(bool); got {
+			t.Fatalf("expected missing secret false, got %+v", rep.State)
+		}
+		foundSecretPlan := false
+		for _, pw := range rep.PlannedWrites {
+			if pw.Method == "SECRET" && pw.Path == ghBase+"/environments/release/secrets/HOMEBREW_TAP_TOKEN" {
+				foundSecretPlan = true
+			}
+		}
+		if !foundSecretPlan {
+			t.Fatalf("planned writes missing SECRET entry: %+v", rep.PlannedWrites)
+		}
+	})
+
+	t.Run("apply_creates_env_policy_and_writes_secret_without_echoing", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		writeTestSecret(t, home, "HOMEBREW_TAP_TOKEN", secretVal)
+		before := ghPublicBefore(nil)
+		before["GET "+ghBase+"/environments?per_page=100"] = []any{map[string]any{"environments": []any{}}}
+		after := ghPublicAfter()
+		after["GET "+ghBase+"/environments?per_page=100"] = []any{map[string]any{"environments": []any{
+			map[string]any{"name": "release", "deployment_branch_policy": map[string]any{"protected_branches": false, "custom_branch_policies": true}},
+		}}}
+		after["GET "+ghBase+"/environments/release/deployment-branch-policies?per_page=100"] = []any{
+			map[string]any{"branch_policies": []any{map[string]any{"name": "v*", "type": "tag"}}},
+		}
+		after["GET "+ghBase+"/environments/release/secrets?per_page=100"] = []any{
+			map[string]any{"secrets": []any{map[string]any{"name": "HOMEBREW_TAP_TOKEN"}}},
+		}
+		stdout, stderr, calls, secretInputs, err := runGHBaselineWithHome(t, home, ghScenario{before: before, after: after}, github.BaselineOptions{
+			Apply:   true,
+			Disable: []string{"wiki"},
+			Secrets: []string{"HOMEBREW_TAP_TOKEN"},
+		})
+		if err != nil {
+			t.Fatalf("apply with secret failed: %v stderr=%s out=%s", err, stderr, stdout)
+		}
+		if secretInputs["HOMEBREW_TAP_TOKEN"] != secretVal {
+			t.Fatalf("secret stdin = %q, want expected value", secretInputs["HOMEBREW_TAP_TOKEN"])
+		}
+		if strings.Contains(stdout+stderr, secretVal) {
+			t.Fatal("secret value leaked to stdout or stderr")
+		}
+		muts := ghMutations(calls)
+		if !slices.Contains(muts, "PUT "+ghBase+"/environments/release") || !slices.Contains(muts, "POST "+ghBase+"/environments/release/deployment-branch-policies") {
+			t.Fatalf("expected release env and policy mutations, got %v", muts)
+		}
+		if !strings.Contains(stdout, `"environment.release.secret.HOMEBREW_TAP_TOKEN":[false,true]`) {
+			t.Fatalf("expected changed entry for new secret, got %s", stdout)
+		}
+	})
+
+	t.Run("apply_rotates_existing_secret_on_clean_repo", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		writeTestSecret(t, home, "SCOOP_BUCKET_TOKEN", secretVal)
+		clean := ghPublicAfter()
+		clean["GET "+ghBase+"/releases?per_page=1"] = []any{map[string]any{"id": 1}}
+		clean["GET "+ghBase+"/environments?per_page=100"] = []any{map[string]any{"environments": []any{
+			map[string]any{"name": "release", "deployment_branch_policy": map[string]any{"protected_branches": false, "custom_branch_policies": true}},
+		}}}
+		clean["GET "+ghBase+"/environments/release/deployment-branch-policies?per_page=100"] = []any{
+			map[string]any{"branch_policies": []any{map[string]any{"name": "v*", "type": "tag"}}},
+		}
+		clean["GET "+ghBase+"/environments/release/secrets?per_page=100"] = []any{
+			map[string]any{"secrets": []any{map[string]any{"name": "SCOOP_BUCKET_TOKEN"}}},
+		}
+		_, _, calls, secretInputs, err := runGHBaselineWithHome(t, home, ghScenario{before: clean, after: clean}, github.BaselineOptions{
+			Apply:   true,
+			Disable: []string{"wiki"},
+			Secrets: []string{"SCOOP_BUCKET_TOKEN"},
+		})
+		if err != nil {
+			t.Fatalf("rotate failed: %v", err)
+		}
+		if secretInputs["SCOOP_BUCKET_TOKEN"] != secretVal || len(ghMutations(calls)) != 0 {
+			t.Fatalf("expected secret rotation with zero baseline REST mutations: got input=%v muts=%v", secretInputs, ghMutations(calls))
+		}
+
+		// Case-insensitive "Release" environment must still trigger leftover-policy fail-closed guard.
+		mixedCase := ghPublicAfter()
+		mixedCase["GET "+ghBase+"/releases?per_page=1"] = []any{map[string]any{"id": 1}}
+		mixedCase["GET "+ghBase+"/environments?per_page=100"] = []any{map[string]any{"environments": []any{
+			map[string]any{"name": "Release", "deployment_branch_policy": map[string]any{"custom_branch_policies": true}},
+		}}}
+		mixedCase["GET "+ghBase+"/environments/release/deployment-branch-policies?per_page=100"] = []any{
+			map[string]any{"branch_policies": []any{map[string]any{"id": 11, "name": "main", "type": "branch"}}},
+		}
+		mixedCase["GET "+ghBase+"/environments/release/secrets?per_page=100"] = []any{map[string]any{"secrets": []any{}}}
+		_, _, mCalls, mSecrets, mErr := runGHBaselineWithHome(t, home, ghScenario{before: mixedCase}, github.BaselineOptions{
+			Apply:   true,
+			Secrets: []string{"SCOOP_BUCKET_TOKEN"},
+		})
+		if mErr == nil || !strings.Contains(mErr.Error(), "unexpected deployment policies") || len(mSecrets) != 0 || len(ghMutations(mCalls)) != 0 {
+			t.Fatalf("mixed-case Release env bypassed leftover policy guard: err=%v muts=%v secrets=%v", mErr, ghMutations(mCalls), mSecrets)
+		}
+
+		// Secret crossing 300-char tail boundary must be redacted before truncation.
+		longSecret := strings.Repeat("A", 12) + "_SECRET_SUFFIX_99999"
+		writeTestSecret(t, home, "LONG_TOKEN", longSecret)
+		var secErrBuf bytes.Buffer
+		stLeak := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &secErrBuf)
+		stLeak.Home = home
+		stLeak.Runner = &testkit.FakeRunner{
+			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gh" },
+			RunFn: func(fullArgs []string, _ runner.RunOptions) (runner.CommandResult, error) {
+				args := fullArgs[1:]
+				if len(args) >= 2 && args[0] == "secret" && args[1] == "set" {
+					return runner.CommandResult{
+						ReturnCode: 1,
+						Stderr:     strings.Repeat("x", 20) + longSecret + strings.Repeat("y", 285),
+					}, nil
+				}
+				key := "GET " + args[len(args)-1]
+				val, ok := clean[key]
+				if !ok {
+					return runner.CommandResult{ReturnCode: 1, Stderr: "gh: Not Found (HTTP 404)\n"}, nil
+				}
+				b, merr := json.Marshal(val)
+				if merr != nil {
+					t.Fatal(merr)
+				}
+				return runner.CommandResult{Stdout: string(b)}, nil
+			},
+		}
+		leakErr := github.RunBaseline(t.Context(), stLeak, github.BaselineOptions{
+			Repository: "owner/repo",
+			Workers:    8,
+			Apply:      true,
+			Disable:    []string{"wiki"},
+			Secrets:    []string{"LONG_TOKEN"},
+		})
+		if leakErr == nil || strings.Contains(leakErr.Error(), "SECRET_SUFFIX_99999") {
+			t.Fatalf("expected truncated-boundary secret redacted, got err=%v", leakErr)
+		}
+	})
+
+	t.Run("apply_fails_closed_missing_secret_leftover_policy_403_and_unknown_rule", func(t *testing.T) {
+		t.Parallel()
+		before := ghPublicBefore(nil)
+		before["GET "+ghBase+"/environments?per_page=100"] = []any{map[string]any{"environments": []any{}}}
+		_, _, calls, secretInputs, err := runGHBaselineWithHome(t, t.TempDir(), ghScenario{before: before}, github.BaselineOptions{
+			Apply:   true,
+			Secrets: []string{"MISSING_RELEASE_SECRET_XYZ"},
+		})
+		if err == nil || len(ghMutations(calls)) != 0 || len(secretInputs) != 0 {
+			t.Fatalf("missing secret should fail with zero writes: err=%v muts=%v secrets=%v", err, ghMutations(calls), secretInputs)
+		}
+
+		home := t.TempDir()
+		writeTestSecret(t, home, "HOMEBREW_TAP_TOKEN", secretVal)
+		leftover := ghPublicAfter()
+		leftover["GET "+ghBase+"/releases?per_page=1"] = []any{map[string]any{"id": 1}}
+		leftover["GET "+ghBase+"/environments?per_page=100"] = []any{map[string]any{"environments": []any{
+			map[string]any{"name": "release", "deployment_branch_policy": map[string]any{"custom_branch_policies": true}},
+		}}}
+		leftover["GET "+ghBase+"/environments/release/deployment-branch-policies?per_page=100"] = []any{
+			map[string]any{"branch_policies": []any{map[string]any{"id": 9, "name": "main", "type": "branch"}}},
+		}
+		leftover["GET "+ghBase+"/environments/release/secrets?per_page=100"] = []any{map[string]any{"secrets": []any{}}}
+		_, _, calls, secretInputs, err = runGHBaselineWithHome(t, home, ghScenario{before: leftover}, github.BaselineOptions{
+			Apply:   true,
+			Secrets: []string{"HOMEBREW_TAP_TOKEN"},
+		})
+		if err == nil || !strings.Contains(err.Error(), "unexpected deployment policies") || len(secretInputs) != 0 || len(ghMutations(calls)) != 0 {
+			t.Fatalf("leftover policy should fail before writes: err=%v muts=%v secrets=%v", err, ghMutations(calls), secretInputs)
+		}
+
+		priv := map[string]any{
+			"GET " + ghBase:                          ghRepository("private", nil),
+			"GET " + ghBase + "/actions/permissions": map[string]any{"enabled": false},
+			"GET " + ghBase + "/releases?per_page=1": []any{},
+		}
+		privErrs := map[string]any{
+			"GET " + ghBase + "/environments?per_page=100":                   403,
+			"GET " + ghBase + "/immutable-releases":                          403,
+			"GET " + ghBase + "/rulesets?includes_parents=true&per_page=100": 403,
+		}
+		chkOut, _, chkCalls, chkSecrets, chkErr := runGHBaselineWithHome(t, home, ghScenario{
+			before: priv,
+			errors: privErrs,
+		}, github.BaselineOptions{
+			Check:   true,
+			Secrets: []string{"HOMEBREW_TAP_TOKEN"},
+		})
+		assertSilentExit1(t, chkErr)
+		if !strings.Contains(chkOut, "unavailable") || len(chkSecrets) != 0 || len(ghMutations(chkCalls)) != 0 {
+			t.Fatalf("403 check should report unavailable drift without writes: err=%v out=%s", chkErr, chkOut)
+		}
+		_, _, calls, secretInputs, err = runGHBaselineWithHome(t, home, ghScenario{
+			before: priv,
+			errors: privErrs,
+		}, github.BaselineOptions{
+			Apply:   true,
+			Secrets: []string{"HOMEBREW_TAP_TOKEN"},
+		})
+		if err == nil || !strings.Contains(err.Error(), "unavailable") || len(secretInputs) != 0 || len(ghMutations(calls)) != 0 {
+			t.Fatalf("403 environments should fail before writes: err=%v muts=%v secrets=%v", err, ghMutations(calls), secretInputs)
+		}
+
+		unknownRule := ghPublicBefore(nil)
+		unknownRule["GET "+ghBase+"/environments?per_page=100"] = []any{map[string]any{"environments": []any{
+			map[string]any{
+				"name":             "release",
+				"protection_rules": []any{map[string]any{"type": "custom_deployment_protection_rule"}},
+			},
+		}}}
+		unknownRule["GET "+ghBase+"/environments/release/secrets?per_page=100"] = []any{map[string]any{"secrets": []any{}}}
+		_, _, calls, secretInputs, err = runGHBaselineWithHome(t, home, ghScenario{before: unknownRule}, github.BaselineOptions{
+			Apply:   true,
+			Secrets: []string{"HOMEBREW_TAP_TOKEN"},
+		})
+		if err == nil || !strings.Contains(err.Error(), "unsupported protection rule type") || len(secretInputs) != 0 || len(ghMutations(calls)) != 0 {
+			t.Fatalf("unknown rule should fail before writes: err=%v muts=%v secrets=%v", err, ghMutations(calls), secretInputs)
 		}
 	})
 }

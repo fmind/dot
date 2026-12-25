@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 )
@@ -76,11 +76,18 @@ func dirSizeBytes(ctx context.Context, root string) (int64, error) {
 	return total, err
 }
 
-func queryGoCacheDirs(ctx context.Context, r runner.Runner) (modCache, buildCache string) {
+func effectiveProbeTimeout(override, fallback time.Duration) time.Duration {
+	if override > 0 {
+		return override
+	}
+	return fallback
+}
+
+func queryGoCacheDirs(ctx context.Context, r runner.Runner, timeout time.Duration) (modCache, buildCache string) {
 	if _, ok := r.Which("go"); !ok {
 		return "", ""
 	}
-	res, err := r.Run(ctx, []string{"go", "env", "GOMODCACHE", "GOCACHE"}, runner.RunOptions{Timeout: cacheProbeTimeout, Check: false})
+	res, err := r.Run(ctx, []string{"go", "env", "GOMODCACHE", "GOCACHE"}, runner.RunOptions{Timeout: effectiveProbeTimeout(timeout, cacheProbeTimeout), Check: false})
 	if err != nil || res.ReturnCode != 0 {
 		return "", ""
 	}
@@ -91,11 +98,11 @@ func queryGoCacheDirs(ctx context.Context, r runner.Runner) (modCache, buildCach
 	return strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1])
 }
 
-func resolveGoCacheDirs(ctx context.Context, r runner.Runner, home string) (modCache, buildCache string) {
+func resolveGoCacheDirs(ctx context.Context, r runner.Runner, home string, timeout time.Duration) (modCache, buildCache string) {
 	modCache = strings.TrimSpace(os.Getenv("GOMODCACHE"))
 	buildCache = strings.TrimSpace(os.Getenv("GOCACHE"))
 	if modCache == "" || buildCache == "" {
-		qMod, qBuild := queryGoCacheDirs(ctx, r)
+		qMod, qBuild := queryGoCacheDirs(ctx, r, timeout)
 		if modCache == "" {
 			modCache = qMod
 		}
@@ -133,7 +140,7 @@ func inspectDirCache(ctx context.Context, name, home, p string) ([]CacheUsage, e
 	return []CacheUsage{{Name: name, Bytes: size, Human: formatBytes(size), Path: disp}}, nil
 }
 
-func dockerCacheUsage(ctx context.Context, r runner.Runner) ([]CacheUsage, error) {
+func dockerCacheUsage(ctx context.Context, r runner.Runner, timeout time.Duration) ([]CacheUsage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -141,7 +148,7 @@ func dockerCacheUsage(ctx context.Context, r runner.Runner) ([]CacheUsage, error
 	if !ok {
 		return nil, nil
 	}
-	res, err := r.Run(ctx, []string{p, "system", "df", "--format", "{{.Type}}\t{{.Size}}\t{{.Reclaimable}}"}, runner.RunOptions{Timeout: dockerDFTimeout, Check: false})
+	res, err := r.Run(ctx, []string{p, "system", "df", "--format", "{{.Type}}\t{{.Size}}\t{{.Reclaimable}}"}, runner.RunOptions{Timeout: effectiveProbeTimeout(timeout, dockerDFTimeout), Check: false})
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 			return nil, cerr
@@ -178,12 +185,12 @@ func dockerCacheUsage(ctx context.Context, r runner.Runner) ([]CacheUsage, error
 	return out, nil
 }
 
-func countPrunableMiseTools(ctx context.Context, r runner.Runner) int {
+func countPrunableMiseTools(ctx context.Context, r runner.Runner, timeout time.Duration) int {
 	p, ok := r.Which("mise")
 	if !ok {
 		return 0
 	}
-	res, err := r.Run(ctx, []string{p, "ls", "--prunable"}, runner.RunOptions{Timeout: cacheProbeTimeout, Check: false})
+	res, err := r.Run(ctx, []string{p, "ls", "--prunable"}, runner.RunOptions{Timeout: effectiveProbeTimeout(timeout, cacheProbeTimeout), Check: false})
 	if err != nil || res.ReturnCode != 0 {
 		return 0
 	}
@@ -210,8 +217,8 @@ func countAgySessions(home string) int {
 	return count
 }
 
-func cacheDetails(ctx context.Context, home string, r runner.Runner) ([]CacheUsage, error) {
-	modCache, buildCache := resolveGoCacheDirs(ctx, r, home)
+func cacheDetails(ctx context.Context, home string, r runner.Runner, timeout time.Duration) ([]CacheUsage, error) {
+	modCache, buildCache := resolveGoCacheDirs(ctx, r, home, timeout)
 	probes := []func(context.Context) ([]CacheUsage, error){
 		func(c context.Context) ([]CacheUsage, error) {
 			return inspectDirCache(c, "go-mod-cache", home, modCache)
@@ -220,15 +227,15 @@ func cacheDetails(ctx context.Context, home string, r runner.Runner) ([]CacheUsa
 			return inspectDirCache(c, "go-build-cache", home, buildCache)
 		},
 		func(c context.Context) ([]CacheUsage, error) {
-			return inspectDirCache(c, "uv-cache", home, config.EnvPath("UV_CACHE_DIR", filepath.Join(home, ".cache", "uv"), home))
+			return inspectDirCache(c, "uv-cache", home, fsx.EnvPath("UV_CACHE_DIR", filepath.Join(home, ".cache", "uv"), home))
 		},
 		func(c context.Context) ([]CacheUsage, error) {
-			base := config.EnvPath("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"), home)
+			base := fsx.EnvPath("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"), home)
 			items, err := inspectDirCache(c, "mise-installs", home, filepath.Join(base, "installs"))
 			if err != nil || len(items) == 0 {
 				return items, err
 			}
-			if n := countPrunableMiseTools(c, r); n > 0 && items[0].Details == "" {
+			if n := countPrunableMiseTools(c, r, timeout); n > 0 && items[0].Details == "" {
 				items[0].Details = fmt.Sprintf("%d prunable", n)
 			}
 			return items, nil
@@ -243,7 +250,7 @@ func cacheDetails(ctx context.Context, home string, r runner.Runner) ([]CacheUsa
 			}
 			return items, nil
 		},
-		func(c context.Context) ([]CacheUsage, error) { return dockerCacheUsage(c, r) },
+		func(c context.Context) ([]CacheUsage, error) { return dockerCacheUsage(c, r, timeout) },
 	}
 	results, err := runner.RunParallel(ctx, len(probes), probes, func(c context.Context, fn func(context.Context) ([]CacheUsage, error)) ([]CacheUsage, error) {
 		return fn(c)
@@ -368,12 +375,12 @@ func diskResults(home string) []CheckResult {
 	return results
 }
 
-func headroomResults(ctx context.Context, home string, r runner.Runner) ([]CheckResult, error) {
+func headroomResults(ctx context.Context, home string, r runner.Runner, timeout time.Duration) ([]CheckResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	results := diskResults(home)
-	avail, ok := availableMemoryBytes(ctx, r)
+	avail, ok := availableMemoryBytes(ctx, r, timeout)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

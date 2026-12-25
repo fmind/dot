@@ -469,4 +469,160 @@ version = "3.15.2"
 	if !strings.Contains(strings.Join(byName["noreq"].Drifts, "; "), "missing project.requires-python") {
 		t.Fatalf("noreq missing requires-python drift: %+v", byName["noreq"].Drifts)
 	}
+
+	unlockedMinor := makeBase("unlockedminor")
+	writeFile(t, filepath.Join(unlockedMinor, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[tools]\ndprint = \"0.67.1\"\ngo = \"1.26\"\n")
+	writeFile(t, filepath.Join(unlockedMinor, "mise.lock"), "[[tools.dprint]]\nversion = \"0.67.1\"\n")
+	out.Reset()
+	err = repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{unlockedMinor},
+		Source:      src,
+		SkipContext: true,
+		AsJSON:      true,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) for unlocked minor pin, got %v", err)
+	}
+	var minorRep repocheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &minorRep); uerr != nil {
+		t.Fatal(uerr)
+	}
+	if !strings.Contains(strings.Join(minorRep.Repositories[0].Drifts, "; "), `tool go: unpinned "1.26" missing from mise.lock`) {
+		t.Fatalf("expected unlocked minor pin drift, got %+v", minorRep.Repositories[0].Drifts)
+	}
+}
+
+func TestRunRepoCheckTiersAndInvalidTier(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	makeDotSource(t, src)
+
+	leanGo := filepath.Join(home, "lean-go")
+	writeFile(t, filepath.Join(leanGo, "go.mod"), "module example.com/lean\n")
+	writeFile(t, filepath.Join(leanGo, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[tools]\ndprint = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(leanGo, "mise.lock"), "")
+	writeFile(t, filepath.Join(leanGo, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(leanGo, ".golangci.yml"), "")
+
+	stdGo := filepath.Join(home, "std-go")
+	writeFile(t, filepath.Join(stdGo, "go.mod"), "module example.com/std\n")
+	writeFile(t, filepath.Join(stdGo, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[tools]\ndprint = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(stdGo, "mise.lock"), "")
+	writeFile(t, filepath.Join(stdGo, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(stdGo, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(stdGo, "lefthook.yml"), "")
+	writeFile(t, filepath.Join(stdGo, "dprint.jsonc"), "{}")
+
+	minimalRepo := filepath.Join(home, "min-repo")
+	if err := os.MkdirAll(minimalRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+
+	if err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{leanGo, stdGo, minimalRepo},
+		Source:      src,
+		SkipContext: true,
+		AsJSON:      true,
+	}); err != nil {
+		t.Fatalf("auto tier run failed: %v out=%s", err, out.String())
+	}
+	var rep repocheck.Report
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	gotTiers := make(map[string]string, len(rep.Repositories))
+	for _, item := range rep.Repositories {
+		gotTiers[item.Name] = item.Tier
+	}
+	if gotTiers["lean-go"] != "lean" || gotTiers["std-go"] != "standard" || gotTiers["min-repo"] != "minimal" {
+		t.Fatalf("unexpected auto tiers: %+v", gotTiers)
+	}
+
+	// Text table includes TIER column.
+	out.Reset()
+	if err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{leanGo},
+		Source:      src,
+		SkipContext: true,
+	}); err != nil || !strings.Contains(out.String(), "TIER") || !strings.Contains(out.String(), "lean") {
+		t.Fatalf("text report missing TIER column: err=%v out=%q", err, out.String())
+	}
+
+	// Explicit --tier standard fails on lean repo missing lefthook.yml and dprint.jsonc.
+	out.Reset()
+	err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{leanGo},
+		Source:      src,
+		Tier:        "standard",
+		SkipContext: true,
+		AsJSON:      true,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) for --tier standard on lean repo, got %v", err)
+	}
+	if !strings.Contains(out.String(), "missing lefthook.yml") || !strings.Contains(out.String(), "missing dprint.jsonc") {
+		t.Fatalf("expected standard tier drifts, got %s", out.String())
+	}
+
+	// Explicit --tier lean passes on std repo without requiring arbitre.yaml when workflow exists.
+	writeFile(t, filepath.Join(leanGo, ".github/workflows/ci.yml"), "name: ci\n")
+	out.Reset()
+	if err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{leanGo},
+		Source:      src,
+		Tier:        "lean",
+		SkipContext: true,
+	}); err != nil {
+		t.Fatalf("--tier lean should ignore missing workflow hygiene files: %v out=%s", err, out.String())
+	}
+
+	// Workflow-only repo with no code stack or mise.toml must auto-detect as standard (not minimal).
+	wfOnly := filepath.Join(home, "wf-only")
+	writeFile(t, filepath.Join(wfOnly, ".github/workflows/ci.yml"), "name: ci\n")
+	out.Reset()
+	err = repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{wfOnly},
+		Source:      src,
+		SkipContext: true,
+		AsJSON:      true,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) for workflow-only repo, got %v", err)
+	}
+	if !strings.Contains(out.String(), `"tier":"standard"`) && !strings.Contains(out.String(), `"tier": "standard"`) {
+		t.Fatalf("expected workflow-only repo tier=standard, got %s", out.String())
+	}
+
+	// Unpinned major-only spec missing from mise.lock must drift.
+	majorOnly := filepath.Join(home, "major-only")
+	writeFile(t, filepath.Join(majorOnly, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[tools]\ndprint = \"0\"\n")
+	writeFile(t, filepath.Join(majorOnly, "mise.lock"), "")
+	writeFile(t, filepath.Join(majorOnly, ".betterleaks.toml"), "")
+	out.Reset()
+	err = repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{majorOnly},
+		Source:      src,
+		SkipContext: true,
+		AsJSON:      true,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || !strings.Contains(out.String(), `unpinned \"0\" missing from mise.lock`) {
+		t.Fatalf("expected unpinned major-only drift, got err=%v out=%s", err, out.String())
+	}
+
+	// Invalid --tier returns UsageError.
+	if err := repocheck.Run(t.Context(), st, repocheck.Options{Paths: []string{leanGo}, Source: src, Tier: "bogus"}); err == nil {
+		t.Fatal("expected usage error for invalid --tier")
+	} else if _, ok := errors.AsType[*errs.UsageError](err); !ok {
+		t.Fatalf("expected *errs.UsageError, got %T", err)
+	}
 }

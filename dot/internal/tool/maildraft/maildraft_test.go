@@ -336,3 +336,40 @@ func TestValidateHTMLFragmentAndReferencesControlChars(t *testing.T) {
 		t.Fatal("expected control character in References rejected")
 	}
 }
+
+func TestExtractReplyContextDecodesLegacyCharsets(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		contentType string
+		raw         []byte
+		wantSub     string
+	}{
+		{"windows_1252", "text/plain; charset=windows-1252", []byte{'c', 'a', 'f', 0xe9, ' ', 0x80}, "café €"},
+		{"iso_8859_1", "text/plain; charset=iso-8859-1", []byte{'c', 'a', 'f', 0xe9}, "café"},
+		{"unknown_charset", "text/plain; charset=x-unknown", []byte{'a', 0xff, 'b'}, "a\uFFFDb"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, err := maildraft.ExtractReplyContext(map[string]any{
+				"threadId": "t-charset",
+				"payload": map[string]any{
+					"mimeType": "text/plain",
+					"headers": []any{
+						map[string]any{"name": "From", "value": "alice@example.com"},
+						map[string]any{"name": "Message-ID", "value": "<c@example.com>"},
+						map[string]any{"name": "Content-Type", "value": tc.contentType},
+					},
+					"body": map[string]any{"data": base64.RawURLEncoding.EncodeToString(tc.raw)},
+				},
+			})
+			if err != nil {
+				t.Fatalf("ExtractReplyContext failed: %v", err)
+			}
+			if !utf8.ValidString(ctx.QuotedText) || !strings.Contains(ctx.QuotedText, tc.wantSub) {
+				t.Fatalf("QuotedText = %q, want valid UTF-8 containing %q", ctx.QuotedText, tc.wantSub)
+			}
+		})
+	}
+}

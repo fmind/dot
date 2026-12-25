@@ -172,3 +172,39 @@ func TestCheckShellDiscoversScriptsAndLintsNonEmptyTemplates(t *testing.T) {
 		t.Fatalf("err = %v, want template failure containing run_empty.sh.tmpl", err)
 	}
 }
+
+func TestCheckTofuValidateUsesRootDirAndChdir(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	lockPath := filepath.Join(root, "skills/infra/references/opentofu/templates/.terraform.lock.hcl")
+	writeSkillFile(t, lockPath, "# lock\n")
+	for _, rel := range []string{
+		"skills/infra/references/opentofu/templates",
+		"skills/gcloud/references/observability-sre/templates",
+		"skills/gcloud/references/data-resilience/templates",
+		"skills/gcloud/references/networking-edge/templates",
+	} {
+		writeSkillFile(t, filepath.Join(root, filepath.FromSlash(rel), "main.tf"), "# tf\n")
+	}
+	var gotDirs []string
+	rec := &recordingRunner{
+		fn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			gotDirs = append(gotDirs, opts.Dir)
+			return runner.CommandResult{}, nil
+		},
+	}
+	if err := checkTofuValidate(t.Context(), root, rec); err != nil {
+		t.Fatalf("checkTofuValidate: %v", err)
+	}
+	if len(rec.calls) != 8 {
+		t.Fatalf("calls = %d, want 8: %v", len(rec.calls), rec.calls)
+	}
+	for i, args := range rec.calls {
+		if gotDirs[i] != root {
+			t.Fatalf("call %d Dir = %q, want root %q", i, gotDirs[i], root)
+		}
+		if len(args) < 2 || args[0] != "tofu" || !strings.HasPrefix(args[1], "-chdir=") {
+			t.Fatalf("call %d args = %v, want tofu -chdir=<stage> ...", i, args)
+		}
+	}
+}

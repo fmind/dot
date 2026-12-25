@@ -18,7 +18,11 @@ import (
 )
 
 // MaxInputBytes caps any measured instruction, skill, or subagent file at 1 MiB.
-const MaxInputBytes = 1 << 20
+const (
+	MaxInputBytes   = 1 << 20
+	maxCatalogDirs  = 4096
+	maxCatalogFiles = 10000
+)
 
 var frontmatterFenceRe = regexp.MustCompile(`^---[ \t]*$`)
 
@@ -193,12 +197,20 @@ func WalkCatalog(root, label string, skipDirs map[string]struct{}, skipUnderscor
 	}
 	var out []string
 	pending := []walkTask{{dir: root, ancestors: map[string]struct{}{}}}
+	dirsVisited := 0
 	for len(pending) > 0 {
 		task := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
+		dirsVisited++
 		dirs, files, err := scanCatalogDir(task, label, skipDirs, skipUnderscore, includeHidden)
 		if err != nil {
 			return nil, err
+		}
+		if dirsVisited+len(pending)+len(dirs) > maxCatalogDirs {
+			return nil, errors.New(label + " catalog exceeds maximum directory traversal limit; check for symlink fan-out")
+		}
+		if len(out)+len(files) > maxCatalogFiles {
+			return nil, errors.New(label + " catalog exceeds maximum file count limit; narrow the directory")
 		}
 		pending = append(pending, dirs...)
 		out = append(out, files...)

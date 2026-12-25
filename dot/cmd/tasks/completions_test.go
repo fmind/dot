@@ -252,3 +252,35 @@ func TestRunCompletionsSkipsInactiveMiseShims(t *testing.T) {
 		}
 	}
 }
+
+func TestRunCompletionsSkipsNonLocalDotBinary(t *testing.T) {
+	home := t.TempDir()
+	binDir := filepath.Join(t.TempDir(), "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	graphvizDot := filepath.Join(binDir, "dot")
+	writeSkillFile(t, graphvizDot, "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(graphvizDot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	t.Setenv("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"))
+
+	r := &testkit.FakeRunner{
+		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "fish" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if filepath.Base(args[0]) == "dot" {
+				t.Fatalf("PATH dot (e.g. Graphviz) must not be invoked: %v", args)
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+	var out bytes.Buffer
+	if err := runCompletions(t.Context(), r, home, true, &out); err != nil {
+		t.Fatalf("runCompletions failed: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "dot is not installed or active, skipping") {
+		t.Fatalf("expected dot skipped when ~/.local/bin/dot missing:\n%s", out.String())
+	}
+}

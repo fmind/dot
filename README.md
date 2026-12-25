@@ -124,14 +124,14 @@ See [authentication](skills/dot-cli/references/authentication.md), [commit signi
 
 ## Development
 
-| Task               | Purpose                                                                     |
-| :----------------- | :-------------------------------------------------------------------------- |
-| `mise run diff`    | Preview pending chezmoi diffs                                               |
-| `mise run apply`   | Apply files and eligible hooks                                              |
-| `mise run doctor`  | Check workstation health (`dot`, chezmoi, and mise)                         |
-| `mise run full`    | Install locked tools, apply dotfiles, deploy `dot`, and refresh completions |
-| `mise run upgrade` | Upgrade dependencies, tools, theme pin, and plugins (includes `full`)       |
-| `mise run all`     | Check, test, and build the repository (writes `dot/dist/`)                  |
+| Task               | Purpose                                                                                       |
+| :----------------- | :-------------------------------------------------------------------------------------------- |
+| `mise run diff`    | Preview pending chezmoi diffs                                                                 |
+| `mise run apply`   | Apply files and eligible hooks                                                                |
+| `mise run doctor`  | Check workstation health (`dot`, chezmoi, and mise)                                           |
+| `mise run full`    | Install locked tools, apply dotfiles, deploy `dot`, and refresh completions (non-destructive) |
+| `mise run upgrade` | Upgrade dependencies, tools, theme pin, and plugins, then verify via `all` before `full`      |
+| `mise run all`     | Check, test, and build the repository (writes `dot/dist/`)                                    |
 
 Run `mise tasks` for the full list.
 

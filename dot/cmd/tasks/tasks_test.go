@@ -657,15 +657,20 @@ func TestCheckTofuValidate(t *testing.T) {
 	var generatedStubs int
 	fr := &testkit.FakeRunner{
 		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
-			if slices.Equal(args, []string{"tofu", "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color"}) {
+			if len(args) < 3 || args[0] != "tofu" || !strings.HasPrefix(args[1], "-chdir=") || opts.Dir != root {
+				t.Fatalf("unexpected tofu call: args=%v dir=%q (want root %q)", args, opts.Dir, root)
+			}
+			stage := strings.TrimPrefix(args[1], "-chdir=")
+			rest := args[2:]
+			if slices.Equal(rest, []string{"init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color"}) {
 				seenInit++
-				if _, err := os.Stat(filepath.Join(opts.Dir, ".terraform.lock.hcl")); err == nil {
+				if _, err := os.Stat(filepath.Join(stage, ".terraform.lock.hcl")); err == nil {
 					stagedLocks++
 				}
-				if _, err := os.Stat(filepath.Join(opts.Dir, "providers.tf")); err == nil {
+				if _, err := os.Stat(filepath.Join(stage, "providers.tf")); err == nil {
 					generatedStubs++
 				}
-			} else if slices.Equal(args, []string{"tofu", "validate", "-no-color"}) {
+			} else if slices.Equal(rest, []string{"validate", "-no-color"}) {
 				seenValidate++
 			}
 			return runner.CommandResult{}, nil

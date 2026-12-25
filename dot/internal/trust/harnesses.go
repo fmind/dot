@@ -13,7 +13,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/jsonc"
 	"github.com/fmind/dot/dot/internal/report"
@@ -311,7 +310,7 @@ func registerAgyProjects(folders, include []string, home string, write bool) ([]
 	}
 	patterns := make([]string, len(include))
 	for i, pat := range include {
-		patterns[i] = fsx.EvalRealAncestor(config.ExpandPath(pat, home))
+		patterns[i] = fsx.EvalRealAncestor(fsx.ExpandPath(pat, home))
 	}
 	chezmoi := fsx.EvalReal(filepath.Join(home, ".local", "share", "chezmoi"))
 	var added []string

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/jsonc"
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -47,7 +47,7 @@ func resolveHomeRel(raw, home, specPath string) (string, error) {
 
 func expandString(s, home, specPath string) (any, error) {
 	if s == "${builtin:antigravity-deny}" {
-		rules := config.ExpandAntigravityDenyRules(home)
+		rules := policy.ExpandAntigravityDenyRules(home)
 		out := make([]any, len(rules))
 		for i, r := range rules {
 			out[i] = r

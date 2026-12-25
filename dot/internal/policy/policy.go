@@ -1,4 +1,14 @@
-package config
+// Package policy defines workstation authentication scopes, deny-path floors, and doctor tool catalogs.
+package policy
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/fmind/dot/dot/internal/fsx"
+)
 
 const gwsAuth = "https://www.googleapis.com/auth/"
 
@@ -166,13 +176,16 @@ var AntigravityDenyPaths = []string{
 	"~/.config/antigravity/plugin-secrets.json",
 	"~/.config/bf/credentials",
 	"~/.config/chezmoi/key.txt",
+	"~/.config/configstore/firebase-tools.json",
 	"~/.config/dot/secrets",
 	"~/.config/gcloud",
 	"~/.config/gh/hosts.yml",
 	"~/.config/gws",
+	"~/.config/pup",
 	"~/.databrickscfg",
 	"~/.docker/config.json",
 	"~/.gemini/antigravity-cli/antigravity-oauth-token",
+	"~/.gemini/antigravity/mcp_oauth_tokens.json",
 	"~/.gemini/oauth_creds.json",
 	"~/.git-credentials",
 	"~/.gnupg",
@@ -195,16 +208,102 @@ var AntigravityDenyPaths = []string{
 	".env.production.local",
 }
 
+func customXDGConfigDir(home string, isRealHome bool) string {
+	if !isRealHome {
+		return ""
+	}
+	xdgCfg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME"))
+	if xdgCfg == "" || !filepath.IsAbs(xdgCfg) {
+		return ""
+	}
+	if fsx.EvalReal(xdgCfg) == fsx.EvalReal(filepath.Join(home, ".config")) {
+		return ""
+	}
+	return filepath.Clean(xdgCfg)
+}
+
+func collectExtraGWSRules(home string, isRealHome bool, xdgCfg string) []string {
+	var extra []string
+	if home == "" {
+		return extra
+	}
+	cfgDir := filepath.Join(home, ".config")
+	scanDir := func(dir string) {
+		if entries, err := os.ReadDir(dir); err == nil {
+			for _, e := range entries {
+				if e.Name() == "gws" || strings.HasPrefix(e.Name(), "gws-") {
+					extra = append(extra, "read_file("+filepath.Join(dir, e.Name())+")")
+				}
+			}
+		}
+	}
+	scanDir(cfgDir)
+	if xdgCfg != "" {
+		scanDir(xdgCfg)
+	}
+	if isRealHome {
+		if gwsEnv := strings.TrimSpace(os.Getenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR")); gwsEnv != "" {
+			extra = append(extra, "read_file("+fsx.ExpandPath(gwsEnv, home)+")")
+		}
+		if credsEnv := strings.TrimSpace(os.Getenv("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE")); credsEnv != "" {
+			extra = append(extra, "read_file("+fsx.ExpandPath(credsEnv, home)+")")
+		}
+	}
+	slices.Sort(extra)
+	return extra
+}
+
+func resolveDenyHome(home string) (effectiveHome string, isRealHome bool) {
+	realHome, err := os.UserHomeDir()
+	effectiveHome = home
+	if effectiveHome == "" && err == nil && realHome != "" {
+		effectiveHome = realHome
+	}
+	isRealHome = err == nil && effectiveHome != "" && realHome != "" && fsx.EvalReal(effectiveHome) == fsx.EvalReal(realHome)
+	return effectiveHome, isRealHome
+}
+
 // ExpandAntigravityDenyRules formats AntigravityDenyPaths as read_file(...) deny rules,
-// expanding leading ~/ paths against home.
+// expanding leading ~/ paths against home and including tenant ~/.config/gws-* directories
+// (plus host env-configured XDG/GWS/SonarQube paths when home matches the current user's home).
 func ExpandAntigravityDenyRules(home string) []string {
-	rules := make([]string, len(AntigravityDenyPaths))
-	for i, p := range AntigravityDenyPaths {
+	effectiveHome, isRealHome := resolveDenyHome(home)
+	xdgCfg := customXDGConfigDir(effectiveHome, isRealHome)
+	extraGWS := collectExtraGWSRules(effectiveHome, isRealHome, xdgCfg)
+	extraSonar := ""
+	if isRealHome {
+		if sonarEnv := strings.TrimSpace(os.Getenv("SONARQUBE_CLI_KEYCHAIN_FILE")); sonarEnv != "" {
+			extraSonar = "read_file(" + fsx.ExpandPath(sonarEnv, effectiveHome) + ")"
+		}
+	}
+	rules := make([]string, 0, len(AntigravityDenyPaths)+len(extraGWS)+1)
+	seen := make(map[string]struct{}, len(AntigravityDenyPaths)+len(extraGWS)+1)
+	add := func(rule string) {
+		if _, dup := seen[rule]; dup {
+			return
+		}
+		seen[rule] = struct{}{}
+		rules = append(rules, rule)
+	}
+	for _, p := range AntigravityDenyPaths {
 		target := p
 		if p == "~" || len(p) >= 2 && p[:2] == "~/" {
-			target = ExpandPath(p, home)
+			target = fsx.ExpandPath(p, effectiveHome)
 		}
-		rules[i] = "read_file(" + target + ")"
+		add("read_file(" + target + ")")
+		if xdgCfg != "" {
+			if rel, ok := strings.CutPrefix(p, "~/.config/"); ok {
+				add("read_file(" + filepath.Join(xdgCfg, rel) + ")")
+			}
+		}
+		if p == "~/.config/gws" {
+			for _, g := range extraGWS {
+				add(g)
+			}
+		}
+		if p == "~/.sonar/sonarqube-cli/tokens.json" && extraSonar != "" {
+			add(extraSonar)
+		}
 	}
 	return rules
 }

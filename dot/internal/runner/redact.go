@@ -2,6 +2,7 @@ package runner
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -192,11 +193,17 @@ func DiagnosticBlock(text string, maxLines, maxBytes int) string {
 			break
 		}
 		if len(kept) == 0 && len(line) > maxBytes {
-			runes := []rune(line)
-			for len(string(runes)) > maxBytes-1 {
-				runes = runes[:len(runes)-1]
+			const ellipsis = "…"
+			cut := maxBytes
+			suffix := ""
+			if maxBytes >= len(ellipsis) {
+				cut = maxBytes - len(ellipsis)
+				suffix = ellipsis
 			}
-			kept = append(kept, string(runes)+"…")
+			for cut > 0 && !utf8.RuneStart(line[cut]) {
+				cut--
+			}
+			kept = append(kept, line[:cut]+suffix)
 			truncated = len(lines) - 1
 			break
 		}
@@ -204,21 +211,7 @@ func DiagnosticBlock(text string, maxLines, maxBytes int) string {
 		usedBytes += lineBytes
 	}
 	if truncated > 0 {
-		kept = append(kept, "... (truncated "+strconvItoa(truncated)+" more lines)")
+		kept = append(kept, "... (truncated "+strconv.Itoa(truncated)+" more lines)")
 	}
 	return strings.Join(kept, "\n")
-}
-
-func strconvItoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(buf[i:])
 }

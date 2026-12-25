@@ -360,32 +360,6 @@ func TestWorkflowTemplatesVarCoversEverySkillWorkflowTemplate(t *testing.T) {
 	}
 }
 
-func readGoModDirective(tb testing.TB, path string) string {
-	tb.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		tb.Fatalf("read %s: %v", path, err)
-	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if after, ok := strings.CutPrefix(strings.TrimSpace(line), "go "); ok {
-			return strings.TrimSpace(after)
-		}
-	}
-	tb.Fatalf("%s missing go directive", path)
-	return ""
-}
-
-func requireFileContains(tb testing.TB, path, want string) {
-	tb.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		tb.Fatalf("read %s: %v", path, err)
-	}
-	if !strings.Contains(string(data), want) {
-		tb.Fatalf("%s missing %q", path, want)
-	}
-}
-
 func taskRunStrings(tb testing.TB, mise map[string]any, task string) []string {
 	tb.Helper()
 	tasks, _ := mise["tasks"].(map[string]any)
@@ -403,75 +377,11 @@ func taskRunStrings(tb testing.TB, mise map[string]any, task string) []string {
 	return out
 }
 
-func TestLanguageMinorAndGovulncheckPinsAgree(t *testing.T) {
+func TestGoStarterTemplatePinsCapslockVersion(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	mise := readTOMLMap(t, filepath.Join(root, "mise.toml"))
-	miseTools, _ := mise["tools"].(map[string]any)
-	miseVars, _ := mise["vars"].(map[string]any)
-	goMinor, _ := miseTools["go"].(string)
-	pyMinor, _ := miseTools["python"].(string)
-	govulnVer, _ := miseVars["govulncheck_version"].(string)
-	if goMinor == "" || pyMinor == "" || govulnVer == "" {
-		t.Fatalf("mise.toml missing canonical pin: go=%q python=%q govulncheck_version=%q", goMinor, pyMinor, govulnVer)
-	}
-
-	globalMise := readTOMLMap(t, filepath.Join(root, "dot_config/mise/config.toml"))
-	globalTools, _ := globalMise["tools"].(map[string]any)
 	goTmplMise := readTOMLMap(t, filepath.Join(root, "skills/go/references/foundation/templates/mise.toml"))
-	goTmplTools, _ := goTmplMise["tools"].(map[string]any)
 	goTmplVars, _ := goTmplMise["vars"].(map[string]any)
-	pyTmplMise := readTOMLMap(t, filepath.Join(root, "skills/python/references/foundation/templates/mise.toml"))
-	pyTmplTools, _ := pyTmplMise["tools"].(map[string]any)
-	docsTmplMise := readTOMLMap(t, filepath.Join(root, "skills/docs/references/site/templates/mise.toml"))
-	docsTmplTools, _ := docsTmplMise["tools"].(map[string]any)
-
-	checkEqual := func(label string, got any, want string) {
-		t.Helper()
-		if got != want {
-			t.Fatalf("%s = %v, want %q", label, got, want)
-		}
-	}
-
-	checkEqual("dot_config/mise/config.toml tools.go", globalTools["go"], goMinor)
-	checkEqual("dot/go.mod go", readGoModDirective(t, filepath.Join(root, "dot/go.mod")), goMinor)
-	checkEqual("skills/go/references/foundation/templates/mise.toml tools.go", goTmplTools["go"], goMinor)
-	checkEqual("skills/go/references/foundation/templates/go.mod.template go", readGoModDirective(t, filepath.Join(root, "skills/go/references/foundation/templates/go.mod.template")), goMinor)
-	requireFileContains(t, filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile.go"), "golang:"+goMinor+"-")
-
-	if !strings.Contains(strings.Join(taskRunStrings(t, mise, "check:python"), "\n"), "--python-version "+pyMinor) {
-		t.Fatalf("mise.toml check:python missing --python-version %s", pyMinor)
-	}
-	checkEqual("dot_config/mise/config.toml tools.python", globalTools["python"], pyMinor)
-	pypiChecked := 0
-	for _, cfg := range []struct {
-		label string
-		tools map[string]any
-	}{
-		{label: "mise.toml", tools: miseTools},
-		{label: "dot_config/mise/config.toml", tools: globalTools},
-	} {
-		for k, v := range cfg.tools {
-			if !strings.HasPrefix(k, "pypi:") {
-				continue
-			}
-			if entry, ok := v.(map[string]any); ok {
-				if pyPin, hasPy := entry["python"]; hasPy {
-					checkEqual(cfg.label+" tools."+k+".python", pyPin, pyMinor)
-					pypiChecked++
-				}
-			}
-		}
-	}
-	if pypiChecked == 0 {
-		t.Fatal("expected at least one pypi:* entry with python pin in mise.toml or dot_config/mise/config.toml")
-	}
-	checkEqual("skills/python/references/foundation/templates/mise.toml tools.python", pyTmplTools["python"], pyMinor)
-	checkEqual("skills/docs/references/site/templates/mise.toml tools.python", docsTmplTools["python"], pyMinor)
-	requireFileContains(t, filepath.Join(root, "skills/python/references/script/templates/script.py"), `# requires-python = ">=`+pyMinor+`"`)
-	requireFileContains(t, filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile"), "uv python install "+pyMinor+".")
-
-	checkEqual("skills/go/references/foundation/templates/mise.toml vars.govulncheck_version", goTmplVars["govulncheck_version"], govulnVer)
 	if capslockVer, _ := goTmplVars["capslock_version"].(string); capslockVer == "" {
 		t.Fatal("skills/go/references/foundation/templates/mise.toml missing vars.capslock_version")
 	}

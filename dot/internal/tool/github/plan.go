@@ -16,6 +16,7 @@ type (
 )
 
 const (
+	releaseEnvName  = "release"
 	releaseTags     = "v*"
 	rulesetName     = "Protect default branch"
 	tagRulesetName  = "Protect release tags"
@@ -245,12 +246,24 @@ func extractEnvReviewers(name string, rules []rawRecord) (reviewers []record, pr
 }
 
 func environmentBody(name string, env rawRecord) (record, error) {
+	if env == nil {
+		return record{
+			"deployment_branch_policy": record{"protected_branches": false, "custom_branch_policies": true},
+		}, nil
+	}
 	var rules []rawRecord
 	if rawRules, has := env["protection_rules"]; has && !isJSONNull(rawRules) {
 		var err error
 		rules, err = decodeRecords(rawRules, name)
 		if err != nil {
 			return nil, err
+		}
+	}
+	for _, rule := range rules {
+		switch t, _ := decodeString(rule["type"]); t {
+		case "wait_timer", "required_reviewers", "branch_policy":
+		default:
+			return nil, fmt.Errorf("environment %s: unsupported protection rule type %q; refusing to drop it", name, t)
 		}
 	}
 	waitTimer, err := extractEnvWaitTimer(name, rules)
@@ -402,7 +415,7 @@ func protectsReleases(st repoState) bool {
 	return st.publishes || (st.public && ok && en)
 }
 
-func plan(st repoState, opts BaselineOptions) (expected record, notes []string, writes []plannedWrite, err error) {
+func plan(st repoState, opts BaselineOptions) (expected record, notes []string, writes []plannedWrite, secretWrites []string, err error) {
 	base := "repos/" + st.repository
 	expected = maps.Clone(mergePolicy)
 	for _, f := range opts.Disable {
@@ -421,10 +434,10 @@ func plan(st repoState, opts BaselineOptions) (expected record, notes []string, 
 		notes = append(notes, "secret scanning is unavailable (no security_and_analysis.secret_scanning); left unchanged")
 	}
 	planActions(st, base, opts.SkipSHAPinning, expected, &notes, &writes)
-	if err := planRulesetsAndReleases(st, base, expected, &notes, &writes); err != nil {
-		return nil, nil, nil, err
+	if err := planRulesetsAndReleases(st, base, opts.Secrets, expected, &notes, &writes, &secretWrites); err != nil {
+		return nil, nil, nil, nil, err
 	}
-	return expected, notes, writes, nil
+	return expected, notes, writes, secretWrites, nil
 }
 
 func planActions(st repoState, base string, skipPin bool, expected record, notes *[]string, writes *[]plannedWrite) {
@@ -458,8 +471,8 @@ func planActions(st repoState, base string, skipPin bool, expected record, notes
 	}
 }
 
-func planReleaseItems(st repoState, base string, expected record, notes *[]string, writes *[]plannedWrite) error {
-	if !protectsReleases(st) {
+func planReleaseItems(st repoState, base string, secrets []string, expected record, notes *[]string, writes *[]plannedWrite, secretWrites *[]string) error {
+	if !protectsReleases(st) && len(secrets) == 0 {
 		*notes = append(*notes, "no GitHub release, publishing environment, or public Actions workflow; immutable releases skipped")
 		return nil
 	}
@@ -469,9 +482,16 @@ func planReleaseItems(st repoState, base string, expected record, notes *[]strin
 	} else {
 		*notes = append(*notes, "private repository immutable releases unavailable (HTTP 403); skipped")
 	}
-	envNames := slices.Sorted(maps.Keys(st.environments))
+	envSet := make(map[string]rawRecord, len(st.environments)+1)
+	maps.Copy(envSet, st.environments)
+	if len(secrets) > 0 && st.environmentsAvailable {
+		if _, ok := envSet[releaseEnvName]; !ok {
+			envSet[releaseEnvName] = nil
+		}
+	}
+	envNames := slices.Sorted(maps.Keys(envSet))
 	for _, name := range envNames {
-		body, err := environmentBody(name, st.environments[name])
+		body, err := environmentBody(name, envSet[name])
 		if err != nil {
 			return err
 		}
@@ -485,14 +505,20 @@ func planReleaseItems(st repoState, base string, expected record, notes *[]strin
 			})
 		}
 	}
+	if len(secrets) > 0 && st.environmentsAvailable {
+		for _, name := range secrets {
+			expected["environment."+releaseEnvName+".secret."+name] = true
+			*secretWrites = append(*secretWrites, name)
+		}
+	}
 	return nil
 }
 
-func planRulesetsAndReleases(st repoState, base string, expected record, notes *[]string, writes *[]plannedWrite) error {
+func planRulesetsAndReleases(st repoState, base string, secrets []string, expected record, notes *[]string, writes *[]plannedWrite, secretWrites *[]string) error {
 	if !st.environmentsAvailable {
 		*notes = append(*notes, "private repository environments unavailable (HTTP 403); skipped")
 	}
-	if err := planReleaseItems(st, base, expected, notes, writes); err != nil {
+	if err := planReleaseItems(st, base, secrets, expected, notes, writes, secretWrites); err != nil {
 		return err
 	}
 	if st.public {

@@ -115,7 +115,7 @@ func mustParamsJSON(m map[string]any) (string, error) {
 	return string(b), nil
 }
 
-func findExistingDriveFile(ctx context.Context, state *app.State, cwd, folderID, name, targetMIME string) (map[string]any, bool, error) {
+func findExistingDriveFile(ctx context.Context, state *app.State, cwd string, env map[string]string, folderID, name, targetMIME string) (map[string]any, bool, error) {
 	clauses := []string{
 		"'" + folderID + "' in parents",
 		"name = '" + escapeDriveQuery(name) + "'",
@@ -145,6 +145,7 @@ func findExistingDriveFile(ctx context.Context, state *app.State, cwd, folderID,
 		}
 		data, err := Run(ctx, state.Runner, []string{"drive", "files", "list", "--params", paramStr}, RunOptions{
 			Dir:            cwd,
+			Env:            env,
 			RetryTransient: true,
 		})
 		if err != nil {
@@ -220,13 +221,14 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-func resolveExistingByID(ctx context.Context, state *app.State, cwd, existingID, finalMIME, targetMIME string) (string, error) {
+func resolveExistingByID(ctx context.Context, state *app.State, cwd string, env map[string]string, existingID, finalMIME, targetMIME string) (string, error) {
 	paramStr, err := mustParamsJSON(map[string]any{"fileId": existingID, "supportsAllDrives": true, "fields": "id,mimeType,trashed"})
 	if err != nil {
 		return "", err
 	}
 	cur, err := Run(ctx, state.Runner, []string{"drive", "files", "get", "--params", paramStr}, RunOptions{
 		Dir:            cwd,
+		Env:            env,
 		RetryTransient: true,
 	})
 	if err != nil {
@@ -251,14 +253,14 @@ func resolveExistingByID(ctx context.Context, state *app.State, cwd, existingID,
 	return existingID, nil
 }
 
-func resolveUploadTarget(ctx context.Context, state *app.State, cwd, existingID, folderID, derivedName, finalMIME, targetMIME string) (string, error) {
+func resolveUploadTarget(ctx context.Context, state *app.State, cwd string, env map[string]string, existingID, folderID, derivedName, finalMIME, targetMIME string) (string, error) {
 	if existingID != "" {
-		return resolveExistingByID(ctx, state, cwd, existingID, finalMIME, targetMIME)
+		return resolveExistingByID(ctx, state, cwd, env, existingID, finalMIME, targetMIME)
 	}
 	if folderID == "" {
 		return "", nil
 	}
-	found, ok, err := findExistingDriveFile(ctx, state, cwd, folderID, derivedName, finalMIME)
+	found, ok, err := findExistingDriveFile(ctx, state, cwd, env, folderID, derivedName, finalMIME)
 	if err != nil || !ok {
 		return "", err
 	}
@@ -410,6 +412,10 @@ func runUpload(ctx context.Context, state *app.State, opts DriveUploadOptions) (
 		return DriveUploadReport{}, err
 	}
 	defer sess.Close()
+	sessEnv, err := sess.ResolveEnv(ctx, state.Runner)
+	if err != nil {
+		return DriveUploadReport{}, err
+	}
 	ext := filepath.Ext(p.src)
 	safeSuffix := ""
 	if safeSuffixRE.MatchString(ext) {
@@ -423,11 +429,11 @@ func runUpload(ctx context.Context, state *app.State, opts DriveUploadOptions) (
 	if err != nil {
 		return DriveUploadReport{}, err
 	}
-	targetID, err := resolveUploadTarget(ctx, state, sess.Dir, p.existingID, p.folderID, p.derivedName, p.finalMIME, p.valTM)
+	targetID, err := resolveUploadTarget(ctx, state, sess.Dir, sessEnv, p.existingID, p.folderID, p.derivedName, p.finalMIME, p.valTM)
 	if err != nil {
 		return DriveUploadReport{}, err
 	}
-	return executeAndVerifyUpload(ctx, state, sess.Dir, staged, targetID, localMD5, localSize, p, opts)
+	return executeAndVerifyUpload(ctx, state, sess.Dir, sessEnv, staged, targetID, localMD5, localSize, p, opts)
 }
 
 func verifyUploadedReadback(verified map[string]any, uploadedID, localMD5 string, localSize int64, p uploadPlan, protectCopy bool) error {
@@ -454,7 +460,7 @@ func verifyUploadedReadback(verified map[string]any, uploadedID, localMD5 string
 	return nil
 }
 
-func executeAndVerifyUpload(ctx context.Context, state *app.State, cwd, staged, targetID, localMD5 string, localSize int64, p uploadPlan, opts DriveUploadOptions) (DriveUploadReport, error) {
+func executeAndVerifyUpload(ctx context.Context, state *app.State, cwd string, env map[string]string, staged, targetID, localMD5 string, localSize int64, p uploadPlan, opts DriveUploadOptions) (DriveUploadReport, error) {
 	fields := "id,name,mimeType,webViewLink,trashed,md5Checksum,size"
 	if opts.ProtectCopy {
 		fields += ",copyRequiresWriterPermission"
@@ -491,7 +497,7 @@ func executeAndVerifyUpload(ctx context.Context, state *app.State, cwd, staged, 
 		cmd = append(cmd, "--json", metaStr)
 	}
 	cmd = append(cmd, "--upload", filepath.Base(staged), "--upload-content-type", p.uploadMIME)
-	uploaded, err := Run(ctx, state.Runner, cmd, RunOptions{Dir: cwd})
+	uploaded, err := Run(ctx, state.Runner, cmd, RunOptions{Dir: cwd, Env: env})
 	if err != nil {
 		return DriveUploadReport{}, err
 	}
@@ -507,7 +513,7 @@ func executeAndVerifyUpload(ctx context.Context, state *app.State, cwd, staged, 
 	if err != nil {
 		return DriveUploadReport{}, err
 	}
-	verified, err := Run(ctx, state.Runner, []string{"drive", "files", "get", "--params", getParams}, RunOptions{Dir: cwd, RetryTransient: true})
+	verified, err := Run(ctx, state.Runner, []string{"drive", "files", "get", "--params", getParams}, RunOptions{Dir: cwd, Env: env, RetryTransient: true})
 	if err != nil {
 		return DriveUploadReport{}, fmt.Errorf("drive file %s was %s, but read-back failed: %w", uploadedID, action, err)
 	}

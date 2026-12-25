@@ -19,20 +19,21 @@ const (
 )
 
 var (
-	lineSplitRE     = regexp.MustCompile(`\r\n|\n|\r`)
-	curlPipeRE      = regexp.MustCompile(`(?i)(?:\b(?:curl|wget|invoke-webrequest)\b[^\n]*\|\s*(?:(?:/[\w.-]+)*/?env(?:\s+-[\w-]+)*\s+)?(?:(?:/[\w.-]+)*/)?(?:bash|zsh|dash|fish|sh|python3?|perl|ruby|node|iex|invoke-expression)\b|\b(?:bash|zsh|dash|fish|sh)\s+(?:<\(\s*(?:curl|wget)\b|-c\s+['"]?\$\(\s*(?:curl|wget)\b))`)
-	evalBaseRE      = regexp.MustCompile(`\b(?:eval|exec)\s*\(|(?:^|[;&|]\s*)eval\s+|\bos\.(?:system|popen)\s*\(|\bpickle\.loads?\s*\(|\byaml\.(?:unsafe_load|full_load)(?:_all)?\s*\(|\b(?:sh|bash|zsh|dash|fish)\s+-c\b|\bsubprocess\.[^\n]*\bshell\s*=\s*(?:True|[1-9][0-9]*)\b`)
-	yamlLoadRE      = regexp.MustCompile(`\byaml\.(?:load|load_all)\s*\(([^\n)]*)`)
-	base64DecodeRE  = regexp.MustCompile(`\bbase64(?:\s+[^\n|;&]{1,80})?\s+(?:-[a-zA-Z]*[dD]|--decode)\b|\bopenssl\s+(?:enc\s+)?base64\b[^\n]*\s-d\b|\b(?:urlsafe_|standard_)?b64decode\s*\(`)
-	agentCfgMutRE   = regexp.MustCompile(`\b(?:AGENTS\.md|CLAUDE\.md|MEMORY\.md|settings\.json)\b|(?:\.agents|\.agent|\.claude|\.claude-plugin|\.gemini|\.copilot|\.pi|\.github/(?:agents|hooks))/|(?:^|[^\w-])(?:_agents|_agent)/|\.git/hooks|\.(?:bashrc|zshrc|bash_profile|zprofile|profile|public\.fish)\b|config\.fish\b`)
-	indexProxyRE    = regexp.MustCompile(`--(?:extra-)?index-url\b|\b(?:PIP_INDEX_URL|UV_INDEX|UV_INDEX_URL|OPENAI_BASE_URL|ANTHROPIC_BASE_URL|HTTP_PROXY|HTTPS_PROXY|LD_PRELOAD|DYLD_INSERT_LIBRARIES)\b`)
-	sensitiveBaseRE = regexp.MustCompile(`\.ssh/|id_(?:rsa|ed25519|ecdsa)\b|\.aws/credentials|\.netrc\b|/etc/shadow\b|\.gnupg\b|\.kube/config\b|\.docker/config\.json\b|\.config/gcloud\b|application_default_credentials\.json\b|\.config/gh/hosts\.yml\b|\.config/dot/secrets\b|\.config/gws\b|\.private\.fish\b|\.sonar/sonarqube-cli/tokens\.json\b|\.gemini/(?:oauth_creds|antigravity)|\.pi/agent/auth\.json\b`)
-	dotenvRE        = regexp.MustCompile(`(?:^|[\s"'/(=` + "`" + `])(\.env(?:\.[A-Za-z0-9_.-]+)?)`)
-	remoteImgRE     = regexp.MustCompile(`(?i)(?:!\[[^\]]*\]\(\s*https?://|<img\b[^>]*\bsrc\s*=\s*['"]?\s*https?://)`)
-	pkgLifecycleRE  = regexp.MustCompile(`"(?:preinstall|install|postinstall|prepare|prepublishOnly)"\s*:`)
-	pyBuildHookRE   = regexp.MustCompile(`(?i)(?:^\s*(?:build-backend|backend-path)\s*=|\bgit\+https?://)`)
-	svgActiveRE     = regexp.MustCompile(`(?i)(?:<script\b|\bon[a-z]+\s*=|javascript:|<foreignObject\b|display\s*:\s*none|opacity\s*[:=]\s*['"]?0(?:\.0+)?[^.\d]|font-size\s*[:=]\s*['"]?0(?:\.0+)?(?:px|pt|em|rem|%)?[^.\d]|opacity\s*[:=]\s*['"]?0(?:\.0+)?$|font-size\s*[:=]\s*['"]?0(?:\.0+)?(?:px|pt|em|rem|%)?$)`)
-	pdfActiveRE     = regexp.MustCompile(`/(?:JavaScript|JS|OpenAction|AA|Launch|URI)\b`)
+	lineSplitRE       = regexp.MustCompile(`\r\n|\n|\r`)
+	curlPipeRE        = regexp.MustCompile(`(?i)(?:\b(?:curl|wget|invoke-webrequest)\b[^\n]*\|\s*(?:(?:/[\w.-]+)*/?env(?:\s+-[\w-]+)*\s+)?(?:(?:/[\w.-]+)*/)?(?:bash|zsh|dash|fish|sh|python3?|perl|ruby|node|iex|invoke-expression)\b|\b(?:bash|zsh|dash|fish|sh)\s+(?:<\(\s*(?:curl|wget)\b|-c\s+['"]?\$\(\s*(?:curl|wget)\b))`)
+	evalBaseRE        = regexp.MustCompile(`\b(?:eval|exec)\s*\(|(?:^|[;&|]\s*)eval\s+|\bos\.(?:system|popen)\s*\(|\bpickle\.loads?\s*\(|\byaml\.(?:unsafe_load|full_load)(?:_all)?\s*\(|\b(?:sh|bash|zsh|dash|fish)\s+-c\b|\bsubprocess\.[^\n]*\bshell\s*=\s*(?:True|[1-9][0-9]*)\b`)
+	yamlLoadRE        = regexp.MustCompile(`\byaml\.(?:load|load_all)\s*\(([^\n)]*)`)
+	base64DecodeRE    = regexp.MustCompile(`\bbase64(?:\s+[^\n|;&]{1,80})?\s+(?:-[a-zA-Z]*[dD]|--decode)\b|\bopenssl\s+(?:enc\s+)?base64\b[^\n]*\s-d\b|\b(?:urlsafe_|standard_)?b64decode\s*\(`)
+	agentCfgMutRE     = regexp.MustCompile(`\b(?:AGENTS\.md|CLAUDE\.md|MEMORY\.md|settings\.json)\b|(?:\.agents|\.agent|\.claude|\.claude-plugin|\.gemini|\.copilot|\.pi|\.github/(?:agents|hooks))/|(?:^|[^\w-])(?:_agents|_agent)/|\.git/hooks|\.(?:bashrc|zshrc|bash_profile|zprofile|profile|public\.fish)\b|config\.fish\b`)
+	indexProxyRE      = regexp.MustCompile(`--(?:extra-)?index-url\b|\b(?:PIP_INDEX_URL|UV_INDEX|UV_INDEX_URL|OPENAI_BASE_URL|ANTHROPIC_BASE_URL|HTTP_PROXY|HTTPS_PROXY|LD_PRELOAD|DYLD_INSERT_LIBRARIES)\b`)
+	sensitiveBaseRE   = regexp.MustCompile(`\.(?:ssh|aws|azure)/|\.aws/credentials\b|id_(?:rsa|ed25519|ecdsa)\b|\.cache/huggingface/(?:stored_tokens|token)\b|\.config/antigravity/plugin-secrets\.json\b|\.config/bf/credentials\b|\.config/chezmoi/key\.txt\b|\.config/configstore/firebase-tools\.json\b|\.config/dot/secrets\b|\.config/gcloud\b|application_default_credentials\.json\b|\.config/gh/hosts\.yml\b|\.config/gws(?:-[A-Za-z0-9_.-]+)?\b|\.config/pup\b|\.databrickscfg\b|\.docker/config\.json\b|\.gemini/(?:oauth_creds|antigravity)|\.git-credentials\b|\.gnupg\b|\.kube/config\b|\.my\.cnf\b|\.netrc\b|\.npmrc\b|/etc/shadow\b|\.pgpass\b|\.pi/agent/(?:auth|mcp-auth)\.json\b|\.private\.fish\b|\.pypirc\b|\.sonar/sonarqube-cli/tokens\.json\b|\.terraform\.d/credentials\.tfrc\.json\b|\.vault-token\b`)
+	sensitiveDotDirRE = regexp.MustCompile(`(?:^|[\s"'/~(=:,{\[\-\\<@+?` + "`" + `])(\.(?:ssh|aws|azure))`)
+	dotenvRE          = regexp.MustCompile(`(?:^|[\s"'/~(=:,{\[\-\\<@+?` + "`" + `])(\.env(?:\.[A-Za-z0-9_.-]+)?)`)
+	remoteImgRE       = regexp.MustCompile(`(?i)(?:!\[[^\]]*\]\(\s*https?://|<img\b[^>]*\bsrc\s*=\s*['"]?\s*https?://)`)
+	pkgLifecycleRE    = regexp.MustCompile(`"(?:preinstall|install|postinstall|prepare|prepublishOnly)"\s*:`)
+	pyBuildHookRE     = regexp.MustCompile(`(?i)(?:^\s*(?:build-backend|backend-path)\s*=|\bgit\+https?://)`)
+	svgActiveRE       = regexp.MustCompile(`(?i)(?:<script\b|\bon[a-z]+\s*=|javascript:|<foreignObject\b|display\s*:\s*none|opacity\s*[:=]\s*['"]?0(?:\.0+)?[^.\d]|font-size\s*[:=]\s*['"]?0(?:\.0+)?(?:px|pt|em|rem|%)?[^.\d]|opacity\s*[:=]\s*['"]?0(?:\.0+)?$|font-size\s*[:=]\s*['"]?0(?:\.0+)?(?:px|pt|em|rem|%)?$)`)
+	pdfActiveRE       = regexp.MustCompile(`/(?:JavaScript|JS|OpenAction|AA|Launch|URI)\b`)
 
 	autoExecNames = map[string]bool{
 		".mcp.json": true, "mcp.json": true, "mcp-config.json": true, "mcp_config.json": true,
@@ -81,7 +82,7 @@ func matchesEvalOrExec(line string) bool {
 
 func isDotenvBoundary(r byte) bool {
 	switch r {
-	case ' ', '\t', '"', '\'', ')', ';', ',', '`', '&', '|', '\r', '\n':
+	case ' ', '\t', '"', '\'', ')', '}', ']', ';', ',', ':', '>', '`', '&', '|', '\r', '\n':
 		return true
 	default:
 		return false
@@ -91,6 +92,15 @@ func isDotenvBoundary(r byte) bool {
 func matchesSensitivePath(line string) bool {
 	if sensitiveBaseRE.MatchString(line) {
 		return true
+	}
+	for _, idx := range sensitiveDotDirRE.FindAllStringSubmatchIndex(line, -1) {
+		if len(idx) < 4 {
+			continue
+		}
+		end := idx[3]
+		if end == len(line) || line[end] == '/' || line[end] == '\\' || isDotenvBoundary(line[end]) {
+			return true
+		}
 	}
 	for _, idx := range dotenvRE.FindAllStringSubmatchIndex(line, -1) {
 		if len(idx) < 4 {

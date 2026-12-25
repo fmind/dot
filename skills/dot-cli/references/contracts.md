@@ -24,7 +24,7 @@ Contracts for `dot` configuration, exit codes, and JSON envelopes.
 - **Color**: Global `--color=auto|always|never` (`--color=always` rejects `--no-color`).
 - **Timeouts**: `--timeout` overrides probe/repo limits on `doctor`, `login`, `status`, and `pull`.
 - **JSON errors**: Empty stdout and stderr `{"error_code","message","hint"?}`.
-- **Always-JSON errors**: `tool github baseline`, `tool gws {chat-body,docs-text}`, and `tool mail draft` emit JSON without `-j`/`--json` (`drive-upload` and `mise audit` accept `-j`/`--json`).
+- **Always-JSON errors**: `tool github baseline`, `tool gws {chat-body,docs-text}`, and `tool mail draft` emit JSON by default (`-j`/`--json` is a no-op). `drive-upload` and `mise audit` accept `-j`/`--json`.
 - **Error codes**: `usage_error`, `not_found`, `conflict`, `timeout`, `not_git_work_tree`, `io_error`, `runtime_error`.
 
 ## JSON Selectors
@@ -32,7 +32,7 @@ Contracts for `dot` configuration, exit codes, and JSON envelopes.
 | Command       | Key selectors (`-q` filters actionable items)                                                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `check diff`  | `.root`, `.base`, `.resolved_ref`, `.passed`, `.finding_count`, `.findings[]` (`--staged`).                                                     |
-| `check repo`  | `.source`, `.passed`, `.total`, `.drifted`, `.repositories[]` (`stack`, `drifts[]`, `warnings[]`).                                              |
+| `check repo`  | `.source`, `.passed`, `.total`, `.drifted`, `.repositories[]` (`stack`, `tier`, `drifts[]`, `warnings[]`, `--tier auto\|lean\|standard`).       |
 | `check skill` | `.root`, `.files_scanned`, `.skipped_binary_or_large[]`, `.finding_count`, `.findings`.                                                         |
 | `config`      | Show: `.overrides[]`, `.config`, `.policy`. `--check`: `.files[]`. `init`: `.created`, `.overwritten`.                                          |
 | `context`     | `.budgets`, `.subagent_budgets`, `.totals`, `.duplicates`, `.warnings`, `.entries?` (`--details`).                                              |

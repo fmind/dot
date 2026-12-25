@@ -16,14 +16,14 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
 const (
 	// GitHubHost is the default GitHub hostname managed by `dot login github`.
-	GitHubHost   = config.GitHubHost
+	GitHubHost   = policy.GitHubHost
 	probeTimeout = 45 * time.Second
 )
 
@@ -56,7 +56,7 @@ func probeTimeoutFor(s *app.State) time.Duration {
 
 // ADCCmd returns the gcloud application-default command with bundled ADC scopes.
 func ADCCmd(verb string) []string {
-	return []string{"gcloud", "auth", "application-default", verb, "--scopes=" + strings.Join(config.GCPADCScopes, ",")}
+	return []string{"gcloud", "auth", "application-default", verb, "--scopes=" + strings.Join(policy.GCPADCScopes, ",")}
 }
 
 func probe(ctx context.Context, s *app.State, args []string) (runner.CommandResult, error) {
@@ -116,11 +116,11 @@ func WorkspaceStatus(ctx context.Context, s *app.State) (scopes map[string]struc
 	out := make(map[string]struct{}, len(rawScopes))
 	for _, item := range rawScopes {
 		sc, ok := item.(string)
-		if !ok || !config.ScopeRe.MatchString(sc) {
+		if !ok || !policy.ScopeRe.MatchString(sc) {
 			return nil, "", false, unknownProvider("workspace")
 		}
-		expanded := config.ExpandGoogleScope(sc)
-		if !config.IsValidGoogleScope(expanded) {
+		expanded := policy.ExpandGoogleScope(sc)
+		if !policy.IsValidGoogleScope(expanded) {
 			return nil, "", false, unknownProvider("workspace")
 		}
 		out[expanded] = struct{}{}
@@ -145,17 +145,17 @@ func WorkspaceReady(ctx context.Context, s *app.State, grants []string) (bool, e
 		return false, err
 	}
 	for g := range granted {
-		if _, bad := config.WorkspaceForbiddenScopes[strings.ToLower(g)]; bad {
+		if _, bad := policy.WorkspaceForbiddenScopes[strings.ToLower(g)]; bad {
 			return false, nil
 		}
 	}
 	for _, req := range cfg.Auth.Workspace.Scopes() {
-		if _, ok := granted[config.ExpandGoogleScope(req)]; !ok {
+		if _, ok := granted[policy.ExpandGoogleScope(req)]; !ok {
 			return false, nil
 		}
 	}
 	for _, req := range grants {
-		if _, ok := granted[config.ExpandGoogleScope(req)]; !ok {
+		if _, ok := granted[policy.ExpandGoogleScope(req)]; !ok {
 			return false, nil
 		}
 	}
@@ -244,14 +244,14 @@ func WorkspaceScopeDiff(granted map[string]struct{}, configured, grants []string
 	reqSet := make(map[string]struct{}, len(configured)+len(grants))
 	var d ScopeDiff
 	for _, s := range configured {
-		exp := config.ExpandGoogleScope(s)
+		exp := policy.ExpandGoogleScope(s)
 		reqSet[exp] = struct{}{}
 		if _, ok := granted[exp]; !ok {
 			d.Missing = append(d.Missing, exp)
 		}
 	}
 	for _, s := range grants {
-		exp := config.ExpandGoogleScope(s)
+		exp := policy.ExpandGoogleScope(s)
 		if _, dup := reqSet[exp]; dup {
 			continue
 		}
@@ -261,7 +261,7 @@ func WorkspaceScopeDiff(granted map[string]struct{}, configured, grants []string
 		}
 	}
 	for g := range granted {
-		if _, bad := config.WorkspaceForbiddenScopes[strings.ToLower(g)]; bad {
+		if _, bad := policy.WorkspaceForbiddenScopes[strings.ToLower(g)]; bad {
 			d.Forbidden = append(d.Forbidden, g)
 			continue
 		}
@@ -285,7 +285,7 @@ func parseGitHubScopeSets(rawList string) (scopes, granted map[string]struct{}) 
 		}
 		scopes[sc] = struct{}{}
 		granted[sc] = struct{}{}
-		for _, imp := range config.GitHubImpliedScopes[sc] {
+		for _, imp := range policy.GitHubImpliedScopes[sc] {
 			granted[imp] = struct{}{}
 		}
 	}
@@ -314,15 +314,15 @@ func GitHubScopeDiff(entry *GitHubEntry, reconcile bool, grants []string) (Scope
 			}
 		}
 	}
-	addMissing(config.GitHubScopes)
+	addMissing(policy.GitHubScopes)
 	addMissing(grants)
-	for bad := range config.GitHubForbiddenScopes {
+	for bad := range policy.GitHubForbiddenScopes {
 		if _, ok := granted[bad]; ok {
 			d.Forbidden = append(d.Forbidden, bad)
 		}
 	}
 	if reconcile {
-		for _, rem := range config.GitHubRemoveScopes {
+		for _, rem := range policy.GitHubRemoveScopes {
 			if _, ok := scopes[rem]; ok {
 				d.Excess = append(d.Excess, rem)
 			}
@@ -419,7 +419,7 @@ func GcloudReady(ctx context.Context, s *app.State, args []string) (bool, error)
 	}
 	if res.ReturnCode != 0 {
 		low := strings.ToLower(res.Stderr)
-		for _, marker := range config.GCPLoginMarkers {
+		for _, marker := range policy.GCPLoginMarkers {
 			if strings.Contains(low, marker) {
 				return false, nil
 			}
@@ -439,7 +439,7 @@ func ADCReady(ctx context.Context, s *app.State) (bool, error) {
 		if os.Getenv("CLOUDSDK_CONFIG") == "" {
 			fallback = filepath.Join(home, ".config", "gcloud")
 		}
-		gcloudDir := config.EnvPath("CLOUDSDK_CONFIG", fallback, home)
+		gcloudDir := fsx.EnvPath("CLOUDSDK_CONFIG", fallback, home)
 		adcFile := filepath.Join(gcloudDir, "application_default_credentials.json")
 		if info, err := os.Stat(adcFile); err != nil || !info.Mode().IsRegular() {
 			return false, nil //nolint:nilerr // missing ADC file means login needed

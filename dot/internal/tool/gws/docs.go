@@ -197,11 +197,11 @@ func addDocSections(sections *[]DocsSection, content map[string]any, tabID, tabT
 func requireMapField(m map[string]any, key string) (map[string]any, error) {
 	raw, has := m[key]
 	if !has {
-		return nil, errors.New("invalid or unreadable Docs input (KeyError); fetch full tab content")
+		return nil, fmt.Errorf("missing required Docs field %q; fetch full tab content", key)
 	}
 	out, ok := raw.(map[string]any)
 	if !ok {
-		return nil, errors.New("invalid or unreadable Docs input (TypeError); fetch full tab content")
+		return nil, fmt.Errorf("invalid Docs field %q (expected object); fetch full tab content", key)
 	}
 	return out, nil
 }
@@ -210,7 +210,7 @@ func visitDocsTabs(sections *[]DocsSection, tabs []any) error {
 	for _, tRaw := range tabs {
 		tab, okT := tRaw.(map[string]any)
 		if !okT {
-			return errors.New("invalid or unreadable Docs input (TypeError); fetch full tab content")
+			return errors.New("invalid Docs tab entry (expected object); fetch full tab content")
 		}
 		props, err := requireMapField(tab, "tabProperties")
 		if err != nil {
@@ -218,11 +218,11 @@ func visitDocsTabs(sections *[]DocsSection, tabs []any) error {
 		}
 		tabIDRaw, hasID := props["tabId"]
 		if !hasID {
-			return errors.New("invalid or unreadable Docs input (KeyError); fetch full tab content")
+			return errors.New(`missing required Docs field "tabProperties.tabId"; fetch full tab content`)
 		}
 		tabIDStr, okID := tabIDRaw.(string)
 		if !okID {
-			return errors.New("invalid or unreadable Docs input (TypeError); fetch full tab content")
+			return errors.New(`invalid Docs field "tabProperties.tabId" (expected string); fetch full tab content`)
 		}
 		var titlePtr *string
 		if tStr, okTS := props["title"].(string); okTS {
@@ -292,11 +292,11 @@ func readBoundedDocsInput(stdin io.Reader, source string) ([]byte, error) {
 			if errors.Is(rerr, fsx.ErrSymlink) {
 				return nil, rerr
 			}
-			return nil, fmt.Errorf("unreadable input file (OSError): %s", source)
+			return nil, fmt.Errorf("unreadable input file %s: %w", source, rerr)
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("unreadable input file (OSError): %s", source)
+		return nil, fmt.Errorf("unreadable input file %s: %w", source, err)
 	}
 	if len(data) > maxDocsInputBytes {
 		return nil, fmt.Errorf("input exceeds %d bytes limit", maxDocsInputBytes)
@@ -311,7 +311,7 @@ func RunDocsText(state *app.State, source string) error {
 		return err
 	}
 	if !utf8.Valid(data) {
-		return errors.New("invalid or unreadable Docs input (UnicodeDecodeError); fetch full tab content")
+		return errors.New("invalid UTF-8 in Docs input; fetch full tab content")
 	}
 	dec := jsontext.NewDecoder(strings.NewReader(string(data)))
 	var doc any

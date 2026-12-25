@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/urfave/cli/v3"
 
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
@@ -18,6 +21,14 @@ import (
 type errWriter struct{ err error }
 
 func (w errWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, flags *runFlags) *cli.Command {
+	return newCommandWithExit(stdin, stdout, stderr, unknownCmd, flags, nil)
+}
+
+func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runCLIWithExit(args, stdin, stdout, stderr, nil)
+}
 
 func TestRunCLIInProcess(t *testing.T) {
 	home := t.TempDir()
@@ -337,13 +348,13 @@ func TestRunCLIInProcess(t *testing.T) {
 		}
 	}
 
-	// Always-JSON tool subcommands emit JSON error envelopes even without -j/--json, and reject --json as unknown.
+	// Always-JSON tool subcommands emit JSON error envelopes with or without -j/--json.
 	for _, args := range [][]string{
 		{"tool", "gws", "chat-body"},
 		{"tool", "gws", "docs-text"},
 		{"tool", "mail", "draft"},
 		{"tool", "github", "baseline", "--json"},
-		{"tool", "gws", "chat-body", "--json"},
+		{"tool", "gws", "chat-body", "-j"},
 		{"tool", "gws", "docs-text", "--json"},
 		{"tool", "mail", "draft", "--json"},
 	} {
@@ -354,6 +365,9 @@ func TestRunCLIInProcess(t *testing.T) {
 		var aEnv report.ErrorEnvelope
 		if err := json.Unmarshal([]byte(aErr), &aEnv); err != nil || aEnv.ErrorCode != "usage_error" {
 			t.Fatalf("dot %v error envelope = %v %+v (%q)", args, err, aEnv, aErr)
+		}
+		if strings.Contains(aEnv.Message, "flag provided but not defined") {
+			t.Fatalf("dot %v unexpectedly rejected -j/--json: %q", args, aEnv.Message)
 		}
 	}
 }

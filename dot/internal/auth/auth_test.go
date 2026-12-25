@@ -9,8 +9,8 @@ import (
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/auth"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -21,11 +21,11 @@ func isUsage(err error) bool {
 }
 
 func readyGitHubJSON(tokenSource string) string {
-	return `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(config.GitHubScopes, ", ") + `","tokenSource":"` + tokenSource + `"}]}}`
+	return `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(policy.GitHubScopes, ", ") + `","tokenSource":"` + tokenSource + `"}]}}`
 }
 
 func readyWorkspaceJSON(extra ...string) string {
-	scopes := append(append([]string(nil), config.WorkspaceScopes...), extra...)
+	scopes := append(append([]string(nil), policy.WorkspaceScopes...), extra...)
 	b, err := json.Marshal(map[string]any{"auth_method": "oauth", "token_valid": true, "scopes": scopes})
 	if err != nil {
 		panic(err)
@@ -378,10 +378,10 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 
 	scopes, err := auth.OneOffScopes(
 		[]string{"read:project", "read:project", "repo"},
-		config.GitHubScopes,
+		policy.GitHubScopes,
 		nil,
 		nil,
-		config.GitHubForbiddenScopes,
+		policy.GitHubForbiddenScopes,
 	)
 	if err != nil || len(scopes) != 1 || scopes[0] != "read:project" {
 		t.Fatalf("OneOffScopes dedup = (%v, %v)", scopes, err)
@@ -389,7 +389,7 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 	if _, err := auth.OneOffScopes([]string{"bad scope!"}, nil, nil, nil, nil); !isUsage(err) {
 		t.Fatalf("expected invalid scope usage error, got %v", err)
 	}
-	if _, err := auth.OneOffScopes([]string{"admin:enterprise"}, nil, nil, nil, config.GitHubForbiddenScopes); !isUsage(err) {
+	if _, err := auth.OneOffScopes([]string{"admin:enterprise"}, nil, nil, nil, policy.GitHubForbiddenScopes); !isUsage(err) {
 		t.Fatalf("expected forbidden scope usage error, got %v", err)
 	}
 
@@ -440,8 +440,8 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 	if _, err := auth.GitHubReady(&auth.GitHubEntry{Active: true, State: "success", Scopes: "  "}, true, nil); err == nil {
 		t.Fatal("expected error when GitHub reports empty scopes")
 	}
-	impliedScopes := make([]string, 0, len(config.GitHubScopes))
-	for _, sc := range config.GitHubScopes {
+	impliedScopes := make([]string, 0, len(policy.GitHubScopes))
+	for _, sc := range policy.GitHubScopes {
 		if sc == "read:user" || sc == "user:email" {
 			continue
 		}
@@ -451,7 +451,7 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 	if ok, err := auth.GitHubReady(&auth.GitHubEntry{Active: true, State: "success", Scopes: strings.Join(impliedScopes, ",")}, true, nil); err != nil || !ok {
 		t.Fatalf("implied user scope should satisfy read:user/user:email: (%v, %v)", ok, err)
 	}
-	withRem := append(append([]string(nil), config.GitHubScopes...), "delete_repo")
+	withRem := append(append([]string(nil), policy.GitHubScopes...), "delete_repo")
 	if ok, err := auth.GitHubReady(&auth.GitHubEntry{Active: true, State: "success", Scopes: strings.Join(withRem, ",")}, true, nil); err != nil || ok {
 		t.Fatalf("reconcile should reject delete_repo: (%v, %v)", ok, err)
 	}
@@ -464,8 +464,8 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 	if ok, err := auth.WorkspaceReady(t.Context(), sWS, nil); err != nil || ok {
 		t.Fatalf("WorkspaceReady should reject forbidden scope: (%v, %v)", ok, err)
 	}
-	manyGrants := make([]string, 0, config.WorkspaceScopeLimit)
-	for i := range config.WorkspaceScopeLimit {
+	manyGrants := make([]string, 0, policy.WorkspaceScopeLimit)
+	for i := range policy.WorkspaceScopeLimit {
 		manyGrants = append(manyGrants, "scope."+string(rune('a'+i%26))+string(rune('a'+i/26)))
 	}
 	if err := auth.Run(t.Context(), sWS, auth.Options{Provider: "workspace", DryRun: true, Grants: manyGrants}); err == nil || !strings.Contains(err.Error(), "exceeding") {

@@ -11,8 +11,8 @@ import (
 	"strings"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -129,7 +129,7 @@ func makeBudget(estimated, limit int) BudgetStatus {
 }
 
 func resolveRoot(raw, home string) (string, error) {
-	expanded := config.ExpandPath(raw, home)
+	expanded := fsx.ExpandPath(raw, home)
 	abs, err := filepath.Abs(expanded)
 	if err != nil {
 		return "", errors.New("invalid path " + raw + ": " + err.Error())

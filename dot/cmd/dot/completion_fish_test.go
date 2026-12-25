@@ -88,6 +88,10 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		"complete -c dot -n '__fish_seen_subcommand_from secret; and __fish_seen_subcommand_from check' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from secret; and __fish_seen_subcommand_from delete' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from secret; and __fish_seen_subcommand_from list' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from github; and __fish_seen_subcommand_from baseline' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and __fish_seen_subcommand_from chat-body' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and __fish_seen_subcommand_from docs-text' -s j -l json -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mail; and __fish_seen_subcommand_from draft' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and __fish_seen_subcommand_from drive-upload' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mise; and __fish_seen_subcommand_from audit' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from doctor' -l details -d ",
@@ -100,10 +104,6 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		}
 	}
 	for _, retired := range []string{
-		"__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from github; and __fish_seen_subcommand_from baseline' -s j -l json",
-		"__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and __fish_seen_subcommand_from chat-body' -s j -l json",
-		"__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and __fish_seen_subcommand_from docs-text' -s j -l json",
-		"__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mail; and __fish_seen_subcommand_from draft' -s j -l json",
 		"__fish_seen_subcommand_from secret; and __fish_seen_subcommand_from exec' -s j -l json",
 		"__fish_seen_subcommand_from secret; and __fish_seen_subcommand_from set' -s j -l json",
 	} {

@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/doctor"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -181,6 +181,13 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	writeFileMode(t, filepath.Join(gwsDir, "notes.txt"), "ok\n", 0o644)
 	sonarDir := filepath.Join(home, ".sonar/sonarqube-cli")
 	writeFileMode(t, filepath.Join(sonarDir, "tokens.json"), "{}\n", 0o600)
+	mcpTokens := filepath.Join(home, ".gemini/antigravity/mcp_oauth_tokens.json")
+	writeFileMode(t, mcpTokens, "{}\n", 0o644)
+	pupDir := filepath.Join(home, ".config/pup")
+	writeFileMode(t, filepath.Join(pupDir, "token.json"), "{}\n", 0o644)
+	if err := os.Chmod(pupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	// Fake chezmoi source checkout with a stale .chezmoi.toml.tmpl relative to config mtime.
 	src := filepath.Join(home, "src")
@@ -258,6 +265,12 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	}
 	if c, ok := findCheck(doc.Checks, "secrets", "~/.sonar/sonarqube-cli"); !ok || c.Status != "pass" || c.Condition != "healthy" {
 		t.Fatalf("expected sonar pass/healthy, got %+v (%v)", c, ok)
+	}
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.gemini/antigravity/mcp_oauth_tokens.json"); !ok || c.Status != "fail" || c.Condition != "insecure" {
+		t.Fatalf("expected mcp_oauth_tokens.json fail/insecure, got %+v (%v)", c, ok)
+	}
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/pup"); !ok || c.Status != "fail" || c.Condition != "insecure" {
+		t.Fatalf("expected pup fail/insecure, got %+v (%v)", c, ok)
 	}
 	if c, ok := findCheck(doc.Checks, "resources", "disk"); !ok || c.Condition == "" {
 		t.Fatalf("expected disk check with condition, got %+v (%v)", c, ok)
@@ -354,7 +367,7 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	t.Setenv("DISPLAY", ":0")
 
 	// Plaintext hosts.yml triggers gh warn on desktop; missing agents trigger fail.
-	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(config.GitHubScopes, ", ") + `","tokenSource":"/tmp/hosts.yml"}]}}`
+	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(policy.GitHubScopes, ", ") + `","tokenSource":"/tmp/hosts.yml"}]}}`
 
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
@@ -485,11 +498,11 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 func TestDoctorToolsIncludesGoAndGolangciLint(t *testing.T) {
 	t.Parallel()
 
-	if !slices.Contains(config.DoctorTools, "go") || !slices.Contains(config.DoctorTools, "golangci-lint") || !slices.Contains(config.DoctorTools, "witr") {
-		t.Fatalf("DoctorTools missing go, golangci-lint, or witr: %v", config.DoctorTools)
+	if !slices.Contains(policy.DoctorTools, "go") || !slices.Contains(policy.DoctorTools, "golangci-lint") || !slices.Contains(policy.DoctorTools, "witr") {
+		t.Fatalf("DoctorTools missing go, golangci-lint, or witr: %v", policy.DoctorTools)
 	}
-	if !slices.IsSorted(config.DoctorTools) {
-		t.Fatalf("DoctorTools must remain sorted: %v", config.DoctorTools)
+	if !slices.IsSorted(policy.DoctorTools) {
+		t.Fatalf("DoctorTools must remain sorted: %v", policy.DoctorTools)
 	}
 	if got := fsx.ParseMiseBinPaths("/a/bin\n/b/bin\n"); got != "/a/bin:/b/bin" {
 		t.Fatalf("ParseMiseBinPaths = %q, want /a/bin:/b/bin", got)
@@ -625,5 +638,26 @@ func TestDoctorHeadroomDetailsDockerAndTimeout(t *testing.T) {
 	out.Reset()
 	if err := doctor.Run(ctx, s, doctor.Options{Headroom: true, Details: true, AsJSON: true}); !errors.Is(err, context.Canceled) || out.Len() != 0 {
 		t.Fatalf("canceled headroom = (err=%v, out=%q), want (context.Canceled, empty)", err, out.String())
+	}
+
+	// Explicit s.Timeout propagates to docker system df and mise ls --prunable.
+	var gotDockerTimeout, gotMiseTimeout time.Duration
+	s.Timeout = 2 * time.Second
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "docker" || cmd == "mise" },
+		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			switch filepath.Base(args[0]) {
+			case "docker":
+				gotDockerTimeout = opts.Timeout
+			case "mise":
+				gotMiseTimeout = opts.Timeout
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+	out.Reset()
+	_ = doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true})
+	if gotDockerTimeout != 2*time.Second || gotMiseTimeout != 2*time.Second {
+		t.Fatalf("probe timeouts = (docker=%v, mise=%v), want (2s, 2s)", gotDockerTimeout, gotMiseTimeout)
 	}
 }

@@ -23,7 +23,7 @@ func TestTasksInProcess(t *testing.T) {
 		return out.String(), errBuf.String(), code
 	}
 
-	if out, _, code := execTasks("--help"); code != 0 || strings.Contains(out, "source-digest") || !strings.Contains(out, "build") || !strings.Contains(out, "check") || !strings.Contains(out, "coverage") || !strings.Contains(out, "deploy") || !strings.Contains(out, "release-secrets") || !strings.Contains(out, "template-pins") {
+	if out, _, code := execTasks("--help"); code != 0 || strings.Contains(out, "source-digest") || strings.Contains(out, "release-secrets") || !strings.Contains(out, "build") || !strings.Contains(out, "check") || !strings.Contains(out, "coverage") || !strings.Contains(out, "deploy") || !strings.Contains(out, "template-pins") {
 		t.Fatalf("--help = (%q, %d)", out, code)
 	}
 
@@ -40,8 +40,6 @@ func TestTasksInProcess(t *testing.T) {
 		{"coverage", "--min", "-1"},
 		{"coverage", "--min-pkg", "101"},
 		{"deploy", "extra"},
-		{"release-secrets", "extra"},
-		{"release-secrets", "--repo", "fmind/unknown"},
 		{"skill-contracts", "extra"},
 		{"template-pins", "extra"},
 		{"template-pins", "--check", "--sync"},

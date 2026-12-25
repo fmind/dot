@@ -9,8 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -217,4 +220,299 @@ func TestRunRetryTransientAndPermanent(t *testing.T) {
 			t.Fatal("expected symlink ancestor rejected by RunChatBody")
 		}
 	})
+}
+
+func TestResolveWorkspaceEnv(t *testing.T) {
+	unsetKeys := []string{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "BRAIN_GWS_READONLY"}
+	clearEnv := func(t *testing.T) {
+		t.Helper()
+		for _, k := range unsetKeys {
+			t.Setenv(k, "")
+			if err := os.Unsetenv(k); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	t.Run("resolves_and_forwards_only_workspace_vars", func(t *testing.T) {
+		clearEnv(t)
+		proj := t.TempDir()
+		if err := os.WriteFile(filepath.Join(proj, "mise.toml"), []byte("[env]\nGOOGLE_WORKSPACE_CLI_CONFIG_DIR = \"/tenant\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(proj)
+		sess, err := gws.NewSession("test-env-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(sess.Close)
+
+		var sawDir string
+		fr := &testkit.FakeRunner{
+			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "mise" || name == "gws" },
+			RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+				if filepath.Base(args[0]) == "mise" {
+					sawDir = opts.Dir
+					return runner.CommandResult{Stdout: `{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":"/tenant","BRAIN_GWS_READONLY":"require","UNRELATED":"secret"}`}, nil
+				}
+				return runner.CommandResult{Stdout: `{"ok":true}`}, nil
+			},
+		}
+		got, err := sess.ResolveEnv(t.Context(), fr)
+		if err != nil {
+			t.Fatalf("ResolveEnv failed: %v", err)
+		}
+		if sawDir != sess.CallerDir {
+			t.Fatalf("mise env dir = %q, want %q", sawDir, sess.CallerDir)
+		}
+		want := map[string]string{
+			"GOOGLE_WORKSPACE_CLI_CONFIG_DIR": "/tenant",
+			"BRAIN_GWS_READONLY":              "require",
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Fatalf("ResolveEnv mismatch (-want +got):\n%s", diff)
+		}
+		if _, err := gws.Run(t.Context(), fr, []string{"drive", "files", "list"}, gws.RunOptions{Dir: sess.Dir, Env: got}); err != nil {
+			t.Fatalf("gws.Run failed: %v", err)
+		}
+		calls := fr.Calls()
+		if diff := cmp.Diff(want, calls[len(calls)-1].Opts.Env); diff != "" {
+			t.Fatalf("forwarded gws env mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("existing_env_wins", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "/explicit")
+		proj := t.TempDir()
+		if err := os.WriteFile(filepath.Join(proj, "mise.toml"), []byte("[env]\nGOOGLE_WORKSPACE_CLI_CONFIG_DIR = \"/tenant\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(proj)
+		sess, err := gws.NewSession("test-env-override-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(sess.Close)
+		fr := &testkit.FakeRunner{
+			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "mise" },
+			RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+				return runner.CommandResult{Stdout: `{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":"/tenant","BRAIN_GWS_READONLY":"1"}`}, nil
+			},
+		}
+		got, err := sess.ResolveEnv(t.Context(), fr)
+		if err != nil {
+			t.Fatalf("ResolveEnv failed: %v", err)
+		}
+		if diff := cmp.Diff(map[string]string{"BRAIN_GWS_READONLY": "1"}, got); diff != "" {
+			t.Fatalf("ResolveEnv override mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("failing_mise_fails_closed", func(t *testing.T) {
+		clearEnv(t)
+		proj := t.TempDir()
+		if err := os.WriteFile(filepath.Join(proj, ".mise.toml"), []byte("_.file = '.env'\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(proj)
+		sess, err := gws.NewSession("test-env-fail-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(sess.Close)
+		fr := &testkit.FakeRunner{
+			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "mise" },
+			RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+				return runner.CommandResult{ReturnCode: 1, Stderr: "config untrusted"}, nil
+			},
+		}
+		if _, err := sess.ResolveEnv(t.Context(), fr); err == nil || !strings.Contains(err.Error(), "untrusted") {
+			t.Fatalf("expected fail-closed mise error, got %v", err)
+		}
+	})
+
+	t.Run("no_workspace_env_skips_mise", func(t *testing.T) {
+		clearEnv(t)
+		proj := t.TempDir()
+		if err := os.WriteFile(filepath.Join(proj, "mise.toml"), []byte("[tools]\ngo = \"1.27\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(proj)
+		sess, err := gws.NewSession("test-env-skip-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(sess.Close)
+		fr := &testkit.FakeRunner{
+			WhichFn: func(string) (string, bool) {
+				t.Fatal("mise must not be queried when no workspace env marker exists")
+				return "", false
+			},
+		}
+		got, err := sess.ResolveEnv(t.Context(), fr)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("ResolveEnv = (%v, %v), want (empty, nil)", got, err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name    string
+		rel     string
+		content string
+	}{
+		{"dot_config_mise_toml", ".config/mise.toml", "[env]\nGOOGLE_WORKSPACE_CLI_CONFIG_DIR = \"/tenant\"\n"},
+		{"dot_mise_env_config", ".mise/config.prod.toml", "[env]\nBRAIN_GWS_READONLY = \"require\"\n"},
+		{"underscore_source_marker", "mise.toml", "_.source = './env.sh'\n"},
+		{"env_underscore_file_table", "mise.toml", "[env._]\nfile = \".env\"\n"},
+		{"env_underscore_source_table", "mise.toml", "[env._]\nsource = \"./env.sh\"\n"},
+		{"env_underscore_inline_table", "mise.toml", "[env]\n\"_\" = { file = \".env\" }\n"},
+		{"settings_env_file", "mise.toml", "[settings]\nenv_file = \".env\"\n"},
+		{"root_env_file", "mise.toml", "env_file = \".env\"\n"},
+		{"tera_template_parse_error_fails_closed", "mise.toml", "[env]\nFOO = {{ exec(command=\"echo x\") }}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearEnv(t)
+			proj := t.TempDir()
+			cfgPath := filepath.Join(proj, filepath.FromSlash(tc.rel))
+			if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cfgPath, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(proj)
+			sess, err := gws.NewSession("test-env-loc-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(sess.Close)
+			fr := &testkit.FakeRunner{
+				WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "mise" },
+				RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+					return runner.CommandResult{Stdout: `{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":"/tenant"}`}, nil
+				},
+			}
+			got, err := sess.ResolveEnv(t.Context(), fr)
+			if err != nil {
+				t.Fatalf("ResolveEnv failed: %v", err)
+			}
+			if diff := cmp.Diff(map[string]string{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR": "/tenant"}, got); diff != "" {
+				t.Fatalf("ResolveEnv mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+
+	t.Run("fifo_mise_toml_fails_closed", func(t *testing.T) {
+		clearEnv(t)
+		proj := t.TempDir()
+		if err := syscall.Mkfifo(filepath.Join(proj, "mise.toml"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(proj)
+		sess, err := gws.NewSession("test-env-fifo-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(sess.Close)
+		fr := &testkit.FakeRunner{WhichFn: func(string) (string, bool) { return "", false }}
+		if _, err := sess.ResolveEnv(t.Context(), fr); err == nil || !strings.Contains(err.Error(), "regular file") {
+			t.Fatalf("expected non-regular FIFO rejection, got %v", err)
+		}
+	})
+
+	t.Run("xdg_subdir_skips_global_config_mise", func(t *testing.T) {
+		clearEnv(t)
+		fakeHome := t.TempDir()
+		t.Setenv("HOME", fakeHome)
+		globalMise := filepath.Join(fakeHome, ".config", "mise", "config.toml")
+		proj := filepath.Join(fakeHome, ".config", "myproj")
+		for _, d := range []string{filepath.Dir(globalMise), proj} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(globalMise, []byte("[env]\nGOOGLE_WORKSPACE_CLI_CONFIG_DIR = \"/global\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(proj)
+		sess, err := gws.NewSession("test-env-home-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(sess.Close)
+		fr := &testkit.FakeRunner{
+			WhichFn: func(string) (string, bool) {
+				t.Fatal("global ~/.config/mise must not trigger ResolveEnv")
+				return "", false
+			},
+		}
+		got, err := sess.ResolveEnv(t.Context(), fr)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("ResolveEnv = (%v, %v), want (empty, nil)", got, err)
+		}
+	})
+}
+
+func TestRunDriveUploadForwardsWorkspaceEnv(t *testing.T) {
+	for _, k := range []string{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "BRAIN_GWS_READONLY"} {
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	proj := t.TempDir()
+	if err := os.WriteFile(filepath.Join(proj, "mise.toml"), []byte("[env]\nGOOGLE_WORKSPACE_CLI_CONFIG_DIR = \"/tenant-upload\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pdf := filepath.Join(proj, "doc.pdf")
+	data := []byte("%PDF-1.7\n")
+	if err := os.WriteFile(pdf, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := md5.Sum(data)
+	sumHex := hex.EncodeToString(sum[:])
+	t.Chdir(proj)
+
+	var out, errBuf bytes.Buffer
+	st := app.New("", true, strings.NewReader(""), &out, &errBuf)
+	var gwsEnvs []map[string]string
+	st.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "mise" || name == "gws" },
+		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			if filepath.Base(args[0]) == "mise" {
+				return runner.CommandResult{Stdout: `{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":"/tenant-upload"}`}, nil
+			}
+			gwsEnvs = append(gwsEnvs, opts.Env)
+			switch args[3] {
+			case "list":
+				return runner.CommandResult{Stdout: `{"files":[]}`}, nil
+			case "create":
+				return runner.CommandResult{Stdout: `{"id":"file_12345678"}`}, nil
+			default:
+				b, merr := json.Marshal(map[string]any{
+					"id": "file_12345678", "name": "doc.pdf", "mimeType": "application/pdf",
+					"trashed": false, "md5Checksum": sumHex, "size": len(data),
+				})
+				if merr != nil {
+					t.Fatal(merr)
+				}
+				return runner.CommandResult{Stdout: string(b)}, nil
+			}
+		},
+	}
+	if err := gws.RunDriveUpload(t.Context(), st, gws.DriveUploadOptions{
+		Source: pdf, DriveFolder: "folder_12345678", HasDriveFolder: true, AsJSON: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(gwsEnvs) != 3 {
+		t.Fatalf("gws calls = %d, want 3", len(gwsEnvs))
+	}
+	wantEnv := map[string]string{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR": "/tenant-upload"}
+	for i, env := range gwsEnvs {
+		if diff := cmp.Diff(wantEnv, env); diff != "" {
+			t.Fatalf("gws call %d env mismatch (-want +got):\n%s", i, diff)
+		}
+	}
 }

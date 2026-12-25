@@ -6,11 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"unicode"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/policy"
 )
 
 func TestLoadDefaultsAndStrictValidation(t *testing.T) {
@@ -208,24 +208,9 @@ func TestLoadFileBoundaryGuards(t *testing.T) {
 	})
 }
 
-func TestPositiveOverridesScopesAndPathHelpers(t *testing.T) {
+func TestPositiveOverridesAndScopes(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("DOT_TEST_ENV_PATH", "~/custom/dir")
-	if got := config.ExpandPath("~/a/b", home); got != filepath.Join(home, "a", "b") {
-		t.Fatalf("ExpandPath = %q", got)
-	}
-	if got := config.ExpandPath("~", home); got != home {
-		t.Fatalf("ExpandPath(~) = %q, want %q", got, home)
-	}
-	if got := config.ExpandPath("/abs/path", home); got != "/abs/path" {
-		t.Fatalf("ExpandPath(/abs) = %q", got)
-	}
-	if got := config.EnvPath("DOT_TEST_ENV_PATH", "/fallback", home); got != filepath.Join(home, "custom", "dir") {
-		t.Fatalf("EnvPath = %q", got)
-	}
-	if got := config.EnvPath("DOT_TEST_ENV_UNSET", "/fallback", home); got != "/fallback" {
-		t.Fatalf("EnvPath unset = %q", got)
-	}
 
 	cfgPath := filepath.Join(home, "full.yaml")
 	body := strings.Join([]string{
@@ -275,8 +260,8 @@ func TestPositiveOverridesScopesAndPathHelpers(t *testing.T) {
 			count++
 		}
 	}
-	if count != 1 || len(scopes) != len(config.WorkspaceScopes)+1 {
-		t.Fatalf("expected deduplicated expanded scope (+1 over %d), got %d (analytics count=%d)", len(config.WorkspaceScopes), len(scopes), count)
+	if count != 1 || len(scopes) != len(policy.WorkspaceScopes)+1 {
+		t.Fatalf("expected deduplicated expanded scope (+1 over %d), got %d (analytics count=%d)", len(policy.WorkspaceScopes), len(scopes), count)
 	}
 }
 
@@ -355,29 +340,5 @@ func FuzzCheckDuplicateKeys(f *testing.F) {
 	f.Add([]byte("a: &a [1, 2]\nb: [*a, *a]\n"))
 	f.Fuzz(func(_ *testing.T, data []byte) {
 		_, _, _ = config.DecodeSingleYAMLDocument(data, "fuzz.yaml")
-	})
-}
-
-func FuzzExpandGoogleScope(f *testing.F) {
-	f.Add("analytics.readonly")
-	f.Add("https://mail.google.com/")
-	f.Add("email")
-	f.Add("javascript:alert(1)")
-	f.Fuzz(func(t *testing.T, scope string) {
-		once := config.ExpandGoogleScope(scope)
-		twice := config.ExpandGoogleScope(once)
-		if twice != once {
-			t.Fatalf("not idempotent: %q -> %q -> %q", scope, once, twice)
-		}
-		if config.IsValidGoogleScope(once) {
-			for _, r := range once {
-				if unicode.IsSpace(r) || !unicode.IsPrint(r) {
-					t.Fatalf("valid scope contains bad rune %U: %q", r, once)
-				}
-			}
-			if strings.Contains(once, "://") && !strings.HasPrefix(once, "http://") && !strings.HasPrefix(once, "https://") {
-				t.Fatalf("valid scope has bad scheme: %q", once)
-			}
-		}
 	})
 }

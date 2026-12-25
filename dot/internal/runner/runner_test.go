@@ -211,6 +211,28 @@ func TestDiagnosticBlock(t *testing.T) {
 	if strings.Contains(got, "\x1b[") || strings.Contains(got, "sk-") {
 		t.Fatalf("DiagnosticBlock leaked ANSI or secret: %q", got)
 	}
+	for _, tc := range []struct {
+		name     string
+		input    string
+		maxBytes int
+	}{
+		{"single_300k_ascii", strings.Repeat("a", 300*1024), 4000},
+		{"multibyte_e_acute", strings.Repeat("é", 160*1024), 100},
+		{"multibyte_euro", strings.Repeat("€", 110*1024), 100},
+		{"multibyte_emoji", strings.Repeat("😀", 80*1024), 101},
+		{"tiny_max_bytes", "😀abc", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out := runner.DiagnosticBlock(tc.input, 40, tc.maxBytes)
+			if len(out) > tc.maxBytes {
+				t.Fatalf("len(got) = %d > maxBytes %d", len(out), tc.maxBytes)
+			}
+			if !utf8.ValidString(out) {
+				t.Fatalf("invalid UTF-8 output: %q", out)
+			}
+		})
+	}
 }
 
 func FuzzDiagnosticLine(f *testing.F) {

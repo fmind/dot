@@ -5,7 +5,11 @@ description: "Apply readable, token-efficient code and docs, Tier A/B library ad
 
 # Craft, Token Efficiency & Library Floors
 
-Write simple, readable, fast code that humans and agents navigate cheaply. Prefer stdlib over heavy or stale modules when `<= 50-80` tested lines suffice. Adopt maintained libraries when parsers, crypto, protocols, or algorithms earn their keep.
+Write simple, readable, fast code that humans and agents navigate cheaply.
+
+Prefer stdlib over heavy or stale modules when `<= 50-80` tested lines suffice.
+
+Adopt maintained libraries when parsers, crypto, protocols, or algorithms earn their keep.
 
 ## Structure and Readability
 

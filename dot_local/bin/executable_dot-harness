@@ -1,7 +1,9 @@
 #!/bin/sh
 # Shared launcher for coding-agent harnesses: puts mise shims first, strips mise
-# installs/* entries, hook state, and repo-scoped gws overrides so agent subshells
-# re-resolve workspace pins cleanly, and disables prompts and pagers.
+# installs/* entries and hook state, clears mise-inherited GOOGLE_WORKSPACE_CLI_*
+# and BRAIN_GWS_READONLY when launched from a mise-activated shell (because agy
+# sharedServer spans repos so each subshell/CLI re-resolves per-repo mise.toml),
+# preserves explicit non-mise overrides, and disables prompts and pagers.
 set -eu
 
 if [ "$#" -lt 1 ]; then
@@ -52,7 +54,20 @@ bin="$(PATH="${clean_path}" command -v -- "${tool}")" || {
   exit 127
 }
 
-unset MISE_SHELL __MISE_DIFF __MISE_ORIG_PATH __MISE_SESSION __MISE_SHIM __MISE_ENV_CACHE_KEY GOOGLE_WORKSPACE_CLI_CONFIG_DIR BRAIN_GWS_READONLY
+if [ -n "${MISE_SHELL:-}${__MISE_DIFF:-}${__MISE_ORIG_PATH:-}${__MISE_SESSION:-}${__MISE_SHIM:-}${__MISE_ENV_CACHE_KEY:-}" ]; then
+  if PATH="${clean_path}" command -v awk >/dev/null 2>&1; then
+    gws_vars="$(PATH="${clean_path}" awk 'BEGIN { for (k in ENVIRON) if (k ~ /^GOOGLE_WORKSPACE_CLI_[A-Za-z0-9_]*$/) printf "%s:", k }')"
+    while [ -n "${gws_vars}" ]; do
+      var="${gws_vars%%:*}"
+      gws_vars="${gws_vars#*:}"
+      if [ -n "${var}" ]; then
+        unset "${var}"
+      fi
+    done
+  fi
+  unset GOOGLE_WORKSPACE_CLI_CONFIG_DIR GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE GOOGLE_WORKSPACE_CLI_TOKEN BRAIN_GWS_READONLY
+fi
+unset MISE_SHELL __MISE_DIFF __MISE_ORIG_PATH __MISE_SESSION __MISE_SHIM __MISE_ENV_CACHE_KEY
 
 export "PATH=${clean_path}" \
   GIT_EDITOR=false \

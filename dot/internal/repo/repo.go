@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -180,7 +179,7 @@ func FindGitRepositories(ctx context.Context, s *app.State, paths []string) ([]s
 	}
 	if len(paths) > 0 {
 		resolved, err := runner.RunParallel(ctx, concurrency, paths, func(c context.Context, p string) (string, error) {
-			root, err := GitRoot(c, s, config.ExpandPath(p, home))
+			root, err := GitRoot(c, s, fsx.ExpandPath(p, home))
 			if err != nil {
 				return "", err
 			}
@@ -197,7 +196,7 @@ func FindGitRepositories(ctx context.Context, s *app.State, paths []string) ([]s
 	}
 	var found []string
 	for _, configured := range cfg.Pull.Directories {
-		root := fsx.EvalReal(config.ExpandPath(configured, home))
+		root := fsx.EvalReal(fsx.ExpandPath(configured, home))
 		repos, err := discoverWorkspaceRepos(root)
 		if err != nil {
 			return nil, err

@@ -293,8 +293,8 @@ func executeAndRender(ctx context.Context, state *app.State, opts Options, setti
 	agentReports := make([]map[string]any, len(opts.Agents))
 	for i, agent := range opts.Agents {
 		entry := make(map[string]any, len(results[i])+1)
-		entry["agent"] = agent
 		maps.Copy(entry, results[i])
+		entry["agent"] = agent
 		agentReports[i] = entry
 	}
 	overall := worstVerdict(results)

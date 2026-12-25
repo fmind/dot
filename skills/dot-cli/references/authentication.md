@@ -23,13 +23,13 @@ gcloud services enable drive.googleapis.com docs.googleapis.com sheets.googleapi
 
 ## Workspace Scopes and One-Off Grants
 
-- **50-scope hard limit**: Google's consent screen hangs above 50 scopes, so `dot login workspace` bundles [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/config/policy.go) scopes and rejects >50 total.
+- **50-scope hard limit**: Google's consent screen hangs above 50 scopes, so `dot login workspace` bundles [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) scopes and rejects >50 total.
 - **Extra and temporary scopes**: Set `auth.workspace.extra_scopes` for persistent additions, or pass `--grant <scope>` once and revert via `dot login workspace --force` or `dot login github`.
-- **Forbidden scopes**: [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/config/policy.go) blocks enterprise-admin GitHub scopes, `https://mail.google.com/`, and `cloud-platform`.
+- **Forbidden scopes**: [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) blocks enterprise-admin GitHub scopes, `https://mail.google.com/`, and `cloud-platform`.
 
 ## GCP ADC
 
-- `dot login gcp` requests `GCPADCScopes` from [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/config/policy.go) to keep BigQuery, Cloud SQL, and logging scopes bundled.
+- `dot login gcp` requests `GCPADCScopes` from [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) to keep BigQuery, Cloud SQL, and logging scopes bundled.
 - Unset `GOOGLE_APPLICATION_CREDENTIALS` before updating ADC, and rerun `dot login gcp --force` if `gcloud auth login --update-adc` overwrites scopes.
 
 ## Scoped Credentials
@@ -59,6 +59,6 @@ Commit [`allowed_signers`](https://github.com/fmind/dot/blob/main/dot_config/git
 ## Documentation
 
 - [fmind/dot credentials](https://github.com/fmind/dot#credentials)
-- [dot policy.go](https://github.com/fmind/dot/blob/main/dot/internal/config/policy.go)
+- [dot policy.go](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go)
 - [auth-status](auth-status/GUIDE.md)
 - [contracts](contracts.md)

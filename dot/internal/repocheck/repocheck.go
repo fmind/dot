@@ -28,7 +28,6 @@ const concurrency = 16
 
 var (
 	exactVerRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-	minorVerRe = regexp.MustCompile(`^\d+\.\d+$`)
 	goModVerRe = regexp.MustCompile(`(?m)^go\s+(\d+\.\d+)(?:\.\d+)?\s*$`)
 	pySpecRe   = regexp.MustCompile(`^(<=|>=|==|<)\s*(\d+\.\d+)(?:\.(?:\d+|\*))?$`)
 )
@@ -37,6 +36,7 @@ var (
 type Options struct {
 	Paths       []string
 	Source      string
+	Tier        string
 	SkipContext bool
 	AsJSON      bool
 	Quiet       bool
@@ -47,6 +47,7 @@ type RepoResult struct {
 	Name     string   `json:"name"`
 	Path     string   `json:"path"`
 	Stack    string   `json:"stack"`
+	Tier     string   `json:"tier"`
 	Passed   bool     `json:"passed"`
 	Drifts   []string `json:"drifts"`
 	Warnings []string `json:"warnings"`
@@ -142,15 +143,13 @@ func resolveEffectiveVersion(name, specVer string, lockDoc map[string]any, hasLo
 	if exactVerRe.MatchString(specVer) {
 		return specVer
 	}
-	if !hasLock || (specVer != "latest" && !minorVerRe.MatchString(specVer)) {
+	if !hasLock {
 		return ""
 	}
 	if locked := ReadSingleLockedVersion(lockDoc, name); locked != "" {
 		return locked
 	}
-	if specVer == "latest" {
-		res.Drifts = append(res.Drifts, fmt.Sprintf("tool %s: unpinned \"latest\" missing from mise.lock", name))
-	}
+	res.Drifts = append(res.Drifts, fmt.Sprintf("tool %s: unpinned %q missing from mise.lock", name, specVer))
 	return ""
 }
 
@@ -333,32 +332,50 @@ func checkPythonFloor(dir string, pins CanonicalPins, res *RepoResult) {
 	}
 }
 
-func inspectRepo(dir, source, home string, pins CanonicalPins, skipContext bool) RepoResult {
+func detectTier(dir, stack, requested string) string {
+	if requested == "lean" || requested == "standard" {
+		return requested
+	}
+	if hasWorkflowFiles(dir) || hasFile(dir, "lefthook.yml") || hasFile(dir, "dprint.jsonc") {
+		return "standard"
+	}
+	if stack == "minimal" && !hasFile(dir, "mise.toml") {
+		return "minimal"
+	}
+	return "lean"
+}
+
+func inspectRepo(dir, source, home string, pins CanonicalPins, requestedTier string, skipContext bool) RepoResult {
+	stack := detectStack(dir)
+	tier := detectTier(dir, stack, requestedTier)
 	res := RepoResult{
 		Name:     filepath.Base(dir),
 		Path:     dir,
-		Stack:    detectStack(dir),
+		Stack:    stack,
+		Tier:     tier,
 		Passed:   true,
 		Drifts:   []string{},
 		Warnings: []string{},
 	}
-	if !hasFile(dir, "mise.toml") {
-		if res.Stack == "minimal" {
-			if !skipContext {
-				checkRepoContext(dir, source, home, &res)
-			}
-			res.Passed = len(res.Drifts) == 0
-			return res
+	if tier == "minimal" {
+		if !skipContext {
+			checkRepoContext(dir, source, home, &res)
 		}
+		res.Passed = len(res.Drifts) == 0
+		return res
+	}
+	if !hasFile(dir, "mise.toml") {
 		res.Drifts = append(res.Drifts, "missing mise.toml")
 	} else {
 		checkMiseFile(dir, pins, &res)
 	}
-	if !hasFile(dir, "lefthook.yml") {
-		res.Drifts = append(res.Drifts, "missing lefthook.yml")
-	}
-	if !hasFile(dir, "dprint.jsonc") {
-		res.Drifts = append(res.Drifts, "missing dprint.jsonc")
+	if tier == "standard" {
+		if !hasFile(dir, "lefthook.yml") {
+			res.Drifts = append(res.Drifts, "missing lefthook.yml")
+		}
+		if !hasFile(dir, "dprint.jsonc") {
+			res.Drifts = append(res.Drifts, "missing dprint.jsonc")
+		}
 	}
 	if !hasFile(dir, ".betterleaks.toml") && !hasFile(dir, "settings/betterleaks.toml") {
 		res.Drifts = append(res.Drifts, "missing .betterleaks.toml")
@@ -366,7 +383,7 @@ func inspectRepo(dir, source, home string, pins CanonicalPins, skipContext bool)
 	if hasFile(dir, "go.mod") && !hasFile(dir, ".golangci.yml") {
 		res.Drifts = append(res.Drifts, "missing .golangci.yml")
 	}
-	if hasWorkflowFiles(dir) && !hasFile(dir, ".github/arbitre.yaml") {
+	if tier == "standard" && hasWorkflowFiles(dir) && !hasFile(dir, ".github/arbitre.yaml") {
 		res.Drifts = append(res.Drifts, "missing .github/arbitre.yaml")
 	}
 	checkGoFloor(dir, pins, &res)
@@ -405,7 +422,7 @@ func repoStatusStyle(_, c int, cell string) string {
 	switch c {
 	case 0:
 		return "bold"
-	case 2:
+	case 3:
 		if cell == "PASS" {
 			return "pass"
 		}
@@ -438,10 +455,10 @@ func writeRepoReportText(st *app.State, rep Report, shown []RepoResult, quiet bo
 		} else if len(r.Warnings) > 0 {
 			status = "WARN"
 		}
-		rows[i] = []string{r.Name, r.Stack, status, strconv.Itoa(len(r.Drifts)), strconv.Itoa(len(r.Warnings))}
+		rows[i] = []string{r.Name, r.Stack, r.Tier, status, strconv.Itoa(len(r.Drifts)), strconv.Itoa(len(r.Warnings))}
 	}
-	if err := report.WriteTable(st.Stdout, []string{"REPO", "STACK", "STATUS", "DRIFTS", "WARNINGS"}, rows, report.TableOptions{
-		RightCols: []int{3, 4},
+	if err := report.WriteTable(st.Stdout, []string{"REPO", "STACK", "TIER", "STATUS", "DRIFTS", "WARNINGS"}, rows, report.TableOptions{
+		RightCols: []int{4, 5},
 		ColorMode: st.EffectiveColorMode(),
 		CellStyle: repoStatusStyle,
 	}); err != nil {
@@ -452,6 +469,15 @@ func writeRepoReportText(st *app.State, rep Report, shown []RepoResult, quiet bo
 
 // Run audits one or more repositories in parallel against canonical pins and hygiene baselines from a dot source checkout.
 func Run(ctx context.Context, st *app.State, opts Options) error {
+	tier := strings.TrimSpace(opts.Tier)
+	if tier == "" {
+		tier = "auto"
+	}
+	switch tier {
+	case "auto", "lean", "standard":
+	default:
+		return errs.NewUsage(fmt.Sprintf("invalid --tier %q (expected auto, lean, or standard)", opts.Tier))
+	}
 	home, err := st.ResolveHome()
 	if err != nil {
 		return err
@@ -478,7 +504,7 @@ func Run(ctx context.Context, st *app.State, opts Options) error {
 		repos = filtered
 	}
 	results, err := runner.RunParallel(ctx, concurrency, repos, func(_ context.Context, dir string) (RepoResult, error) {
-		return inspectRepo(dir, source, home, pins, opts.SkipContext), nil
+		return inspectRepo(dir, source, home, pins, tier, opts.SkipContext), nil
 	})
 	if err != nil {
 		return err

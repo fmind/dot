@@ -349,3 +349,23 @@ func TestOpenRegularNoFollowAndReadRegularSafe(t *testing.T) {
 		t.Fatalf("expected non-blocking regular file error on FIFO, got %v", err)
 	}
 }
+
+func TestExpandPathAndEnvPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("DOT_TEST_ENV_PATH", "~/custom/dir")
+	if got := fsx.ExpandPath("~/a/b", home); got != filepath.Join(home, "a", "b") {
+		t.Fatalf("ExpandPath = %q", got)
+	}
+	if got := fsx.ExpandPath("~", home); got != home {
+		t.Fatalf("ExpandPath(~) = %q, want %q", got, home)
+	}
+	if got := fsx.ExpandPath("/abs/path", home); got != "/abs/path" {
+		t.Fatalf("ExpandPath(/abs) = %q", got)
+	}
+	if got := fsx.EnvPath("DOT_TEST_ENV_PATH", "/fallback", home); got != filepath.Join(home, "custom", "dir") {
+		t.Fatalf("EnvPath = %q", got)
+	}
+	if got := fsx.EnvPath("DOT_TEST_ENV_UNSET", "/fallback", home); got != "/fallback" {
+		t.Fatalf("EnvPath unset = %q", got)
+	}
+}

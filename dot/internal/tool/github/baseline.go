@@ -15,6 +15,7 @@ import (
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/secret"
 )
 
 var (
@@ -30,6 +31,7 @@ type BaselineOptions struct {
 	Apply          bool
 	Check          bool
 	Disable        []string
+	Secrets        []string
 	SkipSHAPinning bool
 	Quiet          bool
 }
@@ -47,6 +49,7 @@ type RepoReport struct {
 	Notes         []string              `json:"notes"`
 	Drift         []string              `json:"drift"`
 	Changed       map[string][2]any     `json:"changed,omitempty"`
+	SecretsSynced []string              `json:"secrets_synced,omitempty"`
 	PlannedWrites []PlannedWriteSummary `json:"planned_writes,omitempty"`
 	Error         string                `json:"error,omitempty"`
 	OK            *bool                 `json:"ok,omitempty"`
@@ -86,6 +89,14 @@ func validateOptions(opts BaselineOptions) error {
 			return errs.NewUsage(fmt.Sprintf("invalid --disable feature %q (expected one of %s)", f, strings.Join(features, ", ")))
 		}
 	}
+	if len(opts.Secrets) > 0 && opts.Owner != "" {
+		return errs.NewUsage("cannot combine --secret with --owner")
+	}
+	for _, name := range opts.Secrets {
+		if err := secret.ValidateName(name); err != nil {
+			return errs.NewUsage(err.Error())
+		}
+	}
 	return nil
 }
 
@@ -107,10 +118,10 @@ func mustJSONString(v any) string {
 	return string(b)
 }
 
-func driftFor(st repoState, opts BaselineOptions) (drift, notes []string, writes []plannedWrite, err error) {
-	expected, notes, writes, err := plan(st, opts)
+func driftFor(st repoState, opts BaselineOptions) (drift, notes []string, writes []plannedWrite, secretWrites []string, err error) {
+	expected, notes, writes, secretWrites, err := plan(st, opts)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	keys := make([]string, 0, len(expected))
 	for k := range expected {
@@ -127,32 +138,61 @@ func driftFor(st repoState, opts BaselineOptions) (drift, notes []string, writes
 	if prob := duplicates(st); prob != "" {
 		drift = append(drift, prob)
 	}
+	if len(opts.Secrets) > 0 && !st.environmentsAvailable {
+		drift = append(drift, "environment "+releaseEnvName+": unavailable on this repository plan (HTTP 403); cannot verify release secrets")
+	}
 	drift = append(drift, leftoverPolicies(st)...)
-	return drift, notes, writes, nil
+	return drift, notes, writes, secretWrites, nil
 }
 
-func applyState(ctx context.Context, c *client, st repoState, opts BaselineOptions) error {
+func resolveRequestedSecrets(state *app.State, names []string) (map[string]string, error) {
+	if len(names) == 0 {
+		return map[string]string{}, nil
+	}
+	home, err := state.ResolveHome()
+	if err != nil {
+		return nil, err
+	}
+	resolved := make(map[string]string, len(names))
+	for _, name := range names {
+		val, _, err := secret.Resolve(home, name)
+		if err != nil {
+			return nil, err
+		}
+		resolved[name] = val
+	}
+	return resolved, nil
+}
+
+func applyState(ctx context.Context, c *client, st repoState, opts BaselineOptions, writeBaseline bool, resolvedSecrets map[string]string) error {
 	if prob := duplicates(st); prob != "" {
 		return errors.New(prob + "; nothing was changed")
 	}
-	_, _, writes, err := plan(st, opts)
+	_, _, writes, secretWrites, err := plan(st, opts)
 	if err != nil {
 		return err
 	}
-	args := []string{"repo", "edit", st.repository}
-	args = append(args, mergeFlags...)
-	for _, f := range uniqueStrings(opts.Disable) {
-		args = append(args, "--enable-"+f+"=false")
+	if writeBaseline {
+		args := []string{"repo", "edit", st.repository}
+		args = append(args, mergeFlags...)
+		for _, f := range uniqueStrings(opts.Disable) {
+			args = append(args, "--enable-"+f+"=false")
+		}
+		if st.secretScanning {
+			args = append(args, "--enable-secret-scanning", "--enable-secret-scanning-push-protection")
+		}
+		c.logLine(formatCommand(args))
+		if _, err := c.gh(ctx, nil, args...); err != nil {
+			return err
+		}
+		for _, w := range writes {
+			if err := c.write(ctx, w.method, w.path, w.body); err != nil {
+				return err
+			}
+		}
 	}
-	if st.secretScanning {
-		args = append(args, "--enable-secret-scanning", "--enable-secret-scanning-push-protection")
-	}
-	c.logLine(formatCommand(args))
-	if _, err := c.gh(ctx, nil, args...); err != nil {
-		return err
-	}
-	for _, w := range writes {
-		if err := c.write(ctx, w.method, w.path, w.body); err != nil {
+	for _, name := range secretWrites {
+		if err := c.setEnvSecret(ctx, st.repository, releaseEnvName, name, resolvedSecrets[name]); err != nil {
 			return err
 		}
 	}
@@ -160,37 +200,53 @@ func applyState(ctx context.Context, c *client, st repoState, opts BaselineOptio
 }
 
 type repoCheckResult struct {
-	after   repoState
-	applied bool
-	drift   []string
-	notes   []string
-	writes  []plannedWrite
+	after        repoState
+	applied      bool
+	drift        []string
+	notes        []string
+	writes       []plannedWrite
+	secretWrites []string
+	synced       []string
 }
 
-func applyOrCheckRepo(ctx context.Context, c *client, before repoState, repository string, opts BaselineOptions) (repoCheckResult, error) {
-	drift, notes, writes, err := driftFor(before, opts)
+func applyOrCheckRepo(ctx context.Context, state *app.State, c *client, before repoState, repository string, opts BaselineOptions) (repoCheckResult, error) {
+	drift, notes, writes, secretWrites, err := driftFor(before, opts)
 	if err != nil {
 		return repoCheckResult{}, err
 	}
-	if !opts.Apply || len(drift) == 0 {
-		return repoCheckResult{after: before, drift: drift, notes: notes, writes: writes}, nil
+	if !opts.Apply || (len(drift) == 0 && len(opts.Secrets) == 0) {
+		return repoCheckResult{after: before, drift: drift, notes: notes, writes: writes, secretWrites: secretWrites}, nil
 	}
-	if err := applyState(ctx, c, before, opts); err != nil {
+	var resolvedSecrets map[string]string
+	if len(opts.Secrets) > 0 {
+		if !before.environmentsAvailable {
+			return repoCheckResult{}, errors.New("release environment is unavailable on this repository plan; refusing to sync secrets")
+		}
+		if len(before.otherPolicies[releaseEnvName]) > 0 {
+			return repoCheckResult{}, fmt.Errorf("environment %s: unexpected deployment policies; refusing to sync secrets", releaseEnvName)
+		}
+		resolvedSecrets, err = resolveRequestedSecrets(state, secretWrites)
+		if err != nil {
+			return repoCheckResult{}, err
+		}
+	}
+	if err := applyState(ctx, c, before, opts, len(drift) > 0, resolvedSecrets); err != nil {
 		return repoCheckResult{}, err
 	}
-	after, err := c.inspect(ctx, repository)
+	synced := slices.Clone(secretWrites)
+	after, err := c.inspect(ctx, repository, opts.Secrets)
 	if err != nil {
 		return repoCheckResult{}, err
 	}
-	drift, notes, writes, err = driftFor(after, opts)
+	drift, notes, writes, secretWrites, err = driftFor(after, opts)
 	if err != nil {
 		return repoCheckResult{}, err
 	}
-	return repoCheckResult{after: after, applied: true, drift: drift, notes: notes, writes: writes}, nil
+	return repoCheckResult{after: after, applied: true, drift: drift, notes: notes, writes: writes, secretWrites: secretWrites, synced: synced}, nil
 }
 
-func runRepository(ctx context.Context, c *client, repository string, opts BaselineOptions) (RepoReport, bool, error) {
-	before, err := c.inspect(ctx, repository)
+func runRepository(ctx context.Context, state *app.State, c *client, repository string, opts BaselineOptions) (RepoReport, bool, error) {
+	before, err := c.inspect(ctx, repository, opts.Secrets)
 	if err != nil {
 		return RepoReport{}, false, err
 	}
@@ -206,11 +262,11 @@ func runRepository(ctx context.Context, c *client, repository string, opts Basel
 			PlannedWrites: []PlannedWriteSummary{},
 		}, true, nil
 	}
-	res, err := applyOrCheckRepo(ctx, c, before, repository, opts)
+	res, err := applyOrCheckRepo(ctx, state, c, before, repository, opts)
 	if err != nil {
 		return RepoReport{}, false, err
 	}
-	after, applied, drift, notes, writes := res.after, res.applied, res.drift, res.notes, res.writes
+	after, applied, drift, notes, writes, secretWrites := res.after, res.applied, res.drift, res.notes, res.writes, res.secretWrites
 	if notes == nil {
 		notes = []string{}
 	}
@@ -233,10 +289,14 @@ func runRepository(ctx context.Context, c *client, repository string, opts Basel
 			}
 		}
 		rep.Changed = changed
+		rep.SecretsSynced = res.synced
 	} else {
-		pw := make([]PlannedWriteSummary, 0, len(writes))
+		pw := make([]PlannedWriteSummary, 0, len(writes)+len(secretWrites))
 		for _, w := range writes {
 			pw = append(pw, PlannedWriteSummary{Method: w.method, Path: w.path})
+		}
+		for _, name := range secretWrites {
+			pw = append(pw, PlannedWriteSummary{Method: "SECRET", Path: fmt.Sprintf("repos/%s/environments/%s/secrets/%s", repository, releaseEnvName, name)})
 		}
 		rep.PlannedWrites = pw
 	}
@@ -284,7 +344,7 @@ func runOwner(ctx context.Context, state *app.State, c *client, opts BaselineOpt
 		failed  bool
 	}
 	outcomes, err := runner.RunParallel(ctx, opts.Workers, repos, func(gctx context.Context, repo string) (outcome, error) {
-		rep, drifted, rerr := runRepository(gctx, c, repo, opts)
+		rep, drifted, rerr := runRepository(gctx, state, c, repo, opts)
 		if rerr != nil {
 			if cerr := runner.CanceledErr(gctx, rerr); cerr != nil {
 				return outcome{}, cerr
@@ -338,11 +398,12 @@ func RunBaseline(ctx context.Context, state *app.State, opts BaselineOptions) er
 	if err := validateOptions(opts); err != nil {
 		return err
 	}
+	opts.Secrets = uniqueStrings(opts.Secrets)
 	c := newClient(state.Runner, state.Stderr)
 	if opts.Owner != "" {
 		return runOwner(ctx, state, c, opts)
 	}
-	rep, drifted, err := runRepository(ctx, c, opts.Repository, opts)
+	rep, drifted, err := runRepository(ctx, state, c, opts.Repository, opts)
 	if err != nil {
 		return err
 	}

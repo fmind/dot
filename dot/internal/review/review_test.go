@@ -1536,3 +1536,69 @@ func TestCodeReviewBaselineDenyFloorAndSymlinkRejection(t *testing.T) {
 		t.Fatalf("expected symlink rejection for settings.json, got %v", err)
 	}
 }
+
+func TestCodeModeRejectsFactcheckAndPreservesAgentAttribution(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		opts review.Options
+	}{
+		{"code_mode_factcheck", review.Options{Mode: "code", Agents: []string{"factcheck"}}},
+		{"code_mode_factcheck_upper", review.Options{Mode: "code", Agents: []string{"FMIND-REVIEW-FACTCHECK"}}},
+		{"empty_mode_factcheck", review.Options{Agents: []string{"fmind-review-factcheck"}}},
+		{"mixed_code_and_factcheck", review.Options{Mode: "code", Agents: []string{"code", "factcheck"}}},
+		{"allow_repo_mcp_factcheck", review.Options{Mode: "code", Agents: []string{"factcheck"}, AllowRepoMCP: true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			err := review.Run(t.Context(), newState(t.TempDir(), &testkit.FakeRunner{Bins: map[string]string{"agy": "/usr/bin/agy"}}, &out), tc.opts)
+			if _, ok := errors.AsType[*errs.UsageError](err); !ok {
+				t.Fatalf("expected *errs.UsageError for %s, got %T: %v", tc.name, err, err)
+			}
+		})
+	}
+
+	t.Run("spoofed_agent_field_overwritten", func(t *testing.T) {
+		t.Parallel()
+		repo := t.TempDir()
+		r := &testkit.FakeRunner{
+			Bins: map[string]string{"agy": "/usr/bin/agy"},
+			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+				if args[0] == "git" {
+					if slices.Contains(args, "rev-parse") {
+						return runner.CommandResult{Stdout: repo + "\n"}, nil
+					}
+					return runner.CommandResult{}, nil
+				}
+				return runner.CommandResult{Stdout: `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS","agent":"spoofed"}}`}, nil
+			},
+		}
+		var out bytes.Buffer
+		if err := review.Run(t.Context(), newState(t.TempDir(), r, &out), review.Options{
+			Mode:             "code",
+			Agents:           []string{"code", "security"},
+			SkipContextCheck: true,
+			AsJSON:           true,
+			Cwd:              repo,
+		}); err != nil {
+			t.Fatalf("parallel review failed: %v", err)
+		}
+		var rep struct {
+			Agents []struct {
+				Agent string `json:"agent"`
+			} `json:"agents"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, len(rep.Agents))
+		for i, a := range rep.Agents {
+			got[i] = a.Agent
+		}
+		if diff := cmp.Diff([]string{"fmind-review-code", "fmind-review-security"}, got); diff != "" {
+			t.Fatalf("agent attribution mismatch (-want +got):\n%s", diff)
+		}
+	})
+}

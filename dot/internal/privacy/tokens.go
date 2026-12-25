@@ -130,7 +130,7 @@ func collectDotConfigs(home, configPath string, allowEnvFallback bool) ([]config
 		explicit = os.Getenv("DOT_CONFIG_PATH")
 	}
 	if explicit != "" {
-		list = append(list, entry{path: config.ExpandPath(explicit, home), req: true})
+		list = append(list, entry{path: fsx.ExpandPath(explicit, home), req: true})
 	}
 	reqByPath := make(map[string]bool)
 	var order []string
@@ -271,7 +271,7 @@ func extractAgyTokens(home string, add func(string)) error {
 func extractCloudTokens(home string, sameHome bool, add func(string)) error {
 	gcloudBase := filepath.Join(home, ".config", "gcloud")
 	if sameHome {
-		gcloudBase = config.EnvPath("CLOUDSDK_CONFIG", gcloudBase, home)
+		gcloudBase = fsx.EnvPath("CLOUDSDK_CONFIG", gcloudBase, home)
 	}
 	entries, err := listDirSorted(filepath.Join(gcloudBase, "configurations"))
 	if err != nil {
@@ -355,11 +355,6 @@ func extractGitAndConfigTokens(home string, add func(string)) error {
 		}
 	}
 	return nil
-}
-
-// WorkstationTokens extracts non-public local workstation identifiers from untracked config files.
-func WorkstationTokens(home string, includeHostname bool, configPath string) ([]string, error) {
-	return loadWorkstationTokens(home, includeHostname, configPath, true)
 }
 
 func loadWorkstationTokens(home string, includeHostname bool, configPath string, allowEnvFallback bool) ([]string, error) {

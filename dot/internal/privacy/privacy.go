@@ -19,7 +19,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
@@ -285,7 +284,7 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 	}
 	matcher := compileTokens(tokens)
 	results, err := runner.RunParallel(ctx, scanConcurrency(), targets, func(c context.Context, raw string) (TargetResult, error) {
-		resolved := fsx.EvalReal(config.ExpandPath(raw, home))
+		resolved := fsx.EvalReal(fsx.ExpandPath(raw, home))
 		info, statErr := os.Stat(resolved)
 		if statErr != nil || !info.IsDir() {
 			return TargetResult{ //nolint:nilerr // missing directory is recorded as a target finding

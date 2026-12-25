@@ -375,10 +375,6 @@ func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 	}
 }
 
-func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, flags *runFlags) *cli.Command {
-	return newCommandWithExit(stdin, stdout, stderr, unknownCmd, flags, nil)
-}
-
 func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, flags *runFlags, onExit func(int)) *cli.Command {
 	capture := func(c *cli.Command) error {
 		if c == nil || flags == nil || c.SkipFlagParsing {
@@ -592,10 +588,6 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 	}
 	attachFlagCapture(root, capture)
 	return root
-}
-
-func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return runCLIWithExit(args, stdin, stdout, stderr, nil)
 }
 
 func runCLIWithExit(args []string, stdin io.Reader, stdout, stderr io.Writer, onExit func(int)) int {

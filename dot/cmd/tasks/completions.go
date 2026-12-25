@@ -27,13 +27,16 @@ type completionSpec struct {
 }
 
 var completionSpecs = []completionSpec{
+	{tool: "bf", args: []string{"completion", "fish"}},
 	{tool: "colima", args: []string{"completion", "fish"}},
 	{tool: "copilot", args: []string{"completion", "fish"}},
 	{tool: "databricks", args: []string{"completion", "fish"}},
 	{tool: "dot", args: []string{"completion", "fish"}},
+	{tool: "fmind", args: []string{"completion", "fish"}},
 	{tool: "genie", args: []string{"completion", "fish"}},
 	{tool: "golangci-lint", args: []string{"completion", "fish"}},
 	{tool: "limactl", args: []string{"completion", "fish"}},
+	{tool: "supagents", args: []string{"completion", "fish"}},
 	{tool: "trivy", args: []string{"completion", "fish"}},
 	{tool: "witr", args: []string{"completion", "fish"}},
 	{tool: "yq", args: []string{"completion", "fish"}},
@@ -109,6 +112,7 @@ func lookupCompletionTool(tool, home, pathEnv, miseBin string) (string, bool) {
 		if info, err := os.Stat(localDot); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
 			return localDot, true
 		}
+		return "", false
 	}
 	cand, ok := fsx.LookInPath(tool, pathEnv)
 	if !ok {

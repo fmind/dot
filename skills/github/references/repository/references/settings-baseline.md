@@ -10,6 +10,7 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes, pre
 
 - Pass `--disable wiki --disable projects --disable discussions` on new repos (on existing repos, pass only requested removals).
 - Pass `--skip-sha-pinning` while workflows have unpinned `uses:` per [arbitre](../../arbitre.md).
+- Pass repeatable `--secret NAME` to verify or sync `release` environment secrets from `dot secret` (fails closed on missing local secrets or non-`v*` policies, and cannot combine with `--owner`).
 
 ### 2. Preview or apply
 
@@ -20,6 +21,7 @@ Apply to new solo-maintained `github.com` repos or explicit settings passes, pre
 dot tool github baseline OWNER/REPO
 dot tool github baseline --owner OWNER --check
 dot tool github baseline OWNER/REPO --apply --disable wiki --disable projects --disable discussions
+dot tool github baseline OWNER/REPO --secret HOMEBREW_TAP_TOKEN --apply
 ```
 
 ## Decisions

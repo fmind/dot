@@ -14,23 +14,23 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/policy"
 )
 
 // OneOffScopes validates and deduplicates one-off --grant scopes against configured defaults.
 func OneOffScopes(grants, configured []string, expand func(string) string, validate func(string) bool, forbidden map[string]struct{}) ([]string, error) {
 	var scopes []string
 	for _, grant := range grants {
-		if !config.ScopeRe.MatchString(grant) {
+		if !policy.ScopeRe.MatchString(grant) {
 			return nil, errs.NewUsage(fmt.Sprintf("--grant: invalid scope %q", grant))
 		}
 		scope := grant
 		if expand != nil {
 			scope = expand(grant)
 		}
-		valid := config.ScopeRe.MatchString(scope)
+		valid := policy.ScopeRe.MatchString(scope)
 		if validate != nil {
 			valid = validate(scope)
 		}
@@ -65,13 +65,13 @@ func planWorkspace(s *app.State, grants []string) ([][]string, []string, error) 
 		return nil, nil, err
 	}
 	configured := cfg.Auth.Workspace.Scopes()
-	extra, err := OneOffScopes(grants, configured, config.ExpandGoogleScope, config.IsValidGoogleScope, config.WorkspaceForbiddenScopes)
+	extra, err := OneOffScopes(grants, configured, policy.ExpandGoogleScope, policy.IsValidGoogleScope, policy.WorkspaceForbiddenScopes)
 	if err != nil {
 		return nil, nil, err
 	}
 	all := append(slices.Clone(configured), extra...)
-	if len(all) > config.WorkspaceScopeLimit {
-		return nil, nil, fmt.Errorf("workspace login would request %d scopes, exceeding the %d-scope limit", len(all), config.WorkspaceScopeLimit)
+	if len(all) > policy.WorkspaceScopeLimit {
+		return nil, nil, fmt.Errorf("workspace login would request %d scopes, exceeding the %d-scope limit", len(all), policy.WorkspaceScopeLimit)
 	}
 	cmd := []string{"gws", "auth", "login", "--scopes", strings.Join(all, ",")}
 	return [][]string{cmd}, extra, nil
@@ -81,15 +81,15 @@ func planGitHub(grants []string, reconcile bool) ([][]string, []string, error) {
 	var extra []string
 	var err error
 	if !reconcile {
-		extra, err = OneOffScopes(grants, config.GitHubScopes, nil, nil, config.GitHubForbiddenScopes)
+		extra, err = OneOffScopes(grants, policy.GitHubScopes, nil, nil, policy.GitHubForbiddenScopes)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
-	scopes := append(slices.Clone(config.GitHubScopes), extra...)
-	removeList := slices.Clone(config.GitHubRemoveScopes)
+	scopes := append(slices.Clone(policy.GitHubScopes), extra...)
+	removeList := slices.Clone(policy.GitHubRemoveScopes)
 	if !reconcile {
-		removeList = slices.Sorted(maps.Keys(config.GitHubForbiddenScopes))
+		removeList = slices.Sorted(maps.Keys(policy.GitHubForbiddenScopes))
 	}
 	web := []string{"gh", "auth", "login", "--hostname", GitHubHost, "--scopes", strings.Join(scopes, ","), "--web", "--clipboard"}
 	refresh := []string{"gh", "auth", "refresh", "--hostname", GitHubHost, "--scopes", strings.Join(scopes, ","), "--clipboard", "--remove-scopes", strings.Join(removeList, ",")}
@@ -141,7 +141,7 @@ func loginWorkspace(ctx context.Context, s *app.State, force bool, grants []stri
 	if os.Getenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR") == "" {
 		fallback = filepath.Join(home, ".config", "gws")
 	}
-	configDir := config.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", fallback, home)
+	configDir := fsx.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", fallback, home)
 	if err := fsx.RejectSymlinkPath(configDir, home, "Workspace config directory"); err != nil {
 		return err
 	}

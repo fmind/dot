@@ -363,13 +363,13 @@ func runWorkstationDoctor(ctx context.Context, s *app.State, home string, opts O
 }
 
 func runHeadroomDoctor(ctx context.Context, s *app.State, home string, opts Options) ([]CheckResult, error) {
-	results, err := headroomResults(ctx, home, s.Runner)
+	results, err := headroomResults(ctx, home, s.Runner, s.Timeout)
 	if err != nil {
 		return nil, err
 	}
 	var caches []CacheUsage
 	if opts.Details {
-		caches, err = cacheDetails(ctx, home, s.Runner)
+		caches, err = cacheDetails(ctx, home, s.Runner, s.Timeout)
 		if err != nil {
 			return nil, err
 		}

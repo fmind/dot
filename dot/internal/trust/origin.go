@@ -13,7 +13,6 @@ import (
 	"unicode"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/repo"
@@ -142,7 +141,7 @@ func targetFolders(ctx context.Context, s *app.State, target, home string, forbi
 	if target == "all" {
 		return collectAllAllowedRepos(ctx, s, owners)
 	}
-	p := fsx.EvalReal(config.ExpandPath(target, home))
+	p := fsx.EvalReal(fsx.ExpandPath(target, home))
 	info, err := os.Stat(p)
 	if err != nil || !info.IsDir() {
 		return nil, nil, errors.New(p + " is not a directory")

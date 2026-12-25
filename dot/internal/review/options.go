@@ -1,6 +1,7 @@
 package review
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -173,6 +174,9 @@ func validateCLIFlags(opts Options) error {
 	}
 	opts.Mode = mode
 	opts.Agents = resolveAgentList(opts)
+	if err := validateCodeModeAgents(opts); err != nil {
+		return err
+	}
 	return validateRepoMCPAgents(opts)
 }
 
@@ -245,10 +249,23 @@ func normalizeOptions(opts Options) (Options, time.Duration, error) {
 	}
 	opts.Agents = resolveAgentList(opts)
 	opts.Agent = opts.Agents[0]
+	if err := validateCodeModeAgents(opts); err != nil {
+		return opts, 0, err
+	}
 	if err := validateRepoMCPAgents(opts); err != nil {
 		return opts, 0, err
 	}
 	return opts, timeout, nil
+}
+
+func validateCodeModeAgents(opts Options) error {
+	if opts.Mode == "factcheck" {
+		return nil
+	}
+	if slices.ContainsFunc(opts.Agents, func(a string) bool { return strings.EqualFold(a, defaultFactcheckAgent) }) {
+		return errs.NewUsage(defaultFactcheckAgent + " requires --mode factcheck")
+	}
+	return nil
 }
 
 func validateRepoMCPAgents(opts Options) error {
@@ -256,8 +273,8 @@ func validateRepoMCPAgents(opts Options) error {
 		return nil
 	}
 	for _, name := range opts.Agents {
-		if !isBuiltinReviewerAgent(name) {
-			return errs.NewUsage("--allow-repo-mcp requires built-in fmind-review-* agents (which disable MCP inheritance)")
+		if !isBuiltinReviewerAgent(name) || strings.EqualFold(name, defaultFactcheckAgent) {
+			return errs.NewUsage("--allow-repo-mcp requires built-in non-factcheck fmind-review-* agents (which disable MCP inheritance)")
 		}
 	}
 	return nil

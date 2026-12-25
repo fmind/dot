@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -104,7 +105,7 @@ func TestSupagentLiveCalibration(t *testing.T) {
 				model = "gemini-helium"
 			}
 			effort := os.Getenv("SUPAGENT_CAL_EFFORT")
-			if effort == "" && !hasEffortSuffix(model) {
+			if effort == "" && !config.HasModelEffortSuffix(model) {
 				effort = "medium"
 			}
 			timeoutSec := 120
@@ -226,13 +227,4 @@ func TestSupagentLiveCalibration(t *testing.T) {
 			}
 		})
 	}
-}
-
-func hasEffortSuffix(model string) bool {
-	for _, s := range []string{"-low", "-medium", "-high", "-xhigh", "-max"} {
-		if strings.HasSuffix(model, s) {
-			return true
-		}
-	}
-	return false
 }

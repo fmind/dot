@@ -1,7 +1,7 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 
-# Keep equal to install.sh, workflows, and templates (bootstrap_test.go enforces it). Raise only for required features or CVEs.
+# Keep equal to install.sh, workflows, and templates (tasks template-pins enforces it). Raise only for required features or CVEs.
 min_version = "2026.12.12"
 
 [settings]
@@ -21,7 +21,7 @@ task.run_auto_install = false
 locked = true
 
 [vars]
-# Keep govulncheck as a var: mise's go: backend writes no lockfile checksums, while go run verifies via sum.golang.org (repo_invariants_test.go syncs templates).
+# Keep govulncheck as a var: mise's go: backend writes no lockfile checksums, while go run verifies via sum.golang.org (tasks template-pins syncs templates).
 govulncheck_version = "v1.11.0"
 # Python skill templates checked by `ty` without third-party dependencies.
 py_templates = "skills/diagrams-as-code/scripts/check_svg.py skills/gcloud/references/cloud-run/templates/probe-candidate.py skills/proposal/scripts/check_estimate.py skills/proposal/scripts/tco.py skills/python/references/argparse/templates/init-cli.py skills/python/references/foundation/templates/init-library.py skills/python/references/script/templates/script.py"
@@ -239,9 +239,6 @@ run = [
   { task = "deploy" },
   { task = "apply" },
   { task = "completions" },
-  # Prune superseded versions only after deploy, apply, and completions succeed.
-  "mise prune --tools -y",
-  "mise reshim --force",
 ]
 
 [tasks.install]
@@ -263,11 +260,6 @@ run = [
   # Resolve the portable source baseline, without machine-local tool overrides.
   "{{vars.tasks_bin}} mise-refresh",
 ]
-
-[tasks."release:secrets"]
-description = "Sync GitHub release environment secrets and v* tag policies from dot secret"
-depends = ["build-tasks"]
-run = "{{vars.tasks_bin}} release-secrets"
 
 [tasks.secure]
 description = "Audit locked dependencies, IaC, workflows, and documentation URLs online (weekly in security.yml)"
@@ -291,24 +283,29 @@ depends = ["build-tasks"]
 run = "{{vars.tasks_bin}} coverage"
 
 [tasks.upgrade]
-description = "Upgrade Go dependencies, mise tools, Actions, the theme pin, dprint plugins, and Neovim plugins"
+description = "Upgrade Go dependencies, mise tools, Actions, the theme pin, dprint plugins, and Neovim plugins, then verify before apply"
 run = [
+  '[ "${ALLOW_DIRTY:-}" = "1" ] || [ -z "$(git status --porcelain)" ] || { printf "upgrade requires a clean working tree (commit/stash or pass ALLOW_DIRTY=1)\n" >&2; exit 1; }',
+  "{{vars.repo_mise}} lock --bump --yes",
+  "{{vars.repo_mise}} --locked install -y",
   "go -C dot get -u ./...",
   "go -C dot mod tidy",
-  { task = "check:go" },
-  { task = "test" },
-  "{{vars.repo_mise}} lock --bump --yes",
-  # test depends on build-tasks, so {{vars.tasks_bin}} already reflects the updated Go deps.
+  { task = "build-tasks" },
   "{{vars.tasks_bin}} mise-refresh --bump",
   "{{vars.tasks_bin}} template-pins --sync",
+  # Re-lock dot_config/mise/mise.lock if template-pins --sync advanced go/python minors.
+  "{{vars.tasks_bin}} mise-refresh",
   # Advance the checksummed fmind/theme pin; several theme files execute.
   "{{vars.tasks_bin}} theme-pin",
-  { task = "full" },
   "arbitre update --apply .github/workflows/*.yml {{vars.workflow_templates}}",
   "dprint config update --minimum-dependency-age P2D --yes",
+  # Apply only ~/.config/nvim before updating plugins so lazy-lock.json matches the repo config.
+  "chezmoi apply --force ~/.config/nvim",
   "nvim --headless '+Lazy! update' '+Lazy! clean' '+lua require(\"config.sync-parsers\")' +qa",
   # Physical path avoids symlinked checkout mismatches during re-add.
   'chezmoi re-add --source "$(pwd -P)" ~/.config/nvim/lazy-lock.json',
+  { task = "all" },
+  "printf 'Upgrade verified. Review git diff, then run: mise run full\\n'",
 ]
 
 [tasks.vuln]

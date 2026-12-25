@@ -17,6 +17,9 @@ import (
 	"go.yaml.in/yaml/v4/plugin/aliasdata"
 	"go.yaml.in/yaml/v4/plugin/loaderlimits"
 	"golang.org/x/sys/unix"
+
+	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/policy"
 )
 
 const (
@@ -45,19 +48,19 @@ type WorkspaceConfig struct {
 
 // Scopes returns deduplicated bundled plus extra expanded Google Workspace scopes.
 func (w WorkspaceConfig) Scopes() []string {
-	seen := make(map[string]struct{}, len(WorkspaceScopes)+len(w.ExtraScopes))
-	out := make([]string, 0, len(WorkspaceScopes)+len(w.ExtraScopes))
+	seen := make(map[string]struct{}, len(policy.WorkspaceScopes)+len(w.ExtraScopes))
+	out := make([]string, 0, len(policy.WorkspaceScopes)+len(w.ExtraScopes))
 	add := func(s string) {
 		if _, ok := seen[s]; !ok {
 			seen[s] = struct{}{}
 			out = append(out, s)
 		}
 	}
-	for _, s := range WorkspaceScopes {
+	for _, s := range policy.WorkspaceScopes {
 		add(s)
 	}
 	for _, s := range w.ExtraScopes {
-		add(ExpandGoogleScope(s))
+		add(policy.ExpandGoogleScope(s))
 	}
 	return out
 }
@@ -150,32 +153,6 @@ func Default() Config {
 	}
 }
 
-// ExpandPath expands a leading ~ against home (or the current user's home directory).
-func ExpandPath(value, home string) string {
-	if value != "~" && !strings.HasPrefix(value, "~/") {
-		return value
-	}
-	if home == "" {
-		h, err := os.UserHomeDir()
-		if err != nil || h == "" {
-			return value
-		}
-		home = h
-	}
-	if value == "~" {
-		return home
-	}
-	return filepath.Join(home, strings.TrimLeft(value[2:], "/"))
-}
-
-// EnvPath resolves an environment path override, expanding ~ against home.
-func EnvPath(name, fallback, home string) string {
-	if raw := os.Getenv(name); raw != "" {
-		return ExpandPath(raw, home)
-	}
-	return fallback
-}
-
 func filePathInHome(arg, home string) (string, bool, error) {
 	if arg == "" {
 		if home == "" {
@@ -194,7 +171,7 @@ func filePathInHome(arg, home string) (string, bool, error) {
 		}
 		home = resolved
 	}
-	return ExpandPath(arg, home), false, nil
+	return fsx.ExpandPath(arg, home), false, nil
 }
 
 func checkNotExistConfig(resolved string, implicit bool, origErr error) error {
@@ -578,25 +555,25 @@ func validateWorkspaceScopes(ws WorkspaceConfig) error {
 		if s == "" {
 			return &ValidationError{Path: appendPath(p, strconv.Itoa(i)), Reason: "must not be empty"}
 		}
-		if !ScopeRe.MatchString(s) {
+		if !policy.ScopeRe.MatchString(s) {
 			return &ValidationError{Path: appendPath(p, strconv.Itoa(i)), Reason: "does not match required format"}
 		}
-		exp := ExpandGoogleScope(s)
-		if !IsValidGoogleScope(exp) {
+		exp := policy.ExpandGoogleScope(s)
+		if !policy.IsValidGoogleScope(exp) {
 			return &ValidationError{Path: p, Reason: "contains an invalid Google OAuth scope"}
 		}
-		if _, forbidden := WorkspaceForbiddenScopes[strings.ToLower(exp)]; forbidden {
-			names := slices.Sorted(maps.Keys(WorkspaceForbiddenScopes))
+		if _, forbidden := policy.WorkspaceForbiddenScopes[strings.ToLower(exp)]; forbidden {
+			names := slices.Sorted(maps.Keys(policy.WorkspaceForbiddenScopes))
 			return &ValidationError{
 				Path:   p,
 				Reason: "contains a forbidden high-risk scope (" + strings.Join(names, ", ") + ")",
 			}
 		}
 	}
-	if total := len(ws.Scopes()); total > WorkspaceScopeLimit {
+	if total := len(ws.Scopes()); total > policy.WorkspaceScopeLimit {
 		return &ValidationError{
 			Path:   p,
-			Reason: fmt.Sprintf("workspace scopes cannot exceed %d entries (%d)", WorkspaceScopeLimit, total),
+			Reason: fmt.Sprintf("workspace scopes cannot exceed %d entries (%d)", policy.WorkspaceScopeLimit, total),
 		}
 	}
 	return nil

@@ -65,6 +65,7 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 						Sources: cli.EnvVars("CHEZMOI_SOURCE_DIR"),
 						Usage:   "dot source checkout containing mise.toml and mise.lock",
 					},
+					&cli.StringFlag{Name: "tier", Value: "auto", Usage: "Baseline tier to enforce: auto, lean, or standard"},
 					&cli.BoolFlag{Name: "skip-context", Usage: "Skip in-process local context budget checks"},
 					jsonFlag(),
 					quietFlag(),
@@ -74,6 +75,7 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 					return repocheck.Run(ctx, stateFrom(c, stdin, flags), repocheck.Options{
 						Paths:       c.Args().Slice(),
 						Source:      c.String("source"),
+						Tier:        c.String("tier"),
 						SkipContext: c.Bool("skip-context"),
 						AsJSON:      c.Bool("json"),
 						Quiet:       c.Bool("quiet"),

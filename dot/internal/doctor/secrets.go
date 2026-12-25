@@ -11,7 +11,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 )
@@ -20,7 +19,8 @@ const (
 	signingPrivKey   = "~/.ssh/id_ed25519_signing"
 	dotSecretsDir    = "~/.config/dot/secrets"    //nolint:gosec // G101: directory path, not a credential
 	bfCredentialsDir = "~/.config/bf/credentials" //nolint:gosec // G101: directory path, not a credential
-	sonarSecretsDir  = "~/.sonar/sonarqube-cli"   //nolint:gosec // G101: directory path, not a credential
+	pupConfigDir     = "~/.config/pup"
+	sonarSecretsDir  = "~/.sonar/sonarqube-cli" //nolint:gosec // G101: directory path, not a credential
 )
 
 var (
@@ -28,14 +28,20 @@ var (
 		"~/.private.fish",
 		"~/.pi/agent/auth.json",
 		"~/.pi/agent/mcp-auth.json",
+		"~/.cache/huggingface/stored_tokens",
+		"~/.cache/huggingface/token",
 		"~/.config/chezmoi/key.txt",
+		"~/.config/configstore/firebase-tools.json",
 		"~/.config/gh/hosts.yml",
 		"~/.config/antigravity/plugin-secrets.json",
+		"~/.docker/config.json",
 		"~/.gemini/antigravity-cli/antigravity-oauth-token",
+		"~/.gemini/antigravity/mcp_oauth_tokens.json",
 		"~/.gemini/oauth_creds.json",
 		"~/.aws/credentials",
 		"~/.databrickscfg",
 		"~/.git-credentials",
+		"~/.my.cnf",
 		"~/.netrc",
 		"~/.npmrc",
 		"~/.pgpass",
@@ -51,7 +57,7 @@ var (
 func inspectSecret(home, label, overridePath string, fix bool) CheckResult {
 	p := overridePath
 	if p == "" {
-		p = config.ExpandPath(label, home)
+		p = fsx.ExpandPath(label, home)
 	}
 	if err := fsx.RejectSymlinkPath(p, home, "secret file"); err != nil {
 		return CheckResult{Name: label, Status: "fail", Details: err.Error(), Condition: "insecure"}
@@ -152,7 +158,7 @@ func inspectDirEntries(dirFD int, target string, fix bool, match func(string) bo
 func inspectSecretDir(home, label, overridePath string, fix bool, match func(string) bool, skipDirs bool) CheckResult {
 	target := overridePath
 	if target == "" {
-		target = config.ExpandPath(label, home)
+		target = fsx.ExpandPath(label, home)
 	}
 	if err := fsx.RejectSymlinkPath(target, home, "secret directory"); err != nil {
 		return CheckResult{Name: label, Status: "fail", Details: err.Error(), Condition: "insecure"}
@@ -202,7 +208,7 @@ func lexists(p string) bool {
 func appendSigningKeyChecks(results []CheckResult, home, label, overridePath string, fix bool) []CheckResult {
 	priv := overridePath
 	if priv == "" {
-		priv = config.ExpandPath(label, home)
+		priv = fsx.ExpandPath(label, home)
 	}
 	results = append(results, inspectSecret(home, label, overridePath, fix))
 	if info, err := os.Lstat(priv); err == nil && info.Mode().IsRegular() && !lexists(priv+".pub") {
@@ -212,7 +218,7 @@ func appendSigningKeyChecks(results []CheckResult, home, label, overridePath str
 }
 
 func appendExtraSigningKeys(results []CheckResult, home string, fix bool) []CheckResult {
-	sshDir := config.ExpandPath("~/.ssh", home)
+	sshDir := fsx.ExpandPath("~/.ssh", home)
 	entries, err := os.ReadDir(sshDir)
 	if err != nil {
 		return results
@@ -234,30 +240,34 @@ func appendExtraSigningKeys(results []CheckResult, home string, fix bool) []Chec
 func secretResults(home string, fix bool) []CheckResult {
 	results := appendExtraSigningKeys(appendSigningKeyChecks(nil, home, signingPrivKey, "", fix), home, fix)
 	for _, sec := range optionalSecrets {
-		if lexists(config.ExpandPath(sec, home)) {
+		if lexists(fsx.ExpandPath(sec, home)) {
 			results = append(results, inspectSecret(home, sec, "", fix))
 		}
 	}
-	dotSec := config.ExpandPath(dotSecretsDir, home)
+	dotSec := fsx.ExpandPath(dotSecretsDir, home)
 	if lexists(dotSec) {
 		results = append(results, inspectSecretDir(home, dotSecretsDir, dotSec, fix, func(string) bool { return true }, false))
 	}
-	bfDir := config.ExpandPath(bfCredentialsDir, home)
+	bfDir := fsx.ExpandPath(bfCredentialsDir, home)
 	if lexists(bfDir) {
 		results = append(results, inspectSecretDir(home, bfCredentialsDir, bfDir, fix, func(string) bool { return true }, true))
 	}
-	sonarDir := config.ExpandPath(sonarSecretsDir, home)
+	pupDir := fsx.ExpandPath(pupConfigDir, home)
+	if lexists(pupDir) {
+		results = append(results, inspectSecretDir(home, pupConfigDir, pupDir, fix, func(string) bool { return true }, true))
+	}
+	sonarDir := fsx.ExpandPath(sonarSecretsDir, home)
 	if lexists(sonarDir) {
 		results = append(results, inspectSecretDir(home, sonarSecretsDir, sonarDir, fix, func(n string) bool { return n == "tokens.json" }, false))
 	}
 	if customEnv := os.Getenv("SONARQUBE_CLI_KEYCHAIN_FILE"); customEnv != "" {
 		defSonar := filepath.Clean(filepath.Join(sonarDir, "tokens.json"))
-		customSonar := filepath.Clean(config.ExpandPath(customEnv, home))
+		customSonar := filepath.Clean(fsx.ExpandPath(customEnv, home))
 		if customSonar != defSonar && lexists(customSonar) {
 			results = append(results, inspectSecret(home, report.DisplayPathInHome(customSonar, home), customSonar, fix))
 		}
 	}
-	cfgDir := config.ExpandPath("~/.config", home)
+	cfgDir := fsx.ExpandPath("~/.config", home)
 	seen := make(map[string]struct{})
 	if entries, err := os.ReadDir(cfgDir); err == nil {
 		for _, e := range entries {
@@ -269,7 +279,7 @@ func secretResults(home string, fix bool) []CheckResult {
 		}
 	}
 	if os.Getenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR") != "" {
-		custom := filepath.Clean(config.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", filepath.Join(cfgDir, "gws"), home))
+		custom := filepath.Clean(fsx.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", filepath.Join(cfgDir, "gws"), home))
 		if _, dup := seen[custom]; !dup && lexists(custom) {
 			results = append(results, inspectSecretDir(home, report.DisplayPathInHome(custom, home), custom, fix, isGWSSecretFile, true))
 		}

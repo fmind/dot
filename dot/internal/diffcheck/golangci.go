@@ -151,10 +151,10 @@ func checkNolintlint(base, cur golangciConfig, add func(string)) {
 	if boolVal(cn.AllowUnused, false) && !boolVal(bn.AllowUnused, false) {
 		add("nolintlint.allow-unused set to true")
 	}
-	if cn.RequireExplanation != nil && !*cn.RequireExplanation && boolVal(bn.RequireExplanation, true) {
+	if !boolVal(cn.RequireExplanation, false) && boolVal(bn.RequireExplanation, false) {
 		add("nolintlint.require-explanation set to false")
 	}
-	if cn.RequireSpecific != nil && !*cn.RequireSpecific && boolVal(bn.RequireSpecific, true) {
+	if !boolVal(cn.RequireSpecific, false) && boolVal(bn.RequireSpecific, false) {
 		add("nolintlint.require-specific set to false")
 	}
 }

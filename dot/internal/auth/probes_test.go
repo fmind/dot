@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -98,8 +98,8 @@ func TestIdentityAndTimeoutInLoginCheck(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	var seenTimeout atomic.Int64
-	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","login":"fmind","scopes":"` + strings.Join(config.GitHubScopes, ", ") + `","tokenSource":"keyring"}]}}`
-	wsScopes, err := json.Marshal(map[string]any{"auth_method": "oauth", "token_valid": true, "user": "me@example.com", "scopes": config.WorkspaceScopes})
+	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","login":"fmind","scopes":"` + strings.Join(policy.GitHubScopes, ", ") + `","tokenSource":"keyring"}]}}`
+	wsScopes, err := json.Marshal(map[string]any{"auth_method": "oauth", "token_valid": true, "user": "me@example.com", "scopes": policy.WorkspaceScopes})
 	if err != nil {
 		t.Fatal(err)
 	}
