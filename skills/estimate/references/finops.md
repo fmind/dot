@@ -7,7 +7,7 @@ description: "Model cloud/AI TCO and token unit economics, set billing budgets/q
 
 Model, bound, and verify non-human technical spend across compute, warehouses, storage, egress, observability, CI/CD, and AI inference.
 
-Delegate human effort and SOW pricing to [proposal](../SKILL.md).
+Delegate human effort and SOW pricing to [estimate](../SKILL.md).
 
 ## Workflow
 
@@ -36,7 +36,7 @@ Delegate human effort and SOW pricing to [proposal](../SKILL.md).
 - Compute exact decimal monthly and annual totals, `$/1k requests`, P50/P90, and one-time vs run-rate splits with [tco.py](../scripts/tco.py).
 
 ```bash
-python3 -I ~/.agents/skills/proposal/scripts/tco.py scenario.json --months 12 --json
+python3 -I ~/.agents/skills/estimate/scripts/tco.py scenario.json --months 12 --json
 ```
 
 ### 5. Apply AI cost levers before scaling
@@ -61,4 +61,4 @@ python3 -I ~/.agents/skills/proposal/scripts/tco.py scenario.json --months 12 --
 - [FinOps Framework](https://www.finops.org/framework/)
 - [GCP Billing Budgets](https://docs.cloud.google.com/billing/docs/how-to/budgets)
 - [Model Garden Pricing](https://cloud.google.com/model-garden/pricing)
-- [proposal](../SKILL.md)
+- [estimate](../SKILL.md)

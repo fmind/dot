@@ -1,6 +1,6 @@
 ---
 name: bf
-description: "Search/update Brain Framework (bf, /bf): notes, loops, JSONL records. Query public fmind.dev portfolio/news via fmind."
+description: "Search/update Brain Framework (bf, /bf): notes, loops, JSONL records."
 ---
 
 # Brain Framework (`/bf`)

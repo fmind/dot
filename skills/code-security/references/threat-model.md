@@ -39,4 +39,3 @@ Surface plausible design-level abuse paths that change architecture, plans, or t
 - [defending-code-reference-harness threat-model](https://github.com/anthropics/defending-code-reference-harness/blob/d3bea6b5793b5f3d59a75ebe69a58efa88383145/.claude/skills/threat-model/SKILL.md)
 - [Trail of Bits sharp-edges](https://github.com/trailofbits/skills/blob/7b9bd5f950f89a9ba71b249b9801c1a95be3928e/plugins/sharp-edges/skills/sharp-edges/SKILL.md)
 - [skill-security-review](skill-security-review.md)
-- [full-review](../../full-review/SKILL.md)

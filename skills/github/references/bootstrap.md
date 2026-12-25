@@ -5,7 +5,7 @@ description: "Create a new repository: location, visibility, stack composition, 
 
 # Repository Bootstrap
 
-Canonical owner of repository tiers and shared scaffolding. Stack skills add stack files, and [full-review](../../full-review/SKILL.md) owns upkeep.
+Canonical owner of repository tiers and shared scaffolding. Stack skills add stack files, and [update-ignores](update-ignores.md) covers ignore upkeep.
 
 ## Repository Tiers (Canonical Model)
 

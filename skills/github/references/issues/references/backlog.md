@@ -8,7 +8,7 @@ Stay read-only until creation is authorized, and never leak private paths, crede
 
 ### 1. Start from verified proof
 
-- Keep partial scans or unreachable services as evidence gaps, and run [full-review](../../../../full-review/SKILL.md) first if incomplete.
+- Keep partial scans or unreachable services as evidence gaps, and run [smoke](../../../../engineering/references/smoke.md) or relevant gates first if incomplete.
 
 ### 2. Map existing issues and edges
 

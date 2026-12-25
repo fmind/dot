@@ -39,4 +39,4 @@ Upgrade one repository's tools and dependencies to latest stable releases in dep
 - [uv upgrading](https://docs.astral.sh/uv/concepts/projects/sync/#upgrading-locked-package-versions)
 - [OpenTofu lockfile](https://opentofu.org/docs/language/files/dependency-lock/)
 - [dependabot](../../../github/references/dependabot.md)
-- [full-review](../../../full-review/SKILL.md)
+- [smoke](../../../engineering/references/smoke.md)

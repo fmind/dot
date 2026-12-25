@@ -11,7 +11,7 @@ Keep discovery compact and load procedures on demand.
 ## Categories and scope
 
 - **Connector**: Owns auth, queries, outputs, and guardrails for one CLI or API (`gcloud`, `gws`, `sql`).
-- **Task**: Owns one workflow (`full-review`, `humanize`, `subagent`), adding `references/` only for distinct modes or schemas.
+- **Task**: Owns one workflow (`humanize`, `subagent`, `skillify`), adding `references/` only for distinct modes or schemas.
 - **Collection**: Routes a multi-guide domain (`python`, `agent-frameworks`, `agent-harnesses`).
 - **Scope (`skills/` vs `.agents/skills/`)**: Default to repo-local, promoting globally only for recurring triggers and real deltas.
 
@@ -21,7 +21,7 @@ Keep discovery compact and load procedures on demand.
 - **Guide index sync**: Keep indexed guides synced between `<!-- guides:start -->` and `<!-- guides:end -->`.
 - **Plain references**: Keep supporting `references/*.md` free of YAML frontmatter.
 - **Prose vs channel**: [humanize](../../humanize/SKILL.md) owns voice and craft, [write/draft](../../write/references/draft.md) validates story/layout, and [write](../../write/SKILL.md) produces final deliverables.
-- **Code vs review**: [engineering](../../engineering/SKILL.md) owns cross-language contracts, [full-review](../../full-review/SKILL.md) runs gates, and [subagent](../../subagent/SKILL.md) owns adversarial reviewer roles.
+- **Code vs review**: [engineering](../../engineering/SKILL.md) owns cross-language contracts and gates, and [subagent](../../subagent/SKILL.md) owns adversarial reviewer roles.
 
 ## Structure, budgets, and authoring
 

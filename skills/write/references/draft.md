@@ -59,4 +59,4 @@ umask 077 && SCRATCH="$(mktemp -d)"
 - [calibrate](../../humanize/references/calibrate/GUIDE.md)
 - [spec](../../docs/references/spec/GUIDE.md)
 - [write](../SKILL.md)
-- [proposal](../../proposal/SKILL.md)
+- [estimate](../../estimate/SKILL.md)

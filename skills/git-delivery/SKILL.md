@@ -63,4 +63,4 @@ Deliver only authorized changes while preserving the index, branch state, and en
 - [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
 - [Git LFS](https://git-lfs.com/)
 - [github](../github/SKILL.md)
-- [full-review](../full-review/SKILL.md)
+- [subagent](../subagent/SKILL.md)

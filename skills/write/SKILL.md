@@ -48,11 +48,10 @@ Run [draft](references/draft.md) first and wait for approval on big decks or mul
 ### Planning and voice
 
 - [humanize](../humanize/SKILL.md): Simplicity rules and golden examples.
-- [proposal](../proposal/SKILL.md): Commercial proposals and pricing memos.
+- [estimate](../estimate/SKILL.md): Commercial proposals and pricing memos.
 - [subagent](../subagent/SKILL.md): Read-only adversarial review gates.
 
 ### Channels and inputs
 
 - [gws](../gws/SKILL.md): Google Workspace CLI and Drive uploads.
-- [extract](../extract/SKILL.md): Extract source docs, media, and decks.
 - [diagrams-as-code](../diagrams-as-code/SKILL.md): Diagrams, charts, and terminal demos.

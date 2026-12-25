@@ -75,6 +75,6 @@ mise run doctor
 
 - [fmind/dot releases](https://github.com/fmind/dot/releases)
 - [release guide](../../../skills/git-delivery/references/release/GUIDE.md)
-- [full-review](../../../skills/full-review/SKILL.md)
+- [smoke](../../../skills/engineering/references/smoke.md)
 - [dot-development](../dot-development/SKILL.md)
 - [dot-skills](../dot-skills/SKILL.md)

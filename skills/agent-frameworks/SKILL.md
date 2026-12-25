@@ -13,12 +13,12 @@ Never auto-fallback to ambient keys, and selecting a framework never authorizes 
 
 ### Choose a framework tier
 
-- **Direct SDK (`google.golang.org/genai` or `google-genai`)**: Use for single calls, deterministic chains, or a bounded single-agent loop (~50 to 80 LOC with stdlib `net/http` in Go or `httpx2` in Python).
+- **Direct SDK (`google.golang.org/genai` or `google-genai`)**: Use for single calls, deterministic chains, or a bounded single-agent loop.
 - **Genkit Go (`github.com/firebase/genkit/go`)**: Use for Go apps needing typed generative flows, schema-backed tools, `net/http` flow handlers, or Firebase integration without full multi-agent orchestration.
 - **Google ADK (`google.golang.org/adk/v2` or `google-adk`)**: Use as the primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` is opt-in).
 - **MCP SDK (`modelcontextprotocol/go-sdk` or `mcp`)**: Use Go for static CLI/server MCP bridges and endpoints, or Python `mcp>=2` in Python stacks.
 - **LangGraph (`langgraph`, opt-in `langchain`)**: Use as the secondary Python tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs.
-- **PydanticAI (`pydantic-ai-slim[<provider>]`)**: Use as a lean typed non-Google Python option without checkpoints, and skip fat `pydantic-ai`.
+- **PydanticAI (`pydantic-ai-slim[<provider>]`)**: Use as a lean typed non-Google Python secondary option without checkpoints, and skip fat `pydantic-ai`.
 
 ### Install and scope keys
 
@@ -55,6 +55,6 @@ uv add <pkg>
 - [go](../go/SKILL.md)
 - [python](../python/SKILL.md)
 - [gcloud](../gcloud/SKILL.md)
-- [finops](../proposal/references/finops.md)
+- [finops](../estimate/references/finops.md)
 - [code-security](../code-security/SKILL.md)
 - [dot-cli](../dot-cli/SKILL.md)

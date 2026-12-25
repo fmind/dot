@@ -13,7 +13,7 @@ Browser automation and E2E testing for Go and Python web apps.
 
 ### 1. Match tool to surface and pin packages
 
-- Use [xh](../../full-review/references/http-probing.md) for pure HTTP/JSON diagnostics.
+- Use [xh](../../engineering/references/http-probing.md) for pure HTTP/JSON diagnostics.
 - Use Playwright when visual layout, responsive viewports, interactive states, or accessibility matter, targeting semantic roles and labels.
 - In Go web repos, pin `"npm:playwright"` in `mise.toml` and pass `NODE_PATH="$(mise where npm:playwright)/node_modules"` so tests run without a project `package.json`.
 - In Python web repos, pin Playwright in `uv.lock` and install Chromium, reporting missing OS libraries instead of running privileged `install-deps`.

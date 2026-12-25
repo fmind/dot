@@ -49,7 +49,7 @@ dot context --project . --details
 
 - **Delete, do not compress**: Never trade readable lines for clever one-liners or dense regexes.
 - **Search shared strings first**: Run `rg` before rewording triggers, error strings, or test-matched phrases.
-- **Trim code only with tests**: Defer dead code or abstraction removal to [full-review](../../full-review/SKILL.md) under behavior tests.
+- **Trim code only with tests**: Defer dead code or abstraction removal until behavior tests pass per [testing](../../engineering/references/testing.md).
 
 ## Documentation
 

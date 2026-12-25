@@ -7,7 +7,7 @@ description: "Audit and fix .gitignore, .ignore, .dockerignore, and tool exclude
 
 Align ignore and exclude configs with the repository's actual stack and tasks.
 
-Edit ignore rules only, never deleting or untracking files ([full-review](../SKILL.md)).
+Edit ignore rules only, never deleting or untracking files.
 
 ## Workflow
 
@@ -66,4 +66,4 @@ git ls-files -ci --exclude-standard
 - [gitignore](https://git-scm.com/docs/gitignore)
 - [git check-ignore](https://git-scm.com/docs/git-check-ignore)
 - [Docker build context](https://docs.docker.com/build/concepts/context/#dockerignore-files)
-- [bootstrap](../../github/references/bootstrap.md)
+- [bootstrap](bootstrap.md)

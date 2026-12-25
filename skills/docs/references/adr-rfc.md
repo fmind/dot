@@ -61,4 +61,4 @@ Add these sections only for distributed, stateful, or high-risk platform designs
 - [MADR](https://adr.github.io/madr/)
 - [C4 Model](https://c4model.com/)
 - [Quint](https://quint.sh/)
-- [proposal](../../proposal/SKILL.md)
+- [estimate](../../estimate/SKILL.md)

@@ -23,7 +23,7 @@ Never treat silence as permission, and pick repo licenses with [project-license]
 
 ### 3. Deliver a dated verdict
 
-- Run risk-gated review per [subagent](../../subagent/SKILL.md) on external or commercial findings ([proof ladder](../../full-review/SKILL.md#proof-ladder)).
+- Run risk-gated review per [subagent](../../subagent/SKILL.md) on external or commercial findings ([proof ladder](../../engineering/references/testing.md#proof-ladder)).
 - Return a dated verdict (`Supported`, `Conditional`, `Not supported`, `Unresolved`) and table (`Requirement | Document & Clause | Finding | Status | Action`).
 - List ranked blockers, counsel and vendor questions, re-review triggers, and closing `Sources` with effective dates.
 

@@ -7,7 +7,7 @@ description: "Build typed Python HTTPX2 clients with bounded pagination and stdl
 
 Prefer an existing CLI or maintained SDK when it fits.
 
-[xh](../../full-review/references/http-probing.md) owns ad-hoc probes, and provider skills own their clients.
+[xh](../../engineering/references/http-probing.md) owns ad-hoc probes, and provider skills own their clients.
 
 Use stdlib `urllib.request` only for 1 to 2 synchronous calls in zero-dep scripts per [bounded `HTTPResponse.read`](language.md#exceptions-subprocesses--filesystem-io).
 

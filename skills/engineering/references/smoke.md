@@ -5,7 +5,7 @@ description: "Smoke-test every repo task and CLI command, treating warnings as f
 
 # Smoke
 
-Exercise every exposed repo task and CLI entry point, reporting a pass/fail/skip matrix (runs in [full-review](../SKILL.md) `report` mode unless fixes are requested).
+Exercise every exposed repo task and CLI entry point, reporting a pass/fail/skip matrix in read-only report mode unless fixes are requested.
 
 ## Workflow
 

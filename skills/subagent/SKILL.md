@@ -70,6 +70,5 @@ Global `fmind-review-*` roles inherit `_reviewer_base.md` plus `_reviewer.md` (a
 ## Documentation
 
 - [supagents](https://github.com/fmind/supagents)
-- [full-review](../full-review/SKILL.md)
 - [humanize](../humanize/SKILL.md)
 - [headless-review](../agent-harnesses/references/headless-review.md)

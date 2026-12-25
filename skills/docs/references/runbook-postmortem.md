@@ -23,7 +23,7 @@ Keep each runbook scannable in under 2 minutes with verified, copy-pasteable com
 Run a brief Go/No-Go check before first production traffic or a major cutover.
 
 - **SLOs and alerts**: Confirm availability and latency SLOs wire to burn-rate alerts and trace-correlated JSON logs.
-- **Cost ceilings**: Pair 50%, 80%, and 100% billing alerts with hard quotas and caps, such as `max-instances` on GCP, per [finops](../../proposal/references/finops.md).
+- **Cost ceilings**: Pair 50%, 80%, and 100% billing alerts with hard quotas and caps, such as `max-instances` on GCP, per [finops](../../estimate/references/finops.md).
 - **Access and secrets**: Keep services private by default with least-privilege runtime identities and version-pinned secrets, such as IAP and Secret Manager on GCP.
 - **Probes and rollbacks**: Verify `/health` and `/ready` on the candidate digest, backup restores, and a rehearsed rollback command.
 
@@ -32,7 +32,7 @@ Run a brief Go/No-Go check before first production traffic or a major cutover.
 Run this checklist before a risky rollout, schema migration, or provider cutover.
 
 - **Pre-flight**: Record snapshots, verify rollback permissions, confirm expand-contract N-1 safety without locking DDL, and freeze baseline metrics.
-- **Phased steps and abort gates**: Number steps with explicit verification checks like `exit 0`, green SLOs, or [http-probing](../../full-review/references/http-probing.md), plus quantitative abort triggers.
+- **Phased steps and abort gates**: Number steps with explicit verification checks like `exit 0`, green SLOs, or [http-probing](../../engineering/references/http-probing.md), plus quantitative abort triggers.
 - **Rehearsed rollback**: Write and test exact undo commands on staging or a snapshot before starting.
 
 ## Blameless Postmortems (`docs/postmortems/YYYY-MM-DD-<slug>.md`)

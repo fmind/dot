@@ -1,6 +1,6 @@
 ---
 name: gcloud
-description: "Operate gcloud, Cloud Run, BigQuery, Cloud Monitoring/SRE, networking, data resilience, Firebase, and Google Cloud MCP."
+description: "Operate gcloud and Google Cloud products and services, including Google Cloud MCP."
 ---
 
 # Google Cloud CLI
@@ -81,4 +81,4 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 - [Firebase CLI](https://firebase.google.com/docs/cli)
 - [Release notes](https://docs.cloud.google.com/sdk/docs/release-notes)
 - [infra](../infra/SKILL.md)
-- [finops](../proposal/references/finops.md)
+- [finops](../estimate/references/finops.md)

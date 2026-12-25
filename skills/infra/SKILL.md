@@ -23,7 +23,7 @@ Provision cloud infrastructure, encrypt state and secrets, build and sign Python
 ## Documentation
 
 - [gcloud](../gcloud/SKILL.md)
-- [finops](../proposal/references/finops.md)
+- [finops](../estimate/references/finops.md)
 - [code-security](../code-security/SKILL.md)
 - [github/ci-cd](../github/references/ci-cd/GUIDE.md)
 - [mise](../mise/SKILL.md)

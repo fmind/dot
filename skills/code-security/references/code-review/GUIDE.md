@@ -64,7 +64,7 @@ scorecard --repo=github.com/<owner>/<repo> --format=json
 
 ### Reporting discipline
 
-- **Bound every claim**: Record revision, `path:line`, actor, input-to-operation trace, reproducer, scope, and minimal fix per [full-review](../../../full-review/SKILL.md).
+- **Bound every claim**: Record revision, `path:line`, actor, input-to-operation trace, reproducer, scope, and minimal fix per [balancing](../../../subagent/references/balancing.md).
 - **Surface coverage gaps**: Treat missing tools, DBs, or locks as coverage gaps, and never count suppressions as fixes.
 
 ## Documentation

@@ -27,7 +27,7 @@ Add these sections only for new products, cross-team initiatives, or when formal
 
 ## Handoff & Review
 
-- **Handoff**: Route architecture and rollback plans to [adr-rfc](adr-rfc.md), scoped slices to [github/issues](../../github/references/issues/GUIDE.md), and pricing or WBS to [proposal](../../proposal/SKILL.md).
+- **Handoff**: Route architecture and rollback plans to [adr-rfc](adr-rfc.md), scoped slices to [github/issues](../../github/references/issues/GUIDE.md), and pricing or WBS to [estimate](../../estimate/SKILL.md).
 - **Verify before build**: Confirm non-goals, testable acceptance criteria, and risk-gated review per [subagent](../../subagent/SKILL.md) on substantive PRDs.
 
 ## Documentation
@@ -41,5 +41,5 @@ Add these sections only for new products, cross-team initiatives, or when formal
 ### Delivery and review
 
 - [github/issues](../../github/references/issues/GUIDE.md)
-- [proposal](../../proposal/SKILL.md)
+- [estimate](../../estimate/SKILL.md)
 - [subagent](../../subagent/SKILL.md)

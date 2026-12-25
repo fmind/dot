@@ -1,5 +1,5 @@
 ---
-name: proposal
+name: estimate
 description: "Draft proposals, ROI memos, SOWs, RFP pricing, roadmaps, WBS/P10-P90 estimates, and cloud/AI FinOps TCO models, budgets, and spend audits."
 ---
 
@@ -40,7 +40,7 @@ Delegate wireframes to [write/draft](../write/references/draft.md), prose to [hu
 - Run [check_estimate.py](scripts/check_estimate.py) whenever tables or estimates exist, and rerun after any scope, rate, or discount edit.
 
 ```bash
-python3 -I ~/.agents/skills/proposal/scripts/check_estimate.py estimate.json --json
+python3 -I ~/.agents/skills/estimate/scripts/check_estimate.py estimate.json --json
 ```
 
 ### 6. Pre-send check
@@ -67,4 +67,3 @@ python3 -I ~/.agents/skills/proposal/scripts/check_estimate.py estimate.json --j
 
 - [NASA Systems Engineering Handbook](https://www.nasa.gov/reference/systems-engineering-handbook/)
 - [finops](references/finops.md)
-- [extract](../extract/SKILL.md)

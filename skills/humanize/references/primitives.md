@@ -1,6 +1,6 @@
 # Visual Primitives and Rewrites
 
-Use only renderer-supported primitives with `~/.agents/DESIGN.md` colors (unless client branding applies).
+Actively apply renderer-supported **bold**, _italics_, semantic colors (`~/.agents/DESIGN.md`, unless client branding applies), internal and external links, callouts, tables, and diagrams so readers scan effortlessly.
 
 ## Before and after
 
@@ -27,16 +27,16 @@ After:
 
 ## Channel primitives
 
-Use `~/.agents/DESIGN.md` semantic tokens instead of ad-hoc palettes. Dimensions and API mechanics live in each linked guide.
+Apply `~/.agents/DESIGN.md` semantic color tokens instead of ad-hoc palettes or unstyled text walls. Dimensions and API mechanics live in each linked guide.
 
-| Channel                   | Guide                                                                                         | Budget and primitives                                                      | Avoid                                           |
-| :------------------------ | :-------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------- | :---------------------------------------------- |
-| **Chat**                  | [gws/chat](../../gws/references/chat.md)                                                      | ~50-80w: prose, or opener + 2-3 bold bullets + ask                         | Emoji, walls, raw HTML, wide tables             |
-| **Gmail HTML**            | [write/mail](../../write/references/mail.md)                                                  | ~120-160w (~100w replies): `<p>`, 1-2 accented leads, links                | Fake banners, headings, Q&A, rainbows           |
-| **Google Docs (`.gdoc`)** | [write/doc](../../write/references/doc/GUIDE.md)                                              | 1-2p (~120-250w summary): summary card, `DRAFT`, tables, PNGs              | Tiny cards, KPI strips, middots                 |
-| **Google Docs (`.md`)**   | [dialect](../../write/references/doc/references/dialect.md)                                   | Headings, short paragraphs, bottom tech table, PNGs                        | Raw HTML, `<details>`, emoji, prose backticks   |
-| **GitHub PRs & Docs**     | [github](../../github/SKILL.md), [docs/repository](../../docs/references/repository/GUIDE.md) | `- [x]` checks, Quickstart, human links, showcase diagram                  | Forced README tables, `Nit:`, emoji             |
-| **Zensical**              | [docs/site](../../docs/references/site/GUIDE.md)                                              | 4-space admonitions, tabs, Mermaid, SVG/Typst PNGs (`pymdownx.mark`)       | GitHub `[!IMPORTANT]` alerts, walls             |
-| **Jira / Confluence**     | [cloud-ops/acli](../../cloud-ops/references/acli.md)                                          | ADF panels, lists, compact tables, expand macros                           | Raw Markdown, emoji                             |
-| **Slides**                | [slides](../../write/references/slides/GUIDE.md)                                              | ~35-75w live (~50-95w async): title + lead, `DRAFT` pill, cards, source    | Pill kickers, variant footers, middots, walls   |
-| **Sheets**                | [write/sheets](../../write/references/sheets/GUIDE.md)                                        | 1-page `Overview` (KPIs, 1-2 tables, 1 chart), single-hue scale, `Sources` | Inline sparklines, ISO headers, dup source cols |
+| Channel                   | Guide                                                                                         | Budget and primitives                                                         | Avoid                                           |
+| :------------------------ | :-------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------- | :---------------------------------------------- |
+| **Chat**                  | [gws/chat](../../gws/references/chat.md)                                                      | ~50-80w: prose, or opener + **bold** bullets + links + ask                    | Emoji, walls, raw HTML, wide tables             |
+| **Gmail HTML**            | [write/mail](../../write/references/mail.md)                                                  | ~120-160w (~100w replies): `<p>`, **bold**, _italics_, 1-2 color leads, links | Fake banners, headings, Q&A, rainbows           |
+| **Google Docs (`.gdoc`)** | [write/doc](../../write/references/doc/GUIDE.md)                                              | 1-2p (~120-250w summary): summary card, color pills, links, tables, PNGs      | Tiny cards, KPI strips, middots                 |
+| **Google Docs (`.md`)**   | [dialect](../../write/references/doc/references/dialect.md)                                   | Headings, **bold**/color accents, internal/external links, tech table, PNGs   | Raw HTML, `<details>`, emoji, prose backticks   |
+| **GitHub PRs & Docs**     | [github](../../github/SKILL.md), [docs/repository](../../docs/references/repository/GUIDE.md) | `- [x]` checks, Quickstart, human links, showcase diagram                     | Forced README tables, `Nit:`, emoji             |
+| **Zensical**              | [docs/site](../../docs/references/site/GUIDE.md)                                              | 4-space admonitions, tabs, Mermaid, SVG/Typst PNGs (`pymdownx.mark`)          | GitHub `[!IMPORTANT]` alerts, walls             |
+| **Jira / Confluence**     | [cloud-ops/acli](../../cloud-ops/references/acli.md)                                          | ADF panels, lists, compact tables, expand macros                              | Raw Markdown, emoji                             |
+| **Slides**                | [slides](../../write/references/slides/GUIDE.md)                                              | ~35-75w live (~50-95w async): title + lead, `DRAFT` pill, cards, source       | Pill kickers, variant footers, middots, walls   |
+| **Sheets**                | [write/sheets](../../write/references/sheets/GUIDE.md)                                        | 1-page `Overview` (KPIs, 1-2 tables, 1 chart), single-hue scale, `Sources`    | Inline sparklines, ISO headers, dup source cols |

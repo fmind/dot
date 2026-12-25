@@ -61,6 +61,7 @@ betterleaks stdin --redact < body.md
 - [project-license](references/project-license/GUIDE.md): Choose, write, and declare a repository LICENSE (MIT, CC-BY-4.0, or proprietary) by namespace and content.
 - [pull-request](references/pull-request.md): Open, update, verify, comment on, and merge GitHub pull requests.
 - [repository](references/repository/GUIDE.md): Set GitHub repo description, homepage, topics, merge policy, and security settings.
+- [update-ignores](references/update-ignores.md): Audit and fix .gitignore, .ignore, .dockerignore, and tool excludes for the stack.
 
 <!-- guides:end -->
 

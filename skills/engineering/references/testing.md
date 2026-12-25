@@ -34,6 +34,10 @@ Prove behavior changes with fast, hermetic, honest tests that catch real regress
 - **Escalate proportionally**: Combine unit tests with property/fuzz checks, black-box acceptance specs (`pytest-claims` or `go-claims`), and scoped mutation probes on security, money, or data-loss boundaries.
 - **Keep coverage floors opt-in**: Skip mandatory global coverage thresholds that incentivize padding, watching test-to-source ratios for over-coupled internal assertions.
 
+### Proof ladder
+
+- Claim only the highest proven rung (`source-ready` -> `local-green` -> `exact-head-CI` -> `runtime-proven` -> `deployed` -> `release-published`) with artifact ID, environment, command, and timestamp.
+
 ## Documentation
 
 - [python/testing](../../python/references/testing/GUIDE.md)

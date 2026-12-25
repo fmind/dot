@@ -21,9 +21,9 @@ func runPyScript(tb testing.TB, relPath string, env []string, stdin string, args
 	return testkit.Run(tb, testkit.RunOpts{Env: env, Stdin: stdin}, py, cmdArgs...)
 }
 
-func TestProposalCheckEstimateScript(t *testing.T) {
+func TestEstimateCheckEstimateScript(t *testing.T) {
 	t.Parallel()
-	const rel = "skills/proposal/scripts/check_estimate.py"
+	const rel = "skills/estimate/scripts/check_estimate.py"
 	validSpec := `{
 		"tasks": [
 			{"id": "d1", "phase": "build", "p10": "2", "p50": "4", "p90": "8"},
@@ -100,9 +100,9 @@ func TestProposalCheckEstimateScript(t *testing.T) {
 	}
 }
 
-func TestProposalTCOScript(t *testing.T) {
+func TestEstimateTCOScript(t *testing.T) {
 	t.Parallel()
-	const rel = "skills/proposal/scripts/tco.py"
+	const rel = "skills/estimate/scripts/tco.py"
 	scenario := `{
 		"p90_spike_mult": "1.5",
 		"one_time_items": [{"name": "backfill", "amount": "500.00"}],

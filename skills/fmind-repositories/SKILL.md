@@ -23,7 +23,7 @@ Follow this priority order: Go first, Python second when Go does not fit, POSIX 
 ### Keep projects small
 
 - **Default to private and MIT**: Start new repos private at the Lean tier in [bootstrap](../github/references/bootstrap.md), using MIT for public code.
-- **Prefer proven tools**: Use stdlib where simple and adopt reliable, secure dependencies per [engineering/craft](../engineering/references/craft.md).
+- **Prefer proven tools**: Use popular libs or stdlib where simple and adopt reliable, secure dependencies per [engineering/craft](../engineering/references/craft.md).
 - **Keep scope tight**: Favor small single-purpose repos and archive inactive ones instead of carrying lukewarm maintenance.
 - **Start docs minimal**: Begin with a short `README.md`, publish release notes on GitHub Releases, and add `AGENTS.md` or docs sites only when earned.
 - **Use one toolchain**: Declare pinned tools and tasks in `mise.toml` with a committed `mise.lock` per [mise](../mise/SKILL.md).

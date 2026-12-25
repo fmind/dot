@@ -74,5 +74,5 @@ go list -m "<module>@$tag"
 
 ### 7. Report receipt
 
-- Report the highest proven rung on the [proof ladder](../../../../full-review/SKILL.md#proof-ladder), `release_sha`, tag object, and peeled SHA.
+- Report the highest proven rung on the [proof ladder](../../../../engineering/references/testing.md#proof-ladder), `release_sha`, tag object, and peeled SHA.
 - Include workflow URLs, release URL and state, asset checksum and attestation results, and verified artifact version.

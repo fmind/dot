@@ -7,7 +7,7 @@ description: "Write, simplify, or calibrate non-code prose with slice variants a
 
 Human-facing voice, clarity, and restraint across chat, email, PRs, briefs, docs, proposals, slides, sheets, and posts.
 
-Keep prose simple with opt-in depth, treating these rules and [examples](references/examples.md) as principles rather than rigid templates.
+Keep prose clear, simple, easy to understand, with opt-in depth, treating these rules and [examples](references/examples.md) as principles rather than rigid templates.
 
 ## Core principles
 
@@ -22,9 +22,10 @@ Keep prose simple with opt-in depth, treating these rules and [examples](referen
 
 - **Anchor claims**: Never invent metrics, dates, or commitments, using placeholders (`[TARGET]`, `[DATE - TBC]`, `[$ TBC]`).
 - **Protect boundaries**: Pair risks with safeguards and strip private context externally.
-- **Layer depth**: Use **bold** for apps, _italics_ for UI/roles, plain text for IDs, backticks for code/commands/flags/paths, and move telemetry to **Technical details**.
-- **Keep layout airy**: Use short titles, 1 to 2 sentence paragraphs, bold leads, and clean tables (`~/.agents/DESIGN.md`).
-- **Link by human name**: Link sources on first mention (no bare `path:line`, raw URLs, or `"here"`), placing references in closing sections, `Sources` tabs, or speaker notes.
+- **Use visual features**: Apply supported **bold**, _italics_, semantic color (`~/.agents/DESIGN.md`), callouts, pills, tables, and diagrams to aid scanning instead of plain text.
+- **Link both ways**: Link internal files/sections and external claims, sources or solutions by human name on first mention, plus closing **Sources**, tabs, or footnotes.
+- **Keep emphasis clean**: Use backticks for code/commands/flags/paths, plain text for IDs, restrained color (no rainbows or raw HTML), and move telemetry to **Technical details**.
+- **Keep layout airy**: Use short titles, 1 to 2 sentence paragraphs, and bold leads (`~/.agents/DESIGN.md`).
 
 ## Channel packs & templates
 
