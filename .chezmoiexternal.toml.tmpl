@@ -1,18 +1,18 @@
 # Docs: https://www.chezmoi.io/reference/special-files/chezmoiexternal-format/
 # Pin fmind/theme to one release commit with SHA-256 checksums (`mise run upgrade` advances to the latest vX.Y.Z tag via tasks theme-pin,
 # and verifies inline copies in configs that cannot include external files).
-{{ $rev := "d585914de5ecd99193961dafc478a472852dd08c" }}
+{{ $rev := "5c882f04a9092d2d61aa5884458d129e2e931a06" }}
 
 # Single fmind/theme tarball supplies DESIGN.md, renderer files, and symlinked tool themes.
 [".agents"]
     type = "archive"
     url = "https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz"
-    checksum.sha256 = "8f22496e8e85defab1754fd7a1cd5e060819e2270c76d5bbf24e055033714940"
+    checksum.sha256 = "cd9778c79feb45599976a83b501219503fe22d5dfd9996e90ee29c670a11cf15"
     stripComponents = 1
     include = [
         "*/DESIGN.md",
         "*/themes",
-        "*/themes/{antigravity,atuin,bat,css,daisyui,delta,duckdb,eza,fish,fzf,ghostty,git,glamour,lazygit,lualine,mermaid,nvim,pi-coding-agent,tailwind,typst,vhs,yazi,zellij,zensical}",
+        "*/themes/{antigravity,atuin,bat,css,daisyui,delta,duckdb,eza,fish,fzf,ghostty,git,glamour,lazygit,mermaid,nvim,pi-coding-agent,tailwind,typst,vhs,yazi,zellij,zensical}",
         "*/themes/antigravity/assets",
         "*/themes/antigravity/assets/logo.svg",
         "*/themes/antigravity/plugin.json",
@@ -31,11 +31,14 @@
         "*/themes/git/fmind.gitconfig",
         "*/themes/glamour/fmind.json",
         "*/themes/lazygit/fmind.yml",
-        "*/themes/lualine/fmind.lua",
         "*/themes/mermaid/fmind.css",
         "*/themes/mermaid/fmind.json",
         "*/themes/nvim/colors",
         "*/themes/nvim/colors/fmind.lua",
+        "*/themes/nvim/lua",
+        "*/themes/nvim/lua/lualine",
+        "*/themes/nvim/lua/lualine/themes",
+        "*/themes/nvim/lua/lualine/themes/fmind.lua",
         "*/themes/pi-coding-agent/fmind.json",
         "*/themes/tailwind/fmind.css",
         "*/themes/typst/fmind.typ",
