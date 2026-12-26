@@ -14,6 +14,7 @@ Adopt maintained libraries when parsers, crypto, protocols, or algorithms earn t
 ## Structure and Readability
 
 - **Flat domain structure**: Organize cohesive domain modules around `~500` LOC (`~750` LOC in Go) with small branch and argument counts, mirroring production modules cleanly in tests.
+- **Modern idioms first**: Use current language and stdlib features on the pinned toolchain (such as Go `encoding/json/v2` and `go fix`) instead of legacy packages or compatibility shims.
 - **Functional core, imperative shell**: Keep pure logic on immutable values in the core and push HTTP, SQL, env, filesystem, and clocks behind narrow consumer-side interfaces at real I/O boundaries.
 - **Skip speculative layering**: Avoid empty `services/`, `repositories/`, `interfaces/`, and hidden DI containers until real consumers earn them.
 - **Disciplined public surface**: Export only intentional symbols and keep private plumbing minimal without hiding domain helpers behind unnecessary prefixes.

@@ -16,6 +16,7 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 ### Engineering rigor
 
 - **Use live evidence**: Inspect live files, outputs, and primary sources before acting or claiming done, and never invent facts, numbers, or URLs.
+- **Use modern idioms**: Default to current language and stdlib features on the pinned toolchain (such as Go `encoding/json/v2`, `uuid`, and `go fix`), avoiding legacy APIs.
 - **Keep changes simple**: Scope edits tightly and prefer deleting or simplifying over adding wrappers or boilerplate.
 - **Fail closed**: Never swallow errors or leave stubs behind.
 - **Verify test-first**: Use red -> green -> refactor with frozen tests, diff audit, and black-box acceptance claims on public boundaries.

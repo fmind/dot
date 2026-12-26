@@ -121,6 +121,9 @@ linters:
         - pattern: ^rand\.
           pkg: ^math/rand$
           msg: "Use math/rand/v2 (or crypto/rand for security) instead of legacy math/rand."
+        - pattern: ^json\.
+          pkg: ^encoding/json$
+          msg: "Use encoding/json/v2 (and encoding/json/jsontext) instead of legacy encoding/json."
     gocognit:
       min-complexity: 25
     gocritic:

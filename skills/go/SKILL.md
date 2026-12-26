@@ -11,11 +11,12 @@ Build lean, static, idiomatic Go libraries, CLIs, APIs, hypermedia web UIs, MCP 
 
 ### Loading guides
 
-- **Routine work**: Skip loading guides for small bugfixes or plain stdlib edits.
+- **Routine work**: Skip loading guides for small bugfixes or plain stdlib edits, while still honoring the stack defaults below.
 - **New services or strict contracts**: Load only the needed guides below (`craft`, `foundation`, `language`, `testing`, plus the matching domain guide).
 
 ### Stack defaults
 
+- **Modern stdlib**: Prefer `encoding/json/v2`, stdlib `uuid`, `math/rand/v2`, `new(expr)`, `iter.Seq`, `os.Root`, and `go fix` per [language](references/language.md) over legacy `encoding/json` or `google/uuid`.
 - **CLI and config**: Use [cli](references/cli/GUIDE.md) with `urfave/cli/v3` and `Sources: cli.EnvVars(...)` for zero-transitive-dep entrypoints.
 - **Web and APIs**: Use [http-api](references/http-api/GUIDE.md) (`ServeMux`, adding `huma/v2` via `humago` for OpenAPI 3.1/RFC 9457) for JSON APIs and [web-ui](references/web-ui/GUIDE.md) (stripped-down GOTH) for server-rendered UIs.
 - **Persistence and SQLite**: Use `pgx/v5`, `sqlc`, `goose/v3`, and `river` for Postgres, or `modernc.org/sqlite` for CGO-free SQLite.
