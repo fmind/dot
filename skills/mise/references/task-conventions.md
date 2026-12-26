@@ -2,20 +2,21 @@
 
 ## Task Vocabulary
 
-| Task      | Purpose                                                                                         |
-| :-------- | :---------------------------------------------------------------------------------------------- |
-| `install` | Sync deps and install Git hooks (`lefthook install`).                                           |
-| `format`  | Format sources (`run = [...]` or `format:*`).                                                   |
-| `check`   | Run offline static checks (`run = [...]` or `depends`).                                         |
-| `test`    | Run offline tests and verify `claims/` (`--claims-check` or `go-claims check`).                 |
-| `claims`  | Regenerate committed `claims/` artifacts (`pytest-claims` or `go-claims`).                      |
-| `build`   | Build or package artifacts (`build:*`).                                                         |
-| `clean`   | Remove local build artifacts and tool caches.                                                   |
-| `upgrade` | Upgrade deps (`UV_MALWARE_CHECK=1` or `go get -u`) per [upgrade-tools](upgrade-tools/GUIDE.md). |
-| `vuln`    | Optional online Go scan (`govulncheck`), kept out of `check`.                                   |
-| `watch`   | Live reload or watcher (omit when unused).                                                      |
-| `doctor`  | Optional readiness check (offline default, `--live` opt-in, no secrets).                        |
-| `all`     | Run `check`, `test`, and `build` sequentially without rewrites.                                 |
+| Task      | Purpose                                                                                           |
+| :-------- | :------------------------------------------------------------------------------------------------ |
+| `install` | Sync deps and install Git hooks (`lefthook install`).                                             |
+| `format`  | Format sources (`run = [...]` or `format:*`).                                                     |
+| `check`   | Run offline static checks (`run = [...]` or `depends`).                                           |
+| `test`    | Run offline tests and verify `claims/` (`--claims-check` or `go-claims check`).                   |
+| `claims`  | Regenerate committed `claims/` artifacts (`pytest-claims` or `go-claims`).                        |
+| `build`   | Build or package artifacts (`build:*`).                                                           |
+| `clean`   | Remove local build artifacts and tool caches.                                                     |
+| `upgrade` | Upgrade deps (`UV_MALWARE_CHECK=1` or `go get -u`) per [upgrade-tools](upgrade-tools/GUIDE.md).   |
+| `vuln`    | Optional online Go scan (`govulncheck`), kept out of `check`.                                     |
+| `secure`  | Run online security audits (`vuln`, `caps`, `trivy`, `arbitre --online=strict`, online `lychee`). |
+| `watch`   | Live reload or watcher (omit when unused).                                                        |
+| `doctor`  | Optional readiness check (offline default, `--live` opt-in, no secrets).                          |
+| `all`     | Run `check`, `test`, and `build` sequentially without rewrites.                                   |
 
 ## Conventions
 

@@ -22,8 +22,12 @@ task.run_auto_install = false
 # Enforce locked installs locally and in CI (overrides global locked_scopes = ["global"]).
 locked = true
 
+[task_config]
+dir = "{{config_root}}"
+
 [vars]
-# Keep govulncheck as a var: mise's go: backend writes no lockfile checksums, while go run verifies via sum.golang.org (tasks template-pins syncs templates).
+capslock_version = "v0.3.4"
+# Canonical for Go library templates and dot check repo; dot itself pins govulncheck as a go.mod tool (tasks template-pins syncs templates).
 govulncheck_version = "v1.11.0"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy*.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml"
@@ -99,6 +103,11 @@ hide = true
 sources = ["dot/cmd/tasks/**/*.go", "dot/internal/**/*.go", "dot/go.mod", "dot/go.sum"]
 outputs = [".cache/tasks"]
 run = "mkdir -p .cache && go -C dot build -o ../.cache/tasks ./cmd/tasks"
+
+[tasks.caps]
+description = "Audit Go dependency capabilities with Google Capslock (requires network on first run)"
+dir = "{{config_root}}/dot"
+run = "go run github.com/google/capslock/cmd/capslock@{{vars.capslock_version}} -packages=./..."
 
 [tasks.check]
 description = "Run all offline static checks in parallel"
@@ -270,6 +279,7 @@ run = [
   # Pass the repository's Trivy template config explicitly so checkouts share one source.
   "trivy --quiet --config skills/code-security/references/trivy/templates/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
   { task = "vuln" },
+  { task = "caps" },
   "{{vars.tasks_bin}} check mise-audit",
   "{{vars.tasks_bin}} check tofu-validate",
   "arbitre --online=strict",
@@ -289,6 +299,7 @@ run = [
   "{{vars.repo_mise}} lock --bump --yes",
   "{{vars.repo_mise}} --locked install -y",
   "go -C dot get -u ./...",
+  "go -C dot get -u tool",
   "go -C dot mod tidy",
   { task = "build-tasks" },
   "{{vars.tasks_bin}} mise-refresh --bump",
@@ -314,4 +325,4 @@ run = [
 [tasks.vuln]
 description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
 dir = "{{config_root}}/dot"
-run = "go run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./..."
+run = "go tool govulncheck ./..."

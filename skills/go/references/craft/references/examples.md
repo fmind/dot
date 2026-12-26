@@ -102,3 +102,56 @@ synctest.Test(t, func(t *testing.T) {
 	}
 })
 ```
+
+## Closed sum types and validated constructors
+
+Before:
+
+```go
+type Event interface{}
+
+type StartEvent struct{}
+type StopEvent struct{}
+
+func handle(ev Event) string {
+	switch ev.(type) {
+	case StartEvent:
+		return "start"
+	}
+	return "" // silently drops StopEvent
+}
+
+type Port struct{ Value int } // zero value 0 is invalid
+```
+
+After:
+
+```go
+//sumtype:decl
+type Event interface{ isEvent() }
+
+type StartEvent struct{}
+type StopEvent struct{}
+
+func (StartEvent) isEvent() {}
+func (StopEvent) isEvent()  {}
+
+func handle(ev Event) string {
+	switch ev.(type) { // gochecksumtype enforces both cases
+	case StartEvent:
+		return "start"
+	case StopEvent:
+		return "stop"
+	}
+	return ""
+}
+
+type Port struct{ value int }
+
+func NewPort(v int) (Port, error) {
+	if v < 1 || v > 65535 {
+		return Port{}, fmt.Errorf("invalid port %d", v)
+	}
+	return Port{value: v}, nil
+}
+```

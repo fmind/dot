@@ -39,14 +39,8 @@ jobs:
           cache: false
       - name: Scan complete Git history
         run: betterleaks git --config .betterleaks.toml --redact=100 --no-banner
-      - name: Audit Go vulnerabilities
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
-        run: mise run vuln
-      - name: Audit Go dependency capabilities
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
-        run: mise run caps
-      - name: Audit workflows online
+      - name: Run online security audit
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: arbitre --online=strict
+        run: mise run secure

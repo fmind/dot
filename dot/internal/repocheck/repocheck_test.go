@@ -55,12 +55,16 @@ func TestRunRepoCheckDetectsDriftAndMinimalRepos(t *testing.T) {
 min_version = "2026.12.12"
 [tool_config]
 locked = true
+[task_config]
+dir = "{{config_root}}"
+[env]
+GOTOOLCHAIN = "local"
 [vars]
 govulncheck_version = "v1.11.0"
 [tools]
 dprint = "0.67.1"
 [tasks.upgrade]
-run = ["mise lock --bump --yes"]
+run = ["dot tool mise upgrade"]
 `)
 	writeFile(t, filepath.Join(cleanRepo, "mise.lock"), "")
 	writeFile(t, filepath.Join(cleanRepo, "lefthook.yml"), "")
@@ -146,10 +150,14 @@ func TestRunRepoCheckTextStacksContextAndSourceResolution(t *testing.T) {
 min_version = "2026.12.12"
 [tool_config]
 locked = true
+[task_config]
+dir = "{{config_root}}"
+[env]
+GOTOOLCHAIN = "local"
 [tools]
 dprint = "0.67.1"
 [tasks.upgrade]
-run = ["mise lock --bump --yes"]
+run = ["dot tool mise upgrade"]
 `)
 	writeFile(t, filepath.Join(cleanRepo, "mise.lock"), "")
 	writeFile(t, filepath.Join(cleanRepo, "lefthook.yml"), "")
@@ -166,6 +174,8 @@ run = ["mise lock --bump --yes"]
 min_version = "2026.12.12"
 [tool_config]
 locked = true
+[task_config]
+dir = "{{config_root}}"
 [tools]
 dprint = "0.67.2"
 [tasks.upgrade]
@@ -182,6 +192,8 @@ run = ["echo manual"]
 min_version = "2026.12.12"
 [tool_config]
 locked = true
+[task_config]
+dir = "{{config_root}}"
 [tools]
 dprint = { version = "0.65.0" }
 [tasks.upgrade]
@@ -274,6 +286,8 @@ func TestRunRepoCheckMissingMiseLockedPinsAndNoUpgradeHint(t *testing.T) {
 min_version = "2026.12.12"
 [tool_config]
 locked = true
+[task_config]
+dir = "{{config_root}}"
 [tools]
 dprint = "latest"
 lefthook = "2.3"
@@ -386,7 +400,7 @@ version = "3.15.2"
 
 	makeBase := func(name string) string {
 		d := filepath.Join(home, name)
-		writeFile(t, filepath.Join(d, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[tools]\ndprint = \"0.67.1\"\n")
+		writeFile(t, filepath.Join(d, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[tools]\ndprint = \"0.67.1\"\n")
 		writeFile(t, filepath.Join(d, "mise.lock"), "")
 		writeFile(t, filepath.Join(d, "lefthook.yml"), "")
 		writeFile(t, filepath.Join(d, "dprint.jsonc"), "{}")
@@ -394,16 +408,19 @@ version = "3.15.2"
 		return d
 	}
 
-	// Clean Go + Python library (>=3.12) + workflows + .github/arbitre.yaml.
+	// Clean Go + Python library (>=3.12) + workflows + .github/arbitre.yaml + security.yml.
 	clean := makeBase("clean")
+	writeFile(t, filepath.Join(clean, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(clean, "go.mod"), "module example.com/clean\n\ngo 1.27\n")
 	writeFile(t, filepath.Join(clean, ".golangci.yml"), "")
 	writeFile(t, filepath.Join(clean, "pyproject.toml"), "[project]\nname = \"clean\"\nrequires-python = \">=3.12\"\n")
 	writeFile(t, filepath.Join(clean, ".github/workflows/ci.yml"), "name: ci\n")
+	writeFile(t, filepath.Join(clean, ".github/workflows/security.yml"), "name: security\n")
 	writeFile(t, filepath.Join(clean, ".github/arbitre.yaml"), "{}\n")
 
 	// Drifted repo: stale go.mod, excluding requires-python, missing .github/arbitre.yaml.
 	drifted := makeBase("drifted")
+	writeFile(t, filepath.Join(drifted, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(drifted, "go.mod"), "module example.com/drifted\n\ngo 1.26.3\n")
 	writeFile(t, filepath.Join(drifted, ".golangci.yml"), "")
 	writeFile(t, filepath.Join(drifted, "pyproject.toml"), "[project]\nname = \"old\"\nrequires-python = \">=3.13,<3.15\"\n")
@@ -411,6 +428,7 @@ version = "3.15.2"
 
 	// Ahead repo: warning-only Go 1.28 and Python >=3.16.
 	ahead := makeBase("ahead")
+	writeFile(t, filepath.Join(ahead, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(ahead, "go.mod"), "module example.com/ahead\n\ngo 1.28\n")
 	writeFile(t, filepath.Join(ahead, ".golangci.yml"), "")
 	writeFile(t, filepath.Join(ahead, "pyproject.toml"), "[project]\nname = \"future\"\nrequires-python = \">=3.16\"\n")
@@ -500,14 +518,14 @@ func TestRunRepoCheckTiersAndInvalidTier(t *testing.T) {
 
 	leanGo := filepath.Join(home, "lean-go")
 	writeFile(t, filepath.Join(leanGo, "go.mod"), "module example.com/lean\n")
-	writeFile(t, filepath.Join(leanGo, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[tools]\ndprint = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(leanGo, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(leanGo, "mise.lock"), "")
 	writeFile(t, filepath.Join(leanGo, ".betterleaks.toml"), "")
 	writeFile(t, filepath.Join(leanGo, ".golangci.yml"), "")
 
 	stdGo := filepath.Join(home, "std-go")
 	writeFile(t, filepath.Join(stdGo, "go.mod"), "module example.com/std\n")
-	writeFile(t, filepath.Join(stdGo, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[tools]\ndprint = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(stdGo, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(stdGo, "mise.lock"), "")
 	writeFile(t, filepath.Join(stdGo, ".betterleaks.toml"), "")
 	writeFile(t, filepath.Join(stdGo, ".golangci.yml"), "")
@@ -638,5 +656,135 @@ func TestRunRepoCheckTiersAndInvalidTier(t *testing.T) {
 	coded, ok := errors.AsType[*errs.CodedError](err)
 	if !ok || coded.Code != "not_found" || coded.Hint != "Pass --source .. when running with go -C dot." {
 		t.Fatalf("LoadCanonicalPins(dot/) = %v, want CodedError(not_found) with go -C dot hint", err)
+	}
+}
+
+func TestRunRepoCheckExtendedStandardsAndWorkflows(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	makeDotSource(t, src)
+	writeFile(t, filepath.Join(src, "mise.lock"), `
+[[tools.dprint]]
+version = "0.67.1"
+[[tools."github:fmind/supagents"]]
+version = "5.0.0"
+[[tools.go]]
+version = "1.27.5"
+[[tools.goreleaser]]
+version = "2.20.7"
+[[tools.opentofu]]
+version = "1.13.13"
+[[tools.typos]]
+version = "1.53.0"
+`)
+
+	// Repo with .tflint.hcl, _.path (allowed), TRIVY_CONFIG = false (allowed), exact tool pins,
+	// matching govulncheck tool directive, and ubuntu-24.04 workflow warning (PASS with 1 warning).
+	okRepo := filepath.Join(home, "ok-ext")
+	writeFile(t, filepath.Join(okRepo, "go.mod"), "module example.com/ok\n\ngo 1.27\n\nrequire golang.org/x/vuln v1.11.0 // indirect\n\ntool golang.org/x/vuln/cmd/govulncheck\n")
+	writeFile(t, filepath.Join(okRepo, ".tflint.hcl"), "")
+	writeFile(t, filepath.Join(okRepo, "mise.toml"), `
+min_version = "2026.12.12"
+[tool_config]
+locked = true
+[task_config]
+dir = "{{config_root}}"
+[env]
+_.path = ["{{config_root}}/.venv/bin"]
+GOTOOLCHAIN = "local"
+TRIVY_CONFIG = false
+[tools]
+"github:fmind/supagents" = "5.0.0"
+goreleaser = "2.20.7"
+opentofu = "1.13.13"
+typos = "1.53.0"
+[tasks.upgrade]
+run = ["dot tool mise upgrade"]
+`)
+	writeFile(t, filepath.Join(okRepo, "mise.lock"), "")
+	writeFile(t, filepath.Join(okRepo, "lefthook.yml"), "")
+	writeFile(t, filepath.Join(okRepo, "dprint.jsonc"), "{}")
+	writeFile(t, filepath.Join(okRepo, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(okRepo, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(okRepo, ".github/arbitre.yaml"), "{}\n")
+	writeFile(t, filepath.Join(okRepo, ".github/workflows/ci.yml"), "jobs:\n  build:\n    runs-on: ubuntu-24.04\n")
+	writeFile(t, filepath.Join(okRepo, ".github/workflows/security.yml"), "jobs:\n  scan:\n    runs-on: ubuntu-26.04\n")
+
+	// Drifted repo violating all new rules.
+	badRepo := filepath.Join(home, "bad-ext")
+	writeFile(t, filepath.Join(badRepo, "go.mod"), "module example.com/bad\n\ngo 1.27\n\nrequire golang.org/x/vuln v1.9.0 // indirect\n\ntool golang.org/x/vuln/cmd/govulncheck\n")
+	writeFile(t, filepath.Join(badRepo, "mise.toml"), `
+min_version = "2026.12.12"
+[tool_config]
+locked = true
+[env]
+_.file = ".env"
+TRIVY_CONFIG = "trivy.yaml"
+[tools]
+"github:fmind/supagents" = "4.0.0"
+goreleaser = "2.20.6"
+opentofu = "1.13.12"
+typos = "1.52.0"
+[tasks.upgrade]
+run = ["mise upgrade --bump --pin --no-global --no-prune"]
+`)
+	writeFile(t, filepath.Join(badRepo, "mise.lock"), "")
+	writeFile(t, filepath.Join(badRepo, "lefthook.yml"), "")
+	writeFile(t, filepath.Join(badRepo, "dprint.jsonc"), "{}")
+	writeFile(t, filepath.Join(badRepo, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(badRepo, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(badRepo, ".github/arbitre.yaml"), "{}\n")
+	writeFile(t, filepath.Join(badRepo, ".github/workflows/ci.yml"), "jobs:\n  build:\n    runs-on: ubuntu-26.04\n")
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{okRepo, badRepo},
+		Source:      src,
+		SkipContext: true,
+		AsJSON:      true,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	var rep repocheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil {
+		t.Fatal(uerr)
+	}
+	byName := make(map[string]repocheck.RepoResult, 2)
+	for _, item := range rep.Repositories {
+		byName[item.Name] = item
+	}
+	okRes := byName["ok-ext"]
+	if !okRes.Passed || okRes.Stack != "go,tofu" {
+		t.Fatalf("ok-ext should pass with stack go,tofu, got %+v", okRes)
+	}
+	if !strings.Contains(strings.Join(okRes.Warnings, "; "), "ubuntu-24.04") {
+		t.Fatalf("ok-ext missing ubuntu-24.04 warning: %+v", okRes.Warnings)
+	}
+	badJoined := strings.Join(byName["bad-ext"].Drifts, "; ")
+	for _, want := range []string{
+		"github:fmind/supagents: got 4.0.0 < canonical 5.0.0",
+		"goreleaser: got 2.20.6 < canonical 2.20.7",
+		"opentofu: got 1.13.12 < canonical 1.13.13",
+		"typos: got 1.52.0 < canonical 1.53.0",
+		"[task_config]",
+		"GOTOOLCHAIN",
+		"_.file",
+		"TRIVY_CONFIG",
+		"mise upgrade",
+		"govulncheck",
+		"security.yml",
+	} {
+		if !strings.Contains(badJoined, want) {
+			t.Fatalf("bad-ext missing drift %q in: %s", want, badJoined)
+		}
 	}
 }

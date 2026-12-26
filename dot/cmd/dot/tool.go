@@ -7,10 +7,12 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/tool/github"
 	"github.com/fmind/dot/dot/internal/tool/gws"
 	"github.com/fmind/dot/dot/internal/tool/maildraft"
+	"github.com/fmind/dot/dot/internal/tool/mise"
 )
 
 func missingSubcommandAction(group string, valid []string) cli.ActionFunc {
@@ -203,17 +205,55 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	}
 }
 
+func miseToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+	return &cli.Command{
+		Name:         "mise",
+		Usage:        "Project mise lock-first upgrade helper",
+		Flags:        nil,
+		OnUsageError: onUsage,
+		Action:       missingSubcommandAction("mise", []string{"upgrade"}),
+		Commands: []*cli.Command{
+			{
+				Name:                      "upgrade",
+				Usage:                     "Lock bumped project mise tools before installing them under locked mode",
+				Description:               "Snapshots mise.toml, mise.lock, and .mise/locks/ before upgrading and rolls back on failure.\n\nExamples: dot tool mise upgrade · dot tool mise upgrade --exclude npm:lighthouse · dot tool mise upgrade --dry-run --json",
+				DisableSliceFlagSeparator: true,
+				Metadata:                  fishMeta(false, "dir"),
+				Flags: []cli.Flag{
+					&cli.StringSliceFlag{Name: "exclude", Usage: "Tool name to hold back from upgrading (repeatable)"},
+					&cli.StringFlag{Name: "dir", Usage: "Project directory containing mise.toml (defaults to current directory)"},
+					dryRunFlag("Preview lockable tool upgrades without modifying files"),
+					jsonFlag(),
+				},
+				OnUsageError: onUsage,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if err := app.NoArgs(c, "usage: dot tool mise upgrade [--exclude TOOL]... [--dir DIR] [--dry-run] [--json]"); err != nil {
+						return err
+					}
+					return mise.RunUpgrade(ctx, stateFrom(c, stdin, nil), mise.UpgradeOptions{
+						Dir:     c.String("dir"),
+						Exclude: c.StringSlice("exclude"),
+						DryRun:  c.Bool("dry-run"),
+						AsJSON:  c.Bool("json"),
+					})
+				},
+			},
+		},
+	}
+}
+
 func toolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
 		Name:         "tool",
-		Usage:        "Run compiled first-party skill helpers (github, gws)",
+		Usage:        "Run compiled first-party skill helpers (github, gws, mise)",
 		Description:  "Ignores dot.yaml. Run dot tool <domain> <action> --help for contracts and schemas.",
 		Flags:        nil,
 		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("tool", []string{"github", "gws"}),
+		Action:       missingSubcommandAction("tool", []string{"github", "gws", "mise"}),
 		Commands: []*cli.Command{
 			githubToolCmd(stdin, onUsage),
 			gwsToolCmd(stdin, onUsage),
+			miseToolCmd(stdin, onUsage),
 		},
 	}
 }

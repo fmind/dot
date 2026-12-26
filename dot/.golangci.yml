@@ -29,6 +29,7 @@ linters:
     - canonicalheader
     - containedctx
     - contextcheck
+    - depguard
     - dogsled
     - dupl
     - dupword
@@ -56,6 +57,7 @@ linters:
     - inamedparam
     - interfacebloat
     - iotamixing
+    - loggercheck
     - makezero
     - mirror
     - misspell
@@ -76,11 +78,16 @@ linters:
     - reassign
     - recvcheck
     - revive
+    - rowserrcheck
+    - sloglint
+    - spancheck
+    - sqlclosecheck
     - testableexamples
     - thelper
     - tparallel
     - unconvert
     - unparam
+    - unqueryvet
     - usestdlibvars
     - usetesting
     - wastedassign
@@ -97,6 +104,16 @@ linters:
           - gosec
           - nestif
   settings:
+    depguard:
+      rules:
+        stdlib-modern:
+          deny:
+            - pkg: encoding/json$
+              desc: "Use encoding/json/v2 (and encoding/json/jsontext) instead of legacy encoding/json."
+            - pkg: math/rand$
+              desc: "Use math/rand/v2 (or crypto/rand for security) instead of legacy math/rand."
+            - pkg: io/ioutil$
+              desc: "Use os and io instead of deprecated io/ioutil."
     errcheck:
       check-type-assertions: true
     exhaustive:
@@ -112,12 +129,6 @@ linters:
         - pattern: ^log\.(Print|Fatal|Panic)(f|ln)?$
           pkg: ^log$
           msg: "Use log/slog instead of the legacy global log package."
-        - pattern: ^rand\.
-          pkg: ^math/rand$
-          msg: "Use math/rand/v2 (or crypto/rand for security) instead of legacy math/rand."
-        - pattern: ^json\.
-          pkg: ^encoding/json$
-          msg: "Use encoding/json/v2 (and encoding/json/jsontext) instead of legacy encoding/json."
     gocognit:
       min-complexity: 25
     gocritic:
@@ -217,11 +228,25 @@ linters:
         - name: use-slices-concat
         - name: useless-break
         - name: useless-fallthrough
+    sloglint:
+      context: scope
+      key-naming-case: snake
+      msg-style: lowercased
+      no-global: all
+      static-msg: true
+    spancheck:
+      checks:
+        - end
+        - record-error
+        - set-status
     staticcheck:
       # Keep -ST1000 so revive package-comments stays the single owner with internal/ exclusion.
       checks:
         - all
         - -ST1000
+    unqueryvet:
+      # Keep check-n1 and check-sql-injection off because they use name/keyword heuristics on non-SQL code.
+      check-tx-leaks: true
     usetesting:
       context-background: true
       context-todo: true

@@ -76,10 +76,12 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and not __fish_seen_subcommand_from github gws' -a github -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and not __fish_seen_subcommand_from github gws mise' -a github -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from github; and not __fish_seen_subcommand_from baseline' -a baseline -d ",
 		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and not __fish_seen_subcommand_from chat-body docs-text drive-upload mail-draft' -a drive-upload -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from gws; and __fish_seen_subcommand_from mail-draft' -s a -l attach -rF -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and not __fish_seen_subcommand_from github gws mise' -a mise -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from tool; and __fish_seen_subcommand_from mise; and not __fish_seen_subcommand_from upgrade' -a upgrade -d ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)

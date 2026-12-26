@@ -577,7 +577,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 	if rootHelp, _, rc := execCLI("--help"); rc != 0 ||
 		!strings.Contains(rootHelp, "(diff, mise, repo, skill)") ||
 		!strings.Contains(rootHelp, "(gcp, github, workspace)") ||
-		!strings.Contains(rootHelp, "(github, gws)") {
+		!strings.Contains(rootHelp, "(github, gws, mise)") {
 		t.Fatalf("root --help missing subcommand summaries: rc=%d\n%s", rc, rootHelp)
 	}
 	for _, tc := range []struct {
@@ -595,6 +595,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		{[]string{"tool", "gws", "docs-text", "--help"}, "(default; no-op)"},
 		{[]string{"tool", "gws", "mail-draft", "--help"}, "(default; no-op)"},
 		{[]string{"tool", "gws", "mail-draft", "--help"}, "Examples:"},
+		{[]string{"tool", "mise", "upgrade", "--help"}, "Examples:"},
 		{[]string{"check", "mise", "--help"}, "Examples:"},
 		{[]string{"config", "show", "--help"}, "Examples:"},
 		{[]string{"trust", "prune", "--help"}, "Examples:"},

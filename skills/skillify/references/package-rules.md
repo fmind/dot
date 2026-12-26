@@ -39,6 +39,6 @@ Keep discovery compact and load procedures on demand.
 
 ## Promotion and portability
 
-- **First-party helpers**: Put reusable stateful helpers with retries, MIME, or read-back checks under `dot tool <domain> <action>` (`github`, `gws`, `mail`, `mise`).
+- **First-party helpers**: Put reusable stateful helpers with retries, MIME, or read-back checks under `dot tool <domain> <action>` (`github`, `gws`, `mise`).
 - **Portable scripts**: Keep deterministic math, SVG, and bundling helpers as self-contained `python3 -I` scripts (`3.10+`) or PEP 723 `uv` scripts under `scripts/` or `templates/` without depending on `dot`.
 - **Verify**: Relocate cleanly, update links, wire symlinks via `dot-skills`, and run `mise run check:skills`.

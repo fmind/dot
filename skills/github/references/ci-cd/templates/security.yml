@@ -42,12 +42,9 @@ jobs:
           cache: false
       - name: Scan complete Git history
         run: betterleaks git --config .betterleaks.toml --redact=100 --no-banner
-      - name: Audit locked dependencies
+      - name: Run online security audit
         # Run even if history scan fails so one finding never masks other weekly audits.
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
-        run: uv audit --locked
-      - name: Audit workflows online
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: arbitre --online=strict
+        run: mise run secure

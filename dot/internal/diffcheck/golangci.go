@@ -8,13 +8,27 @@ import (
 )
 
 var criticalLinters = []string{
-	"paralleltest",
-	"gosec",
+	"bodyclose",
+	"contextcheck",
+	"depguard",
 	"errcheck",
 	"errorlint",
+	"exhaustive",
+	"forbidigo",
+	"gochecksumtype",
 	"gocognit",
+	"gosec",
+	"govet",
 	"nestif",
+	"nilerr",
+	"nilnesserr",
+	"nilnil",
+	"noctx",
 	"nolintlint",
+	"paralleltest",
+	"rowserrcheck",
+	"sqlclosecheck",
+	"staticcheck",
 }
 
 type golangciConfig struct {

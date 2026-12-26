@@ -17,7 +17,7 @@
 //	secret   Inject stored secret(s) into a child process, or check, delete, list, and set secrets
 //	status   Show repository status using cached upstream refs (--fetch refreshes them)
 //	sync     Sync declarative JSON/JSONC configs, managed shell blocks, and skill symlinks
-//	tool     Run compiled first-party skill helpers (github, gws)
+//	tool     Run compiled first-party skill helpers (github, gws, mise)
 //	trust    Pre-accept, check, list, or prune folder trust in agy, copilot, and pi
 //
 // Global flags:

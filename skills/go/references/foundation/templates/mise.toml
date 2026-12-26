@@ -87,14 +87,29 @@ run = [
 description = "Download Go modules and install Git hooks"
 run = ["go mod download", "lefthook install"]
 
+[tasks.secure]
+description = "Run online security audits (weekly in security.yml)"
+output = "summary"
+run = [
+  { task = "vuln" },
+  { task = "caps" },
+  "arbitre --online=strict --strict-exit",
+]
+
 [tasks.test]
 description = "Run the offline test suite with the race detector"
 env.TZ = "UTC"
 run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on ./..."
 
 [tasks.upgrade]
-description = "Upgrade Go dependencies within compatible majors and tidy go.mod"
-run = ["go get -u ./...", "go mod tidy"]
+description = "Upgrade Go deps, mise pins, GitHub Actions SHAs, and dprint plugins"
+run = [
+  "go get -u ./...",
+  "go mod tidy",
+  "dot tool mise upgrade",
+  "arbitre update --apply",
+  "dprint config update --minimum-dependency-age P2D --yes",
+]
 
 [tasks.vuln]
 description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"

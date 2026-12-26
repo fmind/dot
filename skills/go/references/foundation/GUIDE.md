@@ -28,7 +28,7 @@ Preserve existing conventions on existing repos and route specialists to their d
 ### Formatting, linting, and static checks
 
 - **Single formatter owner**: `golangci-lint fmt` v2 runs `gofumpt`, `goimports`, and `gci` (`localmodule`) from [golangci.yml](templates/golangci.yml) with no hardcoded module path.
-- **Curated v2 lint gate**: [golangci.yml](templates/golangci.yml) owns the full unified linter set (including SQL linters `rowserrcheck`, `sqlclosecheck`, and `unqueryvet`) with zero repo-specific paths.
+- **Curated v2 lint gate**: [golangci.yml](templates/golangci.yml) enables `depguard` (blocking `encoding/json`, `math/rand`, `io/ioutil`), `gochecksumtype`, nil/error guards, and SQL linters with no repo paths.
 - **Modernizer and reachability**: Rely on `modernize` in `check`, run `go fix ./...` manually during Go upgrades, and run `deadcode` after migrations.
 - **Single-file pre-commit safety**: `golangci-lint fmt -- {staged_files}` rewrites only staged Go files ([lefthook.yml](templates/lefthook.yml)).
 - **Shared telemetry starter**: Copy [telemetry.go.template](templates/telemetry.go.template) only when a service opts into OpenTelemetry ([observability](../observability.md)).

@@ -27,9 +27,13 @@ import (
 const concurrency = 16
 
 var (
-	exactVerRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-	goModVerRe = regexp.MustCompile(`(?m)^go\s+(\d+\.\d+)(?:\.\d+)?\s*$`)
-	pySpecRe   = regexp.MustCompile(`^(<=|>=|==|<)\s*(\d+\.\d+)(?:\.(?:\d+|\*))?$`)
+	exactVerRe     = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	goModVerRe     = regexp.MustCompile(`(?m)^go\s+(\d+\.\d+)(?:\.\d+)?\s*$`)
+	goVulnToolRe   = regexp.MustCompile(`(?m)(?:^tool\s+golang\.org/x/vuln/cmd/govulncheck\s*$|^\s+golang\.org/x/vuln/cmd/govulncheck\s*$)`)
+	goVulnReqRe    = regexp.MustCompile(`(?m)\bgolang\.org/x/vuln\s+v(\d+\.\d+\.\d+)\b`)
+	miseUpgradeBad = regexp.MustCompile(`mise\s+upgrade\s+[^\n]*(?:--bump|--local)\b`)
+	legacyRunnerRe = regexp.MustCompile(`(?m)^\s*runs-on:\s*ubuntu-24\.04\s*(?:#.*)?$`)
+	pySpecRe       = regexp.MustCompile(`^(<=|>=|==|<)\s*(\d+\.\d+)(?:\.(?:\d+|\*))?$`)
 )
 
 // Options configures `dot check repo`.
@@ -80,7 +84,7 @@ func detectStack(dir string) string {
 	if hasFile(dir, "pyproject.toml") {
 		parts = append(parts, "python")
 	}
-	if hasDir(dir, "infra") || hasFile(dir, "versions.tf") {
+	if hasDir(dir, "infra") || hasFile(dir, "versions.tf") || hasFile(dir, ".tflint.hcl") {
 		parts = append(parts, "tofu")
 	}
 	if hasFile(dir, "package.json") {
@@ -202,6 +206,15 @@ func checkMiseFile(dir string, pins CanonicalPins, res *RepoResult) {
 	if !hasTC || !locked {
 		res.Drifts = append(res.Drifts, "mise.toml: missing [tool_config] locked = true")
 	}
+	taskCfg, hasTaskCfg := doc["task_config"].(map[string]any)
+	taskDir, _ := taskCfg["dir"].(string)
+	if !hasTaskCfg || strings.TrimSpace(taskDir) != "{{config_root}}" {
+		res.Drifts = append(res.Drifts, `mise.toml: missing [task_config] dir = "{{config_root}}"`)
+	}
+	checkMiseEnv(dir, doc, res)
+	if miseUpgradeBad.Match(raw) {
+		res.Drifts = append(res.Drifts, "mise.toml: avoid 'mise upgrade --bump/--local' under locked mode (use 'dot tool mise upgrade')")
+	}
 	lockDoc, hasLock, lockErr := loadRepoLock(dir)
 	if lockErr != nil {
 		res.Drifts = append(res.Drifts, lockErr.Error())
@@ -258,24 +271,86 @@ func hasWorkflowFiles(dir string) bool {
 	return false
 }
 
+func checkMiseEnv(dir string, doc map[string]any, res *RepoResult) {
+	envMap, _ := doc["env"].(map[string]any)
+	if hasFile(dir, "go.mod") {
+		if gt, _ := envMap["GOTOOLCHAIN"].(string); strings.TrimSpace(gt) != "local" {
+			res.Drifts = append(res.Drifts, `mise.toml: missing [env] GOTOOLCHAIN = "local"`)
+		}
+	}
+	if envMap == nil {
+		return
+	}
+	if underscore, ok := envMap["_"].(map[string]any); ok {
+		if _, hasFileEnv := underscore["file"]; hasFileEnv {
+			res.Drifts = append(res.Drifts, "mise.toml: avoid [env] _.file (shadows callers and disables env_cache)")
+		}
+	}
+	if tc, ok := envMap["TRIVY_CONFIG"].(string); ok && strings.TrimSpace(tc) != "" {
+		res.Drifts = append(res.Drifts, "mise.toml: avoid [env] TRIVY_CONFIG (leaks into trivy image)")
+	}
+}
+
 func checkGoFloor(dir string, pins CanonicalPins, res *RepoResult) {
-	if pins.CanonicalGoMinor == "" || !hasFile(dir, "go.mod") {
+	if !hasFile(dir, "go.mod") {
 		return
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "go.mod")) //nolint:gosec // G304: scans user-selected repo go.mod
 	if err != nil {
 		return
 	}
-	m := goModVerRe.FindStringSubmatch(string(raw))
-	if m == nil {
+	text := string(raw)
+	if pins.CanonicalGoMinor != "" {
+		if m := goModVerRe.FindStringSubmatch(text); m != nil {
+			got := m[1]
+			switch compareSemver(got, pins.CanonicalGoMinor) {
+			case -1:
+				res.Drifts = append(res.Drifts, fmt.Sprintf("go.mod go %s < canonical %s", got, pins.CanonicalGoMinor))
+			case 1:
+				res.Warnings = append(res.Warnings, fmt.Sprintf("go.mod go %s > canonical %s (ahead of dot)", got, pins.CanonicalGoMinor))
+			}
+		}
+	}
+	if pins.GovulncheckVersion != "" && goVulnToolRe.MatchString(text) {
+		want := strings.TrimPrefix(pins.GovulncheckVersion, "v")
+		if vm := goVulnReqRe.FindStringSubmatch(text); vm != nil {
+			got := vm[1]
+			switch compareSemver(got, want) {
+			case -1:
+				res.Drifts = append(res.Drifts, fmt.Sprintf("go.mod govulncheck %s < canonical %s", got, want))
+			case 1:
+				res.Warnings = append(res.Warnings, fmt.Sprintf("go.mod govulncheck %s > canonical %s (ahead of dot)", got, want))
+			}
+		}
+	}
+}
+
+func checkWorkflows(dir, tier string, res *RepoResult) {
+	wfDir := filepath.Join(dir, ".github", "workflows")
+	entries, err := os.ReadDir(wfDir)
+	if err != nil {
 		return
 	}
-	got := m[1]
-	switch compareSemver(got, pins.CanonicalGoMinor) {
-	case -1:
-		res.Drifts = append(res.Drifts, fmt.Sprintf("go.mod go %s < canonical %s", got, pins.CanonicalGoMinor))
-	case 1:
-		res.Warnings = append(res.Warnings, fmt.Sprintf("go.mod go %s > canonical %s (ahead of dot)", got, pins.CanonicalGoMinor))
+	hasWf := false
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml") {
+			continue
+		}
+		hasWf = true
+		raw, rerr := os.ReadFile(filepath.Join(wfDir, name)) //nolint:gosec // G304: scans user-selected repo workflow files
+		if rerr != nil {
+			continue
+		}
+		if legacyRunnerRe.Match(raw) {
+			res.Warnings = append(res.Warnings, fmt.Sprintf(".github/workflows/%s: uses legacy runner ubuntu-24.04", name))
+		}
+	}
+	if tier == "standard" && hasWf && !hasFile(dir, ".github/workflows/security.yml") {
+		res.Drifts = append(res.Drifts, "missing .github/workflows/security.yml")
 	}
 }
 
@@ -388,6 +463,7 @@ func inspectRepo(dir, source, home string, pins CanonicalPins, requestedTier str
 	}
 	checkGoFloor(dir, pins, &res)
 	checkPythonFloor(dir, pins, &res)
+	checkWorkflows(dir, tier, &res)
 	if !skipContext {
 		checkRepoContext(dir, source, home, &res)
 	}

@@ -48,3 +48,19 @@ run = [
 [tasks.format]
 description = "Format docs and configuration files"
 run = "dprint fmt --allow-no-files"
+
+[tasks.secure]
+description = "Audit workflows and documentation links online (weekly in security.yml)"
+output = "summary"
+run = [
+  "arbitre --online=strict --strict-exit",
+  "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --extensions md .",
+]
+
+[tasks.upgrade]
+description = "Upgrade mise pins, GitHub Actions SHAs, and dprint plugins"
+run = [
+  "dot tool mise upgrade",
+  "arbitre update --apply",
+  "dprint config update --minimum-dependency-age P2D --yes",
+]

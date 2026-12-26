@@ -171,8 +171,8 @@ func TestCompareGolangciYAML(t *testing.T) {
 	got := diffcheck.CompareGolangciYAML(".golangci.yml", base, weakened)
 	want := []diffcheck.Finding{
 		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "linters.default set to none"},
-		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: gosec"},
 		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed critical linter from linters.enable: errcheck"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: gosec"},
 		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added linters.exclusions.rules (0 -> 1)"},
 		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "nolintlint.allow-unused set to true"},
 	}
@@ -293,6 +293,58 @@ linters:
 	}
 	if got := diffcheck.CompareGolangciYAML(".golangci.yml", nlDeleted, nlFalse); len(got) != 0 {
 		t.Fatalf("adding explicit false when base omitted should not flag, got %+v", got)
+	}
+
+	safetyBase := []byte(`version: "2"
+linters:
+  enable:
+    - bodyclose
+    - depguard
+    - exhaustive
+    - forbidigo
+    - gochecksumtype
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - noctx
+`)
+	safetyWeak := []byte(`version: "2"
+linters:
+  enable: []
+  disable:
+    - bodyclose
+    - depguard
+    - exhaustive
+    - forbidigo
+    - gochecksumtype
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - noctx
+`)
+	safetyGot := diffcheck.CompareGolangciYAML(".golangci.yml", safetyBase, safetyWeak)
+	safetyWant := []diffcheck.Finding{
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed critical linter from linters.enable: bodyclose"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: bodyclose"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed critical linter from linters.enable: depguard"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: depguard"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed critical linter from linters.enable: exhaustive"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: exhaustive"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed critical linter from linters.enable: forbidigo"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: forbidigo"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed critical linter from linters.enable: gochecksumtype"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: gochecksumtype"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed critical linter from linters.enable: nilerr"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: nilerr"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed critical linter from linters.enable: nilnesserr"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: nilnesserr"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed critical linter from linters.enable: nilnil"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: nilnil"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "removed critical linter from linters.enable: noctx"},
+		{Path: ".golangci.yml", Kind: "gate_weakening", Detail: "added critical linter to linters.disable: noctx"},
+	}
+	if diffOut := cmp.Diff(safetyWant, safetyGot); diffOut != "" {
+		t.Fatalf("safety criticalLinters mismatch (-want +got):\n%s", diffOut)
 	}
 }
 

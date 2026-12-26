@@ -76,7 +76,7 @@ dot trust all ~/.local/share/chezmoi
 
 ## Skill helpers and completions
 
-- **`dot tool <domain> <action>`**: Helpers for `github` (`baseline`) and `gws` (`chat-body`, `docs-text`, `drive-upload`, `mail-draft`).
+- **`dot tool <domain> <action>`**: Helpers for `github` (`baseline`), `gws` (`chat-body`, `docs-text`, `drive-upload`, `mail-draft`), and `mise` (`upgrade`).
 - **`dot completion fish`**: Emits declarative `complete -c dot` rules per [dot-development](https://github.com/fmind/dot/blob/main/.agents/skills/dot-development/SKILL.md).
 
 ## Documentation

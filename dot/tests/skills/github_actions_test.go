@@ -144,7 +144,7 @@ func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
 	secJobs, _ := secGo["jobs"].(map[string]any)
 	secScan, _ := secJobs["scan"].(map[string]any)
 	secSteps, _ := secScan["steps"].([]any)
-	foundSetup, foundVuln := false, false
+	foundSetup, foundSecure := false, false
 	for _, raw := range secSteps {
 		s, _ := raw.(map[string]any)
 		if uses, ok := s["uses"].(string); ok && strings.HasPrefix(uses, "jdx/mise-action@") {
@@ -156,16 +156,16 @@ func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
 			}
 		}
 		if run, ok := s["run"].(string); ok {
-			if run == "mise run vuln" {
-				foundVuln = true
+			if run == "mise run secure" {
+				foundSecure = true
 			}
 			if strings.Contains(run, "@latest") {
 				t.Fatalf("security-go.yml must not use @latest: %s", run)
 			}
 		}
 	}
-	if !foundSetup || !foundVuln {
-		t.Fatalf("security-go.yml missing setup=%v vuln=%v", foundSetup, foundVuln)
+	if !foundSetup || !foundSecure {
+		t.Fatalf("security-go.yml missing setup=%v secure=%v", foundSetup, foundSecure)
 	}
 
 	cdGo := readYAMLMap(t, filepath.Join(root, "skills/github/references/ci-cd/templates/cd-goreleaser.yml"))

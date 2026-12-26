@@ -245,6 +245,45 @@ func Parse(ctx context.Context, logger *slog.Logger, s string) (Config, error) {
 	if nolintRes.ExitCode != 0 {
 		t.Fatalf("expected nolint:gosec to pass: %s%s", nolintRes.Stdout, nolintRes.Stderr)
 	}
+
+	depProbe := writeFile(t, tmp, "depprobe.go", "package lintprobe\n\nimport jsonv1 \"encoding/json\"\n\n// Raw exercises depguard on aliased legacy encoding/json imports.\ntype Raw = jsonv1.RawMessage\n")
+	depRes := runStarterCmd(t, tmp, env, "golangci-lint", "run", "./...")
+	_ = os.Remove(depProbe)
+	if depRes.ExitCode == 0 || !strings.Contains(depRes.Stdout+depRes.Stderr, "(depguard)") {
+		t.Fatalf("expected depguard error on aliased encoding/json: %+v", depRes)
+	}
+
+	sumProbe := writeFile(t, tmp, "sumprobe.go", `package lintprobe
+
+// Event is a sealed variant interface checked by gochecksumtype.
+//
+//sumtype:decl
+type Event interface{ isEvent() }
+
+// StartEvent represents a start event.
+type StartEvent struct{}
+
+func (StartEvent) isEvent() {}
+
+// StopEvent represents a stop event.
+type StopEvent struct{}
+
+func (StopEvent) isEvent() {}
+
+// HandleEvent omits StopEvent to trigger gochecksumtype.
+func HandleEvent(ev Event) int {
+	switch ev.(type) {
+	case StartEvent:
+		return 1
+	}
+	return 0
+}
+`)
+	sumRes := runStarterCmd(t, tmp, env, "golangci-lint", "run", "./...")
+	_ = os.Remove(sumProbe)
+	if sumRes.ExitCode == 0 || !strings.Contains(sumRes.Stdout+sumRes.Stderr, "(gochecksumtype)") {
+		t.Fatalf("expected gochecksumtype error on non-exhaustive sumtype switch: %+v", sumRes)
+	}
 }
 
 func TestDocsServeStarterValidatesAndHonorsPortOverride(t *testing.T) {
