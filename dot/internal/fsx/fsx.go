@@ -73,8 +73,8 @@ func OpenOwnedDir(dir string) (int, unix.Stat_t, error) {
 
 // RejectSymlinkPath fails if path or any ancestor inside home is a symlink.
 func RejectSymlinkPath(path, home, label string) error {
-	rel, err := relWithinHome(home, path)
-	if err != nil {
+	base, rel, ok := resolveWithinHome(home, path)
+	if !ok {
 		if isSymlink(path) {
 			return fmt.Errorf("refusing symlinked %s: %s (%w)", label, path, ErrSymlink)
 		}
@@ -83,7 +83,7 @@ func RejectSymlinkPath(path, home, label string) error {
 	if rel == "." {
 		return nil
 	}
-	cur := matchedHomeBase(home, path)
+	cur := base
 	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		cur = filepath.Join(cur, part)
 		if isSymlink(cur) {
@@ -111,29 +111,43 @@ func IsWithin(base, target string) bool {
 	return ok
 }
 
-func matchedHomeBase(home, path string) string {
-	if IsWithin(home, path) {
-		return home
-	}
-	if resolved, err := filepath.EvalSymlinks(home); err == nil && IsWithin(resolved, path) {
-		return resolved
-	}
-	return home
-}
-
-func relWithinHome(home, path string) (string, error) {
+func resolveWithinHome(home, path string) (base, rel string, ok bool) {
 	if home == "" {
-		return "", errors.New("empty home")
+		return "", "", false
 	}
-	if rel, ok := RelWithin(home, path); ok {
-		return rel, nil
+	cleanHome := filepath.Clean(home)
+	cleanPath := filepath.Clean(path)
+	if r, in := RelWithin(cleanHome, cleanPath); in {
+		return cleanHome, r, true
 	}
-	if resolved, err := filepath.EvalSymlinks(home); err == nil {
-		if rel, ok := RelWithin(resolved, path); ok {
-			return rel, nil
+	if resolved, err := filepath.EvalSymlinks(cleanHome); err == nil {
+		if r, in := RelWithin(resolved, cleanPath); in {
+			return resolved, r, true
 		}
 	}
-	return "", errors.New("outside home")
+	homeInfo, err := os.Stat(cleanHome)
+	if err != nil {
+		return "", "", false
+	}
+	// Walk upward keeping the shallowest SameFile ancestor so an inner symlink cycle
+	// pointing back to home cannot hide itself behind a deeper match.
+	matched := ""
+	for cur := cleanPath; ; {
+		if curInfo, serr := os.Stat(cur); serr == nil && os.SameFile(homeInfo, curInfo) {
+			matched = cur
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	if matched != "" {
+		if r, in := RelWithin(matched, cleanPath); in {
+			return matched, r, true
+		}
+	}
+	return "", "", false
 }
 
 func isSymlink(p string) bool {

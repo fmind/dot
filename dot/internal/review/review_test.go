@@ -16,6 +16,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/review"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
@@ -604,8 +605,9 @@ func TestMissingAgyValidatePayloadCachedDiffExtractAndSchema(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("unborn HEAD fallback failed: %v", err)
 	}
-	if !sawCached || gotSchema != schemaPath {
-		t.Fatalf("sawCached=%v gotSchema=%q (want true, %q)", sawCached, gotSchema, schemaPath)
+	wantSchema := fsx.EvalReal(schemaPath)
+	if !sawCached || gotSchema != wantSchema {
+		t.Fatalf("sawCached=%v gotSchema=%q (want true, %q)", sawCached, gotSchema, wantSchema)
 	}
 
 	// Missing custom --schema fails closed.

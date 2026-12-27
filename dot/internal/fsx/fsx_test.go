@@ -452,6 +452,40 @@ func TestRelWithinRejectSymlinkPathHomeAliasAndReadFollowing(t *testing.T) {
 	if err := fsx.RejectSymlinkPath(filepath.Join(sub, "cfg.yaml"), aliasHome, "config"); !errors.Is(err, fsx.ErrSymlink) {
 		t.Fatalf("expected ErrSymlink across symlinked home alias, got %v", err)
 	}
+	// Simulate macOS /var -> /private/var outer symlink root combined with a symlinked home alias
+	// and an inner symlink cycle pointing back to home.
+	outer := t.TempDir()
+	realVar := filepath.Join(outer, "private", "var")
+	varLink := filepath.Join(outer, "var")
+	outerRealHome := filepath.Join(realVar, "real-home")
+	outerSub := filepath.Join(outerRealHome, "sub")
+	outerTarget := filepath.Join(outer, "target")
+	if err := os.MkdirAll(outerRealHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outerTarget, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realVar, varLink); err != nil {
+		t.Fatal(err)
+	}
+	outerAliasHome := filepath.Join(varLink, "alias-home")
+	if err := os.Symlink(outerRealHome, outerAliasHome); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outerTarget, outerSub); err != nil {
+		t.Fatal(err)
+	}
+	outerLoop := filepath.Join(outerRealHome, "loop")
+	if err := os.Symlink(outerRealHome, outerLoop); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsx.RejectSymlinkPath(filepath.Join(varLink, "real-home", "sub", "cfg.yaml"), outerAliasHome, "config"); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("expected ErrSymlink across outer symlinked root, got %v", err)
+	}
+	if err := fsx.RejectSymlinkPath(filepath.Join(outerLoop, "cfg.yaml"), outerRealHome, "config"); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("expected ErrSymlink across symlink cycle back to home, got %v", err)
+	}
 	if _, _, err := fsx.LstatRegular(sub, "config"); !errors.Is(err, fsx.ErrSymlink) {
 		t.Fatalf("LstatRegular(symlink) expected ErrSymlink, got %v", err)
 	}
